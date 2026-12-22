@@ -52,7 +52,9 @@ hashed card chunks on demand):
     bar, collapsible monthly calendar, unified `Timeline | Notes | Photos |
     Phases` tabs with a responsive Photos gallery grid, search/category filter,
     progressive pagination, lightbox & timelapse GIF viewer, and contextual
-    `MD` / `JSON` / `ZIP` export drawer — paired with a right sidebar holding
+    `MD` / `JSON` / `ZIP` export drawer (see
+    [docs/EXPORT_FORMAT.md](./EXPORT_FORMAT.md) for the versioned `report.json`
+    schema) — paired with a right sidebar holding
     the live **Field Guide · Phase Tip** card (`custom:kraut-control-phase-tip-card`),
     the consolidated **Run & Maintenance** card (`custom:kraut-control-run-card`
     with run/phase days, **Current** vs. **Run average** stability, energy &

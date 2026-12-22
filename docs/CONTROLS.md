@@ -248,6 +248,9 @@ DLI, coupled Lung Room climate, and irrigation soil moisture)
 - **`save_to_file`** *(optional, default `false`)*: Write the report to
   `config/kraut_control_exports/` and return the saved file path(s).
 
+See [docs/EXPORT_FORMAT.md](./EXPORT_FORMAT.md) for the complete `report.json`
+field reference, JSON Schema (`v1`), and versioning policy.
+
 ### `kraut_control.capture_snapshot`
 
 Captures an immediate JPEG snapshot from the growbox's linked `tent_camera`

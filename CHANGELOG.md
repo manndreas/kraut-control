@@ -26,6 +26,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `heat_humidity_conflict_hours` so Setup Advisor detects humidifiers or
   coolers running at capacity after the 72 h warmup instead of reporting no
   bottleneck.
+- **Versioned Grow Report JSON Schema (`v1`) & export format docs:** Added a
+  formal JSON Schema Draft 2020-12 contract
+  (`docs/schemas/grow-report.v1.schema.json`) generated from
+  `runs/export_schema.py`, added the release-pinned `"$schema"` reference to
+  `report.json` / `kraut_control.export_run_data` payloads, documented all
+  fields, units, and versioning rules in `docs/EXPORT_FORMAT.md`, and unified
+  the AI Grow Check privacy allowlist with the same typed contract.
 
 ### Changed
 

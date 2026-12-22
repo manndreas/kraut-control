@@ -8,6 +8,7 @@ import json
 import logging
 import tempfile
 import zipfile
+from collections.abc import Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from typing import Any, Final
 
@@ -24,6 +25,7 @@ from ..const import (
 )
 from ..identifiers import entry_display_name
 from ..runs.export import async_build_growbox_export, format_export_markdown
+from ..runs.export_schema import ExportPayload
 from ..runs.snapshots import timelapse_rel_path_for_run
 from .const import API_EXPORT_ZIP_BASE_URL
 from .snapshots_view import (
@@ -50,7 +52,7 @@ def _zip_build_semaphore(hass: HomeAssistant) -> asyncio.Semaphore:
 def _build_media_archive_plan(
     *,
     growbox_name: str,
-    runs: list[dict[str, Any]],
+    runs: Sequence[Mapping[str, Any]],
     allowed_paths: set[str],
 ) -> tuple[dict[str, str], list[tuple[str, str]]]:
     """Map allowed relative snapshot & timelapse paths to clean archive member names.
@@ -110,7 +112,7 @@ def _write_export_zip_to_tempfile(
     *,
     export_dir: Path,
     growbox_name: str,
-    payload: dict[str, Any],
+    payload: ExportPayload | Mapping[str, Any],
     file_entries: list[tuple[str, str]],
 ) -> tuple[Path, int]:
     """Write ``report.md``, ``report.json``, and verified media files into a disk temp ZIP."""

@@ -111,6 +111,9 @@ jobs:
       - name: Verify generated WS TypeScript types are in sync
         run: python tools/generate_ws_types.py --check
 
+      - name: Verify generated grow-report JSON Schema is in sync
+        run: python tools/generate_export_schema.py --check
+
       - name: Verify English translation sync, locale parity, and generated card i18n
         run: python tools/sync_translations.py --check
 
@@ -189,6 +192,44 @@ jobs:
 
       - name: Run test suite with coverage gate
         run: uv run --no-sync pytest -n auto --dist worksteal --cov --cov-report=term
+
+  screenshot-staleness:
+    name: Screenshot Staleness Hint
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-26.04
+
+    steps:
+      - name: Check out PR head with base commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Check whether UI/locale changes may have made README screenshots stale
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          changed="$(git diff --name-only "${BASE_SHA}...${HEAD_SHA}")"
+          ui_changed="$(printf '%s\n' "${changed}" | grep -E '^(frontend/src/|custom_components/kraut_control/frontend/dashboard/|custom_components/kraut_control/locale/)' || true)"
+          shots_changed="$(printf '%s\n' "${changed}" | grep -E '^docs/images/screenshots/' || true)"
+          if [[ -n "${ui_changed}" && -z "${shots_changed}" ]]; then
+            echo "::notice title=Screenshots may be stale::UI, dashboard, or locale files changed without updating docs/images/screenshots/. Run \`make screenshots\` if visible UI changed."
+            {
+              echo "### Screenshots May Be Stale (Non-Blocking Hint)"
+              echo ""
+              echo "This PR modifies frontend, dashboard, or locale files without touching \`docs/images/screenshots/\`."
+              echo "If the visible UI changed noticeably, refresh the light/dark screenshots with \`make screenshots\`."
+              echo ""
+              echo "<details><summary>Changed UI / locale files</summary>"
+              echo ""
+              echo '```text'
+              printf '%s\n' "${ui_changed}"
+              echo '```'
+              echo "</details>"
+            } >> "${GITHUB_STEP_SUMMARY}"
+          else
+            echo "Screenshot staleness check: no unreflected UI/locale changes detected." >> "${GITHUB_STEP_SUMMARY}"
+          fi
 
   ci-gate:
     name: CI Gate

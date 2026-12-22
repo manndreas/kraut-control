@@ -63,6 +63,7 @@ make frontend-build  # compile frontend/src/ (TypeScript + Lit) into code-split 
 make js-check        # verify ws_types/card_i18n sync, Biome lint/format, tsc --noEmit, bundle build, node --check, and Vitest V8 coverage
 make test-browser    # run real-Chromium Vitest Browser Mode Lit component tests
 make ws-types        # regenerate frontend/src/generated/ws_types.ts from frontend/schemas.py
+make export-schema   # regenerate docs/schemas/grow-report.v1.schema.json from runs/export_schema.py
 make i18n-sync       # sync translations/en.json & card_i18n.ts from strings.json/locale/*.json and validate parity
 make i18n-check      # verify translations, Hassfest rules, locale parity, and card_i18n.ts without writing
 make svg-gen         # regenerate docs/images/guide/*.svg from frontend/src/cards/field_guide/svgs.ts

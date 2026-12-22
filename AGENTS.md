@@ -31,6 +31,7 @@ ruff format --check custom_components tests tools
 ruff check custom_components tests tools
 mypy
 python tools/generate_ws_types.py --check
+python tools/generate_export_schema.py --check
 python tools/sync_translations.py --check
 npm run format:check
 npm run typecheck

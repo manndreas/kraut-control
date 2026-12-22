@@ -66,6 +66,7 @@ from ..runs.export import (
     async_save_export_file,
     format_export_markdown,
 )
+from ..runs.export_schema import ExportPayload
 from ..runs.journal import journal_entry_to_dict
 from ..runs.lifecycle import UNSET
 from .ai import _handle_analyze_growbox
@@ -386,7 +387,7 @@ async def _handle_export_run_data(hass: HomeAssistant, call: ServiceCall) -> Ser
     save_to_file = bool(call.data.get(ATTR_SAVE_TO_FILE, False))
 
     coords = _resolve_target_coordinators(hass, call)
-    growbox_exports: list[dict[str, Any]] = []
+    growbox_exports: list[ExportPayload] = []
     saved_paths: list[str] = []
 
     for coord in coords:

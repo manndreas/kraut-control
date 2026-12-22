@@ -1,0 +1,124 @@
+# Grow Report Export Format (`report.json` & ZIP Bundles)
+
+KrautControl exports structured grow-run reports in **JSON** (`report.json` /
+`kraut_control.export_run_data`), human-readable **Markdown** (`report.md`), and
+authenticated **ZIP bundles** combining Markdown, JSON, captured photos, and any
+compiled timelapse GIF.
+
+The canonical machine-readable contract is published as a **JSON Schema
+(Draft 2020-12)** in
+[`docs/schemas/grow-report.v1.schema.json`](./schemas/grow-report.v1.schema.json),
+auto-generated from
+[`custom_components/kraut_control/runs/export_schema.py`](../custom_components/kraut_control/runs/export_schema.py).
+
+## Formats & Delivery Channels
+
+| Channel | Output | Notes |
+| --- | --- | --- |
+| **Grow Journal → ZIP download** | `kraut-control-<growbox>-<selection>-<date>.zip` | Contains `report.md`, `report.json`, `photos/...`, and `timelapse.gif` (or `<run_id>/timelapse.gif` for multi-run exports). |
+| **Grow Journal → JSON / MD download** | `.json` / `.md` browser download | Calls `kraut_control.export_run_data` (`return_response: true`); JSON wraps `growboxes: [ExportPayload, ...]`. |
+| **`kraut_control.export_run_data` (`save_to_file: true`)** | `<config>/kraut_control_exports/<growbox>_<run>_<stamp>.{json,md}` | Writes one standalone `ExportPayload` JSON or Markdown report per targeted growbox. |
+
+## General Conventions
+
+- **Schema declaration (`$schema`):** Every `ExportPayload` JSON document
+  includes a `"$schema"` URI pointing to the release-pinned raw GitHub URL of
+  `docs/schemas/grow-report.v1.schema.json` (plus integer `"schema_version": 1`).
+- **Timestamps:** All timestamps (`exported_at`, `started_at`, `ended_at`,
+  `finished_at`, `drying_finished_at`, `captured_at`, `timestamp_utc`) are
+  **ISO-8601 strings with explicit timezone offset** (UTC `+00:00`). Daily
+  statistics buckets use local calendar dates (`YYYY-MM-DD`).
+- **Units:** Temperatures in `°C`, relative humidity in `%`, Leaf VPD in `kPa`,
+  energy in `kWh`, yield in `g`, efficiency in `g/kWh`, currency from Home
+  Assistant's `hass.config.currency`, and statistics units copied from each
+  sensor's `unit_of_measurement` attribute (or `null` if unavailable).
+- **Media paths:**
+  - Inside `report.json`, `snapshots[].file_path`, `journal[].snapshot_path`,
+    and `timelapse_path` are relative POSIX paths rooted under
+    `<config>/kraut_control_exports/` (e.g.
+    `snapshots/<growbox>/<run_id>/<file>.jpg`).
+  - Inside a ZIP archive, `report.md` automatically rewrites those links to the
+    packed archive paths relative to the ZIP root (`photos/<file>.jpg`,
+    `photos/<run_id>/<file>.jpg`, `timelapse.gif`, or `<run_id>/timelapse.gif`).
+- **Language:** Exported `setup_advisor` labels and recommendations are always
+  rendered in English (`lang="en"`) for deterministic, portable archives.
+
+## Top-Level Payload (`ExportPayload`)
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `$schema` | `string` (URI) | No | Release-pinned URL of `grow-report.v1.schema.json`. |
+| `schema_version` | `1` (integer) | Yes | Export schema major version. |
+| `exported_at` | `string` (ISO-8601) | Yes | UTC timestamp when the export was generated. |
+| `growbox` | `ExportGrowbox` | Yes | Growbox identity, genetics, active phase, mode, and archive count. |
+| `run_selection` | `string` | Yes | Normalized selector used (`latest`, `current`, `all`, or a specific `run_id`). |
+| `statistics_available` | `boolean` | Yes | `true` when Home Assistant Recorder Long-Term Statistics returned data for at least one selected run. |
+| `setup_advisor` | `ExportSetupAdvisor` | No | Hardware capability matrix (`T0`–`T4`) and warmup-gated upgrade advice (omitted when `include_setup_advisor=False`). |
+| `runs` | `ExportRun[]` | Yes | One or more selected active/archived grow runs. |
+
+## Growbox Object (`ExportGrowbox`)
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `entry_id` | `string` | Immutable Home Assistant `ConfigEntry` ID. |
+| `name` | `string` | Growbox display name. |
+| `genetics_type` | `"photoperiod" \| "autoflower"` | Configured genetics mode. |
+| `active_phase` | `ExportGrowthPhase` | Current lifecycle phase (`seedling`, `early_veg`, `late_veg`, `stretch`, `early_flower`, `late_flower`, `drying`, `curing`). |
+| `operating_mode` | `"autopilot" \| "advisor" \| "standby"` | Current controller mode. |
+| `archived_runs_count` | `integer >= 0` | Number of archived runs currently stored on the growbox. |
+
+## Run Object (`ExportRun`)
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `run_id` | `string` | Stable per-growbox sequential run key (e.g. `run-001`). |
+| `run_number` | `integer >= 1` | Monotonic 1-based run number. |
+| `run_name` | `string \| null` | Optional user-assigned run name. |
+| `status` | `"active" \| "completed"` | Whether the run is currently active or archived. |
+| `active_phase` | `ExportGrowthPhase` *(optional)* | Present on `active` runs; omitted on `completed` runs. |
+| `genetics_type` | `"photoperiod" \| "autoflower" \| null` | Genetics recorded for this run (`null` possible on legacy archived runs). |
+| `cultivar`, `breeder`, `substrate_note` | `string \| null` | Optional run metadata. |
+| `plant_count` | `integer \| null` | Optional plant count. |
+| `dry_yield_grams`, `yield_grams_per_kwh` | `number \| null` | Dry harvest yield (`g`) and energy efficiency (`g/kWh`). |
+| `started_at`, `finished_at` | `string \| null` | ISO-8601 start/finish timestamps (`finished_at` is `null` while active). |
+| `total_days`, `flower_days` | `integer >= 0` | Elapsed total and flowering days. |
+| `drying_days`, `drying_energy_kwh`, `drying_finished_at` | `integer/number/string \| null` | Post-harvest drying summary once completed. |
+| `total_energy_kwh` | `number` | Cumulative grow energy (`kWh`). |
+| `electricity_price_per_kwh`, `estimated_cost`, `currency` | `number/string \| null` | Tariff snapshot, estimated electricity cost, and currency code. |
+| `average_stability_score` | `number \| null` | Average climate stability (`0`–`100` %). |
+| `phase_history` | `ExportPhase[]` | Chronological phase segments (`phase`, `started_at`, `ended_at`, `duration_days`, `custom_recipe_name`). |
+| `snapshots` | `ExportSnapshot[]` | Captured camera snapshots with run/phase day, optional `slot_key`, and canopy `T`/`RH`/`VPD`. |
+| `journal` | `ExportJournalEntry[]` | Timestamped grower notes with `entry_id`, `category`, `text`, optional climate context, and `snapshot_path`. |
+| `timelapse_path` | `string \| null` | Relative path to `timelapse.gif`, if available. |
+| `notes` | `string \| null` | Optional closing harvest notes. |
+| `export_path` | `string \| null` | Last saved report path on disk for archived runs. |
+| `statistics` | `Record<string, ExportMetricStatistics>` | Per-metric daily Long-Term Statistics (`entity_id`, `unit`, `samples`, `min`, `mean`, `max`, `total_change`, `daily[]`), or `{}` when omitted/unavailable. |
+
+## What Is Intentionally Excluded
+
+- **Secrets & credentials:** Camera RTSP URLs, Home Assistant auth tokens,
+  API keys, and external weather entity IDs are never written into grow
+  reports.
+- **Raw high-frequency state dumps:** Exports summarize climate telemetry via
+  Home Assistant Long-Term Statistics rather than dumping raw state history
+  rows.
+- **External AI privacy boundary:** When `kraut_control.analyze_growbox`
+  builds statistics context via `build_ai_export_view`, it projects strictly
+  through the allowlist types (`AiExportGrowbox`, `AiExportRunBase`,
+  `AiExportRunEnergy`) in `runs/export_schema.py` — excluding `entry_id`,
+  `$schema`, `setup_advisor`, `electricity_price_per_kwh`, `export_path`,
+  `notes`, `journal`, `snapshots`, and `timelapse_path` unless explicitly
+  opted in through dedicated AI sections.
+
+## Versioning & Compatibility Policy
+
+- **Additive changes keep `schema_version: 1`:** New optional fields, new
+  statistics metric keys, or new enum members that preserve backward reading
+  extend `grow-report.v1.schema.json` in place. Top-level and nested objects
+  declare `"additionalProperties": true` so older v1 readers tolerate newer
+  additive fields.
+- **Breaking changes bump `schema_version`:** Renaming or removing fields,
+  tightening required types, or changing units/semantics increments
+  `EXPORT_SCHEMA_VERSION` and publishes a new
+  `docs/schemas/grow-report.v<N>.schema.json`. Previous schema files remain
+  committed under `docs/schemas/` so archived exports stay validatable.
