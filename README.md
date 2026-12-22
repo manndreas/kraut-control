@@ -91,8 +91,9 @@ target value matches KrautControl's built-in profiles.
 
 Inside Home Assistant, the **Field Guide** dashboard tab adds interactive
 leaf-symptom and pest triage (27 cases with schematic illustrations), an
-optional read-only **AI Grow Check** (with bilingual prompt chips, selectable
-telemetry sources, ephemeral user photo uploads, and formatted Markdown output),
+optional read-only **AI Grow Check** (with multi-turn follow-up chat, bilingual
+prompt chips, selectable telemetry sources, multi-camera & ephemeral photo
+attachments, formatted Markdown output, and one-click **Save to journal**),
 live *Actual vs. Target* tent comparisons, four live calculators (PPFD ↔ DLI, Leaf
 VPD / dew-point, Night-Spike & `g/m³` air-exchange, and EC ↔ PPM / RO water
 mix), a searchable glossary, live phase-specific tips, and a data-driven
@@ -180,9 +181,10 @@ it can be used.
   Zigbee, Thread, or Matter device. See [Hardware Recipes](./docs/HARDWARE_RECIPES.md).
 - **Automations:** Native triggers and conditions for `condensation_risk`,
   `dark_period_light_leak`, `device_fault`, `irrigation_lockout`,
-  `curing_burp_needed`, and `drying_equilibrium_ready`, plus service actions
-  for run lifecycle, snapshots, data export, and an opt-in read-only AI grow
-  check.
+  `curing_burp_needed`, `drying_equilibrium_ready`, `device_at_capacity`,
+  `action_hint_active`, `phase_plan_due`, and `harvest_slot_open`, plus service
+  actions for run lifecycle, snapshots, data export, and an opt-in read-only AI
+  grow check.
 - **Languages:** Full English and German localization across flows, entities,
   Activity Log, dashboard, Setup Advisor, and Field Guide (with centralized JSON
   translation catalogs so additional community languages can be added without

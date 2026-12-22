@@ -710,6 +710,11 @@ export class KrautControlFieldGuideCard extends LitElement {
     return syms.find((s) => s.id === this._symptomId) || syms[0] || null;
   }
 
+  private _withActiveTent(fn: (ctx: TentContext) => void): void {
+    const ctx = this._activeTent();
+    if (ctx) fn(ctx);
+  }
+
   private _askAiAboutSymptom(symptom: TriageSymptom): void {
     const ctx = this._activeTent();
     const loc = this._localeCtrl.data();
@@ -1051,6 +1056,7 @@ export class KrautControlFieldGuideCard extends LitElement {
         activeSymptom: this._activeSymptom(loc),
         sourcesOpen: this._aiCtrl.sourcesOpen,
         copied: this._aiCtrl.copied,
+        copiedMessageId: this._aiCtrl.copiedMessageId,
         callbacks: {
           onAiFocusInput: (val) => {
             const ctx = this._activeTent();
@@ -1099,44 +1105,43 @@ export class KrautControlFieldGuideCard extends LitElement {
               if (btn instanceof HTMLElement) btn.focus();
             });
           },
-          onToggleAiSection: (sectionKey) => {
-            const ctx = this._activeTent();
-            if (ctx) {
-              this._aiCtrl.toggleSection(ctx, sectionKey);
-            }
-          },
-          onResetAiSections: () => {
-            const ctx = this._activeTent();
-            if (ctx) {
-              this._aiCtrl.resetSections(ctx);
-            }
-          },
-          onAddAiPhotos: (files) => {
-            const ctx = this._activeTent();
-            if (ctx) {
-              void this._aiCtrl.addPhotos(ctx, files);
-            }
-          },
-          onRemoveAiPhoto: (photoId) => {
-            const ctx = this._activeTent();
-            if (ctx) {
-              this._aiCtrl.removePhoto(ctx, photoId);
-            }
-          },
+          onToggleAiSection: (sectionKey) =>
+            this._withActiveTent((ctx) => this._aiCtrl.toggleSection(ctx, sectionKey)),
+          onResetAiSections: () => this._withActiveTent((ctx) => this._aiCtrl.resetSections(ctx)),
+          onSelectAiCameraScope: (scope) =>
+            this._withActiveTent((ctx) => this._aiCtrl.setCameraScope(ctx, scope)),
+          onAddAiPhotos: (files) =>
+            this._withActiveTent((ctx) => void this._aiCtrl.addPhotos(ctx, files)),
+          onRemoveAiPhoto: (photoId) =>
+            this._withActiveTent((ctx) => this._aiCtrl.removePhoto(ctx, photoId)),
           onRunAiCheck: () => {
             void this._runAiCheck();
           },
-          onCopyAiResult: () => {
-            const ctx = this._activeTent();
-            if (ctx) {
-              this._aiCtrl.copyResult(ctx);
-            }
-          },
-          onClearAiResult: () => {
-            const ctx = this._activeTent();
-            if (ctx) {
-              this._aiCtrl.clearResult(ctx);
-            }
+          onCancelAiRequest: () => this._withActiveTent((ctx) => this._aiCtrl.cancelRequest(ctx)),
+          onFollowupInput: (val) =>
+            this._withActiveTent((ctx) => this._aiCtrl.setFollowupText(ctx, val)),
+          onSendFollowup: (explicitPrompt) =>
+            this._withActiveTent((ctx) => void this._aiCtrl.sendFollowup(ctx, explicitPrompt)),
+          onToggleRefreshContext: (refresh) =>
+            this._withActiveTent((ctx) => this._aiCtrl.setRefreshContext(ctx, refresh)),
+          onCopyAiResult: (messageId) =>
+            this._withActiveTent((ctx) => this._aiCtrl.copyResult(ctx, messageId)),
+          onClearAiResult: () => this._withActiveTent((ctx) => this._aiCtrl.clearResult(ctx)),
+          onOpenSavePanel: (mode, targetMessageId) =>
+            this._withActiveTent((ctx) => this._aiCtrl.openSavePanel(ctx, mode, targetMessageId)),
+          onCloseSavePanel: () => this._withActiveTent((ctx) => this._aiCtrl.closeSavePanel(ctx)),
+          onSelectSaveMode: (mode) =>
+            this._withActiveTent((ctx) => this._aiCtrl.setSaveMode(ctx, mode)),
+          onSaveTitleInput: (val) =>
+            this._withActiveTent((ctx) => this._aiCtrl.setSaveTitle(ctx, val)),
+          onToggleSaveCameraPhoto: (checked) =>
+            this._withActiveTent((ctx) => this._aiCtrl.setSaveCameraPhoto(ctx, checked)),
+          onToggleSaveUploadedPhotos: (checked) =>
+            this._withActiveTent((ctx) => this._aiCtrl.setSaveUploadedPhotos(ctx, checked)),
+          onConfirmSaveToJournal: () =>
+            this._withActiveTent((ctx) => void this._aiCtrl.saveToJournal(ctx)),
+          onOpenJournalView: (path) => {
+            navigateToLovelacePath(path);
           },
         },
       });

@@ -9,7 +9,7 @@
 import { html, nothing, type TemplateResult } from "lit";
 
 import type { JournalCardI18nKey } from "../../generated/card_i18n.ts";
-import type { JournalRunSummary, JournalSnapshotItem } from "../../types.ts";
+import type { JournalCameraMeta, JournalRunSummary, JournalSnapshotItem } from "../../types.ts";
 import { formatClimateContext, formatRangeStat } from "./formatters.ts";
 import {
   buildCalendarMonthGrid,
@@ -302,6 +302,10 @@ export function renderPaginationFooter(props: PaginationProps): TemplateResult |
 
 export interface PhotoGalleryProps {
   run: JournalRunSummary;
+  cameras: readonly JournalCameraMeta[];
+  selectedCameraId: string | null;
+  starredOnly: boolean;
+  starredCount: number;
   timelapseEnabled?: boolean;
   snapshots: Array<{ snap: JournalSnapshotItem; globalIndex: number }>;
   totalMatchingCount: number;
@@ -309,7 +313,10 @@ export interface PhotoGalleryProps {
   hasActiveFilters: boolean;
   mediaUrls: Record<string, string>;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
+  onSelectCamera: (cameraId: string | null) => void;
+  onToggleStarred: () => void;
   onOpenTimelapse: (run: JournalRunSummary) => void;
+  onOpenCameraTimelapse: (run: JournalRunSummary, camera: JournalCameraMeta) => void;
   onOpenSnapshot: (globalIndex: number) => void;
   onClearFilters: () => void;
   onLoadMore: () => void;
@@ -318,29 +325,102 @@ export interface PhotoGalleryProps {
 }
 
 export function renderPhotoGallery(props: PhotoGalleryProps): TemplateResult {
-  const { run, snapshots, labels: L } = props;
+  const { run, cameras, snapshots, labels: L } = props;
   const dayPrefix = L.day_prefix;
   const isFiltered = props.totalMatchingCount !== props.totalSnapshotCount;
   const timelapseEnabled = props.timelapseEnabled !== false;
-  const playUrl = run.timelapse_url || (timelapseEnabled ? run.timelapse_generate_url : null);
-  const showNeedsPhotos = !playUrl && timelapseEnabled && run.snapshot_count === 1;
-  const showHeader = Boolean(playUrl) || showNeedsPhotos || isFiltered;
+  const multiCamera = cameras.length >= 2;
+  const activeCamera =
+    multiCamera && props.selectedCameraId
+      ? cameras.find((c) => c.entity_id === props.selectedCameraId) || null
+      : null;
+  const playUrl = activeCamera
+    ? activeCamera.timelapse_url || (timelapseEnabled ? activeCamera.timelapse_generate_url : null)
+    : run.timelapse_url || (timelapseEnabled ? run.timelapse_generate_url : null);
+  const activeSnapCount = activeCamera ? activeCamera.snapshot_count : run.snapshot_count;
+  const showNeedsPhotos = !playUrl && timelapseEnabled && activeSnapCount === 1;
+  const showStarFilter = props.totalSnapshotCount > 0 || props.starredOnly;
+  const showHeader = Boolean(playUrl) || showNeedsPhotos || isFiltered || showStarFilter;
 
   return html`
     <div class="jr-gallery-wrap" data-photo-gallery="true">
       ${
+        multiCamera
+          ? html`
+            <div class="jr-camera-tabs" role="group" aria-label=${L.camera_all_tab} data-camera-tabs="true">
+              <button
+                type="button"
+                class="kc-btn-secondary jr-cam-tab ${props.selectedCameraId === null ? "is-active" : ""}"
+                data-camera-tab="all"
+                aria-pressed=${props.selectedCameraId === null ? "true" : "false"}
+                @click=${() => props.onSelectCamera(null)}
+              >
+                <span>${L.camera_all_tab}</span>
+                <span class="jr-tab-count">${props.totalSnapshotCount}</span>
+              </button>
+              ${cameras.map(
+                (cam) => html`
+                  <button
+                    type="button"
+                    class="kc-btn-secondary jr-cam-tab ${props.selectedCameraId === cam.entity_id ? "is-active" : ""}"
+                    data-camera-tab=${cam.entity_id}
+                    aria-pressed=${props.selectedCameraId === cam.entity_id ? "true" : "false"}
+                    @click=${() => props.onSelectCamera(cam.entity_id)}
+                  >
+                    <ha-icon icon="mdi:camera-outline" aria-hidden="true"></ha-icon>
+                    <span>${cam.label}</span>
+                    ${
+                      cam.snapshot_count > 0
+                        ? html`<span class="jr-tab-count">${cam.snapshot_count}</span>`
+                        : nothing
+                    }
+                  </button>
+                `,
+              )}
+            </div>
+          `
+          : nothing
+      }
+
+      ${
         showHeader
           ? html`
             <div class="jr-gallery-head">
-              ${
-                isFiltered
-                  ? html`
-                    <span class="jr-gallery-count kc-tabular">
-                      ${props.totalMatchingCount} / ${props.totalSnapshotCount} ${L.photos_unit}
-                    </span>
-                  `
-                  : html`<span></span>`
-              }
+              <div class="jr-gallery-head-left">
+                ${
+                  showStarFilter
+                    ? html`
+                      <button
+                        type="button"
+                        class="kc-btn-secondary jr-star-filter-btn ${props.starredOnly ? "is-active" : ""}"
+                        data-filter-starred="true"
+                        aria-pressed=${props.starredOnly ? "true" : "false"}
+                        @click=${props.onToggleStarred}
+                      >
+                        <ha-icon
+                          icon=${props.starredOnly ? "mdi:star" : "mdi:star-outline"}
+                          aria-hidden="true"
+                        ></ha-icon>
+                        <span>${L.filter_starred}</span>
+                        ${
+                          props.starredCount > 0
+                            ? html`<span class="jr-tab-count">${props.starredCount}</span>`
+                            : nothing
+                        }
+                      </button>
+                    `
+                    : nothing
+                }
+                ${
+                  isFiltered
+                    ? html`
+                      <span class="jr-gallery-count kc-tabular">
+                        ${props.totalMatchingCount} / ${props.totalSnapshotCount} ${L.photos_unit}
+                      </span>
+                    `
+                    : nothing
+                }
+              </div>
               ${
                 playUrl
                   ? html`
@@ -348,7 +428,13 @@ export function renderPhotoGallery(props: PhotoGalleryProps): TemplateResult {
                       type="button"
                       class="kc-btn-secondary"
                       data-open-timelapse="true"
-                      @click=${() => props.onOpenTimelapse(run)}
+                      @click=${() => {
+                        if (activeCamera) {
+                          props.onOpenCameraTimelapse(run, activeCamera);
+                        } else {
+                          props.onOpenTimelapse(run);
+                        }
+                      }}
                     >
                       <ha-icon icon="mdi:play-circle-outline" aria-hidden="true"></ha-icon>
                       <span>${L.play_timelapse}</span>
@@ -408,11 +494,55 @@ export function renderPhotoGallery(props: PhotoGalleryProps): TemplateResult {
                             <ha-icon icon="mdi:camera-outline" aria-hidden="true"></ha-icon>
                           </span>`
                       }
+                      ${
+                        snap.starred || snap.exclude_from_timelapse
+                          ? html`
+                            <span class="jr-photo-badges">
+                              ${
+                                snap.starred
+                                  ? html`<span
+                                    class="jr-photo-badge is-star"
+                                    data-snap-starred="true"
+                                    title=${L.filter_starred}
+                                    aria-label=${L.filter_starred}
+                                  >
+                                    <ha-icon icon="mdi:star" aria-hidden="true"></ha-icon>
+                                  </span>`
+                                  : nothing
+                              }
+                              ${
+                                snap.exclude_from_timelapse
+                                  ? html`<span
+                                    class="jr-photo-badge is-excluded"
+                                    data-snap-excluded="true"
+                                    title=${L.excluded_from_timelapse_badge}
+                                    aria-label=${L.excluded_from_timelapse_badge}
+                                  >
+                                    <ha-icon icon="mdi:movie-off-outline" aria-hidden="true"></ha-icon>
+                                  </span>`
+                                  : nothing
+                              }
+                            </span>
+                          `
+                          : nothing
+                      }
                     </span>
                     <span class="jr-photo-meta">
                       <span class="jr-photo-title kc-tabular">
                         <strong>${dayPrefix} ${snap.run_day}</strong> · ${snap.phase_label}
                       </span>
+                      ${
+                        multiCamera && snap.camera_label
+                          ? html`<span class="jr-photo-cam-label" data-snap-camera-label="true">
+                            ${snap.camera_label}
+                          </span>`
+                          : nothing
+                      }
+                      ${
+                        snap.note
+                          ? html`<span class="jr-photo-caption" data-snap-caption="true">${snap.note}</span>`
+                          : nothing
+                      }
                       ${
                         climate
                           ? html`<span class="jr-photo-climate kc-tabular">${climate}</span>`

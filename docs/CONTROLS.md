@@ -47,7 +47,7 @@ immediate while structural wiring stays safe:
 | **Drying & curing containers** (`drying` / `curing` phase; jar/bag hygrometers, optional jar temp, burp alert RH threshold) | Switch phase via **Growth phase** `select` or **Manage Grow Run**; add or edit containers via **Curing Jar / Bag** sub-entry | Growbox / Sub-entry | Phase switch: immediate; Sub-entry: reloads entry |
 | **Cross-device actuator wiring** (`device_binding`: cross-device `mode_select`, `power_switch`, `power_sensor`, display name) | Same-device entities auto-group automatically; link separate HA devices via **Device Wiring** sub-entry | Growbox *(internal sub-entry)* | Reloads entry |
 | **Auxiliary sensors, energy & AI Grow Check** (IR leaf temp, door contact + debounce, floor leak, PPFD/Lux + factor + `nominal_ppfd_umol`, CO₂, outdoor weather/RH, `ai_task.*`, wattage plugs; `electricity_price_per_kwh`, `manual_hold_minutes`; `door_auto_tending`) | Sensors & wattage plugs in **Configure → Auxiliary Sensors, Power Monitoring & AI Check**; scalar debounce, Lux factor, nominal PPFD, electricity price & manual hold inline in **Settings** tab or **Configure**; door auto-tending as live `CONFIG` switch | Growbox | Live switch & scalar options (Settings Hub): immediate; `manual_hold_minutes` & Options flow: reloads entry |
-| **Camera, timelapse & grow run lifecycle** (`tent_camera`, `camera_view`, daily snapshots, timelapse GIF; start/finish run, metadata, dry yield, export, actuator pause/exclude) | Camera entity in **Configure → Camera & Timelapse**; `camera_view`, snapshots/day & timelapse GIF inline in **Settings** tab; guided run transitions in **Configure → Manage Grow Run** or **Run & Maintenance** / **Grow Journal** cards; live pause/exclude on **Regulated Devices** card | Growbox | Dashboard actions, exclusions & scalar camera options (Settings Hub): immediate; Camera entity / Options flow: reloads entry |
+| **Camera, timelapse & grow run lifecycle** (`tent_camera` / `tent_cameras` up to 4 cameras, `camera_view`, daily snapshots, per-camera timelapse GIFs; start/finish run, metadata, dry yield, export, actuator pause/exclude) | Up to 4 labeled cameras (`camera.*` / `image.*`) in **Configure → Camera & Timelapse**; `camera_view`, snapshots/day & timelapse GIF inline in **Settings** tab; guided run transitions in **Configure → Manage Grow Run** or **Run & Maintenance** / **Grow Journal** cards; live pause/exclude on **Regulated Devices** card | Growbox | Dashboard actions, exclusions & scalar camera options (Settings Hub): immediate; Camera entities / Options flow: reloads entry |
 
 ## Primary Entities (Growbox Device)
 
@@ -189,6 +189,7 @@ subentry under **Settings → Devices & services → KrautControl**:
 | `binary_sensor` | **Actuator at capacity** | Always *(disabled by default)* | `PROBLEM` diagnostic sensor; turns `on` when an actuator runs continuously at maximum useful output while climate stays outside target (not explained by user caps, intake physics, or mutual conflicts). Attributes expose `at_capacity_roles` and `capacity_states`; enables the `kraut_control.device_at_capacity` trigger and condition. |
 | `binary_sensor` | **Action hint active** | Always *(disabled by default)* | Advisory diagnostic sensor (no `PROBLEM` class); turns `on` when KrautControl suggests a live manual intervention (for example opening a window when outdoor air is cooler/drier, closing a window when cold, checking an appliance tank, raising a thermally dimmed light, inspecting a worn carbon filter, or manually watering a dry locked/monitor-only zone — strictly suppressed during Standby, Curing, tending, P0 emergencies, degraded fusion, or guarded flowering dark periods). Attributes expose `hint_codes` and localized `active_hints` (also mirrored in `sensor.<growbox>_status` as `action_hints`); enables the `kraut_control.action_hint_active` trigger and condition. |
 | `binary_sensor` | **Phase plan end reached** | Always *(disabled by default)* | Advisory diagnostic sensor (no `PROBLEM` class); turns `on` once the active growth phase exceeds its planned duration in days from the per-run phase plan (strictly advisory — never switches phases automatically). Attributes expose `active_phase`, `phase_day`, `planned_days`, `overdue_days`, and `phase_plan`; enables the `kraut_control.phase_plan_due` trigger and condition. |
+| `binary_sensor` | **Advisory harvest slot open** | Always *(disabled by default)* | Opt-in one-shot advisory diagnostic sensor (no `PROBLEM` class); turns `on` once during the final `2 h` before scheduled lights-on when the active run uses `harvest_slot_preference: end_of_dark_period` and **Mark ready for harvest** (`harvest_ready_marked`) is enabled. Never controls lights or switches phases automatically; turns `off` when the slot closes and stays `off` on subsequent mornings until re-armed. Enables the `kraut_control.harvest_slot_open` trigger and condition. |
 
 ## Respectful Manual Override Tracking (`event.context`)
 
@@ -405,8 +406,12 @@ DLI, coupled Lung Room climate, and irrigation soil moisture)
   specific `run_id` such as `run-001` (shown in the run title tooltip, `report.json`, and diagnostics).
 - **`format`** *(optional, default `json`)*: `json` or `markdown`.
 - **`include_statistics`** *(optional, default `true`)*: Query Home Assistant
-  Long-Term Statistics for each run's time window (gracefully omitted if
-  Recorder is unavailable).
+  Long-Term Statistics for each run's time window (gracefully omitted with an
+  honest `statistics_warning` if Recorder is unavailable or excludes sensors).
+- **`statistics_resolution`** *(optional, default `day`)*: `day` (compact daily
+  min/mean/max buckets) or `hour` (hourly UTC Long-Term Statistics plus
+  DST-safe lights-on vs. lights-off day/night splits, Markdown day/night
+  summary table, and sparklines).
 - **`include_timelapse`** *(optional, default `true`)*: Compile captured JPEG
   snapshots into an animated timelapse GIF (`timelapse.gif`) when at least two
   photos exist for a run and link it inside Markdown/JSON exports.
@@ -418,15 +423,36 @@ field reference, JSON Schema (`v1`), and versioning policy.
 
 ### `kraut_control.capture_snapshot`
 
-Captures an immediate JPEG snapshot from the growbox's linked `tent_camera`
-into `config/kraut_control_exports/snapshots/<growbox>/<run_id>/` and records
-its run day, growth phase, and live climate telemetry on the active grow run
-(`SupportsResponse.OPTIONAL`).
+Captures an immediate JPEG snapshot from one of the growbox's linked cameras
+(defaults to the primary `tent_camera`) into
+`config/kraut_control_exports/snapshots/<growbox>/<run_id>/` and records its
+camera ID/label, run day, growth phase, and live climate telemetry on the
+active grow run (`SupportsResponse.OPTIONAL`).
 
 - **Target:** Growbox entity, device, area, floor, or label
 - **`allow_dark`** *(optional, default `false`)*: Override the photoperiod
   lights-on guard during non-flowering dark periods. Always refused while the
-  photoperiod flowering `dark_period_light_leak_guard` is active.
+  photoperiod flowering `dark_period_light_leak_guard` is active (enforced for
+  **every** configured camera).
+- **`camera_entity_id`** *(optional entity ID)*: Specific configured `camera.*`
+  or `image.*` entity to capture from (defaults to the primary camera).
+
+### `kraut_control.update_snapshot`
+
+Updates photo metadata on an active or archived grow run without touching the
+image file (`SupportsResponse.OPTIONAL`).
+
+- **Target:** Growbox entity, device, area, floor, or label
+- **`file_path`** *(required string)*: Relative snapshot path inside the run.
+- **`run_id`** *(optional string)*: Target run ID (defaults to searching the
+  active run then archived runs).
+- **`note`** *(optional string or `null`, max 500 chars)*: Short photo caption
+  shown in reports and the Grow Journal (pass `""` or `null` to clear).
+- **`starred`** *(optional boolean)*: Mark or unmark the photo as a favorite
+  highlight.
+- **`exclude_from_timelapse`** *(optional boolean)*: Exclude this frame from
+  timelapse GIF generation while keeping the file on disk and in the gallery
+  (automatically refreshes or removes an existing timelapse GIF for that camera).
 
 ### `kraut_control.analyze_growbox`
 
@@ -454,9 +480,14 @@ truth.
   `irrigation`, `energy`, `camera`, `journal`). When omitted, all sections
   available on the growbox are included (honoring `include_camera` /
   `include_statistics`).
-- **`include_camera`** *(optional, default `true`)*: Attaches the linked
-  `camera.*` entity **only during `is_lights_on`** — strictly skipped during
-  dark periods (`dark_period_guard`).
+- **`include_camera`** *(optional, default `true`)*: Attaches configured tent
+  camera(s) (`camera.*` / `image.*`) **only during `is_lights_on`** — strictly
+  skipped during dark periods (`dark_period_guard`).
+- **`camera_scope`** *(optional: `primary` | `all`, default `primary`)*:
+  Chooses whether to attach only the primary tent camera (saves tokens/cost)
+  or all configured tent cameras (up to `4` views, sequentially fetched,
+  downscaled within a `<= 1.5 MB` combined JPEG budget, and strictly guarded by
+  the same dark-period check for every camera).
 - **`include_statistics`** *(optional, default `true`)*: Include Home Assistant
   Recorder daily Long-Term Statistics in the prompt telemetry.
 - **`attachments`** *(optional list, max `3`)*: Additional user images (for
@@ -466,6 +497,23 @@ truth.
   `media-source://kraut_control/ai_upload/<token>` and are deleted immediately
   in a `finally:` block as soon as the analysis finishes or fails. User photos
   are independent of the tent camera's flowering dark-period guard.
+- **`history`** *(optional list of `{role: "user" | "assistant", content: str}`,
+  max `6` turns)*: Replays prior turns statelessly over `ai_task.generate_data`
+  for follow-up questions while preserving KrautControl's read-only guarantee
+  (`ADR-8`; never uses HA `conversation.process`). Prior turns are validated,
+  length-bounded, and wrapped in `<user_question>` / `<previous_answer>`
+  delimiters marked as untrusted data. Follow-up turns skip tent-camera
+  attachments by default unless `include_camera: true` is explicitly passed
+  (still dark-period-guarded).
+- **`frozen_context`** *(optional string)*: Reuses the `context_markdown`
+  snapshot returned on turn 1 so follow-up questions run against consistent
+  telemetry without re-querying Recorder statistics.
+- **`refresh_context`** *(optional boolean, default `false`)*: Rebuilds fresh
+  live climate and statistics context even when `frozen_context` is supplied.
+- **Rate limit & feedback-loop protection:** Enforces at most `1` in-flight
+  request per growbox with a `2 s` cooldown interval, and excludes saved
+  `ai_check` journal entries from `AI_SECTION_JOURNAL` by default so the model
+  never re-ingests its own past outputs as observed facts.
 
 ### `kraut_control.set_actuator_exclusion`
 
@@ -499,15 +547,33 @@ Logbook; `SupportsResponse.OPTIONAL`).
 
 - **Target:** Growbox entity, device, area, floor, or label
 - **`text`** *(required string, max 1000 chars)*: Observation, feeding/watering
-  note, training step, IPM note, or milestone.
+  note, training step, IPM note, milestone, or 1-line summary title for an AI
+  check.
+- **`body`** *(optional string, max 8000 chars)*: Extended Markdown body
+  (used by saved `ai_check` entries; rendered safely via the XSS-sanitized
+  Markdown renderer in the Journal card and included as a labeled blockquote in
+  Markdown reports).
 - **`category`** *(optional, default `note`)*: `note`, `watering_feeding`,
-  `training`, `defoliation`, `transplant`, `ipm`, or `milestone`.
+  `training`, `defoliation`, `transplant`, `ipm`, `milestone`,
+  `trichome_check`, or `ai_check` (capped at `20` `ai_check` entries per run;
+  excluded from future AI prompts by default).
+- **`trichome_clear_pct` / `trichome_cloudy_pct` / `trichome_amber_pct`**
+  *(optional integers `0..100`, all three together summing to `100`)*: Structured
+  trichome inspection split saved on the entry (most useful with
+  `category: trichome_check`), driving the Run card's advisory maturity trend
+  and exported in JSON & Markdown grow reports.
 - **`attach_snapshot`** *(optional, default `false`)*: Capture a new
   lights-on tent-camera JPEG snapshot and link it to the entry (strictly
   skipped during dark periods and flowering nights while still saving your
   note).
 - **`use_latest_snapshot`** *(optional, default `false`)*: Link the most
   recently captured snapshot of the current run instead of taking a new photo.
+- **`snapshot_path`** *(optional string)*: Attach one existing snapshot from
+  the targeted run by its relative path.
+- **`snapshot_paths`** *(optional list of strings, max `8`)*: Attach multiple
+  existing snapshots from the targeted run to a single journal note.
+- **`camera_entity_id`** *(optional entity ID)*: Specific configured camera to
+  capture from when `attach_snapshot: true` (defaults to the primary camera).
 - **`timestamp`** *(optional ISO string)*: Backdate an entry within the run's
   window; automatically backfills canopy Temp/RH/Leaf-VPD from Home Assistant
   Recorder (with Long-Term Statistics fallback for > 10 days).
@@ -518,8 +584,10 @@ Logbook; `SupportsResponse.OPTIONAL`).
 
 ### `kraut_control.update_journal_entry` & `kraut_control.delete_journal_entry`
 
-Edit (`text`, `category`, `timestamp`, `snapshot_path`) or permanently delete
-existing journal entries on the active run or any archived run.
+Edit (`text`, `body`, `category`, `timestamp`, `snapshot_path`,
+`snapshot_paths`, `trichome_clear_pct`, `trichome_cloudy_pct`,
+`trichome_amber_pct`) or permanently delete existing journal entries on the
+active run or any archived run.
 
 ### `kraut_control.delete_snapshot`
 
@@ -530,8 +598,12 @@ access immediately, and refreshes or removes the run's `timelapse.gif`.
 ### `kraut_control.update_run_metadata`
 
 Updates `run_name`, `cultivar`, `breeder`, `genetics_type`, `plant_count`,
-`substrate_note`, or `dry_yield_grams` (with automatic `g/kWh` efficiency
-calculation) on the active run or any archived run.
+`substrate_note`, `dry_yield_grams` (with automatic `g/kWh` efficiency
+calculation), `expected_harvest_day` (`21..240`, or `0`/`null` to clear and
+use genetics defaults), `harvest_slot_preference` (`any_time` or
+`end_of_dark_period`), or `harvest_ready_marked` (arms/resets the one-shot
+advisory harvest slot reminder on the active run) on the active run or any
+archived run.
 
 ### `kraut_control.reset_carbon_filter_wear`
 

@@ -158,6 +158,21 @@ def _extract_upload_token(identifier: str) -> str | None:
     return raw if raw and "/" not in raw else None
 
 
+def is_ephemeral_ai_photo_owned_by(
+    hass: HomeAssistant,
+    media_content_id: str,
+    user_id: str | None,
+) -> bool:
+    """Return True if the ephemeral upload belongs to ``user_id`` (or is unbound)."""
+    token = _extract_upload_token(media_content_id)
+    if token is None:
+        return True
+    photo = _photo_store(hass).get(token)
+    if photo is None or photo.owner_id is None:
+        return True
+    return user_id is not None and photo.owner_id == user_id
+
+
 def delete_ephemeral_ai_photo(hass: HomeAssistant, media_content_id: str) -> bool:
     """Immediately delete an ephemeral AI photo by ``media_content_id`` or identifier."""
     token = _extract_upload_token(media_content_id)

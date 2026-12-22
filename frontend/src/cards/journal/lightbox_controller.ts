@@ -9,6 +9,7 @@ import type { ReactiveController, ReactiveControllerHost } from "lit";
 
 import type { JournalCardI18nKey } from "../../generated/card_i18n.ts";
 import type {
+  JournalCameraMeta,
   JournalPayload,
   JournalRunSummary,
   JournalSnapshotItem,
@@ -38,6 +39,8 @@ export class JournalLightboxController implements ReactiveController {
   private readonly _options: JournalLightboxOptions;
   private _media: LightboxMedia | null = null;
   private _confirmDelete = false;
+  private _captionDraft = "";
+  private _captionDirty = false;
   private _trigger: HTMLElement | null = null;
   private _focusSeq = 0;
 
@@ -61,6 +64,11 @@ export class JournalLightboxController implements ReactiveController {
       return;
     }
     if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    // Do not hijack ArrowLeft/ArrowRight while editing the inline photo caption input.
+    const active = this._host.shadowRoot?.activeElement;
+    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+      return;
+    }
     if (ev.key === "ArrowLeft" && this._media.snapshotIndex != null) {
       ev.preventDefault();
       this.step(-1);
@@ -82,6 +90,22 @@ export class JournalLightboxController implements ReactiveController {
 
   get confirmDelete(): boolean {
     return this._confirmDelete;
+  }
+
+  get captionDraft(): string {
+    return this._captionDraft;
+  }
+
+  setCaptionDraft(value: string): void {
+    this._captionDraft = value;
+    this._captionDirty = true;
+    this._host.requestUpdate();
+  }
+
+  markCaptionSaved(value: string): void {
+    this._captionDraft = value;
+    this._captionDirty = false;
+    this._host.requestUpdate();
   }
 
   hostConnected(): void {
@@ -112,6 +136,8 @@ export class JournalLightboxController implements ReactiveController {
   reset(): void {
     this._media = null;
     this._confirmDelete = false;
+    this._captionDraft = "";
+    this._captionDirty = false;
     this._trigger = null;
     this._host.requestUpdate();
   }
@@ -124,33 +150,47 @@ export class JournalLightboxController implements ReactiveController {
     const L = this._options.getLabels();
     const climate = formatClimateContext(snap);
     const ts = formatJournalTimestamp(snap.captured_at, this._options.getLang());
+    this._captionDraft = snap.note || "";
+    this._captionDirty = false;
     this._setMedia({
       path: snap.image_url,
       filePath: snap.file_path || null,
       title: `${L.day_prefix} ${snap.run_day} · ${snap.phase_label}`,
       subtitle: [ts, climate].filter(Boolean).join(" · "),
       snapshotIndex: index,
+      cameraLabel: snap.camera_label || null,
+      capturedAt: snap.captured_at || null,
     });
   }
 
-  openPhotoUrl(item: JournalTimelineItem): void {
-    if (!item.image_url) return;
+  openPhotoUrl(item: JournalTimelineItem, specificUrl?: string | null): void {
+    const targetUrl = specificUrl || item.image_url;
+    if (!targetUrl) return;
     const snaps = this._options.getPayload()?.snapshots || [];
-    const matchIdx = snaps.findIndex((s) => s.image_url === item.image_url);
+    const matchIdx = snaps.findIndex((s) => s.image_url === targetUrl);
     if (matchIdx >= 0) {
       this.openSnapshot(matchIdx);
       return;
     }
-    this._options.enqueueMediaFetch(item.image_url, { priority: true });
+    this._options.enqueueMediaFetch(targetUrl, { priority: true });
     const L = this._options.getLabels();
     const climate = formatClimateContext(item);
     const ts = formatJournalTimestamp(item.timestamp_utc, this._options.getLang());
+    const urlIdx = item.image_urls ? item.image_urls.indexOf(targetUrl) : -1;
+    const matchedFilePath =
+      urlIdx >= 0 && item.snapshot_paths?.[urlIdx]
+        ? item.snapshot_paths[urlIdx]
+        : item.file_path || item.snapshot_path || null;
+    this._captionDraft = item.note || "";
+    this._captionDirty = false;
     this._setMedia({
-      path: item.image_url,
-      filePath: item.file_path || item.snapshot_path || null,
+      path: targetUrl,
+      filePath: matchedFilePath,
       title: `${L.day_prefix} ${item.run_day ?? 1} · ${item.phase_label}`,
       subtitle: [ts, climate].filter(Boolean).join(" · "),
       snapshotIndex: null,
+      cameraLabel: item.camera_label || null,
+      capturedAt: item.timestamp_utc || null,
     });
   }
 
@@ -159,11 +199,29 @@ export class JournalLightboxController implements ReactiveController {
     if (!tlUrl) return;
     this._options.enqueueMediaFetch(tlUrl, { priority: true, forceRefresh: true });
     const L = this._options.getLabels();
+    this._captionDraft = "";
+    this._captionDirty = false;
     this._setMedia({
       path: tlUrl,
       filePath: null,
       title: `${L.timelapse_title} · ${runDisplayLabel(run)}`,
       subtitle: `${run.snapshot_count} ${L.photos_unit}`,
+      snapshotIndex: null,
+    });
+  }
+
+  openCameraTimelapse(run: JournalRunSummary, camera: JournalCameraMeta): void {
+    const tlUrl = camera.timelapse_url || camera.timelapse_generate_url;
+    if (!tlUrl) return;
+    this._options.enqueueMediaFetch(tlUrl, { priority: true, forceRefresh: true });
+    const L = this._options.getLabels();
+    this._captionDraft = "";
+    this._captionDirty = false;
+    this._setMedia({
+      path: tlUrl,
+      filePath: null,
+      title: `${L.timelapse_title} · ${camera.label}`,
+      subtitle: `${runDisplayLabel(run)} · ${camera.snapshot_count} ${L.photos_unit}`,
       snapshotIndex: null,
     });
   }
@@ -214,15 +272,27 @@ export class JournalLightboxController implements ReactiveController {
       );
       if (nextIdx < 0) {
         this.close();
-      } else if (nextIdx !== lb.snapshotIndex) {
-        this._media = { ...lb, snapshotIndex: nextIdx };
-        this._host.requestUpdate();
+      } else {
+        const matched = snapshots[nextIdx];
+        let changed = false;
+        if (nextIdx !== lb.snapshotIndex) {
+          this._media = { ...lb, snapshotIndex: nextIdx };
+          changed = true;
+        }
+        if (!this._captionDirty && (matched.note || "") !== this._captionDraft) {
+          this._captionDraft = matched.note || "";
+          changed = true;
+        }
+        if (changed) this._host.requestUpdate();
       }
     } else if (lb.filePath) {
       const stillExists =
         snapshots.some((snap) => snap.file_path === lb.filePath) ||
         timeline.some(
-          (item) => item.file_path === lb.filePath || item.snapshot_path === lb.filePath,
+          (item) =>
+            item.file_path === lb.filePath ||
+            item.snapshot_path === lb.filePath ||
+            Boolean(item.snapshot_paths?.includes(lb.filePath!)),
         );
       if (!stillExists) {
         this.close();

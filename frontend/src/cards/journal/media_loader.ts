@@ -102,6 +102,9 @@ export class JournalMediaLoader {
     }
     for (const item of payload.timeline || []) {
       if (item.image_url) paths.add(item.image_url);
+      for (const extraUrl of item.image_urls || []) {
+        if (extraUrl) paths.add(extraUrl);
+      }
     }
     for (const path of paths) {
       this.enqueue(path);

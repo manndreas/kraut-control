@@ -11,6 +11,7 @@ import { expect, test } from "vitest";
 import "../../src/components/tooltip.ts";
 import enFieldGuideLocale from "../../../custom_components/kraut_control/locale/field_guide/en.json";
 import { KrautControlActuatorsCard } from "../../src/cards/actuators/actuators-card.ts";
+import { KrautControlCameraCard } from "../../src/cards/camera/camera-card.ts";
 import { KrautControlClimateChartCard } from "../../src/cards/climate_chart/climate-chart-card.ts";
 import { KrautControlCuringCard } from "../../src/cards/curing/curing-card.ts";
 import { KrautControlFieldGuideCard } from "../../src/cards/field_guide/field-guide-card.ts";
@@ -25,6 +26,7 @@ import { KrautControlSettingsCard } from "../../src/cards/settings/settings-card
 import { KrautControlStatusCard } from "../../src/cards/status/status-card.ts";
 import type {
   ActuatorOverviewPayload,
+  CameraOverviewPayload,
   ClimateTargetsPayload,
   CuringOverviewPayload,
   GrowboxOverviewPayload,
@@ -278,14 +280,14 @@ test("kraut-control-journal-card responds to @container width, zero overflow, an
   await nextFrame(card);
   const lbDialog = card.shadowRoot?.querySelector<HTMLElement>(".jr-lightbox-dialog");
   expect(lbDialog).not.toBeNull();
-  const lbButtons = Array.from(
-    lbDialog!.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
+  const lbFocusables = Array.from(
+    lbDialog!.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)"),
   );
-  expect(lbButtons.length).toBeGreaterThanOrEqual(2);
-  lbButtons[lbButtons.length - 1].focus();
+  expect(lbFocusables.length).toBeGreaterThanOrEqual(2);
+  lbFocusables[lbFocusables.length - 1].focus();
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", cancelable: true }));
   await nextFrame(card);
-  expect(card.shadowRoot?.activeElement).toBe(lbButtons[0]);
+  expect(card.shadowRoot?.activeElement).toBe(lbFocusables[0]);
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
   await nextFrame(card);
   expect(card.shadowRoot?.querySelector(".jr-lightbox-dialog")).toBeNull();
@@ -3101,6 +3103,336 @@ test("kraut-control-settings-card (#26 Stage 1) renders cleanly at 360px mobile 
     wrapper.style.width = "820px";
     await nextFrame(card);
     expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);
+  } finally {
+    wrapper.remove();
+  }
+});
+
+test("kraut-control-journal-card multi-camera tabs, star filter & editable Lightbox keep zero overflow at 360px in Chromium (#24, #27)", async () => {
+  const payload = {
+    found: true,
+    language: "en",
+    entry_id: "e_browser_mc_journal",
+    growbox: "MultiCam Tent",
+    status_entity_id: "sensor.mc_status",
+    has_camera: true,
+    is_lights_on: true,
+    can_capture_snapshot_now: true,
+    has_latest_snapshot: true,
+    timelapse_enabled: true,
+    cameras: [
+      {
+        entity_id: "camera.top",
+        label: "Top View",
+        slug: "camera_top",
+        is_primary: true,
+        snapshot_count: 2,
+        has_timelapse: true,
+        timelapse_url: "/api/kraut_control/snapshots/e_browser_mc_journal/timelapse.gif",
+      },
+      {
+        entity_id: "image.side",
+        label: "Side Canopy",
+        slug: "image_side",
+        is_primary: false,
+        snapshot_count: 1,
+        has_timelapse: false,
+        timelapse_url: null,
+      },
+    ],
+    runs: [
+      {
+        run_id: "run-001",
+        selector: "run-001",
+        run_number: 1,
+        run_name: "MultiCam Run",
+        display_name: "MultiCam Run",
+        status: "active",
+        active_phase: "early_flower",
+        active_phase_label: "Early Flower",
+        genetics_type: "photoperiod",
+        started_at: "2026-06-01T08:00:00+00:00",
+        finished_at: null,
+        total_days: 14,
+        flower_days: 4,
+        total_energy_kwh: 18.2,
+        estimated_cost: 5.4,
+        currency: "EUR",
+        average_stability_score: 94,
+        journal_count: 1,
+        snapshot_count: 3,
+        has_timelapse: true,
+        timelapse_url: "/api/kraut_control/snapshots/e_browser_mc_journal/timelapse.gif",
+        notes: null,
+      },
+    ],
+    selected_run: {
+      run_id: "run-001",
+      selector: "run-001",
+      run_number: 1,
+      run_name: "MultiCam Run",
+      display_name: "MultiCam Run",
+      status: "active",
+      active_phase: "early_flower",
+      active_phase_label: "Early Flower",
+      genetics_type: "photoperiod",
+      started_at: "2026-06-01T08:00:00+00:00",
+      finished_at: null,
+      total_days: 14,
+      flower_days: 4,
+      total_energy_kwh: 18.2,
+      estimated_cost: 5.4,
+      currency: "EUR",
+      average_stability_score: 94,
+      journal_count: 1,
+      snapshot_count: 3,
+      has_timelapse: true,
+      timelapse_url: "/api/kraut_control/snapshots/e_browser_mc_journal/timelapse.gif",
+      notes: null,
+    },
+    phases: [
+      {
+        phase: "early_flower",
+        phase_label: "Early Flower",
+        started_at: "2026-06-10T08:00:00+00:00",
+        ended_at: null,
+        duration_days: 4,
+      },
+    ],
+    snapshots: [
+      {
+        captured_at: "2026-06-14T12:00:00+00:00",
+        file_path: "snapshots/mc/run_001/top.jpg",
+        image_url: "/api/kraut_control/snapshots/e_browser_mc_journal/top.jpg",
+        run_day: 14,
+        phase: "early_flower",
+        phase_label: "Early Flower",
+        phase_day: 4,
+        slot_key: "2026-06-14:noon",
+        canopy_temp_c: 24.4,
+        canopy_rh_pct: 52,
+        leaf_vpd_kpa: 1.24,
+        camera_id: "camera.top",
+        camera_label: "Top View",
+        note: "Main cola height check",
+        starred: true,
+        exclude_from_timelapse: false,
+      },
+      {
+        captured_at: "2026-06-14T12:02:00+00:00",
+        file_path: "snapshots/mc/run_001/side.jpg",
+        image_url: "/api/kraut_control/snapshots/e_browser_mc_journal/side.jpg",
+        run_day: 14,
+        phase: "early_flower",
+        phase_label: "Early Flower",
+        phase_day: 4,
+        slot_key: "2026-06-14:noon",
+        canopy_temp_c: 24.4,
+        canopy_rh_pct: 52,
+        leaf_vpd_kpa: 1.24,
+        camera_id: "image.side",
+        camera_label: "Side Canopy",
+        note: null,
+        starred: false,
+        exclude_from_timelapse: true,
+      },
+    ],
+    timeline: [
+      {
+        id: "j1",
+        entry_id: "j1",
+        kind: "journal",
+        timestamp_utc: "2026-06-14T13:00:00+00:00",
+        run_day: 14,
+        phase: "early_flower",
+        phase_label: "Early Flower",
+        category: "training",
+        category_label: "Training",
+        text: "Multi-angle canopy inspection",
+        snapshot_paths: ["snapshots/mc/run_001/top.jpg", "snapshots/mc/run_001/side.jpg"],
+        image_url: "/api/kraut_control/snapshots/e_browser_mc_journal/top.jpg",
+        image_urls: [
+          "/api/kraut_control/snapshots/e_browser_mc_journal/top.jpg",
+          "/api/kraut_control/snapshots/e_browser_mc_journal/side.jpg",
+        ],
+      },
+    ],
+    categories: [{ id: "training", label: "Training", icon: "mdi:content-cut" }],
+  };
+
+  const wrapper = document.createElement("div");
+  wrapper.style.width = "360px";
+  const card = new KrautControlJournalCard();
+  card.setConfig({ growbox: "MultiCam Tent", language: "en" });
+  wrapper.appendChild(card);
+  document.body.appendChild(wrapper);
+  try {
+    card.hass = {
+      language: "en",
+      states: { "sensor.mc_status": { state: "optimal" } },
+      callWS: async <T>() => payload as unknown as T,
+    };
+    await waitForShadow<HTMLElement>(card, '[data-multi-photo-strip="true"]');
+    await nextFrame(card);
+    const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
+    expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);
+
+    // Switch to Photos tab with multi-camera tabs + star filter at 360px
+    card.shadowRoot!.querySelector<HTMLButtonElement>('button[data-filter="snapshot"]')!.click();
+    await waitForShadow<HTMLElement>(card, '[data-camera-tabs="true"]');
+    await nextFrame(card);
+    expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);
+
+    // Open Lightbox and verify inline caption bar + toolbar fit cleanly at 360px
+    card.shadowRoot!.querySelector<HTMLButtonElement>(".jr-photo-card")!.click();
+    const lbDialog = await waitForShadow<HTMLElement>(card, ".jr-lightbox-dialog");
+    await nextFrame(card);
+    expect(lbDialog.querySelector('[data-lightbox-caption-form="true"]')).not.toBeNull();
+    expect(lbDialog.scrollWidth).toBeLessThanOrEqual(lbDialog.clientWidth + 1);
+  } finally {
+    wrapper.remove();
+  }
+});
+
+test("kraut-control-camera-card fits 360px/412px with zero overflow, fixed 16:9 stage, compare view, and dark guard", async () => {
+  const payload: CameraOverviewPayload = {
+    found: true,
+    language: "en",
+    entry_id: "e_browser_cam",
+    growbox: "Camera Tent",
+    status_entity_id: "sensor.camera_tent_status",
+    phase_entity_id: "select.camera_tent_phase",
+    run_id: "run_001",
+    run_day: 34,
+    phase: "early_flower",
+    phase_label: "Early Flower",
+    camera_view: "auto",
+    is_lights_on: false,
+    dark_period_light_leak_guard: true,
+    can_capture_snapshot_now: false,
+    capture_block_reason: "dark_period_flowering",
+    timelapse_enabled: true,
+    max_snapshots_per_camera: 500,
+    cameras: [
+      {
+        entity_id: "camera.cam_top",
+        label: "Top View",
+        slug: "top_view",
+        is_primary: true,
+        is_available: true,
+        snapshot_count: 142,
+        last_captured_at: "2026-05-20T12:00:00+00:00",
+        has_timelapse: true,
+        timelapse_url: "/api/kraut_control/snapshots/e_browser_cam/tl.gif",
+        timelapse_generate_url: "/api/kraut_control/snapshots/e_browser_cam/tl.gif",
+        recent_snapshots: [1, 2, 3, 4, 5, 6].map((idx) => ({
+          captured_at: `2026-05-${21 - idx}T12:00:00+00:00`,
+          file_path: `snaps/top_${idx}.jpg`,
+          image_url: `/api/kraut_control/snapshots/e_browser_cam/top_${idx}.jpg`,
+          run_day: 35 - idx,
+          phase: "early_flower",
+          phase_label: "Early Flower",
+          phase_day: 12,
+          canopy_temp_c: 24.5,
+          canopy_rh_pct: 54,
+          leaf_vpd_kpa: 1.18,
+          camera_id: "camera.cam_top",
+          camera_label: "Top View",
+          note: idx === 1 ? "Frosty top colas" : null,
+          starred: idx === 1,
+          exclude_from_timelapse: false,
+        })),
+        compare_snapshot: {
+          captured_at: "2026-05-13T12:00:00+00:00",
+          file_path: "snaps/top_old.jpg",
+          image_url: "/api/kraut_control/snapshots/e_browser_cam/top_old.jpg",
+          run_day: 27,
+          phase: "stretch",
+          phase_label: "Stretch",
+          phase_day: 10,
+          canopy_temp_c: 25.0,
+          canopy_rh_pct: 58,
+          leaf_vpd_kpa: 1.05,
+          camera_id: "camera.cam_top",
+          camera_label: "Top View",
+          note: null,
+          starred: false,
+          exclude_from_timelapse: false,
+        },
+        compare_days_apart: 7,
+      },
+      {
+        entity_id: "camera.cam_side",
+        label: "Side Canopy",
+        slug: "side_canopy",
+        is_primary: false,
+        is_available: true,
+        snapshot_count: 18,
+        last_captured_at: "2026-05-20T12:00:00+00:00",
+        has_timelapse: false,
+        timelapse_url: null,
+        timelapse_generate_url: null,
+        recent_snapshots: [],
+        compare_snapshot: null,
+        compare_days_apart: null,
+      },
+    ],
+  };
+
+  const wrapper = document.createElement("div");
+  wrapper.style.width = "360px";
+  const card = new KrautControlCameraCard();
+  card.setConfig({ growbox: "Camera Tent", journal_path: "camera_tent-journal", language: "en" });
+  wrapper.appendChild(card);
+  document.body.appendChild(wrapper);
+  try {
+    card.hass = {
+      language: "en",
+      states: {
+        "camera.cam_top": {
+          state: "idle",
+          attributes: { entity_picture: "/api/camera_proxy/camera.cam_top" },
+        },
+        "camera.cam_side": {
+          state: "idle",
+          attributes: { entity_picture: "/api/camera_proxy/camera.cam_side" },
+        },
+        "sensor.camera_tent_status": { state: "optimal" },
+      },
+      callWS: async <T>() => payload as unknown as T,
+    };
+
+    const stage = await waitForShadow<HTMLElement>(card, '[data-camera-stage="dark-protected"]');
+    await nextFrame(card);
+    const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
+    expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);
+
+    // Fixed 16:9 stage geometry (zero CLS) and strict flowering dark guard (no opt-in button)
+    const stageRect = stage.getBoundingClientRect();
+    expect(stageRect.width).toBeGreaterThan(280);
+    expect(stageRect.height).toBeGreaterThan(150);
+    expect(Math.abs(stageRect.width / stageRect.height - 16 / 9)).toBeLessThan(0.15);
+    expect(card.shadowRoot!.querySelector('[data-action="opt-in-dark-live"]')).toBeNull();
+
+    // Multi-camera tabs + Compare side-by-side view fit cleanly at 360px and 412px
+    expect(card.shadowRoot!.querySelector('[data-camera-tabs="true"]')).not.toBeNull();
+    card.shadowRoot!.querySelector<HTMLButtonElement>('[data-action="toggle-compare"]')!.click();
+    await waitForShadow<HTMLElement>(card, '[data-camera-compare="true"]');
+    await nextFrame(card);
+    expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);
+
+    wrapper.style.width = "412px";
+    await nextFrame(card);
+    expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);
+
+    // Recent strip opens Lightbox cleanly and closes via Escape
+    card.shadowRoot!.querySelector<HTMLButtonElement>('[data-strip-index="0"]')!.click();
+    const lb = await waitForShadow<HTMLElement>(card, '[data-camera-lightbox="true"]');
+    await nextFrame(card);
+    expect(lb.textContent || "").toContain("Frosty top colas");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+    await nextFrame(card);
+    expect(card.shadowRoot!.querySelector('[data-camera-lightbox="true"]')).toBeNull();
   } finally {
     wrapper.remove();
   }

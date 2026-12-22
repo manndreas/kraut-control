@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from .migration import async_migrate_entry
 from .store import (
+    AiJournalMetadata,
     KrautControlStore,
     LastRunSummary,
     PhaseRecord,
@@ -11,11 +12,14 @@ from .store import (
     RunMetadata,
     RunSnapshotRecord,
     StoredGrowboxState,
+    TrichomeReading,
+    bound_run_snapshots,
     compute_yield_grams_per_kwh,
     seed_initial_run_state,
 )
 
 __all__ = [
+    "AiJournalMetadata",
     "KrautControlStore",
     "LastRunSummary",
     "PhaseRecord",
@@ -23,7 +27,9 @@ __all__ = [
     "RunMetadata",
     "RunSnapshotRecord",
     "StoredGrowboxState",
+    "TrichomeReading",
     "async_migrate_entry",
+    "bound_run_snapshots",
     "compute_yield_grams_per_kwh",
     "seed_initial_run_state",
 ]

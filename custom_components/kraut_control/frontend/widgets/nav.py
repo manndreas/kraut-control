@@ -6,7 +6,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from ...const import CONF_TENT_CAMERA
+from ...cameras import resolve_configured_cameras
 from ...coordinator.read_models import compute_carbon_filter_wear
 from ...i18n import normalize_language, t_section
 from ...identifiers import entry_display_name
@@ -50,8 +50,7 @@ def build_nav_summary_response(
         if counters.run_started_at is not None
         else 1
     )
-    raw_cam = entry.options.get(CONF_TENT_CAMERA)
-    has_camera = isinstance(raw_cam, str) and bool(raw_cam.strip())
+    has_camera = bool(resolve_configured_cameras(entry.options))
 
     devices_total = 0
     devices_active = 0

@@ -182,12 +182,23 @@ DEFAULT_STORAGE_SAVE_DELAY_SECONDS: Final = 300.0
 
 # ConfigEntry schema version & persistent storage version
 CONFIG_ENTRY_VERSION: Final = 1
-CONFIG_ENTRY_MINOR_VERSION: Final = 7
+CONFIG_ENTRY_MINOR_VERSION: Final = 8
 STORAGE_VERSION: Final = 1
-STORAGE_MINOR_VERSION: Final = 20
+STORAGE_MINOR_VERSION: Final = 23
 MAX_RUN_HISTORY: Final = 25
 MAX_JOURNAL_ENTRIES_PER_RUN: Final = 200
+MAX_AI_CHECK_ENTRIES_PER_RUN: Final = 20
 MAX_JOURNAL_TEXT_LENGTH: Final = 1000
+MAX_JOURNAL_BODY_LENGTH: Final = 8000
+MAX_JOURNAL_SNAPSHOT_PATHS: Final = 8
+MAX_SNAPSHOT_NOTE_LENGTH: Final = 500
+
+# AI Grow Check stateless conversation & rate-limit bounds (#33)
+AI_CONVERSATION_MAX_TURNS: Final = 6
+AI_HISTORY_MAX_MESSAGE_CHARS: Final = 4000
+AI_HISTORY_MAX_TOTAL_CHARS: Final = 16000
+AI_FROZEN_CONTEXT_MAX_CHARS: Final = 16000
+AI_MIN_REQUEST_INTERVAL_SECONDS: Final = 2.0
 
 # Grow journal categories
 JOURNAL_CATEGORY_NOTE: Final = "note"
@@ -197,6 +208,8 @@ JOURNAL_CATEGORY_DEFOLIATION: Final = "defoliation"
 JOURNAL_CATEGORY_TRANSPLANT: Final = "transplant"
 JOURNAL_CATEGORY_IPM: Final = "ipm"
 JOURNAL_CATEGORY_MILESTONE: Final = "milestone"
+JOURNAL_CATEGORY_TRICHOME_CHECK: Final = "trichome_check"
+JOURNAL_CATEGORY_AI_CHECK: Final = "ai_check"
 JOURNAL_CATEGORIES: Final[tuple[str, ...]] = (
     JOURNAL_CATEGORY_NOTE,
     JOURNAL_CATEGORY_WATERING_FEEDING,
@@ -205,7 +218,26 @@ JOURNAL_CATEGORIES: Final[tuple[str, ...]] = (
     JOURNAL_CATEGORY_TRANSPLANT,
     JOURNAL_CATEGORY_IPM,
     JOURNAL_CATEGORY_MILESTONE,
+    JOURNAL_CATEGORY_TRICHOME_CHECK,
+    JOURNAL_CATEGORY_AI_CHECK,
 )
+
+# Advisory Harvest Readiness Assistant defaults (#29)
+HARVEST_SLOT_ANY_TIME: Final = "any_time"
+HARVEST_SLOT_END_OF_DARK: Final = "end_of_dark_period"
+HARVEST_SLOT_PREFERENCES: Final[tuple[str, ...]] = (
+    HARVEST_SLOT_ANY_TIME,
+    HARVEST_SLOT_END_OF_DARK,
+)
+DEFAULT_HARVEST_SLOT_WINDOW_MINUTES: Final = 120
+PHOTOPERIOD_HARVEST_FLOWER_DAY_WINDOW: Final[tuple[int, int]] = (56, 70)
+AUTOFLOWER_HARVEST_TOTAL_DAY_WINDOW: Final[tuple[int, int]] = (65, 85)
+MIN_EXPECTED_HARVEST_DAY: Final = 21
+MAX_EXPECTED_HARVEST_DAY: Final = 240
+DRYING_READY_TEMP_MIN_C: Final = 16.0
+DRYING_READY_TEMP_MAX_C: Final = 20.5
+DRYING_READY_RH_MIN_PCT: Final = 50.0
+DRYING_READY_RH_MAX_PCT: Final = 62.0
 SETUP_ADVISOR_WARMUP_HOURS: Final = 72.0
 _REPO_BLOB_BASE_URL: Final = "https://github.com/manndreas/kraut-control/blob"
 _REPO_RAW_BASE_URL: Final = "https://raw.githubusercontent.com/manndreas/kraut-control"
@@ -329,6 +361,17 @@ CONF_OUTDOOR_WEATHER_ENTITY: Final = "outdoor_weather_entity"
 CONF_OUTDOOR_HUMIDITY_SENSOR: Final = "outdoor_humidity_sensor"
 CONF_AI_TASK_ENTITY: Final = "ai_task_entity"
 CONF_TENT_CAMERA: Final = "tent_camera"
+CONF_TENT_CAMERAS: Final = "tent_cameras"
+CONF_TENT_CAMERA_LABEL: Final = "tent_camera_label"
+SECTION_ADDITIONAL_CAMERAS: Final = "additional_cameras"
+CONF_EXTRA_CAMERA_2: Final = "extra_camera_2"
+CONF_EXTRA_CAMERA_2_LABEL: Final = "extra_camera_2_label"
+CONF_EXTRA_CAMERA_3: Final = "extra_camera_3"
+CONF_EXTRA_CAMERA_3_LABEL: Final = "extra_camera_3_label"
+CONF_EXTRA_CAMERA_4: Final = "extra_camera_4"
+CONF_EXTRA_CAMERA_4_LABEL: Final = "extra_camera_4_label"
+MAX_TENT_CAMERAS: Final = 4
+MAX_CAMERA_LABEL_LENGTH: Final = 40
 CONF_CAMERA_VIEW: Final = "camera_view"
 CAMERA_VIEW_AUTO: Final = "auto"
 CAMERA_VIEW_LIVE: Final = "live"
@@ -496,6 +539,10 @@ CONF_AUTO_EXPORT_FORMAT: Final = "auto_export_format"
 EXPORT_FORMAT_JSON: Final = "json"
 EXPORT_FORMAT_MARKDOWN: Final = "markdown"
 EXPORT_FORMATS: Final = (EXPORT_FORMAT_JSON, EXPORT_FORMAT_MARKDOWN)
+STATISTICS_RESOLUTION_DAY: Final = "day"
+STATISTICS_RESOLUTION_HOUR: Final = "hour"
+STATISTICS_RESOLUTIONS: Final = (STATISTICS_RESOLUTION_DAY, STATISTICS_RESOLUTION_HOUR)
+STATISTICS_SOURCE_RECORDER_LTS: Final = "recorder_lts"
 DEFAULT_AUTO_EXPORT_FORMAT: Final = EXPORT_FORMAT_MARKDOWN
 EXPORT_DIR_NAME: Final = "kraut_control_exports"
 
@@ -506,6 +553,9 @@ CONF_BREEDER: Final = "breeder"
 CONF_PLANT_COUNT: Final = "plant_count"
 CONF_SUBSTRATE_NOTE: Final = "substrate_note"
 CONF_DRY_YIELD_GRAMS: Final = "dry_yield_grams"
+CONF_EXPECTED_HARVEST_DAY: Final = "expected_harvest_day"
+CONF_HARVEST_SLOT_PREFERENCE: Final = "harvest_slot_preference"
+CONF_HARVEST_READY_MARKED: Final = "harvest_ready_marked"
 CONF_RUN_NOTES: Final = "notes"
 CONF_SAVE_EXPORT: Final = "save_export"
 CONF_NEXT_PHASE: Final = "next_phase"
@@ -518,6 +568,7 @@ SERVICE_UPDATE_RUN_METADATA: Final = "update_run_metadata"
 SERVICE_EXPORT_DASHBOARD_CONFIG: Final = "export_dashboard_config"
 SERVICE_EXPORT_RUN_DATA: Final = "export_run_data"
 SERVICE_CAPTURE_SNAPSHOT: Final = "capture_snapshot"
+SERVICE_UPDATE_SNAPSHOT: Final = "update_snapshot"
 SERVICE_DELETE_SNAPSHOT: Final = "delete_snapshot"
 SERVICE_ANALYZE_GROWBOX: Final = "analyze_growbox"
 SERVICE_SET_ACTUATOR_EXCLUSION: Final = "set_actuator_exclusion"

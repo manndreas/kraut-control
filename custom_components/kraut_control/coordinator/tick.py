@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.util import dt as dt_util
 
@@ -44,6 +44,7 @@ from .irrigation import (
     evaluate_all_irrigation_zones,
     rollover_daily_budget_if_needed,
 )
+from .read_models import evaluate_coordinator_harvest_readiness
 
 if TYPE_CHECKING:
     from ..engine import (
@@ -212,6 +213,54 @@ async def arbitrate_lung_room(
     return result, room_arb
 
 
+def _sync_harvest_slot_latch(
+    coord: KrautControlCoordinator,
+    *,
+    now_utc: datetime,
+    local_dt: datetime,
+    cfg: ControllerConfig,
+    targets: EffectivePhaseTargets,
+    counters: Any,
+    lung_env: Any,
+    lung_metrics: Any,
+) -> bool:
+    """Latch the one-shot advisory ``harvest_slot_open`` state; return True when changed."""
+    changed = False
+    if coord.stored_state.harvest_ready_marked:
+        # Pass the current tick's inputs so the latch never evaluates stale previous-tick data.
+        harvest_eval = evaluate_coordinator_harvest_readiness(
+            coord,
+            now_utc=now_utc,
+            local_dt=local_dt,
+            cfg=cfg,
+            targets=targets,
+            counters=counters,
+            lung_env=lung_env,
+            lung_metrics=lung_metrics,
+        )
+        if (
+            harvest_eval.slot_trigger_eligible
+            and coord.stored_state.harvest_slot_fired_at is None
+            and harvest_eval.slot_window.window_end_utc is not None
+        ):
+            coord.stored_state.harvest_slot_fired_at = now_utc
+            coord.stored_state.harvest_slot_active_window_end = (
+                harvest_eval.slot_window.window_end_utc
+            )
+            coord.emit_lifecycle_activity(
+                kind="harvest_slot_open",
+                reason_key="harvest_slot_open",
+            )
+            changed = True
+    if (
+        coord.stored_state.harvest_slot_active_window_end is not None
+        and now_utc >= coord.stored_state.harvest_slot_active_window_end
+    ):
+        coord.stored_state.harvest_slot_active_window_end = None
+        changed = True
+    return changed
+
+
 def sync_stored_state(
     coord: KrautControlCoordinator,
     inp: TickInputs,
@@ -352,6 +401,20 @@ def sync_stored_state(
     ):
         coord.stored_state.inspection_light_until = None
         needs_immediate_save = True
+
+    # One-shot advisory harvest_slot_open latch (#29): fires at most once per harvest-ready mark.
+    if _sync_harvest_slot_latch(
+        coord,
+        now_utc=now_utc,
+        local_dt=inp.local_dt,
+        cfg=inp.cfg,
+        targets=targets,
+        counters=result.counters,
+        lung_env=lung_env,
+        lung_metrics=result.lung_room_metrics,
+    ):
+        needs_immediate_save = True
+
     return StateSyncOutcome(
         result=result,
         irrigation_runtimes=irrigation_runtimes,

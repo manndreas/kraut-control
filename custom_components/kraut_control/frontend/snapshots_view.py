@@ -10,8 +10,8 @@ from aiohttp import web
 from homeassistant.components.http import KEY_HASS, HomeAssistantView
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
-from homeassistant.util import slugify
 
+from ..cameras import resolve_configured_cameras
 from ..const import (
     CONF_CAMERA_TIMELAPSE_GIF,
     DEFAULT_CAMERA_TIMELAPSE_GIF,
@@ -22,7 +22,12 @@ from ..const import (
 from ..identifiers import entry_display_name
 from ..models import KrautControlConfigEntry
 from ..runs.repository import runs_of
-from ..runs.snapshots import async_ensure_run_timelapse, timelapse_rel_path_for_run
+from ..runs.snapshots import (
+    async_ensure_run_timelapse,
+    filter_timelapse_snapshots,
+    group_snapshots_by_camera,
+    timelapse_rel_path_for_run,
+)
 from .const import API_SNAPSHOTS_BASE_URL
 
 # Cap concurrent ZIP/timelapse builds to bound executor threads and temp disk usage.
@@ -66,33 +71,57 @@ def collect_entry_allowed_snapshot_paths(entry: KrautControlConfigEntry) -> set[
     """Return exact set of relative media paths persisted for ``entry``."""
     coord = entry.runtime_data.coordinator
     state = coord.stored_state
+    configured_cams = resolve_configured_cameras(entry.options)
     allowed: set[str] = set()
 
     def _add(path: str | None) -> None:
         if path and (norm := _normalize_relative_path(path)) is not None:
             allowed.add(norm)
 
+    gb_name = entry_display_name(entry)
     for snap in state.current_run_snapshots:
         _add(snap.file_path)
     for j_entry in state.current_run_journal:
         _add(j_entry.snapshot_path)
+        for p in j_entry.snapshot_paths:
+            _add(p)
 
-    # Allow the deterministic active-run timelapse path even if not stored on state.
-    gb_name = entry_display_name(entry)
-    gb_slug = slugify(gb_name) or "growbox"
-    cur_run_slug = slugify(state.current_run_id) or "run"
-    _add(f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{cur_run_slug}/timelapse.gif")
+    # Allow deterministic active-run timelapse paths for primary + every configured/historical camera.
+    _add(timelapse_rel_path_for_run(gb_name, state.current_run_id))
+    for bucket in group_snapshots_by_camera(
+        state.current_run_snapshots, configured_cameras=configured_cams
+    ):
+        _add(
+            timelapse_rel_path_for_run(
+                gb_name,
+                state.current_run_id,
+                camera_id=bucket.camera_id,
+                is_primary=bucket.is_primary,
+            )
+        )
 
     archived = runs_of(state).archived
 
     for run in archived:
         _add(run.timelapse_path)
-        run_slug = slugify(run.run_id) or "run"
-        _add(f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}/timelapse.gif")
+        for _cam_id, tl_rel in run.timelapse_paths:
+            _add(tl_rel)
+        _add(timelapse_rel_path_for_run(gb_name, run.run_id))
+        for bucket in group_snapshots_by_camera(run.snapshots, configured_cameras=configured_cams):
+            _add(
+                timelapse_rel_path_for_run(
+                    gb_name,
+                    run.run_id,
+                    camera_id=bucket.camera_id,
+                    is_primary=bucket.is_primary,
+                )
+            )
         for snap in run.snapshots:
             _add(snap.file_path)
         for j_entry in run.journal:
             _add(j_entry.snapshot_path)
+            for p in j_entry.snapshot_paths:
+                _add(p)
 
     return allowed
 
@@ -159,26 +188,52 @@ def _find_run_snapshots_for_timelapse(
     entry: KrautControlConfigEntry,
     clean_rel: str,
 ) -> tuple[str, list[str]] | None:
-    """Match a ``timelapse.gif`` request to its run_id and snapshot paths, if eligible."""
-    if PurePosixPath(clean_rel).name != "timelapse.gif":
+    """Match a primary or per-camera ``timelapse*.gif`` request to eligible snapshot paths."""
+    fname = PurePosixPath(clean_rel).name
+    if not (
+        fname == "timelapse.gif" or (fname.startswith("timelapse_") and fname.endswith(".gif"))
+    ):
         return None
     coord = entry.runtime_data.coordinator
     state = coord.stored_state
     gb_name = entry_display_name(entry)
+    configured_cams = resolve_configured_cameras(entry.options)
 
     # Check active run first so an ongoing run gets fresh on-demand timelapse generation.
-    if timelapse_rel_path_for_run(gb_name, state.current_run_id) == clean_rel:
-        paths = [snap.file_path for snap in state.current_run_snapshots if snap.file_path]
-        if len(paths) >= 2:
-            return state.current_run_id, paths
+    for bucket in group_snapshots_by_camera(
+        state.current_run_snapshots, configured_cameras=configured_cams
+    ):
+        expected = timelapse_rel_path_for_run(
+            gb_name,
+            state.current_run_id,
+            camera_id=bucket.camera_id,
+            is_primary=bucket.is_primary,
+        )
+        if expected == clean_rel:
+            paths = filter_timelapse_snapshots(bucket.snapshots)
+            if len(paths) >= 2:
+                return state.current_run_id, paths
 
     for run in runs_of(state).archived:
-        if timelapse_rel_path_for_run(gb_name, run.run_id) == clean_rel or (
-            run.timelapse_path and _normalize_relative_path(run.timelapse_path) == clean_rel
-        ):
-            paths = [snap.file_path for snap in run.snapshots if snap.file_path]
-            if len(paths) >= 2:
-                return run.run_id, paths
+        archived_tl_map = dict(run.timelapse_paths)
+        for bucket in group_snapshots_by_camera(run.snapshots, configured_cameras=configured_cams):
+            expected = timelapse_rel_path_for_run(
+                gb_name,
+                run.run_id,
+                camera_id=bucket.camera_id,
+                is_primary=bucket.is_primary,
+            )
+            persisted = (
+                run.timelapse_path
+                if bucket.is_primary
+                else (archived_tl_map.get(bucket.camera_id) if bucket.camera_id else None)
+            )
+            if expected == clean_rel or (
+                persisted is not None and _normalize_relative_path(persisted) == clean_rel
+            ):
+                paths = filter_timelapse_snapshots(bucket.snapshots)
+                if len(paths) >= 2:
+                    return run.run_id, paths
     return None
 
 

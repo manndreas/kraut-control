@@ -13,12 +13,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import slugify
 
+from ...cameras import primary_camera_entity_id
 from ...const import (
-    CONF_CAMERA_VIEW,
     CONF_ROOM_NAME,
-    CONF_TENT_CAMERA,
     CONF_ZONE_NAME,
-    DEFAULT_CAMERA_VIEW,
     DOMAIN,
 )
 from ...engine.models import ControllerStatus
@@ -387,28 +385,29 @@ def _heading_badges(
 
 
 def _camera_entity_id(entry: KrautControlConfigEntry) -> str | None:
-    raw = entry.options.get(CONF_TENT_CAMERA)
-    if isinstance(raw, str) and raw.strip():
-        return raw.strip()
-    return None
+    return primary_camera_entity_id(entry.options)
 
 
 def _build_camera_card(
     entry: KrautControlConfigEntry,
+    *,
+    name: str,
+    language: str,
+    journal_path: str | None = None,
 ) -> dict[str, Any] | None:
-    """Build a native Home Assistant ``picture-entity`` live camera card for Cockpit."""
-    cam_id = _camera_entity_id(entry)
-    if cam_id is None:
+    """Build the dedicated KrautControl Camera card for Cockpit when a camera is configured."""
+    if _camera_entity_id(entry) is None:
         return None
-    cam_view = str(entry.options.get(CONF_CAMERA_VIEW, DEFAULT_CAMERA_VIEW))
-    return {
-        "type": "picture-entity",
-        "entity": cam_id,
-        "camera_view": cam_view,
-        "show_state": False,
-        "show_name": False,
-        "aspect_ratio": "16:9",
+    card: dict[str, Any] = {
+        "type": "custom:kraut-control-camera-card",
+        "growbox": name,
+        "language": language,
+        "show_header": True,
+        "grid_options": {"columns": "full", "rows": "auto"},
     }
+    if journal_path:
+        card["journal_path"] = journal_path
+    return card
 
 
 def _build_status_alert_configs(

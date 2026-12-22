@@ -88,6 +88,7 @@
       'phase_day',
       'run_day',
       'snapshot_path',
+      'snapshot_paths',
       'text',
       'timestamp_utc',
     ]),
@@ -130,15 +131,20 @@
       'title',
     ]),
     'snapshot': list([
+      'camera_id',
+      'camera_label',
       'canopy_rh_pct',
       'canopy_temp_c',
       'captured_at',
+      'exclude_from_timelapse',
       'file_path',
       'leaf_vpd_kpa',
+      'note',
       'phase',
       'phase_day',
       'run_day',
       'slot_key',
+      'starred',
     ]),
     'statistic_daily_row': list([
       'date',
@@ -147,6 +153,7 @@
       'min',
     ]),
     'statistic_metric': list([
+      'coverage_pct',
       'daily',
       'entity_id',
       'max',
@@ -165,6 +172,9 @@
       'schema_version',
       'setup_advisor',
       'statistics_available',
+      'statistics_resolution',
+      'statistics_source',
+      'statistics_warning',
     ]),
   })
 # ---

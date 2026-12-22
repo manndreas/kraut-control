@@ -10,13 +10,13 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from ...advisors.capabilities import is_grow_light_dimmable
+from ...cameras import primary_camera_entity_id
 from ...coercion import days_since as _days_since
 from ...const import (
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_GROW_LIGHT,
     CONF_REGISTER_SIDEBAR_DASHBOARD,
     CONF_SHOW_FIELD_GUIDE,
-    CONF_TENT_CAMERA,
     DEFAULT_DRYING_EQUILIBRIUM_HOURS,
     DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
     DEFAULT_SHOW_FIELD_GUIDE,
@@ -830,7 +830,7 @@ def build_growbox_overview_response(
     stability_level: RunStabilityLevel | None = (
         stability.level if stability_current is not None else None
     )
-    camera_eid = _opt_str(entry.options.get(CONF_TENT_CAMERA))
+    camera_eid = primary_camera_entity_id(entry.options)
     mode_val = operating_mode.value
     mode_label = overview_labels.get(f"mode_{mode_val}", mode_val)
 

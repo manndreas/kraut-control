@@ -995,13 +995,36 @@ test("Lit Journal UI: edit run metadata, backdating, note CRUD, snapshot capture
       "snapshots/main_tent/run_002/day010.jpg",
     );
 
-    // 8) Bundled ZIP export lives inside the contextual Export drawer (with run/all scope)
+    // 8) Bundled ZIP export lives inside the contextual Export drawer (with run/all scope & hourly toggle)
     (root.querySelector('[data-toggle-export="true"]') as HTMLButtonElement).click();
     await settle(card);
     assert.ok(root.querySelector('[data-export-panel="true"]'));
+    const hourlyCheckbox = root.querySelector('[data-export-hourly="true"]') as HTMLInputElement;
+    assert.ok(hourlyCheckbox);
+    assert.equal(hourlyCheckbox.checked, true);
+    const zipTipBefore =
+      root.querySelector('[data-zip-info-tooltip="true"]')?.getAttribute("text") || "";
+    assert.ok(zipTipBefore.includes("climate.csv"));
+
     (root.querySelector('[data-journal-export="zip"]') as HTMLButtonElement).click();
     await settle(card);
     assert.ok(fetchedUrls.includes("/api/kraut_control/export_zip/entry-1/run-002"));
+
+    // Unchecking hourly toggle switches ZIP URL to ?resolution=day and drops climate.csv from tooltip
+    hourlyCheckbox.checked = false;
+    hourlyCheckbox.dispatchEvent(new Event("change"));
+    await settle(card);
+    const zipTipDaily =
+      root.querySelector('[data-zip-info-tooltip="true"]')?.getAttribute("text") || "";
+    assert.ok(!zipTipDaily.includes("climate.csv"));
+    (root.querySelector('[data-journal-export="zip"]') as HTMLButtonElement).click();
+    await settle(card);
+    assert.ok(fetchedUrls.includes("/api/kraut_control/export_zip/entry-1/run-002?resolution=day"));
+
+    // Re-enable hourly toggle for the scope=all ZIP check
+    hourlyCheckbox.checked = true;
+    hourlyCheckbox.dispatchEvent(new Event("change"));
+    await settle(card);
 
     (root.querySelector('[data-export-scope="all"]') as HTMLButtonElement).click();
     await settle(card);
@@ -2434,7 +2457,29 @@ test("Lit Journal exports Markdown, JSON, fallback ZIP URLs, scope toggling, and
     const exportCalls = wsCalls.filter((c) => c.service === "export_run_data");
     assert.equal(exportCalls.length, 2);
     assert.equal((exportCalls[0].service_data as Record<string, unknown>).format, "markdown");
+    assert.equal(
+      (exportCalls[0].service_data as Record<string, unknown>).statistics_resolution,
+      "hour",
+    );
     assert.equal((exportCalls[1].service_data as Record<string, unknown>).format, "json");
+    assert.equal(
+      (exportCalls[1].service_data as Record<string, unknown>).statistics_resolution,
+      "hour",
+    );
+
+    // Unchecking hourly toggle sends statistics_resolution: "day" on MD/JSON exports
+    const hourlyToggle = root.querySelector('[data-export-hourly="true"]') as HTMLInputElement;
+    hourlyToggle.checked = false;
+    hourlyToggle.dispatchEvent(new Event("change"));
+    await settle(card);
+    (root.querySelector('[data-journal-export="json"]') as HTMLButtonElement).click();
+    await settle(card);
+    const dayCall = wsCalls.filter((c) => c.service === "export_run_data").at(-1);
+    assert.ok(dayCall);
+    assert.equal((dayCall.service_data as Record<string, unknown>).statistics_resolution, "day");
+    hourlyToggle.checked = true;
+    hourlyToggle.dispatchEvent(new Event("change"));
+    await settle(card);
 
     // Fallback ZIP URLs derived from entry_id for single-run and all-runs scope
     (root.querySelector('[data-journal-export="zip"]') as HTMLButtonElement).click();
@@ -3179,4 +3224,494 @@ test("Lit Journal uses display_name everywhere (UX-07) and shows dynamic ZIP too
   assert.ok((tipDisabled?.getAttribute("text") || "").includes("disabled in options"));
 
   card.remove();
+});
+
+test("Lit Journal multi-camera tabs, star filter, lightbox metadata editing, 1-click note, and multi-photo composer (#24, #27)", async () => {
+  const serviceCalls: Array<{ service: string; data: Record<string, unknown> }> = [];
+  const fetchedMedia: string[] = [];
+
+  const payload = makeJournalPayload({
+    cameras: [
+      {
+        entity_id: "camera.top",
+        label: "Top View",
+        slug: "camera_top",
+        is_primary: true,
+        snapshot_count: 2,
+        has_timelapse: true,
+        timelapse_url:
+          "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/timelapse.gif",
+        timelapse_generate_url: "/api/kraut_control/timelapse/entry-1/run-002/timelapse.gif",
+      },
+      {
+        entity_id: "image.side",
+        label: "Side Canopy",
+        slug: "image_side",
+        is_primary: false,
+        snapshot_count: 2,
+        has_timelapse: false,
+        timelapse_url: null,
+        timelapse_generate_url:
+          "/api/kraut_control/timelapse/entry-1/run-002/timelapse_image_side.gif",
+      },
+    ],
+    snapshots: [
+      {
+        captured_at: "2026-06-14T12:00:00+00:00",
+        file_path: "snapshots/main_tent/run_002/day014_top.jpg",
+        image_url:
+          "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014_top.jpg",
+        run_day: 14,
+        phase: "early_veg",
+        phase_label: "Early Veg",
+        phase_day: 10,
+        slot_key: "2026-06-14:noon",
+        canopy_temp_c: 24.5,
+        canopy_rh_pct: 60.0,
+        leaf_vpd_kpa: 1.02,
+        camera_id: "camera.top",
+        camera_label: "Top View",
+        note: "Canopy fill day 14",
+        starred: true,
+        exclude_from_timelapse: false,
+      },
+      {
+        captured_at: "2026-06-14T12:05:00+00:00",
+        file_path: "snapshots/main_tent/run_002/day014_side.jpg",
+        image_url:
+          "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014_side.jpg",
+        run_day: 14,
+        phase: "early_veg",
+        phase_label: "Early Veg",
+        phase_day: 10,
+        slot_key: "2026-06-14:noon",
+        canopy_temp_c: 24.5,
+        canopy_rh_pct: 60.0,
+        leaf_vpd_kpa: 1.02,
+        camera_id: "image.side",
+        camera_label: "Side Canopy",
+        note: null,
+        starred: false,
+        exclude_from_timelapse: true,
+      },
+    ],
+    timeline: [
+      {
+        id: "journal-multi",
+        entry_id: "e-multi",
+        kind: "journal",
+        timestamp_utc: "2026-06-14T13:00:00+00:00",
+        run_day: 14,
+        phase: "early_veg",
+        phase_label: "Early Veg",
+        category: "training",
+        category_label: "Training",
+        text: "Multi-angle LST check",
+        snapshot_path: "snapshots/main_tent/run_002/day014_top.jpg",
+        snapshot_paths: [
+          "snapshots/main_tent/run_002/day014_top.jpg",
+          "snapshots/main_tent/run_002/day014_side.jpg",
+        ],
+        image_url:
+          "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014_top.jpg",
+        image_urls: [
+          "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014_top.jpg",
+          "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014_side.jpg",
+        ],
+      },
+      {
+        id: "snap-side-row",
+        kind: "snapshot",
+        timestamp_utc: "2026-06-14T12:05:00+00:00",
+        run_day: 14,
+        phase: "early_veg",
+        phase_label: "Early Veg",
+        file_path: "snapshots/main_tent/run_002/day014_side.jpg",
+        image_url:
+          "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014_side.jpg",
+        camera_id: "image.side",
+        camera_label: "Side Canopy",
+        starred: false,
+        exclude_from_timelapse: true,
+      },
+    ],
+  });
+
+  const hass: HomeAssistant = {
+    language: "en",
+    states: { "sensor.main_tent_controller_status": { state: "optimal" } },
+    async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
+      if (msg.type === "kraut_control/journal") return payload as T;
+      if (msg.type === "call_service") {
+        serviceCalls.push({
+          service: String(msg.service),
+          data: (msg.service_data || {}) as Record<string, unknown>,
+        });
+        return { response: { entry: { snapshot_status: "linked" } } } as T;
+      }
+      return {} as T;
+    },
+    async fetchWithAuth(path: string): Promise<Response> {
+      fetchedMedia.push(path);
+      return new Response(new Blob(["IMG"], { type: "image/jpeg" }), { status: 200 });
+    },
+  };
+
+  const card = new KrautControlJournalCard();
+  card.setConfig({ growbox: "Main Tent" });
+  document.body.appendChild(card);
+  card.hass = hass;
+  await settle(card);
+  const root = card.shadowRoot!;
+
+  // Multi-photo journal timeline row renders horizontal strip with 2 buttons
+  const multiStrip = root.querySelector('[data-multi-photo-strip="true"]');
+  assert.ok(multiStrip);
+  assert.equal(multiStrip!.querySelectorAll("button.jr-inline-photo").length, 2);
+
+  // Timeline star filter icon button filters to starred items (including journal linked to starred snap)
+  const timelineStarToggle = root.querySelector<HTMLButtonElement>('[data-toggle-starred="true"]');
+  assert.ok(timelineStarToggle);
+  timelineStarToggle!.click();
+  await settle(card);
+  assert.equal(root.querySelectorAll('[data-timeline-kind="snapshot"]').length, 0);
+  assert.equal(root.querySelectorAll('[data-timeline-kind="journal"]').length, 1);
+  // Clear starred filter via active filter chip
+  root.querySelector<HTMLButtonElement>('[data-clear-starred-filter="true"]')!.click();
+  await settle(card);
+
+  // Switch to Photos tab: verify multi-camera tabs, badges, camera filter, and per-camera timelapse
+  root.querySelector<HTMLButtonElement>('button[data-filter="snapshot"]')!.click();
+  await settle(card);
+  assert.ok(root.querySelector('[data-camera-tabs="true"]'));
+  assert.equal(root.querySelectorAll(".jr-photo-card").length, 2);
+  assert.ok(root.querySelector('[data-snap-starred="true"]'));
+  assert.ok(root.querySelector('[data-snap-excluded="true"]'));
+  assert.ok(
+    (root.querySelector('[data-snap-caption="true"]')?.textContent || "").includes(
+      "Canopy fill day 14",
+    ),
+  );
+
+  // Filter by secondary camera -> 1 photo and per-camera timelapse URL
+  root.querySelector<HTMLButtonElement>('[data-camera-tab="image.side"]')!.click();
+  await settle(card);
+  assert.equal(root.querySelectorAll(".jr-photo-card").length, 1);
+  root.querySelector<HTMLButtonElement>('[data-open-timelapse="true"]')!.click();
+  await settle(card);
+  assert.ok((root.querySelector("#jr-lb-title")?.textContent || "").includes("Side Canopy"));
+  assert.ok(fetchedMedia.some((p) => p.endsWith("/timelapse_image_side.gif")));
+  root.querySelector<HTMLButtonElement>('[data-close-lightbox="true"]')!.click();
+  await settle(card);
+
+  // Reset camera tab to All and toggle Starred filter chip -> 1 starred photo
+  root.querySelector<HTMLButtonElement>('[data-camera-tab="all"]')!.click();
+  await settle(card);
+  root.querySelector<HTMLButtonElement>('[data-filter-starred="true"]')!.click();
+  await settle(card);
+  assert.equal(root.querySelectorAll(".jr-photo-card").length, 1);
+
+  // Open starred snapshot in Lightbox -> test Star, Exclude, Caption save, and 1-click "Add note"
+  root.querySelector<HTMLButtonElement>(".jr-photo-card")!.click();
+  await settle(card);
+  assert.ok(root.querySelector('[data-lightbox-camera="true"]'));
+
+  root.querySelector<HTMLButtonElement>('[data-lightbox-star="true"]')!.click();
+  await settle(card);
+  assert.equal(serviceCalls.at(-1)?.service, "update_snapshot");
+  assert.equal(serviceCalls.at(-1)?.data.starred, false);
+
+  root.querySelector<HTMLButtonElement>('[data-lightbox-exclude="true"]')!.click();
+  await settle(card);
+  assert.equal(serviceCalls.at(-1)?.service, "update_snapshot");
+  assert.equal(serviceCalls.at(-1)?.data.exclude_from_timelapse, true);
+
+  const noteInput = root.querySelector<HTMLInputElement>('[data-lightbox-note-input="true"]')!;
+  noteInput.focus();
+  // ArrowLeft while caption input is focused must NOT navigate Lightbox
+  const arrowInInput = new KeyboardEvent("keydown", { key: "ArrowLeft", cancelable: true });
+  window.dispatchEvent(arrowInInput);
+  assert.equal(arrowInInput.defaultPrevented, false);
+
+  noteInput.value = "Updated caption";
+  noteInput.dispatchEvent(new Event("input"));
+  await settle(card);
+  root.querySelector<HTMLButtonElement>('[data-lightbox-save-note="true"]')!.click();
+  await settle(card);
+  assert.equal(serviceCalls.at(-1)?.service, "update_snapshot");
+  assert.equal(serviceCalls.at(-1)?.data.note, "Updated caption");
+
+  // 1-click "Add note about this photo" closes Lightbox and opens Composer with photo linked
+  root.querySelector<HTMLButtonElement>('[data-lightbox-add-note="true"]')!.click();
+  await settle(card);
+  assert.equal(root.querySelector(".jr-lightbox-dialog"), null);
+  assert.ok(root.querySelector('[data-picked-path="snapshots/main_tent/run_002/day014_top.jpg"]'));
+
+  // Open multi-photo picker and add the second snapshot, then submit journal entry
+  root.querySelector<HTMLButtonElement>('[data-toggle-photo-picker="true"]')!.click();
+  await settle(card);
+  root
+    .querySelector<HTMLButtonElement>(
+      '[data-pick-snapshot="snapshots/main_tent/run_002/day014_side.jpg"]',
+    )!
+    .click();
+  await settle(card);
+  assert.equal(root.querySelectorAll("[data-picked-path]").length, 2);
+
+  const noteTextarea = root.querySelector<HTMLTextAreaElement>("#jr-note-input")!;
+  noteTextarea.value = "Linked two camera views";
+  noteTextarea.dispatchEvent(new Event("input"));
+  await settle(card);
+  root.querySelector<HTMLFormElement>("form.jr-composer")!.requestSubmit();
+  await settle(card);
+  const addCall = serviceCalls.find((c) => c.service === "add_journal_entry");
+  assert.ok(addCall);
+  assert.deepEqual(addCall!.data.snapshot_paths, [
+    "snapshots/main_tent/run_002/day014_top.jpg",
+    "snapshots/main_tent/run_002/day014_side.jpg",
+  ]);
+
+  // Also test 1-click "Add note" button on standalone snapshot row in Timeline
+  root.querySelector<HTMLButtonElement>('[data-clear-starred-filter="true"]')?.click();
+  root.querySelector<HTMLButtonElement>('button[data-filter="all"]')!.click();
+  await settle(card);
+  root
+    .querySelector<HTMLButtonElement>(
+      '[data-note-for-snapshot="snapshots/main_tent/run_002/day014_side.jpg"]',
+    )!
+    .click();
+  await settle(card);
+  assert.ok(root.querySelector('[data-picked-path="snapshots/main_tent/run_002/day014_side.jpg"]'));
+
+  card.remove();
+});
+
+test("Lit Journal renders ai_check entries with AI-generated badge, expandable XSS-safe Markdown body, provenance, and search (#32)", async () => {
+  const payload = makeJournalPayload();
+  payload.categories = [
+    ...(payload.categories || []),
+    { id: "ai_check", label: "AI Grow Check", icon: "mdi:creation" },
+  ];
+  payload.timeline = [
+    {
+      id: "journal-ai-1",
+      kind: "journal",
+      entry_id: "ai-1",
+      timestamp_utc: "2026-06-15T12:00:00+00:00",
+      run_day: 15,
+      phase: "early_flower",
+      phase_label: "Early Flower",
+      phase_day: 7,
+      category: "ai_check",
+      category_label: "AI Grow Check",
+      category_icon: "mdi:creation",
+      text: "Canopy VPD & tip check",
+      body: "### Findings\n- **VPD:** 1.2 kPa\n<script>window.__xss=1</script>\n[bad](javascript:alert(1))",
+      ai_metadata: {
+        source: "ai",
+        ai_task_entity: "ai_task.local_ollama",
+        language: "en",
+        focus: "Check leaf tips",
+        included_sections: ["live_climate", "hardware"],
+        camera_attached: true,
+        user_photos_attached: 1,
+        turn_count: 2,
+      },
+      canopy_temp_c: 24.5,
+      canopy_rh_pct: 54,
+      leaf_vpd_kpa: 1.2,
+    },
+    ...(payload.timeline || []),
+  ];
+
+  const card = new KrautControlJournalCard();
+  card.setConfig({ growbox: "Main Tent", language: "en" });
+  card.hass = {
+    language: "en",
+    async callWS<T = unknown>(): Promise<T> {
+      return payload as T;
+    },
+  };
+  document.body.appendChild(card);
+  try {
+    await settle(card);
+    const root = card.shadowRoot!;
+
+    const aiRow = root.querySelector('[data-entry-id="ai-1"]');
+    assert.ok(aiRow);
+    assert.equal(aiRow.getAttribute("data-ai-entry"), "true");
+    assert.ok(aiRow.querySelector('[data-ai-badge="true"]')?.textContent?.includes("AI-generated"));
+    // Body starts collapsed
+    assert.equal(root.querySelector('[data-ai-body-content="ai-1"]'), null);
+
+    // Expand Markdown body -> renders safe HTML and neutralizes script/javascript: XSS
+    const toggleBtn = aiRow.querySelector<HTMLButtonElement>('[data-toggle-ai-body="ai-1"]')!;
+    toggleBtn.click();
+    await card.updateComplete;
+    const bodyEl = root.querySelector('[data-ai-body-content="ai-1"]');
+    assert.ok(bodyEl);
+    assert.ok(bodyEl.querySelector("h4")?.textContent?.includes("Findings"));
+    assert.ok(bodyEl.querySelector("strong")?.textContent?.includes("VPD:"));
+    assert.equal(bodyEl.querySelector("script"), null);
+    assert.equal(bodyEl.querySelector('a[href^="javascript:"]'), null);
+
+    // Collapsed provenance details expose model, focus, sections, camera, and turns
+    const provEl = aiRow.querySelector('[data-ai-provenance="ai-1"]');
+    assert.ok(provEl);
+    assert.ok(provEl.textContent?.includes("ai_task.local_ollama"));
+    assert.ok(provEl.textContent?.includes("Check leaf tips"));
+    assert.ok(provEl.textContent?.includes("live_climate, hardware"));
+
+    // Search matches inside extended Markdown body
+    root.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')!.click();
+    await card.updateComplete;
+    const searchInput = root.querySelector<HTMLInputElement>('[data-journal-search="true"]')!;
+    searchInput.value = "findings";
+    searchInput.dispatchEvent(new Event("input"));
+    await card.updateComplete;
+    assert.equal(root.querySelectorAll('[data-entry-id="ai-1"]').length, 1);
+
+    // Collapse body again
+    toggleBtn.click();
+    await card.updateComplete;
+    assert.equal(root.querySelector('[data-ai-body-content="ai-1"]'), null);
+  } finally {
+    card.remove();
+  }
+});
+
+test("Lit Journal supports trichome_check readouts, composer/edit trichome split, and harvest metadata fields (#29)", async () => {
+  const serviceCalls: Array<{ service: string; data: Record<string, unknown> }> = [];
+  const payload = makeJournalPayload();
+  payload.categories = [
+    ...(payload.categories || []),
+    { id: "trichome_check", label: "Trichome Check", icon: "mdi:magnify" },
+  ];
+  payload.selected_run = {
+    ...payload.selected_run!,
+    expected_harvest_day: 64,
+    harvest_slot_preference: "end_of_dark_period",
+  };
+  payload.timeline = [
+    {
+      id: "journal-tri-1",
+      kind: "journal",
+      entry_id: "tri-1",
+      timestamp_utc: "2026-06-15T12:00:00+00:00",
+      run_day: 60,
+      phase: "late_flower",
+      phase_label: "Late Flower",
+      phase_day: 20,
+      category: "trichome_check",
+      category_label: "Trichome Check",
+      category_icon: "mdi:magnify",
+      text: "Top colas mostly cloudy",
+      trichome_reading: { clear_pct: 10, cloudy_pct: 75, amber_pct: 15 },
+      canopy_temp_c: 23.0,
+      canopy_rh_pct: 48,
+      leaf_vpd_kpa: 1.4,
+    },
+    ...(payload.timeline || []),
+  ];
+
+  const card = new KrautControlJournalCard();
+  card.setConfig({ growbox: "Main Tent", language: "en" });
+  card.hass = {
+    language: "en",
+    async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
+      if (msg.type === "call_service") {
+        serviceCalls.push({
+          service: String(msg.service),
+          data: (msg.service_data as Record<string, unknown>) || {},
+        });
+        return {} as T;
+      }
+      return payload as T;
+    },
+  };
+  document.body.appendChild(card);
+  try {
+    await settle(card);
+    const root = card.shadowRoot!;
+
+    // 1) Timeline renders 3-segment trichome readout bar
+    const readout = root.querySelector('[data-trichome-reading="tri-1"]');
+    assert.ok(readout);
+    assert.equal(readout.querySelectorAll(".jr-tri-seg").length, 3);
+    assert.ok(readout.textContent?.includes("75%"));
+
+    // 2) Composer shows trichome inputs when trichome_check is selected and validates sum == 100
+    root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-journal-cat="trichome_check"]')!.click();
+    await settle(card);
+    assert.ok(root.querySelector('[data-composer-trichomes="true"]'));
+
+    const noteEl = root.querySelector<HTMLTextAreaElement>("#jr-note-input")!;
+    noteEl.value = "Second loupe check";
+    noteEl.dispatchEvent(new Event("input"));
+    const clearIn = root.querySelector<HTMLInputElement>('[data-composer-tri="clear"]')!;
+    const cloudyIn = root.querySelector<HTMLInputElement>('[data-composer-tri="cloudy"]')!;
+    const amberIn = root.querySelector<HTMLInputElement>('[data-composer-tri="amber"]')!;
+    clearIn.value = "10";
+    clearIn.dispatchEvent(new Event("input"));
+    cloudyIn.value = "70";
+    cloudyIn.dispatchEvent(new Event("input"));
+    amberIn.value = "10";
+    amberIn.dispatchEvent(new Event("input"));
+    await settle(card);
+    assert.ok(root.querySelector('[data-composer-tri-err="true"]'));
+
+    // Fix sum to 100 and submit
+    amberIn.value = "20";
+    amberIn.dispatchEvent(new Event("input"));
+    await settle(card);
+    assert.equal(root.querySelector('[data-composer-tri-err="true"]'), null);
+    root.querySelector<HTMLFormElement>("form.jr-composer")!.requestSubmit();
+    await settle(card);
+    const addCall = serviceCalls.find((c) => c.service === "add_journal_entry");
+    assert.ok(addCall);
+    assert.equal(addCall!.data.trichome_clear_pct, 10);
+    assert.equal(addCall!.data.trichome_cloudy_pct, 70);
+    assert.equal(addCall!.data.trichome_amber_pct, 20);
+
+    // 3) Inline edit on trichome entry pre-fills percentages and saves updated split
+    root.querySelector<HTMLButtonElement>('[data-edit-entry="tri-1"]')!.click();
+    await settle(card);
+    const editAmber = root.querySelector<HTMLInputElement>('[data-edit-tri="amber"]')!;
+    editAmber.value = "25";
+    editAmber.dispatchEvent(new Event("input"));
+    const editCloudy = root.querySelector<HTMLInputElement>('[data-edit-tri="cloudy"]')!;
+    editCloudy.value = "65";
+    editCloudy.dispatchEvent(new Event("input"));
+    await settle(card);
+    root.querySelector<HTMLFormElement>('[data-edit-entry-form="tri-1"]')!.requestSubmit();
+    await settle(card);
+    const updCall = serviceCalls.find((c) => c.service === "update_journal_entry");
+    assert.ok(updCall);
+    assert.equal(updCall!.data.trichome_clear_pct, 10);
+    assert.equal(updCall!.data.trichome_cloudy_pct, 65);
+    assert.equal(updCall!.data.trichome_amber_pct, 25);
+
+    // 4) Edit Run metadata drawer pre-fills and submits expected_harvest_day & harvest_slot_preference
+    root.querySelector<HTMLButtonElement>('[data-toggle-edit-run="true"]')!.click();
+    await settle(card);
+    const dayInput = root.querySelector<HTMLInputElement>("#jr-meta-harvest-day")!;
+    const slotSelect = root.querySelector<HTMLSelectElement>("#jr-meta-harvest-slot")!;
+    assert.equal(dayInput.value, "64");
+    assert.equal(slotSelect.value, "end_of_dark_period");
+    dayInput.value = "66";
+    dayInput.dispatchEvent(new Event("input"));
+    slotSelect.value = "any_time";
+    slotSelect.dispatchEvent(new Event("change"));
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-save-run-meta="true"]')!.click();
+    await settle(card);
+    const metaCall = serviceCalls.find((c) => c.service === "update_run_metadata");
+    assert.ok(metaCall);
+    assert.equal(metaCall!.data.expected_harvest_day, 66);
+    assert.equal(metaCall!.data.harvest_slot_preference, "any_time");
+  } finally {
+    card.remove();
+  }
 });

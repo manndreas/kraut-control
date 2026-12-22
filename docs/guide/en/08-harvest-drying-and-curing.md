@@ -32,6 +32,7 @@ Get your drying space and tools ready **a few days before chopping** so flowers 
 - **Tools checklist:** Clean, sharp trimming snips + `70%` isopropyl alcohol for resin cleanup, nitrile gloves, hangers or drying lines inside your dark tent, airtight glass jars (optionally paired with `58%`/`62%` two-way salt packs for long-term storage) or breathable modified-atmosphere curing bags (e.g., TerpLoc/Grove Bags), and **pre-tested mini hygrometers** (place them together in one bag overnight to check offset accuracy first).
 - **Test your drying climate early:** Make sure your Lung Room and drying tent can hold `18–20 °C` and `55–60% RH` comfortably without a blazing in-tent dehumidifier.
 - **Taper irrigation mildly right before chop:** Harvesting when pots are mildly dry (not wilted, just not freshly drenched) reduces excess initial tent humidity spikes on Day 1.
+- **Optional pre-lights-on harvest in guarded dark periods:** If you prefer chopping during the last 1–2 hours of darkness, use a dim external **green or low-intensity headlamp** — KrautControl's built-in inspection light stays strictly blocked during guarded flowering darkness (never interrupting the photoperiod), and you should always verify trichome maturity under full white light beforehand.
 
 ## Judging Harvest Readiness (Trichome Science)
 
@@ -109,6 +110,7 @@ Once the cure is finished (usually after `4–8 weeks`), the goal shifts from re
 
 ## How KrautControl Helps
 
+- **Advisory Harvest Readiness Assistant:** In flowering phases, tracks your flower-day (or autoflower total-day) reference window alongside an optional breeder target day, logs structured `clear % / cloudy % / amber %` trichome checks with trend estimates, checks Lung Room `60/60` drying readiness, and can surface an optional advisory pre-lights-on harvest slot without ever touching lighting or auto-switching phases.
 - **Dedicated `60/60` Drying Profile:** Enforces a `0/24` hard light lockout, disables canopy-fan humidity boost (anti-case-hardening cap at `25%`), maintains odor negative pressure, and suppresses heat-trapping in-tent dehumidifiers near `20 °C`.
 - **24-Hour Drying Equilibrium Detector:** Turns `drying_equilibrium_ready` `on` automatically once tent humidity holds steady inside `58–62% RH` for 24 continuous hours without active humidification or dehumidification.
 - **Curing Container Subentries:** Monitors BLE hygrometers inside every jar or bag and fires `curing_burp_needed` alerts the moment any container reaches `64% RH`.

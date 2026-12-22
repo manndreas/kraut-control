@@ -116,6 +116,8 @@ export class KrautControlJournalCard extends LitElement {
     _selectedDateKey: { state: true },
     _selectedPhaseFilter: { state: true },
     _selectedCategoryFilter: { state: true },
+    _selectedCameraId: { state: true },
+    _starredOnly: { state: true },
     _searchOpen: { state: true },
     _searchQuery: { state: true },
     _calendarOpen: { state: true },
@@ -127,6 +129,7 @@ export class KrautControlJournalCard extends LitElement {
     _feedbackKind: { state: true },
     _error: { state: true },
     _mediaUrls: { state: true },
+    _expandedAiBodyIds: { state: true },
   };
 
   static getStubConfig(): JournalCardConfig {
@@ -166,6 +169,8 @@ export class KrautControlJournalCard extends LitElement {
   declare private _selectedDateKey: string | null;
   declare private _selectedPhaseFilter: string | null;
   declare private _selectedCategoryFilter: string | null;
+  declare private _selectedCameraId: string | null;
+  declare private _starredOnly: boolean;
   declare private _searchOpen: boolean;
   declare private _searchQuery: string;
   declare private _calendarOpen: boolean;
@@ -177,6 +182,7 @@ export class KrautControlJournalCard extends LitElement {
   declare private _feedbackKind: "" | "is-ok" | "is-warn" | "is-error";
   declare private _error: string | null;
   declare private _mediaUrls: Record<string, string>;
+  declare private _expandedAiBodyIds: ReadonlySet<string>;
 
   constructor() {
     super();
@@ -189,6 +195,8 @@ export class KrautControlJournalCard extends LitElement {
     this._selectedDateKey = null;
     this._selectedPhaseFilter = null;
     this._selectedCategoryFilter = null;
+    this._selectedCameraId = null;
+    this._starredOnly = false;
     this._searchOpen = false;
     this._searchQuery = "";
     this._calendarOpen = false;
@@ -200,6 +208,7 @@ export class KrautControlJournalCard extends LitElement {
     this._feedbackKind = "";
     this._error = null;
     this._mediaUrls = {};
+    this._expandedAiBodyIds = new Set();
     this._lightboxCtrl = new JournalLightboxController(this, {
       getPayload: () => this._payload,
       getLang: () => this._resolvedLang(),
@@ -394,6 +403,8 @@ export class KrautControlJournalCard extends LitElement {
     this._selectedDateKey = null;
     this._selectedPhaseFilter = null;
     this._selectedCategoryFilter = null;
+    this._selectedCameraId = null;
+    this._starredOnly = false;
     this._searchOpen = false;
     this._searchQuery = "";
     this._visibleTimelineCount = TIMELINE_PAGE_SIZE;
@@ -415,6 +426,13 @@ export class KrautControlJournalCard extends LitElement {
       !timeline.some((item) => item.phase === this._selectedPhaseFilter)
     ) {
       this._selectedPhaseFilter = null;
+    }
+    const cameras = payload.cameras || [];
+    if (
+      this._selectedCameraId &&
+      !cameras.some((cam) => cam.entity_id === this._selectedCameraId)
+    ) {
+      this._selectedCameraId = null;
     }
     this._composerCtrl.reconcile(snapshots, timeline);
     this._lightboxCtrl.reconcile(snapshots, timeline);
@@ -597,6 +615,8 @@ export class KrautControlJournalCard extends LitElement {
     this._selectedPhaseFilter = null;
     this._selectedDateKey = null;
     this._selectedCategoryFilter = null;
+    this._selectedCameraId = null;
+    this._starredOnly = false;
     this._searchQuery = "";
     this._resetPagination();
   }
@@ -678,8 +698,14 @@ export class KrautControlJournalCard extends LitElement {
       category: c.category,
       noteText: c.noteText,
       noteTimestamp: c.noteTimestamp,
+      trichomeClear: c.trichomeClear,
+      trichomeCloudy: c.trichomeCloudy,
+      trichomeAmber: c.trichomeAmber,
       backdateOpen: c.backdateOpen,
       photoMode: c.photoMode,
+      selectedSnapshotPaths: c.selectedSnapshotPaths,
+      photoPickerOpen: c.photoPickerOpen,
+      mediaUrls: this._mediaUrls,
       submitting: c.submitting,
       labels: L,
       onClose: () => {
@@ -690,6 +716,9 @@ export class KrautControlJournalCard extends LitElement {
       },
       onNoteTextChange: (text) => {
         c.setNoteText(text);
+      },
+      onTrichomeChange: (field, val) => {
+        c.setTrichomeField(field, val);
       },
       onToggleBackdate: () => {
         c.toggleBackdate(false);
@@ -702,6 +731,15 @@ export class KrautControlJournalCard extends LitElement {
       },
       onPhotoModeToggle: (mode) => {
         c.setPhotoMode(c.photoMode === mode ? "none" : mode);
+      },
+      onTogglePhotoPicker: () => {
+        c.togglePhotoPicker();
+      },
+      onToggleSnapshotPath: (fp) => {
+        c.toggleSnapshotSelection(fp);
+      },
+      onRemoveSnapshotPath: (fp) => {
+        c.removeSelectedSnapshot(fp);
       },
       onSubmit: (ev) => {
         void c.submitEntry(ev);
@@ -755,6 +793,8 @@ export class KrautControlJournalCard extends LitElement {
   private _renderTimelineItem(
     item: JournalTimelineItem,
     payload: JournalPayload,
+    run: JournalRunSummary,
+    showCameraLabel: boolean,
     L: Readonly<Record<JournalCardI18nKey, string>>,
   ): TemplateResult {
     const c = this._composerCtrl;
@@ -764,14 +804,31 @@ export class KrautControlJournalCard extends LitElement {
       lang: this._resolvedLang(),
       labels: L,
       mediaUrls: this._mediaUrls,
+      showCameraLabel,
       editingEntry: c.editingEntry,
       confirmDeleteEntryId: c.confirmDeleteEntryId,
       confirmDeleteSnapshotPath: c.confirmDeleteSnapshotPath,
+      expandedAiBodyIds: this._expandedAiBodyIds,
       submitting: c.submitting,
+      onToggleAiBody: (entryId) => {
+        const next = new Set(this._expandedAiBodyIds);
+        if (next.has(entryId)) {
+          next.delete(entryId);
+        } else {
+          next.add(entryId);
+        }
+        this._expandedAiBodyIds = next;
+      },
       onToggleConfirmDeleteSnapshot: (fp) => c.toggleConfirmDeleteSnapshot(fp),
       onCancelDeleteSnapshot: () => c.cancelConfirmDeleteSnapshot(),
       onConfirmDeleteSnapshot: (fp) => {
         void c.deleteSnapshot(fp);
+      },
+      onAddNoteForSnapshot: (targetItem) => {
+        const fp = targetItem.file_path || targetItem.snapshot_path;
+        if (fp) {
+          c.openComposerForSnapshot(run, fp, targetItem.timestamp_utc);
+        }
       },
       onToggleEditEntry: (targetItem) => {
         const entryId = targetItem.entry_id || "";
@@ -791,12 +848,14 @@ export class KrautControlJournalCard extends LitElement {
       onConfirmDeleteEntry: (entryId) => {
         void c.deleteEntry(entryId);
       },
-      onOpenPhotoLightbox: (targetItem) => this._lightboxCtrl.openPhotoUrl(targetItem),
+      onOpenPhotoLightbox: (targetItem, specificUrl) =>
+        this._lightboxCtrl.openPhotoUrl(targetItem, specificUrl),
       onImageError: (path) => this._onImageError(path),
     });
   }
 
   private _renderLightbox(
+    run: JournalRunSummary | undefined,
     L: Readonly<Record<JournalCardI18nKey, string>>,
   ): TemplateResult | typeof nothing {
     return renderLightbox({
@@ -804,9 +863,31 @@ export class KrautControlJournalCard extends LitElement {
       snapshots: this._payload?.snapshots || [],
       mediaUrls: this._mediaUrls,
       confirmDelete: this._lightboxCtrl.confirmDelete,
+      captionDraft: this._lightboxCtrl.captionDraft,
+      updatingSnapshot: this._composerCtrl.updatingSnapshot,
       submitting: this._composerCtrl.submitting,
       labels: L,
       onClose: () => this._lightboxCtrl.close(),
+      onToggleStar: (filePath, nextStarred) => {
+        void this._composerCtrl.updateSnapshot(filePath, { starred: nextStarred });
+      },
+      onToggleExcludeTimelapse: (filePath, nextExcluded) => {
+        void this._composerCtrl.updateSnapshot(filePath, {
+          excludeFromTimelapse: nextExcluded,
+        });
+      },
+      onCaptionInput: (value) => this._lightboxCtrl.setCaptionDraft(value),
+      onSaveCaption: (filePath) => {
+        const nextNote = this._lightboxCtrl.captionDraft.trim();
+        void this._composerCtrl.updateSnapshot(filePath, { note: nextNote }, () => {
+          this._lightboxCtrl.markCaptionSaved(nextNote);
+        });
+      },
+      onAddNoteForPhoto: (filePath, capturedAt) => {
+        if (!run) return;
+        this._lightboxCtrl.close();
+        this._composerCtrl.openComposerForSnapshot(run, filePath, capturedAt);
+      },
       onToggleConfirmDelete: () => this._lightboxCtrl.toggleConfirmDelete(),
       onCancelDelete: () => this._lightboxCtrl.cancelConfirmDelete(),
       onConfirmDelete: (filePath) => {
@@ -821,6 +902,9 @@ export class KrautControlJournalCard extends LitElement {
     if (!queryLower) return true;
     const hay = [
       item.text,
+      item.body,
+      item.note,
+      item.camera_label,
       item.category_label,
       item.category,
       item.phase_label,
@@ -835,7 +919,14 @@ export class KrautControlJournalCard extends LitElement {
 
   private _matchesSnapshotSearch(snap: JournalSnapshotItem, queryLower: string): boolean {
     if (!queryLower) return true;
-    const hay = [snap.phase_label, snap.phase, `${snap.run_day}`, snap.slot_key]
+    const hay = [
+      snap.phase_label,
+      snap.phase,
+      `${snap.run_day}`,
+      snap.slot_key,
+      snap.note,
+      snap.camera_label,
+    ]
       .filter(Boolean)
       .join(" ")
       .toLowerCase();
@@ -891,6 +982,12 @@ export class KrautControlJournalCard extends LitElement {
 
     const allItems = payload.timeline || [];
     const allSnapshots = payload.snapshots || [];
+    const cameras = payload.cameras || [];
+    const multiCamera = cameras.length >= 2;
+    const starredPaths = new Set(
+      allSnapshots.filter((s) => Boolean(s.starred)).map((s) => s.file_path),
+    );
+    const starredCount = starredPaths.size;
     const queryLower = this._searchQuery.trim().toLowerCase();
     const notesCount = allItems.filter((item) => item.kind === "journal").length;
     const phasesCount = allItems.filter((item) => item.kind === "phase").length;
@@ -908,6 +1005,24 @@ export class KrautControlJournalCard extends LitElement {
       ) {
         return false;
       }
+      if (this._selectedCameraId && item.kind === "snapshot") {
+        if (item.camera_id !== this._selectedCameraId) return false;
+      }
+      if (this._starredOnly) {
+        if (item.kind === "snapshot") {
+          if (!item.starred) return false;
+        } else if (item.kind === "journal") {
+          const linked =
+            item.snapshot_paths && item.snapshot_paths.length > 0
+              ? item.snapshot_paths
+              : item.snapshot_path
+                ? [item.snapshot_path]
+                : [];
+          if (!item.starred && !linked.some((fp) => starredPaths.has(fp))) return false;
+        } else {
+          return false;
+        }
+      }
       if (queryLower && !this._matchesSearch(item, queryLower)) return false;
       return true;
     });
@@ -923,6 +1038,8 @@ export class KrautControlJournalCard extends LitElement {
         if (this._selectedDateKey && toLocalDateKey(snap.captured_at) !== this._selectedDateKey) {
           return false;
         }
+        if (this._selectedCameraId && snap.camera_id !== this._selectedCameraId) return false;
+        if (this._starredOnly && !snap.starred) return false;
         if (queryLower && !this._matchesSnapshotSearch(snap, queryLower)) return false;
         return true;
       });
@@ -939,6 +1056,7 @@ export class KrautControlJournalCard extends LitElement {
       selectedRun: run,
       scope: this._exportCtrl.scope,
       timelapseEnabled,
+      includeHourly: this._exportCtrl.includeHourly,
       labels: L,
     });
     const showCaptureBtn = run.status === "active" && Boolean(payload.has_camera);
@@ -954,11 +1072,16 @@ export class KrautControlJournalCard extends LitElement {
     const selectedCategoryObj = this._selectedCategoryFilter
       ? (payload.categories || []).find((c) => c.id === this._selectedCategoryFilter) || null
       : null;
+    const selectedCameraLabel = this._selectedCameraId
+      ? cameras.find((c) => c.entity_id === this._selectedCameraId)?.label || this._selectedCameraId
+      : null;
     const hasSearchOrCatFilter = Boolean(queryLower || this._selectedCategoryFilter);
     const activeFilterCount =
       (selectedPhaseLabel ? 1 : 0) +
       (this._selectedDateKey ? 1 : 0) +
       (this._selectedCategoryFilter ? 1 : 0) +
+      (selectedCameraLabel ? 1 : 0) +
+      (this._starredOnly ? 1 : 0) +
       (queryLower ? 1 : 0);
     const showCategoryFilters = this._filter === "all" || this._filter === "journal";
 
@@ -1027,7 +1150,7 @@ export class KrautControlJournalCard extends LitElement {
                       aria-label=${this._composerCtrl.capturingSnapshot ? L.snapshot_capturing : L.snapshot_now_btn}
                       title=${this._composerCtrl.capturingSnapshot ? L.snapshot_capturing : L.snapshot_now_btn}
                       ?disabled=${!canCaptureNow || this._composerCtrl.capturingSnapshot}
-                      @click=${() => void this._composerCtrl.captureSnapshotNow()}
+                      @click=${() => void this._composerCtrl.captureSnapshotNow(this._selectedCameraId)}
                     >
                       <ha-icon
                         class=${this._composerCtrl.capturingSnapshot ? "jr-spin" : ""}
@@ -1084,6 +1207,7 @@ export class KrautControlJournalCard extends LitElement {
           open: this._exportCtrl.open,
           runsCount: runs.length,
           exportScope: this._exportCtrl.scope,
+          includeHourly: this._exportCtrl.includeHourly,
           exportDisabled,
           zipAvailable,
           zipContentsText,
@@ -1092,6 +1216,8 @@ export class KrautControlJournalCard extends LitElement {
           labels: L,
           onClose: () => this._exportCtrl.close(),
           onScopeChange: (scope) => this._exportCtrl.setScope(scope),
+          onIncludeHourlyChange: (includeHourly) =>
+            this._exportCtrl.setIncludeHourly(includeHourly),
           onDownload: (fmt) => {
             void this._exportCtrl.download(fmt);
           },
@@ -1171,6 +1297,29 @@ export class KrautControlJournalCard extends LitElement {
           </div>
 
           <div class="jr-view-controls">
+            ${
+              this._filter !== "snapshot" && (starredCount > 0 || this._starredOnly)
+                ? html`
+                  <button
+                    type="button"
+                    class="kc-icon-btn jr-toggle-icon ${this._starredOnly ? "is-active is-starred" : ""}"
+                    data-toggle-starred="true"
+                    aria-label=${L.filter_starred}
+                    title=${L.filter_starred}
+                    aria-pressed=${this._starredOnly ? "true" : "false"}
+                    @click=${() => {
+                      this._starredOnly = !this._starredOnly;
+                      this._resetPagination();
+                    }}
+                  >
+                    <ha-icon
+                      icon=${this._starredOnly ? "mdi:star" : "mdi:star-outline"}
+                      aria-hidden="true"
+                    ></ha-icon>
+                  </button>
+                `
+                : nothing
+            }
             ${
               macro.segments.length || macro.days.length
                 ? html`
@@ -1262,6 +1411,8 @@ export class KrautControlJournalCard extends LitElement {
         ${renderActiveFilters({
           selectedPhaseLabel,
           selectedCategory: selectedCategoryObj,
+          selectedCameraLabel,
+          starredOnly: this._starredOnly,
           queryLower,
           searchQueryTrimmed: this._searchQuery.trim(),
           activeFilterCount,
@@ -1272,6 +1423,14 @@ export class KrautControlJournalCard extends LitElement {
           },
           onClearCategory: () => {
             this._selectedCategoryFilter = null;
+            this._resetPagination();
+          },
+          onClearCamera: () => {
+            this._selectedCameraId = null;
+            this._resetPagination();
+          },
+          onClearStarred: () => {
+            this._starredOnly = false;
             this._resetPagination();
           },
           onClearQuery: () => {
@@ -1285,6 +1444,10 @@ export class KrautControlJournalCard extends LitElement {
           this._filter === "snapshot"
             ? renderPhotoGallery({
                 run,
+                cameras,
+                selectedCameraId: this._selectedCameraId,
+                starredOnly: this._starredOnly,
+                starredCount,
                 timelapseEnabled,
                 snapshots: visibleSnapshots,
                 totalMatchingCount: orderedSnapshots.length,
@@ -1292,7 +1455,16 @@ export class KrautControlJournalCard extends LitElement {
                 hasActiveFilters: activeFilterCount > 0,
                 mediaUrls: this._mediaUrls,
                 labels: L,
+                onSelectCamera: (camId) => {
+                  this._selectedCameraId = camId;
+                  this._resetPagination();
+                },
+                onToggleStarred: () => {
+                  this._starredOnly = !this._starredOnly;
+                  this._resetPagination();
+                },
                 onOpenTimelapse: (r) => this._lightboxCtrl.openTimelapse(r),
+                onOpenCameraTimelapse: (r, cam) => this._lightboxCtrl.openCameraTimelapse(r, cam),
                 onOpenSnapshot: (idx) => this._lightboxCtrl.openSnapshot(idx),
                 onClearFilters: () => this._clearAllFilters(),
                 onLoadMore: () => {
@@ -1306,7 +1478,9 @@ export class KrautControlJournalCard extends LitElement {
             : orderedItems.length
               ? html`
                 <div class="kc-divider-list jr-timeline">
-                  ${visibleItems.map((item) => this._renderTimelineItem(item, payload, L))}
+                  ${visibleItems.map((item) =>
+                    this._renderTimelineItem(item, payload, run, multiCamera, L),
+                  )}
                 </div>
                 ${renderPaginationFooter({
                   shown: visibleItems.length,
@@ -1351,7 +1525,7 @@ export class KrautControlJournalCard extends LitElement {
               `
         }
       </ha-card>
-      ${this._renderLightbox(L)}
+      ${this._renderLightbox(run, L)}
     `;
   }
 }

@@ -32,6 +32,7 @@ Bereite Trocknungsraum und Werkzeug **ein paar Tage vor dem Schnitt** vor, damit
 - **Werkzeug-Check:** Saubere, scharfe Erntescheren + `70%` Isopropanol gegen Harz, Nitrilhandschuhe, Aufhängeleinen oder Kleiderbügel im dunklen Zelt, luftdichte Bügel-/Einmachgläser (optional mit `58%`-/`62%`-Zwei-Wege-Salzpacks für die Langzeitlagerung) oder diffusionsaktive Membran-Curing-Beutel (z. B. TerpLoc/Grove Bags) sowie **vorab verglichene Mini-Hygrometer** (alle Hygrometer über Nacht zusammen in einen Beutel legen, um eventuelle Abweichungen zu kennen).
 - **Trocknungsklima vorher testen:** Prüfe, ob Lung Room und Trocknungszelt `18–20 °C` und `55–60% rF` entspannt halten können — ohne heißen Entfeuchter direkt im Zelt.
 - **Kurz vor dem Schnitt nicht mehr voll fluten:** Erntest du bei leicht abgetrocknetem Topf (nicht welk, nur nicht frisch durchnässt), fällt der Feuchte-Peak an Tag 1 deutlich sanfter aus.
+- **Optionale Ernte vor Licht-An in geschützten Dunkelphasen:** Wenn du lieber in den letzten 1–2 Stunden der Dunkelphase erntest, nutze eine schwache externe **grüne oder gedimmte Stirnlampe** — KrautControls integriertes Inspektionslicht bleibt während geschützter Blüte-Dunkelphasen strikt gesperrt (unterbricht nie die Photoperiode), und die eigentliche Trichom-Prüfung solltest du immer vorab bei vollem Tageslicht durchführen.
 
 ## Erntereife bestimmen (Trichom-Wissenschaft)
 
@@ -109,6 +110,7 @@ Ist das Curing abgeschlossen (meist nach `4–8 Wochen`), geht es nicht mehr ums
 
 ## So hilft KrautControl
 
+- **Beratender Erntereife-Assistent:** Verfolgt in der Blüte dein Blütetag- (bzw. Autoflower-Gesamttag-)Referenzfenster samt optionalem Züchter-Zieltag, protokolliert strukturierte `klar % / milchig % / bernstein %`-Trichom-Checks mit Trend-Schätzung, prüft die `60/60`-Trocknungsbereitschaft des Lung Rooms und zeigt optional ein rein beratendes Ernte-Zeitfenster vor Licht-An — ohne jemals Licht oder Phasenwechsel zu steuern.
 - **Spezialisiertes `60/60`-Trocknungsprofil:** Sperrt das Licht hart auf `0/24`, deaktiviert den Umluft-Feuchte-Boost (Anti-Case-Hardening-Deckel bei `25%`), hält Geruchs-Unterdruck aktiv und blockiert aufheizende Zelt-Entfeuchter nahe `20 °C`.
 - **24-Stunden-Gleichgewichts-Detektor:** Schaltet `drying_equilibrium_ready` automatisch auf `on`, sobald sich die Zeltfeuchte 24 Stunden am Stück ohne aktive Befeuchtung/Entfeuchtung in `58–62% rF` hält.
 - **Curing-Behälter-Subentries:** Überwacht BLE-Hygrometer in jedem Glas oder Beutel und löst sofort `curing_burp_needed` aus, sobald ein Glas `64% rF` erreicht.

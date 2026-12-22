@@ -22,6 +22,9 @@
       "drying_equilibrium_ready": {
         "default": "mdi:check-decagram"
       },
+      "harvest_slot_open": {
+        "default": "mdi:weather-sunset-up"
+      },
       "irrigation_lockout": {
         "default": "mdi:water-off"
       },
@@ -361,6 +364,9 @@
     },
     "update_run_metadata": {
       "service": "mdi:tag-edit-outline"
+    },
+    "update_snapshot": {
+      "service": "mdi:image-edit-outline"
     }
   }
 }

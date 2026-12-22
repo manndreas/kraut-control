@@ -17,6 +17,7 @@ export interface JournalCardConfig {
 export type TimelineFilter = "all" | "journal" | "phase" | "snapshot";
 export type PhotoAttachMode = "none" | "capture" | "latest";
 export type ExportScope = "run" | "all";
+export const MAX_JOURNAL_SNAPSHOT_PATHS = 8;
 
 export interface LightboxMedia {
   path: string;
@@ -24,6 +25,8 @@ export interface LightboxMedia {
   title: string;
   subtitle: string;
   snapshotIndex: number | null;
+  cameraLabel?: string | null;
+  capturedAt?: string | null;
 }
 
 export interface RunMetadataDraft {
@@ -34,6 +37,8 @@ export interface RunMetadataDraft {
   plantCount: string;
   substrateNote: string;
   dryYieldGrams: string;
+  expectedHarvestDay: string;
+  harvestSlotPreference: string;
 }
 
 export interface EntryEditDraft {
@@ -41,6 +46,46 @@ export interface EntryEditDraft {
   category: string;
   text: string;
   timestampLocal: string;
+  trichomeClear: string;
+  trichomeCloudy: string;
+  trichomeAmber: string;
+  hadTrichomeReading: boolean;
+}
+
+export interface OptionalTrichomeDraftState {
+  provided: boolean;
+  valid: boolean;
+  sum: number;
+  clear: number;
+  cloudy: number;
+  amber: number;
+}
+
+/** Parse optional trichome percentage strings; valid when all empty or integer triple summing to 100. */
+export function parseOptionalTrichomeDraft(
+  clearRaw: string,
+  cloudyRaw: string,
+  amberRaw: string,
+): OptionalTrichomeDraftState {
+  const c = clearRaw.trim();
+  const m = cloudyRaw.trim();
+  const a = amberRaw.trim();
+  if (!c && !m && !a) {
+    return { provided: false, valid: true, sum: 0, clear: 0, cloudy: 0, amber: 0 };
+  }
+  const toInt = (raw: string): number => {
+    if (!raw) return Number.NaN;
+    const n = Number(raw);
+    return Number.isInteger(n) && n >= 0 && n <= 100 ? n : Number.NaN;
+  };
+  const clear = toInt(c);
+  const cloudy = toInt(m);
+  const amber = toInt(a);
+  if (!Number.isFinite(clear) || !Number.isFinite(cloudy) || !Number.isFinite(amber)) {
+    return { provided: true, valid: false, sum: 0, clear: 0, cloudy: 0, amber: 0 };
+  }
+  const sum = clear + cloudy + amber;
+  return { provided: true, valid: sum === 100, sum, clear, cloudy, amber };
 }
 
 export const CAT_COLORS: Readonly<Record<string, string>> = {
@@ -51,6 +96,8 @@ export const CAT_COLORS: Readonly<Record<string, string>> = {
   transplant: "#8d6e63",
   ipm: "#fb8c00",
   milestone: "#d97706",
+  trichome_check: "#eab308",
+  ai_check: "#7e57c2",
 };
 
 export const CAT_ICONS: Readonly<Record<string, string>> = {
@@ -61,6 +108,8 @@ export const CAT_ICONS: Readonly<Record<string, string>> = {
   transplant: "mdi:pot-outline",
   ipm: "mdi:shield-bug-outline",
   milestone: "mdi:flag-variant-outline",
+  trichome_check: "mdi:magnify",
+  ai_check: "mdi:creation",
 };
 
 /** Resolve the semantic MDI icon for a journal category. */
@@ -144,9 +193,10 @@ export function formatZipContentsSummary(opts: {
   selectedRun: JournalRunSummary;
   scope: ExportScope;
   timelapseEnabled: boolean;
+  includeHourly?: boolean;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
 }): string {
-  const { runs, selectedRun, scope, timelapseEnabled, labels: L } = opts;
+  const { runs, selectedRun, scope, timelapseEnabled, includeHourly = true, labels: L } = opts;
   const targets = scope === "all" && runs.length > 1 ? runs : [selectedRun];
   const photoCount = targets.reduce((acc, r) => acc + Math.max(0, r.snapshot_count || 0), 0);
   const willIncludeTimelapse =
@@ -160,15 +210,22 @@ export function formatZipContentsSummary(opts: {
         ? L.export_zip_photos_many.replace("{count}", String(photoCount))
         : "";
   const photosSep = photosLabel ? `, ${photosLabel}` : "";
+  const csvSep = includeHourly ? ", climate.csv" : "";
 
   if (willIncludeTimelapse) {
-    return L.export_zip_with_timelapse.replace(
-      "{photos}",
-      photosLabel || L.export_zip_photos_many.replace("{count}", String(photoCount)),
-    );
+    return L.export_zip_with_timelapse
+      .replace("{csv_sep}", csvSep)
+      .replace(
+        "{photos}",
+        photosLabel || L.export_zip_photos_many.replace("{count}", String(photoCount)),
+      );
   }
   if (!timelapseEnabled) {
-    return L.export_zip_no_timelapse_disabled.replace("{photos_sep}", photosSep);
+    return L.export_zip_no_timelapse_disabled
+      .replace("{csv_sep}", csvSep)
+      .replace("{photos_sep}", photosSep);
   }
-  return L.export_zip_no_timelapse_photos.replace("{photos_sep}", photosSep);
+  return L.export_zip_no_timelapse_photos
+    .replace("{csv_sep}", csvSep)
+    .replace("{photos_sep}", photosSep);
 }

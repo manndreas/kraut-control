@@ -947,3 +947,221 @@ def test_store_v16_role_load_and_saturation_roundtrip_and_v15_upgrade() -> None:
     apply_phase_change(reloaded, now=now, next_phase=GrowthPhase.LATE_FLOWER)
     assert not reloaded.counters.saturation_active_seconds
     assert dict(reloaded.counters.role_load)["dehumidifier"].saturated_hours == pytest.approx(11.25)
+
+
+async def test_v7_to_v8_multi_camera_migration_and_v20_to_v21_store_roundtrip(
+    hass: HomeAssistant,
+) -> None:
+    """Verify v7->v8 camera migration, v20->v21 photo/journal schema, and per-camera cap."""
+    from datetime import timedelta
+
+    from custom_components.kraut_control.cameras import (
+        camera_display_label,
+        normalize_tent_cameras,
+        primary_camera_entity_id,
+        resolve_configured_cameras,
+    )
+    from custom_components.kraut_control.const import (
+        CONF_TENT_CAMERA,
+        CONF_TENT_CAMERAS,
+        CONFIG_ENTRY_MINOR_VERSION,
+        MAX_CAMERA_LABEL_LENGTH,
+        MAX_SNAPSHOT_NOTE_LENGTH,
+    )
+    from custom_components.kraut_control.persistence import (
+        LastRunSummary,
+        RunJournalEntry,
+        RunSnapshotRecord,
+        bound_run_snapshots,
+    )
+
+    # 1) ConfigEntry v7 -> v8 migrates single tent_camera -> tent_cameras while mirroring primary.
+    legacy_v7 = MockConfigEntry(
+        domain=DOMAIN,
+        version=1,
+        minor_version=7,
+        title="Cam Mig Tent",
+        data={CONF_NAME: "Cam Mig Tent"},
+        options={CONF_TENT_CAMERA: "camera.tent_top"},
+    )
+    legacy_v7.add_to_hass(hass)
+    assert await async_migrate_entry(hass, legacy_v7) is True
+    assert legacy_v7.minor_version == CONFIG_ENTRY_MINOR_VERSION
+    assert legacy_v7.options[CONF_TENT_CAMERA] == "camera.tent_top"
+    assert legacy_v7.options[CONF_TENT_CAMERAS] == [{"entity_id": "camera.tent_top"}]
+
+    # Invalid/empty tent_camera gets stripped cleanly during migration.
+    bad_v7 = MockConfigEntry(
+        domain=DOMAIN,
+        version=1,
+        minor_version=7,
+        title="Bad Cam Tent",
+        data={CONF_NAME: "Bad Cam Tent"},
+        options={CONF_TENT_CAMERA: "sensor.not_a_camera"},
+    )
+    bad_v7.add_to_hass(hass)
+    assert await async_migrate_entry(hass, bad_v7) is True
+    assert CONF_TENT_CAMERA not in bad_v7.options
+    assert CONF_TENT_CAMERAS not in bad_v7.options
+
+    # normalize_tent_cameras deduplicates, enforces domain prefix & max 4, and truncates labels.
+    normalized = normalize_tent_cameras(
+        [
+            {"entity_id": "camera.one", "label": "  Top   View  "},
+            {"entity_id": "camera.one", "label": "Dup"},
+            {"entity_id": "image.two", "label": "x" * (MAX_CAMERA_LABEL_LENGTH + 15)},
+            "camera.three",
+            {"entity_id": "sensor.invalid"},
+            {"entity_id": "camera."},
+            {"entity_id": "camera.four"},
+            {"entity_id": "camera.five_overflow"},
+        ]
+    )
+    assert [c["entity_id"] for c in normalized] == [
+        "camera.one",
+        "image.two",
+        "camera.three",
+        "camera.four",
+    ]
+    assert normalized[0]["label"] == "Top View"
+    assert len(normalized[1]["label"]) == MAX_CAMERA_LABEL_LENGTH
+
+    resolved_cams = resolve_configured_cameras({CONF_TENT_CAMERAS: normalized})
+    assert primary_camera_entity_id({CONF_TENT_CAMERAS: normalized}) == "camera.one"
+    assert resolved_cams[0].is_primary is True
+    assert resolved_cams[1].is_primary is False
+    assert camera_display_label(None, resolved_cams[0]) == "Top View"
+    assert camera_display_label(None, resolved_cams[2]) == "camera.three"
+
+    # 2) Store v20 -> v21 roundtrip for snapshot metadata, journal snapshot_paths & timelapse_paths.
+    now = datetime(2026, 8, 1, 12, 0, tzinfo=UTC)
+    snap1 = RunSnapshotRecord(
+        captured_at=now,
+        file_path="snapshots/t/run_001/d1.jpg",
+        run_day=1,
+        phase="early_veg",
+        phase_day=1,
+        camera_id="camera.one",
+        camera_label="Top View",
+        note="Looks healthy",
+        starred=True,
+        exclude_from_timelapse=True,
+    )
+    snap2 = RunSnapshotRecord(
+        captured_at=now + timedelta(hours=2),
+        file_path="snapshots/t/run_001/d1_cam2.jpg",
+        run_day=1,
+        phase="early_veg",
+        phase_day=1,
+        camera_id="image.two",
+        camera_label="Side",
+    )
+    journal_multi = RunJournalEntry(
+        entry_id="jm1",
+        timestamp_utc=now,
+        run_day=1,
+        phase="early_veg",
+        phase_day=1,
+        category="note",
+        text="Multi-photo check",
+        snapshot_paths=(snap1.file_path, snap2.file_path),
+    )
+    assert journal_multi.snapshot_path == snap1.file_path
+    assert journal_multi.snapshot_paths == (snap1.file_path, snap2.file_path)
+
+    archived = LastRunSummary(
+        finished_at=now,
+        total_days=10,
+        flower_days=0,
+        total_energy_kwh=12.0,
+        run_id="run-001",
+        run_number=1,
+        snapshots=(snap1, snap2),
+        timelapse_path="snapshots/t/run_001/timelapse.gif",
+        timelapse_paths=(
+            ("camera.one", "snapshots/t/run_001/timelapse.gif"),
+            ("image.two", "snapshots/t/run_001/timelapse_image_two.gif"),
+        ),
+        journal=(journal_multi,),
+    )
+    state = StoredGrowboxState(
+        current_run_snapshots=[snap1, snap2],
+        current_run_journal=[journal_multi],
+        run_history=[archived],
+    )
+    raw = state.to_dict()
+    reloaded = StoredGrowboxState.from_dict(raw)
+    assert reloaded.current_run_snapshots[0].note == "Looks healthy"
+    assert reloaded.current_run_snapshots[0].starred is True
+    assert reloaded.current_run_snapshots[0].exclude_from_timelapse is True
+    assert reloaded.current_run_snapshots[0].camera_id == "camera.one"
+    assert reloaded.current_run_snapshots[0].camera_label == "Top View"
+    assert reloaded.current_run_journal[0].snapshot_paths == (snap1.file_path, snap2.file_path)
+    assert dict(reloaded.run_history[0].timelapse_paths) == {
+        "camera.one": "snapshots/t/run_001/timelapse.gif",
+        "image.two": "snapshots/t/run_001/timelapse_image_two.gif",
+    }
+
+    # Legacy v20 payload (only snapshot_path, no snapshot_paths or photo flags) upgrades cleanly.
+    legacy_raw = dict(raw)
+    legacy_raw["current_run_journal"] = [
+        {
+            "entry_id": "j_legacy",
+            "timestamp_utc": now.isoformat(),
+            "run_day": 1,
+            "phase": "early_veg",
+            "phase_day": 1,
+            "category": "note",
+            "text": "Old note",
+            "snapshot_path": snap1.file_path,
+        }
+    ]
+    legacy_raw["current_run_snapshots"] = [
+        {
+            "captured_at": now.isoformat(),
+            "file_path": snap1.file_path,
+            "run_day": 1,
+            "phase": "early_veg",
+            "phase_day": 1,
+            "note": "n" * (MAX_SNAPSHOT_NOTE_LENGTH + 50),
+        }
+    ]
+    upgraded = StoredGrowboxState.from_dict(legacy_raw)
+    assert upgraded.current_run_journal[0].snapshot_paths == (snap1.file_path,)
+    assert upgraded.current_run_snapshots[0].starred is False
+    assert upgraded.current_run_snapshots[0].exclude_from_timelapse is False
+    assert upgraded.current_run_snapshots[0].note is not None
+    assert len(upgraded.current_run_snapshots[0].note) == MAX_SNAPSHOT_NOTE_LENGTH
+
+    # 3) Per-camera cap keeps max_per_camera per camera (excluded frames still count).
+    cam_a = [
+        RunSnapshotRecord(
+            captured_at=now + timedelta(minutes=i),
+            file_path=f"snapshots/t/run_001/a_{i}.jpg",
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            camera_id="camera.a",
+            exclude_from_timelapse=(i == 2),
+        )
+        for i in range(4)
+    ]
+    cam_b = [
+        RunSnapshotRecord(
+            captured_at=now + timedelta(minutes=i),
+            file_path=f"snapshots/t/run_001/b_{i}.jpg",
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            camera_id="camera.b",
+        )
+        for i in range(3)
+    ]
+    bounded = bound_run_snapshots([*cam_a, *cam_b], max_per_camera=2)
+    assert [r.file_path for r in bounded] == [
+        "snapshots/t/run_001/a_2.jpg",
+        "snapshots/t/run_001/a_3.jpg",
+        "snapshots/t/run_001/b_1.jpg",
+        "snapshots/t/run_001/b_2.jpg",
+    ]
+    assert bound_run_snapshots(cam_a, max_per_camera=0) == []

@@ -79,6 +79,12 @@
         "markdown": "Markdown (Readable grow report)"
       }
     },
+    "statistics_resolution": {
+      "options": {
+        "day": "Daily summary (compact)",
+        "hour": "Hourly time series + day/night split"
+      }
+    },
     "run_selection": {
       "options": {
         "latest": "Most recently finished run (or active run)",
@@ -98,6 +104,12 @@
       "options": {
         "auto": "Auto (periodic snapshots — low bandwidth)",
         "live": "Live stream (uses Home Assistant WebRTC / go2rtc)"
+      }
+    },
+    "ai_camera_scope": {
+      "options": {
+        "primary": "Primary camera only",
+        "all": "All configured cameras"
       }
     },
     "ai_section": {
@@ -120,7 +132,15 @@
         "defoliation": "Defoliation / Lollipopping",
         "transplant": "Transplant",
         "ipm": "IPM / Pest & Health",
-        "milestone": "Milestone"
+        "milestone": "Milestone",
+        "trichome_check": "Trichome check",
+        "ai_check": "AI Grow Check"
+      }
+    },
+    "harvest_slot_preference": {
+      "options": {
+        "any_time": "Any time (default)",
+        "end_of_dark_period": "End of dark period (optional hint)"
       }
     }
   },
@@ -375,18 +395,42 @@
       },
       "camera": {
         "title": "Camera & Timelapse",
-        "description": "Configure an optional native Home Assistant tent camera (including live WebRTC/go2rtc view), daily lights-on snapshots, and timelapse GIFs for grow reports.",
+        "description": "Configure up to 4 optional native Home Assistant tent cameras (including live WebRTC/go2rtc view), daily lights-on snapshots, and per-camera timelapse GIFs for grow reports.",
         "data": {
-          "tent_camera": "Tent camera or snapshot image",
+          "tent_camera": "Primary tent camera or snapshot image",
+          "tent_camera_label": "Primary camera label (optional)",
           "camera_view": "Dashboard camera view mode",
           "camera_snapshots_per_day": "Daily report snapshots (JPEG)",
           "camera_timelapse_gif": "Generate timelapse GIF for grow reports"
         },
         "data_description": {
-          "tent_camera": "Shown on the KrautControl dashboard using Home Assistant's native picture-entity card. Disable camera IR night-vision LEDs during photoperiod flowering to prevent light stress.",
+          "tent_camera": "Shown on the KrautControl dashboard in the dedicated Camera card with dark-period guard and recent photo strip. Disable camera IR night-vision LEDs during photoperiod flowering to prevent light stress.",
+          "tent_camera_label": "Optional short name such as Canopy or Tent Top (up to 40 characters; defaults to the entity's friendly name).",
           "camera_view": "Auto shows periodic snapshots; Live starts Home Assistant's built-in WebRTC/go2rtc stream in the tent view.",
-          "camera_snapshots_per_day": "Automatically captures JPEG photos during lights-on only (never in the dark period) and links them in grow reports under config/kraut_control_exports/.",
-          "camera_timelapse_gif": "Compiles captured JPEG snapshots into an animated timelapse GIF whenever a run report is exported (requires at least 2 photos)."
+          "camera_snapshots_per_day": "Automatically captures JPEG photos from all configured cameras during lights-on only (never in the dark period) and links them in grow reports under config/kraut_control_exports/.",
+          "camera_timelapse_gif": "Compiles captured JPEG snapshots per camera into animated timelapse GIFs whenever a run report is exported (requires at least 2 non-excluded photos per camera)."
+        },
+        "sections": {
+          "additional_cameras": {
+            "name": "Additional cameras (up to 3 extra)",
+            "description": "Optional secondary camera angles (e.g. canopy close-up, under-canopy, or reservoir). All cameras share the daily schedule and flowering dark-period light-leak guard.",
+            "data": {
+              "extra_camera_2": "Camera 2",
+              "extra_camera_2_label": "Camera 2 label (optional)",
+              "extra_camera_3": "Camera 3",
+              "extra_camera_3_label": "Camera 3 label (optional)",
+              "extra_camera_4": "Camera 4",
+              "extra_camera_4_label": "Camera 4 label (optional)"
+            },
+            "data_description": {
+              "extra_camera_2": "Optional second camera or snapshot image entity for this growbox.",
+              "extra_camera_2_label": "Optional short label for camera 2 (up to 40 characters).",
+              "extra_camera_3": "Optional third camera or snapshot image entity for this growbox.",
+              "extra_camera_3_label": "Optional short label for camera 3 (up to 40 characters).",
+              "extra_camera_4": "Optional fourth camera or snapshot image entity for this growbox.",
+              "extra_camera_4_label": "Optional short label for camera 4 (up to 40 characters)."
+            }
+          }
         }
       },
       "manage_run": {
@@ -1255,6 +1299,9 @@
       "phase_plan_due": {
         "name": "Phase plan end reached"
       },
+      "harvest_slot_open": {
+        "name": "Advisory harvest slot open"
+      },
       "lung_room_mold_risk": {
         "name": "Room mold / condensation risk"
       },
@@ -1475,6 +1522,18 @@
         "dry_yield_grams": {
           "name": "Dry yield (g)",
           "description": "Dry harvest weight in grams for g/kWh efficiency calculation (0 to clear)."
+        },
+        "expected_harvest_day": {
+          "name": "Expected harvest day (optional)",
+          "description": "Optional target flower day (photoperiod) or total day (autoflower) between 21 and 240 (0 to clear)."
+        },
+        "harvest_slot_preference": {
+          "name": "Harvest slot hint preference",
+          "description": "Optional advisory harvest-timing preference (Any time default or End of dark period; never controls grow lights)."
+        },
+        "harvest_ready_marked": {
+          "name": "Mark run harvest-ready",
+          "description": "Opt-in grower flag enabling the one-shot harvest_slot_open trigger for the active flowering run (never switches phases automatically)."
         }
       }
     },
@@ -1502,7 +1561,11 @@
         },
         "include_statistics": {
           "name": "Include Long-Term Statistics",
-          "description": "Query Home Assistant Recorder Long-Term Statistics (daily min/mean/max) for the run's time window."
+          "description": "Query Home Assistant Recorder Long-Term Statistics for the run's time window."
+        },
+        "statistics_resolution": {
+          "name": "Statistics resolution",
+          "description": "Choose daily aggregates (compact default) or hourly Long-Term Statistics with lights-on/lights-off day/night splits."
         },
         "include_timelapse": {
           "name": "Generate timelapse GIF",
@@ -1516,11 +1579,41 @@
     },
     "capture_snapshot": {
       "name": "Capture grow snapshot",
-      "description": "Captures an immediate JPEG snapshot from the growbox's linked camera for the active run report.",
+      "description": "Captures an immediate JPEG snapshot from one of the growbox's linked cameras for the active run report.",
       "fields": {
         "allow_dark": {
           "name": "Allow capture during dark period",
           "description": "Override the lights-on guard during non-flowering dark periods (always ignored while the photoperiod flowering dark-period light-leak guard is active)."
+        },
+        "camera_entity_id": {
+          "name": "Camera entity (optional)",
+          "description": "Optional configured tent camera or image entity to capture from (defaults to the primary tent camera)."
+        }
+      }
+    },
+    "update_snapshot": {
+      "name": "Update grow snapshot",
+      "description": "Edits a snapshot's caption note, favorite star, or timelapse exclusion flag on an active or archived run (and refreshes the timelapse GIF when exclusion changes).",
+      "fields": {
+        "file_path": {
+          "name": "Snapshot path",
+          "description": "Relative snapshot path (e.g. snapshots/growbox/run_001/day005_20261214_120000.jpg)."
+        },
+        "run_id": {
+          "name": "Run ID (optional)",
+          "description": "Optional target run ID (e.g. run-001) or current (defaults to searching the active run and then archived runs)."
+        },
+        "note": {
+          "name": "Photo caption (optional)",
+          "description": "Short caption stored on the photo (up to 500 characters; pass an empty string or null to clear)."
+        },
+        "starred": {
+          "name": "Starred highlight",
+          "description": "Mark or unmark this photo as a favorite highlight."
+        },
+        "exclude_from_timelapse": {
+          "name": "Exclude from timelapse",
+          "description": "Skip this frame when compiling timelapse GIFs while keeping the photo in the gallery and on disk."
         }
       }
     },
@@ -1554,6 +1647,10 @@
           "name": "Include lights-on camera frame",
           "description": "Attach the linked tent camera image only while lights are on (automatically skipped during dark periods)."
         },
+        "camera_scope": {
+          "name": "Camera scope",
+          "description": "Attach only the primary tent camera (default, saves tokens) or all configured cameras up to 4 (all strictly protected by the dark-period guard)."
+        },
         "include_statistics": {
           "name": "Include Long-Term Statistics",
           "description": "Include Home Assistant Recorder daily climate min/mean/max statistics in the prompt telemetry."
@@ -1565,6 +1662,18 @@
         "attachments": {
           "name": "Additional photos (optional)",
           "description": "Up to 3 user photos (for example close-up leaf or canopy images) attached alongside the growbox context."
+        },
+        "history": {
+          "name": "Conversation history (optional)",
+          "description": "Optional prior user/assistant turns (up to 6 turns) replayed statelessly for follow-up questions over ai_task.generate_data."
+        },
+        "frozen_context": {
+          "name": "Frozen telemetry context (optional)",
+          "description": "Optional context_markdown snapshot returned on turn 1 so follow-up turns reuse identical telemetry without re-querying statistics."
+        },
+        "refresh_context": {
+          "name": "Refresh live telemetry",
+          "description": "Rebuild fresh live climate and statistics context even when frozen_context is supplied."
         }
       }
     },
@@ -1598,9 +1707,25 @@
           "name": "Journal note",
           "description": "Short grower observation, feeding note, training step, or milestone (up to 1000 characters)."
         },
+        "body": {
+          "name": "Extended Markdown body (optional)",
+          "description": "Optional longer Markdown body (up to 8000 characters), used for saved AI Grow Check analyses."
+        },
         "category": {
           "name": "Category",
           "description": "Optional category tag for filtering and reporting."
+        },
+        "trichome_clear_pct": {
+          "name": "Trichomes clear (%)",
+          "description": "Optional percentage of clear trichome heads (0–100; clear + cloudy + amber must total 100%)."
+        },
+        "trichome_cloudy_pct": {
+          "name": "Trichomes cloudy / milky (%)",
+          "description": "Optional percentage of cloudy/milky trichome heads (0–100; clear + cloudy + amber must total 100%)."
+        },
+        "trichome_amber_pct": {
+          "name": "Trichomes amber (%)",
+          "description": "Optional percentage of amber trichome heads (0–100; clear + cloudy + amber must total 100%)."
         },
         "attach_snapshot": {
           "name": "Attach live camera snapshot",
@@ -1609,6 +1734,18 @@
         "use_latest_snapshot": {
           "name": "Link latest run snapshot",
           "description": "Attach a reference to the most recent snapshot already captured in the current run instead of taking a new photo."
+        },
+        "snapshot_path": {
+          "name": "Link existing snapshot path (optional)",
+          "description": "Attach one existing snapshot from the targeted run by its relative path."
+        },
+        "snapshot_paths": {
+          "name": "Link multiple snapshot paths (optional)",
+          "description": "Attach up to 8 existing snapshots from the targeted run by their relative paths."
+        },
+        "camera_entity_id": {
+          "name": "Camera entity for live capture (optional)",
+          "description": "Optional configured tent camera to capture from when attach_snapshot is enabled (defaults to the primary tent camera)."
         },
         "timestamp": {
           "name": "Entry timestamp (optional)",
@@ -1640,9 +1777,25 @@
           "name": "Journal note",
           "description": "Updated note text (up to 1000 characters)."
         },
+        "body": {
+          "name": "Extended Markdown body",
+          "description": "Updated Markdown body (up to 8000 characters) or null to clear."
+        },
         "category": {
           "name": "Category",
           "description": "Updated category tag."
+        },
+        "trichome_clear_pct": {
+          "name": "Trichomes clear (%)",
+          "description": "Updated percentage of clear trichome heads (0–100; sum must equal 100%, or pass null for all three to clear)."
+        },
+        "trichome_cloudy_pct": {
+          "name": "Trichomes cloudy / milky (%)",
+          "description": "Updated percentage of cloudy/milky trichome heads (0–100; sum must equal 100%, or pass null for all three to clear)."
+        },
+        "trichome_amber_pct": {
+          "name": "Trichomes amber (%)",
+          "description": "Updated percentage of amber trichome heads (0–100; sum must equal 100%, or pass null for all three to clear)."
         },
         "timestamp": {
           "name": "Entry timestamp",
@@ -1651,6 +1804,10 @@
         "snapshot_path": {
           "name": "Linked snapshot path",
           "description": "Updated relative snapshot path or empty string to unlink."
+        },
+        "snapshot_paths": {
+          "name": "Linked snapshot paths",
+          "description": "Updated list of relative snapshot paths (up to 8) or empty list to unlink all photos."
         }
       }
     },
@@ -1837,6 +1994,18 @@
           "name": "For at least"
         }
       }
+    },
+    "harvest_slot_open": {
+      "name": "Advisory harvest slot opened",
+      "description": "Optional one-shot trigger firing once when a flowering run marked harvest-ready enters the end-of-dark-period harvest slot (requires enabling the Advisory harvest slot open diagnostic binary sensor; strictly advisory and never controls grow lights).",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
     }
   },
   "conditions": {
@@ -1947,6 +2116,18 @@
           "name": "For at least"
         }
       }
+    },
+    "harvest_slot_open": {
+      "name": "Advisory harvest slot open",
+      "description": "Checks whether a flowering run marked harvest-ready is currently inside its one-shot end-of-dark-period harvest slot.",
+      "fields": {
+        "behavior": {
+          "name": "Condition passes if"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
     }
   },
   "issues": {
@@ -2029,6 +2210,9 @@
     "no_camera_configured": {
       "message": "Growbox {growbox} has no linked tent camera configured in Options."
     },
+    "camera_not_configured": {
+      "message": "Camera {camera_entity_id} is not configured in Options for growbox {growbox}."
+    },
     "dark_period_inspection_blocked": {
       "message": "Inspection light refused in {growbox}: the photoperiod flowering dark period must stay uninterrupted. Use a green work light instead."
     },
@@ -2056,11 +2240,32 @@
     "ai_max_output_tokens_reached": {
       "message": "The output token limit of {ai_entity} was reached before the analysis completed. Increase Max tokens in your AI Task integration settings (e.g. 2000–4000 for reasoning models) or select fewer data sources."
     },
+    "ai_invalid_history": {
+      "message": "Invalid AI conversation history format. Each entry must contain a valid role (user or assistant) and string content."
+    },
+    "ai_history_limit_exceeded": {
+      "message": "AI conversation turn limit reached (maximum {max_turns} turns). Start a new chat to continue."
+    },
+    "ai_history_too_long": {
+      "message": "AI conversation history exceeds the maximum allowed character budget. Start a new chat to continue."
+    },
+    "ai_request_in_progress": {
+      "message": "An AI Grow Check request is already running for {growbox}. Please wait for it to finish."
+    },
+    "ai_rate_limited": {
+      "message": "Please wait a moment before starting another AI Grow Check for {growbox}."
+    },
     "actuator_not_managed": {
       "message": "Actuator {actuator} is not managed by growbox {growbox} or its linked Lung Room."
     },
     "journal_text_empty": {
       "message": "Journal entry text must not be empty."
+    },
+    "invalid_trichome_reading": {
+      "message": "Trichome percentages must be whole numbers between 0 and 100 that sum to exactly 100%."
+    },
+    "journal_ai_check_limit_reached": {
+      "message": "This grow run already has the maximum of {limit} saved AI Grow Check entries. Delete an older AI entry before saving a new one."
     },
     "invalid_journal_timestamp": {
       "message": "Invalid journal timestamp format. Provide a valid ISO-8601 date/time."

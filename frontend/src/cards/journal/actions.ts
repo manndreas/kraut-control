@@ -3,7 +3,12 @@
  */
 
 import type { HomeAssistant } from "../../types.ts";
-import type { EntryEditDraft, PhotoAttachMode, RunMetadataDraft } from "./formatters.ts";
+import {
+  type EntryEditDraft,
+  type PhotoAttachMode,
+  parseOptionalTrichomeDraft,
+  type RunMetadataDraft,
+} from "./formatters.ts";
 import { datetimeLocalToIso } from "./timeline.ts";
 
 async function callKrautService(
@@ -41,6 +46,10 @@ export async function saveRunMetadataService(
   runId: string,
   draft: RunMetadataDraft,
 ): Promise<void> {
+  const rawHarvestDay = draft.expectedHarvestDay.trim();
+  const harvestDay = rawHarvestDay
+    ? parseClampedNumber(rawHarvestDay, { min: 21, max: 240, integer: true })
+    : 0;
   await callKrautService(hass, "update_run_metadata", entityId, {
     run_id: runId,
     run_name: draft.runName.trim(),
@@ -50,6 +59,9 @@ export async function saveRunMetadataService(
     substrate_note: draft.substrateNote.trim(),
     plant_count: parseClampedNumber(draft.plantCount, { min: 0, max: 500, integer: true }),
     dry_yield_grams: parseClampedNumber(draft.dryYieldGrams, { min: 0, max: 10_000 }),
+    expected_harvest_day: harvestDay,
+    harvest_slot_preference:
+      draft.harvestSlotPreference === "end_of_dark_period" ? "end_of_dark_period" : "any_time",
   });
 }
 
@@ -63,18 +75,31 @@ export async function addJournalEntryService(
     category: string;
     noteTimestamp: string;
     photoMode: PhotoAttachMode;
+    snapshotPaths?: readonly string[];
+    trichomeReading?: { clear: number; cloudy: number; amber: number } | null;
   },
 ): Promise<{ snapshotStatus: string; isoTimestamp: string | null }> {
   const isoTs = datetimeLocalToIso(opts.noteTimestamp);
+  const linkedPaths = (opts.snapshotPaths || []).map((p) => p.trim()).filter(Boolean);
   // Never attach live camera snapshots to backdated or archived entries; omit run_id for
   // active runs so the backend resolves the current run automatically.
   const isBackdatedOrArchived = opts.isArchivedRun || Boolean(isoTs);
+  const hasExplicitPhotos = linkedPaths.length > 0;
   const serviceData: Record<string, unknown> = {
     text: opts.text,
     category: opts.category,
-    attach_snapshot: !isBackdatedOrArchived && opts.photoMode === "capture",
-    use_latest_snapshot: !isBackdatedOrArchived && opts.photoMode === "latest",
+    attach_snapshot: !isBackdatedOrArchived && !hasExplicitPhotos && opts.photoMode === "capture",
+    use_latest_snapshot:
+      !isBackdatedOrArchived && !hasExplicitPhotos && opts.photoMode === "latest",
   };
+  if (opts.trichomeReading) {
+    serviceData.trichome_clear_pct = opts.trichomeReading.clear;
+    serviceData.trichome_cloudy_pct = opts.trichomeReading.cloudy;
+    serviceData.trichome_amber_pct = opts.trichomeReading.amber;
+  }
+  if (hasExplicitPhotos) {
+    serviceData.snapshot_paths = linkedPaths;
+  }
   if (isoTs) {
     serviceData.timestamp = isoTs;
   }
@@ -104,6 +129,23 @@ export async function updateJournalEntryService(
     text: trimmedText,
     category: draft.category,
   };
+  const includeTrichomes = draft.category === "trichome_check" || draft.hadTrichomeReading;
+  if (includeTrichomes) {
+    const parsedTri = parseOptionalTrichomeDraft(
+      draft.trichomeClear,
+      draft.trichomeCloudy,
+      draft.trichomeAmber,
+    );
+    if (parsedTri.provided && parsedTri.valid) {
+      serviceData.trichome_clear_pct = parsedTri.clear;
+      serviceData.trichome_cloudy_pct = parsedTri.cloudy;
+      serviceData.trichome_amber_pct = parsedTri.amber;
+    } else if (!parsedTri.provided && draft.hadTrichomeReading) {
+      serviceData.trichome_clear_pct = null;
+      serviceData.trichome_cloudy_pct = null;
+      serviceData.trichome_amber_pct = null;
+    }
+  }
   const isoTs = datetimeLocalToIso(draft.timestampLocal);
   if (isoTs) {
     serviceData.timestamp = isoTs;
@@ -123,9 +165,44 @@ export async function deleteJournalEntryService(
   });
 }
 
-export async function captureSnapshotService(hass: HomeAssistant, entityId: string): Promise<void> {
+export async function captureSnapshotService(
+  hass: HomeAssistant,
+  entityId: string,
+  cameraEntityId?: string | null,
+): Promise<void> {
   // Invariant #4: manual UI captures must never bypass the flowering dark-period guard.
-  await callKrautService(hass, "capture_snapshot", entityId, { allow_dark: false });
+  const data: Record<string, unknown> = { allow_dark: false };
+  if (cameraEntityId?.trim()) {
+    data.camera_entity_id = cameraEntityId.trim();
+  }
+  await callKrautService(hass, "capture_snapshot", entityId, data);
+}
+
+export async function updateSnapshotService(
+  hass: HomeAssistant,
+  entityId: string,
+  runId: string,
+  filePath: string,
+  patch: {
+    note?: string;
+    starred?: boolean;
+    excludeFromTimelapse?: boolean;
+  },
+): Promise<void> {
+  const data: Record<string, unknown> = {
+    file_path: filePath,
+    run_id: runId,
+  };
+  if (patch.note !== undefined) {
+    data.note = patch.note;
+  }
+  if (patch.starred !== undefined) {
+    data.starred = patch.starred;
+  }
+  if (patch.excludeFromTimelapse !== undefined) {
+    data.exclude_from_timelapse = patch.excludeFromTimelapse;
+  }
+  await callKrautService(hass, "update_snapshot", entityId, data);
 }
 
 export async function deleteSnapshotService(

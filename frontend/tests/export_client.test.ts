@@ -404,8 +404,42 @@ test("triggerBrowserDownload, downloadGrowZip, and downloadGrowReport validate e
     await downloadGrowReport(reportHass, {
       entityId: "sensor.box",
       runSelection: "",
+      statisticsResolution: "hour",
     });
     assert.equal((wsMsgs[4].service_data as Record<string, unknown>).run_selection, "current");
+    assert.equal((wsMsgs[4].service_data as Record<string, unknown>).statistics_resolution, "hour");
+
+    // downloadGrowZip appends ?resolution=day or &resolution=day only when opted out of hourly
+    const zipUrls: string[] = [];
+    const zipHass: HomeAssistant = {
+      callWS: async <T = unknown>(): Promise<T> => ({}) as T,
+      fetchWithAuth: async (path: string) => {
+        zipUrls.push(path);
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          blob: async () => new Blob(["PK"]),
+        } as unknown as Response;
+      },
+    };
+    await downloadGrowZip(zipHass, {
+      url: "/api/kraut_control/export_zip/e1/current",
+      statisticsResolution: "hour",
+    });
+    await downloadGrowZip(zipHass, {
+      url: "/api/kraut_control/export_zip/e1/current",
+      statisticsResolution: "day",
+    });
+    await downloadGrowZip(zipHass, {
+      url: "/api/kraut_control/export_zip/e1/current?foo=1",
+      statisticsResolution: "day",
+    });
+    assert.deepEqual(zipUrls, [
+      "/api/kraut_control/export_zip/e1/current",
+      "/api/kraut_control/export_zip/e1/current?resolution=day",
+      "/api/kraut_control/export_zip/e1/current?foo=1&resolution=day",
+    ]);
 
     // downloadGrowReport reports UTF-8 byte length (not UTF-16 code units)
     const utf8Res = await downloadGrowReport(

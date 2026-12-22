@@ -81,6 +81,11 @@ AUTOMATION_SPECS: Final[tuple[BinaryAutomationSpec, ...]] = (
         unique_id_suffix="_phase_plan_due",
         problem_only=False,
     ),
+    BinaryAutomationSpec(
+        key="harvest_slot_open",
+        unique_id_suffix="_harvest_slot_open",
+        problem_only=False,
+    ),
 )
 
 

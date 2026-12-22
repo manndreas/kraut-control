@@ -856,11 +856,13 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     await entry.runtime_data.coordinator.async_select_phase_option("recipe:custom_flw")
     await hass.async_block_till_done()
 
-    # Native picture-entity sits at bottom of Cockpit (keeping vitals above the fold)
+    # Dedicated Camera card sits at bottom of Cockpit (keeping vitals above the fold)
     dash = build_dashboard_config(hass)
     cam_card = dash["views"][0]["sections"][0]["cards"][-1]
-    assert cam_card["type"] == "picture-entity"
-    assert cam_card["camera_view"] == CAMERA_VIEW_LIVE
+    assert cam_card["type"] == "custom:kraut-control-camera-card"
+    assert cam_card["growbox"] == "WebRTC Tent"
+    assert cam_card["journal_path"] == "webrtc_tent-journal"
+    assert cam_card["show_header"] is True
 
     guide_view = next(v for v in dash["views"] if v["path"] == FIELD_GUIDE_VIEW_PATH)
     guide_card = guide_view["sections"][0]["cards"][0]
@@ -897,7 +899,7 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     assert all(c.get("type") != "custom:kraut-control-report-download-card" for c in all_dash_cards)
     assert any(c.get("type") == "custom:kraut-control-journal-card" for c in all_dash_cards)
 
-    # Legacy stored AlexxIT WebRTC options are ignored gracefully; native picture-entity stays
+    # Legacy stored AlexxIT WebRTC options are ignored gracefully; dedicated camera card stays
     hass.config_entries.async_update_entry(
         entry,
         options={
@@ -909,9 +911,8 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     await hass.async_block_till_done()
     dash_legacy = build_dashboard_config(hass)
     cam_legacy = dash_legacy["views"][0]["sections"][0]["cards"][-1]
-    assert cam_legacy["type"] == "picture-entity"
-    assert cam_legacy["entity"] == "camera.tent_live"
-    assert cam_legacy["camera_view"] == CAMERA_VIEW_LIVE
+    assert cam_legacy["type"] == "custom:kraut-control-camera-card"
+    assert cam_legacy["growbox"] == "WebRTC Tent"
 
     # Without tent_camera entity, camera card is omitted cleanly even if legacy keys remain
     opts_none = dict(entry.options)
@@ -920,7 +921,8 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     await hass.async_block_till_done()
     dash_no_cam = build_dashboard_config(hass)
     assert all(
-        c.get("type") != "picture-entity" for c in dash_no_cam["views"][0]["sections"][0]["cards"]
+        c.get("type") != "custom:kraut-control-camera-card"
+        for c in dash_no_cam["views"][0]["sections"][0]["cards"]
     )
 
 

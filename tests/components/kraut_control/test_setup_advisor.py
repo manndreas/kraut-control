@@ -1523,3 +1523,63 @@ def test_idea28_capacity_and_oversizing_setup_advisor_recommendations(
     assert by_code["oversized_exhaust_fan"].priority == "P4"
     assert all(c.advisor_status != ADVISOR_STATUS_BOTTLENECK for c in rep_7d.capabilities)
     assert "überwiegend auf Minimalstufe" in format_setup_advisor_markdown([rep_7d], language="de")
+
+
+def test_setup_advisor_camera_unavailable_diagnostic_detail(hass: HomeAssistant) -> None:
+    """Setup Advisor reports unavailable single & multi cameras without altering control tiers (#24)."""
+    from custom_components.kraut_control.const import CONF_TENT_CAMERAS
+
+    # 1) Single camera unavailable
+    hass.states.async_set("camera.offline_cam", "unavailable")
+    single_entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="Cam Box",
+        data={
+            CONF_NAME: "Cam Box",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+        },
+        options={CONF_TENT_CAMERA: "camera.offline_cam"},
+    )
+    caps_single = {c.key: c for c in build_capability_matrix(hass, single_entry)}
+    assert caps_single["safety_sensors"].tier == TIER_PASSIVE
+    assert "Camera (unavailable)" in caps_single["safety_sensors"].format_detail(lang="en")
+    assert "Kamera (nicht verfügbar)" in caps_single["safety_sensors"].format_detail(lang="de")
+
+    # 2) Multi-camera: 1 available, 1 unavailable
+    hass.states.async_set("camera.top_cam", "idle")
+    hass.states.async_set("image.side_cam", "unknown")
+    multi_entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="Multi Cam Box",
+        data={
+            CONF_NAME: "Multi Cam Box",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+        },
+        options={
+            CONF_TENT_CAMERA: "camera.top_cam",
+            CONF_TENT_CAMERAS: [
+                {"entity_id": "camera.top_cam", "label": "Top"},
+                {"entity_id": "image.side_cam", "label": "Side"},
+            ],
+        },
+    )
+    caps_multi_unavail = {c.key: c for c in build_capability_matrix(hass, multi_entry)}
+    assert "2 cameras (1 unavailable)" in caps_multi_unavail["safety_sensors"].format_detail(
+        lang="en"
+    )
+    assert "2 Kameras (1 nicht verfügbar)" in caps_multi_unavail["safety_sensors"].format_detail(
+        lang="de"
+    )
+
+    # 3) Multi-camera: both available
+    hass.states.async_set("image.side_cam", "2026-06-15T12:00:00+00:00")
+    caps_multi_ok = {c.key: c for c in build_capability_matrix(hass, multi_entry)}
+    assert "2 cameras" in caps_multi_ok["safety_sensors"].format_detail(lang="en")
+    assert "unavailable" not in caps_multi_ok["safety_sensors"].format_detail(lang="en")
+    assert "2 Kameras" in caps_multi_ok["safety_sensors"].format_detail(lang="de")

@@ -36,6 +36,8 @@ type ExportJournalCategory = Literal[
     "transplant",
     "ipm",
     "milestone",
+    "trichome_check",
+    "ai_check",
 ]
 type ExportSetupTier = Literal["none", "passive", "on_off", "stepped", "variable"]
 type ExportSetupTierCode = Literal["T0", "T1", "T2", "T3", "T4"]
@@ -43,6 +45,9 @@ type ExportSetupImportance = Literal["core", "high", "situational", "optional", 
 type ExportSetupAdvisorStatus = Literal["", "not_needed", "room_ok", "bottleneck"]
 type ExportSetupStage = Literal["monitoring", "starter", "precision", "full"]
 type ExportRecommendationPriority = Literal["P0", "P1", "P2", "P3", "P4"]
+type ExportStatisticsResolution = Literal["day", "hour"]
+type ExportStatisticsSource = Literal["recorder_lts"]
+type ExportLightPeriod = Literal["day", "night"]
 
 
 class ExportGrowbox(TypedDict):
@@ -79,6 +84,32 @@ class ExportSnapshot(TypedDict):
     canopy_temp_c: float | None
     canopy_rh_pct: float | None
     leaf_vpd_kpa: float | None
+    camera_id: NotRequired[str | None]
+    camera_label: NotRequired[str | None]
+    note: NotRequired[str | None]
+    starred: NotRequired[bool]
+    exclude_from_timelapse: NotRequired[bool]
+
+
+class ExportAiJournalMetadata(TypedDict):
+    """Provenance metadata for an AI-generated journal entry (#32)."""
+
+    source: Literal["ai"]
+    ai_task_entity: NotRequired[str | None]
+    language: NotRequired[str | None]
+    focus: NotRequired[str | None]
+    included_sections: NotRequired[list[str]]
+    camera_attached: NotRequired[bool]
+    user_photos_attached: NotRequired[int]
+    turn_count: NotRequired[int]
+
+
+class ExportTrichomeReading(TypedDict):
+    """Structured trichome maturity percentages recorded in a journal entry (#29)."""
+
+    clear_pct: int
+    cloudy_pct: int
+    amber_pct: int
 
 
 class ExportJournalEntry(TypedDict):
@@ -91,10 +122,14 @@ class ExportJournalEntry(TypedDict):
     phase_day: int
     category: ExportJournalCategory
     text: str
+    body: NotRequired[str | None]
+    ai_metadata: NotRequired[ExportAiJournalMetadata | None]
+    trichome_reading: NotRequired[ExportTrichomeReading | None]
     canopy_temp_c: float | None
     canopy_rh_pct: float | None
     leaf_vpd_kpa: float | None
     snapshot_path: str | None
+    snapshot_paths: NotRequired[list[str]]
 
 
 class ExportDailyStatRow(TypedDict):
@@ -107,8 +142,50 @@ class ExportDailyStatRow(TypedDict):
     change: NotRequired[float]
 
 
+class ExportHourlyStatRow(TypedDict):
+    """One hourly Home Assistant Long-Term Statistics bucket in UTC."""
+
+    t: str
+    period: NotRequired[ExportLightPeriod]
+    min: NotRequired[float]
+    mean: NotRequired[float]
+    max: NotRequired[float]
+    change: NotRequired[float]
+
+
+class ExportPeriodAggregate(TypedDict):
+    """Aggregated min/mean/max and sample count for a day or night subset."""
+
+    min: float | None
+    mean: float | None
+    max: float | None
+    samples: int
+
+
+class ExportDayNightDailyRow(TypedDict):
+    """Per-local-day lights-on vs. lights-off aggregates derived from hourly LTS."""
+
+    date: str
+    day: NotRequired[ExportPeriodAggregate | None]
+    night: NotRequired[ExportPeriodAggregate | None]
+
+
+class ExportDayNightSummary(TypedDict):
+    """Run-wide lights-on vs. lights-off summary and mean day-night delta."""
+
+    day_min: float | None
+    day_mean: float | None
+    day_max: float | None
+    day_samples: int
+    night_min: float | None
+    night_mean: float | None
+    night_max: float | None
+    night_samples: int
+    day_night_delta: float | None
+
+
 class ExportMetricStatistics(TypedDict):
-    """Per-metric Long-Term Statistics summary and daily series."""
+    """Per-metric Long-Term Statistics summary, daily buckets, and optional hourly series."""
 
     entity_id: str
     unit: str | None
@@ -117,7 +194,11 @@ class ExportMetricStatistics(TypedDict):
     mean: float | None
     max: float | None
     total_change: float | None
+    coverage_pct: NotRequired[float]
     daily: list[ExportDailyStatRow]
+    hourly: NotRequired[list[ExportHourlyStatRow]]
+    day_night_daily: NotRequired[list[ExportDayNightDailyRow]]
+    day_night_summary: NotRequired[ExportDayNightSummary]
 
 
 type ExportStatistics = dict[str, ExportMetricStatistics]
@@ -179,6 +260,7 @@ class ExportRun(TypedDict):
     substrate_note: str | None
     dry_yield_grams: float | None
     yield_grams_per_kwh: float | None
+    expected_harvest_day: NotRequired[int | None]
     started_at: str | None
     finished_at: str | None
     total_days: int
@@ -196,6 +278,7 @@ class ExportRun(TypedDict):
     snapshots: list[ExportSnapshot]
     journal: list[ExportJournalEntry]
     timelapse_path: str | None
+    timelapse_paths: NotRequired[dict[str, str]]
     notes: str | None
     export_path: str | None
     statistics: ExportStatistics
@@ -211,6 +294,9 @@ ExportPayload = TypedDict(
         "growbox": ExportGrowbox,
         "run_selection": str,
         "statistics_available": bool,
+        "statistics_source": NotRequired[ExportStatisticsSource],
+        "statistics_resolution": NotRequired[ExportStatisticsResolution],
+        "statistics_warning": NotRequired[str | None],
         "setup_advisor": NotRequired[ExportSetupAdvisor],
         "runs": list[ExportRun],
     },

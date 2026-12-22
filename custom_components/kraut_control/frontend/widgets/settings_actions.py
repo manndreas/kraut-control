@@ -8,7 +8,8 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
-from ...const import CONF_PPFD_SENSOR, CONF_TENT_CAMERA
+from ...cameras import resolve_configured_cameras
+from ...const import CONF_PPFD_SENSOR
 from ...coordinator.config import compute_clamped_option_update
 from ...engine import LightIntensityMode
 from ...i18n import format_number, normalize_language, t_section
@@ -141,7 +142,7 @@ def _check_entry_preconditions(
     if (
         key == "camera_snapshots_per_day"
         and int(value) > 0
-        and not str(entry.options.get(CONF_TENT_CAMERA) or "").strip()
+        and not resolve_configured_cameras(entry.options)
     ):
         raise SettingValidationError(
             "camera_required_for_snapshots",

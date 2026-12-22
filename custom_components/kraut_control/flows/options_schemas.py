@@ -16,6 +16,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
 
 from ..bindings import TUNING_BOUNDS, binding_domains
+from ..cameras import resolve_configured_cameras
 from ..coercion import safe_float as _safe_float
 from ..coercion import safe_int as _safe_int
 from ..const import (
@@ -33,6 +34,12 @@ from ..const import (
     CONF_DEHUMIDIFIER_POWER_SENSOR,
     CONF_DRY_YIELD_GRAMS,
     CONF_ELECTRICITY_PRICE_PER_KWH,
+    CONF_EXTRA_CAMERA_2,
+    CONF_EXTRA_CAMERA_2_LABEL,
+    CONF_EXTRA_CAMERA_3,
+    CONF_EXTRA_CAMERA_3_LABEL,
+    CONF_EXTRA_CAMERA_4,
+    CONF_EXTRA_CAMERA_4_LABEL,
     CONF_FUSION_STRATEGY,
     CONF_GENETICS_TYPE,
     CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
@@ -67,6 +74,7 @@ from ..const import (
     CONF_SHOW_FIELD_GUIDE,
     CONF_TEMP_SENSORS,
     CONF_TENT_CAMERA,
+    CONF_TENT_CAMERA_LABEL,
     CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
     CONF_TENT_DOOR_SENSOR,
     DEFAULT_AUTO_EXPORT_FORMAT,
@@ -91,6 +99,7 @@ from ..const import (
     DEFAULT_SHOW_FIELD_GUIDE,
     DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS,
     EXPORT_FORMATS,
+    SECTION_ADDITIONAL_CAMERAS,
     SECTION_DASHBOARD_EXPORT,
     SECTION_EXPERT_OFFSETS,
     SECTION_POWER_AND_LUX,
@@ -749,13 +758,73 @@ def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.S
     return vol.Schema(fields)
 
 
+def _opt_label_field(key: str, value: Any) -> tuple[Any, Any]:
+    cleaned = value.strip() if isinstance(value, str) else ""
+    vol_key = (
+        vol.Optional(key, description={"suggested_value": cleaned})
+        if cleaned
+        else vol.Optional(key)
+    )
+    return vol_key, selector.TextSelector()
+
+
 def build_options_camera_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     """Options form 3: Dedicated native Home Assistant Camera & Timelapse settings."""
+    cam_domains = binding_domains(CONF_TENT_CAMERA)
+    raw_extra = defaults.get(SECTION_ADDITIONAL_CAMERAS)
+    if isinstance(raw_extra, Mapping):
+        primary_defaults: Mapping[str, Any] = defaults
+        extra_defaults: Mapping[str, Any] = raw_extra
+        primary_label = defaults.get(CONF_TENT_CAMERA_LABEL)
+        has_extra = any(
+            bool(raw_extra.get(k))
+            for k in (CONF_EXTRA_CAMERA_2, CONF_EXTRA_CAMERA_3, CONF_EXTRA_CAMERA_4)
+        )
+    else:
+        cameras = resolve_configured_cameras(defaults)
+        primary_defaults = {CONF_TENT_CAMERA: cameras[0].entity_id} if cameras else {}
+        primary_label = cameras[0].label if cameras else None
+        extra_map: dict[str, Any] = {}
+        extra_slots = (
+            (CONF_EXTRA_CAMERA_2, CONF_EXTRA_CAMERA_2_LABEL),
+            (CONF_EXTRA_CAMERA_3, CONF_EXTRA_CAMERA_3_LABEL),
+            (CONF_EXTRA_CAMERA_4, CONF_EXTRA_CAMERA_4_LABEL),
+        )
+        for cam, (cam_key, lbl_key) in zip(cameras[1:], extra_slots, strict=False):
+            extra_map[cam_key] = cam.entity_id
+            if cam.label:
+                extra_map[lbl_key] = cam.label
+        extra_defaults = extra_map
+        has_extra = len(cameras) > 1
+
     fields: dict[Any, Any] = dict(
         [
-            opt_entity(CONF_TENT_CAMERA, defaults, domain=binding_domains(CONF_TENT_CAMERA)),
+            opt_entity(CONF_TENT_CAMERA, primary_defaults, domain=cam_domains),
+            _opt_label_field(CONF_TENT_CAMERA_LABEL, primary_label),
         ]
     )
+
+    extra_fields: dict[Any, Any] = dict(
+        [
+            opt_entity(CONF_EXTRA_CAMERA_2, extra_defaults, domain=cam_domains),
+            _opt_label_field(
+                CONF_EXTRA_CAMERA_2_LABEL, extra_defaults.get(CONF_EXTRA_CAMERA_2_LABEL)
+            ),
+            opt_entity(CONF_EXTRA_CAMERA_3, extra_defaults, domain=cam_domains),
+            _opt_label_field(
+                CONF_EXTRA_CAMERA_3_LABEL, extra_defaults.get(CONF_EXTRA_CAMERA_3_LABEL)
+            ),
+            opt_entity(CONF_EXTRA_CAMERA_4, extra_defaults, domain=cam_domains),
+            _opt_label_field(
+                CONF_EXTRA_CAMERA_4_LABEL, extra_defaults.get(CONF_EXTRA_CAMERA_4_LABEL)
+            ),
+        ]
+    )
+    fields[vol.Optional(SECTION_ADDITIONAL_CAMERAS)] = section(
+        vol.Schema(extra_fields),
+        {"collapsed": not has_extra},
+    )
+
     raw_view = str(defaults.get(CONF_CAMERA_VIEW) or "")
     safe_view = raw_view if raw_view in CAMERA_VIEW_OPTIONS else DEFAULT_CAMERA_VIEW
     # SelectSelector requires string option keys, while options store this count as int.

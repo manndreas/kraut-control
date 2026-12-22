@@ -19,16 +19,23 @@ from ..const import (
     DEFAULT_LIMIT_RELEVANCE_SECONDS,
     DEFAULT_LUNG_COOL_MAX_OFFSET_C,
     DEFAULT_ROOM_TO_TENT_GAIN,
+    HARVEST_SLOT_ANY_TIME,
+    HARVEST_SLOT_PREFERENCES,
     JOURNAL_CATEGORIES,
     JOURNAL_CATEGORY_NOTE,
+    MAX_CAMERA_LABEL_LENGTH,
+    MAX_EXPECTED_HARVEST_DAY,
     MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
+    MAX_JOURNAL_BODY_LENGTH,
     MAX_JOURNAL_ENTRIES_PER_RUN,
+    MAX_JOURNAL_SNAPSHOT_PATHS,
     MAX_JOURNAL_TEXT_LENGTH,
     MAX_LIGHTS_ON_SHIFT_STEP_MINUTES,
     MAX_ROOM_TO_TENT_GAIN,
     MAX_RUN_HISTORY,
-    MAX_SNAPSHOTS_PER_RUN,
+    MAX_SNAPSHOT_NOTE_LENGTH,
     MAX_VALID_TEMP_C,
+    MIN_EXPECTED_HARVEST_DAY,
     MIN_LIGHTS_ON_SHIFT_STEP_MINUTES,
     MIN_ROOM_TO_TENT_GAIN,
     MIN_VALID_TEMP_C,
@@ -44,11 +51,14 @@ from ..engine.models import (
 )
 from ..engine.profiles import PLAN_PHASES
 from .store import (
+    AiJournalMetadata,
     LastRunSummary,
     PhaseRecord,
     RunJournalEntry,
     RunMetadata,
     RunSnapshotRecord,
+    TrichomeReading,
+    bound_run_snapshots,
 )
 
 if TYPE_CHECKING:
@@ -258,9 +268,12 @@ def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
             and not isinstance(days, bool)
             and 1 <= days <= 365
         },
+        "harvest_ready_marked": bool(state.harvest_ready_marked),
+        "harvest_slot_fired_at": _dt_to_iso(state.harvest_slot_fired_at),
+        "harvest_slot_active_window_end": _dt_to_iso(state.harvest_slot_active_window_end),
         "current_run_snapshots": [
             _snapshot_record_to_dict(rec)
-            for rec in state.current_run_snapshots[-MAX_SNAPSHOTS_PER_RUN:]
+            for rec in bound_run_snapshots(state.current_run_snapshots)
         ],
         "current_run_journal": [
             _journal_entry_to_dict(item)
@@ -323,6 +336,9 @@ def deserialize_stored_state(
         current_run_metadata=resolved_meta,
         current_run_phase_history=phase_history,
         current_run_phase_plan=_parse_phase_plan(raw.get("current_run_phase_plan")),
+        harvest_ready_marked=bool(raw.get("harvest_ready_marked", False)),
+        harvest_slot_fired_at=_iso_to_dt(raw.get("harvest_slot_fired_at")),
+        harvest_slot_active_window_end=_iso_to_dt(raw.get("harvest_slot_active_window_end")),
         current_run_snapshots=current_snapshots,
         current_run_journal=current_journal,
         run_history=run_history,
@@ -527,7 +543,7 @@ def _phase_record_from_dict(raw: Any) -> PhaseRecord | None:
 
 
 def _snapshot_record_to_dict(rec: RunSnapshotRecord) -> dict[str, Any]:
-    return {
+    payload: dict[str, Any] = {
         "captured_at": _dt_to_iso(rec.captured_at),
         "file_path": rec.file_path,
         "run_day": max(1, int(rec.run_day)),
@@ -538,6 +554,17 @@ def _snapshot_record_to_dict(rec: RunSnapshotRecord) -> dict[str, Any]:
         "canopy_rh_pct": _finite_optional_round(rec.canopy_rh_pct, 1),
         "leaf_vpd_kpa": _finite_optional_round(rec.leaf_vpd_kpa, 2),
     }
+    if rec.camera_id is not None:
+        payload["camera_id"] = rec.camera_id
+    if rec.camera_label is not None:
+        payload["camera_label"] = rec.camera_label
+    if rec.note is not None:
+        payload["note"] = rec.note
+    if rec.starred:
+        payload["starred"] = True
+    if rec.exclude_from_timelapse:
+        payload["exclude_from_timelapse"] = True
+    return payload
 
 
 def _snapshot_record_from_dict(raw: Any) -> RunSnapshotRecord | None:
@@ -548,6 +575,8 @@ def _snapshot_record_from_dict(raw: Any) -> RunSnapshotRecord | None:
     phase = _optional_str(raw.get("phase"))
     if captured_at is None or file_path is None or phase is None:
         return None
+    raw_label = _optional_str(raw.get("camera_label"))
+    raw_note = _optional_str(raw.get("note"))
     return RunSnapshotRecord(
         captured_at=captured_at,
         file_path=file_path,
@@ -558,7 +587,79 @@ def _snapshot_record_from_dict(raw: Any) -> RunSnapshotRecord | None:
         canopy_temp_c=_optional_float(raw.get("canopy_temp_c")),
         canopy_rh_pct=_optional_float(raw.get("canopy_rh_pct")),
         leaf_vpd_kpa=_optional_float(raw.get("leaf_vpd_kpa")),
+        camera_id=_optional_str(raw.get("camera_id")),
+        camera_label=raw_label[:MAX_CAMERA_LABEL_LENGTH] if raw_label is not None else None,
+        note=raw_note[:MAX_SNAPSHOT_NOTE_LENGTH] if raw_note is not None else None,
+        starred=bool(raw.get("starred", False)),
+        exclude_from_timelapse=bool(raw.get("exclude_from_timelapse", False)),
     )
+
+
+def _ai_metadata_to_dict(meta: AiJournalMetadata) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "source": "ai",
+        "camera_attached": bool(meta.camera_attached),
+        "user_photos_attached": max(0, int(meta.user_photos_attached)),
+        "turn_count": max(1, int(meta.turn_count)),
+    }
+    if meta.ai_task_entity is not None:
+        payload["ai_task_entity"] = meta.ai_task_entity
+    if meta.language is not None:
+        payload["language"] = meta.language
+    if meta.focus is not None:
+        payload["focus"] = meta.focus
+    if meta.included_sections:
+        payload["included_sections"] = list(meta.included_sections)
+    return payload
+
+
+def _ai_metadata_from_dict(raw: Any) -> AiJournalMetadata | None:
+    if not isinstance(raw, dict):
+        return None
+    raw_sections = raw.get("included_sections")
+    sections: tuple[str, ...] = (
+        tuple(
+            dict.fromkeys(sec for item in raw_sections if (sec := _optional_str(item)) is not None)
+        )
+        if isinstance(raw_sections, list)
+        else ()
+    )
+    raw_focus = _optional_str(raw.get("focus"))
+    return AiJournalMetadata(
+        source="ai",
+        ai_task_entity=_optional_str(raw.get("ai_task_entity")),
+        language=_optional_str(raw.get("language")),
+        focus=raw_focus[:MAX_JOURNAL_TEXT_LENGTH] if raw_focus is not None else None,
+        included_sections=sections,
+        camera_attached=bool(raw.get("camera_attached", False)),
+        user_photos_attached=_non_negative_int(raw.get("user_photos_attached")),
+        turn_count=max(1, _non_negative_int(raw.get("turn_count")) or 1),
+    )
+
+
+def _trichome_reading_to_dict(reading: TrichomeReading) -> dict[str, int]:
+    return {
+        "clear_pct": max(0, min(100, int(reading.clear_pct))),
+        "cloudy_pct": max(0, min(100, int(reading.cloudy_pct))),
+        "amber_pct": max(0, min(100, int(reading.amber_pct))),
+    }
+
+
+def _trichome_reading_from_dict(raw: Any) -> TrichomeReading | None:
+    if not isinstance(raw, dict):
+        return None
+    vals: list[int] = []
+    for key in ("clear_pct", "cloudy_pct", "amber_pct"):
+        v = raw.get(key)
+        if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v):
+            return None
+        iv = int(round(v))
+        if iv < 0 or iv > 100:
+            return None
+        vals.append(iv)
+    if sum(vals) != 100:
+        return None
+    return TrichomeReading(clear_pct=vals[0], cloudy_pct=vals[1], amber_pct=vals[2])
 
 
 def _journal_entry_to_dict(entry: RunJournalEntry) -> dict[str, Any]:
@@ -575,6 +676,14 @@ def _journal_entry_to_dict(entry: RunJournalEntry) -> dict[str, Any]:
         "leaf_vpd_kpa": _finite_optional_round(entry.leaf_vpd_kpa, 2),
         "snapshot_path": entry.snapshot_path,
     }
+    if entry.body is not None and entry.body.strip():
+        payload["body"] = entry.body
+    if entry.ai_metadata is not None:
+        payload["ai_metadata"] = _ai_metadata_to_dict(entry.ai_metadata)
+    if entry.trichome_reading is not None:
+        payload["trichome_reading"] = _trichome_reading_to_dict(entry.trichome_reading)
+    if entry.snapshot_paths:
+        payload["snapshot_paths"] = list(entry.snapshot_paths)
     if entry.burped_container_ids:
         payload["burped_container_ids"] = list(entry.burped_container_ids)
     return payload
@@ -591,12 +700,27 @@ def _journal_entry_from_dict(raw: Any, *, fallback_idx: int) -> RunJournalEntry 
     raw_cat = _optional_str(raw.get("category"))
     category = raw_cat if raw_cat in JOURNAL_CATEGORIES else JOURNAL_CATEGORY_NOTE
     entry_id = _optional_str(raw.get("entry_id")) or f"j-{int(ts.timestamp())}-{fallback_idx}"
+    raw_body = _optional_str(raw.get("body"))
+    body = raw_body[:MAX_JOURNAL_BODY_LENGTH] if raw_body is not None else None
+    ai_metadata = _ai_metadata_from_dict(raw.get("ai_metadata"))
+    trichome_reading = _trichome_reading_from_dict(raw.get("trichome_reading"))
     raw_cids = raw.get("burped_container_ids")
     burped_ids: tuple[str, ...] = (
         tuple(dict.fromkeys(cid for item in raw_cids if (cid := _optional_str(item)) is not None))
         if isinstance(raw_cids, list)
         else ()
     )
+    single_snap = _optional_str(raw.get("snapshot_path"))
+    raw_snap_paths = raw.get("snapshot_paths")
+    parsed_paths: list[str] = []
+    if isinstance(raw_snap_paths, list):
+        for item in raw_snap_paths:
+            cleaned_p = _optional_str(item)
+            if cleaned_p is not None and cleaned_p not in parsed_paths:
+                parsed_paths.append(cleaned_p)
+    if single_snap is not None and single_snap not in parsed_paths:
+        parsed_paths.insert(0, single_snap)
+    bounded_paths = tuple(parsed_paths[:MAX_JOURNAL_SNAPSHOT_PATHS])
     return RunJournalEntry(
         entry_id=entry_id,
         timestamp_utc=ts,
@@ -605,10 +729,14 @@ def _journal_entry_from_dict(raw: Any, *, fallback_idx: int) -> RunJournalEntry 
         phase_day=max(1, _non_negative_int(raw.get("phase_day"))),
         category=category,
         text=text[:MAX_JOURNAL_TEXT_LENGTH],
+        body=body,
+        ai_metadata=ai_metadata,
+        trichome_reading=trichome_reading,
         canopy_temp_c=_optional_float(raw.get("canopy_temp_c")),
         canopy_rh_pct=_optional_float(raw.get("canopy_rh_pct")),
         leaf_vpd_kpa=_optional_float(raw.get("leaf_vpd_kpa")),
-        snapshot_path=_optional_str(raw.get("snapshot_path")),
+        snapshot_path=bounded_paths[0] if bounded_paths else None,
+        snapshot_paths=bounded_paths,
         burped_container_ids=burped_ids,
     )
 
@@ -627,6 +755,22 @@ def _optional_positive_float(value: Any) -> float | None:
     return None
 
 
+def _optional_harvest_day(value: Any) -> int | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+        val = int(value)
+        if MIN_EXPECTED_HARVEST_DAY <= val <= MAX_EXPECTED_HARVEST_DAY:
+            return val
+    return None
+
+
+def _harvest_slot_pref(value: Any) -> str:
+    if isinstance(value, str):
+        cleaned = value.strip().lower()
+        if cleaned in HARVEST_SLOT_PREFERENCES:
+            return cleaned
+    return HARVEST_SLOT_ANY_TIME
+
+
 def _run_metadata_to_dict(meta: RunMetadata) -> dict[str, Any]:
     return {
         "run_name": meta.run_name,
@@ -636,6 +780,8 @@ def _run_metadata_to_dict(meta: RunMetadata) -> dict[str, Any]:
         "plant_count": meta.plant_count,
         "substrate_note": meta.substrate_note,
         "dry_yield_grams": _finite_optional_round(meta.dry_yield_grams, 2),
+        "expected_harvest_day": meta.expected_harvest_day,
+        "harvest_slot_preference": _harvest_slot_pref(meta.harvest_slot_preference),
     }
 
 
@@ -650,6 +796,8 @@ def _run_metadata_from_dict(raw: Any) -> RunMetadata:
         plant_count=_optional_positive_int(raw.get("plant_count")),
         substrate_note=_optional_str(raw.get("substrate_note")),
         dry_yield_grams=_optional_positive_float(raw.get("dry_yield_grams")),
+        expected_harvest_day=_optional_harvest_day(raw.get("expected_harvest_day")),
+        harvest_slot_preference=_harvest_slot_pref(raw.get("harvest_slot_preference")),
     )
 
 
@@ -666,6 +814,16 @@ def _build_cached_run_summary_dict(summary: LastRunSummary) -> dict[str, Any]:
         "plant_count": summary.plant_count,
         "substrate_note": summary.substrate_note,
         "dry_yield_grams": _finite_optional_round(summary.dry_yield_grams, 2),
+        **(
+            {"expected_harvest_day": summary.expected_harvest_day}
+            if summary.expected_harvest_day is not None
+            else {}
+        ),
+        **(
+            {"harvest_slot_preference": summary.harvest_slot_preference}
+            if summary.harvest_slot_preference != HARVEST_SLOT_ANY_TIME
+            else {}
+        ),
         "started_at": _dt_to_iso(summary.started_at),
         "finished_at": _dt_to_iso(summary.finished_at),
         "total_days": max(0, int(summary.total_days)),
@@ -693,9 +851,20 @@ def _build_cached_run_summary_dict(summary: LastRunSummary) -> dict[str, Any]:
         "notes": summary.notes,
         "export_path": summary.export_path,
         "snapshots": [
-            _snapshot_record_to_dict(rec) for rec in summary.snapshots[-MAX_SNAPSHOTS_PER_RUN:]
+            _snapshot_record_to_dict(rec) for rec in bound_run_snapshots(summary.snapshots)
         ],
         "timelapse_path": summary.timelapse_path,
+        **(
+            {
+                "timelapse_paths": {
+                    cam_id: rel_path
+                    for cam_id, rel_path in summary.timelapse_paths
+                    if cam_id and rel_path
+                }
+            }
+            if summary.timelapse_paths
+            else {}
+        ),
         "journal": [
             _journal_entry_to_dict(item) for item in summary.journal[-MAX_JOURNAL_ENTRIES_PER_RUN:]
         ],
@@ -713,13 +882,49 @@ def _run_summary_to_dict(summary: LastRunSummary) -> dict[str, Any]:
             if "role_energy_kwh" in cached
             else {}
         ),
+        **(
+            {"timelapse_paths": dict(cached["timelapse_paths"])}
+            if "timelapse_paths" in cached
+            else {}
+        ),
         "snapshots": [dict(rec) for rec in cached["snapshots"]],
         "journal": [
-            (
-                {**item, "burped_container_ids": list(item["burped_container_ids"])}
-                if "burped_container_ids" in item
-                else dict(item)
-            )
+            {
+                **item,
+                **(
+                    {
+                        "ai_metadata": {
+                            **item["ai_metadata"],
+                            **(
+                                {
+                                    "included_sections": list(
+                                        item["ai_metadata"]["included_sections"]
+                                    )
+                                }
+                                if "included_sections" in item["ai_metadata"]
+                                else {}
+                            ),
+                        }
+                    }
+                    if "ai_metadata" in item
+                    else {}
+                ),
+                **(
+                    {"trichome_reading": dict(item["trichome_reading"])}
+                    if "trichome_reading" in item
+                    else {}
+                ),
+                **(
+                    {"snapshot_paths": list(item["snapshot_paths"])}
+                    if "snapshot_paths" in item
+                    else {}
+                ),
+                **(
+                    {"burped_container_ids": list(item["burped_container_ids"])}
+                    if "burped_container_ids" in item
+                    else {}
+                ),
+            }
             for item in cached["journal"]
         ],
     }
@@ -748,8 +953,16 @@ def _run_summary_from_dict(raw: Any, *, fallback_number: int) -> LastRunSummary 
             snap = _snapshot_record_from_dict(item)
             if snap is not None:
                 snapshots.append(snap)
-        if len(snapshots) > MAX_SNAPSHOTS_PER_RUN:
-            snapshots = snapshots[-MAX_SNAPSHOTS_PER_RUN:]
+        snapshots = bound_run_snapshots(snapshots)
+    raw_tl_paths = raw.get("timelapse_paths")
+    tl_pairs: tuple[tuple[str, str], ...] = ()
+    if isinstance(raw_tl_paths, dict):
+        tl_pairs = tuple(
+            (k_clean, v_clean)
+            for k, v in sorted(raw_tl_paths.items())
+            if (k_clean := _optional_str(k)) is not None
+            and (v_clean := _optional_str(v)) is not None
+        )
     journal_entries: list[RunJournalEntry] = []
     raw_journal = raw.get("journal")
     if isinstance(raw_journal, list):
@@ -774,6 +987,8 @@ def _run_summary_from_dict(raw: Any, *, fallback_number: int) -> LastRunSummary 
         plant_count=_optional_positive_int(raw.get("plant_count")),
         substrate_note=_optional_str(raw.get("substrate_note")),
         dry_yield_grams=_optional_positive_float(raw.get("dry_yield_grams")),
+        expected_harvest_day=_optional_harvest_day(raw.get("expected_harvest_day")),
+        harvest_slot_preference=_harvest_slot_pref(raw.get("harvest_slot_preference")),
         started_at=_iso_to_dt(raw.get("started_at")),
         electricity_price_per_kwh=_optional_non_negative_float(
             raw.get("electricity_price_per_kwh")
@@ -789,6 +1004,7 @@ def _run_summary_from_dict(raw: Any, *, fallback_number: int) -> LastRunSummary 
         export_path=_optional_str(raw.get("export_path")),
         snapshots=tuple(snapshots),
         timelapse_path=_optional_str(raw.get("timelapse_path")),
+        timelapse_paths=tl_pairs,
         journal=tuple(journal_entries),
     )
 
@@ -1177,8 +1393,7 @@ def _parse_run_collections(
         if isinstance(raw_snapshots, list)
         else []
     )
-    if len(current_snapshots) > MAX_SNAPSHOTS_PER_RUN:
-        current_snapshots = current_snapshots[-MAX_SNAPSHOTS_PER_RUN:]
+    current_snapshots = bound_run_snapshots(current_snapshots)
 
     raw_journal = raw.get("current_run_journal")
     current_journal = (

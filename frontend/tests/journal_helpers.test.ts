@@ -13,6 +13,7 @@ import {
   formatClimateContext,
   formatJournalTimestamp,
   formatRangeStat,
+  parseOptionalTrichomeDraft,
 } from "../src/cards/journal/formatters.ts";
 import {
   type JournalMediaHost,
@@ -260,6 +261,36 @@ describe("journal/formatters", () => {
     expect(formatRangeStat(null, 24.5, 26.0, 1, " °C")).toBe("24.5 °C");
     expect(formatRangeStat(22.0, 24.5, null, 1, " °C")).toBe("24.5 °C");
     expect(formatRangeStat(58.4, 58.2, 58.1, 0, "%")).toBe("58%");
+  });
+
+  it("parses optional trichome drafts for empty, valid, and invalid percentages (#29)", () => {
+    expect(parseOptionalTrichomeDraft("", "  ", "")).toEqual({
+      provided: false,
+      valid: true,
+      sum: 0,
+      clear: 0,
+      cloudy: 0,
+      amber: 0,
+    });
+    expect(parseOptionalTrichomeDraft("10", "75", "15")).toEqual({
+      provided: true,
+      valid: true,
+      sum: 100,
+      clear: 10,
+      cloudy: 75,
+      amber: 15,
+    });
+    expect(parseOptionalTrichomeDraft("10", "70", "15")).toEqual({
+      provided: true,
+      valid: false,
+      sum: 95,
+      clear: 10,
+      cloudy: 70,
+      amber: 15,
+    });
+    expect(parseOptionalTrichomeDraft("10", "", "90").valid).toBe(false);
+    expect(parseOptionalTrichomeDraft("10.5", "79.5", "10").valid).toBe(false);
+    expect(parseOptionalTrichomeDraft("-5", "95", "10").valid).toBe(false);
   });
 });
 
@@ -574,6 +605,8 @@ describe("journal/actions", () => {
       plantCount: " 3.6 ",
       substrateNote: "  Coco ",
       dryYieldGrams: " -12.5 ",
+      expectedHarvestDay: "63",
+      harvestSlotPreference: "end_of_dark_period",
     });
 
     expect(callWS).toHaveBeenCalledWith({
@@ -590,6 +623,8 @@ describe("journal/actions", () => {
         substrate_note: "Coco",
         plant_count: 4,
         dry_yield_grams: 0,
+        expected_harvest_day: 63,
+        harvest_slot_preference: "end_of_dark_period",
       },
       return_response: true,
     });
@@ -603,11 +638,15 @@ describe("journal/actions", () => {
       plantCount: "",
       substrateNote: "",
       dryYieldGrams: "",
+      expectedHarvestDay: "",
+      harvestSlotPreference: "any_time",
     });
     expect(callWS.mock.calls[0][0].service_data).toMatchObject({
       genetics_type: "autoflower",
       plant_count: 0,
       dry_yield_grams: 0,
+      expected_harvest_day: 0,
+      harvest_slot_preference: "any_time",
     });
   });
 
@@ -702,6 +741,10 @@ describe("journal/actions", () => {
         category: "training",
         text: "ignored untrimmed",
         timestampLocal: "2026-06-14T09:15",
+        trichomeClear: "",
+        trichomeCloudy: "",
+        trichomeAmber: "",
+        hadTrichomeReading: false,
       },
       "Trimmed LST note",
     );
@@ -723,10 +766,15 @@ describe("journal/actions", () => {
         category: "note",
         text: "x",
         timestampLocal: "",
+        trichomeClear: "",
+        trichomeCloudy: "",
+        trichomeAmber: "",
+        hadTrichomeReading: true,
       },
       "No timestamp edit",
     );
     expect(callWS.mock.calls[1][0].service_data.timestamp).toBeUndefined();
+    expect(callWS.mock.calls[1][0].service_data.trichome_clear_pct).toBeNull();
 
     await deleteJournalEntryService(hass, "sensor.tent", "run-1", "e-1");
     expect(callWS.mock.calls[2][0]).toMatchObject({
@@ -1286,6 +1334,8 @@ describe("R13 input validation & timeline edge cases", () => {
       plantCount: "abc",
       substrateNote: "",
       dryYieldGrams: "125,5",
+      expectedHarvestDay: "",
+      harvestSlotPreference: "any_time",
     });
     expect(callWS).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -1293,6 +1343,7 @@ describe("R13 input validation & timeline edge cases", () => {
         service_data: expect.objectContaining({
           plant_count: 0,
           dry_yield_grams: 125.5,
+          expected_harvest_day: 0,
         }),
       }),
     );
@@ -1305,12 +1356,15 @@ describe("R13 input validation & timeline edge cases", () => {
       plantCount: "9999",
       substrateNote: "",
       dryYieldGrams: "999999",
+      expectedHarvestDay: "999",
+      harvestSlotPreference: "any_time",
     });
     expect(callWS).toHaveBeenLastCalledWith(
       expect.objectContaining({
         service_data: expect.objectContaining({
           plant_count: 500,
           dry_yield_grams: 10_000,
+          expected_harvest_day: 240,
         }),
       }),
     );
@@ -1401,5 +1455,80 @@ describe("R13 input validation & timeline edge cases", () => {
       Date.parse("2026-12-18T18:30:00Z"),
     );
     expect(ongoing.segments[0].durationDays).toBe(35);
+  });
+
+  it("forwards trichome percentages on add/update and harvest fields on run metadata (#29)", async () => {
+    const callWS = vi.fn(async () => ({}));
+    const hass: HomeAssistant = { callWS: callWS as unknown as HomeAssistant["callWS"] };
+
+    await addJournalEntryService(hass, "sensor.tent_status", {
+      category: "trichome_check",
+      text: "Top bud check",
+      runId: "current",
+      isArchivedRun: false,
+      noteTimestamp: "",
+      photoMode: "none",
+      trichomeReading: { clear: 5, cloudy: 80, amber: 15 },
+    });
+    expect(callWS).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        service: "add_journal_entry",
+        service_data: expect.objectContaining({
+          category: "trichome_check",
+          trichome_clear_pct: 5,
+          trichome_cloudy_pct: 80,
+          trichome_amber_pct: 15,
+        }),
+      }),
+    );
+
+    await updateJournalEntryService(
+      hass,
+      "sensor.tent_status",
+      "run-1",
+      {
+        entryId: "e-1",
+        category: "trichome_check",
+        text: "Updated check",
+        timestampLocal: "",
+        trichomeClear: "0",
+        trichomeCloudy: "75",
+        trichomeAmber: "25",
+        hadTrichomeReading: true,
+      },
+      "Updated check",
+    );
+    expect(callWS).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        service: "update_journal_entry",
+        service_data: expect.objectContaining({
+          entry_id: "e-1",
+          trichome_clear_pct: 0,
+          trichome_cloudy_pct: 75,
+          trichome_amber_pct: 25,
+        }),
+      }),
+    );
+
+    await saveRunMetadataService(hass, "sensor.tent_status", "run-1", {
+      runName: "Run 1",
+      cultivar: "",
+      breeder: "",
+      geneticsType: "photoperiod",
+      plantCount: "",
+      substrateNote: "",
+      dryYieldGrams: "",
+      expectedHarvestDay: "63",
+      harvestSlotPreference: "end_of_dark_period",
+    });
+    expect(callWS).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        service: "update_run_metadata",
+        service_data: expect.objectContaining({
+          expected_harvest_day: 63,
+          harvest_slot_preference: "end_of_dark_period",
+        }),
+      }),
+    );
   });
 });

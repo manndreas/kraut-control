@@ -84,6 +84,19 @@ type RunCarbonFilterStatus = Literal["ok", "warning", "replace"]
 type RunForecastMethod = Literal["light_index", "phase_history", "dim_curve", "actual_final"]
 type LightsOnShiftDirection = Literal["later", "earlier"]
 type RunPhasePlanStatus = Literal["completed", "active", "upcoming"]
+type HarvestReferenceBasis = Literal["flower_day", "total_day"]
+type HarvestWindowStatus = Literal["early", "in_window", "past_window"]
+type TrichomeStage = Literal["none", "immature", "approaching", "peak_window", "late_amber"]
+type HarvestSlotPreference = Literal["any_time", "end_of_dark_period"]
+type DryingReadinessStatus = Literal[
+    "ready",
+    "warm",
+    "humid",
+    "dry",
+    "cold",
+    "no_lung_room",
+    "unavailable",
+]
 type OverviewMetricStatus = Literal[
     "in_range", "below", "above", "above_ceiling", "unavailable", "neutral"
 ]
@@ -101,6 +114,8 @@ type OverviewAlertKind = Literal[
     "carbon_filter_replace",
 ]
 type OverviewTimerKind = Literal["maintenance_pause", "manual_hold", "inspection_light"]
+type CameraCaptureBlockReason = Literal["dark_period_flowering", "dark_period"]
+type CameraViewMode = Literal["auto", "live"]
 
 
 class PhaseReference(TypedDict):
@@ -212,6 +227,15 @@ class LiveTelemetrySnapshot(TypedDict):
     room_rh_pct: NotRequired[float]
 
 
+class LastAiCheckInfo(TypedDict):
+    """Summary of the most recently saved AI Grow Check journal entry for a tent (#32)."""
+
+    entry_id: str
+    timestamp_utc: str
+    run_day: int
+    text: str
+
+
 class TentContext(TypedDict):
     """Per-growbox context embedded in Field Guide payloads."""
 
@@ -225,6 +249,11 @@ class TentContext(TypedDict):
     night_leaf_offset_c: NotRequired[float]
     ai_task_entity: NotRequired[str | None]
     ai_sections: NotRequired[list[str]]
+    camera_count: NotRequired[int]
+    can_capture_snapshot_now: NotRequired[bool]
+    dark_period_light_leak_guard: NotRequired[bool]
+    journal_view_path: NotRequired[str | None]
+    last_ai_check: NotRequired[LastAiCheckInfo | None]
     targets: NotRequired[TentTargets]
     entities: NotRequired[TentEntities]
     snapshot: NotRequired[LiveTelemetrySnapshot]
@@ -577,6 +606,8 @@ class JournalRunSummary(TypedDict):
     substrate_note: NotRequired[str | None]
     dry_yield_grams: NotRequired[float | None]
     yield_grams_per_kwh: NotRequired[float | None]
+    expected_harvest_day: NotRequired[int | None]
+    harvest_slot_preference: NotRequired[HarvestSlotPreference]
     started_at: str | None
     finished_at: str | None
     total_days: int
@@ -595,6 +626,19 @@ class JournalRunSummary(TypedDict):
     notes: str | None
 
 
+class JournalCameraMeta(TypedDict):
+    """Configured or historical camera metadata in ``JournalPayload`` (#24)."""
+
+    entity_id: str
+    label: str
+    slug: str
+    is_primary: bool
+    snapshot_count: int
+    has_timelapse: bool
+    timelapse_url: str | None
+    timelapse_generate_url: NotRequired[str | None]
+
+
 class JournalSnapshotItem(TypedDict):
     """Camera snapshot entry in ``JournalPayload``."""
 
@@ -609,6 +653,32 @@ class JournalSnapshotItem(TypedDict):
     canopy_temp_c: float | None
     canopy_rh_pct: float | None
     leaf_vpd_kpa: float | None
+    camera_id: NotRequired[str | None]
+    camera_label: NotRequired[str | None]
+    note: NotRequired[str | None]
+    starred: NotRequired[bool]
+    exclude_from_timelapse: NotRequired[bool]
+
+
+class JournalAiMetadata(TypedDict):
+    """Structured AI provenance metadata attached to an ``ai_check`` journal item (#32)."""
+
+    source: Literal["ai"]
+    ai_task_entity: NotRequired[str | None]
+    language: NotRequired[str | None]
+    focus: NotRequired[str | None]
+    included_sections: NotRequired[list[str]]
+    camera_attached: NotRequired[bool]
+    user_photos_attached: NotRequired[int]
+    turn_count: NotRequired[int]
+
+
+class JournalTrichomeReading(TypedDict):
+    """Structured trichome maturity percentages attached to a journal entry (#29)."""
+
+    clear_pct: int
+    cloudy_pct: int
+    amber_pct: int
 
 
 class JournalTimelineItem(TypedDict):
@@ -629,13 +699,23 @@ class JournalTimelineItem(TypedDict):
     category_label: NotRequired[str]
     category_icon: NotRequired[str]
     text: NotRequired[str]
+    body: NotRequired[str | None]
+    ai_metadata: NotRequired[JournalAiMetadata | None]
+    trichome_reading: NotRequired[JournalTrichomeReading | None]
     slot_key: NotRequired[str | None]
     canopy_temp_c: NotRequired[float | None]
     canopy_rh_pct: NotRequired[float | None]
     leaf_vpd_kpa: NotRequired[float | None]
     file_path: NotRequired[str | None]
     snapshot_path: NotRequired[str | None]
+    snapshot_paths: NotRequired[list[str]]
     image_url: NotRequired[str | None]
+    image_urls: NotRequired[list[str]]
+    camera_id: NotRequired[str | None]
+    camera_label: NotRequired[str | None]
+    note: NotRequired[str | None]
+    starred: NotRequired[bool]
+    exclude_from_timelapse: NotRequired[bool]
 
 
 class JournalPayload(TypedDict):
@@ -648,6 +728,7 @@ class JournalPayload(TypedDict):
     status_entity_id: NotRequired[str | None]
     phase_entity_id: NotRequired[str | None]
     has_camera: NotRequired[bool]
+    cameras: NotRequired[list[JournalCameraMeta]]
     is_lights_on: NotRequired[bool]
     dark_period_light_leak_guard: NotRequired[bool]
     can_capture_snapshot_now: NotRequired[bool]
@@ -1045,6 +1126,42 @@ class RunPhasePlanPayload(TypedDict):
     phase_plan_due_entity_id: NotRequired[str | None]
 
 
+class RunLatestTrichomeReading(TypedDict):
+    """Latest structured trichome reading shown in ``RunHarvestReadinessPayload`` (#29)."""
+
+    clear_pct: int
+    cloudy_pct: int
+    amber_pct: int
+    timestamp_utc: str
+    run_day: int
+
+
+class RunHarvestReadinessPayload(TypedDict):
+    """Advisory harvest readiness section in ``RunOverviewPayload`` (#29)."""
+
+    reference_basis: HarvestReferenceBasis
+    current_day: int
+    window_start_day: int
+    window_end_day: int
+    expected_harvest_day: int | None
+    window_status: HarvestWindowStatus
+    progress_pct: float
+    trichome_count: int
+    latest_trichomes: NotRequired[RunLatestTrichomeReading | None]
+    trichome_stage: TrichomeStage
+    estimated_days_to_target: NotRequired[int | None]
+    harvest_slot_preference: HarvestSlotPreference
+    harvest_ready_marked: bool
+    slot_available: bool
+    slot_open_now: bool
+    slot_start_utc: NotRequired[str | None]
+    slot_end_utc: NotRequired[str | None]
+    drying_readiness_status: DryingReadinessStatus
+    drying_room_temp_c: NotRequired[float | None]
+    drying_room_rh_pct: NotRequired[float | None]
+    harvest_slot_entity_id: NotRequired[str | None]
+
+
 class RunOverviewEntities(TypedDict):
     """Home Assistant entity IDs linked to the run overview card."""
 
@@ -1078,6 +1195,7 @@ class RunOverviewPayload(TypedDict):
     energy: NotRequired[RunEnergyPayload | None]
     carbon_filter: NotRequired[RunCarbonFilterPayload | None]
     phase_plan: NotRequired[RunPhasePlanPayload | None]
+    harvest_readiness: NotRequired[RunHarvestReadinessPayload | None]
     lights_on_shift: NotRequired[LightsOnShiftPayload | None]
     entities: NotRequired[RunOverviewEntities]
     server_now_utc: NotRequired[str]
@@ -1411,3 +1529,78 @@ class SettingsImportResultPayload(TypedDict):
     changes: list[SettingsImportDiffItem]
     requires_reload: bool
     has_mid_run_risky: bool
+
+
+class SaveAiCheckJournalPayload(TypedDict):
+    """Response payload for ``kraut_control/save_ai_check_to_journal`` (#32)."""
+
+    entry_id: str
+    run_id: str
+    timestamp_utc: str
+    run_day: int
+    text: str
+    snapshot_status: str | None
+    snapshot_paths: list[str]
+
+
+class CameraCardSnapshotItem(TypedDict):
+    """Compact snapshot record returned inside ``CameraOverviewPayload``."""
+
+    captured_at: str
+    file_path: str
+    image_url: str | None
+    run_day: int
+    phase: str
+    phase_label: str
+    phase_day: int
+    canopy_temp_c: float | None
+    canopy_rh_pct: float | None
+    leaf_vpd_kpa: float | None
+    camera_id: str | None
+    camera_label: str | None
+    note: str | None
+    starred: bool
+    exclude_from_timelapse: bool
+
+
+class CameraCardCameraItem(TypedDict):
+    """Per-camera live status, recent strip, compare anchor, and timelapse metadata."""
+
+    entity_id: str
+    label: str
+    slug: str
+    is_primary: bool
+    is_available: bool
+    snapshot_count: int
+    last_captured_at: str | None
+    has_timelapse: bool
+    timelapse_url: str | None
+    timelapse_generate_url: str | None
+    recent_snapshots: list[CameraCardSnapshotItem]
+    compare_snapshot: CameraCardSnapshotItem | None
+    compare_days_apart: int | None
+
+
+class CameraOverviewPayload(TypedDict):
+    """Dedicated camera card payload for ``kraut_control/camera_overview`` (#35)."""
+
+    found: bool
+    language: str
+    entry_id: NotRequired[str]
+    growbox: NotRequired[str]
+    status_entity_id: NotRequired[str | None]
+    phase_entity_id: NotRequired[str | None]
+    run_id: NotRequired[str]
+    run_day: NotRequired[int]
+    phase: NotRequired[str]
+    phase_label: NotRequired[str]
+    camera_view: NotRequired[CameraViewMode]
+    is_lights_on: NotRequired[bool]
+    dark_period_light_leak_guard: NotRequired[bool]
+    can_capture_snapshot_now: NotRequired[bool]
+    capture_block_reason: NotRequired[CameraCaptureBlockReason | None]
+    timelapse_enabled: NotRequired[bool]
+    max_snapshots_per_camera: NotRequired[int]
+    cameras: list[CameraCardCameraItem]
+    labels: NotRequired[dict[str, str]]
+    empty_message: NotRequired[str]

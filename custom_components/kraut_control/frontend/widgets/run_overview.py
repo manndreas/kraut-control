@@ -22,6 +22,7 @@ from ...const import (
 from ...coordinator.read_models import (
     compute_carbon_filter_wear,
     compute_run_energy_projection,
+    evaluate_coordinator_harvest_readiness,
     resolve_stability_summary,
 )
 from ...engine import (
@@ -40,10 +41,13 @@ from ...runs.metrics import resolve_run_display_name
 from ...telemetry import opt_str as _opt_str
 from ...telemetry import safe_float
 from ..schemas import (
+    HarvestSlotPreference,
     RunCarbonFilterPayload,
     RunEnergyPayload,
     RunEnergyPhaseItem,
     RunEnergyRoleItem,
+    RunHarvestReadinessPayload,
+    RunLatestTrichomeReading,
     RunLimitingFactor,
     RunOverviewPayload,
     RunPhasePlanItem,
@@ -308,6 +312,73 @@ def _build_phase_plan_payload(
     }
 
 
+def _build_harvest_readiness_payload(
+    *,
+    coord: Any,
+    entry_id: str,
+    entity_reg: er.EntityRegistry,
+    entity_map: dict[str, str],
+    now_utc: datetime,
+) -> RunHarvestReadinessPayload | None:
+    """Serialize advisory harvest readiness section during flowering (or when checks exist)."""
+    local_dt = dt_util.as_local(now_utc)
+    ev = evaluate_coordinator_harvest_readiness(coord, now_utc=now_utc, local_dt=local_dt)
+    if not ev.is_relevant:
+        return None
+    tr = ev.trichome_trend
+    latest: RunLatestTrichomeReading | None = None
+    if (
+        tr.latest_clear_pct is not None
+        and tr.latest_cloudy_pct is not None
+        and tr.latest_amber_pct is not None
+        and tr.latest_timestamp_utc is not None
+        and tr.latest_run_day is not None
+    ):
+        latest = {
+            "clear_pct": tr.latest_clear_pct,
+            "cloudy_pct": tr.latest_cloudy_pct,
+            "amber_pct": tr.latest_amber_pct,
+            "timestamp_utc": tr.latest_timestamp_utc.isoformat(),
+            "run_day": tr.latest_run_day,
+        }
+    slot_pref: HarvestSlotPreference = (
+        "end_of_dark_period" if ev.slot_window.preference == "end_of_dark_period" else "any_time"
+    )
+    return {
+        "reference_basis": ev.reference_basis,
+        "current_day": ev.current_day,
+        "window_start_day": ev.window_start_day,
+        "window_end_day": ev.window_end_day,
+        "expected_harvest_day": ev.expected_harvest_day,
+        "window_status": ev.window_status,
+        "progress_pct": ev.progress_pct,
+        "trichome_count": tr.sample_count,
+        "latest_trichomes": latest,
+        "trichome_stage": tr.stage,
+        "estimated_days_to_target": tr.estimated_days_to_target,
+        "harvest_slot_preference": slot_pref,
+        "harvest_ready_marked": ev.harvest_ready_marked,
+        "slot_available": ev.slot_window.is_available,
+        "slot_open_now": ev.slot_window.is_open_now,
+        "slot_start_utc": (
+            ev.slot_window.window_start_utc.isoformat()
+            if ev.slot_window.window_start_utc is not None
+            else None
+        ),
+        "slot_end_utc": (
+            ev.slot_window.window_end_utc.isoformat()
+            if ev.slot_window.window_end_utc is not None
+            else None
+        ),
+        "drying_readiness_status": ev.drying_readiness.status,
+        "drying_room_temp_c": ev.drying_readiness.temp_c,
+        "drying_room_rh_pct": ev.drying_readiness.rh_pct,
+        "harvest_slot_entity_id": _lookup_entity_id(
+            entity_reg, entry_id, "harvest_slot_open", entity_map=entity_map
+        ),
+    }
+
+
 def _build_carbon_filter_payload(
     *,
     entry: Any,
@@ -450,6 +521,13 @@ def build_run_overview_response(
         genetics=genetics,
         lang=resolved_lang,
     )
+    harvest_readiness_payload = _build_harvest_readiness_payload(
+        coord=coord,
+        entry_id=entry.entry_id,
+        entity_reg=entity_reg,
+        entity_map=entity_map,
+        now_utc=now_utc,
+    )
     lights_on_shift_payload = _serialize_lights_on_shift(counters.lights_on_shift)
 
     return {
@@ -473,6 +551,7 @@ def build_run_overview_response(
         "energy": energy_payload,
         "carbon_filter": carbon_filter_payload,
         "phase_plan": phase_plan_payload,
+        "harvest_readiness": harvest_readiness_payload,
         "lights_on_shift": lights_on_shift_payload,
         "entities": {
             "status": _lookup_entity_id(

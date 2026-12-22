@@ -6,8 +6,10 @@
  */
 
 import { html, nothing, type TemplateResult } from "lit";
+import { unsafeHTML } from "lit/directives/unsafe-html.js";
 
 import type { JournalCardI18nKey } from "../../generated/card_i18n.ts";
+import { renderSafeMarkdownHtml } from "../../markdown.ts";
 import type { JournalPayload, JournalTimelineItem } from "../../types.ts";
 import {
   CAT_COLORS,
@@ -15,6 +17,7 @@ import {
   type EntryEditDraft,
   formatClimateContext,
   formatJournalTimestamp,
+  parseOptionalTrichomeDraft,
 } from "./formatters.ts";
 import { phaseColor } from "./timeline.ts";
 
@@ -24,13 +27,17 @@ export interface TimelineItemProps {
   lang: string;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
   mediaUrls: Record<string, string>;
+  showCameraLabel: boolean;
   editingEntry: EntryEditDraft | null;
   confirmDeleteEntryId: string | null;
   confirmDeleteSnapshotPath: string | null;
+  expandedAiBodyIds?: ReadonlySet<string>;
   submitting: boolean;
+  onToggleAiBody?: (entryId: string) => void;
   onToggleConfirmDeleteSnapshot: (filePath: string) => void;
   onCancelDeleteSnapshot: () => void;
   onConfirmDeleteSnapshot: (filePath: string) => void;
+  onAddNoteForSnapshot: (item: JournalTimelineItem) => void;
   onToggleEditEntry: (item: JournalTimelineItem) => void;
   onCancelEditEntry: () => void;
   onUpdateEditField: <K extends keyof EntryEditDraft>(key: K, value: EntryEditDraft[K]) => void;
@@ -38,7 +45,7 @@ export interface TimelineItemProps {
   onToggleConfirmDeleteEntry: (entryId: string) => void;
   onCancelDeleteEntry: () => void;
   onConfirmDeleteEntry: (entryId: string) => void;
-  onOpenPhotoLightbox: (item: JournalTimelineItem) => void;
+  onOpenPhotoLightbox: (item: JournalTimelineItem, specificUrl?: string | null) => void;
   onImageError: (path: string | null | undefined) => void;
 }
 
@@ -96,7 +103,33 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
           <div class="jr-item-meta">
             <span class="jr-item-title kc-tabular">${dayPrefix} ${item.run_day ?? 1}</span>
             <span class="jr-item-sub"> · ${item.phase_label}</span>
+            ${
+              item.starred
+                ? html`<ha-icon
+                  class="jr-inline-star"
+                  icon="mdi:star"
+                  title=${L.filter_starred}
+                  aria-label=${L.filter_starred}
+                ></ha-icon>`
+                : nothing
+            }
+            ${
+              props.showCameraLabel && item.camera_label
+                ? html`<span class="jr-cam-pill">${item.camera_label}</span>`
+                : nothing
+            }
+            ${
+              item.exclude_from_timelapse
+                ? html`<ha-icon
+                  class="jr-inline-excluded"
+                  icon="mdi:movie-off-outline"
+                  title=${L.excluded_from_timelapse_badge}
+                  aria-label=${L.excluded_from_timelapse_badge}
+                ></ha-icon>`
+                : nothing
+            }
           </div>
+          ${item.note ? html`<div class="jr-item-text">${item.note}</div>` : nothing}
           ${footerParts ? html`<div class="jr-item-footer kc-tabular">${footerParts}</div>` : nothing}
           ${
             isConfirmingSnap
@@ -162,6 +195,16 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
               <div class="jr-item-actions">
                 <button
                   type="button"
+                  class="kc-icon-btn jr-row-icon-btn"
+                  data-note-for-snapshot=${fp}
+                  aria-label=${L.add_note_for_photo}
+                  title=${L.add_note_for_photo}
+                  @click=${() => props.onAddNoteForSnapshot(item)}
+                >
+                  <ha-icon icon="mdi:notebook-plus-outline" aria-hidden="true"></ha-icon>
+                </button>
+                <button
+                  type="button"
                   class="kc-icon-btn jr-row-icon-btn is-danger"
                   data-delete-snapshot=${fp}
                   aria-label=${L.delete_snapshot_btn}
@@ -183,16 +226,21 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
   const entryId = item.entry_id || "";
   const isEditing = Boolean(entryId) && props.editingEntry?.entryId === entryId;
   const isConfirmingDel = Boolean(entryId) && props.confirmDeleteEntryId === entryId;
+  const isAiEntry = item.category === "ai_check" || Boolean(item.ai_metadata);
+  const hasAiBody = typeof item.body === "string" && item.body.trim().length > 0;
+  const isAiBodyExpanded = Boolean(entryId && props.expandedAiBodyIds?.has(entryId));
+  const aiMeta = item.ai_metadata || null;
   const categories = payload.categories || [];
   const editTsId = `jr-edit-ts-${entryId}`;
   const footerParts = [ts, climate].filter(Boolean).join(" · ");
 
   return html`
     <div
-      class="kc-divider-item jr-item is-journal ${isEditing ? "is-editing" : ""}"
+      class="kc-divider-item jr-item is-journal ${isAiEntry ? "is-ai-check" : ""} ${isEditing ? "is-editing" : ""}"
       style="--item-accent: ${catColor}"
       data-timeline-kind="journal"
       data-entry-id=${entryId || nothing}
+      data-ai-entry=${isAiEntry ? "true" : nothing}
     >
       <div class="jr-item-icon" aria-hidden="true">
         <ha-icon icon=${catIcon}></ha-icon>
@@ -200,6 +248,14 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
       <div class="jr-item-body">
         <div class="jr-item-meta">
           <span class="jr-item-title">${item.category_label || item.category}</span>
+          ${
+            isAiEntry
+              ? html`<span class="jr-ai-badge" data-ai-badge="true">
+                <ha-icon icon="mdi:creation" aria-hidden="true"></ha-icon>
+                <span>${L.ai_generated_badge}</span>
+              </span>`
+              : nothing
+          }
           <span class="jr-item-sub kc-tabular">
             · ${dayPrefix} ${item.run_day ?? 1} · ${item.phase_label}
           </span>
@@ -246,6 +302,82 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                   @input=${(ev: Event) =>
                     props.onUpdateEditField("text", (ev.target as HTMLTextAreaElement).value)}
                 ></textarea>
+                ${
+                  props.editingEntry.category === "trichome_check" ||
+                  props.editingEntry.hadTrichomeReading
+                    ? (
+                        () => {
+                          const editTri = parseOptionalTrichomeDraft(
+                            props.editingEntry.trichomeClear,
+                            props.editingEntry.trichomeCloudy,
+                            props.editingEntry.trichomeAmber,
+                          );
+                          return html`
+                          <div class="jr-trichome-box" data-edit-trichomes=${entryId}>
+                            <div class="jr-trichome-grid">
+                              <div class="jr-field">
+                                <label class="kc-field-label">${L.trichome_clear} (%)</label>
+                                <input
+                                  class="kc-input kc-tabular"
+                                  type="number"
+                                  min="0"
+                                  max="100"
+                                  step="1"
+                                  data-edit-tri="clear"
+                                  .value=${props.editingEntry.trichomeClear}
+                                  @input=${(ev: Event) =>
+                                    props.onUpdateEditField(
+                                      "trichomeClear",
+                                      (ev.target as HTMLInputElement).value,
+                                    )}
+                                />
+                              </div>
+                              <div class="jr-field">
+                                <label class="kc-field-label">${L.trichome_cloudy} (%)</label>
+                                <input
+                                  class="kc-input kc-tabular"
+                                  type="number"
+                                  min="0"
+                                  max="100"
+                                  step="1"
+                                  data-edit-tri="cloudy"
+                                  .value=${props.editingEntry.trichomeCloudy}
+                                  @input=${(ev: Event) =>
+                                    props.onUpdateEditField(
+                                      "trichomeCloudy",
+                                      (ev.target as HTMLInputElement).value,
+                                    )}
+                                />
+                              </div>
+                              <div class="jr-field">
+                                <label class="kc-field-label">${L.trichome_amber} (%)</label>
+                                <input
+                                  class="kc-input kc-tabular"
+                                  type="number"
+                                  min="0"
+                                  max="100"
+                                  step="1"
+                                  data-edit-tri="amber"
+                                  .value=${props.editingEntry.trichomeAmber}
+                                  @input=${(ev: Event) =>
+                                    props.onUpdateEditField(
+                                      "trichomeAmber",
+                                      (ev.target as HTMLInputElement).value,
+                                    )}
+                                />
+                              </div>
+                            </div>
+                            ${
+                              editTri.provided && !editTri.valid
+                                ? html`<span class="jr-trichome-err">${L.trichome_sum_hint}</span>`
+                                : nothing
+                            }
+                          </div>
+                        `;
+                        }
+                      )()
+                    : nothing
+                }
                 <div class="jr-field">
                   <label class="kc-field-label" for=${editTsId}>${L.date_time_label}</label>
                   <input
@@ -274,7 +406,17 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                       type="submit"
                       class="kc-btn-tonal"
                       data-save-entry-edit=${entryId}
-                      ?disabled=${props.submitting || !props.editingEntry.text.trim()}
+                      ?disabled=${
+                        props.submitting ||
+                        !props.editingEntry.text.trim() ||
+                        ((props.editingEntry.category === "trichome_check" ||
+                          props.editingEntry.hadTrichomeReading) &&
+                          !parseOptionalTrichomeDraft(
+                            props.editingEntry.trichomeClear,
+                            props.editingEntry.trichomeCloudy,
+                            props.editingEntry.trichomeAmber,
+                          ).valid)
+                      }
                     >
                       <ha-icon
                         class=${props.submitting ? "jr-spin" : ""}
@@ -287,7 +429,98 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                 </div>
               </form>
             `
-            : html`<div class="jr-item-text">${item.text}</div>`
+            : html`
+              ${
+                item.trichome_reading
+                  ? html`
+                    <div class="jr-trichome-readout" data-trichome-reading=${entryId}>
+                      <div class="jr-trichome-bar" aria-hidden="true">
+                        ${item.trichome_reading.clear_pct > 0 ? html`<span class="jr-tri-seg is-clear" style="width: ${item.trichome_reading.clear_pct}%"></span>` : nothing}
+                        ${item.trichome_reading.cloudy_pct > 0 ? html`<span class="jr-tri-seg is-cloudy" style="width: ${item.trichome_reading.cloudy_pct}%"></span>` : nothing}
+                        ${item.trichome_reading.amber_pct > 0 ? html`<span class="jr-tri-seg is-amber" style="width: ${item.trichome_reading.amber_pct}%"></span>` : nothing}
+                      </div>
+                      <span class="jr-trichome-summary kc-tabular">
+                        ${L.trichome_summary
+                          .replace("{clear}", String(item.trichome_reading.clear_pct))
+                          .replace("{cloudy}", String(item.trichome_reading.cloudy_pct))
+                          .replace("{amber}", String(item.trichome_reading.amber_pct))}
+                      </span>
+                    </div>
+                  `
+                  : nothing
+              }
+              <div class="jr-item-text">${item.text}</div>
+              ${
+                hasAiBody
+                  ? html`
+                    <div class="jr-ai-body-wrap">
+                      <button
+                        type="button"
+                        class="jr-link-btn jr-ai-body-toggle"
+                        data-toggle-ai-body=${entryId}
+                        aria-expanded=${isAiBodyExpanded ? "true" : "false"}
+                        @click=${() => props.onToggleAiBody?.(entryId)}
+                      >
+                        <ha-icon
+                          icon=${isAiBodyExpanded ? "mdi:chevron-up" : "mdi:chevron-down"}
+                          aria-hidden="true"
+                        ></ha-icon>
+                        <span>${isAiBodyExpanded ? L.ai_body_hide : L.ai_body_show}</span>
+                      </button>
+                      ${
+                        isAiBodyExpanded
+                          ? html`<div class="jr-ai-body-md" data-ai-body-content=${entryId}>
+                            ${unsafeHTML(renderSafeMarkdownHtml(item.body || ""))}
+                          </div>`
+                          : nothing
+                      }
+                    </div>
+                  `
+                  : nothing
+              }
+              ${
+                aiMeta
+                  ? html`
+                    <details class="jr-ai-provenance" data-ai-provenance=${entryId}>
+                      <summary>${L.ai_provenance_toggle}</summary>
+                      <dl class="jr-ai-prov-list">
+                        ${
+                          aiMeta.ai_task_entity
+                            ? html`<dt>${L.ai_prov_model}</dt><dd><code>${aiMeta.ai_task_entity}</code></dd>`
+                            : nothing
+                        }
+                        ${
+                          aiMeta.focus
+                            ? html`<dt>${L.ai_prov_focus}</dt><dd>${aiMeta.focus}</dd>`
+                            : nothing
+                        }
+                        ${
+                          Array.isArray(aiMeta.included_sections) &&
+                          aiMeta.included_sections.length > 0
+                            ? html`<dt>${L.ai_prov_sections}</dt><dd>${aiMeta.included_sections.join(", ")}</dd>`
+                            : nothing
+                        }
+                        ${
+                          aiMeta.language
+                            ? html`<dt>${L.ai_prov_language}</dt><dd>${aiMeta.language}</dd>`
+                            : nothing
+                        }
+                        ${
+                          aiMeta.camera_attached
+                            ? html`<dt>${L.ai_prov_camera}</dt><dd>${L.ai_prov_camera_yes}</dd>`
+                            : nothing
+                        }
+                        ${
+                          typeof aiMeta.turn_count === "number" && aiMeta.turn_count > 1
+                            ? html`<dt>${L.ai_prov_turns}</dt><dd>${aiMeta.turn_count}</dd>`
+                            : nothing
+                        }
+                      </dl>
+                    </details>
+                  `
+                  : nothing
+              }
+            `
         }
 
         ${footerParts ? html`<div class="jr-item-footer kc-tabular">${footerParts}</div>` : nothing}
@@ -327,29 +560,65 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
             : nothing
         }
       </div>
-      ${
-        item.image_url && !isEditing
-          ? html`
+      ${(() => {
+        if (isEditing) return nothing;
+        const urls =
+          item.image_urls && item.image_urls.length > 0
+            ? item.image_urls
+            : item.image_url
+              ? [item.image_url]
+              : [];
+        if (urls.length === 0) return nothing;
+        if (urls.length === 1) {
+          const u = urls[0];
+          const src = props.mediaUrls[u];
+          return html`
             <button
               type="button"
               class="jr-inline-photo"
-              data-media-path=${item.image_url}
+              data-media-path=${u}
               aria-label=${L.open_photo}
-              @click=${() => props.onOpenPhotoLightbox(item)}
+              @click=${() => props.onOpenPhotoLightbox(item, u)}
             >
               ${
-                thumbSrc
+                src
                   ? html`<img
-                    src=${thumbSrc}
+                    src=${src}
                     alt=${item.phase_label}
-                    @error=${() => props.onImageError(item.image_url)}
+                    @error=${() => props.onImageError(u)}
                   />`
                   : html`<ha-icon icon="mdi:camera-outline" aria-hidden="true"></ha-icon>`
               }
             </button>
-          `
-          : nothing
-      }
+          `;
+        }
+        return html`
+          <div class="jr-inline-photos" data-multi-photo-strip="true">
+            ${urls.map((u) => {
+              const src = props.mediaUrls[u];
+              return html`
+                <button
+                  type="button"
+                  class="jr-inline-photo is-multi"
+                  data-media-path=${u}
+                  aria-label=${L.open_photo}
+                  @click=${() => props.onOpenPhotoLightbox(item, u)}
+                >
+                  ${
+                    src
+                      ? html`<img
+                        src=${src}
+                        alt=${item.phase_label}
+                        @error=${() => props.onImageError(u)}
+                      />`
+                      : html`<ha-icon icon="mdi:camera-outline" aria-hidden="true"></ha-icon>`
+                  }
+                </button>
+              `;
+            })}
+          </div>
+        `;
+      })()}
       ${
         entryId
           ? html`

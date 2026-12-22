@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from functools import partial
-from typing import Any, Final
+from typing import Any, Final, cast
 
 import probatio as vol
 from homeassistant.core import (
@@ -18,15 +18,21 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import VolDictType
 
 from ..advisors.ai import (
+    AI_CAMERA_SCOPE_PRIMARY,
+    AI_CAMERA_SCOPES,
     AI_UPLOAD_MAX_PHOTOS,
     ALL_AI_SECTIONS,
 )
+from ..cameras import resolve_configured_cameras
 from ..const import (
     CONF_AI_TASK_ENTITY,
     CONF_BREEDER,
     CONF_CULTIVAR,
     CONF_DRY_YIELD_GRAMS,
+    CONF_EXPECTED_HARVEST_DAY,
     CONF_GENETICS_TYPE,
+    CONF_HARVEST_READY_MARKED,
+    CONF_HARVEST_SLOT_PREFERENCE,
     CONF_NEXT_PHASE,
     CONF_OPERATING_MODE,
     CONF_PHASE_DAY,
@@ -35,15 +41,17 @@ from ..const import (
     CONF_RUN_NOTES,
     CONF_SAVE_EXPORT,
     CONF_SUBSTRATE_NOTE,
-    CONF_TENT_CAMERA,
     DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES,
     DOMAIN,
     EXPORT_FORMAT_JSON,
     EXPORT_FORMAT_MARKDOWN,
     EXPORT_FORMATS,
+    HARVEST_SLOT_PREFERENCES,
     JOURNAL_CATEGORIES,
     JOURNAL_CATEGORY_NOTE,
+    MAX_EXPECTED_HARVEST_DAY,
     MAX_LIGHTS_ON_SHIFT_STEP_MINUTES,
+    MIN_EXPECTED_HARVEST_DAY,
     MIN_LIGHTS_ON_SHIFT_STEP_MINUTES,
     SERVICE_ADD_JOURNAL_ENTRY,
     SERVICE_ANALYZE_GROWBOX,
@@ -61,6 +69,9 @@ from ..const import (
     SERVICE_START_NEW_RUN,
     SERVICE_UPDATE_JOURNAL_ENTRY,
     SERVICE_UPDATE_RUN_METADATA,
+    SERVICE_UPDATE_SNAPSHOT,
+    STATISTICS_RESOLUTION_DAY,
+    STATISTICS_RESOLUTIONS,
 )
 from ..engine import PLAN_PHASES, GeneticsType, GrowthPhase, OperatingMode
 from ..frontend import build_dashboard_config, export_dashboard_yaml
@@ -71,10 +82,16 @@ from ..runs.export import (
     async_save_export_file,
     format_export_markdown,
 )
-from ..runs.export_schema import ExportPayload
+from ..runs.export_schema import ExportPayload, ExportStatisticsResolution
 from ..runs.journal import journal_entry_to_dict
 from ..runs.lifecycle import UNSET
-from .ai import _handle_analyze_growbox
+from .ai import (
+    ATTR_CAMERA_SCOPE,
+    ATTR_FROZEN_CONTEXT,
+    ATTR_HISTORY,
+    ATTR_REFRESH_CONTEXT,
+    _handle_analyze_growbox,
+)
 from .targeting import (
     _resolve_target_coordinators,
     _strict_float,
@@ -91,9 +108,11 @@ ATTR_NOTES: Final = CONF_RUN_NOTES
 ATTR_SAVE_EXPORT: Final = CONF_SAVE_EXPORT
 ATTR_RUN_SELECTION: Final = "run_selection"
 ATTR_INCLUDE_STATISTICS: Final = "include_statistics"
+ATTR_STATISTICS_RESOLUTION: Final = "statistics_resolution"
 ATTR_INCLUDE_TIMELAPSE: Final = "include_timelapse"
 ATTR_SAVE_TO_FILE: Final = "save_to_file"
 ATTR_ALLOW_DARK: Final = "allow_dark"
+ATTR_CAMERA_ENTITY_ID: Final = "camera_entity_id"
 ATTR_AI_TASK_ENTITY: Final = CONF_AI_TASK_ENTITY
 ATTR_FOCUS: Final = "focus"
 ATTR_INCLUDE_CAMERA: Final = "include_camera"
@@ -104,7 +123,11 @@ ATTR_EXCLUDED: Final = "excluded"
 ATTR_DURATION_MINUTES: Final = "duration_minutes"
 ATTR_EXTEND: Final = "extend"
 ATTR_JOURNAL_TEXT: Final = "text"
+ATTR_JOURNAL_BODY: Final = "body"
 ATTR_JOURNAL_CATEGORY: Final = "category"
+ATTR_TRICHOME_CLEAR_PCT: Final = "trichome_clear_pct"
+ATTR_TRICHOME_CLOUDY_PCT: Final = "trichome_cloudy_pct"
+ATTR_TRICHOME_AMBER_PCT: Final = "trichome_amber_pct"
 ATTR_ATTACH_SNAPSHOT: Final = "attach_snapshot"
 ATTR_USE_LATEST_SNAPSHOT: Final = "use_latest_snapshot"
 ATTR_TIMESTAMP: Final = "timestamp"
@@ -112,13 +135,20 @@ ATTR_RUN_ID: Final = "run_id"
 ATTR_CURING_CONTAINER_IDS: Final = "curing_container_ids"
 ATTR_ENTRY_ID: Final = "entry_id"
 ATTR_SNAPSHOT_PATH: Final = "snapshot_path"
+ATTR_SNAPSHOT_PATHS: Final = "snapshot_paths"
 ATTR_FILE_PATH: Final = "file_path"
+ATTR_NOTE: Final = "note"
+ATTR_STARRED: Final = "starred"
+ATTR_EXCLUDE_FROM_TIMELAPSE: Final = "exclude_from_timelapse"
 ATTR_GENETICS_TYPE: Final = CONF_GENETICS_TYPE
 ATTR_CULTIVAR: Final = CONF_CULTIVAR
 ATTR_BREEDER: Final = CONF_BREEDER
 ATTR_PLANT_COUNT: Final = CONF_PLANT_COUNT
 ATTR_SUBSTRATE_NOTE: Final = CONF_SUBSTRATE_NOTE
 ATTR_DRY_YIELD_GRAMS: Final = CONF_DRY_YIELD_GRAMS
+ATTR_EXPECTED_HARVEST_DAY: Final = CONF_EXPECTED_HARVEST_DAY
+ATTR_HARVEST_SLOT_PREFERENCE: Final = CONF_HARVEST_SLOT_PREFERENCE
+ATTR_HARVEST_READY_MARKED: Final = CONF_HARVEST_READY_MARKED
 ATTR_KEEP_PHASE_PLAN: Final = "keep_phase_plan"
 ATTR_TARGET_TIME: Final = "target_time"
 ATTR_MAX_MINUTES_PER_DAY: Final = "max_minutes_per_day"
@@ -134,11 +164,23 @@ _AI_ATTACHMENT_SCHEMA: Final = vol.Schema(
     extra=vol.ALLOW_EXTRA,
 )
 
+_AI_HISTORY_ITEM_SCHEMA: Final = vol.Schema(
+    {
+        vol.Required("role"): vol.In(["user", "assistant"]),
+        vol.Required("content"): cv.string,
+    },
+    extra=vol.ALLOW_EXTRA,
+)
+
 _ANALYZE_GROWBOX_FIELDS: VolDictType = {
     **cv.TARGET_SERVICE_FIELDS,
     vol.Optional(ATTR_AI_TASK_ENTITY): cv.entity_domain("ai_task"),
     vol.Optional(ATTR_FOCUS): cv.string,
-    vol.Optional(ATTR_INCLUDE_CAMERA, default=True): cv.boolean,
+    # Omit voluptuous default so follow-up turns can distinguish omitted vs explicit include_camera.
+    vol.Optional(ATTR_INCLUDE_CAMERA): cv.boolean,
+    vol.Optional(ATTR_CAMERA_SCOPE, default=AI_CAMERA_SCOPE_PRIMARY): vol.In(
+        list(AI_CAMERA_SCOPES)
+    ),
     vol.Optional(ATTR_INCLUDE_STATISTICS, default=True): cv.boolean,
     vol.Optional(ATTR_INCLUDE_SECTIONS): vol.All(
         cv.ensure_list,
@@ -149,6 +191,12 @@ _ANALYZE_GROWBOX_FIELDS: VolDictType = {
         vol.Length(max=AI_UPLOAD_MAX_PHOTOS),
         [_AI_ATTACHMENT_SCHEMA],
     ),
+    vol.Optional(ATTR_HISTORY): vol.All(
+        cv.ensure_list,
+        [_AI_HISTORY_ITEM_SCHEMA],
+    ),
+    vol.Optional(ATTR_FROZEN_CONTEXT): cv.string,
+    vol.Optional(ATTR_REFRESH_CONTEXT, default=False): cv.boolean,
 }
 ANALYZE_GROWBOX_SCHEMA: Final = vol.Schema(_ANALYZE_GROWBOX_FIELDS)
 
@@ -198,6 +246,16 @@ _UPDATE_RUN_METADATA_FIELDS: VolDictType = {
     vol.Optional(ATTR_DRY_YIELD_GRAMS): vol.Any(
         None, vol.All(_strict_float, vol.Range(min=0.0, max=10000.0))
     ),
+    vol.Optional(ATTR_EXPECTED_HARVEST_DAY): vol.Any(
+        None,
+        0,
+        vol.All(
+            _strict_int,
+            vol.Range(min=MIN_EXPECTED_HARVEST_DAY, max=MAX_EXPECTED_HARVEST_DAY),
+        ),
+    ),
+    vol.Optional(ATTR_HARVEST_SLOT_PREFERENCE): vol.In(list(HARVEST_SLOT_PREFERENCES)),
+    vol.Optional(ATTR_HARVEST_READY_MARKED): cv.boolean,
 }
 UPDATE_RUN_METADATA_SCHEMA: Final = vol.Schema(_UPDATE_RUN_METADATA_FIELDS)
 
@@ -212,6 +270,9 @@ _EXPORT_RUN_DATA_FIELDS: VolDictType = {
     vol.Optional(ATTR_RUN_SELECTION, default=RUN_SELECTION_LATEST): cv.string,
     vol.Optional(ATTR_FORMAT, default=EXPORT_FORMAT_JSON): vol.In(list(EXPORT_FORMATS)),
     vol.Optional(ATTR_INCLUDE_STATISTICS, default=True): cv.boolean,
+    vol.Optional(ATTR_STATISTICS_RESOLUTION, default=STATISTICS_RESOLUTION_DAY): vol.In(
+        list(STATISTICS_RESOLUTIONS)
+    ),
     vol.Optional(ATTR_INCLUDE_TIMELAPSE, default=True): cv.boolean,
     vol.Optional(ATTR_SAVE_TO_FILE, default=False): cv.boolean,
 }
@@ -220,8 +281,19 @@ EXPORT_RUN_DATA_SCHEMA: Final = vol.Schema(_EXPORT_RUN_DATA_FIELDS)
 _CAPTURE_SNAPSHOT_FIELDS: VolDictType = {
     **cv.TARGET_SERVICE_FIELDS,
     vol.Optional(ATTR_ALLOW_DARK, default=False): cv.boolean,
+    vol.Optional(ATTR_CAMERA_ENTITY_ID): cv.entity_id,
 }
 CAPTURE_SNAPSHOT_SCHEMA: Final = vol.Schema(_CAPTURE_SNAPSHOT_FIELDS)
+
+_UPDATE_SNAPSHOT_FIELDS: VolDictType = {
+    **cv.TARGET_SERVICE_FIELDS,
+    vol.Required(ATTR_FILE_PATH): cv.string,
+    vol.Optional(ATTR_RUN_ID): cv.string,
+    vol.Optional(ATTR_NOTE): vol.Any(None, cv.string),
+    vol.Optional(ATTR_STARRED): cv.boolean,
+    vol.Optional(ATTR_EXCLUDE_FROM_TIMELAPSE): cv.boolean,
+}
+UPDATE_SNAPSHOT_SCHEMA: Final = vol.Schema(_UPDATE_SNAPSHOT_FIELDS)
 
 _SET_ACTUATOR_EXCLUSION_FIELDS: VolDictType = {
     **cv.TARGET_SERVICE_FIELDS,
@@ -238,11 +310,18 @@ SET_ACTUATOR_EXCLUSION_SCHEMA: Final = vol.Schema(_SET_ACTUATOR_EXCLUSION_FIELDS
 _ADD_JOURNAL_ENTRY_FIELDS: VolDictType = {
     **cv.TARGET_SERVICE_FIELDS,
     vol.Required(ATTR_JOURNAL_TEXT): cv.string,
+    vol.Optional(ATTR_JOURNAL_BODY): cv.string,
     vol.Optional(ATTR_JOURNAL_CATEGORY, default=JOURNAL_CATEGORY_NOTE): vol.In(
         list(JOURNAL_CATEGORIES)
     ),
+    vol.Optional(ATTR_TRICHOME_CLEAR_PCT): vol.All(_strict_int, vol.Range(min=0, max=100)),
+    vol.Optional(ATTR_TRICHOME_CLOUDY_PCT): vol.All(_strict_int, vol.Range(min=0, max=100)),
+    vol.Optional(ATTR_TRICHOME_AMBER_PCT): vol.All(_strict_int, vol.Range(min=0, max=100)),
     vol.Optional(ATTR_ATTACH_SNAPSHOT, default=False): cv.boolean,
     vol.Optional(ATTR_USE_LATEST_SNAPSHOT, default=False): cv.boolean,
+    vol.Optional(ATTR_SNAPSHOT_PATH): vol.Any(None, cv.string),
+    vol.Optional(ATTR_SNAPSHOT_PATHS): vol.All(cv.ensure_list, [cv.string]),
+    vol.Optional(ATTR_CAMERA_ENTITY_ID): cv.entity_id,
     vol.Optional(ATTR_TIMESTAMP): cv.string,
     vol.Optional(ATTR_RUN_ID): cv.string,
     vol.Optional(ATTR_CURING_CONTAINER_IDS): vol.All(cv.ensure_list, [cv.string]),
@@ -254,9 +333,20 @@ _UPDATE_JOURNAL_ENTRY_FIELDS: VolDictType = {
     vol.Required(ATTR_ENTRY_ID): cv.string,
     vol.Optional(ATTR_RUN_ID): cv.string,
     vol.Optional(ATTR_JOURNAL_TEXT): cv.string,
+    vol.Optional(ATTR_JOURNAL_BODY): vol.Any(None, cv.string),
     vol.Optional(ATTR_JOURNAL_CATEGORY): vol.In(list(JOURNAL_CATEGORIES)),
+    vol.Optional(ATTR_TRICHOME_CLEAR_PCT): vol.Any(
+        None, vol.All(_strict_int, vol.Range(min=0, max=100))
+    ),
+    vol.Optional(ATTR_TRICHOME_CLOUDY_PCT): vol.Any(
+        None, vol.All(_strict_int, vol.Range(min=0, max=100))
+    ),
+    vol.Optional(ATTR_TRICHOME_AMBER_PCT): vol.Any(
+        None, vol.All(_strict_int, vol.Range(min=0, max=100))
+    ),
     vol.Optional(ATTR_TIMESTAMP): cv.string,
     vol.Optional(ATTR_SNAPSHOT_PATH): vol.Any(None, cv.string),
+    vol.Optional(ATTR_SNAPSHOT_PATHS): vol.Any(None, vol.All(cv.ensure_list, [cv.string])),
 }
 UPDATE_JOURNAL_ENTRY_SCHEMA: Final = vol.Schema(_UPDATE_JOURNAL_ENTRY_FIELDS)
 
@@ -368,6 +458,17 @@ async def _handle_update_run_metadata(hass: HomeAssistant, call: ServiceCall) ->
     dry_yield_grams = (
         call.data[ATTR_DRY_YIELD_GRAMS] if ATTR_DRY_YIELD_GRAMS in call.data else UNSET
     )
+    expected_harvest_day = (
+        call.data[ATTR_EXPECTED_HARVEST_DAY] if ATTR_EXPECTED_HARVEST_DAY in call.data else UNSET
+    )
+    harvest_slot_preference = (
+        call.data[ATTR_HARVEST_SLOT_PREFERENCE]
+        if ATTR_HARVEST_SLOT_PREFERENCE in call.data
+        else UNSET
+    )
+    harvest_ready_marked = (
+        call.data[ATTR_HARVEST_READY_MARKED] if ATTR_HARVEST_READY_MARKED in call.data else UNSET
+    )
     updated: list[dict[str, Any]] = []
     for coord in _resolve_target_coordinators(hass, call):
         gb_name = entry_display_name(coord.entry)
@@ -380,6 +481,9 @@ async def _handle_update_run_metadata(hass: HomeAssistant, call: ServiceCall) ->
             plant_count=plant_count,
             substrate_note=substrate_note,
             dry_yield_grams=dry_yield_grams,
+            expected_harvest_day=expected_harvest_day,
+            harvest_slot_preference=harvest_slot_preference,
+            harvest_ready_marked=harvest_ready_marked,
         )
         updated.append(
             {
@@ -392,6 +496,13 @@ async def _handle_update_run_metadata(hass: HomeAssistant, call: ServiceCall) ->
                 "plant_count": meta.plant_count,
                 "substrate_note": meta.substrate_note,
                 "dry_yield_grams": meta.dry_yield_grams,
+                "expected_harvest_day": meta.expected_harvest_day,
+                "harvest_slot_preference": meta.harvest_slot_preference,
+                "harvest_ready_marked": (
+                    coord.stored_state.harvest_ready_marked
+                    if target_run_id == coord.stored_state.current_run_id
+                    else False
+                ),
                 "yield_grams_per_kwh": g_per_kwh,
             }
         )
@@ -417,6 +528,10 @@ async def _handle_export_run_data(hass: HomeAssistant, call: ServiceCall) -> Ser
     run_selection = str(call.data.get(ATTR_RUN_SELECTION, RUN_SELECTION_LATEST))
     fmt = str(call.data.get(ATTR_FORMAT, EXPORT_FORMAT_JSON))
     include_stats = bool(call.data.get(ATTR_INCLUDE_STATISTICS, True))
+    stats_resolution = cast(
+        ExportStatisticsResolution,
+        str(call.data.get(ATTR_STATISTICS_RESOLUTION, STATISTICS_RESOLUTION_DAY)),
+    )
     include_timelapse = bool(call.data.get(ATTR_INCLUDE_TIMELAPSE, True))
     save_to_file = bool(call.data.get(ATTR_SAVE_TO_FILE, False))
 
@@ -432,6 +547,7 @@ async def _handle_export_run_data(hass: HomeAssistant, call: ServiceCall) -> Ser
                 coord.stored_state,
                 run_selection=run_selection,
                 include_statistics=include_stats,
+                statistics_resolution=stats_resolution,
                 # Avoid generating timelapse GIFs on disk for inline-only service responses.
                 include_timelapse=include_timelapse and save_to_file,
             )
@@ -484,17 +600,22 @@ async def _handle_export_run_data(hass: HomeAssistant, call: ServiceCall) -> Ser
 
 async def _handle_capture_snapshot(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     allow_dark = bool(call.data.get(ATTR_ALLOW_DARK, False))
+    raw_cam = call.data.get(ATTR_CAMERA_ENTITY_ID)
+    camera_entity_id = str(raw_cam).strip() if raw_cam is not None else None
     captured: list[dict[str, Any]] = []
     for coord in _resolve_target_coordinators(hass, call):
         gb_name = entry_display_name(coord.entry)
-        if not coord.entry.options.get(CONF_TENT_CAMERA):
+        if not resolve_configured_cameras(coord.entry.options):
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="no_camera_configured",
                 translation_placeholders={"growbox": gb_name},
             )
         try:
-            rec = await coord.async_capture_snapshot(allow_dark=allow_dark)
+            rec = await coord.async_capture_snapshot(
+                allow_dark=allow_dark,
+                camera_entity_id=camera_entity_id,
+            )
         except PermissionError as err:
             err_key = str(err)
             translation_key = (
@@ -523,9 +644,38 @@ async def _handle_capture_snapshot(hass: HomeAssistant, call: ServiceCall) -> Se
                 "run_day": rec.run_day,
                 "phase": rec.phase,
                 "phase_day": rec.phase_day,
+                "camera_id": rec.camera_id,
+                "camera_label": rec.camera_label,
             }
         )
     response: dict[str, Any] = {"snapshots": captured}
+    return response
+
+
+async def _handle_update_snapshot(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    file_path = str(call.data[ATTR_FILE_PATH]).strip()
+    raw_run_id = call.data.get(ATTR_RUN_ID)
+    run_id = str(raw_run_id) if raw_run_id is not None else None
+    note = call.data[ATTR_NOTE] if ATTR_NOTE in call.data else UNSET
+    starred = call.data[ATTR_STARRED] if ATTR_STARRED in call.data else UNSET
+    exclude_from_timelapse = (
+        call.data[ATTR_EXCLUDE_FROM_TIMELAPSE]
+        if ATTR_EXCLUDE_FROM_TIMELAPSE in call.data
+        else UNSET
+    )
+    updated: list[dict[str, Any]] = []
+    for coord in _resolve_target_coordinators(hass, call):
+        result = await coord.async_update_snapshot(
+            file_path=file_path,
+            run_id=run_id,
+            note=note,
+            starred=starred,
+            exclude_from_timelapse=exclude_from_timelapse,
+        )
+        updated.append(result)
+    response: dict[str, Any] = {"snapshots": updated}
+    if len(updated) == 1:
+        response["snapshot"] = updated[0]
     return response
 
 
@@ -546,9 +696,23 @@ async def _handle_set_actuator_exclusion(hass: HomeAssistant, call: ServiceCall)
 
 async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     text = str(call.data[ATTR_JOURNAL_TEXT])
+    raw_body = call.data.get(ATTR_JOURNAL_BODY)
+    body = str(raw_body) if raw_body is not None else None
     category = str(call.data.get(ATTR_JOURNAL_CATEGORY, JOURNAL_CATEGORY_NOTE))
+    raw_clear = call.data.get(ATTR_TRICHOME_CLEAR_PCT)
+    raw_cloudy = call.data.get(ATTR_TRICHOME_CLOUDY_PCT)
+    raw_amber = call.data.get(ATTR_TRICHOME_AMBER_PCT)
+    trichome_clear = int(raw_clear) if raw_clear is not None else None
+    trichome_cloudy = int(raw_cloudy) if raw_cloudy is not None else None
+    trichome_amber = int(raw_amber) if raw_amber is not None else None
     attach_snapshot = bool(call.data.get(ATTR_ATTACH_SNAPSHOT, False))
     use_latest_snapshot = bool(call.data.get(ATTR_USE_LATEST_SNAPSHOT, False))
+    raw_snap_path = call.data.get(ATTR_SNAPSHOT_PATH)
+    snapshot_path = str(raw_snap_path) if raw_snap_path is not None else None
+    raw_snap_paths = call.data.get(ATTR_SNAPSHOT_PATHS)
+    snapshot_paths = [str(p) for p in raw_snap_paths] if isinstance(raw_snap_paths, list) else None
+    raw_cam = call.data.get(ATTR_CAMERA_ENTITY_ID)
+    camera_entity_id = str(raw_cam).strip() if raw_cam is not None else None
     raw_ts = call.data.get(ATTR_TIMESTAMP)
     timestamp = str(raw_ts) if raw_ts is not None else None
     raw_run_id = call.data.get(ATTR_RUN_ID)
@@ -561,9 +725,16 @@ async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> S
         gb_name = entry_display_name(coord.entry)
         entry, snap_status, resolved_run_id = await coord.async_add_journal_entry(
             text=text,
+            body=body,
             category=category,
+            trichome_clear_pct=trichome_clear,
+            trichome_cloudy_pct=trichome_cloudy,
+            trichome_amber_pct=trichome_amber,
             attach_snapshot=attach_snapshot,
             use_latest_snapshot=use_latest_snapshot,
+            snapshot_path=snapshot_path,
+            snapshot_paths=snapshot_paths,
+            camera_entity_id=camera_entity_id,
             timestamp=timestamp,
             run_id=run_id,
             curing_container_ids=curing_container_ids,
@@ -586,11 +757,22 @@ async def _handle_update_journal_entry(hass: HomeAssistant, call: ServiceCall) -
     entry_id = str(call.data[ATTR_ENTRY_ID]).strip()
     raw_run_id = call.data.get(ATTR_RUN_ID)
     run_id = str(raw_run_id) if raw_run_id is not None else None
-    # UNSET preserves existing fields; explicit None on snapshot_path clears the attachment.
+    # UNSET preserves existing fields; explicit None on snapshot_path(s) clears the attachment(s).
     text = call.data[ATTR_JOURNAL_TEXT] if ATTR_JOURNAL_TEXT in call.data else UNSET
+    body = call.data[ATTR_JOURNAL_BODY] if ATTR_JOURNAL_BODY in call.data else UNSET
     category = call.data[ATTR_JOURNAL_CATEGORY] if ATTR_JOURNAL_CATEGORY in call.data else UNSET
+    trichome_clear = (
+        call.data[ATTR_TRICHOME_CLEAR_PCT] if ATTR_TRICHOME_CLEAR_PCT in call.data else UNSET
+    )
+    trichome_cloudy = (
+        call.data[ATTR_TRICHOME_CLOUDY_PCT] if ATTR_TRICHOME_CLOUDY_PCT in call.data else UNSET
+    )
+    trichome_amber = (
+        call.data[ATTR_TRICHOME_AMBER_PCT] if ATTR_TRICHOME_AMBER_PCT in call.data else UNSET
+    )
     timestamp = call.data[ATTR_TIMESTAMP] if ATTR_TIMESTAMP in call.data else UNSET
     snapshot_path = call.data[ATTR_SNAPSHOT_PATH] if ATTR_SNAPSHOT_PATH in call.data else UNSET
+    snapshot_paths = call.data[ATTR_SNAPSHOT_PATHS] if ATTR_SNAPSHOT_PATHS in call.data else UNSET
 
     updated: list[dict[str, Any]] = []
     for coord in _resolve_target_coordinators(hass, call):
@@ -598,9 +780,14 @@ async def _handle_update_journal_entry(hass: HomeAssistant, call: ServiceCall) -
         entry, resolved_run_id = await coord.async_update_journal_entry(
             entry_id=entry_id,
             text=text,
+            body=body,
             category=category,
+            trichome_clear_pct=trichome_clear,
+            trichome_cloudy_pct=trichome_cloudy,
+            trichome_amber_pct=trichome_amber,
             timestamp=timestamp,
             snapshot_path=snapshot_path,
+            snapshot_paths=snapshot_paths,
             run_id=run_id,
         )
         updated.append(
@@ -747,6 +934,13 @@ def async_setup_services(hass: HomeAssistant) -> None:
         SERVICE_CAPTURE_SNAPSHOT,
         partial(_handle_capture_snapshot, hass),
         schema=CAPTURE_SNAPSHOT_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_UPDATE_SNAPSHOT,
+        partial(_handle_update_snapshot, hass),
+        schema=UPDATE_SNAPSHOT_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )
     hass.services.async_register(

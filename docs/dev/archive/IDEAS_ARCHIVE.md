@@ -25,10 +25,18 @@ Original idea numbers are preserved so references from
 | **19** | Declutter OptionsFlow (Dedicated Camera Menu Item & Collapsible Sections) | `S` | `v0.10.0` |
 | **21** | Self-Explanatory `P0`–`P4` Badge (Full-Stack Tooltip + Field Guide Ch. 10 Link) | `S` | `Unreleased` |
 | **23** | Sensor Placement, Per-Channel Safety Fusion & Vertical Stratification | `M`–`L` | `Unreleased` |
+| **24** | Multiple Cameras per Growbox (Named Views, Per-Camera Snapshots, Timelapse, Journal & AI) | `M`–`L` | `Unreleased` |
 | **25** | "Limited by Your Settings" Transparency (`LimitInfo`, UI Chips & Setup Advisor) | `M` | `Unreleased` |
+| **26** | Settings Hub — All Configuration in One Searchable, Tiered Place | `M`–`L` | `Unreleased` |
+| **27** | Editable Photos in the Journal (Caption, Star, Timelapse Exclusion & Multi-Photo Linking) | `S`–`M` | `Unreleased` |
 | **28** | Capacity Diagnostics for All Actuators (Undersized & Oversized) | `M`–`L` | `Unreleased` |
+| **29** | Harvest Readiness Assistant (Trichomes, Flower-Day Window, One-Shot Harvest Slot) | `S`–`M` | `Unreleased` |
 | **30** | Live Action Hints for Manual Interventions ("Open the Window", …) | `M` | `Unreleased` |
+| **31** | Climate Time Series in the Export (Hourly LTS, Day/Night Split, `climate.csv`, Sparklines) | `S`–`M` | `Unreleased` |
+| **32** | Save AI Grow Check Results to the Journal | `S`–`M` | `Unreleased` |
+| **33** | AI Grow Check as a Conversation (Echoed Question + Follow-Ups) | `M` | `Unreleased` |
 | **34** | Phase-Aware Electricity Forecast (Light-Index Scaling, Role Breakdown & Dim-Curve Calibration) | `M` | `Unreleased` |
+| **35** | Dedicated Camera Card (Live View, Dark-Period Guard, Snapshot Button, Recent Strip & Compare) | `M` | `Unreleased` |
 | **37** | Light-Schedule Flexibility (Gradual Night Shift & Phase-Duration Plan) | `M` | `Unreleased` |
 | **38** | Circulation Fan: Wind-Effect Variation & Stratification-Aware Control | `S`–`M` | `Unreleased` |
 | **39** | Demand-Derived & Gain-Aware Lung-Room Cooling Setpoint | `M` | `Unreleased` |
@@ -375,3 +383,150 @@ Original idea numbers are preserved so references from
   collapsible per-growbox **Export / Import** drawer (`export_settings` /
   `import_settings`) exporting pure scalar JSON without hardware entity IDs and
   applying validated dry-run diff-previewed imports atomically.
+
+### 24. Multiple Cameras per Growbox
+
+- **Status:** `Implemented` (`Unreleased`, Slices 7.1a–7.1b)
+- **Effort:** `M`–`L`
+- **Summary:** Extended growboxes from a single `tent_camera` to up to `4`
+  ordered, labeled `camera.*` / `image.*` views (`tent_cameras`, with index 0
+  mirrored to `tent_camera` via `CONFIG_ENTRY_MINOR_VERSION = 8` migration in
+  `persistence/migration.py`, collapsible *Additional cameras* section in
+  **Options → Camera & Timelapse**, and full repair-flow rebinding). Upgraded
+  scheduled and manual captures to run sequentially behind one shared
+  `camera_capture_block_key()` dark-period guard (Invariant #4 for every
+  camera) with per-camera slot deduplication, independent per-camera failure
+  cooldowns, a `500`-snapshot retention cap per camera, per-camera timelapse
+  GIFs (`timelapse.gif` + `timelapse_<camera_slug>.gif`), per-camera ZIP
+  folders, Journal multi-camera filter tabs with per-camera timelapse
+  playback (hidden on single-camera tents), AI Grow Check `camera_scope:
+  primary | all` (`<= 1.5 MB` combined JPEG budget), compact Settings Hub
+  multi-camera display, and Setup Advisor unavailable-camera diagnostics.
+
+### 27. Editable Photos in the Journal (Note, Star, Timelapse Control)
+
+- **Status:** `Implemented` (`Unreleased`, Slices 7.1a–7.1b)
+- **Effort:** `S`–`M`
+- **Summary:** Extended `RunSnapshotRecord` (`STORAGE_MINOR_VERSION = 21`) with
+  `note` (max `500` chars), `starred`, and `exclude_from_timelapse` (skipped
+  during timelapse GIF builds while remaining on disk and in the gallery),
+  added `kraut_control.update_snapshot` (supporting active and archived runs
+  and rebuilding timelapses on exclusion changes), extended `RunJournalEntry`
+  with multi-photo `snapshot_paths` (up to `8` photos, synced with legacy
+  `snapshot_path` and partial unlink on `delete_snapshot`), exported metadata
+  in `grow-report.v1.schema.json` / Markdown reports, and shipped full Journal
+  UI controls: Lightbox **★ Star**, **Exclude from timelapse**, inline **Photo
+  caption** editing, one-click **Add note about this photo**, multi-photo
+  composer picker & timeline strips, and a **Starred** filter across gallery
+  and timeline.
+
+### 35. Dedicated Camera Card (Live View, Snapshot Button, Photo Strip)
+
+- **Status:** `Implemented` (`Unreleased`, Slice 7.2)
+- **Effort:** `M`
+- **Summary:** Replaced Cockpit's plain `picture-entity` card with a dedicated,
+  code-split, capability-gated `custom:kraut-control-camera-card` powered by
+  lightweight `kraut_control/camera_overview` and
+  `kraut_control/subscribe_camera_overview` WebSocket commands
+  (`frontend/widgets/camera.py`, `frontend/src/cards/camera/*`). Supports live
+  and periodic camera preview (using native `<ha-camera-stream>` in `live` mode
+  when available and auto-pausing when `document.hidden`), enforces strict
+  flowering dark-period protection (pausing live view and showing the latest
+  saved snapshot with a protected overlay; non-flowering dark periods offer an
+  explicit *Show live view anyway* opt-in while guarded flowering dark periods
+  never allow bypassing Invariant #4), adds run-day/phase/photo-count header
+  metadata, multi-camera tabs (only when `>= 2` cameras exist), guard-aware
+  **Snapshot** button with `5 s` cooldown and toast + Journal link, side-by-side
+  **Compare** view (anchored closest to 7 days prior when `>= 5` days exist),
+  **Timelapse** playback (`UX-06`), **more-info / fullscreen** shortcut, and a
+  lazy-loaded 6-photo recent strip with Lightbox starring and Journal jump.
+  Kept snapshot capture on the service action + Cockpit button (no redundant
+  native `button` entity).
+
+### 31. Climate Time Series in the Export (Hourly, Day/Night, CSV)
+
+- **Status:** `Implemented` (`Unreleased`, Slice 7.3)
+- **Effort:** `S`–`M`
+- **Summary:** Added a pure, DST-safe `engine/climate_series.py` module for
+  photoperiod-aware hourly bucket classification (`day` vs. `night` across
+  `phase_history`, genetics, autoflower schedules, and custom recipes),
+  per-day/run-wide day/night aggregation, honest Recorder coverage computation,
+  and zero-dependency Unicode sparklines (`▁▂▃▄▅▆▇█`). Extended
+  `async_build_growbox_export`, `kraut_control.export_run_data` (default
+  `statistics_resolution: "day"`, opt-in `"hour"`), and the streaming ZIP
+  endpoint (`/api/kraut_control/export_zip/...?resolution=hour|day`, defaulting
+  to `"hour"` and packing tidy UTF-8 `climate.csv` / `<run_slug>/climate.csv`)
+  using Home Assistant Recorder Long-Term Statistics exclusively as single
+  source of truth. Added additive v1 contract fields to
+  `runs/export_schema.py` → `docs/schemas/grow-report.v1.schema.json`
+  (`statistics_source`, `statistics_resolution`, `statistics_warning`,
+  `coverage_pct`, `hourly`, `day_night_daily`, `day_night_summary`), Markdown
+  sparklines + **Day vs. Night Climate Summary** table + coverage notes, AI
+  allowlist stripping of bulky hourly arrays, and an **Include hourly climate
+  data & `climate.csv`** toggle in the Grow Journal Export drawer.
+
+### 32. Save AI Grow Check Results to the Journal
+
+- **Status:** `Implemented` (`Unreleased`, Slice 7.4, Stages 1–3)
+- **Effort:** `S`–`M`
+- **Summary:** Added the `ai_check` journal category (`JOURNAL_CATEGORIES`,
+  `mdi:creation` icon, purple accent, category filter chip), extended
+  `RunJournalEntry` (`STORAGE_MINOR_VERSION = 22`) with optional `body` (up to
+  `8000` chars) and hashable `AiJournalMetadata` provenance (`source: "ai"`,
+  `ai_task_entity`, `language`, `focus`, `included_sections`,
+  `camera_attached`, `user_photos_attached`, `turn_count`), enforced a
+  `20`-entry per-run cap on `ai_check` entries, and excluded `ai_check` entries
+  from `AI_SECTION_JOURNAL` by default to prevent AI feedback loops. Added the
+  authenticated `kraut_control/save_ai_check_to_journal` WebSocket supporting
+  single-answer or full-thread saves, dark-period-guarded fresh tent-camera
+  snapshots (Invariant #4), and explicit opt-in (default OFF) persistence of
+  resized user-uploaded photos (`exclude_from_timelapse = true`). Upgraded
+  `custom:kraut-control-journal-card` to render **AI-generated** badges,
+  expandable XSS-safe Markdown (`frontend/src/markdown.ts`), collapsed
+  provenance `<details>`, and body search, surfaced a *"Last saved analysis"*
+  banner with Journal shortcut in the Field Guide AI tab, and updated
+  `grow-report.v1.schema.json` and Markdown exports (`[AI-generated]`).
+
+### 33. AI Grow Check as a Conversation (Echoed Question + Follow-Ups)
+
+- **Status:** `Implemented` (`Unreleased`, Slice 7.4, Stages 1–3)
+- **Effort:** `M`
+- **Summary:** Extended `kraut_control.analyze_growbox` and the Field Guide AI
+  tab with stateless multi-turn conversations strictly over
+  `ai_task.generate_data` (preserving `ADR-8` read-only AI without HA
+  `conversation.process`): echoed user question / **General check** bubbles
+  with metadata chips (`focus`, `generated_at`, `language`, `turn_number`,
+  `max_turns`), follow-up thread composer (Enter to send, Cancel while busy,
+  **New chat**, per-bubble Copy, 4 static bilingual quick-follow-up chips,
+  visible `Turn N of 6` budget, cloud-privacy notice, `360px`-safe layout),
+  validated `history` replay (max `6` turns, strict `user|assistant` role
+  whitelist, per-message and total char caps, untrusted XML wrapper tag
+  sanitization), frozen turn-1 telemetry (`context_markdown` / `frozen_context`)
+  with an optional **Refresh live data** toggle, turn-1-only default camera
+  attachments (dark-period-guarded when re-requested), per-growbox concurrency
+  & `2 s` cooldown rate-limiting, and in-memory-only thread state unless
+  explicitly saved via `#32`.
+
+### 29. Harvest Readiness Assistant (Trichomes, Flower-Day Window, Harvest Slot)
+
+- **Status:** `Implemented` (`Unreleased`, Slice 7.5, Stages 0–2)
+- **Effort:** `S`–`M`
+- **Summary:** Shipped a strictly advisory harvest-readiness workflow (zero
+  light control, zero automatic phase switches, strict Invariant #4 dark-period
+  protection). Stage 0 added the *"Harvesting right before lights-on"*
+  (`Plausible, unproven`) myth-check to Field Guide Ch. 09 and the practical
+  dark-period external headlamp note to Ch. 08 (EN + DE). Stage 1 added pure
+  clock-free `engine/harvest.py` (genetics-level Photoperiod `56–70` flower-day
+  and Autoflower `65–85` total-day windows, optional `expected_harvest_day`
+  override, structured `TrichomeReading` + linear maturity trend, and Lung Room
+  `60/60` drying-readiness assessment), bumped `STORAGE_MINOR_VERSION` to `23`
+  with `trichome_check` journal category + structured split validation, exposed
+  additive `expected_harvest_day` and `trichome_reading` in `grow-report.v1`
+  JSON & Markdown exports, and rendered the flowering-stage **Harvest
+  Readiness** section in `custom:kraut-control-run-card` alongside 3-segment
+  trichome readouts and composer/edit inputs in
+  `custom:kraut-control-journal-card`. Stage 2 added opt-in
+  `harvest_slot_preference` (`any_time` default vs. `end_of_dark_period`) +
+  `harvest_ready_marked`, DST-safe `2 h` pre-lights-on advisory slot hints, and
+  the disabled-by-default diagnostic `harvest_slot_open` binary sensor,
+  trigger, and condition with strict one-shot latching per activation.

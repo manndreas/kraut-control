@@ -20,7 +20,9 @@ import {
   categoryIcon,
   type ExportScope,
   type LightboxMedia,
+  MAX_JOURNAL_SNAPSHOT_PATHS,
   type PhotoAttachMode,
+  parseOptionalTrichomeDraft,
   type RunMetadataDraft,
   runDisplayLabel,
 } from "./formatters.ts";
@@ -157,6 +159,40 @@ export function renderEditRunPanel(props: EditRunPanelProps): TemplateResult | t
               props.onUpdateField("dryYieldGrams", (ev.target as HTMLInputElement).value)}
           />
         </div>
+        <div class="jr-field">
+          <label class="kc-field-label" for="jr-meta-harvest-day">${L.expected_harvest_day_label}</label>
+          <input
+            id="jr-meta-harvest-day"
+            class="kc-input"
+            type="number"
+            min="21"
+            max="240"
+            step="1"
+            .value=${d.expectedHarvestDay}
+            @input=${(ev: Event) =>
+              props.onUpdateField("expectedHarvestDay", (ev.target as HTMLInputElement).value)}
+          />
+        </div>
+        <div class="jr-field">
+          <label class="kc-field-label" for="jr-meta-harvest-slot">${L.harvest_slot_label}</label>
+          <select
+            id="jr-meta-harvest-slot"
+            class="kc-select jr-full-select"
+            .value=${d.harvestSlotPreference}
+            @change=${(ev: Event) =>
+              props.onUpdateField("harvestSlotPreference", (ev.target as HTMLSelectElement).value)}
+          >
+            <option value="any_time" ?selected=${d.harvestSlotPreference !== "end_of_dark_period"}>
+              ${L.harvest_slot_any_time}
+            </option>
+            <option
+              value="end_of_dark_period"
+              ?selected=${d.harvestSlotPreference === "end_of_dark_period"}
+            >
+              ${L.harvest_slot_end_of_dark}
+            </option>
+          </select>
+        </div>
       </div>
 
       <div class="jr-composer-foot">
@@ -195,16 +231,26 @@ export interface ComposerProps {
   category: string;
   noteText: string;
   noteTimestamp: string;
+  trichomeClear: string;
+  trichomeCloudy: string;
+  trichomeAmber: string;
   backdateOpen: boolean;
   photoMode: PhotoAttachMode;
+  selectedSnapshotPaths: readonly string[];
+  photoPickerOpen: boolean;
+  mediaUrls: Record<string, string>;
   submitting: boolean;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
   onClose: () => void;
   onCategoryChange: (catId: string) => void;
   onNoteTextChange: (text: string) => void;
+  onTrichomeChange: (field: "clear" | "cloudy" | "amber", value: string) => void;
   onToggleBackdate: () => void;
   onNoteTimestampChange: (ts: string) => void;
   onPhotoModeToggle: (mode: "capture" | "latest") => void;
+  onTogglePhotoPicker: () => void;
+  onToggleSnapshotPath: (filePath: string) => void;
+  onRemoveSnapshotPath: (filePath: string) => void;
   onSubmit: (ev: Event) => void;
 }
 
@@ -213,6 +259,10 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
   const { payload, run } = props;
   const L = props.labels;
   const categories = payload.categories || [];
+  const snapshots = payload.snapshots || [];
+  const snapByPath = new Map(snapshots.map((s) => [s.file_path, s]));
+  const selectedSet = new Set(props.selectedSnapshotPaths);
+  const maxReached = props.selectedSnapshotPaths.length >= MAX_JOURNAL_SNAPSHOT_PATHS;
   // Archived runs and backdated notes cannot attach live/latest photos (which reflect "now",
   // not the historical timestamp), so suppress camera capture and dark-guard UI for them.
   const isArchived = run.status === "completed";
@@ -221,7 +271,12 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
   const canCapture = !isBackdated && Boolean(payload.can_capture_snapshot_now);
   const hasCamera = !isBackdated && Boolean(payload.has_camera);
   const hasLatest = !isBackdated && Boolean(payload.has_latest_snapshot);
-  const submitDisabled = props.submitting || !props.noteText.trim() || !props.entityId;
+  const showTrichomeInputs = props.category === "trichome_check";
+  const triState = showTrichomeInputs
+    ? parseOptionalTrichomeDraft(props.trichomeClear, props.trichomeCloudy, props.trichomeAmber)
+    : { provided: false, valid: true, sum: 0, clear: 0, cloudy: 0, amber: 0 };
+  const submitDisabled =
+    props.submitting || !props.noteText.trim() || !props.entityId || !triState.valid;
 
   return html`
     <form class="jr-panel jr-composer" @submit=${props.onSubmit}>
@@ -273,6 +328,67 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
       ></textarea>
 
       ${
+        showTrichomeInputs
+          ? html`
+            <div class="jr-trichome-box" data-composer-trichomes="true">
+              <div class="jr-trichome-grid">
+                <div class="jr-field">
+                  <label class="kc-field-label" for="jr-tri-clear">${L.trichome_clear} (%)</label>
+                  <input
+                    id="jr-tri-clear"
+                    class="kc-input kc-tabular"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="1"
+                    data-composer-tri="clear"
+                    .value=${props.trichomeClear}
+                    @input=${(ev: Event) =>
+                      props.onTrichomeChange("clear", (ev.target as HTMLInputElement).value)}
+                  />
+                </div>
+                <div class="jr-field">
+                  <label class="kc-field-label" for="jr-tri-cloudy">${L.trichome_cloudy} (%)</label>
+                  <input
+                    id="jr-tri-cloudy"
+                    class="kc-input kc-tabular"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="1"
+                    data-composer-tri="cloudy"
+                    .value=${props.trichomeCloudy}
+                    @input=${(ev: Event) =>
+                      props.onTrichomeChange("cloudy", (ev.target as HTMLInputElement).value)}
+                  />
+                </div>
+                <div class="jr-field">
+                  <label class="kc-field-label" for="jr-tri-amber">${L.trichome_amber} (%)</label>
+                  <input
+                    id="jr-tri-amber"
+                    class="kc-input kc-tabular"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="1"
+                    data-composer-tri="amber"
+                    .value=${props.trichomeAmber}
+                    @input=${(ev: Event) =>
+                      props.onTrichomeChange("amber", (ev.target as HTMLInputElement).value)}
+                  />
+                </div>
+              </div>
+              ${
+                triState.provided && !triState.valid
+                  ? html`<span class="jr-trichome-err" data-composer-tri-err="true">${L.trichome_sum_hint}</span>`
+                  : html`<span class="jr-field-hint kc-tabular">${L.trichome_sum_label.replace("{sum}", String(triState.sum))}</span>`
+              }
+            </div>
+          `
+          : nothing
+      }
+
+      ${
         showBackdateInput
           ? html`
             <div class="jr-field jr-backdate-box">
@@ -316,8 +432,118 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
           : nothing
       }
 
+      ${
+        props.selectedSnapshotPaths.length > 0
+          ? html`
+            <div class="jr-picked-strip" data-picked-photos="true">
+              ${props.selectedSnapshotPaths.map((fp) => {
+                const snap = snapByPath.get(fp);
+                const thumbUrl = snap?.image_url ? props.mediaUrls[snap.image_url] : null;
+                const label = snap
+                  ? `${L.day_prefix} ${snap.run_day}${snap.camera_label ? ` · ${snap.camera_label}` : ""}`
+                  : fp.split("/").pop() || fp;
+                return html`
+                  <span class="jr-picked-chip" data-picked-path=${fp}>
+                    ${
+                      thumbUrl
+                        ? html`<img class="jr-picked-thumb" src=${thumbUrl} alt=${label} />`
+                        : html`<ha-icon icon="mdi:image-outline" aria-hidden="true"></ha-icon>`
+                    }
+                    <span class="jr-picked-label">${label}</span>
+                    <button
+                      type="button"
+                      class="jr-picked-remove"
+                      data-remove-picked-photo=${fp}
+                      aria-label=${L.remove_photo_link}
+                      @click=${() => props.onRemoveSnapshotPath(fp)}
+                    >
+                      <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+                    </button>
+                  </span>
+                `;
+              })}
+            </div>
+          `
+          : nothing
+      }
+
+      ${
+        props.photoPickerOpen && snapshots.length > 0
+          ? html`
+            <div class="jr-photo-picker" data-photo-picker="true">
+              <div class="jr-photo-picker-hint">
+                ${
+                  maxReached
+                    ? L.photo_picker_max_reached.replace(
+                        "{max}",
+                        String(MAX_JOURNAL_SNAPSHOT_PATHS),
+                      )
+                    : L.photo_picker_hint.replace("{max}", String(MAX_JOURNAL_SNAPSHOT_PATHS))
+                }
+              </div>
+              <div class="jr-photo-picker-grid">
+                ${[...snapshots].reverse().map((snap) => {
+                  const isSel = selectedSet.has(snap.file_path);
+                  const thumb = snap.image_url ? props.mediaUrls[snap.image_url] : null;
+                  const lbl = `${L.day_prefix} ${snap.run_day}${snap.camera_label ? ` · ${snap.camera_label}` : ""}`;
+                  return html`
+                    <button
+                      type="button"
+                      class="jr-picker-tile ${isSel ? "is-selected" : ""}"
+                      data-pick-snapshot=${snap.file_path}
+                      data-media-path=${snap.image_url || nothing}
+                      aria-pressed=${isSel ? "true" : "false"}
+                      ?disabled=${!isSel && maxReached}
+                      @click=${() => props.onToggleSnapshotPath(snap.file_path)}
+                    >
+                      <span class="jr-picker-media">
+                        ${
+                          thumb
+                            ? html`<img src=${thumb} alt=${lbl} />`
+                            : html`<ha-icon icon="mdi:camera-outline" aria-hidden="true"></ha-icon>`
+                        }
+                        ${
+                          isSel
+                            ? html`<span class="jr-picker-check" aria-hidden="true">
+                              <ha-icon icon="mdi:check"></ha-icon>
+                            </span>`
+                            : nothing
+                        }
+                      </span>
+                      <span class="jr-picker-caption kc-tabular">${lbl}</span>
+                    </button>
+                  `;
+                })}
+              </div>
+            </div>
+          `
+          : nothing
+      }
+
       <div class="jr-composer-foot">
         <div class="jr-photo-opts">
+          ${
+            snapshots.length > 0
+              ? html`
+                <button
+                  type="button"
+                  class="kc-btn-secondary ${props.photoPickerOpen || props.selectedSnapshotPaths.length > 0 ? "is-active" : ""}"
+                  data-toggle-photo-picker="true"
+                  aria-expanded=${props.photoPickerOpen ? "true" : "false"}
+                  @click=${props.onTogglePhotoPicker}
+                >
+                  <ha-icon icon="mdi:image-multiple-outline" aria-hidden="true"></ha-icon>
+                  <span>
+                    ${
+                      props.selectedSnapshotPaths.length > 0
+                        ? `${L.pick_photos_btn} (${props.selectedSnapshotPaths.length}/${MAX_JOURNAL_SNAPSHOT_PATHS})`
+                        : L.pick_photos_btn
+                    }
+                  </span>
+                </button>
+              `
+              : nothing
+          }
           ${
             !isArchived && !showBackdateInput
               ? html`
@@ -406,6 +632,7 @@ export interface ExportPanelProps {
   open: boolean;
   runsCount: number;
   exportScope: ExportScope;
+  includeHourly: boolean;
   exportDisabled: boolean;
   zipAvailable: boolean;
   zipContentsText?: string;
@@ -414,6 +641,7 @@ export interface ExportPanelProps {
   labels: Readonly<Record<JournalCardI18nKey, string>>;
   onClose: () => void;
   onScopeChange: (scope: ExportScope) => void;
+  onIncludeHourlyChange: (includeHourly: boolean) => void;
   onDownload: (format: ReportFormat | "zip") => void;
 }
 
@@ -437,6 +665,18 @@ export function renderExportPanel(props: ExportPanelProps): TemplateResult | typ
           <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
         </button>
       </div>
+
+      <label class="jr-export-toggle">
+        <input
+          type="checkbox"
+          data-export-hourly="true"
+          .checked=${props.includeHourly}
+          ?disabled=${props.downloading}
+          @change=${(ev: Event) =>
+            props.onIncludeHourlyChange((ev.target as HTMLInputElement).checked)}
+        />
+        <span>${L.export_hourly_toggle}</span>
+      </label>
 
       <div class="jr-export-row">
         ${
@@ -544,9 +784,16 @@ export interface LightboxProps {
   snapshots: JournalSnapshotItem[];
   mediaUrls: Record<string, string>;
   confirmDelete: boolean;
+  captionDraft: string;
+  updatingSnapshot: boolean;
   submitting: boolean;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
   onClose: () => void;
+  onToggleStar: (filePath: string, nextStarred: boolean) => void;
+  onToggleExcludeTimelapse: (filePath: string, nextExcluded: boolean) => void;
+  onCaptionInput: (value: string) => void;
+  onSaveCaption: (filePath: string) => void;
+  onAddNoteForPhoto: (filePath: string, capturedAt?: string | null) => void;
   onToggleConfirmDelete: () => void;
   onCancelDelete: () => void;
   onConfirmDelete: (filePath: string) => void;
@@ -559,7 +806,15 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
   if (!lb) return nothing;
   const L = props.labels;
   const canNav = lb.snapshotIndex != null && props.snapshots.length > 1;
-  const canDelete = Boolean(lb.filePath);
+  const fp = lb.filePath;
+  const canEditSnapshot = Boolean(fp);
+  const activeSnap = fp ? props.snapshots.find((s) => s.file_path === fp) : undefined;
+  const isStarred = Boolean(activeSnap?.starred);
+  const isExcluded = Boolean(activeSnap?.exclude_from_timelapse);
+  const savedCaption = activeSnap?.note || "";
+  const captionChanged = props.captionDraft.trim() !== savedCaption.trim();
+  const cameraLabel = activeSnap?.camera_label || lb.cameraLabel || null;
+  const busy = props.submitting || props.updatingSnapshot;
 
   return html`
     <div
@@ -573,23 +828,71 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
     >
       <div class="jr-lightbox-dialog">
         <div class="jr-lightbox-head">
-          <div>
-            <div class="jr-lightbox-title" id="jr-lb-title">${lb.title}</div>
+          <div class="jr-lightbox-title-wrap">
+            <div class="jr-lightbox-title" id="jr-lb-title">
+              <span>${lb.title}</span>
+              ${
+                cameraLabel
+                  ? html`<span class="jr-cam-pill" data-lightbox-camera="true">${cameraLabel}</span>`
+                  : nothing
+              }
+            </div>
             ${lb.subtitle ? html`<div class="jr-lightbox-sub">${lb.subtitle}</div>` : nothing}
           </div>
           <div class="jr-lightbox-head-actions">
             ${
-              canDelete
+              canEditSnapshot && fp
                 ? html`
                   <button
                     type="button"
-                    class="kc-btn-secondary is-danger"
+                    class="kc-icon-btn jr-lb-icon-btn ${isStarred ? "is-starred" : ""}"
+                    data-lightbox-star="true"
+                    aria-pressed=${isStarred ? "true" : "false"}
+                    aria-label=${isStarred ? L.unstar_photo : L.star_photo}
+                    title=${isStarred ? L.unstar_photo : L.star_photo}
+                    ?disabled=${busy}
+                    @click=${() => props.onToggleStar(fp, !isStarred)}
+                  >
+                    <ha-icon
+                      icon=${isStarred ? "mdi:star" : "mdi:star-outline"}
+                      aria-hidden="true"
+                    ></ha-icon>
+                  </button>
+                  <button
+                    type="button"
+                    class="kc-icon-btn jr-lb-icon-btn ${isExcluded ? "is-active" : ""}"
+                    data-lightbox-exclude="true"
+                    aria-pressed=${isExcluded ? "true" : "false"}
+                    aria-label=${isExcluded ? L.include_timelapse : L.exclude_timelapse}
+                    title=${isExcluded ? L.include_timelapse : L.exclude_timelapse}
+                    ?disabled=${busy}
+                    @click=${() => props.onToggleExcludeTimelapse(fp, !isExcluded)}
+                  >
+                    <ha-icon
+                      icon=${isExcluded ? "mdi:movie-off-outline" : "mdi:movie-open-outline"}
+                      aria-hidden="true"
+                    ></ha-icon>
+                  </button>
+                  <button
+                    type="button"
+                    class="kc-btn-secondary jr-lb-note-btn"
+                    data-lightbox-add-note="true"
+                    ?disabled=${busy}
+                    @click=${() => props.onAddNoteForPhoto(fp, activeSnap?.captured_at || lb.capturedAt)}
+                  >
+                    <ha-icon icon="mdi:notebook-plus-outline" aria-hidden="true"></ha-icon>
+                    <span>${L.add_note_for_photo}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="kc-icon-btn jr-lb-icon-btn is-danger"
                     data-lightbox-delete="true"
                     aria-label=${L.delete_snapshot_btn}
+                    title=${L.delete_snapshot_btn}
+                    ?disabled=${busy}
                     @click=${props.onToggleConfirmDelete}
                   >
                     <ha-icon icon="mdi:trash-can-outline" aria-hidden="true"></ha-icon>
-                    ${L.delete_snapshot_btn}
                   </button>
                 `
                 : nothing
@@ -607,7 +910,7 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
         </div>
 
         ${
-          canDelete && props.confirmDelete
+          canEditSnapshot && props.confirmDelete
             ? html`
               <div class="jr-lightbox-confirm">
                 <div
@@ -632,7 +935,7 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
                       data-confirm-lightbox-yes="true"
                       ?disabled=${props.submitting}
                       @click=${() => {
-                        if (lb.filePath) props.onConfirmDelete(lb.filePath);
+                        if (fp) props.onConfirmDelete(fp);
                       }}
                     >
                       ${L.confirm_yes}
@@ -657,6 +960,42 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
               </div>`
           }
         </div>
+        ${
+          canEditSnapshot && fp
+            ? html`
+              <form
+                class="jr-lightbox-caption-bar"
+                data-lightbox-caption-form="true"
+                @submit=${(ev: Event) => {
+                  ev.preventDefault();
+                  if (captionChanged && !busy) props.onSaveCaption(fp);
+                }}
+              >
+                <input
+                  type="text"
+                  class="kc-input jr-lb-caption-input"
+                  maxlength="500"
+                  data-lightbox-note-input="true"
+                  aria-label=${L.photo_caption_label}
+                  placeholder=${L.photo_caption_placeholder}
+                  .value=${props.captionDraft}
+                  ?disabled=${busy}
+                  @input=${(ev: Event) =>
+                    props.onCaptionInput((ev.target as HTMLInputElement).value)}
+                />
+                <button
+                  type="submit"
+                  class="kc-btn-tonal"
+                  data-lightbox-save-note="true"
+                  ?disabled=${busy || !captionChanged}
+                >
+                  <ha-icon icon="mdi:check" aria-hidden="true"></ha-icon>
+                  <span>${L.save_caption_btn}</span>
+                </button>
+              </form>
+            `
+            : nothing
+        }
         ${
           canNav
             ? html`

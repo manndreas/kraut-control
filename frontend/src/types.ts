@@ -3,6 +3,8 @@
  * strategies, and Home Assistant WebSocket payloads.
  */
 
+import type { LastAiCheckInfo } from "./generated/ws_types.ts";
+
 export interface HassEntityState {
   state: string;
   attributes?: Record<string, unknown>;
@@ -68,6 +70,11 @@ export type {
   ActuatorOverviewSensor,
   ActuatorScope,
   AiUploadPhotoPayload,
+  CameraCaptureBlockReason,
+  CameraCardCameraItem,
+  CameraCardSnapshotItem,
+  CameraOverviewPayload,
+  CameraViewMode,
   ClimateProbeInfo,
   ClimateProbeMetric,
   ClimateStratificationInfo,
@@ -87,9 +94,13 @@ export type {
   CuringOverviewPayload,
   DeviationLocaleItem,
   DeviationRecord,
+  DryingReadinessStatus,
   FieldGuideConfig,
   FieldGuideTabKey,
   GrowboxOverviewPayload,
+  HarvestReferenceBasis,
+  HarvestSlotPreference,
+  HarvestWindowStatus,
   IrrigationMetricReading,
   IrrigationMetricStatus,
   IrrigationOverviewPayload,
@@ -98,6 +109,8 @@ export type {
   IrrigationVwcStatus,
   IrrigationZoneEntities,
   IrrigationZonePayload,
+  JournalAiMetadata,
+  JournalCameraMeta,
   JournalCategoryMeta,
   JournalPayload,
   JournalPhaseSegment,
@@ -106,6 +119,8 @@ export type {
   JournalSnapshotItem,
   JournalTimelineItem,
   JournalTimelineKind,
+  JournalTrichomeReading,
+  LastAiCheckInfo,
   LightCycleMode,
   LightCyclePayload,
   LightsOnShiftDirection,
@@ -134,6 +149,8 @@ export type {
   RunCarbonFilterPayload,
   RunCarbonFilterStatus,
   RunEnergyPayload,
+  RunHarvestReadinessPayload,
+  RunLatestTrichomeReading,
   RunLimitingFactor,
   RunOverviewEntities,
   RunOverviewPayload,
@@ -141,6 +158,7 @@ export type {
   RunPhasePlanPayload,
   RunPhasePlanStatus,
   RunStabilityLevel,
+  SaveAiCheckJournalPayload,
   SensorPlacementKind,
   SettingsCatalogPayload,
   SettingsControlDomain,
@@ -170,6 +188,7 @@ export type {
   TentTargets,
   TentZoneEntityRef,
   TransitionAction,
+  TrichomeStage,
 } from "./generated/ws_types.ts";
 
 export type CalculatorKey = "dli" | "vpd" | "night" | "ec";
@@ -179,9 +198,11 @@ export type GeneticsMode = "photoperiod" | "autoflower";
 export type PhaseChartMetric = "vpd" | "temp" | "rh" | "dli";
 export type DliCalcMode = "ppfd_to_dli" | "dli_to_ppfd";
 export type ReportFormat = "markdown" | "json";
+export type StatisticsResolution = "day" | "hour";
 export type ReportRunSelection = "current" | "latest" | "all";
 export type ClimateChartMetric = "vpd" | "temp" | "rh";
 export type ClimateChartRange = "6h" | "24h" | "7d";
+export type AiCameraScope = "primary" | "all";
 
 export interface ClimateTimeInterval {
   startMs: number;
@@ -275,9 +296,14 @@ export interface FieldGuideUiStrings {
   ai_copied?: string;
   ai_clear_result?: string;
   ai_cam_yes: string;
+  ai_cam_yes_multi?: string;
   ai_cam_dark: string;
   ai_cam_no: string;
   ai_cam_disabled?: string;
+  ai_cam_unavailable?: string;
+  ai_camera_scope_label?: string;
+  ai_camera_scope_primary?: string;
+  ai_camera_scope_all?: string;
   ai_photo_badge?: string;
   ai_prompts?: Record<string, string>;
   ai_sources_btn?: string;
@@ -290,6 +316,42 @@ export interface FieldGuideUiStrings {
   ai_photo_ephemeral?: string;
   ai_photo_remove?: string;
   ai_photo_error?: string;
+  ai_user_label?: string;
+  ai_general_check_label?: string;
+  ai_assistant_label?: string;
+  ai_generated_badge?: string;
+  ai_sections_count?: string;
+  ai_turn_budget?: string;
+  ai_turn_limit_reached?: string;
+  ai_new_chat_btn?: string;
+  ai_cancel_btn?: string;
+  ai_followup_placeholder?: string;
+  ai_followup_send_btn?: string;
+  ai_followup_label?: string;
+  ai_followups?: Record<string, string>;
+  ai_refresh_context_label?: string;
+  ai_refresh_context_hint?: string;
+  ai_context_refreshed_chip?: string;
+  ai_context_frozen_chip?: string;
+  ai_cloud_privacy_note?: string;
+  ai_save_btn?: string;
+  ai_save_single_btn?: string;
+  ai_save_panel_title?: string;
+  ai_save_scope_latest?: string;
+  ai_save_scope_thread?: string;
+  ai_save_title_label?: string;
+  ai_save_title_placeholder?: string;
+  ai_save_cam_label?: string;
+  ai_save_cam_dark_hint?: string;
+  ai_save_uploads_label?: string;
+  ai_save_uploads_hint?: string;
+  ai_save_confirm_btn?: string;
+  ai_saving?: string;
+  ai_saved_ok?: string;
+  ai_saved_open_journal?: string;
+  ai_save_error?: string;
+  ai_last_saved_today?: string;
+  ai_last_saved_days?: string;
   calc_reset_live?: string;
   calc_live_synced?: string;
   calc_sim_active?: string;
@@ -519,12 +581,41 @@ export interface LiveEntryChartPoint {
 }
 
 export interface AiAnalysisResult {
+  growbox?: string;
+  ai_task_entity?: string;
+  language?: string;
+  focus?: string;
+  generated_at?: string;
+  turn_number?: number;
+  max_turns?: number;
+  context_refreshed?: boolean;
+  context_markdown?: string;
   camera_attached?: boolean;
+  camera_count_attached?: number;
+  camera_scope?: AiCameraScope;
   camera_skipped_reason?: string;
   user_photos_attached?: number;
   included_sections?: string[];
   analysis?: string;
 }
+
+export interface AiChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  timestamp: string;
+  isGeneralCheck?: boolean;
+  includedSections?: string[];
+  cameraAttached?: boolean;
+  cameraCountAttached?: number;
+  cameraSkippedReason?: string;
+  userPhotosAttached?: number;
+  aiTaskEntity?: string;
+  language?: string;
+  contextRefreshed?: boolean;
+}
+
+export type AiSaveMode = "latest" | "thread";
 
 export interface AiPhotoDraft {
   id: string;
@@ -536,11 +627,28 @@ export interface AiPhotoDraft {
 
 export interface TentAiState {
   focus: string;
+  followupText: string;
   busy: boolean;
   result: AiAnalysisResult | null;
+  messages: AiChatMessage[];
+  frozenContext: string | null;
+  refreshContext: boolean;
+  turnCount: number;
+  maxTurns: number;
   error: string | null;
   selectedSections: string[] | null;
+  cameraScope: AiCameraScope;
   photos: AiPhotoDraft[];
+  lastRunPhotos: AiPhotoDraft[];
+  saveOpen: boolean;
+  saveMode: AiSaveMode;
+  saveTargetMessageId: string | null;
+  saveTitle: string;
+  saveCameraPhoto: boolean;
+  saveUploadedPhotos: boolean;
+  saving: boolean;
+  saveError: string | null;
+  savedEntry: LastAiCheckInfo | null;
 }
 
 export interface ReportDownloadUiState {

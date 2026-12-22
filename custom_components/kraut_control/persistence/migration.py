@@ -10,6 +10,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 
+from ..cameras import normalize_tent_cameras
 from ..const import (
     CONF_AUTO_EXPORT_FORMAT,
     CONF_CARBON_FILTER_INSTALLED,
@@ -23,6 +24,8 @@ from ..const import (
     CONF_OUTDOOR_HUMIDITY_SENSOR,
     CONF_PHASE_DAY,
     CONF_TEMP_SENSORS,
+    CONF_TENT_CAMERA,
+    CONF_TENT_CAMERAS,
     CONFIG_ENTRY_MINOR_VERSION,
     CONFIG_ENTRY_VERSION,
     DEFAULT_AUTO_EXPORT_FORMAT,
@@ -121,6 +124,18 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry[Any]) -> b
         options = dict(entry.options)
         for legacy_key in _LEGACY_CAMERA_OPTION_KEYS:
             options.pop(legacy_key, None)
+        # Migrate legacy single tent_camera -> ordered tent_cameras list (v8, #24)
+        # while mirroring primary into tent_camera for backward compatibility.
+        migrated_cameras = normalize_tent_cameras(
+            options.get(CONF_TENT_CAMERAS),
+            fallback_camera=options.get(CONF_TENT_CAMERA),
+        )
+        if migrated_cameras:
+            options[CONF_TENT_CAMERAS] = migrated_cameras
+            options[CONF_TENT_CAMERA] = migrated_cameras[0]["entity_id"]
+        else:
+            options.pop(CONF_TENT_CAMERAS, None)
+            options.pop(CONF_TENT_CAMERA, None)
         raw_fmt = options.get(CONF_AUTO_EXPORT_FORMAT)
         if raw_fmt is not None and str(raw_fmt) not in EXPORT_FORMATS:
             options[CONF_AUTO_EXPORT_FORMAT] = DEFAULT_AUTO_EXPORT_FORMAT

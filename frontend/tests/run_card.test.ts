@@ -2,6 +2,15 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import {
+  dryingReadinessLabelKey,
+  formatDryingDetail,
+  formatSlotWindowLocal,
+  harvestWindowLabelKey,
+  harvestWindowTone,
+  parseTrichomeSplit,
+  trichomeStageLabelKey,
+} from "../src/cards/run/helpers.ts";
+import {
   akfDisplayPercent,
   akfStatusLabelKey,
   akfTone,
@@ -1077,6 +1086,204 @@ test("run-card renders phase-aware forecast range, method tooltip, and role ener
     assert.ok((roleBlock.textContent || "").includes("75%"));
     assert.equal(roleBlock.querySelectorAll(".run-role-seg").length, 3);
     assert.ok(roleBlock.querySelector('[data-energy-role="exhaust_fan"]'));
+  } finally {
+    card.remove();
+  }
+});
+
+test("run-card harvest readiness helpers and interactive assistant (#29)", async () => {
+  // Pure helper unit assertions across all enum variants
+  assert.equal(harvestWindowTone("early"), "muted");
+  assert.equal(harvestWindowTone("in_window"), "ok");
+  assert.equal(harvestWindowTone("past_window"), "warn");
+  assert.equal(harvestWindowLabelKey("early"), "harvest_status_early");
+  assert.equal(harvestWindowLabelKey("in_window"), "harvest_status_in_window");
+  assert.equal(harvestWindowLabelKey("past_window"), "harvest_status_past_window");
+
+  assert.equal(trichomeStageLabelKey("none"), "trichome_stage_none");
+  assert.equal(trichomeStageLabelKey("immature"), "trichome_stage_immature");
+  assert.equal(trichomeStageLabelKey("approaching"), "trichome_stage_approaching");
+  assert.equal(trichomeStageLabelKey("peak_window"), "trichome_stage_peak_window");
+  assert.equal(trichomeStageLabelKey("late_amber"), "trichome_stage_late_amber");
+
+  assert.equal(dryingReadinessLabelKey("ready"), "harvest_check_drying_ready");
+  assert.equal(dryingReadinessLabelKey("warm"), "harvest_check_drying_warm");
+  assert.equal(dryingReadinessLabelKey("humid"), "harvest_check_drying_humid");
+  assert.equal(dryingReadinessLabelKey("dry"), "harvest_check_drying_dry");
+  assert.equal(dryingReadinessLabelKey("cold"), "harvest_check_drying_cold");
+  assert.equal(dryingReadinessLabelKey("unavailable"), "harvest_check_drying_unavailable");
+  assert.equal(dryingReadinessLabelKey("no_lung_room"), "harvest_check_drying_no_room");
+
+  assert.equal(formatDryingDetail(19.2, 57, "en"), "19.2 °C · 57%");
+  assert.equal(formatDryingDetail(null, null, "de"), "");
+  assert.equal(formatSlotWindowLocal(null, null, "en"), "");
+  assert.equal(formatSlotWindowLocal("bad", "bad", "en"), "");
+  assert.ok(
+    formatSlotWindowLocal("2026-06-16T04:00:00Z", "2026-06-16T06:00:00Z", "en").includes("–"),
+  );
+
+  assert.deepEqual(parseTrichomeSplit("10", "75", "15"), {
+    clear: 10,
+    cloudy: 75,
+    amber: 15,
+    sum: 100,
+    valid: true,
+  });
+  assert.equal(parseTrichomeSplit("10", "75", "20").valid, false);
+  assert.equal(parseTrichomeSplit("", "50", "50").valid, false);
+  assert.equal(parseTrichomeSplit("10.5", "75", "15").valid, false);
+
+  const serviceCalls: Array<{ service: string; data?: Record<string, unknown> }> = [];
+  let shouldFail = false;
+
+  const payload = makePayload({
+    harvest_readiness: {
+      reference_basis: "flower_day",
+      current_day: 61,
+      window_start_day: 58,
+      window_end_day: 68,
+      expected_harvest_day: 63,
+      window_status: "in_window",
+      progress_pct: 96.8,
+      trichome_count: 2,
+      latest_trichomes: {
+        clear_pct: 10,
+        cloudy_pct: 75,
+        amber_pct: 15,
+        timestamp_utc: "2026-06-15T10:00:00Z",
+        run_day: 84,
+      },
+      trichome_stage: "peak_window",
+      estimated_days_to_target: 0,
+      harvest_slot_preference: "end_of_dark_period",
+      harvest_ready_marked: true,
+      slot_available: true,
+      slot_open_now: true,
+      slot_start_utc: "2026-06-16T04:00:00Z",
+      slot_end_utc: "2026-06-16T06:00:00Z",
+      drying_readiness_status: "ready",
+      drying_room_temp_c: 19.0,
+      drying_room_rh_pct: 57.0,
+      harvest_slot_entity_id: "binary_sensor.flower_tent_1_harvest_slot_open",
+    },
+  });
+
+  const card = new KrautControlRunCard();
+  card.setConfig({ growbox: "Flower Tent 1" });
+  document.body.appendChild(card);
+
+  try {
+    card.hass = {
+      language: "en",
+      states: { "binary_sensor.flower_tent_1_harvest_slot_open": { state: "on" } },
+      callWS: async <T>() => payload as unknown as T,
+      callService: async (_domain, service, data) => {
+        if (shouldFail) throw new Error("backend rejected");
+        serviceCalls.push({ service, data });
+      },
+    };
+    await settle(card);
+
+    const root = card.shadowRoot!;
+    assert.equal(card.getCardSize(), 8);
+    assert.ok(root.querySelector('[data-harvest-readiness="true"]'));
+    assert.equal(
+      root
+        .querySelector("[data-harvest-window-status]")
+        ?.getAttribute("data-harvest-window-status"),
+      "in_window",
+    );
+    assert.ok(root.querySelector('[data-harvest-slot-hint="open"]'));
+    assert.ok((root.textContent || "").includes("10% clear · 75% cloudy · 15% amber"));
+    assert.ok((root.textContent || "").includes("Inside peak window"));
+
+    // Edit & clear expected_harvest_day
+    root.querySelector<HTMLButtonElement>('[data-harvest-target-toggle="true"]')!.click();
+    await settle(card);
+    const targetInput = root.querySelector<HTMLInputElement>('[data-harvest-target-input="true"]')!;
+    targetInput.value = "66";
+    targetInput.dispatchEvent(new Event("input"));
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-harvest-target-save="true"]')!.click();
+    await settle(card);
+    assert.deepEqual(serviceCalls.at(-1), {
+      service: "update_run_metadata",
+      data: { expected_harvest_day: 66 },
+    });
+
+    root.querySelector<HTMLButtonElement>('[data-harvest-target-toggle="true"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-harvest-target-clear="true"]')!.click();
+    await settle(card);
+    assert.deepEqual(serviceCalls.at(-1), {
+      service: "update_run_metadata",
+      data: { expected_harvest_day: 0 },
+    });
+
+    // Quick-log trichome check with validation + submit
+    root.querySelector<HTMLButtonElement>('[data-trichome-log-toggle="true"]')!.click();
+    await settle(card);
+    const amberIn = root.querySelector<HTMLInputElement>('[data-trichome-input="amber"]')!;
+    amberIn.value = "25";
+    amberIn.dispatchEvent(new Event("input"));
+    await settle(card);
+    assert.ok(root.querySelector('[data-trichome-sum-err="true"]'));
+    assert.equal(
+      root.querySelector<HTMLButtonElement>('[data-trichome-save="true"]')!.disabled,
+      true,
+    );
+
+    const clearIn = root.querySelector<HTMLInputElement>('[data-trichome-input="clear"]')!;
+    const cloudyIn = root.querySelector<HTMLInputElement>('[data-trichome-input="cloudy"]')!;
+    clearIn.value = "5";
+    clearIn.dispatchEvent(new Event("input"));
+    cloudyIn.value = "70";
+    cloudyIn.dispatchEvent(new Event("input"));
+    const noteIn = root.querySelector<HTMLInputElement>('[data-trichome-note="true"]')!;
+    noteIn.value = "Bracts milky with amber";
+    noteIn.dispatchEvent(new Event("input"));
+    await settle(card);
+
+    root
+      .querySelector<HTMLFormElement>('[data-trichome-log-form="true"]')!
+      .dispatchEvent(new Event("submit", { cancelable: true }));
+    await settle(card);
+    assert.deepEqual(serviceCalls.at(-1), {
+      service: "add_journal_entry",
+      data: {
+        category: "trichome_check",
+        text: "Bracts milky with amber",
+        trichome_clear_pct: 5,
+        trichome_cloudy_pct: 70,
+        trichome_amber_pct: 25,
+      },
+    });
+
+    // Switch slot preference & toggle harvest-ready
+    root.querySelector<HTMLButtonElement>('[data-harvest-slot-pref="any_time"]')!.click();
+    await settle(card);
+    assert.deepEqual(serviceCalls.at(-1), {
+      service: "update_run_metadata",
+      data: { harvest_slot_preference: "any_time" },
+    });
+
+    const readyToggle = root.querySelector<HTMLInputElement>('[data-harvest-ready-toggle="true"]')!;
+    readyToggle.checked = false;
+    readyToggle.dispatchEvent(new Event("change"));
+    await settle(card);
+    assert.deepEqual(serviceCalls.at(-1), {
+      service: "update_run_metadata",
+      data: { harvest_ready_marked: false },
+    });
+
+    // Scoped error alert when service fails
+    shouldFail = true;
+    root.querySelector<HTMLButtonElement>('[data-harvest-slot-pref="end_of_dark_period"]')!.click();
+    await settle(card);
+    assert.ok(root.querySelector('[data-action-error-scope="harvest"]'));
+
+    // Exactly one Harvest Readiness block rendered (no duplicate render)
+    assert.equal(root.querySelectorAll('[data-harvest-readiness="true"]').length, 1);
   } finally {
     card.remove();
   }

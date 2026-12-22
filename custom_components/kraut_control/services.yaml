@@ -108,6 +108,26 @@ finish_run:
           max: 10000
           step: 0.1
           unit_of_measurement: g
+    expected_harvest_day:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 240
+          step: 1
+          unit_of_measurement: d
+    harvest_slot_preference:
+      required: false
+      selector:
+        select:
+          options:
+            - any_time
+            - end_of_dark_period
+          translation_key: harvest_slot_preference
+    harvest_ready_marked:
+      required: false
+      selector:
+        boolean:
     notes:
       required: false
       selector:
@@ -166,6 +186,26 @@ update_run_metadata:
           max: 10000
           step: 0.1
           unit_of_measurement: g
+    expected_harvest_day:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 240
+          step: 1
+          unit_of_measurement: d
+    harvest_slot_preference:
+      required: false
+      selector:
+        select:
+          options:
+            - any_time
+            - end_of_dark_period
+          translation_key: harvest_slot_preference
+    harvest_ready_marked:
+      required: false
+      selector:
+        boolean:
 
 export_dashboard_config:
   fields:
@@ -208,6 +248,15 @@ export_run_data:
       default: true
       selector:
         boolean:
+    statistics_resolution:
+      required: false
+      default: day
+      selector:
+        select:
+          options:
+            - day
+            - hour
+          translation_key: statistics_resolution
     include_timelapse:
       required: false
       default: true
@@ -227,6 +276,40 @@ capture_snapshot:
     allow_dark:
       required: false
       default: false
+      selector:
+        boolean:
+    camera_entity_id:
+      required: false
+      selector:
+        entity:
+          filter:
+            - domain: camera
+            - domain: image
+
+update_snapshot:
+  target:
+    entity:
+      - integration: kraut_control
+  fields:
+    file_path:
+      required: true
+      selector:
+        text:
+    run_id:
+      required: false
+      selector:
+        text:
+    note:
+      required: false
+      selector:
+        text:
+          multiline: true
+    starred:
+      required: false
+      selector:
+        boolean:
+    exclude_from_timelapse:
+      required: false
       selector:
         boolean:
 
@@ -264,6 +347,15 @@ analyze_growbox:
       default: true
       selector:
         boolean:
+    camera_scope:
+      required: false
+      default: primary
+      selector:
+        select:
+          options:
+            - primary
+            - all
+          translation_key: ai_camera_scope
     include_statistics:
       required: false
       default: true
@@ -291,6 +383,20 @@ analyze_growbox:
           accept:
             - "image/*"
           multiple: true
+    history:
+      required: false
+      selector:
+        object:
+    frozen_context:
+      required: false
+      selector:
+        text:
+          multiline: true
+    refresh_context:
+      required: false
+      default: false
+      selector:
+        boolean:
 
 set_actuator_exclusion:
   target:
@@ -330,6 +436,11 @@ add_journal_entry:
       selector:
         text:
           multiline: true
+    body:
+      required: false
+      selector:
+        text:
+          multiline: true
     category:
       required: false
       default: note
@@ -343,7 +454,33 @@ add_journal_entry:
             - transplant
             - ipm
             - milestone
+            - trichome_check
+            - ai_check
           translation_key: journal_category
+    trichome_clear_pct:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+    trichome_cloudy_pct:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+    trichome_amber_pct:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
     attach_snapshot:
       required: false
       default: false
@@ -354,6 +491,22 @@ add_journal_entry:
       default: false
       selector:
         boolean:
+    snapshot_path:
+      required: false
+      selector:
+        text:
+    snapshot_paths:
+      required: false
+      selector:
+        text:
+          multiple: true
+    camera_entity_id:
+      required: false
+      selector:
+        entity:
+          filter:
+            - domain: camera
+            - domain: image
     timestamp:
       required: false
       selector:
@@ -386,6 +539,11 @@ update_journal_entry:
       selector:
         text:
           multiline: true
+    body:
+      required: false
+      selector:
+        text:
+          multiline: true
     category:
       required: false
       selector:
@@ -398,7 +556,33 @@ update_journal_entry:
             - transplant
             - ipm
             - milestone
+            - trichome_check
+            - ai_check
           translation_key: journal_category
+    trichome_clear_pct:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+    trichome_cloudy_pct:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+    trichome_amber_pct:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
     timestamp:
       required: false
       selector:
@@ -407,6 +591,11 @@ update_journal_entry:
       required: false
       selector:
         text:
+    snapshot_paths:
+      required: false
+      selector:
+        text:
+          multiple: true
 
 delete_journal_entry:
   target:

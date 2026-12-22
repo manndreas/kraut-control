@@ -16,6 +16,7 @@ export type CalcSliderKey = keyof Omit<CalculatorInputs, "dliMode">;
 export const VALID_CALC_KINDS: readonly CalculatorKey[] = ["dli", "vpd", "night", "ec"];
 
 export const AI_MAX_PHOTOS = 3;
+export const AI_MAX_TURNS = 6;
 
 export function buildSymptomPromptText(symptom: TriageSymptom, t: FieldGuideUiStrings): string {
   const tpl = t.ai_prompts?.symptom_text;

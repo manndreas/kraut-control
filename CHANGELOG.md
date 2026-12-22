@@ -9,6 +9,138 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Harvest Readiness Assistant (`#29`):**
+  Added a strictly advisory, flowering-stage **Harvest Readiness** workflow
+  across the Field Guide, backend engine, Run card, Journal card, exports, and
+  automations (never controlling lights or auto-switching phases, and strictly
+  preserving Invariant #4 flowering dark-period protection):
+  - **Field Guide myth-check & dark-period note (EN + DE):** Added *"Harvesting
+    right before lights-on preserves peak terpenes & lowers leaf starch"*
+    (`Plausible, unproven`) to Chapter 09 and a practical Chapter 08 note on
+    using an external dim green/low-intensity headlamp during guarded dark
+    periods.
+  - **Structured trichome log & maturity trend (`STORAGE_MINOR_VERSION = 23`):**
+    Added the `trichome_check` journal category (`mdi:magnify`) with validated
+    `clear_pct` / `cloudy_pct` / `amber_pct` readings (summing to `100%`) on
+    `kraut_control.add_journal_entry` and `kraut_control.update_journal_entry`,
+    3-segment readout bars + inline composer/editor in
+    `custom:kraut-control-journal-card`, genetics-level reference windows
+    (Photoperiod flower days `56–70`, Autoflower total days `65–85`) plus
+    optional `expected_harvest_day` (`21–240`) on
+    `kraut_control.update_run_metadata`, conservative linear maturity trend
+    estimates (`engine/harvest.py`), a 3-item pre-harvest checklist with live
+    Lung Room `60/60` drying-readiness evaluation in
+    `custom:kraut-control-run-card`, and additive `expected_harvest_day` +
+    `trichome_reading` fields in `grow-report.v1` JSON & Markdown exports.
+  - **Opt-in one-shot harvest slot hint & trigger:** Added
+    `harvest_slot_preference` (`any_time` default vs. `end_of_dark_period`) and
+    `harvest_ready_marked` to compute DST-safe `2 h` pre-lights-on advisory
+    windows, backed by the disabled-by-default diagnostic
+    `binary_sensor.<growbox>_advisory_harvest_slot_open` entity plus
+    `kraut_control.harvest_slot_open` trigger & condition that fire at most
+    once per activation and stay off on subsequent mornings until re-armed.
+
+- **Save AI Grow Check to Journal & Stateless AI Conversation (`#32`, `#33`):**
+  Upgraded the read-only Field Guide **AI Grow Check** tab and
+  `kraut_control.analyze_growbox` into a stateless multi-turn conversation (up
+  to `6` turns exclusively over `ai_task.generate_data` — never HA
+  `conversation.process`, preserving `ADR-8` read-only safety): echoes the
+  submitted question (or **General check** badge) with telemetry/media chips
+  above each AI answer, adds a follow-up composer with static bilingual
+  quick-follow-up chips, visible turn budget (`Turn N of 6`), cancelable
+  in-flight requests, per-bubble copy, **New chat**, frozen turn-1 telemetry
+  with an optional **Refresh live data** toggle, prompt-injection tag
+  sanitization on `history`, and a per-growbox rate limit (`1` in-flight,
+  `2 s` cooldown). Added explicit **Save to journal** (`ai_check` journal
+  category, `STORAGE_MINOR_VERSION = 22`, extended Markdown `body` up to
+  `8000` chars, structured `ai_metadata` provenance, `20` AI entries/run cap,
+  and `kraut_control/save_ai_check_to_journal` WebSocket) supporting single
+  answers or full Q/A threads, optional dark-period-guarded tent camera
+  snapshots (Invariant #4), explicit opt-in (default OFF) persistence of
+  resized uploaded photos (`exclude_from_timelapse = true`), *"Last saved
+  analysis"* jump banner in the AI tab, **AI-generated** badges + expandable
+  XSS-safe Markdown + collapsed provenance in `custom:kraut-control-journal-card`,
+  additive `grow-report.v1.schema.json` / Markdown `[AI-generated]` export
+  support, and automatic exclusion of `ai_check` entries from
+  `AI_SECTION_JOURNAL` to prevent AI feedback loops.
+
+- **Climate Time Series in Grow Reports (`#31`):**
+  Extended grow-report exports with optional hourly Home Assistant Recorder
+  Long-Term Statistics (`statistics_resolution: "day" | "hour"`, defaulting to
+  compact `"day"` in `kraut_control.export_run_data` and `"hour"` in ZIP
+  downloads via `?resolution=hour|day`), DST-safe lights-on vs. lights-off
+  day/night splitting derived from `phase_history`, `lights_on_time`, genetics,
+  and custom phase recipes (`engine/climate_series.py`), tidy UTF-8
+  `climate.csv` files inside ZIP bundles (`climate.csv` or
+  `<run_slug>/climate.csv` for multi-run exports), zero-dependency Unicode
+  trend sparklines (`▁▂▃▄▅▆▇█`) and a **Day vs. Night Climate Summary** table
+  in Markdown reports, honest Recorder coverage metadata (`statistics_source:
+  "recorder_lts"`, per-metric `coverage_pct`, and `statistics_warning` notes
+  when Recorder is unavailable, excludes sensors, or has `< 50%` coverage),
+  updated `docs/schemas/grow-report.v1.schema.json` (additive v1 fields), and
+  an **Include hourly climate data & `climate.csv`** toggle inside the Grow
+  Journal Export drawer.
+
+- **Dedicated Camera Card for Cockpit (`#35`):**
+  Replaced Home Assistant's plain `picture-entity` card in the Cockpit section
+  with a code-split, capability-gated `custom:kraut-control-camera-card`
+  backed by lightweight `kraut_control/camera_overview` and
+  `kraut_control/subscribe_camera_overview` WebSocket commands. Renders live
+  or periodic camera views (using native `<ha-camera-stream>` in `live` mode
+  when available and auto-pausing polling whenever the browser tab is hidden),
+  strictly enforces flowering dark-period protection (pausing live view and
+  displaying the latest saved snapshot with a **Dark period protected**
+  overlay — offering an explicit *Show live view anyway* opt-in only during
+  non-flowering nights and never bypassing guarded flowering dark periods per
+  Invariant #4), adds a run-day/phase/photo-count header (`N / 500 photos`),
+  multi-camera tabs (shown only when `>= 2` cameras are configured), a
+  guard-aware **Snapshot** button with a `5 s` cooldown and toast + Journal
+  link, an optional side-by-side **Compare** toggle (shown when `>= 5` days of
+  snapshot history exist, anchored closest to 7 days prior), **Timelapse**
+  playback, a **Fullscreen / more-info** trigger, and a lazy-loaded 6-photo
+  recent strip opening an accessible Lightbox with **★ Star** toggle and
+  **Open in Journal** shortcut.
+
+- **Multi-camera Journal UI, editable photo Lightbox, multi-photo composer, AI multi-view & Settings Hub / Setup Advisor integration (`#24` + `#27` Complete):**
+  Upgraded `custom:kraut-control-journal-card` with multi-camera filter tabs
+  (*All cameras* + per-camera tabs with snapshot counts and per-camera
+  **Play Timelapse** playback, shown only when `>= 2` cameras exist so
+  1-camera tents stay clutter-free), a **Starred** filter toggle across
+  gallery and timeline, gallery/timeline badges for stars, camera labels,
+  captions, and timelapse exclusions, multi-photo thumbnail strips on journal
+  entries, inline Lightbox controls for **★ Star**, **Exclude from timelapse**,
+  inline **Photo caption** editing (`kraut_control.update_snapshot`), a
+  one-click **Add note about this photo** shortcut (in Lightbox and standalone
+  snapshot rows), and a multi-photo picker (up to `8` run snapshots) inside
+  the journal composer. Extended `kraut_control.analyze_growbox` and the Field
+  Guide **AI Check** tab with `camera_scope: primary | all` (default
+  `primary`, with `all` attaching up to `4` configured `camera.*` / `image.*`
+  views behind one shared dark-period guard and a `<= 1.5 MB` combined JPEG
+  budget, hiding the selector on single-camera tents). Updated the Settings
+  Hub camera row to summarize all configured cameras compactly with labels and
+  count, and added a subtle Setup Advisor diagnostic detail whenever any
+  configured camera is currently `unavailable`.
+
+- **Multi-camera growboxes (up to 4 cameras), photo metadata (`update_snapshot`) & multi-photo journal backend (`#24` + `#27` Backend & Migration):**
+  Extended Growbox **Options → Camera & Timelapse** with an optional label on
+  the primary camera plus a collapsible **Additional cameras** section for up
+  to 3 secondary `camera.*` or `image.*` entities (`tent_cameras`, max 4 per
+  growbox, keeping `tent_camera` mirrored to the primary camera and migrating
+  existing v1.7 entries automatically via `CONFIG_ENTRY_MINOR_VERSION = 8`).
+  Upgraded scheduled and manual snapshot capture to run sequentially across all
+  configured cameras behind one shared flowering dark-period light-leak guard,
+  with per-camera slot deduplication, independent per-camera failure cooldowns,
+  a per-camera `500`-snapshot retention cap, and per-camera timelapse GIFs
+  (`timelapse.gif` + `timelapse_<camera_slug>.gif`). Extended persisted
+  snapshots (`STORAGE_MINOR_VERSION = 21`) with `camera_id`, `camera_label`,
+  `note` (up to `500` chars), `starred`, and `exclude_from_timelapse` (skipped
+  during timelapse builds while remaining on disk and in the gallery), added
+  the `kraut_control.update_snapshot` service action, extended journal entries
+  with multi-photo `snapshot_paths` (up to `8` photos, preserving
+  `snapshot_path` backward compatibility), and updated `report.json`
+  (`grow-report.v1.schema.json`), Markdown reports, per-camera ZIP folders,
+  repair flows, and the `kraut_control/journal` WebSocket contract.
+
 - **Settings Hub inline option editing, shared value-spec catalog, per-row resets & JSON export/import (`#26` Stages 2–3):**
   Upgraded `settings_catalog.py` into the shared single source of truth for
   scalar setting types, defaults, numeric bounds, and allowed options
