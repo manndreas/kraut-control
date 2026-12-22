@@ -407,13 +407,16 @@ def compute_light_schedule_decision(
         ppfd_target_dim_pct if intensity_mode is LightIntensityMode.PPFD_TARGET else None
     )
 
-    # P0 thermal cutoff overrides all modes; once latched, require hysteresis cooling to clear.
+    # P0 thermal cutoff overrides all modes; once latched, require a confirmed safe reading
+    # below hysteresis to clear — never unlatch while canopy temp is missing (sensor may have failed).
     shutoff_threshold_c = (
         thermal_critical_shutoff_c - max(0.0, thermal_shutoff_recovery_hysteresis_c)
         if thermal_shutoff_latched
         else thermal_critical_shutoff_c
     )
-    if canopy_temp_c is not None and canopy_temp_c >= shutoff_threshold_c:
+    if (thermal_shutoff_latched and canopy_temp_c is None) or (
+        canopy_temp_c is not None and canopy_temp_c >= shutoff_threshold_c
+    ):
         return LightScheduleDecision(
             turn_on=False,
             level_pct=0.0,

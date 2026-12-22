@@ -850,6 +850,28 @@ def test_thermal_hysteresis_empty_tank_cutoff_pi_freeze_dli_clipping_and_dst() -
         next(c for c in t_still_hot.commands if c.role is ActuatorRole.GROW_LIGHT).turn_on is False
     )
 
+    # Losing canopy temperature while P0 thermal shutoff is latched must NEVER unlatch
+    # or fall back to the P1 70% light cap.
+    t_sensor_lost_while_latched = evaluate_tick(
+        TickSnapshot(
+            now_utc=now + timedelta(seconds=45),
+            local_time=time(12, 0, 45),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, None, 45.0),
+            counters=t_still_hot.counters,
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),),
+        )
+    )
+    assert t_sensor_lost_while_latched.status is ControllerStatus.EMERGENCY_THERMAL_CUTOFF
+    assert t_sensor_lost_while_latched.counters.thermal_shutoff_latched is True
+    assert (
+        next(
+            c for c in t_sensor_lost_while_latched.commands if c.role is ActuatorRole.GROW_LIGHT
+        ).turn_on
+        is False
+    )
+
     t_cooled = evaluate_tick(
         TickSnapshot(
             now_utc=now + timedelta(seconds=60),

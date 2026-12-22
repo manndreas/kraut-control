@@ -176,6 +176,7 @@
           "locked_pulse_watchdog": "mdi:timer-alert-outline",
           "manual_pulse": "mdi:watering-can",
           "pulsing": "mdi:water",
+          "sensor_unavailable": "mdi:water-alert-outline",
           "soaking": "mdi:timer-sand",
           "standby": "mdi:power-standby"
         }
