@@ -117,6 +117,23 @@ export class KrautControlTooltip extends LitElement {
       padding: 10px 12px;
     }
 
+    /* Invisible bridge across the 7px gap so hover transfers cleanly into interactive rich tips. */
+    .kc-tip-bubble.is-rich::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 10px;
+    }
+
+    .kc-tip-bubble.is-rich.is-top::before {
+      top: 100%;
+    }
+
+    .kc-tip-bubble.is-rich.is-bottom::before {
+      bottom: 100%;
+    }
+
     @media (prefers-reduced-motion: reduce) {
       .kc-tip-bubble,
       .kc-tip-btn {
@@ -255,24 +272,29 @@ export class KrautControlTooltip extends LitElement {
     this._removeGlobalListeners();
   }
 
+  private _isInsideTooltip(node: EventTarget | null): boolean {
+    if (!(node instanceof Node)) return false;
+    return this.contains(node) || Boolean(this.shadowRoot?.contains(node));
+  }
+
   private _onMouseEnter(): void {
     this._openTip();
   }
 
-  private _onMouseLeave(): void {
-    if (!this._pinned) {
-      this._close();
-    }
+  private _onMouseLeave(ev: MouseEvent): void {
+    if (this._pinned) return;
+    if (this.rich && this._isInsideTooltip(ev.relatedTarget)) return;
+    this._close();
   }
 
   private _onFocus(): void {
     this._openTip();
   }
 
-  private _onBlur(): void {
-    if (!this._pinned) {
-      this._close();
-    }
+  private _onBlur(ev: FocusEvent): void {
+    if (this._pinned) return;
+    if (this.rich && this._isInsideTooltip(ev.relatedTarget)) return;
+    this._close();
   }
 
   private _onToggleClick(ev: Event): void {
@@ -322,6 +344,9 @@ export class KrautControlTooltip extends LitElement {
         class="kc-tip-bubble is-${pos} ${this.rich ? "is-rich" : ""} ${this._open ? "is-open" : ""}"
         role="tooltip"
         aria-hidden=${this._open ? "false" : "true"}
+        @mouseenter=${this._onMouseEnter}
+        @mouseleave=${this._onMouseLeave}
+        @focusout=${this._onBlur}
         @click=${this._onBubbleClick}
       >
         ${this.rich ? html`<slot name="content">${this.text}</slot>` : this.text}

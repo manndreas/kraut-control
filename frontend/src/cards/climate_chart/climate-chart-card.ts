@@ -1008,7 +1008,7 @@ export class KrautControlClimateChartCard extends LitElement {
       isLightsOn,
       reading,
       targetSummary,
-      bounds,
+      this._seriesMetric === this._metric ? bounds : null,
     );
 
     const clampDotPos = (pctX: number, pctY: number): string =>

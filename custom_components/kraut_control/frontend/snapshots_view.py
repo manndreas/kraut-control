@@ -223,6 +223,7 @@ class KrautControlSnapshotView(HomeAssistantView):
                         growbox_name=gb_name,
                         run_id=run_id,
                         snapshot_rel_paths=snap_paths,
+                        output_rel_path=clean_rel,
                     )
                 if rebuilt:
                     entry.runtime_data.coordinator.async_notify_journal_updated()

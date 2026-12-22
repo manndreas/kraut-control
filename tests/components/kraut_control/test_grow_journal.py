@@ -1125,3 +1125,52 @@ async def test_ux06_active_run_zip_and_snapshot_view_timelapse_generation(
             run_id="run-001",
             snapshot_rel_paths=[s1_rel, s2_rel],
         ) == (None, False)
+
+    # 8) Archived run with legacy renamed-growbox timelapse_path rebuilds at exact requested path
+    hass.config_entries.async_update_entry(
+        tent,
+        options={**tent.options, CONF_CAMERA_TIMELAPSE_GIF: True},
+    )
+    await hass.async_block_till_done()
+    coord = tent.runtime_data.coordinator
+    legacy_tl_rel = "snapshots/old_tent_name/run_000/timelapse.gif"
+    coord.stored_state.run_history.append(
+        LastRunSummary(
+            finished_at=now,
+            total_days=40,
+            flower_days=20,
+            total_energy_kwh=30.0,
+            run_id="run-000",
+            run_number=0,
+            timelapse_path=legacy_tl_rel,
+            snapshots=(
+                RunSnapshotRecord(
+                    captured_at=now, file_path=s1_rel, run_day=1, phase="early_veg", phase_day=1
+                ),
+                RunSnapshotRecord(
+                    captured_at=now, file_path=s2_rel, run_day=2, phase="early_veg", phase_day=2
+                ),
+            ),
+        )
+    )
+    legacy_resp = await snap_view.get(snap_req, tent.entry_id, legacy_tl_rel)
+    assert legacy_resp.status == 200
+    assert legacy_resp.content_type == "image/gif"
+    assert (export_dir / legacy_tl_rel).is_file()
+
+    # 9) Orphaned timelapse.gif on disk is NOT packed when a run has < 2 photos
+    coord.stored_state.current_run_snapshots = [
+        RunSnapshotRecord(
+            captured_at=now - timedelta(hours=2),
+            file_path=s1_rel,
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+        )
+    ]
+    assert (export_dir / tl_rel).is_file()
+    status_1p, _headers_1p, raw_zip_1p = await _fetch_zip("current")
+    assert status_1p == 200
+    with zipfile.ZipFile(io.BytesIO(raw_zip_1p)) as zf:
+        assert "timelapse.gif" not in zf.namelist()
+        assert "#### Timelapse" not in zf.read("report.md").decode("utf-8")

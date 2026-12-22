@@ -532,12 +532,13 @@ async def async_ensure_run_timelapse(
     growbox_name: str,
     run_id: str,
     snapshot_rel_paths: Sequence[str],
+    output_rel_path: str | None = None,
     timeout_seconds: float = TIMELAPSE_BUILD_TIMEOUT_SECONDS,
 ) -> tuple[str | None, bool]:
     """Ensure a fresh timelapse GIF exists on disk, bounded by an executor timeout."""
     if len(snapshot_rel_paths) < 2:
         return None, False
-    output_rel = timelapse_rel_path_for_run(growbox_name, run_id)
+    output_rel = output_rel_path or timelapse_rel_path_for_run(growbox_name, run_id)
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
     try:
         return await asyncio.wait_for(

@@ -46,17 +46,44 @@ describe("Slice 0.2 UX & #21 components", () => {
     expect(root.textContent).toContain("Priority 2 of 5");
     expect(root.textContent).toContain("Crop & Mold Guard");
 
-    // Open tooltip and click learn-more link -> writes Field Guide Ch. 10 deep-link
+    // Hover transfer & keyboard Tab from trigger into rich bubble keep tooltip open
     const tip = root.querySelector("kc-tooltip") as LitElement;
     await settle(tip);
     const tipBtn = tip.shadowRoot!.querySelector<HTMLButtonElement>(".kc-tip-btn")!;
+    const tipBubble = tip.shadowRoot!.querySelector<HTMLElement>("#kc-tip-bubble")!;
+    const learnMoreBtn = root.querySelector<HTMLButtonElement>(
+      '[data-action="open-priority-guide"]',
+    )!;
+
+    tipBtn.dispatchEvent(new MouseEvent("mouseenter"));
+    await settle(tip);
+    expect(tipBtn.getAttribute("aria-expanded")).toBe("true");
+    // Moving pointer from trigger onto rich bubble keeps it open
+    tipBtn.dispatchEvent(new MouseEvent("mouseleave", { relatedTarget: tipBubble }));
+    await settle(tip);
+    expect(tipBtn.getAttribute("aria-expanded")).toBe("true");
+    // Leaving bubble to outside closes it
+    tipBubble.dispatchEvent(new MouseEvent("mouseleave", { relatedTarget: document.body }));
+    await settle(tip);
+    expect(tipBtn.getAttribute("aria-expanded")).toBe("false");
+
+    // Keyboard Tab from trigger into slotted learn-more link keeps it open
+    tipBtn.dispatchEvent(new FocusEvent("focus"));
+    await settle(tip);
+    expect(tipBtn.getAttribute("aria-expanded")).toBe("true");
+    tipBtn.dispatchEvent(new FocusEvent("blur", { relatedTarget: learnMoreBtn }));
+    await settle(tip);
+    expect(tipBtn.getAttribute("aria-expanded")).toBe("true");
+    // Tabbing out of slotted link closes it
+    tipBubble.dispatchEvent(new FocusEvent("focusout", { relatedTarget: document.body }));
+    await settle(tip);
+    expect(tipBtn.getAttribute("aria-expanded")).toBe("false");
+
+    // Open tooltip and click learn-more link -> writes Field Guide Ch. 10 deep-link
     tipBtn.click();
     await settle(tip);
     expect(tipBtn.getAttribute("aria-expanded")).toBe("true");
 
-    const learnMoreBtn = root.querySelector<HTMLButtonElement>(
-      '[data-action="open-priority-guide"]',
-    )!;
     learnMoreBtn.click();
     await settle(tip);
     expect(tipBtn.getAttribute("aria-expanded")).toBe("false");

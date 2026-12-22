@@ -96,7 +96,12 @@ def _build_media_archive_plan(
                 pref = f"photos/{run_slug}/{base}" if multi_run else f"photos/{base}"
                 _register(rel, pref)
 
-        if include_timelapse:
+        snap_paths = [
+            str(snap["file_path"])
+            for snap in (run.get("snapshots") or ())
+            if isinstance(snap, dict) and snap.get("file_path")
+        ]
+        if include_timelapse and len(snap_paths) >= 2:
             # Fall back to the deterministic run path when active-run export omits timelapse_path.
             tl_rel = str(
                 run.get("timelapse_path") or timelapse_rel_path_for_run(growbox_name, run_id)
