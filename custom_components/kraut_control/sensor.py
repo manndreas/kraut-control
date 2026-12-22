@@ -391,7 +391,7 @@ def _lung_room_status_attributes(coord: KrautControlCoordinator) -> Mapping[str,
         "pre_cooling_offset_c": arb.pre_cooling_offset_c if (pre_cool_active and arb) else 0.0,
         "pre_cooling_target_temp_c": pre_cool_target,
         "pre_cooling_detail": pre_cool_detail,
-        "room_to_tent_gain": round(data.result.counters.room_to_tent_gain, 3),
+        "room_to_tent_gain": round(data.result.counters.climate_loop.room_to_tent_gain, 3),
     }
     if pre_cool_detail is not None:
         attrs["status_reason"] = pre_cool_detail
@@ -622,7 +622,7 @@ GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         suggested_display_precision=2,
         capability_fn=_has_power_telemetry,
-        value_fn=lambda d: d.result.counters.energy_kwh_current_run,
+        value_fn=lambda d: d.result.counters.energy.energy_kwh_current_run,
         last_reset_fn=lambda d: d.result.counters.run_started_at,
     ),
 )
@@ -857,32 +857,32 @@ class KrautControlLifetimeEnergySensor(KrautControlEntity, RestoreSensor):
 
     def __init__(self, coordinator: KrautControlCoordinator) -> None:
         super().__init__(coordinator, "lifetime_energy")
-        counters = coordinator.data.result.counters
+        energy = coordinator.data.result.counters.energy
         self._restored_total_kwh = max(
-            counters.lifetime_energy_kwh,
-            counters.energy_kwh_current_run,
+            energy.lifetime_energy_kwh,
+            energy.energy_kwh_current_run,
         )
-        self._last_seen_run_kwh = counters.energy_kwh_current_run
+        self._last_seen_run_kwh = energy.energy_kwh_current_run
 
     def _sync_accumulated_kwh(self) -> None:
-        counters = self.coordinator.data.result.counters
-        current_run = counters.energy_kwh_current_run
+        energy = self.coordinator.data.result.counters.energy
+        current_run = energy.energy_kwh_current_run
         # Roll new-run resets (current_run < _last_seen_run_kwh) into the monotonic total so
         # HA Energy Dashboard TOTAL_INCREASING statistics never dip on run archival.
         if current_run >= self._last_seen_run_kwh:
             self._restored_total_kwh += current_run - self._last_seen_run_kwh
         elif current_run > 0.0:
             self._restored_total_kwh += current_run
-        self._restored_total_kwh = max(self._restored_total_kwh, counters.lifetime_energy_kwh)
+        self._restored_total_kwh = max(self._restored_total_kwh, energy.lifetime_energy_kwh)
         self._last_seen_run_kwh = current_run
 
     async def async_added_to_hass(self) -> None:
         """Restore cumulative lifetime kWh across Home Assistant restarts and run resets."""
         await super().async_added_to_hass()
         last_data = await self.async_get_last_sensor_data()
-        counters = self.coordinator.data.result.counters
-        current_run = counters.energy_kwh_current_run
-        base_total = max(counters.lifetime_energy_kwh, current_run)
+        energy = self.coordinator.data.result.counters.energy
+        current_run = energy.energy_kwh_current_run
+        base_total = max(energy.lifetime_energy_kwh, current_run)
         if (
             last_data is not None
             and isinstance(last_data.native_value, (int, float))
@@ -907,7 +907,7 @@ class KrautControlLifetimeEnergySensor(KrautControlEntity, RestoreSensor):
         return round(
             max(
                 self._restored_total_kwh,
-                self.coordinator.data.result.counters.lifetime_energy_kwh,
+                self.coordinator.data.result.counters.energy.lifetime_energy_kwh,
             ),
             4,
         )
@@ -946,7 +946,7 @@ class KrautControlRunCostSensor(KrautControlEntity, SensorEntity):
             ),
             DEFAULT_ELECTRICITY_PRICE_PER_KWH,
         )
-        kwh = self.coordinator.data.result.counters.energy_kwh_current_run
+        kwh = self.coordinator.data.result.counters.energy.energy_kwh_current_run
         return round(kwh * max(0.0, price), 2)
 
     @property
@@ -1033,11 +1033,11 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
         # Key on immutable forecast inputs instead of id(data), which CPython can recycle after GC.
         cache_key = (
             data.snapshot.now_utc,
-            counters.energy_kwh_current_run,
-            counters.phase_energy_kwh,
-            counters.phase_energy_hours,
-            counters.role_energy_kwh,
-            counters.light_dim_curve,
+            counters.energy.energy_kwh_current_run,
+            counters.energy.phase_energy_kwh,
+            counters.energy.phase_energy_hours,
+            counters.energy.role_energy_kwh,
+            counters.energy.light_dim_curve,
             counters.run_started_at,
             counters.phase_started_at,
             active_phase.value,
@@ -1092,7 +1092,9 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
             or self.coordinator.entry.data.get(CONF_GENETICS_TYPE)
         )
         counters = self.coordinator.data.result.counters
-        role_energy = {role: round(kwh, 4) for role, kwh in counters.role_energy_kwh if kwh > 0.0}
+        role_energy = {
+            role: round(kwh, 4) for role, kwh in counters.energy.role_energy_kwh if kwh > 0.0
+        }
         projection = forecast.projection
         if projection is None:
             return {

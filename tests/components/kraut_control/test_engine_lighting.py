@@ -30,11 +30,13 @@ from custom_components.kraut_control.engine import (
     is_time_in_window,
     resolve_effective_targets,
 )
-from custom_components.kraut_control.engine.photoperiod import (
+from custom_components.kraut_control.engine.lighting import (
     LightScheduleParams,
-    compute_next_light_transition_utc,
     evaluate_light_and_dark_guards,
     evaluate_light_schedule,
+)
+from custom_components.kraut_control.engine.photoperiod import (
+    compute_next_light_transition_utc,
     evaluate_photoperiod_window,
     integrate_dli_step,
 )
@@ -965,8 +967,8 @@ def test_ppfd_ceiling_occlusion_shared_power_standby_stability_and_arbiter_setpo
     assert not any(ev.code == "grow_light_stuck_on" for ev in shared_res.safety_events)
     assert shared_res.status is not ControllerStatus.FAULT_EMPTY_TANK
     # 35W * (1/6 h) / 1000 = 0.00583 kWh (counted ONCE, not 35W + 1W!) and AKF wear stays 0.0!
-    assert shared_res.counters.energy_kwh_current_run == pytest.approx(0.00583, abs=1e-4)
-    assert shared_res.counters.lifetime_energy_kwh == pytest.approx(0.00583, abs=1e-4)
+    assert shared_res.counters.energy.energy_kwh_current_run == pytest.approx(0.00583, abs=1e-4)
+    assert shared_res.counters.energy.lifetime_energy_kwh == pytest.approx(0.00583, abs=1e-4)
     assert shared_res.counters.carbon_filter_wear_hours == 0.0
 
     # 3) Standby mode reports drying_equilibrium_reached=True & integrates DLI from live PPFD!
@@ -1612,3 +1614,15 @@ def test_light_scheduler_dark_guard_defense_in_depth_and_multi_lamp_wattage_guar
         )
     )
     assert any(ev.code == "grow_light_stuck_on" for ev in night_second_stuck.safety_events)
+
+
+def test_lighting_module_exports_light_leak_codes_and_guard_helper() -> None:
+    """Verify engine.lighting is the single source for light guards and LIGHT_LEAK_EVENT_CODES."""
+    from custom_components.kraut_control.engine import LIGHT_LEAK_EVENT_CODES as PUBLIC_CODES
+    from custom_components.kraut_control.engine.lighting import (
+        LIGHT_LEAK_EVENT_CODES,
+        append_light_power_and_dark_guards,
+    )
+
+    assert PUBLIC_CODES is LIGHT_LEAK_EVENT_CODES
+    assert callable(append_light_power_and_dark_guards)

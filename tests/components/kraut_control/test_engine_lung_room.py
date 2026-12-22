@@ -10,8 +10,10 @@ import pytest
 from custom_components.kraut_control.engine import (
     ActuatorRole,
     ActuatorStateSnapshot,
+    ClimateLoopState,
     ControllerConfig,
     ControllerStatus,
+    EnergyCounters,
     GrowthPhase,
     LungRoomAssistContext,
     LungRoomDemand,
@@ -290,7 +292,7 @@ def test_split_authority_saturation_pre_dark_purge_co2_tending_and_arbiter_dedup
             growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
             actuators=(heater_just_on,),
             counters=PersistentCounters(
-                energy_kwh_current_run=1.0,
+                energy=EnergyCounters(energy_kwh_current_run=1.0),
                 last_tick_utc=now - timedelta(seconds=60),
             ),
             maintenance_pause_until=now + timedelta(minutes=10),
@@ -298,7 +300,7 @@ def test_split_authority_saturation_pre_dark_purge_co2_tending_and_arbiter_dedup
     )
     assert tend_res.status is ControllerStatus.PAUSED_MAINTENANCE
     # Negative power_w reading must not decrement run energy
-    assert tend_res.counters.energy_kwh_current_run == pytest.approx(1.0)
+    assert tend_res.counters.energy.energy_kwh_current_run == pytest.approx(1.0)
 
     # 4) Monitor-only tent (no exhaust fan) does not falsely report COOLING_PASSIVE
     monitor_hot = evaluate_tick(
@@ -1464,7 +1466,7 @@ def test_cg04_latched_lung_room_assist_and_room_appliance_cycle_guards() -> None
     )
     assert t1.lung_room_demand is not None
     assert t1.lung_room_demand.request_cool is True
-    assert t1.counters.lung_cool_assist_latched is True
+    assert t1.counters.climate_loop.lung_cool_assist_latched is True
 
     # Room cools to 23.5 °C (delta = 2.5 K > 1.2 K, cooling_saturated=False), tent still 26.0 °C:
     # latch MUST keep request_cool=True until tent recovers or room hits target (19.5 °C)!
@@ -1482,7 +1484,7 @@ def test_cg04_latched_lung_room_assist_and_room_appliance_cycle_guards() -> None
     )
     assert t2.lung_room_demand is not None
     assert t2.lung_room_demand.request_cool is True
-    assert t2.counters.lung_cool_assist_latched is True
+    assert t2.counters.climate_loop.lung_cool_assist_latched is True
 
     # Tent recovers inside band (24.5 °C) -> latch releases cleanly!
     t3 = evaluate_tick(
@@ -1499,7 +1501,7 @@ def test_cg04_latched_lung_room_assist_and_room_appliance_cycle_guards() -> None
     )
     assert t3.lung_room_demand is not None
     assert t3.lung_room_demand.request_cool is False
-    assert t3.counters.lung_cool_assist_latched is False
+    assert t3.counters.climate_loop.lung_cool_assist_latched is False
 
     # 2) Dehumidification demand latch: tent 23.0 °C / 58% RH, room 23.0 °C / 57% RH (AH delta ~0.2)
     d1 = evaluate_tick(
@@ -1515,7 +1517,7 @@ def test_cg04_latched_lung_room_assist_and_room_appliance_cycle_guards() -> None
     )
     assert d1.lung_room_demand is not None
     assert d1.lung_room_demand.request_dehumidify is True
-    assert d1.counters.lung_dehum_assist_latched is True
+    assert d1.counters.climate_loop.lung_dehum_assist_latched is True
 
     # Room dries to 53% RH (AH delta > 0.6 g/m³, still above AH-matched room target ~50.7% RH),
     # tent still 58% RH -> latch holds dehum assist until room hits AH-matched target (CG-04/22)!
@@ -1533,7 +1535,7 @@ def test_cg04_latched_lung_room_assist_and_room_appliance_cycle_guards() -> None
     )
     assert d2.lung_room_demand is not None
     assert d2.lung_room_demand.request_dehumidify is True
-    assert d2.counters.lung_dehum_assist_latched is True
+    assert d2.counters.climate_loop.lung_dehum_assist_latched is True
 
     # Room hits dehum target RH (44% <= 45% low) -> latch releases cleanly!
     d3 = evaluate_tick(
@@ -1550,7 +1552,7 @@ def test_cg04_latched_lung_room_assist_and_room_appliance_cycle_guards() -> None
     )
     assert d3.lung_room_demand is not None
     assert d3.lung_room_demand.request_dehumidify is False
-    assert d3.counters.lung_dehum_assist_latched is False
+    assert d3.counters.climate_loop.lung_dehum_assist_latched is False
 
     # 3) Arbiter room-appliance min-on / min-off cycle guards (separate entities + mutual exclusion)
     sep_targets = SharedLungRoomTargets(
@@ -1854,8 +1856,10 @@ def test_idea39_stage1_dynamic_lung_room_cooling_setpoint_and_floors() -> None:
     # downward at 0.5 °C / 10 min toward 18.5 °C (max -4.0 °C offset).
     counters = PersistentCounters(
         last_tick_utc=t0,
-        pi_integral_error=40.0,
-        exhaust_saturated_seconds=180.0,
+        climate_loop=ClimateLoopState(
+            pi_integral_error=40.0,
+            exhaust_saturated_seconds=180.0,
+        ),
     )
     setpoints: list[float] = []
     for step in range(1, 22):  # 21 min in 1-min steps
@@ -1882,7 +1886,7 @@ def test_idea39_stage1_dynamic_lung_room_cooling_setpoint_and_floors() -> None:
     assert setpoints[0] == pytest.approx(20.9, abs=0.1)
     assert setpoints[-1] <= 20.0
     assert setpoints[-1] >= 18.5
-    assert counters.lung_cool_setpoint_offset_c > 2.0
+    assert counters.climate_loop.lung_cool_setpoint_offset_c > 2.0
 
     # 2) While tent still warm (27.1 °C, err 0.1 < 0.3), offset holds steady
     held = evaluate_tick(
@@ -1897,8 +1901,8 @@ def test_idea39_stage1_dynamic_lung_room_cooling_setpoint_and_floors() -> None:
             counters=counters,
         )
     )
-    assert held.counters.lung_cool_setpoint_offset_c == pytest.approx(
-        counters.lung_cool_setpoint_offset_c
+    assert held.counters.climate_loop.lung_cool_setpoint_offset_c == pytest.approx(
+        counters.climate_loop.lung_cool_setpoint_offset_c
     )
 
     # 3) Once tent returns in band (25.5 °C), offset releases slowly at 0.5 °C / 10 min
@@ -1914,8 +1918,8 @@ def test_idea39_stage1_dynamic_lung_room_cooling_setpoint_and_floors() -> None:
             counters=held.counters,
         )
     )
-    assert released.counters.lung_cool_setpoint_offset_c == pytest.approx(
-        max(0.0, held.counters.lung_cool_setpoint_offset_c - 0.5),
+    assert released.counters.climate_loop.lung_cool_setpoint_offset_c == pytest.approx(
+        max(0.0, held.counters.climate_loop.lung_cool_setpoint_offset_c - 0.5),
         abs=0.01,
     )
 
@@ -1931,9 +1935,11 @@ def test_idea39_stage1_dynamic_lung_room_cooling_setpoint_and_floors() -> None:
             actuators=exh,
             counters=PersistentCounters(
                 last_tick_utc=t0,
-                pi_integral_error=40.0,
-                exhaust_saturated_seconds=180.0,
-                lung_cool_setpoint_offset_c=4.0,
+                climate_loop=ClimateLoopState(
+                    pi_integral_error=40.0,
+                    exhaust_saturated_seconds=180.0,
+                    lung_cool_setpoint_offset_c=4.0,
+                ),
             ),
         )
     )
@@ -1954,9 +1960,11 @@ def test_idea39_stage1_dynamic_lung_room_cooling_setpoint_and_floors() -> None:
             actuators=exh,
             counters=PersistentCounters(
                 last_tick_utc=t0,
-                pi_integral_error=40.0,
-                exhaust_saturated_seconds=180.0,
-                lung_cool_setpoint_offset_c=4.0,
+                climate_loop=ClimateLoopState(
+                    pi_integral_error=40.0,
+                    exhaust_saturated_seconds=180.0,
+                    lung_cool_setpoint_offset_c=4.0,
+                ),
             ),
         )
     )

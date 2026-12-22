@@ -331,7 +331,7 @@ def test_non_finite_guards_and_immutable_fault_policy_table() -> None:
     from types import MappingProxyType
 
     from custom_components.kraut_control.engine import project_run_electricity_cost
-    from custom_components.kraut_control.engine.tick_status import _ACTUATOR_POWER_FAULT_POLICIES
+    from custom_components.kraut_control.engine.power_faults import _ACTUATOR_POWER_FAULT_POLICIES
 
     with pytest.raises(ValueError, match="finite"):
         RangeBand(math.nan, 25.0)

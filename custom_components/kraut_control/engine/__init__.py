@@ -13,10 +13,16 @@ from .arbiter import (
     arbitrate_lung_room,
 )
 from .controller import (
-    LungRoomAssistContext,
     evaluate_actuator_power_faults,
     evaluate_tick,
-    reconcile_lung_room_assist,
+)
+from .energy_forecast import (
+    ProjectedRunCost,
+    default_phase_plan_days,
+    estimate_remaining_run_days,
+    is_phase_plan_due,
+    project_run_electricity_cost,
+    resolve_phase_plan_days,
 )
 from .fusion import fuse_sensor_samples, fuse_zone_environment
 from .harvest import (
@@ -35,14 +41,19 @@ from .irrigation import (
     has_custom_vwc_band,
     resolve_zone_vwc_band,
 )
+from .lighting import LIGHT_LEAK_EVENT_CODES
+from .lung_reconcile import LungRoomAssistContext, reconcile_lung_room_assist
 from .models import (
+    ActionHintState,
     ActuatorCommand,
     ActuatorRole,
     ActuatorStateSnapshot,
+    ClimateLoopState,
     ControllerConfig,
     ControllerStatus,
     CuringContainerSnapshot,
     EffectivePhaseTargets,
+    EnergyCounters,
     FusedChannelResult,
     FusionStrategy,
     GeneticsType,
@@ -73,7 +84,6 @@ from .models import (
     deduplicate_commands,
 )
 from .photoperiod import (
-    LIGHT_LEAK_EVENT_CODES,
     PhotoperiodWindow,
     advance_lights_on_shift,
     create_lights_on_shift,
@@ -84,15 +94,9 @@ from .photoperiod import (
 )
 from .profiles import (
     PLAN_PHASES,
-    ProjectedRunCost,
-    default_phase_plan_days,
-    estimate_remaining_run_days,
     get_phase_profile,
     get_substrate_profile,
-    is_phase_plan_due,
-    project_run_electricity_cost,
     resolve_effective_targets,
-    resolve_phase_plan_days,
 )
 from .psychrometrics import (
     absolute_humidity_g_m3,
@@ -106,13 +110,16 @@ __all__ = [
     "ACTION_HINT_CODE_SET",
     "LIGHT_LEAK_EVENT_CODES",
     "PLAN_PHASES",
+    "ActionHintState",
     "ActuatorCommand",
     "ActuatorRole",
     "ActuatorStateSnapshot",
+    "ClimateLoopState",
     "ControllerConfig",
     "ControllerStatus",
     "CuringContainerSnapshot",
     "EffectivePhaseTargets",
+    "EnergyCounters",
     "FusedChannelResult",
     "FusionStrategy",
     "GeneticsType",

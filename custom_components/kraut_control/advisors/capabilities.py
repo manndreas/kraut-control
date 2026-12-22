@@ -142,7 +142,7 @@ def has_configured_power_telemetry(coord: Any) -> bool:
 
 def has_energy_data(coord: Any, counters: Any) -> bool:
     """Return True when power telemetry is configured or energy was already recorded."""
-    if counters.energy_kwh_current_run > 0.0 or counters.lifetime_energy_kwh > 0.0:
+    if counters.energy.energy_kwh_current_run > 0.0 or counters.energy.lifetime_energy_kwh > 0.0:
         return True
     return has_configured_power_telemetry(coord)
 

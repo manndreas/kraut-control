@@ -1788,3 +1788,135 @@ def test_vwc_watchdog_survives_soak_end_dropout_and_transient_leak_sensor_loss()
     )
     assert resumed_soak.status is IrrigationZoneStatus.SOAKING
     assert resumed_soak.state.pulses_in_current_cycle == 2
+
+
+def test_layer3_watchdog_grace_is_monotonic_across_pulse_boundary() -> None:
+    """Layer-3 watchdog cutoff must be monotonically non-decreasing as configured watchdog rises."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    pulse_s = 30.0
+    expected_cutoffs = {
+        0.0: 0.0,
+        25.0: 30.0,
+        30.0: 35.0,
+        31.0: 35.0,
+        35.0: 35.0,
+        40.0: 40.0,
+    }
+    observed_cutoffs: list[float] = []
+    for watchdog_s, expected_cutoff in expected_cutoffs.items():
+        cfg = IrrigationZoneConfig(
+            zone_id="z_mono",
+            name="Mono Bed",
+            actuator_id="valve.mono",
+            substrate=SubstrateType.STANDARD_SOIL,
+            mode=IrrigationMode.INTERVAL,
+            pulse_seconds=pulse_s,
+            max_pulse_watchdog_seconds=watchdog_s,
+            daily_max_seconds=300.0,
+        )
+        if expected_cutoff > 0.0:
+            just_below = evaluate_irrigation_zone(
+                now_utc=now,
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_VEG,
+                photoperiod=_midday_window(),
+                config=cfg,
+                telemetry=IrrigationZoneTelemetry(),
+                state=IrrigationZonePersistentState(
+                    pulse_started_at=now - timedelta(seconds=expected_cutoff - 1.0),
+                    pulse_target_seconds=pulse_s,
+                ),
+            )
+            assert just_below.status is not IrrigationZoneStatus.LOCKED_PULSE_WATCHDOG
+        at_cutoff = evaluate_irrigation_zone(
+            now_utc=now,
+            operating_mode=OperatingMode.AUTOPILOT,
+            phase=GrowthPhase.EARLY_VEG,
+            photoperiod=_midday_window(),
+            config=cfg,
+            telemetry=IrrigationZoneTelemetry(),
+            state=IrrigationZonePersistentState(
+                pulse_started_at=now - timedelta(seconds=expected_cutoff),
+                pulse_target_seconds=pulse_s,
+            ),
+        )
+        assert at_cutoff.status is IrrigationZoneStatus.LOCKED_PULSE_WATCHDOG
+        assert all(ev.target_id == "z_mono" for ev in at_cutoff.safety_events)
+        observed_cutoffs.append(expected_cutoff)
+    assert observed_cutoffs == sorted(observed_cutoffs)
+
+
+def test_next_eligible_interval_utc_overdue_and_non_finite_interval() -> None:
+    """Overdue intervals normalize to now_utc and non-finite interval_hours never raise."""
+    import math
+    from datetime import time
+
+    from custom_components.kraut_control.engine.irrigation import next_eligible_interval_utc
+
+    now_utc = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    overdue_last = now_utc - timedelta(hours=10)
+
+    # Inside daytime steering window (12:00 with lights_on 06:00 for 12h), overdue returns now_utc.
+    overdue_res = next_eligible_interval_utc(
+        now_utc=now_utc,
+        last_watered_utc=overdue_last,
+        interval_hours=4.0,
+        substrate=SubstrateType.STANDARD_SOIL,
+        lights_on_time=time(6, 0),
+        hours_on=12.0,
+        lock_light_off=False,
+        to_local=lambda dt: dt,
+    )
+    assert overdue_res == now_utc
+
+    # Continuous 24h light also normalizes overdue timestamps to now_utc.
+    overdue_24h = next_eligible_interval_utc(
+        now_utc=now_utc,
+        last_watered_utc=overdue_last,
+        interval_hours=4.0,
+        substrate=SubstrateType.STANDARD_SOIL,
+        lights_on_time=time(6, 0),
+        hours_on=24.0,
+        lock_light_off=False,
+        to_local=lambda dt: dt,
+    )
+    assert overdue_24h == now_utc
+
+    # Non-finite and negative interval_hours sanitize cleanly to 0.0 without ValueError.
+    for bad_interval in (math.nan, math.inf, -math.inf, -2.0):
+        res_ts = next_eligible_interval_utc(
+            now_utc=now_utc,
+            last_watered_utc=now_utc - timedelta(minutes=30),
+            interval_hours=bad_interval,
+            substrate=SubstrateType.STANDARD_SOIL,
+            lights_on_time=time(6, 0),
+            hours_on=12.0,
+            lock_light_off=False,
+            to_local=lambda dt: dt,
+        )
+        assert res_ts == now_utc
+
+        cfg = IrrigationZoneConfig(
+            zone_id="z_bad_int",
+            name="Bad Interval",
+            actuator_id="valve.bad_int",
+            substrate=SubstrateType.STANDARD_SOIL,
+            mode=IrrigationMode.INTERVAL,
+            interval_hours=bad_interval,
+            pulse_seconds=10.0,
+            max_pulse_watchdog_seconds=30.0,
+            daily_max_seconds=120.0,
+        )
+        eval_res = evaluate_irrigation_zone(
+            now_utc=now_utc,
+            operating_mode=OperatingMode.AUTOPILOT,
+            phase=GrowthPhase.EARLY_VEG,
+            photoperiod=_midday_window(),
+            config=cfg,
+            telemetry=IrrigationZoneTelemetry(),
+            state=IrrigationZonePersistentState(
+                last_completed_watering_at=now_utc - timedelta(minutes=5)
+            ),
+        )
+        assert eval_res.status is IrrigationZoneStatus.PULSING
+        assert eval_res.command.turn_on is True

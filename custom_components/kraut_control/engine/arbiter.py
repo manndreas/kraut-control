@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime
 from types import MappingProxyType
 from typing import Final
@@ -17,6 +17,7 @@ from ..const import (
     DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
     MAX_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
 )
+from .cycle_guards import guard_opposing_room_commands, guard_shared_climate_command
 from .models import (
     ActuatorCommand,
     ActuatorRole,
@@ -172,7 +173,7 @@ def _select_thermal_winner(demands: Sequence[LungRoomDemand]) -> LungRoomDemand:
 
 
 def _is_cold_outdoor_heating_conflict(demand: LungRoomDemand, *, run_heat: bool) -> bool:
-    """Return True when cold unrecovered outdoor air conflicts with active room heating (CG-20)."""
+    """Return True when cold unrecovered outdoor air conflicts with active room heating."""
     return demand.heat_vs_dehum_cold_outdoor or (run_heat and demand.cold_outdoor_unrecovered)
 
 
@@ -219,191 +220,6 @@ def _resolve_axis_command_meta(
     return PriorityTier.P3_AGRONOMIC_TARGET, "idle"
 
 
-def _apply_room_cycle_guard(
-    cmd: ActuatorCommand,
-    *,
-    actuator_states: Mapping[str, ActuatorStateSnapshot] | None,
-    now_utc: datetime | None,
-    min_on_s: float,
-    min_off_s: float,
-) -> ActuatorCommand:
-    """Enforce min-on/min-off cycle protection on P2-P4 room appliance commands (CG-04)."""
-    if (
-        actuator_states is None
-        or now_utc is None
-        or cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
-    ):
-        return cmd
-    snap = actuator_states.get(cmd.actuator_id)
-    if snap is None or snap.last_changed_at is None or cmd.turn_on == snap.is_on:
-        return cmd
-    elapsed = max(0.0, (now_utc - snap.last_changed_at).total_seconds())
-    if snap.is_on and elapsed < min_on_s:
-        return replace(
-            cmd,
-            turn_on=True,
-            level_pct=cmd.level_pct if cmd.level_pct is not None else snap.level_pct,
-            reason_key="min_on_cycle_guard",
-        )
-    if not snap.is_on and elapsed < min_off_s:
-        return replace(
-            cmd,
-            turn_on=False,
-            level_pct=None,
-            reason_key="min_off_cycle_guard",
-        )
-    return cmd
-
-
-def _guard_room_opposing_commands(
-    first_cmd: ActuatorCommand | None,
-    second_cmd: ActuatorCommand | None,
-    *,
-    actuator_states: Mapping[str, ActuatorStateSnapshot] | None,
-    now_utc: datetime | None,
-    min_on_s: float,
-    min_off_s: float,
-) -> list[ActuatorCommand]:
-    """Apply cycle guards to an opposing pair while preserving strict mutual exclusion."""
-    if first_cmd is None:
-        if second_cmd is None:
-            return []
-        return [
-            _apply_room_cycle_guard(
-                second_cmd,
-                actuator_states=actuator_states,
-                now_utc=now_utc,
-                min_on_s=min_on_s,
-                min_off_s=min_off_s,
-            )
-        ]
-    if second_cmd is None:
-        return [
-            _apply_room_cycle_guard(
-                first_cmd,
-                actuator_states=actuator_states,
-                now_utc=now_utc,
-                min_on_s=min_on_s,
-                min_off_s=min_off_s,
-            )
-        ]
-
-    # Guard the OFF side first so if min_on_cycle_guard keeps it running, a P3 opposing start
-    # waits via mutual_exclusion_guard rather than running both appliances simultaneously.
-    if first_cmd.turn_on and not second_cmd.turn_on:
-        guarded_second = _apply_room_cycle_guard(
-            second_cmd,
-            actuator_states=actuator_states,
-            now_utc=now_utc,
-            min_on_s=min_on_s,
-            min_off_s=min_off_s,
-        )
-        if guarded_second.turn_on and not first_cmd.priority.outranks_or_equals(
-            PriorityTier.P1_CROP_AND_MOLD_GUARD
-        ):
-            guarded_first = replace(
-                first_cmd,
-                turn_on=False,
-                level_pct=None,
-                reason_key="mutual_exclusion_guard",
-            )
-        else:
-            guarded_first = _apply_room_cycle_guard(
-                first_cmd,
-                actuator_states=actuator_states,
-                now_utc=now_utc,
-                min_on_s=min_on_s,
-                min_off_s=min_off_s,
-            )
-        return [guarded_first, guarded_second]
-
-    if second_cmd.turn_on and not first_cmd.turn_on:
-        guarded_first = _apply_room_cycle_guard(
-            first_cmd,
-            actuator_states=actuator_states,
-            now_utc=now_utc,
-            min_on_s=min_on_s,
-            min_off_s=min_off_s,
-        )
-        if guarded_first.turn_on and not second_cmd.priority.outranks_or_equals(
-            PriorityTier.P1_CROP_AND_MOLD_GUARD
-        ):
-            guarded_second = replace(
-                second_cmd,
-                turn_on=False,
-                level_pct=None,
-                reason_key="mutual_exclusion_guard",
-            )
-        else:
-            guarded_second = _apply_room_cycle_guard(
-                second_cmd,
-                actuator_states=actuator_states,
-                now_utc=now_utc,
-                min_on_s=min_on_s,
-                min_off_s=min_off_s,
-            )
-        return [guarded_first, guarded_second]
-
-    return [
-        _apply_room_cycle_guard(
-            first_cmd,
-            actuator_states=actuator_states,
-            now_utc=now_utc,
-            min_on_s=min_on_s,
-            min_off_s=min_off_s,
-        ),
-        _apply_room_cycle_guard(
-            second_cmd,
-            actuator_states=actuator_states,
-            now_utc=now_utc,
-            min_on_s=min_on_s,
-            min_off_s=min_off_s,
-        ),
-    ]
-
-
-def _guard_shared_climate_command(
-    cmd: ActuatorCommand,
-    *,
-    actuator_states: Mapping[str, ActuatorStateSnapshot] | None,
-    now_utc: datetime | None,
-    min_on_s: float,
-    min_off_s: float,
-) -> ActuatorCommand:
-    """Enforce compressor/reversing-valve min-on/min-off on a shared dual-mode climate entity."""
-    if (
-        actuator_states is None
-        or now_utc is None
-        or cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
-    ):
-        return cmd
-    snap = actuator_states.get(cmd.actuator_id)
-    if snap is None or snap.last_changed_at is None:
-        return cmd
-    elapsed = max(0.0, (now_utc - snap.last_changed_at).total_seconds())
-    if snap.is_on and elapsed < min_on_s:
-        cur_mode = snap.preset_mode or ("heat" if snap.role is ActuatorRole.HEATER else "cool")
-        cur_role = ActuatorRole.HEATER if cur_mode == "heat" else ActuatorRole.COOLER
-        if not cmd.turn_on or (cmd.preset_mode is not None and cmd.preset_mode != cur_mode):
-            return replace(
-                cmd,
-                role=cur_role,
-                turn_on=True,
-                level_pct=snap.level_pct,
-                preset_mode=cur_mode,
-                reason_key="min_on_cycle_guard",
-            )
-    elif not snap.is_on and cmd.turn_on and elapsed < min_off_s:
-        return replace(
-            cmd,
-            turn_on=False,
-            level_pct=None,
-            preset_mode=None,
-            reason_key="min_off_cycle_guard",
-        )
-    return cmd
-
-
 def _build_moisture_commands(
     targets: SharedLungRoomTargets,
     dehum_demands: Sequence[LungRoomDemand],
@@ -447,7 +263,7 @@ def _build_moisture_commands(
             actuator_id=targets.dehumidifier_id,
             role=ActuatorRole.DEHUMIDIFIER,
             turn_on=run_dehum,
-            # Honor strictest AH-derived dehumidification target capped >= 5% below mold ceiling (CG-22).
+            # Honor strictest AH-derived dehumidification target capped >= 5% below mold ceiling.
             level_pct=round(max(30.0, resolved_dehum), 1) if run_dehum else None,
             priority=dehum_prio,
             reason_key=dehum_reason,
@@ -476,7 +292,7 @@ def _build_moisture_commands(
             priority=hum_prio,
             reason_key=hum_reason,
         )
-    return _guard_room_opposing_commands(
+    return guard_opposing_room_commands(
         dehum_cmd,
         hum_cmd,
         actuator_states=actuator_states,
@@ -502,7 +318,7 @@ def _build_thermal_commands(
     min_off_s: float = DEFAULT_MIN_CYCLE_OFF_SECONDS,
 ) -> list[ActuatorCommand]:
     """Build mutually exclusive room cooler/heater (or shared climate) commands."""
-    # CG-21: Honor the strictest same-direction setpoint across all demanding tents within room limits.
+    # Honor the strictest same-direction setpoint across all demanding tents within room limits.
     cool_targets = [d.target_room_temp_c for d in cool_demands if d.target_room_temp_c is not None]
     heat_targets = [d.target_room_temp_c for d in heat_demands if d.target_room_temp_c is not None]
     cool_target_temp = min(cool_targets) if (run_cool and cool_targets) else None
@@ -557,7 +373,7 @@ def _build_thermal_commands(
                 reason_key="arbiter_quiet_hours_paused" if quiet_paused else "idle",
             )
         return [
-            _guard_shared_climate_command(
+            guard_shared_climate_command(
                 shared_cmd,
                 actuator_states=actuator_states,
                 now_utc=now_utc,
@@ -631,7 +447,7 @@ def _build_thermal_commands(
             priority=heat_prio,
             reason_key=heat_reason,
         )
-    return _guard_room_opposing_commands(
+    return guard_opposing_room_commands(
         cool_cmd,
         heat_cmd,
         actuator_states=actuator_states,

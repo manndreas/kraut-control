@@ -33,6 +33,8 @@ from custom_components.kraut_control.engine.irrigation import (
     IrrigationZoneStatus,
 )
 from custom_components.kraut_control.engine.models import (
+    ClimateLoopState,
+    EnergyCounters,
     GrowthPhase,
     OperatingMode,
     PersistentCounters,
@@ -102,8 +104,8 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
             accumulated_dli_mol_m2_d=41.25,
             daily_irrigation_seconds=(("zone_a", 45.5), ("zone_b", 20.0)),
             carbon_filter_wear_hours=312.75,
-            energy_kwh_current_run=184.6,
-            exhaust_saturated_seconds=120.5,
+            energy=EnergyCounters(energy_kwh_current_run=184.6),
+            climate_loop=ClimateLoopState(exhaust_saturated_seconds=120.5),
         ),
         daily_budget_date="2026-12-09",
         maintenance_pause_until=t_pause,
@@ -152,7 +154,7 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
     assert reloaded.counters.accumulated_dli_mol_m2_d == pytest.approx(41.25)
     assert reloaded.counters.daily_irrigation_seconds == (("zone_a", 45.5), ("zone_b", 20.0))
     assert reloaded.counters.carbon_filter_wear_hours == pytest.approx(312.75)
-    assert reloaded.counters.exhaust_saturated_seconds == pytest.approx(120.5)
+    assert reloaded.counters.climate_loop.exhaust_saturated_seconds == pytest.approx(120.5)
     assert reloaded.daily_budget_date == "2026-12-09"
     assert reloaded.maintenance_pause_until == t_pause
     assert reloaded.manual_holds == {"fan.exhaust": t_pause}
@@ -174,8 +176,12 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
                 "run_started_at": "2026-10-01T10:00:00+02:00",
                 "phase_started_at": "not-a-timestamp",
                 "accumulated_dli_mol_m2_d": True,
-                "pi_integral_error": float("nan"),
-                "exhaust_saturated_seconds": -50.0,
+                "climate_loop": {
+                    "pi_integral_error": float("nan"),
+                    "exhaust_saturated_seconds": -50.0,
+                },
+                "energy": "corrupt-not-a-dict",
+                "action_hints": "corrupt-not-a-dict",
                 "stability_score_ema": False,
                 "daily_irrigation_seconds": {
                     "": 12.0,
@@ -215,8 +221,9 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
     assert corrupted.counters.run_started_at.tzinfo == UTC
     assert corrupted.counters.phase_started_at is None
     assert corrupted.counters.accumulated_dli_mol_m2_d == 0.0
-    assert corrupted.counters.pi_integral_error == 0.0
-    assert corrupted.counters.exhaust_saturated_seconds == 0.0
+    assert corrupted.counters.climate_loop.pi_integral_error == 0.0
+    assert corrupted.counters.climate_loop.exhaust_saturated_seconds == 0.0
+    assert corrupted.counters.energy == EnergyCounters()
     assert corrupted.counters.stability_score_ema == 100.0
     assert corrupted.completed_flower_days == 0
     assert corrupted.counters.daily_irrigation_seconds == (("ok", 12.0),)
@@ -249,7 +256,7 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
         ),
         counters=PersistentCounters(
             accumulated_dli_mol_m2_d=float("nan"),
-            pi_integral_error=float("inf"),
+            climate_loop=ClimateLoopState(pi_integral_error=float("inf")),
             stability_score_ema=float("nan"),
             ppfd_target_dim_pct=float("inf"),
         ),
@@ -301,11 +308,11 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
 
     # Sub-6W 5-decimal energy precision survives Store save/reload without truncation
     sub6w = StoredGrowboxState(
-        counters=PersistentCounters(energy_kwh_current_run=0.00004),
+        counters=PersistentCounters(energy=EnergyCounters(energy_kwh_current_run=0.00004)),
     )
     await store.async_save(sub6w)
     reloaded_sub6w = await store.async_load()
-    assert reloaded_sub6w.counters.energy_kwh_current_run == pytest.approx(0.00004)
+    assert reloaded_sub6w.counters.energy.energy_kwh_current_run == pytest.approx(0.00004)
 
     await store.async_remove()
     after_remove = await store.async_load()
@@ -528,18 +535,20 @@ def test_store_counters_roundtrip_clamping_and_phase_resets() -> None:
         counters=PersistentCounters(
             run_started_at=now,
             phase_started_at=now,
-            exhaust_saturated_seconds=145.5,
-            cooler_latched=True,
-            heater_latched=False,
-            dehumidifier_latched=True,
-            humidifier_latched=False,
-            lung_cool_assist_latched=True,
-            lung_dehum_assist_latched=True,
-            lung_cool_setpoint_offset_c=2.25,
+            climate_loop=ClimateLoopState(
+                exhaust_saturated_seconds=145.5,
+                cooler_latched=True,
+                heater_latched=False,
+                dehumidifier_latched=True,
+                humidifier_latched=False,
+                lung_cool_assist_latched=True,
+                lung_dehum_assist_latched=True,
+                lung_cool_setpoint_offset_c=2.25,
+                heat_limited_light_cut_pct=12.5,
+            ),
             drying_intervention_seconds=420.5,
             lamp_warmup_rise_c=3.25,
             lights_on_start_temp_c=20.4,
-            heat_limited_light_cut_pct=12.5,
             limit_binding_seconds=(
                 ("exhaust_fan", 420.5),
                 ("room_ventilation", 600.0),
@@ -588,16 +597,16 @@ def test_store_counters_roundtrip_clamping_and_phase_resets() -> None:
     )
     dumped = state.to_dict()
     reloaded = StoredGrowboxState.from_dict(dumped)
-    assert reloaded.counters.exhaust_saturated_seconds == pytest.approx(145.5)
-    assert reloaded.counters.cooler_latched is True
-    assert reloaded.counters.dehumidifier_latched is True
-    assert reloaded.counters.lung_cool_assist_latched is True
-    assert reloaded.counters.lung_dehum_assist_latched is True
-    assert reloaded.counters.lung_cool_setpoint_offset_c == pytest.approx(2.25)
+    assert reloaded.counters.climate_loop.exhaust_saturated_seconds == pytest.approx(145.5)
+    assert reloaded.counters.climate_loop.cooler_latched is True
+    assert reloaded.counters.climate_loop.dehumidifier_latched is True
+    assert reloaded.counters.climate_loop.lung_cool_assist_latched is True
+    assert reloaded.counters.climate_loop.lung_dehum_assist_latched is True
+    assert reloaded.counters.climate_loop.lung_cool_setpoint_offset_c == pytest.approx(2.25)
     assert reloaded.counters.drying_intervention_seconds == pytest.approx(420.5)
     assert reloaded.counters.lamp_warmup_rise_c == pytest.approx(3.25)
     assert reloaded.counters.lights_on_start_temp_c == pytest.approx(20.4)
-    assert reloaded.counters.heat_limited_light_cut_pct == pytest.approx(12.5)
+    assert reloaded.counters.climate_loop.heat_limited_light_cut_pct == pytest.approx(12.5)
     assert reloaded.counters.limit_binding_seconds == (
         ("exhaust_fan", 420.5),
         ("room_ventilation", 600.0),
@@ -620,11 +629,14 @@ def test_store_counters_roundtrip_clamping_and_phase_resets() -> None:
         **dumped,
         "counters": {
             **dumped["counters"],
-            "lung_cool_setpoint_offset_c": 99.0,
+            "climate_loop": {
+                **dumped["counters"]["climate_loop"],
+                "lung_cool_setpoint_offset_c": 99.0,
+                "heat_limited_light_cut_pct": 99.0,
+            },
             "lamp_warmup_rise_c": 50.0,
             "lights_on_start_temp_c": 120.0,
             "drying_intervention_seconds": -10.0,
-            "heat_limited_light_cut_pct": 99.0,
             "limit_binding_seconds": {
                 "exhaust_fan": 9999.0,
                 "bad_zero": 0.0,
@@ -635,32 +647,45 @@ def test_store_counters_roundtrip_clamping_and_phase_resets() -> None:
         },
     }
     cleaned = StoredGrowboxState.from_dict(corrupt)
-    assert cleaned.counters.lung_cool_setpoint_offset_c == 4.0
+    assert cleaned.counters.climate_loop.lung_cool_setpoint_offset_c == 4.0
     assert cleaned.counters.lamp_warmup_rise_c == 10.0
     assert cleaned.counters.lights_on_start_temp_c == 70.0
     assert cleaned.counters.drying_intervention_seconds == 0.0
-    assert cleaned.counters.heat_limited_light_cut_pct == 20.0
+    assert cleaned.counters.climate_loop.heat_limited_light_cut_pct == 20.0
     assert cleaned.counters.limit_binding_seconds == (("exhaust_fan", 600.0),)
     assert cleaned.counters.saturation_active_seconds == (("dehumidifier", 1800.0),)
     assert cleaned.counters.role_load == ()
 
     corrupt_neg = {
         **dumped,
-        "counters": {**dumped["counters"], "lung_cool_setpoint_offset_c": -5.0},
+        "counters": {
+            **dumped["counters"],
+            "climate_loop": {
+                **dumped["counters"]["climate_loop"],
+                "lung_cool_setpoint_offset_c": -5.0,
+            },
+        },
     }
-    assert StoredGrowboxState.from_dict(corrupt_neg).counters.lung_cool_setpoint_offset_c == 0.0
+    assert (
+        StoredGrowboxState.from_dict(corrupt_neg).counters.climate_loop.lung_cool_setpoint_offset_c
+        == 0.0
+    )
+    corrupt_loop_type = {**dumped, "counters": {**dumped["counters"], "climate_loop": "bad"}}
+    assert (
+        StoredGrowboxState.from_dict(corrupt_loop_type).counters.climate_loop == ClimateLoopState()
+    )
 
     # Phase change resets latches, offsets, and transient timers while keeping per-run role_load
     apply_phase_change(reloaded, now=now, next_phase=GrowthPhase.LATE_FLOWER)
-    assert reloaded.counters.cooler_latched is False
-    assert reloaded.counters.dehumidifier_latched is False
-    assert reloaded.counters.lung_cool_assist_latched is False
-    assert reloaded.counters.lung_dehum_assist_latched is False
-    assert reloaded.counters.lung_cool_setpoint_offset_c == 0.0
+    assert reloaded.counters.climate_loop.cooler_latched is False
+    assert reloaded.counters.climate_loop.dehumidifier_latched is False
+    assert reloaded.counters.climate_loop.lung_cool_assist_latched is False
+    assert reloaded.counters.climate_loop.lung_dehum_assist_latched is False
+    assert reloaded.counters.climate_loop.lung_cool_setpoint_offset_c == 0.0
     assert reloaded.counters.drying_intervention_seconds == 0.0
     assert reloaded.counters.lamp_warmup_rise_c is None
     assert reloaded.counters.lights_on_start_temp_c is None
-    assert reloaded.counters.heat_limited_light_cut_pct == 0.0
+    assert reloaded.counters.climate_loop.heat_limited_light_cut_pct == 0.0
     assert not reloaded.counters.limit_binding_seconds
     assert not reloaded.counters.saturation_active_seconds
     assert dict(reloaded.counters.role_load)["dehumidifier"].saturated_hours == pytest.approx(11.25)

@@ -141,9 +141,9 @@ def _build_energy_payload(
         entry.options.get(CONF_AUTOFLOWER_HOURS_ON, DEFAULT_AUTOFLOWER_HOURS_ON),
         DEFAULT_AUTOFLOWER_HOURS_ON,
     )
-    raw_run_kwh = max(0.0, counters.energy_kwh_current_run)
+    raw_run_kwh = max(0.0, counters.energy.energy_kwh_current_run)
     run_kwh = round(raw_run_kwh, 2)
-    lifetime_kwh = round(max(run_kwh, counters.lifetime_energy_kwh), 2)
+    lifetime_kwh = round(max(run_kwh, counters.energy.lifetime_energy_kwh), 2)
     # Match KrautControlRunCostSensor and project_run_electricity_cost by multiplying unrounded kWh.
     run_cost = round(raw_run_kwh * price, 2)
 
@@ -167,7 +167,7 @@ def _build_energy_payload(
     warmup_complete = forecast.warmup_complete
     warmup_remaining_h = forecast.warmup_remaining_hours
 
-    role_breakdown = _build_role_energy_breakdown(counters.role_energy_kwh, lang=lang)
+    role_breakdown = _build_role_energy_breakdown(counters.energy.role_energy_kwh, lang=lang)
 
     power_sensor_eid = _opt_str(entry.options.get(CONF_POWER_SENSOR))
     live_power_w, live_power_eid, live_power_unavail, power_sensor_eids = _resolve_live_power(

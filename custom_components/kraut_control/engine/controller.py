@@ -13,18 +13,24 @@ from ..const import (
 from .action_hints import compute_action_hints
 from .climate_plan import (
     ClimatePlanResult,
-    append_light_power_and_dark_guards,
     compute_climate_and_fan_plan,
 )
-from .lung_demand import (
-    LungRoomAssistContext,
-    reconcile_lung_room_assist,
-    standby_lung_demand,
+from .counters import (
+    CounterUpdateInput,
+    update_counters,
 )
+from .lighting import (
+    LightScheduleParams,
+    append_light_power_and_dark_guards,
+    evaluate_light_schedule,
+)
+from .lung_demand import standby_lung_demand
+from .lung_reconcile import LungRoomAssistContext, reconcile_lung_room_assist
 from .models import (
     ActuatorCommand,
     ActuatorRole,
     ActuatorStateSnapshot,
+    ClimateLoopState,
     ControllerStatus,
     GrowthPhase,
     OperatingMode,
@@ -35,24 +41,22 @@ from .models import (
     ZoneKind,
 )
 from .photoperiod import (
-    LightScheduleParams,
     advance_lights_on_shift,
     evaluate_effective_photoperiod,
-    evaluate_light_schedule,
     time_to_minutes,
+)
+from .power_faults import (
+    check_empty_tank_wattage,
+    evaluate_actuator_power_faults,
 )
 from .psychrometrics import compute_psychrometrics
 from .tick_status import (
-    CounterUpdateInput,
     TickContext,
     by_role,
-    check_empty_tank_wattage,
     compute_raw_dt_seconds,
     debounced_contact_open,
-    evaluate_actuator_power_faults,
     evaluate_curing_containers,
     format_advisor_summary,
-    update_counters,
     zone_metrics,
 )
 
@@ -262,13 +266,13 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
             target_ppfd_band=targets.target_ppfd_umol,
             current_light_pct=current_light_pct,
             ppfd_target_dim_pct=snapshot.counters.ppfd_target_dim_pct,
-            # Freeze closed-loop PPFD on door contact or active P3 heat-limited light dimming (CG-15).
+            # Freeze closed-loop PPFD on door contact or active P3 heat-limited light dimming.
             freeze_ppfd_loop=(
                 tending_active
                 or snapshot.growbox.contact_open
                 or (
                     cfg.heat_limited_light_max_cut_pct > 0.0
-                    and snapshot.counters.heat_limited_light_cut_pct > 0.0
+                    and snapshot.counters.climate_loop.heat_limited_light_cut_pct > 0.0
                 )
             ),
             sunrise_ramp_minutes=cfg.sunrise_ramp_minutes,
@@ -467,9 +471,9 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
             light_level_pct=standby_light_pct,
             grow_metrics=ctx.grow_metrics,
             exhaust_on=standby_exhaust_on,
-            new_pi_integral=0.0,
-            new_exhaust_saturated_seconds=0.0,
-            new_room_to_tent_gain=snapshot.counters.room_to_tent_gain,
+            climate_loop=ClimateLoopState(
+                room_to_tent_gain=snapshot.counters.climate_loop.room_to_tent_gain
+            ),
             minutes_into_period=ctx.photo_win.minutes_into_period,
             active_moisture_intervention=standby_moisture_on,
             # Suppress run-stability and unmet-demand accumulation while actuators are released.
@@ -640,48 +644,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             grow_metrics=ctx.grow_metrics,
             exhaust_on=observed_exhaust_on,
             # Keep all closed-loop controller state frozen in Advisor mode (commands are not sent).
-            new_pi_integral=prev_c.pi_integral_error if is_advisor else plan.pi_integral,
-            new_exhaust_saturated_seconds=(
-                prev_c.exhaust_saturated_seconds if is_advisor else plan.exhaust_saturated_seconds
-            ),
-            new_cooler_latched=prev_c.cooler_latched if is_advisor else plan.cooler_latched,
-            new_heater_latched=prev_c.heater_latched if is_advisor else plan.heater_latched,
-            new_dehumidifier_latched=(
-                prev_c.dehumidifier_latched if is_advisor else plan.dehumidifier_latched
-            ),
-            new_humidifier_latched=(
-                prev_c.humidifier_latched if is_advisor else plan.humidifier_latched
-            ),
-            new_lung_cool_assist_latched=(
-                prev_c.lung_cool_assist_latched if is_advisor else plan.lung_cool_assist_latched
-            ),
-            new_lung_dehum_assist_latched=(
-                prev_c.lung_dehum_assist_latched if is_advisor else plan.lung_dehum_assist_latched
-            ),
-            new_lung_cool_setpoint_offset_c=(
-                prev_c.lung_cool_setpoint_offset_c
-                if is_advisor
-                else plan.lung_cool_setpoint_offset_c
-            ),
-            new_room_to_tent_gain=(
-                prev_c.room_to_tent_gain if is_advisor else plan.room_to_tent_gain
-            ),
-            new_lung_cool_baseline_room_temp_c=(
-                prev_c.lung_cool_baseline_room_temp_c
-                if is_advisor
-                else plan.lung_cool_baseline_room_temp_c
-            ),
-            new_lung_cool_baseline_tent_temp_c=(
-                prev_c.lung_cool_baseline_tent_temp_c
-                if is_advisor
-                else plan.lung_cool_baseline_tent_temp_c
-            ),
-            new_lung_cool_no_benefit=(
-                prev_c.lung_cool_no_benefit if is_advisor else plan.lung_cool_no_benefit
-            ),
-            new_heat_limited_light_cut_pct=(
-                prev_c.heat_limited_light_cut_pct if is_advisor else plan.heat_limited_light_cut_pct
-            ),
+            climate_loop=prev_c.climate_loop if is_advisor else plan.climate_loop,
             minutes_into_period=ctx.photo_win.minutes_into_period,
             new_limit_binding_seconds=plan.limit_binding_seconds,
             new_saturation_active_seconds=(

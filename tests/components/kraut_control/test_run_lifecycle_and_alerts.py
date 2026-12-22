@@ -51,6 +51,10 @@ from custom_components.kraut_control.const import (
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
+from custom_components.kraut_control.engine import (
+    ActionHintState,
+    EnergyCounters,
+)
 from custom_components.kraut_control.frontend import (
     async_setup_frontend,
     build_dashboard_config,
@@ -121,7 +125,7 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
     coord1.stored_state.counters = coord1.stored_state.counters.__class__(
         run_started_at=datetime.now(tz=UTC) - timedelta(days=60),
         phase_started_at=datetime.now(tz=UTC) - timedelta(days=42),
-        energy_kwh_current_run=125.0,
+        energy=EnergyCounters(energy_kwh_current_run=125.0),
         last_tick_utc=datetime.now(tz=UTC) - timedelta(seconds=60),
     )
     await coord1.async_refresh()
@@ -146,7 +150,7 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
     coord2.stored_state.counters = coord2.stored_state.counters.__class__(
         run_started_at=datetime.now(tz=UTC) - timedelta(hours=2),
         phase_started_at=datetime.now(tz=UTC) - timedelta(hours=2),
-        energy_kwh_current_run=0.5,
+        energy=EnergyCounters(energy_kwh_current_run=0.5),
         last_tick_utc=datetime.now(tz=UTC) - timedelta(seconds=60),
     )
     await coord2.async_refresh()
@@ -164,7 +168,7 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
     coord2.stored_state.counters = coord2.stored_state.counters.__class__(
         run_started_at=datetime.now(tz=UTC) - timedelta(days=5),
         phase_started_at=datetime.now(tz=UTC) - timedelta(days=5),
-        energy_kwh_current_run=10.0,
+        energy=EnergyCounters(energy_kwh_current_run=10.0),
         last_tick_utc=datetime.now(tz=UTC) - timedelta(seconds=60),
     )
     await coord2.async_refresh()
@@ -209,7 +213,7 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
     coord1.stored_state.counters = coord1.stored_state.counters.__class__(
         run_started_at=datetime.now(tz=UTC) - timedelta(days=10),
         phase_started_at=datetime.now(tz=UTC) - timedelta(days=5),
-        energy_kwh_current_run=12.5,
+        energy=EnergyCounters(energy_kwh_current_run=12.5),
     )
     await hass.services.async_call(
         DOMAIN,
@@ -266,7 +270,7 @@ async def test_drying_safe_run_lifecycle_and_standby_auto_resume(
     coord.stored_state.counters = coord.stored_state.counters.__class__(
         run_started_at=now - timedelta(days=88),
         phase_started_at=now - timedelta(days=20),
-        energy_kwh_current_run=145.0,
+        energy=EnergyCounters(energy_kwh_current_run=145.0),
         last_tick_utc=now - timedelta(seconds=30),
         stability_score_ema=96.4,
     )
@@ -302,7 +306,7 @@ async def test_drying_safe_run_lifecycle_and_standby_auto_resume(
     coord.stored_state.counters = coord.stored_state.counters.__class__(
         run_started_at=now - timedelta(days=8),
         phase_started_at=now - timedelta(days=8),
-        energy_kwh_current_run=6.5,
+        energy=EnergyCounters(energy_kwh_current_run=6.5),
         last_tick_utc=now - timedelta(seconds=30),
     )
     await hass.services.async_call(
@@ -389,7 +393,7 @@ async def test_export_run_data_recorder_lts_formats_and_edge_cases(
     coord.stored_state.counters = coord.stored_state.counters.__class__(
         run_started_at=now - timedelta(days=88),
         phase_started_at=now - timedelta(days=20),
-        energy_kwh_current_run=145.0,
+        energy=EnergyCounters(energy_kwh_current_run=145.0),
         last_tick_utc=now - timedelta(seconds=30),
         stability_score_ema=96.4,
     )
@@ -1215,7 +1219,7 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
     coord.stored_state.counters = coord.stored_state.counters.__class__(
         run_started_at=now - timedelta(days=75),
         phase_started_at=now - timedelta(days=50),
-        energy_kwh_current_run=190.0,
+        energy=EnergyCounters(energy_kwh_current_run=190.0),
         last_tick_utc=now - timedelta(seconds=30),
     )
     await coord.async_select_phase_option("drying")
@@ -1237,7 +1241,7 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
     coord.stored_state.counters = coord.stored_state.counters.__class__(
         run_started_at=now - timedelta(days=20),
         phase_started_at=now - timedelta(days=10),
-        energy_kwh_current_run=55.0,
+        energy=EnergyCounters(energy_kwh_current_run=55.0),
         last_tick_utc=now - timedelta(seconds=30),
     )
     await coord.async_select_phase_option("drying")
@@ -1589,11 +1593,11 @@ async def test_r8_post_harvest_merge_yield_efficiency_and_export_hardening(
         coord.stored_state.counters,
         run_started_at=now - timedelta(days=70),
         phase_started_at=now - timedelta(days=40),
-        energy_kwh_current_run=200.0,
+        energy=EnergyCounters(energy_kwh_current_run=200.0),
     )
     with patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=now):
         await coord.async_finish_run(next_phase=GrowthPhase.DRYING, save_export=False)
-    assert coord.stored_state.counters.energy_kwh_current_run == 0.0
+    assert coord.stored_state.counters.energy.energy_kwh_current_run == 0.0
 
     # Updating dry_yield_grams during DRYING must compute g/kWh from archived 200 kWh, NOT 0 kWh!
     rid, meta, g_per_kwh = await coord.async_update_run_metadata(dry_yield_grams=150.0)
@@ -2030,7 +2034,7 @@ async def test_start_new_run_auto_export_retains_advisor_counters_and_targets_ru
         run_started_at=now - timedelta(days=30),
         phase_started_at=now - timedelta(days=15),
         last_tick_utc=now - timedelta(minutes=1),
-        energy_kwh_current_run=42.0,
+        energy=EnergyCounters(energy_kwh_current_run=42.0),
         unmet_demand=UnmetDemandCounters(observed_hours=200.0, unmet_dehumidify_hours=40.0),
         role_load=(
             (
@@ -2041,7 +2045,7 @@ async def test_start_new_run_auto_export_retains_advisor_counters_and_targets_ru
                 ),
             ),
         ),
-        action_hint_counts=(("check_filter", 6),),
+        action_hints=ActionHintState(counts=(("check_filter", 6),)),
     )
 
     await coord.async_start_new_run(initial_phase=GrowthPhase.SEEDLING, run_name="Next Run")
@@ -2123,8 +2127,10 @@ async def test_disjoint_drying_accounting_finish_timer_cleanup_and_lts_drying_en
             run_started_at=now - timedelta(days=56),
             phase_started_at=now - timedelta(days=6),
             last_tick_utc=now - timedelta(minutes=1),
-            energy_kwh_current_run=80.0,
-            phase_energy_kwh=12.0,
+            energy=EnergyCounters(
+                energy_kwh_current_run=80.0,
+                phase_energy_kwh=12.0,
+            ),
         ),
     )
     summary = apply_finish_run(hass, entry, st, now=now, next_phase=GrowthPhase.CURING)

@@ -9,9 +9,10 @@ from datetime import UTC, datetime, time, timedelta, tzinfo
 from typing import Final, Literal
 
 from ..const import DEFAULT_AUTOFLOWER_HOURS_ON
+from .energy_forecast import phase_light_schedule
 from .models import GeneticsType, GrowthPhase
 from .photoperiod import evaluate_photoperiod_window
-from .profiles import PHASE_PROFILES, phase_light_schedule
+from .profiles import PHASE_PROFILES
 
 type LightPeriod = Literal["day", "night"]
 type StatisticsResolution = Literal["day", "hour"]

@@ -393,7 +393,7 @@ async def async_build_growbox_export(
             entry,
             unmet_demand=advisor_counters.unmet_demand,
             role_load=advisor_counters.role_load,
-            action_hint_counts=advisor_counters.action_hint_counts,
+            action_hint_counts=advisor_counters.action_hints.counts,
             active_phase=(
                 advisor_phase_override if advisor_phase_override is not None else state.active_phase
             ),
@@ -1222,7 +1222,7 @@ def _build_current_run_dict(
         "average_stability_score": view.average_stability_score,
         "phase_history": [
             _phase_record_to_export_dict(
-                rec, now=now, active_phase_energy_kwh=counters.phase_energy_kwh
+                rec, now=now, active_phase_energy_kwh=counters.energy.phase_energy_kwh
             )
             for rec in phases
         ],
@@ -1232,9 +1232,11 @@ def _build_current_run_dict(
         "export_path": None,
         "statistics": {},
     }
-    if counters.role_energy_kwh:
+    if counters.energy.role_energy_kwh:
         out["role_energy_kwh"] = {
-            role: round(val, 4) for role, val in counters.role_energy_kwh if role and val > 0.0
+            role: round(val, 4)
+            for role, val in counters.energy.role_energy_kwh
+            if role and val > 0.0
         }
     if meta.expected_harvest_day is not None:
         out["expected_harvest_day"] = meta.expected_harvest_day

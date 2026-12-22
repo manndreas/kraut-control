@@ -37,7 +37,12 @@ from custom_components.kraut_control.const import (
     SERVICE_UPDATE_JOURNAL_ENTRY,
     SERVICE_UPDATE_RUN_METADATA,
 )
-from custom_components.kraut_control.engine.models import GeneticsType, GrowthPhase, OperatingMode
+from custom_components.kraut_control.engine.models import (
+    EnergyCounters,
+    GeneticsType,
+    GrowthPhase,
+    OperatingMode,
+)
 from custom_components.kraut_control.engine.photoperiod import evaluate_photoperiod_window
 from custom_components.kraut_control.flows import build_options_tuning_schema
 from custom_components.kraut_control.frontend import (
@@ -453,7 +458,7 @@ async def test_run_metadata_genetics_yield_and_options_flow(
 
     coord.stored_state.counters = replace(
         coord.stored_state.counters,
-        energy_kwh_current_run=100.0,
+        energy=EnergyCounters(energy_kwh_current_run=100.0),
     )
 
     # 2) Finish run with dry_yield_grams -> archives metadata & computes g/kWh
@@ -1497,7 +1502,7 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
         coord.stored_state.counters,
         run_started_at=run_start,
         phase_started_at=run_start,
-        energy_kwh_current_run=120.0,
+        energy=EnergyCounters(energy_kwh_current_run=120.0),
     )
     coord.stored_state.current_run_phase_history = [
         PhaseRecord(phase=GrowthPhase.EARLY_FLOWER.value, started_at=run_start),

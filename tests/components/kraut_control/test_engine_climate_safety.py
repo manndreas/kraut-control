@@ -10,9 +10,11 @@ import pytest
 from custom_components.kraut_control.engine import (
     ActuatorRole,
     ActuatorStateSnapshot,
+    ClimateLoopState,
     ControllerConfig,
     ControllerStatus,
     CuringContainerSnapshot,
+    EnergyCounters,
     GrowthPhase,
     LightIntensityMode,
     OperatingMode,
@@ -972,11 +974,11 @@ def test_thermal_hysteresis_empty_tank_cutoff_pi_freeze_dli_clipping_and_dst() -
             operating_mode=OperatingMode.AUTOPILOT,
             targets=flower,
             growbox=ZoneEnvironment(ZoneKind.GROWBOX, 29.0, 62.0),
-            counters=PersistentCounters(pi_integral_error=4.0),
+            counters=PersistentCounters(climate_loop=ClimateLoopState(pi_integral_error=4.0)),
             actuators=(held_exh,),
         )
     )
-    assert res_held.counters.pi_integral_error == pytest.approx(4.0)
+    assert res_held.counters.climate_loop.pi_integral_error == pytest.approx(4.0)
 
     res_tending = evaluate_tick(
         TickSnapshot(
@@ -985,12 +987,12 @@ def test_thermal_hysteresis_empty_tank_cutoff_pi_freeze_dli_clipping_and_dst() -
             operating_mode=OperatingMode.AUTOPILOT,
             targets=flower,
             growbox=ZoneEnvironment(ZoneKind.GROWBOX, 29.0, 62.0),
-            counters=PersistentCounters(pi_integral_error=4.0),
+            counters=PersistentCounters(climate_loop=ClimateLoopState(pi_integral_error=4.0)),
             actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 30.0),),
             maintenance_pause_until=now + timedelta(minutes=10),
         )
     )
-    assert res_tending.counters.pi_integral_error == pytest.approx(0.0)
+    assert res_tending.counters.climate_loop.pi_integral_error == pytest.approx(0.0)
 
     # 4) DLI boundary clipping: tick 05:59:30 -> 06:00:30 integrates 30s (not 60s),
     # and tick 17:59:20 -> 18:00:20 integrates the 40s before lights-off.
@@ -1509,13 +1511,13 @@ def test_r1_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion()
             growbox=ZoneEnvironment(ZoneKind.GROWBOX, 20.0, 61.5),
             lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 18.0, 45.0),
             counters=PersistentCounters(
-                pi_integral_error=0.0,
                 last_tick_utc=now - timedelta(seconds=30),
+                climate_loop=ClimateLoopState(pi_integral_error=0.0),
             ),
             actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
         )
     )
-    assert dry_rh_pi.counters.pi_integral_error > 0.0
+    assert dry_rh_pi.counters.climate_loop.pi_integral_error > 0.0
 
     fast_tick_pi = evaluate_tick(
         TickSnapshot(
@@ -1526,13 +1528,16 @@ def test_r1_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion()
             growbox=ZoneEnvironment(ZoneKind.GROWBOX, 20.0, 61.5),
             lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 18.0, 45.0),
             counters=PersistentCounters(
-                pi_integral_error=0.0,
                 last_tick_utc=now - timedelta(seconds=3),
+                climate_loop=ClimateLoopState(pi_integral_error=0.0),
             ),
             actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
         )
     )
-    assert fast_tick_pi.counters.pi_integral_error < dry_rh_pi.counters.pi_integral_error
+    assert (
+        fast_tick_pi.counters.climate_loop.pi_integral_error
+        < dry_rh_pi.counters.climate_loop.pi_integral_error
+    )
 
     # R1-09: DRYING mold_risk circulation floor uses P1; P3 cooler yields to manually held ON heater
     dry_mold_p1 = evaluate_tick(
@@ -1631,17 +1636,16 @@ def test_r1_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion()
             targets=flower,
             growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 45.0),
             counters=PersistentCounters(
-                energy_kwh_current_run=1.0,
-                lifetime_energy_kwh=2.0,
                 last_tick_utc=now - timedelta(minutes=5),
+                energy=EnergyCounters(energy_kwh_current_run=1.0, lifetime_energy_kwh=2.0),
             ),
             actuators=(
                 ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 100.0, math.inf),
             ),
         )
     )
-    assert inf_power.counters.energy_kwh_current_run == 1.0
-    assert inf_power.counters.lifetime_energy_kwh == 2.0
+    assert inf_power.counters.energy.energy_kwh_current_run == 1.0
+    assert inf_power.counters.energy.lifetime_energy_kwh == 2.0
 
     clock_back = evaluate_tick(
         TickSnapshot(
@@ -1713,7 +1717,9 @@ def test_climate_conflict_matrix_cases_a_b_c_d_and_saturation_counters() -> None
             targets=veg,
             growbox=ZoneEnvironment(ZoneKind.GROWBOX, 26.5, 42.0),
             lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 23.0, 30.0),
-            counters=PersistentCounters(last_tick_utc=prev, pi_integral_error=6.0),
+            counters=PersistentCounters(
+                last_tick_utc=prev, climate_loop=ClimateLoopState(pi_integral_error=6.0)
+            ),
             actuators=(
                 ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 40.0),
                 ActuatorStateSnapshot("hum.tent", ActuatorRole.HUMIDIFIER, True),
@@ -1724,7 +1730,7 @@ def test_climate_conflict_matrix_cases_a_b_c_d_and_saturation_counters() -> None
     assert a_cmds[ActuatorRole.EXHAUST_FAN].reason_key == "balanced_exhaust_cooling_vs_humidity"
     assert 25.0 <= (a_cmds[ActuatorRole.EXHAUST_FAN].level_pct or 0.0) < 55.0
     # alpha < 0.35 bleeds PI integral rather than winding up to 100%
-    assert case_a.counters.pi_integral_error < 6.0
+    assert case_a.counters.climate_loop.pi_integral_error < 6.0
     assert a_cmds[ActuatorRole.HUMIDIFIER].turn_on is True
     assert case_a.climate_conflict == "cooling_vs_humidifying"
     assert case_a.counters.unmet_demand.heat_humidity_conflict_hours > 0.0
@@ -1740,7 +1746,9 @@ def test_climate_conflict_matrix_cases_a_b_c_d_and_saturation_counters() -> None
             targets=veg,
             growbox=ZoneEnvironment(ZoneKind.GROWBOX, 30.2, 56.0),
             lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 30.0),
-            counters=PersistentCounters(last_tick_utc=prev, pi_integral_error=10.0),
+            counters=PersistentCounters(
+                last_tick_utc=prev, climate_loop=ClimateLoopState(pi_integral_error=10.0)
+            ),
             actuators=(
                 ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 70.0),
                 ActuatorStateSnapshot("hum.tent", ActuatorRole.HUMIDIFIER, False),
@@ -1798,7 +1806,9 @@ def test_climate_conflict_matrix_cases_a_b_c_d_and_saturation_counters() -> None
             targets=veg,
             growbox=ZoneEnvironment(ZoneKind.GROWBOX, 21.5, 67.0),
             lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 19.0, 45.0),
-            counters=PersistentCounters(last_tick_utc=prev, pi_integral_error=2.0),
+            counters=PersistentCounters(
+                last_tick_utc=prev, climate_loop=ClimateLoopState(pi_integral_error=2.0)
+            ),
             actuators=(
                 ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
                 ActuatorStateSnapshot("dehum.tent", ActuatorRole.DEHUMIDIFIER, False),
@@ -1807,7 +1817,7 @@ def test_climate_conflict_matrix_cases_a_b_c_d_and_saturation_counters() -> None
     )
     b_cmds = {c.role: c for c in case_b_dehum.commands}
     assert b_cmds[ActuatorRole.EXHAUST_FAN].reason_key == "retain_heat_or_moisture"
-    assert case_b_dehum.counters.pi_integral_error == pytest.approx(2.0)
+    assert case_b_dehum.counters.climate_loop.pi_integral_error == pytest.approx(2.0)
     assert b_cmds[ActuatorRole.DEHUMIDIFIER].turn_on is True
     assert case_b_dehum.climate_conflict == "heating_vs_dehumidifying"
 
@@ -2149,12 +2159,12 @@ def test_cg11_lung_room_partial_sensors_and_integral_freeze() -> None:
             lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, None, 50.0),
             actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
             counters=PersistentCounters(
-                pi_integral_error=4.0,
                 last_tick_utc=now - timedelta(seconds=30),
+                climate_loop=ClimateLoopState(pi_integral_error=4.0),
             ),
         )
     )
-    assert unknown_room_temp.counters.pi_integral_error == 4.0
+    assert unknown_room_temp.counters.climate_loop.pi_integral_error == 4.0
 
     # 4) Closed-loop simulator without Lung-Room RH remains conflict-free and stable
     no_room_rh_sim = run_simulation(
@@ -2209,8 +2219,8 @@ def test_cg01_dynamic_pi_integral_reaches_cap_without_dead_zone() -> None:
     assert cooler_engaged_at_pct is not None
     assert cooler_engaged_at_pct >= 85.0
     # Conditional-integration anti-windup stops integral at exact cap headroom (33.5, not unbounded)
-    assert last_res.counters.pi_integral_error == pytest.approx(33.5, abs=0.1)
-    assert last_res.counters.exhaust_saturated_seconds == pytest.approx(180.0)
+    assert last_res.counters.climate_loop.pi_integral_error == pytest.approx(33.5, abs=0.1)
+    assert last_res.counters.climate_loop.exhaust_saturated_seconds == pytest.approx(180.0)
     assert last_res.lung_room_demand is not None
     assert last_res.lung_room_demand.request_cool is True
 
@@ -2227,8 +2237,8 @@ def test_cg01_dynamic_pi_integral_reaches_cap_without_dead_zone() -> None:
             counters=counters,
         )
     )
-    assert in_band.counters.pi_integral_error < counters.pi_integral_error
-    assert in_band.counters.exhaust_saturated_seconds == pytest.approx(150.0)
+    assert in_band.counters.climate_loop.pi_integral_error < counters.climate_loop.pi_integral_error
+    assert in_band.counters.climate_loop.exhaust_saturated_seconds == pytest.approx(150.0)
 
 
 def test_cg02_unified_exhaust_authority_saturation_debounce_and_p1_escalation() -> None:
@@ -2254,7 +2264,7 @@ def test_cg02_unified_exhaust_authority_saturation_debounce_and_p1_escalation() 
             )
         )
         counters = res.counters
-        assert res.counters.exhaust_saturated_seconds == pytest.approx(30.0 * step)
+        assert res.counters.climate_loop.exhaust_saturated_seconds == pytest.approx(30.0 * step)
         assert res.lung_room_demand is not None
         assert res.lung_room_demand.request_cool is False
         assert res.counters.unmet_demand.unmet_cooling_hours == 0.0
@@ -2272,7 +2282,7 @@ def test_cg02_unified_exhaust_authority_saturation_debounce_and_p1_escalation() 
             counters=counters,
         )
     )
-    assert sat_res.counters.exhaust_saturated_seconds == pytest.approx(180.0)
+    assert sat_res.counters.climate_loop.exhaust_saturated_seconds == pytest.approx(180.0)
     assert sat_res.lung_room_demand is not None
     assert sat_res.lung_room_demand.request_cool is True
     assert sat_res.counters.unmet_demand.unmet_cooling_hours > 0.0
@@ -2289,8 +2299,9 @@ def test_cg02_unified_exhaust_authority_saturation_debounce_and_p1_escalation() 
             actuators=exh_only,
             counters=PersistentCounters(
                 last_tick_utc=t0 + timedelta(seconds=180),
-                pi_integral_error=30.0,
-                exhaust_saturated_seconds=180.0,
+                climate_loop=ClimateLoopState(
+                    pi_integral_error=30.0, exhaust_saturated_seconds=180.0
+                ),
             ),
         )
     )
@@ -2335,7 +2346,7 @@ def test_cg02_unified_exhaust_authority_saturation_debounce_and_p1_escalation() 
             actuators=exh_only,
             counters=PersistentCounters(
                 last_tick_utc=t0 + timedelta(seconds=150),
-                exhaust_saturated_seconds=150.0,
+                climate_loop=ClimateLoopState(exhaust_saturated_seconds=150.0),
             ),
         )
     )
@@ -2378,13 +2389,15 @@ def test_cg03_asymptotic_gradient_floor_keeps_p_term_and_freezes_integral() -> N
                 ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 45.0),
                 ActuatorStateSnapshot("cooler.tent", ActuatorRole.COOLER, False),
             ),
-            counters=PersistentCounters(last_tick_utc=prev, pi_integral_error=5.0),
+            counters=PersistentCounters(
+                last_tick_utc=prev, climate_loop=ClimateLoopState(pi_integral_error=5.0)
+            ),
         )
     )
     fc_cmds = {c.role: c for c in floor_cool.commands}
     assert fc_cmds[ActuatorRole.EXHAUST_FAN].level_pct == pytest.approx(51.0)
     assert fc_cmds[ActuatorRole.EXHAUST_FAN].reason_key == "passive_exhaust_cooling"
-    assert floor_cool.counters.pi_integral_error == pytest.approx(5.0)
+    assert floor_cool.counters.climate_loop.pi_integral_error == pytest.approx(5.0)
     assert fc_cmds[ActuatorRole.COOLER].turn_on is True
     assert floor_cool.lung_room_demand is not None
     assert floor_cool.lung_room_demand.request_cool is True
@@ -2399,12 +2412,14 @@ def test_cg03_asymptotic_gradient_floor_keeps_p_term_and_freezes_integral() -> N
             growbox=ZoneEnvironment(ZoneKind.GROWBOX, 26.0, 50.0),
             lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 25.8, 48.0),
             actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 45.0),),
-            counters=PersistentCounters(last_tick_utc=prev, pi_integral_error=5.0),
+            counters=PersistentCounters(
+                last_tick_utc=prev, climate_loop=ClimateLoopState(pi_integral_error=5.0)
+            ),
         )
     )
     ng_exh = next(c for c in no_grad.commands if c.role is ActuatorRole.EXHAUST_FAN)
     assert ng_exh.level_pct == pytest.approx(25.0)
-    assert no_grad.counters.pi_integral_error == pytest.approx(5.0)
+    assert no_grad.counters.climate_loop.pi_integral_error == pytest.approx(5.0)
 
     # 3) Drying gradient in (0.5, 0.6] g/m³: keeps drying P-term, freezes integral, engages dehum
     #    24.0 °C / 55.0% RH => AH ≈ 11.98 g/m³; 24.0 °C / 52.5% RH => AH ≈ 11.43 g/m³ (Δ ≈ 0.55)
@@ -2420,12 +2435,14 @@ def test_cg03_asymptotic_gradient_floor_keeps_p_term_and_freezes_integral() -> N
                 ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 40.0),
                 ActuatorStateSnapshot("dehum.tent", ActuatorRole.DEHUMIDIFIER, False),
             ),
-            counters=PersistentCounters(last_tick_utc=prev, pi_integral_error=3.0),
+            counters=PersistentCounters(
+                last_tick_utc=prev, climate_loop=ClimateLoopState(pi_integral_error=3.0)
+            ),
         )
     )
     fd_cmds = {c.role: c for c in floor_dry.commands}
     assert (fd_cmds[ActuatorRole.EXHAUST_FAN].level_pct or 0.0) > 25.0
-    assert floor_dry.counters.pi_integral_error == pytest.approx(3.0)
+    assert floor_dry.counters.climate_loop.pi_integral_error == pytest.approx(3.0)
     assert fd_cmds[ActuatorRole.DEHUMIDIFIER].turn_on is True
     assert floor_dry.lung_room_demand is not None
     assert floor_dry.lung_room_demand.request_dehumidify is True
@@ -2469,14 +2486,16 @@ def test_cg05_manual_exhaust_hold_awareness_escalates_cooler_dehum_and_lung_room
                 ),
                 ActuatorStateSnapshot("cooler.tent", ActuatorRole.COOLER, False),
             ),
-            counters=PersistentCounters(last_tick_utc=prev, pi_integral_error=2.0),
+            counters=PersistentCounters(
+                last_tick_utc=prev, climate_loop=ClimateLoopState(pi_integral_error=2.0)
+            ),
         )
     )
     hlc_cmds = {c.role: c for c in held_low_cool.commands}
     assert hlc_cmds[ActuatorRole.COOLER].turn_on is True
     assert held_low_cool.lung_room_demand is not None
     assert held_low_cool.lung_room_demand.request_cool is True
-    assert held_low_cool.counters.pi_integral_error == pytest.approx(2.0)
+    assert held_low_cool.counters.climate_loop.pi_integral_error == pytest.approx(2.0)
 
     # 2) Exhaust held OFF during drying need: tent dehumidifier & Lung-Room dehumidify step in!
     held_off_dry = evaluate_tick(
@@ -2582,7 +2601,7 @@ def test_cg06_tent_appliance_hysteresis_latches_to_midpoint_and_safety_clears() 
         )
     )
     assert next(c for c in cool_start.commands if c.role is ActuatorRole.COOLER).turn_on is True
-    assert cool_start.counters.cooler_latched is True
+    assert cool_start.counters.climate_loop.cooler_latched is True
 
     # Inside band (24.8 °C > 24.5 °C midpoint): latch holds cooler ON!
     cool_hold = evaluate_tick(
@@ -2603,7 +2622,7 @@ def test_cg06_tent_appliance_hysteresis_latches_to_midpoint_and_safety_clears() 
         )
     )
     assert next(c for c in cool_hold.commands if c.role is ActuatorRole.COOLER).turn_on is True
-    assert cool_hold.counters.cooler_latched is True
+    assert cool_hold.counters.climate_loop.cooler_latched is True
     assert cool_hold.status is ControllerStatus.COOLING_ACTIVE
 
     # Crossed midpoint (24.5 °C <= 24.5 °C): even if min_on_cycle_guard keeps relay ON, latch clears!
@@ -2630,7 +2649,7 @@ def test_cg06_tent_appliance_hysteresis_latches_to_midpoint_and_safety_clears() 
     tail_cmd = next(c for c in cool_min_on_tail.commands if c.role is ActuatorRole.COOLER)
     assert tail_cmd.turn_on is True
     assert tail_cmd.reason_key == "min_on_cycle_guard"
-    assert cool_min_on_tail.counters.cooler_latched is False
+    assert cool_min_on_tail.counters.climate_loop.cooler_latched is False
 
     # 2) Heater latches ON below band low (23.0 °C), stays ON below midpoint (24.2 °C),
     # releases at midpoint (24.5 °C), and clears immediately on Standby / Tending.
@@ -2648,7 +2667,7 @@ def test_cg06_tent_appliance_hysteresis_latches_to_midpoint_and_safety_clears() 
             ),
         )
     )
-    assert heat_start.counters.heater_latched is True
+    assert heat_start.counters.climate_loop.heater_latched is True
     heat_hold = evaluate_tick(
         TickSnapshot(
             now_utc=now + timedelta(seconds=30),
@@ -2665,7 +2684,7 @@ def test_cg06_tent_appliance_hysteresis_latches_to_midpoint_and_safety_clears() 
         )
     )
     assert next(c for c in heat_hold.commands if c.role is ActuatorRole.HEATER).turn_on is True
-    assert heat_hold.counters.heater_latched is True
+    assert heat_hold.counters.climate_loop.heater_latched is True
 
     # Tending & Standby clear all latches cleanly
     tending_clear = evaluate_tick(
@@ -2684,7 +2703,7 @@ def test_cg06_tent_appliance_hysteresis_latches_to_midpoint_and_safety_clears() 
             counters=heat_hold.counters,
         )
     )
-    assert tending_clear.counters.heater_latched is False
+    assert tending_clear.counters.climate_loop.heater_latched is False
     standby_clear = evaluate_tick(
         TickSnapshot(
             now_utc=now + timedelta(seconds=60),
@@ -2695,7 +2714,7 @@ def test_cg06_tent_appliance_hysteresis_latches_to_midpoint_and_safety_clears() 
             counters=heat_hold.counters,
         )
     )
-    assert standby_clear.counters.heater_latched is False
+    assert standby_clear.counters.climate_loop.heater_latched is False
 
     # 3) Dehumidifier & Humidifier hysteresis in VPD (day) and RH-only (night) modes
     # Day VPD mode: Early Flower target_leaf_vpd = 1.2-1.4 (mid 1.3), target_rh = 48-52 (mid 50).
@@ -2714,14 +2733,14 @@ def test_cg06_tent_appliance_hysteresis_latches_to_midpoint_and_safety_clears() 
                     "dehum.tent", ActuatorRole.DEHUMIDIFIER, True, last_changed_at=changed
                 ),
             ),
-            counters=PersistentCounters(dehumidifier_latched=True),
+            counters=PersistentCounters(climate_loop=ClimateLoopState(dehumidifier_latched=True)),
         )
     )
     assert (
         next(c for c in dehum_day_hold.commands if c.role is ActuatorRole.DEHUMIDIFIER).turn_on
         is True
     )
-    assert dehum_day_hold.counters.dehumidifier_latched is True
+    assert dehum_day_hold.counters.climate_loop.dehumidifier_latched is True
 
     # Heat-trap guard immediately overrides and clears dehum latch!
     dehum_heat_clear = evaluate_tick(
@@ -2736,14 +2755,14 @@ def test_cg06_tent_appliance_hysteresis_latches_to_midpoint_and_safety_clears() 
                     "dehum.tent", ActuatorRole.DEHUMIDIFIER, True, last_changed_at=changed
                 ),
             ),
-            counters=PersistentCounters(dehumidifier_latched=True),
+            counters=PersistentCounters(climate_loop=ClimateLoopState(dehumidifier_latched=True)),
         )
     )
     assert (
         next(c for c in dehum_heat_clear.commands if c.role is ActuatorRole.DEHUMIDIFIER).turn_on
         is False
     )
-    assert dehum_heat_clear.counters.dehumidifier_latched is False
+    assert dehum_heat_clear.counters.climate_loop.dehumidifier_latched is False
 
     # Night RH-only mode: target_rh 48-52 (mid 50) -> dehum holds at 51% RH, releases at 49%;
     # humidifier holds at 49% RH, releases at 51%, and clears during pre-dark purge!
@@ -2759,10 +2778,10 @@ def test_cg06_tent_appliance_hysteresis_latches_to_midpoint_and_safety_clears() 
                     "dehum.tent", ActuatorRole.DEHUMIDIFIER, True, last_changed_at=changed
                 ),
             ),
-            counters=PersistentCounters(dehumidifier_latched=True),
+            counters=PersistentCounters(climate_loop=ClimateLoopState(dehumidifier_latched=True)),
         )
     )
-    assert dehum_night_hold.counters.dehumidifier_latched is True
+    assert dehum_night_hold.counters.climate_loop.dehumidifier_latched is True
 
     hum_night_hold = evaluate_tick(
         TickSnapshot(
@@ -2776,11 +2795,11 @@ def test_cg06_tent_appliance_hysteresis_latches_to_midpoint_and_safety_clears() 
                     "hum.tent", ActuatorRole.HUMIDIFIER, True, last_changed_at=changed
                 ),
             ),
-            counters=PersistentCounters(humidifier_latched=True),
+            counters=PersistentCounters(climate_loop=ClimateLoopState(humidifier_latched=True)),
         )
     )
     assert next(c for c in hum_night_hold.commands if c.role is ActuatorRole.HUMIDIFIER).turn_on
-    assert hum_night_hold.counters.humidifier_latched is True
+    assert hum_night_hold.counters.climate_loop.humidifier_latched is True
 
     # Day VPD humidifier holds inside band above VPD mid (24.5 °C / 47% -> VPD ~1.37 > 1.30) and
     # clears on pre-dark purge.
@@ -2796,10 +2815,10 @@ def test_cg06_tent_appliance_hysteresis_latches_to_midpoint_and_safety_clears() 
                     "hum.tent", ActuatorRole.HUMIDIFIER, True, last_changed_at=changed
                 ),
             ),
-            counters=PersistentCounters(humidifier_latched=True),
+            counters=PersistentCounters(climate_loop=ClimateLoopState(humidifier_latched=True)),
         )
     )
-    assert hum_day_hold.counters.humidifier_latched is True
+    assert hum_day_hold.counters.climate_loop.humidifier_latched is True
 
     hum_purge_clear = evaluate_tick(
         TickSnapshot(
@@ -2813,10 +2832,10 @@ def test_cg06_tent_appliance_hysteresis_latches_to_midpoint_and_safety_clears() 
                     "hum.tent", ActuatorRole.HUMIDIFIER, True, last_changed_at=changed
                 ),
             ),
-            counters=PersistentCounters(humidifier_latched=True),
+            counters=PersistentCounters(climate_loop=ClimateLoopState(humidifier_latched=True)),
         )
     )
-    assert hum_purge_clear.counters.humidifier_latched is False
+    assert hum_purge_clear.counters.climate_loop.humidifier_latched is False
 
     # 4) Closed-loop simulator confirms bounded tent cooler transitions without edge flapping
     hyst_sim = run_simulation(
@@ -3249,8 +3268,8 @@ def test_cg24_drying_equilibrium_effort_check_aligned_band_and_soft_pause() -> N
             actuators=exh_only,
             counters=PersistentCounters(
                 drying_equilibrium_hours=12.0,
-                pi_integral_error=6.0,
                 last_tick_utc=now - timedelta(minutes=5),
+                climate_loop=ClimateLoopState(pi_integral_error=6.0),
             ),
         )
     )
@@ -3271,8 +3290,8 @@ def test_cg24_drying_equilibrium_effort_check_aligned_band_and_soft_pause() -> N
             counters=PersistentCounters(
                 drying_equilibrium_hours=12.0,
                 drying_intervention_seconds=660.0,
-                pi_integral_error=6.0,
                 last_tick_utc=now - timedelta(minutes=5),
+                climate_loop=ClimateLoopState(pi_integral_error=6.0),
             ),
         )
     )
@@ -3350,7 +3369,7 @@ def test_cg15_heat_limited_light_dimming_opt_in_ppfd_freeze_and_p1_precedence() 
     )
     off_light = next(c for c in off_res.commands if c.role is ActuatorRole.GROW_LIGHT)
     assert off_light.level_pct == 100.0
-    assert off_res.counters.heat_limited_light_cut_pct == 0.0
+    assert off_res.counters.climate_loop.heat_limited_light_cut_pct == 0.0
 
     # 2) Opt-in 12% cap with PPFD_TARGET mode: ramps cut by 2%/tick up to 12%, freezes PPFD loop
     cfg = ControllerConfig(
@@ -3376,7 +3395,7 @@ def test_cg15_heat_limited_light_dimming_opt_in_ppfd_freeze_and_p1_precedence() 
         )
     )
     light_s1 = next(c for c in res_step1.commands if c.role is ActuatorRole.GROW_LIGHT)
-    assert res_step1.counters.heat_limited_light_cut_pct == 2.0
+    assert res_step1.counters.climate_loop.heat_limited_light_cut_pct == 2.0
     assert light_s1.reason_key == "heat_limited_light_dimming"
     assert light_s1.priority is PriorityTier.P3_AGRONOMIC_TARGET
 
@@ -3396,7 +3415,7 @@ def test_cg15_heat_limited_light_dimming_opt_in_ppfd_freeze_and_p1_precedence() 
         )
     )
     assert res_step2.counters.ppfd_target_dim_pct == frozen_ppfd
-    assert res_step2.counters.heat_limited_light_cut_pct == 4.0
+    assert res_step2.counters.climate_loop.heat_limited_light_cut_pct == 4.0
 
     # 3) Deadband hold (0 < temp_err < 0.8 °C) keeps cut steady; in-band (temp_err <= 0) ramps down
     res_hold = evaluate_tick(
@@ -3412,7 +3431,7 @@ def test_cg15_heat_limited_light_dimming_opt_in_ppfd_freeze_and_p1_precedence() 
             config=cfg,
         )
     )
-    assert res_hold.counters.heat_limited_light_cut_pct == 4.0
+    assert res_hold.counters.climate_loop.heat_limited_light_cut_pct == 4.0
 
     res_recover = evaluate_tick(
         TickSnapshot(
@@ -3427,7 +3446,7 @@ def test_cg15_heat_limited_light_dimming_opt_in_ppfd_freeze_and_p1_precedence() 
             config=cfg,
         )
     )
-    assert res_recover.counters.heat_limited_light_cut_pct == 2.0
+    assert res_recover.counters.climate_loop.heat_limited_light_cut_pct == 2.0
 
     # 4) P1 thermal dimming (> 31 °C) still owns the light and freezes P3 cut
     res_p1 = evaluate_tick(
@@ -3446,7 +3465,7 @@ def test_cg15_heat_limited_light_dimming_opt_in_ppfd_freeze_and_p1_precedence() 
     light_p1 = next(c for c in res_p1.commands if c.role is ActuatorRole.GROW_LIGHT)
     assert light_p1.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
     assert light_p1.reason_key == "thermal_light_dimming"
-    assert res_p1.counters.heat_limited_light_cut_pct == 4.0
+    assert res_p1.counters.climate_loop.heat_limited_light_cut_pct == 4.0
 
     # 5) Respects min_dim_percent floor and resets on dark period / P0 thermal cutoff
     res_floor = evaluate_tick(
@@ -3458,7 +3477,9 @@ def test_cg15_heat_limited_light_dimming_opt_in_ppfd_freeze_and_p1_precedence() 
             growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.5, 50.0),
             lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 27.0, 50.0),
             actuators=acts,
-            counters=PersistentCounters(heat_limited_light_cut_pct=10.0),
+            counters=PersistentCounters(
+                climate_loop=ClimateLoopState(heat_limited_light_cut_pct=10.0)
+            ),
             config=ControllerConfig(
                 min_dim_percent=15.0,
                 max_light_intensity_pct=15.0,
@@ -3481,7 +3502,7 @@ def test_cg15_heat_limited_light_dimming_opt_in_ppfd_freeze_and_p1_precedence() 
             config=cfg,
         )
     )
-    assert res_dark.counters.heat_limited_light_cut_pct == 0.0
+    assert res_dark.counters.climate_loop.heat_limited_light_cut_pct == 0.0
 
 
 def test_cg16_circulation_heat_boost_and_drying_lock() -> None:
@@ -3825,7 +3846,9 @@ def test_idea25_limit_info_exhaust_circulation_light_and_relevance_hysteresis() 
         quiet_max_circulation_pct=35.0,
         max_circulation_pct=80.0,
     )
-    counters = PersistentCounters(last_tick_utc=now, exhaust_saturated_seconds=180.0)
+    counters = PersistentCounters(
+        last_tick_utc=now, climate_loop=ClimateLoopState(exhaust_saturated_seconds=180.0)
+    )
     # 5 min out of band -> NOT relevant yet
     t1 = now + timedelta(minutes=5)
     r1 = evaluate_tick(
@@ -4536,7 +4559,7 @@ def test_vpd_headroom_drying_no_deadlock_and_heater_hysteresis() -> None:
             growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.80, 47.8, leaf_temperature_c=22.0),
             lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 42.0),
             actuators=heat_acts,
-            counters=PersistentCounters(heater_latched=False),
+            counters=PersistentCounters(climate_loop=ClimateLoopState(heater_latched=False)),
         )
     )
     assert next(c for c in unlatched_mid.commands if c.role is ActuatorRole.HEATER).turn_on is False
@@ -4550,13 +4573,13 @@ def test_vpd_headroom_drying_no_deadlock_and_heater_hysteresis() -> None:
             growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.80, 47.8, leaf_temperature_c=22.0),
             lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 42.0),
             actuators=heat_acts,
-            counters=PersistentCounters(heater_latched=True),
+            counters=PersistentCounters(climate_loop=ClimateLoopState(heater_latched=True)),
         )
     )
     latched_heater = next(c for c in latched_hold.commands if c.role is ActuatorRole.HEATER)
     assert latched_heater.turn_on is True
     assert latched_heater.reason_key == "vpd_thermal_headroom_heating"
-    assert latched_hold.counters.heater_latched is True
+    assert latched_hold.counters.climate_loop.heater_latched is True
 
     latched_release = evaluate_tick(
         TickSnapshot(
@@ -4567,13 +4590,13 @@ def test_vpd_headroom_drying_no_deadlock_and_heater_hysteresis() -> None:
             growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.85, 47.8, leaf_temperature_c=22.0),
             lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 42.0),
             actuators=heat_acts,
-            counters=PersistentCounters(heater_latched=True),
+            counters=PersistentCounters(climate_loop=ClimateLoopState(heater_latched=True)),
         )
     )
     assert (
         next(c for c in latched_release.commands if c.role is ActuatorRole.HEATER).turn_on is False
     )
-    assert latched_release.counters.heater_latched is False
+    assert latched_release.counters.climate_loop.heater_latched is False
 
 
 def test_heat_limited_light_cut_dt_scaling_and_tending_inspection_freeze() -> None:
@@ -4598,12 +4621,12 @@ def test_heat_limited_light_cut_dt_scaling_and_tending_inspection_freeze() -> No
             actuators=acts,
             counters=PersistentCounters(
                 last_tick_utc=now - timedelta(seconds=3),
-                heat_limited_light_cut_pct=4.0,
+                climate_loop=ClimateLoopState(heat_limited_light_cut_pct=4.0),
             ),
             config=cfg,
         )
     )
-    assert fast_tick.counters.heat_limited_light_cut_pct == pytest.approx(4.2)
+    assert fast_tick.counters.climate_loop.heat_limited_light_cut_pct == pytest.approx(4.2)
 
     # Zero-dt tick does not step
     zero_dt = evaluate_tick(
@@ -4616,13 +4639,12 @@ def test_heat_limited_light_cut_dt_scaling_and_tending_inspection_freeze() -> No
             lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 27.0, 50.0),
             actuators=acts,
             counters=PersistentCounters(
-                last_tick_utc=now,
-                heat_limited_light_cut_pct=4.2,
+                last_tick_utc=now, climate_loop=ClimateLoopState(heat_limited_light_cut_pct=4.2)
             ),
             config=cfg,
         )
     )
-    assert zero_dt.counters.heat_limited_light_cut_pct == pytest.approx(4.2)
+    assert zero_dt.counters.climate_loop.heat_limited_light_cut_pct == pytest.approx(4.2)
 
     # Inspection light dim freezes heat_limited_light_cut_pct instead of resetting to 0.0
     insp_res = evaluate_tick(
@@ -4635,14 +4657,13 @@ def test_heat_limited_light_cut_dt_scaling_and_tending_inspection_freeze() -> No
             lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 27.0, 50.0),
             actuators=acts,
             counters=PersistentCounters(
-                last_tick_utc=now,
-                heat_limited_light_cut_pct=8.0,
+                last_tick_utc=now, climate_loop=ClimateLoopState(heat_limited_light_cut_pct=8.0)
             ),
             config=cfg,
             inspection_light_until=now + timedelta(minutes=10),
         )
     )
-    assert insp_res.counters.heat_limited_light_cut_pct == pytest.approx(8.0)
+    assert insp_res.counters.climate_loop.heat_limited_light_cut_pct == pytest.approx(8.0)
 
     # Maintenance tending pause freezes heat_limited_light_cut_pct, lung_cool_setpoint_offset_c,
     # and lung_cool_no_benefit instead of wiping them to defaults.
@@ -4657,19 +4678,21 @@ def test_heat_limited_light_cut_dt_scaling_and_tending_inspection_freeze() -> No
             actuators=acts,
             counters=PersistentCounters(
                 last_tick_utc=now,
-                heat_limited_light_cut_pct=8.0,
-                lung_cool_setpoint_offset_c=2.5,
-                lung_cool_no_benefit=True,
                 saturation_active_seconds=(("room_assist:cooler", 900.0), ("cooler", 600.0)),
+                climate_loop=ClimateLoopState(
+                    heat_limited_light_cut_pct=8.0,
+                    lung_cool_setpoint_offset_c=2.5,
+                    lung_cool_no_benefit=True,
+                ),
             ),
             config=cfg,
             maintenance_pause_until=now + timedelta(minutes=15),
         )
     )
     assert tending_res.status is ControllerStatus.PAUSED_MAINTENANCE
-    assert tending_res.counters.heat_limited_light_cut_pct == pytest.approx(8.0)
-    assert tending_res.counters.lung_cool_setpoint_offset_c == pytest.approx(2.5)
-    assert tending_res.counters.lung_cool_no_benefit is True
+    assert tending_res.counters.climate_loop.heat_limited_light_cut_pct == pytest.approx(8.0)
+    assert tending_res.counters.climate_loop.lung_cool_setpoint_offset_c == pytest.approx(2.5)
+    assert tending_res.counters.climate_loop.lung_cool_no_benefit is True
     assert dict(tending_res.counters.saturation_active_seconds) == {"room_assist:cooler": 900.0}
 
 
@@ -4681,22 +4704,24 @@ def test_advisor_mode_freezes_all_closed_loop_controller_state() -> None:
     now = datetime(2026, 6, 15, 12, 5, tzinfo=UTC)
     seed_counters = PersistentCounters(
         last_tick_utc=now - timedelta(minutes=5),
-        pi_integral_error=12.5,
-        exhaust_saturated_seconds=90.0,
-        cooler_latched=True,
-        heater_latched=False,
-        dehumidifier_latched=True,
-        humidifier_latched=False,
-        lung_cool_assist_latched=True,
-        lung_dehum_assist_latched=True,
-        lung_cool_setpoint_offset_c=1.75,
-        room_to_tent_gain=0.64,
-        lung_cool_baseline_room_temp_c=21.5,
-        lung_cool_baseline_tent_temp_c=26.8,
-        lung_cool_no_benefit=True,
-        heat_limited_light_cut_pct=6.0,
         ppfd_target_dim_pct=82.0,
         saturation_active_seconds=(("dehumidifier", 300.0),),
+        climate_loop=ClimateLoopState(
+            pi_integral_error=12.5,
+            exhaust_saturated_seconds=90.0,
+            cooler_latched=True,
+            heater_latched=False,
+            dehumidifier_latched=True,
+            humidifier_latched=False,
+            lung_cool_assist_latched=True,
+            lung_dehum_assist_latched=True,
+            lung_cool_setpoint_offset_c=1.75,
+            room_to_tent_gain=0.64,
+            lung_cool_baseline_room_temp_c=21.5,
+            lung_cool_baseline_tent_temp_c=26.8,
+            lung_cool_no_benefit=True,
+            heat_limited_light_cut_pct=6.0,
+        ),
     )
     res = evaluate_tick(
         TickSnapshot(
@@ -4726,26 +4751,26 @@ def test_advisor_mode_freezes_all_closed_loop_controller_state() -> None:
     )
     assert res.status is ControllerStatus.ADVISOR_OBSERVING
     c = res.counters
-    assert c.pi_integral_error == pytest.approx(12.5)
-    assert c.exhaust_saturated_seconds == pytest.approx(90.0)
-    assert c.cooler_latched is True
-    assert c.heater_latched is False
-    assert c.dehumidifier_latched is True
-    assert c.humidifier_latched is False
-    assert c.lung_cool_assist_latched is True
-    assert c.lung_dehum_assist_latched is True
-    assert c.lung_cool_setpoint_offset_c == pytest.approx(1.75)
-    assert c.room_to_tent_gain == pytest.approx(0.64)
-    assert c.lung_cool_baseline_room_temp_c == pytest.approx(21.5)
-    assert c.lung_cool_baseline_tent_temp_c == pytest.approx(26.8)
-    assert c.lung_cool_no_benefit is True
-    assert c.heat_limited_light_cut_pct == pytest.approx(6.0)
+    assert c.climate_loop.pi_integral_error == pytest.approx(12.5)
+    assert c.climate_loop.exhaust_saturated_seconds == pytest.approx(90.0)
+    assert c.climate_loop.cooler_latched is True
+    assert c.climate_loop.heater_latched is False
+    assert c.climate_loop.dehumidifier_latched is True
+    assert c.climate_loop.humidifier_latched is False
+    assert c.climate_loop.lung_cool_assist_latched is True
+    assert c.climate_loop.lung_dehum_assist_latched is True
+    assert c.climate_loop.lung_cool_setpoint_offset_c == pytest.approx(1.75)
+    assert c.climate_loop.room_to_tent_gain == pytest.approx(0.64)
+    assert c.climate_loop.lung_cool_baseline_room_temp_c == pytest.approx(21.5)
+    assert c.climate_loop.lung_cool_baseline_tent_temp_c == pytest.approx(26.8)
+    assert c.climate_loop.lung_cool_no_benefit is True
+    assert c.climate_loop.heat_limited_light_cut_pct == pytest.approx(6.0)
     assert c.ppfd_target_dim_pct == pytest.approx(82.0)
     assert c.saturation_active_seconds == (("dehumidifier", 300.0),)
     assert c.role_load == ()
     # Observational telemetry still advances normally
     assert c.accumulated_dli_mol_m2_d > 0.0
-    assert c.energy_kwh_current_run > 0.0
+    assert c.energy.energy_kwh_current_run > 0.0
     assert c.unmet_demand.observed_hours > 0.0
 
 
@@ -4768,14 +4793,15 @@ def test_exhaust_saturation_hysteresis_decay_and_pre_dark_purge_cold_margin() ->
             actuators=acts,
             counters=PersistentCounters(
                 last_tick_utc=now - timedelta(seconds=30),
-                pi_integral_error=29.0,
-                exhaust_saturated_seconds=180.0,
+                climate_loop=ClimateLoopState(
+                    pi_integral_error=29.0, exhaust_saturated_seconds=180.0
+                ),
             ),
         )
     )
     hold_exh = next(c for c in hold_res.commands if c.role is ActuatorRole.EXHAUST_FAN)
     assert 90.0 <= (hold_exh.level_pct or 0.0) < 95.0
-    assert hold_res.counters.exhaust_saturated_seconds == pytest.approx(180.0)
+    assert hold_res.counters.climate_loop.exhaust_saturated_seconds == pytest.approx(180.0)
     assert hold_res.lung_room_demand is not None
     assert hold_res.lung_room_demand.request_cool is True
 
@@ -4791,14 +4817,15 @@ def test_exhaust_saturation_hysteresis_decay_and_pre_dark_purge_cold_margin() ->
             actuators=acts,
             counters=PersistentCounters(
                 last_tick_utc=now,
-                pi_integral_error=10.0,
-                exhaust_saturated_seconds=180.0,
+                climate_loop=ClimateLoopState(
+                    pi_integral_error=10.0, exhaust_saturated_seconds=180.0
+                ),
             ),
         )
     )
     decay_exh = next(c for c in decay_res.commands if c.role is ActuatorRole.EXHAUST_FAN)
     assert (decay_exh.level_pct or 0.0) < 90.0
-    assert decay_res.counters.exhaust_saturated_seconds == pytest.approx(150.0)
+    assert decay_res.counters.climate_loop.exhaust_saturated_seconds == pytest.approx(150.0)
 
     # 2) Pre-dark purge cold hysteresis: Late Flower day_temp_c.low = 22.0 °C.
     #    At 21.8 °C (within 0.3 °C margin), purge remains active; at 21.6 °C (< 21.7 °C), purge aborts!
@@ -4836,3 +4863,368 @@ def test_exhaust_saturation_hysteresis_decay_and_pre_dark_purge_cold_margin() ->
     bm_cmds = {c.role: c for c in below_margin.commands}
     assert bm_cmds[ActuatorRole.EXHAUST_FAN].reason_key != "pre_dark_purge"
     assert bm_cmds[ActuatorRole.HEATER].turn_on is True
+
+
+def test_advance_hysteresis_timer_accumulate_cap_decay_and_non_finite_dt() -> None:
+    """Verify shared hysteresis timer accumulation, capping, decay rates, and non-finite guards."""
+    import math
+
+    from custom_components.kraut_control.engine.timers import advance_hysteresis_timer
+
+    # Accumulate without cap vs with cap
+    assert advance_hysteresis_timer(0.0, active=True, dt_seconds=30.0, threshold_seconds=60.0) == (
+        30.0,
+        False,
+    )
+    assert advance_hysteresis_timer(50.0, active=True, dt_seconds=30.0, threshold_seconds=60.0) == (
+        80.0,
+        True,
+    )
+    assert advance_hysteresis_timer(
+        50.0, active=True, dt_seconds=30.0, threshold_seconds=60.0, cap_seconds=60.0
+    ) == (60.0, True)
+
+    # Asymmetric decay (default 2x and custom 1x)
+    assert advance_hysteresis_timer(
+        50.0, active=False, dt_seconds=10.0, threshold_seconds=60.0
+    ) == (30.0, False)
+    assert advance_hysteresis_timer(
+        10.0, active=False, dt_seconds=10.0, threshold_seconds=60.0
+    ) == (0.0, False)
+    assert advance_hysteresis_timer(
+        50.0, active=False, dt_seconds=10.0, threshold_seconds=60.0, decay_rate=1.0
+    ) == (40.0, False)
+
+    # Non-positive / non-finite dt holds clamped prev_seconds
+    assert advance_hysteresis_timer(60.0, active=False, dt_seconds=0.0, threshold_seconds=60.0) == (
+        60.0,
+        True,
+    )
+    assert advance_hysteresis_timer(
+        45.0, active=True, dt_seconds=-10.0, threshold_seconds=60.0
+    ) == (45.0, False)
+    assert advance_hysteresis_timer(
+        45.0, active=True, dt_seconds=math.nan, threshold_seconds=60.0
+    ) == (45.0, False)
+    assert advance_hysteresis_timer(-5.0, active=True, dt_seconds=0.0, threshold_seconds=60.0) == (
+        0.0,
+        False,
+    )
+    assert advance_hysteresis_timer(
+        math.nan, active=False, dt_seconds=10.0, threshold_seconds=60.0
+    ) == (0.0, False)
+    assert advance_hysteresis_timer(
+        40.0, active=False, dt_seconds=10.0, threshold_seconds=60.0, decay_rate=-1.0
+    ) == (40.0, False)
+
+
+def test_drying_equilibrium_intervention_linear_decay_catches_periodic_cycling() -> None:
+    """Periodic 10 min ON / 5 min OFF dehumidifier cycling must accumulate and reset equilibrium."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    drying = resolve_effective_targets(GrowthPhase.DRYING)
+    dehum_on = (ActuatorStateSnapshot("switch.dehum", ActuatorRole.DEHUMIDIFIER, is_on=True),)
+    dehum_off = (ActuatorStateSnapshot("switch.dehum", ActuatorRole.DEHUMIDIFIER, is_on=False),)
+
+    # 10 min ON (Advisor mode reads actual is_on state directly for active moisture intervention).
+    c1_on = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.ADVISOR,
+            targets=drying,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.5, 60.0),
+            actuators=dehum_on,
+            counters=PersistentCounters(
+                drying_equilibrium_hours=10.0,
+                last_tick_utc=now - timedelta(minutes=10),
+            ),
+        )
+    )
+    assert c1_on.counters.drying_equilibrium_hours == pytest.approx(10.0)
+    assert c1_on.counters.drying_intervention_seconds == pytest.approx(600.0)
+
+    # 5 min OFF in holding band (60% RH): decays linearly by 300s (600 -> 300), never hard-resets.
+    t2 = now + timedelta(minutes=5)
+    c1_off = evaluate_tick(
+        TickSnapshot(
+            now_utc=t2,
+            local_time=time(12, 5),
+            operating_mode=OperatingMode.ADVISOR,
+            targets=drying,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.5, 60.0),
+            actuators=dehum_off,
+            counters=c1_on.counters,
+        )
+    )
+    assert c1_off.counters.drying_intervention_seconds == pytest.approx(300.0)
+    assert c1_off.counters.drying_equilibrium_hours > 10.0
+
+    # 1 min in waiting_rh (< 55% RH): also decays linearly (300 -> 240) without advancing hours.
+    t3 = t2 + timedelta(minutes=1)
+    c_wait = evaluate_tick(
+        TickSnapshot(
+            now_utc=t3,
+            local_time=time(12, 6),
+            operating_mode=OperatingMode.ADVISOR,
+            targets=drying,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.5, 52.0),
+            actuators=dehum_off,
+            counters=c1_off.counters,
+        )
+    )
+    assert c_wait.counters.drying_intervention_seconds == pytest.approx(240.0)
+    assert c_wait.counters.drying_equilibrium_hours == pytest.approx(
+        c1_off.counters.drying_equilibrium_hours
+    )
+
+    # Next 10 min ON (240 + 600 = 840 < 900) followed by 2 min ON (960 >= 900) resets both counters.
+    t4 = t3 + timedelta(minutes=10)
+    c2_on = evaluate_tick(
+        TickSnapshot(
+            now_utc=t4,
+            local_time=time(12, 16),
+            operating_mode=OperatingMode.ADVISOR,
+            targets=drying,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.5, 60.0),
+            actuators=dehum_on,
+            counters=c_wait.counters,
+        )
+    )
+    assert c2_on.counters.drying_intervention_seconds == pytest.approx(840.0)
+    assert c2_on.counters.drying_equilibrium_hours > 10.0
+
+    t5 = t4 + timedelta(minutes=2)
+    c2_reset = evaluate_tick(
+        TickSnapshot(
+            now_utc=t5,
+            local_time=time(12, 18),
+            operating_mode=OperatingMode.ADVISOR,
+            targets=drying,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.5, 60.0),
+            actuators=dehum_on,
+            counters=c2_on.counters,
+        )
+    )
+    assert c2_reset.counters.drying_equilibrium_hours == 0.0
+    assert c2_reset.counters.drying_intervention_seconds == 0.0
+
+    # A full 15+ min calm period decays intervention seconds cleanly back to 0.0.
+    calm_start = PersistentCounters(
+        drying_equilibrium_hours=5.0,
+        drying_intervention_seconds=700.0,
+        last_tick_utc=now,
+    )
+    calm_mid = evaluate_tick(
+        TickSnapshot(
+            now_utc=now + timedelta(minutes=10),
+            local_time=time(12, 10),
+            operating_mode=OperatingMode.ADVISOR,
+            targets=drying,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.5, 60.0),
+            actuators=dehum_off,
+            counters=calm_start,
+        )
+    )
+    assert calm_mid.counters.drying_intervention_seconds == pytest.approx(100.0)
+    calm_done = evaluate_tick(
+        TickSnapshot(
+            now_utc=now + timedelta(minutes=15),
+            local_time=time(12, 15),
+            operating_mode=OperatingMode.ADVISOR,
+            targets=drying,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.5, 60.0),
+            actuators=dehum_off,
+            counters=calm_mid.counters,
+        )
+    )
+    assert calm_done.counters.drying_intervention_seconds == 0.0
+
+
+def test_limit_binding_timer_soft_decays_on_brief_unbinding_dropout() -> None:
+    """Brief 1-tick limit unbinding must decay at 2x speed instead of hard-resetting 590s -> 0s."""
+    from custom_components.kraut_control.engine import ActuatorCommand, LimitInfo
+    from custom_components.kraut_control.engine.counters import evaluate_limited_actuators
+
+    managed = frozenset({ActuatorRole.EXHAUST_FAN.value})
+
+    # 1-tick dropout (no limit on exhaust_fan): decays 590 - 2*30 = 530s instead of 0s.
+    summaries_drop, timers_drop = evaluate_limited_actuators(
+        (
+            ActuatorCommand(
+                actuator_id="fan.exh",
+                role=ActuatorRole.EXHAUST_FAN,
+                turn_on=True,
+                level_pct=50.0,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                reason_key="passive_exhaust_cooling",
+                limit=None,
+            ),
+        ),
+        prev_binding_seconds=(("exhaust_fan", 590.0),),
+        out_of_band_by_role={"exhaust_fan": False},
+        dt_seconds=30.0,
+        managed_roles=managed,
+    )
+    assert summaries_drop == ()
+    assert timers_drop == (("exhaust_fan", 530.0),)
+
+    # Next tick binds again out-of-band: resumes from 530s and reaches 600s relevance.
+    summaries_resume, timers_resume = evaluate_limited_actuators(
+        (
+            ActuatorCommand(
+                actuator_id="fan.exh",
+                role=ActuatorRole.EXHAUST_FAN,
+                turn_on=True,
+                level_pct=60.0,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                reason_key="passive_exhaust_cooling",
+                limit=LimitInfo("user_max", 85.0, 60.0),
+            ),
+        ),
+        prev_binding_seconds=timers_drop,
+        out_of_band_by_role={"exhaust_fan": True},
+        dt_seconds=70.0,
+        managed_roles=managed,
+    )
+    assert timers_resume == (("exhaust_fan", 600.0),)
+    assert len(summaries_resume) == 1
+    assert summaries_resume[0].relevant is True
+
+    # Sustained unbinding decays cleanly to 0 and drops the key.
+    _, timers_cleared = evaluate_limited_actuators(
+        (),
+        prev_binding_seconds=timers_resume,
+        out_of_band_by_role={},
+        dt_seconds=300.0,
+        managed_roles=managed,
+    )
+    assert timers_cleared == ()
+
+
+def test_stability_score_ema_is_time_constant_across_tick_cadences() -> None:
+    """Continuous-time EMA must match 0.1 weight at 30s, hold at dt<=0, and scale with dt."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+    # 27.0 °C / 50% RH is consistently out of band so instant_score < 100.
+    env = ZoneEnvironment(ZoneKind.GROWBOX, 27.0, 50.0)
+
+    # dt == 0.0 holds prev.stability_score_ema unchanged.
+    zero_dt = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=env,
+            counters=PersistentCounters(stability_score_ema=88.5, last_tick_utc=now),
+        )
+    )
+    assert zero_dt.counters.stability_score_ema == 88.5
+
+    # dt == 30.0 matches prev * 0.9 + instant * 0.1 identically.
+    single_30s = evaluate_tick(
+        TickSnapshot(
+            now_utc=now + timedelta(seconds=30),
+            local_time=time(12, 0, 30),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=env,
+            counters=PersistentCounters(stability_score_ema=100.0, last_tick_utc=now),
+        )
+    )
+    assert single_30s.stability_breakdown is not None
+    assert single_30s.stability_breakdown.instant_score is not None
+    expected_30s = round(100.0 * 0.9 + single_30s.stability_breakdown.instant_score * 0.1, 2)
+    assert single_30s.counters.stability_score_ema == expected_30s
+
+    # Ten 3s wakeups over 30s converge to the same EMA as one 30s tick (within rounding).
+    counters = PersistentCounters(stability_score_ema=100.0, last_tick_utc=now)
+    for step in range(1, 11):
+        ts = now + timedelta(seconds=step * 3)
+        res = evaluate_tick(
+            TickSnapshot(
+                now_utc=ts,
+                local_time=ts.time(),
+                operating_mode=OperatingMode.AUTOPILOT,
+                targets=flower,
+                growbox=env,
+                counters=counters,
+            )
+        )
+        counters = res.counters
+    assert counters.stability_score_ema == pytest.approx(expected_30s, abs=0.1)
+
+
+def test_empty_tank_uses_appliance_settle_time_and_guards_non_finite_power() -> None:
+    """Empty-tank checks must honor 90s appliance settle time and ignore NaN/Inf power readings."""
+    import math
+
+    from custom_components.kraut_control.engine import ActuatorCommand
+    from custom_components.kraut_control.engine.models import SafetyEvent
+    from custom_components.kraut_control.engine.power_faults import (
+        check_empty_tank_wattage,
+        evaluate_actuator_power_faults,
+    )
+
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+
+    # 75s after switch-on (< 90s appliance settle): must NOT trigger empty-tank fault.
+    events_75s: list[SafetyEvent] = []
+    hum_75s = ActuatorStateSnapshot(
+        "switch.hum",
+        ActuatorRole.HUMIDIFIER,
+        True,
+        power_w=0.4,
+        last_changed_at=now - timedelta(seconds=75),
+    )
+    assert check_empty_tank_wattage((hum_75s,), now, events_75s) == frozenset()
+    assert events_75s == []
+
+    # 90s after switch-on (>= 90s appliance settle): DOES trigger empty-tank fault.
+    events_90s: list[SafetyEvent] = []
+    hum_90s = ActuatorStateSnapshot(
+        "switch.hum",
+        ActuatorRole.HUMIDIFIER,
+        True,
+        power_w=0.4,
+        last_changed_at=now - timedelta(seconds=90),
+    )
+    assert check_empty_tank_wattage((hum_90s,), now, events_90s) == frozenset({"switch.hum"})
+    assert len(events_90s) == 1
+
+    # Non-finite power_w (NaN / -inf) must never trigger false empty-tank or actuator power faults.
+    bad_hum = ActuatorStateSnapshot(
+        "switch.hum",
+        ActuatorRole.HUMIDIFIER,
+        True,
+        power_w=math.nan,
+        last_changed_at=now - timedelta(minutes=5),
+    )
+    bad_dehum = ActuatorStateSnapshot(
+        "switch.dehum",
+        ActuatorRole.DEHUMIDIFIER,
+        True,
+        power_w=-math.inf,
+        last_changed_at=now - timedelta(minutes=5),
+    )
+    events_bad: list[SafetyEvent] = []
+    assert check_empty_tank_wattage((bad_hum, bad_dehum), now, events_bad) == frozenset()
+    assert events_bad == []
+
+    bad_fan = ActuatorStateSnapshot(
+        "fan.exh",
+        ActuatorRole.EXHAUST_FAN,
+        True,
+        50.0,
+        power_w=-math.inf,
+        last_changed_at=now - timedelta(minutes=5),
+    )
+    fan_cmd = ActuatorCommand(
+        actuator_id="fan.exh",
+        role=ActuatorRole.EXHAUST_FAN,
+        turn_on=True,
+        level_pct=50.0,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        reason_key="passive_exhaust_cooling",
+    )
+    assert evaluate_actuator_power_faults((bad_fan,), (fan_cmd,), now) == ()

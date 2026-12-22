@@ -30,6 +30,9 @@ from ..const import (
     MIN_EXPECTED_HARVEST_DAY,
 )
 from ..engine import (
+    ActionHintState,
+    ClimateLoopState,
+    EnergyCounters,
     GeneticsType,
     GrowthPhase,
     OperatingMode,
@@ -284,7 +287,7 @@ def archive_active_cultivation_run(
         now=now,
         fallback_phase=state.active_phase.value,
         fallback_started_at=prev.phase_started_at,
-        phase_energy_kwh=prev.phase_energy_kwh,
+        phase_energy_kwh=prev.energy.phase_energy_kwh,
     )
     price = max(
         0.0,
@@ -319,7 +322,7 @@ def archive_active_cultivation_run(
         electricity_price_per_kwh=price,
         currency=hass.config.currency,
         phase_history=tuple(closed_phases),
-        role_energy_kwh=prev.role_energy_kwh,
+        role_energy_kwh=prev.energy.role_energy_kwh,
         notes=clean_optional_text(notes),
         snapshots=tuple(state.current_run_snapshots),
         journal=tuple(state.current_run_journal),
@@ -342,7 +345,7 @@ def enrich_latest_run_with_drying(
     counters = state.counters
     anchor = counters.phase_started_at or counters.run_started_at or now
     drying_days = max(1, int((now - anchor).total_seconds() // 86400) + 1)
-    drying_kwh = round(counters.energy_kwh_current_run, 4)
+    drying_kwh = round(counters.energy.energy_kwh_current_run, 4)
     merged_notes = merge_notes(latest.notes, clean_optional_text(notes))
     merged_journal = _merge_run_journal(latest.journal, state.current_run_journal)
     merged_snapshots = _merge_run_snapshots(latest.snapshots, state.current_run_snapshots)
@@ -493,8 +496,8 @@ def _archive_unarchived_post_harvest_run(
         anchor = state.counters.phase_started_at or now
         drying_days = max(1, int((now - anchor).total_seconds() // 86400) + 1)
         drying_kwh = (
-            round(state.counters.phase_energy_kwh, 4)
-            if state.counters.phase_energy_kwh > 0.0
+            round(state.counters.energy.phase_energy_kwh, 4)
+            if state.counters.energy.phase_energy_kwh > 0.0
             else None
         )
         # Keep cultivation and drying accounting disjoint to match finish_run(DRYING -> CURING).
@@ -561,14 +564,14 @@ def apply_start_new_run(
         was_post_harvest
         and not already_archived
         and prev.run_started_at is not None
-        and (prev.energy_kwh_current_run > 0.0 or prev.last_tick_utc is not None)
+        and (prev.energy.energy_kwh_current_run > 0.0 or prev.last_tick_utc is not None)
     ):
         archived_summary = _archive_unarchived_post_harvest_run(hass, entry, state, now=now)
         should_increment_counter = True
     elif (
         not was_post_harvest
         and prev.run_started_at is not None
-        and (prev.energy_kwh_current_run > 0.0 or prev.last_tick_utc is not None)
+        and (prev.energy.energy_kwh_current_run > 0.0 or prev.last_tick_utc is not None)
     ):
         archived_summary = archive_active_cultivation_run(hass, entry, state, now=now)
         should_increment_counter = True
@@ -623,17 +626,16 @@ def apply_start_new_run(
         accumulated_dli_mol_m2_d=0.0,
         daily_irrigation_seconds=prev.daily_irrigation_seconds,
         carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
-        energy_kwh_current_run=0.0,
-        lifetime_energy_kwh=prev.lifetime_energy_kwh,
-        light_dim_curve=prev.light_dim_curve,
-        pi_integral_error=0.0,
-        exhaust_saturated_seconds=0.0,
-        room_to_tent_gain=prev.room_to_tent_gain,
         drying_equilibrium_hours=0.0,
         last_door_open_utc=None,
         last_tick_utc=now,
         stability_score_ema=100.0,
         lights_on_shift=prev.lights_on_shift,
+        climate_loop=ClimateLoopState(room_to_tent_gain=prev.climate_loop.room_to_tent_gain),
+        energy=EnergyCounters(
+            lifetime_energy_kwh=prev.energy.lifetime_energy_kwh,
+            light_dim_curve=prev.energy.light_dim_curve,
+        ),
     )
     return archived_summary
 
@@ -673,7 +675,7 @@ def apply_phase_change(
         now=now,
         fallback_phase=prev_phase.value,
         fallback_started_at=state.counters.phase_started_at,
-        phase_energy_kwh=state.counters.phase_energy_kwh,
+        phase_energy_kwh=state.counters.energy.phase_energy_kwh,
     )
     closed_history.append(
         PhaseRecord(
@@ -697,31 +699,26 @@ def apply_phase_change(
         prev,
         run_started_at=run_start,
         phase_started_at=new_phase_start,
-        phase_energy_kwh=0.0,
-        phase_energy_hours=0.0,
-        pi_integral_error=0.0,
-        exhaust_saturated_seconds=0.0,
-        cooler_latched=False,
-        heater_latched=False,
-        dehumidifier_latched=False,
-        humidifier_latched=False,
-        lung_cool_assist_latched=False,
-        lung_dehum_assist_latched=False,
-        lung_cool_setpoint_offset_c=0.0,
-        lung_cool_baseline_room_temp_c=None,
-        lung_cool_baseline_tent_temp_c=None,
         drying_equilibrium_hours=0.0,
         drying_intervention_seconds=0.0,
         lamp_warmup_rise_c=None,
         lights_on_start_temp_c=None,
         ppfd_target_dim_pct=None,
-        heat_limited_light_cut_pct=0.0,
         limit_binding_seconds=(),
         saturation_active_seconds=(),
-        action_hint_pending_seconds=(),
-        action_hint_dismissed_codes=(),
-        action_hint_active_since=(),
-        action_hint_baseline_error=(),
+        climate_loop=ClimateLoopState(
+            room_to_tent_gain=prev.climate_loop.room_to_tent_gain,
+            lung_cool_no_benefit=prev.climate_loop.lung_cool_no_benefit,
+        ),
+        energy=replace(
+            prev.energy,
+            phase_energy_kwh=0.0,
+            phase_energy_hours=0.0,
+        ),
+        action_hints=ActionHintState(
+            snoozed_until=prev.action_hints.snoozed_until,
+            counts=prev.action_hints.counts,
+        ),
     )
     return prev_phase
 
@@ -916,19 +913,18 @@ def apply_finish_run(
         accumulated_dli_mol_m2_d=0.0,
         daily_irrigation_seconds=prev.daily_irrigation_seconds,
         carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
-        energy_kwh_current_run=0.0,
-        lifetime_energy_kwh=prev.lifetime_energy_kwh,
-        light_dim_curve=prev.light_dim_curve,
-        pi_integral_error=0.0,
-        exhaust_saturated_seconds=0.0,
-        room_to_tent_gain=prev.room_to_tent_gain,
         drying_equilibrium_hours=0.0,
         last_door_open_utc=prev.last_door_open_utc,
         last_tick_utc=now,
         stability_score_ema=100.0,
         role_load=prev.role_load,
-        action_hint_counts=prev.action_hint_counts,
         lights_on_shift=prev.lights_on_shift,
+        climate_loop=ClimateLoopState(room_to_tent_gain=prev.climate_loop.room_to_tent_gain),
+        energy=EnergyCounters(
+            lifetime_energy_kwh=prev.energy.lifetime_energy_kwh,
+            light_dim_curve=prev.energy.light_dim_curve,
+        ),
+        action_hints=ActionHintState(counts=prev.action_hints.counts),
         unmet_demand=prev.unmet_demand,
     )
     return summary
