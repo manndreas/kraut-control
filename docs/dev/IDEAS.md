@@ -6,7 +6,7 @@ and post-`v1.0` subsystems.
 - Technical debt, UX defects, and control-logic gaps live in
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
-- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#25`, `#28`, `#30`) live in
+- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#25`, `#28`, `#30`, `#37`) live in
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -41,7 +41,6 @@ and post-`v1.0` subsystems.
 | **P1** | **#34** | Energy | Phase-aware electricity forecast (light-index scaling, per-phase & per-device history, dim-curve calibration) | `S` / `M` | `Low` | Replaces flat run-average forecast; pairs with `#2`, `TD-37` |
 | **P2** | **#8 (Stage 1)** | Climate | **Done:** CO₂ visibility (`canopy_co2` sensor) & `P3` KWL fresh-air boost (`< 400 ppm` / `> 1200 ppm`) | `S` | `Low–Medium` | Stage 2 active `CO2_VALVE` remains `P4` below |
 | **P2** | **#22 (Stage 1)** | Hardware | Unified device bindings: composable adapter, same-device auto-grouping & duplicate-control guard | `M` | `Medium` | Fixes multi-entity fans showing as N devices; no config migration |
-| **P2** | **#37** | Light | Light-schedule flexibility: gradual night-phase shift, per-phase photoperiod & phase-duration plan | `S` / `M` | `Low–Medium` | Must honor flowering dark-period guard & `P2` pre-dark purge |
 | **P2** | **#39** | Climate | Demand-derived Lung-Room cooling setpoint (pre-cool room further when exhaust is saturated) | `S` / `M` | `Low–Medium` | **Depends on** `CG-01`–`CG-03` (exhaust authority signal) |
 | **P3** | **#5 (Stage 1–2)** | Irrigation | Multi-plant irrigation: docs, duplicate-actuator guard & per-zone VWC overrides | `S`–`M` | `Low–Medium` | Standalone without shared master-pump complexity |
 | **P3** | **#23** | Sensors | Sensor placement (`canopy` / `upper` / `lower` / `controller_probe` / `monitor_only`) & stratification | `M`–`L` | `Medium` | Short-term doc fix is `UX-03`; pairs with `CG-13`, `#22` |
@@ -657,37 +656,6 @@ and post-`v1.0` subsystems.
   `README.md`, `docs/dev/DEVELOPER.md`, optional `Dockerfile`/compose.
 - **Open questions:** Docker-only or venv too? Hosting/ops ownership for Stage
   2? Live physics loop vs. deterministic recorded sensor replay?
-
-### 37. Light-Schedule Flexibility (Gradual Night Shift & Phase-Duration Plan)
-
-- **Priority:** `P2` · **Effort:** Stage 1 `S` · Stage 2 `M` · Stage 3 `M` ·
-  **Risk:** Stage 1 `Low` · Stage 2 `Medium` (interacts with flowering dark
-  guard, camera guard, `P2` pre-dark purge, and ramps)
-- **Current state:** `lights_on_time` can only be moved via an immediate hard
-  cut in Reconfigure; changing photoperiod length requires an Autoflower option
-  or a custom `phase_recipe` subentry; phase durations exist only as internal
-  forecast tables (`_PHOTOPERIOD_REMAINING_DAYS` / `_AUTOFLOWER_REMAINING_DAYS`).
-- **Stages:**
-  1. **Discoverability (`S`):** Field Guide section on shifting light cycles &
-     photoperiods + form hints in Reconfigure and Recipe flows warning that
-     changes apply immediately and can disturb a flowering dark period.
-  2. **Gradual schedule shift (`M`):** Service/option
-     `shift_lights_on_time(target, max_minutes_per_day)` storing a pending
-     target and stepping effective `lights_on_time` daily through the existing
-     guard logic (in flowering, dark-period length must never shrink — shift
-     both edges together). Read-only status `"shifting: 06:00 → 08:00, day 3/8"`.
-  3. **Phase plan with durations (`M`):** Editable per-phase target days
-     (prefilled from typical tables) shown as a Run-card timeline with optional
-     reminder when a phase's planned length ends. **No automatic phase
-     switching** (remains manual or explicitly confirmed). Feeds `#34`
-     (forecast) and `#29` (harvest window).
-- **Change checklist:** `flows/{helpers,subentry_schemas}.py`,
-  `coordinator/config.py`, pure `engine/` photoperiod helper, `services.yaml` +
-  `services/`, `persistence/*` (`STORAGE_MINOR_VERSION`), Run card,
-  `locale/{en,de}.json`, `docs/CONTROLS.md`, Field Guide, DST/midnight/guard
-  tests.
-- **Open questions:** Default daily shift limit (15, 30, or 60 min)? Allow
-  shifts crossing midnight? Per-run plan only or reusable template per genetics?
 
 ### 38. Circulation Fan: Wind-Effect Variation & Stratification-Aware Control
 

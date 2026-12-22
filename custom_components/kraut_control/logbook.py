@@ -142,42 +142,32 @@ def _format_action_hint_message(data: dict[str, Any], *, lang: str, reason_key: 
     return t(lang, "logbook.templates.action_hint", hint=hint_title)
 
 
-def format_activity_message(data: dict[str, Any], *, language: str | None) -> str:
-    """Format a ``kraut_control_activity`` payload into a localized human-readable sentence."""
-    lang = normalize_language(language)
-    kind = str(data.get("kind", "actuator"))
-    reason_key = str(data.get("reason_key", ""))
-    priority = data.get("priority")
-
-    if kind == "actuator":
-        return _format_actuator_message(data, lang=lang)
-    if kind == "manual_hold":
-        target = (
-            _role_label(lang, data.get("role"))
-            if data.get("role")
-            else str(data.get("target_entity_id", "actuator"))
-        )
+def _format_lights_on_shift_message(kind: str, data: dict[str, Any], *, lang: str) -> str:
+    if kind == "lights_on_shift_started":
         return t(
-            lang, "logbook.templates.manual_hold", target=target, detail=data.get("detail", "")
+            lang,
+            "logbook.templates.lights_on_shift_started",
+            from_state=str(data.get("from_state") or ""),
+            to_state=str(data.get("to_state") or ""),
+            detail=str(data.get("detail") or ""),
         )
-    if kind == "actuator_exclusion":
-        target = (
-            _role_label(lang, data.get("role"))
-            if data.get("role")
-            else str(data.get("target_entity_id", "actuator"))
+    if kind == "lights_on_shift_completed":
+        return t(
+            lang,
+            "logbook.templates.lights_on_shift_completed",
+            to_state=str(data.get("to_state") or ""),
         )
-        if reason_key == "actuator_resumed":
-            return t(lang, "logbook.templates.actuator_resumed", target=target)
-        detail = str(data.get("detail") or "")
-        if detail and detail != "indefinite":
-            return t(
-                lang, "logbook.templates.actuator_excluded_timed", target=target, detail=detail
-            )
-        return t(lang, "logbook.templates.actuator_excluded_indefinite", target=target)
-    if kind == "safety":
-        reason_text = _reason_label(lang, reason_key)
-        base = t(lang, "logbook.templates.safety", reason=reason_text)
-        return f"{base} ({priority})" if priority else base
+    return t(
+        lang,
+        "logbook.templates.lights_on_shift_cancelled",
+        from_state=str(data.get("from_state") or ""),
+        to_state=str(data.get("to_state") or ""),
+    )
+
+
+def _format_lifecycle_message(
+    kind: str, data: dict[str, Any], *, lang: str, reason_key: str
+) -> str | None:
     if kind == "phase_change":
         return t(
             lang,
@@ -217,6 +207,55 @@ def format_activity_message(data: dict[str, Any], *, language: str | None) -> st
         )
     if kind == "action_hint":
         return _format_action_hint_message(data, lang=lang, reason_key=reason_key)
+    if kind in (
+        "lights_on_shift_started",
+        "lights_on_shift_completed",
+        "lights_on_shift_cancelled",
+    ):
+        return _format_lights_on_shift_message(kind, data, lang=lang)
+    return None
+
+
+def format_activity_message(data: dict[str, Any], *, language: str | None) -> str:
+    """Format a ``kraut_control_activity`` payload into a localized human-readable sentence."""
+    lang = normalize_language(language)
+    kind = str(data.get("kind", "actuator"))
+    reason_key = str(data.get("reason_key", ""))
+    priority = data.get("priority")
+
+    if kind == "actuator":
+        return _format_actuator_message(data, lang=lang)
+    if kind == "manual_hold":
+        target = (
+            _role_label(lang, data.get("role"))
+            if data.get("role")
+            else str(data.get("target_entity_id", "actuator"))
+        )
+        return t(
+            lang, "logbook.templates.manual_hold", target=target, detail=data.get("detail", "")
+        )
+    if kind == "actuator_exclusion":
+        target = (
+            _role_label(lang, data.get("role"))
+            if data.get("role")
+            else str(data.get("target_entity_id", "actuator"))
+        )
+        if reason_key == "actuator_resumed":
+            return t(lang, "logbook.templates.actuator_resumed", target=target)
+        detail = str(data.get("detail") or "")
+        if detail and detail != "indefinite":
+            return t(
+                lang, "logbook.templates.actuator_excluded_timed", target=target, detail=detail
+            )
+        return t(lang, "logbook.templates.actuator_excluded_indefinite", target=target)
+    if kind == "safety":
+        reason_text = _reason_label(lang, reason_key)
+        base = t(lang, "logbook.templates.safety", reason=reason_text)
+        return f"{base} ({priority})" if priority else base
+    if (
+        lifecycle_msg := _format_lifecycle_message(kind, data, lang=lang, reason_key=reason_key)
+    ) is not None:
+        return lifecycle_msg
     return _reason_label(lang, reason_key or kind)
 
 

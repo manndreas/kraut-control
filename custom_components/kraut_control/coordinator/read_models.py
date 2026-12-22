@@ -5,6 +5,7 @@ Widgets must not re-derive domain rules; they ask these functions.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal
@@ -236,6 +237,7 @@ def compute_run_energy_projection(
     active_phase: GrowthPhase,
     genetics: GeneticsType,
     price_per_kwh: float,
+    phase_plan: Mapping[str, int] | None = None,
 ) -> RunEnergyProjection:
     """Compute the run-cost forecast used by the projected-cost sensor and the run card."""
     elapsed_hours = (
@@ -251,11 +253,14 @@ def compute_run_energy_projection(
         phase=active_phase,
         genetics=genetics,
         phase_day=phase_day,
+        phase_plan=phase_plan,
     )
     remaining = (
         projection.assumed_remaining_days
         if projection is not None
-        else estimate_remaining_run_days(active_phase, genetics, phase_day=phase_day)
+        else estimate_remaining_run_days(
+            active_phase, genetics, phase_day=phase_day, phase_plan=phase_plan
+        )
     )
     return RunEnergyProjection(projection, elapsed_hours, phase_day, remaining)
 

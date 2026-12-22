@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Light-schedule flexibility — gradual night-phase shift & editable phase-duration plan (`STORAGE_MINOR_VERSION` 18):**
+  Added `kraut_control.shift_lights_on_time` (`target_time`,
+  `max_minutes_per_day` default `30 min`, `cancel`) to move daily
+  `lights_on_time` along the shortest 24-hour path (including across midnight)
+  without ever shortening a flowering dark period — later shifts extend
+  darkness, earlier shifts shorten the light phase with `P2` Pre-Dark Purge,
+  ramps, and camera dark guards aligned automatically, and completed shifts sync
+  back into `entry.data` (while manual Reconfigure edits cancel any active
+  shift); added editable per-run phase-duration plans (`kraut_control.set_phase_plan`
+  plus `keep_phase_plan` on `start_new_run`) prefilled from Photoperiod/Autoflower
+  tables and wired into `estimate_remaining_run_days` / energy forecasts; added
+  an interactive Phase Plan timeline with inline editor and advisory "planned
+  end reached" notice on `kraut-control-run-card` (strictly advisory — never
+  auto-switches phases), shift status & cancel controls on
+  `kraut-control-light-cycle-card` and `kraut-control-run-card`, an opt-in
+  disabled-by-default `phase_plan_due` diagnostic binary sensor with native
+  `kraut_control.phase_plan_due` trigger & condition, immediate-impact form
+  warnings in Reconfigure and Phase Recipe flows, and a bilingual EN/DE Field
+  Guide section in Chapter 02.
 - **Live Action Hints for manual interventions (`STORAGE_MINOR_VERSION` 17):**
   Added a pure, strictly advisory `engine/action_hints.py` module evaluating 8
   live manual interventions (`open_window_cool`, `open_window_dry`,

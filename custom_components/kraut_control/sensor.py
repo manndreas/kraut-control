@@ -61,13 +61,17 @@ from .coordinator.read_models import (
     resolve_stability_summary,
 )
 from .engine import (
+    PLAN_PHASES,
     ControllerStatus,
     IrrigationZoneStatus,
+    LightsOnShiftState,
     LungRoomStatus,
     ZoneKind,
-    evaluate_photoperiod_window,
+    evaluate_effective_photoperiod,
     evaluate_ventilation_feasibility,
     is_manual_inspection_light_active,
+    is_phase_plan_due,
+    resolve_phase_plan_days,
 )
 from .entity import KrautControlEntity
 from .i18n import format_action_hint, normalize_language, t_or
@@ -123,19 +127,44 @@ def _has_grow_light(coord: KrautControlCoordinator) -> bool:
     return bool(coord.entry.data.get(CONF_GROW_LIGHT))
 
 
+def _format_lights_on_shift_attr(shift: LightsOnShiftState | None) -> dict[str, Any] | None:
+    if shift is None:
+        return None
+    return {
+        "start_time": shift.start_time.strftime("%H:%M"),
+        "current_time": shift.current_time.strftime("%H:%M"),
+        "target_time": shift.target_time.strftime("%H:%M"),
+        "max_minutes_per_day": shift.max_minutes_per_day,
+        "direction": "later" if shift.step_direction >= 0 else "earlier",
+        "completed_steps": shift.completed_steps,
+        "total_steps": shift.total_steps,
+        "next_step_at_utc": (
+            shift.next_step_at_utc.isoformat() if shift.next_step_at_utc is not None else None
+        ),
+    }
+
+
 def _next_light_transition_attributes(data: GrowboxCoordinatorData) -> Mapping[str, Any]:
     targets = data.snapshot.targets
+    shift = data.result.counters.lights_on_shift
     if targets.lock_light_off or targets.hours_on <= 0.0:
         next_state = "continuous_dark"
     elif targets.hours_on >= 24.0:
         next_state = "continuous_light"
     else:
-        photo_win = evaluate_photoperiod_window(
-            data.snapshot.local_time,
-            lights_on_time=data.snapshot.config.lights_on_time,
+        # Evaluate the scheduled photoperiod window (not result.is_lights_on, which is True
+        # during dark-period standby inspection light) while honoring any active shift.
+        photo_win, _, _, _ = evaluate_effective_photoperiod(
+            local_time=data.snapshot.local_time,
+            base_lights_on_time=(
+                data.result.completed_lights_on_time or data.snapshot.config.lights_on_time
+            ),
+            shift=shift,
             hours_on=targets.hours_on,
             lock_light_off=targets.lock_light_off,
+            pre_dark_purge_minutes=data.snapshot.config.pre_dark_purge_minutes,
             local_dt=data.snapshot.local_dt,
+            now_utc=data.snapshot.now_utc,
         )
         next_state = "off" if photo_win.is_lights_on else "on"
     return {
@@ -143,6 +172,7 @@ def _next_light_transition_attributes(data: GrowboxCoordinatorData) -> Mapping[s
         "hours_on": targets.hours_on,
         "hours_off": targets.hours_off,
         "dark_period_light_leak_guard": targets.dark_period_light_leak_guard,
+        "lights_on_shift": _format_lights_on_shift_attr(shift),
     }
 
 
@@ -218,6 +248,18 @@ def _status_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any
         }
         for item in data.result.limited_actuators
     ]
+    state = coord.stored_state
+    phase_day = _days_since(data.result.counters.phase_started_at, now)
+    genetics = entry_genetics(
+        state.current_run_metadata.genetics_type or coord.entry.data.get(CONF_GENETICS_TYPE)
+    )
+    phase_due, planned_days = is_phase_plan_due(
+        active_phase=state.active_phase,
+        phase_day=phase_day,
+        genetics=genetics,
+        custom_plan=state.current_run_phase_plan,
+    )
+    resolved_plan = resolve_phase_plan_days(genetics, state.current_run_phase_plan)
     return {
         "reason_key": reason_key,
         "status_reason": t_or(lang, f"logbook.reasons.{reason_key}", reason_key),
@@ -232,6 +274,10 @@ def _status_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any
         "limited_actuators": limited_actuators,
         "capacity_diagnostics": dict(data.result.capacity_states),
         "action_hints": [format_action_hint(hint, lang=lang) for hint in data.result.action_hints],
+        "lights_on_shift": _format_lights_on_shift_attr(data.result.counters.lights_on_shift),
+        "phase_plan_due": phase_due,
+        "phase_plan_target_days": planned_days,
+        "phase_plan_days": {p.value: resolved_plan[p] for p in PLAN_PHASES},
         "operating_mode": data.snapshot.operating_mode.value,
         "is_lights_on": data.result.is_lights_on,
         "advisor_recommendation": data.result.advisor_recommendation,
@@ -885,7 +931,10 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
 
     def __init__(self, coordinator: KrautControlCoordinator) -> None:
         super().__init__(coordinator, "projected_run_electricity_cost")
-        self._cached_key: tuple[datetime, float, datetime | None, str, float, str] | None = None
+        self._cached_key: (
+            tuple[datetime, float, datetime | None, str, float, str, tuple[tuple[str, int], ...]]
+            | None
+        ) = None
         self._cached_forecast: RunEnergyProjection | None = None
 
     def _compute_projection(self) -> RunEnergyProjection:
@@ -899,9 +948,16 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
                 DEFAULT_ELECTRICITY_PRICE_PER_KWH,
             ),
         )
-        active_phase = self.coordinator.stored_state.active_phase
-        genetics = entry_genetics(self.coordinator.entry.data.get(CONF_GENETICS_TYPE))
+        stored = self.coordinator.stored_state
+        active_phase = stored.active_phase
+        meta = getattr(stored, "current_run_metadata", None)
+        genetics = entry_genetics(
+            (meta.genetics_type if meta is not None else None)
+            or self.coordinator.entry.data.get(CONF_GENETICS_TYPE)
+        )
         counters = data.result.counters
+        phase_plan = getattr(stored, "current_run_phase_plan", None) or {}
+        plan_key = tuple(sorted(phase_plan.items()))
         # Key on immutable forecast inputs instead of id(data), which CPython can recycle after GC.
         cache_key = (
             data.snapshot.now_utc,
@@ -910,6 +966,7 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
             active_phase.value,
             price,
             genetics.value,
+            plan_key,
         )
         if self._cached_key == cache_key and self._cached_forecast is not None:
             return self._cached_forecast
@@ -919,6 +976,7 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
             active_phase=active_phase,
             genetics=genetics,
             price_per_kwh=price,
+            phase_plan=phase_plan,
         )
         self._cached_key = cache_key
         self._cached_forecast = forecast

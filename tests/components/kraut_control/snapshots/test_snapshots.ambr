@@ -179,6 +179,7 @@
             'turn_on': True,
           }),
         ]),
+        'completed_lights_on_time': None,
         'counters': dict({
           'accumulated_dli_mol_m2_d': 0.0,
           'action_hint_active_since': list([
@@ -213,6 +214,7 @@
           'last_door_open_utc': None,
           'last_tick_utc': '2026-12-09T12:00:00+00:00',
           'lifetime_energy_kwh': 0.0,
+          'lights_on_shift': None,
           'lights_on_start_temp_c': None,
           'limit_binding_seconds': list([
           ]),
@@ -496,6 +498,7 @@
           'last_door_open_utc': None,
           'last_tick_utc': None,
           'lifetime_energy_kwh': 0.0,
+          'lights_on_shift': None,
           'lights_on_start_temp_c': None,
           'limit_binding_seconds': list([
           ]),
@@ -652,6 +655,8 @@
             'started_at': '2026-11-19T12:00:00+00:00',
           }),
         ]),
+        'current_run_phase_plan': dict({
+        }),
         'current_run_snapshots': list([
         ]),
         'custom_recipe_subentry_id': None,
@@ -690,6 +695,7 @@
         'last_run_summary': None,
         'last_tick_utc': '2026-12-09T12:00:00+00:00',
         'lifetime_energy_kwh': 0.0,
+        'lights_on_shift': None,
         'lights_on_start_temp_c': None,
         'limit_binding_seconds': dict({
         }),
@@ -2835,6 +2841,69 @@
     'last_reported': <ANY>,
     'last_updated': <ANY>,
     'state': 'on',
+  })
+# ---
+# name: test_platform_entity_snapshots[binary_sensor][binary_sensor.snapshot_growbox_phase_plan_end_reached-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kraut_control', '01KRAUTSNAPSHOTENTRY000000')]>,
+    'disabled_by': None,
+    'domain': 'binary_sensor',
+    'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
+    'entity_id': 'binary_sensor.snapshot_growbox_phase_plan_end_reached',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Phase plan end reached',
+    'options': dict({
+    }),
+    'original_device_class': None,
+    'original_icon': None,
+    'original_name': 'Phase plan end reached',
+    'platform': 'kraut_control',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'phase_plan_due',
+    'unique_id': '01KRAUTSNAPSHOTENTRY000000_phase_plan_due',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_platform_entity_snapshots[binary_sensor][binary_sensor.snapshot_growbox_phase_plan_end_reached-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      'active_phase': 'early_flower',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Phase plan end reached',
+      'overdue_days': 0,
+      'phase_day': 21,
+      'phase_plan': dict({
+        'drying': 7,
+        'early_flower': 21,
+        'early_veg': 15,
+        'late_flower': 7,
+        'late_veg': 10,
+        'seedling': 15,
+        'stretch': 20,
+      }),
+      'planned_days': 21,
+    }),
+    'context': <ANY>,
+    'entity_id': 'binary_sensor.snapshot_growbox_phase_plan_end_reached',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'off',
   })
 # ---
 # name: test_platform_entity_snapshots[binary_sensor][binary_sensor.snapshot_growbox_sensor_fusion_degraded-entry]
@@ -5189,6 +5258,7 @@
       'inspection_light_active': False,
       'inspection_light_ends_at': None,
       'is_lights_on': False,
+      'lights_on_shift': None,
       'limited_actuators': list([
       ]),
       'maintenance_pause_active': False,
@@ -5218,6 +5288,17 @@
         'emergency_thermal_cutoff',
         'emergency_leak_lockout',
       ]),
+      'phase_plan_days': dict({
+        'drying': 7,
+        'early_flower': 21,
+        'early_veg': 15,
+        'late_flower': 7,
+        'late_veg': 10,
+        'seedling': 15,
+        'stretch': 20,
+      }),
+      'phase_plan_due': False,
+      'phase_plan_target_days': 21,
       'reason_key': 'passive_exhaust_cooling',
       'safety_events': list([
         'flowering_dark_period_light_on',
@@ -5788,6 +5869,7 @@
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Next light transition',
       'hours_off': 12.0,
       'hours_on': 12.0,
+      'lights_on_shift': None,
       'next_state': 'on',
     }),
     'context': <ANY>,

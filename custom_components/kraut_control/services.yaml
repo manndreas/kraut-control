@@ -66,6 +66,11 @@ start_new_run:
             - advisor
             - standby
           translation_key: operating_mode
+    keep_phase_plan:
+      required: false
+      default: false
+      selector:
+        boolean:
 
 set_phase_day:
   target:
@@ -421,3 +426,94 @@ reset_carbon_filter_wear:
   target:
     entity:
       - integration: kraut_control
+
+shift_lights_on_time:
+  target:
+    entity:
+      - integration: kraut_control
+  fields:
+    target_time:
+      required: false
+      selector:
+        time:
+    max_minutes_per_day:
+      required: false
+      default: 30
+      selector:
+        number:
+          min: 5
+          max: 120
+          step: 5
+          unit_of_measurement: min
+    cancel:
+      required: false
+      default: false
+      selector:
+        boolean:
+
+set_phase_plan:
+  target:
+    entity:
+      - integration: kraut_control
+  fields:
+    seedling:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 365
+          step: 1
+          unit_of_measurement: d
+    early_veg:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 365
+          step: 1
+          unit_of_measurement: d
+    late_veg:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 365
+          step: 1
+          unit_of_measurement: d
+    stretch:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 365
+          step: 1
+          unit_of_measurement: d
+    early_flower:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 365
+          step: 1
+          unit_of_measurement: d
+    late_flower:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 365
+          step: 1
+          unit_of_measurement: d
+    drying:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 365
+          step: 1
+          unit_of_measurement: d
+    reset_to_defaults:
+      required: false
+      default: false
+      selector:
+        boolean:

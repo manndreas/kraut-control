@@ -229,6 +229,8 @@ energy counters for a fresh grow.
 - **`operating_mode`** *(optional)*: Explicit mode override (`autopilot`,
   `advisor`, `standby`). When omitted, `standby` automatically resumes
   `autopilot` while `advisor` is preserved.
+- **`keep_phase_plan`** *(optional, default `false`)*: Preserve the current
+  custom per-phase duration plan instead of resetting to genetics defaults.
 
 ### `kraut_control.set_phase_day`
 
@@ -237,6 +239,41 @@ onboarding an already running tent.
 
 - **Target:** Growbox entity, device, area, floor, or label
 - **`phase_day`** *(required, `1..365`)*: Current day in phase.
+
+### `kraut_control.shift_lights_on_time`
+
+Gradually shifts daily `lights_on_time` across cycles along the shortest path on
+the 24-hour clock (including across midnight) without ever shrinking a flowering
+dark period: later shifts extend darkness by the daily step, while earlier
+shifts shorten the light phase so the ensuing dark period stays full length
+(with `P2` Pre-Dark Purge, sunrise/sunset ramps, and camera dark guards aligned
+automatically). Once the target is reached, `lights_on_time` syncs back into the
+growbox configuration automatically.
+
+- **Target:** Growbox entity, device, area, floor, or label
+- **`target_time`** *(optional time, required unless `cancel: true`)*: Desired
+  wall-clock lights-on time (`HH:MM` or `HH:MM:SS`).
+- **`max_minutes_per_day`** *(optional integer, `5..120`, default `30`)*:
+  Maximum shift applied per photoperiod cycle in minutes.
+- **`cancel`** *(optional boolean, default `false`)*: Abort an active gradual
+  shift and keep the currently reached effective `lights_on_time`.
+
+### `kraut_control.set_phase_plan`
+
+Sets editable per-phase planned durations (days) for the active grow run,
+powering the **Run & Maintenance** phase-plan timeline, remaining-days energy
+forecasts, and optional advisory reminders (including the disabled-by-default
+`binary_sensor.<growbox>_phase_plan_due` entity and
+`kraut_control.phase_plan_due` trigger/condition). Growth phases **never**
+switch automatically.
+
+- **Target:** Growbox entity, device, area, floor, or label
+- **`seedling` / `early_veg` / `late_veg` / `stretch` / `early_flower` /
+  `late_flower` / `drying`** *(optional integers, `1..365`)*: Planned days for
+  each respective phase.
+- **`reset_to_defaults`** *(optional boolean, default `false`)*: Clear custom
+  overrides and restore the typical Photoperiod (`95 d`) or Autoflower (`72 d`)
+  defaults.
 
 ### `kraut_control.finish_run`
 

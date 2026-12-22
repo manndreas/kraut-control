@@ -76,6 +76,11 @@ AUTOMATION_SPECS: Final[tuple[BinaryAutomationSpec, ...]] = (
         unique_id_suffix="_action_hint_active",
         problem_only=False,
     ),
+    BinaryAutomationSpec(
+        key="phase_plan_due",
+        unique_id_suffix="_phase_plan_due",
+        problem_only=False,
+    ),
 )
 
 

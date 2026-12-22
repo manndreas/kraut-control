@@ -172,6 +172,7 @@ class StoredGrowboxState:
     run_counter: int = 1
     current_run_metadata: RunMetadata = field(default_factory=RunMetadata)
     current_run_phase_history: list[PhaseRecord] = field(default_factory=list)
+    current_run_phase_plan: dict[str, int] = field(default_factory=dict)
     current_run_snapshots: list[RunSnapshotRecord] = field(default_factory=list)
     current_run_journal: list[RunJournalEntry] = field(default_factory=list)
     run_history: list[LastRunSummary] = field(default_factory=list)

@@ -169,7 +169,7 @@
         },
         "data_description": {
           "grow_light": "Schalt- oder dimmbare Lampe, Schaltsteckdose, 0-10V-Kanal oder Stufen-Auswahl.",
-          "lights_on_time": "Uhrzeit des Sonnenaufgangs im Zelt für Photoperiode und Tag/Nacht-Sollwerte.",
+          "lights_on_time": "Uhrzeit des Sonnenaufgangs im Zelt für Photoperiode und Tag/Nacht-Sollwerte. Direkte Änderungen wirken sofort und können eine aktive Blüte-Dunkelphase stören — nutze für schrittweise Verschiebungen die Aktion shift_lights_on_time.",
           "exhaust_fan": "Haupt-Abluftlüfter, stufenlose Drehzahl-Entität oder mehrstufige Auswahl.",
           "carbon_filter_installed": "Begrenzt die Sämlings-Luftfeuchte auf max. 68 % rF zum Schutz der Aktivkohle.",
           "circulation_fans": "Ein oder mehrere Clip-/Umluftventilatoren, Schaltsteckdosen oder Stufen-Entitäten im Zelt."
@@ -798,7 +798,7 @@
           "data_description": {
             "recipe_name": "Eindeutiger Name in der Phasenauswahl der Growbox.",
             "base_phase": "Übernimmt Schutzregeln (z. B. Schimmelpriorität oder Lichtsperre beim Trocknen) dieser Phase.",
-            "photoperiod_hours_on": "Tägliche Beleuchtungsdauer für photoperiodische Genetik (0 für Dunkeltrocknung).",
+            "photoperiod_hours_on": "Tägliche Beleuchtungsdauer für photoperiodische Genetik (0 für Dunkeltrocknung). Änderungen wirken sofort bei aktivem Rezept — vermeide es, eine laufende Blüte-Dunkelphase zu verkürzen.",
             "target_light_intensity_pct": "Standard-Dimmstufe in % für dieses Rezept im Modus 'Phasen-Automatik'."
           },
           "sections": {
@@ -848,7 +848,7 @@
           "data_description": {
             "recipe_name": "Eindeutiger Name in der Phasenauswahl der Growbox.",
             "base_phase": "Übernimmt Schutzregeln (z. B. Schimmelpriorität oder Lichtsperre beim Trocknen) dieser Phase.",
-            "photoperiod_hours_on": "Tägliche Beleuchtungsdauer für photoperiodische Genetik (0 für Dunkeltrocknung).",
+            "photoperiod_hours_on": "Tägliche Beleuchtungsdauer für photoperiodische Genetik (0 für Dunkeltrocknung). Änderungen wirken sofort bei aktivem Rezept — vermeide es, eine laufende Blüte-Dunkelphase zu verkürzen.",
             "target_light_intensity_pct": "Standard-Dimmstufe in % für dieses Rezept im Modus 'Phasen-Automatik'."
           },
           "sections": {
@@ -1151,6 +1151,9 @@
       "action_hint_active": {
         "name": "Handlungshinweis aktiv"
       },
+      "phase_plan_due": {
+        "name": "Geplantes Phasenende erreicht"
+      },
       "lung_room_mold_risk": {
         "name": "Raum-Schimmel- / Kondensationsrisiko"
       },
@@ -1294,6 +1297,10 @@
         "operating_mode": {
           "name": "Betriebsmodus",
           "description": "Optionale Moduswahl. Ohne Angabe wechselt Standby automatisch auf Autopilot; Advisor bleibt erhalten."
+        },
+        "keep_phase_plan": {
+          "name": "Aktuellen Phasenplan behalten",
+          "description": "Behält den angepassten Phasen-Dauer-Plan bei, statt auf die Genetik-Standardwerte zurückzusetzen."
         }
       }
     },
@@ -1560,6 +1567,62 @@
     "reset_carbon_filter_wear": {
       "name": "AKF-Verschleiß zurücksetzen",
       "description": "Setzt den feuchtegewichteten Aktivkohlefilter-Verschleißzähler nach einem Filterwechsel auf 0 Stunden zurück."
+    },
+    "shift_lights_on_time": {
+      "name": "Licht-Startzeit schrittweise verschieben",
+      "description": "Verschiebt die tägliche Licht-Startzeit über mehrere Zyklen Richtung Zielzeit, ohne jemals eine Blüte-Dunkelphase zu verkürzen (später verlängert die Nacht; früher verkürzt die Lichtphase).",
+      "fields": {
+        "target_time": {
+          "name": "Ziel-Startzeit",
+          "description": "Gewünschte Uhrzeit für Licht-an (kürzester Weg über die 24h-Uhr, auch über Mitternacht)."
+        },
+        "max_minutes_per_day": {
+          "name": "Max. Verschiebung pro Tag",
+          "description": "Maximaler Tagesschritt in Minuten (5–120, Standard 30)."
+        },
+        "cancel": {
+          "name": "Aktiven Shift abbrechen",
+          "description": "Bricht eine laufende schrittweise Verschiebung ab und behält die aktuell erreichte Licht-Startzeit bei."
+        }
+      }
+    },
+    "set_phase_plan": {
+      "name": "Phasen-Dauer-Plan festlegen",
+      "description": "Aktualisiert die geplanten Tage pro Wachstumsphase für die Durchgangs-Timeline, optionale Hinweise und die Stromprognose (schaltet Phasen niemals automatisch um).",
+      "fields": {
+        "seedling": {
+          "name": "Sämling / Steckling (Tage)",
+          "description": "Geplante Tage in Sämling / Steckling (1–365)."
+        },
+        "early_veg": {
+          "name": "Frühe Vegi (Tage)",
+          "description": "Geplante Tage in Frühe Vegi (1–365)."
+        },
+        "late_veg": {
+          "name": "Späte Vegi (Tage)",
+          "description": "Geplante Tage in Späte Vegi (1–365)."
+        },
+        "stretch": {
+          "name": "Stretch / Übergang (Tage)",
+          "description": "Geplante Tage in Stretch / Übergang (1–365)."
+        },
+        "early_flower": {
+          "name": "Frühe / Mittlere Blüte (Tage)",
+          "description": "Geplante Tage in Frühe / Mittlere Blüte (1–365)."
+        },
+        "late_flower": {
+          "name": "Späte Blüte / Reife (Tage)",
+          "description": "Geplante Tage in Späte Blüte / Reife (1–365)."
+        },
+        "drying": {
+          "name": "Trocknung (Tage)",
+          "description": "Geplante Tage in 60/60-Trocknung (1–365)."
+        },
+        "reset_to_defaults": {
+          "name": "Auf Genetik-Standard zurücksetzen",
+          "description": "Verwirft eigene Phasendauern und stellt die typischen Photoperiodisch- oder Autoflower-Standardwerte wieder her."
+        }
+      }
     }
   },
   "triggers": {
@@ -1658,6 +1721,18 @@
           "name": "Mindestens für"
         }
       }
+    },
+    "phase_plan_due": {
+      "name": "Geplante Phasendauer erreicht",
+      "description": "Hinweis-Auslöser, sobald die aktive Phase ihre geplante Tageszahl überschreitet (erfordert Aktivierung des Diagnose-Binärsensors Geplantes Phasenende erreicht; schaltet niemals automatisch um).",
+      "fields": {
+        "behavior": {
+          "name": "Auslösen wenn"
+        },
+        "for": {
+          "name": "Mindestens für"
+        }
+      }
     }
   },
   "conditions": {
@@ -1748,6 +1823,18 @@
     "action_hint_active": {
       "name": "Manueller Handlungshinweis aktiv",
       "description": "Prüft, ob für eine Growbox aktuell ein manueller Handlungshinweis aktiv ist.",
+      "fields": {
+        "behavior": {
+          "name": "Bedingung erfüllt wenn"
+        },
+        "for": {
+          "name": "Mindestens für"
+        }
+      }
+    },
+    "phase_plan_due": {
+      "name": "Geplante Phasendauer erreicht",
+      "description": "Prüft, ob die aktive Wachstumsphase aktuell ihre geplante Tageszahl überschreitet.",
       "fields": {
         "behavior": {
           "name": "Bedingung erfüllt wenn"
@@ -1915,6 +2002,9 @@
     },
     "invalid_numeric_value": {
       "message": "Zahlenwert für {entity} muss eine endliche Zahl sein."
+    },
+    "shift_target_time_required": {
+      "message": "Bitte target_time angeben oder cancel: true setzen, um einen aktiven Shift abzubrechen."
     }
   },
   "system_health": {

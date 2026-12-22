@@ -443,6 +443,7 @@ def apply_start_new_run(
     breeder: str | None = None,
     plant_count: int | None = None,
     substrate_note: str | None = None,
+    keep_phase_plan: bool = False,
 ) -> LastRunSummary | None:
     """Archive any active run without clobbering post-harvest archives and reset for a new run."""
     prev = state.counters
@@ -512,6 +513,8 @@ def apply_start_new_run(
     state.flower_started_at = start_ts if initial_phase in FLOWER_PHASES else None
     state.completed_flower_days = 0
     state.current_run_phase_history = [PhaseRecord(phase=initial_phase.value, started_at=start_ts)]
+    if not keep_phase_plan:
+        state.current_run_phase_plan = {}
     state.current_run_snapshots = []
     state.current_run_journal = []
 
@@ -535,6 +538,7 @@ def apply_start_new_run(
         last_door_open_utc=None,
         last_tick_utc=now,
         stability_score_ema=100.0,
+        lights_on_shift=prev.lights_on_shift,
     )
     return archived_summary
 
@@ -682,6 +686,7 @@ def apply_reconfigured_state(
     phase_day: int,
     fallback_day: int = 1,
     baseline: tuple[str, str, int] | None = None,
+    cancel_lights_on_shift: bool = False,
 ) -> bool:
     """Apply reconfigured mode, phase, or phase_day edits to ``state``; return True if changed."""
     current_day = (
@@ -717,6 +722,9 @@ def apply_reconfigured_state(
         changed = True
     elif clamped_day != base_day:
         apply_set_phase_day(state, now=now, phase_day=clamped_day)
+        changed = True
+    if cancel_lights_on_shift and state.counters.lights_on_shift is not None:
+        state.counters = replace(state.counters, lights_on_shift=None)
         changed = True
     return changed
 
@@ -813,6 +821,7 @@ def apply_finish_run(
         stability_score_ema=100.0,
         role_load=prev.role_load,
         action_hint_counts=prev.action_hint_counts,
+        lights_on_shift=prev.lights_on_shift,
         unmet_demand=prev.unmet_demand,
     )
     return summary

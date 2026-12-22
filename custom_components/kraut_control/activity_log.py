@@ -88,6 +88,9 @@ _KIND_ICONS: Final[dict[str, str]] = {
     "carbon_filter_replaced": "mdi:air-filter",
     "journal_entry": "mdi:notebook-edit-outline",
     "action_hint": "mdi:lightbulb-on-outline",
+    "lights_on_shift_started": "mdi:sun-clock-outline",
+    "lights_on_shift_completed": "mdi:sun-clock-outline",
+    "lights_on_shift_cancelled": "mdi:sun-clock-outline",
 }
 
 

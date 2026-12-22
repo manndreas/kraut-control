@@ -73,6 +73,8 @@ type RunLimitingFactor = Literal[
     "sensor_unavailable",
 ]
 type RunCarbonFilterStatus = Literal["ok", "warning", "replace"]
+type LightsOnShiftDirection = Literal["later", "earlier"]
+type RunPhasePlanStatus = Literal["completed", "active", "upcoming"]
 type OverviewMetricStatus = Literal[
     "in_range", "below", "above", "above_ceiling", "unavailable", "neutral"
 ]
@@ -373,6 +375,19 @@ class PhaseTipPayload(TypedDict):
     empty_message: NotRequired[str]
 
 
+class LightsOnShiftPayload(TypedDict):
+    """Active gradual daily ``lights_on_time`` shift summary (#37)."""
+
+    start_time: str
+    current_time: str
+    target_time: str
+    max_minutes_per_day: int
+    direction: LightsOnShiftDirection
+    completed_steps: int
+    total_steps: int
+    next_step_at_utc: NotRequired[str | None]
+
+
 class LightCyclePayload(TypedDict):
     """Payload for ``kraut_control/light_cycle``."""
 
@@ -422,6 +437,7 @@ class LightCyclePayload(TypedDict):
     inspection_light_active: NotRequired[bool]
     thermal_dimming_active: NotRequired[bool]
     thermal_shutoff_active: NotRequired[bool]
+    lights_on_shift: NotRequired[LightsOnShiftPayload | None]
     server_now_utc: NotRequired[str]
     server_local_minutes: NotRequired[float]
     labels: NotRequired[dict[str, str]]
@@ -927,6 +943,30 @@ class RunCarbonFilterPayload(TypedDict):
     entity_id: NotRequired[str | None]
 
 
+class RunPhasePlanItem(TypedDict):
+    """Single phase segment inside ``RunPhasePlanPayload`` (#37)."""
+
+    phase: str
+    label: str
+    planned_days: int
+    actual_days: NotRequired[int | None]
+    status: RunPhasePlanStatus
+    is_custom: bool
+    due: bool
+
+
+class RunPhasePlanPayload(TypedDict):
+    """Editable per-run phase-duration plan and advisory due indicator (#37)."""
+
+    items: list[RunPhasePlanItem]
+    total_planned_days: int
+    is_custom: bool
+    active_phase_due: bool
+    active_planned_days: NotRequired[int | None]
+    overdue_days: NotRequired[int]
+    phase_plan_due_entity_id: NotRequired[str | None]
+
+
 class RunOverviewEntities(TypedDict):
     """Home Assistant entity IDs linked to the run overview card."""
 
@@ -959,6 +999,8 @@ class RunOverviewPayload(TypedDict):
     limiting_factor: NotRequired[RunLimitingFactor]
     energy: NotRequired[RunEnergyPayload | None]
     carbon_filter: NotRequired[RunCarbonFilterPayload | None]
+    phase_plan: NotRequired[RunPhasePlanPayload | None]
+    lights_on_shift: NotRequired[LightsOnShiftPayload | None]
     entities: NotRequired[RunOverviewEntities]
     server_now_utc: NotRequired[str]
     labels: NotRequired[dict[str, str]]

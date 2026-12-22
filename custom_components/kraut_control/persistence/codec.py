@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
@@ -14,6 +14,7 @@ from ..const import (
     DEFAULT_ACTION_HINT_PERSISTENCE_SECONDS,
     DEFAULT_APPLIANCE_SATURATION_SECONDS,
     DEFAULT_LAMP_WARMUP_MAX_RISE_C,
+    DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES,
     DEFAULT_LIMIT_RELEVANCE_SECONDS,
     DEFAULT_LUNG_COOL_MAX_OFFSET_C,
     JOURNAL_CATEGORIES,
@@ -21,19 +22,23 @@ from ..const import (
     MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
     MAX_JOURNAL_ENTRIES_PER_RUN,
     MAX_JOURNAL_TEXT_LENGTH,
+    MAX_LIGHTS_ON_SHIFT_STEP_MINUTES,
     MAX_RUN_HISTORY,
     MAX_SNAPSHOTS_PER_RUN,
     MAX_VALID_TEMP_C,
+    MIN_LIGHTS_ON_SHIFT_STEP_MINUTES,
     MIN_VALID_TEMP_C,
 )
 from ..engine.irrigation import IrrigationZonePersistentState, IrrigationZoneStatus
 from ..engine.models import (
     GrowthPhase,
+    LightsOnShiftState,
     OperatingMode,
     PersistentCounters,
     RoleLoadCounters,
     UnmetDemandCounters,
 )
+from ..engine.profiles import PLAN_PHASES
 from .store import (
     LastRunSummary,
     PhaseRecord,
@@ -154,6 +159,7 @@ def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
             for code, cnt in state.counters.action_hint_counts
             if code and cnt > 0
         },
+        "lights_on_shift": _lights_on_shift_to_dict(state.counters.lights_on_shift),
         "unmet_demand": {
             "observed_hours": _finite_round(state.counters.unmet_demand.observed_hours, 4),
             "unmet_dehumidify_hours": _finite_round(
@@ -215,6 +221,13 @@ def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
         "current_run_phase_history": [
             _phase_record_to_dict(rec) for rec in state.current_run_phase_history
         ],
+        "current_run_phase_plan": {
+            phase.value: int(days)
+            for phase in PLAN_PHASES
+            if isinstance((days := state.current_run_phase_plan.get(phase.value)), int)
+            and not isinstance(days, bool)
+            and 1 <= days <= 365
+        },
         "current_run_snapshots": [
             _snapshot_record_to_dict(rec)
             for rec in state.current_run_snapshots[-MAX_SNAPSHOTS_PER_RUN:]
@@ -279,6 +292,7 @@ def deserialize_stored_state(
         run_counter=run_counter,
         current_run_metadata=resolved_meta,
         current_run_phase_history=phase_history,
+        current_run_phase_plan=_parse_phase_plan(raw.get("current_run_phase_plan")),
         current_run_snapshots=current_snapshots,
         current_run_journal=current_journal,
         run_history=run_history,
@@ -297,6 +311,91 @@ def _finite_optional_round(value: float | None, ndigits: int) -> float | None:
 
 def _dt_to_iso(value: datetime | None) -> str | None:
     return value.isoformat() if value is not None else None
+
+
+def _time_to_hhmm(value: time) -> str:
+    return f"{value.hour:02d}:{value.minute:02d}"
+
+
+def _parse_hhmm(raw: Any) -> time | None:
+    if not isinstance(raw, str) or not raw:
+        return None
+    parsed = dt_util.parse_time(raw)
+    if parsed is None:
+        return None
+    return time(parsed.hour, parsed.minute)
+
+
+def _lights_on_shift_to_dict(shift: LightsOnShiftState | None) -> dict[str, Any] | None:
+    if shift is None:
+        return None
+    return {
+        "start_time": _time_to_hhmm(shift.start_time),
+        "current_time": _time_to_hhmm(shift.current_time),
+        "target_time": _time_to_hhmm(shift.target_time),
+        "max_minutes_per_day": max(
+            MIN_LIGHTS_ON_SHIFT_STEP_MINUTES,
+            min(MAX_LIGHTS_ON_SHIFT_STEP_MINUTES, int(shift.max_minutes_per_day)),
+        ),
+        "step_direction": 1 if shift.step_direction >= 0 else -1,
+        "next_step_at_utc": _dt_to_iso(shift.next_step_at_utc),
+        "total_steps": max(1, int(shift.total_steps)),
+        "completed_steps": max(0, int(shift.completed_steps)),
+    }
+
+
+def _lights_on_shift_from_dict(raw: Any) -> LightsOnShiftState | None:
+    if not isinstance(raw, dict):
+        return None
+    start_t = _parse_hhmm(raw.get("start_time"))
+    current_t = _parse_hhmm(raw.get("current_time"))
+    target_t = _parse_hhmm(raw.get("target_time"))
+    if start_t is None or current_t is None or target_t is None:
+        return None
+    raw_step = raw.get("max_minutes_per_day")
+    step_cap = (
+        max(
+            MIN_LIGHTS_ON_SHIFT_STEP_MINUTES,
+            min(MAX_LIGHTS_ON_SHIFT_STEP_MINUTES, int(raw_step)),
+        )
+        if isinstance(raw_step, (int, float))
+        and not isinstance(raw_step, bool)
+        and math.isfinite(raw_step)
+        else DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES
+    )
+    raw_dir = raw.get("step_direction")
+    direction = -1 if (isinstance(raw_dir, (int, float)) and raw_dir < 0) else 1
+    total_steps = max(1, _non_negative_int(raw.get("total_steps")) or 1)
+    completed_steps = min(total_steps, _non_negative_int(raw.get("completed_steps")))
+    return LightsOnShiftState(
+        start_time=start_t,
+        current_time=current_t,
+        target_time=target_t,
+        max_minutes_per_day=step_cap,
+        step_direction=direction,
+        next_step_at_utc=_iso_to_dt(raw.get("next_step_at_utc")),
+        total_steps=total_steps,
+        completed_steps=completed_steps,
+    )
+
+
+def _parse_phase_plan(raw: Any) -> dict[str, int]:
+    if not isinstance(raw, dict):
+        return {}
+    valid_keys = {phase.value for phase in PLAN_PHASES}
+    plan: dict[str, int] = {}
+    for key, val in raw.items():
+        if (
+            isinstance(key, str)
+            and key in valid_keys
+            and isinstance(val, (int, float))
+            and not isinstance(val, bool)
+            and math.isfinite(val)
+        ):
+            days = int(val)
+            if 1 <= days <= 365:
+                plan[key] = days
+    return plan
 
 
 def _iso_to_dt(value: Any) -> datetime | None:
@@ -907,6 +1006,7 @@ def _parse_persistent_counters(raw: dict[str, Any]) -> PersistentCounters:
         action_hint_active_since=hint_since_pairs,
         action_hint_baseline_error=hint_baseline_pairs,
         action_hint_counts=hint_count_pairs,
+        lights_on_shift=_lights_on_shift_from_dict(raw.get("lights_on_shift")),
         unmet_demand=unmet,
     )
 

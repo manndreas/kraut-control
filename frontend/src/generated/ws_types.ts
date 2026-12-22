@@ -46,6 +46,10 @@ export type RunLimitingFactor = "optimal" | "temperature" | "vpd" | "humidity" |
 
 export type RunCarbonFilterStatus = "ok" | "warning" | "replace";
 
+export type LightsOnShiftDirection = "later" | "earlier";
+
+export type RunPhasePlanStatus = "completed" | "active" | "upcoming";
+
 export type OverviewMetricStatus = "in_range" | "below" | "above" | "above_ceiling" | "unavailable" | "neutral";
 
 export type OverviewAlertSeverity = "error" | "warning" | "info";
@@ -293,6 +297,17 @@ export interface PhaseTipPayload {
   empty_message?: string;
 }
 
+export interface LightsOnShiftPayload {
+  start_time: string;
+  current_time: string;
+  target_time: string;
+  max_minutes_per_day: number;
+  direction: LightsOnShiftDirection;
+  completed_steps: number;
+  total_steps: number;
+  next_step_at_utc?: string | null;
+}
+
 export interface LightCyclePayload {
   found: boolean;
   language: string;
@@ -340,6 +355,7 @@ export interface LightCyclePayload {
   inspection_light_active?: boolean;
   thermal_dimming_active?: boolean;
   thermal_shutoff_active?: boolean;
+  lights_on_shift?: LightsOnShiftPayload | null;
   server_now_utc?: string;
   server_local_minutes?: number;
   labels?: Record<string, string>;
@@ -789,6 +805,26 @@ export interface RunCarbonFilterPayload {
   entity_id?: string | null;
 }
 
+export interface RunPhasePlanItem {
+  phase: string;
+  label: string;
+  planned_days: number;
+  actual_days?: number | null;
+  status: RunPhasePlanStatus;
+  is_custom: boolean;
+  due: boolean;
+}
+
+export interface RunPhasePlanPayload {
+  items: RunPhasePlanItem[];
+  total_planned_days: number;
+  is_custom: boolean;
+  active_phase_due: boolean;
+  active_planned_days?: number | null;
+  overdue_days?: number;
+  phase_plan_due_entity_id?: string | null;
+}
+
 export interface RunOverviewEntities {
   status?: string | null;
   growth_phase?: string | null;
@@ -817,6 +853,8 @@ export interface RunOverviewPayload {
   limiting_factor?: RunLimitingFactor;
   energy?: RunEnergyPayload | null;
   carbon_filter?: RunCarbonFilterPayload | null;
+  phase_plan?: RunPhasePlanPayload | null;
+  lights_on_shift?: LightsOnShiftPayload | null;
   entities?: RunOverviewEntities;
   server_now_utc?: string;
   labels?: Record<string, string>;

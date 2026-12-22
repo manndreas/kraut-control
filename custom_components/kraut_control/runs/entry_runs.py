@@ -230,6 +230,7 @@ async def async_sync_reconfigured_state_for_entry(
     new_phase: GrowthPhase,
     phase_day: int,
     baseline: tuple[str, str, int] | None,
+    cancel_lights_on_shift: bool = False,
 ) -> bool:
     """Apply reconfigured mode/phase/phase_day to the runtime state (loaded or unloaded)."""
     runtime = _loaded_runtime(entry)
@@ -240,6 +241,7 @@ async def async_sync_reconfigured_state_for_entry(
                 new_phase=new_phase,
                 phase_day=phase_day,
                 baseline=baseline,
+                cancel_lights_on_shift=cancel_lights_on_shift,
             )
         )
     store = KrautControlStore(hass, entry.entry_id)
@@ -253,6 +255,7 @@ async def async_sync_reconfigured_state_for_entry(
         phase_day=phase_day,
         fallback_day=fallback_day,
         baseline=baseline,
+        cancel_lights_on_shift=cancel_lights_on_shift,
     )
     if changed:
         await store.async_save(state)

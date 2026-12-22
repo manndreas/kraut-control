@@ -16,17 +16,26 @@ import { html, LitElement, nothing, svg, type TemplateResult } from "lit";
 import "../../components/tooltip.ts";
 import { IntervalController } from "../../controllers/interval.ts";
 import { WidgetDataController } from "../../controllers/widget_data.ts";
+import { extractHaErrorMessage } from "../../errors.ts";
 import { LIGHT_CYCLE_I18N, type LightCycleI18nKey } from "../../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import {
   KC_ALERT_STYLES,
+  KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
   KC_CHIP_STYLES,
   KC_TOKENS,
 } from "../../styles/tokens.ts";
-import type { HomeAssistant, LightCyclePayload } from "../../types.ts";
+import { showToast } from "../../toast.ts";
+import type { HomeAssistant, LightCyclePayload, LightsOnShiftPayload } from "../../types.ts";
 import { cardMeta } from "../meta.ts";
-import { dispatchMoreInfo, quantizePowerState, resolveCardLang, tCard } from "../shared.ts";
+import {
+  callHaService,
+  dispatchMoreInfo,
+  quantizePowerState,
+  resolveCardLang,
+  tCard,
+} from "../shared.ts";
 import {
   buildTimelineAriaLabel,
   computeLightCycleAlerts,
@@ -91,6 +100,7 @@ export class KrautControlLightCycleCard extends LitElement {
   static override styles = [
     KC_TOKENS,
     KC_CARD_CHROME_STYLES,
+    KC_BUTTON_STYLES,
     KC_ALERT_STYLES,
     KC_CHIP_STYLES,
     LIGHT_CYCLE_STYLES,
@@ -101,6 +111,8 @@ export class KrautControlLightCycleCard extends LitElement {
     _nowMs: { state: true },
     _scrubMin: { state: true },
     _stageWidthPx: { state: true },
+    _cancellingShift: { state: true },
+    _shiftError: { state: true },
   };
 
   static getStubConfig(): LightCycleCardConfig {
@@ -121,6 +133,8 @@ export class KrautControlLightCycleCard extends LitElement {
   declare private _nowMs: number;
   declare private _scrubMin: number | null;
   declare private _stageWidthPx: number | null;
+  declare private _cancellingShift: boolean;
+  declare private _shiftError: string | null;
 
   constructor() {
     super();
@@ -128,6 +142,8 @@ export class KrautControlLightCycleCard extends LitElement {
     this._nowMs = Date.now();
     this._scrubMin = null;
     this._stageWidthPx = null;
+    this._cancellingShift = false;
+    this._shiftError = null;
     this._widget = new WidgetDataController<LightCyclePayload>(this, {
       subscribeType: "kraut_control/subscribe_light_cycle",
       fallbackType: "kraut_control/light_cycle",
@@ -780,6 +796,7 @@ export class KrautControlLightCycleCard extends LitElement {
         }
 
         ${this._renderAlerts(alerts)}
+        ${d.lights_on_shift ? this._renderShiftBanner(d, d.lights_on_shift) : nothing}
 
         <div class="lc-status-row">
           <span class="lc-phase-pill ${isDayPhase ? "is-day" : "is-dark"}">
@@ -963,6 +980,70 @@ export class KrautControlLightCycleCard extends LitElement {
             : nothing
         }
       </ha-card>
+    `;
+  }
+  private async _cancelShift(d: LightCyclePayload): Promise<void> {
+    const hass = this._widget.hass;
+    const targetEid = d.status_entity_id || d.phase_entity_id || d.grow_light_entity_id;
+    if (!hass || !targetEid || this._cancellingShift) return;
+    this._cancellingShift = true;
+    this._shiftError = null;
+    try {
+      await callHaService(
+        hass,
+        "kraut_control",
+        "shift_lights_on_time",
+        { cancel: true },
+        { entity_id: targetEid },
+      );
+      showToast(this._lbl("shift_cancelled_toast"), { host: this, kind: "success" });
+      if (!this._widget.isSubscribed) {
+        await this._widget.refresh();
+      }
+    } catch (err) {
+      this._shiftError = `${this._lbl("shift_cancel_error")} ${extractHaErrorMessage(err)}`;
+    } finally {
+      this._cancellingShift = false;
+    }
+  }
+
+  private _renderShiftBanner(d: LightCyclePayload, shift: LightsOnShiftPayload): TemplateResult {
+    const hasTarget = Boolean(d.status_entity_id || d.phase_entity_id || d.grow_light_entity_id);
+    return html`
+      <div class="kc-alert is-info lc-shift-banner" role="status" data-lights-on-shift="true">
+        <span class="kc-alert-body lc-shift-body">
+          <ha-icon icon="mdi:sun-clock-outline" aria-hidden="true"></ha-icon>
+          <span>
+            ${this._lbl("shift_banner", {
+              current: shift.current_time,
+              target: shift.target_time,
+              done: shift.completed_steps,
+              total: shift.total_steps,
+              step: shift.max_minutes_per_day,
+            })}
+          </span>
+        </span>
+        ${
+          hasTarget
+            ? html`
+              <button
+                type="button"
+                class="kc-btn-secondary kc-btn-sm lc-shift-cancel-btn"
+                data-cancel-shift="true"
+                ?disabled=${this._cancellingShift}
+                @click=${() => void this._cancelShift(d)}
+              >
+                ${this._cancellingShift ? this._lbl("shift_cancelling") : this._lbl("shift_cancel_btn")}
+              </button>
+            `
+            : nothing
+        }
+      </div>
+      ${
+        this._shiftError
+          ? html`<div class="kc-alert is-error lc-shift-error" role="alert">${this._shiftError}</div>`
+          : nothing
+      }
     `;
   }
 }

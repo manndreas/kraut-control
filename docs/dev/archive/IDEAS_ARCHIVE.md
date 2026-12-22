@@ -27,6 +27,7 @@ Original idea numbers are preserved so references from
 | **25** | "Limited by Your Settings" Transparency (`LimitInfo`, UI Chips & Setup Advisor) | `M` | `Unreleased` |
 | **28** | Capacity Diagnostics for All Actuators (Undersized & Oversized) | `M`–`L` | `Unreleased` |
 | **30** | Live Action Hints for Manual Interventions ("Open the Window", …) | `M` | `Unreleased` |
+| **37** | Light-Schedule Flexibility (Gradual Night Shift & Phase-Duration Plan) | `M` | `Unreleased` |
 
 ---
 
@@ -248,3 +249,24 @@ Original idea numbers are preserved so references from
   `kraut_control.action_hint_active` trigger/condition, and opt-in
   `include_action_hints` toggle (default `false`) in the Critical Safety
   blueprint.
+
+### 37. Light-Schedule Flexibility (Gradual Night Shift & Phase-Duration Plan)
+
+- **Status:** `Implemented` (`Unreleased`, Stages 1–3)
+- **Effort:** `M`
+- **Summary:** Added bilingual EN/DE Field Guide guidance in Chapter 02 and
+  immediate-effect form hints in Reconfigure and Phase Recipe flows; added
+  pure DST- and midnight-safe gradual `lights_on_time` stepping
+  (`engine/photoperiod.py`, `kraut_control.shift_lights_on_time`, default
+  `30 min/day`, `STORAGE_MINOR_VERSION` 18) that never shrinks a flowering dark
+  period (extending darkness when shifting later, shortening the light phase
+  when shifting earlier with aligned `P2` Pre-Dark Purge, ramps, and camera
+  dark guards) and syncs completed shifts into `entry.data`; added editable
+  per-run phase-duration plans (`kraut_control.set_phase_plan`,
+  `keep_phase_plan` on `start_new_run`) wired into `estimate_remaining_run_days`
+  and energy forecasts, an interactive Phase Plan timeline & inline editor on
+  `custom:kraut-control-run-card` (strictly advisory, never auto-switching),
+  active shift status & cancel controls on `custom:kraut-control-light-cycle-card`
+  and `custom:kraut-control-run-card`, and an opt-in disabled-by-default
+  `phase_plan_due` diagnostic binary sensor with native
+  `kraut_control.phase_plan_due` trigger/condition.

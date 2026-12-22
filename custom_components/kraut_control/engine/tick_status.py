@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from types import MappingProxyType
 from typing import Final, Literal
 
@@ -28,6 +28,7 @@ from .models import (
     ControllerStatus,
     CuringContainerSnapshot,
     GrowthPhase,
+    LightsOnShiftState,
     LimitedActuatorSummary,
     OperatingMode,
     PersistentCounters,
@@ -84,6 +85,8 @@ class TickContext:
     next_wakeup: datetime
     next_light_transition_utc: datetime | None
     safety_events: tuple[SafetyEvent, ...]
+    updated_lights_on_shift: LightsOnShiftState | None = None
+    completed_lights_on_time: time | None = None
 
 
 @dataclass(frozen=True, slots=True)

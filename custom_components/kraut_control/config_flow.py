@@ -18,6 +18,7 @@ from .coercion import safe_int as _safe_int
 from .const import (
     CONF_HUMIDITY_SENSORS,
     CONF_INITIAL_PHASE,
+    CONF_LIGHTS_ON_TIME,
     CONF_OPERATING_MODE,
     CONF_PHASE_DAY,
     CONF_TEMP_SENSORS,
@@ -268,6 +269,9 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
             GrowthPhase.EARLY_VEG,
         )
         phase_day = max(1, min(365, _safe_int(self._draft.get(CONF_PHASE_DAY), DEFAULT_PHASE_DAY)))
+        lights_on_changed = self._draft.get(CONF_LIGHTS_ON_TIME) != entry.data.get(
+            CONF_LIGHTS_ON_TIME
+        )
 
         return await async_sync_reconfigured_state_for_entry(
             self.hass,
@@ -276,4 +280,5 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
             new_phase=new_phase,
             phase_day=phase_day,
             baseline=self._reconfigure_baseline,
+            cancel_lights_on_shift=lights_on_changed,
         )

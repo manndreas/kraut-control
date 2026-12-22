@@ -12,8 +12,9 @@ from ...adapters import HardwareAdapter
 from ...advisors.capabilities import is_grow_light_dimmable
 from ...const import CONF_GENETICS_TYPE, CONF_GROW_LIGHT
 from ...engine import (
-    compute_next_light_transition_utc,
-    evaluate_photoperiod_window,
+    LightsOnShiftState,
+    advance_lights_on_shift,
+    evaluate_effective_photoperiod,
     is_manual_inspection_light_active,
     time_to_minutes,
 )
@@ -21,7 +22,12 @@ from ...engine.photoperiod import is_time_in_window
 from ...entity_state import is_state_unavailable
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
-from ..schemas import LightCycleMode, LightCyclePayload, TransitionAction
+from ..schemas import (
+    LightCycleMode,
+    LightCyclePayload,
+    LightsOnShiftPayload,
+    TransitionAction,
+)
 from .common import (
     _build_entry_entity_map,
     _format_hhmm,
@@ -29,6 +35,25 @@ from .common import (
     _not_found_empty_message,
     _resolve_entry_for_widget,
 )
+
+
+def _serialize_lights_on_shift(
+    shift: LightsOnShiftState | None,
+) -> LightsOnShiftPayload | None:
+    if shift is None:
+        return None
+    return {
+        "start_time": shift.start_time.strftime("%H:%M"),
+        "current_time": shift.current_time.strftime("%H:%M"),
+        "target_time": shift.target_time.strftime("%H:%M"),
+        "max_minutes_per_day": shift.max_minutes_per_day,
+        "direction": "later" if shift.step_direction >= 0 else "earlier",
+        "completed_steps": shift.completed_steps,
+        "total_steps": shift.total_steps,
+        "next_step_at_utc": (
+            shift.next_step_at_utc.isoformat() if shift.next_step_at_utc is not None else None
+        ),
+    }
 
 
 def _is_light_entity_unavailable(
@@ -110,22 +135,30 @@ def build_light_cycle_response(
     data = coord.data
     targets = coord.effective_targets()
     cfg = coord.controller_config()
-
-    photo_win = evaluate_photoperiod_window(
-        local_dt.time(),
-        lights_on_time=cfg.lights_on_time,
+    raw_shift = (
+        data.result.counters.lights_on_shift
+        if data is not None
+        else coord.stored_state.counters.lights_on_shift
+    )
+    active_shift, completed_on = advance_lights_on_shift(
+        raw_shift,
+        now_utc=now_utc,
+        local_dt=local_dt,
         hours_on=targets.hours_on,
         lock_light_off=targets.lock_light_off,
         pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
-        local_dt=local_dt,
     )
-    next_transition_utc = compute_next_light_transition_utc(
-        now_utc=now_utc,
-        local_time=local_dt.time(),
-        lights_on_time=cfg.lights_on_time,
-        hours_on=targets.hours_on,
-        lock_light_off=targets.lock_light_off,
-        local_dt=local_dt,
+    photo_win, next_transition_utc, effective_on, effective_hours_on = (
+        evaluate_effective_photoperiod(
+            local_time=local_dt.time(),
+            base_lights_on_time=completed_on or cfg.lights_on_time,
+            shift=active_shift,
+            hours_on=targets.hours_on,
+            lock_light_off=targets.lock_light_off,
+            pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
+            local_dt=local_dt,
+            now_utc=now_utc,
+        )
     )
 
     mode: LightCycleMode
@@ -160,9 +193,9 @@ def build_light_cycle_response(
         light_power_sensor_entity_id,
     ) = _read_light_telemetry(hass, coord.adapters, grow_light_eid, now_utc)
 
-    lights_on_min = round(time_to_minutes(cfg.lights_on_time), 2)
+    lights_on_min = round(time_to_minutes(effective_on), 2)
     lights_off_min = (
-        round((lights_on_min + targets.hours_on * 60.0) % 1440.0, 2) if mode == "normal" else None
+        round((lights_on_min + effective_hours_on * 60.0) % 1440.0, 2) if mode == "normal" else None
     )
     quiet_start_min = round(time_to_minutes(cfg.quiet_hours_start), 2)
     quiet_end_min = round(time_to_minutes(cfg.quiet_hours_end), 2)
@@ -263,6 +296,7 @@ def build_light_cycle_response(
         "thermal_shutoff_active": (
             "critical_over_temperature" in safety_codes or thermal_shutoff_latched
         ),
+        "lights_on_shift": _serialize_lights_on_shift(active_shift),
         "server_now_utc": now_utc.isoformat(),
         "server_local_minutes": round(time_to_minutes(local_dt.time()), 2),
         "labels": lc_labels,

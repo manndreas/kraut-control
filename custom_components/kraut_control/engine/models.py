@@ -16,6 +16,7 @@ from ..const import (
     DEFAULT_DRYING_CIRCULATION_PCT,
     DEFAULT_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
     DEFAULT_INSPECTION_LIGHT_DIM_PCT,
+    DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES,
     DEFAULT_LUNG_ROOM_MAX_RH_PCT,
     DEFAULT_LUNG_ROOM_MAX_TEMP_C,
     DEFAULT_LUNG_ROOM_MIN_TEMP_C,
@@ -719,6 +720,20 @@ class UnmetDemandCounters:
 
 
 @dataclass(frozen=True, slots=True)
+class LightsOnShiftState:
+    """Pending gradual shift of ``lights_on_time`` across daily photoperiod cycles (#37)."""
+
+    start_time: time
+    current_time: time
+    target_time: time
+    max_minutes_per_day: int = DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES
+    step_direction: int = 1
+    next_step_at_utc: datetime | None = None
+    total_steps: int = 1
+    completed_steps: int = 0
+
+
+@dataclass(frozen=True, slots=True)
 class PersistentCounters:
     """Reboot-persisted operational counters carried across ticks."""
 
@@ -759,6 +774,7 @@ class PersistentCounters:
     action_hint_active_since: tuple[tuple[str, datetime], ...] = ()
     action_hint_baseline_error: tuple[tuple[str, float], ...] = ()
     action_hint_counts: tuple[tuple[str, int], ...] = ()
+    lights_on_shift: LightsOnShiftState | None = None
     unmet_demand: UnmetDemandCounters = field(default_factory=UnmetDemandCounters)
 
 
@@ -821,3 +837,4 @@ class TickResult:
     limited_actuators: tuple[LimitedActuatorSummary, ...] = ()
     capacity_states: tuple[tuple[str, CapacityState], ...] = ()
     action_hints: tuple[ActionHint, ...] = ()
+    completed_lights_on_time: time | None = None

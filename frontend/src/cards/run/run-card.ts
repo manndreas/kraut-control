@@ -27,9 +27,11 @@ import {
 import { showToast } from "../../toast.ts";
 import type {
   HomeAssistant,
+  LightsOnShiftPayload,
   RunCarbonFilterPayload,
   RunEnergyPayload,
   RunOverviewPayload,
+  RunPhasePlanPayload,
 } from "../../types.ts";
 import { cardConfigForm, cardMeta } from "../meta.ts";
 import {
@@ -88,7 +90,7 @@ export {
 };
 
 interface ScopedActionError {
-  scope: "akf" | "lifecycle";
+  scope: "akf" | "lifecycle" | "plan" | "shift";
   message: string;
 }
 
@@ -108,6 +110,10 @@ export class KrautControlRunCard extends LitElement {
     _config: { state: true },
     _busyAction: { state: true },
     _actionError: { state: true },
+    _editingPlan: { state: true },
+    _planDraft: { state: true },
+    _savingPlan: { state: true },
+    _cancellingShift: { state: true },
   };
 
   static getStubConfig(): RunCardConfig {
@@ -134,12 +140,20 @@ export class KrautControlRunCard extends LitElement {
   declare private _config: RunCardConfig;
   declare private _busyAction: RunConfirmAction | null;
   declare private _actionError: ScopedActionError | null;
+  declare private _editingPlan: boolean;
+  declare private _planDraft: Record<string, number>;
+  declare private _savingPlan: boolean;
+  declare private _cancellingShift: boolean;
 
   constructor() {
     super();
     this._config = {};
     this._busyAction = null;
     this._actionError = null;
+    this._editingPlan = false;
+    this._planDraft = {};
+    this._savingPlan = false;
+    this._cancellingShift = false;
     this._widget = new WidgetDataController<RunOverviewPayload>(this, {
       subscribeType: "kraut_control/subscribe_run_overview",
       fallbackType: "kraut_control/run_overview",
@@ -159,6 +173,8 @@ export class KrautControlRunCard extends LitElement {
     const targetChanged =
       this._config.growbox !== prevGrowbox || this._config.entity !== prevEntity;
     this._actionError = null;
+    this._editingPlan = false;
+    this._planDraft = {};
     this._confirm.close(false);
     this._widget.resetForConfig(targetChanged, false, {
       resync: targetChanged || this._config.language !== prevLanguage || !this._widget.data,
@@ -340,7 +356,9 @@ export class KrautControlRunCard extends LitElement {
     }
   }
 
-  private _renderActionError(scope: "akf" | "lifecycle"): TemplateResult | typeof nothing {
+  private _renderActionError(
+    scope: "akf" | "lifecycle" | "plan" | "shift",
+  ): TemplateResult | typeof nothing {
     if (!this._actionError || this._actionError.scope !== scope) return nothing;
     return html`
       <div class="kc-alert is-error run-action-error" role="alert" data-action-error-scope=${scope}>
@@ -793,6 +811,262 @@ export class KrautControlRunCard extends LitElement {
     `;
   }
 
+  private _togglePlanEditor(plan: RunPhasePlanPayload): void {
+    this._actionError = null;
+    if (this._editingPlan) {
+      this._editingPlan = false;
+      return;
+    }
+    const draft: Record<string, number> = {};
+    for (const item of plan.items) {
+      draft[item.phase] = item.planned_days;
+    }
+    this._planDraft = draft;
+    this._editingPlan = true;
+  }
+
+  private _onPlanInputChange(phase: string, ev: Event): void {
+    const input = ev.currentTarget as HTMLInputElement | null;
+    if (!input) return;
+    const parsed = Number.parseInt(input.value, 10);
+    if (!Number.isFinite(parsed)) return;
+    const clamped = Math.max(1, Math.min(365, parsed));
+    this._planDraft = { ...this._planDraft, [phase]: clamped };
+  }
+
+  private async _savePhasePlan(data: RunOverviewPayload, resetToDefaults: boolean): Promise<void> {
+    const hass = this._widget.hass;
+    const targetEid = data.entities?.growth_phase || data.entities?.status;
+    if (!hass || !targetEid || this._savingPlan) return;
+    this._savingPlan = true;
+    this._actionError = null;
+    try {
+      const payload: Record<string, unknown> = resetToDefaults
+        ? { reset_to_defaults: true }
+        : { ...this._planDraft };
+      await callHaService(hass, "kraut_control", "set_phase_plan", payload, {
+        entity_id: targetEid,
+      });
+      this._editingPlan = false;
+      showToast(this._t(resetToDefaults ? "phase_plan_reset_toast" : "phase_plan_saved_toast"), {
+        host: this,
+        kind: "success",
+      });
+      if (!this._widget.isSubscribed) {
+        await this._widget.refresh();
+      }
+    } catch (err) {
+      this._actionError = {
+        scope: "plan",
+        message: `${this._t("action_error")} ${extractHaErrorMessage(err)}`,
+      };
+    } finally {
+      this._savingPlan = false;
+    }
+  }
+
+  private async _cancelLightShift(data: RunOverviewPayload): Promise<void> {
+    const hass = this._widget.hass;
+    const targetEid = data.entities?.growth_phase || data.entities?.status;
+    if (!hass || !targetEid || this._cancellingShift) return;
+    this._cancellingShift = true;
+    this._actionError = null;
+    try {
+      await callHaService(
+        hass,
+        "kraut_control",
+        "shift_lights_on_time",
+        { cancel: true },
+        { entity_id: targetEid },
+      );
+      showToast(this._t("shift_cancelled_toast"), { host: this, kind: "success" });
+      if (!this._widget.isSubscribed) {
+        await this._widget.refresh();
+      }
+    } catch (err) {
+      this._actionError = {
+        scope: "shift",
+        message: `${this._t("action_error")} ${extractHaErrorMessage(err)}`,
+      };
+    } finally {
+      this._cancellingShift = false;
+    }
+  }
+
+  private _renderShiftRow(
+    data: RunOverviewPayload,
+    shift: LightsOnShiftPayload,
+    hasTargetEntity: boolean,
+  ): TemplateResult {
+    return html`
+      <div class="run-shift-row" data-run-lights-on-shift="true">
+        <span class="kc-chip run-shift-chip">
+          <ha-icon icon="mdi:sun-clock-outline" aria-hidden="true"></ha-icon>
+          <span>
+            ${this._t("shift_badge", {
+              current: shift.current_time,
+              target: shift.target_time,
+              done: shift.completed_steps,
+              total: shift.total_steps,
+            })}
+          </span>
+        </span>
+        ${
+          hasTargetEntity
+            ? html`
+              <button
+                type="button"
+                class="kc-btn-secondary kc-btn-sm run-shift-cancel-btn"
+                data-run-cancel-shift="true"
+                ?disabled=${this._cancellingShift}
+                @click=${() => void this._cancelLightShift(data)}
+              >
+                ${this._t("shift_cancel_btn")}
+              </button>
+            `
+            : nothing
+        }
+      </div>
+      ${this._renderActionError("shift")}
+    `;
+  }
+
+  private _renderPhasePlanBlock(
+    data: RunOverviewPayload,
+    plan: RunPhasePlanPayload,
+    hasTargetEntity: boolean,
+  ): TemplateResult {
+    return html`
+      <div class="run-section" data-phase-plan-block="true">
+        <div class="run-sec-head">
+          <span class="run-sec-title">
+            <ha-icon icon="mdi:calendar-range-outline" aria-hidden="true"></ha-icon>
+            <span>${this._t("phase_plan_heading")}</span>
+            <span class="run-plan-total kc-tabular">
+              · ${this._t("phase_plan_total", { days: plan.total_planned_days })}
+            </span>
+          </span>
+          ${
+            hasTargetEntity
+              ? html`
+                <button
+                  type="button"
+                  class="kc-btn-secondary kc-btn-sm run-plan-edit-btn"
+                  data-phase-plan-toggle="true"
+                  aria-expanded=${this._editingPlan ? "true" : "false"}
+                  @click=${() => this._togglePlanEditor(plan)}
+                >
+                  <ha-icon
+                    icon=${this._editingPlan ? "mdi:close" : "mdi:pencil-outline"}
+                    aria-hidden="true"
+                  ></ha-icon>
+                  <span>
+                    ${this._t(this._editingPlan ? "phase_plan_close_btn" : "phase_plan_edit_btn")}
+                  </span>
+                </button>
+              `
+              : nothing
+          }
+        </div>
+
+        ${
+          plan.active_phase_due && plan.active_planned_days
+            ? html`
+              <div class="kc-alert is-warn run-plan-due" role="status" data-phase-plan-due="true">
+                <span class="kc-alert-body run-plan-due-body">
+                  <ha-icon icon="mdi:calendar-check-outline" aria-hidden="true"></ha-icon>
+                  <span>
+                    <strong>
+                      ${this._t("phase_plan_due_badge", {
+                        day: data.phase_day ?? 1,
+                        planned: plan.active_planned_days,
+                      })}
+                    </strong>
+                    <span class="run-plan-due-note">${this._t("phase_plan_due_note")}</span>
+                  </span>
+                </span>
+              </div>
+            `
+            : nothing
+        }
+
+        <div class="run-plan-track" role="list">
+          ${plan.items.map((item) => {
+            const daysText =
+              item.status === "active" && item.actual_days != null
+                ? this._t("phase_plan_day_ratio", {
+                    day: item.actual_days,
+                    planned: item.planned_days,
+                  })
+                : this._t("phase_plan_days_short", { days: item.planned_days });
+            return html`
+              <span
+                class="run-plan-step is-${item.status} ${item.due ? "is-due" : ""} ${item.is_custom ? "is-custom" : ""}"
+                role="listitem"
+                data-plan-phase=${item.phase}
+                data-plan-status=${item.status}
+              >
+                <span class="run-plan-step-name">${item.label}</span>
+                <span class="run-plan-step-days kc-tabular">${daysText}</span>
+              </span>
+            `;
+          })}
+        </div>
+
+        ${this._renderActionError("plan")}
+
+        ${
+          this._editingPlan
+            ? html`
+              <div class="run-plan-editor" data-phase-plan-editor="true">
+                <div class="run-plan-editor-grid">
+                  ${plan.items.map(
+                    (item) => html`
+                      <label class="run-plan-field">
+                        <span class="run-plan-field-lbl">${item.label}</span>
+                        <input
+                          type="number"
+                          class="run-plan-input kc-tabular"
+                          min="1"
+                          max="365"
+                          step="1"
+                          data-plan-input=${item.phase}
+                          .value=${String(this._planDraft[item.phase] ?? item.planned_days)}
+                          @change=${(ev: Event) => this._onPlanInputChange(item.phase, ev)}
+                          @input=${(ev: Event) => this._onPlanInputChange(item.phase, ev)}
+                        />
+                      </label>
+                    `,
+                  )}
+                </div>
+                <div class="run-plan-editor-actions">
+                  <button
+                    type="button"
+                    class="kc-btn-tonal kc-btn-sm"
+                    data-phase-plan-save="true"
+                    ?disabled=${this._savingPlan}
+                    @click=${() => void this._savePhasePlan(data, false)}
+                  >
+                    ${this._t(this._savingPlan ? "phase_plan_saving" : "phase_plan_save_btn")}
+                  </button>
+                  <button
+                    type="button"
+                    class="kc-btn-secondary kc-btn-sm"
+                    data-phase-plan-reset="true"
+                    ?disabled=${this._savingPlan}
+                    @click=${() => void this._savePhasePlan(data, true)}
+                  >
+                    ${this._t("phase_plan_reset_btn")}
+                  </button>
+                </div>
+              </div>
+            `
+            : nothing
+        }
+      </div>
+    `;
+  }
+
   private _renderDayTrigger(
     kind: "run_day" | "phase_day",
     label: string,
@@ -1068,6 +1342,18 @@ export class KrautControlRunCard extends LitElement {
               }
             </div>
           </div>
+
+          ${
+            data.lights_on_shift
+              ? this._renderShiftRow(data, data.lights_on_shift, hasTargetEntity)
+              : nothing
+          }
+
+          ${
+            data.phase_plan
+              ? this._renderPhasePlanBlock(data, data.phase_plan, hasTargetEntity)
+              : nothing
+          }
 
           ${data.energy ? this._renderEnergyBlock(data, data.energy, lang) : nothing}
 

@@ -133,3 +133,20 @@ action_hint_active:
       default: 00:00:00
       selector:
         duration:
+
+phase_plan_due:
+  target:
+    device:
+      - integration: kraut_control
+  fields:
+    behavior:
+      required: true
+      default: any
+      selector:
+        automation_behavior:
+          mode: condition
+    for:
+      required: true
+      default: 00:00:00
+      selector:
+        duration:

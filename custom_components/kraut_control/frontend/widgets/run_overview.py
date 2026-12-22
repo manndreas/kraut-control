@@ -23,9 +23,14 @@ from ...coordinator.read_models import (
     resolve_stability_summary,
 )
 from ...engine import (
+    PLAN_PHASES,
     ActuatorRole,
     GeneticsType,
+    GrowthPhase,
     carbon_filter_wear_multiplier,
+    default_phase_plan_days,
+    is_phase_plan_due,
+    resolve_phase_plan_days,
 )
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
@@ -37,6 +42,9 @@ from ..schemas import (
     RunEnergyPayload,
     RunLimitingFactor,
     RunOverviewPayload,
+    RunPhasePlanItem,
+    RunPhasePlanPayload,
+    RunPhasePlanStatus,
 )
 from .common import (
     _build_entry_entity_map,
@@ -44,6 +52,7 @@ from .common import (
     _not_found_empty_message,
     _resolve_entry_for_widget,
 )
+from .light_cycle import _serialize_lights_on_shift
 
 _VALID_LIMITING_FACTORS: dict[str, RunLimitingFactor] = {
     "optimal": "optimal",
@@ -105,6 +114,7 @@ def _build_energy_payload(
         active_phase=active_phase,
         genetics=genetics,
         price_per_kwh=price,
+        phase_plan=coord.stored_state.current_run_phase_plan,
     )
     projection = forecast.projection
     remaining_days = forecast.assumed_remaining_days
@@ -147,6 +157,81 @@ def _build_energy_payload(
         ),
         "projected_cost_entity_id": _lookup_entity_id(
             entity_reg, entry.entry_id, "projected_run_electricity_cost", entity_map=entity_map
+        ),
+    }
+
+
+def _build_phase_plan_payload(
+    *,
+    entry_id: str,
+    entity_reg: er.EntityRegistry,
+    entity_map: dict[str, str],
+    stored: Any,
+    active_phase: GrowthPhase,
+    phase_day: int,
+    genetics: GeneticsType,
+    lang: str,
+) -> RunPhasePlanPayload:
+    """Serialize editable per-run phase-duration timeline and advisory due indicator (#37)."""
+    defaults = default_phase_plan_days(genetics)
+    custom_map = stored.current_run_phase_plan
+    resolved = resolve_phase_plan_days(genetics, custom_map)
+    active_due, active_planned = is_phase_plan_due(
+        active_phase=active_phase,
+        phase_day=phase_day,
+        genetics=genetics,
+        custom_plan=custom_map,
+    )
+
+    completed_days_by_phase: dict[str, int] = {}
+    for rec in stored.current_run_phase_history:
+        if rec.ended_at is not None and rec.duration_days is not None:
+            completed_days_by_phase[rec.phase] = completed_days_by_phase.get(rec.phase, 0) + max(
+                1, int(rec.duration_days)
+            )
+
+    active_idx = (
+        PLAN_PHASES.index(active_phase) if active_phase in PLAN_PHASES else len(PLAN_PHASES)
+    )
+    items: list[RunPhasePlanItem] = []
+    for idx, phase in enumerate(PLAN_PHASES):
+        planned = resolved[phase]
+        is_custom = planned != defaults[phase]
+        status: RunPhasePlanStatus
+        actual_days: int | None
+        if phase is active_phase:
+            status = "active"
+            actual_days = phase_day
+        elif idx < active_idx:
+            status = "completed"
+            actual_days = completed_days_by_phase.get(phase.value)
+        else:
+            status = "upcoming"
+            actual_days = None
+        items.append(
+            {
+                "phase": phase.value,
+                "label": t_or(lang, f"phases.{phase.value}", phase.value),
+                "planned_days": planned,
+                "actual_days": actual_days,
+                "status": status,
+                "is_custom": is_custom,
+                "due": phase is active_phase and active_due,
+            }
+        )
+
+    overdue = (
+        max(0, phase_day - active_planned) if (active_due and active_planned is not None) else 0
+    )
+    return {
+        "items": items,
+        "total_planned_days": sum(resolved[p] for p in PLAN_PHASES),
+        "is_custom": any(item["is_custom"] for item in items),
+        "active_phase_due": active_due,
+        "active_planned_days": active_planned,
+        "overdue_days": overdue,
+        "phase_plan_due_entity_id": _lookup_entity_id(
+            entity_reg, entry_id, "phase_plan_due", entity_map=entity_map
         ),
     }
 
@@ -241,7 +326,7 @@ def build_run_overview_response(
     phase_day = _days_since(counters.phase_started_at, now_utc)
     run_day = _days_since(counters.run_started_at, now_utc)
 
-    raw_gen = entry.data.get(CONF_GENETICS_TYPE)
+    raw_gen = stored.current_run_metadata.genetics_type or entry.data.get(CONF_GENETICS_TYPE)
     genetics = (
         GeneticsType.AUTOFLOWER
         if raw_gen == GeneticsType.AUTOFLOWER.value
@@ -282,6 +367,17 @@ def build_run_overview_response(
         counters=counters,
         data=data,
     )
+    phase_plan_payload = _build_phase_plan_payload(
+        entry_id=entry.entry_id,
+        entity_reg=entity_reg,
+        entity_map=entity_map,
+        stored=stored,
+        active_phase=active_phase,
+        phase_day=phase_day,
+        genetics=genetics,
+        lang=resolved_lang,
+    )
+    lights_on_shift_payload = _serialize_lights_on_shift(counters.lights_on_shift)
 
     return {
         "found": True,
@@ -303,6 +399,8 @@ def build_run_overview_response(
         "limiting_factor": limiting_factor,
         "energy": energy_payload,
         "carbon_filter": carbon_filter_payload,
+        "phase_plan": phase_plan_payload,
+        "lights_on_shift": lights_on_shift_payload,
         "entities": {
             "status": _lookup_entity_id(
                 entity_reg, entry.entry_id, "status", entity_map=entity_map

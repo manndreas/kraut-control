@@ -440,6 +440,157 @@ export const RUN_CARD_STYLES = css`
     flex-shrink: 0;
   }
 
+  /* ── Block 2b: Gradual Light Shift & Editable Phase Plan (#37) ────────── */
+  .run-shift-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+
+  .run-shift-chip {
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 11%, var(--kc-surface-card));
+    border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 36%, transparent);
+    color: var(--primary-text-color);
+    font-size: var(--kc-font-xs);
+  }
+
+  .run-shift-cancel-btn {
+    min-height: 28px;
+    flex-shrink: 0;
+  }
+
+  .run-plan-total {
+    font-weight: 500;
+    color: var(--secondary-text-color);
+  }
+
+  .run-plan-edit-btn {
+    flex-shrink: 0;
+    min-height: 28px;
+  }
+
+  .run-plan-due {
+    margin: 0;
+  }
+
+  .run-plan-due-body {
+    align-items: flex-start;
+  }
+
+  .run-plan-due-body > span {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .run-plan-due-note {
+    font-size: var(--kc-font-xs);
+    color: var(--secondary-text-color);
+    font-weight: 400;
+  }
+
+  .run-plan-track {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .run-plan-step {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    padding: 4px 8px;
+    border-radius: var(--kc-radius-s);
+    border: 1px solid var(--kc-divider);
+    background: var(--run-tile-bg);
+    font-size: var(--kc-font-xs);
+    line-height: 1.25;
+    color: var(--secondary-text-color);
+  }
+
+  .run-plan-step.is-completed {
+    opacity: 0.72;
+  }
+
+  .run-plan-step.is-active {
+    border-color: color-mix(in srgb, var(--run-phase-color) 65%, transparent);
+    background: color-mix(in srgb, var(--run-phase-color) 13%, var(--kc-surface-card));
+    color: var(--primary-text-color);
+    font-weight: 600;
+  }
+
+  .run-plan-step.is-active.is-due {
+    border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 65%, transparent);
+    background: color-mix(in srgb, var(--warning-color, #f59e0b) 13%, var(--kc-surface-card));
+  }
+
+  .run-plan-step-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .run-plan-step-days {
+    font-weight: 600;
+    color: var(--primary-text-color);
+    white-space: nowrap;
+  }
+
+  .run-plan-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px;
+    border-radius: var(--kc-radius-m);
+    border: 1px solid var(--kc-divider);
+    background: var(--run-tile-bg);
+  }
+
+  .run-plan-editor-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+    gap: 8px;
+  }
+
+  .run-plan-field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .run-plan-field-lbl {
+    font-size: var(--kc-font-xs);
+    color: var(--secondary-text-color);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .run-plan-input {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 32px;
+    padding: 4px 8px;
+    border-radius: var(--kc-radius-s);
+    border: 1px solid var(--kc-divider);
+    background: var(--kc-surface-card);
+    color: var(--primary-text-color);
+    font-family: inherit;
+    font-size: var(--kc-font-xs);
+  }
+
+  .run-plan-editor-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
   /* ── Block 4: Guarded Lifecycle Actions & Contextual Confirmation Bar ──── */
   .run-actions-row {
     display: flex;

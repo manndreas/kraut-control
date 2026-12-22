@@ -308,30 +308,102 @@ def resolve_effective_targets(
     )
 
 
-_PHOTOPERIOD_REMAINING_DAYS: Final[Mapping[GrowthPhase, int]] = MappingProxyType(
+PLAN_PHASES: Final[tuple[GrowthPhase, ...]] = (
+    GrowthPhase.SEEDLING,
+    GrowthPhase.EARLY_VEG,
+    GrowthPhase.LATE_VEG,
+    GrowthPhase.STRETCH,
+    GrowthPhase.EARLY_FLOWER,
+    GrowthPhase.LATE_FLOWER,
+    GrowthPhase.DRYING,
+)
+
+DEFAULT_PHOTOPERIOD_PHASE_DAYS: Final[Mapping[GrowthPhase, int]] = MappingProxyType(
     {
-        GrowthPhase.SEEDLING: 95,
-        GrowthPhase.EARLY_VEG: 80,
-        GrowthPhase.LATE_VEG: 65,
-        GrowthPhase.STRETCH: 55,
-        GrowthPhase.EARLY_FLOWER: 35,
-        GrowthPhase.LATE_FLOWER: 14,
+        GrowthPhase.SEEDLING: 15,
+        GrowthPhase.EARLY_VEG: 15,
+        GrowthPhase.LATE_VEG: 10,
+        GrowthPhase.STRETCH: 20,
+        GrowthPhase.EARLY_FLOWER: 21,
+        GrowthPhase.LATE_FLOWER: 7,
         GrowthPhase.DRYING: 7,
-        GrowthPhase.CURING: 0,
     }
 )
 
-_AUTOFLOWER_REMAINING_DAYS: Final[Mapping[GrowthPhase, int]] = MappingProxyType(
+DEFAULT_AUTOFLOWER_PHASE_DAYS: Final[Mapping[GrowthPhase, int]] = MappingProxyType(
     {
-        GrowthPhase.SEEDLING: 72,
-        GrowthPhase.EARLY_VEG: 58,
-        GrowthPhase.LATE_VEG: 45,
-        GrowthPhase.STRETCH: 38,
-        GrowthPhase.EARLY_FLOWER: 26,
-        GrowthPhase.LATE_FLOWER: 12,
+        GrowthPhase.SEEDLING: 14,
+        GrowthPhase.EARLY_VEG: 13,
+        GrowthPhase.LATE_VEG: 7,
+        GrowthPhase.STRETCH: 12,
+        GrowthPhase.EARLY_FLOWER: 14,
+        GrowthPhase.LATE_FLOWER: 5,
         GrowthPhase.DRYING: 7,
-        GrowthPhase.CURING: 0,
     }
+)
+
+
+def default_phase_plan_days(genetics: GeneticsType) -> dict[GrowthPhase, int]:
+    """Return a mutable copy of typical per-phase durations (days) for ``genetics``."""
+    base = (
+        DEFAULT_AUTOFLOWER_PHASE_DAYS
+        if genetics is GeneticsType.AUTOFLOWER
+        else DEFAULT_PHOTOPERIOD_PHASE_DAYS
+    )
+    return {phase: base[phase] for phase in PLAN_PHASES}
+
+
+def resolve_phase_plan_days(
+    genetics: GeneticsType,
+    custom_plan: Mapping[str, int] | None = None,
+) -> dict[GrowthPhase, int]:
+    """Resolve effective per-phase planned durations overlaying valid ``custom_plan`` overrides."""
+    resolved = default_phase_plan_days(genetics)
+    if not custom_plan:
+        return resolved
+    for phase in PLAN_PHASES:
+        raw = custom_plan.get(phase.value)
+        if isinstance(raw, int) and not isinstance(raw, bool) and 1 <= raw <= 365:
+            resolved[phase] = raw
+    return resolved
+
+
+def is_phase_plan_due(
+    *,
+    active_phase: GrowthPhase,
+    phase_day: int,
+    genetics: GeneticsType,
+    custom_plan: Mapping[str, int] | None = None,
+) -> tuple[bool, int | None]:
+    """Return ``(is_due, planned_days)`` when ``phase_day`` exceeds the phase's planned days.
+
+    ``phase_day`` is 1-indexed (day 1 = first 24h), so ``phase_day > planned`` fires once the
+    full planned duration has elapsed rather than prematurely on the final morning.
+    """
+    if active_phase not in PLAN_PHASES:
+        return False, None
+    planned = resolve_phase_plan_days(genetics, custom_plan)[active_phase]
+    return int(phase_day) > planned, planned
+
+
+def _cumulative_remaining_days(
+    phase_days: Mapping[GrowthPhase, int],
+) -> dict[GrowthPhase, int]:
+    """Compute cumulative remaining run days from each phase start through Drying."""
+    out: dict[GrowthPhase, int] = {GrowthPhase.CURING: 0}
+    running = 0
+    for phase in reversed(PLAN_PHASES):
+        running += phase_days[phase]
+        out[phase] = running
+    return out
+
+
+_PHOTOPERIOD_REMAINING_DAYS: Final[Mapping[GrowthPhase, int]] = MappingProxyType(
+    _cumulative_remaining_days(DEFAULT_PHOTOPERIOD_PHASE_DAYS)
+)
+
+_AUTOFLOWER_REMAINING_DAYS: Final[Mapping[GrowthPhase, int]] = MappingProxyType(
+    _cumulative_remaining_days(DEFAULT_AUTOFLOWER_PHASE_DAYS)
 )
 
 
@@ -366,12 +438,17 @@ def estimate_remaining_run_days(
     genetics: GeneticsType,
     *,
     phase_day: int = 1,
+    phase_plan: Mapping[str, int] | None = None,
 ) -> int:
-    """Return typical remaining run days adjusted for elapsed days in ``phase`` (CURING = 0)."""
-    table = (
-        _AUTOFLOWER_REMAINING_DAYS
-        if genetics is GeneticsType.AUTOFLOWER
-        else _PHOTOPERIOD_REMAINING_DAYS
+    """Return typical or planned remaining run days adjusted for elapsed days in ``phase``."""
+    table: Mapping[GrowthPhase, int] = (
+        _cumulative_remaining_days(resolve_phase_plan_days(genetics, phase_plan))
+        if phase_plan
+        else (
+            _AUTOFLOWER_REMAINING_DAYS
+            if genetics is GeneticsType.AUTOFLOWER
+            else _PHOTOPERIOD_REMAINING_DAYS
+        )
     )
     base = table.get(phase, 0)
     if base <= 0:
@@ -392,6 +469,7 @@ def project_run_electricity_cost(
     phase: GrowthPhase,
     genetics: GeneticsType,
     phase_day: int = 1,
+    phase_plan: Mapping[str, int] | None = None,
     min_warmup_hours: float = 24.0,
 ) -> ProjectedRunCost | None:
     """Project total run electricity cost from observed daily average + remaining days.
@@ -406,7 +484,9 @@ def project_run_electricity_cost(
         and math.isfinite(min_warmup_hours)
     ):
         return None
-    remaining_days = estimate_remaining_run_days(phase, genetics, phase_day=phase_day)
+    remaining_days = estimate_remaining_run_days(
+        phase, genetics, phase_day=phase_day, phase_plan=phase_plan
+    )
     safe_kwh = max(0.0, float(current_energy_kwh))
     safe_price = max(0.0, float(price_per_kwh))
     safe_elapsed_hours = max(0.0, float(elapsed_hours))
