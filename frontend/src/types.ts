@@ -185,6 +185,7 @@ export type GeneticsMode = "photoperiod" | "autoflower";
 export type PhaseChartMetric = "vpd" | "temp" | "rh" | "dli";
 export type DliCalcMode = "ppfd_to_dli" | "dli_to_ppfd";
 export type ReportFormat = "markdown" | "json";
+export type StatisticsResolution = "day" | "hour";
 export type ReportRunSelection = "current" | "latest" | "all";
 export type ClimateChartMetric = "vpd" | "temp" | "rh";
 export type ClimateChartRange = "6h" | "24h" | "7d";

@@ -1036,6 +1036,7 @@ export class KrautControlJournalCard extends LitElement {
       selectedRun: run,
       scope: this._exportCtrl.scope,
       timelapseEnabled,
+      includeHourly: this._exportCtrl.includeHourly,
       labels: L,
     });
     const showCaptureBtn = run.status === "active" && Boolean(payload.has_camera);
@@ -1186,6 +1187,7 @@ export class KrautControlJournalCard extends LitElement {
           open: this._exportCtrl.open,
           runsCount: runs.length,
           exportScope: this._exportCtrl.scope,
+          includeHourly: this._exportCtrl.includeHourly,
           exportDisabled,
           zipAvailable,
           zipContentsText,
@@ -1194,6 +1196,8 @@ export class KrautControlJournalCard extends LitElement {
           labels: L,
           onClose: () => this._exportCtrl.close(),
           onScopeChange: (scope) => this._exportCtrl.setScope(scope),
+          onIncludeHourlyChange: (includeHourly) =>
+            this._exportCtrl.setIncludeHourly(includeHourly),
           onDownload: (fmt) => {
             void this._exportCtrl.download(fmt);
           },

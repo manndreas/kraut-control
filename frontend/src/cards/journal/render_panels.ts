@@ -527,6 +527,7 @@ export interface ExportPanelProps {
   open: boolean;
   runsCount: number;
   exportScope: ExportScope;
+  includeHourly: boolean;
   exportDisabled: boolean;
   zipAvailable: boolean;
   zipContentsText?: string;
@@ -535,6 +536,7 @@ export interface ExportPanelProps {
   labels: Readonly<Record<JournalCardI18nKey, string>>;
   onClose: () => void;
   onScopeChange: (scope: ExportScope) => void;
+  onIncludeHourlyChange: (includeHourly: boolean) => void;
   onDownload: (format: ReportFormat | "zip") => void;
 }
 
@@ -558,6 +560,18 @@ export function renderExportPanel(props: ExportPanelProps): TemplateResult | typ
           <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
         </button>
       </div>
+
+      <label class="jr-export-toggle">
+        <input
+          type="checkbox"
+          data-export-hourly="true"
+          .checked=${props.includeHourly}
+          ?disabled=${props.downloading}
+          @change=${(ev: Event) =>
+            props.onIncludeHourlyChange((ev.target as HTMLInputElement).checked)}
+        />
+        <span>${L.export_hourly_toggle}</span>
+      </label>
 
       <div class="jr-export-row">
         ${

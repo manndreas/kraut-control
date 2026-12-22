@@ -318,7 +318,9 @@ automatically via WebSocket:
   (strictly honoring the flowering dark-period guard), sleek phase progress bar
   and calendar, unified `Timeline | Notes | Photos | Phases` tabs with a
   responsive photo gallery grid, lightbox & timelapse GIF viewer, collapsible
-  search/category filter, and a dedicated Markdown/JSON/ZIP export drawer:
+  search/category filter, and a dedicated Markdown/JSON/ZIP export drawer with
+  an **Include hourly climate data & `climate.csv`** toggle (on by default for
+  rich ZIP archives and Markdown day/night sparkline summaries):
 
   ```yaml
   type: custom:kraut-control-journal-card

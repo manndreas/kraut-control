@@ -79,6 +79,12 @@
         "markdown": "Markdown (Lesbarer Grow-Bericht)"
       }
     },
+    "statistics_resolution": {
+      "options": {
+        "day": "Tagesübersicht (kompakt)",
+        "hour": "Stündliche Zeitreihe + Tag/Nacht-Aufteilung"
+      }
+    },
     "run_selection": {
       "options": {
         "latest": "Zuletzt abgeschlossener Durchgang (oder aktiver)",
@@ -1532,7 +1538,11 @@
         },
         "include_statistics": {
           "name": "Langzeitstatistiken einbeziehen",
-          "description": "Fragt Home-Assistant-Recorder-Langzeitstatistiken (tägliche Min/Ø/Max-Werte) für den Zeitraum des Durchgangs ab."
+          "description": "Fragt Home-Assistant-Recorder-Langzeitstatistiken für den Zeitraum des Durchgangs ab."
+        },
+        "statistics_resolution": {
+          "name": "Statistik-Auflösung",
+          "description": "Wähle tägliche Aggregate (kompakter Standard) oder stündliche Langzeitstatistiken mit Tag-/Nacht-Aufteilung."
         },
         "save_to_file": {
           "name": "Als Datei speichern",

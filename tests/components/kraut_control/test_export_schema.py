@@ -69,14 +69,18 @@ from custom_components.kraut_control.runs.export_schema import (
     AiExportRunBase,
     AiExportRunEnergy,
     ExportDailyStatRow,
+    ExportDayNightDailyRow,
+    ExportDayNightSummary,
     ExportGeneticsType,
     ExportGrowbox,
     ExportGrowthPhase,
+    ExportHourlyStatRow,
     ExportJournalCategory,
     ExportJournalEntry,
     ExportMetricStatistics,
     ExportOperatingMode,
     ExportPayload,
+    ExportPeriodAggregate,
     ExportPhase,
     ExportRun,
     ExportSetupAdvisor,
@@ -258,6 +262,30 @@ def _assert_payload_matches_typeddicts(payload: Mapping[str, Any]) -> None:
             for daily_row in metric["daily"]:
                 _assert_matches_typeddict(
                     daily_row, ExportDailyStatRow, label=f"run.statistics.{metric_key}.daily"
+                )
+            for hourly_row in metric.get("hourly") or ():
+                _assert_matches_typeddict(
+                    hourly_row, ExportHourlyStatRow, label=f"run.statistics.{metric_key}.hourly"
+                )
+            for dn_row in metric.get("day_night_daily") or ():
+                _assert_matches_typeddict(
+                    dn_row,
+                    ExportDayNightDailyRow,
+                    label=f"run.statistics.{metric_key}.day_night_daily",
+                )
+                for period_key in ("day", "night"):
+                    period_agg = dn_row.get(period_key)
+                    if period_agg is not None:
+                        _assert_matches_typeddict(
+                            period_agg,
+                            ExportPeriodAggregate,
+                            label=f"run.statistics.{metric_key}.day_night_daily.{period_key}",
+                        )
+            if "day_night_summary" in metric:
+                _assert_matches_typeddict(
+                    metric["day_night_summary"],
+                    ExportDayNightSummary,
+                    label=f"run.statistics.{metric_key}.day_night_summary",
                 )
 
 

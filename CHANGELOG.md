@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Climate Time Series in Grow Reports (`#31`):**
+  Extended grow-report exports with optional hourly Home Assistant Recorder
+  Long-Term Statistics (`statistics_resolution: "day" | "hour"`, defaulting to
+  compact `"day"` in `kraut_control.export_run_data` and `"hour"` in ZIP
+  downloads via `?resolution=hour|day`), DST-safe lights-on vs. lights-off
+  day/night splitting derived from `phase_history`, `lights_on_time`, genetics,
+  and custom phase recipes (`engine/climate_series.py`), tidy UTF-8
+  `climate.csv` files inside ZIP bundles (`climate.csv` or
+  `<run_slug>/climate.csv` for multi-run exports), zero-dependency Unicode
+  trend sparklines (`▁▂▃▄▅▆▇█`) and a **Day vs. Night Climate Summary** table
+  in Markdown reports, honest Recorder coverage metadata (`statistics_source:
+  "recorder_lts"`, per-metric `coverage_pct`, and `statistics_warning` notes
+  when Recorder is unavailable, excludes sensors, or has `< 50%` coverage),
+  updated `docs/schemas/grow-report.v1.schema.json` (additive v1 fields), and
+  an **Include hourly climate data & `climate.csv`** toggle inside the Grow
+  Journal Export drawer.
+
 - **Dedicated Camera Card for Cockpit (`#35`):**
   Replaced Home Assistant's plain `picture-entity` card in the Cockpit section
   with a code-split, capability-gated `custom:kraut-control-camera-card`

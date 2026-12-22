@@ -31,6 +31,7 @@ Original idea numbers are preserved so references from
 | **27** | Editable Photos in the Journal (Caption, Star, Timelapse Exclusion & Multi-Photo Linking) | `S`–`M` | `Unreleased` |
 | **28** | Capacity Diagnostics for All Actuators (Undersized & Oversized) | `M`–`L` | `Unreleased` |
 | **30** | Live Action Hints for Manual Interventions ("Open the Window", …) | `M` | `Unreleased` |
+| **31** | Climate Time Series in the Export (Hourly LTS, Day/Night Split, `climate.csv`, Sparklines) | `S`–`M` | `Unreleased` |
 | **34** | Phase-Aware Electricity Forecast (Light-Index Scaling, Role Breakdown & Dim-Curve Calibration) | `M` | `Unreleased` |
 | **35** | Dedicated Camera Card (Live View, Dark-Period Guard, Snapshot Button, Recent Strip & Compare) | `M` | `Unreleased` |
 | **37** | Light-Schedule Flexibility (Gradual Night Shift & Phase-Duration Plan) | `M` | `Unreleased` |
@@ -438,3 +439,25 @@ Original idea numbers are preserved so references from
   lazy-loaded 6-photo recent strip with Lightbox starring and Journal jump.
   Kept snapshot capture on the service action + Cockpit button (no redundant
   native `button` entity).
+
+### 31. Climate Time Series in the Export (Hourly, Day/Night, CSV)
+
+- **Status:** `Implemented` (`Unreleased`, Slice 7.3)
+- **Effort:** `S`–`M`
+- **Summary:** Added a pure, DST-safe `engine/climate_series.py` module for
+  photoperiod-aware hourly bucket classification (`day` vs. `night` across
+  `phase_history`, genetics, autoflower schedules, and custom recipes),
+  per-day/run-wide day/night aggregation, honest Recorder coverage computation,
+  and zero-dependency Unicode sparklines (`▁▂▃▄▅▆▇█`). Extended
+  `async_build_growbox_export`, `kraut_control.export_run_data` (default
+  `statistics_resolution: "day"`, opt-in `"hour"`), and the streaming ZIP
+  endpoint (`/api/kraut_control/export_zip/...?resolution=hour|day`, defaulting
+  to `"hour"` and packing tidy UTF-8 `climate.csv` / `<run_slug>/climate.csv`)
+  using Home Assistant Recorder Long-Term Statistics exclusively as single
+  source of truth. Added additive v1 contract fields to
+  `runs/export_schema.py` → `docs/schemas/grow-report.v1.schema.json`
+  (`statistics_source`, `statistics_resolution`, `statistics_warning`,
+  `coverage_pct`, `hourly`, `day_night_daily`, `day_night_summary`), Markdown
+  sparklines + **Day vs. Night Climate Summary** table + coverage notes, AI
+  allowlist stripping of bulky hourly arrays, and an **Include hourly climate
+  data & `climate.csv`** toggle in the Grow Journal Export drawer.

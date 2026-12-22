@@ -46,12 +46,21 @@ _DATETIME_FIELDS = frozenset(
         "drying_finished_at",
         "captured_at",
         "timestamp_utc",
+        "t",
     }
 )
 _DATE_FIELDS = frozenset({"date"})
 _URI_FIELDS = frozenset({"$schema"})
 _NON_NEGATIVE_INT_FIELDS = frozenset(
-    {"archived_runs_count", "total_days", "flower_days", "drying_days", "samples"}
+    {
+        "archived_runs_count",
+        "total_days",
+        "flower_days",
+        "drying_days",
+        "samples",
+        "day_samples",
+        "night_samples",
+    }
 )
 _POSITIVE_INT_FIELDS = frozenset({"run_number", "run_day", "phase_day", "duration_days"})
 

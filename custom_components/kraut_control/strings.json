@@ -79,6 +79,12 @@
         "markdown": "Markdown (Readable grow report)"
       }
     },
+    "statistics_resolution": {
+      "options": {
+        "day": "Daily summary (compact)",
+        "hour": "Hourly time series + day/night split"
+      }
+    },
     "run_selection": {
       "options": {
         "latest": "Most recently finished run (or active run)",
@@ -1532,7 +1538,11 @@
         },
         "include_statistics": {
           "name": "Include Long-Term Statistics",
-          "description": "Query Home Assistant Recorder Long-Term Statistics (daily min/mean/max) for the run's time window."
+          "description": "Query Home Assistant Recorder Long-Term Statistics for the run's time window."
+        },
+        "statistics_resolution": {
+          "name": "Statistics resolution",
+          "description": "Choose daily aggregates (compact default) or hourly Long-Term Statistics with lights-on/lights-off day/night splits."
         },
         "include_timelapse": {
           "name": "Generate timelapse GIF",

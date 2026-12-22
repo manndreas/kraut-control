@@ -15,9 +15,9 @@ auto-generated from
 
 | Channel | Output | Notes |
 | --- | --- | --- |
-| **Grow Journal → ZIP download** | `kraut-control-<growbox>-<run>-<date>.zip` | Contains `report.md`, `report.json`, `photos/...`, and `timelapse.gif` (or `<run_id>/timelapse.gif` for multi-run exports). Automatically generates or refreshes `timelapse.gif` on demand for active and archived runs with `>= 2` photos when **Generate timelapse GIF for grow reports** is enabled (cached when fresh). |
-| **Grow Journal → JSON / MD download** | `.json` / `.md` browser download | Calls `kraut_control.export_run_data` (`return_response: true`); JSON wraps `growboxes: [ExportPayload, ...]`. |
-| **`kraut_control.export_run_data` (`save_to_file: true`)** | `<config>/kraut_control_exports/<growbox>_<run>_<stamp>.{json,md}` | Writes one standalone `ExportPayload` JSON or Markdown report per targeted growbox. |
+| **Grow Journal → ZIP download** | `kraut-control-<growbox>-<run>-<date>.zip` | Contains `report.md`, `report.json`, optional `climate.csv` (or `<run_id>/climate.csv` for multi-run exports when hourly climate data is enabled), `photos/...`, and `timelapse.gif` (or `<run_id>/timelapse.gif` for multi-run exports). Defaults to hourly Long-Term Statistics (`?resolution=hour`, overrideable via `?resolution=day` or the drawer checkbox). Automatically generates or refreshes `timelapse.gif` on demand for active and archived runs with `>= 2` photos when **Generate timelapse GIF for grow reports** is enabled (cached when fresh). |
+| **Grow Journal → JSON / MD download** | `.json` / `.md` browser download | Calls `kraut_control.export_run_data` (`return_response: true`, honoring the drawer's hourly toggle); JSON wraps `growboxes: [ExportPayload, ...]`. |
+| **`kraut_control.export_run_data` (`save_to_file: true`)** | `<config>/kraut_control_exports/<growbox>_<run>_<stamp>.{json,md}` | Writes one standalone `ExportPayload` JSON or Markdown report per targeted growbox (defaults to compact `statistics_resolution: "day"`; opt in to `"hour"` for hourly series and day/night splits). |
 
 ## General Conventions
 
@@ -55,6 +55,9 @@ auto-generated from
 | `growbox` | `ExportGrowbox` | Yes | Growbox identity, genetics, active phase, mode, and archive count. |
 | `run_selection` | `string` | Yes | Normalized selector used (`latest`, `current`, `all`, or a specific `run_id`). |
 | `statistics_available` | `boolean` | Yes | `true` when Home Assistant Recorder Long-Term Statistics returned data for at least one selected run. |
+| `statistics_source` | `"recorder_lts"` | No | Single source of truth for exported climate time series (Home Assistant Recorder Long-Term Statistics; never mixed with 10-day raw state history). |
+| `statistics_resolution` | `"day" \| "hour"` | No | Granularity used for Recorder queries (`"day"` default in `export_run_data`, `"hour"` default in ZIP bundles). |
+| `statistics_warning` | `string \| null` | No | Honest coverage note emitted when Recorder is unavailable, excludes configured sensors, or returns `< 50%` average coverage across the run window. |
 | `setup_advisor` | `ExportSetupAdvisor` | No | Hardware capability matrix (`T0`–`T4`) and warmup-gated upgrade advice (omitted when `include_setup_advisor=False`). |
 | `runs` | `ExportRun[]` | Yes | One or more selected active/archived grow runs. |
 
@@ -97,7 +100,39 @@ auto-generated from
 | `timelapse_paths` | `Record<string, string>` *(optional)* | Per-camera timelapse GIF paths keyed by camera entity ID when multi-camera timelapses exist. |
 | `notes` | `string \| null` | Optional closing harvest notes. |
 | `export_path` | `string \| null` | Last saved report path on disk for archived runs. |
-| `statistics` | `Record<string, ExportMetricStatistics>` | Per-metric daily Long-Term Statistics (`entity_id`, `unit`, `samples`, `min`, `mean`, `max`, `total_change`, `daily[]`), or `{}` when omitted/unavailable. |
+| `statistics` | `Record<string, ExportMetricStatistics>` | Per-metric Long-Term Statistics (`entity_id`, `unit`, `samples`, `min`, `mean`, `max`, `total_change`, optional `coverage_pct`, `daily[]`, plus optional `hourly[]`, `day_night_daily[]`, and `day_night_summary` when `statistics_resolution: "hour"`), or `{}` when omitted/unavailable. |
+
+## Hourly Climate Series, Day/Night Split & `climate.csv`
+
+When `statistics_resolution: "hour"` is requested (default in ZIP bundles, opt-in
+via `kraut_control.export_run_data` or the Journal export drawer checkbox):
+
+- **Single source of truth (`recorder_lts`):** All series come exclusively from
+  Home Assistant Recorder Long-Term Statistics, which retains hourly aggregates
+  indefinitely. Raw state history (typically purged after ~10 days) is never
+  mixed in.
+- **Hourly buckets (`statistics.<metric>.hourly[]`):** Each item carries
+  `t` (UTC ISO-8601 bucket start), `period` (`"day"` for lights-on or `"night"`
+  for lights-off), and available `min` / `mean` / `max` / `change` values. The
+  `daily[]` array is derived deterministically from the same hourly buckets so
+  existing v1 readers continue to work seamlessly.
+- **DST-safe Day/Night split (`day_night_daily[]` & `day_night_summary`):**
+  Every 1-hour UTC bucket is classified at its midpoint (`+30 min`) against the
+  growbox's local timezone, `lights_on_time`, `genetics_type` (including
+  `autoflower_hours_on`), and historical `phase_history` (including custom
+  phase-recipe photoperiods) via the pure `engine/climate_series.py` helper.
+  `day_night_summary` reports run-wide day/night min/mean/max, sample counts,
+  and `day_night_delta` (`day_mean - night_mean`).
+- **Tabular CSV (`climate.csv` inside ZIP bundles):** Tidy UTF-8 CSV with
+  header `timestamp_utc,local_date,period,metric,unit,min,mean,max,change`
+  sorted chronologically (`climate.csv` for single-run ZIPs;
+  `<run_slug>/climate.csv` for multi-run `all` ZIPs). Omitted when hourly
+  statistics are disabled or unavailable.
+- **Markdown visualization:** `report.md` renders zero-dependency Unicode
+  sparklines (`▁▂▃▄▅▆▇█`) and per-metric coverage percentages in the statistics
+  table, adds a **Day vs. Night Climate Summary** table when hourly splits are
+  present, and surfaces `statistics_warning` as a callout note whenever
+  Recorder data is missing or partial.
 
 ## What Is Intentionally Excluded
 

@@ -208,6 +208,15 @@ export_run_data:
       default: true
       selector:
         boolean:
+    statistics_resolution:
+      required: false
+      default: day
+      selector:
+        select:
+          options:
+            - day
+            - hour
+          translation_key: statistics_resolution
     include_timelapse:
       required: false
       default: true

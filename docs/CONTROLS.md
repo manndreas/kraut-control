@@ -405,8 +405,12 @@ DLI, coupled Lung Room climate, and irrigation soil moisture)
   specific `run_id` such as `run-001` (shown in the run title tooltip, `report.json`, and diagnostics).
 - **`format`** *(optional, default `json`)*: `json` or `markdown`.
 - **`include_statistics`** *(optional, default `true`)*: Query Home Assistant
-  Long-Term Statistics for each run's time window (gracefully omitted if
-  Recorder is unavailable).
+  Long-Term Statistics for each run's time window (gracefully omitted with an
+  honest `statistics_warning` if Recorder is unavailable or excludes sensors).
+- **`statistics_resolution`** *(optional, default `day`)*: `day` (compact daily
+  min/mean/max buckets) or `hour` (hourly UTC Long-Term Statistics plus
+  DST-safe lights-on vs. lights-off day/night splits, Markdown day/night
+  summary table, and sparklines).
 - **`include_timelapse`** *(optional, default `true`)*: Compile captured JPEG
   snapshots into an animated timelapse GIF (`timelapse.gif`) when at least two
   photos exist for a run and link it inside Markdown/JSON exports.

@@ -147,9 +147,10 @@ export function formatZipContentsSummary(opts: {
   selectedRun: JournalRunSummary;
   scope: ExportScope;
   timelapseEnabled: boolean;
+  includeHourly?: boolean;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
 }): string {
-  const { runs, selectedRun, scope, timelapseEnabled, labels: L } = opts;
+  const { runs, selectedRun, scope, timelapseEnabled, includeHourly = true, labels: L } = opts;
   const targets = scope === "all" && runs.length > 1 ? runs : [selectedRun];
   const photoCount = targets.reduce((acc, r) => acc + Math.max(0, r.snapshot_count || 0), 0);
   const willIncludeTimelapse =
@@ -163,15 +164,22 @@ export function formatZipContentsSummary(opts: {
         ? L.export_zip_photos_many.replace("{count}", String(photoCount))
         : "";
   const photosSep = photosLabel ? `, ${photosLabel}` : "";
+  const csvSep = includeHourly ? ", climate.csv" : "";
 
   if (willIncludeTimelapse) {
-    return L.export_zip_with_timelapse.replace(
-      "{photos}",
-      photosLabel || L.export_zip_photos_many.replace("{count}", String(photoCount)),
-    );
+    return L.export_zip_with_timelapse
+      .replace("{csv_sep}", csvSep)
+      .replace(
+        "{photos}",
+        photosLabel || L.export_zip_photos_many.replace("{count}", String(photoCount)),
+      );
   }
   if (!timelapseEnabled) {
-    return L.export_zip_no_timelapse_disabled.replace("{photos_sep}", photosSep);
+    return L.export_zip_no_timelapse_disabled
+      .replace("{csv_sep}", csvSep)
+      .replace("{photos_sep}", photosSep);
   }
-  return L.export_zip_no_timelapse_photos.replace("{photos_sep}", photosSep);
+  return L.export_zip_no_timelapse_photos
+    .replace("{csv_sep}", csvSep)
+    .replace("{photos_sep}", photosSep);
 }

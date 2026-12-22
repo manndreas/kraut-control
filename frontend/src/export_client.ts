@@ -4,7 +4,12 @@
  * `return_response: true`) and authenticated streaming ZIP endpoint.
  */
 
-import type { HomeAssistant, ReportFormat, ReportRunSelection } from "./types.ts";
+import type {
+  HomeAssistant,
+  ReportFormat,
+  ReportRunSelection,
+  StatisticsResolution,
+} from "./types.ts";
 
 const _FORMAT_META: Readonly<Record<ReportFormat, { ext: string; mimeType: string }>> = {
   markdown: { ext: "md", mimeType: "text/markdown;charset=utf-8" },
@@ -149,12 +154,14 @@ export async function downloadGrowZip(
     growboxName = "Growbox",
     runSelection = "current",
     filenameLabel,
+    statisticsResolution,
     now = new Date(),
   }: {
     url: string;
     growboxName?: string;
     runSelection?: string;
     filenameLabel?: string;
+    statisticsResolution?: StatisticsResolution;
     now?: Date;
   },
 ): Promise<{ filename: string; bytes: number }> {
@@ -171,7 +178,10 @@ export async function downloadGrowZip(
   ) {
     throw new Error("Browser download API unavailable");
   }
-  const resp = await hass.fetchWithAuth(url);
+  // Backend ZIP endpoint defaults to hourly resolution; append ?resolution=day only when opted out.
+  const requestUrl =
+    statisticsResolution === "day" ? `${url}${url.includes("?") ? "&" : "?"}resolution=day` : url;
+  const resp = await hass.fetchWithAuth(requestUrl);
   if (!resp.ok) {
     let detail = `HTTP ${resp.status}`;
     try {
@@ -201,12 +211,14 @@ export async function downloadGrowReport(
     runSelection = "current",
     filenameLabel,
     format = "markdown",
+    statisticsResolution,
   }: {
     entityId: string;
     growboxName?: string;
     runSelection?: ReportRunSelection | string;
     filenameLabel?: string;
     format?: ReportFormat | string;
+    statisticsResolution?: StatisticsResolution;
   },
 ): Promise<{ filename: string; bytes: number }> {
   if (!hass || typeof hass.callWS !== "function") {
@@ -220,18 +232,23 @@ export async function downloadGrowReport(
   const safeSelection: string =
     rawSel === "latest" || rawSel === "all" || /^run-\d+$/i.test(rawSel) ? rawSel : "current";
 
+  const serviceData: Record<string, unknown> = {
+    run_selection: safeSelection,
+    format: safeFormat,
+    include_statistics: true,
+    include_timelapse: false,
+    save_to_file: false,
+  };
+  if (statisticsResolution === "day" || statisticsResolution === "hour") {
+    serviceData.statistics_resolution = statisticsResolution;
+  }
+
   const resp = await hass.callWS({
     type: "call_service",
     domain: "kraut_control",
     service: "export_run_data",
     target: { entity_id: entityId },
-    service_data: {
-      run_selection: safeSelection,
-      format: safeFormat,
-      include_statistics: true,
-      include_timelapse: false,
-      save_to_file: false,
-    },
+    service_data: serviceData,
     return_response: true,
   });
   const serialized = serializeExportResponse(resp, safeFormat);

@@ -6,7 +6,7 @@ and post-`v1.0` subsystems.
 - Technical debt, UX defects, and control-logic gaps live in
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
-- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#23`–`#28`, `#30`, `#34`, `#35`, `#37`, `#38`, `#39`) live in
+- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`, `#23`–`#28`, `#30`, `#31`, `#34`, `#35`, `#37`, `#38`, `#39`) live in
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -40,7 +40,6 @@ and post-`v1.0` subsystems.
 | **P2** | **#8 (Stage 1)** | Climate | **Done:** CO₂ visibility (`canopy_co2` sensor) & `P3` KWL fresh-air boost (`< 400 ppm` / `> 1200 ppm`) | `S` | `Low–Medium` | Stage 2 active `CO2_VALVE` remains `P4` below |
 | **P2** | **#22 (Stage 1–2)** | Hardware | **Done:** Unified device bindings (`DeviceBinding`, `device_binding` subentry, duplicate-control guard) | `M` | `Medium` | Stage 3 uniform binding storage remains open |
 | **P3** | **#5 (Stage 1–2)** | Irrigation | **Done:** Multi-plant irrigation docs, duplicate-actuator guard & per-zone custom VWC band overrides | `S`–`M` | `Low–Medium` | Stage 3 shared `master_pump` queue remains `P4` below |
-| **P3** | **#31** | Export | Export climate time series (hourly LTS, day/night split, `climate.csv`, report sparklines) | `S`–`M` | `Low` | **Depends on** `TD-37` (export JSON Schema & versioning) |
 | **P3** | **#32** | AI / Journal | Save AI Grow Check results to the journal (one click, optional photo, labeled AI-generated) | `S`–`M` | `Low` | Builds on `#27` & `TD-37`; excludes `ai_check` from future AI prompts |
 | **P3** | **#33** | AI | AI Grow Check as a stateless conversation (echo question, follow-ups via `ai_task`) | `M` | `Low–Medium` | Builds on `#32`; never uses HA `conversation.process` (`ADR-8`) |
 | **P3** | **#20** | i18n | Additional community UI languages via local `locale/<lang>.json` assets + RTL polish | `M` | `Medium` | Per-user WS language already shipped in `v0.10.0` |
@@ -227,39 +226,6 @@ and post-`v1.0` subsystems.
 - **Open questions:** Genetics-level typical windows vs. per-cultivar free
   entry? Check drying-space readiness in the hint? Dedicated `trichome_check`
   category vs. structured note?
-
-### 31. Climate Time Series in the Export (Hourly, Day/Night, CSV)
-
-- **Priority:** `P3` · **Effort:** `S`–`M` · **Risk:** `Low` (export-only;
-  coordinate with `TD-37` schema/versioning)
-- **Current state (`runs/export.py`):** Exports include daily Long-Term
-  Statistics (`mean/min/max/change`) in JSON (Markdown shows only run-wide
-  min/mean/max), point samples on journal/photo entries, and phase timelines —
-  no intraday day/night curve.
-- **Why hourly LTS fits well:** HA retains hourly LTS indefinitely (raw state
-  history purges after ~10 days). A 100-day run × 10 metrics is ~24k rows
-  (`~1–2 MB` JSON, `~0.5 MB` CSV).
-- **Stages:**
-  1. **Hourly series (`S`):** Add `statistics_resolution: "day" | "hour"`
-     (default `day`; opt-in or ZIP toggle *"Include hourly climate data"*)
-     adding `statistics.<metric>.hourly: [{t, min, mean, max}]` in UTC.
-  2. **Day/night split (`S`):** Per-day lights-on vs. lights-off stats derived
-     from hourly LTS + recorded photoperiod (`phase_history` +
-     `lights_on_time`, DST-safe).
-  3. **CSV + report charts (`M`):** Include `climate.csv` in ZIP bundles and
-     offline-rendered SVG/PNG sparklines (or daily summary table) in Markdown
-     reports; optionally pass recent hourly series to AI Grow Check within
-     allowlist/size caps.
-  4. **Honest coverage metadata:** Report `statistics_available`,
-     `statistics_source` (`recorder_lts`), `resolution`, per-metric
-     `coverage_pct`, and an explicit warning when Recorder excludes sensors.
-- **Change checklist:** `runs/export.py`, `frontend/export_zip_view.py`,
-  `services/__init__.py` + `services.yaml` + strings/translations, journal
-  export drawer, `docs/EXPORT_FORMAT.md` (`TD-37`), `docs/DASHBOARD.md`, DST &
-  empty-recorder tests.
-- **Open questions:** Hourly on by default in ZIP or opt-in? Keep LTS as the
-  single source of truth (no raw 10-day state history mix)? Put day/night
-  splitting in pure `engine/` or export helpers?
 
 ### 32. Save AI Grow Check Results to the Journal
 

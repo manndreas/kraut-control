@@ -10,7 +10,12 @@ import { extractHaErrorMessage } from "../../errors.ts";
 import { downloadGrowReport, downloadGrowZip } from "../../export_client.ts";
 import type { JournalCardI18nKey } from "../../generated/card_i18n.ts";
 import { showToast } from "../../toast.ts";
-import type { HomeAssistant, JournalPayload, ReportFormat } from "../../types.ts";
+import type {
+  HomeAssistant,
+  JournalPayload,
+  ReportFormat,
+  StatisticsResolution,
+} from "../../types.ts";
 import { runDisplayLabel } from "./formatters.ts";
 
 export type ExportScope = "run" | "all";
@@ -30,6 +35,7 @@ export class JournalExportController implements ReactiveController {
   private readonly _options: JournalExportOptions;
   private _open = false;
   private _scope: ExportScope = "run";
+  private _includeHourly = true;
   private _downloading = false;
   private _downloadingFormat: ReportFormat | "zip" | null = null;
 
@@ -49,6 +55,10 @@ export class JournalExportController implements ReactiveController {
 
   get scope(): ExportScope {
     return this._scope;
+  }
+
+  get includeHourly(): boolean {
+    return this._includeHourly;
   }
 
   get downloading(): boolean {
@@ -78,6 +88,11 @@ export class JournalExportController implements ReactiveController {
     this._host.requestUpdate();
   }
 
+  setIncludeHourly(includeHourly: boolean): void {
+    this._includeHourly = includeHourly;
+    this._host.requestUpdate();
+  }
+
   reset(): void {
     this._open = false;
     this._host.requestUpdate();
@@ -100,6 +115,7 @@ export class JournalExportController implements ReactiveController {
       const isAll = this._scope === "all" && (payload?.runs?.length ?? 0) > 1;
       const scope = isAll ? "all" : run.status === "active" ? "current" : run.run_id;
       const filenameLabel = isAll ? "all" : runDisplayLabel(run);
+      const statisticsResolution: StatisticsResolution = this._includeHourly ? "hour" : "day";
       let filename: string;
       if (format === "zip") {
         const zipUrl = isAll
@@ -115,6 +131,7 @@ export class JournalExportController implements ReactiveController {
           growboxName: payload.growbox || "Growbox",
           runSelection: scope,
           filenameLabel,
+          statisticsResolution,
         });
         filename = res.filename;
       } else {
@@ -125,6 +142,7 @@ export class JournalExportController implements ReactiveController {
           runSelection: scope,
           filenameLabel,
           format,
+          statisticsResolution,
         });
         filename = res.filename;
       }

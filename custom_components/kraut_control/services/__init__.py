@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from functools import partial
-from typing import Any, Final
+from typing import Any, Final, cast
 
 import probatio as vol
 from homeassistant.core import (
@@ -64,6 +64,8 @@ from ..const import (
     SERVICE_UPDATE_JOURNAL_ENTRY,
     SERVICE_UPDATE_RUN_METADATA,
     SERVICE_UPDATE_SNAPSHOT,
+    STATISTICS_RESOLUTION_DAY,
+    STATISTICS_RESOLUTIONS,
 )
 from ..engine import PLAN_PHASES, GeneticsType, GrowthPhase, OperatingMode
 from ..frontend import build_dashboard_config, export_dashboard_yaml
@@ -74,7 +76,7 @@ from ..runs.export import (
     async_save_export_file,
     format_export_markdown,
 )
-from ..runs.export_schema import ExportPayload
+from ..runs.export_schema import ExportPayload, ExportStatisticsResolution
 from ..runs.journal import journal_entry_to_dict
 from ..runs.lifecycle import UNSET
 from .ai import ATTR_CAMERA_SCOPE, _handle_analyze_growbox
@@ -94,6 +96,7 @@ ATTR_NOTES: Final = CONF_RUN_NOTES
 ATTR_SAVE_EXPORT: Final = CONF_SAVE_EXPORT
 ATTR_RUN_SELECTION: Final = "run_selection"
 ATTR_INCLUDE_STATISTICS: Final = "include_statistics"
+ATTR_STATISTICS_RESOLUTION: Final = "statistics_resolution"
 ATTR_INCLUDE_TIMELAPSE: Final = "include_timelapse"
 ATTR_SAVE_TO_FILE: Final = "save_to_file"
 ATTR_ALLOW_DARK: Final = "allow_dark"
@@ -223,6 +226,9 @@ _EXPORT_RUN_DATA_FIELDS: VolDictType = {
     vol.Optional(ATTR_RUN_SELECTION, default=RUN_SELECTION_LATEST): cv.string,
     vol.Optional(ATTR_FORMAT, default=EXPORT_FORMAT_JSON): vol.In(list(EXPORT_FORMATS)),
     vol.Optional(ATTR_INCLUDE_STATISTICS, default=True): cv.boolean,
+    vol.Optional(ATTR_STATISTICS_RESOLUTION, default=STATISTICS_RESOLUTION_DAY): vol.In(
+        list(STATISTICS_RESOLUTIONS)
+    ),
     vol.Optional(ATTR_INCLUDE_TIMELAPSE, default=True): cv.boolean,
     vol.Optional(ATTR_SAVE_TO_FILE, default=False): cv.boolean,
 }
@@ -443,6 +449,10 @@ async def _handle_export_run_data(hass: HomeAssistant, call: ServiceCall) -> Ser
     run_selection = str(call.data.get(ATTR_RUN_SELECTION, RUN_SELECTION_LATEST))
     fmt = str(call.data.get(ATTR_FORMAT, EXPORT_FORMAT_JSON))
     include_stats = bool(call.data.get(ATTR_INCLUDE_STATISTICS, True))
+    stats_resolution = cast(
+        ExportStatisticsResolution,
+        str(call.data.get(ATTR_STATISTICS_RESOLUTION, STATISTICS_RESOLUTION_DAY)),
+    )
     include_timelapse = bool(call.data.get(ATTR_INCLUDE_TIMELAPSE, True))
     save_to_file = bool(call.data.get(ATTR_SAVE_TO_FILE, False))
 
@@ -458,6 +468,7 @@ async def _handle_export_run_data(hass: HomeAssistant, call: ServiceCall) -> Ser
                 coord.stored_state,
                 run_selection=run_selection,
                 include_statistics=include_stats,
+                statistics_resolution=stats_resolution,
                 # Avoid generating timelapse GIFs on disk for inline-only service responses.
                 include_timelapse=include_timelapse and save_to_file,
             )

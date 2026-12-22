@@ -43,6 +43,9 @@ type ExportSetupImportance = Literal["core", "high", "situational", "optional", 
 type ExportSetupAdvisorStatus = Literal["", "not_needed", "room_ok", "bottleneck"]
 type ExportSetupStage = Literal["monitoring", "starter", "precision", "full"]
 type ExportRecommendationPriority = Literal["P0", "P1", "P2", "P3", "P4"]
+type ExportStatisticsResolution = Literal["day", "hour"]
+type ExportStatisticsSource = Literal["recorder_lts"]
+type ExportLightPeriod = Literal["day", "night"]
 
 
 class ExportGrowbox(TypedDict):
@@ -113,8 +116,50 @@ class ExportDailyStatRow(TypedDict):
     change: NotRequired[float]
 
 
+class ExportHourlyStatRow(TypedDict):
+    """One hourly Home Assistant Long-Term Statistics bucket in UTC."""
+
+    t: str
+    period: NotRequired[ExportLightPeriod]
+    min: NotRequired[float]
+    mean: NotRequired[float]
+    max: NotRequired[float]
+    change: NotRequired[float]
+
+
+class ExportPeriodAggregate(TypedDict):
+    """Aggregated min/mean/max and sample count for a day or night subset."""
+
+    min: float | None
+    mean: float | None
+    max: float | None
+    samples: int
+
+
+class ExportDayNightDailyRow(TypedDict):
+    """Per-local-day lights-on vs. lights-off aggregates derived from hourly LTS."""
+
+    date: str
+    day: NotRequired[ExportPeriodAggregate | None]
+    night: NotRequired[ExportPeriodAggregate | None]
+
+
+class ExportDayNightSummary(TypedDict):
+    """Run-wide lights-on vs. lights-off summary and mean day-night delta."""
+
+    day_min: float | None
+    day_mean: float | None
+    day_max: float | None
+    day_samples: int
+    night_min: float | None
+    night_mean: float | None
+    night_max: float | None
+    night_samples: int
+    day_night_delta: float | None
+
+
 class ExportMetricStatistics(TypedDict):
-    """Per-metric Long-Term Statistics summary and daily series."""
+    """Per-metric Long-Term Statistics summary, daily buckets, and optional hourly series."""
 
     entity_id: str
     unit: str | None
@@ -123,7 +168,11 @@ class ExportMetricStatistics(TypedDict):
     mean: float | None
     max: float | None
     total_change: float | None
+    coverage_pct: NotRequired[float]
     daily: list[ExportDailyStatRow]
+    hourly: NotRequired[list[ExportHourlyStatRow]]
+    day_night_daily: NotRequired[list[ExportDayNightDailyRow]]
+    day_night_summary: NotRequired[ExportDayNightSummary]
 
 
 type ExportStatistics = dict[str, ExportMetricStatistics]
@@ -218,6 +267,9 @@ ExportPayload = TypedDict(
         "growbox": ExportGrowbox,
         "run_selection": str,
         "statistics_available": bool,
+        "statistics_source": NotRequired[ExportStatisticsSource],
+        "statistics_resolution": NotRequired[ExportStatisticsResolution],
+        "statistics_warning": NotRequired[str | None],
         "setup_advisor": NotRequired[ExportSetupAdvisor],
         "runs": list[ExportRun],
     },

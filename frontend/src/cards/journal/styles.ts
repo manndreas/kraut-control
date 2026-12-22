@@ -501,6 +501,27 @@ export const JOURNAL_CARD_STYLES = css`
   }
 
   /* Export Drawer */
+  .jr-export-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    font-size: var(--kc-font-xs);
+    font-weight: 500;
+    color: var(--primary-text-color);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .jr-export-toggle input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: var(--primary-color, #03a9f4);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
   .jr-export-row {
     display: flex;
     flex-wrap: wrap;

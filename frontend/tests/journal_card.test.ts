@@ -995,13 +995,36 @@ test("Lit Journal UI: edit run metadata, backdating, note CRUD, snapshot capture
       "snapshots/main_tent/run_002/day010.jpg",
     );
 
-    // 8) Bundled ZIP export lives inside the contextual Export drawer (with run/all scope)
+    // 8) Bundled ZIP export lives inside the contextual Export drawer (with run/all scope & hourly toggle)
     (root.querySelector('[data-toggle-export="true"]') as HTMLButtonElement).click();
     await settle(card);
     assert.ok(root.querySelector('[data-export-panel="true"]'));
+    const hourlyCheckbox = root.querySelector('[data-export-hourly="true"]') as HTMLInputElement;
+    assert.ok(hourlyCheckbox);
+    assert.equal(hourlyCheckbox.checked, true);
+    const zipTipBefore =
+      root.querySelector('[data-zip-info-tooltip="true"]')?.getAttribute("text") || "";
+    assert.ok(zipTipBefore.includes("climate.csv"));
+
     (root.querySelector('[data-journal-export="zip"]') as HTMLButtonElement).click();
     await settle(card);
     assert.ok(fetchedUrls.includes("/api/kraut_control/export_zip/entry-1/run-002"));
+
+    // Unchecking hourly toggle switches ZIP URL to ?resolution=day and drops climate.csv from tooltip
+    hourlyCheckbox.checked = false;
+    hourlyCheckbox.dispatchEvent(new Event("change"));
+    await settle(card);
+    const zipTipDaily =
+      root.querySelector('[data-zip-info-tooltip="true"]')?.getAttribute("text") || "";
+    assert.ok(!zipTipDaily.includes("climate.csv"));
+    (root.querySelector('[data-journal-export="zip"]') as HTMLButtonElement).click();
+    await settle(card);
+    assert.ok(fetchedUrls.includes("/api/kraut_control/export_zip/entry-1/run-002?resolution=day"));
+
+    // Re-enable hourly toggle for the scope=all ZIP check
+    hourlyCheckbox.checked = true;
+    hourlyCheckbox.dispatchEvent(new Event("change"));
+    await settle(card);
 
     (root.querySelector('[data-export-scope="all"]') as HTMLButtonElement).click();
     await settle(card);
@@ -2434,7 +2457,29 @@ test("Lit Journal exports Markdown, JSON, fallback ZIP URLs, scope toggling, and
     const exportCalls = wsCalls.filter((c) => c.service === "export_run_data");
     assert.equal(exportCalls.length, 2);
     assert.equal((exportCalls[0].service_data as Record<string, unknown>).format, "markdown");
+    assert.equal(
+      (exportCalls[0].service_data as Record<string, unknown>).statistics_resolution,
+      "hour",
+    );
     assert.equal((exportCalls[1].service_data as Record<string, unknown>).format, "json");
+    assert.equal(
+      (exportCalls[1].service_data as Record<string, unknown>).statistics_resolution,
+      "hour",
+    );
+
+    // Unchecking hourly toggle sends statistics_resolution: "day" on MD/JSON exports
+    const hourlyToggle = root.querySelector('[data-export-hourly="true"]') as HTMLInputElement;
+    hourlyToggle.checked = false;
+    hourlyToggle.dispatchEvent(new Event("change"));
+    await settle(card);
+    (root.querySelector('[data-journal-export="json"]') as HTMLButtonElement).click();
+    await settle(card);
+    const dayCall = wsCalls.filter((c) => c.service === "export_run_data").at(-1);
+    assert.ok(dayCall);
+    assert.equal((dayCall.service_data as Record<string, unknown>).statistics_resolution, "day");
+    hourlyToggle.checked = true;
+    hourlyToggle.dispatchEvent(new Event("change"));
+    await settle(card);
 
     // Fallback ZIP URLs derived from entry_id for single-run and all-runs scope
     (root.querySelector('[data-journal-export="zip"]') as HTMLButtonElement).click();

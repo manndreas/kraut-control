@@ -9,8 +9,9 @@ import logging
 import tempfile
 import zipfile
 from collections.abc import Mapping, Sequence
+from datetime import UTC, tzinfo
 from pathlib import Path, PurePosixPath
-from typing import Any, Final
+from typing import Any, Final, cast
 
 from aiohttp import web
 from homeassistant.components.http import KEY_HASS, HomeAssistantView
@@ -24,14 +25,17 @@ from ..const import (
     DEFAULT_CAMERA_TIMELAPSE_GIF,
     EXPORT_DIR_NAME,
     SNAPSHOTS_SUBDIR_NAME,
+    STATISTICS_RESOLUTION_HOUR,
+    STATISTICS_RESOLUTIONS,
 )
 from ..identifiers import entry_display_name
 from ..runs.export import (
     _group_export_snapshot_paths_by_camera,
     async_build_growbox_export,
+    format_climate_csv,
     format_export_markdown,
 )
-from ..runs.export_schema import ExportPayload, ExportRun
+from ..runs.export_schema import ExportPayload, ExportRun, ExportStatisticsResolution
 from ..runs.snapshots import async_ensure_run_timelapse, timelapse_rel_path_for_run
 from .const import API_EXPORT_ZIP_BASE_URL
 from .snapshots_view import (
@@ -208,8 +212,9 @@ def _write_export_zip_to_tempfile(
     growbox_name: str,
     payload: ExportPayload | Mapping[str, Any],
     file_entries: list[tuple[str, str]],
+    local_tz: tzinfo = UTC,
 ) -> tuple[Path, int]:
-    """Write ``report.md``, ``report.json``, and verified media files into a disk temp ZIP."""
+    """Write ``report.md``, ``report.json``, optional ``climate.csv``, and verified media files."""
     base_dir = export_dir.resolve()
     snapshots_root = (base_dir / SNAPSHOTS_SUBDIR_NAME).resolve()
 
@@ -274,6 +279,23 @@ def _write_export_zip_to_tempfile(
             zf.writestr(
                 "report.json", json_text.encode("utf-8"), compress_type=zipfile.ZIP_DEFLATED
             )
+            multi_run_csv = len(filtered_runs) > 1
+            used_csv_names: set[str] = set()
+            for run in filtered_runs:
+                csv_text = format_climate_csv(run, local_tz=local_tz)
+                if csv_text is None:
+                    continue
+                if multi_run_csv:
+                    rslug = slugify(str(run.get("run_id") or "run")) or "run"
+                    arc = f"{rslug}/climate.csv"
+                    suffix = 2
+                    while arc in used_csv_names:
+                        arc = f"{rslug}_{suffix}/climate.csv"
+                        suffix += 1
+                else:
+                    arc = "climate.csv"
+                used_csv_names.add(arc)
+                zf.writestr(arc, csv_text.encode("utf-8"), compress_type=zipfile.ZIP_DEFLATED)
         return tmp_path, tmp_path.stat().st_size
     except Exception:
         tmp_path.unlink(missing_ok=True)
@@ -383,6 +405,16 @@ class KrautControlExportZipView(HomeAssistantView):
         if not clean_sel or "/" in clean_sel or "\\" in clean_sel or ".." in clean_sel:
             return web.Response(status=400, text="Invalid run selection")
 
+        raw_query = getattr(request, "query", None)
+        raw_res = (
+            str(raw_query.get("resolution", STATISTICS_RESOLUTION_HOUR)).strip().lower()
+            if isinstance(raw_query, Mapping)
+            else STATISTICS_RESOLUTION_HOUR
+        )
+        if raw_res not in STATISTICS_RESOLUTIONS:
+            return web.Response(status=400, text="Invalid statistics resolution")
+        resolution = cast(ExportStatisticsResolution, raw_res)
+
         coord = entry.runtime_data.coordinator
         try:
             payload = await async_build_growbox_export(
@@ -391,6 +423,7 @@ class KrautControlExportZipView(HomeAssistantView):
                 coord.stored_state,
                 run_selection=clean_sel,
                 include_statistics=True,
+                statistics_resolution=resolution,
                 # Avoid regenerating GIFs on download; pack any existing timelapse from disk.
                 include_timelapse=False,
             )
@@ -434,6 +467,7 @@ class KrautControlExportZipView(HomeAssistantView):
                     growbox_name=gb_name,
                     payload=payload,
                     file_entries=file_entries,
+                    local_tz=dt_util.get_default_time_zone(),
                 )
             )
             # Shield the executor job so a client disconnect cannot leave an orphaned temp ZIP;

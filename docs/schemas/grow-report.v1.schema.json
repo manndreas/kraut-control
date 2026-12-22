@@ -27,6 +27,18 @@
     "statistics_available": {
       "type": "boolean"
     },
+    "statistics_source": {
+      "$ref": "#/$defs/ExportStatisticsSource"
+    },
+    "statistics_resolution": {
+      "$ref": "#/$defs/ExportStatisticsResolution"
+    },
+    "statistics_warning": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "setup_advisor": {
       "$ref": "#/$defs/ExportSetupAdvisor"
     },
@@ -149,6 +161,24 @@
         "P2",
         "P3",
         "P4"
+      ]
+    },
+    "ExportStatisticsResolution": {
+      "type": "string",
+      "enum": [
+        "day",
+        "hour"
+      ]
+    },
+    "ExportStatisticsSource": {
+      "type": "string",
+      "const": "recorder_lts"
+    },
+    "ExportLightPeriod": {
+      "type": "string",
+      "enum": [
+        "day",
+        "night"
       ]
     },
     "ExportGrowbox": {
@@ -410,8 +440,174 @@
         }
       }
     },
+    "ExportHourlyStatRow": {
+      "description": "One hourly Home Assistant Long-Term Statistics bucket in UTC.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "t": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "period": {
+          "$ref": "#/$defs/ExportLightPeriod"
+        },
+        "min": {
+          "type": "number"
+        },
+        "mean": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "change": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "t"
+      ]
+    },
+    "ExportPeriodAggregate": {
+      "description": "Aggregated min/mean/max and sample count for a day or night subset.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "min": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mean": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "samples": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "min",
+        "mean",
+        "max",
+        "samples"
+      ]
+    },
+    "ExportDayNightDailyRow": {
+      "description": "Per-local-day lights-on vs. lights-off aggregates derived from hourly LTS.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "date": {
+          "type": "string",
+          "format": "date"
+        },
+        "day": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExportPeriodAggregate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "night": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExportPeriodAggregate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "date"
+      ]
+    },
+    "ExportDayNightSummary": {
+      "description": "Run-wide lights-on vs. lights-off summary and mean day-night delta.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "day_min": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "day_mean": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "day_max": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "day_samples": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "night_min": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "night_mean": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "night_max": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "night_samples": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "day_night_delta": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "day_min",
+        "day_mean",
+        "day_max",
+        "day_samples",
+        "night_min",
+        "night_mean",
+        "night_max",
+        "night_samples",
+        "day_night_delta"
+      ]
+    },
     "ExportMetricStatistics": {
-      "description": "Per-metric Long-Term Statistics summary and daily series.",
+      "description": "Per-metric Long-Term Statistics summary, daily buckets, and optional hourly series.",
       "type": "object",
       "additionalProperties": true,
       "properties": {
@@ -452,11 +648,29 @@
             "null"
           ]
         },
+        "coverage_pct": {
+          "type": "number"
+        },
         "daily": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/ExportDailyStatRow"
           }
+        },
+        "hourly": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExportHourlyStatRow"
+          }
+        },
+        "day_night_daily": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExportDayNightDailyRow"
+          }
+        },
+        "day_night_summary": {
+          "$ref": "#/$defs/ExportDayNightSummary"
         }
       },
       "required": [
