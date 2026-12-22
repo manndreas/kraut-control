@@ -297,6 +297,7 @@
           'max_room_ventilation_pct': 75.0,
           'min_room_temp_c': 16.0,
           'min_room_ventilation_pct': 0.0,
+          'moisture_priority': 3,
           'operating_mode': 'autopilot',
           'phase': 'early_flower',
           'pre_cooling_offset_c': 0.0,
@@ -315,8 +316,10 @@
           'target_room_rh_pct': None,
           'target_room_temp_c': None,
           'thermal_error_c': 3.5,
+          'thermal_priority': 3,
           'throttle_ventilation': False,
           'ventilation_boost_axis': None,
+          'ventilation_priority': 3,
           'window_open': False,
         }),
         'lung_room_metrics': dict({

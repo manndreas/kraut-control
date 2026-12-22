@@ -59,6 +59,9 @@ def test_multi_tent_lung_room_arbiter_conflict_resolution() -> None:
         operating_mode=OperatingMode.AUTOPILOT,
         phase=GrowthPhase.LATE_FLOWER,
         priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        moisture_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        thermal_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        ventilation_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
         request_dehumidify=True,
         request_cool=True,
         desired_ventilation_pct=75.0,
@@ -145,6 +148,8 @@ def test_shared_single_climate_entity_arbiter_cooling_heating_and_idle() -> None
                 operating_mode=OperatingMode.AUTOPILOT,
                 phase=GrowthPhase.LATE_FLOWER,
                 priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                thermal_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                ventilation_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
                 request_cool=True,
                 desired_ventilation_pct=75.0,
             ),
@@ -357,6 +362,7 @@ def test_split_authority_saturation_pre_dark_purge_co2_tending_and_arbiter_dedup
                 operating_mode=OperatingMode.AUTOPILOT,
                 phase=GrowthPhase.LATE_FLOWER,
                 priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                moisture_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
                 request_dehumidify=True,
             ),
         ],
@@ -705,6 +711,8 @@ def test_lung_room_quiet_hours_and_p1_mold_override() -> None:
         operating_mode=OperatingMode.AUTOPILOT,
         phase=GrowthPhase.LATE_FLOWER,
         priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        moisture_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        ventilation_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
         request_dehumidify=True,
         room_mold_breach=True,
         desired_ventilation_pct=100.0,
@@ -726,6 +734,8 @@ def test_lung_room_quiet_hours_and_p1_mold_override() -> None:
         operating_mode=OperatingMode.AUTOPILOT,
         phase=GrowthPhase.LATE_FLOWER,
         priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        moisture_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        ventilation_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
         request_dehumidify=True,
         desired_ventilation_pct=75.0,
         max_room_ventilation_pct=75.0,
@@ -1051,6 +1061,7 @@ def test_r2_arbiter_priority_safety_thermal_p1_quiet_isolation_and_vent_assist()
                 operating_mode=OperatingMode.AUTOPILOT,
                 phase=GrowthPhase.EARLY_VEG,
                 priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                thermal_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
                 request_cool=True,
                 target_room_temp_c=20.0,
             ),
@@ -1109,6 +1120,8 @@ def test_r2_arbiter_priority_safety_thermal_p1_quiet_isolation_and_vent_assist()
                 operating_mode=OperatingMode.AUTOPILOT,
                 phase=GrowthPhase.LATE_FLOWER,
                 priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                moisture_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                ventilation_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
                 request_dehumidify=True,
                 desired_ventilation_pct=45.0,
                 max_room_ventilation_pct=75.0,
@@ -1155,6 +1168,7 @@ def test_r2_arbiter_priority_safety_thermal_p1_quiet_isolation_and_vent_assist()
                 operating_mode=OperatingMode.AUTOPILOT,
                 phase=GrowthPhase.DRYING,
                 priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                moisture_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
                 request_dehumidify=True,
                 max_room_rh_pct=32.0,
             ),
@@ -1687,6 +1701,8 @@ def test_cg04_latched_lung_room_assist_and_room_appliance_cycle_guards() -> None
         operating_mode=OperatingMode.AUTOPILOT,
         phase=GrowthPhase.LATE_FLOWER,
         priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        moisture_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        thermal_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
         request_cool=True,
         request_dehumidify=True,
         room_mold_breach=True,
@@ -2204,6 +2220,7 @@ def test_cg21_multi_tent_min_max_setpoints_and_same_tier_error_tiebreak() -> Non
                 operating_mode=OperatingMode.AUTOPILOT,
                 phase=GrowthPhase.LATE_FLOWER,
                 priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                thermal_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
                 request_heat=True,
                 thermal_error_c=0.1,
                 target_room_temp_c=22.0,
@@ -2254,6 +2271,7 @@ def test_cg22_ah_projected_room_rh_setpoints() -> None:
                 operating_mode=OperatingMode.AUTOPILOT,
                 phase=GrowthPhase.LATE_FLOWER,
                 priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                moisture_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
                 request_dehumidify=True,
                 max_room_rh_pct=62.0,
                 target_room_dehum_rh_pct=48.0,
@@ -2453,3 +2471,200 @@ def test_kwl_free_heat_and_hum_assist_reconciliation_and_co2_no_false_credit() -
     assert rec_co2_quiet.status is ControllerStatus.OUT_OF_RANGE
     assert rec_co2_quiet.reason_key == "out_of_range_too_warm"
     assert rec_co2_quiet.counters.unmet_demand.unmet_cooling_hours > 0.0
+
+
+def test_axis_priority_isolation_prevents_cycle_guard_quiet_and_multi_tent_bleeding() -> None:
+    """P1 priority on one Lung-Room axis must never bleed onto unrelated P3 axes."""
+    now = datetime(2026, 6, 15, 23, 0, tzinfo=UTC)
+    recent = now - timedelta(seconds=60)
+    sep_targets = SharedLungRoomTargets(
+        ventilation_id="fan.kwl",
+        dehumidifier_id="switch.room_dehum",
+        humidifier_id="switch.room_hum",
+        cooler_id="climate.room_ac",
+        heater_id="climate.room_heat",
+    )
+    shared_climate_targets = SharedLungRoomTargets(
+        dehumidifier_id="switch.room_dehum",
+        cooler_id="climate.room_heatpump",
+        heater_id="climate.room_heatpump",
+    )
+
+    # 1) Late-flower tent with P1 dehumidification + normal P3 cooling (not high_temp_override):
+    #    room dehumidifier bypasses min-off (P1), while room AC stays P3 and honors min-off.
+    late_flower = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
+    tick_res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=late_flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 26.2, 56.0, co2_ppm=340.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 25.5, 55.0),
+            outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 31.0, 72.0),
+            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 60.0),),
+            config=ControllerConfig(
+                min_room_ventilation_pct=15.0,
+                max_room_ventilation_pct=75.0,
+                lung_room_quiet_hours_enabled=True,
+                lung_room_quiet_hours_start=time(11, 0),
+                lung_room_quiet_hours_end=time(14, 0),
+                lung_room_quiet_max_ventilation_pct=25.0,
+            ),
+        ),
+        growbox_id="tent_late",
+    )
+    dem = tick_res.lung_room_demand
+    assert dem is not None
+    assert dem.request_dehumidify is True
+    assert dem.request_cool is True
+    assert dem.ventilation_boost_axis == "co2"
+    assert dem.moisture_priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert dem.thermal_priority is PriorityTier.P3_AGRONOMIC_TARGET
+    assert dem.ventilation_priority is PriorityTier.P3_AGRONOMIC_TARGET
+    assert dem.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+
+    # Separate cooler + shared heat-pump both honor min_off_cycle_guard; CO2 KWL honors quiet cap.
+    arb_sep = arbitrate_lung_room(
+        (dem,),
+        sep_targets,
+        actuator_states={
+            "switch.room_dehum": ActuatorStateSnapshot(
+                "switch.room_dehum", ActuatorRole.DEHUMIDIFIER, False, last_changed_at=recent
+            ),
+            "climate.room_ac": ActuatorStateSnapshot(
+                "climate.room_ac", ActuatorRole.COOLER, False, last_changed_at=recent
+            ),
+        },
+        now_utc=now,
+    )
+    cmds_sep = {c.actuator_id: c for c in arb_sep.commands}
+    assert cmds_sep["switch.room_dehum"].turn_on is True
+    assert cmds_sep["switch.room_dehum"].priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert cmds_sep["climate.room_ac"].turn_on is False
+    assert cmds_sep["climate.room_ac"].priority is PriorityTier.P3_AGRONOMIC_TARGET
+    assert cmds_sep["climate.room_ac"].reason_key == "min_off_cycle_guard"
+    assert cmds_sep["fan.kwl"].level_pct == pytest.approx(25.0)
+    assert cmds_sep["fan.kwl"].reason_key == "arbiter_quiet_hours_cap"
+
+    arb_shared = arbitrate_lung_room(
+        (dem,),
+        shared_climate_targets,
+        actuator_states={
+            "climate.room_heatpump": ActuatorStateSnapshot(
+                "climate.room_heatpump", ActuatorRole.COOLER, False, last_changed_at=recent
+            ),
+        },
+        now_utc=now,
+    )
+    cmds_shared = {c.actuator_id: c for c in arb_shared.commands}
+    assert cmds_shared["climate.room_heatpump"].turn_on is False
+    assert cmds_shared["climate.room_heatpump"].reason_key == "min_off_cycle_guard"
+
+    # 2) Quiet-hours appliance pause: P1 dehum runs, P3 room heat is paused;
+    #    P1 high-temp cool runs, P3 room humidify is paused.
+    arb_q_heat = arbitrate_lung_room(
+        (
+            LungRoomDemand(
+                growbox_id="tent_dry",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.DRYING,
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                moisture_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                thermal_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                request_dehumidify=True,
+                request_heat=True,
+                quiet_hours_active=True,
+                quiet_pause_appliances=True,
+            ),
+        ),
+        sep_targets,
+    )
+    q_heat_cmds = {c.actuator_id: c for c in arb_q_heat.commands}
+    assert q_heat_cmds["switch.room_dehum"].turn_on is True
+    assert q_heat_cmds["climate.room_heat"].turn_on is False
+    assert q_heat_cmds["climate.room_heat"].reason_key == "arbiter_quiet_hours_paused"
+
+    arb_q_hum = arbitrate_lung_room(
+        (
+            LungRoomDemand(
+                growbox_id="tent_veg_hot",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_VEG,
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                moisture_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                thermal_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                request_cool=True,
+                request_humidify=True,
+                quiet_hours_active=True,
+                quiet_pause_appliances=True,
+            ),
+        ),
+        sep_targets,
+    )
+    q_hum_cmds = {c.actuator_id: c for c in arb_q_hum.commands}
+    assert q_hum_cmds["climate.room_ac"].turn_on is True
+    assert q_hum_cmds["switch.room_hum"].turn_on is False
+    assert q_hum_cmds["switch.room_hum"].reason_key == "arbiter_quiet_hours_paused"
+
+    # 3) Multi-tent isolation: Tent A's P1 thermal cooling must NOT elevate its P3 humidification
+    #    over Tent B's P3 flowering dehumidification, nor P1 dehum elevate P3 heat over larger cool.
+    arb_multi_m = arbitrate_lung_room(
+        (
+            LungRoomDemand(
+                growbox_id="tent_veg_hot",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_VEG,
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                moisture_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                thermal_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                request_cool=True,
+                request_humidify=True,
+            ),
+            LungRoomDemand(
+                growbox_id="tent_flower",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_FLOWER,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                moisture_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                request_dehumidify=True,
+            ),
+        ),
+        sep_targets,
+    )
+    multi_m_cmds = {c.actuator_id: c for c in arb_multi_m.commands}
+    assert multi_m_cmds["switch.room_dehum"].turn_on is True
+    assert multi_m_cmds["switch.room_hum"].turn_on is False
+    assert multi_m_cmds["climate.room_ac"].turn_on is True
+
+    arb_multi_t = arbitrate_lung_room(
+        (
+            LungRoomDemand(
+                growbox_id="tent_late",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.LATE_FLOWER,
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                moisture_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                thermal_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                request_dehumidify=True,
+                request_heat=True,
+                thermal_error_c=0.2,
+                target_room_temp_c=23.0,
+            ),
+            LungRoomDemand(
+                growbox_id="tent_veg_warm",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_VEG,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                thermal_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                request_cool=True,
+                thermal_error_c=2.5,
+                target_room_temp_c=19.0,
+            ),
+        ),
+        sep_targets,
+    )
+    multi_t_cmds = {c.actuator_id: c for c in arb_multi_t.commands}
+    assert multi_t_cmds["climate.room_ac"].turn_on is True
+    assert multi_t_cmds["climate.room_heat"].turn_on is False
+    assert multi_t_cmds["switch.room_dehum"].turn_on is True

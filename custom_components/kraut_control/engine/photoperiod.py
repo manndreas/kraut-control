@@ -38,6 +38,8 @@ from .models import (
 
 _MINUTES_PER_DAY: Final = 1440.0
 _UMOL_PER_MOL: Final = 1_000_000.0
+_DARK_LAMP_ON_GRACE_MINUTES: Final = 2.0
+_EARLIER_SHIFT_FIRE_GRACE: Final = timedelta(minutes=2)
 # Safety event codes meaning light reached the plants during a guarded flowering dark period.
 LIGHT_LEAK_EVENT_CODES: Final = frozenset(
     {"flowering_dark_period_door_open", "flowering_dark_period_light_on"}
@@ -159,7 +161,7 @@ def evaluate_photoperiod_window(
 ) -> PhotoperiodWindow:
     """Reconcile photoperiod state (reboot-safe and DST-aware when ``local_dt`` is supplied)."""
     # Return full-day sentinel durations for 0/24 and 24/0 so ramps and purges never trigger.
-    if lock_light_off or hours_on <= 0.0:
+    if lock_light_off or not math.isfinite(hours_on) or hours_on <= 0.0:
         return PhotoperiodWindow(
             is_lights_on=False,
             minutes_into_period=_MINUTES_PER_DAY,
@@ -252,7 +254,7 @@ def compute_next_light_transition_utc(
     local_dt: datetime | None = None,
 ) -> datetime | None:
     """Return the exact, DST-safe UTC timestamp of the next light switch, or ``None`` for 0/24 & 24/0."""
-    if lock_light_off or hours_on <= 0.0 or hours_on >= 24.0:
+    if lock_light_off or not math.isfinite(hours_on) or hours_on <= 0.0 or hours_on >= 24.0:
         return None
 
     on_duration_m = hours_on * 60.0
@@ -292,6 +294,13 @@ def add_minutes_to_time(base: time, delta_minutes: int) -> time:
     return time(total // 60, total % 60)
 
 
+def _to_local_tz(target_utc: datetime, local_dt: datetime | None) -> datetime | None:
+    """Project a UTC timestamp into ``local_dt``'s timezone to avoid PEP-495 DST drift."""
+    if local_dt is not None and local_dt.tzinfo is not None and local_dt.utcoffset() is not None:
+        return target_utc.astimezone(local_dt.tzinfo)
+    return None
+
+
 def _effective_shift_step_minutes(
     *,
     remaining_abs_minutes: int,
@@ -300,7 +309,7 @@ def _effective_shift_step_minutes(
     step_direction: int,
     lock_light_off: bool,
 ) -> int:
-    """Clamp one daily shift step so earlier shifts keep >= 60 min light when hours_on > 1h."""
+    """Clamp one daily shift step so earlier shifts keep light positive without shrinking darkness."""
     capped = min(
         remaining_abs_minutes,
         max(
@@ -308,10 +317,15 @@ def _effective_shift_step_minutes(
             min(MAX_LIGHTS_ON_SHIFT_STEP_MINUTES, int(max_minutes_per_day)),
         ),
     )
-    if step_direction < 0 and not lock_light_off and 0.0 < hours_on < 24.0:
+    if (
+        step_direction < 0
+        and not lock_light_off
+        and math.isfinite(hours_on)
+        and 0.0 < hours_on < 24.0
+    ):
         on_m = int(round(hours_on * 60.0))
-        if on_m > 60:
-            capped = min(capped, on_m - 60)
+        min_lit_m = 60 if on_m > 60 else on_m // 2
+        capped = min(capped, max(1, on_m - min_lit_m))
     return max(1, capped)
 
 
@@ -347,14 +361,22 @@ def compute_next_shift_step_at_utc(
         now_utc=now_utc,
         local_dt=local_dt,
     )
-    if lock_light_off or hours_on <= 0.0 or hours_on >= 24.0 or step_direction >= 0:
+    if (
+        lock_light_off
+        or not math.isfinite(hours_on)
+        or hours_on <= 0.0
+        or hours_on >= 24.0
+        or step_direction >= 0
+    ):
         # Later shifts step at the upcoming lights-on boundary, extending darkness by step_minutes.
         return next_on_utc.replace(microsecond=0)
 
     # Earlier shifts shorten the light phase by step_minutes so the ensuing dark period keeps
     # its full (24 - hours_on) duration. Wait for the next cycle if the shortened lights-off
     # would leave less than pre_dark_purge_minutes for a clean ramp/purge.
-    short_on_m = max(60.0, hours_on * 60.0 - float(step_minutes))
+    on_m = hours_on * 60.0
+    min_lit_m = 60.0 if on_m > 60.0 else max(0.0, on_m / 2.0)
+    short_on_m = max(min_lit_m, on_m - float(step_minutes))
     guard_margin = timedelta(minutes=max(1.0, pre_dark_purge_minutes))
     curr_short_off_utc = anchor_utc + timedelta(minutes=short_on_m)
     if curr_short_off_utc > cur_utc + guard_margin:
@@ -452,6 +474,28 @@ def advance_lights_on_shift(
     if now_utc < shift.next_step_at_utc:
         return shift, None
 
+    if direction < 0 and not lock_light_off and math.isfinite(hours_on) and 0.0 < hours_on < 24.0:
+        cur_utc, cur_anchor_utc, _ = _cycle_anchors_for_shift(
+            current_time=shift.current_time,
+            now_utc=now_utc,
+            local_dt=local_dt,
+        )
+        cur_off_utc = cur_anchor_utc + timedelta(minutes=hours_on * 60.0)
+        # Never apply a missed earlier-shift step during darkness or past the shortened-off
+        # grace window; defer to the next shortened lights-off so darkness never shrinks.
+        if cur_utc >= cur_off_utc or cur_utc > shift.next_step_at_utc + _EARLIER_SHIFT_FIRE_GRACE:
+            deferred_at = compute_next_shift_step_at_utc(
+                current_time=shift.current_time,
+                step_direction=direction,
+                step_minutes=step_mag,
+                hours_on=hours_on,
+                lock_light_off=lock_light_off,
+                now_utc=now_utc,
+                local_dt=local_dt,
+                pre_dark_purge_minutes=pre_dark_purge_minutes,
+            )
+            return replace(shift, next_step_at_utc=deferred_at), None
+
     # Apply at most one step per tick even after multi-day outages so schedules never jump.
     new_current = add_minutes_to_time(shift.current_time, direction * step_mag)
     new_completed = shift.completed_steps + 1
@@ -468,10 +512,11 @@ def advance_lights_on_shift(
     )
     # For later shifts, probe past the just-extended lights-on time so today's new lights-on
     # boundary does not fire a second step minutes later on the same morning; guard < 12h for
-    # multi-day outages landing right before today's new_current.
+    # multi-day outages landing right before today's new_current. Project from UTC so DST
+    # transitions never suffer PEP-495 wall-clock drift.
     probe_offset = timedelta(minutes=step_mag, seconds=1) if direction > 0 else timedelta(seconds=1)
     probe_now = now_utc + probe_offset
-    probe_local = local_dt + probe_offset if local_dt is not None else None
+    probe_local = _to_local_tz(probe_now, local_dt)
     next_at = compute_next_shift_step_at_utc(
         current_time=new_current,
         step_direction=direction,
@@ -483,15 +528,15 @@ def advance_lights_on_shift(
         pre_dark_purge_minutes=pre_dark_purge_minutes,
     )
     if direction > 0 and (next_at - now_utc) < timedelta(hours=12):
-        skip_delta = (next_at - now_utc) + timedelta(seconds=1)
+        skip_now = next_at + timedelta(seconds=1)
         next_at = compute_next_shift_step_at_utc(
             current_time=new_current,
             step_direction=direction,
             step_minutes=next_step_mag,
             hours_on=hours_on,
             lock_light_off=lock_light_off,
-            now_utc=next_at + timedelta(seconds=1),
-            local_dt=local_dt + skip_delta if local_dt is not None else None,
+            now_utc=skip_now,
+            local_dt=_to_local_tz(skip_now, local_dt),
             pre_dark_purge_minutes=pre_dark_purge_minutes,
         )
     rem_steps = max(1, math.ceil(abs(rem_after) / next_step_mag))
@@ -677,6 +722,7 @@ class LightScheduleParams:
     thermal_shutoff_recovery_hysteresis_c: float = DEFAULT_THERMAL_SHUTOFF_RECOVERY_HYSTERESIS_C
     missing_temp_light_cap_pct: float | None = None
     inspection_dim_pct: float | None = None
+    dark_period_light_leak_guard: bool = False
 
 
 def evaluate_light_schedule(
@@ -706,6 +752,7 @@ def evaluate_light_schedule(
         thermal_shutoff_recovery_hysteresis_c=params.thermal_shutoff_recovery_hysteresis_c,
         missing_temp_light_cap_pct=params.missing_temp_light_cap_pct,
         inspection_dim_pct=params.inspection_dim_pct,
+        dark_period_light_leak_guard=params.dark_period_light_leak_guard,
     )
 
 
@@ -774,6 +821,14 @@ def _compute_light_limit(
     return None, False
 
 
+def _finite_or_default(value: float, default: float) -> float:
+    return value if math.isfinite(value) else default
+
+
+def _finite_or_none(value: float | None) -> float | None:
+    return value if (value is not None and math.isfinite(value)) else None
+
+
 def compute_light_schedule_decision(
     window: PhotoperiodWindow,
     *,
@@ -797,8 +852,22 @@ def compute_light_schedule_decision(
     thermal_shutoff_recovery_hysteresis_c: float = DEFAULT_THERMAL_SHUTOFF_RECOVERY_HYSTERESIS_C,
     missing_temp_light_cap_pct: float | None = None,
     inspection_dim_pct: float | None = None,
+    dark_period_light_leak_guard: bool = False,
 ) -> LightScheduleDecision:
     """Compute dead-zone-aware grow-light state, ramps, and P0/P1 thermal protection."""
+    # Sanitize non-finite inputs so NaN/Inf can never unlatch P0 thermal shutoff or bypass P1 derating.
+    canopy_temp_c = _finite_or_none(canopy_temp_c)
+    hours_on = _finite_or_default(hours_on, 0.0)
+    thermal_dim_start_c = _finite_or_default(thermal_dim_start_c, DEFAULT_THERMAL_DIM_START_TEMP_C)
+    thermal_critical_shutoff_c = _finite_or_default(
+        thermal_critical_shutoff_c, DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C
+    )
+    thermal_shutoff_recovery_hysteresis_c = _finite_or_default(
+        thermal_shutoff_recovery_hysteresis_c, DEFAULT_THERMAL_SHUTOFF_RECOVERY_HYSTERESIS_C
+    )
+    missing_temp_light_cap_pct = _finite_or_none(missing_temp_light_cap_pct)
+    inspection_dim_pct = _finite_or_none(inspection_dim_pct)
+
     preserved_ppfd_target = (
         ppfd_target_dim_pct if intensity_mode is LightIntensityMode.PPFD_TARGET else None
     )
@@ -825,8 +894,10 @@ def compute_light_schedule_decision(
     floor = min(100.0, max(1.0, min_dim_percent))
     hard_ceiling = min(100.0, max(floor, max_dim_percent))
 
-    # Inspection light (P2) runs before dark/drying lock so tending works safely under P0 guard.
-    if inspection_dim_pct is not None and inspection_dim_pct > 0.0:
+    # Defense-in-depth (Invariant #4): refuse inspection light during guarded flowering dark
+    # periods even if a caller passes a non-zero inspection_dim_pct.
+    inspection_dark_blocked = dark_period_light_leak_guard and not window.is_lights_on
+    if inspection_dim_pct is not None and inspection_dim_pct > 0.0 and not inspection_dark_blocked:
         level = min(hard_ceiling, max(floor, inspection_dim_pct))
         return LightScheduleDecision(
             turn_on=True,
@@ -1031,11 +1102,13 @@ def evaluate_light_and_dark_guards(
     power_sensor_shared: bool = False,
     lamp_fault_min_watts: float = DEFAULT_LAMP_FAULT_MIN_WATTS,
     ghost_power_max_watts: float = DEFAULT_GHOST_POWER_MAX_WATTS,
+    observed_light_on: bool = False,
+    minutes_into_period: float | None = None,
 ) -> tuple[SafetyEvent, ...]:
     """Check wattage plausibility (lamp failure / stuck relay) and flowering light leaks."""
     events: list[SafetyEvent] = []
 
-    if observed_power_w is not None:
+    if observed_power_w is not None and math.isfinite(observed_power_w):
         # Scale fault wattage floor when dimmed (down to 1.5 W) to prevent false ramp alarms.
         effective_min_watts = (
             min(
@@ -1069,13 +1142,26 @@ def evaluate_light_and_dark_guards(
 
     # Prefer explicit in_dark_period so daytime thermal cutoffs do not trigger dark-leak alerts.
     is_dark = (not scheduled_on) if in_dark_period is None else in_dark_period
-    if is_dark and dark_period_light_leak_guard and tent_door_open and not maintenance_pause_active:
-        events.append(
-            SafetyEvent(
-                code="flowering_dark_period_door_open",
-                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
-                message_key="tent_door_opened_during_flowering_dark_period",
+    if is_dark and dark_period_light_leak_guard and not maintenance_pause_active:
+        if tent_door_open:
+            events.append(
+                SafetyEvent(
+                    code="flowering_dark_period_door_open",
+                    priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                    message_key="tent_door_opened_during_flowering_dark_period",
+                )
             )
-        )
+        # Observed lamp state (not wattage) covers relays without a power sensor; the 2 min
+        # grace avoids a false alarm on the tick that still sees the lamp on at lights-off.
+        if observed_light_on and (
+            minutes_into_period is None or minutes_into_period >= _DARK_LAMP_ON_GRACE_MINUTES
+        ):
+            events.append(
+                SafetyEvent(
+                    code="flowering_dark_period_light_on",
+                    priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                    message_key="grow_light_on_during_flowering_dark_period",
+                )
+            )
 
     return tuple(events)

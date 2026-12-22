@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from types import MappingProxyType
@@ -91,25 +91,33 @@ class LungRoomArbitrationResult:
 _THERMAL_ERROR_TIEBREAK_MIN_DIFF_C: Final = 0.5
 
 
+def _axis_demand_rank(demand: LungRoomDemand, axis_priority: PriorityTier) -> tuple[int, int]:
+    return (int(axis_priority), _PHASE_SENSITIVITY_RANK[demand.phase])
+
+
 def _demand_rank(demand: LungRoomDemand) -> tuple[int, int]:
-    return (int(demand.priority), _PHASE_SENSITIVITY_RANK[demand.phase])
+    return _axis_demand_rank(demand, demand.priority)
 
 
 def _resolve_opposing_demands(
     primary: Sequence[LungRoomDemand],
     secondary: Sequence[LungRoomDemand],
     default_priority: PriorityTier,
+    *,
+    priority_of: Callable[[LungRoomDemand], PriorityTier],
 ) -> tuple[bool, bool, PriorityTier]:
-    """Resolve mutually exclusive competing demands by priority and phase sensitivity."""
+    """Resolve mutually exclusive competing demands by axis priority and phase sensitivity."""
     if primary and secondary:
-        # Inputs are pre-sorted by _demand_rank; ties favor primary (dehum/cool) as the safer side.
-        if _demand_rank(primary[0]) <= _demand_rank(secondary[0]):
-            return True, False, primary[0].priority
-        return False, True, secondary[0].priority
+        # Inputs are pre-sorted by axis rank; ties favor primary (dehum/cool) as the safer side.
+        p_prio = priority_of(primary[0])
+        s_prio = priority_of(secondary[0])
+        if _axis_demand_rank(primary[0], p_prio) <= _axis_demand_rank(secondary[0], s_prio):
+            return True, False, p_prio
+        return False, True, s_prio
     if primary:
-        return True, False, primary[0].priority
+        return True, False, priority_of(primary[0])
     if secondary:
-        return False, True, secondary[0].priority
+        return False, True, priority_of(secondary[0])
     return False, False, default_priority
 
 
@@ -118,10 +126,10 @@ def _resolve_thermal_demands(
     heat_demands: Sequence[LungRoomDemand],
     default_priority: PriorityTier,
 ) -> tuple[bool, bool, PriorityTier]:
-    """Resolve opposing cool vs heat demands with strict tier precedence & same-tier error magnitude (CG-21)."""
+    """Resolve opposing cool vs heat demands with strict tier precedence & same-tier error magnitude."""
     if cool_demands and heat_demands:
-        cool_prio = cool_demands[0].priority
-        heat_prio = heat_demands[0].priority
+        cool_prio = cool_demands[0].thermal_priority
+        heat_prio = heat_demands[0].thermal_priority
         if int(cool_prio) != int(heat_prio):
             return (
                 (True, False, cool_prio)
@@ -129,14 +137,21 @@ def _resolve_thermal_demands(
                 else (False, True, heat_prio)
             )
         # Within identical PriorityTier, let a substantially larger temperature deviation win.
-        cool_err = max(d.thermal_error_c for d in cool_demands if d.priority is cool_prio)
-        heat_err = max(d.thermal_error_c for d in heat_demands if d.priority is heat_prio)
+        cool_err = max(d.thermal_error_c for d in cool_demands if d.thermal_priority is cool_prio)
+        heat_err = max(d.thermal_error_c for d in heat_demands if d.thermal_priority is heat_prio)
         if abs(cool_err - heat_err) >= _THERMAL_ERROR_TIEBREAK_MIN_DIFF_C:
             return (True, False, cool_prio) if cool_err >= heat_err else (False, True, heat_prio)
-        if _demand_rank(cool_demands[0]) <= _demand_rank(heat_demands[0]):
+        if _axis_demand_rank(cool_demands[0], cool_prio) <= _axis_demand_rank(
+            heat_demands[0], heat_prio
+        ):
             return True, False, cool_prio
         return False, True, heat_prio
-    return _resolve_opposing_demands(cool_demands, heat_demands, default_priority)
+    return _resolve_opposing_demands(
+        cool_demands,
+        heat_demands,
+        default_priority,
+        priority_of=lambda d: d.thermal_priority,
+    )
 
 
 def _is_cold_outdoor_heating_conflict(demand: LungRoomDemand, *, run_heat: bool) -> bool:
@@ -498,7 +513,7 @@ def _build_thermal_commands(
                 turn_on=True,
                 level_pct=cool_target_temp,
                 preset_mode="cool",
-                priority=cool_demands[0].priority,
+                priority=cool_demands[0].thermal_priority,
                 reason_key="arbiter_room_cool",
             )
         elif run_heat:
@@ -508,7 +523,7 @@ def _build_thermal_commands(
                 turn_on=True,
                 level_pct=heat_target_temp,
                 preset_mode="heat",
-                priority=heat_demands[0].priority,
+                priority=heat_demands[0].thermal_priority,
                 reason_key="arbiter_room_heat",
             )
         else:
@@ -535,20 +550,24 @@ def _build_thermal_commands(
         ]
 
     opposing_heat_p1 = (
-        heat_demands[0].priority
+        heat_demands[0].thermal_priority
         if (
             run_heat
             and heat_demands
-            and heat_demands[0].priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+            and heat_demands[0].thermal_priority.outranks_or_equals(
+                PriorityTier.P1_CROP_AND_MOLD_GUARD
+            )
         )
         else None
     )
     opposing_cool_p1 = (
-        cool_demands[0].priority
+        cool_demands[0].thermal_priority
         if (
             run_cool
             and cool_demands
-            and cool_demands[0].priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+            and cool_demands[0].thermal_priority.outranks_or_equals(
+                PriorityTier.P1_CROP_AND_MOLD_GUARD
+            )
         )
         else None
     )
@@ -559,7 +578,9 @@ def _build_thermal_commands(
         cool_prio, cool_reason = _resolve_axis_command_meta(
             is_active=run_cool,
             active_prio=(
-                cool_demands[0].priority if cool_demands else PriorityTier.P3_AGRONOMIC_TARGET
+                cool_demands[0].thermal_priority
+                if cool_demands
+                else PriorityTier.P3_AGRONOMIC_TARGET
             ),
             active_reason="arbiter_room_cool",
             opposing_p1_prio=opposing_heat_p1,
@@ -577,7 +598,9 @@ def _build_thermal_commands(
         heat_prio, heat_reason = _resolve_axis_command_meta(
             is_active=run_heat,
             active_prio=(
-                heat_demands[0].priority if heat_demands else PriorityTier.P3_AGRONOMIC_TARGET
+                heat_demands[0].thermal_priority
+                if heat_demands
+                else PriorityTier.P3_AGRONOMIC_TARGET
             ),
             active_reason="arbiter_room_heat",
             opposing_p1_prio=opposing_cool_p1,
@@ -707,7 +730,7 @@ def _evaluate_vent_boost_demands(
             evaluated_boosts.append(
                 (max(effective_min_vent, min(100.0, raw)), 100.0, False, 100.0, 100.0, False)
             )
-        elif demand.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
+        elif demand.ventilation_priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
             capped = max(effective_min_vent, min(effective_max_vent, raw))
             evaluated_boosts.append(
                 (capped, effective_max_vent, False, unconstrained_raw, unconstrained_raw, True)
@@ -807,14 +830,17 @@ def _build_ventilation_commands(
         if (quiet_active and effective_quiet_max_vent is not None)
         else effective_max_vent
     )
-    boost_demands = [
-        d
-        for d in ranked
-        if not d.throttle_ventilation
-        and d.desired_ventilation_pct is not None
-        and d.desired_ventilation_pct > 0.0
-    ]
-    # CG-20: Drop losing P3 cooling-only KWL boosts when the thermal axis chose room heating.
+    boost_demands = sorted(
+        (
+            d
+            for d in ranked
+            if not d.throttle_ventilation
+            and d.desired_ventilation_pct is not None
+            and d.desired_ventilation_pct > 0.0
+        ),
+        key=lambda d: (*_axis_demand_rank(d, d.ventilation_priority), d.growbox_id),
+    )
+    # Drop losing P3 cooling-only KWL boosts when the thermal axis chose room heating.
     if run_heat and boost_demands:
         boost_demands = [
             d
@@ -824,11 +850,13 @@ def _build_ventilation_commands(
                 and not d.request_dehumidify
                 and not d.room_mold_breach
                 and not d.request_co2_ventilation
-                and not d.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+                and not d.ventilation_priority.outranks_or_equals(
+                    PriorityTier.P1_CROP_AND_MOLD_GUARD
+                )
             )
         ]
     # Defer cold outdoor drying boost room-wide when a closed-loop room dehumidifier handles P3
-    # drying alongside room heating (prevents fighting room heat with cold unrecovered air, CG-20).
+    # drying alongside room heating (prevents fighting room heat with cold unrecovered air).
     if (
         boost_demands
         and run_dehum
@@ -836,7 +864,7 @@ def _build_ventilation_commands(
         and all(
             _is_cold_outdoor_heating_conflict(d, run_heat=run_heat)
             and not d.room_mold_breach
-            and not d.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+            and not d.ventilation_priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
             for d in boost_demands
         )
     ):
@@ -845,7 +873,8 @@ def _build_ventilation_commands(
     throttle_demands = [d for d in hum_demands if d.throttle_ventilation]
     boost_outranks_throttle = bool(boost_demands) and (
         not (run_hum and throttle_demands)
-        or _demand_rank(boost_demands[0]) <= _demand_rank(throttle_demands[0])
+        or _axis_demand_rank(boost_demands[0], boost_demands[0].ventilation_priority)
+        <= _axis_demand_rank(throttle_demands[0], throttle_demands[0].moisture_priority)
     )
     if boost_outranks_throttle:
         vent_pct, ceiling, best_quiet_capped, vent_limit = _evaluate_vent_boost_demands(
@@ -873,11 +902,11 @@ def _build_ventilation_commands(
             PriorityTier.P1_CROP_AND_MOLD_GUARD
             if (
                 has_p1_mold
-                and not boost_demands[0].priority.outranks_or_equals(
+                and not boost_demands[0].ventilation_priority.outranks_or_equals(
                     PriorityTier.P1_CROP_AND_MOLD_GUARD
                 )
             )
-            else boost_demands[0].priority
+            else boost_demands[0].ventilation_priority
         )
         supply_pct = vent_pct
         extract_pct: float | None = None
@@ -1074,14 +1103,29 @@ def arbitrate_lung_room(
             status=LungRoomStatus.PAUSED_WINDOW_OPEN,
         )
 
-    dehum_demands = [d for d in ranked if d.request_dehumidify]
-    hum_demands = [d for d in ranked if d.request_humidify]
+    dehum_demands = sorted(
+        (d for d in active if d.request_dehumidify),
+        key=lambda d: (*_axis_demand_rank(d, d.moisture_priority), d.growbox_id),
+    )
+    hum_demands = sorted(
+        (d for d in active if d.request_humidify),
+        key=lambda d: (*_axis_demand_rank(d, d.moisture_priority), d.growbox_id),
+    )
     run_dehum, run_hum, moisture_prio = _resolve_opposing_demands(
-        dehum_demands, hum_demands, PriorityTier.P3_AGRONOMIC_TARGET
+        dehum_demands,
+        hum_demands,
+        PriorityTier.P3_AGRONOMIC_TARGET,
+        priority_of=lambda d: d.moisture_priority,
     )
 
-    cool_demands = [d for d in ranked if d.request_cool]
-    heat_demands = [d for d in ranked if d.request_heat]
+    cool_demands = sorted(
+        (d for d in active if d.request_cool),
+        key=lambda d: (*_axis_demand_rank(d, d.thermal_priority), d.growbox_id),
+    )
+    heat_demands = sorted(
+        (d for d in active if d.request_heat),
+        key=lambda d: (*_axis_demand_rank(d, d.thermal_priority), d.growbox_id),
+    )
     run_cool, run_heat, _ = _resolve_thermal_demands(
         cool_demands, heat_demands, PriorityTier.P3_AGRONOMIC_TARGET
     )
@@ -1097,26 +1141,30 @@ def arbitrate_lung_room(
     hum_quiet_paused = False
     cool_quiet_paused = False
     heat_quiet_paused = False
-    # Quiet hours only pause P2-P4 appliance runs; P0/P1 safety and mold breaches always run.
+    # Quiet hours only pause P2-P4 appliance runs; P0/P1 safety on that specific axis runs.
     if quiet_pause_appliances:
         if run_dehum and not any(
-            d.room_mold_breach or d.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+            d.room_mold_breach
+            or d.moisture_priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
             for d in dehum_demands
         ):
             run_dehum = False
             dehum_quiet_paused = True
         if run_hum and not any(
-            d.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD) for d in hum_demands
+            d.moisture_priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+            for d in hum_demands
         ):
             run_hum = False
             hum_quiet_paused = True
         if run_cool and not any(
-            d.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD) for d in cool_demands
+            d.thermal_priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+            for d in cool_demands
         ):
             run_cool = False
             cool_quiet_paused = True
         if run_heat and not any(
-            d.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD) for d in heat_demands
+            d.thermal_priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+            for d in heat_demands
         ):
             run_heat = False
             heat_quiet_paused = True

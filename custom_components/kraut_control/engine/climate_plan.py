@@ -28,6 +28,7 @@ from ..const import (
     DEFAULT_SUNSET_COOL_SUPPRESS_MINUTES,
     DEFAULT_TICK_INTERVAL_SECONDS,
     DEFAULT_TRANSITION_WINDOW_MINUTES,
+    DEFAULT_VENT_TEMP_DEADBAND_C,
     MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
 )
 from .capacity import CapacityTickSignals, evaluate_capacity_diagnostics
@@ -77,8 +78,7 @@ from .tick_status import (
 )
 
 # Exhaust PI gains: % fan per °C or kPa error; integral ceiling scales dynamically to usable
-# fan headroom so sustained errors reach effective_fan_cap without a fixed dead zone (CG-01).
-_DARK_LAMP_ON_GRACE_MINUTES: Final = 2.0
+# fan headroom so sustained errors reach effective_fan_cap without a fixed dead zone.
 _KP_TEMP: Final = 16.0
 _KP_VPD_LOW: Final = 90.0
 _KI_EXHAUST: Final = 2.0
@@ -231,15 +231,35 @@ def append_light_power_and_dark_guards(
 ) -> None:
     """Append grow-light wattage plausibility and flowering dark-period leak guards."""
     now = snapshot.now_utc
-    observed_light_w: float | None = None
-    light_power_shared = False
-    if light_actuators:
-        primary_light = light_actuators[0]
-        light_power_shared = primary_light.power_sensor_shared
-        light_held = primary_light.excluded or (
-            primary_light.manual_hold_until is not None and primary_light.manual_hold_until > now
+    observed_any_light_on = any(light.is_on for light in light_actuators)
+    emitted_codes: set[str] = set()
+    # Evaluate dark-period guards once (door open + any observed light on) via photoperiod SSOT.
+    for ev in evaluate_light_and_dark_guards(
+        scheduled_on=light_decision.turn_on,
+        observed_power_w=None,
+        dark_period_light_leak_guard=snapshot.targets.dark_period_light_leak_guard,
+        tent_door_open=snapshot.growbox.contact_open,
+        maintenance_pause_active=manual_maint_active,
+        in_dark_period=not photo_win.is_lights_on,
+        target_level_pct=light_decision.level_pct,
+        observed_light_on=observed_any_light_on,
+        minutes_into_period=photo_win.minutes_into_period,
+    ):
+        emitted_codes.add(ev.code)
+        safety_events.append(ev)
+
+    # Check wattage plausibility across every bound grow-light actuator so a burnt second lamp
+    # or stuck secondary relay is never masked by light_actuators[0]. Omit wattage during holds,
+    # transitions, settle delay, or inspection dim to prevent false smart-plug lag faults.
+    if light_decision.reason_key == "inspection_light_dim":
+        return
+    for light in light_actuators:
+        if light.power_w is None:
+            continue
+        light_held = light.excluded or (
+            light.manual_hold_until is not None and light.manual_hold_until > now
         )
-        just_transitioned = primary_light.is_on != light_decision.turn_on and (
+        just_transitioned = light.is_on != light_decision.turn_on and (
             photo_win.minutes_into_period < 2.0
             or light_decision.thermal_shutoff_active
             or inspection_just_expired
@@ -247,48 +267,25 @@ def append_light_power_and_dark_guards(
             or phase_just_changed
         )
         recently_switched = (
-            primary_light.last_changed_at is not None
+            light.last_changed_at is not None
             and 0.0
-            <= (now - primary_light.last_changed_at).total_seconds()
+            <= (now - light.last_changed_at).total_seconds()
             < DEFAULT_LIGHT_POWER_SETTLE_SECONDS
         )
-        # Omit wattage during holds, transitions, settle delay, or inspection dim so smart-plug
-        # lag or low dim wattage does not trigger false burnt-lamp or stuck-relay faults.
-        if (
-            not light_held
-            and not just_transitioned
-            and not recently_switched
-            and light_decision.reason_key != "inspection_light_dim"
-        ):
-            observed_light_w = primary_light.power_w
-    safety_events.extend(
-        evaluate_light_and_dark_guards(
+        if light_held or just_transitioned or recently_switched:
+            continue
+        for ev in evaluate_light_and_dark_guards(
             scheduled_on=light_decision.turn_on,
-            observed_power_w=observed_light_w,
-            dark_period_light_leak_guard=snapshot.targets.dark_period_light_leak_guard,
-            tent_door_open=snapshot.growbox.contact_open,
-            maintenance_pause_active=manual_maint_active,
+            observed_power_w=light.power_w,
+            dark_period_light_leak_guard=False,
+            tent_door_open=False,
             in_dark_period=not photo_win.is_lights_on,
             target_level_pct=light_decision.level_pct,
-            power_sensor_shared=light_power_shared,
-        )
-    )
-    # Observed lamp state (not wattage) so relays without a power sensor are covered too. The 2 min
-    # grace avoids a false alarm on the tick that still sees the lamp on at lights-off.
-    if (
-        snapshot.targets.dark_period_light_leak_guard
-        and not photo_win.is_lights_on
-        and photo_win.minutes_into_period >= _DARK_LAMP_ON_GRACE_MINUTES
-        and not manual_maint_active
-        and any(light.is_on for light in light_actuators)
-    ):
-        safety_events.append(
-            SafetyEvent(
-                code="flowering_dark_period_light_on",
-                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
-                message_key="grow_light_on_during_flowering_dark_period",
-            )
-        )
+            power_sensor_shared=light.power_sensor_shared,
+        ):
+            if ev.code not in emitted_codes:
+                emitted_codes.add(ev.code)
+                safety_events.append(ev)
 
 
 def _guarded_binary_command(
@@ -709,15 +706,22 @@ def _evaluate_climate_needs(
 
     mold_risk = False
     akf_ceiling_hit = False
-    if ctx.grow_metrics is not None:
+    gb = snapshot.growbox
+    # Decouple pure RH mold/AKF ceilings from grow_metrics so a temperature-sensor dropout
+    # never blinds P1 mold protection; dew-point condensation still requires full psychrometrics.
+    rh_candidates = [
+        v
+        for v in (
+            ctx.grow_metrics.relative_humidity_pct if ctx.grow_metrics is not None else rh_tent,
+            gb.mold_relative_humidity_pct,
+        )
+        if v is not None and math.isfinite(v)
+    ]
+    mold_rh = max(rh_candidates) if rh_candidates else None
+    mold_condensation = False
+    if ctx.grow_metrics is not None and mold_rh is not None:
         # P1 mold/dew-point always evaluates worst-case across canopy + lower (never less
         # conservative than fused grow_metrics regardless of P3 fusion_strategy).
-        gb = snapshot.growbox
-        mold_rh = (
-            max(ctx.grow_metrics.relative_humidity_pct, gb.mold_relative_humidity_pct)
-            if gb.mold_relative_humidity_pct is not None
-            else ctx.grow_metrics.relative_humidity_pct
-        )
         mold_temp = (
             min(ctx.grow_metrics.air_temp_c, gb.mold_temperature_c)
             if gb.mold_temperature_c is not None
@@ -736,16 +740,18 @@ def _evaluate_climate_needs(
                 min_dew_point_spread_c=targets.min_dew_point_spread_c,
             )
             mold_condensation = mold_psych.condensation_risk
-        mold_risk = mold_condensation or mold_rh > targets.effective_max_rh_pct
-        akf_ceiling_hit = targets.akf_rh_cap_active and mold_rh > targets.effective_max_rh_pct
-        if mold_risk and targets.phase in (GrowthPhase.LATE_FLOWER, GrowthPhase.DRYING):
-            safety_events.append(
-                SafetyEvent(
-                    code="botrytis_mold_ceiling",
-                    priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
-                    message_key="high_humidity_or_dew_point_mold_guard",
-                )
+    if mold_rh is not None:
+        rh_breach = mold_rh > targets.effective_max_rh_pct
+        mold_risk = mold_condensation or rh_breach
+        akf_ceiling_hit = targets.akf_rh_cap_active and rh_breach
+    if mold_risk and targets.phase in (GrowthPhase.LATE_FLOWER, GrowthPhase.DRYING):
+        safety_events.append(
+            SafetyEvent(
+                code="botrytis_mold_ceiling",
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                message_key="high_humidity_or_dew_point_mold_guard",
             )
+        )
 
     # Engage P1 thermal override even during lights-off or without grow lights, so quiet-hours
     # fan caps are lifted whenever canopy thermal temperature exceeds the thermal dimming start.
@@ -760,8 +766,19 @@ def _evaluate_climate_needs(
         and thermal_temp_c > cfg.thermal_dim_start_c
         and cfg.thermal_critical_shutoff_c > cfg.thermal_dim_start_c
     )
+    thermal_emergency = high_temp_override or ctx.light_decision.thermal_shutoff_active
 
-    temp_err = temp_band.signed_error(t_tent) if t_tent is not None else 0.0
+    base_temp_err = temp_band.signed_error(t_tent) if t_tent is not None else 0.0
+    if thermal_emergency:
+        # Under vertical stratification, canopy thermal_temp_c can breach P1/P0 while fused
+        # t_tent remains in band; drive cooling error from the hotter thermal channel so exhaust,
+        # cooler, and Lung-Room AC engage together with light dimming/shutoff.
+        thermal_over_band = (
+            max(0.0, thermal_temp_c - temp_band.high) if thermal_temp_c is not None else 0.0
+        )
+        temp_err = max(base_temp_err, thermal_over_band)
+    else:
+        temp_err = base_temp_err
     vpd_active = is_vpd_control_active(
         is_lights_on=ctx.photo_win.is_lights_on,
         phase=targets.phase,
@@ -775,8 +792,8 @@ def _evaluate_climate_needs(
     rh_deficit = max(0.0, targets.target_rh_pct.low - rh_tent) if rh_tent is not None else 0.0
     rh_excess = max(0.0, rh_tent - targets.target_rh_pct.high) if rh_tent is not None else 0.0
 
-    need_cooling = temp_err > 0.0
-    need_heating = temp_err < 0.0
+    need_cooling = temp_err > 0.0 or thermal_emergency
+    need_heating = temp_err < 0.0 and not thermal_emergency
     # When the tent is too cold and RH is at or below target_rh.high, low VPD is a purely thermal
     # artifact — heating back to target temperature raises VPD without stripping moisture.
     cold_low_vpd_only = (
@@ -794,14 +811,22 @@ def _evaluate_climate_needs(
     # Without lung-room sensors on an axis, assume exhaust can help rather than stall.
     # Keep physical feasibility (can_vent_*) separate from the asymptotic authority floor
     # (*_gradient_exhausted) so the P-term holds steady airflow instead of dropping to
-    # min_exhaust (CG-03), while freezing PI windup and triggering appliance/room assist.
+    # min_exhaust, while freezing PI windup and triggering appliance/room assist.
     can_vent_cool = (
         False
         if not has_exhaust
         else (
             True
             if (feasibility is None or not feasibility.temp_axis_known)
-            else feasibility.can_cool_target
+            else (
+                feasibility.can_cool_target
+                or (
+                    thermal_emergency
+                    and thermal_temp_c is not None
+                    and lung_temp_c is not None
+                    and lung_temp_c < thermal_temp_c - DEFAULT_VENT_TEMP_DEADBAND_C
+                )
+            )
         )
     )
     cooling_gradient_exhausted = not can_vent_cool or (
@@ -1370,9 +1395,10 @@ def _select_exhaust_setpoint(
         return max_exhaust, PriorityTier.P0_LIFE_AND_FLOOD_SAFETY, "emergency_thermal_purge"
     if needs.mold_risk and needs.can_vent_dry:
         return max_exhaust, PriorityTier.P1_CROP_AND_MOLD_GUARD, "mold_guard_purge"
-    if needs.high_temp_override and proportional > 0.0:
+    if needs.high_temp_override and (proportional > 0.0 or needs.can_vent_cool):
+        override_exhaust = proportional_exhaust if proportional > 0.0 else max_exhaust
         return (
-            proportional_exhaust,
+            override_exhaust,
             PriorityTier.P1_CROP_AND_MOLD_GUARD,
             _passive_exhaust_reason(needs),
         )

@@ -722,3 +722,104 @@ async def test_services_widgets_binary_sensor_logbook_and_reconfigure_end_to_end
             },
             language=lang,
         )
+
+
+def test_gradual_shift_dst_spring_forward_and_earlier_shift_outage_preserve_darkness() -> None:
+    """DST spring-forward must not double-step, and missed earlier shifts never shrink darkness."""
+    tz = ZoneInfo("Europe/Berlin")
+
+    # 1) PEP-495 DST spring-forward (Europe/Berlin 2026-03-29): stepping 03:00 -> 04:00 at 00:30 CET
+    #    must schedule the next step on 2026-03-30 04:00 CEST (26.5h later), NOT 2.5h later!
+    spring_local = datetime(2026, 3, 29, 0, 30, tzinfo=tz)
+    spring_utc = spring_local.astimezone(UTC)
+    dst_shift = LightsOnShiftState(
+        start_time=time(3, 0),
+        current_time=time(3, 0),
+        target_time=time(6, 0),
+        max_minutes_per_day=60,
+        step_direction=1,
+        next_step_at_utc=spring_utc - timedelta(minutes=5),
+        total_steps=3,
+        completed_steps=0,
+    )
+    adv_dst, comp_dst = advance_lights_on_shift(
+        dst_shift,
+        now_utc=spring_utc,
+        local_dt=spring_local,
+        hours_on=12.0,
+    )
+    assert comp_dst is None
+    assert adv_dst is not None
+    assert adv_dst.current_time == time(4, 0)
+    assert adv_dst.next_step_at_utc == datetime(2026, 3, 30, 4, 0, tzinfo=tz).astimezone(UTC)
+
+    # 2) Earlier-shift (06:00 -> 04:00, 30 min/day) missed at Day 1 17:30 due to HA outage:
+    #    waking up at Day 2 05:35 (dark), Day 1 22:00 (dark), or Day 1 17:45 (past cutoff)
+    #    must defer to the next shortened lights-off and keep lights OFF during darkness.
+    day1_morning = datetime(2026, 6, 1, 10, 0, tzinfo=tz)
+    earlier_shift = create_lights_on_shift(
+        current_time=time(6, 0),
+        target_time=time(4, 0),
+        max_minutes_per_day=30,
+        hours_on=12.0,
+        now_utc=day1_morning.astimezone(UTC),
+        local_dt=day1_morning,
+    )
+    assert earlier_shift is not None
+    assert earlier_shift.next_step_at_utc == datetime(2026, 6, 1, 17, 30, tzinfo=tz).astimezone(UTC)
+
+    for wake_local in (
+        datetime(2026, 6, 1, 17, 45, tzinfo=tz),
+        datetime(2026, 6, 1, 22, 0, tzinfo=tz),
+        datetime(2026, 6, 2, 5, 35, tzinfo=tz),
+    ):
+        wake_utc = wake_local.astimezone(UTC)
+        deferred, comp = advance_lights_on_shift(
+            earlier_shift,
+            now_utc=wake_utc,
+            local_dt=wake_local,
+            hours_on=12.0,
+        )
+        assert comp is None
+        assert deferred is not None
+        assert deferred.current_time == time(6, 0)
+        assert deferred.next_step_at_utc == datetime(2026, 6, 2, 17, 30, tzinfo=tz).astimezone(UTC)
+
+    # End-to-end tick at Day 2 05:35 confirms the flowering grow light stays OFF.
+    wake_dark_local = datetime(2026, 6, 2, 5, 35, tzinfo=tz)
+    res_wake = evaluate_tick(
+        TickSnapshot(
+            now_utc=wake_dark_local.astimezone(UTC),
+            local_time=wake_dark_local.time(),
+            local_dt=wake_dark_local,
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=resolve_effective_targets(
+                GrowthPhase.EARLY_FLOWER, genetics=GeneticsType.PHOTOPERIOD
+            ),
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 20.0, 50.0),
+            actuators=(ActuatorStateSnapshot("light.grow", ActuatorRole.GROW_LIGHT, False, 0.0),),
+            counters=PersistentCounters(lights_on_shift=earlier_shift),
+            config=ControllerConfig(lights_on_time=time(6, 0)),
+        )
+    )
+    assert res_wake.is_lights_on is False
+    light_cmd = next(c for c in res_wake.commands if c.role is ActuatorRole.GROW_LIGHT)
+    assert light_cmd.turn_on is False
+    assert res_wake.counters.lights_on_shift is not None
+    assert res_wake.counters.lights_on_shift.current_time == time(6, 0)
+
+    # 3) Short hours_on <= 1.0h earlier shift still shortens the light phase cleanly
+    #    instead of clamping short_on_m to 60 min (which would shrink the 23h dark period).
+    short_start = datetime(2026, 6, 1, 6, 1, tzinfo=tz)
+    short_shift = create_lights_on_shift(
+        current_time=time(6, 0),
+        target_time=time(5, 0),
+        max_minutes_per_day=60,
+        hours_on=1.0,
+        now_utc=short_start.astimezone(UTC),
+        local_dt=short_start,
+        pre_dark_purge_minutes=5.0,
+    )
+    assert short_shift is not None
+    assert short_shift.total_steps == 2
+    assert short_shift.next_step_at_utc == datetime(2026, 6, 1, 6, 30, tzinfo=tz).astimezone(UTC)

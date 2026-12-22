@@ -1591,3 +1591,200 @@ async def test_custom_vwc_band_coordinator_tick_and_irrigation_widget(
         assert fallback_payload["zones"][0]["custom_vwc_override"] is True
     finally:
         coord.data = saved_data
+
+
+def test_daily_cap_completion_jitter_does_not_falsely_lock_next_idle_tick() -> None:
+    """Normal pulse-completion tick jitter (+0.6..5s) must not latch LOCKED_DAILY_CAP on next idle tick."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+
+    # 1) Interval mode: daily_max=60s, prior=30s, pulse 2 completes at 31s (daily_s=61s <= 65s).
+    cfg_interval = IrrigationZoneConfig(
+        zone_id="z_int",
+        name="Interval Zone",
+        actuator_id="switch.pump_int",
+        mode=IrrigationMode.INTERVAL,
+        substrate=SubstrateType.COCO_ROCKWOOL,
+        pulse_seconds=30.0,
+        max_pulse_watchdog_seconds=45.0,
+        daily_max_seconds=60.0,
+        interval_hours=4.0,
+    )
+    comp_int = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg_interval,
+        telemetry=IrrigationZoneTelemetry(actuator_is_on=True),
+        state=IrrigationZonePersistentState(
+            daily_runtime_seconds=30.0,
+            pulse_started_at=now - timedelta(seconds=31),
+            pulse_target_seconds=30.0,
+        ),
+        dt_seconds=31.0,
+    )
+    assert comp_int.status is IrrigationZoneStatus.IDLE
+    assert comp_int.state.locked_status is None
+    assert comp_int.state.daily_runtime_seconds == pytest.approx(60.0)
+
+    next_idle = evaluate_irrigation_zone(
+        now_utc=now + timedelta(seconds=30),
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg_interval,
+        telemetry=IrrigationZoneTelemetry(actuator_is_on=False),
+        state=comp_int.state,
+        dt_seconds=30.0,
+    )
+    assert next_idle.status is IrrigationZoneStatus.IDLE
+    assert next_idle.state.locked_status is None
+
+    # 2) Moisture autopilot: pulse completes with +2s jitter into SOAKING, stays SOAKING on next tick.
+    cfg_moist = IrrigationZoneConfig(
+        zone_id="z_moist",
+        name="Moisture Zone",
+        actuator_id="switch.pump_moist",
+        mode=IrrigationMode.MOISTURE_AUTOPILOT,
+        substrate=SubstrateType.COCO_ROCKWOOL,
+        pulse_seconds=30.0,
+        max_pulse_watchdog_seconds=45.0,
+        daily_max_seconds=60.0,
+    )
+    comp_moist = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg_moist,
+        telemetry=IrrigationZoneTelemetry(actuator_is_on=True, soil_moisture_vwc_pct=45.0),
+        state=IrrigationZonePersistentState(
+            daily_runtime_seconds=30.0,
+            pulse_started_at=now - timedelta(seconds=32),
+            pulse_target_seconds=30.0,
+            cycle_baseline_vwc_pct=40.0,
+        ),
+        dt_seconds=32.0,
+    )
+    assert comp_moist.status is IrrigationZoneStatus.SOAKING
+    assert comp_moist.state.daily_runtime_seconds == pytest.approx(60.0)
+    next_soak = evaluate_irrigation_zone(
+        now_utc=now + timedelta(seconds=30),
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg_moist,
+        telemetry=IrrigationZoneTelemetry(actuator_is_on=False, soil_moisture_vwc_pct=52.0),
+        state=comp_moist.state,
+        dt_seconds=30.0,
+    )
+    assert next_soak.status is IrrigationZoneStatus.SOAKING
+    assert next_soak.state.locked_status is None
+
+    # 3) Genuine overrun beyond 5s jitter tolerance (> 65s) still locks immediately.
+    overrun = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg_interval,
+        telemetry=IrrigationZoneTelemetry(actuator_is_on=True),
+        state=IrrigationZonePersistentState(
+            daily_runtime_seconds=30.0,
+            pulse_started_at=now - timedelta(seconds=36),
+            pulse_target_seconds=30.0,
+        ),
+        dt_seconds=36.0,
+    )
+    assert overrun.status is IrrigationZoneStatus.LOCKED_DAILY_CAP
+
+
+def test_vwc_watchdog_survives_soak_end_dropout_and_transient_leak_sensor_loss() -> None:
+    """Layer-5 ΔVWC watchdog must hold soak evaluation across VWC loss and survive leak sensor blips."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    cfg = IrrigationZoneConfig(
+        zone_id="z_coco",
+        name="Coco Zone",
+        actuator_id="switch.pump",
+        mode=IrrigationMode.MOISTURE_AUTOPILOT,
+        substrate=SubstrateType.COCO_ROCKWOOL,  # max_unresponsive_pulses=3
+        pulse_seconds=20.0,
+        max_pulse_watchdog_seconds=45.0,
+        daily_max_seconds=300.0,
+    )
+
+    # 1) Soak expires at tick 1 while VWC sensor drops out for 1 tick (None) after 3 unresponsive pulses:
+    #    must hold soak_until and immediately lock when VWC returns unchanged at tick 2.
+    expired_soak = now - timedelta(seconds=5)
+    pre_state = IrrigationZonePersistentState(
+        daily_runtime_seconds=60.0,
+        soak_until=expired_soak,
+        last_completed_watering_at=now - timedelta(minutes=15),
+        cycle_baseline_vwc_pct=35.0,
+        pulses_in_current_cycle=3,
+    )
+    dropout_tick = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=None),
+        state=pre_state,
+    )
+    assert dropout_tick.status is IrrigationZoneStatus.SENSOR_UNAVAILABLE
+    assert dropout_tick.command.turn_on is False
+    assert dropout_tick.state.soak_until == expired_soak
+    assert dropout_tick.state.cycle_baseline_vwc_pct == pytest.approx(35.0)
+    assert dropout_tick.state.pulses_in_current_cycle == 3
+
+    recovery_tick = evaluate_irrigation_zone(
+        now_utc=now + timedelta(seconds=30),
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=35.0),
+        state=dropout_tick.state,
+    )
+    assert recovery_tick.status is IrrigationZoneStatus.LOCKED_NO_MOISTURE_RESPONSE
+    assert recovery_tick.command.turn_on is False
+
+    # 2) Transient 1-tick leak_sensor_unavailable during soak must NOT wipe soak_until,
+    #    cycle_baseline_vwc_pct, or pulses_in_current_cycle.
+    active_soak = now + timedelta(minutes=10)
+    soak_state = IrrigationZonePersistentState(
+        daily_runtime_seconds=40.0,
+        soak_until=active_soak,
+        last_completed_watering_at=now - timedelta(minutes=2),
+        cycle_baseline_vwc_pct=35.0,
+        pulses_in_current_cycle=2,
+    )
+    leak_blip = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(
+            soil_moisture_vwc_pct=35.0,
+            leak_sensor_unavailable=True,
+        ),
+        state=soak_state,
+    )
+    assert leak_blip.status is IrrigationZoneStatus.LEAK_SENSOR_UNAVAILABLE
+    assert leak_blip.state.soak_until == active_soak
+    assert leak_blip.state.cycle_baseline_vwc_pct == pytest.approx(35.0)
+    assert leak_blip.state.pulses_in_current_cycle == 2
+
+    resumed_soak = evaluate_irrigation_zone(
+        now_utc=now + timedelta(seconds=30),
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=35.0),
+        state=leak_blip.state,
+    )
+    assert resumed_soak.status is IrrigationZoneStatus.SOAKING
+    assert resumed_soak.state.pulses_in_current_cycle == 2

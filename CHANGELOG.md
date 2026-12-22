@@ -121,10 +121,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Sensor Safety & Fail-Safes:** Added a `P1` fail-safe when the canopy
   temperature sensor drops out during lights-on (capping dimmable lights to
   `70%` and holding a safe exhaust floor), isolated stale climate probes
-  (`> 60 min`) and flagged 2-probe spread disagreements, decoupled Lung-Room
-  temperature and humidity feasibility when one probe is missing, and added an
-  explicit `sensor_unavailable` irrigation state while preserving overnight
-  `ΔVWC` watchdog counts.
+  (`> 60 min`), made outlier rejection and spread detection placement-aware so
+  vertical hot/humid strata are never discarded, decoupled RH-only `P1`
+  mold/carbon-filter ceilings from temperature-probe availability, ensured
+  stratified `high_temp_override` / thermal shutoffs engage exhaust and cooling,
+  guarded `NaN`/non-finite inputs in thermal shutoffs, decoupled Lung-Room
+  temperature and humidity feasibility when one probe is missing, isolated
+  per-axis Lung-Room arbiter priorities so `P1` on one axis never bypasses
+  compressor cycle guards or quiet hours on unrelated `P3` axes, aligned
+  headline status precedence strictly to `P0`–`P3`, hardened multi-lamp and
+  dark-period scheduler guards plus DST-safe `shift_lights_on_time` steps, and
+  hardened irrigation `sensor_unavailable`, daily-cap completion jitter, and
+  overnight `ΔVWC` watchdog preservation.
 - **Nighttime VPD & Cold/Humid Edge Cases:** Stopped enforcing daytime Leaf-VPD
   transpiration targets during dark periods (keeping `24/7` surface VPD for
   Drying), prevented PI windup during heat/moisture retention, and widened the

@@ -4099,3 +4099,348 @@ def test_idea25_limit_info_exhaust_circulation_light_and_relevance_hysteresis() 
     assert thr_cmd.limit is not None and thr_cmd.limit.kind == "lung_room_cap"
     assert thr_cmd.limit.unconstrained_pct == 0.0
     assert thr_cmd.limit.applied_pct == 20.0
+
+
+def test_temp_sensor_dropout_still_enforces_rh_mold_and_akf_ceilings() -> None:
+    """Missing temperature sensors must never blind pure-RH P1 mold/AKF protection."""
+    from custom_components.kraut_control.engine import (
+        GeneticsType,
+        SharedLungRoomTargets,
+        arbitrate_lung_room,
+    )
+
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    late_flower = resolve_effective_targets(
+        GrowthPhase.LATE_FLOWER,
+        genetics=GeneticsType.PHOTOPERIOD,
+        carbon_filter_installed=True,
+    )
+    actuators = (
+        ActuatorStateSnapshot("fan.exhaust", ActuatorRole.EXHAUST_FAN, True, 30.0),
+        ActuatorStateSnapshot("switch.dehum", ActuatorRole.DEHUMIDIFIER, False),
+    )
+
+    # 1) Growbox temperature probe dropped (grow_metrics is None) while RH is 82% > ceiling:
+    #    P1 botrytis_mold_ceiling, max exhaust purge, P1 dehumidifier, and P1 room demand must fire.
+    res_tent = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=late_flower,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=None,
+                relative_humidity_pct=82.0,
+                mold_relative_humidity_pct=82.0,
+            ),
+            lung_room=ZoneEnvironment(
+                ZoneKind.LUNG_ROOM, temperature_c=22.0, relative_humidity_pct=50.0
+            ),
+            actuators=actuators,
+        )
+    )
+    assert any(ev.code == "botrytis_mold_ceiling" for ev in res_tent.safety_events)
+    assert res_tent.status is ControllerStatus.DEHUMIDIFYING
+    assert res_tent.reason_key == "mold_ceiling_guard"
+    assert res_tent.active_priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    exh = next(c for c in res_tent.commands if c.role is ActuatorRole.EXHAUST_FAN)
+    dehum = next(c for c in res_tent.commands if c.role is ActuatorRole.DEHUMIDIFIER)
+    assert exh.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert exh.reason_key == "mold_guard_purge"
+    assert dehum.turn_on is True
+    assert dehum.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert res_tent.lung_room_demand is not None
+    assert res_tent.lung_room_demand.request_dehumidify is True
+    assert res_tent.lung_room_demand.moisture_priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+
+    # 2) Fused tent RH is in band (48%) while lower mold_relative_humidity_pct hits 82% with temp=None.
+    res_lower = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=late_flower,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=None,
+                relative_humidity_pct=48.0,
+                mold_relative_humidity_pct=82.0,
+            ),
+            actuators=actuators,
+        )
+    )
+    assert any(ev.code == "botrytis_mold_ceiling" for ev in res_lower.safety_events)
+
+    # 3) Lung-Room temperature sensor dropped while room RH is 85% > 65% ceiling:
+    #    P1 lung_room_mold_ceiling, 100% KWL emergency purge, and P1 room dehumidifier must fire.
+    res_room = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=late_flower,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX, temperature_c=23.5, relative_humidity_pct=48.0
+            ),
+            lung_room=ZoneEnvironment(
+                ZoneKind.LUNG_ROOM, temperature_c=None, relative_humidity_pct=85.0
+            ),
+            actuators=actuators,
+        )
+    )
+    assert any(ev.code == "lung_room_mold_ceiling" for ev in res_room.safety_events)
+    assert res_room.lung_room_demand is not None
+    assert res_room.lung_room_demand.room_mold_breach is True
+    assert res_room.lung_room_demand.moisture_priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert res_room.lung_room_demand.ventilation_priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert res_room.lung_room_demand.desired_ventilation_pct == 100.0
+    arb = arbitrate_lung_room(
+        (res_room.lung_room_demand,),
+        SharedLungRoomTargets(ventilation_id="fan.kwl", dehumidifier_id="switch.room_dehum"),
+    )
+    arb_cmds = {c.actuator_id: c for c in arb.commands}
+    assert arb_cmds["fan.kwl"].level_pct == 100.0
+    assert arb_cmds["fan.kwl"].priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert arb_cmds["switch.room_dehum"].turn_on is True
+    assert arb_cmds["switch.room_dehum"].priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+
+
+def test_stratified_thermal_override_and_shutoff_engage_exhaust_cooler_and_lung_ac() -> None:
+    """Under vertical stratification, P1/P0 canopy heat must engage exhaust, cooler, and Lung-Room AC."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # day 21-25 °C
+    actuators = (
+        ActuatorStateSnapshot("light.grow", ActuatorRole.GROW_LIGHT, True, 100.0),
+        ActuatorStateSnapshot("fan.exhaust", ActuatorRole.EXHAUST_FAN, True, 20.0),
+        ActuatorStateSnapshot("climate.cooler", ActuatorRole.COOLER, False),
+    )
+
+    # 1) Fused t_tent = 24.5 °C (in band) while canopy thermal_temperature_c = 31.5 °C (> 30 °C dim start):
+    #    Exhaust ramps at P1, tent cooler engages at P1, and Lung-Room AC is requested at P1.
+    res_p1 = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=24.5,
+                relative_humidity_pct=50.0,
+                thermal_temperature_c=31.5,
+            ),
+            lung_room=ZoneEnvironment(
+                ZoneKind.LUNG_ROOM, temperature_c=25.5, relative_humidity_pct=48.0
+            ),
+            actuators=actuators,
+            config=ControllerConfig(
+                min_exhaust_pct=20.0,
+                max_exhaust_pct=90.0,
+                thermal_dim_start_c=30.0,
+                thermal_critical_shutoff_c=35.0,
+            ),
+        )
+    )
+    exh_p1 = next(c for c in res_p1.commands if c.role is ActuatorRole.EXHAUST_FAN)
+    cool_p1 = next(c for c in res_p1.commands if c.role is ActuatorRole.COOLER)
+    assert exh_p1.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert exh_p1.level_pct is not None and exh_p1.level_pct > 20.0
+    assert cool_p1.turn_on is True
+    assert cool_p1.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert res_p1.lung_room_demand is not None
+    assert res_p1.lung_room_demand.request_cool is True
+    assert res_p1.lung_room_demand.thermal_priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+
+    # 2) Stratified P0 thermal_shutoff_active (t_tent = 24.5 °C in band, canopy = 36.0 °C >= 35.0 °C):
+    #    Light OFF (P0), exhaust max purge (P0), tent cooler ON (P0), Lung-Room AC ON (P1).
+    res_p0 = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=24.5,
+                relative_humidity_pct=50.0,
+                thermal_temperature_c=36.0,
+            ),
+            lung_room=ZoneEnvironment(
+                ZoneKind.LUNG_ROOM, temperature_c=22.0, relative_humidity_pct=48.0
+            ),
+            actuators=actuators,
+            config=ControllerConfig(
+                min_exhaust_pct=20.0,
+                max_exhaust_pct=90.0,
+                thermal_dim_start_c=30.0,
+                thermal_critical_shutoff_c=35.0,
+            ),
+        )
+    )
+    light_p0 = next(c for c in res_p0.commands if c.role is ActuatorRole.GROW_LIGHT)
+    exh_p0 = next(c for c in res_p0.commands if c.role is ActuatorRole.EXHAUST_FAN)
+    cool_p0 = next(c for c in res_p0.commands if c.role is ActuatorRole.COOLER)
+    assert light_p0.turn_on is False
+    assert light_p0.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    assert exh_p0.level_pct == 90.0
+    assert exh_p0.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    assert cool_p0.turn_on is True
+    assert cool_p0.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    assert res_p0.lung_room_demand is not None
+    assert res_p0.lung_room_demand.request_cool is True
+    assert res_p0.lung_room_demand.thermal_priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+
+    # 3) Edge case: high_temp_override with thermal_dim_start_c <= temp_band.high so
+    #    proportional == 0 while can_vent_cool is True still engages P1 max exhaust.
+    res_edge = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=24.5,
+                relative_humidity_pct=50.0,
+                thermal_temperature_c=24.5,
+            ),
+            lung_room=ZoneEnvironment(
+                ZoneKind.LUNG_ROOM, temperature_c=20.0, relative_humidity_pct=48.0
+            ),
+            actuators=actuators,
+            config=ControllerConfig(
+                min_exhaust_pct=20.0,
+                max_exhaust_pct=85.0,
+                thermal_dim_start_c=24.0,
+                thermal_critical_shutoff_c=35.0,
+            ),
+        )
+    )
+    exh_edge = next(c for c in res_edge.commands if c.role is ActuatorRole.EXHAUST_FAN)
+    assert exh_edge.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert exh_edge.level_pct == 85.0
+
+
+def test_headline_status_strict_priority_order_failsafe_and_pre_dark_purge() -> None:
+    """P2 manual hold/empty tank must never mask P1 failsafe, and P3 actions never mask P2 purge."""
+    from custom_components.kraut_control.engine.tick_status import (
+        HeadlineSignals,
+        resolve_headline_status,
+    )
+
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+    held_snap = TickSnapshot(
+        now_utc=now,
+        local_time=time(12, 0),
+        operating_mode=OperatingMode.AUTOPILOT,
+        targets=flower,
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, None, 50.0),
+        actuators=(
+            ActuatorStateSnapshot(
+                "fan.circ",
+                ActuatorRole.CIRCULATION_FAN,
+                True,
+                40.0,
+                manual_hold_until=now + timedelta(minutes=10),
+            ),
+        ),
+    )
+
+    # 1) P1 missing_temp_failsafe outranks P2 manual hold AND P2 empty tank.
+    status, reason, prio = resolve_headline_status(
+        HeadlineSignals(
+            snapshot=held_snap,
+            light_thermal_shutoff=False,
+            leak_detected=False,
+            empty_tank_detected=True,
+            manual_inspection_active=False,
+            lung_window_open=False,
+            in_pre_dark_purge=False,
+            want_cooler=False,
+            need_cooling=False,
+            can_vent_cool=False,
+            want_heater=False,
+            need_heating=False,
+            can_vent_heat_sufficient=False,
+            want_dehum=False,
+            need_drying=False,
+            can_vent_dry=False,
+            mold_risk=False,
+            want_hum=False,
+            need_humidifying=False,
+            has_grow_metrics=False,
+            missing_temp_failsafe=True,
+        )
+    )
+    assert status is ControllerStatus.OUT_OF_RANGE
+    assert reason == "sensor_degraded"
+    assert prio is PriorityTier.P1_CROP_AND_MOLD_GUARD
+
+    # Without P1 missing_temp_failsafe, P2 manual hold stays ahead of P2 sensor_degraded.
+    status_hold, reason_hold, prio_hold = resolve_headline_status(
+        HeadlineSignals(
+            snapshot=held_snap,
+            light_thermal_shutoff=False,
+            leak_detected=False,
+            empty_tank_detected=False,
+            manual_inspection_active=False,
+            lung_window_open=False,
+            in_pre_dark_purge=False,
+            want_cooler=False,
+            need_cooling=False,
+            can_vent_cool=False,
+            want_heater=False,
+            need_heating=False,
+            can_vent_heat_sufficient=False,
+            want_dehum=False,
+            need_drying=False,
+            can_vent_dry=False,
+            mold_risk=False,
+            want_hum=False,
+            need_humidifying=False,
+            has_grow_metrics=False,
+            missing_temp_failsafe=False,
+        )
+    )
+    assert status_hold is ControllerStatus.MANUAL_OVERRIDE
+    assert reason_hold == "manual_actuator_hold_active"
+    assert prio_hold is PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
+
+    # 2) P2 pre_dark_purge outranks P3 active dehumidification/cooling actions.
+    plain_snap = TickSnapshot(
+        now_utc=now,
+        local_time=time(17, 45),
+        operating_mode=OperatingMode.AUTOPILOT,
+        targets=flower,
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 56.0),
+    )
+    status_purge, reason_purge, prio_purge = resolve_headline_status(
+        HeadlineSignals(
+            snapshot=plain_snap,
+            light_thermal_shutoff=False,
+            leak_detected=False,
+            empty_tank_detected=False,
+            manual_inspection_active=False,
+            lung_window_open=False,
+            in_pre_dark_purge=True,
+            want_cooler=True,
+            need_cooling=True,
+            can_vent_cool=True,
+            want_heater=False,
+            need_heating=False,
+            can_vent_heat_sufficient=False,
+            want_dehum=True,
+            need_drying=True,
+            can_vent_dry=True,
+            mold_risk=False,
+            want_hum=False,
+            need_humidifying=False,
+            has_grow_metrics=True,
+            missing_temp_failsafe=False,
+        )
+    )
+    assert status_purge is ControllerStatus.PRE_DARK_PURGE
+    assert reason_purge == "pre_lights_off_moisture_purge"
+    assert prio_purge is PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD

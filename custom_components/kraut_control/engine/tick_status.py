@@ -396,8 +396,8 @@ def resolve_headline_status(
         a.manual_hold_until is not None and a.manual_hold_until > s.snapshot.now_utc
         for a in s.snapshot.actuators
     )
-    # First-match precedence: P0 emergencies -> P1 mold -> P2 faults/holds -> P3 active/passive
-    # climate actions -> pre-dark purge -> window pause -> P3 out-of-range -> optimal.
+    # Strict first-match precedence: P0 emergencies -> P1 mold/failsafe -> P2 faults/holds/
+    # inspection/pre-dark purge -> P3 active/passive climate actions -> window pause -> optimal.
     rules: tuple[tuple[bool, ControllerStatus, str, PriorityTier], ...] = (
         (
             s.leak_detected,
@@ -424,6 +424,12 @@ def resolve_headline_status(
             PriorityTier.P1_CROP_AND_MOLD_GUARD,
         ),
         (
+            not s.has_grow_metrics and s.missing_temp_failsafe,
+            ControllerStatus.OUT_OF_RANGE,
+            "sensor_degraded",
+            PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        ),
+        (
             has_manual_hold,
             ControllerStatus.MANUAL_OVERRIDE,
             "manual_actuator_hold_active",
@@ -439,16 +445,18 @@ def resolve_headline_status(
             not s.has_grow_metrics,
             ControllerStatus.OUT_OF_RANGE,
             "sensor_degraded",
-            (
-                PriorityTier.P1_CROP_AND_MOLD_GUARD
-                if s.missing_temp_failsafe
-                else PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
-            ),
+            PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
         ),
         (
             s.manual_inspection_active,
             ControllerStatus.INSPECTION_LIGHT,
             "inspection_light_active",
+            PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+        ),
+        (
+            s.in_pre_dark_purge,
+            ControllerStatus.PRE_DARK_PURGE,
+            "pre_lights_off_moisture_purge",
             PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
         ),
         (
@@ -492,12 +500,6 @@ def resolve_headline_status(
             ControllerStatus.DEHUMIDIFYING,
             "passive_exhaust_dehumidifying",
             PriorityTier.P3_AGRONOMIC_TARGET,
-        ),
-        (
-            s.in_pre_dark_purge,
-            ControllerStatus.PRE_DARK_PURGE,
-            "pre_lights_off_moisture_purge",
-            PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
         ),
         (
             s.lung_window_open,
