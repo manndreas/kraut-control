@@ -1157,8 +1157,6 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
 
     from custom_components.kraut_control.const import (
         CONF_AUTO_EXPORT_ON_FINISH,
-        CONF_CIRCULATION_FANS,
-        CONF_EXHAUST_FAN,
         CONF_PPFD_SENSOR,
         CONF_TENT_DOOR_SENSOR,
         OPT_DAY_TEMP_OFFSET_C,
@@ -1186,12 +1184,20 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
     hass.states.async_set("sensor.ppfd_dsync", "2.0")
 
     tent = await create_tent(hass, "Drying Sync Tent")
+    existing_bindings = [
+        b
+        for b in tent.data.get("device_bindings", ())
+        if b.get("role") not in ("exhaust_fan", "circulation_fan")
+    ]
     hass.config_entries.async_update_entry(
         tent,
         data={
             **tent.data,
-            CONF_EXHAUST_FAN: "fan.exh_dsync",
-            CONF_CIRCULATION_FANS: ["fan.circ_dsync"],
+            "device_bindings": [
+                *existing_bindings,
+                {"role": "exhaust_fan", "control": "fan.exh_dsync"},
+                {"role": "circulation_fan", "control": "fan.circ_dsync"},
+            ],
         },
         options={
             **tent.options,

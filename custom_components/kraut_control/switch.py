@@ -14,9 +14,8 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from .advisors.capabilities import has_dimmable_grow_light, has_variable_circulation_fan
+from .bindings import has_role_binding
 from .const import (
-    CONF_CIRCULATION_FANS,
-    CONF_EXHAUST_FAN,
     CONF_LUNG_ROOM_QUIET_HOURS_ENABLED,
     CONF_QUIET_HOURS_ENABLED,
     CONF_ROOM_CLIMATE,
@@ -31,6 +30,7 @@ from .const import (
     OPT_INSPECTION_DIM_ENABLED,
 )
 from .coordinator import KrautControlCoordinator
+from .engine.models import ActuatorRole
 from .engine.photoperiod import is_time_in_window
 from .entity import KrautControlEntity
 from .models import KrautControlConfigEntry
@@ -55,8 +55,9 @@ SWITCH_DESCRIPTIONS: tuple[KrautControlSwitchDescription, ...] = (
         option_key=CONF_QUIET_HOURS_ENABLED,
         default_value=False,
         entity_category=EntityCategory.CONFIG,
-        capability_fn=lambda c: bool(
-            c.entry.data.get(CONF_EXHAUST_FAN) or c.entry.data.get(CONF_CIRCULATION_FANS)
+        capability_fn=lambda c: (
+            has_role_binding(c.entry.data, ActuatorRole.EXHAUST_FAN)
+            or has_role_binding(c.entry.data, ActuatorRole.CIRCULATION_FAN)
         ),
     ),
     KrautControlSwitchDescription(

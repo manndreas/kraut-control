@@ -227,9 +227,18 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
     adv_data = adv_done.get("data", {})
     assert SECTION_ADVANCED_LIGHT not in adv_data
     assert SECTION_ADVANCED_EXHAUST not in adv_data
-    assert adv_data[CONF_GROW_LIGHT_POWER_SWITCH] == "switch.led_relay"
-    assert adv_data[CONF_EXHAUST_MODE_SELECT] == "select.uis_mode"
-    assert adv_data[CONF_EXHAUST_POWER_SENSOR] == "sensor.uis_power"
+    from custom_components.kraut_control.bindings import get_role_binding
+    from custom_components.kraut_control.engine.models import ActuatorRole
+
+    adv_light = get_role_binding(adv_data, ActuatorRole.GROW_LIGHT)
+    adv_exh = get_role_binding(adv_data, ActuatorRole.EXHAUST_FAN)
+    assert adv_light is not None and adv_light.power_switch == "switch.led_relay"
+    assert adv_exh is not None
+    assert adv_exh.mode_select == "select.uis_mode"
+    assert adv_exh.power_sensor == "sensor.uis_power"
+    assert CONF_GROW_LIGHT_POWER_SWITCH not in adv_data
+    assert CONF_EXHAUST_MODE_SELECT not in adv_data
+    assert CONF_EXHAUST_POWER_SENSOR not in adv_data
 
 
 async def test_options_flow_manage_run_and_auto_export_options(

@@ -979,8 +979,16 @@ async def test_config_flow_harmonized_advanced_light_and_exhaust_slots(
     assert entry is not None
     await hass.async_block_till_done()
 
-    assert entry.data[CONF_GROW_LIGHT_MODE_SELECT] == "select.led_mode"
-    assert entry.data[CONF_EXHAUST_POWER_SWITCH] == "switch.exh_relay"
+    light_binding = get_role_binding(entry.data, ActuatorRole.GROW_LIGHT)
+    exh_binding = get_role_binding(entry.data, ActuatorRole.EXHAUST_FAN)
+    assert light_binding is not None
+    assert light_binding.mode_select == "select.led_mode"
+    assert light_binding.power_switch == "switch.led_relay"
+    assert exh_binding is not None
+    assert exh_binding.mode_select == "select.exh_mode"
+    assert exh_binding.power_switch == "switch.exh_relay"
+    assert CONF_GROW_LIGHT_MODE_SELECT not in entry.data
+    assert CONF_EXHAUST_POWER_SWITCH not in entry.data
 
     adapters = entry.runtime_data.coordinator.adapters
     light_ad = adapters["number.led_dim"]
@@ -1340,3 +1348,91 @@ async def test_config_flow_writes_and_reconfigures_canonical_device_bindings(
             "power_sensor": "sensor.heat_w",
         },
     ]
+    assert CONF_GROW_LIGHT not in entry.data
+    assert CONF_EXHAUST_FAN not in entry.data
+    assert CONF_HEATER not in entry.data
+
+
+async def test_resolve_tent_bindings_and_repair_flows_on_canonical_v9_bindings(
+    hass: HomeAssistant,
+) -> None:
+    """Verify factory resolution & repair rebind/unbind on canonical v9 device_bindings."""
+    from custom_components.kraut_control.repairs.flows import (
+        _remove_entity_in_mapping,
+        _replace_entity_in_mapping,
+        _resolve_allowed_domains,
+    )
+
+    hass.states.async_set("fan.circ_explicit", "on", {"percentage": 40})
+    hass.states.async_set("select.circ_mode", "On", {"options": ["Off", "On", "Auto"]})
+    hass.states.async_set("switch.circ_plug", "on")
+    hass.states.async_set("fan.circ_plain", "on", {"percentage": 30})
+    hass.states.async_set("light.main", "on", {"brightness": 180})
+    hass.states.async_set("sensor.circ_w", "12.0", {"unit_of_measurement": "W"})
+
+    canonical_data: dict[str, object] = {
+        CONF_NAME: "V9 Tent",
+        CONF_TEMP_SENSORS: ["sensor.t1"],
+        CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+        CONF_DEVICE_BINDINGS: [
+            {
+                "role": "grow_light",
+                "control": "light.main",
+                "name": "Main Bar",
+                "mode_select": "select.led_mode",
+                "power_switch": "switch.led_plug",
+                "power_sensor": "sensor.led_w",
+            },
+            {
+                "role": "circulation_fan",
+                "control": "fan.circ_explicit",
+                "name": "Left Clip",
+                "mode_select": "select.circ_mode",
+                "power_switch": "switch.circ_plug",
+                "power_sensor": "sensor.circ_w",
+            },
+            {
+                "role": "circulation_fan",
+                "control": "fan.circ_plain",
+                "name": "Right Clip",
+            },
+        ],
+    }
+
+    res = resolve_tent_bindings(hass, data=canonical_data, options={})
+    by_ctrl = {b.control: b for b in res.bindings}
+    assert by_ctrl["light.main"].name == "Main Bar"
+    assert by_ctrl["light.main"].power_sensor == "sensor.led_w"
+    assert by_ctrl["fan.circ_explicit"].name == "Left Clip"
+    assert by_ctrl["fan.circ_explicit"].mode_select == "select.circ_mode"
+    assert by_ctrl["fan.circ_explicit"].power_switch == "switch.circ_plug"
+    assert by_ctrl["fan.circ_explicit"].power_sensor == "sensor.circ_w"
+    assert by_ctrl["fan.circ_plain"].name == "Right Clip"
+
+    entry = MockConfigEntry(domain=DOMAIN, data=canonical_data)
+    assert _resolve_allowed_domains(entry, "light.main") == ["light", "switch", "number", "select"]
+    assert _resolve_allowed_domains(entry, "select.led_mode") == ["select"]
+    assert _resolve_allowed_domains(entry, "switch.led_plug") == ["switch"]
+    assert _resolve_allowed_domains(entry, "sensor.led_w") == ["sensor"]
+
+    # Replace control and aux entities inside canonical device_bindings
+    mut_data = dict(canonical_data)
+    assert _replace_entity_in_mapping(mut_data, "light.main", "light.new_bar") is True
+    assert _replace_entity_in_mapping(mut_data, "switch.led_plug", "switch.new_plug") is True
+    assert _replace_entity_in_mapping(mut_data, "sensor.nonexistent", "sensor.other") is False
+    light_after = get_role_binding(mut_data, ActuatorRole.GROW_LIGHT)
+    assert light_after is not None
+    assert light_after.control == "light.new_bar"
+    assert light_after.power_switch == "switch.new_plug"
+    assert light_after.name == "Main Bar"
+
+    # Remove auxiliary field keeps binding; removing control deletes that binding cleanly
+    assert _remove_entity_in_mapping(mut_data, "switch.new_plug") is True
+    light_no_sw = get_role_binding(mut_data, ActuatorRole.GROW_LIGHT)
+    assert light_no_sw is not None and light_no_sw.power_switch is None
+    assert _remove_entity_in_mapping(mut_data, "light.new_bar") is True
+    assert get_role_binding(mut_data, ActuatorRole.GROW_LIGHT) is None
+    assert _remove_entity_in_mapping(mut_data, "fan.circ_explicit") is True
+    assert _remove_entity_in_mapping(mut_data, "fan.circ_plain") is True
+    assert mut_data[CONF_DEVICE_BINDINGS] == []
+    assert _remove_entity_in_mapping(mut_data, "sensor.nonexistent") is False

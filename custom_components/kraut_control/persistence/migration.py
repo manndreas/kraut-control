@@ -10,12 +10,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 
-from ..bindings import normalize_stored_device_bindings
+from ..bindings import TENT_LEGACY_ACTUATOR_KEYS, normalize_stored_device_bindings
 from ..cameras import normalize_tent_cameras
 from ..const import (
     CONF_AUTO_EXPORT_FORMAT,
     CONF_CARBON_FILTER_INSTALLED,
-    CONF_CIRCULATION_FANS,
     CONF_DEVICE_BINDINGS,
     CONF_GENETICS_TYPE,
     CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
@@ -91,7 +90,6 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry[Any]) -> b
         data[CONF_NAME] = name
         data[CONF_TEMP_SENSORS] = _normalize_entity_list(data.get(CONF_TEMP_SENSORS))
         data[CONF_HUMIDITY_SENSORS] = _normalize_entity_list(data.get(CONF_HUMIDITY_SENSORS))
-        data[CONF_CIRCULATION_FANS] = _normalize_entity_list(data.get(CONF_CIRCULATION_FANS))
 
         raw_genetics = data.get(CONF_GENETICS_TYPE)
         data[CONF_GENETICS_TYPE] = (
@@ -122,11 +120,14 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry[Any]) -> b
         data[CONF_CARBON_FILTER_INSTALLED] = (
             raw_akf if isinstance(raw_akf, bool) else DEFAULT_CARBON_FILTER_INSTALLED
         )
-        # Migrate legacy flat tent actuator keys into canonical device_bindings (v9, #22 Stage 3).
+        # Migrate legacy flat tent actuator keys into canonical device_bindings (v9, #22 Stage 3)
+        # and prune the retired flat keys so device_bindings is the single source of truth.
         data[CONF_DEVICE_BINDINGS] = normalize_stored_device_bindings(
             data.get(CONF_DEVICE_BINDINGS),
             legacy_data=data,
         )
+        for legacy_key in TENT_LEGACY_ACTUATOR_KEYS:
+            data.pop(legacy_key, None)
 
         options = dict(entry.options)
         for legacy_key in _LEGACY_CAMERA_OPTION_KEYS:

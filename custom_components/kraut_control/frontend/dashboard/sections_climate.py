@@ -6,7 +6,8 @@ from typing import Any
 
 from homeassistant.helpers import entity_registry as er
 
-from ...const import CONF_GROW_LIGHT
+from ...bindings import has_role_binding
+from ...engine.models import ActuatorRole
 from ...models import KrautControlConfigEntry
 from .common import (
     _NUMERIC_INPUT_FEATURE,
@@ -184,8 +185,7 @@ def _build_lighting_section(
 ) -> dict[str, Any] | None:
     """Build capability-gated Lighting section (24h cycle bar, dimmable controls, DLI)."""
     light_cards: list[dict[str, Any]] = []
-    raw_light = entry.data.get(CONF_GROW_LIGHT)
-    if isinstance(raw_light, str) and raw_light.strip():
+    if has_role_binding(entry.data, ActuatorRole.GROW_LIGHT):
         light_cards.append(
             {
                 "type": "custom:kraut-control-light-cycle-card",
@@ -237,8 +237,7 @@ def _build_light_cycle_section(
     language: str,
 ) -> dict[str, Any] | None:
     """Build a standalone 24-hour Light Cycle section for custom user dashboards."""
-    raw_light = entry.data.get(CONF_GROW_LIGHT)
-    if not (isinstance(raw_light, str) and raw_light.strip()):
+    if not has_role_binding(entry.data, ActuatorRole.GROW_LIGHT):
         return None
     return {
         "type": "grid",

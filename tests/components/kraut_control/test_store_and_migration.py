@@ -517,7 +517,8 @@ async def test_store_hardening_and_migration_repair_legacy_corrupt_entries(
     assert corrupt_legacy.data[CONF_NAME] == "Legacy Repair Tent"
     assert corrupt_legacy.data[CONF_TEMP_SENSORS] == []
     assert corrupt_legacy.data[CONF_HUMIDITY_SENSORS] == ["sensor.h1"]
-    assert corrupt_legacy.data[CONF_CIRCULATION_FANS] == []
+    assert CONF_CIRCULATION_FANS not in corrupt_legacy.data
+    assert corrupt_legacy.data["device_bindings"] == []
     assert corrupt_legacy.data[CONF_GENETICS_TYPE] == "photoperiod"
     assert corrupt_legacy.data[CONF_INITIAL_PHASE] == "early_veg"
     assert corrupt_legacy.data[CONF_OPERATING_MODE] == "autopilot"
@@ -1235,6 +1236,21 @@ async def test_config_entry_migration_v8_to_v9_device_bindings(hass: HomeAssista
         {"role": "heater", "control": "switch.heater"},
         {"role": "cooler", "control": "climate.cooler"},
     ]
+    for legacy_key in (
+        CONF_GROW_LIGHT,
+        CONF_GROW_LIGHT_MODE_SELECT,
+        CONF_GROW_LIGHT_POWER_SWITCH,
+        CONF_EXHAUST_FAN,
+        CONF_EXHAUST_MODE_SELECT,
+        CONF_EXHAUST_POWER_SWITCH,
+        CONF_EXHAUST_POWER_SENSOR,
+        CONF_CIRCULATION_FANS,
+        CONF_HUMIDIFIER,
+        CONF_DEHUMIDIFIER,
+        CONF_HEATER,
+        CONF_COOLER,
+    ):
+        assert legacy_key not in legacy_v8.data
 
     # Sensor-only v1.8 entry gets an explicit empty device_bindings list
     sensor_only = MockConfigEntry(

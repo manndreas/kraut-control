@@ -12,20 +12,13 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 
 from ..adapters import discover_device_power_sensor, resolve_tent_bindings
-from ..bindings import TentBindingsResolution
+from ..bindings import TentBindingsResolution, get_role_binding, get_role_control
 from ..cameras import resolve_configured_cameras
 from ..coercion import opt_str as _opt_str
 from ..const import (
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CO2_SENSOR,
-    CONF_COOLER,
-    CONF_DEHUMIDIFIER,
     CONF_EC_SENSOR,
-    CONF_EXHAUST_FAN,
-    CONF_GROW_LIGHT,
-    CONF_GROW_LIGHT_POWER_SWITCH,
-    CONF_HEATER,
-    CONF_HUMIDIFIER,
     CONF_HUMIDITY_SENSORS,
     CONF_IR_LEAF_TEMP_SENSOR,
     CONF_IRRIGATION_ACTUATOR,
@@ -537,14 +530,20 @@ def build_capability_matrix(
         (b for b in resolution.bindings if b.role is ActuatorRole.GROW_LIGHT),
         None,
     )
+    stored_light = get_role_binding(data, ActuatorRole.GROW_LIGHT)
     light_eid = (
-        light_binding.control if light_binding is not None else _opt_str(data.get(CONF_GROW_LIGHT))
+        light_binding.control
+        if light_binding is not None
+        else (stored_light.control if stored_light is not None else None)
+    )
+    light_power_switch = (
+        light_binding.power_switch
+        if light_binding is not None and light_binding.power_switch is not None
+        else (stored_light.power_switch if stored_light is not None else None)
     )
     light_tier = _entity_control_tier(hass, light_eid)
     light_details: list[DetailSpec] = []
-    if (light_binding is not None and light_binding.power_switch is not None) or _opt_str(
-        data.get(CONF_GROW_LIGHT_POWER_SWITCH)
-    ):
+    if light_power_switch:
         light_details.append(DetailSpec("zero_watt_relay"))
     if _opt_str(opts.get(CONF_PPFD_SENSOR)):
         light_details.append(DetailSpec("ppfd_sensor"))
@@ -559,7 +558,7 @@ def build_capability_matrix(
     exh_eid = (
         exhaust_binding.control
         if exhaust_binding is not None
-        else _opt_str(data.get(CONF_EXHAUST_FAN))
+        else get_role_control(data, ActuatorRole.EXHAUST_FAN)
     )
     exh_tier = _entity_control_tier(hass, exh_eid)
     exh_details: list[DetailSpec] = []
@@ -582,19 +581,19 @@ def build_capability_matrix(
     circ_details = tuple(circ_details_list)
 
     # 4-7. Climate actuators (tent + Lung Room)
-    tent_dehum = _opt_str(data.get(CONF_DEHUMIDIFIER))
+    tent_dehum = get_role_control(data, ActuatorRole.DEHUMIDIFIER)
     room_dehum = _opt_str(lung_sub.data.get(CONF_ROOM_DEHUMIDIFIER)) if lung_sub else None
     dehum_tier = _best_tier(
         [_entity_control_tier(hass, tent_dehum), _entity_control_tier(hass, room_dehum)]
     )
 
-    tent_hum = _opt_str(data.get(CONF_HUMIDIFIER))
+    tent_hum = get_role_control(data, ActuatorRole.HUMIDIFIER)
     room_hum = _opt_str(lung_sub.data.get(CONF_ROOM_HUMIDIFIER)) if lung_sub else None
     hum_tier = _best_tier(
         [_entity_control_tier(hass, tent_hum), _entity_control_tier(hass, room_hum)]
     )
 
-    tent_cool = _opt_str(data.get(CONF_COOLER))
+    tent_cool = get_role_control(data, ActuatorRole.COOLER)
     room_clim = _opt_str(lung_sub.data.get(CONF_ROOM_CLIMATE)) if lung_sub else None
     room_clim_cool = room_clim if _climate_supports_mode(hass, room_clim, "cool") else None
     room_clim_heat = room_clim if _climate_supports_mode(hass, room_clim, "heat") else None
@@ -605,7 +604,7 @@ def build_capability_matrix(
         lung_sub=lung_sub,
     )
 
-    tent_heat = _opt_str(data.get(CONF_HEATER))
+    tent_heat = get_role_control(data, ActuatorRole.HEATER)
     heat_tier = _best_tier(
         [_entity_control_tier(hass, tent_heat), _entity_control_tier(hass, room_clim_heat)]
     )
@@ -648,7 +647,7 @@ def build_capability_matrix(
         eid
         for eid in (
             light_eid,
-            _opt_str(data.get(CONF_GROW_LIGHT_POWER_SWITCH)),
+            light_power_switch,
             exh_eid,
             *circ_eids,
             tent_hum,

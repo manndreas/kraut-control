@@ -12,8 +12,9 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import CONF_GROW_LIGHT
+from .bindings import has_role_binding
 from .coordinator import KrautControlCoordinator
+from .engine.models import ActuatorRole
 from .entity import KrautControlEntity
 from .models import KrautControlConfigEntry
 
@@ -58,7 +59,7 @@ BUTTON_DESCRIPTIONS: tuple[KrautControlButtonDescription, ...] = (
     KrautControlButtonDescription(
         key="inspection_light",
         translation_key="inspection_light",
-        capability_fn=lambda c: bool(c.entry.data.get(CONF_GROW_LIGHT)),
+        capability_fn=lambda c: has_role_binding(c.entry.data, ActuatorRole.GROW_LIGHT),
         press_fn=lambda c: c.async_trigger_inspection_light(),
     ),
 )

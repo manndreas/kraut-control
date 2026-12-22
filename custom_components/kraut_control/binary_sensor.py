@@ -17,11 +17,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
+from .bindings import has_role_binding
 from .coercion import days_since as _days_since
 from .const import (
     CONF_EC_SENSOR,
     CONF_GENETICS_TYPE,
-    CONF_GROW_LIGHT,
     CONF_PH_SENSOR,
     CONF_TENT_DOOR_SENSOR,
     CONF_WATER_TEMP_SENSOR,
@@ -37,7 +37,7 @@ from .coordinator.read_models import (
     reservoir_drift_state,
     sensor_degraded_active,
 )
-from .engine import PLAN_PHASES, is_phase_plan_due, resolve_phase_plan_days
+from .engine import PLAN_PHASES, ActuatorRole, is_phase_plan_due, resolve_phase_plan_days
 from .entity import KrautControlEntity
 from .i18n import format_action_hint, format_mold_alert_detail, normalize_language, t_or
 from .models import KrautControlConfigEntry
@@ -244,7 +244,8 @@ GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, .
         device_class=BinarySensorDeviceClass.PROBLEM,
         entity_category=EntityCategory.DIAGNOSTIC,
         capability_fn=lambda c: bool(
-            c.entry.options.get(CONF_TENT_DOOR_SENSOR) or c.entry.data.get(CONF_GROW_LIGHT)
+            c.entry.options.get(CONF_TENT_DOOR_SENSOR)
+            or has_role_binding(c.entry.data, ActuatorRole.GROW_LIGHT)
         ),
         is_on_fn=lambda d: bool(light_leak_codes(d)),
     ),

@@ -16,18 +16,16 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
+from ..bindings import get_role_control, get_role_controls, iter_stored_device_bindings
 from ..coercion import opt_str
 from ..const import (
     CONF_BINDING_POWER_SENSOR,
-    CONF_CIRCULATION_FANS,
     CONF_DEHUMIDIFIER_POWER_SENSOR,
-    CONF_EXHAUST_FAN,
-    CONF_EXHAUST_POWER_SENSOR,
-    CONF_GROW_LIGHT,
     CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_POWER_SENSOR,
     CONF_PUMP_POWER_SENSOR,
 )
+from ..engine.models import ActuatorRole
 from ..entity_state import is_state_unavailable
 from ..telemetry import read_power_watts
 
@@ -129,7 +127,7 @@ def has_configured_power_sensors(
         opt_str(options.get(CONF_POWER_SENSOR))
         or opt_str(options.get(CONF_HUMIDIFIER_POWER_SENSOR))
         or opt_str(options.get(CONF_DEHUMIDIFIER_POWER_SENSOR))
-        or opt_str(data.get(CONF_EXHAUST_POWER_SENSOR))
+        or any(b.power_sensor is not None for b in iter_stored_device_bindings(data))
         or any(opt_str(sub.data.get(CONF_PUMP_POWER_SENSOR)) for sub in irr_subs)
         or any(opt_str(sub.data.get(CONF_BINDING_POWER_SENSOR)) for sub in binding_subs)
     )
@@ -273,7 +271,10 @@ def grow_light_dimmable_status(hass: HomeAssistant, raw_entity_id: Any) -> bool 
 def has_dimmable_grow_light(coordinator: Any) -> bool:
     """Return True when a dimmable or stepped grow-light actuator is configured."""
     return (
-        grow_light_dimmable_status(coordinator.hass, coordinator.entry.data.get(CONF_GROW_LIGHT))
+        grow_light_dimmable_status(
+            coordinator.hass,
+            get_role_control(coordinator.entry.data, ActuatorRole.GROW_LIGHT),
+        )
         is True
     )
 
@@ -329,7 +330,10 @@ def circulation_fans_variable_status(hass: HomeAssistant, raw_fans: Any) -> bool
 def has_variable_exhaust_fan(coordinator: Any) -> bool:
     """Return True when a variable-speed or stepped exhaust fan is configured."""
     return (
-        fan_variable_speed_status(coordinator.hass, coordinator.entry.data.get(CONF_EXHAUST_FAN))
+        fan_variable_speed_status(
+            coordinator.hass,
+            get_role_control(coordinator.entry.data, ActuatorRole.EXHAUST_FAN),
+        )
         is not False
     )
 
@@ -338,7 +342,8 @@ def has_variable_circulation_fan(coordinator: Any) -> bool:
     """Return True when at least one variable-speed or stepped circulation fan is configured."""
     return (
         circulation_fans_variable_status(
-            coordinator.hass, coordinator.entry.data.get(CONF_CIRCULATION_FANS)
+            coordinator.hass,
+            get_role_controls(coordinator.entry.data, ActuatorRole.CIRCULATION_FAN),
         )
         is not False
     )

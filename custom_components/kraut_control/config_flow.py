@@ -274,8 +274,6 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
         )
         entry_data = {k: v for k, v in self._draft.items() if k not in TENT_LEGACY_ACTUATOR_KEYS}
         entry_data[CONF_DEVICE_BINDINGS] = stored_bindings
-        # Temporary Slice-1 flat-key mirror until Slice 2 moves all consumers onto bindings.py.
-        entry_data.update(stored_bindings_to_form_defaults(entry_data))
         return entry_data
 
     async def _async_load_live_state(self, entry: ConfigEntry[Any]) -> StoredGrowboxState:

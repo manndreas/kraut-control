@@ -19,6 +19,12 @@ from ...advisors.capabilities import (
     has_variable_circulation_fan,
     has_variable_exhaust_fan,
 )
+from ...bindings import (
+    get_role_binding,
+    get_role_controls,
+    get_role_power_sensor,
+    has_role_binding,
+)
 from ...cameras import camera_display_label, resolve_configured_cameras
 from ...const import (
     CONF_AI_TASK_ENTITY,
@@ -36,33 +42,21 @@ from ...const import (
     CONF_CAMERA_TIMELAPSE_GIF,
     CONF_CAMERA_VIEW,
     CONF_CARBON_FILTER_INSTALLED,
-    CONF_CIRCULATION_FANS,
     CONF_CO2_SENSOR,
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_NAME,
     CONF_CONTAINER_TEMP_SENSOR,
-    CONF_COOLER,
     CONF_CUSTOM_VWC_HIGH_PCT,
     CONF_CUSTOM_VWC_LOW_PCT,
     CONF_DAILY_MAX_SECONDS,
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
-    CONF_DEHUMIDIFIER,
     CONF_DEHUMIDIFIER_POWER_SENSOR,
     CONF_EC_SENSOR,
     CONF_ELECTRICITY_PRICE_PER_KWH,
-    CONF_EXHAUST_FAN,
-    CONF_EXHAUST_MODE_SELECT,
-    CONF_EXHAUST_POWER_SENSOR,
-    CONF_EXHAUST_POWER_SWITCH,
     CONF_FUSION_STRATEGY,
     CONF_GENETICS_TYPE,
-    CONF_GROW_LIGHT,
-    CONF_GROW_LIGHT_MODE_SELECT,
-    CONF_GROW_LIGHT_POWER_SWITCH,
     CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
-    CONF_HEATER,
-    CONF_HUMIDIFIER,
     CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_HUMIDITY_SENSORS,
     CONF_INTERVAL_HOURS,
@@ -808,8 +802,8 @@ def _build_sensors_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
 def _build_light_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
     entry = ctx.entry
     coord = entry.runtime_data.coordinator
-    light_eid = str(entry.data.get(CONF_GROW_LIGHT) or "").strip()
-    if not light_eid:
+    light_binding = get_role_binding(entry.data, ActuatorRole.GROW_LIGHT)
+    if light_binding is None:
         return _finalize_group(
             _GROUP_SPEC_BY_KEY["light_photoperiod"],
             hub=ctx.hub,
@@ -818,11 +812,11 @@ def _build_light_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
             add_hint_key="light_photoperiod",
         )
 
-    extras = [
-        str(entry.data.get(k) or "").strip()
-        for k in (CONF_GROW_LIGHT_MODE_SELECT, CONF_GROW_LIGHT_POWER_SWITCH)
+    linked_eids = [
+        e
+        for e in (light_binding.control, light_binding.mode_select, light_binding.power_switch)
+        if e
     ]
-    linked_eids = [e for e in (light_eid, *extras) if e]
     genetics_raw = str(entry.data.get(CONF_GENETICS_TYPE, GeneticsType.PHOTOPERIOD.value))
     gen_labels: Mapping[str, str] = ctx.hub["enums"]["genetics_type"]
 
@@ -998,8 +992,8 @@ def _build_light_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
 def _build_exhaust_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
     entry = ctx.entry
     coord = entry.runtime_data.coordinator
-    exh_eid = str(entry.data.get(CONF_EXHAUST_FAN) or "").strip()
-    if not exh_eid:
+    exh_binding = get_role_binding(entry.data, ActuatorRole.EXHAUST_FAN)
+    if exh_binding is None:
         return _finalize_group(
             _GROUP_SPEC_BY_KEY["exhaust"],
             hub=ctx.hub,
@@ -1008,11 +1002,16 @@ def _build_exhaust_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
             add_hint_key="exhaust",
         )
 
-    extras = [
-        str(entry.data.get(k) or "").strip()
-        for k in (CONF_EXHAUST_MODE_SELECT, CONF_EXHAUST_POWER_SWITCH, CONF_EXHAUST_POWER_SENSOR)
+    linked = [
+        e
+        for e in (
+            exh_binding.control,
+            exh_binding.mode_select,
+            exh_binding.power_switch,
+            exh_binding.power_sensor,
+        )
+        if e
     ]
-    linked = [e for e in (exh_eid, *extras) if e]
     akf = bool(entry.data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED))
     eff_targets = coord.effective_targets()
     akf_hint = str(ctx.hub["hints"]["akf_cap_active"]) if eff_targets.akf_rh_cap_active else None
@@ -1058,7 +1057,7 @@ def _build_exhaust_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
 def _build_circulation_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
     entry = ctx.entry
     coord = entry.runtime_data.coordinator
-    circ_ids = _read_entity_id_list(entry.data.get(CONF_CIRCULATION_FANS))
+    circ_ids = list(get_role_controls(entry.data, ActuatorRole.CIRCULATION_FAN))
     if not circ_ids:
         return _finalize_group(
             _GROUP_SPEC_BY_KEY["circulation"],
@@ -1190,19 +1189,17 @@ def _build_climate_vpd_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
 def _build_appliances_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
     entry = ctx.entry
     rows: list[SettingsRowItem] = []
-    for conf_key, row_key, power_opt_key in (
-        (CONF_HUMIDIFIER, "humidifier", CONF_HUMIDIFIER_POWER_SENSOR),
-        (CONF_DEHUMIDIFIER, "dehumidifier", CONF_DEHUMIDIFIER_POWER_SENSOR),
-        (CONF_HEATER, "heater", None),
-        (CONF_COOLER, "cooler", None),
+    for role, row_key in (
+        (ActuatorRole.HUMIDIFIER, "humidifier"),
+        (ActuatorRole.DEHUMIDIFIER, "dehumidifier"),
+        (ActuatorRole.HEATER, "heater"),
+        (ActuatorRole.COOLER, "cooler"),
     ):
-        eid = str(entry.data.get(conf_key) or "").strip()
-        if not eid:
+        binding = get_role_binding(entry.data, role)
+        if binding is None:
             continue
-        linked = [eid]
-        if power_opt_key is not None and (
-            pw := str(entry.options.get(power_opt_key) or "").strip()
-        ):
+        linked = [binding.control]
+        if (pw := get_role_power_sensor(entry.data, role, entry.options)) is not None:
             linked.append(pw)
         rows.append(
             _make_row(
@@ -1246,8 +1243,9 @@ def _quiet_window_hint(
 
 def _build_quiet_hours_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
     entry = ctx.entry
-    has_fans = bool(entry.data.get(CONF_EXHAUST_FAN) or entry.data.get(CONF_CIRCULATION_FANS))
-    if not has_fans:
+    has_exhaust = has_role_binding(entry.data, ActuatorRole.EXHAUST_FAN)
+    has_circ = has_role_binding(entry.data, ActuatorRole.CIRCULATION_FAN)
+    if not (has_exhaust or has_circ):
         return _finalize_group(
             _GROUP_SPEC_BY_KEY["quiet_hours"],
             hub=ctx.hub,
@@ -1304,7 +1302,7 @@ def _build_quiet_hours_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
             option_control=_build_option_control("quiet_hours_end", end_str, hub=ctx.hub),
         ),
     ]
-    if entry.data.get(CONF_EXHAUST_FAN):
+    if has_exhaust:
         rows.append(
             _make_row(
                 ctx,
@@ -1318,7 +1316,7 @@ def _build_quiet_hours_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
                 option_control=_build_option_control("quiet_max_fan_pct", max_fan, hub=ctx.hub),
             )
         )
-    if entry.data.get(CONF_CIRCULATION_FANS):
+    if has_circ:
         rows.append(
             _make_row(
                 ctx,

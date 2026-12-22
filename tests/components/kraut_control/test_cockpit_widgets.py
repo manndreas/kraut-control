@@ -1860,7 +1860,9 @@ async def test_widget_unavailable_and_optional_status_tile_branches(
     now_utc = dt_util.utcnow()
 
     # Light telemetry: missing adapter falls back to HA state machine; lamp off -> 0.0%.
-    light_eid = str(entry.data[CONF_GROW_LIGHT])
+    from custom_components.kraut_control.bindings import get_role_control
+
+    light_eid = str(get_role_control(entry.data, ActuatorRole.GROW_LIGHT))
     hass.states.async_set(light_eid, STATE_UNAVAILABLE)
     assert _read_light_telemetry(hass, {}, light_eid, now_utc) == (
         None,
