@@ -9,7 +9,6 @@ from typing import Any
 
 import pytest
 from homeassistant.components.fan import FanEntityFeature
-from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -26,29 +25,13 @@ from custom_components.kraut_control.advisors.setup import (
     format_setup_advisor_markdown,
 )
 from custom_components.kraut_control.const import (
-    CONF_CARBON_FILTER_INSTALLED,
-    CONF_CIRCULATION_FANS,
     CONF_CO2_SENSOR,
-    CONF_COOLER,
-    CONF_DEHUMIDIFIER,
     CONF_EC_SENSOR,
-    CONF_EXHAUST_FAN,
-    CONF_EXHAUST_MODE_SELECT,
-    CONF_GENETICS_TYPE,
-    CONF_GROW_LIGHT,
-    CONF_GROW_LIGHT_POWER_SWITCH,
-    CONF_HEATER,
-    CONF_HUMIDIFIER,
-    CONF_HUMIDITY_SENSORS,
-    CONF_INITIAL_PHASE,
     CONF_IR_LEAF_TEMP_SENSOR,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
     CONF_LEAK_SENSOR,
-    CONF_LIGHTS_ON_TIME,
-    CONF_OPERATING_MODE,
     CONF_OUTDOOR_WEATHER_ENTITY,
-    CONF_PHASE_DAY,
     CONF_POWER_SENSOR,
     CONF_PPFD_SENSOR,
     CONF_ROOM_CLIMATE,
@@ -59,13 +42,9 @@ from custom_components.kraut_control.const import (
     CONF_ROOM_TEMP_SENSORS,
     CONF_ROOM_VENTILATION_ENTITY,
     CONF_SHADING_COVERS,
-    CONF_TEMP_SENSORS,
-    CONF_TENT_CAMERA,
+    CONF_TENT_CAMERAS,
     CONF_TENT_DOOR_SENSOR,
     CONF_ZONE_NAME,
-    CONFIG_ENTRY_MINOR_VERSION,
-    CONFIG_ENTRY_VERSION,
-    DOMAIN,
     IRRIGATION_MODE_INTERVAL,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
@@ -89,6 +68,8 @@ from custom_components.kraut_control.runs.export import (
     async_build_growbox_export,
     format_export_markdown,
 )
+
+from ._helpers import make_growbox_entry
 
 
 def test_engine_tracks_unmet_demand_hours_and_store_roundtrip() -> None:
@@ -116,16 +97,18 @@ def test_engine_tracks_unmet_demand_hours_and_store_roundtrip() -> None:
     assert ud.unmet_cooling_hours > 0.1
     assert ud.unmet_heating_hours == 0.0
 
-    # Store roundtrip + pre-v1.4 backwards-compatibility (missing unmet_demand defaults cleanly)
+    # Store roundtrip + missing unmet_demand defaults cleanly
     state = StoredGrowboxState(counters=res.counters)
     raw = state.to_dict()
     reloaded = StoredGrowboxState.from_dict(raw)
     assert reloaded.counters.unmet_demand == ud
 
-    legacy_raw = dict(raw)
-    legacy_raw.pop("unmet_demand")
-    legacy_state = StoredGrowboxState.from_dict(legacy_raw)
-    assert legacy_state.counters.unmet_demand == UnmetDemandCounters()
+    missing_unmet_raw = dict(raw)
+    missing_unmet_raw["counters"] = {
+        k: v for k, v in dict(raw["counters"]).items() if k != "unmet_demand"
+    }
+    missing_state = StoredGrowboxState.from_dict(missing_unmet_raw)
+    assert missing_state.counters.unmet_demand == UnmetDemandCounters()
 
 
 def test_capability_matrix_tiers_and_recommendations_across_scenarios(
@@ -148,25 +131,19 @@ def test_capability_matrix_tiers_and_recommendations_across_scenarios(
     )
 
     # 1) Minimal setup with interval irrigation & no leak sensor -> P0 advice during warmup
-    minimal = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Minimal Tent",
-        data={
-            CONF_NAME: "Minimal Tent",
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "seedling",
-            CONF_PHASE_DAY: 1,
-            CONF_GROW_LIGHT: "light.onoff_led",
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_EXHAUST_FAN: "fan.onoff_exh",
-            CONF_CARBON_FILTER_INSTALLED: False,
-            CONF_CIRCULATION_FANS: ["fan.stepped_circ"],
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    minimal = make_growbox_entry(
+        name="Minimal Tent",
+        temp_sensors=("sensor.t1",),
+        humidity_sensors=("sensor.h1",),
+        genetics_type="photoperiod",
+        initial_phase="seedling",
+        phase_day=1,
+        grow_light="light.onoff_led",
+        lights_on_time="06:00:00",
+        exhaust_fan="fan.onoff_exh",
+        carbon_filter_installed=False,
+        circulation_fans=("fan.stepped_circ",),
+        operating_mode="autopilot",
         subentries_data=[
             {
                 "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
@@ -232,16 +209,13 @@ def test_capability_matrix_tiers_and_recommendations_across_scenarios(
     } <= codes
 
     # In Early Flower with dimmable LED + on/off exhaust -> recommends EC exhaust & humidifier
-    dim_tent = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Dim Tent",
-        data={
-            **minimal.data,
-            CONF_GROW_LIGHT: "light.dim_led",
-            CONF_EXHAUST_FAN: "switch.ac_fan",
-        },
+    dim_tent = make_growbox_entry(
+        name="Dim Tent",
+        initial_phase="seedling",
+        grow_light="light.dim_led",
+        exhaust_fan="switch.ac_fan",
+        carbon_filter_installed=False,
+        circulation_fans=("fan.stepped_circ",),
     )
     rep_ec = evaluate_setup_advisor(
         hass,
@@ -256,16 +230,13 @@ def test_capability_matrix_tiers_and_recommendations_across_scenarios(
     assert {"add_humidifier", "upgrade_ec_exhaust"} <= {r.code for r in rep_ec.recommendations}
 
     # With dimmable LED + variable EC exhaust + cooling saturation -> recommends cooling/shading
-    var_tent = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Var Tent",
-        data={
-            **minimal.data,
-            CONF_GROW_LIGHT: "light.dim_led",
-            CONF_EXHAUST_FAN: "fan.var_exh",
-        },
+    var_tent = make_growbox_entry(
+        name="Var Tent",
+        initial_phase="seedling",
+        grow_light="light.dim_led",
+        exhaust_fan="fan.var_exh",
+        carbon_filter_installed=False,
+        circulation_fans=("fan.stepped_circ",),
     )
     rep_cool = evaluate_setup_advisor(
         hass,
@@ -276,31 +247,25 @@ def test_capability_matrix_tiers_and_recommendations_across_scenarios(
     assert "add_cooling_or_shading" in {r.code for r in rep_cool.recommendations}
 
     # 2) Fully equipped setup after warmup with low unmet demand -> positive confirmation ✓
-    equipped = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Pro Tent",
-        data={
-            CONF_NAME: "Pro Tent",
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_flower",
-            CONF_PHASE_DAY: 20,
-            CONF_GROW_LIGHT: "light.dim_led",
-            CONF_GROW_LIGHT_POWER_SWITCH: "switch.led_relay",
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_EXHAUST_FAN: "fan.var_exh",
-            CONF_EXHAUST_MODE_SELECT: "select.uis_mode",
-            CONF_CARBON_FILTER_INSTALLED: True,
-            CONF_CIRCULATION_FANS: ["fan.var_exh"],
-            CONF_HUMIDIFIER: "humidifier.tent_h",
-            CONF_DEHUMIDIFIER: "humidifier.tent_d",
-            CONF_HEATER: "climate.tent_heat",
-            CONF_COOLER: "climate.tent_ac",
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    equipped = make_growbox_entry(
+        name="Pro Tent",
+        temp_sensors=("sensor.t1",),
+        humidity_sensors=("sensor.h1",),
+        genetics_type="photoperiod",
+        initial_phase="early_flower",
+        phase_day=20,
+        grow_light="light.dim_led",
+        grow_light_power_switch="switch.led_relay",
+        lights_on_time="06:00:00",
+        exhaust_fan="fan.var_exh",
+        exhaust_mode_select="select.uis_mode",
+        carbon_filter_installed=True,
+        circulation_fans=("fan.var_exh",),
+        humidifier="humidifier.tent_h",
+        dehumidifier="humidifier.tent_d",
+        heater="climate.tent_heat",
+        cooler="climate.tent_ac",
+        operating_mode="autopilot",
         options={
             CONF_LEAK_SENSOR: "binary_sensor.leak",
             CONF_TENT_DOOR_SENSOR: "binary_sensor.door",
@@ -309,7 +274,7 @@ def test_capability_matrix_tiers_and_recommendations_across_scenarios(
             CONF_PPFD_SENSOR: "sensor.ppfd",
             CONF_CO2_SENSOR: "sensor.co2",
             CONF_OUTDOOR_WEATHER_ENTITY: "weather.home",
-            CONF_TENT_CAMERA: "camera.tent",
+            CONF_TENT_CAMERAS: [{"entity_id": "camera.tent"}],
         },
         subentries_data=[
             {
@@ -365,23 +330,17 @@ def test_capability_matrix_tiers_and_recommendations_across_scenarios(
 
 async def test_export_includes_setup_advisor_section(hass: HomeAssistant) -> None:
     """Verify JSON and Markdown run exports include capabilities and next-run recommendations."""
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Export Tent",
-        data={
-            CONF_NAME: "Export Tent",
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_flower",
-            CONF_PHASE_DAY: 14,
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_CARBON_FILTER_INSTALLED: True,
-            CONF_CIRCULATION_FANS: [],
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    entry = make_growbox_entry(
+        name="Export Tent",
+        temp_sensors=("sensor.t1",),
+        humidity_sensors=("sensor.h1",),
+        genetics_type="photoperiod",
+        initial_phase="early_flower",
+        phase_day=14,
+        lights_on_time="06:00:00",
+        carbon_filter_installed=True,
+        circulation_fans=(),
+        operating_mode="autopilot",
     )
     state = StoredGrowboxState(
         active_phase=GrowthPhase.EARLY_FLOWER,
@@ -466,25 +425,19 @@ async def test_start_new_run_auto_export_preserves_previous_unmet_demand(
     hass.states.async_set("sensor.ar_t", "24.0")
     hass.states.async_set("sensor.ar_h", "55.0")
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+    entry = make_growbox_entry(
         entry_id="01KRAUTAUTOEXPORTADV0001",
         unique_id="auto_export_adv_1",
-        title="Auto Export Tent",
-        data={
-            CONF_NAME: "Auto Export Tent",
-            CONF_TEMP_SENSORS: ["sensor.ar_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.ar_h"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_flower",
-            CONF_PHASE_DAY: 30,
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_CARBON_FILTER_INSTALLED: True,
-            CONF_CIRCULATION_FANS: [],
-            CONF_OPERATING_MODE: "autopilot",
-        },
+        name="Auto Export Tent",
+        temp_sensors=("sensor.ar_t",),
+        humidity_sensors=("sensor.ar_h",),
+        genetics_type="photoperiod",
+        initial_phase="early_flower",
+        phase_day=30,
+        lights_on_time="06:00:00",
+        carbon_filter_installed=True,
+        circulation_fans=(),
+        operating_mode="autopilot",
         options={
             CONF_AUTO_EXPORT_ON_FINISH: True,
             CONF_AUTO_EXPORT_FORMAT: EXPORT_FORMAT_JSON,
@@ -541,16 +494,10 @@ async def test_diagnostics_redaction_export_filenames_and_trv_hvac_modes(
     hass.config.config_dir = str(tmp_path)
 
     # 1) Diagnostics redacts outdoor_weather_entity (location-identifying reference)
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Diag Tent",
-        data={
-            CONF_NAME: "Diag Tent",
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-        },
+    entry = make_growbox_entry(
+        name="Diag Tent",
+        temp_sensors=("sensor.t1",),
+        humidity_sensors=("sensor.h1",),
         options={
             CONF_OUTDOOR_WEATHER_ENTITY: "weather.s3cr3t_hometown",
         },
@@ -714,19 +661,13 @@ def test_setup_advisor_uis_circulation_and_auto_power_details(hass: HomeAssistan
         original_device_class=SensorDeviceClass.POWER,
     )
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="UIS Tent",
-        data={
-            CONF_NAME: "UIS Tent",
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-            CONF_GROW_LIGHT: "light.adv_growlight",
-            CONF_EXHAUST_FAN: "number.adv_exh_on_power_level",
-            CONF_CIRCULATION_FANS: ["number.adv_circ_on_power_level"],
-        },
+    entry = make_growbox_entry(
+        name="UIS Tent",
+        temp_sensors=("sensor.t1",),
+        humidity_sensors=("sensor.h1",),
+        grow_light="light.adv_growlight",
+        exhaust_fan="number.adv_exh_on_power_level",
+        circulation_fans=("number.adv_circ_on_power_level",),
     )
     entry.add_to_hass(hass)
 
@@ -764,16 +705,10 @@ def test_setup_advisor_two_axis_tiers_drying_phase_stages_and_72h_coupling(
     hass.states.async_set("light.onoff_bulb", "on", {"supported_color_modes": ["onoff"]})
 
     # 1) Monitoring-only tent (sensors only) -> STAGE_MONITORING
-    mon_entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Monitor Tent",
-        data={
-            CONF_NAME: "Monitor Tent",
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-        },
+    mon_entry = make_growbox_entry(
+        name="Monitor Tent",
+        temp_sensors=("sensor.t1",),
+        humidity_sensors=("sensor.h1",),
     )
     rep_mon = evaluate_setup_advisor(
         hass,
@@ -784,17 +719,11 @@ def test_setup_advisor_two_axis_tiers_drying_phase_stages_and_72h_coupling(
     assert rep_mon.setup_stage == STAGE_MONITORING
 
     # 2) Starter tent (on/off light only) -> STAGE_STARTER
-    starter_entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Starter Tent",
-        data={
-            CONF_NAME: "Starter Tent",
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-            CONF_GROW_LIGHT: "light.onoff_bulb",
-        },
+    starter_entry = make_growbox_entry(
+        name="Starter Tent",
+        temp_sensors=("sensor.t1",),
+        humidity_sensors=("sensor.h1",),
+        grow_light="light.onoff_bulb",
     )
     rep_starter = evaluate_setup_advisor(
         hass,
@@ -806,18 +735,12 @@ def test_setup_advisor_two_axis_tiers_drying_phase_stages_and_72h_coupling(
 
     # 3) Precision tent (0-100 PWM LED = T4, 10-step UIS exhaust = T3) after 72h with no
     #    heat/cooling bottlenecks -> STAGE_PRECISION, importance-sorted, unneeded rows room_ok
-    prec_entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Precision Tent",
-        data={
-            CONF_NAME: "Precision Tent",
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-            CONF_GROW_LIGHT: "number.pwm_led",
-            CONF_EXHAUST_FAN: "number.uis_exh",
-        },
+    prec_entry = make_growbox_entry(
+        name="Precision Tent",
+        temp_sensors=("sensor.t1",),
+        humidity_sensors=("sensor.h1",),
+        grow_light="number.pwm_led",
+        exhaust_fan="number.uis_exh",
     )
     rep_prec = evaluate_setup_advisor(
         hass,
@@ -860,18 +783,12 @@ def test_setup_advisor_two_axis_tiers_drying_phase_stages_and_72h_coupling(
     assert "Für deinen Raum nicht nötig ✓" in md
 
     # 4) Drying tent without light/irrigation -> not_needed at bottom, still STAGE_FULL
-    dry_entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Drying Tent",
-        data={
-            CONF_NAME: "Drying Tent",
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-            CONF_EXHAUST_FAN: "number.uis_exh",
-            CONF_DEHUMIDIFIER: "switch.dehum",
-        },
+    dry_entry = make_growbox_entry(
+        name="Drying Tent",
+        temp_sensors=("sensor.t1",),
+        humidity_sensors=("sensor.h1",),
+        exhaust_fan="number.uis_exh",
+        dehumidifier="switch.dehum",
         subentries_data=[
             {
                 "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
@@ -997,25 +914,19 @@ def test_r9_setup_advisor_cold_boot_drying_cooling_and_hardware_completeness(
         "fan.split_extract", "on", {"supported_features": int(FanEntityFeature.SET_SPEED)}
     )
 
-    entry_hw = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="HW\nTent",
-        data={
-            CONF_NAME: "HW\nTent",
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-            CONF_GROW_LIGHT: "number.uis_led_on_power_level",
-            CONF_EXHAUST_FAN: "fan.cold_boot_ec_fan",
-            CONF_CIRCULATION_FANS: [
-                "fan.none_feats",
-                "fan.bad_feats",
-                "number.nan_num",
-                "number.bad_num",
-                "input_boolean.circ_fallback",
-            ],
-        },
+    entry_hw = make_growbox_entry(
+        name="HW\nTent",
+        temp_sensors=("sensor.t1",),
+        humidity_sensors=("sensor.h1",),
+        grow_light="number.uis_led_on_power_level",
+        exhaust_fan="fan.cold_boot_ec_fan",
+        circulation_fans=(
+            "fan.none_feats",
+            "fan.bad_feats",
+            "number.nan_num",
+            "number.bad_num",
+            "input_boolean.circ_fallback",
+        ),
         subentries_data=[
             {
                 "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
@@ -1056,16 +967,10 @@ def test_r9_setup_advisor_cold_boot_drying_cooling_and_hardware_completeness(
     assert any(d.key == "power_kwh" for d in caps_hw["safety_sensors"].details)
 
     # Explicit CONF_PUMP_POWER_SENSOR also triggers power_kwh
-    entry_pump_explicit = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Pump Power Tent",
-        data={
-            CONF_NAME: "Pump Power Tent",
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-        },
+    entry_pump_explicit = make_growbox_entry(
+        name="Pump Power Tent",
+        temp_sensors=("sensor.t1",),
+        humidity_sensors=("sensor.h1",),
         subentries_data=[
             {
                 "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
@@ -1087,18 +992,12 @@ def test_r9_setup_advisor_cold_boot_drying_cooling_and_hardware_completeness(
     # R9-03: In DRYING with on/off grow light + high cooling demand, NEVER suggest dimmable light!
     hass.states.async_set("light.onoff_dry", "on", {"supported_color_modes": ["onoff"]})
     hass.states.async_set("fan.onoff_dry_exh", "on", {"supported_features": 0})
-    dry_hot_entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Hot Dry Tent",
-        data={
-            CONF_NAME: "Hot Dry Tent",
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-            CONF_GROW_LIGHT: "light.onoff_dry",
-            CONF_EXHAUST_FAN: "fan.onoff_dry_exh",
-        },
+    dry_hot_entry = make_growbox_entry(
+        name="Hot Dry Tent",
+        temp_sensors=("sensor.t1",),
+        humidity_sensors=("sensor.h1",),
+        grow_light="light.onoff_dry",
+        exhaust_fan="fan.onoff_dry_exh",
     )
     rep_dry_hot = evaluate_setup_advisor(
         hass,
@@ -1172,16 +1071,12 @@ def test_setup_advisor_detects_saturated_humidifier_and_cooling_capacity_bottlen
     hass.states.async_set("fan.ec_exh", "on", {"supported_features": 1, "percentage": 40})
     hass.states.async_set("humidifier.tent_hum", "on")
     hass.states.async_set("climate.tent_ac", "cool", {"hvac_modes": ["off", "cool"]})
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Equipped Tent",
-        data={
-            CONF_NAME: "Equipped Tent",
-            CONF_GROW_LIGHT: "light.dim_led",
-            CONF_EXHAUST_FAN: "fan.ec_exh",
-            CONF_HUMIDIFIER: "humidifier.tent_hum",
-            CONF_COOLER: "climate.tent_ac",
-        },
+    entry = make_growbox_entry(
+        name="Equipped Tent",
+        grow_light="light.dim_led",
+        exhaust_fan="fan.ec_exh",
+        humidifier="humidifier.tent_hum",
+        cooler="climate.tent_ac",
     )
 
     # 1) Configured humidifier saturated or in warm/dry conflict >= 10% -> bottleneck (not all_good)
@@ -1296,12 +1191,10 @@ async def test_cg12_outdoor_humidity_sensor_telemetry_advisor_and_redaction(
             }
         ),
     }
-    entry_single = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="KWL Tent",
-        data={CONF_NAME: "KWL Tent", CONF_GROW_LIGHT: "light.dim", CONF_EXHAUST_FAN: "fan.exh"},
+    entry_single = make_growbox_entry(
+        name="KWL Tent",
+        grow_light="light.dim",
+        exhaust_fan="fan.exh",
         options={CONF_OUTDOOR_WEATHER_ENTITY: "sensor.outdoor_t"},
         subentries_data=[kwl_sub],
     )
@@ -1317,12 +1210,8 @@ async def test_cg12_outdoor_humidity_sensor_telemetry_advisor_and_redaction(
     assert "Außenfeuchte-Sensor" in format_setup_advisor_markdown([rep_single], language="de")
 
     # Pairing outdoor_humidity_sensor clears the warning and redacts both entities in diagnostics
-    entry_paired = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="KWL Tent Paired",
-        data={CONF_NAME: "KWL Tent Paired"},
+    entry_paired = make_growbox_entry(
+        name="KWL Tent Paired",
         options={
             CONF_OUTDOOR_WEATHER_ENTITY: "sensor.outdoor_t",
             CONF_OUTDOOR_HUMIDITY_SENSOR: "sensor.outdoor_rh",
@@ -1349,19 +1238,13 @@ def test_idea25_setup_advisor_prioritizes_raising_user_limits_over_hardware_upgr
     hass.states.async_set("fan.circ", "on", {"percentage": 40, "supported_features": 1})
     hass.states.async_set("light.dim_led", "on", {"supported_color_modes": ["brightness"]})
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Limited Tent",
-        data={
-            CONF_NAME: "Limited Tent",
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-            CONF_EXHAUST_FAN: "fan.ec_exh",
-            CONF_CIRCULATION_FANS: ["fan.circ"],
-            CONF_GROW_LIGHT: "light.dim_led",
-        },
+    entry = make_growbox_entry(
+        name="Limited Tent",
+        temp_sensors=("sensor.t1",),
+        humidity_sensors=("sensor.h1",),
+        exhaust_fan="fan.ec_exh",
+        circulation_fans=("fan.circ",),
+        grow_light="light.dim_led",
     )
 
     # 1) Cooling & dehum bottlenecks while exhaust is user-capped -> recommend raising exhaust limit (P2)
@@ -1415,10 +1298,6 @@ def test_idea28_capacity_and_oversizing_setup_advisor_recommendations(
 ) -> None:
     """Verify Setup Advisor Stage 1 saturation & Stage 2 7-day oversizing recommendations (#28)."""
     from custom_components.kraut_control.advisors.setup import ADVISOR_STATUS_BOTTLENECK
-    from custom_components.kraut_control.const import (
-        CONF_DEHUMIDIFIER,
-        CONF_HEATER,
-    )
     from custom_components.kraut_control.engine import RoleLoadCounters
 
     hass.states.async_set("fan.ec_exh", "on", {"percentage": 60, "supported_features": 1})
@@ -1426,20 +1305,14 @@ def test_idea28_capacity_and_oversizing_setup_advisor_recommendations(
     hass.states.async_set("switch.dehum", "on")
     hass.states.async_set("switch.heater", "on")
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Capacity Tent",
-        data={
-            CONF_NAME: "Capacity Tent",
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-            CONF_EXHAUST_FAN: "fan.ec_exh",
-            CONF_GROW_LIGHT: "light.dim_led",
-            CONF_DEHUMIDIFIER: "switch.dehum",
-            CONF_HEATER: "switch.heater",
-        },
+    entry = make_growbox_entry(
+        name="Capacity Tent",
+        temp_sensors=("sensor.t1",),
+        humidity_sensors=("sensor.h1",),
+        exhaust_fan="fan.ec_exh",
+        grow_light="light.dim_led",
+        dehumidifier="switch.dehum",
+        heater="switch.heater",
     )
 
     # 1) Stage 1 saturation across dehumidifier, heater, exhaust, light_too_weak, light_thermally_limited
@@ -1526,22 +1399,14 @@ def test_idea28_capacity_and_oversizing_setup_advisor_recommendations(
 
 
 def test_setup_advisor_camera_unavailable_diagnostic_detail(hass: HomeAssistant) -> None:
-    """Setup Advisor reports unavailable single & multi cameras without altering control tiers (#24)."""
-    from custom_components.kraut_control.const import CONF_TENT_CAMERAS
-
+    """Setup Advisor reports unavailable single & multi cameras without altering control tiers."""
     # 1) Single camera unavailable
     hass.states.async_set("camera.offline_cam", "unavailable")
-    single_entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Cam Box",
-        data={
-            CONF_NAME: "Cam Box",
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-        },
-        options={CONF_TENT_CAMERA: "camera.offline_cam"},
+    single_entry = make_growbox_entry(
+        name="Cam Box",
+        temp_sensors=("sensor.t1",),
+        humidity_sensors=("sensor.h1",),
+        options={CONF_TENT_CAMERAS: [{"entity_id": "camera.offline_cam"}]},
     )
     caps_single = {c.key: c for c in build_capability_matrix(hass, single_entry)}
     assert caps_single["safety_sensors"].tier == TIER_PASSIVE
@@ -1551,18 +1416,11 @@ def test_setup_advisor_camera_unavailable_diagnostic_detail(hass: HomeAssistant)
     # 2) Multi-camera: 1 available, 1 unavailable
     hass.states.async_set("camera.top_cam", "idle")
     hass.states.async_set("image.side_cam", "unknown")
-    multi_entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Multi Cam Box",
-        data={
-            CONF_NAME: "Multi Cam Box",
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-        },
+    multi_entry = make_growbox_entry(
+        name="Multi Cam Box",
+        temp_sensors=("sensor.t1",),
+        humidity_sensors=("sensor.h1",),
         options={
-            CONF_TENT_CAMERA: "camera.top_cam",
             CONF_TENT_CAMERAS: [
                 {"entity_id": "camera.top_cam", "label": "Top"},
                 {"entity_id": "image.side_cam", "label": "Side"},

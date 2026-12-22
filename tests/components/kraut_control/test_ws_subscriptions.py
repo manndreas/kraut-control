@@ -8,14 +8,8 @@ from collections.abc import Callable
 from typing import Any
 
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
-    CONF_HUMIDITY_SENSORS,
-    CONF_INITIAL_PHASE,
-    CONF_OPERATING_MODE,
-    CONF_TEMP_SENSORS,
-    DOMAIN,
     EXPORT_DIR_NAME,
     SNAPSHOTS_SUBDIR_NAME,
 )
@@ -33,7 +27,7 @@ from custom_components.kraut_control.frontend.const import (
 )
 from custom_components.kraut_control.frontend.subscriptions import _subscribe_widget_payload
 
-from ._helpers import create_tent
+from ._helpers import create_tent, make_growbox_entry
 
 
 class _FakeWsConnection:
@@ -262,16 +256,12 @@ async def test_ws_subscription_unload_recreate_clears_pin_and_guards_flush_error
     """R10-02: Unload notifies clients, clears dead entry_id pin, and catches flush errors."""
     hass.states.async_set("sensor.re_t", "24.0")
     hass.states.async_set("sensor.re_h", "55.0")
-    entry1 = MockConfigEntry(
-        domain=DOMAIN,
-        title="Transient Tent",
-        data={
-            "name": "Transient Tent",
-            CONF_TEMP_SENSORS: ["sensor.re_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.re_h"],
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    entry1 = make_growbox_entry(
+        name="Transient Tent",
+        temp_sensors=("sensor.re_t",),
+        humidity_sensors=("sensor.re_h",),
+        initial_phase="early_veg",
+        operating_mode="autopilot",
     )
     entry1.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry1.entry_id)
@@ -305,16 +295,12 @@ async def test_ws_subscription_unload_recreate_clears_pin_and_guards_flush_error
     conn.messages.clear()
 
     # Recreate tent with same name (different entry_id) -> subscriber must resolve the new entry
-    entry2 = MockConfigEntry(
-        domain=DOMAIN,
-        title="Transient Tent",
-        data={
-            "name": "Transient Tent",
-            CONF_TEMP_SENSORS: ["sensor.re_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.re_h"],
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    entry2 = make_growbox_entry(
+        name="Transient Tent",
+        temp_sensors=("sensor.re_t",),
+        humidity_sensors=("sensor.re_h",),
+        initial_phase="early_veg",
+        operating_mode="autopilot",
     )
     entry2.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry2.entry_id)

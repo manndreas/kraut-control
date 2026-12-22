@@ -60,7 +60,6 @@ from custom_components.kraut_control.const import (
     CONF_CIRCULATION_FANS,
     CONF_COOLER,
     CONF_DEHUMIDIFIER,
-    CONF_DEHUMIDIFIER_POWER_SENSOR,
     CONF_DEVICE_BINDINGS,
     CONF_EXHAUST_FAN,
     CONF_EXHAUST_MODE_SELECT,
@@ -72,7 +71,6 @@ from custom_components.kraut_control.const import (
     CONF_GROW_LIGHT_POWER_SWITCH,
     CONF_HEATER,
     CONF_HUMIDIFIER,
-    CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_HUMIDITY_SENSORS,
     CONF_INITIAL_PHASE,
     CONF_LIGHTS_ON_TIME,
@@ -102,7 +100,7 @@ from custom_components.kraut_control.frontend.widgets.actuators import (
 from custom_components.kraut_control.models import KrautControlConfigEntry
 from custom_components.kraut_control.repairs.flows import _can_unbind_entity
 
-from ._helpers import register_recording_services
+from ._helpers import make_growbox_entry, register_recording_services
 
 
 async def test_switched_power_adapter_for_fans_and_legacy_alias(hass: HomeAssistant) -> None:
@@ -433,23 +431,29 @@ async def test_same_device_auto_grouping_duplicate_guard_and_multi_port_power(
     # Duplicate-control guard: exhaust mode select + light power switch accidentally in circ list
     # AND light power switch also accidentally configured as heater -> suppressed globally!
     data = {
-        CONF_GROW_LIGHT: "light.main_led",
-        CONF_GROW_LIGHT_POWER_SWITCH: "switch.main_led_relay",
-        CONF_EXHAUST_FAN: "number.exh_speed",
-        CONF_EXHAUST_MODE_SELECT: "select.exh_mode",
-        "heater": "switch.main_led_relay",
-        CONF_CIRCULATION_FANS: [
-            "number.clip_port1_on_power_level",
-            "select.clip_port1_mode",
-            "number.clip_port2_on_power_level",
-            "select.clip_port2_mode",
-            "fan.esp_clip3",
-            "switch.esp_clip3_power",
-            "switch.strip_port1_outlet",
-            "switch.strip_port2_outlet",
-            "select.exh_mode",
-            "switch.main_led_relay",
-        ],
+        CONF_DEVICE_BINDINGS: [
+            {
+                "role": "grow_light",
+                "control": "light.main_led",
+                "power_switch": "switch.main_led_relay",
+            },
+            {
+                "role": "exhaust_fan",
+                "control": "number.exh_speed",
+                "mode_select": "select.exh_mode",
+            },
+            {"role": "heater", "control": "switch.main_led_relay"},
+            {"role": "circulation_fan", "control": "number.clip_port1_on_power_level"},
+            {"role": "circulation_fan", "control": "select.clip_port1_mode"},
+            {"role": "circulation_fan", "control": "number.clip_port2_on_power_level"},
+            {"role": "circulation_fan", "control": "select.clip_port2_mode"},
+            {"role": "circulation_fan", "control": "fan.esp_clip3"},
+            {"role": "circulation_fan", "control": "switch.esp_clip3_power"},
+            {"role": "circulation_fan", "control": "switch.strip_port1_outlet"},
+            {"role": "circulation_fan", "control": "switch.strip_port2_outlet"},
+            {"role": "circulation_fan", "control": "select.exh_mode"},
+            {"role": "circulation_fan", "control": "switch.main_led_relay"},
+        ]
     }
     resolution = resolve_tent_bindings(hass, data=data, options={})
     assert resolution.ambiguous_groups == ()
@@ -495,7 +499,11 @@ async def test_same_device_auto_grouping_duplicate_guard_and_multi_port_power(
         CONF_NAME: "Ambig Tent",
         CONF_TEMP_SENSORS: ["sensor.t"],
         CONF_HUMIDITY_SENSORS: ["sensor.h"],
-        CONF_CIRCULATION_FANS: ["fan.box_alpha", "fan.box_beta", "switch.box_master"],
+        CONF_DEVICE_BINDINGS: [
+            {"role": "circulation_fan", "control": "fan.box_alpha"},
+            {"role": "circulation_fan", "control": "fan.box_beta"},
+            {"role": "circulation_fan", "control": "switch.box_master"},
+        ],
     }
     ambig_res = resolve_tent_bindings(hass, data=ambig_data, options={})
     assert len(ambig_res.ambiguous_groups) == 1
@@ -503,7 +511,12 @@ async def test_same_device_auto_grouping_duplicate_guard_and_multi_port_power(
     assert len(ambig_res.bindings) == 3
 
     # Setup Advisor immediately flags ambiguous_device_binding without waiting for 72h warmup
-    ambig_entry = MockConfigEntry(domain=DOMAIN, title="Ambig Tent", data=ambig_data)
+    ambig_entry = make_growbox_entry(
+        name="Ambig Tent",
+        temp_sensors=("sensor.t",),
+        humidity_sensors=("sensor.h",),
+        circulation_fans=("fan.box_alpha", "fan.box_beta", "switch.box_master"),
+    )
     ambig_entry.add_to_hass(hass)
     report = evaluate_setup_advisor(
         hass,
@@ -552,10 +565,10 @@ async def test_same_device_auto_grouping_duplicate_guard_and_multi_port_power(
     two_sw_res = resolve_tent_bindings(
         hass,
         data={
-            CONF_CIRCULATION_FANS: [
-                "fan.duo_clip",
-                "switch.duo_clip_power",
-                "switch.duo_clip_relay",
+            CONF_DEVICE_BINDINGS: [
+                {"role": "circulation_fan", "control": "fan.duo_clip"},
+                {"role": "circulation_fan", "control": "switch.duo_clip_power"},
+                {"role": "circulation_fan", "control": "switch.duo_clip_relay"},
             ]
         },
         options={},
@@ -630,7 +643,12 @@ async def test_same_device_auto_grouping_duplicate_guard_and_multi_port_power(
     )
     single_res = resolve_tent_bindings(
         hass,
-        data={CONF_CIRCULATION_FANS: ["fan.single_fan_a", "select.unrelated_mode_sel"]},
+        data={
+            CONF_DEVICE_BINDINGS: [
+                {"role": "circulation_fan", "control": "fan.single_fan_a"},
+                {"role": "circulation_fan", "control": "select.unrelated_mode_sel"},
+            ]
+        },
         options={},
         subentries=(bad_bind_sub, bad_irr_sub),
     )
@@ -663,7 +681,13 @@ async def test_same_device_auto_grouping_duplicate_guard_and_multi_port_power(
     )
     tf_res = resolve_tent_bindings(
         hass,
-        data={CONF_CIRCULATION_FANS: ["fan.tf_one", "fan.tf_two", "select.tf_shared_mode"]},
+        data={
+            CONF_DEVICE_BINDINGS: [
+                {"role": "circulation_fan", "control": "fan.tf_one"},
+                {"role": "circulation_fan", "control": "fan.tf_two"},
+                {"role": "circulation_fan", "control": "select.tf_shared_mode"},
+            ]
+        },
         options={},
     )
     assert len(tf_res.ambiguous_groups) == 1
@@ -698,20 +722,9 @@ async def test_device_binding_subentry_flow_no_extra_device_and_widget_integrati
     hass.states.async_set("sensor.circ_left_watts", "12.4", {"unit_of_measurement": "W"})
 
     # 1) Tent without actuators aborts with no_actuators_configured
-    empty_tent = MockConfigEntry(
-        domain=DOMAIN,
-        title="Monitor Only",
-        data={
-            CONF_NAME: "Monitor Only",
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_PHASE_DAY: 1,
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_CIRCULATION_FANS: [],
-            CONF_OPERATING_MODE: "advisor",
-        },
+    empty_tent = make_growbox_entry(
+        name="Monitor Only",
+        operating_mode="advisor",
     )
     empty_tent.add_to_hass(hass)
     assert await hass.config_entries.async_setup(empty_tent.entry_id)
@@ -724,20 +737,10 @@ async def test_device_binding_subentry_flow_no_extra_device_and_widget_integrati
     assert empty_init["reason"] == "no_actuators_configured"
 
     # 2) Tent with a circulation fan + binary switch fan
-    raw_tent = MockConfigEntry(
-        domain=DOMAIN,
-        title="Wired Tent",
-        data={
-            CONF_NAME: "Wired Tent",
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_PHASE_DAY: 1,
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_CIRCULATION_FANS: ["fan.circ_left", "switch.plain_plug"],
-            CONF_OPERATING_MODE: "advisor",
-        },
+    raw_tent = make_growbox_entry(
+        name="Wired Tent",
+        circulation_fans=("fan.circ_left", "switch.plain_plug"),
+        operating_mode="advisor",
     )
     raw_tent.add_to_hass(hass)
     assert await hass.config_entries.async_setup(raw_tent.entry_id)
@@ -890,14 +893,11 @@ async def test_device_binding_subentry_flow_no_extra_device_and_widget_integrati
     await hass.async_block_till_done()
 
     # collect_bindable_control_entities covers grow_light, exhaust, and irrigation zones
-    rich_entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Rich Entry",
-        data={
-            CONF_GROW_LIGHT: "light.main",
-            CONF_EXHAUST_FAN: "fan.exh",
-            CONF_CIRCULATION_FANS: ["fan.circ_1"],
-        },
+    rich_entry = make_growbox_entry(
+        name="Rich Entry",
+        grow_light="light.main",
+        exhaust_fan="fan.exh",
+        circulation_fans=("fan.circ_1",),
         subentries_data=[
             {
                 "subentry_id": "01KRAUTRICHIRR0000000000",
@@ -1085,41 +1085,26 @@ def test_canonical_stored_device_bindings_api_and_fallbacks() -> None:
     ]
     assert normalize_stored_device_bindings(None) == []
 
-    # 3) Empty canonical list never falls back to legacy flat keys; absent key falls back cleanly
+    # 3) Absent or empty CONF_DEVICE_BINDINGS returns () (no legacy flat-key fallback)
     assert (
         iter_stored_device_bindings({CONF_DEVICE_BINDINGS: [], CONF_GROW_LIGHT: "light.stale"})
         == ()
     )
-    legacy_data = {
-        CONF_GROW_LIGHT: "light.legacy",
-        CONF_GROW_LIGHT_MODE_SELECT: "select.legacy_mode",
-        CONF_GROW_LIGHT_POWER_SWITCH: "switch.legacy_plug",
-        CONF_EXHAUST_FAN: "fan.legacy_exh",
-        CONF_EXHAUST_MODE_SELECT: "select.legacy_exh_mode",
-        CONF_EXHAUST_POWER_SWITCH: "switch.legacy_exh_plug",
-        CONF_EXHAUST_POWER_SENSOR: "sensor.legacy_exh_w",
-        CONF_CIRCULATION_FANS: ["fan.c1", " ", "fan.c1", "fan.c2"],
-        CONF_HUMIDIFIER: "humidifier.leg",
-        CONF_DEHUMIDIFIER: "switch.leg_dehum",
-        CONF_HEATER: "switch.leg_heat",
-        CONF_COOLER: "climate.leg_cool",
-    }
-    legacy_normalized = normalize_stored_device_bindings(None, legacy_data=legacy_data)
-    assert len(legacy_normalized) == 8
-    assert get_role_control(legacy_data, ActuatorRole.GROW_LIGHT) == "light.legacy"
-    assert get_role_controls(legacy_data, ActuatorRole.CIRCULATION_FAN) == ("fan.c1", "fan.c2")
-    assert len(get_role_bindings(legacy_data, ActuatorRole.CIRCULATION_FAN)) == 2
-    assert has_role_binding(legacy_data, ActuatorRole.COOLER) is True
+    assert iter_stored_device_bindings({CONF_GROW_LIGHT: "light.stale"}) == ()
     assert has_role_binding({CONF_DEVICE_BINDINGS: []}, ActuatorRole.COOLER) is False
     assert get_role_control({CONF_DEVICE_BINDINGS: []}, ActuatorRole.GROW_LIGHT) is None
 
-    # 4) Power sensor resolution checks binding first, then role option fallback
     canonical_data = {CONF_DEVICE_BINDINGS: normalized}
-    options = {
-        CONF_POWER_SENSOR: "sensor.opt_light_w",
-        CONF_HUMIDIFIER_POWER_SENSOR: "sensor.opt_hum_w",
-        CONF_DEHUMIDIFIER_POWER_SENSOR: "sensor.opt_dehum_w",
-    }
+    assert get_role_control(canonical_data, ActuatorRole.GROW_LIGHT) == "light.first"
+    assert get_role_controls(canonical_data, ActuatorRole.CIRCULATION_FAN) == (
+        "fan.clip_1",
+        "fan.clip_2",
+    )
+    assert len(get_role_bindings(canonical_data, ActuatorRole.CIRCULATION_FAN)) == 2
+    assert has_role_binding(canonical_data, ActuatorRole.COOLER) is True
+
+    # 4) Power sensor resolution checks binding first, then grow_light option fallback
+    options = {CONF_POWER_SENSOR: "sensor.opt_light_w"}
     assert (
         get_role_power_sensor(canonical_data, ActuatorRole.EXHAUST_FAN, options) == "sensor.exh_w"
     )
@@ -1128,14 +1113,8 @@ def test_canonical_stored_device_bindings_api_and_fallbacks() -> None:
         get_role_power_sensor(canonical_data, ActuatorRole.GROW_LIGHT, options)
         == "sensor.opt_light_w"
     )
-    assert (
-        get_role_power_sensor(canonical_data, ActuatorRole.HUMIDIFIER, options)
-        == "sensor.opt_hum_w"
-    )
-    assert (
-        get_role_power_sensor(canonical_data, ActuatorRole.DEHUMIDIFIER, options)
-        == "sensor.opt_dehum_w"
-    )
+    assert get_role_power_sensor(canonical_data, ActuatorRole.HUMIDIFIER, options) is None
+    assert get_role_power_sensor(canonical_data, ActuatorRole.DEHUMIDIFIER, options) is None
     assert get_role_power_sensor(canonical_data, ActuatorRole.COOLER, options) is None
     assert get_role_power_sensor(canonical_data, ActuatorRole.HUMIDIFIER) is None
 
@@ -1201,13 +1180,9 @@ def test_canonical_stored_device_bindings_api_and_fallbacks() -> None:
     assert exh_projected[CONF_EXHAUST_POWER_SWITCH] == "switch.new_exh_plug"
 
     # 6) Referenced-entity collectors work directly on canonical-only device_bindings entries
-    canonical_entry = MockConfigEntry(
-        domain=DOMAIN,
-        data={
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-            CONF_DEVICE_BINDINGS: normalized,
-        },
+    canonical_entry = make_growbox_entry(
+        name="Canonical Entry",
+        device_bindings=normalized,
     )
     assert collect_referenced_actuator_entities(canonical_entry) == {
         "light.first",
@@ -1409,7 +1384,10 @@ async def test_resolve_tent_bindings_and_repair_flows_on_canonical_v9_bindings(
     assert by_ctrl["fan.circ_explicit"].power_sensor == "sensor.circ_w"
     assert by_ctrl["fan.circ_plain"].name == "Right Clip"
 
-    entry = MockConfigEntry(domain=DOMAIN, data=canonical_data)
+    entry = make_growbox_entry(
+        name="Canonical Repair Entry",
+        extra_data=canonical_data,
+    )
     assert _resolve_allowed_domains(entry, "light.main") == ["light", "switch", "number", "select"]
     assert _resolve_allowed_domains(entry, "select.led_mode") == ["select"]
     assert _resolve_allowed_domains(entry, "switch.led_plug") == ["switch"]
@@ -1436,3 +1414,525 @@ async def test_resolve_tent_bindings_and_repair_flows_on_canonical_v9_bindings(
     assert _remove_entity_in_mapping(mut_data, "fan.circ_plain") is True
     assert mut_data[CONF_DEVICE_BINDINGS] == []
     assert _remove_entity_in_mapping(mut_data, "sensor.nonexistent") is False
+
+
+async def test_config_flow_and_reconfigure_actuator_uniqueness(
+    hass: HomeAssistant,
+) -> None:
+    """ConfigFlow Step 2 & Step 3 reject duplicate actuators within the wizard and on reconfigure."""
+    from custom_components.kraut_control.const import (
+        CONF_IRRIGATION_ACTUATOR,
+        CONF_ROOM_DEHUMIDIFIER,
+        CONF_ROOM_HUMIDITY_SENSORS,
+        CONF_ROOM_NAME,
+        CONF_ROOM_TEMP_SENSORS,
+        CONF_ZONE_NAME,
+        SUBENTRY_TYPE_IRRIGATION_ZONE,
+        SUBENTRY_TYPE_LUNG_ROOM,
+    )
+
+    # 1) Fresh 3-step ConfigFlow rejects duplicates in Step 2 (top-level & collapsible sections)
+    step1 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    fid = str(step1["flow_id"])
+    step2 = await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_NAME: "Unique Tent",
+            CONF_TEMP_SENSORS: ["sensor.u_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.u_h"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 1,
+        },
+    )
+    assert step2.get("step_id") == "actuators"
+
+    # Same entity as grow_light and exhaust_fan
+    dup_exh = await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_GROW_LIGHT: "switch.shared_plug",
+            CONF_EXHAUST_FAN: "switch.shared_plug",
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+        },
+    )
+    assert dup_exh.get("step_id") == "actuators"
+    assert dup_exh.get("errors") == {CONF_EXHAUST_FAN: "actuator_already_assigned"}
+
+    # Exhaust fan repeated inside circulation_fans
+    dup_circ = await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_GROW_LIGHT: "light.u_led",
+            CONF_EXHAUST_FAN: "fan.u_exh",
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: ["fan.u_exh"],
+        },
+    )
+    assert dup_circ.get("step_id") == "actuators"
+    assert dup_circ.get("errors") == {CONF_CIRCULATION_FANS: "actuator_already_assigned"}
+
+    # Collapsible-section aux collision maps cleanly to "base"
+    dup_aux = await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_GROW_LIGHT: "number.u_led_lvl",
+            CONF_EXHAUST_FAN: "number.u_exh_lvl",
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+            SECTION_ADVANCED_LIGHT: {CONF_GROW_LIGHT_POWER_SWITCH: "switch.u_shared_relay"},
+            SECTION_ADVANCED_EXHAUST: {CONF_EXHAUST_POWER_SWITCH: "switch.u_shared_relay"},
+        },
+    )
+    assert dup_aux.get("step_id") == "actuators"
+    assert dup_aux.get("errors") == {"base": "actuator_already_assigned"}
+
+    # Valid Step 2 advances to Step 3
+    step3 = await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_GROW_LIGHT: "number.u_led_lvl",
+            CONF_EXHAUST_FAN: "number.u_exh_lvl",
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: ["fan.u_circ"],
+            SECTION_ADVANCED_LIGHT: {CONF_GROW_LIGHT_POWER_SWITCH: "switch.u_led_relay"},
+        },
+    )
+    assert step3.get("step_id") == "climate"
+
+    # Step 3 rejects collision with Step 2 (aux switch or control) and non-climate heater==cooler
+    dup_step3_cross = await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_HUMIDIFIER: "switch.u_led_relay",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+    )
+    assert dup_step3_cross.get("step_id") == "climate"
+    assert dup_step3_cross.get("errors") == {CONF_HUMIDIFIER: "actuator_already_assigned"}
+
+    dup_step3_switch_pair = await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_HEATER: "switch.u_plug",
+            CONF_COOLER: "switch.u_plug",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+    )
+    assert dup_step3_switch_pair.get("step_id") == "climate"
+    assert dup_step3_switch_pair.get("errors") == {CONF_COOLER: "actuator_already_assigned"}
+
+    # Reversible split-AC climate.* serving both heater & cooler is allowed
+    done = await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_HEATER: "climate.u_split_ac",
+            CONF_COOLER: "climate.u_split_ac",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+    )
+    assert done.get("type") is FlowResultType.CREATE_ENTRY
+
+    # 2) Reconfigure rejects collisions against existing subentries (Lung Room, Irrigation, Wiring)
+    reconf_entry = make_growbox_entry(
+        name="Reconf Tent",
+        temp_sensors=("sensor.r_t",),
+        humidity_sensors=("sensor.r_h",),
+        grow_light="number.r_led",
+        exhaust_fan="number.r_exh",
+        subentries_data=[
+            {
+                "subentry_id": "sub_lr",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Reconf Room",
+                "unique_id": "lung_room:reconf_room",
+                "data": MappingProxyType(
+                    {
+                        CONF_ROOM_NAME: "Reconf Room",
+                        CONF_ROOM_TEMP_SENSORS: ["sensor.r_rt"],
+                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.r_rh"],
+                        CONF_ROOM_DEHUMIDIFIER: "switch.r_room_dehum",
+                    }
+                ),
+            },
+            {
+                "subentry_id": "sub_irr",
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Bed 1",
+                "unique_id": "irrigation_zone:bed_1",
+                "data": MappingProxyType(
+                    {
+                        CONF_ZONE_NAME: "Bed 1",
+                        CONF_IRRIGATION_ACTUATOR: "switch.r_pump",
+                    }
+                ),
+            },
+            {
+                "subentry_id": "sub_bind",
+                "subentry_type": SUBENTRY_TYPE_DEVICE_BINDING,
+                "title": "Exhaust Wiring",
+                "unique_id": "device_binding:number_r_exh",
+                "data": MappingProxyType(
+                    {
+                        CONF_BINDING_CONTROL_ENTITY: "number.r_exh",
+                        CONF_BINDING_MODE_SELECT: "select.r_exh_mode",
+                        CONF_BINDING_POWER_SWITCH: "switch.r_exh_plug",
+                    }
+                ),
+            },
+        ],
+    )
+    reconf_entry.add_to_hass(hass)
+
+    rc = await reconf_entry.start_reconfigure_flow(hass)
+    rc_fid = str(rc["flow_id"])
+    rc_s2 = await hass.config_entries.flow.async_configure(
+        rc_fid,
+        {
+            CONF_NAME: "Reconf Tent",
+            CONF_TEMP_SENSORS: ["sensor.r_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.r_h"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 1,
+        },
+    )
+    assert rc_s2.get("step_id") == "actuators"
+
+    # Step 2 rejects collision with existing irrigation pump and another actuator's wiring switch
+    rc_dup_irr = await hass.config_entries.flow.async_configure(
+        rc_fid,
+        {
+            CONF_GROW_LIGHT: "switch.r_pump",
+            CONF_EXHAUST_FAN: "number.r_exh",
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+        },
+    )
+    assert rc_dup_irr.get("errors") == {CONF_GROW_LIGHT: "actuator_already_assigned"}
+
+    rc_dup_wiring = await hass.config_entries.flow.async_configure(
+        rc_fid,
+        {
+            CONF_GROW_LIGHT: "number.r_led",
+            CONF_EXHAUST_FAN: "number.r_exh",
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+            SECTION_ADVANCED_LIGHT: {CONF_GROW_LIGHT_POWER_SWITCH: "switch.r_exh_plug"},
+        },
+    )
+    assert rc_dup_wiring.get("errors") == {"base": "actuator_already_assigned"}
+
+    # Mirroring the same control's own Device Wiring mode_select/power_switch is allowed
+    rc_s3 = await hass.config_entries.flow.async_configure(
+        rc_fid,
+        {
+            CONF_GROW_LIGHT: "number.r_led",
+            CONF_EXHAUST_FAN: "number.r_exh",
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+            SECTION_ADVANCED_EXHAUST: {
+                CONF_EXHAUST_MODE_SELECT: "select.r_exh_mode",
+                CONF_EXHAUST_POWER_SWITCH: "switch.r_exh_plug",
+            },
+        },
+    )
+    assert rc_s3.get("step_id") == "climate"
+
+    # Step 3 rejects collision with existing Lung Room dehumidifier
+    rc_dup_lr = await hass.config_entries.flow.async_configure(
+        rc_fid,
+        {
+            CONF_DEHUMIDIFIER: "switch.r_room_dehum",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+    )
+    assert rc_dup_lr.get("errors") == {CONF_DEHUMIDIFIER: "actuator_already_assigned"}
+
+
+async def test_subentry_and_repair_actuator_uniqueness_guards(
+    hass: HomeAssistant,
+) -> None:
+    """Lung Room, Irrigation, Device Wiring, and Repair rebind enforce actuator uniqueness."""
+    from custom_components.kraut_control.bindings import (
+        check_rebind_actuator_uniqueness,
+        collect_entry_actuator_slots,
+    )
+    from custom_components.kraut_control.const import (
+        CONF_IRRIGATION_ACTUATOR,
+        CONF_IRRIGATION_MODE,
+        CONF_ROOM_CLIMATE,
+        CONF_ROOM_DEHUMIDIFIER,
+        CONF_ROOM_EXTRACT_FAN,
+        CONF_ROOM_HUMIDIFIER,
+        CONF_ROOM_HUMIDITY_SENSORS,
+        CONF_ROOM_NAME,
+        CONF_ROOM_TEMP_SENSORS,
+        CONF_ROOM_VENTILATION_ENTITY,
+        CONF_SHARED_LUNG_ROOM_SOURCE,
+        CONF_SUBSTRATE_TYPE,
+        CONF_ZONE_NAME,
+        IRRIGATION_MODE_INTERVAL,
+        SECTION_LUNG_ROOM_APPLIANCES,
+        SECTION_LUNG_ROOM_VENTILATION,
+        SUBENTRY_TYPE_IRRIGATION_ZONE,
+        SUBENTRY_TYPE_LUNG_ROOM,
+    )
+    from custom_components.kraut_control.repairs.flows import RebindMissingEntityRepairFlow
+    from custom_components.kraut_control.repairs.issues import CONF_REPLACEMENT_ENTITY
+
+    entry_a = make_growbox_entry(
+        name="Tent Alpha",
+        temp_sensors=("sensor.a_t",),
+        humidity_sensors=("sensor.a_h",),
+        grow_light="number.a_led",
+        grow_light_power_switch="switch.a_led_plug",
+        exhaust_fan="fan.a_exh",
+        humidifier="switch.a_hum",
+        heater="climate.a_split",
+        cooler="climate.a_split",
+        subentries_data=[
+            {
+                "subentry_id": "sub_a_bind",
+                "subentry_type": SUBENTRY_TYPE_DEVICE_BINDING,
+                "title": "Exhaust Wiring",
+                "unique_id": "device_binding:fan_a_exh",
+                "data": MappingProxyType(
+                    {
+                        CONF_BINDING_CONTROL_ENTITY: "fan.a_exh",
+                        CONF_BINDING_MODE_SELECT: "select.a_exh_mode",
+                        CONF_BINDING_POWER_SWITCH: "switch.a_exh_plug",
+                    }
+                ),
+            },
+        ],
+    )
+    entry_b = make_growbox_entry(
+        name="Tent Beta",
+        temp_sensors=("sensor.b_t",),
+        humidity_sensors=("sensor.b_h",),
+        grow_light="switch.b_led",
+        subentries_data=[
+            {
+                "subentry_id": "sub_b_irr",
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Beta Bed",
+                "unique_id": "irrigation_zone:beta_bed",
+                "data": MappingProxyType(
+                    {
+                        CONF_ZONE_NAME: "Beta Bed",
+                        CONF_IRRIGATION_ACTUATOR: "switch.b_pump",
+                        CONF_SUBSTRATE_TYPE: "standard_soil",
+                        CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+                    }
+                ),
+            },
+        ],
+    )
+    entry_a.add_to_hass(hass)
+    entry_b.add_to_hass(hass)
+
+    # 1) LungRoomSubentryFlow: rejects tent collisions & internal duplicates, allows split-AC combo
+    lr_init = await hass.config_entries.subentries.async_init(
+        (entry_a.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    lr_fid = str(lr_init["flow_id"])
+
+    lr_dup_tent = await hass.config_entries.subentries.async_configure(
+        lr_fid,
+        {
+            CONF_ROOM_NAME: "Grow Room",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.lr_t"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.lr_h"],
+            SECTION_LUNG_ROOM_APPLIANCES: {CONF_ROOM_DEHUMIDIFIER: "switch.a_hum"},
+        },
+    )
+    assert lr_dup_tent.get("errors") == {"base": "actuator_already_assigned"}
+
+    lr_dup_internal = await hass.config_entries.subentries.async_configure(
+        lr_fid,
+        {
+            CONF_ROOM_NAME: "Grow Room",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.lr_t"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.lr_h"],
+            SECTION_LUNG_ROOM_APPLIANCES: {
+                CONF_ROOM_DEHUMIDIFIER: "humidifier.lr_dup",
+                CONF_ROOM_HUMIDIFIER: "humidifier.lr_dup",
+            },
+        },
+    )
+    assert lr_dup_internal.get("errors") == {"base": "actuator_already_assigned"}
+
+    lr_dup_vent = await hass.config_entries.subentries.async_configure(
+        lr_fid,
+        {
+            CONF_ROOM_NAME: "Grow Room",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.lr_t"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.lr_h"],
+            SECTION_LUNG_ROOM_VENTILATION: {
+                CONF_ROOM_VENTILATION_ENTITY: "fan.lr_dup_v",
+                CONF_ROOM_EXTRACT_FAN: "fan.lr_dup_v",
+            },
+        },
+    )
+    assert lr_dup_vent.get("errors") == {"base": "actuator_already_assigned"}
+
+    # Intentional dual-use split-AC (room_climate == room_dehumidifier) succeeds
+    lr_ok = await hass.config_entries.subentries.async_configure(
+        lr_fid,
+        {
+            CONF_ROOM_NAME: "Grow Room",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.lr_t"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.lr_h"],
+            SECTION_LUNG_ROOM_APPLIANCES: {
+                CONF_ROOM_CLIMATE: "climate.lr_split",
+                CONF_ROOM_DEHUMIDIFIER: "climate.lr_split",
+                CONF_ROOM_HUMIDIFIER: "switch.lr_hum",
+            },
+        },
+    )
+    assert lr_ok.get("type") is FlowResultType.CREATE_ENTRY
+
+    # Sibling growbox sharing the same Lung Room is allowed
+    lr_sub_id = next(
+        s.subentry_id
+        for s in entry_a.subentries.values()
+        if s.subentry_type == SUBENTRY_TYPE_LUNG_ROOM
+    )
+    lr_share = await hass.config_entries.subentries.async_init(
+        (entry_b.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    lr_share_done = await hass.config_entries.subentries.async_configure(
+        str(lr_share["flow_id"]),
+        {CONF_SHARED_LUNG_ROOM_SOURCE: f"{entry_a.entry_id}:{lr_sub_id}"},
+    )
+    assert lr_share_done.get("type") is FlowResultType.CREATE_ENTRY
+
+    # 2) IrrigationZoneSubentryFlow rejects collisions with tent, wiring aux, lung room, & sibling
+    irr_init = await hass.config_entries.subentries.async_init(
+        (entry_a.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    irr_fid = str(irr_init["flow_id"])
+    for colliding_actuator in (
+        "switch.a_hum",  # tent actuator
+        "switch.a_led_plug",  # tent power_switch
+        "switch.a_exh_plug",  # device_binding aux power_switch
+        "switch.lr_hum",  # lung room actuator
+        "switch.b_pump",  # sibling irrigation zone
+    ):
+        irr_err = await hass.config_entries.subentries.async_configure(
+            irr_fid,
+            {
+                CONF_ZONE_NAME: "Alpha Bed",
+                CONF_IRRIGATION_ACTUATOR: colliding_actuator,
+                CONF_SUBSTRATE_TYPE: "standard_soil",
+                CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+            },
+        )
+        assert irr_err.get("errors") == {CONF_IRRIGATION_ACTUATOR: "actuator_already_assigned"}, (
+            f"Expected collision for {colliding_actuator}"
+        )
+
+    irr_ok = await hass.config_entries.subentries.async_configure(
+        irr_fid,
+        {
+            CONF_ZONE_NAME: "Alpha Bed",
+            CONF_IRRIGATION_ACTUATOR: "switch.a_pump",
+            CONF_SUBSTRATE_TYPE: "standard_soil",
+            CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+        },
+    )
+    assert irr_ok.get("type") is FlowResultType.CREATE_ENTRY
+
+    # 3) DeviceBindingSubentryFlow rejects aux collisions (self-pair, tent, wiring, irrigation)
+    db_err_other_aux = _validate_device_binding(
+        entry_a,
+        hass=hass,
+        control="number.a_led",
+        mode_select="select.a_exh_mode",
+        power_switch="switch.a_exh_plug",
+        power_sensor="",
+    )
+    assert db_err_other_aux == {
+        CONF_BINDING_MODE_SELECT: "actuator_already_assigned",
+        CONF_BINDING_POWER_SWITCH: "actuator_already_assigned",
+    }
+
+    db_err_pair = _validate_device_binding(
+        entry_a,
+        hass=hass,
+        control="number.a_led",
+        mode_select="switch.same_aux",
+        power_switch="switch.same_aux",
+        power_sensor="",
+    )
+    assert db_err_pair == {CONF_BINDING_POWER_SWITCH: "actuator_already_assigned"}
+
+    db_err_sibling_irr = _validate_device_binding(
+        entry_a,
+        hass=hass,
+        control="number.a_led",
+        mode_select="",
+        power_switch="switch.b_pump",
+        power_sensor="",
+    )
+    assert db_err_sibling_irr == {CONF_BINDING_POWER_SWITCH: "actuator_already_assigned"}
+
+    # Mirroring number.a_led's own tent power_switch is allowed (including when hass=None)
+    assert (
+        _validate_device_binding(
+            entry_a,
+            hass=None,
+            control="number.a_led",
+            mode_select="",
+            power_switch="switch.a_led_plug",
+            power_sensor="",
+        )
+        == {}
+    )
+
+    # 4) RebindMissingEntityRepairFlow & check_rebind_actuator_uniqueness guards
+    assert check_rebind_actuator_uniqueness(hass, entry_a, old_entity_id="", new_entity_id="a.b")
+    assert check_rebind_actuator_uniqueness(
+        hass, entry_a, old_entity_id="sensor.a_t", new_entity_id="sensor.other"
+    )
+    # Rebinding an irrigation pump checks sibling entries' tent actuators too
+    assert (
+        check_rebind_actuator_uniqueness(
+            hass, entry_a, old_entity_id="switch.a_pump", new_entity_id="switch.b_led"
+        )
+        is False
+    )
+    # Rebinding dual-role climate.* split-AC onto a free climate.* entity succeeds
+    assert (
+        check_rebind_actuator_uniqueness(
+            hass, entry_a, old_entity_id="climate.a_split", new_entity_id="climate.a_split_new"
+        )
+        is True
+    )
+    # Slot collection includes tent power_switch and device_binding subentry aux slots
+    slot_eids = {s.entity_id for s in collect_entry_actuator_slots(entry_a)}
+    assert {"switch.a_led_plug", "select.a_exh_mode", "switch.a_exh_plug"} <= slot_eids
+
+    rebind_flow = RebindMissingEntityRepairFlow(
+        {"entry_id": entry_a.entry_id, "missing_entity_id": "switch.a_hum"}
+    )
+    rebind_flow.hass = hass
+    rebind_dup = await rebind_flow.async_step_init({CONF_REPLACEMENT_ENTITY: "switch.b_pump"})
+    assert rebind_dup.get("type") is FlowResultType.FORM
+    assert rebind_dup.get("errors") == {CONF_REPLACEMENT_ENTITY: "actuator_already_assigned"}
+
+    rebind_ok = await rebind_flow.async_step_init({CONF_REPLACEMENT_ENTITY: "switch.a_hum_new"})
+    assert rebind_ok.get("type") is FlowResultType.CREATE_ENTRY
+    assert get_role_control(entry_a.data, ActuatorRole.HUMIDIFIER) == "switch.a_hum_new"

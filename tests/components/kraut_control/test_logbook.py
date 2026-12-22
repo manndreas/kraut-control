@@ -14,29 +14,14 @@ from homeassistant.components.logbook import (
     LOGBOOK_ENTRY_NAME,
     LazyEventPartialState,
 )
-from homeassistant.const import CONF_NAME
 from homeassistant.core import Event, HomeAssistant, ServiceCall, callback
-from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
-    CONF_CARBON_FILTER_INSTALLED,
-    CONF_CIRCULATION_FANS,
-    CONF_EXHAUST_FAN,
-    CONF_GENETICS_TYPE,
-    CONF_GROW_LIGHT,
-    CONF_HUMIDITY_SENSORS,
-    CONF_INITIAL_PHASE,
     CONF_LEAK_SENSOR,
-    CONF_LIGHTS_ON_TIME,
-    CONF_OPERATING_MODE,
-    CONF_PHASE_DAY,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_NAME,
     CONF_ROOM_TEMP_SENSORS,
     CONF_SHADING_COVERS,
-    CONF_TEMP_SENSORS,
-    CONFIG_ENTRY_MINOR_VERSION,
-    CONFIG_ENTRY_VERSION,
     DOMAIN,
     EVENT_KRAUT_CONTROL_ACTIVITY,
     EVENT_KRAUT_CONTROL_COMMAND,
@@ -60,6 +45,8 @@ from custom_components.kraut_control.logbook import (
     format_command_message,
     is_manual_command_reason,
 )
+
+from ._helpers import make_growbox_entry
 
 
 def _cmd(
@@ -393,27 +380,21 @@ async def test_logbook_platform_and_end_to_end_activity_events(
 
     unsub = hass.bus.async_listen(EVENT_KRAUT_CONTROL_ACTIVITY, _on_activity)
     try:
-        entry = MockConfigEntry(
-            domain=DOMAIN,
-            version=CONFIG_ENTRY_VERSION,
-            minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        entry = make_growbox_entry(
             entry_id="01KRAUTLOGBOOKENTRY00000",
             unique_id="logbook_tent",
-            title="Logbook Tent",
-            data={
-                CONF_NAME: "Logbook Tent",
-                CONF_TEMP_SENSORS: ["sensor.lb_t"],
-                CONF_HUMIDITY_SENSORS: ["sensor.lb_h"],
-                CONF_GENETICS_TYPE: "photoperiod",
-                CONF_INITIAL_PHASE: "early_flower",
-                CONF_PHASE_DAY: 10,
-                CONF_GROW_LIGHT: "light.lb_led",
-                CONF_LIGHTS_ON_TIME: "06:00:00",
-                CONF_EXHAUST_FAN: "fan.lb_exh",
-                CONF_CARBON_FILTER_INSTALLED: True,
-                CONF_CIRCULATION_FANS: [],
-                CONF_OPERATING_MODE: "autopilot",
-            },
+            name="Logbook Tent",
+            temp_sensors=("sensor.lb_t",),
+            humidity_sensors=("sensor.lb_h",),
+            genetics_type="photoperiod",
+            initial_phase="early_flower",
+            phase_day=10,
+            grow_light="light.lb_led",
+            lights_on_time="06:00:00",
+            exhaust_fan="fan.lb_exh",
+            carbon_filter_installed=True,
+            circulation_fans=(),
+            operating_mode="autopilot",
             options={
                 CONF_LEAK_SENSOR: "binary_sensor.lb_leak",
             },
@@ -563,25 +544,19 @@ async def test_logbook_irrigation_safety_and_lung_room_debouncer_resets(
 
     unsub = hass.bus.async_listen(EVENT_KRAUT_CONTROL_ACTIVITY, _on_activity)
     try:
-        entry = MockConfigEntry(
-            domain=DOMAIN,
-            version=CONFIG_ENTRY_VERSION,
-            minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        entry = make_growbox_entry(
             entry_id="01KRAUTLOGBOOKENTRY00002",
             unique_id="logbook_tent_2",
-            title="Logbook Tent 2",
-            data={
-                CONF_NAME: "Logbook Tent 2",
-                CONF_TEMP_SENSORS: ["sensor.lb2_t"],
-                CONF_HUMIDITY_SENSORS: ["sensor.lb2_h"],
-                CONF_GENETICS_TYPE: "photoperiod",
-                CONF_INITIAL_PHASE: "early_flower",
-                CONF_PHASE_DAY: 10,
-                CONF_LIGHTS_ON_TIME: "06:00:00",
-                CONF_CARBON_FILTER_INSTALLED: True,
-                CONF_CIRCULATION_FANS: [],
-                CONF_OPERATING_MODE: "autopilot",
-            },
+            name="Logbook Tent 2",
+            temp_sensors=("sensor.lb2_t",),
+            humidity_sensors=("sensor.lb2_h",),
+            genetics_type="photoperiod",
+            initial_phase="early_flower",
+            phase_day=10,
+            lights_on_time="06:00:00",
+            carbon_filter_installed=True,
+            circulation_fans=(),
+            operating_mode="autopilot",
             subentries_data=[
                 {
                     "subentry_id": "01KRAUTLOGBOOKSUBLR00002",
@@ -833,22 +808,16 @@ async def test_meltem_inactive_and_manual_hold_release_logbook_wording(
     captured: list[Event] = []
     unsub = hass.bus.async_listen(EVENT_KRAUT_CONTROL_ACTIVITY, captured.append)
     try:
-        entry = MockConfigEntry(
-            domain=DOMAIN,
-            version=CONFIG_ENTRY_VERSION,
-            minor_version=CONFIG_ENTRY_MINOR_VERSION,
-            title="Hold Release Tent",
-            data={
-                CONF_NAME: "Hold Release Tent",
-                CONF_TEMP_SENSORS: ["sensor.mh_t"],
-                CONF_HUMIDITY_SENSORS: ["sensor.mh_h"],
-                CONF_GENETICS_TYPE: "photoperiod",
-                CONF_INITIAL_PHASE: "early_veg",
-                CONF_PHASE_DAY: 1,
-                CONF_EXHAUST_FAN: "fan.mh_exh",
-                CONF_CARBON_FILTER_INSTALLED: True,
-                CONF_OPERATING_MODE: "autopilot",
-            },
+        entry = make_growbox_entry(
+            name="Hold Release Tent",
+            temp_sensors=("sensor.mh_t",),
+            humidity_sensors=("sensor.mh_h",),
+            genetics_type="photoperiod",
+            initial_phase="early_veg",
+            phase_day=1,
+            exhaust_fan="fan.mh_exh",
+            carbon_filter_installed=True,
+            operating_mode="autopilot",
             subentries_data=[
                 {
                     "subentry_id": "01KRAUTMHRELEASELR00001",
@@ -1025,27 +994,21 @@ async def test_device_activity_context_attribution_hybrid_and_manual(
     ]
 
     try:
-        entry = MockConfigEntry(
-            domain=DOMAIN,
-            version=CONFIG_ENTRY_VERSION,
-            minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        entry = make_growbox_entry(
             entry_id="01KRAUTCTXATTRIB00000001",
             unique_id="ctx_tent",
-            title="Zelt 1",
-            data={
-                CONF_NAME: "Zelt 1",
-                CONF_TEMP_SENSORS: ["sensor.ctx_t"],
-                CONF_HUMIDITY_SENSORS: ["sensor.ctx_h"],
-                CONF_GENETICS_TYPE: "photoperiod",
-                CONF_INITIAL_PHASE: "early_veg",
-                CONF_PHASE_DAY: 5,
-                CONF_GROW_LIGHT: "light.ctx_led",
-                CONF_LIGHTS_ON_TIME: "00:00:00",
-                CONF_EXHAUST_FAN: "fan.ctx_exh",
-                CONF_CARBON_FILTER_INSTALLED: True,
-                CONF_CIRCULATION_FANS: [],
-                CONF_OPERATING_MODE: "autopilot",
-            },
+            name="Zelt 1",
+            temp_sensors=("sensor.ctx_t",),
+            humidity_sensors=("sensor.ctx_h",),
+            genetics_type="photoperiod",
+            initial_phase="early_veg",
+            phase_day=5,
+            grow_light="light.ctx_led",
+            lights_on_time="00:00:00",
+            exhaust_fan="fan.ctx_exh",
+            carbon_filter_installed=True,
+            circulation_fans=(),
+            operating_mode="autopilot",
         )
         entry.add_to_hass(hass)
         assert await hass.config_entries.async_setup(entry.entry_id)
@@ -1305,11 +1268,9 @@ async def test_composite_ventilation_and_repair_context_attribution(
 
         # 3) AC Infinity repair confirmation emits manual command event sharing select context
         hass.states.async_set("select.uis_mode", "Auto", {"options": ["Off", "On", "Auto"]})
-        repair_entry = MockConfigEntry(
-            domain=DOMAIN,
+        repair_entry = make_growbox_entry(
             entry_id="01KRAUTREPAIRCTX00000001",
-            title="Zelt 2",
-            data={CONF_NAME: "Zelt 2"},
+            name="Zelt 2",
         )
         repair_entry.add_to_hass(hass)
         recorded_calls.clear()

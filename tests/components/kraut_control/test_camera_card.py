@@ -9,21 +9,13 @@ from typing import Any
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
     CAMERA_VIEW_AUTO,
     CAMERA_VIEW_LIVE,
     CONF_CAMERA_TIMELAPSE_GIF,
     CONF_CAMERA_VIEW,
-    CONF_GROW_LIGHT,
-    CONF_HUMIDITY_SENSORS,
-    CONF_INITIAL_PHASE,
-    CONF_OPERATING_MODE,
-    CONF_TEMP_SENSORS,
-    CONF_TENT_CAMERA,
     CONF_TENT_CAMERAS,
-    DOMAIN,
     EXPORT_DIR_NAME,
     MAX_SNAPSHOTS_PER_RUN,
 )
@@ -45,6 +37,8 @@ from custom_components.kraut_control.frontend.widgets.camera import (
 )
 from custom_components.kraut_control.persistence import RunSnapshotRecord
 from custom_components.kraut_control.runs.snapshots import timelapse_rel_path_for_run
+
+from ._helpers import make_growbox_entry
 
 
 class _FakeWsConn:
@@ -138,15 +132,12 @@ async def test_camera_overview_not_found_and_empty_cameras(hass: HomeAssistant) 
 
     hass.states.async_set("sensor.t_temp", "24.0")
     hass.states.async_set("sensor.t_rh", "55.0")
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="No Cam Tent",
-        data={
-            CONF_TEMP_SENSORS: ["sensor.t_temp"],
-            CONF_HUMIDITY_SENSORS: ["sensor.t_rh"],
-            CONF_INITIAL_PHASE: GrowthPhase.EARLY_VEG.value,
-            CONF_OPERATING_MODE: OperatingMode.AUTOPILOT.value,
-        },
+    entry = make_growbox_entry(
+        name="No Cam Tent",
+        temp_sensors=("sensor.t_temp",),
+        humidity_sensors=("sensor.t_rh",),
+        initial_phase=GrowthPhase.EARLY_VEG.value,
+        operating_mode=OperatingMode.AUTOPILOT.value,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -179,18 +170,14 @@ async def test_camera_overview_multi_cam_dark_guard_and_ws_subscription(
     )
     hass.states.async_set("camera.mc_side", "unavailable", {"friendly_name": "Side Cam"})
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Studio Tent",
-        data={
-            CONF_TEMP_SENSORS: ["sensor.mc_temp"],
-            CONF_HUMIDITY_SENSORS: ["sensor.mc_rh"],
-            CONF_GROW_LIGHT: "light.mc_lamp",
-            CONF_INITIAL_PHASE: GrowthPhase.EARLY_FLOWER.value,
-            CONF_OPERATING_MODE: OperatingMode.AUTOPILOT.value,
-        },
+    entry = make_growbox_entry(
+        name="Studio Tent",
+        temp_sensors=("sensor.mc_temp",),
+        humidity_sensors=("sensor.mc_rh",),
+        grow_light="light.mc_lamp",
+        initial_phase=GrowthPhase.EARLY_FLOWER.value,
+        operating_mode=OperatingMode.AUTOPILOT.value,
         options={
-            CONF_TENT_CAMERA: "camera.mc_top",
             CONF_TENT_CAMERAS: [
                 {"entity_id": "camera.mc_top", "label": "Canopy Top"},
                 {"entity_id": "camera.mc_side", "label": "Side View"},

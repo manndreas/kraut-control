@@ -186,9 +186,9 @@ DEFAULT_STORAGE_SAVE_DELAY_SECONDS: Final = 300.0
 
 # ConfigEntry schema version & persistent storage version
 CONFIG_ENTRY_VERSION: Final = 1
-CONFIG_ENTRY_MINOR_VERSION: Final = 9
+CONFIG_ENTRY_MINOR_VERSION: Final = 1
 STORAGE_VERSION: Final = 1
-STORAGE_MINOR_VERSION: Final = 23
+STORAGE_MINOR_VERSION: Final = 1
 MAX_RUN_HISTORY: Final = 25
 MAX_JOURNAL_ENTRIES_PER_RUN: Final = 200
 MAX_AI_CHECK_ENTRIES_PER_RUN: Final = 20
@@ -360,12 +360,9 @@ CONF_LUX_TO_PPFD_FACTOR: Final = "lux_to_ppfd_factor"
 CONF_NOMINAL_PPFD_UMOL: Final = "nominal_ppfd_umol"
 CONF_CO2_SENSOR: Final = "co2_sensor"
 CONF_POWER_SENSOR: Final = "power_sensor"
-CONF_HUMIDIFIER_POWER_SENSOR: Final = "humidifier_power_sensor"
-CONF_DEHUMIDIFIER_POWER_SENSOR: Final = "dehumidifier_power_sensor"
 CONF_OUTDOOR_WEATHER_ENTITY: Final = "outdoor_weather_entity"
 CONF_OUTDOOR_HUMIDITY_SENSOR: Final = "outdoor_humidity_sensor"
 CONF_AI_TASK_ENTITY: Final = "ai_task_entity"
-CONF_TENT_CAMERA: Final = "tent_camera"
 CONF_TENT_CAMERAS: Final = "tent_cameras"
 CONF_TENT_CAMERA_LABEL: Final = "tent_camera_label"
 SECTION_ADDITIONAL_CAMERAS: Final = "additional_cameras"
@@ -515,7 +512,7 @@ CONF_CONTAINER_TEMP_SENSOR: Final = "container_temp_sensor"
 CONF_BURP_ALERT_RH_PCT: Final = "burp_alert_rh_pct"
 DEFAULT_CURING_CONTAINER_NAME: Final = "Jar 1"
 
-# Subentry: Device Binding (cross-device actuator wiring, internal only)
+# Subentry: Device Binding (cross-device actuator wiring)
 CONF_BINDING_NAME: Final = "binding_name"
 CONF_BINDING_CONTROL_ENTITY: Final = "control_entity"
 CONF_BINDING_MODE_SELECT: Final = "mode_select"

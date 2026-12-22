@@ -11,18 +11,9 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
-    CONF_CARBON_FILTER_INSTALLED,
-    CONF_GENETICS_TYPE,
-    CONF_GROW_LIGHT,
-    CONF_HUMIDITY_SENSORS,
-    CONF_INITIAL_PHASE,
     CONF_LIGHTS_ON_TIME,
-    CONF_OPERATING_MODE,
-    CONF_PHASE_DAY,
-    CONF_TEMP_SENSORS,
     DOMAIN,
     SERVICE_SET_PHASE_PLAN,
     SERVICE_SHIFT_LIGHTS_ON_TIME,
@@ -61,6 +52,8 @@ from custom_components.kraut_control.frontend.widgets.run_overview import (
 from custom_components.kraut_control.logbook import format_activity_message
 from custom_components.kraut_control.persistence import StoredGrowboxState
 from custom_components.kraut_control.runs.lifecycle import apply_finish_run, apply_start_new_run
+
+from ._helpers import make_growbox_entry
 
 
 def test_shortest_delta_and_time_wrap_across_midnight() -> None:
@@ -441,9 +434,9 @@ def test_phase_plan_defaults_custom_overrides_due_logic_and_forecast() -> None:
     assert proj_custom.projected_total_cost > proj_def.projected_total_cost
 
 
-def test_store_v18_roundtrip_v17_upgrade_and_lifecycle_preservation() -> None:
-    """v18 shift & phase-plan fields roundtrip cleanly, v17 loads cleanly, and lifecycle preserves shift."""
-    assert STORAGE_MINOR_VERSION >= 18
+def test_store_lights_on_shift_and_phase_plan_roundtrip() -> None:
+    """Shift & phase-plan fields roundtrip cleanly and handle missing/corrupt payloads."""
+    assert STORAGE_MINOR_VERSION == 1
     now = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
     shift = LightsOnShiftState(
         start_time=time(6, 0),
@@ -470,17 +463,22 @@ def test_store_v18_roundtrip_v17_upgrade_and_lifecycle_preservation() -> None:
     assert reloaded.counters.lights_on_shift == shift
     assert reloaded.current_run_phase_plan == {"early_veg": 24, "drying": 10}
 
-    # v17 payload without new keys loads cleanly; corrupt fields fall back safely.
-    v17_raw = dict(raw)
-    v17_raw.pop("lights_on_shift", None)
-    v17_raw.pop("current_run_phase_plan", None)
-    v17_loaded = StoredGrowboxState.from_dict(v17_raw)
-    assert v17_loaded.counters.lights_on_shift is None
-    assert v17_loaded.current_run_phase_plan == {}
+    # Missing shift/plan keys load cleanly; corrupt fields fall back safely.
+    stripped = {
+        **raw,
+        "counters": {k: v for k, v in raw["counters"].items() if k != "lights_on_shift"},
+    }
+    stripped.pop("current_run_phase_plan", None)
+    stripped_loaded = StoredGrowboxState.from_dict(stripped)
+    assert stripped_loaded.counters.lights_on_shift is None
+    assert stripped_loaded.current_run_phase_plan == {}
 
     corrupt_raw = {
         **raw,
-        "lights_on_shift": {"start_time": "bad", "current_time": None},
+        "counters": {
+            **raw["counters"],
+            "lights_on_shift": {"start_time": "bad", "current_time": None},
+        },
         "current_run_phase_plan": {"early_veg": True, "late_veg": -5, "unknown": 12, "drying": 9},
     }
     corrupt_loaded = StoredGrowboxState.from_dict(corrupt_raw)
@@ -496,21 +494,17 @@ async def test_services_widgets_binary_sensor_logbook_and_reconfigure_end_to_end
     hass.states.async_set("sensor.tent_rh", "58.0")
     hass.states.async_set("light.tent_lamp", "on", {"brightness": 180})
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Schedule Tent",
-        data={
-            "name": "Schedule Tent",
-            CONF_TEMP_SENSORS: ["sensor.tent_temp"],
-            CONF_HUMIDITY_SENSORS: ["sensor.tent_rh"],
-            CONF_GENETICS_TYPE: GeneticsType.PHOTOPERIOD.value,
-            CONF_INITIAL_PHASE: GrowthPhase.EARLY_VEG.value,
-            CONF_PHASE_DAY: 10,
-            CONF_GROW_LIGHT: "light.tent_lamp",
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_CARBON_FILTER_INSTALLED: True,
-            CONF_OPERATING_MODE: OperatingMode.AUTOPILOT.value,
-        },
+    entry = make_growbox_entry(
+        name="Schedule Tent",
+        temp_sensors=("sensor.tent_temp",),
+        humidity_sensors=("sensor.tent_rh",),
+        genetics_type=GeneticsType.PHOTOPERIOD.value,
+        initial_phase=GrowthPhase.EARLY_VEG.value,
+        phase_day=10,
+        grow_light="light.tent_lamp",
+        lights_on_time="06:00:00",
+        carbon_filter_installed=True,
+        operating_mode=OperatingMode.AUTOPILOT.value,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -862,21 +856,17 @@ async def test_widgets_and_coordinator_honor_active_lights_on_shift(
     hass.states.async_set("light.shift_lamp", "off")
     hass.states.async_set("switch.shift_pump", "off")
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Shifted Tent",
-        data={
-            "name": "Shifted Tent",
-            CONF_TEMP_SENSORS: ["sensor.shift_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.shift_h"],
-            CONF_GENETICS_TYPE: GeneticsType.PHOTOPERIOD.value,
-            CONF_INITIAL_PHASE: GrowthPhase.EARLY_FLOWER.value,
-            CONF_PHASE_DAY: 20,
-            CONF_GROW_LIGHT: "light.shift_lamp",
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_CARBON_FILTER_INSTALLED: True,
-            CONF_OPERATING_MODE: OperatingMode.AUTOPILOT.value,
-        },
+    entry = make_growbox_entry(
+        name="Shifted Tent",
+        temp_sensors=("sensor.shift_t",),
+        humidity_sensors=("sensor.shift_h",),
+        genetics_type=GeneticsType.PHOTOPERIOD.value,
+        initial_phase=GrowthPhase.EARLY_FLOWER.value,
+        phase_day=20,
+        grow_light="light.shift_lamp",
+        lights_on_time="06:00:00",
+        carbon_filter_installed=True,
+        operating_mode=OperatingMode.AUTOPILOT.value,
         subentries_data=[
             {
                 "data": {

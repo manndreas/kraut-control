@@ -1,4 +1,4 @@
-"""Hardware capability inspection and live power aggregation (TD-10).
+"""Hardware capability inspection and live power aggregation.
 
 One implementation of "what can this entity do?" (control tier, dimmability) and of
 "what is the growbox drawing right now?" shared by the setup advisor, AI advisor,
@@ -20,8 +20,6 @@ from ..bindings import get_role_control, get_role_controls, iter_stored_device_b
 from ..coercion import opt_str
 from ..const import (
     CONF_BINDING_POWER_SENSOR,
-    CONF_DEHUMIDIFIER_POWER_SENSOR,
-    CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_POWER_SENSOR,
     CONF_PUMP_POWER_SENSOR,
 )
@@ -125,8 +123,6 @@ def has_configured_power_sensors(
     """Return True when any explicit power-sensor option/data/subentry key is configured."""
     return bool(
         opt_str(options.get(CONF_POWER_SENSOR))
-        or opt_str(options.get(CONF_HUMIDIFIER_POWER_SENSOR))
-        or opt_str(options.get(CONF_DEHUMIDIFIER_POWER_SENSOR))
         or any(b.power_sensor is not None for b in iter_stored_device_bindings(data))
         or any(opt_str(sub.data.get(CONF_PUMP_POWER_SENSOR)) for sub in irr_subs)
         or any(opt_str(sub.data.get(CONF_BINDING_POWER_SENSOR)) for sub in binding_subs)

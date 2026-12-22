@@ -51,13 +51,11 @@ from ...const import (
     CONF_DAILY_MAX_SECONDS,
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
-    CONF_DEHUMIDIFIER_POWER_SENSOR,
     CONF_EC_SENSOR,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_FUSION_STRATEGY,
     CONF_GENETICS_TYPE,
     CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
-    CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_HUMIDITY_SENSORS,
     CONF_INTERVAL_HOURS,
     CONF_IR_LEAF_TEMP_SENSOR,
@@ -1991,11 +1989,7 @@ def _build_auxiliary_safety_group(ctx: _EntryHubCtx) -> SettingsGroupPayload:
             )
         )
 
-    power_eids = [
-        str(opts.get(k) or "").strip()
-        for k in (CONF_POWER_SENSOR, CONF_HUMIDIFIER_POWER_SENSOR, CONF_DEHUMIDIFIER_POWER_SENSOR)
-        if str(opts.get(k) or "").strip()
-    ]
+    power_eids = [eid for eid in (str(opts.get(CONF_POWER_SENSOR) or "").strip(),) if eid]
     if power_eids:
         rows.append(
             _make_row(

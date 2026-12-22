@@ -1,10 +1,10 @@
-"""JSON dict codec for ``StoredGrowboxState`` with frozen run-history caching (TD-30)."""
+"""JSON dict codec for ``StoredGrowboxState`` with frozen run-history caching."""
 
 from __future__ import annotations
 
 import math
-from dataclasses import replace
 from datetime import UTC, datetime, time
+from enum import Enum
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
@@ -75,82 +75,72 @@ _LOCKED_ZONE_STATUSES: frozenset[IrrigationZoneStatus] = frozenset(
 )
 
 
-def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
-    """Serialize ``StoredGrowboxState`` into a JSON-compatible dictionary."""
-    # Legacy v1.x keys (``current_run_name``, ``last_run_summary``) are written for
-    # downgrade compatibility only; the runtime reads the typed fields.
-    latest_summary = state.last_run_summary
-    history_list = state.run_history
-    resolved_run_name = state.current_run_metadata.run_name
+def _persistent_counters_to_dict(counters: PersistentCounters) -> dict[str, Any]:
+    """Serialize ``PersistentCounters`` into a nested JSON-compatible dictionary."""
     return {
-        "active_phase": state.active_phase.value,
-        "custom_recipe_subentry_id": state.custom_recipe_subentry_id,
-        "operating_mode": state.operating_mode.value,
-        "run_started_at": _dt_to_iso(state.counters.run_started_at),
-        "phase_started_at": _dt_to_iso(state.counters.phase_started_at),
-        "flower_started_at": _dt_to_iso(state.flower_started_at),
-        "completed_flower_days": max(0, int(state.completed_flower_days)),
-        "accumulated_dli_mol_m2_d": _finite_round(state.counters.accumulated_dli_mol_m2_d, 4),
+        "run_started_at": _dt_to_iso(counters.run_started_at),
+        "phase_started_at": _dt_to_iso(counters.phase_started_at),
+        "accumulated_dli_mol_m2_d": _finite_round(counters.accumulated_dli_mol_m2_d, 4),
         "daily_irrigation_seconds": {
             zone_id: _finite_round(seconds, 3)
-            for zone_id, seconds in state.counters.daily_irrigation_seconds
+            for zone_id, seconds in counters.daily_irrigation_seconds
             if zone_id
         },
-        "carbon_filter_wear_hours": _finite_round(state.counters.carbon_filter_wear_hours, 4),
-        "energy_kwh_current_run": _finite_round(state.counters.energy_kwh_current_run, 5),
-        "lifetime_energy_kwh": _finite_round(state.counters.lifetime_energy_kwh, 5),
-        "phase_energy_kwh": _finite_round(state.counters.phase_energy_kwh, 5),
-        "phase_energy_hours": _finite_round(state.counters.phase_energy_hours, 4),
+        "carbon_filter_wear_hours": _finite_round(counters.carbon_filter_wear_hours, 4),
+        "energy_kwh_current_run": _finite_round(counters.energy_kwh_current_run, 5),
+        "lifetime_energy_kwh": _finite_round(counters.lifetime_energy_kwh, 5),
+        "phase_energy_kwh": _finite_round(counters.phase_energy_kwh, 5),
+        "phase_energy_hours": _finite_round(counters.phase_energy_hours, 4),
         "role_energy_kwh": {
             role: _finite_round(kwh, 5)
-            for role, kwh in state.counters.role_energy_kwh
+            for role, kwh in counters.role_energy_kwh
             if role and kwh > 0.0
         },
         "light_dim_curve": {
             str(int(bucket)): _finite_round(watts, 2)
-            for bucket, watts in state.counters.light_dim_curve
+            for bucket, watts in counters.light_dim_curve
             if 1 <= int(bucket) <= 100 and watts > 0.0
         },
-        "light_dim_stable_bucket": state.counters.light_dim_stable_bucket,
-        "light_dim_stable_seconds": _finite_round(state.counters.light_dim_stable_seconds, 2),
-        "pi_integral_error": _finite_round(state.counters.pi_integral_error, 4),
-        "exhaust_saturated_seconds": _finite_round(state.counters.exhaust_saturated_seconds, 2),
-        "cooler_latched": bool(state.counters.cooler_latched),
-        "heater_latched": bool(state.counters.heater_latched),
-        "dehumidifier_latched": bool(state.counters.dehumidifier_latched),
-        "humidifier_latched": bool(state.counters.humidifier_latched),
-        "lung_cool_assist_latched": bool(state.counters.lung_cool_assist_latched),
-        "lung_dehum_assist_latched": bool(state.counters.lung_dehum_assist_latched),
-        "lung_cool_setpoint_offset_c": _finite_round(state.counters.lung_cool_setpoint_offset_c, 3),
+        "light_dim_stable_bucket": counters.light_dim_stable_bucket,
+        "light_dim_stable_seconds": _finite_round(counters.light_dim_stable_seconds, 2),
+        "pi_integral_error": _finite_round(counters.pi_integral_error, 4),
+        "exhaust_saturated_seconds": _finite_round(counters.exhaust_saturated_seconds, 2),
+        "cooler_latched": bool(counters.cooler_latched),
+        "heater_latched": bool(counters.heater_latched),
+        "dehumidifier_latched": bool(counters.dehumidifier_latched),
+        "humidifier_latched": bool(counters.humidifier_latched),
+        "lung_cool_assist_latched": bool(counters.lung_cool_assist_latched),
+        "lung_dehum_assist_latched": bool(counters.lung_dehum_assist_latched),
+        "lung_cool_setpoint_offset_c": _finite_round(counters.lung_cool_setpoint_offset_c, 3),
         "room_to_tent_gain": _finite_round(
-            state.counters.room_to_tent_gain, 3, fallback=DEFAULT_ROOM_TO_TENT_GAIN
+            counters.room_to_tent_gain, 3, fallback=DEFAULT_ROOM_TO_TENT_GAIN
         ),
         "lung_cool_baseline_room_temp_c": _finite_optional_round(
-            state.counters.lung_cool_baseline_room_temp_c, 2
+            counters.lung_cool_baseline_room_temp_c, 2
         ),
         "lung_cool_baseline_tent_temp_c": _finite_optional_round(
-            state.counters.lung_cool_baseline_tent_temp_c, 2
+            counters.lung_cool_baseline_tent_temp_c, 2
         ),
-        "drying_equilibrium_hours": _finite_round(state.counters.drying_equilibrium_hours, 4),
-        "drying_intervention_seconds": _finite_round(state.counters.drying_intervention_seconds, 2),
-        "lamp_warmup_rise_c": _finite_optional_round(state.counters.lamp_warmup_rise_c, 3),
-        "lights_on_start_temp_c": _finite_optional_round(state.counters.lights_on_start_temp_c, 2),
-        "last_door_open_utc": _dt_to_iso(state.counters.last_door_open_utc),
-        "last_tick_utc": _dt_to_iso(state.counters.last_tick_utc),
-        "stability_score_ema": _finite_round(state.counters.stability_score_ema, 2, fallback=100.0),
-        "run_stability_sum_hours": _finite_round(state.counters.run_stability_sum_hours, 4),
-        "run_stability_hours": _finite_round(state.counters.run_stability_hours, 4),
-        "ppfd_target_dim_pct": _finite_optional_round(state.counters.ppfd_target_dim_pct, 2),
-        "heat_limited_light_cut_pct": _finite_round(state.counters.heat_limited_light_cut_pct, 2),
-        "thermal_shutoff_latched": bool(state.counters.thermal_shutoff_latched),
+        "drying_equilibrium_hours": _finite_round(counters.drying_equilibrium_hours, 4),
+        "drying_intervention_seconds": _finite_round(counters.drying_intervention_seconds, 2),
+        "lamp_warmup_rise_c": _finite_optional_round(counters.lamp_warmup_rise_c, 3),
+        "lights_on_start_temp_c": _finite_optional_round(counters.lights_on_start_temp_c, 2),
+        "last_door_open_utc": _dt_to_iso(counters.last_door_open_utc),
+        "last_tick_utc": _dt_to_iso(counters.last_tick_utc),
+        "stability_score_ema": _finite_round(counters.stability_score_ema, 2, fallback=100.0),
+        "run_stability_sum_hours": _finite_round(counters.run_stability_sum_hours, 4),
+        "run_stability_hours": _finite_round(counters.run_stability_hours, 4),
+        "ppfd_target_dim_pct": _finite_optional_round(counters.ppfd_target_dim_pct, 2),
+        "heat_limited_light_cut_pct": _finite_round(counters.heat_limited_light_cut_pct, 2),
+        "thermal_shutoff_latched": bool(counters.thermal_shutoff_latched),
         "limit_binding_seconds": {
             role_key: _finite_round(seconds, 2)
-            for role_key, seconds in state.counters.limit_binding_seconds
+            for role_key, seconds in counters.limit_binding_seconds
             if role_key and seconds > 0.0
         },
         "saturation_active_seconds": {
             role_key: _finite_round(seconds, 2)
-            for role_key, seconds in state.counters.saturation_active_seconds
+            for role_key, seconds in counters.saturation_active_seconds
             if role_key and seconds > 0.0
         },
         "role_load": {
@@ -165,77 +155,73 @@ def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
                 "lights_on_min_hours": _finite_round(rl.lights_on_min_hours, 4),
                 "lights_on_hours": _finite_round(rl.lights_on_hours, 4),
             }
-            for role_key, rl in state.counters.role_load
+            for role_key, rl in counters.role_load
             if role_key
         },
         "action_hint_pending_seconds": {
             code: _finite_round(seconds, 2)
-            for code, seconds in state.counters.action_hint_pending_seconds
+            for code, seconds in counters.action_hint_pending_seconds
             if code and seconds > 0.0
         },
         "action_hint_snoozed_until": {
-            code: _dt_to_iso(until)
-            for code, until in state.counters.action_hint_snoozed_until
-            if code
+            code: _dt_to_iso(until) for code, until in counters.action_hint_snoozed_until if code
         },
         "action_hint_dismissed_codes": [
-            code for code in state.counters.action_hint_dismissed_codes if code
+            code for code in counters.action_hint_dismissed_codes if code
         ],
         "action_hint_active_since": {
-            code: _dt_to_iso(since)
-            for code, since in state.counters.action_hint_active_since
-            if code
+            code: _dt_to_iso(since) for code, since in counters.action_hint_active_since if code
         },
         "action_hint_baseline_error": {
-            code: _finite_round(err, 3)
-            for code, err in state.counters.action_hint_baseline_error
-            if code
+            code: _finite_round(err, 3) for code, err in counters.action_hint_baseline_error if code
         },
         "action_hint_counts": {
-            code: max(0, int(cnt))
-            for code, cnt in state.counters.action_hint_counts
-            if code and cnt > 0
+            code: max(0, int(cnt)) for code, cnt in counters.action_hint_counts if code and cnt > 0
         },
-        "lights_on_shift": _lights_on_shift_to_dict(state.counters.lights_on_shift),
+        "lights_on_shift": _lights_on_shift_to_dict(counters.lights_on_shift),
         "unmet_demand": {
-            "observed_hours": _finite_round(state.counters.unmet_demand.observed_hours, 4),
+            "observed_hours": _finite_round(counters.unmet_demand.observed_hours, 4),
             "unmet_dehumidify_hours": _finite_round(
-                state.counters.unmet_demand.unmet_dehumidify_hours, 4
+                counters.unmet_demand.unmet_dehumidify_hours, 4
             ),
-            "unmet_humidify_hours": _finite_round(
-                state.counters.unmet_demand.unmet_humidify_hours, 4
-            ),
-            "unmet_heating_hours": _finite_round(
-                state.counters.unmet_demand.unmet_heating_hours, 4
-            ),
-            "unmet_cooling_hours": _finite_round(
-                state.counters.unmet_demand.unmet_cooling_hours, 4
-            ),
+            "unmet_humidify_hours": _finite_round(counters.unmet_demand.unmet_humidify_hours, 4),
+            "unmet_heating_hours": _finite_round(counters.unmet_demand.unmet_heating_hours, 4),
+            "unmet_cooling_hours": _finite_round(counters.unmet_demand.unmet_cooling_hours, 4),
             "saturated_humidify_hours": _finite_round(
-                state.counters.unmet_demand.saturated_humidify_hours, 4
+                counters.unmet_demand.saturated_humidify_hours, 4
             ),
             "saturated_cooling_hours": _finite_round(
-                state.counters.unmet_demand.saturated_cooling_hours, 4
+                counters.unmet_demand.saturated_cooling_hours, 4
             ),
             "heat_humidity_conflict_hours": _finite_round(
-                state.counters.unmet_demand.heat_humidity_conflict_hours, 4
+                counters.unmet_demand.heat_humidity_conflict_hours, 4
             ),
             "user_capped_exhaust_hours": _finite_round(
-                state.counters.unmet_demand.user_capped_exhaust_hours, 4
+                counters.unmet_demand.user_capped_exhaust_hours, 4
             ),
             "user_capped_circulation_hours": _finite_round(
-                state.counters.unmet_demand.user_capped_circulation_hours, 4
+                counters.unmet_demand.user_capped_circulation_hours, 4
             ),
             "user_capped_light_hours": _finite_round(
-                state.counters.unmet_demand.user_capped_light_hours, 4
+                counters.unmet_demand.user_capped_light_hours, 4
             ),
             "user_capped_lung_ventilation_hours": _finite_round(
-                state.counters.unmet_demand.user_capped_lung_ventilation_hours, 4
+                counters.unmet_demand.user_capped_lung_ventilation_hours, 4
             ),
-            "stratification_hours": _finite_round(
-                state.counters.unmet_demand.stratification_hours, 4
-            ),
+            "stratification_hours": _finite_round(counters.unmet_demand.stratification_hours, 4),
         },
+    }
+
+
+def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
+    """Serialize ``StoredGrowboxState`` into a JSON-compatible dictionary."""
+    return {
+        "active_phase": state.active_phase.value,
+        "custom_recipe_subentry_id": state.custom_recipe_subentry_id,
+        "operating_mode": state.operating_mode.value,
+        "counters": _persistent_counters_to_dict(state.counters),
+        "flower_started_at": _dt_to_iso(state.flower_started_at),
+        "completed_flower_days": max(0, int(state.completed_flower_days)),
         "daily_budget_date": state.daily_budget_date,
         "maintenance_pause_until": _dt_to_iso(state.maintenance_pause_until),
         "inspection_light_until": _dt_to_iso(state.inspection_light_until),
@@ -254,10 +240,7 @@ def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
             cid: _dt_to_iso(ts) for cid, ts in sorted(state.curing_last_burped.items()) if cid
         },
         "run_counter": max(1, int(state.run_counter)),
-        "current_run_name": resolved_run_name,
-        "current_run_metadata": _run_metadata_to_dict(
-            replace(state.current_run_metadata, run_name=resolved_run_name)
-        ),
+        "current_run_metadata": _run_metadata_to_dict(state.current_run_metadata),
         "current_run_phase_history": [
             _phase_record_to_dict(rec) for rec in state.current_run_phase_history
         ],
@@ -279,10 +262,9 @@ def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
             _journal_entry_to_dict(item)
             for item in state.current_run_journal[-MAX_JOURNAL_ENTRIES_PER_RUN:]
         ],
-        "run_history": [_run_summary_to_dict(item) for item in history_list[-MAX_RUN_HISTORY:]],
-        "last_run_summary": (
-            _run_summary_to_dict(latest_summary) if latest_summary is not None else None
-        ),
+        "run_history": [
+            _run_summary_to_dict(item) for item in state.run_history[-MAX_RUN_HISTORY:]
+        ],
     }
 
 
@@ -299,10 +281,8 @@ def deserialize_stored_state(
 
     phase = _parse_enum(GrowthPhase, raw.get("active_phase"), default_phase)
     mode = _parse_enum(OperatingMode, raw.get("operating_mode"), default_mode)
-    counters = _parse_persistent_counters(raw)
-    run_history, _legacy_last_run, phase_history, current_snapshots, current_journal = (
-        _parse_run_collections(raw)
-    )
+    counters = _parse_persistent_counters(raw.get("counters"))
+    run_history, phase_history, current_snapshots, current_journal = _parse_run_collections(raw)
     run_counter = _parse_run_counter(raw.get("run_counter"), run_history)
 
     raw_date = raw.get("daily_budget_date")
@@ -311,12 +291,7 @@ def deserialize_stored_state(
     recipe_id = raw_recipe if isinstance(raw_recipe, str) and raw_recipe else None
 
     zones_map, holds_map, excluded_map, curing_burped_map = _parse_runtime_maps(raw)
-
-    raw_run_name = _optional_str(raw.get("current_run_name"))
-    parsed_meta = _run_metadata_from_dict(raw.get("current_run_metadata"))
-    # Prefer current_run_metadata.run_name over legacy top-level current_run_name.
-    resolved_run_name = parsed_meta.run_name if parsed_meta.run_name is not None else raw_run_name
-    resolved_meta = replace(parsed_meta, run_name=resolved_run_name)
+    current_meta = _run_metadata_from_dict(raw.get("current_run_metadata"))
 
     return state_cls(
         active_phase=phase,
@@ -333,7 +308,7 @@ def deserialize_stored_state(
         irrigation_zones=zones_map,
         curing_last_burped=curing_burped_map,
         run_counter=run_counter,
-        current_run_metadata=resolved_meta,
+        current_run_metadata=current_meta,
         current_run_phase_history=phase_history,
         current_run_phase_plan=_parse_phase_plan(raw.get("current_run_phase_plan")),
         harvest_ready_marked=bool(raw.get("harvest_ready_marked", False)),
@@ -484,10 +459,10 @@ def _bounded_float(value: Any, default: float, low: float, high: float) -> float
     return default
 
 
-def _parse_enum[EnumT](enum_cls: type[EnumT], raw_value: Any, fallback: EnumT) -> EnumT:
+def _parse_enum[EnumT: Enum](enum_cls: type[EnumT], raw_value: Any, fallback: EnumT) -> EnumT:
     if isinstance(raw_value, str):
         try:
-            return enum_cls(raw_value)  # type: ignore[call-arg]
+            return enum_cls(raw_value)
         except ValueError:
             return fallback
     return fallback
@@ -807,23 +782,7 @@ def _build_cached_run_summary_dict(summary: LastRunSummary) -> dict[str, Any]:
     return {
         "run_id": summary.run_id,
         "run_number": max(1, int(summary.run_number)),
-        "run_name": summary.run_name,
-        "genetics_type": summary.genetics_type,
-        "cultivar": summary.cultivar,
-        "breeder": summary.breeder,
-        "plant_count": summary.plant_count,
-        "substrate_note": summary.substrate_note,
-        "dry_yield_grams": _finite_optional_round(summary.dry_yield_grams, 2),
-        **(
-            {"expected_harvest_day": summary.expected_harvest_day}
-            if summary.expected_harvest_day is not None
-            else {}
-        ),
-        **(
-            {"harvest_slot_preference": summary.harvest_slot_preference}
-            if summary.harvest_slot_preference != HARVEST_SLOT_ANY_TIME
-            else {}
-        ),
+        "metadata": _run_metadata_to_dict(summary.metadata),
         "started_at": _dt_to_iso(summary.started_at),
         "finished_at": _dt_to_iso(summary.finished_at),
         "total_days": max(0, int(summary.total_days)),
@@ -876,6 +835,7 @@ def _run_summary_to_dict(summary: LastRunSummary) -> dict[str, Any]:
     cached = _build_cached_run_summary_dict(summary)
     return {
         **cached,
+        "metadata": dict(cached["metadata"]),
         "phase_history": [dict(rec) for rec in cached["phase_history"]],
         **(
             {"role_energy_kwh": dict(cached["role_energy_kwh"])}
@@ -980,15 +940,7 @@ def _run_summary_from_dict(raw: Any, *, fallback_number: int) -> LastRunSummary 
         average_stability_score=_optional_float(raw.get("average_stability_score")),
         run_id=run_id,
         run_number=run_number,
-        run_name=_optional_str(raw.get("run_name")),
-        genetics_type=_optional_str(raw.get("genetics_type")),
-        cultivar=_optional_str(raw.get("cultivar")),
-        breeder=_optional_str(raw.get("breeder")),
-        plant_count=_optional_positive_int(raw.get("plant_count")),
-        substrate_note=_optional_str(raw.get("substrate_note")),
-        dry_yield_grams=_optional_positive_float(raw.get("dry_yield_grams")),
-        expected_harvest_day=_optional_harvest_day(raw.get("expected_harvest_day")),
-        harvest_slot_preference=_harvest_slot_pref(raw.get("harvest_slot_preference")),
+        metadata=_run_metadata_from_dict(raw.get("metadata")),
         started_at=_iso_to_dt(raw.get("started_at")),
         electricity_price_per_kwh=_optional_non_negative_float(
             raw.get("electricity_price_per_kwh")
@@ -1088,7 +1040,9 @@ def _parse_light_dim_curve(raw: Any) -> tuple[tuple[int, float], ...]:
     return tuple(sorted(parsed.items()))
 
 
-def _parse_persistent_counters(raw: dict[str, Any]) -> PersistentCounters:
+def _parse_persistent_counters(raw: Any) -> PersistentCounters:
+    if not isinstance(raw, dict):
+        return PersistentCounters()
     raw_irrig = raw.get("daily_irrigation_seconds")
     irrig_pairs: tuple[tuple[str, float], ...] = ()
     if isinstance(raw_irrig, dict):
@@ -1359,7 +1313,6 @@ def _parse_run_collections(
     raw: dict[str, Any],
 ) -> tuple[
     list[LastRunSummary],
-    LastRunSummary | None,
     list[PhaseRecord],
     list[RunSnapshotRecord],
     list[RunJournalEntry],
@@ -1372,13 +1325,6 @@ def _parse_run_collections(
                 run_history.append(parsed)
         if len(run_history) > MAX_RUN_HISTORY:
             run_history = run_history[-MAX_RUN_HISTORY:]
-
-    last_run = _run_summary_from_dict(raw.get("last_run_summary"), fallback_number=1)
-    # Reconcile pre-run_history stores (only last_run_summary) and vice versa.
-    if not run_history and last_run is not None:
-        run_history = [last_run]
-    elif run_history and last_run is None:
-        last_run = run_history[-1]
 
     raw_phases = raw.get("current_run_phase_history")
     phase_history = (
@@ -1408,7 +1354,7 @@ def _parse_run_collections(
     if len(current_journal) > MAX_JOURNAL_ENTRIES_PER_RUN:
         current_journal = current_journal[-MAX_JOURNAL_ENTRIES_PER_RUN:]
 
-    return run_history, last_run, phase_history, current_snapshots, current_journal
+    return run_history, phase_history, current_snapshots, current_journal
 
 
 def _parse_run_counter(raw_counter: Any, run_history: list[LastRunSummary]) -> int:

@@ -62,10 +62,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and automatically boost circulation to mix stratified air.
 - **Unified Device Bindings & Cross-Device Wiring:** Combine multiple entities
   belonging to one physical device (control + mode select + power relay + power
-  sensor) with automatic same-device grouping, duplicate-control protection,
-  an internal **Device Wiring** subentry for cross-device setups (e.g. a
-  heater or fan paired with a separate smart plug), and unified storage under
-  `device_bindings` (auto-migrated seamlessly, keeping the 3-step setup wizard
+  sensor) with automatic same-device grouping, cross-flow duplicate-actuator
+  protection, a **Device Wiring** subentry for cross-device setups (e.g. a
+  humidifier, dehumidifier, heater, or fan paired with a separate smart plug),
+  and unified storage under `device_bindings` (keeping the 3-step setup wizard
   unchanged).
 - **Live Action Hints, Settings-Limit & Capacity Diagnostics:**
   - Compact live **Action Hints** (e.g. open/close window, refill/empty tank,
@@ -92,6 +92,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Pre-v1.0 Clean-Slate Schema & Uniqueness Guards:** Reset config-entry and
+  runtime storage schemas to canonical `v1.1`, removed pre-v1.0 migration chains
+  and dual legacy keys (`tent_camera`, `humidifier_power_sensor`,
+  `dehumidifier_power_sensor`, flat actuator fallbacks, duplicated
+  `last_run_summary` / `current_run_name`), nested persisted counters under
+  `counters` and archived run metadata under `metadata`, and added cross-flow
+  actuator uniqueness validation across ConfigFlow, subentries, and entity
+  rebind repairs (while permitting reversible split-AC `climate.*` dual-use).
 - **Smarter Climate, Transition & Multi-Tent Control:**
   - **Unified exhaust authority & hysteresis:** Eliminated exhaust dead zones
     and limit-cycling near Lung-Room temperature, added manual-hold awareness,

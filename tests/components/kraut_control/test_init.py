@@ -6,7 +6,6 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control import adapters, async_setup, engine, frontend
 from custom_components.kraut_control.const import (
@@ -19,12 +18,12 @@ from custom_components.kraut_control.const import (
     CONF_OPERATING_MODE,
     CONF_PHASE_DAY,
     CONF_TEMP_SENSORS,
-    CONFIG_ENTRY_MINOR_VERSION,
-    CONFIG_ENTRY_VERSION,
     DEFAULT_NAME,
     DOMAIN,
 )
 from custom_components.kraut_control.engine.models import GrowthPhase, OperatingMode
+
+from ._helpers import make_growbox_entry
 
 
 async def test_three_step_setup_multi_tent_and_entry_lifecycle(hass: HomeAssistant) -> None:
@@ -134,20 +133,14 @@ async def test_three_step_setup_multi_tent_and_entry_lifecycle(hass: HomeAssista
 
 async def test_setup_entry_falls_back_on_unknown_enum_values(hass: HomeAssistant) -> None:
     """Invalid phase/mode strings in entry data fall back safely without crashing setup."""
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Fallback Tent",
+    entry = make_growbox_entry(
+        name="Fallback Tent",
         unique_id="fallback_tent",
-        data={
-            CONF_NAME: "Fallback Tent",
-            CONF_TEMP_SENSORS: ["sensor.t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h"],
-            CONF_INITIAL_PHASE: "not_a_phase",
-            CONF_OPERATING_MODE: "not_a_mode",
-            CONF_PHASE_DAY: 1,
-        },
+        temp_sensors=("sensor.t",),
+        humidity_sensors=("sensor.h",),
+        initial_phase="not_a_phase",
+        operating_mode="not_a_mode",
+        phase_day=1,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -155,16 +148,12 @@ async def test_setup_entry_falls_back_on_unknown_enum_values(hass: HomeAssistant
     assert entry.runtime_data.state.operating_mode is OperatingMode.AUTOPILOT
 
     # Non-string phase/mode also falls back cleanly
-    entry2 = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Numeric Tent",
+    entry2 = make_growbox_entry(
+        name="Numeric Tent",
         unique_id="numeric_tent",
-        data={
-            CONF_NAME: "Numeric Tent",
-            CONF_TEMP_SENSORS: ["sensor.t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h"],
+        temp_sensors=("sensor.t",),
+        humidity_sensors=("sensor.h",),
+        extra_data={
             CONF_INITIAL_PHASE: 123,
             CONF_OPERATING_MODE: 456,
         },
@@ -186,7 +175,6 @@ async def test_r4_setup_failure_cleans_up_lung_room_and_filters_stale_holds(
     from homeassistant.util import dt as dt_util
 
     from custom_components.kraut_control.const import (
-        CONF_EXHAUST_FAN,
         CONF_ROOM_NAME,
         CONF_ROOM_VENTILATION_ENTITY,
         SUBENTRY_TYPE_LUNG_ROOM,
@@ -195,19 +183,13 @@ async def test_r4_setup_failure_cleans_up_lung_room_and_filters_stale_holds(
     from custom_components.kraut_control.persistence import KrautControlStore
 
     # R4-04: Failed first refresh must clean up Lung-Room registration & room tracker!
-    bad_entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Failing Setup Tent",
+    bad_entry = make_growbox_entry(
+        name="Failing Setup Tent",
         unique_id="failing_setup_tent",
-        data={
-            CONF_NAME: "Failing Setup Tent",
-            CONF_TEMP_SENSORS: ["sensor.t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h"],
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_OPERATING_MODE: "autopilot",
-        },
+        temp_sensors=("sensor.t",),
+        humidity_sensors=("sensor.h",),
+        initial_phase="early_veg",
+        operating_mode="autopilot",
         subentries_data=[
             {
                 "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
@@ -237,20 +219,14 @@ async def test_r4_setup_failure_cleans_up_lung_room_and_filters_stale_holds(
     assert "leak_check_room" not in domain_arbiter._rooms
 
     # R4-09: Persisted manual_holds for removed actuators are not restored on setup
-    entry_holds = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Hold Filter Tent",
+    entry_holds = make_growbox_entry(
+        name="Hold Filter Tent",
         unique_id="hold_filter_tent",
-        data={
-            CONF_NAME: "Hold Filter Tent",
-            CONF_TEMP_SENSORS: ["sensor.t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h"],
-            CONF_EXHAUST_FAN: "fan.live_exh",
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_OPERATING_MODE: "advisor",
-        },
+        temp_sensors=("sensor.t",),
+        humidity_sensors=("sensor.h",),
+        exhaust_fan="fan.live_exh",
+        initial_phase="early_veg",
+        operating_mode="advisor",
     )
     entry_holds.add_to_hass(hass)
     store = KrautControlStore(hass, entry_holds.entry_id)

@@ -14,27 +14,17 @@ from zoneinfo import ZoneInfo
 import homeassistant.components as ha_components
 import pytest
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.const import ATTR_ENTITY_ID, CONF_NAME
+from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import ServiceValidationError
 from PIL import Image
-from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
     CONF_CAMERA_SNAPSHOTS_PER_DAY,
     CONF_CAMERA_TIMELAPSE_GIF,
-    CONF_GENETICS_TYPE,
-    CONF_GROW_LIGHT,
-    CONF_HUMIDITY_SENSORS,
-    CONF_INITIAL_PHASE,
     CONF_LIGHTS_ON_TIME,
-    CONF_OPERATING_MODE,
-    CONF_PHASE_DAY,
-    CONF_TEMP_SENSORS,
-    CONF_TENT_CAMERA,
-    CONFIG_ENTRY_MINOR_VERSION,
-    CONFIG_ENTRY_VERSION,
+    CONF_TENT_CAMERAS,
     DOMAIN,
     EXPORT_DIR_NAME,
     MAX_SNAPSHOTS_PER_RUN,
@@ -47,6 +37,7 @@ from custom_components.kraut_control.engine.photoperiod import (
     PhotoperiodWindow,
     evaluate_photoperiod_window,
 )
+from custom_components.kraut_control.flows.options_schemas import FORM_PRIMARY_CAMERA
 from custom_components.kraut_control.persistence import (
     LastRunSummary,
     RunSnapshotRecord,
@@ -59,6 +50,8 @@ from custom_components.kraut_control.runs.snapshots import (
     encode_snapshot_jpeg,
     select_due_snapshot_slot,
 )
+
+from ._helpers import make_growbox_entry
 
 
 def _make_image_bytes(
@@ -713,23 +706,17 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
     hass.states.async_set("light.cam_led", "on", {"brightness": 255})
     hass.states.async_set("camera.tent_cam", "idle")
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Photo Tent",
+    entry = make_growbox_entry(
+        name="Photo Tent",
         unique_id="photo_tent",
-        data={
-            CONF_NAME: "Photo Tent",
-            CONF_TEMP_SENSORS: ["sensor.cam_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.cam_h"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_flower",
-            CONF_PHASE_DAY: 10,
-            CONF_GROW_LIGHT: "light.cam_led",
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_OPERATING_MODE: "advisor",
-        },
+        temp_sensors=("sensor.cam_t",),
+        humidity_sensors=("sensor.cam_h",),
+        genetics_type="photoperiod",
+        initial_phase="early_flower",
+        phase_day=10,
+        grow_light="light.cam_led",
+        lights_on_time="06:00:00",
+        operating_mode="advisor",
         options={},
     )
     entry.add_to_hass(hass)
@@ -765,7 +752,7 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
         saved_opt = await hass.config_entries.options.async_configure(
             cam_form["flow_id"],
             {
-                CONF_TENT_CAMERA: "camera.tent_cam",
+                FORM_PRIMARY_CAMERA: "camera.tent_cam",
                 CONF_CAMERA_SNAPSHOTS_PER_DAY: "1",
                 CONF_CAMERA_TIMELAPSE_GIF: True,
             },
@@ -1043,24 +1030,18 @@ async def test_r8_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
     hass.states.async_set("sensor.r8_cam_t", "24.0")
     hass.states.async_set("sensor.r8_cam_h", "55.0")
     hass.states.async_set("light.r8_cam_l", "on")
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="R8 Cam Tent",
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        data={
-            CONF_NAME: "R8 Cam Tent",
-            CONF_TEMP_SENSORS: ["sensor.r8_cam_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.r8_cam_h"],
-            CONF_GROW_LIGHT: "light.r8_cam_l",
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: GrowthPhase.EARLY_VEG.value,
-            CONF_PHASE_DAY: 1,
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    entry = make_growbox_entry(
+        name="R8 Cam Tent",
+        temp_sensors=("sensor.r8_cam_t",),
+        humidity_sensors=("sensor.r8_cam_h",),
+        grow_light="light.r8_cam_l",
+        genetics_type="photoperiod",
+        initial_phase=GrowthPhase.EARLY_VEG.value,
+        phase_day=1,
+        operating_mode="autopilot",
         options={
             CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_TENT_CAMERA: "camera.r8_cam",
+            CONF_TENT_CAMERAS: [{"entity_id": "camera.r8_cam"}],
             CONF_CAMERA_SNAPSHOTS_PER_DAY: 2,
         },
     )
@@ -1291,7 +1272,6 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_snapsho
         entry,
         options={
             **entry.options,
-            CONF_TENT_CAMERA: "camera.top",
             CONF_TENT_CAMERAS: [
                 {"entity_id": "camera.top", "label": "Top View"},
                 {"entity_id": "image.side", "label": "Side Canopy"},
@@ -1771,14 +1751,11 @@ async def test_scheduled_snapshot_runs_decoupled_after_tick_lock_and_unloads_cle
     hass.states.async_set("binary_sensor.dec_leak", "off")
     hass.states.async_set("camera.dec_cam", "idle")
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Decoupled Cam Tent",
-        data={
-            CONF_TEMP_SENSORS: ["sensor.dec_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.dec_h"],
-            CONF_GROW_LIGHT: "switch.dec_light",
-        },
+    entry = make_growbox_entry(
+        name="Decoupled Cam Tent",
+        temp_sensors=("sensor.dec_t",),
+        humidity_sensors=("sensor.dec_h",),
+        grow_light="switch.dec_light",
         options={
             CONF_LEAK_SENSOR: "binary_sensor.dec_leak",
             CONF_TENT_CAMERAS: [{"entity_id": "camera.dec_cam", "label": "Main"}],

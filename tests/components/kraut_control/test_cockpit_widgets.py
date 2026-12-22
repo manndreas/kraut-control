@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from homeassistant import config_entries
-from homeassistant.const import CONF_NAME, STATE_UNAVAILABLE
+from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
@@ -24,20 +24,13 @@ from custom_components.kraut_control.advisors.ai import build_live_context_markd
 from custom_components.kraut_control.coercion import days_since
 from custom_components.kraut_control.const import (
     CONF_AUTOFLOWER_HOURS_ON,
-    CONF_CIRCULATION_FANS,
-    CONF_EXHAUST_FAN,
-    CONF_EXHAUST_MODE_SELECT,
     CONF_GENETICS_TYPE,
     CONF_GROW_LIGHT,
-    CONF_HUMIDITY_SENSORS,
-    CONF_INITIAL_PHASE,
     CONF_INTERVAL_HOURS,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
-    CONF_LIGHTS_ON_TIME,
     CONF_MAX_PULSE_WATCHDOG_SECONDS,
     CONF_MAX_ROOM_RH_PCT,
-    CONF_OPERATING_MODE,
     CONF_PULSE_SECONDS,
     CONF_QUIET_HOURS_ENABLED,
     CONF_QUIET_HOURS_END,
@@ -49,7 +42,6 @@ from custom_components.kraut_control.const import (
     CONF_SHADING_COVERS,
     CONF_STANDBY_RELEASE_POLICY,
     CONF_SUBSTRATE_TYPE,
-    CONF_TEMP_SENSORS,
     CONF_ZONE_NAME,
     DOMAIN,
     IRRIGATION_MODE_INTERVAL,
@@ -90,6 +82,8 @@ from custom_components.kraut_control.frontend.const import (
 from custom_components.kraut_control.identifiers import entity_unique_id
 from custom_components.kraut_control.logbook import format_activity_message
 from custom_components.kraut_control.persistence import StoredGrowboxState
+
+from ._helpers import make_growbox_entry
 
 
 def test_compute_next_light_transition_utc_dst_wrap_and_continuous_modes() -> None:
@@ -465,33 +459,24 @@ async def _setup_widget_tent(
         if not hass.services.has_service(domain, svc):
             hass.services.async_register(domain, svc, lambda _call: None)
 
-    data: dict[str, Any] = {
-        CONF_NAME: name,
-        CONF_GENETICS_TYPE: genetics,
-        CONF_INITIAL_PHASE: phase,
-        CONF_OPERATING_MODE: operating_mode,
-        CONF_TEMP_SENSORS: ["sensor.wt_temp"],
-        CONF_HUMIDITY_SENSORS: ["sensor.wt_rh"],
-        CONF_LIGHTS_ON_TIME: "10:00:00",
-        CONF_EXHAUST_FAN: "number.wt_exhaust",
-        CONF_EXHAUST_MODE_SELECT: "select.wt_exhaust_mode",
-        CONF_CIRCULATION_FANS: ["switch.wt_circ"],
-    }
-    if with_light:
-        data[CONF_GROW_LIGHT] = "light.wt_lamp"
-
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title=name,
-        data=data,
+    entry = make_growbox_entry(
+        name=name,
+        genetics_type=genetics,
+        initial_phase=phase,
+        operating_mode=operating_mode,
+        temp_sensors=("sensor.wt_temp",),
+        humidity_sensors=("sensor.wt_rh",),
+        lights_on_time="10:00:00",
+        grow_light="light.wt_lamp" if with_light else None,
+        exhaust_fan="number.wt_exhaust",
+        exhaust_mode_select="select.wt_exhaust_mode",
+        circulation_fans=("switch.wt_circ",),
         options={
             CONF_QUIET_HOURS_ENABLED: True,
             CONF_QUIET_HOURS_START: "22:00:00",
             CONF_QUIET_HOURS_END: "07:00:00",
             CONF_AUTOFLOWER_HOURS_ON: autoflower_hours,
         },
-        version=1,
-        minor_version=4,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -1580,7 +1565,6 @@ async def test_climate_targets_ws_and_dark_intervals(hass: HomeAssistant) -> Non
 
     from custom_components.kraut_control.const import (
         CONF_AUTOFLOWER_HOURS_ON,
-        CONF_GENETICS_TYPE,
     )
 
     hass.config_entries.async_update_entry(
@@ -1619,7 +1603,6 @@ async def test_r10_switched_dimmer_uis_widgets_light_cycle_and_numeric_guards(
     from custom_components.kraut_control.adapters.base import variable_if_feature
     from custom_components.kraut_control.const import (
         CONF_ELECTRICITY_PRICE_PER_KWH,
-        CONF_GROW_LIGHT_POWER_SWITCH,
     )
     from custom_components.kraut_control.frontend import (
         build_journal_response,
@@ -1668,19 +1651,15 @@ async def test_r10_switched_dimmer_uis_widgets_light_cycle_and_numeric_guards(
     )
     hass.states.async_set(mode_reg.entity_id, "Auto", {"options": ["Off", "On", "Auto", "VPD"]})
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Switched UIS Tent",
-        data={
-            CONF_NAME: "Switched UIS Tent",
-            CONF_TEMP_SENSORS: ["sensor.sd_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.sd_h"],
-            CONF_INITIAL_PHASE: GrowthPhase.EARLY_FLOWER.value,
-            CONF_OPERATING_MODE: OperatingMode.AUTOPILOT.value,
-            CONF_LIGHTS_ON_TIME: "10:00:00",
-            CONF_GROW_LIGHT: num_reg.entity_id,
-            CONF_GROW_LIGHT_POWER_SWITCH: "switch.sd_relay",
-        },
+    entry = make_growbox_entry(
+        name="Switched UIS Tent",
+        temp_sensors=("sensor.sd_t",),
+        humidity_sensors=("sensor.sd_h",),
+        initial_phase=GrowthPhase.EARLY_FLOWER.value,
+        operating_mode=OperatingMode.AUTOPILOT.value,
+        lights_on_time="10:00:00",
+        grow_light=num_reg.entity_id,
+        grow_light_power_switch="switch.sd_relay",
         options={
             CONF_ELECTRICITY_PRICE_PER_KWH: None,
         },
@@ -1949,9 +1928,7 @@ async def test_step1_mold_alert_detail_and_layout_edge_branches(hass: HomeAssist
         _format_mold_alert_detail,
     )
     from custom_components.kraut_control.const import (
-        CONF_INITIAL_PHASE,
         CONF_ROOM_TEMP_SENSORS,
-        CONF_TEMP_SENSORS,
         SUBENTRY_TYPE_LUNG_ROOM,
     )
     from custom_components.kraut_control.frontend.dashboard.lung_rooms_view import (
@@ -1989,15 +1966,11 @@ async def test_step1_mold_alert_detail_and_layout_edge_branches(hass: HomeAssist
     hass.states.async_set("sensor.s1_rh", "58.0")
     hass.states.async_set("sensor.s1_room_temp", "21.0")
     hass.states.async_set("sensor.s1_room_rh", "68.0")
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Step1 Tent",
-        data={
-            CONF_NAME: "Step1 Tent",
-            CONF_TEMP_SENSORS: ["sensor.s1_temp"],
-            CONF_HUMIDITY_SENSORS: ["sensor.s1_rh"],
-            CONF_INITIAL_PHASE: GrowthPhase.LATE_FLOWER.value,
-        },
+    entry = make_growbox_entry(
+        name="Step1 Tent",
+        temp_sensors=("sensor.s1_temp",),
+        humidity_sensors=("sensor.s1_rh",),
+        initial_phase=GrowthPhase.LATE_FLOWER.value,
         subentries_data=[
             {
                 "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
@@ -2118,7 +2091,6 @@ async def test_irrigation_overview_widget_and_ws_handler(hass: HomeAssistant) ->
 
     from custom_components.kraut_control.const import (
         CONF_EC_SENSOR,
-        CONF_INITIAL_PHASE,
         CONF_INTERVAL_HOURS,
         CONF_IRRIGATION_ACTUATOR,
         CONF_IRRIGATION_MODE,
@@ -2126,7 +2098,6 @@ async def test_irrigation_overview_widget_and_ws_handler(hass: HomeAssistant) ->
         CONF_PULSE_SECONDS,
         CONF_SOIL_MOISTURE_SENSOR,
         CONF_SUBSTRATE_TYPE,
-        CONF_TEMP_SENSORS,
         CONF_WATER_TEMP_SENSOR,
         CONF_ZONE_NAME,
         SUBENTRY_TYPE_IRRIGATION_ZONE,
@@ -2178,15 +2149,11 @@ async def test_irrigation_overview_widget_and_ws_handler(hass: HomeAssistant) ->
     hass.states.async_set("sensor.irr_z1_ph", "7.3")  # high drift (> 6.8)
     hass.states.async_set("sensor.irr_z1_wtemp", STATE_UNAVAILABLE)
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Irr Widget Tent",
-        data={
-            CONF_NAME: "Irr Widget Tent",
-            CONF_TEMP_SENSORS: ["sensor.irr_t_temp"],
-            CONF_HUMIDITY_SENSORS: ["sensor.irr_t_rh"],
-            CONF_INITIAL_PHASE: GrowthPhase.LATE_FLOWER.value,
-        },
+    entry = make_growbox_entry(
+        name="Irr Widget Tent",
+        temp_sensors=("sensor.irr_t_temp",),
+        humidity_sensors=("sensor.irr_t_rh",),
+        initial_phase=GrowthPhase.LATE_FLOWER.value,
         subentries_data=[
             {
                 "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
@@ -2665,12 +2632,6 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
         CONF_CONTAINER_HUMIDITY_SENSOR,
         CONF_CONTAINER_NAME,
         CONF_CONTAINER_TEMP_SENSOR,
-        CONF_DEHUMIDIFIER,
-        CONF_HUMIDITY_SENSORS,
-        CONF_INITIAL_PHASE,
-        CONF_OPERATING_MODE,
-        CONF_TEMP_SENSORS,
-        DOMAIN,
         SUBENTRY_TYPE_CURING_CONTAINER,
     )
     from custom_components.kraut_control.engine import GrowthPhase
@@ -2842,17 +2803,13 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
     hass.states.async_set("sensor.jar2_rh", "60.2")
     hass.states.async_set("sensor.jar3_rh", "53.8")
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Dry Cure Widget Tent",
-        data={
-            "name": "Dry Cure Widget Tent",
-            CONF_TEMP_SENSORS: ["sensor.cur_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.cur_h"],
-            CONF_DEHUMIDIFIER: "switch.cur_dehum",
-            CONF_INITIAL_PHASE: GrowthPhase.DRYING.value,
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    entry = make_growbox_entry(
+        name="Dry Cure Widget Tent",
+        temp_sensors=("sensor.cur_t",),
+        humidity_sensors=("sensor.cur_h",),
+        dehumidifier="switch.cur_dehum",
+        initial_phase=GrowthPhase.DRYING.value,
+        operating_mode="autopilot",
         subentries_data=[
             {
                 "subentry_type": SUBENTRY_TYPE_CURING_CONTAINER,
@@ -3228,15 +3185,8 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
     from homeassistant.helpers import entity_registry as er
 
     from custom_components.kraut_control.const import (
-        CONF_CARBON_FILTER_INSTALLED,
         CONF_ELECTRICITY_PRICE_PER_KWH,
-        CONF_EXHAUST_FAN,
-        CONF_GENETICS_TYPE,
-        CONF_HUMIDITY_SENSORS,
-        CONF_INITIAL_PHASE,
-        CONF_OPERATING_MODE,
         CONF_POWER_SENSOR,
-        CONF_TEMP_SENSORS,
         DOMAIN,
         SERVICE_RESET_CARBON_FILTER_WEAR,
     )
@@ -3276,19 +3226,15 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
     hass.states.async_set("fan.run_w_ex", "on", {"percentage": 45})
     hass.states.async_set("sensor.run_w_power", "310")
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Run Widget Tent",
-        data={
-            "name": "Run Widget Tent",
-            CONF_TEMP_SENSORS: ["sensor.run_w_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.run_w_h"],
-            CONF_EXHAUST_FAN: "fan.run_w_ex",
-            CONF_CARBON_FILTER_INSTALLED: True,
-            CONF_GENETICS_TYPE: GeneticsType.AUTOFLOWER.value,
-            CONF_INITIAL_PHASE: GrowthPhase.EARLY_FLOWER.value,
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    entry = make_growbox_entry(
+        name="Run Widget Tent",
+        temp_sensors=("sensor.run_w_t",),
+        humidity_sensors=("sensor.run_w_h",),
+        exhaust_fan="fan.run_w_ex",
+        carbon_filter_installed=True,
+        genetics_type=GeneticsType.AUTOFLOWER.value,
+        initial_phase=GrowthPhase.EARLY_FLOWER.value,
+        operating_mode="autopilot",
         options={
             CONF_POWER_SENSOR: "sensor.run_w_power",
             CONF_ELECTRICITY_PRICE_PER_KWH: 0.35,
@@ -3501,16 +3447,13 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
     assert offline_stab_res["limiting_factor"] == "sensor_unavailable"
 
     # Minimal tent without power sensor or AKF omits both optional blocks cleanly
-    bare_entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Bare Run Tent",
-        data={
-            "name": "Bare Run Tent",
-            CONF_TEMP_SENSORS: ["sensor.run_w_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.run_w_h"],
-            CONF_INITIAL_PHASE: GrowthPhase.EARLY_VEG.value,
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    bare_entry = make_growbox_entry(
+        name="Bare Run Tent",
+        temp_sensors=("sensor.run_w_t",),
+        humidity_sensors=("sensor.run_w_h",),
+        initial_phase=GrowthPhase.EARLY_VEG.value,
+        operating_mode="autopilot",
+        carbon_filter_installed=False,
     )
     bare_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(bare_entry.entry_id)
@@ -3523,7 +3466,7 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
         hass, coord=bare_entry.runtime_data.coordinator, power_sensor_eid=None, data=None
     ) == (None, None, False, [])
 
-    # Metadata run_name fallback when current_run_name is None + cold start (coord.data is None)
+    # Metadata run_name resolution + cold start (coord.data is None)
     coord.stored_state.current_run_metadata = RunMetadata(run_name="Meta Haze #1")
     coord.data = None
     try:
@@ -3602,25 +3545,18 @@ async def test_growbox_overview_widget_and_ws(
         CONF_CONTAINER_HUMIDITY_SENSOR,
         CONF_CONTAINER_NAME,
         CONF_DAILY_MAX_SECONDS,
-        CONF_EXHAUST_FAN,
-        CONF_GROW_LIGHT,
-        CONF_HUMIDITY_SENSORS,
-        CONF_INITIAL_PHASE,
         CONF_INTERVAL_HOURS,
         CONF_IRRIGATION_ACTUATOR,
         CONF_IRRIGATION_MODE,
         CONF_MAX_PULSE_WATCHDOG_SECONDS,
         CONF_MAX_ROOM_RH_PCT,
-        CONF_OPERATING_MODE,
         CONF_PULSE_SECONDS,
         CONF_ROOM_HUMIDITY_SENSORS,
         CONF_ROOM_NAME,
         CONF_ROOM_TEMP_SENSORS,
         CONF_SUBSTRATE_TYPE,
-        CONF_TEMP_SENSORS,
-        CONF_TENT_CAMERA,
+        CONF_TENT_CAMERAS,
         CONF_ZONE_NAME,
-        DOMAIN,
         SECTION_IRRIGATION_SCHEDULE,
         SECTION_LUNG_ROOM_LIMITS,
         SUBENTRY_TYPE_CURING_CONTAINER,
@@ -3683,20 +3619,16 @@ async def test_growbox_overview_widget_and_ws(
         "camera.ov_cam", "idle", {"entity_picture": "/api/camera_proxy/camera.ov_cam?token=abc"}
     )
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Overview Tent",
-        data={
-            "name": "Overview Tent",
-            CONF_TEMP_SENSORS: ["sensor.ov_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.ov_h"],
-            CONF_GROW_LIGHT: "light.ov_lamp",
-            CONF_EXHAUST_FAN: "fan.ov_ex",
-            CONF_INITIAL_PHASE: GrowthPhase.LATE_FLOWER.value,
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    entry = make_growbox_entry(
+        name="Overview Tent",
+        temp_sensors=("sensor.ov_t",),
+        humidity_sensors=("sensor.ov_h",),
+        grow_light="light.ov_lamp",
+        exhaust_fan="fan.ov_ex",
+        initial_phase=GrowthPhase.LATE_FLOWER.value,
+        operating_mode="autopilot",
         options={
-            CONF_TENT_CAMERA: "camera.ov_cam",
+            CONF_TENT_CAMERAS: [{"entity_id": "camera.ov_cam"}],
         },
     )
     entry.add_to_hass(hass)
@@ -4050,16 +3982,12 @@ async def test_growbox_overview_widget_and_ws(
     # Dedicated drying tent (no grow light, drying equilibrium summary, neutral VPD)
     hass.states.async_set("sensor.dry_ov_t", "18.5")
     hass.states.async_set("sensor.dry_ov_h", "59.0")
-    dry_entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Overview",  # Also exercises reserved slug collision ("overview")!
-        data={
-            "name": "Overview",
-            CONF_TEMP_SENSORS: ["sensor.dry_ov_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.dry_ov_h"],
-            CONF_INITIAL_PHASE: GrowthPhase.DRYING.value,
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    dry_entry = make_growbox_entry(
+        name="Overview",  # Also exercises reserved slug collision ("overview")!
+        temp_sensors=("sensor.dry_ov_t",),
+        humidity_sensors=("sensor.dry_ov_h",),
+        initial_phase=GrowthPhase.DRYING.value,
+        operating_mode="autopilot",
     )
     dry_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(dry_entry.entry_id)

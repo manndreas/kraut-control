@@ -8,27 +8,20 @@ from typing import Any
 
 import pytest
 from homeassistant import config_entries
-from homeassistant.const import ATTR_ENTITY_ID, CONF_NAME
+from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
     CONF_BURP_ALERT_RH_PCT,
-    CONF_CIRCULATION_FANS,
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_NAME,
     CONF_DAILY_MAX_SECONDS,
-    CONF_EXHAUST_FAN,
-    CONF_GROW_LIGHT,
-    CONF_HUMIDIFIER,
-    CONF_HUMIDITY_SENSORS,
-    CONF_INITIAL_PHASE,
+    CONF_DEVICE_BINDINGS,
     CONF_INTERVAL_HOURS,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
     CONF_MAX_PULSE_WATCHDOG_SECONDS,
     CONF_MAX_ROOM_RH_PCT,
-    CONF_OPERATING_MODE,
     CONF_POWER_SENSOR,
     CONF_PULSE_SECONDS,
     CONF_ROOM_HUMIDITY_SENSORS,
@@ -37,7 +30,6 @@ from custom_components.kraut_control.const import (
     CONF_SOIL_MOISTURE_SENSOR,
     CONF_STANDBY_RELEASE_POLICY,
     CONF_SUBSTRATE_TYPE,
-    CONF_TEMP_SENSORS,
     CONF_ZONE_NAME,
     DOMAIN,
     SECTION_IRRIGATION_SCHEDULE,
@@ -48,11 +40,12 @@ from custom_components.kraut_control.const import (
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
+from custom_components.kraut_control.flows.options_schemas import FORM_PRIMARY_CAMERA
 from custom_components.kraut_control.frontend import (
     build_dashboard_config,
 )
 
-from ._helpers import create_tent
+from ._helpers import create_tent, make_growbox_entry
 
 
 async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_select(
@@ -72,7 +65,6 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
         CONF_LUX_TO_PPFD_FACTOR,
         CONF_PPFD_SENSOR,
         CONF_REGISTER_SIDEBAR_DASHBOARD,
-        CONF_TENT_CAMERA,
         OPT_LIGHT_INTENSITY_MODE,
     )
     from custom_components.kraut_control.frontend import (
@@ -137,7 +129,7 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
     await hass.config_entries.options.async_configure(
         str(opt_cam["flow_id"]),
         {
-            CONF_TENT_CAMERA: "camera.tent_live",
+            FORM_PRIMARY_CAMERA: "camera.tent_live",
         },
     )
     await hass.async_block_till_done()
@@ -294,7 +286,6 @@ async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
     from homeassistant.components.lovelace import LovelaceData
     from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_STORAGE
     from homeassistant.core import Context
-    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.advisors.capabilities import has_variable_circulation_fan
     from custom_components.kraut_control.const import (
@@ -357,17 +348,13 @@ async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
 
     # Tent 1: binary switch.* circulation fan only (no exhaust) -> quiet_hours created,
     # min/max_circulation_speed omitted; standby_baseline_fan_pct=40% without preset!
-    t1 = MockConfigEntry(
-        domain=DOMAIN,
-        title="Binary Circ Tent",
-        data={
-            CONF_NAME: "Binary Circ Tent",
-            CONF_TEMP_SENSORS: ["sensor.standby_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.standby_h"],
-            CONF_CIRCULATION_FANS: ["switch.standby_circ_plug"],
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    t1 = make_growbox_entry(
+        name="Binary Circ Tent",
+        temp_sensors=("sensor.standby_t",),
+        humidity_sensors=("sensor.standby_h",),
+        circulation_fans=("switch.standby_circ_plug",),
+        initial_phase="early_veg",
+        operating_mode="autopilot",
         subentries_data=[
             {
                 "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
@@ -401,14 +388,22 @@ async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
     hass.states.async_set("fan.standby_onoff_only", "on", {"supported_features": 0})
     fake_coord = SimpleNamespace(
         hass=hass,
-        entry=SimpleNamespace(data={CONF_CIRCULATION_FANS: ["number.standby_kwl"]}),
+        entry=SimpleNamespace(
+            data={
+                CONF_DEVICE_BINDINGS: [{"role": "circulation_fan", "control": "number.standby_kwl"}]
+            }
+        ),
     )
     assert has_variable_circulation_fan(fake_coord) is True
-    fake_coord.entry.data = {CONF_CIRCULATION_FANS: ["fan.standby_onoff_only"]}
+    fake_coord.entry.data = {
+        CONF_DEVICE_BINDINGS: [{"role": "circulation_fan", "control": "fan.standby_onoff_only"}]
+    }
     assert has_variable_circulation_fan(fake_coord) is False
-    fake_coord.entry.data = {CONF_CIRCULATION_FANS: ["fan.standby_hrv"]}
+    fake_coord.entry.data = {
+        CONF_DEVICE_BINDINGS: [{"role": "circulation_fan", "control": "fan.standby_hrv"}]
+    }
     assert has_variable_circulation_fan(fake_coord) is True
-    fake_coord.entry.data = {CONF_CIRCULATION_FANS: [""]}
+    fake_coord.entry.data = {CONF_DEVICE_BINDINGS: []}
     assert has_variable_circulation_fan(fake_coord) is False
 
     # Standby honors standby_baseline_fan_pct=40% on fan.standby_hrv instead of preset "low"
@@ -446,16 +441,12 @@ async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
 
     # Second tent joins shared room -> existing ventilation adapter instance is preserved
     orig_vent_adapter = room_rt.ventilation_adapter
-    t2 = MockConfigEntry(
-        domain=DOMAIN,
-        title="Partner Tent",
-        data={
-            CONF_NAME: "Partner Tent",
-            CONF_TEMP_SENSORS: ["sensor.standby_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.standby_h"],
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    t2 = make_growbox_entry(
+        name="Partner Tent",
+        temp_sensors=("sensor.standby_t",),
+        humidity_sensors=("sensor.standby_h",),
+        initial_phase="early_veg",
+        operating_mode="autopilot",
         subentries_data=[
             {
                 "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
@@ -646,22 +637,17 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
 async def test_dashboard_omits_disabled_entities(hass: HomeAssistant) -> None:
     """Verify disabled KrautControl entities are omitted from the generated dashboard."""
     from homeassistant.helpers import entity_registry as er
-    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.frontend import build_dashboard_config
 
     hass.states.async_set("sensor.dash_dis_t", "24.0")
     hass.states.async_set("sensor.dash_dis_h", "55.0")
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Disabled Entity Tent",
-        data={
-            CONF_NAME: "Disabled Entity Tent",
-            CONF_TEMP_SENSORS: ["sensor.dash_dis_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.dash_dis_h"],
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    entry = make_growbox_entry(
+        name="Disabled Entity Tent",
+        temp_sensors=("sensor.dash_dis_t",),
+        humidity_sensors=("sensor.dash_dis_h",),
+        initial_phase="early_veg",
+        operating_mode="autopilot",
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -707,7 +693,6 @@ async def _build_two_tent_layout_dashboard(
 ) -> tuple[dict[str, Any], Any, Any]:
     """Set up Flower Box + Dry Box + shared Lung Room and return generated DE dashboard config."""
     from homeassistant.helpers import entity_registry as er
-    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.const import (
         CONF_EC_SENSOR,
@@ -778,20 +763,16 @@ async def _build_two_tent_layout_dashboard(
 
     # Tent 1: full setup (3 windows exercises odd-count packing); Tent 2: drying tent without
     # a grow light (exercises omitted Lighting section and full-width Pause button).
-    t1 = MockConfigEntry(
-        domain=DOMAIN,
-        title="Flower Box",
-        data={
-            CONF_NAME: "Flower Box",
-            CONF_TEMP_SENSORS: ["sensor.grid_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.grid_h"],
-            CONF_INITIAL_PHASE: "early_flower",
-            CONF_OPERATING_MODE: "autopilot",
-            CONF_GROW_LIGHT: "light.grid_led",
-            CONF_EXHAUST_FAN: "number.exhaust_lvl",
-            CONF_CIRCULATION_FANS: ["fan.grid_circ_1", "fan.grid_circ_2"],
-            CONF_HUMIDIFIER: "switch.grid_hum",
-        },
+    t1 = make_growbox_entry(
+        name="Flower Box",
+        temp_sensors=("sensor.grid_t",),
+        humidity_sensors=("sensor.grid_h",),
+        initial_phase="early_flower",
+        operating_mode="autopilot",
+        grow_light="light.grid_led",
+        exhaust_fan="number.exhaust_lvl",
+        circulation_fans=("fan.grid_circ_1", "fan.grid_circ_2"),
+        humidifier="switch.grid_hum",
         options={
             CONF_PPFD_SENSOR: "sensor.grid_ppfd",
             CONF_POWER_SENSOR: "sensor.grid_power",
@@ -834,17 +815,13 @@ async def _build_two_tent_layout_dashboard(
             },
         ],
     )
-    t2 = MockConfigEntry(
-        domain=DOMAIN,
-        title="Dry Box",
-        data={
-            CONF_NAME: "Dry Box",
-            CONF_TEMP_SENSORS: ["sensor.grid_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.grid_h"],
-            CONF_INITIAL_PHASE: "drying",
-            CONF_OPERATING_MODE: "autopilot",
-            CONF_EXHAUST_FAN: "number.exhaust_lvl",
-        },
+    t2 = make_growbox_entry(
+        name="Dry Box",
+        temp_sensors=("sensor.grid_t",),
+        humidity_sensors=("sensor.grid_h",),
+        initial_phase="drying",
+        operating_mode="autopilot",
+        exhaust_fan="number.exhaust_lvl",
     )
     t1.add_to_hass(hass)
     assert await hass.config_entries.async_setup(t1.entry_id)
@@ -1176,17 +1153,13 @@ async def test_r10_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
     hass.states.async_set("sensor.dry_col3_t", "19.0")
     hass.states.async_set("sensor.dry_col3_h", "59.0")
     hass.states.async_set("fan.dry_col3_ex", "on", {"percentage": 35})
-    dry_entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Dry Col3 Tent",
-        data={
-            "name": "Dry Col3 Tent",
-            CONF_TEMP_SENSORS: ["sensor.dry_col3_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.dry_col3_h"],
-            CONF_EXHAUST_FAN: "fan.dry_col3_ex",
-            CONF_INITIAL_PHASE: "drying",
-            CONF_OPERATING_MODE: "autopilot",
-        },
+    dry_entry = make_growbox_entry(
+        name="Dry Col3 Tent",
+        temp_sensors=("sensor.dry_col3_t",),
+        humidity_sensors=("sensor.dry_col3_h",),
+        exhaust_fan="fan.dry_col3_ex",
+        initial_phase="drying",
+        operating_mode="autopilot",
     )
     dry_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(dry_entry.entry_id)

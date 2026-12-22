@@ -241,15 +241,17 @@ def build_run_summary(
         average_stability_score=view.average_stability_score,
         run_id=run_id,
         run_number=max(1, run_number),
-        run_name=run_name,
-        genetics_type=genetics_type,
-        cultivar=cultivar,
-        breeder=breeder,
-        plant_count=plant_count,
-        substrate_note=substrate_note,
-        dry_yield_grams=dry_yield_grams,
-        expected_harvest_day=expected_harvest_day,
-        harvest_slot_preference=harvest_slot_preference,
+        metadata=RunMetadata(
+            run_name=run_name,
+            cultivar=cultivar,
+            breeder=breeder,
+            genetics_type=genetics_type,
+            plant_count=plant_count,
+            substrate_note=substrate_note,
+            dry_yield_grams=dry_yield_grams,
+            expected_harvest_day=expected_harvest_day,
+            harvest_slot_preference=harvest_slot_preference,
+        ),
         started_at=counters.run_started_at,
         electricity_price_per_kwh=(
             round(max(0.0, electricity_price_per_kwh), 4)
@@ -306,7 +308,7 @@ def archive_active_cultivation_run(
         completed_flower_days=state.completed_flower_days,
         run_id=state.current_run_id,
         run_number=max(1, state.run_counter),
-        run_name=state.current_run_name or meta.run_name,
+        run_name=meta.run_name,
         genetics_type=str(meta.genetics_type or entry.data.get(CONF_GENETICS_TYPE, "photoperiod")),
         cultivar=meta.cultivar,
         breeder=meta.breeder,
@@ -348,7 +350,7 @@ def enrich_latest_run_with_drying(
     resolved_yield = (
         clean_optional_positive_float(dry_yield_grams)
         if dry_yield_grams is not None
-        else latest.dry_yield_grams
+        else latest.metadata.dry_yield_grams
     )
     updated = replace(
         latest,
@@ -356,7 +358,7 @@ def enrich_latest_run_with_drying(
         drying_energy_kwh=drying_kwh,
         drying_finished_at=now,
         notes=merged_notes,
-        dry_yield_grams=resolved_yield,
+        metadata=replace(latest.metadata, dry_yield_grams=resolved_yield),
         snapshots=merged_snapshots,
         journal=merged_journal,
     )
@@ -850,18 +852,18 @@ def apply_finish_run(
         cleaned_yield = (
             clean_optional_positive_float(dry_yield_grams)
             if dry_yield_grams is not None
-            else latest.dry_yield_grams
+            else latest.metadata.dry_yield_grams
         )
         if (
             cleaned is not None
             or state.current_run_journal
             or state.current_run_snapshots
-            or cleaned_yield != latest.dry_yield_grams
+            or cleaned_yield != latest.metadata.dry_yield_grams
         ):
             latest = replace(
                 latest,
                 notes=merge_notes(latest.notes, cleaned),
-                dry_yield_grams=cleaned_yield,
+                metadata=replace(latest.metadata, dry_yield_grams=cleaned_yield),
                 snapshots=_merge_run_snapshots(latest.snapshots, state.current_run_snapshots),
                 journal=_merge_run_journal(latest.journal, state.current_run_journal),
             )
@@ -1021,20 +1023,7 @@ def apply_update_run_metadata(
         # During Drying/Curing the active run_id is already archived; mirror edits there too.
         if _current_run_already_archived(state):
             latest = runs_of(state).require_latest_archived()
-            state.update_latest_archived_run(
-                replace(
-                    latest,
-                    run_name=updated_meta.run_name,
-                    cultivar=updated_meta.cultivar,
-                    breeder=updated_meta.breeder,
-                    genetics_type=updated_meta.genetics_type,
-                    plant_count=updated_meta.plant_count,
-                    substrate_note=updated_meta.substrate_note,
-                    dry_yield_grams=updated_meta.dry_yield_grams,
-                    expected_harvest_day=updated_meta.expected_harvest_day,
-                    harvest_slot_preference=updated_meta.harvest_slot_preference,
-                )
-            )
+            state.update_latest_archived_run(replace(latest, metadata=updated_meta))
         new_entry_genetics = (
             updated_meta.genetics_type
             if updated_meta.genetics_type
@@ -1048,18 +1037,7 @@ def apply_update_run_metadata(
         raise KeyError(run_id or "")
 
     updated_meta = _merge_meta(target_run.metadata)
-    updated_summary = replace(
-        target_run,
-        run_name=updated_meta.run_name,
-        cultivar=updated_meta.cultivar,
-        breeder=updated_meta.breeder,
-        genetics_type=updated_meta.genetics_type,
-        plant_count=updated_meta.plant_count,
-        substrate_note=updated_meta.substrate_note,
-        dry_yield_grams=updated_meta.dry_yield_grams,
-        expected_harvest_day=updated_meta.expected_harvest_day,
-        harvest_slot_preference=updated_meta.harvest_slot_preference,
-    )
+    updated_summary = replace(target_run, metadata=updated_meta)
     state.update_archived_run(updated_summary)
     return False, updated_summary.run_id, updated_meta, None
 

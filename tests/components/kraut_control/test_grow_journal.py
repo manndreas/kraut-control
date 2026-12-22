@@ -11,7 +11,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 from homeassistant import config_entries
 from homeassistant.components.http import KEY_HASS
-from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
@@ -24,14 +23,7 @@ from custom_components.kraut_control.advisors.ai import (
     build_live_context_markdown,
 )
 from custom_components.kraut_control.const import (
-    CONF_GENETICS_TYPE,
-    CONF_GROW_LIGHT,
-    CONF_HUMIDITY_SENSORS,
-    CONF_INITIAL_PHASE,
-    CONF_LIGHTS_ON_TIME,
-    CONF_OPERATING_MODE,
-    CONF_TEMP_SENSORS,
-    CONF_TENT_CAMERA,
+    CONF_TENT_CAMERAS,
     DOMAIN,
     EXPORT_DIR_NAME,
     JOURNAL_CATEGORY_NOTE,
@@ -66,6 +58,8 @@ from custom_components.kraut_control.runs.export import (
     async_build_growbox_export,
     format_export_markdown,
 )
+
+from ._helpers import make_growbox_entry
 
 
 def _as_dict(value: Any) -> dict[str, Any]:
@@ -104,24 +98,18 @@ async def _setup_journal_tent(
 
     options: dict[str, Any] = {}
     if with_camera:
-        options[CONF_TENT_CAMERA] = "camera.j_cam"
+        options[CONF_TENT_CAMERAS] = [{"entity_id": "camera.j_cam"}]
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title=name,
-        data={
-            CONF_NAME: name,
-            CONF_TEMP_SENSORS: ["sensor.j_temp"],
-            CONF_HUMIDITY_SENSORS: ["sensor.j_rh"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: phase,
-            CONF_GROW_LIGHT: "light.j_lamp",
-            CONF_LIGHTS_ON_TIME: lights_on_time,
-            CONF_OPERATING_MODE: OperatingMode.AUTOPILOT.value,
-        },
+    entry = make_growbox_entry(
+        name=name,
+        temp_sensors=("sensor.j_temp",),
+        humidity_sensors=("sensor.j_rh",),
+        genetics_type="photoperiod",
+        initial_phase=phase,
+        grow_light="light.j_lamp",
+        lights_on_time=lights_on_time,
+        operating_mode=OperatingMode.AUTOPILOT.value,
         options=options,
-        version=1,
-        minor_version=4,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -195,12 +183,12 @@ def test_store_journal_roundtrip_validation_and_capping() -> None:
     assert len(restored.run_history[0].journal) == 1
     assert restored.run_history[0].journal[0].text == f"Entry {MAX_JOURNAL_ENTRIES_PER_RUN + 4}"
 
-    # Backward compatibility: legacy v1.6 payload without journal keys loads cleanly
+    # Missing journal keys default cleanly to empty collections
     raw.pop("current_run_journal")
     raw["run_history"][0].pop("journal")
-    legacy = StoredGrowboxState.from_dict(raw)
-    assert legacy.current_run_journal == []
-    assert legacy.run_history[0].journal == ()
+    missing_journal = StoredGrowboxState.from_dict(raw)
+    assert missing_journal.current_run_journal == []
+    assert missing_journal.run_history[0].journal == ()
 
 
 async def test_journal_service_climate_context_camera_guards_and_logbook(

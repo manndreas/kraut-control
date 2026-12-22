@@ -16,6 +16,12 @@ from homeassistant.config_entries import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import selector, translation
 
+from ..bindings import (
+    ActuatorSlot,
+    collect_entry_actuator_slots,
+    lung_room_actuator_slots,
+    validate_actuator_uniqueness,
+)
 from ..coercion import opt_float as _opt_float
 from ..coercion import safe_float as _safe_float
 from ..coercion import safe_int as _safe_int
@@ -247,6 +253,7 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
             flat_input = flatten_sections(user_input, _LUNG_ROOM_SECTIONS)
             room_name, errors = _validate_lung_room_input(
                 self.hass,
+                entry,
                 flat_input,
                 exclude_entry_id=entry.entry_id,
             )
@@ -291,6 +298,7 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
             )
             room_name, errors = _validate_lung_room_input(
                 self.hass,
+                entry,
                 candidate,
                 exclude_entry_id=entry.entry_id,
                 ignore_room_key=old_room_key,
@@ -632,6 +640,7 @@ class DeviceBindingSubentryFlow(ConfigSubentryFlow):
 
             errors = _validate_device_binding(
                 entry,
+                hass=self.hass,
                 control=control,
                 mode_select=mode_select,
                 power_switch=power_switch,
@@ -693,9 +702,57 @@ class DeviceBindingSubentryFlow(ConfigSubentryFlow):
         )
 
 
+def _validate_device_binding_aux_uniqueness(
+    hass: HomeAssistant | None,
+    entry: ConfigEntry[Any],
+    *,
+    control: str,
+    mode_select: str,
+    power_switch: str,
+    exclude_subentry_id: str | None,
+    existing_errors: Mapping[str, str],
+) -> dict[str, str]:
+    norm_control = control.strip().lower()
+    aux_candidates: list[ActuatorSlot] = []
+    if mode_select and CONF_BINDING_MODE_SELECT not in existing_errors:
+        aux_candidates.append(
+            ActuatorSlot(
+                field_key=CONF_BINDING_MODE_SELECT,
+                entity_id=mode_select.strip().lower(),
+                owner_control=norm_control,
+                slot_kind="mode_select",
+            )
+        )
+    if power_switch and CONF_BINDING_POWER_SWITCH not in existing_errors:
+        aux_candidates.append(
+            ActuatorSlot(
+                field_key=CONF_BINDING_POWER_SWITCH,
+                entity_id=power_switch.strip().lower(),
+                owner_control=norm_control,
+                slot_kind="power_switch",
+            )
+        )
+    if not aux_candidates:
+        return {}
+    existing = collect_entry_actuator_slots(entry, exclude_subentry_id=exclude_subentry_id)
+    if hass is not None:
+        for other_entry in hass.config_entries.async_entries(DOMAIN):
+            if other_entry.entry_id != entry.entry_id:
+                existing.extend(
+                    collect_entry_actuator_slots(
+                        other_entry,
+                        include_tent=False,
+                        include_lung_room=False,
+                        include_device_bindings=False,
+                    )
+                )
+    return validate_actuator_uniqueness(aux_candidates, existing)
+
+
 def _validate_device_binding(
     entry: ConfigEntry[Any],
     *,
+    hass: HomeAssistant | None = None,
     control: str,
     mode_select: str,
     power_switch: str,
@@ -724,6 +781,18 @@ def _validate_device_binding(
         errors[CONF_BINDING_POWER_SWITCH] = "self_binding_not_allowed"
     elif power_switch and control.startswith("switch."):
         errors[CONF_BINDING_POWER_SWITCH] = "power_switch_on_switch_control"
+
+    errors.update(
+        _validate_device_binding_aux_uniqueness(
+            hass,
+            entry,
+            control=control,
+            mode_select=mode_select,
+            power_switch=power_switch,
+            exclude_subentry_id=exclude_subentry_id,
+            existing_errors=errors,
+        )
+    )
     return errors
 
 
@@ -740,15 +809,11 @@ def _has_duplicate_subentry_name(
     exclude_subentry_id: str | None = None,
 ) -> bool:
     """Return True if another subentry on ``entry`` already claims the same unique_id."""
-    raw_slug = config_entry_unique_id(name)
     typed_uid = _subentry_unique_id(subentry_type, name)
     for sub in entry.subentries.values():
         if exclude_subentry_id is not None and sub.subentry_id == exclude_subentry_id:
             continue
         if sub.unique_id == typed_uid:
-            return True
-        # Match legacy subentries created before unique_id was prefixed with subentry_type.
-        if sub.subentry_type == subentry_type and sub.unique_id == raw_slug:
             return True
     return False
 
@@ -839,6 +904,7 @@ def _has_conflicting_lung_room_name(
 
 def _validate_lung_room_input(
     hass: HomeAssistant,
+    entry: ConfigEntry[Any],
     flat_input: Mapping[str, Any],
     *,
     exclude_entry_id: str,
@@ -882,6 +948,11 @@ def _validate_lung_room_input(
         if not vent_id or not extract_id or vent_id == extract_id:
             errors.setdefault("base", "extract_fan_required")
 
+    room_candidates = lung_room_actuator_slots(flat_input)
+    existing_slots = collect_entry_actuator_slots(entry, include_lung_room=False)
+    if validate_actuator_uniqueness(room_candidates, existing_slots):
+        errors.setdefault("base", "actuator_already_assigned")
+
     return room_name, errors
 
 
@@ -922,24 +993,16 @@ def _has_duplicate_irrigation_actuator(
     exclude_entry_id: str,
     exclude_subentry_id: str | None = None,
 ) -> bool:
-    """Return True if another irrigation zone on any growbox already binds ``actuator_id``."""
+    """Return True if ``actuator_id`` is already claimed by any actuator slot on any growbox."""
     normalized = actuator_id.strip().lower()
     if not normalized:
         return False
+    existing: list[ActuatorSlot] = []
     for cfg_entry in hass.config_entries.async_entries(DOMAIN):
-        for sub in cfg_entry.subentries.values():
-            if sub.subentry_type != SUBENTRY_TYPE_IRRIGATION_ZONE:
-                continue
-            if (
-                exclude_subentry_id is not None
-                and cfg_entry.entry_id == exclude_entry_id
-                and sub.subentry_id == exclude_subentry_id
-            ):
-                continue
-            other_act = str(sub.data.get(CONF_IRRIGATION_ACTUATOR, "")).strip().lower()
-            if other_act == normalized:
-                return True
-    return False
+        excl_sub = exclude_subentry_id if cfg_entry.entry_id == exclude_entry_id else None
+        existing.extend(collect_entry_actuator_slots(cfg_entry, exclude_subentry_id=excl_sub))
+    candidate = [ActuatorSlot(field_key=CONF_IRRIGATION_ACTUATOR, entity_id=normalized)]
+    return bool(validate_actuator_uniqueness(candidate, existing))
 
 
 def _validate_irrigation_zone(user_input: Mapping[str, Any]) -> dict[str, str]:

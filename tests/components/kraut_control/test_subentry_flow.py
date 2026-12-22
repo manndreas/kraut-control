@@ -71,7 +71,7 @@ from custom_components.kraut_control.const import (
 )
 from custom_components.kraut_control.models import KrautControlConfigEntry
 
-from ._helpers import create_growbox_entry
+from ._helpers import create_growbox_entry, make_growbox_entry
 
 
 async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
@@ -1027,7 +1027,6 @@ async def test_lung_room_subentry_quiet_hours_section_flattens_and_reconfigures(
     hass: HomeAssistant,
 ) -> None:
     """Verify collapsible Lung-Room quiet hours section flattens into subentry.data cleanly."""
-    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.const import (
         CONF_LUNG_ROOM_QUIET_HOURS_ENABLED,
@@ -1035,22 +1034,10 @@ async def test_lung_room_subentry_quiet_hours_section_flattens_and_reconfigures(
         CONF_LUNG_ROOM_QUIET_HOURS_START,
         CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
         CONF_LUNG_ROOM_QUIET_PAUSE_APPLIANCES,
-        CONFIG_ENTRY_MINOR_VERSION,
-        CONFIG_ENTRY_VERSION,
         SECTION_LUNG_ROOM_QUIET_HOURS,
     )
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Bedroom Tent",
-        data={
-            CONF_NAME: "Bedroom Tent",
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-        },
-    )
+    entry = make_growbox_entry(name="Bedroom Tent")
     entry.add_to_hass(hass)
 
     res = await hass.config_entries.subentries.async_init(

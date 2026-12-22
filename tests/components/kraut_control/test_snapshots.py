@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.const import CONF_NAME, Platform
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry, snapshot_platform
@@ -17,25 +17,15 @@ from syrupy.assertion import SnapshotAssertion
 from custom_components.kraut_control import PLATFORMS
 from custom_components.kraut_control.const import (
     CONF_BURP_ALERT_RH_PCT,
-    CONF_CARBON_FILTER_INSTALLED,
-    CONF_CIRCULATION_FANS,
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_NAME,
     CONF_DAILY_MAX_SECONDS,
-    CONF_EXHAUST_FAN,
-    CONF_GENETICS_TYPE,
-    CONF_GROW_LIGHT,
-    CONF_HUMIDITY_SENSORS,
-    CONF_INITIAL_PHASE,
     CONF_INTERVAL_HOURS,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
-    CONF_LIGHTS_ON_TIME,
     CONF_MAX_PULSE_WATCHDOG_SECONDS,
     CONF_MAX_ROOM_RH_PCT,
-    CONF_OPERATING_MODE,
     CONF_OUTDOOR_WEATHER_ENTITY,
-    CONF_PHASE_DAY,
     CONF_POWER_SENSOR,
     CONF_PULSE_SECONDS,
     CONF_ROOM_HUMIDITY_SENSORS,
@@ -45,12 +35,8 @@ from custom_components.kraut_control.const import (
     CONF_STANDBY_BASELINE_PRESET,
     CONF_STANDBY_RELEASE_POLICY,
     CONF_SUBSTRATE_TYPE,
-    CONF_TEMP_SENSORS,
     CONF_ZONE_NAME,
-    CONFIG_ENTRY_MINOR_VERSION,
-    CONFIG_ENTRY_VERSION,
     DOCS_GIT_REF,
-    DOMAIN,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
@@ -58,6 +44,8 @@ from custom_components.kraut_control.const import (
 )
 from custom_components.kraut_control.diagnostics import async_get_config_entry_diagnostics
 from custom_components.kraut_control.frontend import build_dashboard_config
+
+from ._helpers import make_growbox_entry
 
 _FROZEN_NOW = "2026-12-09T12:00:00+00:00"
 type SetupSnapshotEntry = Callable[[list[Platform]], Awaitable[MockConfigEntry]]
@@ -99,27 +87,20 @@ def setup_snapshot_entry_fixture(
     hass.states.async_set("sensor.snap_jar1_rh", "61.0")
 
     async def _setup(platforms: list[Platform]) -> MockConfigEntry:
-        entry = MockConfigEntry(
-            domain=DOMAIN,
-            version=CONFIG_ENTRY_VERSION,
-            minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        entry = make_growbox_entry(
             entry_id="01KRAUTSNAPSHOTENTRY000000",
             unique_id="snapshot_growbox",
-            title="Snapshot Growbox",
-            data={
-                CONF_NAME: "Snapshot Growbox",
-                CONF_TEMP_SENSORS: ["sensor.snap_tent_t"],
-                CONF_HUMIDITY_SENSORS: ["sensor.snap_tent_h"],
-                CONF_GENETICS_TYPE: "photoperiod",
-                CONF_INITIAL_PHASE: "early_flower",
-                CONF_PHASE_DAY: 21,
-                CONF_GROW_LIGHT: "light.snap_led",
-                CONF_LIGHTS_ON_TIME: "06:00:00",
-                CONF_EXHAUST_FAN: "fan.snap_exhaust",
-                CONF_CARBON_FILTER_INSTALLED: True,
-                CONF_CIRCULATION_FANS: [],
-                CONF_OPERATING_MODE: "autopilot",
-            },
+            name="Snapshot Growbox",
+            temp_sensors=("sensor.snap_tent_t",),
+            humidity_sensors=("sensor.snap_tent_h",),
+            genetics_type="photoperiod",
+            initial_phase="early_flower",
+            phase_day=21,
+            grow_light="light.snap_led",
+            lights_on_time="06:00:00",
+            exhaust_fan="fan.snap_exhaust",
+            carbon_filter_installed=True,
+            operating_mode="autopilot",
             options={
                 CONF_POWER_SENSOR: "sensor.snap_power",
                 CONF_OUTDOOR_WEATHER_ENTITY: "weather.private_home",

@@ -49,7 +49,7 @@ from custom_components.kraut_control.const import (
     CONF_SAVE_EXPORT,
     CONF_STANDBY_RELEASE_POLICY,
     CONF_TEMP_SENSORS,
-    CONF_TENT_CAMERA,
+    CONF_TENT_CAMERAS,
     DOMAIN,
     EXPORT_FORMAT_MARKDOWN,
     SECTION_ADVANCED_EXHAUST,
@@ -61,6 +61,7 @@ from custom_components.kraut_control.const import (
     SECTION_QUIET_HOURS,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
+from custom_components.kraut_control.flows.options_schemas import FORM_PRIMARY_CAMERA
 
 from ._helpers import create_growbox_entry
 
@@ -117,15 +118,7 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
     assert SECTION_EXPERT_OFFSETS not in entry.options
     assert SECTION_DASHBOARD_EXPORT not in entry.options
 
-    # Dedicated camera step: native HA camera options & cleanup of legacy WebRTC keys
-    hass.config_entries.async_update_entry(
-        entry,
-        options={
-            **entry.options,
-            "camera_card_type": "webrtc_camera",
-            "camera_stream_url": "rtsp://go2rtc:8554/tent",
-        },
-    )
+    # Dedicated camera step: native HA camera options stored canonically under CONF_TENT_CAMERAS
     menu_cam = await hass.config_entries.options.async_init(entry.entry_id)
     cam_form = await hass.config_entries.options.async_configure(
         str(menu_cam["flow_id"]),
@@ -135,15 +128,14 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
     await hass.config_entries.options.async_configure(
         str(cam_form["flow_id"]),
         {
-            CONF_TENT_CAMERA: "camera.tent_cam",
+            FORM_PRIMARY_CAMERA: "camera.tent_cam",
             CONF_CAMERA_VIEW: CAMERA_VIEW_LIVE,
         },
     )
     await hass.async_block_till_done()
-    assert entry.options[CONF_TENT_CAMERA] == "camera.tent_cam"
+    assert entry.options[CONF_TENT_CAMERAS] == [{"entity_id": "camera.tent_cam"}]
+    assert FORM_PRIMARY_CAMERA not in entry.options
     assert entry.options[CONF_CAMERA_VIEW] == CAMERA_VIEW_LIVE
-    assert "camera_card_type" not in entry.options
-    assert "camera_stream_url" not in entry.options
 
     # Auxiliary sensors: set then clear — camera options remain intact
     menu2 = await hass.config_entries.options.async_init(entry.entry_id)
@@ -160,7 +152,7 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
     )
     await hass.async_block_till_done()
     assert entry.options[CONF_LEAK_SENSOR] == "binary_sensor.leak"
-    assert entry.options[CONF_TENT_CAMERA] == "camera.tent_cam"
+    assert entry.options[CONF_TENT_CAMERAS] == [{"entity_id": "camera.tent_cam"}]
     assert SECTION_POWER_AND_LUX not in entry.options
 
     menu3 = await hass.config_entries.options.async_init(entry.entry_id)
@@ -171,7 +163,7 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
     await hass.config_entries.options.async_configure(str(aux_form2["flow_id"]), {})
     await hass.async_block_till_done()
     assert CONF_LEAK_SENSOR not in entry.options
-    assert entry.options[CONF_TENT_CAMERA] == "camera.tent_cam"
+    assert entry.options[CONF_TENT_CAMERAS] == [{"entity_id": "camera.tent_cam"}]
 
     menu_cam_clear = await hass.config_entries.options.async_init(entry.entry_id)
     cam_form2 = await hass.config_entries.options.async_configure(
@@ -183,7 +175,8 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
         {},
     )
     await hass.async_block_till_done()
-    assert CONF_TENT_CAMERA not in entry.options
+    assert CONF_TENT_CAMERAS not in entry.options
+    assert FORM_PRIMARY_CAMERA not in entry.options
 
     # Collapsed advanced light/exhaust sections flatten into entry.data
     init_adv = await hass.config_entries.flow.async_init(
@@ -322,7 +315,7 @@ async def test_options_flow_manage_run_and_auto_export_options(
     await hass.async_block_till_done()
 
     assert coord.stored_state.active_phase.value == "early_veg"
-    assert coord.stored_state.current_run_name == "Amnesia Haze #2"
+    assert coord.stored_state.current_run_metadata.run_name == "Amnesia Haze #2"
     assert coord.stored_state.run_counter == 2
     assert coord.stored_state.last_run_summary.drying_days == 1
 
@@ -568,7 +561,7 @@ async def test_options_flow_unloaded_advisor_default_finish_export_and_corrupt_d
 async def test_options_flow_multi_camera_save_reopen_dedupe_and_clear(
     hass: HomeAssistant,
 ) -> None:
-    """Options -> Camera & Timelapse saves up to 4 labeled cameras, deduplicates, and mirrors primary."""
+    """Options -> Camera & Timelapse saves up to 4 labeled cameras canonically under tent_cameras."""
     from custom_components.kraut_control.const import (
         CONF_CAMERA_SNAPSHOTS_PER_DAY,
         CONF_CAMERA_TIMELAPSE_GIF,
@@ -576,9 +569,7 @@ async def test_options_flow_multi_camera_save_reopen_dedupe_and_clear(
         CONF_EXTRA_CAMERA_2_LABEL,
         CONF_EXTRA_CAMERA_3,
         CONF_EXTRA_CAMERA_3_LABEL,
-        CONF_TENT_CAMERA,
         CONF_TENT_CAMERA_LABEL,
-        CONF_TENT_CAMERAS,
         SECTION_ADDITIONAL_CAMERAS,
     )
 
@@ -596,7 +587,7 @@ async def test_options_flow_multi_camera_save_reopen_dedupe_and_clear(
     saved = await hass.config_entries.options.async_configure(
         str(cam_form["flow_id"]),
         {
-            CONF_TENT_CAMERA: "camera.tent_primary",
+            FORM_PRIMARY_CAMERA: "camera.tent_primary",
             CONF_TENT_CAMERA_LABEL: "Main View",
             SECTION_ADDITIONAL_CAMERAS: {
                 CONF_EXTRA_CAMERA_2: "image.tent_canopy",
@@ -610,7 +601,7 @@ async def test_options_flow_multi_camera_save_reopen_dedupe_and_clear(
         },
     )
     assert saved["type"] == FlowResultType.CREATE_ENTRY
-    assert entry.options[CONF_TENT_CAMERA] == "camera.tent_primary"
+    assert FORM_PRIMARY_CAMERA not in entry.options
     assert entry.options[CONF_TENT_CAMERAS] == [
         {"entity_id": "camera.tent_primary", "label": "Main View"},
         {"entity_id": "image.tent_canopy", "label": "Canopy Close"},
@@ -626,7 +617,7 @@ async def test_options_flow_multi_camera_save_reopen_dedupe_and_clear(
     assert cam_form2["type"] == FlowResultType.FORM
 
     # 3) Clearing all cameras while requesting snapshots/day triggers validation error,
-    #    then clearing with 0/day removes both tent_camera and tent_cameras cleanly.
+    #    then clearing with 0/day removes tent_cameras cleanly.
     err_res = await hass.config_entries.options.async_configure(
         str(cam_form2["flow_id"]),
         {
@@ -649,5 +640,5 @@ async def test_options_flow_multi_camera_save_reopen_dedupe_and_clear(
         },
     )
     assert cleared["type"] == FlowResultType.CREATE_ENTRY
-    assert CONF_TENT_CAMERA not in entry.options
+    assert FORM_PRIMARY_CAMERA not in entry.options
     assert CONF_TENT_CAMERAS not in entry.options

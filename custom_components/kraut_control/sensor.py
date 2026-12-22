@@ -402,7 +402,7 @@ def _run_day_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, An
     attrs: dict[str, Any] = {
         "run_id": state.current_run_id,
         "run_number": max(1, state.run_counter),
-        "run_name": state.current_run_name,
+        "run_name": state.current_run_metadata.run_name,
         "run_started_at": (
             state.counters.run_started_at.isoformat()
             if state.counters.run_started_at is not None
@@ -416,7 +416,7 @@ def _run_day_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, An
         attrs.update(
             {
                 "last_run_id": summary.run_id,
-                "last_run_name": summary.run_name,
+                "last_run_name": summary.metadata.run_name,
                 "last_run_finished_at": summary.finished_at.isoformat(),
                 "last_run_total_days": summary.total_days,
                 "last_run_flower_days": summary.flower_days,
@@ -967,7 +967,7 @@ class KrautControlRunCostSensor(KrautControlEntity, SensorEntity):
         )
         return {
             "last_run_id": summary.run_id,
-            "last_run_name": summary.run_name,
+            "last_run_name": summary.metadata.run_name,
             "last_run_finished_at": summary.finished_at.isoformat(),
             "last_run_total_days": summary.total_days,
             "last_run_flower_days": summary.flower_days,

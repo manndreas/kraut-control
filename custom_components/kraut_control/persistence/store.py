@@ -201,15 +201,7 @@ class LastRunSummary:
     average_stability_score: float | None = None
     run_id: str = "run-001"
     run_number: int = 1
-    run_name: str | None = None
-    genetics_type: str | None = None
-    cultivar: str | None = None
-    breeder: str | None = None
-    plant_count: int | None = None
-    substrate_note: str | None = None
-    dry_yield_grams: float | None = None
-    expected_harvest_day: int | None = None
-    harvest_slot_preference: str = HARVEST_SLOT_ANY_TIME
+    metadata: RunMetadata = field(default_factory=RunMetadata)
     started_at: datetime | None = None
     electricity_price_per_kwh: float | None = None
     estimated_cost: float | None = None
@@ -227,24 +219,9 @@ class LastRunSummary:
     journal: tuple[RunJournalEntry, ...] = ()
 
     @property
-    def metadata(self) -> RunMetadata:
-        """Return structured metadata view for this archived run."""
-        return RunMetadata(
-            run_name=self.run_name,
-            cultivar=self.cultivar,
-            breeder=self.breeder,
-            genetics_type=self.genetics_type,
-            plant_count=self.plant_count,
-            substrate_note=self.substrate_note,
-            dry_yield_grams=self.dry_yield_grams,
-            expected_harvest_day=self.expected_harvest_day,
-            harvest_slot_preference=self.harvest_slot_preference,
-        )
-
-    @property
     def yield_grams_per_kwh(self) -> float | None:
         """Return dry yield efficiency in ``g/kWh`` when yield and energy are positive."""
-        return compute_yield_grams_per_kwh(self.dry_yield_grams, self.total_energy_kwh)
+        return compute_yield_grams_per_kwh(self.metadata.dry_yield_grams, self.total_energy_kwh)
 
 
 @dataclass(slots=True)
@@ -274,11 +251,6 @@ class StoredGrowboxState:
     current_run_snapshots: list[RunSnapshotRecord] = field(default_factory=list)
     current_run_journal: list[RunJournalEntry] = field(default_factory=list)
     run_history: list[LastRunSummary] = field(default_factory=list)
-
-    @property
-    def current_run_name(self) -> str | None:
-        """Read-only alias of ``current_run_metadata.run_name`` (legacy JSON key lives in the codec)."""
-        return self.current_run_metadata.run_name
 
     @property
     def last_run_summary(self) -> LastRunSummary | None:

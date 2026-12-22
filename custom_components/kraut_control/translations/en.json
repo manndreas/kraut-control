@@ -253,7 +253,8 @@
     },
     "error": {
       "invalid_name": "Enter a non-empty name.",
-      "sensors_required": "Select at least one sensor."
+      "sensors_required": "Select at least one sensor.",
+      "actuator_already_assigned": "This actuator is already assigned to another slot on this growbox. Use a dedicated entity per actuator role so controllers do not conflict."
     },
     "abort": {
       "already_configured": "A growbox with this name is already configured.",
@@ -378,15 +379,11 @@
             "description": "Optional smart-plug wattage sensors for energy/tank monitoring and Lux-to-PPFD conversion factor.",
             "data": {
               "power_sensor": "Grow light / tent power sensor",
-              "humidifier_power_sensor": "Humidifier power sensor",
-              "dehumidifier_power_sensor": "Dehumidifier power sensor",
               "lux_to_ppfd_factor": "Lux-to-PPFD conversion factor",
               "nominal_ppfd_umol": "Calibrated 100% canopy PPFD (optional)"
             },
             "data_description": {
-              "power_sensor": "Verifies grow light wattage plausibility and tracks run energy consumption.",
-              "humidifier_power_sensor": "Optional smart-plug wattage sensor detecting an empty humidifier tank (< 2.5 W while active) and tracking run energy.",
-              "dehumidifier_power_sensor": "Optional smart-plug wattage sensor detecting a full or idle dehumidifier tank (< 2.5 W while active) and tracking run energy.",
+              "power_sensor": "Verifies grow light wattage plausibility and tracks run energy consumption. Per-appliance smart-plug power sensors (humidifier, dehumidifier, heater, fans) are configured via Device Wiring sub-entries.",
               "lux_to_ppfd_factor": "Applied only when the selected light sensor reports Lux (lx); ~0.0185 matches white full-spectrum LEDs.",
               "nominal_ppfd_umol": "Leave empty unless you measured your light's 100% PPFD at canopy height (e.g. with a PAR meter or Photone app). Enables an estimated DLI sensor without a dedicated PPFD/Lux sensor."
             }
@@ -706,6 +703,7 @@
         "invalid_range": "Minimum room temperature must be lower than maximum room temperature.",
         "invalid_ventilation_range": "Minimum room ventilation speed must not exceed maximum room ventilation speed.",
         "extract_fan_required": "Odor negative pressure requires both a primary room ventilation entity and a separate secondary extract fan.",
+        "actuator_already_assigned": "One of the selected room actuators is already assigned to another slot on this growbox or lung room. Use a dedicated entity per role (except split-AC climate + dehumidifier dual use).",
         "invalid_preset": "Select or enter a non-empty standby ventilation preset."
       },
       "abort": {
@@ -857,7 +855,7 @@
         "invalid_name": "Enter a non-empty zone name.",
         "name_already_exists": "An irrigation zone with this name already exists on this growbox.",
         "actuator_required": "Select a pump switch or valve entity.",
-        "actuator_already_assigned": "This pump or solenoid valve is already assigned to another irrigation zone. Use a dedicated pump or valve per zone so two controllers do not fight over the same relay.",
+        "actuator_already_assigned": "This pump or solenoid valve is already assigned to another actuator slot or irrigation zone. Use a dedicated pump or valve per zone so two controllers do not fight over the same relay.",
         "moisture_sensor_required": "Select a soil moisture sensor for Moisture Autopilot mode.",
         "watchdog_below_pulse": "Watchdog cutoff must be greater than or equal to the pulse duration.",
         "daily_cap_below_pulse": "Daily maximum runtime must be greater than or equal to the pulse duration.",
@@ -1083,7 +1081,8 @@
         "control_already_bound": "A device wiring entry already exists for this actuator. Edit the existing entry instead.",
         "wiring_slot_required": "Link at least one helper entity (mode select, power switch, or power sensor).",
         "self_binding_not_allowed": "A helper entity cannot be the same as the primary control entity.",
-        "power_switch_on_switch_control": "An upstream power switch cannot be paired with a switch.* primary control entity."
+        "power_switch_on_switch_control": "An upstream power switch cannot be paired with a switch.* primary control entity.",
+        "actuator_already_assigned": "This helper entity is already assigned to another actuator slot on this growbox. Use a dedicated entity so controllers do not conflict."
       },
       "abort": {
         "no_actuators_configured": "Configure at least one growbox actuator before adding cross-device wiring.",
@@ -2150,7 +2149,8 @@
         },
         "error": {
           "replacement_or_remove_required": "Select a replacement entity or enable removal for this optional entity.",
-          "invalid_replacement_entity": "Select a different, valid Home Assistant entity from a compatible domain."
+          "invalid_replacement_entity": "Select a different, valid Home Assistant entity from a compatible domain.",
+          "actuator_already_assigned": "This actuator entity is already assigned to another slot. Select an unused compatible entity instead."
         },
         "abort": {
           "entry_not_found": "The growbox configuration entry could not be found."

@@ -9,27 +9,18 @@ from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
     CONF_ELECTRICITY_PRICE_PER_KWH,
-    CONF_EXHAUST_FAN,
-    CONF_GENETICS_TYPE,
-    CONF_GROW_LIGHT,
-    CONF_HUMIDITY_SENSORS,
-    CONF_INITIAL_PHASE,
     CONF_MAX_ROOM_RH_PCT,
     CONF_MIN_ROOM_TEMP_C,
-    CONF_OPERATING_MODE,
     CONF_POWER_SENSOR,
     CONF_ROOM_CLIMATE,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_NAME,
     CONF_ROOM_TEMP_SENSORS,
-    CONF_TEMP_SENSORS,
     DEFAULT_APPLIANCE_SATURATION_SECONDS,
     DEFAULT_ROOM_TO_TENT_GAIN,
-    DOMAIN,
     MAX_ROOM_TO_TENT_GAIN,
     MIN_ROOM_TO_TENT_GAIN,
     STORAGE_MINOR_VERSION,
@@ -71,6 +62,7 @@ from custom_components.kraut_control.frontend.widgets.run_overview import (
 from custom_components.kraut_control.persistence import (
     LastRunSummary,
     PhaseRecord,
+    RunMetadata,
     StoredGrowboxState,
 )
 from custom_components.kraut_control.runs.export import async_build_growbox_export
@@ -80,6 +72,8 @@ from custom_components.kraut_control.runs.lifecycle import (
     apply_start_new_run,
     archive_active_cultivation_run,
 )
+
+from ._helpers import make_growbox_entry
 
 
 def _simulate_true_run_kwh_per_day(
@@ -354,7 +348,7 @@ def test_dim_curve_interpolation_prior_history_and_edge_cases() -> None:
             total_days=90,
             flower_days=48,
             total_energy_kwh=250.0,
-            genetics_type="photoperiod",
+            metadata=RunMetadata(genetics_type="photoperiod"),
             phase_history=(
                 PhaseRecord(
                     "early_veg",
@@ -379,7 +373,7 @@ def test_dim_curve_interpolation_prior_history_and_edge_cases() -> None:
             total_days=72,
             flower_days=31,
             total_energy_kwh=180.0,
-            genetics_type="autoflower",
+            metadata=RunMetadata(genetics_type="autoflower"),
             phase_history=(
                 PhaseRecord(
                     "early_flower",
@@ -436,14 +430,13 @@ def test_dim_curve_interpolation_prior_history_and_edge_cases() -> None:
     assert proj_dry_fallback.phase_breakdown[0].projected_daily_kwh < 1.0
 
 
-def test_store_v19_roundtrip_v18_upgrade_and_lifecycle_preservation(hass: HomeAssistant) -> None:
-    """v19 energy & gain fields roundtrip cleanly, v18 loads cleanly, and lifecycle archives them."""
-    assert STORAGE_MINOR_VERSION >= 19
+def test_store_energy_and_gain_roundtrip_and_lifecycle_preservation(hass: HomeAssistant) -> None:
+    """Energy & gain counter fields roundtrip cleanly, clamp safely, and survive lifecycle transitions."""
+    assert STORAGE_MINOR_VERSION == 1
     now = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Forecast Tent",
-        data={CONF_GENETICS_TYPE: "photoperiod"},
+    entry = make_growbox_entry(
+        name="Forecast Tent",
+        genetics_type="photoperiod",
         options={CONF_ELECTRICITY_PRICE_PER_KWH: 0.32},
     )
     state = StoredGrowboxState(
@@ -492,29 +485,40 @@ def test_store_v19_roundtrip_v18_upgrade_and_lifecycle_preservation(hass: HomeAs
     assert reloaded.counters.lung_cool_baseline_tent_temp_c == pytest.approx(27.2)
     assert reloaded.current_run_phase_history[0].energy_kwh == pytest.approx(17.5)
 
-    # v18 upgrade (missing all v19 keys) + corrupt bounds clamping
-    v18_raw = dict(raw)
-    for k in (
-        "phase_energy_kwh",
-        "phase_energy_hours",
-        "role_energy_kwh",
-        "light_dim_curve",
-        "light_dim_stable_bucket",
-        "light_dim_stable_seconds",
-        "room_to_tent_gain",
-        "lung_cool_baseline_room_temp_c",
-        "lung_cool_baseline_tent_temp_c",
-    ):
-        v18_raw.pop(k, None)
-    upgraded = StoredGrowboxState.from_dict(v18_raw)
+    # Missing optional counter keys default cleanly & corrupt values are clamped
+    stripped = {
+        **raw,
+        "counters": {
+            k: v
+            for k, v in raw["counters"].items()
+            if k
+            not in {
+                "phase_energy_kwh",
+                "phase_energy_hours",
+                "role_energy_kwh",
+                "light_dim_curve",
+                "light_dim_stable_bucket",
+                "light_dim_stable_seconds",
+                "room_to_tent_gain",
+                "lung_cool_baseline_room_temp_c",
+                "lung_cool_baseline_tent_temp_c",
+            }
+        },
+    }
+    upgraded = StoredGrowboxState.from_dict(stripped)
     assert upgraded.counters.room_to_tent_gain == pytest.approx(DEFAULT_ROOM_TO_TENT_GAIN)
     assert upgraded.counters.role_energy_kwh == ()
     assert upgraded.counters.light_dim_curve == ()
 
-    corrupt = dict(raw)
-    corrupt["room_to_tent_gain"] = 9.0
-    corrupt["light_dim_curve"] = {"bad": 100.0, "0": 50.0, "50": 150.0, "150": 400.0}
-    corrupt["light_dim_stable_bucket"] = 200
+    corrupt = {
+        **raw,
+        "counters": {
+            **raw["counters"],
+            "room_to_tent_gain": 9.0,
+            "light_dim_curve": {"bad": 100.0, "0": 50.0, "50": 150.0, "150": 400.0},
+            "light_dim_stable_bucket": 200,
+        },
+    }
     clamped = StoredGrowboxState.from_dict(corrupt)
     assert clamped.counters.room_to_tent_gain == pytest.approx(MAX_ROOM_TO_TENT_GAIN)
     assert dict(clamped.counters.light_dim_curve) == {50: 150.0}
@@ -694,18 +698,15 @@ async def test_sensor_widget_and_export_surface_forecast_roles_and_precool_detai
     hass.states.async_set("fan.exhaust", "on", {"percentage": 100})
     hass.states.async_set("climate.room_ac", "cool", {"temperature": 21.0})
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Energy Tent",
-        data={
-            CONF_TEMP_SENSORS: ["sensor.tent_temp"],
-            CONF_HUMIDITY_SENSORS: ["sensor.tent_rh"],
-            CONF_GENETICS_TYPE: GeneticsType.PHOTOPERIOD.value,
-            CONF_INITIAL_PHASE: GrowthPhase.EARLY_FLOWER.value,
-            CONF_OPERATING_MODE: OperatingMode.AUTOPILOT.value,
-            CONF_GROW_LIGHT: "light.grow_led",
-            CONF_EXHAUST_FAN: "fan.exhaust",
-        },
+    entry = make_growbox_entry(
+        name="Energy Tent",
+        temp_sensors=("sensor.tent_temp",),
+        humidity_sensors=("sensor.tent_rh",),
+        genetics_type=GeneticsType.PHOTOPERIOD.value,
+        initial_phase=GrowthPhase.EARLY_FLOWER.value,
+        operating_mode=OperatingMode.AUTOPILOT.value,
+        grow_light="light.grow_led",
+        exhaust_fan="fan.exhaust",
         options={
             CONF_POWER_SENSOR: "sensor.tent_power",
             CONF_ELECTRICITY_PRICE_PER_KWH: 0.32,
@@ -864,9 +865,8 @@ async def test_sensor_widget_and_export_surface_forecast_roles_and_precool_detai
         total_energy_kwh=200.0,
         run_id="run-1",
         run_number=1,
-        run_name="R1",
+        metadata=RunMetadata(run_name="R1", genetics_type="photoperiod"),
         started_at=t0,
-        genetics_type="photoperiod",
         phase_history=(
             PhaseRecord(
                 phase="drying",
@@ -886,9 +886,8 @@ async def test_sensor_widget_and_export_surface_forecast_roles_and_precool_detai
         total_energy_kwh=210.0,
         run_id="run-2",
         run_number=2,
-        run_name="R2",
+        metadata=RunMetadata(run_name="R2", genetics_type="photoperiod"),
         started_at=t0,
-        genetics_type="photoperiod",
         drying_days=7,
         drying_energy_kwh=21.0,  # 3.0 kWh/day
     )

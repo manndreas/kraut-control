@@ -102,9 +102,10 @@ def run_display_name(run: Mapping[str, Any] | Any, lang: str = "en") -> str:
             run_id=str(run.get("run_id") or "") or None,
             lang=lang,
         )
+    meta = getattr(run, "metadata", None)
     return resolve_run_display_name(
-        run_name=getattr(run, "run_name", None),
-        cultivar=getattr(run, "cultivar", None),
+        run_name=getattr(meta, "run_name", None) if meta is not None else None,
+        cultivar=getattr(meta, "cultivar", None) if meta is not None else None,
         started_at=getattr(run, "started_at", None),
         run_number=getattr(run, "run_number", None),
         run_id=getattr(run, "run_id", None),

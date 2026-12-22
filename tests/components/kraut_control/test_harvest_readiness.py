@@ -9,29 +9,16 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.const import CONF_NAME, STATE_OFF, STATE_ON
+from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.automation import AUTOMATION_SPECS
 from custom_components.kraut_control.const import (
-    CONF_CARBON_FILTER_INSTALLED,
-    CONF_CIRCULATION_FANS,
-    CONF_GENETICS_TYPE,
-    CONF_GROW_LIGHT,
-    CONF_HUMIDITY_SENSORS,
-    CONF_INITIAL_PHASE,
-    CONF_LIGHTS_ON_TIME,
-    CONF_OPERATING_MODE,
-    CONF_PHASE_DAY,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_NAME,
     CONF_ROOM_TEMP_SENSORS,
-    CONF_TEMP_SENSORS,
-    CONFIG_ENTRY_MINOR_VERSION,
-    CONFIG_ENTRY_VERSION,
     DOMAIN,
     HARVEST_SLOT_ANY_TIME,
     HARVEST_SLOT_END_OF_DARK,
@@ -70,10 +57,12 @@ from custom_components.kraut_control.persistence import (
 )
 from custom_components.kraut_control.runs.export import format_export_markdown
 
+from ._helpers import make_growbox_entry
+
 
 def test_harvest_reference_windows_and_trichome_trends() -> None:
     """Verify genetics reference windows, breeder target override, and trichome trend math."""
-    assert STORAGE_MINOR_VERSION == 23
+    assert STORAGE_MINOR_VERSION == 1
     assert normalize_harvest_slot_preference("END_OF_DARK_PERIOD") == HARVEST_SLOT_END_OF_DARK
     assert normalize_harvest_slot_preference("unknown") == HARVEST_SLOT_ANY_TIME
     assert normalize_harvest_slot_preference(None) == HARVEST_SLOT_ANY_TIME
@@ -415,8 +404,10 @@ def test_persistence_v22_to_v23_roundtrip_and_hashability() -> None:
         total_days=90,
         flower_days=63,
         total_energy_kwh=120.5,
-        expected_harvest_day=63,
-        harvest_slot_preference=HARVEST_SLOT_END_OF_DARK,
+        metadata=RunMetadata(
+            expected_harvest_day=63,
+            harvest_slot_preference=HARVEST_SLOT_END_OF_DARK,
+        ),
         journal=(tri_entry,),
     )
     # Must remain hashable for lru_cache in persistence/codec.py
@@ -448,7 +439,7 @@ def test_persistence_v22_to_v23_roundtrip_and_hashability() -> None:
     assert roundtrip.harvest_slot_fired_at == ts
     assert roundtrip.harvest_slot_active_window_end == ts + timedelta(hours=2)
     assert roundtrip.current_run_journal[0].trichome_reading == TrichomeReading(10, 75, 15)
-    assert roundtrip.run_history[0].expected_harvest_day == 63
+    assert roundtrip.run_history[0].metadata.expected_harvest_day == 63
     assert roundtrip.run_history[0].metadata.harvest_slot_preference == HARVEST_SLOT_END_OF_DARK
 
 
@@ -472,25 +463,18 @@ async def test_harvest_services_one_shot_trigger_export_and_widgets(
     hass.states.async_set("sensor.hr_room_rh", "57.0")
     hass.states.async_set("light.hr_lamp", "on", {"brightness": 255})
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Harvest Tent",
+    entry = make_growbox_entry(
+        name="Harvest Tent",
         unique_id="harvest_tent_1",
-        data={
-            CONF_NAME: "Harvest Tent",
-            CONF_TEMP_SENSORS: ["sensor.hr_temp"],
-            CONF_HUMIDITY_SENSORS: ["sensor.hr_rh"],
-            CONF_GROW_LIGHT: "light.hr_lamp",
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "late_flower",
-            CONF_PHASE_DAY: 60,
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_CARBON_FILTER_INSTALLED: True,
-            CONF_CIRCULATION_FANS: [],
-            CONF_OPERATING_MODE: "autopilot",
-        },
+        temp_sensors=("sensor.hr_temp",),
+        humidity_sensors=("sensor.hr_rh",),
+        grow_light="light.hr_lamp",
+        genetics_type="photoperiod",
+        initial_phase="late_flower",
+        phase_day=60,
+        lights_on_time="06:00:00",
+        carbon_filter_installed=True,
+        operating_mode="autopilot",
         options={},
         subentries_data=[
             {
@@ -774,25 +758,18 @@ async def test_update_run_metadata_rejects_out_of_range_harvest_day(
     hass.states.async_set("sensor.hr2_temp", "24.0")
     hass.states.async_set("sensor.hr2_rh", "48.0")
     hass.states.async_set("light.hr2_lamp", "on", {"brightness": 255})
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Range Tent",
+    entry = make_growbox_entry(
+        name="Range Tent",
         unique_id="range_tent_1",
-        data={
-            CONF_NAME: "Range Tent",
-            CONF_TEMP_SENSORS: ["sensor.hr2_temp"],
-            CONF_HUMIDITY_SENSORS: ["sensor.hr2_rh"],
-            CONF_GROW_LIGHT: "light.hr2_lamp",
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "late_flower",
-            CONF_PHASE_DAY: 55,
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_CARBON_FILTER_INSTALLED: True,
-            CONF_CIRCULATION_FANS: [],
-            CONF_OPERATING_MODE: "autopilot",
-        },
+        temp_sensors=("sensor.hr2_temp",),
+        humidity_sensors=("sensor.hr2_rh",),
+        grow_light="light.hr2_lamp",
+        genetics_type="photoperiod",
+        initial_phase="late_flower",
+        phase_day=55,
+        lights_on_time="06:00:00",
+        carbon_filter_installed=True,
+        operating_mode="autopilot",
         options={},
     )
     entry.add_to_hass(hass)
@@ -920,25 +897,18 @@ async def test_coordinator_harvest_readiness_uses_projected_later_shift_transiti
     hass.states.async_set("sensor.hls_rh", "48.0")
     hass.states.async_set("light.hls_lamp", "off")
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=CONFIG_ENTRY_VERSION,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="Harvest Shift Tent",
+    entry = make_growbox_entry(
+        name="Harvest Shift Tent",
         unique_id="harvest_shift_tent_1",
-        data={
-            CONF_NAME: "Harvest Shift Tent",
-            CONF_TEMP_SENSORS: ["sensor.hls_temp"],
-            CONF_HUMIDITY_SENSORS: ["sensor.hls_rh"],
-            CONF_GROW_LIGHT: "light.hls_lamp",
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "late_flower",
-            CONF_PHASE_DAY: 60,
-            CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_CARBON_FILTER_INSTALLED: True,
-            CONF_CIRCULATION_FANS: [],
-            CONF_OPERATING_MODE: "autopilot",
-        },
+        temp_sensors=("sensor.hls_temp",),
+        humidity_sensors=("sensor.hls_rh",),
+        grow_light="light.hls_lamp",
+        genetics_type="photoperiod",
+        initial_phase="late_flower",
+        phase_day=60,
+        lights_on_time="06:00:00",
+        carbon_filter_installed=True,
+        operating_mode="autopilot",
         options={},
     )
     entry.add_to_hass(hass)
