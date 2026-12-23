@@ -337,8 +337,13 @@ export const JOURNAL_BASE_STYLES = css`
     align-items: center;
     gap: 12px;
   }
+`;
 
-
+/**
+ * Container-query breakpoints and reduced-motion overrides for the Journal card.
+ * Kept separate so `styles.ts` always loads them AFTER panels and timeline base rules.
+ */
+export const JOURNAL_RESPONSIVE_STYLES = css`
   /* Container-Query Responsive Breakpoints */
   @container jr-card (max-width: 520px) {
     .jr-inline-photos {
