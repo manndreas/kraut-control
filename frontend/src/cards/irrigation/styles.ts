@@ -173,7 +173,7 @@ export const IRRIGATION_CARD_STYLES = css`
   }
 
   .irr-water-btn {
-    padding: 6px 11px;
+    padding-inline: 11px;
     gap: 5px;
     white-space: nowrap;
     flex-shrink: 0;
@@ -193,7 +193,7 @@ export const IRRIGATION_CARD_STYLES = css`
 
   /* ── Inline Confirmation Bar overrides (base primitive in KC_CONFIRM_BAR_STYLES) ── */
   .irr-confirm-actions .kc-btn-tonal {
-    padding: 5px 12px;
+    padding-inline: 12px;
   }
 
   /* ── Integrated Safety Banners & Advisor Note ──────────────────────────── */
@@ -571,7 +571,7 @@ export const IRRIGATION_CARD_STYLES = css`
   .irr-chip {
     flex-wrap: wrap;
     min-height: 28px;
-    padding: 3px 9px;
+    padding: 4px 9px 2px;
     border-radius: var(--kc-radius-m);
     font-weight: 400;
     line-height: 1.25;
@@ -632,7 +632,7 @@ export const IRRIGATION_CARD_STYLES = css`
     }
 
     .irr-water-btn {
-      padding: 6px 10px;
+      padding-inline: 10px;
       font-size: var(--kc-font-xs);
     }
 

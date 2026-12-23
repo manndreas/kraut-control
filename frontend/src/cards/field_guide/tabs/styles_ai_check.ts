@@ -68,7 +68,7 @@ export const AI_CHECK_TAB_STYLES = css`
   }
   .ai-hdr-btn {
     min-height: 30px;
-    padding: 3px 10px;
+    padding: 4px 10px 2px;
     font-size: var(--kc-font-xs);
   }
   .ai-last-saved-bar {
@@ -257,7 +257,7 @@ export const AI_CHECK_TAB_STYLES = css`
   .ai-cancel-btn {
     margin-left: auto;
     min-height: 28px;
-    padding: 2px 10px;
+    padding: 3px 10px 1px;
     font-size: var(--kc-font-xs);
   }
   .ai-limit-banner {
@@ -421,7 +421,7 @@ export const AI_CHECK_TAB_STYLES = css`
   }
   .ai-tool-btn {
     min-height: 36px;
-    padding: 5px 11px;
+    padding: 6px 11px 4px;
     font-variant-numeric: tabular-nums;
   }
   .ai-tool-btn.is-open {

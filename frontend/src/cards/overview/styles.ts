@@ -148,6 +148,7 @@ export const OVERVIEW_CARD_STYLES = css`
     border-radius: 50%;
     background: var(--ov-phase-color, #10b981);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color) 18%, transparent);
+    transform: translateY(-1px);
     flex-shrink: 0;
   }
 
@@ -393,12 +394,11 @@ export const OVERVIEW_CARD_STYLES = css`
 
   .ov-chip {
     min-height: 26px;
-    padding: 3px 9px;
   }
 
   button.ov-chip {
     min-height: 28px;
-    padding: 4px 10px;
+    padding: 5px 10px 3px;
   }
 
   /* ── Tier 3: Target-Band Colored Climate KPI Grid (builds on KC_KPI_TILE_STYLES) ── */
@@ -602,7 +602,8 @@ export const OVERVIEW_CARD_STYLES = css`
     position: relative;
     display: block;
     width: 100%;
-    height: clamp(128px, 38cqi, 180px);
+    aspect-ratio: 16 / 9;
+    max-height: 260px;
     padding: 0;
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-divider);

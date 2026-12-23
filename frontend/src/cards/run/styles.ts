@@ -132,9 +132,7 @@ export const RUN_CARD_STYLES = css`
   }
 
   .run-phase-pill {
-    padding: 3px 9px;
     background: var(--run-tile-bg);
-    line-height: 1.3;
     flex-shrink: 0;
   }
 
@@ -143,6 +141,7 @@ export const RUN_CARD_STYLES = css`
     height: 7px;
     border-radius: 50%;
     background: color-mix(in srgb, var(--run-phase-color, #10b981) 68%, var(--primary-text-color));
+    transform: translateY(-1px);
     flex-shrink: 0;
   }
 
@@ -916,7 +915,7 @@ export const RUN_CARD_STYLES = css`
     flex: 1 1 auto;
     max-width: 100%;
     min-height: 36px;
-    padding: 6px 12px;
+    padding-inline: 12px;
     justify-content: center;
     gap: 6px;
     font-size: var(--kc-font-xs);

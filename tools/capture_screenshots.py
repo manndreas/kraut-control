@@ -402,15 +402,85 @@ def _seed_recorder_history() -> None:
                 rows_to_insert,
             )
 
-        # Remove cold-boot "unavailable"/"unknown" blips from Lung Room status history so
-        # the Activity card on the Lung Room tab shows clean steady-state entries.
+        # Remove cold-boot "unavailable"/"unknown" blips from Lung Room entities and seed a
+        # realistic 24h sequence (night dehumidify cycle + morning window airing + vent boost)
+        # so the compact Lung Room Activity card shows meaningful, authentic transitions.
         for lr_row in conn.execute(
-            "SELECT metadata_id FROM states_meta WHERE entity_id LIKE '%grow_room%status%'"
+            "SELECT metadata_id FROM states_meta "
+            "WHERE entity_id LIKE '%grow_room%status%' "
+            "OR entity_id IN ('binary_sensor.window', 'fan.room_ventilation', 'switch.room_dehumidifier')"
         ).fetchall():
             conn.execute(
                 "DELETE FROM states WHERE metadata_id = ? AND state IN ('unavailable', 'unknown')",
                 (lr_row[0],),
             )
+
+        def _seed_logbook_chain(entity_id: str, events: list[tuple[float, str]]) -> None:
+            meta_row = conn.execute(
+                "SELECT metadata_id FROM states_meta WHERE entity_id = ?",
+                (entity_id,),
+            ).fetchone()
+            if meta_row is None:
+                return
+            meta_id = meta_row[0]
+            live_row = conn.execute(
+                "SELECT state_id, attributes_id FROM states WHERE metadata_id = ? "
+                "ORDER BY state_id ASC LIMIT 1",
+                (meta_id,),
+            ).fetchone()
+            if live_row is None:
+                return
+            first_live_id, attr_id = live_row
+            prev_id: int | None = None
+            for offset_s, state_val in events:
+                ts = now_ts - offset_s
+                cur = conn.execute(
+                    "INSERT INTO states "
+                    "(state, last_changed_ts, last_reported_ts, last_updated_ts, "
+                    "old_state_id, attributes_id, origin_idx, metadata_id) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (state_val, ts, ts, ts, prev_id, attr_id, 0, meta_id),
+                )
+                prev_id = cur.lastrowid
+            if prev_id is not None:
+                conn.execute(
+                    "UPDATE states SET old_state_id = ? WHERE state_id = ?",
+                    (prev_id, first_live_id),
+                )
+
+        # Anchor: DEMO_FIXED_NOW is 10:00 AM CET.
+        # 03:15 AM dehumidify -> 03:50 AM idle -> 07:20 AM window opened (paused) ->
+        # 07:35 AM window closed (ventilation boost) -> 08:10 AM idle (passive).
+        for lr_meta in conn.execute(
+            "SELECT entity_id FROM states_meta WHERE entity_id LIKE '%grow_room%status%'"
+        ).fetchall():
+            _seed_logbook_chain(
+                lr_meta[0],
+                [
+                    (7 * 3600, "idle"),
+                    (6 * 3600 + 45 * 60, "dehumidifying"),
+                    (6 * 3600 + 10 * 60, "idle"),
+                    (2 * 3600 + 40 * 60, "paused_window_open"),
+                    (2 * 3600 + 25 * 60, "ventilation_boost"),
+                    (1 * 3600 + 50 * 60, "idle"),
+                ],
+            )
+        _seed_logbook_chain(
+            "switch.room_dehumidifier",
+            [
+                (7 * 3600, "off"),
+                (6 * 3600 + 45 * 60, "on"),
+                (6 * 3600 + 10 * 60, "off"),
+            ],
+        )
+        _seed_logbook_chain(
+            "binary_sensor.window",
+            [
+                (3 * 3600, "off"),
+                (2 * 3600 + 40 * 60, "on"),
+                (2 * 3600 + 25 * 60, "off"),
+            ],
+        )
         conn.commit()
     finally:
         conn.close()
@@ -475,66 +545,80 @@ def _ws_command(token: str, payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def _seed_snapshot_files(now_utc: datetime, camera_entity_id: str) -> list[dict[str, Any]]:
-    """Create 4 historical snapshot JPEGs with subtle progressive framing for the Camera Strip."""
-    src_img_path = DEMO_CONFIG_DIR / "hops_tent.jpg"
+    """Create 4 progressive indoor growbox snapshot JPEGs for the Camera Strip & Compare view."""
     export_dir = DEMO_CONFIG_DIR / "kraut_control_exports"
     rel_dir = "snapshots/flower_tent_1/run-001"
     abs_dir = export_dir / rel_dir
     abs_dir.mkdir(parents=True, exist_ok=True)
 
-    # Four historical frames (days 60, 72, 82, 89) + the live Day 95 frame added via Journal
+    # Four distinct progressive frames (days 60, 72, 82, 89) + live Day 95 frame added via Journal
     # -> 5 photos spanning >7 days so the Camera Card enables Recent Strip, Compare, and Timelapse.
-    specs: tuple[tuple[int, str, int, int, float, float, float, float, bool, str | None], ...] = (
-        (60, "early_flower", 10, 35, 0.86, 24.4, 50.2, 1.28, False, None),
-        (72, "early_flower", 22, 23, 0.91, 24.1, 49.4, 1.31, False, None),
-        (82, "early_flower", 32, 13, 0.95, 23.6, 48.0, 1.34, False, "Heavy bract stacking"),
-        (89, "late_flower", 4, 6, 0.98, 23.2, 46.8, 1.35, True, "First amber trichomes visible"),
+    specs: tuple[tuple[int, str, int, int, str, float, float, float, bool, str | None], ...] = (
+        (60, "early_flower", 10, 35, "hops_tent_day60.jpg", 24.4, 50.2, 1.28, False, None),
+        (72, "early_flower", 22, 23, "hops_tent_day72.jpg", 24.1, 49.4, 1.31, False, None),
+        (
+            82,
+            "early_flower",
+            32,
+            13,
+            "hops_tent_day82.jpg",
+            23.6,
+            48.0,
+            1.34,
+            False,
+            "Heavy bract stacking",
+        ),
+        (
+            89,
+            "late_flower",
+            4,
+            6,
+            "hops_tent_day89.jpg",
+            23.2,
+            46.8,
+            1.35,
+            True,
+            "First amber trichomes visible",
+        ),
     )
 
     records: list[dict[str, Any]] = []
-    with Image.open(src_img_path) as base_img:
-        rgb_base = base_img.convert("RGB")
-        w, h = rgb_base.size
-        for (
-            run_day,
-            phase,
-            phase_day,
-            days_ago,
-            crop_scale,
-            temp_c,
-            rh_pct,
-            vpd_kpa,
-            starred,
-            note,
-        ) in specs:
-            cw = max(1, int(w * crop_scale))
-            ch = max(1, int(h * crop_scale))
-            left = (w - cw) // 2
-            top = (h - ch) // 2
-            frame = rgb_base.crop((left, top, left + cw, top + ch)).resize(
-                (w, h), Image.Resampling.LANCZOS
-            )
-            rel_path = f"{rel_dir}/day{run_day:03d}_{phase}.jpg"
-            frame.save(export_dir / rel_path, format="JPEG", quality=86, optimize=True)
-            captured_at = now_utc - timedelta(days=days_ago)
-            rec: dict[str, Any] = {
-                "captured_at": captured_at.isoformat(),
-                "file_path": rel_path,
-                "run_day": run_day,
-                "phase": phase,
-                "phase_day": phase_day,
-                "slot_key": f"{captured_at.date().isoformat()}:solar_noon",
-                "canopy_temp_c": temp_c,
-                "canopy_rh_pct": rh_pct,
-                "leaf_vpd_kpa": vpd_kpa,
-                "camera_id": camera_entity_id,
-                "camera_label": "Canopy Cam",
-            }
-            if note:
-                rec["note"] = note
-            if starred:
-                rec["starred"] = True
-            records.append(rec)
+    for (
+        run_day,
+        phase,
+        phase_day,
+        days_ago,
+        src_name,
+        temp_c,
+        rh_pct,
+        vpd_kpa,
+        starred,
+        note,
+    ) in specs:
+        src_img_path = DEMO_CONFIG_DIR / src_name
+        if not src_img_path.is_file():
+            src_img_path = DEMO_CONFIG_DIR / "hops_tent.jpg"
+        rel_path = f"{rel_dir}/day{run_day:03d}_{phase}.jpg"
+        shutil.copyfile(src_img_path, export_dir / rel_path)
+        captured_at = now_utc - timedelta(days=days_ago)
+        rec: dict[str, Any] = {
+            "captured_at": captured_at.isoformat(),
+            "file_path": rel_path,
+            "run_day": run_day,
+            "phase": phase,
+            "phase_day": phase_day,
+            "slot_key": f"{captured_at.date().isoformat()}:solar_noon",
+            "canopy_temp_c": temp_c,
+            "canopy_rh_pct": rh_pct,
+            "leaf_vpd_kpa": vpd_kpa,
+            "camera_id": camera_entity_id,
+            "camera_label": "Canopy Cam",
+        }
+        if note:
+            rec["note"] = note
+        if starred:
+            rec["starred"] = True
+        records.append(rec)
     return records
 
 
@@ -1212,15 +1296,16 @@ def _capture_card_crop(
     *,
     width: int = WIDTH_CARD,
     include_section: bool = True,
+    include_preceding_heading: bool = False,
     pad: int = 8,
 ) -> None:
-    """Capture a single card or grid section cleanly across Shadow DOM without neighbor bleed."""
+    """Capture a single card, card+heading pair, or grid section cleanly across Shadow DOM."""
     page.set_viewport_size({"width": width, "height": MEASURE_HEIGHT})
     card = page.locator(card_selector).first
     card.wait_for(timeout=20000)
     page.wait_for_timeout(450)
     box: dict[str, float] = card.evaluate(
-        """(el, includeSection) => {
+        """(el, opts) => {
             function findAncestorAcrossShadow(node, tagName) {
                 let cur = node;
                 while (cur) {
@@ -1234,13 +1319,25 @@ def _capture_card_crop(
                 }
                 return null;
             }
-            const target = includeSection
+            if (opts.includePrecedingHeading) {
+                const huiCard = findAncestorAcrossShadow(el, 'hui-card') || el;
+                const rCard = huiCard.getBoundingClientRect();
+                const prev = huiCard.previousElementSibling;
+                const rPrev = prev ? prev.getBoundingClientRect() : rCard;
+                const top = Math.min(rPrev.y, rCard.y);
+                const bottom = Math.max(rPrev.bottom, rCard.bottom);
+                return { x: rCard.x, y: top, width: rCard.width, height: bottom - top };
+            }
+            const target = opts.includeSection
                 ? (findAncestorAcrossShadow(el, 'hui-grid-section') || el)
                 : el;
             const r = target.getBoundingClientRect();
             return { x: r.x, y: r.y, width: r.width, height: r.height };
         }""",
-        include_section,
+        {
+            "includeSection": include_section,
+            "includePrecedingHeading": include_preceding_heading,
+        },
     )
     clip_y = max(0.0, float(box["y"]) - float(pad))
     clip_h = min(float(MEASURE_HEIGHT) - clip_y, float(box["height"]) + float(pad) * 2.0)
@@ -1339,12 +1436,13 @@ def _capture_theme(
         include_section=False,
     )
 
-    # 2b) Dashboard: Irrigation & Root-Zone Card (clean single-section crop, zero top bleed)
+    # 2b) Dashboard: Irrigation & Root-Zone Card (heading + irrigation card inside Column 2)
     _capture_card_crop(
         page,
         "kraut-control-irrigation-card",
         OUTPUT_DIR / f"dashboard-irrigation-{mode}.png",
-        include_section=True,
+        include_section=False,
+        include_preceding_heading=True,
     )
 
     # 2c) Dashboard: Drying Tent 60/60 (Drying & Curing + complete Airflow controls)

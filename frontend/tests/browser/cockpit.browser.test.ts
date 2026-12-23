@@ -1091,14 +1091,14 @@ test("kraut-control-overview-card renders alerts, 3-up KPIs, meta footer, and ca
     expect(card.shadowRoot?.querySelector("#ov-alert-overflow")).not.toBeNull();
     assertZeroOverflow(haCard!);
 
-    // Desktop 500px responsive camera height grows cleanly within [128px, 180px]
+    // Desktop 500px responsive 16:9 camera preview stays balanced (capped at 260px, not an ultra-wide letterbox)
     wrapper.style.width = "500px";
     await nextFrame(card);
     const camBtn = card.shadowRoot?.querySelector<HTMLElement>(".ov-camera-btn");
     expect(camBtn).not.toBeNull();
     const camHeightDesktop = camBtn!.getBoundingClientRect().height;
-    expect(camHeightDesktop).toBeGreaterThanOrEqual(160);
-    expect(camHeightDesktop).toBeLessThanOrEqual(182);
+    expect(camHeightDesktop).toBeGreaterThanOrEqual(220);
+    expect(camHeightDesktop).toBeLessThanOrEqual(262);
 
     // 390px 1-column HA section width: hides redundant RH target band so "max. 52 %" ceiling stays visible
     wrapper.style.width = "390px";
@@ -1981,7 +1981,7 @@ test("status, overview, and actuators cards render action hints with snooze and 
 });
 
 test("shared pills, polymorphic KPI tiles, RTL logical styles, and prefers-reduced-motion behave accurately in real Chromium", async () => {
-  // 1) Optical Roboto pill padding (+0.5px top / -0.5px bottom => delta ~1px) across chips, badges, and prio pills
+  // 1) Optical Roboto pill padding (+1px top / -1px bottom => delta 2px) across chips, badges, and prio pills
   const overviewCard = new KrautControlOverviewCard();
   overviewCard.setConfig({ growbox: "Optical Tent", navigation_path: "optical", language: "en" });
   const mountedOverview = mountInWrapper(412, overviewCard);
@@ -2070,7 +2070,7 @@ test("shared pills, polymorphic KPI tiles, RTL logical styles, and prefers-reduc
       const cs = getComputedStyle(pill);
       const pt = Number.parseFloat(cs.paddingTop);
       const pb = Number.parseFloat(cs.paddingBottom);
-      expect(pt - pb).toBeCloseTo(1, 1);
+      expect(pt - pb).toBeCloseTo(2, 1);
     }
 
     // Polymorphic .kc-kpi-tile resets <button> UA defaults (margin, justify-content, align-items).
@@ -2113,7 +2113,7 @@ test("shared pills, polymorphic KPI tiles, RTL logical styles, and prefers-reduc
     const navBadgeCs = getComputedStyle(navBadge);
     expect(
       Number.parseFloat(navBadgeCs.paddingTop) - Number.parseFloat(navBadgeCs.paddingBottom),
-    ).toBeCloseTo(1, 1);
+    ).toBeCloseTo(2, 1);
     const navChevron = navCard.shadowRoot!.querySelector<HTMLElement>(".nav-chevron")!;
     expect(getComputedStyle(navChevron).transform).toBe("matrix(-1, 0, 0, 1, 0, 0)");
     assertZeroOverflow(navCard.shadowRoot!.querySelector<HTMLElement>("ha-card")!);

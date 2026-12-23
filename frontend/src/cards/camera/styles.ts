@@ -176,7 +176,7 @@ export const CAMERA_CARD_STYLES = css`
 
   .cam-dark-badge {
     gap: 6px;
-    padding: 4.5px 11px 3.5px;
+    padding: 5px 11px 3px;
     background: rgba(16, 22, 30, 0.84);
     border-color: rgba(255, 255, 255, 0.22);
     font-size: var(--kc-font-s);
@@ -227,7 +227,6 @@ export const CAMERA_CARD_STYLES = css`
 
   .cam-overlay-pill {
     gap: 5px;
-    padding: 3.5px 9px 2.5px;
     background: rgba(12, 16, 22, 0.78);
     border-color: rgba(255, 255, 255, 0.18);
     color: #fff;
@@ -237,7 +236,7 @@ export const CAMERA_CARD_STYLES = css`
 
   button.cam-overlay-pill {
     min-height: 28px;
-    padding: 4.5px 10px 3.5px;
+    padding: 5px 10px 3px;
   }
 
   button.cam-overlay-pill:hover:not(:disabled) {
@@ -301,11 +300,11 @@ export const CAMERA_CARD_STYLES = css`
     font-variant-numeric: tabular-nums;
   }
 
-  /* Action bar (8px gaps clear <kc-tooltip>'s -7px expanded hit area cleanly) */
+  /* Action bar: 6px gaps keep all 5 controls on one row at 560px; 8px inside .cam-action-group clears <kc-tooltip>'s -7px halo. */
   .cam-actions {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     flex-wrap: wrap;
     min-width: 0;
   }
@@ -317,6 +316,11 @@ export const CAMERA_CARD_STYLES = css`
     min-width: 0;
   }
 
+  /* Preserve >= 8px gap after a <kc-tooltip> trigger so its -7px touch halo never overlaps the next button. */
+  .cam-action-group:has(kc-tooltip) {
+    margin-inline-end: 2px;
+  }
+
   .cam-action-group kc-tooltip {
     --kc-tip-gap: 0px;
   }
@@ -324,7 +328,7 @@ export const CAMERA_CARD_STYLES = css`
   .cam-actions .kc-btn-tonal,
   .cam-actions .kc-btn-secondary {
     min-height: 34px;
-    padding: 5px 10px;
+    padding: 6px 9px 4px;
     font-size: var(--kc-font-xs);
   }
 
@@ -333,8 +337,10 @@ export const CAMERA_CARD_STYLES = css`
     --mdc-icon-size: 16px;
   }
 
-  .cam-spacer {
-    flex: 1 1 auto;
+  .cam-actions .cam-fullscreen-btn {
+    width: 34px;
+    height: 34px;
+    margin-inline-start: auto;
   }
 
   .cam-spin {

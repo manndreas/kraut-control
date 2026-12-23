@@ -479,8 +479,8 @@ export const CURING_CARD_STYLES = css`
   .cur-status-pill {
     gap: 4px;
     min-height: 28px;
-    padding: 3.5px 10px 2.5px;
-    line-height: 1.3;
+    padding: 5px 10px 3px;
+    line-height: 1.2;
     white-space: nowrap;
     flex-shrink: 0;
   }
@@ -580,7 +580,7 @@ export const CURING_CARD_STYLES = css`
     align-items: center;
     gap: 3px;
     min-height: 28px;
-    padding: 3px 8px;
+    padding: 4px 8px 2px;
     border-radius: var(--kc-radius-s);
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-subtle);
@@ -588,7 +588,7 @@ export const CURING_CARD_STYLES = css`
     font-family: inherit;
     font-size: var(--kc-font-xs);
     font-weight: 500;
-    line-height: 1.25;
+    line-height: 1.2;
     cursor: pointer;
     --mdc-icon-size: 14px;
     transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
@@ -596,6 +596,7 @@ export const CURING_CARD_STYLES = css`
 
   .cur-jar-temp-btn ha-icon:not(.cur-drill-icon) {
     color: var(--secondary-text-color);
+    transform: translateY(-1px);
   }
 
   .cur-jar-temp-btn.is-unavailable {
@@ -801,11 +802,11 @@ export const CURING_CARD_STYLES = css`
 
   .cur-burp-pick-chip {
     min-height: 32px;
-    padding: 4px 10px;
+    padding: 5px 10px 3px;
     border-color: var(--kc-border-strong);
     background: var(--kc-surface-card);
     color: var(--secondary-text-color);
-    line-height: 1.25;
+    line-height: 1.2;
     --mdc-icon-size: 15px;
   }
 
@@ -860,7 +861,6 @@ export const CURING_CARD_STYLES = css`
 
   .cur-burp-log-btn {
     margin-left: auto;
-    padding: 6px 14px;
     gap: 6px;
     white-space: nowrap;
   }

@@ -318,8 +318,8 @@ export const LIGHT_CYCLE_STYLES = css`
   }
   .lc-chip {
     min-height: 26px;
-    padding: 4px 10px;
-    line-height: 1.3;
+    padding: 4px 10px 2px;
+    line-height: 1.2;
     color: var(--secondary-text-color);
     font-family: inherit;
   }

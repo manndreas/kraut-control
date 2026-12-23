@@ -465,7 +465,7 @@ export const JOURNAL_PANELS_STYLES = css`
   .jr-export-actions .kc-btn-secondary {
     min-height: 36px;
     height: 36px;
-    padding: 0 13px;
+    padding-inline: 13px;
   }
 
   .jr-zip-wrap,
@@ -509,7 +509,7 @@ export const JOURNAL_PANELS_STYLES = css`
 
   .jr-lb-note-btn {
     min-height: 34px;
-    padding: 4px 10px;
+    padding: 5px 10px 3px;
     font-size: var(--kc-font-xs);
   }
 

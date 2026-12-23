@@ -964,10 +964,25 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
     room_json = str(room_view)
     assert room_json.count("sensor.andis_room_tent_to_room_moisture_delta") == 1
 
-    # 6) Taller Activity logbook cards (rows == 8) on Journal subviews and Lung Room tab
-    logbook_cards = [c for c in all_dash_cards if c.get("type") == "logbook"]
-    assert len(logbook_cards) >= 3
-    assert all(c["grid_options"]["rows"] == 8 for c in logbook_cards)
+    # 6) Activity logbook cards: taller (rows == 8) on Journal subviews, compact (rows == 5)
+    #    with window + room-actuator entities on the Lung Room tab.
+    journal_logbooks = [
+        c
+        for v in dash["views"]
+        if v.get("path", "").endswith("-journal")
+        for sec in v["sections"]
+        for c in sec["cards"]
+        if c.get("type") == "logbook"
+    ]
+    room_logbooks = [
+        c for sec in room_view["sections"] for c in sec["cards"] if c.get("type") == "logbook"
+    ]
+    assert len(journal_logbooks) >= 2
+    assert all(c["grid_options"]["rows"] == 8 for c in journal_logbooks)
+    assert len(room_logbooks) == 1
+    assert room_logbooks[0]["grid_options"]["rows"] == 5
+    assert "binary_sensor.win_left" in room_logbooks[0]["entities"]
+    assert "binary_sensor.balcony_door" in room_logbooks[0]["entities"]
 
 
 async def test_dashboard_12col_grid_alignment_and_lung_room_layout(
@@ -1012,9 +1027,15 @@ async def test_dashboard_12col_grid_alignment_and_lung_room_layout(
         "number.flower_box_minimum_circulation_speed",
         "number.flower_box_maximum_circulation_speed",
     )
-    irr_section_cards = t1_by_heading["Bewässerung & Substrat"]
-    assert len(irr_section_cards) == 2
-    assert irr_section_cards[1] == {
+    # Column 2 combines Canopy & Leaf VPD + Irrigation & Substrate for 3 height-balanced columns
+    assert len(t1_view["sections"]) == 3
+    col2_cards = t1_view["sections"][1]["cards"]
+    irr_heading_idx = next(
+        idx
+        for idx, card in enumerate(col2_cards)
+        if card.get("type") == "heading" and card.get("heading") == "Bewässerung & Substrat"
+    )
+    assert col2_cards[irr_heading_idx + 1] == {
         "type": "custom:kraut-control-irrigation-card",
         "growbox": "Flower Box",
         "language": "de",

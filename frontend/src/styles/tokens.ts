@@ -487,8 +487,8 @@ export const KC_CARD_CHROME_STYLES = css`
     gap: 4px;
     min-height: 22px;
     margin: 0;
-    /* +0.5px top / -0.5px bottom optical offset counters Roboto's 1.12px descender bias. */
-    padding: 2.5px 9px 1.5px;
+    /* +1px top / -1px bottom optical offset counters Roboto's ~1px cap-to-baseline bias across 1x & 2x DPR. */
+    padding: 3px 9px 1px;
     border-radius: var(--kc-radius-pill);
     font-size: var(--kc-font-xs);
     font-weight: 600;
@@ -507,7 +507,7 @@ export const KC_CARD_CHROME_STYLES = css`
     width: var(--mdc-icon-size, 14px);
     height: var(--mdc-icon-size, 14px);
     line-height: 1;
-    transform: translateY(-0.5px);
+    transform: translateY(-1px);
     flex-shrink: 0;
   }
 
@@ -625,7 +625,7 @@ export const KC_CARD_CHROME_STYLES = css`
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 5px 10px;
+    padding: 6px 10px 4px;
     min-height: 30px;
     border-radius: var(--kc-radius-s, 6px);
     border: 1px solid var(--kc-border-strong);
@@ -634,6 +634,7 @@ export const KC_CARD_CHROME_STYLES = css`
     font-family: inherit;
     font-size: var(--kc-font-xs);
     font-weight: 600;
+    line-height: 1.2;
     cursor: pointer;
     flex-shrink: 0;
     transition: border-color 0.15s ease, color 0.15s ease;
@@ -641,6 +642,7 @@ export const KC_CARD_CHROME_STYLES = css`
 
   .kc-retry-btn ha-icon {
     --mdc-icon-size: 14px;
+    transform: translateY(-1px);
   }
 
   .kc-retry-btn:hover {
@@ -675,7 +677,7 @@ export const KC_BUTTON_STYLES = css`
     gap: 6px;
     min-height: 36px;
     margin: 0;
-    padding: 6.5px 14px 5.5px;
+    padding: 7px 14px 5px;
     border-radius: var(--kc-radius-pill);
     border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 48%, transparent);
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 12%, transparent);
@@ -704,7 +706,7 @@ export const KC_BUTTON_STYLES = css`
 
   .kc-btn-tonal ha-icon,
   .kc-btn-secondary ha-icon {
-    transform: translateY(-0.5px);
+    transform: translateY(-1px);
   }
 
   .kc-btn-tonal ha-icon {
@@ -725,7 +727,7 @@ export const KC_BUTTON_STYLES = css`
     gap: 5px;
     min-height: 32px;
     margin: 0;
-    padding: 5.5px 12px 4.5px;
+    padding: 6px 12px 4px;
     border-radius: var(--kc-radius-pill);
     border: 1px solid var(--kc-border-strong);
     background: var(--kc-surface-subtle);
@@ -833,7 +835,7 @@ export const KC_SEGMENTED_STYLES = css`
     gap: 5px;
     min-height: 30px;
     margin: 0;
-    padding: 4.5px 10px 3.5px;
+    padding: 5px 10px 3px;
     border-radius: calc(var(--kc-radius-m, 10px) - 3px);
     border: 1px solid transparent;
     background: transparent;
@@ -856,7 +858,7 @@ export const KC_SEGMENTED_STYLES = css`
     width: var(--mdc-icon-size, 15px);
     height: var(--mdc-icon-size, 15px);
     line-height: 1;
-    transform: translateY(-0.5px);
+    transform: translateY(-1px);
     flex-shrink: 0;
   }
 
@@ -1017,7 +1019,7 @@ export const KC_CONFIRM_BAR_STYLES = css`
   .kc-confirm-actions .kc-btn-tonal,
   .kc-confirm-actions .kc-btn-secondary {
     min-height: 32px;
-    padding: 5.5px 11px 4.5px;
+    padding: 6px 11px 4px;
     font-size: var(--kc-font-xs);
   }
 `;
@@ -1090,7 +1092,7 @@ export const KC_PRIO_BADGE_STYLES = css`
     gap: 5px;
     min-height: 22px;
     margin: 0;
-    padding: 2.5px 8px 1.5px;
+    padding: 3px 8px 1px;
     border-radius: var(--kc-radius-pill);
     font-size: var(--kc-font-xs);
     font-weight: 600;
@@ -1109,7 +1111,7 @@ export const KC_PRIO_BADGE_STYLES = css`
     height: 7px;
     border-radius: 50%;
     flex-shrink: 0;
-    transform: translateY(-0.5px);
+    transform: translateY(-1px);
     background: var(--kc-prio-accent, var(--secondary-text-color));
   }
 
@@ -1149,7 +1151,7 @@ export const KC_PRIO_BADGE_STYLES = css`
     --kc-tip-size: 15px;
     --kc-tip-font-size: 10px;
     --kc-tip-gap: 0px;
-    --kc-tip-offset-y: -0.5px;
+    --kc-tip-offset-y: -1px;
   }
 `;
 
@@ -1167,8 +1169,8 @@ export const KC_CHIP_STYLES = css`
     gap: 5px;
     min-height: 26px;
     margin: 0;
-    /* +0.5px top / -0.5px bottom optical offset counters Roboto's 1.12px descender bias. */
-    padding: 3.5px 9px 2.5px;
+    /* +1px top / -1px bottom optical offset counters Roboto's ~1px cap-to-baseline bias across 1x & 2x DPR. */
+    padding: 4px 9px 2px;
     border-radius: var(--kc-radius-pill);
     font-size: var(--kc-font-xs);
     font-weight: 600;
@@ -1185,13 +1187,13 @@ export const KC_CHIP_STYLES = css`
   .kc-chip.is-compact {
     min-height: 22px;
     gap: 4px;
-    padding: 2.5px 8px 1.5px;
+    padding: 3px 8px 1px;
     --mdc-icon-size: 13px;
   }
 
   .kc-chip.is-filter {
     min-height: 28px;
-    padding: 4.5px 10px 3.5px;
+    padding: 5px 10px 3px;
     font-weight: 500;
     color: color-mix(in srgb, var(--secondary-text-color) 70%, var(--primary-text-color));
   }
@@ -1224,7 +1226,7 @@ export const KC_CHIP_STYLES = css`
     width: var(--mdc-icon-size, 14px);
     height: var(--mdc-icon-size, 14px);
     line-height: 1;
-    transform: translateY(-0.5px);
+    transform: translateY(-1px);
     flex-shrink: 0;
   }
 
@@ -1232,7 +1234,7 @@ export const KC_CHIP_STYLES = css`
     --kc-tip-size: 15px;
     --kc-tip-font-size: 10px;
     --kc-tip-gap: 0px;
-    --kc-tip-offset-y: -0.5px;
+    --kc-tip-offset-y: -1px;
   }
 
   button.kc-chip {

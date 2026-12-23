@@ -118,8 +118,6 @@ export const PHASE_TIP_STYLES = css`
 
   .pt-recipe-badge {
     gap: 4px;
-    padding: 3px 9px;
-    line-height: 1.3;
     background: color-mix(in srgb, #8b5cf6 12%, transparent);
     border-color: color-mix(in srgb, #8b5cf6 38%, transparent);
   }

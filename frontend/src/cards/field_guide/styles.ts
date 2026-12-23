@@ -132,14 +132,17 @@ export const FIELD_GUIDE_STYLES = css`
     border-radius: var(--kc-radius-l, 12px);
   }
   .badge {
-    display: inline-block;
-    padding: 3px 9px;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px 9px 2px;
     border-radius: 999px;
     font-size: var(--kc-font-s, 0.8125rem);
     font-weight: 600;
     white-space: nowrap;
     flex-shrink: 0;
-    line-height: 1.3;
+    line-height: 1.2;
   }
   .badge-soft {
     background: var(--secondary-background-color, rgba(127, 127, 127, 0.14));

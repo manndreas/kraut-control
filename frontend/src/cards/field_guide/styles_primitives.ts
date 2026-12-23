@@ -268,14 +268,14 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     gap: 3px 6px;
     max-width: 100%;
     min-height: 30px;
-    padding: 4px 9px;
+    padding: 5px 9px 3px;
     border-radius: var(--kc-radius-s);
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-card);
     color: var(--primary-text-color);
     font-family: inherit;
     font-size: var(--kc-font-xs);
-    line-height: 1.3;
+    line-height: 1.2;
     text-align: left;
     --mdc-icon-size: 14px;
   }
@@ -283,7 +283,7 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     flex-wrap: nowrap;
     gap: 4px;
     min-height: 24px;
-    padding: 2px 7px;
+    padding: 3px 7px 1px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -316,6 +316,7 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     height: 7px;
     border-radius: 999px;
     flex-shrink: 0;
+    transform: translateY(-1px);
     background: var(--secondary-text-color);
     opacity: 0.5;
   }
@@ -354,6 +355,7 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     --mdc-icon-size: 12px;
     color: var(--fg-muted);
     opacity: 0.78;
+    transform: translateY(-1px);
     flex-shrink: 0;
     transition: opacity 0.15s ease, color 0.15s ease;
   }

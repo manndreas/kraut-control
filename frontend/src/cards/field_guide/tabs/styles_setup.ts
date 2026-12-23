@@ -60,6 +60,7 @@ export const SETUP_TAB_STYLES = css`
     width: 7px;
     height: 7px;
     border-radius: 999px;
+    transform: translateY(-1px);
     flex-shrink: 0;
     background: var(--tier-dot, var(--tier-accent, var(--secondary-text-color)));
   }
@@ -443,7 +444,7 @@ export const SETUP_TAB_STYLES = css`
   }
   .setup-rec-link {
     min-height: 26px;
-    padding: 2.5px 9px 1.5px;
+    padding: 4px 9px 2px;
     border-color: color-mix(in srgb, var(--warning-color, #ffa600) 48%, var(--kc-divider));
     background: color-mix(in srgb, var(--warning-color, #ffa600) 13%, var(--kc-surface-card));
   }
@@ -541,7 +542,7 @@ export const SETUP_TAB_STYLES = css`
     }
     .setup-rec-link {
       min-height: 30px;
-      padding: 3.5px 10px 2.5px;
+      padding: 5px 10px 3px;
     }
   }
   .tier-legend {
@@ -672,7 +673,7 @@ export const SETUP_TAB_STYLES = css`
     --src-accent: var(--primary-color, #03a9f4);
     --src-icon: var(--fg-accent);
     gap: 4px;
-    padding: 3.5px 10px 2.5px;
+    padding-inline: 10px;
     --mdc-icon-size: 13px;
   }
   .setup-where-filter-chip ha-icon {

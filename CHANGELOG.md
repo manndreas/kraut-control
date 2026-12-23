@@ -83,6 +83,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Tent/Lung-Room Layout, Camera Framing & Optical Pill Centering:** Placed
+  Irrigation & Substrate directly under Canopy & Leaf VPD in Column 2 of the
+  Growbox view for 3 height-balanced desktop columns, tightened the Lung Room
+  Activity logbook (`rows: 5`) while adding configured window and room-actuator
+  entities, switched Overview camera previews from a narrow `180px` letterbox to
+  `16:9` (`max-height: 260px`), prevented the Camera action bar from wrapping
+  onto a second row at `560px`, upgraded optical Roboto pill/button padding to
+  an exact `+1px / -1px` integer shift while cleaning up card-local symmetric
+  overrides, and replaced the demo camera snapshot with a 5-stage indoor growbox
+  canopy progression.
 - **Unified Pill Primitives, Optical Centering, RTL & Climate History Edges:**
   Consolidated all custom card pills, badges, and filter chips across all 14
   cards onto shared `KC_CHIP_STYLES` / `KC_BUTTON_STYLES` primitives with
