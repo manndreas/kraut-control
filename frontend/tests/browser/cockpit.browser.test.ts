@@ -881,35 +881,79 @@ test("kraut-control-nav-card matches exact 56px HA tile metrics, zero-CLS skelet
     await nextFrame(card);
     assertZeroOverflow(haCard!);
 
-    // Push overdue AKF badge on Run & Journal row -> zero overflow at 360px
+    // Verify valid inset :focus-visible box-shadow CSS parses cleanly (WCAG 2.4.7)
+    const focusRuleBoxShadow = Array.from(card.shadowRoot?.adoptedStyleSheets ?? [])
+      .flatMap((sheet) => Array.from(sheet.cssRules))
+      .find(
+        (rule): rule is CSSStyleRule =>
+          rule instanceof CSSStyleRule && rule.selectorText === ".nav-row:focus-visible",
+      )?.style.boxShadow;
+    expect(focusRuleBoxShadow).toBeTruthy();
+    expect(focusRuleBoxShadow).toContain("inset");
+
+    // Push overdue AKF badge on Run & Journal row -> zero overflow at 360px & 340px
+    let pushNav!: (payload: NavSummaryPayload) => void;
     card.hass = {
       locale: { language: "de" },
       states: { "sensor.akf_wear": { state: "7700" } },
-      callWS: async <T>() =>
-        ({
-          found: true,
-          language: "de",
-          run_day: 104,
-          snapshot_count: 128,
-          journal_count: 14,
-          has_camera: true,
-          carbon_filter_status: "replace",
-          carbon_filter_wear_pct: 96.3,
-          carbon_filter_entity_id: "sensor.akf_wear",
-          devices_total: 6,
-          devices_active: 3,
-          devices_paused: 2,
-          devices_fault: 2,
-        }) as T,
+      connection: {
+        subscribeMessage: async <T>(cb: (ev: T) => void) => {
+          pushNav = cb as (payload: NavSummaryPayload) => void;
+          return () => {};
+        },
+      },
+      callWS: async <T>() => ({ found: true, language: "de" }) as T,
     };
-    card.setConfig({
+    await nextFrame(card);
+    pushNav({
+      found: true,
+      language: "de",
+      run_day: 104,
+      snapshot_count: 128,
+      journal_count: 14,
+      has_camera: true,
+      carbon_filter_status: "replace",
+      carbon_filter_wear_pct: 96.3,
+      carbon_filter_entity_id: "sensor.akf_wear",
+      devices_total: 6,
+      devices_active: 3,
+      devices_paused: 2,
+      devices_fault: 2,
+    });
+    await waitForShadow(card, '[data-nav-akf="replace"]');
+    assertZeroOverflow(haCard!);
+
+    wrapper.style.width = "340px";
+    await nextFrame(card);
+    assertZeroOverflow(haCard!);
+
+    // Counter-fallback footer stays within bounds with >= 24px touch target at 360px
+    const errCard = new KrautControlNavCard();
+    errCard.setConfig({
       growbox: "Growbox Andi",
       language: "de",
       journal_path: "growbox-andi-journal",
       devices_path: "growbox-andi-devices",
     });
-    await waitForShadow(card, '[data-nav-akf="replace"]');
-    assertZeroOverflow(haCard!);
+    const { cleanup: cleanupErr } = mountInWrapper(360, errCard);
+    try {
+      errCard.hass = {
+        locale: { language: "de" },
+        states: {},
+        callWS: async () => {
+          throw new Error("Offline");
+        },
+      };
+      await waitForShadow(errCard, ".nav-counter-fallback");
+      const errHaCard = errCard.shadowRoot?.querySelector<HTMLElement>("ha-card");
+      const retryBtn = errCard.shadowRoot?.querySelector<HTMLButtonElement>(".kc-retry-btn");
+      expect(errHaCard).not.toBeNull();
+      expect(retryBtn).not.toBeNull();
+      expect(retryBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+      assertZeroOverflow(errHaCard!);
+    } finally {
+      cleanupErr();
+    }
   } finally {
     cleanup();
   }

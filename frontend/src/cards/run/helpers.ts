@@ -4,6 +4,7 @@
 
 import type { RunCardI18nKey } from "../../generated/i18n/run_card.ts";
 import {
+  akfDisplayPercent,
   formatDecimal,
   formatPercent,
   isGermanLang,
@@ -21,6 +22,7 @@ import type {
 } from "../../types.ts";
 
 export {
+  akfDisplayPercent,
   formatDecimal,
   formatPercent,
   type ParsedTrichomeSplit,
@@ -218,15 +220,6 @@ export function isDestructiveConfirmAction(
 ): boolean {
   if (action === "reset_akf") return true;
   return action === "start_new" && phase !== "curing";
-}
-
-/**
- * Floor carbon-filter wear percentage to a non-negative integer so displayed `%`
- * never crosses the 80% / 95% status thresholds prematurely and stays honest above 100%.
- */
-export function akfDisplayPercent(wearPct: number): number {
-  if (!Number.isFinite(wearPct)) return 0;
-  return Math.max(0, Math.floor(wearPct));
 }
 
 /** Format a positive role energy share without misreporting sub-0.5% slices as `0%`. */

@@ -13,6 +13,7 @@ import { IntervalController } from "../../controllers/interval.ts";
 import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { NAV_CARD_I18N, type NavCardI18nKey } from "../../generated/i18n/nav_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
+import { akfDisplayPercent } from "../../shared/format.ts";
 import { KC_CARD_CHROME_STYLES, KC_TOKENS } from "../../styles/tokens.ts";
 import type { HomeAssistant, NavSummaryPayload } from "../../types.ts";
 import { cardConfigForm, cardMeta } from "../meta.ts";
@@ -35,6 +36,7 @@ export interface NavCardConfig {
   language?: string;
   journal_path?: string;
   devices_path?: string;
+  show_journal?: boolean;
   show_devices?: boolean;
 }
 
@@ -42,12 +44,17 @@ export interface NavCardConfig {
 // becomes a no-op whenever `_wsSub` holds an active subscription.
 const _BG_REFRESH_MS = 60_000;
 
+function _safeNonNegInt(raw: unknown, fallback = 0): number {
+  const num = Number(raw);
+  return Number.isFinite(num) ? Math.max(0, Math.floor(num)) : fallback;
+}
+
 /** Format the live subtitle for the Journal & History navigation row. */
 export function formatJournalNavSubtitle(data: NavSummaryPayload, lang?: string): string {
   const labels = resolveCardLabels(NAV_CARD_I18N, lang ?? data.language);
-  const day = Math.max(1, Number(data.run_day ?? 1));
-  const photos = Math.max(0, Number(data.snapshot_count ?? 0));
-  const notes = Math.max(0, Number(data.journal_count ?? 0));
+  const day = Math.max(1, _safeNonNegInt(data.run_day, 1));
+  const photos = _safeNonNegInt(data.snapshot_count, 0);
+  const notes = _safeNonNegInt(data.journal_count, 0);
   const parts: string[] = [labels.day_count.replace("{count}", String(day))];
   if (data.has_camera || photos > 0) {
     const photoTpl = photos === 1 ? labels.photo_singular : labels.photo_plural;
@@ -68,10 +75,10 @@ export function formatJournalNavSubtitle(data: NavSummaryPayload, lang?: string)
  */
 export function formatDevicesNavSubtitle(data: NavSummaryPayload, lang?: string): string {
   const labels = resolveCardLabels(NAV_CARD_I18N, lang ?? data.language);
-  const total = Math.max(0, Number(data.devices_total ?? 0));
-  const active = Math.max(0, Number(data.devices_active ?? 0));
-  const paused = Math.max(0, Number(data.devices_paused ?? 0));
-  const faults = Math.max(0, Number(data.devices_fault ?? 0));
+  const total = _safeNonNegInt(data.devices_total, 0);
+  const active = Math.min(total, _safeNonNegInt(data.devices_active, 0));
+  const paused = _safeNonNegInt(data.devices_paused, 0);
+  const faults = _safeNonNegInt(data.devices_fault, 0);
   if (total === 0) {
     return labels.no_devices;
   }
@@ -91,7 +98,8 @@ export function formatFaultBadgeLabel(
   data: NavSummaryPayload | null,
   lang?: string,
 ): string {
-  const safeCount = Math.max(1, Math.round(count));
+  const num = Number(count);
+  const safeCount = Number.isFinite(num) ? Math.max(1, Math.round(num)) : 1;
   const labels = resolveCardLabels(NAV_CARD_I18N, lang ?? data?.language);
   const tpl = safeCount === 1 ? labels.fault_badge_singular : labels.fault_badge_plural;
   return tpl.replace("{count}", String(safeCount));
@@ -102,6 +110,20 @@ export class KrautControlNavCard extends LitElement {
     KC_TOKENS,
     KC_CARD_CHROME_STYLES,
     css`
+      :host {
+        --nav-primary-accent: color-mix(
+          in srgb,
+          var(--primary-color, #03a9f4) 68%,
+          var(--primary-text-color)
+        );
+        --nav-journal-accent: color-mix(in srgb, #26a69a 72%, var(--primary-text-color));
+        --nav-muted-on-subtle: color-mix(
+          in srgb,
+          var(--secondary-text-color) 70%,
+          var(--primary-text-color)
+        );
+      }
+
       ha-card {
         overflow: hidden;
         padding: 0;
@@ -144,9 +166,15 @@ export class KrautControlNavCard extends LitElement {
         background: color-mix(in srgb, var(--primary-color, #03a9f4) 12%, transparent);
       }
 
+      .nav-row:hover .nav-sub,
+      .nav-row:active .nav-sub {
+        color: var(--nav-muted-on-subtle);
+      }
+
+      /* Use valid inset box-shadow inside overflow:hidden ha-card so the AA ring never clips. */
       .nav-row:focus-visible {
         outline: none;
-        box-shadow: inset var(--kc-focus-ring);
+        box-shadow: inset 0 0 0 2px var(--nav-primary-accent);
       }
 
       .nav-row:first-child:focus-visible {
@@ -177,12 +205,12 @@ export class KrautControlNavCard extends LitElement {
           var(--primary-color, #03a9f4) 16%,
           transparent
         );
-        color: var(--primary-color, #03a9f4);
+        color: var(--nav-primary-accent);
       }
 
       .nav-icon-wrap.is-journal {
         background: color-mix(in srgb, #26a69a 16%, transparent);
-        color: #26a69a;
+        color: var(--nav-journal-accent);
       }
 
       .nav-icon-wrap.is-warn {
@@ -233,6 +261,29 @@ export class KrautControlNavCard extends LitElement {
         color: var(--secondary-text-color);
         font-variant-numeric: tabular-nums;
         overflow-wrap: anywhere;
+      }
+
+      /* Exact 56px standalone skeleton rows (10+10 pad + 20px title + 16px subtitle = 56px). */
+      .nav-skel-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 56px;
+        padding: 10px 12px 10px 10px;
+        border-bottom: 1px solid var(--kc-divider);
+      }
+
+      .nav-skel-row:last-child {
+        border-bottom: none;
+      }
+
+      .nav-skel-title {
+        display: block;
+        height: 14px;
+        width: 124px;
+        max-width: 58%;
+        margin: 3px 0;
+        border-radius: 4px;
       }
 
       /* Exact 16px vertical slot (12px bar + 2px top/bottom margin) for zero CLS on hydration. */
@@ -303,13 +354,13 @@ export class KrautControlNavCard extends LitElement {
       .nav-chevron {
         --mdc-icon-size: 20px;
         color: var(--secondary-text-color);
-        opacity: 0.58;
+        opacity: 0.85;
         transition: opacity 0.14s ease, transform 0.14s ease, color 0.14s ease;
       }
 
       .nav-row:hover .nav-chevron {
-        opacity: 0.95;
-        color: var(--primary-color, #03a9f4);
+        opacity: 1;
+        color: var(--nav-primary-accent);
         transform: translateX(2px);
       }
 
@@ -328,7 +379,7 @@ export class KrautControlNavCard extends LitElement {
         background: var(--kc-surface-subtle);
         font-size: var(--kc-font-xs);
         line-height: 1.3;
-        color: var(--secondary-text-color);
+        color: var(--nav-muted-on-subtle);
       }
 
       .nav-counter-msg {
@@ -340,7 +391,6 @@ export class KrautControlNavCard extends LitElement {
 
       .nav-counter-msg ha-icon {
         --mdc-icon-size: 15px;
-        opacity: 0.78;
         flex-shrink: 0;
       }
 
@@ -386,6 +436,8 @@ export class KrautControlNavCard extends LitElement {
 
   private readonly _poll = new IntervalController(this);
   private readonly _widget: WidgetDataController<NavSummaryPayload>;
+  private _hasConfig = false;
+  private _restoreFocusAfterRetry = false;
 
   declare private _config: NavCardConfig;
 
@@ -401,25 +453,39 @@ export class KrautControlNavCard extends LitElement {
     });
   }
 
+  private readonly _triggerBackgroundRefresh = (): void => {
+    if (this._widget.isSubscribed) return;
+    if (
+      typeof document !== "undefined" &&
+      (document.hidden || document.visibilityState === "hidden")
+    ) {
+      return;
+    }
+    this._widget.invalidateWatchKey();
+    if (this._widget.hass && Date.now() >= this._widget.retryAfterMs) {
+      void this._widget.refresh();
+    }
+  };
+
   private _syncPoll(): void {
-    const needsPoll = this.isConnected && Boolean(this._widget.hass) && !this._widget.isSubscribed;
+    const canPoll = typeof this._widget.hass?.callWS === "function";
+    const needsPoll = this.isConnected && canPoll && !this._widget.isSubscribed;
     if (!needsPoll) {
       this._poll.stop();
       return;
     }
     if (!this._poll.running) {
-      this._poll.ensure(() => {
-        if (this._widget.isSubscribed) return;
-        if (typeof document !== "undefined" && document.visibilityState === "hidden") {
-          return;
-        }
-        this._widget.invalidateWatchKey();
-        if (this._widget.hass && Date.now() >= this._widget.retryAfterMs) {
-          void this._widget.refresh();
-        }
-      }, _BG_REFRESH_MS);
+      this._poll.ensure(this._triggerBackgroundRefresh, _BG_REFRESH_MS, {
+        pauseWhenHidden: true,
+        onVisible: this._triggerBackgroundRefresh,
+      });
     }
   }
+
+  private readonly _handleRetry = (): void => {
+    this._restoreFocusAfterRetry = true;
+    this._widget.retry();
+  };
 
   override connectedCallback(): void {
     super.connectedCallback();
@@ -428,20 +494,44 @@ export class KrautControlNavCard extends LitElement {
 
   protected override updated(): void {
     this._syncPoll();
+    if (this._restoreFocusAfterRetry && !this._widget.loading) {
+      if (!this._widget.error) {
+        if (this._widget.data || this.shadowRoot?.querySelector("button.nav-row")) {
+          this._restoreFocusAfterRetry = false;
+          if (!this.shadowRoot?.activeElement) {
+            this.shadowRoot?.querySelector<HTMLButtonElement>("button.nav-row")?.focus();
+          }
+        }
+      } else {
+        this._restoreFocusAfterRetry = false;
+        if (!this.shadowRoot?.activeElement) {
+          this.shadowRoot?.querySelector<HTMLButtonElement>(".kc-retry-btn")?.focus();
+        }
+      }
+    }
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    this._restoreFocusAfterRetry = false;
     this._poll.stop();
   }
 
   setConfig(config: NavCardConfig): void {
     const prevGrowbox = this._config.growbox;
     const prevEntity = this._config.entity;
+    const prevLang = this._config.language;
+    this._hasConfig = true;
     this._config = config || {};
     const targetChanged =
       this._config.growbox !== prevGrowbox || this._config.entity !== prevEntity;
-    this._widget.resetForConfig(targetChanged, true);
+    const langChanged = this._config.language !== prevLang;
+    if (targetChanged) {
+      this._restoreFocusAfterRetry = false;
+    }
+    this._widget.resetForConfig(targetChanged, false, {
+      resync: targetChanged || langChanged,
+    });
   }
 
   set hass(hass: HomeAssistant | null) {
@@ -452,8 +542,55 @@ export class KrautControlNavCard extends LitElement {
     return this._widget.hass;
   }
 
+  private _resolveEffectiveRows(data: NavSummaryPayload | null): {
+    journalPath: string;
+    devicesPath: string;
+    showJournal: boolean;
+    showDevices: boolean;
+    showInitialSkeleton: boolean;
+  } {
+    const d = data?.found ? data : null;
+    const cfgJournal =
+      typeof this._config.journal_path === "string" ? this._config.journal_path.trim() : "";
+    const cfgDevices =
+      typeof this._config.devices_path === "string" ? this._config.devices_path.trim() : "";
+    const journalAllowed = this._config.show_journal !== false;
+    const devicesAllowed = this._config.show_devices !== false;
+    const journalPath = journalAllowed ? cfgJournal || d?.journal_path?.trim() || "" : "";
+    const devicesPath = devicesAllowed ? cfgDevices || d?.devices_path?.trim() || "" : "";
+    const showJournal = Boolean(journalPath);
+    const showDevices = Boolean(devicesPath);
+    const showInitialSkeleton =
+      !showJournal &&
+      !showDevices &&
+      !data &&
+      !this._widget.error &&
+      this._widget.loading &&
+      (journalAllowed || devicesAllowed);
+    return { journalPath, devicesPath, showJournal, showDevices, showInitialSkeleton };
+  }
+
   getCardSize(): number {
-    return 2;
+    if (!this._hasConfig) {
+      return cardMeta("kraut-control-nav-card").cardSize;
+    }
+    const data = this._widget.data;
+    const error = this._widget.error;
+    if (data && !data.found && !error) {
+      return 1;
+    }
+    const { showJournal, showDevices, showInitialSkeleton } = this._resolveEffectiveRows(data);
+    if (showInitialSkeleton) {
+      const skelRows =
+        (this._config.show_journal !== false ? 1 : 0) +
+        (this._config.show_devices !== false ? 1 : 0);
+      return Math.max(1, skelRows);
+    }
+    const rowCount = (showJournal ? 1 : 0) + (showDevices ? 1 : 0);
+    if (rowCount === 0) {
+      return 1;
+    }
+    return rowCount + (error ? 1 : 0);
   }
 
   getGridOptions(): Record<string, unknown> {
@@ -511,12 +648,34 @@ export class KrautControlNavCard extends LitElement {
     if (this._widget.error) {
       return nothing;
     }
+    return html`<span class="nav-sub-skel kc-skel-box" aria-busy="true"></span>`;
+  }
+
+  private _renderStandaloneSkeleton(): TemplateResult {
+    const count =
+      (this._config.show_journal !== false ? 1 : 0) + (this._config.show_devices !== false ? 1 : 0);
+    const rows = Array.from({ length: Math.max(1, count) });
     return html`
-      <span
-        class="nav-sub-skel kc-skel-box"
-        aria-busy="true"
-        aria-label=${this._lbl("loading")}
-      ></span>
+      <ha-card>
+        <div
+          class="nav-list"
+          role="status"
+          aria-busy="true"
+          aria-label=${this._lbl("loading")}
+        >
+          ${rows.map(
+            () => html`
+              <div class="nav-skel-row">
+                <span class="kc-skel-box kc-skel-circle" aria-hidden="true"></span>
+                <span class="nav-text">
+                  <span class="nav-skel-title kc-skel-box" aria-hidden="true"></span>
+                  <span class="nav-sub-skel kc-skel-box" aria-hidden="true"></span>
+                </span>
+              </div>
+            `,
+          )}
+        </div>
+      </ha-card>
     `;
   }
 
@@ -538,10 +697,14 @@ export class KrautControlNavCard extends LitElement {
 
     const d = data?.found ? data : null;
     const lang = this._resolvedLang();
-    const journalPath = this._config.journal_path;
-    const devicesPath = this._config.devices_path;
-    const showDevices = this._config.show_devices !== false && Boolean(devicesPath);
-    const hasRows = Boolean(journalPath) || showDevices;
+    const { journalPath, devicesPath, showJournal, showDevices, showInitialSkeleton } =
+      this._resolveEffectiveRows(data);
+
+    if (showInitialSkeleton) {
+      return this._renderStandaloneSkeleton();
+    }
+
+    const hasRows = showJournal || showDevices;
 
     if (!hasRows && !error) {
       return html`
@@ -556,12 +719,12 @@ export class KrautControlNavCard extends LitElement {
       `;
     }
 
-    const paused = Number(d?.devices_paused ?? 0);
-    const faults = Number(d?.devices_fault ?? 0);
+    const paused = _safeNonNegInt(d?.devices_paused, 0);
+    const faults = _safeNonNegInt(d?.devices_fault, 0);
     const akfStatus = d?.carbon_filter_status ?? null;
     const akfWearPct =
       typeof d?.carbon_filter_wear_pct === "number" && Number.isFinite(d.carbon_filter_wear_pct)
-        ? Math.round(Math.max(0, Math.min(100, d.carbon_filter_wear_pct)))
+        ? akfDisplayPercent(d.carbon_filter_wear_pct)
         : null;
 
     const journalSub = d ? formatJournalNavSubtitle(d, lang) : null;
@@ -580,7 +743,7 @@ export class KrautControlNavCard extends LitElement {
                 ${renderCardErrorBox({
                   message: error,
                   retryLabel: this._lbl("retry"),
-                  onRetry: this._widget.retry,
+                  onRetry: this._handleRetry,
                 })}
               </div>
             `
@@ -594,12 +757,13 @@ export class KrautControlNavCard extends LitElement {
                 aria-label=${this._lbl("nav_aria_label")}
               >
                 ${
-                  journalPath
+                  showJournal
                     ? html`
                       <button
                         type="button"
                         class="nav-row"
                         data-nav="journal"
+                        aria-busy=${journalSub === null && !error ? "true" : nothing}
                         @click=${() => this._navigate(journalPath)}
                       >
                         <span class="nav-icon-wrap ${journalIconCls}" aria-hidden="true">
@@ -646,6 +810,7 @@ export class KrautControlNavCard extends LitElement {
                         type="button"
                         class="nav-row"
                         data-nav="devices"
+                        aria-busy=${devicesSub === null && !error ? "true" : nothing}
                         @click=${() => this._navigate(devicesPath)}
                       >
                         <span
@@ -701,15 +866,21 @@ export class KrautControlNavCard extends LitElement {
         ${
           hasFooter
             ? html`
-              <div class="nav-counter-fallback" role="status">
-                <span class="nav-counter-msg" title=${error || ""}>
+              <div class="nav-counter-fallback">
+                <span
+                  class="nav-counter-msg"
+                  role="status"
+                  aria-live="polite"
+                  title=${error || nothing}
+                >
                   <ha-icon icon="mdi:sync-off" aria-hidden="true"></ha-icon>
                   <span>${this._lbl("counters_unavailable")}</span>
                 </span>
                 <button
                   type="button"
                   class="kc-retry-btn"
-                  @click=${this._widget.retry}
+                  data-retry="true"
+                  @click=${this._handleRetry}
                 >
                   <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
                   <span>${this._lbl("refresh")}</span>

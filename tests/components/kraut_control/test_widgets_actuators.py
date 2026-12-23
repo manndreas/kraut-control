@@ -1412,3 +1412,34 @@ async def test_dual_role_actuator_entity_id_dedup_and_locale_sensor_rh(
     ov_de = build_actuator_overview_response(hass, growbox="Dual Role Tent", language="de")
     rh_de = next(s for s in ov_de.get("sensors", []) if s["entity_id"] == "sensor.dr_rh")
     assert rh_de["value_label"] == "46 %"
+
+    # nav_summary must deduplicate dual-role bindings to 1 physical device and resolve subview URLs
+    from custom_components.kraut_control.const import CONF_REGISTER_SIDEBAR_DASHBOARD
+    from custom_components.kraut_control.frontend import build_nav_summary_response
+
+    nav_active = build_nav_summary_response(hass, growbox="Dual Role Tent", language="en")
+    assert nav_active["found"] is True
+    assert nav_active["devices_total"] == 1
+    assert nav_active["devices_active"] == 1
+    assert nav_active["devices_paused"] == 1
+    assert nav_active["devices_fault"] == 0
+    assert nav_active["journal_path"] == "/kraut-control/dual_role_tent-journal"
+    assert nav_active["devices_path"] == "/kraut-control/dual_role_tent-devices"
+
+    # Fault on dual-role physical entity counts once and suppresses devices_active
+    hass.states.async_set("climate.dual_split", STATE_UNAVAILABLE)
+    nav_fault = build_nav_summary_response(hass, growbox="Dual Role Tent", language="en")
+    assert nav_fault["devices_total"] == 1
+    assert nav_fault["devices_active"] == 0
+    assert nav_fault["devices_paused"] == 1
+    assert nav_fault["devices_fault"] == 1
+
+    # Disabling the built-in sidebar dashboard omits standalone nav paths to prevent 404s
+    hass.config_entries.async_update_entry(
+        entry,
+        options={**entry.options, CONF_REGISTER_SIDEBAR_DASHBOARD: False},
+    )
+    await hass.async_block_till_done()
+    nav_no_sidebar = build_nav_summary_response(hass, growbox="Dual Role Tent", language="en")
+    assert nav_no_sidebar["journal_path"] is None
+    assert nav_no_sidebar["devices_path"] is None

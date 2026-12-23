@@ -182,8 +182,6 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
     },
     stubConfig: () => ({
       type: "custom:kraut-control-nav-card",
-      journal_path: "growbox-journal",
-      devices_path: "growbox-devices",
     }),
     configForm: () =>
       buildStandardConfigForm({
@@ -191,7 +189,17 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
         beforeEntity: [
           { name: "journal_path", selector: { text: {} } },
           { name: "devices_path", selector: { text: {} } },
+          { name: "show_journal", selector: { boolean: {} } },
+          { name: "show_devices", selector: { boolean: {} } },
         ],
+        extraLabelsEn: {
+          show_journal: "Show Run & Journal row",
+          show_devices: "Show Devices & Control row",
+        },
+        extraLabelsDe: {
+          show_journal: "Durchgang-&-Tagebuch-Zeile anzeigen",
+          show_devices: "Geräte-&-Regelung-Zeile anzeigen",
+        },
       }),
     cardSize: 2,
     gridOptions: { columns: "full", rows: "auto" },

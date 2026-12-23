@@ -305,7 +305,7 @@
     "note_singular": "{count} Notiz",
     "note_plural": "{count} Notizen",
     "akf_replace_badge": "AKF fällig",
-    "akf_warning_badge": "AKF {pct} %",
+    "akf_warning_badge": "AKF {pct}\u00a0%",
     "active_of_total": "{active} / {total} aktiv",
     "paused_count": "{count} pausiert",
     "paused_badge": "{count} pausiert",

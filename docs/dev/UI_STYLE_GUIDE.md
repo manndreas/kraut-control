@@ -395,7 +395,11 @@ across all interactive cards (`actuators`, `camera`, `climate-chart`, `curing`,
   confirmation bar or dismissible error closes, restore focus deterministically
   to the triggering control (or a safe fallback button).
 - Always honor `:focus-visible` (inherited from `KC_TOKENS`) and
-  `@media (prefers-reduced-motion: reduce)`.
+  `@media (prefers-reduced-motion: reduce)`. Never pass `var(--kc-focus-ring)`
+  into `box-shadow` (it is a `2px solid ...` `outline` shorthand and is
+  silently dropped by browsers inside `box-shadow`); for inset rings inside
+  `overflow: hidden` cards, use `box-shadow: inset 0 0 0 2px <aa-accent>` with
+  a contrast-safe primary mix (`>= 3.0:1` Light & Dark).
 
 ---
 

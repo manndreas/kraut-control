@@ -635,6 +635,8 @@ export interface NavSummaryPayload {
   language: string;
   entry_id?: string;
   growbox?: string;
+  journal_path?: string | null;
+  devices_path?: string | null;
   status_entity_id?: string | null;
   run_day_entity_id?: string | null;
   phase_entity_id?: string | null;

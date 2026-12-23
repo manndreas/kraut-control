@@ -322,6 +322,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `.pt-phase-btn` negative margins, and upgraded Light/Dark WCAG AA contrast
   across all phase/metric/recipe/deviation/footer accents plus shared
   `.kc-badge` headers.
+- **Subview Navigation Card (`nav-card`):** Fixed the invisible keyboard
+  `:focus-visible` ring caused by invalid `box-shadow: inset var(--kc-focus-ring)`
+  syntax (replaced with a valid AA-contrast `inset 0 0 0 2px` ring);
+  deduplicated physical dual-role actuators in `build_nav_summary_response()`
+  via `strip_actuator_role_prefix()` so device total/active/paused/fault
+  counters agree with `status-card` and `actuators-card`; resolved standalone
+  `journal_path` and `devices_path` automatically via
+  `_resolve_dashboard_nav_path()` with zero-config `stubConfig()`,
+  `show_journal`/`show_devices` Config Form toggles, and Zero-CLS 56 px
+  standalone loading skeletons; shared floored `akfDisplayPercent()` with
+  `run-card` (eliminating `94.6%` premature `95%` warning drift) and unified
+  German DIN 5008 non-breaking spaces before `%`; upgraded Light/Dark WCAG AA contrast
+  across icon circles, chevrons, hover/active subtitles, and the
+  counter-fallback footer; hardened display-only `setConfig` guards,
+  `IntervalController` tab-resume refresh (`pauseWhenHidden` + `onVisible`),
+  ARIA 1.2 skeleton/status hygiene, post-retry focus restoration, dynamic
+  `getCardSize()`, `NaN`/whitespace guards, and static `nav-*` CSS-parity
+  coverage.
 - **Dashboard Cards, Timers & Mobile Polish:** Preserved card content during
   brief refresh errors, fixed clock-skew countdown drift and stale `"1 min"`
   timers (syncing on browser tab resume), made Curing jar gauges

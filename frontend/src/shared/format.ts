@@ -38,6 +38,15 @@ export function formatPercent(value: number, decimals: number, lang: string): st
   return isGermanLang(lang) ? `${num} %` : `${num}%`;
 }
 
+/**
+ * Floor carbon-filter wear percentage to a non-negative integer so displayed `%`
+ * never crosses the 80% / 95% status thresholds prematurely and stays honest above 100%.
+ */
+export function akfDisplayPercent(wearPct: number): number {
+  if (!Number.isFinite(wearPct)) return 0;
+  return Math.max(0, Math.floor(wearPct));
+}
+
 export interface FormatDurationOptions {
   /** `"spaced"` uses `1 h 42 min` (EN) / `1 Std. 42 Min.` (DE); `"compact"` uses `1h 42m` (EN). */
   style?: "spaced" | "compact";

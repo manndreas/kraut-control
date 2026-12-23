@@ -245,9 +245,21 @@ automatically via WebSocket:
   growbox is configured).
 
 - **KrautControl Subview Navigation (`custom:kraut-control-nav-card`):**
-  Compact cockpit jump card linking directly into the **Grow Journal** and
-  **Devices & Control** subviews with live day/photo/note counts and
-  paused/fault badges.
+  Compact cockpit jump card linking directly into the **Run & Journal** and
+  **Devices & Control** subviews with live day/photo/note counts, carbon-filter
+  wear (`Filter 85%` / `Filter due`), and deduplicated paused/fault badges.
+  Automatically resolves built-in subview URLs when added standalone via the
+  Lovelace Card Picker (omitting dead links if the sidebar dashboard is
+  disabled):
+
+  ```yaml
+  type: custom:kraut-control-nav-card
+  growbox: Flower Tent 1         # optional when only 1 growbox is configured
+  journal_path: /custom/journal  # optional override for custom dashboards
+  devices_path: /custom/devices  # optional override for custom dashboards
+  show_journal: true             # optional (default: true)
+  show_devices: true             # optional (default: true)
+  ```
 
 - **KrautControl Climate History (`custom:kraut-control-climate-chart-card`):**
   Interactive Recorder history chart with selectable `Leaf VPD | Temp | RH`

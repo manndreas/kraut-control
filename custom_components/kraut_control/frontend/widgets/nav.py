@@ -8,13 +8,21 @@ from homeassistant.util import dt as dt_util
 
 from ...cameras import resolve_configured_cameras
 from ...coercion import days_since
+from ...const import CONF_SHOW_FIELD_GUIDE, DEFAULT_SHOW_FIELD_GUIDE
 from ...coordinator.read_models import compute_carbon_filter_wear
 from ...i18n import normalize_language, t_section
-from ...identifiers import entry_display_name
+from ...identifiers import entry_display_name, strip_actuator_role_prefix
+from ..dashboard.common import (
+    _build_entry_paths,
+    _has_sidebar_dashboard,
+    _resolve_dashboard_nav_path,
+    _subview_paths_for,
+)
 from ..schemas import NavSummaryPayload
 from .actuators import _is_adapter_unavailable
 from .common import (
     _build_entry_entity_map,
+    _loaded_entries,
     _lookup_entity_id,
     _not_found_empty_message,
     _resolve_entry_for_widget,
@@ -47,14 +55,15 @@ def build_nav_summary_response(
     run_day = days_since(counters.run_started_at, now_utc)
     has_camera = bool(resolve_configured_cameras(entry.options))
 
-    devices_total = 0
-    devices_active = 0
-    devices_paused = 0
-    devices_fault = 0
+    total_ids: set[str] = set()
+    active_ids: set[str] = set()
+    paused_ids: set[str] = set()
+    fault_ids: set[str] = set()
     actuator_entity_ids: list[str] = []
     seen_eids: set[str] = set()
     for adapter in coord.adapters.values():
-        devices_total += 1
+        phys_id = strip_actuator_role_prefix(adapter.actuator_id)
+        total_ids.add(phys_id)
         # Include all watched/aux entities so the nav card's fallback watch-key tracks them.
         for eid in adapter.watched_entity_ids:
             if eid not in seen_eids:
@@ -67,11 +76,38 @@ def build_nav_summary_response(
         # Paused counts independently of fault/active (a held device can still be on or faulted);
         # faults suppress devices_active so unavailable devices are not counted as running.
         if snap.excluded or hold_active:
-            devices_paused += 1
+            paused_ids.add(phys_id)
         if is_unavail or mode_conflict:
-            devices_fault += 1
+            fault_ids.add(phys_id)
         elif snap.is_on:
-            devices_active += 1
+            active_ids.add(phys_id)
+
+    active_ids -= fault_ids
+
+    loaded_entries = _loaded_entries(hass)
+    sidebar_enabled = _has_sidebar_dashboard(loaded_entries)
+    show_guide_tab = any(
+        bool(item.options.get(CONF_SHOW_FIELD_GUIDE, DEFAULT_SHOW_FIELD_GUIDE))
+        for item in loaded_entries
+    )
+    entry_paths = _build_entry_paths(
+        loaded_entries,
+        has_lung_rooms=any(
+            item.runtime_data.coordinator.lung_room_subentry is not None for item in loaded_entries
+        ),
+        show_guide_tab=show_guide_tab,
+    )
+    raw_journal_path, raw_devices_path = _subview_paths_for(entry_paths[entry.entry_id])
+    journal_path = _resolve_dashboard_nav_path(
+        raw_journal_path,
+        standalone=True,
+        sidebar_enabled=sidebar_enabled,
+    )
+    devices_path = _resolve_dashboard_nav_path(
+        raw_devices_path,
+        standalone=True,
+        sidebar_enabled=sidebar_enabled,
+    )
 
     entity_reg = er.async_get(hass)
     entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
@@ -81,6 +117,8 @@ def build_nav_summary_response(
         "entry_id": entry.entry_id,
         "growbox": entry_display_name(entry),
         "language": resolved_lang,
+        "journal_path": journal_path,
+        "devices_path": devices_path,
         "status_entity_id": _lookup_entity_id(
             entity_reg, entry.entry_id, "status", entity_map=entity_map
         ),
@@ -103,9 +141,9 @@ def build_nav_summary_response(
             if akf_wear is not None
             else None
         ),
-        "devices_total": devices_total,
-        "devices_active": devices_active,
-        "devices_paused": devices_paused,
-        "devices_fault": devices_fault,
+        "devices_total": len(total_ids),
+        "devices_active": len(active_ids),
+        "devices_paused": len(paused_ids),
+        "devices_fault": len(fault_ids),
         "actuator_entity_ids": actuator_entity_ids,
     }
