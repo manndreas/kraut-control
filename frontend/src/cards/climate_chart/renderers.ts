@@ -87,7 +87,7 @@ export function renderBulletGauge(args: BulletGaugeRenderArgs): TemplateResult {
       role="img"
       aria-label=${ariaText}
     >
-      <div class="kc-gauge-track cc-bullet-track">
+      <div class="kc-gauge-track">
         <span
           class="cc-bullet-zone is-low"
           style="left:0%;width:${bullet.lowPct.toFixed(2)}%"
@@ -501,7 +501,7 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
                 `,
               )}
 
-              <path class="cc-area" d=${model.areaPath} fill="url(#${gradId})" />
+              <path d=${model.areaPath} fill="url(#${gradId})" />
               <path
                 class="cc-line"
                 d=${model.linePath}
@@ -517,7 +517,6 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
                 model.hover
                   ? svg`
                     <line
-                      class="cc-crosshair"
                       x1=${model.hover.x.toFixed(1)}
                       y1="0"
                       x2=${model.hover.x.toFixed(1)}

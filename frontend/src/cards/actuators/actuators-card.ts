@@ -516,7 +516,6 @@ export class KrautControlActuatorsCard extends LitElement {
   private _renderPriorityBadge(priority: string): TemplateResult {
     return html`
       <kc-priority-badge
-        class="ac-prio-wrap"
         .priority=${priority}
         .lang=${this._resolvedLang()}
       ></kc-priority-badge>
@@ -960,7 +959,7 @@ export class KrautControlActuatorsCard extends LitElement {
             (i) => html`
               <div class="ac-skel-row">
                 <div class="kc-skel-box kc-skel-circle ac-skel-circle"></div>
-                <div class="kc-skel-lines ac-skel-lines">
+                <div class="kc-skel-lines">
                   <div class="kc-skel-box" style="width: ${i === 1 ? "46%" : "58%"}; height: 14px;"></div>
                   <div class="kc-skel-box" style="width: ${i === 2 ? "62%" : "38%"}; height: 12px;"></div>
                 </div>
@@ -1194,7 +1193,7 @@ export class KrautControlActuatorsCard extends LitElement {
             this._actionError
               ? html`
                 <div class="kc-alert is-error ac-action-alert" role="alert">
-                  <span class="kc-alert-body ac-alert-body">
+                  <span class="kc-alert-body">
                     <ha-icon icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>
                     <span>${this._actionError}</span>
                   </span>

@@ -30,19 +30,43 @@ export default defineConfig({
           functions: 95,
           lines: 98,
         },
-        "frontend/src/{errors,registry,report_download,strategy,toast}.ts": {
+        "frontend/src/{errors,export_client,markdown,registry,strategy,toast}.ts": {
           statements: 96,
           branches: 92,
           functions: 95,
           lines: 98,
         },
-        "frontend/src/cards/climate_chart/series.ts": {
+        "frontend/src/shared/*.ts": {
+          statements: 96,
+          branches: 92,
+          functions: 95,
+          lines: 98,
+        },
+        "frontend/src/cards/climate_chart/{plot_model,series}.ts": {
           statements: 96,
           branches: 92,
           functions: 95,
           lines: 98,
         },
         "frontend/src/cards/actuators/helpers.ts": {
+          statements: 96,
+          branches: 92,
+          functions: 95,
+          lines: 98,
+        },
+        "frontend/src/cards/camera/helpers.ts": {
+          statements: 96,
+          branches: 92,
+          functions: 95,
+          lines: 98,
+        },
+        "frontend/src/cards/curing/helpers.ts": {
+          statements: 96,
+          branches: 92,
+          functions: 95,
+          lines: 98,
+        },
+        "frontend/src/cards/irrigation/helpers.ts": {
           statements: 96,
           branches: 92,
           functions: 95,
@@ -60,6 +84,18 @@ export default defineConfig({
           functions: 95,
           lines: 98,
         },
+        "frontend/src/cards/run/helpers.ts": {
+          statements: 96,
+          branches: 92,
+          functions: 95,
+          lines: 98,
+        },
+        "frontend/src/cards/settings/helpers.ts": {
+          statements: 96,
+          branches: 92,
+          functions: 95,
+          lines: 98,
+        },
         "frontend/src/cards/status/helpers.ts": {
           statements: 96,
           branches: 92,
@@ -72,11 +108,17 @@ export default defineConfig({
           functions: 95,
           lines: 98,
         },
-        "frontend/src/cards/journal/{actions,formatters,media_loader,timeline}.ts": {
+        "frontend/src/cards/journal/{actions,formatters,timeline}.ts": {
           statements: 96,
           branches: 92,
           functions: 95,
           lines: 98,
+        },
+        "frontend/src/cards/journal/*_controller.ts": {
+          statements: 89,
+          branches: 76,
+          functions: 88,
+          lines: 95,
         },
       },
     },

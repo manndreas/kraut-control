@@ -20,6 +20,15 @@ from ...const import (
     CONF_GENETICS_TYPE,
     DEFAULT_CAMERA_TIMELAPSE_GIF,
     JOURNAL_CATEGORIES,
+    JOURNAL_CATEGORY_AI_CHECK,
+    JOURNAL_CATEGORY_DEFOLIATION,
+    JOURNAL_CATEGORY_IPM,
+    JOURNAL_CATEGORY_MILESTONE,
+    JOURNAL_CATEGORY_NOTE,
+    JOURNAL_CATEGORY_TRAINING,
+    JOURNAL_CATEGORY_TRANSPLANT,
+    JOURNAL_CATEGORY_TRICHOME_CHECK,
+    JOURNAL_CATEGORY_WATERING_FEEDING,
 )
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name, friendly_entity_name
@@ -58,15 +67,15 @@ from .common import (
 )
 
 _JOURNAL_CATEGORY_ICONS: Final[dict[str, str]] = {
-    "note": "mdi:note-text-outline",
-    "watering_feeding": "mdi:watering-can-outline",
-    "training": "mdi:content-cut",
-    "defoliation": "mdi:leaf-off",
-    "transplant": "mdi:pot-outline",
-    "ipm": "mdi:shield-bug-outline",
-    "milestone": "mdi:flag-variant-outline",
-    "trichome_check": "mdi:magnify",
-    "ai_check": "mdi:creation",
+    JOURNAL_CATEGORY_NOTE: "mdi:note-text-outline",
+    JOURNAL_CATEGORY_WATERING_FEEDING: "mdi:watering-can-outline",
+    JOURNAL_CATEGORY_TRAINING: "mdi:content-cut",
+    JOURNAL_CATEGORY_DEFOLIATION: "mdi:leaf-off",
+    JOURNAL_CATEGORY_TRANSPLANT: "mdi:pot-outline",
+    JOURNAL_CATEGORY_IPM: "mdi:shield-bug-outline",
+    JOURNAL_CATEGORY_MILESTONE: "mdi:flag-variant-outline",
+    JOURNAL_CATEGORY_TRICHOME_CHECK: "mdi:magnify",
+    JOURNAL_CATEGORY_AI_CHECK: "mdi:creation",
 }
 
 

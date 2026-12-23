@@ -32,6 +32,7 @@ LEGACY_CARD_I18N_PATH: Final = REPO_ROOT / "frontend" / "src" / "generated" / "c
 
 _PLACEHOLDER_RE: Final = re.compile(r"\{([a-zA-Z0-9_]+(?::[^}]+)?)\}")
 _QUOTED_PLACEHOLDER_RE: Final = re.compile(r"""['"]\{[a-zA-Z0-9_]+(?::[^}]+)?\}['"]""")
+_HASSFEST_KEY_RE: Final = re.compile(r"^[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?$")
 # Split literal so repo-wide terminology scans do not flag this validator itself.
 _DISALLOWED_TERM: Final = "ca" + "nna" + "bi" + "s"
 
@@ -156,12 +157,28 @@ def validate_json_tree_parity(base_path: Path, target_paths: list[Path]) -> list
     return errors
 
 
+def _validate_hassfest_keys(obj: Any, rel: Path, prefix: str = "") -> list[str]:
+    """Validate that every JSON object key complies with Hassfest key naming rules."""
+    errors: list[str] = []
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            path_label = f"{prefix}.{key}" if prefix else str(key)
+            if not isinstance(key, str) or not _HASSFEST_KEY_RE.fullmatch(key):
+                errors.append(f"{rel} [{path_label}]: invalid Hassfest translation key {key!r}")
+            errors.extend(_validate_hassfest_keys(value, rel, path_label))
+    elif isinstance(obj, list):
+        for idx, item in enumerate(obj):
+            errors.extend(_validate_hassfest_keys(item, rel, f"{prefix}[{idx}]"))
+    return errors
+
+
 def validate_hassfest_strings(paths: list[Path]) -> list[str]:
-    """Check ``strings.json`` / ``translations/*.json`` for Hassfest-forbidden quoted placeholders."""
+    """Check ``strings.json`` / ``translations/*.json`` for Hassfest key and placeholder rules."""
     errors: list[str] = []
     for path in paths:
         data = json.loads(path.read_text(encoding="utf-8"))
         rel = _display_path(path)
+        errors.extend(_validate_hassfest_keys(data, rel))
         for key, value in _flatten_leaves(data).items():
             if isinstance(value, str) and _QUOTED_PLACEHOLDER_RE.search(value):
                 errors.append(f"{rel} [{key}]: quoted placeholder forbidden by Hassfest: {value!r}")

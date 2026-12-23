@@ -5,19 +5,21 @@ MYPY := $(shell if [ -x "$(VENV)/bin/mypy" ]; then echo "$(VENV)/bin/mypy"; else
 PYTEST := $(shell if [ -x "$(VENV)/bin/pytest" ]; then echo "$(VENV)/bin/pytest"; else echo pytest; fi)
 SCREENSHOT_PYTHON ?= .venv-screenshots/bin/python
 
-.PHONY: help check lint format mypy test frontend-build js-check test-browser docs-lint svg-gen brand-assets ws-types export-schema export-schema-check i18n-sync i18n-check simulate screenshots
+.PHONY: help check check-full lint format mypy test frontend-build js-check test-browser docs-lint svg-gen svg-check brand-assets ws-types export-schema export-schema-check i18n-sync i18n-check simulate screenshots
 
 help:
 	@echo "KrautControl developer targets:"
-	@echo "  make check           Run the full local CI mirror (lint, mypy, i18n-check, js-check, docs-lint, simulate, test)"
+	@echo "  make check           Run the local CI mirror (lint, mypy, export-schema-check, i18n-check, js-check, docs-lint, simulate, test)"
+	@echo "  make check-full      Run make check plus real-Chromium Vitest Browser Mode tests"
 	@echo "  make lint            Run ruff format --check and ruff check"
 	@echo "  make format          Auto-format Python files with ruff"
 	@echo "  make mypy            Run strict mypy type checking across code, tests, and tools"
 	@echo "  make test            Run pytest in parallel with >= 98% branch coverage gate"
 	@echo "  make frontend-build  Compile frontend/src/ (TypeScript + Lit) into code-split ESM chunks"
-	@echo "  make js-check        Verify ws_types/i18n sync, Biome, tsc, bundle build, JS syntax, and Vitest coverage"
+	@echo "  make js-check        Verify ws_types, Biome, tsc, bundle check, JS syntax, guide SVGs, and Vitest coverage"
 	@echo "  make docs-lint       Run pinned local markdownlint-cli2 on all tracked Markdown files"
-	@echo "  make svg-gen         Regenerate docs/images/guide/*.svg from frontend/src/cards/field_guide/svgs.ts"
+	@echo "  make svg-gen         Regenerate docs/images/guide/*.svg and README architecture SVGs"
+	@echo "  make svg-check       Verify generated handbook and README SVGs are in sync without writing"
 	@echo "  make brand-assets    Regenerate brand SVGs (docs/images/brand/) and banner/HA brand PNGs"
 	@echo "  make ws-types        Regenerate frontend/src/generated/ws_types.ts from frontend/schemas.py"
 	@echo "  make export-schema   Regenerate docs/schemas/grow-report.v1.schema.json from runs/export_schema.py"
@@ -28,6 +30,8 @@ help:
 	@echo "  make screenshots     Regenerate README screenshots using .venv-screenshots"
 
 check: lint mypy export-schema-check i18n-check js-check docs-lint simulate test
+
+check-full: check test-browser
 
 lint:
 	$(RUFF) format --check custom_components tests tools
@@ -48,11 +52,11 @@ frontend-build:
 
 js-check:
 	$(PYTHON) tools/generate_ws_types.py --check
-	$(PYTHON) tools/sync_translations.py --check
 	./node_modules/.bin/biome check
 	./node_modules/.bin/tsc --noEmit
-	node frontend/build.mjs
-	@find custom_components frontend tests tools -maxdepth 6 -type f \( -name '*.js' -o -name '*.mjs' \) -print0 | xargs -0 -n 1 node --check
+	node frontend/build.mjs --check
+	@git ls-files -z -- '*.js' '*.mjs' | xargs -0 -n 1 node --check
+	node tools/generate_guide_svgs.mjs --check
 	./node_modules/.bin/vitest run --coverage
 
 docs-lint:
@@ -60,6 +64,9 @@ docs-lint:
 
 svg-gen:
 	node tools/generate_guide_svgs.mjs
+
+svg-check:
+	node tools/generate_guide_svgs.mjs --check
 
 brand-assets:
 	$(PYTHON) tools/generate_brand_assets.py

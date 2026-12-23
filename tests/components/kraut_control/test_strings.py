@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 import struct
@@ -188,6 +189,21 @@ def test_translations_match_strings_and_enum_options() -> None:
     assert set(strings["triggers"]) == set(triggers_yaml) == set(TRIGGERS)
     assert set(strings["conditions"]) == set(conditions_yaml) == set(CONDITIONS)
 
+    for section, yaml_map in (("triggers", triggers_yaml), ("conditions", conditions_yaml)):
+        for item_key, yaml_spec in yaml_map.items():
+            str_spec = strings[section][item_key]
+            assert isinstance(str_spec.get("name"), str) and str_spec["name"].strip()
+            assert isinstance(str_spec.get("description"), str) and str_spec["description"].strip()
+            yaml_fields = set((yaml_spec or {}).get("fields") or {})
+            str_fields = set(str_spec.get("fields") or {})
+            assert str_fields == yaml_fields, (
+                f"Field mismatch for {section}.{item_key}: "
+                f"yaml={sorted(yaml_fields)}, strings={sorted(str_fields)}"
+            )
+            for field_key in str_fields:
+                field_meta = str_spec["fields"][field_key]
+                assert isinstance(field_meta.get("name"), str) and field_meta["name"].strip()
+
 
 def test_icons_brand_assets_and_version_metadata_parity() -> None:
     """Verify icons.json coverage, 256x256 PNG brand assets, and version parity."""
@@ -212,6 +228,13 @@ def test_icons_brand_assets_and_version_metadata_parity() -> None:
         assert set(icons["entity"][platform]) == set(entries)
         for key, spec in icons["entity"][platform].items():
             assert mdi_re.match(spec["default"]), f"Invalid icon on {platform}.{key}"
+            str_states = set(entries[key].get("state", {}))
+            icon_states = set(spec.get("state", {}))
+            if str_states or icon_states:
+                assert icon_states == str_states, (
+                    f"State icon mismatch on {platform}.{key}: "
+                    f"icons={sorted(icon_states)}, strings={sorted(str_states)}"
+                )
             for st_icon in spec.get("state", {}).values():
                 assert mdi_re.match(st_icon)
 
@@ -259,3 +282,39 @@ async def test_services_yaml_strings_and_schema_field_parity(hass: Any) -> None:
     assert "expected_harvest_day" not in finish_fields
     assert "harvest_slot_preference" not in finish_fields
     assert "harvest_ready_marked" not in finish_fields
+
+
+def test_every_public_const_is_referenced_in_component() -> None:
+    """Guard against dead public UPPER_CASE constants lingering in const.py."""
+    const_path = _COMPONENT_DIR / "const.py"
+    const_tree = ast.parse(const_path.read_text(encoding="utf-8"))
+    upper_re = re.compile(r"^[A-Z][A-Z0-9_]*$")
+    defined: set[str] = set()
+    for node in const_tree.body:
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and upper_re.fullmatch(target.id):
+                    defined.add(target.id)
+        elif (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and upper_re.fullmatch(node.target.id)
+        ):
+            defined.add(node.target.id)
+
+    referenced: set[str] = set()
+    for py_path in _COMPONENT_DIR.rglob("*.py"):
+        if py_path == const_path:
+            continue
+        tree = ast.parse(py_path.read_text(encoding="utf-8"))
+        for ast_node in ast.walk(tree):
+            if isinstance(ast_node, ast.Name):
+                referenced.add(ast_node.id)
+            elif isinstance(ast_node, ast.Attribute):
+                referenced.add(ast_node.attr)
+            elif isinstance(ast_node, ast.ImportFrom):
+                for alias in ast_node.names:
+                    referenced.add(alias.name)
+
+    unused = sorted(defined - referenced)
+    assert not unused, f"Unused public constants in const.py: {unused}"

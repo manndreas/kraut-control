@@ -505,11 +505,11 @@ export class KrautControlStatusCard extends LitElement {
                 icon=${alert.icon}
                 aria-hidden="true"
               ></ha-icon>
-              <span class="kc-alert-row-text st-alert-text">
-                <span class="kc-alert-row-title st-alert-title">${alert.title}</span>
+              <span class="kc-alert-row-text">
+                <span class="kc-alert-row-title">${alert.title}</span>
                 ${
                   alert.detail
-                    ? html`<span class="kc-alert-row-detail st-alert-detail">${alert.detail}</span>`
+                    ? html`<span class="kc-alert-row-detail">${alert.detail}</span>`
                     : nothing
                 }
               </span>
@@ -635,7 +635,6 @@ export class KrautControlStatusCard extends LitElement {
               ? html`
                 <span class="st-meta-badges">
                   <kc-priority-badge
-                    class="st-prio-wrap"
                     .priority=${prio}
                     .lang=${this._resolvedLang()}
                   ></kc-priority-badge>

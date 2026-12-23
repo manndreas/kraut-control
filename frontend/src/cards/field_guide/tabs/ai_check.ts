@@ -266,7 +266,7 @@ function renderSavePanel(
       ${
         assistantCount >= 2
           ? html`
-            <div class="kc-segmented ai-save-scope" role="group">
+            <div class="kc-segmented" role="group">
               <button
                 type="button"
                 class="kc-seg-btn"
@@ -854,7 +854,7 @@ export function renderAiCheckTab({
                     @click=${() => callbacks.onToggleAiSourcesOpen()}
                   >
                     <ha-icon icon="mdi:database-outline" aria-hidden="true"></ha-icon>
-                    <span class="ai-tool-label">${sourcesSummary}</span>
+                    <span>${sourcesSummary}</span>
                     <ha-icon class="ai-chevron" icon="mdi:chevron-down" aria-hidden="true"></ha-icon>
                   </button>
                   <input
@@ -889,7 +889,7 @@ export function renderAiCheckTab({
                     }}
                   >
                     <ha-icon icon="mdi:image-plus-outline" aria-hidden="true"></ha-icon>
-                    <span class="ai-tool-label">
+                    <span>
                       ${t.ai_photo_btn}${
                         aiState.photos.length > 0
                           ? ` (${aiState.photos.length}/${AI_MAX_PHOTOS})`
@@ -1095,7 +1095,7 @@ export function renderAiCheckTab({
                     ${
                       followupChips.length > 0
                         ? html`
-                          <div class="ai-chips-row ai-followup-chips">
+                          <div class="ai-chips-row">
                             ${followupChips.map(
                               (chip) => html`
                                 <button

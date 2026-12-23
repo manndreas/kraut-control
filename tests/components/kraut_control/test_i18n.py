@@ -10,7 +10,18 @@ from typing import Any, cast
 
 import pytest
 
-from custom_components.kraut_control.engine.models import ActuatorRole, GrowthPhase, SubstrateType
+from custom_components.kraut_control.engine import IrrigationMode
+from custom_components.kraut_control.engine.models import (
+    ActuatorRole,
+    FusionStrategy,
+    GeneticsType,
+    GrowthPhase,
+    LightIntensityMode,
+    OperatingMode,
+    StandbyReleasePolicy,
+    SubstrateType,
+    VentilationRecoveryType,
+)
 from custom_components.kraut_control.frontend.field_guide import CHAPTERS
 from custom_components.kraut_control.i18n import (
     DEFAULT_LOCALE,
@@ -118,14 +129,13 @@ def _collect_engine_reason_literals(engine_dir: Path) -> set[str]:
 def _collect_fault_reason_literals(module_paths: tuple[Path, ...]) -> set[str]:
     literals: set[str] = set()
     for py_path in module_paths:
-        if not py_path.exists():
-            continue
+        assert py_path.is_file(), f"Missing module {py_path}"
         tree = ast.parse(py_path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if (
                 isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Name)
-                and node.func.id == "_add_reason"
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr in ("add", "add_reason")
                 and node.args
                 and isinstance(node.args[0], ast.Constant)
                 and isinstance(node.args[0].value, str)
@@ -154,15 +164,38 @@ def test_locale_files_parity_placeholders_enums_and_terminology() -> None:
     assert set(en_data["guide"]["chapters"]) == {c.key for c in CHAPTERS}
     assert {r.value for r in ActuatorRole} <= set(en_data["logbook"]["roles"])
 
+    # Settings Hub enum label tables stay in exact parity with engine enums and selector options
+    strings_data = json.loads((_LOCALE_DIR.parent / "strings.json").read_text(encoding="utf-8"))
+    selectors = strings_data["selector"]
+    expected_settings_enums: dict[str, set[str]] = {
+        "operating_mode": {e.value for e in OperatingMode},
+        "fusion_strategy": {e.value for e in FusionStrategy},
+        "genetics_type": {e.value for e in GeneticsType},
+        "light_intensity_mode": {e.value for e in LightIntensityMode},
+        "ventilation_recovery_type": {e.value for e in VentilationRecoveryType},
+        "standby_release_policy": {e.value for e in StandbyReleasePolicy},
+        "irrigation_mode": {e.value for e in IrrigationMode},
+        "camera_view": set(selectors["camera_view"]["options"]),
+        "export_format": set(selectors["export_format"]["options"]),
+    }
+    settings_enums = en_data["settings_hub"]["enums"]
+    assert set(settings_enums) == set(expected_settings_enums)
+    for enum_key, expected_values in expected_settings_enums.items():
+        assert set(settings_enums[enum_key]) == expected_values, (
+            f"settings_hub.enums.{enum_key} drift"
+        )
+
     # Every engine ActuatorCommand reason_key literal & SafetyEvent code base key must be localized
     known_reasons = set(en_data["logbook"]["reasons"])
-    discovered_reasons = _collect_engine_reason_literals(
-        _LOCALE_DIR.parent / "engine"
-    ) | _collect_fault_reason_literals(
+    fault_reasons = _collect_fault_reason_literals(
         (
+            _LOCALE_DIR.parent / "coordinator" / "faults.py",
             _LOCALE_DIR.parent / "coordinator" / "__init__.py",
-            _LOCALE_DIR.parent / "coordinator" / "telemetry.py",
         )
+    )
+    assert fault_reasons, "Expected fault reason literals from coordinator/faults.py"
+    discovered_reasons = (
+        _collect_engine_reason_literals(_LOCALE_DIR.parent / "engine") | fault_reasons
     )
     missing_reasons = discovered_reasons - known_reasons
     assert not missing_reasons, f"Unlocalized engine/fault reasons: {sorted(missing_reasons)}"
@@ -341,6 +374,26 @@ def test_sync_translations_tool_checks_lists_hassfest_terminology_and_card_i18n(
     quoted_errors = st.validate_hassfest_strings([quoted_file])
     assert len(quoted_errors) == 1
     assert "quoted placeholder" in quoted_errors[0]
+
+    # Invalid Hassfest translation key detection (leading/trailing _ or -, uppercase)
+    bad_keys_file = tmp_path / "strings_bad_keys.json"
+    bad_keys_file.write_text(
+        json.dumps(
+            {
+                "entity": {
+                    "_bad": {"name": "Leading underscore"},
+                    "bad-": {"name": "Trailing hyphen"},
+                    "BadKey": {"name": "Uppercase"},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    key_errors = st.validate_hassfest_strings([bad_keys_file])
+    assert len(key_errors) == 3
+    assert any("_bad" in e for e in key_errors)
+    assert any("bad-" in e for e in key_errors)
+    assert any("BadKey" in e for e in key_errors)
 
     # List length & format-specifier placeholder parity
     base_json = tmp_path / "en.json"

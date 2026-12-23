@@ -1679,3 +1679,118 @@ test("settings-card confirm bar focuses Cancel, cancels on Escape, reconciles on
     card.remove();
   }
 });
+
+test("settings helpers cover edge branches for display formatting, clamping, export filenames, and JSON import", () => {
+  assert.equal(
+    formatOptionCandidateDisplay(
+      {
+        scope: "growbox",
+        value_type: "select",
+        raw_value: "a",
+        default_value: "a",
+        options: [{ value: "a", label: "Alpha" }],
+        mid_run_risky: false,
+      },
+      "unknown_opt",
+      "On",
+      "Off",
+    ),
+    "unknown_opt",
+  );
+  assert.equal(
+    formatOptionCandidateDisplay(
+      {
+        scope: "growbox",
+        value_type: "number",
+        raw_value: 20,
+        default_value: 20,
+        unit: "°C",
+        mid_run_risky: false,
+      },
+      22.5,
+      "On",
+      "Off",
+    ),
+    "22.5 °C",
+  );
+  assert.equal(
+    formatOptionCandidateDisplay(
+      {
+        scope: "growbox",
+        value_type: "number",
+        raw_value: 50,
+        default_value: 50,
+        unit: "%",
+        mid_run_risky: false,
+      },
+      75,
+      "On",
+      "Off",
+    ),
+    "75%",
+  );
+  assert.equal(
+    formatOptionCandidateDisplay(
+      {
+        scope: "growbox",
+        value_type: "number",
+        raw_value: 5,
+        default_value: 5,
+        mid_run_risky: false,
+      },
+      8,
+      "On",
+      "Off",
+    ),
+    "8",
+  );
+  assert.equal(
+    formatOptionCandidateDisplay(
+      {
+        scope: "growbox",
+        value_type: "bool",
+        raw_value: true,
+        default_value: false,
+        mid_run_risky: false,
+      },
+      false,
+      "On",
+      "Off",
+    ),
+    "Off",
+  );
+  assert.equal(clampAndRoundNumber(12.345, undefined, undefined, 0.1), 12.3);
+  assert.equal(clampAndRoundNumber(12.345, undefined, undefined, 0), 12);
+  assert.equal(buildExportFilename("!!!"), "kraut-control-settings-growbox.json");
+  assert.equal(parseImportJson("   ", "en").ok, false);
+  assert.equal(parseImportJson("[1,2]", "en").ok, false);
+  assert.equal(parseImportJson("{bad json", "en").ok, false);
+  assert.equal(
+    readLiveSelectValue(
+      undefined,
+      { entity_id: "select.x", domain: "select", options: [], disabled_in_registry: false },
+      "Fallback",
+    ),
+    "",
+  );
+  assert.equal(
+    readLiveNumberValue(
+      undefined,
+      { entity_id: "number.x", domain: "number", disabled_in_registry: false },
+      "not-a-number",
+    ),
+    null,
+  );
+  assert.equal(
+    readLiveSwitchState(
+      undefined,
+      { entity_id: "switch.x", domain: "switch", disabled_in_registry: false },
+      "Off",
+    ),
+    false,
+  );
+  assert.equal(
+    isAdminAccessBlocked({ user: { is_admin: true }, callWS: async () => ({}) as never }, null),
+    false,
+  );
+});

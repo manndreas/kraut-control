@@ -861,7 +861,7 @@ export class KrautControlCuringCard extends LitElement {
                 gauge.widthPct > 0
                   ? html`
                       <span
-                        class="kc-gauge-band cur-gauge-band"
+                        class="kc-gauge-band"
                         style="left: ${gauge.lowPct.toFixed(1)}%; width: ${gauge.widthPct.toFixed(1)}%"
                       ></span>
                     `
@@ -1124,7 +1124,7 @@ export class KrautControlCuringCard extends LitElement {
         return html`
           <ha-card>
             ${this._renderHeader(data.growbox)}
-            <div class="kc-stack cur-stack">
+            <div class="kc-stack">
               ${this._renderCuringContextBlock(day)}
               <div class="kc-empty-state cur-empty-inline" data-empty-curing="true">
                 <ha-icon icon="mdi:bottle-tonic-outline" aria-hidden="true"></ha-icon>
@@ -1160,7 +1160,7 @@ export class KrautControlCuringCard extends LitElement {
     return html`
       <ha-card @keydown=${this._burpConfirm.handleKeydown}>
         ${this._renderHeader(data.growbox)}
-        <div class="kc-stack cur-stack">
+        <div class="kc-stack">
           ${dueContainers.length > 0 ? this._renderBurpBanner(dueContainers) : nothing}
 
           ${drying ? this._renderDryingBlock(drying, effectiveJournalPath, lang) : nothing}

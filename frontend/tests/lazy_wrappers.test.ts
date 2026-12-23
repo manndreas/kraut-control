@@ -8,7 +8,7 @@ import {
 } from "../src/cards/lazy_wrappers.ts";
 import { cardMeta } from "../src/cards/meta.ts";
 import type { HomeAssistant } from "../src/types.ts";
-import { settle, setupDom } from "./dom_helper.ts";
+import { settle, setupDom, waitFor } from "./dom_helper.ts";
 
 setupDom();
 
@@ -371,10 +371,8 @@ test("registerAllLazyCards registers all 12 KrautControl cards, guards double re
     el.setConfig(stub || { type: `custom:${tag}` });
     el.hass = mockHass;
     document.body.appendChild(el);
-    // Dynamic ESM imports for large cards (e.g. field-guide-card) can take >15ms on first load
-    for (let i = 0; i < 40 && !el.firstElementChild; i += 1) {
-      await settle();
-    }
+    // Dynamic ESM imports for large cards (e.g. field-guide-card) compile on demand on first load
+    await waitFor(() => Boolean(el.firstElementChild), undefined, 5000);
 
     assert.ok(customElements.get(`${tag}-impl`), `Expected lazy impl ${tag}-impl to be registered`);
     assert.equal(el.querySelector(".kc-lazy-error"), null, `Unexpected lazy load error for ${tag}`);

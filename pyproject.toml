@@ -23,7 +23,9 @@ dev = [
 ]
 screenshots = [
     "home-assistant-frontend",
+    "pillow",
     "playwright",
+    "time-machine",
 ]
 
 [tool.uv]
@@ -64,7 +66,21 @@ module = ["playwright.*", "PIL.*", "pytest_homeassistant.*", "time_machine.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["tests.*"]
+module = [
+    "tests.components.kraut_control.test_ai_analyze",
+    "tests.components.kraut_control.test_kwl_ventilation_physics",
+    "tests.components.kraut_control.test_widgets_irrigation_and_curing",
+    "tests.components.kraut_control.test_widgets_overview_and_run",
+]
+disable_error_code = ["index"]
+
+[[tool.mypy.overrides]]
+module = [
+    "tests.components.kraut_control.test_harvest_readiness",
+    "tests.components.kraut_control.test_journal_crud",
+    "tests.components.kraut_control.test_light_schedule_flexibility",
+    "tests.components.kraut_control.test_snapshots_camera",
+]
 disable_error_code = ["index", "call-overload"]
 
 [tool.coverage.run]

@@ -719,7 +719,7 @@ export class KrautControlFieldGuideCard extends LitElement {
           })}
         </div>
         <div class="kc-card-footer card-footer">
-          <span class="fg-footer-text">${t.footer_prefix}</span>
+          <span>${t.footer_prefix}</span>
           <span class="fg-footer-links">
             ${renderExternalLink("https://github.com/sponsors/manndreas", t.footer_sponsors, {
               className: "footer-link",

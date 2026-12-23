@@ -737,7 +737,7 @@ export class KrautControlRunCard extends LitElement {
         @keydown=${this._confirm.handleKeydown}
       >
         ${this._renderHeader(data.growbox)}
-        <div class="kc-stack run-stack">
+        <div class="kc-stack">
           ${renderRunOverviewTop({
             data,
             lang,
