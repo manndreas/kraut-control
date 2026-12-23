@@ -1,6 +1,6 @@
 /**
- * Pure filtering, live-entity reading, and sub-block grouping helpers for
- * `custom:kraut-control-settings-card`.
+ * Pure filtering, scope/rail modeling, pair grouping, live-entity reading, and
+ * sub-block helpers for `custom:kraut-control-settings-card`.
  */
 
 import {
@@ -11,8 +11,11 @@ import { formatCompactDecimal, isGermanLang } from "../../shared/format.ts";
 import { matchesSearchTokens } from "../../shared/search.ts";
 import type {
   HomeAssistant,
+  SettingsCatalogPayload,
   SettingsEntityControl,
   SettingsGroupPayload,
+  SettingsGrowboxPayload,
+  SettingsInactiveGroup,
   SettingsOptionControl,
   SettingsRowItem,
 } from "../../types.ts";
@@ -41,6 +44,137 @@ export interface SettingsCounts {
   expert: number;
 }
 
+export interface SharedLungRoomScope {
+  scopeId: string;
+  roomKey: string;
+  name: string;
+  sharedTents: string[];
+  primaryEntryId: string;
+  group: SettingsGroupPayload;
+}
+
+export interface SettingsScopeOption {
+  id: string;
+  kind: "growbox" | "lung_room" | "global";
+  label: string;
+  entryId?: string;
+  roomKey?: string;
+  roomName?: string;
+  sharedTents?: readonly string[];
+  modifiedCount: number;
+  activeLimitCount: number;
+}
+
+export interface RailBucketSpec {
+  readonly id: "control" | "modules" | "system";
+  readonly labelKey: SettingsCardI18nKey;
+  readonly groupKeys: readonly string[];
+}
+
+export const RAIL_BUCKETS: readonly RailBucketSpec[] = [
+  {
+    id: "control",
+    labelKey: "nav_section_control",
+    groupKeys: ["light_photoperiod", "exhaust", "circulation", "climate_vpd", "quiet_hours"],
+  },
+  {
+    id: "modules",
+    labelKey: "nav_section_modules",
+    groupKeys: ["lung_room", "irrigation", "curing", "appliances"],
+  },
+  {
+    id: "system",
+    labelKey: "nav_section_system",
+    groupKeys: ["sensors_placement", "auxiliary_safety", "camera_export", "device_wiring"],
+  },
+];
+
+export interface SettingPairSpec {
+  readonly id: string;
+  readonly firstKey: string;
+  readonly secondKey: string;
+  readonly titleKey: SettingsCardI18nKey;
+  readonly firstLabelKey: SettingsCardI18nKey;
+  readonly secondLabelKey: SettingsCardI18nKey;
+}
+
+export const SETTING_PAIR_SPECS: readonly SettingPairSpec[] = [
+  {
+    id: "exhaust_speed",
+    firstKey: "min_exhaust_speed",
+    secondKey: "max_exhaust_speed",
+    titleKey: "pair_exhaust_speed",
+    firstLabelKey: "pair_min",
+    secondLabelKey: "pair_max",
+  },
+  {
+    id: "circulation_speed",
+    firstKey: "min_circulation_speed",
+    secondKey: "max_circulation_speed",
+    titleKey: "pair_circulation_speed",
+    firstLabelKey: "pair_min",
+    secondLabelKey: "pair_max",
+  },
+  {
+    id: "lung_room_temp",
+    firstKey: "lung_room_min_temp",
+    secondKey: "lung_room_max_temp",
+    titleKey: "pair_lung_room_temp",
+    firstLabelKey: "pair_min",
+    secondLabelKey: "pair_max",
+  },
+  {
+    id: "lung_room_ventilation",
+    firstKey: "lung_room_min_ventilation",
+    secondKey: "lung_room_max_ventilation",
+    titleKey: "pair_lung_room_ventilation",
+    firstLabelKey: "pair_min",
+    secondLabelKey: "pair_max",
+  },
+  {
+    id: "quiet_hours_window",
+    firstKey: "quiet_hours_start",
+    secondKey: "quiet_hours_end",
+    titleKey: "pair_quiet_hours_window",
+    firstLabelKey: "pair_start",
+    secondLabelKey: "pair_end",
+  },
+];
+
+const _PAIR_BY_FIRST_KEY: ReadonlyMap<string, SettingPairSpec> = new Map(
+  SETTING_PAIR_SPECS.map((spec) => [spec.firstKey, spec]),
+);
+
+export type SettingsRenderEntry =
+  | { kind: "row"; row: SettingsRowItem }
+  | { kind: "pair"; spec: SettingPairSpec; first: SettingsRowItem; second: SettingsRowItem };
+
+export interface InactiveRowBucket {
+  id: SettingsInactiveGroup;
+  rows: SettingsRowItem[];
+}
+
+export interface PartitionedGroupRows {
+  editableEntries: SettingsRenderEntry[];
+  inactiveBuckets: InactiveRowBucket[];
+  hardwareRows: SettingsRowItem[];
+  subBlocks: SettingsSubBlock[];
+}
+
+export interface ActiveLimitJumpItem {
+  scopeId: string;
+  scopeLabel: string;
+  groupKey: string;
+  row: SettingsRowItem;
+}
+
+export interface SearchGroupMatch {
+  scopeId: string;
+  breadcrumb: string;
+  group: SettingsGroupPayload;
+  rows: SettingsRowItem[];
+}
+
 /** Return true when the active user is explicitly non-admin or server rejected with Unauthorized. */
 export function isAdminAccessBlocked(
   hass: HomeAssistant | null | undefined,
@@ -56,6 +190,439 @@ export function isAdminAccessBlocked(
     }
   }
   return false;
+}
+
+/** Return true when a row can be directly edited inline (enabled live entity or scalar option). */
+export function isRowEditableInline(row: SettingsRowItem): boolean {
+  if (row.entity_control && !row.entity_control.disabled_in_registry) return true;
+  return Boolean(row.option_control);
+}
+
+/** Return true when a row represents an active controller limit capping an actuator. */
+export function isRowActiveLimit(row: SettingsRowItem): boolean {
+  return Boolean(row.is_active_limit);
+}
+
+/**
+ * Return true when a row is tucked behind the opt-in Expert toggle by default.
+ * Modified rows stay visible so user customizations are never hidden.
+ */
+export function isHiddenByExpertMode(row: SettingsRowItem): boolean {
+  if (row.is_modified || row.is_active_limit) return false;
+  return Boolean(row.is_expert || row.entity_control?.disabled_in_registry);
+}
+
+/** Count rows currently hidden when `showExpert` is false. */
+export function countHiddenExpertRows(rows: readonly SettingsRowItem[]): number {
+  let count = 0;
+  for (const row of rows) {
+    if (isHiddenByExpertMode(row)) count += 1;
+  }
+  return count;
+}
+
+/** Filter rows according to the opt-in Expert toggle (always includes rows during active search). */
+export function filterRowsByExpertVisibility(
+  rows: readonly SettingsRowItem[],
+  showExpert: boolean,
+): SettingsRowItem[] {
+  if (showExpert) return [...rows];
+  return rows.filter((row) => !isHiddenByExpertMode(row));
+}
+
+/** Extract deduplicated shared Lung Room scopes when 2+ growboxes share a room. */
+export function extractSharedLungRooms(
+  growboxes: readonly SettingsGrowboxPayload[],
+): SharedLungRoomScope[] {
+  if (growboxes.length < 2) return [];
+  const byRoomKey = new Map<string, SharedLungRoomScope>();
+  for (const box of growboxes) {
+    const lrGroup = box.groups.find((g) => g.key === "lung_room" && g.configured);
+    if (!lrGroup?.room_key || !lrGroup.shared_tents || lrGroup.shared_tents.length < 2) {
+      continue;
+    }
+    if (byRoomKey.has(lrGroup.room_key)) continue;
+    const identityRow = lrGroup.rows.find((r) => r.key === "lung_room_identity");
+    const roomName =
+      identityRow?.value_display ||
+      lrGroup.rows.find((r) => r.sub_block_label)?.sub_block_label ||
+      lrGroup.title;
+    byRoomKey.set(lrGroup.room_key, {
+      scopeId: `lung_room:${lrGroup.room_key}`,
+      roomKey: lrGroup.room_key,
+      name: roomName,
+      sharedTents: [...lrGroup.shared_tents],
+      primaryEntryId: box.entry_id,
+      group: lrGroup,
+    });
+  }
+  return [...byRoomKey.values()];
+}
+
+/** Return true when a growbox's `lung_room` group is elevated into a deduplicated shared scope. */
+export function findSharedLungRoomForGroup(
+  group: SettingsGroupPayload,
+  sharedLungRooms: readonly SharedLungRoomScope[],
+): SharedLungRoomScope | null {
+  if (group.key !== "lung_room" || !group.room_key) return null;
+  return sharedLungRooms.find((r) => r.roomKey === group.room_key) ?? null;
+}
+
+/** Return all rows belonging to a growbox, excluding deduplicated shared Lung Room groups. */
+export function growboxOwnRows(
+  box: SettingsGrowboxPayload,
+  sharedLungRooms: readonly SharedLungRoomScope[],
+): SettingsRowItem[] {
+  const rows: SettingsRowItem[] = [];
+  for (const grp of box.groups) {
+    if (!grp.configured) continue;
+    if (findSharedLungRoomForGroup(grp, sharedLungRooms)) continue;
+    rows.push(...grp.rows);
+  }
+  return rows;
+}
+
+/** Build ordered top-level scope options for `scope === "all"` (growboxes, shared rooms, global). */
+export function buildScopeOptions(
+  data: SettingsCatalogPayload,
+  sharedLungRooms: readonly SharedLungRoomScope[],
+  globalLabel: string,
+  lungRoomLabel: (name: string) => string,
+): SettingsScopeOption[] {
+  const options: SettingsScopeOption[] = [];
+  for (const box of data.growboxes) {
+    const ownRows = growboxOwnRows(box, sharedLungRooms);
+    options.push({
+      id: box.entry_id,
+      kind: "growbox",
+      label: box.name,
+      entryId: box.entry_id,
+      modifiedCount: ownRows.filter((r) => r.is_modified).length,
+      activeLimitCount: ownRows.filter((r) => isRowActiveLimit(r)).length,
+    });
+  }
+  for (const lr of sharedLungRooms) {
+    options.push({
+      id: lr.scopeId,
+      kind: "lung_room",
+      label: lungRoomLabel(lr.name),
+      roomKey: lr.roomKey,
+      roomName: lr.name,
+      sharedTents: lr.sharedTents,
+      modifiedCount: lr.group.rows.filter((r) => r.is_modified).length,
+      activeLimitCount: lr.group.rows.filter((r) => isRowActiveLimit(r)).length,
+    });
+  }
+  if (data.global_group) {
+    options.push({
+      id: "global",
+      kind: "global",
+      label: globalLabel,
+      modifiedCount: data.global_group.rows.filter((r) => r.is_modified).length,
+      activeLimitCount: data.global_group.rows.filter((r) => isRowActiveLimit(r)).length,
+    });
+  }
+  return options;
+}
+
+/** Order configured growbox groups into the three semantic navigation rail buckets. */
+export function orderGroupsIntoBuckets(
+  groups: readonly SettingsGroupPayload[],
+): { bucket: RailBucketSpec; groups: SettingsGroupPayload[] }[] {
+  const configuredByKey = new Map<string, SettingsGroupPayload>();
+  for (const g of groups) {
+    if (g.configured) configuredByKey.set(g.key, g);
+  }
+  const placed = new Set<string>();
+  const result: { bucket: RailBucketSpec; groups: SettingsGroupPayload[] }[] = [];
+  for (const bucket of RAIL_BUCKETS) {
+    const matched: SettingsGroupPayload[] = [];
+    for (const key of bucket.groupKeys) {
+      const grp = configuredByKey.get(key);
+      if (grp) {
+        matched.push(grp);
+        placed.add(key);
+      }
+    }
+    if (matched.length > 0) {
+      result.push({ bucket, groups: matched });
+    }
+  }
+  // Never drop an unrecognized future group key: append to the System bucket.
+  const extras = groups.filter((g) => g.configured && !placed.has(g.key));
+  if (extras.length > 0) {
+    const sys = result.find((b) => b.bucket.id === "system");
+    if (sys) {
+      sys.groups.push(...extras);
+    } else {
+      result.push({ bucket: RAIL_BUCKETS[2], groups: extras });
+    }
+  }
+  return result;
+}
+
+/** Resolve the default category view (`group:<key>`) for a growbox in rail order. */
+export function resolveDefaultGrowboxCategory(
+  box: SettingsGrowboxPayload,
+  sharedLungRooms: readonly SharedLungRoomScope[],
+): string {
+  const buckets = orderGroupsIntoBuckets(box.groups);
+  for (const { groups } of buckets) {
+    for (const grp of groups) {
+      if (findSharedLungRoomForGroup(grp, sharedLungRooms)) continue;
+      return `group:${grp.key}`;
+    }
+  }
+  return "changed";
+}
+
+/** Return true when a row can participate in a compact Min/Max or Start/End range pair. */
+function isRowPairable(row: SettingsRowItem): boolean {
+  if (row.inactive_group) return false;
+  if (row.entity_control) {
+    return !row.entity_control.disabled_in_registry && row.entity_control.domain === "number";
+  }
+  if (row.option_control) {
+    return row.option_control.value_type === "time" || row.option_control.value_type === "number";
+  }
+  return false;
+}
+
+/** Combine eligible Min/Max and Start/End rows into compact range-pair render entries. */
+export function pairRenderableRows(rows: readonly SettingsRowItem[]): SettingsRenderEntry[] {
+  const byKey = new Map<string, number>();
+  for (let i = 0; i < rows.length; i += 1) {
+    byKey.set(rows[i].key, i);
+  }
+  const consumed = new Set<number>();
+  const entries: SettingsRenderEntry[] = [];
+  for (let i = 0; i < rows.length; i += 1) {
+    if (consumed.has(i)) continue;
+    const row = rows[i];
+    const spec = _PAIR_BY_FIRST_KEY.get(row.key);
+    if (spec && isRowPairable(row)) {
+      const partnerIdx = byKey.get(spec.secondKey);
+      if (
+        partnerIdx !== undefined &&
+        !consumed.has(partnerIdx) &&
+        isRowPairable(rows[partnerIdx]) &&
+        row.sub_block_id === rows[partnerIdx].sub_block_id
+      ) {
+        consumed.add(i);
+        consumed.add(partnerIdx);
+        entries.push({ kind: "pair", spec, first: row, second: rows[partnerIdx] });
+        continue;
+      }
+    }
+    consumed.add(i);
+    entries.push({ kind: "row", row });
+  }
+  return entries;
+}
+
+/**
+ * Partition a group's visible rows into:
+ * - active editable controls (with logical Min/Max & Start/End pairs),
+ * - collapsed inactive contextual blocks (`manual_targets`, `phase_offsets`, `leaf_temp_offsets`),
+ * - read-only Hardware & Integration rows, and
+ * - sub-entry sub-blocks (irrigation zones, curing jars, device bindings, custom phase recipes).
+ */
+export function partitionGroupRows(
+  groupKey: string,
+  rows: readonly SettingsRowItem[],
+  options: { preserveSubBlocks?: boolean } = {},
+): PartitionedGroupRows {
+  const isPureSubentryGroup =
+    groupKey === "irrigation" || groupKey === "curing" || groupKey === "device_wiring";
+  if (isPureSubentryGroup && options.preserveSubBlocks !== false) {
+    return {
+      editableEntries: [],
+      inactiveBuckets: [],
+      hardwareRows: [],
+      subBlocks: groupRowsBySubBlock(rows),
+    };
+  }
+
+  const editableActive: SettingsRowItem[] = [];
+  const inactiveMap = new Map<SettingsInactiveGroup, SettingsRowItem[]>();
+  const hardwareRows: SettingsRowItem[] = [];
+  const subBlockRows: SettingsRowItem[] = [];
+
+  for (const row of rows) {
+    // Preserve named sub-entry blocks inside mixed groups (e.g. custom phase recipes in climate_vpd),
+    // but treat Lung Room rows as flat since the Lung Room header already carries the room name.
+    if (row.sub_block_id && groupKey !== "lung_room") {
+      subBlockRows.push(row);
+      continue;
+    }
+    if (row.inactive_group) {
+      const list = inactiveMap.get(row.inactive_group) ?? [];
+      list.push(row);
+      inactiveMap.set(row.inactive_group, list);
+      continue;
+    }
+    if (row.entity_control || row.option_control) {
+      editableActive.push(row);
+      continue;
+    }
+    hardwareRows.push(row);
+  }
+
+  const inactiveBuckets: InactiveRowBucket[] = [];
+  for (const [id, bucketRows] of inactiveMap.entries()) {
+    inactiveBuckets.push({ id, rows: bucketRows });
+  }
+
+  return {
+    editableEntries: pairRenderableRows(editableActive),
+    inactiveBuckets,
+    hardwareRows,
+    subBlocks: subBlockRows.length > 0 ? groupRowsBySubBlock(subBlockRows) : [],
+  };
+}
+
+/** Collect all rows actively limiting actuators across the current catalog scope. */
+export function collectActiveLimitRows(
+  data: SettingsCatalogPayload,
+  sharedLungRooms: readonly SharedLungRoomScope[],
+  activeScopeId: string | null,
+  globalLabel: string,
+  lungRoomLabel: (name: string) => string,
+): ActiveLimitJumpItem[] {
+  const items: ActiveLimitJumpItem[] = [];
+  const scanGrowbox = (box: SettingsGrowboxPayload) => {
+    for (const grp of box.groups) {
+      if (!grp.configured) continue;
+      if (data.scope === "all" && findSharedLungRoomForGroup(grp, sharedLungRooms)) continue;
+      for (const row of grp.rows) {
+        if (isRowActiveLimit(row)) {
+          items.push({
+            scopeId: box.entry_id,
+            scopeLabel: box.name,
+            groupKey: grp.key,
+            row,
+          });
+        }
+      }
+    }
+  };
+
+  if (data.scope !== "all" || activeScopeId === null) {
+    for (const box of data.growboxes) scanGrowbox(box);
+    for (const lr of sharedLungRooms) {
+      for (const row of lr.group.rows) {
+        if (isRowActiveLimit(row)) {
+          items.push({
+            scopeId: lr.scopeId,
+            scopeLabel: lungRoomLabel(lr.name),
+            groupKey: lr.group.key,
+            row,
+          });
+        }
+      }
+    }
+    if (data.global_group) {
+      for (const row of data.global_group.rows) {
+        if (isRowActiveLimit(row)) {
+          items.push({
+            scopeId: "global",
+            scopeLabel: globalLabel,
+            groupKey: data.global_group.key,
+            row,
+          });
+        }
+      }
+    }
+    return items;
+  }
+
+  // Scope-local active limits for the selected scope.
+  if (activeScopeId === "global") {
+    if (data.global_group) {
+      for (const row of data.global_group.rows) {
+        if (isRowActiveLimit(row)) {
+          items.push({
+            scopeId: "global",
+            scopeLabel: globalLabel,
+            groupKey: data.global_group.key,
+            row,
+          });
+        }
+      }
+    }
+    return items;
+  }
+
+  const sharedLr = sharedLungRooms.find((r) => r.scopeId === activeScopeId);
+  if (sharedLr) {
+    for (const row of sharedLr.group.rows) {
+      if (isRowActiveLimit(row)) {
+        items.push({
+          scopeId: sharedLr.scopeId,
+          scopeLabel: lungRoomLabel(sharedLr.name),
+          groupKey: sharedLr.group.key,
+          row,
+        });
+      }
+    }
+    return items;
+  }
+
+  const box = data.growboxes.find((b) => b.entry_id === activeScopeId);
+  if (box) scanGrowbox(box);
+  return items;
+}
+
+/** Search across all scopes (global, growboxes, deduplicated shared lung rooms), including expert rows. */
+export function searchCatalogAcrossScopes(
+  data: SettingsCatalogPayload,
+  sharedLungRooms: readonly SharedLungRoomScope[],
+  query: string,
+  globalLabel: string,
+  lungRoomLabel: (name: string) => string,
+): SearchGroupMatch[] {
+  const matches: SearchGroupMatch[] = [];
+  if (data.global_group) {
+    const rows = filterGroupRows(data.global_group, "all", query, globalLabel);
+    if (rows.length > 0) {
+      matches.push({
+        scopeId: "global",
+        breadcrumb: globalLabel,
+        group: data.global_group,
+        rows,
+      });
+    }
+  }
+  for (const box of data.growboxes) {
+    for (const grp of box.groups) {
+      if (!grp.configured) continue;
+      if (data.scope === "all" && findSharedLungRoomForGroup(grp, sharedLungRooms)) continue;
+      const rows = filterGroupRows(grp, "all", query, box.name);
+      if (rows.length > 0) {
+        matches.push({
+          scopeId: box.entry_id,
+          breadcrumb: box.name,
+          group: grp,
+          rows,
+        });
+      }
+    }
+  }
+  if (data.scope === "all") {
+    for (const lr of sharedLungRooms) {
+      const ctxLabel = `${lungRoomLabel(lr.name)} ${lr.sharedTents.join(" ")}`;
+      const rows = filterGroupRows(lr.group, "all", query, ctxLabel);
+      if (rows.length > 0) {
+        matches.push({
+          scopeId: lr.scopeId,
+          breadcrumb: lungRoomLabel(lr.name),
+          group: lr.group,
+          rows,
+        });
+      }
+    }
+  }
+  return matches;
 }
 
 /** Return true when `row` matches the selected filter chip and multi-token search query. */

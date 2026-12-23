@@ -3,17 +3,26 @@ import { test, vi } from "vitest";
 
 import {
   buildExportFilename,
+  buildScopeOptions,
   clampAndRoundNumber,
+  collectActiveLimitRows,
   countSettingsRows,
+  extractSharedLungRooms,
+  filterGroupRows,
   formatImportValidationCode,
   formatOptionCandidateDisplay,
   groupRowsBySubBlock,
   isAdminAccessBlocked,
+  orderGroupsIntoBuckets,
+  pairRenderableRows,
   parseImportJson,
+  partitionGroupRows,
   readLiveNumberValue,
   readLiveSelectValue,
   readLiveSwitchState,
+  resolveDefaultGrowboxCategory,
   rowNeedsConfirmation,
+  searchCatalogAcrossScopes,
 } from "../src/cards/settings/helpers.ts";
 import { MAX_IMPORT_FILE_BYTES } from "../src/cards/settings/portability_controller.ts";
 import { KrautControlSettingsCard } from "../src/cards/settings/settings-card.ts";
@@ -116,6 +125,7 @@ function makeCatalogPayload(
                 is_modified: true,
                 is_expert: false,
                 requires_reload: false,
+                is_active_limit: true,
                 effective_hint: "Currently capping actuator at 80% (unconstrained target 100%).",
                 effective_tone: "warn",
                 keywords: "max exhaust abluft maximum number.alpha_max_exhaust",
@@ -443,7 +453,7 @@ test("kraut-control-settings-card blocks non-admin users without calling WS and 
   }
 });
 
-test("kraut-control-settings-card supports tier tabs, synonym search, filter chips, inline editing, more-info, deep links, and error recovery", async () => {
+test("kraut-control-settings-card supports master-detail rail, scope selector, synonym search, expert toggle, inline editing, more-info, deep links, and error recovery", async () => {
   const payload = makeCatalogPayload();
   const serviceCalls: Array<{ domain: string; service: string; data: Record<string, unknown> }> =
     [];
@@ -495,50 +505,91 @@ test("kraut-control-settings-card supports tier tabs, synonym search, filter chi
     await settle(card);
     assert.equal(card.shadowRoot?.querySelector(".kc-error-box"), null);
 
-    // 2. Renders Global + 2 Growboxes + collapsed unconfigured module drawer
+    // 2. Opens focused on first growbox (`entry_alpha`) with Master-Detail rail, Tier-1 active-limits banner, and collapsed unconfigured modules
     const root = card.shadowRoot!;
-    assert.ok(root.querySelector('[data-tier-section="global"]'));
     assert.ok(root.querySelector('[data-tier-section="entry_alpha"]'));
-    assert.ok(root.querySelector('[data-tier-section="entry_beta"]'));
+    assert.equal(root.querySelector('[data-tier-section="global"]'), null);
+    assert.equal(root.querySelector('[data-tier-section="entry_beta"]'), null);
     assert.ok(root.querySelector('[data-unconfigured-group="curing"]'));
-    assert.ok(root.querySelector('[data-subblock="z1"]'));
-    assert.equal(root.querySelector("[data-match-count]")?.textContent?.trim(), "8 / 8 settings");
+    assert.ok(root.querySelector("[data-active-limits-banner]"));
+    assert.ok(root.querySelector('[data-nav-tab="limits"]'));
+    assert.ok(root.querySelector('[data-nav-tab="changed"]'));
+    // Default category in rail order is `light_photoperiod` (1 non-expert row visible; `sunrise_ramp_duration` is hidden behind Expert toggle)
+    assert.ok(root.querySelector('[data-row-key="light_intensity_mode"]'));
+    assert.equal(root.querySelector('[data-row-key="sunrise_ramp_duration"]'), null);
+    // Inline editable row omits redundant source badge & menu-path subline
+    assert.equal(root.querySelector(".sh-row .sh-menu-path"), null);
 
-    // 3. Tier switching: Global only -> Tent Beta -> All
-    (root.querySelector('[data-tier-tab="global"]') as HTMLButtonElement).click();
+    // 3. Opt-in Expert toggle reveals expert & HA-disabled rows in the active category
+    const expertBtn = root.querySelector<HTMLButtonElement>("[data-expert-toggle]")!;
+    assert.equal(expertBtn.getAttribute("aria-pressed"), "false");
+    expertBtn.click();
+    await card.updateComplete;
+    assert.equal(expertBtn.getAttribute("aria-pressed"), "true");
+    assert.ok(root.querySelector('[data-row-key="sunrise_ramp_duration"]'));
+
+    // 4. Scope selector switches cleanly between Global, Tent Beta (expert-only notice), and Tent Alpha
+    const scopeSel = root.querySelector<HTMLSelectElement>("[data-scope-select]")!;
+    scopeSel.value = "global";
+    scopeSel.dispatchEvent(new Event("change"));
     await card.updateComplete;
     assert.ok(root.querySelector('[data-tier-section="global"]'));
     assert.equal(root.querySelector('[data-tier-section="entry_alpha"]'), null);
 
-    (root.querySelector('[data-tier-tab="entry_beta"]') as HTMLButtonElement).click();
+    // Disable expert toggle and inspect Tent Beta (whose only row is expert) -> inline prompt
+    expertBtn.click();
     await card.updateComplete;
-    assert.equal(root.querySelector('[data-tier-section="global"]'), null);
+    scopeSel.value = "entry_beta";
+    scopeSel.dispatchEvent(new Event("change"));
+    await card.updateComplete;
     assert.ok(root.querySelector('[data-tier-section="entry_beta"]'));
+    assert.ok(root.querySelector("[data-expert-only-notice]"));
+    (root.querySelector("[data-enable-expert-inline]") as HTMLButtonElement).click();
+    await card.updateComplete;
+    assert.ok(root.querySelector('[data-row-key="manual_hold_minutes"]'));
 
-    (root.querySelector('[data-tier-tab="all"]') as HTMLButtonElement).click();
+    // Return to Tent Alpha
+    scopeSel.value = "entry_alpha";
+    scopeSel.dispatchEvent(new Event("change"));
     await card.updateComplete;
 
-    // 4. Filter chips (Changed / Live / Expert) & Reset filters on no-match search
-    (root.querySelector('[data-filter-chip="modified"]') as HTMLButtonElement).click();
+    // 5. Smart Views: Active limits & Changed, plus rail category switching (Irrigation sub-block)
+    (root.querySelector('[data-nav-tab="limits"]') as HTMLButtonElement).click();
     await card.updateComplete;
-    assert.equal(root.querySelectorAll(".sh-row").length, 3);
+    assert.ok(root.querySelector('[data-smart-view="limits"]'));
+    assert.equal(root.querySelectorAll(".sh-row").length, 1);
+    assert.ok(root.querySelector('[data-row-key="max_exhaust_speed"]'));
+    // Banner hides itself while already viewing the Active limits Smart View
+    assert.equal(root.querySelector("[data-active-limits-banner]"), null);
 
-    (root.querySelector('[data-filter-chip="live"]') as HTMLButtonElement).click();
+    (root.querySelector('[data-nav-tab="changed"]') as HTMLButtonElement).click();
     await card.updateComplete;
-    assert.equal(root.querySelectorAll(".sh-row").length, 4);
-
-    (root.querySelector('[data-filter-chip="expert"]') as HTMLButtonElement).click();
-    await card.updateComplete;
+    assert.ok(root.querySelector('[data-smart-view="changed"]'));
     assert.equal(root.querySelectorAll(".sh-row").length, 2);
+    // Modified inline row shows Default caption directly on the control
+    assert.ok(
+      root
+        .querySelector('[data-row-key="max_exhaust_speed"] [data-default-caption]')
+        ?.textContent?.includes("100%"),
+    );
 
-    (root.querySelector('[data-filter-chip="all"]') as HTMLButtonElement).click();
+    (root.querySelector('[data-nav-tab="group:irrigation"]') as HTMLButtonElement).click();
     await card.updateComplete;
+    assert.ok(root.querySelector('[data-subblock="z1"]'));
 
-    // Search by German synonym ("nachtruhe") and entity_id ("fan.alpha_exhaust")
+    // 6. Tier-1 Active Limits Banner 1-click jump switches directly to the limiting group & row
+    (root.querySelector('[data-jump-limit="max_exhaust_speed"]') as HTMLButtonElement).click();
+    await settle(card);
+    assert.ok(root.querySelector('[data-group-key="exhaust"]'));
+    assert.ok(root.querySelector('[data-row-key="max_exhaust_speed"]'));
+    assert.ok(root.querySelector("[data-hardware-section]"));
+
+    // 7. Global search across all growboxes & global (German synonym "nachtruhe" and entity_id)
     const search = root.querySelector<HTMLInputElement>("[data-settings-search]")!;
     search.value = "nachtruhe";
     search.dispatchEvent(new Event("input"));
     await card.updateComplete;
+    assert.ok(root.querySelector("[data-search-results]"));
     assert.equal(root.querySelectorAll(".sh-row").length, 1);
     assert.ok(root.querySelector('[data-row-key="quiet_hours_enabled"]'));
 
@@ -549,18 +600,18 @@ test("kraut-control-settings-card supports tier tabs, synonym search, filter chi
     assert.ok(root.querySelector("[data-no-matches]"));
     (root.querySelector("[data-reset-filters]") as HTMLButtonElement).click();
     await card.updateComplete;
-    assert.equal(root.querySelectorAll(".sh-row").length, 8);
+    assert.ok(root.querySelector('[data-group-key="exhaust"]'));
 
-    // Clear search icon button
+    // Clear search icon button returns cleanly to active category
     search.value = "abluft";
     search.dispatchEvent(new Event("input"));
     await card.updateComplete;
     assert.equal(root.querySelectorAll(".sh-row").length, 2);
     (root.querySelector("[data-search-clear]") as HTMLButtonElement).click();
     await card.updateComplete;
-    assert.equal(root.querySelectorAll(".sh-row").length, 8);
+    assert.ok(root.querySelector('[data-group-key="exhaust"]'));
 
-    // 5. Inline edits: number increment/decrement/direct input, switch toggle, select change
+    // 8. Inline edits: number increment/decrement/direct input, switch toggle, select change
     (root.querySelector('[data-step-dec="number.alpha_max_exhaust"]') as HTMLButtonElement).click();
     await settle(card);
     assert.deepEqual(serviceCalls.at(-1), {
@@ -590,47 +641,7 @@ test("kraut-control-settings-card supports tier tabs, synonym search, filter chi
       data: { entity_id: "number.alpha_max_exhaust", value: 100 },
     });
 
-    (root.querySelector('[data-inline-switch="switch.alpha_quiet"]') as HTMLButtonElement).click();
-    await settle(card);
-    assert.deepEqual(serviceCalls.at(-1), {
-      domain: "switch",
-      service: "turn_off",
-      data: { entity_id: "switch.alpha_quiet" },
-    });
-
-    const sel = root.querySelector<HTMLSelectElement>(
-      '[data-inline-select="select.alpha_light_mode"]',
-    )!;
-    sel.value = "ppfd_target";
-    sel.dispatchEvent(new Event("change"));
-    await settle(card);
-    assert.deepEqual(serviceCalls.at(-1), {
-      domain: "select",
-      service: "select_option",
-      data: { entity_id: "select.alpha_light_mode", option: "ppfd_target" },
-    });
-
-    // 6. Service failure shows dismissible error alert
-    failNextService = true;
-    (root.querySelector('[data-inline-switch="switch.alpha_quiet"]') as HTMLButtonElement).click();
-    await settle(card);
-    const alertEl = root.querySelector(".kc-alert.is-error");
-    assert.ok(alertEl);
-    assert.ok(alertEl.textContent?.includes("write rejected"));
-    (alertEl.querySelector("button") as HTMLButtonElement).click();
-    await card.updateComplete;
-    assert.equal(root.querySelector(".kc-alert.is-error"), null);
-
-    // 7. Disabled-by-default entity CTA & more-info icon button dispatch hass-more-info
-    const moreInfoIds: string[] = [];
-    card.addEventListener("hass-more-info", (ev) => {
-      moreInfoIds.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
-    });
-    (root.querySelector('[data-open-entity="number.alpha_ramp"]') as HTMLButtonElement).click();
-    (root.querySelector('[data-more-info="switch.alpha_quiet"]') as HTMLButtonElement).click();
-    assert.deepEqual(moreInfoIds, ["number.alpha_ramp", "switch.alpha_quiet"]);
-
-    // 8. Flow-backed deep link triggers SPA location-changed without reload
+    // Flow-backed deep link inside Hardware & Integration triggers SPA location-changed
     let locationChanged = false;
     const onLoc = () => {
       locationChanged = true;
@@ -643,6 +654,52 @@ test("kraut-control-settings-card supports tier tabs, synonym search, filter chi
     } finally {
       window.removeEventListener("location-changed", onLoc);
     }
+
+    // Switch to Quiet Hours category for switch edit & error alert test
+    (root.querySelector('[data-nav-tab="group:quiet_hours"]') as HTMLButtonElement).click();
+    await card.updateComplete;
+    (root.querySelector('[data-inline-switch="switch.alpha_quiet"]') as HTMLButtonElement).click();
+    await settle(card);
+    assert.deepEqual(serviceCalls.at(-1), {
+      domain: "switch",
+      service: "turn_off",
+      data: { entity_id: "switch.alpha_quiet" },
+    });
+
+    // 9. Service failure shows dismissible error alert
+    failNextService = true;
+    (root.querySelector('[data-inline-switch="switch.alpha_quiet"]') as HTMLButtonElement).click();
+    await settle(card);
+    const alertEl = root.querySelector(".kc-alert.is-error");
+    assert.ok(alertEl);
+    assert.ok(alertEl.textContent?.includes("write rejected"));
+    (alertEl.querySelector("button") as HTMLButtonElement).click();
+    await card.updateComplete;
+    assert.equal(root.querySelector(".kc-alert.is-error"), null);
+
+    // 10. more-info icon button & disabled-by-default entity CTA dispatch hass-more-info
+    const moreInfoIds: string[] = [];
+    card.addEventListener("hass-more-info", (ev) => {
+      moreInfoIds.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
+    });
+    (root.querySelector('[data-more-info="switch.alpha_quiet"]') as HTMLButtonElement).click();
+
+    (root.querySelector('[data-nav-tab="group:light_photoperiod"]') as HTMLButtonElement).click();
+    await card.updateComplete;
+    const sel = root.querySelector<HTMLSelectElement>(
+      '[data-inline-select="select.alpha_light_mode"]',
+    )!;
+    sel.value = "ppfd_target";
+    sel.dispatchEvent(new Event("change"));
+    await settle(card);
+    assert.deepEqual(serviceCalls.at(-1), {
+      domain: "select",
+      service: "select_option",
+      data: { entity_id: "select.alpha_light_mode", option: "ppfd_target" },
+    });
+
+    (root.querySelector('[data-open-entity="number.alpha_ramp"]') as HTMLButtonElement).click();
+    assert.deepEqual(moreInfoIds, ["switch.alpha_quiet", "number.alpha_ramp"]);
   } finally {
     card.remove();
   }
@@ -1117,7 +1174,9 @@ test("kraut-control-settings-card handles inline option edits, mid-run/reload co
       entry_id: "entry_stage2",
     });
 
-    // 3. Mid-run risky option edit opens inline confirmation bar; Cancel aborts, Apply commits
+    // 3. Mid-run risky option edit in Sensors & Placement opens inline confirmation bar; Cancel aborts, Apply commits
+    (root.querySelector('[data-nav-tab="group:sensors_placement"]') as HTMLButtonElement).click();
+    await card.updateComplete;
     const beforeRiskyCount = updateCalls().length;
     const fusionSel = root.querySelector<HTMLSelectElement>(
       '[data-option-select="fusion_strategy"]',
@@ -1146,7 +1205,11 @@ test("kraut-control-settings-card handles inline option edits, mid-run/reload co
       entry_id: "entry_stage2",
     });
 
-    // Reload-required option edit also opens confirm bar with reload note
+    // Reload-required expert option edit in Quiet Hours opens confirm bar with reload note
+    (root.querySelector('[data-nav-tab="group:quiet_hours"]') as HTMLButtonElement).click();
+    await card.updateComplete;
+    (root.querySelector("[data-expert-toggle]") as HTMLButtonElement).click();
+    await card.updateComplete;
     (root.querySelector('[data-option-inc="manual_hold_minutes"]') as HTMLButtonElement).click();
     await card.updateComplete;
     const holdBar = root.querySelector('[data-confirm-bar="manual_hold_minutes"]');
@@ -1350,6 +1413,11 @@ test("kraut-control-settings-card snaps DOM inputs back on confirm cancel and fa
     await settle(card);
     const root = card.shadowRoot!;
 
+    // Navigate to Exhaust group (where the test appended fusion_strategy & manual_hold_minutes) and show experts
+    (root.querySelector('[data-nav-tab="group:exhaust"]') as HTMLButtonElement).click();
+    (root.querySelector("[data-expert-toggle]") as HTMLButtonElement).click();
+    await card.updateComplete;
+
     // 1. Mutate mid-run-risky select -> confirm bar opens -> Cancel snaps DOM select back
     const sel = root.querySelector<HTMLSelectElement>('[data-option-select="fusion_strategy"]')!;
     assert.equal(sel.value, "average");
@@ -1377,9 +1445,11 @@ test("kraut-control-settings-card snaps DOM inputs back on confirm cancel and fa
     await card.updateComplete;
     assert.equal(numInput.value, "30");
 
-    // 3. Select a specific growbox tier tab, then push a catalog where that growbox is gone
+    // 3. Select a specific growbox scope, then push a catalog where that growbox is gone -> falls back cleanly
     const box2Id = catalogA.growboxes[1].entry_id;
-    (root.querySelector(`[data-tier-tab="${box2Id}"]`) as HTMLButtonElement).click();
+    const scopeSel = root.querySelector<HTMLSelectElement>("[data-scope-select]")!;
+    scopeSel.value = box2Id;
+    scopeSel.dispatchEvent(new Event("change"));
     await card.updateComplete;
     assert.ok(root.querySelector(`[data-tier-section="${box2Id}"]`));
     assert.equal(root.querySelector(`[data-tier-section="${entryA.entry_id}"]`), null);
@@ -1391,10 +1461,7 @@ test("kraut-control-settings-card snaps DOM inputs back on confirm cancel and fa
     pushCbs[0]?.(updatedCatalog);
     await card.updateComplete;
     assert.ok(root.querySelector(`[data-tier-section="${entryA.entry_id}"]`));
-    assert.equal(
-      root.querySelector('[data-tier-tab="all"]')?.getAttribute("aria-selected"),
-      "true",
-    );
+    assert.equal(scopeSel.value, entryA.entry_id);
   } finally {
     card.remove();
   }
@@ -1503,8 +1570,12 @@ test("settings-card guards export races, surfaces non-ok import errors, diffs su
     assert.equal(renderCalls, 0);
     card.requestUpdate = origUpdate;
 
-    // 2) Cross-growbox export race: opening Tent B before Tent A resolves ignores Tent A payload
+    // 2) Cross-growbox export race: switching to Tent B & opening export before Tent A resolves ignores Tent A payload
     (root.querySelector(`[data-portability-toggle="${entryAId}"]`) as HTMLButtonElement).click();
+    await card.updateComplete;
+    const scopeSel = root.querySelector<HTMLSelectElement>("[data-scope-select]")!;
+    scopeSel.value = entryBId;
+    scopeSel.dispatchEvent(new Event("change"));
     await card.updateComplete;
     (root.querySelector(`[data-portability-toggle="${entryBId}"]`) as HTMLButtonElement).click();
     await card.updateComplete;
@@ -1618,6 +1689,10 @@ test("settings-card confirm bar focuses Cancel, cancels on Escape, reconciles on
     };
     await settle(card);
     const root = card.shadowRoot!;
+
+    // Switch to Exhaust category where riskyBoolRow was attached
+    (root.querySelector('[data-nav-tab="group:exhaust"]') as HTMLButtonElement).click();
+    await settle(card);
 
     // 1. Toggling risky bool switch shows candidate ON state and focuses Cancel button
     const boolSwitch = root.querySelector<HTMLButtonElement>(
@@ -2069,18 +2144,24 @@ test("settings-card prevents empty-input zero clobbering, steps repeatedly while
     await settle(card);
     const root = card.shadowRoot!;
 
-    // 1. Mixed global bool value is visible alongside switch, and Global tab shows modified badge.
+    // 1. Global scope shows mixed global bool value alongside switch, and scope selector reflects modified count.
+    const scopeSel = root.querySelector<HTMLSelectElement>("[data-scope-select]")!;
+    const globalOpt = scopeSel.querySelector<HTMLOptionElement>('option[value="global"]')!;
+    assert.ok(globalOpt.textContent?.includes("(1)"));
+    scopeSel.value = "global";
+    scopeSel.dispatchEvent(new Event("change"));
+    await settle(card);
     assert.equal(
       root.querySelector("[data-mixed-value]")?.textContent?.trim(),
       "Mixed (1/2 growboxes)",
     );
-    assert.equal(root.querySelector('[data-tier-tab="global"] .sh-tier-count')?.textContent, "1");
-    assert.ok(
-      root
-        .querySelector('[data-tier-tab="global"]')
-        ?.getAttribute("aria-label")
-        ?.includes("1 changed"),
-    );
+
+    // Switch back to Stepper Tent and enable Expert toggle so heat_limited_light_max_cut_pct is visible.
+    scopeSel.value = "entry_step";
+    scopeSel.dispatchEvent(new Event("change"));
+    await settle(card);
+    (root.querySelector("[data-expert-toggle]") as HTMLButtonElement).click();
+    await settle(card);
 
     // 2. Scoped aria-labels on info & reset buttons include the setting label & default value.
     const moreInfoBtn = root.querySelector('[data-more-info="number.step_max_light"]')!;
@@ -2157,24 +2238,25 @@ test("settings-card prevents empty-input zero clobbering, steps repeatedly while
     assert.equal(optInput.value, "0");
     assert.equal(root.querySelector('[data-confirm-bar="heat_limited_light_max_cut_pct"]'), null);
 
-    // 5. Tier tablist keyboard ArrowRight / Home / End navigation.
+    // 5. Vertical category rail keyboard ArrowDown / Home / End navigation.
     const tablist = root.querySelector<HTMLElement>('[role="tablist"]')!;
-    tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    assert.equal(tablist.getAttribute("aria-orientation"), "vertical");
+    tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
     await settle(card);
     assert.equal(
-      root.querySelector('[data-tier-tab="global"]')?.getAttribute("aria-selected"),
+      root.querySelector('[data-nav-tab="changed"]')?.getAttribute("aria-selected"),
+      "true",
+    );
+    tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    await settle(card);
+    assert.equal(
+      root.querySelector('[data-nav-tab="group:light_photoperiod"]')?.getAttribute("aria-selected"),
       "true",
     );
     tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
     await settle(card);
     assert.equal(
-      root.querySelector('[data-tier-tab="entry_step"]')?.getAttribute("aria-selected"),
-      "true",
-    );
-    tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
-    await settle(card);
-    assert.equal(
-      root.querySelector('[data-tier-tab="all"]')?.getAttribute("aria-selected"),
+      root.querySelector('[data-nav-tab="group:light_photoperiod"]')?.getAttribute("aria-selected"),
       "true",
     );
 
@@ -2259,4 +2341,669 @@ test("settings-card prevents empty-input zero clobbering, steps repeatedly while
   } finally {
     card.remove();
   }
+});
+
+test("settings-card renders paired Min/Max & Start/End range controls, collapsed inactive blocks, shared Lung Room deduplication, and standalone topic scopes", async () => {
+  const sharedLrGroup = {
+    key: "lung_room",
+    title: "Lung Room",
+    icon: "mdi:home-thermometer-outline",
+    configured: true,
+    modified_count: 1,
+    room_key: "grow_room",
+    shared_tents: ["Tent 1", "Tent 2"],
+    deep_link: "/config/integrations/integration/kraut_control",
+    rows: [
+      {
+        id: "t1:lung_room_identity",
+        key: "lung_room_identity",
+        group: "lung_room",
+        label: "Room",
+        description: "Shared room name.",
+        source: "subentry" as const,
+        source_label: "Sub-entry",
+        menu_path: "Integration → Lung Room",
+        deep_link: "/config/integrations/integration/kraut_control",
+        value_display: "Grow Room",
+        is_modified: false,
+        is_expert: false,
+        requires_reload: false,
+        keywords: "lung room grow room",
+        sub_block_id: "lr1",
+        sub_block_label: "Grow Room",
+      },
+      {
+        id: "t1:lung_room_min_temp",
+        key: "lung_room_min_temp",
+        group: "lung_room",
+        label: "Room min comfort temp",
+        description: "Min room temp.",
+        source: "live_control" as const,
+        source_label: "Live control",
+        menu_path: "Lung Room Config Entity",
+        deep_link: "/config/integrations/integration/kraut_control",
+        value_display: "16.0 °C",
+        default_display: "16.0 °C",
+        unit: "°C",
+        is_modified: false,
+        is_expert: false,
+        requires_reload: false,
+        keywords: "room min temp",
+        sub_block_id: "lr1",
+        sub_block_label: "Grow Room",
+        entity_control: {
+          entity_id: "number.lr_min_temp",
+          domain: "number" as const,
+          min: 10,
+          max: 24,
+          step: 0.5,
+          unit: "°C",
+          disabled_in_registry: false,
+          default_value: 16,
+        },
+      },
+      {
+        id: "t1:lung_room_max_temp",
+        key: "lung_room_max_temp",
+        group: "lung_room",
+        label: "Room max comfort temp",
+        description: "Max room temp.",
+        source: "live_control" as const,
+        source_label: "Live control",
+        menu_path: "Lung Room Config Entity",
+        deep_link: "/config/integrations/integration/kraut_control",
+        value_display: "25.0 °C",
+        default_display: "26.0 °C",
+        unit: "°C",
+        is_modified: true,
+        is_expert: false,
+        requires_reload: false,
+        is_active_limit: true,
+        effective_hint: "Currently capping room ventilation.",
+        effective_tone: "warn" as const,
+        keywords: "room max temp",
+        sub_block_id: "lr1",
+        sub_block_label: "Grow Room",
+        can_reset: true,
+        entity_control: {
+          entity_id: "number.lr_max_temp",
+          domain: "number" as const,
+          min: 18,
+          max: 32,
+          step: 0.5,
+          unit: "°C",
+          disabled_in_registry: false,
+          default_value: 26,
+        },
+      },
+    ],
+  };
+
+  const payload: SettingsCatalogPayload = {
+    found: true,
+    language: "de",
+    scope: "all",
+    integration_url: "/config/integrations/integration/kraut_control",
+    global_group: {
+      key: "global",
+      title: "Alle Growboxen (Global)",
+      icon: "mdi:earth",
+      configured: true,
+      modified_count: 0,
+      deep_link: "/config/integrations/integration/kraut_control",
+      rows: [
+        {
+          id: "global:ui_language",
+          key: "ui_language",
+          group: "global",
+          label: "Sprache",
+          description: "HA-Profilsprache.",
+          source: "options",
+          source_label: "Optionen",
+          menu_path: "HA-Profil",
+          deep_link: "/config/integrations/integration/kraut_control",
+          value_display: "Deutsch",
+          is_modified: false,
+          is_expert: false,
+          requires_reload: false,
+          keywords: "sprache",
+        },
+      ],
+    },
+    growboxes: [
+      {
+        entry_id: "t1",
+        name: "Tent 1",
+        phase: "late_flower",
+        phase_label: "Späte Blüte",
+        operating_mode: "autopilot",
+        operating_mode_label: "Autopilot",
+        modified_count: 0,
+        groups: [
+          {
+            key: "exhaust",
+            title: "Abluft & AKF",
+            icon: "mdi:fan",
+            configured: true,
+            modified_count: 0,
+            deep_link: "/config/integrations/integration/kraut_control",
+            rows: [
+              {
+                id: "t1:min_exhaust_speed",
+                key: "min_exhaust_speed",
+                group: "exhaust",
+                label: "Minimale Abluft",
+                description: "Untergrenze.",
+                source: "live_control",
+                source_label: "Live-Regler",
+                menu_path: "Live Config Entity",
+                deep_link: "/config/integrations/integration/kraut_control",
+                value_display: "25\u00a0%",
+                default_display: "25\u00a0%",
+                unit: "%",
+                is_modified: false,
+                is_expert: false,
+                requires_reload: false,
+                keywords: "min abluft",
+                entity_control: {
+                  entity_id: "number.t1_min_exh",
+                  domain: "number",
+                  min: 0,
+                  max: 100,
+                  step: 5,
+                  unit: "%",
+                  disabled_in_registry: false,
+                },
+              },
+              {
+                id: "t1:max_exhaust_speed",
+                key: "max_exhaust_speed",
+                group: "exhaust",
+                label: "Maximale Abluft",
+                description: "Obergrenze.",
+                source: "live_control",
+                source_label: "Live-Regler",
+                menu_path: "Live Config Entity",
+                deep_link: "/config/integrations/integration/kraut_control",
+                value_display: "100\u00a0%",
+                default_display: "100\u00a0%",
+                unit: "%",
+                is_modified: false,
+                is_expert: false,
+                requires_reload: false,
+                keywords: "max abluft",
+                entity_control: {
+                  entity_id: "number.t1_max_exh",
+                  domain: "number",
+                  min: 20,
+                  max: 100,
+                  step: 5,
+                  unit: "%",
+                  disabled_in_registry: false,
+                },
+              },
+            ],
+          },
+          {
+            key: "climate_vpd",
+            title: "Klima & Blatt-VPD",
+            icon: "mdi:thermometer-water",
+            configured: true,
+            modified_count: 0,
+            deep_link: "/config/integrations/integration/kraut_control",
+            rows: [
+              {
+                id: "t1:day_temp_offset",
+                key: "day_temp_offset",
+                group: "climate_vpd",
+                label: "Tag-Temperatur-Offset",
+                description: "Tag-Offset.",
+                source: "live_control",
+                source_label: "Live-Regler",
+                menu_path: "Live Config Entity",
+                deep_link: "/config/integrations/integration/kraut_control",
+                value_display: "0,0 °C",
+                default_display: "0,0 °C",
+                unit: "°C",
+                is_modified: false,
+                is_expert: false,
+                requires_reload: false,
+                keywords: "tag offset",
+                entity_control: {
+                  entity_id: "number.t1_day_off",
+                  domain: "number",
+                  min: -5,
+                  max: 5,
+                  step: 0.5,
+                  unit: "°C",
+                  disabled_in_registry: false,
+                },
+              },
+              {
+                id: "t1:manual_target_temp",
+                key: "manual_target_temp",
+                group: "climate_vpd",
+                label: "Manuelle Zieltemperatur",
+                description: "Manuelle Temp.",
+                source: "live_control",
+                source_label: "Live-Regler",
+                menu_path: "Live Config Entity",
+                deep_link: "/config/integrations/integration/kraut_control",
+                value_display: "24,0 °C",
+                default_display: "24,0 °C",
+                unit: "°C",
+                is_modified: false,
+                is_expert: false,
+                requires_reload: false,
+                inactive_group: "manual_targets",
+                effective_hint: "Nur im Modus Manuell aktiv.",
+                effective_tone: "info",
+                keywords: "manuell temperatur",
+                entity_control: {
+                  entity_id: "number.t1_man_temp",
+                  domain: "number",
+                  min: 12,
+                  max: 32,
+                  step: 0.5,
+                  unit: "°C",
+                  disabled_in_registry: false,
+                },
+              },
+              {
+                id: "t1:day_leaf_temp_offset",
+                key: "day_leaf_temp_offset",
+                group: "climate_vpd",
+                label: "Blatt-Offset Tag",
+                description: "Blatt-Offset.",
+                source: "live_control",
+                source_label: "Live-Regler",
+                menu_path: "Live Config Entity",
+                deep_link: "/config/integrations/integration/kraut_control",
+                value_display: "-1,5 °C",
+                default_display: "-1,5 °C",
+                unit: "°C",
+                is_modified: true,
+                is_expert: true,
+                requires_reload: false,
+                inactive_group: "leaf_temp_offsets",
+                effective_hint: "Durch IR-Sensor übersteuert.",
+                effective_tone: "info",
+                keywords: "blatt ir offset",
+                entity_control: {
+                  entity_id: "number.t1_leaf_off",
+                  domain: "number",
+                  min: -5,
+                  max: 2,
+                  step: 0.1,
+                  unit: "°C",
+                  disabled_in_registry: false,
+                },
+              },
+            ],
+          },
+          {
+            key: "quiet_hours",
+            title: "Nachtruhe",
+            icon: "mdi:weather-night",
+            configured: true,
+            modified_count: 0,
+            deep_link: "/config/integrations/integration/kraut_control",
+            rows: [
+              {
+                id: "t1:quiet_hours_start",
+                key: "quiet_hours_start",
+                group: "quiet_hours",
+                label: "Nachtruhe Start",
+                description: "Startzeit.",
+                source: "options",
+                source_label: "Optionen",
+                menu_path: "Optionen",
+                deep_link: "/config/integrations/integration/kraut_control",
+                value_display: "22:00",
+                default_display: "22:00",
+                is_modified: false,
+                is_expert: false,
+                requires_reload: false,
+                keywords: "nachtruhe start",
+                entry_id: "t1",
+                option_control: {
+                  value_type: "time",
+                  raw_value: "22:00",
+                  default_value: "22:00",
+                  mid_run_risky: false,
+                  scope: "growbox",
+                },
+              },
+              {
+                id: "t1:quiet_hours_end",
+                key: "quiet_hours_end",
+                group: "quiet_hours",
+                label: "Nachtruhe Ende",
+                description: "Endzeit.",
+                source: "options",
+                source_label: "Optionen",
+                menu_path: "Optionen",
+                deep_link: "/config/integrations/integration/kraut_control",
+                value_display: "07:00",
+                default_display: "07:00",
+                is_modified: false,
+                is_expert: false,
+                requires_reload: false,
+                keywords: "nachtruhe ende",
+                entry_id: "t1",
+                option_control: {
+                  value_type: "time",
+                  raw_value: "07:00",
+                  default_value: "07:00",
+                  mid_run_risky: false,
+                  scope: "growbox",
+                },
+              },
+            ],
+          },
+          sharedLrGroup,
+        ],
+      },
+      {
+        entry_id: "t2",
+        name: "Tent 2",
+        phase: "drying",
+        phase_label: "Trocknung",
+        operating_mode: "autopilot",
+        operating_mode_label: "Autopilot",
+        modified_count: 0,
+        groups: [sharedLrGroup],
+      },
+    ],
+  };
+
+  const card = new KrautControlSettingsCard();
+  card.setConfig({ type: "custom:kraut-control-settings-card", scope: "all", language: "de" });
+  document.body.appendChild(card);
+
+  try {
+    card.hass = {
+      language: "de",
+      user: { id: "admin", is_admin: true },
+      states: {
+        "number.t1_min_exh": { state: "25" },
+        "number.t1_max_exh": { state: "100" },
+        "number.lr_min_temp": { state: "16" },
+        "number.lr_max_temp": { state: "25" },
+      },
+      callWS: async <T>() => payload as unknown as T,
+    };
+    await settle(card);
+    const root = card.shadowRoot!;
+
+    // 1. Exhaust renders paired Min/Max range row (`data-pair-id="exhaust_speed"`) with inline descriptions.
+    assert.ok(root.querySelector('[data-pair-id="exhaust_speed"]'));
+    assert.ok(root.querySelector('[data-row-key="min_exhaust_speed"]'));
+    assert.ok(root.querySelector('[data-row-key="max_exhaust_speed"]'));
+    assert.equal(
+      root.querySelector('[data-row-key="min_exhaust_speed"] [data-row-desc]')?.textContent?.trim(),
+      "Untergrenze.",
+    );
+
+    // 2. Climate & VPD collapses inactive manual targets & leaf-temp offsets into closed <details> blocks.
+    const mobileSel = root.querySelector<HTMLSelectElement>("[data-mobile-category-select]")!;
+    mobileSel.value = "group:climate_vpd";
+    mobileSel.dispatchEvent(new Event("change"));
+    await card.updateComplete;
+    assert.equal(
+      root.querySelector('[data-row-key="day_temp_offset"] [data-row-desc]')?.textContent?.trim(),
+      "Tag-Offset.",
+    );
+    const tipText = root
+      .querySelector('[data-row-key="day_temp_offset"] kc-tooltip')
+      ?.getAttribute("text");
+    assert.ok(tipText?.includes("number.t1_day_off"));
+    assert.equal(tipText?.includes("Tag-Offset."), false);
+    const manualDetails = root.querySelector<HTMLDetailsElement>(
+      '[data-inactive-group="manual_targets"]',
+    )!;
+    const leafDetails = root.querySelector<HTMLDetailsElement>(
+      '[data-inactive-group="leaf_temp_offsets"]',
+    )!;
+    assert.equal(manualDetails.open, false);
+    assert.equal(leafDetails.open, false);
+
+    // 3. Quiet Hours pairs start & end into a compact time-window range row.
+    (root.querySelector('[data-nav-tab="group:quiet_hours"]') as HTMLButtonElement).click();
+    await card.updateComplete;
+    assert.ok(root.querySelector('[data-pair-id="quiet_hours_window"]'));
+
+    // 4. Shared Lung Room is elevated to top-level scope, jumpable from Tent 1 rail, and deduplicated in search.
+    const jumpLr = root.querySelector<HTMLButtonElement>(
+      '[data-jump-scope="lung_room:grow_room"]',
+    )!;
+    assert.ok(jumpLr);
+    jumpLr.click();
+    await card.updateComplete;
+    assert.ok(root.querySelector('[data-tier-section="lung_room:grow_room"]'));
+    assert.ok(
+      root.querySelector("[data-shared-tents-badge]")?.textContent?.includes("Tent 1, Tent 2"),
+    );
+    assert.ok(root.querySelector('[data-pair-id="lung_room_temp"]'));
+    assert.ok(root.querySelector("[data-active-limits-banner]"));
+
+    // Global search for "room max temp" returns exactly ONE deduplicated Lung Room match (not 2!).
+    const search = root.querySelector<HTMLInputElement>("[data-settings-search]")!;
+    search.value = "room max temp";
+    search.dispatchEvent(new Event("input"));
+    await card.updateComplete;
+    assert.equal(root.querySelectorAll('[data-row-key="lung_room_max_temp"]').length, 1);
+
+    // Searching an inactive manual setting auto-opens its collapsed <details> block.
+    search.value = "manuell temperatur";
+    search.dispatchEvent(new Event("input"));
+    await card.updateComplete;
+    assert.equal(
+      root.querySelector<HTMLDetailsElement>('[data-inactive-group="manual_targets"]')?.open,
+      true,
+    );
+    search.value = "";
+    search.dispatchEvent(new Event("input"));
+    await card.updateComplete;
+
+    // 5. Standalone single topic-group scope renders cleanly without Master-Detail rail.
+    const singleGroupPayload: SettingsCatalogPayload = {
+      ...payload,
+      scope: "exhaust",
+      global_group: null,
+      growboxes: [{ ...payload.growboxes[0], groups: [payload.growboxes[0].groups[0]] }],
+    };
+    card.setConfig({
+      type: "custom:kraut-control-settings-card",
+      scope: "exhaust",
+      growbox: "Tent 1",
+      language: "de",
+    });
+    card.hass = {
+      ...card.hass!,
+      callWS: async <T>() => singleGroupPayload as unknown as T,
+    };
+    await settle(card);
+    assert.equal(root.querySelector(".sh-rail"), null);
+    assert.ok(root.querySelector('[data-pair-id="exhaust_speed"]'));
+  } finally {
+    card.remove();
+  }
+});
+
+test("settings helpers cover rail bucketing, pairing edge cases, active limits, shared lung rooms, and filter modes", () => {
+  const basePayload = makeCatalogPayload();
+  const baseRows = basePayload.growboxes[0].groups.flatMap((g) => g.rows);
+
+  // 1. filterGroupRows supports modified, live, expert, and blank-query branches
+  const mixedGroup = {
+    ...basePayload.growboxes[0].groups[0],
+    rows: baseRows,
+  };
+  assert.equal(filterGroupRows(mixedGroup, "modified", "").length, 2);
+  assert.equal(filterGroupRows(mixedGroup, "live", "").length, 4);
+  assert.equal(filterGroupRows(mixedGroup, "expert", "").length, 1);
+
+  // 2. extractSharedLungRooms falls back cleanly when identity row is absent & handles duplicate rooms
+  const fallbackLrGroup = {
+    key: "lung_room",
+    title: "Lung Room",
+    icon: "mdi:home-thermometer-outline",
+    configured: true,
+    modified_count: 0,
+    room_key: "basement",
+    shared_tents: ["Tent A", "Tent B"],
+    deep_link: "/config/integrations/integration/kraut_control",
+    rows: [
+      {
+        id: "a:lr_max_rh",
+        key: "lung_room_max_rh",
+        group: "lung_room",
+        label: "Room mold ceiling",
+        description: "Max RH.",
+        source: "live_control" as const,
+        source_label: "Live control",
+        menu_path: "Lung Room",
+        deep_link: "/config/integrations/integration/kraut_control",
+        value_display: "62%",
+        is_modified: false,
+        is_expert: false,
+        requires_reload: false,
+        is_active_limit: true,
+        keywords: "mold ceiling",
+        sub_block_id: "lr_sub",
+        sub_block_label: "Basement",
+      },
+    ],
+  };
+  const shared = extractSharedLungRooms([
+    { ...basePayload.growboxes[0], groups: [fallbackLrGroup] },
+    { ...basePayload.growboxes[1], groups: [fallbackLrGroup] },
+  ]);
+  assert.equal(shared.length, 1);
+  assert.equal(shared[0].name, "Basement");
+
+  const titleOnlyLrGroup = {
+    ...fallbackLrGroup,
+    room_key: "attic",
+    rows: [{ ...fallbackLrGroup.rows[0], sub_block_label: undefined }],
+  };
+  const sharedTitleOnly = extractSharedLungRooms([
+    { ...basePayload.growboxes[0], groups: [titleOnlyLrGroup] },
+    { ...basePayload.growboxes[1], groups: [titleOnlyLrGroup] },
+  ]);
+  assert.equal(sharedTitleOnly[0].name, "Lung Room");
+
+  // 3. orderGroupsIntoBuckets places unknown future groups into System bucket (both with & without existing System groups)
+  const extraGrp = {
+    key: "future_custom_module",
+    title: "Future Module",
+    icon: "mdi:star-outline",
+    configured: true,
+    modified_count: 0,
+    deep_link: "/config/integrations/integration/kraut_control",
+    rows: [],
+  };
+  const withSys = orderGroupsIntoBuckets([
+    { ...extraGrp, key: "auxiliary_safety", title: "Aux" },
+    extraGrp,
+  ]);
+  assert.equal(withSys.length, 1);
+  assert.equal(withSys[0].groups.length, 2);
+
+  const withoutSys = orderGroupsIntoBuckets([extraGrp]);
+  assert.equal(withoutSys.length, 1);
+  assert.equal(withoutSys[0].bucket.id, "system");
+
+  // 4. resolveDefaultGrowboxCategory falls back to "changed" when all groups are shared lung rooms
+  assert.equal(
+    resolveDefaultGrowboxCategory(
+      { ...basePayload.growboxes[0], groups: [fallbackLrGroup] },
+      shared,
+    ),
+    "changed",
+  );
+
+  // 5. pairRenderableRows skips inactive/non-pairable rows and preserves standalone entries
+  const nonPairableRows = [
+    {
+      ...baseRows[0],
+      key: "min_exhaust_speed",
+      inactive_group: "phase_offsets" as const,
+      entity_control: undefined,
+      option_control: undefined,
+    },
+    {
+      ...baseRows[0],
+      key: "max_exhaust_speed",
+      entity_control: undefined,
+      option_control: {
+        value_type: "bool" as const,
+        raw_value: true,
+        default_value: true,
+        mid_run_risky: false,
+        scope: "growbox" as const,
+      },
+    },
+  ];
+  assert.equal(pairRenderableRows(nonPairableRows).length, 2);
+
+  // 6. partitionGroupRows keeps named sub-blocks inside mixed groups (e.g. custom phase_recipe in climate_vpd)
+  const partitioned = partitionGroupRows("climate_vpd", [
+    {
+      ...baseRows[0],
+      key: "phase_recipe",
+      sub_block_id: "rec1",
+      sub_block_label: "Late Bloom Recipe",
+    },
+  ]);
+  assert.equal(partitioned.subBlocks.length, 1);
+  assert.equal(partitioned.subBlocks[0].label, "Late Bloom Recipe");
+
+  // 7. collectActiveLimitRows covers null/all scope (growboxes + shared lung rooms + global) and explicit global scope
+  const globalWithLimit = {
+    ...basePayload.global_group!,
+    rows: [{ ...basePayload.global_group!.rows[0], is_active_limit: true }],
+  };
+  const limitPayload: SettingsCatalogPayload = {
+    ...basePayload,
+    global_group: globalWithLimit,
+    growboxes: [
+      {
+        ...basePayload.growboxes[0],
+        groups: [...basePayload.growboxes[0].groups, fallbackLrGroup],
+      },
+      { ...basePayload.growboxes[1], groups: [fallbackLrGroup] },
+    ],
+  };
+  const allLimits = collectActiveLimitRows(
+    limitPayload,
+    shared,
+    null,
+    "Global",
+    (n) => `Lung Room: ${n}`,
+  );
+  assert.equal(allLimits.length, 3);
+  const globalOnlyLimits = collectActiveLimitRows(
+    limitPayload,
+    shared,
+    "global",
+    "Global",
+    (n) => `Lung Room: ${n}`,
+  );
+  assert.equal(globalOnlyLimits.length, 1);
+  assert.equal(globalOnlyLimits[0].scopeId, "global");
+
+  // 8. buildScopeOptions & searchCatalogAcrossScopes cover global matches and shared lung room counts
+  const scopeOpts = buildScopeOptions(limitPayload, shared, "Global", (n) => `Lung Room: ${n}`);
+  assert.ok(scopeOpts.some((o) => o.kind === "lung_room" && o.activeLimitCount === 1));
+  const globalSearch = searchCatalogAcrossScopes(
+    limitPayload,
+    shared,
+    "sidebar",
+    "Global",
+    (n) => `Lung Room: ${n}`,
+  );
+  assert.equal(globalSearch.length, 1);
+  assert.equal(globalSearch[0].scopeId, "global");
 });

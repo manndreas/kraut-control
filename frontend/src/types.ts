@@ -166,6 +166,7 @@ export type {
   SettingsHintTone,
   SettingsImportDiffItem,
   SettingsImportResultPayload,
+  SettingsInactiveGroup,
   SettingsOptionControl,
   SettingsOptionScope,
   SettingsOptionValueType,

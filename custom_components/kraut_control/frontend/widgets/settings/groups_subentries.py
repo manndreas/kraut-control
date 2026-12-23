@@ -308,7 +308,14 @@ def build_lung_room_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             )
         )
 
-    return finalize_group(GROUP_SPEC_BY_KEY["lung_room"], hub=ctx.hub, configured=True, rows=rows)
+    return finalize_group(
+        GROUP_SPEC_BY_KEY["lung_room"],
+        hub=ctx.hub,
+        configured=True,
+        rows=rows,
+        room_key=room_key,
+        shared_tents=peers if len(peers) >= 2 else None,
+    )
 
 
 def _build_irrigation_zone_rows(

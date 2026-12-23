@@ -1,8 +1,11 @@
 /**
  * Home Assistant-native styles for `custom:kraut-control-settings-card`.
  *
- * Follows `docs/dev/UI_STYLE_GUIDE.md`: HA CSS tokens, divider lists (no box-in-box soup),
- * WCAG 2.1 AA Light/Dark contrast, `@container` responsive mobile stacking, and 360px zero-overflow.
+ * Follows `docs/dev/UI_STYLE_GUIDE.md`: HA CSS tokens, calm Master-Detail
+ * workspace (`@container kc-settings`), nested detail container queries
+ * (`@container kc-settings-detail`), calm 400/500 typography hierarchy,
+ * strict horizontal/vertical alignment grid, WCAG 2.1 AA Light/Dark contrast,
+ * RTL completeness, and 360px zero-overflow.
  */
 
 import { css } from "lit";
@@ -22,19 +25,13 @@ export const SETTINGS_CARD_STYLES = css`
     container-type: inline-size;
     container-name: kc-settings;
     overflow: visible;
+    padding: 18px 20px;
   }
 
   .sh-wrap {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    min-width: 0;
-  }
-
-  .sh-tier-panel {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
+    gap: 14px;
     min-width: 0;
   }
 
@@ -50,12 +47,54 @@ export const SETTINGS_CARD_STYLES = css`
     border: 0;
   }
 
+  /* Header & compact top actions */
+  .sh-card-header {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    margin-bottom: 0;
+    padding-bottom: 12px;
+  }
+
   .sh-header-main {
     display: flex;
     flex-direction: column;
     min-width: 0;
   }
 
+  .sh-header-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .sh-compact-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    min-width: 0;
+  }
+
+  .sh-scope-select {
+    min-height: 36px;
+    height: 36px;
+    padding-inline: 12px 32px;
+    background-position: right 9px center;
+    border-radius: var(--kc-radius-s);
+    font-size: var(--kc-font-s);
+    font-weight: 500;
+    line-height: 1.2;
+    max-width: 240px;
+    min-width: 0;
+  }
+
+  :host(:dir(rtl)) .sh-scope-select {
+    background-position: left 9px center;
+  }
+
+  /* Skeleton loading chrome */
   .sh-skel-rows {
     display: flex;
     flex-direction: column;
@@ -66,7 +105,7 @@ export const SETTINGS_CARD_STYLES = css`
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding-bottom: 10px;
+    padding-bottom: 12px;
     border-bottom: 1px solid var(--kc-divider);
   }
 
@@ -75,7 +114,7 @@ export const SETTINGS_CARD_STYLES = css`
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 8px 0;
+    padding: 10px 0;
     border-bottom: 1px solid var(--kc-divider);
   }
 
@@ -93,12 +132,12 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-skel-ctrl {
     width: 112px;
-    height: 34px;
+    height: 36px;
     flex-shrink: 0;
   }
 
   .sh-skel-h-lg {
-    height: 38px;
+    height: 36px;
     width: 100%;
   }
 
@@ -112,20 +151,7 @@ export const SETTINGS_CARD_STYLES = css`
     width: 44%;
   }
 
-  .sh-header-sub {
-    font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
-    line-height: 1.35;
-    margin-top: 2px;
-  }
-
-  .sh-header-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    flex-shrink: 0;
-  }
-
+  /* Admin-only notice */
   .sh-admin-notice {
     display: flex;
     align-items: flex-start;
@@ -146,86 +172,39 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-admin-title {
     font-size: var(--kc-font-m);
-    font-weight: 600;
+    font-weight: 500;
     line-height: 1.3;
     margin-bottom: 3px;
   }
 
   .sh-admin-body {
     font-size: var(--kc-font-s);
+    font-weight: 400;
     color: var(--sh-secondary-on-subtle);
     line-height: 1.45;
   }
 
-  /* Toolbar: tier/growbox pills + search + filter chips */
+  /* Global search & opt-in Expert toggle bar */
   .sh-toolbar {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding-bottom: 10px;
+    gap: 8px;
+    padding-bottom: 14px;
     border-bottom: 1px solid var(--kc-divider);
     min-width: 0;
-  }
-
-  .sh-tier-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-  }
-
-  .sh-tier-btn {
-    gap: 6px;
-    min-height: 34px;
-    padding: 6px 11px 4px;
-    max-width: 100%;
-  }
-
-  .sh-tier-btn:hover:not(:disabled) {
-    border-color: var(--primary-color, #03a9f4);
-    background: var(--kc-hover-bg);
-    color: var(--primary-text-color);
-  }
-
-  .sh-tier-btn.is-active {
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 16%, var(--kc-surface-card));
-    border-color: var(--primary-color, #03a9f4);
-    color: var(--primary-text-color);
-  }
-
-  .sh-tier-btn ha-icon {
-    color: var(--secondary-text-color);
-  }
-
-  .sh-tier-btn.is-active ha-icon {
-    color: var(--sh-accent-icon);
-  }
-
-  .sh-tier-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .sh-tier-count {
-    min-height: 20px;
-    padding: 2px 6px 0;
-    border-color: transparent;
-    background: color-mix(in srgb, var(--warning-color, #ffa600) 18%, transparent);
   }
 
   .sh-search-row {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px 10px;
     flex-wrap: wrap;
     min-width: 0;
   }
 
   .sh-search-wrap {
     position: relative;
-    flex: 1 1 240px;
+    flex: 1 1 220px;
     min-width: 0;
     display: flex;
     align-items: center;
@@ -233,25 +212,34 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-search-icon {
     position: absolute;
-    left: 11px;
+    inset-inline-start: 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     color: var(--secondary-text-color);
     pointer-events: none;
-    --mdc-icon-size: 18px;
+    --mdc-icon-size: 17px;
   }
 
   .sh-search-input {
     width: 100%;
-    padding-left: 36px;
-    padding-right: 12px;
+    min-height: 36px;
+    height: 36px;
+    border-radius: var(--kc-radius-s);
+    padding-block: 0;
+    padding-inline-start: 35px;
+    padding-inline-end: 12px;
+    font-size: var(--kc-font-s);
+    font-weight: 400;
   }
 
   .sh-search-input.has-clear {
-    padding-right: 38px;
+    padding-inline-end: 36px;
   }
 
   .sh-search-clear {
     position: absolute;
-    right: 6px;
+    inset-inline-end: 4px;
     appearance: none;
     display: inline-flex;
     align-items: center;
@@ -271,87 +259,290 @@ export const SETTINGS_CARD_STYLES = css`
     color: var(--primary-text-color);
   }
 
+  .sh-expert-toggle {
+    min-height: 36px;
+    height: 36px;
+    padding-inline: 12px;
+    border-radius: var(--kc-radius-s);
+    background: transparent;
+    font-size: var(--kc-font-s);
+    font-weight: 400;
+    gap: 6px;
+    --mdc-icon-size: 15px;
+  }
+
+  .sh-expert-toggle.is-active {
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, var(--kc-surface-card));
+    border-color: var(--primary-color, #03a9f4);
+    font-weight: 500;
+  }
+
   .sh-count-pill {
     font-size: var(--kc-font-xs);
-    font-weight: 600;
+    font-weight: 400;
     font-variant-numeric: tabular-nums;
     color: var(--secondary-text-color);
+    line-height: 1.2;
+    padding-inline-start: 2px;
     white-space: nowrap;
   }
 
-  .sh-filter-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
+  /* Tier-1 Active Limits Banner (0 px when absent) */
+  .sh-limits-banner {
+    margin-top: 0;
+    padding: 10px 14px;
   }
 
-  .sh-filter-chip {
-    min-height: 30px;
-    background: transparent;
-    font-weight: 600;
-  }
-
-  .sh-filter-chip.is-active {
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 15%, var(--kc-surface-card));
-  }
-
-  /* Tier & Group sections */
-  .sh-tier-section {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
+  .sh-limits-body {
+    width: 100%;
     min-width: 0;
   }
 
-  .sh-tier-section + .sh-tier-section {
-    margin-top: 6px;
-    padding-top: 14px;
-    border-top: 2px solid var(--kc-divider);
+  .sh-limits-content {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 auto;
   }
 
-  .sh-tier-head {
+  .sh-limits-heading {
+    font-size: var(--kc-font-s);
+    font-weight: 600;
+    color: var(--primary-text-color);
+    line-height: 1.35;
+  }
+
+  .sh-limits-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .sh-limit-jump {
+    min-height: 28px;
+    cursor: pointer;
+    font-weight: 500;
+    gap: 4px;
+    max-width: 100%;
+  }
+
+  /* Master-Detail Workspace (Desktop >= 740px) */
+  .sh-workspace {
+    display: grid;
+    grid-template-columns: 276px minmax(0, 1fr);
+    gap: 16px 20px;
+    align-items: start;
+    min-width: 0;
+  }
+
+  .sh-rail {
+    position: sticky;
+    top: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-inline-end: 20px;
+    border-inline-end: 1px solid var(--kc-divider);
+    min-width: 0;
+  }
+
+  .sh-rail-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .sh-rail-section-label {
+    font-size: var(--kc-font-xs);
+    font-weight: 500;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--secondary-text-color);
+    padding: 14px 10px 4px;
+    line-height: 1.2;
+  }
+
+  .sh-rail-section-label:first-child {
+    padding-top: 2px;
+  }
+
+  .sh-rail-item,
+  .sh-rail-jump {
+    box-sizing: border-box;
+    appearance: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 36px;
+    padding: 6px 10px;
+    border-radius: var(--kc-radius-s);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--primary-text-color);
+    font-family: inherit;
+    font-size: var(--kc-font-s);
+    font-weight: 400;
+    line-height: 1.3;
+    text-align: start;
+    cursor: pointer;
+    --mdc-icon-size: 17px;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  }
+
+  .sh-rail-item ha-icon,
+  .sh-rail-jump ha-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 17px;
+    height: 17px;
+    color: var(--secondary-text-color);
+    flex-shrink: 0;
+  }
+
+  .sh-rail-item:hover,
+  .sh-rail-jump:hover {
+    background: var(--kc-hover-bg);
+  }
+
+  .sh-rail-item.is-active {
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 13%, var(--kc-surface-card));
+    border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 36%, var(--kc-divider));
+    font-weight: 500;
+  }
+
+  .sh-rail-item.is-active ha-icon {
+    color: var(--sh-accent-icon);
+  }
+
+  .sh-rail-item.is-warn ha-icon {
+    color: var(--kc-warn-accent);
+  }
+
+  .sh-rail-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sh-rail-count {
+    flex-shrink: 0;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    padding-inline: 6px;
+  }
+
+  .sh-rail-related {
+    padding-top: 8px;
+    border-top: 1px solid var(--kc-divider);
+  }
+
+  /* Mobile category selector (hidden on desktop >= 740px) */
+  .sh-mobile-nav {
+    display: none;
+    min-width: 0;
+  }
+
+  .sh-mobile-nav-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .sh-mobile-cat-select {
+    flex: 1 1 200px;
+    min-width: 0;
+    width: 100%;
+    min-height: 36px;
+    height: 36px;
+    border-radius: var(--kc-radius-s);
+    font-size: var(--kc-font-s);
+    font-weight: 500;
+  }
+
+  .sh-mobile-unconfigured {
+    display: none;
+  }
+
+  /* Detail Pane (nested container context for responsive pairs & rows) */
+  .sh-detail {
+    container-type: inline-size;
+    container-name: kc-settings-detail;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .sh-single-pane,
+  .sh-search-results,
+  .sh-detail-groups {
+    container-type: inline-size;
+    container-name: kc-settings-detail;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    min-width: 0;
+  }
+
+  .sh-context-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 6px 12px;
+    padding: 0;
+    min-height: 24px;
     min-width: 0;
   }
 
-  .sh-tier-title {
+  .sh-context-title {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    font-size: var(--kc-font-l);
-    font-weight: 700;
-    color: var(--primary-text-color);
-    --mdc-icon-size: 20px;
+    gap: 9px;
+    font-size: var(--kc-font-s);
+    font-weight: 500;
+    color: var(--secondary-text-color);
+    line-height: 1.25;
+    --mdc-icon-size: 16px;
     min-width: 0;
   }
 
-  .sh-tier-title ha-icon {
+  .sh-context-title ha-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
     color: var(--sh-accent-icon);
     flex-shrink: 0;
   }
 
-  .sh-tier-meta {
+  .sh-context-chips {
     display: inline-flex;
     align-items: center;
     flex-wrap: wrap;
     gap: 6px;
-    font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
   }
 
+  .sh-context-chips .kc-chip {
+    font-weight: 400;
+  }
+
+  /* Topic Group rhythm: flush with row left/right edges, no heavy shaded bar */
   .sh-group {
     display: flex;
     flex-direction: column;
+    gap: 0;
     min-width: 0;
-  }
-
-  .sh-group + .sh-group {
-    margin-top: 4px;
   }
 
   .sh-group-head {
@@ -359,8 +550,8 @@ export const SETTINGS_CARD_STYLES = css`
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 6px 10px;
-    padding: 6px 0;
+    gap: 8px 12px;
+    padding: 2px 0 12px;
     border-bottom: 1px solid var(--kc-divider);
     min-width: 0;
   }
@@ -368,48 +559,222 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-group-title-wrap {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 9px;
     min-width: 0;
-    --mdc-icon-size: 17px;
+    --mdc-icon-size: 20px;
   }
 
   .sh-group-title-wrap ha-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
     color: var(--sh-accent-icon);
     flex-shrink: 0;
   }
 
+  .sh-group-title-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
   .sh-group-breadcrumb {
     font-size: var(--kc-font-xs);
-    font-weight: 500;
+    font-weight: 400;
     color: var(--secondary-text-color);
+    line-height: 1.2;
   }
 
   .sh-group-title {
-    font-size: var(--kc-font-subhead);
-    font-weight: 600;
+    font-size: var(--kc-font-l);
+    font-weight: 500;
     color: var(--primary-text-color);
     line-height: 1.3;
+  }
+
+  .sh-group-head-right {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .sh-group-head-right .kc-chip {
+    font-weight: 400;
+  }
+
+  .sh-group-head-right .sh-link-btn,
+  .sh-hardware-head .sh-link-btn,
+  .sh-unconfigured-item .sh-link-btn {
+    min-height: 32px;
+    height: 32px;
+    padding: 0 10px;
+    font-size: var(--kc-font-xs);
+    --mdc-icon-size: 14px;
+  }
+
+  .sh-expert-only-empty {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 12px;
+    padding: 14px 16px;
+    border-radius: var(--kc-radius-m);
+    border: 1px dashed var(--kc-divider);
+    font-size: var(--kc-font-s);
+    font-weight: 400;
+    color: var(--secondary-text-color);
+  }
+
+  .sh-subblocks-wrap {
+    margin-top: 4px;
   }
 
   .sh-subblock-head {
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 8px 0 4px;
+    padding: 14px 0 6px;
     font-size: var(--kc-font-xs);
-    font-weight: 700;
-    letter-spacing: 0.02em;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
     color: var(--secondary-text-color);
-    --mdc-icon-size: 14px;
+    --mdc-icon-size: 15px;
   }
 
-  /* Setting row anatomy */
+  /* Collapsed inactive contextual blocks (Manual targets, Leaf-temp offsets, Phase offsets) */
+  .sh-inactive-block {
+    margin-top: 12px;
+    border: 1px solid var(--kc-divider);
+    border-radius: var(--kc-radius-m);
+    background: color-mix(in srgb, var(--kc-surface-subtle) 55%, var(--kc-surface-card));
+    overflow: visible;
+  }
+
+  .sh-inactive-summary {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 44px;
+    padding: 10px 14px;
+    border-radius: var(--kc-radius-m);
+    cursor: pointer;
+    list-style: none;
+    color: var(--primary-text-color);
+  }
+
+  .sh-inactive-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .sh-inactive-summary:hover {
+    background: var(--kc-hover-bg);
+  }
+
+  .sh-inactive-summary:focus-visible {
+    outline: var(--kc-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .sh-inactive-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .sh-inactive-chevron {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 17px;
+    height: 17px;
+    --mdc-icon-size: 17px;
+    color: var(--secondary-text-color);
+    flex-shrink: 0;
+    transition: transform 0.16s ease;
+  }
+
+  .sh-inactive-block[open] .sh-inactive-chevron {
+    transform: rotate(90deg);
+  }
+
+  /* 2-layer baseline wrapper so title & reason share one crisp baseline beside the centered chevron. */
+  .sh-inactive-text {
+    display: inline-flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    min-width: 0;
+  }
+
+  .sh-inactive-title {
+    font-size: var(--kc-font-s);
+    font-weight: 500;
+    line-height: 1.3;
+    color: var(--primary-text-color);
+  }
+
+  .sh-inactive-reason {
+    font-size: var(--kc-font-xs);
+    font-weight: 400;
+    line-height: 1.3;
+    color: var(--sh-secondary-on-subtle);
+  }
+
+  .sh-inactive-body {
+    padding: 0 14px 2px;
+    border-top: 1px solid var(--kc-divider);
+  }
+
+  /* Compact Hardware & Integration sub-block inside mixed groups */
+  .sh-hardware-block {
+    margin-top: 12px;
+    padding-top: 14px;
+    border-top: 1px solid var(--kc-divider);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .sh-hardware-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding-bottom: 4px;
+  }
+
+  .sh-hardware-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--kc-font-xs);
+    font-weight: 500;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--secondary-text-color);
+    --mdc-icon-size: 15px;
+  }
+
+  /* Setting row anatomy: flush edges, predictable vertical anchor, inline description */
   .sh-row {
     display: grid;
-    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-    align-items: center;
-    gap: 8px 16px;
-    padding: 10px 0;
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 10px 20px;
+    padding: 14px 0;
     border-bottom: 1px solid var(--kc-divider);
     min-width: 0;
   }
@@ -418,15 +783,24 @@ export const SETTINGS_CARD_STYLES = css`
     border-bottom: none;
   }
 
+  .sh-row.is-hardware {
+    padding: 12px 0;
+  }
+
   .sh-row.is-modified {
-    padding-left: 8px;
-    border-left: 3px solid var(--primary-color, #03a9f4);
+    padding-inline-start: 12px;
+    border-inline-start: 3px solid var(--primary-color, #03a9f4);
+  }
+
+  .sh-row.is-limited {
+    padding-inline-start: 12px;
+    border-inline-start: 3px solid var(--warning-color, #ffa600);
   }
 
   .sh-row-info {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 3px;
     min-width: 0;
   }
 
@@ -434,28 +808,52 @@ export const SETTINGS_CARD_STYLES = css`
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 5px 6px;
+    gap: 6px 8px;
     min-width: 0;
+  }
+
+  .sh-row-label-line kc-tooltip,
+  .sh-pair-slot-head kc-tooltip {
+    --kc-tip-size: 15px;
+    --kc-tip-font-size: 10px;
+    --kc-tip-gap: 0px;
+    --kc-tip-offset-y: -0.5px;
   }
 
   .sh-row-label {
     font-size: var(--kc-font-m);
-    font-weight: 600;
+    font-weight: 500;
     color: var(--primary-text-color);
-    line-height: 1.3;
+    line-height: 1.38;
+    overflow-wrap: anywhere;
+  }
+
+  .sh-row-desc {
+    font-size: var(--kc-font-xs);
+    font-weight: 400;
+    color: var(--secondary-text-color);
+    line-height: 1.45;
+    max-width: 68ch;
     overflow-wrap: anywhere;
   }
 
   .sh-badge {
     gap: 3px;
+    font-weight: 500;
     white-space: nowrap;
     flex-shrink: 0;
     --mdc-icon-size: 12px;
   }
 
   .sh-badge.is-modified {
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 16%, var(--kc-surface-card));
-    border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 42%, var(--kc-divider));
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, var(--kc-surface-card));
+    border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 40%, var(--kc-divider));
+    color: var(--primary-text-color);
+  }
+
+  .sh-badge.is-limit {
+    background: color-mix(in srgb, var(--warning-color, #ffa600) 16%, var(--kc-surface-card));
+    border: 1px solid color-mix(in srgb, var(--warning-color, #ffa600) 46%, var(--kc-divider));
     color: var(--primary-text-color);
   }
 
@@ -466,65 +864,48 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-badge.is-reload {
-    background: color-mix(in srgb, var(--warning-color, #ffa600) 14%, var(--kc-surface-card));
-    border: 1px solid color-mix(in srgb, var(--warning-color, #ffa600) 40%, var(--kc-divider));
-    color: var(--primary-text-color);
-  }
-
-  .sh-badge.is-mid-run {
-    background: color-mix(in srgb, var(--warning-color, #ffa600) 12%, var(--kc-surface-card));
-    border: 1px solid color-mix(in srgb, var(--warning-color, #ffa600) 36%, var(--kc-divider));
-    color: var(--primary-text-color);
-  }
-
-  .sh-badge.src-live_control {
-    background: color-mix(in srgb, var(--success-color, #43a047) 14%, var(--kc-surface-card));
-    border: 1px solid color-mix(in srgb, var(--success-color, #43a047) 38%, var(--kc-divider));
-    color: var(--primary-text-color);
-  }
-
-  .sh-badge.src-options {
-    background: color-mix(in srgb, var(--info-color, #039be5) 13%, var(--kc-surface-card));
-    border: 1px solid color-mix(in srgb, var(--info-color, #039be5) 36%, var(--kc-divider));
-    color: var(--primary-text-color);
-  }
-
-  .sh-badge.src-reconfigure {
-    background: color-mix(in srgb, var(--warning-color, #ffa600) 14%, var(--kc-surface-card));
+    background: color-mix(in srgb, var(--warning-color, #ffa600) 13%, var(--kc-surface-card));
     border: 1px solid color-mix(in srgb, var(--warning-color, #ffa600) 38%, var(--kc-divider));
     color: var(--primary-text-color);
   }
 
-  .sh-badge.src-subentry {
-    background: color-mix(in srgb, #8b5cf6 14%, var(--kc-surface-card));
-    border: 1px solid color-mix(in srgb, #8b5cf6 38%, var(--kc-divider));
+  .sh-badge.is-mid-run {
+    background: color-mix(in srgb, var(--warning-color, #ffa600) 11%, var(--kc-surface-card));
+    border: 1px solid color-mix(in srgb, var(--warning-color, #ffa600) 34%, var(--kc-divider));
     color: var(--primary-text-color);
   }
 
-  .sh-row-meta {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 4px 8px;
-    font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
-    line-height: 1.35;
-    min-width: 0;
-  }
-
-  .sh-menu-path {
-    overflow-wrap: anywhere;
-  }
-
-  .sh-hint {
+  /* Calm inline note for passive info hints (no heavy blue callout box) */
+  .sh-note-info {
     display: inline-flex;
     align-items: flex-start;
     gap: 5px;
-    margin-top: 2px;
-    padding: 4px 8px;
+    margin-top: 3px;
+    font-size: var(--kc-font-xs);
+    font-weight: 400;
+    line-height: 1.4;
+    color: var(--secondary-text-color);
+    --mdc-icon-size: 14px;
+    overflow-wrap: anywhere;
+  }
+
+  .sh-note-info ha-icon {
+    color: var(--sh-info-icon);
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+
+  /* Accent callout reserved for active warnings/limits and active schedules/recipes */
+  .sh-hint {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin-top: 4px;
+    padding: 6px 10px;
     border-radius: var(--kc-radius-s);
     font-size: var(--kc-font-xs);
-    line-height: 1.35;
+    font-weight: 400;
+    line-height: 1.4;
     color: var(--primary-text-color);
     --mdc-icon-size: 14px;
     max-width: 100%;
@@ -538,8 +919,8 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-hint.is-warn {
-    background: color-mix(in srgb, var(--warning-color, #ffa600) 14%, var(--kc-surface-card));
-    border-left: 3px solid var(--warning-color, #ffa600);
+    background: color-mix(in srgb, var(--warning-color, #ffa600) 13%, var(--kc-surface-card));
+    border-inline-start: 3px solid var(--warning-color, #ffa600);
   }
 
   .sh-hint.is-warn ha-icon {
@@ -547,8 +928,8 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-hint.is-ok {
-    background: color-mix(in srgb, var(--success-color, #43a047) 12%, var(--kc-surface-card));
-    border-left: 3px solid var(--success-color, #43a047);
+    background: color-mix(in srgb, var(--success-color, #43a047) 11%, var(--kc-surface-card));
+    border-inline-start: 3px solid var(--success-color, #43a047);
   }
 
   .sh-hint.is-ok ha-icon {
@@ -556,39 +937,168 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-hint.is-info {
-    background: color-mix(in srgb, var(--info-color, #039be5) 11%, var(--kc-surface-card));
-    border-left: 3px solid var(--info-color, #039be5);
+    background: color-mix(in srgb, var(--info-color, #039be5) 10%, var(--kc-surface-card));
+    border-inline-start: 3px solid var(--info-color, #039be5);
   }
 
   .sh-hint.is-info ha-icon {
     color: var(--sh-info-icon);
   }
 
-  /* Avoid parallel 3px left accent bars when a modified row also renders an effective hint. */
-  .sh-row.is-modified .sh-hint {
+  /* Avoid parallel 3px vertical accent bars when a modified/limited row also shows a hint. */
+  .sh-row.is-modified .sh-hint,
+  .sh-row.is-limited .sh-hint,
+  .sh-pair-row.is-modified .sh-hint,
+  .sh-pair-row.is-limited .sh-hint {
     border: 1px solid var(--kc-divider);
   }
 
-  .sh-row.is-modified .sh-hint.is-warn {
+  .sh-row.is-modified .sh-hint.is-warn,
+  .sh-row.is-limited .sh-hint.is-warn,
+  .sh-pair-row.is-modified .sh-hint.is-warn,
+  .sh-pair-row.is-limited .sh-hint.is-warn {
     border-color: color-mix(in srgb, var(--warning-color, #ffa600) 42%, var(--kc-divider));
   }
 
-  .sh-row.is-modified .sh-hint.is-ok {
+  .sh-row.is-modified .sh-hint.is-ok,
+  .sh-row.is-limited .sh-hint.is-ok,
+  .sh-pair-row.is-modified .sh-hint.is-ok,
+  .sh-pair-row.is-limited .sh-hint.is-ok {
     border-color: color-mix(in srgb, var(--success-color, #43a047) 40%, var(--kc-divider));
   }
 
-  .sh-row.is-modified .sh-hint.is-info {
-    border-color: color-mix(in srgb, var(--info-color, #039be5) 38%, var(--kc-divider));
+  /* Paired Min/Max & Start/End range row */
+  .sh-pair-row {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--kc-divider);
+    min-width: 0;
   }
 
-  /* Right column: value + inline control or deep link */
+  .sh-pair-row:last-child {
+    border-bottom: none;
+  }
+
+  .sh-pair-row.is-modified {
+    padding-inline-start: 12px;
+    border-inline-start: 3px solid var(--primary-color, #03a9f4);
+  }
+
+  .sh-pair-row.is-limited {
+    padding-inline-start: 12px;
+    border-inline-start: 3px solid var(--warning-color, #ffa600);
+  }
+
+  .sh-pair-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+
+  .sh-pair-summary {
+    font-size: var(--kc-font-xs);
+    font-weight: 400;
+    color: var(--secondary-text-color);
+  }
+
+  .sh-pair-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 14px;
+    min-width: 0;
+  }
+
+  .sh-pair-slot {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 12px 14px;
+    border-radius: var(--kc-radius-m);
+    border: 1px solid var(--kc-divider);
+    background: color-mix(in srgb, var(--kc-surface-subtle) 55%, var(--kc-surface-card));
+    min-width: 0;
+  }
+
+  .sh-pair-slot.is-modified {
+    border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 40%, var(--kc-divider));
+  }
+
+  .sh-pair-slot.is-limited {
+    border-color: color-mix(in srgb, var(--warning-color, #ffa600) 48%, var(--kc-divider));
+  }
+
+  .sh-pair-slot-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    min-width: 0;
+  }
+
+  .sh-pair-slot-label {
+    font-size: var(--kc-font-xs);
+    font-weight: 500;
+    color: var(--sh-secondary-on-subtle);
+  }
+
+  .sh-pair-slot-desc {
+    font-size: var(--kc-font-xs);
+    font-weight: 400;
+    color: var(--sh-secondary-on-subtle);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .sh-pair-slot-ctrl {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 2px;
+    min-width: 0;
+  }
+
+  .sh-pair-slot .sh-ctrl-col {
+    align-items: flex-start;
+  }
+
+  .sh-pair-slot .sh-unit-label {
+    min-width: auto;
+  }
+
+  /* Right column: unified 36px vertical axis + aligned unit + modified default caption */
   .sh-row-control {
     display: flex;
     align-items: center;
     justify-content: flex-end;
     flex-wrap: wrap;
     gap: 8px;
+    min-height: 36px;
+    padding-top: 1px;
     min-width: 0;
+  }
+
+  .sh-ctrl-col {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .sh-ctrl-line {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-height: 36px;
+    max-width: 100%;
   }
 
   .sh-value-stack {
@@ -597,25 +1107,57 @@ export const SETTINGS_CARD_STYLES = css`
     align-items: flex-end;
     gap: 2px;
     min-width: 0;
-    text-align: right;
+    text-align: end;
   }
 
   .sh-value-text {
-    font-size: var(--kc-font-m);
-    font-weight: 600;
+    font-size: var(--kc-font-s);
+    font-weight: 400;
     font-variant-numeric: tabular-nums;
     color: var(--primary-text-color);
-    line-height: 1.3;
+    line-height: 1.35;
     overflow-wrap: anywhere;
   }
 
   .sh-default-text {
     font-size: var(--kc-font-xs);
+    font-weight: 400;
     color: var(--secondary-text-color);
     font-variant-numeric: tabular-nums;
+    line-height: 1.25;
   }
 
-  /* Inline number stepper */
+  /* Clickable compact Hardware & Integration row value link */
+  .sh-hw-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    margin-inline-end: -8px;
+    border-radius: var(--kc-radius-s);
+    color: var(--primary-text-color);
+    text-decoration: none;
+    text-align: end;
+    max-width: 100%;
+    min-height: 32px;
+    box-sizing: border-box;
+    transition: background-color 0.14s ease, color 0.14s ease;
+  }
+
+  .sh-hw-link:hover {
+    background: var(--kc-hover-bg);
+    color: var(--sh-accent-text);
+  }
+
+  .sh-hw-val-wrap {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  /* Inline number stepper with uniform 36px height and clean unit alignment */
   .sh-num-ctrl {
     display: inline-flex;
     align-items: center;
@@ -624,6 +1166,7 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-step-btn {
+    box-sizing: border-box;
     appearance: none;
     display: inline-flex;
     align-items: center;
@@ -635,8 +1178,9 @@ export const SETTINGS_CARD_STYLES = css`
     background: var(--kc-surface-subtle);
     color: var(--primary-text-color);
     font: inherit;
-    font-size: 16px;
-    font-weight: 600;
+    font-size: 17px;
+    font-weight: 400;
+    line-height: 1;
     cursor: pointer;
     flex-shrink: 0;
     transition: border-color 0.14s ease, background-color 0.14s ease;
@@ -653,17 +1197,24 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-num-input {
-    width: 72px;
+    width: 68px;
     min-height: 36px;
     height: 36px;
     padding: 0 6px;
+    border-radius: var(--kc-radius-s);
     text-align: center;
+    font-size: var(--kc-font-s);
     font-variant-numeric: tabular-nums;
-    font-weight: 600;
+    font-weight: 400;
   }
 
   .sh-unit-label {
+    min-width: 28px;
+    padding-inline-start: 4px;
+    text-align: start;
     font-size: var(--kc-font-xs);
+    font-weight: 400;
+    line-height: 1;
     color: var(--secondary-text-color);
     white-space: nowrap;
   }
@@ -671,12 +1222,13 @@ export const SETTINGS_CARD_STYLES = css`
   /* Inline toggle switch (M3-native AA non-text contrast >= 3.0:1 in Light & Dark) */
   .sh-mixed-value {
     font-size: var(--kc-font-xs);
-    font-weight: 600;
+    font-weight: 400;
     font-variant-numeric: tabular-nums;
     color: var(--secondary-text-color);
   }
 
   .sh-switch-btn {
+    box-sizing: border-box;
     appearance: none;
     position: relative;
     display: inline-flex;
@@ -717,11 +1269,25 @@ export const SETTINGS_CARD_STYLES = css`
     transform: translateX(20px);
   }
 
+  :host(:dir(rtl)) .sh-switch-btn.is-on .sh-switch-thumb {
+    transform: translateX(-20px);
+  }
+
+  :host(:dir(rtl)) .sh-inactive-chevron {
+    transform: rotate(180deg);
+  }
+
+  :host(:dir(rtl)) .sh-inactive-block[open] .sh-inactive-chevron {
+    transform: rotate(90deg);
+  }
+
   .sh-select {
     max-width: 210px;
     min-height: 36px;
     height: 36px;
+    border-radius: var(--kc-radius-s);
     font-size: var(--kc-font-s);
+    font-weight: 400;
   }
 
   .sh-time-input {
@@ -729,24 +1295,28 @@ export const SETTINGS_CARD_STYLES = css`
     min-height: 36px;
     height: 36px;
     padding: 0 8px;
+    border-radius: var(--kc-radius-s);
+    font-size: var(--kc-font-s);
     font-variant-numeric: tabular-nums;
-    font-weight: 600;
+    font-weight: 400;
   }
 
   .sh-icon-btn {
+    box-sizing: border-box;
     appearance: none;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 34px;
-    height: 34px;
+    width: 36px;
+    height: 36px;
     border-radius: var(--kc-radius-s);
     border: 1px solid var(--kc-divider);
     background: transparent;
     color: var(--secondary-text-color);
     cursor: pointer;
     flex-shrink: 0;
-    --mdc-icon-size: 17px;
+    --mdc-icon-size: 16px;
+    transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
   }
 
   .sh-icon-btn:hover:not(:disabled) {
@@ -760,7 +1330,7 @@ export const SETTINGS_CARD_STYLES = css`
     cursor: not-allowed;
   }
 
-  /* Inline confirmation bar grid span (base layout & warn tone from KC_CONFIRM_BAR_STYLES) */
+  /* Inline confirmation bar grid span */
   .sh-confirm-bar {
     grid-column: 1 / -1;
     margin-top: 6px;
@@ -785,25 +1355,18 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-confirm-note {
     font-size: var(--kc-font-xs);
+    font-weight: 400;
     color: var(--sh-secondary-on-subtle);
     line-height: 1.35;
     overflow-wrap: anywhere;
   }
 
   /* Export / Import drawer (0 px when collapsed) */
-  .sh-tier-right {
-    display: inline-flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
-    min-width: 0;
-  }
-
   .sh-drawer {
     display: flex;
     flex-direction: column;
     gap: 14px;
-    padding: 12px 14px;
+    padding: 14px 16px;
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-subtle);
@@ -827,13 +1390,14 @@ export const SETTINGS_CARD_STYLES = css`
     align-items: center;
     gap: 6px;
     font-size: var(--kc-font-s);
-    font-weight: 700;
+    font-weight: 500;
     color: var(--primary-text-color);
     --mdc-icon-size: 16px;
   }
 
   .sh-drawer-hint {
     font-size: var(--kc-font-xs);
+    font-weight: 400;
     color: var(--sh-secondary-on-subtle);
     line-height: 1.4;
     overflow-wrap: anywhere;
@@ -899,7 +1463,7 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-diff-table th,
   .sh-diff-table td {
-    text-align: left;
+    text-align: start;
     padding: 6px 8px;
     border-bottom: 1px solid var(--kc-divider);
     color: var(--primary-text-color);
@@ -909,11 +1473,11 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-diff-table th {
     color: var(--sh-secondary-on-subtle);
-    font-weight: 600;
+    font-weight: 500;
   }
 
   .sh-diff-next {
-    font-weight: 600;
+    font-weight: 500;
     color: var(--sh-accent-text);
   }
 
@@ -921,63 +1485,77 @@ export const SETTINGS_CARD_STYLES = css`
     display: inline-flex;
     flex-wrap: wrap;
     gap: 4px;
-    margin-left: 6px;
+    margin-inline-start: 6px;
   }
 
   .sh-invalid-list {
     margin: 4px 0 0;
-    padding-left: 18px;
+    padding-inline-start: 18px;
     font-size: var(--kc-font-xs);
   }
 
   .sh-link-btn {
+    box-sizing: border-box;
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    min-height: 32px;
-    padding: 5px 10px 3px;
+    justify-content: center;
+    gap: 6px;
+    min-height: 36px;
+    height: 36px;
+    padding: 0 12px;
     border-radius: var(--kc-radius-s);
     border: 1px solid var(--kc-border-strong);
     background: var(--kc-surface-subtle);
     color: var(--primary-text-color);
     text-decoration: none;
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
-    line-height: 1.2;
+    font-family: inherit;
+    font-size: var(--kc-font-s);
+    font-weight: 500;
+    line-height: 1;
     white-space: nowrap;
     flex-shrink: 0;
-    --mdc-icon-size: 14px;
+    cursor: pointer;
+    --mdc-icon-size: 15px;
     transition: border-color 0.14s ease, background-color 0.14s ease;
   }
 
   .sh-link-btn ha-icon {
-    transform: translateY(-1px);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--mdc-icon-size, 15px);
+    height: var(--mdc-icon-size, 15px);
+    line-height: 1;
+    flex-shrink: 0;
   }
 
-  .sh-link-btn:hover {
+  .sh-link-btn:hover,
+  .sh-link-btn.is-active {
     border-color: var(--primary-color, #03a9f4);
     background: var(--kc-hover-bg);
   }
 
-  /* Collapsed unconfigured optional modules */
+  /* Collapsed unconfigured optional modules (aligned flush with rail items) */
   .sh-unconfigured {
-    margin-top: 6px;
+    margin-top: 4px;
     border-top: 1px solid var(--kc-divider);
-    padding-top: 8px;
+    padding-top: 10px;
   }
 
   .sh-unconfigured-summary {
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    min-height: 32px;
+    min-height: 36px;
     border-radius: var(--kc-radius-s);
     cursor: pointer;
     list-style: none;
-    padding: 6px 4px;
-    font-size: var(--kc-font-s);
-    font-weight: 600;
+    padding: 6px 10px;
+    font-size: var(--kc-font-xs);
+    font-weight: 400;
+    line-height: 1.35;
     color: var(--secondary-text-color);
     --mdc-icon-size: 17px;
   }
@@ -988,15 +1566,38 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-unconfigured-summary:hover {
     color: var(--primary-text-color);
+    background: var(--kc-hover-bg);
+  }
+
+  .sh-unconfigured-summary:focus-visible {
+    outline: var(--kc-focus-ring);
+    outline-offset: -2px;
   }
 
   .sh-unconfigured-head {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .sh-unconfigured-head ha-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 17px;
+    height: 17px;
+    flex-shrink: 0;
   }
 
   .sh-unconfigured-chevron {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    --mdc-icon-size: 16px;
+    flex-shrink: 0;
     transition: transform 0.16s ease;
   }
 
@@ -1017,8 +1618,8 @@ export const SETTINGS_CARD_STYLES = css`
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 6px 12px;
-    padding: 8px 4px;
+    gap: 6px 10px;
+    padding: 8px 10px;
     border-top: 1px solid var(--kc-divider);
     min-width: 0;
   }
@@ -1027,7 +1628,7 @@ export const SETTINGS_CARD_STYLES = css`
     display: flex;
     flex-direction: column;
     gap: 2px;
-    flex: 1 1 200px;
+    flex: 1 1 160px;
     min-width: 0;
   }
 
@@ -1036,9 +1637,9 @@ export const SETTINGS_CARD_STYLES = css`
     align-items: center;
     gap: 6px;
     font-size: var(--kc-font-s);
-    font-weight: 600;
+    font-weight: 500;
     color: var(--primary-text-color);
-    --mdc-icon-size: 16px;
+    --mdc-icon-size: 15px;
   }
 
   .sh-unconfigured-title ha-icon {
@@ -1048,6 +1649,7 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-unconfigured-hint {
     font-size: var(--kc-font-xs);
+    font-weight: 400;
     color: var(--secondary-text-color);
     line-height: 1.4;
     overflow-wrap: anywhere;
@@ -1062,20 +1664,66 @@ export const SETTINGS_CARD_STYLES = css`
     text-align: center;
   }
 
-  /* Narrow / 360px mobile stacking — zero horizontal overflow */
-  @container kc-settings (max-width: 620px) {
+  /* Breakpoint 1: Collapse desktop left rail into mobile category selector below 740px */
+  @container kc-settings (max-width: 739px) {
+    ha-card {
+      padding: 14px 16px;
+    }
+
+    .sh-workspace {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .sh-rail {
+      display: none;
+    }
+
+    .sh-mobile-nav,
+    .sh-mobile-unconfigured {
+      display: block;
+    }
+
+    .sh-mobile-unconfigured .sh-unconfigured-summary,
+    .sh-mobile-unconfigured .sh-unconfigured-item {
+      padding-inline: 0;
+    }
+
+    .sh-scope-select {
+      max-width: 100%;
+    }
+  }
+
+  /* Breakpoint 2: Stack pair slots and setting rows cleanly inside narrow detail panes */
+  @container kc-settings-detail (max-width: 560px) {
+    .sh-pair-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
     .sh-row {
       grid-template-columns: minmax(0, 1fr);
-      gap: 8px;
+      gap: 10px;
     }
 
     .sh-row-control {
       justify-content: flex-start;
+      padding-top: 0;
     }
 
-    .sh-value-stack {
+    .sh-ctrl-col,
+    .sh-value-stack,
+    .sh-hw-val-wrap {
       align-items: flex-start;
-      text-align: left;
+      text-align: start;
+    }
+
+    .sh-hw-link {
+      margin-inline-end: 0;
+      margin-inline-start: -8px;
+      text-align: start;
+    }
+
+    .sh-unit-label {
+      min-width: auto;
     }
 
     .sh-select {
@@ -1090,12 +1738,15 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .sh-tier-btn,
-    .sh-filter-chip,
+    .sh-rail-item,
+    .sh-rail-jump,
     .sh-step-btn,
     .sh-switch-btn,
     .sh-switch-thumb,
+    .sh-icon-btn,
     .sh-link-btn,
+    .sh-hw-link,
+    .sh-inactive-chevron,
     .sh-unconfigured-chevron {
       transition: none;
     }

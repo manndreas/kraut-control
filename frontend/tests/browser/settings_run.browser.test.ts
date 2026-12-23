@@ -843,6 +843,33 @@ test("kraut-control-settings-card renders cleanly at 360px mobile and 820px desk
             deep_link: "/config/integrations/integration/kraut_control",
             rows: [
               {
+                id: "e_browser_settings:min_exhaust_speed",
+                key: "min_exhaust_speed",
+                group: "exhaust",
+                label: "Minimum exhaust speed",
+                description: "Lower odor-control exhaust floor.",
+                source: "live_control",
+                source_label: "Live control",
+                menu_path: "Live Config Entity (inline editable)",
+                deep_link: "/config/integrations/integration/kraut_control",
+                value_display: "25%",
+                default_display: "25%",
+                unit: "%",
+                is_modified: false,
+                is_expert: false,
+                requires_reload: false,
+                keywords: "exhaust min abluft",
+                entity_control: {
+                  entity_id: "number.browser_min_exhaust",
+                  domain: "number",
+                  min: 0,
+                  max: 100,
+                  step: 5,
+                  unit: "%",
+                  disabled_in_registry: false,
+                },
+              },
+              {
                 id: "e_browser_settings:max_exhaust_speed",
                 key: "max_exhaust_speed",
                 group: "exhaust",
@@ -858,6 +885,7 @@ test("kraut-control-settings-card renders cleanly at 360px mobile and 820px desk
                 is_modified: true,
                 is_expert: false,
                 requires_reload: false,
+                is_active_limit: true,
                 effective_hint: "Currently capping actuator at 80% (unconstrained target 100%).",
                 effective_tone: "warn",
                 keywords: "exhaust max abluft",
@@ -1022,6 +1050,7 @@ test("kraut-control-settings-card renders cleanly at 360px mobile and 820px desk
       language: "en",
       user: { is_admin: true },
       states: {
+        "number.browser_min_exhaust": { state: "25" },
         "number.browser_max_exhaust": { state: "80" },
         "select.browser_light_mode": { state: "manual_percent" },
         "switch.browser_quiet": { state: "on" },
@@ -1063,30 +1092,36 @@ test("kraut-control-settings-card renders cleanly at 360px mobile and 820px desk
         return payload as unknown as T;
       },
     };
-    await waitForShadow<HTMLElement>(card, '[data-row-key="max_exhaust_speed"]');
+    await waitForShadow<HTMLElement>(card, '[data-row-key="light_intensity_mode"]');
     await nextFrame(card);
 
-    // 360px mobile: stacked single-column rows with zero horizontal overflow
+    // 360px mobile: mobile category selector + Tier-1 active-limits banner with zero horizontal overflow
     const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
     assertZeroOverflow(haCard);
+    expect(card.shadowRoot!.querySelector("[data-active-limits-banner]")).not.toBeNull();
 
     // Touch targets >= 24px (WCAG 2.5.8) & status live region on match counter
     expect(
       card.shadowRoot!.querySelector<HTMLElement>("[data-match-count]")?.getAttribute("role"),
     ).toBe("status");
     for (const sel of [
-      '[data-tier-tab="all"]',
-      '[data-filter-chip="all"]',
-      '[data-step-dec="number.browser_max_exhaust"]',
-      '[data-inline-switch="switch.browser_quiet"]',
-      '[data-more-info="switch.browser_quiet"]',
+      "[data-scope-select]",
+      "[data-mobile-category-select]",
+      "[data-expert-toggle]",
+      '[data-jump-limit="max_exhaust_speed"]',
       '[data-portability-toggle="e_browser_settings"]',
     ]) {
       const rect = card.shadowRoot!.querySelector<HTMLElement>(sel)!.getBoundingClientRect();
       expect(rect.height).toBeGreaterThanOrEqual(24);
     }
 
-    // Zero hitbox overlap between <kc-tooltip> (-7px halo) and row controls at 360px & 412px
+    // Jump via Tier-1 banner into Exhaust (paired Min/Max range row) and check zero hitbox overlap at 360px & 412px
+    card
+      .shadowRoot!.querySelector<HTMLButtonElement>('[data-jump-limit="max_exhaust_speed"]')!
+      .click();
+    await waitForShadow<HTMLElement>(card, '[data-pair-id="exhaust_speed"]');
+    await nextFrame(card);
+
     const rectsOverlap = (
       a: { left: number; right: number; top: number; bottom: number },
       b: { left: number; right: number; top: number; bottom: number },
@@ -1115,10 +1150,26 @@ test("kraut-control-settings-card renders cleanly at 360px mobile and 820px desk
       expect(rectsOverlap(tipHalo, decRect)).toBe(false);
     }
 
+    // Navigate to Quiet Hours via mobile selector, enable Expert toggle, open mid-run confirm bar & Export/Import drawer at 360px
     wrapper.style.width = "360px";
+    const mobileSel = card.shadowRoot!.querySelector<HTMLSelectElement>(
+      "[data-mobile-category-select]",
+    )!;
+    mobileSel.value = "group:quiet_hours";
+    mobileSel.dispatchEvent(new Event("change"));
+    await waitForShadow<HTMLElement>(card, '[data-inline-switch="switch.browser_quiet"]');
+    card.shadowRoot!.querySelector<HTMLButtonElement>("[data-expert-toggle]")!.click();
+    await waitForShadow<HTMLSelectElement>(card, '[data-option-select="fusion_strategy"]');
     await nextFrame(card);
 
-    // Open mid-run confirm bar & Export/Import drawer at 360px — still zero horizontal overflow
+    for (const sel of [
+      '[data-inline-switch="switch.browser_quiet"]',
+      '[data-more-info="switch.browser_quiet"]',
+    ]) {
+      const rect = card.shadowRoot!.querySelector<HTMLElement>(sel)!.getBoundingClientRect();
+      expect(rect.height).toBeGreaterThanOrEqual(24);
+    }
+
     const fusionSel = card.shadowRoot!.querySelector<HTMLSelectElement>(
       '[data-option-select="fusion_strategy"]',
     )!;
@@ -1157,22 +1208,27 @@ test("kraut-control-settings-card renders cleanly at 360px mobile and 820px desk
     expect(card.shadowRoot!.querySelector("[data-import-confirm-bar]")).toBeNull();
     expect(card.shadowRoot!.activeElement?.hasAttribute("data-import-apply-btn")).toBe(true);
 
-    // Tier tablist keyboard navigation moves focus & updates role="tabpanel"
+    // 840px & 1280px desktop: Master-Detail rail visible, vertical tablist keyboard nav works, zero horizontal overflow
+    for (const width of [740, 840, 1280]) {
+      wrapper.style.width = `${width}px`;
+      await nextFrame(card);
+      assertZeroOverflow(haCard);
+    }
+
+    const rail = card.shadowRoot!.querySelector<HTMLElement>(".sh-rail")!;
+    expect(getComputedStyle(rail).display).not.toBe("none");
     const tablist = card.shadowRoot!.querySelector<HTMLElement>('[role="tablist"]')!;
-    tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
     await nextFrame(card);
-    expect(card.shadowRoot!.activeElement?.getAttribute("data-tier-tab")).toBe("global");
+    expect(card.shadowRoot!.activeElement?.getAttribute("data-nav-tab")).toBe("limits");
     expect(
       card
         .shadowRoot!.querySelector<HTMLElement>('[role="tabpanel"]')
         ?.getAttribute("aria-labelledby"),
-    ).toBe("sh-tier-tab-global");
-    tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+    ).toBe("sh-nav-tab-limits");
+    tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
     await nextFrame(card);
-
-    // 820px desktop: 2-column row grid + open drawer with zero horizontal overflow
-    wrapper.style.width = "820px";
-    await nextFrame(card);
+    expect(card.shadowRoot!.activeElement?.getAttribute("data-nav-tab")).toBe("changed");
     assertZeroOverflow(haCard);
   } finally {
     cleanup();

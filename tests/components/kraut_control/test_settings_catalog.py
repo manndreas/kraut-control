@@ -2092,3 +2092,131 @@ async def test_settings_hub_standalone_nominal_ppfd_disabled_select_live_akf_and
     groups_en = {g["key"]: g for g in cat_en["growboxes"][0]["groups"]}
     lr_rows_en = {r["key"]: r for r in groups_en["lung_room"]["rows"]}
     assert "30%" in lr_rows_en["lung_room_standby_policy"]["value_display"]
+    # Lung Room exposes stable room_key metadata; single tent does not populate shared_tents.
+    assert groups_en["lung_room"].get("room_key") == "review_room"
+    assert "shared_tents" not in groups_en["lung_room"]
+
+
+async def test_settings_hub_ux_redesign_metadata_active_limits_inactive_groups_and_shared_room(
+    hass: HomeAssistant,
+) -> None:
+    """Verify is_active_limit, inactive_group, and shared Lung Room deduplication metadata."""
+    from custom_components.kraut_control.engine import OperatingMode
+
+    for eid, state, attrs in (
+        ("sensor.ux_t1", "24.5", {}),
+        ("sensor.ux_h1", "56.0", {}),
+        ("sensor.ux_t2", "20.0", {}),
+        ("sensor.ux_h2", "58.0", {}),
+        ("sensor.ux_ir_leaf", "23.0", {}),
+        ("fan.ux_exh", "on", {"percentage": 75, "supported_features": 1}),
+        ("sensor.ux_rt", "21.0", {}),
+        ("sensor.ux_rh", "50.0", {}),
+    ):
+        hass.states.async_set(eid, state, attrs)
+
+    shared_room_subentry = {
+        "subentry_id": "sub_shared_lr",
+        "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+        "title": "Grow Room",
+        "unique_id": "grow_room",
+        "data": MappingProxyType(
+            {
+                CONF_ROOM_NAME: "Grow Room",
+                CONF_ROOM_TEMP_SENSORS: ["sensor.ux_rt"],
+                CONF_ROOM_HUMIDITY_SENSORS: ["sensor.ux_rh"],
+            }
+        ),
+    }
+
+    tent1 = make_growbox_entry(
+        name="UX Tent 1",
+        temp_sensors=("sensor.ux_t1",),
+        humidity_sensors=("sensor.ux_h1",),
+        device_bindings=[{"role": "exhaust_fan", "control": "fan.ux_exh"}],
+        options={
+            OPT_MAX_EXHAUST_PCT: 75.0,
+            CONF_IR_LEAF_TEMP_SENSOR: "sensor.ux_ir_leaf",
+        },
+        subentries_data=[shared_room_subentry],
+    )
+    tent2 = make_growbox_entry(
+        name="UX Tent 2",
+        temp_sensors=("sensor.ux_t2",),
+        humidity_sensors=("sensor.ux_h2",),
+        subentries_data=[
+            {
+                **shared_room_subentry,
+                "subentry_id": "sub_shared_lr_2",
+            }
+        ],
+    )
+    tent1.add_to_hass(hass)
+    tent2.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(tent1.entry_id)
+    await hass.async_block_till_done()
+
+    # Inject a relevant active limit on Tent 1's exhaust fan to verify is_active_limit flag.
+    coord1 = tent1.runtime_data.coordinator
+    assert coord1.data is not None
+    coord1.data = replace(
+        coord1.data,
+        result=replace(
+            coord1.data.result,
+            limited_actuators=(
+                LimitedActuatorSummary(
+                    actuator_id="fan.ux_exh",
+                    role=ActuatorRole.EXHAUST_FAN,
+                    kind="user_max",
+                    applied_pct=75.0,
+                    unconstrained_pct=95.0,
+                    relevant=True,
+                    safety_purge_capped=False,
+                ),
+            ),
+        ),
+    )
+
+    cat = build_settings_catalog_response(hass, language="en")
+    assert cat["found"] is True
+    by_name = {b["name"]: {g["key"]: g for g in b["groups"]} for b in cat["growboxes"]}
+
+    # 1. Active limit flag is set strictly on the limiting row, not on normal rows.
+    exh_rows = {r["key"]: r for r in by_name["UX Tent 1"]["exhaust"]["rows"]}
+    assert exh_rows["max_exhaust_speed"].get("is_active_limit") is True
+    assert exh_rows["min_exhaust_speed"].get("is_active_limit") is None
+
+    # 2. Autopilot + IR leaf sensor marks manual targets and leaf-temp offsets with inactive_group.
+    clim_rows = {r["key"]: r for r in by_name["UX Tent 1"]["climate_vpd"]["rows"]}
+    for k in (
+        "manual_target_mode",
+        "manual_target_temp",
+        "manual_target_rh",
+        "manual_target_vpd",
+        "manual_night_temp_drop",
+    ):
+        assert clim_rows[k].get("inactive_group") == "manual_targets"
+    for k in ("day_leaf_temp_offset", "night_leaf_temp_offset"):
+        assert clim_rows[k].get("inactive_group") == "leaf_temp_offsets"
+    for k in ("day_temp_offset", "night_temp_offset", "vpd_offset"):
+        assert clim_rows[k].get("inactive_group") is None
+
+    # 3. Switching to Manual mode flips inactive_group to phase_offsets and activates manual targets.
+    coord1.stored_state.operating_mode = OperatingMode.MANUAL
+    cat_manual = build_settings_catalog_response(hass, growbox="UX Tent 1", language="en")
+    clim_manual = {
+        r["key"]: r
+        for g in cat_manual["growboxes"][0]["groups"]
+        if g["key"] == "climate_vpd"
+        for r in g["rows"]
+    }
+    for k in ("day_temp_offset", "night_temp_offset", "vpd_offset"):
+        assert clim_manual[k].get("inactive_group") == "phase_offsets"
+    for k in ("manual_target_mode", "manual_target_temp", "manual_target_rh", "manual_target_vpd"):
+        assert clim_manual[k].get("inactive_group") is None
+
+    # 4. Shared Lung Room exposes identical room_key and shared_tents across both growboxes.
+    for tent_name in ("UX Tent 1", "UX Tent 2"):
+        lr_grp = by_name[tent_name]["lung_room"]
+        assert lr_grp.get("room_key") == "grow_room"
+        assert set(lr_grp.get("shared_tents") or []) == {"UX Tent 1", "UX Tent 2"}

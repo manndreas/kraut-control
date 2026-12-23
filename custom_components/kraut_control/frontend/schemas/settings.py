@@ -5,6 +5,7 @@ from typing import Literal, NotRequired, TypedDict
 type SettingsSourceKind = Literal["live_control", "options", "reconfigure", "subentry"]
 type SettingsControlDomain = Literal["number", "switch", "select"]
 type SettingsHintTone = Literal["info", "warn", "ok"]
+type SettingsInactiveGroup = Literal["manual_targets", "phase_offsets", "leaf_temp_offsets"]
 type SettingsOptionValueType = Literal["number", "int", "bool", "select", "time"]
 type SettingsOptionScope = Literal["growbox", "global"]
 
@@ -63,6 +64,8 @@ class SettingsRowItem(TypedDict):
     is_modified: bool
     is_expert: bool
     requires_reload: bool
+    is_active_limit: NotRequired[bool]
+    inactive_group: NotRequired[SettingsInactiveGroup | None]
     effective_hint: NotRequired[str | None]
     effective_tone: NotRequired[SettingsHintTone | None]
     keywords: str
@@ -82,6 +85,8 @@ class SettingsGroupPayload(TypedDict):
     icon: str
     configured: bool
     modified_count: int
+    room_key: NotRequired[str | None]
+    shared_tents: NotRequired[list[str]]
     add_hint: NotRequired[str | None]
     deep_link: str
     rows: list[SettingsRowItem]

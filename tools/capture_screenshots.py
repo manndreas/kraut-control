@@ -1501,24 +1501,32 @@ def _capture_theme(
     _settle_ui(page, 1400)
     _capture_fitted(page, OUTPUT_DIR / f"dashboard-lung-room-{mode}.png")
 
-    # 3b) Dashboard: Searchable Admin Settings Hub (Flower Tent 1 · Live controls)
+    # 3b) Dashboard: Searchable Admin Settings Hub (Flower Tent 1 · Climate & Leaf VPD)
     page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
     page.goto(f"{BASE_URL}/kraut-control/settings")
     page.locator("kraut-control-settings-card").first.wait_for(timeout=20000)
     _settle_ui(page, 1200)
-    tier_btn = page.locator(f'[data-tier-tab="{entry1_id}"]').first
-    if tier_btn.count() > 0:
-        tier_btn.click()
+    scope_sel = page.locator("[data-scope-select]").first
+    if scope_sel.count() > 0:
+        scope_sel.select_option(entry1_id)
         page.wait_for_timeout(250)
-    live_chip = page.locator('[data-filter-chip="live"]').first
-    if live_chip.count() > 0:
-        live_chip.click()
+    climate_tab = page.locator('[data-nav-tab="group:climate_vpd"]').first
+    if climate_tab.count() > 0:
+        climate_tab.click()
         page.wait_for_timeout(350)
     _capture_fitted(
         page,
         OUTPUT_DIR / f"dashboard-settings-{mode}.png",
         scope_tags=("kraut-control-settings-card",),
-        leaf_selectors=("ha-card", ".sh-group", ".sh-unconfigured", ".sh-footer"),
+        leaf_selectors=(
+            "ha-card",
+            ".sh-rail",
+            ".sh-detail",
+            ".sh-group",
+            ".sh-inactive-block",
+            ".sh-hardware-block",
+            ".sh-unconfigured",
+        ),
     )
 
     # 4-8) Interactive Field Guide Tabs (each auto-fitted to its exact tab content height)
