@@ -24,11 +24,14 @@ import {
   type GroupedDeviceItem,
   groupActuatorDevices,
   isFaultDevice,
+  quantizeSensorState,
   type RoleGroupItem,
+  resolveDeviceEntityId,
   roleAccentColor,
   type ScopeSection,
   type SingleDeviceItem,
   shouldShowPriorityBadge,
+  stripActuatorRolePrefix,
 } from "./helpers.ts";
 import { ACTUATORS_CARD_STYLES } from "./styles.ts";
 import "../../components/priority_badge.ts";
@@ -52,6 +55,7 @@ import {
 } from "../../styles/tokens.ts";
 import { showToast } from "../../toast.ts";
 import type {
+  ActuatorLimitKind,
   ActuatorOverviewDevice,
   ActuatorOverviewPayload,
   ActuatorOverviewSensor,
@@ -84,12 +88,25 @@ export {
   groupActuatorDevices,
   isFaultDevice,
   quantizePowerState,
+  quantizeSensorState,
+  resolveDeviceEntityId,
   roleAccentColor,
+  stripActuatorRolePrefix,
 };
 
 // Throttle power-only fallback refetches; core state changes still refresh immediately.
 const _POWER_REFRESH_THROTTLE_MS = 2500;
 const _PERIODIC_REFRESH_MS = 30000;
+
+const _LIMIT_LABEL_KEYS: Readonly<Record<ActuatorLimitKind, ActuatorsCardI18nKey>> = {
+  user_max: "limit_user_max",
+  user_min: "limit_user_min",
+  quiet_hours: "limit_quiet_hours",
+  drying_cap: "limit_drying_cap",
+  lung_room_cap: "limit_lung_room_cap",
+  light_max: "limit_light_max",
+  light_min_dim: "limit_light_min_dim",
+};
 
 export class KrautControlActuatorsCard extends LitElement {
   static override styles = [
@@ -121,6 +138,8 @@ export class KrautControlActuatorsCard extends LitElement {
   private _lastPowerWatchKey = "";
   private _lastPowerRefreshMs = 0;
   private _powerDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private _lastExpiryRefreshKey = "";
+  private _lastExpiryRefreshAtMs = 0;
   private readonly _poll = new IntervalController(this);
   private readonly _menu: ConfirmActionController<{ id: string; mode: "pause" | "extend" }>;
   private readonly _widget: WidgetDataController<ActuatorOverviewPayload>;
@@ -140,7 +159,12 @@ export class KrautControlActuatorsCard extends LitElement {
     this._nowMs = Date.now();
     this._menu = new ConfirmActionController<{ id: string; mode: "pause" | "extend" }>(this, {
       isEqual: (a, b) => a.id === b.id && a.mode === b.mode,
-      isBusy: (m) => this._busyIds.has(m.id) || this._resumingAll,
+      isBusy: (m) => {
+        if (this._resumingAll) return true;
+        const dev = this._widget.data?.devices?.find((d) => d.actuator_id === m.id);
+        const entityId = dev ? resolveDeviceEntityId(dev) : stripActuatorRolePrefix(m.id);
+        return this._busyIds.has(entityId);
+      },
     });
     this._widget = new WidgetDataController<ActuatorOverviewPayload>(this, {
       subscribeType: "kraut_control/subscribe_actuator_overview",
@@ -165,12 +189,18 @@ export class KrautControlActuatorsCard extends LitElement {
         }
         if (!coreChanged && powerChanged && this._widget.data !== null) {
           const now = Date.now();
+          // Snapshot immediately so a failed refresh cannot spin on unrelated hass ticks.
+          this._lastPowerWatchKey = nextPowerKey;
+          if (this._widget.error !== null && now < this._widget.retryAfterMs) {
+            return true;
+          }
           const elapsed = now - this._lastPowerRefreshMs;
           if (elapsed < _POWER_REFRESH_THROTTLE_MS) {
             if (this._powerDebounceTimer === null) {
               this._powerDebounceTimer = setTimeout(() => {
                 this._powerDebounceTimer = null;
                 this._lastPowerRefreshMs = Date.now();
+                this._lastPowerWatchKey = this._computePowerWatchKey();
                 void this._widget.refresh();
               }, _POWER_REFRESH_THROTTLE_MS - elapsed);
               unrefTimer(this._powerDebounceTimer);
@@ -197,13 +227,31 @@ export class KrautControlActuatorsCard extends LitElement {
     );
   }
 
+  private _expiredTimerKey(serverNowMs: number): string | null {
+    const devices = this._widget.data?.devices;
+    if (!devices) return null;
+    const expired: string[] = [];
+    for (const dev of devices) {
+      const until = dev.excluded ? dev.excluded_until : dev.manual_hold_until;
+      if (!until) continue;
+      const targetMs = Date.parse(until);
+      if (Number.isFinite(targetMs) && serverNowMs >= targetMs + 2000) {
+        expired.push(`${dev.actuator_id}@${until}`);
+      }
+    }
+    return expired.length > 0 ? expired.join(",") : null;
+  }
+
   // Close the duration menu if an external update flipped the row's pause/hold state.
   private _reconcileOpenMenu(): void {
     this._menu.reconcile((pending) => {
       const dev = this._widget.data?.devices?.find((d) => d.actuator_id === pending.id);
       if (!dev) return false;
       const isPausedOrHold = dev.excluded || dev.control_state === "manual_hold";
-      return pending.mode === "extend" ? isPausedOrHold : !isPausedOrHold;
+      if (pending.mode === "extend") {
+        return isPausedOrHold && !(dev.excluded && !dev.excluded_until);
+      }
+      return !isPausedOrHold;
     });
   }
 
@@ -218,22 +266,36 @@ export class KrautControlActuatorsCard extends LitElement {
     }
     if (!this._poll.running) {
       const tick = (): void => {
+        const now = Date.now();
         if (this._hasExpiringTimers()) {
-          this._nowMs = Date.now();
+          this._nowMs = now;
         }
-        if (this._widget.isSubscribed) return;
         const hass = this._widget.hass;
         if (
-          hass &&
-          !this._widget.loading &&
-          Date.now() >= this._widget.retryAfterMs &&
-          (typeof document === "undefined" || !document.hidden)
+          !hass ||
+          this._widget.loading ||
+          now < this._widget.retryAfterMs ||
+          (typeof document !== "undefined" && document.hidden)
         ) {
-          if (hass.connection?.subscribeMessage) {
-            this._widget.sync(false);
-          } else {
+          return;
+        }
+        if (this._widget.isSubscribed) {
+          // Trigger one boundary refresh once a timed pause/hold expires (+2s backend grace).
+          const expKey = this._expiredTimerKey(this._widget.serverNowMs(now));
+          if (
+            expKey &&
+            !(expKey === this._lastExpiryRefreshKey && now - this._lastExpiryRefreshAtMs < 60_000)
+          ) {
+            this._lastExpiryRefreshKey = expKey;
+            this._lastExpiryRefreshAtMs = now;
             void this._widget.refresh();
           }
+          return;
+        }
+        if (hass.connection?.subscribeMessage) {
+          this._widget.sync(false);
+        } else {
+          void this._widget.refresh();
         }
       };
       this._poll.ensure(tick, _PERIODIC_REFRESH_MS, {
@@ -277,6 +339,12 @@ export class KrautControlActuatorsCard extends LitElement {
       this._config.growbox !== prevGrowbox ||
       this._config.entity !== prevEntity ||
       this._config.scope !== prevScope;
+    if (targetChanged) {
+      this._actionError = null;
+      this._menu.close(false);
+      this._lastExpiryRefreshKey = "";
+      this._lastExpiryRefreshAtMs = 0;
+    }
     this._widget.resetForConfig(targetChanged, true);
   }
 
@@ -289,8 +357,10 @@ export class KrautControlActuatorsCard extends LitElement {
   }
 
   getCardSize(): number {
-    const count = this._widget.data?.devices?.length ?? 3;
-    return Math.max(3, Math.min(8, 1 + Math.ceil(count * 0.7)));
+    const devCount = this._widget.data?.devices?.length ?? 2;
+    const sensorCount = this._widget.data?.sensors?.length ?? 0;
+    const effective = devCount + Math.ceil(sensorCount * 0.6);
+    return Math.max(3, Math.min(8, 1 + Math.ceil(effective * 0.7)));
   }
 
   getGridOptions(): Record<string, unknown> {
@@ -334,12 +404,17 @@ export class KrautControlActuatorsCard extends LitElement {
       parts.push(rs?.state ?? "", String(rs?.last_updated ?? ""));
     }
     if (data?.devices && states) {
+      const seenEntityIds = new Set<string>();
       for (const dev of data.devices) {
-        const ds = states[dev.actuator_id];
-        if (ds) {
-          parts.push(
-            `${dev.actuator_id}=${ds.state}:${String(ds.attributes?.percentage ?? ds.attributes?.brightness ?? ds.attributes?.humidity ?? ds.attributes?.current_position ?? "")}:${String(ds.attributes?.hvac_action ?? ds.attributes?.preset_mode ?? "")}:${String(ds.attributes?.temperature ?? "")}`,
-          );
+        const entityId = resolveDeviceEntityId(dev);
+        if (entityId && !seenEntityIds.has(entityId)) {
+          seenEntityIds.add(entityId);
+          const ds = states[entityId];
+          if (ds) {
+            parts.push(
+              `${entityId}=${ds.state}:${String(ds.attributes?.percentage ?? ds.attributes?.brightness ?? ds.attributes?.humidity ?? ds.attributes?.current_position ?? "")}:${String(ds.attributes?.hvac_action ?? ds.attributes?.preset_mode ?? "")}:${String(ds.attributes?.temperature ?? "")}`,
+            );
+          }
         }
         if (dev.extract_entity_id) {
           const es = states[dev.extract_entity_id];
@@ -355,7 +430,7 @@ export class KrautControlActuatorsCard extends LitElement {
       for (const s of data.sensors) {
         const ss = states[s.entity_id];
         if (ss) {
-          parts.push(`${s.entity_id}=${ss.state}`);
+          parts.push(`${s.entity_id}=${quantizeSensorState(ss.state, s.metric)}`);
         }
       }
     }
@@ -403,22 +478,26 @@ export class KrautControlActuatorsCard extends LitElement {
   }
 
   private async _setExclusion(
-    actuatorId: string,
+    dev: ActuatorOverviewDevice,
     excluded: boolean,
     durationMinutes?: number,
     extend = false,
+    opts?: { showExtendedToast?: boolean; restoreFocusRowId?: string },
   ): Promise<void> {
     const hass = this._widget.hass;
     const statusEid = this._widget.data?.status_entity_id || this._config.entity;
-    if (!hass || !statusEid || this._resumingAll || this._busyIds.has(actuatorId)) return;
+    const entityId = resolveDeviceEntityId(dev);
+    if (!hass || !statusEid || !entityId || this._resumingAll || this._busyIds.has(entityId)) {
+      return;
+    }
     // Clone Set so Lit's reference equality check detects the state change.
     const nextBusy = new Set(this._busyIds);
-    nextBusy.add(actuatorId);
+    nextBusy.add(entityId);
     this._busyIds = nextBusy;
     this._actionError = null;
     this._menu.close(false);
     const serviceData: Record<string, unknown> = {
-      actuator_entity_id: actuatorId,
+      actuator_entity_id: entityId,
       excluded,
     };
     if (excluded && typeof durationMinutes === "number") {
@@ -429,7 +508,7 @@ export class KrautControlActuatorsCard extends LitElement {
     }
     try {
       await this._callExclusionService(statusEid, serviceData);
-      if (excluded && extend) {
+      if (excluded && (extend || opts?.showExtendedToast)) {
         showToast(this._lbl("extended_toast"), {
           host: this,
           kind: "success",
@@ -442,8 +521,30 @@ export class KrautControlActuatorsCard extends LitElement {
       this._actionError = extractHaErrorMessage(err);
     } finally {
       const doneBusy = new Set(this._busyIds);
-      doneBusy.delete(actuatorId);
+      doneBusy.delete(entityId);
       this._busyIds = doneBusy;
+      if (opts?.restoreFocusRowId) {
+        const rowId = opts.restoreFocusRowId;
+        void this.updateComplete.then(() => {
+          if (!this.isConnected || this._menu.isOpen || this.shadowRoot?.activeElement) {
+            return;
+          }
+          const escaped = escapeAttrValue(rowId);
+          const resumeBtn = this.shadowRoot?.querySelector<HTMLButtonElement>(
+            `[data-actuator-id="${escaped}"] .ac-resume-btn`,
+          );
+          if (resumeBtn && !resumeBtn.disabled) {
+            resumeBtn.focus();
+            return;
+          }
+          const pauseBtn = this.shadowRoot?.querySelector<HTMLButtonElement>(
+            `[data-actuator-id="${escaped}"] .ac-pause-btn`,
+          );
+          if (pauseBtn && !pauseBtn.disabled) {
+            pauseBtn.focus();
+          }
+        });
+      }
     }
   }
 
@@ -453,45 +554,58 @@ export class KrautControlActuatorsCard extends LitElement {
     const statusEid = this._widget.data?.status_entity_id || this._config.entity;
     const devices = this._widget.data?.devices ?? [];
     if (!hass || !statusEid || this._resumingAll || this._busyIds.size > 0) return;
-    const pausedIds = devices
-      .filter((d) => d.excluded || d.control_state === "manual_hold")
-      .map((d) => d.actuator_id);
-    if (pausedIds.length === 0) return;
+    const seen = new Set<string>();
+    const pausedEntityIds: string[] = [];
+    for (const dev of devices) {
+      if (!dev.excluded && dev.control_state !== "manual_hold") continue;
+      const eid = resolveDeviceEntityId(dev);
+      if (!eid || seen.has(eid)) continue;
+      seen.add(eid);
+      pausedEntityIds.push(eid);
+    }
+    if (pausedEntityIds.length === 0) return;
 
     this._resumingAll = true;
     this._actionError = null;
     this._menu.close(false);
     const nextBusy = new Set(this._busyIds);
-    for (const id of pausedIds) nextBusy.add(id);
+    for (const id of pausedEntityIds) nextBusy.add(id);
     this._busyIds = nextBusy;
 
     let resumed = 0;
+    let firstErr: unknown = null;
     try {
-      for (const actId of pausedIds) {
-        await this._callExclusionService(statusEid, {
-          actuator_entity_id: actId,
-          excluded: false,
-        });
-        resumed += 1;
+      for (const actEntityId of pausedEntityIds) {
+        try {
+          await this._callExclusionService(statusEid, {
+            actuator_entity_id: actEntityId,
+            excluded: false,
+          });
+          resumed += 1;
+        } catch (err) {
+          firstErr ??= err;
+        }
       }
       if (resumed > 0) {
-        showToast(this._lbl("resumed_all_toast", { count: resumed }), {
-          host: this,
-          kind: "success",
-        });
+        showToast(
+          this._lbl(resumed === 1 ? "resumed_all_singular" : "resumed_all_plural", {
+            count: resumed,
+          }),
+          {
+            host: this,
+            kind: "success",
+          },
+        );
       }
-      if (!this._widget.isSubscribed) {
-        await this._widget.refresh();
+      if (firstErr !== null) {
+        this._actionError = extractHaErrorMessage(firstErr);
       }
-    } catch (err) {
-      this._actionError = extractHaErrorMessage(err);
-      // Still refresh on partial failure so already-resumed rows reflect backend state.
       if (resumed > 0 && !this._widget.isSubscribed) {
         await this._widget.refresh();
       }
     } finally {
       const doneBusy = new Set(this._busyIds);
-      for (const id of pausedIds) doneBusy.delete(id);
+      for (const id of pausedEntityIds) doneBusy.delete(id);
       this._busyIds = doneBusy;
       this._resumingAll = false;
     }
@@ -528,6 +642,9 @@ export class KrautControlActuatorsCard extends LitElement {
     if (status.divergenceKind === "held") {
       return this._lbl("status_held_tip", params);
     }
+    if (status.divergenceKind === "advisory") {
+      return this._lbl("status_advisory_tip", params);
+    }
     if (status.divergenceKind === "fault") {
       return this._lbl("status_fault_tip", params);
     }
@@ -540,7 +657,7 @@ export class KrautControlActuatorsCard extends LitElement {
     const isWarn = lim.safety_purge_capped === true;
     const applied = Math.round(lim.applied_pct);
     const target = Math.round(lim.unconstrained_pct);
-    const labelKey = `limit_${lim.kind}` as ActuatorsCardI18nKey;
+    const labelKey = _LIMIT_LABEL_KEYS[lim.kind] ?? "limit_user_max";
     const chipLabel = this._lbl(labelKey, { pct: applied });
     const tipText = this._lbl(isWarn ? "limit_safety_purge_tooltip" : "limit_tooltip", {
       target,
@@ -613,43 +730,52 @@ export class KrautControlActuatorsCard extends LitElement {
   private _renderDurationMenu(
     dev: ActuatorOverviewDevice,
     mode: "pause" | "extend",
-    busy: boolean,
+    disabled: boolean,
+    menuId: string,
   ): TemplateResult {
     const isExtend = mode === "extend";
+    const menuTitle = `${isExtend ? this._lbl("extend_btn") : this._lbl("pause_btn")}: ${dev.name}`;
+    const actionOpts = { showExtendedToast: isExtend, restoreFocusRowId: dev.actuator_id };
     return html`
-      <div class="ac-menu" data-menu-mode="${mode}">
+      <div
+        id=${menuId}
+        class="ac-menu"
+        role="region"
+        aria-label=${menuTitle}
+        data-menu-mode="${mode}"
+      >
         <span class="ac-menu-label">
           ${isExtend ? this._lbl("extend_by_label") : this._lbl("pause_for_label")}
         </span>
         <button
           type="button"
           class="ac-menu-btn"
-          ?disabled=${busy}
-          @click=${() => this._setExclusion(dev.actuator_id, true, 30, isExtend)}
+          ?disabled=${disabled}
+          @click=${() => this._setExclusion(dev, true, 30, isExtend, actionOpts)}
         >
           ${isExtend ? this._lbl("opt_plus_30m") : this._lbl("opt_30m")}
         </button>
         <button
           type="button"
           class="ac-menu-btn"
-          ?disabled=${busy}
-          @click=${() => this._setExclusion(dev.actuator_id, true, 120, isExtend)}
+          ?disabled=${disabled}
+          @click=${() => this._setExclusion(dev, true, 120, isExtend, actionOpts)}
         >
           ${isExtend ? this._lbl("opt_plus_2h") : this._lbl("opt_2h")}
         </button>
         <button
           type="button"
           class="ac-menu-btn"
-          ?disabled=${busy}
-          @click=${() => this._setExclusion(dev.actuator_id, true, 1440, isExtend)}
+          ?disabled=${disabled}
+          @click=${() => this._setExclusion(dev, true, 1440, isExtend, actionOpts)}
         >
           ${isExtend ? this._lbl("opt_plus_24h") : this._lbl("opt_24h")}
         </button>
         <button
           type="button"
           class="ac-menu-btn"
-          ?disabled=${busy}
-          @click=${() => this._setExclusion(dev.actuator_id, true, undefined, false)}
+          ?disabled=${disabled}
+          @click=${() => this._setExclusion(dev, true, undefined, false, actionOpts)}
         >
           ${this._lbl("opt_indefinite")}
         </button>
@@ -677,18 +803,23 @@ export class KrautControlActuatorsCard extends LitElement {
     const isHold = dev.control_state === "manual_hold";
     const isFault = isFaultDevice(dev);
     const isPausedOrHold = isExcluded || isHold;
+    const canExtend = isPausedOrHold && !(isExcluded && !dev.excluded_until);
+    const entityId = resolveDeviceEntityId(dev);
+    const canControl = Boolean(this._widget.data?.status_entity_id || this._config.entity);
 
     const rowClasses = ["ac-row"];
     if (isSubrow) rowClasses.push("is-subrow");
-    if (isExcluded) rowClasses.push("is-excluded");
+    if (isFault) rowClasses.push("is-fault");
+    else if (isExcluded) rowClasses.push("is-excluded");
     else if (isHold) rowClasses.push("is-hold");
-    else if (isFault) rowClasses.push("is-fault");
 
-    const busy = this._busyIds.has(dev.actuator_id) || this._resumingAll;
+    const busy = this._busyIds.has(entityId) || this._resumingAll;
+    const actionDisabled = busy || !canControl;
     const pendingMenu = this._menu.pending;
     const menuOpen = pendingMenu?.id === dev.actuator_id;
     const pauseMenuOpen = menuOpen && pendingMenu?.mode === "pause";
     const extendMenuOpen = menuOpen && pendingMenu?.mode === "extend";
+    const menuId = `ac-menu-${dev.actuator_id.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
 
     const iconStateClass = isFault
       ? "is-fault"
@@ -713,9 +844,15 @@ export class KrautControlActuatorsCard extends LitElement {
     const lessThanMin = this._lbl("less_than_minute");
     let ctrlPill: TemplateResult | typeof nothing = nothing;
     if (isExcluded) {
-      const rem = formatRemainingUntil(dev.excluded_until, serverNow, lang, lessThanMin);
-      const text = rem
-        ? this._lbl("paused_remaining", { duration: rem })
+      const hasValidUntil = Boolean(
+        dev.excluded_until && Number.isFinite(Date.parse(dev.excluded_until)),
+      );
+      const rem = hasValidUntil
+        ? formatRemainingUntil(dev.excluded_until, serverNow, lang, lessThanMin)
+        : null;
+      // Keep timed pauses labeled as expiring (< 1 min) rather than misreporting as indefinite.
+      const text = hasValidUntil
+        ? this._lbl("paused_remaining", { duration: rem ?? lessThanMin })
         : this._lbl("paused_indefinite");
       ctrlPill = html`
         <span class="ac-ctrl-pill">
@@ -724,8 +861,15 @@ export class KrautControlActuatorsCard extends LitElement {
         </span>
       `;
     } else if (isHold) {
-      const rem = formatRemainingUntil(dev.manual_hold_until, serverNow, lang, lessThanMin);
-      const text = rem ? this._lbl("hold_remaining", { duration: rem }) : dev.control_state_label;
+      const hasValidUntil = Boolean(
+        dev.manual_hold_until && Number.isFinite(Date.parse(dev.manual_hold_until)),
+      );
+      const rem = hasValidUntil
+        ? formatRemainingUntil(dev.manual_hold_until, serverNow, lang, lessThanMin)
+        : null;
+      const text = hasValidUntil
+        ? this._lbl("hold_remaining", { duration: rem ?? lessThanMin })
+        : dev.control_state_label;
       ctrlPill = html`
         <span class="ac-ctrl-pill">
           <ha-icon icon="mdi:hand-back-left-outline" aria-hidden="true"></ha-icon>
@@ -756,8 +900,8 @@ export class KrautControlActuatorsCard extends LitElement {
         <button
           type="button"
           class="ac-ident"
-          @click=${() => this._openMoreInfo(dev.actuator_id)}
-          title="${openDetailsLabel} · ${dev.actuator_id}"
+          @click=${() => this._openMoreInfo(entityId)}
+          title="${openDetailsLabel} · ${entityId}"
         >
           ${
             !isSubrow
@@ -795,7 +939,7 @@ export class KrautControlActuatorsCard extends LitElement {
                       data-divergence=${status.divergenceKind}
                     >
                       <span class="ac-val-actual">${status.primary}</span>
-                      <span class="ac-arrow" role="img" aria-label="→">→</span>
+                      <span class="ac-arrow" aria-hidden="true">→</span>
                       <span class="ac-val-target is-${status.divergenceKind}">
                         ${
                           status.divergenceKind === "held"
@@ -804,19 +948,27 @@ export class KrautControlActuatorsCard extends LitElement {
                                 icon="mdi:hand-back-left-outline"
                                 aria-hidden="true"
                               ></ha-icon>`
-                            : status.divergenceKind === "fault"
+                            : status.divergenceKind === "advisory"
                               ? html`<ha-icon
                                   class="ac-target-icon"
-                                  icon="mdi:alert-outline"
+                                  icon="mdi:eye-outline"
                                   aria-hidden="true"
                                 ></ha-icon>`
-                              : nothing
+                              : status.divergenceKind === "fault"
+                                ? html`<ha-icon
+                                    class="ac-target-icon"
+                                    icon="mdi:alert-outline"
+                                    aria-hidden="true"
+                                  ></ha-icon>`
+                                : nothing
                         }
                         <span class="ac-target-prefix">
                           ${
                             status.divergenceKind === "held"
                               ? this._lbl("status_held_prefix")
-                              : this._lbl("status_target_prefix")
+                              : status.divergenceKind === "advisory"
+                                ? this._lbl("status_advisory_prefix")
+                                : this._lbl("status_target_prefix")
                           }
                         </span>
                         <span>${status.target}</span>
@@ -859,24 +1011,31 @@ export class KrautControlActuatorsCard extends LitElement {
           ${
             isPausedOrHold
               ? html`
-                <button
-                  type="button"
-                  class="kc-icon-btn ac-icon-btn ac-extend-btn"
-                  ?disabled=${busy}
-                  aria-label="${extendLabel}"
-                  title="${extendLabel}"
-                  aria-expanded=${extendMenuOpen ? "true" : "false"}
-                  @click=${() => this._toggleMenu(dev.actuator_id, "extend")}
-                >
-                  <ha-icon icon="mdi:plus" aria-hidden="true"></ha-icon>
-                </button>
+                ${
+                  canExtend
+                    ? html`
+                      <button
+                        type="button"
+                        class="kc-icon-btn ac-icon-btn ac-extend-btn"
+                        ?disabled=${actionDisabled}
+                        aria-label="${extendLabel}: ${dev.name}"
+                        title="${extendLabel}"
+                        aria-expanded=${extendMenuOpen ? "true" : "false"}
+                        aria-controls=${extendMenuOpen ? menuId : nothing}
+                        @click=${() => this._toggleMenu(dev.actuator_id, "extend")}
+                      >
+                        <ha-icon icon="mdi:plus" aria-hidden="true"></ha-icon>
+                      </button>
+                    `
+                    : nothing
+                }
                 <button
                   type="button"
                   class="kc-icon-btn ac-icon-btn is-resume ac-resume-btn"
-                  ?disabled=${busy}
-                  aria-label="${resumeLabel}"
+                  ?disabled=${actionDisabled}
+                  aria-label="${resumeLabel}: ${dev.name}"
                   title="${resumeLabel}"
-                  @click=${() => this._setExclusion(dev.actuator_id, false)}
+                  @click=${() => this._setExclusion(dev, false)}
                 >
                   <ha-icon icon="mdi:play" aria-hidden="true"></ha-icon>
                 </button>
@@ -885,10 +1044,11 @@ export class KrautControlActuatorsCard extends LitElement {
                 <button
                   type="button"
                   class="kc-icon-btn ac-icon-btn ac-pause-btn"
-                  ?disabled=${busy}
-                  aria-label="${pauseLabel}"
+                  ?disabled=${actionDisabled}
+                  aria-label="${pauseLabel}: ${dev.name}"
                   title="${pauseLabel}"
                   aria-expanded=${pauseMenuOpen ? "true" : "false"}
+                  aria-controls=${pauseMenuOpen ? menuId : nothing}
                   @click=${() => this._toggleMenu(dev.actuator_id, "pause")}
                 >
                   <ha-icon icon="mdi:pause" aria-hidden="true"></ha-icon>
@@ -897,7 +1057,11 @@ export class KrautControlActuatorsCard extends LitElement {
           }
         </div>
 
-        ${menuOpen && pendingMenu ? this._renderDurationMenu(dev, pendingMenu.mode, busy) : nothing}
+        ${
+          menuOpen && pendingMenu
+            ? this._renderDurationMenu(dev, pendingMenu.mode, actionDisabled, menuId)
+            : nothing
+        }
       </div>
     `;
   }
@@ -973,6 +1137,7 @@ export class KrautControlActuatorsCard extends LitElement {
   }
 
   private _renderSensorsSection(sensors: readonly ActuatorOverviewSensor[]): TemplateResult {
+    const openDetailsLabel = this._lbl("open_details");
     return html`
       <div class="ac-scope-section ac-sensors-section" data-scope="sensors">
         <div class="ac-scope-heading">${this._lbl("sensors_heading")}</div>
@@ -980,12 +1145,8 @@ export class KrautControlActuatorsCard extends LitElement {
           ${sensors.map((sensor) => {
             const icon = sensor.metric === "temp" ? "mdi:thermometer" : "mdi:water-percent";
             const accent = sensor.metric === "temp" ? "#f59e0b" : "#3b82f6";
-            const stateCls =
-              sensor.is_unavailable || sensor.is_stale
-                ? "is-fault"
-                : !sensor.is_control
-                  ? "is-off"
-                  : "";
+            const isSensorFault = Boolean(sensor.is_unavailable || sensor.is_stale);
+            const stateCls = isSensorFault ? "is-fault" : !sensor.is_control ? "is-off" : "";
             return html`
               <div
                 class="ac-sensor-row ${sensor.is_control ? "" : "is-monitor"}"
@@ -994,21 +1155,23 @@ export class KrautControlActuatorsCard extends LitElement {
                 style="--ac-icon-color:${accent};"
               >
                 <div class="ac-sensor-ident">
-                  <span class="ac-icon-wrap ${stateCls}" aria-hidden="true">
-                    <ha-icon class="ac-icon ${stateCls}" icon=${icon} aria-hidden="true"></ha-icon>
-                  </span>
                   <button
                     type="button"
                     class="ac-name-btn"
-                    title=${this._lbl("open_details")}
+                    title="${openDetailsLabel} · ${sensor.entity_id}"
                     @click=${() => this._openMoreInfo(sensor.entity_id)}
                   >
-                    <span class="ac-name">${sensor.name}</span>
-                    <ha-icon
-                      class="kc-drill-icon ac-drill-icon"
-                      icon="mdi:open-in-new"
-                      aria-hidden="true"
-                    ></ha-icon>
+                    <span class="ac-icon-wrap ${stateCls}" aria-hidden="true">
+                      <ha-icon class="ac-icon ${stateCls}" icon=${icon} aria-hidden="true"></ha-icon>
+                    </span>
+                    <span class="ac-name-line">
+                      <span class="ac-name">${sensor.name}</span>
+                      <ha-icon
+                        class="kc-drill-icon ac-drill-icon"
+                        icon="mdi:open-in-new"
+                        aria-hidden="true"
+                      ></ha-icon>
+                    </span>
                   </button>
                 </div>
                 <div class="ac-sensor-meta">
@@ -1020,8 +1183,13 @@ export class KrautControlActuatorsCard extends LitElement {
                       ? html`<span class="ac-sensor-ui-note">${this._lbl("sensor_monitor_only_note")}</span>`
                       : nothing
                   }
-                  <span class="ac-sensor-val ${sensor.is_unavailable || sensor.is_stale ? "is-fault" : ""}">
-                    ${sensor.value_label}
+                  <span class="ac-sensor-val ${isSensorFault ? "is-fault" : ""}">
+                    ${
+                      isSensorFault
+                        ? html`<ha-icon icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>`
+                        : nothing
+                    }
+                    <span>${sensor.value_label}</span>
                   </span>
                 </div>
               </div>
@@ -1075,7 +1243,10 @@ export class KrautControlActuatorsCard extends LitElement {
     const holdCount = d.manual_hold_count ?? 0;
     const pausedOrHeldCount = excludedCount + holdCount;
     const faultCount = devices.filter(isFaultDevice).length;
-    const showTier1 = faultCount > 0 || pausedOrHeldCount > 0;
+    const isAdvisorMode = d.operating_mode === "advisor";
+    const isStandbyMode = d.operating_mode === "standby";
+    const showTier1 = faultCount > 0 || pausedOrHeldCount > 0 || isAdvisorMode || isStandbyMode;
+    const canControl = Boolean(d.status_entity_id || this._config.entity);
     const sections = groupActuatorDevices(devices);
 
     return html`
@@ -1148,11 +1319,34 @@ export class KrautControlActuatorsCard extends LitElement {
                           : nothing
                       }
                       ${
+                        isAdvisorMode || isStandbyMode
+                          ? html`
+                            <span
+                              class="kc-chip ac-status-chip is-mode"
+                              data-operating-mode=${d.operating_mode ?? ""}
+                            >
+                              <ha-icon
+                                icon=${isAdvisorMode ? "mdi:eye-outline" : "mdi:power-standby"}
+                                aria-hidden="true"
+                              ></ha-icon>
+                              <span>
+                                ${this._lbl(isAdvisorMode ? "mode_advisor" : "mode_standby")}
+                              </span>
+                            </span>
+                          `
+                          : nothing
+                      }
+                      ${
                         holdCount > 0
                           ? html`
                             <span class="kc-chip ac-status-chip is-amber">
                               <ha-icon icon="mdi:hand-back-left-outline" aria-hidden="true"></ha-icon>
-                              <span>${this._lbl("summary_holds", { count: holdCount })}</span>
+                              <span>
+                                ${this._lbl(
+                                  holdCount === 1 ? "summary_hold_singular" : "summary_hold_plural",
+                                  { count: holdCount },
+                                )}
+                              </span>
                             </span>
                           `
                           : nothing
@@ -1164,7 +1358,7 @@ export class KrautControlActuatorsCard extends LitElement {
                           <button
                             type="button"
                             class="kc-btn-secondary ac-resume-all-btn"
-                            ?disabled=${this._resumingAll || this._busyIds.size > 0}
+                            ?disabled=${this._resumingAll || this._busyIds.size > 0 || !canControl}
                             @click=${() => this._resumeAllInScope()}
                           >
                             <ha-icon icon="mdi:play" aria-hidden="true"></ha-icon>

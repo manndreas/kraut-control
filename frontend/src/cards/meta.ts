@@ -331,7 +331,24 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
       type: "custom:kraut-control-actuators-card",
       show_header: true,
     }),
-    configForm: () => buildStandardConfigForm(),
+    configForm: () =>
+      buildStandardConfigForm({
+        beforeEntity: [
+          {
+            name: "scope",
+            selector: {
+              select: {
+                mode: "dropdown",
+                options: [
+                  { value: "all", label: isDocumentGerman() ? "Alle" : "All" },
+                  { value: "tent", label: "Growbox" },
+                  { value: "lung_room", label: "Lung Room" },
+                ],
+              },
+            },
+          },
+        ],
+      }),
     cardSize: 3,
     gridOptions: { columns: "full", rows: "auto" },
   },

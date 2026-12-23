@@ -3,8 +3,11 @@ import {
   formatDeviceStatusDisplay,
   formatRemainingUntil,
   groupActuatorDevices,
+  quantizeSensorState,
+  resolveDeviceEntityId,
   roleAccentColor,
   shouldShowPriorityBadge,
+  stripActuatorRolePrefix,
 } from "../src/cards/actuators/helpers.ts";
 import type { ActuatorOverviewDevice } from "../src/types.ts";
 
@@ -314,5 +317,106 @@ describe("actuators/helpers", () => {
     ).toBe(true);
     // Null priority never renders a badge
     expect(shouldShowPriorityBadge(makeDevice({ priority: null }))).toBe(false);
+    // Backend idle/calm reasons (pulse_complete, target_vwc_reached, shading_open, :detail suffixes)
+    for (const reason of [
+      "pulse_complete",
+      "target_vwc_reached",
+      "shading_open",
+      "advisor_observing",
+      "idle:band_ok",
+      "standby:night",
+    ]) {
+      expect(
+        shouldShowPriorityBadge(
+          makeDevice({
+            actual_is_on: false,
+            target_turn_on: false,
+            priority: "P1",
+            reason_key: reason,
+            control_state: "active",
+          }),
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it("strips role prefixes, resolves entity IDs, quantizes sensor states, and handles advisory/multi-zone states", () => {
+    expect(stripActuatorRolePrefix("cooler:climate.tent_ac")).toBe("climate.tent_ac");
+    expect(stripActuatorRolePrefix("fan.exhaust_1")).toBe("fan.exhaust_1");
+    expect(stripActuatorRolePrefix("invalid:nodot")).toBe("invalid:nodot");
+
+    expect(
+      resolveDeviceEntityId(
+        makeDevice({ actuator_id: "cooler:climate.tent_ac", entity_id: undefined }),
+      ),
+    ).toBe("climate.tent_ac");
+    expect(
+      resolveDeviceEntityId(
+        makeDevice({ actuator_id: "cooler:climate.tent_ac", entity_id: "climate.tent_ac" }),
+      ),
+    ).toBe("climate.tent_ac");
+
+    expect(quantizeSensorState("24.14", "temp")).toBe("24.1");
+    expect(quantizeSensorState("24.16", "temp")).toBe("24.2");
+    expect(quantizeSensorState("54.4", "rh")).toBe("54");
+    expect(quantizeSensorState("54.6", "rh")).toBe("55");
+    expect(quantizeSensorState("unavailable", "temp")).toBe("unavailable");
+    expect(quantizeSensorState(undefined, "rh")).toBe("");
+
+    // Advisor and standby divergence renders as advisory rather than active ramping
+    expect(
+      formatDeviceStatusDisplay(
+        makeDevice({
+          actual_label: "20%",
+          target_label: "60%",
+          is_converged: false,
+          control_state: "advisor",
+        }),
+      ),
+    ).toMatchObject({ diverging: true, divergenceKind: "advisory" });
+    expect(
+      formatDeviceStatusDisplay(
+        makeDevice({
+          actual_label: "On",
+          target_label: "Off",
+          is_converged: false,
+          control_state: "standby",
+        }),
+      ),
+    ).toMatchObject({ diverging: true, divergenceKind: "advisory" });
+    expect(
+      formatDeviceStatusDisplay(
+        makeDevice({
+          is_unavailable: false,
+          control_state: "unavailable",
+          actual_label: "Unavailable",
+          target_label: "On",
+        }),
+      ),
+    ).toMatchObject({ diverging: false, divergenceKind: "none" });
+
+    // Distinct irrigation zones keep their own headings instead of collapsing under Zone 1
+    const multiIrr = groupActuatorDevices([
+      makeDevice({
+        actuator_id: "switch.pump_1",
+        scope: "irrigation",
+        scope_label: "Mother Zone",
+        role: "irrigation_valve",
+        role_label: "Irrigation",
+      }),
+      makeDevice({
+        actuator_id: "switch.pump_2",
+        scope: "irrigation",
+        scope_label: "Seedling Zone",
+        role: "irrigation_valve",
+        role_label: "Irrigation",
+      }),
+    ]);
+    expect(multiIrr).toHaveLength(2);
+    expect(multiIrr[0].showHeading).toBe(true);
+    expect(multiIrr[0].scope).toBe("irrigation");
+    expect(multiIrr[0].scopeLabel).toBe("Mother Zone");
+    expect(multiIrr[1].scope).toBe("irrigation");
+    expect(multiIrr[1].scopeLabel).toBe("Seedling Zone");
   });
 });

@@ -889,8 +889,31 @@ async def test_capability_honest_actuator_formatting(
         )
         == "Closed (80%)"
     )
-    assert _format_composite_vent_target(20.0, 20.0, labels_de) == "20%"
-    assert _format_composite_vent_target(20.0, 30.0, labels_de) == "Zu 20 % · Ab 30 %"
+    assert _format_composite_vent_target(20.0, 20.0, labels_en, lang="en") == "20%"
+    assert _format_composite_vent_target(20.0, 20.0, labels_de, lang="de") == "20 %"
+    assert _format_composite_vent_target(20.0, 30.0, labels_de, lang="de") == "Zu 20 % · Ab 30 %"
+    assert (
+        _format_actual_state(
+            hass,
+            clim_native,
+            is_on=True,
+            level_pct=22.5,
+            is_unavailable=False,
+            labels=labels_de,
+            lang="de",
+        )
+        == "22,5 °C"
+    )
+    assert (
+        _format_target_state(
+            ActuatorCommand("cover.pos", ActuatorRole.SHADING_COVER, True, level_pct=80.0),
+            role=ActuatorRole.SHADING_COVER,
+            labels=labels_de,
+            lang="de",
+            capability="variable",
+        )
+        == "Geschlossen (80 %)"
+    )
 
     hass.states.async_set("light.onoff_tent", "on", {"supported_color_modes": ["onoff"]})
     light_bin = LightActuatorAdapter(
@@ -950,7 +973,7 @@ async def test_composite_kwl_ventilation_row_and_channel_helpers(hass: HomeAssis
     assert row_kwl["extract_entity_id"] == "fan.kwl_extract"
     assert row_kwl["name"] == "Raumlüftung (Zu-/Abluft)"
     assert row_kwl["actual_label"] == "Zu 20 % · Ab 20 %"
-    assert row_kwl["target_label"] == "20%"
+    assert row_kwl["target_label"] == "20 %"
     assert row_kwl["is_converged"] is True
 
     hass.states.async_set(
@@ -1343,3 +1366,49 @@ async def test_capacity_states_in_actuators_widget_status_and_binary_sensor(
     light_dev = next(d for d in act_res["devices"] if d["role"] == "grow_light")
     assert exh_dev["capacity_state"] == "at_capacity"
     assert light_dev["capacity_state"] == "idle_overshoot"
+
+
+async def test_dual_role_actuator_entity_id_dedup_and_locale_sensor_rh(
+    hass: HomeAssistant,
+) -> None:
+    """Dual-role bindings emit stripped entity_id, deduplicate override counts, and localize sensor %."""
+    from ._helpers import make_growbox_entry
+
+    hass.states.async_set("sensor.dr_t", "24.0", {"unit_of_measurement": "°C"})
+    hass.states.async_set("sensor.dr_rh", "46.0", {"unit_of_measurement": "%"})
+    hass.states.async_set(
+        "climate.dual_split",
+        "heat",
+        {"hvac_modes": ["off", "heat", "cool"], "temperature": 23.0},
+    )
+    entry = make_growbox_entry(
+        name="Dual Role Tent",
+        temp_sensors=("sensor.dr_t",),
+        humidity_sensors=("sensor.dr_rh",),
+        heater="climate.dual_split",
+        cooler="climate.dual_split",
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    assert "climate.dual_split" in coord.adapters
+    assert "cooler:climate.dual_split" in coord.adapters
+
+    await coord.async_set_actuator_exclusion("climate.dual_split", excluded=True)
+
+    ov_en = build_actuator_overview_response(hass, growbox="Dual Role Tent", language="en")
+    by_id = {d["actuator_id"]: d for d in ov_en["devices"]}
+    assert by_id["climate.dual_split"]["entity_id"] == "climate.dual_split"
+    assert by_id["cooler:climate.dual_split"]["entity_id"] == "climate.dual_split"
+    assert by_id["climate.dual_split"]["excluded"] is True
+    assert by_id["cooler:climate.dual_split"]["excluded"] is True
+    assert ov_en["excluded_count"] == 1
+
+    rh_en = next(s for s in ov_en.get("sensors", []) if s["entity_id"] == "sensor.dr_rh")
+    assert rh_en["value_label"] == "46%"
+
+    ov_de = build_actuator_overview_response(hass, growbox="Dual Role Tent", language="de")
+    rh_de = next(s for s in ov_de.get("sensors", []) if s["entity_id"] == "sensor.dr_rh")
+    assert rh_de["value_label"] == "46 %"

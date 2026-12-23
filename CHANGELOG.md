@@ -140,6 +140,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   intervals and gradual lights-on shifts, and hardened unavailable-sensor
   handling, daily runtime caps, overnight dry-run (`ΔVWC`) tracking, and
   empty-tank wattage detection.
+- **Regulated Devices Card (`actuators-card`):** Fixed dual-role `role:entity_id`
+  service calls, `more-info` drill-downs, and override counts; hid **Extend
+  pause** on already-indefinite pauses; kept expiring timers from flashing as
+  manual/indefinite and added boundary refreshes; preserved distinct section
+  headings across multiple irrigation zones; surfaced `Advisor` / `Standby` mode
+  and advisory divergence clearly; eliminated desktop column drift and
+  `680–733 px` grid overflow; fixed `no-header` top/bottom padding, sensor row
+  alignment, clickable icons, WCAG AA fault contrast, `prefers-reduced-motion`,
+  fallback power-throttle error loops, `scope` config-form selection, ARIA
+  labels/focus return, and EN/DE unit & plural formatting.
 - **Dashboard Cards, Timers & Mobile Polish:** Preserved card content during
   brief refresh errors, fixed clock-skew countdown drift and stale `"1 min"`
   timers (syncing on browser tab resume), made Curing jar gauges

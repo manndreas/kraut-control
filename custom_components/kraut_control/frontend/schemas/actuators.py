@@ -95,6 +95,7 @@ class ActuatorOverviewDevice(TypedDict):
     """Single regulated actuator row in ``ActuatorOverviewPayload``."""
 
     actuator_id: str
+    entity_id: NotRequired[str]
     name: str
     scope: ActuatorScope
     scope_label: str

@@ -211,6 +211,43 @@ test("kraut-control-actuators-card desktop 820px grid, 412px narrow, and 360px m
         manual_hold_until: null,
         power_w: null,
       },
+      {
+        actuator_id: "switch.humidifier",
+        name: "Luftbefeuchter",
+        scope: "tent",
+        scope_label: "Growbox",
+        role: "humidifier",
+        role_label: "Luftbefeuchter",
+        icon: "mdi:air-humidifier",
+        actual_is_on: false,
+        actual_label: "Aus",
+        is_unavailable: false,
+        has_command: true,
+        is_converged: true,
+        target_turn_on: false,
+        target_label: "Aus",
+        priority: "P3",
+        reason_key: "idle",
+        reason_label: "Zielband erreicht",
+        control_state: "active",
+        control_state_label: "Autopilot",
+        excluded: false,
+        excluded_until: null,
+        manual_hold_until: null,
+        power_w: null,
+      },
+    ],
+    sensors: [
+      {
+        entity_id: "sensor.browser_temp",
+        name: "Zelt Temperatur",
+        metric: "temp",
+        placement: "canopy",
+        placement_label: "Blätterdach",
+        is_control: true,
+        value_label: "24,2 °C",
+        is_unavailable: false,
+      },
     ],
   };
 
@@ -231,6 +268,27 @@ test("kraut-control-actuators-card desktop 820px grid, 412px narrow, and 360px m
     expect(getComputedStyle(head).display).toBe("grid");
     assertZeroOverflow(haCard!);
 
+    // Desktop column alignment: rows with & without priority badges share identical column edges,
+    // and sensor icons align with actuator icons at the exact same left edge.
+    const rowWithPrio = card.shadowRoot!.querySelector<HTMLElement>(
+      '[data-actuator-id="fan.exhaust"] .ac-reason-cell',
+    )!;
+    const rowWithoutPrio = card.shadowRoot!.querySelector<HTMLElement>(
+      '[data-actuator-id="switch.humidifier"] .ac-reason-cell',
+    )!;
+    expect(
+      Math.abs(
+        rowWithPrio.getBoundingClientRect().left - rowWithoutPrio.getBoundingClientRect().left,
+      ),
+    ).toBeLessThanOrEqual(1);
+    const actIcon = card.shadowRoot!.querySelector<HTMLElement>(
+      '[data-actuator-id="fan.exhaust"] .ac-icon-wrap',
+    )!;
+    const sensorIcon = card.shadowRoot!.querySelector<HTMLElement>(".ac-sensor-row .ac-icon-wrap")!;
+    expect(
+      Math.abs(actIcon.getBoundingClientRect().left - sensorIcon.getBoundingClientRect().left),
+    ).toBeLessThanOrEqual(1);
+
     // Tier 1 shows both fault & paused chips + >= 32px Resume all button
     const faultChip = card.shadowRoot?.querySelector<HTMLElement>(".ac-status-chip.is-fault");
     const resumeAllBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(".ac-resume-all-btn");
@@ -244,6 +302,13 @@ test("kraut-control-actuators-card desktop 820px grid, 412px narrow, and 360px m
     const menuBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(".ac-menu-btn");
     expect(menuBtn).not.toBeNull();
     expect(menuBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(32);
+
+    // Breakpoint boundary widths (including 712px card = 680px container & 760px column_span: 2)
+    for (const w of ["760px", "712px", "680px"]) {
+      wrapper.style.width = w;
+      await nextFrame(card);
+      assertZeroOverflow(haCard!);
+    }
 
     // Lung-Room 412px narrow layout & 360px mobile baseline
     for (const w of ["412px", "360px"]) {

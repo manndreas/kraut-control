@@ -401,6 +401,7 @@ export interface ActuatorLimitInfo {
 
 export interface ActuatorOverviewDevice {
   actuator_id: string;
+  entity_id?: string;
   name: string;
   scope: ActuatorScope;
   scope_label: string;

@@ -177,9 +177,13 @@ test("Lit Actuators card renders devices, opens more-info, and calls exclusion s
   const pauseBtn = root.querySelector<HTMLButtonElement>(
     '[data-actuator-id="number.exhaust"] .ac-pause-btn',
   )!;
-  assert.equal(pauseBtn.getAttribute("aria-label"), "Pause");
+  assert.equal(pauseBtn.getAttribute("aria-label"), "Pause: Exhaust Level");
   pauseBtn.click();
   await settle(el);
+  const menu = root.querySelector<HTMLElement>(".ac-menu")!;
+  assert.equal(menu.getAttribute("role"), "region");
+  assert.equal(menu.getAttribute("aria-label"), "Pause: Exhaust Level");
+  assert.equal(pauseBtn.getAttribute("aria-controls"), menu.id);
   const menuButtons = Array.from(root.querySelectorAll<HTMLButtonElement>(".ac-menu-btn"));
   const btn2h = menuButtons.find((b) => b.textContent?.trim() === "2 h")!;
   btn2h.click();
@@ -196,10 +200,12 @@ test("Lit Actuators card renders devices, opens more-info, and calls exclusion s
     entity_id: "sensor.main_tent_controller_status",
   });
 
+  // Indefinitely paused device hides Extend (+) and exposes device-specific Resume label
+  assert.equal(root.querySelector('[data-actuator-id="switch.clip_fan"] .ac-extend-btn'), null);
   const resumeBtn = root.querySelector<HTMLButtonElement>(
     '[data-actuator-id="switch.clip_fan"] .ac-resume-btn',
   )!;
-  assert.equal(resumeBtn.getAttribute("aria-label"), "Resume");
+  assert.equal(resumeBtn.getAttribute("aria-label"), "Resume: Clip Fan 2");
   resumeBtn.click();
   await settle(el);
   assert.equal(serviceCalls.length, 2);
@@ -841,7 +847,7 @@ test("Lit Actuators card handles push subscriptions, forced refresh, and push er
     await settle(el);
     assert.ok(el.shadowRoot!.textContent!.includes("Waiting for KrautControl"));
     assert.equal(el.hass, null);
-    assert.equal(el.getCardSize(), 4);
+    assert.equal(el.getCardSize(), 3);
     assert.deepEqual(el.getGridOptions(), { columns: "full", rows: "auto" });
 
     el.setConfig({
@@ -1460,7 +1466,7 @@ test("Lit Actuators card awaits push refresh, reconciles/escapes menu, locks res
     control_state: (excluded ? "excluded" : "active") as "excluded" | "active",
     control_state_label: excluded ? "Paused" : "Autopilot",
     excluded,
-    excluded_until: null,
+    excluded_until: excluded ? "2026-12-31T14:00:00Z" : null,
     manual_hold_until: null,
     power_w: 15,
   });
@@ -2036,6 +2042,404 @@ test("Lit Actuators card applies serverNowMs clock skew, localizes DE watts, and
     await vi.advanceTimersByTimeAsync(10);
     await el.updateComplete;
     assert.equal(root.querySelector(".ac-refresh-error"), null);
+  } finally {
+    el.remove();
+    vi.useRealTimers();
+  }
+});
+
+test("Lit Actuators card handles dual-role entity IDs, expired timers, advisor/standby modes, missing status entity, and unknown limits", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.parse("2026-06-15T12:00:00Z"));
+  const serviceCalls: Array<Record<string, unknown>> = [];
+  const moreInfoIds: string[] = [];
+  let wsCalls = 0;
+  let pushCb: ((payload: unknown) => void) | null = null;
+
+  const onMoreInfo = (ev: Event): void => {
+    moreInfoIds.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
+  };
+  window.addEventListener("hass-more-info", onMoreInfo);
+
+  // Config form exposes scope selector
+  const form = KrautControlActuatorsCard.getConfigForm() as {
+    schema: Array<{ name: string }>;
+  };
+  assert.ok(form.schema.some((f) => f.name === "scope"));
+
+  const dualPayload: ActuatorOverviewPayload = {
+    found: true,
+    language: "en",
+    growbox: "Dual Tent",
+    operating_mode: "advisor",
+    status_entity_id: "sensor.dual_status",
+    server_now_utc: "2026-06-15T12:00:00Z",
+    excluded_count: 1,
+    manual_hold_count: 2,
+    devices: [
+      {
+        actuator_id: "climate.tent_ac",
+        entity_id: "climate.tent_ac",
+        name: "Tent Split (Heat)",
+        scope: "tent",
+        scope_label: "Growbox",
+        role: "heater",
+        role_label: "Heater",
+        icon: "mdi:radiator",
+        actual_is_on: true,
+        actual_label: "21 °C",
+        is_unavailable: false,
+        has_command: true,
+        is_converged: false,
+        target_turn_on: true,
+        target_label: "24 °C",
+        priority: "P3",
+        reason_key: "heat_demand",
+        reason_label: "Heating demand",
+        control_state: "excluded",
+        control_state_label: "Paused",
+        excluded: true,
+        // Timed pause that is about to expire at 12:00:10Z
+        excluded_until: "2026-06-15T12:00:10Z",
+        manual_hold_until: null,
+        power_w: 450,
+      },
+      {
+        actuator_id: "cooler:climate.tent_ac",
+        entity_id: "climate.tent_ac",
+        name: "Tent Split (Cool)",
+        scope: "tent",
+        scope_label: "Growbox",
+        role: "cooler",
+        role_label: "Cooler",
+        icon: "mdi:snowflake",
+        actual_is_on: false,
+        actual_label: "Off",
+        is_unavailable: false,
+        has_command: true,
+        is_converged: false,
+        target_turn_on: true,
+        target_label: "22 °C",
+        priority: "P3",
+        reason_key: "cool_demand",
+        reason_label: "Cooling demand",
+        control_state: "excluded",
+        control_state_label: "Paused",
+        excluded: true,
+        excluded_until: "2026-06-15T12:00:10Z",
+        manual_hold_until: null,
+        power_w: null,
+      },
+      {
+        actuator_id: "fan.adv",
+        entity_id: "fan.adv",
+        name: "Advisor Fan",
+        scope: "tent",
+        scope_label: "Growbox",
+        role: "exhaust_fan",
+        role_label: "Exhaust fan",
+        icon: "mdi:fan",
+        actual_is_on: true,
+        actual_label: "20%",
+        is_unavailable: false,
+        has_command: true,
+        is_converged: false,
+        target_turn_on: true,
+        target_label: "65%",
+        priority: "P2",
+        reason_key: "vpd_high",
+        reason_label: "High VPD",
+        control_state: "advisor",
+        control_state_label: "Advisor",
+        excluded: false,
+        excluded_until: null,
+        manual_hold_until: null,
+        power_w: 12,
+        limit: {
+          kind: "future_unknown_kind" as never,
+          unconstrained_pct: 80,
+          applied_pct: 65,
+          safety_purge_capped: false,
+          setting_entity_id: null,
+        },
+      },
+      {
+        actuator_id: "switch.fault_and_paused",
+        entity_id: "switch.fault_and_paused",
+        name: "Offline Paused Plug",
+        scope: "tent",
+        scope_label: "Growbox",
+        role: "humidifier",
+        role_label: "Humidifier",
+        icon: "mdi:air-humidifier",
+        actual_is_on: false,
+        actual_label: "Unavailable",
+        is_unavailable: true,
+        has_command: false,
+        is_converged: true,
+        target_turn_on: null,
+        target_label: "—",
+        priority: "P1",
+        reason_key: "actuator_unavailable",
+        reason_label: "Unavailable",
+        control_state: "excluded",
+        control_state_label: "Paused",
+        excluded: true,
+        excluded_until: null,
+        manual_hold_until: null,
+        power_w: null,
+      },
+    ],
+    sensors: [
+      {
+        entity_id: "sensor.t1",
+        name: "Canopy Temp",
+        metric: "temp",
+        placement: "canopy",
+        placement_label: "Canopy",
+        is_control: true,
+        value_label: "24.2 °C",
+        is_unavailable: false,
+        is_stale: false,
+      },
+      {
+        entity_id: "sensor.h1",
+        name: "Canopy RH",
+        metric: "rh",
+        placement: "canopy",
+        placement_label: "Canopy",
+        is_control: true,
+        value_label: "55%",
+        is_unavailable: false,
+        is_stale: false,
+      },
+    ],
+  };
+
+  const el = document.createElement("kraut-control-actuators-card") as InstanceType<
+    typeof KrautControlActuatorsCard
+  >;
+  document.body.appendChild(el);
+  try {
+    el.setConfig({ growbox: "Dual Tent", language: "en" });
+    el.hass = {
+      language: "en",
+      states: {},
+      connection: {
+        subscribeMessage: async (cb) => {
+          pushCb = cb as (payload: unknown) => void;
+          pushCb(dualPayload);
+          return () => {};
+        },
+      },
+      callWS: async <T>() => {
+        wsCalls += 1;
+        return dualPayload as unknown as T;
+      },
+      callService: async (_d, _s, data) => {
+        serviceCalls.push(data ?? {});
+      },
+    };
+    await vi.advanceTimersByTimeAsync(10);
+    await el.updateComplete;
+
+    const root = el.shadowRoot!;
+    // Advisor mode chip & plural EN manual holds & advisory divergence pill
+    assert.ok(root.querySelector('.ac-status-chip.is-mode[data-operating-mode="advisor"]'));
+    assert.ok(root.textContent?.includes("Advisor mode · recommendations only"));
+    assert.ok(root.textContent?.includes("2 manual holds"));
+    const advPair = root.querySelector<HTMLElement>('[data-actuator-id="fan.adv"] .ac-status-pair');
+    assert.equal(advPair?.dataset.divergence, "advisory");
+    assert.equal(advPair?.querySelector(".ac-arrow")?.getAttribute("aria-hidden"), "true");
+    assert.equal(advPair?.querySelector(".ac-arrow")?.getAttribute("role"), null);
+    // Unknown limit.kind falls back cleanly without crashing render
+    assert.ok(root.querySelector('[data-actuator-id="fan.adv"] .ac-limit-chip'));
+    // Fault takes precedence over excluded on row tint
+    const faultPausedRow = root.querySelector('[data-actuator-id="switch.fault_and_paused"]')!;
+    assert.ok(faultPausedRow.classList.contains("is-fault"));
+    assert.equal(faultPausedRow.classList.contains("is-excluded"), false);
+    // getCardSize accounts for sensors too
+    assert.ok(el.getCardSize() >= 5);
+
+    // Dual-role row opens stripped entity_id in more-info
+    root
+      .querySelector<HTMLButtonElement>('[data-actuator-id="cooler:climate.tent_ac"] .ac-ident')!
+      .click();
+    assert.equal(moreInfoIds.at(-1), "climate.tent_ac");
+
+    // Clicking Resume on role-prefixed row sends stripped entity_id to service
+    root
+      .querySelector<HTMLButtonElement>(
+        '[data-actuator-id="cooler:climate.tent_ac"] .ac-resume-btn',
+      )!
+      .click();
+    await vi.advanceTimersByTimeAsync(10);
+    assert.equal(serviceCalls.length, 1);
+    assert.equal(serviceCalls[0].actuator_entity_id, "climate.tent_ac");
+
+    // Resume all deduplicates climate.tent_ac + cooler:climate.tent_ac into one call
+    serviceCalls.length = 0;
+    root.querySelector<HTMLButtonElement>(".ac-resume-all-btn")!.click();
+    await vi.advanceTimersByTimeAsync(10);
+    assert.deepEqual(
+      serviceCalls.map((c) => c.actuator_entity_id),
+      ["climate.tent_ac", "switch.fault_and_paused"],
+    );
+
+    // Advance 30s past excluded_until (12:00:10Z): stays "Paused · < 1 min" (never "Paused · Manual")
+    // and triggers a single subscribed boundary refresh
+    const wsBeforeExpiry = wsCalls;
+    await vi.advanceTimersByTimeAsync(30_000);
+    await el.updateComplete;
+    const coolPillText =
+      root.querySelector('[data-actuator-id="cooler:climate.tent_ac"] .ac-ctrl-pill')
+        ?.textContent || "";
+    assert.ok(coolPillText.includes("< 1 min"));
+    assert.equal(coolPillText.includes("Manual"), false);
+    assert.equal(wsCalls, wsBeforeExpiry + 1);
+
+    // Standby mode without status_entity_id disables controls cleanly
+    pushCb!({
+      ...dualPayload,
+      operating_mode: "standby",
+      status_entity_id: null,
+      excluded_count: 1,
+      manual_hold_count: 0,
+    });
+    await el.updateComplete;
+    assert.ok(root.querySelector('.ac-status-chip.is-mode[data-operating-mode="standby"]'));
+    assert.equal(root.querySelector<HTMLButtonElement>(".ac-resume-all-btn")!.disabled, true);
+    assert.equal(
+      root.querySelector<HTMLButtonElement>('[data-actuator-id="fan.adv"] .ac-pause-btn')!.disabled,
+      true,
+    );
+
+    // setConfig target change clears stale _actionError and closes open duration menu
+    pushCb!({ ...dualPayload, status_entity_id: "sensor.dual_status" });
+    await el.updateComplete;
+    root.querySelector<HTMLButtonElement>('[data-actuator-id="fan.adv"] .ac-pause-btn')!.click();
+    await el.updateComplete;
+    assert.ok(root.querySelector(".ac-menu"));
+    el.setConfig({ growbox: "Other Tent", language: "en" });
+    await el.updateComplete;
+    assert.equal(root.querySelector(".ac-menu"), null);
+  } finally {
+    window.removeEventListener("hass-more-info", onMoreInfo);
+    el.remove();
+    vi.useRealTimers();
+  }
+});
+
+test("Lit Actuators card prevents power-throttle error loops and quantizes fallback climate sensor watch", async () => {
+  vi.useFakeTimers();
+  let wsCalls = 0;
+  let failWs = false;
+
+  const payload: ActuatorOverviewPayload = {
+    found: true,
+    language: "de",
+    status_entity_id: "sensor.st",
+    excluded_count: 0,
+    manual_hold_count: 0,
+    devices: [
+      {
+        actuator_id: "light.led",
+        entity_id: "light.led",
+        name: "LED",
+        scope: "tent",
+        scope_label: "Growbox",
+        role: "grow_light",
+        role_label: "Grow-LED",
+        icon: "mdi:white-balance-sunny",
+        actual_is_on: true,
+        actual_label: "100 %",
+        is_unavailable: false,
+        has_command: true,
+        is_converged: true,
+        target_turn_on: true,
+        target_label: "100 %",
+        priority: "P3",
+        reason_key: "photoperiod_day",
+        reason_label: "Tagphase",
+        control_state: "active",
+        control_state_label: "Autopilot",
+        excluded: false,
+        excluded_until: null,
+        manual_hold_until: null,
+        power_w: 100,
+        power_sensor_entity_id: "sensor.led_w",
+      },
+    ],
+    sensors: [
+      {
+        entity_id: "sensor.canopy_t",
+        name: "Canopy Temp",
+        metric: "temp",
+        placement: "canopy",
+        placement_label: "Blätterdach",
+        is_control: true,
+        value_label: "24,2 °C",
+        is_unavailable: false,
+        is_stale: false,
+      },
+    ],
+  };
+
+  const makeHass = (power: string, temp: string, unrelated = "0"): HomeAssistant => ({
+    language: "de",
+    states: {
+      "sensor.st": { state: "optimal", attributes: {} },
+      "light.led": { state: "on", attributes: {} },
+      "sensor.led_w": { state: power, attributes: {} },
+      "sensor.canopy_t": { state: temp, attributes: {} },
+      "sensor.unrelated": { state: unrelated, attributes: {} },
+    },
+    callWS: async <T>() => {
+      wsCalls += 1;
+      if (failWs) throw new Error("ws offline");
+      return payload as unknown as T;
+    },
+  });
+
+  const el = document.createElement("kraut-control-actuators-card") as InstanceType<
+    typeof KrautControlActuatorsCard
+  >;
+  document.body.appendChild(el);
+  try {
+    el.setConfig({ growbox: "Tent", language: "de" });
+    el.hass = makeHass("100", "24.21");
+    await vi.advanceTimersByTimeAsync(10);
+    await el.updateComplete;
+    assert.equal(wsCalls, 1);
+
+    // German duration menu uses consistent "2 Std." / "24 Std." units
+    el.shadowRoot!.querySelector<HTMLButtonElement>(".ac-pause-btn")!.click();
+    await el.updateComplete;
+    const menuText = el.shadowRoot!.querySelector(".ac-menu")?.textContent || "";
+    assert.ok(menuText.includes("2 Std."));
+    assert.ok(menuText.includes("24 Std."));
+
+    // Sub-0.1°C sensor jitter (24.21 -> 24.24) does not trigger fallback WS refetch
+    el.hass = makeHass("100", "24.24");
+    await vi.advanceTimersByTimeAsync(10);
+    assert.equal(wsCalls, 1);
+
+    // Leading-edge power change succeeds, then trailing debounced power change fails
+    el.hass = makeHass("120", "24.24");
+    await vi.advanceTimersByTimeAsync(10);
+    assert.equal(wsCalls, 2);
+
+    failWs = true;
+    el.hass = makeHass("150", "24.24");
+    await vi.advanceTimersByTimeAsync(2500);
+    assert.equal(wsCalls, 3);
+
+    // Unrelated hass ticks and power jitter during retry cooldown do NOT spin refresh loops
+    el.hass = makeHass("150", "24.24", "1");
+    el.hass = makeHass("150", "24.24", "2");
+    el.hass = makeHass("180", "24.24", "3");
+    await vi.advanceTimersByTimeAsync(3000);
+    assert.equal(wsCalls, 3);
   } finally {
     el.remove();
     vi.useRealTimers();
