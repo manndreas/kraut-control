@@ -1379,7 +1379,7 @@
       "id": "exhaust_akf",
       "topic": "Exhaust fan limits & carbon filter",
       "source": "live_control",
-      "path": "Growbox device · Airflow (fan hardware & filter toggle in Reconfigure 2/3)",
+      "path": "Settings Hub → Exhaust · Live controls on Growbox device (hardware & filter toggle in Reconfigure 2/3)",
       "examples": "Min/max exhaust speed, activated carbon filter toggle, filter wear reset on Run card",
       "keywords": "exhaust abluft fan luefter min max speed akf carbon filter kohlefilter wear verschleiss",
       "effect": "Live: immediate · Reconfigure: reloads"
@@ -1388,7 +1388,7 @@
       "id": "circulation_breeze",
       "topic": "Canopy circulation & breeze variation",
       "source": "live_control",
-      "path": "Growbox device · Airflow (fan entities in Reconfigure 2/3)",
+      "path": "Settings Hub → Circulation · Live controls on Growbox device (fan entities in Reconfigure 2/3)",
       "examples": "Min/max circulation speed, opt-in canopy breeze variation switch (variable/stepped fans)",
       "keywords": "circulation umluft clip fan luefter min max breeze wind variation boeen gust stratification",
       "effect": "Live: immediate · Reconfigure: reloads"
@@ -1397,7 +1397,7 @@
       "id": "light_photoperiod",
       "topic": "Grow light, intensity & photoperiod",
       "source": "reconfigure",
-      "path": "Reconfigure (2/3) · Live limits on Growbox device · Safe shift via shift_lights_on_time",
+      "path": "Settings Hub → Light & Photoperiod · Reconfigure (2/3) · Safe shift via shift_lights_on_time",
       "examples": "Grow light entity, lights-on time, max intensity, intensity mode, sunrise ramp, tending dim, autoflower hours, min dim & heat-dim cap",
       "keywords": "light licht led dimmer photoperiod lights_on_time lichtzeit sunrise sonnenaufgang ramp ppfd autoflower min_dim heat_limited",
       "effect": "Live & shift: immediate · Flow: reloads"
@@ -1442,7 +1442,7 @@
       "id": "lung_room",
       "topic": "Coupled Lung Room & room ventilation (HRV/ERV)",
       "source": "subentry",
-      "path": "Sub-entries → Lung Room (1-click sharing) · Live limits on Lung Room device & tab",
+      "path": "Settings Hub → Lung Room (live limits) · Sub-entries → Lung Room (1-click sharing & hardware)",
       "examples": "Room sensors, HRV/ERV ventilation, extract fan, odor negative pressure, window contacts, room appliances/covers, standby policy, mold RH ceiling, comfort temps & room quiet hours",
       "keywords": "lung room aufstellraum raum hrv erv kwl lueftung ventilation fenster window shading rollladen jalousie mold schimmel comfort odor geruch unterdruck standby",
       "effect": "Live limits: immediate · Sub-entry: reloads"

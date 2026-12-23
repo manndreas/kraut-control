@@ -731,6 +731,9 @@ export const ACTUATORS_CARD_STYLES = css`
   .ac-sensors-section {
     margin-top: 6px;
   }
+  .ac-wrap > .ac-sensors-section:first-child {
+    margin-top: 0;
+  }
   .ac-sensor-list {
     display: flex;
     flex-direction: column;

@@ -862,9 +862,9 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     await entry.runtime_data.coordinator.async_select_phase_option("recipe:custom_flw")
     await hass.async_block_till_done()
 
-    # Dedicated Camera card sits at bottom of Cockpit (keeping vitals above the fold)
+    # Dedicated Camera card sits in Column 3 below Lighting (keeping Cockpit calm & vitals above the fold)
     dash = build_dashboard_config(hass)
-    cam_card = dash["views"][0]["sections"][0]["cards"][-1]
+    cam_card = dash["views"][0]["sections"][2]["cards"][-1]
     assert cam_card["type"] == "custom:kraut-control-camera-card"
     assert cam_card["growbox"] == "WebRTC Tent"
     assert cam_card["journal_path"] == "webrtc_tent-journal"
@@ -916,11 +916,11 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     )
     await hass.async_block_till_done()
     dash_legacy = build_dashboard_config(hass)
-    cam_legacy = dash_legacy["views"][0]["sections"][0]["cards"][-1]
+    cam_legacy = dash_legacy["views"][0]["sections"][2]["cards"][-1]
     assert cam_legacy["type"] == "custom:kraut-control-camera-card"
     assert cam_legacy["growbox"] == "WebRTC Tent"
 
-    # Without tent_cameras configured, camera card is omitted cleanly
+    # Without tent_cameras configured, camera card is omitted cleanly across all sections
     opts_none = dict(entry.options)
     opts_none.pop(CONF_TENT_CAMERAS, None)
     hass.config_entries.async_update_entry(entry, options=opts_none)
@@ -928,7 +928,8 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     dash_no_cam = build_dashboard_config(hass)
     assert all(
         c.get("type") != "custom:kraut-control-camera-card"
-        for c in dash_no_cam["views"][0]["sections"][0]["cards"]
+        for sec in dash_no_cam["views"][0]["sections"]
+        for c in sec["cards"]
     )
 
 

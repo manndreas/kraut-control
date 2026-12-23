@@ -1123,85 +1123,6 @@
                 'type': 'custom:kraut-control-light-cycle-card',
               }),
               dict({
-                'color': 'amber',
-                'entity': 'select.snapshot_growbox_light_intensity_mode',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'name': 'Light intensity mode',
-                'type': 'tile',
-              }),
-              dict({
-                'color': 'amber',
-                'entity': 'number.snapshot_growbox_maximum_grow_light_intensity',
-                'features': list([
-                  dict({
-                    'style': 'buttons',
-                    'type': 'numeric-input',
-                  }),
-                ]),
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'name': 'Max light',
-                'type': 'tile',
-              }),
-              dict({
-                'heading': 'Airflow',
-                'heading_style': 'title',
-                'icon': 'mdi:fan',
-                'type': 'heading',
-              }),
-              dict({
-                'color': 'cyan',
-                'entity': 'number.snapshot_growbox_minimum_exhaust_speed',
-                'features': list([
-                  dict({
-                    'style': 'buttons',
-                    'type': 'numeric-input',
-                  }),
-                ]),
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Min exhaust',
-                'type': 'tile',
-              }),
-              dict({
-                'color': 'cyan',
-                'entity': 'number.snapshot_growbox_maximum_exhaust_speed',
-                'features': list([
-                  dict({
-                    'style': 'buttons',
-                    'type': 'numeric-input',
-                  }),
-                ]),
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Max exhaust',
-                'type': 'tile',
-              }),
-              dict({
-                'color': 'indigo',
-                'entity': 'switch.snapshot_growbox_quiet_hours_schedule',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'name': 'Quiet-hours schedule',
-                'type': 'tile',
-              }),
-            ]),
-            'type': 'grid',
-          }),
-          dict({
-            'cards': list([
-              dict({
                 'heading': 'Drying & Curing',
                 'heading_style': 'title',
                 'icon': 'mdi:bottle-tonic-outline',
@@ -1350,78 +1271,6 @@
             'column_span': 2,
             'type': 'grid',
           }),
-          dict({
-            'cards': list([
-              dict({
-                'heading': 'Fine Offsets (Phase Tuning)',
-                'heading_style': 'title',
-                'icon': 'mdi:tune-variant',
-                'type': 'heading',
-              }),
-              dict({
-                'color': 'teal',
-                'entity': 'climate.snapshot_growbox_climate',
-                'features': list([
-                  dict({
-                    'type': 'target-temperature',
-                  }),
-                ]),
-                'grid_options': dict({
-                  'columns': 12,
-                  'rows': 'auto',
-                }),
-                'name': 'Temporary phase offset',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'number.snapshot_growbox_day_temperature_offset',
-                'features': list([
-                  dict({
-                    'style': 'buttons',
-                    'type': 'numeric-input',
-                  }),
-                ]),
-                'grid_options': dict({
-                  'columns': 12,
-                  'rows': 'auto',
-                }),
-                'name': 'Day temperature offset',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'number.snapshot_growbox_night_temperature_offset',
-                'features': list([
-                  dict({
-                    'style': 'buttons',
-                    'type': 'numeric-input',
-                  }),
-                ]),
-                'grid_options': dict({
-                  'columns': 12,
-                  'rows': 'auto',
-                }),
-                'name': 'Night temperature offset',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'number.snapshot_growbox_leaf_vpd_target_offset',
-                'features': list([
-                  dict({
-                    'style': 'buttons',
-                    'type': 'numeric-input',
-                  }),
-                ]),
-                'grid_options': dict({
-                  'columns': 12,
-                  'rows': 'auto',
-                }),
-                'name': 'Leaf VPD target offset',
-                'type': 'tile',
-              }),
-            ]),
-            'column_span': 2,
-            'type': 'grid',
-          }),
         ]),
         'subview': True,
         'title': 'Snapshot Growbox · Devices & Control',
@@ -1458,23 +1307,6 @@
                 }),
                 'language': 'en',
                 'type': 'custom:kraut-control-status-card',
-              }),
-              dict({
-                'heading': 'Activity',
-                'heading_style': 'title',
-                'icon': 'mdi:history',
-                'type': 'heading',
-              }),
-              dict({
-                'entities': list([
-                  'sensor.basement_room_room_status',
-                ]),
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 5,
-                }),
-                'hours_to_show': 24,
-                'type': 'logbook',
               }),
             ]),
             'type': 'grid',
@@ -1553,55 +1385,21 @@
           dict({
             'cards': list([
               dict({
-                'heading': 'Room Tuning',
+                'heading': 'Activity',
                 'heading_style': 'title',
-                'icon': 'mdi:tune-vertical',
+                'icon': 'mdi:history',
                 'type': 'heading',
               }),
               dict({
-                'entity': 'number.basement_room_room_mold_ceiling_max_rh',
-                'features': list([
-                  dict({
-                    'style': 'buttons',
-                    'type': 'numeric-input',
-                  }),
+                'entities': list([
+                  'sensor.basement_room_room_status',
                 ]),
                 'grid_options': dict({
                   'columns': 'full',
-                  'rows': 'auto',
+                  'rows': 5,
                 }),
-                'name': 'Mold ceiling',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'number.basement_room_minimum_room_comfort_temperature',
-                'features': list([
-                  dict({
-                    'style': 'buttons',
-                    'type': 'numeric-input',
-                  }),
-                ]),
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Min temp',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'number.basement_room_maximum_room_comfort_temperature',
-                'features': list([
-                  dict({
-                    'style': 'buttons',
-                    'type': 'numeric-input',
-                  }),
-                ]),
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Max temp',
-                'type': 'tile',
+                'hours_to_show': 24,
+                'type': 'logbook',
               }),
             ]),
             'type': 'grid',

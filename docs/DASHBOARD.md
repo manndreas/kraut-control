@@ -39,19 +39,25 @@ hashed card chunks on demand):
     polling during guarded flowering nights) opening native live streaming on
     tap.
 - **Clean 1-Screen Growbox Main Tab + Dedicated Subviews:** Each growbox opens
-  with a calm, scannable cockpit keeping direct hardware toggles off the
-  autopilot main screen:
-  - **Core Cockpit cards:** `custom:kraut-control-status-card` (integrated
-    `P0`/`P1` alerts, live pause/hold/inspection countdowns, `P3` conflict and
-    *"Limited by your settings"* chips, semantic accent bar, inline **Resume**),
-    `custom:kraut-control-climate-chart-card` (`Leaf VPD | Temp | RH` tabs,
-    live target gauge, target band, dark shading, `6h–7d` ranges with instant
-    push updates), 24-hour graphical Light Cycle card (safety/mismatch and
-    active gradual lights-on shift banners, `Photoperiod` / `Autoflower` badge,
-    ramps, Pre-Dark Purge, Quiet Hours, DST-safe countdown), optional dedicated
-    Camera card (live view with dark-period protection, snapshot button, recent
-    strip, 7-day compare, timelapse), airflow tuning, and the **Navigation Jump
-    Card** (`custom:kraut-control-nav-card`) into two dedicated subviews.
+  with a calm, scannable 3-column cockpit keeping direct hardware toggles and
+  rarely-changed `EntityCategory.CONFIG` sliders off the autopilot main screen
+  (all live configuration bounds, modes, quiet hours, and offsets live in the
+  dedicated **Settings** tab):
+  - **Core Cockpit & Telemetry cards:** Column 1 hosts
+    `custom:kraut-control-status-card` (integrated `P0`/`P1` alerts, live
+    pause/hold/inspection countdowns, `P3` conflict and *"Limited by your
+    settings"* chips, semantic accent bar, inline **Resume**), guarded
+    **Operating mode** & **Growth phase** tiles, **Pause (30 min)** /
+    **Inspect (10 min)** tending buttons, and the **Navigation Jump Card**
+    (`custom:kraut-control-nav-card`) into two dedicated subviews. Column 2
+    hosts `custom:kraut-control-climate-chart-card` (`Leaf VPD | Temp | RH`
+    tabs, live target gauge, target band, dark shading, `6h–7d` ranges with
+    instant push updates) paired with **Irrigation & Substrate** when a camera
+    is configured. Column 3 hosts the 24-hour graphical Light Cycle card
+    (safety/mismatch and active gradual lights-on shift banners, `Photoperiod` /
+    `Autoflower` badge, ramps, Pre-Dark Purge, Quiet Hours, DST-safe countdown,
+    and live DLI heading badge) paired with the optional dedicated Camera card
+    (or Drying & Curing / Irrigation when no camera is configured).
   - **Grow Journal & Timeline Subview (`<tent>-journal`):** Wide 2-column
     layout combining the main journal stream with a lifecycle sidebar:
     - *Journal column:* Run switcher, inline run metadata editor (including
@@ -76,13 +82,13 @@ hashed card chunks on demand):
     `custom:kraut-control-actuators-card` grouped by role (composite HRV
     supply/extract row, state-aware **Actual → Target** display, localized
     reason, interactive `P0`–`P4` tooltip linking to Field Guide Ch. 10,
-    compact **"Limited"**, **"At capacity"**, and **"Short-cycling /
-    oversized"** chips, pause/extend/resume controls, fault/pause badges, a
-    **Climate Sensors** list with per-probe placement badges, and `Resume
-    all`), plus clearly labeled **Fine Offsets** (phase temperature/VPD
-    offsets). See [Where is each setting?](./CONTROLS.md#where-is-each-setting)
-    for a complete lookup across live dashboard controls, Options, Reconfigure,
-    and Sub-entries.
+    compact **"Limited"** — with 1-tap `more-info` onto the governing limit
+    entity — **"At capacity"**, and **"Short-cycling / oversized"** chips,
+    pause/extend/resume controls, fault/pause badges, a **Climate Sensors**
+    list with per-probe placement badges — including on monitor-only tents —
+    and `Resume all`). See [Where is each setting?](./CONTROLS.md#where-is-each-setting)
+    for a complete lookup across live dashboard controls, the **Settings** tab,
+    Options, Reconfigure, and Sub-entries.
   - **Live Manual Action Hints (Status & Overview cards):** Whenever a
     persistent (`>= 10 min`) manual intervention can help while automation is
     absent or at capacity (open/close window, refill/empty tank, check carbon
@@ -96,15 +102,18 @@ hashed card chunks on demand):
     does not improve within `30 min`.
 - **Dedicated Lung Room(s) Tab (`lung-rooms`):** Appears automatically when at
   least one `lung_room` subentry is configured (deduplicated by `room_key`
-  across sharing growboxes):
-  - Unified `custom:kraut-control-status-card` with integrated
+  across sharing growboxes) in 3 balanced columns per room:
+  - Column 1: Unified `custom:kraut-control-status-card` with integrated
     `lung_room_mold_risk` alerts, dynamic room pre-cooling subtitles, and
-    participating growboxes.
-  - Window contacts, 24-hour room climate sparklines, room-scoped **Regulated
-    Devices** card (with composite HRV `In % · Out %` odor negative-pressure
-    targets and state-aware **Actual → Target** indicators), and live room
-    `CONFIG` tuning controls (mold ceiling, comfort temperatures, HRV bounds,
-    and room quiet hours).
+    participating growboxes, plus window contacts and the room-scoped
+    **Regulated Room Devices** card (with composite HRV `In % · Out %` odor
+    negative-pressure targets and state-aware **Actual → Target** indicators).
+  - Column 2: 24-hour room climate sparklines and diagnostic tiles (Room VPD,
+    dew point, absolute humidity, and tent-to-room moisture delta).
+  - Column 3: 24-hour room **Activity** `logbook` covering room status, window
+    contacts, and room actuators. Live room `CONFIG` limits (mold ceiling,
+    comfort temperatures, HRV bounds, and room quiet hours) are edited inline
+    on the **Settings** tab.
 - **Built-In Bilingual Field Guide Tab (`field-guide`):** Appended
   automatically when enabled (default: on), hosting
   `custom:kraut-control-field-guide-card` (following HA's language) across six
@@ -229,7 +238,7 @@ sections:
   - strategy:
       type: custom:kraut-control
       growbox: Flower Tent 1     # optional when only 1 growbox is configured
-      section: phase_tip         # overview | cockpit | canopy | lighting | light_cycle | airflow | actuators | offsets | irrigation | drying_curing | telemetry | energy | journal | phase_tip | activity | lung_room | field_guide | settings
+      section: phase_tip         # overview | cockpit | camera | canopy | lighting | light_cycle | airflow | actuators | offsets | irrigation | drying_curing | telemetry | energy | journal | phase_tip | activity | lung_room | field_guide | settings
 ```
 
 ## Option C — Standalone Self-Hydrating Cards (Lovelace Card Picker)
@@ -365,8 +374,8 @@ automatically via WebSocket:
 
 - **KrautControl Drying & Curing (`custom:kraut-control-curing-card`):**
   Harvest-stage overview shown automatically during `drying` / `curing` or when
-  curing containers are configured (automatically promoted into Column 3 above
-  **Airflow** on dedicated drying tents without a grow light). Displays Drying
+  curing containers are configured (automatically promoted into Column 3 on
+  dedicated drying tents without a grow light). Displays Drying
   `60/60` day count, 24-hour passive equilibrium progress with honest reset and
   status feedback, clickable live `60/60` Temp/RH target-band chips, curing
   day/week context (even before adding jar subentries), top-first **Burp
@@ -424,8 +433,8 @@ automatically via WebSocket:
   ```
 
 - **KrautControl Tent Camera (`custom:kraut-control-camera-card`):**
-  Dedicated Cockpit camera card (capability-gated — rendered automatically
-  when at least one tent camera is configured) combining live / periodic
+  Dedicated growbox camera card (capability-gated — rendered automatically
+  in Column 3 when at least one tent camera is configured) combining live / periodic
   camera view (auto-paused when the browser tab is hidden), strict flowering
   dark-period protection (showing the latest saved snapshot behind a protected
   overlay, with an explicit opt-in only outside guarded flowering dark

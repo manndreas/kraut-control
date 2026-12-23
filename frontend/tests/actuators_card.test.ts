@@ -1930,6 +1930,8 @@ test("Lit Actuators card renders tent Climate Sensors section with placement bad
     };
     await settle(el);
     const root = el.shadowRoot!;
+    // Sensor-only tents render Climate Sensors directly without a redundant "no devices" empty box
+    assert.equal(root.querySelector(".kc-empty-state"), null);
     const sensorSec = root.querySelector('.ac-sensors-section[data-scope="sensors"]');
     assert.ok(sensorSec);
     const rows = sensorSec.querySelectorAll(".ac-sensor-row");

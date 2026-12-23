@@ -445,10 +445,22 @@ async def test_breeze_variation_switch_gating_persistence_adapter_flag_and_dashb
         is True
     )
 
-    # Dashboard Airflow section includes the breeze variation toggle tile.
+    # Main dashboard stays uncluttered (breeze variation lives in Settings Hub & opt-in `section: airflow`).
+    from custom_components.kraut_control.frontend import (
+        build_section_config,
+        build_settings_catalog_response,
+    )
+
     dash = build_dashboard_config(hass, language="en")
-    dash_str = str(dash)
-    assert breeze_eid in dash_str
+    assert breeze_eid not in str(dash)
+    airflow_sec = build_section_config(
+        hass, section="airflow", growbox="Variable Circ Tent", language="en"
+    )
+    assert breeze_eid in str(airflow_sec)
+    settings_hub = build_settings_catalog_response(
+        hass, growbox="Variable Circ Tent", language="en"
+    )
+    assert breeze_eid in str(settings_hub)
 
     # Actuators overview surfaces localized breeze reason in EN and DE.
     payload_en = build_actuator_overview_response(hass, growbox="Variable Circ Tent", language="en")

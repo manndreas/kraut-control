@@ -83,6 +83,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Cleaner operational dashboard & balanced 3-column layouts (Settings Hub consolidation):**
+  - Removed rarely-changed `EntityCategory.CONFIG` tile blocks from the
+    operational dashboard views — **Airflow** and **Lighting** mode/max-dim
+    tiles on the growbox main tab, **Fine Offsets** on the **Devices &
+    Control** subview, and **Room Tuning** on the **Lung Room** tab — now that
+    every live config entity is directly editable inline (with descriptions,
+    defaults, reset buttons, and limit hints) on the admin **Settings** tab,
+    while active `"Limited"` and Quiet Hours chips keep 1-tap `more-info`
+    shortcuts intact.
+  - Rebalanced the 3-column desktop layouts and mobile reading order across
+    growbox and Lung Room tabs (pairing **Lighting** + **Camera** in Column 3
+    on full tents, **Lighting** + **Irrigation** when no camera is configured,
+    and **Room Status + Regulated Room Devices | Room Climate | Activity** on
+    the Lung Room tab), kept monitor-only tents populated in **Devices &
+    Control** via **Climate Sensors** without a redundant empty-state box, and
+    preserved opt-in `section: airflow`, `section: offsets`, and new
+    `section: camera` custom section strategies.
 - **Home Assistant `2026.12.3`, toolchain upgrades, DIN 5008 typography, cleanup & 5-stage demo media:**
   - **Breaking:** Requires Home Assistant `2026.12.3` or newer (migrated
     `homeassistant.helpers.typing.UNDEFINED` to `Undefined`, migrated all raw

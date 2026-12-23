@@ -988,13 +988,16 @@ async def test_lung_room_quiet_hours_sync_across_siblings_and_dashboard(
     lr_status = require_state(hass, "sensor.bedroom_quiet_room_status")
     assert lr_status.attributes["quiet_hours_active"] is True
 
-    # Dashboard Lung-Room tab includes both quiet-hours tiles cleanly paired (6 + 6)
+    # Lung-Room tab stays clean (Room Tuning config tiles live inline in Settings Hub instead)
+    from custom_components.kraut_control.frontend import build_settings_catalog_response
+
     dash = build_dashboard_config(hass)
     lr_view = next(v for v in dash["views"] if v["path"] == "lung-rooms")
-    hw_cards = lr_view["sections"][2]["cards"]
-    quiet_tiles = [c for c in hw_cards if str(c.get("entity", "")).startswith((sw_eid, num_eid))]
-    assert len(quiet_tiles) == 2
-    assert all(c["grid_options"]["columns"] == 6 for c in quiet_tiles)
+    lr_cards = [c for sec in lr_view["sections"] for c in sec["cards"]]
+    assert not any(str(c.get("entity", "")).startswith((sw_eid, num_eid)) for c in lr_cards)
+    hub_payload = build_settings_catalog_response(hass, language="en")
+    hub_str = str(hub_payload)
+    assert sw_eid in hub_str and num_eid in hub_str
 
     await hass.services.async_call(
         "switch",
