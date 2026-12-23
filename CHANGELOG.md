@@ -17,12 +17,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Cockpit tiles, direct `climate` entity editing, coupled Lung-Room
   psychrometrics, and full `P0`–`P1` safety guards while keeping photoperiods,
   phase/run history, and irrigation intact.
-- **Settings Hub (`Settings` dashboard tab):** Admin-only, searchable hub
-  grouping global and per-growbox settings with bilingual search, **Changed /
-  Live controls / Expert** filters, inline editing (with confirmation bars for
-  risky mid-run changes), one-tap reset to defaults, and JSON export/import —
-  plus a searchable *"Where is each setting?"* finder in the Field Guide and
-  `docs/CONTROLS.md`.
+- **Settings Hub (`Settings` dashboard tab):** Admin-only, searchable
+  Master-Detail hub with a sticky desktop category rail (collapsing to a
+  compact mobile switcher), unified scope selector (growboxes, deduplicated
+  shared Lung Rooms, Global), global cross-scope bilingual search, **Active
+  limits** Tier-1 banner & **Changed** Smart Views, opt-in **Expert** toggle,
+  collapsible inactive blocks (manual targets in Autopilot, leaf-temp offsets
+  when an IR sensor is active), paired Min/Max & Start/End range controls,
+  compact **Hardware & Integration** sections, inline editing (with
+  confirmation bars for risky mid-run changes), one-tap reset to defaults, and
+  JSON export/import — plus a searchable *"Where is each setting?"* finder in
+  the Field Guide and `docs/CONTROLS.md`.
 - **Dedicated Camera Card & Multi-Camera Growboxes (up to 4 cameras):** New
   Cockpit Camera Card with live/periodic views, strict flowering dark-period
   protection (protected overlay + latest snapshot), snapshot button, 6-photo

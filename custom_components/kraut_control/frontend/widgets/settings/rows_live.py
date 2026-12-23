@@ -29,6 +29,7 @@ from ...schemas import (
     SettingsEntityControl,
     SettingsGroupPayload,
     SettingsHintTone,
+    SettingsInactiveGroup,
     SettingsOptionControl,
     SettingsRowItem,
     SettingsSelectOption,
@@ -196,6 +197,7 @@ def make_row(
     default_display: str | None = None,
     effective_hint: str | None = None,
     effective_tone: SettingsHintTone | None = None,
+    inactive_group: SettingsInactiveGroup | None = None,
     entity_control: SettingsEntityControl | None = None,
     option_control: SettingsOptionControl | None = None,
     extra_keywords: str = "",
@@ -218,8 +220,10 @@ def make_row(
 
     hint = effective_hint
     tone = effective_tone
+    is_active_limit = False
     if hint is None and ctx is not None and key in ctx.active_limits:
         hint, tone = ctx.active_limits[key]
+        is_active_limit = True
 
     kw_parts = [
         defn.keywords,
@@ -264,6 +268,10 @@ def make_row(
         row["default_display"] = default_display
     if defn.unit is not None:
         row["unit"] = defn.unit
+    if is_active_limit:
+        row["is_active_limit"] = True
+    if inactive_group is not None:
+        row["inactive_group"] = inactive_group
     if hint is not None:
         row["effective_hint"] = hint
         row["effective_tone"] = tone or "info"
@@ -285,6 +293,8 @@ def finalize_group(
     configured: bool,
     rows: list[SettingsRowItem],
     add_hint_key: str | None = None,
+    room_key: str | None = None,
+    shared_tents: list[str] | None = None,
 ) -> SettingsGroupPayload:
     """Wrap rows into a ``SettingsGroupPayload`` with computed modified count."""
     group_titles: Mapping[str, str] = hub["groups"]
@@ -297,6 +307,10 @@ def finalize_group(
         "deep_link": INTEGRATION_SETTINGS_URL,
         "rows": rows,
     }
+    if room_key is not None:
+        group["room_key"] = room_key
+    if shared_tents:
+        group["shared_tents"] = list(shared_tents)
     if not configured and add_hint_key is not None:
         group["add_hint"] = str(hub["add_hints"][add_hint_key])
     return group
@@ -408,6 +422,7 @@ def build_live_number_row(
     decimals: int = 1,
     effective_hint: str | None = None,
     effective_tone: SettingsHintTone | None = None,
+    inactive_group: SettingsInactiveGroup | None = None,
     sub_block_id: str | None = None,
     sub_block_label: str | None = None,
 ) -> SettingsRowItem:
@@ -431,6 +446,7 @@ def build_live_number_row(
         is_modified=is_mod,
         effective_hint=hint,
         effective_tone=tone,
+        inactive_group=inactive_group,
         entity_control=ctrl,
         sub_block_id=sub_block_id,
         sub_block_label=sub_block_label,

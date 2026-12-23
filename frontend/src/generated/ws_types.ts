@@ -1149,6 +1149,8 @@ export type SettingsControlDomain = "number" | "switch" | "select";
 
 export type SettingsHintTone = "info" | "warn" | "ok";
 
+export type SettingsInactiveGroup = "manual_targets" | "phase_offsets" | "leaf_temp_offsets";
+
 export type SettingsOptionValueType = "number" | "int" | "bool" | "select" | "time";
 
 export type SettingsOptionScope = "growbox" | "global";
@@ -1199,6 +1201,8 @@ export interface SettingsRowItem {
   is_modified: boolean;
   is_expert: boolean;
   requires_reload: boolean;
+  is_active_limit?: boolean;
+  inactive_group?: SettingsInactiveGroup | null;
   effective_hint?: string | null;
   effective_tone?: SettingsHintTone | null;
   keywords: string;
@@ -1216,6 +1220,8 @@ export interface SettingsGroupPayload {
   icon: string;
   configured: boolean;
   modified_count: number;
+  room_key?: string | null;
+  shared_tents?: string[];
   add_hint?: string | null;
   deep_link: string;
   rows: SettingsRowItem[];

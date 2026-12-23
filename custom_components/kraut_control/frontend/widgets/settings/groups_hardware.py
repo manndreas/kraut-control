@@ -66,6 +66,7 @@ from ....settings_catalog import GROWBOX_GROUP_SPECS, SettingGroupSpec
 from ...schemas import (
     SettingsEntityControl,
     SettingsGroupPayload,
+    SettingsInactiveGroup,
     SettingsRowItem,
     SettingsSelectOption,
 )
@@ -399,6 +400,7 @@ def _build_manual_target_mode_row(
     ctx: EntryHubCtx,
     *,
     inactive_hint: str | None = None,
+    inactive_group: SettingsInactiveGroup | None = None,
 ) -> tuple[SettingsRowItem, ManualTargetMode]:
     """Build the live ``select`` Settings Hub row for ``manual_target_mode``."""
     entry = ctx.entry
@@ -440,6 +442,7 @@ def _build_manual_target_mode_row(
             is_modified=mode_val != default_mode,
             effective_hint=hint,
             effective_tone="info" if hint else None,
+            inactive_group=inactive_group,
             entity_control=mode_ctrl,
         ),
         active_mode,
@@ -460,9 +463,14 @@ def build_climate_vpd_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
     phase_offsets_overridden_hint = (
         str(ctx.hub["hints"]["offsets_overridden_by_manual_mode"]) if is_manual else None
     )
+    manual_inactive_group: SettingsInactiveGroup | None = None if is_manual else "manual_targets"
+    phase_inactive_group: SettingsInactiveGroup | None = "phase_offsets" if is_manual else None
+    leaf_inactive_group: SettingsInactiveGroup | None = "leaf_temp_offsets" if has_ir else None
 
     mode_row, active_manual_mode = _build_manual_target_mode_row(
-        ctx, inactive_hint=manual_inactive_hint
+        ctx,
+        inactive_hint=manual_inactive_hint,
+        inactive_group=manual_inactive_group,
     )
     temp_manual_hint = (
         manual_inactive_hint
@@ -496,6 +504,7 @@ def build_climate_vpd_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             decimals=1,
             effective_hint=phase_offsets_overridden_hint,
             effective_tone="info" if phase_offsets_overridden_hint else None,
+            inactive_group=phase_inactive_group,
         ),
         build_live_number_row(
             ctx,
@@ -504,6 +513,7 @@ def build_climate_vpd_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             decimals=1,
             effective_hint=phase_offsets_overridden_hint,
             effective_tone="info" if phase_offsets_overridden_hint else None,
+            inactive_group=phase_inactive_group,
         ),
         build_live_number_row(
             ctx,
@@ -512,6 +522,7 @@ def build_climate_vpd_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             decimals=2,
             effective_hint=phase_offsets_overridden_hint,
             effective_tone="info" if phase_offsets_overridden_hint else None,
+            inactive_group=phase_inactive_group,
         ),
         mode_row,
         build_live_number_row(
@@ -521,6 +532,7 @@ def build_climate_vpd_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             decimals=1,
             effective_hint=temp_manual_hint,
             effective_tone="info" if temp_manual_hint else None,
+            inactive_group=manual_inactive_group,
         ),
         build_live_number_row(
             ctx,
@@ -529,6 +541,7 @@ def build_climate_vpd_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             decimals=0,
             effective_hint=rh_manual_hint,
             effective_tone="info" if rh_manual_hint else None,
+            inactive_group=manual_inactive_group,
         ),
         build_live_number_row(
             ctx,
@@ -537,6 +550,7 @@ def build_climate_vpd_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             decimals=2,
             effective_hint=vpd_manual_hint,
             effective_tone="info" if vpd_manual_hint else None,
+            inactive_group=manual_inactive_group,
         ),
         build_live_number_row(
             ctx,
@@ -545,6 +559,7 @@ def build_climate_vpd_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             decimals=1,
             effective_hint=night_drop_hint,
             effective_tone="info" if night_drop_hint else None,
+            inactive_group=manual_inactive_group,
         ),
         build_live_number_row(
             ctx,
@@ -553,6 +568,7 @@ def build_climate_vpd_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             decimals=1,
             effective_hint=ir_hint,
             effective_tone="info" if ir_hint else None,
+            inactive_group=leaf_inactive_group,
         ),
         build_live_number_row(
             ctx,
@@ -561,6 +577,7 @@ def build_climate_vpd_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             decimals=1,
             effective_hint=ir_hint,
             effective_tone="info" if ir_hint else None,
+            inactive_group=leaf_inactive_group,
         ),
         build_catalog_scalar_row(ctx, "propagation_dome_used"),
     ]

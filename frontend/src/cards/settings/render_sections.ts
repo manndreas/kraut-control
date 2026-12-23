@@ -1,217 +1,113 @@
 /**
- * Toolbar (tier switcher, search, filter chips), topic group, and unconfigured
- * module renderers for `custom:kraut-control-settings-card`.
+ * Focused topic-group detail pane, collapsible inactive contextual blocks,
+ * compact Hardware & Integration sub-block, and unconfigured module renderers
+ * for `custom:kraut-control-settings-card`.
  */
 
 import { html, nothing, type TemplateResult } from "lit";
 
-import type { SettingsCatalogPayload, SettingsGroupPayload, SettingsRowItem } from "../../types.ts";
-import { countSettingsRows, groupRowsBySubBlock, type SettingsFilterMode } from "./helpers.ts";
+import type { SettingsGroupPayload, SettingsInactiveGroup, SettingsRowItem } from "../../types.ts";
+import { type InactiveRowBucket, partitionGroupRows, type SettingsRenderEntry } from "./helpers.ts";
 import type { SettingsTranslate } from "./portability_controller.ts";
-import { renderSettingsRow, type SettingsRowRenderContext } from "./render_controls.ts";
+import {
+  renderPairedSettingsRow,
+  renderSettingsRow,
+  type SettingsRowRenderContext,
+} from "./render_controls.ts";
 
-export interface RenderToolbarContext {
-  data: SettingsCatalogPayload;
-  allScopeRows: readonly SettingsRowItem[];
-  shownCount: number;
-  activeTier: string;
-  query: string;
-  filterMode: SettingsFilterMode;
-  t: SettingsTranslate;
-  onSelectTier: (tier: string) => void;
-  onQueryChange: (query: string) => void;
-  onClearSearch: () => void;
-  onSelectFilter: (mode: SettingsFilterMode) => void;
+export interface RenderGroupOptions {
+  breadcrumb?: string;
+  forceOpenInactive?: boolean;
+  hiddenExpertCount?: number;
+  onEnableExpert?: () => void;
+  sharedTents?: readonly string[];
+  showGroupHeader?: boolean;
 }
 
-function handleTierTabKeydown(
-  ev: KeyboardEvent,
-  tierIds: readonly string[],
-  activeTier: string,
-  onSelectTier: (tier: string) => void,
-): void {
-  if (ev.altKey || ev.ctrlKey || ev.metaKey || tierIds.length === 0) return;
-  const idx = tierIds.indexOf(activeTier);
-  const current = Math.max(idx, 0);
-  let nextIdx = -1;
-  if (ev.key === "ArrowRight") {
-    nextIdx = (current + 1) % tierIds.length;
-  } else if (ev.key === "ArrowLeft") {
-    nextIdx = (current - 1 + tierIds.length) % tierIds.length;
-  } else if (ev.key === "Home") {
-    nextIdx = 0;
-  } else if (ev.key === "End") {
-    nextIdx = tierIds.length - 1;
-  } else {
-    return;
+function inactiveBucketCopy(
+  id: SettingsInactiveGroup,
+  count: number,
+  t: SettingsTranslate,
+): { title: string; reason: string } {
+  if (id === "manual_targets") {
+    return {
+      title: t("inactive_manual_targets_title", { count }),
+      reason: t("inactive_manual_targets_reason"),
+    };
   }
-  ev.preventDefault();
-  const nextId = tierIds[nextIdx];
-  onSelectTier(nextId);
-  const tablist = ev.currentTarget as HTMLElement | null;
-  const targetBtn = tablist?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[nextIdx];
-  targetBtn?.focus();
+  if (id === "phase_offsets") {
+    return {
+      title: t("inactive_phase_offsets_title", { count }),
+      reason: t("inactive_phase_offsets_reason"),
+    };
+  }
+  return {
+    title: t("inactive_leaf_temp_offsets_title", { count }),
+    reason: t("inactive_leaf_temp_offsets_reason"),
+  };
 }
 
-export function renderSettingsToolbar(ctx: RenderToolbarContext): TemplateResult {
-  const {
-    data,
-    allScopeRows,
-    shownCount,
-    activeTier,
-    query,
-    filterMode,
-    t,
-    onSelectTier,
-    onQueryChange,
-    onClearSearch,
-    onSelectFilter,
-  } = ctx;
-  const counts = countSettingsRows(allScopeRows);
-  const hasQuery = query.length > 0;
-  const showTierBar =
-    data.scope === "all" && Boolean(data.global_group) && data.growboxes.length >= 1;
-  const tierIds = showTierBar ? ["all", "global", ...data.growboxes.map((b) => b.entry_id)] : [];
-  const globalModCount = data.global_group?.modified_count ?? 0;
+function renderEntry(rowCtx: SettingsRowRenderContext, entry: SettingsRenderEntry): TemplateResult {
+  if (entry.kind === "pair") {
+    return renderPairedSettingsRow(rowCtx, entry.spec, entry.first, entry.second);
+  }
+  return renderSettingsRow(rowCtx, entry.row);
+}
 
+function renderInactiveBucket(
+  bucket: InactiveRowBucket,
+  rowCtx: SettingsRowRenderContext,
+  forceOpen: boolean,
+): TemplateResult {
+  const { title, reason } = inactiveBucketCopy(bucket.id, bucket.rows.length, rowCtx.t);
   return html`
-    <div class="sh-toolbar">
-      ${
-        showTierBar
-          ? html`
-              <div
-                class="sh-tier-bar"
-                role="tablist"
-                aria-label=${t("growbox_switcher_label")}
-                @keydown=${(ev: KeyboardEvent) =>
-                  handleTierTabKeydown(ev, tierIds, activeTier, onSelectTier)}
-              >
-                <button
-                  type="button"
-                  id="sh-tier-tab-all"
-                  role="tab"
-                  tabindex=${activeTier === "all" ? "0" : "-1"}
-                  aria-selected=${activeTier === "all" ? "true" : "false"}
-                  aria-controls="sh-tier-panel"
-                  class="kc-btn-secondary sh-tier-btn ${activeTier === "all" ? "is-active" : ""}"
-                  data-tier-tab="all"
-                  @click=${() => onSelectTier("all")}
-                >
-                  <ha-icon icon="mdi:view-grid-outline" aria-hidden="true"></ha-icon>
-                  <span class="sh-tier-name">${t("scope_all")}</span>
-                </button>
-                <button
-                  type="button"
-                  id="sh-tier-tab-global"
-                  role="tab"
-                  tabindex=${activeTier === "global" ? "0" : "-1"}
-                  aria-selected=${activeTier === "global" ? "true" : "false"}
-                  aria-controls="sh-tier-panel"
-                  aria-label=${
-                    globalModCount > 0
-                      ? t("tier_modified_aria", { name: t("scope_global"), count: globalModCount })
-                      : nothing
-                  }
-                  class="kc-btn-secondary sh-tier-btn ${activeTier === "global" ? "is-active" : ""}"
-                  data-tier-tab="global"
-                  @click=${() => onSelectTier("global")}
-                >
-                  <ha-icon icon="mdi:earth" aria-hidden="true"></ha-icon>
-                  <span class="sh-tier-name">${t("scope_global")}</span>
-                  ${
-                    globalModCount > 0
-                      ? html`<span class="kc-chip is-compact sh-tier-count" aria-hidden="true">${globalModCount}</span>`
-                      : nothing
-                  }
-                </button>
-                ${data.growboxes.map(
-                  (box) => html`
-                    <button
-                      type="button"
-                      id=${`sh-tier-tab-${box.entry_id}`}
-                      role="tab"
-                      tabindex=${activeTier === box.entry_id ? "0" : "-1"}
-                      aria-selected=${activeTier === box.entry_id ? "true" : "false"}
-                      aria-controls="sh-tier-panel"
-                      aria-label=${
-                        box.modified_count > 0
-                          ? t("tier_modified_aria", { name: box.name, count: box.modified_count })
-                          : nothing
-                      }
-                      class="kc-btn-secondary sh-tier-btn ${activeTier === box.entry_id ? "is-active" : ""}"
-                      data-tier-tab=${box.entry_id}
-                      @click=${() => onSelectTier(box.entry_id)}
-                    >
-                      <ha-icon icon="mdi:greenhouse" aria-hidden="true"></ha-icon>
-                      <span class="sh-tier-name">${box.name}</span>
-                      ${
-                        box.modified_count > 0
-                          ? html`<span class="kc-chip is-compact sh-tier-count" aria-hidden="true">${box.modified_count}</span>`
-                          : nothing
-                      }
-                    </button>
-                  `,
-                )}
-              </div>
-            `
-          : nothing
-      }
-
-      <div class="sh-search-row">
-        <div class="sh-search-wrap">
-          <ha-icon class="sh-search-icon" icon="mdi:magnify" aria-hidden="true"></ha-icon>
-          <input
-            type="search"
-            class="kc-input sh-search-input ${hasQuery ? "has-clear" : ""}"
-            placeholder=${t("search_placeholder")}
-            aria-label=${t("search_placeholder")}
-            data-settings-search
-            .value=${query}
-            @input=${(ev: Event) => onQueryChange((ev.target as HTMLInputElement).value)}
-          />
-          ${
-            hasQuery
-              ? html`
-                  <button
-                    type="button"
-                    class="sh-search-clear"
-                    data-search-clear
-                    aria-label=${t("search_clear")}
-                    title=${t("search_clear")}
-                    @click=${onClearSearch}
-                  >
-                    <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-                  </button>
-                `
-              : nothing
-          }
-        </div>
-        <span class="sh-count-pill" role="status" aria-live="polite" data-match-count>
-          ${t("search_results", { shown: shownCount, total: counts.total })}
+    <details
+      class="sh-inactive-block"
+      data-inactive-group=${bucket.id}
+      ?open=${forceOpen}
+    >
+      <summary class="sh-inactive-summary">
+        <span class="sh-inactive-head">
+          <ha-icon class="sh-inactive-chevron" icon="mdi:chevron-right" aria-hidden="true"></ha-icon>
+          <span class="sh-inactive-text">
+            <span class="sh-inactive-title">${title}</span>
+            <span class="sh-inactive-reason">${reason}</span>
+          </span>
         </span>
-      </div>
-
-      <div class="sh-filter-bar">
-        ${(
-          [
-            ["all", t("filter_all")],
-            ["modified", t("filter_modified", { count: counts.modified })],
-            ["live", t("filter_live", { count: counts.live })],
-            ["expert", t("filter_expert", { count: counts.expert })],
-          ] as const
-        ).map(
-          ([mode, label]) => html`
-            <button
-              type="button"
-              class="kc-chip is-filter sh-filter-chip ${filterMode === mode ? "is-active" : ""}"
-              data-filter-chip=${mode}
-              aria-pressed=${filterMode === mode ? "true" : "false"}
-              @click=${() => onSelectFilter(mode)}
-            >
-              ${label}
-            </button>
-          `,
+      </summary>
+      <div class="kc-divider-list sh-inactive-body">
+        ${bucket.rows.map((row) =>
+          renderSettingsRow(rowCtx, row, { suppressInactiveInfoHint: true }),
         )}
+      </div>
+    </details>
+  `;
+}
+
+function renderHardwareBlock(
+  rows: readonly SettingsRowItem[],
+  deepLink: string,
+  rowCtx: SettingsRowRenderContext,
+): TemplateResult | typeof nothing {
+  if (rows.length === 0) return nothing;
+  return html`
+    <div class="sh-hardware-block" data-hardware-section>
+      <div class="sh-hardware-head">
+        <span class="sh-hardware-title">
+          <ha-icon icon="mdi:connection" aria-hidden="true"></ha-icon>
+          <span>${rowCtx.t("hardware_section_title")}</span>
+        </span>
+        <a
+          class="sh-link-btn"
+          href=${deepLink}
+          @click=${(ev: MouseEvent) => rowCtx.onDeepLinkClick(ev, deepLink)}
+        >
+          <ha-icon icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
+          <span>${rowCtx.t("edit_in_integration")}</span>
+        </a>
+      </div>
+      <div class="kc-divider-list">
+        ${rows.map((row) => renderSettingsRow(rowCtx, row, { compactHardware: true }))}
       </div>
     </div>
   `;
@@ -221,37 +117,141 @@ export function renderSettingsGroup(
   group: SettingsGroupPayload,
   rows: readonly SettingsRowItem[],
   rowCtx: SettingsRowRenderContext,
-  breadcrumb?: string,
+  opts: RenderGroupOptions = {},
 ): TemplateResult {
-  const blocks = groupRowsBySubBlock(rows);
+  const {
+    breadcrumb,
+    forceOpenInactive = false,
+    hiddenExpertCount = 0,
+    onEnableExpert,
+    sharedTents,
+    showGroupHeader = true,
+  } = opts;
+
+  const partitioned = partitionGroupRows(group.key, rows);
+  const hasInteractiveContent =
+    partitioned.editableEntries.length > 0 || partitioned.inactiveBuckets.length > 0;
+  const isPureReadOnly = !hasInteractiveContent && rows.length > 0;
+  const effectiveSharedTents = sharedTents ?? group.shared_tents;
+
   return html`
     <section class="sh-group" data-group-key=${group.key}>
-      <div class="sh-group-head">
-        <div class="sh-group-title-wrap">
-          <ha-icon icon=${group.icon} aria-hidden="true"></ha-icon>
-          <div>
-            ${breadcrumb ? html`<div class="sh-group-breadcrumb">${breadcrumb}</div>` : nothing}
-            <div class="sh-group-title">${group.title}</div>
-          </div>
-        </div>
-      </div>
-      <div class="kc-divider-list">
-        ${blocks.map(
-          (blk) => html`
-            ${
-              blk.label
-                ? html`
-                    <div class="sh-subblock-head" data-subblock=${blk.id || ""}>
-                      <ha-icon icon="mdi:puzzle-outline" aria-hidden="true"></ha-icon>
-                      <span>${blk.label}</span>
-                    </div>
-                  `
-                : nothing
-            }
-            ${blk.rows.map((row) => renderSettingsRow(rowCtx, row))}
-          `,
-        )}
-      </div>
+      ${
+        showGroupHeader
+          ? html`
+              <div class="sh-group-head">
+                <div class="sh-group-title-wrap">
+                  <ha-icon icon=${group.icon} aria-hidden="true"></ha-icon>
+                  <div class="sh-group-title-stack">
+                    ${breadcrumb ? html`<div class="sh-group-breadcrumb">${breadcrumb}</div>` : nothing}
+                    <div class="sh-group-title">${group.title}</div>
+                  </div>
+                </div>
+                <div class="sh-group-head-right">
+                  ${
+                    effectiveSharedTents && effectiveSharedTents.length >= 2
+                      ? html`
+                          <span class="kc-chip is-compact" data-shared-tents-badge>
+                            ${rowCtx.t("shared_lung_room_note", {
+                              tents: effectiveSharedTents.join(", "),
+                            })}
+                          </span>
+                        `
+                      : nothing
+                  }
+                  ${
+                    isPureReadOnly
+                      ? html`
+                          <a
+                            class="sh-link-btn"
+                            href=${group.deep_link}
+                            @click=${(ev: MouseEvent) =>
+                              rowCtx.onDeepLinkClick(ev, group.deep_link)}
+                          >
+                            <ha-icon icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
+                            <span>${rowCtx.t("edit_in_integration")}</span>
+                          </a>
+                        `
+                      : nothing
+                  }
+                </div>
+              </div>
+            `
+          : nothing
+      }
+
+      ${
+        rows.length === 0 && hiddenExpertCount > 0 && onEnableExpert
+          ? html`
+              <div class="sh-expert-only-empty" data-expert-only-notice>
+                <span>${rowCtx.t("show_expert_aria", { count: hiddenExpertCount })}</span>
+                <button
+                  type="button"
+                  class="kc-btn-secondary"
+                  data-enable-expert-inline
+                  @click=${onEnableExpert}
+                >
+                  <ha-icon icon="mdi:tune-vertical-variant" aria-hidden="true"></ha-icon>
+                  <span>${rowCtx.t("show_expert_toggle", { count: hiddenExpertCount })}</span>
+                </button>
+              </div>
+            `
+          : html`
+              ${
+                partitioned.editableEntries.length > 0
+                  ? html`
+                      <div class="kc-divider-list">
+                        ${partitioned.editableEntries.map((entry) => renderEntry(rowCtx, entry))}
+                      </div>
+                    `
+                  : nothing
+              }
+
+              ${partitioned.inactiveBuckets.map((bucket) =>
+                renderInactiveBucket(bucket, rowCtx, forceOpenInactive),
+              )}
+
+              ${
+                partitioned.subBlocks.length > 0
+                  ? html`
+                      <div class="kc-divider-list sh-subblocks-wrap">
+                        ${partitioned.subBlocks.map(
+                          (blk) => html`
+                            ${
+                              blk.label
+                                ? html`
+                                    <div class="sh-subblock-head" data-subblock=${blk.id || ""}>
+                                      <ha-icon icon="mdi:puzzle-outline" aria-hidden="true"></ha-icon>
+                                      <span>${blk.label}</span>
+                                    </div>
+                                  `
+                                : nothing
+                            }
+                            ${blk.rows.map((row) =>
+                              renderSettingsRow(rowCtx, row, { compactHardware: true }),
+                            )}
+                          `,
+                        )}
+                      </div>
+                    `
+                  : nothing
+              }
+
+              ${
+                hasInteractiveContent
+                  ? renderHardwareBlock(partitioned.hardwareRows, group.deep_link, rowCtx)
+                  : partitioned.hardwareRows.length > 0
+                    ? html`
+                        <div class="kc-divider-list">
+                          ${partitioned.hardwareRows.map((row) =>
+                            renderSettingsRow(rowCtx, row, { compactHardware: true }),
+                          )}
+                        </div>
+                      `
+                    : nothing
+              }
+            `
+      }
     </section>
   `;
 }

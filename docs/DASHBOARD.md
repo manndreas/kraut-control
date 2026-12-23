@@ -138,15 +138,23 @@ hashed card chunks on demand):
   a top-level `mdi:cog-outline` tab hosting `custom:kraut-control-settings-card`
   (non-admins see a calm administrator-only notice without fetching
   configuration internals):
-  - Global settings across `1..N` growboxes and all 13 per-growbox topic groups
-    with progressive disclosure, bilingual multi-token/synonym/entity-ID search,
-    **Changed / Live controls / Expert** filters, and live effective-state hints.
+  - Calm **Master-Detail workspace** on desktop (sticky left category rail
+    grouped into **Overview**, **Control & Climate**, **Modules & Room**, and
+    **Sensors & System**) collapsing into a compact category selector on mobile,
+    paired with a single-scope switcher (each growbox, deduplicated shared
+    **Lung Room** scopes, and **Global**) plus instant cross-scope bilingual
+    search across settings, synonyms, and entity IDs.
+  - Progressive disclosure: **Active limits** Tier-1 banner & Smart View with
+    1-click jump, **Changed** Smart View with inline default captions, opt-in
+    **Expert** toggle hiding advanced and HA-disabled controls until needed,
+    collapsible inactive contextual blocks (manual targets in Autopilot,
+    leaf-temp offsets when an IR sensor is active), paired Min/Max and
+    Start/End range controls, and compact **Hardware & Integration** sections.
   - Direct inline editing for both live `EntityCategory.CONFIG` entities and
     validated scalar `entry.options` (with inline confirmation for
-    mid-run-risky or reloading edits and one-tap per-row reset to defaults).
-  - Collapsible per-growbox **Export / Import** drawer for pure scalar JSON
-    backups and dry-run diff-previewed imports (excluding hardware entity IDs),
-    plus Integration deep links for hardware re-binding and sub-entries.
+    mid-run-risky or reloading edits and one-tap per-row reset to defaults),
+    plus a collapsible per-growbox **Export / Import** drawer for pure scalar
+    JSON backups and dry-run diff-previewed imports.
 
 ## Zero-Setup Sidebar Dashboard (Default)
 
@@ -457,15 +465,15 @@ automatically via WebSocket:
   ```
 
 - **KrautControl Settings Hub (`custom:kraut-control-settings-card`):**
-  Admin-only searchable Settings Hub consolidating global settings across
-  `1..N` growboxes and all 13 growbox topic groups with progressive disclosure
-  for unconfigured modules, **Changed / Live controls / Expert** filter chips,
-  live effective-state hints, direct inline editing for both
-  `EntityCategory.CONFIG` entities (`number`, `switch`, `select`) and validated
-  scalar `entry.options` (with inline confirmation for mid-run-risky or
-  reloading edits and one-tap per-row reset to defaults), per-growbox scalar
-  JSON export/import with dry-run diff preview, and Integration deep links for
-  hardware re-binding and sub-entries:
+  Admin-only searchable Master-Detail Settings Hub consolidating global
+  settings, deduplicated shared Lung Rooms, and all 13 growbox topic groups
+  with **Active limits** & **Changed** Smart Views, opt-in **Expert** toggle,
+  collapsible inactive contextual blocks, paired Min/Max & Start/End range
+  controls, compact **Hardware & Integration** sub-blocks, direct inline
+  editing for both `EntityCategory.CONFIG` entities (`number`, `switch`,
+  `select`) and validated scalar `entry.options` (with inline confirmation for
+  mid-run-risky or reloading edits and one-tap per-row reset to defaults), and
+  per-growbox scalar JSON export/import with dry-run diff preview:
 
   ```yaml
   type: custom:kraut-control-settings-card
