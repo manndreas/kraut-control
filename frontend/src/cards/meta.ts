@@ -319,7 +319,7 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
       show_header: true,
     }),
     configForm: () => buildStandardConfigForm(),
-    cardSize: 2,
+    cardSize: 6,
     gridOptions: { columns: "full", rows: "auto" },
   },
   "kraut-control-actuators-card": {

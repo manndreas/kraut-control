@@ -363,6 +363,7 @@
     "shift_cancelling": "Cancelling…",
     "shift_cancelled_toast": "Gradual light-schedule shift cancelled.",
     "shift_cancel_error": "Could not cancel shift:",
+    "dismiss_btn": "Dismiss",
     "retry_btn": "Retry",
     "open_details": "Open details",
     "loading": "Loading light cycle…",

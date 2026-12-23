@@ -382,6 +382,7 @@ export interface LightCyclePayload {
   lights_off_time?: string | null;
   lights_on_minutes?: number;
   hours_on?: number;
+  effective_hours_on?: number;
   hours_off?: number;
   next_transition_utc?: string | null;
   next_transition_local?: string | null;

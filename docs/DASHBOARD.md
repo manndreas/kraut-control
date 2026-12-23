@@ -268,14 +268,16 @@ automatically via WebSocket:
 
 - **KrautControl 24h Light Cycle (`custom:kraut-control-light-cycle-card`):**
   Compact 24-hour SVG photoperiod bar with overnight wrap support, moving live
-  time marker, sunrise/sunset ramps, Pre-Dark Purge, quiet hours, flowering
-  dark-period guard badge, `0/24` & `24/0` handling, and DST-safe next switch
-  countdown:
+  time marker, keyboard/touch scrubbing, sunrise/sunset ramps, Pre-Dark Purge,
+  quiet hours, flowering dark-period guard badge, active gradual lights-on shift
+  banner with one-click cancel, `0/24` & `24/0` handling, and DST-safe next
+  switch countdown:
 
   ```yaml
   type: custom:kraut-control-light-cycle-card
   growbox: Flower Tent 1         # optional when only 1 growbox is configured
   show_header: true              # optional (default: true)
+  suppress_redundant_alerts: false  # optional: hide alerts already shown by Status Card
   ```
 
 - **KrautControl Regulated Devices (`custom:kraut-control-actuators-card`):**

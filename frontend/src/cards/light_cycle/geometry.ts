@@ -4,7 +4,12 @@
  */
 
 import { LIGHT_CYCLE_I18N } from "../../generated/i18n/light_cycle.ts";
-import { formatDecimal, formatPercent } from "../../shared/format.ts";
+import {
+  formatCompactDecimal,
+  formatDecimal,
+  formatDuration,
+  formatPercent,
+} from "../../shared/format.ts";
 import type { LightCyclePayload } from "../../types.ts";
 import { resolveCardLabels } from "../shared.ts";
 
@@ -117,7 +122,13 @@ export function computeLightCycleGeometry(data: LightCyclePayload): LightCycleGe
   }
 
   const startMin = data.lights_on_minutes ?? 6 * 60;
-  const hoursOn = Math.max(0, Math.min(24, data.hours_on ?? 18));
+  // Honor effective_hours_on (e.g. shortened daytime during an active earlier-shift step)
+  // so lit, sunset-ramp, and pre-dark-purge bar geometry matches lights_off_time.
+  const rawHoursOn =
+    typeof data.effective_hours_on === "number" && Number.isFinite(data.effective_hours_on)
+      ? data.effective_hours_on
+      : (data.hours_on ?? 18);
+  const hoursOn = Math.max(0, Math.min(24, rawHoursOn));
   const onDuration = hoursOn * 60;
   const litSegments = splitIntervalSegments(startMin, onDuration);
 
@@ -145,26 +156,31 @@ export function computeLightCycleGeometry(data: LightCyclePayload): LightCycleGe
 }
 
 /**
- * Format a minute countdown cleanly (e.g. `10 h 35 min`, `18 min`, or `< 1 min`
- * when fewer than 30 seconds remain so the card never displays a stale `in 0 min`).
+ * Format a minute countdown cleanly (e.g. `10 h 35 min` / `10 Std. 35 Min.`,
+ * `18 min` / `18 Min.`, or `< 1 min` / `< 1 Min.` when fewer than 30 seconds remain).
  */
 export function formatCountdownMinutes(
   totalMinutes: number,
   lessThanMinuteLabel = "< 1 min",
+  lang = "en",
 ): string {
   const clamped = Math.max(0, Math.round(totalMinutes));
   if (clamped < 1) {
     return lessThanMinuteLabel;
   }
-  const hours = Math.floor(clamped / 60);
-  const mins = clamped % 60;
-  if (hours <= 0) {
-    return `${mins} min`;
+  return formatDuration(clamped * 60, lang, { style: "spaced" });
+}
+
+/** Format ramp durations with localized units (`20 min` / `20 Min.`, `15 / 30 Min.`). */
+export function formatRampDuration(sunriseMin: number, sunsetMin: number, lang = "en"): string {
+  if (sunriseMin > 0 && sunsetMin > 0 && sunriseMin !== sunsetMin) {
+    if (sunriseMin < 60 && sunsetMin < 60) {
+      return `${sunriseMin} / ${formatDuration(sunsetMin * 60, lang, { style: "spaced" })}`;
+    }
+    return `${formatDuration(sunriseMin * 60, lang, { style: "spaced" })} / ${formatDuration(sunsetMin * 60, lang, { style: "spaced" })}`;
   }
-  if (mins === 0) {
-    return `${hours} h`;
-  }
-  return `${hours} h ${mins} min`;
+  const single = sunriseMin > 0 ? sunriseMin : sunsetMin;
+  return formatDuration(single * 60, lang, { style: "spaced" });
 }
 
 /** Advance server local minutes smoothly using wall-clock elapsed time since fetch. */
@@ -240,9 +256,9 @@ export function formatHHMM(minutes: number): string {
   return `${h}:${m}`;
 }
 
-export function formatRatio(hoursOn: number, hoursOff: number): string {
+export function formatRatio(hoursOn: number, hoursOff: number, lang = "en"): string {
   const fmt = (n: number): string =>
-    Number.isInteger(n) ? String(n) : String(Number(n.toFixed(1)));
+    Number.isInteger(n) ? String(n) : formatCompactDecimal(n, 1, lang);
   return `${fmt(hoursOn)}/${fmt(hoursOff)}`;
 }
 
@@ -501,7 +517,8 @@ export function buildTimelineAriaLabel(
   remainMin: number | null,
   lang?: string,
 ): string {
-  const labels = resolveCardLabels(LIGHT_CYCLE_I18N, lang ?? data.language);
+  const resolvedLang = lang ?? data.language ?? "en";
+  const labels = resolveCardLabels(LIGHT_CYCLE_I18N, resolvedLang);
   const mode = data.mode ?? "normal";
   const parts: string[] = [labels.heading];
 
@@ -515,7 +532,9 @@ export function buildTimelineAriaLabel(
       : data.dark_period_light_leak_guard
         ? labels.dark_period_protected
         : labels.dark_period;
-    parts.push(`${period} (${formatRatio(data.hours_on ?? 0, data.hours_off ?? 24)})`);
+    parts.push(
+      `${period} (${formatRatio(data.hours_on ?? 0, data.hours_off ?? 24, resolvedLang)})`,
+    );
     if (data.lights_on_time && data.lights_off_time) {
       parts.push(`${data.lights_on_time}–${data.lights_off_time}`);
     }
@@ -528,7 +547,7 @@ export function buildTimelineAriaLabel(
         data.next_transition_action === "off" ? labels.lights_off_at : labels.lights_on_at;
       const actionText = actionTmpl.replaceAll("{time}", switchTime);
       if (remainMin !== null) {
-        const dur = formatCountdownMinutes(remainMin, labels.less_than_minute);
+        const dur = formatCountdownMinutes(remainMin, labels.less_than_minute, resolvedLang);
         parts.push(`${actionText} (${labels.in_duration.replaceAll("{duration}", dur)})`);
       } else {
         parts.push(actionText);

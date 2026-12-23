@@ -1461,6 +1461,118 @@ test("kraut-control-light-cycle-card renders active lights-on shift banner, canc
   }
 });
 
+test("kraut-control-light-cycle-card enforces >= 24px legend hitboxes without tooltip overlap and clamps wide 360px scrub tips", async () => {
+  const payload: LightCyclePayload = {
+    found: true,
+    language: "de",
+    entry_id: "e_a11y",
+    growbox: "Blütezelt 1",
+    genetics_type: "autoflower",
+    has_grow_light: true,
+    grow_light_entity_id: "light.blute_led",
+    quiet_hours_entity_id: "switch.blute_quiet",
+    actual_light_is_on: true,
+    current_light_pct: 80,
+    current_light_power_w: 240,
+    mode: "normal",
+    is_lights_on: true,
+    is_dimmable: true,
+    lights_on_time: "06:00",
+    lights_off_time: "18:00",
+    lights_on_minutes: 360,
+    hours_on: 12,
+    hours_off: 12,
+    sunrise_ramp_minutes: 20,
+    sunset_ramp_minutes: 20,
+    pre_dark_purge_minutes: 20,
+    quiet_hours_enabled: true,
+    quiet_hours_active_now: false,
+    quiet_hours_start: "17:30",
+    quiet_hours_end: "06:30",
+    quiet_hours_start_minutes: 1050,
+    quiet_hours_end_minutes: 390,
+    dark_period_light_leak_guard: true,
+    server_local_minutes: 600,
+  };
+
+  const card = new KrautControlLightCycleCard();
+  card.setConfig({ growbox: "Blütezelt 1", show_header: false, language: "de" });
+  const { cleanup } = mountInWrapper(360, card);
+  try {
+    card.hass = {
+      language: "de",
+      states: {},
+      callWS: async <T>() => payload as unknown as T,
+    };
+    const legendBtn = await waitForShadow<HTMLButtonElement>(card, "button.lc-legend-btn");
+    const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
+    await nextFrame(card);
+    assertZeroOverflow(haCard);
+
+    // 1) Quiet-hours legend button meets >= 24px WCAG 2.5.8 target height and clears adjacent <kc-tooltip> (-7px halo)
+    const legendBtnRect = legendBtn.getBoundingClientRect();
+    expect(legendBtnRect.height).toBeGreaterThanOrEqual(24);
+    const adjTip = legendBtn.nextElementSibling as HTMLElement | null;
+    expect(adjTip?.tagName.toLowerCase()).toBe("kc-tooltip");
+    const adjTipBtn = adjTip!.shadowRoot!.querySelector<HTMLButtonElement>(".kc-tip-btn")!;
+    const adjTipRect = adjTipBtn.getBoundingClientRect();
+    const expandedTipLeft = adjTipRect.left - 7;
+    expect(expandedTipLeft).toBeGreaterThanOrEqual(legendBtnRect.right);
+
+    // 2) Multi-row legend <kc-tooltip> hitboxes (-7px halo) do not overlap vertically across rows
+    const legendTipRects = Array.from(card.shadowRoot!.querySelectorAll(".lc-legend kc-tooltip"))
+      .map((el) => el.shadowRoot!.querySelector<HTMLButtonElement>(".kc-tip-btn")!)
+      .map((btn) => {
+        const r = btn.getBoundingClientRect();
+        return { left: r.left - 7, right: r.right + 7, top: r.top - 7, bottom: r.bottom + 7 };
+      });
+    expect(legendTipRects.length).toBeGreaterThanOrEqual(3);
+    for (let i = 0; i < legendTipRects.length; i++) {
+      for (let j = i + 1; j < legendTipRects.length; j++) {
+        const a = legendTipRects[i];
+        const b = legendTipRects[j];
+        const overlapsX = a.left < b.right && a.right > b.left;
+        const overlapsY = a.top < b.bottom && a.bottom > b.top;
+        expect(overlapsX && overlapsY).toBe(false);
+      }
+    }
+
+    // 3) Wide German scrub tips at 31% and 69% stay clamped strictly inside .lc-now-track at 360px
+    const barStage = card.shadowRoot!.querySelector<HTMLElement>(".lc-bar-stage")!;
+    const track = card.shadowRoot!.querySelector<HTMLElement>(".lc-now-track")!;
+    const stageRect = barStage.getBoundingClientRect();
+    for (const frac of [0.31, 0.69, 0.74]) {
+      barStage.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          clientX: stageRect.left + stageRect.width * frac,
+          pointerType: "touch",
+          bubbles: true,
+        }),
+      );
+      await nextFrame(card);
+      await nextFrame(card);
+      const tip = card.shadowRoot!.querySelector<HTMLElement>(".lc-scrub-tip")!;
+      const tags = card.shadowRoot!.querySelector<HTMLElement>(".lc-scrub-tip-tags")!;
+      const trackRect = track.getBoundingClientRect();
+      const tipRect = tip.getBoundingClientRect();
+      expect(tipRect.left).toBeGreaterThanOrEqual(trackRect.left - 1);
+      expect(tipRect.right).toBeLessThanOrEqual(trackRect.right + 1);
+      expect(getComputedStyle(tags).textOverflow).toBe("ellipsis");
+      assertZeroOverflow(haCard);
+    }
+
+    // 4) Screen-reader live region reflects active scrub and outside-tap dismisses touch scrub
+    const srLive = card.shadowRoot!.querySelector<HTMLElement>(".lc-sr-live")!;
+    expect(srLive.textContent?.trim().length).toBeGreaterThan(0);
+    haCard.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true }));
+    await nextFrame(card);
+    expect(card.shadowRoot!.querySelector(".lc-scrub-tip")).toBeNull();
+    expect(srLive.textContent?.trim()).toBe("");
+  } finally {
+    cleanup();
+  }
+});
+
 test("status, overview, and actuators cards render action hints with snooze and capacity saturation pills with zero 360px overflow", async () => {
   const wsCalls: Array<Record<string, unknown>> = [];
 

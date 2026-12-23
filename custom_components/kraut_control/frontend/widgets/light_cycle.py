@@ -232,6 +232,13 @@ def build_light_cycle_response(
         "lights_off_time": _format_hhmm(lights_off_min) if lights_off_min is not None else None,
         "lights_on_minutes": lights_on_min,
         "hours_on": round(targets.hours_on, 2),
+        "effective_hours_on": (
+            0.0
+            if mode == "continuous_dark"
+            else 24.0
+            if mode == "continuous_light"
+            else round(effective_hours_on, 2)
+        ),
         "hours_off": round(targets.hours_off, 2),
         "next_transition_utc": (
             next_transition_utc.isoformat() if next_transition_utc is not None else None

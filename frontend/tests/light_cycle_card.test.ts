@@ -199,8 +199,12 @@ test("Lit Light Cycle card hydrates via WS and renders 24h SVG, flowering guard,
   assert.ok(root.querySelectorAll("kc-tooltip").length >= 4);
   assert.ok(root.textContent!.includes("Dunkelphase geschützt (12/12)"));
   assert.ok(root.textContent!.includes("Licht an um 20:00"));
-  assert.ok(root.textContent!.includes("4 h 12 min"));
+  assert.ok(root.textContent!.includes("4 Std. 12 Min."));
+  assert.ok(root.textContent!.includes("Rampe: 20 Min."));
+  assert.ok(root.textContent!.includes("Pre-Dark Purge: 20 Min."));
   assert.ok(root.textContent!.includes("Nachtruhe"));
+  // No native SVG <title> tooltip duplicating custom scrub pill
+  assert.equal(svgEl.querySelectorAll("title").length, 0);
   // Protected dark period attaches the guard tooltip directly to the status pill (no duplicate chip)
   assert.ok(root.querySelector(".lc-phase-pill kc-tooltip"));
   assert.equal(root.querySelector(".lc-chip.is-guard"), null);
@@ -1028,7 +1032,7 @@ test("Lit Light Cycle card supports more-info drilldown, interactive scrubbing, 
     // Day phase with armed flowering guard shows guard chip without duplication; unavailable lamp shows warn
     el.hass = {
       language: "de",
-      states: {},
+      states: { "light.blute_led": { state: "unavailable" } },
       callWS: async <T>(): Promise<T> =>
         ({
           ...payload,
@@ -1200,5 +1204,214 @@ test("Lit Light Cycle card adjusts countdown for clock skew, preserves loaded da
   } finally {
     el.remove();
     vi.useRealTimers();
+  }
+});
+
+test("Lit Light Cycle card handles shift targeting/dismiss, a11y live region & alert roles, display-only setConfig, watch keys, and short-day ramp clamping", async () => {
+  const serviceCalls: Array<{ domain: string; service: string; data: unknown; target: unknown }> =
+    [];
+  let wsCalls = 0;
+  let pushCb = null as ((payload: unknown) => void) | null;
+  let shouldFailCancel = true;
+
+  const basePayload: LightCyclePayload = {
+    found: true,
+    language: "de",
+    entry_id: "e_adv",
+    growbox: "Blüte 1",
+    mode: "normal",
+    is_lights_on: false,
+    has_grow_light: true,
+    actual_light_is_on: true,
+    dark_period_light_leak_guard: true,
+    grow_light_entity_id: "light.external_led",
+    next_transition_entity_id: "sensor.blute_1_next_light_transition",
+    is_dimmable: true,
+    lights_on_time: "08:00",
+    lights_off_time: "08:30",
+    lights_on_minutes: 480,
+    hours_on: 0.5,
+    effective_hours_on: 0.5,
+    hours_off: 23.5,
+    sunrise_ramp_minutes: 15,
+    sunset_ramp_minutes: 15,
+    pre_dark_purge_minutes: 10,
+    quiet_hours_enabled: true,
+    quiet_hours_start_minutes: 1320,
+    quiet_hours_end_minutes: 420,
+    server_local_minutes: 495,
+    lights_on_shift: {
+      start_time: "09:00",
+      current_time: "08:00",
+      target_time: "06:00",
+      max_minutes_per_day: 30,
+      direction: "earlier",
+      completed_steps: 2,
+      total_steps: 6,
+    },
+  };
+
+  const el = document.createElement("kraut-control-light-cycle-card") as InstanceType<
+    typeof KrautControlLightCycleCard
+  >;
+  document.body.appendChild(el);
+  try {
+    el.setConfig({ growbox: "Blüte 1", show_header: true });
+    el.hass = {
+      language: "de",
+      states: {},
+      connection: {
+        subscribeMessage: async (cb) => {
+          pushCb = cb as (payload: unknown) => void;
+          pushCb(basePayload);
+          return () => {};
+        },
+      },
+      callWS: async <T>() => {
+        wsCalls += 1;
+        return basePayload as T;
+      },
+      callService: async (domain, service, data, target) => {
+        if (shouldFailCancel) throw new Error("shift_denied");
+        serviceCalls.push({ domain, service, data, target });
+      },
+    };
+    await settle(el);
+
+    const root = el.shadowRoot!;
+    // Dynamic card size accounts for header + active danger alert + shift banner
+    assert.equal(el.getCardSize(), 8);
+    // Danger alert uses assertive role="alert"
+    const leakBanner = root.querySelector('[data-alert-id="light_leak"]');
+    assert.equal(leakBanner?.getAttribute("role"), "alert");
+    assert.equal(leakBanner?.getAttribute("aria-live"), "assertive");
+    // Short 30-min day clamps ramp overlays inside lit segment (<= 6.25 SVG units each)
+    const sunriseW = Number(
+      root.querySelector('rect[fill="url(#lc-sunrise-grad)"]')?.getAttribute("width"),
+    );
+    const sunsetW = Number(
+      root.querySelector('rect[fill="url(#lc-sunset-grad)"]')?.getAttribute("width"),
+    );
+    assert.ok(sunriseW > 0 && sunriseW <= 6.3, `expected sunrise clamped <= 6.25, got ${sunriseW}`);
+    assert.ok(sunsetW > 0 && sunsetW <= 6.3, `expected sunset clamped <= 6.25, got ${sunsetW}`);
+    // Missing quiet_hours_start/end falls back cleanly via minutes (never "undefined")
+    assert.ok(!(root.textContent || "").includes("undefined"));
+    assert.ok((root.textContent || "").includes("22:00–07:00"));
+    // German decimal ratio uses comma
+    assert.ok((root.textContent || "").includes("(0,5/23,5)"));
+
+    // Keyboard scrubbing updates persistent screen-reader live region outside role="img"
+    const barStage = root.querySelector<HTMLElement>(".lc-bar-stage")!;
+    const srLive = root.querySelector<HTMLElement>(".lc-sr-live")!;
+    assert.equal(srLive.getAttribute("role"), "status");
+    assert.equal(srLive.textContent?.trim(), "");
+    barStage.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await settle(el);
+    assert.ok(srLive.textContent?.includes("08:30"));
+
+    // Outside pointerdown dismisses touch scrub pill & clears sr-live
+    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    await settle(el);
+    assert.equal(root.querySelector(".lc-scrub-tip"), null);
+    assert.equal(srLive.textContent?.trim(), "");
+
+    // Shift cancel uses KrautControl-owned next_transition_entity_id (never external grow_light_entity_id)
+    const cancelBtn = root.querySelector<HTMLButtonElement>('[data-cancel-shift="true"]')!;
+    cancelBtn.click();
+    await settle(el);
+    const shiftErr = root.querySelector(".lc-shift-error");
+    assert.ok(shiftErr?.textContent?.includes("shift_denied"));
+    // Dismiss button clears shift error
+    shiftErr!.querySelector<HTMLButtonElement>(".kc-alert-dismiss")!.click();
+    await settle(el);
+    assert.equal(root.querySelector(".lc-shift-error"), null);
+
+    // Retry cancel succeeds targeting next_transition_entity_id
+    shouldFailCancel = false;
+    cancelBtn.click();
+    await settle(el);
+    assert.deepEqual(serviceCalls[0].target, {
+      entity_id: "sensor.blute_1_next_light_transition",
+    });
+
+    // If ONLY external grow_light_entity_id exists (no KC-owned entities), Cancel button is hidden
+    pushCb!({
+      ...basePayload,
+      next_transition_entity_id: null,
+      status_entity_id: null,
+      phase_entity_id: null,
+      quiet_hours_entity_id: null,
+    });
+    await settle(el);
+    assert.equal(root.querySelector('[data-cancel-shift="true"]'), null);
+
+    // Push clearing lights_on_shift also auto-clears any stale _shiftError
+    pushCb!({ ...basePayload, lights_on_shift: null });
+    await settle(el);
+    assert.equal(root.querySelector(".lc-shift-error"), null);
+
+    // Display-only setConfig toggle updates card size without firing a fallback WS call
+    el.setConfig({ growbox: "Blüte 1", show_header: false });
+    await settle(el);
+    assert.equal(wsCalls, 0);
+    assert.equal(el.getCardSize(), 6); // 5 (no header) + 1 (light_leak)
+  } finally {
+    el.remove();
+  }
+
+  // Fallback mode: display-only setConfig does not refetch, while status lights_on_shift attr does
+  let fallbackCalls = 0;
+  const elFb = document.createElement("kraut-control-light-cycle-card") as InstanceType<
+    typeof KrautControlLightCycleCard
+  >;
+  document.body.appendChild(elFb);
+  try {
+    const makeFbHass = (shiftAttr: unknown): HomeAssistant => ({
+      language: "en",
+      states: {
+        "sensor.fb_status": {
+          state: "optimal",
+          attributes: { is_lights_on: true, lights_on_shift: shiftAttr },
+        },
+      },
+      callWS: async <T>() => {
+        fallbackCalls += 1;
+        return {
+          found: true,
+          language: "en",
+          entry_id: "fb1",
+          growbox: "FB Tent",
+          status_entity_id: "sensor.fb_status",
+          mode: "normal",
+          is_lights_on: true,
+          hours_on: 12,
+          hours_off: 12,
+          lights_on_time: "06:00",
+          lights_off_time: "18:00",
+          lights_on_minutes: 360,
+          server_local_minutes: 720,
+        } as T;
+      },
+    });
+    elFb.setConfig({ growbox: "FB Tent", show_header: true });
+    elFb.hass = makeFbHass(null);
+    await settle(elFb);
+    assert.equal(fallbackCalls, 1);
+
+    // Toggling show_header / suppress_redundant_alerts does not refetch
+    elFb.setConfig({ growbox: "FB Tent", show_header: false, suppress_redundant_alerts: true });
+    await settle(elFb);
+    assert.equal(fallbackCalls, 1);
+
+    // Changing lights_on_shift attribute on status entity triggers fallback refresh
+    elFb.hass = makeFbHass({
+      current_time: "06:30",
+      target_time: "08:00",
+      completed_steps: 1,
+    });
+    await settle(elFb);
+    assert.equal(fallbackCalls, 2);
+  } finally {
+    elFb.remove();
   }
 });

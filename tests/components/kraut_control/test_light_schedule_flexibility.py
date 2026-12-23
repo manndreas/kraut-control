@@ -544,6 +544,7 @@ async def test_services_widgets_binary_sensor_logbook_and_reconfigure_end_to_end
     assert lc["found"] is True
     assert lc["lights_on_shift"] is not None
     assert lc["lights_on_shift"]["target_time"] == "08:00"
+    assert lc["effective_hours_on"] == lc["hours_on"]
 
     ro = build_run_overview_response(hass, growbox="Schedule Tent", language="en")
     assert ro["found"] is True
@@ -556,6 +557,27 @@ async def test_services_widgets_binary_sensor_logbook_and_reconfigure_end_to_end
     assert status_state is not None
     assert status_state.attributes["lights_on_shift"]["target_time"] == "08:00"
     assert status_state.attributes["phase_plan_due"] is False
+
+    # 2b) Earlier shift shortens effective_hours_on to match the earlier lights_off_time.
+    earlier_resp = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SHIFT_LIGHTS_ON_TIME,
+        {"entity_id": status_eid, "target_time": "04:00:00", "max_minutes_per_day": 30},
+        blocking=True,
+        return_response=True,
+    )
+    assert earlier_resp is not None
+    assert earlier_resp["shift"]["direction"] == "earlier"
+    lc_earlier = build_light_cycle_response(hass, growbox="Schedule Tent", language="en")
+    assert lc_earlier["found"] is True
+    assert lc_earlier["hours_on"] == 18.0
+    assert lc_earlier["effective_hours_on"] is not None
+    assert lc_earlier["effective_hours_on"] <= lc_earlier["hours_on"]
+    expected_off_min = round(
+        (lc_earlier["lights_on_minutes"] + lc_earlier["effective_hours_on"] * 60.0) % 1440.0
+    )
+    expected_off_hhmm = f"{expected_off_min // 60:02d}:{expected_off_min % 60:02d}"
+    assert lc_earlier["lights_off_time"] == expected_off_hhmm
 
     # 3) Cancel shift keeps current reached time and clears shift.
     cancel_resp = await hass.services.async_call(
@@ -982,3 +1004,31 @@ async def test_widgets_and_coordinator_honor_active_lights_on_shift(
     resolved_done = coord.resolve_effective_photoperiod()
     assert resolved_done.effective_lights_on_time == time(10, 0)
     assert resolved_done.window.is_lights_on is False
+
+    # 7) Active earlier-shift day: light_cycle widget exposes shortened effective_hours_on (11.5h)
+    #    matching lights_off_time (19:30) while keeping phase target ratio hours_on=12.0.
+    earlier_shift = LightsOnShiftState(
+        start_time=time(8, 0),
+        current_time=time(8, 0),
+        target_time=time(6, 0),
+        max_minutes_per_day=30,
+        step_direction=-1,
+        next_step_at_utc=datetime(2026, 6, 15, 19, 30, tzinfo=UTC),
+        total_steps=4,
+        completed_steps=0,
+    )
+    coord.data = replace(
+        coord.data,
+        result=replace(
+            coord.data.result,
+            counters=replace(coord.data.result.counters, lights_on_shift=earlier_shift),
+            completed_lights_on_time=None,
+        ),
+    )
+    freezer.move_to("2026-06-15T12:00:00+00:00")
+    lc_short = build_light_cycle_response(hass, growbox="Shifted Tent", language="en")
+    assert lc_short["found"] is True
+    assert lc_short["hours_on"] == 12.0
+    assert lc_short["effective_hours_on"] == 11.5
+    assert lc_short["lights_on_time"] == "08:00"
+    assert lc_short["lights_off_time"] == "19:30"

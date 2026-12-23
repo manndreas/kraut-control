@@ -297,7 +297,7 @@ export const KC_ALERT_STYLES = css`
   }
 
   .kc-alert-banner.is-info ha-icon {
-    color: #00acc1;
+    color: color-mix(in srgb, #00acc1 70%, var(--primary-text-color));
   }
 
   .kc-alert-stack {

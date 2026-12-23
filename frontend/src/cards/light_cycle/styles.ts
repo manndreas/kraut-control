@@ -41,11 +41,11 @@ export const LIGHT_CYCLE_STYLES = css`
   .lc-genetics-badge ha-icon,
   .lc-chip.is-genetics ha-icon {
     --mdc-icon-size: 14px;
-    color: #059669;
+    color: color-mix(in srgb, #10b981 70%, var(--primary-text-color));
   }
   .lc-genetics-badge.is-auto ha-icon,
   .lc-chip.is-genetics.is-auto ha-icon {
-    color: #7c3aed;
+    color: color-mix(in srgb, #8b5cf6 74%, var(--primary-text-color));
   }
 
   /* ── Tier 1: Top Active Alerts / Overrides Stack (builds on KC_ALERT_STYLES .kc-alerts / .kc-alert-banner) ── */
@@ -79,10 +79,10 @@ export const LIGHT_CYCLE_STYLES = css`
     flex-shrink: 0;
   }
   .lc-phase-pill.is-day ha-icon {
-    color: #f59e0b;
+    color: var(--kc-warn-accent);
   }
   .lc-phase-pill.is-dark ha-icon {
-    color: #5c6bc0;
+    color: color-mix(in srgb, #5c6bc0 76%, var(--primary-text-color));
   }
   .lc-countdown {
     color: var(--secondary-text-color);
@@ -102,7 +102,18 @@ export const LIGHT_CYCLE_STYLES = css`
   .lc-now-track {
     position: relative;
     height: 22px;
-    margin-bottom: 7px;
+    margin-bottom: 9px;
+  }
+  .lc-sr-live {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
   .lc-now-lbl {
     position: absolute;
@@ -121,6 +132,7 @@ export const LIGHT_CYCLE_STYLES = css`
   }
   .lc-scrub-tip {
     position: absolute;
+    left: calc(var(--lc-scrub-x, 50%) + var(--lc-scrub-shift, 0px));
     bottom: 0;
     z-index: 15;
     display: inline-flex;
@@ -139,21 +151,18 @@ export const LIGHT_CYCLE_STYLES = css`
     line-height: 1.3;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
     transform: translateX(-50%);
     pointer-events: none;
   }
-  .lc-scrub-tip.is-start {
-    left: 0;
-    transform: none;
-  }
-  .lc-scrub-tip.is-end {
-    right: 0;
-    transform: none;
-  }
   .lc-scrub-tip strong {
     font-weight: 700;
+    flex-shrink: 0;
+  }
+  .lc-scrub-tip-tags {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .lc-bar-stage {
@@ -213,7 +222,7 @@ export const LIGHT_CYCLE_STYLES = css`
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: var(--primary-color, #03a9f4);
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 76%, var(--primary-text-color));
     border: 1px solid var(--ha-card-background, var(--card-background-color, #fff));
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
     box-sizing: border-box;
@@ -265,10 +274,10 @@ export const LIGHT_CYCLE_STYLES = css`
     min-width: 4px;
   }
   .lc-subseg.is-purge {
-    background: #00acc1;
+    background: color-mix(in srgb, #00acc1 68%, var(--primary-text-color));
   }
   .lc-subseg.is-purge.is-active {
-    background: #00bcd4;
+    background: color-mix(in srgb, #00bcd4 65%, var(--primary-text-color));
     box-shadow: 0 0 6px color-mix(in srgb, #00bcd4 65%, transparent);
   }
   .lc-subseg.is-quiet {
@@ -322,10 +331,11 @@ export const LIGHT_CYCLE_STYLES = css`
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 8px 6px;
     margin-top: 10px;
   }
   .lc-chip {
+    min-height: 26px;
     padding: 4px 10px;
     line-height: 1.3;
     color: var(--secondary-text-color);
@@ -359,7 +369,7 @@ export const LIGHT_CYCLE_STYLES = css`
     color: var(--primary-text-color);
   }
   .lc-chip.is-guard ha-icon {
-    color: #5c6bc0;
+    color: color-mix(in srgb, #5c6bc0 72%, var(--primary-text-color));
   }
   .lc-chip.is-lamp {
     color: var(--primary-text-color);
@@ -369,7 +379,7 @@ export const LIGHT_CYCLE_STYLES = css`
     border-color: color-mix(in srgb, #f59e0b 38%, transparent);
   }
   .lc-chip.is-lamp.is-on ha-icon:first-child {
-    color: #f59e0b;
+    color: var(--kc-warn-accent);
   }
   .lc-chip.is-lamp.is-warn {
     background: color-mix(in srgb, var(--warning-color, #f59e0b) 14%, transparent);
@@ -391,7 +401,7 @@ export const LIGHT_CYCLE_STYLES = css`
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px 14px;
+    gap: 10px 14px;
     margin-top: 10px;
     padding-top: 8px;
     border-top: 1px solid var(--kc-divider);
@@ -403,6 +413,7 @@ export const LIGHT_CYCLE_STYLES = css`
   .lc-legend-item {
     display: inline-flex;
     align-items: center;
+    min-height: 24px;
     gap: 5px;
     font-weight: 500;
   }
@@ -411,6 +422,10 @@ export const LIGHT_CYCLE_STYLES = css`
     --kc-tip-font-size: 10px;
     --kc-tip-gap: 0px;
     --kc-tip-offset-y: -0.5px;
+  }
+  .lc-legend-btn + kc-tooltip {
+    /* Leave >= 9px gap so <kc-tooltip>'s -7px touch halo never overlaps the open-in-new button. */
+    --kc-tip-gap: 4px;
   }
   .lc-legend-item.is-active-purge {
     color: var(--primary-text-color);
@@ -421,8 +436,9 @@ export const LIGHT_CYCLE_STYLES = css`
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 1px 4px;
-    margin: -1px -4px;
+    min-height: 24px;
+    padding: 3px 6px;
+    margin: -3px 0 -3px -6px;
     border: none;
     border-radius: 4px;
     background: transparent;
@@ -450,6 +466,15 @@ export const LIGHT_CYCLE_STYLES = css`
     border-radius: 50%;
     display: inline-block;
     flex-shrink: 0;
+  }
+  .lc-dot.is-lit {
+    background: color-mix(in srgb, #f59e0b 68%, var(--primary-text-color));
+  }
+  .lc-dot.is-purge {
+    background: color-mix(in srgb, #00acc1 72%, var(--primary-text-color));
+  }
+  .lc-dot.is-quiet {
+    background: #9575cd;
   }
   .lc-dot.is-ramp {
     width: 12px;

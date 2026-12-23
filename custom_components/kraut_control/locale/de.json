@@ -363,6 +363,7 @@
     "shift_cancelling": "Bricht ab…",
     "shift_cancelled_toast": "Sanfte Licht-Verschiebung abgebrochen.",
     "shift_cancel_error": "Shift konnte nicht abgebrochen werden:",
+    "dismiss_btn": "Schließen",
     "retry_btn": "Erneut versuchen",
     "open_details": "Details öffnen",
     "loading": "Lade Lichtzyklus…",

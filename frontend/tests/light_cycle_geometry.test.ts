@@ -10,6 +10,7 @@ import {
   formatGeneticsLabel,
   formatHHMM,
   formatLightLiveReadout,
+  formatRampDuration,
   formatRampWindows,
   formatRatio,
   isMinuteInSegments,
@@ -147,6 +148,23 @@ describe("light_cycle/geometry cycle layout & timers", () => {
     expect(zeroHours.sunriseSegments).toEqual([]);
     expect(zeroHours.sunsetSegments).toEqual([]);
     expect(zeroHours.purgeSegments).toEqual([]);
+
+    // Active earlier-shift day: effective_hours_on shortens lit, sunset, and purge windows
+    const shifted = computeLightCycleGeometry(
+      makePayload({
+        lights_on_minutes: 8 * 60,
+        hours_on: 12,
+        effective_hours_on: 11.5,
+        is_dimmable: true,
+        sunrise_ramp_minutes: 20,
+        sunset_ramp_minutes: 20,
+        pre_dark_purge_minutes: 20,
+      }),
+    );
+    expect(shifted.litSegments).toEqual([{ startMin: 480, endMin: 1170 }]);
+    expect(shifted.sunsetSegments).toEqual([{ startMin: 1150, endMin: 1170 }]);
+    expect(shifted.purgeSegments).toEqual([{ startMin: 1150, endMin: 1170 }]);
+    expect(formatRampWindows(shifted)).toBe("08:00–08:20 · 19:10–19:30");
   });
 
   it("advances live local minutes and computes countdowns to next transition", () => {
@@ -229,10 +247,20 @@ describe("light_cycle/geometry cycle layout & timers", () => {
 describe("light_cycle/geometry formatting helpers", () => {
   it("formats countdowns, bar X coordinates, HH:MM, ratios, and ramp windows", () => {
     expect(formatCountdownMinutes(-5)).toBe("< 1 min");
-    expect(formatCountdownMinutes(0.2, "< 1 Min.")).toBe("< 1 Min.");
+    expect(formatCountdownMinutes(0.2, "< 1 Min.", "de")).toBe("< 1 Min.");
     expect(formatCountdownMinutes(18)).toBe("18 min");
+    expect(formatCountdownMinutes(18, "< 1 Min.", "de")).toBe("18 Min.");
     expect(formatCountdownMinutes(120)).toBe("2 h");
+    expect(formatCountdownMinutes(120, "< 1 Min.", "de")).toBe("2 Std.");
     expect(formatCountdownMinutes(635)).toBe("10 h 35 min");
+    expect(formatCountdownMinutes(635, "< 1 Min.", "de")).toBe("10 Std. 35 Min.");
+
+    expect(formatRampDuration(20, 20, "en")).toBe("20 min");
+    expect(formatRampDuration(20, 20, "de")).toBe("20 Min.");
+    expect(formatRampDuration(15, 30, "en")).toBe("15 / 30 min");
+    expect(formatRampDuration(15, 30, "de")).toBe("15 / 30 Min.");
+    expect(formatRampDuration(60, 90, "en")).toBe("1 h / 1 h 30 min");
+    expect(formatRampDuration(0, 25, "de")).toBe("25 Min.");
 
     expect(minToPct(-10)).toBe(0);
     expect(minToPct(720)).toBe(50);
@@ -250,6 +278,7 @@ describe("light_cycle/geometry formatting helpers", () => {
 
     expect(formatRatio(18, 6)).toBe("18/6");
     expect(formatRatio(12.5, 11.5)).toBe("12.5/11.5");
+    expect(formatRatio(12.5, 11.5, "de")).toBe("12,5/11,5");
 
     const bothRamps = computeLightCycleGeometry(
       makePayload({

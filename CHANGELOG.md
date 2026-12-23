@@ -174,6 +174,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   navigation, `tabpanel` linkage, an external screen-reader live region,
   `>= 24 px` touch targets, non-AKF mold-ceiling wording, localized config-form
   options, dynamic card sizing, and display-only `setConfig` guards.
+- **24h Light Cycle Card (`light-cycle-card`):** Exposed and honored
+  `effective_hours_on` so shortened earlier-shift days align the lit bar,
+  sunset ramp, Pre-Dark Purge sub-track, and scrubbing with `lights_off_time`;
+  removed the broken external `grow_light_entity_id` fallback when cancelling
+  lights-on shifts and added dismissible/auto-clearing shift errors; enlarged
+  legend buttons to `>= 24 px` and eliminated `<kc-tooltip>` hitbox overlaps;
+  added a screen-reader live region for keyboard scrubbing, `role="alert"` on
+  critical danger banners, touch outside-tap dismiss, viewport-clamped scrub
+  tooltips with ellipsis at `360 px`, and removed duplicate native SVG
+  `<title>` popups; upgraded Light/Dark WCAG 1.4.11 contrast across icons,
+  legend dots, purge sub-tracks, cursor dots, and info banners; localized DE
+  duration units (`Std.`/`Min.`) and decimal ratios; guarded display-only
+  `setConfig` updates, reconnect sync, short-day ramp clamping, watch keys for
+  `lights_on_shift`/`inspection_light_active`, and dynamic card sizing.
 - **Dashboard Cards, Timers & Mobile Polish:** Preserved card content during
   brief refresh errors, fixed clock-skew countdown drift and stale `"1 min"`
   timers (syncing on browser tab resume), made Curing jar gauges

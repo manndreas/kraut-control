@@ -55,6 +55,7 @@ class LightCyclePayload(TypedDict):
     lights_off_time: NotRequired[str | None]
     lights_on_minutes: NotRequired[float]
     hours_on: NotRequired[float]
+    effective_hours_on: NotRequired[float]
     hours_off: NotRequired[float]
     next_transition_utc: NotRequired[str | None]
     next_transition_local: NotRequired[str | None]

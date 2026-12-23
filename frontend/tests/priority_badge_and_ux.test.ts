@@ -224,11 +224,10 @@ describe("Priority badge, inline markdown, and quiet-hours UX components", () =>
 
     el.hass = {
       language: "en",
-      states: {},
+      states: { "switch.tent_1_quiet_hours_enabled": { state: "on" } },
       callWS: async <T>() => makePayload(true) as unknown as T,
       callService: async () => undefined,
     };
-    el.setConfig({ growbox: "Tent 1", show_header: false });
     await settle(el);
     assert.ok((el.shadowRoot!.textContent || "").includes("22:00–07:00 (active until 07:00)"));
     el.remove();

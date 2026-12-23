@@ -19,6 +19,7 @@ import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { LIGHT_CYCLE_I18N, type LightCycleI18nKey } from "../../generated/i18n/light_cycle.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
+import { formatDuration } from "../../shared/format.ts";
 import {
   KC_ALERT_STYLES,
   KC_BUTTON_STYLES,
@@ -49,6 +50,7 @@ import {
   formatGeneticsLabel,
   formatHHMM,
   formatLightLiveReadout,
+  formatRampDuration,
   formatRampWindows,
   formatRatio,
   isMinuteInSegments,
@@ -86,6 +88,7 @@ export {
   formatCountdownMinutes,
   formatGeneticsLabel,
   formatLightLiveReadout,
+  formatRampDuration,
   formatRampWindows,
   isMinuteInSegments,
   isScheduleExpectingLight,
@@ -130,6 +133,7 @@ export class KrautControlLightCycleCard extends LitElement {
   private _fetchedAtMs: number | null = null;
   private _stageResizeObs: ResizeObserver | null = null;
   private _observedStageEl: HTMLElement | null = null;
+  private _outsideScrubListening = false;
   private readonly _poll = new IntervalController(this);
   private readonly _widget: WidgetDataController<LightCyclePayload>;
 
@@ -154,15 +158,22 @@ export class KrautControlLightCycleCard extends LitElement {
       retryCooldownMs: 15_000,
       getParams: () => this._wsParams(),
       getWatchKey: () => this._computeWatchKey(),
-      onData: (_payload, receivedAtMs) => {
+      onData: (payload, receivedAtMs) => {
         this._fetchedAtMs = receivedAtMs;
         this._nowMs = receivedAtMs;
+        if (!payload.lights_on_shift) {
+          this._shiftError = null;
+        }
       },
     });
   }
 
   override connectedCallback(): void {
     super.connectedCallback();
+    this._nowMs = Date.now();
+    if (this.hasUpdated) {
+      this._syncStageObserver();
+    }
     if (!this._poll.running) {
       const tick = (): void => {
         this._nowMs = Date.now();
@@ -197,10 +208,53 @@ export class KrautControlLightCycleCard extends LitElement {
     super.disconnectedCallback();
     this._poll.stop();
     this._disconnectStageObserver();
+    this._setScrubMin(null);
   }
 
   protected override updated(): void {
     this._syncStageObserver();
+    this._syncScrubTipPosition();
+  }
+
+  private readonly _onDocPointerDown = (ev: Event): void => {
+    const stageEl = this.shadowRoot?.querySelector<HTMLElement>(".lc-bar-stage") ?? null;
+    const path = typeof ev.composedPath === "function" ? ev.composedPath() : [];
+    if (!stageEl || !path.includes(stageEl)) {
+      this._setScrubMin(null);
+    }
+  };
+
+  private _setScrubMin(min: number | null): void {
+    this._scrubMin = min;
+    if (typeof document === "undefined") return;
+    if (min !== null && !this._outsideScrubListening) {
+      this._outsideScrubListening = true;
+      document.addEventListener("pointerdown", this._onDocPointerDown, true);
+    } else if (min === null && this._outsideScrubListening) {
+      this._outsideScrubListening = false;
+      document.removeEventListener("pointerdown", this._onDocPointerDown, true);
+    }
+  }
+
+  private _syncScrubTipPosition(): void {
+    if (this._scrubMin === null) return;
+    const track = this.shadowRoot?.querySelector<HTMLElement>(".lc-now-track");
+    const tip = this.shadowRoot?.querySelector<HTMLElement>(".lc-scrub-tip");
+    if (!track || !tip) return;
+    tip.style.setProperty("--lc-scrub-shift", "0px");
+    const trackRect = track.getBoundingClientRect();
+    const tipRect = tip.getBoundingClientRect();
+    if (trackRect.width <= 0 || tipRect.width <= 0) return;
+    let shift = 0;
+    if (tipRect.right > trackRect.right) {
+      shift = trackRect.right - tipRect.right;
+    }
+    if (tipRect.left + shift < trackRect.left) {
+      shift = trackRect.left - tipRect.left;
+    }
+    if (shift !== 0) {
+      tip.style.setProperty("--lc-scrub-shift", `${Math.round(shift)}px`);
+    }
   }
 
   private _disconnectStageObserver(): void {
@@ -242,10 +296,24 @@ export class KrautControlLightCycleCard extends LitElement {
   setConfig(config: LightCycleCardConfig): void {
     const prevGrowbox = this._config.growbox;
     const prevEntity = this._config.entity;
+    const prevLang = this._config.language;
     this._config = config || {};
     const targetChanged =
       this._config.growbox !== prevGrowbox || this._config.entity !== prevEntity;
-    this._widget.resetForConfig(targetChanged, true);
+    const langChanged = this._config.language !== prevLang;
+    if (targetChanged) {
+      this._setScrubMin(null);
+      this._shiftError = null;
+      this._cancellingShift = false;
+      this._lastBoundaryRefreshKey = "";
+      this._lastBoundaryRefreshAtMs = 0;
+      this._fetchedAtMs = null;
+    }
+    // Display-only toggles (show_header, suppress_redundant_alerts) do not need a WS refetch
+    // once data is already loaded, while error/empty states still recover immediately.
+    const needsResync =
+      targetChanged || langChanged || !this._widget.data || Boolean(this._widget.error);
+    this._widget.resetForConfig(targetChanged, needsResync, { resync: needsResync });
   }
 
   set hass(hass: HomeAssistant | null) {
@@ -257,7 +325,16 @@ export class KrautControlLightCycleCard extends LitElement {
   }
 
   getCardSize(): number {
-    return 2;
+    const data = this._widget.data;
+    if (!data?.found) return 2;
+    const showHeader = this._config.show_header !== false;
+    const alerts = computeLightCycleAlerts(
+      data,
+      this._resolvedLang(),
+      Boolean(this._config.suppress_redundant_alerts),
+    );
+    const extraBanners = alerts.length + (data.lights_on_shift ? 1 : 0);
+    return (showHeader ? 6 : 5) + extraBanners;
   }
 
   getGridOptions(): Record<string, unknown> {
@@ -287,10 +364,17 @@ export class KrautControlLightCycleCard extends LitElement {
     const quietEid = data?.quiet_hours_entity_id || "";
     const lightEid = data?.grow_light_entity_id || "";
     const powerEid = data?.light_power_sensor_entity_id || "";
+    const statusState = statusEid && states ? states[statusEid] : undefined;
     const stPhase = phaseEid && states ? (states[phaseEid]?.state ?? "") : "";
-    const stStatus = statusEid && states ? (states[statusEid]?.state ?? "") : "";
-    const stLights =
-      statusEid && states ? String(states[statusEid]?.attributes?.is_lights_on ?? "") : "";
+    const stStatus = statusState?.state ?? "";
+    const statusAttrs = statusState?.attributes;
+    const stLights = String(statusAttrs?.is_lights_on ?? "");
+    const stInsp = String(statusAttrs?.inspection_light_active ?? "");
+    const rawShift = statusAttrs?.lights_on_shift as Record<string, unknown> | null | undefined;
+    const stShift =
+      rawShift && typeof rawShift === "object"
+        ? `${String(rawShift.current_time ?? "")}:${String(rawShift.target_time ?? "")}:${String(rawShift.completed_steps ?? "")}`
+        : "";
     const stTrans = transEid && states ? (states[transEid]?.state ?? "") : "";
     const stQuiet = quietEid && states ? (states[quietEid]?.state ?? "") : "";
     const lightState = lightEid && states ? states[lightEid] : undefined;
@@ -300,7 +384,7 @@ export class KrautControlLightCycleCard extends LitElement {
     const rawPower = powerEid && states ? states[powerEid]?.state : undefined;
     // Quantize watts so sub-watt sensor jitter does not trigger fallback WS refetches.
     const stPower = quantizePowerState(rawPower);
-    return `${lang}|${growbox}|${cfgEntity}|${stPhase}|${stStatus}|${stLights}|${stTrans}|${stQuiet}|${stLight}|${stPower}`;
+    return `${lang}|${growbox}|${cfgEntity}|${stPhase}|${stStatus}|${stLights}|${stInsp}|${stShift}|${stTrans}|${stQuiet}|${stLight}|${stPower}`;
   }
 
   private _lbl(key: LightCycleI18nKey, params?: Readonly<Record<string, string | number>>): string {
@@ -325,7 +409,7 @@ export class KrautControlLightCycleCard extends LitElement {
   private _onBarPointerDown(ev: PointerEvent): void {
     const min = this._minuteFromPointerEvent(ev);
     if (min !== null) {
-      this._scrubMin = min;
+      this._setScrubMin(min);
     }
   }
 
@@ -333,25 +417,25 @@ export class KrautControlLightCycleCard extends LitElement {
     if (ev.pointerType !== "mouse" && ev.buttons === 0) return;
     const min = this._minuteFromPointerEvent(ev);
     if (min !== null) {
-      this._scrubMin = min;
+      this._setScrubMin(min);
     }
   }
 
   private _onBarPointerLeave(ev: PointerEvent): void {
     if (ev.pointerType === "mouse") {
-      this._scrubMin = null;
+      this._setScrubMin(null);
     }
   }
 
   private _onBarBlur(): void {
-    this._scrubMin = null;
+    this._setScrubMin(null);
   }
 
   private _onBarKeyDown(ev: KeyboardEvent, liveMin: number): void {
     if (ev.key === "Escape") {
       if (this._scrubMin !== null) {
         ev.stopPropagation();
-        this._scrubMin = null;
+        this._setScrubMin(null);
       }
       return;
     }
@@ -359,29 +443,31 @@ export class KrautControlLightCycleCard extends LitElement {
     if (ev.key === "ArrowLeft") {
       ev.preventDefault();
       const base = this._scrubMin ?? Math.round(liveMin);
-      this._scrubMin = (base - step + MINUTES_PER_DAY) % MINUTES_PER_DAY;
+      this._setScrubMin((base - step + MINUTES_PER_DAY) % MINUTES_PER_DAY);
     } else if (ev.key === "ArrowRight") {
       ev.preventDefault();
       const base = this._scrubMin ?? Math.round(liveMin);
-      this._scrubMin = (base + step) % MINUTES_PER_DAY;
+      this._setScrubMin((base + step) % MINUTES_PER_DAY);
     } else if (ev.key === "Home") {
       ev.preventDefault();
-      this._scrubMin = 0;
+      this._setScrubMin(0);
     } else if (ev.key === "End") {
       ev.preventDefault();
-      this._scrubMin = MINUTES_PER_DAY - 1;
+      this._setScrubMin(MINUTES_PER_DAY - 1);
     }
   }
 
   private _renderAlerts(alerts: readonly LightCycleAlert[]): TemplateResult | typeof nothing {
     if (alerts.length === 0) return nothing;
     return html`
-      <div class="kc-alerts" role="status" aria-live="polite">
+      <div class="kc-alerts">
         ${alerts.map(
           (alert) => html`
             <div
               class="kc-alert-banner is-${alert.severity}"
               data-alert-id=${alert.id}
+              role=${alert.severity === "danger" ? "alert" : "status"}
+              aria-live=${alert.severity === "danger" ? "assertive" : "polite"}
             >
               <ha-icon icon=${alert.icon} aria-hidden="true"></ha-icon>
               <span>${alert.text}</span>
@@ -401,7 +487,6 @@ export class KrautControlLightCycleCard extends LitElement {
     const lang = this._resolvedLang();
     const nowPct = minToPct(liveMin);
     const nowText = formatHHMM(liveMin);
-    const rampLabel = this._lbl("ramp_label");
     const ariaLabel = buildTimelineAriaLabel(d, liveMin, remainMin, lang);
     const inspection =
       this._scrubMin !== null ? describeTimelineMinute(this._scrubMin, d, geom, lang) : null;
@@ -409,6 +494,11 @@ export class KrautControlLightCycleCard extends LitElement {
 
     const toSvgX = (min: number): number =>
       (Math.max(0, Math.min(MINUTES_PER_DAY, min)) / MINUTES_PER_DAY) * _SVG_W;
+    const totalLitSvgW = geom.litSegments.reduce(
+      (acc, seg) => acc + Math.max(0, toSvgX(seg.endMin) - toSvgX(seg.startMin)),
+      0,
+    );
+    const maxRampVisualW = Math.min(MIN_RAMP_VISUAL_W, totalLitSvgW / 2);
     const hasPurgeTrack = geom.purgeSegments.length > 0;
     const hasQuietTrack = geom.quietSegments.length > 0;
     const dpr =
@@ -430,16 +520,19 @@ export class KrautControlLightCycleCard extends LitElement {
             inspection && scrubPct !== null
               ? html`
                 <span
-                  class="lc-scrub-tip ${scrubPct < 30 ? "is-start" : scrubPct > 70 ? "is-end" : ""}"
-                  style=${scrubPct < 30 || scrubPct > 70 ? "" : `left:${scrubPct.toFixed(2)}%`}
+                  class="lc-scrub-tip"
+                  style="--lc-scrub-x:${scrubPct.toFixed(2)}%"
                 >
                   <strong>${inspection.timeText}</strong>
-                  <span>· ${inspection.tags.join(" · ")}</span>
+                  <span class="lc-scrub-tip-tags">· ${inspection.tags.join(" · ")}</span>
                 </span>
               `
               : nothing
           }
         </div>
+        <span class="lc-sr-live" role="status" aria-live="polite">
+          ${inspection ? `${inspection.timeText} · ${inspection.tags.join(" · ")}` : ""}
+        </span>
 
         <div
           class="lc-bar-stage"
@@ -486,24 +579,29 @@ export class KrautControlLightCycleCard extends LitElement {
                 return svg`<rect x="${x}" y="0" width="${w}" height="${_SVG_H}" fill="url(#lc-lit-grad)"></rect>`;
               })}
 
-              <!-- Sunrise ramp overlay (enforces visual minimum width for short ramps) -->
+              <!-- Sunrise ramp overlay (clamped inside lit segment so short cycles never bleed) -->
               ${geom.sunriseSegments.map((seg) => {
                 const x = toSvgX(seg.startMin);
                 const naturalW = toSvgX(seg.endMin) - x;
-                const maxAvailW = _SVG_W - x;
-                const w = Math.min(maxAvailW, Math.max(MIN_RAMP_VISUAL_W, naturalW));
-                const winText = `${formatHHMM(seg.startMin)}–${formatHHMM(seg.endMin)}`;
-                return svg`<rect x="${x}" y="0" width="${w}" height="${_SVG_H}" fill="url(#lc-sunrise-grad)"><title>${rampLabel}: ${winText}</title></rect>`;
+                const litSeg = geom.litSegments.find(
+                  (ls) => seg.startMin >= ls.startMin && seg.startMin < ls.endMin,
+                );
+                const maxLitW = litSeg ? toSvgX(litSeg.endMin) - x : _SVG_W - x;
+                const w = Math.min(_SVG_W - x, maxLitW, Math.max(maxRampVisualW, naturalW));
+                return svg`<rect x="${x}" y="0" width="${w}" height="${_SVG_H}" fill="url(#lc-sunrise-grad)"></rect>`;
               })}
 
               <!-- Sunset ramp overlay -->
               ${geom.sunsetSegments.map((seg) => {
                 const xEnd = toSvgX(seg.endMin);
                 const naturalW = xEnd - toSvgX(seg.startMin);
-                const w = Math.min(xEnd, Math.max(MIN_RAMP_VISUAL_W, naturalW));
+                const litSeg = geom.litSegments.find(
+                  (ls) => seg.endMin > ls.startMin && seg.endMin <= ls.endMin,
+                );
+                const maxLitW = litSeg ? xEnd - toSvgX(litSeg.startMin) : xEnd;
+                const w = Math.min(xEnd, maxLitW, Math.max(maxRampVisualW, naturalW));
                 const x = Math.max(0, xEnd - w);
-                const winText = `${formatHHMM(seg.startMin)}–${formatHHMM(seg.endMin)}`;
-                return svg`<rect x="${x}" y="0" width="${w}" height="${_SVG_H}" fill="url(#lc-sunset-grad)"><title>${rampLabel}: ${winText}</title></rect>`;
+                return svg`<rect x="${x}" y="0" width="${w}" height="${_SVG_H}" fill="url(#lc-sunset-grad)"></rect>`;
               })}
             </svg>
           </div>
@@ -652,7 +750,7 @@ export class KrautControlLightCycleCard extends LitElement {
     const mode = d.mode ?? "normal";
     const geom = computeLightCycleGeometry(d);
     const liveMin = computeLiveLocalMinutes(d, this._nowMs, this._fetchedAtMs);
-    const ratio = formatRatio(d.hours_on ?? 0, d.hours_off ?? 24);
+    const ratio = formatRatio(d.hours_on ?? 0, d.hours_off ?? 24, lang);
     const remainMin = computeMinutesUntilTransition(d, this._widget.serverNowMs(this._nowMs));
     const alerts = computeLightCycleAlerts(
       d,
@@ -702,7 +800,7 @@ export class KrautControlLightCycleCard extends LitElement {
         const durText =
           remainMin !== null
             ? this._lbl("in_duration", {
-                duration: formatCountdownMinutes(remainMin, this._lbl("less_than_minute")),
+                duration: formatCountdownMinutes(remainMin, this._lbl("less_than_minute"), lang),
               })
             : "";
         countdownHtml = html`
@@ -717,11 +815,9 @@ export class KrautControlLightCycleCard extends LitElement {
     const sunsetMin = Math.round(d.sunset_ramp_minutes ?? 0);
     const hasRamps =
       mode === "normal" && Boolean(d.is_dimmable) && (sunriseMin > 0 || sunsetMin > 0);
-    const rampDurationText =
-      sunriseMin > 0 && sunsetMin > 0 && sunriseMin !== sunsetMin
-        ? `${sunriseMin} / ${sunsetMin} min`
-        : `${sunriseMin > 0 ? sunriseMin : sunsetMin} min`;
-    const hasPurge = mode === "normal" && (d.pre_dark_purge_minutes ?? 0) > 0;
+    const rampDurationText = formatRampDuration(sunriseMin, sunsetMin, lang);
+    const purgeMin = Math.round(d.pre_dark_purge_minutes ?? 0);
+    const hasPurge = mode === "normal" && geom.purgeSegments.length > 0 && purgeMin > 0;
     const lightReadout = formatLightLiveReadout(d, lang);
     const geneticsLabel = formatGeneticsLabel(d.genetics_type, lang);
     const isAutoflower =
@@ -910,7 +1006,7 @@ export class KrautControlLightCycleCard extends LitElement {
                   mode === "normal" && d.lights_on_time && d.lights_off_time
                     ? html`
                       <span class="lc-legend-item">
-                        <span class="lc-dot" style="background:#f59e0b"></span>
+                        <span class="lc-dot is-lit" aria-hidden="true"></span>
                         <span>${d.lights_on_time}–${d.lights_off_time}</span>
                       </span>
                     `
@@ -920,7 +1016,7 @@ export class KrautControlLightCycleCard extends LitElement {
                   hasRamps
                     ? html`
                       <span class="lc-legend-item">
-                        <span class="lc-dot is-ramp"></span>
+                        <span class="lc-dot is-ramp" aria-hidden="true"></span>
                         <span>${this._lbl("ramp_label")}: ${rampDurationText}</span>
                         <kc-tooltip
                           label=${this._lbl("ramp_label")}
@@ -936,11 +1032,8 @@ export class KrautControlLightCycleCard extends LitElement {
                   hasPurge
                     ? html`
                       <span class="lc-legend-item ${d.in_pre_dark_purge ? "is-active-purge" : ""}">
-                        <span class="lc-dot" style="background:#00acc1"></span>
-                        <span>
-                          ${this._lbl("purge_label")}:
-                          ${Math.round(d.pre_dark_purge_minutes ?? 0)} min
-                        </span>
+                        <span class="lc-dot is-purge" aria-hidden="true"></span>
+                        <span>${this._lbl("purge_label")}: ${formatDuration(purgeMin * 60, lang, { style: "spaced" })}</span>
                         <kc-tooltip
                           label=${this._lbl("purge_label")}
                           text=${this._lbl("purge_tooltip")}
@@ -954,14 +1047,19 @@ export class KrautControlLightCycleCard extends LitElement {
                     ? html`
                       <span class="lc-legend-item">
                         ${(() => {
+                          const quietStart =
+                            d.quiet_hours_start ||
+                            formatHHMM(d.quiet_hours_start_minutes ?? 22 * 60);
+                          const quietEnd =
+                            d.quiet_hours_end || formatHHMM(d.quiet_hours_end_minutes ?? 7 * 60);
                           const windowStatus = d.quiet_hours_active_now
                             ? this._lbl("quiet_hours_active_until", {
-                                time: d.quiet_hours_end || "",
+                                time: quietEnd,
                               })
                             : this._lbl("quiet_hours_next_at", {
-                                time: d.quiet_hours_start || "",
+                                time: quietStart,
                               });
-                          const quietText = `${this._lbl("quiet_hours_label")}: ${d.quiet_hours_start}–${d.quiet_hours_end} (${windowStatus})`;
+                          const quietText = `${this._lbl("quiet_hours_label")}: ${quietStart}–${quietEnd} (${windowStatus})`;
                           return d.quiet_hours_entity_id
                             ? html`
                               <button
@@ -970,7 +1068,7 @@ export class KrautControlLightCycleCard extends LitElement {
                                 title=${this._lbl("open_details")}
                                 @click=${() => this._openEntityMoreInfo(d.quiet_hours_entity_id)}
                               >
-                                <span class="lc-dot" style="background:#9575cd"></span>
+                                <span class="lc-dot is-quiet" aria-hidden="true"></span>
                                 <span>${quietText}</span>
                                 <ha-icon
                                   class="lc-open-hint"
@@ -980,7 +1078,7 @@ export class KrautControlLightCycleCard extends LitElement {
                               </button>
                             `
                             : html`
-                              <span class="lc-dot" style="background:#9575cd"></span>
+                              <span class="lc-dot is-quiet" aria-hidden="true"></span>
                               <span>${quietText}</span>
                             `;
                         })()}
@@ -999,9 +1097,21 @@ export class KrautControlLightCycleCard extends LitElement {
       </ha-card>
     `;
   }
+  private _resolveShiftTargetEntity(d: LightCyclePayload): string | null {
+    // Only KrautControl-owned entities resolve to a growbox config entry in services/targeting.py;
+    // external grow_light_entity_id always fails with no_target_growbox_found.
+    return (
+      d.status_entity_id ||
+      d.phase_entity_id ||
+      d.next_transition_entity_id ||
+      d.quiet_hours_entity_id ||
+      null
+    );
+  }
+
   private async _cancelShift(d: LightCyclePayload): Promise<void> {
     const hass = this._widget.hass;
-    const targetEid = d.status_entity_id || d.phase_entity_id || d.grow_light_entity_id;
+    const targetEid = this._resolveShiftTargetEntity(d);
     if (!hass || !targetEid || this._cancellingShift) return;
     this._cancellingShift = true;
     this._shiftError = null;
@@ -1025,7 +1135,7 @@ export class KrautControlLightCycleCard extends LitElement {
   }
 
   private _renderShiftBanner(d: LightCyclePayload, shift: LightsOnShiftPayload): TemplateResult {
-    const hasTarget = Boolean(d.status_entity_id || d.phase_entity_id || d.grow_light_entity_id);
+    const hasTarget = Boolean(this._resolveShiftTargetEntity(d));
     return html`
       <div class="kc-alert is-info lc-shift-banner" role="status" data-lights-on-shift="true">
         <span class="kc-alert-body lc-shift-body">
@@ -1058,7 +1168,21 @@ export class KrautControlLightCycleCard extends LitElement {
       </div>
       ${
         this._shiftError
-          ? html`<div class="kc-alert is-error lc-shift-error" role="alert">${this._shiftError}</div>`
+          ? html`
+            <div class="kc-alert is-error lc-shift-error" role="alert">
+              <span>${this._shiftError}</span>
+              <button
+                type="button"
+                class="kc-alert-dismiss"
+                aria-label=${this._lbl("dismiss_btn")}
+                @click=${() => {
+                  this._shiftError = null;
+                }}
+              >
+                <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+              </button>
+            </div>
+          `
           : nothing
       }
     `;

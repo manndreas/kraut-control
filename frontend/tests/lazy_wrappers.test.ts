@@ -238,7 +238,7 @@ test("registerAllLazyCards registers all 12 KrautControl cards, guards double re
     { tag: "kraut-control-climate-chart-card", size: 7 },
     { tag: "kraut-control-field-guide-card", size: 7 },
     { tag: "kraut-control-phase-tip-card", size: 4 },
-    { tag: "kraut-control-light-cycle-card", size: 2 },
+    { tag: "kraut-control-light-cycle-card", size: 6 },
     { tag: "kraut-control-actuators-card", size: 3 },
     { tag: "kraut-control-journal-card", size: 6 },
     { tag: "kraut-control-irrigation-card", size: 3 },
