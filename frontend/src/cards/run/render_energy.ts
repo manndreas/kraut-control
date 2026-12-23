@@ -37,7 +37,7 @@ interface EnergyTileOptions {
 function renderEnergyTile(opts: EnergyTileOptions): TemplateResult {
   const clickable = Boolean(opts.entityId);
   const content = html`
-    <span class="kc-kpi-top run-kpi-top">
+    <span class="kc-kpi-top">
       <span class="run-kpi-lbl">${opts.label}</span>
       ${
         clickable

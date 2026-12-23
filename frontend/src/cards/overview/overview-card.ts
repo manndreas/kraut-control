@@ -492,9 +492,9 @@ export class KrautControlOverviewCard extends LitElement {
           title=${alertTitleAttr}
           @click=${() => this._handleAlertClick(alert)}
         >
-          <ha-icon class="kc-alert-row-icon ov-alert-icon" icon=${icon} aria-hidden="true"></ha-icon>
-          <span class="kc-alert-row-text ov-alert-text">
-            <span class="kc-alert-row-title ov-alert-title">${alert.title}</span>
+          <ha-icon class="kc-alert-row-icon" icon=${icon} aria-hidden="true"></ha-icon>
+          <span class="kc-alert-row-text">
+            <span class="kc-alert-row-title">${alert.title}</span>
             ${alert.detail ? html`<span class="kc-alert-row-detail ov-alert-detail">${alert.detail}</span>` : nothing}
           </span>
           ${
@@ -534,7 +534,7 @@ export class KrautControlOverviewCard extends LitElement {
 
     return html`
       <div
-        class="kc-alert-stack ov-alert-stack"
+        class="kc-alert-stack"
         role="status"
         aria-live="polite"
         aria-label=${this._t("alerts_region_label")}
@@ -1060,7 +1060,6 @@ export class KrautControlOverviewCard extends LitElement {
             ${
               prio
                 ? html`<kc-priority-badge
-                    class="ov-prio-wrap"
                     .priority=${prio}
                     .lang=${lang}
                   ></kc-priority-badge>`

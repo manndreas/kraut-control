@@ -6,6 +6,11 @@ to ``docs/images/logo-banner*.png``, and Home Assistant local brand icons to
 
 Requires ``rsvg-convert`` (librsvg) on ``PATH`` and Pillow.
 
+Font note:
+    Banner wordmark and tagline bounding-box measurements rely on macOS
+    ``Avenir Next`` font metrics. Running on non-macOS systems falls back to
+    system sans-serif fonts, which may alter kerning and banner crop widths.
+
 Usage:
     .venv/bin/python tools/generate_brand_assets.py
     .venv/bin/python tools/generate_brand_assets.py --scale 2  # 2x larger PNG export
@@ -17,6 +22,7 @@ import argparse
 import functools
 import io
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -449,6 +455,12 @@ def compute_shared_crop(im_light: Image.Image, im_dark: Image.Image) -> tuple[in
 
 def generate_all(scale: float = 1.0) -> None:
     """Write all SVG source files and rasterize all brand/banner PNG assets."""
+    if sys.platform != "darwin":
+        print(
+            "WARNING: generate_brand_assets.py measures 'Avenir Next' font metrics "
+            "(standard on macOS); fallback fonts on this platform may shift banner spacing.",
+            file=sys.stderr,
+        )
     BRAND_SVG_DIR.mkdir(parents=True, exist_ok=True)
 
     # 1. Standalone shield icon SVG + Home Assistant 256/512 PNGs

@@ -40,9 +40,47 @@ export function setupDom(): void {
   installLocaleFetchMock();
 }
 
+// Capture Node's native scheduling primitives before any test installs vi.useFakeTimers(),
+// so settle() and waitFor() never deadlock under fake timers.
+const nativeSetImmediate =
+  typeof globalThis.setImmediate === "function" ? globalThis.setImmediate.bind(globalThis) : null;
+const nativeSetTimeout = globalThis.setTimeout.bind(globalThis);
+
+async function flushMicrotasks(el?: { updateComplete?: Promise<boolean> } | null): Promise<void> {
+  for (let i = 0; i < 4; i += 1) {
+    await Promise.resolve();
+    if (el?.updateComplete) {
+      await el.updateComplete;
+    }
+  }
+}
+
 export async function settle(el?: { updateComplete?: Promise<boolean> } | null): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 15));
-  if (el?.updateComplete) {
-    await el.updateComplete;
+  await flushMicrotasks(el);
+  if (nativeSetImmediate) {
+    await new Promise<void>((resolve) => {
+      nativeSetImmediate(resolve);
+    });
+  }
+  await flushMicrotasks(el);
+}
+
+/**
+ * Wait deterministically for an async condition (such as Vite on-demand dynamic ESM
+ * `import()` or queued `fetchWithAuth` waves) without arbitrary blind `setTimeout` sleeps.
+ */
+export async function waitFor(
+  predicate: () => boolean,
+  el?: { updateComplete?: Promise<boolean> } | null,
+  timeoutMs = 3000,
+): Promise<void> {
+  await settle(el);
+  if (predicate()) return;
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate() && Date.now() < deadline) {
+    await new Promise<void>((resolve) => {
+      nativeSetTimeout(resolve, 4);
+    });
+    await flushMicrotasks(el);
   }
 }

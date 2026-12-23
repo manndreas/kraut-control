@@ -78,8 +78,8 @@ def _post_form(path: str, form: dict[str, str]) -> Any:
         return json.loads(resp.read().decode("utf-8"))
 
 
-def _prepare_demo_dir() -> None:
-    """Reset runtime state so every screenshot run is deterministic."""
+def _cleanup_demo_dir() -> None:
+    """Remove generated HA runtime artifacts while preserving tracked demo_config files."""
     for name in (
         ".storage",
         ".HA_VERSION",
@@ -90,26 +90,40 @@ def _prepare_demo_dir() -> None:
         "www",
         ".cloud",
         "kraut_control_exports",
+        "automations.yaml",
+        "capture-hass.log",
     ):
         target = DEMO_CONFIG_DIR / name
-        if target.exists():
-            # rmtree skips plain files (e.g. .HA_VERSION, .ha_run.lock), so fall back to unlink.
-            shutil.rmtree(target, ignore_errors=True)
-            if target.exists():
-                target.unlink()
+        if target.exists() or target.is_symlink():
+            if target.is_dir() and not target.is_symlink():
+                shutil.rmtree(target, ignore_errors=True)
+            else:
+                target.unlink(missing_ok=True)
     for pattern in ("home-assistant_v2.db*", "home-assistant.log*"):
         for f in DEMO_CONFIG_DIR.glob(pattern):
             f.unlink(missing_ok=True)
+    cc_dir = DEMO_CONFIG_DIR / "custom_components"
+    if cc_dir.is_dir():
+        demo_ai = cc_dir / "demo_ai_task"
+        if demo_ai.exists():
+            shutil.rmtree(demo_ai, ignore_errors=True)
+        link_path = cc_dir / "kraut_control"
+        if link_path.is_symlink():
+            link_path.unlink(missing_ok=True)
+        elif link_path.exists():
+            shutil.rmtree(link_path, ignore_errors=True)
+        if not any(cc_dir.iterdir()):
+            cc_dir.rmdir()
+
+
+def _prepare_demo_dir() -> None:
+    """Reset runtime state so every screenshot run is deterministic."""
+    _cleanup_demo_dir()
     (DEMO_CONFIG_DIR / "automations.yaml").write_text("[]\n", encoding="utf-8")
 
     cc_dir = DEMO_CONFIG_DIR / "custom_components"
     cc_dir.mkdir(exist_ok=True)
     link_path = cc_dir / "kraut_control"
-    if link_path.is_symlink() or link_path.exists():
-        if link_path.is_symlink():
-            link_path.unlink()
-        else:
-            shutil.rmtree(link_path)
     link_path.symlink_to(REPO_ROOT / "custom_components" / "kraut_control")
     _write_demo_ai_task_component(cc_dir / "demo_ai_task")
 
@@ -1756,6 +1770,9 @@ def main() -> int:
     env["PYTHONUNBUFFERED"] = "1"
     env["TZ"] = DEMO_TIMEZONE
 
+    # Stream HA output to a log file rather than an unread PIPE so verbose startup cannot deadlock.
+    log_path = DEMO_CONFIG_DIR / "capture-hass.log"
+    log_fh = log_path.open("w", encoding="utf-8")
     proc = subprocess.Popen(
         [
             sys.executable,
@@ -1765,7 +1782,7 @@ def main() -> int:
             str(DEMO_CONFIG_DIR),
             DEMO_FIXED_NOW.isoformat(),
         ],
-        stdout=subprocess.PIPE,
+        stdout=log_fh,
         stderr=subprocess.STDOUT,
         text=True,
         env=env,
@@ -1906,6 +1923,14 @@ def main() -> int:
         _capture_all(tokens, entry1_id=entry1_id)
         print(f"Done! Screenshots saved to {OUTPUT_DIR}")
         return 0
+    except BaseException:
+        log_fh.flush()
+        if log_path.is_file():
+            tail = log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-50:]
+            if tail:
+                print("--- Last 50 lines of capture-hass.log ---", file=sys.stderr)
+                print("\n".join(tail), file=sys.stderr)
+        raise
     finally:
         proc.terminate()
         try:
@@ -1913,9 +1938,8 @@ def main() -> int:
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait(timeout=5)
-        exports_dir = DEMO_CONFIG_DIR / "kraut_control_exports"
-        if exports_dir.exists():
-            shutil.rmtree(exports_dir, ignore_errors=True)
+        log_fh.close()
+        _cleanup_demo_dir()
 
 
 if __name__ == "__main__":

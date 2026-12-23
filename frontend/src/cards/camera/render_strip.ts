@@ -164,7 +164,7 @@ export function renderCameraLightbox(
     placeholderText: lb.kind === "timelapse" ? t("timelapse_generating") : null,
     onImageError,
     onRetryMedia,
-    bottomSlot: lb.note ? html`<p class="kc-lb-note cam-lb-note">${lb.note}</p>` : nothing,
+    bottomSlot: lb.note ? html`<p class="kc-lb-note">${lb.note}</p>` : nothing,
     nav: canNav
       ? {
           currentIndex: lb.snapshotIndex ?? 0,

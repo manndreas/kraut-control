@@ -345,8 +345,8 @@ across all interactive cards (`actuators`, `climate-chart`, `journal`,
 
 - **360px mobile baseline:** Every card MUST render with zero horizontal
   overflow (`haCard.scrollWidth <= haCard.clientWidth + 1`) at `360px` width,
-  enforced via real-Chromium Vitest Browser Mode tests in
-  [cards.browser.test.ts](../../frontend/tests/browser/cards.browser.test.ts).
+  enforced via real-Chromium Vitest Browser Mode tests under
+  [frontend/tests/browser/](../../frontend/tests/browser/).
 - **Container queries & real HA section column widths:** Always use `@container`
   over `@media` viewport queries. In Home Assistant's 3-column `sections` layout,
   a standard `column_span: 1` section (including sidebars) is **`360px–430px`

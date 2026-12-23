@@ -117,14 +117,14 @@ export function renderRunConfirmBar(ctx: RenderConfirmBarContext): TemplateResul
       aria-label=${promptText}
       data-confirm-action=${pendingAction}
     >
-      <span class="kc-confirm-text run-confirm-text">
+      <span class="kc-confirm-text">
         <ha-icon
           icon=${destructive ? "mdi:alert-octagon-outline" : "mdi:alert-outline"}
           aria-hidden="true"
         ></ha-icon>
         <span>${promptText}</span>
       </span>
-      <span class="kc-confirm-actions run-confirm-actions">
+      <span class="kc-confirm-actions">
         <button
           type="button"
           class="kc-btn-secondary"
@@ -300,7 +300,7 @@ export function renderRunOverviewTop(ctx: RenderRunOverviewTopContext): Template
     Number.isFinite(data.stability_current_pct);
 
   const stabilityCurrentContent = html`
-    <span class="kc-kpi-top run-kpi-top">
+    <span class="kc-kpi-top">
       <span class="run-kpi-lbl">${t("stability_current_label")}</span>
       <span class="run-kpi-icons">
         <ha-icon
@@ -415,7 +415,7 @@ export function renderRunOverviewTop(ctx: RenderRunOverviewTopContext): Template
       }
 
       <div class="kc-kpi-tile run-kpi-tile is-static" data-kpi="stability_run_avg">
-        <span class="kc-kpi-top run-kpi-top">
+        <span class="kc-kpi-top">
           <span class="run-kpi-lbl">${t("stability_run_avg_label")}</span>
         </span>
         ${

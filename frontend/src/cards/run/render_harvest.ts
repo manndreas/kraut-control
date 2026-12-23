@@ -100,7 +100,7 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
     !trimmedTarget || !Number.isInteger(parsedTarget) || parsedTarget < 21 || parsedTarget > 240;
 
   return html`
-    <div class="run-section run-harvest-block" data-harvest-readiness="true">
+    <div class="run-section" data-harvest-readiness="true">
       <div class="run-sec-head">
         <span class="run-sec-title">
           <ha-icon icon="mdi:flower-tulip-outline" aria-hidden="true"></ha-icon>

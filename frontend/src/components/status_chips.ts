@@ -272,7 +272,7 @@ export function renderStatusContextChips(
                   ? html`
                     <button
                       type="button"
-                      class="kc-ctx-hint-btn st-hint-action-btn"
+                      class="kc-ctx-hint-btn"
                       data-action="snooze-hint"
                       title=${labels.action_hint_snooze}
                       aria-label=${labels.action_hint_snooze}
@@ -283,7 +283,7 @@ export function renderStatusContextChips(
                     </button>
                     <button
                       type="button"
-                      class="kc-ctx-hint-btn st-hint-action-btn"
+                      class="kc-ctx-hint-btn"
                       data-action="dismiss-hint"
                       title=${labels.action_hint_dismiss}
                       aria-label=${labels.action_hint_dismiss}

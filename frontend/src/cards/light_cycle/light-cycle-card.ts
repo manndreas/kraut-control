@@ -376,11 +376,11 @@ export class KrautControlLightCycleCard extends LitElement {
   private _renderAlerts(alerts: readonly LightCycleAlert[]): TemplateResult | typeof nothing {
     if (alerts.length === 0) return nothing;
     return html`
-      <div class="kc-alerts lc-alerts" role="status" aria-live="polite">
+      <div class="kc-alerts" role="status" aria-live="polite">
         ${alerts.map(
           (alert) => html`
             <div
-              class="kc-alert-banner lc-alert-banner is-${alert.severity}"
+              class="kc-alert-banner is-${alert.severity}"
               data-alert-id=${alert.id}
             >
               <ha-icon icon=${alert.icon} aria-hidden="true"></ha-icon>

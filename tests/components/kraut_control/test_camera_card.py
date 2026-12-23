@@ -25,6 +25,7 @@ from custom_components.kraut_control.frontend import (
     build_dashboard_config,
     build_section_config,
 )
+from custom_components.kraut_control.frontend import subscriptions as ws_subscriptions
 from custom_components.kraut_control.frontend.const import (
     WS_TYPE_CAMERA_OVERVIEW,
     WS_TYPE_SUBSCRIBE_CAMERA_OVERVIEW,
@@ -46,12 +47,14 @@ class _FakeWsConn:
         self.results: list[tuple[int, Any]] = []
         self.messages: list[dict[str, Any]] = []
         self.subscriptions: dict[int, Any] = {}
+        self.message_event = asyncio.Event()
 
     def send_result(self, msg_id: int, result: Any = None) -> None:
         self.results.append((msg_id, result))
 
     def send_message(self, msg: dict[str, Any]) -> None:
         self.messages.append(msg)
+        self.message_event.set()
 
 
 def _make_snap(
@@ -359,8 +362,10 @@ async def test_camera_overview_multi_cam_dark_guard_and_ws_subscription(
         for s in top_cam_after["recent_snapshots"]
     )
 
-    async_notify_frontend_update(hass, entry_id=entry.entry_id, topic=FRONTEND_TOPIC_JOURNAL)
-    await asyncio.sleep(0.1)
-    await hass.async_block_till_done(wait_background_tasks=True)
+    with patch.object(ws_subscriptions, "_COALESCE_DELAY_SECONDS", 0.0):
+        sub_conn.message_event.clear()
+        async_notify_frontend_update(hass, entry_id=entry.entry_id, topic=FRONTEND_TOPIC_JOURNAL)
+        await asyncio.wait_for(sub_conn.message_event.wait(), timeout=2.0)
+        await hass.async_block_till_done(wait_background_tasks=True)
     assert len(sub_conn.messages) >= 2
     sub_conn.subscriptions[21]()

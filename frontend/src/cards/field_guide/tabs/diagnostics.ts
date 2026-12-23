@@ -279,7 +279,7 @@ export function renderDiagnosticsTab({
           </div>
 
           <div class="diag-action-box">
-            <div class="diag-section-head diag-action-head">
+            <div class="diag-section-head">
               <ha-icon icon="mdi:check-circle-outline" aria-hidden="true"></ha-icon>
               <span>${t.diag_action}</span>
             </div>

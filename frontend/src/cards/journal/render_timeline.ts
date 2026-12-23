@@ -67,7 +67,7 @@ export function renderPhaseProgress(props: PhaseProgressProps): TemplateResult |
               @click=${() => props.onTogglePhase(seg.phase)}
             >
               <span class="jr-dot" style="--cat-color:${seg.color}" aria-hidden="true"></span>
-              <span class="jr-phase-legend-name">${seg.phaseLabel}</span>
+              <span>${seg.phaseLabel}</span>
               <span class="jr-phase-legend-dur kc-tabular">${seg.durationDays} ${daysUnit}</span>
             </button>
           `;

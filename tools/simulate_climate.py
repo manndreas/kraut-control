@@ -8,12 +8,16 @@ from datetime import UTC, datetime, time, timedelta
 
 from custom_components.kraut_control.const import DEFAULT_NOMINAL_PPFD_UMOL
 from custom_components.kraut_control.engine import (
+    ActuatorCommand,
     ActuatorRole,
     ActuatorStateSnapshot,
     ControllerConfig,
     ControllerStatus,
     GeneticsType,
     GrowthPhase,
+    LungRoomArbitrationResult,
+    LungRoomAssistContext,
+    LungRoomDemand,
     OperatingMode,
     PersistentCounters,
     PriorityTier,
@@ -25,6 +29,7 @@ from custom_components.kraut_control.engine import (
     absolute_humidity_g_m3,
     arbitrate_lung_room,
     evaluate_tick,
+    reconcile_lung_room_assist,
     resolve_effective_targets,
     saturation_vapor_pressure_kpa,
 )
@@ -69,7 +74,7 @@ def _rh_from_ah(temp_c: float, ah_g_m3: float) -> float:
 
 
 def _step_lung_room_ac(
-    demand: object,
+    demand: LungRoomDemand,
     room_targets: SharedLungRoomTargets,
     room_ac_state: ActuatorStateSnapshot,
     *,
@@ -78,11 +83,8 @@ def _step_lung_room_ac(
     cur_lung_temp: float,
     baseline_lung_temp: float,
     dt_min: float,
-) -> tuple[ActuatorStateSnapshot, float, bool]:
+) -> tuple[ActuatorStateSnapshot, float, bool, LungRoomArbitrationResult]:
     """Arbitrate and integrate one coupled Lung-Room AC tick for closed-loop simulation."""
-    from custom_components.kraut_control.engine import LungRoomDemand
-
-    assert isinstance(demand, LungRoomDemand)
     arb = arbitrate_lung_room(
         (demand,),
         room_targets,
@@ -114,21 +116,18 @@ def _step_lung_room_ac(
     next_lung_temp = (
         cur_lung_temp + ((baseline_lung_temp - cur_lung_temp) * 0.03 + ac_cooling) * dt_min
     )
-    return next_state, next_lung_temp, transitioned
+    return next_state, next_lung_temp, transitioned, arb
 
 
 def _apply_sim_commands(
     act_state: dict[str, ActuatorStateSnapshot],
-    commands: tuple[object, ...],
+    commands: tuple[ActuatorCommand, ...],
     *,
     now: datetime,
 ) -> int:
     """Apply tick commands to simulated actuator states; return cooler transition count."""
-    from custom_components.kraut_control.engine import ActuatorCommand
-
     cooler_toggles = 0
     for cmd in commands:
-        assert isinstance(cmd, ActuatorCommand)
         prev = act_state[cmd.actuator_id]
         # Mirror adapters/base.py: P2/P3 commands are skipped while a manual hold is active.
         if (
@@ -277,6 +276,24 @@ def run_simulation(
             config=cfg,
         )
         res = evaluate_tick(snap)
+        next_lung_temp = cur_lung_temp
+        if room_targets is not None and res.lung_room_demand is not None:
+            room_ac_state, next_lung_temp, ac_toggled, arb = _step_lung_room_ac(
+                res.lung_room_demand,
+                room_targets,
+                room_ac_state,
+                now=now,
+                cfg=cfg,
+                cur_lung_temp=cur_lung_temp,
+                baseline_lung_temp=lung_temp_c,
+                dt_min=dt_min,
+            )
+            lung_ac_transitions += int(ac_toggled)
+            res = reconcile_lung_room_assist(
+                res,
+                snapshot=snap,
+                assist=LungRoomAssistContext(targets=room_targets, arbitration=arb),
+            )
         counters = res.counters
         at_capacity_ticks += int(any(state == "at_capacity" for _, state in res.capacity_states))
         action_hint_ticks += int(bool(res.action_hints))
@@ -351,29 +368,19 @@ def run_simulation(
         tent_temp += (cur_lung_temp - tent_temp) * mix_fraction + (
             led_heat_c_min_eff + heater_c_min + cooler_c_min + dehum_heat_c_min + hum_cool_c_min
         ) * dt_min
-
-        if room_targets is not None and res.lung_room_demand is not None:
-            room_ac_state, cur_lung_temp, ac_toggled = _step_lung_room_ac(
-                res.lung_room_demand,
-                room_targets,
-                room_ac_state,
-                now=now,
-                cfg=cfg,
-                cur_lung_temp=cur_lung_temp,
-                baseline_lung_temp=lung_temp_c,
-                dt_min=dt_min,
-            )
-            lung_ac_transitions += int(ac_toggled)
+        cur_lung_temp = next_lung_temp
 
         transpiration_g_m3_min = 0.32 if light_pct > 0.0 else 0.09
         hum_add = 0.55 if act_state["hum.tent"].is_on else 0.0
         dehum_remove = -0.65 if act_state["dehum.tent"].is_on else 0.0
+        # Active cooling coils condense moisture from tent air alongside sensible cooling.
+        cooler_dehum_remove = -0.18 if (cooler_act is not None and cooler_act.is_on) else 0.0
         # Floor at 2.0 g/m^3 so aggressive dehumidification or large step_seconds cannot go <= 0.
         tent_ah = max(
             2.0,
             tent_ah
             + (lung_ah - tent_ah) * mix_fraction
-            + (transpiration_g_m3_min + hum_add + dehum_remove) * dt_min,
+            + (transpiration_g_m3_min + hum_add + dehum_remove + cooler_dehum_remove) * dt_min,
         )
         now += timedelta(seconds=step_seconds)
 

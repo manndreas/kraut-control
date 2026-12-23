@@ -686,7 +686,7 @@ export function renderExportPanel(props: ExportPanelProps): TemplateResult | typ
   const L = props.labels;
 
   return html`
-    <div class="jr-panel jr-export-panel" data-export-panel="true">
+    <div class="jr-panel" data-export-panel="true">
       <div class="jr-panel-head">
         <span class="jr-panel-title">
           <ha-icon icon="mdi:download-outline" aria-hidden="true"></ha-icon>

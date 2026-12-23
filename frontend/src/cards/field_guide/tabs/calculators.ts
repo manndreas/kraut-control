@@ -426,7 +426,7 @@ export function renderCalculatorsTab({
             <div class="calc-basis-banner" data-night-basis>
               <span class="calc-basis-text">
                 <ha-icon icon="mdi:white-balance-sunny" aria-hidden="true"></ha-icon>
-                <span class="calc-basis-label">${t.calc_night_basis_label}</span>
+                <span>${t.calc_night_basis_label}</span>
                 <strong class="calc-basis-vals">
                   ${fmtNum(inputs.airTemp, sep, 1)} °C · ${inputs.rh}%
                 </strong>

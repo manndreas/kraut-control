@@ -21,7 +21,7 @@ import {
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const outDir = path.join(repoRoot, "docs/images/guide");
-fs.mkdirSync(outDir, { recursive: true });
+const checkOnly = process.argv.includes("--check");
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 const LAYOUT = {
@@ -1862,22 +1862,50 @@ const outputs = [
   ["ch10-priority-stack-and-dewpoint.svg", buildCh10ControlTheory()],
 ];
 
-for (const [filename, svg] of outputs) {
-  fs.writeFileSync(path.join(outDir, filename), svg, "utf8");
-}
-
 const docsImagesDir = path.join(repoRoot, "docs/images");
-fs.writeFileSync(
-  path.join(docsImagesDir, "how-it-works-light.svg"),
-  buildHowItWorks("light"),
-  "utf8",
-);
-fs.writeFileSync(
-  path.join(docsImagesDir, "how-it-works-dark.svg"),
-  buildHowItWorks("dark"),
-  "utf8",
-);
+const allExpected = [
+  ...outputs.map(([filename, svg]) => [path.join(outDir, filename), svg]),
+  [path.join(docsImagesDir, "how-it-works-light.svg"), buildHowItWorks("light")],
+  [path.join(docsImagesDir, "how-it-works-dark.svg"), buildHowItWorks("dark")],
+];
 
-console.log(
-  `Generated ${outputs.length} handbook SVG diagrams under docs/images/guide/ and 2 README architecture SVGs under docs/images/.`,
-);
+if (checkOnly) {
+  const errors = [];
+  for (const [targetPath, expectedSvg] of allExpected) {
+    const rel = path.relative(repoRoot, targetPath);
+    if (!fs.existsSync(targetPath)) {
+      errors.push(`Missing generated SVG: ${rel}`);
+      continue;
+    }
+    const actualSvg = fs.readFileSync(targetPath, "utf8");
+    if (actualSvg !== expectedSvg) {
+      errors.push(`Out-of-sync generated SVG: ${rel}`);
+    }
+  }
+  const expectedGuideNames = new Set(outputs.map(([filename]) => filename));
+  if (fs.existsSync(outDir)) {
+    for (const entry of fs.readdirSync(outDir)) {
+      if (entry.endsWith(".svg") && !expectedGuideNames.has(entry)) {
+        errors.push(`Unexpected extra SVG in docs/images/guide/: ${entry}`);
+      }
+    }
+  }
+  if (errors.length > 0) {
+    for (const err of errors) {
+      console.error(`ERROR: ${err}`);
+    }
+    console.error("Run `make svg-gen` to regenerate SVG assets.");
+    process.exit(1);
+  }
+  console.log(
+    `Verified ${outputs.length} handbook SVG diagrams and 2 README architecture SVGs are in sync.`,
+  );
+} else {
+  fs.mkdirSync(outDir, { recursive: true });
+  for (const [targetPath, svg] of allExpected) {
+    fs.writeFileSync(targetPath, svg, "utf8");
+  }
+  console.log(
+    `Generated ${outputs.length} handbook SVG diagrams under docs/images/guide/ and 2 README architecture SVGs under docs/images/.`,
+  );
+}
