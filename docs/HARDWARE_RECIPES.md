@@ -121,19 +121,24 @@ stress during flowering dark periods.
 
 ## 6. Native Home Assistant & `go2rtc` Tent Cameras
 
-- **Native HA camera + WebRTC live view:** Select any Home Assistant `camera.*`
-  or `image.*` entity under **Configure → Camera & Timelapse**. Switch
+- **Up to 4 labeled cameras + WebRTC live view:** Select your primary Home
+  Assistant `camera.*` or `image.*` entity under **Configure → Camera &
+  Timelapse**, and optionally expand **Additional cameras (up to 3 extra)** to
+  add up to 3 labeled secondary angles (up to 4 cameras per growbox). Switch
   **Dashboard camera view mode** to **Live stream** to use Home Assistant's
-  built-in WebRTC/`go2rtc` streaming directly inside the native
-  `picture-entity` card — no custom Marketplace camera card required.
+  built-in WebRTC/`go2rtc` streaming directly inside the dedicated
+  `custom:kraut-control-camera-card` (with multi-camera tabs, flowering
+  dark-period protection, recent photo strip, 7-day compare, and timelapse
+  playback) — no third-party Marketplace camera card required.
 - **RTSP / `go2rtc` cameras (live view + daily snapshots + timelapse + AI Grow
   Check):** Add a Home Assistant **Generic Camera** integration entry with Still
   Image URL `http://<go2rtc-host>:1984/api/frame.jpeg?src=<stream_name>` (or
   your camera's snapshot JPEG endpoint) and Stream Source URL
   `rtsp://<go2rtc-host>:8554/<stream_name>` (or the camera's RTSP URL), then
-  select that entity as **Tent camera**. Using a native HA camera entity ensures
-  live WebRTC playback, daily lights-on snapshots, timelapse GIFs, and AI Grow
-  Check image capture all work seamlessly from one source.
+  select that entity as **Tent camera** (or one of the additional cameras).
+  Using native HA camera entities ensures live WebRTC playback, daily lights-on
+  snapshots, per-camera timelapse GIFs, and AI Grow Check image capture all
+  work seamlessly from one source.
 
 ## 7. Climate Sensors & Curing Jar Hygrometers
 

@@ -74,28 +74,28 @@ Key guardrails built into the blueprint:
   flood/hardware safety watchdogs.
 - `kraut_control.curing_burp_needed` — A curing jar or Grove Bag exceeds its
   burp RH threshold (`>= 64%`).
-- `kraut_control.drying_equilibrium_ready` — A drying tent holds jar-ready
-  equilibrium for 24 hours.
+- `kraut_control.drying_equilibrium_ready` — A drying tent holds passive
+  `55–62% RH` equilibrium for 24 hours without active humidification,
+  dehumidification, or elevated drying exhaust (tolerating brief interventions
+  up to 15 minutes before resetting).
 - `kraut_control.device_at_capacity` — An actuator stays continuously saturated
-  at maximum useful output while climate remains out of target (requires
-  enabling the disabled-by-default **Actuator at capacity** diagnostic binary
-  sensor).
+  at maximum useful output while climate remains out of target (backed by the
+  **Actuator at capacity** diagnostic binary sensor).
 - `kraut_control.action_hint_active` — KrautControl raises an advisory live
   manual action hint (for example opening/closing a window, refilling/emptying a
-  tank, or raising a thermally dimmed light; requires enabling the
-  disabled-by-default **Action hint active** diagnostic binary sensor; also
-  available as an opt-in `include_action_hints` toggle in the Critical Safety
-  blueprint, default `false`).
+  tank, or raising a thermally dimmed light; backed by the **Action hint
+  active** diagnostic binary sensor; also available as an opt-in
+  `include_action_hints` toggle in the Critical Safety blueprint, default
+  `false`).
 - `kraut_control.phase_plan_due` — The active growth phase exceeds its planned
   duration in days from the per-run phase plan (strictly advisory, never
-  switches phases automatically; requires enabling the disabled-by-default
-  **Phase plan end reached** diagnostic binary sensor).
+  switches phases automatically; backed by the **Phase plan end reached**
+  diagnostic binary sensor).
 - `kraut_control.harvest_slot_open` — The opt-in `2 h` pre-lights-on advisory
   harvest slot opens during flowering once the grower marks the run
   *Ready to harvest* with slot preference `end_of_dark_period` (fires at most
   once per activation; strictly advisory, never switches lights or phases;
-  requires enabling the disabled-by-default **Advisory harvest slot open**
-  diagnostic binary sensor).
+  backed by the **Advisory harvest slot open** diagnostic binary sensor).
 
 ### Conditions (`conditions.yaml`)
 
@@ -110,16 +110,16 @@ Key guardrails built into the blueprint:
 - `kraut_control.curing_burp_needed` — True while a curing jar or Grove Bag
   exceeds its burp RH threshold.
 - `kraut_control.drying_equilibrium_ready` — True while a drying tent holds
-  jar-ready `58–62% RH` equilibrium for 24 continuous hours.
+  passive `55–62% RH` equilibrium for 24 continuous hours (with passive exhaust
+  verification and a 15-minute soft pause for brief interventions).
 - `kraut_control.device_at_capacity` — True while an actuator is currently
-  running saturated at capacity (requires enabling **Actuator at capacity**).
+  running saturated at capacity.
 - `kraut_control.action_hint_active` — True while at least one live manual
-  action hint is active (requires enabling **Action hint active**).
+  action hint is active.
 - `kraut_control.phase_plan_due` — True while the active growth phase exceeds
-  its planned duration in days (requires enabling **Phase plan end reached**).
+  its planned duration in days.
 - `kraut_control.harvest_slot_open` — True while the single latched opt-in
-  `2 h` pre-lights-on advisory harvest slot is currently open (requires
-  enabling **Advisory harvest slot open**).
+  `2 h` pre-lights-on advisory harvest slot is currently open.
 
 In the visual Automation Editor, all triggers and conditions target KrautControl
 devices (`target.device_id`; YAML also accepts `entity_id` / `area_id`) and
@@ -189,7 +189,7 @@ actions:
   - action: notify.mobile_app_phone
     data:
       title: "KrautControl · Harvest Ready to Jar"
-      message: "Drying tent held 58–62% RH equilibrium for 24h without active intervention."
+      message: "Drying tent held 55–62% RH equilibrium for 24h without active intervention."
 mode: single
 ```
 

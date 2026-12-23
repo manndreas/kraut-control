@@ -161,11 +161,11 @@ Implemented in [`engine/fusion.py`](../../../custom_components/kraut_control/eng
 
 KrautControl's proportional-integral exhaust loop uses conditional integration / anti-windup (Åström & Hägglund, 2006) whenever the tent reaches the physical Lung-Room floor, while lighting conversions follow horticultural PPFD/DLI standards (Bugbee, 2016).
 
-Implemented in [`engine/controller.py`](../../../custom_components/kraut_control/engine/controller.py) and [`engine/arbiter.py`](../../../custom_components/kraut_control/engine/arbiter.py).
+Implemented in [`engine/exhaust_and_air.py`](../../../custom_components/kraut_control/engine/exhaust_and_air.py) (orchestrated by [`engine/climate_plan.py`](../../../custom_components/kraut_control/engine/climate_plan.py)) and [`engine/arbiter.py`](../../../custom_components/kraut_control/engine/arbiter.py).
 
 ### Exhaust PI Law with Asymptotic Anti-Windup
 
-When passive air exchange can cool or dry the tent, exhaust speed combines proportional error (`K_p,temp = 16.0 %/°C`, `K_p,vpd = 90.0 %/kPa`, `K_p,rh = 4.0 %/%`) with a bounded integral term (`K_i = 2.0`, $I \in [0, 20]$):
+When passive air exchange can cool or dry the tent, exhaust speed combines proportional error (`K_p,temp = 16.0 %/°C`, `K_p,vpd = 90.0 %/kPa`, `K_p,rh = 4.0 %/%`) with a dynamically bounded integral term (`K_i = 2.0`, capped by remaining usable fan headroom $I_{\max} = \max\!\bigl(0,\; (u_{\text{cap}} - u_{\min} - P) / K_i\bigr)$, where $u_{\text{cap}}$ is `effective_fan_cap` or the conflict-balancing cap):
 
 $$
 u_{\text{exhaust}} = \text{clamp}_{[u_{\min},\, u_{\max}]}\!\left(u_{\min} + P + 2.0 \cdot I\right)
@@ -180,7 +180,7 @@ Whenever exhaust authority is saturated, the integral $I$ **freezes** instead of
 
 ### Deterministic `P0`–`P4` Priority Stack (No Black-Box AI)
 
-Every actuator command carries an explicit `PriorityTier` (`0` highest, `4` lowest). A lower tier can never override a higher tier, and in shared Lung Rooms [`arbitrate_lung_room`](../../../custom_components/kraut_control/engine/arbiter.py) breaks ties deterministically by `(priority_tier, phase_mold_sensitivity, growbox_id)` so *Drying* and *Late Flower* always outrank *Seedling* humidification requests. Because the entire control loop is pure, deterministic math, every decision is reproducible offline and inspectable in diagnostics without any cloud or AI dependency.
+Every actuator command carries an explicit `PriorityTier` (`0` highest, `4` lowest). A lower tier can never override a higher tier, and in shared Lung Rooms [`arbitrate_lung_room`](../../../custom_components/kraut_control/engine/arbiter.py) resolves competing demands deterministically: for opposing heating vs. cooling demands within the same priority tier, a temperature-error margin of `>= 0.5 °C` wins first, and otherwise ties break by `(priority_tier, phase_mold_sensitivity, growbox_id)` so *Drying* and *Late Flower* always outrank *Seedling* humidification requests. Because the entire control loop is pure, deterministic math, every decision is reproducible offline and inspectable in diagnostics without any cloud or AI dependency.
 
 ## Scientific References
 

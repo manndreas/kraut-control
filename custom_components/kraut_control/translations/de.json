@@ -115,7 +115,7 @@
     "ai_section": {
       "options": {
         "live_climate": "Live-Klima & Zielbereiche",
-        "statistics": "Verlaufsstatistiken & Run-Report",
+        "statistics": "Verlaufsstatistiken & Grow-Bericht",
         "hardware": "Hardware-Fähigkeitsmatrix",
         "lung_room": "Gekoppelter Lung Room",
         "irrigation": "Bewässerung & Wurzelzone",
@@ -349,14 +349,14 @@
       },
       "auxiliary_sensors": {
         "title": "Zusatzsensoren, Leistungsmessung & KI-Check",
-        "description": "Optionale IR-Blatt-, Türkontakt-, Wasserleck-, PPFD-/Lux-, CO2-, Außenwetter-, Zwischenstecker-Leistungssensoren oder eine freiwillige Nur-Lesen AI-Task-Entität verknüpfen.",
+        "description": "Optionale IR-Blatt-, Türkontakt-, Wasserleck-, PPFD-/Lux-, CO₂-, Außenwetter-, Zwischenstecker-Leistungssensoren oder eine freiwillige Nur-Lesen AI-Task-Entität verknüpfen.",
         "data": {
           "ir_leaf_temp_sensor": "IR-Blatttemperatursensor",
           "tent_door_sensor": "Zelttür- / Reißverschluss-Kontaktsensor",
           "tent_door_open_delay_seconds": "Entprellzeit für Zelttür-Kontakt",
           "leak_sensor": "Wasserleck-Sensor am Boden",
           "ppfd_sensor": "PPFD- / Lux-Lichtsensor am Blätterdach",
-          "co2_sensor": "Zelt-CO2-Sensor",
+          "co2_sensor": "Zelt-CO₂-Sensor",
           "outdoor_weather_entity": "Außenwetter- oder Außenreferenz-Sensor",
           "outdoor_humidity_sensor": "Außenfeuchte-Sensor (optional)",
           "ai_task_entity": "Optionale AI-Task-Entität (Nur-Lesen Grow-Check)"
@@ -367,7 +367,7 @@
           "tent_door_open_delay_seconds": "Sekunden, die die Zelttür offen stehen muss, bevor der Pflegemodus Aktoren umschaltet.",
           "leak_sensor": "Sperrt bei Feuchteerkennung sofort alle Bewässerungspumpen und Ventile.",
           "ppfd_sensor": "Misst die Lichtintensität (PPFD oder automatisch umgerechnete Lux) für DLI und optionale PPFD-Regelung.",
-          "co2_sensor": "Erfasst die CO2-Konzentration im Zelt in ppm.",
+          "co2_sensor": "Erfasst die CO₂-Konzentration im Zelt in ppm.",
           "outdoor_weather_entity": "Wetter- oder Außensensor zum Vergleich von Außentemperatur und absoluter Außenfeuchte (g/m³).",
           "outdoor_humidity_sensor": "Optionaler Außen-Feuchtesensor als Ergänzung zu einem reinen Außentemperatur-Sensor für g/m³-Prüfungen der Raumlüftung.",
           "ai_task_entity": "Streng freiwillige Home-Assistant-ai_task.*-Entität (z. B. lokales Ollama oder Cloud-Modell) für den Read-Only-Service und den Diagnose-Button (null KI in der Regelung)."
@@ -379,32 +379,32 @@
             "data": {
               "power_sensor": "Leistungssensor (Grow-Lampe / Zelt)",
               "lux_to_ppfd_factor": "Umrechnungsfaktor Lux zu PPFD",
-              "nominal_ppfd_umol": "Kalibrierter 100%-Blätterdach-PPFD (optional)"
+              "nominal_ppfd_umol": "Kalibrierter 100-%-Blätterdach-PPFD (optional)"
             },
             "data_description": {
               "power_sensor": "Prüft die Leistungsaufnahme der Lampe auf Plausibilität und zählt kWh pro Run. Gerätespezifische Zwischenstecker-Leistungssensoren (Befeuchter, Entfeuchter, Heizung, Lüfter) werden über Geräte-Verknüpfung-Untereinträge konfiguriert.",
               "lux_to_ppfd_factor": "Wird nur bei Lux-Sensoren (lx) angewendet; ~0,0185 entspricht weißen Vollspektrum-LEDs.",
-              "nominal_ppfd_umol": "Leer lassen, sofern du den 100%-PPFD auf Blätterdachhöhe nicht selbst gemessen hast (z. B. per PAR-Meter oder Photone-App). Aktiviert einen geschätzten DLI-Sensor ohne eigenen PPFD-/Lux-Sensor."
+              "nominal_ppfd_umol": "Leer lassen, sofern du den 100-%-PPFD auf Blätterdachhöhe nicht selbst gemessen hast (z. B. per PAR-Meter oder Photone-App). Aktiviert einen geschätzten DLI-Sensor ohne eigenen PPFD-/Lux-Sensor."
             }
           }
         }
       },
       "camera": {
         "title": "Kamera & Zeitraffer",
-        "description": "Bis zu 4 optionale native Home-Assistant-Zeltkameras (inkl. Live-WebRTC/go2rtc-Ansicht), tägliche Lichtphasen-Snapshots und Zeitraffer-GIFs pro Kamera für Grow-Reports einrichten.",
+        "description": "Bis zu 4 optionale native Home-Assistant-Zeltkameras (inkl. Live-WebRTC/go2rtc-Ansicht), tägliche Lichtphasen-Snapshots und Zeitraffer-GIFs pro Kamera für Grow-Berichte einrichten.",
         "data": {
           "tent_camera": "Primäre Zelt-Kamera oder Snapshot-Bild",
           "tent_camera_label": "Bezeichnung primäre Kamera (optional)",
           "camera_view": "Dashboard-Kameraansicht",
-          "camera_snapshots_per_day": "Tägliche Report-Snapshots (JPEG)",
-          "camera_timelapse_gif": "Zeitraffer-GIF für Grow-Reports erstellen"
+          "camera_snapshots_per_day": "Tägliche Bericht-Snapshots (JPEG)",
+          "camera_timelapse_gif": "Zeitraffer-GIF für Grow-Berichte erstellen"
         },
         "data_description": {
           "tent_camera": "Erscheint direkt im KrautControl-Dashboard in der Kamera-Karte mit Dunkelphasen-Schutz und Fotostreifen. Wichtig: IR-Nachtsicht-LEDs der Kamera bei photoperiodischer Blüte deaktivieren (Störlichtschutz)!",
           "tent_camera_label": "Optionaler Kurzname wie Blätterdach oder Zelt oben (bis 40 Zeichen; Standard: Anzeigename der Entität).",
           "camera_view": "Automatisch zeigt periodische Standbilder; Live startet Home Assistants eingebauten WebRTC/go2rtc-Stream in der Zeltansicht.",
-          "camera_snapshots_per_day": "Nimmt automatisch JPEG-Fotos aller konfigurierten Kameras ausschließlich während der Lichtphase auf (nie in der Dunkelphase) und bindet sie in Grow-Reports unter config/kraut_control_exports/ ein.",
-          "camera_timelapse_gif": "Erstellt beim Export eines Grow-Reports automatisch ein animiertes Zeitraffer-GIF pro Kamera aus den gesammelten JPEG-Snapshots (ab mindestens 2 nicht ausgeschlossenen Fotos pro Kamera)."
+          "camera_snapshots_per_day": "Nimmt automatisch JPEG-Fotos aller konfigurierten Kameras ausschließlich während der Lichtphase auf (nie in der Dunkelphase) und bindet sie in Grow-Berichte unter config/kraut_control_exports/ ein.",
+          "camera_timelapse_gif": "Erstellt beim Export eines Grow-Berichts automatisch ein animiertes Zeitraffer-GIF pro Kamera aus den gesammelten JPEG-Snapshots (ab mindestens 2 nicht ausgeschlossenen Fotos pro Kamera)."
         },
         "sections": {
           "additional_cameras": {
@@ -431,7 +431,7 @@
       }
     },
     "error": {
-      "camera_required_for_snapshots": "Bitte zuerst eine Zelt-Kamera auswählen, bevor tägliche Report-Snapshots aktiviert werden."
+      "camera_required_for_snapshots": "Bitte zuerst eine Zelt-Kamera auswählen, bevor tägliche Bericht-Snapshots aktiviert werden."
     }
   },
   "config_subentries": {
@@ -1171,7 +1171,7 @@
           "ventilation_boost": "Raumlüftung erhöht",
           "ventilation_throttled": "Raumlüftung gedrosselt",
           "mold_guard": "Schimmelschutz aktiv",
-          "paused_window_open": "Pausiert (Fenster / Tür offen)",
+          "paused_window_open": "Pausiert (Raumfenster offen)",
           "standby": "Standby"
         }
       },
@@ -1538,7 +1538,7 @@
     },
     "capture_snapshot": {
       "name": "Grow-Snapshot aufnehmen",
-      "description": "Nimmt sofort einen JPEG-Snapshot einer verknüpften Zelt-Kamera für den aktuellen Run-Report auf.",
+      "description": "Nimmt sofort einen JPEG-Snapshot einer verknüpften Zelt-Kamera für den aktuellen Grow-Bericht auf.",
       "fields": {
         "allow_dark": {
           "name": "Aufnahme in der Dunkelphase erlauben",
@@ -1664,7 +1664,7 @@
         },
         "category": {
           "name": "Kategorie",
-          "description": "Optionale Kategorie zum Filtern in der Timeline und in Reports."
+          "description": "Optionale Kategorie zum Filtern in der Timeline und in Berichten."
         },
         "trichome_clear_pct": {
           "name": "Trichome klar (%)",

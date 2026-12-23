@@ -40,7 +40,7 @@ and post-`v1.0` subsystems.
 | **P3** | **#20** | i18n | Additional community UI languages via local `locale/<lang>.json` assets + RTL polish | `M` | `Medium` | Per-user WS language already shipped in `v0.10.0` |
 | **P4** | **#36** | Release / DX | Try-it demo instance (Stage 1 local `make demo` kit; Stage 2 hosted read-only container) | `S` / `M`–`L` | `Low` / `Medium` | Reuses `tools/demo_config` + `capture_screenshots.py` seeding (shared with `TD-36`) |
 | **P4** | **#5 (Stage 3)** | Irrigation | Multi-plant irrigation: shared `master_pump` & sequential zone queue | `L` | `High` | Stages 1–2 shipped; requires dedicated `P0` flood-safety plan |
-| **P4** | **#8 (Stage 2)** | Climate | Active CO₂ enrichment (`CO2_VALVE`) + KWL throttling & `P0` gas-safety watchdogs | `L` | `High` | Stage 1 shipped; addresses `CG-26`; requires dedicated `P0` plan |
+| **P4** | **#8 (Stage 2)** | Climate | Active CO₂ enrichment (`CO2_VALVE`) + HRV/ERV throttling & `P0` gas-safety watchdogs | `L` | `High` | Stage 1 shipped; requires dedicated `P0` gas-safety plan |
 | **P4** | **#3** | Irrigation | Active peristaltic nutrient & pH dosing (`nutrient_reservoir` subentry) | `L` | `High` | Post-`v1.0` (`ADR-3`); requires dedicated `P0` dosing-safety plan |
 
 ---
@@ -115,37 +115,32 @@ and post-`v1.0` subsystems.
     cleaner)*, or also add a subtle documentation/sponsor link to
     `options.step.init.description` across supported locales?
 
-### 8. CO₂-Aware KWL Ventilation & Safe Active CO₂ Enrichment
+### 8. CO₂-Aware HRV/ERV Ventilation & Safe Active CO₂ Enrichment
 
-- **Priority:** `P2` (Stage 1) / `P4` (Stage 2) · **Effort:** `S` / `L` ·
-  **Risk:** `Low–Medium` → `High` (`P0` gas safety)
-- **Summary:** Extend the existing `CONF_CO2_SENSOR` input and prototype
-  `ActuatorRole.CO2_VALVE` engine hook (see `CG-26` in
-  [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md)) in two stages:
-  1. **CO₂ visibility & KWL fresh-air boost (`S`, done):** Exposed
-     capability-gated `sensor.<growbox>_canopy_co2` when `CONF_CO2_SENSOR` is
-     linked and added a gentle `P3` Lung-Room KWL fresh-air boost
-     (`arbiter_co2_fresh_air_boost`, up to `50%` within comfort/quiet bounds)
-     when lights-on canopy CO₂ drops below `400 ppm` or occupied-room CO₂
-     exceeds `1200 ppm` — respecting `P1` mold rules, humidification
-     throttling, and cold-outdoor guardrails.
-  2. **Active CO₂ enrichment + KWL throttling (`L`):** Wire an optional
-     `CO2_VALVE` actuator into config/options/adapters and coordinate it with
-     the Lung Room by throttling `room_ventilation` during active enrichment
-     (mirroring `throttle_ventilation` for humidifiers) while pausing dosing
-     during high exhaust, dark periods, open doors, or tending.
+- **Status:** Stage 1 shipped (`sensor.<growbox>_canopy_co2` when
+  `CONF_CO2_SENSOR` is linked, plus gentle `P3` Lung-Room HRV/ERV fresh-air
+  boost `arbiter_co2_fresh_air_boost` up to `50%` within comfort/quiet bounds
+  when lights-on canopy CO₂ `< 400 ppm` or occupied-room CO₂ `> 1200 ppm`,
+  respecting `P1` mold rules, humidification throttling, and cold-outdoor
+  guardrails); Stage 2 remains open.
+- **Priority:** `P4` (Stage 2) · **Effort:** `L` (Stage 2) ·
+  **Risk:** `High` (`P0` gas safety)
+- **Remaining Stage 2 scope:**
+  - **Active CO₂ enrichment + HRV/ERV throttling (`L`):** Introduce a dedicated
+    `CO2_VALVE` actuator into config/options/adapters and coordinate it with
+    the Lung Room by throttling `room_ventilation` during active enrichment
+    (mirroring `throttle_ventilation` for humidifiers) while pausing dosing
+    during high exhaust, dark periods, open doors, or tending.
 - **Guardrails:**
-  - Never intentionally throttle KWL in occupied living rooms *without* an
+  - Never intentionally throttle HRV/ERV in occupied living rooms *without* an
     active CO₂ system just to trap human-exhaled CO₂ (conflicts with health,
     comfort, and mold prevention).
   - Stage 2 requires a dedicated `P0` residential gas-safety plan covering
     mandatory fresh (non-stale) CO₂ sensor readings, configurable hard ceiling
-    (e.g. `<= 1400–1500 ppm` in living spaces) with forced KWL emergency purge
-    on breach, pulse/daily watchdogs against stuck solenoid valves, and strict
-    dark-period / door-open lockouts.
+    (e.g. `<= 1400–1500 ppm` in living spaces) with forced HRV/ERV emergency
+    purge on breach, pulse/daily watchdogs against stuck solenoid valves, and
+    strict dark-period / door-open lockouts.
 - **Open questions:**
-  - Stage 1 thresholds: depletion boost below `400 ppm` *(recommended)* and
-    opt-in living-space boost above `1200–1400 ppm`?
   - Stage 2: how to distinguish tent-into-room vs. tent-outdoors exhaust?
   - Relative ordering vs. `#3` and `#5` Stage 3 after `v1.0` feedback.
 

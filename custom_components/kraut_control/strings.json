@@ -349,14 +349,14 @@
       },
       "auxiliary_sensors": {
         "title": "Auxiliary Sensors, Power Monitoring & AI Check",
-        "description": "Link optional canopy IR, door contact, floor leak, PPFD/Lux, CO2, outdoor reference, smart-plug wattage sensors, or an opt-in read-only AI Task entity.",
+        "description": "Link optional canopy IR, door contact, floor leak, PPFD/Lux, CO₂, outdoor reference, smart-plug wattage sensors, or an opt-in read-only AI Task entity.",
         "data": {
           "ir_leaf_temp_sensor": "IR leaf temperature sensor",
           "tent_door_sensor": "Tent door / zipper contact sensor",
           "tent_door_open_delay_seconds": "Tent door open debounce delay",
           "leak_sensor": "Floor water-leak sensor",
           "ppfd_sensor": "Canopy PPFD / Lux light sensor",
-          "co2_sensor": "Tent CO2 sensor",
+          "co2_sensor": "Tent CO₂ sensor",
           "outdoor_weather_entity": "Outdoor weather or reference sensor",
           "outdoor_humidity_sensor": "Outdoor humidity sensor (optional)",
           "ai_task_entity": "Optional AI Task entity (read-only Grow Check)"
@@ -367,7 +367,7 @@
           "tent_door_open_delay_seconds": "Seconds the tent door must stay open before auto-tending pauses appliances.",
           "leak_sensor": "Immediately locks out all irrigation valves and pumps when moisture is detected.",
           "ppfd_sensor": "Measures live photosynthetic photon flux (or Lux converted automatically) for DLI and optional PPFD control.",
-          "co2_sensor": "Tracks canopy CO2 concentration in ppm.",
+          "co2_sensor": "Tracks canopy CO₂ concentration in ppm.",
           "outdoor_weather_entity": "Weather or outdoor sensor used to compare outdoor vs. indoor temperature and absolute humidity (g/m³).",
           "outdoor_humidity_sensor": "Optional outdoor relative humidity sensor complementing a temperature-only outdoor sensor for room-ventilation g/m³ checks.",
           "ai_task_entity": "Strictly opt-in Home Assistant ai_task.* entity (e.g. local Ollama or cloud model) unlocking the read-only AI Grow Check service and Diagnostics trigger (zero AI in control loop)."
@@ -462,8 +462,8 @@
           },
           "data_description": {
             "room_name": "Name of the room housing the growbox (e.g. Basement or Office).",
-            "room_temp_sensors": "One or more ambient temperature sensors in the lung room.",
-            "room_humidity_sensors": "One or more ambient humidity sensors in the lung room."
+            "room_temp_sensors": "One or more ambient temperature sensors in the Lung Room.",
+            "room_humidity_sensors": "One or more ambient humidity sensors in the Lung Room."
           },
           "sections": {
             "lung_room_ventilation": {
@@ -492,7 +492,7 @@
             },
             "lung_room_appliances": {
               "name": "Room climate appliances & shading",
-              "description": "Optional dehumidifier, humidifier, heater/AC, and window shading covers conditioning the lung room.",
+              "description": "Optional dehumidifier, humidifier, heater/AC, and window shading covers conditioning the Lung Room.",
               "data": {
                 "room_dehumidifier": "Room dehumidifier",
                 "room_humidifier": "Room humidifier",
@@ -500,7 +500,7 @@
                 "shading_covers": "Window shading cover(s)"
               },
               "data_description": {
-                "room_dehumidifier": "Standalone smart-plug or native dehumidifier conditioning the lung room.",
+                "room_dehumidifier": "Standalone smart-plug or native dehumidifier conditioning the Lung Room.",
                 "room_humidifier": "Room humidifier conditioning intake air.",
                 "room_climate": "Room radiator TRV, heater, or split AC.",
                 "shading_covers": "Window shutters closed automatically against summer solar heat gain."
@@ -510,7 +510,7 @@
               "name": "Comfort, mold & ventilation limits",
               "description": "Guardrails for room mold protection, living comfort temperature, HRV speed bounds, and Standby release behavior.",
               "data": {
-                "max_room_rh_pct": "Lung-room mold ceiling (max RH)",
+                "max_room_rh_pct": "Lung-Room mold ceiling (max RH)",
                 "min_room_temp_c": "Minimum room comfort temperature",
                 "max_room_temp_c": "Maximum room comfort temperature",
                 "min_room_ventilation_pct": "Minimum room ventilation speed",
@@ -556,8 +556,8 @@
           },
           "data_description": {
             "room_name": "Name of the room housing the growbox (e.g. Basement or Office).",
-            "room_temp_sensors": "One or more ambient temperature sensors in the lung room.",
-            "room_humidity_sensors": "One or more ambient humidity sensors in the lung room."
+            "room_temp_sensors": "One or more ambient temperature sensors in the Lung Room.",
+            "room_humidity_sensors": "One or more ambient humidity sensors in the Lung Room."
           },
           "sections": {
             "lung_room_ventilation": {
@@ -586,7 +586,7 @@
             },
             "lung_room_appliances": {
               "name": "Room climate appliances & shading",
-              "description": "Optional dehumidifier, humidifier, heater/AC, and window shading covers conditioning the lung room.",
+              "description": "Optional dehumidifier, humidifier, heater/AC, and window shading covers conditioning the Lung Room.",
               "data": {
                 "room_dehumidifier": "Room dehumidifier",
                 "room_humidifier": "Room humidifier",
@@ -594,7 +594,7 @@
                 "shading_covers": "Window shading cover(s)"
               },
               "data_description": {
-                "room_dehumidifier": "Standalone smart-plug or native dehumidifier conditioning the lung room.",
+                "room_dehumidifier": "Standalone smart-plug or native dehumidifier conditioning the Lung Room.",
                 "room_humidifier": "Room humidifier conditioning intake air.",
                 "room_climate": "Room radiator TRV, heater, or split AC.",
                 "shading_covers": "Window shutters closed automatically against summer solar heat gain."
@@ -604,7 +604,7 @@
               "name": "Comfort, mold & ventilation limits",
               "description": "Guardrails for room mold protection, living comfort temperature, HRV speed bounds, and Standby release behavior.",
               "data": {
-                "max_room_rh_pct": "Lung-room mold ceiling (max RH)",
+                "max_room_rh_pct": "Lung-Room mold ceiling (max RH)",
                 "min_room_temp_c": "Minimum room comfort temperature",
                 "max_room_temp_c": "Maximum room comfort temperature",
                 "min_room_ventilation_pct": "Minimum room ventilation speed",
@@ -660,7 +660,7 @@
         "invalid_range": "Minimum room temperature must be lower than maximum room temperature.",
         "invalid_ventilation_range": "Minimum room ventilation speed must not exceed maximum room ventilation speed.",
         "extract_fan_required": "Odor negative pressure requires both a primary room ventilation entity and a separate secondary extract fan.",
-        "actuator_already_assigned": "One of the selected room actuators is already assigned to another slot on this growbox or lung room. Use a dedicated entity per role (except split-AC climate + dehumidifier dual use).",
+        "actuator_already_assigned": "One of the selected room actuators is already assigned to another slot on this growbox or Lung Room. Use a dedicated entity per role (except split-AC climate + dehumidifier dual use).",
         "invalid_preset": "Select or enter a non-empty standby ventilation preset."
       },
       "abort": {
@@ -1171,7 +1171,7 @@
           "ventilation_boost": "Room ventilation boost",
           "ventilation_throttled": "Room ventilation throttled",
           "mold_guard": "Mold ceiling guard active",
-          "paused_window_open": "Paused (window / door open)",
+          "paused_window_open": "Paused (room window open)",
           "standby": "Standby"
         }
       },
@@ -1832,7 +1832,7 @@
   "triggers": {
     "condensation_risk": {
       "name": "Condensation or mold risk detected",
-      "description": "Triggers when canopy leaf dew-point spread or lung room humidity enters the condensation danger zone.",
+      "description": "Triggers when canopy leaf dew-point spread or Lung Room humidity enters the condensation danger zone.",
       "fields": {
         "behavior": {
           "name": "Trigger when"
@@ -1954,7 +1954,7 @@
   "conditions": {
     "condensation_risk": {
       "name": "Condensation or mold risk active",
-      "description": "Checks whether a selected growbox or lung room currently reports condensation or mold risk.",
+      "description": "Checks whether a selected growbox or Lung Room currently reports condensation or mold risk.",
       "fields": {
         "behavior": {
           "name": "Condition passes if"

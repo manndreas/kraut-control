@@ -82,7 +82,9 @@ To prevent losing historical grow context across repeated cycles:
   a **Setup Capabilities & Hardware Recommendations** summary for the next run,
   returning **JSON** or **Markdown** — optionally writing files under
   `<config>/kraut_control_exports/` — or streaming a complete **ZIP bundle**
-  (`report.md`, `report.json`, `photos/*.jpg`, and existing `timelapse.gif`) via
+  (`report.md`, `report.json`, optional `climate.csv` when hourly statistics
+  are enabled, `photos/*.jpg` or `photos/<camera_slug>/*.jpg` for multi-camera
+  runs, and existing `timelapse.gif` / `timelapse_<camera_slug>.gif`) via
   `/api/kraut_control/export_zip/<entry_id>/<run_selection>`.
 - **Automatic Post-Harvest Backups:** Enable **Automatically export grow report
   on run finish** under **Configure → Control, Quiet Hours, Expert Offsets &
@@ -112,9 +114,11 @@ hold)"*.
 - **Diagnostics:** Open **Settings → Devices & services → KrautControl**, open
   the three-dots menu next to a growbox, and select **Download diagnostics**.
   Location-identifying and personal fields (`outdoor_weather_entity`,
-  coordinates, `camera_stream_url`, `export_path`, and free-text journal/run
-  `notes` / `text`) are automatically redacted (`**REDACTED**`) before download
-  so the JSON file is safe to attach to GitHub issues.
+  `outdoor_humidity_sensor`, `latitude`, `longitude`, `export_path`,
+  `file_path`, `snapshot_paths`, `timelapse_paths`, `run_name`, `cultivar`,
+  `breeder`, `substrate_note`, and free-text journal/run `body`, `note`,
+  `notes`, and `text`) are automatically redacted (`**REDACTED**`) before
+  download so the JSON file is safe to attach to GitHub issues.
 - **System Health:** Open **Settings → System → Repairs → ⋮ → System
   information** to view loaded growboxes, active Autopilot count, shared
   Lung-Room arbiters, irrigation zones, and active safety lockouts at a glance.

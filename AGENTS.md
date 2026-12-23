@@ -24,7 +24,7 @@ uv sync --frozen --group dev && npm ci  # one-time
 source .venv/bin/activate
 ```
 
-Full local check (mirrors `.github/workflows/ci.yml`; or simply run `make check`):
+Full local check (mirrors `.github/workflows/ci.yml`; or simply run `make check` / `make check-full`):
 
 ```bash
 ruff format --check custom_components tests tools
@@ -35,9 +35,11 @@ python tools/generate_export_schema.py --check
 python tools/sync_translations.py --check
 npm run format:check
 npm run typecheck
-npm run build
+node frontend/build.mjs --check
 git ls-files -z -- '*.js' '*.mjs' | xargs -0 -n 1 node --check
+node tools/generate_guide_svgs.mjs --check
 npm run test:cov
+npm run test:browser
 python -m tools.simulate_climate --hours 24
 pytest -n auto --dist worksteal --cov --cov-report=term
 git ls-files -z -- '*.md' | xargs -0 ./node_modules/.bin/markdownlint-cli2
@@ -47,21 +49,22 @@ git ls-files -z -- '*.md' | xargs -0 ./node_modules/.bin/markdownlint-cli2
 
 | Path | Contents |
 | --- | --- |
-| `custom_components/kraut_control/engine/` | Pure, clock-free physics: psychrometrics, sensor fusion, phase/substrate profiles (`profiles.py`), 5-tier controller, lung-room arbiter, irrigation state machine |
+| `custom_components/kraut_control/engine/` | Pure, clock-free physics: psychrometrics, sensor fusion, phase/substrate profiles (`profiles.py`), 5-tier controller (`controller.py`, `climate_needs.py`, `climate_plan.py`, `exhaust_and_air.py`, `appliances.py`, `cycle_guards.py`, `lighting.py`, `counters.py`, `power_faults.py`, `energy_forecast.py`), lung-room demand/arbiter/reconciliation, capacity/action hints, irrigation state machine |
 | `custom_components/kraut_control/adapters/` | Entity-domain and composite hardware adapters, `event.context` manual-override tracking |
-| `coordinator/`, `telemetry.py`, `lung_room.py`, `activity_log.py` | Home Assistant runtime glue (`coordinator/{__init__,activity,config,dispatch,faults,irrigation,read_models,tick}.py`), state/zone telemetry readers, shared Lung Room arbiter, runtime activity/command event debouncing |
-| `persistence/` | Versioned runtime `Store` (`store.py`), JSON dict codec with frozen run-history cache (`codec.py`), and config-entry migrations (`migration.py`) |
-| `runs/` | Run lifecycle (`lifecycle.py`, `entry_runs.py`, `metrics.py`, `repository.py`), grow journal (`journal.py`, `journal_service.py`), camera snapshots & timelapse (`snapshots.py`, `snapshot_service.py`), report export (`export.py`) |
+| `coordinator/`, `telemetry.py`, `lung_room.py`, `bindings.py`, `cameras.py`, `activity_log.py` | Home Assistant runtime glue (`coordinator/{__init__,activity,config,dispatch,faults,irrigation,read_models,tick}.py`), state/zone telemetry readers, shared Lung Room arbiter, unified device bindings & tuning bounds, multi-camera config resolver, runtime activity/command event debouncing |
+| `settings_catalog/` | Declarative Settings Hub catalog (`specs.py`) and scalar option validator (`validation.py`) shared by `number.py`, `options`, and admin WebSocket APIs |
+| `persistence/` | Versioned runtime `Store` (`store.py`), JSON dict codec with frozen run-history cache (`codec/`), and config-entry migrations (`migration.py`) |
+| `runs/` | Run lifecycle (`lifecycle.py`, `entry_runs.py`, `metrics.py`, `repository.py`), grow journal (`journal.py`, `journal_service.py`), camera snapshots & timelapse (`snapshots.py`, `snapshot_service.py`), report export (`export/`, `export_schema.py`) |
 | `advisors/` | Hardware capability inspection (`capabilities.py`), Setup Advisor (`setup.py`), and read-only AI Grow Check (`ai.py`) |
-| `config_flow.py`, `flows/` | Setup wizard (`<= 3` steps), options, subentries (`lung_room`, `irrigation_zone`, `phase_recipe`, `curing_container`), and selector schemas |
+| `config_flow.py`, `flows/` | Setup wizard (`<= 3` steps), options, subentries (`lung_room`, `irrigation_zone`, `phase_recipe`, `curing_container`, `device_binding`), and selector schemas |
 | `services/` + `services.yaml`, `repairs/`, `automation.py`, `trigger.py` + `triggers.yaml`, `condition.py` + `conditions.yaml` | Service actions (`services/{__init__,targeting,ai}.py`), interactive repair flows (`repairs/{__init__,issues,flows}.py`), table-driven automation triggers and conditions |
 | `strings.json`, `translations/{en,de}.json`, `icons.json` | Native HA UI strings (English & German) and entity/service icons |
 | `i18n.py`, `locale/{en,de}.json`, `locale/field_guide/{en,de}.json` | Zero-dependency runtime localization for Logbook, dashboard labels, Setup Advisor, Field Guide metadata, and the interactive Field Guide JS card |
-| `frontend/` (repo root) & `custom_components/kraut_control/frontend/` | TypeScript + Lit source cards/strategies (`frontend/src/`) code-split via `esbuild` into `bundle/kraut-control-strategy.js` + immutable `bundle/chunks/`, plus Python Lovelace builders, `schemas.py` WS contracts, and `subscriptions.py` push handlers |
+| `frontend/` (repo root) & `custom_components/kraut_control/frontend/` | TypeScript + Lit source cards/strategies (`frontend/src/`) code-split via `esbuild` into `bundle/kraut-control-strategy.js` + immutable `bundle/chunks/`, plus Python Lovelace builders (`dashboard/`), widget payloads (`widgets/`, `widgets/settings/`), `schemas/` WS contracts, and `subscriptions.py` push handlers |
 | `docs/` | User docs; `docs/guide/{en,de}/` is the bilingual Kraut Field Guide; `docs/dev/` holds developer docs and plans |
 | `blueprints/automation/kraut_control/` | Importable blueprints (`critical_safety_alerts.yaml` and opt-in read-only `ai_grow_check.yaml`) |
 | `tests/components/kraut_control/` | pytest suite with Syrupy snapshots (`snapshots/`) and Windows POSIX shims |
-| `tools/` | Climate simulator and screenshot generator (`capture_screenshots.py`, uses `.venv-screenshots`) |
+| `tools/` | Climate simulator (`simulate_climate.py`), codegen/sync scripts (`generate_ws_types.py`, `generate_export_schema.py`, `sync_translations.py`, `generate_guide_svgs.mjs`, `generate_brand_assets.py`), and screenshot generator (`capture_screenshots.py`, uses `.venv-screenshots`) |
 
 ## Invariants
 
@@ -108,7 +111,11 @@ When you change… update all of these together:
 | New or changed service action | `services.yaml`, `services/`, strings + translations, `icons.json`, `docs/CONTROLS.md` |
 | Trigger or condition | `trigger.py` / `condition.py`, `triggers.yaml` / `conditions.yaml`, strings + translations, `docs/AUTOMATION_EXAMPLES.md`, blueprint if safety-relevant |
 | Phase or substrate profile (`engine/profiles.py`) | Field Guide tables in `docs/guide/{en,de}/`, `FALLBACK_PHASES` / `FALLBACK_SUBSTRATES` in `frontend/src/cards/field_guide/fallbacks.ts` (`test_field_guide.py` checks sync) + `npm run build`, `docs/PHASES_AND_VPD.md`, `docs/IRRIGATION.md` |
-| Persisted runtime state (`persistence/store.py`, `persistence/codec.py`) | Bump `STORAGE_MINOR_VERSION` and migrate old data |
+| Control physics or engine architecture (`engine/`) | [docs/dev/ENGINE_OVERVIEW.md](./docs/dev/ENGINE_OVERVIEW.md) diagrams/tables and `tools/simulate_climate.py` (`make simulate`) |
+| Settings Hub catalog (`settings_catalog/`) | `frontend/widgets/settings/`, `locale/{en,de}.json` (`make i18n-sync` + `npm run build`), `docs/CONTROLS.md` (*Where is each setting?*) |
+| WebSocket payload schemas (`frontend/schemas/`) | `make ws-types` (`frontend/src/generated/ws_types.ts`) + `npm run typecheck` + `npm run build` |
+| Grow report export schema (`runs/export_schema.py`) | `make export-schema` (`docs/schemas/grow-report.v1.schema.json`) and `docs/EXPORT_FORMAT.md` |
+| Persisted runtime state (`persistence/store.py`, `persistence/codec/`) | Bump `STORAGE_MINOR_VERSION` and migrate old data |
 | Config-entry data or options schema | Bump `CONFIG_ENTRY_MINOR_VERSION` and extend `persistence/migration.py` |
 | Field Guide content | Keep EN and DE structurally identical (same sections, tables, and references); check `frontend/field_guide.py` tips and `locale/field_guide/{en,de}.json` triage, glossary, and chapter summaries |
 | Visible dashboard or config-flow UI | Follow [docs/dev/UI_STYLE_GUIDE.md](./docs/dev/UI_STYLE_GUIDE.md) (HA-native tokens, MDI icons, Light/Dark contrast, `360px` mobile zero-overflow, `more-info`, honest unavailable/skeleton/error states); update snapshots (`pytest --snapshot-update`, then review the diff line by line); regenerate README screenshots per [docs/dev/DEVELOPER.md](./docs/dev/DEVELOPER.md) when the look changes noticeably |

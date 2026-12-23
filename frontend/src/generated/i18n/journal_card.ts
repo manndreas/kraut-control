@@ -301,7 +301,7 @@ export const JOURNAL_CARD_I18N = {
     "empty_photos": "Für diesen Durchgang liegen noch keine Fotos vor.",
     "first_entry_btn": "Ersten Eintrag erstellen",
     "flower_days_short": "{count} Blütetage",
-    "stability_short": "Ø {score}% Run-Stabilität",
+    "stability_short": "Ø {score} % Run-Stabilität",
     "calendar_legend_photo": "Foto",
     "calendar_legend_note": "Notiz",
     "calendar_legend_milestone": "Meilenstein",

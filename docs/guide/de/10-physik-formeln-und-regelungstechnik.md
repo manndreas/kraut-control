@@ -29,7 +29,7 @@ Implementiert in [`engine/psychrometrics.py`](../../../custom_components/kraut_c
 
 ### Sättigungs- & Tatsächlicher Dampfdruck (Alduchov & Eskridge 1996)
 
-Für Luft- oder Blatttemperatur $T$ in `°C` (`-40` bis `+50 °C`) berechnet KrautControl den Sättigungsdampfdruck $e_s(T)$ in `kPa` mit den Magnus-Koeffizienten nach Alduchov & Eskridge ($a = 0{,}61094\text{ kPa}$, $b = 17{,}625$, $c = 243{,}04\text{ °C}$):
+Für Luft- oder Blatttemperatur $T$ in `°C` (`-40` bis `+50 °C`) berechnet KrautControl den Sättigungsdampfdruck $e_s(T)$ in `kPa` mit den Magnus-Koeffizienten nach Alduchov & Eskridge (1996) ($a = 0{,}61094\text{ kPa}$, $b = 17{,}625$, $c = 243{,}04\text{ °C}$):
 
 $$
 e_s(T) = 0{,}61094 \cdot \exp\!\left(\frac{17{,}625 \cdot T}{T + 243{,}04}\right)
@@ -161,11 +161,11 @@ Implementiert in [`engine/fusion.py`](../../../custom_components/kraut_control/e
 
 Der PI-Abluftregler von KrautControl nutzt bedingte Integration / Anti-Windup (Åström & Hägglund, 2006), sobald das Zelt den physischen Lung-Room-Boden erreicht; die Lichtumrechnungen folgen gartenbaulichen PPFD/DLI-Standards (Bugbee, 2016).
 
-Implementiert in [`engine/controller.py`](../../../custom_components/kraut_control/engine/controller.py) und [`engine/arbiter.py`](../../../custom_components/kraut_control/engine/arbiter.py).
+Implementiert in [`engine/exhaust_and_air.py`](../../../custom_components/kraut_control/engine/exhaust_and_air.py) (orchestriert von [`engine/climate_plan.py`](../../../custom_components/kraut_control/engine/climate_plan.py)) und [`engine/arbiter.py`](../../../custom_components/kraut_control/engine/arbiter.py).
 
 ### PI-Abluftgesetz mit asymptotischem Anti-Windup
 
-Wenn passiver Luftaustausch das Zelt kühlen oder trocknen kann, kombiniert die Abluft-Regelung Proportionalfehler (`K_p,temp = 16,0 %/°C`, `K_p,vpd = 90,0 %/kPa`, `K_p,rh = 4,0 %/%`) mit einem begrenzten Integralanteil (`K_i = 2,0`, $I \in [0, 20]$):
+Wenn passiver Luftaustausch das Zelt kühlen oder trocknen kann, kombiniert die Abluft-Regelung Proportionalfehler (`K_p,temp = 16,0 %/°C`, `K_p,vpd = 90,0 %/kPa`, `K_p,rh = 4,0 %/%`) mit einem dynamisch begrenzten Integralanteil (`K_i = 2,0`, begrenzt auf die verbleibende nutzbare Lüfterreserve $I_{\max} = \max\!\bigl(0,\; (u_{\text{cap}} - u_{\min} - P) / K_i\bigr)$, wobei $u_{\text{cap}}$ `effective_fan_cap` bzw. dem Konflikt-Balance-Deckel entspricht):
 
 $$
 u_{\text{exhaust}} = \text{clamp}_{[u_{\min},\, u_{\max}]}\!\left(u_{\min} + P + 2{,}0 \cdot I\right)
@@ -180,7 +180,7 @@ Ist die Abluft-Autorität physikalisch erschöpft, **friert** das Integral $I$ e
 
 ### Deterministische `P0`–`P4`-Hierarchie (keine Black-Box-KI)
 
-Jeder Aktor-Befehl trägt einen expliziten `PriorityTier` (`0` höchste, `4` niedrigste Dringlichkeit). Eine niedrigere Stufe kann niemals eine höhere überstimmen; in geteilten Lung Rooms entscheidet [`arbitrate_lung_room`](../../../custom_components/kraut_control/engine/arbiter.py) bei gleicher Priorität deterministisch nach `(priority_tier, phase_mold_sensitivity, growbox_id)`, sodass *Trocknung* und *Spätblüte* immer Vorrang vor *Sämlings*-Befeuchtung haben. Da der gesamte Regelkreis reine, deterministische Mathematik ist, bleibt jede Entscheidung offline reproduzierbar und in den Diagnostics nachvollziehbar — ganz ohne Cloud oder KI.
+Jeder Aktor-Befehl trägt einen expliziten `PriorityTier` (`0` höchste, `4` niedrigste Dringlichkeit). Eine niedrigere Stufe kann niemals eine höhere überstimmen; in geteilten Lung Rooms löst [`arbitrate_lung_room`](../../../custom_components/kraut_control/engine/arbiter.py) konkurrierende Anforderungen deterministisch auf: Bei gegensätzlichen Heiz- und Kühlanforderungen derselben Prioritätsstufe gewinnt zunächst ein Temperaturfehler-Vorsprung von `>= 0,5 °C`, ansonsten entscheidet `(priority_tier, phase_mold_sensitivity, growbox_id)`, sodass *Trocknung* und *Spätblüte* immer Vorrang vor *Sämlings*-Befeuchtung haben. Da der gesamte Regelkreis reine, deterministische Mathematik ist, bleibt jede Entscheidung offline reproduzierbar und in den Diagnostics nachvollziehbar — ganz ohne Cloud oder KI.
 
 ## Wissenschaftliche Quellen
 

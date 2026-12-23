@@ -46,7 +46,7 @@ zone must bind a dedicated pump or solenoid valve entity.
   lockouts.
 - **Shared master pump + solenoid manifold (planned):** Coordinating a single
   upstream pump switched together with `N` downstream solenoid valves via a
-  sequential zone queue is tracked separately as `#5` Stage 3 and is not yet
+  sequential zone queue is planned for a future release and is not yet
   supported — do not assign the same pump switch to multiple zones.
 
 ## Operating Modes, Defaults & Phase Guards

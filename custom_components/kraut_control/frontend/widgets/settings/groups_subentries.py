@@ -64,7 +64,7 @@ from ....const import (
     IRRIGATION_MODE_INTERVAL,
 )
 from ....engine import SubstrateType, get_substrate_profile
-from ....i18n import format_number, t_or
+from ....i18n import format_number, t, t_or
 from ....identifiers import config_entry_unique_id, entry_display_name
 from ...schemas import SettingsGroupPayload, SettingsRowItem
 from ..common import _friendly_name
@@ -358,11 +358,12 @@ def _build_irrigation_zone_rows(
     ):
         custom_band = (float(custom_lo), float(custom_hi))
     if vwc_eid or custom_band is not None:
+        pct_suffix = f"{t(ctx.lang, 'format.percent_space')}%"
         band_lo = custom_band[0] if custom_band is not None else sub_prof.veg_vwc_pct.low
         band_hi = custom_band[1] if custom_band is not None else sub_prof.veg_vwc_pct.high
         band_str = (
             f"{format_number(band_lo, ctx.lang, decimals=0)}–"
-            f"{format_number(band_hi, ctx.lang, decimals=0)}%"
+            f"{format_number(band_hi, ctx.lang, decimals=0)}{pct_suffix}"
         )
         vwc_val = f"{_friendly_name(ctx.hass, vwc_eid)} · {band_str}" if vwc_eid else band_str
         rows.append(
@@ -375,7 +376,7 @@ def _build_irrigation_zone_rows(
                 value_display=vwc_val,
                 default_display=(
                     f"{format_number(sub_prof.veg_vwc_pct.low, ctx.lang, decimals=0)}–"
-                    f"{format_number(sub_prof.veg_vwc_pct.high, ctx.lang, decimals=0)}%"
+                    f"{format_number(sub_prof.veg_vwc_pct.high, ctx.lang, decimals=0)}{pct_suffix}"
                 ),
                 is_modified=custom_band is not None,
                 effective_hint=(

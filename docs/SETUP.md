@@ -64,19 +64,20 @@ All hardware fields are optional:
   `inactive` options and ascending numeric/percentage levels, and refuses to
   guess an unrecognized off option on grow lights to prevent flowering dark-
   period light leaks). If your `0–10 V` / PWM driver draws standby power or
-  glows faintly at `0 V`, expand **Advanced: Separate grow-light power switch**
-  to pair an upstream smart plug (`switch.*`) for clean `0 W` dark-period
-  cutoffs. See [Hardware Recipes](./HARDWARE_RECIPES.md).
+  glows faintly at `0 V`, expand **Advanced: Grow-light controller mode & power
+  switch** to pair an upstream smart plug (`switch.*`) for clean `0 W`
+  dark-period cutoffs or an external controller mode select. See
+  [Hardware Recipes](./HARDWARE_RECIPES.md).
 - **Daily lights-on time:** Wall-clock start of the plant day. Always confirm
   this when onboarding a live flowering tent so KrautControl never switches
   lights on during an active dark period.
 - **Exhaust fan:** `fan.*`, `switch.*`, `select.*`, or continuous `number.*`
-  speed entities. External **Controller mode select** and **Exhaust power
-  sensor** fields sit tucked inside the collapsible **Advanced exhaust
-  monitoring & external controller** section so simple setups stay uncluttered
-  (if the exhaust fan and grow light share the same tent-wide power sensor,
-  KrautControl automatically deduplicates it so run energy is never
-  double-counted).
+  speed entities. External **Controller mode select**, **Power switch**, and
+  **Exhaust power sensor** fields sit tucked inside the collapsible **Advanced:
+  Exhaust controller mode, power switch & wattage** section so simple setups
+  stay uncluttered (if the exhaust fan and grow light share the same tent-wide
+  power sensor, KrautControl automatically deduplicates it so run energy is
+  never double-counted).
 - **Activated carbon filter installed:** Enabled by default; caps
   seedling humidity at `68% RH` to prevent waterlogging activated carbon.
 - **Canopy circulation fan(s):** One or more clip/canopy `fan.*`, `switch.*`,
@@ -161,6 +162,13 @@ time:
    Monitors wireless/BLE hygrometers (plus an optional jar temperature probe)
    inside curing jars or Grove Bags with a configurable burp threshold (default
    `64% RH`). See [Drying & Curing Guide](./DRYING_AND_CURING.md).
+5. **Add Device Wiring (`0..N` per growbox, `device_binding`):**
+   Entities on the same Home Assistant device (such as an AC Infinity speed
+   port, mode select, and power switch) group automatically. Use **Device
+   Wiring** only when a single physical actuator spans *different* Home
+   Assistant devices (for example an ESPHome fan plugged into a separate smart
+   plug or power meter). It is internal-only and creates no extra Home
+   Assistant device or entities.
 
 ## Reconfiguring & Tuning Options
 
@@ -206,11 +214,16 @@ time:
     strip sensor is shared across multiple slots, KrautControl deduplicates
     `kWh` automatically and suppresses single-appliance wattage fault checks on
     that shared sensor.
-  - **Camera & Timelapse:** Optional native Home Assistant tent `camera.*` /
-    `image.*` entity (rendered via `picture-entity`), **Dashboard camera view
-    mode** (`auto` snapshots vs. `live` native HA WebRTC/`go2rtc`), daily
-    lights-on JPEG report snapshots (`0` / `1` / `2` / `4` per day), and
-    automatic timelapse GIF generation for grow reports.
+  - **Camera & Timelapse:** Link a primary Home Assistant `camera.*` /
+    `image.*` entity plus up to 3 labeled extra angles under **Additional
+    cameras (up to 3 extra)** (up to `4` labeled cameras per growbox, rendered
+    in the dedicated `custom:kraut-control-camera-card` with dark-period
+    protection, multi-camera tabs, recent photo strip, 7-day compare, and
+    timelapse playback), choose **Dashboard camera view mode** (`auto` periodic
+    snapshots vs. `live` native HA WebRTC/`go2rtc`), schedule daily lights-on
+    JPEG report snapshots (`0` / `1` / `2` / `4` per day across all configured
+    cameras), and toggle automatic per-camera timelapse GIF generation for grow
+    reports.
 
     > **Tip for RTSP / `go2rtc` setups:** To use low-latency live WebRTC
     > playback *and* daily KrautControl snapshots, timelapse GIFs, and AI Grow

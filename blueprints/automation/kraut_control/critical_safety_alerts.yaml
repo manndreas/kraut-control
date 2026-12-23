@@ -73,7 +73,7 @@ blueprint:
     include_mold_risk:
       name: Alert on condensation or mold risk
       description: >-
-        Notify when growbox canopy dew-point spread or coupled lung room
+        Notify when growbox canopy dew-point spread or coupled Lung Room
         humidity enters the mold danger zone.
       default: true
       selector:
@@ -172,7 +172,9 @@ variables:
        or state_attr(trigger_entity, 'friendly_name')
        or 'KrautControl' }}
   fault_reasons: "{{ state_attr(trigger_entity, 'fault_reasons') or [] }}"
+  fault_summary: "{{ (state_attr(trigger_entity, 'fault_summary') or '') | trim }}"
   affected_entities: "{{ state_attr(trigger_entity, 'affected_entities') or [] }}"
+  mold_detail: "{{ (state_attr(trigger_entity, 'detail') or '') | trim }}"
   active_hints: "{{ state_attr(trigger_entity, 'active_hints') or [] }}"
   alert_kind: "{{ trigger.id }}"
   alert_title: >-
@@ -183,21 +185,36 @@ variables:
     {%- elif trigger.id == 'dark_period_light_leak' -%}
       KrautControl · {{ device_name }}: Flowering dark-period light leak!
     {%- elif trigger.id == 'action_hint_active' -%}
-      KrautControl · {{ device_name }}: {{ active_hints[0].title if active_hints | length > 0 else 'Manual action hint' }}
+      {%- if active_hints | length > 1 -%}
+        KrautControl · {{ device_name }}: {{ active_hints[0].title }} (+{{ active_hints | length - 1 }} more)
+      {%- elif active_hints | length == 1 -%}
+        KrautControl · {{ device_name }}: {{ active_hints[0].title }}
+      {%- else -%}
+        KrautControl · {{ device_name }}: Manual action hint
+      {%- endif -%}
     {%- else -%}
       KrautControl · {{ device_name }}: Irrigation safety lockout
     {%- endif -%}
   alert_message: >-
     {%- if trigger.id == 'device_fault' -%}
       Device or sensor outage detected on {{ device_name }}.
-      {%- if fault_reasons | length > 0 %} Reasons: {{ fault_reasons | join(', ') }}.{% endif -%}
+      {%- if fault_summary %} Reasons: {{ fault_summary }}.
+      {%- elif fault_reasons | length > 0 %} Reasons: {{ fault_reasons | join(', ') }}.{% endif -%}
       {%- if affected_entities | length > 0 %} Affected: {{ affected_entities | join(', ') }}.{% endif -%}
     {%- elif trigger.id == 'mold_risk' -%}
-      High humidity or low dew-point spread detected on {{ device_name }}. Check airflow, exhaust, and dehumidification.
+      {%- if mold_detail -%}
+        Condensation or mold risk on {{ device_name }}: {{ mold_detail }}. Check airflow, exhaust, and dehumidification.
+      {%- else -%}
+        High humidity or low dew-point spread detected on {{ device_name }}. Check airflow, exhaust, and dehumidification.
+      {%- endif -%}
     {%- elif trigger.id == 'dark_period_light_leak' -%}
       Tent door opened during photoperiod flowering dark period on {{ device_name }}. Close tent immediately to prevent light-stress hermaphroditism or reveg.
     {%- elif trigger.id == 'action_hint_active' -%}
-      {%- if active_hints | length > 0 -%}
+      {%- if active_hints | length > 1 -%}
+        {%- for hint in active_hints -%}
+          - {{ hint.title }}{% if hint.detail %}: {{ hint.detail }}{% endif %}{% if not loop.last %}{{ '\n' }}{% endif %}
+        {%- endfor -%}
+      {%- elif active_hints | length == 1 -%}
         {{ active_hints[0].detail or active_hints[0].title }}
       {%- else -%}
         Manual intervention suggested on {{ device_name }}.

@@ -12,7 +12,7 @@ from ....cameras import resolve_configured_cameras
 from ....coercion import safe_float
 from ....const import CONF_PPFD_SENSOR
 from ....engine import LightIntensityMode
-from ....i18n import format_number, normalize_language, t_section
+from ....i18n import format_number, normalize_language, t, t_section
 from ....identifiers import entry_display_name
 from ....models import KrautControlConfigEntry
 from ....settings_catalog import (
@@ -116,7 +116,9 @@ def format_scalar_value_display(
     num_str = format_number(float(value), lang, decimals=decimals)
     if not defn.unit:
         return num_str
-    return f"{num_str}{defn.unit}" if defn.unit == "%" else f"{num_str} {defn.unit}"
+    if defn.unit == "%":
+        return f"{num_str}{t(lang, 'format.percent_space')}%"
+    return f"{num_str} {defn.unit}"
 
 
 def _check_entry_preconditions(

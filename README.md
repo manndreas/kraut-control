@@ -198,7 +198,7 @@ KrautControl is **100% brand-agnostic** — if a device exists in Home Assistant
 ### Growing & Contributing
 
 - **Field Guide:** [Kraut Growing Field Guide (English)](./docs/guide/en/README.md) · [Kraut-Praxis-Handbuch (Deutsch)](./docs/guide/de/README.md)
-- **Developer Docs:** [Developer Guide](./docs/dev/DEVELOPER.md) · [ADRs](./docs/dev/ADRS.md) · [UI Style Guide](./docs/dev/UI_STYLE_GUIDE.md) · [Technical Debt](./docs/dev/TECHNICAL_DEBT.md) · [Feature Ideas](./docs/dev/IDEAS.md) · [Quality Scale](./docs/dev/INTEGRATION_QUALITY_SCALE.md)
+- **Developer Docs:** [Developer Guide](./docs/dev/DEVELOPER.md) · [Engine Overview](./docs/dev/ENGINE_OVERVIEW.md) · [ADRs](./docs/dev/ADRS.md) · [UI Style Guide](./docs/dev/UI_STYLE_GUIDE.md) · [Technical Debt](./docs/dev/TECHNICAL_DEBT.md) · [Feature Ideas](./docs/dev/IDEAS.md) · [Quality Scale](./docs/dev/INTEGRATION_QUALITY_SCALE.md)
 
 ## Contributing & Support
 

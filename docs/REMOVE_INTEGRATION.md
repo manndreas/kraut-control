@@ -7,14 +7,17 @@ entry is removed.
 ## Remove a Single Module (Subentry)
 
 To remove only an optional **Lung Room**, **Irrigation Zone**, **Custom Phase
-Recipe**, or **Curing Jar** while keeping the growbox running:
+Recipe**, **Curing Jar**, or cross-device **Device Wiring** (`device_binding`)
+subentry while keeping the growbox running:
 
 1. Go to **Settings → Devices & services → KrautControl**.
 2. Expand the growbox entry to view its attached subentries.
 3. Open the three-dots menu next to the module you want to remove and select
    **Delete**.
 
-Home Assistant removes that module's child device and entities cleanly without
+Home Assistant removes that module's child device and entities cleanly (or, for
+an internal **Device Wiring** subentry, unlinks the cross-device helper
+entities cleanly since no extra device or entities are created) without
 affecting other modules or growboxes.
 
 ## Remove a Growbox Config Entry
