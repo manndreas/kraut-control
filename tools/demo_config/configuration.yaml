@@ -17,31 +17,67 @@ input_number:
     min: 15
     max: 35
     step: 0.1
-    initial: 25.4
+    initial: 23.4
   tent_1_rh_sim:
     name: Tent 1 RH Sim
     min: 20
     max: 90
     step: 0.5
-    initial: 54.0
+    initial: 45.5
+  tent_1_lower_temp_sim:
+    name: Tent 1 Lower Temp Sim
+    min: 15
+    max: 35
+    step: 0.1
+    initial: 21.8
+  tent_1_lower_rh_sim:
+    name: Tent 1 Lower RH Sim
+    min: 20
+    max: 90
+    step: 0.5
+    initial: 48.5
   tent_1_leaf_temp_sim:
     name: Tent 1 Leaf Temp Sim
     min: 15
     max: 35
     step: 0.1
-    initial: 24.1
+    initial: 22.0
   tent_1_ppfd_sim:
     name: Tent 1 PPFD Sim
     min: 0
     max: 1500
     step: 10
-    initial: 780
+    initial: 900
+  tent_1_co2_sim:
+    name: Tent 1 CO2 Sim
+    min: 300
+    max: 2000
+    step: 10
+    initial: 620
   tent_1_power_sim:
     name: Tent 1 Power Sim
     min: 0
     max: 1500
     step: 1
     initial: 342
+  tent_1_light_pct_sim:
+    name: Tent 1 Light Pct Sim
+    min: 0
+    max: 100
+    step: 1
+    initial: 100
+  tent_1_exhaust_pct_sim:
+    name: Tent 1 Exhaust Pct Sim
+    min: 0
+    max: 100
+    step: 1
+    initial: 40
+  tent_1_circ_pct_sim:
+    name: Tent 1 Circ Pct Sim
+    min: 0
+    max: 100
+    step: 1
+    initial: 50
   tent_1_soil_vwc_sim:
     name: Tent 1 Soil VWC Sim
     min: 0
@@ -78,6 +114,12 @@ input_number:
     max: 90
     step: 0.5
     initial: 59.5
+  tent_2_exhaust_pct_sim:
+    name: Tent 2 Exhaust Pct Sim
+    min: 0
+    max: 100
+    step: 1
+    initial: 35
   jar_1_rh_sim:
     name: Jar 1 RH Sim
     min: 30
@@ -114,6 +156,12 @@ input_number:
     max: 90
     step: 0.5
     initial: 46.5
+  lung_room_ventilation_pct_sim:
+    name: Lung Room Ventilation Pct Sim
+    min: 0
+    max: 100
+    step: 1
+    initial: 40
 
 input_boolean:
   tent_1_light_on:
@@ -160,25 +208,43 @@ template:
         device_class: temperature
         unit_of_measurement: "°C"
         state_class: measurement
-        state: "{{ states('input_number.tent_1_temp_sim') | float(25.4) }}"
+        state: "{{ states('input_number.tent_1_temp_sim') | float(23.4) }}"
       - name: "Tent 1 Humidity"
         unique_id: demo_tent_1_humidity
         device_class: humidity
         unit_of_measurement: "%"
         state_class: measurement
-        state: "{{ states('input_number.tent_1_rh_sim') | float(54.0) }}"
+        state: "{{ states('input_number.tent_1_rh_sim') | float(45.5) }}"
+      - name: "Tent 1 Lower Temperature"
+        unique_id: demo_tent_1_lower_temperature
+        device_class: temperature
+        unit_of_measurement: "°C"
+        state_class: measurement
+        state: "{{ states('input_number.tent_1_lower_temp_sim') | float(21.8) }}"
+      - name: "Tent 1 Lower Humidity"
+        unique_id: demo_tent_1_lower_humidity
+        device_class: humidity
+        unit_of_measurement: "%"
+        state_class: measurement
+        state: "{{ states('input_number.tent_1_lower_rh_sim') | float(48.5) }}"
       - name: "Tent 1 Leaf Temperature"
         unique_id: demo_tent_1_leaf_temperature
         device_class: temperature
         unit_of_measurement: "°C"
         state_class: measurement
-        state: "{{ states('input_number.tent_1_leaf_temp_sim') | float(24.1) }}"
+        state: "{{ states('input_number.tent_1_leaf_temp_sim') | float(22.0) }}"
       - name: "Tent 1 PPFD"
         unique_id: demo_tent_1_ppfd
         device_class: irradiance
         unit_of_measurement: "µmol/m²/s"
         state_class: measurement
-        state: "{{ states('input_number.tent_1_ppfd_sim') | float(780) }}"
+        state: "{{ states('input_number.tent_1_ppfd_sim') | float(900) }}"
+      - name: "Tent 1 CO2"
+        unique_id: demo_tent_1_co2
+        device_class: carbon_dioxide
+        unit_of_measurement: "ppm"
+        state_class: measurement
+        state: "{{ states('input_number.tent_1_co2_sim') | float(620) }}"
       - name: "Tent 1 Power"
         unique_id: demo_tent_1_power
         device_class: power
@@ -274,7 +340,7 @@ template:
       - name: "Grow Light"
         unique_id: demo_tent_1_grow_light
         state: "{{ is_state('input_boolean.tent_1_light_on', 'on') }}"
-        level: "{{ 204 if is_state('input_boolean.tent_1_light_on', 'on') else 0 }}"
+        level: "{{ ((states('input_number.tent_1_light_pct_sim') | float(100)) * 2.55) | round(0) | int if is_state('input_boolean.tent_1_light_on', 'on') else 0 }}"
         turn_on:
           action: input_boolean.turn_on
           target:
@@ -284,15 +350,20 @@ template:
           target:
             entity_id: input_boolean.tent_1_light_on
         set_level:
-          action: input_boolean.turn_on
-          target:
-            entity_id: input_boolean.tent_1_light_on
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.tent_1_light_pct_sim
+            data:
+              value: "{{ ((brightness | float(255)) / 2.55) | round(0) | int }}"
+          - action: "{{ 'input_boolean.turn_on' if (brightness | int(0)) > 0 else 'input_boolean.turn_off' }}"
+            target:
+              entity_id: input_boolean.tent_1_light_on
 
   - fan:
       - name: "Exhaust Fan"
         unique_id: demo_tent_1_exhaust_fan
         state: "{{ is_state('input_boolean.tent_1_exhaust_on', 'on') }}"
-        percentage: "{{ 45 if is_state('input_boolean.tent_1_exhaust_on', 'on') else 0 }}"
+        percentage: "{{ states('input_number.tent_1_exhaust_pct_sim') | int(40) if is_state('input_boolean.tent_1_exhaust_on', 'on') else 0 }}"
         turn_on:
           action: input_boolean.turn_on
           target:
@@ -302,13 +373,18 @@ template:
           target:
             entity_id: input_boolean.tent_1_exhaust_on
         set_percentage:
-          action: input_boolean.turn_on
-          target:
-            entity_id: input_boolean.tent_1_exhaust_on
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.tent_1_exhaust_pct_sim
+            data:
+              value: "{{ percentage | int(0) }}"
+          - action: "{{ 'input_boolean.turn_on' if (percentage | int(0)) > 0 else 'input_boolean.turn_off' }}"
+            target:
+              entity_id: input_boolean.tent_1_exhaust_on
       - name: "Circulation Fan"
         unique_id: demo_tent_1_circulation_fan
         state: "{{ is_state('input_boolean.tent_1_circ_on', 'on') }}"
-        percentage: "{{ 55 if is_state('input_boolean.tent_1_circ_on', 'on') else 0 }}"
+        percentage: "{{ states('input_number.tent_1_circ_pct_sim') | int(50) if is_state('input_boolean.tent_1_circ_on', 'on') else 0 }}"
         turn_on:
           action: input_boolean.turn_on
           target:
@@ -318,13 +394,18 @@ template:
           target:
             entity_id: input_boolean.tent_1_circ_on
         set_percentage:
-          action: input_boolean.turn_on
-          target:
-            entity_id: input_boolean.tent_1_circ_on
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.tent_1_circ_pct_sim
+            data:
+              value: "{{ percentage | int(0) }}"
+          - action: "{{ 'input_boolean.turn_on' if (percentage | int(0)) > 0 else 'input_boolean.turn_off' }}"
+            target:
+              entity_id: input_boolean.tent_1_circ_on
       - name: "Tent 2 Exhaust Fan"
         unique_id: demo_tent_2_exhaust_fan
         state: "{{ is_state('input_boolean.tent_2_exhaust_on', 'on') }}"
-        percentage: "{{ 35 if is_state('input_boolean.tent_2_exhaust_on', 'on') else 0 }}"
+        percentage: "{{ states('input_number.tent_2_exhaust_pct_sim') | int(35) if is_state('input_boolean.tent_2_exhaust_on', 'on') else 0 }}"
         turn_on:
           action: input_boolean.turn_on
           target:
@@ -334,13 +415,18 @@ template:
           target:
             entity_id: input_boolean.tent_2_exhaust_on
         set_percentage:
-          action: input_boolean.turn_on
-          target:
-            entity_id: input_boolean.tent_2_exhaust_on
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.tent_2_exhaust_pct_sim
+            data:
+              value: "{{ percentage | int(0) }}"
+          - action: "{{ 'input_boolean.turn_on' if (percentage | int(0)) > 0 else 'input_boolean.turn_off' }}"
+            target:
+              entity_id: input_boolean.tent_2_exhaust_on
       - name: "Room Ventilation"
         unique_id: demo_lung_room_ventilation
         state: "{{ is_state('input_boolean.lung_room_ventilation_on', 'on') }}"
-        percentage: "{{ 40 if is_state('input_boolean.lung_room_ventilation_on', 'on') else 0 }}"
+        percentage: "{{ states('input_number.lung_room_ventilation_pct_sim') | int(40) if is_state('input_boolean.lung_room_ventilation_on', 'on') else 0 }}"
         turn_on:
           action: input_boolean.turn_on
           target:
@@ -350,9 +436,14 @@ template:
           target:
             entity_id: input_boolean.lung_room_ventilation_on
         set_percentage:
-          action: input_boolean.turn_on
-          target:
-            entity_id: input_boolean.lung_room_ventilation_on
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.lung_room_ventilation_pct_sim
+            data:
+              value: "{{ percentage | int(0) }}"
+          - action: "{{ 'input_boolean.turn_on' if (percentage | int(0)) > 0 else 'input_boolean.turn_off' }}"
+            target:
+              entity_id: input_boolean.lung_room_ventilation_on
 
   - switch:
       - name: "Humidifier"

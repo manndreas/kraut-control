@@ -457,18 +457,30 @@ resource:
 
 All views adapt automatically to light and dark themes:
 
-| Multi-Tent Overview | Dedicated Lung Room |
-| --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-overview-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-overview-light.png"><img alt="KrautControl multi-tent overview dashboard" src="./images/screenshots/dashboard-overview-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-lung-room-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-lung-room-light.png"><img alt="KrautControl dedicated Lung Room dashboard" src="./images/screenshots/dashboard-lung-room-dark.png"></picture> |
+### Multi-Tent Overview
 
-| Drying (`60/60`) & Curing | Irrigation & Root-Zone Card |
-| --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-drying-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-drying-light.png"><img alt="KrautControl Drying 60/60 and Curing Jars dashboard" src="./images/screenshots/dashboard-drying-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-irrigation-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-irrigation-light.png"><img alt="KrautControl Irrigation and Root-Zone card" src="./images/screenshots/dashboard-irrigation-dark.png"></picture> |
+<picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-overview-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-overview-light.png"><img alt="KrautControl multi-tent overview dashboard" src="./images/screenshots/dashboard-overview-dark.png"></picture>
 
-| Field Guide — Diagnostics | Field Guide — Targets & Progression |
-| --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/field-guide-diagnostics-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/field-guide-diagnostics-light.png"><img alt="KrautControl Field Guide symptom diagnostics" src="./images/screenshots/field-guide-diagnostics-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/field-guide-targets-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/field-guide-targets-light.png"><img alt="KrautControl Field Guide targets and progression chart" src="./images/screenshots/field-guide-targets-dark.png"></picture> |
+### Lung Room, Drying & Dedicated Cards
 
-| Field Guide — My Setup & Advisor | Field Guide — Handbook & Glossary |
+| Dedicated Lung Room | Drying (`60/60`) & Curing |
 | --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/field-guide-setup-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/field-guide-setup-light.png"><img alt="KrautControl My Setup and Hardware Advisor" src="./images/screenshots/field-guide-setup-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/field-guide-handbook-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/field-guide-handbook-light.png"><img alt="KrautControl Field Guide handbook and 80-term glossary" src="./images/screenshots/field-guide-handbook-dark.png"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-lung-room-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-lung-room-light.png"><img alt="KrautControl dedicated Lung Room dashboard" src="./images/screenshots/dashboard-lung-room-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-drying-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-drying-light.png"><img alt="KrautControl Drying 60/60 and Curing Jars dashboard" src="./images/screenshots/dashboard-drying-dark.png"></picture> |
+
+| Tent Camera Card | Irrigation & Root-Zone Card |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-camera-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-camera-light.png"><img alt="KrautControl Tent Camera card with recent snapshot strip, compare, and timelapse controls" src="./images/screenshots/dashboard-camera-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-irrigation-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-irrigation-light.png"><img alt="KrautControl Irrigation and Root-Zone card" src="./images/screenshots/dashboard-irrigation-dark.png"></picture> |
+
+### Field Guide
+
+| Field Guide — Diagnostics | Field Guide — My Setup & Advisor |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/field-guide-diagnostics-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/field-guide-diagnostics-light.png"><img alt="KrautControl Field Guide symptom diagnostics" src="./images/screenshots/field-guide-diagnostics-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/field-guide-setup-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/field-guide-setup-light.png"><img alt="KrautControl My Setup and Hardware Advisor" src="./images/screenshots/field-guide-setup-dark.png"></picture> |
+
+| Field Guide — Targets & Progression | Field Guide — Handbook & Glossary |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/field-guide-targets-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/field-guide-targets-light.png"><img alt="KrautControl Field Guide targets and progression chart" src="./images/screenshots/field-guide-targets-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/field-guide-handbook-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/field-guide-handbook-light.png"><img alt="KrautControl Field Guide handbook and 80-term glossary" src="./images/screenshots/field-guide-handbook-dark.png"></picture> |
+
+### Settings Hub
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-settings-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-settings-light.png"><img alt="KrautControl searchable admin Settings Hub showing live inline controls" src="./images/screenshots/dashboard-settings-dark.png" width="760"></picture>

@@ -9,303 +9,150 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Settings Hub (`Settings` dashboard tab):** New admin-only, searchable
-  Settings Hub grouping global and per-growbox settings in one place with
-  bilingual search, **Changed / Live controls / Expert** filters, direct inline
-  editing for live controls and options (with confirmation bars for risky
-  mid-run edits), one-tap reset to defaults, and JSON export/import of scalar
-  settings. Also adds a searchable *"Where is each setting?"* finder in the
-  Field Guide and `docs/CONTROLS.md`.
-- **Dedicated Camera Card & Multi-Camera Growboxes (up to 4 cameras):**
-  Replaced the plain Cockpit camera card with a dedicated Camera Card featuring
-  live/periodic views, strict flowering dark-period protection (pausing live
-  view with a protected overlay and latest snapshot), snapshot capture with
-  cooldown, a 6-photo recent strip with Lightbox, side-by-side 7-day
-  comparison, and timelapse playback. Growboxes now support up to 4 labeled
-  cameras with per-camera snapshots, timelapses, Journal filter tabs, and
-  optional multi-view attachments in AI Grow Check.
+- **Settings Hub (`Settings` dashboard tab):** Admin-only, searchable hub
+  grouping global and per-growbox settings with bilingual search, **Changed /
+  Live controls / Expert** filters, inline editing (with confirmation bars for
+  risky mid-run changes), one-tap reset to defaults, and JSON export/import —
+  plus a searchable *"Where is each setting?"* finder in the Field Guide and
+  `docs/CONTROLS.md`.
+- **Dedicated Camera Card & Multi-Camera Growboxes (up to 4 cameras):** New
+  Cockpit Camera Card with live/periodic views, strict flowering dark-period
+  protection (protected overlay + latest snapshot), snapshot button, 6-photo
+  recent strip with Lightbox, 7-day side-by-side comparison, and timelapse
+  playback. Growboxes now support up to 4 labeled cameras across snapshots,
+  timelapses, Journal filters, and AI Grow Check.
 - **Editable Journal Photos & Multi-Photo Notes:** Add captions, star
   favorites, exclude individual frames from timelapses, filter the gallery by
   starred photos or camera, start a note directly from any photo, and attach up
   to 8 photos to a journal entry.
-- **AI Grow Check Conversation & Save to Journal:** Ask follow-up questions
-  (up to 6 turns, strictly read-only via `ai_task`) with quick follow-up chips,
-  frozen turn-1 telemetry (with optional live refresh), and explicit **Save to
-  journal** (`ai_check` category with **AI-generated** badge and collapsed
-  provenance, automatically excluded from future AI prompts to avoid feedback
-  loops).
-- **Harvest Readiness Assistant (advisory):** Late-flower readiness view on the
+- **AI Grow Check Follow-Up Chat & Save to Journal:** Ask up to 6 read-only
+  follow-up questions with quick reply chips and optional live data refresh, and
+  save responses directly to the Grow Journal with an **AI-generated** badge
+  (automatically excluded from future AI prompts).
+- **Harvest Readiness Assistant (Advisory):** Late-flower readiness view on the
   Run card and Journal with structured trichome logs (`clear / cloudy / amber
-  %`), genetics-based flower-day windows and optional target harvest day,
-  pre-harvest Lung-Room `60/60` drying checks, Field Guide myth-check &
-  dark-period notes, and an opt-in one-shot harvest-slot notification/trigger
-  (never switches phases or overrides dark-period light guards).
-- **Climate Time Series in Grow Reports & Formal `v1` Schema:** Optional hourly
-  Home Assistant Recorder statistics (`climate.csv` in ZIP exports), DST-safe
-  day/night summaries with Unicode trend sparklines in Markdown reports, honest
-  Recorder coverage notices, and a formal versioned JSON Schema
-  (`docs/schemas/grow-report.v1.schema.json` + `docs/EXPORT_FORMAT.md`).
-- **Light-Schedule Flexibility & Phase-Duration Plans:** Gradually shift daily
+  %`), flower-day reference windows and optional target harvest day,
+  pre-harvest Lung-Room `60/60` drying checks, and an opt-in harvest-slot
+  notification/trigger (never switches phases or overrides dark-period guards).
+- **Climate Time Series in Grow Reports & `v1` Export Schema:** Optional hourly
+  Home Assistant climate statistics (`climate.csv` in ZIP exports), DST-safe
+  day/night summaries with trend sparklines in Markdown reports, honest
+  Recorder coverage notices, and a formal versioned JSON report schema
+  (`docs/EXPORT_FORMAT.md`).
+- **Light-Schedule Shifts & Per-Run Phase Plans:** Gradually shift daily
   lights-on times (`kraut_control.shift_lights_on_time`) without shortening
-  flowering dark periods, and edit planned phase durations per run with an
-  interactive timeline on the Run card (advisory only, with opt-in end-of-phase
-  trigger/condition).
-- **Phase-Aware Electricity Forecast & Power Breakdown:** More accurate run
-  cost forecasts scaling across phases and light schedules with low/high
+  flowering dark periods, and plan per-run phase durations on an interactive
+  Run-card timeline (advisory, with opt-in end-of-phase trigger/condition).
+- **Phase-Aware Electricity Forecast & Power Breakdown:** Run electricity cost
+  forecasts that scale across phases and light schedules with low/high
   uncertainty ranges, automatic dim-curve calibration, and a *"Where does my
   power go?"* breakdown bar on the Run card.
-- **Per-Device Sensor Placement & Vertical Stratification:** Assign each tent
-  probe as `canopy`, `upper`, `lower`, `controller_probe`, or `monitor_only`
-  for channel-specific control and safety fusion (`monitor_only` excluded from
-  control/safety), detect top-to-bottom temperature/RH layering (`ΔT` chip,
-  spread band, and optional per-probe overlay on the Climate History chart),
-  and automatically boost circulation to mix stratified air.
-- **Unified Device Bindings & Cross-Device Wiring:** Combine multiple entities
-  belonging to one physical device (control + mode select + power relay + power
-  sensor) with automatic same-device grouping, cross-flow duplicate-actuator
-  protection, a **Device Wiring** subentry for cross-device setups (e.g. a
-  humidifier, dehumidifier, heater, or fan paired with a separate smart plug),
-  and unified storage under `device_bindings` (keeping the 3-step setup wizard
-  unchanged).
-- **Live Action Hints, Settings-Limit & Capacity Diagnostics:**
+- **Sensor Placement & Vertical Stratification:** Assign each tent probe as
+  Canopy, Upper, Lower, Controller probe, or Monitor only so control and safety
+  use the right sensors, visualize top-to-bottom temperature/RH layering on the
+  Climate History chart, and automatically boost circulation to mix stratified
+  air.
+- **Unified Device Wiring (Same-Device & Cross-Device):** Automatically groups
+  entities belonging to one physical device (control, mode select, power relay,
+  power sensor), blocks duplicate actuator assignments across flows, and adds a
+  **Device Wiring** subentry to pair any device with a separate smart plug or
+  power meter.
+- **Live Action Hints, Setting-Limit & Capacity Diagnostics:**
   - Compact live **Action Hints** (e.g. open/close window, refill/empty tank,
-    check carbon filter, raise light, water manually) with 1-click Snooze/Dismiss,
-    outdoor-air benefit estimates, and opt-in automation triggers (never
+    check carbon filter, raise light, water manually) with 1-click
+    Snooze/Dismiss, outdoor-air benefit estimates, and opt-in triggers (never
     suggesting opening the tent during flowering nights).
   - **Limited by your settings** chips on Regulated Devices, Status, and
-    Overview cards when user caps or quiet hours clip demand, so Setup Advisor
+    Overview cards when user limits or quiet hours cap demand, so Setup Advisor
     suggests raising limits before buying new hardware.
-  - **At capacity** and **Short-cycling / oversized** diagnostics across all
-    actuator roles with Setup Advisor hints and opt-in automation triggers.
+  - **At capacity** and **Short-cycling / oversized** diagnostics with Setup
+    Advisor guidance and opt-in automation triggers.
 - **Canopy Breeze Variation & Multi-Plant Irrigation Upgrades:** Opt-in gentle
   sinusoidal breeze variation for variable circulation fans (respecting quiet
   hours, flowering floors, and drying locks), plus per-zone custom VWC target
-  bands and a duplicate-actuator guard across irrigation zones.
-- **CO₂ Visibility, HRV/ERV Summer Bypass & Optional Outdoor Humidity Sensor:**
-  Added a canopy CO₂ sensor with gentle Lung-Room KWL fresh-air boosts, an
-  HRV/ERV summer-bypass toggle for cool summer nights, optional `P3`
-  heat-limited light dimming (`0–20%`, off by default), and a separate outdoor
-  humidity sensor option for standalone outdoor temperature sensors.
-- **Interactive `P0`–`P4` Priority Badges:** Priority pills across Status,
-  Overview, and Regulated Devices now open a compact 5-tier priority stack
-  tooltip with a direct offline link to Field Guide Chapter 10.
-- **Capability-Gated Curing Jar Temperature Sensor:** Configuring a container
-  temperature probe on a Curing Jar subentry now creates a dedicated
-  `curing_jar_temperature` HA sensor (with automatic orphan cleanup if removed).
+  bands and duplicate-actuator protection across irrigation zones.
+- **CO₂ Visibility, HRV/ERV Summer Bypass & Auxiliary Sensors:** Added canopy
+  CO₂ sensor support with gentle Lung-Room HRV/ERV fresh-air boosts, an HRV/ERV
+  summer-bypass toggle for cool summer nights, opt-in heat-limited light
+  dimming (`0–20%`, off by default), a standalone outdoor humidity sensor
+  option, and a dedicated Curing Jar temperature sensor when a container probe
+  is configured.
+- **Interactive `P0`–`P4` Priority Badges:** Priority badges on Status,
+  Overview, and Regulated Devices now open a 5-tier priority stack tooltip with
+  a direct offline link to Field Guide Chapter 10.
 
 ### Changed
 
-- **Pre-v1.0 Clean-Slate Schema & Uniqueness Guards:** Reset config-entry and
-  runtime storage schemas to canonical `v1.1`, removed pre-v1.0 migration chains
-  and dual legacy keys (`tent_camera`, `humidifier_power_sensor`,
-  `dehumidifier_power_sensor`, flat actuator fallbacks, duplicated
-  `last_run_summary` / `current_run_name`), nested persisted counters under
-  `counters` and archived run metadata under `metadata`, consolidated photo and
-  timelapse fields to plural-only (`snapshot_paths`, `image_urls`,
-  `timelapse_paths`) across storage, services, WebSocket payloads, and
-  `grow-report.v1.schema.json` (with tighter numeric bounds and required daily
-  stat dates), unified Markdown export responses on `content`, simplified
-  `kraut_control.analyze_growbox` (and the `ai_grow_check` blueprint) to
-  canonical `include_sections`, added live WebSocket push (`subscribe_phase_tip`)
-  to the Phase Tip card and a visual config form to the Grow Journal card,
-  removed the legacy curing burp-note regex scraper, pruned 28 unused WebSocket
-  payload fields, streamlined Growbox Options to its 4 configuration steps (run
-  lifecycle lives in the Run card and service actions), raised translated
-  `ServiceValidationError`s on invalid select options, added cross-flow
-  actuator uniqueness validation across ConfigFlow, subentries, and entity
-  rebind repairs (while permitting reversible split-AC `climate.*` dual-use),
-  and removed pre-v1.0 dead prototypes, compatibility shims, unused re-exports,
-  and 45 orphaned i18n keys (while fixing Settings Hub ventilation recovery
-  enum labels for `heat_recovery` / `enthalpy` and making offline Field Guide
-  fallback phases symmetric across all 8 phases), modularized the pure
-  control engine (splitting climate planning, lighting, counters, power faults,
-  energy forecasting, Lung-Room reconciliation, and shared cycle/timer
-  primitives, and nesting persisted `climate_loop`, `energy`, and
-  `action_hints` sub-models under `counters`), and modularized the backend
-  runtime (`settings_catalog/` as single source of truth for entity/flow/hub
-  bounds, defaults, steps, and display metadata, `entity_cleanup.py`,
-  thematic `services/` modules, `coordinator/run_actions.py` with per-tick
-  read-model memoization and centralized in-place entry updates,
-  `adapters/discovery.py` + composed `RoomVentilationAdapter` / unified
-  `AcInfinityUisAdapter`, and domain packages for `persistence/codec/`,
-  `runs/export/`, `advisors/{setup,ai}/`, `frontend/schemas/`, and
-  `frontend/widgets/settings/`), and streamlined the frontend & i18n
-  architecture (split per-card generated i18n modules eliminating the 92 KB
-  monolith chunk, dropped redundant static `"labels"` from all 11 WebSocket
-  widget payloads, deep-froze `i18n.py` catalogs, added atomic `--check` /
-  HTML-comment / `svg`-template minification to `frontend/build.mjs`, added
-  `getConfigForm()` across all 14 cards, introduced shared native `<dialog>`
-  lightbox, status-chip, media-loader, and Field Guide UI primitives, and
-  decomposed oversized card modules).
-- **Smarter Climate, Transition & Multi-Tent Control:**
-  - **Unified exhaust authority & hysteresis:** Eliminated exhaust dead zones
-    and limit-cycling near Lung-Room temperature, added manual-hold awareness,
-    latched tent and Lung-Room appliances with cycle protection to prevent
-    short-cycling, and added gain-aware dynamic Lung-Room pre-cooling when tent
-    exhaust is saturated.
-  - **Smooth day/night transitions & conflict balancing:** Added 45-minute
-    band interpolation, learned lamp warm-up heating holds, psychrometric
-    pre-dark purges, automatic `P3` Temperature × Humidity conflict balancing
-    (with calm status chips), warm-intake passive heating, in-band VPD thermal
-    headroom, smarter multi-tent Lung-Room arbitration, gentler `60/60` drying
-    equilibrium checks, a `10`-day default `Drying` phase-plan duration
-    (matching the `10–14` day `60/60` drying target), and a low-RH warning
-    (`< 55%`) for over-dry curing jars.
-- **Clearer Dashboard & Run UX:**
-  - Replaced raw `run-001` IDs in UI and exports with readable run display
-    names (`run_name` or cultivar + month).
-  - Eliminated viewport jumps when switching Climate History metrics/ranges,
-    sharpened the mobile Light Cycle cursor, added on-demand ZIP & playable
-    timelapses for active runs, renamed quiet-hours toggles to **Quiet-hours
-    schedule**, made diverging `Actual → Target` pills state-aware
-    (`ramping` / `held` / `fault`), and replaced ALL-CAPS emphasis in Field
-    Guide warnings with bold text.
-  - Upgraded Grow Journal delete confirmations with keyboard-accessible inline
-    confirmation bars and streamlined frontend card loading and shared styling.
+- **Pre-v1.0 Clean-Slate Schema & API Cleanup:** Reset config-entry and runtime
+  storage to a clean `v1.1` schema (dropping pre-v1.0 legacy migration paths),
+  consolidated report and service media fields to plural lists
+  (`snapshot_paths`, `image_urls`, `timelapse_paths`), unified Markdown exports
+  on `content`, simplified `kraut_control.analyze_growbox` to
+  `include_sections`, streamlined Growbox Options to 4 steps, and added
+  cross-flow duplicate-actuator validation (while allowing reversible split-AC
+  `climate.*` dual use).
+- **Smoother Climate, Exhaust & Multi-Tent Control:** Eliminated exhaust dead
+  zones and oscillation near Lung-Room temperature, added short-cycle
+  protection for tent and Lung-Room appliances, added dynamic Lung-Room
+  pre-cooling when tent exhaust is saturated, and improved manual-hold
+  awareness.
+- **Smoother Day/Night Transitions & Drying/Curing Tuning:** Added 45-minute
+  day/night target blending, learned lamp warm-up holds, psychrometric pre-dark
+  purges, automatic `P3` temperature-vs.-humidity conflict balancing,
+  warm-intake passive heating, smarter multi-tent Lung-Room arbitration,
+  gentler `60/60` drying checks (`10`-day default drying plan), and a
+  `< 55% RH` over-dry warning for curing jars.
+- **Clearer Dashboard & Climate History UX:** Replaced raw `run-001` IDs with
+  readable run names, eliminated scroll jumps when switching Climate History
+  metrics or ranges, renamed quiet-hours toggles to **Quiet-hours schedule**,
+  and made `Actual → Target` arrows state-aware (shown only while ramping,
+  held, or lagging).
+- **Upgraded Journal, Phase Tip & Card Config UX:** Added on-demand ZIP
+  downloads and playable timelapses for active runs, live push updates for the
+  Phase Tip card, visual Card Picker configuration forms across all 14 custom
+  cards, and inline confirmation bars for destructive Journal and Run actions.
 
 ### Fixed
 
-- **Sensor Safety & Fail-Safes:** Added a `P1` fail-safe when the canopy
-  temperature sensor drops out during lights-on (capping dimmable lights to
-  `70%` and holding a safe exhaust floor), isolated stale climate probes
-  (`> 60 min`), made outlier rejection and spread detection placement-aware so
-  vertical hot/humid strata are never discarded, decoupled RH-only `P1`
-  mold/carbon-filter ceilings from temperature-probe availability, ensured
-  stratified `high_temp_override` / thermal shutoffs engage exhaust and cooling,
-  guarded `NaN`/non-finite inputs in thermal shutoffs, decoupled Lung-Room
-  temperature and humidity feasibility when one probe is missing, isolated
-  per-axis Lung-Room arbiter priorities so `P1` on one axis never bypasses
-  compressor cycle guards or quiet hours on unrelated `P3` axes, aligned
-  headline status precedence strictly to `P0`–`P3`, hardened multi-lamp and
-  dark-period scheduler guards plus DST-safe `shift_lights_on_time` steps, and
-  hardened irrigation `sensor_unavailable`, daily-cap completion jitter, and
-  overnight `ΔVWC` watchdog preservation.
-- **Nighttime VPD, Climate Transitions & Subsystem Accuracy:** Stopped
-  enforcing daytime Leaf-VPD transpiration targets during dark periods (keeping
-  `24/7` surface VPD for Drying), prevented PI windup during heat/moisture
-  retention, widened the in-tent humidifier exhaust interlock, prevented VPD
-  thermal-headroom deadlocks during `Drying` without a heat source (with heater
-  hysteresis), activated learned lamp warm-up holds in default sunrise windows,
-  gated HRV/ERV summer bypass on room comfort temperature (`>= 22 °C`) with
-  consistent cold-outdoor conflict detection, scaled `P3` heat-limited light
-  dimming by tick interval and froze dimming/pre-cool offsets across brief
-  tending/inspection pauses, latched Lung-Room pre-cooling `no_cooling_benefit`
-  until tent temperature drops, froze all closed-loop controller state and
-  skipped command-based capacity counting in `Advisor` mode, aligned Lung-Room
-  assist reconciliation with the 45-minute transition band, reported the actual
-  winning axis growbox in multi-tent Lung-Room arbitration, preserved HRV/ERV
-  humidification throttling across brief humidifier off-cycle guards, unified
-  command deduplication, added hysteresis to exhaust saturation and pre-dark
-  purge low-temp cutoffs, smoothed canopy breeze variation, separated Lung-Room
-  vs. tent capacity load accounting, preserved dismissed Action Hints across
-  brief door/maintenance/emergency pauses (plus cold-window, monitor-only
-  `raise_light`, command-based exhaust coverage, and pre-dark door-hint guards),
-  and ignored empty/non-finite samples with order-independent phase-window
-  selection in climate series aggregation, made `60/60` drying intervention and
-  limit-binding timers decay smoothly instead of resetting on single-tick gaps,
-  made the stability score EMA time-constant across variable tick cadences,
-  aligned empty-tank wattage settle delays (`90 s`) with `NaN` guards, and made
-  Layer-3 irrigation watchdog grace monotonic with sanitized `interval_hours`
-  and non-past `next_eligible_interval_utc` scheduling.
-- **UI, Subscriptions, Caching, Adapters & DST Accuracy:** Fixed direct-tab Field Guide
-  styling and fallback CSS ordering, hardened WebSocket reconnection/backoff,
-  `WidgetDataController`/`WsSubscriptionController` loading/push/reset races,
-  and modal `Escape` handling, blocked live `/api/camera_proxy/` fetches and
-  live camera `more-info` on the **All Growboxes** overview card during guarded
-  flowering dark periods (showing the latest stored snapshot or protected
-  placeholder instead), fixed missing/broken `kc-*` and `.ac-name-btn` CSS
-  classes, `run-card` danger confirmation color overrides, `@container` mobile
-  stripping on Camera Card, double card padding, sub-12px font floors,
-  `prefers-reduced-motion` rules, WCAG warning-accent contrast, and `>= 24px`
-  Action-Hint touch targets, aligned `<kc-priority-badge>` pill and tooltip
-  stack colors via CSS tokens with WAI-ARIA `role="region"` rich popovers and
-  safe Field Guide deep links, eliminated client-clock-skew countdown bugs,
-  expired `"1 min"` ghost timers, and render-time timer side effects (adding
-  `visibilitychange` tab-resume syncing), preserved loaded card content on
-  transient refresh errors across Light Cycle, Regulated Devices, Phase Tip,
-  and Grow Journal (migrating Grow Journal onto `WidgetDataController` with
-  proper target-switch resets), suppressed redundant cockpit alert banners on
-  Light Cycle and fixed `status-card` alert tooltips, fixed
-  `formatCompactDecimal` rounding/`-0` handling and consistent EN/DE
-  percent/decimal formatting, made the Climate Chart stratification chip honor
-  the active `RH` tab and scoped crosshair `aria-live` to keyboard navigation,
-  fixed literal `{day}` text in Run Card trichome logs and added confirmation
-  gates for phase-plan reset and shift cancellation, hardened Camera Card
-  star-toggle races, error toasts, timestamp-based cooldowns, and media-loader
-  error/retry states, hardened Settings Hub cross-growbox export/import races,
-  risky bulk-import confirmation, watch-key diffing, Safari blob downloads, and
-  Settings Hub menu breadcrumbs (including Step 3 `reconfigure_climate`),
-  improved Grow Journal caption-save races, filtered lightbox navigation,
-  composer thumbnail loading, and 24-photo picker pagination, fixed Curing burp
-  clock-skew timestamps and added a `too_dry` (`< 55%` RH) burp-picker warning,
-  added `AbortController` cancellation for Field Guide AI photo uploads and
-  analysis, made Field Guide live sensors report `unavailable` honestly with a
-  live dark-period snapshot-checkbox guard and real `phase` entity tracking,
-  fixed Field Guide locale JSON `?v=` cache-busting across content-hashed
-  chunks, fixed AI multi-turn session restore, per-bubble save scope, separate
-  photo errors, and new-chat saved banners, upgraded Field Guide handbook and
-  glossary search to token matching with a new Diagnostics symptom quick-search,
-  fixed morning DLI badge colors, `living_soil` pH (`6.2–6.8`), `physics.ts`
-  non-finite guards, `0h` drying calculator sync, and localized AI/upload error
-  messages, protected AC Infinity UIS repair takeovers and AI
-  `media-source://image/` attachments against flowering dark-period light
-  leaks, fixed composite-adapter inner timeouts so safety cutoffs never skip
-  relays/speed-0 on hung sub-calls, decoupled scheduled camera snapshot I/O
-  from the coordinator tick lock so command dispatch and irrigation cutoffs are
-  never delayed, sorted `P0` commands strictly ahead of `P1`, added staleness
-  checks for VWC/curing/PPFD/CO₂/outdoor probes, eliminated TOCTOU races and
-  live-leak gaps on manual actions, expanded Diagnostics redaction to cover
-  journal bodies and snapshot paths, strictly allowlisted AI Grow Check
-  statistics (stripping internal entity IDs, sanitizing embedded statistics
-  markdown, including journal trichome logs, and blocking unintended follow-up
-  camera uploads), unified effective photoperiod resolution across dashboard
-  widgets, `ClimateEntity`, and Harvest Readiness (honoring active
-  `lights_on_shift` schedules and ignoring night inspection lights), fixed
-  ±1 h DST drift in irrigation interval scheduling, hardened shared Lung-Room
-  reload handling (in-place runtime updates preventing zombie registrations),
-  hardened coordinator unload against in-flight tick races and coalesced
-  critical sensor events, fixed dual-use Lung-Room `climate.*` adapters
-  (`heat`/`cool`/`dry`), guarded numeric config/feature casts, preserved
-  `RoomVentilationAdapter` standby snapshots on call failure (with consistent
-  `extract_fan` handling and semantic `allow_full_off`), prevented offline
-  optional cameras/weather/curing probes from raising growbox `device_fault`,
-  improved cold-boot adapter state/registry fallbacks and `has_dimmable_grow_light`
-  detection, removed three phantom `finish_run` fields from `services.yaml`,
-  honored HA target `exclude` and `"all"`/`"none"` sentinels in service
-  targeting, added `_unrecorded_attributes` on subentry binary sensors and
-  config switches, enabled the four automation-backing diagnostic binary sensors
-  by default, cleaned up orphaned/empty `device_binding` subentries and snapshot
-  cadence on entity rebind/unbind repairs, prevented `"Sensor (2)"` placement
-  key collisions, preserved `role_load` and `action_hint_counts` on
-  `start_new_run` auto-exports, hardened journal trichome `NaN` parsing,
-  archived photo uploads, and upload-bucket/evicted-JPEG cleanup, aligned
-  disjoint cultivation vs. drying energy accounting, `finish_run` timer cleanup,
-  and archived LTS end timestamps, skipped empty Recorder LTS buckets and made
-  text exports atomic, preserved `timelapse_paths` on snapshot note/star edits,
-  scoped `settings_catalog` subscriptions and fixed exception-rerun/startup
-  races, moved export ZIP staging to `<export_dir>/.tmp` with 256 KB streaming
-  and `FileResponse` streaming for snapshots/GIFs, emitted absolute
-  `/kraut-control/...` links and `subview: False` for standalone dashboard
-  strategies, added cross-field `min <= max` validation in Settings Hub imports,
-  aligned single-tent cockpit status alerts with the overview card (and
-  `device_bindings` power badges in the Energy section), fixed Settings Hub
-  per-device `power_sensor` visibility, always-accessible `auto_export_*`
-  controls without cameras, and substrate-specific irrigation pulse defaults,
-  normalized `OptionsFlow` scalar option types (`int` vs `float`) and `lux`
-  calibration steps via `settings_catalog`, prevented emoji/punctuation Lung
-  Room slug collisions, packed 2-column Devices fine-offset tiles side-by-side,
-  migrated `climate-chart-card` onto `WidgetDataController` (fixing backoff,
-  target reset, self-probe overlay, and redundant meta refreshes), unified
-  `actuators-card` and `settings-card` confirmation bars onto
-  `ConfirmActionController`, made Curing jar gauges keyboard-accessible
-  `<button>` controls, preserved Camera Card metadata when `show_header` is
-  off, scoped Field Guide Setup Advisor and Targets tabs accurately across
-  multi-tent setups (`entry_id` and per-tent autoflower/AKF/dome references),
-  aligned the Field Guide *"Where is each setting?"* finder with Settings Hub
-  (with admin + sidebar path gating), eliminated remaining hardcoded language
-  branches and non-localized JSON/duration strings, and migrated the canopy
-  CO₂ unit from deprecated `CONCENTRATION_PARTS_PER_MILLION` to
-  `UnitOfRatio.PARTS_PER_MILLION`.
+- **Sensor Loss & Vertical-Layer Safety:** Added a `P1` fail-safe when the
+  canopy temperature sensor drops out while lights are on (`70%` dim cap + safe
+  exhaust floor), isolated stale sensors (`> 60 min`), kept `P1` mold and
+  carbon-filter limits active without a temperature probe, and made multi-probe
+  outlier filtering placement-aware.
+- **Flowering Dark-Period & Emergency Cutoff Guards:** Blocked live camera
+  streams on the **All Growboxes** card during guarded flowering nights,
+  protected AC Infinity UIS repairs, AI attachments, and manual actions against
+  dark-period leaks, and ensured `P0` emergency cutoffs always run ahead of
+  lower-priority commands, hanging device calls, or scheduled snapshots.
+- **Nighttime VPD, Transitions & Advisor Accuracy:** Stopped enforcing daytime
+  Leaf VPD at night (keeping `24/7` surface VPD for Drying), prevented Drying
+  heater deadlocks, gated HRV/ERV summer bypass (`>= 22 °C`), froze closed-loop
+  state and capacity counters in `Advisor` mode, isolated Lung-Room `P1`
+  overrides per axis, and smoothed drying timers and Action Hints across brief
+  pauses.
+- **Irrigation & DST Scheduling:** Fixed ±1 hour DST drift in irrigation
+  intervals and gradual lights-on shifts, and hardened unavailable-sensor
+  handling, daily runtime caps, overnight dry-run (`ΔVWC`) tracking, and
+  empty-tank wattage detection.
+- **Dashboard Cards, Timers & Mobile Polish:** Preserved card content during
+  brief refresh errors, fixed clock-skew countdown drift and stale `"1 min"`
+  timers (syncing on browser tab resume), made Curing jar gauges
+  keyboard-accessible, and fixed mobile layout, contrast, EN/DE number
+  formatting, Climate Chart RH stratification badges, Run Card trichome labels,
+  and `< 55% RH` curing warnings.
+- **Camera, Journal, Field Guide & Settings Hub:** Fixed Camera favorites,
+  header-off metadata, and cooldowns plus Journal caption saving, lightbox
+  navigation, and photo picker pagination; added multi-word handbook/glossary
+  search and Diagnostics symptom search; scoped multi-tent Field Guide targets
+  and Setup Advisor tabs accurately; corrected `Living Soil` pH (`6.2–6.8`);
+  tightened AI Grow Check privacy; and aligned *"Where is each setting?"* with
+  Settings Hub validation and navigation.
+- **Adapters, Services, Exports & Privacy:** Hardened shared Lung-Room reloads
+  and dual-use `climate.*` / ventilation adapters, prevented offline optional
+  sensors from raising growbox faults, removed unused `finish_run` fields and
+  honored service `exclude` targets, separated cultivation vs. drying energy
+  totals, enabled automation diagnostic binary sensors by default, and redacted
+  journal bodies and snapshot paths in Diagnostics downloads.
 
 ## [0.13.0] - 2026-12-19
 

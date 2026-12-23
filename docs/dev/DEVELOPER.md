@@ -138,18 +138,21 @@ What the workflow does:
    with reservoir sensors, and two *Curing Jar* subentries via the Home
    Assistant REST flow APIs, then seeds realistic multi-phase journal history,
    `60/60` drying equilibrium progress, and 24-hour Recorder sparklines.
-4. Captures 17 PNG views in **both** light and dark themes (`34` `*-light.png`
-   / `*-dark.png` files across dashboard, subview, Field Guide, and setup
-   screens) into [docs/images/screenshots/](../images/screenshots) via
-   Playwright and optimizes them offline strictly **losslessly in full truecolor
+4. Captures 19 content-fitted PNG views in **both** light and dark themes (`38`
+   `*-light.png` / `*-dark.png` files across dashboard, subview, Settings Hub,
+   Field Guide, and setup screens) into
+   [docs/images/screenshots/](../images/screenshots) via Playwright — measuring
+   true rendered Shadow-DOM bounds to avoid clipped cards or excess empty bottom
+   margins — and optimizes them offline strictly **losslessly in full truecolor
    (`RGB`/`RGBA`)** without bit-depth or palette reduction (`oxipng --nb --nc`,
    `optipng -nb -nc`, or lossless Pillow `compress_level=9`):
-   `dashboard-overview`, `dashboard-tent`, `dashboard-irrigation`,
-   `dashboard-drying`, `dashboard-lung-room`, `subview-devices`,
-   `subview-journal`, `field-guide-diagnostics`, `field-guide-calculators`,
-   `field-guide-targets`, `field-guide-handbook`, `field-guide-setup`,
-   `field-guide-ai-check`, `integration-overview`, `device-growbox`,
-   `device-irrigation-zone`, and `setup-step1`.
+   `dashboard-overview`, `dashboard-tent`, `dashboard-camera`,
+   `dashboard-irrigation`, `dashboard-drying`, `dashboard-lung-room`,
+   `dashboard-settings`, `subview-devices`, `subview-journal`,
+   `field-guide-diagnostics`, `field-guide-calculators`, `field-guide-targets`,
+   `field-guide-handbook`, `field-guide-setup`, `field-guide-ai-check`,
+   `integration-overview`, `device-growbox`, `device-irrigation-zone`, and
+   `setup-step1`.
 
 All Home Assistant runtime files generated inside `tools/demo_config/` (such
 as `.storage/`, `home-assistant_v2.db`, and logs) are git-ignored.

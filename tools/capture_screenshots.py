@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from PIL import Image
 from playwright.sync_api import Page, sync_playwright
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -35,12 +36,11 @@ DEMO_TIMEZONE = "Europe/Berlin"
 DEMO_FIXED_NOW = datetime(2026, 12, 19, 10, 0, 0, tzinfo=ZoneInfo(DEMO_TIMEZONE))
 DEMO_FIXED_NOW_UTC = DEMO_FIXED_NOW.astimezone(UTC)
 
-VIEWPORT_MAIN = {"width": 1200, "height": 760}
-VIEWPORT_OVERVIEW = {"width": 1200, "height": 620}
-VIEWPORT_JOURNAL = {"width": 1200, "height": 1420}
-VIEWPORT_IRRIGATION = {"width": 560, "height": 640}
-VIEWPORT_GUIDE = {"width": 1200, "height": 1040}
-VIEWPORT_DIALOG = {"width": 1000, "height": 720}
+WIDTH_WIDE = 1200
+WIDTH_CARD = 560
+WIDTH_DIALOG = 1000
+MEASURE_HEIGHT = 3600
+FIT_PAD_BOTTOM = 24
 
 
 def _http_json(
@@ -115,7 +115,7 @@ def _prepare_demo_dir() -> None:
 
 
 def _write_demo_ai_task_component(target_dir: Path) -> None:
-    """Create a deterministic offline mock ai_task integration for screenshots."""
+    """Create a deterministic offline mock ai_task integration synced with demo telemetry."""
     if target_dir.exists():
         shutil.rmtree(target_dir)
     target_dir.mkdir(parents=True, exist_ok=True)
@@ -162,9 +162,8 @@ def _write_demo_ai_task_component(target_dir: Path) -> None:
         encoding="utf-8",
     )
     (target_dir / "ai_task.py").write_text(
-        '"""Offline mock AITaskEntity returning structured Markdown for screenshots."""\n\n'
+        '"""Offline mock AITaskEntity returning structured Markdown synced with Late Flower targets."""\n\n'
         "from __future__ import annotations\n\n"
-        "from typing import Any\n\n"
         "from homeassistant.components.ai_task import (\n"
         "    AITaskEntity,\n"
         "    AITaskEntityFeature,\n"
@@ -175,26 +174,26 @@ def _write_demo_ai_task_component(target_dir: Path) -> None:
         "from homeassistant.config_entries import ConfigEntry\n"
         "from homeassistant.core import HomeAssistant\n"
         "from homeassistant.helpers.entity_platform import AddEntitiesCallback\n\n"
-        "_DEMO_RESPONSE = '''### Climate & Night-RH Assessment\n\n"
-        "- **Canopy climate on target:** **25.4 °C** air, **24.1 °C** leaf (IR sensor), "
-        "**54.0% RH**, and **1.25 kPa Leaf VPD** sit cleanly inside your Late Flower targets "
-        "(**20–26 °C**, **40–50% RH** / **55% max**, **1.2–1.6 kPa VPD**).\n"
-        "- **Dew-point margin is safe:** Leaf dew-point spread stays well above the **2.5 °C** "
-        "Botrytis threshold, and your **Grow Room** intake (**20.8 °C / 46.5% RH**) is drier "
-        "in absolute humidity (`ΔAH > 0`), so passive exhaust drying remains effective.\n"
-        "- **Watch lights-off RH:** At **54% RH** near late-flower upper bounds, keep the "
-        "15-minute **Pre-Dark Purge** enabled so night-time RH stays below **55%**.\n\n"
+        "_DEMO_RESPONSE = '''### Climate & Ripening Assessment\n\n"
+        "- **Canopy climate dialed in:** **22.6 °C** fused air (**23.4 °C** canopy / **21.8 °C** lower), "
+        "**22.0 °C** leaf (IR), **47.0% RH**, and **1.35 kPa Leaf VPD** sit cleanly inside your "
+        "Late Flower targets (**22–24 °C**, **42–48% RH** / **52% max**, **1.30–1.60 kPa VPD**).\n"
+        "- **Botrytis margin is wide:** Dew-point spread (**11.3 °C**) stays well above the **3.5 °C** Late Flower "
+        "floor, vertical stratification (`ΔT 1.6 °C`) is well mixed, and **Grow Room** intake "
+        "(**20.8 °C / 46.5% RH**) keeps passive exhaust drying effective.\n"
+        "- **Harvest window open (Flower Day 59):** Your latest trichome log (**80% cloudy / 15% amber**) "
+        "and **Drying Tent 60/60** readiness (**19.2 °C / 59.5% RH**) point toward harvest within 3–4 days.\n\n"
         "### Telemetry Snapshot\n\n"
         "| Metric | Live | Late Flower Target | Status |\n"
         "| --- | --- | --- | --- |\n"
-        "| Leaf VPD | **1.25 kPa** | 1.20–1.60 kPa | Optimal |\n"
-        "| Canopy RH | **54.0%** | 40–50% (max 55%) | Borderline high |\n"
-        "| Canopy PPFD | **780 µmol/m²/s** | 700–900 µmol/m²/s | Optimal |\n"
-        "| Coco Drip VWC | **46.5%** | 40–55% | Optimal |\n\n"
+        "| Leaf VPD | **1.35 kPa** | 1.30–1.60 kPa | Optimal |\n"
+        "| Canopy Temp / RH | **22.6 °C / 47.0%** | 22–24 °C / 42–48% (max 52%) | Optimal |\n"
+        "| Canopy PPFD / CO₂ | **900 µmol/m²/s · 620 ppm** | 810–1042 µmol/m²/s | Optimal |\n"
+        "| Coco Drip VWC | **46.5%** | 35–62% | Optimal |\n\n"
         "### Practical Next Checks\n\n"
-        "1. Verify **runoff EC & pH** before lowering late-flower feed strength.\n"
-        "2. Inspect dense top colas with a **30× loupe** for trichome maturity and hidden moisture.\n"
-        "3. Confirm **Grow Room** window stays closed during humid nights to keep intake air dry.\n"
+        "1. Keep **Pre-Dark Purge** enabled so night-time RH remains safely below **52%** during final ripening.\n"
+        "2. Recheck upper-bract trichomes in 48 hours to confirm your **Day 63** target harvest slot.\n"
+        "3. Burp **Jar #2 · Lower Buds** (**65.2% RH**) in **Drying Tent 60/60** before clearing space for the new harvest.\n"
         "'''\n\n"
         "class DemoAdvisorAITaskEntity(AITaskEntity):\n"
         "    _attr_name = 'Demo Advisor'\n"
@@ -207,6 +206,7 @@ def _write_demo_ai_task_component(target_dir: Path) -> None:
         "        task: GenDataTask,\n"
         "        chat_log: ChatLog,\n"
         "    ) -> GenDataTaskResult:\n"
+        "        del task\n"
         "        return GenDataTaskResult(\n"
         "            conversation_id=chat_log.conversation_id,\n"
         "            data=_DEMO_RESPONSE,\n"
@@ -285,40 +285,26 @@ def _wait_for_populated_states(token: str, entity_ids: list[str], timeout_s: flo
         time.sleep(0.5)
 
 
-def _seed_recorder_history() -> None:
-    """Insert 24h of realistic 30-min telemetry into Recorder SQLite for crisp sparklines."""
-    db_path = DEMO_CONFIG_DIR / "home-assistant_v2.db"
-    if not db_path.exists():
-        return
+def _build_recorder_curves(steps: int) -> dict[str, Any]:
+    """Return deterministic 24h sensor curve functions converging to live demo states."""
 
-    now_ts = DEMO_FIXED_NOW_UTC.timestamp()
-    steps = 49
-    step_s = 1800  # 30 minutes across 48 intervals -> full 24h window
-
-    # All curves use frac = i / (steps - 1) and converge naturally to the live values in
-    # demo_config/configuration.yaml at frac == 1.0 (zero end-of-graph spike or flat tail).
-    # Flower Tent 1 is always captured during daytime, so cosine peaks (+1) sit at the edges
-    # (lights-on) and troughs (-1) sit mid-chart (inside the shaded dark period).
     def _temp_curve(i: int) -> float:
-        # Realistic day/night cycle ending smoothly at 25.4 °C
         rem = 1.0 - i / (steps - 1)
         diurnal = math.cos(rem * 2.0 * math.pi)
-        ripple = -0.15 * math.sin(rem * 10.0 * math.pi)
-        return round(23.4 + 2.0 * diurnal + ripple, 2)
+        ripple = -0.14 * math.sin(rem * 10.0 * math.pi)
+        return round(20.9 + 1.7 * diurnal + ripple, 2)
 
     def _rh_curve(i: int) -> float:
-        # Inverse to temperature, ending smoothly at 54.0 %
         rem = 1.0 - i / (steps - 1)
         diurnal = -math.cos(rem * 2.0 * math.pi)
-        ripple = 0.5 * math.sin(rem * 8.0 * math.pi)
-        return round(56.4 + 2.4 * diurnal + ripple, 1)
+        ripple = 0.45 * math.sin(rem * 8.0 * math.pi)
+        return round(48.6 + 1.6 * diurnal + ripple, 1)
 
     def _vpd_curve(i: int) -> float:
-        # Leaf VPD ~0.95 kPa during lights-off -> ~1.25 kPa during lights-on
         rem = 1.0 - i / (steps - 1)
         diurnal = math.cos(rem * 2.0 * math.pi)
         ripple = -0.02 * math.sin(rem * 12.0 * math.pi)
-        return round(1.10 + 0.15 * diurnal + ripple, 2)
+        return round(1.20 + 0.15 * diurnal + ripple, 2)
 
     def _dry_temp_curve(i: int) -> float:
         rem = 1.0 - i / (steps - 1)
@@ -344,16 +330,32 @@ def _seed_recorder_history() -> None:
         ripple = 0.4 * math.sin(rem * 6.0 * math.pi)
         return round(48.7 + 2.2 * diurnal + ripple, 1)
 
-    curves: dict[str, Any] = {
+    return {
         "sensor.flower_tent_1_canopy_temperature": _temp_curve,
         "sensor.flower_tent_1_canopy_humidity": _rh_curve,
         "sensor.flower_tent_1_leaf_vpd": _vpd_curve,
+        "sensor.tent_1_temperature": lambda i: round(_temp_curve(i) + 0.4, 2),
+        "sensor.tent_1_humidity": lambda i: round(_rh_curve(i) - 0.8, 1),
+        "sensor.tent_1_lower_temperature": lambda i: round(_temp_curve(i) - 1.2, 2),
+        "sensor.tent_1_lower_humidity": lambda i: round(_rh_curve(i) + 2.2, 1),
         "sensor.drying_tent_60_60_canopy_temperature": _dry_temp_curve,
         "sensor.drying_tent_60_60_canopy_humidity": _dry_rh_curve,
         "sensor.drying_tent_60_60_leaf_vpd": _dry_vpd_curve,
         "sensor.lung_room_temperature": _room_temp_curve,
         "sensor.lung_room_humidity": _room_rh_curve,
     }
+
+
+def _seed_recorder_history() -> None:
+    """Insert 24h of realistic 30-min telemetry into Recorder SQLite for crisp sparklines."""
+    db_path = DEMO_CONFIG_DIR / "home-assistant_v2.db"
+    if not db_path.exists():
+        return
+
+    now_ts = DEMO_FIXED_NOW_UTC.timestamp()
+    steps = 49
+    step_s = 1800  # 30 minutes across 48 intervals -> full 24h window
+    curves = _build_recorder_curves(steps)
 
     conn = sqlite3.connect(str(db_path), timeout=15)
     try:
@@ -384,6 +386,16 @@ def _seed_recorder_history() -> None:
                 "attributes_id, origin_idx, metadata_id) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 rows_to_insert,
+            )
+
+        # Remove cold-boot "unavailable"/"unknown" blips from Lung Room status history so
+        # the Activity card on the Lung Room tab shows clean steady-state entries.
+        for lr_row in conn.execute(
+            "SELECT metadata_id FROM states_meta WHERE entity_id LIKE '%grow_room%status%'"
+        ).fetchall():
+            conn.execute(
+                "DELETE FROM states WHERE metadata_id = ? AND state IN ('unavailable', 'unknown')",
+                (lr_row[0],),
             )
         conn.commit()
     finally:
@@ -448,11 +460,73 @@ def _ws_command(token: str, payload: dict[str, Any]) -> dict[str, Any]:
     return asyncio.run(_run())
 
 
-def _seed_multi_phase_run_history(token: str, entry_id: str) -> None:
-    """Seed a realistic 6-phase, 85-day run history into Flower Tent 1's store and reload."""
-    # Read the steady-state instant stability score before disabling so the seeded EMA stays
-    # invariant across 30s ticks instead of drifting between Light and Dark captures.
-    steady_stability = 69.8
+def _seed_snapshot_files(now_utc: datetime, camera_entity_id: str) -> list[dict[str, Any]]:
+    """Create 4 historical snapshot JPEGs with subtle progressive framing for the Camera Strip."""
+    src_img_path = DEMO_CONFIG_DIR / "hops_tent.jpg"
+    export_dir = DEMO_CONFIG_DIR / "kraut_control_exports"
+    rel_dir = "snapshots/flower_tent_1/run-001"
+    abs_dir = export_dir / rel_dir
+    abs_dir.mkdir(parents=True, exist_ok=True)
+
+    # Four historical frames (days 60, 72, 82, 89) + the live Day 95 frame added via Journal
+    # -> 5 photos spanning >7 days so the Camera Card enables Recent Strip, Compare, and Timelapse.
+    specs: tuple[tuple[int, str, int, int, float, float, float, float, bool, str | None], ...] = (
+        (60, "early_flower", 10, 35, 0.86, 24.4, 50.2, 1.28, False, None),
+        (72, "early_flower", 22, 23, 0.91, 24.1, 49.4, 1.31, False, None),
+        (82, "early_flower", 32, 13, 0.95, 23.6, 48.0, 1.34, False, "Heavy bract stacking"),
+        (89, "late_flower", 4, 6, 0.98, 23.2, 46.8, 1.35, True, "First amber trichomes visible"),
+    )
+
+    records: list[dict[str, Any]] = []
+    with Image.open(src_img_path) as base_img:
+        rgb_base = base_img.convert("RGB")
+        w, h = rgb_base.size
+        for (
+            run_day,
+            phase,
+            phase_day,
+            days_ago,
+            crop_scale,
+            temp_c,
+            rh_pct,
+            vpd_kpa,
+            starred,
+            note,
+        ) in specs:
+            cw = max(1, int(w * crop_scale))
+            ch = max(1, int(h * crop_scale))
+            left = (w - cw) // 2
+            top = (h - ch) // 2
+            frame = rgb_base.crop((left, top, left + cw, top + ch)).resize(
+                (w, h), Image.Resampling.LANCZOS
+            )
+            rel_path = f"{rel_dir}/day{run_day:03d}_{phase}.jpg"
+            frame.save(export_dir / rel_path, format="JPEG", quality=86, optimize=True)
+            captured_at = now_utc - timedelta(days=days_ago)
+            rec: dict[str, Any] = {
+                "captured_at": captured_at.isoformat(),
+                "file_path": rel_path,
+                "run_day": run_day,
+                "phase": phase,
+                "phase_day": phase_day,
+                "slot_key": f"{captured_at.date().isoformat()}:solar_noon",
+                "canopy_temp_c": temp_c,
+                "canopy_rh_pct": rh_pct,
+                "leaf_vpd_kpa": vpd_kpa,
+                "camera_id": camera_entity_id,
+                "camera_label": "Canopy Cam",
+            }
+            if note:
+                rec["note"] = note
+            if starred:
+                rec["starred"] = True
+            records.append(rec)
+    return records
+
+
+def _seed_multi_phase_run_history(token: str, entry_id: str, camera_entity_id: str) -> None:
+    """Seed a cohesive 95-day (Flower Day 59) v1.1 run history, energy, telemetry & snapshots."""
+    steady_stability = 95.0
     try:
         stab_state = _http_json(
             "GET",
@@ -465,7 +539,7 @@ def _seed_multi_phase_run_history(token: str, entry_id: str) -> None:
     except RuntimeError:
         pass
 
-    # Disable the entry first so HA unloads & flushes cleanly before we patch storage on disk.
+    # Disable the entry first so HA unloads & flushes cleanly before we patch v1.1 storage on disk.
     _ws_command(
         token,
         {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": "user"},
@@ -476,18 +550,21 @@ def _seed_multi_phase_run_history(token: str, entry_id: str) -> None:
         time.sleep(0.2)
     raw = json.loads(store_path.read_text(encoding="utf-8"))
     data = raw["data"]
+    counters = data.setdefault("counters", {})
+    energy = counters.setdefault("energy", {})
+    unmet = counters.setdefault("unmet_demand", {})
 
     now_utc = DEMO_FIXED_NOW_UTC
-    phase_segments: tuple[tuple[str, int], ...] = (
-        ("seedling", 10),
-        ("early_veg", 14),
-        ("late_veg", 12),
-        ("stretch", 14),
-        ("early_flower", 21),
-        ("late_flower", 14),
+    # 10+14+12+14+35+10 = 95 days total; 14+35+10 = 59 flower days (cleanly inside 56–70 d window).
+    phase_segments: tuple[tuple[str, int, float], ...] = (
+        ("seedling", 10, 14.2),
+        ("early_veg", 14, 29.8),
+        ("late_veg", 12, 31.4),
+        ("stretch", 14, 38.6),
+        ("early_flower", 35, 96.2),
+        ("late_flower", 10, 38.2),
     )
-    # 1-based ongoing day: 13 full days elapsed + 1 = Day 14 in late_flower (85d total, 49d flower).
-    completed_days = sum(days for _, days in phase_segments[:-1])
+    completed_days = sum(days for _, days, _ in phase_segments[:-1])
     ongoing_elapsed = phase_segments[-1][1] - 1
     run_started = now_utc - timedelta(days=completed_days + ongoing_elapsed)
 
@@ -495,7 +572,7 @@ def _seed_multi_phase_run_history(token: str, entry_id: str) -> None:
     history: list[dict[str, Any]] = []
     flower_started: datetime | None = None
     phase_started = run_started
-    for idx, (phase, days) in enumerate(phase_segments):
+    for idx, (phase, days, phase_kwh) in enumerate(phase_segments):
         if phase == "stretch" and flower_started is None:
             flower_started = cursor
         if idx < len(phase_segments) - 1:
@@ -507,6 +584,7 @@ def _seed_multi_phase_run_history(token: str, entry_id: str) -> None:
                     "ended_at": end_dt.isoformat(),
                     "duration_days": days,
                     "custom_recipe_name": None,
+                    "energy_kwh": phase_kwh,
                 }
             )
             cursor = end_dt
@@ -523,23 +601,55 @@ def _seed_multi_phase_run_history(token: str, entry_id: str) -> None:
             )
 
     data["active_phase"] = "late_flower"
-    data["run_started_at"] = run_started.isoformat()
-    data["phase_started_at"] = phase_started.isoformat()
     data["flower_started_at"] = (flower_started or phase_started).isoformat()
     data["completed_flower_days"] = 0
     data["current_run_phase_history"] = history
-    data["energy_kwh_current_run"] = 184.6
-    data["lifetime_energy_kwh"] = 612.4
-    data["carbon_filter_wear_hours"] = 1240.0
-    data["accumulated_dli_mol_m2_d"] = 21.4
-    # Pin EMA to steady-state instant_score so 30s ticks do not drift between screenshots.
-    data["stability_score_ema"] = steady_stability
-    # run_stability_sum_hours stores sum(score_pct * hours), so 181356 / 2040 = 88.9% run avg.
-    data["run_stability_sum_hours"] = 181356.0
-    data["run_stability_hours"] = 2040.0
+    # Align plan with Late Flower = 14 d so Day 10/14 shows healthy progress (no overdue banner).
+    data["current_run_phase_plan"] = {
+        "seedling": 10,
+        "early_veg": 14,
+        "late_veg": 12,
+        "stretch": 14,
+        "early_flower": 35,
+        "late_flower": 14,
+        "drying": 10,
+    }
+    data["current_run_snapshots"] = _seed_snapshot_files(now_utc, camera_entity_id)
+
+    # Canonical v1.1 PersistentCounters schema
+    counters["run_started_at"] = run_started.isoformat()
+    counters["phase_started_at"] = phase_started.isoformat()
+    counters["carbon_filter_wear_hours"] = 1420.0
+    # 4 hours into 06:00-18:00 at 900 µmol/m²/s -> 900 * 4 * 0.0036 = 12.96 mol/m²/d.
+    counters["accumulated_dli_mol_m2_d"] = 12.96
+    counters["stability_score_ema"] = steady_stability
+    # 92.4% run average across 95 days (2280 hours).
+    counters["run_stability_sum_hours"] = 210672.0
+    counters["run_stability_hours"] = 2280.0
+
+    energy["energy_kwh_current_run"] = 248.4
+    energy["lifetime_energy_kwh"] = 712.8
+    energy["phase_energy_kwh"] = 38.2
+    energy["phase_energy_hours"] = 216.0
+    energy["role_energy_kwh"] = {
+        "grow_light": 176.4,
+        "exhaust_fan": 34.8,
+        "dehumidifier": 24.6,
+        "circulation_fan": 12.6,
+    }
+
+    # Populate 168 h (> 72 h warmup) so Field Guide "My Setup" shows active telemetry analysis.
+    unmet["observed_hours"] = 168.0
+    unmet["unmet_dehumidify_hours"] = 2.4
+    unmet["unmet_humidify_hours"] = 0.0
+    unmet["unmet_heating_hours"] = 0.3
+    unmet["unmet_cooling_hours"] = 0.6
+    unmet["heat_humidity_conflict_hours"] = 0.8
+    unmet["stratification_hours"] = 4.2
+
     store_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
 
-    # Re-enable so HA loads the patched multi-phase run cleanly into memory.
+    # Re-enable so HA loads the patched v1.1 state cleanly into memory.
     _ws_command(
         token,
         {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": None},
@@ -547,7 +657,7 @@ def _seed_multi_phase_run_history(token: str, entry_id: str) -> None:
 
 
 def _seed_drying_tent_state(token: str, entry_id: str) -> None:
-    """Seed realistic 60/60 drying equilibrium progress into Drying Tent 60/60's store."""
+    """Seed realistic 60/60 drying equilibrium progress into Drying Tent 60/60's v1.1 store."""
     _ws_command(
         token,
         {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": "user"},
@@ -557,10 +667,11 @@ def _seed_drying_tent_state(token: str, entry_id: str) -> None:
     while not store_path.exists() and time.monotonic() < deadline:
         time.sleep(0.2)
     raw = json.loads(store_path.read_text(encoding="utf-8"))
-    data = raw["data"]
-    data["drying_equilibrium_hours"] = 14.5
-    data["run_stability_sum_hours"] = 9043.2
-    data["run_stability_hours"] = 96.0
+    counters = raw["data"].setdefault("counters", {})
+    counters["drying_equilibrium_hours"] = 14.5
+    counters["stability_score_ema"] = 96.4
+    counters["run_stability_sum_hours"] = 9254.4
+    counters["run_stability_hours"] = 96.0
     store_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
 
     _ws_command(
@@ -570,8 +681,8 @@ def _seed_drying_tent_state(token: str, entry_id: str) -> None:
 
 
 def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, str]:
-    """Create 2 Growbox entries + Lung Room + Irrigation subentries via REST flow API."""
-    # Tent 1: Flower Tent 1 (late_flower, day 35, full actuators + sensors)
+    """Create 2 Growbox entries + Lung Room + Irrigation + Curing subentries via REST flow API."""
+    # Tent 1: Flower Tent 1 (late_flower, day 10, dual canopy/lower probes + full actuators)
     flow1 = _http_json(
         "POST",
         "/api/config/config_entries/flow",
@@ -583,11 +694,11 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
         f"/api/config/config_entries/flow/{flow1['flow_id']}",
         {
             "name": "Flower Tent 1",
-            "temp_sensors": ["sensor.tent_1_temperature"],
-            "humidity_sensors": ["sensor.tent_1_humidity"],
+            "temp_sensors": ["sensor.tent_1_temperature", "sensor.tent_1_lower_temperature"],
+            "humidity_sensors": ["sensor.tent_1_humidity", "sensor.tent_1_lower_humidity"],
             "genetics_type": "photoperiod",
             "initial_phase": "late_flower",
-            "phase_day": 35,
+            "phase_day": 10,
         },
         token=token,
     )
@@ -616,9 +727,9 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
         },
         token=token,
     )
-    entry1_id = res1["result"]["entry_id"]
+    entry1_id = str(res1["result"]["entry_id"])
 
-    # Enrich Tent 1 via OptionsFlow -> auxiliary_sensors (leaf temp, PPFD, power, door, leak)
+    # Enrich Tent 1 via OptionsFlow -> auxiliary_sensors (leaf temp, PPFD, CO2, power, door, leak)
     opt1 = _http_json(
         "POST",
         "/api/config/config_entries/options/flow",
@@ -637,6 +748,7 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
         {
             "ir_leaf_temp_sensor": "sensor.tent_1_leaf_temperature",
             "ppfd_sensor": "sensor.tent_1_ppfd",
+            "co2_sensor": "sensor.tent_1_co2",
             "tent_door_sensor": "binary_sensor.tent_1_door",
             "leak_sensor": "binary_sensor.tent_1_leak",
             "ai_task_entity": "ai_task.demo_advisor",
@@ -647,7 +759,7 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
         token=token,
     )
 
-    # Enrich Tent 1 via OptionsFlow -> camera
+    # Enrich Tent 1 via OptionsFlow -> camera with friendly "Canopy Cam" label
     opt1_cam = _http_json(
         "POST",
         "/api/config/config_entries/options/flow",
@@ -665,6 +777,7 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
         f"/api/config/config_entries/options/flow/{opt1_cam['flow_id']}",
         {
             "tent_camera": camera_entity_id,
+            "tent_camera_label": "Canopy Cam",
         },
         token=token,
     )
@@ -695,7 +808,7 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
         token=token,
     )
 
-    # Subentry 2: Irrigation Zone
+    # Subentry 2: Irrigation Zone (recommended 12s Coco pulse -> zero synthetic deviation warning)
     sub_irr = _http_json(
         "POST",
         "/api/config/config_entries/subentries/flow",
@@ -712,7 +825,7 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
             "irrigation_mode": "moisture_autopilot",
             "soil_moisture_sensor": "sensor.tent_1_soil_moisture",
             "irrigation_schedule": {
-                "pulse_seconds": 6,
+                "pulse_seconds": 12,
             },
             "irrigation_sensors": {
                 "ec_sensor": "sensor.tent_1_reservoir_ec",
@@ -761,7 +874,7 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
         },
         token=token,
     )
-    entry2_id = res2["result"]["entry_id"]
+    entry2_id = str(res2["result"]["entry_id"])
 
     # Curing Jars on Drying Tent 60/60 (1 optimal in 58-62%, 1 needing burp at 65.2%)
     for jar_name, hum_eid, temp_eid in (
@@ -972,88 +1085,305 @@ def _settle_ui(page: Page, extra_ms: int = 1200) -> None:
     page.wait_for_timeout(extra_ms)
 
 
-def _capture_theme(
+def _measure_content_bottom(
     page: Page,
     *,
-    mode: str,
-    device_map: dict[str, str],
-) -> dict[str, str]:
-    """Capture the complete set of dashboard, Field Guide, and config screenshots for one theme."""
-    # 1) Dashboard: Multi-Tent Overview
-    page.set_viewport_size(VIEWPORT_OVERVIEW)
-    page.goto(f"{BASE_URL}/kraut-control/overview")
-    page.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
-    _dismiss_http_confirm_if_present(page)
-    _settle_ui(page, 1400)
-    page.screenshot(path=str(OUTPUT_DIR / f"dashboard-overview-{mode}.png"))
+    scope_tags: tuple[str, ...],
+    leaf_selectors: tuple[str, ...],
+) -> float:
+    """Measure the exact rendered bottom pixel across open Shadow DOM roots inside ``scope_tags``."""
+    result: float = page.evaluate(
+        """({ scopeTags, leafSelectors }) => {
+            const vw = window.innerWidth;
+            const vh = window.innerHeight;
 
-    # 2) Dashboard: Flower Tent 1 Cockpit (clean 1-screen tab with Climate Chart & Light Cycle)
-    page.set_viewport_size(VIEWPORT_MAIN)
-    page.goto(f"{BASE_URL}/kraut-control/flower_tent_1")
-    page.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
-    _settle_ui(page, 1400)
-    page.screenshot(path=str(OUTPUT_DIR / f"dashboard-tent-{mode}.png"))
+            function findFirst(root, tags) {
+                const queue = [root];
+                while (queue.length) {
+                    const node = queue.shift();
+                    if (!node) continue;
+                    if (node.nodeType === 1) {
+                        const tag = node.tagName.toLowerCase();
+                        if (tags.includes(tag)) {
+                            const r = node.getBoundingClientRect();
+                            if (r.width > 0 && r.height > 0) return node;
+                        }
+                        if (node.shadowRoot) queue.push(node.shadowRoot);
+                    }
+                    const children = node.children || [];
+                    for (const child of children) queue.push(child);
+                }
+                return null;
+            }
 
-    # 2a) Dashboard: Irrigation & Root-Zone Card (cleanly framed single-column section crop)
-    page.set_viewport_size(VIEWPORT_IRRIGATION)
-    irr_card = page.locator("kraut-control-irrigation-card").first
-    irr_card.wait_for(timeout=20000)
-    irr_card.evaluate(
-        """(el) => {
-            const section = el.closest('hui-grid-section') || el;
-            section.scrollIntoView({ behavior: 'instant', block: 'center' });
-        }"""
+            const scope = findFirst(document, scopeTags) || document.body;
+            let maxBottom = 0;
+
+            function walk(node) {
+                if (!node) return;
+                if (node.nodeType === 1) {
+                    const style = window.getComputedStyle(node);
+                    if (style.display === 'none' || style.visibility === 'hidden') return;
+                    const tag = node.tagName.toLowerCase();
+                    const matchesLeaf = leafSelectors.some((sel) => {
+                        if (sel.startsWith('.')) return node.classList.contains(sel.slice(1));
+                        return tag === sel;
+                    });
+                    if (matchesLeaf) {
+                        const r = node.getBoundingClientRect();
+                        // Ignore empty elements or full-viewport backdrop wrappers.
+                        if (
+                            r.width > 20 &&
+                            r.height > 12 &&
+                            r.bottom > 0 &&
+                            r.right > 0 &&
+                            r.left < vw &&
+                            !(r.top <= 4 && r.height >= vh - 8)
+                        ) {
+                            if (r.bottom > maxBottom) maxBottom = r.bottom;
+                        }
+                    }
+                    if (node.shadowRoot) walk(node.shadowRoot);
+                }
+                const children = node.children || [];
+                for (const child of children) walk(child);
+            }
+
+            walk(scope);
+            if (maxBottom <= 0) {
+                const r = scope.getBoundingClientRect();
+                maxBottom = r.bottom;
+            }
+            return maxBottom;
+        }""",
+        {"scopeTags": list(scope_tags), "leafSelectors": list(leaf_selectors)},
     )
+    return float(result)
+
+
+def _capture_fitted(
+    page: Page,
+    output_path: Path,
+    *,
+    width: int = WIDTH_WIDE,
+    scope_tags: tuple[str, ...] = ("hui-sections-view", "hui-view"),
+    leaf_selectors: tuple[str, ...] = ("ha-card", "hui-card", "hui-grid-section"),
+    pad_bottom: int = FIT_PAD_BOTTOM,
+    min_height: int = 440,
+    max_height: int = MEASURE_HEIGHT,
+) -> None:
+    """Measure true content height without clipping, resize viewport cleanly, and screenshot."""
+    # Expand viewport first so HA's internal scroll containers lay out every card completely.
+    page.set_viewport_size({"width": width, "height": max_height})
+    page.wait_for_timeout(350)
+    bottom = _measure_content_bottom(page, scope_tags=scope_tags, leaf_selectors=leaf_selectors)
+    target_h = max(min_height, min(max_height, math.ceil(bottom) + pad_bottom))
+
+    page.set_viewport_size({"width": width, "height": target_h})
+    page.wait_for_timeout(300)
+    # Re-measure once in case responsive charts/grids shifted slightly after resize.
+    bottom2 = _measure_content_bottom(page, scope_tags=scope_tags, leaf_selectors=leaf_selectors)
+    if bottom2 > target_h - 10 and target_h < max_height:
+        target_h = min(max_height, math.ceil(bottom2) + pad_bottom)
+        page.set_viewport_size({"width": width, "height": target_h})
+        page.wait_for_timeout(200)
+
+    page.screenshot(path=str(output_path))
+
+
+def _capture_card_crop(
+    page: Page,
+    card_selector: str,
+    output_path: Path,
+    *,
+    width: int = WIDTH_CARD,
+    include_section: bool = True,
+    pad: int = 8,
+) -> None:
+    """Capture a single card or grid section cleanly across Shadow DOM without neighbor bleed."""
+    page.set_viewport_size({"width": width, "height": MEASURE_HEIGHT})
+    card = page.locator(card_selector).first
+    card.wait_for(timeout=20000)
     page.wait_for_timeout(450)
-    irr_box = irr_card.evaluate(
-        """(el) => {
-            const section = el.closest('hui-grid-section') || el;
-            const r = section.getBoundingClientRect();
+    box: dict[str, float] = card.evaluate(
+        """(el, includeSection) => {
+            function findAncestorAcrossShadow(node, tagName) {
+                let cur = node;
+                while (cur) {
+                    if (cur.nodeType === 1 && cur.tagName.toLowerCase() === tagName) return cur;
+                    if (cur.parentElement) {
+                        cur = cur.parentElement;
+                    } else {
+                        const root = cur.getRootNode && cur.getRootNode();
+                        cur = root && root.host ? root.host : null;
+                    }
+                }
+                return null;
+            }
+            const target = includeSection
+                ? (findAncestorAcrossShadow(el, 'hui-grid-section') || el)
+                : el;
+            const r = target.getBoundingClientRect();
             return { x: r.x, y: r.y, width: r.width, height: r.height };
-        }"""
+        }""",
+        include_section,
     )
-    clip_y = max(0.0, float(irr_box["y"]) - 64.0)
-    clip_h = min(float(VIEWPORT_IRRIGATION["height"]) - clip_y, float(irr_box["height"]) + 88.0)
+    clip_y = max(0.0, float(box["y"]) - float(pad))
+    clip_h = min(float(MEASURE_HEIGHT) - clip_y, float(box["height"]) + float(pad) * 2.0)
     page.screenshot(
-        path=str(OUTPUT_DIR / f"dashboard-irrigation-{mode}.png"),
+        path=str(output_path),
         clip={
             "x": 0.0,
             "y": clip_y,
-            "width": float(VIEWPORT_IRRIGATION["width"]),
+            "width": float(width),
             "height": clip_h,
         },
     )
 
-    # 2b) Dashboard: Drying Tent 60/60 (Drying & Curing Card with 60/60 equilibrium & curing jars)
-    page.set_viewport_size(VIEWPORT_MAIN)
+
+def _capture_dialog_crop(page: Page, output_path: Path, *, width: int = WIDTH_DIALOG) -> None:
+    """Crop tightly and symmetrically around an active Home Assistant dialog."""
+    dialog_vh = 1400
+    page.set_viewport_size({"width": width, "height": dialog_vh})
+    page.wait_for_timeout(350)
+    box: dict[str, float] | None = page.evaluate(
+        """() => {
+            const targets = ['ha-dialog', 'ha-adaptive-dialog', 'wa-dialog'];
+            const queue = [document];
+            let best = null;
+            while (queue.length) {
+                const node = queue.shift();
+                if (!node) continue;
+                if (node.nodeType === 1) {
+                    const tag = node.tagName.toLowerCase();
+                    if (
+                        targets.includes(tag) ||
+                        node.classList.contains('mdc-dialog__surface') ||
+                        node.classList.contains('dialog')
+                    ) {
+                        const r = node.getBoundingClientRect();
+                        if (r.width >= 320 && r.height >= 260 && r.width < window.innerWidth - 20) {
+                            if (!best || (r.width * r.height < best.width * best.height)) {
+                                best = { x: r.x, y: r.y, width: r.width, height: r.height };
+                            }
+                        }
+                    }
+                    if (node.shadowRoot) queue.push(node.shadowRoot);
+                }
+                const children = node.children || [];
+                for (const child of children) queue.push(child);
+            }
+            return best;
+        }"""
+    )
+    if box is None:
+        page.set_viewport_size({"width": width, "height": 760})
+        page.wait_for_timeout(200)
+        page.screenshot(path=str(output_path))
+        return
+
+    margin = 20.0
+    clip_x = max(0.0, float(box["x"]) - margin)
+    clip_y = max(0.0, float(box["y"]) - margin)
+    clip_w = min(float(width) - clip_x, float(box["width"]) + margin * 2.0)
+    clip_h = min(float(dialog_vh) - clip_y, float(box["height"]) + margin * 2.0)
+    page.screenshot(
+        path=str(output_path),
+        clip={"x": clip_x, "y": clip_y, "width": clip_w, "height": clip_h},
+    )
+
+
+def _capture_theme(
+    page: Page,
+    *,
+    mode: str,
+    entry1_id: str,
+    device_map: dict[str, str],
+) -> dict[str, str]:
+    """Capture the complete set of dashboard, Field Guide, Settings, and config screenshots."""
+    # 1) Dashboard: Multi-Tent Overview
+    page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
+    page.goto(f"{BASE_URL}/kraut-control/overview")
+    page.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
+    _dismiss_http_confirm_if_present(page)
+    _settle_ui(page, 1400)
+    _capture_fitted(page, OUTPUT_DIR / f"dashboard-overview-{mode}.png")
+
+    # 2) Dashboard: Flower Tent 1 Cockpit (full 3-column cockpit with Camera Strip & Airflow)
+    page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
+    page.goto(f"{BASE_URL}/kraut-control/flower_tent_1")
+    page.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
+    page.locator("kraut-control-camera-card").first.wait_for(timeout=20000)
+    _settle_ui(page, 1400)
+    _capture_fitted(page, OUTPUT_DIR / f"dashboard-tent-{mode}.png")
+
+    # 2a) Dashboard: Dedicated Camera Card (Canopy Cam, 5-photo strip, Compare & Timelapse)
+    _capture_card_crop(
+        page,
+        "kraut-control-camera-card",
+        OUTPUT_DIR / f"dashboard-camera-{mode}.png",
+        include_section=False,
+    )
+
+    # 2b) Dashboard: Irrigation & Root-Zone Card (clean single-section crop, zero top bleed)
+    _capture_card_crop(
+        page,
+        "kraut-control-irrigation-card",
+        OUTPUT_DIR / f"dashboard-irrigation-{mode}.png",
+        include_section=True,
+    )
+
+    # 2c) Dashboard: Drying Tent 60/60 (Drying & Curing + complete Airflow controls)
+    page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
     page.goto(f"{BASE_URL}/kraut-control/drying_tent_60_60")
     page.locator("kraut-control-curing-card").first.wait_for(timeout=20000)
     _settle_ui(page, 1400)
-    page.screenshot(path=str(OUTPUT_DIR / f"dashboard-drying-{mode}.png"))
+    _capture_fitted(page, OUTPUT_DIR / f"dashboard-drying-{mode}.png")
 
-    # 2c) Subview: Grow Journal & Interactive Timeline (plus complete Run & Maintenance sidebar)
-    page.set_viewport_size(VIEWPORT_JOURNAL)
+    # 2d) Subview: Grow Journal & Timeline + complete Run & Maintenance (Harvest Readiness & Power)
+    page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
     page.goto(f"{BASE_URL}/kraut-control/flower_tent_1-journal")
     page.locator("kraut-control-journal-card").first.wait_for(timeout=20000)
     page.locator("kraut-control-run-card").first.wait_for(timeout=20000)
     _settle_ui(page, 1400)
-    page.screenshot(path=str(OUTPUT_DIR / f"subview-journal-{mode}.png"))
+    _capture_fitted(page, OUTPUT_DIR / f"subview-journal-{mode}.png")
 
-    # 2d) Subview: Regulated Devices & Fine Offsets
-    page.set_viewport_size(VIEWPORT_MAIN)
+    # 2e) Subview: Regulated Devices (Canopy + Lower probes) & complete Fine Offsets
+    page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
     page.goto(f"{BASE_URL}/kraut-control/flower_tent_1-devices")
     page.locator("kraut-control-actuators-card").first.wait_for(timeout=20000)
     _settle_ui(page, 1400)
-    page.screenshot(path=str(OUTPUT_DIR / f"subview-devices-{mode}.png"))
+    _capture_fitted(page, OUTPUT_DIR / f"subview-devices-{mode}.png")
 
-    # 3) Dashboard: Dedicated Lung Room Tab
+    # 3) Dashboard: Dedicated Lung Room Tab (clean bottom framing)
+    page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
     page.goto(f"{BASE_URL}/kraut-control/lung-rooms")
     page.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
     _settle_ui(page, 1400)
-    page.screenshot(path=str(OUTPUT_DIR / f"dashboard-lung-room-{mode}.png"))
+    _capture_fitted(page, OUTPUT_DIR / f"dashboard-lung-room-{mode}.png")
 
-    # 4-8) Interactive Field Guide Tabs (with SVG charts, AI tab & Setup Advisor)
-    page.set_viewport_size(VIEWPORT_GUIDE)
+    # 3b) Dashboard: Searchable Admin Settings Hub (Flower Tent 1 · Live controls)
+    page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
+    page.goto(f"{BASE_URL}/kraut-control/settings")
+    page.locator("kraut-control-settings-card").first.wait_for(timeout=20000)
+    _settle_ui(page, 1200)
+    tier_btn = page.locator(f'[data-tier-tab="{entry1_id}"]').first
+    if tier_btn.count() > 0:
+        tier_btn.click()
+        page.wait_for_timeout(250)
+    live_chip = page.locator('[data-filter-chip="live"]').first
+    if live_chip.count() > 0:
+        live_chip.click()
+        page.wait_for_timeout(350)
+    _capture_fitted(
+        page,
+        OUTPUT_DIR / f"dashboard-settings-{mode}.png",
+        scope_tags=("kraut-control-settings-card",),
+        leaf_selectors=("ha-card", ".sh-group", ".sh-unconfigured", ".sh-footer"),
+    )
+
+    # 4-8) Interactive Field Guide Tabs (each auto-fitted to its exact tab content height)
+    page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
     page.goto(f"{BASE_URL}/kraut-control/field-guide")
     page.locator("#tab-diagnostics").first.wait_for(timeout=20000)
     _settle_ui(page, 1200)
@@ -1064,11 +1394,18 @@ def _capture_theme(
         ("tab-chapters", "field-guide-handbook"),
         ("tab-setup", "field-guide-setup"),
     ):
+        page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
         page.locator(f"#{tab_id}").first.click()
         page.wait_for_timeout(500)
-        page.screenshot(path=str(OUTPUT_DIR / f"{shot_name}-{mode}.png"))
+        _capture_fitted(
+            page,
+            OUTPUT_DIR / f"{shot_name}-{mode}.png",
+            scope_tags=("kraut-control-field-guide-card",),
+            leaf_selectors=("ha-card", ".fg-footer", ".fg-support"),
+        )
 
-    # 8b) AI Grow Check 2.0 (Dedicated AI Tab + Prompt Chip + Offline Demo AI Markdown Response)
+    # 8b) AI Grow Check (Dedicated AI Tab + Prompt Chip + Synced Offline Demo Markdown Response)
+    page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
     page.locator("#tab-ai_check").first.click()
     page.locator(".ai-workspace").first.wait_for(timeout=15000)
     page.locator('[data-ai-chip="climate"]').first.click()
@@ -1076,14 +1413,17 @@ def _capture_theme(
     page.locator("#btn-run-ai").first.click()
     page.locator(".ai-result-box .ai-md").first.wait_for(timeout=15000)
     page.wait_for_timeout(400)
-    page.screenshot(path=str(OUTPUT_DIR / f"field-guide-ai-check-{mode}.png"))
+    _capture_fitted(
+        page,
+        OUTPUT_DIR / f"field-guide-ai-check-{mode}.png",
+        scope_tags=("kraut-control-field-guide-card",),
+        leaf_selectors=("ha-card", ".fg-footer", ".fg-support"),
+    )
 
-    # 9) Integration overview page (entries + subentries)
-    page.set_viewport_size(VIEWPORT_MAIN)
+    # 9) Integration overview page (both growboxes & all subentries fitted cleanly)
+    page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
     page.goto(f"{BASE_URL}/config/integrations/integration/kraut_control")
     page.locator("ha-config-integration-page").first.wait_for(timeout=20000)
-    # Wait for HA's async config_subentries translations ("+ Add Lung Room" labels);
-    # reload once if HA mounted the page before its translation bundle resolved.
     try:
         page.get_by_text("Add Lung Room").first.wait_for(timeout=4000)
     except Exception:  # noqa: BLE001
@@ -1091,7 +1431,12 @@ def _capture_theme(
         page.locator("ha-config-integration-page").first.wait_for(timeout=20000)
         page.get_by_text("Add Lung Room").first.wait_for(timeout=15000)
     _settle_ui(page, 1200)
-    page.screenshot(path=str(OUTPUT_DIR / f"integration-overview-{mode}.png"))
+    _capture_fitted(
+        page,
+        OUTPUT_DIR / f"integration-overview-{mode}.png",
+        scope_tags=("ha-config-integration-page",),
+        leaf_selectors=("ha-card", "ha-expansion-panel", "ha-config-entry-row"),
+    )
 
     # Area/Device registries are WebSocket-only, so resolve & assign them once on the first pass.
     if not device_map:
@@ -1125,24 +1470,30 @@ def _capture_theme(
             }"""
         )
 
-    # 10-11) Device pages (Growbox & Irrigation Zone)
-    for dev_name, prefix in (
-        ("Flower Tent 1", "device-growbox"),
-        ("Coco Drip Zone", "device-irrigation-zone"),
+    # 10-11) Device pages (Growbox & Irrigation Zone — auto-fitted without bottom card cutoffs)
+    for dev_name, prefix, max_h in (
+        ("Flower Tent 1", "device-growbox", MEASURE_HEIGHT),
+        ("Coco Drip Zone", "device-irrigation-zone", 1800),
     ):
         dev_id = device_map.get(dev_name)
         if dev_id:
+            page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
             page.goto(f"{BASE_URL}/config/devices/device/{dev_id}")
             page.locator("ha-config-device-page").first.wait_for(timeout=20000)
             _settle_ui(page, 1500)
-            page.screenshot(path=str(OUTPUT_DIR / f"{prefix}-{mode}.png"))
+            _capture_fitted(
+                page,
+                OUTPUT_DIR / f"{prefix}-{mode}.png",
+                scope_tags=("ha-config-device-page",),
+                leaf_selectors=("ha-card", "ha-device-entities-card"),
+                max_height=max_h,
+            )
 
-    # 12) Setup Wizard Step 1 (framed tightly via VIEWPORT_DIALOG)
-    page.set_viewport_size(VIEWPORT_DIALOG)
+    # 12) Setup Wizard Step 1 (tightly cropped dialog with realistic example name pre-filled)
+    page.set_viewport_size({"width": WIDTH_DIALOG, "height": 1200})
     page.goto(f"{BASE_URL}/config/integrations/integration/kraut_control")
     page.locator("ha-config-integration-page").first.wait_for(timeout=20000)
     _settle_ui(page, 1000)
-    # HA varies the "Add ..." button label by integration_type and Core version.
     add_btn = (
         page.get_by_role("button", name="Add service")
         .or_(page.get_by_role("button", name="Add device"))
@@ -1150,9 +1501,16 @@ def _capture_theme(
         .or_(page.get_by_role("button", name="Add hub"))
     )
     add_btn.first.click()
-    page.get_by_text("Temperature sensors").first.wait_for(timeout=15000)
-    _settle_ui(page, 1000)
-    page.screenshot(path=str(OUTPUT_DIR / f"setup-step1-{mode}.png"))
+    page.get_by_text("Tent temperature sensor").first.wait_for(timeout=15000)
+    _settle_ui(page, 800)
+    name_input = page.locator('input[name="name"]').first
+    try:
+        if name_input.is_visible(timeout=2000):
+            name_input.fill("Flower Tent 2")
+            page.wait_for_timeout(200)
+    except Exception:  # noqa: BLE001
+        pass
+    _capture_dialog_crop(page, OUTPUT_DIR / f"setup-step1-{mode}.png")
 
     return device_map
 
@@ -1179,8 +1537,6 @@ def _optimize_png(path: Path) -> tuple[int, int]:
         )
         return before, path.stat().st_size
 
-    from PIL import Image
-
     current_size = path.stat().st_size
     with Image.open(path) as img:
         buf = io.BytesIO()
@@ -1190,6 +1546,28 @@ def _optimize_png(path: Path) -> tuple[int, int]:
         path.write_bytes(data)
 
     return before, path.stat().st_size
+
+
+def _audit_screenshot_framing(directory: Path = OUTPUT_DIR) -> None:
+    """Report dimensions and warn if any screenshot has excessive empty bottom margin."""
+    targets = sorted(p for p in directory.glob("*-dark.png"))
+    if not targets:
+        return
+    print("Screenshot framing audit (dark mode):")
+    for png in targets:
+        with Image.open(png) as img:
+            rgb = img.convert("RGB")
+            w, h = rgb.size
+            bg = rgb.getpixel((w - 1, h - 1))
+            empty_bottom = 0
+            for y in range(h - 1, -1, -1):
+                row_matches = all(rgb.getpixel((x, y)) == bg for x in range(0, w, max(1, w // 40)))
+                if row_matches:
+                    empty_bottom += 1
+                else:
+                    break
+            flag = " [WARN: >80px blank bottom]" if empty_bottom > 80 else ""
+            print(f"  {png.name:<38} {w:4d}x{h:<4d} (bottom margin ~{empty_bottom:3d}px){flag}")
 
 
 def _optimize_screenshots(directory: Path = OUTPUT_DIR) -> None:
@@ -1212,7 +1590,7 @@ def _optimize_screenshots(directory: Path = OUTPUT_DIR) -> None:
     )
 
 
-def _capture_all(tokens: dict[str, Any]) -> None:
+def _capture_all(tokens: dict[str, Any], *, entry1_id: str) -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     with sync_playwright() as p:
@@ -1222,7 +1600,7 @@ def _capture_all(tokens: dict[str, Any]) -> None:
         for mode, dark in (("light", False), ("dark", True)):
             print(f"Capturing {mode} mode screenshots...")
             ctx = browser.new_context(
-                viewport=VIEWPORT_MAIN,
+                viewport={"width": WIDTH_WIDE, "height": MEASURE_HEIGHT},
                 device_scale_factor=1,
                 color_scheme="dark" if dark else "light",
                 timezone_id=DEMO_TIMEZONE,
@@ -1232,12 +1610,105 @@ def _capture_all(tokens: dict[str, Any]) -> None:
             # Pin Date.now() / new Date() in Chromium without freezing timers or WS heartbeats.
             page.clock.set_fixed_time(DEMO_FIXED_NOW)
             _inject_auth(page, tokens, dark=dark)
-            device_map = _capture_theme(page, mode=mode, device_map=device_map)
+            device_map = _capture_theme(
+                page,
+                mode=mode,
+                entry1_id=entry1_id,
+                device_map=device_map,
+            )
             ctx.close()
 
         browser.close()
 
     _optimize_screenshots(OUTPUT_DIR)
+    _audit_screenshot_framing(OUTPUT_DIR)
+
+
+def _seed_demo_journal_and_metadata(token: str) -> None:
+    """Seed run metadata (incl. harvest target) and structured Grow Journal entries."""
+    _http_json(
+        "POST",
+        "/api/services/kraut_control/update_run_metadata",
+        {
+            "entity_id": "sensor.flower_tent_1_controller_status",
+            "run_name": "Winter Run #4",
+            "cultivar": "Northern Kraut",
+            "breeder": "Alpine Seeds",
+            "plant_count": 4,
+            "substrate_note": "70/30 Coco/Perlite",
+            "expected_harvest_day": 63,
+            "harvest_slot_preference": "end_of_dark_period",
+        },
+        token=token,
+    )
+    now_utc = DEMO_FIXED_NOW_UTC
+    seeded_entries: tuple[dict[str, Any], ...] = (
+        {
+            "category": "training",
+            "text": "Topped main stems above the 5th node and started gentle LST tie-downs.",
+            "offset": timedelta(days=77, hours=2),
+        },
+        {
+            "category": "training",
+            "text": "Installed SCROG trellis at 35 cm and tucked upper shoots evenly across the canopy.",
+            "offset": timedelta(days=63, hours=3),
+        },
+        {
+            "category": "defoliation",
+            "text": "Cleaned shaded lower leaves below trellis for smooth airflow and lower RH.",
+            "offset": timedelta(days=51, hours=2),
+        },
+        {
+            "category": "ipm",
+            "text": "Preventive underside leaf check with 30x loupe — zero pests, clean foliage.",
+            "offset": timedelta(days=34, hours=5),
+        },
+        {
+            "category": "milestone",
+            "text": "Dense bract stacking across all four tops; aromatic resin production peaking.",
+            "offset": timedelta(days=13, hours=4),
+        },
+        {
+            "category": "trichome_check",
+            "text": "Upper colas mostly cloudy with clear tips remaining — about one week out.",
+            "offset": timedelta(days=6, hours=1),
+            "trichome_clear_pct": 30,
+            "trichome_cloudy_pct": 65,
+            "trichome_amber_pct": 5,
+        },
+        {
+            "category": "watering_feeding",
+            "text": "Runoff EC 1.8 mS/cm, pH 6.0 — tapering feed strength for final ripening.",
+            "offset": timedelta(hours=6),
+        },
+        {
+            "category": "trichome_check",
+            "text": "80% cloudy, 15% amber on upper bracts — entering peak harvest window.",
+            "attach_snapshot": True,
+            "trichome_clear_pct": 5,
+            "trichome_cloudy_pct": 80,
+            "trichome_amber_pct": 15,
+        },
+    )
+    for entry_spec in seeded_entries:
+        payload: dict[str, Any] = {
+            "entity_id": "sensor.flower_tent_1_controller_status",
+            "category": entry_spec["category"],
+            "text": entry_spec["text"],
+        }
+        if "offset" in entry_spec:
+            payload["timestamp"] = (now_utc - entry_spec["offset"]).isoformat()
+        if entry_spec.get("attach_snapshot"):
+            payload["attach_snapshot"] = True
+        for pct_key in ("trichome_clear_pct", "trichome_cloudy_pct", "trichome_amber_pct"):
+            if pct_key in entry_spec:
+                payload[pct_key] = entry_spec[pct_key]
+        _http_json(
+            "POST",
+            "/api/services/kraut_control/add_journal_entry",
+            payload,
+            token=token,
+        )
 
 
 def _run_demo_hass(config_dir: str, iso_timestamp: str) -> int:
@@ -1269,6 +1740,7 @@ def _run_demo_hass(config_dir: str, iso_timestamp: str) -> int:
 def main() -> int:
     if "--optimize-only" in sys.argv[1:]:
         _optimize_screenshots(OUTPUT_DIR)
+        _audit_screenshot_framing(OUTPUT_DIR)
         return 0
 
     if len(sys.argv) >= 4 and sys.argv[1] == "--run-demo-hass":
@@ -1310,6 +1782,9 @@ def main() -> int:
             [
                 "sensor.tent_1_temperature",
                 "sensor.tent_1_humidity",
+                "sensor.tent_1_lower_temperature",
+                "sensor.tent_1_lower_humidity",
+                "sensor.tent_1_co2",
                 "light.grow_light",
                 "fan.exhaust_fan",
                 "switch.humidifier",
@@ -1339,8 +1814,8 @@ def main() -> int:
                 "sensor.drying_tent_60_60_leaf_vpd",
             ],
         )
-        print("Seeding multi-phase 85-day run history for Flower Tent 1...")
-        _seed_multi_phase_run_history(token, entry1_id)
+        print("Seeding multi-phase 95-day (Flower Day 59) v1.1 run history for Flower Tent 1...")
+        _seed_multi_phase_run_history(token, entry1_id, camera_entity_id)
         print("Seeding 60/60 equilibrium progress for Drying Tent 60/60...")
         _seed_drying_tent_state(token, entry2_id)
         _wait_for_populated_states(
@@ -1353,13 +1828,12 @@ def main() -> int:
         )
         print("Creating demo KrautControl automations...")
         _create_demo_automations(token)
-        # Press tending buttons once and resume autopilot so button tiles show
-        # real timestamps instead of HA's default unpressed "Unknown" state.
-        # Inspection light is intentionally refused during flowering dark hours.
+        # Press tending buttons once so button tiles show real timestamps instead of HA's
+        # default "Unknown" state, restore the simulated dimmer to 100%, and THEN resume
+        # autopilot so manual-hold detection clears cleanly and Light/Dark both show Optimal.
         for btn in (
             "button.flower_tent_1_maintenance_pause_30_min",
             "button.flower_tent_1_inspection_light_10_min",
-            "button.flower_tent_1_resume_autopilot",
         ):
             try:
                 _http_json(
@@ -1371,7 +1845,25 @@ def main() -> int:
             except RuntimeError:
                 if "inspection_light" not in btn:
                     raise
-        # Run one short bounded irrigation pulse and bump simulated VWC mid-pulse (41.5 -> 46.5%)
+        _http_json(
+            "POST",
+            "/api/services/input_number/set_value",
+            {"entity_id": "input_number.tent_1_light_pct_sim", "value": 100},
+            token=token,
+        )
+        light_deadline = time.monotonic() + 15.0
+        while time.monotonic() < light_deadline:
+            lst = _http_json("GET", "/api/states/light.grow_light", token=token)
+            if int(lst.get("attributes", {}).get("brightness") or 0) >= 250:
+                break
+            time.sleep(0.3)
+        _http_json(
+            "POST",
+            "/api/services/button/press",
+            {"entity_id": "button.flower_tent_1_resume_autopilot"},
+            token=token,
+        )
+        # Run one bounded 12s irrigation pulse and bump simulated VWC mid-pulse (41.5 -> 46.5%)
         # to satisfy the ΔVWC watchdog and show realistic Activity & daily runtime.
         _http_json(
             "POST",
@@ -1379,14 +1871,14 @@ def main() -> int:
             {"entity_id": "button.coco_drip_zone_water_now_bounded_pulse"},
             token=token,
         )
-        time.sleep(2.5)
+        time.sleep(3.5)
         _http_json(
             "POST",
             "/api/services/input_number/set_value",
             {"entity_id": "input_number.tent_1_soil_vwc_sim", "value": 46.5},
             token=token,
         )
-        irr_deadline = time.monotonic() + 15.0
+        irr_deadline = time.monotonic() + 25.0
         while time.monotonic() < irr_deadline:
             st = _http_json(
                 "GET",
@@ -1408,83 +1900,10 @@ def main() -> int:
         time.sleep(2.0)
         print("Seeding 24h Recorder history for sparkline graphs...")
         _seed_recorder_history()
-        # Seed rich run metadata + staggered multi-day Grow Journal entries + snapshot photo.
-        _http_json(
-            "POST",
-            "/api/services/kraut_control/update_run_metadata",
-            {
-                "entity_id": "sensor.flower_tent_1_controller_status",
-                "run_name": "Winter Run #4",
-                "cultivar": "Northern Kraut",
-                "breeder": "Alpine Seeds",
-                "plant_count": 4,
-                "substrate_note": "70/30 Coco/Perlite",
-            },
-            token=token,
-        )
-        now_utc = DEMO_FIXED_NOW_UTC
-        seeded_entries: tuple[tuple[str, str, timedelta | None, bool], ...] = (
-            (
-                "training",
-                "Topped main stems above the 5th node and started gentle LST tie-downs.",
-                timedelta(days=67, hours=2),
-                False,
-            ),
-            (
-                "training",
-                "Installed SCROG trellis at 35 cm and tucked upper shoots evenly across the canopy.",
-                timedelta(days=53, hours=3),
-                False,
-            ),
-            (
-                "defoliation",
-                "Cleaned shaded lower leaves below trellis for smooth airflow and lower RH.",
-                timedelta(days=41, hours=2),
-                False,
-            ),
-            (
-                "ipm",
-                "Preventive underside leaf check with 30x loupe — zero pests, clean foliage.",
-                timedelta(days=24, hours=5),
-                False,
-            ),
-            (
-                "milestone",
-                "Dense bract stacking across all four tops; aromatic resin production picking up.",
-                timedelta(days=6, hours=4),
-                False,
-            ),
-            (
-                "watering_feeding",
-                "Runoff EC 1.8 mS/cm, pH 6.0 — canopy praying nicely after coco fertigation.",
-                timedelta(hours=6),
-                False,
-            ),
-            (
-                "note",
-                "Trichome check: ~85% cloudy, 15% amber on upper bracts. Tapering DLI slightly for final ripening.",
-                None,
-                True,
-            ),
-        )
-        for category, text, offset, attach_snap in seeded_entries:
-            payload: dict[str, Any] = {
-                "entity_id": "sensor.flower_tent_1_controller_status",
-                "category": category,
-                "text": text,
-            }
-            if offset is not None:
-                payload["timestamp"] = (now_utc - offset).isoformat()
-            if attach_snap:
-                payload["attach_snapshot"] = True
-            _http_json(
-                "POST",
-                "/api/services/kraut_control/add_journal_entry",
-                payload,
-                token=token,
-            )
+        # Seed rich run metadata (incl. harvest target day 63) + staggered Grow Journal entries.
+        _seed_demo_journal_and_metadata(token)
         print("Capturing screenshots with Playwright...")
-        _capture_all(tokens)
+        _capture_all(tokens, entry1_id=entry1_id)
         print(f"Done! Screenshots saved to {OUTPUT_DIR}")
         return 0
     finally:
