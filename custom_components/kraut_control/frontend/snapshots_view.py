@@ -8,7 +8,6 @@ from typing import Final
 
 from aiohttp import web
 from homeassistant.components.http import KEY_HASS, HomeAssistantView
-from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 
 from ..cameras import resolve_configured_cameras
@@ -29,6 +28,7 @@ from ..runs.snapshots import (
     timelapse_rel_path_for_run,
 )
 from .const import API_SNAPSHOTS_BASE_URL
+from .dashboard.common import _loaded_entries
 
 # Cap concurrent ZIP/timelapse builds to bound executor threads and temp disk usage.
 _MAX_CONCURRENT_MEDIA_BUILDS: Final = 2
@@ -124,15 +124,7 @@ def collect_entry_allowed_snapshot_paths(entry: KrautControlConfigEntry) -> set[
 
 
 def _find_loaded_entry(hass: HomeAssistant, entry_id: str) -> KrautControlConfigEntry | None:
-    for entry in hass.config_entries.async_entries(DOMAIN):
-        if (
-            entry.entry_id == entry_id
-            and entry.state is ConfigEntryState.LOADED
-            and entry.disabled_by is None
-            and getattr(entry, "runtime_data", None) is not None
-        ):
-            return entry
-    return None
+    return next((entry for entry in _loaded_entries(hass) if entry.entry_id == entry_id), None)
 
 
 def _etag_matches(if_none_match: str | None, etag: str) -> bool:

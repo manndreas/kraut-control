@@ -259,13 +259,12 @@ async def test_settings_catalog_empty_minimal_and_progressive_disclosure(
         "irrigation",
         "curing",
         "device_wiring",
-        "camera_export",
     ):
         assert groups[unconf]["configured"] is False
         assert groups[unconf]["rows"] == []
         assert groups[unconf].get("add_hint")
 
-    for always_conf in ("sensors_placement", "climate_vpd", "auxiliary_safety"):
+    for always_conf in ("sensors_placement", "climate_vpd", "auxiliary_safety", "camera_export"):
         assert groups[always_conf]["configured"] is True
         assert groups[always_conf]["rows"]
 
@@ -721,10 +720,14 @@ async def test_settings_catalog_edge_branches_binary_hardware_and_fallbacks(
     hass: HomeAssistant,
 ) -> None:
     """Cover binary hardware, multi-tent all-off global, non-relevant limits, and helper edges."""
-    from custom_components.kraut_control.frontend.widgets.settings_hub import (
-        _fmt_num_unit,
-        _format_entity_list,
-        _read_entity_id_list,
+    from custom_components.kraut_control.frontend.widgets.settings import (
+        fmt_num_unit as _fmt_num_unit,
+    )
+    from custom_components.kraut_control.frontend.widgets.settings import (
+        format_entity_list as _format_entity_list,
+    )
+    from custom_components.kraut_control.frontend.widgets.settings import (
+        read_entity_id_list as _read_entity_id_list,
     )
 
     en_hub = t_section("en", "settings_hub")
@@ -894,16 +897,38 @@ async def test_settings_catalog_edge_branches_binary_hardware_and_fallbacks(
 
 
 def test_settings_catalog_single_source_of_truth_parity_and_validators() -> None:
-    """Entity descriptions, options schemas, and catalog specs must never drift (#26 Stage 2)."""
-    from custom_components.kraut_control.bindings import ENTITY_BINDING_DOMAINS
+    """Entity descriptions, options schemas, and catalog specs must never drift."""
+    from custom_components.kraut_control.bindings import (
+        ENTITY_BINDING_DOMAINS,
+    )
+    from custom_components.kraut_control.bindings import (
+        TUNING_BOUNDS as BINDINGS_TUNING_BOUNDS,
+    )
     from custom_components.kraut_control.number import (
         LUNG_ROOM_NUMBER_DESCRIPTIONS,
         NUMBER_DESCRIPTIONS,
+    )
+    from custom_components.kraut_control.settings_catalog import (
+        TUNING_BOUNDS,
+        get_setting_definition,
+        normalize_options_mapping,
     )
     from custom_components.kraut_control.switch import (
         LUNG_ROOM_SWITCH_DESCRIPTIONS,
         SWITCH_DESCRIPTIONS,
     )
+
+    assert BINDINGS_TUNING_BOUNDS is TUNING_BOUNDS
+    assert get_setting_definition("day_temp_offset").decimals == 1
+    assert get_setting_definition("fusion_strategy").enum_section == "fusion_strategy"
+    assert get_setting_definition("auto_export_format").enum_section == "export_format"
+
+    normalized_opts = normalize_options_mapping(
+        {CONF_MANUAL_HOLD_MINUTES: 30.0, "non_catalog_passthrough": "keep"}
+    )
+    assert normalized_opts[CONF_MANUAL_HOLD_MINUTES] == 30
+    assert type(normalized_opts[CONF_MANUAL_HOLD_MINUTES]) is int
+    assert normalized_opts["non_catalog_passthrough"] == "keep"
 
     for num_desc in (*NUMBER_DESCRIPTIONS, *LUNG_ROOM_NUMBER_DESCRIPTIONS):
         spec = get_setting_spec(num_desc.key)
@@ -1692,7 +1717,7 @@ async def test_settings_import_coupled_min_max_validation_and_reload_unset_on_de
         OPT_MIN_CIRCULATION_PCT,
         OPT_MIN_EXHAUST_PCT,
     )
-    from custom_components.kraut_control.frontend.widgets.settings_actions import (
+    from custom_components.kraut_control.frontend.widgets.settings import (
         async_update_setting_action,
     )
 
@@ -1826,7 +1851,7 @@ async def test_settings_import_coupled_min_max_validation_and_reload_unset_on_de
     reload_unset_defn = dc_replace(orig_defn, requires_reload=True)
     patched_map = {**SETTING_DEFINITIONS_BY_KEY, "nominal_ppfd_umol": reload_unset_defn}
     with patch(
-        "custom_components.kraut_control.frontend.widgets.settings_actions.SETTING_DEFINITIONS_BY_KEY",
+        "custom_components.kraut_control.frontend.widgets.settings.actions.SETTING_DEFINITIONS_BY_KEY",
         patched_map,
     ):
         res = await async_update_setting_action(
@@ -1841,7 +1866,7 @@ async def test_settings_import_coupled_min_max_validation_and_reload_unset_on_de
     assert CONF_NOMINAL_PPFD_UMOL not in entry.options
 
     # 5. _apply_options_in_place consumes reload suppression cleanly on no-op or error.
-    from custom_components.kraut_control.frontend.widgets.settings_actions import (
+    from custom_components.kraut_control.frontend.widgets.settings import (
         _apply_options_in_place,
     )
 
@@ -1853,3 +1878,110 @@ async def test_settings_import_coupled_min_max_validation_and_reload_unset_on_de
         pytest.raises(RuntimeError, match="write fail"),
     ):
         _apply_options_in_place(hass, entry, {**entry.options, CONF_FUSION_STRATEGY: "worst_case"})
+
+
+async def test_settings_hub_per_device_power_sensors_camera_export_and_substrate_pulse_defaults(
+    hass: HomeAssistant,
+) -> None:
+    """Verify per-device power sensors, camera-less auto-export visibility, and substrate pulse default."""
+    from custom_components.kraut_control.const import (
+        CONF_BINDING_CONTROL_ENTITY,
+        CONF_BINDING_NAME,
+        CONF_BINDING_POWER_SENSOR,
+        CONF_DEVICE_BINDINGS,
+        CONF_PULSE_SECONDS,
+        SUBENTRY_TYPE_DEVICE_BINDING,
+    )
+    from custom_components.kraut_control.engine import SubstrateType, get_substrate_profile
+
+    hass.states.async_set("sensor.drift_t", "24.0")
+    hass.states.async_set("sensor.drift_h", "55.0")
+    hass.states.async_set("light.drift_led", "on", {"supported_color_modes": ["brightness"]})
+    hass.states.async_set("sensor.drift_led_power", "180.0", {"friendly_name": "LED Power"})
+    hass.states.async_set("fan.drift_circ", "on")
+    hass.states.async_set("sensor.drift_circ_power", "24.0", {"friendly_name": "Circ Power"})
+    hass.states.async_set("valve.drift_coco", "closed", {"supported_features": 0})
+
+    coco_default_pulse = get_substrate_profile(SubstrateType.COCO_ROCKWOOL).pulse_seconds
+    entry = make_growbox_entry(
+        name="Drift Guard Tent",
+        temp_sensors=("sensor.drift_t",),
+        humidity_sensors=("sensor.drift_h",),
+        initial_phase="early_veg",
+        operating_mode="autopilot",
+        extra_data={
+            CONF_DEVICE_BINDINGS: [
+                {
+                    "role": "grow_light",
+                    "control": "light.drift_led",
+                    "power_sensor": "sensor.drift_led_power",
+                }
+            ]
+        },
+        options={},
+        subentries_data=[
+            {
+                "subentry_id": "sub_bind_circ",
+                "subentry_type": SUBENTRY_TYPE_DEVICE_BINDING,
+                "title": "Circ Fan Binding",
+                "unique_id": "circ_binding",
+                "data": MappingProxyType(
+                    {
+                        CONF_BINDING_NAME: "Circ Fan Binding",
+                        CONF_BINDING_CONTROL_ENTITY: "fan.drift_circ",
+                        CONF_BINDING_POWER_SENSOR: "sensor.drift_circ_power",
+                    }
+                ),
+            },
+            {
+                "subentry_id": "sub_irr_coco",
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Coco Zone",
+                "unique_id": "coco_zone",
+                "data": MappingProxyType(
+                    {
+                        CONF_ZONE_NAME: "Coco Zone",
+                        CONF_IRRIGATION_ACTUATOR: "valve.drift_coco",
+                        CONF_SUBSTRATE_TYPE: SubstrateType.COCO_ROCKWOOL.value,
+                        CONF_IRRIGATION_MODE: "interval",
+                        CONF_PULSE_SECONDS: coco_default_pulse,
+                    }
+                ),
+            },
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    cat = build_settings_catalog_response(hass, growbox="Drift Guard Tent", language="en")
+    assert cat["found"] is True
+    groups = {g["key"]: g for g in cat["growboxes"][0]["groups"]}
+
+    # 1. Per-device power sensors appear in both grow_light row and auxiliary power_sensors row.
+    light_rows = {r["key"]: r for r in groups["light_photoperiod"]["rows"]}
+    assert "LED Power" in light_rows["grow_light"]["value_display"]
+    assert "sensor.drift_led_power" in light_rows["grow_light"]["keywords"]
+
+    aux_rows = {r["key"]: r for r in groups["auxiliary_safety"]["rows"]}
+    assert "power_sensors" in aux_rows
+    assert "LED Power" in aux_rows["power_sensors"]["value_display"]
+    assert "Circ Power" in aux_rows["power_sensors"]["value_display"]
+    assert "sensor.drift_led_power" in aux_rows["power_sensors"]["keywords"]
+    assert "sensor.drift_circ_power" in aux_rows["power_sensors"]["keywords"]
+
+    # 2. Camera & Export group remains configured and inline-editable even without cameras/auto-export.
+    cam_group = groups["camera_export"]
+    assert cam_group["configured"] is True
+    assert [r["key"] for r in cam_group["rows"]] == [
+        "auto_export_on_finish",
+        "auto_export_format",
+    ]
+    assert cam_group["rows"][0]["option_control"] is not None
+    assert cam_group["rows"][1]["option_control"] is not None
+
+    # 3. Coco zone using substrate-specific pulse default is NOT flagged as modified.
+    irr_rows = {r["key"]: r for r in groups["irrigation"]["rows"]}
+    wd_row = irr_rows["irrigation_zone_watchdogs"]
+    assert wd_row["is_modified"] is False
+    assert f"{int(coco_default_pulse)} s" in str(wd_row.get("default_display"))

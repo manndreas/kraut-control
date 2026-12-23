@@ -1,4 +1,4 @@
-"""Admin-only Settings Hub write, export, and import handlers (#26 Stage 2 & Stage 3)."""
+"""Admin-only Settings Hub write, export, and import handlers."""
 
 from __future__ import annotations
 
@@ -8,14 +8,14 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
-from ...cameras import resolve_configured_cameras
-from ...coercion import safe_float
-from ...const import CONF_PPFD_SENSOR
-from ...engine import LightIntensityMode
-from ...i18n import format_number, normalize_language, t_section
-from ...identifiers import entry_display_name
-from ...models import KrautControlConfigEntry
-from ...settings_catalog import (
+from ....cameras import resolve_configured_cameras
+from ....coercion import safe_float
+from ....const import CONF_PPFD_SENSOR
+from ....engine import LightIntensityMode
+from ....i18n import format_number, normalize_language, t_section
+from ....identifiers import entry_display_name
+from ....models import KrautControlConfigEntry
+from ....settings_catalog import (
     EXPORTABLE_SETTING_KEYS,
     SETTING_DEFINITIONS_BY_KEY,
     SETTINGS_EXPORT_SCHEMA_VERSION,
@@ -27,35 +27,15 @@ from ...settings_catalog import (
     normalize_time_str,
     validate_setting_value,
 )
-from ..panel import async_sync_sidebar_dashboard
-from ..schemas import (
+from ...panel import async_sync_sidebar_dashboard
+from ...schemas import (
     SettingsExportPayload,
     SettingsImportDiffItem,
     SettingsImportResultPayload,
     SettingsUpdateResultPayload,
 )
-from ..subscriptions import async_notify_frontend_update
-from .common import _loaded_entries, _resolve_entry_for_widget
-
-_ENUM_SECTION_BY_KEY: dict[str, str] = {
-    "fusion_strategy": "fusion_strategy",
-    "light_intensity_mode": "light_intensity_mode",
-    "camera_view": "camera_view",
-    "auto_export_format": "export_format",
-}
-
-_DECIMALS_BY_KEY: dict[str, int] = {
-    "lux_to_ppfd_factor": 4,
-    "vpd_offset": 2,
-    "electricity_price_per_kwh": 2,
-    "day_temp_offset": 1,
-    "night_temp_offset": 1,
-    "day_leaf_temp_offset": 1,
-    "night_leaf_temp_offset": 1,
-    "lung_room_min_temp": 1,
-    "lung_room_max_temp": 1,
-}
-
+from ...subscriptions import async_notify_frontend_update
+from ..common import _loaded_entries, _resolve_entry_for_widget
 
 _COUPLED_MIN_MAX_PAIRS: tuple[tuple[str, str], ...] = (
     ("min_exhaust_speed", "max_exhaust_speed"),
@@ -127,11 +107,12 @@ def format_scalar_value_display(
         if key == "camera_snapshots_per_day":
             count = int(value)
             return vals["snapshots_per_day"].format(count=count) if count > 0 else vals["off"]
-        enum_map: Mapping[str, str] = hub["enums"][_ENUM_SECTION_BY_KEY[key]]
+        enum_section = defn.enum_section or key
+        enum_map: Mapping[str, str] = hub["enums"][enum_section]
         return enum_map.get(str(value), str(value))
+    decimals = defn.decimals or 0
     if key == "electricity_price_per_kwh":
-        return f"{format_number(float(value), lang, decimals=2)} {currency}/kWh"
-    decimals = _DECIMALS_BY_KEY.get(key, 0)
+        return f"{format_number(float(value), lang, decimals=decimals)} {currency}/kWh"
     num_str = format_number(float(value), lang, decimals=decimals)
     if not defn.unit:
         return num_str
@@ -298,7 +279,7 @@ def build_export_settings_response(
     entry_id: str | None = None,
     growbox: str | None = None,
 ) -> SettingsExportPayload:
-    """Export pure scalar growbox settings (excluding all entity IDs and PII) (#26 Stage 3)."""
+    """Export pure scalar growbox settings (excluding all entity IDs and PII)."""
     entry = resolve_target_entry(hass, entry_id=entry_id, growbox=growbox)
     if entry is None:
         raise SettingValidationError("growbox_not_found", "Growbox not found.")
@@ -441,7 +422,7 @@ async def async_import_settings_action(
     growbox: str | None = None,
     language: str | None = None,
 ) -> SettingsImportResultPayload:
-    """Validate, preview, or atomically apply imported scalar growbox settings (#26 Stage 3)."""
+    """Validate, preview, or atomically apply imported scalar growbox settings."""
     entry = resolve_target_entry(hass, entry_id=entry_id, growbox=growbox)
     if entry is None:
         raise SettingValidationError("growbox_not_found", "Growbox not found.")

@@ -1,4 +1,4 @@
-"""Unit tests for the shared coordinator read models (TD-08)."""
+"""Unit tests for the shared coordinator read models."""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ def test_stability_ok_and_climate_sensor_override() -> None:
 
 
 def test_stability_sensor_uses_read_model_and_hides_stale_ema() -> None:
-    """TD-08: sensor.*_stability_score matches cards and returns None when sensors fail."""
+    """sensor.*_stability_score matches cards and returns None when sensors fail."""
     from custom_components.kraut_control.sensor import GROWBOX_SENSOR_DESCRIPTIONS
 
     desc = next(d for d in GROWBOX_SENSOR_DESCRIPTIONS if d.key == "stability_score")
@@ -87,7 +87,7 @@ def test_stability_sensor_uses_read_model_and_hides_stale_ema() -> None:
 
 
 def test_projected_run_cost_sensor_cache_keys_on_values_not_object_id() -> None:
-    """TD-35: Mutating inputs on the same coordinator.data object invalidates forecast cache."""
+    """Mutating inputs on the same coordinator.data object invalidates forecast cache."""
     from dataclasses import replace
     from datetime import UTC, datetime, timedelta
 
@@ -125,7 +125,7 @@ def test_projected_run_cost_sensor_cache_keys_on_values_not_object_id() -> None:
 
 
 def test_entry_display_name_handles_empty_whitespace_and_none() -> None:
-    """TD-09: Empty, whitespace, or None CONF_NAME falls back to title then DEFAULT_NAME."""
+    """Empty, whitespace, or None CONF_NAME falls back to title then DEFAULT_NAME."""
     from homeassistant.const import CONF_NAME
 
     from custom_components.kraut_control.const import DEFAULT_NAME
@@ -138,7 +138,7 @@ def test_entry_display_name_handles_empty_whitespace_and_none() -> None:
 
 
 def test_compute_clamped_lung_room_update_respects_tuning_bounds() -> None:
-    """TD-11: Lung room clamping matches TUNING_BOUNDS instead of wider hardcoded limits."""
+    """Lung room clamping matches TUNING_BOUNDS instead of wider hardcoded limits."""
     from custom_components.kraut_control.bindings import TUNING_BOUNDS
     from custom_components.kraut_control.const import CONF_MAX_ROOM_TEMP_C, CONF_MIN_ROOM_TEMP_C
     from custom_components.kraut_control.coordinator.config import compute_clamped_lung_room_update
@@ -163,7 +163,7 @@ def test_compute_clamped_lung_room_update_respects_tuning_bounds() -> None:
 
 
 async def test_write_shared_room_settings_suppression_safety(hass: Any) -> None:
-    """TD-13: No-op, exception rollback, and non-LOADED sibling never leak suppression tokens."""
+    """No-op, exception rollback, and non-LOADED sibling never leak suppression tokens."""
     from unittest.mock import MagicMock
 
     from homeassistant.config_entries import ConfigEntryState
@@ -266,7 +266,7 @@ async def test_write_shared_room_settings_suppression_safety(hass: Any) -> None:
 
 
 async def test_entry_runs_unloaded_fixes(hass: Any) -> None:
-    """TD-15: Ignore stale runtime_data unless LOADED, sanitize genetics, keep entry defaults."""
+    """Ignore stale runtime_data unless LOADED, sanitize genetics, keep entry defaults."""
     from unittest.mock import AsyncMock
 
     from homeassistant.config_entries import ConfigEntryState
@@ -330,7 +330,7 @@ async def test_entry_runs_unloaded_fixes(hass: Any) -> None:
 
 
 def test_coercion_and_entity_state_helpers(hass: Any) -> None:
-    """TD-09 & TD-14: Direct unit coverage for coercion.py and entity_state.py edge cases."""
+    """Direct unit coverage for coercion.py and entity_state.py edge cases."""
     import math
     from datetime import UTC, datetime, timedelta
 
@@ -383,7 +383,7 @@ def test_coercion_and_entity_state_helpers(hass: Any) -> None:
 
 
 def test_capabilities_preset_mode_and_cold_boot_registry_parity(hass: Any) -> None:
-    """TD-10: PRESET_MODE fans and cold-boot registry features agree across capabilities & adapters."""
+    """PRESET_MODE fans and cold-boot registry features agree across capabilities & adapters."""
     from homeassistant.components.fan import FanEntityFeature
     from homeassistant.helpers import entity_registry as er
 
@@ -431,7 +431,7 @@ def test_capabilities_preset_mode_and_cold_boot_registry_parity(hass: Any) -> No
 
 
 def test_adopt_transient_snapshot_guards_primary_entity_id(hass: Any) -> None:
-    """TD-18: adopt_transient_snapshot only transfers snapshots for the same primary entity."""
+    """adopt_transient_snapshot only transfers snapshots for the same primary entity."""
     from custom_components.kraut_control.adapters.room_ventilation import (
         RoomVentilationAdapter,
         RoomVentilationSnapshot,
@@ -470,7 +470,7 @@ def test_adopt_transient_snapshot_guards_primary_entity_id(hass: Any) -> None:
 
 
 def test_run_repository_selectors_and_search_order() -> None:
-    """TD-06: RunRepository is the single resolver for active/post-harvest/archived selectors."""
+    """RunRepository is the single resolver for active/post-harvest/archived selectors."""
     from datetime import UTC, datetime
 
     from custom_components.kraut_control.persistence import LastRunSummary, StoredGrowboxState
@@ -534,7 +534,7 @@ def test_run_repository_selectors_and_search_order() -> None:
 
 
 def test_evaluate_growbox_alerts_carbon_filter_and_tuning_bounds() -> None:
-    """TD-08 & TD-11: evaluate_growbox_alerts, carbon filter wear, and TUNING_BOUNDS parity."""
+    """evaluate_growbox_alerts, carbon filter wear, and TUNING_BOUNDS parity."""
     from custom_components.kraut_control.bindings import TUNING_BOUNDS
     from custom_components.kraut_control.const import (
         CARBON_FILTER_WEAR_RECOMMENDED_HOURS,
@@ -559,7 +559,7 @@ def test_evaluate_growbox_alerts_carbon_filter_and_tuning_bounds() -> None:
         curing_container_subentries=[],
     )
     # None data yields empty alert snapshot safely
-    empty_snap = evaluate_growbox_alerts(coord_stub, None)
+    empty_snap = evaluate_growbox_alerts(coord_stub, None)  # type: ignore[arg-type]
     assert empty_snap.light_leak_codes == frozenset()
     assert empty_snap.lamp_on_in_guarded_dark is False
     assert empty_snap.carbon_filter_replace is None
@@ -567,7 +567,8 @@ def test_evaluate_growbox_alerts_carbon_filter_and_tuning_bounds() -> None:
     # Carbon filter wear classification (ok / warning / replace / disabled)
     assert (
         compute_carbon_filter_wear(
-            SimpleNamespace(data={}), PersistentCounters(carbon_filter_wear_hours=1000.0)
+            SimpleNamespace(data={}),  # type: ignore[arg-type]
+            PersistentCounters(carbon_filter_wear_hours=1000.0),
         )
         is None
     )
@@ -586,9 +587,355 @@ def test_evaluate_growbox_alerts_carbon_filter_and_tuning_bounds() -> None:
     )
     assert w_rep is not None and w_rep.status == "replace"
 
-    # TD-11 parity: every NUMBER_DESCRIPTIONS entry present in TUNING_BOUNDS uses identical bounds
+    # Parity: every NUMBER_DESCRIPTIONS entry present in TUNING_BOUNDS uses identical bounds
     for desc in NUMBER_DESCRIPTIONS:
         if desc.option_key in TUNING_BOUNDS:
             bound = TUNING_BOUNDS[desc.option_key]
             assert desc.native_min_value == bound.minimum
             assert desc.native_max_value == bound.maximum
+
+
+def test_lung_room_key_emoji_and_punctuation_fallback_avoids_collisions() -> None:
+    """Emoji and punctuation-only Lung Room names fall back to immutable subentry IDs."""
+    from types import MappingProxyType
+
+    from homeassistant.config_entries import ConfigSubentry
+
+    from custom_components.kraut_control.const import CONF_ROOM_NAME, SUBENTRY_TYPE_LUNG_ROOM
+    from custom_components.kraut_control.lung_room_siblings import lung_room_key
+
+    def _sub(sub_id: str, room_name: str, title: str = "") -> ConfigSubentry:
+        return ConfigSubentry(
+            data=MappingProxyType({CONF_ROOM_NAME: room_name}),
+            subentry_id=sub_id,
+            subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+            title=title,
+            unique_id=f"lung_room:{sub_id}",
+        )
+
+    emoji_key = lung_room_key(_sub("sub_emoji", "🌿🌿"))
+    punct_key = lung_room_key(_sub("sub_punct", "!!!"))
+    blank_key = lung_room_key(_sub("sub_blank", "   "))
+    assert emoji_key == "sub_emoji"
+    assert punct_key == "sub_punct"
+    assert blank_key == "sub_blank"
+    assert len({emoji_key, punct_key, blank_key}) == 3
+    assert lung_room_key(_sub("sub_norm", "  Basement #1  ")) == "basement_1"
+    assert lung_room_key(_sub("sub_unknown", "Unknown")) == "unknown"
+
+
+async def test_update_entry_in_place_non_loaded_suppression_safety(hass: Any) -> None:
+    """In-place entry/subentry updates only suppress reloads on LOADED entries with listeners."""
+    from unittest.mock import MagicMock
+
+    from homeassistant.config_entries import ConfigEntryState
+
+    from custom_components.kraut_control.const import CONF_GENETICS_TYPE
+    from custom_components.kraut_control.coordinator.config import update_entry_in_place
+
+    from ._helpers import make_growbox_entry
+
+    entry = make_growbox_entry(name="Suppression Box", genetics_type="photoperiod")
+    entry.add_to_hass(hass)
+    entry.add_update_listener(MagicMock())
+
+    tokens = 0
+
+    def _sup() -> None:
+        nonlocal tokens
+        tokens += 1
+
+    def _consume() -> bool:
+        nonlocal tokens
+        if tokens > 0:
+            tokens -= 1
+            return True
+        return False
+
+    stub_coord = SimpleNamespace(suppress_next_reload=_sup, consume_reload_suppression=_consume)
+
+    # 1) Non-LOADED entry with update_listeners must NOT arm reload suppression
+    assert entry.state is not ConfigEntryState.LOADED
+    changed = update_entry_in_place(
+        hass,
+        entry,
+        data={**entry.data, CONF_GENETICS_TYPE: "autoflower"},
+        coordinator=stub_coord,
+    )
+    assert changed is True
+    assert tokens == 0
+
+    # 2) LOADED entry: no-op rolls back suppression token cleanly
+    entry.mock_state(hass, ConfigEntryState.LOADED)
+    unchanged = update_entry_in_place(
+        hass,
+        entry,
+        data=dict(entry.data),
+        coordinator=stub_coord,
+    )
+    assert unchanged is False
+    assert tokens == 0
+
+    # 3) LOADED entry: exception rolls back suppression token cleanly
+    orig_update = hass.config_entries.async_update_entry
+    hass.config_entries.async_update_entry = MagicMock(side_effect=RuntimeError("write failed"))
+    try:
+        with pytest.raises(RuntimeError, match="write failed"):
+            update_entry_in_place(
+                hass,
+                entry,
+                options={"electricity_price_per_kwh": 0.4},
+                coordinator=stub_coord,
+            )
+        assert tokens == 0
+    finally:
+        hass.config_entries.async_update_entry = orig_update
+
+    # 4) LOADED entry: real mutation arms suppression (consumed by mock update listener flow)
+    assert (
+        update_entry_in_place(
+            hass,
+            entry,
+            options={**entry.options, "electricity_price_per_kwh": 0.42},
+            coordinator=stub_coord,
+        )
+        is True
+    )
+    assert tokens == 1
+
+
+async def test_read_models_per_tick_memoization_and_invalidation(hass: Any) -> None:
+    """Shared read models hit per-tick cache and invalidate on state, journal, or history edits."""
+    from dataclasses import replace
+    from datetime import UTC, datetime, timedelta
+    from unittest.mock import patch
+
+    from custom_components.kraut_control.coordinator import read_models
+    from custom_components.kraut_control.coordinator.read_models import (
+        compute_run_energy_projection,
+        evaluate_coordinator_harvest_readiness,
+        evaluate_growbox_alerts,
+    )
+    from custom_components.kraut_control.engine import (
+        GeneticsType,
+        GrowthPhase,
+        evaluate_harvest_readiness,
+        project_run_electricity_cost,
+    )
+    from custom_components.kraut_control.persistence import (
+        LastRunSummary,
+        PhaseRecord,
+        RunJournalEntry,
+        RunMetadata,
+        TrichomeReading,
+    )
+
+    from ._helpers import make_growbox_entry
+
+    hass.states.async_set("sensor.rm_temp", "24.0")
+    hass.states.async_set("sensor.rm_rh", "52.0")
+    hass.states.async_set("light.rm_lamp", "on")
+
+    entry = make_growbox_entry(
+        name="Memo Tent",
+        unique_id="memo_tent_1",
+        temp_sensors=("sensor.rm_temp",),
+        humidity_sensors=("sensor.rm_rh",),
+        grow_light="light.rm_lamp",
+        initial_phase=GrowthPhase.LATE_FLOWER.value,
+        phase_day=45,
+        operating_mode="autopilot",
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    now = coord.data.snapshot.now_utc
+    local_dt = coord.data.snapshot.local_dt or now
+
+    # 1) Alerts memoization: same tick hits cache; new GrowboxCoordinatorData invalidates
+    with patch.object(
+        read_models, "assess_growbox_mold", wraps=read_models.assess_growbox_mold
+    ) as spy_mold:
+        a1 = evaluate_growbox_alerts(coord, coord.data)
+        a2 = evaluate_growbox_alerts(coord, coord.data)
+        assert a1 is a2
+        assert spy_mold.call_count == 1
+        next_data = replace(coord.data, sensor_degraded=not coord.data.sensor_degraded)
+        a3 = evaluate_growbox_alerts(coord, next_data)
+        assert a3 is not a1
+        assert spy_mold.call_count == 2
+
+    # 2) Harvest readiness memoization: setup tick already warmed the cache; same tick hits
+    #    cache with 0 recomputations, while now_utc / journal / harvest_ready_marked invalidate.
+    with patch(
+        "custom_components.kraut_control.coordinator.read_models.evaluate_harvest_readiness",
+        wraps=evaluate_harvest_readiness,
+    ) as spy_harvest:
+        h1 = evaluate_coordinator_harvest_readiness(coord, now_utc=now, local_dt=local_dt)
+        h2 = evaluate_coordinator_harvest_readiness(coord, now_utc=now, local_dt=local_dt)
+        assert h1 is h2
+        assert spy_harvest.call_count == 0
+
+        # Changing now_utc invalidates and caches the new timestamp
+        t_later = now + timedelta(minutes=5)
+        local_later = local_dt + timedelta(minutes=5)
+        h3 = evaluate_coordinator_harvest_readiness(coord, now_utc=t_later, local_dt=local_later)
+        h3_cached = evaluate_coordinator_harvest_readiness(
+            coord, now_utc=t_later, local_dt=local_later
+        )
+        assert h3 is not h1
+        assert h3_cached is h3
+        assert spy_harvest.call_count == 1
+
+        # Adding a trichome journal entry invalidates even for the same timestamp
+        coord.stored_state.current_run_journal.append(
+            RunJournalEntry(
+                entry_id="j1",
+                timestamp_utc=now,
+                category="note",
+                text="Trichome check",
+                phase=GrowthPhase.LATE_FLOWER.value,
+                run_day=45,
+                phase_day=45,
+                trichome_reading=TrichomeReading(clear_pct=10, cloudy_pct=75, amber_pct=15),
+            )
+        )
+        h4 = evaluate_coordinator_harvest_readiness(coord, now_utc=t_later, local_dt=local_later)
+        assert h4 is not h3
+        assert spy_harvest.call_count == 2
+
+        # Toggling harvest_ready_marked invalidates
+        coord.stored_state.harvest_ready_marked = True
+        h5 = evaluate_coordinator_harvest_readiness(coord, now_utc=t_later, local_dt=local_later)
+        assert h5 is not h4
+        assert spy_harvest.call_count == 3
+
+    # 3) Energy projection & prior_phase_rates memoization
+    start = now - timedelta(hours=72)
+    counters = PersistentCounters(
+        run_started_at=start,
+        phase_started_at=start,
+        energy=EnergyCounters(energy_kwh_current_run=18.0),
+    )
+    archived = [
+        LastRunSummary(
+            finished_at=datetime(2026, 2, 1, tzinfo=UTC),
+            total_days=80,
+            flower_days=45,
+            total_energy_kwh=200.0,
+            run_id="run-001",
+            run_number=1,
+            metadata=RunMetadata(genetics_type="photoperiod"),
+            phase_history=(
+                PhaseRecord(
+                    phase="late_flower",
+                    started_at=datetime(2026, 1, 1, tzinfo=UTC),
+                    ended_at=datetime(2026, 1, 21, tzinfo=UTC),
+                    duration_days=20,
+                    energy_kwh=80.0,
+                ),
+            ),
+        )
+    ]
+    with (
+        patch(
+            "custom_components.kraut_control.coordinator.read_models.project_run_electricity_cost",
+            wraps=project_run_electricity_cost,
+        ) as spy_proj,
+        patch.object(
+            read_models,
+            "collect_prior_phase_rates",
+            wraps=read_models.collect_prior_phase_rates,
+        ) as spy_prior,
+    ):
+        e1 = compute_run_energy_projection(
+            counters=counters,
+            now_utc=now,
+            active_phase=GrowthPhase.LATE_FLOWER,
+            genetics=GeneticsType.PHOTOPERIOD,
+            price_per_kwh=0.30,
+            run_history=archived,
+            cache=coord.read_model_cache,
+        )
+        e2 = compute_run_energy_projection(
+            counters=counters,
+            now_utc=now,
+            active_phase=GrowthPhase.LATE_FLOWER,
+            genetics=GeneticsType.PHOTOPERIOD,
+            price_per_kwh=0.30,
+            run_history=archived,
+            cache=coord.read_model_cache,
+        )
+        assert e1 is e2
+        assert spy_proj.call_count == 1
+        assert spy_prior.call_count == 1
+
+        # Next tick energy change recomputes forecast while reusing cached prior_phase_rates
+        counters_next = replace(counters, energy=EnergyCounters(energy_kwh_current_run=20.0))
+        e3 = compute_run_energy_projection(
+            counters=counters_next,
+            now_utc=now + timedelta(seconds=30),
+            active_phase=GrowthPhase.LATE_FLOWER,
+            genetics=GeneticsType.PHOTOPERIOD,
+            price_per_kwh=0.30,
+            run_history=archived,
+            cache=coord.read_model_cache,
+        )
+        assert e3 is not e1
+        assert spy_proj.call_count == 2
+        assert spy_prior.call_count == 1
+
+        # Appending an archived run invalidates prior_phase_rates cache too
+        archived_updated = [
+            *archived,
+            replace(
+                archived[0], run_id="run-002", run_number=2, drying_days=7, drying_energy_kwh=14.0
+            ),
+        ]
+        e4 = compute_run_energy_projection(
+            counters=counters_next,
+            now_utc=now + timedelta(seconds=30),
+            active_phase=GrowthPhase.LATE_FLOWER,
+            genetics=GeneticsType.PHOTOPERIOD,
+            price_per_kwh=0.30,
+            run_history=archived_updated,
+            cache=coord.read_model_cache,
+        )
+        assert e4 is not e3
+        assert spy_proj.call_count == 3
+        assert spy_prior.call_count == 2
+
+
+def test_evaluate_phase_plan_status_shared_read_model() -> None:
+    """evaluate_phase_plan_status computes due state, overdue days, and resolved plan once."""
+    from datetime import UTC, datetime, timedelta
+
+    from custom_components.kraut_control.const import CONF_GENETICS_TYPE
+    from custom_components.kraut_control.coordinator.read_models import evaluate_phase_plan_status
+    from custom_components.kraut_control.engine import GeneticsType, GrowthPhase
+
+    now = datetime(2026, 6, 20, 12, 0, tzinfo=UTC)
+    phase_start = now - timedelta(days=20)
+    coord_stub = SimpleNamespace(
+        entry=SimpleNamespace(data={CONF_GENETICS_TYPE: GeneticsType.PHOTOPERIOD.value}),
+        stored_state=SimpleNamespace(
+            active_phase=GrowthPhase.EARLY_VEG,
+            current_run_metadata=SimpleNamespace(genetics_type=None),
+            current_run_phase_plan={"early_veg": 14},
+        ),
+        data=SimpleNamespace(
+            snapshot=SimpleNamespace(now_utc=now),
+            result=SimpleNamespace(
+                counters=PersistentCounters(phase_started_at=phase_start),
+            ),
+        ),
+    )
+
+    status = evaluate_phase_plan_status(coord_stub)  # type: ignore[arg-type]
+    assert status.due is True
+    assert status.phase_day == 21
+    assert status.planned_days == 14
+    assert status.overdue_days == 7
+    assert status.phase_plan_days["early_veg"] == 14

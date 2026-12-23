@@ -1,0 +1,111 @@
+"""Shared primitive type aliases for KrautControl WebSocket API schemas."""
+
+from typing import Literal
+
+type NumberBand = tuple[float, float]
+type FieldGuideTabKey = Literal[
+    "diagnostics",
+    "ai_check",
+    "calculators",
+    "targets",
+    "setup",
+    "chapters",
+]
+type LightCycleMode = Literal["normal", "continuous_dark", "continuous_light"]
+type ActuatorControlState = Literal[
+    "active",
+    "excluded",
+    "manual_hold",
+    "advisor",
+    "standby",
+    "unavailable",
+    "mode_conflict",
+]
+type ActuatorScope = Literal["tent", "irrigation", "lung_room"]
+type ActuatorLimitKind = Literal[
+    "user_max",
+    "user_min",
+    "quiet_hours",
+    "drying_cap",
+    "lung_room_cap",
+    "light_max",
+    "light_min_dim",
+]
+type ActuatorCapacityState = Literal["ok", "at_capacity", "user_limited", "idle_overshoot"]
+type SensorPlacementKind = Literal[
+    "canopy",
+    "upper",
+    "lower",
+    "controller_probe",
+    "monitor_only",
+]
+type ClimateProbeMetric = Literal["temp", "rh"]
+type JournalTimelineKind = Literal["phase", "journal", "snapshot"]
+type JournalRunStatus = Literal["active", "completed"]
+type TransitionAction = Literal["on", "off"]
+type IrrigationSeverity = Literal["ok", "active", "info", "warning", "error"]
+type IrrigationMetricStatus = Literal["ok", "low", "high", "unavailable"]
+type IrrigationPulseCapReason = Literal["budget", "watchdog"]
+type CuringEquilibriumState = Literal[
+    "ready",
+    "holding",
+    "paused_intervention",
+    "reset_high_rh",
+    "waiting_rh",
+    "unavailable",
+]
+type CuringJarRhStatus = Literal[
+    "burp_needed",
+    "elevated",
+    "in_band",
+    "dry",
+    "too_dry",
+    "unavailable",
+]
+type CuringMetricCheckStatus = Literal["ok", "low", "high", "unavailable"]
+type RunStabilityLevel = Literal["good", "warn", "poor", "unknown"]
+type RunLimitingFactor = Literal[
+    "optimal",
+    "temperature",
+    "vpd",
+    "humidity",
+    "mold_risk",
+    "humidity_ceiling",
+    "sensor_unavailable",
+]
+type RunCarbonFilterStatus = Literal["ok", "warning", "replace"]
+type RunForecastMethod = Literal["light_index", "phase_history", "dim_curve", "actual_final"]
+type LightsOnShiftDirection = Literal["later", "earlier"]
+type RunPhasePlanStatus = Literal["completed", "active", "upcoming"]
+type HarvestReferenceBasis = Literal["flower_day", "total_day"]
+type HarvestWindowStatus = Literal["early", "in_window", "past_window"]
+type TrichomeStage = Literal["none", "immature", "approaching", "peak_window", "late_amber"]
+type HarvestSlotPreference = Literal["any_time", "end_of_dark_period"]
+type DryingReadinessStatus = Literal[
+    "ready",
+    "warm",
+    "humid",
+    "dry",
+    "cold",
+    "no_lung_room",
+    "unavailable",
+]
+type OverviewMetricStatus = Literal[
+    "in_range", "below", "above", "above_ceiling", "unavailable", "neutral"
+]
+type OverviewAlertSeverity = Literal["error", "warning", "info"]
+type OverviewAlertKind = Literal[
+    "dark_period_light_leak",
+    "device_fault",
+    "condensation_risk",
+    "lung_room_mold_risk",
+    "irrigation_lockout",
+    "leak_sensor_unavailable",
+    "reservoir_nutrient_drift",
+    "sensor_degraded",
+    "curing_burp_needed",
+    "carbon_filter_replace",
+]
+type OverviewTimerKind = Literal["maintenance_pause", "manual_hold", "inspection_light"]
+type CameraCaptureBlockReason = Literal["dark_period_flowering", "dark_period"]
+type CameraViewMode = Literal["auto", "live"]

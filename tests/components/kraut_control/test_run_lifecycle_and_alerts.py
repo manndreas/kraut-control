@@ -1691,7 +1691,7 @@ async def test_r8_post_harvest_merge_yield_efficiency_and_export_hardening(
 
     # R8-09: Timelapse failure during export_run_data is logged and non-fatal
     with patch(
-        "custom_components.kraut_control.runs.export.async_generate_run_timelapse",
+        "custom_components.kraut_control.runs.export.builder.async_generate_run_timelapse",
         new=AsyncMock(side_effect=RuntimeError("pil boom")),
     ):
         tl_payload = await async_build_growbox_export(
@@ -2165,7 +2165,7 @@ async def test_disjoint_drying_accounting_finish_timer_cleanup_and_lts_drying_en
         return True, {}
 
     with patch(
-        "custom_components.kraut_control.runs.export._async_query_period_statistics",
+        "custom_components.kraut_control.runs.export.builder._async_query_period_statistics",
         side_effect=_fake_stats,
     ):
         await async_build_growbox_export(

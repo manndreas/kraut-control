@@ -11,6 +11,11 @@ from .composite import (
     RoomVentilationSnapshot,
     SwitchedPowerAdapter,
 )
+from .discovery import (
+    discover_device_power_sensor,
+    discover_uis_mode_select,
+    resolve_tent_bindings,
+)
 from .entities import (
     CoverActuatorAdapter,
     FanActuatorAdapter,
@@ -27,9 +32,6 @@ from .factory import (
     build_room_adapters,
     build_tent_adapters,
     create_entity_adapter,
-    discover_device_power_sensor,
-    discover_uis_mode_select,
-    resolve_tent_bindings,
 )
 from .override import ManualOverrideTracker, StartupGraceTracker
 

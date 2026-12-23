@@ -1,4 +1,4 @@
-"""Derived, typed read models shared by sensors and dashboard widgets (TD-08).
+"""Derived, typed read models shared by sensors and dashboard widgets.
 
 Widgets must not re-derive domain rules; they ask these functions.
 """
@@ -12,7 +12,7 @@ from statistics import median
 from typing import TYPE_CHECKING, Any, Literal
 
 from ..bindings import has_role_binding
-from ..coercion import days_since, safe_float
+from ..coercion import days_since, safe_enum, safe_float
 from ..const import (
     CARBON_FILTER_WEAR_RECOMMENDED_HOURS,
     CONF_BURP_ALERT_RH_PCT,
@@ -26,6 +26,7 @@ from ..const import (
 )
 from ..engine import (
     LIGHT_LEAK_EVENT_CODES,
+    PLAN_PHASES,
     ActuatorRole,
     GeneticsType,
     GrowthPhase,
@@ -37,16 +38,43 @@ from ..engine import (
     compute_psychrometrics,
     estimate_remaining_run_days,
     evaluate_harvest_readiness,
+    is_phase_plan_due,
     project_run_electricity_cost,
+    resolve_phase_plan_days,
 )
 from ..identifiers import strip_actuator_role_prefix
 
 if TYPE_CHECKING:
-    from . import GrowboxCoordinatorData
+    from homeassistant.config_entries import ConfigEntry
+
+    from ..engine import (
+        ControllerConfig,
+        EffectivePhaseTargets,
+        ZoneEnvironment,
+    )
+    from ..engine.models import PsychrometricMetrics
+    from ..persistence import LastRunSummary, PhaseRecord
+    from . import GrowboxCoordinatorData, KrautControlCoordinator
+    from .irrigation import IrrigationZoneRuntime
 
 STABILITY_GOOD_MIN = 85.0
 STABILITY_WARN_MIN = 70.0
 LIMITING_SENSOR_UNAVAILABLE = "sensor_unavailable"
+
+
+@dataclass(slots=True)
+class ReadModelCache:
+    """Single-slot per-coordinator cache preventing redundant read-model work within one tick."""
+
+    alerts_data: GrowboxCoordinatorData | None = None
+    alerts_key: tuple[object, ...] | None = None
+    alerts_value: GrowboxAlertSnapshot | None = None
+    harvest_key: tuple[object, ...] | None = None
+    harvest_value: HarvestReadinessEvaluation | None = None
+    prior_rates_key: tuple[object, ...] | None = None
+    prior_rates_value: dict[str, float] | None = None
+    energy_key: tuple[object, ...] | None = None
+    energy_value: RunEnergyProjection | None = None
 
 
 def classify_stability_level(score: float) -> Literal["good", "warn", "poor"]:
@@ -204,7 +232,10 @@ class OverrideSummary:
     excluded_entity_ids: tuple[str, ...]
 
 
-def collect_override_summary(data: Any, now_utc: datetime) -> OverrideSummary:
+def collect_override_summary(
+    data: GrowboxCoordinatorData,
+    now_utc: datetime,
+) -> OverrideSummary:
     """Collect active manual holds and excluded actuators, deduplicated by entity id."""
     latest_hold: datetime | None = None
     held_ids: list[str] = []
@@ -253,43 +284,32 @@ class RunEnergyProjection:
         return 0.0 if self.warmup_complete else round(max(0.0, 24.0 - self.elapsed_hours), 1)
 
 
-def entry_genetics(raw: Any) -> GeneticsType:
+def entry_genetics(raw: object) -> GeneticsType:
     """Normalize a stored genetics value to :class:`GeneticsType`."""
-    return (
-        GeneticsType.AUTOFLOWER
-        if raw == GeneticsType.AUTOFLOWER.value
-        else GeneticsType.PHOTOPERIOD
-    )
+    return safe_enum(GeneticsType, raw, GeneticsType.PHOTOPERIOD)
 
 
 def collect_completed_phase_rates(
-    phase_history: Sequence[Any] | None,
+    phase_history: Sequence[PhaseRecord] | None,
 ) -> dict[str, float]:
     """Derive observed daily kWh/day per closed phase from current-run ``phase_history``."""
     if not phase_history:
         return {}
     totals: dict[str, tuple[float, int]] = {}
     for rec in phase_history:
-        if getattr(rec, "ended_at", None) is None:
+        if rec.ended_at is None:
             continue
-        kwh = getattr(rec, "energy_kwh", None)
-        days = getattr(rec, "duration_days", None)
-        phase = getattr(rec, "phase", None)
-        if (
-            isinstance(phase, str)
-            and phase
-            and isinstance(kwh, (int, float))
-            and kwh > 0.0
-            and isinstance(days, int)
-            and days >= 1
-        ):
+        kwh = rec.energy_kwh
+        days = rec.duration_days
+        phase = rec.phase
+        if phase and kwh is not None and kwh > 0.0 and days is not None and days >= 1:
             prev_kwh, prev_days = totals.get(phase, (0.0, 0))
             totals[phase] = (prev_kwh + float(kwh), prev_days + days)
     return {p: round(kwh / days, 4) for p, (kwh, days) in totals.items() if days > 0}
 
 
 def collect_prior_phase_rates(
-    run_history: Sequence[Any] | None,
+    run_history: Sequence[LastRunSummary] | None,
     *,
     genetics: GeneticsType,
 ) -> dict[str, float]:
@@ -299,36 +319,26 @@ def collect_prior_phase_rates(
     same_gen_samples: dict[str, list[float]] = {}
     all_samples: dict[str, list[float]] = {}
     for summary in run_history:
-        meta = getattr(summary, "metadata", None)
-        gen_match = (getattr(meta, "genetics_type", None) if meta is not None else None) == (
-            genetics.value
-        )
+        gen_match = summary.metadata.genetics_type == genetics.value
         has_drying_phase_record = False
-        for rec in getattr(summary, "phase_history", ()) or ():
-            kwh = getattr(rec, "energy_kwh", None)
-            days = getattr(rec, "duration_days", None)
-            phase = getattr(rec, "phase", None)
-            if (
-                isinstance(phase, str)
-                and phase
-                and isinstance(kwh, (int, float))
-                and kwh > 0.0
-                and isinstance(days, int)
-                and days >= 1
-            ):
+        for rec in summary.phase_history:
+            kwh = rec.energy_kwh
+            days = rec.duration_days
+            phase = rec.phase
+            if phase and kwh is not None and kwh > 0.0 and days is not None and days >= 1:
                 rate = float(kwh) / days
                 all_samples.setdefault(phase, []).append(rate)
                 if gen_match:
                     same_gen_samples.setdefault(phase, []).append(rate)
                 if phase == GrowthPhase.DRYING.value:
                     has_drying_phase_record = True
-        dry_kwh = getattr(summary, "drying_energy_kwh", None)
-        dry_days = getattr(summary, "drying_days", None)
+        dry_kwh = summary.drying_energy_kwh
+        dry_days = summary.drying_days
         if (
             not has_drying_phase_record
-            and isinstance(dry_kwh, (int, float))
+            and dry_kwh is not None
             and dry_kwh > 0.0
-            and isinstance(dry_days, int)
+            and dry_days is not None
             and dry_days >= 1
         ):
             dry_rate = float(dry_kwh) / dry_days
@@ -354,10 +364,59 @@ def compute_run_energy_projection(
     autoflower_hours_on: float = DEFAULT_AUTOFLOWER_HOURS_ON,
     active_hours_on: float | None = None,
     active_light_intensity_pct: float | None = None,
-    phase_history: Sequence[Any] | None = None,
-    run_history: Sequence[Any] | None = None,
+    phase_history: Sequence[PhaseRecord] | None = None,
+    run_history: Sequence[LastRunSummary] | None = None,
+    cache: ReadModelCache | None = None,
 ) -> RunEnergyProjection:
     """Compute the phase-aware run-cost forecast used by sensors and the run card."""
+    energy = counters.energy
+    run_history_key: tuple[object, ...] = (
+        tuple(
+            (
+                summary.run_id,
+                summary.finished_at,
+                summary.metadata.genetics_type,
+                summary.drying_days,
+                summary.drying_energy_kwh,
+                summary.phase_history,
+            )
+            for summary in run_history
+        )
+        if run_history
+        else ()
+    )
+    energy_key: tuple[object, ...] | None = None
+    if cache is not None:
+        phase_history_key: tuple[object, ...] = (
+            tuple(
+                (rec.phase, rec.ended_at, rec.duration_days, rec.energy_kwh)
+                for rec in phase_history
+            )
+            if phase_history
+            else ()
+        )
+        energy_key = (
+            now_utc,
+            energy.energy_kwh_current_run,
+            energy.phase_energy_kwh,
+            energy.phase_energy_hours,
+            energy.role_energy_kwh,
+            energy.light_dim_curve,
+            counters.run_started_at,
+            counters.phase_started_at,
+            active_phase.value,
+            price_per_kwh,
+            genetics.value,
+            autoflower_hours_on,
+            active_hours_on,
+            active_light_intensity_pct,
+            tuple(sorted(phase_plan.items())) if phase_plan else (),
+            phase_history_key,
+            run_history_key,
+        )
+        if cache.energy_key == energy_key and cache.energy_value is not None:
+            return cache.energy_value
+
     elapsed_hours = (
         max(0.0, (now_utc - counters.run_started_at).total_seconds() / 3600.0)
         if counters.run_started_at is not None
@@ -365,8 +424,18 @@ def compute_run_energy_projection(
     )
     phase_day = days_since(counters.phase_started_at, now_utc)
     completed_rates = collect_completed_phase_rates(phase_history)
-    prior_rates = collect_prior_phase_rates(run_history, genetics=genetics)
-    energy = counters.energy
+
+    if cache is not None:
+        prior_key: tuple[object, ...] = (genetics.value, run_history_key)
+        if cache.prior_rates_key == prior_key and cache.prior_rates_value is not None:
+            prior_rates = cache.prior_rates_value
+        else:
+            prior_rates = collect_prior_phase_rates(run_history, genetics=genetics)
+            cache.prior_rates_key = prior_key
+            cache.prior_rates_value = prior_rates
+    else:
+        prior_rates = collect_prior_phase_rates(run_history, genetics=genetics)
+
     projection = project_run_electricity_cost(
         current_energy_kwh=max(0.0, energy.energy_kwh_current_run),
         elapsed_hours=elapsed_hours,
@@ -392,7 +461,11 @@ def compute_run_energy_projection(
             active_phase, genetics, phase_day=phase_day, phase_plan=phase_plan
         )
     )
-    return RunEnergyProjection(projection, elapsed_hours, phase_day, remaining)
+    forecast = RunEnergyProjection(projection, elapsed_hours, phase_day, remaining)
+    if cache is not None and energy_key is not None:
+        cache.energy_key = energy_key
+        cache.energy_value = forecast
+    return forecast
 
 
 def device_fault_active(data: GrowboxCoordinatorData) -> bool:
@@ -405,7 +478,7 @@ def sensor_degraded_active(data: GrowboxCoordinatorData) -> bool:
     return data.sensor_degraded and not data.in_startup_grace
 
 
-def reservoir_drift_state(runtime: Any) -> bool | None:
+def reservoir_drift_state(runtime: IrrigationZoneRuntime) -> bool | None:
     """Return nutrient-drift state for one irrigation zone runtime.
 
     ``None`` (unknown) when every configured reservoir sensor is offline.
@@ -447,8 +520,8 @@ def _classify_akf_status(wear_pct: float) -> CarbonFilterStatus:
 
 
 def compute_carbon_filter_wear(
-    entry: Any,
-    counters: Any,
+    entry: ConfigEntry[Any],
+    counters: PersistentCounters,
 ) -> CarbonFilterWear | None:
     """Return wear summary when exhaust + activated-carbon filter are enabled."""
     has_akf = has_role_binding(entry.data, ActuatorRole.EXHAUST_FAN) and bool(
@@ -517,20 +590,78 @@ class GrowboxAlertSnapshot:
 
 
 def evaluate_growbox_alerts(
-    coord: Any,
+    coord: KrautControlCoordinator,
     data: GrowboxCoordinatorData | None,
 ) -> GrowboxAlertSnapshot:
-    """Evaluate all growbox P0/P1/advisory alerts once as a pure domain read model (TD-08)."""
+    """Evaluate all growbox P0/P1/advisory alerts once as a memoized domain read model."""
     leaks = light_leak_codes(data)
     if data is None:
         return GrowboxAlertSnapshot(light_leak_codes=leaks)
+
+    cache = coord.read_model_cache
+    lung_sub = coord.lung_room_subentry
+    irr_subs = coord.irrigation_zone_subentries
+    jar_subs = coord.curing_container_subentries
+    has_exhaust = has_role_binding(coord.entry.data, ActuatorRole.EXHAUST_FAN)
+    carbon_installed = bool(
+        coord.entry.data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)
+    )
+    irr_key = tuple(
+        (
+            sub.subentry_id,
+            str(sub.data.get(CONF_ZONE_NAME, sub.title)).strip(),
+            (
+                (
+                    rt.result.state.locked_status,
+                    rt.telemetry.leak_sensor_unavailable,
+                    rt.result.nutrient_drift_detected,
+                    rt.telemetry.ec_ms_cm,
+                    rt.telemetry.ph,
+                    rt.telemetry.water_temp_c,
+                )
+                if (rt := data.irrigation_zones.get(sub.subentry_id)) is not None
+                else None
+            ),
+        )
+        for sub in irr_subs
+    )
+    jar_key = tuple(
+        (
+            sub.subentry_id,
+            str(sub.data.get(CONF_CONTAINER_NAME, sub.title)).strip(),
+            safe_float(
+                sub.data.get(CONF_BURP_ALERT_RH_PCT, DEFAULT_CURING_JAR_BURP_RH_PCT),
+                DEFAULT_CURING_JAR_BURP_RH_PCT,
+            ),
+        )
+        for sub in jar_subs
+    )
+    alerts_key: tuple[object, ...] = (
+        data.snapshot.now_utc,
+        data.in_startup_grace,
+        data.sensor_degraded,
+        data.device_fault_reasons,
+        data.result.safety_events,
+        data.result.curing_burp_container_ids,
+        data.result.counters.carbon_filter_wear_hours,
+        lung_sub.subentry_id if lung_sub is not None else None,
+        has_exhaust,
+        carbon_installed,
+        irr_key,
+        jar_key,
+    )
+    if (
+        cache.alerts_data is data
+        and cache.alerts_key == alerts_key
+        and cache.alerts_value is not None
+    ):
+        return cache.alerts_value
 
     fault_reasons = tuple(data.device_fault_reasons) if device_fault_active(data) else ()
 
     mold = assess_growbox_mold(data)
     active_mold = mold if mold is not None and mold.at_risk else None
 
-    lung_sub = coord.lung_room_subentry
     room_mold = assess_lung_room_mold(data) if lung_sub is not None else None
     active_room_mold = room_mold if room_mold is not None and room_mold.at_risk else None
     lung_sub_id = (
@@ -540,7 +671,7 @@ def evaluate_growbox_alerts(
     lockouts: list[IrrigationLockoutAlert] = []
     leak_unavail: list[IrrigationZoneAlertRef] = []
     drift_zones: list[IrrigationZoneAlertRef] = []
-    for irr_sub in coord.irrigation_zone_subentries:
+    for irr_sub in irr_subs:
         sid = irr_sub.subentry_id
         rt = data.irrigation_zones.get(sid)
         if rt is None:
@@ -563,7 +694,7 @@ def evaluate_growbox_alerts(
     burp_ids = set(data.result.curing_burp_container_ids)
     if burp_ids:
         jar_by_id = {jar.container_id: jar for jar in data.snapshot.curing_containers}
-        for jar_sub in coord.curing_container_subentries:
+        for jar_sub in jar_subs:
             sid = jar_sub.subentry_id
             if sid not in burp_ids:
                 continue
@@ -585,7 +716,7 @@ def evaluate_growbox_alerts(
     wear = compute_carbon_filter_wear(coord.entry, data.result.counters)
     filter_replace = wear if wear is not None and wear.status == "replace" else None
 
-    return GrowboxAlertSnapshot(
+    snapshot = GrowboxAlertSnapshot(
         light_leak_codes=leaks,
         device_fault_reasons=fault_reasons,
         growbox_mold=active_mold,
@@ -598,22 +729,27 @@ def evaluate_growbox_alerts(
         curing_burp_jars=tuple(burp_jars),
         carbon_filter_replace=filter_replace,
     )
+    cache.alerts_data = data
+    cache.alerts_key = alerts_key
+    cache.alerts_value = snapshot
+    return snapshot
 
 
 def evaluate_coordinator_harvest_readiness(
-    coord: Any,
+    coord: KrautControlCoordinator,
     *,
     now_utc: datetime,
     local_dt: datetime,
-    cfg: Any = None,
-    targets: Any = None,
-    counters: Any = None,
-    lung_env: Any = None,
-    lung_metrics: Any = None,
+    cfg: ControllerConfig | None = None,
+    targets: EffectivePhaseTargets | None = None,
+    counters: PersistentCounters | None = None,
+    lung_env: ZoneEnvironment | None = None,
+    lung_metrics: PsychrometricMetrics | None = None,
 ) -> HarvestReadinessEvaluation:
-    """Evaluate advisory Harvest Readiness once as a shared read model (#29)."""
+    """Evaluate advisory Harvest Readiness once as a memoized shared read model."""
     from ..runs.metrics import compute_run_summary_view
 
+    cache = coord.read_model_cache
     stored = coord.stored_state
     data = coord.data
     resolved_counters = (
@@ -621,40 +757,11 @@ def evaluate_coordinator_harvest_readiness(
         if counters is not None
         else (data.result.counters if data is not None else stored.counters)
     )
-    view = compute_run_summary_view(
-        now=now_utc,
-        counters=resolved_counters,
-        active_phase=stored.active_phase,
-        flower_started_at=stored.flower_started_at,
-        completed_flower_days=stored.completed_flower_days,
-    )
     meta = stored.current_run_metadata
     genetics = entry_genetics(meta.genetics_type or coord.entry.data.get(CONF_GENETICS_TYPE))
 
     resolved_cfg = cfg if cfg is not None else coord.controller_config()
     resolved_targets = targets if targets is not None else coord.effective_targets()
-    resolved_photo = coord.resolve_effective_photoperiod(
-        now_utc,
-        local_dt,
-        cfg=resolved_cfg,
-        targets=resolved_targets,
-        counters=resolved_counters,
-    )
-    projected_next_lights_on_utc = (
-        resolved_photo.next_transition_utc if not resolved_photo.window.is_lights_on else None
-    )
-
-    samples = [
-        TrichomeSample(
-            timestamp_utc=item.timestamp_utc,
-            run_day=item.run_day,
-            clear_pct=item.trichome_reading.clear_pct,
-            cloudy_pct=item.trichome_reading.cloudy_pct,
-            amber_pct=item.trichome_reading.amber_pct,
-        )
-        for item in stored.current_run_journal
-        if item.trichome_reading is not None
-    ]
 
     lung_sub = coord.lung_room_subentry
     resolved_lung_metrics = (
@@ -678,7 +785,66 @@ def evaluate_coordinator_harvest_readiness(
         else (resolved_lung_env.relative_humidity_pct if resolved_lung_env is not None else None)
     )
 
-    return evaluate_harvest_readiness(
+    trichome_key = tuple(
+        (item.timestamp_utc, item.run_day, item.trichome_reading)
+        for item in stored.current_run_journal
+        if item.trichome_reading is not None
+    )
+    tick_completed_on = data.result.completed_lights_on_time if data is not None else None
+    harvest_key: tuple[object, ...] = (
+        now_utc,
+        local_dt,
+        stored.active_phase,
+        stored.flower_started_at,
+        stored.completed_flower_days,
+        stored.harvest_ready_marked,
+        meta,
+        genetics,
+        resolved_counters.run_started_at,
+        resolved_counters.phase_started_at,
+        resolved_counters.lights_on_shift,
+        resolved_cfg.lights_on_time,
+        resolved_cfg.pre_dark_purge_minutes,
+        resolved_targets.hours_on,
+        resolved_targets.lock_light_off,
+        tick_completed_on,
+        lung_sub is not None,
+        room_temp,
+        room_rh,
+        trichome_key,
+    )
+    if cache.harvest_key == harvest_key and cache.harvest_value is not None:
+        return cache.harvest_value
+
+    view = compute_run_summary_view(
+        now=now_utc,
+        counters=resolved_counters,
+        active_phase=stored.active_phase,
+        flower_started_at=stored.flower_started_at,
+        completed_flower_days=stored.completed_flower_days,
+    )
+    resolved_photo = coord.resolve_effective_photoperiod(
+        now_utc,
+        local_dt,
+        cfg=resolved_cfg,
+        targets=resolved_targets,
+        counters=resolved_counters,
+    )
+    projected_next_lights_on_utc = (
+        resolved_photo.next_transition_utc if not resolved_photo.window.is_lights_on else None
+    )
+    samples = [
+        TrichomeSample(
+            timestamp_utc=ts_utc,
+            run_day=r_day,
+            clear_pct=reading.clear_pct,
+            cloudy_pct=reading.cloudy_pct,
+            amber_pct=reading.amber_pct,
+        )
+        for ts_utc, r_day, reading in trichome_key
+    ]
+
+    evaluation = evaluate_harvest_readiness(
         active_phase=stored.active_phase,
         genetics=genetics,
         run_day=view.total_days,
@@ -697,10 +863,13 @@ def evaluate_coordinator_harvest_readiness(
         lung_room_temp_c=room_temp,
         lung_room_rh_pct=room_rh,
     )
+    cache.harvest_key = harvest_key
+    cache.harvest_value = evaluation
+    return evaluation
 
 
 def is_harvest_slot_open_one_shot(
-    coord: Any,
+    coord: KrautControlCoordinator,
     *,
     now_utc: datetime,
     local_dt: datetime,
@@ -719,3 +888,40 @@ def is_harvest_slot_open_one_shot(
     # Stay ON only for the single slot window that latched harvest_slot_fired_at (one-shot).
     same_window = abs((ev.slot_window.window_end_utc - active_end).total_seconds()) <= 60.0
     return same_window and now_utc < active_end, ev
+
+
+@dataclass(frozen=True, slots=True)
+class PhasePlanStatus:
+    """Resolved phase-plan progress and due state shared by sensors and binary sensors."""
+
+    due: bool
+    phase_day: int
+    planned_days: int | None
+    overdue_days: int
+    phase_plan_days: dict[str, int]
+
+
+def evaluate_phase_plan_status(coord: KrautControlCoordinator) -> PhasePlanStatus:
+    """Compute active phase-plan progress and due state once for sensors and binary sensors."""
+    state = coord.stored_state
+    data = coord.data
+    now_utc = data.snapshot.now_utc
+    phase_day = days_since(data.result.counters.phase_started_at, now_utc)
+    genetics = entry_genetics(
+        state.current_run_metadata.genetics_type or coord.entry.data.get(CONF_GENETICS_TYPE)
+    )
+    due, planned_days = is_phase_plan_due(
+        active_phase=state.active_phase,
+        phase_day=phase_day,
+        genetics=genetics,
+        custom_plan=state.current_run_phase_plan,
+    )
+    resolved = resolve_phase_plan_days(genetics, state.current_run_phase_plan)
+    overdue_days = max(0, phase_day - planned_days) if (due and planned_days is not None) else 0
+    return PhasePlanStatus(
+        due=due,
+        phase_day=phase_day,
+        planned_days=planned_days,
+        overdue_days=overdue_days,
+        phase_plan_days={phase.value: resolved[phase] for phase in PLAN_PHASES},
+    )

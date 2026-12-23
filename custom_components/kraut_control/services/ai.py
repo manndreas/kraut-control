@@ -7,8 +7,11 @@ import logging
 import time
 from typing import Any, Final
 
+import probatio as vol
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.typing import VolDictType
 from homeassistant.util import dt as dt_util
 from PIL import Image, ImageOps
 
@@ -16,13 +19,16 @@ from ..advisors.ai import (
     AI_CAMERA_MAX_TOTAL_BYTES,
     AI_CAMERA_SCOPE_ALL,
     AI_CAMERA_SCOPE_PRIMARY,
+    AI_CAMERA_SCOPES,
     AI_FOCUS_MAX_LENGTH,
     AI_SECTION_CAMERA,
     AI_SECTION_ENERGY,
     AI_SECTION_IRRIGATION,
     AI_SECTION_LUNG_ROOM,
     AI_SECTION_STATISTICS,
+    AI_UPLOAD_MAX_PHOTOS,
     AI_UPLOAD_MEDIA_SOURCE_PREFIX,
+    ALL_AI_SECTIONS,
     available_ai_sections,
     build_ai_grow_check_instructions,
     build_live_context_markdown,
@@ -54,17 +60,60 @@ from ..runs.export import (
     format_export_markdown,
 )
 from ..runs.snapshots import MAX_CAMERA_SNAPSHOT_BYTES, async_fetch_camera_bytes
+from .const import (
+    ATTR_AI_TASK_ENTITY,
+    ATTR_ATTACHMENTS,
+    ATTR_CAMERA_SCOPE,
+    ATTR_FOCUS,
+    ATTR_FROZEN_CONTEXT,
+    ATTR_HISTORY,
+    ATTR_INCLUDE_SECTIONS,
+    ATTR_REFRESH_CONTEXT,
+)
 from .targeting import _resolve_target_coordinators
 
 _LOGGER = logging.getLogger(__name__)
-ATTR_AI_TASK_ENTITY: Final = "ai_task_entity"
-ATTR_ATTACHMENTS: Final = "attachments"
-ATTR_CAMERA_SCOPE: Final = "camera_scope"
-ATTR_FOCUS: Final = "focus"
-ATTR_FROZEN_CONTEXT: Final = "frozen_context"
-ATTR_HISTORY: Final = "history"
-ATTR_INCLUDE_SECTIONS: Final = "include_sections"
-ATTR_REFRESH_CONTEXT: Final = "refresh_context"
+
+_AI_ATTACHMENT_SCHEMA: Final = vol.Schema(
+    {
+        vol.Required("media_content_id"): cv.string,
+        vol.Optional("media_content_type", default="image/jpeg"): cv.string,
+    },
+    extra=vol.ALLOW_EXTRA,
+)
+
+_AI_HISTORY_ITEM_SCHEMA: Final = vol.Schema(
+    {
+        vol.Required("role"): vol.In(["user", "assistant"]),
+        vol.Required("content"): cv.string,
+    },
+    extra=vol.ALLOW_EXTRA,
+)
+
+_ANALYZE_GROWBOX_FIELDS: VolDictType = {
+    **cv.TARGET_SERVICE_FIELDS,
+    vol.Optional(ATTR_AI_TASK_ENTITY): cv.entity_domain("ai_task"),
+    vol.Optional(ATTR_FOCUS): cv.string,
+    vol.Optional(ATTR_CAMERA_SCOPE, default=AI_CAMERA_SCOPE_PRIMARY): vol.In(
+        list(AI_CAMERA_SCOPES)
+    ),
+    vol.Optional(ATTR_INCLUDE_SECTIONS): vol.All(
+        cv.ensure_list,
+        [vol.In(list(ALL_AI_SECTIONS))],
+    ),
+    vol.Optional(ATTR_ATTACHMENTS): vol.All(
+        cv.ensure_list,
+        vol.Length(max=AI_UPLOAD_MAX_PHOTOS),
+        [_AI_ATTACHMENT_SCHEMA],
+    ),
+    vol.Optional(ATTR_HISTORY): vol.All(
+        cv.ensure_list,
+        [_AI_HISTORY_ITEM_SCHEMA],
+    ),
+    vol.Optional(ATTR_FROZEN_CONTEXT): cv.string,
+    vol.Optional(ATTR_REFRESH_CONTEXT, default=False): cv.boolean,
+}
+ANALYZE_GROWBOX_SCHEMA: Final = vol.Schema(_ANALYZE_GROWBOX_FIELDS)
 
 _LIVE_CAMERA_MEDIA_SOURCE_PREFIXES: Final = (
     "media-source://camera/",

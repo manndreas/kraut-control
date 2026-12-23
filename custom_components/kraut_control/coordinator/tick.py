@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from homeassistant.util import dt as dt_util
 
@@ -50,8 +50,10 @@ if TYPE_CHECKING:
         EffectivePhaseTargets,
         FusedChannelResult,
         IrrigationZonePersistentState,
+        PersistentCounters,
         ZoneEnvironment,
     )
+    from ..engine.models import PsychrometricMetrics
     from . import GrowboxCoordinatorData, KrautControlCoordinator
 
 
@@ -220,9 +222,9 @@ def _sync_harvest_slot_latch(
     local_dt: datetime,
     cfg: ControllerConfig,
     targets: EffectivePhaseTargets,
-    counters: Any,
-    lung_env: Any,
-    lung_metrics: Any,
+    counters: PersistentCounters,
+    lung_env: ZoneEnvironment | None,
+    lung_metrics: PsychrometricMetrics | None,
 ) -> bool:
     """Latch the one-shot advisory ``harvest_slot_open`` state; return True when changed."""
     changed = False
@@ -405,7 +407,7 @@ def sync_stored_state(
         coord.stored_state.inspection_light_until = None
         needs_immediate_save = True
 
-    # One-shot advisory harvest_slot_open latch (#29): fires at most once per harvest-ready mark.
+    # One-shot advisory harvest_slot_open latch: fires at most once per harvest-ready mark.
     if _sync_harvest_slot_latch(
         coord,
         now_utc=now_utc,

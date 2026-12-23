@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -32,6 +32,7 @@ from ...engine import (
     ActuatorRole,
     ControllerStatus,
     CuringContainerSnapshot,
+    EffectivePhaseTargets,
     GrowthPhase,
     is_manual_inspection_light_active,
 )
@@ -70,10 +71,13 @@ from .common import (
     _loaded_entries,
     _lookup_entity_id,
     _not_found_empty_message,
-    _resolve_entry_for_widget,
+    _resolve_entry_in_list,
 )
 from .journal import _snapshot_api_url
 from .light_cycle import _read_light_telemetry
+
+if TYPE_CHECKING:
+    from ...coordinator import GrowboxCoordinatorData, KrautControlCoordinator
 
 _SEVERITY_ORDER: dict[str, int] = {"error": 0, "warning": 1, "info": 2}
 
@@ -115,17 +119,22 @@ def _has_sidebar_dashboard(loaded: list[KrautControlConfigEntry]) -> bool:
     )
 
 
-def _resolve_navigation_path(hass: HomeAssistant, entry_id: str) -> str:
+def _resolve_navigation_path(
+    hass: HomeAssistant,
+    entry_id: str,
+    *,
+    loaded: list[KrautControlConfigEntry] | None = None,
+) -> str:
     """Compute the canonical KrautControl dashboard URL path via ``_build_entry_paths``."""
-    loaded = _loaded_entries(hass)
+    entries = loaded if loaded is not None else _loaded_entries(hass)
     has_lung_rooms = any(
-        item.runtime_data.coordinator.lung_room_subentry is not None for item in loaded
+        item.runtime_data.coordinator.lung_room_subentry is not None for item in entries
     )
     show_guide_tab = any(
-        bool(item.options.get(CONF_SHOW_FIELD_GUIDE, DEFAULT_SHOW_FIELD_GUIDE)) for item in loaded
+        bool(item.options.get(CONF_SHOW_FIELD_GUIDE, DEFAULT_SHOW_FIELD_GUIDE)) for item in entries
     )
     entry_paths = _build_entry_paths(
-        loaded,
+        entries,
         has_lung_rooms=has_lung_rooms,
         show_guide_tab=show_guide_tab,
     )
@@ -238,14 +247,13 @@ def _build_active_alerts(
     resolved_lang: str,
     status_labels: dict[str, str],
     overview_labels: dict[str, str],
-    coord: Any,
+    coord: KrautControlCoordinator,
     entry_id: str,
     entity_reg: er.EntityRegistry,
     entity_map: dict[str, str],
     navigation_path: str | None,
     light_payload: OverviewLightPayload | None,
-    targets: Any,
-    data: Any,
+    data: GrowboxCoordinatorData | None,
 ) -> list[OverviewAlertItem]:
     """Format active P0/P1 growbox alerts from :func:`evaluate_growbox_alerts`."""
     snapshot = evaluate_growbox_alerts(coord, data)
@@ -467,14 +475,14 @@ def _build_status_payload(
     *,
     resolved_lang: str,
     status_labels: dict[str, str],
-    coord: Any,
+    coord: KrautControlCoordinator,
     entry_id: str,
     entity_reg: er.EntityRegistry,
     entity_map: dict[str, str],
     now_utc: datetime,
-    targets: Any,
+    targets: EffectivePhaseTargets,
     photo_is_lights_on: bool,
-    data: Any,
+    data: GrowboxCoordinatorData | None,
 ) -> OverviewStatusPayload:
     """Serialize controller status, P0-P4 priority, active overrides, and countdown timers."""
     stored = coord.stored_state
@@ -593,8 +601,8 @@ def _build_status_payload(
 def _build_light_summary(
     hass: HomeAssistant,
     *,
-    entry: Any,
-    coord: Any,
+    entry: KrautControlConfigEntry,
+    coord: KrautControlCoordinator,
     photo_is_lights_on: bool,
     now_utc: datetime,
 ) -> OverviewLightPayload | None:
@@ -628,11 +636,11 @@ def _build_light_summary(
 def _build_curing_summary(
     hass: HomeAssistant,
     *,
-    coord: Any,
+    coord: KrautControlCoordinator,
     entry_id: str,
     entity_reg: er.EntityRegistry,
     entity_map: dict[str, str],
-    data: Any,
+    data: GrowboxCoordinatorData | None,
     now_utc: datetime,
 ) -> OverviewCuringPayload | None:
     """Serialize compact curing jar humidity range for the meta footer when jars exist."""
@@ -691,7 +699,14 @@ def build_growbox_overview_response(
     status_labels: dict[str, str] = t_section(resolved_lang, "status_card")
     overview_labels: dict[str, str] = t_section(resolved_lang, "overview_card")
 
-    entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
+    loaded = _loaded_entries(hass)
+    entity_reg = er.async_get(hass)
+    entry = _resolve_entry_in_list(
+        loaded,
+        growbox=growbox,
+        entity_id=entity_id,
+        entity_reg=entity_reg,
+    )
     if entry is None:
         return {
             "found": False,
@@ -701,7 +716,6 @@ def build_growbox_overview_response(
         }
 
     coord = entry.runtime_data.coordinator
-    entity_reg = er.async_get(hass)
     entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
     name = entry_display_name(entry)
 
@@ -829,8 +843,10 @@ def build_growbox_overview_response(
         now_utc=now_utc,
     )
 
-    sidebar_enabled = _has_sidebar_dashboard(_loaded_entries(hass))
-    navigation_path = _resolve_navigation_path(hass, entry.entry_id) if sidebar_enabled else None
+    sidebar_enabled = _has_sidebar_dashboard(loaded)
+    navigation_path = (
+        _resolve_navigation_path(hass, entry.entry_id, loaded=loaded) if sidebar_enabled else None
+    )
 
     stability = resolve_stability_summary(
         data.result if data is not None else None,
@@ -894,7 +910,6 @@ def build_growbox_overview_response(
             entity_map=entity_map,
             navigation_path=navigation_path,
             light_payload=light_payload,
-            targets=targets,
             data=data,
         ),
         "metrics": metrics_payload,

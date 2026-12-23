@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING
 
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -22,6 +23,7 @@ from ...const import (
 )
 from ...engine import (
     CuringContainerSnapshot,
+    EffectivePhaseTargets,
     GrowthPhase,
     get_phase_profile,
 )
@@ -30,7 +32,6 @@ from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
 from ...telemetry import read_curing_containers
 from ..const import DASHBOARD_URL_PATH
-from ..dashboard.common import _loaded_entries
 from ..schemas import (
     CuringClimateCheck,
     CuringContainerPayload,
@@ -42,10 +43,15 @@ from ..schemas import (
 )
 from .common import (
     _build_entry_entity_map,
+    _loaded_entries,
     _lookup_entity_id,
+    _not_found_empty_message,
     _resolve_entry_for_widget,
 )
 from .overview import _resolve_navigation_path
+
+if TYPE_CHECKING:
+    from ...coordinator import GrowboxCoordinatorData
 
 _TYPICAL_DRYING_DAYS_BAND: tuple[float, float] = (10.0, 14.0)
 _CURING_TOO_DRY_RH_PCT: float = DEFAULT_CURING_JAR_MIN_RH_PCT
@@ -86,11 +92,9 @@ def _classify_jar_rh_status(
     humidity_pct: float | None,
     target_low: float,
     target_high: float,
-    burp_alert_rh_pct: float,
     burp_needed: bool,
 ) -> CuringJarRhStatus:
     """Classify curing container humidity with ``burp_needed`` as single burp-alert source."""
-    del burp_alert_rh_pct
     if humidity_pct is None:
         return "unavailable"
     if burp_needed:
@@ -110,9 +114,9 @@ def _build_drying_payload(
     entry_id: str,
     entity_map: dict[str, str],
     phase_day: int,
-    data: Any,
+    data: GrowboxCoordinatorData | None,
     stored_eq_hours: float,
-    eff_targets: Any,
+    eff_targets: EffectivePhaseTargets,
 ) -> CuringDryingPayload:
     """Serialize Drying 60/60 equilibrium readiness and live target checks."""
     eq_hours = round(
@@ -194,7 +198,7 @@ def _serialize_container(
     entity_reg: er.EntityRegistry,
     entry_id: str,
     entity_map: dict[str, str],
-    sub: Any,
+    sub: ConfigSubentry,
     snap: CuringContainerSnapshot,
     burp_needed: bool,
     target_low: float,
@@ -214,7 +218,6 @@ def _serialize_container(
         humidity_pct=raw_hum,
         target_low=target_low,
         target_high=target_high,
-        burp_alert_rh_pct=burp_threshold,
         burp_needed=burp_needed,
     )
 
@@ -259,7 +262,7 @@ def _resolve_journal_path(hass: HomeAssistant, entry_id: str) -> str | None:
     )
     if not sidebar_enabled:
         return None
-    base_path = _resolve_navigation_path(hass, entry_id)
+    base_path = _resolve_navigation_path(hass, entry_id, loaded=loaded)
     if base_path == f"/{DASHBOARD_URL_PATH}":
         return None
     return f"{base_path}-journal"
@@ -278,15 +281,10 @@ def build_curing_overview_response(
     curing_labels: dict[str, str] = t_section(resolved_lang, "curing_card")
     entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
     if entry is None:
-        empty_msg = (
-            dash_labels["strategy_growbox_not_found"].format(growbox=growbox.strip())
-            if growbox and growbox.strip()
-            else dash_labels["empty_md"]
-        )
         return {
             "found": False,
             "language": resolved_lang,
-            "empty_message": empty_msg,
+            "empty_message": _not_found_empty_message(growbox, dash_labels),
             "labels": curing_labels,
             "containers": [],
         }
@@ -327,7 +325,7 @@ def build_curing_overview_response(
         snap_by_id = {c.container_id: c for c in data.snapshot.curing_containers}
     burp_ids = set(data.result.curing_burp_container_ids) if data is not None else set()
 
-    container_rows: list[tuple[Any, CuringContainerSnapshot, bool]] = []
+    container_rows: list[tuple[ConfigSubentry, CuringContainerSnapshot, bool]] = []
     for sub in jar_subentries:
         snap = snap_by_id.get(sub.subentry_id)
         if snap is None:

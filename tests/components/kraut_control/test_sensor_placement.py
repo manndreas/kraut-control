@@ -668,3 +668,45 @@ def test_sensor_placement_groups_avoid_literal_numbered_name_collisions(
     keys_rev = [g.field_key for g in groups_rev]
     assert keys_rev == ["Sensor (2)", "Sensor", "Sensor (3)"]
     assert len(set(keys_rev)) == 3
+
+
+def test_climate_widget_stratification_tier_fallbacks_and_live_fusion() -> None:
+    """Cover upper+canopy, canopy+lower tier pairs and live-fusion fallback on stale snapshot."""
+    from custom_components.kraut_control.frontend.widgets.climate import (
+        _resolve_channel_stratification,
+        _resolve_vertical_tier_values,
+    )
+
+    upper_canopy = (
+        SensorSample("sensor.u", 27.0, placement=SensorPlacement.UPPER),
+        SensorSample("sensor.c", 24.5, placement=SensorPlacement.CANOPY),
+    )
+    assert _resolve_vertical_tier_values(upper_canopy, min_valid=-40.0, max_valid=70.0) == (
+        27.0,
+        24.5,
+    )
+
+    canopy_lower = (
+        SensorSample("sensor.c", 25.0, placement=SensorPlacement.CANOPY),
+        SensorSample("sensor.l", 22.0, placement=SensorPlacement.LOWER),
+    )
+    assert _resolve_vertical_tier_values(canopy_lower, min_valid=-40.0, max_valid=70.0) == (
+        25.0,
+        22.0,
+    )
+
+    # Matching snapshot delta reuses precomputed delta; mismatched/None delta falls back to fusion.
+    assert _resolve_channel_stratification(
+        upper_canopy,
+        snapshot_delta=2.5,
+        min_valid=-40.0,
+        max_valid=70.0,
+        max_outlier_deviation=4.0,
+    ) == (2.5, 27.0, 24.5)
+    assert _resolve_channel_stratification(
+        canopy_lower,
+        snapshot_delta=None,
+        min_valid=-40.0,
+        max_valid=70.0,
+        max_outlier_deviation=4.0,
+    ) == (3.0, 25.0, 22.0)

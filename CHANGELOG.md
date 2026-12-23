@@ -117,11 +117,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and removed pre-v1.0 dead prototypes, compatibility shims, unused re-exports,
   and 45 orphaned i18n keys (while fixing Settings Hub ventilation recovery
   enum labels for `heat_recovery` / `enthalpy` and making offline Field Guide
-  fallback phases symmetric across all 8 phases), and modularized the pure
+  fallback phases symmetric across all 8 phases), modularized the pure
   control engine (splitting climate planning, lighting, counters, power faults,
   energy forecasting, Lung-Room reconciliation, and shared cycle/timer
   primitives, and nesting persisted `climate_loop`, `energy`, and
-  `action_hints` sub-models under `counters`).
+  `action_hints` sub-models under `counters`), and modularized the backend
+  runtime (`settings_catalog/` as single source of truth for entity/flow/hub
+  bounds, defaults, steps, and display metadata, `entity_cleanup.py`,
+  thematic `services/` modules, `coordinator/run_actions.py` with per-tick
+  read-model memoization and centralized in-place entry updates,
+  `adapters/discovery.py` + composed `RoomVentilationAdapter` / unified
+  `AcInfinityUisAdapter`, and domain packages for `persistence/codec/`,
+  `runs/export/`, `advisors/{setup,ai}/`, `frontend/schemas/`, and
+  `frontend/widgets/settings/`).
 - **Smarter Climate, Transition & Multi-Tent Control:**
   - **Unified exhaust authority & hysteresis:** Eliminated exhaust dead zones
     and limit-cycling near Lung-Room temperature, added manual-hold awareness,
@@ -273,7 +281,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `/kraut-control/...` links and `subview: False` for standalone dashboard
   strategies, added cross-field `min <= max` validation in Settings Hub imports,
   aligned single-tent cockpit status alerts with the overview card (and
-  `device_bindings` power badges in the Energy section), and migrated the canopy
+  `device_bindings` power badges in the Energy section), fixed Settings Hub
+  per-device `power_sensor` visibility, always-accessible `auto_export_*`
+  controls without cameras, and substrate-specific irrigation pulse defaults,
+  normalized `OptionsFlow` scalar option types (`int` vs `float`) and `lux`
+  calibration steps via `settings_catalog`, prevented emoji/punctuation Lung
+  Room slug collisions, packed 2-column Devices fine-offset tiles side-by-side,
+  and migrated the canopy
   CO₂ unit from deprecated `CONCENTRATION_PARTS_PER_MILLION` to
   `UnitOfRatio.PARTS_PER_MILLION`.
 

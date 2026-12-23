@@ -1,4 +1,4 @@
-"""Optional ClimateEntity exposing active phase corridor and temporary offsets (ADR-4)."""
+"""Growbox ClimateEntity exposing active phase corridor and temporary offsets (ADR-4)."""
 
 from __future__ import annotations
 

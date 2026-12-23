@@ -62,7 +62,7 @@ _PRIORITY_LABELS: Final[dict[PriorityTier, str]] = {
     PriorityTier.P4_COMFORT_AND_EFFICIENCY: "P4",
 }
 
-_ROLE_ICONS: Final[dict[str, str]] = {
+ROLE_ICONS: Final[dict[str, str]] = {
     ActuatorRole.GROW_LIGHT.value: "mdi:lightbulb-outline",
     ActuatorRole.EXHAUST_FAN.value: "mdi:fan",
     ActuatorRole.CIRCULATION_FAN.value: "mdi:weather-windy",
@@ -75,7 +75,7 @@ _ROLE_ICONS: Final[dict[str, str]] = {
     ActuatorRole.SHADING_COVER.value: "mdi:blinds-horizontal-closed",
 }
 
-_KIND_ICONS: Final[dict[str, str]] = {
+KIND_ICONS: Final[dict[str, str]] = {
     "safety": "mdi:alert-octagon-outline",
     "manual_hold": "mdi:hand-back-left-outline",
     "actuator_exclusion": "mdi:pause-circle-outline",

@@ -196,7 +196,7 @@ MAX_JOURNAL_BODY_LENGTH: Final = 8000
 MAX_JOURNAL_SNAPSHOT_PATHS: Final = 8
 MAX_SNAPSHOT_NOTE_LENGTH: Final = 500
 
-# AI Grow Check stateless conversation & rate-limit bounds (#33)
+# AI Grow Check stateless conversation & rate-limit bounds
 AI_CONVERSATION_MAX_TURNS: Final = 6
 AI_HISTORY_MAX_MESSAGE_CHARS: Final = 4000
 AI_HISTORY_MAX_TOTAL_CHARS: Final = 16000
@@ -225,7 +225,7 @@ JOURNAL_CATEGORIES: Final[tuple[str, ...]] = (
     JOURNAL_CATEGORY_AI_CHECK,
 )
 
-# Advisory Harvest Readiness Assistant defaults (#29)
+# Advisory Harvest Readiness Assistant defaults
 HARVEST_SLOT_ANY_TIME: Final = "any_time"
 HARVEST_SLOT_END_OF_DARK: Final = "end_of_dark_period"
 HARVEST_SLOT_PREFERENCES: Final[tuple[str, ...]] = (

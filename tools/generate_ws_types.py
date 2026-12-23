@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate TypeScript WebSocket payload types from ``frontend/schemas.py``.
+"""Generate TypeScript WebSocket payload types from ``frontend/schemas/``.
 
 Pure Python standard-library AST generator (no Home Assistant runtime import
 required) so it runs identically in local dev, pytest, and CI's ``Frontend JS``
@@ -14,8 +14,23 @@ import json
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SCHEMAS_PATH = REPO_ROOT / "custom_components" / "kraut_control" / "frontend" / "schemas.py"
+SCHEMAS_PATH = REPO_ROOT / "custom_components" / "kraut_control" / "frontend" / "schemas"
 OUTPUT_PATH = REPO_ROOT / "frontend" / "src" / "generated" / "ws_types.ts"
+
+# Explicit module order preserves deterministic output ordering in ws_types.ts.
+SCHEMA_MODULES: tuple[str, ...] = (
+    "common.py",
+    "guide.py",
+    "actuators.py",
+    "journal.py",
+    "climate.py",
+    "irrigation.py",
+    "curing.py",
+    "run.py",
+    "overview.py",
+    "settings.py",
+    "camera.py",
+)
 
 _HEADER = """/**
  * AUTO-GENERATED from `custom_components/kraut_control/frontend/schemas.py`.
@@ -81,28 +96,40 @@ def _is_not_required(node: ast.expr) -> bool:
     )
 
 
+def _iter_schema_files(schemas_path: Path) -> list[Path]:
+    if schemas_path.is_file():
+        return [schemas_path]
+    ordered = [schemas_path / name for name in SCHEMA_MODULES if (schemas_path / name).is_file()]
+    known = set(ordered)
+    extras = sorted(
+        p for p in schemas_path.glob("*.py") if p.name != "__init__.py" and p not in known
+    )
+    return [*ordered, *extras]
+
+
 def generate_ts_source(schemas_path: Path = SCHEMAS_PATH) -> str:
-    """Parse ``schemas.py`` and return deterministic TypeScript declarations."""
-    tree = ast.parse(schemas_path.read_text(encoding="utf-8"), filename=str(schemas_path))
+    """Parse ``frontend/schemas/`` modules and return deterministic TypeScript declarations."""
     blocks: list[str] = [_HEADER.rstrip()]
 
-    for stmt in tree.body:
-        if isinstance(stmt, ast.TypeAlias) and isinstance(stmt.name, ast.Name):
-            ts_type = _convert_annotation(stmt.value)
-            blocks.append(f"export type {stmt.name.id} = {ts_type};")
-        elif isinstance(stmt, ast.ClassDef):
-            bases = [b.id for b in stmt.bases if isinstance(b, ast.Name)]
-            if "TypedDict" not in bases:
-                continue
-            lines = [f"export interface {stmt.name} {{"]
-            for item in stmt.body:
-                if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name):
-                    field_name = item.target.id
-                    optional = "?" if _is_not_required(item.annotation) else ""
-                    ts_type = _convert_annotation(item.annotation)
-                    lines.append(f"  {field_name}{optional}: {ts_type};")
-            lines.append("}")
-            blocks.append("\n".join(lines))
+    for file_path in _iter_schema_files(schemas_path):
+        tree = ast.parse(file_path.read_text(encoding="utf-8"), filename=str(file_path))
+        for stmt in tree.body:
+            if isinstance(stmt, ast.TypeAlias) and isinstance(stmt.name, ast.Name):
+                ts_type = _convert_annotation(stmt.value)
+                blocks.append(f"export type {stmt.name.id} = {ts_type};")
+            elif isinstance(stmt, ast.ClassDef):
+                bases = [b.id for b in stmt.bases if isinstance(b, ast.Name)]
+                if "TypedDict" not in bases:
+                    continue
+                lines = [f"export interface {stmt.name} {{"]
+                for item in stmt.body:
+                    if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name):
+                        field_name = item.target.id
+                        optional = "?" if _is_not_required(item.annotation) else ""
+                        ts_type = _convert_annotation(item.annotation)
+                        lines.append(f"  {field_name}{optional}: {ts_type};")
+                lines.append("}")
+                blocks.append("\n".join(lines))
 
     return "\n\n".join(blocks) + "\n"
 
@@ -110,7 +137,7 @@ def generate_ts_source(schemas_path: Path = SCHEMAS_PATH) -> str:
 def main(argv: list[str] | None = None) -> int:
     """Regenerate ``frontend/src/generated/ws_types.ts`` or verify sync with ``--check``."""
     parser = argparse.ArgumentParser(
-        description="Generate TypeScript WebSocket payload types from frontend/schemas.py."
+        description="Generate TypeScript WebSocket payload types from frontend/schemas/."
     )
     parser.add_argument(
         "--check",
@@ -125,7 +152,7 @@ def main(argv: list[str] | None = None) -> int:
         if current != rendered:
             print(
                 f"ERROR: {rel_out} is out of sync with "
-                "custom_components/kraut_control/frontend/schemas.py — run `make ws-types`."
+                "custom_components/kraut_control/frontend/schemas/ — run `make ws-types`."
             )
             return 1
         print(f"OK: {rel_out} is in sync ({len(rendered.splitlines())} lines).")

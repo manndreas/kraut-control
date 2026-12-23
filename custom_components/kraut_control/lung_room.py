@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.config_entries import ConfigEntry, ConfigEntryState, ConfigSubentry
+from homeassistant.config_entries import ConfigEntryState, ConfigSubentry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -32,6 +32,7 @@ from .adapters import (
     build_room_adapters,
 )
 from .coercion import opt_str as _opt_str
+from .coercion import safe_enum as _safe_enum
 from .const import (
     CONF_ODOR_NEGATIVE_PRESSURE_ENABLED,
     CONF_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
@@ -177,22 +178,15 @@ class LungRoomDomainCoordinator:
         if not changed_keys:
             return []
 
-        def _should_suppress(entry: ConfigEntry[Any]) -> bool:
-            return entry.state is ConfigEntryState.LOADED and bool(entry.update_listeners)
+        from .coordinator.config import update_subentry_in_place
 
-        origin_armed = _should_suppress(origin.entry)
-        if origin_armed:
-            origin.suppress_next_reload()
-        try:
-            origin_updated = self._hass.config_entries.async_update_subentry(
-                origin.entry, lung_sub, data=dict(new_data)
-            )
-        except Exception:
-            if origin_armed:
-                origin.consume_reload_suppression()
-            raise
-        if origin_armed and not origin_updated:
-            origin.consume_reload_suppression()
+        update_subentry_in_place(
+            self._hass,
+            origin.entry,
+            lung_sub,
+            data=new_data,
+            coordinator=origin,
+        )
 
         room_key = origin.room_key or lung_room_key(lung_sub)
         siblings: list[KrautControlCoordinator] = []
@@ -207,20 +201,14 @@ class LungRoomDomainCoordinator:
             other_coord: KrautControlCoordinator | None = (
                 runtime.coordinator if runtime is not None else None
             )
-            sibling_armed = other_coord is not None and _should_suppress(other_entry)
-            if sibling_armed and other_coord is not None:
-                other_coord.suppress_next_reload()
-            try:
-                updated = self._hass.config_entries.async_update_subentry(
-                    other_entry, other_sub, data={**other_sub.data, **changed_keys}
-                )
-            except Exception:
-                if sibling_armed and other_coord is not None:
-                    other_coord.consume_reload_suppression()
-                raise
+            update_subentry_in_place(
+                self._hass,
+                other_entry,
+                other_sub,
+                data={**other_sub.data, **changed_keys},
+                coordinator=other_coord,
+            )
             if other_coord is not None:
-                if sibling_armed and not updated:
-                    other_coord.consume_reload_suppression()
                 siblings.append(other_coord)
         return siblings
 
@@ -279,21 +267,16 @@ class LungRoomDomainCoordinator:
             )
         covers = tuple(c for c in data.get(CONF_SHADING_COVERS, ()) if isinstance(c, str) and c)
 
-        policy_raw = str(
-            data.get(CONF_STANDBY_RELEASE_POLICY, StandbyReleasePolicy.RELEASE_ONLY.value)
+        policy = _safe_enum(
+            StandbyReleasePolicy,
+            data.get(CONF_STANDBY_RELEASE_POLICY),
+            StandbyReleasePolicy.RELEASE_ONLY,
         )
-        try:
-            policy = StandbyReleasePolicy(policy_raw)
-        except ValueError:
-            policy = StandbyReleasePolicy.RELEASE_ONLY
-
-        raw_recovery = str(
-            data.get(CONF_VENTILATION_RECOVERY_TYPE, DEFAULT_VENTILATION_RECOVERY_TYPE)
+        recovery_type = _safe_enum(
+            VentilationRecoveryType,
+            data.get(CONF_VENTILATION_RECOVERY_TYPE, DEFAULT_VENTILATION_RECOVERY_TYPE),
+            VentilationRecoveryType.NONE,
         )
-        try:
-            recovery_type = VentilationRecoveryType(raw_recovery)
-        except ValueError:
-            recovery_type = VentilationRecoveryType.NONE
 
         odor_neg_enabled = bool(
             data.get(

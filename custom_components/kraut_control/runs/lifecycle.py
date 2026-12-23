@@ -12,7 +12,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from ..cameras import resolve_configured_cameras
-from ..coercion import safe_float
+from ..coercion import days_since, opt_str, safe_float
 from ..const import (
     CONF_AUTO_EXPORT_FORMAT,
     CONF_AUTO_EXPORT_ON_FINISH,
@@ -26,8 +26,6 @@ from ..const import (
     EXPORT_FORMATS,
     HARVEST_SLOT_ANY_TIME,
     HARVEST_SLOT_PREFERENCES,
-    MAX_EXPECTED_HARVEST_DAY,
-    MIN_EXPECTED_HARVEST_DAY,
 )
 from ..engine import (
     ActionHintState,
@@ -47,6 +45,11 @@ from ..persistence import (
     RunSnapshotRecord,
     StoredGrowboxState,
     bound_run_snapshots,
+)
+from ..persistence.codec.primitives import (
+    optional_harvest_day,
+    optional_positive_float,
+    optional_positive_int,
 )
 from .export import async_build_growbox_export, async_save_export_file
 from .journal import sort_and_bound_journal
@@ -73,10 +76,7 @@ POST_HARVEST_PHASES = frozenset(
 
 def clean_optional_text(raw: str | None) -> str | None:
     """Normalize optional user text, returning ``None`` for empty strings."""
-    if not isinstance(raw, str):
-        return None
-    cleaned = raw.strip()
-    return cleaned if cleaned else None
+    return opt_str(raw)
 
 
 def merge_notes(existing: str | None, extra: str | None) -> str | None:
@@ -105,7 +105,7 @@ def close_open_phase_record(
     updated = list(history)
     if not updated:
         if fallback_started_at is not None:
-            duration = max(1, int((now - fallback_started_at).total_seconds() // 86400) + 1)
+            duration = days_since(fallback_started_at, now)
             updated.append(
                 PhaseRecord(
                     phase=fallback_phase,
@@ -118,7 +118,7 @@ def close_open_phase_record(
         return updated
     last = updated[-1]
     if last.ended_at is None:
-        duration = max(1, int((now - last.started_at).total_seconds() // 86400) + 1)
+        duration = days_since(last.started_at, now)
         updated[-1] = replace(
             last,
             ended_at=now,
@@ -130,18 +130,12 @@ def close_open_phase_record(
 
 def clean_optional_positive_int(raw: Any) -> int | None:
     """Normalize an optional positive integer count (returns ``None`` for ``<= 0`` or empty)."""
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool) and math.isfinite(raw):
-        val = int(raw)
-        return val if val > 0 else None
-    return None
+    return optional_positive_int(raw)
 
 
 def clean_optional_positive_float(raw: Any) -> float | None:
     """Normalize an optional positive float (returns ``None`` for ``<= 0`` or empty)."""
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool) and math.isfinite(raw):
-        val = float(raw)
-        return round(val, 2) if val > 0.0 else None
-    return None
+    return optional_positive_float(raw)
 
 
 def _merge_run_snapshots(
@@ -179,11 +173,7 @@ def clean_optional_genetics(raw: Any) -> str | None:
 
 def clean_optional_harvest_day(raw: Any) -> int | None:
     """Normalize an optional expected harvest day (``21..240``; ``<= 0`` or ``None`` clears)."""
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool) and math.isfinite(raw):
-        val = int(raw)
-        if MIN_EXPECTED_HARVEST_DAY <= val <= MAX_EXPECTED_HARVEST_DAY:
-            return val
-    return None
+    return optional_harvest_day(raw)
 
 
 def clean_harvest_slot_preference(raw: Any) -> str | None:
@@ -344,7 +334,7 @@ def enrich_latest_run_with_drying(
         return None
     counters = state.counters
     anchor = counters.phase_started_at or counters.run_started_at or now
-    drying_days = max(1, int((now - anchor).total_seconds() // 86400) + 1)
+    drying_days = days_since(anchor, now)
     drying_kwh = round(counters.energy.energy_kwh_current_run, 4)
     merged_notes = merge_notes(latest.notes, clean_optional_text(notes))
     merged_journal = _merge_run_journal(latest.journal, state.current_run_journal)
@@ -494,7 +484,7 @@ def _archive_unarchived_post_harvest_run(
     )
     if state.active_phase is GrowthPhase.DRYING:
         anchor = state.counters.phase_started_at or now
-        drying_days = max(1, int((now - anchor).total_seconds() // 86400) + 1)
+        drying_days = days_since(anchor, now)
         drying_kwh = (
             round(state.counters.energy.phase_energy_kwh, 4)
             if state.counters.energy.phase_energy_kwh > 0.0
@@ -766,7 +756,6 @@ def apply_set_phase_day(
         state.current_run_phase_history = [
             PhaseRecord(phase=state.active_phase.value, started_at=new_phase_start)
         ]
-    # Reset phase-specific control accumulators so PI/PPFD loops re-converge to new targets.
     state.counters = replace(
         prev,
         run_started_at=run_start,
@@ -787,13 +776,7 @@ def apply_reconfigured_state(
 ) -> bool:
     """Apply reconfigured mode, phase, or phase_day edits to ``state``; return True if changed."""
     current_day = (
-        max(
-            1,
-            min(
-                365,
-                int((now - state.counters.phase_started_at).total_seconds() // 86400) + 1,
-            ),
-        )
+        min(365, days_since(state.counters.phase_started_at, now))
         if state.counters.phase_started_at is not None
         else max(1, min(365, fallback_day))
     )
@@ -1006,7 +989,6 @@ def apply_update_run_metadata(
     if is_active:
         base_meta = replace(
             state.current_run_metadata,
-            run_name=state.current_run_metadata.run_name,
             genetics_type=state.current_run_metadata.genetics_type
             or str(entry.data.get(CONF_GENETICS_TYPE, GeneticsType.PHOTOPERIOD.value)),
         )
@@ -1054,11 +1036,7 @@ def resolve_run_context_for_timestamp(
     fallback_phase_started_at: datetime | None,
 ) -> tuple[int, str, int]:
     """Derive ``(run_day, phase, phase_day)`` for ``timestamp_utc`` from phase history."""
-    run_day = (
-        max(1, int((timestamp_utc - run_started_at).total_seconds() // 86400) + 1)
-        if run_started_at is not None
-        else 1
-    )
+    run_day = days_since(run_started_at, timestamp_utc)
     # Do not break on first match: at exact phase boundaries, the newly entered phase wins.
     matched: PhaseRecord | None = None
     for rec in phase_history:
@@ -1072,12 +1050,8 @@ def resolve_run_context_for_timestamp(
         else:
             matched = phase_history[-1]
     if matched is not None:
-        phase_day = max(1, int((timestamp_utc - matched.started_at).total_seconds() // 86400) + 1)
+        phase_day = days_since(matched.started_at, timestamp_utc)
         return run_day, matched.phase, phase_day
 
-    phase_day = (
-        max(1, int((timestamp_utc - fallback_phase_started_at).total_seconds() // 86400) + 1)
-        if fallback_phase_started_at is not None
-        else 1
-    )
+    phase_day = days_since(fallback_phase_started_at, timestamp_utc)
     return run_day, fallback_phase, phase_day

@@ -576,3 +576,84 @@ async def test_options_flow_multi_camera_save_reopen_dedupe_and_clear(
     assert cleared["type"] == FlowResultType.CREATE_ENTRY
     assert FORM_PRIMARY_CAMERA not in entry.options
     assert CONF_TENT_CAMERAS not in entry.options
+
+
+async def test_options_flow_normalizes_scalar_types_and_catalog_lux_step(
+    hass: HomeAssistant,
+) -> None:
+    """OptionsFlow stores canonical int/float types and uses catalog step for lux factor."""
+    import pytest
+
+    from custom_components.kraut_control.const import (
+        CONF_LUX_TO_PPFD_FACTOR,
+        CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
+        SECTION_POWER_AND_LUX,
+    )
+    from custom_components.kraut_control.flows.options_schemas import (
+        build_options_auxiliary_sensors_schema,
+    )
+
+    entry = await create_growbox_entry(hass, "Canonical Types Tent")
+
+    # 1. Tuning step: NumberSelector yields floats; int-typed manual_hold_minutes must store as int
+    init_res = await hass.config_entries.options.async_init(entry.entry_id)
+    tuning_form = await hass.config_entries.options.async_configure(
+        str(init_res["flow_id"]),
+        {"next_step_id": "tuning"},
+    )
+    tuning_done = await hass.config_entries.options.async_configure(
+        str(tuning_form["flow_id"]),
+        {
+            CONF_FUSION_STRATEGY: "average",
+            CONF_PROPAGATION_DOME_USED: False,
+            CONF_MANUAL_HOLD_MINUTES: 45.0,
+            CONF_ELECTRICITY_PRICE_PER_KWH: 0.35,
+            SECTION_QUIET_HOURS: {
+                CONF_QUIET_HOURS_ENABLED: True,
+                CONF_QUIET_HOURS_START: "21:30",
+                CONF_QUIET_HOURS_END: "06:45",
+                CONF_QUIET_MAX_FAN_PCT: 40.0,
+            },
+        },
+    )
+    assert tuning_done["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert entry.options[CONF_MANUAL_HOLD_MINUTES] == 45
+    assert type(entry.options[CONF_MANUAL_HOLD_MINUTES]) is int
+    assert entry.options[CONF_QUIET_HOURS_START] == "21:30:00"
+    assert entry.options[CONF_QUIET_HOURS_END] == "06:45:00"
+
+    # 2. Auxiliary schema uses catalog step 0.001 for lux_to_ppfd_factor (never step="any")
+    aux_schema = build_options_auxiliary_sensors_schema(entry.options)
+    power_sec = next(
+        val
+        for key, val in aux_schema.schema.items()
+        if getattr(key, "schema", key) == SECTION_POWER_AND_LUX
+    )
+    lux_sel = next(
+        val
+        for key, val in power_sec.schema.schema.items()
+        if getattr(key, "schema", key) == CONF_LUX_TO_PPFD_FACTOR
+    )
+    assert lux_sel.config["step"] == pytest.approx(0.001)
+
+    # 3. Auxiliary step normalizes tent_door_open_delay_seconds to int
+    init_aux = await hass.config_entries.options.async_init(entry.entry_id)
+    aux_form = await hass.config_entries.options.async_configure(
+        str(init_aux["flow_id"]),
+        {"next_step_id": "auxiliary_sensors"},
+    )
+    aux_done = await hass.config_entries.options.async_configure(
+        str(aux_form["flow_id"]),
+        {
+            CONF_TENT_DOOR_OPEN_DELAY_SECONDS: 25.0,
+            SECTION_POWER_AND_LUX: {
+                CONF_LUX_TO_PPFD_FACTOR: 0.0185,
+            },
+        },
+    )
+    assert aux_done["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert entry.options[CONF_TENT_DOOR_OPEN_DELAY_SECONDS] == 25
+    assert type(entry.options[CONF_TENT_DOOR_OPEN_DELAY_SECONDS]) is int
+    assert entry.options[CONF_LUX_TO_PPFD_FACTOR] == pytest.approx(0.0185)

@@ -3,25 +3,23 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import datetime
+from typing import Any
 
-from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
-from homeassistant.util import slugify
 
-from ...const import DOMAIN
-from ...identifiers import entity_unique_id, entry_display_name, friendly_entity_name
+from ...const import (
+    CONF_HUMIDITY_SENSORS,
+    CONF_SENSOR_PLACEMENTS,
+    CONF_TEMP_SENSORS,
+)
+from ...engine import SensorSample
+from ...identifiers import entity_unique_id, friendly_entity_name
 from ...models import KrautControlConfigEntry
-
-
-def _loaded_entries(hass: HomeAssistant) -> list[KrautControlConfigEntry]:
-    return [
-        entry
-        for entry in hass.config_entries.async_entries(DOMAIN)
-        if entry.state is ConfigEntryState.LOADED
-        and entry.disabled_by is None
-        and getattr(entry, "runtime_data", None) is not None
-    ]
+from ...telemetry import read_sensor_list
+from ..dashboard.common import _loaded_entries as _loaded_entries
+from ..dashboard.common import _resolve_entry_in_list as _resolve_entry_in_list
 
 
 def _resolve_entry_for_widget(
@@ -33,26 +31,13 @@ def _resolve_entry_for_widget(
     loaded = _loaded_entries(hass)
     if not loaded:
         return None
-    entity_reg = er.async_get(hass)
-    if entity_id and (ent_entry := entity_reg.async_get(entity_id.strip())) is not None:
-        matched = next(
-            (item for item in loaded if item.entry_id == ent_entry.config_entry_id),
-            None,
-        )
-        if matched is not None:
-            return matched
-
-    if not growbox or not growbox.strip():
-        return loaded[0]
-
-    needle = growbox.strip()
-    needle_lower = needle.lower()
-    needle_slug = slugify(needle)
-    for entry in loaded:
-        name = entry_display_name(entry)
-        if entry.entry_id == needle or name.lower() == needle_lower or slugify(name) == needle_slug:
-            return entry
-    return None
+    entity_reg = er.async_get(hass) if entity_id else None
+    return _resolve_entry_in_list(
+        loaded,
+        growbox=growbox,
+        entity_id=entity_id,
+        entity_reg=entity_reg,
+    )
 
 
 def _build_entry_entity_map(
@@ -75,12 +60,38 @@ def _lookup_entity_id(
     entity_map: Mapping[str, str] | None = None,
 ) -> str | None:
     uid = entity_unique_id(entry_id, key, subentry_id=subentry_id)
-    if entity_map is not None:
-        return entity_map.get(uid)
-    for item in er.async_entries_for_config_entry(entity_reg, entry_id):
-        if item.unique_id == uid and item.disabled_by is None:
-            return item.entity_id
-    return None
+    resolved_map = (
+        entity_map if entity_map is not None else _build_entry_entity_map(entity_reg, entry_id)
+    )
+    return resolved_map.get(uid)
+
+
+def read_tent_climate_probes(
+    hass: HomeAssistant,
+    *,
+    entry_data: Mapping[str, Any],
+    entry_options: Mapping[str, Any],
+    now_utc: datetime,
+) -> tuple[tuple[SensorSample, ...], tuple[SensorSample, ...]]:
+    """Read configured tent temperature and humidity probe samples with resolved placements."""
+    raw_placements = entry_options.get(CONF_SENSOR_PLACEMENTS)
+    placements: Mapping[str, Any] | None = (
+        raw_placements if isinstance(raw_placements, Mapping) else None
+    )
+    temp_samples = read_sensor_list(
+        hass,
+        entry_data.get(CONF_TEMP_SENSORS, ()),
+        is_temperature=True,
+        now_utc=now_utc,
+        sensor_placements=placements,
+    )
+    rh_samples = read_sensor_list(
+        hass,
+        entry_data.get(CONF_HUMIDITY_SENSORS, ()),
+        now_utc=now_utc,
+        sensor_placements=placements,
+    )
+    return temp_samples, rh_samples
 
 
 def _friendly_name(hass: HomeAssistant, entity_id: str) -> str:

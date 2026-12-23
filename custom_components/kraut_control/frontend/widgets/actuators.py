@@ -22,10 +22,8 @@ from ...adapters import (
     SwitchedPowerAdapter,
 )
 from ...const import (
-    CONF_HUMIDITY_SENSORS,
+    CONF_IRRIGATION_ACTUATOR,
     CONF_ROOM_NAME,
-    CONF_SENSOR_PLACEMENTS,
-    CONF_TEMP_SENSORS,
     CONF_ZONE_NAME,
 )
 from ...engine import (
@@ -40,7 +38,6 @@ from ...engine.capacity import lung_room_role_load_key
 from ...entity_state import is_state_unavailable
 from ...i18n import format_number, normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
-from ...telemetry import read_sensor_list
 from ..schemas import (
     ActuatorCapacityState,
     ActuatorControlState,
@@ -58,6 +55,7 @@ from .common import (
     _lookup_entity_id,
     _not_found_empty_message,
     _resolve_entry_for_widget,
+    read_tent_climate_probes,
 )
 
 _ROLE_ICONS: Final[dict[ActuatorRole, str]] = {
@@ -645,22 +643,11 @@ def _build_tent_sensor_rows(
     labels: dict[str, str],
 ) -> list[ActuatorOverviewSensor]:
     """Serialize configured tent climate probes with placement badges for Devices & Control."""
-    raw_placements = entry_options.get(CONF_SENSOR_PLACEMENTS)
-    placements: Mapping[str, Any] | None = (
-        raw_placements if isinstance(raw_placements, Mapping) else None
-    )
-    temp_samples = read_sensor_list(
+    temp_samples, rh_samples = read_tent_climate_probes(
         hass,
-        entry_data.get(CONF_TEMP_SENSORS, ()),
-        is_temperature=True,
+        entry_data=entry_data,
+        entry_options=entry_options,
         now_utc=now_utc,
-        sensor_placements=placements,
-    )
-    rh_samples = read_sensor_list(
-        hass,
-        entry_data.get(CONF_HUMIDITY_SENSORS, ()),
-        now_utc=now_utc,
-        sensor_placements=placements,
     )
     rows: list[ActuatorOverviewSensor] = []
     metric_batches: tuple[tuple[ClimateProbeMetric, tuple[Any, ...]], ...] = (
@@ -740,7 +727,7 @@ def build_actuator_overview_response(
 
     irr_zone_names: dict[str, str] = {}
     for irr_sub in coord.irrigation_zone_subentries:
-        act_id = str(irr_sub.data.get("irrigation_actuator", "")).strip()
+        act_id = str(irr_sub.data.get(CONF_IRRIGATION_ACTUATOR, "")).strip()
         if act_id:
             irr_zone_names[act_id] = str(irr_sub.data.get(CONF_ZONE_NAME, irr_sub.title))
 

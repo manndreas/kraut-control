@@ -1,4 +1,4 @@
-"""Shared Lung-Room sibling discovery (TD-13).
+"""Shared Lung-Room sibling discovery.
 
 Growboxes that bind the same physical room share one Lung-Room subentry configuration.
 Repairs, coordinator settings sync and flows all resolve "who shares my room" here.
@@ -10,14 +10,22 @@ from collections.abc import Collection, Iterator
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import HomeAssistant
+from homeassistant.util import slugify
 
+from .coercion import opt_str
 from .const import CONF_ROOM_NAME, DOMAIN, SUBENTRY_TYPE_LUNG_ROOM
-from .identifiers import config_entry_unique_id
 
 
 def lung_room_key(subentry: ConfigSubentry) -> str:
     """Return the normalized shared-room key of a Lung-Room subentry."""
-    return config_entry_unique_id(str(subentry.data.get(CONF_ROOM_NAME, subentry.title)))
+    raw_name = opt_str(subentry.data.get(CONF_ROOM_NAME)) or opt_str(subentry.title)
+    if raw_name is not None:
+        normalized = slugify(raw_name)
+        # HA slugify() yields "unknown" for emoji/punctuation-only names; fall back to the
+        # immutable subentry_id so unrelated rooms never collide on a shared fallback key.
+        if normalized and (normalized != "unknown" or raw_name.casefold() == "unknown"):
+            return normalized
+    return subentry.subentry_id
 
 
 def iter_lung_room_siblings(

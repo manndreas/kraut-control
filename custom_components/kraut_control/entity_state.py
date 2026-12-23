@@ -1,4 +1,4 @@
-"""Explicit entity-availability and power-reading helpers (TD-14).
+"""Explicit entity-availability and power-reading helpers.
 
 Two availability semantics exist; the names state which one is meant:
 

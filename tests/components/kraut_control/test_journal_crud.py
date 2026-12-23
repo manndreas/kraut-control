@@ -1025,7 +1025,7 @@ async def test_delete_snapshot_and_streaming_zip_export(
 
     # 1) Streaming ZIP endpoint for active run (never triggers PIL timelapse generation!)
     with patch(
-        "custom_components.kraut_control.runs.export.async_generate_run_timelapse"
+        "custom_components.kraut_control.runs.export.builder.async_generate_run_timelapse"
     ) as mock_tl_gen:
         status, headers, zip_bytes = await _invoke_zip_view(
             hass, entry.entry_id, coord.stored_state.current_run_id

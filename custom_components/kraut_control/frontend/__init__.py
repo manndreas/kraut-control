@@ -7,7 +7,6 @@ from homeassistant.core import HomeAssistant
 from .dashboard import (
     build_dashboard_config,
     build_field_guide_payload,
-    build_phase_tip_response,
     build_section_config,
     build_view_config,
     export_dashboard_yaml,
@@ -29,6 +28,7 @@ from .widgets import (
     build_journal_response,
     build_light_cycle_response,
     build_nav_summary_response,
+    build_phase_tip_response,
     build_run_overview_response,
     build_settings_catalog_response,
 )

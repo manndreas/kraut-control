@@ -58,13 +58,15 @@ from .coordinator import (
     KrautControlCoordinator,
 )
 from .coordinator.read_models import (
+    ReadModelCache,
     RunEnergyProjection,
+    collect_override_summary,
     compute_run_energy_projection,
     entry_genetics,
+    evaluate_phase_plan_status,
     resolve_stability_summary,
 )
 from .engine import (
-    PLAN_PHASES,
     ActuatorRole,
     ControllerStatus,
     IrrigationZoneStatus,
@@ -74,8 +76,6 @@ from .engine import (
     evaluate_effective_photoperiod,
     evaluate_ventilation_feasibility,
     is_manual_inspection_light_active,
-    is_phase_plan_due,
-    resolve_phase_plan_days,
 )
 from .entity import KrautControlEntity
 from .i18n import format_action_hint, format_number, normalize_language, t_or
@@ -104,14 +104,7 @@ def _active_maintenance_pause_until(data: GrowboxCoordinatorData) -> datetime | 
 
 
 def _manual_hold_max_until(data: GrowboxCoordinatorData) -> datetime | None:
-    now = data.snapshot.now_utc
-    holds = [
-        a.manual_hold_until
-        for a in data.snapshot.actuators
-        if a.manual_hold_until is not None and a.manual_hold_until > now
-    ]
-    holds.extend(until for until in data.room_manual_holds.values() if until > now)
-    return max(holds) if holds else None
+    return collect_override_summary(data, data.snapshot.now_utc).latest_hold_until
 
 
 def _calibrated_nominal_ppfd(coord: KrautControlCoordinator) -> float | None:
@@ -203,6 +196,26 @@ def _has_akf(coord: KrautControlCoordinator) -> bool:
     )
 
 
+def _serialize_limited_actuators(
+    data: GrowboxCoordinatorData,
+    lang: str,
+) -> list[dict[str, Any]]:
+    return [
+        {
+            "actuator_id": strip_actuator_role_prefix(item.actuator_id),
+            "role": item.role.value,
+            "role_label": t_or(lang, f"logbook.roles.{item.role.value}", item.role.value),
+            "kind": item.kind,
+            "unconstrained_pct": round(item.unconstrained_pct, 1),
+            "applied_pct": round(item.applied_pct, 1),
+            "relevant": item.relevant,
+            "safety_purge_capped": item.safety_purge_capped,
+            "priority": priority_code(item.priority),
+        }
+        for item in data.result.limited_actuators
+    ]
+
+
 def _status_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
     data = coord.data
     now = data.snapshot.now_utc
@@ -217,53 +230,13 @@ def _status_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any
         photo_is_lights_on=coord.is_currently_lights_on(),
         status=data.result.status,
     )
-    held_actuators: list[str] = []
-    for a in data.snapshot.actuators:
-        if a.manual_hold_until is not None and a.manual_hold_until > now:
-            eid = strip_actuator_role_prefix(a.actuator_id)
-            if eid not in held_actuators:
-                held_actuators.append(eid)
-    for room_act_id, room_until in sorted(data.room_manual_holds.items()):
-        if room_until > now and room_act_id not in held_actuators:
-            held_actuators.append(room_act_id)
-    excluded_actuators: list[str] = []
-    for a in data.snapshot.actuators:
-        if a.excluded:
-            eid = strip_actuator_role_prefix(a.actuator_id)
-            if eid not in excluded_actuators:
-                excluded_actuators.append(eid)
-    for room_act_id in sorted(data.room_exclusions):
-        if room_act_id not in excluded_actuators:
-            excluded_actuators.append(room_act_id)
+    overrides = collect_override_summary(data, now)
+    held_actuators = list(overrides.held_entity_ids)
+    excluded_actuators = list(overrides.excluded_entity_ids)
     lang = normalize_language(getattr(coord.hass.config, "language", "en"))
     reason_key = data.result.reason_key
     conflict = data.result.climate_conflict
-    limited_actuators = [
-        {
-            "actuator_id": strip_actuator_role_prefix(item.actuator_id),
-            "role": item.role.value,
-            "role_label": t_or(lang, f"logbook.roles.{item.role.value}", item.role.value),
-            "kind": item.kind,
-            "unconstrained_pct": round(item.unconstrained_pct, 1),
-            "applied_pct": round(item.applied_pct, 1),
-            "relevant": item.relevant,
-            "safety_purge_capped": item.safety_purge_capped,
-            "priority": priority_code(item.priority),
-        }
-        for item in data.result.limited_actuators
-    ]
-    state = coord.stored_state
-    phase_day = _days_since(data.result.counters.phase_started_at, now)
-    genetics = entry_genetics(
-        state.current_run_metadata.genetics_type or coord.entry.data.get(CONF_GENETICS_TYPE)
-    )
-    phase_due, planned_days = is_phase_plan_due(
-        active_phase=state.active_phase,
-        phase_day=phase_day,
-        genetics=genetics,
-        custom_plan=state.current_run_phase_plan,
-    )
-    resolved_plan = resolve_phase_plan_days(genetics, state.current_run_phase_plan)
+    plan_status = evaluate_phase_plan_status(coord)
     return {
         "reason_key": reason_key,
         "status_reason": t_or(lang, f"logbook.reasons.{reason_key}", reason_key),
@@ -275,13 +248,13 @@ def _status_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any
         "climate_conflict_detail": (
             t_or(lang, f"status_card.conflict_{conflict}_detail", "") if conflict else None
         ),
-        "limited_actuators": limited_actuators,
+        "limited_actuators": _serialize_limited_actuators(data, lang),
         "capacity_diagnostics": dict(data.result.capacity_states),
         "action_hints": [format_action_hint(hint, lang=lang) for hint in data.result.action_hints],
         "lights_on_shift": _format_lights_on_shift_attr(data.result.counters.lights_on_shift),
-        "phase_plan_due": phase_due,
-        "phase_plan_target_days": planned_days,
-        "phase_plan_days": {p.value: resolved_plan[p] for p in PLAN_PHASES},
+        "phase_plan_due": plan_status.due,
+        "phase_plan_target_days": plan_status.planned_days,
+        "phase_plan_days": plan_status.phase_plan_days,
         "operating_mode": data.snapshot.operating_mode.value,
         "is_lights_on": data.result.is_lights_on,
         "advisor_recommendation": data.result.advisor_recommendation,
@@ -309,7 +282,7 @@ def _format_pre_cooling_detail(
     base_temp_c: float | None,
     target_temp_c: float | None,
 ) -> str | None:
-    """Format a calm localized Lung-Room pre-cooling status subtitle (#39 S2)."""
+    """Format a calm localized Lung-Room pre-cooling status subtitle."""
     if target_temp_c is None:
         return None
     target_str = format_number(target_temp_c, lang, decimals=1)
@@ -765,39 +738,14 @@ async def async_setup_entry(
         async_add_entities(jar_sensors, config_subentry_id=jar_sub.subentry_id)
 
     for irr_sub in coordinator.irrigation_zone_subentries:
-        zone_sensors: list[SensorEntity] = [
-            KrautControlIrrigationZoneSensor(coordinator, irr_sub, IRRIGATION_STATUS_DESCRIPTION),
-            KrautControlIrrigationZoneSensor(
-                coordinator,
-                irr_sub,
-                IRRIGATION_DAILY_RUNTIME_DESCRIPTION,
-            ),
-        ]
-        if irr_sub.data.get(CONF_SOIL_MOISTURE_SENSOR):
-            zone_sensors.append(
-                KrautControlIrrigationZoneSensor(
-                    coordinator,
-                    irr_sub,
-                    IRRIGATION_SOIL_MOISTURE_DESCRIPTION,
-                )
-            )
-        if irr_sub.data.get(CONF_EC_SENSOR):
-            zone_sensors.append(
-                KrautControlIrrigationZoneSensor(coordinator, irr_sub, IRRIGATION_EC_DESCRIPTION)
-            )
-        if irr_sub.data.get(CONF_PH_SENSOR):
-            zone_sensors.append(
-                KrautControlIrrigationZoneSensor(coordinator, irr_sub, IRRIGATION_PH_DESCRIPTION)
-            )
-        if irr_sub.data.get(CONF_WATER_TEMP_SENSOR):
-            zone_sensors.append(
-                KrautControlIrrigationZoneSensor(
-                    coordinator,
-                    irr_sub,
-                    IRRIGATION_WATER_TEMP_DESCRIPTION,
-                )
-            )
-        async_add_entities(zone_sensors, config_subentry_id=irr_sub.subentry_id)
+        async_add_entities(
+            [
+                KrautControlIrrigationZoneSensor(coordinator, irr_sub, desc)
+                for desc in IRRIGATION_SENSOR_DESCRIPTIONS
+                if desc.capability_fn(irr_sub.data)
+            ],
+            config_subentry_id=irr_sub.subentry_id,
+        )
 
 
 class KrautControlSensor(KrautControlEntity, SensorEntity):
@@ -995,8 +943,7 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
 
     def __init__(self, coordinator: KrautControlCoordinator) -> None:
         super().__init__(coordinator, "projected_run_electricity_cost")
-        self._cached_key: tuple[Any, ...] | None = None
-        self._cached_forecast: RunEnergyProjection | None = None
+        self._fallback_cache = ReadModelCache()
 
     def _compute_projection(self) -> RunEnergyProjection:
         data = self.coordinator.data
@@ -1029,30 +976,8 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
         targets = getattr(data.snapshot, "targets", None)
         active_hours_on = getattr(targets, "hours_on", None)
         active_light_pct = getattr(targets, "default_light_intensity_pct", None)
-        plan_key = tuple(sorted(phase_plan.items()))
-        # Key on immutable forecast inputs instead of id(data), which CPython can recycle after GC.
-        cache_key = (
-            data.snapshot.now_utc,
-            counters.energy.energy_kwh_current_run,
-            counters.energy.phase_energy_kwh,
-            counters.energy.phase_energy_hours,
-            counters.energy.role_energy_kwh,
-            counters.energy.light_dim_curve,
-            counters.run_started_at,
-            counters.phase_started_at,
-            active_phase.value,
-            price,
-            genetics.value,
-            autoflower_h,
-            active_hours_on,
-            active_light_pct,
-            plan_key,
-            len(phase_history),
-            len(run_history),
-        )
-        if self._cached_key == cache_key and self._cached_forecast is not None:
-            return self._cached_forecast
-        forecast = compute_run_energy_projection(
+        cache: ReadModelCache = getattr(self.coordinator, "read_model_cache", self._fallback_cache)
+        return compute_run_energy_projection(
             counters=counters,
             now_utc=data.snapshot.now_utc,
             active_phase=active_phase,
@@ -1064,10 +989,8 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
             active_light_intensity_pct=active_light_pct,
             phase_history=phase_history,
             run_history=run_history,
+            cache=cache,
         )
-        self._cached_key = cache_key
-        self._cached_forecast = forecast
-        return forecast
 
     @property
     def native_unit_of_measurement(self) -> str:
@@ -1191,6 +1114,7 @@ class KrautControlIrrigationSensorDescription(SensorEntityDescription):
     """Declarative sensor description scoped to an ``IrrigationZoneRuntime``."""
 
     value_fn: Callable[[IrrigationZoneRuntime], float | int | str | None]
+    capability_fn: Callable[[Mapping[str, Any]], bool] = lambda _d: True
 
 
 IRRIGATION_STATUS_DESCRIPTION = KrautControlIrrigationSensorDescription(
@@ -1220,6 +1144,7 @@ IRRIGATION_SOIL_MOISTURE_DESCRIPTION = KrautControlIrrigationSensorDescription(
     state_class=SensorStateClass.MEASUREMENT,
     suggested_display_precision=1,
     value_fn=lambda rt: rt.telemetry.soil_moisture_vwc_pct,
+    capability_fn=lambda d: bool(d.get(CONF_SOIL_MOISTURE_SENSOR)),
 )
 
 IRRIGATION_EC_DESCRIPTION = KrautControlIrrigationSensorDescription(
@@ -1230,6 +1155,7 @@ IRRIGATION_EC_DESCRIPTION = KrautControlIrrigationSensorDescription(
     state_class=SensorStateClass.MEASUREMENT,
     suggested_display_precision=2,
     value_fn=lambda rt: rt.telemetry.ec_ms_cm,
+    capability_fn=lambda d: bool(d.get(CONF_EC_SENSOR)),
 )
 
 IRRIGATION_PH_DESCRIPTION = KrautControlIrrigationSensorDescription(
@@ -1239,6 +1165,7 @@ IRRIGATION_PH_DESCRIPTION = KrautControlIrrigationSensorDescription(
     state_class=SensorStateClass.MEASUREMENT,
     suggested_display_precision=2,
     value_fn=lambda rt: rt.telemetry.ph,
+    capability_fn=lambda d: bool(d.get(CONF_PH_SENSOR)),
 )
 
 IRRIGATION_WATER_TEMP_DESCRIPTION = KrautControlIrrigationSensorDescription(
@@ -1249,6 +1176,7 @@ IRRIGATION_WATER_TEMP_DESCRIPTION = KrautControlIrrigationSensorDescription(
     state_class=SensorStateClass.MEASUREMENT,
     suggested_display_precision=1,
     value_fn=lambda rt: rt.telemetry.water_temp_c,
+    capability_fn=lambda d: bool(d.get(CONF_WATER_TEMP_SENSOR)),
 )
 
 IRRIGATION_SENSOR_DESCRIPTIONS: tuple[KrautControlIrrigationSensorDescription, ...] = (

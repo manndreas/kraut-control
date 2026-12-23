@@ -61,7 +61,6 @@ from .const import (
 from .dashboard import (
     build_dashboard_config,
     build_field_guide_payload,
-    build_phase_tip_response,
     build_section_config,
     build_view_config,
 )
@@ -88,6 +87,7 @@ from .widgets import (
     build_journal_response,
     build_light_cycle_response,
     build_nav_summary_response,
+    build_phase_tip_response,
     build_run_overview_response,
     build_settings_catalog_response,
     resolve_active_timelapse_rel_paths,
@@ -514,34 +514,12 @@ async def _ws_handle_ai_upload_photo(
     msg: dict[str, Any],
 ) -> None:
     """Store a temporary user photo in memory for one ``analyze_growbox`` call."""
-    # Reject oversized base64 / data-URI payloads before allocating or decoding in executor
-    # (+16 for base64 padding/whitespace, +128 for an optional data:<mime>;base64, prefix).
-    max_encoded = ((AI_UPLOAD_MAX_BYTES * 4) // 3) + 16
-    raw_in = msg.get("data")
-    if not isinstance(raw_in, str) or len(raw_in) > max_encoded + 128:
+    raw_bytes, err_code, err_msg = await _decode_validated_base64_image(hass, msg.get("data"))
+    if err_code is not None or raw_bytes is None:
         connection.send_error(
             msg["id"],
-            "photo_size_exceeded",
-            "Image exceeds the 2 MB upload limit.",
-        )
-        return
-    raw_payload = raw_in.strip()
-    if raw_payload.startswith("data:") and ";base64," in raw_payload:
-        raw_payload = raw_payload.split(";base64,", 1)[1].strip()
-    if not raw_payload or len(raw_payload) > max_encoded:
-        connection.send_error(
-            msg["id"],
-            "photo_size_exceeded",
-            "Image exceeds the 2 MB upload limit.",
-        )
-        return
-    try:
-        raw_bytes = await hass.async_add_executor_job(_decode_base64_payload, raw_payload)
-    except ValueError, binascii.Error:
-        connection.send_error(
-            msg["id"],
-            "invalid_base64",
-            "Invalid base64 image payload.",
+            err_code or "invalid_image_format",
+            err_msg or "Unsupported or oversized image (must be JPEG, PNG, or WebP <= 2 MB).",
         )
         return
     # Bind the ephemeral photo to the uploading HA user so other users cannot reference it.
