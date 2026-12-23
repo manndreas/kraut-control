@@ -66,21 +66,23 @@ def _classify_climate_check(
     entity_id: str | None,
 ) -> CuringClimateCheck:
     """Serialize one compact drying 60/60 target-band climate check chip."""
+    low_r = round(low, 1)
+    high_r = round(high, 1)
     status: CuringMetricCheckStatus
     if value is None:
         status = "unavailable"
         rounded: float | None = None
     else:
         rounded = round(value, 1)
-        if value < low:
+        if rounded < low_r:
             status = "low"
-        elif value > high:
+        elif rounded > high_r:
             status = "high"
         else:
             status = "ok"
     return {
         "value": rounded,
-        "band": (round(low, 1), round(high, 1)),
+        "band": (low_r, high_r),
         "unit": unit,
         "status": status,
         "entity_id": entity_id,
@@ -99,11 +101,14 @@ def _classify_jar_rh_status(
         return "unavailable"
     if burp_needed:
         return "burp_needed"
-    if humidity_pct > target_high:
+    rounded = round(humidity_pct, 1)
+    low_r = round(target_low, 1)
+    high_r = round(target_high, 1)
+    if rounded > high_r:
         return "elevated"
-    if humidity_pct >= target_low:
+    if rounded >= low_r:
         return "in_band"
-    if humidity_pct >= _CURING_TOO_DRY_RH_PCT:
+    if rounded >= _CURING_TOO_DRY_RH_PCT:
         return "dry"
     return "too_dry"
 
@@ -119,20 +124,21 @@ def _build_drying_payload(
     eff_targets: EffectivePhaseTargets,
 ) -> CuringDryingPayload:
     """Serialize Drying 60/60 equilibrium readiness and live target checks."""
-    eq_hours = round(
-        max(
-            0.0,
-            data.result.counters.drying_equilibrium_hours if data is not None else stored_eq_hours,
-        ),
-        1,
+    raw_eq_hours = max(
+        0.0,
+        data.result.counters.drying_equilibrium_hours if data is not None else stored_eq_hours,
     )
     eq_target = float(DEFAULT_DRYING_EQUILIBRIUM_HOURS)
-    eq_pct = round(min(100.0, (eq_hours / eq_target) * 100.0), 1) if eq_target > 0.0 else 0.0
     eq_ready = (
         bool(data.result.drying_equilibrium_reached)
         if data is not None
-        else (eq_hours >= eq_target)
+        else (raw_eq_hours >= eq_target)
     )
+    eq_hours = round(raw_eq_hours, 1)
+    # Never display 24.0 / 24 h (100%) while the unrounded engine counter has not reached readiness.
+    if not eq_ready and eq_hours >= eq_target:
+        eq_hours = round(max(0.0, eq_target - 0.1), 1)
+    eq_pct = 100.0 if eq_ready else min(99.9, round((raw_eq_hours / eq_target) * 100.0, 1))
 
     # Consume the engine's canonical flag so UI status never contradicts equilibrium resets.
     active_moisture_intervention = (

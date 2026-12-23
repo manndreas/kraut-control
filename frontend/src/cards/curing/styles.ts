@@ -29,7 +29,7 @@ export const CURING_CARD_STYLES = css`
     display: inline-flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 5px;
+    gap: 8px;
     min-width: 0;
   }
 
@@ -215,7 +215,7 @@ export const CURING_CARD_STYLES = css`
   .cur-eq-fill {
     height: 100%;
     border-radius: var(--kc-radius-pill);
-    background: var(--info-color, #0ea5e9);
+    background: color-mix(in srgb, var(--info-color, #0ea5e9) 76%, var(--primary-text-color));
     transition: width 0.25s ease;
   }
 
@@ -224,16 +224,15 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-eq-fill.is-ok {
-    background: var(--success-color, #10b981);
+    background: color-mix(in srgb, var(--success-color, #10b981) 74%, var(--primary-text-color));
   }
 
   .cur-eq-fill.is-warn {
-    background: var(--warning-color, #f59e0b);
+    background: color-mix(in srgb, var(--warning-color, #f59e0b) 64%, var(--primary-text-color));
   }
 
   .cur-eq-fill.is-muted {
     background: var(--secondary-text-color);
-    opacity: 0.45;
   }
 
   .cur-eq-hours {
@@ -398,7 +397,7 @@ export const CURING_CARD_STYLES = css`
   .cur-jar {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 6px;
     padding: 10px 0;
     border-top: 1px solid var(--kc-divider);
   }
@@ -645,6 +644,8 @@ export const CURING_CARD_STYLES = css`
 
   button.cur-gauge {
     appearance: none;
+    height: auto;
+    min-height: 24px;
     padding: 0;
     border: none;
     background: transparent;
@@ -682,25 +683,25 @@ export const CURING_CARD_STYLES = css`
     height: 14px;
     transform: translate(-50%, -50%);
     border-radius: 1px;
-    background: color-mix(in srgb, var(--error-color, #e53935) 80%, transparent);
+    background: color-mix(in srgb, var(--error-color, #e53935) 86%, var(--primary-text-color));
     pointer-events: none;
     z-index: 1;
   }
 
   .cur-gauge-needle.is-ok {
-    background: var(--success-color, #10b981);
+    background: color-mix(in srgb, var(--success-color, #10b981) 74%, var(--primary-text-color));
   }
 
   .cur-gauge-needle.is-error {
-    background: var(--error-color, #e53935);
+    background: color-mix(in srgb, var(--error-color, #e53935) 86%, var(--primary-text-color));
   }
 
   .cur-gauge-needle.is-warn {
-    background: var(--warning-color, #f59e0b);
+    background: color-mix(in srgb, var(--warning-color, #f59e0b) 64%, var(--primary-text-color));
   }
 
   .cur-gauge-needle.is-info {
-    background: var(--info-color, #3b82f6);
+    background: color-mix(in srgb, var(--info-color, #3b82f6) 76%, var(--primary-text-color));
   }
 
   /* Flat unbordered legend row documenting every color drawn in the RH bullet gauge. */
@@ -732,7 +733,7 @@ export const CURING_CARD_STYLES = css`
 
   .cur-legend-swatch.is-too-dry {
     background: color-mix(in srgb, var(--warning-color, #f59e0b) 38%, transparent);
-    border: 1px solid color-mix(in srgb, var(--warning-color, #f59e0b) 65%, transparent);
+    border: 1px solid var(--kc-warn-accent);
   }
 
   .cur-legend-swatch.is-optimal {
@@ -821,7 +822,11 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-burp-pick-chip.is-selected ha-icon {
-    color: var(--primary-color, #03a9f4);
+    color: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
+  }
+
+  .cur-burp-warn {
+    margin-top: 0;
   }
 
   .cur-burp-preview {

@@ -203,6 +203,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   return on error dismiss; guarded display-only `setConfig` toggles, stale
   in-flight actions across growbox switches, reconnect/`visibilitychange` clock
   sync, fractional custom VWC bands, and `0 s` daily-cap budget tone.
+- **Drying & Curing Card (`curing-card`):** Aligned `paused_intervention`
+  status, icon (`mdi:pause-circle-outline`), and drying tooltip copy with the
+  engine's 15-minute moisture-control hysteresis (including active exhaust
+  drying) instead of falsely reporting `"Reset to 0 h"` while hours remain
+  accumulated; eliminated rounding contradictions at `23.96 h` equilibrium
+  readiness (live and cold start) and `60/60` climate/jar target-band edges;
+  enlarged interactive `button.cur-gauge` touch targets to `>= 24 px` and
+  eliminated `<kc-tooltip>` halo overlap with the `60/60 Equilibrium` button;
+  fixed the `< 55% RH` burp-picker warning layout (`.kc-alert-body` and zero
+  top margin); upgraded Light/Dark WCAG 1.4.11/1.4.3 contrast across selected
+  picker icons, progress fills, RH needles, burp ticks, too-dry legend borders,
+  and `.kc-btn-secondary:hover` text; capped narrow custom burp-band widths
+  against the burp zone, populated the Curing tooltip dynamically from custom
+  target bands, fixed duplicate-word offline temperature and disabled
+  `aria-label`s, added focus return on error dismiss, matched cold-start
+  `getCardSize()`, and guarded display-only `setConfig` toggles, in-flight burp
+  logging across growbox switches, removed `status_entity_id`, and
+  reconnect/`visibilitychange` clock refreshes.
 - **Dashboard Cards, Timers & Mobile Polish:** Preserved card content during
   brief refresh errors, fixed clock-skew countdown drift and stale `"1 min"`
   timers (syncing on browser tab resume), made Curing jar gauges

@@ -443,7 +443,7 @@ test("kraut-control-curing-card renders 60/60 equilibrium, RH bullet gauges, leg
     expect(burpTick!.getBoundingClientRect().height).toBeGreaterThanOrEqual(12);
     expect(needle!.getBoundingClientRect().width).toBeGreaterThanOrEqual(10);
 
-    // Top-first burp alert banner, WCAG 2.5.8 touch target heights, and interactive burp picker
+    // Top-first burp alert banner, WCAG 2.5.8 touch targets, and zero hitbox overlaps
     expect(card.shadowRoot?.querySelector('[data-burp-banner="true"]')).not.toBeNull();
     const jar1Pill = card.shadowRoot?.querySelector<HTMLElement>(
       '[data-jar-status-pill="jar1"].is-error',
@@ -453,6 +453,41 @@ test("kraut-control-curing-card renders 60/60 equilibrium, RH bullet gauges, leg
     expect(jar1Pill!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
     const jar1Temp = card.shadowRoot?.querySelector<HTMLElement>('[data-jar-temp="jar1"]');
     expect(jar1Temp!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+    const jar1GaugeBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-jar-id="jar1"] button.cur-gauge',
+    );
+    expect(jar1GaugeBtn).not.toBeNull();
+    expect(jar1GaugeBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+
+    // Check 0px hitbox overlap at 412px and 360px (including <kc-tooltip> 7px halo)
+    const assertCuringHitboxes = () => {
+      const eqBtn = card.shadowRoot?.querySelector<HTMLElement>('[data-drying-eq-btn="true"]');
+      const eqTip = card.shadowRoot
+        ?.querySelector<HTMLElement>("kc-tooltip")
+        ?.shadowRoot?.querySelector<HTMLElement>(".kc-tip-btn");
+      expect(eqBtn).not.toBeNull();
+      expect(eqTip).not.toBeNull();
+      const eqRect = eqBtn!.getBoundingClientRect();
+      const tipRect = eqTip!.getBoundingClientRect();
+      if (Math.abs(eqRect.top - tipRect.top) < 12) {
+        expect(eqRect.right).toBeLessThanOrEqual(tipRect.left - 7 + 0.5);
+      }
+      const rhBtn = card.shadowRoot?.querySelector<HTMLElement>('[data-jar-rh="jar1"]');
+      const gaugeBtn = card.shadowRoot?.querySelector<HTMLElement>(
+        '[data-jar-id="jar1"] button.cur-gauge',
+      );
+      expect(rhBtn).not.toBeNull();
+      expect(gaugeBtn).not.toBeNull();
+      expect(rhBtn!.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        gaugeBtn!.getBoundingClientRect().top + 0.5,
+      );
+      expect(gaugeBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+    };
+    wrapper.style.width = "412px";
+    await nextFrame(card);
+    assertCuringHitboxes();
+    wrapper.style.width = "372px";
+    await nextFrame(card);
 
     const logBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-log-burp="true"]');
     expect(logBtn).not.toBeNull();
@@ -477,6 +512,7 @@ test("kraut-control-curing-card renders 60/60 equilibrium, RH bullet gauges, leg
     wrapper.style.width = "360px";
     await nextFrame(card);
     assertZeroOverflow(haCard!);
+    assertCuringHitboxes();
 
     // Open drying tooltip and dismiss with Escape inside real Chromium
     const dryingTip = card.shadowRoot?.querySelector<HTMLElement>("kc-tooltip");
@@ -539,6 +575,19 @@ test("kraut-control-curing-card renders 60/60 equilibrium, RH bullet gauges, leg
     const haCard2 = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
     assertZeroOverflow(haCard2!);
     expect(card.shadowRoot?.querySelector(".cur-jar-hint")).not.toBeNull();
+
+    // Open burp picker on too_dry jar and verify styled .kc-alert-body warning with 0px margin-top
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-log-burp="true"]')?.click();
+    await nextFrame(card);
+    const tooDryWarn = card.shadowRoot?.querySelector<HTMLElement>(
+      '[data-burp-too-dry-warn="true"]',
+    );
+    expect(tooDryWarn).not.toBeNull();
+    expect(tooDryWarn!.querySelector(".kc-alert-body ha-icon")).not.toBeNull();
+    expect(getComputedStyle(tooDryWarn!).marginTop).toBe("0px");
+    assertZeroOverflow(haCard2!);
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-burp-cancel="true"]')?.click();
+    await nextFrame(card);
 
     // Curing phase context header at 360px
     const curingPhasePayload: CuringOverviewPayload = {

@@ -125,15 +125,17 @@ export function computeJarGauge(
   const tooDryPct = pctOf(CURING_TOO_DRY_RH_PCT);
   const lowPct = pctOf(targetLow);
   const burpPct = pctOf(burpThreshold);
-  // Clip the green target band at the burp threshold so custom thresholds <= 62% never overlap red.
+  // Clip the green target band at the burp threshold so custom thresholds never overlap red.
   const visualHigh = Math.min(targetHigh, burpThreshold);
   const highPct = pctOf(visualHigh);
-  const widthPct =
+  const maxNonOverlappingWidth = Math.max(0, burpPct - lowPct);
+  const rawWidthPct =
     visualHigh <= targetLow
       ? 0
       : burpThreshold > targetHigh
         ? Math.max(4, highPct - lowPct)
         : Math.max(2, highPct - lowPct);
+  const widthPct = Math.min(maxNonOverlappingWidth, rawWidthPct);
   const needlePct = hasLive ? pctOf(humidityPct) : null;
 
   return {
@@ -176,6 +178,7 @@ export function equilibriumIcon(state: CuringEquilibriumState): string {
     case "holding":
       return "mdi:timer-sand";
     case "paused_intervention":
+      return "mdi:pause-circle-outline";
     case "reset_high_rh":
       return "mdi:restart-alert";
     case "waiting_rh":

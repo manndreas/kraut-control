@@ -697,6 +697,35 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
         ]
         == "ok"
     )
+    # Rounded boundary parity: values rounding onto band edges stay "ok" instead of contradicting UI
+    # Rounded boundary parity: values rounding onto band edges stay "ok" instead of contradicting UI
+    assert _classify_climate_check(value=17.96, low=18.0, high=20.0, unit="°C", entity_id=None)[
+        "status"
+    ] == "ok"
+    assert _classify_climate_check(value=20.04, low=18.0, high=20.0, unit="°C", entity_id=None)[
+        "status"
+    ] == "ok"
+    assert _classify_climate_check(value=17.94, low=18.0, high=20.0, unit="°C", entity_id=None)[
+        "status"
+    ] == "low"
+    assert (
+        _classify_climate_check(value=17.96, low=18.0, high=20.0, unit="°C", entity_id=None)[
+            "status"
+        ]
+        == "ok"
+    )
+    assert (
+        _classify_climate_check(value=20.04, low=18.0, high=20.0, unit="°C", entity_id=None)[
+            "status"
+        ]
+        == "ok"
+    )
+    assert (
+        _classify_climate_check(value=17.94, low=18.0, high=20.0, unit="°C", entity_id=None)[
+            "status"
+        ]
+        == "low"
+    )
     assert (
         _classify_jar_rh_status(
             humidity_pct=None,
@@ -717,7 +746,34 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
     )
     assert (
         _classify_jar_rh_status(
+            humidity_pct=57.96,
+            target_low=58.0,
+            target_high=62.0,
+            burp_needed=False,
+        )
+        == "in_band"
+    )
+    assert (
+        _classify_jar_rh_status(
+            humidity_pct=62.04,
+            target_low=58.0,
+            target_high=62.0,
+            burp_needed=False,
+        )
+        == "in_band"
+    )
+    assert (
+        _classify_jar_rh_status(
             humidity_pct=56.5,
+            target_low=58.0,
+            target_high=62.0,
+            burp_needed=False,
+        )
+        == "dry"
+    )
+    assert (
+        _classify_jar_rh_status(
+            humidity_pct=54.96,
             target_low=58.0,
             target_high=62.0,
             burp_needed=False,
@@ -830,6 +886,22 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
     assert ready_res["drying"]["equilibrium_state"] == "ready"
     assert ready_res["drying"]["equilibrium_pct"] == 100.0
 
+    # Near-ready 23.96h never rounds up to 24.0 / 100% while engine drying_equilibrium_reached=False
+    coord.data = replace(
+        orig_data,
+        result=replace(
+            orig_data.result,
+            drying_equilibrium_reached=False,
+            counters=replace(orig_data.result.counters, drying_equilibrium_hours=23.96),
+        ),
+    )
+    near_ready_res = build_curing_overview_response(
+        hass, growbox="Dry Cure Widget Tent", language="en"
+    )
+    assert near_ready_res["drying"]["equilibrium_ready"] is False
+    assert near_ready_res["drying"]["equilibrium_hours"] == 23.9
+    assert near_ready_res["drying"]["equilibrium_pct"] == 99.8
+
     # Reset due to engine-canonical active moisture intervention
     coord.data = replace(
         orig_data,
@@ -934,9 +1006,20 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
     # Cold start (coord.data is None) falls back cleanly to live HA states + stored counters
     coord.data = None
     coord.stored_state.counters = replace(
-        coord.stored_state.counters, drying_equilibrium_hours=12.0
+        coord.stored_state.counters, drying_equilibrium_hours=23.96
     )
     try:
+        cold_near = build_curing_overview_response(
+            hass, growbox="Dry Cure Widget Tent", language="en"
+        )
+        assert cold_near["found"] is True
+        assert cold_near["drying"]["equilibrium_ready"] is False
+        assert cold_near["drying"]["equilibrium_hours"] == 23.9
+        assert cold_near["drying"]["equilibrium_pct"] == 99.8
+
+        coord.stored_state.counters = replace(
+            coord.stored_state.counters, drying_equilibrium_hours=12.0
+        )
         cold_res = build_curing_overview_response(
             hass, growbox="Dry Cure Widget Tent", language="en"
         )

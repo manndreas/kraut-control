@@ -686,7 +686,7 @@ export const KC_BUTTON_STYLES = css`
   .kc-btn-secondary:hover:not(:disabled) {
     border-color: var(--primary-color, #03a9f4);
     background: var(--kc-hover-bg);
-    color: var(--primary-color, #03a9f4);
+    color: color-mix(in srgb, var(--primary-color, #03a9f4) 60%, var(--primary-text-color));
   }
 
   .kc-icon-btn {
