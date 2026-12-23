@@ -20,8 +20,10 @@ from ...const import (
     CONF_LEAK_SENSOR,
     CONF_REGISTER_SIDEBAR_DASHBOARD,
     CONF_ROOM_NAME,
+    CONF_SHOW_FIELD_GUIDE,
     CONF_ZONE_NAME,
     DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
+    DEFAULT_SHOW_FIELD_GUIDE,
     DOMAIN,
 )
 from ...engine.irrigation import IrrigationZoneStatus
@@ -85,9 +87,16 @@ def _resolve_entry_in_list(
     needle = growbox.strip()
     needle_lower = needle.lower()
     needle_slug = slugify(needle)
+    # Match in strict precedence: exact entry_id, exact case-insensitive name, then slug fallback
+    # so similar names (e.g. "Tent-1" vs "Tent 1") never hijack each other's cards.
     for entry in loaded:
-        name = entry_display_name(entry)
-        if entry.entry_id == needle or name.lower() == needle_lower or slugify(name) == needle_slug:
+        if entry.entry_id == needle:
+            return entry
+    for entry in loaded:
+        if entry_display_name(entry).lower() == needle_lower:
+            return entry
+    for entry in loaded:
+        if slugify(entry_display_name(entry)) == needle_slug:
             return entry
     return None
 
@@ -151,6 +160,42 @@ def _resolve_dashboard_nav_path(
     if not sidebar_enabled:
         return None
     return f"/{DASHBOARD_URL_PATH}/{view_path.lstrip('/')}"
+
+
+def _resolve_field_guide_nav_path(
+    *,
+    show_guide_tab: bool,
+    standalone: bool,
+    sidebar_enabled: bool,
+) -> str | None:
+    """Resolve the Field Guide tab URL path, or ``None`` when disabled."""
+    if not show_guide_tab:
+        return None
+    return _resolve_dashboard_nav_path(
+        FIELD_GUIDE_VIEW_PATH,
+        standalone=standalone,
+        sidebar_enabled=sidebar_enabled,
+    )
+
+
+def _resolve_entry_dashboard_paths(
+    loaded_entries: list[KrautControlConfigEntry],
+) -> tuple[bool, bool, dict[str, str]]:
+    """Return ``(sidebar_enabled, show_guide_tab, entry_paths)`` for loaded growboxes."""
+    sidebar_enabled = _has_sidebar_dashboard(loaded_entries)
+    has_lung_rooms = any(
+        item.runtime_data.coordinator.lung_room_subentry is not None for item in loaded_entries
+    )
+    show_guide_tab = any(
+        bool(item.options.get(CONF_SHOW_FIELD_GUIDE, DEFAULT_SHOW_FIELD_GUIDE))
+        for item in loaded_entries
+    )
+    entry_paths = _build_entry_paths(
+        loaded_entries,
+        has_lung_rooms=has_lung_rooms,
+        show_guide_tab=show_guide_tab,
+    )
+    return sidebar_enabled, show_guide_tab, entry_paths
 
 
 def _subview_paths_for(view_path: str) -> tuple[str, str]:
@@ -593,9 +638,11 @@ def _build_status_tiles(
     entity_reg: er.EntityRegistry,
     entry: KrautControlConfigEntry,
     *,
+    language: str | None = None,
     standalone: bool = False,
     sidebar_enabled: bool = True,
     journal_path: str | None = None,
+    field_guide_path: str | None = None,
 ) -> list[dict[str, Any]]:
     """Build the reactive controller status card with integrated alerts and timers."""
     status_eid = _lookup_entity_id(entity_reg, entry.entry_id, "status")
@@ -606,6 +653,9 @@ def _build_status_tiles(
         "entity": status_eid,
         "grid_options": {"columns": "full", "rows": "auto"},
     }
+    if language is not None:
+        card["language"] = language
+    card["field_guide_path"] = field_guide_path
     if (
         resume_eid := _lookup_entity_id(entity_reg, entry.entry_id, "resume_autopilot")
     ) is not None:

@@ -16,6 +16,7 @@ from .panel import (
     KrautControlLovelaceDashboard,
     async_register_static_assets,
     async_sync_sidebar_dashboard,
+    register_entity_registry_sync,
 )
 from .snapshots_view import KrautControlSnapshotView
 from .subscriptions import async_notify_frontend_update
@@ -69,5 +70,6 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
     hass.data[_REGISTERED_KEY] = True
 
     register_ws_commands(hass)
+    register_entity_registry_sync(hass)
     await async_register_static_assets(hass)
     await async_cleanup_stale_export_temp_files(hass)

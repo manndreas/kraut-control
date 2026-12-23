@@ -147,7 +147,8 @@ export class KrautControlClimateChartCard extends LitElement {
   }
 
   private _lastLiveKey = "";
-  private _lastSeriesKey = "";
+  private _settledSeriesKey = "";
+  private _inFlightSeriesKey = "";
   private _seriesSeq = 0;
   private _metricChosenByUser = false;
   private _forceNextSeriesRefresh = false;
@@ -233,21 +234,33 @@ export class KrautControlClimateChartCard extends LitElement {
         }
       }, HISTORY_REFRESH_MS);
     }
+    // Resume any history fetch that was cancelled while detached (no-ops when already settled).
+    if (this._widget.data?.found) {
+      void this._fetchSeries(false);
+    }
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
-    // Invalidate in-flight history WS responses after disconnect.
+    // Invalidate in-flight history WS responses and clear stale loading flags on detach.
     this._seriesSeq += 1;
+    this._inFlightSeriesKey = "";
+    this._loadingSeries = false;
     this._poll.stop();
   }
 
   setConfig(config: ClimateChartCardConfig): void {
     const prevGrowbox = this._config.growbox || "";
     const prevEntity = this._config.entity || "";
+    const prevLang = this._config.language || "";
+    const prevMetricCfg = this._config.default_metric;
+    const prevRangeCfg = this._config.default_range;
+    const prevShowHeader = this._config.show_header;
+    const prevSuppressMold = this._config.suppress_mold_alert_banner;
     this._config = config || {};
     const targetChanged =
       prevGrowbox !== (this._config.growbox || "") || prevEntity !== (this._config.entity || "");
+    const langChanged = prevLang !== (this._config.language || "");
 
     if (
       this._config.default_metric === "vpd" ||
@@ -256,22 +269,42 @@ export class KrautControlClimateChartCard extends LitElement {
     ) {
       this._metric = this._config.default_metric;
       this._metricChosenByUser = false;
+    } else if (prevMetricCfg !== undefined || targetChanged) {
+      this._metric = "vpd";
+      this._metricChosenByUser = false;
     }
+
     if (
       this._config.default_range === "6h" ||
       this._config.default_range === "24h" ||
       this._config.default_range === "7d"
     ) {
       this._range = this._config.default_range;
+    } else if (prevRangeCfg !== undefined) {
+      this._range = "24h";
+    }
+
+    // Pure presentation toggles (show_header / suppress_mold_alert_banner) don't need WS refetches.
+    const displayOnlyChanged =
+      !targetChanged &&
+      !langChanged &&
+      prevMetricCfg === this._config.default_metric &&
+      prevRangeCfg === this._config.default_range &&
+      (prevShowHeader !== this._config.show_header ||
+        prevSuppressMold !== this._config.suppress_mold_alert_banner) &&
+      Boolean(this._widget.data?.found);
+    if (displayOnlyChanged) {
+      return;
     }
 
     this._hoverIdx = null;
     this._hoverViaKeyboard = false;
-    this._lastSeriesKey = "";
+    this._settledSeriesKey = "";
     this._seriesError = null;
     this._recorderUnavailable = false;
     if (targetChanged) {
       this._seriesSeq += 1;
+      this._inFlightSeriesKey = "";
       this._series = [];
       this._probeSeries = {};
       this._showSensors = false;
@@ -293,7 +326,25 @@ export class KrautControlClimateChartCard extends LitElement {
   }
 
   getCardSize(): number {
-    return 4;
+    let size = this._config.show_header !== false ? 7 : 6;
+    const meta = this._widget.data;
+    if (meta?.found) {
+      const activeReading = this._readingFor(this._metric);
+      const rhReading = this._readingFor("rh");
+      const targets = meta.targets;
+      if (activeReading.unavailable) size += 1;
+      if (
+        !this._config.suppress_mold_alert_banner &&
+        !rhReading.unavailable &&
+        rhReading.value !== null &&
+        targets &&
+        Number.isFinite(targets.hard_max_rh_pct) &&
+        rhReading.value > targets.hard_max_rh_pct
+      ) {
+        size += 1;
+      }
+    }
+    return size;
   }
 
   getGridOptions(): Record<string, unknown> {
@@ -386,11 +437,12 @@ export class KrautControlClimateChartCard extends LitElement {
     const probeIds = metricProbes.length >= 2 ? metricProbes.map((p) => p.entity_id) : [];
     const fetchProbeIds = probeIds.filter((id) => id !== entityId);
     const seriesKey = `${entityId}|${reqRange}|${probeIds.join(",")}`;
-    const keyChanged = seriesKey !== this._lastSeriesKey;
-    if (!force && !keyChanged && this._series.length > 0) {
+    // Skip redundant refetches on periodic meta pushes once this key is settled or already in flight
+    // (including empty history, missing Recorder, or error states).
+    if (!force && (seriesKey === this._settledSeriesKey || seriesKey === this._inFlightSeriesKey)) {
       return;
     }
-    this._lastSeriesKey = seriesKey;
+    this._inFlightSeriesKey = seriesKey;
     // Keep previous points dimmed (stale-while-revalidate) during metric/range switches
     // so the card never collapses to a skeleton and causes mobile scroll jumps.
 
@@ -446,6 +498,7 @@ export class KrautControlClimateChartCard extends LitElement {
               : downsampleSeries(parseHistorySeries(res, pid), MAX_DOWNSAMPLE_BUCKETS);
         }
       }
+      this._settledSeriesKey = seriesKey;
       this._seriesMetric = reqMetric;
       this._seriesRange = reqRange;
       this._seriesWindowStartMs = startMs;
@@ -454,6 +507,7 @@ export class KrautControlClimateChartCard extends LitElement {
       this._probeSeries = nextProbes;
     } catch (err) {
       if (seq !== this._seriesSeq) return;
+      this._settledSeriesKey = seriesKey;
       this._seriesMetric = reqMetric;
       this._seriesRange = reqRange;
       this._seriesWindowStartMs = startMs;
@@ -467,14 +521,19 @@ export class KrautControlClimateChartCard extends LitElement {
       }
     } finally {
       if (seq === this._seriesSeq) {
+        this._inFlightSeriesKey = "";
         this._loadingSeries = false;
       }
     }
   }
 
   private _onRetryClick = (): void => {
+    const hadSeriesError = this._seriesError !== null;
     this._seriesError = null;
-    if (!this._widget.data) {
+    if (!this._widget.data || this._widget.error) {
+      if (hadSeriesError) {
+        this._forceNextSeriesRefresh = true;
+      }
       this._widget.retry();
     } else {
       void this._fetchSeries(true);
@@ -505,6 +564,25 @@ export class KrautControlClimateChartCard extends LitElement {
     this._hoverIdx = null;
     this._hoverViaKeyboard = false;
     void this._fetchSeries(false);
+  }
+
+  private _handleTabsKeydown(ev: KeyboardEvent, avail: readonly ClimateChartMetric[]): void {
+    if (avail.length < 2) return;
+    const curIdx = avail.indexOf(this._metric);
+    if (curIdx === -1) return;
+    let nextIdx: number | null = null;
+    if (ev.key === "ArrowRight") nextIdx = (curIdx + 1) % avail.length;
+    else if (ev.key === "ArrowLeft") nextIdx = (curIdx - 1 + avail.length) % avail.length;
+    else if (ev.key === "Home") nextIdx = 0;
+    else if (ev.key === "End") nextIdx = avail.length - 1;
+    if (nextIdx === null) return;
+    ev.preventDefault();
+    const nextMetric = avail[nextIdx];
+    this._selectMetric(nextMetric);
+    const nextBtn = this.shadowRoot?.querySelector<HTMLButtonElement>(
+      `button.cc-tab[data-metric="${nextMetric}"]`,
+    );
+    nextBtn?.focus();
   }
 
   private _selectRange(range: ClimateChartRange): void {
@@ -619,6 +697,13 @@ export class KrautControlClimateChartCard extends LitElement {
 
   private _statusLabelFor = (status: MetricStatus): string => {
     if (status === "neutral") return "";
+    if (status === "above_ceiling") {
+      return this._lbl(
+        this._widget.data?.targets?.akf_cap_active
+          ? "status_above_ceiling"
+          : "status_above_mold_ceiling",
+      );
+    }
     return this._lbl(`status_${status}`);
   };
 
@@ -690,15 +775,26 @@ export class KrautControlClimateChartCard extends LitElement {
     const valStr = reading.unavailable
       ? this._lbl("unavailable_short")
       : formatMetricValue(reading.value, this._metric, lang);
-    const statusStr = this._statusLabelFor(status) || "—";
+    const statusStr = this._statusLabelFor(status);
+    const valueSummary = statusStr ? `${valStr} (${statusStr})` : valStr;
+    const minStr = formatMetricValue(bounds.min, this._metric, lang);
+    const maxStr = formatMetricValue(bounds.max, this._metric, lang);
+    if (!targetSummary) {
+      return this._lbl("aria_chart_no_target", {
+        metric: metricName,
+        range: rangeName,
+        value: valueSummary,
+        min: minStr,
+        max: maxStr,
+      });
+    }
     return this._lbl("aria_chart", {
       metric: metricName,
       range: rangeName,
-      value: valStr,
-      status: statusStr,
-      target: targetSummary || "—",
-      min: formatMetricValue(bounds.min, this._metric, lang),
-      max: formatMetricValue(bounds.max, this._metric, lang),
+      value: valueSummary,
+      target: targetSummary,
+      min: minStr,
+      max: maxStr,
     });
   }
 
@@ -707,7 +803,9 @@ export class KrautControlClimateChartCard extends LitElement {
     void this._liveTick;
     const showHeader = this._config.show_header !== false;
     const meta = this._widget.data;
-    const lang = meta?.language || this._resolvedLang();
+    const lang = this._config.language
+      ? this._resolvedLang()
+      : meta?.language || this._resolvedLang();
     const metaError = this._widget.error;
 
     if (!meta) {
@@ -828,7 +926,12 @@ export class KrautControlClimateChartCard extends LitElement {
 
         ${this._renderAlerts(lang)}
 
-        <div class="cc-tabs" role="tablist" aria-label=${this._lbl("aria_metrics")}>
+        <div
+          class="cc-tabs"
+          role="tablist"
+          aria-label=${this._lbl("aria_metrics")}
+          @keydown=${(e: KeyboardEvent) => this._handleTabsKeydown(e, avail)}
+        >
           ${avail.map((m) => {
             const reading = this._readingFor(m);
             const status = classifyMetricStatus(
@@ -844,10 +947,13 @@ export class KrautControlClimateChartCard extends LitElement {
             return html`
               <button
                 type="button"
+                id="cc-tab-${m}"
                 role="tab"
                 class="cc-tab ${active ? "is-active" : ""}"
                 style="--cc-accent:${METRIC_COLORS[m]}"
                 aria-selected=${active ? "true" : "false"}
+                aria-controls="cc-panel"
+                tabindex=${active ? "0" : "-1"}
                 data-metric=${m}
                 @click=${() => this._selectMetric(m)}
               >
@@ -866,8 +972,7 @@ export class KrautControlClimateChartCard extends LitElement {
                         <span
                           class="cc-status-ind is-${status}"
                           title=${statusTitle}
-                          role="img"
-                          aria-label=${statusTitle}
+                          aria-hidden="true"
                         >
                           <ha-icon icon=${STATUS_ICONS[status]} aria-hidden="true"></ha-icon>
                         </span>
@@ -882,11 +987,18 @@ export class KrautControlClimateChartCard extends LitElement {
                       : formatMetricValue(reading.value, m, lang)
                   }
                 </span>
+                ${statusTitle ? html`<span class="cc-sr-only">${statusTitle}</span>` : nothing}
               </button>
             `;
           })}
         </div>
 
+        <div
+          id="cc-panel"
+          class="cc-panel"
+          role="tabpanel"
+          aria-labelledby="cc-tab-${this._metric}"
+        >
         <div class="cc-toolbar">
           <div class="cc-meta-col">
             <span class="cc-target-summary">${
@@ -984,6 +1096,7 @@ export class KrautControlClimateChartCard extends LitElement {
           onClearHover: this._clearHover,
           onToggleSensors: this._toggleSensors,
         })}
+        </div>
       </ha-card>
     `;
   }

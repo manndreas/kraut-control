@@ -18,6 +18,8 @@ import type {
 } from "../../types.ts";
 import { buildExportFilename, parseImportJson } from "./helpers.ts";
 
+export const MAX_IMPORT_FILE_BYTES = 256 * 1024;
+
 export type SettingsTranslate = (
   key: SettingsCardI18nKey,
   params?: Readonly<Record<string, string | number>>,
@@ -25,6 +27,7 @@ export type SettingsTranslate = (
 
 export type PortabilityHost = ReactiveControllerHost & {
   isConnected: boolean;
+  shadowRoot: ShadowRoot | null;
 };
 
 export interface PortabilityControllerOptions {
@@ -40,6 +43,7 @@ export class SettingsPortabilityController implements ReactiveController {
   private readonly _opts: PortabilityControllerOptions;
   private _exportReqSeq = 0;
   private _importReqSeq = 0;
+  private _focusSeq = 0;
 
   openDrawerEntryId: string | null = null;
   exportData: SettingsExportPayload | null = null;
@@ -63,6 +67,7 @@ export class SettingsPortabilityController implements ReactiveController {
   hostDisconnected(): void {
     this._exportReqSeq += 1;
     this._importReqSeq += 1;
+    this._focusSeq += 1;
   }
 
   reset(): void {
@@ -76,7 +81,21 @@ export class SettingsPortabilityController implements ReactiveController {
     this.importConfirmPending = false;
     this._exportReqSeq += 1;
     this._importReqSeq += 1;
+    this._focusSeq += 1;
     this._host.requestUpdate();
+  }
+
+  /** Close orphaned drawers or refresh cached export JSON when catalog data updates. */
+  reconcileWithCatalog(growboxes: readonly SettingsGrowboxPayload[]): void {
+    if (!this.openDrawerEntryId) return;
+    const stillPresent = growboxes.some((box) => box.entry_id === this.openDrawerEntryId);
+    if (!stillPresent) {
+      this.reset();
+      return;
+    }
+    if (!this.exportBusy && this.exportData !== null) {
+      void this.loadExportData(this.openDrawerEntryId, { silent: true });
+    }
   }
 
   setImportText(text: string): void {
@@ -88,9 +107,33 @@ export class SettingsPortabilityController implements ReactiveController {
     this._host.requestUpdate();
   }
 
-  cancelImportConfirm(): void {
+  cancelImportConfirm(restoreFocus = true): void {
+    if (!this.importConfirmPending) return;
     this.importConfirmPending = false;
     this._host.requestUpdate();
+    if (!restoreFocus) return;
+    const seq = ++this._focusSeq;
+    void this._host.updateComplete.then(() => {
+      if (!this._host.isConnected || seq !== this._focusSeq || this.importConfirmPending) return;
+      const root = this._host.shadowRoot;
+      const primary = root?.querySelector<HTMLButtonElement>("[data-import-apply-btn]");
+      if (primary && !primary.disabled) {
+        primary.focus();
+        return;
+      }
+      root?.querySelector<HTMLButtonElement>("[data-import-preview-btn]")?.focus();
+    });
+  }
+
+  /** Dismiss open risky-import confirmation bar on Escape and restore focus. */
+  handleKeydown(ev: KeyboardEvent): boolean {
+    if (ev.key === "Escape" && this.importConfirmPending && !this.importBusy) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      this.cancelImportConfirm(true);
+      return true;
+    }
+    return false;
   }
 
   async toggleDrawer(box: SettingsGrowboxPayload): Promise<void> {
@@ -116,12 +159,14 @@ export class SettingsPortabilityController implements ReactiveController {
     await this.loadExportData(box.entry_id);
   }
 
-  async loadExportData(entryId: string): Promise<void> {
+  async loadExportData(entryId: string, opts?: { silent?: boolean }): Promise<void> {
     const hass = this._opts.getHass();
     if (!hass) return;
     const seq = ++this._exportReqSeq;
     this.exportBusy = true;
-    this._opts.onError(null);
+    if (!opts?.silent) {
+      this._opts.onError(null);
+    }
     this._host.requestUpdate();
     try {
       const data = await hass.callWS<SettingsExportPayload>({
@@ -144,7 +189,9 @@ export class SettingsPortabilityController implements ReactiveController {
       ) {
         return;
       }
-      this._opts.onError(`${this._opts.t("save_error")} ${extractHaErrorMessage(err)}`);
+      if (!opts?.silent) {
+        this._opts.onError(`${this._opts.t("export_error")} ${extractHaErrorMessage(err)}`);
+      }
     } finally {
       if (seq === this._exportReqSeq) {
         this.exportBusy = false;
@@ -174,7 +221,9 @@ export class SettingsPortabilityController implements ReactiveController {
         showToast(this._opts.t("export_copied_toast"));
       }
     } catch (err) {
-      this._opts.onError(`${this._opts.t("save_error")} ${extractHaErrorMessage(err)}`);
+      if (this._host.isConnected) {
+        this._opts.onError(`${this._opts.t("copy_error")} ${extractHaErrorMessage(err)}`);
+      }
     }
   }
 
@@ -182,15 +231,38 @@ export class SettingsPortabilityController implements ReactiveController {
     const input = ev.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
-    const text = await file.text();
-    input.value = "";
-    this.setImportText(text);
+    if (file.size > MAX_IMPORT_FILE_BYTES) {
+      input.value = "";
+      this.importParseError = this._opts.t("import_file_too_large");
+      this.importPreview = null;
+      this.importConfirmPending = false;
+      this._host.requestUpdate();
+      return;
+    }
+    try {
+      const text = await file.text();
+      input.value = "";
+      this.setImportText(text);
+    } catch (err) {
+      input.value = "";
+      this.importParseError = `${this._opts.t("import_file_error")} ${extractHaErrorMessage(err)}`;
+      this.importPreview = null;
+      this.importConfirmPending = false;
+      this._host.requestUpdate();
+    }
   }
 
   requestImportApply(entryId: string, preview: SettingsImportResultPayload): void {
     if (preview.has_mid_run_risky || preview.requires_reload) {
       this.importConfirmPending = true;
       this._host.requestUpdate();
+      const seq = ++this._focusSeq;
+      void this._host.updateComplete.then(() => {
+        if (!this._host.isConnected || seq !== this._focusSeq || !this.importConfirmPending) return;
+        this._host.shadowRoot
+          ?.querySelector<HTMLButtonElement>("[data-import-confirm-cancel]")
+          ?.focus();
+      });
       return;
     }
     void this.runImport(entryId, false);
@@ -253,7 +325,7 @@ export class SettingsPortabilityController implements ReactiveController {
       ) {
         return;
       }
-      this._opts.onError(`${this._opts.t("save_error")} ${extractHaErrorMessage(err)}`);
+      this._opts.onError(`${this._opts.t("import_error")} ${extractHaErrorMessage(err)}`);
     } finally {
       if (seq === this._importReqSeq) {
         this.importBusy = false;

@@ -28,6 +28,7 @@ export interface TimelineItemProps {
   lang: string;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
   mediaUrls: Record<string, string>;
+  isMediaFailed?: (path: string | null | undefined) => boolean;
   showCameraLabel: boolean;
   editingEntry: EntryEditDraft | null;
   confirmDeleteEntryId: string | null;
@@ -89,8 +90,10 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
     const fp = item.file_path || "";
     const isConfirmingSnap = Boolean(fp) && props.confirmDeleteSnapshotPath === fp;
     const footerParts = [ts, climate].filter(Boolean).join(" · ");
+    const snapContext = `${dayPrefix} ${item.run_day ?? 1} · ${item.phase_label}`;
     // Thumbnail buttons expose data-media-path so JournalMediaLoader can lazy-hydrate mediaUrls.
     const thumbSrc = item.image_url ? props.mediaUrls[item.image_url] : null;
+    const thumbFailed = Boolean(props.isMediaFailed?.(item.image_url));
     return html`
       <div
         class="kc-divider-item jr-item is-snapshot"
@@ -109,6 +112,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                 ? html`<ha-icon
                   class="jr-inline-star"
                   icon="mdi:star"
+                  role="img"
                   title=${L.filter_starred}
                   aria-label=${L.filter_starred}
                 ></ha-icon>`
@@ -124,6 +128,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                 ? html`<ha-icon
                   class="jr-inline-excluded"
                   icon="mdi:movie-off-outline"
+                  role="img"
                   title=${L.excluded_from_timelapse_badge}
                   aria-label=${L.excluded_from_timelapse_badge}
                 ></ha-icon>`
@@ -174,7 +179,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                 type="button"
                 class="jr-inline-photo"
                 data-media-path=${item.image_url}
-                aria-label=${L.open_photo}
+                aria-label=${`${L.open_photo} — ${snapContext}`}
                 @click=${() => props.onOpenPhotoLightbox(item)}
               >
                 ${
@@ -184,7 +189,10 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                       alt=${item.phase_label}
                       @error=${() => props.onImageError(item.image_url)}
                     />`
-                    : html`<ha-icon icon="mdi:camera-outline" aria-hidden="true"></ha-icon>`
+                    : html`<ha-icon
+                      icon=${thumbFailed ? "mdi:image-broken-variant" : "mdi:camera-outline"}
+                      aria-hidden="true"
+                    ></ha-icon>`
                 }
               </button>
             `
@@ -198,7 +206,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                   type="button"
                   class="kc-icon-btn jr-row-icon-btn"
                   data-note-for-snapshot=${fp}
-                  aria-label=${L.add_note_for_photo}
+                  aria-label=${`${L.add_note_for_photo} — ${snapContext}`}
                   title=${L.add_note_for_photo}
                   @click=${() => props.onAddNoteForSnapshot(item)}
                 >
@@ -208,7 +216,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                   type="button"
                   class="kc-icon-btn jr-row-icon-btn is-danger"
                   data-delete-snapshot=${fp}
-                  aria-label=${L.delete_snapshot_btn}
+                  aria-label=${`${L.delete_snapshot_btn} — ${snapContext}`}
                   title=${L.delete_snapshot_btn}
                   @click=${() => props.onToggleConfirmDeleteSnapshot(fp)}
                 >
@@ -233,6 +241,9 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
   const aiMeta = item.ai_metadata || null;
   const categories = payload.categories || [];
   const editTsId = `jr-edit-ts-${entryId}`;
+  const entryContext = [item.category_label || item.category, `${dayPrefix} ${item.run_day ?? 1}`]
+    .filter(Boolean)
+    .join(", ");
   const footerParts = [ts, climate].filter(Boolean).join(" · ");
 
   return html`
@@ -313,18 +324,26 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                             props.editingEntry.trichomeCloudy,
                             props.editingEntry.trichomeAmber,
                           );
+                          const editTriInvalid = editTri.provided && !editTri.valid;
+                          const clearId = `jr-edit-tri-clear-${entryId}`;
+                          const cloudyId = `jr-edit-tri-cloudy-${entryId}`;
+                          const amberId = `jr-edit-tri-amber-${entryId}`;
+                          const errId = `jr-edit-tri-err-${entryId}`;
                           return html`
                           <div class="jr-trichome-box" data-edit-trichomes=${entryId}>
                             <div class="jr-trichome-grid">
                               <div class="jr-field">
-                                <label class="kc-field-label">${L.trichome_clear} (%)</label>
+                                <label class="kc-field-label" for=${clearId}>${L.trichome_clear} (%)</label>
                                 <input
+                                  id=${clearId}
                                   class="kc-input kc-tabular"
                                   type="number"
                                   min="0"
                                   max="100"
                                   step="1"
                                   data-edit-tri="clear"
+                                  aria-invalid=${editTriInvalid ? "true" : nothing}
+                                  aria-describedby=${editTriInvalid ? errId : nothing}
                                   .value=${props.editingEntry.trichomeClear}
                                   @input=${(ev: Event) =>
                                     props.onUpdateEditField(
@@ -334,14 +353,17 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                                 />
                               </div>
                               <div class="jr-field">
-                                <label class="kc-field-label">${L.trichome_cloudy} (%)</label>
+                                <label class="kc-field-label" for=${cloudyId}>${L.trichome_cloudy} (%)</label>
                                 <input
+                                  id=${cloudyId}
                                   class="kc-input kc-tabular"
                                   type="number"
                                   min="0"
                                   max="100"
                                   step="1"
                                   data-edit-tri="cloudy"
+                                  aria-invalid=${editTriInvalid ? "true" : nothing}
+                                  aria-describedby=${editTriInvalid ? errId : nothing}
                                   .value=${props.editingEntry.trichomeCloudy}
                                   @input=${(ev: Event) =>
                                     props.onUpdateEditField(
@@ -351,14 +373,17 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                                 />
                               </div>
                               <div class="jr-field">
-                                <label class="kc-field-label">${L.trichome_amber} (%)</label>
+                                <label class="kc-field-label" for=${amberId}>${L.trichome_amber} (%)</label>
                                 <input
+                                  id=${amberId}
                                   class="kc-input kc-tabular"
                                   type="number"
                                   min="0"
                                   max="100"
                                   step="1"
                                   data-edit-tri="amber"
+                                  aria-invalid=${editTriInvalid ? "true" : nothing}
+                                  aria-describedby=${editTriInvalid ? errId : nothing}
                                   .value=${props.editingEntry.trichomeAmber}
                                   @input=${(ev: Event) =>
                                     props.onUpdateEditField(
@@ -369,8 +394,8 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                               </div>
                             </div>
                             ${
-                              editTri.provided && !editTri.valid
-                                ? html`<span class="jr-trichome-err">${L.trichome_sum_hint}</span>`
+                              editTriInvalid
+                                ? html`<span id=${errId} class="jr-trichome-err" role="alert">${L.trichome_sum_hint}</span>`
                                 : nothing
                             }
                           </div>
@@ -569,12 +594,13 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
         if (urls.length === 1) {
           const u = urls[0];
           const src = props.mediaUrls[u];
+          const failed = Boolean(props.isMediaFailed?.(u));
           return html`
             <button
               type="button"
               class="jr-inline-photo"
               data-media-path=${u}
-              aria-label=${L.open_photo}
+              aria-label=${`${L.open_photo} — ${entryContext}`}
               @click=${() => props.onOpenPhotoLightbox(item, u)}
             >
               ${
@@ -584,21 +610,25 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                     alt=${item.phase_label}
                     @error=${() => props.onImageError(u)}
                   />`
-                  : html`<ha-icon icon="mdi:camera-outline" aria-hidden="true"></ha-icon>`
+                  : html`<ha-icon
+                    icon=${failed ? "mdi:image-broken-variant" : "mdi:camera-outline"}
+                    aria-hidden="true"
+                  ></ha-icon>`
               }
             </button>
           `;
         }
         return html`
           <div class="jr-inline-photos" data-multi-photo-strip="true">
-            ${urls.map((u) => {
+            ${urls.map((u, idx) => {
               const src = props.mediaUrls[u];
+              const failed = Boolean(props.isMediaFailed?.(u));
               return html`
                 <button
                   type="button"
                   class="jr-inline-photo is-multi"
                   data-media-path=${u}
-                  aria-label=${L.open_photo}
+                  aria-label=${`${L.open_photo} ${idx + 1}/${urls.length} — ${entryContext}`}
                   @click=${() => props.onOpenPhotoLightbox(item, u)}
                 >
                   ${
@@ -608,7 +638,10 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                         alt=${item.phase_label}
                         @error=${() => props.onImageError(u)}
                       />`
-                      : html`<ha-icon icon="mdi:camera-outline" aria-hidden="true"></ha-icon>`
+                      : html`<ha-icon
+                        icon=${failed ? "mdi:image-broken-variant" : "mdi:camera-outline"}
+                        aria-hidden="true"
+                      ></ha-icon>`
                   }
                 </button>
               `;
@@ -624,7 +657,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                 type="button"
                 class="kc-icon-btn jr-row-icon-btn"
                 data-edit-entry=${entryId}
-                aria-label=${L.edit_entry_btn}
+                aria-label=${`${L.edit_entry_btn} — ${entryContext}`}
                 title=${L.edit_entry_btn}
                 @click=${() => props.onToggleEditEntry(item)}
               >
@@ -634,7 +667,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                 type="button"
                 class="kc-icon-btn jr-row-icon-btn is-danger"
                 data-delete-entry=${entryId}
-                aria-label=${L.delete_entry_btn}
+                aria-label=${`${L.delete_entry_btn} — ${entryContext}`}
                 title=${L.delete_entry_btn}
                 @click=${() => props.onToggleConfirmDeleteEntry(entryId)}
               >

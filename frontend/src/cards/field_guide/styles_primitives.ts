@@ -128,7 +128,7 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
   /* Shared wrap-safe external link (glues last word + open-in-new icon) */
   .fg-ext-link {
     display: inline;
-    color: var(--primary-color, #03a9f4);
+    color: var(--fg-link);
     font-size: var(--kc-font-s);
     font-weight: 600;
     line-height: 1.45;
@@ -151,7 +151,7 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     --mdc-icon-size: 12px;
     vertical-align: -1.5px;
     margin-left: 3px;
-    opacity: 0.65;
+    opacity: 0.78;
     transition: opacity 0.15s ease, color 0.15s ease;
   }
   .fg-ext-link:hover .fg-ext-icon {
@@ -282,8 +282,8 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
   .fg-live-chip-compact {
     flex-wrap: nowrap;
     gap: 4px;
-    min-height: auto;
-    padding: 2px 6px;
+    min-height: 24px;
+    padding: 2px 7px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -332,16 +332,16 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     flex-shrink: 0;
   }
   .fg-live-chip.is-ok .fg-live-status-icon {
-    color: var(--success-color, #43a047);
+    color: var(--fg-ok-accent);
   }
   .fg-live-chip.is-warn .fg-live-status-icon {
-    color: var(--warning-color, #ffa600);
+    color: var(--kc-warn-accent);
   }
   .fg-live-chip.is-danger .fg-live-status-icon {
     color: var(--error-color, #db4437);
   }
   .fg-live-label {
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
     font-weight: 500;
   }
   .fg-live-val {
@@ -352,8 +352,8 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
   }
   .fg-live-ext {
     --mdc-icon-size: 12px;
-    color: var(--secondary-text-color);
-    opacity: 0.55;
+    color: var(--fg-muted);
+    opacity: 0.78;
     flex-shrink: 0;
     transition: opacity 0.15s ease, color 0.15s ease;
   }
@@ -361,8 +361,8 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     --mdc-icon-size: 11px;
   }
   .fg-live-chip.is-clickable:hover .fg-live-ext {
-    opacity: 0.95;
-    color: var(--primary-color, #03a9f4);
+    opacity: 1;
+    color: var(--fg-accent);
   }
 
   /* Shadow-DOM-scoped reduced motion covers the shell and all lazy-loaded tabs without cross-file coupling. */

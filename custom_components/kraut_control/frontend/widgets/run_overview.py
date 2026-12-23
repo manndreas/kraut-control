@@ -103,7 +103,10 @@ def _build_role_energy_breakdown(
     total = sum(kwh for _, kwh in positive)
     if total <= 0.0:
         return []
-    positive.sort(key=lambda item: (-item[1], item[0]))
+    # Drop sub-0.05% rounding dust so legends never display misleading "0%" entries.
+    meaningful = [(role, kwh) for role, kwh in positive if round((kwh / total) * 100.0, 1) > 0.0]
+    meaningful_total = sum(kwh for _, kwh in meaningful)
+    meaningful.sort(key=lambda item: (-item[1], item[0]))
     other_label = t_or(lang, "backend_widgets.run.role_other", "Other / shared")
     return [
         {
@@ -114,9 +117,9 @@ def _build_role_energy_breakdown(
                 else t_or(lang, f"logbook.roles.{role}", role.replace("_", " "))
             ),
             "kwh": round(kwh, 2),
-            "pct": round((kwh / total) * 100.0, 1),
+            "pct": round((kwh / meaningful_total) * 100.0, 1),
         }
-        for role, kwh in positive
+        for role, kwh in meaningful
     ]
 
 
@@ -152,7 +155,7 @@ def _build_energy_payload(
     # Match KrautControlRunCostSensor and project_run_electricity_cost by multiplying unrounded kWh.
     run_cost = round(raw_run_kwh * price, 2)
 
-    targets = getattr(data.snapshot, "targets", None) if data is not None else None
+    targets = coord.build_effective_targets()
     stored = coord.stored_state
     forecast = compute_run_energy_projection(
         counters=counters,
@@ -302,11 +305,19 @@ def _build_harvest_readiness_payload(
     entry_id: str,
     entity_reg: er.EntityRegistry,
     entity_map: dict[str, str],
+    counters: PersistentCounters,
     now_utc: datetime,
 ) -> RunHarvestReadinessPayload | None:
     """Serialize advisory harvest readiness section during flowering (or when checks exist)."""
     local_dt = dt_util.as_local(now_utc)
-    ev = evaluate_coordinator_harvest_readiness(coord, now_utc=now_utc, local_dt=local_dt)
+    ev = evaluate_coordinator_harvest_readiness(
+        coord,
+        now_utc=now_utc,
+        local_dt=local_dt,
+        cfg=coord.build_controller_config(),
+        targets=coord.build_effective_targets(),
+        counters=counters,
+    )
     if not ev.is_relevant:
         return None
     tr = ev.trichome_trend
@@ -434,7 +445,8 @@ def build_run_overview_response(
     stored = coord.stored_state
     data = coord.data
     active_phase = stored.active_phase
-    now_utc = data.snapshot.now_utc if data is not None else dt_util.utcnow()
+    # Use live wall-clock time so server_now_utc, day counters, harvest slots, and shifts agree.
+    now_utc = dt_util.utcnow()
     counters = data.result.counters if data is not None else stored.counters
 
     run_number = max(1, stored.run_counter)
@@ -506,10 +518,12 @@ def build_run_overview_response(
         entry_id=entry.entry_id,
         entity_reg=entity_reg,
         entity_map=entity_map,
+        counters=counters,
         now_utc=now_utc,
     )
-    # Use live wall-clock time so a shift that just finished clears before the next 30s tick.
-    active_shift = coord.resolve_effective_photoperiod(counters=counters).active_shift
+    active_shift = coord.resolve_effective_photoperiod(
+        now_utc, counters=counters, fresh_config=True
+    ).active_shift
     lights_on_shift_payload = _serialize_lights_on_shift(active_shift)
 
     return {

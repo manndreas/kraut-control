@@ -47,6 +47,7 @@ export interface PhaseTipCardConfig {
   growbox?: string;
   entity?: string;
   show_header?: boolean;
+  field_guide_path?: string;
   language?: string;
 }
 
@@ -108,8 +109,11 @@ export class KrautControlPhaseTipCard extends LitElement {
     const next = config || {};
     const targetChanged =
       (prev.growbox || "") !== (next.growbox || "") || (prev.entity || "") !== (next.entity || "");
+    const langChanged = (prev.language || "") !== (next.language || "");
     this._config = next;
-    this._widget.resetForConfig(targetChanged);
+    this._widget.resetForConfig(targetChanged, false, {
+      resync: targetChanged || langChanged,
+    });
   }
 
   set hass(hass: HomeAssistant | null) {
@@ -121,7 +125,43 @@ export class KrautControlPhaseTipCard extends LitElement {
   }
 
   getCardSize(): number {
-    return 4;
+    const data = this._widget.data;
+    if (this._widget.error && !data?.found) {
+      return 2;
+    }
+    if (!data) {
+      return 4;
+    }
+    if (!data.found) {
+      return 2;
+    }
+    let units = 1;
+    if (this._config.show_header !== false) units += 0.6;
+    if (Array.isArray(data.deviations) && data.deviations.length > 0) {
+      units += 0.8 + Math.min(3, data.deviations.length) * 0.35;
+    }
+    const targetCount = Array.isArray(data.targets) ? data.targets.length : 0;
+    if (targetCount > 0) units += targetCount > 2 ? 1.8 : 1;
+    const { guidance, advanceTip } = splitAdvanceTip(Array.isArray(data.tips) ? data.tips : []);
+    if (guidance.length > 0) units += Math.min(2.5, guidance.length * 0.65);
+    if (advanceTip) units += 0.9;
+    if (Array.isArray(data.substrate_tips) && data.substrate_tips.length > 0) {
+      units += Math.min(2.5, data.substrate_tips.length * 1.1);
+    }
+    if (
+      this._effectiveGuidePath(data) ||
+      (Boolean(data.chapter_label) && isSafeExternalUrl(data.chapter_url))
+    ) {
+      units += 0.8;
+    }
+    return Math.max(2, Math.min(9, Math.round(units)));
+  }
+
+  private _effectiveGuidePath(d: PhaseTipPayload): string {
+    const cfgPath =
+      typeof this._config.field_guide_path === "string" ? this._config.field_guide_path.trim() : "";
+    if (cfgPath) return cfgPath;
+    return typeof d.field_guide_path === "string" ? d.field_guide_path.trim() : "";
   }
 
   getGridOptions(): Record<string, unknown> {
@@ -167,11 +207,16 @@ export class KrautControlPhaseTipCard extends LitElement {
       return nothing;
     }
     const colClass = targets.length === 2 ? "is-cols-2" : targets.length === 3 ? "is-cols-3" : "";
+    const targetsLabel = typeof d.targets_label === "string" ? d.targets_label.trim() : "";
     return html`
-      <div class="pt-targets-grid ${colClass}">
+      <div
+        class="pt-targets-grid ${colClass}"
+        role="list"
+        aria-label=${targetsLabel || nothing}
+      >
         ${targets.map(
           (item) => html`
-            <div class="kc-kpi-tile pt-target-tile is-${item.key}">
+            <div class="kc-kpi-tile pt-target-tile is-${item.key}" role="listitem">
               <div class="pt-target-head">
                 <ha-icon icon=${getTargetMetricIcon(item.key)} aria-hidden="true"></ha-icon>
                 <span>${item.label}</span>
@@ -256,12 +301,16 @@ export class KrautControlPhaseTipCard extends LitElement {
     const deviations = Array.isArray(d.deviations) ? d.deviations : [];
     const { guidance, advanceTip } = splitAdvanceTip(Array.isArray(d.tips) ? d.tips : []);
     const subTips = Array.isArray(d.substrate_tips) ? d.substrate_tips : [];
-    const guidePath = typeof d.field_guide_path === "string" ? d.field_guide_path.trim() : "";
+    const guidePath = this._effectiveGuidePath(d);
     const hasChapterLink = Boolean(d.chapter_label) && isSafeExternalUrl(d.chapter_url);
     const chapterParts = hasChapterLink ? splitTrailingWord(d.chapter_label || "") : null;
     const showFooter = Boolean(guidePath) || hasChapterLink;
     const displayPhaseTitle =
       phaseTitle || (phaseEid ? tCard(PHASE_TIP_CARD_I18N, lang, "change_phase") : "");
+    const phaseActionLabel = tCard(PHASE_TIP_CARD_I18N, lang, "open_phase_details");
+    const headingText =
+      (typeof d.heading === "string" && d.heading.trim()) ||
+      tCard(PHASE_TIP_CARD_I18N, lang, "heading_fallback");
 
     return html`
       <ha-card>
@@ -274,7 +323,7 @@ export class KrautControlPhaseTipCard extends LitElement {
                     icon="mdi:book-open-page-variant-outline"
                     aria-hidden="true"
                   ></ha-icon>
-                  <span>${d.heading}</span>
+                  <span>${headingText}</span>
                 </div>
                 ${
                   d.growbox
@@ -311,7 +360,8 @@ export class KrautControlPhaseTipCard extends LitElement {
                       <button
                         type="button"
                         class="pt-phase-btn"
-                        title=${tCard(PHASE_TIP_CARD_I18N, lang, "open_phase_details")}
+                        aria-label="${displayPhaseTitle} — ${phaseActionLabel}"
+                        title=${phaseActionLabel}
                         @click=${() => dispatchMoreInfo(this, phaseEid)}
                       >
                         <ha-icon
@@ -358,7 +408,11 @@ export class KrautControlPhaseTipCard extends LitElement {
         ${
           deviations.length > 0
             ? html`
-              <div class="pt-deviations" role="status">
+              <div
+                class="pt-deviations"
+                role="note"
+                aria-label=${d.deviates_label || nothing}
+              >
                 <div class="pt-dev-header">
                   <ha-icon icon="mdi:tune-variant" aria-hidden="true"></ha-icon>
                   <span>${d.deviates_label}</span>
@@ -388,7 +442,7 @@ export class KrautControlPhaseTipCard extends LitElement {
         ${
           guidance.length > 0
             ? html`
-              <ul class="pt-tips-list">
+              <ul class="pt-tips-list" role="list">
                 ${guidance.map(
                   (tip) => html`
                     <li class="pt-tip-item">
@@ -470,6 +524,7 @@ export class KrautControlPhaseTipCard extends LitElement {
                         href=${d.chapter_url!}
                         target="_blank"
                         rel="noopener noreferrer"
+                        aria-label="${d.chapter_label} (${tCard(PHASE_TIP_CARD_I18N, lang, "opens_in_new_tab")})"
                       >${chapterParts.prefix}<span class="pt-chapter-tail">${chapterParts.tail}<ha-icon icon="mdi:open-in-new" aria-hidden="true"></ha-icon></span></a>
                     `
                     : nothing

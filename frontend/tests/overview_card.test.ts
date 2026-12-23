@@ -263,6 +263,19 @@ test("overview pure helpers format values, tones, icons, timers, and camera URLs
   assert.equal(
     resolveOverviewAlertNavPath(
       {
+        kind: "device_fault",
+        severity: "error",
+        title: "Fault",
+        detail: "",
+        navigation_path: "/kraut-control/flower_tent_1-devices",
+      },
+      "flower_tent_1",
+    ),
+    "flower_tent_1-devices",
+  );
+  assert.equal(
+    resolveOverviewAlertNavPath(
+      {
         kind: "lung_room_mold_risk",
         severity: "error",
         title: "Room mold",
@@ -414,13 +427,12 @@ test("kraut-control-overview-card renders header nav, alert + overflow, KPIs, fo
     assert.ok(haCard?.classList.contains("tone-red"));
     assert.ok(haCard?.classList.contains("state-tone-blue"));
 
-    // 1-tap header navigation & heading semantics
+    // 1-tap header navigation & valid heading outside <button>
+    const headingEl = card.shadowRoot?.querySelector("h2.ov-head-heading");
+    assert.ok(headingEl);
     const titleEl = card.shadowRoot?.querySelector(".ov-title");
-    assert.equal(titleEl?.getAttribute("role"), "heading");
-    assert.equal(titleEl?.getAttribute("aria-level"), "2");
-    const headBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
-      '[data-action="open-growbox"]',
-    );
+    assert.equal(titleEl?.getAttribute("role"), null);
+    const headBtn = headingEl.querySelector<HTMLButtonElement>('[data-action="open-growbox"]');
     assert.ok(headBtn);
     headBtn.click();
     assert.equal(pushedPaths.length, 1);
@@ -1052,7 +1064,7 @@ test("kraut-control-overview-card covers WS subscribeMessage, language reactivit
 
     // Header & alert without navigation_path/entity_id fall back cleanly to status more-info
     const alertAffordance = card.shadowRoot?.querySelector(".ov-alert-affordance");
-    assert.equal(alertAffordance?.getAttribute("icon"), "mdi:arrow-right");
+    assert.equal(alertAffordance?.getAttribute("icon"), "mdi:open-in-new");
     card.shadowRoot?.querySelector<HTMLButtonElement>(".ov-alert-main")?.click();
     assert.equal(moreInfoIds.at(-1), "sensor.flower_tent_1_status");
 
@@ -1429,5 +1441,292 @@ test("kraut-control-overview-card shows stored last_snapshot_url during guarded 
   } finally {
     card.removeEventListener("hass-more-info", onMoreInfo);
     card.remove();
+  }
+});
+
+test("kraut-control-overview-card hardens camera error stability, dark retry fallback, display-only setConfig, dead-action disabling, ARIA labels, and cold-start sizing", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.parse("2026-06-15T12:00:00Z"));
+
+  // 1) Custom relative navigation_path override routes tent & journal alerts to configured view
+  assert.equal(
+    resolveOverviewAlertNavPath(
+      {
+        kind: "curing_burp_needed",
+        severity: "warning",
+        title: "Burp needed",
+        detail: "",
+        navigation_path: "/kraut-control/flower_tent_1",
+      },
+      "my-custom-tent",
+    ),
+    "my-custom-tent",
+  );
+  assert.equal(
+    resolveOverviewAlertNavPath(
+      {
+        kind: "carbon_filter_replace",
+        severity: "warning",
+        title: "Replace filter",
+        detail: "",
+        navigation_path: "/kraut-control/flower_tent_1-journal",
+      },
+      "my-custom-tent",
+    ),
+    "my-custom-tent-journal",
+  );
+
+  // 2) Cold-start getCardSize() matches meta.ts cardSize (5) or 4 when show_camera=false
+  const coldCard = new KrautControlOverviewCard();
+  coldCard.setConfig({ growbox: "Cold Tent" });
+  assert.equal(coldCard.getCardSize(), 5);
+  coldCard.setConfig({ growbox: "Cold Tent", show_camera: false });
+  assert.equal(coldCard.getCardSize(), 4);
+
+  // 3) Camera error stays stable across 30s WS pushes (no 110px CLS flicker) and display-only
+  //    setConfig changes skip redundant fallback callWS fetches
+  let pushCb = null as ((p: GrowboxOverviewPayload) => void) | null;
+  let wsCallCount = 0;
+  const conn: HassConnection = {
+    subscribeMessage: async <T>(cb: (ev: T) => void) => {
+      pushCb = (p) => cb(p as unknown as T);
+      return () => {};
+    },
+  };
+
+  const card = new KrautControlOverviewCard();
+  card.setConfig({ growbox: "Hardened Tent", show_camera: true, language: "en" });
+  document.body.appendChild(card);
+
+  try {
+    card.hass = {
+      language: "en",
+      connection: conn,
+      states: {
+        "camera.broken": {
+          state: "idle",
+          attributes: { entity_picture: "/api/camera_proxy/camera.broken?token=err1" },
+        },
+      },
+      callWS: async <T>(msg: Record<string, unknown>) => {
+        if (msg.type === "auth/sign_path") {
+          return { path: `${String(msg.path)}?authSig=s1` } as unknown as T;
+        }
+        wsCallCount += 1;
+        return makeOverviewPayload({ camera_entity_id: "camera.broken" }) as unknown as T;
+      },
+    };
+    await vi.advanceTimersByTimeAsync(0);
+
+    pushCb?.(makeOverviewPayload({ camera_entity_id: "camera.broken" }));
+    await card.updateComplete;
+
+    // Initial live image errors -> degrades to unavailable
+    card.shadowRoot
+      ?.querySelector<HTMLImageElement>(".ov-camera-img")
+      ?.dispatchEvent(new Event("error"));
+    await card.updateComplete;
+    assert.ok(card.shadowRoot?.querySelector('[data-camera-preview="unavailable"]'));
+
+    // Subsequent WS push with the same camera_entity_id must NOT reset _camErrorUrl and flicker
+    pushCb?.(makeOverviewPayload({ camera_entity_id: "camera.broken" }));
+    await card.updateComplete;
+    assert.ok(card.shadowRoot?.querySelector('[data-camera-preview="unavailable"]'));
+    assert.equal(card.shadowRoot?.querySelector('[data-camera-preview="live"]'), null);
+
+    // Dark-period snapshot failing twice degrades cleanly to dark placeholder (no broken <img>)
+    const snapPath = "/api/kraut_control/snapshots/e1/latest.jpg";
+    pushCb?.(
+      makeOverviewPayload({
+        camera_entity_id: "camera.broken",
+        is_dark_period: true,
+        dark_period_light_leak_guard: true,
+        last_snapshot_url: snapPath,
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    await card.updateComplete;
+    const darkImg1 = card.shadowRoot?.querySelector<HTMLImageElement>(".ov-camera-img");
+    assert.ok(darkImg1);
+    darkImg1.dispatchEvent(new Event("error"));
+    await vi.advanceTimersByTimeAsync(0);
+    await card.updateComplete;
+    const darkImg2 = card.shadowRoot?.querySelector<HTMLImageElement>(".ov-camera-img");
+    darkImg2?.dispatchEvent(new Event("error"));
+    await card.updateComplete;
+    assert.equal(card.shadowRoot?.querySelector(".ov-camera-img"), null);
+    assert.ok(card.shadowRoot?.querySelector(".ov-camera-dark-placeholder"));
+
+    // Toggling show_camera off -> on re-hydrates stored dark snapshot without WS refetch
+    const wsBeforeToggle = wsCallCount;
+    card.setConfig({ growbox: "Hardened Tent", show_camera: false, language: "en" });
+    await card.updateComplete;
+    assert.equal(card.shadowRoot?.querySelector("[data-camera-preview]"), null);
+    card.setConfig({ growbox: "Hardened Tent", show_camera: true, language: "en" });
+    await vi.advanceTimersByTimeAsync(0);
+    await card.updateComplete;
+    assert.ok(card.shadowRoot?.querySelector(".ov-camera-img.is-dark-snapshot"));
+    assert.equal(wsCallCount, wsBeforeToggle);
+
+    // Dead actions disabled cleanly, no empty title="" attributes, clean KPI aria-labels,
+    // and aria-controls omitted while alerts are collapsed
+    pushCb?.(
+      makeOverviewPayload({
+        navigation_path: null,
+        camera_entity_id: null,
+        alerts: [
+          {
+            kind: "sensor_degraded",
+            severity: "warning",
+            title: "Sensor fusion degraded",
+            detail: "",
+            entity_id: null,
+          },
+          {
+            kind: "device_fault",
+            severity: "warning",
+            title: "Device fault",
+            detail: "",
+            entity_id: null,
+          },
+        ],
+        metrics: {
+          temp: {
+            value: null,
+            unit: "°C",
+            target_band: null,
+            status: "unavailable",
+            entity_id: null,
+          },
+          rh: {
+            value: 50.0,
+            unit: "%",
+            target_band: [40.0, 55.0],
+            status: "in_range",
+            entity_id: "sensor.rh",
+          },
+          vpd: {
+            value: 0.74,
+            unit: "kPa",
+            target_band: null,
+            status: "neutral",
+            entity_id: null,
+          },
+        },
+        light: {
+          is_on: true,
+          unavailable: false,
+          is_dimmable: false,
+          level_pct: null,
+          entity_id: null,
+        },
+        entities: {
+          status: null,
+          stability_score: null,
+        },
+      }),
+    );
+    await card.updateComplete;
+
+    const headBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(".ov-head-btn");
+    assert.equal(headBtn?.disabled, true);
+    assert.equal(headBtn?.getAttribute("title"), null);
+    assert.equal(card.shadowRoot?.querySelector(".ov-chevron"), null);
+
+    const alertMainBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(".ov-alert-main");
+    assert.equal(alertMainBtn?.disabled, true);
+    assert.equal(alertMainBtn?.getAttribute("title"), null);
+    assert.equal(card.shadowRoot?.querySelector(".ov-alert-affordance"), null);
+
+    const moreBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(".ov-alert-more");
+    assert.equal(moreBtn?.getAttribute("aria-controls"), null);
+    moreBtn?.click();
+    await card.updateComplete;
+    assert.equal(moreBtn?.getAttribute("aria-controls"), "ov-alert-overflow");
+
+    // No empty title="" on disabled status / footer buttons
+    const statusBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-action="status-details"]',
+    );
+    const lightBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-meta="light"]');
+    const stabBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-meta="stability"]');
+    assert.equal(statusBtn?.getAttribute("title"), null);
+    assert.equal(lightBtn?.getAttribute("title"), null);
+    assert.equal(stabBtn?.getAttribute("title"), null);
+
+    // Unavailable & neutral KPI aria-labels do not duplicate status wording
+    const tempAria = card.shadowRoot
+      ?.querySelector('[data-kpi="temp"]')
+      ?.getAttribute("aria-label");
+    const vpdAria = card.shadowRoot?.querySelector('[data-kpi="vpd"]')?.getAttribute("aria-label");
+    assert.equal(tempAria, "Temp —, Unavailable");
+    assert.equal(vpdAria, "Leaf VPD 0.74 kPa, Monitored");
+
+    // 4) Fallback mode: camera token change re-renders locally without callWS, while light
+    //    brightness & status attribute changes trigger a fallback refresh
+    const fbCard = new KrautControlOverviewCard();
+    let fbCalls = 0;
+    fbCard.setConfig({ growbox: "Fallback Tent", show_camera: true, language: "en" });
+    document.body.appendChild(fbCard);
+    try {
+      const makeFbHass = (camToken: string, brightness: number, prio: string) => ({
+        language: "en",
+        states: {
+          "camera.hops_tent": {
+            state: "idle",
+            attributes: { entity_picture: `/api/camera_proxy/camera.hops_tent?token=${camToken}` },
+          },
+          "light.grow_light": { state: "on", attributes: { brightness } },
+          "sensor.flower_tent_1_status": {
+            state: "dehumidifying",
+            attributes: { active_priority: prio, status_reason: "mold guard" },
+          },
+        },
+        callWS: async <T>() => {
+          fbCalls += 1;
+          return makeOverviewPayload() as unknown as T;
+        },
+      });
+      fbCard.hass = makeFbHass("a1", 128, "P1");
+      await vi.advanceTimersByTimeAsync(0);
+      await fbCard.updateComplete;
+      assert.equal(fbCalls, 1);
+
+      // Display-only setConfig must not call WS
+      fbCard.setConfig({
+        growbox: "Fallback Tent",
+        show_camera: true,
+        navigation_path: "tent-x",
+        language: "en",
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      assert.equal(fbCalls, 1);
+
+      // Pure camera token rotation updates <img> locally without calling WS
+      fbCard.hass = makeFbHass("a2", 128, "P1");
+      await vi.advanceTimersByTimeAsync(0);
+      await fbCard.updateComplete;
+      assert.equal(fbCalls, 1);
+      assert.ok(
+        fbCard.shadowRoot
+          ?.querySelector<HTMLImageElement>(".ov-camera-img")
+          ?.src.includes("token=a2"),
+      );
+
+      // Light dimming (brightness 128 -> 204 while state stays "on") triggers fallback refresh
+      fbCard.hass = makeFbHass("a2", 204, "P1");
+      await vi.advanceTimersByTimeAsync(0);
+      assert.equal(fbCalls, 2);
+
+      // Status attribute change (priority P1 -> P3 while state stays "dehumidifying") refreshes
+      fbCard.hass = makeFbHass("a2", 204, "P3");
+      await vi.advanceTimersByTimeAsync(0);
+      assert.equal(fbCalls, 3);
+    } finally {
+      fbCard.remove();
+    }
+  } finally {
+    card.remove();
+    vi.useRealTimers();
   }
 });

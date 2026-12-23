@@ -5,6 +5,7 @@ import {
   buildExportFilename,
   clampAndRoundNumber,
   countSettingsRows,
+  formatImportValidationCode,
   formatOptionCandidateDisplay,
   groupRowsBySubBlock,
   isAdminAccessBlocked,
@@ -14,6 +15,7 @@ import {
   readLiveSwitchState,
   rowNeedsConfirmation,
 } from "../src/cards/settings/helpers.ts";
+import { MAX_IMPORT_FILE_BYTES } from "../src/cards/settings/portability_controller.ts";
 import { KrautControlSettingsCard } from "../src/cards/settings/settings-card.ts";
 import type {
   HomeAssistant,
@@ -1220,7 +1222,11 @@ test("kraut-control-settings-card handles inline option edits, mid-run/reload co
     await card.updateComplete;
     (root.querySelector("[data-import-preview-btn]") as HTMLButtonElement).click();
     await settle(card);
-    assert.ok(root.querySelector("[data-import-invalid]")?.textContent?.includes("out_of_range"));
+    assert.ok(
+      root
+        .querySelector("[data-import-invalid]")
+        ?.textContent?.includes("Value is outside the allowed range."),
+    );
     assert.equal(root.querySelector("[data-import-apply-btn]"), null);
 
     // Toggle closes drawer cleanly
@@ -1793,4 +1799,464 @@ test("settings helpers cover edge branches for display formatting, clamping, exp
     isAdminAccessBlocked({ user: { is_admin: true }, callWS: async () => ({}) as never }, null),
     false,
   );
+  // 4-decimal backend parity for lux_to_ppfd_factor (step 0.001, default 0.0185)
+  assert.equal(clampAndRoundNumber(0.0185, 0.005, 0.05, 0.001), 0.0185);
+  assert.equal(clampAndRoundNumber(0.0185 + 0.001, 0.005, 0.05, 0.001), 0.0195);
+  // German decimal comma and DIN 5008 percent spacing in candidate previews
+  assert.equal(
+    formatOptionCandidateDisplay(
+      {
+        scope: "growbox",
+        value_type: "number",
+        raw_value: 10,
+        default_value: 10,
+        step: 1,
+        unit: "%",
+        mid_run_risky: true,
+      },
+      15,
+      "An",
+      "Aus",
+      "de",
+    ),
+    "15 %",
+  );
+  assert.equal(
+    formatOptionCandidateDisplay(
+      {
+        scope: "growbox",
+        value_type: "number",
+        raw_value: 0.0185,
+        default_value: 0.0185,
+        step: 0.001,
+        mid_run_risky: false,
+      },
+      0.0195,
+      "An",
+      "Aus",
+      "de",
+    ),
+    "0,0195",
+  );
+  // Localized validation error codes + unknown code fallback
+  const identityT = (key: string) => key;
+  assert.equal(
+    formatImportValidationCode("min_exceeds_max", identityT),
+    "import_err_min_exceeds_max",
+  );
+  assert.equal(
+    formatImportValidationCode("camera_required_for_snapshots", identityT),
+    "import_err_camera_required",
+  );
+  assert.equal(
+    formatImportValidationCode("ppfd_sensor_required", identityT),
+    "import_err_ppfd_required",
+  );
+  assert.equal(formatImportValidationCode("future_custom_code", identityT), "future_custom_code");
+  // Thousands-grouped German numeric display fallback
+  assert.equal(
+    readLiveNumberValue(
+      undefined,
+      { entity_id: "number.x", domain: "number", disabled_in_registry: false },
+      "1.200,5 µmol/m²/s",
+    ),
+    1200.5,
+  );
+});
+
+test("settings-card prevents empty-input zero clobbering, steps repeatedly while confirm bar is open, and guards display-only setConfig + async races", async () => {
+  const serviceCalls: Array<{ domain: string; service: string; data: Record<string, unknown> }> =
+    [];
+  const wsCalls: Array<Record<string, unknown>> = [];
+  const slowHolder: { resolve: (() => void) | null } = { resolve: null };
+  let pushCatalog: ((p: SettingsCatalogPayload) => void) | null = null;
+
+  const catalog: SettingsCatalogPayload = makeCatalogPayload({
+    global_group: {
+      key: "global",
+      title: "All Growboxes (Global)",
+      icon: "mdi:earth",
+      configured: true,
+      modified_count: 1,
+      deep_link: "/config/integrations/integration/kraut_control",
+      rows: [
+        {
+          id: "global:register_sidebar_dashboard",
+          key: "register_sidebar_dashboard",
+          group: "global",
+          label: "Sidebar dashboard",
+          description: "Automatically register KrautControl in the sidebar.",
+          source: "options",
+          source_label: "Options",
+          menu_path: "Integration → Configure",
+          deep_link: "/config/integrations/integration/kraut_control",
+          value_display: "Mixed (1/2 growboxes)",
+          default_display: "On",
+          is_modified: true,
+          is_expert: false,
+          requires_reload: false,
+          keywords: "sidebar dashboard",
+          entry_id: "global",
+          can_reset: true,
+          option_control: {
+            value_type: "bool",
+            raw_value: true,
+            default_value: true,
+            mid_run_risky: false,
+            scope: "global",
+          },
+        },
+      ],
+    },
+    growboxes: [
+      {
+        entry_id: "entry_step",
+        name: "Stepper Tent",
+        phase: "early_flower",
+        phase_label: "Early Flower",
+        operating_mode: "autopilot",
+        operating_mode_label: "Autopilot",
+        modified_count: 1,
+        groups: [
+          {
+            key: "light_photoperiod",
+            title: "Light & Photoperiod",
+            icon: "mdi:white-balance-sunny",
+            configured: true,
+            modified_count: 1,
+            deep_link: "/config/integrations/integration/kraut_control",
+            rows: [
+              {
+                id: "entry_step:max_light_intensity",
+                key: "max_light_intensity",
+                group: "light_photoperiod",
+                label: "Max light intensity",
+                description: "Upper brightness cap.",
+                source: "live_control",
+                source_label: "Live control",
+                menu_path: "Live Config Entity",
+                deep_link: "/config/integrations/integration/kraut_control",
+                value_display: "80%",
+                default_display: "100%",
+                unit: "%",
+                is_modified: true,
+                is_expert: false,
+                requires_reload: false,
+                keywords: "light",
+                entry_id: "entry_step",
+                can_reset: true,
+                entity_control: {
+                  entity_id: "number.step_max_light",
+                  domain: "number",
+                  min: 10,
+                  max: 100,
+                  step: 5,
+                  unit: "%",
+                  disabled_in_registry: false,
+                  default_value: 100,
+                },
+              },
+              {
+                id: "entry_step:heat_limited_light_max_cut_pct",
+                key: "heat_limited_light_max_cut_pct",
+                group: "light_photoperiod",
+                label: "Heat-limited light cut",
+                description: "P3 heat dimming budget.",
+                source: "options",
+                source_label: "Options",
+                menu_path: "Options",
+                deep_link: "/config/integrations/integration/kraut_control",
+                value_display: "0%",
+                default_display: "0%",
+                unit: "%",
+                is_modified: false,
+                is_expert: true,
+                requires_reload: false,
+                keywords: "heat cut",
+                entry_id: "entry_step",
+                can_reset: false,
+                option_control: {
+                  value_type: "number",
+                  raw_value: 0,
+                  default_value: 0,
+                  min: 0,
+                  max: 20,
+                  step: 1,
+                  unit: "%",
+                  mid_run_risky: true,
+                  scope: "growbox",
+                },
+              },
+              {
+                id: "entry_step:quiet_hours_start",
+                key: "quiet_hours_start",
+                group: "light_photoperiod",
+                label: "Quiet-hours start",
+                description: "Start time.",
+                source: "options",
+                source_label: "Options",
+                menu_path: "Options",
+                deep_link: "/config/integrations/integration/kraut_control",
+                value_display: "22:00",
+                default_display: "22:00",
+                is_modified: false,
+                is_expert: false,
+                requires_reload: false,
+                keywords: "quiet start",
+                entry_id: "entry_step",
+                can_reset: false,
+                option_control: {
+                  value_type: "time",
+                  raw_value: "22:00",
+                  default_value: "22:00",
+                  mid_run_risky: false,
+                  scope: "growbox",
+                },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+
+  const card = new KrautControlSettingsCard();
+  card.setConfig({ type: "custom:kraut-control-settings-card", scope: "all", language: "en" });
+  // Cold-start getCardSize() matches meta.ts cardSize (6)
+  assert.equal(card.getCardSize(), 6);
+  document.body.appendChild(card);
+
+  try {
+    const hass: HomeAssistant = {
+      language: "en",
+      user: { is_admin: true },
+      states: {
+        "number.step_max_light": { state: "80" },
+      },
+      connection: {
+        subscribeMessage: async <T>(cb: (p: T) => void, msg: Record<string, unknown>) => {
+          wsCalls.push(msg);
+          pushCatalog = cb as unknown as (p: SettingsCatalogPayload) => void;
+          cb(catalog as unknown as T);
+          return () => {};
+        },
+      },
+      callService: async (domain, service, data) => {
+        serviceCalls.push({ domain, service, data: data ?? {} });
+        if (slowHolder.resolve === null && data?.value === 75) {
+          await new Promise<void>((res) => {
+            slowHolder.resolve = res;
+          });
+        }
+      },
+      callWS: async <T>(msg: Record<string, unknown>) => {
+        wsCalls.push(msg);
+        if (msg.type === "kraut_control/export_settings") {
+          return {
+            schema_version: 1,
+            exported_at_utc: "2026-06-15T12:00:00+00:00",
+            growbox: "Stepper Tent",
+            entry_id: "entry_step",
+            diff_count: 1,
+            diff: {},
+            all_settings: {},
+          } as unknown as T;
+        }
+        return catalog as unknown as T;
+      },
+    };
+    card.hass = hass;
+    await settle(card);
+    const root = card.shadowRoot!;
+
+    // 1. Mixed global bool value is visible alongside switch, and Global tab shows modified badge.
+    assert.equal(
+      root.querySelector("[data-mixed-value]")?.textContent?.trim(),
+      "Mixed (1/2 growboxes)",
+    );
+    assert.equal(root.querySelector('[data-tier-tab="global"] .sh-tier-count')?.textContent, "1");
+    assert.ok(
+      root
+        .querySelector('[data-tier-tab="global"]')
+        ?.getAttribute("aria-label")
+        ?.includes("1 changed"),
+    );
+
+    // 2. Scoped aria-labels on info & reset buttons include the setting label & default value.
+    const moreInfoBtn = root.querySelector('[data-more-info="number.step_max_light"]')!;
+    assert.ok(moreInfoBtn.getAttribute("aria-label")?.includes("Max light intensity"));
+    const resetBtn = root.querySelector('[data-reset-row="max_light_intensity"]')!;
+    assert.ok(resetBtn.getAttribute("aria-label")?.includes("100%"));
+
+    // 3. Empty <input type="number"> and no-op edits snap back without firing service/WS calls.
+    const liveInput = root.querySelector<HTMLInputElement>(
+      '[data-inline-number="number.step_max_light"]',
+    )!;
+    liveInput.value = "";
+    liveInput.dispatchEvent(new Event("change"));
+    await settle(card);
+    assert.equal(serviceCalls.length, 0);
+    assert.equal(liveInput.value, "80");
+
+    liveInput.value = "80";
+    liveInput.dispatchEvent(new Event("change"));
+    await settle(card);
+    assert.equal(serviceCalls.length, 0);
+
+    const optInput = root.querySelector<HTMLInputElement>(
+      '[data-option-number="heat_limited_light_max_cut_pct"]',
+    )!;
+    optInput.value = "";
+    optInput.dispatchEvent(new Event("change"));
+    await settle(card);
+    assert.equal(root.querySelector('[data-confirm-bar="heat_limited_light_max_cut_pct"]'), null);
+    assert.equal(optInput.value, "0");
+
+    const timeInput = root.querySelector<HTMLInputElement>(
+      '[data-option-time="quiet_hours_start"]',
+    )!;
+    timeInput.value = "";
+    timeInput.dispatchEvent(new Event("change"));
+    await settle(card);
+    assert.equal(timeInput.value, "22:00");
+    assert.equal(wsCalls.filter((c) => c.type === "kraut_control/update_setting").length, 0);
+
+    // 4. Repeated +/- stepping on confirm-required option advances displayNum (0 -> 1 -> 2)
+    // and enables "-" back to 0 (canceling the confirm bar cleanly).
+    const incBtn = root.querySelector<HTMLButtonElement>(
+      '[data-option-inc="heat_limited_light_max_cut_pct"]',
+    )!;
+    const decBtn = root.querySelector<HTMLButtonElement>(
+      '[data-option-dec="heat_limited_light_max_cut_pct"]',
+    )!;
+    assert.equal(decBtn.disabled, true);
+    incBtn.click();
+    await settle(card);
+    assert.equal(optInput.value, "1");
+    assert.equal(decBtn.disabled, false);
+    assert.ok(
+      root
+        .querySelector('[data-confirm-bar="heat_limited_light_max_cut_pct"]')
+        ?.textContent?.includes("1%"),
+    );
+
+    incBtn.click();
+    await settle(card);
+    assert.equal(optInput.value, "2");
+    assert.ok(
+      root
+        .querySelector('[data-confirm-bar="heat_limited_light_max_cut_pct"]')
+        ?.textContent?.includes("2%"),
+    );
+
+    decBtn.click();
+    await settle(card);
+    assert.equal(optInput.value, "1");
+    decBtn.click();
+    await settle(card);
+    assert.equal(optInput.value, "0");
+    assert.equal(root.querySelector('[data-confirm-bar="heat_limited_light_max_cut_pct"]'), null);
+
+    // 5. Tier tablist keyboard ArrowRight / Home / End navigation.
+    const tablist = root.querySelector<HTMLElement>('[role="tablist"]')!;
+    tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await settle(card);
+    assert.equal(
+      root.querySelector('[data-tier-tab="global"]')?.getAttribute("aria-selected"),
+      "true",
+    );
+    tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+    await settle(card);
+    assert.equal(
+      root.querySelector('[data-tier-tab="entry_step"]')?.getAttribute("aria-selected"),
+      "true",
+    );
+    tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+    await settle(card);
+    assert.equal(
+      root.querySelector('[data-tier-tab="all"]')?.getAttribute("aria-selected"),
+      "true",
+    );
+
+    // 6. Display-only setConfig(show_header) must NOT trigger WS resubscribe/refetch.
+    const wsCountBefore = wsCalls.length;
+    card.setConfig({
+      type: "custom:kraut-control-settings-card",
+      scope: "all",
+      language: "en",
+      show_header: false,
+    });
+    await settle(card);
+    assert.equal(wsCalls.length, wsCountBefore);
+    assert.equal(root.querySelector(".kc-card-header"), null);
+
+    // 7. Oversized import file is rejected with import_file_too_large error.
+    (root.querySelector('[data-portability-toggle="entry_step"]') as HTMLButtonElement).click();
+    await settle(card);
+    const fileInput = root.querySelector<HTMLInputElement>("[data-import-file]")!;
+    Object.defineProperty(fileInput, "files", {
+      configurable: true,
+      value: [{ size: MAX_IMPORT_FILE_BYTES + 1, text: async () => "{}" }],
+    });
+    fileInput.dispatchEvent(new Event("change"));
+    await settle(card);
+    assert.ok(root.querySelector("[data-import-error]")?.textContent?.includes("256 KB"));
+    assert.equal(
+      root.querySelector("[data-import-textarea]")?.getAttribute("aria-invalid"),
+      "true",
+    );
+
+    // 8. Export data auto-refreshes silently when a catalog push arrives with drawer open.
+    const exportCountBefore = wsCalls.filter(
+      (c) => c.type === "kraut_control/export_settings",
+    ).length;
+    pushCatalog!(catalog);
+    await settle(card);
+    assert.equal(
+      wsCalls.filter((c) => c.type === "kraut_control/export_settings").length,
+      exportCountBefore + 1,
+    );
+
+    // 9. Target change while a service call is in flight suppresses late error/toast.
+    (root.querySelector('[data-step-dec="number.step_max_light"]') as HTMLButtonElement).click();
+    await settle(card);
+    card.setConfig({ type: "custom:kraut-control-settings-card", scope: "global", language: "en" });
+    slowHolder.resolve?.();
+    await settle(card);
+    assert.equal(root.querySelector(".kc-alert.is-error"), null);
+
+    // 10. Non-admin hass drops getCardSize() to 2 and clears portability/confirm state.
+    card.hass = { ...hass, user: { is_admin: false } };
+    await settle(card);
+    assert.equal(card.getCardSize(), 2);
+    assert.ok(root.querySelector("[data-admin-blocked]"));
+
+    // 11. Config form localizes scope options for German & English.
+    const origLang = document.documentElement.lang;
+    try {
+      document.documentElement.lang = "de";
+      const deForm = KrautControlSettingsCard.getConfigForm() as {
+        schema: Array<{
+          name: string;
+          selector: { select?: { options: Array<{ value: string; label: string }> } };
+        }>;
+      };
+      const deScopeOpts = deForm.schema[0].selector.select!.options;
+      assert.equal(deScopeOpts[0].label, "Alle (Global + Growboxen)");
+      assert.equal(deScopeOpts.find((o) => o.value === "quiet_hours")?.label, "Nachtruhe");
+
+      document.documentElement.lang = "en";
+      const enForm = KrautControlSettingsCard.getConfigForm() as {
+        schema: Array<{
+          name: string;
+          selector: { select?: { options: Array<{ value: string; label: string }> } };
+        }>;
+      };
+      assert.equal(enForm.schema[0].selector.select!.options[0].label, "All (Global + Growboxes)");
+    } finally {
+      document.documentElement.lang = origLang;
+    }
+  } finally {
+    card.remove();
+  }
 });

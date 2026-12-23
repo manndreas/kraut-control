@@ -163,7 +163,7 @@ test("SVG chart helpers render valid accessible charts for all 4 visualizations"
     sep: ",",
     t: deLocale.ui,
   });
-  assert.ok(nightChart.includes("<svg ") && nightChart.includes("70%"));
+  assert.ok(nightChart.includes("<svg ") && nightChart.includes("70 %"));
 
   const vwcChart = renderSubstrateVwcChartSvg({
     substrates: FALLBACK_SUBSTRATES,
@@ -190,8 +190,8 @@ test("SVG chart helpers render valid accessible charts for all 4 visualizations"
     ],
     t: deLocale.ui,
   });
-  assert.ok(vwcChart.includes("<svg ") && vwcChart.includes("54,5% VWC"));
-  assert.ok(vwcChart.includes("Zone 1 (54,5%)") && vwcChart.includes("Zone 2 (49,0%)"));
+  assert.ok(vwcChart.includes("<svg ") && vwcChart.includes("54,5 % VWC"));
+  assert.ok(vwcChart.includes("Zone 1 (54,5 %)") && vwcChart.includes("Zone 2 (49,0 %)"));
   assert.ok(vwcChart.includes("vwc-live-dot"));
   assert.ok(vwcChart.includes("#9c27b0"));
 });

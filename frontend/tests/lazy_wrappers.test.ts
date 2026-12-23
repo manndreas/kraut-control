@@ -225,7 +225,7 @@ test("createLazyCardClass handles concurrent loads, non-Error throws, minimal in
   elErr.remove();
 });
 
-test("registerAllLazyCards registers all 12 KrautControl cards, guards double registration, exposes stubs, and lazy-loads every wrapper", async () => {
+test("registerAllLazyCards registers all 14 KrautControl cards, guards double registration, exposes stubs, and lazy-loads every wrapper", async () => {
   registerAllLazyCards();
   const countAfterFirst = (window.customCards || []).length;
   // Double-registration guard must not throw or duplicate entries
@@ -235,10 +235,10 @@ test("registerAllLazyCards registers all 12 KrautControl cards, guards double re
   const expected: Array<{ tag: string; size: number }> = [
     { tag: "kraut-control-status-card", size: 2 },
     { tag: "kraut-control-nav-card", size: 2 },
-    { tag: "kraut-control-climate-chart-card", size: 4 },
+    { tag: "kraut-control-climate-chart-card", size: 7 },
     { tag: "kraut-control-field-guide-card", size: 7 },
     { tag: "kraut-control-phase-tip-card", size: 4 },
-    { tag: "kraut-control-light-cycle-card", size: 2 },
+    { tag: "kraut-control-light-cycle-card", size: 6 },
     { tag: "kraut-control-actuators-card", size: 3 },
     { tag: "kraut-control-journal-card", size: 6 },
     { tag: "kraut-control-irrigation-card", size: 3 },
@@ -294,8 +294,10 @@ test("registerAllLazyCards registers all 12 KrautControl cards, guards double re
     }
     assert.ok(
       typeof cardMeta(tag).card.documentationURL === "string" &&
-        cardMeta(tag).card.documentationURL!.startsWith("https://"),
-      `Missing documentationURL on ${tag}`,
+        cardMeta(tag).card.documentationURL!.startsWith(
+          "https://github.com/manndreas/kraut-control/",
+        ),
+      `Invalid documentationURL on ${tag}: ${cardMeta(tag).card.documentationURL}`,
     );
 
     if (tag === "kraut-control-overview-card") {
@@ -515,6 +517,28 @@ test("createLazyCardClass prevents zombie mounts on disconnect-before-resolve an
     } finally {
       document.documentElement.lang = prevLang;
     }
+
+    // Explicit config.language or hass.locale.language overrides English document.lang on chunk error
+    const cfgLangTag = "kc-test-lazy-cfg-lang";
+    customElements.define(
+      cfgLangTag,
+      createLazyCardClass({
+        tagName: cfgLangTag,
+        card: { type: cfgLangTag, name: "Cfg Lang Err", description: "desc" },
+        stubConfig: () => ({ type: `custom:${cfgLangTag}` }),
+        cardSize: 2,
+        gridOptions: { columns: 12, rows: "auto" },
+        load: async () => {
+          throw new Error("chunk 404");
+        },
+      }),
+    );
+    const cfgLangEl = document.createElement(cfgLangTag) as LovelaceCardElement;
+    cfgLangEl.setConfig({ type: `custom:${cfgLangTag}`, language: "de" });
+    document.body.appendChild(cfgLangEl);
+    await settle();
+    assert.equal(cfgLangEl.querySelector("button.kc-lazy-retry")?.textContent, "Erneut versuchen");
+    cfgLangEl.remove();
   } finally {
     nowSpy.mockRestore();
   }

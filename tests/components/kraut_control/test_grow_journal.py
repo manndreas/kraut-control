@@ -1205,3 +1205,113 @@ def test_journal_widget_helper_edge_cases() -> None:
         timelapse_paths=(("primary", "snapshots/t/run_002/timelapse.gif"),),
     )
     assert _primary_archived_timelapse(run_primary_key) == "snapshots/t/run_002/timelapse.gif"
+
+
+async def test_journal_widget_post_harvest_zip_live_dark_guard_and_multicam_timelapse(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify active ZIP selector, live flowering dark guard, and primary-bucket timelapse gating."""
+    from dataclasses import replace as dc_replace
+
+    from custom_components.kraut_control.const import (
+        CONF_CAMERA_TIMELAPSE_GIF,
+        CONF_GENETICS_TYPE,
+        CONF_TENT_CAMERAS,
+    )
+    from custom_components.kraut_control.engine import GeneticsType
+    from custom_components.kraut_control.persistence import RunSnapshotRecord
+
+    hass.config.config_dir = str(tmp_path)
+    entry = await _setup_journal_tent(hass, name="Parity Tent", with_camera=True)
+    coord = entry.runtime_data.coordinator
+    now = datetime(2026, 6, 15, 2, 0, tzinfo=UTC)  # 02:00 = dark period (lights 06:00-24:00)
+
+    # 1) Live build_effective_targets() parity before next coordinator tick:
+    #    coord.data still holds stale late_veg targets (dark_period_light_leak_guard=False),
+    #    while stored_state switched to early_flower + photoperiod.
+    hass.config_entries.async_update_entry(
+        entry,
+        data={**dict(entry.data), CONF_GENETICS_TYPE: GeneticsType.PHOTOPERIOD.value},
+        options={
+            **dict(entry.options),
+            CONF_CAMERA_TIMELAPSE_GIF: True,
+            CONF_TENT_CAMERAS: [
+                {"entity_id": "camera.tent_top", "label": "Top"},
+                {"entity_id": "camera.tent_side", "label": "Side"},
+            ],
+        },
+    )
+    await hass.async_block_till_done()
+    # Re-fetch coordinator after options update triggered entry reload.
+    coord = entry.runtime_data.coordinator
+    assert coord.data is not None
+    coord.data = dc_replace(
+        coord.data,
+        snapshot=dc_replace(
+            coord.data.snapshot,
+            targets=dc_replace(
+                coord.data.snapshot.targets,
+                dark_period_light_leak_guard=False,
+            ),
+        ),
+    )
+    coord.stored_state.active_phase = GrowthPhase.EARLY_FLOWER
+    with (
+        patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=now),
+        patch("custom_components.kraut_control.coordinator.dt_util.as_local", return_value=now),
+    ):
+        resp_dark = build_journal_response(hass, language="en", growbox="Parity Tent")
+    assert resp_dark["can_capture_snapshot_now"] is False
+    assert resp_dark["dark_period_light_leak_guard"] is True
+
+    # 2) Multi-camera primary-bucket timelapse gating:
+    #    1 primary + 2 secondary snapshots -> run-level timelapse_generate_url is None
+    #    (primary timelapse.gif would 404), while secondary camera has timelapse_generate_url.
+    coord.stored_state.current_run_snapshots = [
+        RunSnapshotRecord(
+            captured_at=now,
+            file_path="snapshots/parity_tent/run_001/top1.jpg",
+            run_day=1,
+            phase="early_flower",
+            phase_day=1,
+            camera_id="camera.tent_top",
+            camera_label="Top",
+        ),
+        RunSnapshotRecord(
+            captured_at=now + timedelta(hours=1),
+            file_path="snapshots/parity_tent/run_001/side1.jpg",
+            run_day=1,
+            phase="early_flower",
+            phase_day=1,
+            camera_id="camera.tent_side",
+            camera_label="Side",
+        ),
+        RunSnapshotRecord(
+            captured_at=now + timedelta(hours=2),
+            file_path="snapshots/parity_tent/run_001/side2.jpg",
+            run_day=2,
+            phase="early_flower",
+            phase_day=2,
+            camera_id="camera.tent_side",
+            camera_label="Side",
+        ),
+    ]
+    resp_mc = build_journal_response(hass, language="en", growbox="Parity Tent")
+    assert resp_mc["selected_run"]["timelapse_generate_url"] is None
+    cam_by_id = {c["entity_id"]: c for c in resp_mc["cameras"]}
+    assert cam_by_id["camera.tent_top"]["timelapse_generate_url"] is None
+    assert cam_by_id["camera.tent_side"]["timelapse_generate_url"] is not None
+
+    # 3) Post-harvest shared run_id: active run export_zip_url uses /current, archived uses /run-001.
+    await coord.async_finish_run(next_phase=GrowthPhase.DRYING, save_export=False)
+    resp_ph = build_journal_response(hass, language="en", growbox="Parity Tent")
+    assert len(resp_ph["runs"]) == 2
+    active_run, archived_run = resp_ph["runs"][0], resp_ph["runs"][1]
+    assert active_run["run_id"] == archived_run["run_id"] == "run-001"
+    assert active_run["export_zip_url"] is not None
+    assert active_run["export_zip_url"].endswith(f"/{entry.entry_id}/current")
+    assert archived_run["export_zip_url"] is not None
+    assert archived_run["export_zip_url"].endswith(f"/{entry.entry_id}/run-001")
+    # Archived run also respects primary-bucket timelapse gating (1 primary, 2 secondary -> None).
+    assert archived_run["timelapse_generate_url"] is None

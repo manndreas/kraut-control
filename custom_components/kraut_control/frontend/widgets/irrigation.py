@@ -315,11 +315,15 @@ def _extract_zone_snapshot(
         if rt is not None
         else _opt_str(d.get(CONF_IRRIGATION_ACTUATOR))
     )
-    act_state = hass.states.get(actuator_id) if actuator_id is not None else None
-    actuator_unavailable = bool(
-        actuator_id is not None
-        and (act_state is None or act_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE))
-    )
+    actuator_unavailable = False
+    if actuator_id is not None:
+        adapter = coord.adapters.get(actuator_id)
+        watched_ids = adapter.watched_entity_ids if adapter is not None else (actuator_id,)
+        for watched_eid in watched_ids:
+            act_state = hass.states.get(watched_eid)
+            if act_state is None or act_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+                actuator_unavailable = True
+                break
     actuator_excluded = bool(
         actuator_id is not None and coord.override_tracker.is_excluded(actuator_id, now_utc=now_utc)
     )
@@ -404,6 +408,7 @@ def _extract_zone_snapshot(
         or (
             IrrigationZoneStatus.STANDBY
             if operating_mode is OperatingMode.STANDBY
+            or active_phase in (GrowthPhase.DRYING, GrowthPhase.CURING)
             else IrrigationZoneStatus.IDLE
         ),
         z_state=stored_zone_state,
@@ -493,6 +498,9 @@ def _compute_zone_timing_and_budget(
             and not is_locked
             and not is_pulsing
             and not is_soaking
+            and not snap.leak_detected
+            and not snap.leak_sensor_unavailable
+            and not snap.reservoir_empty
             and not snap.actuator_unavailable
             and not snap.actuator_excluded
             and remaining_budget_s > 0.0
@@ -614,6 +622,7 @@ def _serialize_zone(
         and not tb.is_locked
         and not tb.is_pulsing
         and not snap.leak_detected
+        and not snap.leak_sensor_unavailable
         and not snap.reservoir_empty
         and not snap.actuator_unavailable
         and not snap.actuator_excluded

@@ -9,6 +9,21 @@ export const JOURNAL_BASE_STYLES = css`
   ha-card {
     container-name: jr-card;
     padding: 14px 16px 13px;
+    --jr-primary-text: color-mix(in srgb, var(--primary-color, #03a9f4) 56%, var(--primary-text-color));
+    --jr-primary-icon: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
+    --jr-muted-on-subtle: color-mix(in srgb, var(--secondary-text-color) 70%, var(--primary-text-color));
+  }
+
+  .jr-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
 
   ha-icon {
@@ -47,7 +62,7 @@ export const JOURNAL_BASE_STYLES = css`
   .jr-toolbar-actions {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     flex-wrap: nowrap;
     margin-left: auto;
   }
@@ -68,13 +83,13 @@ export const JOURNAL_BASE_STYLES = css`
   .jr-view-controls .kc-icon-btn.is-active {
     border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 52%, transparent);
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, transparent);
-    color: var(--primary-color, #03a9f4);
+    color: var(--jr-primary-icon);
   }
 
   .jr-snap-wrap {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 8px;
   }
 
   .jr-snap-wrap kc-tooltip {
@@ -141,7 +156,7 @@ export const JOURNAL_BASE_STYLES = css`
   }
 
   .jr-genetics-inline ha-icon {
-    color: #10b981;
+    color: color-mix(in srgb, #10b981 62%, var(--primary-text-color));
     opacity: 1;
   }
 
@@ -258,7 +273,11 @@ export const JOURNAL_BASE_STYLES = css`
   }
 
   .jr-phase-legend-btn.is-dimmed {
-    opacity: 0.5;
+    color: var(--secondary-text-color);
+  }
+
+  .jr-phase-legend-btn.is-dimmed .jr-dot {
+    opacity: 0.55;
   }
 
   .jr-phase-legend-btn.is-selected {
@@ -380,11 +399,18 @@ export const JOURNAL_RESPONSIVE_STYLES = css`
     }
     .jr-export-actions {
       width: 100%;
-      display: grid;
-      grid-template-columns: 1.25fr 1fr 1fr;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
     }
     .jr-export-actions > button {
-      width: 100%;
+      flex: 1 1 0;
+    }
+    .jr-export-actions > .jr-zip-wrap {
+      flex: 1 1 auto;
+    }
+    .jr-export-actions > .jr-zip-wrap > button {
+      flex: 1 1 auto;
     }
   }
 

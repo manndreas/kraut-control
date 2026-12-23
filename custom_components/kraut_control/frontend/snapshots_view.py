@@ -291,9 +291,13 @@ class KrautControlSnapshotView(HomeAssistantView):
             return web.Response(status=404, text="Not found")
 
         target_path, content_type, etag = verified
+        # Timelapses regenerate in place at a stable URL, so force ETag revalidation (304 on hit);
+        # immutable JPEGs can cache privately for 5 minutes.
+        cache_control = (
+            "private, no-cache" if content_type == "image/gif" else "private, max-age=300"
+        )
         headers = {
-            # private prevents shared/proxy caching of HA-authenticated media.
-            "Cache-Control": "private, max-age=300",
+            "Cache-Control": cache_control,
             "ETag": etag,
             "X-Content-Type-Options": "nosniff",
         }

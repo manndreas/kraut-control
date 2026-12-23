@@ -2,7 +2,12 @@
 
 from typing import Literal, NotRequired, TypedDict
 
-from .common import FieldGuideTabKey, NumberBand
+from .common import (
+    FieldGuideTabKey,
+    NumberBand,
+    OverviewAlertKind,
+    OverviewAlertSeverity,
+)
 
 
 class PhaseReference(TypedDict):
@@ -277,6 +282,21 @@ class PhaseTipSubstrateNote(TypedDict):
     tip: str
 
 
+class StatusAlertConfigPayload(TypedDict):
+    """Reactive alert descriptor hydrated for standalone ``kraut-control-status-card``."""
+
+    entity: str
+    kind: NotRequired[OverviewAlertKind]
+    severity: NotRequired[OverviewAlertSeverity]
+    name: NotRequired[str]
+    context: NotRequired[str]
+    icon: NotRequired[str]
+    detail_attribute: NotRequired[str]
+    navigation_path: NotRequired[str]
+    active_state: NotRequired[str]
+    above: NotRequired[float]
+
+
 class PhaseTipPayload(TypedDict):
     """Payload for ``kraut_control/phase_tip``."""
 
@@ -287,6 +307,10 @@ class PhaseTipPayload(TypedDict):
     phase: NotRequired[str]
     phase_entity_id: NotRequired[str | None]
     status_entity_id: NotRequired[str | None]
+    resume_entity_id: NotRequired[str | None]
+    maintenance_pause_ends_entity_id: NotRequired[str | None]
+    manual_hold_ends_entity_id: NotRequired[str | None]
+    status_alerts: NotRequired[list[StatusAlertConfigPayload]]
     heading: str
     phase_title: NotRequired[str]
     custom_recipe_name: NotRequired[str | None]
@@ -299,6 +323,6 @@ class PhaseTipPayload(TypedDict):
     substrate_tips: NotRequired[list[PhaseTipSubstrateNote]]
     chapter_label: NotRequired[str]
     chapter_url: NotRequired[str]
-    field_guide_path: NotRequired[str]
+    field_guide_path: NotRequired[str | None]
     markdown: NotRequired[str]
     empty_message: NotRequired[str]

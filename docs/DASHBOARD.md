@@ -149,10 +149,12 @@ your first growbox is set up — no YAML copy-pasting required.
   jar — or switch growth phases, operating modes, or VPD offsets — the
   dashboard updates itself automatically in open browser tabs (without dropping
   the sidebar panel during single-tent reloads).
-- Section headings and run-lifecycle confirmation dialogs automatically adapt
-  to your Home Assistant language (including English and German), status tiles
-  reflect active emergency/override/standby colors truthfully, and **Advisor**
-  mode displays live control recommendations directly on the status card.
+- Tab titles, section headings, confirmation dialogs, and all 14 custom cards
+  automatically adapt to each logged-in user's Home Assistant profile language
+  (including English and German) via the built-in dashboard strategy, status
+  tiles reflect active emergency/override/standby colors truthfully, and
+  **Advisor** mode displays live control recommendations directly on the status
+  card.
 - Active P0/P1 safety alerts (**Flowering dark-period light leak**, **Device or
   sensor fault**, **Sensor fusion degraded**, **Condensation risk**, **Lung-Room
   mold risk**, and **Irrigation lockout**) and live pause/hold/inspection
@@ -245,9 +247,21 @@ automatically via WebSocket:
   growbox is configured).
 
 - **KrautControl Subview Navigation (`custom:kraut-control-nav-card`):**
-  Compact cockpit jump card linking directly into the **Grow Journal** and
-  **Devices & Control** subviews with live day/photo/note counts and
-  paused/fault badges.
+  Compact cockpit jump card linking directly into the **Run & Journal** and
+  **Devices & Control** subviews with live day/photo/note counts, carbon-filter
+  wear (`Filter 85%` / `Filter due`), and deduplicated paused/fault badges.
+  Automatically resolves built-in subview URLs when added standalone via the
+  Lovelace Card Picker (omitting dead links if the sidebar dashboard is
+  disabled):
+
+  ```yaml
+  type: custom:kraut-control-nav-card
+  growbox: Flower Tent 1         # optional when only 1 growbox is configured
+  journal_path: /custom/journal  # optional override for custom dashboards
+  devices_path: /custom/devices  # optional override for custom dashboards
+  show_journal: true             # optional (default: true)
+  show_devices: true             # optional (default: true)
+  ```
 
 - **KrautControl Climate History (`custom:kraut-control-climate-chart-card`):**
   Interactive Recorder history chart with selectable `Leaf VPD | Temp | RH`
@@ -256,18 +270,28 @@ automatically via WebSocket:
   ceiling markers, subtle min–max control-probe spread band and optional
   **"Sensors"** legend toggle for per-placement probe lines on multi-probe
   tents, compact `ΔT` vertical stratification chip with top↔bottom tooltip,
-  keyboard/touch scrubbing, and instant WebSocket push updates.
+  keyboard/touch scrubbing, and instant WebSocket push updates:
+
+  ```yaml
+  type: custom:kraut-control-climate-chart-card
+  growbox: Flower Tent 1         # optional when only 1 growbox is configured
+  default_metric: vpd            # optional: vpd | temp | rh (default: vpd)
+  default_range: 24h             # optional: 6h | 24h | 7d (default: 24h)
+  show_header: true              # optional (default: true)
+  ```
 
 - **KrautControl 24h Light Cycle (`custom:kraut-control-light-cycle-card`):**
   Compact 24-hour SVG photoperiod bar with overnight wrap support, moving live
-  time marker, sunrise/sunset ramps, Pre-Dark Purge, quiet hours, flowering
-  dark-period guard badge, `0/24` & `24/0` handling, and DST-safe next switch
-  countdown:
+  time marker, keyboard/touch scrubbing, sunrise/sunset ramps, Pre-Dark Purge,
+  quiet hours, flowering dark-period guard badge, active gradual lights-on shift
+  banner with one-click cancel, `0/24` & `24/0` handling, and DST-safe next
+  switch countdown:
 
   ```yaml
   type: custom:kraut-control-light-cycle-card
   growbox: Flower Tent 1         # optional when only 1 growbox is configured
   show_header: true              # optional (default: true)
+  suppress_redundant_alerts: false  # optional: hide alerts already shown by Status Card
   ```
 
 - **KrautControl Regulated Devices (`custom:kraut-control-actuators-card`):**
@@ -284,14 +308,17 @@ automatically via WebSocket:
   ```
 
 - **KrautControl Phase Tip (`custom:kraut-control-phase-tip-card`):** Displays
-  contextual phase targets, custom-recipe/offset deviations, substrate VWC
-  guidance, and handbook chapter links, refreshing live whenever the growbox
-  switches phases:
+  live contextual phase targets, custom-recipe/offset deviations, growth-stage
+  substrate VWC guidance (omitted during post-harvest `drying`/`curing`),
+  reliable **Open Field Guide** navigation (automatically hidden when the
+  sidebar Field Guide tab is disabled unless overridden), and handbook chapter
+  links, refreshing live whenever the growbox switches phases or targets:
 
   ```yaml
   type: custom:kraut-control-phase-tip-card
   growbox: Flower Tent 1         # optional when only 1 growbox is configured
   show_header: true              # optional (default: true)
+  field_guide_path: /lovelace/guide  # optional override for custom Field Guide tabs
   ```
 
 - **KrautControl Field Guide (`custom:kraut-control-field-guide-card`):**
@@ -299,7 +326,7 @@ automatically via WebSocket:
 
   ```yaml
   type: custom:kraut-control-field-guide-card
-  initial_tab: calculators       # optional: diagnostics | ai | calculators | targets | setup | chapters
+  initial_tab: calculators       # optional: diagnostics | ai_check | calculators | targets | setup | chapters
   growbox: Flower Tent 1         # optional pre-selected growbox
   ```
 
@@ -358,9 +385,16 @@ automatically via WebSocket:
 - **KrautControl Run, Energy & Maintenance (`custom:kraut-control-run-card`):**
   Consolidated Grow Journal sidebar card combining active run/phase days,
   **Current** vs. **Run average** climate stability with limiting-factor
-  feedback, live deduplicated wattage (with honest unavailable status) and
-  run/lifetime energy + electricity cost forecast (with 24h warmup and
-  no-usage states), humidity-weighted **Carbon filter** wear bar with guarded
+  feedback, an active gradual **Lights-on shift** badge with guarded cancel,
+  an editable per-run **Phase plan** timeline (with advisory end-reached due
+  notice and reset to genetics defaults), an advisory **Harvest readiness**
+  assistant (flower/total day window, editable target harvest day, structured
+  trichome check quick-logger and maturity trend, Lung Room `60/60` drying
+  checklist, and optional pre-lights-on harvest slot hint), live deduplicated
+  wattage (with honest unavailable status) and run/lifetime energy +
+  phase-aware electricity cost forecast (with confidence range, 24h warmup,
+  no-usage states, and *"Where does my power go?"* role breakdown bar),
+  humidity-weighted **Carbon filter** wear bar with guarded
   `kraut_control.reset_carbon_filter_wear` reset (logged to the Activity Log),
   inline-confirmed lifecycle transitions (**Finish run (Drying)**, **Finish
   drying (Curing)**, **New run**), and a visual Card Picker configuration form:
@@ -386,6 +420,7 @@ automatically via WebSocket:
   type: custom:kraut-control-overview-card
   growbox: Flower Tent 1         # optional when only 1 growbox is configured
   show_camera: true              # optional (default: true)
+  navigation_path: flower_tent_1 # optional custom-dashboard view path override
   ```
 
 - **KrautControl Tent Camera (`custom:kraut-control-camera-card`):**
@@ -433,7 +468,8 @@ resource:
 1. Open **Developer Tools → Actions**.
 2. Select **KrautControl: Export Lovelace dashboard config**
    (`kraut_control.export_dashboard_config`).
-3. Choose `format: yaml` and click **Perform action**.
+3. Choose `format: yaml` (and optional `language: en` / `de`) and click
+   **Perform action**.
 4. Copy the returned `yaml` block into the **Raw configuration editor** of any
    Home Assistant dashboard and customize cards freely.
 

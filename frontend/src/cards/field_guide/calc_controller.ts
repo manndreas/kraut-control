@@ -127,7 +127,11 @@ export class FieldGuideCalcController {
     apply("airTemp", live?.temp ?? fallback.air_temp_c, 14, 34, 0.5);
     apply("rh", live?.rh ?? fallback.rh_pct, 30, 85, 1);
     apply("leafOffset", live?.leafOffset ?? fallback.leaf_offset_c, -3, 1, 0.5);
-    apply("ppfd", live?.ppfd ?? fallback.ppfd, 100, 1400, 10);
+    // Skip dark-period 0 PPFD so the DLI/PPFD calculator is not clamped to the 100 µmol/m²/s floor.
+    const rawPpfd = live?.ppfd ?? fallback.ppfd;
+    if (typeof rawPpfd === "number" && Number.isFinite(rawPpfd) && rawPpfd > 0) {
+      apply("ppfd", rawPpfd, 100, 1400, 10);
+    }
     // Skip 0h schedules (Drying/Curing dark periods) so they do not clamp to 6h in the DLI tool.
     const rawHours = live?.hoursOn ?? fallback.hours_on;
     if (typeof rawHours === "number" && Number.isFinite(rawHours) && rawHours > 0) {

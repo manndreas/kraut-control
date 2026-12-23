@@ -461,7 +461,7 @@ test("kraut-control-camera-card fits 360px/412px with zero overflow, fixed 16:9 
       states: {
         "camera.cam_top": {
           state: "idle",
-          attributes: { entity_picture: "/api/camera_proxy/camera.cam_top" },
+          attributes: { entity_picture: "/docs/images/logo-banner.png" },
         },
         "camera.cam_side": {
           state: "idle",
@@ -484,6 +484,25 @@ test("kraut-control-camera-card fits 360px/412px with zero overflow, fixed 16:9 
     expect(Math.abs(stageRect.width / stageRect.height - 16 / 9)).toBeLessThan(0.15);
     expect(card.shadowRoot!.querySelector('[data-action="opt-in-dark-live"]')).toBeNull();
 
+    // <kc-tooltip> (-7px expanded hit area) must not overlap the adjacent Compare button at 360px
+    const checkTooltipClearance = () => {
+      const tipHost = card.shadowRoot!.querySelector<HTMLElement>(".cam-action-group kc-tooltip");
+      const tipBtn = tipHost?.shadowRoot?.querySelector<HTMLElement>(".kc-tip-btn");
+      const compareBtn = card.shadowRoot!.querySelector<HTMLElement>(
+        '[data-action="toggle-compare"]',
+      );
+      expect(tipBtn).not.toBeNull();
+      expect(compareBtn).not.toBeNull();
+      const tipRect = tipBtn!.getBoundingClientRect();
+      const cmpRect = compareBtn!.getBoundingClientRect();
+      const sameRow = Math.abs(tipRect.top - cmpRect.top) < 24;
+      if (sameRow) {
+        // Expanded ::after halo adds 7px on the right edge of .kc-tip-btn.
+        expect(tipRect.right + 7).toBeLessThanOrEqual(cmpRect.left + 0.5);
+      }
+    };
+    checkTooltipClearance();
+
     // Multi-camera tabs + Compare side-by-side view fit cleanly at 360px and 412px
     expect(card.shadowRoot!.querySelector('[data-camera-tabs="true"]')).not.toBeNull();
     card.shadowRoot!.querySelector<HTMLButtonElement>('[data-action="toggle-compare"]')!.click();
@@ -494,15 +513,104 @@ test("kraut-control-camera-card fits 360px/412px with zero overflow, fixed 16:9 
     wrapper.style.width = "412px";
     await nextFrame(card);
     assertZeroOverflow(haCard);
+    checkTooltipClearance();
 
-    // Recent strip opens Lightbox cleanly and closes via Escape
-    card.shadowRoot!.querySelector<HTMLButtonElement>('[data-strip-index="0"]')!.click();
+    // Semantic <ul><li><button> strip opens Lightbox with <h2> title and closes via Escape
+    const stripBtn = card.shadowRoot!.querySelector<HTMLButtonElement>(
+      'ul.cam-strip > li > button[data-strip-index="0"]',
+    );
+    expect(stripBtn).not.toBeNull();
+    expect(stripBtn!.getAttribute("role")).toBeNull();
+    stripBtn!.click();
     const lb = await waitForShadow<HTMLElement>(card, '[data-camera-lightbox="true"]');
     await nextFrame(card);
+    expect(lb.querySelector("h2.kc-lb-title")).not.toBeNull();
     expect(lb.textContent || "").toContain("Frosty top colas");
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
     await nextFrame(card);
     expect(card.shadowRoot!.querySelector('[data-camera-lightbox="true"]')).toBeNull();
+  } finally {
+    cleanup();
+  }
+});
+
+test("kraut-control-camera-card enforces >=24px overlay/toast-link targets and zero overflow with long custom phase names at 360px", async () => {
+  const payload: CameraOverviewPayload = {
+    found: true,
+    language: "en",
+    entry_id: "e_browser_cam_targets",
+    growbox: "Camera Tent",
+    status_entity_id: "sensor.camera_tent_status",
+    run_id: "run_001",
+    run_day: 95,
+    phase: "late_flower",
+    phase_label: "Ultra Long Custom Hydroponic Late Flower Ripening Recipe Name",
+    camera_view: "auto",
+    is_lights_on: false,
+    dark_period_light_leak_guard: false,
+    can_capture_snapshot_now: true,
+    capture_block_reason: "dark_period",
+    timelapse_enabled: false,
+    max_snapshots_per_camera: 500,
+    cameras: [
+      {
+        entity_id: "camera.cam_top",
+        label: "Canopy Primary Camera",
+        slug: "top_view",
+        is_primary: true,
+        is_available: true,
+        snapshot_count: 2,
+        last_captured_at: "2026-05-20T12:00:00+00:00",
+        has_timelapse: false,
+        timelapse_url: null,
+        timelapse_generate_url: null,
+        recent_snapshots: [],
+        compare_snapshot: null,
+        compare_days_apart: null,
+      },
+    ],
+  };
+
+  const card = new KrautControlCameraCard();
+  card.setConfig({ growbox: "Camera Tent", journal_path: "camera_tent-journal", language: "en" });
+  const { cleanup } = mountInWrapper(360, card);
+  try {
+    card.hass = {
+      language: "en",
+      states: {
+        "camera.cam_top": {
+          state: "idle",
+          attributes: { entity_picture: "/docs/images/logo-banner.png" },
+        },
+        "sensor.camera_tent_status": { state: "optimal" },
+      },
+      callWS: async <T>() => payload as unknown as T,
+      callService: async () => undefined,
+    };
+
+    const optInBtn = await waitForShadow<HTMLButtonElement>(
+      card,
+      '[data-action="opt-in-dark-live"]',
+    );
+    await nextFrame(card);
+    const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
+    assertZeroOverflow(haCard);
+
+    // Non-flowering dark opt-in -> "Pause live view" overlay pill meets >= 24px touch target height
+    optInBtn.click();
+    const hideBtn = await waitForShadow<HTMLButtonElement>(card, '[data-action="hide-dark-live"]');
+    await nextFrame(card);
+    expect(hideBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+
+    // Snapshot toast "Open in Journal" link meets >= 24px touch target height with zero overflow
+    card.shadowRoot!.querySelector<HTMLButtonElement>('[data-action="capture-snapshot"]')!.click();
+    const toastLink = await waitForShadow<HTMLButtonElement>(
+      card,
+      '[data-toast-open-journal="true"]',
+    );
+    await nextFrame(card);
+    expect(toastLink.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+    assertZeroOverflow(haCard);
   } finally {
     cleanup();
   }
@@ -762,5 +870,243 @@ test("native <dialog> Media Lightbox opens via showModal() in top layer with key
   } finally {
     mountedJournal.cleanup();
     mountedCamera.cleanup();
+  }
+});
+
+test("kraut-control-journal-card enforces 0px tooltip halo clearance, >=24px hitboxes, and top-layer lightbox error & focus preservation at 360px/412px", async () => {
+  const payload: JournalPayload = {
+    found: true,
+    language: "en",
+    entry_id: "e_browser_jr_a11y",
+    growbox: "A11y Tent",
+    status_entity_id: "sensor.a11y_status",
+    has_camera: true,
+    is_lights_on: false,
+    dark_period_light_leak_guard: true,
+    can_capture_snapshot_now: false,
+    has_latest_snapshot: true,
+    timelapse_enabled: true,
+    runs: [
+      {
+        run_id: "run-001",
+        selector: "current",
+        run_name: "A11y Run",
+        display_name: "A11y Run",
+        status: "active",
+        active_phase: "early_flower",
+        active_phase_label: "Early Flower",
+        genetics_type: "photoperiod",
+        started_at: "2026-06-01T08:00:00+00:00",
+        finished_at: null,
+        total_days: 15,
+        flower_days: 5,
+        total_energy_kwh: 20.5,
+        currency: "EUR",
+        average_stability_score: 95.2,
+        journal_count: 1,
+        snapshot_count: 2,
+        has_timelapse: false,
+        timelapse_url: null,
+        timelapse_generate_url: null,
+        export_zip_url: "/api/kraut_control/export_zip/e_browser_jr_a11y/current",
+        notes: null,
+      },
+    ],
+    selected_run: {
+      run_id: "run-001",
+      selector: "current",
+      run_name: "A11y Run",
+      display_name: "A11y Run",
+      status: "active",
+      active_phase: "early_flower",
+      active_phase_label: "Early Flower",
+      genetics_type: "photoperiod",
+      started_at: "2026-06-01T08:00:00+00:00",
+      finished_at: null,
+      total_days: 15,
+      flower_days: 5,
+      total_energy_kwh: 20.5,
+      currency: "EUR",
+      average_stability_score: 95.2,
+      journal_count: 1,
+      snapshot_count: 2,
+      has_timelapse: false,
+      timelapse_url: null,
+      timelapse_generate_url: null,
+      export_zip_url: "/api/kraut_control/export_zip/e_browser_jr_a11y/current",
+      notes: null,
+    },
+    phases: [
+      {
+        phase: "early_flower",
+        phase_label: "Early Flower",
+        started_at: "2026-06-10T08:00:00+00:00",
+        ended_at: null,
+        duration_days: 5,
+      },
+    ],
+    snapshots: [
+      {
+        captured_at: "2026-06-14T12:00:00+00:00",
+        file_path: "snaps/a1.jpg",
+        image_url: "/api/kraut_control/snapshots/e_browser_jr_a11y/a1.jpg",
+        run_day: 14,
+        phase: "early_flower",
+        phase_label: "Early Flower",
+        phase_day: 4,
+        slot_key: "noon",
+        canopy_temp_c: 24.1,
+        canopy_rh_pct: 52,
+        leaf_vpd_kpa: 1.22,
+        exclude_from_timelapse: true,
+      },
+      {
+        captured_at: "2026-06-15T12:00:00+00:00",
+        file_path: "snaps/a2.jpg",
+        image_url: "/api/kraut_control/snapshots/e_browser_jr_a11y/a2.jpg",
+        run_day: 15,
+        phase: "early_flower",
+        phase_label: "Early Flower",
+        phase_day: 5,
+        slot_key: "noon",
+        canopy_temp_c: 24.4,
+        canopy_rh_pct: 51,
+        leaf_vpd_kpa: 1.25,
+      },
+    ],
+    timeline: [
+      {
+        id: "ai-1",
+        entry_id: "ai-1",
+        kind: "journal",
+        timestamp_utc: "2026-06-15T13:00:00+00:00",
+        run_day: 15,
+        phase: "early_flower",
+        phase_label: "Early Flower",
+        category: "ai_check",
+        category_label: "AI Grow Check",
+        text: "Canopy looks balanced.",
+        body: "### Full check\n- Maintain 1.2 kPa VPD.",
+        ai_metadata: { source: "ai", ai_task_entity: "ai_task.gemini", focus: "canopy" },
+      },
+    ],
+    categories: [{ id: "ai_check", label: "AI Grow Check", icon: "mdi:creation" }],
+  };
+
+  const card = new KrautControlJournalCard();
+  card.setConfig({ growbox: "A11y Tent", language: "en" });
+  const { wrapper, cleanup } = mountInWrapper(360, card);
+  try {
+    card.hass = {
+      language: "en",
+      states: { "sensor.a11y_status": { state: "optimal" } },
+      callWS: async <T>() => payload as unknown as T,
+      callService: async () => {
+        throw new Error("Star rejected in Chromium");
+      },
+      fetchWithAuth: async () =>
+        new Response(new Blob(["fake-img"], { type: "image/png" }), { status: 200 }),
+    };
+
+    await waitForShadow(card, '[data-toggle-ai-body="ai-1"]');
+    await nextFrame(card);
+    const root = card.shadowRoot!;
+    const haCard = root.querySelector<HTMLElement>("ha-card")!;
+    assertZeroOverflow(haCard);
+
+    // 1) >= 24px touch targets on AI body toggle & provenance summary
+    const aiToggle = root.querySelector<HTMLElement>('[data-toggle-ai-body="ai-1"]')!;
+    const provSummary = root.querySelector<HTMLElement>(".jr-ai-provenance summary")!;
+    expect(aiToggle.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+    expect(provSummary.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+
+    // 2) Toolbar dark-guard <kc-tooltip> (-7px halo) has 0px overlap with Snapshot & Edit-Run buttons
+    const assertTooltipPairClearance = (
+      tipHost: HTMLElement | null,
+      leftBtn: HTMLElement | null,
+      rightBtn?: HTMLElement | null,
+    ) => {
+      const tipBtn = tipHost?.shadowRoot?.querySelector<HTMLElement>(".kc-tip-btn");
+      expect(tipBtn).not.toBeNull();
+      expect(leftBtn).not.toBeNull();
+      const tipRect = tipBtn!.getBoundingClientRect();
+      const leftRect = leftBtn!.getBoundingClientRect();
+      if (Math.abs(tipRect.top - leftRect.top) < 24) {
+        expect(leftRect.right).toBeLessThanOrEqual(tipRect.left - 7 + 0.5);
+      }
+      if (rightBtn) {
+        const rightRect = rightBtn.getBoundingClientRect();
+        if (Math.abs(tipRect.top - rightRect.top) < 24) {
+          expect(tipRect.right + 7).toBeLessThanOrEqual(rightRect.left + 0.5);
+        }
+      }
+    };
+
+    for (const widthPx of [360, 412]) {
+      wrapper.style.width = `${widthPx}px`;
+      await nextFrame(card);
+      assertZeroOverflow(haCard);
+      assertTooltipPairClearance(
+        root.querySelector<HTMLElement>(".jr-snap-wrap kc-tooltip"),
+        root.querySelector<HTMLElement>('[data-capture-snapshot="true"]'),
+        root.querySelector<HTMLElement>('[data-toggle-edit-run="true"]'),
+      );
+    }
+
+    // 3) Export drawer ZIP tooltip clearance & zero overflow at 360px and 412px
+    root.querySelector<HTMLButtonElement>('[data-toggle-export="true"]')!.click();
+    await waitForShadow(card, '[data-zip-info-tooltip="true"]');
+    for (const widthPx of [360, 412]) {
+      wrapper.style.width = `${widthPx}px`;
+      await nextFrame(card);
+      assertZeroOverflow(haCard);
+      assertTooltipPairClearance(
+        root.querySelector<HTMLElement>('[data-zip-info-tooltip="true"]'),
+        root.querySelector<HTMLElement>('[data-journal-export="zip"]'),
+      );
+    }
+
+    // 4) Composer picked-photo remove button >= 24x24px
+    root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
+    await waitForShadow(card, '[data-toggle-photo-picker="true"]');
+    root.querySelector<HTMLButtonElement>('[data-toggle-photo-picker="true"]')!.click();
+    const pickTile = await waitForShadow<HTMLButtonElement>(
+      card,
+      '[data-pick-snapshot="snaps/a2.jpg"]',
+    );
+    pickTile.click();
+    const removeChipBtn = await waitForShadow<HTMLElement>(card, ".jr-picked-remove");
+    await nextFrame(card);
+    const removeRect = removeChipBtn.getBoundingClientRect();
+    expect(removeRect.width).toBeGreaterThanOrEqual(24);
+    expect(removeRect.height).toBeGreaterThanOrEqual(24);
+
+    // 5) Photos tab disabled Timelapse tooltip clearance + top-layer Lightbox focus & in-modal error
+    root.querySelector<HTMLButtonElement>('button[data-filter="snapshot"]')!.click();
+    await waitForShadow(card, '[data-timelapse-unavailable="true"]');
+    await nextFrame(card);
+    assertZeroOverflow(haCard);
+    assertTooltipPairClearance(
+      root.querySelector<HTMLElement>(".jr-timelapse-wrap kc-tooltip"),
+      root.querySelector<HTMLElement>('[data-timelapse-unavailable="true"]'),
+    );
+
+    root.querySelector<HTMLButtonElement>('[data-snap-idx="0"]')!.click();
+    const lbDialog = await waitForShadow<HTMLDialogElement>(card, "dialog.kc-lightbox-dialog");
+    await nextFrame(card);
+    const nextBtn = lbDialog.querySelector<HTMLButtonElement>('[data-lightbox-next="true"]')!;
+    nextBtn.focus();
+    nextBtn.click();
+    await nextFrame(card);
+    expect(root.activeElement).toBe(lbDialog.querySelector('[data-lightbox-next="true"]'));
+
+    lbDialog.querySelector<HTMLButtonElement>('[data-lightbox-star="true"]')!.click();
+    const modalErr = await waitForShadow<HTMLElement>(card, '[data-lightbox-action-error="true"]');
+    await nextFrame(card);
+    expect(lbDialog.contains(modalErr)).toBe(true);
+    expect(modalErr.textContent || "").toContain("Star rejected in Chromium");
+    assertZeroOverflow(lbDialog);
+  } finally {
+    cleanup();
   }
 });

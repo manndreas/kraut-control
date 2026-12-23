@@ -373,6 +373,7 @@ export interface LiveTentReading {
   roomTemp: number | null;
   roomRh: number | null;
   isLightsOn: boolean;
+  statusState?: string | null;
   leafOffset: number;
   hoursOn: number | null;
   zones: LiveZoneReading[];

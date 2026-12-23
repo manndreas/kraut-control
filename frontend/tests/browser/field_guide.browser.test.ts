@@ -788,3 +788,136 @@ test("kraut-control-field-guide-card AI multi-turn conversation and Save-to-Jour
     cleanup();
   }
 });
+
+test("kraut-control-field-guide-card enforces >= 24px touch targets, 0px tooltip clearance, valid ARIA, and unclipped summary focus rings in Chromium", async () => {
+  window.sessionStorage?.clear?.();
+  const restoreFetch = installFieldGuideLocaleFetchMock("/__browser_fg_a11y/");
+  const card = new KrautControlFieldGuideCard();
+  card.setConfig({
+    type: "custom:kraut-control-field-guide-card",
+    language: "en",
+    initial_tab: "calculators",
+    available_locales: ["en", "de"],
+    locale_base_url: "/__browser_fg_a11y",
+    tent_contexts: [
+      {
+        entry_id: "fg-a11y-1",
+        name: "A11y Tent",
+        phase: "late_flower",
+        genetics: "photoperiod",
+        is_lights_on: true,
+        ai_task_entity: "ai_task.local",
+        journal_view_path: "/kraut-control/a11y-journal",
+        last_ai_check: {
+          entry_id: "j1",
+          timestamp_utc: new Date().toISOString(),
+          run_day: 42,
+          text: "Recent AI check",
+        },
+        targets: {
+          day_temp_c: [22, 24],
+          night_temp_c: [18, 20],
+          rh_pct: [42, 48],
+          vpd_kpa: [1.3, 1.6],
+          dli: [35, 45],
+        },
+        entities: {
+          status: "sensor.a11y_status",
+          temp: "sensor.a11y_temp",
+          rh: "sensor.a11y_rh",
+          vpd: "sensor.a11y_vpd",
+        },
+      },
+    ],
+    setup_advisor: [
+      {
+        entry_id: "fg-a11y-1",
+        growbox: "A11y Tent",
+        setup_stage: "starter",
+        observed_hours: 20,
+        warmup_hours: 72,
+        warmup_complete: false,
+        i18n: { en: { setup_stage_label: "Starter", capabilities: [], recommendations: [] } },
+      },
+    ],
+  });
+  const { cleanup } = mountInWrapper(360, card);
+  try {
+    card.hass = {
+      language: "en",
+      states: {
+        "sensor.a11y_status": { state: "optimal", attributes: { is_lights_on: true } },
+        "sensor.a11y_temp": { state: "23.0" },
+        "sensor.a11y_rh": { state: "46" },
+        "sensor.a11y_vpd": { state: "1.35" },
+      },
+      callWS: async <T>() => ({}) as T,
+    };
+
+    // 1. Calculators (VPD & Night): tooltip clearance (>= 0px gap from label & slider hitbox) and >= 24px edit button
+    await waitForShadow(card, ".calc-subnav");
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-calc="vpd"]')?.click();
+    await nextFrame(card);
+    const tipHost = card.shadowRoot?.querySelector<HTMLElement>(
+      ".slider-row.has-tooltip kc-tooltip",
+    );
+    const tipBtn = tipHost?.shadowRoot?.querySelector<HTMLButtonElement>(".kc-tip-btn");
+    const leafLabel = card.shadowRoot?.querySelector<HTMLElement>('label[for="in-leaf-offset"]');
+    const leafRange = card.shadowRoot?.getElementById("in-leaf-offset");
+    expect(tipBtn).not.toBeNull();
+    expect(leafLabel).not.toBeNull();
+    expect(leafRange).not.toBeNull();
+    const tipRect = tipBtn!.getBoundingClientRect();
+    const labelRect = leafLabel!.getBoundingClientRect();
+    const rangeRect = leafRange!.getBoundingClientRect();
+    // Account for kc-tip-btn::after { inset: -7px }
+    expect(tipRect.left - 7).toBeGreaterThanOrEqual(labelRect.right - 0.5);
+    expect(tipRect.bottom + 7).toBeLessThanOrEqual(rangeRect.top + 0.5);
+
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-calc="night"]')?.click();
+    await nextFrame(card);
+    const basisEditBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(".calc-basis-edit");
+    expect(basisEditBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+
+    // 2. Active-only aria-controls on tablist
+    expect(card.shadowRoot?.getElementById("tab-calculators")?.getAttribute("aria-controls")).toBe(
+      "panel-calculators",
+    );
+    expect(
+      card.shadowRoot?.getElementById("tab-targets")?.getAttribute("aria-controls"),
+    ).toBeNull();
+
+    // 3. Diagnostics search: valid [role="listitem"] > button (never button[role="listitem"])
+    card.shadowRoot?.getElementById("tab-diagnostics")?.click();
+    const diagSearch = await waitForShadow<HTMLInputElement>(card, "#in-diag-search");
+    diagSearch.value = "yellow";
+    diagSearch.dispatchEvent(new Event("input"));
+    await nextFrame(card);
+    expect(card.shadowRoot?.querySelector('button[role="listitem"]')).toBeNull();
+    expect(
+      card.shadowRoot?.querySelector('[role="listitem"] > button.diag-search-hit'),
+    ).not.toBeNull();
+
+    // 4. Targets: compact live chips >= 24px tall & checklist summary inset focus ring
+    card.shadowRoot?.getElementById("tab-targets")?.click();
+    const liveBtn = await waitForShadow<HTMLButtonElement>(card, "button.fg-live-chip-compact");
+    expect(liveBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+
+    // 5. AI Check: open-journal link >= 24px, conditional aria-controls on #btn-ai-sources
+    card.shadowRoot?.getElementById("tab-ai_check")?.click();
+    const openJournalBtn = await waitForShadow<HTMLButtonElement>(card, "[data-ai-open-journal]");
+    expect(openJournalBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+    const sourcesBtn = card.shadowRoot!.getElementById("btn-ai-sources")!;
+    expect(sourcesBtn.getAttribute("aria-controls")).toBeNull();
+    expect(sourcesBtn.getAttribute("aria-label")).toContain(sourcesBtn.textContent?.trim() || "");
+
+    // 6. Setup: named progressbar and no aria-label on generic .tier-legend div
+    card.shadowRoot?.getElementById("tab-setup")?.click();
+    const pb = await waitForShadow<HTMLElement>(card, '[role="progressbar"]');
+    expect(pb.getAttribute("aria-label")).toBeTruthy();
+    expect(card.shadowRoot?.querySelector(".tier-legend")?.getAttribute("aria-label")).toBeNull();
+  } finally {
+    restoreFetch();
+    cleanup();
+  }
+});

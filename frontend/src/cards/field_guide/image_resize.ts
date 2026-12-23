@@ -222,7 +222,7 @@ export async function resizeImageFileToJpegBase64(
     throw new Error(`${errType.replace("{type}", rawParsed.mimeType)} ${errTypeHint}`);
   }
   if (estimateBase64ByteLength(rawParsed.base64) > AI_MAX_FALLBACK_BYTES) {
-    throw new Error("Image exceeds the 2 MB upload limit.");
+    throw new Error(errTooLarge);
   }
 
   return {

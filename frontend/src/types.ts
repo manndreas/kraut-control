@@ -177,6 +177,7 @@ export type {
   SetupAdvisorReport,
   SetupCapabilityItem,
   SetupRecommendationItem,
+  StatusAlertConfigPayload,
   SubstrateLocaleFields,
   SubstrateReference,
   TentContext,

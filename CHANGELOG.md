@@ -111,6 +111,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   downloads and playable timelapses for active runs, live push updates for the
   Phase Tip card, visual Card Picker configuration forms across all 14 custom
   cards, and inline confirmation bars for destructive Journal and Run actions.
+- **Per-User Sidebar Dashboard Language & Live Entity Sync:** The built-in
+  **KrautControl** sidebar dashboard now adapts tabs, headings, confirmation
+  dialogs, and all 14 custom cards automatically to each logged-in user's Home
+  Assistant profile language, refreshes live when entities are enabled,
+  disabled, or renamed, and supports an optional `language` parameter on
+  `kraut_control.export_dashboard_config`.
 - **Upgraded Blueprints & Harmonized EN/DE Terminology:** Updated the AI Grow
   Check blueprint with selectable `include_sections` and multi-camera
   `camera_scope`, upgraded Critical Safety Alerts to use human-readable fault
@@ -140,19 +146,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   intervals and gradual lights-on shifts, and hardened unavailable-sensor
   handling, daily runtime caps, overnight dry-run (`ΔVWC`) tracking, and
   empty-tank wattage detection.
-- **Dashboard Cards, Timers & Mobile Polish:** Preserved card content during
-  brief refresh errors, fixed clock-skew countdown drift and stale `"1 min"`
-  timers (syncing on browser tab resume), made Curing jar gauges
-  keyboard-accessible, and fixed mobile layout, contrast, EN/DE number
-  formatting, Climate Chart RH stratification badges, Run Card trichome labels,
-  and `< 55% RH` curing warnings.
-- **Camera, Journal, Field Guide & Settings Hub:** Fixed Camera favorites,
-  header-off metadata, and cooldowns plus Journal caption saving, lightbox
-  navigation, and photo picker pagination; added multi-word handbook/glossary
-  search and Diagnostics symptom search; scoped multi-tent Field Guide targets
-  and Setup Advisor tabs accurately; corrected `Living Soil` pH (`6.2–6.8`);
-  tightened AI Grow Check privacy; and aligned *"Where is each setting?"* with
-  Settings Hub validation and navigation.
+- **Dashboard Navigation, Live Sync & Multi-Tent Reliability:** Eliminated
+  empty-dashboard flashes during config reloads, fixed cross-wired cards on
+  growboxes with similar names (e.g. `Tent-1` vs. `Tent 1`), kept custom
+  strategy dashboards and exported YAML links inside the active dashboard
+  (including Curing, Phase Tip, and `P0`–`P4` handbook links), showed the
+  Canopy dew-point spread badge during custom flowering/drying recipes, closed
+  24-column **Fine Offsets** grid gaps, omitted empty heading-only sections,
+  and fixed Lovelace Card Picker documentation links.
+- **Cockpit, Climate, Light & Control Cards:** Fixed dual-role device controls
+  and override counters on **Regulated Devices** and **Subview Navigation**,
+  standalone Card Picker auto-hydration on **Controller Status** and
+  **Navigation**, unclipped **Climate History** target tooltips and
+  empty/offline refresh loops, shortened-day alignment and shift cancellation
+  on **24h Light Cycle**, fail-closed offline leak-sensor gating on
+  **Irrigation**, honest `60/60` drying equilibrium rounding and pause feedback
+  on **Drying & Curing**, and camera-error flicker on **All Growboxes**.
+- **Camera, Journal, Run, Field Guide & Settings Hub:** Fixed live
+  dark-period and target sync across **Camera**, **Journal**, **Run**, **Phase
+  Tip**, and **Field Guide** (including multi-tent live phase updates and
+  `0` PPFD handling in the DLI calculator), immediate timelapse refreshes,
+  post-harvest active-run ZIP downloads, Lightbox focus and error handling,
+  HTTP-LAN clipboard copy and tightened privacy in **AI Grow Check**,
+  multi-word handbook/glossary and Diagnostics search, `Living Soil` pH
+  (`6.2–6.8`), and **Settings Hub** numeric inputs, confirm-bar steppers,
+  validation, and *"Where is each setting?"* alignment.
+- **Accessibility, Light/Dark Contrast & Mobile Polish:** Completed a full
+  WCAG 2.1 AA contrast, keyboard navigation (tabs, Escape & focus return,
+  visible focus rings), screen-reader semantics, and `>= 24 px` touch-target
+  pass across all 14 cards, preserved card content during brief refresh errors,
+  fixed clock-skew countdown drift and tab-resume timer refreshes, and unified
+  EN/DE number and DIN 5008 percent formatting across cards and charts.
 - **Adapters, Services, Exports & Privacy:** Hardened shared Lung-Room reloads
   and dual-use `climate.*` / ventilation adapters, prevented offline optional
   sensors from raising growbox faults, removed unused `finish_run` fields and

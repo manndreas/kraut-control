@@ -161,6 +161,16 @@ test("pure curing helpers compute shared gauge scales, icons, tones, ages, defau
   const gTightBurp = computeJarGauge(60.5, [58, 62], 60, "burp_needed");
   assert.ok(gTightBurp.widthPct > 0);
   assert.ok(gTightBurp.lowPct + gTightBurp.widthPct <= gTightBurp.burpPct + 0.01);
+  const gNarrowOverlap = computeJarGauge(58.2, [58, 62], 58.5, "in_band");
+  assert.ok(gNarrowOverlap.lowPct + gNarrowOverlap.widthPct <= gNarrowOverlap.burpPct + 0.001);
+  const gWideScaleNarrowBand = computeJarGauge(60.2, [60, 60.5], 61, "in_band", {
+    scaleMin: 45,
+    scaleMax: 85,
+  });
+  assert.ok(
+    gWideScaleNarrowBand.lowPct + gWideScaleNarrowBand.widthPct <=
+      gWideScaleNarrowBand.burpPct + 0.001,
+  );
   const gVeryTightBurp = computeJarGauge(58.0, [58, 62], 57, "burp_needed");
   assert.equal(gVeryTightBurp.widthPct, 0);
 
@@ -186,12 +196,12 @@ test("pure curing helpers compute shared gauge scales, icons, tones, ages, defau
   assert.equal(gUnavail.targetLow, 58);
   assert.equal(gUnavail.burpThreshold, 64);
 
-  // Equilibrium icons & tones (honest reset icons for intervention and >64% RH)
+  // Equilibrium icons & tones (honest pause icon for intervention vs hard reset for >64% RH)
   assert.equal(equilibriumIcon("ready"), "mdi:check-decagram-outline");
   assert.equal(equilibriumTone("ready"), "ok");
   assert.equal(equilibriumIcon("holding"), "mdi:timer-sand");
   assert.equal(equilibriumTone("holding"), "info");
-  assert.equal(equilibriumIcon("paused_intervention"), "mdi:restart-alert");
+  assert.equal(equilibriumIcon("paused_intervention"), "mdi:pause-circle-outline");
   assert.equal(equilibriumTone("paused_intervention"), "warn");
   assert.equal(equilibriumIcon("reset_high_rh"), "mdi:restart-alert");
   assert.equal(equilibriumTone("reset_high_rh"), "warn");
@@ -339,6 +349,7 @@ test("curing-card renders standalone header, burp banner, offline temp, drill-do
   );
   assert.equal(cfgForm.computeLabel({ name: "custom_other" }), "custom_other");
   assert.equal(card.getGridOptions().columns, "full");
+  assert.equal(card.getCardSize(), 3);
   card.setConfig({ growbox: "Drying Tent 60/60", show_header: true });
   card.addEventListener("hass-more-info", (ev) => {
     const detail = (ev as CustomEvent<{ entityId?: string }>).detail;
@@ -401,6 +412,9 @@ test("curing-card renders standalone header, burp banner, offline temp, drill-do
     assert.ok(jar2Temp);
     assert.ok(jar2Temp.classList.contains("is-unavailable"));
     assert.ok((jar2Temp.textContent || "").includes("—"));
+    const jar2TempAria = jar2Temp.getAttribute("aria-label") || "";
+    assert.ok(jar2TempAria.includes("Temperature sensor unavailable"));
+    assert.ok(!jar2TempAria.includes("temperature Temperature"));
 
     assert.ok(root.querySelector('[data-jar-temp="jar1"]'));
     assert.ok(root.querySelector('[data-jar-id="jar3"] .cur-jar-hint'));
@@ -628,18 +642,39 @@ test("curing-card handles push updates, honest reset states, curing context, emp
     assert.ok(nextStepBtn);
     nextStepBtn.click();
 
-    // Push paused_intervention (honest "Zurückgesetzt"), reset_high_rh, waiting_rh (no dup RH), unavailable
+    // Push paused_intervention (>0h paused with 15 min note vs 0h paused), reset_high_rh, waiting_rh, unavailable
     pushRef.cb?.(
       makePayload({
         language: "de",
         drying: makeDrying({
           equilibrium_state: "paused_intervention",
+          equilibrium_hours: 14.5,
         }),
         containers: [],
       }),
     );
     await settle(card);
-    assert.ok((card.shadowRoot?.textContent || "").includes("Zurückgesetzt"));
+    const pausedSub = card.shadowRoot?.querySelector(".cur-drying-sub")?.textContent || "";
+    assert.ok(pausedSub.includes("Pausiert"));
+    assert.ok(pausedSub.includes("15 Min."));
+
+    pushRef.cb?.(
+      makePayload({
+        language: "de",
+        drying: makeDrying({
+          equilibrium_state: "paused_intervention",
+          equilibrium_hours: 0,
+          equilibrium_pct: 0,
+        }),
+        containers: [],
+      }),
+    );
+    await settle(card);
+    assert.ok(
+      (card.shadowRoot?.querySelector(".cur-drying-sub")?.textContent || "").includes(
+        "Bei 0 h pausiert",
+      ),
+    );
 
     pushRef.cb?.(
       makePayload({
@@ -991,6 +1026,121 @@ test("curing-card shows too_dry warning inside burp picker, uses server clock of
     await settle(card);
     assert.ok(wsCalls > callsBeforeBurp);
     assert.ok(root.querySelector('[data-jar-last-burped="jar_dry"]'));
+  } finally {
+    card.remove();
+  }
+});
+
+test("curing-card guards display-only setConfig, in-flight target switches, disabled a11y, dynamic curing tooltip, visibilitychange, and error focus return", async () => {
+  const card = new KrautControlCuringCard();
+  card.setConfig({ growbox: "Dry Box", language: "en", show_header: true });
+  document.body.appendChild(card);
+
+  let wsCalls = 0;
+  let resolveService = null as (() => void) | null;
+  let pushCb = null as ((p: CuringOverviewPayload) => void) | null;
+  const basePayload = makePayload({
+    phase: "curing",
+    phase_day: 6,
+    drying: null,
+    containers: [
+      makeContainer({
+        container_id: "jar_custom",
+        name: "Custom Jar",
+        target_rh_band: [56, 60],
+        humidity_pct: 59.0,
+        temperature_c: null,
+        has_temp_sensor: true,
+        burp_needed: false,
+        rh_status: "in_band",
+        last_burped_at: new Date(Date.now() - 120_000).toISOString(),
+        entities: { humidity: null, burp_needed: null, temperature: null },
+      }),
+    ],
+    burp_needed_count: 0,
+  });
+
+  try {
+    card.hass = {
+      language: "en",
+      states: {},
+      connection: {
+        subscribeMessage: async (cb) => {
+          pushCb = cb as (p: CuringOverviewPayload) => void;
+          pushCb(basePayload);
+          return () => {};
+        },
+      },
+      callWS: async <T>() => {
+        wsCalls += 1;
+        return basePayload as unknown as T;
+      },
+      callService: () =>
+        new Promise<void>((resolve) => {
+          resolveService = resolve;
+        }),
+    };
+    await settle(card);
+    const root = card.shadowRoot!;
+
+    // Dynamic curing tooltip reflects custom target_rh_band (56–60% instead of static 58–62%)
+    const tip = root.querySelector("kc-tooltip") as (HTMLElement & { text?: string }) | null;
+    assert.ok(tip?.text?.includes("56–60% RH"));
+
+    // Disabled RH & temp buttons omit "Open details" from aria-label and omit empty title=""
+    const rhBtn = root.querySelector<HTMLButtonElement>('[data-jar-rh="jar_custom"]')!;
+    const tempBtn = root.querySelector<HTMLButtonElement>('[data-jar-temp="jar_custom"]')!;
+    assert.equal(rhBtn.disabled, true);
+    assert.equal(rhBtn.getAttribute("title"), null);
+    assert.ok(!(rhBtn.getAttribute("aria-label") || "").includes("Open details"));
+    assert.equal(tempBtn.disabled, true);
+    assert.ok(!(tempBtn.getAttribute("aria-label") || "").includes("Open details"));
+    assert.ok(!(tempBtn.getAttribute("aria-label") || "").includes("temperature Temperature"));
+
+    // Display-only setConfig toggle preserves open burp picker and avoids extra WS calls
+    root.querySelector<HTMLButtonElement>('[data-log-burp="true"]')!.click();
+    await settle(card);
+    assert.ok(root.querySelector('[data-burp-panel="true"]'));
+    card.setConfig({ growbox: "Dry Box", language: "en", show_header: false });
+    await settle(card);
+    assert.ok(root.querySelector('[data-burp-panel="true"]'));
+    assert.equal(wsCalls, 0);
+
+    // Pushing status_entity_id: null closes the open burp picker cleanly
+    pushCb?.({ ...basePayload, status_entity_id: null });
+    await settle(card);
+    assert.equal(root.querySelector('[data-burp-panel="true"]'), null);
+    pushCb?.(basePayload);
+    await settle(card);
+
+    // Switching growbox while add_journal_entry is in flight ignores stale completion
+    root.querySelector<HTMLButtonElement>('[data-log-burp="true"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-burp-confirm="true"]')!.click();
+    await settle(card);
+    assert.ok(resolveService);
+    card.setConfig({ growbox: "Other Box", language: "en", show_header: false });
+    await settle(card);
+    resolveService!();
+    await settle(card);
+    assert.equal(root.querySelector('[data-last-logged-hint="true"]'), null);
+
+    // visibilitychange updates _nowMs immediately when returning to a visible tab
+    const beforeMs = (card as unknown as { _nowMs: number })._nowMs;
+    (card as unknown as { _nowMs: number })._nowMs = beforeMs - 300_000;
+    document.dispatchEvent(new Event("visibilitychange"));
+    assert.ok((card as unknown as { _nowMs: number })._nowMs >= beforeMs - 1000);
+
+    // Dismissing an action error returns keyboard focus to the Log burp trigger button
+    card.setConfig({ growbox: "Dry Box", language: "en", show_header: false });
+    await settle(card);
+    (card as unknown as { _actionError: string | null })._actionError = "Write failed";
+    await settle(card);
+    const dismissBtn = root.querySelector<HTMLButtonElement>('[data-dismiss-action-error="true"]')!;
+    dismissBtn.click();
+    await settle(card);
+    assert.equal(root.querySelector('[role="alert"]'), null);
+    assert.equal(root.activeElement, root.querySelector('[data-log-burp="true"]'));
   } finally {
     card.remove();
   }

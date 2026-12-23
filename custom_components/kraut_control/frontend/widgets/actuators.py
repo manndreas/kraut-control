@@ -36,8 +36,12 @@ from ...engine import (
 )
 from ...engine.capacity import lung_room_role_load_key
 from ...entity_state import is_state_unavailable
-from ...i18n import format_number, normalize_language, t_or, t_section
-from ...identifiers import entry_display_name
+from ...i18n import format_number, normalize_language, t, t_or, t_section
+from ...identifiers import entry_display_name, strip_actuator_role_prefix
+from ..dashboard.common import (
+    _resolve_entry_dashboard_paths,
+    _resolve_field_guide_nav_path,
+)
 from ..schemas import (
     ActuatorCapacityState,
     ActuatorControlState,
@@ -52,6 +56,7 @@ from ..schemas import (
 from .common import (
     _build_entry_entity_map,
     _friendly_name,
+    _loaded_entries,
     _lookup_entity_id,
     _not_found_empty_message,
     _resolve_entry_for_widget,
@@ -144,6 +149,16 @@ def _read_vent_channel_pct(hass: HomeAssistant, entity_id: str) -> tuple[bool, f
     return True, None
 
 
+def _format_pct(value: float, lang: str) -> str:
+    """Format an integer percentage honoring locale spacing (``60%`` EN, ``60 %`` DE)."""
+    return f"{round(value)}{t(lang, 'format.percent_space')}%"
+
+
+def _format_temp(value: float, lang: str) -> str:
+    """Format a temperature setpoint with locale decimal separator (``24.5 °C`` / ``24,5 °C``)."""
+    return f"{format_number(value, lang)} °C"
+
+
 def _format_actual_state(
     hass: HomeAssistant,
     adapter: HardwareAdapter,
@@ -152,6 +167,7 @@ def _format_actual_state(
     level_pct: float | None,
     is_unavailable: bool,
     labels: Mapping[str, str],
+    lang: str = "en",
     capability: str | None = None,
 ) -> str:
     if is_unavailable:
@@ -161,7 +177,7 @@ def _format_actual_state(
     if adapter.role is ActuatorRole.SHADING_COVER:
         base = labels["state_closed"] if is_on else labels["state_open"]
         if cap == "variable" and is_on and level_pct is not None:
-            return f"{base} ({round(level_pct)}%)"
+            return f"{base} ({_format_pct(level_pct, lang)})"
         return base
     if not is_on:
         return labels["state_off"]
@@ -173,7 +189,7 @@ def _format_actual_state(
         return labels["state_on"]
     if cap == "temperature":
         if level_pct is not None:
-            return f"{round(level_pct, 1):g} °C"
+            return _format_temp(level_pct, lang)
         return labels["state_on"]
     # AC Infinity UIS uses 0-10 discrete steps; prefer the raw entity step over pct / 10.
     if (uis_speed_eid := _uis_speed_entity_id(adapter)) is not None and level_pct is not None:
@@ -186,7 +202,7 @@ def _format_actual_state(
             raw_step = round(parsed_step) if math.isfinite(parsed_step) else round(level_pct / 10.0)
             return labels["state_step"].format(step=raw_step, pct=round(level_pct))
     if level_pct is not None:
-        return f"{round(level_pct)}%"
+        return _format_pct(level_pct, lang)
     return labels["state_on"]
 
 
@@ -195,13 +211,14 @@ def _format_target_state(
     *,
     role: ActuatorRole,
     labels: Mapping[str, str],
+    lang: str = "en",
     capability: str = "variable",
 ) -> str:
     if cmd is None:
         return "—"
     if role is ActuatorRole.SHADING_COVER:
         if cmd.turn_on and capability == "variable" and cmd.level_pct is not None:
-            return f"{labels['state_closed']} ({round(cmd.level_pct)}%)"
+            return f"{labels['state_closed']} ({_format_pct(cmd.level_pct, lang)})"
         return labels["state_closed"] if cmd.turn_on else labels["state_open"]
     if cmd.preset_mode and capability != "binary":
         return cmd.preset_mode
@@ -215,10 +232,10 @@ def _format_target_state(
         return labels["state_on"]
     if capability == "temperature":
         if cmd.level_pct is not None:
-            return f"{round(cmd.level_pct, 1):g} °C"
+            return _format_temp(cmd.level_pct, lang)
         return labels["state_on"]
     if cmd.level_pct is not None:
-        return f"{round(cmd.level_pct)}%"
+        return _format_pct(cmd.level_pct, lang)
     return labels["state_on"]
 
 
@@ -234,6 +251,8 @@ def _format_composite_vent_target(
     target_supply_pct: float,
     target_extract_pct: float,
     labels: Mapping[str, str],
+    *,
+    lang: str = "en",
 ) -> str:
     """Format composite supply/extract ventilation target (symmetric or negative-pressure)."""
     if round(target_supply_pct) != round(target_extract_pct):
@@ -241,7 +260,7 @@ def _format_composite_vent_target(
             supply=round(target_supply_pct),
             extract=round(target_extract_pct),
         )
-    return f"{round(target_supply_pct)}%"
+    return _format_pct(target_supply_pct, lang)
 
 
 def _resolve_control_state(
@@ -297,7 +316,7 @@ def _resolve_display_role(
     lang: str,
 ) -> tuple[str, str, str]:
     if isinstance(adapter, ClimateActuatorAdapter) and adapter.is_dual_mode:
-        live_st = hass.states.get(adapter.actuator_id)
+        live_st = hass.states.get(strip_actuator_role_prefix(adapter.actuator_id))
         live_mode = live_st.state if live_st is not None else None
         if (cmd is not None and cmd.turn_on and cmd.role is ActuatorRole.HEATER) or (
             live_mode == "heat"
@@ -335,6 +354,7 @@ def _build_composite_ventilation_info(
     is_unavailable: bool,
     actual_label: str,
     target_label: str,
+    lang: str,
     labels: Mapping[str, str],
 ) -> _CompositeVentilationInfo:
     extract_eid = adapter.extract_entity_id
@@ -378,6 +398,7 @@ def _build_composite_ventilation_info(
             target_supply_pct,
             target_extract_pct,
             labels,
+            lang=lang,
         )
 
     return _CompositeVentilationInfo(
@@ -487,12 +508,14 @@ def _serialize_device_row(
         is_on=snap.is_on,
         level_pct=snap.level_pct,
         is_unavailable=is_unavail,
+        lang=lang,
         labels=labels,
         capability=capability,
     )
     target_label = _format_target_state(
         cmd,
         role=adapter.role,
+        lang=lang,
         labels=labels,
         capability=capability,
     )
@@ -521,6 +544,7 @@ def _serialize_device_row(
             is_unavailable=is_unavail,
             actual_label=actual_label,
             target_label=target_label,
+            lang=lang,
             labels=labels,
         )
         display_name = vent_info.display_name
@@ -565,6 +589,7 @@ def _serialize_device_row(
 
     row: ActuatorOverviewDevice = {
         "actuator_id": adapter.actuator_id,
+        "entity_id": strip_actuator_role_prefix(adapter.actuator_id),
         "name": display_name,
         "scope": scope,
         "scope_label": scope_label,
@@ -664,7 +689,10 @@ def _build_tent_sensor_rows(
             elif metric == "temp":
                 val_label = f"{format_number(sample.value, lang, decimals=1)} °C"
             else:
-                val_label = f"{format_number(sample.value, lang, decimals=0)} %"
+                val_label = (
+                    f"{format_number(sample.value, lang, decimals=0)}"
+                    f"{t(lang, 'format.percent_space')}%"
+                )
             rows.append(
                 {
                     "entity_id": sample.sensor_id,
@@ -825,8 +853,21 @@ def build_actuator_overview_response(
                 )
             )
 
-    excluded_count = sum(1 for d in devices if d["excluded"])
-    manual_hold_count = sum(1 for d in devices if d["control_state"] == "manual_hold")
+    # Deduplicate by stripped entity_id so dual-role bindings match read_models.collect_override_summary.
+    excluded_count = len(
+        {
+            d.get("entity_id") or strip_actuator_role_prefix(d["actuator_id"])
+            for d in devices
+            if d["excluded"]
+        }
+    )
+    manual_hold_count = len(
+        {
+            d.get("entity_id") or strip_actuator_role_prefix(d["actuator_id"])
+            for d in devices
+            if d["control_state"] == "manual_hold"
+        }
+    )
     sensors = (
         _build_tent_sensor_rows(
             hass,
@@ -840,6 +881,14 @@ def build_actuator_overview_response(
         else []
     )
 
+    loaded_entries = _loaded_entries(hass)
+    sidebar_enabled, show_guide_tab, _entry_paths = _resolve_entry_dashboard_paths(loaded_entries)
+    field_guide_path = _resolve_field_guide_nav_path(
+        show_guide_tab=show_guide_tab,
+        standalone=True,
+        sidebar_enabled=sidebar_enabled,
+    )
+
     payload: ActuatorOverviewPayload = {
         "found": True,
         "entry_id": entry.entry_id,
@@ -850,6 +899,7 @@ def build_actuator_overview_response(
             entity_reg, entry.entry_id, "status", entity_map=entity_map
         ),
         "lung_room_status_entity_id": lung_room_status_eid,
+        "field_guide_path": field_guide_path,
         "excluded_count": excluded_count,
         "manual_hold_count": manual_hold_count,
         "server_now_utc": now_utc.isoformat(),

@@ -8,6 +8,16 @@
 import { css } from "lit";
 
 export const SETTINGS_CARD_STYLES = css`
+  :host {
+    /* WCAG 2.1 AA contrast-safe accent & subtle-surface text mixes (Light & Dark). */
+    --sh-accent-icon: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
+    --sh-accent-text: color-mix(in srgb, var(--primary-color, #03a9f4) 55%, var(--primary-text-color));
+    --sh-secondary-on-subtle: color-mix(in srgb, var(--secondary-text-color) 70%, var(--primary-text-color));
+    --sh-info-icon: color-mix(in srgb, var(--info-color, #039be5) 68%, var(--primary-text-color));
+    --sh-ok-icon: color-mix(in srgb, var(--success-color, #43a047) 72%, var(--primary-text-color));
+    --sh-switch-on-bg: color-mix(in srgb, var(--primary-color, #03a9f4) 74%, var(--primary-text-color));
+  }
+
   ha-card {
     container-type: inline-size;
     container-name: kc-settings;
@@ -21,6 +31,25 @@ export const SETTINGS_CARD_STYLES = css`
     min-width: 0;
   }
 
+  .sh-tier-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .sh-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
   .sh-header-main {
     display: flex;
     flex-direction: column;
@@ -30,22 +59,57 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-skel-rows {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 12px;
+  }
+
+  .sh-skel-toolbar {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--kc-divider);
+  }
+
+  .sh-skel-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--kc-divider);
+  }
+
+  .sh-skel-row:last-child {
+    border-bottom: none;
+  }
+
+  .sh-skel-row-left {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .sh-skel-ctrl {
+    width: 112px;
+    height: 34px;
+    flex-shrink: 0;
   }
 
   .sh-skel-h-lg {
-    height: 22px;
-    width: 72%;
+    height: 38px;
+    width: 100%;
   }
 
   .sh-skel-h-md {
     height: 16px;
-    width: 100%;
+    width: 62%;
   }
 
   .sh-skel-h-sm {
-    height: 14px;
-    width: 52%;
+    height: 12px;
+    width: 44%;
   }
 
   .sh-header-sub {
@@ -75,7 +139,7 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-admin-notice ha-icon {
-    color: var(--primary-color, #03a9f4);
+    color: var(--sh-accent-icon);
     flex-shrink: 0;
     margin-top: 1px;
   }
@@ -89,7 +153,7 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-admin-body {
     font-size: var(--kc-font-s);
-    color: var(--secondary-text-color);
+    color: var(--sh-secondary-on-subtle);
     line-height: 1.45;
   }
 
@@ -148,7 +212,7 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-tier-btn.is-active ha-icon {
-    color: var(--primary-color, #03a9f4);
+    color: var(--sh-accent-icon);
   }
 
   .sh-tier-name {
@@ -302,7 +366,7 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-tier-title ha-icon {
-    color: var(--primary-color, #03a9f4);
+    color: var(--sh-accent-icon);
     flex-shrink: 0;
   }
 
@@ -345,7 +409,7 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-group-title-wrap ha-icon {
-    color: var(--primary-color, #03a9f4);
+    color: var(--sh-accent-icon);
     flex-shrink: 0;
   }
 
@@ -440,7 +504,7 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-badge.is-expert {
     background: var(--kc-surface-subtle);
     border: 1px solid var(--kc-divider);
-    color: var(--secondary-text-color);
+    color: var(--sh-secondary-on-subtle);
   }
 
   .sh-badge.is-reload {
@@ -521,7 +585,7 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-hint.is-warn ha-icon {
-    color: var(--warning-color, #ffa600);
+    color: var(--kc-warn-accent);
   }
 
   .sh-hint.is-ok {
@@ -530,7 +594,7 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-hint.is-ok ha-icon {
-    color: var(--success-color, #43a047);
+    color: var(--sh-ok-icon);
   }
 
   .sh-hint.is-info {
@@ -539,7 +603,7 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-hint.is-info ha-icon {
-    color: var(--info-color, #039be5);
+    color: var(--sh-info-icon);
   }
 
   /* Avoid parallel 3px left accent bars when a modified row also renders an effective hint. */
@@ -646,7 +710,14 @@ export const SETTINGS_CARD_STYLES = css`
     white-space: nowrap;
   }
 
-  /* Inline toggle switch */
+  /* Inline toggle switch (M3-native AA non-text contrast >= 3.0:1 in Light & Dark) */
+  .sh-mixed-value {
+    font-size: var(--kc-font-xs);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--secondary-text-color);
+  }
+
   .sh-switch-btn {
     appearance: none;
     position: relative;
@@ -656,7 +727,7 @@ export const SETTINGS_CARD_STYLES = css`
     height: 26px;
     padding: 3px;
     border-radius: 999px;
-    border: 1px solid var(--kc-border-strong);
+    border: 1.5px solid var(--secondary-text-color);
     background: var(--kc-surface-subtle);
     cursor: pointer;
     flex-shrink: 0;
@@ -664,8 +735,8 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-switch-btn.is-on {
-    background: var(--primary-color, #03a9f4);
-    border-color: var(--primary-color, #03a9f4);
+    background: var(--sh-switch-on-bg);
+    border-color: var(--sh-switch-on-bg);
   }
 
   .sh-switch-btn:disabled {
@@ -674,16 +745,17 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-switch-thumb {
-    width: 18px;
-    height: 18px;
+    width: 17px;
+    height: 17px;
     border-radius: 999px;
-    background: var(--ha-card-background, #fff);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+    background: var(--secondary-text-color);
     transform: translateX(0);
-    transition: transform 0.16s ease;
+    transition: transform 0.16s ease, background-color 0.16s ease;
   }
 
   .sh-switch-btn.is-on .sh-switch-thumb {
+    background: var(--kc-surface-card);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
     transform: translateX(20px);
   }
 
@@ -721,7 +793,7 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-icon-btn:hover:not(:disabled) {
     border-color: var(--primary-color, #03a9f4);
-    color: var(--primary-color, #03a9f4);
+    color: var(--sh-accent-icon);
     background: var(--kc-hover-bg);
   }
 
@@ -755,7 +827,7 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-confirm-note {
     font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
+    color: var(--sh-secondary-on-subtle);
     line-height: 1.35;
     overflow-wrap: anywhere;
   }
@@ -804,7 +876,7 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-drawer-hint {
     font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
+    color: var(--sh-secondary-on-subtle);
     line-height: 1.4;
     overflow-wrap: anywhere;
   }
@@ -829,14 +901,30 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-file-label {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 5px;
     cursor: pointer;
   }
 
+  .sh-file-label:focus-within {
+    outline: var(--kc-focus-ring);
+    outline-offset: 2px;
+    border-color: var(--primary-color, #03a9f4);
+  }
+
+  /* Visually hidden (not display: none) so keyboard & screen-reader users can trigger file selection. */
   .sh-file-input {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
   }
 
   .sh-diff-table-wrap {
@@ -862,13 +950,13 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-diff-table th {
-    color: var(--secondary-text-color);
+    color: var(--sh-secondary-on-subtle);
     font-weight: 600;
   }
 
   .sh-diff-next {
     font-weight: 600;
-    color: var(--primary-color, #03a9f4);
+    color: var(--sh-accent-text);
   }
 
   .sh-diff-badges {
@@ -920,6 +1008,8 @@ export const SETTINGS_CARD_STYLES = css`
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    min-height: 32px;
+    border-radius: var(--kc-radius-s);
     cursor: pointer;
     list-style: none;
     padding: 6px 4px;

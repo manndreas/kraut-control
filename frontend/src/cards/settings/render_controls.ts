@@ -66,12 +66,16 @@ function renderResetButton(
 ): TemplateResult | typeof nothing {
   if (!row.can_reset) return nothing;
   const busy = ctx.busyIds.has(row.id);
+  const resetLabel = row.default_display
+    ? ctx.t("reset_to_default_value", { label: row.label, value: row.default_display })
+    : ctx.t("reset_to_default", { label: row.label });
   return html`
     <button
       type="button"
       class="sh-icon-btn"
-      aria-label=${ctx.t("reset_to_default", { label: row.label })}
-      title=${ctx.t("reset_to_default", { label: row.label })}
+      aria-label=${resetLabel}
+      title=${resetLabel}
+      aria-busy=${busy ? "true" : nothing}
       ?disabled=${busy}
       data-reset-row=${row.key}
       @click=${onClick}
@@ -88,6 +92,7 @@ function renderInlineControl(
 ): TemplateResult {
   const { t } = ctx;
   const busy = ctx.busyIds.has(row.id);
+  const detailsLabel = t("open_entity_details_for", { label: row.label });
   if (ctrl.disabled_in_registry) {
     return html`
       <div class="sh-value-stack">
@@ -101,6 +106,7 @@ function renderInlineControl(
       <button
         type="button"
         class="sh-link-btn"
+        aria-label=${t("disabled_entity_cta_for", { label: row.label })}
         data-open-entity=${ctrl.entity_id}
         @click=${() => ctx.onOpenMoreInfo(ctrl.entity_id)}
       >
@@ -119,6 +125,7 @@ function renderInlineControl(
         class="sh-switch-btn ${isOn ? "is-on" : ""}"
         aria-checked=${isOn ? "true" : "false"}
         aria-label=${t("toggle_label", { label: row.label })}
+        aria-busy=${busy ? "true" : nothing}
         ?disabled=${busy}
         data-inline-switch=${ctrl.entity_id}
         @click=${() => ctx.onCallEntityControl(row, "switch", isOn ? "turn_off" : "turn_on", {})}
@@ -129,8 +136,8 @@ function renderInlineControl(
       <button
         type="button"
         class="sh-icon-btn"
-        aria-label=${t("open_entity_details")}
-        title=${t("open_entity_details")}
+        aria-label=${detailsLabel}
+        title=${detailsLabel}
         data-more-info=${ctrl.entity_id}
         @click=${() => ctx.onOpenMoreInfo(ctrl.entity_id)}
       >
@@ -146,11 +153,13 @@ function renderInlineControl(
       <select
         class="kc-select sh-select"
         aria-label=${t("select_label", { label: row.label })}
+        aria-busy=${busy ? "true" : nothing}
         ?disabled=${busy}
         data-inline-select=${ctrl.entity_id}
         .value=${live(currentVal)}
         @change=${(ev: Event) => {
           const val = (ev.target as HTMLSelectElement).value;
+          if (val === currentVal) return;
           ctx.onCallEntityControl(row, "select", "select_option", { option: val });
         }}
       >
@@ -164,8 +173,8 @@ function renderInlineControl(
       <button
         type="button"
         class="sh-icon-btn"
-        aria-label=${t("open_entity_details")}
-        title=${t("open_entity_details")}
+        aria-label=${detailsLabel}
+        title=${detailsLabel}
         data-more-info=${ctrl.entity_id}
         @click=${() => ctx.onOpenMoreInfo(ctrl.entity_id)}
       >
@@ -187,6 +196,7 @@ function renderInlineControl(
         type="button"
         class="sh-step-btn"
         aria-label=${t("decrease_value", { label: row.label })}
+        aria-busy=${busy ? "true" : nothing}
         ?disabled=${busy || currentNum === null || atMin}
         data-step-dec=${ctrl.entity_id}
         @click=${() => {
@@ -201,6 +211,7 @@ function renderInlineControl(
         type="number"
         class="kc-input sh-num-input"
         aria-label=${row.label}
+        aria-busy=${busy ? "true" : nothing}
         min=${minVal ?? nothing}
         max=${maxVal ?? nothing}
         step=${step}
@@ -208,16 +219,33 @@ function renderInlineControl(
         data-inline-number=${ctrl.entity_id}
         .value=${live(currentNum !== null ? String(currentNum) : "")}
         @change=${(ev: Event) => {
-          const parsed = Number((ev.target as HTMLInputElement).value);
-          if (Number.isFinite(parsed)) {
-            ctx.onCommitNumber(row, ctrl, parsed);
+          const input = ev.target as HTMLInputElement;
+          const raw = input.value.trim();
+          const snapStr = currentNum !== null ? String(currentNum) : "";
+          // Guard empty strings: Number("") === 0 would silently clobber live controls.
+          if (!raw) {
+            input.value = snapStr;
+            return;
           }
+          const parsed = Number(raw);
+          if (!Number.isFinite(parsed)) {
+            input.value = snapStr;
+            return;
+          }
+          const clamped = clampAndRoundNumber(parsed, minVal, maxVal, step);
+          if (currentNum !== null && Math.abs(clamped - currentNum) <= 1e-9) {
+            input.value = String(currentNum);
+            return;
+          }
+          input.value = String(clamped);
+          ctx.onCommitNumber(row, ctrl, clamped);
         }}
       />
       <button
         type="button"
         class="sh-step-btn"
         aria-label=${t("increase_value", { label: row.label })}
+        aria-busy=${busy ? "true" : nothing}
         ?disabled=${busy || currentNum === null || atMax}
         data-step-inc=${ctrl.entity_id}
         @click=${() => {
@@ -234,8 +262,8 @@ function renderInlineControl(
     <button
       type="button"
       class="sh-icon-btn"
-      aria-label=${t("open_entity_details")}
-      title=${t("open_entity_details")}
+      aria-label=${detailsLabel}
+      title=${detailsLabel}
       data-more-info=${ctrl.entity_id}
       @click=${() => ctx.onOpenMoreInfo(ctrl.entity_id)}
     >
@@ -262,13 +290,20 @@ function renderOptionControl(
 
   if (ctrl.value_type === "bool") {
     const isOn = pendingEdit ? Boolean(pendingEdit.nextValue) : Boolean(ctrl.raw_value);
+    const showMixedRatio =
+      ctrl.scope === "global" &&
+      Boolean(row.value_display) &&
+      row.value_display !== t("state_on") &&
+      row.value_display !== t("state_off");
     return html`
+      ${showMixedRatio ? html`<span class="sh-mixed-value" data-mixed-value>${row.value_display}</span>` : nothing}
       <button
         type="button"
         role="switch"
         class="sh-switch-btn ${isOn ? "is-on" : ""}"
         aria-checked=${isOn ? "true" : "false"}
         aria-label=${t("toggle_label", { label: row.label })}
+        aria-busy=${busy ? "true" : nothing}
         ?disabled=${busy}
         data-option-switch=${row.key}
         @click=${() => ctx.onRequestOptionChange(row, ctrl, !isOn, false)}
@@ -287,11 +322,13 @@ function renderOptionControl(
       <select
         class="kc-select sh-select"
         aria-label=${t("select_label", { label: row.label })}
+        aria-busy=${busy ? "true" : nothing}
         ?disabled=${busy}
         data-option-select=${row.key}
         .value=${live(displayVal)}
         @change=${(ev: Event) => {
           const val = (ev.target as HTMLSelectElement).value;
+          if (!pendingEdit && val === currentVal) return;
           ctx.onRequestOptionChange(row, ctrl, val, false);
         }}
       >
@@ -313,14 +350,22 @@ function renderOptionControl(
         type="time"
         class="kc-input sh-time-input"
         aria-label=${t("time_label", { label: row.label })}
+        aria-busy=${busy ? "true" : nothing}
         ?disabled=${busy}
         data-option-time=${row.key}
         .value=${live(displayTime)}
         @change=${(ev: Event) => {
-          const nextVal = (ev.target as HTMLInputElement).value;
-          if (nextVal) {
-            ctx.onRequestOptionChange(row, ctrl, nextVal, false);
+          const input = ev.target as HTMLInputElement;
+          const nextVal = input.value.trim();
+          if (!nextVal) {
+            input.value = displayTime;
+            return;
           }
+          if (!pendingEdit && nextVal === timeVal) {
+            input.value = timeVal;
+            return;
+          }
+          ctx.onRequestOptionChange(row, ctrl, nextVal, false);
         }}
       />
       ${resetBtn}
@@ -331,11 +376,13 @@ function renderOptionControl(
   const validNum = Number.isFinite(currentNum);
   const displayNum = pendingEdit ? Number(pendingEdit.nextValue) : currentNum;
   const validDisplayNum = Number.isFinite(displayNum);
+  const baseNum = validDisplayNum ? displayNum : currentNum;
+  const validBase = Number.isFinite(baseNum);
   const step = typeof ctrl.step === "number" && ctrl.step > 0 ? ctrl.step : 1;
   const minVal = typeof ctrl.min === "number" ? ctrl.min : undefined;
   const maxVal = typeof ctrl.max === "number" ? ctrl.max : undefined;
-  const atMin = validNum && minVal !== undefined && currentNum <= minVal;
-  const atMax = validNum && maxVal !== undefined && currentNum >= maxVal;
+  const atMin = validBase && minVal !== undefined && baseNum <= minVal;
+  const atMax = validBase && maxVal !== undefined && baseNum >= maxVal;
 
   return html`
     <div class="sh-num-ctrl">
@@ -343,11 +390,12 @@ function renderOptionControl(
         type="button"
         class="sh-step-btn"
         aria-label=${t("decrease_value", { label: row.label })}
-        ?disabled=${busy || !validNum || atMin}
+        aria-busy=${busy ? "true" : nothing}
+        ?disabled=${busy || !validBase || atMin}
         data-option-dec=${row.key}
         @click=${() => {
-          if (validNum) {
-            const clamped = clampAndRoundNumber(currentNum - step, minVal, maxVal, step);
+          if (validBase) {
+            const clamped = clampAndRoundNumber(baseNum - step, minVal, maxVal, step);
             ctx.onRequestOptionChange(row, ctrl, clamped, false);
           }
         }}
@@ -358,6 +406,7 @@ function renderOptionControl(
         type="number"
         class="kc-input sh-num-input"
         aria-label=${row.label}
+        aria-busy=${busy ? "true" : nothing}
         min=${minVal ?? nothing}
         max=${maxVal ?? nothing}
         step=${step}
@@ -365,22 +414,38 @@ function renderOptionControl(
         data-option-number=${row.key}
         .value=${live(validDisplayNum ? String(displayNum) : "")}
         @change=${(ev: Event) => {
-          const parsed = Number((ev.target as HTMLInputElement).value);
-          if (Number.isFinite(parsed)) {
-            const clamped = clampAndRoundNumber(parsed, minVal, maxVal, step);
-            ctx.onRequestOptionChange(row, ctrl, clamped, false);
+          const input = ev.target as HTMLInputElement;
+          const raw = input.value.trim();
+          const snapStr = validDisplayNum ? String(displayNum) : "";
+          // Guard empty strings: Number("") === 0 would silently clobber scalar options.
+          if (!raw) {
+            input.value = snapStr;
+            return;
           }
+          const parsed = Number(raw);
+          if (!Number.isFinite(parsed)) {
+            input.value = snapStr;
+            return;
+          }
+          const clamped = clampAndRoundNumber(parsed, minVal, maxVal, step);
+          if (!pendingEdit && validNum && Math.abs(clamped - currentNum) <= 1e-9) {
+            input.value = String(currentNum);
+            return;
+          }
+          input.value = String(clamped);
+          ctx.onRequestOptionChange(row, ctrl, clamped, false);
         }}
       />
       <button
         type="button"
         class="sh-step-btn"
         aria-label=${t("increase_value", { label: row.label })}
-        ?disabled=${busy || !validNum || atMax}
+        aria-busy=${busy ? "true" : nothing}
+        ?disabled=${busy || !validBase || atMax}
         data-option-inc=${row.key}
         @click=${() => {
-          if (validNum) {
-            const clamped = clampAndRoundNumber(currentNum + step, minVal, maxVal, step);
+          if (validBase) {
+            const clamped = clampAndRoundNumber(baseNum + step, minVal, maxVal, step);
             ctx.onRequestOptionChange(row, ctrl, clamped, false);
           }
         }}
@@ -398,6 +463,8 @@ function renderOptionConfirmBar(
   pending: PendingOptionConfirm,
 ): TemplateResult {
   const { t } = ctx;
+  const busy = ctx.busyIds.has(pending.rowId);
+  const titleId = `sh-confirm-title-${pending.key}`;
   const title = pending.reset
     ? t("confirm_reset_title", { label: pending.label, next: pending.nextDisplay })
     : t("confirm_change_title", {
@@ -410,11 +477,11 @@ function renderOptionConfirmBar(
       class="kc-confirm-bar is-warn sh-confirm-bar"
       role="alertdialog"
       aria-modal="false"
-      aria-label=${title}
+      aria-labelledby=${titleId}
       data-confirm-bar=${pending.key}
     >
       <div class="sh-confirm-text">
-        <span class="sh-confirm-title">${title}</span>
+        <span id=${titleId} class="sh-confirm-title">${title}</span>
         ${
           pending.midRunRisky
             ? html`<span class="sh-confirm-note">${t("confirm_mid_run_note")}</span>`
@@ -430,6 +497,8 @@ function renderOptionConfirmBar(
         <button
           type="button"
           class="kc-btn-tonal"
+          aria-busy=${busy ? "true" : nothing}
+          ?disabled=${busy}
           data-confirm-apply
           @click=${() => ctx.onApplyConfirmed(pending)}
         >
@@ -438,6 +507,7 @@ function renderOptionConfirmBar(
         <button
           type="button"
           class="kc-btn-secondary"
+          ?disabled=${busy}
           data-confirm-cancel
           @click=${ctx.onCancelConfirm}
         >
@@ -522,6 +592,7 @@ export function renderSettingsRow(
                   <a
                     class="sh-link-btn"
                     href=${row.deep_link}
+                    aria-label=${t("open_integration_for", { label: row.label })}
                     data-deep-link=${row.key}
                     @click=${(ev: MouseEvent) => ctx.onDeepLinkClick(ev, row.deep_link)}
                   >

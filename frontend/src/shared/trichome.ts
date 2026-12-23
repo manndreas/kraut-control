@@ -100,7 +100,7 @@ export const KC_TRICHOME_STYLES = css`
     border-radius: var(--kc-radius-pill);
     overflow: hidden;
     background: var(--kc-surface-subtle);
-    box-shadow: inset 0 0 0 1px var(--kc-divider);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color) 20%, transparent);
     gap: 1px;
   }
 
@@ -109,14 +109,14 @@ export const KC_TRICHOME_STYLES = css`
   }
 
   .kc-tri-seg.is-clear {
-    background: #94a3b8;
+    background: color-mix(in srgb, #60a5fa 72%, var(--primary-text-color));
   }
 
   .kc-tri-seg.is-cloudy {
-    background: color-mix(in srgb, #e2e8f0 75%, var(--primary-text-color));
+    background: color-mix(in srgb, #cbd5e1 58%, var(--primary-text-color));
   }
 
   .kc-tri-seg.is-amber {
-    background: #d97706;
+    background: color-mix(in srgb, #f59e0b 78%, var(--primary-text-color));
   }
 `;

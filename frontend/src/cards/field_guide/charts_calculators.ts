@@ -8,7 +8,7 @@
  */
 
 import type { NumberBand } from "../../types.ts";
-import { calcMetrics, fmtNum } from "./physics.ts";
+import { calcMetrics, fmtNum, pctSuffix } from "./physics.ts";
 import { type ChartLegendItem, esc, renderChartLegendHtml } from "./primitives.ts";
 import type { FieldGuideUiStrings } from "./types.ts";
 
@@ -83,6 +83,7 @@ export function renderVpdHeatmapSvg({
   const yOfRh = (val: number): number =>
     padT + (1 - (_clamp(val, rhMin, rhMax) - rhMin) / (rhMax - rhMin)) * plotH;
 
+  const pct = pctSuffix(sep);
   const xTicks = [14, 18, 22, 26, 30, 34]
     .map(
       (tv) =>
@@ -92,7 +93,7 @@ export function renderVpdHeatmapSvg({
   const yTicks = [30, 50, 70, 85]
     .map(
       (rv) =>
-        `<text x="${padL - 6}" y="${(yOfRh(rv) + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--secondary-text-color, #888)">${rv}%</text>`,
+        `<text x="${padL - 6}" y="${(yOfRh(rv) + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--secondary-text-color, #888)">${rv}${pct}</text>`,
     )
     .join("");
 
@@ -109,7 +110,7 @@ export function renderVpdHeatmapSvg({
   if (hasLivePoint) {
     const lx = xOfT(liveTemp).toFixed(1);
     const ly = yOfRh(liveRh).toFixed(1);
-    const liveTip = `${liveLabel}: ${fmtNum(liveTemp, sep, 1)} °C / ${fmtNum(liveRh, sep, 0)}%`;
+    const liveTip = `${liveLabel}: ${fmtNum(liveTemp, sep, 1)} °C / ${fmtNum(liveRh, sep, 0)}${pct}`;
     liveDot = `
       <g>
         <title>${esc(liveTip)}</title>
@@ -145,10 +146,10 @@ export function renderVpdHeatmapSvg({
 
   const title = t.chart_vpd_map_title || "Leaf VPD map";
   const ariaParts = [
-    `${title}: ${tagText} (${fmtNum(airTemp, sep, 1)} °C, ${fmtNum(rh, sep, 0)}%)`,
+    `${title}: ${tagText} (${fmtNum(airTemp, sep, 1)} °C, ${fmtNum(rh, sep, 0)}${pct})`,
   ];
   if (hasLivePoint) {
-    ariaParts.push(`${liveLabel}: ${fmtNum(liveTemp, sep, 1)} °C, ${fmtNum(liveRh, sep, 0)}%`);
+    ariaParts.push(`${liveLabel}: ${fmtNum(liveTemp, sep, 1)} °C, ${fmtNum(liveRh, sep, 0)}${pct}`);
   }
 
   return `
@@ -363,8 +364,9 @@ export function renderNightSpikeChartSvg({
   const tentH = Math.max(2, baseY - tentY);
   const roomH = Math.max(2, baseY - roomY);
 
-  const dayStr = `${fmtNum(dayRh, sep, 0)}%`;
-  const nightStr = `${fmtNum(nightRh, sep, 0)}%`;
+  const pct = pctSuffix(sep);
+  const dayStr = `${fmtNum(dayRh, sep, 0)}${pct}`;
+  const nightStr = `${fmtNum(nightRh, sep, 0)}${pct}`;
   const tentStr = fmtNum(tentAh, sep, 1);
   const roomStr = fmtNum(roomAh, sep, 1);
   const rhPanelTitle = t.chart_night_rh_panel || "RH Spike (%)";
@@ -380,7 +382,7 @@ export function renderNightSpikeChartSvg({
   const rhValueTag = (cx: number, barTop: number, label: string): string => {
     const ty = Math.max(13, barTop - 5);
     return `
-      <rect x="${(cx - 18).toFixed(1)}" y="${(ty - 10.5).toFixed(1)}" width="36" height="13.5" rx="3" fill="var(--ha-card-background, var(--card-background-color, #fff))" fill-opacity="0.92" />
+      <rect x="${(cx - 20).toFixed(1)}" y="${(ty - 10.5).toFixed(1)}" width="40" height="13.5" rx="3" fill="var(--ha-card-background, var(--card-background-color, #fff))" fill-opacity="0.92" />
       <text x="${cx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--primary-text-color, #222)">${esc(label)}</text>
     `;
   };
@@ -394,7 +396,7 @@ export function renderNightSpikeChartSvg({
       <svg class="guide-svg-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(ariaLabel)}">
         <line x1="180" y1="6" x2="180" y2="108" stroke="var(--divider-color, rgba(127,127,127,0.22))" stroke-width="1" />
         <line x1="10" y1="${y70.toFixed(1)}" x2="172" y2="${y70.toFixed(1)}" stroke="rgba(244, 67, 54, 0.72)" stroke-width="1.3" stroke-dasharray="3 2" />
-        <text x="172" y="${(y70 - 4).toFixed(1)}" text-anchor="end" font-size="9.5" font-weight="600" fill="rgba(244, 67, 54, 0.9)">70%</text>
+        <text x="172" y="${(y70 - 4).toFixed(1)}" text-anchor="end" font-size="9.5" font-weight="600" fill="var(--fg-err-text, #a62820)">${esc(`70${pct}`)}</text>
 
         <rect x="28" y="${dayY.toFixed(1)}" width="38" height="${dayH.toFixed(1)}" rx="4" fill="rgba(33, 150, 243, 0.58)" />
         ${rhValueTag(47, dayY, dayStr)}

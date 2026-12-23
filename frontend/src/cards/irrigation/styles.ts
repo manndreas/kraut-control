@@ -132,7 +132,7 @@ export const IRRIGATION_CARD_STYLES = css`
 
   .irr-status-badge.is-error {
     background: color-mix(in srgb, var(--error-color, #e53935) 18%, transparent);
-    color: var(--error-color, #e53935);
+    color: color-mix(in srgb, var(--error-color, #e53935) 80%, var(--primary-text-color));
   }
 
   .irr-status-badge.is-muted {
@@ -239,7 +239,7 @@ export const IRRIGATION_CARD_STYLES = css`
 
   .irr-advisor-note ha-icon {
     --mdc-icon-size: 16px;
-    color: var(--primary-color, #03a9f4);
+    color: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
     flex-shrink: 0;
     margin-top: 1px;
   }
@@ -272,7 +272,7 @@ export const IRRIGATION_CARD_STYLES = css`
   .irr-vwc-block {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 4px;
   }
 
   .irr-vwc-head {
@@ -280,7 +280,7 @@ export const IRRIGATION_CARD_STYLES = css`
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 4px 10px;
+    gap: 8px 10px;
   }
 
   .irr-vwc-left {
@@ -296,10 +296,8 @@ export const IRRIGATION_CARD_STYLES = css`
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    /* Keep >= 28px touch target without adding extra vertical air around the row. */
     min-height: 28px;
     padding: 3px 5px 3px 0;
-    margin: -3px 0;
     border: none;
     border-radius: var(--kc-radius-s);
     background: transparent;
@@ -411,10 +409,9 @@ export const IRRIGATION_CARD_STYLES = css`
   }
 
   button.irr-gauge {
-    /* Meet WCAG 2.5.8 >= 24px touch target without adding extra vertical air around the track. */
+    /* Meet WCAG 2.5.8 >= 24px touch target without negative margins overlapping adjacent controls. */
     min-height: 24px;
     height: 24px;
-    margin: -5px 0;
     cursor: pointer;
   }
 
@@ -445,7 +442,7 @@ export const IRRIGATION_CARD_STYLES = css`
   }
 
   .irr-gauge-needle {
-    background: #10b981;
+    background: color-mix(in srgb, #10b981 74%, var(--primary-text-color));
   }
 
   .irr-gauge-needle.is-dry {
@@ -462,7 +459,7 @@ export const IRRIGATION_CARD_STYLES = css`
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 6px 12px;
+    gap: 8px 12px;
     font-size: var(--kc-font-xs);
     line-height: 1.35;
     color: var(--secondary-text-color);
@@ -485,19 +482,19 @@ export const IRRIGATION_CARD_STYLES = css`
   }
 
   .irr-state-dot.is-ok {
-    background: #10b981;
+    background: color-mix(in srgb, #10b981 74%, var(--primary-text-color));
   }
 
   .irr-state-dot.is-active {
-    background: #0ea5e9;
+    background: color-mix(in srgb, #0ea5e9 74%, var(--primary-text-color));
   }
 
   .irr-state-dot.is-info {
-    background: #14b8a6;
+    background: color-mix(in srgb, #14b8a6 74%, var(--primary-text-color));
   }
 
   .irr-state-dot.is-warn {
-    background: #f59e0b;
+    background: var(--kc-warn-accent);
   }
 
   .irr-state-dot.is-error {
@@ -519,10 +516,8 @@ export const IRRIGATION_CARD_STYLES = css`
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    /* Keep >= 28px touch target without inflating .irr-meta-row vertical height. */
     min-height: 28px;
     padding: 4px;
-    margin: -4px 0;
     border: none;
     border-radius: var(--kc-radius-s);
     background: transparent;
@@ -565,7 +560,7 @@ export const IRRIGATION_CARD_STYLES = css`
     display: block;
     height: 100%;
     border-radius: var(--kc-radius-pill);
-    background: var(--primary-color, #03a9f4);
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
     transition: width 0.25s ease;
   }
 
@@ -574,11 +569,11 @@ export const IRRIGATION_CARD_STYLES = css`
   }
 
   .irr-budget-fill.is-warn {
-    background: #f59e0b;
+    background: color-mix(in srgb, var(--warning-color, #f59e0b) 64%, var(--primary-text-color));
   }
 
   .irr-budget-fill.is-error {
-    background: var(--error-color, #e53935);
+    background: color-mix(in srgb, var(--error-color, #e53935) 80%, var(--primary-text-color));
   }
 
   /* ── Reservoir Telemetry Chips (EC, pH, Water Temp) ────────────────────── */

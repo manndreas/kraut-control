@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
@@ -19,6 +21,14 @@ from ...const import (
 )
 from ...i18n import normalize_language, t_section
 from ...identifiers import entry_display_name
+from ..dashboard.common import (
+    _build_status_alert_configs,
+    _loaded_entries,
+    _resolve_dashboard_nav_path,
+    _resolve_entry_dashboard_paths,
+    _resolve_field_guide_nav_path,
+    _subview_paths_for,
+)
 from ..dashboard.guide_context import (
     _entry_curing_burps,
     _entry_custom_recipe_name,
@@ -27,7 +37,7 @@ from ..dashboard.guide_context import (
     _entry_substrates,
 )
 from ..field_guide import build_phase_tip_payload, cockpit_guide_heading
-from ..schemas import PhaseTipPayload
+from ..schemas import PhaseTipPayload, StatusAlertConfigPayload
 from .common import (
     _build_entry_entity_map,
     _lookup_entity_id,
@@ -59,7 +69,7 @@ def build_phase_tip_response(
     entity_reg = er.async_get(hass)
     entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
     coord = entry.runtime_data.coordinator
-    eff_targets = coord.effective_targets()
+    eff_targets = coord.build_effective_targets()
     payload = build_phase_tip_payload(
         coord.stored_state.active_phase,
         genetics=_entry_genetics(entry),
@@ -83,6 +93,28 @@ def build_phase_tip_response(
         irrigation_pulses=_entry_irrigation_pulses(entry),
         curing_burp_thresholds=_entry_curing_burps(entry),
     )
+    loaded_entries = _loaded_entries(hass)
+    sidebar_enabled, show_guide_tab, entry_paths = _resolve_entry_dashboard_paths(loaded_entries)
+    field_guide_path = _resolve_field_guide_nav_path(
+        show_guide_tab=show_guide_tab,
+        standalone=True,
+        sidebar_enabled=sidebar_enabled,
+    )
+    journal_path = _resolve_dashboard_nav_path(
+        _subview_paths_for(entry_paths[entry.entry_id])[0],
+        standalone=True,
+        sidebar_enabled=sidebar_enabled,
+    )
+    status_alerts = cast(
+        list[StatusAlertConfigPayload],
+        _build_status_alert_configs(
+            entity_reg,
+            entry,
+            standalone=True,
+            sidebar_enabled=sidebar_enabled,
+            journal_path=journal_path,
+        ),
+    )
     return {
         "found": True,
         "entry_id": entry.entry_id,
@@ -94,6 +126,16 @@ def build_phase_tip_response(
         "status_entity_id": _lookup_entity_id(
             entity_reg, entry.entry_id, "status", entity_map=entity_map
         ),
+        "resume_entity_id": _lookup_entity_id(
+            entity_reg, entry.entry_id, "resume_autopilot", entity_map=entity_map
+        ),
+        "maintenance_pause_ends_entity_id": _lookup_entity_id(
+            entity_reg, entry.entry_id, "maintenance_pause_ends_at", entity_map=entity_map
+        ),
+        "manual_hold_ends_entity_id": _lookup_entity_id(
+            entity_reg, entry.entry_id, "manual_hold_ends_at", entity_map=entity_map
+        ),
+        "status_alerts": status_alerts,
         "language": payload["language"],
         "heading": payload["heading"],
         "phase_title": payload["phase_title"],
@@ -107,6 +149,6 @@ def build_phase_tip_response(
         "substrate_tips": payload["substrate_tips"],
         "chapter_label": payload["chapter_label"],
         "chapter_url": payload["chapter_url"],
-        "field_guide_path": payload["field_guide_path"],
+        "field_guide_path": field_guide_path,
         "markdown": payload["markdown"],
     }

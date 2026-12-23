@@ -14,12 +14,10 @@ from ...coercion import opt_str as _opt_str
 from ...const import (
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_TEMP_SENSOR,
-    CONF_REGISTER_SIDEBAR_DASHBOARD,
     DEFAULT_CURING_JAR_MIN_RH_PCT,
     DEFAULT_DRYING_EQUILIBRIUM_HOURS,
     DEFAULT_DRYING_EQUILIBRIUM_MAX_RH_PCT,
     DEFAULT_DRYING_EQUILIBRIUM_MIN_RH_PCT,
-    DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
 )
 from ...engine import (
     CuringContainerSnapshot,
@@ -31,7 +29,11 @@ from ...engine.counters import drying_equilibrium_state
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
 from ...telemetry import read_curing_containers
-from ..const import DASHBOARD_URL_PATH
+from ..dashboard.common import (
+    _resolve_dashboard_nav_path,
+    _resolve_entry_dashboard_paths,
+    _subview_paths_for,
+)
 from ..schemas import (
     CuringClimateCheck,
     CuringContainerPayload,
@@ -48,7 +50,6 @@ from .common import (
     _not_found_empty_message,
     _resolve_entry_for_widget,
 )
-from .overview import _resolve_navigation_path
 
 if TYPE_CHECKING:
     from ...coordinator import GrowboxCoordinatorData
@@ -66,21 +67,23 @@ def _classify_climate_check(
     entity_id: str | None,
 ) -> CuringClimateCheck:
     """Serialize one compact drying 60/60 target-band climate check chip."""
+    low_r = round(low, 1)
+    high_r = round(high, 1)
     status: CuringMetricCheckStatus
     if value is None:
         status = "unavailable"
         rounded: float | None = None
     else:
         rounded = round(value, 1)
-        if value < low:
+        if rounded < low_r:
             status = "low"
-        elif value > high:
+        elif rounded > high_r:
             status = "high"
         else:
             status = "ok"
     return {
         "value": rounded,
-        "band": (round(low, 1), round(high, 1)),
+        "band": (low_r, high_r),
         "unit": unit,
         "status": status,
         "entity_id": entity_id,
@@ -99,11 +102,14 @@ def _classify_jar_rh_status(
         return "unavailable"
     if burp_needed:
         return "burp_needed"
-    if humidity_pct > target_high:
+    rounded = round(humidity_pct, 1)
+    low_r = round(target_low, 1)
+    high_r = round(target_high, 1)
+    if rounded > high_r:
         return "elevated"
-    if humidity_pct >= target_low:
+    if rounded >= low_r:
         return "in_band"
-    if humidity_pct >= _CURING_TOO_DRY_RH_PCT:
+    if rounded >= _CURING_TOO_DRY_RH_PCT:
         return "dry"
     return "too_dry"
 
@@ -119,20 +125,21 @@ def _build_drying_payload(
     eff_targets: EffectivePhaseTargets,
 ) -> CuringDryingPayload:
     """Serialize Drying 60/60 equilibrium readiness and live target checks."""
-    eq_hours = round(
-        max(
-            0.0,
-            data.result.counters.drying_equilibrium_hours if data is not None else stored_eq_hours,
-        ),
-        1,
+    raw_eq_hours = max(
+        0.0,
+        data.result.counters.drying_equilibrium_hours if data is not None else stored_eq_hours,
     )
     eq_target = float(DEFAULT_DRYING_EQUILIBRIUM_HOURS)
-    eq_pct = round(min(100.0, (eq_hours / eq_target) * 100.0), 1) if eq_target > 0.0 else 0.0
     eq_ready = (
         bool(data.result.drying_equilibrium_reached)
         if data is not None
-        else (eq_hours >= eq_target)
+        else (raw_eq_hours >= eq_target)
     )
+    eq_hours = round(raw_eq_hours, 1)
+    # Never display 24.0 / 24 h (100%) while the unrounded engine counter has not reached readiness.
+    if not eq_ready and eq_hours >= eq_target:
+        eq_hours = round(max(0.0, eq_target - 0.1), 1)
+    eq_pct = 100.0 if eq_ready else min(99.9, round((raw_eq_hours / eq_target) * 100.0, 1))
 
     # Consume the engine's canonical flag so UI status never contradicts equilibrium resets.
     active_moisture_intervention = (
@@ -251,21 +258,15 @@ def _serialize_container(
 def _resolve_journal_path(hass: HomeAssistant, entry_id: str) -> str | None:
     """Return the built-in KrautControl Grow Journal subview URL when sidebar dashboard is active."""
     loaded = _loaded_entries(hass)
-    sidebar_enabled = any(
-        bool(
-            item.options.get(
-                CONF_REGISTER_SIDEBAR_DASHBOARD,
-                DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
-            )
-        )
-        for item in loaded
+    sidebar_enabled, _show_guide_tab, entry_paths = _resolve_entry_dashboard_paths(loaded)
+    if not sidebar_enabled or (view_path := entry_paths.get(entry_id)) is None:
+        return None
+    raw_journal_path, _ = _subview_paths_for(view_path)
+    return _resolve_dashboard_nav_path(
+        raw_journal_path,
+        standalone=True,
+        sidebar_enabled=sidebar_enabled,
     )
-    if not sidebar_enabled:
-        return None
-    base_path = _resolve_navigation_path(hass, entry_id, loaded=loaded)
-    if base_path == f"/{DASHBOARD_URL_PATH}":
-        return None
-    return f"{base_path}-journal"
 
 
 def build_curing_overview_response(

@@ -539,7 +539,7 @@ test("Lit Climate Chart card supports pointer scrubbing, keyboard bounds, 7d ran
   document.body.appendChild(el);
   try {
     assert.equal(el.hass, null);
-    assert.equal(el.getCardSize(), 4);
+    assert.equal(el.getCardSize(), 7);
     assert.deepEqual(el.getGridOptions(), { columns: "full", rows: "auto" });
 
     el.hass = { language: "en", states: {} } as unknown as HomeAssistant;
@@ -953,10 +953,16 @@ test("Lit Climate Chart card prevents cross-metric flash, clears tooltip on blur
     const plotWrap = root.querySelector<HTMLElement>(".cc-plot-wrap")!;
     plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     await el.updateComplete;
-    assert.equal(root.querySelector(".cc-tooltip")?.getAttribute("role"), "status");
+    const srLive = root.querySelector<HTMLElement>(".cc-sr-live")!;
+    assert.equal(srLive.getAttribute("role"), "status");
+    assert.equal(srLive.getAttribute("aria-live"), "polite");
+    assert.ok(srLive.textContent!.includes("kPa"));
+    assert.equal(plotWrap.contains(srLive), false);
+    assert.equal(root.querySelector(".cc-tooltip")?.getAttribute("role"), null);
     plotWrap.dispatchEvent(new Event("blur"));
     await el.updateComplete;
     assert.equal(root.querySelector(".cc-tooltip"), null);
+    assert.equal(srLive.textContent?.trim(), "");
 
     // Switching VPD -> Temp keeps old VPD series dimmed (stale-while-revalidate)
     // with its VPD Y-axis intact so VPD values never flash on a °C axis and height never shifts.
@@ -1339,16 +1345,18 @@ test("Lit Climate Chart card renders control-probe spread band, Sensors toggle o
     assert.equal(root.querySelectorAll("path.cc-probe-line").length, 3);
     assert.equal(root.querySelectorAll(".cc-probe-key-item").length, 3);
 
-    // Keyboard hover renders per-probe breakdown inside crosshair tooltip with polite aria-live
+    // Keyboard hover renders per-probe breakdown inside tooltip and announces via external live region
     const plotWrap = root.querySelector<HTMLElement>(".cc-plot-wrap")!;
     plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
     await el.updateComplete;
     assert.equal(root.querySelectorAll(".cc-tt-probe-row").length, 3);
-    const kbTooltip = root.querySelector<HTMLElement>(".cc-tooltip")!;
-    assert.equal(kbTooltip.getAttribute("role"), "status");
-    assert.equal(kbTooltip.getAttribute("aria-live"), "polite");
+    const srLive = root.querySelector<HTMLElement>(".cc-sr-live")!;
+    assert.equal(srLive.getAttribute("role"), "status");
+    assert.equal(srLive.getAttribute("aria-live"), "polite");
+    assert.ok(srLive.textContent!.includes("°C"));
+    assert.equal(plotWrap.contains(srLive), false);
 
-    // Pointer scrubbing must NOT attach aria-live / role="status" to avoid flooding screen readers
+    // Pointer scrubbing must NOT populate the screen-reader live region to avoid flooding SR users
     plotWrap.getBoundingClientRect = () =>
       ({
         left: 0,
@@ -1366,6 +1374,7 @@ test("Lit Climate Chart card renders control-probe spread band, Sensors toggle o
     const ptrTooltip = root.querySelector<HTMLElement>(".cc-tooltip")!;
     assert.equal(ptrTooltip.getAttribute("aria-live"), null);
     assert.equal(ptrTooltip.getAttribute("role"), null);
+    assert.equal(srLive.textContent?.trim(), "");
 
     // Switching to the RH tab updates the stratification chip primary label to ΔRH
     const rhTab = root.querySelector<HTMLButtonElement>('button.cc-tab[data-metric="rh"]')!;
@@ -1566,6 +1575,386 @@ test("Lit Climate Chart retains primary entity when it is also a probe and reset
     await el.updateComplete;
     assert.equal(root.querySelector('[data-action="toggle-sensors"]'), null);
     assert.equal(root.querySelectorAll("path.cc-probe-line").length, 0);
+  } finally {
+    el.remove();
+  }
+});
+
+test("Lit Climate Chart guards push-refetch loops, metaError retry, disconnect/reconnect, setConfig display toggles, and WAI-ARIA tabs", async () => {
+  vi.useFakeTimers();
+  try {
+    const nowMs = Date.parse("2026-06-15T12:00:00Z");
+    vi.setSystemTime(nowMs);
+
+    let pushCb = null as ((payload: ClimateTargetsPayload) => void) | null;
+    let subscribeCalls = 0;
+    let historyCalls = 0;
+    let historyMode: "empty" | "recorder_missing" | "ok" | "deferred" = "empty";
+    let resolveDeferredHistory = null as ((v: unknown) => void) | null;
+
+    const makePayload = (
+      overrides: Partial<ClimateTargetsPayload> = {},
+    ): ClimateTargetsPayload => ({
+      found: true,
+      language: "en",
+      entry_id: "e-loop",
+      growbox: "Loop Tent",
+      phase: "early_flower",
+      phase_label: "Early Flower",
+      entities: {
+        vpd: "sensor.loop_vpd",
+        temp: "sensor.loop_temp",
+        rh: "sensor.loop_rh",
+        phase: "select.loop_phase",
+      },
+      live: { vpd_kpa: 1.15, temp_c: 24.5, rh_pct: 66.0 },
+      targets: {
+        vpd_kpa: [1.0, 1.3],
+        day_temp_c: [23.0, 26.0],
+        night_temp_c: [19.0, 22.0],
+        rh_pct: [45.0, 55.0],
+        hard_max_rh_pct: 62.0,
+        akf_cap_active: false,
+      },
+      photoperiod: {
+        mode: "normal",
+        is_lights_on: true,
+        lights_on_minutes: 360,
+        hours_on: 12,
+      },
+      dark_intervals: [],
+      server_now_utc: new Date(nowMs).toISOString(),
+      ...overrides,
+    });
+
+    let failNextMeta = false;
+    const el = document.createElement("kraut-control-climate-chart-card") as InstanceType<
+      typeof KrautControlClimateChartCard
+    >;
+    document.body.appendChild(el);
+    el.setConfig({ growbox: "Loop Tent", show_header: true });
+
+    const makeHass = (lang = "en"): HomeAssistant => ({
+      language: lang,
+      states: {
+        "sensor.loop_vpd": { state: "1.15" },
+        "sensor.loop_temp": { state: "24.5" },
+        "sensor.loop_rh": { state: "66.0" },
+      },
+      connection: {
+        subscribeMessage: async <T>(cb: (event: T) => void): Promise<() => void> => {
+          subscribeCalls += 1;
+          if (failNextMeta) {
+            throw new Error("Subscribe lost");
+          }
+          pushCb = cb as unknown as (payload: ClimateTargetsPayload) => void;
+          return () => {
+            pushCb = null;
+          };
+        },
+      },
+      callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+        if (msg.type === "kraut_control/climate_targets") {
+          if (failNextMeta) {
+            throw new Error("Meta offline");
+          }
+          return makePayload() as T;
+        }
+        historyCalls += 1;
+        if (historyMode === "empty") {
+          return {} as T;
+        }
+        if (historyMode === "recorder_missing") {
+          throw { code: "unknown_command", message: "Unknown command." };
+        }
+        if (historyMode === "deferred") {
+          return new Promise<T>((r) => {
+            resolveDeferredHistory = r as (v: unknown) => void;
+          });
+        }
+        const eid = (msg.entity_ids as string[])[0];
+        return {
+          [eid]: [
+            { s: "1.10", lu: (nowMs - 3_600_000) / 1000 },
+            { s: "1.15", lu: (nowMs - 60_000) / 1000 },
+          ],
+        } as T;
+      },
+    });
+
+    el.hass = makeHass();
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+    pushCb!(makePayload());
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+
+    const root = el.shadowRoot!;
+    assert.equal(historyCalls, 1);
+    assert.ok(root.querySelector('[data-state="empty"]'));
+
+    // 1) Repeated WS live-value pushes while history is empty must NOT loop or flicker skeleton
+    pushCb!(makePayload({ live: { vpd_kpa: 1.16, temp_c: 24.5, rh_pct: 66.0 } }));
+    pushCb!(makePayload({ live: { vpd_kpa: 1.17, temp_c: 24.6, rh_pct: 66.0 } }));
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+    assert.equal(historyCalls, 1);
+
+    // Same for recorderUnavailable after switching to Temp
+    historyMode = "recorder_missing";
+    root.querySelector<HTMLButtonElement>('button.cc-tab[data-metric="temp"]')!.click();
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+    assert.equal(historyCalls, 2);
+    assert.ok(root.querySelector('[data-state="recorder-unavailable"]'));
+    pushCb!(makePayload({ live: { vpd_kpa: 1.18, temp_c: 24.7, rh_pct: 66.0 } }));
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+    assert.equal(historyCalls, 2);
+
+    // 2) Display-only setConfig toggle (show_header) must NOT trigger WS meta or history refetches
+    const subsBeforeToggle = subscribeCalls;
+    const histBeforeToggle = historyCalls;
+    el.setConfig({ growbox: "Loop Tent", show_header: false });
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+    assert.equal(subscribeCalls, subsBeforeToggle);
+    assert.equal(historyCalls, histBeforeToggle);
+    assert.equal(root.querySelector(".kc-card-header"), null);
+    // Dynamic getCardSize: no header (6) + active RH mold ceiling alert (1) = 7
+    assert.equal(el.getCardSize(), 7);
+    el.setConfig({ growbox: "Loop Tent", show_header: false, suppress_mold_alert_banner: true });
+    await el.updateComplete;
+    assert.equal(el.getCardSize(), 6);
+
+    // 3) WAI-ARIA tablist keyboard navigation (ArrowRight / ArrowLeft / Home / End), roving tabindex,
+    //    tabpanel linkage, and non-AKF mold ceiling status wording
+    const tablist = root.querySelector<HTMLElement>('[role="tablist"]')!;
+    const vpdTab = root.querySelector<HTMLButtonElement>("#cc-tab-vpd")!;
+    const tempTab = root.querySelector<HTMLButtonElement>("#cc-tab-temp")!;
+    const rhTab = root.querySelector<HTMLButtonElement>("#cc-tab-rh")!;
+    const panel = root.querySelector<HTMLElement>("#cc-panel")!;
+    assert.equal(panel.getAttribute("role"), "tabpanel");
+    assert.equal(panel.getAttribute("aria-labelledby"), "cc-tab-temp");
+    assert.equal(tempTab.getAttribute("tabindex"), "0");
+    assert.equal(vpdTab.getAttribute("tabindex"), "-1");
+    assert.equal(rhTab.getAttribute("aria-controls"), "cc-panel");
+    // No nested role="img" inside role="tab"; status uses sr-only text with non-AKF mold wording
+    assert.equal(rhTab.querySelector('[role="img"]'), null);
+    assert.ok(rhTab.querySelector(".cc-sr-only")?.textContent?.includes("Above mold ceiling"));
+    assert.ok(!rhTab.querySelector(".cc-sr-only")?.textContent?.includes("carbon"));
+
+    historyMode = "ok";
+    tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+    assert.equal(rhTab.getAttribute("aria-selected"), "true");
+    assert.equal(panel.getAttribute("aria-labelledby"), "cc-tab-rh");
+
+    tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+    assert.equal(vpdTab.getAttribute("aria-selected"), "true");
+
+    tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+    assert.equal(rhTab.getAttribute("aria-selected"), "true");
+
+    tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+    assert.equal(tempTab.getAttribute("aria-selected"), "true");
+
+    // 4) Y-axis edge ticks apply is-top to top-most tick (max) and is-bottom to bottom-most (min)
+    const yTicks = Array.from(root.querySelectorAll<HTMLElement>(".cc-y-tick"));
+    assert.ok(yTicks.length >= 2);
+    assert.equal(yTicks[0].classList.contains("is-bottom"), true);
+    assert.equal(yTicks[yTicks.length - 1].classList.contains("is-top"), true);
+
+    // 5) Disconnect while a history fetch is in-flight clears stale loading state & resumes on reconnect
+    historyMode = "deferred";
+    vpdTab.click();
+    await el.updateComplete;
+    assert.ok(root.querySelector(".cc-chart-stage")?.classList.contains("is-stale"));
+    el.remove();
+    resolveDeferredHistory?.({ "sensor.loop_vpd": [] });
+    await vi.advanceTimersByTimeAsync(20);
+
+    historyMode = "ok";
+    document.body.appendChild(el);
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+    assert.equal(root.querySelector(".cc-chart-stage")?.classList.contains("is-stale"), false);
+    assert.ok(root.querySelector("svg.cc-plot-svg"));
+
+    // 6) metaError occurring AFTER data is already loaded recovers when clicking Retry
+    failNextMeta = true;
+    el.hass = makeHass("de");
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+    assert.ok(root.querySelector(".cc-series-error")?.textContent?.includes("Meta offline"));
+
+    failNextMeta = false;
+    const subsBeforeRetry = subscribeCalls;
+    root.querySelector<HTMLButtonElement>(".cc-series-error .kc-retry-btn")!.click();
+    await vi.advanceTimersByTimeAsync(20);
+    pushCb?.(makePayload({ language: "de" }));
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+    assert.ok(subscribeCalls > subsBeforeRetry);
+    assert.equal(root.querySelector(".cc-series-error"), null);
+
+    // 7) Explicit config.language overrides server meta.language for number formatting,
+    //    and null target band uses clean aria_chart_no_target without "(—). —."
+    el.setConfig({ growbox: "Loop Tent", language: "de" });
+    pushCb?.(
+      makePayload({
+        language: "en",
+        targets: {
+          vpd_kpa: null,
+          day_temp_c: [23.0, 26.0],
+          night_temp_c: [19.0, 22.0],
+          rh_pct: [45.0, 55.0],
+          hard_max_rh_pct: 62.0,
+        },
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+    assert.ok(root.textContent!.includes("1,15 kPa"));
+    const chartAria = root.querySelector(".cc-plot-wrap")?.getAttribute("aria-label") ?? "";
+    assert.ok(!chartAria.includes("—"));
+
+    // 8) Localized configForm options respond to document.documentElement.lang
+    const prevDocLang = document.documentElement.lang;
+    try {
+      document.documentElement.lang = "de";
+      const deForm = KrautControlClimateChartCard.getConfigForm() as {
+        schema: Array<{
+          name: string;
+          selector: { select?: { options: Array<{ value: string; label: string }> } };
+        }>;
+      };
+      const metricField = deForm.schema.find((f) => f.name === "default_metric")!;
+      const rangeField = deForm.schema.find((f) => f.name === "default_range")!;
+      assert.equal(metricField.selector.select?.options[0].label, "Blatt-VPD");
+      assert.equal(rangeField.selector.select?.options[2].label, "7 Tage");
+    } finally {
+      document.documentElement.lang = prevDocLang;
+    }
+
+    el.remove();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("buildClimatePlotModel extends available probe lines to endMs and disambiguates duplicate placements in tooltip", async () => {
+  const nowMs = Date.parse("2026-06-15T12:00:00Z");
+  const h = 3_600_000;
+  const meta: ClimateTargetsPayload = {
+    found: true,
+    language: "en",
+    entry_id: "e-dup",
+    growbox: "Dup Tent",
+    phase: "early_flower",
+    phase_label: "Early Flower",
+    entities: { temp: "sensor.dup_temp" },
+    live: { vpd_kpa: null, temp_c: 24.5, rh_pct: null },
+    targets: {
+      vpd_kpa: null,
+      day_temp_c: [23.0, 26.0],
+      night_temp_c: [19.0, 21.0],
+      rh_pct: [45.0, 55.0],
+      hard_max_rh_pct: 60.0,
+    },
+    photoperiod: { mode: "normal", is_lights_on: true, lights_on_minutes: 360, hours_on: 12 },
+    dark_intervals: [],
+    probes: [
+      {
+        entity_id: "sensor.canopy_left",
+        name: "Canopy Left",
+        metric: "temp",
+        placement: "canopy",
+        placement_label: "Canopy",
+        is_control: true,
+        value: 25.2,
+        unavailable: false,
+      },
+      {
+        entity_id: "sensor.canopy_right",
+        name: "Canopy Right",
+        metric: "temp",
+        placement: "canopy",
+        placement_label: "Canopy",
+        is_control: true,
+        value: 24.1,
+        unavailable: true,
+      },
+    ],
+    server_now_utc: new Date(nowMs).toISOString(),
+  };
+
+  const model = buildClimatePlotModel({
+    meta,
+    points: [
+      { t: nowMs - 4 * h, v: 24.0 },
+      { t: nowMs - 60_000, v: 24.5 },
+    ],
+    plotMetric: "temp",
+    plotRange: "24h",
+    startMs: nowMs - 6 * h,
+    endMs: nowMs,
+    lang: "en",
+    plotProbes: meta.probes!,
+    probeSeries: {
+      "sensor.canopy_left": [{ t: nowMs - 2 * h, v: 25.0 }],
+      "sensor.canopy_right": [{ t: nowMs - 2 * h, v: 24.0 }],
+    },
+    showSensors: true,
+    isStale: false,
+    hoverIdx: 1,
+  });
+
+  // Available probe extends to endMs (x = 400.0); unavailable probe stops at its last recorded sample.
+  assert.ok(model.probeLinePaths[0].d.includes("L400.0,"));
+  assert.ok(!model.probeLinePaths[1].d.includes("L400.0,"));
+
+  // Duplicate placement in tooltip renders distinct probe names instead of repeating "Canopy"
+  const el = document.createElement("kraut-control-climate-chart-card") as InstanceType<
+    typeof KrautControlClimateChartCard
+  >;
+  document.body.appendChild(el);
+  try {
+    el.setConfig({ growbox: "Dup Tent", default_metric: "temp" });
+    el.hass = {
+      language: "en",
+      states: { "sensor.dup_temp": { state: "24.5" } },
+      callWS: async <T>(msg: Record<string, unknown>) => {
+        if (msg.type === "kraut_control/climate_targets") return meta as T;
+        return {
+          "sensor.dup_temp": [
+            { s: "24.0", lu: (nowMs - 4 * h) / 1000 },
+            { s: "24.5", lu: (nowMs - 60_000) / 1000 },
+          ],
+          "sensor.canopy_left": [{ s: "25.0", lu: (nowMs - 2 * h) / 1000 }],
+          "sensor.canopy_right": [{ s: "24.0", lu: (nowMs - 2 * h) / 1000 }],
+        } as T;
+      },
+    };
+    await settle(el);
+    const root = el.shadowRoot!;
+    root.querySelector<HTMLButtonElement>('[data-action="toggle-sensors"]')!.click();
+    await settle(el);
+    root
+      .querySelector<HTMLElement>(".cc-plot-wrap")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+    await settle(el);
+    const labels = Array.from(root.querySelectorAll(".cc-tt-probe-lbl")).map((n) =>
+      (n.textContent || "").trim(),
+    );
+    assert.deepEqual(labels, ["Canopy Left", "Canopy Right"]);
   } finally {
     el.remove();
   }

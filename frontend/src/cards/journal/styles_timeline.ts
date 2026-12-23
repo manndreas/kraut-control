@@ -27,7 +27,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-tab-count {
     font-weight: 500;
-    opacity: 0.65;
+    color: var(--jr-muted-on-subtle);
   }
 
   .jr-view-controls {
@@ -48,7 +48,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--primary-color, #03a9f4);
+    background: var(--jr-primary-icon);
     box-shadow: 0 0 0 1.5px var(--kc-surface-card);
   }
 
@@ -96,7 +96,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     text-align: center;
     font-size: var(--kc-font-xs);
     font-weight: 600;
-    color: var(--secondary-text-color);
+    color: var(--jr-muted-on-subtle);
     padding: 2px 0 4px;
   }
 
@@ -105,7 +105,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     border-radius: var(--kc-radius-s);
     border: 1px solid transparent;
     background: transparent;
-    color: var(--secondary-text-color);
+    color: var(--jr-muted-on-subtle);
     font-family: inherit;
     font-size: var(--kc-font-xs);
     display: flex;
@@ -156,15 +156,15 @@ export const JOURNAL_TIMELINE_STYLES = css`
   }
 
   .jr-mini-dot.is-photo {
-    background: #14b8a6;
+    background: color-mix(in srgb, #14b8a6 64%, var(--primary-text-color));
   }
 
   .jr-mini-dot.is-note {
-    background: #03a9f4;
+    background: color-mix(in srgb, #03a9f4 64%, var(--primary-text-color));
   }
 
   .jr-mini-dot.is-milestone {
-    background: #f59e0b;
+    background: color-mix(in srgb, #f59e0b 64%, var(--primary-text-color));
   }
 
   .jr-cal-legend {
@@ -176,7 +176,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     padding-top: 8px;
     border-top: 1px solid var(--kc-divider);
     font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
+    color: var(--jr-muted-on-subtle);
   }
 
   .jr-cal-legend-item {
@@ -280,7 +280,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
   }
 
   .jr-day-summary-title ha-icon {
-    color: var(--primary-color, #03a9f4);
+    color: var(--jr-primary-icon);
   }
 
   .jr-clear-chip {
@@ -400,7 +400,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
   .jr-photo-climate {
     font-size: var(--kc-font-xs);
     line-height: 1.35;
-    color: var(--secondary-text-color);
+    color: var(--jr-muted-on-subtle);
   }
 
   /* Timeline Feed Rows (Flat HA-native Divider List, Consistent Left Date & Full-Height Photo) */
@@ -435,7 +435,11 @@ export const JOURNAL_TIMELINE_STYLES = css`
     justify-content: center;
     flex-shrink: 0;
     background: color-mix(in srgb, var(--item-accent, var(--primary-color, #03a9f4)) 14%, transparent);
-    color: var(--item-accent, var(--primary-color, #03a9f4));
+    color: color-mix(
+      in srgb,
+      var(--item-accent, var(--primary-color, #03a9f4)) 60%,
+      var(--primary-text-color)
+    );
     --mdc-icon-size: 18px;
   }
 
@@ -449,7 +453,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     justify-content: center;
     flex-shrink: 0;
     background: color-mix(in srgb, var(--item-accent, #10b981) 14%, transparent);
-    color: var(--item-accent, #10b981);
+    color: color-mix(in srgb, var(--item-accent, #10b981) 60%, var(--primary-text-color));
     --mdc-icon-size: 15px;
   }
 
@@ -512,7 +516,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     border-color: transparent;
     background: transparent;
     color: var(--secondary-text-color);
-    opacity: 0.55;
+    opacity: 0.85;
     --mdc-icon-size: 16px;
     transition: opacity 0.14s ease, border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
   }
@@ -621,7 +625,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
   .jr-star-filter-btn.is-active ha-icon,
   .jr-toggle-icon.is-starred ha-icon,
   .jr-lb-icon-btn.is-starred ha-icon {
-    color: var(--warning-color, #f59e0b);
+    color: var(--kc-warn-accent);
   }
 
   .jr-photo-badges {
@@ -656,7 +660,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-photo-cam-label {
     font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
+    color: var(--jr-muted-on-subtle);
     font-weight: 500;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -678,7 +682,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     border-radius: var(--kc-radius-pill);
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-subtle);
-    color: var(--secondary-text-color);
+    color: var(--jr-muted-on-subtle);
     font-size: var(--kc-font-xs);
     font-weight: 500;
     line-height: 1.4;
@@ -687,7 +691,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
   }
 
   .jr-inline-star {
-    color: var(--warning-color, #f59e0b);
+    color: var(--kc-warn-accent);
     --mdc-icon-size: 15px;
     margin-left: 4px;
     vertical-align: -2px;
@@ -757,8 +761,8 @@ export const JOURNAL_TIMELINE_STYLES = css`
     border: none;
     background: transparent;
     color: var(--secondary-text-color);
-    width: 20px;
-    height: 20px;
+    width: 24px;
+    height: 24px;
     padding: 0;
     border-radius: 999px;
     cursor: pointer;
@@ -847,7 +851,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     width: 18px;
     height: 18px;
     border-radius: 999px;
-    background: var(--primary-color, #03a9f4);
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 72%, #000);
     color: #fff;
     display: inline-flex;
     align-items: center;
@@ -857,7 +861,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-picker-caption {
     font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
+    color: var(--jr-muted-on-subtle);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -871,18 +875,6 @@ export const JOURNAL_TIMELINE_STYLES = css`
     padding-top: 4px;
     font-size: var(--kc-font-xs);
     color: var(--secondary-text-color);
-  }
-
-  .jr-lightbox-error {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    padding: 24px 16px;
-    text-align: center;
-    color: var(--primary-text-color);
-    --mdc-icon-size: 28px;
   }
 
   .jr-inline-error {

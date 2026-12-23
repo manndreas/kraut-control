@@ -124,10 +124,21 @@ export function buildClimatePlotModel(args: BuildClimatePlotModelArgs): ClimateP
   const probeEntries: PlotProbeEntry[] =
     plotProbes.length >= 2
       ? plotProbes
-          .map((probe) => ({
-            probe,
-            pts: probeSeries[probe.entity_id] ?? [],
-          }))
+          .map((probe) => {
+            const rawPts = probeSeries[probe.entity_id] ?? [];
+            if (rawPts.length === 0) return { probe, pts: rawPts };
+            const pts = [...rawPts];
+            const last = pts[pts.length - 1];
+            // Extend available probes to endMs so overlay lines stay right-aligned with the fused curve.
+            if (!probe.unavailable && endMs - last.t > 15_000) {
+              const tailVal =
+                typeof probe.value === "number" && Number.isFinite(probe.value)
+                  ? probe.value
+                  : last.v;
+              pts.push({ t: endMs, v: tailVal });
+            }
+            return { probe, pts };
+          })
           .filter((entry) => entry.pts.length > 0)
       : [];
   const controlProbeSeries = probeEntries

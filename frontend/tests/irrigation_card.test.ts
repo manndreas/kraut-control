@@ -330,8 +330,10 @@ test("pure irrigation helpers compute dynamic VWC gauge, timers, formatting, and
   );
   assert.equal(hasRelativeWateringTimestamp([makeZone({ last_watered_iso: null })], now), false);
 
-  // Budget tones, active/expired timers & disabled reasons
+  // Budget tones (including 0 s daily max), active/expired timers & disabled reasons
   assert.equal(dailyBudgetTone(50), "ok");
+  assert.equal(dailyBudgetTone(50, 180), "ok");
+  assert.equal(dailyBudgetTone(0, 0), "error");
   assert.equal(dailyBudgetTone(85), "warn");
   assert.equal(dailyBudgetTone(100), "error");
   assert.equal(hasActiveIrrigationTimer([makeZone()], now), false);
@@ -356,6 +358,25 @@ test("pure irrigation helpers compute dynamic VWC gauge, timers, formatting, and
   assert.equal(
     waterNowDisabledReason(makeZone({ can_water_now: false, leak_detected: true }), "autopilot", L),
     L.water_now_disabled_leak,
+  );
+  assert.equal(
+    waterNowDisabledReason(
+      makeZone({ can_water_now: false, leak_sensor_unavailable: true }),
+      "autopilot",
+      L,
+    ),
+    L.water_now_disabled_leak_unavailable,
+  );
+  assert.equal(
+    nextIntervalTargetIso(
+      makeZone({
+        mode: "interval",
+        leak_sensor_unavailable: true,
+        next_interval_at_iso: "2026-12-19T18:00:00Z",
+      }),
+      "autopilot",
+    ),
+    null,
   );
   assert.equal(
     waterNowDisabledReason(
@@ -1243,7 +1264,7 @@ test("custom_vwc_override displays Custom target label and tooltips in EN and DE
     | null;
   assert.ok(z2Tip?.text?.includes("Custom zone VWC reference band"));
 
-  // German custom target label
+  // German custom target label (including fractional custom VWC precision)
   card.setConfig({ growbox: "Flower Tent 1", language: "de" });
   await settle(card);
   assert.ok(pushRef.cb);
@@ -1253,7 +1274,7 @@ test("custom_vwc_override displays Custom target label and tooltips in EN and DE
       zones: [
         makeZone({
           zone_id: "z_custom",
-          target_vwc_band: [28, 44],
+          target_vwc_band: [28.5, 44.5],
           custom_vwc_override: true,
         }),
       ],
@@ -1264,8 +1285,187 @@ test("custom_vwc_override displays Custom target label and tooltips in EN and DE
     card.shadowRoot
       ?.querySelector('[data-vwc-zone="z_custom"] .irr-vwc-target')
       ?.textContent?.trim(),
-    "Eigen 28–44 %",
+    "Eigen 28,5–44,5 %",
   );
 
+  card.remove();
+});
+
+test("KrautControlIrrigationCard review hardening: leak fail-closed alert, sensor_unavailable label, semantic HTML & ARIA, display-only setConfig, stale in-flight guard, reconnect sync, and error dismiss focus", async () => {
+  let wsCalls = 0;
+  let resolveService = null as (() => void) | null;
+  let rejectService = null as ((err: Error) => void) | null;
+  let activePayload = makePayload({
+    language: "en",
+    server_now_utc: new Date().toISOString(),
+    zones: [
+      makeZone({
+        zone_id: "z_leak_off",
+        name: "North Bed",
+        status: "leak_sensor_unavailable",
+        status_label: "Paused (Leak sensor unavailable)",
+        severity: "warning",
+        leak_sensor_unavailable: true,
+        can_water_now: false,
+      }),
+      makeZone({
+        zone_id: "z_vwc_off",
+        name: "South Bed",
+        status: "sensor_unavailable",
+        status_label: "Paused (Moisture sensor unavailable)",
+        severity: "warning",
+        vwc_pct: null,
+        vwc_unavailable: true,
+        can_water_now: true,
+        entities: {
+          status: "sensor.south_status",
+          soil_moisture: null,
+          daily_runtime: "sensor.south_daily",
+          water_now: "button.south_water_now",
+        },
+      }),
+    ],
+  });
+
+  const hass: HomeAssistant = {
+    language: "en",
+    states: {},
+    callWS: async <T>() => {
+      wsCalls += 1;
+      return activePayload as unknown as T;
+    },
+    callService: async () =>
+      await new Promise<void>((res, rej) => {
+        resolveService = res;
+        rejectService = rej;
+      }),
+  };
+
+  const card = new KrautControlIrrigationCard();
+  card.setConfig({ growbox: "Tent 1", show_header: true });
+  document.body.appendChild(card);
+  card.hass = hass;
+  await settle(card);
+  assert.equal(wsCalls, 1);
+
+  // 1) Offline leak banner uses role="alert", disables Water now, and avoids duplicate per-zone hint
+  const leakBanner = card.shadowRoot?.querySelector('[data-leak-offline="true"]');
+  assert.equal(leakBanner?.getAttribute("role"), "alert");
+  assert.ok(leakBanner?.textContent?.includes("automatic and manual watering paused"));
+  assert.equal(
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-water-now="z_leak_off"]')?.disabled,
+    true,
+  );
+  assert.equal(card.shadowRoot?.querySelector('[data-disabled-hint="z_leak_off"]'), null);
+  assert.equal(
+    card.shadowRoot
+      ?.querySelector('[data-zone-id="z_leak_off"] .irr-state-label')
+      ?.textContent?.trim(),
+    "Paused",
+  );
+
+  // 2) sensor_unavailable keeps its full diagnostic backend label (no card banner duplicates it)
+  assert.equal(
+    card.shadowRoot
+      ?.querySelector('[data-zone-id="z_vwc_off"] .irr-state-label')
+      ?.textContent?.trim(),
+    "Paused (Moisture sensor unavailable)",
+  );
+
+  // 3) Valid HTML5: <button class="irr-gauge"> contains <span class="kc-gauge-track"> (never <div>)
+  const gaugeBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+    '[data-vwc-zone="z_leak_off"] button.irr-gauge',
+  );
+  assert.ok(gaugeBtn);
+  assert.equal(gaugeBtn.querySelector("div"), null);
+  assert.ok(gaugeBtn.querySelector("span.kc-gauge-track"));
+
+  // 4) Multi-zone accessible labels include zone name + no empty title="" on disabled VWC button
+  const vwcBtn1 = card.shadowRoot?.querySelector<HTMLButtonElement>(
+    '[data-vwc-zone="z_leak_off"] .irr-vwc-btn',
+  );
+  assert.ok(vwcBtn1?.getAttribute("aria-label")?.includes("North Bed"));
+  const vwcBtn2 = card.shadowRoot?.querySelector<HTMLButtonElement>(
+    '[data-vwc-zone="z_vwc_off"] .irr-vwc-btn',
+  );
+  assert.equal(vwcBtn2?.getAttribute("title"), null);
+  const budgetBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+    '[data-zone-id="z_leak_off"] .irr-budget-btn',
+  );
+  assert.ok(budgetBtn?.getAttribute("aria-label")?.includes("North Bed"));
+  const ecChip = card.shadowRoot?.querySelector<HTMLButtonElement>(
+    '[data-zone-id="z_leak_off"] [data-chip="ec"]',
+  );
+  assert.ok(ecChip?.getAttribute("aria-label")?.includes("North Bed"));
+
+  // 5) Display-only setConfig toggle (show_header) must NOT trigger redundant WS refetch
+  card.setConfig({ growbox: "Tent 1", show_header: false });
+  await settle(card);
+  assert.equal(wsCalls, 1);
+  assert.equal(card.shadowRoot?.querySelector(".kc-card-header"), null);
+
+  // 6) Dismissing an action error returns focus to the zone's active confirm cancel button
+  card.shadowRoot?.querySelector<HTMLButtonElement>('[data-water-now="z_vwc_off"]')?.click();
+  await settle(card);
+  card.shadowRoot
+    ?.querySelector<HTMLButtonElement>('[data-confirm-water-yes="z_vwc_off"]')
+    ?.click();
+  await settle(card);
+  rejectService?.(new Error("boom"));
+  await settle(card);
+  const dismissBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+    '[data-zone-id="z_vwc_off"] .kc-alert-dismiss',
+  );
+  assert.ok(dismissBtn);
+  dismissBtn.click();
+  await settle(card);
+  assert.equal(
+    card.shadowRoot?.activeElement?.hasAttribute("data-confirm-cancel"),
+    true,
+    "dismissing action error should return focus to confirm cancel button",
+  );
+
+  // 7) Switching growbox mid-service-call prevents stale error/toast leaking onto the new growbox
+  card.shadowRoot
+    ?.querySelector<HTMLButtonElement>('[data-confirm-water-yes="z_vwc_off"]')
+    ?.click();
+  await settle(card);
+  const staleReject = rejectService;
+  activePayload = makePayload({ growbox: "Tent 2", zones: [makeZone({ zone_id: "z_new" })] });
+  card.setConfig({ growbox: "Tent 2", show_header: true });
+  await settle(card);
+  staleReject?.(new Error("late tent 1 failure"));
+  await settle(card);
+  assert.equal(card.shadowRoot?.querySelector("[data-action-error]"), null);
+  assert.equal(card.shadowRoot?.querySelector(".irr-orphan-error"), null);
+
+  // 8) Reconnect & visibilitychange refresh _nowMs and boundary-refresh expired timers immediately
+  const expiredIso = new Date(Date.now() - 5_000).toISOString();
+  activePayload = makePayload({
+    growbox: "Tent 2",
+    server_now_utc: new Date().toISOString(),
+    zones: [
+      makeZone({
+        zone_id: "z_new",
+        status: "pulsing",
+        is_pulsing: true,
+        pulse_ends_at_iso: expiredIso,
+      }),
+    ],
+  });
+  card.setConfig({ growbox: "Tent 2", language: "de" });
+  await settle(card);
+  const callsBeforeReconnect = wsCalls;
+  card.remove();
+  document.body.appendChild(card);
+  await settle(card);
+  assert.ok(
+    wsCalls > callsBeforeReconnect,
+    "expected reconnect to trigger expired boundary refresh",
+  );
+
+  // Keep resolveService referenced cleanly
+  assert.equal(typeof resolveService, "function");
+  dismissFallbackToast();
   card.remove();
 });

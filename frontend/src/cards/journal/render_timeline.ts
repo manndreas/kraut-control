@@ -108,7 +108,7 @@ export function renderCalendarDrawer(props: CalendarDrawerProps): TemplateResult
   );
 
   return html`
-    <div class="jr-cal-wrap" data-calendar-grid="true">
+    <div id="jr-calendar-drawer" class="jr-cal-wrap" data-calendar-grid="true">
       <div class="jr-cal-nav">
         <button
           type="button"
@@ -314,6 +314,7 @@ export interface PhotoGalleryProps {
   totalSnapshotCount: number;
   hasActiveFilters: boolean;
   mediaUrls: Record<string, string>;
+  isMediaFailed?: (path: string | null | undefined) => boolean;
   lang?: string;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
   onSelectCamera: (cameraId: string | null) => void;
@@ -341,7 +342,7 @@ export function renderPhotoGallery(props: PhotoGalleryProps): TemplateResult {
     ? activeCamera.timelapse_url || (timelapseEnabled ? activeCamera.timelapse_generate_url : null)
     : run.timelapse_url || (timelapseEnabled ? run.timelapse_generate_url : null);
   const activeSnapCount = activeCamera ? activeCamera.snapshot_count : run.snapshot_count;
-  const showNeedsPhotos = !playUrl && timelapseEnabled && activeSnapCount === 1;
+  const showNeedsPhotos = !playUrl && timelapseEnabled && activeSnapCount >= 1;
   const showStarFilter = props.totalSnapshotCount > 0 || props.starredOnly;
   const showHeader = Boolean(playUrl) || showNeedsPhotos || isFiltered || showStarFilter;
 
@@ -350,7 +351,7 @@ export function renderPhotoGallery(props: PhotoGalleryProps): TemplateResult {
       ${
         multiCamera
           ? html`
-            <div class="jr-camera-tabs" role="group" aria-label=${L.camera_all_tab} data-camera-tabs="true">
+            <div class="jr-camera-tabs" role="group" aria-label=${L.camera_filter_label} data-camera-tabs="true">
               <button
                 type="button"
                 class="kc-btn-secondary jr-cam-tab ${props.selectedCameraId === null ? "is-active" : ""}"
@@ -475,6 +476,7 @@ export function renderPhotoGallery(props: PhotoGalleryProps): TemplateResult {
               ${snapshots.map(({ snap, globalIndex }) => {
                 // data-media-path lets JournalMediaLoader lazy-hydrate mediaUrls.
                 const src = snap.image_url ? props.mediaUrls[snap.image_url] : null;
+                const failed = Boolean(props.isMediaFailed?.(snap.image_url));
                 const climate = formatClimateContext(snap, props.lang ?? "en", L.rh_unit);
                 return html`
                   <button
@@ -494,20 +496,22 @@ export function renderPhotoGallery(props: PhotoGalleryProps): TemplateResult {
                             @error=${() => props.onImageError(snap.image_url)}
                           />`
                           : html`<span class="jr-thumb-placeholder">
-                            <ha-icon icon="mdi:camera-outline" aria-hidden="true"></ha-icon>
+                            <ha-icon
+                              icon=${failed ? "mdi:image-broken-variant" : "mdi:camera-outline"}
+                              aria-hidden="true"
+                            ></ha-icon>
                           </span>`
                       }
                       ${
                         snap.starred || snap.exclude_from_timelapse
                           ? html`
-                            <span class="jr-photo-badges">
+                            <span class="jr-photo-badges" aria-hidden="true">
                               ${
                                 snap.starred
                                   ? html`<span
                                     class="jr-photo-badge is-star"
                                     data-snap-starred="true"
                                     title=${L.filter_starred}
-                                    aria-label=${L.filter_starred}
                                   >
                                     <ha-icon icon="mdi:star" aria-hidden="true"></ha-icon>
                                   </span>`
@@ -519,7 +523,6 @@ export function renderPhotoGallery(props: PhotoGalleryProps): TemplateResult {
                                     class="jr-photo-badge is-excluded"
                                     data-snap-excluded="true"
                                     title=${L.excluded_from_timelapse_badge}
-                                    aria-label=${L.excluded_from_timelapse_badge}
                                   >
                                     <ha-icon icon="mdi:movie-off-outline" aria-hidden="true"></ha-icon>
                                   </span>`
@@ -534,6 +537,16 @@ export function renderPhotoGallery(props: PhotoGalleryProps): TemplateResult {
                       <span class="jr-photo-title kc-tabular">
                         <strong>${dayPrefix} ${snap.run_day}</strong> · ${snap.phase_label}
                       </span>
+                      ${
+                        snap.starred
+                          ? html`<span class="jr-sr-only"> · ${L.filter_starred}</span>`
+                          : nothing
+                      }
+                      ${
+                        snap.exclude_from_timelapse
+                          ? html`<span class="jr-sr-only"> · ${L.excluded_from_timelapse_badge}</span>`
+                          : nothing
+                      }
                       ${
                         multiCamera && snap.camera_label
                           ? html`<span class="jr-photo-cam-label" data-snap-camera-label="true">

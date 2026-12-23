@@ -67,12 +67,12 @@ export function renderBulletGauge(args: BulletGaugeRenderArgs): TemplateResult {
   const valText = reading.unavailable
     ? lbl("unavailable_short")
     : formatMetricValue(reading.value, metric, lang);
-  const statusText = statusLabelFor(bullet.status) || "—";
+  const statusText = statusLabelFor(bullet.status);
+  const valueSummary = statusText ? `${valText} (${statusText})` : valText;
   const bandText = formatBandShort([bullet.targetLow, bullet.targetHigh], metric, lang);
   const ariaText = lbl("aria_bullet", {
     metric: metricName,
-    value: valText,
-    status: statusText,
+    value: valueSummary,
     target: bandText,
   });
 
@@ -209,7 +209,52 @@ export interface ClimatePlotStageRenderArgs {
 }
 
 function _clampDotPos(pctX: number, pctY: number): string {
-  return `left:clamp(4px, ${pctX.toFixed(2)}%, calc(100% - 4px));top:clamp(4px, ${pctY.toFixed(2)}%, calc(100% - 4px));`;
+  return `left:clamp(6px, ${pctX.toFixed(2)}%, calc(100% - 6px));top:clamp(6px, ${pctY.toFixed(2)}%, calc(100% - 6px));`;
+}
+
+function _hasAnyProbeMeta(meta: ClimateTargetsPayload): boolean {
+  if (meta.stratification) {
+    const { temp_delta_c, rh_delta_pct } = meta.stratification;
+    if (
+      (typeof temp_delta_c === "number" && Number.isFinite(temp_delta_c)) ||
+      (typeof rh_delta_pct === "number" && Number.isFinite(rh_delta_pct))
+    ) {
+      return true;
+    }
+  }
+  const probes = meta.probes;
+  if (!Array.isArray(probes) || probes.length < 2) return false;
+  let tempCount = 0;
+  let rhCount = 0;
+  for (const probe of probes) {
+    if (probe.metric === "temp") tempCount += 1;
+    else if (probe.metric === "rh") rhCount += 1;
+    if (tempCount >= 2 || rhCount >= 2) return true;
+  }
+  return false;
+}
+
+function _formatHoverLiveText(
+  hover: NonNullable<ReturnType<typeof buildClimatePlotModel>["hover"]>,
+  plotMetric: ClimateChartMetric,
+  plotRange: ClimateChartRange,
+  lang: string,
+  lbl: ClimateChartLabelFn,
+): string {
+  const parts: string[] = [
+    formatTooltipTime(hover.pt.t, plotRange, lang),
+    hover.isDark ? lbl("tooltip_night") : lbl("tooltip_day"),
+    formatMetricValue(hover.pt.v, plotMetric, lang),
+  ];
+  if (hover.pt.min !== undefined && hover.pt.max !== undefined) {
+    parts.push(
+      `${lbl("tooltip_min_max")}: ${formatMetricValue(hover.pt.min, plotMetric, lang)} – ${formatMetricValue(hover.pt.max, plotMetric, lang)}`,
+    );
+  }
+  if (hover.targetBand) {
+    parts.push(`${lbl("tooltip_target")}: ${formatBandShort(hover.targetBand, plotMetric, lang)}`);
+  }
+  return parts.join(", ");
 }
 
 /** Render the complete chart stage (SVG plot, axes, tooltip, fallbacks, and legend). */
@@ -241,6 +286,8 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
   } = args;
 
   const isStale = loadingSeries && points.length > 0;
+  const hasProbeMeta = _hasAnyProbeMeta(meta);
+  const legendMetaCls = hasProbeMeta ? "has-probe-meta" : "";
   const accent = METRIC_COLORS[plotMetric];
   const errorOverlay = seriesError
     ? html`
@@ -265,7 +312,7 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
           </div>
           ${errorOverlay}
         </div>
-        <div class="cc-legend is-placeholder" aria-hidden="true"></div>
+        <div class="cc-legend is-placeholder ${legendMetaCls}" aria-hidden="true"></div>
       </div>
     `;
   }
@@ -283,7 +330,7 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
             </div>
           </div>
         </div>
-        <div class="cc-legend is-placeholder" aria-hidden="true"></div>
+        <div class="cc-legend is-placeholder ${legendMetaCls}" aria-hidden="true"></div>
       </div>
     `;
   }
@@ -304,7 +351,7 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
           }
           ${errorOverlay}
         </div>
-        <div class="cc-legend is-placeholder" aria-hidden="true"></div>
+        <div class="cc-legend is-placeholder ${legendMetaCls}" aria-hidden="true"></div>
       </div>
     `;
   }
@@ -325,6 +372,17 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
   });
   const gradId = `cc-area-${plotMetric}`;
   const targets = meta.targets;
+  const placementCounts = new Map<string, number>();
+  for (const entry of model.probeEntries) {
+    placementCounts.set(
+      entry.probe.placement,
+      (placementCounts.get(entry.probe.placement) ?? 0) + 1,
+    );
+  }
+  const srHoverAnnouncement =
+    hoverViaKeyboard && model.hover
+      ? _formatHoverLiveText(model.hover, plotMetric, plotRange, lang, lbl)
+      : "";
 
   // The SVG uses preserveAspectRatio="none" to fill any card width, so axis labels
   // and circular point markers are rendered as HTML overlays to prevent distortion.
@@ -339,12 +397,7 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
             <span class="cc-y-sizer">${model.widestYTick}</span>
             ${model.domain.ticks.map((tick, idx) => {
               const topPct = ((model.domain.max - tick) / model.ySpan) * 100;
-              const edgeCls =
-                idx === 0 && topPct < 3
-                  ? "is-top"
-                  : idx === model.domain.ticks.length - 1 && topPct > 97
-                    ? "is-bottom"
-                    : "";
+              const edgeCls = topPct < 3 ? "is-top" : topPct > 97 ? "is-bottom" : "";
               return html`
                 <span class="cc-y-tick ${edgeCls}" style="top:${topPct.toFixed(1)}%">
                   ${model.yTickLabels[idx]}
@@ -542,8 +595,7 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
                   ></span>
                   <div
                     class="cc-tooltip"
-                    role=${hoverViaKeyboard ? "status" : nothing}
-                    aria-live=${hoverViaKeyboard ? "polite" : nothing}
+                    aria-hidden="true"
                     style=${model.hover.tooltipOnLeft ? "left: 8px;" : "right: 8px;"}
                   >
                     <div class="cc-tt-time">
@@ -589,10 +641,15 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
                             ${model.probeEntries.map((entry) => {
                               const v = sampleSeriesAtTimestamp(entry.pts, model.hover!.pt.t);
                               const col = PLACEMENT_COLORS[entry.probe.placement] ?? "#9ca3af";
+                              const duplicatePlacement =
+                                (placementCounts.get(entry.probe.placement) ?? 0) > 1;
+                              const probeLabel = duplicatePlacement
+                                ? entry.probe.name
+                                : entry.probe.placement_label;
                               return html`
                                 <div class="cc-tt-probe-row">
                                   <span class="cc-tt-probe-dot" style="background:${col}"></span>
-                                  <span class="cc-tt-probe-lbl">${entry.probe.placement_label}</span>
+                                  <span class="cc-tt-probe-lbl">${probeLabel}</span>
                                   <span class="cc-tt-probe-val">${formatMetricValue(v, plotMetric, lang)}</span>
                                 </div>
                               `;
@@ -641,7 +698,9 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
         ${errorOverlay}
       </div>
 
-      <div class="cc-legend" style="--cc-accent:${accent}">
+      <div class="cc-sr-live" role="status" aria-live="polite">${srHoverAnnouncement}</div>
+
+      <div class="cc-legend ${legendMetaCls}" style="--cc-accent:${accent}">
         <span class="cc-leg-item">
           <span class="cc-swatch is-line"></span>
           <span>

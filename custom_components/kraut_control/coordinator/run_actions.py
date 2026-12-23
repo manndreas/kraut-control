@@ -574,6 +574,9 @@ async def async_update_run_metadata(
     else:
         coord.async_update_listeners()
     coord.async_notify_journal_updated()
+    if is_active and new_entry_genetics is not None:
+        async_notify_frontend_update(coord.hass, entry_id=coord.entry.entry_id, topic="config")
+        await async_sync_sidebar_dashboard(coord.hass)
 
     matched_archived = coord.find_archived_run(target_run_id)
     if is_active and matched_archived is None:

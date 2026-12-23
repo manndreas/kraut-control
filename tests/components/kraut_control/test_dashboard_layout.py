@@ -100,7 +100,10 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
     info = await kc_dash.async_get_info()
     assert info["views"] == 9
     loaded_cfg = await kc_dash.async_load(False)
-    assert loaded_cfg["title"] == "KrautControl"
+    assert loaded_cfg == {
+        "title": "KrautControl",
+        "strategy": {"type": "custom:kraut-control"},
+    }
     frag = await kc_dash.async_json(False)
     assert frag is not None
 
@@ -1126,6 +1129,7 @@ async def test_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
             "growbox": "Flower Box",
             "language": "en",
             "navigation_path": "/kraut-control/flower_box",
+            "field_guide_path": "/kraut-control/field-guide",
             "show_camera": True,
             "grid_options": {"columns": "full", "rows": "auto"},
         }
@@ -1136,6 +1140,7 @@ async def test_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
             "type": "custom:kraut-control-overview-card",
             "growbox": "Flower Box",
             "language": "de",
+            "field_guide_path": "/kraut-control/field-guide",
             "show_camera": True,
             "grid_options": {"columns": "full", "rows": "auto"},
         }
@@ -1549,4 +1554,321 @@ async def test_fine_offsets_two_column_packs_climate_and_single_offset_side_by_s
     assert len(tiles) == 2
     assert [t["grid_options"]["columns"] for t in tiles] == [12, 12]
 
+    # Disabling remaining offset leaves 1 Climate tile -> full-width (24 cols)
+    for item in er.async_entries_for_config_entry(entity_reg, entry.entry_id):
+        if item.unique_id.endswith("day_temp_offset"):
+            entity_reg.async_update_entity(
+                item.entity_id, disabled_by=er.RegistryEntryDisabler.USER
+            )
+    sec_one = _build_fine_offsets_section(
+        entity_reg,
+        entry,
+        labels=t_section("en", "dashboard"),
+        column_span=2,
+    )
+    assert sec_one is not None
+    tiles_one = [c for c in sec_one["cards"] if c.get("type") == "tile"]
+    assert [t["grid_options"]["columns"] for t in tiles_one] == ["full"]
+
+    # Disabling Climate + 1 offset leaves 2 Offsets -> flush 12+12 (24 cols)
+    for item in er.async_entries_for_config_entry(entity_reg, entry.entry_id):
+        if item.unique_id.endswith(("day_temp_offset", "night_temp_offset")):
+            entity_reg.async_update_entity(item.entity_id, disabled_by=None)
+        elif item.unique_id.endswith("growbox_climate"):
+            entity_reg.async_update_entity(
+                item.entity_id, disabled_by=er.RegistryEntryDisabler.USER
+            )
+    sec_two_off = _build_fine_offsets_section(
+        entity_reg,
+        entry,
+        labels=t_section("en", "dashboard"),
+        column_span=2,
+    )
+    assert sec_two_off is not None
+    tiles_two_off = [c for c in sec_two_off["cards"] if c.get("type") == "tile"]
+    assert [t["grid_options"]["columns"] for t in tiles_two_off] == [12, 12]
+
+    # Re-enabling Climate with 2 Offsets leaves 3 total tiles -> flush 8+8+8 (24 cols)
+    for item in er.async_entries_for_config_entry(entity_reg, entry.entry_id):
+        if item.unique_id.endswith("growbox_climate"):
+            entity_reg.async_update_entity(item.entity_id, disabled_by=None)
+    sec_three = _build_fine_offsets_section(
+        entity_reg,
+        entry,
+        labels=t_section("en", "dashboard"),
+        column_span=2,
+    )
+    assert sec_three is not None
+    tiles_three = [c for c in sec_three["cards"] if c.get("type") == "tile"]
+    assert [t["grid_options"]["columns"] for t in tiles_three] == [8, 8, 8]
+
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_dashboard_panel_sync_reload_guard_entity_registry_and_entry_precedence(
+    hass: HomeAssistant,
+) -> None:
+    """Verify no empty reload flash, no panel-event spam, ER live sync, and exact name resolution."""
+    from types import MappingProxyType
+    from unittest.mock import patch
+
+    from homeassistant.components.lovelace import LovelaceData
+    from homeassistant.components.lovelace.const import (
+        LOVELACE_DATA,
+        MODE_STORAGE,
+    )
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.kraut_control.const import (
+        CONF_BASE_PHASE,
+        CONF_DAY_LEAF_TEMP_OFFSET_C,
+        CONF_RECIPE_NAME,
+        CONF_REGISTER_SIDEBAR_DASHBOARD,
+        CONF_SHOW_FIELD_GUIDE,
+        SERVICE_EXPORT_DASHBOARD_CONFIG,
+        SUBENTRY_TYPE_PHASE_RECIPE,
+    )
+    from custom_components.kraut_control.frontend import (
+        async_sync_sidebar_dashboard,
+        build_section_config,
+        build_view_config,
+        export_dashboard_yaml,
+    )
+    from custom_components.kraut_control.frontend.dashboard.common import _resolve_entry_in_list
+    from custom_components.kraut_control.identifiers import entity_unique_id
+
+    # Empty dashboard fallback carries mdi:sprout icon
+    empty_dash = build_dashboard_config(hass, language="en")
+    assert empty_dash["views"][0]["icon"] == "mdi:sprout"
+
+    hass.data[LOVELACE_DATA] = LovelaceData(
+        resource_mode=MODE_STORAGE,
+        dashboards={None: None},  # type: ignore[dict-item]
+        resources=None,  # type: ignore[arg-type]
+        yaml_dashboards={},
+    )
+    panel_events: list[Any] = []
+    lovelace_events: list[Any] = []
+    hass.bus.async_listen("panels_updated", panel_events.append)
+    hass.bus.async_listen("lovelace_updated", lovelace_events.append)
+
+    hass.states.async_set("sensor.prec_t", "24.0")
+    hass.states.async_set("sensor.prec_h", "55.0")
+    hass.states.async_set("fan.prec_ex", "on", {"percentage": 40})
+    # Similar names sharing the same slug ("tent_1") test strict resolution precedence.
+    t_dash = make_growbox_entry(
+        entry_id="01KRAUTPRECDASH0000001",
+        unique_id="prec_tent_dash",
+        name="Tent-1",
+        temp_sensors=("sensor.prec_t",),
+        humidity_sensors=("sensor.prec_h",),
+        exhaust_fan="fan.prec_ex",
+        carbon_filter_installed=True,
+        initial_phase="early_flower",
+        operating_mode="autopilot",
+        subentries_data=[
+            {
+                "subentry_id": "rec_flower_1",
+                "subentry_type": SUBENTRY_TYPE_PHASE_RECIPE,
+                "title": "Flower Boost",
+                "unique_id": "rec_flower_1",
+                "data": MappingProxyType(
+                    {
+                        CONF_RECIPE_NAME: "Flower Boost",
+                        CONF_BASE_PHASE: "early_flower",
+                    }
+                ),
+            },
+            {
+                "subentry_id": "rec_veg_1",
+                "subentry_type": SUBENTRY_TYPE_PHASE_RECIPE,
+                "title": "Veg Boost",
+                "unique_id": "rec_veg_1",
+                "data": MappingProxyType(
+                    {
+                        CONF_RECIPE_NAME: "Veg Boost",
+                        CONF_BASE_PHASE: "early_veg",
+                    }
+                ),
+            },
+        ],
+    )
+    t_dash.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(t_dash.entry_id)
+    await hass.async_block_till_done()
+
+    # Initial registration fired EVENT_PANELS_UPDATED once; routine syncs must not re-fire it.
+    assert len(panel_events) == 1
+    panel_events.clear()
+    lovelace_events.clear()
+    await async_sync_sidebar_dashboard(hass)
+    await hass.async_block_till_done()
+    assert panel_events == []
+    assert len(lovelace_events) == 1
+
+    # Mid-reload UNLOAD_IN_PROGRESS keeps panel alive without broadcasting lovelace_updated early.
+    lovelace_events.clear()
+    t_dash.mock_state(hass, config_entries.ConfigEntryState.UNLOAD_IN_PROGRESS)
+    await async_sync_sidebar_dashboard(hass, unloading_entry_id=t_dash.entry_id)
+    await hass.async_block_till_done()
+    assert lovelace_events == []
+    t_dash.mock_state(hass, config_entries.ConfigEntryState.LOADED)
+
+    # Enabling carbon_filter_wear_hours in EntityRegistry triggers coalesced lovelace_updated;
+    # foreign platform updates or non-dashboard metadata updates (e.g. icon) are ignored.
+    ent_reg = er.async_get(hass)
+    akf_eid = ent_reg.async_get_entity_id(
+        "sensor", DOMAIN, entity_unique_id(t_dash.entry_id, "carbon_filter_wear_hours")
+    )
+    assert akf_eid is not None
+    foreign = ent_reg.async_get_or_create("sensor", "other_integration", "foreign_1")
+    lovelace_events.clear()
+    ent_reg.async_update_entity(foreign.entity_id, name="Foreign Renamed")
+    ent_reg.async_update_entity(akf_eid, icon="mdi:air-filter")
+    await hass.async_block_till_done()
+    assert lovelace_events == []
+
+    ent_reg.async_update_entity(akf_eid, disabled_by=None)
+    await hass.async_block_till_done()
+    assert len(lovelace_events) == 1
+
+    # Leaf-temperature offset and active-run genetics edits refresh the sidebar dashboard.
+    lovelace_events.clear()
+    await t_dash.runtime_data.coordinator.async_update_option_value(
+        CONF_DAY_LEAF_TEMP_OFFSET_C, -2.0
+    )
+    await hass.async_block_till_done()
+    assert len(lovelace_events) >= 1
+
+    lovelace_events.clear()
+    await t_dash.runtime_data.coordinator.async_update_run_metadata(genetics_type="autoflower")
+    await hass.async_block_till_done()
+    assert len(lovelace_events) >= 1
+
+    # Second tent named "Tent 1" (same slug as "Tent-1") resolves accurately by exact name.
+    t_space = make_growbox_entry(
+        entry_id="01KRAUTPRECSPACE000002",
+        unique_id="prec_tent_space",
+        name="Tent 1",
+        temp_sensors=("sensor.prec_t",),
+        humidity_sensors=("sensor.prec_h",),
+        initial_phase="drying",
+        operating_mode="autopilot",
+    )
+    t_space.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(t_space.entry_id)
+    await hass.async_block_till_done()
+    resolved_space = _resolve_entry_in_list([t_dash, t_space], growbox="Tent 1")
+    resolved_dash = _resolve_entry_in_list([t_dash, t_space], growbox="Tent-1")
+    resolved_id = _resolve_entry_in_list([t_dash, t_space], growbox=t_space.entry_id)
+    assert resolved_space is not None and resolved_space.entry_id == t_space.entry_id
+    assert resolved_dash is not None and resolved_dash.entry_id == t_dash.entry_id
+    assert resolved_id is not None and resolved_id.entry_id == t_space.entry_id
+
+    # Strategy dashboard cards carry consistent language, journal_path, field_guide_path, and
+    # custom flowering recipe states in the Canopy ΔT dew-point spread badge visibility.
+    dash_de = build_dashboard_config(hass, language="de")
+    tent1_view = next(v for v in dash_de["views"] if v["title"] == "Tent-1")
+    tent1_journal = next(v for v in dash_de["views"] if v["path"] == "tent_1-journal")
+    tent2_view = next(v for v in dash_de["views"] if v["title"] == "Tent 1")
+    t1_status = next(
+        c
+        for c in tent1_view["sections"][0]["cards"]
+        if c.get("type") == "custom:kraut-control-status-card"
+    )
+    assert t1_status["language"] == "de"
+    assert t1_status["field_guide_path"] == "field-guide"
+    t1_canopy_badge_conds = tent1_view["sections"][1]["cards"][0]["badges"][0]["visibility"][0][
+        "conditions"
+    ]
+    cond_states = {c.get("state") for c in t1_canopy_badge_conds if c.get("condition") == "state"}
+    assert "recipe:rec_flower_1" in cond_states
+    assert "recipe:rec_veg_1" not in cond_states
+
+    t1_tip_card = next(
+        c
+        for sec in tent1_journal["sections"]
+        for c in sec["cards"]
+        if c.get("type") == "custom:kraut-control-phase-tip-card"
+    )
+    assert t1_tip_card["field_guide_path"] == "field-guide"
+
+    t2_curing = next(
+        c
+        for sec in tent2_view["sections"]
+        for c in sec["cards"]
+        if c.get("type") == "custom:kraut-control-curing-card"
+    )
+    assert t2_curing["journal_path"] == f"{tent2_view['path']}-journal"
+
+    # Disabling all canopy sensors omits the Canopy section (no orphan heading);
+    # disabling all offsets on an actuatorless tent still renders a fallback in Devices subview.
+    for item in er.async_entries_for_config_entry(ent_reg, t_space.entry_id):
+        if item.unique_id.endswith(
+            (
+                "leaf_vpd",
+                "canopy_temperature",
+                "canopy_humidity",
+                "growbox_climate",
+                "day_temp_offset",
+                "night_temp_offset",
+                "vpd_offset",
+            )
+        ):
+            ent_reg.async_update_entity(item.entity_id, disabled_by=er.RegistryEntryDisabler.USER)
+    dash_sparse = build_dashboard_config(hass, language="en")
+    t2_sparse_view = next(v for v in dash_sparse["views"] if v["title"] == "Tent 1")
+    assert all(
+        sec["cards"][0].get("heading") != "Canopy & Leaf VPD" for sec in t2_sparse_view["sections"]
+    )
+    t2_sparse_dev = next(
+        v for v in dash_sparse["views"] if v["path"] == f"{t2_sparse_view['path']}-devices"
+    )
+    assert len(t2_sparse_dev["sections"]) == 1
+    assert t2_sparse_dev["sections"][0]["cards"][0]["type"] == "markdown"
+
+    # Explicit unknown growbox on field_guide view/section returns not-found fallback.
+    fg_missing_v = build_view_config(hass, view="field_guide", growbox="Ghost", language="en")
+    assert "Ghost" in fg_missing_v["sections"][0]["cards"][0]["content"]
+    fg_missing_s = build_section_config(hass, section="field_guide", growbox="Ghost", language="en")
+    assert "Ghost" in fg_missing_s["cards"][0]["content"]
+
+    # Unknown section fallback lists `overview`.
+    unk_sec = build_section_config(hass, section="nope", growbox="Tent-1", language="en")
+    assert "`overview`" in unk_sec["cards"][0]["content"]
+
+    # export_dashboard_config service supports language override and calls build_dashboard_config once.
+    with patch(
+        "custom_components.kraut_control.services.runs.build_dashboard_config",
+        wraps=build_dashboard_config,
+    ) as build_spy:
+        res = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_EXPORT_DASHBOARD_CONFIG,
+            {"format": "yaml", "language": "de"},
+            blocking=True,
+            return_response=True,
+        )
+    assert build_spy.call_count == 1
+    assert isinstance(res, dict)
+    assert res["format"] == "yaml"
+    assert "Alle Growboxen" in str(res["yaml"])
+    assert "Alle Growboxen" in export_dashboard_yaml(hass, language="de")
+
+    # Disable sidebar & guide on both tents -> field_guide_path becomes None cleanly.
+    for entry in (t_dash, t_space):
+        hass.config_entries.async_update_entry(
+            entry,
+            options={
+                **entry.options,
+                CONF_REGISTER_SIDEBAR_DASHBOARD: False,
+                CONF_SHOW_FIELD_GUIDE: False,
+            },
+        )
+    await hass.async_block_till_done()
+    dash_no_guide = build_dashboard_config(hass, language="en")
+    ov_card = dash_no_guide["views"][0]["sections"][0]["cards"][0]
+    assert ov_card["field_guide_path"] is None
+
+    assert await hass.config_entries.async_unload(t_dash.entry_id)
+    assert await hass.config_entries.async_unload(t_space.entry_id)

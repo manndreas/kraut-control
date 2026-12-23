@@ -5,6 +5,15 @@
 import { css } from "lit";
 
 export const FIELD_GUIDE_STYLES = css`
+  :host {
+    /* WCAG 2.1 AA contrast-safe tokens across HA Light (#fff/#f0f0f0) and Dark (#1c1c1c/#282828). */
+    --fg-link: color-mix(in srgb, var(--primary-color, #03a9f4) 52%, var(--primary-text-color));
+    --fg-accent: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
+    --fg-muted: color-mix(in srgb, var(--secondary-text-color) 70%, var(--primary-text-color));
+    --fg-info-accent: color-mix(in srgb, var(--info-color, #039be5) 68%, var(--primary-text-color));
+    --fg-ok-accent: color-mix(in srgb, var(--success-color, #43a047) 78%, var(--primary-text-color));
+    --fg-err-text: color-mix(in srgb, var(--error-color, #db4437) 72%, var(--primary-text-color));
+  }
   ha-card {
     padding: 14px 16px 13px;
   }
@@ -98,10 +107,10 @@ export const FIELD_GUIDE_STYLES = css`
   .tab-btn.active {
     color: var(--primary-text-color);
     font-weight: 600;
-    border-bottom-color: var(--primary-color, #03a9f4);
+    border-bottom-color: var(--fg-accent);
   }
   .tab-btn.active ha-icon {
-    color: var(--primary-color, #03a9f4);
+    color: var(--fg-accent);
   }
   .tab-btn:focus-visible {
     outline: var(--kc-focus-ring);
@@ -134,7 +143,7 @@ export const FIELD_GUIDE_STYLES = css`
   }
   .badge-soft {
     background: var(--secondary-background-color, rgba(127, 127, 127, 0.14));
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
     border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.28));
   }
   .badge-ok {
@@ -210,10 +219,10 @@ export const FIELD_GUIDE_STYLES = css`
     line-height: inherit;
   }
   .footer-link:hover {
-    color: var(--primary-color, #03a9f4);
+    color: var(--fg-link);
   }
   .footer-link:hover .fg-ext-icon {
-    color: var(--primary-color, #03a9f4);
+    color: var(--fg-link);
   }
   .fg-footer-sep {
     opacity: 0.5;

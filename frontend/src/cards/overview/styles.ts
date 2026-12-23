@@ -23,6 +23,7 @@ export const OVERVIEW_CARD_STYLES = css`
     /* Theme-adaptive WCAG 2.1 AA tokens: darken accents on light cards, brighten on dark cards. */
     --ov-text-secondary: color-mix(in srgb, var(--secondary-text-color) 72%, var(--primary-text-color));
     --ov-surface-kpi: color-mix(in srgb, var(--kc-surface-subtle) 48%, var(--kc-surface-card));
+    --ov-accent-primary: color-mix(in srgb, var(--primary-color, #03a9f4) 72%, var(--primary-text-color));
     --ov-accent-ok: color-mix(in srgb, #10b981 72%, var(--primary-text-color));
     --ov-accent-info: color-mix(in srgb, var(--info-color, #039be5) 78%, var(--primary-text-color));
     --ov-accent-warn: var(--kc-warn-accent);
@@ -37,6 +38,11 @@ export const OVERVIEW_CARD_STYLES = css`
   .ov-head-block {
     padding-bottom: 10px;
     border-bottom: 1px solid var(--kc-divider);
+  }
+
+  .ov-head-heading {
+    margin: 0;
+    font: inherit;
   }
 
   .ov-head-btn {
@@ -60,8 +66,12 @@ export const OVERVIEW_CARD_STYLES = css`
     transition: background-color 0.15s ease;
   }
 
-  .ov-head-btn:hover {
+  .ov-head-btn:hover:not(:disabled) {
     background: var(--kc-hover-bg);
+  }
+
+  .ov-head-btn:disabled {
+    cursor: default;
   }
 
   .ov-head-main {
@@ -81,7 +91,7 @@ export const OVERVIEW_CARD_STYLES = css`
 
   .ov-tent-icon {
     --mdc-icon-size: 20px;
-    color: var(--primary-color, #03a9f4);
+    color: var(--ov-accent-primary);
     flex-shrink: 0;
   }
 
@@ -102,9 +112,17 @@ export const OVERVIEW_CARD_STYLES = css`
     transition: transform 0.15s ease, color 0.15s ease;
   }
 
-  .ov-head-btn:hover .ov-chevron {
-    color: var(--primary-color, #03a9f4);
+  .ov-chevron.is-more-info {
+    --mdc-icon-size: 14px;
+  }
+
+  .ov-head-btn:hover:not(:disabled) .ov-chevron {
+    color: var(--ov-accent-primary);
     transform: translateX(2px);
+  }
+
+  .ov-head-btn:hover:not(:disabled) .ov-chevron.is-more-info {
+    transform: none;
   }
 
   .ov-context-row {
@@ -138,6 +156,7 @@ export const OVERVIEW_CARD_STYLES = css`
     height: 7px;
     border-radius: 50%;
     background: var(--ov-phase-color, #10b981);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color) 18%, transparent);
     flex-shrink: 0;
   }
 
@@ -174,11 +193,11 @@ export const OVERVIEW_CARD_STYLES = css`
   .ov-alert-wrap {
     display: flex;
     align-items: stretch;
-    gap: 6px;
-    padding: 7px 9px;
+    gap: 0;
+    padding: 0;
   }
 
-  .ov-alert-wrap:has(.ov-alert-main:hover) {
+  .ov-alert-wrap:has(.ov-alert-main:hover:not(:disabled)) {
     background: color-mix(in srgb, var(--kc-alert-color) 17%, transparent);
     border-color: color-mix(in srgb, var(--kc-alert-color) 54%, transparent);
   }
@@ -197,18 +216,29 @@ export const OVERVIEW_CARD_STYLES = css`
 
   .ov-alert-main {
     appearance: none;
+    box-sizing: border-box;
     flex: 1 1 auto;
     min-width: 0;
+    min-height: 32px;
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 8px;
-    padding: 0;
+    padding: 7px 9px;
     border: none;
+    border-radius: var(--kc-radius-s);
     background: transparent;
     color: var(--primary-text-color);
     font-family: inherit;
     text-align: left;
     cursor: pointer;
+  }
+
+  .ov-alert-main:disabled {
+    cursor: default;
+  }
+
+  .ov-alert-main .kc-alert-row-icon {
+    align-self: flex-start;
   }
 
   .ov-alert-detail {
@@ -218,12 +248,13 @@ export const OVERVIEW_CARD_STYLES = css`
 
   .ov-alert-affordance {
     color: var(--ov-text-secondary);
-    opacity: 0.72;
+    opacity: 0.8;
+    align-self: flex-start;
   }
 
-  .ov-alert-main:hover .ov-alert-affordance {
+  .ov-alert-main:hover:not(:disabled) .ov-alert-affordance {
     opacity: 1;
-    color: var(--primary-color, #03a9f4);
+    color: var(--ov-accent-primary);
   }
 
   .ov-alert-more {
@@ -234,6 +265,7 @@ export const OVERVIEW_CARD_STYLES = css`
     align-items: center;
     justify-content: center;
     min-height: 28px;
+    margin: 4px 9px 4px 0;
     padding: 4px 10px;
     border-radius: var(--kc-radius-pill);
     border: 1px solid color-mix(in srgb, var(--kc-alert-color) 46%, transparent);
@@ -318,9 +350,13 @@ export const OVERVIEW_CARD_STYLES = css`
     --mdc-icon-size: 19px;
   }
 
-  /* Amber warning icon needs a stronger primary-text mix (62%) to stay >= 3.0:1 in Light Mode. */
+  /* Amber and grey standby icons need stronger primary-text contrast to stay >= 3.0:1 in Light Mode. */
   ha-card.state-tone-amber .ov-status-icon {
     color: var(--ov-accent-warn);
+  }
+
+  ha-card.state-tone-grey .ov-status-icon {
+    color: var(--ov-text-secondary);
   }
 
   .ov-status-text {
@@ -333,32 +369,39 @@ export const OVERVIEW_CARD_STYLES = css`
   }
 
   .ov-status-title-line {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    flex-wrap: wrap;
+    display: block;
     max-width: 100%;
   }
 
   .ov-status-title {
+    display: inline;
     font-size: var(--kc-font-m);
     font-weight: 500;
     line-height: 1.28;
     color: var(--primary-text-color);
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
+  }
+
+  .ov-title-tail {
+    white-space: nowrap;
   }
 
   .ov-drill-icon {
     --mdc-icon-size: 11px;
     color: var(--ov-text-secondary);
-    opacity: 0.55;
+    opacity: 0.78;
+  }
+
+  .ov-status-btn .ov-drill-icon {
+    margin-left: 5px;
+    vertical-align: -1px;
   }
 
   .ov-status-btn:hover:not(:disabled) .ov-drill-icon,
   .ov-meta-btn:hover:not(:disabled) .ov-drill-icon,
   button.ov-chip:hover .ov-drill-icon {
-    opacity: 0.95;
-    color: var(--primary-color, #03a9f4);
+    opacity: 1;
+    color: var(--ov-accent-primary);
   }
 
   .ov-status-reason {
@@ -475,7 +518,7 @@ export const OVERVIEW_CARD_STYLES = css`
     align-items: center;
     justify-content: space-between;
     row-gap: 10px;
-    column-gap: 8px;
+    column-gap: 12px;
     flex-wrap: wrap;
     padding-top: 9px;
     border-top: 1px solid var(--kc-divider);
@@ -489,7 +532,7 @@ export const OVERVIEW_CARD_STYLES = css`
     gap: 5px;
     min-height: 28px;
     padding: 4px 6px;
-    margin: -2px -6px;
+    margin: -2px -4px;
     border: none;
     border-radius: var(--kc-radius-s);
     background: transparent;

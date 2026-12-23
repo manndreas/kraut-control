@@ -173,6 +173,7 @@ export function renderPhasePlanBlock(ctx: RenderPhasePlanContext): TemplateResul
             <span
               class="run-plan-step is-${item.status} ${item.due ? "is-due" : ""} ${item.is_custom ? "is-custom" : ""}"
               role="listitem"
+              aria-current=${item.status === "active" ? "step" : nothing}
               data-plan-phase=${item.phase}
               data-plan-status=${item.status}
             >
@@ -188,7 +189,14 @@ export function renderPhasePlanBlock(ctx: RenderPhasePlanContext): TemplateResul
       ${
         editingPlan
           ? html`
-              <div class="run-plan-editor" data-phase-plan-editor="true">
+              <form
+                class="run-plan-editor"
+                data-phase-plan-editor="true"
+                @submit=${(ev: Event) => {
+                  ev.preventDefault();
+                  onSavePlan();
+                }}
+              >
                 <div class="run-plan-editor-grid">
                   ${plan.items.map(
                     (item) => html`
@@ -212,11 +220,10 @@ export function renderPhasePlanBlock(ctx: RenderPhasePlanContext): TemplateResul
                 </div>
                 <div class="run-plan-editor-actions">
                   <button
-                    type="button"
+                    type="submit"
                     class="kc-btn-tonal"
                     data-phase-plan-save="true"
                     ?disabled=${savingPlan || busy}
-                    @click=${onSavePlan}
                   >
                     ${t(savingPlan ? "phase_plan_saving" : "phase_plan_save_btn")}
                   </button>
@@ -232,7 +239,7 @@ export function renderPhasePlanBlock(ctx: RenderPhasePlanContext): TemplateResul
                   </button>
                 </div>
                 ${renderConfirmBar()}
-              </div>
+              </form>
             `
           : nothing
       }

@@ -1503,6 +1503,10 @@
         "format": {
           "name": "Ausgabeformat",
           "description": "YAML-Text samt Struktur oder reine JSON-Struktur."
+        },
+        "language": {
+          "name": "Sprache",
+          "description": "Optionale Sprachvorgabe für das Dashboard (z. B. en oder de; Standard: Home-Assistant-Sprache)."
         }
       }
     },

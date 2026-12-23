@@ -43,7 +43,7 @@ export const KC_TOKENS = css`
     --kc-hover-bg: color-mix(in srgb, var(--primary-color, #03a9f4) 7%, transparent);
     --kc-focus-ring: 2px solid var(--primary-color, #03a9f4);
     /* WCAG 2.1 AA warning icon/accent token: darkens amber on light cards, brightens on dark cards. */
-    --kc-warn-accent: color-mix(in srgb, var(--warning-color, #ffa600) 68%, var(--primary-text-color));
+    --kc-warn-accent: color-mix(in srgb, var(--warning-color, #ffa600) 64%, var(--primary-text-color));
   }
 
   /* Elevate active card above grid siblings so floating tooltips & menus never clip under neighbors. */
@@ -297,7 +297,7 @@ export const KC_ALERT_STYLES = css`
   }
 
   .kc-alert-banner.is-info ha-icon {
-    color: #00acc1;
+    color: color-mix(in srgb, #00acc1 70%, var(--primary-text-color));
   }
 
   .kc-alert-stack {
@@ -410,7 +410,7 @@ export const KC_CARD_CHROME_STYLES = css`
   .kc-drill-icon {
     --mdc-icon-size: 12px;
     color: var(--secondary-text-color);
-    opacity: 0.52;
+    opacity: 0.85;
     flex-shrink: 0;
     transition: opacity 0.15s ease, color 0.15s ease;
   }
@@ -451,7 +451,7 @@ export const KC_CARD_CHROME_STYLES = css`
 
   .kc-card-title ha-icon {
     --mdc-icon-size: 20px;
-    color: var(--primary-color, #03a9f4);
+    color: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
     flex-shrink: 0;
   }
 
@@ -472,7 +472,7 @@ export const KC_CARD_CHROME_STYLES = css`
     font-weight: 600;
     line-height: 1.3;
     background: var(--kc-surface-subtle);
-    color: var(--secondary-text-color);
+    color: color-mix(in srgb, var(--secondary-text-color) 70%, var(--primary-text-color));
     border: 1px solid var(--kc-divider);
   }
 
@@ -610,7 +610,7 @@ export const KC_CARD_CHROME_STYLES = css`
 
   .kc-retry-btn:hover {
     border-color: var(--primary-color, #03a9f4);
-    color: var(--primary-color, #03a9f4);
+    color: color-mix(in srgb, var(--primary-color, #03a9f4) 60%, var(--primary-text-color));
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -653,7 +653,7 @@ export const KC_BUTTON_STYLES = css`
   }
 
   .kc-btn-tonal ha-icon {
-    color: var(--primary-color, #03a9f4);
+    color: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
     flex-shrink: 0;
   }
 
@@ -686,7 +686,7 @@ export const KC_BUTTON_STYLES = css`
   .kc-btn-secondary:hover:not(:disabled) {
     border-color: var(--primary-color, #03a9f4);
     background: var(--kc-hover-bg);
-    color: var(--primary-color, #03a9f4);
+    color: color-mix(in srgb, var(--primary-color, #03a9f4) 60%, var(--primary-text-color));
   }
 
   .kc-icon-btn {
@@ -711,7 +711,7 @@ export const KC_BUTTON_STYLES = css`
   .kc-icon-btn:hover:not(:disabled) {
     border-color: var(--primary-color, #03a9f4);
     background: var(--kc-hover-bg);
-    color: var(--primary-color, #03a9f4);
+    color: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
   }
 
   .kc-btn-secondary.is-danger {
@@ -778,7 +778,7 @@ export const KC_SEGMENTED_STYLES = css`
     border-radius: calc(var(--kc-radius-m, 10px) - 3px);
     border: 1px solid transparent;
     background: transparent;
-    color: var(--secondary-text-color);
+    color: color-mix(in srgb, var(--secondary-text-color) 70%, var(--primary-text-color));
     font-family: inherit;
     font-size: var(--kc-font-xs);
     font-weight: 600;
@@ -922,7 +922,7 @@ export const KC_CONFIRM_BAR_STYLES = css`
 
   .kc-confirm-text ha-icon {
     --mdc-icon-size: 17px;
-    color: var(--primary-color, #03a9f4);
+    color: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
     flex-shrink: 0;
     margin-top: 1px;
   }
@@ -957,6 +957,7 @@ export const KC_CONFIRM_BAR_STYLES = css`
  */
 export const KC_BULLET_GAUGE_STYLES = css`
   .kc-gauge-track {
+    display: block;
     position: relative;
     width: 100%;
     height: 8px;

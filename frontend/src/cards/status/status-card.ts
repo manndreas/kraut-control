@@ -38,6 +38,7 @@ import {
   callHaService,
   dispatchMoreInfo,
   navigateToLovelacePath,
+  normalizeCardLocale,
   renderCardEmptyState,
   renderCardErrorBox,
   resolveCardLabels,
@@ -53,6 +54,7 @@ import {
   type ResolvedLimitedSettingsChip,
   type ResolvedStatusAlert,
   resolveActionHintChip,
+  resolveAlertTooltip,
   resolveClimateConflictChip,
   resolveEffectiveCardTone,
   resolveLimitedSettingsChip,
@@ -60,8 +62,10 @@ import {
   type StatusAlertConfig,
   type StatusLocaleStrings,
   type StatusPresentation,
+  type StatusTimerConfig,
   type StatusTone,
   shouldShowResumeAction,
+  splitTrailingWordForWrap,
 } from "./helpers.ts";
 import { STATUS_CARD_STYLES } from "./styles.ts";
 
@@ -91,6 +95,7 @@ export interface StatusCardConfig {
   alerts?: StatusAlertConfig[];
   maintenance_pause_ends_entity?: string;
   manual_hold_ends_entity?: string;
+  field_guide_path?: string | null;
 }
 
 const _TIMER_TICK_MS = 30_000;
@@ -130,8 +135,15 @@ export class KrautControlStatusCard extends LitElement {
 
   private _hass: HomeAssistant | null = null;
   private _hydrateSeq = 0;
+  private _actionSeq = 0;
   private _hydrateAttemptedKey = "";
   private _hydrateRetryAfterMs = 0;
+  private _hydratedResumeEntity: string | null = null;
+  private _hydratedMaintEndsEntity: string | null = null;
+  private _hydratedHoldEndsEntity: string | null = null;
+  private _hydratedAlerts: readonly StatusAlertConfig[] | undefined = undefined;
+  private _hydratedFieldGuidePath: string | null | undefined = undefined;
+  private _lastHasActiveTimers = false;
   private readonly _countdown = new IntervalController(this);
 
   declare private _config: StatusCardConfig;
@@ -163,24 +175,44 @@ export class KrautControlStatusCard extends LitElement {
     super.connectedCallback();
     this._nowMs = Date.now();
     this._ensureCountdownTimer(this._hasActiveTimers());
+    if (
+      !this._resolvedEntity &&
+      this._hass &&
+      !this._hydrating &&
+      !this._notFound &&
+      !this._hydrateError
+    ) {
+      void this._hydrateEntity();
+    }
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this._hydrateSeq += 1;
+    this._actionSeq += 1;
     this._hydrating = false;
+    this._busy = false;
+    this._hintBusy = false;
     this._stopCountdownTimer();
   }
 
   protected override updated(): void {
-    this._ensureCountdownTimer(this._hasActiveTimers());
+    this._ensureCountdownTimer(this._lastHasActiveTimers);
   }
 
   setConfig(config: StatusCardConfig): void {
     this._config = config || {};
     this._resolvedEntity = this._config.entity || null;
+    this._hydratedResumeEntity = null;
+    this._hydratedMaintEndsEntity = null;
+    this._hydratedHoldEndsEntity = null;
+    this._hydratedAlerts = undefined;
+    this._hydratedFieldGuidePath = undefined;
     this._hydrateSeq += 1;
+    this._actionSeq += 1;
     this._hydrating = false;
+    this._busy = false;
+    this._hintBusy = false;
     this._hydrateError = null;
     this._notFound = false;
     this._hydrateAttemptedKey = "";
@@ -209,7 +241,28 @@ export class KrautControlStatusCard extends LitElement {
   }
 
   getCardSize(): number {
-    return 2;
+    const baseSize = cardMeta("kraut-control-status-card").cardSize;
+    const eid = this._entityId();
+    const states = this._hass?.states;
+    const stateObj = eid && states ? states[eid] : undefined;
+    if (!stateObj) return baseSize;
+    const t = resolveCardLabels(STATUS_CARD_I18N, this._resolvedLang());
+    const alerts = collectActiveAlerts(this._alertsConfig(), states, t);
+    const attrs = stateObj.attributes ?? {};
+    const excludedCount = Number(attrs.excluded_actuators_count ?? 0);
+    const hasFooter =
+      collectActiveTimers(this._timerConfig(), stateObj, states, this._nowMs, t).length > 0 ||
+      (Number.isFinite(excludedCount) && excludedCount > 0) ||
+      resolveClimateConflictChip(
+        attrs.climate_conflict,
+        t,
+        attrs.climate_conflict_label,
+        attrs.climate_conflict_detail,
+      ) !== null ||
+      resolveLimitedSettingsChip(attrs.limited_actuators, t) !== null ||
+      resolveActionHintChip(attrs.action_hints, t) !== null ||
+      shouldShowResumeAction(stateObj, this._resumeEntityId());
+    return Math.min(6, baseSize + alerts.length + (hasFooter ? 1 : 0));
   }
 
   getGridOptions(): Record<string, unknown> {
@@ -224,13 +277,30 @@ export class KrautControlStatusCard extends LitElement {
     return this._config.entity || this._resolvedEntity || null;
   }
 
+  private _resumeEntityId(): string | null {
+    return this._config.resume_entity || this._hydratedResumeEntity || null;
+  }
+
+  private _timerConfig(): StatusTimerConfig {
+    return {
+      maintenance_pause_ends_entity:
+        this._config.maintenance_pause_ends_entity || this._hydratedMaintEndsEntity || undefined,
+      manual_hold_ends_entity:
+        this._config.manual_hold_ends_entity || this._hydratedHoldEndsEntity || undefined,
+    };
+  }
+
+  private _alertsConfig(): readonly StatusAlertConfig[] | undefined {
+    return this._config.alerts ?? this._hydratedAlerts;
+  }
+
   private _hasActiveTimers(): boolean {
     const eid = this._entityId();
     const states = this._hass?.states;
     const stateObj = eid && states ? states[eid] : undefined;
     if (!stateObj) return false;
     const t = resolveCardLabels(STATUS_CARD_I18N, this._resolvedLang());
-    return collectActiveTimers(this._config, stateObj, states, this._nowMs, t).length > 0;
+    return collectActiveTimers(this._timerConfig(), stateObj, states, this._nowMs, t).length > 0;
   }
 
   private _ensureCountdownTimer(active: boolean): void {
@@ -266,12 +336,14 @@ export class KrautControlStatusCard extends LitElement {
       String(attrs.status_reason ?? ""),
       String(attrs.active_priority ?? ""),
       String(attrs.climate_conflict ?? ""),
+      String(attrs.climate_conflict_label ?? ""),
+      String(attrs.climate_conflict_detail ?? ""),
       Array.isArray(attrs.limited_actuators)
         ? attrs.limited_actuators
             .map((item) => {
               if (!item || typeof item !== "object") return "";
               const r = item as Record<string, unknown>;
-              return `${String(r.role ?? "")}:${String(r.kind ?? "")}:${String(r.applied_pct ?? "")}:${String(r.relevant ?? "")}:${String(r.safety_purge_capped ?? "")}`;
+              return `${String(r.role ?? "")}:${String(r.role_label ?? "")}:${String(r.kind ?? "")}:${String(r.unconstrained_pct ?? "")}:${String(r.applied_pct ?? "")}:${String(r.relevant ?? "")}:${String(r.safety_purge_capped ?? "")}`;
             })
             .join(",")
         : "",
@@ -294,8 +366,9 @@ export class KrautControlStatusCard extends LitElement {
       Array.isArray(attrs.manual_override_names) ? attrs.manual_override_names.join(",") : "",
     ];
 
-    if (this._config.alerts) {
-      for (const alert of this._config.alerts) {
+    const alertsCfg = this._alertsConfig();
+    if (alertsCfg) {
+      for (const alert of alertsCfg) {
         const aState = alert?.entity && states ? states[alert.entity] : undefined;
         const aDetail =
           alert?.detail_attribute && aState?.attributes
@@ -310,11 +383,16 @@ export class KrautControlStatusCard extends LitElement {
       }
     }
 
-    if (this._config.maintenance_pause_ends_entity) {
-      parts.push(states?.[this._config.maintenance_pause_ends_entity]?.state ?? "");
+    const timerCfg = this._timerConfig();
+    if (timerCfg.maintenance_pause_ends_entity) {
+      parts.push(states?.[timerCfg.maintenance_pause_ends_entity]?.state ?? "");
     }
-    if (this._config.manual_hold_ends_entity) {
-      parts.push(states?.[this._config.manual_hold_ends_entity]?.state ?? "");
+    if (timerCfg.manual_hold_ends_entity) {
+      parts.push(states?.[timerCfg.manual_hold_ends_entity]?.state ?? "");
+    }
+    const resumeEid = this._resumeEntityId();
+    if (resumeEid) {
+      parts.push(states?.[resumeEid]?.state ?? "");
     }
 
     const sig = parts.join("|");
@@ -347,6 +425,15 @@ export class KrautControlStatusCard extends LitElement {
       if (seq !== this._hydrateSeq) return;
       if (res?.found && res.status_entity_id) {
         this._resolvedEntity = res.status_entity_id;
+        this._hydratedResumeEntity = res.resume_entity_id || null;
+        this._hydratedMaintEndsEntity = res.maintenance_pause_ends_entity_id || null;
+        this._hydratedHoldEndsEntity = res.manual_hold_ends_entity_id || null;
+        this._hydratedAlerts =
+          Array.isArray(res.status_alerts) && res.status_alerts.length > 0
+            ? (res.status_alerts as StatusAlertConfig[])
+            : undefined;
+        this._hydratedFieldGuidePath =
+          "field_guide_path" in res ? (res.field_guide_path ?? null) : undefined;
         this._hydrateRetryAfterMs = 0;
         this._notFound = false;
         this._syncStateSignature();
@@ -373,6 +460,14 @@ export class KrautControlStatusCard extends LitElement {
     void this._hydrateEntity();
   }
 
+  private _resolvedFieldGuidePath(): string | null | undefined {
+    if ("field_guide_path" in this._config) {
+      const raw = this._config.field_guide_path;
+      return typeof raw === "string" && raw.trim() ? raw.trim() : null;
+    }
+    return this._hydratedFieldGuidePath;
+  }
+
   private _openMoreInfo(entityId?: string | null): void {
     const eid = entityId ?? this._entityId();
     if (!eid) return;
@@ -389,18 +484,24 @@ export class KrautControlStatusCard extends LitElement {
 
   private async _onResumeClick(ev: Event): Promise<void> {
     ev.stopPropagation();
-    const resumeEid = this._config.resume_entity;
+    const resumeEid = this._resumeEntityId();
     if (!this._hass || !resumeEid || this._busy) return;
+    if (this._hass.states?.[resumeEid]?.state === "unavailable") return;
     const t = resolveCardLabels(STATUS_CARD_I18N, this._resolvedLang());
+    const seq = this._actionSeq;
     this._busy = true;
     this._error = null;
     try {
       await callHaService(this._hass, "button", "press", { entity_id: resumeEid });
+      if (seq !== this._actionSeq) return;
       showToast(t.resumed_toast, { host: this, kind: "success" });
     } catch (err) {
+      if (seq !== this._actionSeq) return;
       this._error = `${t.resume_error} ${extractHaErrorMessage(err)}`;
     } finally {
-      this._busy = false;
+      if (seq === this._actionSeq) {
+        this._busy = false;
+      }
     }
   }
 
@@ -408,6 +509,7 @@ export class KrautControlStatusCard extends LitElement {
     ev.stopPropagation();
     if (!this._hass || typeof this._hass.callWS !== "function" || this._hintBusy) return;
     const t = resolveCardLabels(STATUS_CARD_I18N, this._resolvedLang());
+    const seq = this._actionSeq;
     this._hintBusy = true;
     this._error = null;
     try {
@@ -420,19 +522,29 @@ export class KrautControlStatusCard extends LitElement {
       if (eid) msg.entity_id = eid;
       if (this._config.growbox) msg.growbox = this._config.growbox;
       await this._hass.callWS(msg);
+      if (seq !== this._actionSeq) return;
       showToast(dismiss ? t.action_hint_dismissed_toast : t.action_hint_snoozed_toast, {
         host: this,
         kind: "success",
       });
     } catch (err) {
+      if (seq !== this._actionSeq) return;
       this._error = `${t.action_hint_error} ${extractHaErrorMessage(err)}`;
     } finally {
-      this._hintBusy = false;
+      if (seq === this._actionSeq) {
+        this._hintBusy = false;
+      }
     }
   }
 
   private _formatStateTitle(stateObj: HassEntityState, t: StatusLocaleStrings): string {
-    if (typeof this._hass?.formatEntityState === "function") {
+    const haLang = this._hass?.locale?.language || this._hass?.language || "";
+    const langOverridden = Boolean(
+      this._config.language &&
+        haLang &&
+        normalizeCardLocale(this._config.language) !== normalizeCardLocale(haLang),
+    );
+    if (!langOverridden && typeof this._hass?.formatEntityState === "function") {
       try {
         const formatted = this._hass.formatEntityState(stateObj);
         // HA returns the raw state key when translations are unavailable; fall back locally.
@@ -455,28 +567,28 @@ export class KrautControlStatusCard extends LitElement {
     const state = stateObj.state;
     const contextSub = (this._config.context_subtitle ?? "").trim();
 
+    let primary = "";
     if (state === "advisor_observing") {
-      const rec = String(attrs.advisor_recommendation ?? "").trim();
-      if (rec) return rec;
+      primary = String(attrs.advisor_recommendation ?? "").trim();
+    }
+    if (!primary && state === "manual_override") {
+      const overrideNames = Array.isArray(attrs.manual_override_names)
+        ? attrs.manual_override_names.map((v) => String(v)).filter(Boolean)
+        : [];
+      if (overrideNames.length > 0) {
+        primary = `${t.held_prefix} ${overrideNames.join(", ")}`;
+      }
+    }
+    if (!primary) {
+      const rawReason = String(attrs.status_reason ?? "").trim();
+      primary = rawReason && !isRedundantSubtitle(titleText, rawReason) ? rawReason : "";
+    }
+    if (!primary && (state === "unavailable" || state === "unknown")) {
+      primary = t.unavailable_detail;
     }
 
-    const overrideNames = Array.isArray(attrs.manual_override_names)
-      ? attrs.manual_override_names.map((v) => String(v)).filter(Boolean)
-      : [];
-    if (state === "manual_override" && overrideNames.length > 0) {
-      return `${t.held_prefix} ${overrideNames.join(", ")}`;
-    }
-
-    const rawReason = String(attrs.status_reason ?? "").trim();
-    const reason = rawReason && !isRedundantSubtitle(titleText, rawReason) ? rawReason : "";
-    if (reason && contextSub) return `${reason} · ${contextSub}`;
-    if (reason) return reason;
-    if (contextSub) return contextSub;
-
-    if (state === "unavailable" || state === "unknown") {
-      return t.unavailable_detail;
-    }
-    return "";
+    if (primary && contextSub) return `${primary} · ${contextSub}`;
+    return primary || contextSub;
   }
 
   private _renderAlerts(
@@ -497,7 +609,7 @@ export class KrautControlStatusCard extends LitElement {
               type="button"
               class="kc-alert-row st-alert-item sev-${alert.severity}"
               data-alert-entity=${alert.entity}
-              title=${alert.kind === "lung_room_mold_risk" ? t.open_lung_rooms : t.open_details}
+              title=${resolveAlertTooltip(alert, t)}
               @click=${() => this._onAlertClick(alert)}
             >
               <ha-icon
@@ -568,14 +680,16 @@ export class KrautControlStatusCard extends LitElement {
     const stateObj = eid && states ? states[eid] : undefined;
 
     if (!stateObj) {
+      this._lastHasActiveTimers = false;
       return this._renderMissingState(t);
     }
 
     const attrs = stateObj.attributes ?? {};
     const pres = resolveStatusPresentation(stateObj.state);
-    const activeAlerts = collectActiveAlerts(this._config.alerts, states, t);
+    const activeAlerts = collectActiveAlerts(this._alertsConfig(), states, t);
     const effectiveTone = resolveEffectiveCardTone(pres.tone, activeAlerts);
     const titleText = this._formatStateTitle(stateObj, t);
+    const { prefix: titlePrefix, tail: titleTail } = splitTrailingWordForWrap(titleText);
     const subtitle = this._buildSubtitle(stateObj, titleText, t);
     const prio = formatPriorityBadge(attrs.active_priority);
     const excludedCount = Number(attrs.excluded_actuators_count ?? 0);
@@ -583,7 +697,8 @@ export class KrautControlStatusCard extends LitElement {
     const excludedNames = Array.isArray(attrs.excluded_actuator_names)
       ? attrs.excluded_actuator_names.map((v) => String(v)).filter(Boolean)
       : [];
-    const activeTimers = collectActiveTimers(this._config, stateObj, states, this._nowMs, t);
+    const activeTimers = collectActiveTimers(this._timerConfig(), stateObj, states, this._nowMs, t);
+    this._lastHasActiveTimers = activeTimers.length > 0;
     const conflictChip = resolveClimateConflictChip(
       attrs.climate_conflict,
       t,
@@ -592,7 +707,9 @@ export class KrautControlStatusCard extends LitElement {
     );
     const limitedChip = resolveLimitedSettingsChip(attrs.limited_actuators, t);
     const actionHintChip = resolveActionHintChip(attrs.action_hints, t);
-    const showResume = shouldShowResumeAction(stateObj, this._config.resume_entity);
+    const resumeEid = this._resumeEntityId();
+    const showResume = shouldShowResumeAction(stateObj, resumeEid);
+    const resumeUnavailable = Boolean(resumeEid && states?.[resumeEid]?.state === "unavailable");
     const hasChips =
       activeTimers.length > 0 ||
       hasExcluded ||
@@ -611,6 +728,7 @@ export class KrautControlStatusCard extends LitElement {
             type="button"
             class="st-primary-btn"
             aria-label=${primaryLabel}
+            aria-describedby=${subtitle ? "st-reason" : nothing}
             title=${t.open_details}
             @click=${() => this._openMoreInfo()}
           >
@@ -619,14 +737,16 @@ export class KrautControlStatusCard extends LitElement {
             </span>
             <span class="st-text-col">
               <span class="st-title-line">
-                <span class="st-state-title">${titleText}</span>
-                <ha-icon
-                  class="kc-drill-icon st-drill-icon"
-                  icon="mdi:open-in-new"
-                  aria-hidden="true"
-                ></ha-icon>
+                <span class="st-state-title"
+                  >${titlePrefix}<span class="st-title-tail"
+                    >${titleTail}<ha-icon
+                      class="kc-drill-icon st-drill-icon"
+                      icon="mdi:open-in-new"
+                      aria-hidden="true"
+                    ></ha-icon></span
+                ></span>
               </span>
-              ${subtitle ? html`<div class="st-reason">${subtitle}</div>` : nothing}
+              ${subtitle ? html`<span id="st-reason" class="st-reason">${subtitle}</span>` : nothing}
             </span>
           </button>
 
@@ -637,6 +757,7 @@ export class KrautControlStatusCard extends LitElement {
                   <kc-priority-badge
                     .priority=${prio}
                     .lang=${this._resolvedLang()}
+                    .fieldGuidePath=${this._resolvedFieldGuidePath()}
                   ></kc-priority-badge>
                 </span>
               `
@@ -679,7 +800,7 @@ export class KrautControlStatusCard extends LitElement {
                           type="button"
                           class="kc-btn-tonal st-resume-btn"
                           data-action="resume-autopilot"
-                          ?disabled=${this._busy}
+                          ?disabled=${this._busy || resumeUnavailable}
                           @click=${this._onResumeClick}
                         >
                           <ha-icon icon="mdi:play" aria-hidden="true"></ha-icon>

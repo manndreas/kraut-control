@@ -242,6 +242,9 @@ export function nextIntervalTargetIso(
     zone.is_locked ||
     zone.is_pulsing ||
     zone.is_soaking ||
+    zone.leak_detected ||
+    zone.leak_sensor_unavailable ||
+    zone.reservoir_empty ||
     zone.actuator_unavailable ||
     zone.actuator_excluded ||
     zone.status === "standby" ||
@@ -256,7 +259,8 @@ export function nextIntervalTargetIso(
 }
 
 /** Classify daily runtime budget progress into semantic tone. */
-export function dailyBudgetTone(pct: number): "ok" | "warn" | "error" {
+export function dailyBudgetTone(pct: number, dailyMaxS?: number): "ok" | "warn" | "error" {
+  if (dailyMaxS !== undefined && dailyMaxS <= 0) return "error";
   if (!Number.isFinite(pct) || pct < 80) return "ok";
   if (pct >= 100) return "error";
   return "warn";
@@ -324,6 +328,7 @@ export function waterNowDisabledReason(
   if (zone.is_pulsing) return labels.water_now_running;
   if (zone.is_locked) return labels.water_now_disabled_locked;
   if (zone.leak_detected) return labels.water_now_disabled_leak;
+  if (zone.leak_sensor_unavailable) return labels.water_now_disabled_leak_unavailable;
   if (zone.reservoir_empty) return labels.water_now_disabled_reservoir;
   if (operatingMode === "advisor") return labels.water_now_disabled_advisor;
   if (zone.actuator_unavailable) return labels.water_now_disabled_actuator_unavailable;

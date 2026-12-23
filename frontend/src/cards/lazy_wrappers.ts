@@ -153,7 +153,12 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
         box.setAttribute("role", "alert");
         box.style.cssText =
           "display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 10px;border-radius:6px;background:color-mix(in srgb,var(--error-color,#e53935) 10%,transparent);border:1px solid color-mix(in srgb,var(--error-color,#e53935) 40%,transparent);border-left:3px solid var(--error-color,#e53935);color:var(--primary-text-color);font-size:13px;line-height:1.4;";
-        const isDe = isDocumentGerman();
+        const rawLang =
+          (typeof this._config?.language === "string" && this._config.language.trim()) ||
+          this._hass?.locale?.language ||
+          this._hass?.language ||
+          "";
+        const isDe = rawLang ? rawLang.toLowerCase().startsWith("de") : isDocumentGerman();
         const text = document.createElement("span");
         text.textContent = isDe
           ? `Karte ${spec.tagName} konnte nicht geladen werden: ${msg}`

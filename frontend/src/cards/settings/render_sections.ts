@@ -20,7 +20,37 @@ export interface RenderToolbarContext {
   t: SettingsTranslate;
   onSelectTier: (tier: string) => void;
   onQueryChange: (query: string) => void;
+  onClearSearch: () => void;
   onSelectFilter: (mode: SettingsFilterMode) => void;
+}
+
+function handleTierTabKeydown(
+  ev: KeyboardEvent,
+  tierIds: readonly string[],
+  activeTier: string,
+  onSelectTier: (tier: string) => void,
+): void {
+  if (ev.altKey || ev.ctrlKey || ev.metaKey || tierIds.length === 0) return;
+  const idx = tierIds.indexOf(activeTier);
+  const current = Math.max(idx, 0);
+  let nextIdx = -1;
+  if (ev.key === "ArrowRight") {
+    nextIdx = (current + 1) % tierIds.length;
+  } else if (ev.key === "ArrowLeft") {
+    nextIdx = (current - 1 + tierIds.length) % tierIds.length;
+  } else if (ev.key === "Home") {
+    nextIdx = 0;
+  } else if (ev.key === "End") {
+    nextIdx = tierIds.length - 1;
+  } else {
+    return;
+  }
+  ev.preventDefault();
+  const nextId = tierIds[nextIdx];
+  onSelectTier(nextId);
+  const tablist = ev.currentTarget as HTMLElement | null;
+  const targetBtn = tablist?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[nextIdx];
+  targetBtn?.focus();
 }
 
 export function renderSettingsToolbar(ctx: RenderToolbarContext): TemplateResult {
@@ -34,23 +64,35 @@ export function renderSettingsToolbar(ctx: RenderToolbarContext): TemplateResult
     t,
     onSelectTier,
     onQueryChange,
+    onClearSearch,
     onSelectFilter,
   } = ctx;
   const counts = countSettingsRows(allScopeRows);
   const hasQuery = query.length > 0;
   const showTierBar =
     data.scope === "all" && Boolean(data.global_group) && data.growboxes.length >= 1;
+  const tierIds = showTierBar ? ["all", "global", ...data.growboxes.map((b) => b.entry_id)] : [];
+  const globalModCount = data.global_group?.modified_count ?? 0;
 
   return html`
     <div class="sh-toolbar">
       ${
         showTierBar
           ? html`
-              <div class="sh-tier-bar" role="tablist" aria-label=${t("growbox_switcher_label")}>
+              <div
+                class="sh-tier-bar"
+                role="tablist"
+                aria-label=${t("growbox_switcher_label")}
+                @keydown=${(ev: KeyboardEvent) =>
+                  handleTierTabKeydown(ev, tierIds, activeTier, onSelectTier)}
+              >
                 <button
                   type="button"
+                  id="sh-tier-tab-all"
                   role="tab"
+                  tabindex=${activeTier === "all" ? "0" : "-1"}
                   aria-selected=${activeTier === "all" ? "true" : "false"}
+                  aria-controls="sh-tier-panel"
                   class="sh-tier-btn ${activeTier === "all" ? "is-active" : ""}"
                   data-tier-tab="all"
                   @click=${() => onSelectTier("all")}
@@ -60,21 +102,42 @@ export function renderSettingsToolbar(ctx: RenderToolbarContext): TemplateResult
                 </button>
                 <button
                   type="button"
+                  id="sh-tier-tab-global"
                   role="tab"
+                  tabindex=${activeTier === "global" ? "0" : "-1"}
                   aria-selected=${activeTier === "global" ? "true" : "false"}
+                  aria-controls="sh-tier-panel"
+                  aria-label=${
+                    globalModCount > 0
+                      ? t("tier_modified_aria", { name: t("scope_global"), count: globalModCount })
+                      : nothing
+                  }
                   class="sh-tier-btn ${activeTier === "global" ? "is-active" : ""}"
                   data-tier-tab="global"
                   @click=${() => onSelectTier("global")}
                 >
                   <ha-icon icon="mdi:earth" aria-hidden="true"></ha-icon>
                   <span class="sh-tier-name">${t("scope_global")}</span>
+                  ${
+                    globalModCount > 0
+                      ? html`<span class="sh-tier-count" aria-hidden="true">${globalModCount}</span>`
+                      : nothing
+                  }
                 </button>
                 ${data.growboxes.map(
                   (box) => html`
                     <button
                       type="button"
+                      id=${`sh-tier-tab-${box.entry_id}`}
                       role="tab"
+                      tabindex=${activeTier === box.entry_id ? "0" : "-1"}
                       aria-selected=${activeTier === box.entry_id ? "true" : "false"}
+                      aria-controls="sh-tier-panel"
+                      aria-label=${
+                        box.modified_count > 0
+                          ? t("tier_modified_aria", { name: box.name, count: box.modified_count })
+                          : nothing
+                      }
                       class="sh-tier-btn ${activeTier === box.entry_id ? "is-active" : ""}"
                       data-tier-tab=${box.entry_id}
                       @click=${() => onSelectTier(box.entry_id)}
@@ -83,7 +146,7 @@ export function renderSettingsToolbar(ctx: RenderToolbarContext): TemplateResult
                       <span class="sh-tier-name">${box.name}</span>
                       ${
                         box.modified_count > 0
-                          ? html`<span class="sh-tier-count">${box.modified_count}</span>`
+                          ? html`<span class="sh-tier-count" aria-hidden="true">${box.modified_count}</span>`
                           : nothing
                       }
                     </button>
@@ -115,7 +178,7 @@ export function renderSettingsToolbar(ctx: RenderToolbarContext): TemplateResult
                     data-search-clear
                     aria-label=${t("search_clear")}
                     title=${t("search_clear")}
-                    @click=${() => onQueryChange("")}
+                    @click=${onClearSearch}
                   >
                     <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
                   </button>
@@ -123,7 +186,7 @@ export function renderSettingsToolbar(ctx: RenderToolbarContext): TemplateResult
               : nothing
           }
         </div>
-        <span class="sh-count-pill" data-match-count>
+        <span class="sh-count-pill" role="status" aria-live="polite" data-match-count>
           ${t("search_results", { shown: shownCount, total: counts.total })}
         </span>
       </div>

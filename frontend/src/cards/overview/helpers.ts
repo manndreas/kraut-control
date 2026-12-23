@@ -21,6 +21,7 @@ import {
   resolveStatusPresentation,
   type StatusLocaleStrings,
   type StatusTone,
+  splitTrailingWordForWrap,
 } from "../../shared/status.ts";
 import type {
   NumberBand,
@@ -40,6 +41,7 @@ export {
   resolveClimateConflictChip,
   resolveLimitedSettingsChip,
   resolveStatusPresentation,
+  splitTrailingWordForWrap,
   stabilityTone,
 };
 
@@ -48,6 +50,7 @@ export interface OverviewCardConfig {
   growbox?: string;
   entity?: string;
   navigation_path?: string;
+  field_guide_path?: string | null;
   show_camera?: boolean;
   language?: string;
 }
@@ -273,6 +276,21 @@ export function resolveOverviewAlertNavPath(
 ): string | undefined {
   const relCfg = configNavPath?.trim();
   const isRelativeDashboard = Boolean(relCfg && !relCfg.startsWith("/"));
+  if (isRelativeDashboard && relCfg) {
+    switch (alert.kind) {
+      case "lung_room_mold_risk":
+        return "lung-rooms";
+      case "carbon_filter_replace":
+        return `${relCfg}-journal`;
+      case "irrigation_lockout":
+      case "leak_sensor_unavailable":
+      case "reservoir_nutrient_drift":
+      case "curing_burp_needed":
+        return relCfg;
+      default:
+        break;
+    }
+  }
   const rawNav = alert.navigation_path?.trim();
   if (rawNav) {
     if (isRelativeDashboard && rawNav.startsWith("/kraut-control/")) {
@@ -281,20 +299,7 @@ export function resolveOverviewAlertNavPath(
     }
     return rawNav;
   }
-  if (!isRelativeDashboard || !relCfg) return undefined;
-  switch (alert.kind) {
-    case "lung_room_mold_risk":
-      return "lung-rooms";
-    case "carbon_filter_replace":
-      return `${relCfg}-journal`;
-    case "irrigation_lockout":
-    case "leak_sensor_unavailable":
-    case "reservoir_nutrient_drift":
-    case "curing_burp_needed":
-      return relCfg;
-    default:
-      return undefined;
-  }
+  return undefined;
 }
 
 /**

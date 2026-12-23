@@ -294,7 +294,10 @@ test("Lit Journal handles sparse payloads, default labels, empty macro timeline,
       categories: [{ id: "custom_cat", label: "Custom", icon: "mdi:star" }],
     };
 
-    card.setConfig({ entity: "sensor.fallback_tent" });
+    card.hass = {
+      ...hass,
+      states: { "sensor.fallback_tent": { state: "warming" } },
+    };
     await settle(card);
 
     // Milestone indicator renders in the collapsible calendar grid
@@ -621,15 +624,39 @@ test("Lit Journal card handles WS push subscriptions, card lifecycle/config, emp
   await settle(card);
   assert.equal(card.shadowRoot!.querySelector('button[data-photo-mode="latest"]'), null);
 
-  // setConfig while hass is already set triggers forced refresh via _wsSub.refresh()
+  // Display-only setConfig does NOT trigger redundant WS refetches; language change DOES resync
   const beforeWs = wsCalls.length;
-  card.setConfig({ growbox: "Main Tent", entity: "sensor.main_tent_controller_status" });
+  const beforeSubs = subMsgs.length;
+  card.setConfig({
+    growbox: "Main Tent",
+    entity: "sensor.main_tent_controller_status",
+    show_header: false,
+  });
   await settle(card);
-  assert.ok(wsCalls.length > beforeWs);
+  assert.equal(wsCalls.length, beforeWs);
+  assert.equal(subMsgs.length, beforeSubs);
 
-  // Push a "not found" payload -> shows empty message and default fallback
+  card.setConfig({
+    growbox: "Main Tent",
+    entity: "sensor.main_tent_controller_status",
+    show_header: false,
+    language: "de",
+  });
+  await settle(card);
+  assert.equal(subMsgs.length, beforeSubs + 1);
+  assert.equal(subMsgs.at(-1)?.language, "de");
+  card.setConfig({
+    growbox: "Main Tent",
+    entity: "sensor.main_tent_controller_status",
+    show_header: false,
+    language: "en",
+  });
+  await settle(card);
+
+  // Push a "not found" payload -> shows empty message, default fallback, and compact card size
   emitPush({ found: false, empty_message: "Custom empty growbox message" });
   await settle(card);
+  assert.equal(card.getCardSize(), 2);
   assert.ok(
     (card.shadowRoot!.querySelector(".kc-empty-state")?.textContent || "").includes(
       "Custom empty growbox message",
@@ -706,8 +733,8 @@ test("Lit Journal card handles WS push subscriptions, card lifecycle/config, emp
   };
   assert.equal(callNum, 1);
 
-  // Force a second load via setConfig so call #1 becomes stale
-  raceCard.setConfig({ entity: "sensor.main_tent_controller_status" });
+  // Force a second load via language change in setConfig so call #1 becomes stale
+  raceCard.setConfig({ entity: "sensor.main_tent_controller_status", language: "de" });
   assert.equal(callNum, 2);
 
   // Resolve stale #1 -> ignored because seq !== _fetchSeq
@@ -715,8 +742,8 @@ test("Lit Journal card handles WS push subscriptions, card lifecycle/config, emp
   await settle(raceCard);
   assert.equal(raceCard.shadowRoot!.querySelector("#jr-run-select"), null);
 
-  // Force #3 and reject stale #2 -> ignored, #3 rejects -> shows alert
-  raceCard.setConfig({ entity: "sensor.main_tent_controller_status" });
+  // Force #3 via target change and reject stale #2 -> ignored, #3 rejects -> shows alert
+  raceCard.setConfig({ entity: "sensor.other_tent_controller_status", language: "de" });
   rejectSecond(new Error("Stale error"));
   await settle(raceCard);
   assert.ok(
@@ -1255,12 +1282,12 @@ test("Lit Journal search/category filters, Photos tab filtering, latest-month ca
   const emptyPayload = makeJournalPayload({ timeline: [], snapshots: [], phases: [] });
   card.hass = {
     ...hass,
+    states: { "sensor.main_tent_controller_status": { state: "warming" } },
     async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
       if (msg.type === "kraut_control/journal") return emptyPayload as T;
       return {} as T;
     },
   };
-  card.setConfig({ growbox: "Main Tent", show_header: false });
   await settle(card);
   (root.querySelector('button[data-filter="all"]') as HTMLButtonElement).click();
   await settle(card);
@@ -1295,12 +1322,12 @@ test("Lit Journal search/category filters, Photos tab filtering, latest-month ca
   const longPayload = makeJournalPayload({ timeline: longTimeline, snapshots: [] });
   card.hass = {
     ...hass,
+    states: { "sensor.main_tent_controller_status": { state: "cooling" } },
     async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
       if (msg.type === "kraut_control/journal") return longPayload as T;
       return {} as T;
     },
   };
-  card.setConfig({ growbox: "Main Tent", show_header: false });
   await settle(card);
   (root.querySelector('button[data-filter="all"]') as HTMLButtonElement).click();
   await settle(card);
@@ -1404,4 +1431,155 @@ test("KrautControlJournalCard exposes HA getConfigForm() metadata with integrati
   } finally {
     document.documentElement.lang = origLang;
   }
+});
+
+test("Lit Journal supports WAI-ARIA tablist keyboard nav, fallback lights/mode watch key, scoped labels, and German decimal formatting", async () => {
+  let wsFetchCount = 0;
+  let lightsOn = true;
+  const makePayload = () =>
+    makeJournalPayload({
+      language: "de",
+      is_lights_on: lightsOn,
+      dark_period_light_leak_guard: true,
+      can_capture_snapshot_now: lightsOn,
+      selected_run: {
+        ...makeJournalPayload().selected_run!,
+        total_energy_kwh: 248.41,
+        average_stability_score: 92.4,
+        dry_yield_grams: 120.5,
+        yield_grams_per_kwh: 1.15,
+      },
+      snapshots: [
+        {
+          captured_at: "2026-06-15T12:00:00+00:00",
+          file_path: "snaps/d15.jpg",
+          image_url: "/api/kraut_control/snapshots/entry-1/d15.jpg",
+          run_day: 15,
+          phase: "early_flower",
+          phase_label: "Frühe Blüte",
+          phase_day: 5,
+          slot_key: "noon",
+          canopy_temp_c: 24.5,
+          canopy_rh_pct: 54,
+          leaf_vpd_kpa: 1.25,
+          starred: true,
+          exclude_from_timelapse: true,
+        },
+      ],
+      timeline: [
+        ...makeJournalPayload().timeline,
+        {
+          id: "snap-1",
+          kind: "snapshot",
+          timestamp_utc: "2026-06-15T12:00:00+00:00",
+          run_day: 15,
+          phase: "early_flower",
+          phase_label: "Frühe Blüte",
+          file_path: "snaps/d15.jpg",
+          image_url: "/api/kraut_control/snapshots/entry-1/d15.jpg",
+          starred: true,
+          exclude_from_timelapse: true,
+        },
+      ],
+    });
+
+  const makeHass = (isLightsOn: boolean, opMode = "autopilot"): HomeAssistant => ({
+    language: "de",
+    states: {
+      "sensor.main_tent_controller_status": {
+        state: "optimal",
+        attributes: { is_lights_on: isLightsOn, operating_mode: opMode },
+      },
+      "select.main_tent_growth_phase": { state: "early_flower" },
+    },
+    async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
+      if (msg.type === "kraut_control/journal") {
+        wsFetchCount += 1;
+        return makePayload() as T;
+      }
+      return {} as T;
+    },
+  });
+
+  const card = new KrautControlJournalCard();
+  card.setConfig({ growbox: "Main Tent", language: "de" });
+  document.body.appendChild(card);
+  card.hass = makeHass(true);
+  await settle(card);
+  const root = card.shadowRoot!;
+
+  // 1) German locale decimal commas in run summary
+  const factsText = root.querySelector(".jr-run-facts")?.textContent || "";
+  assert.ok(factsText.includes("248,41 kWh"));
+  assert.ok(factsText.includes("92,4 %"));
+  assert.ok(factsText.includes("120,5 g"));
+  assert.ok(factsText.includes("1,15 g/kWh"));
+
+  // 2) Fallback watch key reacts to attributes.is_lights_on sunset & operating_mode change
+  assert.equal(wsFetchCount, 1);
+  lightsOn = false;
+  card.hass = makeHass(false);
+  await settle(card);
+  assert.equal(wsFetchCount, 2);
+  const snapBtn = root.querySelector<HTMLButtonElement>('[data-capture-snapshot="true"]')!;
+  assert.equal(snapBtn.disabled, true);
+  assert.ok((snapBtn.getAttribute("aria-label") || "").includes("Blüte-Dunkelphase"));
+
+  card.hass = makeHass(false, "standby");
+  await settle(card);
+  assert.equal(wsFetchCount, 3);
+
+  // 3) WAI-ARIA tablist roving tabindex, arrow/Home/End navigation, and tabpanel linkage
+  const tabAll = root.querySelector<HTMLButtonElement>("#jr-tab-all")!;
+  const tabJournal = root.querySelector<HTMLButtonElement>("#jr-tab-journal")!;
+  const tabPhase = root.querySelector<HTMLButtonElement>("#jr-tab-phase")!;
+  assert.equal(tabAll.getAttribute("tabindex"), "0");
+  assert.equal(tabJournal.getAttribute("tabindex"), "-1");
+  assert.equal(tabAll.getAttribute("aria-controls"), "jr-tabpanel");
+  assert.equal(root.querySelector("#jr-tabpanel")?.getAttribute("role"), "tabpanel");
+
+  // Ctrl+ArrowRight is ignored; plain ArrowRight advances to journal tab & moves focus
+  tabAll.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "ArrowRight", ctrlKey: true, cancelable: true }),
+  );
+  await settle(card);
+  assert.equal(tabAll.getAttribute("aria-selected"), "true");
+
+  tabAll.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", cancelable: true }));
+  await settle(card);
+  assert.equal(tabJournal.getAttribute("aria-selected"), "true");
+  assert.equal(root.activeElement, tabJournal);
+
+  // End jumps to Phases tab; Starred filter toggle hides on Phases tab when inactive
+  tabJournal.dispatchEvent(new KeyboardEvent("keydown", { key: "End", cancelable: true }));
+  await settle(card);
+  assert.equal(tabPhase.getAttribute("aria-selected"), "true");
+  assert.equal(root.querySelector('[data-toggle-starred="true"]'), null);
+
+  tabPhase.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", cancelable: true }));
+  await settle(card);
+  assert.equal(tabAll.getAttribute("aria-selected"), "true");
+  assert.ok(root.querySelector('[data-toggle-starred="true"]'));
+
+  // 4) Sort button omits misleading aria-pressed, icons use role="img", row buttons are scoped
+  const sortBtn = root.querySelector<HTMLButtonElement>('[data-toggle-sort="true"]')!;
+  assert.equal(sortBtn.getAttribute("aria-pressed"), null);
+  assert.equal(root.querySelector(".jr-inline-star")?.getAttribute("role"), "img");
+  assert.equal(root.querySelector(".jr-inline-excluded")?.getAttribute("role"), "img");
+  const editEntryBtn = root.querySelector<HTMLButtonElement>('[data-edit-entry="abc"]')!;
+  assert.ok((editEntryBtn.getAttribute("aria-label") || "").includes("Tag 14"));
+
+  // 5) Opening Search focuses search input; clearing query returns focus to search input
+  root.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')!.click();
+  await settle(card);
+  const searchInput = root.querySelector<HTMLInputElement>('[data-journal-search="true"]')!;
+  assert.equal(root.activeElement, searchInput);
+  searchInput.value = "water";
+  searchInput.dispatchEvent(new Event("input"));
+  await settle(card);
+  root.querySelector<HTMLButtonElement>('[data-clear-search="true"]')!.click();
+  await settle(card);
+  assert.equal(root.activeElement, root.querySelector('[data-journal-search="true"]'));
+
+  card.remove();
 });

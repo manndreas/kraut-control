@@ -55,6 +55,7 @@ class LightCyclePayload(TypedDict):
     lights_off_time: NotRequired[str | None]
     lights_on_minutes: NotRequired[float]
     hours_on: NotRequired[float]
+    effective_hours_on: NotRequired[float]
     hours_off: NotRequired[float]
     next_transition_utc: NotRequired[str | None]
     next_transition_local: NotRequired[str | None]
@@ -95,6 +96,7 @@ class ActuatorOverviewDevice(TypedDict):
     """Single regulated actuator row in ``ActuatorOverviewPayload``."""
 
     actuator_id: str
+    entity_id: NotRequired[str]
     name: str
     scope: ActuatorScope
     scope_label: str
@@ -148,6 +150,7 @@ class ActuatorOverviewPayload(TypedDict):
     operating_mode: NotRequired[str]
     status_entity_id: NotRequired[str | None]
     lung_room_status_entity_id: NotRequired[str | None]
+    field_guide_path: NotRequired[str | None]
     excluded_count: NotRequired[int]
     manual_hold_count: NotRequired[int]
     server_now_utc: NotRequired[str]

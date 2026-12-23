@@ -77,6 +77,7 @@ import {
   resolveOverviewTimers,
   resolveStatusPresentation,
   shouldPollCameraPreview,
+  splitTrailingWordForWrap,
   stabilityTone,
 } from "./helpers.ts";
 import { OVERVIEW_CARD_STYLES } from "./styles.ts";
@@ -123,6 +124,7 @@ export class KrautControlOverviewCard extends LitElement {
     _camLoadedEntityId: { state: true },
     _camStale: { state: true },
     _mediaUrls: { state: true },
+    _darkSnapFailedPath: { state: true },
     _alertsExpanded: { state: true },
   };
 
@@ -135,18 +137,11 @@ export class KrautControlOverviewCard extends LitElement {
   }
 
   private _lastCamWatchKey = "";
+  private _lastCameraEntityId: string | null = null;
+  private _darkSnapRetriedPath: string | null = null;
   private readonly _tickInterval = new IntervalController(this);
-  private _visibilityAttached = false;
   private readonly _media: JournalMediaLoader;
   private readonly _widget: WidgetDataController<GrowboxOverviewPayload>;
-
-  private readonly _onVisibilityChange = (): void => {
-    if (typeof document === "undefined" || document.hidden || !this.isConnected) return;
-    this._nowMs = Date.now();
-    if (this._shouldPollCamera()) {
-      this._camTick += 1;
-    }
-  };
 
   declare private _config: OverviewCardConfig;
   declare private _nowMs: number;
@@ -156,6 +151,7 @@ export class KrautControlOverviewCard extends LitElement {
   declare private _camLoadedEntityId: string | null;
   declare private _camStale: boolean;
   declare private _mediaUrls: Record<string, string>;
+  declare private _darkSnapFailedPath: string | null;
   declare private _alertsExpanded: boolean;
 
   constructor() {
@@ -168,6 +164,7 @@ export class KrautControlOverviewCard extends LitElement {
     this._camLoadedEntityId = null;
     this._camStale = false;
     this._mediaUrls = {};
+    this._darkSnapFailedPath = null;
     this._alertsExpanded = false;
     this._media = new JournalMediaLoader({
       getHass: () => this._widget.hass,
@@ -177,6 +174,9 @@ export class KrautControlOverviewCard extends LitElement {
       getMediaUrls: () => this._mediaUrls,
       setMediaUrls: (urls) => {
         this._mediaUrls = urls;
+      },
+      onMediaFailedChange: () => {
+        this.requestUpdate();
       },
     });
     this._widget = new WidgetDataController<GrowboxOverviewPayload>(this, {
@@ -189,16 +189,32 @@ export class KrautControlOverviewCard extends LitElement {
         if ((payload.alerts?.length ?? 0) <= 1) {
           this._alertsExpanded = false;
         }
+        const nextCamEid = payload.camera_entity_id ?? null;
         const isDarkGuarded = Boolean(
           payload.is_dark_period && payload.dark_period_light_leak_guard,
         );
-        if (payload.camera_entity_id !== this._camLoadedEntityId || isDarkGuarded) {
+        const camChanged = nextCamEid !== this._lastCameraEntityId;
+        this._lastCameraEntityId = nextCamEid;
+        // Track configured camera_entity_id separately from _camLoadedEntityId so a failing
+        // initial load does not reset _camErrorUrl on every 30s push and cause 110px CLS flicker.
+        if (camChanged || isDarkGuarded) {
           this._camLoadedUrl = null;
           this._camLoadedEntityId = null;
           this._camErrorUrl = null;
           this._camStale = false;
         }
-        this._hydrateDarkSnapshot(payload);
+        if (isDarkGuarded) {
+          const snapUrl = payload.last_snapshot_url || null;
+          if (this._darkSnapFailedPath && this._darkSnapFailedPath !== snapUrl) {
+            this._darkSnapFailedPath = null;
+            this._darkSnapRetriedPath = null;
+          }
+          this._hydrateDarkSnapshot(payload);
+        } else {
+          this._darkSnapFailedPath = null;
+          this._darkSnapRetriedPath = null;
+          this._media.teardown();
+        }
         this._lastCamWatchKey = this._computeCameraWatchKey();
         this._syncTickTimer();
       },
@@ -210,25 +226,53 @@ export class KrautControlOverviewCard extends LitElement {
           this.requestUpdate();
         }
       },
+      onFallbackHass: () => {
+        // Handle camera token/state changes locally without triggering redundant backend WS fetches.
+        const camWatchKey = this._computeCameraWatchKey();
+        if (camWatchKey !== this._lastCamWatchKey) {
+          this._lastCamWatchKey = camWatchKey;
+          this.requestUpdate();
+        }
+        return false;
+      },
     });
   }
 
   setConfig(config: OverviewCardConfig): void {
     const prevGrowbox = this._config.growbox;
     const prevEntity = this._config.entity;
+    const prevLanguage = this._config.language;
+    const prevShowCamera = this._config.show_camera !== false;
     this._config = { ...(config || {}) };
     const targetChanged =
       this._config.growbox !== prevGrowbox || this._config.entity !== prevEntity;
+    const langChanged = this._config.language !== prevLanguage;
+    const nextShowCamera = this._config.show_camera !== false;
     if (targetChanged) {
       this._alertsExpanded = false;
+      this._lastCameraEntityId = null;
       this._camLoadedUrl = null;
       this._camLoadedEntityId = null;
       this._camStale = false;
+      this._camErrorUrl = null;
+      this._darkSnapRetriedPath = null;
+      this._darkSnapFailedPath = null;
       this._media.teardown();
+    } else if (prevShowCamera && !nextShowCamera) {
+      this._camErrorUrl = null;
+      this._darkSnapRetriedPath = null;
+      this._darkSnapFailedPath = null;
+      this._media.teardown();
+    } else if (!prevShowCamera && nextShowCamera) {
+      this._camErrorUrl = null;
+      this._darkSnapRetriedPath = null;
+      this._darkSnapFailedPath = null;
+      this._hydrateDarkSnapshot(this._widget.data);
     }
     this._lastCamWatchKey = "";
-    this._camErrorUrl = null;
-    this._widget.resetForConfig(targetChanged, true);
+    this._widget.resetForConfig(targetChanged, false, {
+      resync: targetChanged || langChanged,
+    });
     this._syncTickTimer();
   }
 
@@ -241,6 +285,11 @@ export class KrautControlOverviewCard extends LitElement {
   }
 
   getCardSize(): number {
+    if (!this._widget.data) {
+      return this._config.show_camera === false
+        ? 4
+        : cardMeta("kraut-control-overview-card").cardSize;
+    }
     return this._showsCamera() ? 6 : 4;
   }
 
@@ -257,7 +306,7 @@ export class KrautControlOverviewCard extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
-    this._stopTickTimer();
+    this._tickInterval.stop();
     this._media.teardown();
   }
 
@@ -295,31 +344,35 @@ export class KrautControlOverviewCard extends LitElement {
     return shouldPollCameraPreview(data?.camera_entity_id, isDarkGuarded);
   }
 
+  private _hasActiveTimers(): boolean {
+    const timers = this._widget.data?.status?.timers;
+    if (!timers || timers.length === 0) return false;
+    const nowMs = this._serverNowMs();
+    return timers.some((timer) => {
+      const endsAtMs = Date.parse(timer.ends_at_utc);
+      return Number.isFinite(endsAtMs) && endsAtMs > nowMs;
+    });
+  }
+
   private _syncTickTimer(): void {
-    const hasTimers = Boolean(this._widget.data?.status?.timers?.length);
-    const needsTick = this.isConnected && (hasTimers || this._shouldPollCamera());
+    const needsTick = this.isConnected && (this._hasActiveTimers() || this._shouldPollCamera());
     if (needsTick && !this._tickInterval.running) {
-      this._tickInterval.ensure(() => {
-        if (typeof document !== "undefined" && document.hidden) return;
+      const tick = (): void => {
+        if (!this.isConnected) return;
         this._nowMs = Date.now();
         if (this._shouldPollCamera()) {
           this._camTick += 1;
         }
-      }, _TIMER_TICK_MS);
-      if (typeof document !== "undefined" && !this._visibilityAttached) {
-        document.addEventListener("visibilitychange", this._onVisibilityChange);
-        this._visibilityAttached = true;
-      }
+        if (!this._hasActiveTimers() && !this._shouldPollCamera()) {
+          this._tickInterval.stop();
+        }
+      };
+      this._tickInterval.ensure(tick, _TIMER_TICK_MS, {
+        pauseWhenHidden: true,
+        onVisible: tick,
+      });
     } else if (!needsTick && this._tickInterval.running) {
-      this._stopTickTimer();
-    }
-  }
-
-  private _stopTickTimer(): void {
-    this._tickInterval.stop();
-    if (typeof document !== "undefined" && this._visibilityAttached) {
-      document.removeEventListener("visibilitychange", this._onVisibilityChange);
-      this._visibilityAttached = false;
+      this._tickInterval.stop();
     }
   }
 
@@ -365,6 +418,20 @@ export class KrautControlOverviewCard extends LitElement {
     for (const eid of watchIds) {
       if (eid) parts.push(`${eid}:${states[eid]?.state ?? ""}`);
     }
+    if (e?.status) {
+      const attrs = states[e.status]?.attributes;
+      if (attrs) {
+        parts.push(
+          `st:${String(attrs.status_reason ?? "")}:${String(attrs.active_priority ?? "")}:${String(attrs.climate_conflict ?? "")}:${String(attrs.excluded_actuators_count ?? "")}:${String(attrs.maintenance_pause_active ?? "")}:${String(attrs.manual_override_active ?? "")}:${String(attrs.inspection_light_active ?? "")}:${Array.isArray(attrs.limited_actuators) ? attrs.limited_actuators.length : 0}:${Array.isArray(attrs.action_hints) ? attrs.action_hints.length : 0}`,
+        );
+      }
+    }
+    if (data.light?.entity_id) {
+      const brightness = states[data.light.entity_id]?.attributes?.brightness;
+      if (brightness != null) {
+        parts.push(`ltb:${String(brightness)}`);
+      }
+    }
     if (data.alerts) {
       for (const alert of data.alerts) {
         if (alert.entity_id) {
@@ -379,10 +446,19 @@ export class KrautControlOverviewCard extends LitElement {
         }
       }
     }
-    if (this._showsCamera()) {
-      parts.push(`cam:${this._computeCameraWatchKey()}`);
-    }
     return parts.join("|");
+  }
+
+  private _resolvedFieldGuidePath(data: GrowboxOverviewPayload): string | null | undefined {
+    if ("field_guide_path" in this._config) {
+      const raw = this._config.field_guide_path;
+      return typeof raw === "string" && raw.trim() ? raw.trim() : null;
+    }
+    if ("field_guide_path" in data) {
+      const raw = data.field_guide_path;
+      return typeof raw === "string" && raw.trim() ? raw.trim() : null;
+    }
+    return undefined;
   }
 
   private _navigationPath(): string | undefined {
@@ -446,7 +522,17 @@ export class KrautControlOverviewCard extends LitElement {
     this._alertsExpanded = !this._alertsExpanded;
   }
 
-  private _alertActionTitle(alert: OverviewAlertItem, navPath: string | undefined): string {
+  private _headerActionKind(data: GrowboxOverviewPayload): "navigate" | "more-info" | "none" {
+    if (this._navigationPath()) return "navigate";
+    if (data.entities?.status) return "more-info";
+    return "none";
+  }
+
+  private _alertActionTitle(
+    alert: OverviewAlertItem,
+    navPath: string | undefined,
+    entityId: string | undefined,
+  ): string | undefined {
     if (alert.kind === "lung_room_mold_risk" && navPath) {
       return this._t("open_lung_rooms");
     }
@@ -456,10 +542,10 @@ export class KrautControlOverviewCard extends LitElement {
     if (navPath) {
       return this._t("open_growbox", { growbox: this._widget.data?.growbox || "" });
     }
-    if (alert.entity_id) {
+    if (entityId) {
       return this._t("open_details");
     }
-    return this._t("open_growbox", { growbox: this._widget.data?.growbox || "" });
+    return undefined;
   }
 
   private _renderAlertItem(
@@ -468,9 +554,15 @@ export class KrautControlOverviewCard extends LitElement {
     extraAlerts: readonly OverviewAlertItem[],
   ): TemplateResult {
     const icon = resolveOverviewAlertIcon(alert.kind);
-    const navPath = resolveOverviewAlertNavPath(alert, this._config.navigation_path);
-    const alertTitleAttr = this._alertActionTitle(alert, navPath);
-    const routesToView = Boolean(navPath || !alert.entity_id);
+    const alertNavPath = resolveOverviewAlertNavPath(alert, this._config.navigation_path);
+    const effectiveNavPath =
+      alertNavPath ?? (!alert.entity_id ? this._navigationPath() : undefined);
+    const effectiveEntityId = !effectiveNavPath
+      ? alert.entity_id || this._widget.data?.entities?.status || undefined
+      : undefined;
+    const hasAction = Boolean(effectiveNavPath || effectiveEntityId);
+    const alertTitleAttr = this._alertActionTitle(alert, effectiveNavPath, effectiveEntityId);
+    const routesToView = Boolean(effectiveNavPath);
     const extraCount = extraAlerts.length;
     const hasHiddenError = extraAlerts.some((a) => a.severity === "error");
     const hiddenTitles = extraAlerts.map((a) => a.title).join(" · ");
@@ -489,7 +581,8 @@ export class KrautControlOverviewCard extends LitElement {
         <button
           type="button"
           class="ov-alert-main"
-          title=${alertTitleAttr}
+          ?disabled=${!hasAction}
+          title=${alertTitleAttr ?? nothing}
           @click=${() => this._handleAlertClick(alert)}
         >
           <ha-icon class="kc-alert-row-icon" icon=${icon} aria-hidden="true"></ha-icon>
@@ -498,7 +591,7 @@ export class KrautControlOverviewCard extends LitElement {
             ${alert.detail ? html`<span class="kc-alert-row-detail ov-alert-detail">${alert.detail}</span>` : nothing}
           </span>
           ${
-            !isPrimary || extraCount === 0
+            hasAction && (!isPrimary || extraCount === 0)
               ? html`<ha-icon
                   class="kc-alert-row-affordance ov-alert-affordance"
                   icon=${routesToView ? "mdi:arrow-right" : "mdi:open-in-new"}
@@ -514,7 +607,7 @@ export class KrautControlOverviewCard extends LitElement {
                 class="ov-alert-more ${hasHiddenError ? "has-error" : ""} kc-tabular"
                 data-alerts-more=${String(extraCount)}
                 aria-expanded=${this._alertsExpanded ? "true" : "false"}
-                aria-controls="ov-alert-overflow"
+                aria-controls=${this._alertsExpanded ? "ov-alert-overflow" : nothing}
                 aria-label=${toggleAriaLabel}
                 title=${this._alertsExpanded ? toggleLabel : hiddenTitles || toggleLabel}
                 @click=${this._toggleAlertsExpanded}
@@ -591,6 +684,10 @@ export class KrautControlOverviewCard extends LitElement {
 
     const metricLabel = this._t(labelKey);
     const statusLabel = this._t(statusKey);
+    const kpiAriaLabel =
+      targetAria && targetAria !== statusLabel
+        ? `${metricLabel} ${valStr}, ${statusLabel}, ${targetAria}`
+        : `${metricLabel} ${valStr}, ${statusLabel}`;
 
     return html`
       <button
@@ -600,7 +697,7 @@ export class KrautControlOverviewCard extends LitElement {
         data-kpi-status=${item.status}
         ?disabled=${!item.entity_id}
         title=${item.entity_id ? `${metricLabel}: ${statusLabel} — ${this._t("open_details")}` : `${metricLabel}: ${statusLabel}`}
-        aria-label=${`${metricLabel} ${valStr}, ${statusLabel}, ${targetAria}`}
+        aria-label=${kpiAriaLabel}
         @click=${() => this._handleMoreInfo(item.entity_id)}
       >
         <span class="kc-kpi-top ov-kpi-top">
@@ -639,7 +736,7 @@ export class KrautControlOverviewCard extends LitElement {
         class="ov-meta-btn ov-meta-curing ${toneCls} kc-tabular"
         data-meta="curing"
         ?disabled=${!cur.entity_id}
-        title=${cur.entity_id ? this._t("open_details") : ""}
+        title=${cur.entity_id ? this._t("open_details") : nothing}
         @click=${() => this._handleMoreInfo(cur.entity_id)}
       >
         <ha-icon icon="mdi:bottle-tonic-outline" aria-hidden="true"></ha-icon>
@@ -676,7 +773,7 @@ export class KrautControlOverviewCard extends LitElement {
           class="ov-meta-btn ov-meta-drying ${isReady ? "is-ready" : "is-holding"} kc-tabular"
           data-meta="drying"
           ?disabled=${!dry.entity_id}
-          title=${dry.entity_id ? this._t("open_details") : ""}
+          title=${dry.entity_id ? this._t("open_details") : nothing}
           @click=${() => this._handleMoreInfo(dry.entity_id)}
         >
           <ha-icon
@@ -725,7 +822,7 @@ export class KrautControlOverviewCard extends LitElement {
           class="ov-meta-btn ov-meta-light ${stateCls} kc-tabular"
           data-meta="light"
           ?disabled=${!lt.entity_id}
-          title=${lt.entity_id ? this._t("open_details") : ""}
+          title=${lt.entity_id ? this._t("open_details") : nothing}
           @click=${() => this._handleMoreInfo(lt.entity_id)}
         >
           <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
@@ -754,7 +851,7 @@ export class KrautControlOverviewCard extends LitElement {
           class="ov-meta-btn ov-meta-stability kc-tabular"
           data-meta="stability"
           ?disabled=${!stabEid}
-          title=${stabEid ? this._t("open_details") : ""}
+          title=${stabEid ? this._t("open_details") : nothing}
           @click=${() => this._handleMoreInfo(stabEid)}
         >
           <ha-icon class="ov-stab-icon is-${stabTone}" icon=${stabIcon} aria-hidden="true"></ha-icon>
@@ -769,6 +866,16 @@ export class KrautControlOverviewCard extends LitElement {
     `;
   }
 
+  private _onDarkSnapshotError(snapshotPath: string): void {
+    if (this._darkSnapRetriedPath === snapshotPath) {
+      // Retry also failed (e.g. deleted file or broken signed URL) -> fall back to placeholder.
+      this._darkSnapFailedPath = snapshotPath;
+      return;
+    }
+    this._darkSnapRetriedPath = snapshotPath;
+    this._media.onImageError(snapshotPath);
+  }
+
   private _renderCameraPreview(data: GrowboxOverviewPayload): TemplateResult | typeof nothing {
     if (this._config.show_camera === false) return nothing;
     const camEid = data.camera_entity_id;
@@ -780,7 +887,12 @@ export class KrautControlOverviewCard extends LitElement {
     // or open live camera more-info; show only the latest stored snapshot or a calm placeholder.
     if (isDarkGuarded) {
       const snapshotPath = data.last_snapshot_url || null;
-      const snapshotUrl = snapshotPath ? this._mediaUrls[snapshotPath] : undefined;
+      const snapshotUrl =
+        snapshotPath &&
+        !this._media.hasFailed(snapshotPath) &&
+        this._darkSnapFailedPath !== snapshotPath
+          ? this._mediaUrls[snapshotPath]
+          : undefined;
       const navPath = this._navigationPath();
       const canNavigate = Boolean(navPath);
       const darkLabel = this._t("camera_dark_protected");
@@ -789,7 +901,7 @@ export class KrautControlOverviewCard extends LitElement {
         : this._t("open_details");
       const darkAriaLabel = canNavigate ? `${darkLabel} · ${openGrowboxLabel}` : darkLabel;
 
-      if (snapshotUrl) {
+      if (snapshotUrl && snapshotPath) {
         return html`
           <button
             type="button"
@@ -807,7 +919,7 @@ export class KrautControlOverviewCard extends LitElement {
               src=${snapshotUrl}
               alt=""
               loading="lazy"
-              @error=${() => this._media.onImageError(snapshotPath)}
+              @error=${() => this._onDarkSnapshotError(snapshotPath)}
             />
             <span class="ov-camera-pill" data-camera-dark="true" aria-hidden="true">
               <ha-icon icon="mdi:weather-night"></ha-icon>
@@ -989,6 +1101,14 @@ export class KrautControlOverviewCard extends LitElement {
     const phaseLabel = data.phase_label || data.phase || "";
     const statusEid = data.entities?.status;
     const mode = data.operating_mode || "standby";
+    const headerAction = this._headerActionKind(data);
+    const headerTitle =
+      headerAction === "navigate"
+        ? this._t("open_growbox", { growbox: growboxName })
+        : headerAction === "more-info"
+          ? this._t("open_details")
+          : undefined;
+    const { prefix: statusPrefix, tail: statusTail } = splitTrailingWordForWrap(data.status.label);
 
     return html`
       <ha-card
@@ -997,34 +1117,45 @@ export class KrautControlOverviewCard extends LitElement {
       >
         <div class="kc-stack ov-stack">
           <div class="ov-head-block">
-            <button
-              type="button"
-              class="ov-head-btn"
-              data-action="open-growbox"
-              title=${this._t("open_growbox", { growbox: growboxName })}
-              @click=${this._handleOpenGrowbox}
-            >
-              <span class="ov-head-main">
-                <span class="ov-head-title-wrap">
-                  <ha-icon class="ov-tent-icon" icon="mdi:greenhouse" aria-hidden="true"></ha-icon>
-                  <span class="ov-title" role="heading" aria-level="2">${growboxName}</span>
-                </span>
-                <span class="ov-context-row">
-                  <span class="ov-phase-pill" data-phase=${data.phase || ""} title=${phaseLabel}>
-                    <span class="ov-phase-dot" aria-hidden="true"></span>
-                    <span class="ov-phase-text">${phaseLabel}</span>
-                    <span class="ov-phase-day kc-tabular"
-                      >· ${this._t("day_short", { day: data.phase_day ?? 1 })}</span
-                    >
+            <h2 class="ov-head-heading">
+              <button
+                type="button"
+                class="ov-head-btn"
+                data-action="open-growbox"
+                ?disabled=${headerAction === "none"}
+                title=${headerTitle ?? nothing}
+                @click=${this._handleOpenGrowbox}
+              >
+                <span class="ov-head-main">
+                  <span class="ov-head-title-wrap">
+                    <ha-icon class="ov-tent-icon" icon="mdi:greenhouse" aria-hidden="true"></ha-icon>
+                    <span class="ov-title">${growboxName}</span>
                   </span>
-                  <span class="ov-mode-pill mode-${mode}" data-mode=${mode}>
-                    <ha-icon icon=${operatingModeIcon(mode)} aria-hidden="true"></ha-icon>
-                    <span>${data.operating_mode_label || mode}</span>
+                  <span class="ov-context-row">
+                    <span class="ov-phase-pill" data-phase=${data.phase || ""} title=${phaseLabel}>
+                      <span class="ov-phase-dot" aria-hidden="true"></span>
+                      <span class="ov-phase-text">${phaseLabel}</span>
+                      <span class="ov-phase-day kc-tabular"
+                        >· ${this._t("day_short", { day: data.phase_day ?? 1 })}</span
+                      >
+                    </span>
+                    <span class="ov-mode-pill mode-${mode}" data-mode=${mode}>
+                      <ha-icon icon=${operatingModeIcon(mode)} aria-hidden="true"></ha-icon>
+                      <span>${data.operating_mode_label || mode}</span>
+                    </span>
                   </span>
                 </span>
-              </span>
-              <ha-icon class="ov-chevron" icon="mdi:chevron-right" aria-hidden="true"></ha-icon>
-            </button>
+                ${
+                  headerAction !== "none"
+                    ? html`<ha-icon
+                        class="ov-chevron ${headerAction === "more-info" ? "is-more-info" : ""}"
+                        icon=${headerAction === "navigate" ? "mdi:chevron-right" : "mdi:open-in-new"}
+                        aria-hidden="true"
+                      ></ha-icon>`
+                    : nothing
+                }
+              </button>
+            </h2>
           </div>
 
           ${this._renderAlertStrip(alerts)}
@@ -1035,7 +1166,7 @@ export class KrautControlOverviewCard extends LitElement {
               class="ov-status-btn"
               data-action="status-details"
               ?disabled=${!statusEid}
-              title=${statusEid ? this._t("open_details") : ""}
+              title=${statusEid ? this._t("open_details") : nothing}
               @click=${() => this._handleMoreInfo(statusEid)}
             >
               <span class="ov-status-icon" aria-hidden="true">
@@ -1043,16 +1174,19 @@ export class KrautControlOverviewCard extends LitElement {
               </span>
               <span class="ov-status-text">
                 <span class="ov-status-title-line">
-                  <span class="ov-status-title">${data.status.label}</span>
-                  ${
-                    statusEid
-                      ? html`<ha-icon
-                          class="kc-drill-icon ov-drill-icon"
-                          icon="mdi:open-in-new"
-                          aria-hidden="true"
-                        ></ha-icon>`
-                      : nothing
-                  }
+                  <span class="ov-status-title"
+                    >${statusPrefix}<span class="ov-title-tail"
+                      >${statusTail}${
+                        statusEid
+                          ? html`<ha-icon
+                              class="kc-drill-icon ov-drill-icon"
+                              icon="mdi:open-in-new"
+                              aria-hidden="true"
+                            ></ha-icon>`
+                          : nothing
+                      }</span
+                    ></span
+                  >
                 </span>
                 ${subtitle ? html`<span class="ov-status-reason">${subtitle}</span>` : nothing}
               </span>
@@ -1062,6 +1196,7 @@ export class KrautControlOverviewCard extends LitElement {
                 ? html`<kc-priority-badge
                     .priority=${prio}
                     .lang=${lang}
+                    .fieldGuidePath=${this._resolvedFieldGuidePath(data)}
                   ></kc-priority-badge>`
                 : nothing
             }

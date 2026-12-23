@@ -246,10 +246,12 @@ export class WidgetDataController<T> implements ReactiveController {
       // Tear down any previous growbox's push stream immediately so late events cannot leak in.
       this._wsSub.sync(null, "", {});
     }
-    this._lastWatchKey = "";
-    this._error = null;
-    this._retryAfterMs = 0;
     const shouldResync = options?.resync ?? true;
+    if (targetChanged || shouldResync) {
+      this._lastWatchKey = "";
+      this._error = null;
+      this._retryAfterMs = 0;
+    }
     if (this._hass && shouldResync) {
       this.sync(forceRefresh);
     }

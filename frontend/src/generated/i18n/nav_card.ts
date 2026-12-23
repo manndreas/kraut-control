@@ -38,7 +38,7 @@ export const NAV_CARD_I18N = {
     "note_singular": "{count} Notiz",
     "note_plural": "{count} Notizen",
     "akf_replace_badge": "AKF fällig",
-    "akf_warning_badge": "AKF {pct} %",
+    "akf_warning_badge": "AKF {pct} %",
     "active_of_total": "{active} / {total} aktiv",
     "paused_count": "{count} pausiert",
     "paused_badge": "{count} pausiert",

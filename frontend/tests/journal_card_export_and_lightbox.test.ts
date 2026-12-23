@@ -679,7 +679,10 @@ test("Lit Journal uses display_name everywhere and shows dynamic ZIP tooltip & a
 
   // Run with only 1 photo shows disabled Play Timelapse + tooltip and truthful ZIP tooltip
   selected = archivedRun;
-  card.setConfig({ growbox: "Main Tent" });
+  card.hass = {
+    ...hass,
+    states: { "sensor.main_tent_controller_status": { state: "warming" } },
+  };
   await settle(card);
   assert.ok(root.querySelector('[data-timelapse-unavailable="true"]'));
   root.querySelector<HTMLButtonElement>('[data-toggle-export="true"]')!.click();
@@ -690,7 +693,10 @@ test("Lit Journal uses display_name everywhere and shows dynamic ZIP tooltip & a
   // Disabling camera_timelapse_gif hides Play Timelapse claim and updates ZIP tooltip
   timelapseEnabled = false;
   selected = activeRun;
-  card.setConfig({ growbox: "Main Tent" });
+  card.hass = {
+    ...hass,
+    states: { "sensor.main_tent_controller_status": { state: "cooling" } },
+  };
   await settle(card);
   assert.equal(root.querySelector('[data-open-timelapse="true"]'), null);
   assert.equal(root.querySelector('[data-timelapse-unavailable="true"]'), null);
@@ -1157,4 +1163,172 @@ test("Lit Journal resets on target change, preserves data on transient error, pa
     URL.createObjectURL = origCreateUrl;
     URL.revokeObjectURL = origRevokeUrl;
   }
+});
+
+test("Lit Journal Lightbox preserves focus on step, surfaces in-modal action errors, manages confirm focus, and guards cross-growbox mutations", async () => {
+  let failStar = true;
+  let rejectStaleMeta = null as ((err: Error) => void) | null;
+  let failMedia = true;
+
+  const basePayload = makeJournalPayload({
+    timelapse_enabled: true,
+    selected_run: {
+      ...makeJournalPayload().selected_run!,
+      snapshot_count: 2,
+      has_timelapse: false,
+      timelapse_url: null,
+      timelapse_generate_url: null,
+    },
+    runs: [
+      {
+        ...makeJournalPayload().selected_run!,
+        snapshot_count: 2,
+        has_timelapse: false,
+        timelapse_url: null,
+        timelapse_generate_url: null,
+      },
+      makeJournalPayload().runs[1],
+    ],
+    export_zip_all_url: null,
+    cameras: [
+      {
+        entity_id: "camera.top",
+        label: "Top View",
+        slug: "top",
+        is_primary: true,
+        snapshot_count: 2,
+        has_timelapse: false,
+        timelapse_url: null,
+        timelapse_generate_url: null,
+      },
+    ],
+    snapshots: [
+      {
+        captured_at: "2026-06-14T12:00:00+00:00",
+        file_path: "snapshots/s1.jpg",
+        image_url: "/api/kraut_control/snapshots/entry-1/s1.jpg",
+        run_day: 14,
+        phase: "early_veg",
+        phase_label: "Early Veg",
+        phase_day: 6,
+        slot_key: "noon",
+        canopy_temp_c: 24.0,
+        canopy_rh_pct: 60,
+        leaf_vpd_kpa: 1.0,
+        exclude_from_timelapse: true,
+      },
+      {
+        captured_at: "2026-06-15T12:00:00+00:00",
+        file_path: "snapshots/s2.jpg",
+        image_url: "/api/kraut_control/snapshots/entry-1/s2.jpg",
+        run_day: 15,
+        phase: "early_veg",
+        phase_label: "Early Veg",
+        phase_day: 7,
+        slot_key: "noon",
+        canopy_temp_c: 24.5,
+        canopy_rh_pct: 58,
+        leaf_vpd_kpa: 1.1,
+      },
+    ],
+  });
+
+  const hass: HomeAssistant = {
+    language: "en",
+    states: { "sensor.main_tent_controller_status": { state: "optimal" } },
+    async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
+      if (msg.type === "kraut_control/journal") return basePayload as T;
+      return {} as T;
+    },
+    async callService(_domain: string, service: string): Promise<void> {
+      if (service === "update_snapshot" && failStar) {
+        throw new Error("Star write failed");
+      }
+      if (service === "update_run_metadata") {
+        await new Promise<void>((_res, rej) => {
+          rejectStaleMeta = rej;
+        });
+      }
+    },
+    async fetchWithAuth(): Promise<Response> {
+      return new Response(null, { status: failMedia ? 503 : 200 });
+    },
+  };
+
+  const card = new KrautControlJournalCard();
+  card.setConfig({ growbox: "Tent A" });
+  document.body.appendChild(card);
+  card.hass = hass;
+  await settle(card);
+  const root = card.shadowRoot!;
+
+  // 1) Scope-aware ZIP availability hides ZIP button when scope="all" lacks export_zip_all_url
+  root.querySelector<HTMLButtonElement>('[data-toggle-export="true"]')!.click();
+  await settle(card);
+  assert.ok(root.querySelector('[data-journal-export="zip"]'));
+  // ZIP tooltip truthfully reports no timelapse when timelapse_generate_url === null despite 2 photos
+  const zipTip = root.querySelector<HTMLElement>('[data-zip-info-tooltip="true"]');
+  assert.ok((zipTip?.getAttribute("text") || "").includes("needs ≥ 2 photos"));
+  root.querySelector<HTMLButtonElement>('[data-export-scope="all"]')!.click();
+  await settle(card);
+  assert.equal(root.querySelector('[data-journal-export="zip"]'), null);
+  // Closing Export restores focus to export toggle
+  root.querySelector<HTMLButtonElement>('[data-export-panel="true"] .jr-panel-close')!.click();
+  await settle(card);
+  assert.equal(root.activeElement, root.querySelector('[data-toggle-export="true"]'));
+
+  // 2) Photos tab: activeSnapCount === 2 with excluded photo still shows disabled Timelapse hint
+  //    and failed thumbnails render mdi:image-broken-variant
+  root.querySelector<HTMLButtonElement>('button[data-filter="snapshot"]')!.click();
+  await settle(card);
+  assert.ok(root.querySelector('[data-timelapse-unavailable="true"]'));
+  assert.ok(root.querySelector('.jr-thumb-placeholder ha-icon[icon="mdi:image-broken-variant"]'));
+
+  // 3) Open Lightbox -> stepping Next preserves focus on Next button (does NOT steal to Close)
+  failMedia = false;
+  root.querySelector<HTMLButtonElement>('[data-snap-idx="0"]')!.click();
+  await settle(card);
+  const nextBtn = root.querySelector<HTMLButtonElement>('[data-lightbox-next="true"]')!;
+  nextBtn.focus();
+  assert.equal(root.activeElement, nextBtn);
+  nextBtn.click();
+  await settle(card);
+  assert.equal(root.activeElement, root.querySelector('[data-lightbox-next="true"]'));
+
+  // 4) Failed star inside Lightbox renders in-modal alert (topSlot), NOT hidden behind backdrop
+  root.querySelector<HTMLButtonElement>('[data-lightbox-star="true"]')!.click();
+  await settle(card);
+  const modalErr = root.querySelector('[data-lightbox-action-error="true"]');
+  assert.ok(modalErr);
+  assert.ok((modalErr!.textContent || "").includes("Star write failed"));
+  assert.equal(root.querySelector(".jr-feedback"), null);
+  root.querySelector<HTMLButtonElement>('[data-dismiss-lightbox-error="true"]')!.click();
+  await settle(card);
+  assert.equal(root.querySelector('[data-lightbox-action-error="true"]'), null);
+  assert.equal(root.activeElement, root.querySelector('[data-close-lightbox="true"]'));
+
+  // 5) Lightbox delete confirmation moves focus to Cancel and restores to Delete on Escape
+  root.querySelector<HTMLButtonElement>('[data-lightbox-delete="true"]')!.click();
+  await settle(card);
+  assert.equal(root.activeElement, root.querySelector('[data-confirm-lightbox-cancel="true"]'));
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+  await settle(card);
+  assert.equal(root.querySelector('[data-confirm-lightbox-delete="true"]'), null);
+  assert.equal(root.activeElement, root.querySelector('[data-lightbox-delete="true"]'));
+  failStar = false;
+  root.querySelector<HTMLButtonElement>('[data-close-lightbox="true"]')!.click();
+  await settle(card);
+
+  // 6) Cross-growbox _actionGen guard discards stale mutation rejection after switching growbox
+  root.querySelector<HTMLButtonElement>('[data-toggle-edit-run="true"]')!.click();
+  await settle(card);
+  root.querySelector<HTMLFormElement>('[data-edit-run-panel="true"]')!.requestSubmit();
+  await settle(card);
+  card.setConfig({ growbox: "Tent B" });
+  await settle(card);
+  rejectStaleMeta?.(new Error("Stale Tent A failure"));
+  await settle(card);
+  assert.equal(root.querySelector(".jr-feedback"), null);
+
+  card.remove();
 });

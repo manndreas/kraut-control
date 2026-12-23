@@ -20,13 +20,15 @@ export const ACTUATORS_CARD_STYLES = css`
     padding: 6px 16px 8px;
   }
 
-  ha-card.no-header .ac-wrap > .ac-scope-section:first-child .ac-list > .ac-row:first-child,
-  ha-card.no-header .ac-wrap > .ac-scope-section:first-child .ac-list > .ac-group:first-child > .ac-group-head {
+  /* On < 680px .ac-table-head is display:none but still first DOM child before .ac-scope-section. */
+  ha-card.no-header .ac-wrap > .ac-table-head:first-child + .ac-scope-section .ac-list > .ac-row:first-child,
+  ha-card.no-header .ac-wrap > .ac-table-head:first-child + .ac-scope-section .ac-list > .ac-group:first-child > .ac-group-head {
     padding-top: 4px;
   }
 
   ha-card.no-header .ac-wrap > .ac-scope-section:last-child .ac-list > .ac-row:last-child,
-  ha-card.no-header .ac-wrap > .ac-scope-section:last-child .ac-list > .ac-group:last-child > .ac-row:last-child {
+  ha-card.no-header .ac-wrap > .ac-scope-section:last-child .ac-list > .ac-group:last-child > .ac-row:last-child,
+  ha-card.no-header .ac-wrap > .ac-sensors-section:last-child .ac-sensor-list > .ac-sensor-row:last-child {
     padding-bottom: 4px;
   }
 
@@ -77,6 +79,15 @@ export const ACTUATORS_CARD_STYLES = css`
 
   .ac-status-chip.is-fault ha-icon {
     color: var(--error-color, #e53935);
+  }
+
+  .ac-status-chip.is-mode {
+    background: color-mix(in srgb, var(--info-color, #039be5) 12%, transparent);
+    border-color: color-mix(in srgb, var(--info-color, #039be5) 38%, transparent);
+  }
+
+  .ac-status-chip.is-mode ha-icon {
+    color: var(--info-color, #039be5);
   }
 
   .ac-resume-all-btn {
@@ -130,7 +141,8 @@ export const ACTUATORS_CARD_STYLES = css`
     padding: 10px 4px 4px;
   }
 
-  .ac-scope-section:first-of-type .ac-scope-heading {
+  .ac-table-head + .ac-scope-section .ac-scope-heading,
+  .ac-wrap > .ac-sensors-section:first-child .ac-scope-heading {
     padding-top: 2px;
   }
 
@@ -479,6 +491,17 @@ export const ACTUATORS_CARD_STYLES = css`
     font-weight: 500;
   }
 
+  .ac-val-target.is-advisory {
+    background: color-mix(in srgb, var(--info-color, #039be5) 10%, transparent);
+    border: 1px dashed color-mix(in srgb, var(--info-color, #039be5) 45%, transparent);
+    color: var(--primary-text-color);
+    font-weight: 500;
+  }
+
+  .ac-val-target.is-advisory .ac-target-icon {
+    color: var(--info-color, #039be5);
+  }
+
   .ac-val-target.is-fault {
     background: color-mix(in srgb, var(--warning-color, #f59e0b) 16%, transparent);
     border: 1px solid color-mix(in srgb, var(--warning-color, #f59e0b) 48%, transparent);
@@ -766,17 +789,20 @@ export const ACTUATORS_CARD_STYLES = css`
     gap: 6px 12px;
     padding: 8px 4px;
     border-top: 1px solid var(--kc-divider);
+    transition: background-color 0.15s ease;
   }
   .ac-sensor-row:first-child {
     border-top: none;
   }
-  .ac-sensor-row.is-monitor {
-    opacity: 0.85;
+  .ac-sensor-row:hover {
+    background: var(--kc-hover-bg);
+  }
+  .ac-sensor-row.is-monitor .ac-name {
+    color: var(--secondary-text-color);
   }
   .ac-sensor-ident {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
     min-width: 0;
     flex: 1 1 160px;
   }
@@ -784,7 +810,7 @@ export const ACTUATORS_CARD_STYLES = css`
     appearance: none;
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 10px;
     min-width: 0;
     max-width: 100%;
     border: none;
@@ -804,10 +830,6 @@ export const ACTUATORS_CARD_STYLES = css`
   .ac-name-btn:hover .ac-drill-icon {
     opacity: 0.95;
     color: var(--primary-color, #03a9f4);
-  }
-  .ac-name-btn:focus-visible {
-    outline: var(--kc-focus-ring);
-    outline-offset: 2px;
   }
   .ac-sensor-meta {
     display: inline-flex;
@@ -853,25 +875,53 @@ export const ACTUATORS_CARD_STYLES = css`
     min-width: 48px;
     text-align: right;
   }
+  /* WCAG 2.1 AA fault readout: primary text on tinted pill + red icon (avoids low-contrast red text). */
   .ac-sensor-val.is-fault {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    padding: 2px 7px;
+    border-radius: var(--kc-radius-pill);
+    font-size: var(--kc-font-xs);
+    color: var(--primary-text-color);
+    background: color-mix(in srgb, var(--error-color, #e53935) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--error-color, #e53935) 42%, transparent);
+    --mdc-icon-size: 13px;
+  }
+  .ac-sensor-val.is-fault ha-icon {
     color: var(--error-color, #e53935);
+    flex-shrink: 0;
   }
 
-  /* Desktop 6-column table layout via Container Query */
+  /* Desktop 6-column table layout via Container Query (min tracks + gaps + padding = 672px <= 680px). */
   @container ac-card (min-width: 680px) {
+    ha-card.no-header .ac-wrap > .ac-table-head:first-child {
+      padding-top: 2px;
+    }
+
+    ha-card.no-header .ac-wrap > .ac-table-head:first-child + .ac-scope-section .ac-list > .ac-row:first-child {
+      padding-top: 8px;
+    }
+
+    ha-card.no-header .ac-wrap > .ac-table-head:first-child + .ac-scope-section .ac-list > .ac-group:first-child > .ac-group-head {
+      padding-top: 9px;
+    }
+
     .ac-scope-heading {
       padding: 10px 8px 4px;
     }
 
+    /* Fixed PRIO (76px) and ACTION (80px) tracks keep all rows aligned with the header. */
     .ac-table-head {
       display: grid;
       grid-template-columns:
-        minmax(185px, 2.15fr)
-        minmax(150px, 1.55fr)
-        minmax(66px, 0.52fr)
-        minmax(130px, 1.35fr)
-        minmax(56px, auto)
-        minmax(80px, auto);
+        minmax(150px, 2.1fr)
+        minmax(120px, 1.55fr)
+        minmax(72px, 0.55fr)
+        minmax(108px, 1.35fr)
+        76px
+        80px;
       align-items: center;
       column-gap: 10px;
       padding: 4px 8px 8px;
@@ -898,7 +948,7 @@ export const ACTUATORS_CARD_STYLES = css`
 
     .ac-th-power {
       text-align: right;
-      padding-right: 10px;
+      padding-right: 4px;
     }
 
     .ac-th-prio {
@@ -911,17 +961,21 @@ export const ACTUATORS_CARD_STYLES = css`
 
     .ac-row {
       grid-template-columns:
-        minmax(185px, 2.15fr)
-        minmax(150px, 1.55fr)
-        minmax(66px, 0.52fr)
-        minmax(130px, 1.35fr)
-        minmax(56px, auto)
-        minmax(80px, auto);
+        minmax(150px, 2.1fr)
+        minmax(120px, 1.55fr)
+        minmax(72px, 0.55fr)
+        minmax(108px, 1.35fr)
+        76px
+        80px;
       grid-template-areas:
         "ident status power reason prio actions"
         "menu menu menu menu menu menu";
       column-gap: 10px;
       row-gap: 0;
+      padding: 8px 8px;
+    }
+
+    .ac-sensor-row {
       padding: 8px 8px;
     }
 
@@ -943,7 +997,7 @@ export const ACTUATORS_CARD_STYLES = css`
     .ac-power-cell {
       grid-area: power;
       text-align: right;
-      padding-right: 10px;
+      padding-right: 4px;
       display: block;
     }
 
@@ -979,12 +1033,12 @@ export const ACTUATORS_CARD_STYLES = css`
 
     .ac-group-head {
       grid-template-columns:
-        minmax(185px, 2.15fr)
-        minmax(150px, 1.55fr)
-        minmax(66px, 0.52fr)
-        minmax(130px, 1.35fr)
-        minmax(56px, auto)
-        minmax(80px, auto);
+        minmax(150px, 2.1fr)
+        minmax(120px, 1.55fr)
+        minmax(72px, 0.55fr)
+        minmax(108px, 1.35fr)
+        76px
+        80px;
       grid-template-areas: "ident . . reason prio .";
       column-gap: 10px;
       padding: 9px 8px 6px;
@@ -1026,8 +1080,10 @@ export const ACTUATORS_CARD_STYLES = css`
       animation: none;
     }
     .ac-row,
+    .ac-sensor-row,
     .ac-icon-wrap,
     .ac-drill-icon,
+    .ac-limit-chip.is-interactive,
     .ac-menu-btn {
       transition: none;
     }

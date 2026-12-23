@@ -384,7 +384,68 @@ async def test_irrigation_overview_widget_and_ws_handler(hass: HomeAssistant) ->
     assert leak_z["lockout_condition_active"] is True
     assert leak_z["can_reset_lockout"] is False
 
-    # Actuator unavailable & actuator excluded escalate severity to warning and disable Water now
+    # Offline leak sensor fails closed on Water now & suppresses interval forecast
+    leak_unavail_rt1 = IrrigationZoneRuntime(
+        config=rt1.config,
+        telemetry=replace(rt1.telemetry, leak_sensor_unavailable=True),
+        result=replace(rt1.result, status=IrrigationZoneStatus.LEAK_SENSOR_UNAVAILABLE),
+    )
+    leak_unavail_rt2 = IrrigationZoneRuntime(
+        config=rt2.config,
+        telemetry=replace(rt2.telemetry, leak_sensor_unavailable=True),
+        result=replace(
+            rt2.result,
+            status=IrrigationZoneStatus.IDLE,
+            state=replace(
+                rt2.result.state, last_completed_watering_at=now_utc - timedelta(hours=2)
+            ),
+        ),
+    )
+    coord.data = replace(
+        orig_data,
+        irrigation_zones={
+            **orig_data.irrigation_zones,
+            z1_sid: leak_unavail_rt1,
+            z2_sid: leak_unavail_rt2,
+        },
+    )
+    leak_unavail_res = build_irrigation_overview_response(
+        hass, growbox="Irr Widget Tent", language="en"
+    )
+    assert leak_unavail_res["zones"][0]["can_water_now"] is False
+    assert leak_unavail_res["zones"][1]["can_water_now"] is False
+    assert leak_unavail_res["zones"][1]["next_interval_at_iso"] is None
+
+    # Standby status uses localized Standby label (never raw lowercase "standby")
+    standby_rt = IrrigationZoneRuntime(
+        config=rt1.config,
+        telemetry=rt1.telemetry,
+        result=replace(rt1.result, status=IrrigationZoneStatus.STANDBY),
+    )
+    coord.data = replace(
+        orig_data,
+        irrigation_zones={**orig_data.irrigation_zones, z1_sid: standby_rt},
+    )
+    assert (
+        build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="en")["zones"][
+            0
+        ]["status_label"]
+        == "Standby"
+    )
+    assert (
+        build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="de")["zones"][
+            0
+        ]["status_label"]
+        == "Standby"
+    )
+
+    # Actuator unavailable (including secondary composite watched_entity_ids) & excluded
+    from custom_components.kraut_control.adapters import (
+        SwitchActuatorAdapter,
+        SwitchedPowerAdapter,
+    )
+    from custom_components.kraut_control.engine import ActuatorRole
+
     coord.data = orig_data
     hass.states.async_set("switch.irr_z1_pump", STATE_UNAVAILABLE)
     unavail_z = build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="en")[
@@ -394,6 +455,40 @@ async def test_irrigation_overview_widget_and_ws_handler(hass: HomeAssistant) ->
     assert unavail_z["severity"] == "warning"
     assert unavail_z["can_water_now"] is False
     hass.states.async_set("switch.irr_z1_pump", "off")
+
+    orig_adapter = coord.adapters.get("switch.irr_z1_pump")
+    coord.adapters["switch.irr_z1_pump"] = SwitchedPowerAdapter(
+        hass,
+        actuator_id="switch.irr_z1_pump",
+        role=ActuatorRole.IRRIGATION_VALVE,
+        power_switch_entity_id="switch.irr_z1_mains",
+        control_adapter=SwitchActuatorAdapter(
+            hass,
+            actuator_id="switch.irr_z1_pump",
+            role=ActuatorRole.IRRIGATION_VALVE,
+            entity_id="switch.irr_z1_pump",
+        ),
+    )
+    try:
+        hass.states.async_set("switch.irr_z1_mains", STATE_UNAVAILABLE)
+        comp_unavail = build_irrigation_overview_response(
+            hass, growbox="Irr Widget Tent", language="en"
+        )["zones"][0]
+        assert comp_unavail["actuator_unavailable"] is True
+        assert comp_unavail["severity"] == "warning"
+        assert comp_unavail["can_water_now"] is False
+
+        hass.states.async_set("switch.irr_z1_mains", "on")
+        comp_ok = build_irrigation_overview_response(
+            hass, growbox="Irr Widget Tent", language="en"
+        )["zones"][0]
+        assert comp_ok["actuator_unavailable"] is False
+        assert comp_ok["can_water_now"] is True
+    finally:
+        if orig_adapter is not None:
+            coord.adapters["switch.irr_z1_pump"] = orig_adapter
+        else:
+            coord.adapters.pop("switch.irr_z1_pump", None)
 
     coord.override_tracker.set_exclusion("switch.irr_z1_pump", None)
     excl_z = build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="en")[
@@ -507,8 +602,9 @@ async def test_irrigation_overview_widget_and_ws_handler(hass: HomeAssistant) ->
         == (now_utc + timedelta(hours=2)).isoformat()
     )
 
-    # Graceful fallback when coord.data is None
+    # Graceful fallback when coord.data is None (including DRYING standby parity)
     coord.data = None
+    orig_phase = coord.stored_state.active_phase
     coord.stored_state.irrigation_zones[z1_sid] = IrrigationZonePersistentState(
         daily_runtime_seconds=25.0
     )
@@ -519,7 +615,16 @@ async def test_irrigation_overview_widget_and_ws_handler(hass: HomeAssistant) ->
         assert no_data_res["found"] is True
         assert no_data_res["zones"][0]["daily_runtime_s"] == 25.0
         assert no_data_res["zones"][0]["vwc_unavailable"] is True
+        assert no_data_res["zones"][0]["status"] == "idle"
+
+        coord.stored_state.active_phase = GrowthPhase.DRYING
+        drying_cold = build_irrigation_overview_response(
+            hass, growbox="Irr Widget Tent", language="en"
+        )
+        assert drying_cold["zones"][0]["status"] == "standby"
+        assert drying_cold["zones"][0]["status_label"] == "Standby"
     finally:
+        coord.stored_state.active_phase = orig_phase
         coord.data = orig_data
 
     # 3) Direct one-shot WS handler returns the same payload
@@ -592,6 +697,25 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
         ]
         == "ok"
     )
+    # Rounded boundary parity: values rounding onto band edges stay "ok" instead of contradicting UI
+    assert (
+        _classify_climate_check(value=17.96, low=18.0, high=20.0, unit="°C", entity_id=None)[
+            "status"
+        ]
+        == "ok"
+    )
+    assert (
+        _classify_climate_check(value=20.04, low=18.0, high=20.0, unit="°C", entity_id=None)[
+            "status"
+        ]
+        == "ok"
+    )
+    assert (
+        _classify_climate_check(value=17.94, low=18.0, high=20.0, unit="°C", entity_id=None)[
+            "status"
+        ]
+        == "low"
+    )
     assert (
         _classify_jar_rh_status(
             humidity_pct=None,
@@ -612,7 +736,34 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
     )
     assert (
         _classify_jar_rh_status(
+            humidity_pct=57.96,
+            target_low=58.0,
+            target_high=62.0,
+            burp_needed=False,
+        )
+        == "in_band"
+    )
+    assert (
+        _classify_jar_rh_status(
+            humidity_pct=62.04,
+            target_low=58.0,
+            target_high=62.0,
+            burp_needed=False,
+        )
+        == "in_band"
+    )
+    assert (
+        _classify_jar_rh_status(
             humidity_pct=56.5,
+            target_low=58.0,
+            target_high=62.0,
+            burp_needed=False,
+        )
+        == "dry"
+    )
+    assert (
+        _classify_jar_rh_status(
+            humidity_pct=54.96,
             target_low=58.0,
             target_high=62.0,
             burp_needed=False,
@@ -725,6 +876,22 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
     assert ready_res["drying"]["equilibrium_state"] == "ready"
     assert ready_res["drying"]["equilibrium_pct"] == 100.0
 
+    # Near-ready 23.96h never rounds up to 24.0 / 100% while engine drying_equilibrium_reached=False
+    coord.data = replace(
+        orig_data,
+        result=replace(
+            orig_data.result,
+            drying_equilibrium_reached=False,
+            counters=replace(orig_data.result.counters, drying_equilibrium_hours=23.96),
+        ),
+    )
+    near_ready_res = build_curing_overview_response(
+        hass, growbox="Dry Cure Widget Tent", language="en"
+    )
+    assert near_ready_res["drying"]["equilibrium_ready"] is False
+    assert near_ready_res["drying"]["equilibrium_hours"] == 23.9
+    assert near_ready_res["drying"]["equilibrium_pct"] == 99.8
+
     # Reset due to engine-canonical active moisture intervention
     coord.data = replace(
         orig_data,
@@ -829,9 +996,20 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
     # Cold start (coord.data is None) falls back cleanly to live HA states + stored counters
     coord.data = None
     coord.stored_state.counters = replace(
-        coord.stored_state.counters, drying_equilibrium_hours=12.0
+        coord.stored_state.counters, drying_equilibrium_hours=23.96
     )
     try:
+        cold_near = build_curing_overview_response(
+            hass, growbox="Dry Cure Widget Tent", language="en"
+        )
+        assert cold_near["found"] is True
+        assert cold_near["drying"]["equilibrium_ready"] is False
+        assert cold_near["drying"]["equilibrium_hours"] == 23.9
+        assert cold_near["drying"]["equilibrium_pct"] == 99.8
+
+        coord.stored_state.counters = replace(
+            coord.stored_state.counters, drying_equilibrium_hours=12.0
+        )
         cold_res = build_curing_overview_response(
             hass, growbox="Dry Cure Widget Tent", language="en"
         )

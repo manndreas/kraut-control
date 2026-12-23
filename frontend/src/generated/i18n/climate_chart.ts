@@ -38,6 +38,7 @@ export const CLIMATE_CHART_I18N = {
     "status_above": "Above target",
     "status_below": "Below target",
     "status_above_ceiling": "Above mold / carbon ceiling",
+    "status_above_mold_ceiling": "Above mold ceiling",
     "status_unavailable": "Sensor unavailable",
     "unavailable_short": "Unavailable",
     "retry": "Retry",
@@ -59,8 +60,9 @@ export const CLIMATE_CHART_I18N = {
     "empty_growbox": "No growbox found.",
     "aria_metrics": "Climate metrics",
     "aria_range": "Time range",
-    "aria_bullet": "{metric} scale: {value} ({status}), target {target}",
-    "aria_chart": "{metric} ({range}): current {value} ({status}). {target}. Recorded span {min} to {max}."
+    "aria_bullet": "{metric} scale: {value}, target {target}",
+    "aria_chart": "{metric} ({range}): current {value}. {target}. Recorded span {min} to {max}.",
+    "aria_chart_no_target": "{metric} ({range}): current {value}. Recorded span {min} to {max}."
   },
   "de": {
     "heading": "Klimaverlauf",
@@ -95,6 +97,7 @@ export const CLIMATE_CHART_I18N = {
     "status_above": "Über Ziel",
     "status_below": "Unter Ziel",
     "status_above_ceiling": "Über Schimmel- / AKF-Grenze",
+    "status_above_mold_ceiling": "Über Schimmel-Grenze",
     "status_unavailable": "Sensor nicht verfügbar",
     "unavailable_short": "Nicht verf.",
     "retry": "Erneut versuchen",
@@ -116,8 +119,9 @@ export const CLIMATE_CHART_I18N = {
     "empty_growbox": "Keine Growbox gefunden.",
     "aria_metrics": "Klimamesswerte",
     "aria_range": "Zeitraum",
-    "aria_bullet": "{metric}-Skala: {value} ({status}), Ziel {target}",
-    "aria_chart": "{metric} ({range}): aktuell {value} ({status}). {target}. Verlauf {min} bis {max}."
+    "aria_bullet": "{metric}-Skala: {value}, Ziel {target}",
+    "aria_chart": "{metric} ({range}): aktuell {value}. {target}. Verlauf {min} bis {max}.",
+    "aria_chart_no_target": "{metric} ({range}): aktuell {value}. Verlauf {min} bis {max}."
   }
 } as const;
 export type ClimateChartI18nKey = keyof typeof CLIMATE_CHART_I18N.en;

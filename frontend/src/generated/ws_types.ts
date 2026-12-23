@@ -304,6 +304,19 @@ export interface PhaseTipSubstrateNote {
   tip: string;
 }
 
+export interface StatusAlertConfigPayload {
+  entity: string;
+  kind?: OverviewAlertKind;
+  severity?: OverviewAlertSeverity;
+  name?: string;
+  context?: string;
+  icon?: string;
+  detail_attribute?: string;
+  navigation_path?: string;
+  active_state?: string;
+  above?: number;
+}
+
 export interface PhaseTipPayload {
   found: boolean;
   language: string;
@@ -312,6 +325,10 @@ export interface PhaseTipPayload {
   phase?: string;
   phase_entity_id?: string | null;
   status_entity_id?: string | null;
+  resume_entity_id?: string | null;
+  maintenance_pause_ends_entity_id?: string | null;
+  manual_hold_ends_entity_id?: string | null;
+  status_alerts?: StatusAlertConfigPayload[];
   heading: string;
   phase_title?: string;
   custom_recipe_name?: string | null;
@@ -324,7 +341,7 @@ export interface PhaseTipPayload {
   substrate_tips?: PhaseTipSubstrateNote[];
   chapter_label?: string;
   chapter_url?: string;
-  field_guide_path?: string;
+  field_guide_path?: string | null;
   markdown?: string;
   empty_message?: string;
 }
@@ -365,6 +382,7 @@ export interface LightCyclePayload {
   lights_off_time?: string | null;
   lights_on_minutes?: number;
   hours_on?: number;
+  effective_hours_on?: number;
   hours_off?: number;
   next_transition_utc?: string | null;
   next_transition_local?: string | null;
@@ -401,6 +419,7 @@ export interface ActuatorLimitInfo {
 
 export interface ActuatorOverviewDevice {
   actuator_id: string;
+  entity_id?: string;
   name: string;
   scope: ActuatorScope;
   scope_label: string;
@@ -450,6 +469,7 @@ export interface ActuatorOverviewPayload {
   operating_mode?: string;
   status_entity_id?: string | null;
   lung_room_status_entity_id?: string | null;
+  field_guide_path?: string | null;
   excluded_count?: number;
   manual_hold_count?: number;
   server_now_utc?: string;
@@ -616,6 +636,8 @@ export interface NavSummaryPayload {
   language: string;
   entry_id?: string;
   growbox?: string;
+  journal_path?: string | null;
+  devices_path?: string | null;
   status_entity_id?: string | null;
   run_day_entity_id?: string | null;
   phase_entity_id?: string | null;
@@ -1097,6 +1119,7 @@ export interface GrowboxOverviewPayload {
   entry_id?: string;
   growbox?: string;
   navigation_path?: string | null;
+  field_guide_path?: string | null;
   phase?: string;
   phase_label?: string;
   phase_day?: number;

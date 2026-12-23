@@ -19,6 +19,7 @@ import {
   type StatusPresentation,
   type StatusTimerKind,
   type StatusTone,
+  splitTrailingWordForWrap,
 } from "../../shared/status.ts";
 import type { HassEntityState } from "../../types.ts";
 
@@ -37,6 +38,7 @@ export {
   type StatusPresentation,
   type StatusTimerKind,
   type StatusTone,
+  splitTrailingWordForWrap,
 };
 
 export type StatusAlertSeverity = "error" | "warning" | "info";
@@ -307,4 +309,21 @@ export function collectActiveTimers(
   }
 
   return timers;
+}
+
+/** Return truthful hover tooltip describing what clicking `alert` will do. */
+export function resolveAlertTooltip(
+  alert: ResolvedStatusAlert,
+  labels: StatusLocaleStrings,
+): string {
+  if (!alert.navigationPath) {
+    return labels.open_details;
+  }
+  if (alert.kind === "lung_room_mold_risk") {
+    return labels.open_lung_rooms;
+  }
+  if (alert.kind === "carbon_filter_replace") {
+    return labels.open_journal;
+  }
+  return labels.open_view;
 }

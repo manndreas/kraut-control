@@ -369,3 +369,38 @@ async def test_camera_overview_multi_cam_dark_guard_and_ws_subscription(
         await hass.async_block_till_done(wait_background_tasks=True)
     assert len(sub_conn.messages) >= 2
     sub_conn.subscriptions[21]()
+
+
+async def test_camera_overview_dark_guard_uses_live_targets_after_phase_switch(
+    hass: HomeAssistant,
+) -> None:
+    """Switching veg -> flowering updates dark_period_light_leak_guard before the next tick."""
+    hass.states.async_set("sensor.lg_temp", "23.0")
+    hass.states.async_set("sensor.lg_rh", "56.0")
+    hass.states.async_set("light.lg_lamp", "off")
+    hass.states.async_set("camera.lg_top", "idle")
+
+    entry = make_growbox_entry(
+        name="Guard Parity Tent",
+        temp_sensors=("sensor.lg_temp",),
+        humidity_sensors=("sensor.lg_rh",),
+        grow_light="light.lg_lamp",
+        initial_phase=GrowthPhase.EARLY_VEG.value,
+        operating_mode=OperatingMode.AUTOPILOT.value,
+        options={CONF_TENT_CAMERAS: [{"entity_id": "camera.lg_top", "label": "Top"}]},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    # Switch stored phase directly without waiting for a coordinator tick so coord.data.snapshot
+    # still holds veg targets while build_effective_targets() reflects early_flower.
+    coord.stored_state.active_phase = GrowthPhase.EARLY_FLOWER
+    with patch.object(coord, "is_currently_lights_on", return_value=False):
+        payload = build_camera_overview_response(hass, growbox="Guard Parity Tent")
+
+    assert payload["found"] is True
+    assert payload["capture_block_reason"] == "dark_period_flowering"
+    assert payload["dark_period_light_leak_guard"] is True
+    assert payload["can_capture_snapshot_now"] is False

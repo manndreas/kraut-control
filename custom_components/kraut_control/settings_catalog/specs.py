@@ -607,6 +607,7 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
             min_value=-5.0,
             max_value=2.0,
             step=0.1,
+            sync_sidebar=True,
         ),
     ),
     SettingDefinition(
@@ -627,6 +628,7 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
             min_value=-3.0,
             max_value=2.0,
             step=0.1,
+            sync_sidebar=True,
         ),
     ),
     SettingDefinition(

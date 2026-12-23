@@ -6,6 +6,7 @@
 import { html, nothing, type TemplateResult } from "lit";
 
 import type { SettingsGrowboxPayload } from "../../types.ts";
+import { formatImportValidationCode } from "./helpers.ts";
 import type { SettingsPortabilityController, SettingsTranslate } from "./portability_controller.ts";
 
 export function renderPortabilityDrawer(
@@ -18,9 +19,13 @@ export function renderPortabilityDrawer(
   const preview = portability.importPreview;
   const invalidEntries = preview ? Object.entries(preview.invalid_keys) : [];
   const changeCount = preview ? preview.changes.length : 0;
+  const drawerId = `sh-drawer-${box.entry_id}`;
+  const textareaId = `sh-import-json-${box.entry_id}`;
+  const errorId = `sh-import-error-${box.entry_id}`;
+  const confirmTitleId = `sh-import-confirm-title-${box.entry_id}`;
 
   return html`
-    <div class="sh-drawer" data-portability-drawer=${box.entry_id}>
+    <div id=${drawerId} class="sh-drawer" data-portability-drawer=${box.entry_id}>
       <div class="sh-drawer-block">
         <div class="sh-drawer-title">
           <ha-icon icon="mdi:export" aria-hidden="true"></ha-icon>
@@ -70,10 +75,15 @@ export function renderPortabilityDrawer(
           <span>${t("import_heading")}</span>
         </div>
         <div class="sh-drawer-hint">${t("import_hint")}</div>
+        <label class="kc-field-label sh-sr-only" for=${textareaId}>
+          ${t("import_textarea_label")}
+        </label>
         <textarea
+          id=${textareaId}
           class="kc-input sh-import-textarea"
-          aria-label=${t("import_heading")}
           placeholder=${t("import_placeholder")}
+          aria-invalid=${portability.importParseError ? "true" : nothing}
+          aria-describedby=${portability.importParseError ? errorId : nothing}
           data-import-textarea
           .value=${portability.importText}
           @input=${(ev: Event) => {
@@ -125,9 +135,15 @@ export function renderPortabilityDrawer(
         ${
           portability.importConfirmPending && preview?.ok && changeCount > 0
             ? html`
-                <div class="kc-confirm-bar is-warn" role="status" data-import-confirm-bar>
+                <div
+                  class="kc-confirm-bar is-warn"
+                  role="alertdialog"
+                  aria-modal="false"
+                  aria-labelledby=${confirmTitleId}
+                  data-import-confirm-bar
+                >
                   <div class="sh-confirm-text">
-                    <span class="sh-confirm-title">
+                    <span id=${confirmTitleId} class="sh-confirm-title">
                       ${
                         changeCount === 1
                           ? t("import_confirm_risky_one_title")
@@ -149,6 +165,7 @@ export function renderPortabilityDrawer(
                     <button
                       type="button"
                       class="kc-btn-tonal"
+                      aria-busy=${portability.importBusy ? "true" : nothing}
                       data-import-confirm-apply
                       ?disabled=${portability.importBusy}
                       @click=${() => void portability.runImport(box.entry_id, false)}
@@ -160,7 +177,7 @@ export function renderPortabilityDrawer(
                       class="kc-btn-secondary"
                       data-import-confirm-cancel
                       ?disabled=${portability.importBusy}
-                      @click=${() => portability.cancelImportConfirm()}
+                      @click=${() => portability.cancelImportConfirm(true)}
                     >
                       ${t("confirm_cancel")}
                     </button>
@@ -173,7 +190,7 @@ export function renderPortabilityDrawer(
         ${
           portability.importParseError
             ? html`
-                <div class="kc-alert is-error" role="alert" data-import-error>
+                <div id=${errorId} class="kc-alert is-error" role="alert" data-import-error>
                   <span>${portability.importParseError}</span>
                 </div>
               `
@@ -191,7 +208,9 @@ export function renderPortabilityDrawer(
                             <div>${t("import_invalid_note")}</div>
                             <ul class="sh-invalid-list">
                               ${invalidEntries.map(
-                                ([k, code]) => html`<li><code>${k}</code>: ${code}</li>`,
+                                ([k, code]) => html`
+                                  <li><code>${k}</code>: ${formatImportValidationCode(code, t)}</li>
+                                `,
                               )}
                             </ul>
                           </div>

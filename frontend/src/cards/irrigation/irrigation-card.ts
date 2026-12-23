@@ -27,7 +27,7 @@ import {
   type IrrigationCardI18nKey,
 } from "../../generated/i18n/irrigation_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
-import { formatPercent } from "../../shared/format.ts";
+import { formatCompactDecimal, formatPercent } from "../../shared/format.ts";
 import {
   KC_ALERT_STYLES,
   KC_BULLET_GAUGE_STYLES,
@@ -139,6 +139,7 @@ export class KrautControlIrrigationCard extends LitElement {
     return cardConfigForm("kraut-control-irrigation-card");
   }
 
+  private _configGen = 0;
   private _lastBoundaryRefreshKey = "";
   private _lastBoundaryRefreshAtMs = 0;
   private readonly _tickTimer = new IntervalController(this);
@@ -180,17 +181,25 @@ export class KrautControlIrrigationCard extends LitElement {
   setConfig(config: IrrigationCardConfig): void {
     const prevGrowbox = this._config.growbox;
     const prevEntity = this._config.entity;
+    const prevLang = this._lang();
     this._config = { ...(config || {}) };
     const targetChanged =
       this._config.growbox !== prevGrowbox || this._config.entity !== prevEntity;
+    const langChanged = this._lang() !== prevLang;
     if (targetChanged) {
+      this._configGen += 1;
       this._lastBoundaryRefreshKey = "";
       this._lastBoundaryRefreshAtMs = 0;
       this._busyActions = {};
+      this._actionError = null;
+      this._confirm.close(false);
+      this._stopCountdownTimer();
+    } else if (langChanged) {
+      this._actionError = null;
     }
-    this._actionError = null;
-    this._confirm.close(false);
-    this._widget.resetForConfig(targetChanged, true);
+    const needsResync =
+      targetChanged || langChanged || !this._widget.data || Boolean(this._widget.error);
+    this._widget.resetForConfig(targetChanged, false, { resync: needsResync });
   }
 
   set hass(hass: HomeAssistant | undefined) {
@@ -210,13 +219,29 @@ export class KrautControlIrrigationCard extends LitElement {
     return { ...cardMeta("kraut-control-irrigation-card").gridOptions };
   }
 
+  private readonly _onVisibilityChange = (): void => {
+    if (typeof document !== "undefined" && !document.hidden && this.isConnected) {
+      this._nowMs = Date.now();
+      this._maybeBoundaryRefresh();
+      this._syncCountdownTimer();
+    }
+  };
+
   override connectedCallback(): void {
     super.connectedCallback();
+    this._nowMs = Date.now();
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", this._onVisibilityChange);
+    }
+    this._maybeBoundaryRefresh();
     this._syncCountdownTimer();
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this._onVisibilityChange);
+    }
     this._stopCountdownTimer();
   }
 
@@ -361,11 +386,13 @@ export class KrautControlIrrigationCard extends LitElement {
     const entityId = action === "water_now" ? zone.entities.water_now : zone.entities.reset_lockout;
     if (!entityId) return;
 
+    const configGen = this._configGen;
     this._busyActions = { ...this._busyActions, [zone.zone_id]: action };
     this._actionError = null;
     let succeeded = false;
     try {
       await callHaService(hass, "button", "press", { entity_id: entityId });
+      if (configGen !== this._configGen) return;
       succeeded = true;
       if (this._confirm.is({ zoneId: zone.zone_id, action })) {
         this._confirm.close(true);
@@ -379,19 +406,20 @@ export class KrautControlIrrigationCard extends LitElement {
         );
       }
     } catch (err) {
+      if (configGen !== this._configGen) return;
       const prefix = this._t(action === "water_now" ? "water_now_error" : "reset_lockout_error");
       this._actionError = {
         zoneId: zone.zone_id,
         message: `${prefix} ${extractHaErrorMessage(err)}`,
       };
     } finally {
-      if (this._busyActions[zone.zone_id] === action) {
+      if (configGen === this._configGen && this._busyActions[zone.zone_id] === action) {
         const nextBusy = { ...this._busyActions };
         delete nextBusy[zone.zone_id];
         this._busyActions = nextBusy;
       }
     }
-    if (succeeded && !this._widget.isSubscribed) {
+    if (configGen === this._configGen && succeeded && !this._widget.isSubscribed) {
       await this._widget.refresh();
     }
   }
@@ -421,8 +449,8 @@ export class KrautControlIrrigationCard extends LitElement {
 
     const liveText =
       zone.vwc_unavailable || zone.vwc_pct === null ? "—" : formatPercent(zone.vwc_pct, 1, lang);
-    const lowStr = formatDecimal(gauge.targetLow, 0, lang);
-    const highStr = formatDecimal(gauge.targetHigh, 0, lang);
+    const lowStr = formatCompactDecimal(gauge.targetLow, 1, lang);
+    const highStr = formatCompactDecimal(gauge.targetHigh, 1, lang);
     const isCustomBand = Boolean(zone.custom_vwc_override);
     const targetText = this._t(isCustomBand ? "vwc_target_custom" : "vwc_target", {
       low: lowStr,
@@ -461,8 +489,12 @@ export class KrautControlIrrigationCard extends LitElement {
       high: highStr,
     });
     const isUnavail = pillKey === "unavailable";
+    const vwcBtnVisible = `${this._t("vwc_label")} ${liveText}`;
+    const vwcBtnAria = soilEid
+      ? `${vwcBtnVisible} (${zone.name}) — ${this._t("open_details")}`
+      : `${vwcBtnVisible} (${zone.name})`;
     const trackContent = html`
-      <div class="kc-gauge-track irr-gauge-track">
+      <span class="kc-gauge-track irr-gauge-track">
         ${
           gauge.lowPct > 0
             ? html`<span class="irr-gauge-zone is-dry" style="left:0%;width:${gauge.lowPct.toFixed(2)}%"></span>`
@@ -477,7 +509,7 @@ export class KrautControlIrrigationCard extends LitElement {
             ? html`<span class="irr-gauge-zone is-wet" style="left:${gauge.highPct.toFixed(2)}%;width:${(100 - gauge.highPct).toFixed(2)}%"></span>`
             : nothing
         }
-      </div>
+      </span>
       ${
         gauge.needlePct !== null
           ? html`<span class="kc-gauge-needle irr-gauge-needle is-${pillKey}" style="left:clamp(6px, ${gauge.needlePct.toFixed(2)}%, calc(100% - 6px))"></span>`
@@ -493,7 +525,8 @@ export class KrautControlIrrigationCard extends LitElement {
               type="button"
               class="irr-vwc-btn"
               ?disabled=${!soilEid}
-              title=${soilEid ? this._t("open_details") : ""}
+              title=${soilEid ? this._t("open_details") : nothing}
+              aria-label=${vwcBtnAria}
               @click=${() => soilEid && dispatchMoreInfo(this, soilEid)}
             >
               <span class="irr-vwc-lbl">${this._t("vwc_label")}</span>
@@ -548,6 +581,7 @@ export class KrautControlIrrigationCard extends LitElement {
   private _renderChip(
     kind: "ec" | "ph" | "water_temp",
     reading: IrrigationMetricReading | null | undefined,
+    zoneName: string,
   ): TemplateResult | typeof nothing {
     if (!reading) return nothing;
     const lang = this._lang();
@@ -590,7 +624,7 @@ export class KrautControlIrrigationCard extends LitElement {
         data-chip=${kind}
         ?disabled=${!chipEid}
         title="${rangeHint}${driftLabel}"
-        aria-label="${meta.label} ${valStr} (${rangeHint}${driftLabel})"
+        aria-label="${meta.label} ${valStr} (${zoneName}, ${rangeHint}${driftLabel})"
         @click=${() => chipEid && dispatchMoreInfo(this, chipEid)}
       >
         <ha-icon icon=${isDrift ? "mdi:alert-outline" : meta.icon} aria-hidden="true"></ha-icon>
@@ -611,7 +645,35 @@ export class KrautControlIrrigationCard extends LitElement {
     `;
   }
 
-  private _renderActionErrorAlert(message: string, extraClass = ""): TemplateResult {
+  private _dismissActionError(focusZoneId?: string): void {
+    this._actionError = null;
+    if (!focusZoneId) return;
+    const escaped = escapeAttrValue(focusZoneId);
+    void this.updateComplete.then(() => {
+      if (!this.isConnected) return;
+      const root = this.shadowRoot;
+      if (!root) return;
+      const candidates = [
+        `[data-zone-id="${escaped}"] [data-confirm-cancel]`,
+        `[data-water-now="${escaped}"]`,
+        `[data-reset-lockout="${escaped}"]`,
+        `[data-zone-ident="${escaped}"]`,
+      ];
+      for (const sel of candidates) {
+        const btn = root.querySelector<HTMLButtonElement>(sel);
+        if (btn && !btn.disabled) {
+          btn.focus();
+          return;
+        }
+      }
+    });
+  }
+
+  private _renderActionErrorAlert(
+    message: string,
+    extraClass = "",
+    focusZoneId?: string,
+  ): TemplateResult {
     return html`
       <div class="kc-alert is-error ${extraClass}" role="alert" data-action-error>
         <span>${message}</span>
@@ -619,9 +681,7 @@ export class KrautControlIrrigationCard extends LitElement {
           type="button"
           class="kc-alert-dismiss"
           aria-label=${this._t("dismiss_btn")}
-          @click=${() => {
-            this._actionError = null;
-          }}
+          @click=${() => this._dismissActionError(focusZoneId)}
         >
           <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
         </button>
@@ -635,11 +695,11 @@ export class KrautControlIrrigationCard extends LitElement {
     const isAdvisor = data.operating_mode === "advisor";
     if (!hasLeakOffline && !isAdvisor) return nothing;
     return html`
-      <div class="irr-card-alerts" role="status" aria-live="polite">
+      <div class="irr-card-alerts">
         ${
           hasLeakOffline
             ? html`
-              <div class="kc-alert is-warn irr-banner" data-leak-offline="true">
+              <div class="kc-alert is-warn irr-banner" role="alert" data-leak-offline="true">
                 <span class="kc-alert-body irr-banner-body">
                   <ha-icon icon="mdi:water-alert-outline" aria-hidden="true"></ha-icon>
                   <span>${this._t("leak_unavailable_banner")}</span>
@@ -651,7 +711,7 @@ export class KrautControlIrrigationCard extends LitElement {
         ${
           isAdvisor
             ? html`
-              <div class="irr-advisor-note" data-advisor-banner="true">
+              <div class="irr-advisor-note" role="status" data-advisor-banner="true">
                 <ha-icon icon="mdi:eye-outline" aria-hidden="true"></ha-icon>
                 <span>${this._t("advisor_banner")}</span>
               </div>
@@ -695,7 +755,11 @@ export class KrautControlIrrigationCard extends LitElement {
     const usedStr = formatSecondsShort(zone.daily_runtime_s, lang);
     const maxStr = formatSecondsShort(zone.daily_max_s, lang);
     const budgetPct = Math.max(0, Math.min(100, zone.daily_budget_pct));
-    const budgetTone = dailyBudgetTone(zone.daily_budget_pct);
+    const budgetTone = dailyBudgetTone(zone.daily_budget_pct, zone.daily_max_s);
+    const budgetVisible = `${this._t("daily_budget_label")}: ${usedStr} / ${maxStr}`;
+    const budgetAria = dailyEid
+      ? `${budgetVisible} (${zone.name}) — ${this._t("open_details")}`
+      : `${budgetVisible} (${zone.name})`;
     const budgetTip = this._t("daily_budget_tooltip", {
       used: Math.round(zone.daily_runtime_s),
       max: Math.round(zone.daily_max_s),
@@ -765,6 +829,7 @@ export class KrautControlIrrigationCard extends LitElement {
       !zone.can_water_now &&
         !zone.is_pulsing &&
         !zone.is_locked &&
+        !zone.leak_sensor_unavailable &&
         !hasActuatorBanner &&
         operatingMode !== "advisor" &&
         disabledReason,
@@ -772,7 +837,7 @@ export class KrautControlIrrigationCard extends LitElement {
 
     const metaStatusLabel = zone.is_locked
       ? this._t("status_locked_short")
-      : zone.status === "leak_sensor_unavailable" || zone.status === "sensor_unavailable"
+      : zone.status === "leak_sensor_unavailable"
         ? this._t("status_paused_short")
         : zone.status_label;
     const lockoutReasonText = formatLockoutReason(zone.lockout_reason || zone.status_label, lang);
@@ -961,7 +1026,7 @@ export class KrautControlIrrigationCard extends LitElement {
             : nothing
         }
 
-        ${zoneActionError ? this._renderActionErrorAlert(zoneActionError, "irr-zone-error") : nothing}
+        ${zoneActionError ? this._renderActionErrorAlert(zoneActionError, "irr-zone-error", zone.zone_id) : nothing}
 
         ${
           hasActuatorBanner
@@ -1047,6 +1112,7 @@ export class KrautControlIrrigationCard extends LitElement {
             class="irr-budget-btn"
             ?disabled=${!dailyEid}
             title=${budgetTip}
+            aria-label=${budgetAria}
             @click=${() => dailyEid && dispatchMoreInfo(this, dailyEid)}
           >
             <span class="irr-budget-text kc-tabular">
@@ -1070,9 +1136,9 @@ export class KrautControlIrrigationCard extends LitElement {
           zone.ec || zone.ph || zone.water_temp
             ? html`
               <div class="irr-chips">
-                ${this._renderChip("ec", zone.ec)}
-                ${this._renderChip("ph", zone.ph)}
-                ${this._renderChip("water_temp", zone.water_temp)}
+                ${this._renderChip("ec", zone.ec, zone.name)}
+                ${this._renderChip("ph", zone.ph, zone.name)}
+                ${this._renderChip("water_temp", zone.water_temp, zone.name)}
               </div>
             `
             : nothing

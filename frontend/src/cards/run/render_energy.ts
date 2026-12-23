@@ -10,7 +10,7 @@ import type { RunEnergyPayload, RunOverviewPayload } from "../../types.ts";
 import {
   formatCurrency,
   formatEnergyKwh,
-  formatPercent,
+  formatRolePercent,
   formatTariff,
   formatWatts,
   roleEnergyColor,
@@ -59,7 +59,7 @@ function renderEnergyTile(opts: EnergyTileOptions): TemplateResult {
       <div
         class="kc-kpi-tile run-kpi-tile is-static"
         data-kpi=${opts.kpiKey}
-        title=${opts.title || ""}
+        title=${opts.title || nothing}
       >
         ${content}
       </div>
@@ -285,47 +285,49 @@ export function renderEnergyBlock(ctx: RenderEnergyBlockContext): TemplateResult
           onOpenMoreInfo,
         })}
       </div>
-      ${
-        energy.role_breakdown && energy.role_breakdown.length > 0
-          ? html`
-              <div class="run-role-block" data-energy-roles="true">
-                <span class="run-role-heading">${t("role_breakdown_heading")}</span>
-                <div
-                  class="run-role-bar"
-                  role="img"
-                  aria-label="${t("role_breakdown_heading")}: ${energy.role_breakdown
-                    .map((item) => `${item.label} ${formatPercent(item.pct, 0, lang)}`)
-                    .join(", ")}"
-                >
-                  ${energy.role_breakdown.map(
-                    (item) => html`
-                      <span
-                        class="run-role-seg"
-                        style="width: ${Math.max(1, item.pct).toFixed(1)}%; background: ${roleEnergyColor(item.role)}"
-                        title="${item.label}: ${formatPercent(item.pct, 0, lang)} (${formatEnergyKwh(item.kwh, lang)})"
-                      ></span>
-                    `,
-                  )}
-                </div>
-                <div class="run-role-legend">
-                  ${energy.role_breakdown.map(
-                    (item) => html`
-                      <span class="run-role-item kc-tabular" data-energy-role=${item.role}>
-                        <span
-                          class="run-role-dot"
-                          style="background: ${roleEnergyColor(item.role)}"
-                          aria-hidden="true"
-                        ></span>
-                        <span class="run-role-name">${item.label}</span>
-                        <span class="run-role-pct">${formatPercent(item.pct, 0, lang)}</span>
-                      </span>
-                    `,
-                  )}
-                </div>
-              </div>
-            `
-          : nothing
-      }
+      ${(() => {
+        const roles = (energy.role_breakdown ?? []).filter(
+          (item) => Number.isFinite(item.pct) && item.pct > 0,
+        );
+        if (roles.length === 0) return nothing;
+        return html`
+          <div class="run-role-block" data-energy-roles="true">
+            <span class="run-role-heading">${t("role_breakdown_heading")}</span>
+            <div
+              class="run-role-bar"
+              role="img"
+              aria-label="${t("role_breakdown_heading")}: ${roles
+                .map((item) => `${item.label} ${formatRolePercent(item.pct, lang)}`)
+                .join(", ")}"
+            >
+              ${roles.map(
+                (item) => html`
+                  <span
+                    class="run-role-seg"
+                    style="width: ${Math.max(1, item.pct).toFixed(1)}%; --role-color: ${roleEnergyColor(item.role)}"
+                    title="${item.label}: ${formatRolePercent(item.pct, lang)} (${formatEnergyKwh(item.kwh, lang)})"
+                  ></span>
+                `,
+              )}
+            </div>
+            <div class="run-role-legend">
+              ${roles.map(
+                (item) => html`
+                  <span class="run-role-item kc-tabular" data-energy-role=${item.role}>
+                    <span
+                      class="run-role-dot"
+                      style="--role-color: ${roleEnergyColor(item.role)}"
+                      aria-hidden="true"
+                    ></span>
+                    <span class="run-role-name">${item.label}</span>
+                    <span class="run-role-pct">${formatRolePercent(item.pct, lang)}</span>
+                  </span>
+                `,
+              )}
+            </div>
+          </div>
+        `;
+      })()}
     </div>
   `;
 }

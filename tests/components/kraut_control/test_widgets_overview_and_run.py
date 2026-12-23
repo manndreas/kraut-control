@@ -559,6 +559,104 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
     assert sent[0][1]["carbon_filter"]["wear_hours"] == 0.0
 
 
+async def test_run_overview_live_clock_fresh_targets_and_role_dust_filter(
+    hass: HomeAssistant,
+    freezer: Any,
+) -> None:
+    """Verify live server_now_utc/harvest-slot clock, fresh targets, and role breakdown dust filter."""
+    from dataclasses import replace
+
+    from custom_components.kraut_control.const import (
+        CONF_ELECTRICITY_PRICE_PER_KWH,
+        CONF_LIGHTS_ON_TIME,
+        CONF_POWER_SENSOR,
+        HARVEST_SLOT_END_OF_DARK,
+    )
+    from custom_components.kraut_control.frontend import build_run_overview_response
+    from custom_components.kraut_control.frontend.widgets.run_overview import (
+        _build_role_energy_breakdown,
+    )
+
+    # Role breakdown drops sub-0.05% rounding dust while retaining >=0.1% slices
+    roles = _build_role_energy_breakdown(
+        (("grow_light", 200.0), ("exhaust_fan", 49.5), ("circulation_fan", 0.5), ("other", 0.01)),
+        lang="en",
+    )
+    role_keys = [item["role"] for item in roles]
+    assert role_keys == ["grow_light", "exhaust_fan", "circulation_fan"]
+    assert "other" not in role_keys
+    assert roles[-1]["pct"] == 0.2
+
+    await hass.config.async_set_time_zone("UTC")
+    base_utc = datetime(2026, 6, 16, 3, 30, tzinfo=UTC)
+    freezer.move_to(base_utc)
+
+    hass.states.async_set("sensor.rl_temp", "23.0")
+    hass.states.async_set("sensor.rl_rh", "48.0")
+    hass.states.async_set("sensor.rl_power", "220")
+    entry = make_growbox_entry(
+        name="Run Live Tent",
+        temp_sensors=("sensor.rl_temp",),
+        humidity_sensors=("sensor.rl_rh",),
+        initial_phase=GrowthPhase.LATE_FLOWER.value,
+        operating_mode="autopilot",
+        options={
+            CONF_LIGHTS_ON_TIME: "06:00",
+            CONF_POWER_SENSOR: "sensor.rl_power",
+            CONF_ELECTRICITY_PRICE_PER_KWH: 0.30,
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    coord.stored_state.current_run_metadata = replace(
+        coord.stored_state.current_run_metadata,
+        harvest_slot_preference=HARVEST_SLOT_END_OF_DARK,
+    )
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        run_started_at=base_utc - timedelta(days=50),
+        phase_started_at=base_utc - timedelta(days=10),
+        energy=EnergyCounters(
+            energy_kwh_current_run=100.0,
+            lifetime_energy_kwh=100.0,
+            role_energy_kwh=(("grow_light", 99.98), ("other", 0.02)),
+        ),
+    )
+    await coord.async_refresh()
+
+    # Before 04:00 UTC (2h before 06:00 lights-on): slot is not open yet
+    before = build_run_overview_response(hass, growbox="Run Live Tent", language="en")
+    assert before["harvest_readiness"] is not None
+    assert before["harvest_readiness"]["slot_open_now"] is False
+    assert before["energy"] is not None
+    assert [r["role"] for r in before["energy"].get("role_breakdown", [])] == ["grow_light"]
+
+    # Advance live wall clock into 04:30 UTC WITHOUT running a coordinator tick:
+    # server_now_utc and harvest_readiness.slot_open_now must reflect live dt_util.utcnow().
+    live_slot_utc = datetime(2026, 6, 16, 4, 30, tzinfo=UTC)
+    freezer.move_to(live_slot_utc)
+    live_res = build_run_overview_response(hass, growbox="Run Live Tent", language="en")
+    assert live_res["server_now_utc"] == live_slot_utc.isoformat()
+    assert live_res["harvest_readiness"] is not None
+    assert live_res["harvest_readiness"]["slot_open_now"] is True
+
+    # Cold-start (coord.data is None) still resolves live targets cleanly for energy + harvest
+    orig_data = coord.data
+    coord.data = None
+    try:
+        cold = build_run_overview_response(hass, growbox="Run Live Tent", language="en")
+        assert cold["found"] is True
+        assert cold["energy"] is not None
+        assert cold["energy"]["projected_cost"] is not None
+        assert cold["harvest_readiness"] is not None
+        assert cold["harvest_readiness"]["slot_open_now"] is True
+    finally:
+        coord.data = orig_data
+
+
 async def test_growbox_overview_widget_and_ws(
     hass: HomeAssistant,
     freezer: Any,
@@ -1172,3 +1270,61 @@ async def test_overview_widget_exposes_primary_last_snapshot_url_excluding_ai_up
     assert res_snap["last_snapshot_url"] == (
         f"/api/kraut_control/snapshots/{entry.entry_id}/snapshots/dark_snap_tent/run_001/latest_primary.jpg"
     )
+
+
+async def test_overview_widget_drying_rounding_edge_and_live_server_clock(
+    hass: HomeAssistant,
+    freezer: Any,
+) -> None:
+    """Drying near-ready rounding stays honest and server_now_utc/timers use live wall clock."""
+    from dataclasses import replace
+
+    from custom_components.kraut_control.frontend.widgets.overview import (
+        build_growbox_overview_response,
+    )
+
+    freezer.move_to(datetime(2026, 6, 15, 12, 0, 0, tzinfo=UTC))
+    entry = await _setup_widget_tent(hass, name="Clock Dry Tent")
+    coord = entry.runtime_data.coordinator
+    await coord.async_select_phase_option(GrowthPhase.DRYING.value)
+    await hass.async_block_till_done()
+
+    orig_data = coord.data
+    assert orig_data is not None
+
+    # 1) 23.96 h with drying_equilibrium_reached=False must display 23.9 (never 24.0 / 24 h)
+    coord.data = replace(
+        orig_data,
+        result=replace(
+            orig_data.result,
+            drying_equilibrium_reached=False,
+            counters=replace(orig_data.result.counters, drying_equilibrium_hours=23.96),
+        ),
+    )
+    try:
+        near_res = build_growbox_overview_response(hass, growbox="Clock Dry Tent", language="en")
+        assert near_res["drying"] is not None
+        assert near_res["drying"]["equilibrium_ready"] is False
+        assert near_res["drying"]["equilibrium_hours"] == 23.9
+
+        # Cold start (data is None) also compares unrounded raw_eq_hours >= target
+        coord.stored_state.counters = replace(
+            coord.stored_state.counters, drying_equilibrium_hours=23.96
+        )
+        coord.data = None
+        cold_near = build_growbox_overview_response(hass, growbox="Clock Dry Tent", language="en")
+        assert cold_near["drying"] is not None
+        assert cold_near["drying"]["equilibrium_ready"] is False
+        assert cold_near["drying"]["equilibrium_hours"] == 23.9
+
+        # 2) Live wall clock advances 45 s past stale tick snapshot: server_now_utc reflects live
+        #    time and timers that expired since the last tick are excluded immediately.
+        coord.data = orig_data
+        coord.stored_state.maintenance_pause_until = datetime(2026, 6, 15, 12, 0, 20, tzinfo=UTC)
+        freezer.move_to(datetime(2026, 6, 15, 12, 0, 45, tzinfo=UTC))
+        live_res = build_growbox_overview_response(hass, growbox="Clock Dry Tent", language="en")
+        assert live_res["server_now_utc"] == "2026-06-15T12:00:45+00:00"
+        assert live_res["status"]["timers"] == []
+    finally:
+        coord.data = orig_data
+        coord.stored_state.maintenance_pause_until = None

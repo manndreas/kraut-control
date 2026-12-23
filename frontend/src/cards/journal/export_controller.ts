@@ -25,7 +25,8 @@ export interface JournalExportOptions {
   getPayload: () => JournalPayload | null;
   getFallbackEntity: () => string | undefined;
   getLabels: () => Readonly<Record<JournalCardI18nKey, string>>;
-  isActiveMutationTarget?: (runSelector: string) => boolean;
+  getActionGen?: () => number;
+  isActiveMutationTarget?: (runSelector: string, actionGen?: number) => boolean;
   onOpen?: () => void;
   setFeedback: (text: string, kind: "" | "is-ok" | "is-warn" | "is-error") => void;
 }
@@ -77,10 +78,16 @@ export class JournalExportController implements ReactiveController {
     this._host.requestUpdate();
   }
 
-  close(): void {
+  close(restoreFocus = false): void {
     if (!this._open) return;
     this._open = false;
     this._host.requestUpdate();
+    if (restoreFocus) {
+      void this._host.updateComplete.then(() => {
+        if (!this._host.isConnected) return;
+        this._host.shadowRoot?.querySelector<HTMLElement>('[data-toggle-export="true"]')?.focus?.();
+      });
+    }
   }
 
   setScope(scope: ExportScope): void {
@@ -106,6 +113,7 @@ export class JournalExportController implements ReactiveController {
     const L = this._options.getLabels();
     if (!hass || !run || this._downloading) return;
 
+    const actionGen = this._options.getActionGen?.();
     this._downloading = true;
     this._downloadingFormat = format;
     this._options.setFeedback("", "");
@@ -140,13 +148,19 @@ export class JournalExportController implements ReactiveController {
         filename = res.filename;
       }
       if (!this._host.isConnected) return;
+      if (
+        this._options.isActiveMutationTarget &&
+        !this._options.isActiveMutationTarget(run.selector, actionGen)
+      ) {
+        return;
+      }
       const doneMsg = L.downloaded.replace("{filename}", filename);
       showToast(doneMsg, { host: this._host, kind: "success" });
     } catch (err) {
       if (!this._host.isConnected) return;
       if (
         this._options.isActiveMutationTarget &&
-        !this._options.isActiveMutationTarget(run.selector)
+        !this._options.isActiveMutationTarget(run.selector, actionGen)
       ) {
         return;
       }

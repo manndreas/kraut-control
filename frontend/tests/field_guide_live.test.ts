@@ -338,7 +338,7 @@ describe("renderTargetsExtraLiveBar", () => {
     assert.ok(el.querySelector('.targets-extra-head ha-icon[icon="mdi:pulse"]'));
     assert.ok(el.textContent?.includes("3,5 °C"));
     assert.ok(el.textContent?.includes("Coco 1 · VWC"));
-    assert.ok(el.textContent?.includes("54,2%"));
+    assert.ok(el.textContent?.includes("54,2 %"));
     assert.ok(el.textContent?.includes("Coco 1 · pH"));
     assert.ok(el.textContent?.includes("5,90"));
     assert.ok(el.textContent?.includes("Soil 2 · pH"));
@@ -349,7 +349,7 @@ describe("renderTargetsExtraLiveBar", () => {
     assert.ok(!el.textContent?.includes("✓"));
     assert.ok(el.querySelector('ha-icon[icon="mdi:check-circle-outline"]'));
     assert.ok(el.textContent?.includes("Jar A"));
-    assert.ok(el.textContent?.includes("66,0%"));
+    assert.ok(el.textContent?.includes("66,0 %"));
     assert.ok(el.textContent?.includes("Jar B"));
     assert.ok(!el.textContent?.includes("Jar Empty"));
 
@@ -760,5 +760,34 @@ describe("renderDiagLiveTemplate", () => {
       ),
     );
     assert.equal(morningDli.querySelector('.diag-live-chip[data-tone="is-danger"]'), null);
+  });
+});
+
+describe("canCaptureAiSnapshotNow", () => {
+  it("blocks camera snapshot capture during standby and P0 emergency statuses even if lights_on flips true", async () => {
+    const { canCaptureAiSnapshotNow } = await import("../src/cards/field_guide/live.ts");
+    const ctx: TentContext = {
+      name: "Guard Tent",
+      camera_count: 1,
+      is_lights_on: false,
+      can_capture_snapshot_now: true,
+      entities: { status: "sensor.guard_status" },
+    };
+    for (const blockedState of ["standby", "emergency_leak_lockout", "emergency_thermal_cutoff"]) {
+      const live = readLiveTent(ctx, {
+        states: {
+          "sensor.guard_status": { state: blockedState, attributes: { is_lights_on: true } },
+        },
+        callWS: async <T = unknown>() => ({}) as T,
+      });
+      assert.equal(canCaptureAiSnapshotNow(ctx, live), false, `Expected block for ${blockedState}`);
+    }
+    const okLive = readLiveTent(ctx, {
+      states: {
+        "sensor.guard_status": { state: "optimal", attributes: { is_lights_on: true } },
+      },
+      callWS: async <T = unknown>() => ({}) as T,
+    });
+    assert.equal(canCaptureAiSnapshotNow(ctx, okLive), true);
   });
 });

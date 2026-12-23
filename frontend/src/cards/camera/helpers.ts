@@ -9,6 +9,7 @@ import type {
   CameraCardCameraItem,
   CameraCardSnapshotItem,
   HassEntityState,
+  HomeAssistant,
 } from "../../types.ts";
 
 export { formatJournalTimestamp, resolveCameraPreviewUrl };
@@ -97,4 +98,13 @@ export function formatSnapshotClimate(
 export function isCameraStateAvailable(stateObj: HassEntityState | undefined): boolean {
   if (!stateObj) return false;
   return stateObj.state !== "unavailable" && stateObj.state !== "unknown";
+}
+
+/** Resolve live availability of a camera from HA state (falling back to backend payload). */
+export function isCameraAvailable(
+  cam: Pick<CameraCardCameraItem, "entity_id" | "is_available">,
+  hass: HomeAssistant | null | undefined,
+): boolean {
+  const stateObj = hass?.states?.[cam.entity_id];
+  return stateObj ? isCameraStateAvailable(stateObj) : cam.is_available;
 }

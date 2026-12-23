@@ -46,7 +46,7 @@ export const STATUS_CARD_STYLES = css`
   }
 
   .st-alert-affordance {
-    opacity: 0.6;
+    opacity: 0.65;
   }
 
   .st-alert-item:hover .st-alert-affordance {
@@ -69,8 +69,9 @@ export const STATUS_CARD_STYLES = css`
     display: flex;
     align-items: flex-start;
     gap: 10px;
-    padding: 2px 6px 2px 0;
-    margin: -2px 0 -2px 0;
+    /* Symmetrical 4px horizontal hover/focus breathing room while keeping exact 56px text edge. */
+    padding: 2px 6px 2px 4px;
+    margin: -2px 0 -2px -4px;
     border: none;
     border-radius: var(--kc-radius-m, 10px);
     background: transparent;
@@ -93,7 +94,12 @@ export const STATUS_CARD_STYLES = css`
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: var(--kc-state-accent, var(--kc-status-accent));
+    /* WCAG 2.1 Non-Text Contrast >= 3:1 across Light & Dark tinted circles. */
+    color: color-mix(
+      in srgb,
+      var(--kc-state-accent, var(--kc-status-accent)) 72%,
+      var(--primary-text-color)
+    );
     background: color-mix(
       in srgb,
       var(--kc-state-accent, var(--kc-status-accent)) 16%,
@@ -116,25 +122,30 @@ export const STATUS_CARD_STYLES = css`
   }
 
   .st-title-line {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    flex-wrap: wrap;
+    display: block;
     max-width: 100%;
+    line-height: 20px;
   }
 
   .st-state-title {
+    display: inline;
     font-size: var(--kc-font-m, 0.875rem);
     font-weight: var(--ha-font-weight-medium, 500);
     line-height: 20px;
     letter-spacing: 0.1px;
     color: var(--primary-text-color);
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
+  }
+
+  .st-title-tail {
+    white-space: nowrap;
   }
 
   .st-drill-icon {
     --mdc-icon-size: 11px;
-    opacity: 0.42;
+    opacity: 0.62;
+    margin-left: 5px;
+    vertical-align: -1px;
   }
 
   .st-primary-btn:hover .st-drill-icon {
@@ -143,13 +154,14 @@ export const STATUS_CARD_STYLES = css`
   }
 
   .st-reason {
+    display: block;
     margin-top: 0;
     font-size: var(--kc-font-xs, 0.75rem);
     font-weight: 400;
     line-height: 16px;
     color: var(--secondary-text-color);
     white-space: normal;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 
   .st-meta-badges {

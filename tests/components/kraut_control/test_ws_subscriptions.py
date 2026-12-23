@@ -688,3 +688,63 @@ async def test_ws_subscribe_phase_tip_pushes_on_phase_change(hass: HomeAssistant
     assert pushed["phase"] != initial_phase
 
     conn.subscriptions[77]()
+
+
+async def test_ws_subscribe_growbox_overview_pushes_on_journal_snapshot_change(
+    hass: HomeAssistant,
+) -> None:
+    """subscribe_growbox_overview pushes immediately when journal snapshots change last_snapshot_url."""
+    from datetime import UTC, datetime
+
+    from custom_components.kraut_control.const import CONF_TENT_CAMERAS
+    from custom_components.kraut_control.persistence import RunSnapshotRecord
+
+    entry = await create_tent(hass, "Overview Snap Push Tent")
+    hass.config_entries.async_update_entry(
+        entry,
+        options={**entry.options, CONF_TENT_CAMERAS: [{"entity_id": "camera.ov_push_cam"}]},
+    )
+    await hass.async_block_till_done()
+
+    ws_handlers = hass.data["websocket_api"]
+    handler, schema = ws_handlers[WS_TYPE_SUBSCRIBE_GROWBOX_OVERVIEW]
+    conn = _FakeWsConnection()
+    handler(
+        hass,
+        conn,
+        schema(
+            {
+                "id": 88,
+                "type": WS_TYPE_SUBSCRIBE_GROWBOX_OVERVIEW,
+                "growbox": entry.title,
+                "language": "en",
+            }
+        ),
+    )
+    await conn.wait_for_messages(1)
+    assert conn.messages[0]["event"]["last_snapshot_url"] is None
+    conn.messages.clear()
+
+    # Plain journal note triggers topic="journal" but payload digest stays identical -> zero push
+    coord = entry.runtime_data.coordinator
+    await coord.async_add_journal_entry(text="Routine note", category="note")
+    async_notify_frontend_update(hass, entry_id=entry.entry_id, topic="journal")
+    await _drain_loop(hass)
+    assert conn.messages == []
+
+    # New camera snapshot changes last_snapshot_url -> immediate push on topic="journal"
+    coord.stored_state.current_run_snapshots = [
+        RunSnapshotRecord(
+            captured_at=datetime(2026, 6, 15, 12, 0, tzinfo=UTC),
+            file_path="snapshots/overview_snap_push_tent/run_001/latest.jpg",
+            run_day=1,
+            phase="early_flower",
+            phase_day=1,
+            camera_id="camera.ov_push_cam",
+        )
+    ]
+    async_notify_frontend_update(hass, entry_id=entry.entry_id, topic="journal")
+    await conn.wait_for_messages(1)
+    assert conn.messages[-1]["event"]["last_snapshot_url"].endswith("/latest.jpg")
+
+    conn.subscriptions[88]()

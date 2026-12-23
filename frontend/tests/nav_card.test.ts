@@ -239,8 +239,6 @@ test("KrautControlNavCard renders live counters, WCAG AA icon badges, navigates 
 test("KrautControlNavCard handles inline loading skeletons, fault badges, empty/no-links states, retry recovery, and stale-seq guard", async () => {
   assert.deepEqual(KrautControlNavCard.getStubConfig(), {
     type: "custom:kraut-control-nav-card",
-    journal_path: "growbox-journal",
-    devices_path: "growbox-devices",
   });
 
   let pushedUrl = "";
@@ -379,7 +377,7 @@ test("KrautControlNavCard handles inline loading skeletons, fault badges, empty/
     );
 
     currentPayload = { found: false, language: "en" };
-    el.setConfig({ journal_path: "tent-journal" });
+    el.setConfig({ growbox: "Other Tent", journal_path: "tent-journal" });
     await settle(el);
     assert.ok(
       root
@@ -643,7 +641,7 @@ test("KrautControlNavCard subscribes via push updates and recovers cleanly on Re
     await settle(el);
     const warnAkf = el.shadowRoot!.querySelector('[data-nav-akf="warning"]');
     assert.ok(warnAkf);
-    assert.ok(warnAkf.textContent?.includes("Filter 85%"));
+    assert.ok(warnAkf.textContent?.includes("Filter 84%"));
     assert.ok(el.shadowRoot!.querySelector('button[data-nav="journal"] .nav-icon-wrap.is-journal'));
 
     sub.pushCb({
@@ -795,5 +793,270 @@ test("KrautControlNavCard background refresh interval respects visibility, push 
       Object.defineProperty(document, "visibilityState", origVisDesc);
     }
     vi.useRealTimers();
+  }
+});
+
+test("KrautControlNavCard auto-hydrates standalone paths, guards display-only setConfig, floors AKF %, and restores focus after retry", async () => {
+  const el = document.createElement("kraut-control-nav-card") as InstanceType<
+    typeof KrautControlNavCard
+  >;
+  document.body.appendChild(el);
+
+  let pushedUrl = "";
+  const origPushState = window.history.pushState;
+  window.history.pushState = (_data: unknown, _unused: string, url?: string | URL | null) => {
+    pushedUrl = String(url ?? "");
+  };
+
+  try {
+    // 1. Standalone zero-config card renders 2-row skeleton while loading (getCardSize = 2)
+    let resolveInit!: (v: NavSummaryPayload) => void;
+    let wsCalls = 0;
+    el.setConfig(KrautControlNavCard.getStubConfig());
+    el.hass = {
+      locale: { language: "de" },
+      states: {},
+      callWS: <T>(): Promise<T> => {
+        wsCalls += 1;
+        return new Promise<T>((resolve) => {
+          resolveInit = (v) => resolve(v as T);
+        });
+      },
+    };
+    await settle(el);
+    assert.equal(wsCalls, 1);
+    assert.equal(el.getCardSize(), 2);
+    assert.equal(el.shadowRoot!.querySelectorAll(".nav-skel-row").length, 2);
+    assert.equal(el.shadowRoot!.querySelector(".kc-empty-state"), null);
+
+    // 2. Hydrates backend journal_path & devices_path, floors 94.6% -> 94 % (DIN 5008 NBSP)
+    resolveInit({
+      found: true,
+      language: "de",
+      journal_path: "/kraut-control/flower_tent-journal",
+      devices_path: "/kraut-control/flower_tent-devices",
+      run_day: 42,
+      snapshot_count: 5,
+      journal_count: 3,
+      has_camera: true,
+      carbon_filter_status: "warning",
+      carbon_filter_wear_pct: 94.6,
+      devices_total: 3,
+      devices_active: 5,
+      devices_paused: 0,
+      devices_fault: 0,
+    });
+    await settle(el);
+
+    assert.equal(el.getCardSize(), 2);
+    const warnAkf = el.shadowRoot!.querySelector('[data-nav-akf="warning"]');
+    assert.ok(warnAkf);
+    assert.equal(warnAkf.textContent?.trim(), "AKF 94\u00a0%");
+    // Defensive clamp: active > total is clamped to total
+    assert.equal(
+      el.shadowRoot!.querySelector('button[data-nav="devices"] .nav-sub')?.textContent?.trim(),
+      "3 / 3 aktiv",
+    );
+    (el.shadowRoot!.querySelector('button[data-nav="journal"]') as HTMLButtonElement).click();
+    assert.equal(pushedUrl, "/kraut-control/flower_tent-journal");
+
+    // 3. Display-only setConfig toggles (show_journal / show_devices / paths) trigger 0 WS refetches
+    el.setConfig({ type: "custom:kraut-control-nav-card", show_journal: false });
+    await settle(el);
+    assert.equal(wsCalls, 1);
+    assert.equal(el.shadowRoot!.querySelector('button[data-nav="journal"]'), null);
+    assert.ok(el.shadowRoot!.querySelector('button[data-nav="devices"]'));
+    assert.equal(el.getCardSize(), 1);
+
+    // Whitespace-only paths are trimmed and do not render broken rows when backend paths are absent
+    el.setConfig({
+      type: "custom:kraut-control-nav-card",
+      journal_path: "   ",
+      devices_path: "   ",
+      show_journal: false,
+      show_devices: false,
+    });
+    await settle(el);
+    assert.equal(wsCalls, 1);
+    assert.equal(el.getCardSize(), 1);
+    assert.ok(el.shadowRoot!.querySelector(".kc-empty-state"));
+
+    // Language override DOES resync cleanly
+    el.setConfig({
+      type: "custom:kraut-control-nav-card",
+      language: "en",
+    });
+    assert.equal(wsCalls, 2);
+    resolveInit({
+      found: true,
+      language: "en",
+      journal_path: null,
+      devices_path: null,
+      run_day: Number.NaN,
+      snapshot_count: Number.NaN,
+      journal_count: Number.NaN,
+    });
+    await settle(el);
+    // Sidebar disabled -> backend returns null paths -> calm no-links state
+    assert.equal(el.getCardSize(), 1);
+    assert.ok(
+      el.shadowRoot!.querySelector(".kc-empty-state")?.textContent?.includes("No subview links"),
+    );
+
+    // 4. NaN defensive formatting
+    assert.equal(
+      formatJournalNavSubtitle({
+        found: true,
+        language: "en",
+        run_day: Number.NaN,
+        snapshot_count: Number.NaN,
+        journal_count: Number.NaN,
+        has_camera: true,
+      }),
+      "Day 1 · 0 photos · 0 notes",
+    );
+    assert.equal(
+      formatDevicesNavSubtitle({
+        found: true,
+        language: "en",
+        devices_total: 2,
+        devices_active: 9,
+        devices_paused: Number.NaN,
+        devices_fault: Number.NaN,
+      }),
+      "2 / 2 active",
+    );
+    assert.equal(formatFaultBadgeLabel(Number.NaN, null, "en"), "1 fault");
+
+    // 5. ConfigForm exposes show_journal & show_devices with localized labels
+    const origLang = document.documentElement.lang;
+    try {
+      document.documentElement.lang = "en";
+      const formEn = KrautControlNavCard.getConfigForm() as {
+        schema: Array<{ name: string }>;
+        computeLabel: (f: { name: string }) => string;
+      };
+      const names = formEn.schema.map((f) => f.name);
+      assert.ok(names.includes("show_journal"));
+      assert.ok(names.includes("show_devices"));
+      assert.equal(formEn.computeLabel({ name: "show_journal" }), "Show Run & Journal row");
+      assert.equal(formEn.computeLabel({ name: "show_devices" }), "Show Devices & Control row");
+
+      document.documentElement.lang = "de";
+      const formDe = KrautControlNavCard.getConfigForm() as {
+        computeLabel: (f: { name: string }) => string;
+      };
+      assert.equal(
+        formDe.computeLabel({ name: "show_journal" }),
+        "Durchgang-&-Tagebuch-Zeile anzeigen",
+      );
+      assert.equal(
+        formDe.computeLabel({ name: "show_devices" }),
+        "Geräte-&-Regelung-Zeile anzeigen",
+      );
+    } finally {
+      document.documentElement.lang = origLang;
+    }
+  } finally {
+    window.history.pushState = origPushState;
+    el.remove();
+  }
+});
+
+test("KrautControlNavCard preserves error banner across display-only setConfig, obeys ARIA 1.2, refreshes on tab resume, and restores focus after retry", async () => {
+  const el = document.createElement("kraut-control-nav-card") as InstanceType<
+    typeof KrautControlNavCard
+  >;
+  document.body.appendChild(el);
+  const origHiddenDesc = Object.getOwnPropertyDescriptor(document, "hidden");
+  let isHidden = false;
+  Object.defineProperty(document, "hidden", {
+    configurable: true,
+    get: () => isHidden,
+  });
+
+  try {
+    let calls = 0;
+    let shouldFail = true;
+    el.setConfig({
+      journal_path: "tent-journal",
+      devices_path: "tent-devices",
+    });
+    el.hass = {
+      locale: { language: "en" },
+      states: {},
+      callWS: async <T>(): Promise<T> => {
+        calls += 1;
+        if (shouldFail) {
+          throw new Error("Backend down");
+        }
+        return {
+          found: true,
+          language: "en",
+          run_day: 3,
+          journal_count: 1,
+          snapshot_count: 0,
+          has_camera: false,
+          devices_total: 2,
+          devices_active: 1,
+          devices_paused: 0,
+          devices_fault: 0,
+        } as T;
+      },
+    };
+    await settle(el);
+
+    assert.equal(calls, 1);
+    assert.equal(el.getCardSize(), 3);
+    const footer = el.shadowRoot!.querySelector(".nav-counter-fallback");
+    assert.ok(footer);
+    assert.equal(footer.getAttribute("role"), null);
+    const msg = footer.querySelector(".nav-counter-msg");
+    assert.equal(msg?.getAttribute("role"), "status");
+    assert.equal(msg?.getAttribute("aria-live"), "polite");
+    assert.equal(msg?.getAttribute("title"), "Backend down");
+
+    // Display-only setConfig preserves active error banner and triggers 0 extra WS calls
+    el.setConfig({
+      journal_path: "tent-journal",
+      devices_path: "tent-devices-v2",
+    });
+    await settle(el);
+    assert.equal(calls, 1);
+    assert.ok(el.shadowRoot!.querySelector(".nav-counter-fallback"));
+
+    // Clicking Refresh recovers counters and restores keyboard focus onto the first nav row
+    shouldFail = false;
+    const retryBtn = el.shadowRoot!.querySelector(
+      'button.kc-retry-btn[data-retry="true"]',
+    ) as HTMLButtonElement | null;
+    assert.ok(retryBtn);
+    retryBtn.focus();
+    retryBtn.click();
+    await settle(el);
+
+    assert.equal(calls, 2);
+    assert.equal(el.shadowRoot!.querySelector(".nav-counter-fallback"), null);
+    assert.equal(el.getCardSize(), 2);
+    assert.equal(
+      el.shadowRoot!.activeElement,
+      el.shadowRoot!.querySelector('button[data-nav="journal"]'),
+    );
+
+    // Tab resume (`visibilitychange` hidden -> visible) triggers immediate fallback refresh
+    isHidden = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await settle(el);
+    assert.equal(calls, 2);
+
+    isHidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await settle(el);
+    assert.equal(calls, 3);
+  } finally {
+    el.remove();
+    if (origHiddenDesc) {
+      Object.defineProperty(document, "hidden", origHiddenDesc);
+    }
   }
 });

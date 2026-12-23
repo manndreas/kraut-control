@@ -41,6 +41,7 @@ export class JournalLightboxController implements ReactiveController {
   private _media: LightboxMedia | null = null;
   private _snapshotList: JournalSnapshotItem[] | null = null;
   private _confirmDelete = false;
+  private _actionError = "";
   private _captionDraft = "";
   private _captionDirty = false;
   private _trigger: HTMLElement | null = null;
@@ -54,8 +55,7 @@ export class JournalLightboxController implements ReactiveController {
       ev.stopPropagation();
       // First Escape cancels delete confirmation instead of dismissing the entire Lightbox.
       if (this._confirmDelete) {
-        this._confirmDelete = false;
-        this._host.requestUpdate();
+        this.cancelConfirmDelete(true);
         return;
       }
       this.close();
@@ -98,8 +98,33 @@ export class JournalLightboxController implements ReactiveController {
     return this._confirmDelete;
   }
 
+  get actionError(): string {
+    return this._actionError;
+  }
+
   get captionDraft(): string {
     return this._captionDraft;
+  }
+
+  setActionError(message: string): void {
+    this._actionError = message;
+    this._host.requestUpdate();
+  }
+
+  dismissActionError(): void {
+    if (!this._actionError) return;
+    this._actionError = "";
+    const focusSeq = ++this._focusSeq;
+    this._host.requestUpdate();
+    void this._host.updateComplete.then(() => {
+      if (!this._host.isConnected || focusSeq !== this._focusSeq || this._media === null) {
+        return;
+      }
+      const closeBtn = this._host.shadowRoot?.querySelector<HTMLElement>(
+        '[data-close-lightbox="true"]',
+      );
+      closeBtn?.focus?.();
+    });
   }
 
   setCaptionDraft(value: string): void {
@@ -130,13 +155,31 @@ export class JournalLightboxController implements ReactiveController {
 
   toggleConfirmDelete(): void {
     this._confirmDelete = !this._confirmDelete;
+    const focusSeq = ++this._focusSeq;
+    const targetSelector = this._confirmDelete
+      ? '[data-confirm-lightbox-cancel="true"]'
+      : '[data-lightbox-delete="true"]';
     this._host.requestUpdate();
+    void this._host.updateComplete.then(() => {
+      if (!this._host.isConnected || focusSeq !== this._focusSeq || this._media === null) {
+        return;
+      }
+      this._host.shadowRoot?.querySelector<HTMLElement>(targetSelector)?.focus?.();
+    });
   }
 
-  cancelConfirmDelete(): void {
+  cancelConfirmDelete(restoreFocus = true): void {
     if (!this._confirmDelete) return;
     this._confirmDelete = false;
+    const focusSeq = ++this._focusSeq;
     this._host.requestUpdate();
+    if (!restoreFocus) return;
+    void this._host.updateComplete.then(() => {
+      if (!this._host.isConnected || focusSeq !== this._focusSeq || this._media === null) {
+        return;
+      }
+      this._host.shadowRoot?.querySelector<HTMLElement>('[data-lightbox-delete="true"]')?.focus?.();
+    });
   }
 
   /** Reset state silently without focus restoration (e.g. on run switch). */
@@ -144,6 +187,7 @@ export class JournalLightboxController implements ReactiveController {
     this._media = null;
     this._snapshotList = null;
     this._confirmDelete = false;
+    this._actionError = "";
     this._captionDraft = "";
     this._captionDirty = false;
     this._trigger = null;
@@ -259,6 +303,7 @@ export class JournalLightboxController implements ReactiveController {
     this._media = null;
     this._snapshotList = null;
     this._confirmDelete = false;
+    this._actionError = "";
     const prev = this._trigger;
     this._trigger = null;
     const focusSeq = ++this._focusSeq;
@@ -339,17 +384,21 @@ export class JournalLightboxController implements ReactiveController {
   }
 
   private _setMedia(media: LightboxMedia): void {
+    const wasClosed = !this._media;
     // Save trigger only on initial open; check shadowRoot first due to Shadow DOM retargeting.
-    if (!this._media) {
+    if (wasClosed) {
       const active =
         this._safeShadowActiveElement() ||
         (typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null);
       this._trigger = active;
     }
     this._confirmDelete = false;
+    this._actionError = "";
     this._media = media;
-    const focusSeq = ++this._focusSeq;
     this._host.requestUpdate();
+    // Only focus Close on initial open so stepping via Next/Prev buttons preserves user focus.
+    if (!wasClosed) return;
+    const focusSeq = ++this._focusSeq;
     void this._host.updateComplete.then(() => {
       if (!this._host.isConnected || focusSeq !== this._focusSeq || this._media === null) {
         return;

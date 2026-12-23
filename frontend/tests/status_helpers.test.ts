@@ -8,11 +8,13 @@ import {
   isRedundantSubtitle,
   resolveActionHintChip,
   resolveAlertMeta,
+  resolveAlertTooltip,
   resolveClimateConflictChip,
   resolveEffectiveCardTone,
   resolveLimitedSettingsChip,
   resolveStatusPresentation,
   shouldShowResumeAction,
+  splitTrailingWordForWrap,
 } from "../src/cards/status/helpers.ts";
 import { STATUS_CARD_I18N } from "../src/generated/i18n/status_card.ts";
 
@@ -505,4 +507,78 @@ test("resolveActionHintChip selects top hint, +N overflow, severity, and icons",
   );
   assert.ok(fallbackIcon);
   assert.equal(fallbackIcon.icon, "mdi:lightbulb-on-outline");
+});
+
+test("resolveAlertTooltip and splitTrailingWordForWrap handle navigation truthfulness and wrap-safe tails", () => {
+  assert.equal(
+    resolveAlertTooltip(
+      {
+        entity: "binary_sensor.room_mold",
+        kind: "lung_room_mold_risk",
+        severity: "error",
+        icon: "mdi:home-alert-outline",
+        title: "Room mold",
+        detail: "",
+        navigationPath: "lung-rooms",
+      },
+      EN,
+    ),
+    EN.open_lung_rooms,
+  );
+  // Same kind on the Lung Room view itself (no navigationPath) opens more-info instead of navigating
+  assert.equal(
+    resolveAlertTooltip(
+      {
+        entity: "binary_sensor.room_mold",
+        kind: "lung_room_mold_risk",
+        severity: "error",
+        icon: "mdi:home-alert-outline",
+        title: "Room mold",
+        detail: "",
+      },
+      DE,
+    ),
+    DE.open_details,
+  );
+  assert.equal(
+    resolveAlertTooltip(
+      {
+        entity: "sensor.akf",
+        kind: "carbon_filter_replace",
+        severity: "warning",
+        icon: "mdi:air-filter",
+        title: "Replace filter",
+        detail: "",
+        navigationPath: "tent-1-journal",
+      },
+      DE,
+    ),
+    DE.open_journal,
+  );
+  assert.equal(
+    resolveAlertTooltip(
+      {
+        entity: "binary_sensor.custom",
+        kind: "device_fault",
+        severity: "error",
+        icon: "mdi:alert-circle-outline",
+        title: "Fault",
+        detail: "",
+        navigationPath: "tent-1-devices",
+      },
+      EN,
+    ),
+    EN.open_view,
+  );
+
+  assert.deepEqual(splitTrailingWordForWrap("Thermische Licht-Notabschaltung"), {
+    prefix: "Thermische ",
+    tail: "Licht-Notabschaltung",
+  });
+  assert.deepEqual(splitTrailingWordForWrap("Cooling (passive exhaust)"), {
+    prefix: "Cooling (passive ",
+    tail: "exhaust)",
+  });
+  assert.deepEqual(splitTrailingWordForWrap("Optimal"), { prefix: "", tail: "Optimal" });
+  assert.deepEqual(splitTrailingWordForWrap("   "), { prefix: "", tail: "" });
 });

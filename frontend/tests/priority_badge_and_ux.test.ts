@@ -111,6 +111,37 @@ describe("Priority badge, inline markdown, and quiet-hours UX components", () =>
     await settle(tip);
     expect(window.location.pathname).toBe("/kraut-control/field-guide");
     expect(consumeFieldGuideDeepLink()?.chapterNum).toBe("10");
+
+    // Explicit relative fieldGuidePath stays inside a custom strategy dashboard (/my-grow/)
+    const typedBadge = badge as LitElement & { fieldGuidePath?: string | null };
+    typedBadge.fieldGuidePath = "field-guide";
+    await settle(badge);
+    window.history.replaceState(null, "", "/my-grow/tent-1");
+    tipBtn.click();
+    await settle(tip);
+    root.querySelector<HTMLButtonElement>('[data-action="open-priority-guide"]')!.click();
+    await settle(tip);
+    expect(window.location.pathname).toBe("/my-grow/field-guide");
+    expect(consumeFieldGuideDeepLink()?.chapterNum).toBe("10");
+
+    // Explicit null fieldGuidePath renders an external GitHub Chapter 10 link instead of a dead 404 route
+    typedBadge.fieldGuidePath = null;
+    await settle(badge);
+    const extLinkEn = root.querySelector<HTMLAnchorElement>('a[data-action="open-priority-guide"]');
+    expect(extLinkEn).not.toBeNull();
+    expect(extLinkEn?.getAttribute("target")).toBe("_blank");
+    expect(extLinkEn?.getAttribute("href")).toBe(
+      "https://github.com/manndreas/kraut-control/blob/main/docs/guide/en/10-physics-formulas-and-control-theory.md",
+    );
+    badge.lang = "de";
+    await settle(badge);
+    const extLinkDe = root.querySelector<HTMLAnchorElement>('a[data-action="open-priority-guide"]');
+    expect(extLinkDe?.getAttribute("href")).toBe(
+      "https://github.com/manndreas/kraut-control/blob/main/docs/guide/de/10-physik-formeln-und-regelungstechnik.md",
+    );
+    typedBadge.fieldGuidePath = undefined;
+    badge.lang = "en";
+    await settle(badge);
     window.history.replaceState(null, "", origPath || "/");
 
     // German localization check & unknown/empty priority fallbacks
@@ -224,11 +255,10 @@ describe("Priority badge, inline markdown, and quiet-hours UX components", () =>
 
     el.hass = {
       language: "en",
-      states: {},
+      states: { "switch.tent_1_quiet_hours_enabled": { state: "on" } },
       callWS: async <T>() => makePayload(true) as unknown as T,
       callService: async () => undefined,
     };
-    el.setConfig({ growbox: "Tent 1", show_header: false });
     await settle(el);
     assert.ok((el.shadowRoot!.textContent || "").includes("22:00–07:00 (active until 07:00)"));
     el.remove();

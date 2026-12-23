@@ -32,7 +32,7 @@ export const TARGETS_TAB_STYLES = css`
     --mdc-icon-size: 18px;
   }
   .targets-sec-head ha-icon {
-    color: var(--primary-color, #03a9f4);
+    color: var(--fg-accent);
     flex-shrink: 0;
   }
   .targets-metric-seg .kc-seg-btn,
@@ -168,11 +168,11 @@ export const TARGETS_TAB_STYLES = css`
   .targets-val-sub {
     font-size: var(--kc-font-xs);
     line-height: 1.25;
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
   }
   .targets-val-tag {
     font-weight: 500;
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
   }
   .target-live-row {
     margin-top: 4px;
@@ -251,7 +251,7 @@ export const TARGETS_TAB_STYLES = css`
       margin-right: auto;
       font-size: var(--kc-font-xs);
       font-weight: 500;
-      color: var(--secondary-text-color);
+      color: var(--fg-muted);
       line-height: 1.3;
     }
     .targets-dual-val {
@@ -315,16 +315,16 @@ export const TARGETS_TAB_STYLES = css`
     font-size: var(--kc-font-xs);
     font-weight: 600;
     line-height: 1.3;
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
     --mdc-icon-size: 15px;
   }
   .targets-extra-head ha-icon {
-    color: var(--primary-color, #03a9f4);
+    color: var(--fg-accent);
     flex-shrink: 0;
   }
   .targets-extra-tent {
     font-weight: 600;
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
   }
   .vwc-chart-box {
     margin: 0 0 12px;
@@ -375,7 +375,7 @@ export const TARGETS_TAB_STYLES = css`
     display: none;
     font-size: var(--kc-font-xs);
     font-variant-numeric: tabular-nums;
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
     white-space: nowrap;
   }
   .vwc-track-wrap {
@@ -483,6 +483,9 @@ export const TARGETS_TAB_STYLES = css`
   .targets-check-summary:hover {
     background: var(--kc-hover-bg);
   }
+  .targets-check-summary:focus-visible {
+    outline-offset: -2px;
+  }
   .targets-check-head {
     display: inline-flex;
     align-items: center;
@@ -492,7 +495,7 @@ export const TARGETS_TAB_STYLES = css`
     --mdc-icon-size: 18px;
   }
   .targets-check-icon {
-    color: var(--primary-color, #03a9f4);
+    color: var(--fg-accent);
     flex-shrink: 0;
   }
   .targets-check-title {
@@ -518,7 +521,7 @@ export const TARGETS_TAB_STYLES = css`
     margin: 10px 0 8px;
     font-size: var(--kc-font-xs);
     line-height: var(--kc-lh-normal);
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
   }
   .targets-check-list {
     list-style: none;
@@ -577,7 +580,7 @@ export const TARGETS_TAB_STYLES = css`
     --mdc-icon-size: 17px;
   }
   .targets-dev-head ha-icon {
-    color: var(--warning-color, #ffa600);
+    color: var(--kc-warn-accent);
     flex-shrink: 0;
   }
   .deviation-group + .deviation-group {
@@ -588,7 +591,7 @@ export const TARGETS_TAB_STYLES = css`
   .deviation-tent {
     font-size: var(--kc-font-xs);
     font-weight: 600;
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
     margin-bottom: 4px;
   }
   .targets-dev-list {
@@ -635,6 +638,6 @@ export const TARGETS_TAB_STYLES = css`
   .targets-dev-meta {
     font-size: var(--kc-font-xs);
     font-variant-numeric: tabular-nums;
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
   }
 `;

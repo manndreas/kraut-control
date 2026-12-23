@@ -46,13 +46,13 @@ from ..field_guide import (
     compute_tent_guide_deviations,
 )
 from .common import (
-    _build_entry_paths,
     _has_sidebar_dashboard,
     _language_for_hass,
     _loaded_entries,
     _lookup_entity_id,
     _resolve_dashboard_nav_path,
     _resolve_entry,
+    _resolve_entry_dashboard_paths,
     _scoped_entity_registry_cache,
     _subview_paths_for,
 )
@@ -133,7 +133,7 @@ def _entry_curing_burps(entry: KrautControlConfigEntry) -> list[tuple[str, float
 
 
 def _entry_effective_targets(entry: KrautControlConfigEntry) -> EffectivePhaseTargets:
-    return entry.runtime_data.coordinator.effective_targets()
+    return entry.runtime_data.coordinator.build_effective_targets()
 
 
 def _entry_guide_deviations(entry: KrautControlConfigEntry) -> list[dict[str, Any]]:
@@ -178,22 +178,18 @@ def _entry_live_telemetry(entry: KrautControlConfigEntry) -> dict[str, float] | 
         live["leaf_offset_c"] = round(gb.leaf_temperature_c - gb.temperature_c, 1)
     else:
         # Without live leaf temp, mirror the controller's configured day/night offset.
-        offset_key = (
-            CONF_DAY_LEAF_TEMP_OFFSET_C
-            if coord.data.result.is_lights_on
-            else CONF_NIGHT_LEAF_TEMP_OFFSET_C
-        )
+        is_lights_on = bool(coord.is_currently_lights_on())
+        offset_key = CONF_DAY_LEAF_TEMP_OFFSET_C if is_lights_on else CONF_NIGHT_LEAF_TEMP_OFFSET_C
         offset_default = (
-            DEFAULT_DAY_LEAF_TEMP_OFFSET_C
-            if coord.data.result.is_lights_on
-            else DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C
+            DEFAULT_DAY_LEAF_TEMP_OFFSET_C if is_lights_on else DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C
         )
         live["leaf_offset_c"] = round(safe_float(entry.options.get(offset_key), offset_default), 1)
     # Omit dark-period 0 PPFD so the guide's DLI/PPFD calculator isn't seeded with zero.
     if gb.ppfd_umol is not None and gb.ppfd_umol > 0.0:
         live["ppfd"] = round(gb.ppfd_umol)
-    if snap.targets.hours_on > 0.0:
-        live["hours_on"] = round(snap.targets.hours_on, 1)
+    eff_hours_on = _entry_effective_targets(entry).hours_on
+    if eff_hours_on > 0.0:
+        live["hours_on"] = round(eff_hours_on, 1)
     if snap.lung_room is not None:
         if snap.lung_room.temperature_c is not None:
             live["room_temp_c"] = round(snap.lung_room.temperature_c, 1)
@@ -350,7 +346,7 @@ def _build_tent_guide_context(
             ),
             1,
         ),
-        "is_lights_on": bool(coord.data.result.is_lights_on) if coord.data is not None else True,
+        "is_lights_on": bool(coord.is_currently_lights_on()),
         "targets": _build_tent_guide_targets(eff),
         "entities": _collect_tent_guide_entities(entity_reg, entry),
     }
@@ -428,14 +424,7 @@ def _build_field_guide_kwargs(
         for e in guide_entries
     ]
     all_loaded = _loaded_entries(hass)
-    entry_paths = _build_entry_paths(
-        all_loaded or guide_entries,
-        has_lung_rooms=any(
-            e.runtime_data.coordinator.lung_room_subentry is not None
-            for e in (all_loaded or guide_entries)
-        ),
-        show_guide_tab=any(_show_field_guide_for_entry(e) for e in (all_loaded or guide_entries)),
-    )
+    _, _, entry_paths = _resolve_entry_dashboard_paths(all_loaded or guide_entries)
     tent_contexts = [
         _build_tent_guide_context(
             entity_reg,

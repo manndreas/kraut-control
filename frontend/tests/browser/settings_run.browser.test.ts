@@ -268,6 +268,62 @@ test("kraut-control-irrigation-card renders VWC bullet gauge, drift chips, inlin
       expect(nRect.left).toBeGreaterThanOrEqual(tRect.left - 1);
       expect(nRect.right).toBeLessThanOrEqual(tRect.right + 1);
     }
+
+    // Verify zero hitbox overlap (including <kc-tooltip> 7px touch halo) at 360px & 412px
+    const rectsOverlap = (
+      a: { left: number; right: number; top: number; bottom: number },
+      b: { left: number; right: number; top: number; bottom: number },
+    ): boolean => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+    const tipHitbox = (tipHost: HTMLElement) => {
+      const r = tipHost
+        .shadowRoot!.querySelector<HTMLElement>(".kc-tip-btn")!
+        .getBoundingClientRect();
+      return { left: r.left - 7, right: r.right + 7, top: r.top - 7, bottom: r.bottom + 7 };
+    };
+
+    pushPayload!({
+      ...payload,
+      server_now_utc: new Date().toISOString(),
+      zones: [
+        {
+          ...payload.zones[0],
+          status: "dark_window_blocked",
+          status_label: "Wartet auf Tag-Gießfenster",
+          severity: "info",
+          is_pulsing: false,
+          custom_vwc_override: true,
+        },
+      ],
+    });
+    for (const width of [360, 412]) {
+      wrapper.style.width = `${width}px`;
+      await nextFrame(card);
+      assertZeroOverflow(haCard!);
+
+      const vwcBtn = card
+        .shadowRoot!.querySelector<HTMLElement>(".irr-vwc-btn")!
+        .getBoundingClientRect();
+      const vwcTip = tipHitbox(
+        card.shadowRoot!.querySelector<HTMLElement>(".irr-vwc-target-wrap kc-tooltip")!,
+      );
+      const gBtn = card
+        .shadowRoot!.querySelector<HTMLElement>("button.irr-gauge")!
+        .getBoundingClientRect();
+      const darkTip = tipHitbox(
+        card.shadowRoot!.querySelector<HTMLElement>(".irr-state-line kc-tooltip")!,
+      );
+      const bBtn = card
+        .shadowRoot!.querySelector<HTMLElement>(".irr-budget-btn")!
+        .getBoundingClientRect();
+
+      expect(rectsOverlap(vwcBtn, gBtn)).toBe(false);
+      expect(rectsOverlap(vwcTip, gBtn)).toBe(false);
+      expect(rectsOverlap(vwcBtn, vwcTip)).toBe(false);
+      expect(rectsOverlap(gBtn, darkTip)).toBe(false);
+      expect(rectsOverlap(gBtn, bBtn)).toBe(false);
+      expect(rectsOverlap(darkTip, bBtn)).toBe(false);
+    }
   } finally {
     cleanup();
   }
@@ -387,7 +443,7 @@ test("kraut-control-curing-card renders 60/60 equilibrium, RH bullet gauges, leg
     expect(burpTick!.getBoundingClientRect().height).toBeGreaterThanOrEqual(12);
     expect(needle!.getBoundingClientRect().width).toBeGreaterThanOrEqual(10);
 
-    // Top-first burp alert banner, WCAG 2.5.8 touch target heights, and interactive burp picker
+    // Top-first burp alert banner, WCAG 2.5.8 touch targets, and zero hitbox overlaps
     expect(card.shadowRoot?.querySelector('[data-burp-banner="true"]')).not.toBeNull();
     const jar1Pill = card.shadowRoot?.querySelector<HTMLElement>(
       '[data-jar-status-pill="jar1"].is-error',
@@ -397,6 +453,41 @@ test("kraut-control-curing-card renders 60/60 equilibrium, RH bullet gauges, leg
     expect(jar1Pill!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
     const jar1Temp = card.shadowRoot?.querySelector<HTMLElement>('[data-jar-temp="jar1"]');
     expect(jar1Temp!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+    const jar1GaugeBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-jar-id="jar1"] button.cur-gauge',
+    );
+    expect(jar1GaugeBtn).not.toBeNull();
+    expect(jar1GaugeBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+
+    // Check 0px hitbox overlap at 412px and 360px (including <kc-tooltip> 7px halo)
+    const assertCuringHitboxes = () => {
+      const eqBtn = card.shadowRoot?.querySelector<HTMLElement>('[data-drying-eq-btn="true"]');
+      const eqTip = card.shadowRoot
+        ?.querySelector<HTMLElement>("kc-tooltip")
+        ?.shadowRoot?.querySelector<HTMLElement>(".kc-tip-btn");
+      expect(eqBtn).not.toBeNull();
+      expect(eqTip).not.toBeNull();
+      const eqRect = eqBtn!.getBoundingClientRect();
+      const tipRect = eqTip!.getBoundingClientRect();
+      if (Math.abs(eqRect.top - tipRect.top) < 12) {
+        expect(eqRect.right).toBeLessThanOrEqual(tipRect.left - 7 + 0.5);
+      }
+      const rhBtn = card.shadowRoot?.querySelector<HTMLElement>('[data-jar-rh="jar1"]');
+      const gaugeBtn = card.shadowRoot?.querySelector<HTMLElement>(
+        '[data-jar-id="jar1"] button.cur-gauge',
+      );
+      expect(rhBtn).not.toBeNull();
+      expect(gaugeBtn).not.toBeNull();
+      expect(rhBtn!.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        gaugeBtn!.getBoundingClientRect().top + 0.5,
+      );
+      expect(gaugeBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+    };
+    wrapper.style.width = "412px";
+    await nextFrame(card);
+    assertCuringHitboxes();
+    wrapper.style.width = "372px";
+    await nextFrame(card);
 
     const logBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-log-burp="true"]');
     expect(logBtn).not.toBeNull();
@@ -421,6 +512,7 @@ test("kraut-control-curing-card renders 60/60 equilibrium, RH bullet gauges, leg
     wrapper.style.width = "360px";
     await nextFrame(card);
     assertZeroOverflow(haCard!);
+    assertCuringHitboxes();
 
     // Open drying tooltip and dismiss with Escape inside real Chromium
     const dryingTip = card.shadowRoot?.querySelector<HTMLElement>("kc-tooltip");
@@ -483,6 +575,19 @@ test("kraut-control-curing-card renders 60/60 equilibrium, RH bullet gauges, leg
     const haCard2 = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
     assertZeroOverflow(haCard2!);
     expect(card.shadowRoot?.querySelector(".cur-jar-hint")).not.toBeNull();
+
+    // Open burp picker on too_dry jar and verify styled .kc-alert-body warning with 0px margin-top
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-log-burp="true"]')?.click();
+    await nextFrame(card);
+    const tooDryWarn = card.shadowRoot?.querySelector<HTMLElement>(
+      '[data-burp-too-dry-warn="true"]',
+    );
+    expect(tooDryWarn).not.toBeNull();
+    expect(tooDryWarn!.querySelector(".kc-alert-body ha-icon")).not.toBeNull();
+    expect(getComputedStyle(tooDryWarn!).marginTop).toBe("0px");
+    assertZeroOverflow(haCard2!);
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-burp-cancel="true"]')?.click();
+    await nextFrame(card);
 
     // Curing phase context header at 360px
     const curingPhasePayload: CuringOverviewPayload = {
@@ -633,6 +738,38 @@ test("kraut-control-run-card renders stability, energy, AKF bar, tooltips, touch
       card.shadowRoot?.querySelector('[data-kpi="stability_current"] .run-open-icon'),
     ).not.toBeNull();
     expect(card.shadowRoot?.querySelector(".run-akf-hours-btn .run-open-icon")).not.toBeNull();
+
+    // Verify 0px hitbox overlap for DE Energy & AKF <kc-tooltip> (-7px halo) vs right-side buttons at 360px & 412px
+    const rectsOverlap = (
+      a: { left: number; right: number; top: number; bottom: number },
+      b: { left: number; right: number; top: number; bottom: number },
+    ): boolean => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    const tipHitbox = (tipHost: HTMLElement) => {
+      const r = tipHost
+        .shadowRoot!.querySelector<HTMLElement>(".kc-tip-btn")!
+        .getBoundingClientRect();
+      return { left: r.left - 7, right: r.right + 7, top: r.top - 7, bottom: r.bottom + 7 };
+    };
+    for (const width of [360, 412]) {
+      wrapper.style.width = `${width}px`;
+      await nextFrame(card);
+      assertZeroOverflow(haCard!);
+      const energyTip = tipHitbox(
+        card.shadowRoot!.querySelector<HTMLElement>('[data-energy-block="true"] kc-tooltip')!,
+      );
+      const wattRect = card
+        .shadowRoot!.querySelector<HTMLElement>('[data-live-power="true"]')!
+        .getBoundingClientRect();
+      expect(rectsOverlap(energyTip, wattRect)).toBe(false);
+
+      const akfTip = tipHitbox(
+        card.shadowRoot!.querySelector<HTMLElement>('[data-akf-block="true"] kc-tooltip')!,
+      );
+      const resetRect = card
+        .shadowRoot!.querySelector<HTMLElement>('[data-lifecycle-action="reset_akf"]')!
+        .getBoundingClientRect();
+      expect(rectsOverlap(akfTip, resetRect)).toBe(false);
+    }
 
     // Very narrow <= 265px container collapses KPI grid to 1 column with zero overflow
     wrapper.style.width = "250px";
@@ -901,6 +1038,28 @@ test("kraut-control-settings-card renders cleanly at 360px mobile and 820px desk
             all_settings: { quiet_hours_start: "21:30" },
           } as unknown as T;
         }
+        if (msg.type === "kraut_control/import_settings") {
+          return {
+            ok: true,
+            dry_run: true,
+            entry_id: "e_browser_settings",
+            applied_count: 0,
+            skipped_keys: [],
+            invalid_keys: {},
+            changes: [
+              {
+                key: "fusion_strategy",
+                label: "Sensor fusion strategy",
+                current_display: "Average",
+                next_display: "Worst-case conservative",
+                mid_run_risky: true,
+                requires_reload: false,
+              },
+            ],
+            requires_reload: false,
+            has_mid_run_risky: true,
+          } as unknown as T;
+        }
         return payload as unknown as T;
       },
     };
@@ -910,6 +1069,54 @@ test("kraut-control-settings-card renders cleanly at 360px mobile and 820px desk
     // 360px mobile: stacked single-column rows with zero horizontal overflow
     const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
     assertZeroOverflow(haCard);
+
+    // Touch targets >= 24px (WCAG 2.5.8) & status live region on match counter
+    expect(
+      card.shadowRoot!.querySelector<HTMLElement>("[data-match-count]")?.getAttribute("role"),
+    ).toBe("status");
+    for (const sel of [
+      '[data-tier-tab="all"]',
+      '[data-filter-chip="all"]',
+      '[data-step-dec="number.browser_max_exhaust"]',
+      '[data-inline-switch="switch.browser_quiet"]',
+      '[data-more-info="switch.browser_quiet"]',
+      '[data-portability-toggle="e_browser_settings"]',
+    ]) {
+      const rect = card.shadowRoot!.querySelector<HTMLElement>(sel)!.getBoundingClientRect();
+      expect(rect.height).toBeGreaterThanOrEqual(24);
+    }
+
+    // Zero hitbox overlap between <kc-tooltip> (-7px halo) and row controls at 360px & 412px
+    const rectsOverlap = (
+      a: { left: number; right: number; top: number; bottom: number },
+      b: { left: number; right: number; top: number; bottom: number },
+    ): boolean => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+    for (const width of [360, 412]) {
+      wrapper.style.width = `${width}px`;
+      await nextFrame(card);
+      assertZeroOverflow(haCard);
+      const row = card.shadowRoot!.querySelector<HTMLElement>(
+        '[data-row-key="max_exhaust_speed"]',
+      )!;
+      const tipBtn = row
+        .querySelector<HTMLElement>("kc-tooltip")!
+        .shadowRoot!.querySelector<HTMLElement>(".kc-tip-btn")!
+        .getBoundingClientRect();
+      const tipHalo = {
+        left: tipBtn.left - 7,
+        right: tipBtn.right + 7,
+        top: tipBtn.top - 7,
+        bottom: tipBtn.bottom + 7,
+      };
+      const decRect = row
+        .querySelector<HTMLElement>('[data-step-dec="number.browser_max_exhaust"]')!
+        .getBoundingClientRect();
+      expect(rectsOverlap(tipHalo, decRect)).toBe(false);
+    }
+
+    wrapper.style.width = "360px";
+    await nextFrame(card);
 
     // Open mid-run confirm bar & Export/Import drawer at 360px — still zero horizontal overflow
     const fusionSel = card.shadowRoot!.querySelector<HTMLSelectElement>(
@@ -926,6 +1133,42 @@ test("kraut-control-settings-card renders cleanly at 360px mobile and 820px desk
     await nextFrame(card);
     expect(card.shadowRoot!.querySelector('[data-confirm-bar="fusion_strategy"]')).not.toBeNull();
     assertZeroOverflow(haCard);
+
+    // File input inside Export/Import drawer is keyboard-focusable (not display: none)
+    const fileInput = card.shadowRoot!.querySelector<HTMLInputElement>("[data-import-file]")!;
+    expect(getComputedStyle(fileInput).display).not.toBe("none");
+    fileInput.focus();
+    expect(card.shadowRoot!.activeElement).toBe(fileInput);
+
+    // Risky import confirm bar uses role="alertdialog", focuses Cancel on open, and restores focus on Escape
+    const ta = card.shadowRoot!.querySelector<HTMLTextAreaElement>("[data-import-textarea]")!;
+    ta.value = JSON.stringify({ fusion_strategy: "worst_case" });
+    ta.dispatchEvent(new Event("input"));
+    await nextFrame(card);
+    card.shadowRoot!.querySelector<HTMLButtonElement>("[data-import-preview-btn]")!.click();
+    const applyBtn = await waitForShadow<HTMLButtonElement>(card, "[data-import-apply-btn]");
+    applyBtn.click();
+    const importBar = await waitForShadow<HTMLElement>(card, "[data-import-confirm-bar]");
+    await nextFrame(card);
+    expect(importBar.getAttribute("role")).toBe("alertdialog");
+    expect(card.shadowRoot!.activeElement?.hasAttribute("data-import-confirm-cancel")).toBe(true);
+    haCard.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await nextFrame(card);
+    expect(card.shadowRoot!.querySelector("[data-import-confirm-bar]")).toBeNull();
+    expect(card.shadowRoot!.activeElement?.hasAttribute("data-import-apply-btn")).toBe(true);
+
+    // Tier tablist keyboard navigation moves focus & updates role="tabpanel"
+    const tablist = card.shadowRoot!.querySelector<HTMLElement>('[role="tablist"]')!;
+    tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await nextFrame(card);
+    expect(card.shadowRoot!.activeElement?.getAttribute("data-tier-tab")).toBe("global");
+    expect(
+      card
+        .shadowRoot!.querySelector<HTMLElement>('[role="tabpanel"]')
+        ?.getAttribute("aria-labelledby"),
+    ).toBe("sh-tier-tab-global");
+    tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+    await nextFrame(card);
 
     // 820px desktop: 2-column row grid + open drawer with zero horizontal overflow
     wrapper.style.width = "820px";
@@ -1043,6 +1286,59 @@ test("kraut-control-run-card renders Harvest Readiness UI with trichome logger a
       }),
     );
     assertZeroOverflow(haCard);
+
+    // Escape closes the focused target editor first, then the remaining trichome logger, restoring focus each time
+    haCard.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await nextFrame(card);
+    expect(harvestBlock.querySelector('[data-harvest-target-editor="true"]')).toBeNull();
+    expect(card.shadowRoot!.activeElement).toBe(
+      harvestBlock.querySelector('[data-harvest-target-toggle="true"]'),
+    );
+    haCard.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await nextFrame(card);
+    expect(harvestBlock.querySelector('[data-trichome-log-form="true"]')).toBeNull();
+    expect(card.shadowRoot!.activeElement).toBe(
+      harvestBlock.querySelector('[data-trichome-log-toggle="true"]'),
+    );
+
+    // Verify 0px hitbox overlap for <kc-tooltip> (-7px halo) and .run-day-btn at 360px & 412px
+    const rectsOverlap = (
+      a: { left: number; right: number; top: number; bottom: number },
+      b: { left: number; right: number; top: number; bottom: number },
+    ): boolean => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+    const tipHitbox = (tipHost: HTMLElement) => {
+      const r = tipHost
+        .shadowRoot!.querySelector<HTMLElement>(".kc-tip-btn")!
+        .getBoundingClientRect();
+      return { left: r.left - 7, right: r.right + 7, top: r.top - 7, bottom: r.bottom + 7 };
+    };
+
+    for (const width of [360, 412]) {
+      wrapper.style.width = `${width}px`;
+      await nextFrame(card);
+      assertZeroOverflow(haCard);
+
+      const harvestTip = tipHitbox(harvestBlock.querySelector<HTMLElement>("kc-tooltip")!);
+      const harvestToggleRect = harvestBlock
+        .querySelector<HTMLElement>('[data-harvest-target-toggle="true"]')!
+        .getBoundingClientRect();
+      expect(rectsOverlap(harvestTip, harvestToggleRect)).toBe(false);
+
+      // Harvest title stays crisp on one line (not squished into 2 narrow lines)
+      const harvestTitle = harvestBlock.querySelector<HTMLElement>(".run-sec-title")!;
+      expect(harvestTitle.getBoundingClientRect().height).toBeLessThanOrEqual(24);
+
+      const runDayRect = card
+        .shadowRoot!.querySelector<HTMLElement>('[data-day-btn="run_day"]')!
+        .getBoundingClientRect();
+      const phaseDayRect = card
+        .shadowRoot!.querySelector<HTMLElement>('[data-day-btn="phase_day"]')!
+        .getBoundingClientRect();
+      expect(runDayRect.height).toBeGreaterThanOrEqual(28);
+      expect(phaseDayRect.height).toBeGreaterThanOrEqual(28);
+      expect(rectsOverlap(runDayRect, phaseDayRect)).toBe(false);
+    }
   } finally {
     cleanup();
   }

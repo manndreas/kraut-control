@@ -1294,3 +1294,103 @@ test("Field Guide lazy-loads tab chunks with skeleton, isolates chunk errors wit
     KrautControlFieldGuideCard._resetTabModuleCache();
   }
 });
+
+test("Field Guide preserves hydrated payload on display-only setConfig, gates aria-controls on active tab, and localizes configForm", async () => {
+  window.sessionStorage?.clear?.();
+  let wsCount = 0;
+  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
+    typeof KrautControlFieldGuideCard
+  >;
+  document.body.appendChild(card);
+  try {
+    card.setConfig({
+      type: "custom:kraut-control-field-guide-card",
+      initial_tab: "calculators",
+      growbox: "Hydrate Tent",
+    });
+    card.hass = {
+      locale: { language: "en" },
+      states: {},
+      callWS: async <T = unknown>() => {
+        wsCount += 1;
+        return {
+          language: "en",
+          available_locales: ["en", "de"],
+          locale_base_url: "/kraut_control_static/field_guide_locale",
+          phases: [...FALLBACK_PHASES],
+          substrates: [...FALLBACK_SUBSTRATES],
+          tent_contexts: [
+            {
+              entry_id: "h1",
+              name: "Hydrate Tent",
+              phase: "early_flower",
+              ai_task_entity: "ai_task.local",
+              entities: { status: "sensor.h1_status" },
+            },
+          ],
+          setup_advisor: [{ growbox: "Hydrate Tent", setup_stage: "full", capabilities: [] }],
+        } as T;
+      },
+    };
+    await waitForTabReady(card);
+    assert.equal(wsCount, 1);
+    const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+    assert.ok(root.getElementById("tab-ai_check"));
+    assert.ok(root.getElementById("tab-setup"));
+
+    // Only the active tab sets aria-controls (no dangling IDREFs on inactive tabs)
+    assert.equal(
+      root.getElementById("tab-calculators")?.getAttribute("aria-controls"),
+      "panel-calculators",
+    );
+    assert.equal(root.getElementById("tab-diagnostics")?.getAttribute("aria-controls"), null);
+
+    // Changing only initial_tab preserves hydrated tents/setup with zero extra WS roundtrips
+    card.setConfig({
+      type: "custom:kraut-control-field-guide-card",
+      initial_tab: "targets",
+      growbox: "Hydrate Tent",
+    });
+    await waitForTabReady(card);
+    assert.equal(wsCount, 1);
+    assert.ok(root.getElementById("tab-ai_check"));
+    assert.ok(root.getElementById("tab-setup"));
+    assert.equal(root.getElementById("tab-targets")?.getAttribute("aria-selected"), "true");
+    assert.equal(
+      root.getElementById("tab-targets")?.getAttribute("aria-controls"),
+      "panel-targets",
+    );
+    assert.equal(root.getElementById("tab-calculators")?.getAttribute("aria-controls"), null);
+
+    // Localized EN & DE configForm dropdown labels
+    const prevLang = document.documentElement.lang;
+    try {
+      document.documentElement.lang = "de";
+      const deForm = KrautControlFieldGuideCard.getConfigForm() as {
+        schema: Array<{
+          name: string;
+          selector?: { select?: { options?: Array<{ value: string; label: string }> } };
+        }>;
+      };
+      const deOpts = deForm.schema.find((f) => f.name === "initial_tab")?.selector?.select?.options;
+      assert.equal(deOpts?.find((o) => o.value === "diagnostics")?.label, "Diagnose");
+      assert.equal(deOpts?.find((o) => o.value === "ai_check")?.label, "KI-Check");
+      assert.equal(deOpts?.find((o) => o.value === "calculators")?.label, "Rechner");
+
+      document.documentElement.lang = "en";
+      const enForm = KrautControlFieldGuideCard.getConfigForm() as {
+        schema: Array<{
+          name: string;
+          selector?: { select?: { options?: Array<{ value: string; label: string }> } };
+        }>;
+      };
+      const enOpts = enForm.schema.find((f) => f.name === "initial_tab")?.selector?.select?.options;
+      assert.equal(enOpts?.find((o) => o.value === "diagnostics")?.label, "Diagnostics");
+      assert.equal(enOpts?.find((o) => o.value === "ai_check")?.label, "AI Grow Check");
+    } finally {
+      document.documentElement.lang = prevLang;
+    }
+  } finally {
+    card.remove();
+  }
+});

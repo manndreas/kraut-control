@@ -4,9 +4,11 @@ import { test } from "vitest";
 import {
   dryingReadinessLabelKey,
   formatDryingDetail,
+  formatRolePercent,
   formatSlotWindowLocal,
   harvestWindowLabelKey,
   harvestWindowTone,
+  parseHarvestTargetDay,
   parseTrichomeSplit,
   trichomeStageLabelKey,
 } from "../src/cards/run/helpers.ts";
@@ -1291,7 +1293,7 @@ test("run-card harvest readiness helpers and interactive assistant", async () =>
 
     // Scoped error alert when service fails
     shouldFail = true;
-    root.querySelector<HTMLButtonElement>('[data-harvest-slot-pref="end_of_dark_period"]')!.click();
+    root.querySelector<HTMLButtonElement>('[data-harvest-slot-pref="any_time"]')!.click();
     await settle(card);
     assert.ok(root.querySelector('[data-action-error-scope="harvest"]'));
 
@@ -1425,6 +1427,274 @@ test("run-card interpolates trichome default day, keeps string drafts across pus
       root.querySelector<HTMLInputElement>('[data-plan-input="early_veg"]')!.value,
       "15",
     );
+  } finally {
+    card.remove();
+  }
+});
+
+test("run-card hardens display-only setConfig, _actionGen races, cold-start sizing, <1% roles, muted bar, form ARIA, and focus", async () => {
+  // Pure helper edge cases: sub-0.5% role percent & strict harvest target day parsing
+  assert.equal(formatRolePercent(0.2, "en"), "<1%");
+  assert.equal(formatRolePercent(0.2, "de"), "< 1 %");
+  assert.equal(formatRolePercent(14.6, "en"), "15%");
+  assert.equal(formatRolePercent(14.6, "de"), "15 %");
+  assert.equal(formatRolePercent(Number.NaN, "en"), "—");
+
+  assert.deepEqual(parseHarvestTargetDay(""), { valid: false, value: Number.NaN, empty: true });
+  assert.deepEqual(parseHarvestTargetDay("63.5"), {
+    valid: false,
+    value: Number.NaN,
+    empty: false,
+  });
+  assert.deepEqual(parseHarvestTargetDay("20"), { valid: false, value: Number.NaN, empty: false });
+  assert.deepEqual(parseHarvestTargetDay("241"), {
+    valid: false,
+    value: Number.NaN,
+    empty: false,
+  });
+  assert.deepEqual(parseHarvestTargetDay("21"), { valid: true, value: 21, empty: false });
+  assert.deepEqual(parseHarvestTargetDay("240"), { valid: true, value: 240, empty: false });
+
+  let wsFetches = 0;
+  let resolveService = null as (() => void) | null;
+  let rejectService = null as ((err: Error) => void) | null;
+  const serviceCalls: Array<{ service: string; data?: Record<string, unknown> }> = [];
+  let pushCb = null as ((p: RunOverviewPayload) => void) | null;
+
+  const base = makePayload({
+    run_id: "run-10",
+    phase_label: "",
+    energy: makeEnergy({
+      run_energy_entity_id: null,
+      role_breakdown: [
+        { role: "grow_light", label: "Grow light", kwh: 99.7, pct: 99.7 },
+        { role: "circulation_fan", label: "Circulation fan", kwh: 0.3, pct: 0.3 },
+        { role: "other", label: "Other / shared", kwh: 0.0, pct: 0.0 },
+      ],
+    }),
+    phase_plan: {
+      total_planned_days: 90,
+      is_custom: true,
+      active_phase_due: false,
+      active_planned_days: 14,
+      phase_plan_due_entity_id: null,
+      items: [
+        {
+          phase: "early_veg",
+          label: "Early Veg",
+          planned_days: 14,
+          actual_days: 14,
+          status: "completed",
+          is_custom: true,
+          due: false,
+        },
+        {
+          phase: "late_flower",
+          label: "Late Flower",
+          planned_days: 14,
+          actual_days: 10,
+          status: "active",
+          is_custom: false,
+          due: false,
+        },
+      ],
+    },
+    harvest_readiness: {
+      reference_basis: "flower_day",
+      current_day: 40,
+      window_start_day: 58,
+      window_end_day: 68,
+      expected_harvest_day: 63,
+      window_status: "early",
+      progress_pct: 63.5,
+      trichome_count: 1,
+      latest_trichomes: null,
+      trichome_stage: "none",
+      estimated_days_to_target: null,
+      harvest_slot_preference: "any_time",
+      harvest_ready_marked: false,
+      slot_available: false,
+      slot_open_now: false,
+      slot_start_utc: null,
+      slot_end_utc: null,
+      drying_readiness_status: "warm",
+      drying_room_temp_c: null,
+      drying_room_rh_pct: null,
+      harvest_slot_entity_id: null,
+    },
+  });
+
+  const card = new KrautControlRunCard();
+  // Cold-start getCardSize matches cardMeta("kraut-control-run-card").cardSize (4)
+  assert.equal(card.getCardSize(), 4);
+  card.setConfig({ growbox: "Flower Tent 1", show_header: true });
+  document.body.appendChild(card);
+
+  try {
+    card.hass = {
+      language: "en",
+      states: {},
+      connection: {
+        subscribeMessage: async (cb) => {
+          wsFetches += 1;
+          pushCb = cb as (p: RunOverviewPayload) => void;
+          pushCb(base);
+          return () => {};
+        },
+      },
+      callWS: async <T>() => {
+        wsFetches += 1;
+        return base as unknown as T;
+      },
+      callService: (_domain, service, data) => {
+        serviceCalls.push({ service, data });
+        return new Promise<void>((resolve, reject) => {
+          resolveService = resolve;
+          rejectService = reject;
+        });
+      },
+    };
+    await settle(card);
+
+    const root = card.shadowRoot!;
+    // Empty title attributes are omitted (no title="")
+    assert.equal(root.querySelector('[data-kpi="run_energy"]')?.hasAttribute("title"), false);
+    assert.equal(root.querySelector(".run-phase-pill")?.hasAttribute("title"), false);
+
+    // Role breakdown hides 0% entries and displays <1% for 0.3% slice
+    assert.equal(root.querySelector('[data-energy-role="other"]'), null);
+    assert.ok(
+      (root.querySelector('[data-energy-role="circulation_fan"]')?.textContent || "").includes(
+        "<1%",
+      ),
+    );
+    assert.ok(
+      (root.querySelector(".run-role-bar")?.getAttribute("aria-label") || "").includes("<1%"),
+    );
+
+    // Pre-window harvest readiness bar carries .is-muted, singular "1 check", and safe {detail} fallback
+    assert.ok(root.querySelector('[data-harvest-readiness="true"] .run-akf-fill.is-muted'));
+    assert.ok((root.textContent || "").includes("Trichomes inspected (1 check)"));
+    assert.ok(!(root.textContent || "").includes("{detail}"));
+    assert.ok((root.textContent || "").includes("Lung Room warm for 60/60 (—)"));
+
+    // Active phase step exposes aria-current="step"
+    assert.equal(
+      root.querySelector('[data-plan-phase="late_flower"]')?.getAttribute("aria-current"),
+      "step",
+    );
+    assert.equal(
+      root.querySelector('[data-plan-phase="early_veg"]')?.hasAttribute("aria-current"),
+      false,
+    );
+
+    // Clicking already-active harvest slot preference is a no-op (zero service calls)
+    root.querySelector<HTMLButtonElement>('[data-harvest-slot-pref="any_time"]')!.click();
+    await settle(card);
+    assert.equal(serviceCalls.length, 0);
+
+    // Harvest target editor: toggle label switches to Close, linked label + range validation + Escape focus
+    const targetToggle = root.querySelector<HTMLButtonElement>(
+      '[data-harvest-target-toggle="true"]',
+    )!;
+    targetToggle.click();
+    await settle(card);
+    assert.ok((targetToggle.textContent || "").includes("Close"));
+    const targetIn = root.querySelector<HTMLInputElement>('[data-harvest-target-input="true"]')!;
+    assert.ok(root.querySelector('label[for="run-harvest-target-input"]'));
+    targetIn.value = "15";
+    targetIn.dispatchEvent(new Event("input"));
+    await settle(card);
+    const targetErr = root.querySelector('[data-harvest-target-err="true"]');
+    assert.ok(targetErr);
+    assert.equal(targetErr?.getAttribute("role"), "alert");
+    assert.equal(targetIn.getAttribute("aria-invalid"), "true");
+    assert.equal(targetIn.getAttribute("aria-describedby"), "run-harvest-target-err");
+
+    // Display-only setConfig toggle keeps open target editor & draft intact and does NOT refetch
+    const fetchesBeforeToggle = wsFetches;
+    card.setConfig({ growbox: "Flower Tent 1", show_header: false });
+    await settle(card);
+    assert.equal(wsFetches, fetchesBeforeToggle);
+    assert.ok(root.querySelector('[data-harvest-target-editor="true"]'));
+    assert.equal(
+      root.querySelector<HTMLInputElement>('[data-harvest-target-input="true"]')?.value,
+      "15",
+    );
+
+    // Escape closes harvest target editor and returns focus to toggle button
+    root
+      .querySelector("ha-card")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await settle(card);
+    assert.equal(root.querySelector('[data-harvest-target-editor="true"]'), null);
+    assert.equal(root.activeElement, targetToggle);
+
+    // Trichome form exposes linked labels, role="alert", aria-invalid/describedby, and Escape close
+    const triToggle = root.querySelector<HTMLButtonElement>('[data-trichome-log-toggle="true"]')!;
+    triToggle.click();
+    await settle(card);
+    assert.ok(root.querySelector('label[for="run-tri-clear"]'));
+    assert.ok(root.querySelector('label[for="run-tri-note"]'));
+    const triAmber = root.querySelector<HTMLInputElement>('[data-trichome-input="amber"]')!;
+    triAmber.value = "50";
+    triAmber.dispatchEvent(new Event("input"));
+    await settle(card);
+    const sumErr = root.querySelector('[data-trichome-sum-err="true"]');
+    assert.equal(sumErr?.getAttribute("role"), "alert");
+    assert.equal(triAmber.getAttribute("aria-invalid"), "true");
+    assert.equal(triAmber.getAttribute("aria-describedby"), "run-trichome-sum-err");
+    root
+      .querySelector("ha-card")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await settle(card);
+    assert.equal(root.querySelector('[data-trichome-log-form="true"]'), null);
+    assert.equal(root.activeElement, triToggle);
+
+    // Phase plan editor submits via <form> Enter and closes on remote run_id change
+    const planToggle = root.querySelector<HTMLButtonElement>('[data-phase-plan-toggle="true"]')!;
+    planToggle.click();
+    await settle(card);
+    const planForm = root.querySelector<HTMLFormElement>('[data-phase-plan-editor="true"]')!;
+    assert.equal(planForm.tagName, "FORM");
+    planForm.dispatchEvent(new Event("submit", { cancelable: true }));
+    await settle(card);
+    assert.equal(serviceCalls.at(-1)?.service, "set_phase_plan");
+
+    // In-flight error from Box 1 is ignored after switching growbox via setConfig (_actionGen guard)
+    const staleReject = rejectService!;
+    card.setConfig({ growbox: "Other Tent", show_header: true });
+    await settle(card);
+    staleReject(new Error("stale_box_error"));
+    await settle(card);
+    assert.equal(root.querySelector('[data-action-error-scope="plan"]'), null);
+
+    // Re-open plan editor on Other Tent, then push remote run_id switch -> auto-closes editor
+    root.querySelector<HTMLButtonElement>('[data-phase-plan-toggle="true"]')!.click();
+    await settle(card);
+    assert.ok(root.querySelector('[data-phase-plan-editor="true"]'));
+    pushCb?.({ ...base, growbox: "Other Tent", run_id: "run-11" });
+    await settle(card);
+    assert.equal(root.querySelector('[data-phase-plan-editor="true"]'), null);
+
+    // Dismissing action error restores focus to scoped trigger
+    root.querySelector<HTMLButtonElement>('[data-harvest-slot-pref="end_of_dark_period"]')!.click();
+    await settle(card);
+    rejectService!(new Error("slot_denied"));
+    await settle(card);
+    assert.ok(root.querySelector('[data-action-error-scope="harvest"]'));
+    root.querySelector<HTMLButtonElement>('[data-dismiss-action-error="true"]')!.click();
+    await settle(card);
+    assert.equal(
+      root.activeElement,
+      root.querySelector<HTMLButtonElement>('[data-harvest-target-toggle="true"]'),
+    );
+
+    // Not-found getCardSize returns compact 2
+    pushCb?.({ found: false, language: "en" });
+    await settle(card);
+    assert.equal(card.getCardSize(), 2);
+    void resolveService;
   } finally {
     card.remove();
   }

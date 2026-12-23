@@ -14,7 +14,7 @@ import {
   renderVpdHeatmapSvg,
 } from "../charts_calculators.ts";
 import { type CalcSliderKey, VALID_CALC_KINDS } from "../constants.ts";
-import { computeCalculatorState, fmtNum } from "../physics.ts";
+import { computeCalculatorState, fmtNum, pctSuffix } from "../physics.ts";
 import type {
   BadgeState,
   CalculatorInputs,
@@ -82,12 +82,13 @@ export function renderCalculatorsTab({
   const t = loc.ui;
   const st = computeCalculatorState(inputs, loc, activeCtx);
   const { sep, isRev, metrics: m, mix } = st;
+  const pct = pctSuffix(sep);
   const tentName = activeCtx?.name || null;
   const activeCalc: CalculatorKey = VALID_CALC_KINDS.includes(calcKind) ? calcKind : "dli";
 
   const onNumInput = (key: CalcSliderKey) => (ev: Event) => {
     const el = ev.target as HTMLInputElement | null;
-    if (!el) return;
+    if (!el || el.value.trim() === "") return;
     const val = Number(el.value);
     if (Number.isFinite(val)) callbacks.onSliderInput(key, val);
   };
@@ -328,7 +329,7 @@ export function renderCalculatorsTab({
             <div class="calc-slider-group">
               <label class="slider-row" for="in-rh">
                 <span class="slider-label">${t.calc_rh}</span>
-                <strong class="slider-val" id="out-rh">${inputs.rh}%</strong>
+                <strong class="slider-val" id="out-rh">${inputs.rh}${pct}</strong>
               </label>
               <input
                 class="calc-range"
@@ -343,7 +344,7 @@ export function renderCalculatorsTab({
             </div>
 
             <div class="calc-slider-group">
-              <div class="slider-row">
+              <div class="slider-row ${t.calc_leaf_offset_tip ? "has-tooltip" : ""}">
                 <span class="slider-label calc-tip-label">
                   <label for="in-leaf-offset">${t.calc_leaf_offset}</label>
                   ${
@@ -428,7 +429,7 @@ export function renderCalculatorsTab({
                 <ha-icon icon="mdi:white-balance-sunny" aria-hidden="true"></ha-icon>
                 <span>${t.calc_night_basis_label}</span>
                 <strong class="calc-basis-vals">
-                  ${fmtNum(inputs.airTemp, sep, 1)} °C · ${inputs.rh}%
+                  ${fmtNum(inputs.airTemp, sep, 1)} °C · ${inputs.rh}${pct}
                 </strong>
               </span>
               <button
@@ -483,7 +484,7 @@ export function renderCalculatorsTab({
             <div class="calc-slider-group">
               <label class="slider-row" for="in-room-rh">
                 <span class="slider-label">${t.calc_room_rh}</span>
-                <strong class="slider-val" id="out-room-rh">${inputs.roomRh}%</strong>
+                <strong class="slider-val" id="out-room-rh">${inputs.roomRh}${pct}</strong>
               </label>
               <input
                 class="calc-range"
@@ -501,7 +502,7 @@ export function renderCalculatorsTab({
               <div class="metric-tile is-primary">
                 <div class="metric-label">${t.calc_night_rh_out}</div>
                 <div class="metric-value" id="out-night-rh">
-                  ${fmtNum(st.nightRh, sep, 1)} <small>%</small>
+                  ${fmtNum(st.nightRh, sep, 1)}${sep === "," ? html` <small>%</small>` : html`<small>%</small>`}
                 </div>
               </div>
               <div class="metric-tile">
@@ -646,10 +647,10 @@ export function renderCalculatorsTab({
             <div class="mix-ratio-wrap">
               <div class="mix-ratio-bar" aria-hidden="true">
                 <div class="mix-seg-tap" style=${`width: ${tapPct}%`}>
-                  ${tapPct >= 18 ? `${tapPct}%` : ""}
+                  ${tapPct >= 18 ? `${tapPct}${pct}` : ""}
                 </div>
                 <div class="mix-seg-ro" style=${`width: ${roPct}%`}>
-                  ${roPct >= 18 ? `${roPct}%` : ""}
+                  ${roPct >= 18 ? `${roPct}${pct}` : ""}
                 </div>
               </div>
               <div class="mix-ratio-legend">
@@ -658,14 +659,14 @@ export function renderCalculatorsTab({
                     class="chart-swatch"
                     style="--swatch: color-mix(in srgb, #f59e0b 75%, transparent);"
                   ></span>
-                  ${t.calc_mix_legend_tap} ${tapPct}%
+                  ${t.calc_mix_legend_tap} ${tapPct}${pct}
                 </span>
                 <span class="chart-legend-item">
                   <span
                     class="chart-swatch"
                     style="--swatch: color-mix(in srgb, #0ea5e9 75%, transparent);"
                   ></span>
-                  ${t.calc_mix_legend_ro} ${roPct}%
+                  ${t.calc_mix_legend_ro} ${roPct}${pct}
                 </span>
               </div>
             </div>

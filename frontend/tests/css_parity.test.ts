@@ -18,7 +18,7 @@ const COMPONENTS_DIR = path.join(SRC_ROOT, "components");
 
 /** Prefixes that must always map to a loaded CSS selector (or explicit JS hook). */
 const CHECKED_CLASS_PREFIX_RE =
-  /^(?:kc|st|ac|cc|lc|pt|ir|cur|run|ov|cam|jr|fg|set|nv|ml|ai|calc|diag|pb|tt|tp|su|ch|tg)-/;
+  /^(?:kc|st|ac|cc|lc|pt|ir|cur|run|ov|cam|jr|fg|set|sh|nav|nv|ml|ai|calc|diag|pb|tt|tp|su|ch|tg)-/;
 
 /**
  * Minimal allowlist of semantic SVG / DOM classes intentionally attached purely as
@@ -31,7 +31,6 @@ const DOM_TEST_HOOK_ALLOWLIST = new Set<string>([
   "cc-alert-banner",
   "cc-dark-band",
   "cc-hard-max-line",
-  "cc-line",
   "cc-minmax-area",
   "cc-probe-line",
   "cc-range-btn",

@@ -188,6 +188,8 @@ class NavSummaryPayload(TypedDict):
     language: str
     entry_id: NotRequired[str]
     growbox: NotRequired[str]
+    journal_path: NotRequired[str | None]
+    devices_path: NotRequired[str | None]
     status_entity_id: NotRequired[str | None]
     run_day_entity_id: NotRequired[str | None]
     phase_entity_id: NotRequired[str | None]

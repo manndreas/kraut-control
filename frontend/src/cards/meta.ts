@@ -22,8 +22,7 @@ import type { RunCardConfig } from "./run/helpers.ts";
 import type { SettingsCardConfig } from "./settings/helpers.ts";
 import type { StatusCardConfig } from "./status/status-card.ts";
 
-const _DASHBOARD_DOC_URL =
-  "https://github.com/hahn-andreas/kraut-control/blob/main/docs/DASHBOARD.md";
+const _DASHBOARD_DOC_URL = "https://github.com/manndreas/kraut-control/blob/main/docs/DASHBOARD.md";
 
 /** Detect whether the host document language targets German (`de`, `de-DE`, etc.). */
 export function isDocumentGerman(): boolean {
@@ -46,11 +45,13 @@ function _localizedLabel(
 
 const _COMMON_LABELS_EN: Readonly<Record<string, string>> = {
   growbox: "Growbox name (optional)",
+  name: "Card title (optional)",
   show_header: "Show card header",
   show_camera: "Show camera preview",
   entity: "Growbox entity (optional)",
   journal_path: "Journal navigation path (optional)",
   devices_path: "Devices navigation path (optional)",
+  field_guide_path: "Field Guide navigation path (optional)",
   navigation_path: "Navigation path (optional)",
   default_metric: "Default metric",
   default_range: "Default time range",
@@ -60,11 +61,13 @@ const _COMMON_LABELS_EN: Readonly<Record<string, string>> = {
 
 const _COMMON_LABELS_DE: Readonly<Record<string, string>> = {
   growbox: "Growbox-Name (optional)",
+  name: "Kartentitel (optional)",
   show_header: "Kartenkopf anzeigen",
   show_camera: "Kamera-Vorschau anzeigen",
   entity: "Growbox-Entität (optional)",
   journal_path: "Journal-Navigationspfad (optional)",
   devices_path: "Geräte-Navigationspfad (optional)",
+  field_guide_path: "Kraut-Guide-Navigationspfad (optional)",
   navigation_path: "Navigationspfad (optional)",
   default_metric: "Standard-Messwert",
   default_range: "Standard-Zeitraum",
@@ -158,9 +161,10 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
     stubConfig: () => ({ type: "custom:kraut-control-status-card" }),
     configForm: () =>
       buildStandardConfigForm({
-        includeGrowbox: false,
+        includeGrowbox: true,
         includeShowHeader: false,
         includeEntity: true,
+        beforeEntity: [{ name: "name", selector: { text: {} } }],
       }),
     cardSize: 2,
     gridOptions: { columns: "full", rows: "auto" },
@@ -177,8 +181,6 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
     },
     stubConfig: () => ({
       type: "custom:kraut-control-nav-card",
-      journal_path: "growbox-journal",
-      devices_path: "growbox-devices",
     }),
     configForm: () =>
       buildStandardConfigForm({
@@ -186,7 +188,17 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
         beforeEntity: [
           { name: "journal_path", selector: { text: {} } },
           { name: "devices_path", selector: { text: {} } },
+          { name: "show_journal", selector: { boolean: {} } },
+          { name: "show_devices", selector: { boolean: {} } },
         ],
+        extraLabelsEn: {
+          show_journal: "Show Run & Journal row",
+          show_devices: "Show Devices & Control row",
+        },
+        extraLabelsDe: {
+          show_journal: "Durchgang-&-Tagebuch-Zeile anzeigen",
+          show_devices: "Geräte-&-Regelung-Zeile anzeigen",
+        },
       }),
     cardSize: 2,
     gridOptions: { columns: "full", rows: "auto" },
@@ -207,8 +219,9 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
       default_range: "24h",
       show_header: true,
     }),
-    configForm: () =>
-      buildStandardConfigForm({
+    configForm: () => {
+      const de = isDocumentGerman();
+      return buildStandardConfigForm({
         beforeEntity: [
           {
             name: "default_metric",
@@ -216,9 +229,9 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
               select: {
                 mode: "dropdown",
                 options: [
-                  { value: "vpd", label: "Leaf VPD" },
-                  { value: "temp", label: "Temperature" },
-                  { value: "rh", label: "Humidity" },
+                  { value: "vpd", label: de ? "Blatt-VPD" : "Leaf VPD" },
+                  { value: "temp", label: de ? "Temperatur" : "Temperature" },
+                  { value: "rh", label: de ? "Luftfeuchte" : "Humidity" },
                 ],
               },
             },
@@ -229,16 +242,17 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
               select: {
                 mode: "dropdown",
                 options: [
-                  { value: "6h", label: "6 h" },
-                  { value: "24h", label: "24 h" },
-                  { value: "7d", label: "7 d" },
+                  { value: "6h", label: de ? "6 Std." : "6 h" },
+                  { value: "24h", label: de ? "24 Std." : "24 h" },
+                  { value: "7d", label: de ? "7 Tage" : "7 d" },
                 ],
               },
             },
           },
         ],
-      }),
-    cardSize: 4,
+      });
+    },
+    cardSize: 7,
     gridOptions: { columns: "full", rows: "auto" },
   },
   "kraut-control-field-guide-card": {
@@ -255,8 +269,9 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
       type: "custom:kraut-control-field-guide-card",
       initial_tab: "diagnostics",
     }),
-    configForm: () =>
-      buildStandardConfigForm({
+    configForm: () => {
+      const de = isDocumentGerman();
+      return buildStandardConfigForm({
         includeShowHeader: false,
         includeEntity: false,
         beforeEntity: [
@@ -266,18 +281,22 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
               select: {
                 mode: "dropdown",
                 options: [
-                  { value: "diagnostics", label: "Diagnostics" },
-                  { value: "ai_check", label: "AI Grow Check" },
-                  { value: "calculators", label: "Calculators" },
-                  { value: "targets", label: "Targets & Substrates" },
-                  { value: "chapters", label: "Handbook & Glossary" },
-                  { value: "setup", label: "My Setup" },
+                  { value: "diagnostics", label: de ? "Diagnose" : "Diagnostics" },
+                  { value: "ai_check", label: de ? "KI-Check" : "AI Grow Check" },
+                  { value: "calculators", label: de ? "Rechner" : "Calculators" },
+                  {
+                    value: "targets",
+                    label: de ? "Zielwerte & Substrate" : "Targets & Substrates",
+                  },
+                  { value: "chapters", label: de ? "Handbuch & Glossar" : "Handbook & Glossary" },
+                  { value: "setup", label: de ? "Mein Setup" : "My Setup" },
                 ],
               },
             },
           },
         ],
-      }),
+      });
+    },
     cardSize: 7,
     gridOptions: { columns: "full", rows: "auto", min_columns: 6 },
   },
@@ -295,7 +314,10 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
       type: "custom:kraut-control-phase-tip-card",
       show_header: true,
     }),
-    configForm: () => buildStandardConfigForm(),
+    configForm: () =>
+      buildStandardConfigForm({
+        beforeEntity: [{ name: "field_guide_path", selector: { text: {} } }],
+      }),
     cardSize: 4,
     gridOptions: { columns: "full", rows: "auto" },
   },
@@ -314,7 +336,7 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
       show_header: true,
     }),
     configForm: () => buildStandardConfigForm(),
-    cardSize: 2,
+    cardSize: 6,
     gridOptions: { columns: "full", rows: "auto" },
   },
   "kraut-control-actuators-card": {
@@ -331,7 +353,24 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
       type: "custom:kraut-control-actuators-card",
       show_header: true,
     }),
-    configForm: () => buildStandardConfigForm(),
+    configForm: () =>
+      buildStandardConfigForm({
+        beforeEntity: [
+          {
+            name: "scope",
+            selector: {
+              select: {
+                mode: "dropdown",
+                options: [
+                  { value: "all", label: isDocumentGerman() ? "Alle" : "All" },
+                  { value: "tent", label: "Growbox" },
+                  { value: "lung_room", label: "Lung Room" },
+                ],
+              },
+            },
+          },
+        ],
+      }),
     cardSize: 3,
     gridOptions: { columns: "full", rows: "auto" },
   },
@@ -395,7 +434,7 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
       type: "kraut-control-run-card",
       name: "KrautControl Run, Energy & Maintenance",
       description:
-        "Consolidated run progress, Current vs. Run Avg climate stability, energy & electricity cost projection, carbon filter wear bar with reset, and guarded lifecycle actions.",
+        "Consolidated run progress, Current vs. Run Avg stability, editable phase plan, gradual lights-on shift, advisory harvest readiness (trichome logger, 60/60 drying check, harvest slot), phase-aware energy & cost breakdown, carbon filter wear bar, and guarded lifecycle actions.",
       preview: true,
       documentationURL: _DASHBOARD_DOC_URL,
     },
@@ -468,8 +507,9 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
       scope: "all",
       show_header: true,
     }),
-    configForm: () =>
-      buildStandardConfigForm({
+    configForm: () => {
+      const de = isDocumentGerman();
+      return buildStandardConfigForm({
         includeGrowbox: false,
         includeShowHeader: false,
         includeEntity: false,
@@ -480,22 +520,45 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
               select: {
                 mode: "dropdown",
                 options: [
-                  { value: "all", label: "All (Global + Growboxes)" },
-                  { value: "global", label: "Global only" },
-                  { value: "growbox", label: "Single Growbox" },
-                  { value: "sensors_placement", label: "Sensors & Placement" },
-                  { value: "light_photoperiod", label: "Light & Photoperiod" },
-                  { value: "exhaust", label: "Exhaust & Carbon Filter" },
-                  { value: "circulation", label: "Circulation" },
-                  { value: "climate_vpd", label: "Climate & Leaf VPD" },
-                  { value: "appliances", label: "Climate Appliances" },
-                  { value: "quiet_hours", label: "Quiet Hours" },
+                  {
+                    value: "all",
+                    label: de ? "Alle (Global + Growboxen)" : "All (Global + Growboxes)",
+                  },
+                  { value: "global", label: de ? "Nur Global" : "Global only" },
+                  { value: "growbox", label: de ? "Einzelne Growbox" : "Single Growbox" },
+                  {
+                    value: "sensors_placement",
+                    label: de ? "Sensoren & Platzierung" : "Sensors & Placement",
+                  },
+                  {
+                    value: "light_photoperiod",
+                    label: de ? "Licht & Photoperiode" : "Light & Photoperiod",
+                  },
+                  {
+                    value: "exhaust",
+                    label: de ? "Abluft & Aktivkohlefilter" : "Exhaust & Carbon Filter",
+                  },
+                  { value: "circulation", label: de ? "Umluft" : "Circulation" },
+                  { value: "climate_vpd", label: de ? "Klima & Blatt-VPD" : "Climate & Leaf VPD" },
+                  { value: "appliances", label: de ? "Klimageräte" : "Climate Appliances" },
+                  { value: "quiet_hours", label: de ? "Nachtruhe" : "Quiet Hours" },
                   { value: "lung_room", label: "Lung Room" },
-                  { value: "irrigation", label: "Irrigation Zones" },
-                  { value: "curing", label: "Curing Containers" },
-                  { value: "device_wiring", label: "Cross-Device Wiring" },
-                  { value: "auxiliary_safety", label: "Auxiliary Sensors, Energy & Safety" },
-                  { value: "camera_export", label: "Camera, Timelapse & Export" },
+                  { value: "irrigation", label: de ? "Bewässerungszonen" : "Irrigation Zones" },
+                  { value: "curing", label: de ? "Curing-Behälter" : "Curing Containers" },
+                  {
+                    value: "device_wiring",
+                    label: de ? "Geräte-Verknüpfung" : "Cross-Device Wiring",
+                  },
+                  {
+                    value: "auxiliary_safety",
+                    label: de
+                      ? "Zusatzsensoren, Energie & Sicherheit"
+                      : "Auxiliary Sensors, Energy & Safety",
+                  },
+                  {
+                    value: "camera_export",
+                    label: de ? "Kamera, Zeitraffer & Export" : "Camera, Timelapse & Export",
+                  },
                 ],
               },
             },
@@ -503,7 +566,8 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
           { name: "growbox", selector: { text: {} } },
           { name: "show_header", selector: { boolean: {} } },
         ],
-      }),
+      });
+    },
     cardSize: 6,
     gridOptions: { columns: "full", rows: "auto", min_columns: 6 },
   },

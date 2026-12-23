@@ -12,10 +12,11 @@ export interface ActuatorsCardConfig {
   entity?: string;
   scope?: "all" | "tent" | "lung_room";
   show_header?: boolean;
+  field_guide_path?: string | null;
   language?: string;
 }
 
-export type DivergenceKind = "none" | "ramping" | "held" | "fault";
+export type DivergenceKind = "none" | "ramping" | "held" | "advisory" | "fault";
 
 export interface DeviceStatusDisplay {
   primary: string;
@@ -55,8 +56,40 @@ const _IDLE_PRIO_REASONS = new Set([
   "standby",
   "standby_monitoring",
   "dark_period",
-  "irrigation_pulse_complete",
+  "pulse_complete",
+  "target_vwc_reached",
+  "shading_open",
+  "advisor_observing",
 ]);
+
+/** Return the underlying HA `entity_id` from a possibly `role:entity_id` actuator key. */
+export function stripActuatorRolePrefix(actuatorId: string): string {
+  const colonIdx = actuatorId.indexOf(":");
+  if (colonIdx !== -1) {
+    const remainder = actuatorId.slice(colonIdx + 1);
+    if (remainder.includes(".")) return remainder;
+  }
+  return actuatorId;
+}
+
+/** Resolve the underlying Home Assistant entity ID for a device row. */
+export function resolveDeviceEntityId(
+  dev: Pick<ActuatorOverviewDevice, "actuator_id" | "entity_id">,
+): string {
+  const raw = (dev.entity_id ?? "").trim();
+  return raw || stripActuatorRolePrefix(dev.actuator_id);
+}
+
+/**
+ * Quantize climate probe readings to displayed precision (0.1 °C temp, 1% RH)
+ * so sub-display sensor noise does not trigger redundant fallback WS refreshes.
+ */
+export function quantizeSensorState(rawState: string | undefined, metric: "temp" | "rh"): string {
+  if (rawState === undefined) return "";
+  const num = Number(rawState);
+  if (!Number.isFinite(num)) return rawState;
+  return metric === "temp" ? String(Math.round(num * 10) / 10) : String(Math.round(num));
+}
 
 /**
  * Return true when the device's priority tier should be rendered as a colored badge.
@@ -68,7 +101,8 @@ export function shouldShowPriorityBadge(dev: ActuatorOverviewDevice): boolean {
   if (!dev.priority) return false;
   if (isFaultDevice(dev) || dev.excluded || dev.control_state === "manual_hold") return true;
   if (dev.actual_is_on || dev.target_turn_on === true) return true;
-  const key = (dev.reason_key ?? "").trim();
+  const rawKey = (dev.reason_key ?? "").trim();
+  const key = rawKey.includes(":") ? rawKey.slice(0, rawKey.indexOf(":")) : rawKey;
   return Boolean(key && !_IDLE_PRIO_REASONS.has(key));
 }
 
@@ -133,7 +167,7 @@ export function roleAccentColor(role: string): string {
 
 /** Format capability-honest Actual / Target display without redundant identical arrows. */
 export function formatDeviceStatusDisplay(dev: ActuatorOverviewDevice): DeviceStatusDisplay {
-  if (dev.is_unavailable) {
+  if (dev.is_unavailable || dev.control_state === "unavailable") {
     return {
       primary: dev.actual_label,
       target: null,
@@ -155,6 +189,8 @@ export function formatDeviceStatusDisplay(dev: ActuatorOverviewDevice): DeviceSt
       divergenceKind = "fault";
     } else if (dev.excluded || dev.control_state === "manual_hold") {
       divergenceKind = "held";
+    } else if (dev.control_state === "advisor" || dev.control_state === "standby") {
+      divergenceKind = "advisory";
     }
     return {
       primary: dev.actual_label,
@@ -178,21 +214,27 @@ export function formatDeviceStatusDisplay(dev: ActuatorOverviewDevice): DeviceSt
  */
 export function groupActuatorDevices(devices: ActuatorOverviewDevice[]): ScopeSection[] {
   const scopeOrder: string[] = [];
-  const byScope = new Map<string, { label: string; devs: ActuatorOverviewDevice[] }>();
+  const byScope = new Map<
+    string,
+    { scope: string; label: string; devs: ActuatorOverviewDevice[] }
+  >();
   for (const dev of devices) {
     const sc = dev.scope || "tent";
-    let bucket = byScope.get(sc);
+    const label = dev.scope_label || sc;
+    // Irrigation subentries carry per-zone names in scope_label; keep distinct zones separate.
+    const bucketKey = sc === "irrigation" ? `${sc}\0${label}` : sc;
+    let bucket = byScope.get(bucketKey);
     if (!bucket) {
-      bucket = { label: dev.scope_label || sc, devs: [] };
-      byScope.set(sc, bucket);
-      scopeOrder.push(sc);
+      bucket = { scope: sc, label, devs: [] };
+      byScope.set(bucketKey, bucket);
+      scopeOrder.push(bucketKey);
     }
     bucket.devs.push(dev);
   }
 
   const showHeading = scopeOrder.length > 1;
-  return scopeOrder.map((sc) => {
-    const bucket = byScope.get(sc)!;
+  return scopeOrder.map((bucketKey) => {
+    const bucket = byScope.get(bucketKey)!;
     const roleOrder: string[] = [];
     const byRole = new Map<string, ActuatorOverviewDevice[]>();
     for (const dev of bucket.devs) {
@@ -229,7 +271,7 @@ export function groupActuatorDevices(devices: ActuatorOverviewDevice[]): ScopeSe
     });
 
     return {
-      scope: sc,
+      scope: bucket.scope,
       scopeLabel: bucket.label,
       showHeading,
       items,
