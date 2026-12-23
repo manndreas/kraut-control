@@ -46,6 +46,7 @@ function _localizedLabel(
 
 const _COMMON_LABELS_EN: Readonly<Record<string, string>> = {
   growbox: "Growbox name (optional)",
+  name: "Card title (optional)",
   show_header: "Show card header",
   show_camera: "Show camera preview",
   entity: "Growbox entity (optional)",
@@ -60,6 +61,7 @@ const _COMMON_LABELS_EN: Readonly<Record<string, string>> = {
 
 const _COMMON_LABELS_DE: Readonly<Record<string, string>> = {
   growbox: "Growbox-Name (optional)",
+  name: "Kartentitel (optional)",
   show_header: "Kartenkopf anzeigen",
   show_camera: "Kamera-Vorschau anzeigen",
   entity: "Growbox-Entität (optional)",
@@ -158,9 +160,10 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
     stubConfig: () => ({ type: "custom:kraut-control-status-card" }),
     configForm: () =>
       buildStandardConfigForm({
-        includeGrowbox: false,
+        includeGrowbox: true,
         includeShowHeader: false,
         includeEntity: true,
+        beforeEntity: [{ name: "name", selector: { text: {} } }],
       }),
     cardSize: 2,
     gridOptions: { columns: "full", rows: "auto" },

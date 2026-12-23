@@ -54,6 +54,7 @@ export const KC_STATUS_CHIPS_STYLES = css`
   }
 
   .kc-ctx-chip {
+    border-radius: 16px;
     background: color-mix(in srgb, var(--kc-ctx-accent, var(--warning-color, #f59e0b)) 10%, transparent);
     border-color: color-mix(in srgb, var(--kc-ctx-accent, var(--warning-color, #f59e0b)) 32%, transparent);
     max-width: 100%;
@@ -120,10 +121,12 @@ export const KC_STATUS_CHIPS_STYLES = css`
 
   .kc-ctx-hint-label {
     min-width: 0;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 
   .kc-ctx-hint-more {
+    flex-shrink: 0;
+    white-space: nowrap;
     font-size: var(--kc-font-xs);
     font-weight: 600;
     padding: 0 5px;
@@ -132,29 +135,41 @@ export const KC_STATUS_CHIPS_STYLES = css`
     color: var(--primary-text-color);
   }
 
+  /* Separate hint action controls from <kc-tooltip> (7px expanded hit area) and each other
+     so WCAG 2.5.8 >= 24px touch targets never overlap between Snooze and Dismiss. */
+  .kc-ctx-hint-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: 5px;
+    flex-shrink: 0;
+  }
+
   .kc-ctx-hint-btn {
     position: relative;
     appearance: none;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 22px;
-    height: 22px;
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    margin: -2px 0;
     padding: 0;
     border: none;
     border-radius: 50%;
     background: transparent;
     color: var(--secondary-text-color);
     cursor: pointer;
-    --mdc-icon-size: 14px;
+    --mdc-icon-size: 15px;
     transition: background-color 0.15s ease, color 0.15s ease;
   }
 
-  /* Expand pointer/touch hit target to 30x30px (WCAG 2.5.8 >= 24px) without bloating inline chips. */
+  /* Expand pointer/touch hit target to 28x28px without overlapping adjacent buttons (6px gap). */
   .kc-ctx-hint-btn::after {
     content: "";
     position: absolute;
-    inset: -4px;
+    inset: -2px;
   }
 
   .kc-ctx-hint-btn:hover:not(:disabled) {
@@ -270,28 +285,30 @@ export function renderStatusContextChips(
               ${
                 hintActions
                   ? html`
-                    <button
-                      type="button"
-                      class="kc-ctx-hint-btn"
-                      data-action="snooze-hint"
-                      title=${labels.action_hint_snooze}
-                      aria-label=${labels.action_hint_snooze}
-                      ?disabled=${hintActions.busy}
-                      @click=${(ev: Event) => hintActions.onAction(ev, actionHintChip.code, false)}
-                    >
-                      <ha-icon icon="mdi:clock-outline" aria-hidden="true"></ha-icon>
-                    </button>
-                    <button
-                      type="button"
-                      class="kc-ctx-hint-btn"
-                      data-action="dismiss-hint"
-                      title=${labels.action_hint_dismiss}
-                      aria-label=${labels.action_hint_dismiss}
-                      ?disabled=${hintActions.busy}
-                      @click=${(ev: Event) => hintActions.onAction(ev, actionHintChip.code, true)}
-                    >
-                      <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-                    </button>
+                    <span class="kc-ctx-hint-actions">
+                      <button
+                        type="button"
+                        class="kc-ctx-hint-btn"
+                        data-action="snooze-hint"
+                        title=${labels.action_hint_snooze}
+                        aria-label=${`${labels.action_hint_snooze}: ${actionHintChip.label}`}
+                        ?disabled=${hintActions.busy}
+                        @click=${(ev: Event) => hintActions.onAction(ev, actionHintChip.code, false)}
+                      >
+                        <ha-icon icon="mdi:clock-outline" aria-hidden="true"></ha-icon>
+                      </button>
+                      <button
+                        type="button"
+                        class="kc-ctx-hint-btn"
+                        data-action="dismiss-hint"
+                        title=${labels.action_hint_dismiss}
+                        aria-label=${`${labels.action_hint_dismiss}: ${actionHintChip.label}`}
+                        ?disabled=${hintActions.busy}
+                        @click=${(ev: Event) => hintActions.onAction(ev, actionHintChip.code, true)}
+                      >
+                        <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+                      </button>
+                    </span>
                   `
                   : nothing
               }

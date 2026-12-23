@@ -134,7 +134,8 @@ export class KrautControlPriorityBadge extends LitElement {
         padding: 2px 0;
         border: none;
         background: none;
-        color: var(--primary-color, #03a9f4);
+        /* WCAG 2.1 AA >= 4.5:1 link contrast on both Light (#fff) and Dark (#1c1c1c) tooltips. */
+        color: color-mix(in srgb, var(--primary-color, #03a9f4) 65%, var(--primary-text-color));
         font-family: inherit;
         font-size: var(--kc-font-xs);
         font-weight: 600;

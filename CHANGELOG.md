@@ -150,6 +150,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   alignment, clickable icons, WCAG AA fault contrast, `prefers-reduced-motion`,
   fallback power-throttle error loops, `scope` config-form selection, ARIA
   labels/focus return, and EN/DE unit & plural formatting.
+- **Controller Status Card (`status-card`):** Hydrated alerts, pause/hold
+  timers, and **Resume Autopilot** automatically for standalone Card Picker
+  placements and exposed `growbox`/`name` in the visual editor; tracked
+  `limited_actuators` target/role labels, `climate_conflict` labels/details, and
+  resume-button availability reactively; eliminated overlapping Snooze/Dismiss
+  touch hitboxes and button squish inside Action-Hint chips; fixed misleading
+  alert tooltips, explicit `language` overrides vs. `formatEntityState`,
+  `context_subtitle` preservation, invalid `<div>`-in-`<button>` markup,
+  `aria-describedby` screen-reader context, wrap-safe drill-down icons,
+  WCAG AA icon/link contrast, in-flight `setConfig` guards, dynamic card sizing,
+  and stale i18n keys.
 - **Dashboard Cards, Timers & Mobile Polish:** Preserved card content during
   brief refresh errors, fixed clock-skew countdown drift and stale `"1 min"`
   timers (syncing on browser tab resume), made Curing jar gauges

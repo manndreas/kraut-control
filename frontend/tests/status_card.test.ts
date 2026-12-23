@@ -13,6 +13,7 @@ const {
   formatPriorityBadge,
   shouldShowResumeAction,
 } = await import("../src/cards/status/status-card.ts");
+const { STATUS_CARD_I18N } = await import("../src/generated/i18n/status_card.ts");
 const { dismissFallbackToast } = await import("../src/toast.ts");
 
 test("status card helpers map every ControllerStatus tone/icon, priority badge, and resume visibility", () => {
@@ -1199,7 +1200,6 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
 
 test("Status card collects active_state, numeric above, and binary parity alerts", async () => {
   const { collectActiveAlerts } = await import("../src/cards/status/helpers.ts");
-  const { STATUS_CARD_I18N } = await import("../src/generated/i18n/status_card.ts");
 
   const active = collectActiveAlerts(
     [
@@ -1253,7 +1253,7 @@ test("Status card collects active_state, numeric above, and binary parity alerts
   );
   assert.equal(active[3].navigationPath, "tent-1-journal");
 
-  // Rendered alert tooltips resolve open_lung_rooms ONLY for lung_room_mold_risk, not every navigable alert
+  // Rendered alert tooltips honestly reflect navigationPath vs. more-info action
   const el = document.createElement("kraut-control-status-card") as InstanceType<
     typeof KrautControlStatusCard
   >;
@@ -1269,10 +1269,19 @@ test("Status card collects active_state, numeric above, and binary parity alerts
           navigation_path: "lung-rooms",
         },
         {
+          entity: "binary_sensor.room_mold_inline",
+          kind: "lung_room_mold_risk",
+        },
+        {
           entity: "sensor.tent_carbon_filter_wear_hours",
           kind: "carbon_filter_replace",
           above: 7296.0,
           navigation_path: "tent-1-journal",
+        },
+        {
+          entity: "binary_sensor.tent_fault",
+          kind: "device_fault",
+          navigation_path: "tent-1-devices",
         },
       ],
     });
@@ -1281,7 +1290,9 @@ test("Status card collects active_state, numeric above, and binary parity alerts
       states: {
         "sensor.tent_status": { state: "optimal", attributes: {} },
         "binary_sensor.room_mold": { state: "on", attributes: {} },
+        "binary_sensor.room_mold_inline": { state: "on", attributes: {} },
         "sensor.tent_carbon_filter_wear_hours": { state: "7400.5", attributes: {} },
+        "binary_sensor.tent_fault": { state: "on", attributes: {} },
       },
       callWS: async <T>(): Promise<T> => ({}) as T,
     };
@@ -1291,12 +1302,395 @@ test("Status card collects active_state, numeric above, and binary parity alerts
     const roomBtn = root.querySelector<HTMLButtonElement>(
       '.st-alert-item[data-alert-entity="binary_sensor.room_mold"]',
     )!;
+    const roomInlineBtn = root.querySelector<HTMLButtonElement>(
+      '.st-alert-item[data-alert-entity="binary_sensor.room_mold_inline"]',
+    )!;
     const filterBtn = root.querySelector<HTMLButtonElement>(
       '.st-alert-item[data-alert-entity="sensor.tent_carbon_filter_wear_hours"]',
     )!;
+    const faultNavBtn = root.querySelector<HTMLButtonElement>(
+      '.st-alert-item[data-alert-entity="binary_sensor.tent_fault"]',
+    )!;
     assert.equal(roomBtn.title, STATUS_CARD_I18N.en.open_lung_rooms);
-    assert.equal(filterBtn.title, STATUS_CARD_I18N.en.open_details);
+    assert.equal(roomInlineBtn.title, STATUS_CARD_I18N.en.open_details);
+    assert.equal(filterBtn.title, STATUS_CARD_I18N.en.open_journal);
+    assert.equal(faultNavBtn.title, STATUS_CARD_I18N.en.open_view);
   } finally {
     el.remove();
+  }
+});
+
+test("Status card self-hydrates alerts, timers, resume button, dynamic cardSize, and reconnect hydration", async () => {
+  const futureIso = new Date(Date.now() + 18 * 60_000).toISOString();
+  const serviceCalls: Array<{ domain: string; service: string; data: unknown }> = [];
+  let wsCount = 0;
+
+  const el = document.createElement("kraut-control-status-card") as InstanceType<
+    typeof KrautControlStatusCard
+  >;
+  document.body.appendChild(el);
+
+  try {
+    el.setConfig({ growbox: "Flower Tent", language: "en" });
+    el.hass = {
+      locale: { language: "en" },
+      states: {
+        "sensor.flower_tent_status": {
+          state: "paused_maintenance",
+          attributes: {
+            status_reason: "Maintenance pause active",
+            active_priority: "P2_EQUIPMENT_AND_FILTER_GUARD",
+          },
+        },
+        "sensor.flower_tent_maint_ends": { state: futureIso },
+        "binary_sensor.flower_tent_fault": {
+          state: "on",
+          attributes: { fault_summary: "Humidifier offline" },
+        },
+        "button.flower_tent_resume": { state: "unknown" },
+      },
+      callWS: async <T>(): Promise<T> => {
+        wsCount += 1;
+        return {
+          found: true,
+          language: "en",
+          heading: "",
+          status_entity_id: "sensor.flower_tent_status",
+          resume_entity_id: "button.flower_tent_resume",
+          maintenance_pause_ends_entity_id: "sensor.flower_tent_maint_ends",
+          manual_hold_ends_entity_id: "sensor.flower_tent_hold_ends",
+          status_alerts: [
+            {
+              entity: "binary_sensor.flower_tent_fault",
+              kind: "device_fault",
+              severity: "error",
+              detail_attribute: "fault_summary",
+            },
+          ],
+        } as PhaseTipPayload as T;
+      },
+      callService: async (domain, service, data) => {
+        serviceCalls.push({ domain, service, data });
+      },
+    };
+    await settle(el);
+
+    const root = el.shadowRoot!;
+    assert.equal(wsCount, 1);
+    assert.ok(root.querySelector("ha-card.tone-red.state-tone-amber"));
+    assert.ok(
+      root.querySelector('.st-alert-item[data-alert-entity="binary_sensor.flower_tent_fault"]'),
+    );
+    assert.ok(root.querySelector('button[data-timer-kind="maintenance_pause"]'));
+    const resumeBtn = root.querySelector<HTMLButtonElement>('[data-action="resume-autopilot"]');
+    assert.ok(resumeBtn);
+    assert.equal(resumeBtn.disabled, false);
+    // 2 base + 1 active alert + 1 footer = 4
+    assert.equal(el.getCardSize(), 4);
+
+    resumeBtn.click();
+    await settle(el);
+    assert.equal(serviceCalls.length, 1);
+    assert.deepEqual(serviceCalls[0].data, { entity_id: "button.flower_tent_resume" });
+
+    // Reconnect after mid-flight disconnect restarts hydration immediately without waiting for hass tick
+    let resolveFirst!: (v: PhaseTipPayload) => void;
+    let reconnectCalls = 0;
+    const reconEl = document.createElement("kraut-control-status-card") as InstanceType<
+      typeof KrautControlStatusCard
+    >;
+    document.body.appendChild(reconEl);
+    reconEl.setConfig({ growbox: "Reconnect Tent" });
+    reconEl.hass = {
+      locale: { language: "en" },
+      states: { "sensor.recon_status": { state: "optimal", attributes: {} } },
+      callWS: <T>(): Promise<T> => {
+        reconnectCalls += 1;
+        if (reconnectCalls === 1) {
+          return new Promise<T>((resolve) => {
+            resolveFirst = (v) => resolve(v as T);
+          });
+        }
+        return Promise.resolve({
+          found: true,
+          language: "en",
+          heading: "",
+          status_entity_id: "sensor.recon_status",
+        } as PhaseTipPayload as T);
+      },
+    };
+    assert.equal(reconnectCalls, 1);
+    reconEl.remove();
+    resolveFirst({
+      found: true,
+      language: "en",
+      heading: "",
+      status_entity_id: "sensor.recon_status",
+    });
+    document.body.appendChild(reconEl);
+    await settle(reconEl);
+    assert.equal(reconnectCalls, 2);
+    assert.ok(reconEl.shadowRoot!.querySelector("ha-card.tone-green"));
+    reconEl.remove();
+  } finally {
+    el.remove();
+    dismissFallbackToast();
+  }
+});
+
+test("Status card watches limited_actuators/conflict details, disables unavailable resume, respects language override, and fixes A11y/in-flight guards", async () => {
+  const el = document.createElement("kraut-control-status-card") as InstanceType<
+    typeof KrautControlStatusCard
+  >;
+  document.body.appendChild(el);
+
+  try {
+    // 1. Config form exposes growbox, name, and entity with EN/DE labels
+    const form = KrautControlStatusCard.getConfigForm() as {
+      schema: Array<{ name: string }>;
+      computeLabel: (field: { name: string }) => string;
+    };
+    assert.deepEqual(
+      form.schema.map((f) => f.name),
+      ["growbox", "name", "entity"],
+    );
+    const prevDocLang = document.documentElement.lang;
+    document.documentElement.lang = "de";
+    assert.equal(form.computeLabel({ name: "growbox" }), "Growbox-Name (optional)");
+    assert.equal(form.computeLabel({ name: "name" }), "Kartentitel (optional)");
+    document.documentElement.lang = "en";
+    assert.equal(form.computeLabel({ name: "name" }), "Card title (optional)");
+    document.documentElement.lang = prevDocLang;
+
+    // 2. Reactive signature tracks unconstrained_pct, role_label, conflict_label/detail, and resume availability
+    let resumePressed = 0;
+    const makeHass = (overrides: {
+      unconstrained: number;
+      roleLabel: string;
+      conflictLabel: string;
+      conflictDetail: string;
+      resumeState: string;
+    }): HomeAssistant => ({
+      locale: { language: "en" },
+      states: {
+        "sensor.tent_status": {
+          state: "paused_maintenance",
+          attributes: {
+            status_reason: "Paused",
+            climate_conflict: "future_custom_conflict",
+            climate_conflict_label: overrides.conflictLabel,
+            climate_conflict_detail: overrides.conflictDetail,
+            limited_actuators: [
+              {
+                role: "exhaust_fan",
+                role_label: overrides.roleLabel,
+                kind: "user_max",
+                unconstrained_pct: overrides.unconstrained,
+                applied_pct: 60,
+                relevant: true,
+                safety_purge_capped: false,
+              },
+            ],
+            action_hints: [
+              {
+                code: "open_window_cool",
+                severity: "info",
+                title: "Open window to cool",
+                detail: "Outdoors 6 °C cooler",
+              },
+            ],
+          },
+        },
+        "button.tent_resume": { state: overrides.resumeState },
+      },
+      callWS: async <T>(): Promise<T> => ({}) as T,
+      callService: async () => {
+        resumePressed += 1;
+      },
+    });
+
+    el.setConfig({
+      entity: "sensor.tent_status",
+      resume_entity: "button.tent_resume",
+      language: "en",
+    });
+    el.hass = makeHass({
+      unconstrained: 75,
+      roleLabel: "Exhaust fan",
+      conflictLabel: "Custom A",
+      conflictDetail: "Detail A",
+      resumeState: "unavailable",
+    });
+    await settle(el);
+
+    const root = el.shadowRoot!;
+    const limitTip = (): string =>
+      String(root.querySelector(".st-limit-chip kc-tooltip")?.getAttribute("text") || "");
+    const conflictTip = (): string =>
+      String(root.querySelector(".st-conflict-chip kc-tooltip")?.getAttribute("text") || "");
+
+    assert.ok(limitTip().includes("Exhaust fan: 60% (target 75%)"));
+    assert.ok(root.querySelector(".st-conflict-chip")?.textContent?.includes("Custom A"));
+    assert.equal(conflictTip(), "Detail A");
+
+    // Unavailable resume button is disabled and blocks clicks
+    const resumeBtn = root.querySelector<HTMLButtonElement>('[data-action="resume-autopilot"]')!;
+    assert.equal(resumeBtn.disabled, true);
+    resumeBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    assert.equal(resumePressed, 0);
+
+    // Contextual aria-labels on action hint buttons include the hint title
+    assert.equal(
+      root.querySelector('[data-action="snooze-hint"]')?.getAttribute("aria-label"),
+      "Snooze 2 h: Open window to cool",
+    );
+    assert.equal(
+      root.querySelector('[data-action="dismiss-hint"]')?.getAttribute("aria-label"),
+      "Dismiss hint: Open window to cool",
+    );
+
+    // Updating only unconstrained_pct, role_label, conflict_label/detail, and resumeState re-renders
+    el.hass = makeHass({
+      unconstrained: 95,
+      roleLabel: "Main Exhaust",
+      conflictLabel: "Custom B",
+      conflictDetail: "Detail B",
+      resumeState: "unknown",
+    });
+    await settle(el);
+    assert.ok(limitTip().includes("Main Exhaust: 60% (target 95%)"));
+    assert.ok(root.querySelector(".st-conflict-chip")?.textContent?.includes("Custom B"));
+    assert.equal(conflictTip(), "Detail B");
+    assert.equal(resumeBtn.disabled, false);
+
+    // 3. Explicit config.language overrides HA formatEntityState locale; context_subtitle preserved; valid HTML5 & aria-describedby
+    el.setConfig({
+      entity: "sensor.tent_status",
+      language: "de",
+      context_subtitle: "Zelte: Flower Tent 1",
+    });
+    el.hass = {
+      locale: { language: "en" },
+      states: {
+        "sensor.tent_status": {
+          state: "advisor_observing",
+          attributes: {
+            advisor_recommendation: "Abluft-Minimum erhöhen",
+          },
+        },
+      },
+      formatEntityState: () => "English HA State Label",
+      callWS: async <T>(): Promise<T> => ({}) as T,
+    };
+    await settle(el);
+
+    assert.equal(root.querySelector(".st-state-title")?.textContent?.trim(), "Advisor beobachtet");
+    const primaryBtn = root.querySelector<HTMLButtonElement>(".st-primary-btn")!;
+    assert.equal(primaryBtn.getAttribute("aria-describedby"), "st-reason");
+    assert.equal(primaryBtn.querySelector("div"), null, "button must not contain flow <div>");
+    const reasonSpan = root.querySelector<HTMLElement>("#st-reason.st-reason")!;
+    assert.equal(reasonSpan.tagName.toLowerCase(), "span");
+    assert.equal(reasonSpan.textContent?.trim(), "Abluft-Minimum erhöhen · Zelte: Flower Tent 1");
+
+    // manual_override and unavailable also combine cleanly with context_subtitle
+    el.hass = {
+      locale: { language: "de" },
+      states: {
+        "sensor.tent_status": {
+          state: "manual_override",
+          attributes: { manual_override_names: ["Abluft"] },
+        },
+      },
+      callWS: async <T>(): Promise<T> => ({}) as T,
+    };
+    await settle(el);
+    assert.equal(
+      root.querySelector(".st-reason")?.textContent?.trim(),
+      "Manuelle Haltezeit: Abluft · Zelte: Flower Tent 1",
+    );
+
+    el.hass = {
+      locale: { language: "de" },
+      states: { "sensor.tent_status": { state: "unavailable", attributes: {} } },
+      callWS: async <T>(): Promise<T> => ({}) as T,
+    };
+    await settle(el);
+    assert.equal(
+      root.querySelector(".st-reason")?.textContent?.trim(),
+      `${STATUS_CARD_I18N.de.unavailable_detail} · Zelte: Flower Tent 1`,
+    );
+
+    // 4. setConfig during in-flight resume/hint action clears busy and discards stale errors
+    let rejectResume!: (e: unknown) => void;
+    let rejectHint!: (e: unknown) => void;
+    el.setConfig({
+      entity: "sensor.old_tent",
+      resume_entity: "button.old_resume",
+      language: "en",
+    });
+    el.hass = {
+      locale: { language: "en" },
+      states: {
+        "sensor.old_tent": {
+          state: "paused_maintenance",
+          attributes: {
+            action_hints: [
+              { code: "check_filter", severity: "info", title: "Check filter", detail: "" },
+            ],
+          },
+        },
+        "sensor.new_tent": {
+          state: "paused_maintenance",
+          attributes: {
+            action_hints: [
+              { code: "check_filter", severity: "info", title: "Check filter", detail: "" },
+            ],
+          },
+        },
+      },
+      callService: () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectResume = reject;
+        }),
+      callWS: <T>(): Promise<T> =>
+        new Promise<T>((_resolve, reject) => {
+          rejectHint = reject;
+        }),
+    };
+    await settle(el);
+    root.querySelector<HTMLButtonElement>('[data-action="resume-autopilot"]')!.click();
+    root.querySelector<HTMLButtonElement>('[data-action="snooze-hint"]')!.click();
+    await settle(el);
+    assert.equal(
+      root.querySelector<HTMLButtonElement>('[data-action="resume-autopilot"]')!.disabled,
+      true,
+    );
+    assert.equal(
+      root.querySelector<HTMLButtonElement>('[data-action="snooze-hint"]')!.disabled,
+      true,
+    );
+
+    // Switching config immediately resets busy flags and ignores late rejections from previous tent
+    el.setConfig({
+      entity: "sensor.new_tent",
+      resume_entity: "button.new_resume",
+      language: "en",
+    });
+    await settle(el);
+    assert.equal(
+      root.querySelector<HTMLButtonElement>('[data-action="resume-autopilot"]')!.disabled,
+      false,
+    );
+    assert.equal(
+      root.querySelector<HTMLButtonElement>('[data-action="snooze-hint"]')!.disabled,
+      false,
+    );
+    rejectResume(new Error("stale resume error"));
+    rejectHint(new Error("stale hint error"));
+    await settle(el);
+    assert.equal(root.querySelector(".kc-alert.is-error"), null);
+  } finally {
+    el.remove();
+    dismissFallbackToast();
   }
 });

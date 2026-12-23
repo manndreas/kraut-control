@@ -507,6 +507,12 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     target_keys = [item["key"] for item in live_tip["targets"]]
     assert target_keys == ["temp", "rh", "vpd", "dli"]
     assert "65–68% rF" in live_tip["targets"][1]["value"]
+    # Standalone status-card hydration fields accompany status_entity_id
+    assert live_tip["resume_entity_id"] and live_tip["resume_entity_id"].startswith("button.")
+    assert live_tip["maintenance_pause_ends_entity_id"] is not None
+    assert live_tip["manual_hold_ends_entity_id"] is not None
+    hydrated_alert_kinds = {a.get("kind") for a in live_tip["status_alerts"]}
+    assert {"device_fault", "sensor_degraded", "condensation_risk"}.issubset(hydrated_alert_kinds)
 
     entry2 = make_growbox_entry(
         name="Auto Tent",

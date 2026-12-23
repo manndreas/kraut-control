@@ -308,3 +308,28 @@ export function collectActiveTimers(
 
   return timers;
 }
+
+/** Return truthful hover tooltip describing what clicking `alert` will do. */
+export function resolveAlertTooltip(
+  alert: ResolvedStatusAlert,
+  labels: StatusLocaleStrings,
+): string {
+  if (!alert.navigationPath) {
+    return labels.open_details;
+  }
+  if (alert.kind === "lung_room_mold_risk") {
+    return labels.open_lung_rooms;
+  }
+  if (alert.kind === "carbon_filter_replace") {
+    return labels.open_journal;
+  }
+  return labels.open_view;
+}
+
+/** Split a multi-word title so its trailing word stays bound to an inline drill-down icon. */
+export function splitTrailingWordForWrap(text: string): { prefix: string; tail: string } {
+  const trimmed = text.trim();
+  if (!trimmed) return { prefix: "", tail: "" };
+  const match = /^(.*\s)(\S+)$/s.exec(trimmed);
+  return match ? { prefix: match[1], tail: match[2] } : { prefix: "", tail: trimmed };
+}

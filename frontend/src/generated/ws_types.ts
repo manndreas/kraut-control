@@ -304,6 +304,19 @@ export interface PhaseTipSubstrateNote {
   tip: string;
 }
 
+export interface StatusAlertConfigPayload {
+  entity: string;
+  kind?: OverviewAlertKind;
+  severity?: OverviewAlertSeverity;
+  name?: string;
+  context?: string;
+  icon?: string;
+  detail_attribute?: string;
+  navigation_path?: string;
+  active_state?: string;
+  above?: number;
+}
+
 export interface PhaseTipPayload {
   found: boolean;
   language: string;
@@ -312,6 +325,10 @@ export interface PhaseTipPayload {
   phase?: string;
   phase_entity_id?: string | null;
   status_entity_id?: string | null;
+  resume_entity_id?: string | null;
+  maintenance_pause_ends_entity_id?: string | null;
+  manual_hold_ends_entity_id?: string | null;
+  status_alerts?: StatusAlertConfigPayload[];
   heading: string;
   phase_title?: string;
   custom_recipe_name?: string | null;

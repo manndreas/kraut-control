@@ -561,6 +561,72 @@ test("kraut-control-status-card renders integrated Tier-1 alerts, timers, and ze
     wrapper.style.width = "360px";
     await nextFrame(card);
     assertZeroOverflow(haCard);
+
+    // Verify Action-Hint chip hit targets do not overlap and buttons are never squished at 360px,
+    // and multi-word status titles keep the trailing drill-down icon bound on the same line.
+    card.hass = {
+      ...card.hass!,
+      states: {
+        ...card.hass!.states,
+        "sensor.browser_tent_status": {
+          state: "emergency_thermal_cutoff",
+          attributes: {
+            status_reason: "Übertemperatur-Notabschaltung aktiv · Lampe auf 0 %",
+            active_priority: "P0_LIFE_AND_FLOOD_SAFETY",
+            maintenance_pause_active: true,
+            action_hints: [
+              {
+                code: "open_window_dry",
+                severity: "warning",
+                title: "Fenster zum Entfeuchten öffnen",
+                detail: "Außenluft ist deutlich trockener als der Raum",
+              },
+              {
+                code: "check_filter",
+                severity: "info",
+                title: "Aktivkohlefilter prüfen",
+                detail: "92 % Laufzeit erreicht",
+              },
+            ],
+          },
+        },
+      },
+    };
+    await nextFrame(card);
+    assertZeroOverflow(haCard);
+
+    const hintChip = card.shadowRoot?.querySelector<HTMLElement>(".st-hint-chip");
+    expect(hintChip).not.toBeNull();
+    const hintTip = hintChip?.querySelector<HTMLElement>("kc-tooltip");
+    const tipBtn = hintTip?.shadowRoot?.querySelector<HTMLButtonElement>(".kc-tip-btn");
+    const snoozeBtn = hintChip?.querySelector<HTMLButtonElement>('[data-action="snooze-hint"]');
+    const dismissBtn = hintChip?.querySelector<HTMLButtonElement>('[data-action="dismiss-hint"]');
+    expect(tipBtn).not.toBeNull();
+    expect(snoozeBtn).not.toBeNull();
+    expect(dismissBtn).not.toBeNull();
+
+    const tipRect = tipBtn!.getBoundingClientRect();
+    const snoozeRect = snoozeBtn!.getBoundingClientRect();
+    const dismissRect = dismissBtn!.getBoundingClientRect();
+    // WCAG 2.5.8 >= 24x24px buttons with zero flex squish
+    expect(snoozeRect.width).toBeGreaterThanOrEqual(23.5);
+    expect(snoozeRect.height).toBeGreaterThanOrEqual(23.5);
+    expect(dismissRect.width).toBeGreaterThanOrEqual(23.5);
+    expect(dismissRect.height).toBeGreaterThanOrEqual(23.5);
+    // Expanded ::after hit boxes (tooltip +7px, hint buttons ±2px) must not overlap
+    expect(tipRect.right + 7).toBeLessThanOrEqual(snoozeRect.left - 2 + 0.5);
+    expect(snoozeRect.right + 2).toBeLessThanOrEqual(dismissRect.left - 2 + 0.5);
+
+    // Trailing word + drill-down icon must stay bound together (never orphaned onto its own line)
+    const tailEl = card.shadowRoot?.querySelector<HTMLElement>(".st-title-tail");
+    const drillEl = card.shadowRoot?.querySelector<HTMLElement>(".st-drill-icon");
+    expect(tailEl).not.toBeNull();
+    expect(drillEl).not.toBeNull();
+    expect(getComputedStyle(tailEl!).whiteSpace).toBe("nowrap");
+    const tailRect = tailEl!.getBoundingClientRect();
+    const drillRect = drillEl!.getBoundingClientRect();
+    expect(Math.abs(drillRect.top - tailRect.top)).toBeLessThan(12);
+    expect(drillRect.left).toBeGreaterThan(tailRect.left);
   } finally {
     cleanup();
   }
