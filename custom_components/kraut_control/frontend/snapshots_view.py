@@ -293,7 +293,9 @@ class KrautControlSnapshotView(HomeAssistantView):
         target_path, content_type, etag = verified
         # Timelapses regenerate in place at a stable URL, so force ETag revalidation (304 on hit);
         # immutable JPEGs can cache privately for 5 minutes.
-        cache_control = "private, no-cache" if content_type == "image/gif" else "private, max-age=300"
+        cache_control = (
+            "private, no-cache" if content_type == "image/gif" else "private, max-age=300"
+        )
         headers = {
             "Cache-Control": cache_control,
             "ETag": etag,

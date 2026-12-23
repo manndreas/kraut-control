@@ -609,7 +609,10 @@ test("Lit Journal edit-run panel edits all fields, closes cleanly, handles error
   currentPayload = makeJournalPayload({
     selected_run: { ...minimalRun, genetics_type: "autoflower" },
   });
-  card.setConfig({ growbox: "Main Tent" });
+  card.hass = {
+    ...hass,
+    states: { "sensor.main_tent_controller_status": { state: "warming" } },
+  };
   await settle(card);
   const autoBadge = root.querySelector('[data-genetics-badge="true"]');
   assert.ok(autoBadge?.classList.contains("is-auto"));
@@ -618,7 +621,10 @@ test("Lit Journal edit-run panel edits all fields, closes cleanly, handles error
   currentPayload = makeJournalPayload({
     selected_run: { ...minimalRun, genetics_type: "landrace" },
   });
-  card.setConfig({ growbox: "Main Tent" });
+  card.hass = {
+    ...hass,
+    states: { "sensor.main_tent_controller_status": { state: "cooling" } },
+  };
   await settle(card);
   assert.ok(
     (root.querySelector('[data-genetics-badge="true"]')?.textContent || "").includes("landrace"),
@@ -1177,13 +1183,27 @@ test("Lit Journal supports trichome_check readouts, composer/edit trichome split
     assert.equal(addCall!.data.trichome_cloudy_pct, 70);
     assert.equal(addCall!.data.trichome_amber_pct, 20);
 
-    // 3) Inline edit on trichome entry pre-fills percentages and saves updated split
+    // 3) Inline edit on trichome entry links <label for>/<input id>, exposes role="alert" errors, and saves updated split
     root.querySelector<HTMLButtonElement>('[data-edit-entry="tri-1"]')!.click();
     await settle(card);
+    const editClear = root.querySelector<HTMLInputElement>('[data-edit-tri="clear"]')!;
+    const editCloudy = root.querySelector<HTMLInputElement>('[data-edit-tri="cloudy"]')!;
     const editAmber = root.querySelector<HTMLInputElement>('[data-edit-tri="amber"]')!;
+    assert.equal(editClear.id, "jr-edit-tri-clear-tri-1");
+    assert.equal(editCloudy.id, "jr-edit-tri-cloudy-tri-1");
+    assert.equal(editAmber.id, "jr-edit-tri-amber-tri-1");
+    assert.ok(root.querySelector('label[for="jr-edit-tri-clear-tri-1"]'));
+    assert.ok(root.querySelector('label[for="jr-edit-tri-cloudy-tri-1"]'));
+    assert.ok(root.querySelector('label[for="jr-edit-tri-amber-tri-1"]'));
+    editAmber.value = "99";
+    editAmber.dispatchEvent(new Event("input"));
+    await settle(card);
+    const editTriErr = root.querySelector("#jr-edit-tri-err-tri-1");
+    assert.equal(editTriErr?.getAttribute("role"), "alert");
+    assert.equal(editAmber.getAttribute("aria-invalid"), "true");
+    assert.equal(editAmber.getAttribute("aria-describedby"), "jr-edit-tri-err-tri-1");
     editAmber.value = "25";
     editAmber.dispatchEvent(new Event("input"));
-    const editCloudy = root.querySelector<HTMLInputElement>('[data-edit-tri="cloudy"]')!;
     editCloudy.value = "65";
     editCloudy.dispatchEvent(new Event("input"));
     await settle(card);

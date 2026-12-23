@@ -48,13 +48,13 @@ export const JOURNAL_PANELS_STYLES = css`
 
   .jr-panel-title ha-icon {
     --mdc-icon-size: 18px;
-    color: var(--primary-color, #03a9f4);
+    color: var(--jr-primary-icon);
   }
 
   .jr-panel-sub {
     font-size: var(--kc-font-xs);
     font-weight: 500;
-    color: var(--secondary-text-color);
+    color: var(--jr-muted-on-subtle);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -87,7 +87,7 @@ export const JOURNAL_PANELS_STYLES = css`
     margin-top: 4px;
     font-size: var(--kc-font-xs);
     line-height: 1.35;
-    color: var(--secondary-text-color);
+    color: var(--jr-muted-on-subtle);
   }
 
   .jr-backdate-box {
@@ -112,11 +112,12 @@ export const JOURNAL_PANELS_STYLES = css`
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    min-height: 28px;
     padding: 4px 8px;
     border: none;
     border-radius: var(--kc-radius-s);
     background: transparent;
-    color: var(--primary-color, #03a9f4);
+    color: var(--jr-primary-text);
     font-family: inherit;
     font-size: var(--kc-font-xs);
     font-weight: 600;
@@ -147,7 +148,7 @@ export const JOURNAL_PANELS_STYLES = css`
 
   .jr-trichome-err {
     font-size: var(--kc-font-xs);
-    color: var(--error-color, #e53935);
+    color: color-mix(in srgb, var(--error-color, #e53935) 74%, var(--primary-text-color));
     font-weight: 500;
   }
 
@@ -185,7 +186,7 @@ export const JOURNAL_PANELS_STYLES = css`
   }
 
   .jr-ai-badge ha-icon {
-    color: #7e57c2;
+    color: color-mix(in srgb, #7e57c2 66%, var(--primary-text-color));
   }
 
   .jr-ai-body-wrap {
@@ -197,8 +198,8 @@ export const JOURNAL_PANELS_STYLES = css`
   }
 
   .jr-ai-body-toggle {
-    padding: 2px 6px;
-    margin-left: -6px;
+    padding: 4px 8px;
+    margin-left: -8px;
   }
 
   .jr-ai-body-md {
@@ -244,7 +245,7 @@ export const JOURNAL_PANELS_STYLES = css`
   }
 
   .jr-ai-body-md a {
-    color: var(--primary-color, #03a9f4);
+    color: var(--jr-primary-text);
     text-decoration: underline;
     overflow-wrap: anywhere;
   }
@@ -298,6 +299,10 @@ export const JOURNAL_PANELS_STYLES = css`
   }
 
   .jr-ai-provenance summary {
+    box-sizing: border-box;
+    min-height: 28px;
+    padding: 4px 0;
+    line-height: 1.4;
     cursor: pointer;
     font-weight: 500;
     user-select: none;
@@ -316,7 +321,7 @@ export const JOURNAL_PANELS_STYLES = css`
 
   .jr-ai-prov-list dt {
     font-weight: 600;
-    color: var(--secondary-text-color);
+    color: var(--jr-muted-on-subtle);
   }
 
   .jr-ai-prov-list dd {
@@ -351,7 +356,11 @@ export const JOURNAL_PANELS_STYLES = css`
   }
 
   .jr-cat-pill ha-icon {
-    color: var(--cat-color, var(--primary-color, #03a9f4));
+    color: color-mix(
+      in srgb,
+      var(--cat-color, var(--primary-color, #03a9f4)) 60%,
+      var(--primary-text-color)
+    );
   }
 
   .jr-cat-pill:hover {
@@ -391,7 +400,7 @@ export const JOURNAL_PANELS_STYLES = css`
   }
 
   .jr-photo-opts .kc-btn-secondary.is-active ha-icon {
-    color: var(--primary-color, #03a9f4);
+    color: var(--jr-primary-icon);
   }
 
   .jr-form-btns {
@@ -416,7 +425,7 @@ export const JOURNAL_PANELS_STYLES = css`
   }
 
   .jr-guard-note ha-icon {
-    color: var(--warning-color, #ff9800);
+    color: var(--kc-warn-accent);
     --mdc-icon-size: 16px;
   }
 
@@ -460,7 +469,7 @@ export const JOURNAL_PANELS_STYLES = css`
   .jr-export-scope-label {
     font-size: var(--kc-font-xs);
     font-weight: 600;
-    color: var(--secondary-text-color);
+    color: var(--jr-muted-on-subtle);
   }
 
   .jr-export-actions {
@@ -481,7 +490,7 @@ export const JOURNAL_PANELS_STYLES = css`
   .jr-timelapse-wrap {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 8px;
   }
 
   .jr-zip-wrap kc-tooltip,
@@ -494,6 +503,14 @@ export const JOURNAL_PANELS_STYLES = css`
 
 
   /* Journal-specific Lightbox extras (extends KC_MEDIA_LIGHTBOX_STYLES) */
+  .jr-lightbox-top-slot {
+    padding: 8px 14px 0;
+  }
+
+  .jr-lightbox-action-error {
+    margin-top: 0;
+  }
+
   .jr-lightbox-confirm {
     padding: 8px 14px;
     border-bottom: 1px solid var(--kc-divider);
@@ -505,7 +522,7 @@ export const JOURNAL_PANELS_STYLES = css`
   }
 
   .jr-lb-icon-btn.is-starred ha-icon {
-    color: var(--warning-color, #f59e0b);
+    color: var(--kc-warn-accent);
   }
 
   .jr-lb-note-btn {

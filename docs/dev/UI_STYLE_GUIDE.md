@@ -133,12 +133,14 @@ card, `#ffa600` warning, `#db4437` error) and Dark Mode (`#1c1c1c` card).
     `#f59e0b`, `#84cc16`) on pale Light surfaces should be mixed toward
     `var(--primary-text-color)` or framed with a subtle contrast hairline
     (`box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color) 18%, transparent)`).
-  - Do not stack translucent `opacity` (e.g., `0.72 × 0.72`) on top of
-    `--secondary-text-color` over `--kc-surface-subtle` (`#f0f0f0`), where raw
-    `--secondary-text-color` already sits at `4.22:1` in Light mode. Mix
-    inactive tab/segmented controls toward `--primary-text-color` (`70%`
-    secondary / `30%` primary yields `>= 6.0:1` in both themes) and mark
-    unavailable items via iconography/typography rather than opacity loss.
+  - Do not stack translucent `opacity` (e.g., `0.72 × 0.72` or `0.55` on resting
+    row icons) on top of `--secondary-text-color`, and do not place raw
+    `--secondary-text-color` directly over `--kc-surface-subtle` (`#f0f0f0`),
+    where it already sits at `4.22:1` in Light mode (`< 4.5:1`). Mix subtle
+    panel hints, captions, tab counters, and inactive segmented controls toward
+    `--primary-text-color` (`70%` secondary / `30%` primary yields `>= 6.0:1`
+    in both themes), and mark unavailable or dimmed items via color/iconography
+    rather than heavy opacity loss.
   - Controls placed over always-dark media stages (such as `#0d1117` lightboxes
     or photo captions) MUST declare explicit light-on-dark surface/hover colors
     and a dark scrim (`rgba(10, 14, 20, 0.78–0.92)`) instead of inheriting
@@ -370,10 +372,17 @@ across all interactive cards (`actuators`, `camera`, `climate-chart`, `curing`,
   (`topSlot`) rather than solely behind `::backdrop`.
 - **Clean, non-duplicated accessible names:**
   - Never repeat status words in `aria-label` (e.g., avoid
-    `"Temp —, Unavailable, Unavailable"`).
-  - Scope multi-zone / multi-jar / multi-device controls by item name while
-    preserving WCAG 2.5.3 Label-in-Name (start `aria-label` with the visible
-    label).
+    `"Temp —, Unavailable, Unavailable"`), and never toggle both a button's
+    visible label (e.g. `"Newest"` / `"Oldest"`) and `aria-pressed`
+    simultaneously (which announces double negations like `"Oldest, not
+    pressed"`).
+  - Scope multi-zone / multi-jar / multi-device / multi-row controls by item
+    name while preserving WCAG 2.5.3 Label-in-Name (start `aria-label` with the
+    visible label).
+  - Always associate every `<label for="...">` with a unique input `id` in
+    dynamic inline-edit forms, mark inline validation messages with
+    `role="alert"` + `aria-invalid` / `aria-describedby`, and add `role="img"`
+    whenever an informative `<ha-icon>` carries an `aria-label`.
   - On disabled buttons, omit `"— Open details"` suffixes, omit empty `title=""`
     attributes (pass `nothing`), and hide hover/chevron/drill affordances.
   - Set `aria-controls` only while the referenced element is actually mounted

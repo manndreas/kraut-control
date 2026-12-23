@@ -590,6 +590,8 @@
     "load_more": "Mehr laden",
     "show_all": "Alle anzeigen",
     "camera_all_tab": "Alle Kameras",
+    "camera_filter_label": "Nach Kamera filtern",
+    "sort_order_label": "Sortierung",
     "filter_starred": "Favoriten",
     "star_photo": "Als Favorit markieren",
     "unstar_photo": "Favorit entfernen",

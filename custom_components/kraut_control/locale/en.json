@@ -590,6 +590,8 @@
     "load_more": "Load more",
     "show_all": "Show all",
     "camera_all_tab": "All cameras",
+    "camera_filter_label": "Filter by camera",
+    "sort_order_label": "Sort order",
     "filter_starred": "Starred",
     "star_photo": "Star photo",
     "unstar_photo": "Remove star",

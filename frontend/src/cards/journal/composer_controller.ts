@@ -44,9 +44,12 @@ export interface JournalComposerOptions {
   getPayload: () => JournalPayload | null;
   getFallbackEntity: () => string | undefined;
   getLabels: () => Readonly<Record<JournalCardI18nKey, string>>;
-  isActiveMutationTarget: (runSelector: string) => boolean;
+  getActionGen?: () => number;
+  isActiveMutationTarget: (runSelector: string, actionGen?: number) => boolean;
   reloadRun: (runSelector: string) => Promise<void>;
   setFeedback: (text: string, kind: "" | "is-ok" | "is-warn" | "is-error") => void;
+  isLightboxOpen?: () => boolean;
+  setLightboxActionError?: (message: string) => void;
   onPanelOpen: () => void;
   onSnapshotDeleted: (filePath: string) => void;
 }
@@ -122,11 +125,22 @@ export class JournalComposerController implements ReactiveController {
     this._deleteConfirm.handleKeydown(ev);
   };
 
-  closePanels(): void {
+  private _focusSelectorAfterUpdate(selector: string, guard?: () => boolean): void {
+    void this._host.updateComplete.then(() => {
+      if (!this._host.isConnected) return;
+      if (guard && !guard()) return;
+      this._host.shadowRoot?.querySelector<HTMLElement>(selector)?.focus?.();
+    });
+  }
+
+  closePanels(restoreFocusSelector?: string): void {
     if (!this.composerOpen && !this.editRunOpen) return;
     this.composerOpen = false;
     this.editRunOpen = false;
     this._host.requestUpdate();
+    if (restoreFocusSelector) {
+      this._focusSelectorAfterUpdate(restoreFocusSelector);
+    }
   }
 
   reset(): void {
@@ -202,6 +216,7 @@ export class JournalComposerController implements ReactiveController {
       if (run.status === "completed") {
         this.photoMode = "none";
       }
+      this._focusSelectorAfterUpdate("#jr-note-input", () => this.composerOpen);
     }
     this._host.requestUpdate();
   }
@@ -286,6 +301,7 @@ export class JournalComposerController implements ReactiveController {
           run.expected_harvest_day != null ? String(run.expected_harvest_day) : "",
         harvestSlotPreference: run.harvest_slot_preference || "any_time",
       };
+      this._focusSelectorAfterUpdate("#jr-meta-name", () => this.editRunOpen);
     }
     this._host.requestUpdate();
   }
@@ -296,10 +312,13 @@ export class JournalComposerController implements ReactiveController {
     this._host.requestUpdate();
   }
 
-  cancelEditRun(): void {
+  cancelEditRun(restoreFocus = false): void {
     this.editRunOpen = false;
     this.runDraft = null;
     this._host.requestUpdate();
+    if (restoreFocus) {
+      this._focusSelectorAfterUpdate('[data-toggle-edit-run="true"]');
+    }
   }
 
   setCategory(value: string): void {
@@ -354,8 +373,9 @@ export class JournalComposerController implements ReactiveController {
   startEditEntry(item: JournalTimelineItem): void {
     if (!item.entry_id) return;
     this._deleteConfirm.close(false);
+    const entryId = item.entry_id;
     this.editingEntry = {
-      entryId: item.entry_id,
+      entryId,
       category: item.category || "note",
       text: item.text || "",
       timestampLocal: isoToDatetimeLocal(item.timestamp_utc),
@@ -365,6 +385,11 @@ export class JournalComposerController implements ReactiveController {
       hadTrichomeReading: item.trichome_reading != null,
     };
     this._host.requestUpdate();
+    const esc = _escapeAttr(entryId);
+    this._focusSelectorAfterUpdate(
+      `[data-edit-text="${esc}"]`,
+      () => this.editingEntry?.entryId === entryId,
+    );
   }
 
   updateEditingEntry(patch: Partial<EntryEditDraft>): void {
@@ -373,9 +398,13 @@ export class JournalComposerController implements ReactiveController {
     this._host.requestUpdate();
   }
 
-  cancelEditEntry(): void {
+  cancelEditEntry(restoreFocus = false): void {
+    const prevId = this.editingEntry?.entryId;
     this.editingEntry = null;
     this._host.requestUpdate();
+    if (restoreFocus && prevId) {
+      this._focusSelectorAfterUpdate(`[data-edit-entry="${_escapeAttr(prevId)}"]`);
+    }
   }
 
   toggleConfirmDeleteEntry(entryId: string): void {
@@ -425,20 +454,20 @@ export class JournalComposerController implements ReactiveController {
     const L = this._options.getLabels();
     if (!hass || !entityId || !run || !draft || this.savingRun) return;
 
+    const actionGen = this._options.getActionGen?.();
     this.savingRun = true;
     this._options.setFeedback("", "");
     this._host.requestUpdate();
     try {
       await saveRunMetadataService(hass, entityId, run.run_id, draft);
-      if (!this._host.isConnected) return;
+      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
       showToast(L.run_updated, { host: this._host, kind: "success" });
-      if (!this._options.isActiveMutationTarget(run.selector)) return;
       this.editRunOpen = false;
       this.runDraft = null;
       this._host.requestUpdate();
       await this._options.reloadRun(run.selector);
     } catch (err) {
-      if (!this._options.isActiveMutationTarget(run.selector)) return;
+      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
       const msg = extractHaErrorMessage(err);
       this._options.setFeedback(`${L.save_error} ${msg}`, "is-error");
     } finally {
@@ -463,6 +492,7 @@ export class JournalComposerController implements ReactiveController {
         : { provided: false, valid: true, sum: 0, clear: 0, cloudy: 0, amber: 0 };
     if (!hass || !entityId || !run || !text || !tri.valid || this.submitting) return;
 
+    const actionGen = this._options.getActionGen?.();
     this.submitting = true;
     this._options.setFeedback("", "");
     this._host.requestUpdate();
@@ -485,7 +515,7 @@ export class JournalComposerController implements ReactiveController {
       );
 
       if (!this._host.isConnected) return;
-      const stillActiveRun = this._options.isActiveMutationTarget(run.selector);
+      const stillActiveRun = this._options.isActiveMutationTarget(run.selector, actionGen);
       if (stillActiveRun) {
         this.noteText = "";
         this.noteTimestamp = "";
@@ -504,27 +534,29 @@ export class JournalComposerController implements ReactiveController {
         const warnMsg = L.saved_photo_blocked_flower;
         if (stillActiveRun) {
           this._options.setFeedback(warnMsg, "is-warn");
+          showToast(warnMsg, { host: this._host, kind: "warning", durationMs: 5500 });
         }
-        showToast(warnMsg, { host: this._host, kind: "warning", durationMs: 5500 });
       } else if (snapStatus === "dark_period_guard") {
         const warnMsg = L.saved_photo_blocked_dark;
         if (stillActiveRun) {
           this._options.setFeedback(warnMsg, "is-warn");
+          showToast(warnMsg, { host: this._host, kind: "warning", durationMs: 5500 });
         }
-        showToast(warnMsg, { host: this._host, kind: "warning", durationMs: 5500 });
-      } else if (snapStatus === "captured") {
-        showToast(L.saved_with_photo, { host: this._host, kind: "success" });
-      } else if (snapStatus === "skipped_backdated" || isoTs) {
-        showToast(L.saved_backdated, { host: this._host, kind: "success" });
-      } else {
-        showToast(L.saved_ok, { host: this._host, kind: "success" });
+      } else if (stillActiveRun) {
+        if (snapStatus === "captured") {
+          showToast(L.saved_with_photo, { host: this._host, kind: "success" });
+        } else if (snapStatus === "skipped_backdated" || isoTs) {
+          showToast(L.saved_backdated, { host: this._host, kind: "success" });
+        } else {
+          showToast(L.saved_ok, { host: this._host, kind: "success" });
+        }
       }
 
       if (stillActiveRun) {
         await this._options.reloadRun(run.selector);
       }
     } catch (err) {
-      if (!this._options.isActiveMutationTarget(run.selector)) return;
+      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
       const msg = extractHaErrorMessage(err);
       this._options.setFeedback(`${L.save_error} ${msg}`, "is-error");
     } finally {
@@ -553,19 +585,19 @@ export class JournalComposerController implements ReactiveController {
     );
     if (!trimmed || (showTrichomes && !tri.valid)) return;
 
+    const actionGen = this._options.getActionGen?.();
     this.submitting = true;
     this._options.setFeedback("", "");
     this._host.requestUpdate();
     try {
       await updateJournalEntryService(hass, entityId, run.run_id, draft, trimmed);
-      if (!this._host.isConnected) return;
+      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
       showToast(L.entry_updated, { host: this._host, kind: "success" });
-      if (!this._options.isActiveMutationTarget(run.selector)) return;
       this.editingEntry = null;
       this._host.requestUpdate();
       await this._options.reloadRun(run.selector);
     } catch (err) {
-      if (!this._options.isActiveMutationTarget(run.selector)) return;
+      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
       const msg = extractHaErrorMessage(err);
       this._options.setFeedback(`${L.save_error} ${msg}`, "is-error");
     } finally {
@@ -584,14 +616,14 @@ export class JournalComposerController implements ReactiveController {
     const L = this._options.getLabels();
     if (!hass || !entityId || !run || this.submitting) return;
 
+    const actionGen = this._options.getActionGen?.();
     this.submitting = true;
     this._options.setFeedback("", "");
     this._host.requestUpdate();
     try {
       await deleteJournalEntryService(hass, entityId, run.run_id, entryId);
-      if (!this._host.isConnected) return;
+      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
       showToast(L.entry_deleted, { host: this._host, kind: "success" });
-      if (!this._options.isActiveMutationTarget(run.selector)) return;
       this._deleteConfirm.close(false);
       if (this.editingEntry?.entryId === entryId) {
         this.editingEntry = null;
@@ -599,7 +631,7 @@ export class JournalComposerController implements ReactiveController {
       this._host.requestUpdate();
       await this._options.reloadRun(run.selector);
     } catch (err) {
-      if (!this._options.isActiveMutationTarget(run.selector)) return;
+      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
       const msg = extractHaErrorMessage(err);
       this._options.setFeedback(`${L.delete_error} ${msg}`, "is-error");
     } finally {
@@ -626,17 +658,17 @@ export class JournalComposerController implements ReactiveController {
       return;
     }
 
+    const actionGen = this._options.getActionGen?.();
     this.capturingSnapshot = true;
     this._options.setFeedback("", "");
     this._host.requestUpdate();
     try {
       await captureSnapshotService(hass, entityId, cameraEntityId);
-      if (!this._host.isConnected) return;
+      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
       showToast(L.snapshot_captured, { host: this._host, kind: "success" });
-      if (!this._options.isActiveMutationTarget(run.selector)) return;
       await this._options.reloadRun(run.selector);
     } catch (err) {
-      if (!this._options.isActiveMutationTarget(run.selector)) return;
+      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
       const msg = extractHaErrorMessage(err);
       this._options.setFeedback(`${L.snapshot_capture_error} ${msg}`, "is-error");
     } finally {
@@ -661,20 +693,26 @@ export class JournalComposerController implements ReactiveController {
       return;
     }
 
+    const actionGen = this._options.getActionGen?.();
     this.updatingSnapshot = true;
     this._options.setFeedback("", "");
+    this._options.setLightboxActionError?.("");
     this._host.requestUpdate();
     try {
       await updateSnapshotService(hass, entityId, run.run_id, filePath, patch);
-      if (!this._host.isConnected) return;
+      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
       showToast(L.snapshot_updated, { host: this._host, kind: "success" });
       onSuccess?.();
-      if (!this._options.isActiveMutationTarget(run.selector)) return;
       await this._options.reloadRun(run.selector);
     } catch (err) {
-      if (!this._options.isActiveMutationTarget(run.selector)) return;
+      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
       const msg = extractHaErrorMessage(err);
-      this._options.setFeedback(`${L.save_error} ${msg}`, "is-error");
+      const errText = `${L.save_error} ${msg}`;
+      if (this._options.isLightboxOpen?.() && this._options.setLightboxActionError) {
+        this._options.setLightboxActionError(errText);
+      } else {
+        this._options.setFeedback(errText, "is-error");
+      }
     } finally {
       this.updatingSnapshot = false;
       if (this._host.isConnected) {
@@ -691,22 +729,28 @@ export class JournalComposerController implements ReactiveController {
     const L = this._options.getLabels();
     if (!hass || !entityId || !run || !filePath || this.submitting) return;
 
+    const actionGen = this._options.getActionGen?.();
     this.submitting = true;
     this._options.setFeedback("", "");
+    this._options.setLightboxActionError?.("");
     this._host.requestUpdate();
     try {
       await deleteSnapshotService(hass, entityId, run.run_id, filePath);
-      if (!this._host.isConnected) return;
+      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
       showToast(L.snapshot_deleted, { host: this._host, kind: "success" });
-      if (!this._options.isActiveMutationTarget(run.selector)) return;
       this._deleteConfirm.close(false);
       this._options.onSnapshotDeleted(filePath);
       this._host.requestUpdate();
       await this._options.reloadRun(run.selector);
     } catch (err) {
-      if (!this._options.isActiveMutationTarget(run.selector)) return;
+      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
       const msg = extractHaErrorMessage(err);
-      this._options.setFeedback(`${L.delete_error} ${msg}`, "is-error");
+      const errText = `${L.delete_error} ${msg}`;
+      if (this._options.isLightboxOpen?.() && this._options.setLightboxActionError) {
+        this._options.setLightboxActionError(errText);
+      } else {
+        this._options.setFeedback(errText, "is-error");
+      }
     } finally {
       this.submitting = false;
       if (this._host.isConnected) {

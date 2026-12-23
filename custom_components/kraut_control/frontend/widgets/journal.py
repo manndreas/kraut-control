@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any, Final
 
@@ -251,6 +251,18 @@ def _primary_archived_timelapse(
     return next((p for p in tl_map.values() if p.endswith("/timelapse.gif")), None)
 
 
+def _primary_timelapse_eligible_count(
+    snapshots: Sequence[RunSnapshotRecord],
+    *,
+    configured_cameras: tuple[ConfiguredCamera, ...],
+) -> int:
+    """Count non-excluded camera snapshots in the primary timelapse bucket."""
+    for bucket in group_snapshots_by_camera(snapshots, configured_cameras=configured_cameras):
+        if bucket.is_primary:
+            return len(filter_timelapse_snapshots(bucket.snapshots))
+    return 0
+
+
 def _build_active_run_summary(
     entry: KrautControlConfigEntry,
     state: StoredGrowboxState,
@@ -261,6 +273,7 @@ def _build_active_run_summary(
     resolved_lang: str,
     existing_active_tl_paths: set[str],
     timelapse_enabled: bool,
+    configured_cameras: tuple[ConfiguredCamera, ...] = (),
 ) -> JournalRunSummary:
     counters = state.counters
     view = compute_run_summary_view(
@@ -274,7 +287,10 @@ def _build_active_run_summary(
     cur_tl_rel = timelapse_rel_path_for_run(gb_name, state.current_run_id)
     cur_has_tl = cur_tl_rel in existing_active_tl_paths
     snap_count = len(state.current_run_snapshots)
-    eligible_tl_count = len(filter_timelapse_snapshots(state.current_run_snapshots))
+    eligible_tl_count = _primary_timelapse_eligible_count(
+        state.current_run_snapshots,
+        configured_cameras=configured_cameras,
+    )
     cur_meta = state.current_run_metadata
     raw_run_name = cur_meta.run_name
     run_number = max(1, state.run_counter)
@@ -332,7 +348,7 @@ def _build_active_run_summary(
             if timelapse_enabled and eligible_tl_count >= 2
             else None
         ),
-        "export_zip_url": f"{API_EXPORT_ZIP_BASE_URL}/{entry.entry_id}/{state.current_run_id}",
+        "export_zip_url": f"{API_EXPORT_ZIP_BASE_URL}/{entry.entry_id}/{ACTIVE_RUN_SELECTOR}",
         "notes": None,
     }
 
@@ -346,12 +362,16 @@ def _build_archived_run_summary(
     resolved_lang: str,
     timelapse_enabled: bool,
     primary_camera_id: str | None = None,
+    configured_cameras: tuple[ConfiguredCamera, ...] = (),
 ) -> JournalRunSummary:
     tl_rel = _primary_archived_timelapse(run, primary_camera_id=primary_camera_id)
     has_tl = bool(tl_rel)
     default_tl_rel = tl_rel or timelapse_rel_path_for_run(gb_name, run.run_id)
     snap_count = len(run.snapshots)
-    eligible_tl_count = len(filter_timelapse_snapshots(run.snapshots))
+    eligible_tl_count = _primary_timelapse_eligible_count(
+        run.snapshots,
+        configured_cameras=configured_cameras,
+    )
     meta = run.metadata
     display_name = resolve_run_display_name(
         run_name=meta.run_name,
@@ -518,6 +538,7 @@ def build_journal_response(
         resolved_lang=resolved_lang,
         existing_active_tl_paths=existing_active_tls,
         timelapse_enabled=timelapse_enabled,
+        configured_cameras=configured_cameras,
     )
 
     repo = runs_of(state)
@@ -532,6 +553,7 @@ def build_journal_response(
             resolved_lang=resolved_lang,
             timelapse_enabled=timelapse_enabled,
             primary_camera_id=primary_camera_id,
+            configured_cameras=configured_cameras,
         )
         for run in reversed(archived_list)
     ]
@@ -573,7 +595,7 @@ def build_journal_response(
         timelapse_enabled=timelapse_enabled,
         existing_active_tl_paths=existing_active_tls,
     )
-    targets = coord.effective_targets()
+    targets = coord.build_effective_targets()
 
     categories: list[JournalCategoryMeta] = [
         {

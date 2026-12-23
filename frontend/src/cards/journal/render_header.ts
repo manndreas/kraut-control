@@ -6,8 +6,16 @@
 import { html, nothing, type TemplateResult } from "lit";
 
 import type { JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
+import { formatDecimal } from "../../shared/format.ts";
 import type { JournalCategoryMeta, JournalRunSummary } from "../../types.ts";
 import { CAT_COLORS, categoryIcon } from "./formatters.ts";
+
+function _formatCompactNumber(value: number, maxDecimals: number, lang: string): string {
+  const rounded = Number(value.toFixed(maxDecimals));
+  const fixed = rounded.toFixed(maxDecimals).replace(/\.?0+$/, "");
+  const decimals = fixed.includes(".") ? fixed.length - fixed.indexOf(".") - 1 : 0;
+  return formatDecimal(rounded, decimals, lang);
+}
 
 export function formatGeneticsLabel(
   genetics: string | null | undefined,
@@ -26,6 +34,7 @@ export function renderRunSummaryBlock(
   run: JournalRunSummary,
   L: Readonly<Record<JournalCardI18nKey, string>>,
   phaseProgressTpl: TemplateResult | typeof nothing,
+  lang = "en",
 ): TemplateResult {
   const geneticsLabel = formatGeneticsLabel(run.genetics_type, L);
   const isAuto =
@@ -94,14 +103,14 @@ export function renderRunSummaryBlock(
     </span>`,
     html`<span class="jr-fact">
       <ha-icon icon="mdi:flash-outline" aria-hidden="true"></ha-icon>
-      <span>${run.total_energy_kwh} kWh</span>
+      <span>${_formatCompactNumber(run.total_energy_kwh, 2, lang)} kWh</span>
     </span>`,
   ];
   if (run.average_stability_score != null) {
     factItems.push(html`
       <span class="jr-fact">
         <ha-icon icon="mdi:shield-check-outline" aria-hidden="true"></ha-icon>
-        <span>${L.stability_short.replace("{score}", String(run.average_stability_score))}</span>
+        <span>${L.stability_short.replace("{score}", _formatCompactNumber(run.average_stability_score, 1, lang))}</span>
       </span>
     `);
   }
@@ -109,7 +118,7 @@ export function renderRunSummaryBlock(
     factItems.push(html`
       <span class="jr-fact" data-yield-badge="true">
         <ha-icon icon="mdi:scale-balance" aria-hidden="true"></ha-icon>
-        <span>${run.dry_yield_grams} ${L.yield_unit}</span>
+        <span>${_formatCompactNumber(run.dry_yield_grams, 1, lang)} ${L.yield_unit}</span>
       </span>
     `);
   }
@@ -117,7 +126,7 @@ export function renderRunSummaryBlock(
     factItems.push(html`
       <span class="jr-fact is-efficiency" data-efficiency-badge="true">
         <ha-icon icon="mdi:leaf" aria-hidden="true"></ha-icon>
-        <span>${run.yield_grams_per_kwh.toFixed(2)} g/kWh</span>
+        <span>${formatDecimal(run.yield_grams_per_kwh, 2, lang)} g/kWh</span>
       </span>
     `);
   }
@@ -151,7 +160,7 @@ export function renderSearchBar(props: JournalSearchBarProps): TemplateResult | 
   if (!props.open) return nothing;
   const L = props.labels;
   return html`
-    <div class="jr-search-bar" data-search-panel="true">
+    <div id="jr-search-panel" class="jr-search-bar" data-search-panel="true">
       <div class="jr-search-input-wrap">
         <ha-icon class="jr-search-icon" icon="mdi:magnify" aria-hidden="true"></ha-icon>
         <input

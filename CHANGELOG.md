@@ -263,6 +263,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   clearance, `>= 28 px` overlay/toast-link hitboxes, and Light/Dark WCAG AA
   contrast across Camera Card and shared Lightbox / `.kc-icon-btn:hover` /
   `.kc-seg-btn` tokens.
+- **Grow Journal & Photo Timeline Card (`journal-card`):** Fixed post-harvest
+  active-run ZIP exports using `ACTIVE_RUN_SELECTOR` (`current`) instead of
+  ambiguous `run_id`, aligned `dark_period_light_leak_guard` with live
+  `coord.build_effective_targets()`, scoped `timelapse_generate_url` to the
+  primary camera bucket (preventing multi-camera `404`s and matching ZIP
+  tooltip/disabled hints for excluded photos), and added `is_lights_on` /
+  `operating_mode` fallback watch keys; preserved Lightbox focus across
+  Next/Prev stepping, surfaced snapshot update/delete errors inside the open
+  `<dialog>` (`topSlot`), added Lightbox delete-confirmation focus management,
+  and guarded cross-growbox mutations/exports with `_actionGen`; added WAI-ARIA
+  `tablist` roving `tabindex`/arrow navigation + `tabpanel`, linked inline-edit
+  trichome `<label for>`/`id` + `role="alert"` validation errors, scoped row
+  action/photo `aria-label`s, fixed `data-toggle-sort` double-negation,
+  `<ha-icon role="img">`, panel/search/feedback focus return, `mediaFailed`
+  thumbnail placeholders, scope-aware ZIP availability, Phases-tab star-toggle
+  gating, display-only `setConfig`, dynamic `getCardSize()`, and locale-aware
+  DE/EN run summary numbers; upgraded Light/Dark WCAG AA contrast (including
+  shared `--kc-warn-accent` and `.kc-card-title ha-icon`), `>= 24 px` touch
+  hitboxes, and `8 px` `<kc-tooltip>` clearances across toolbar, export drawer,
+  and gallery controls.
 - **Dashboard Cards, Timers & Mobile Polish:** Preserved card content during
   brief refresh errors, fixed clock-skew countdown drift and stale `"1 min"`
   timers (syncing on browser tab resume), made Curing jar gauges

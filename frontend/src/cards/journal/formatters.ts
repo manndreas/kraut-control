@@ -14,7 +14,7 @@ import {
   type OptionalTrichomeDraftState,
   parseOptionalTrichomeDraft,
 } from "../../shared/trichome.ts";
-import type { JournalRunSummary } from "../../types.ts";
+import type { JournalCameraMeta, JournalRunSummary } from "../../types.ts";
 
 export { formatJournalTimestamp, type OptionalTrichomeDraftState, parseOptionalTrichomeDraft };
 
@@ -157,17 +157,37 @@ export function runDisplayLabel(run: {
 export function formatZipContentsSummary(opts: {
   runs: readonly JournalRunSummary[];
   selectedRun: JournalRunSummary;
+  selectedRunCameras?: readonly JournalCameraMeta[];
   scope: ExportScope;
   timelapseEnabled: boolean;
   includeHourly?: boolean;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
 }): string {
-  const { runs, selectedRun, scope, timelapseEnabled, includeHourly = true, labels: L } = opts;
+  const {
+    runs,
+    selectedRun,
+    selectedRunCameras,
+    scope,
+    timelapseEnabled,
+    includeHourly = true,
+    labels: L,
+  } = opts;
   const targets = scope === "all" && runs.length > 1 ? runs : [selectedRun];
   const photoCount = targets.reduce((acc, r) => acc + Math.max(0, r.snapshot_count || 0), 0);
-  const willIncludeTimelapse =
-    timelapseEnabled &&
-    targets.some((r) => (r.snapshot_count || 0) >= 2 || Boolean(r.has_timelapse));
+  const hasRunTimelapse = (r: JournalRunSummary): boolean => {
+    if (r.has_timelapse || r.timelapse_generate_url) return true;
+    if (
+      r === selectedRun &&
+      selectedRunCameras?.some((cam) => Boolean(cam.has_timelapse || cam.timelapse_generate_url))
+    ) {
+      return true;
+    }
+    // Backend explicitly sets `timelapse_generate_url: null` when < 2 eligible snapshots exist;
+    // only fall back to `snapshot_count >= 2` when the field is absent on sparse payloads.
+    if (r.timelapse_generate_url === null) return false;
+    return (r.snapshot_count || 0) >= 2;
+  };
+  const willIncludeTimelapse = timelapseEnabled && targets.some(hasRunTimelapse);
 
   const photosLabel =
     photoCount === 1

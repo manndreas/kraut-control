@@ -46,6 +46,7 @@ export function renderEditRunPanel(props: EditRunPanelProps): TemplateResult | t
 
   return html`
     <form
+      id="jr-edit-run-panel"
       class="jr-panel"
       data-edit-run-panel="true"
       @submit=${props.onSubmit}
@@ -241,6 +242,7 @@ export interface ComposerProps {
   photoPickerOpen: boolean;
   photoPickerVisibleCount?: number;
   mediaUrls: Record<string, string>;
+  isMediaFailed?: (path: string | null | undefined) => boolean;
   submitting: boolean;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
   onClose: () => void;
@@ -278,11 +280,12 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
   const triState = showTrichomeInputs
     ? parseOptionalTrichomeDraft(props.trichomeClear, props.trichomeCloudy, props.trichomeAmber)
     : { provided: false, valid: true, sum: 0, clear: 0, cloudy: 0, amber: 0 };
+  const triInvalid = triState.provided && !triState.valid;
   const submitDisabled =
     props.submitting || !props.noteText.trim() || !props.entityId || !triState.valid;
 
   return html`
-    <form class="jr-panel jr-composer" @submit=${props.onSubmit}>
+    <form id="jr-composer-panel" class="jr-panel jr-composer" @submit=${props.onSubmit}>
       <div class="jr-panel-head">
         <span class="jr-panel-title">
           <ha-icon icon="mdi:notebook-plus-outline" aria-hidden="true"></ha-icon>
@@ -345,6 +348,8 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
                     max="100"
                     step="1"
                     data-composer-tri="clear"
+                    aria-invalid=${triInvalid ? "true" : nothing}
+                    aria-describedby=${triInvalid ? "jr-composer-tri-err" : nothing}
                     .value=${props.trichomeClear}
                     @input=${(ev: Event) =>
                       props.onTrichomeChange("clear", (ev.target as HTMLInputElement).value)}
@@ -360,6 +365,8 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
                     max="100"
                     step="1"
                     data-composer-tri="cloudy"
+                    aria-invalid=${triInvalid ? "true" : nothing}
+                    aria-describedby=${triInvalid ? "jr-composer-tri-err" : nothing}
                     .value=${props.trichomeCloudy}
                     @input=${(ev: Event) =>
                       props.onTrichomeChange("cloudy", (ev.target as HTMLInputElement).value)}
@@ -375,6 +382,8 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
                     max="100"
                     step="1"
                     data-composer-tri="amber"
+                    aria-invalid=${triInvalid ? "true" : nothing}
+                    aria-describedby=${triInvalid ? "jr-composer-tri-err" : nothing}
                     .value=${props.trichomeAmber}
                     @input=${(ev: Event) =>
                       props.onTrichomeChange("amber", (ev.target as HTMLInputElement).value)}
@@ -382,8 +391,8 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
                 </div>
               </div>
               ${
-                triState.provided && !triState.valid
-                  ? html`<span class="jr-trichome-err" data-composer-tri-err="true">${L.trichome_sum_hint}</span>`
+                triInvalid
+                  ? html`<span id="jr-composer-tri-err" class="jr-trichome-err" role="alert" data-composer-tri-err="true">${L.trichome_sum_hint}</span>`
                   : html`<span class="jr-field-hint kc-tabular">${L.trichome_sum_label.replace("{sum}", String(triState.sum))}</span>`
               }
             </div>
@@ -513,7 +522,14 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
                             ${
                               thumb
                                 ? html`<img src=${thumb} alt=${lbl} />`
-                                : html`<ha-icon icon="mdi:camera-outline" aria-hidden="true"></ha-icon>`
+                                : html`<ha-icon
+                                  icon=${
+                                    props.isMediaFailed?.(snap.image_url)
+                                      ? "mdi:image-broken-variant"
+                                      : "mdi:camera-outline"
+                                  }
+                                  aria-hidden="true"
+                                ></ha-icon>`
                             }
                             ${
                               isSel
@@ -686,7 +702,7 @@ export function renderExportPanel(props: ExportPanelProps): TemplateResult | typ
   const L = props.labels;
 
   return html`
-    <div class="jr-panel" data-export-panel="true">
+    <div id="jr-export-panel" class="jr-panel" data-export-panel="true">
       <div class="jr-panel-head">
         <span class="jr-panel-title">
           <ha-icon icon="mdi:download-outline" aria-hidden="true"></ha-icon>
@@ -820,12 +836,14 @@ export interface LightboxProps {
   snapshots: readonly JournalSnapshotItem[];
   mediaUrls: Record<string, string>;
   mediaFailed?: boolean;
+  actionError?: string;
   confirmDelete: boolean;
   captionDraft: string;
   updatingSnapshot: boolean;
   submitting: boolean;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
   onClose: () => void;
+  onDismissActionError?: () => void;
   onToggleStar: (filePath: string, nextStarred: boolean) => void;
   onToggleExcludeTimelapse: (filePath: string, nextExcluded: boolean) => void;
   onCaptionInput: (value: string) => void;
@@ -922,39 +940,79 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
         `
         : nothing,
     topSlot:
-      canEditSnapshot && props.confirmDelete
+      props.actionError || (canEditSnapshot && props.confirmDelete)
         ? html`
-          <div class="jr-lightbox-confirm">
-            <div
-              class="kc-confirm-bar is-danger jr-confirm-bar"
-              role="region"
-              aria-label=${L.confirm_delete_snapshot}
-              data-confirm-lightbox-delete="true"
-            >
-              <span>${L.confirm_delete_snapshot}</span>
-              <span class="kc-confirm-actions jr-confirm-actions">
-                <button
-                  type="button"
-                  class="kc-btn-secondary"
-                  ?disabled=${props.submitting}
-                  @click=${props.onCancelDelete}
-                >
-                  ${L.cancel_btn}
-                </button>
-                <button
-                  type="button"
-                  class="kc-btn-secondary is-danger"
-                  data-confirm-lightbox-yes="true"
-                  ?disabled=${props.submitting}
-                  @click=${() => {
-                    if (fp) props.onConfirmDelete(fp);
-                  }}
-                >
-                  ${L.confirm_yes}
-                </button>
-              </span>
-            </div>
-          </div>
+          ${
+            props.actionError
+              ? html`
+                <div class="jr-lightbox-top-slot">
+                  <div
+                    class="kc-alert is-error jr-lightbox-action-error"
+                    role="alert"
+                    data-lightbox-action-error="true"
+                  >
+                    <span class="kc-alert-body">
+                      <ha-icon icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>
+                      <span>${props.actionError}</span>
+                    </span>
+                    ${
+                      props.onDismissActionError
+                        ? html`
+                          <button
+                            type="button"
+                            class="kc-alert-dismiss"
+                            data-dismiss-lightbox-error="true"
+                            aria-label=${L.close}
+                            @click=${props.onDismissActionError}
+                          >
+                            <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+                          </button>
+                        `
+                        : nothing
+                    }
+                  </div>
+                </div>
+              `
+              : nothing
+          }
+          ${
+            canEditSnapshot && props.confirmDelete
+              ? html`
+                <div class="jr-lightbox-confirm">
+                  <div
+                    class="kc-confirm-bar is-danger jr-confirm-bar"
+                    role="region"
+                    aria-label=${L.confirm_delete_snapshot}
+                    data-confirm-lightbox-delete="true"
+                  >
+                    <span>${L.confirm_delete_snapshot}</span>
+                    <span class="kc-confirm-actions jr-confirm-actions">
+                      <button
+                        type="button"
+                        class="kc-btn-secondary"
+                        data-confirm-lightbox-cancel="true"
+                        ?disabled=${props.submitting}
+                        @click=${props.onCancelDelete}
+                      >
+                        ${L.cancel_btn}
+                      </button>
+                      <button
+                        type="button"
+                        class="kc-btn-secondary is-danger"
+                        data-confirm-lightbox-yes="true"
+                        ?disabled=${props.submitting}
+                        @click=${() => {
+                          if (fp) props.onConfirmDelete(fp);
+                        }}
+                      >
+                        ${L.confirm_yes}
+                      </button>
+                    </span>
+                  </div>
+                </div>
+              `
+              : nothing
+          }
         `
         : nothing,
     mediaPath: lb.path,

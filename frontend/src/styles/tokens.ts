@@ -43,7 +43,7 @@ export const KC_TOKENS = css`
     --kc-hover-bg: color-mix(in srgb, var(--primary-color, #03a9f4) 7%, transparent);
     --kc-focus-ring: 2px solid var(--primary-color, #03a9f4);
     /* WCAG 2.1 AA warning icon/accent token: darkens amber on light cards, brightens on dark cards. */
-    --kc-warn-accent: color-mix(in srgb, var(--warning-color, #ffa600) 68%, var(--primary-text-color));
+    --kc-warn-accent: color-mix(in srgb, var(--warning-color, #ffa600) 64%, var(--primary-text-color));
   }
 
   /* Elevate active card above grid siblings so floating tooltips & menus never clip under neighbors. */
@@ -451,7 +451,7 @@ export const KC_CARD_CHROME_STYLES = css`
 
   .kc-card-title ha-icon {
     --mdc-icon-size: 20px;
-    color: var(--primary-color, #03a9f4);
+    color: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
     flex-shrink: 0;
   }
 
