@@ -15,41 +15,132 @@ permissions:
   contents: read
 
 env:
+  # Home Assistant's test helpers dictate the minimum Python version.
   PYTHON_VERSION: "3.14"
 
 jobs:
+  changes:
+    name: Detect Changes & Hygiene
+    runs-on: ubuntu-slim
+    outputs:
+      ha_meta: ${{ steps.filter.outputs.ha_meta }}
+      python: ${{ steps.filter.outputs.python }}
+      docs_only_py: ${{ steps.filter.outputs.docs_only_py }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+      frontend_browser: ${{ steps.filter.outputs.frontend_browser }}
+      docs: ${{ steps.filter.outputs.docs }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
+          persist-credentials: false
+
+      - name: Check repository hygiene
+        run: |
+          python3 - <<'PY'
+          import subprocess
+          from pathlib import Path
+
+          assert Path(".github/workflows/codeql.yml").is_file(), "CodeQL workflow is missing"
+
+          ls_files = subprocess.check_output(["git", "ls-files", "-s"], text=True)
+          bad_exec = []
+          for line in ls_files.splitlines():
+              mode, _oid, rest = line.split(" ", 2)
+              _stage, path = rest.split("\t", 1)
+              if mode == "100755" and not Path(path).read_bytes().startswith(b"#!"):
+                  bad_exec.append(path)
+          assert not bad_exec, f"Unexpected executable bit on tracked files: {bad_exec[:10]}"
+          PY
+
+      - name: Classify changed paths
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          emit() {
+            printf '%s=%s\n' "$1" "$2" >> "${GITHUB_OUTPUT}"
+            printf '%s=%s\n' "$1" "$2"
+          }
+
+          if [[ "${EVENT_NAME}" != "pull_request" ]]; then
+            for k in ha_meta python frontend frontend_browser docs; do emit "$k" true; done
+            emit docs_only_py false
+            exit 0
+          fi
+
+          changed="$(git diff --name-only "${BASE_SHA}...${HEAD_SHA}")"
+          if [[ -z "${changed}" ]] || printf '%s\n' "${changed}" | grep -Eq '^(\.github/workflows/ci\.yml|pyproject\.toml|uv\.lock|package\.json|package-lock\.json)$'; then
+            for k in ha_meta python frontend frontend_browser docs; do emit "$k" true; done
+            emit docs_only_py false
+            exit 0
+          fi
+
+          match() {
+            printf '%s\n' "${changed}" | grep -Eq "$1" && echo true || echo false
+          }
+
+          py="$(match '^(custom_components/|tests/|tools/|blueprints/|\.github/.*\.ya?ml$|hacs\.json$|CHANGELOG\.md$|docs/schemas/)')"
+          docs_py="false"
+          if [[ "${py}" == "false" ]] && printf '%s\n' "${changed}" | grep -Eq '^(README\.md$|docs/)'; then
+            docs_py="true"
+          fi
+
+          emit ha_meta "$(match '^(custom_components/|blueprints/|hacs\.json$|README\.md$)')"
+          emit python "${py}"
+          emit docs_only_py "${docs_py}"
+          emit frontend "$(match '^(frontend/|vitest\.config\.ts$|biome\.json$|tsconfig\.json$|custom_components/kraut_control/frontend/|custom_components/kraut_control/runs/export_schema\.py$|custom_components/kraut_control/strings\.json$|custom_components/kraut_control/translations/|custom_components/kraut_control/locale/|tools/generate_ws_types\.py$|tools/generate_export_schema\.py$|tools/sync_translations\.py$|tools/generate_guide_svgs\.mjs$|docs/schemas/|docs/images/guide/|docs/images/how-it-works-.*\.svg$)')"
+          emit frontend_browser "$(match '^(frontend/src/|frontend/tests/browser/|vitest\.browser\.config\.ts$|custom_components/kraut_control/frontend/schemas/|custom_components/kraut_control/locale/|custom_components/kraut_control/strings\.json$)')"
+          emit docs "$(match '(\.md$|^\.markdownlint-cli2\.jsonc$)')"
+
   hassfest:
     name: Hassfest
+    needs: changes
+    if: ${{ needs.changes.outputs.ha_meta == 'true' }}
     runs-on: ubuntu-26.04
 
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Run hassfest
         uses: home-assistant/actions/hassfest@9e9565e68f5a70d874202871f4c4064d23814235 # master
 
-  marketplace:
-    name: Marketplace Validation
-    if: ${{ !github.event.repository.private }}
+  hacs:
+    name: HACS Validation
+    needs: changes
+    if: ${{ needs.changes.outputs.ha_meta == 'true' && !github.event.repository.private }}
     runs-on: ubuntu-26.04
 
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Run Marketplace validation
+      - name: Run HACS validation
         uses: hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa # main
         with:
           category: integration
 
   ruff:
     name: Ruff
+    needs: changes
+    if: ${{ needs.changes.outputs.python == 'true' }}
     runs-on: ubuntu-26.04
 
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -59,7 +150,7 @@ jobs:
       - name: Install ruff from pyproject.toml pin
         run: |
           RUFF_SPEC="$(python -c "import tomllib; deps = tomllib.load(open('pyproject.toml', 'rb'))['dependency-groups']['dev']; print(next(d for d in deps if d.startswith('ruff==')))")"
-          python -m pip install --upgrade pip "${RUFF_SPEC}"
+          python -m pip install --disable-pip-version-check --no-deps "${RUFF_SPEC}"
 
       - name: Run Ruff
         run: |
@@ -68,13 +159,18 @@ jobs:
 
   frontend-js:
     name: Frontend JS
+    needs: changes
+    if: ${{ needs.changes.outputs.frontend == 'true' || needs.changes.outputs.docs == 'true' }}
     runs-on: ubuntu-26.04
 
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python
+        if: ${{ needs.changes.outputs.frontend == 'true' }}
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -89,42 +185,56 @@ jobs:
         run: npm ci
 
       - name: Verify generated WS TypeScript types are in sync
+        if: ${{ needs.changes.outputs.frontend == 'true' }}
         run: python tools/generate_ws_types.py --check
 
       - name: Verify generated grow-report JSON Schema is in sync
+        if: ${{ needs.changes.outputs.frontend == 'true' }}
         run: python tools/generate_export_schema.py --check
 
       - name: Verify English translation sync, locale parity, and generated card i18n
+        if: ${{ needs.changes.outputs.frontend == 'true' }}
         run: python tools/sync_translations.py --check
 
       - name: Check TypeScript formatting and lint (Biome)
+        if: ${{ needs.changes.outputs.frontend == 'true' }}
         run: npm run format:check
 
       - name: Typecheck TypeScript frontend
+        if: ${{ needs.changes.outputs.frontend == 'true' }}
         run: npm run typecheck
 
       - name: Verify frontend bundle is up to date
-        run: node frontend/build.mjs --check
+        if: ${{ needs.changes.outputs.frontend == 'true' }}
+        run: npm run build:check
 
       - name: Check JavaScript syntax
-        run: git ls-files -z -- '*.js' '*.mjs' | xargs -0 -n 1 node --check
+        if: ${{ needs.changes.outputs.frontend == 'true' }}
+        run: git ls-files -z -- '*.js' '*.mjs' | xargs -0 -P 4 -n 1 node --check
 
       - name: Run frontend Vitest suite with coverage gate
+        if: ${{ needs.changes.outputs.frontend == 'true' }}
         run: npm run test:cov
 
       - name: Verify generated handbook SVGs are in sync
+        if: ${{ needs.changes.outputs.frontend == 'true' }}
         run: node tools/generate_guide_svgs.mjs --check
 
       - name: Lint Markdown
+        if: ${{ needs.changes.outputs.docs == 'true' }}
         run: git ls-files -z -- '*.md' | xargs -0 ./node_modules/.bin/markdownlint-cli2
 
   frontend-browser:
     name: Frontend Browser (Chromium)
+    needs: changes
+    if: ${{ needs.changes.outputs.frontend_browser == 'true' }}
     runs-on: ubuntu-26.04
 
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -135,64 +245,82 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Cache Playwright Chromium binaries
+      - name: Resolve Playwright version
+        id: pw-ver
+        run: echo "version=$(node -p "require('./package-lock.json').packages['node_modules/playwright'].version")" >> "${GITHUB_OUTPUT}"
+
+      - name: Cache Playwright Chromium headless shell
         id: playwright-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
+          key: ${{ runner.os }}-playwright-shell-${{ steps.pw-ver.outputs.version }}
 
-      - name: Install Playwright Chromium binaries
+      - name: Install Playwright Chromium headless shell
         if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install chromium
-
-      - name: Install Playwright Chromium system dependencies
-        run: npx playwright install-deps chromium
+        run: npx playwright install --only-shell chromium
 
       - name: Run real-Chromium Vitest Browser Mode suite
         run: npm run test:browser
 
   pytest:
     name: Pytest
+    needs: changes
+    if: ${{ needs.changes.outputs.python == 'true' || needs.changes.outputs.docs_only_py == 'true' }}
     runs-on: ubuntu-26.04
 
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: ${{ env.PYTHON_VERSION }}
+          persist-credentials: false
 
-      - name: Set up uv
+      - name: Set up uv and Python
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          python-version: ${{ env.PYTHON_VERSION }}
           enable-cache: true
           cache-dependency-glob: uv.lock
 
       - name: Install test dependencies
         run: uv sync --frozen --group dev
 
+      - name: Cache mypy state
+        if: ${{ needs.changes.outputs.python == 'true' }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .mypy_cache
+          key: ${{ runner.os }}-mypy-${{ hashFiles('uv.lock', 'pyproject.toml') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-mypy-${{ hashFiles('uv.lock', 'pyproject.toml') }}-
+
       - name: Run mypy
+        if: ${{ needs.changes.outputs.python == 'true' }}
         run: uv run --no-sync mypy
 
       - name: Run 24h climate simulator smoke test
+        if: ${{ needs.changes.outputs.python == 'true' }}
         run: uv run --no-sync python -m tools.simulate_climate --hours 24
 
       - name: Run test suite with coverage gate
+        if: ${{ needs.changes.outputs.python == 'true' }}
         run: uv run --no-sync pytest -n auto --dist worksteal --cov --cov-report=term
+
+      - name: Run docs and terminology checks (docs-only PR)
+        if: ${{ needs.changes.outputs.python != 'true' && needs.changes.outputs.docs_only_py == 'true' }}
+        run: uv run --no-sync pytest tests/components/kraut_control/test_field_guide.py tests/components/kraut_control/test_strings.py
 
   screenshot-staleness:
     name: Screenshot Staleness Hint
     if: ${{ github.event_name == 'pull_request' }}
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-slim
 
     steps:
       - name: Check out PR head with base commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Check whether UI/locale changes may have made README screenshots stale
         env:
@@ -225,35 +353,30 @@ jobs:
     name: CI Gate
     if: always()
     needs:
+      - changes
       - hassfest
-      - marketplace
+      - hacs
       - ruff
       - frontend-js
       - frontend-browser
       - pytest
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-slim
 
     steps:
       - name: Verify all required CI checks passed
         env:
-          HASSFEST_RESULT: ${{ needs.hassfest.result }}
-          MARKETPLACE_RESULT: ${{ needs.marketplace.result }}
-          RUFF_RESULT: ${{ needs.ruff.result }}
-          FRONTEND_JS_RESULT: ${{ needs.frontend-js.result }}
-          FRONTEND_BROWSER_RESULT: ${{ needs.frontend-browser.result }}
-          PYTEST_RESULT: ${{ needs.pytest.result }}
+          NEEDS_JSON: ${{ toJSON(needs) }}
         run: |
-          failed=0
-          for name in HASSFEST RUFF FRONTEND_JS FRONTEND_BROWSER PYTEST; do
-            var="${name}_RESULT"
-            result="${!var}"
-            echo "${name}: ${result}"
-            if [[ "${result}" != "success" ]]; then
-              failed=1
-            fi
-          done
-          echo "MARKETPLACE: ${MARKETPLACE_RESULT}"
-          if [[ "${MARKETPLACE_RESULT}" != "success" && "${MARKETPLACE_RESULT}" != "skipped" ]]; then
-            failed=1
-          fi
-          exit "${failed}"
+          echo "${NEEDS_JSON}" | python3 -c "
+          import json, sys
+          needs = json.load(sys.stdin)
+          failed = False
+          for name, data in needs.items():
+              result = data['result']
+              print(f'{name}: {result}')
+              if name == 'changes':
+                  failed |= result != 'success'
+              else:
+                  failed |= result not in ('success', 'skipped')
+          sys.exit(1 if failed else 0)
+          "

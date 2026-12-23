@@ -64,10 +64,11 @@ The root [Makefile](../../Makefile) wraps the full CI mirror and standalone
 helper scripts:
 
 ```bash
-make check           # lint, mypy, export-schema-check, i18n-check, js-check, docs-lint, simulate, pytest (>= 98% branch cov)
+make check           # lint, hygiene, mypy, export-schema-check, i18n-check, js-check, docs-lint, simulate, pytest (>= 98% branch cov)
 make check-full      # make check plus real-Chromium Vitest Browser Mode tests
+make hygiene         # verify CodeQL workflow presence and tracked executable bits
 make frontend-build  # compile frontend/src/ (TypeScript + Lit) into code-split ESM chunks via esbuild
-make js-check        # verify ws_types sync, Biome lint/format, tsc --noEmit, bundle --check, node --check, svg-check, and Vitest V8 coverage
+make js-check        # verify ws_types sync, Biome lint/format, tsc --noEmit, build:check, parallel node --check, svg-check, and Vitest V8 coverage
 make test-browser    # run real-Chromium Vitest Browser Mode Lit component tests
 make ws-types        # regenerate frontend/src/generated/ws_types.ts from frontend/schemas/
 make export-schema   # regenerate docs/schemas/grow-report.v1.schema.json from runs/export_schema.py

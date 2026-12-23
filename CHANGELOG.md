@@ -106,6 +106,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Unified & faster CI/CD pipeline (CodeQL, hygiene, path filtering & caching):**
+  Added `.github/workflows/codeql.yml` Python security analysis and repository
+  hygiene checks (`make hygiene` + CI), hardened read-only `actions/checkout`
+  steps with `persist-credentials: false`, added semver tag validation in
+  `release.yml`, aligned the HACS job naming (`HACS Validation`) and `CI Gate`
+  script with `meltem-ha`, added `hacs.json` vs. `pyproject.toml` Home
+  Assistant pin parity testing, and sped up CI via PR path filtering (while
+  still running docs/link/terminology tests on docs-only PRs), `.mypy_cache`
+  caching, version-pinned Playwright headless-shell caching, `ubuntu-slim` glue
+  runners, fast Ruff installation, and `habluetooth` Dependabot pinning.
 - **Redesigned Run & Maintenance card (`custom:kraut-control-run-card`) & Grow
   Journal sidebar:** Replaced the tall all-in-one sidebar stack with a calm,
   tabbed workspace (**Overview** | **Plan & Harvest** | **Energy**, with

@@ -14,6 +14,7 @@ updates:
       # These follow the supported Home Assistant release and move together by hand.
       - dependency-name: homeassistant
       - dependency-name: pytest-homeassistant
+      - dependency-name: habluetooth
   # Keeps the frontend runtime (lit) and JS build/lint/test toolchain current.
   - package-ecosystem: npm
     directory: /

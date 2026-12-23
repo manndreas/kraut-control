@@ -29,14 +29,15 @@ Full local check (mirrors `.github/workflows/ci.yml`; or simply run `make check`
 ```bash
 ruff format --check custom_components tests tools
 ruff check custom_components tests tools
+make hygiene
 mypy
 python tools/generate_ws_types.py --check
 python tools/generate_export_schema.py --check
 python tools/sync_translations.py --check
 npm run format:check
 npm run typecheck
-node frontend/build.mjs --check
-git ls-files -z -- '*.js' '*.mjs' | xargs -0 -n 1 node --check
+npm run build:check
+git ls-files -z -- '*.js' '*.mjs' | xargs -0 -P 4 -n 1 node --check
 node tools/generate_guide_svgs.mjs --check
 npm run test:cov
 npm run test:browser
@@ -155,7 +156,7 @@ Fence*), not narration:
   `markdownlint-cli2`, `esbuild`, `typescript`) are pinned in `package-lock.json`.
 - **Hassfest:** Run locally only when Docker is available
   (`docker run --rm -v "$PWD":/github/workspace ghcr.io/home-assistant/hassfest`);
-  otherwise rely on the CI `Hassfest` and `Marketplace Validation` jobs.
+  otherwise rely on the CI `Hassfest` and `HACS Validation` jobs.
 
 ## Git, PR & Release Workflow
 

@@ -5,13 +5,14 @@ MYPY := $(shell if [ -x "$(VENV)/bin/mypy" ]; then echo "$(VENV)/bin/mypy"; else
 PYTEST := $(shell if [ -x "$(VENV)/bin/pytest" ]; then echo "$(VENV)/bin/pytest"; else echo pytest; fi)
 SCREENSHOT_PYTHON ?= .venv-screenshots/bin/python
 
-.PHONY: help check check-full lint format mypy test frontend-build js-check test-browser docs-lint svg-gen svg-check brand-assets ws-types export-schema export-schema-check i18n-sync i18n-check simulate screenshots
+.PHONY: help check check-full lint hygiene format mypy test frontend-build js-check test-browser docs-lint svg-gen svg-check brand-assets ws-types export-schema export-schema-check i18n-sync i18n-check simulate screenshots
 
 help:
 	@echo "KrautControl developer targets:"
-	@echo "  make check           Run the local CI mirror (lint, mypy, export-schema-check, i18n-check, js-check, docs-lint, simulate, test)"
+	@echo "  make check           Run the local CI mirror (lint, hygiene, mypy, export-schema-check, i18n-check, js-check, docs-lint, simulate, test)"
 	@echo "  make check-full      Run make check plus real-Chromium Vitest Browser Mode tests"
 	@echo "  make lint            Run ruff format --check and ruff check"
+	@echo "  make hygiene         Run repository hygiene checks (CodeQL workflow and executable bits)"
 	@echo "  make format          Auto-format Python files with ruff"
 	@echo "  make mypy            Run strict mypy type checking across code, tests, and tools"
 	@echo "  make test            Run pytest in parallel with >= 98% branch coverage gate"
@@ -29,13 +30,16 @@ help:
 	@echo "  make simulate        Run the standalone 24h coupled climate simulator"
 	@echo "  make screenshots     Regenerate README screenshots using .venv-screenshots"
 
-check: lint mypy export-schema-check i18n-check js-check docs-lint simulate test
+check: lint hygiene mypy export-schema-check i18n-check js-check docs-lint simulate test
 
 check-full: check test-browser
 
 lint:
 	$(RUFF) format --check custom_components tests tools
 	$(RUFF) check custom_components tests tools
+
+hygiene:
+	$(PYTHON) -c 'import subprocess; from pathlib import Path; assert Path(".github/workflows/codeql.yml").is_file(), "CodeQL workflow is missing"; bad = [p for line in subprocess.check_output(["git", "ls-files", "-s"], text=True).splitlines() for m, _, r in [line.split(" ", 2)] for _, p in [r.split("\t", 1)] if m == "100755" and not Path(p).read_bytes().startswith(b"#!")]; assert not bad, f"Unexpected executable bit on tracked files: {bad[:10]}"'
 
 format:
 	$(RUFF) format custom_components tests tools
@@ -55,7 +59,7 @@ js-check:
 	./node_modules/.bin/biome check
 	./node_modules/.bin/tsc --noEmit
 	node frontend/build.mjs --check
-	@git ls-files -z -- '*.js' '*.mjs' | xargs -0 -n 1 node --check
+	@git ls-files -z -- '*.js' '*.mjs' | xargs -0 -P 4 -n 1 node --check
 	node tools/generate_guide_svgs.mjs --check
 	./node_modules/.bin/vitest run --coverage
 

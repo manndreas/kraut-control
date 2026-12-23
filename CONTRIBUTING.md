@@ -23,11 +23,12 @@ npm ci
 source .venv/bin/activate
 ```
 
-Run `make check` (or the individual commands in
+Run `make check` (or `make check-full` to include real-Chromium browser tests;
+individual commands are in
 [AGENTS.md → Setup & Quick Check](./AGENTS.md#setup--quick-check)) before
-opening a pull request. CI runs the same checks plus **Hassfest**,
-**Marketplace validation**, and a final **CI Gate** on every pull request and
-every push to `main`.
+opening a pull request. CI runs the same checks plus repository hygiene,
+**Hassfest**, **HACS Validation**, CodeQL analysis, and a final **CI Gate** on
+every pull request and every push to `main`.
 
 ## Pull Request Expectations
 
