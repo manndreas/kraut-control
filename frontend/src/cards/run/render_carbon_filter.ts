@@ -59,8 +59,8 @@ export function renderCarbonFilterBlock(ctx: RenderCarbonFilterContext): Templat
   const showMultiplier = akf.current_multiplier > 1.05 && akf.canopy_rh_pct !== null;
   const resetBtnClass =
     akf.status === "replace"
-      ? `kc-btn-tonal run-akf-reset-btn ${isConfirmingReset ? "is-confirming" : ""}`
-      : `kc-btn-secondary run-akf-reset-btn ${isConfirmingReset ? "is-confirming" : ""}`;
+      ? `kc-btn-tonal run-compact-btn run-akf-reset-btn ${isConfirmingReset ? "is-confirming" : ""}`
+      : `kc-btn-secondary run-compact-btn run-akf-reset-btn ${isConfirmingReset ? "is-confirming" : ""}`;
 
   return html`
     <div class="run-section" data-akf-block="true">

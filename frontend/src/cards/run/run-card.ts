@@ -1,10 +1,10 @@
 /**
  * Live Run, Energy & Maintenance Card (`custom:kraut-control-run-card`).
  *
- * Consolidates active run progress, climate stability (Current vs. Run Avg),
- * energy & electricity cost projection, humidity-weighted carbon filter (AKF)
- * wear with guarded reset, and inline-confirmed run lifecycle transitions into
- * one calm Home Assistant-native card.
+ * Calm, tabbed workspace separating daily overview (stability, clickable
+ * harvest/plan & energy summaries, carbon filter wear, and guarded lifecycle
+ * actions), advisory harvest readiness & proportional phase planning, and
+ * energy/cost analytics — with Tier-1 actionable alerts pinned above the tabs.
  */
 
 import { html, LitElement, nothing, type TemplateResult } from "lit";
@@ -22,7 +22,9 @@ import {
   KC_CARD_CHROME_STYLES,
   KC_CHIP_STYLES,
   KC_CONFIRM_BAR_STYLES,
+  KC_DIVIDER_LIST_STYLES,
   KC_KPI_TILE_STYLES,
+  KC_SEGMENTED_STYLES,
   KC_TOKENS,
 } from "../../styles/tokens.ts";
 import { showToast } from "../../toast.ts";
@@ -44,9 +46,11 @@ import {
   tCard,
 } from "../shared.ts";
 import {
+  activePlannedDays,
   akfDisplayPercent,
   akfStatusLabelKey,
   akfTone,
+  availableRunTabs,
   formatCurrency,
   formatDecimal,
   formatEnergyKwh,
@@ -58,13 +62,16 @@ import {
   isDestructiveConfirmAction,
   isPrimaryLifecycleAction,
   limitingFactorKey,
+  normalizeRunTab,
   parseHarvestTargetDay,
   phaseAccentColor,
   phaseIcon,
   type RunCardConfig,
+  type RunCardTab,
   type RunConfirmAction,
   type RunTone,
   resolveStabilityPresentation,
+  resolveTabBadgeTone,
   roleEnergyColor,
   type StabilityPresentation,
   stabilityTone,
@@ -77,19 +84,25 @@ import {
   type RunActionScope,
   renderActionErrorBanner,
   renderLifecycleBlock,
+  renderOverviewTeasers,
   renderRunConfirmBar,
-  renderRunOverviewTop,
+  renderRunIdentityHeader,
   renderRunSkeleton,
+  renderRunTabs,
+  renderRunTopAlerts,
+  renderStabilityGrid,
   type ScopedActionError,
 } from "./render_lifecycle.ts";
 import { renderPhasePlanBlock, renderShiftRow } from "./render_phase_plan.ts";
 import { RUN_CARD_STYLES } from "./styles.ts";
 
-export type { RunCardConfig, RunConfirmAction, RunTone, StabilityPresentation };
+export type { RunCardConfig, RunCardTab, RunConfirmAction, RunTone, StabilityPresentation };
 export {
+  activePlannedDays,
   akfDisplayPercent,
   akfStatusLabelKey,
   akfTone,
+  availableRunTabs,
   formatCurrency,
   formatDecimal,
   formatEnergyKwh,
@@ -101,10 +114,12 @@ export {
   isDestructiveConfirmAction,
   isPrimaryLifecycleAction,
   limitingFactorKey,
+  normalizeRunTab,
   parseHarvestTargetDay,
   phaseAccentColor,
   phaseIcon,
   resolveStabilityPresentation,
+  resolveTabBadgeTone,
   roleEnergyColor,
   stabilityTone,
   statusToneIcon,
@@ -117,6 +132,8 @@ export class KrautControlRunCard extends LitElement {
     KC_BUTTON_STYLES,
     KC_ALERT_STYLES,
     KC_CHIP_STYLES,
+    KC_SEGMENTED_STYLES,
+    KC_DIVIDER_LIST_STYLES,
     KC_KPI_TILE_STYLES,
     KC_CONFIRM_BAR_STYLES,
     KC_TRICHOME_STYLES,
@@ -125,6 +142,7 @@ export class KrautControlRunCard extends LitElement {
 
   static override properties = {
     _config: { state: true },
+    _activeTab: { state: true },
     _busyAction: { state: true },
     _actionError: { state: true },
     _editingPlan: { state: true },
@@ -166,6 +184,7 @@ export class KrautControlRunCard extends LitElement {
   private readonly _widget: WidgetDataController<RunOverviewPayload>;
 
   declare private _config: RunCardConfig;
+  declare private _activeTab: RunCardTab;
   declare private _busyAction: RunConfirmAction | null;
   declare private _actionError: ScopedActionError | null;
   declare private _editingPlan: boolean;
@@ -184,6 +203,7 @@ export class KrautControlRunCard extends LitElement {
   constructor() {
     super();
     this._config = {};
+    this._activeTab = "overview";
     this._busyAction = null;
     this._actionError = null;
     this._editingPlan = false;
@@ -219,13 +239,16 @@ export class KrautControlRunCard extends LitElement {
     const prevGrowbox = this._config.growbox;
     const prevEntity = this._config.entity;
     const prevLanguage = this._config.language;
+    const prevInitialTab = this._config.initial_tab;
     this._config = { ...(config || {}) };
     const targetChanged =
       this._config.growbox !== prevGrowbox || this._config.entity !== prevEntity;
     const langChanged = this._config.language !== prevLanguage;
+    const initialTabChanged = this._config.initial_tab !== prevInitialTab;
     if (targetChanged) {
       this._actionGen += 1;
       this._lastRunId = null;
+      this._activeTab = normalizeRunTab(this._config.initial_tab);
       this._busyAction = null;
       this._savingPlan = false;
       this._savingHarvest = false;
@@ -241,6 +264,8 @@ export class KrautControlRunCard extends LitElement {
       this._trichomeAmber = "15";
       this._trichomeNote = "";
       this._confirm.close(false);
+    } else if (initialTabChanged) {
+      this._activeTab = normalizeRunTab(this._config.initial_tab);
     }
     this._widget.resetForConfig(targetChanged, false, {
       resync: targetChanged || langChanged,
@@ -260,10 +285,12 @@ export class KrautControlRunCard extends LitElement {
     if (!data) return cardMeta("kraut-control-run-card").cardSize;
     if (!data.found) return 2;
     let rows = 3;
-    if (data.phase_plan) rows += 1;
-    if (data.harvest_readiness) rows += 2;
-    if (data.energy) rows += 2;
-    if (data.carbon_filter) rows += 1;
+    if (data.carbon_filter || data.energy || data.harvest_readiness || data.phase_plan) {
+      rows += 1;
+    }
+    if (data.carbon_filter && (data.energy || data.harvest_readiness || data.phase_plan)) {
+      rows += 1;
+    }
     return rows;
   }
 
@@ -347,7 +374,17 @@ export class KrautControlRunCard extends LitElement {
       this._editingHarvestTarget = false;
       this._loggingTrichomes = false;
       this._actionError = null;
+      if (data.found) {
+        const tabs = availableRunTabs(data);
+        if (!tabs.includes(this._activeTab)) {
+          this._activeTab = "overview";
+        }
+      }
       return;
+    }
+    const tabs = availableRunTabs(data);
+    if (!tabs.includes(this._activeTab)) {
+      this._activeTab = "overview";
     }
     if (!data.phase_plan && this._editingPlan) {
       this._editingPlan = false;
@@ -358,6 +395,39 @@ export class KrautControlRunCard extends LitElement {
       this._loggingTrichomes = false;
     }
   }
+
+  private _selectTab = (tab: RunCardTab, focusTab = false): void => {
+    const data = this._widget.data;
+    const tabs = data?.found ? availableRunTabs(data) : (["overview"] as RunCardTab[]);
+    const nextTab = tabs.includes(tab) ? tab : "overview";
+    if (this._activeTab !== nextTab) {
+      // Close tab-scoped confirm bars when leaving their tab while keeping Tier-1 shift confirm intact.
+      if (this._confirm.isOpen && !this._confirm.is("cancel_shift")) {
+        this._confirm.close(false);
+      }
+      this._activeTab = nextTab;
+    }
+    if (focusTab) {
+      this._focusSelector(`#run-tab-${nextTab}`);
+    }
+  };
+
+  private _onTabKeyDown = (ev: KeyboardEvent, currentTab: RunCardTab): void => {
+    if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    const data = this._widget.data;
+    if (!data?.found) return;
+    const order = availableRunTabs(data);
+    const idx = order.indexOf(currentTab);
+    if (idx < 0 || order.length <= 1) return;
+    let nextIdx = -1;
+    if (ev.key === "ArrowRight") nextIdx = (idx + 1) % order.length;
+    else if (ev.key === "ArrowLeft") nextIdx = (idx - 1 + order.length) % order.length;
+    else if (ev.key === "Home") nextIdx = 0;
+    else if (ev.key === "End") nextIdx = order.length - 1;
+    if (nextIdx < 0) return;
+    ev.preventDefault();
+    this._selectTab(order[nextIdx], true);
+  };
 
   private _focusSelector(selector: string, fallback?: string): void {
     const seq = ++this._focusSeq;
@@ -474,20 +544,6 @@ export class KrautControlRunCard extends LitElement {
   private _dismissActionError = (): void => {
     const scope = this._actionError?.scope;
     this._actionError = null;
-    if (scope === "akf") {
-      this._focusSelector('[data-lifecycle-action="reset_akf"]');
-    } else if (scope === "plan") {
-      this._focusSelector('[data-phase-plan-toggle="true"]');
-    } else if (scope === "shift") {
-      this._focusSelector('[data-run-cancel-shift="true"]');
-    } else if (scope === "harvest") {
-      this._focusSelector(
-        '[data-harvest-target-toggle="true"]',
-        '[data-trichome-log-toggle="true"]',
-      );
-    } else if (scope === "lifecycle") {
-      this._focusSelector("[data-lifecycle-action]");
-    }
     if (scope === "akf") {
       this._focusSelector('[data-lifecycle-action="reset_akf"]');
     } else if (scope === "plan") {
@@ -892,6 +948,161 @@ export class KrautControlRunCard extends LitElement {
     `;
   }
 
+  private _renderActiveTabPanel(
+    data: RunOverviewPayload,
+    activeTab: RunCardTab,
+    hasTabs: boolean,
+    lang: string,
+    hasTargetEntity: boolean,
+  ): TemplateResult {
+    const panelRole = hasTabs ? "tabpanel" : nothing;
+    const panelLabelledBy = hasTabs ? `run-tab-${activeTab}` : nothing;
+    const panelId = hasTabs ? `run-panel-${activeTab}` : nothing;
+
+    if (activeTab === "plan") {
+      return html`
+        <div
+          id=${panelId}
+          class="kc-stack run-tab-panel"
+          role=${panelRole}
+          aria-labelledby=${panelLabelledBy}
+          data-run-panel="plan"
+        >
+          ${
+            data.harvest_readiness
+              ? renderHarvestReadinessBlock({
+                  hr: data.harvest_readiness,
+                  lang,
+                  hasTargetEntity,
+                  editingHarvestTarget: this._editingHarvestTarget,
+                  harvestTargetDraft: this._harvestTargetDraft,
+                  savingHarvest: this._savingHarvest,
+                  loggingTrichomes: this._loggingTrichomes,
+                  trichomeClear: this._trichomeClear,
+                  trichomeCloudy: this._trichomeCloudy,
+                  trichomeAmber: this._trichomeAmber,
+                  trichomeNote: this._trichomeNote,
+                  savingTrichomes: this._savingTrichomes,
+                  t: this._t,
+                  onToggleHarvestTarget: () =>
+                    this._toggleHarvestTargetEditor(data.harvest_readiness!),
+                  onHarvestTargetInput: (val) => {
+                    this._harvestTargetDraft = val;
+                  },
+                  onSaveHarvestTarget: (clear) => void this._saveHarvestTargetDay(data, clear),
+                  onToggleTrichomeLogger: this._toggleTrichomeLogger,
+                  onTrichomeFieldChange: this._onTrichomeFieldChange,
+                  onSubmitTrichomeCheck: (ev) => void this._submitTrichomeCheck(data, ev),
+                  onSetHarvestSlotPreference: (pref) =>
+                    void this._setHarvestSlotPreference(data, pref),
+                  onToggleHarvestReady: (checked) => void this._toggleHarvestReady(data, checked),
+                  renderActionError: () => this._renderActionError("harvest"),
+                })
+              : nothing
+          }
+          ${
+            data.phase_plan
+              ? renderPhasePlanBlock({
+                  plan: data.phase_plan,
+                  isFirstInTab: !data.harvest_readiness,
+                  hasTargetEntity,
+                  editingPlan: this._editingPlan,
+                  planDraft: this._planDraft,
+                  savingPlan: this._savingPlan,
+                  busy: this._busyAction !== null,
+                  isConfirmingReset: this._confirm.is("reset_plan"),
+                  t: this._t,
+                  onToggleEditor: () => this._togglePlanEditor(data.phase_plan!),
+                  onPlanInput: this._onPlanInput,
+                  onPlanBlur: this._onPlanBlur,
+                  onSavePlan: () => void this._savePhasePlan(data),
+                  onRequestReset: () => this._requestConfirm("reset_plan"),
+                  renderActionError: () => this._renderActionError("plan"),
+                  renderConfirmBar: () => this._renderConfirmBar(data, "plan"),
+                })
+              : nothing
+          }
+        </div>
+      `;
+    }
+
+    if (activeTab === "energy" && data.energy) {
+      return html`
+        <div
+          id=${panelId}
+          class="kc-stack run-tab-panel"
+          role=${panelRole}
+          aria-labelledby=${panelLabelledBy}
+          data-run-panel="energy"
+        >
+          ${renderEnergyBlock({
+            data,
+            energy: data.energy,
+            lang,
+            t: this._t,
+            onOpenMoreInfo: this._openMoreInfo,
+          })}
+        </div>
+      `;
+    }
+
+    return html`
+      <div
+        id=${panelId}
+        class="kc-stack run-tab-panel"
+        role=${panelRole}
+        aria-labelledby=${panelLabelledBy}
+        data-run-panel="overview"
+      >
+        ${renderStabilityGrid({
+          data,
+          lang,
+          t: this._t,
+          onOpenMoreInfo: this._openMoreInfo,
+        })}
+
+        ${renderOverviewTeasers({
+          data,
+          lang,
+          t: this._t,
+          onSelectTab: (tab) => this._selectTab(tab),
+        })}
+
+        ${
+          data.carbon_filter
+            ? renderCarbonFilterBlock({
+                data,
+                akf: data.carbon_filter,
+                lang,
+                hasTargetEntity,
+                isConfirmingReset: this._confirm.is("reset_akf"),
+                busy: this._busyAction !== null,
+                t: this._t,
+                onRequestReset: () => this._requestConfirm("reset_akf"),
+                onOpenMoreInfo: this._openMoreInfo,
+                renderActionError: () => this._renderActionError("akf"),
+                renderConfirmBar: () => this._renderConfirmBar(data, "akf"),
+              })
+            : nothing
+        }
+
+        ${
+          hasTargetEntity
+            ? renderLifecycleBlock({
+                phase: data.phase,
+                pendingAction: this._confirm.pending,
+                busy: this._busyAction !== null,
+                t: this._t,
+                onRequestConfirm: (action) => this._requestConfirm(action),
+                renderActionError: () => this._renderActionError("lifecycle"),
+                renderConfirmBar: () => this._renderConfirmBar(data, "lifecycle"),
+              })
+            : nothing
+        }
+      </div>
+    `;
+  }
+
   override render(): TemplateResult {
     const lang = this._lang();
     const data = this._widget.data;
@@ -932,6 +1143,8 @@ export class KrautControlRunCard extends LitElement {
 
     const phaseColor = phaseAccentColor(data.phase);
     const hasTargetEntity = Boolean(data.entities?.growth_phase || data.entities?.status);
+    const tabs = availableRunTabs(data);
+    const activeTab: RunCardTab = tabs.includes(this._activeTab) ? this._activeTab : "overview";
 
     return html`
       <ha-card
@@ -940,11 +1153,12 @@ export class KrautControlRunCard extends LitElement {
       >
         ${this._renderHeader(data.growbox)}
         <div class="kc-stack">
-          ${renderRunOverviewTop({
+          ${renderRunTopAlerts({
             data,
             lang,
+            activeTab,
             t: this._t,
-            onOpenMoreInfo: this._openMoreInfo,
+            onSelectTab: (tab) => this._selectTab(tab),
           })}
 
           ${
@@ -962,105 +1176,22 @@ export class KrautControlRunCard extends LitElement {
               : nothing
           }
 
-          ${
-            data.phase_plan
-              ? renderPhasePlanBlock({
-                  data,
-                  plan: data.phase_plan,
-                  hasTargetEntity,
-                  editingPlan: this._editingPlan,
-                  planDraft: this._planDraft,
-                  savingPlan: this._savingPlan,
-                  busy: this._busyAction !== null,
-                  isConfirmingReset: this._confirm.is("reset_plan"),
-                  t: this._t,
-                  onToggleEditor: () => this._togglePlanEditor(data.phase_plan!),
-                  onPlanInput: this._onPlanInput,
-                  onPlanBlur: this._onPlanBlur,
-                  onSavePlan: () => void this._savePhasePlan(data),
-                  onRequestReset: () => this._requestConfirm("reset_plan"),
-                  renderActionError: () => this._renderActionError("plan"),
-                  renderConfirmBar: () => this._renderConfirmBar(data, "plan"),
-                })
-              : nothing
-          }
+          ${renderRunIdentityHeader({
+            data,
+            t: this._t,
+            onOpenMoreInfo: this._openMoreInfo,
+          })}
 
-          ${
-            data.harvest_readiness
-              ? renderHarvestReadinessBlock({
-                  hr: data.harvest_readiness,
-                  lang,
-                  hasTargetEntity,
-                  editingHarvestTarget: this._editingHarvestTarget,
-                  harvestTargetDraft: this._harvestTargetDraft,
-                  savingHarvest: this._savingHarvest,
-                  loggingTrichomes: this._loggingTrichomes,
-                  trichomeClear: this._trichomeClear,
-                  trichomeCloudy: this._trichomeCloudy,
-                  trichomeAmber: this._trichomeAmber,
-                  trichomeNote: this._trichomeNote,
-                  savingTrichomes: this._savingTrichomes,
-                  t: this._t,
-                  onToggleHarvestTarget: () =>
-                    this._toggleHarvestTargetEditor(data.harvest_readiness!),
-                  onHarvestTargetInput: (val) => {
-                    this._harvestTargetDraft = val;
-                  },
-                  onSaveHarvestTarget: (clear) => void this._saveHarvestTargetDay(data, clear),
-                  onToggleTrichomeLogger: this._toggleTrichomeLogger,
-                  onTrichomeFieldChange: this._onTrichomeFieldChange,
-                  onSubmitTrichomeCheck: (ev) => void this._submitTrichomeCheck(data, ev),
-                  onSetHarvestSlotPreference: (pref) =>
-                    void this._setHarvestSlotPreference(data, pref),
-                  onToggleHarvestReady: (checked) => void this._toggleHarvestReady(data, checked),
-                  renderActionError: () => this._renderActionError("harvest"),
-                })
-              : nothing
-          }
+          ${renderRunTabs({
+            data,
+            tabs,
+            activeTab,
+            t: this._t,
+            onSelectTab: (tab) => this._selectTab(tab),
+            onTabKeyDown: this._onTabKeyDown,
+          })}
 
-          ${
-            data.energy
-              ? renderEnergyBlock({
-                  data,
-                  energy: data.energy,
-                  lang,
-                  t: this._t,
-                  onOpenMoreInfo: this._openMoreInfo,
-                })
-              : nothing
-          }
-
-          ${
-            data.carbon_filter
-              ? renderCarbonFilterBlock({
-                  data,
-                  akf: data.carbon_filter,
-                  lang,
-                  hasTargetEntity,
-                  isConfirmingReset: this._confirm.is("reset_akf"),
-                  busy: this._busyAction !== null,
-                  t: this._t,
-                  onRequestReset: () => this._requestConfirm("reset_akf"),
-                  onOpenMoreInfo: this._openMoreInfo,
-                  renderActionError: () => this._renderActionError("akf"),
-                  renderConfirmBar: () => this._renderConfirmBar(data, "akf"),
-                })
-              : nothing
-          }
-
-          ${
-            hasTargetEntity
-              ? renderLifecycleBlock({
-                  phase: data.phase,
-                  pendingAction: this._confirm.pending,
-                  busy: this._busyAction !== null,
-                  t: this._t,
-                  onRequestConfirm: (action) => this._requestConfirm(action),
-                  renderActionError: () => this._renderActionError("lifecycle"),
-                  renderConfirmBar: () => this._renderConfirmBar(data, "lifecycle"),
-                })
-              : nothing
-          }
+          ${this._renderActiveTabPanel(data, activeTab, tabs.length > 1, lang, hasTargetEntity)}
         </div>
       </ha-card>
     `;

@@ -13,9 +13,11 @@ import {
   trichomeStageLabelKey,
 } from "../src/cards/run/helpers.ts";
 import {
+  activePlannedDays,
   akfDisplayPercent,
   akfStatusLabelKey,
   akfTone,
+  availableRunTabs,
   formatCurrency,
   formatDecimal,
   formatEnergyKwh,
@@ -27,9 +29,11 @@ import {
   isPrimaryLifecycleAction,
   KrautControlRunCard,
   limitingFactorKey,
+  normalizeRunTab,
   phaseAccentColor,
   phaseIcon,
   resolveStabilityPresentation,
+  resolveTabBadgeTone,
   roleEnergyColor,
   stabilityTone,
   statusToneIcon,
@@ -251,6 +255,115 @@ test("pure run helpers format numbers, tariffs, phase icons, stability presentat
   assert.equal(formatTariff(0.3245, "INVALID_CUR", "en"), "0.3245\u00a0INVALID_CUR");
   assert.equal(formatTariff(0.3, "INVALID_CUR", "en"), "0.30\u00a0INVALID_CUR");
   assert.equal(formatTariff(Number.NaN, "EUR", "en"), "—");
+
+  // Tab normalization, capability-gated tabs, active planned days, and tab status dots
+  assert.equal(normalizeRunTab("overview"), "overview");
+  assert.equal(normalizeRunTab("plan"), "plan");
+  assert.equal(normalizeRunTab("energy"), "energy");
+  assert.equal(normalizeRunTab("invalid"), "overview");
+  assert.equal(normalizeRunTab(undefined), "overview");
+
+  assert.deepEqual(
+    availableRunTabs(makePayload({ energy: null, phase_plan: null, harvest_readiness: null })),
+    ["overview"],
+  );
+  assert.deepEqual(availableRunTabs(makePayload({ energy: null })), ["overview"]);
+  assert.deepEqual(availableRunTabs(makePayload()), ["overview", "energy"]);
+  assert.deepEqual(
+    availableRunTabs(
+      makePayload({
+        phase_plan: {
+          total_planned_days: 90,
+          is_custom: false,
+          active_phase_due: false,
+          active_planned_days: 14,
+          phase_plan_due_entity_id: null,
+          items: [],
+        },
+      }),
+    ),
+    ["overview", "plan", "energy"],
+  );
+
+  assert.equal(activePlannedDays(null), null);
+  assert.equal(
+    activePlannedDays({
+      total_planned_days: 90,
+      is_custom: false,
+      active_phase_due: false,
+      active_planned_days: 14,
+      phase_plan_due_entity_id: null,
+      items: [],
+    }),
+    14,
+  );
+  assert.equal(
+    activePlannedDays({
+      total_planned_days: 90,
+      is_custom: false,
+      active_phase_due: false,
+      active_planned_days: null,
+      phase_plan_due_entity_id: null,
+      items: [
+        {
+          phase: "late_flower",
+          label: "Late Flower",
+          planned_days: 12,
+          actual_days: 5,
+          status: "active",
+          is_custom: false,
+          due: false,
+        },
+      ],
+    }),
+    12,
+  );
+  assert.equal(
+    activePlannedDays({
+      total_planned_days: 90,
+      is_custom: false,
+      active_phase_due: false,
+      active_planned_days: null,
+      phase_plan_due_entity_id: null,
+      items: [],
+    }),
+    null,
+  );
+
+  assert.equal(
+    resolveTabBadgeTone("overview", makePayload({ carbon_filter: makeAkf({ status: "replace" }) })),
+    "error",
+  );
+  assert.equal(
+    resolveTabBadgeTone("overview", makePayload({ carbon_filter: makeAkf({ status: "warning" }) })),
+    "warn",
+  );
+  assert.equal(resolveTabBadgeTone("overview", makePayload()), null);
+  assert.equal(
+    resolveTabBadgeTone(
+      "energy",
+      makePayload({ energy: makeEnergy({ live_power_unavailable: true }) }),
+    ),
+    "error",
+  );
+  assert.equal(resolveTabBadgeTone("energy", makePayload()), null);
+  assert.equal(
+    resolveTabBadgeTone(
+      "plan",
+      makePayload({
+        phase_plan: {
+          total_planned_days: 90,
+          is_custom: false,
+          active_phase_due: true,
+          active_planned_days: 14,
+          phase_plan_due_entity_id: null,
+          items: [],
+        },
+      }),
+    ),
+    "warn",
+  );
+  assert.equal(resolveTabBadgeTone("plan", makePayload()), null);
 });
 
 test("run-card renders styled standalone header, tooltips, contextual confirms, drill-downs, and fallback refresh", async () => {
@@ -266,8 +379,9 @@ test("run-card renders styled standalone header, tooltips, contextual confirms, 
     schema: Array<{ name: string }>;
     computeLabel: (s: { name: string }) => string;
   };
-  assert.equal(form.schema.length, 3);
+  assert.equal(form.schema.length, 4);
   assert.equal(form.computeLabel({ name: "growbox" }), "Growbox name (optional)");
+  assert.equal(form.computeLabel({ name: "initial_tab" }), "Initial tab");
   assert.equal(form.computeLabel({ name: "unknown" }), "unknown");
   assert.equal(card.getGridOptions().columns, "full");
   card.setConfig({ growbox: "Flower Tent 1", show_header: true });
@@ -294,7 +408,7 @@ test("run-card renders styled standalone header, tooltips, contextual confirms, 
     await settle(card);
 
     const root = card.shadowRoot!;
-    assert.equal(card.getCardSize(), 6);
+    assert.equal(card.getCardSize(), 5);
     // Standalone header uses KC_CARD_CHROME_STYLES primitives
     assert.ok(root.querySelector(".kc-card-header .kc-card-title"));
     assert.equal(
@@ -305,23 +419,18 @@ test("run-card renders styled standalone header, tooltips, contextual confirms, 
     assert.ok((root.textContent || "").includes("Day 85"));
     assert.ok((root.textContent || "").includes("87.5%"));
     assert.ok((root.textContent || "").includes("88.9%"));
+    // Overview tab surfaces live Energy teaser + AKF bar cleanly
     assert.ok((root.textContent || "").includes("342\u00a0W"));
     assert.ok((root.textContent || "").includes("184.6\u00a0kWh"));
     assert.ok((root.textContent || "").includes("1,240/8,000 h"));
-    // EN heading omits German (AKF) acronym and exposes mobile-accessible <kc-tooltip>s
+    // EN heading omits German (AKF) acronym and exposes mobile-accessible <kc-tooltip> on AKF
     assert.ok(!(root.textContent || "").includes("(AKF)"));
-    const tooltips = root.querySelectorAll("kc-tooltip");
-    assert.equal(tooltips.length, 2);
-    assert.ok((tooltips[0].getAttribute("text") || "").includes("0.3245"));
-    assert.ok((tooltips[0].getAttribute("text") || "").includes("Photoperiod"));
+    assert.equal(root.querySelectorAll("kc-tooltip").length, 1);
 
     // Run name exposes run_id in title tooltip; clickable stability & AKF expose open-in-new
     assert.equal(root.querySelector(".run-name")?.getAttribute("title"), "Winter Run #4 (run-4)");
     assert.ok(root.querySelector('[data-kpi="stability_current"] .run-open-icon'));
     assert.ok(root.querySelector(".run-akf-hours-btn .run-open-icon"));
-    const forecastBtn = root.querySelector('[data-kpi="projected_cost"]') as HTMLButtonElement;
-    assert.ok((forecastBtn.getAttribute("title") || "").includes("215.4\u00a0kWh"));
-    assert.ok((forecastBtn.getAttribute("title") || "").includes("Open details"));
 
     // Run average is an honest static tile (not a duplicate stability_score button)
     assert.equal(root.querySelector('[data-kpi="stability_run_avg"]')?.tagName, "DIV");
@@ -334,38 +443,66 @@ test("run-card renders styled standalone header, tooltips, contextual confirms, 
     assert.ok(finishBtn.classList.contains("kc-btn-tonal"));
     assert.ok(newRunBtn.classList.contains("kc-btn-secondary"));
 
-    // Clickable drill-downs emit hass-more-info
+    // Clickable drill-downs on Overview emit hass-more-info
     (root.querySelector('[data-day-btn="run_day"]') as HTMLButtonElement).click();
     (root.querySelector('[data-kpi="stability_current"]') as HTMLButtonElement).click();
+
+    // Clicking the Energy teaser jumps straight to the Energy tab
+    (root.querySelector('[data-overview-teaser="energy"]') as HTMLButtonElement).click();
+    await settle(card);
+    assert.ok(root.querySelector('[data-run-panel="energy"]'));
+    const energyTooltip = root.querySelector('[data-energy-block="true"] kc-tooltip');
+    assert.ok((energyTooltip?.getAttribute("text") || "").includes("0.3245"));
+    assert.ok((energyTooltip?.getAttribute("text") || "").includes("Photoperiod"));
+    const forecastBtn = root.querySelector('[data-kpi="projected_cost"]') as HTMLButtonElement;
+    assert.ok((forecastBtn.getAttribute("title") || "").includes("215.4\u00a0kWh"));
+    assert.ok((forecastBtn.getAttribute("title") || "").includes("Open details"));
     (root.querySelector('[data-live-power="true"]') as HTMLButtonElement).click();
     (root.querySelector('[data-kpi="run_cost"]') as HTMLButtonElement).click();
+    (root.querySelector('[data-kpi="run_energy"]') as HTMLButtonElement).click();
+    (root.querySelector('[data-kpi="lifetime_energy"]') as HTMLButtonElement).click();
     assert.deepEqual(moreInfoEvents, [
       "sensor.flower_tent_1_grow_run_day",
       "sensor.flower_tent_1_climate_stability_score",
       "sensor.tent_1_power",
       "sensor.flower_tent_1_grow_run_electricity_cost",
+      "sensor.flower_tent_1_grow_run_energy",
+      "sensor.flower_tent_1_lifetime_energy",
     ]);
 
+    // Switch back to Overview via keyboard ArrowLeft on the active tab
+    const energyTab = root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!;
+    energyTab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    await settle(card);
+    assert.ok(root.querySelector('[data-run-panel="overview"]'));
+
+    const finishBtnAfter = root.querySelector<HTMLButtonElement>(
+      '[data-lifecycle-action="finish_drying"]',
+    )!;
+    const newRunBtnAfter = root.querySelector<HTMLButtonElement>(
+      '[data-lifecycle-action="start_new"]',
+    )!;
+
     // Lifecycle confirm renders inside lifecycle block as alertdialog + Escape cancels
-    finishBtn.click();
+    finishBtnAfter.click();
     await settle(card);
     const lifecycleBlock = root.querySelector('[data-lifecycle-block="true"]')!;
     const confirmBar = lifecycleBlock.querySelector('[data-confirm-action="finish_drying"]')!;
     assert.ok(confirmBar);
     assert.equal(confirmBar.getAttribute("role"), "alertdialog");
     assert.ok(!confirmBar.classList.contains("is-danger"));
-    assert.equal(finishBtn.getAttribute("aria-expanded"), "true");
+    assert.equal(finishBtnAfter.getAttribute("aria-expanded"), "true");
 
     root
       .querySelector("ha-card")!
       .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await settle(card);
     assert.equal(root.querySelector('[data-confirm-action="finish_drying"]'), null);
-    assert.equal(finishBtn.getAttribute("aria-expanded"), "false");
+    assert.equal(finishBtnAfter.getAttribute("aria-expanded"), "false");
 
     // Re-open and confirm Finish (Drying) -> calls kraut_control.finish_run + fallback refresh
     const fetchesBefore = wsFetches;
-    finishBtn.click();
+    finishBtnAfter.click();
     await settle(card);
     (root.querySelector('[data-confirm-yes="finish_drying"]') as HTMLButtonElement).click();
     await settle(card);
@@ -376,7 +513,7 @@ test("run-card renders styled standalone header, tooltips, contextual confirms, 
     assert.ok(wsFetches > fetchesBefore);
 
     // Mid-grow Start new run renders a danger-styled confirm bar
-    newRunBtn.click();
+    newRunBtnAfter.click();
     await settle(card);
     assert.ok(
       root.querySelector('[data-confirm-action="start_new"]')?.classList.contains("is-danger"),
@@ -473,13 +610,20 @@ test("run-card handles push updates, overdue AKF alert, warmup/singular DE copy,
     // Poor EMA + optimal tick displays honest "Erholt sich" instead of green "Im Zielband"
     assert.ok((root.textContent || "").includes("Erholt sich"));
     assert.ok(!(root.textContent || "").includes("Im Zielband"));
-    // Updated German warmup copy (no "Einlauf") + 24h baseline subtext
+    // Overview energy teaser displays German warmup copy
+    assert.ok((root.textContent || "").includes("In ~16 h"));
+    // Switch to Energy tab to verify 24-h-Datenbasis & summed static wattage pill
+    root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
+    await settle(card);
     assert.ok((root.textContent || "").includes("In ~16 h"));
     assert.ok((root.textContent || "").includes("24-h-Datenbasis"));
-    // Summed live wattage without entity renders as honest static span
     assert.equal(root.querySelector('[data-live-power="true"]')?.tagName, "SPAN");
-    // Overdue AKF surfaces top-first alert banner and promotes reset button to tonal CTA
+    // Overdue AKF alert stays pinned above the tabs even while on Energy tab
     assert.ok(root.querySelector('[data-akf-alert="replace"]'));
+
+    // Return to Overview tab for AKF reset & lifecycle actions
+    root.querySelector<HTMLButtonElement>('[data-run-tab="overview"]')!.click();
+    await settle(card);
     assert.ok(
       root.querySelector('[data-lifecycle-action="reset_akf"]')?.classList.contains("kc-btn-tonal"),
     );
@@ -502,7 +646,7 @@ test("run-card handles push updates, overdue AKF alert, warmup/singular DE copy,
     await settle(card);
     assert.equal(root.querySelector('[data-dismiss-action-error="true"]'), null);
 
-    // Push 1-day-left drying state -> singular DE hint "~1 Tag"
+    // Push 1-day-left drying state -> singular DE hint "~1 Tag" on Energy tab
     pushRef.cb?.(
       makePayload({
         language: "de",
@@ -512,9 +656,11 @@ test("run-card handles push updates, overdue AKF alert, warmup/singular DE copy,
       }),
     );
     await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
+    await settle(card);
     assert.ok((root.textContent || "").includes("~1 Tag"));
 
-    // Push curing phase -> hides finish buttons, promotes New run to tonal CTA & hides AKF block
+    // Push curing phase -> Endstand on Energy tab & overview hides finish/AKF and promotes New run
     pushRef.cb?.(
       makePayload({
         language: "de",
@@ -524,6 +670,9 @@ test("run-card handles push updates, overdue AKF alert, warmup/singular DE copy,
         carbon_filter: null,
       }),
     );
+    await settle(card);
+    assert.ok((root.textContent || "").includes("Endstand"));
+    root.querySelector<HTMLButtonElement>('[data-run-tab="overview"]')!.click();
     await settle(card);
     assert.equal(root.querySelector('[data-lifecycle-action="finish_curing"]'), null);
     assert.equal(root.querySelector('[data-akf-block="true"]'), null);
@@ -597,8 +746,15 @@ test("run-card covers skeleton loading, static entity fallbacks, toggle/cancel c
     const root = card.shadowRoot!;
     assert.equal(root.querySelector('[data-day-btn="run_day"]')?.tagName, "SPAN");
     assert.equal(root.querySelector('[data-kpi="stability_current"]')?.tagName, "DIV");
-    assert.equal(root.querySelector('[data-kpi="run_energy"]')?.tagName, "DIV");
     assert.ok(root.querySelector(".run-akf-hours-static"));
+    // Energy tab renders static tile/spans when entity IDs are null
+    root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
+    await settle(card);
+    assert.equal(root.querySelector('[data-kpi="run_cost"]')?.tagName, "DIV");
+    assert.equal(root.querySelector('[data-kpi="run_energy"]')?.tagName, "SPAN");
+    assert.equal(root.querySelector('[data-kpi="lifetime_energy"]')?.tagName, "SPAN");
+    root.querySelector<HTMLButtonElement>('[data-run-tab="overview"]')!.click();
+    await settle(card);
 
     // Clicking active lifecycle trigger twice toggles confirmation off
     const finishBtn = root.querySelector<HTMLButtonElement>(
@@ -711,32 +867,41 @@ test("run-card handles reconnects, runtime language switches, setConfig target s
       "—",
     );
     assert.ok((root.textContent || "").includes("Awaiting sensor data"));
-    // Zero-usage >= 24h forecast renders "No usage yet" instead of stuck "In ~1h"
+    // Overview energy teaser shows Unavailable & No usage yet; energy tab badge has error dot
     assert.ok((root.textContent || "").includes("No usage yet"));
-    assert.ok(!(root.textContent || "").includes("In ~1h"));
-    // Offline power sensor renders clickable Unavailable pill that opens more-info
-    const moreInfoEvents: string[] = [];
-    card.addEventListener("hass-more-info", (ev) => {
-      const detail = (ev as CustomEvent<{ entityId?: string }>).detail;
-      if (detail?.entityId) moreInfoEvents.push(detail.entityId);
-    });
-    const unavailPill = root.querySelector<HTMLButtonElement>('[data-live-power="unavailable"]');
-    assert.ok(unavailPill);
-    assert.ok((unavailPill.textContent || "").includes("Unavailable"));
-    unavailPill.click();
-    (root.querySelector(".run-akf-hours-btn") as HTMLButtonElement).click();
-    assert.deepEqual(moreInfoEvents, [
-      "sensor.box_a_power",
-      "sensor.flower_tent_1_carbon_filter_weighted_wear",
-    ]);
+    assert.ok((root.textContent || "").includes("Unavailable"));
+    assert.equal(
+      root.querySelector('[data-run-tab="energy"] [data-tab-dot]')?.getAttribute("data-tab-dot"),
+      "error",
+    );
     // >100% AKF wear renders 110% in alert and status while clamping progressbar aria-valuenow to 100
     assert.ok(
       (root.querySelector('[data-akf-alert="replace"]')?.textContent || "").includes("110%"),
     );
     assert.equal(root.querySelector(".run-akf-track")?.getAttribute("aria-valuenow"), "100");
-    // Energy tooltip reflects Autoflower genetics
+    // Open Energy tab to verify no-usage forecast, clickable Unavailable pill, and Autoflower tooltip
+    const moreInfoEvents: string[] = [];
+    card.addEventListener("hass-more-info", (ev) => {
+      const detail = (ev as CustomEvent<{ entityId?: string }>).detail;
+      if (detail?.entityId) moreInfoEvents.push(detail.entityId);
+    });
+    (root.querySelector(".run-akf-hours-btn") as HTMLButtonElement).click();
+    root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
+    await settle(card);
+    assert.ok((root.textContent || "").includes("No usage yet"));
+    assert.ok(!(root.textContent || "").includes("In ~1h"));
+    const unavailPill = root.querySelector<HTMLButtonElement>('[data-live-power="unavailable"]');
+    assert.ok(unavailPill);
+    assert.ok((unavailPill.textContent || "").includes("Unavailable"));
+    unavailPill.click();
+    assert.deepEqual(moreInfoEvents, [
+      "sensor.flower_tent_1_carbon_filter_weighted_wear",
+      "sensor.box_a_power",
+    ]);
     assert.ok(
-      (root.querySelector("kc-tooltip")?.getAttribute("text") || "").includes("Autoflower"),
+      (
+        root.querySelector('[data-energy-block="true"] kc-tooltip')?.getAttribute("text") || ""
+      ).includes("Autoflower"),
     );
 
     // Multi-sensor offline power renders static Unavailable span
@@ -753,6 +918,10 @@ test("run-card handles reconnects, runtime language switches, setConfig target s
     );
     await settle(card);
     assert.equal(root.querySelector('[data-live-power="unavailable"]')?.tagName, "SPAN");
+
+    // Return to Overview tab for AKF & lifecycle reconciliation tests
+    root.querySelector<HTMLButtonElement>('[data-run-tab="overview"]')!.click();
+    await settle(card);
 
     // Failed AKF reset renders scoped error inside [data-akf-block], cleared on Cancel
     (root.querySelector('[data-lifecycle-action="reset_akf"]') as HTMLButtonElement).click();
@@ -978,11 +1147,24 @@ test("run-card renders phase plan timeline, due notice, inline editor, and gradu
     await settle(card);
 
     const root = card.shadowRoot!;
-    assert.ok(root.querySelector('[data-phase-plan-block="true"]'));
+    // Tier-1 due alert, active light shift, and Phase plan teaser are visible immediately on Overview
     assert.ok(root.querySelector('[data-phase-plan-due="true"]')?.textContent?.includes("16 / 15"));
     assert.ok(
       root.querySelector('[data-run-lights-on-shift="true"]')?.textContent?.includes("08:00"),
     );
+    assert.ok(
+      (root.querySelector('[data-day-btn="phase_day"]')?.textContent || "").includes("16/15"),
+    );
+    assert.ok(root.querySelector('[data-overview-teaser="plan"]'));
+
+    // Jump to Plan tab via the Tier-1 due alert Details button
+    root
+      .querySelector<HTMLButtonElement>('[data-phase-plan-due="true"] [data-jump-tab="plan"]')!
+      .click();
+    await settle(card);
+    assert.ok(root.querySelector('[data-phase-plan-block="true"]'));
+    assert.ok(root.querySelector(".run-plan-bar"));
+    assert.equal(root.querySelectorAll("[data-plan-phase]").length, 3);
 
     // Open inline phase plan editor, adjust early_veg, and save
     const toggleBtn = root.querySelector<HTMLButtonElement>('[data-phase-plan-toggle="true"]');
@@ -1088,6 +1270,9 @@ test("run-card renders phase-aware forecast range, method tooltip, and role ener
     await settle(card);
 
     const root = card.shadowRoot!;
+    // Switch to Energy tab to verify paired forecast range, method tooltip, and role energy breakdown
+    root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
+    await settle(card);
     const forecastBtn = root.querySelector('[data-kpi="projected_cost"]') as HTMLButtonElement;
     assert.ok(forecastBtn);
     assert.ok((forecastBtn.textContent || "").includes("62.10"));
@@ -1200,7 +1385,17 @@ test("run-card harvest readiness helpers and interactive assistant", async () =>
     await settle(card);
 
     const root = card.shadowRoot!;
-    assert.equal(card.getCardSize(), 8);
+    assert.equal(card.getCardSize(), 5);
+    // Overview shows top-first open Harvest Slot alert and Harvest teaser
+    assert.ok(root.querySelector('[data-harvest-slot-alert="open"]'));
+    const harvestTeaser = root.querySelector<HTMLButtonElement>('[data-overview-teaser="harvest"]');
+    assert.ok(harvestTeaser);
+    assert.ok((harvestTeaser.textContent || "").includes("10/75/15%"));
+
+    // Jump to Plan & Harvest tab via the Harvest teaser (top slot banner hides to avoid duplication)
+    harvestTeaser.click();
+    await settle(card);
+    assert.equal(root.querySelector('[data-harvest-slot-alert="open"]'), null);
     assert.ok(root.querySelector('[data-harvest-readiness="true"]'));
     assert.equal(
       root
@@ -1211,6 +1406,9 @@ test("run-card harvest readiness helpers and interactive assistant", async () =>
     assert.ok(root.querySelector('[data-harvest-slot-hint="open"]'));
     assert.ok((root.textContent || "").includes("10% clear · 75% cloudy · 15% amber"));
     assert.ok((root.textContent || "").includes("Inside peak window"));
+    // Static tool reminder & duplicate advisory prose are removed
+    assert.equal(root.querySelectorAll(".run-harvest-check-item").length, 2);
+    assert.ok(root.querySelector(".run-harvest-slot-seg.kc-segmented"));
 
     // Edit & clear expected_harvest_day
     root.querySelector<HTMLButtonElement>('[data-harvest-target-toggle="true"]')!.click();
@@ -1391,12 +1589,18 @@ test("run-card interpolates trichome default day, keeps string drafts across pus
     await settle(card);
     const root = card.shadowRoot!;
 
-    // Dynamic data-summary aria-label on stacked role energy bar
+    // Dynamic data-summary aria-label on stacked role energy bar (on Energy tab)
+    root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
+    await settle(card);
     const roleBar = root.querySelector<HTMLElement>(".run-role-bar");
     assert.ok(roleBar);
     const aria = roleBar.getAttribute("aria-label") || "";
     assert.ok(aria.includes("Grow light 75%"));
     assert.ok(aria.includes("Exhaust fan 25%"));
+
+    // Switch to Plan & Harvest tab
+    root.querySelector<HTMLButtonElement>('[data-run-tab="plan"]')!.click();
+    await settle(card);
 
     // Submitting trichome check with empty note interpolates run_day (no literal "{day}")
     root.querySelector<HTMLButtonElement>('[data-trichome-log-toggle="true"]')!.click();
@@ -1558,10 +1762,12 @@ test("run-card hardens display-only setConfig, _actionGen races, cold-start sizi
 
     const root = card.shadowRoot!;
     // Empty title attributes are omitted (no title="")
-    assert.equal(root.querySelector('[data-kpi="run_energy"]')?.hasAttribute("title"), false);
     assert.equal(root.querySelector(".run-phase-pill")?.hasAttribute("title"), false);
 
-    // Role breakdown hides 0% entries and displays <1% for 0.3% slice
+    // Check Energy tab: role breakdown hides 0% entries and displays <1% for 0.3% slice
+    root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
+    await settle(card);
+    assert.equal(root.querySelector('[data-kpi="run_energy"]')?.hasAttribute("title"), false);
     assert.equal(root.querySelector('[data-energy-role="other"]'), null);
     assert.ok(
       (root.querySelector('[data-energy-role="circulation_fan"]')?.textContent || "").includes(
@@ -1572,13 +1778,20 @@ test("run-card hardens display-only setConfig, _actionGen races, cold-start sizi
       (root.querySelector(".run-role-bar")?.getAttribute("aria-label") || "").includes("<1%"),
     );
 
+    // Switch to Plan & Harvest tab via initial_tab display-only setConfig (zero WS refetch)
+    const fetchesBeforeTabCfg = wsFetches;
+    card.setConfig({ growbox: "Flower Tent 1", show_header: true, initial_tab: "plan" });
+    await settle(card);
+    assert.equal(wsFetches, fetchesBeforeTabCfg);
+    assert.ok(root.querySelector('[data-run-panel="plan"]'));
+
     // Pre-window harvest readiness bar carries .is-muted, singular "1 check", and safe {detail} fallback
     assert.ok(root.querySelector('[data-harvest-readiness="true"] .run-akf-fill.is-muted'));
     assert.ok((root.textContent || "").includes("Trichomes inspected (1 check)"));
     assert.ok(!(root.textContent || "").includes("{detail}"));
     assert.ok((root.textContent || "").includes("Lung Room warm for 60/60 (—)"));
 
-    // Active phase step exposes aria-current="step"
+    // Active phase step exposes aria-current="step" and custom tag renders on customized phases
     assert.equal(
       root.querySelector('[data-plan-phase="late_flower"]')?.getAttribute("aria-current"),
       "step",
@@ -1587,6 +1800,7 @@ test("run-card hardens display-only setConfig, _actionGen races, cold-start sizi
       root.querySelector('[data-plan-phase="early_veg"]')?.hasAttribute("aria-current"),
       false,
     );
+    assert.ok(root.querySelector('[data-plan-phase="early_veg"] .run-plan-custom-tag'));
 
     // Clicking already-active harvest slot preference is a no-op (zero service calls)
     root.querySelector<HTMLButtonElement>('[data-harvest-slot-pref="any_time"]')!.click();
@@ -1613,7 +1827,7 @@ test("run-card hardens display-only setConfig, _actionGen races, cold-start sizi
 
     // Display-only setConfig toggle keeps open target editor & draft intact and does NOT refetch
     const fetchesBeforeToggle = wsFetches;
-    card.setConfig({ growbox: "Flower Tent 1", show_header: false });
+    card.setConfig({ growbox: "Flower Tent 1", show_header: false, initial_tab: "plan" });
     await settle(card);
     assert.equal(wsFetches, fetchesBeforeToggle);
     assert.ok(root.querySelector('[data-harvest-target-editor="true"]'));
@@ -1663,7 +1877,7 @@ test("run-card hardens display-only setConfig, _actionGen races, cold-start sizi
 
     // In-flight error from Box 1 is ignored after switching growbox via setConfig (_actionGen guard)
     const staleReject = rejectService!;
-    card.setConfig({ growbox: "Other Tent", show_header: true });
+    card.setConfig({ growbox: "Other Tent", show_header: true, initial_tab: "plan" });
     await settle(card);
     staleReject(new Error("stale_box_error"));
     await settle(card);
@@ -1689,6 +1903,46 @@ test("run-card hardens display-only setConfig, _actionGen races, cold-start sizi
       root.activeElement,
       root.querySelector<HTMLButtonElement>('[data-harvest-target-toggle="true"]'),
     );
+
+    // Tab keyboard navigation (ArrowRight/Home/End/modified ignore) and auto-fallback when energy disappears
+    const planTabBtn = root.querySelector<HTMLButtonElement>('[data-run-tab="plan"]')!;
+    planTabBtn.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowRight", ctrlKey: true, bubbles: true }),
+    );
+    await settle(card);
+    assert.ok(root.querySelector('[data-run-panel="plan"]'));
+    planTabBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+    await settle(card);
+    assert.ok(root.querySelector('[data-run-panel="energy"]'));
+    root
+      .querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+    await settle(card);
+    assert.ok(root.querySelector('[data-run-panel="overview"]'));
+
+    // Opening a tab-scoped confirm bar closes cleanly when switching tabs
+    root.querySelector<HTMLButtonElement>('[data-lifecycle-action="start_new"]')!.click();
+    await settle(card);
+    assert.ok(root.querySelector('[data-confirm-action="start_new"]'));
+    root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
+    await settle(card);
+    assert.equal(root.querySelector('[data-confirm-action="start_new"]'), null);
+
+    // If energy disappears while on Energy tab, card falls back cleanly to Overview and hides tablist when only 1 tab remains
+    pushCb?.({
+      ...base,
+      growbox: "Other Tent",
+      run_id: "run-11",
+      energy: null,
+      phase_plan: null,
+      harvest_readiness: null,
+      carbon_filter: null,
+    });
+    await settle(card);
+    assert.ok(root.querySelector('[data-run-panel="overview"]'));
+    assert.equal(root.querySelector('[role="tablist"]'), null);
+    assert.equal(root.querySelector('[data-run-panel="overview"]')?.hasAttribute("role"), false);
+    assert.equal(card.getCardSize(), 3);
 
     // Not-found getCardSize returns compact 2
     pushCb?.({ found: false, language: "en" });

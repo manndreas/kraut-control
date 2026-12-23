@@ -434,7 +434,7 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
       type: "kraut-control-run-card",
       name: "KrautControl Run, Energy & Maintenance",
       description:
-        "Consolidated run progress, Current vs. Run Avg stability, editable phase plan, gradual lights-on shift, advisory harvest readiness (trichome logger, 60/60 drying check, harvest slot), phase-aware energy & cost breakdown, carbon filter wear bar, and guarded lifecycle actions.",
+        "Tabbed run, harvest, energy & maintenance workspace with top-first alerts, Current vs. Run Avg stability, compact Harvest/Energy summaries, proportional phase plan, advisory trichome & 60/60 harvest readiness, paired energy/cost forecast & role breakdown, carbon filter wear bar, and guarded lifecycle actions.",
       preview: true,
       documentationURL: _DASHBOARD_DOC_URL,
     },
@@ -442,7 +442,26 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
       type: "custom:kraut-control-run-card",
       show_header: true,
     }),
-    configForm: () => buildStandardConfigForm(),
+    configForm: () => {
+      const de = isDocumentGerman();
+      return buildStandardConfigForm({
+        beforeEntity: [
+          {
+            name: "initial_tab",
+            selector: {
+              select: {
+                mode: "dropdown",
+                options: [
+                  { value: "overview", label: de ? "Übersicht" : "Overview" },
+                  { value: "plan", label: de ? "Plan & Ernte" : "Plan & Harvest" },
+                  { value: "energy", label: de ? "Energie" : "Energy" },
+                ],
+              },
+            },
+          },
+        ],
+      });
+    },
     cardSize: 4,
     gridOptions: { columns: "full", rows: "auto" },
   },
