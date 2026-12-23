@@ -152,8 +152,8 @@ via `kraut_control.export_run_data` or the Journal export drawer checkbox):
   opted in via their dedicated context sections. Saved `ai_check` journal
   entries (carrying additive `body` and `ai_metadata` provenance in
   `report.json` and clearly labeled `[AI-generated]` in Markdown reports) are
-  also excluded from `AI_SECTION_JOURNAL` by default to prevent AI feedback
-  loops.
+  also excluded from the `journal` context section by default to prevent AI
+  feedback loops.
 
 ## Versioning & Compatibility Policy
 

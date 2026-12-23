@@ -1003,7 +1003,7 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
       states: {
         "sensor.room_status": {
           state: "idle",
-          attributes: { status_reason: "Ruhend (passiv)" },
+          attributes: { status_reason: "Bereit (Passiv)" },
         },
       },
       callWS: async <T>(): Promise<T> => ({}) as T,

@@ -256,8 +256,8 @@ lowest urgency:
 ### Interactive Controls, Tabs & Form Inputs
 
 Reuse the shared primitives in [tokens.ts](../../frontend/src/styles/tokens.ts)
-across all interactive cards (`actuators`, `climate-chart`, `journal`,
-`field-guide`, `irrigation`, `curing`, `run`, `overview`):
+across all interactive cards (`actuators`, `camera`, `climate-chart`, `curing`,
+`field-guide`, `irrigation`, `journal`, `overview`, `run`, `settings`):
 
 - **Buttons (`KC_BUTTON_STYLES`):**
   - `.kc-btn-tonal` (`min-height: 36px` pill, `primary-color` tint +

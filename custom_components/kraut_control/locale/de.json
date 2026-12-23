@@ -266,7 +266,7 @@
     "confirm_finish_curing": "Trocknungsdauer für {name} speichern, auf Curing umstellen und die Growbox in Standby schalten?",
     "btn_start_new": "Neuen Durchgang starten",
     "confirm_start_new": "Neuen Grow-Durchgang in {name} bei Sämling Tag 1 starten? Laufende Anbaudaten werden automatisch archiviert und Trocknungsdaten bleiben erhalten.",
-    "confirm_change_operating_mode": "Betriebsmodus für {name} ändern? Ein Wechsel zwischen Autopilot, Ratgeber und Standby wirkt sofort auf alle geregelten Geräte.",
+    "confirm_change_operating_mode": "Betriebsmodus für {name} ändern? Ein Wechsel zwischen Autopilot, Advisor und Standby wirkt sofort auf alle geregelten Geräte.",
     "confirm_change_growth_phase": "Wachstumsphase für {name} ändern? Ein Phasenwechsel passt sofort Klima-, VPD- und Lichtziele an.",
     "tile_pause": "Pause (30m)",
     "tile_inspect": "Inspektion (10m)",
@@ -577,7 +577,7 @@
     "empty_photos": "Für diesen Durchgang liegen noch keine Fotos vor.",
     "first_entry_btn": "Ersten Eintrag erstellen",
     "flower_days_short": "{count} Blütetage",
-    "stability_short": "Ø {score}% Run-Stabilität",
+    "stability_short": "Ø {score} % Run-Stabilität",
     "calendar_legend_photo": "Foto",
     "calendar_legend_note": "Notiz",
     "calendar_legend_milestone": "Meilenstein",
@@ -675,7 +675,7 @@
       "door_guard": "Türkontakt",
       "ir_leaf": "IR-Blatt",
       "power_kwh": "Leistung / kWh",
-      "co2": "CO2",
+      "co2": "CO₂",
       "outdoor": "Außenwetter",
       "outdoor_single_sensor": "Außen (Einzelsensor)",
       "camera": "Kamera",
@@ -909,7 +909,7 @@
         "ph_range": "5,6–6,2",
         "ec_veg": "1,0–1,8",
         "ec_flower": "1,6–2,4",
-        "tip": "Ausgewogene Nährlösung + Cal-Mag bei `pH 5,6–6,2` (`10–20%` Drain) geben und Drain-EC gegen Salzstau beim Dryback im Blick behalten."
+        "tip": "Ausgewogene Nährlösung + Cal-Mag bei `pH 5,6–6,2` (`10–20 %` Drain) geben und Drain-EC gegen Salzstau beim Dryback im Blick behalten."
       }
     },
     "phase_guidance": {
@@ -923,13 +923,13 @@
         "DLI schrittweise auf `20–30 mol/m²/d` steigern und Blatt-VPD bei `0,80–1,00 kPa` für stabilen Kalziumtransport halten.",
         "Ab dem 4.–5. Nodium (Blattknoten) mit sanftem Low-Stress Training (LST) für ein ebenes Blätterdach starten.",
         "Ausgewogene Vegi-Versorgung (`N` + `Ca/Mg`) beginnen und pH sauber im Substrat-Fenster prüfen.",
-        "**Wann weiter:** Auf *Späte Vegi* wechseln, sobald Seitentriebe kräftig zulegen und ~50% der Zeltfläche begrünt sind (~2–3 Wochen)."
+        "**Wann weiter:** Auf *Späte Vegi* wechseln, sobald Seitentriebe kräftig zulegen und ~50 % der Zeltfläche begrünt sind (~2–3 Wochen)."
       ],
       "late_veg": [
         "Struktur-Training (Topping, SCROG-Einflechten) `5–7 Tage` vor der Umstellung auf `12/12` abschließen.",
         "Blattunterseiten jetzt mit `30×`-Lupe auf Schädlinge prüfen — vor Blütenbildung ist IPM am effektivsten.",
         "Reißverschlüsse und Geräte-LEDs vor `12/12` auf Störlicht in der Dunkelphase kontrollieren.",
-        "**Wann weiter:** Auf *Stretch* wechseln, wenn ~60–70% der Fläche voll sind (Photoperiodisch: `12/12`-Umstellung; Autoflower: erste weiße Blütenfäden)."
+        "**Wann weiter:** Auf *Stretch* wechseln, wenn ~60–70 % der Fläche voll sind (Photoperiodisch: `12/12`-Umstellung; Autoflower: erste weiße Blütenfäden)."
       ],
       "stretch": [
         "Plane `1,5×–2,5×` Höhenwachstum über 2–3 Wochen ein und passe den LED-Abstand laufend an.",
@@ -944,22 +944,22 @@
         "**Wann weiter:** Auf *Späte Blüte* wechseln, wenn kaum neue weiße Fäden nachkommen und die Blütenkelche anschwellen (~2–3 Wochen vor Ernte)."
       ],
       "late_flower": [
-        "Botrytis-Schutz hat Vorrang: rF bei `42–48%` (hart `<= 52%`), Taupunktabstand `>= 3,5 °C` und dichte Blüten täglich prüfen.",
+        "Botrytis-Schutz hat Vorrang: rF bei `42–48 %` (hart `<= 52 %`), Taupunktabstand `>= 3,5 °C` und dichte Blüten täglich prüfen.",
         "Leicht kühlere Temperaturen (`22–24 °C`) und sanftes DLI-Tapering (`35–45`) verringern plausibel den Verlust flüchtiger Monoterpene.",
-        "Drüsentrichome auf den **Brakteen** („Kelchen“, nicht Zuckerblättern) mit `30×–60×` prüfen: milchig + `10–30%` bernstein.",
-        "**Wann weiter:** **Grow abschließen (Trocknung)** auslösen, sobald Brakteen-Trichome überwiegend milchig + `10–30%` bernstein zeigen."
+        "Drüsentrichome auf den **Brakteen** („Kelchen“, nicht Zuckerblättern) mit `30×–60×` prüfen: milchig + `10–30 %` bernstein.",
+        "**Wann weiter:** **Grow abschließen (Trocknung)** auslösen, sobald Brakteen-Trichome überwiegend milchig + `10–30 %` bernstein zeigen."
       ],
       "drying": [
-        "Langsame `60/60`-Trocknung (benannt nach der US-Faustformel `60 °F ≈ 15,5 °C` / `60% rF`; wohnraumtauglich auf `18–20 °C`, `55–60% rF`, `0/24` dunkel) über `10–14 Tage` für sauberen Chlorophyll-Abbau.",
+        "Langsame `60/60`-Trocknung (benannt nach der US-Faustformel `60 °F ≈ 15,5 °C` / `60 % rF`; wohnraumtauglich auf `18–20 °C`, `55–60 % rF`, `0/24` dunkel) über `10–14 Tage` für sauberen Chlorophyll-Abbau.",
         "Ventilatoren nie direkt auf Äste richten — nur sanfte indirekte Umluft verhindert Case Hardening.",
-        "**Trocknungs-Gleichgewicht erreicht** (`58–62% rF` stabil über `24 h`) und sauberes Knacken kleiner Stängel vor dem Einglasen prüfen.",
+        "**Trocknungs-Gleichgewicht erreicht** (`55–62 % rF` stabil über `24 h`) und sauberes Knacken kleiner Stängel vor dem Einglasen prüfen.",
         "**Wann weiter:** **Trocknung beenden (Curing)** drücken, sobald kleine Stängel sauber knacken und **Trocknungs-Gleichgewicht erreicht** aktiv ist."
       ],
       "curing": [
-        "Gläser zu `70–75%` füllen und dunkel bei `17–21 °C` in der goldenen `58–62% rF`-Zone (`aw 0,58–0,62`) reifen lassen.",
-        "Gläser `10–15 Min.` lüften („Burpen“), sobald die Glas-rF `>= 64%` erreicht (über `68%` kurz offen nachlüften).",
+        "Gläser zu `70–75 %` füllen und dunkel bei `17–21 °C` in der goldenen Zone (`58–62 % rF`, `aw 0,58–0,62`) reifen lassen.",
+        "Gläser `10–15 Min.` lüften („Burpen“), sobald die Glas-rF `>= 64 %` erreicht (über `68 %` kurz offen nachlüften).",
         "Aroma und Milde entfalten sich besonders ab `2–4 Wochen` stabilem Curing.",
-        "**Wann weiter:** Gläser bei `58–62% rF` stabil lagern oder **Neuen Durchgang starten** für den nächsten Zyklus."
+        "**Wann weiter:** Gläser bei `58–62 % rF` stabil lagern oder **Neuen Durchgang starten** für den nächsten Zyklus."
       ]
     },
     "deviations": {
@@ -1087,18 +1087,18 @@
     "alert_curing_burp_needed": "Lüften nötig",
     "alert_carbon_filter_replace": "Aktivkohlefilter wechseln",
     "state_optimal": "Optimal",
-    "state_idle": "Ruhend (passiv)",
-    "state_cooling": "Zuluft wird gekühlt",
+    "state_idle": "Bereit (Passiv)",
+    "state_cooling": "Kühlt Ansaugluft",
     "state_ventilation_boost": "Raumlüftung erhöht",
     "state_ventilation_throttled": "Raumlüftung gedrosselt",
-    "state_mold_guard": "Schimmelgrenze aktiv",
+    "state_mold_guard": "Schimmelschutz aktiv",
     "state_out_of_range": "Außerhalb Zielband",
     "state_cooling_passive": "Kühlung (Passive Abluft)",
     "state_cooling_active": "Kühlung (Aktiv)",
     "state_heating": "Heizen",
     "state_humidifying": "Befeuchten",
     "state_dehumidifying": "Entfeuchten",
-    "state_pre_dark_purge": "Pre-Dark Purge",
+    "state_pre_dark_purge": "Vor-Nacht-Feuchtespülung",
     "state_paused_door_open": "Pausiert (Zelttür offen)",
     "state_paused_window_open": "Pausiert (Raumfenster offen)",
     "state_paused_maintenance": "Wartungspause",
@@ -1684,7 +1684,7 @@
     "enums": {
       "operating_mode": {
         "autopilot": "Autopilot",
-        "advisor": "Ratgeber",
+        "advisor": "Advisor",
         "standby": "Standby"
       },
       "fusion_strategy": {
@@ -1729,8 +1729,8 @@
         "desc": "Registriert das KrautControl-Lovelace-Dashboard automatisch in der Home-Assistant-Seitenleiste."
       },
       "show_field_guide": {
-        "label": "Praxis-Guide-Tab",
-        "desc": "Zeigt den interaktiven Kraut-Praxis-Guide als eigenen Tab im KrautControl-Dashboard an."
+        "label": "Kraut-Guide-Tab",
+        "desc": "Zeigt den interaktiven Kraut-Guide als eigenen Tab im KrautControl-Dashboard an."
       },
       "shared_lung_rooms": {
         "label": "Geteilte Lung Rooms",
@@ -2010,7 +2010,7 @@
       },
       "ai_task_entity": {
         "label": "KI-Grow-Check-Task",
-        "desc": "Opt-in-Home-Assistant-AI-Task-Entität für schreibgeschützte Diagnosen im Praxis-Guide."
+        "desc": "Opt-in-Home-Assistant-AI-Task-Entität für schreibgeschützte Diagnosen im Kraut-Guide."
       },
       "power_sensors": {
         "label": "Leistungs- & Watt-Sensoren",
@@ -2148,15 +2148,15 @@
       "status_idle": "Bereit",
       "status_pulsing": "Gießimpuls aktiv",
       "status_soaking": "Einweichpause (Soak)",
-      "status_manual_pulse": "Manueller Impuls",
+      "status_manual_pulse": "Manueller Gießimpuls",
       "status_dark_window_blocked": "Wartet auf Tag-Gießfenster",
-      "status_leak_sensor_unavailable": "Pausiert (Lecksensor offline)",
-      "status_sensor_unavailable": "Pausiert (Feuchtesensor offline)",
+      "status_leak_sensor_unavailable": "Pausiert (Lecksensor nicht verfügbar)",
+      "status_sensor_unavailable": "Pausiert (Bodenfeuchte-Sensor nicht verfügbar)",
       "status_locked_leak": "Gesperrt (Wasserleck)",
       "status_locked_empty_reservoir": "Gesperrt (Tank leer)",
-      "status_locked_daily_cap": "Gesperrt (Tageslimit)",
+      "status_locked_daily_cap": "Gesperrt (Tageslimit erreicht)",
       "status_locked_pulse_watchdog": "Gesperrt (Impuls-Watchdog)",
-      "status_locked_no_moisture_response": "Gesperrt (kein Feuchteanstieg)",
+      "status_locked_no_moisture_response": "Gesperrt (Kein Bodenfeuchte-Anstieg)",
       "advisor_action": "Für {seconds} s gießen ({reason})",
       "advisor_reason_dryback_reached": "Dryback-Ziel erreicht",
       "advisor_reason_crop_steering_next_pulse": "nächster Impuls im Soak-Zyklus",

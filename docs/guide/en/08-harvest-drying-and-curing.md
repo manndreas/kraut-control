@@ -77,7 +77,7 @@ Freshly chopped flowers are `~75–80%` water. Good drying is not mere dehydrati
 
 - **Days 1–3:** Heavy initial moisture release — exhaust works harder to keep RH `<= 60%`. Expect a temporary "fresh green / grassy" smell as chlorophyll starts degrading; that is normal!
 - **Days 4–9:** Moisture loss flattens out, buds shrink noticeably, and authentic cultivar aromatics return.
-- **Days 10–14:** Tent RH stabilizes around `58–62%` without active equipment cycling, outer buds feel lightly dry-tacky rather than brittle, and pencil-thin stems give a clean audible snap.
+- **Days 10–14:** Tent RH stabilizes around `55–62%` without active equipment cycling, outer buds feel lightly dry-tacky rather than brittle, and pencil-thin stems give a clean audible snap.
 
 ## Water Activity & Step-by-Step Curing Jars
 
@@ -112,7 +112,7 @@ Once the cure is finished (usually after `4–8 weeks`), the goal shifts from re
 
 - **Advisory Harvest Readiness Assistant:** In flowering phases, tracks your flower-day (or autoflower total-day) reference window alongside an optional breeder target day, logs structured `clear % / cloudy % / amber %` trichome checks with trend estimates, checks Lung Room `60/60` drying readiness, and can surface an optional advisory pre-lights-on harvest slot without ever touching lighting or auto-switching phases.
 - **Dedicated `60/60` Drying Profile:** Enforces a `0/24` hard light lockout, disables canopy-fan humidity boost (anti-case-hardening cap at `25%`), maintains odor negative pressure, and suppresses heat-trapping in-tent dehumidifiers near `20 °C`.
-- **24-Hour Drying Equilibrium Detector:** Turns `drying_equilibrium_ready` `on` automatically once tent humidity holds steady inside `58–62% RH` for 24 continuous hours without active humidification or dehumidification.
+- **24-Hour Drying Equilibrium Detector:** Turns `drying_equilibrium_ready` `on` automatically once tent humidity holds steady inside `55–62% RH` for 24 continuous hours without active humidification, dehumidification, or active drying exhaust boost (brief interventions pause the timer for up to 15 minutes before resetting, while `> 64% RH` resets immediately; distinct from sealed curing jars at `58–62% RH`).
 - **Curing Container Subentries:** Monitors BLE hygrometers inside every jar or bag and fires `curing_burp_needed` alerts the moment any container reaches `64% RH`.
 
 ## Scientific References

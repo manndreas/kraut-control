@@ -845,6 +845,7 @@ async def _setup_blueprint_alert_tent(
                             "include_mold_risk": True,
                             "mold_for": "00:00:00",
                             "include_irrigation_lockout": True,
+                            "include_action_hints": True,
                         },
                     },
                 }
@@ -943,7 +944,13 @@ async def test_device_fault_and_condensation_blueprint_alerts(
     assert fault_cond(hass) is True
     assert "actuator_unavailable" in fault_st.attributes["fault_reasons"]
     assert "fan.bp_exhaust" in fault_st.attributes["affected_entities"]
+    assert fault_st.attributes["fault_summary"]
     assert any("Device or sensor fault" in c["title"] for c in persistent_calls)
+    assert any(
+        fault_st.attributes["fault_summary"] in c["message"]
+        and "actuator_unavailable" not in c["message"]
+        for c in persistent_calls
+    )
     assert any(
         "fan.bp_exhaust" in c["message"] and c["entity_id"] == ["notify.grower_phone"]
         for c in notify_calls
@@ -957,7 +964,7 @@ async def test_device_fault_and_condensation_blueprint_alerts(
     await coord.async_refresh()
     assert hass.states.get(fault_eid).state == "off"  # type: ignore[union-attr]
 
-    # B) Lung Room mold risk fires condensation_risk trigger & sends blueprint notification!
+    # B) Lung Room mold risk fires condensation_risk trigger & includes detail in alert message
     persistent_calls.clear()
     notify_calls.clear()
     hass.states.async_set("sensor.bp_rh", "78.0")
@@ -965,7 +972,38 @@ async def test_device_fault_and_condensation_blueprint_alerts(
     await hass.async_block_till_done()
     assert room_mold_cond(hass) is True
     assert any("Condensation / mold risk" in c["title"] for c in persistent_calls)
+    assert any("78.0% RH > max 62%" in c["message"] for c in persistent_calls)
     assert any("mold" in c["title"].lower() for c in notify_calls)
+
+    # C) Multiple active action hints render (+N more) in title and list every hint in message
+    persistent_calls.clear()
+    notify_calls.clear()
+    hass.states.async_set(
+        "binary_sensor.blueprint_tent_action_hint_active",
+        "on",
+        {
+            "hint_codes": ["open_window_dry", "check_carbon_filter"],
+            "active_hints": [
+                {
+                    "code": "open_window_dry",
+                    "title": "Open room window to dry",
+                    "detail": "Outdoor air is drier than the Lung Room.",
+                },
+                {
+                    "code": "check_carbon_filter",
+                    "title": "Check carbon filter",
+                    "detail": "Estimated wear is nearing replacement.",
+                },
+            ],
+        },
+    )
+    await hass.async_block_till_done()
+    assert any("Open room window to dry (+1 more)" in c["title"] for c in persistent_calls)
+    assert any(
+        "- Open room window to dry: Outdoor air is drier than the Lung Room." in c["message"]
+        and "- Check carbon filter: Estimated wear is nearing replacement." in c["message"]
+        for c in persistent_calls
+    )
 
 
 async def test_device_fault_branches_and_dark_period_light_leak_alert(
@@ -1338,6 +1376,20 @@ async def test_ai_grow_check_blueprint_schema_validation(
     )
     validated = BLUEPRINT_SCHEMA(bp_raw)
     assert validated["blueprint"]["domain"] == "automation"
+    inputs = validated["blueprint"]["input"]
+    assert "camera_scope" in inputs
+    assert inputs["camera_scope"]["default"] == "primary"
+    assert "include_sections" in inputs
+    assert set(inputs["include_sections"]["default"]) == {
+        "live_climate",
+        "statistics",
+        "hardware",
+        "lung_room",
+        "irrigation",
+        "energy",
+        "camera",
+        "journal",
+    }
 
 
 async def test_r7_ai_blueprint_execution_and_service_validation_hardening(
@@ -1389,7 +1441,7 @@ async def test_r7_ai_blueprint_execution_and_service_validation_hardening(
     )
     hass.services.async_register("persistent_notification", "create", _on_persistent)
 
-    # R7-02: null ai_task_entity & null custom_focus must NOT serialize as literal "None"
+    # Null ai_task_entity, custom_focus, and explicit include_sections + camera_scope inputs
     assert await async_setup_component(
         hass,
         "automation",
@@ -1403,8 +1455,8 @@ async def test_r7_ai_blueprint_execution_and_service_validation_hardening(
                             "growbox_entity": "sensor.ai_bp_tent_controller_status",
                             "ai_task_entity": None,
                             "custom_focus": None,
-                            "include_camera": False,
-                            "include_statistics": False,
+                            "include_sections": ["live_climate", "hardware"],
+                            "camera_scope": "all",
                             "create_persistent_notification": True,
                         },
                     },
@@ -1424,6 +1476,7 @@ async def test_r7_ai_blueprint_execution_and_service_validation_hardening(
     assert len(ai_calls) == 1
     assert ai_calls[0]["entity_id"] == "ai_task.grow_ollama"
     assert "<user_question>\nNone" not in ai_calls[0]["instructions"]
+    assert "### Installed Hardware Capability Matrix" in ai_calls[0]["instructions"]
     assert len(persistent_calls) == 1
     assert persistent_calls[0]["message"] == "Canopy looks healthy."
 

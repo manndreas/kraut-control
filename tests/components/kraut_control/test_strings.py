@@ -318,3 +318,35 @@ def test_every_public_const_is_referenced_in_component() -> None:
 
     unused = sorted(defined - referenced)
     assert not unused, f"Unused public constants in const.py: {unused}"
+
+
+def test_no_german_acronyms_in_english_docs_and_catalogs() -> None:
+    """Keep German-only ventilation/filter acronyms out of English user docs and catalogs."""
+    repo_root = _COMPONENT_DIR.parents[1]
+    targets: list[Path] = [
+        repo_root / "README.md",
+        *sorted((repo_root / "docs").glob("*.md")),
+        *sorted((repo_root / "docs" / "guide" / "en").glob("*.md")),
+        _STRINGS_PATH,
+        _EN_PATH,
+        _COMPONENT_DIR / "locale" / "en.json",
+        _COMPONENT_DIR / "locale" / "field_guide" / "en.json",
+    ]
+    acronym_re = re.compile(r"\b(?:AKF|KWL|WRG)\b")
+    brand_model_re = re.compile(r"\bM-WRG-II\b")
+
+    offenders: list[str] = []
+    for path in targets:
+        text = path.read_text(encoding="utf-8")
+        for lineno, line in enumerate(text.splitlines(), start=1):
+            # Preserve genuine German brand/model names like Meltem M-WRG-II.
+            scrubbed = brand_model_re.sub("", line)
+            matches = acronym_re.findall(scrubbed)
+            if matches:
+                rel = path.relative_to(repo_root).as_posix()
+                offenders.append(f"{rel}:{lineno}: {', '.join(matches)}")
+
+    assert not offenders, (
+        "German-only acronyms (AKF/KWL/WRG) found in English user docs or catalogs "
+        "(use carbon filter / HRV / ERV / room ventilation instead):\n" + "\n".join(offenders)
+    )

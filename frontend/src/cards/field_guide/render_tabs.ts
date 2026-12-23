@@ -35,8 +35,8 @@ export const TAB_ICONS: Record<FieldGuideTabKey, string> = {
 
 export const PRE_LOCALE_TEXT = {
   de: {
-    loading: "Kraut-Praxis-Guide wird geladen…",
-    loadError: "Praxis-Guide-Übersetzungen konnten nicht geladen werden",
+    loading: "Kraut-Guide wird geladen…",
+    loadError: "Kraut-Guide-Übersetzungen konnten nicht geladen werden",
     tabLoading: "Bereich wird geladen…",
     tabLoadError: "Bereich konnte nicht geladen werden",
     retry: "Erneut versuchen",

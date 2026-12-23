@@ -734,6 +734,8 @@ async def test_settings_catalog_edge_branches_binary_hardware_and_fallbacks(
     assert _read_entity_id_list("sensor.one") == ["sensor.one"]
     assert _read_entity_id_list(None) == []
     assert _fmt_num_unit(12.5, None, "en", decimals=1) == "12.5"
+    assert _fmt_num_unit(55.0, "%", "en", decimals=0) == "55%"
+    assert _fmt_num_unit(55.0, "%", "de", decimals=0) == "55 %"
     assert _format_entity_list(hass, [], en_hub) == en_hub["values"]["not_set"]
 
     hass.states.async_set("sensor.bin_t", "23.0")

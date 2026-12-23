@@ -53,10 +53,13 @@ cultivation metrics.
    near the `20 °C` ceiling unless `P1` *Botrytis* dew-point/mold risk requires
    emergency intervention, preferring passive Lung-Room air exchange first.
 5. **24-Hour Drying Equilibrium Detector:**
-   Once tent humidity holds steady inside `58–62% RH` for 24 continuous hours
-   without active humidification or dehumidification, the **Drying equilibrium
+   Once tent humidity holds steady inside `55–62% RH` for 24 continuous hours
+   without active humidification, dehumidification, or elevated passive drying
+   exhaust (allowing a 15-minute soft pause for brief interventions before
+   resetting, while `> 64% RH` resets immediately), the **Drying equilibrium
    reached** binary sensor (`drying_equilibrium_ready`) turns `on` — signaling
-   that buds are ready for final trim and jarring.
+   that buds are ready for final trim and jarring (into sealed curing jars
+   targeting `58–62% RH`).
 
 ---
 

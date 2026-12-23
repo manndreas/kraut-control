@@ -111,6 +111,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   downloads and playable timelapses for active runs, live push updates for the
   Phase Tip card, visual Card Picker configuration forms across all 14 custom
   cards, and inline confirmation bars for destructive Journal and Run actions.
+- **Upgraded Blueprints & Harmonized EN/DE Terminology:** Updated the AI Grow
+  Check blueprint with selectable `include_sections` and multi-camera
+  `camera_scope`, upgraded Critical Safety Alerts to use human-readable fault
+  summaries, mold-risk details, and multi-hint listings, and aligned EN/DE
+  status labels, `CO₂` formatting, and German DIN 5008 percent spacing across
+  entities, cards, Settings Hub, and the Kraut Field Guide.
 
 ### Fixed
 

@@ -56,7 +56,7 @@ from ....engine import (
     LightIntensityMode,
     SensorPlacement,
 )
-from ....i18n import format_number, t_or, t_section
+from ....i18n import format_number, t, t_or, t_section
 from ....identifiers import entity_unique_id
 from ....settings_catalog import GROWBOX_GROUP_SPECS, SettingGroupSpec
 from ...schemas import (
@@ -427,13 +427,14 @@ def build_climate_vpd_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
         night_hi = safe_float(d.get(CONF_NIGHT_TEMP_HIGH_C), 21.0)
         rh_lo = safe_float(d.get(CONF_TARGET_RH_LOW_PCT), 45.0)
         rh_hi = safe_float(d.get(CONF_TARGET_RH_HIGH_PCT), 55.0)
+        pct_suffix = f"{t(ctx.lang, 'format.percent_space')}%"
         summary = (
             f"{base_label} · {format_number(day_lo, ctx.lang, decimals=1)}–"
             f"{format_number(day_hi, ctx.lang, decimals=1)} °C / "
             f"{format_number(night_lo, ctx.lang, decimals=1)}–"
             f"{format_number(night_hi, ctx.lang, decimals=1)} °C · "
             f"{format_number(rh_lo, ctx.lang, decimals=0)}–"
-            f"{format_number(rh_hi, ctx.lang, decimals=0)}%"
+            f"{format_number(rh_hi, ctx.lang, decimals=0)}{pct_suffix}"
         )
         rows.append(
             make_row(

@@ -77,7 +77,7 @@ Frisch geschnittene Blüten bestehen zu `~75–80%` aus Wasser. Gute Trocknung i
 
 - **Tage 1–3:** Starke anfängliche Wasserabgabe — die Abluft arbeitet aktiver, um `<= 60% rF` zu halten. Ein vorübergehender „grüner / grasiger“ Geruch ist völlig normal, während der Chlorophyll-Abbau startet.
 - **Tage 4–9:** Die Trocknungskurve flacht ab, Blüten schrumpfen sichtbar und das echte Sorten-Aroma kehrt zurück.
-- **Tage 10–14:** Die Zelt-rF pendelt sich ohne aktive Geräte bei `58–62%` ein, Blüten fühlen sich außen leicht trocken-harzig statt bröselig an und dünne Stängel knacken sauber.
+- **Tage 10–14:** Die Zelt-rF pendelt sich ohne aktive Geräte bei `55–62 %` ein, Blüten fühlen sich außen leicht trocken-harzig statt bröselig an und dünne Stängel knacken sauber.
 
 ## Wasseraktivität & Schritt-für-Schritt-Curing im Glas
 
@@ -112,7 +112,7 @@ Ist das Curing abgeschlossen (meist nach `4–8 Wochen`), geht es nicht mehr ums
 
 - **Beratender Erntereife-Assistent:** Verfolgt in der Blüte dein Blütetag- (bzw. Autoflower-Gesamttag-)Referenzfenster samt optionalem Züchter-Zieltag, protokolliert strukturierte `klar % / milchig % / bernstein %`-Trichom-Checks mit Trend-Schätzung, prüft die `60/60`-Trocknungsbereitschaft des Lung Rooms und zeigt optional ein rein beratendes Ernte-Zeitfenster vor Licht-An — ohne jemals Licht oder Phasenwechsel zu steuern.
 - **Spezialisiertes `60/60`-Trocknungsprofil:** Sperrt das Licht hart auf `0/24`, deaktiviert den Umluft-Feuchte-Boost (Anti-Case-Hardening-Deckel bei `25%`), hält Geruchs-Unterdruck aktiv und blockiert aufheizende Zelt-Entfeuchter nahe `20 °C`.
-- **24-Stunden-Gleichgewichts-Detektor:** Schaltet `drying_equilibrium_ready` automatisch auf `on`, sobald sich die Zeltfeuchte 24 Stunden am Stück ohne aktive Befeuchtung/Entfeuchtung in `58–62% rF` hält.
+- **24-Stunden-Gleichgewichts-Detektor:** Schaltet `drying_equilibrium_ready` automatisch auf `on`, sobald sich die Zeltfeuchte 24 Stunden am Stück ohne aktive Befeuchtung, Entfeuchtung oder aktiven Entfeuchtungs-Abluftschub in `55–62 % rF` hält (kurze Eingriffe pausieren den Zähler bis zu 15 Minuten vor dem Zurücksetzen, während `> 64 % rF` sofort zurücksetzt; abgegrenzt von der Curing-Glaszone `58–62 % rF`).
 - **Curing-Behälter-Subentries:** Überwacht BLE-Hygrometer in jedem Glas oder Beutel und löst sofort `curing_burp_needed` aus, sobald ein Glas `64% rF` erreicht.
 
 ## Wissenschaftliche Quellen

@@ -33,22 +33,55 @@ blueprint:
         entity:
           filter:
             domain: ai_task
-    include_camera:
-      name: Include lights-on tent camera frame
+    include_sections:
+      name: Data sources to include
       description: >-
-        Attach the growbox's linked tent camera while lights are on (strictly
-        skipped automatically during dark periods).
-      default: true
+        Select which telemetry and context sections KrautControl shares with the
+        read-only AI Task (unconfigured subsystems are skipped automatically, and
+        camera frames are strictly skipped during dark periods).
+      default:
+        - live_climate
+        - statistics
+        - hardware
+        - lung_room
+        - irrigation
+        - energy
+        - camera
+        - journal
       selector:
-        boolean: {}
-    include_statistics:
-      name: Include Long-Term Statistics
+        select:
+          multiple: true
+          options:
+            - label: Live climate & targets
+              value: live_climate
+            - label: History statistics & run report
+              value: statistics
+            - label: Hardware & capability matrix
+              value: hardware
+            - label: Coupled Lung Room
+              value: lung_room
+            - label: Irrigation & substrate
+              value: irrigation
+            - label: Energy & power
+              value: energy
+            - label: Lights-on tent camera frame
+              value: camera
+            - label: Grow Journal notes
+              value: journal
+    camera_scope:
+      name: Tent camera scope
       description: >-
-        Include Home Assistant Recorder daily climate min/mean/max statistics
-        alongside live telemetry.
-      default: true
+        Attach only the primary tent camera or all configured lights-on cameras
+        on multi-camera tents (used only when the camera section is included;
+        strictly skipped during dark periods).
+      default: primary
       selector:
-        boolean: {}
+        select:
+          options:
+            - label: Primary camera only
+              value: primary
+            - label: All configured cameras
+              value: all
     enable_scheduled_check:
       name: Enable scheduled check
       description: >-
@@ -115,8 +148,8 @@ conditions:
 variables:
   growbox_entity: !input growbox_entity
   ai_task_entity: !input ai_task_entity
-  include_camera: !input include_camera
-  include_statistics: !input include_statistics
+  include_sections: !input include_sections
+  camera_scope: !input camera_scope
   enable_scheduled_check: !input enable_scheduled_check
   custom_focus: !input custom_focus
   create_persistent_notification: !input create_persistent_notification
@@ -128,9 +161,11 @@ variables:
        or 'Growbox' }}
   ai_title: "KrautControl · {{ growbox_name }} — AI Grow Check"
   ai_sections: >-
-    {{ ['live_climate', 'hardware', 'lung_room', 'irrigation', 'energy', 'journal']
-       + (['statistics'] if include_statistics else [])
-       + (['camera'] if include_camera else []) }}
+    {{ include_sections
+       if (include_sections is iterable and include_sections is not string and include_sections is not mapping)
+       else ['live_climate', 'statistics', 'hardware', 'lung_room', 'irrigation', 'energy', 'camera', 'journal'] }}
+  resolved_camera_scope: >-
+    {{ camera_scope if camera_scope in ['primary', 'all'] else 'primary' }}
 
 actions:
   - if:
@@ -143,6 +178,7 @@ actions:
         data:
           ai_task_entity: "{{ ai_task_entity | default('', true) | trim }}"
           focus: "{{ custom_focus | default('', true) | trim }}"
+          camera_scope: "{{ resolved_camera_scope }}"
           include_sections: "{{ ai_sections }}"
         response_variable: ai_response
     else:
@@ -151,6 +187,7 @@ actions:
           entity_id: "{{ growbox_entity }}"
         data:
           focus: "{{ custom_focus | default('', true) | trim }}"
+          camera_scope: "{{ resolved_camera_scope }}"
           include_sections: "{{ ai_sections }}"
         response_variable: ai_response
 

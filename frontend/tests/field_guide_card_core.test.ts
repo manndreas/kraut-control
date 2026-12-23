@@ -186,7 +186,7 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
     locale: { language: "de-DE" },
   };
   await settle(card);
-  assert.ok(root.textContent?.includes("Kraut-Praxis-Guide"));
+  assert.ok(root.textContent?.includes("Kraut-Guide"));
 
   card.hass = {
     ...card.hass!,
@@ -200,7 +200,7 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
     locale: { language: "de-DE" },
   };
   await settle(card);
-  assert.ok(root.textContent?.includes("Kraut-Praxis-Guide"));
+  assert.ok(root.textContent?.includes("Kraut-Guide"));
   assert.ok(root.innerHTML.includes('role="tabpanel"'));
   assert.ok(root.innerHTML.includes('aria-controls="panel-chapters"'));
 
@@ -960,7 +960,7 @@ test("Field Guide shell renders HA-native header, MDI underline tabs, scroll che
     const skel = loadCard.shadowRoot?.querySelector<HTMLElement>(".kc-skeleton");
     assert.ok(skel, "expected .kc-skeleton while locale is loading");
     assert.equal(skel.getAttribute("aria-busy"), "true");
-    assert.ok(skel.getAttribute("aria-label")?.includes("Kraut-Praxis-Guide"));
+    assert.ok(skel.getAttribute("aria-label")?.includes("Kraut-Guide"));
     loadCard.remove();
     fetchHolder.resolve?.({ ok: false, status: 500, json: async () => ({}) } as Response);
 
@@ -983,7 +983,7 @@ test("Field Guide shell renders HA-native header, MDI underline tabs, scroll che
     await errCard.updateComplete;
     const errBox = errCard.shadowRoot?.querySelector<HTMLElement>('.kc-error-box[role="alert"]');
     assert.ok(errBox, "expected .kc-error-box on locale load error");
-    assert.ok(errBox.textContent?.includes("Praxis-Guide-Übersetzungen"));
+    assert.ok(errBox.textContent?.includes("Kraut-Guide-Übersetzungen"));
     assert.ok(errBox.querySelector('ha-icon[icon="mdi:alert-outline"]'));
     const retryBtn = errBox.querySelector<HTMLButtonElement>(".kc-retry-btn");
     assert.ok(retryBtn);

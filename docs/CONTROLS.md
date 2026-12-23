@@ -56,10 +56,10 @@ immediate while structural wiring stays safe:
 | `select` | **Operating mode** | Switch between `autopilot`, `advisor` (shadow dry-run), and `standby`. |
 | `select` | **Growth phase** | Select any built-in lifecycle phase or custom phase recipe (`recipe:<id>`). |
 | `climate` | **Climate** | Shows active phase temperature corridor and current canopy temp/RH; adjusting setpoints directly updates **Day temperature offset** (during lights-on) or **Night temperature offset** (during lights-off), and toggling `HVACMode.OFF` / `HVACMode.AUTO` switches between `standby` and `autopilot`. |
-| `sensor` | **Controller status** (`ENUM`) | Localized discrete controller state (`optimal`, `out_of_range`, `cooling_passive`, `dehumidifying`, `paused_maintenance`, `inspection_light`, `manual_override`, etc.) with `reason_key`, localized `status_reason`, `active_priority`, `climate_conflict`, `climate_conflict_label`, `climate_conflict_detail`, `limited_actuators`, `capacity_diagnostics`, `operating_mode`, `is_lights_on`, `advisor_recommendation`, `maintenance_pause_active`, `inspection_light_active`, `inspection_light_ends_at`, `manual_override_active`, `manual_override_actuators`, human-readable `manual_override_names`, `excluded_actuators_count`, `excluded_actuators`, `excluded_actuator_names`, and `safety_events` attributes. |
+| `sensor` | **Controller status** (`ENUM`) | Localized discrete controller state (`optimal`, `out_of_range`, `cooling_passive`, `dehumidifying`, `paused_maintenance`, `inspection_light`, `manual_override`, etc.) with `reason_key`, localized `status_reason`, `active_priority`, `climate_conflict`, `climate_conflict_label`, `climate_conflict_detail`, `limited_actuators`, `capacity_diagnostics`, `action_hints`, `lights_on_shift`, `phase_plan_due`, `phase_plan_target_days`, `phase_plan_days`, `operating_mode`, `is_lights_on`, `advisor_recommendation`, `maintenance_pause_active`, `inspection_light_active`, `inspection_light_ends_at`, `manual_override_active`, `manual_override_actuators`, human-readable `manual_override_names`, `excluded_actuators_count`, `excluded_actuators`, `excluded_actuator_names`, and `safety_events` attributes. |
 | `sensor` | **Leaf VPD** (`kPa`) | Live canopy leaf-to-air vapor-pressure deficit. |
 | `sensor` | **Canopy temperature / humidity** | Fused, outlier-filtered tent environment. |
-| `sensor` | **Canopy CO₂** (`ppm`) | Live canopy CO₂ concentration *(created when `co2_sensor` is linked in Options)*; drives gentle `P3` Lung-Room fresh-air KWL boosts on lights-on depletion (`< 400 ppm`) or high room CO₂ (`> 1200 ppm`). |
+| `sensor` | **Canopy CO₂** (`ppm`) | Live canopy CO₂ concentration *(created when `co2_sensor` is linked in Options)*; drives gentle `P3` Lung-Room fresh-air HRV/ERV boosts on lights-on depletion (`< 400 ppm`) or high room CO₂ (`> 1200 ppm`). |
 | `button` | **Maintenance pause (30 min)** | Gently holds odor-safe minimum exhaust, pauses active misting/CO2, and dims grow lights to `15%` inspection level while you tend plants. |
 | `button` | **Resume autopilot** | Immediately clears Maintenance Pause, Inspection Light, active Manual Override holds, and any explicit per-device exclusions. |
 | `button` | **Inspection light (10 min)** | Created when a grow light is configured; provides bounded safe work light (including during dark drying, curing, or standby inspection) with automatic turn-off and surfaces `inspection_light` status above routine climate actions so **Resume autopilot** remains accessible. Refused (and ignored by the engine) during a photoperiod flowering dark period (`stretch`, `early_flower`, `late_flower`) so the uninterrupted night is never broken — use a green work light there instead. |
@@ -170,7 +170,7 @@ subentry under **Settings → Devices & services → KrautControl**:
 | `sensor` | **Phase day** | Always | Whole days elapsed since `phase_started_at` (starts at `1`, persisted in `Store`; adjustable via `set_phase_day`). |
 | `sensor` | **Grow run day** | Always | Whole days elapsed since `run_started_at` (starts at `1`, reset by `start_new_run`). Attributes expose active run metadata (`run_id`, `run_number`, `run_name`, `archived_runs_count`) and the most recently archived run (`last_run_*`, including `last_run_drying_days` and `last_run_export_path`). |
 | `sensor` | **Dew point** (`°C`) | Always | Magnus-formula dew point calculated from fused **Canopy temperature** and **Canopy humidity**. |
-| `sensor` | **Leaf dew-point spread** (`°C`) | Always *(disabled by default)* | `T_leaf - T_dew_point`. Values near or below `2.5–3.5 °C` (phase-dependent) indicate condensation/mold risk on leaves. |
+| `sensor` | **Leaf dew-point spread** (`°C`) | Always | `T_leaf - T_dew_point`. Values near or below `2.5–3.5 °C` (phase-dependent) indicate condensation/mold risk on leaves. |
 | `sensor` | **Absolute humidity** (`g/m³`) | Always *(disabled by default)* | Water vapor mass per cubic meter of tent air, derived from fused canopy temperature and RH for cross-zone drying/cooling comparisons. |
 | `sensor` | **Climate stability score** (`%`) | Always | Live exponential moving average (`0–100%`) tracking how consistently canopy temperature, Leaf VPD, and mold/RH ceilings remain inside the active phase targets (freezing on sensor dropouts; attributes expose `instant_score`, `run_average_score`, `temp_penalty`, `vpd_penalty`, `mold_penalty`, and `limiting_factor`, and archived run reports record the tending-free time-weighted average across the entire grow run). |
 | `sensor` | **Daily light integral (DLI)** (`mol/m²/d`) | PPFD/Lux sensor, or grow light + calibrated `nominal_ppfd_umol` | Cumulative daily photon flux integrated over lights-on time from live PPFD/Lux (`source: measured`, converted via `lux_to_ppfd_factor`) or estimated from fixture dim level when a calibrated 100% canopy PPFD is explicitly configured in Options (`source: estimated`); resets daily at `lights_on_time`. |
@@ -186,7 +186,7 @@ subentry under **Settings → Devices & services → KrautControl**:
 | `binary_sensor` | **Flowering dark-period light leak** | Grow light or tent door sensor linked | Turns `on` if the tent door opens during a photoperiod flowering dark period without **Maintenance pause** active, or if the grow light is observed `on` there for more than 2 minutes after lights-off. |
 | `binary_sensor` | **Sensor fusion degraded** | Always | Turns `on` (after the `90 s` startup grace window) when a primary tent temperature/humidity probe is unavailable or rejected as a physical outlier. |
 | `binary_sensor` | **Device or sensor fault** | Always | Turns `on` (after `90 s` startup grace) on degraded/offline primary or auxiliary sensors, unavailable actuators, external controller mode conflicts (on exhaust, circulation, or any UIS port), occluded PPFD probes, empty appliance tanks (`< 2.5 W`), or near-zero power draw on commanded-on grow lights, exhaust/circulation fans (`< 0.5 W` after `60 s`), heaters/coolers (`< 0.3 W` after `90 s`), or Lung-Room actuators (`fault_reasons`, localized `fault_summary`, and `affected_entities` attributes, plus auto-clearing Repair notices). |
-| `binary_sensor` | **Drying equilibrium reached** | Always | Turns `on` once a tent in **Drying (`60/60`)** holds steady within `58–62% RH` for `24` continuous hours without active humidification/dehumidification. |
+| `binary_sensor` | **Drying equilibrium reached** | Always | Turns `on` once a tent in **Drying (`60/60`)** holds steady within `55–62% RH` for `24` continuous hours without active humidification, dehumidification, or elevated drying exhaust (allowing a 15-minute soft pause for brief interventions before resetting, distinct from sealed curing jars at `58–62% RH`). |
 | `binary_sensor` | **Actuator at capacity** | Always | `PROBLEM` diagnostic sensor; turns `on` when an actuator runs continuously at maximum useful output while climate stays outside target (not explained by user caps, intake physics, or mutual conflicts). Attributes expose `at_capacity_roles` and `capacity_states`; enables the `kraut_control.device_at_capacity` trigger and condition. |
 | `binary_sensor` | **Action hint active** | Always | Advisory diagnostic sensor (no `PROBLEM` class); turns `on` when KrautControl suggests a live manual intervention (for example opening a window when outdoor air is cooler/drier, closing a window when cold, checking an appliance tank, raising a thermally dimmed light, inspecting a worn carbon filter, or manually watering a dry locked/monitor-only zone — strictly suppressed during Standby, Curing, tending, P0 emergencies, degraded fusion, or guarded flowering dark periods). Attributes expose `hint_codes` and localized `active_hints` (also mirrored in `sensor.<growbox>_status` as `action_hints`); enables the `kraut_control.action_hint_active` trigger and condition. |
 | `binary_sensor` | **Phase plan end reached** | Always | Advisory diagnostic sensor (no `PROBLEM` class); turns `on` once the active growth phase exceeds its planned duration in days from the per-run phase plan (strictly advisory — never switches phases automatically). Attributes expose `active_phase`, `phase_day`, `planned_days`, `overdue_days`, and `phase_plan`; enables the `kraut_control.phase_plan_due` trigger and condition. |
@@ -268,7 +268,7 @@ bounds) clip an actuator command by `>= 5 pp`:
   back for `>= 10 min` (with decay hysteresis) — an intentional `80%` max
   light setting without a PPFD sensor never raises a warning.
 - **Setup Advisor priority:** User-capped hours are tracked separately from
-  hardware saturation (`STORAGE_MINOR_VERSION` 15), so **Setup Advisor**
+  hardware saturation in the growbox runtime store, so **Setup Advisor**
   recommends raising your existing speed, quiet-hours, or intensity limits
   *before* suggesting dedicated hardware upgrades.
 
@@ -373,8 +373,9 @@ switch automatically.
   `late_flower` / `drying`** *(optional integers, `1..365`)*: Planned days for
   each respective phase.
 - **`reset_to_defaults`** *(optional boolean, default `false`)*: Clear custom
-  overrides and restore the typical Photoperiod (`95 d`) or Autoflower (`72 d`)
-  defaults.
+  overrides and restore the typical Photoperiod (`98 d`, including a `10 d`
+  default drying plan within the `10–14 d` window) or Autoflower (`75 d`,
+  including `10 d` drying) defaults.
 
 ### `kraut_control.finish_run`
 
@@ -478,19 +479,15 @@ truth.
   humidity spikes"*).
 - **`include_sections`** *(optional list)*: Choose which available context
   sections to send (`live_climate`, `statistics`, `hardware`, `lung_room`,
-  `irrigation`, `energy`, `camera`, `journal`). When omitted, all sections
-  available on the growbox are included (honoring `include_camera` /
-  `include_statistics`).
-- **`include_camera`** *(optional, default `true`)*: Attaches configured tent
-  camera(s) (`camera.*` / `image.*`) **only during `is_lights_on`** — strictly
-  skipped during dark periods (`dark_period_guard`).
+  `irrigation`, `energy`, `camera`, `journal`). When omitted on turn 1, all
+  sections available on the growbox are included (attaching tent cameras only
+  while `is_lights_on`, strictly skipped during dark periods); omit `camera` or
+  `statistics` from `include_sections` to skip them.
 - **`camera_scope`** *(optional: `primary` | `all`, default `primary`)*:
-  Chooses whether to attach only the primary tent camera (saves tokens/cost)
-  or all configured tent cameras (up to `4` views, sequentially fetched,
-  downscaled within a `<= 1.5 MB` combined JPEG budget, and strictly guarded by
-  the same dark-period check for every camera).
-- **`include_statistics`** *(optional, default `true`)*: Include Home Assistant
-  Recorder daily Long-Term Statistics in the prompt telemetry.
+  When `camera` is included, chooses whether to attach only the primary tent
+  camera (saves tokens/cost) or all configured tent cameras (up to `4` views,
+  sequentially fetched, downscaled within a `<= 1.5 MB` combined JPEG budget,
+  and strictly guarded by the same dark-period check for every camera).
 - **`attachments`** *(optional list, max `3`)*: Additional user images (for
   example close-up leaf or trichome photos) passed via Home Assistant's
   `MediaSelector` or the Field Guide's authenticated `kraut_control/ai_upload_photo`
@@ -501,11 +498,11 @@ truth.
 - **`history`** *(optional list of `{role: "user" | "assistant", content: str}`,
   max `6` turns)*: Replays prior turns statelessly over `ai_task.generate_data`
   for follow-up questions while preserving KrautControl's read-only guarantee
-  (`ADR-8`; never uses HA `conversation.process`). Prior turns are validated,
+  (never uses HA `conversation.process`). Prior turns are validated,
   length-bounded, and wrapped in `<user_question>` / `<previous_answer>`
-  delimiters marked as untrusted data. Follow-up turns skip tent-camera
-  attachments by default unless `include_camera: true` is explicitly passed
-  (still dark-period-guarded).
+  delimiters marked as untrusted data. Follow-up turns omit tent-camera
+  attachments by default unless `camera` is explicitly listed in
+  `include_sections` (still dark-period-guarded).
 - **`frozen_context`** *(optional string)*: Reuses the `context_markdown`
   snapshot returned on turn 1 so follow-up questions run against consistent
   telemetry without re-querying Recorder statistics.
@@ -513,8 +510,8 @@ truth.
   live climate and statistics context even when `frozen_context` is supplied.
 - **Rate limit & feedback-loop protection:** Enforces at most `1` in-flight
   request per growbox with a `2 s` cooldown interval, and excludes saved
-  `ai_check` journal entries from `AI_SECTION_JOURNAL` by default so the model
-  never re-ingests its own past outputs as observed facts.
+  `ai_check` journal entries from the `journal` context section by default so
+  the model never re-ingests its own past outputs as observed facts.
 
 ### `kraut_control.set_actuator_exclusion`
 
@@ -569,10 +566,8 @@ Logbook; `SupportsResponse.OPTIONAL`).
   note).
 - **`use_latest_snapshot`** *(optional, default `false`)*: Link the most
   recently captured snapshot of the current run instead of taking a new photo.
-- **`snapshot_path`** *(optional string)*: Attach one existing snapshot from
-  the targeted run by its relative path.
-- **`snapshot_paths`** *(optional list of strings, max `8`)*: Attach multiple
-  existing snapshots from the targeted run to a single journal note.
+- **`snapshot_paths`** *(optional list of strings, max `8`)*: Attach one or
+  more existing snapshots from the targeted run to a single journal note.
 - **`camera_entity_id`** *(optional entity ID)*: Specific configured camera to
   capture from when `attach_snapshot: true` (defaults to the primary camera).
 - **`timestamp`** *(optional ISO string)*: Backdate an entry within the run's
@@ -585,10 +580,16 @@ Logbook; `SupportsResponse.OPTIONAL`).
 
 ### `kraut_control.update_journal_entry` & `kraut_control.delete_journal_entry`
 
-Edit (`text`, `body`, `category`, `timestamp`, `snapshot_path`,
-`snapshot_paths`, `trichome_clear_pct`, `trichome_cloudy_pct`,
-`trichome_amber_pct`) or permanently delete existing journal entries on the
-active run or any archived run.
+Edit or permanently delete existing journal entries on the active run or any
+archived run:
+
+- **`entry_id`** *(required string)*: Unique identifier of the journal entry to
+  update or delete.
+- **`run_id`** *(optional string)*: Target run ID (defaults to searching the
+  active run, then archived runs).
+- **Editable fields on `update_journal_entry`** *(all optional)*: `text`,
+  `body`, `category`, `timestamp`, `snapshot_paths`, `trichome_clear_pct`,
+  `trichome_cloudy_pct`, and `trichome_amber_pct`.
 
 ### `kraut_control.delete_snapshot`
 
@@ -608,7 +609,7 @@ archived run.
 
 ### `kraut_control.reset_carbon_filter_wear`
 
-Resets the humidity-weighted activated-carbon filter (AKF) wear counter back to
+Resets the humidity-weighted activated-carbon filter wear counter back to
 `0.0 h` and persists the reset in `Store` after installing a replacement filter.
 
 - **Target:** Growbox entity, device, area, floor, or label

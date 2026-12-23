@@ -222,12 +222,13 @@ appliances, Lung-Room assist, and unmet-demand counters:
   - *Staged & AH-matched Lung-Room arbitration:* Room heating and
     humidification stage behind tent appliances, use error-driven heat
     setpoints and absolute-humidity-projected RH targets, leverage free outdoor
-    heat/moisture via KWL, apply room-wide cold-outdoor guards and losing-side
-    KWL boost filtering across tents, pick `min`/`max` same-direction setpoints
-    and same-tier thermal error magnitude (`>= 0.5 °C` difference) while
-    preserving strict `P1` dominance, and optionally trigger a gentle `P3`
-    fresh-air KWL boost (`arbiter_co2_fresh_air_boost`) on lights-on CO₂
-    depletion (`< 400 ppm`) or high CO₂ (`> 1200 ppm`).
+    heat/moisture via HRV/ERV, apply room-wide cold-outdoor guards and
+    losing-side ventilation boost filtering across tents, pick `min`/`max`
+    same-direction setpoints and same-tier thermal error magnitude
+    (`>= 0.5 °C` difference) while preserving strict `P1` dominance, and
+    optionally trigger a gentle `P3` fresh-air HRV/ERV boost
+    (`arbiter_co2_fresh_air_boost`) on lights-on CO₂ depletion (`< 400 ppm`) or
+    high CO₂ (`> 1200 ppm`).
 
 ### P3 Psychrometric Conflict Balancing & Nighttime Stomatal Control
 
@@ -246,7 +247,7 @@ thermal light dimming, and mold / dew-point ceilings) unconditional:
   before pausing with an explicit `humidifier_suspended_for_exhaust` reason. In
   the Lung Room, closed-loop cooling (`room_climate` AC and `shading_covers`)
   is requested early while keeping room ventilation throttled; without room AC,
-  KWL/HRV ventilation blends smoothly toward a balanced middle speed instead of
+  HRV / ERV ventilation blends smoothly toward a balanced middle speed instead of
   jumping directly from minimum to `P1` maximum.
 - **Cold & humid (`heating_vs_dehumidifying`):** When a cool tent needs heat
   and dehumidification below `P1` mold ceilings, exhaust avoids locking out
