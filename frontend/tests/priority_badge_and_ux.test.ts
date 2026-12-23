@@ -8,7 +8,7 @@ setupDom();
 
 const { renderSafeInlineMarkdownHtml } = await import("../src/markdown.ts");
 const { consumeFieldGuideDeepLink, requestFieldGuideDeepLink } = await import(
-  "../src/cards/field_guide/session_state.ts"
+  "../src/shared/field_guide_links.ts"
 );
 await import("../src/components/priority_badge.ts");
 const { KrautControlFieldGuideCard } = await import("../src/cards/field_guide/field-guide-card.ts");

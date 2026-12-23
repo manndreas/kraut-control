@@ -25,7 +25,7 @@ import { ConfirmActionController } from "../../controllers/confirm_action.ts";
 import { IntervalController } from "../../controllers/interval.ts";
 import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
-import { CURING_CARD_I18N, type CuringCardI18nKey } from "../../generated/card_i18n.ts";
+import { CURING_CARD_I18N, type CuringCardI18nKey } from "../../generated/i18n/curing_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import {
   KC_ALERT_STYLES,
@@ -49,6 +49,8 @@ import {
   dispatchMoreInfo,
   isGermanLang,
   navigateToLovelacePath,
+  renderCardEmptyState,
+  renderCardErrorBox,
   resolveCardLabels,
   resolveCardLang,
   tCard,
@@ -123,7 +125,7 @@ export class KrautControlCuringCard extends LitElement {
   };
 
   static getStubConfig(): CuringCardConfig {
-    return cardMeta("kraut-control-curing-card").stubConfig() as unknown as CuringCardConfig;
+    return cardMeta("kraut-control-curing-card").stubConfig();
   }
 
   static getConfigForm(): Record<string, unknown> {
@@ -224,11 +226,11 @@ export class KrautControlCuringCard extends LitElement {
   }
 
   private _labels(): Readonly<Record<CuringCardI18nKey, string>> {
-    return resolveCardLabels(CURING_CARD_I18N, this._lang(), this._widget.data?.labels);
+    return resolveCardLabels(CURING_CARD_I18N, this._lang());
   }
 
   private _t(key: CuringCardI18nKey, params?: Readonly<Record<string, string | number>>): string {
-    return tCard(CURING_CARD_I18N, this._lang(), key, this._widget.data?.labels, params);
+    return tCard(CURING_CARD_I18N, this._lang(), key, params);
   }
 
   private _wsParams(): Record<string, unknown> {
@@ -838,54 +840,67 @@ export class KrautControlCuringCard extends LitElement {
           </span>
         </div>
 
-        <div
-          class="cur-gauge ${humidityEntity ? "is-clickable" : ""}"
-          role="img"
-          aria-label=${ariaGauge}
-          title=${ariaGauge}
-          @click=${() => this._openMoreInfo(humidityEntity)}
-        >
-          <div class="kc-gauge-track cur-gauge-track">
-            ${
-              gauge.tooDryPct > 0
-                ? html`
-                    <div
-                      class="cur-gauge-too-dry"
-                      style="width: ${gauge.tooDryPct.toFixed(1)}%"
-                    ></div>
-                  `
-                : nothing
-            }
-            <div
-              class="cur-gauge-danger"
+        ${(() => {
+          const gaugeInner = html`
+            <span class="kc-gauge-track cur-gauge-track">
+              ${
+                gauge.tooDryPct > 0
+                  ? html`
+                      <span
+                        class="cur-gauge-too-dry"
+                        style="width: ${gauge.tooDryPct.toFixed(1)}%"
+                      ></span>
+                    `
+                  : nothing
+              }
+              <span
+                class="cur-gauge-danger"
+                style="left: ${gauge.burpPct.toFixed(1)}%"
+              ></span>
+              ${
+                gauge.widthPct > 0
+                  ? html`
+                      <span
+                        class="kc-gauge-band cur-gauge-band"
+                        style="left: ${gauge.lowPct.toFixed(1)}%; width: ${gauge.widthPct.toFixed(1)}%"
+                      ></span>
+                    `
+                  : nothing
+              }
+            </span>
+            <span
+              class="cur-gauge-burp-tick"
               style="left: ${gauge.burpPct.toFixed(1)}%"
-            ></div>
+            ></span>
             ${
-              gauge.widthPct > 0
+              gauge.needlePct !== null
                 ? html`
-                    <div
-                      class="kc-gauge-band cur-gauge-band"
-                      style="left: ${gauge.lowPct.toFixed(1)}%; width: ${gauge.widthPct.toFixed(1)}%"
-                    ></div>
+                    <span
+                      class="kc-gauge-needle cur-gauge-needle is-${tone}"
+                      style="left: clamp(6px, ${gauge.needlePct.toFixed(1)}%, calc(100% - 6px))"
+                    ></span>
                   `
                 : nothing
             }
-          </div>
-          <div
-            class="cur-gauge-burp-tick"
-            style="left: ${gauge.burpPct.toFixed(1)}%"
-          ></div>
-          ${
-            gauge.needlePct !== null
-              ? html`
-                  <div
-                    class="kc-gauge-needle cur-gauge-needle is-${tone}"
-                    style="left: clamp(6px, ${gauge.needlePct.toFixed(1)}%, calc(100% - 6px))"
-                  ></div>
-                `
-              : nothing
-          }
-        </div>
+          `;
+          return humidityEntity
+            ? html`
+                <button
+                  type="button"
+                  class="cur-gauge is-clickable"
+                  aria-label=${ariaGauge}
+                  title=${ariaGauge}
+                  @click=${() => this._openMoreInfo(humidityEntity)}
+                >
+                  ${gaugeInner}
+                </button>
+              `
+            : html`
+                <div class="cur-gauge" role="img" aria-label=${ariaGauge} title=${ariaGauge}>
+                  ${gaugeInner}
+                </div>
+              `;
+        })()}
 
         ${
           lastBurpedAge
@@ -1045,10 +1060,10 @@ export class KrautControlCuringCard extends LitElement {
       return html`
         <ha-card>
           ${this._renderHeader(this._config.growbox)}
-          <div class="kc-empty-state">
-            <ha-icon icon="mdi:bottle-tonic-outline" aria-hidden="true"></ha-icon>
-            <span>${this._t("loading")}</span>
-          </div>
+          ${renderCardEmptyState({
+            icon: "mdi:bottle-tonic-outline",
+            message: this._t("loading"),
+          })}
         </ha-card>
       `;
     }
@@ -1058,21 +1073,11 @@ export class KrautControlCuringCard extends LitElement {
       return html`
         <ha-card>
           ${this._renderHeader(this._config.growbox)}
-          <div class="kc-error-box" role="alert">
-            <span class="kc-error-msg">
-              <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
-              <span>${this._t("load_error")} ${this._widget.error}</span>
-            </span>
-            <button
-              type="button"
-              class="kc-retry-btn"
-              data-retry="true"
-              @click=${this._widget.retry}
-            >
-              <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
-              <span>${this._t("retry")}</span>
-            </button>
-          </div>
+          ${renderCardErrorBox({
+            message: `${this._t("load_error")} ${this._widget.error}`,
+            retryLabel: this._t("retry"),
+            onRetry: this._widget.retry,
+          })}
         </ha-card>
       `;
     }
@@ -1100,10 +1105,10 @@ export class KrautControlCuringCard extends LitElement {
       return html`
         <ha-card>
           ${this._renderHeader(this._config.growbox)}
-          <div class="kc-empty-state">
-            <ha-icon icon="mdi:bottle-tonic-outline" aria-hidden="true"></ha-icon>
-            <span>${data?.empty_message || this._t("not_found")}</span>
-          </div>
+          ${renderCardEmptyState({
+            icon: "mdi:bottle-tonic-outline",
+            message: data?.empty_message || this._t("not_found"),
+          })}
         </ha-card>
       `;
     }

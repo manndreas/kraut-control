@@ -171,5 +171,4 @@ class GrowboxOverviewPayload(TypedDict):
     last_snapshot_url: NotRequired[str | None]
     entities: NotRequired[OverviewEntitiesPayload]
     server_now_utc: NotRequired[str]
-    labels: NotRequired[dict[str, str]]
     empty_message: NotRequired[str]

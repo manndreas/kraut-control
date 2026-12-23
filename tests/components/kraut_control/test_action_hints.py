@@ -23,6 +23,7 @@ from custom_components.kraut_control.const import (
     DOMAIN,
     STORAGE_MINOR_VERSION,
 )
+from custom_components.kraut_control.coordinator.formatting import format_action_hint
 from custom_components.kraut_control.engine import (
     ActionHintState,
     ActuatorRole,
@@ -50,7 +51,6 @@ from custom_components.kraut_control.engine.action_hints import count_climate_ac
 from custom_components.kraut_control.frontend.const import WS_TYPE_SNOOZE_ACTION_HINT
 from custom_components.kraut_control.frontend.widgets import build_growbox_overview_response
 from custom_components.kraut_control.frontend.ws_api import _ws_handle_snooze_action_hint
-from custom_components.kraut_control.i18n import format_action_hint
 from custom_components.kraut_control.logbook import format_activity_message
 from custom_components.kraut_control.persistence import StoredGrowboxState
 from custom_components.kraut_control.runs.lifecycle import (

@@ -97,5 +97,4 @@ class IrrigationOverviewPayload(TypedDict):
     phase_entity_id: NotRequired[str | None]
     server_now_utc: NotRequired[str]
     zones: list[IrrigationZonePayload]
-    labels: NotRequired[dict[str, str]]
     empty_message: NotRequired[str]

@@ -11,13 +11,15 @@ import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 
 import { IntervalController } from "../../controllers/interval.ts";
 import { WidgetDataController } from "../../controllers/widget_data.ts";
-import { NAV_CARD_I18N, type NavCardI18nKey } from "../../generated/card_i18n.ts";
+import { NAV_CARD_I18N, type NavCardI18nKey } from "../../generated/i18n/nav_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import { KC_CARD_CHROME_STYLES, KC_TOKENS } from "../../styles/tokens.ts";
 import type { HomeAssistant, NavSummaryPayload } from "../../types.ts";
-import { cardMeta } from "../meta.ts";
+import { cardConfigForm, cardMeta } from "../meta.ts";
 import {
   navigateToLovelacePath,
+  renderCardEmptyState,
+  renderCardErrorBox,
   resolveCardLabels,
   resolveCardLang,
   resolveNavigationPath,
@@ -42,7 +44,7 @@ const _BG_REFRESH_MS = 60_000;
 
 /** Format the live subtitle for the Journal & History navigation row. */
 export function formatJournalNavSubtitle(data: NavSummaryPayload, lang?: string): string {
-  const labels = resolveCardLabels(NAV_CARD_I18N, lang ?? data.language, data.labels);
+  const labels = resolveCardLabels(NAV_CARD_I18N, lang ?? data.language);
   const day = Math.max(1, Number(data.run_day ?? 1));
   const photos = Math.max(0, Number(data.snapshot_count ?? 0));
   const notes = Math.max(0, Number(data.journal_count ?? 0));
@@ -65,7 +67,7 @@ export function formatJournalNavSubtitle(data: NavSummaryPayload, lang?: string)
  * count is preserved cleanly in the subtitle.
  */
 export function formatDevicesNavSubtitle(data: NavSummaryPayload, lang?: string): string {
-  const labels = resolveCardLabels(NAV_CARD_I18N, lang ?? data.language, data.labels);
+  const labels = resolveCardLabels(NAV_CARD_I18N, lang ?? data.language);
   const total = Math.max(0, Number(data.devices_total ?? 0));
   const active = Math.max(0, Number(data.devices_active ?? 0));
   const paused = Math.max(0, Number(data.devices_paused ?? 0));
@@ -90,7 +92,7 @@ export function formatFaultBadgeLabel(
   lang?: string,
 ): string {
   const safeCount = Math.max(1, Math.round(count));
-  const labels = resolveCardLabels(NAV_CARD_I18N, lang ?? data?.language, data?.labels);
+  const labels = resolveCardLabels(NAV_CARD_I18N, lang ?? data?.language);
   const tpl = safeCount === 1 ? labels.fault_badge_singular : labels.fault_badge_plural;
   return tpl.replace("{count}", String(safeCount));
 }
@@ -375,7 +377,11 @@ export class KrautControlNavCard extends LitElement {
   };
 
   static getStubConfig(): NavCardConfig {
-    return cardMeta("kraut-control-nav-card").stubConfig() as unknown as NavCardConfig;
+    return cardMeta("kraut-control-nav-card").stubConfig();
+  }
+
+  static getConfigForm(): Record<string, unknown> {
+    return cardConfigForm("kraut-control-nav-card");
   }
 
   private readonly _poll = new IntervalController(this);
@@ -395,8 +401,12 @@ export class KrautControlNavCard extends LitElement {
     });
   }
 
-  override connectedCallback(): void {
-    super.connectedCallback();
+  private _syncPoll(): void {
+    const needsPoll = this.isConnected && Boolean(this._widget.hass) && !this._widget.isSubscribed;
+    if (!needsPoll) {
+      this._poll.stop();
+      return;
+    }
     if (!this._poll.running) {
       this._poll.ensure(() => {
         if (this._widget.isSubscribed) return;
@@ -409,6 +419,15 @@ export class KrautControlNavCard extends LitElement {
         }
       }, _BG_REFRESH_MS);
     }
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this._syncPoll();
+  }
+
+  protected override updated(): void {
+    this._syncPoll();
   }
 
   override disconnectedCallback(): void {
@@ -477,7 +496,7 @@ export class KrautControlNavCard extends LitElement {
   }
 
   private _lbl(key: NavCardI18nKey, params?: Readonly<Record<string, string | number>>): string {
-    return tCard(NAV_CARD_I18N, this._resolvedLang(), key, this._widget.data?.labels, params);
+    return tCard(NAV_CARD_I18N, this._resolvedLang(), key, params);
   }
 
   // Trigger Home Assistant's client-side SPA router without a full page reload.
@@ -508,10 +527,10 @@ export class KrautControlNavCard extends LitElement {
       return html`
         <ha-card>
           <div class="nav-empty-wrap">
-            <div class="kc-empty-state">
-              <ha-icon icon="mdi:sprout-outline" aria-hidden="true"></ha-icon>
-              <span>${data.empty_message || this._lbl("empty_growbox")}</span>
-            </div>
+            ${renderCardEmptyState({
+              icon: "mdi:sprout-outline",
+              message: data.empty_message || this._lbl("empty_growbox"),
+            })}
           </div>
         </ha-card>
       `;
@@ -528,10 +547,10 @@ export class KrautControlNavCard extends LitElement {
       return html`
         <ha-card>
           <div class="nav-empty-wrap">
-            <div class="kc-empty-state">
-              <ha-icon icon="mdi:compass-off-outline" aria-hidden="true"></ha-icon>
-              <span>${this._lbl("no_links")}</span>
-            </div>
+            ${renderCardEmptyState({
+              icon: "mdi:compass-off-outline",
+              message: this._lbl("no_links"),
+            })}
           </div>
         </ha-card>
       `;
@@ -558,20 +577,11 @@ export class KrautControlNavCard extends LitElement {
           error && !hasRows
             ? html`
               <div class="nav-err-wrap">
-                <div class="kc-error-box" role="alert">
-                  <span class="kc-error-msg">
-                    <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
-                    <span>${error}</span>
-                  </span>
-                  <button
-                    type="button"
-                    class="kc-retry-btn"
-                    @click=${this._widget.retry}
-                  >
-                    <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
-                    <span>${this._lbl("retry")}</span>
-                  </button>
-                </div>
+                ${renderCardErrorBox({
+                  message: error,
+                  retryLabel: this._lbl("retry"),
+                  onRetry: this._widget.retry,
+                })}
               </div>
             `
             : nothing

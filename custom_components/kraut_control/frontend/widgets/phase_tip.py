@@ -45,7 +45,7 @@ def build_phase_tip_response(
 ) -> PhaseTipPayload:
     """Build structured + Markdown live phase tip response for ``kraut_control/phase_tip``."""
     resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
-    labels: dict[str, str] = t_section(resolved_lang, "dashboard")
+    labels = t_section(resolved_lang, "dashboard")
     entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
 
     if entry is None:

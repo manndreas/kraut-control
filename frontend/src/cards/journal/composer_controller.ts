@@ -10,7 +10,7 @@ import type { ReactiveController, ReactiveControllerHost } from "lit";
 
 import { ConfirmActionController } from "../../controllers/confirm_action.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
-import type { JournalCardI18nKey } from "../../generated/card_i18n.ts";
+import type { JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
 import { showToast } from "../../toast.ts";
 import type {
   HomeAssistant,

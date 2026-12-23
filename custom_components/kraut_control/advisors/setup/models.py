@@ -177,6 +177,7 @@ class SetupAdvisorReport:
     setup_stage: str = STAGE_STARTER
     active_phase: str | None = None
     status_entity_id: str | None = None
+    entry_id: str = ""
 
     @property
     def warmup_complete(self) -> bool:
@@ -211,6 +212,7 @@ def serialize_setup_advisor_reports(
     serialized: list[dict[str, Any]] = []
     for rep in reports:
         entry_payload: dict[str, Any] = {
+            "entry_id": rep.entry_id,
             "growbox": rep.growbox_name,
             "setup_stage": rep.setup_stage,
             "observed_hours": round(rep.observed_hours, 1),

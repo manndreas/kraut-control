@@ -39,71 +39,7 @@ export const CHAPTERS_TAB_STYLES = css`
     color: var(--primary-color, #03a9f4);
   }
   .hb-search-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
     flex: 1 1 260px;
-    min-width: 0;
-  }
-  .hb-search-wrap {
-    position: relative;
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-  .hb-search-icon {
-    position: absolute;
-    left: 11px;
-    top: 50%;
-    transform: translateY(-50%);
-    color: var(--secondary-text-color);
-    pointer-events: none;
-    --mdc-icon-size: 18px;
-  }
-  .hb-search-input {
-    padding-left: 36px;
-    padding-right: 12px;
-  }
-  .hb-search-input.has-clear {
-    padding-right: 36px;
-  }
-  .hb-search-input::-webkit-search-decoration,
-  .hb-search-input::-webkit-search-cancel-button,
-  .hb-search-input::-webkit-search-results-button,
-  .hb-search-input::-webkit-search-results-decoration {
-    -webkit-appearance: none;
-    appearance: none;
-  }
-  .hb-search-clear {
-    appearance: none;
-    position: absolute;
-    right: 5px;
-    top: 50%;
-    transform: translateY(-50%);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    border: none;
-    border-radius: var(--kc-radius-s);
-    background: transparent;
-    color: var(--secondary-text-color);
-    cursor: pointer;
-    --mdc-icon-size: 16px;
-    transition: background-color 0.15s ease, color 0.15s ease;
-  }
-  .hb-search-clear:hover {
-    color: var(--primary-text-color);
-    background: var(--kc-hover-bg);
-  }
-  .hb-search-count {
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    color: var(--secondary-text-color);
-    white-space: nowrap;
-    flex-shrink: 0;
   }
   @container (max-width: 639px) {
     .hb-toolbar {
@@ -125,11 +61,7 @@ export const CHAPTERS_TAB_STYLES = css`
     }
   }
   .hb-cat-strip-wrap {
-    position: relative;
     margin-bottom: 10px;
-  }
-  .hb-cat-scroll {
-    display: none;
   }
   .glossary-cat-pills {
     display: flex;
@@ -192,43 +124,7 @@ export const CHAPTERS_TAB_STYLES = css`
       scroll-snap-align: center;
     }
     .hb-cat-scroll {
-      appearance: none;
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      z-index: 2;
       display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 28px;
-      padding: 0;
-      border: none;
-      color: var(--secondary-text-color);
-      cursor: pointer;
-      opacity: 0;
-      pointer-events: none;
-      --mdc-icon-size: 18px;
-      transition: opacity 0.15s ease, color 0.15s ease;
-    }
-    .hb-cat-scroll-left {
-      left: 0;
-      justify-content: flex-start;
-      padding-left: 2px;
-      background: linear-gradient(to right, var(--kc-surface-card) 66%, transparent);
-    }
-    .hb-cat-scroll-right {
-      right: 0;
-      justify-content: flex-end;
-      padding-right: 2px;
-      background: linear-gradient(to left, var(--kc-surface-card) 66%, transparent);
-    }
-    .hb-cat-strip-wrap.can-scroll-left .hb-cat-scroll-left,
-    .hb-cat-strip-wrap.can-scroll-right .hb-cat-scroll-right {
-      opacity: 1;
-      pointer-events: auto;
-    }
-    .hb-cat-scroll:hover {
-      color: var(--primary-text-color);
     }
   }
   /* Single-column divider lists for Handbook chapters & Glossary */
@@ -395,7 +291,9 @@ export const CHAPTERS_TAB_STYLES = css`
     grid-area: link;
     justify-self: end;
     font-size: var(--kc-font-xs);
+    line-height: 1.4;
     white-space: nowrap;
+    --mdc-icon-size: 14px;
   }
   .glossary-def {
     grid-area: def;
@@ -432,36 +330,6 @@ export const CHAPTERS_TAB_STYLES = css`
     .glossary-row-link {
       margin-top: 1px;
     }
-  }
-  .hb-ext-link {
-    display: inline;
-    color: var(--primary-color, #03a9f4);
-    font-size: var(--kc-font-s);
-    font-weight: 600;
-    line-height: 1.4;
-    text-decoration: none;
-    --mdc-icon-size: 14px;
-  }
-  .hb-ext-link:hover {
-    text-decoration: underline;
-    text-underline-offset: 2px;
-  }
-  .hb-link-icon {
-    vertical-align: -2px;
-    margin-right: 4px;
-  }
-  .hb-link-tail {
-    white-space: nowrap;
-  }
-  .hb-ext-icon {
-    --mdc-icon-size: 12px;
-    vertical-align: -1.5px;
-    margin-left: 3px;
-    opacity: 0.65;
-    transition: opacity 0.15s ease;
-  }
-  .hb-ext-link:hover .hb-ext-icon {
-    opacity: 1;
   }
   .hb-empty-state {
     flex-wrap: wrap;

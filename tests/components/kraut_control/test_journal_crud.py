@@ -1468,13 +1468,13 @@ async def test_journal_category_only_edit_breeder_markdown_and_light_cycle_genet
     lc_before = build_light_cycle_response(hass, growbox="Edge Tent", language="de")
     assert lc_before["found"] is True
     assert lc_before["genetics_type"] == "photoperiod"
-    assert lc_before["labels"]["genetics_photoperiod"] == "Photoperiodisch"
+    assert "labels" not in lc_before
 
     await coord.async_update_run_metadata(genetics_type="autoflower")
     lc_after = build_light_cycle_response(hass, growbox="Edge Tent", language="en")
     assert lc_after["found"] is True
     assert lc_after["genetics_type"] == "autoflower"
-    assert lc_after["labels"]["genetics_autoflower"] == "Autoflower"
+    assert "labels" not in lc_after
 
 
 async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_caching(

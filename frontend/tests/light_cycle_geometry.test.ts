@@ -271,9 +271,9 @@ describe("light_cycle/geometry formatting helpers", () => {
     expect(formatGeneticsLabel(null)).toBeNull();
     expect(formatGeneticsLabel("   ")).toBeNull();
     expect(formatGeneticsLabel("autoflower")).toBe("Autoflower");
-    expect(formatGeneticsLabel("  AutoFlower ", { genetics_autoflower: "Auto" })).toBe("Auto");
+    expect(formatGeneticsLabel("  AutoFlower ", "de")).toBe("Autoflower");
     expect(formatGeneticsLabel("photoperiod")).toBe("Photoperiod");
-    expect(formatGeneticsLabel("Photoperiod", { genetics_photoperiod: "Photo" })).toBe("Photo");
+    expect(formatGeneticsLabel("Photoperiod", "de")).toBe("Photoperiodisch");
     expect(formatGeneticsLabel("Fast Version")).toBe("Fast Version");
 
     expect(formatLightLiveReadout(makePayload({ has_grow_light: false }))).toBeNull();
@@ -282,15 +282,15 @@ describe("light_cycle/geometry formatting helpers", () => {
     expect(
       formatLightLiveReadout(
         makePayload({
+          language: "de",
           has_grow_light: true,
           actual_light_is_on: true,
           is_dimmable: true,
           current_light_pct: 74.6,
           current_light_power_w: 145.4,
-          labels: { state_on: "An", state_off: "Aus" },
         }),
       ),
-    ).toEqual({ isOn: true, text: "An · 75% · 145 W" });
+    ).toEqual({ isOn: true, text: "An · 75 % · 145 W" });
 
     // On via is_lights_on fallback, low power (< 10 W with 1 decimal), 0% omitted
     expect(

@@ -5,7 +5,12 @@
  */
 
 import { extractHaErrorMessage } from "../../errors.ts";
-import { formatDecimal, formatPercent, isGermanLang } from "../../shared/format.ts";
+import {
+  formatDecimal,
+  formatPercent,
+  isGermanLang,
+  resolveIntlLocale,
+} from "../../shared/format.ts";
 import type {
   ClimateChartMetric,
   ClimateChartPoint,
@@ -806,7 +811,7 @@ export function formatBandShort(
 }
 
 export function formatAxisTime(tsMs: number, range: ClimateChartRange, lang: string): string {
-  const locale = isGermanLang(lang) ? "de-DE" : "en-GB";
+  const locale = resolveIntlLocale(lang);
   const dt = new Date(tsMs);
   if (range === "7d") {
     return new Intl.DateTimeFormat(locale, {
@@ -822,7 +827,7 @@ export function formatAxisTime(tsMs: number, range: ClimateChartRange, lang: str
 }
 
 export function formatTooltipTime(tsMs: number, range: ClimateChartRange, lang: string): string {
-  const locale = isGermanLang(lang) ? "de-DE" : "en-GB";
+  const locale = resolveIntlLocale(lang);
   const dt = new Date(tsMs);
   if (range === "7d") {
     return new Intl.DateTimeFormat(locale, {

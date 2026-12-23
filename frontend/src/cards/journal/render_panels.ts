@@ -8,7 +8,8 @@
 
 import { html, nothing, type TemplateResult } from "lit";
 
-import type { JournalCardI18nKey } from "../../generated/card_i18n.ts";
+import { renderMediaLightbox } from "../../components/media_lightbox.ts";
+import type { JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
 import type {
   JournalPayload,
   JournalRunSummary,
@@ -853,232 +854,160 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
   const cameraLabel = activeSnap?.camera_label || lb.cameraLabel || null;
   const busy = props.submitting || props.updatingSnapshot;
 
-  return html`
-    <div
-      class="jr-lightbox-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="jr-lb-title"
-      @click=${(ev: Event) => {
-        if (ev.target === ev.currentTarget) props.onClose();
-      }}
-    >
-      <div class="jr-lightbox-dialog">
-        <div class="jr-lightbox-head">
-          <div class="jr-lightbox-title-wrap">
-            <div class="jr-lightbox-title" id="jr-lb-title">
-              <span>${lb.title}</span>
-              ${
-                cameraLabel
-                  ? html`<span class="jr-cam-pill" data-lightbox-camera="true">${cameraLabel}</span>`
-                  : nothing
-              }
-            </div>
-            ${lb.subtitle ? html`<div class="jr-lightbox-sub">${lb.subtitle}</div>` : nothing}
-          </div>
-          <div class="jr-lightbox-head-actions">
-            ${
-              canEditSnapshot && fp
-                ? html`
-                  <button
-                    type="button"
-                    class="kc-icon-btn jr-lb-icon-btn ${isStarred ? "is-starred" : ""}"
-                    data-lightbox-star="true"
-                    aria-pressed=${isStarred ? "true" : "false"}
-                    aria-label=${isStarred ? L.unstar_photo : L.star_photo}
-                    title=${isStarred ? L.unstar_photo : L.star_photo}
-                    ?disabled=${busy}
-                    @click=${() => props.onToggleStar(fp, !isStarred)}
-                  >
-                    <ha-icon
-                      icon=${isStarred ? "mdi:star" : "mdi:star-outline"}
-                      aria-hidden="true"
-                    ></ha-icon>
-                  </button>
-                  <button
-                    type="button"
-                    class="kc-icon-btn jr-lb-icon-btn ${isExcluded ? "is-active" : ""}"
-                    data-lightbox-exclude="true"
-                    aria-pressed=${isExcluded ? "true" : "false"}
-                    aria-label=${isExcluded ? L.include_timelapse : L.exclude_timelapse}
-                    title=${isExcluded ? L.include_timelapse : L.exclude_timelapse}
-                    ?disabled=${busy}
-                    @click=${() => props.onToggleExcludeTimelapse(fp, !isExcluded)}
-                  >
-                    <ha-icon
-                      icon=${isExcluded ? "mdi:movie-off-outline" : "mdi:movie-open-outline"}
-                      aria-hidden="true"
-                    ></ha-icon>
-                  </button>
-                  <button
-                    type="button"
-                    class="kc-btn-secondary jr-lb-note-btn"
-                    data-lightbox-add-note="true"
-                    ?disabled=${busy}
-                    @click=${() => props.onAddNoteForPhoto(fp, activeSnap?.captured_at || lb.capturedAt)}
-                  >
-                    <ha-icon icon="mdi:notebook-plus-outline" aria-hidden="true"></ha-icon>
-                    <span>${L.add_note_for_photo}</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="kc-icon-btn jr-lb-icon-btn is-danger"
-                    data-lightbox-delete="true"
-                    aria-label=${L.delete_snapshot_btn}
-                    title=${L.delete_snapshot_btn}
-                    ?disabled=${busy}
-                    @click=${props.onToggleConfirmDelete}
-                  >
-                    <ha-icon icon="mdi:trash-can-outline" aria-hidden="true"></ha-icon>
-                  </button>
-                `
-                : nothing
-            }
-            <button
-              type="button"
-              class="kc-btn-secondary"
-              data-close-lightbox="true"
-              @click=${props.onClose}
+  return renderMediaLightbox({
+    dialogClass: "jr-lightbox-backdrop jr-lightbox-dialog",
+    titleId: "jr-lb-title",
+    title: lb.title,
+    titleBadge: cameraLabel
+      ? html`<span class="jr-cam-pill" data-lightbox-camera="true">${cameraLabel}</span>`
+      : nothing,
+    subtitle: lb.subtitle || null,
+    subtitleClass: "jr-lightbox-sub",
+    closeLabel: L.close,
+    onClose: props.onClose,
+    headerActions:
+      canEditSnapshot && fp
+        ? html`
+          <button
+            type="button"
+            class="kc-icon-btn jr-lb-icon-btn ${isStarred ? "is-starred" : ""}"
+            data-lightbox-star="true"
+            aria-pressed=${isStarred ? "true" : "false"}
+            aria-label=${isStarred ? L.unstar_photo : L.star_photo}
+            title=${isStarred ? L.unstar_photo : L.star_photo}
+            ?disabled=${busy}
+            @click=${() => props.onToggleStar(fp, !isStarred)}
+          >
+            <ha-icon
+              icon=${isStarred ? "mdi:star" : "mdi:star-outline"}
+              aria-hidden="true"
+            ></ha-icon>
+          </button>
+          <button
+            type="button"
+            class="kc-icon-btn jr-lb-icon-btn ${isExcluded ? "is-active" : ""}"
+            data-lightbox-exclude="true"
+            aria-pressed=${isExcluded ? "true" : "false"}
+            aria-label=${isExcluded ? L.include_timelapse : L.exclude_timelapse}
+            title=${isExcluded ? L.include_timelapse : L.exclude_timelapse}
+            ?disabled=${busy}
+            @click=${() => props.onToggleExcludeTimelapse(fp, !isExcluded)}
+          >
+            <ha-icon
+              icon=${isExcluded ? "mdi:movie-off-outline" : "mdi:movie-open-outline"}
+              aria-hidden="true"
+            ></ha-icon>
+          </button>
+          <button
+            type="button"
+            class="kc-btn-secondary jr-lb-note-btn"
+            data-lightbox-add-note="true"
+            ?disabled=${busy}
+            @click=${() => props.onAddNoteForPhoto(fp, activeSnap?.captured_at || lb.capturedAt)}
+          >
+            <ha-icon icon="mdi:notebook-plus-outline" aria-hidden="true"></ha-icon>
+            <span>${L.add_note_for_photo}</span>
+          </button>
+          <button
+            type="button"
+            class="kc-icon-btn jr-lb-icon-btn is-danger"
+            data-lightbox-delete="true"
+            aria-label=${L.delete_snapshot_btn}
+            title=${L.delete_snapshot_btn}
+            ?disabled=${busy}
+            @click=${props.onToggleConfirmDelete}
+          >
+            <ha-icon icon="mdi:trash-can-outline" aria-hidden="true"></ha-icon>
+          </button>
+        `
+        : nothing,
+    topSlot:
+      canEditSnapshot && props.confirmDelete
+        ? html`
+          <div class="jr-lightbox-confirm">
+            <div
+              class="kc-confirm-bar is-danger jr-confirm-bar"
+              role="region"
+              aria-label=${L.confirm_delete_snapshot}
+              data-confirm-lightbox-delete="true"
             >
-              <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-              ${L.close}
-            </button>
+              <span>${L.confirm_delete_snapshot}</span>
+              <span class="kc-confirm-actions jr-confirm-actions">
+                <button
+                  type="button"
+                  class="kc-btn-secondary"
+                  ?disabled=${props.submitting}
+                  @click=${props.onCancelDelete}
+                >
+                  ${L.cancel_btn}
+                </button>
+                <button
+                  type="button"
+                  class="kc-btn-secondary is-danger"
+                  data-confirm-lightbox-yes="true"
+                  ?disabled=${props.submitting}
+                  @click=${() => {
+                    if (fp) props.onConfirmDelete(fp);
+                  }}
+                >
+                  ${L.confirm_yes}
+                </button>
+              </span>
+            </div>
           </div>
-        </div>
-
-        ${
-          canEditSnapshot && props.confirmDelete
-            ? html`
-              <div class="jr-lightbox-confirm">
-                <div
-                  class="kc-confirm-bar is-danger jr-confirm-bar"
-                  role="region"
-                  aria-label=${L.confirm_delete_snapshot}
-                  data-confirm-lightbox-delete="true"
-                >
-                  <span>${L.confirm_delete_snapshot}</span>
-                  <span class="kc-confirm-actions jr-confirm-actions">
-                    <button
-                      type="button"
-                      class="kc-btn-secondary"
-                      ?disabled=${props.submitting}
-                      @click=${props.onCancelDelete}
-                    >
-                      ${L.cancel_btn}
-                    </button>
-                    <button
-                      type="button"
-                      class="kc-btn-secondary is-danger"
-                      data-confirm-lightbox-yes="true"
-                      ?disabled=${props.submitting}
-                      @click=${() => {
-                        if (fp) props.onConfirmDelete(fp);
-                      }}
-                    >
-                      ${L.confirm_yes}
-                    </button>
-                  </span>
-                </div>
-              </div>
-            `
-            : nothing
+        `
+        : nothing,
+    mediaPath: lb.path,
+    mediaSrc: props.mediaUrls[lb.path],
+    mediaFailed: Boolean(props.mediaFailed),
+    mediaErrorLabel: L.media_load_error,
+    retryLabel: L.retry,
+    stageClass: "jr-lightbox-stage",
+    onImageError: props.onImageError,
+    onRetryMedia: props.onRetryMedia,
+    bottomSlot:
+      canEditSnapshot && fp
+        ? html`
+          <form
+            class="jr-lightbox-caption-bar"
+            data-lightbox-caption-form="true"
+            @submit=${(ev: Event) => {
+              ev.preventDefault();
+              if (captionChanged && !busy) props.onSaveCaption(fp);
+            }}
+          >
+            <input
+              type="text"
+              class="kc-input jr-lb-caption-input"
+              maxlength="500"
+              data-lightbox-note-input="true"
+              aria-label=${L.photo_caption_label}
+              placeholder=${L.photo_caption_placeholder}
+              .value=${props.captionDraft}
+              ?disabled=${busy}
+              @input=${(ev: Event) => props.onCaptionInput((ev.target as HTMLInputElement).value)}
+            />
+            <button
+              type="submit"
+              class="kc-btn-tonal"
+              data-lightbox-save-note="true"
+              ?disabled=${busy || !captionChanged}
+            >
+              <ha-icon icon="mdi:check" aria-hidden="true"></ha-icon>
+              <span>${L.save_caption_btn}</span>
+            </button>
+          </form>
+        `
+        : nothing,
+    nav: canNav
+      ? {
+          navClass: "jr-lightbox-nav",
+          currentIndex: lb.snapshotIndex ?? 0,
+          totalCount: props.snapshots.length,
+          prevLabel: L.prev,
+          nextLabel: L.next,
+          onStep: props.onStep,
         }
-
-        <div class="jr-lightbox-stage">
-          ${
-            props.mediaFailed
-              ? html`<div class="jr-lightbox-error" role="alert" data-lightbox-error="true">
-                <ha-icon icon="mdi:image-broken-variant" aria-hidden="true"></ha-icon>
-                <span>${L.media_load_error}</span>
-                ${
-                  props.onRetryMedia
-                    ? html`<button
-                      type="button"
-                      class="kc-btn-secondary"
-                      data-lightbox-retry="true"
-                      @click=${() => props.onRetryMedia?.(lb.path)}
-                    >
-                      <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
-                      <span>${L.retry}</span>
-                    </button>`
-                    : nothing
-                }
-              </div>`
-              : props.mediaUrls[lb.path]
-                ? html`<img
-                  src=${props.mediaUrls[lb.path]}
-                  alt=${lb.title}
-                  @error=${() => props.onImageError(lb.path)}
-                />`
-                : html`<div class="jr-thumb-placeholder">
-                  <ha-icon icon="mdi:camera-outline" aria-hidden="true"></ha-icon>
-                </div>`
-          }
-        </div>
-        ${
-          canEditSnapshot && fp
-            ? html`
-              <form
-                class="jr-lightbox-caption-bar"
-                data-lightbox-caption-form="true"
-                @submit=${(ev: Event) => {
-                  ev.preventDefault();
-                  if (captionChanged && !busy) props.onSaveCaption(fp);
-                }}
-              >
-                <input
-                  type="text"
-                  class="kc-input jr-lb-caption-input"
-                  maxlength="500"
-                  data-lightbox-note-input="true"
-                  aria-label=${L.photo_caption_label}
-                  placeholder=${L.photo_caption_placeholder}
-                  .value=${props.captionDraft}
-                  ?disabled=${busy}
-                  @input=${(ev: Event) =>
-                    props.onCaptionInput((ev.target as HTMLInputElement).value)}
-                />
-                <button
-                  type="submit"
-                  class="kc-btn-tonal"
-                  data-lightbox-save-note="true"
-                  ?disabled=${busy || !captionChanged}
-                >
-                  <ha-icon icon="mdi:check" aria-hidden="true"></ha-icon>
-                  <span>${L.save_caption_btn}</span>
-                </button>
-              </form>
-            `
-            : nothing
-        }
-        ${
-          canNav
-            ? html`
-              <div class="jr-lightbox-nav">
-                <button
-                  type="button"
-                  class="kc-btn-secondary"
-                  @click=${() => props.onStep(-1)}
-                >
-                  <ha-icon icon="mdi:chevron-left" aria-hidden="true"></ha-icon>
-                  ${L.prev}
-                </button>
-                <span class="jr-lightbox-sub kc-tabular">
-                  ${(lb.snapshotIndex ?? 0) + 1} / ${props.snapshots.length}
-                </span>
-                <button
-                  type="button"
-                  class="kc-btn-secondary"
-                  @click=${() => props.onStep(1)}
-                >
-                  ${L.next}
-                  <ha-icon icon="mdi:chevron-right" aria-hidden="true"></ha-icon>
-                </button>
-              </div>
-            `
-            : nothing
-        }
-      </div>
-    </div>
-  `;
+      : null,
+  });
 }

@@ -484,4 +484,10 @@ export const CALCULATORS_TAB_STYLES = css`
     gap: 6px;
     margin-bottom: 8px;
   }
+  @media (prefers-reduced-motion: reduce) {
+    .calc-range::-webkit-slider-thumb,
+    .calc-range::-moz-range-thumb {
+      transition: none !important;
+    }
+  }
 `;

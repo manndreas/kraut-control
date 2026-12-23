@@ -7,9 +7,8 @@ import type {
   AiAnalysisResult,
   AiPhotoDraft,
   FieldGuideLocale,
-  HomeAssistant,
-  TentContext,
-} from "../src/types.ts";
+} from "../src/cards/field_guide/types.ts";
+import type { HomeAssistant, TentContext } from "../src/types.ts";
 import { loadFieldGuideLocale } from "./dom_helper.ts";
 
 function makePhoto(overrides: Partial<AiPhotoDraft> = {}): AiPhotoDraft {

@@ -25,6 +25,7 @@ from .const import (
     CONF_WATER_TEMP_SENSOR,
 )
 from .coordinator import GrowboxCoordinatorData, KrautControlCoordinator
+from .coordinator.formatting import format_action_hint, format_mold_alert_detail
 from .coordinator.read_models import (
     assess_growbox_mold,
     assess_lung_room_mold,
@@ -37,7 +38,7 @@ from .coordinator.read_models import (
 )
 from .engine import ActuatorRole
 from .entity import KrautControlEntity
-from .i18n import format_action_hint, format_mold_alert_detail, normalize_language, t_or
+from .i18n import normalize_language, t_or
 from .models import KrautControlConfigEntry
 
 PARALLEL_UPDATES = 0

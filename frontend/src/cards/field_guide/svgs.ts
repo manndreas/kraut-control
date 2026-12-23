@@ -27,7 +27,7 @@ interface LeafletGeometry {
 }
 
 /**
- * Generate a mathematically symmetric, non-self-intersecting lanceolate cannabis
+ * Generate a mathematically symmetric, non-self-intersecting lanceolate kraut
  * leaflet with forward-pointing serration teeth and strictly interior veins.
  */
 function _buildLeaflet(spec: LeafletSpec, isBasal: boolean): LeafletGeometry {

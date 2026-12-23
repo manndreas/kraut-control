@@ -5,6 +5,7 @@
  */
 
 import type { ReactiveController, ReactiveControllerHost } from "lit";
+import { prefersReducedMotion } from "./primitives.ts";
 
 export type ScrollStripHost = ReactiveControllerHost & {
   shadowRoot: ShadowRoot | null;
@@ -29,13 +30,6 @@ export class ScrollStripController implements ReactiveController {
     this._host = host;
     this._options = options;
     host.addController(this);
-  }
-
-  private _prefersReducedMotion(): boolean {
-    return Boolean(
-      typeof window !== "undefined" &&
-        window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches,
-    );
   }
 
   /** Attach ResizeObserver to the current strip element (if changed) and refresh scroll hints. */
@@ -77,7 +71,7 @@ export class ScrollStripController implements ReactiveController {
     if (typeof list.scrollBy === "function") {
       list.scrollBy({
         left: direction * step,
-        behavior: this._prefersReducedMotion() ? "auto" : "smooth",
+        behavior: prefersReducedMotion() ? "auto" : "smooth",
       });
     } else {
       list.scrollLeft += direction * step;
@@ -111,7 +105,7 @@ export class ScrollStripController implements ReactiveController {
     }
     if (typeof target.scrollIntoView === "function") {
       target.scrollIntoView({
-        behavior: this._prefersReducedMotion() ? "auto" : "smooth",
+        behavior: prefersReducedMotion() ? "auto" : "smooth",
         inline: opts.inline ?? "nearest",
         block: "nearest",
       });

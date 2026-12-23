@@ -122,8 +122,7 @@ def build_camera_overview_response(
 ) -> CameraOverviewPayload:
     """Build lightweight Cockpit Camera Card payload for ``kraut_control/camera_overview``."""
     resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
-    dash_labels: dict[str, str] = t_section(resolved_lang, "dashboard")
-    card_labels: dict[str, str] = t_section(resolved_lang, "camera_card")
+    dash_labels = t_section(resolved_lang, "dashboard")
 
     entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
     if entry is None:
@@ -131,7 +130,6 @@ def build_camera_overview_response(
             "found": False,
             "language": resolved_lang,
             "empty_message": _not_found_empty_message(growbox, dash_labels),
-            "labels": card_labels,
             "cameras": [],
         }
 
@@ -248,5 +246,4 @@ def build_camera_overview_response(
         "timelapse_enabled": timelapse_enabled,
         "max_snapshots_per_camera": MAX_SNAPSHOTS_PER_RUN,
         "cameras": cameras_payload,
-        "labels": card_labels,
     }

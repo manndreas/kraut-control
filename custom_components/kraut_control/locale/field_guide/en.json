@@ -183,13 +183,14 @@
     "setup_recipes_link": "Brand-neutral Hardware Recipes",
     "setup_ch00_link": "Chapter 00 — Planning & Setup Basics",
     "setup_where_title": "Where is each setting?",
-    "setup_where_intro": "Quick lookup across live device controls, Growbox Options, Reconfigure, and Sub-entries.",
+    "setup_where_intro": "Quick lookup across the Settings Hub (scalar options & live controls), Reconfigure, Sub-entries, and Dashboard cards.",
     "setup_where_search_placeholder": "Search settings (e.g. quiet hours, exhaust, VPD, lights-on, irrigation)…",
     "setup_where_search_clear": "Clear settings search",
     "setup_where_empty": "No matching settings found.",
     "setup_where_open_hub": "Open Settings Hub",
     "setup_where_reset": "Reset search",
     "setup_where_sources": {
+      "settings_hub": "Settings Hub",
       "live_control": "Live control",
       "options": "Options",
       "reconfigure": "Setup / Reconfigure",
@@ -1368,10 +1369,10 @@
     {
       "id": "climate_offsets",
       "topic": "Climate targets, Leaf VPD & temperature offsets",
-      "source": "live_control",
-      "path": "Growbox device · Devices & Control (custom targets via Phase Recipe sub-entry)",
+      "source": "settings_hub",
+      "path": "Settings Hub · Live controls on Growbox device (custom targets via Phase Recipe sub-entry)",
       "examples": "Day/night temperature offset, Leaf VPD offset, Climate entity, propagation dome, stomatal leaf offsets",
-      "keywords": "climate klima temp temperatur vpd leaf blatt offset target ziel sollwert dome haube recipe rezept",
+      "keywords": "climate klima temp temperatur vpd leaf blatt offset target ziel sollwert dome haube recipe rezept settings hub",
       "effect": "Live: immediate · Options: reloads"
     },
     {
@@ -1413,10 +1414,10 @@
     {
       "id": "quiet_hours",
       "topic": "Quiet hours (tent & Lung Room)",
-      "source": "options",
-      "path": "Configure → Control, Quiet Hours, Expert Offsets & Dashboard · Live arm switch on device",
+      "source": "settings_hub",
+      "path": "Settings Hub → Quiet Hours · Live arm switch on device · Room schedule in Lung Room sub-entry",
       "examples": "Tent start/end window, quiet max exhaust & circulation, live arm/disarm switch; room quiet schedule in Lung Room sub-entry",
-      "keywords": "quiet hours nachtruhe schlafzimmer bedroom noise leise lautstaerke zeitplan schedule cap ceiling",
+      "keywords": "quiet hours nachtruhe schlafzimmer bedroom noise leise lautstaerke zeitplan schedule cap ceiling settings hub",
       "effect": "Arm switch: immediate · Schedule: reloads"
     },
     {
@@ -1431,10 +1432,10 @@
     {
       "id": "auxiliary_energy_ai",
       "topic": "Auxiliary sensors, energy price & AI Grow Check",
-      "source": "options",
-      "path": "Configure → Auxiliary Sensors, Power Monitoring & AI Check · Price & manual hold in Control",
+      "source": "settings_hub",
+      "path": "Settings Hub (scalar options & door switch) · Configure → Auxiliary Sensors for entity pickers",
       "examples": "IR leaf sensor, tent door contact + debounce + live auto-tending switch, leak sensor, PPFD/Lux + calibrated 100% PPFD, CO₂, outdoor weather/RH, ai_task entity, wattage plugs, kWh price & manual hold",
-      "keywords": "auxiliary zusatz sensor ir door tuer kontakt auto tending leak leck wasser ppfd lux dli co2 outdoor aussen wetter ai ki task ollama power strom preis kwh manual hold",
+      "keywords": "auxiliary zusatz sensor ir door tuer kontakt auto tending leak leck wasser ppfd lux dli co2 outdoor aussen wetter ai ki task ollama power strom preis kwh manual hold settings hub",
       "effect": "Door switch: immediate · Options: reloads"
     },
     {
@@ -1476,19 +1477,19 @@
     {
       "id": "camera_timelapse",
       "topic": "Tent camera, live view & timelapse GIFs",
-      "source": "options",
-      "path": "Configure → Camera & Timelapse · Manual snapshot on Grow Journal card",
+      "source": "settings_hub",
+      "path": "Settings Hub → Camera & Timelapse · Configure → Camera for entity pickers · Snapshot on Grow Journal card",
       "examples": "Tent camera/image entity, Auto vs. Live WebRTC/go2rtc view, daily lights-on JPEG snapshots (never during dark periods), timelapse GIF generation",
-      "keywords": "camera kamera live webrtc go2rtc rtsp snapshot foto bild timelapse zeitraffer gif",
+      "keywords": "camera kamera live webrtc go2rtc rtsp snapshot foto bild timelapse zeitraffer gif settings hub",
       "effect": "Reloads entry"
     },
     {
       "id": "dashboard_run_export",
       "topic": "Dashboard, Field Guide, grow runs & report exports",
       "source": "dashboard",
-      "path": "Configure → Control (Dashboard & auto-export) · Manage Grow Run · Grow Journal & Run cards",
+      "path": "Settings Hub → Global (Dashboard & auto-export) · Manage Grow Run · Grow Journal & Run cards",
       "examples": "Sidebar dashboard visibility, Field Guide tips toggle, automatic post-harvest export & format, finish/start run, dry yield, actuator pause/exclude",
-      "keywords": "dashboard sidebar seitenleiste field guide praxis export report bericht markdown json zip run durchgang ernte harvest yield ertrag pause exclude",
+      "keywords": "dashboard sidebar seitenleiste field guide praxis export report bericht markdown json zip run durchgang ernte harvest yield ertrag pause exclude settings hub",
       "effect": "Dashboard actions: immediate · Options: reloads"
     }
   ]

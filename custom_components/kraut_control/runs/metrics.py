@@ -86,7 +86,7 @@ def resolve_run_display_name(
         return clean_cultivar
 
     num = _resolve_run_number(run_number, run_id)
-    template = t_or(resolved_lang, "run_card.default_run_name", "Run #{num}")
+    template = t_or(resolved_lang, "backend_widgets.run.default_run_name", "Run #{num}")
     return template.format(num=num)
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.helpers import entity_registry as er
@@ -31,7 +32,7 @@ def _build_cockpit_section(
     entry: KrautControlConfigEntry,
     *,
     name: str,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
     language: str = "en",
     show_name: bool = False,
     nav_card: dict[str, Any] | None = None,
@@ -127,7 +128,7 @@ def _build_canopy_physics_section(
     entry: KrautControlConfigEntry,
     *,
     name: str,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
     language: str,
 ) -> dict[str, Any]:
     """Build Section 2: Canopy Physics, Target-Annotated Leaf VPD & Climate History Chart."""
@@ -190,7 +191,7 @@ def _build_lighting_section(
     entry: KrautControlConfigEntry,
     *,
     name: str,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
     language: str,
 ) -> dict[str, Any] | None:
     """Build capability-gated Lighting section (24h cycle bar, dimmable controls, DLI)."""
@@ -244,7 +245,7 @@ def _build_light_cycle_section(
     entry: KrautControlConfigEntry,
     *,
     name: str,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
     language: str,
 ) -> dict[str, Any] | None:
     """Build a standalone 24-hour Light Cycle section for custom user dashboards."""
@@ -274,7 +275,7 @@ def _build_actuators_section(
     entry: KrautControlConfigEntry,
     *,
     name: str,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
     language: str,
     scope: str | None = None,
     column_span: int | None = None,
@@ -316,7 +317,7 @@ def _build_airflow_section(
     entity_reg: er.EntityRegistry,
     entry: KrautControlConfigEntry,
     *,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
 ) -> dict[str, Any] | None:
     """Build compact Autopilot Airflow tuning section cleanly grouped by function."""
     exhaust_pair: list[dict[str, Any]] = []
@@ -405,7 +406,7 @@ def _build_fine_offsets_section(
     entity_reg: er.EntityRegistry,
     entry: KrautControlConfigEntry,
     *,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
     column_span: int = 1,
 ) -> dict[str, Any] | None:
     """Build Fine Offsets section for the Devices & Control subview."""

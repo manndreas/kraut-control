@@ -246,6 +246,7 @@ test("registerAllLazyCards registers all 12 KrautControl cards, guards double re
     { tag: "kraut-control-run-card", size: 4 },
     { tag: "kraut-control-overview-card", size: 5 },
     { tag: "kraut-control-settings-card", size: 6 },
+    { tag: "kraut-control-camera-card", size: 5 },
   ];
 
   // Removed redundant report-download-card must no longer be registered
@@ -280,6 +281,22 @@ test("registerAllLazyCards registers all 12 KrautControl cards, guards double re
 
     const stub = ctor.getStubConfig?.();
     assert.equal(stub?.type, `custom:${tag}`);
+    const wrapperForm = ctor.getConfigForm?.() as
+      | {
+          schema: Array<{ name: string; selector?: { entity?: { integration?: string } } }>;
+          computeLabel: (s: { name: string }) => string;
+        }
+      | undefined;
+    assert.ok(wrapperForm && Array.isArray(wrapperForm.schema), `Missing getConfigForm on ${tag}`);
+    const wrapperEntField = wrapperForm.schema.find((f) => f.name === "entity");
+    if (wrapperEntField) {
+      assert.equal(wrapperEntField.selector?.entity?.integration, "kraut_control");
+    }
+    assert.ok(
+      typeof cardMeta(tag).card.documentationURL === "string" &&
+        cardMeta(tag).card.documentationURL!.startsWith("https://"),
+      `Missing documentationURL on ${tag}`,
+    );
 
     if (tag === "kraut-control-overview-card") {
       const form = ctor.getConfigForm?.() as
@@ -363,8 +380,17 @@ test("registerAllLazyCards registers all 12 KrautControl cards, guards double re
     assert.equal(el.querySelector(".kc-lazy-error"), null, `Unexpected lazy load error for ${tag}`);
     const inner = el.firstElementChild as LovelaceCardElement | null;
     assert.ok(inner, `Expected mounted inner element for ${tag}`);
-    // Verify loaded card class grid options stay 1:1 with central cardMeta (TD-22)
+    // Verify loaded card class grid options and configForm stay 1:1 with central cardMeta
     assert.deepEqual(inner.getGridOptions?.(), cardMeta(tag).gridOptions);
+    const implCtor = customElements.get(`${tag}-impl`) as
+      | (CustomElementConstructor & {
+          getConfigForm?: () => { schema: Array<{ name: string }> };
+        })
+      | undefined;
+    assert.ok(
+      Array.isArray(implCtor?.getConfigForm?.()?.schema),
+      `Expected static getConfigForm() on ${tag}-impl`,
+    );
     el.remove();
   }
 });
@@ -462,6 +488,35 @@ test("createLazyCardClass prevents zombie mounts on disconnect-before-resolve an
     assert.equal(rEl.querySelector(".kc-lazy-error"), null);
     assert.ok(rEl.firstElementChild);
     rEl.remove();
+
+    // German document language localizes lazy error text and Retry button label
+    const prevLang = document.documentElement.lang;
+    document.documentElement.lang = "de";
+    try {
+      const deErrTag = "kc-test-lazy-de-err";
+      customElements.define(
+        deErrTag,
+        createLazyCardClass({
+          tagName: deErrTag,
+          card: { type: deErrTag, name: "DE Err", description: "desc" },
+          stubConfig: () => ({ type: `custom:${deErrTag}` }),
+          cardSize: 2,
+          gridOptions: { columns: 12, rows: "auto" },
+          load: async () => {
+            throw new Error("netzwerkfehler");
+          },
+        }),
+      );
+      const deEl = document.createElement(deErrTag) as LovelaceCardElement;
+      document.body.appendChild(deEl);
+      await settle();
+      const deBox = deEl.querySelector('.kc-lazy-error[role="alert"]');
+      assert.ok(deBox?.textContent?.includes("konnte nicht geladen werden"));
+      assert.equal(deBox?.querySelector("button.kc-lazy-retry")?.textContent, "Erneut versuchen");
+      deEl.remove();
+    } finally {
+      document.documentElement.lang = prevLang;
+    }
   } finally {
     nowSpy.mockRestore();
   }

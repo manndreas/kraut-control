@@ -77,7 +77,6 @@ class LightCyclePayload(TypedDict):
     lights_on_shift: NotRequired[LightsOnShiftPayload | None]
     server_now_utc: NotRequired[str]
     server_local_minutes: NotRequired[float]
-    labels: NotRequired[dict[str, str]]
     empty_message: NotRequired[str]
 
 
@@ -154,5 +153,4 @@ class ActuatorOverviewPayload(TypedDict):
     server_now_utc: NotRequired[str]
     devices: list[ActuatorOverviewDevice]
     sensors: NotRequired[list[ActuatorOverviewSensor]]
-    labels: NotRequired[dict[str, str]]
     empty_message: NotRequired[str]

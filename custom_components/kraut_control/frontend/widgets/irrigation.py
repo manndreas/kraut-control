@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
@@ -217,7 +218,7 @@ def _build_metric_reading(
 
 def _format_advisor_recommendation(
     *,
-    irr_labels: dict[str, str],
+    irr_labels: Mapping[str, str],
     reason_key: str | None,
     pulse_seconds: float | None,
     fallback: str | None,
@@ -270,7 +271,7 @@ def _extract_zone_snapshot(
     hass: HomeAssistant,
     coord: KrautControlCoordinator,
     now_utc: datetime,
-    irr_labels: dict[str, str],
+    irr_labels: Mapping[str, str],
     sub: ConfigSubentry,
     rt: IrrigationZoneRuntime | None,
     stored_zone_state: IrrigationZonePersistentState,
@@ -551,7 +552,7 @@ def _serialize_zone(
     coord: KrautControlCoordinator,
     now_utc: datetime,
     resolved_lang: str,
-    irr_labels: dict[str, str],
+    irr_labels: Mapping[str, str],
     entity_reg: er.EntityRegistry,
     entry_id: str,
     entity_map: dict[str, str],
@@ -717,8 +718,8 @@ def build_irrigation_overview_response(
 ) -> IrrigationOverviewPayload:
     """Build live multi-zone irrigation & root-zone overview payload."""
     resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
-    dash_labels: dict[str, str] = t_section(resolved_lang, "dashboard")
-    irr_labels: dict[str, str] = t_section(resolved_lang, "irrigation_card")
+    dash_labels = t_section(resolved_lang, "dashboard")
+    irr_labels = t_section(resolved_lang, "backend_widgets.irrigation")
 
     entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
     if entry is None:
@@ -726,7 +727,6 @@ def build_irrigation_overview_response(
             "found": False,
             "language": resolved_lang,
             "empty_message": _not_found_empty_message(growbox, dash_labels),
-            "labels": irr_labels,
             "zones": [],
         }
 
@@ -779,5 +779,4 @@ def build_irrigation_overview_response(
         ),
         "server_now_utc": now_utc.isoformat(),
         "zones": zones,
-        "labels": irr_labels,
     }

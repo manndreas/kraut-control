@@ -1,18 +1,23 @@
 /**
- * Lit template renderer for the Searchable 11-Chapter Handbook & 80-Term Glossary tab.
+ * Lit template renderer for the Searchable Handbook & Glossary tab.
  */
 
 import { html, nothing, type TemplateResult } from "lit";
 
 export { CHAPTERS_TAB_STYLES as TAB_STYLES } from "./styles_chapters.ts";
 
+import {
+  matchesSearchQuery,
+  matchesSearchTokens,
+  normalizeSearchText,
+} from "../../../shared/search.ts";
+import { renderExternalLink, renderSearchBox } from "../primitives.ts";
 import type {
   FieldGuideLocale,
   FieldGuideUiStrings,
   GlossaryItem,
   HandbookMode,
-} from "../../../types.ts";
-import { matchesSearchQuery, matchesSearchTokens, normalizeSearchText } from "../search.ts";
+} from "../types.ts";
 
 export { matchesSearchQuery, matchesSearchTokens, normalizeSearchText };
 
@@ -82,35 +87,17 @@ function glossarySourceInfo(
 ): { shortLabel: string; ariaLabel: string } {
   const m = /^(\d{2})-/.exec(file || "");
   if (m) {
-    const shortLabel = (t.hb_chapter_short || "Ch. {num}").replace("{num}", m[1]);
+    const shortLabel = t.hb_chapter_short.replace("{num}", m[1]);
     return {
       shortLabel,
       ariaLabel: `${term} — ${t.read_chapter} (${shortLabel})`,
     };
   }
-  const shortLabel = t.hb_glossary_short || "Glossary";
+  const shortLabel = t.hb_glossary_short;
   return {
     shortLabel,
     ariaLabel: `${term} — ${t.open_glossary}`,
   };
-}
-
-function renderExternalLinkContent(label: string, leadingIcon: string | null): TemplateResult {
-  const trimmed = label.trim();
-  const splitAt = trimmed.lastIndexOf(" ");
-  const head = splitAt > 0 ? trimmed.slice(0, splitAt + 1) : "";
-  const tail = splitAt > 0 ? trimmed.slice(splitAt + 1) : trimmed;
-  return html`
-    ${
-      leadingIcon
-        ? html`<ha-icon class="hb-link-icon" icon=${leadingIcon} aria-hidden="true"></ha-icon>`
-        : nothing
-    }${head}<span class="hb-link-tail">${tail}<ha-icon
-      class="hb-ext-icon"
-      icon="mdi:open-in-new"
-      aria-hidden="true"
-    ></ha-icon></span>
-  `;
 }
 
 export function renderChaptersTab({
@@ -140,9 +127,9 @@ export function renderChaptersTab({
     : t.search_placeholder;
   const chaptersBtnLabel = t.hb_chapters.replace("{count}", String(chapters.length));
   const glossaryBtnLabel = t.hb_glossary.replace("{count}", String(glossary.length));
-  const chapterLinkLabel = t.hb_chapter_link || t.read_chapter;
-  const clearSearchLabel = t.hb_search_clear || "Clear search";
-  const resetFiltersLabel = t.hb_reset_filters || "Reset filters";
+  const chapterLinkLabel = t.hb_chapter_link;
+  const clearSearchLabel = t.hb_search_clear;
+  const resetFiltersLabel = t.hb_reset_filters;
   const scrollLeftLabel = scrollLabels?.left || "Scroll categories left";
   const scrollRightLabel = scrollLabels?.right || "Scroll categories right";
   const glossFile = loc.glossary_file || "glossary.md";
@@ -196,16 +183,12 @@ export function renderChaptersTab({
               >
                 <strong class="glossary-term">${item.term}</strong>
                 ${showCatBadge ? html`<span class="hb-cat-badge">${item.cat}</span>` : nothing}
-                <a
-                  class="hb-ext-link glossary-row-link"
-                  href=${docsUrl(item.file)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title=${src.ariaLabel}
-                  aria-label=${src.ariaLabel}
-                >
-                  ${renderExternalLinkContent(src.shortLabel, "mdi:book-open-outline")}
-                </a>
+                ${renderExternalLink(docsUrl(item.file), src.shortLabel, {
+                  leadingIcon: "mdi:book-open-outline",
+                  className: "glossary-row-link",
+                  title: src.ariaLabel,
+                  ariaLabel: src.ariaLabel,
+                })}
                 <p class="glossary-def">${item.def}</p>
               </article>
             `;
@@ -233,16 +216,11 @@ export function renderChaptersTab({
                   <span class="chapter-sep" aria-hidden="true">·</span>
                   <strong class="chapter-title">${ch.title}</strong>
                 </span>
-                <a
-                  class="hb-ext-link chapter-link"
-                  href=${docsUrl(ch.file)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title=${t.read_chapter}
-                  aria-label=${`${ch.num} ${ch.title} — ${t.read_chapter}`}
-                >
-                  ${renderExternalLinkContent(chapterLinkLabel, null)}
-                </a>
+                ${renderExternalLink(docsUrl(ch.file), chapterLinkLabel, {
+                  className: "chapter-link",
+                  title: t.read_chapter,
+                  ariaLabel: `${ch.num} ${ch.title} — ${t.read_chapter}`,
+                })}
                 <ul class="chapter-points">
                   ${(ch.points || []).map((pt) => html`<li>${pt}</li>`)}
                 </ul>
@@ -277,50 +255,26 @@ export function renderChaptersTab({
             <span>${glossaryBtnLabel}</span>
           </button>
         </div>
-        <div class="hb-search-row">
-          <div class="hb-search-wrap">
-            <ha-icon class="hb-search-icon" icon="mdi:magnify" aria-hidden="true"></ha-icon>
-            <input
-              id="in-search"
-              class="kc-input hb-search-input ${hasSearch ? "has-clear" : ""}"
-              type="search"
-              aria-label=${placeholder}
-              placeholder=${placeholder}
-              .value=${search}
-              @input=${(ev: Event) => {
-                const input = ev.target as HTMLInputElement | null;
-                if (input) callbacks.onSearchInput(input.value);
-              }}
-            />
-            ${
-              hasSearch
-                ? html`
-                  <button
-                    type="button"
-                    class="hb-search-clear"
-                    data-search-clear
-                    aria-label=${clearSearchLabel}
-                    title=${clearSearchLabel}
-                    @click=${() => callbacks.onClearSearch()}
-                  >
-                    <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-                  </button>
-                `
-                : nothing
-            }
-          </div>
-          <span class="hb-search-count" data-search-count aria-live="polite">
-            ${matchedCount} / ${totalCount}
-          </span>
-        </div>
+        ${renderSearchBox({
+          id: "in-search",
+          value: search,
+          placeholder,
+          clearLabel: clearSearchLabel,
+          rowClass: "hb-search-row",
+          clearDataAttr: "search",
+          countDataAttr: "search",
+          countText: `${matchedCount} / ${totalCount}`,
+          onInput: (val) => callbacks.onSearchInput(val),
+          onClear: () => callbacks.onClearSearch(),
+        })}
       </div>
       ${
         isGlossary && categories.length > 1
           ? html`
-            <div class="hb-cat-strip-wrap">
+            <div class="fg-scroll-strip fg-scroll-strip-mobile-only hb-cat-strip-wrap">
               <button
                 type="button"
-                class="hb-cat-scroll hb-cat-scroll-left"
+                class="fg-scroll-strip-btn fg-scroll-strip-btn-left hb-cat-scroll hb-cat-scroll-left"
                 tabindex="-1"
                 aria-label=${scrollLeftLabel}
                 @click=${() => callbacks.onScrollCategories(-1)}
@@ -340,7 +294,7 @@ export function renderChaptersTab({
                   data-glossary-cat="all"
                   @click=${() => callbacks.onSelectGlossaryCategory(null)}
                 >
-                  ${t.glossary_cat_all || "All"}
+                  ${t.glossary_cat_all}
                 </button>
                 ${categories.map(
                   (cat, idx) => html`
@@ -358,7 +312,7 @@ export function renderChaptersTab({
               </div>
               <button
                 type="button"
-                class="hb-cat-scroll hb-cat-scroll-right"
+                class="fg-scroll-strip-btn fg-scroll-strip-btn-right hb-cat-scroll hb-cat-scroll-right"
                 tabindex="-1"
                 aria-label=${scrollRightLabel}
                 @click=${() => callbacks.onScrollCategories(1)}
@@ -374,14 +328,10 @@ export function renderChaptersTab({
         isGlossary
           ? html`
             <div class="hb-footer">
-              <a
-                class="hb-ext-link hb-footer-link"
-                href=${docsUrl(glossFile)}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                ${renderExternalLinkContent(t.open_glossary, "mdi:book-open-outline")}
-              </a>
+              ${renderExternalLink(docsUrl(glossFile), t.open_glossary, {
+                leadingIcon: "mdi:book-open-outline",
+                className: "hb-footer-link",
+              })}
             </div>
           `
           : nothing

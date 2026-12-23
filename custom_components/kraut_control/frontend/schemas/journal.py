@@ -178,7 +178,6 @@ class JournalPayload(TypedDict):
     snapshots: list[JournalSnapshotItem]
     timeline: list[JournalTimelineItem]
     categories: NotRequired[list[JournalCategoryMeta]]
-    labels: NotRequired[dict[str, str]]
     empty_message: NotRequired[str]
 
 
@@ -204,5 +203,4 @@ class NavSummaryPayload(TypedDict):
     devices_paused: NotRequired[int]
     devices_fault: NotRequired[int]
     actuator_entity_ids: NotRequired[list[str]]
-    labels: NotRequired[dict[str, str]]
     empty_message: NotRequired[str]

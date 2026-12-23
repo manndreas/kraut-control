@@ -33,10 +33,14 @@ import {
 import { ACTUATORS_CARD_STYLES } from "./styles.ts";
 import "../../components/priority_badge.ts";
 import "../../components/tooltip.ts";
+import { ConfirmActionController } from "../../controllers/confirm_action.ts";
 import { IntervalController } from "../../controllers/interval.ts";
 import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
-import { ACTUATORS_CARD_I18N, type ActuatorsCardI18nKey } from "../../generated/card_i18n.ts";
+import {
+  ACTUATORS_CARD_I18N,
+  type ActuatorsCardI18nKey,
+} from "../../generated/i18n/actuators_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import { formatCompactDecimal } from "../../shared/format.ts";
 import {
@@ -53,11 +57,14 @@ import type {
   ActuatorOverviewSensor,
   HomeAssistant,
 } from "../../types.ts";
-import { cardMeta } from "../meta.ts";
+import { cardConfigForm, cardMeta } from "../meta.ts";
 import {
   callHaService,
   dispatchMoreInfo,
+  escapeAttrValue,
   quantizePowerState,
+  renderCardEmptyState,
+  renderCardErrorBox,
   resolveCardLang,
   tCard,
   unrefTimer,
@@ -97,15 +104,17 @@ export class KrautControlActuatorsCard extends LitElement {
   static override properties = {
     _config: { state: true },
     _actionError: { state: true },
-    _openMenuId: { state: true },
-    _openMenuMode: { state: true },
     _busyIds: { state: true },
     _resumingAll: { state: true },
     _nowMs: { state: true },
   };
 
   static getStubConfig(): ActuatorsCardConfig {
-    return cardMeta("kraut-control-actuators-card").stubConfig() as unknown as ActuatorsCardConfig;
+    return cardMeta("kraut-control-actuators-card").stubConfig();
+  }
+
+  static getConfigForm(): Record<string, unknown> {
+    return cardConfigForm("kraut-control-actuators-card");
   }
 
   private _lastCoreWatchKey = "";
@@ -113,12 +122,11 @@ export class KrautControlActuatorsCard extends LitElement {
   private _lastPowerRefreshMs = 0;
   private _powerDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly _poll = new IntervalController(this);
+  private readonly _menu: ConfirmActionController<{ id: string; mode: "pause" | "extend" }>;
   private readonly _widget: WidgetDataController<ActuatorOverviewPayload>;
 
   declare private _config: ActuatorsCardConfig;
   declare private _actionError: string | null;
-  declare private _openMenuId: string | null;
-  declare private _openMenuMode: "pause" | "extend";
   declare private _busyIds: Set<string>;
   declare private _resumingAll: boolean;
   declare private _nowMs: number;
@@ -127,11 +135,13 @@ export class KrautControlActuatorsCard extends LitElement {
     super();
     this._config = {};
     this._actionError = null;
-    this._openMenuId = null;
-    this._openMenuMode = "pause";
     this._busyIds = new Set();
     this._resumingAll = false;
     this._nowMs = Date.now();
+    this._menu = new ConfirmActionController<{ id: string; mode: "pause" | "extend" }>(this, {
+      isEqual: (a, b) => a.id === b.id && a.mode === b.mode,
+      isBusy: (m) => this._busyIds.has(m.id) || this._resumingAll,
+    });
     this._widget = new WidgetDataController<ActuatorOverviewPayload>(this, {
       subscribeType: "kraut_control/subscribe_actuator_overview",
       fallbackType: "kraut_control/actuator_overview",
@@ -143,6 +153,7 @@ export class KrautControlActuatorsCard extends LitElement {
         this._reconcileOpenMenu();
         this._lastCoreWatchKey = this._computeCoreWatchKey();
         this._lastPowerWatchKey = this._computePowerWatchKey();
+        this._syncPoll();
       },
       onFallbackHass: () => {
         const nextCoreKey = this._computeCoreWatchKey();
@@ -188,27 +199,25 @@ export class KrautControlActuatorsCard extends LitElement {
 
   // Close the duration menu if an external update flipped the row's pause/hold state.
   private _reconcileOpenMenu(): void {
-    if (!this._openMenuId) return;
-    const dev = this._widget.data?.devices?.find((d) => d.actuator_id === this._openMenuId);
-    if (!dev) {
-      this._openMenuId = null;
-      return;
-    }
-    const isPausedOrHold = dev.excluded || dev.control_state === "manual_hold";
-    if (
-      (this._openMenuMode === "extend" && !isPausedOrHold) ||
-      (this._openMenuMode === "pause" && isPausedOrHold)
-    ) {
-      this._openMenuId = null;
-    }
+    this._menu.reconcile((pending) => {
+      const dev = this._widget.data?.devices?.find((d) => d.actuator_id === pending.id);
+      if (!dev) return false;
+      const isPausedOrHold = dev.excluded || dev.control_state === "manual_hold";
+      return pending.mode === "extend" ? isPausedOrHold : !isPausedOrHold;
+    });
   }
 
-  override connectedCallback(): void {
-    super.connectedCallback();
+  private _syncPoll(): void {
+    const needsPoll =
+      this.isConnected &&
+      Boolean(this._widget.hass) &&
+      (!this._widget.isSubscribed || this._hasExpiringTimers());
+    if (!needsPoll) {
+      this._poll.stop();
+      return;
+    }
     if (!this._poll.running) {
       const tick = (): void => {
-        // Only tick _nowMs when countdown badges exist to avoid idle 30s re-renders;
-        // when push is inactive/dropped, also retry subscription or fallback poll.
         if (this._hasExpiringTimers()) {
           this._nowMs = Date.now();
         }
@@ -232,6 +241,15 @@ export class KrautControlActuatorsCard extends LitElement {
         onVisible: tick,
       });
     }
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this._syncPoll();
+  }
+
+  protected override updated(): void {
+    this._syncPoll();
   }
 
   override disconnectedCallback(): void {
@@ -366,7 +384,7 @@ export class KrautControlActuatorsCard extends LitElement {
     key: ActuatorsCardI18nKey,
     params?: Readonly<Record<string, string | number>>,
   ): string {
-    return tCard(ACTUATORS_CARD_I18N, this._resolvedLang(), key, this._widget.data?.labels, params);
+    return tCard(ACTUATORS_CARD_I18N, this._resolvedLang(), key, params);
   }
 
   private _openMoreInfo(entityId: string): void {
@@ -398,7 +416,7 @@ export class KrautControlActuatorsCard extends LitElement {
     nextBusy.add(actuatorId);
     this._busyIds = nextBusy;
     this._actionError = null;
-    this._openMenuId = null;
+    this._menu.close(false);
     const serviceData: Record<string, unknown> = {
       actuator_entity_id: actuatorId,
       excluded,
@@ -417,7 +435,9 @@ export class KrautControlActuatorsCard extends LitElement {
           kind: "success",
         });
       }
-      await this._widget.refresh();
+      if (!this._widget.isSubscribed) {
+        await this._widget.refresh();
+      }
     } catch (err) {
       this._actionError = extractHaErrorMessage(err);
     } finally {
@@ -440,7 +460,7 @@ export class KrautControlActuatorsCard extends LitElement {
 
     this._resumingAll = true;
     this._actionError = null;
-    this._openMenuId = null;
+    this._menu.close(false);
     const nextBusy = new Set(this._busyIds);
     for (const id of pausedIds) nextBusy.add(id);
     this._busyIds = nextBusy;
@@ -460,11 +480,13 @@ export class KrautControlActuatorsCard extends LitElement {
           kind: "success",
         });
       }
-      await this._widget.refresh();
+      if (!this._widget.isSubscribed) {
+        await this._widget.refresh();
+      }
     } catch (err) {
       this._actionError = extractHaErrorMessage(err);
       // Still refresh on partial failure so already-resumed rows reflect backend state.
-      if (resumed > 0) {
+      if (resumed > 0 && !this._widget.isSubscribed) {
         await this._widget.refresh();
       }
     } finally {
@@ -476,12 +498,19 @@ export class KrautControlActuatorsCard extends LitElement {
   }
 
   private _toggleMenu(actuatorId: string, mode: "pause" | "extend"): void {
-    if (this._openMenuId === actuatorId && this._openMenuMode === mode) {
-      this._openMenuId = null;
-      return;
-    }
-    this._openMenuId = actuatorId;
-    this._openMenuMode = mode;
+    const escaped = escapeAttrValue(actuatorId);
+    const triggerSel =
+      mode === "extend"
+        ? `[data-actuator-id="${escaped}"] .ac-extend-btn`
+        : `[data-actuator-id="${escaped}"] .ac-pause-btn`;
+    this._menu.open(
+      { id: actuatorId, mode },
+      {
+        open: `[data-actuator-id="${escaped}"] .ac-menu .ac-menu-btn`,
+        returnPrimary: triggerSel,
+        returnFallback: `[data-actuator-id="${escaped}"] .ac-resume-btn`,
+      },
+    );
   }
 
   private _renderPriorityBadge(priority: string): TemplateResult {
@@ -582,10 +611,14 @@ export class KrautControlActuatorsCard extends LitElement {
     `;
   }
 
-  private _renderDurationMenu(dev: ActuatorOverviewDevice, busy: boolean): TemplateResult {
-    const isExtend = this._openMenuMode === "extend";
+  private _renderDurationMenu(
+    dev: ActuatorOverviewDevice,
+    mode: "pause" | "extend",
+    busy: boolean,
+  ): TemplateResult {
+    const isExtend = mode === "extend";
     return html`
-      <div class="ac-menu" data-menu-mode="${this._openMenuMode}">
+      <div class="ac-menu" data-menu-mode="${mode}">
         <span class="ac-menu-label">
           ${isExtend ? this._lbl("extend_by_label") : this._lbl("pause_for_label")}
         </span>
@@ -624,9 +657,7 @@ export class KrautControlActuatorsCard extends LitElement {
         <button
           type="button"
           class="ac-menu-btn is-cancel"
-          @click=${() => {
-            this._openMenuId = null;
-          }}
+          @click=${this._menu.cancel}
         >
           ${this._lbl("cancel_btn")}
         </button>
@@ -655,9 +686,10 @@ export class KrautControlActuatorsCard extends LitElement {
     else if (isFault) rowClasses.push("is-fault");
 
     const busy = this._busyIds.has(dev.actuator_id) || this._resumingAll;
-    const menuOpen = this._openMenuId === dev.actuator_id;
-    const pauseMenuOpen = menuOpen && this._openMenuMode === "pause";
-    const extendMenuOpen = menuOpen && this._openMenuMode === "extend";
+    const pendingMenu = this._menu.pending;
+    const menuOpen = pendingMenu?.id === dev.actuator_id;
+    const pauseMenuOpen = menuOpen && pendingMenu?.mode === "pause";
+    const extendMenuOpen = menuOpen && pendingMenu?.mode === "extend";
 
     const iconStateClass = isFault
       ? "is-fault"
@@ -721,13 +753,6 @@ export class KrautControlActuatorsCard extends LitElement {
         class="${rowClasses.join(" ")}"
         data-actuator-id="${dev.actuator_id}"
         style="--ac-icon-color: ${roleAccentColor(dev.role)};"
-        @keydown=${(e: KeyboardEvent) => {
-          if (e.key === "Escape" && menuOpen) {
-            // Keep Escape from bubbling out to close an enclosing HA modal.
-            e.stopPropagation();
-            this._openMenuId = null;
-          }
-        }}
       >
         <button
           type="button"
@@ -873,7 +898,7 @@ export class KrautControlActuatorsCard extends LitElement {
           }
         </div>
 
-        ${menuOpen ? this._renderDurationMenu(dev, busy) : nothing}
+        ${menuOpen && pendingMenu ? this._renderDurationMenu(dev, pendingMenu.mode, busy) : nothing}
       </div>
     `;
   }
@@ -1014,20 +1039,11 @@ export class KrautControlActuatorsCard extends LitElement {
     if (error && !data?.found) {
       return html`
         <ha-card>
-          <div class="kc-error-box" role="alert">
-            <span class="kc-error-msg">
-              <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
-              <span>${error}</span>
-            </span>
-            <button
-              type="button"
-              class="kc-retry-btn"
-              @click=${this._widget.retry}
-            >
-              <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
-              <span>${this._lbl("retry_btn")}</span>
-            </button>
-          </div>
+          ${renderCardErrorBox({
+            message: error,
+            retryLabel: this._lbl("retry_btn"),
+            onRetry: this._widget.retry,
+          })}
         </ha-card>
       `;
     }
@@ -1037,20 +1053,17 @@ export class KrautControlActuatorsCard extends LitElement {
       }
       return html`
         <ha-card>
-          <div class="kc-empty-state">
-            <ha-icon icon="mdi:devices" aria-hidden="true"></ha-icon>
-            <span>${this._lbl("waiting")}</span>
-          </div>
+          ${renderCardEmptyState({ icon: "mdi:devices", message: this._lbl("waiting") })}
         </ha-card>
       `;
     }
     if (!data.found) {
       return html`
         <ha-card>
-          <div class="kc-empty-state">
-            <ha-icon icon="mdi:devices" aria-hidden="true"></ha-icon>
-            <span>${data.empty_message || this._lbl("empty_growbox")}</span>
-          </div>
+          ${renderCardEmptyState({
+            icon: "mdi:devices",
+            message: data.empty_message || this._lbl("empty_growbox"),
+          })}
         </ha-card>
       `;
     }
@@ -1067,7 +1080,7 @@ export class KrautControlActuatorsCard extends LitElement {
     const sections = groupActuatorDevices(devices);
 
     return html`
-      <ha-card class=${showHeader ? "" : "no-header"}>
+      <ha-card class=${showHeader ? "" : "no-header"} @keydown=${this._menu.handleKeydown}>
         <div class="ac-wrap">
           ${
             showHeader
@@ -1093,22 +1106,12 @@ export class KrautControlActuatorsCard extends LitElement {
 
           ${
             error
-              ? html`
-                <div class="kc-error-box ac-refresh-error" role="alert">
-                  <span class="kc-error-msg">
-                    <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
-                    <span>${error}</span>
-                  </span>
-                  <button
-                    type="button"
-                    class="kc-retry-btn"
-                    @click=${this._widget.retry}
-                  >
-                    <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
-                    <span>${this._lbl("retry_btn")}</span>
-                  </button>
-                </div>
-              `
+              ? renderCardErrorBox({
+                  message: error,
+                  retryLabel: this._lbl("retry_btn"),
+                  onRetry: this._widget.retry,
+                  extraClass: "ac-refresh-error",
+                })
               : nothing
           }
 
@@ -1213,12 +1216,7 @@ export class KrautControlActuatorsCard extends LitElement {
 
           ${
             devices.length === 0
-              ? html`
-                <div class="kc-empty-state">
-                  <ha-icon icon="mdi:devices" aria-hidden="true"></ha-icon>
-                  <span>${this._lbl("empty")}</span>
-                </div>
-              `
+              ? renderCardEmptyState({ icon: "mdi:devices", message: this._lbl("empty") })
               : html`
                 <div class="ac-table-head">
                   <div>${this._lbl("col_device")}</div>

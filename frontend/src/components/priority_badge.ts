@@ -1,14 +1,14 @@
 /**
  * Self-explanatory `P0`–`P4` priority badge with a compact 5-tier stack tooltip
- * and offline Field Guide Chapter 10 navigation link (`#21`).
+ * and offline Field Guide Chapter 10 navigation link.
  */
 
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 
-import { requestFieldGuideDeepLink } from "../cards/field_guide/session_state.ts";
 import { navigateToLovelacePath, tCard } from "../cards/shared.ts";
-import { STATUS_CARD_I18N, type StatusCardI18nKey } from "../generated/card_i18n.ts";
+import { STATUS_CARD_I18N, type StatusCardI18nKey } from "../generated/i18n/status_card.ts";
 import { defineElementOnce } from "../registry.ts";
+import { requestFieldGuideDeepLink } from "../shared/field_guide_links.ts";
 import { KC_PRIO_BADGE_STYLES, KC_TOKENS } from "../styles/tokens.ts";
 import type { KrautControlTooltip } from "./tooltip.ts";
 
@@ -179,7 +179,7 @@ export class KrautControlPriorityBadge extends LitElement {
   }
 
   private _t(key: StatusCardI18nKey, params?: Readonly<Record<string, string | number>>): string {
-    return tCard(STATUS_CARD_I18N, this.lang || "en", key, undefined, params);
+    return tCard(STATUS_CARD_I18N, this.lang || "en", key, params);
   }
 
   private _onLearnMoreClick(ev: Event): void {

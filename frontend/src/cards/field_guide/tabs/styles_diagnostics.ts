@@ -11,47 +11,6 @@ export const DIAGNOSTICS_TAB_STYLES = css`
     gap: 8px;
     margin-bottom: 12px;
   }
-  .diag-search-wrap {
-    position: relative;
-    display: flex;
-    align-items: center;
-    min-width: 0;
-  }
-  .diag-search-icon {
-    position: absolute;
-    left: 11px;
-    color: var(--secondary-text-color);
-    pointer-events: none;
-    --mdc-icon-size: 18px;
-  }
-  .diag-search-input {
-    width: 100%;
-    padding-left: 36px;
-    padding-right: 12px;
-  }
-  .diag-search-input.has-clear {
-    padding-right: 36px;
-  }
-  .diag-search-clear {
-    position: absolute;
-    right: 6px;
-    appearance: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    border: none;
-    border-radius: 999px;
-    background: transparent;
-    color: var(--secondary-text-color);
-    cursor: pointer;
-    --mdc-icon-size: 16px;
-  }
-  .diag-search-clear:hover {
-    background: var(--kc-hover-bg);
-    color: var(--primary-text-color);
-  }
   .diag-search-results {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
@@ -224,12 +183,6 @@ export const DIAGNOSTICS_TAB_STYLES = css`
     white-space: nowrap;
     flex-shrink: 0;
   }
-  .diag-sym-strip-wrap {
-    position: relative;
-  }
-  .diag-sym-scroll {
-    display: none;
-  }
   .diag-sym-list {
     display: flex;
     flex-direction: column;
@@ -326,45 +279,15 @@ export const DIAGNOSTICS_TAB_STYLES = css`
       background: color-mix(in srgb, var(--primary-color, #03a9f4) 13%, var(--kc-surface-card));
     }
     .diag-sym-scroll {
-      appearance: none;
-      position: absolute;
       top: 2px;
       bottom: 4px;
-      z-index: 2;
       display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 28px;
-      padding: 0;
-      border: none;
-      color: var(--secondary-text-color);
-      cursor: pointer;
-      opacity: 0;
-      pointer-events: none;
-      --mdc-icon-size: 18px;
-      transition: opacity 0.15s ease, color 0.15s ease;
     }
-    .diag-sym-scroll-left {
-      left: 0;
-      justify-content: flex-start;
-      padding-left: 2px;
+    .diag-sym-scroll.fg-scroll-strip-btn-left {
       border-radius: var(--kc-radius-m) 0 0 var(--kc-radius-m);
-      background: linear-gradient(to right, var(--kc-surface-card) 64%, transparent);
     }
-    .diag-sym-scroll-right {
-      right: 0;
-      justify-content: flex-end;
-      padding-right: 2px;
+    .diag-sym-scroll.fg-scroll-strip-btn-right {
       border-radius: 0 var(--kc-radius-m) var(--kc-radius-m) 0;
-      background: linear-gradient(to left, var(--kc-surface-card) 64%, transparent);
-    }
-    .diag-sym-strip-wrap.can-scroll-left .diag-sym-scroll-left,
-    .diag-sym-strip-wrap.can-scroll-right .diag-sym-scroll-right {
-      opacity: 1;
-      pointer-events: auto;
-    }
-    .diag-sym-scroll:hover {
-      color: var(--primary-text-color);
     }
   }
   .result-box {
@@ -528,31 +451,7 @@ export const DIAGNOSTICS_TAB_STYLES = css`
     max-width: 100%;
   }
   .diag-chapter-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    min-height: 32px;
-    color: var(--primary-color, #03a9f4);
-    font-size: var(--kc-font-s);
-    font-weight: 600;
-    text-decoration: none;
-    --mdc-icon-size: 15px;
-  }
-  .diag-chapter-link:hover {
-    text-decoration: underline;
-    text-underline-offset: 2px;
-  }
-  .diag-chapter-link .diag-chapter-icon {
-    flex-shrink: 0;
-  }
-  .diag-chapter-link .diag-ext-icon {
-    --mdc-icon-size: 12px;
-    opacity: 0.65;
-    flex-shrink: 0;
-    transition: opacity 0.15s ease;
-  }
-  .diag-chapter-link:hover .diag-ext-icon {
-    opacity: 1;
+    line-height: 1.4;
   }
   .diag-live-strip {
     margin: 6px 0 8px;

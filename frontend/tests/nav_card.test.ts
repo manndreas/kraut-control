@@ -53,18 +53,6 @@ test("formatJournalNavSubtitle, formatDevicesNavSubtitle, and formatFaultBadgeLa
     devices_active: 3,
     devices_paused: 1,
     devices_fault: 0,
-    labels: {
-      day_count: "Tag {count}",
-      photo_singular: "{count} Foto",
-      photo_plural: "{count} Fotos",
-      note_singular: "{count} Notiz",
-      note_plural: "{count} Notizen",
-      active_of_total: "{active} / {total} aktiv",
-      paused_count: "{count} pausiert",
-      fault_badge_singular: "{count} Störung",
-      fault_badge_plural: "{count} Störungen",
-      no_devices: "Offsets & Feintuning",
-    },
   };
   assert.equal(formatJournalNavSubtitle(base), "Tag 9 · 8 Fotos · 1 Notiz");
   assert.equal(
@@ -190,20 +178,6 @@ test("KrautControlNavCard renders live counters, WCAG AA icon badges, navigates 
         devices_paused: pausedCount,
         devices_fault: 0,
         actuator_entity_ids: ["fan.exhaust"],
-        labels: {
-          journal_title: "Tagebuch & Verlauf",
-          devices_title: "Geräte & Regelung",
-          day_count: "Tag {count}",
-          photo_singular: "{count} Foto",
-          photo_plural: "{count} Fotos",
-          note_singular: "{count} Notiz",
-          note_plural: "{count} Notizen",
-          active_of_total: "{active} / {total} aktiv",
-          paused_count: "{count} pausiert",
-          paused_badge: "{count} pausiert",
-          fault_badge_singular: "{count} Störung",
-          fault_badge_plural: "{count} Störungen",
-        },
       } as T;
     },
   });
@@ -225,7 +199,7 @@ test("KrautControlNavCard renders live counters, WCAG AA icon badges, navigates 
     const navLandmark = el.shadowRoot!.querySelector("nav.nav-list");
     assert.ok(navLandmark, "expected semantic <nav> landmark");
     const txt1 = el.shadowRoot!.textContent || "";
-    assert.match(txt1, /Tagebuch & Verlauf/);
+    assert.match(txt1, /Durchgang & Tagebuch/);
     assert.match(txt1, /Tag 9 · 8 Fotos · 2 Notizen/);
     assert.match(txt1, /Geräte & Regelung/);
     assert.match(txt1, /3 \/ 4 aktiv/);

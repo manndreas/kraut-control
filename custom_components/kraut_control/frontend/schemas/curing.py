@@ -78,5 +78,4 @@ class CuringOverviewPayload(TypedDict):
     drying: NotRequired[CuringDryingPayload | None]
     containers: list[CuringContainerPayload]
     burp_needed_count: NotRequired[int]
-    labels: NotRequired[dict[str, str]]
     empty_message: NotRequired[str]

@@ -130,6 +130,9 @@ class TentContext(TypedDict):
     name: str
     phase: NotRequired[str]
     genetics: NotRequired[str]
+    autoflower_hours_on: NotRequired[float]
+    carbon_filter_installed: NotRequired[bool]
+    propagation_dome_used: NotRequired[bool]
     substrates: NotRequired[list[str]]
     is_lights_on: NotRequired[bool]
     day_leaf_offset_c: NotRequired[float]
@@ -165,6 +168,7 @@ class DeviationRecord(TypedDict):
 class ActiveEntrySummary(TypedDict):
     """Active growbox summary for Field Guide Targets tab."""
 
+    entry_id: NotRequired[str]
     name: str
     phase: str
     substrates: NotRequired[list[str]]
@@ -207,6 +211,7 @@ class SetupAdvisorLocaleData(TypedDict):
 class SetupAdvisorReport(TypedDict):
     """Setup Advisor evaluation report for a growbox."""
 
+    entry_id: NotRequired[str]
     growbox: str
     active_phase: NotRequired[str]
     status_entity_id: NotRequired[str | None]
@@ -229,6 +234,7 @@ class FieldGuideConfig(TypedDict):
     locale_base_url: NotRequired[str]
     docs_base_url: NotRequired[str]
     hardware_recipes_url: NotRequired[str]
+    settings_view_path: NotRequired[str | None]
     initial_tab: NotRequired[FieldGuideTabKey]
     growbox: NotRequired[str]
     active_phase: NotRequired[str]

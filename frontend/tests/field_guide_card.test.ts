@@ -2,12 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { FALLBACK_PHASES, FALLBACK_SUBSTRATES } from "../src/cards/field_guide/fallbacks.ts";
-import type {
-  FieldGuideConfig,
-  FieldGuideLocale,
-  HomeAssistant,
-  TentContext,
-} from "../src/types.ts";
+import type { FieldGuideLocale } from "../src/cards/field_guide/types.ts";
+import type { FieldGuideConfig, HomeAssistant, TentContext } from "../src/types.ts";
 import { settle, setupDom } from "./dom_helper.ts";
 
 setupDom();
@@ -1106,11 +1102,14 @@ test("Setup Advisor tab renders all tiers, priorities, importance icons, stages,
   );
   assert.equal(prog.getAttribute("aria-valuenow"), "26");
 
-  // Non-http hardware_recipes_url must not render the recipes link
+  // Non-http hardware_recipes_url must safely fall back to DEFAULT_HARDWARE_RECIPES_URL (never javascript:)
   const footerLinks = Array.from(root.querySelectorAll<HTMLAnchorElement>(".result-footer a"));
-  assert.equal(footerLinks.length, 1);
-  assert.ok(footerLinks[0].href.includes("00-"));
-  assert.ok(footerLinks[0].querySelector(".setup-link-tail"));
+  assert.equal(footerLinks.length, 2);
+  assert.ok(footerLinks[0].href.startsWith("https://"));
+  assert.ok(footerLinks[0].href.includes("HARDWARE_RECIPES.md"));
+  assert.ok(!footerLinks[0].href.startsWith("javascript:"));
+  assert.ok(footerLinks[1].href.includes("00-"));
+  assert.ok(footerLinks[1].querySelector(".setup-link-tail"));
 
   const recTarget = mustEl<HTMLElement>(
     root.getElementById("rec-0-upgrade_fan"),
@@ -2058,34 +2057,7 @@ test("Diagnostics tab switches zones and symptoms, renders live overlays, hides 
       number_locale: "",
       ui: {
         ...baseEn.ui,
-        ai_prompts: undefined,
-        ai_readonly_badge: "",
-        ai_setup_hint: "",
-        ai_sources_all: "",
-        ai_sources_btn: "",
-        ai_sources_title: "",
-        ai_sources: undefined,
-        ai_photo_btn: "",
-        ai_photo_btn_title: "",
-        ai_photo_remove: "",
-        ai_cam_disabled: "",
-        ai_photo_badge: "",
-        diag_ask_ai_btn: "",
-        glossary_cat_all: "",
-        setup_tiers: undefined,
-        setup_legend_title: "",
-        setup_col_importance: "",
-        setup_row_see_rec: "",
-        calc_tabs: undefined,
-        calc_ec_ppm_heading: "",
-        calc_ec_mix_heading: "",
-        calc_reset_live: "",
-        chart_phase_title: "",
-        chart_metric_vpd: "",
-        chart_metric_temp: "",
-        chart_metric_rh: "",
-        chart_metric_dli: "",
-        live_actual_prefix: "",
+        ai_prompts: {},
         tabs: { ...baseEn.ui.tabs, calculators: "" },
       },
     };
@@ -3225,6 +3197,7 @@ test("My Setup Settings Finder (#26 Stage 0) starts collapsed, filters bilingual
     card.setConfig({
       language: "de",
       initial_tab: "setup",
+      settings_view_path: "/kraut-control/settings",
       available_locales: ["en", "de"],
       locale_base_url: "/kraut_control_static/field_guide_locale",
       tent_contexts: [
@@ -3287,11 +3260,27 @@ test("My Setup Settings Finder (#26 Stage 0) starts collapsed, filters bilingual
       mustEl(root.querySelector("[data-where-count]"), "where count").textContent?.trim(),
       "15 / 15",
     );
+    assert.ok(root.querySelector(".setup-where-source.src-hub"));
     assert.ok(root.querySelector(".setup-where-source.src-live"));
     assert.ok(root.querySelector(".setup-where-source.src-options"));
     assert.ok(root.querySelector(".setup-where-source.src-reconfigure"));
     assert.ok(root.querySelector(".setup-where-source.src-subentry"));
     assert.ok(root.querySelector(".setup-where-source.src-dashboard"));
+
+    // Source filter chip filters to Settings Hub items and toggles back cleanly
+    const hubChip = mustEl<HTMLButtonElement>(
+      root.querySelector('[data-where-source-filter="settings_hub"]'),
+      "settings_hub filter chip",
+    );
+    hubChip.click();
+    await card.updateComplete;
+    assert.equal(hubChip.getAttribute("aria-pressed"), "true");
+    const hubOnlyCount = root.querySelectorAll(".setup-where-item").length;
+    assert.ok(hubOnlyCount >= 3 && hubOnlyCount < 15);
+    assert.equal(root.querySelectorAll(".setup-where-source.src-hub").length, hubOnlyCount);
+    hubChip.click();
+    await card.updateComplete;
+    assert.equal(root.querySelectorAll(".setup-where-item").length, 15);
 
     // Multi-token + English synonym + umlaut-folded lookup
     const searchInput = mustEl<HTMLInputElement>(
@@ -4029,5 +4018,274 @@ test("Field Guide covers diagnostics quick-search, live dark-guard save checkbox
   } finally {
     globalThis.fetch = origFetch;
     setLocaleVersionQuery(null);
+  }
+});
+
+test("Setup Advisor scopes identically named growboxes by entry_id and gates Settings Hub button on admin and path", async () => {
+  window.sessionStorage?.clear?.();
+  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
+    typeof KrautControlFieldGuideCard
+  >;
+  document.body.appendChild(card);
+  try {
+    const baseCfg = {
+      language: "en",
+      initial_tab: "setup" as const,
+      available_locales: ["en", "de"],
+      locale_base_url: "/kraut_control_static/field_guide_locale",
+      tent_contexts: [
+        {
+          entry_id: "entry_alpha",
+          name: "Growbox",
+          phase: "early_veg",
+          genetics: "photoperiod",
+          is_lights_on: true,
+        },
+        {
+          entry_id: "entry_beta",
+          name: "Growbox",
+          phase: "early_flower",
+          genetics: "photoperiod",
+          is_lights_on: true,
+        },
+      ],
+      setup_advisor: [
+        {
+          entry_id: "entry_alpha",
+          growbox: "Growbox",
+          setup_stage: "starter",
+          observed_hours: 10,
+          warmup_hours: 72,
+          warmup_complete: false,
+          i18n: {
+            en: {
+              setup_stage_label: "Starter Alpha",
+              capabilities: [
+                {
+                  subsystem: "exhaust",
+                  label: "Exhaust",
+                  tier: "on_off",
+                  tier_code: "T2",
+                  tier_label: "On/Off",
+                  importance: "core",
+                  importance_label: "Core",
+                  detail: "switch.alpha_fan",
+                },
+              ],
+              recommendations: [],
+            },
+          },
+        },
+        {
+          entry_id: "entry_beta",
+          growbox: "Growbox",
+          setup_stage: "full",
+          observed_hours: 120,
+          warmup_hours: 72,
+          warmup_complete: true,
+          i18n: {
+            en: {
+              setup_stage_label: "Full Beta",
+              capabilities: [
+                {
+                  subsystem: "exhaust",
+                  label: "Exhaust",
+                  tier: "variable",
+                  tier_code: "T4",
+                  tier_label: "Variable",
+                  importance: "core",
+                  importance_label: "Core",
+                  detail: "fan.beta_ec",
+                },
+              ],
+              recommendations: [],
+            },
+          },
+        },
+      ],
+    };
+
+    // 1) Admin without settings_view_path -> no Open Settings Hub button
+    card.setConfig(baseCfg);
+    card.hass = {
+      language: "en",
+      user: { is_admin: true },
+      states: {},
+      callWS: async <T = unknown>(): Promise<T> => ({}) as T,
+    };
+    await waitForTabReady(card);
+    const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+    assert.equal(root.querySelectorAll(".setup-report").length, 1);
+    assert.ok(root.textContent?.includes("Starter Alpha"));
+    assert.ok(!root.textContent?.includes("Full Beta"));
+    mustEl<HTMLElement>(root.querySelector(".setup-where-summary"), "where summary").click();
+    await card.updateComplete;
+    assert.equal(root.querySelector("[data-where-open-hub]"), null);
+
+    // Switch #sel-tent to second identically-named Growbox -> entry_beta report renders
+    const selTent = mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent");
+    selTent.value = "1";
+    selTent.dispatchEvent(new Event("change"));
+    await card.updateComplete;
+    assert.ok(root.textContent?.includes("Full Beta"));
+    assert.ok(!root.textContent?.includes("Starter Alpha"));
+
+    // 2) Non-admin WITH settings_view_path -> button still hidden
+    card.setConfig({ ...baseCfg, settings_view_path: "/kraut-control/settings" });
+    card.hass = {
+      language: "en",
+      user: { is_admin: false },
+      states: {},
+      callWS: async <T = unknown>(): Promise<T> => ({}) as T,
+    };
+    await card.updateComplete;
+    assert.equal(root.querySelector("[data-where-open-hub]"), null);
+
+    // 3) Admin WITH settings_view_path -> button renders and navigates to configured path
+    card.hass = {
+      language: "en",
+      user: { is_admin: true },
+      states: {},
+      callWS: async <T = unknown>(): Promise<T> => ({}) as T,
+    };
+    await card.updateComplete;
+    const hubBtn = mustEl<HTMLButtonElement>(
+      root.querySelector("[data-where-open-hub]"),
+      "open settings hub button",
+    );
+    let targetPathname = "";
+    const onLoc = () => {
+      targetPathname = window.location.pathname;
+    };
+    window.addEventListener("location-changed", onLoc);
+    try {
+      hubBtn.click();
+      assert.equal(targetPathname, "/kraut-control/settings");
+    } finally {
+      window.removeEventListener("location-changed", onLoc);
+    }
+  } finally {
+    card.remove();
+  }
+});
+
+test("Targets tab switches autoflower hours, AKF RH cap, and deviations per focused tent", async () => {
+  window.sessionStorage?.clear?.();
+  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
+    typeof KrautControlFieldGuideCard
+  >;
+  document.body.appendChild(card);
+  try {
+    card.setConfig({
+      language: "en",
+      initial_tab: "targets",
+      available_locales: ["en", "de"],
+      locale_base_url: "/kraut_control_static/field_guide_locale",
+      phases: FALLBACK_PHASES.map((p) => ({ ...p })),
+      substrates: FALLBACK_SUBSTRATES.map((s) => ({ ...s })),
+      tent_contexts: [
+        {
+          entry_id: "tent_akf_20h",
+          name: "Auto Tent",
+          phase: "seedling",
+          genetics: "autoflower",
+          autoflower_hours_on: 20,
+          carbon_filter_installed: true,
+          propagation_dome_used: false,
+          substrates: ["coco_rockwool"],
+          is_lights_on: true,
+        },
+        {
+          entry_id: "tent_dome_18h",
+          name: "Clone Dome Tent",
+          phase: "seedling",
+          genetics: "autoflower",
+          autoflower_hours_on: 18,
+          carbon_filter_installed: false,
+          propagation_dome_used: true,
+          substrates: ["standard_soil"],
+          is_lights_on: true,
+        },
+      ],
+      active_entries: [
+        {
+          entry_id: "tent_akf_20h",
+          name: "Auto Tent",
+          phase: "seedling",
+          substrates: ["coco_rockwool"],
+          deviations: [
+            {
+              key: "photoperiod",
+              i18n: {
+                en: {
+                  label: "Photoperiod",
+                  configured: "20/4",
+                  recommended: "18/6",
+                  source: "Autoflower option",
+                },
+              },
+            },
+          ],
+        },
+        {
+          entry_id: "tent_dome_18h",
+          name: "Clone Dome Tent",
+          phase: "seedling",
+          substrates: ["standard_soil"],
+          deviations: [
+            {
+              key: "day_temp",
+              i18n: {
+                en: {
+                  label: "Day Temp",
+                  configured: "26–27 °C",
+                  recommended: "24–25 °C",
+                  source: "Custom recipe",
+                },
+              },
+            },
+          ],
+        },
+      ],
+    });
+    card.hass = {
+      language: "en",
+      states: {},
+      callWS: async <T = unknown>(): Promise<T> => ({}) as T,
+    };
+    await waitForTabReady(card);
+    const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+
+    // Tent 1: 20/4 autoflower schedule, AKF RH cap active (65–68%*), and Auto Tent deviation only
+    const autoBtn = mustEl<HTMLButtonElement>(
+      root.querySelector('[data-genetics="autoflower"]'),
+      "autoflower button",
+    );
+    assert.ok(autoBtn.textContent?.includes("20/4"));
+    assert.ok(root.querySelector(".targets-akf-note"));
+    assert.ok(root.textContent?.includes("65–68%*"));
+    const devBox1 = mustEl<HTMLElement>(root.querySelector(".deviations-box"), "deviations tent 1");
+    assert.ok(devBox1.textContent?.includes("Auto Tent"));
+    assert.ok(devBox1.textContent?.includes("20/4"));
+    assert.ok(!devBox1.textContent?.includes("Clone Dome Tent"));
+
+    // Switch #sel-tent to Tent 2 -> 18/6 schedule, uncapped 65–72% (no AKF note), Clone Dome deviation only
+    const selTent = mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent");
+    selTent.value = "1";
+    selTent.dispatchEvent(new Event("change"));
+    await card.updateComplete;
+    const autoBtn2 = mustEl<HTMLButtonElement>(
+      root.querySelector('[data-genetics="autoflower"]'),
+      "autoflower button tent 2",
+    );
+    assert.ok(autoBtn2.textContent?.includes("18/6"));
+    assert.equal(root.querySelector(".targets-akf-note"), null);
+    assert.ok(root.textContent?.includes("65–72%"));
+    const devBox2 = mustEl<HTMLElement>(root.querySelector(".deviations-box"), "deviations tent 2");
+    assert.ok(devBox2.textContent?.includes("Clone Dome Tent"));
+    assert.ok(devBox2.textContent?.includes("26–27 °C"));
+    assert.ok(!devBox2.textContent?.includes("Auto Tent"));
+  } finally {
+    card.remove();
   }
 });

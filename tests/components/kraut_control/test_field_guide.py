@@ -1313,6 +1313,44 @@ async def test_r9_field_guide_phase_tip_effective_targets_safe_floats_and_vpd_no
     # Field guide payload must also survive None numeric options cleanly
     fg_payload = build_field_guide_payload(hass, growbox="R9 Tip Tent", language="en")
     assert fg_payload["type"] == "custom:kraut-control-field-guide-card"
+    assert fg_payload["settings_view_path"] == "/kraut-control/settings"
+    assert fg_payload["setup_advisor"][0]["entry_id"] == entry.entry_id
+    assert fg_payload["tent_contexts"][0]["autoflower_hours_on"] == 18.0
+    assert fg_payload["tent_contexts"][0]["carbon_filter_installed"] is True
+    assert fg_payload["tent_contexts"][0]["propagation_dome_used"] is False
+
+
+async def test_field_guide_payload_per_tent_targets_and_disabled_sidebar(
+    hass: HomeAssistant,
+) -> None:
+    """Per-tent target flags populate TentContext and disabled sidebar omits settings_view_path."""
+    from custom_components.kraut_control.const import CONF_REGISTER_SIDEBAR_DASHBOARD
+
+    hass.states.async_set("sensor.tent_b_t", "24.0")
+    hass.states.async_set("sensor.tent_b_rh", "68.0")
+    entry = make_growbox_entry(
+        name="Dome Tent",
+        temp_sensors=("sensor.tent_b_t",),
+        humidity_sensors=("sensor.tent_b_rh",),
+        carbon_filter_installed=False,
+        options={
+            CONF_AUTOFLOWER_HOURS_ON: 20.0,
+            CONF_PROPAGATION_DOME_USED: True,
+            CONF_REGISTER_SIDEBAR_DASHBOARD: False,
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    fg_payload = build_field_guide_payload(hass, growbox=entry.entry_id, language="en")
+    assert "settings_view_path" not in fg_payload
+    tent_ctx = fg_payload["tent_contexts"][0]
+    assert tent_ctx["autoflower_hours_on"] == 20.0
+    assert tent_ctx["carbon_filter_installed"] is False
+    assert tent_ctx["propagation_dome_used"] is True
+    assert "journal_view_path" not in tent_ctx
+    assert fg_payload["setup_advisor"][0]["entry_id"] == entry.entry_id
 
 
 def test_docs_urls_pinned_to_manifest_release_tag(tmp_path: Path) -> None:

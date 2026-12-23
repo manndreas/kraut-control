@@ -6,15 +6,12 @@ import { html, nothing, type TemplateResult } from "lit";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import { unsafeSVG } from "lit/directives/unsafe-svg.js";
 import { renderSafeInlineMarkdownHtml } from "../../../markdown.ts";
-import type {
-  FieldGuideLocale,
-  LiveTentReading,
-  TentContext,
-  TriageSymptom,
-} from "../../../types.ts";
+import { matchesSearchTokens } from "../../../shared/search.ts";
+import type { TentContext } from "../../../types.ts";
 import { renderDiagLiveTemplate } from "../live.ts";
-import { matchesSearchTokens } from "../search.ts";
+import { renderExternalLink, renderSearchBox } from "../primitives.ts";
 import { renderSymptomSvg, renderZoneSilhouetteSvg } from "../svgs.ts";
+import type { FieldGuideLocale, LiveTentReading, TriageSymptom } from "../types.ts";
 
 export { DIAGNOSTICS_TAB_STYLES as TAB_STYLES } from "./styles_diagnostics.ts";
 
@@ -77,10 +74,9 @@ export function renderDiagnosticsTab({
 
   const leftScrollLabel = scrollLabels?.left || "Scroll symptoms left";
   const rightScrollLabel = scrollLabels?.right || "Scroll symptoms right";
-  const searchPlaceholder =
-    t.diag_search_placeholder || "Search all symptoms (e.g. brown spots, curling, mites, pH)…";
-  const clearSearchLabel = t.diag_search_clear || "Clear symptom search";
-  const noSearchMatchesLabel = t.diag_search_no_matches || "No matching symptoms found.";
+  const searchPlaceholder = t.diag_search_placeholder;
+  const clearSearchLabel = t.diag_search_clear;
+  const noSearchMatchesLabel = t.diag_search_no_matches;
   const queryTrimmed = search.trim();
   const searchMatches: Array<{ zoneId: string; zoneLabel: string; symptom: TriageSymptom }> = [];
   if (queryTrimmed) {
@@ -109,38 +105,16 @@ export function renderDiagnosticsTab({
         callbacks.onSearchInput
           ? html`
             <div class="diag-search-block">
-              <div class="diag-search-wrap">
-                <ha-icon class="diag-search-icon" icon="mdi:magnify" aria-hidden="true"></ha-icon>
-                <input
-                  id="in-diag-search"
-                  class="kc-input diag-search-input ${search.length > 0 ? "has-clear" : ""}"
-                  type="search"
-                  data-diag-search
-                  aria-label=${searchPlaceholder}
-                  placeholder=${searchPlaceholder}
-                  .value=${search}
-                  @input=${(ev: Event) => {
-                    const input = ev.target as HTMLInputElement | null;
-                    if (input) callbacks.onSearchInput?.(input.value);
-                  }}
-                />
-                ${
-                  search.length > 0
-                    ? html`
-                      <button
-                        type="button"
-                        class="diag-search-clear"
-                        data-diag-search-clear
-                        aria-label=${clearSearchLabel}
-                        title=${clearSearchLabel}
-                        @click=${() => callbacks.onClearSearch?.()}
-                      >
-                        <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-                      </button>
-                    `
-                    : nothing
-                }
-              </div>
+              ${renderSearchBox({
+                id: "in-diag-search",
+                value: search,
+                placeholder: searchPlaceholder,
+                clearLabel: clearSearchLabel,
+                inputDataAttr: "diag",
+                clearDataAttr: "diag",
+                onInput: (val) => callbacks.onSearchInput?.(val),
+                onClear: () => callbacks.onClearSearch?.(),
+              })}
               ${
                 queryTrimmed
                   ? searchMatches.length > 0
@@ -223,10 +197,10 @@ export function renderDiagnosticsTab({
               ${activeIdx + 1} / ${symptoms.length}
             </span>
           </div>
-          <div class="diag-sym-strip-wrap">
+          <div class="fg-scroll-strip fg-scroll-strip-mobile-only diag-sym-strip-wrap">
             <button
               type="button"
-              class="diag-sym-scroll diag-sym-scroll-left"
+              class="fg-scroll-strip-btn fg-scroll-strip-btn-left diag-sym-scroll diag-sym-scroll-left"
               tabindex="-1"
               aria-label=${leftScrollLabel}
               @click=${() => callbacks.onScrollSymptoms?.(-1)}
@@ -259,7 +233,7 @@ export function renderDiagnosticsTab({
             </div>
             <button
               type="button"
-              class="diag-sym-scroll diag-sym-scroll-right"
+              class="fg-scroll-strip-btn fg-scroll-strip-btn-right diag-sym-scroll diag-sym-scroll-right"
               tabindex="-1"
               aria-label=${rightScrollLabel}
               @click=${() => callbacks.onScrollSymptoms?.(1)}
@@ -342,29 +316,15 @@ export function renderDiagnosticsTab({
                       @click=${() => callbacks.onAskAiAboutSymptom?.(symptom)}
                     >
                       <ha-icon icon="mdi:creation" aria-hidden="true"></ha-icon>
-                      <span>${t.diag_ask_ai_btn || "Check with AI"}</span>
+                      <span>${t.diag_ask_ai_btn}</span>
                     </button>
                   `
                   : nothing
               }
-              <a
-                class="diag-chapter-link"
-                href=${docsUrl(symptom.chapter)}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <ha-icon
-                  class="diag-chapter-icon"
-                  icon="mdi:book-open-page-variant-outline"
-                  aria-hidden="true"
-                ></ha-icon>
-                <span>${t.read_chapter}</span>
-                <ha-icon
-                  class="diag-ext-icon"
-                  icon="mdi:open-in-new"
-                  aria-hidden="true"
-                ></ha-icon>
-              </a>
+              ${renderExternalLink(docsUrl(symptom.chapter), t.read_chapter, {
+                leadingIcon: "mdi:book-open-page-variant-outline",
+                className: "diag-chapter-link",
+              })}
             </div>
           </div>
         </div>

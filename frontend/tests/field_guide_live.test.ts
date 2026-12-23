@@ -9,7 +9,8 @@ import {
   renderDiagLiveTemplate,
   renderTargetsExtraLiveBar,
 } from "../src/cards/field_guide/live.ts";
-import type { HomeAssistant, LiveTentReading, TentContext } from "../src/types.ts";
+import type { LiveTentReading } from "../src/cards/field_guide/types.ts";
+import type { HomeAssistant, TentContext } from "../src/types.ts";
 import { loadFieldGuideLocale } from "./dom_helper.ts";
 
 const enLocale = loadFieldGuideLocale("en");

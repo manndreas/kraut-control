@@ -6,15 +6,10 @@
 
 import type { ReactiveControllerHost } from "lit";
 
-import type {
-  CalculatorInputs,
-  CalculatorKey,
-  DliCalcMode,
-  FieldGuideConfig,
-  LiveTentReading,
-} from "../../types.ts";
+import type { FieldGuideConfig } from "../../types.ts";
 import type { CalcSliderKey } from "./constants.ts";
 import type { FieldGuideSessionSnapshot } from "./session_state.ts";
+import type { CalculatorInputs, CalculatorKey, DliCalcMode, LiveTentReading } from "./types.ts";
 
 export interface FieldGuideCalcOptions {
   getLive: () => LiveTentReading | null;

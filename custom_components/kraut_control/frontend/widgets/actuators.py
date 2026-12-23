@@ -151,7 +151,7 @@ def _format_actual_state(
     is_on: bool,
     level_pct: float | None,
     is_unavailable: bool,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
     capability: str | None = None,
 ) -> str:
     if is_unavailable:
@@ -194,7 +194,7 @@ def _format_target_state(
     cmd: ActuatorCommand | None,
     *,
     role: ActuatorRole,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
     capability: str = "variable",
 ) -> str:
     if cmd is None:
@@ -233,7 +233,7 @@ def _is_adapter_unavailable(hass: HomeAssistant, adapter: HardwareAdapter) -> bo
 def _format_composite_vent_target(
     target_supply_pct: float,
     target_extract_pct: float,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
 ) -> str:
     """Format composite supply/extract ventilation target (symmetric or negative-pressure)."""
     if round(target_supply_pct) != round(target_extract_pct):
@@ -335,7 +335,7 @@ def _build_composite_ventilation_info(
     is_unavailable: bool,
     actual_label: str,
     target_label: str,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
 ) -> _CompositeVentilationInfo:
     extract_eid = adapter.extract_entity_id
     display_name = labels.get("ventilation_composite_name", "Room ventilation (Supply/Extract)")
@@ -446,7 +446,7 @@ def _serialize_device_row(
     operating_mode: str,
     now_utc: datetime,
     lang: str,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
     entity_reg: er.EntityRegistry | None = None,
     entry_id: str | None = None,
     lung_subentry_id: str | None = None,
@@ -640,7 +640,7 @@ def _build_tent_sensor_rows(
     entry_options: Mapping[str, Any],
     now_utc: datetime,
     lang: str,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
 ) -> list[ActuatorOverviewSensor]:
     """Serialize configured tent climate probes with placement badges for Devices & Control."""
     temp_samples, rh_samples = read_tent_climate_probes(
@@ -691,8 +691,8 @@ def build_actuator_overview_response(
 ) -> ActuatorOverviewPayload:
     """Build live regulated-device overview & exclusion state for ``kraut_control/actuator_overview``."""
     resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
-    dash_labels: dict[str, str] = t_section(resolved_lang, "dashboard")
-    card_labels: dict[str, str] = t_section(resolved_lang, "actuators_card")
+    dash_labels = t_section(resolved_lang, "dashboard")
+    card_labels = t_section(resolved_lang, "backend_widgets.actuators")
     clean_scope = scope.strip().lower() if isinstance(scope, str) else "all"
     if clean_scope not in _VALID_SCOPES:
         clean_scope = "all"
@@ -703,7 +703,6 @@ def build_actuator_overview_response(
             "found": False,
             "language": resolved_lang,
             "empty_message": _not_found_empty_message(growbox, dash_labels),
-            "labels": card_labels,
             "devices": [],
         }
 
@@ -855,7 +854,6 @@ def build_actuator_overview_response(
         "manual_hold_count": manual_hold_count,
         "server_now_utc": now_utc.isoformat(),
         "devices": devices,
-        "labels": card_labels,
     }
     if sensors:
         payload["sensors"] = sensors

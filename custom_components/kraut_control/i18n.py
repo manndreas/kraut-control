@@ -3,15 +3,17 @@
 Home Assistant's native ``strings.json`` / ``translations/*.json`` handles config flows,
 entity names/states, services, triggers, conditions, repairs, and exceptions. This module
 centralizes all remaining runtime texts (Logbook, Lovelace dashboard strategy, Setup
-Advisor, and Field Guide metadata) in ``locale/<lang>.json`` so Python modules never carry
-hardcoded ``en_*``/``de_*`` fields or inline language conditionals.
+Advisor, and Field Guide metadata) in ``locale/<lang>.json`` and
+``locale/field_guide/<lang>.json`` so Python modules never carry hardcoded ``en_*``/``de_*``
+fields or inline language conditionals.
 """
 
 from __future__ import annotations
 
-import copy
 import json
+from collections.abc import Mapping
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Final
 
 DEFAULT_LOCALE: Final = "en"
@@ -19,17 +21,26 @@ _LOCALE_DIR: Final = Path(__file__).resolve().parent / "locale"
 _MISSING: Final = object()
 
 
-def _load_catalogs() -> dict[str, dict[str, Any]]:
-    catalogs: dict[str, dict[str, Any]] = {}
+def _freeze_value(value: Any) -> Any:
+    """Recursively freeze parsed JSON containers so catalog reads are zero-copy and immutable."""
+    if isinstance(value, dict):
+        return MappingProxyType({k: _freeze_value(v) for k, v in value.items()})
+    if isinstance(value, list):
+        return tuple(_freeze_value(item) for item in value)
+    return value
+
+
+def _load_catalogs() -> Mapping[str, Mapping[str, Any]]:
+    catalogs: dict[str, Mapping[str, Any]] = {}
     for path in sorted(_LOCALE_DIR.glob("*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(data, dict):
-            catalogs[path.stem.lower()] = data
-    return catalogs
+            catalogs[path.stem.lower()] = _freeze_value(data)
+    return MappingProxyType(catalogs)
 
 
-# Loaded once at import to avoid blocking file I/O on the HA event loop.
-_CATALOGS: Final[dict[str, dict[str, Any]]] = _load_catalogs()
+# Loaded and deep-frozen once at import to avoid event-loop I/O and per-call deep copies.
+_CATALOGS: Final[Mapping[str, Mapping[str, Any]]] = _load_catalogs()
 SUPPORTED_LOCALES: Final[tuple[str, ...]] = (
     DEFAULT_LOCALE,
     *(code for code in sorted(_CATALOGS) if code != DEFAULT_LOCALE),
@@ -54,7 +65,7 @@ def _resolve_raw(language: str | None, key: str) -> Any:
     for code in (lang, DEFAULT_LOCALE):
         node: Any = _CATALOGS.get(code)
         for part in key.split("."):
-            if not isinstance(node, dict) or part not in node:
+            if not isinstance(node, Mapping) or part not in node:
                 node = _MISSING
                 break
             node = node[part]
@@ -81,17 +92,17 @@ def t_or(language: str | None, key: str, default: str, /, **params: Any) -> str:
 def t_list(language: str | None, key: str) -> tuple[str, ...]:
     """Return a localized tuple of strings for dotted ``key``."""
     value = _resolve_raw(language, key)
-    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+    if not isinstance(value, tuple) or not all(isinstance(item, str) for item in value):
         raise KeyError(f"Missing i18n string list key: {key}")
-    return tuple(value)
+    return value
 
 
-def t_section(language: str | None, key: str) -> dict[str, Any]:
-    """Return a defensive copy of a localized mapping section for dotted ``key``."""
+def t_section(language: str | None, key: str) -> Mapping[str, Any]:
+    """Return an immutable read-only localized mapping section for dotted ``key`` in O(1)."""
     value = _resolve_raw(language, key)
-    if not isinstance(value, dict):
+    if not isinstance(value, Mapping):
         raise KeyError(f"Missing i18n section key: {key}")
-    return copy.deepcopy(value)
+    return value
 
 
 def format_number(value: float, language: str | None, *, decimals: int | None = None) -> str:
@@ -117,92 +128,3 @@ def format_band(
         f"{format_number(low, language, decimals=decimals)}–"
         f"{format_number(high, language, decimals=decimals)}"
     )
-
-
-def format_mold_alert_detail(
-    *,
-    lang: str,
-    rh_pct: float,
-    max_rh_pct: float,
-    condensation_risk: bool,
-    dew_point_spread_c: float,
-    min_dew_point_spread_c: float,
-) -> str:
-    """Format localized RH ceiling / dew-point spread detail shared by sensors and overview."""
-    parts: list[str] = []
-    if rh_pct > max_rh_pct:
-        parts.append(
-            t_or(
-                lang,
-                "status_card.alert_detail_rh_ceiling",
-                "{rh}% RH > max {max}%",
-            ).format(
-                rh=format_number(rh_pct, lang, decimals=1),
-                max=format_number(max_rh_pct, lang),
-            )
-        )
-    if condensation_risk:
-        parts.append(
-            t_or(
-                lang,
-                "status_card.alert_detail_dew_spread",
-                "Dew-point spread {spread} °C < {min} °C",
-            ).format(
-                spread=format_number(dew_point_spread_c, lang, decimals=1),
-                min=format_number(min_dew_point_spread_c, lang, decimals=1),
-            )
-        )
-    return " · ".join(parts)
-
-
-def format_action_hint(hint: Any, *, lang: str) -> dict[str, Any]:
-    """Format an engine ``ActionHint`` into a localized UI/attribute dict."""
-    code: str = str(hint.code)
-    title_key = f"action_hints.{code}_title"
-    detail_key = f"action_hints.{code}_detail"
-
-    # Specialize tank role title/detail when only one appliance tank is empty/full.
-    if code == "refill_or_empty_appliance" and hint.detail_target in ("humidifier", "dehumidifier"):
-        title_key = f"action_hints.refill_or_empty_{hint.detail_target}_title"
-        detail_key = f"action_hints.refill_or_empty_{hint.detail_target}_detail"
-    elif code in ("open_window_cool", "open_window_dry") and not hint.window_contact_known:
-        detail_key = f"action_hints.{code}_detail_if_closed"
-
-    title = t_or(lang, title_key, code.replace("_", " "))
-    detail = t_or(lang, detail_key, "")
-    if code == "water_manually" and hint.detail_target:
-        detail = t_or(lang, "action_hints.water_manually_detail_zones", detail).format(
-            zones=hint.detail_target
-        )
-
-    expected_benefit: str | None = None
-    if hint.expected_benefit_key and hint.expected_delta is not None:
-        decimals = 0 if hint.expected_benefit_key == "filter_wear_pct" else 1
-        delta_str = format_number(float(hint.expected_delta), lang, decimals=decimals)
-        expected_benefit = t_or(
-            lang,
-            f"action_hints.benefit_{hint.expected_benefit_key}",
-            "",
-        ).format(delta=delta_str)
-        if expected_benefit == "":
-            expected_benefit = None
-
-    full_detail = (
-        f"{detail} · {expected_benefit}"
-        if (detail and expected_benefit)
-        else (detail or expected_benefit or "")
-    )
-    payload: dict[str, Any] = {
-        "code": code,
-        "severity": str(hint.severity),
-        "target_zone": str(
-            hint.target_zone.value if hasattr(hint.target_zone, "value") else hint.target_zone
-        ),
-        "title": title,
-        "detail": full_detail,
-    }
-    if expected_benefit is not None:
-        payload["expected_benefit"] = expected_benefit
-    if hint.since_utc is not None:
-        payload["since"] = hint.since_utc.isoformat()
-    return payload

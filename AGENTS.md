@@ -103,7 +103,7 @@ When you change… update all of these together:
 
 | Change | Also update |
 | --- | --- |
-| Any UI string / error message | `strings.json` and `translations/{en,de}.json` (`en.json` must equal `strings.json`; `test_strings.py`); for runtime Logbook / Dashboard / Advisor / Guide strings, update `locale/{en,de}.json` and `locale/field_guide/{en,de}.json` (`test_i18n.py`) and run `make i18n-sync` (also regenerates `frontend/src/generated/card_i18n.ts`) + `npm run build` |
+| Any UI string / error message | `strings.json` and `translations/{en,de}.json` (`en.json` must equal `strings.json`; `test_strings.py`); for runtime Logbook / Dashboard / Advisor / Guide strings, update `locale/{en,de}.json` and `locale/field_guide/{en,de}.json` (`test_i18n.py`) and run `make i18n-sync` (also regenerates `frontend/src/generated/i18n/*.ts`) + `npm run build` |
 | New or changed entity | Capability gating, `strings.json` + translations, `icons.json`, `docs/CONTROLS.md`, dashboard (`frontend/dashboard/`) if user-visible |
 | New or changed service action | `services.yaml`, `services/`, strings + translations, `icons.json`, `docs/CONTROLS.md` |
 | Trigger or condition | `trigger.py` / `condition.py`, `triggers.yaml` / `conditions.yaml`, strings + translations, `docs/AUTOMATION_EXAMPLES.md`, blueprint if safety-relevant |
@@ -141,7 +141,7 @@ Fence*), not narration:
   coverage gate) after editing `frontend/src/`; CI fails if the built bundle
   under `custom_components/kraut_control/frontend/bundle/`, generated
   `frontend/src/generated/ws_types.ts`, or generated
-  `frontend/src/generated/card_i18n.ts` drifts. Run `npm run test:browser` for
+  `frontend/src/generated/i18n/*.ts` drifts. Run `npm run test:browser` for
   real-Chromium Vitest Browser Mode checks (also enforced in CI).
 - **Tool versions:** Python dev tools are lockfile-pinned in `uv.lock`
   (`pyproject.toml` `[dependency-groups]`), and JS tools (`biome`, `vitest`,

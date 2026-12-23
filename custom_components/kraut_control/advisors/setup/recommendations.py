@@ -717,4 +717,5 @@ def evaluate_setup_advisor(
         setup_stage=setup_stage,
         active_phase=active_phase.value,
         status_entity_id=status_entity_id,
+        entry_id=entry.entry_id,
     )

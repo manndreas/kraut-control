@@ -112,8 +112,7 @@ def build_light_cycle_response(
 ) -> LightCyclePayload:
     """Build structured 24-hour light-cycle payload for ``kraut_control/light_cycle``."""
     resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
-    dash_labels: dict[str, str] = t_section(resolved_lang, "dashboard")
-    lc_labels: dict[str, str] = t_section(resolved_lang, "light_cycle")
+    dash_labels = t_section(resolved_lang, "dashboard")
 
     entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
     if entry is None:
@@ -121,7 +120,6 @@ def build_light_cycle_response(
             "found": False,
             "language": resolved_lang,
             "empty_message": _not_found_empty_message(growbox, dash_labels),
-            "labels": lc_labels,
         }
 
     coord = entry.runtime_data.coordinator
@@ -275,5 +273,4 @@ def build_light_cycle_response(
         "lights_on_shift": _serialize_lights_on_shift(active_shift),
         "server_now_utc": now_utc.isoformat(),
         "server_local_minutes": round(time_to_minutes(local_dt.time()), 2),
-        "labels": lc_labels,
     }

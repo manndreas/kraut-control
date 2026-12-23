@@ -7,6 +7,7 @@
  * zero `innerHTML` or `unsafeHTML` usage.
  */
 
+import { isSafeHttpUrl } from "../../markdown.ts";
 import type { PhaseTipTarget } from "../../types.ts";
 
 export type InlineMdToken =
@@ -151,7 +152,7 @@ export function getTargetMetricIcon(key: PhaseTipTarget["key"]): string {
 
 /** Allow only safe `http://` or `https://` external URLs for handbook links. */
 export function isSafeExternalUrl(url: string | null | undefined): boolean {
-  return typeof url === "string" && /^https?:\/\//i.test(url.trim());
+  return isSafeHttpUrl(url);
 }
 
 /**

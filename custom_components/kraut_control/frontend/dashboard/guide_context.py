@@ -40,12 +40,14 @@ from ...engine.models import EffectivePhaseTargets, GeneticsType, SubstrateType
 from ...i18n import available_locales, normalize_language
 from ...identifiers import entry_display_name
 from ...models import KrautControlConfigEntry
+from ..const import SETTINGS_VIEW_PATH
 from ..field_guide import (
     build_field_guide_card_config,
     compute_tent_guide_deviations,
 )
 from .common import (
     _build_entry_paths,
+    _has_sidebar_dashboard,
     _language_for_hass,
     _loaded_entries,
     _lookup_entity_id,
@@ -327,6 +329,14 @@ def _build_tent_guide_context(
         "name": entry_display_name(entry),
         "phase": coord.stored_state.active_phase.value,
         "genetics": _entry_genetics(entry).value,
+        "autoflower_hours_on": round(
+            safe_float(entry.options.get(CONF_AUTOFLOWER_HOURS_ON), DEFAULT_AUTOFLOWER_HOURS_ON),
+            1,
+        ),
+        "carbon_filter_installed": bool(
+            entry.data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)
+        ),
+        "propagation_dome_used": bool(entry.options.get(CONF_PROPAGATION_DOME_USED, False)),
         "substrates": [s.value for s in _entry_substrates(entry)],
         "day_leaf_offset_c": round(
             safe_float(
@@ -381,6 +391,7 @@ def _build_field_guide_kwargs(
         if devs:
             any_deviations = True
         item: dict[str, Any] = {
+            "entry_id": e.entry_id,
             "name": entry_display_name(e),
             "phase": e.runtime_data.coordinator.stored_state.active_phase.value,
             "substrates": [s.value for s in _entry_substrates(e)],
@@ -463,6 +474,11 @@ def _build_field_guide_kwargs(
             advisor_reports,
             locales=available_locales(),
         ),
+        "settings_view_path": _resolve_dashboard_nav_path(
+            SETTINGS_VIEW_PATH,
+            standalone=standalone,
+            sidebar_enabled=sidebar_enabled,
+        ),
     }
 
 
@@ -490,5 +506,7 @@ def build_field_guide_payload(
                 entity_reg,
                 ordered,
                 language=resolved_lang,
+                standalone=True,
+                sidebar_enabled=_has_sidebar_dashboard(loaded_entries),
             )
         )

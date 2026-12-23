@@ -91,31 +91,14 @@ export const CAMERA_CARD_STYLES = css`
     opacity: 0.55;
   }
 
-  /* Multi-camera tabs (only rendered when >= 2 cameras are configured) */
+  /* Multi-camera tabs (layered on KC_SEGMENTED_STYLES; only rendered when >= 2 cameras) */
   .cam-tabs {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-    min-width: 0;
+    align-self: flex-start;
+    max-width: 100%;
   }
 
   .cam-tab {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    min-height: 32px;
     max-width: 100%;
-    padding: 4px 10px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid var(--kc-border-strong);
-    background: var(--kc-surface-subtle);
-    color: var(--primary-text-color);
-    font: inherit;
-    font-size: var(--kc-font-xs);
-    font-weight: 500;
-    cursor: pointer;
-    transition: background-color 0.15s ease, border-color 0.15s ease;
   }
 
   .cam-tab ha-icon {
@@ -132,12 +115,6 @@ export const CAMERA_CARD_STYLES = css`
 
   .cam-tab-count {
     opacity: 0.72;
-  }
-
-  .cam-tab.is-active {
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 16%, transparent);
-    border-color: var(--primary-color, #03a9f4);
-    font-weight: 600;
   }
 
   .cam-tab.is-unavail {
@@ -389,43 +366,23 @@ export const CAMERA_CARD_STYLES = css`
     }
   }
 
-  /* Feedback toast */
+  /* Feedback toast (extends KC_ALERT_STYLES .kc-alert) */
   .cam-toast {
-    display: flex;
+    margin-top: 0;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
     flex-wrap: wrap;
-    padding: 7px 10px;
-    border-radius: var(--kc-radius-s);
     font-size: var(--kc-font-xs);
     line-height: var(--kc-lh-tight);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
-    color: var(--primary-text-color);
   }
 
   .cam-toast.is-ok {
-    background: color-mix(in srgb, var(--success-color, #43a047) 12%, transparent);
     border-color: color-mix(in srgb, var(--success-color, #43a047) 36%, transparent);
+    border-left: 3px solid var(--success-color, #43a047);
+    background: color-mix(in srgb, var(--success-color, #43a047) 12%, transparent);
   }
 
-  .cam-toast.is-error {
-    background: color-mix(in srgb, var(--error-color, #e53935) 12%, transparent);
-    border-color: color-mix(in srgb, var(--error-color, #e53935) 38%, transparent);
-  }
-
-  .cam-toast-main {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-    flex: 1 1 auto;
-  }
-
-  .cam-toast-main ha-icon {
-    --mdc-icon-size: 16px;
-    flex-shrink: 0;
+  .cam-toast.is-ok .kc-alert-body ha-icon {
+    color: var(--success-color, #43a047);
   }
 
   .cam-toast-actions {
@@ -533,105 +490,9 @@ export const CAMERA_CARD_STYLES = css`
     --mdc-icon-size: 12px;
   }
 
-  /* Lightbox modal */
-  .cam-lightbox-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 1000;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 16px;
-    background: rgba(8, 11, 16, 0.78);
-    backdrop-filter: blur(2px);
-  }
-
-  .cam-lightbox {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    width: min(760px, 100%);
-    max-height: 92vh;
-    padding: 12px 14px;
-    border-radius: var(--kc-radius-l);
-    background: var(--kc-surface-card);
-    color: var(--primary-text-color);
-    border: 1px solid var(--kc-border-strong);
-    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.42);
-    overflow: hidden;
-  }
-
-  .cam-lb-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-
-  .cam-lb-titles {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-    flex: 1 1 180px;
-  }
-
-  .cam-lb-title {
-    font-size: var(--kc-font-m);
-    font-weight: 600;
-    color: var(--primary-text-color);
-  }
-
-  .cam-lb-sub {
-    font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
-  }
-
-  .cam-lb-actions {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
-
+  /* Lightbox extras (extends KC_MEDIA_LIGHTBOX_STYLES) */
   .cam-lb-star.is-starred ha-icon {
     color: #f59e0b;
-  }
-
-  .cam-lb-stage {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 200px;
-    max-height: 62vh;
-    border-radius: var(--kc-radius-m);
-    background: #0d1218;
-    overflow: hidden;
-  }
-
-  .cam-lb-stage img {
-    display: block;
-    max-width: 100%;
-    max-height: 62vh;
-    object-fit: contain;
-  }
-
-  .cam-lb-note {
-    margin: 0;
-    padding: 6px 10px;
-    border-radius: var(--kc-radius-s);
-    background: var(--kc-surface-subtle);
-    font-size: var(--kc-font-xs);
-    color: var(--primary-text-color);
-  }
-
-  .cam-lb-nav {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
   }
 
   /* Skeleton state */

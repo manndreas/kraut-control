@@ -428,7 +428,7 @@ async def async_import_settings_action(
         raise SettingValidationError("growbox_not_found", "Growbox not found.")
 
     resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
-    hub: dict[str, Any] = t_section(resolved_lang, "settings_hub")
+    hub = t_section(resolved_lang, "settings_hub")
     currency = str(getattr(hass.config, "currency", None) or "EUR")
 
     validated_updates, changes, skipped_keys, invalid_keys = _plan_import_changes(

@@ -4,16 +4,16 @@
 
 import { html, nothing, type TemplateResult } from "lit";
 
+import { isSafeHttpUrl } from "../../../markdown.ts";
+import { matchesSearchTokens } from "../../../shared/search.ts";
 import type {
-  FieldGuideLocale,
-  SettingsFinderItem,
-  SettingsFinderSource,
   SetupAdvisorReport,
   SetupCapabilityItem,
   SetupRecommendationItem,
 } from "../../../types.ts";
 import { fmtNum } from "../physics.ts";
-import { matchesSearchTokens } from "../search.ts";
+import { renderExternalLink, renderSearchBox } from "../primitives.ts";
+import type { FieldGuideLocale, SettingsFinderItem, SettingsFinderSource } from "../types.ts";
 
 export { SETUP_TAB_STYLES as TAB_STYLES } from "./styles_setup.ts";
 
@@ -22,6 +22,7 @@ export interface SetupTabCallbacks {
   onToggleSettingsFinder?: (open: boolean) => void;
   onSettingsQueryInput?: (value: string) => void;
   onClearSettingsQuery?: () => void;
+  onSelectSettingsSource?: (source: SettingsFinderSource | null) => void;
   onOpenSettingsHub?: () => void;
 }
 
@@ -29,10 +30,12 @@ export interface SetupTabArgs {
   loc: FieldGuideLocale;
   lang: string;
   reports: readonly SetupAdvisorReport[];
+  activeEntryId?: string | null;
   activeTentName?: string | null;
   highlightedRecId?: string | null;
   settingsFinderOpen?: boolean;
   settingsFinderQuery?: string;
+  settingsFinderSource?: SettingsFinderSource | null;
   recipesUrl: string;
   docsUrl: (file: string) => string;
   callbacks: SetupTabCallbacks;
@@ -69,27 +72,46 @@ function setupStageBadgeClass(stage: string | undefined): string {
 }
 
 /**
- * Scope multi-tent setup reports to the selected header tent when matched,
- * falling back cleanly to all reports for single-tent or standalone configs.
+ * Scope multi-tent setup reports to the selected header tent when matched
+ * (matching `entry_id` first, falling back to case-insensitive growbox name
+ * only when `entry_id` is absent).
  */
 function resolveVisibleSetupReports(
   reports: readonly SetupAdvisorReport[],
+  activeEntryId: string | null | undefined,
   activeTentName: string | null | undefined,
 ): readonly SetupAdvisorReport[] {
-  if (!activeTentName || reports.length <= 1) {
+  if (reports.length <= 1) {
     return reports;
   }
-  const needle = activeTentName.trim().toLowerCase();
+  const cleanEntryId = activeEntryId?.trim();
+  if (cleanEntryId) {
+    const byId = reports.find((rep) => rep.entry_id === cleanEntryId);
+    if (byId) {
+      return [byId];
+    }
+  }
+  const needle = activeTentName?.trim().toLowerCase();
   if (!needle) {
     return reports;
   }
   const match = reports.find(
     (rep) =>
+      !rep.entry_id &&
       String(rep.growbox || "")
         .trim()
         .toLowerCase() === needle,
   );
-  return match ? [match] : reports;
+  if (match) {
+    return [match];
+  }
+  const fallbackByName = reports.find(
+    (rep) =>
+      String(rep.growbox || "")
+        .trim()
+        .toLowerCase() === needle,
+  );
+  return fallbackByName ? [fallbackByName] : reports;
 }
 
 function renderImportanceIcon(importance: string | undefined): TemplateResult {
@@ -108,33 +130,19 @@ function renderImportanceIcon(importance: string | undefined): TemplateResult {
   return html`<ha-icon class="imp-icon" icon="mdi:circle-outline" data-imp-icon="optional" aria-hidden="true"></ha-icon>`;
 }
 
-/**
- * Wrap-safe external link binding the final word and `mdi:open-in-new` icon
- * together so 2-line wraps on narrow screens never orphan the trailing icon.
- */
-function renderExternalLink(href: string, icon: string, label: string): TemplateResult {
-  const trimmed = label.trim();
-  const splitIdx = trimmed.lastIndexOf(" ");
-  const head = splitIdx > 0 ? `${trimmed.slice(0, splitIdx)} ` : "";
-  const tail = splitIdx > 0 ? trimmed.slice(splitIdx + 1) : trimmed;
-  return html`
-    <a class="setup-ext-link" href=${href} target="_blank" rel="noopener noreferrer">
-      <ha-icon class="setup-link-icon" icon=${icon} aria-hidden="true"></ha-icon>
-      ${head}<span class="setup-link-tail">${tail}<ha-icon class="setup-ext-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon></span>
-    </a>
-  `;
-}
-
 function settingsSourceMeta(source: SettingsFinderSource): {
   cls: string;
   icon: string;
   fallbackLabel: string;
 } {
+  if (source === "settings_hub") {
+    return { cls: "src-hub", icon: "mdi:cog-outline", fallbackLabel: "Settings Hub" };
+  }
   if (source === "live_control") {
     return { cls: "src-live", icon: "mdi:tune-variant", fallbackLabel: "Live control" };
   }
   if (source === "options") {
-    return { cls: "src-options", icon: "mdi:cog-outline", fallbackLabel: "Options" };
+    return { cls: "src-options", icon: "mdi:tune", fallbackLabel: "Options" };
   }
   if (source === "reconfigure") {
     return {
@@ -152,12 +160,14 @@ function settingsSourceMeta(source: SettingsFinderSource): {
 function filterSettingsFinderItems(
   items: readonly SettingsFinderItem[],
   query: string,
+  sourceFilter: SettingsFinderSource | null,
   sourceLabels: Partial<Record<SettingsFinderSource, string>> | undefined,
 ): SettingsFinderItem[] {
+  const bySource = sourceFilter ? items.filter((item) => item.source === sourceFilter) : [...items];
   if (!query.trim()) {
-    return [...items];
+    return bySource;
   }
-  return items.filter((item) => {
+  return bySource.filter((item) => {
     const srcLabel = sourceLabels?.[item.source] || settingsSourceMeta(item.source).fallbackLabel;
     const haystack = [
       item.topic,
@@ -175,10 +185,12 @@ export function renderSetupTab({
   loc,
   lang,
   reports,
+  activeEntryId,
   activeTentName,
   highlightedRecId,
   settingsFinderOpen = false,
   settingsFinderQuery = "",
+  settingsFinderSource = null,
   recipesUrl,
   docsUrl,
   callbacks,
@@ -186,19 +198,19 @@ export function renderSetupTab({
   const t = loc.ui;
   const sep = loc.decimal_sep || ".";
   const allReports = Array.isArray(reports) ? reports : [];
-  const list = resolveVisibleSetupReports(allReports, activeTentName);
+  const list = resolveVisibleSetupReports(allReports, activeEntryId, activeTentName);
   const ch00File =
     (Array.isArray(loc.chapters) && loc.chapters[0]?.file) || "00-planning-and-setup-basics.md";
 
-  const tierLabels = t.setup_tiers || {};
+  const tierLabels = t.setup_tiers;
   const tierLegendItems = [
-    { code: "T0", tier: "none", label: tierLabels.none || "Not configured" },
-    { code: "T1", tier: "passive", label: tierLabels.passive || "Monitor only" },
-    { code: "T2", tier: "on_off", label: tierLabels.on_off || "On / Off" },
-    { code: "T3", tier: "stepped", label: tierLabels.stepped || "Stepped" },
-    { code: "T4", tier: "variable", label: tierLabels.variable || "Variable / Loop" },
+    { code: "T0", tier: "none", label: tierLabels.none },
+    { code: "T1", tier: "passive", label: tierLabels.passive },
+    { code: "T2", tier: "on_off", label: tierLabels.on_off },
+    { code: "T3", tier: "stepped", label: tierLabels.stepped },
+    { code: "T4", tier: "variable", label: tierLabels.variable },
   ];
-  const seeRecLabel = t.setup_row_see_rec || "See recommendation";
+  const seeRecLabel = t.setup_row_see_rec;
 
   return html`
     <div class="section-block setup-workspace">
@@ -207,7 +219,7 @@ export function renderSetupTab({
           ? html`
             <div class="kc-empty-state">
               <ha-icon icon="mdi:wrench-outline" aria-hidden="true"></ha-icon>
-              <span>${t.setup_empty || "No setup analysis available yet."}</span>
+              <span>${t.setup_empty}</span>
             </div>
           `
           : list.map((rep, repIdx) => {
@@ -246,7 +258,7 @@ export function renderSetupTab({
               let statusBadge: TemplateResult;
               if (recs.length > 0) {
                 const recsText =
-                  recs.length === 1 && t.setup_status_rec_one
+                  recs.length === 1
                     ? t.setup_status_rec_one
                     : t.setup_status_recs.replace("{count}", String(recs.length));
                 statusBadge = html`
@@ -273,7 +285,7 @@ export function renderSetupTab({
                 statusBadge = html`
                   <span class="setup-pill badge-ok">
                     <ha-icon icon="mdi:check-circle-outline" aria-hidden="true"></ha-icon>
-                    <span>${t.setup_status_ok || "Optimal"}</span>
+                    <span>${t.setup_status_ok}</span>
                   </span>
                 `;
               }
@@ -354,7 +366,7 @@ export function renderSetupTab({
                           <div class="setup-warmup-head">
                             <div class="setup-callout-head">
                               <ha-icon icon="mdi:progress-clock" aria-hidden="true"></ha-icon>
-                              <span>${t.setup_warmup_title || t.setup_status_warmup}</span>
+                              <span>${t.setup_warmup_title}</span>
                             </div>
                             <span class="setup-warmup-stat">
                               ${obsStr} / ${warmStr} h (${warmPct}%)
@@ -392,7 +404,7 @@ export function renderSetupTab({
                     <table class="setup-table">
                       <thead>
                         <tr>
-                          <th>${t.setup_col_importance || "Importance"}</th>
+                          <th>${t.setup_col_importance}</th>
                           <th>${t.setup_col_subsystem}</th>
                           <th>${t.setup_col_tier}</th>
                           <th>${t.setup_col_details}</th>
@@ -508,8 +520,8 @@ export function renderSetupTab({
             })
       }
 
-      <div class="tier-legend" aria-label=${t.setup_legend_title || "Control tiers"}>
-        <span class="tier-legend-title">${t.setup_legend_title || "Control tiers:"}</span>
+      <div class="tier-legend" aria-label=${t.setup_legend_title}>
+        <span class="tier-legend-title">${t.setup_legend_title}</span>
         ${tierLegendItems.map(
           (item) => html`
             <span class="tier-legend-item">
@@ -528,7 +540,7 @@ export function renderSetupTab({
         t.setup_devices_hint_body
           ? html`
             <div class="tier-legend setup-devices-hint">
-              <span class="tier-legend-title">${t.setup_devices_hint_title || ""}</span>
+              <span class="tier-legend-title">${t.setup_devices_hint_title}</span>
               <span>${t.setup_devices_hint_body}</span>
             </div>
           `
@@ -543,14 +555,17 @@ export function renderSetupTab({
         const sourceLabels = t.setup_where_sources;
         const query = settingsFinderQuery || "";
         const hasQuery = query.length > 0;
-        const filtered = filterSettingsFinderItems(settingsMap, query, sourceLabels);
-        const title = t.setup_where_title || "Where is each setting?";
-        const intro = t.setup_where_intro || "";
-        const placeholder = t.setup_where_search_placeholder || "Search settings…";
-        const clearLabel = t.setup_where_search_clear || "Clear search";
-        const emptyMsg = t.setup_where_empty || "No matching settings found.";
-        const openHubLabel = t.setup_where_open_hub || "Open Settings Hub";
-        const resetLabel = t.setup_where_reset || "Reset search";
+        const activeSource = settingsFinderSource || null;
+        const hasFilter = hasQuery || activeSource !== null;
+        const presentSources = Array.from(new Set(settingsMap.map((item) => item.source)));
+        const filtered = filterSettingsFinderItems(settingsMap, query, activeSource, sourceLabels);
+        const title = t.setup_where_title;
+        const intro = t.setup_where_intro;
+        const placeholder = t.setup_where_search_placeholder;
+        const clearLabel = t.setup_where_search_clear;
+        const emptyMsg = t.setup_where_empty;
+        const openHubLabel = t.setup_where_open_hub;
+        const resetLabel = t.setup_where_reset;
 
         return html`
           <details class="setup-where-box" ?open=${settingsFinderOpen}>
@@ -602,44 +617,52 @@ export function renderSetupTab({
                   `
                   : nothing
               }
-              <div class="setup-where-search-row">
-                <div class="setup-where-search-wrap">
-                  <ha-icon
-                    class="setup-where-search-icon"
-                    icon="mdi:magnify"
-                    aria-hidden="true"
-                  ></ha-icon>
-                  <input
-                    id="in-where-search"
-                    type="search"
-                    class="kc-input setup-where-input ${hasQuery ? "has-clear" : ""}"
-                    placeholder=${placeholder}
-                    aria-label=${placeholder}
-                    .value=${query}
-                    @input=${(ev: Event) =>
-                      callbacks.onSettingsQueryInput?.((ev.target as HTMLInputElement).value)}
-                  />
-                  ${
-                    hasQuery
-                      ? html`
-                        <button
-                          type="button"
-                          class="setup-where-clear"
-                          data-where-clear
-                          aria-label=${clearLabel}
-                          title=${clearLabel}
-                          @click=${() => callbacks.onClearSettingsQuery?.()}
-                        >
-                          <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-                        </button>
-                      `
-                      : nothing
-                  }
-                </div>
-                <span class="setup-where-count" data-where-count>
-                  ${filtered.length} / ${settingsMap.length}
-                </span>
-              </div>
+              ${renderSearchBox({
+                id: "in-where-search",
+                value: query,
+                placeholder,
+                clearLabel,
+                rowClass: "setup-where-search-row",
+                clearDataAttr: "where",
+                countDataAttr: "where",
+                countText: `${filtered.length} / ${settingsMap.length}`,
+                onInput: (val) => callbacks.onSettingsQueryInput?.(val),
+                onClear: () => callbacks.onClearSettingsQuery?.(),
+              })}
+              ${
+                callbacks.onSelectSettingsSource && presentSources.length > 1
+                  ? html`
+                    <div class="setup-where-filters" role="group" aria-label=${title}>
+                      <button
+                        type="button"
+                        class="setup-where-filter-chip ${activeSource === null ? "is-active" : ""}"
+                        aria-pressed=${activeSource === null ? "true" : "false"}
+                        data-where-source-filter="all"
+                        @click=${() => callbacks.onSelectSettingsSource?.(null)}
+                      >
+                        ${t.glossary_cat_all}
+                      </button>
+                      ${presentSources.map((src) => {
+                        const meta = settingsSourceMeta(src);
+                        const label = sourceLabels?.[src] || meta.fallbackLabel;
+                        const active = activeSource === src;
+                        return html`
+                          <button
+                            type="button"
+                            class="setup-where-filter-chip ${meta.cls} ${active ? "is-active" : ""}"
+                            aria-pressed=${active ? "true" : "false"}
+                            data-where-source-filter=${src}
+                            @click=${() => callbacks.onSelectSettingsSource?.(active ? null : src)}
+                          >
+                            <ha-icon icon=${meta.icon} aria-hidden="true"></ha-icon>
+                            <span>${label}</span>
+                          </button>
+                        `;
+                      })}
+                    </div>
+                  `
+                  : nothing
+              }
 
               ${
                 filtered.length > 0
@@ -680,13 +703,16 @@ export function renderSetupTab({
                         <span>${emptyMsg}</span>
                       </div>
                       ${
-                        hasQuery
+                        hasFilter
                           ? html`
                             <button
                               type="button"
                               class="kc-btn-secondary setup-where-reset-btn"
                               data-where-reset
-                              @click=${() => callbacks.onClearSettingsQuery?.()}
+                              @click=${() => {
+                                callbacks.onSelectSettingsSource?.(null);
+                                callbacks.onClearSettingsQuery?.();
+                              }}
                             >
                               <ha-icon icon="mdi:filter-remove-outline" aria-hidden="true"></ha-icon>
                               <span>${resetLabel}</span>
@@ -704,11 +730,19 @@ export function renderSetupTab({
 
       <div class="result-footer setup-footer">
         ${
-          /^https?:\/\//i.test(recipesUrl)
-            ? renderExternalLink(recipesUrl, "mdi:tools", t.setup_recipes_link)
+          isSafeHttpUrl(recipesUrl)
+            ? renderExternalLink(recipesUrl, t.setup_recipes_link, {
+                leadingIcon: "mdi:tools",
+                className: "setup-ext-link",
+                tailClass: "setup-link-tail",
+              })
             : nothing
         }
-        ${renderExternalLink(docsUrl(ch00File), "mdi:book-open-outline", t.setup_ch00_link)}
+        ${renderExternalLink(docsUrl(ch00File), t.setup_ch00_link, {
+          leadingIcon: "mdi:book-open-outline",
+          className: "setup-ext-link",
+          tailClass: "setup-link-tail",
+        })}
       </div>
     </div>
   `;

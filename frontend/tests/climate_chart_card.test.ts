@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 
+import { buildClimatePlotModel } from "../src/cards/climate_chart/plot_model.ts";
 import type { ClimateChartPoint, ClimateTargetsPayload, HomeAssistant } from "../src/types.ts";
 import { settle, setupDom } from "./dom_helper.ts";
 
@@ -253,30 +254,6 @@ test("Lit Climate Chart card renders tabs with live values, day/night temp bands
       [new Date(nowMs - 18 * h).toISOString(), new Date(nowMs - 6 * h).toISOString()],
     ],
     server_now_utc: new Date(nowMs).toISOString(),
-    labels: {
-      heading: "Klimaverlauf",
-      tab_vpd: "Blatt-VPD",
-      tab_temp: "Temp",
-      tab_rh: "rF",
-      range_6h: "6h",
-      range_24h: "24h",
-      range_7d: "7d",
-      legend_target_band: "Aktuelles Zielband",
-      legend_day_night_band: "Aktuelles Zielband (Tag / Nacht)",
-      legend_dark_period: "Dunkelphase",
-      legend_hard_max_rh: "Schimmel-Grenze",
-      legend_akf_max_rh: "Schimmel- / AKF-Grenze",
-      legend_min_max: "Min–Max-Spanne",
-      tooltip_day: "Tag",
-      tooltip_night: "Nacht",
-      tooltip_target: "Ziel",
-      tooltip_min_max: "Spanne",
-      target_prefix: "Ziel",
-      day_short: "Tag",
-      night_short: "Nacht",
-      no_history: "Noch keine Verlaufsdaten.",
-      recorder_unavailable: "Recorder nicht verfügbar.",
-    },
   };
 
   const wsCalls: Array<Record<string, unknown>> = [];
@@ -448,10 +425,6 @@ test("Lit Climate Chart card degrades cleanly when recorder is unavailable, empt
       lights_on_minutes: 360,
       hours_on: 0,
     },
-    labels: {
-      recorder_unavailable: "Recorder disabled",
-      no_history: "No samples yet",
-    },
   };
 
   let mode: "no_recorder" | "empty" = "no_recorder";
@@ -482,13 +455,13 @@ test("Lit Climate Chart card degrades cleanly when recorder is unavailable, empt
   const tempTab = root.querySelector('button.cc-tab[data-metric="temp"]');
   assert.equal(tempTab?.getAttribute("aria-selected"), "true");
   assert.ok(root.querySelector('[data-state="recorder-unavailable"]'));
-  assert.ok(root.textContent!.includes("Recorder disabled"));
+  assert.ok(root.textContent!.includes("Recorder"));
 
   mode = "empty";
   (root.querySelector('button.cc-tab[data-metric="rh"]') as HTMLButtonElement).click();
   await settle(el);
   assert.ok(root.querySelector('[data-state="empty"]'));
-  assert.ok(root.textContent!.includes("No samples yet"));
+  assert.ok(root.textContent!.includes("No history data"));
 
   el.remove();
 });
@@ -1043,6 +1016,7 @@ test("Lit Climate Chart card supports WS push subscriptions, Retry recovery, mor
     let shouldFailSubscribe = true;
     let shouldFailSeries = false;
     let fallbackMetaCalls = 0;
+    let seriesCalls = 0;
 
     const basePayload: ClimateTargetsPayload = {
       found: true,
@@ -1120,6 +1094,7 @@ test("Lit Climate Chart card supports WS push subscriptions, Retry recovery, mor
         if (shouldFailSeries) {
           throw new Error("Database busy");
         }
+        seriesCalls += 1;
         const eid = (msg.entity_ids as string[])[0];
         return {
           [eid]: [
@@ -1203,10 +1178,12 @@ test("Lit Climate Chart card supports WS push subscriptions, Retry recovery, mor
     assert.equal(root.querySelector(".cc-series-error"), null);
     assert.ok(root.querySelector("svg.cc-plot-svg"));
 
-    // 5-minute periodic refresh triggers WS refresh on subscribed stream
+    // 5-minute periodic refresh only re-queries Recorder series when push is active (no redundant climate_targets call)
     const callsBeforeTimer = fallbackMetaCalls;
+    const seriesBeforeTimer = seriesCalls;
     await vi.advanceTimersByTimeAsync(300_000);
-    assert.equal(fallbackMetaCalls, callsBeforeTimer + 1);
+    assert.equal(fallbackMetaCalls, callsBeforeTimer);
+    assert.equal(seriesCalls, seriesBeforeTimer + 1);
 
     el.remove();
   } finally {
@@ -1398,6 +1375,197 @@ test("Lit Climate Chart card renders control-probe spread band, Sensors toggle o
     const rhStratChip = root.querySelector('.cc-strat-chip.is-warn[data-stratified="true"]');
     assert.ok(rhStratChip);
     assert.ok(rhStratChip.textContent?.includes("8%"));
+  } finally {
+    el.remove();
+  }
+});
+
+test("buildClimatePlotModel computes paths, ticks, spread band, and hover cleanly", () => {
+  const nowMs = Date.parse("2026-06-15T12:00:00Z");
+  const h = 3_600_000;
+  const meta: ClimateTargetsPayload = {
+    found: true,
+    language: "en",
+    entry_id: "e_pm",
+    growbox: "Plot Tent",
+    phase: "early_flower",
+    phase_label: "Early Flower",
+    entities: { temp: "sensor.canopy_t", rh: "sensor.canopy_rh" },
+    live: { vpd_kpa: null, temp_c: 24.5, rh_pct: 55.0 },
+    targets: {
+      vpd_kpa: [1.0, 1.3],
+      day_temp_c: [23.0, 26.0],
+      night_temp_c: [19.0, 21.0],
+      rh_pct: [45.0, 55.0],
+      hard_max_rh_pct: 60.0,
+    },
+    photoperiod: { mode: "normal", is_lights_on: true, lights_on_minutes: 360, hours_on: 12 },
+    dark_intervals: [
+      [new Date(nowMs - 6 * h).toISOString(), new Date(nowMs - 3 * h).toISOString()],
+    ],
+    server_now_utc: new Date(nowMs).toISOString(),
+  };
+  const points: ClimateChartPoint[] = [
+    { t: nowMs - 5 * h, v: 20.0, min: 19.5, max: 20.5 },
+    { t: nowMs - 2 * h, v: 24.5, min: 23.8, max: 25.0 },
+    { t: nowMs - 60_000, v: 25.0, min: 24.5, max: 25.5 },
+  ];
+  const probes = [
+    {
+      entity_id: "sensor.canopy_t",
+      name: "Canopy",
+      metric: "temp" as const,
+      placement: "canopy" as const,
+      placement_label: "Canopy",
+      is_control: true,
+      value: 25.0,
+    },
+    {
+      entity_id: "sensor.lower_t",
+      name: "Lower",
+      metric: "temp" as const,
+      placement: "lower" as const,
+      placement_label: "Lower",
+      is_control: true,
+      value: 22.5,
+    },
+  ];
+  const model = buildClimatePlotModel({
+    meta,
+    points,
+    plotMetric: "temp",
+    plotRange: "7d",
+    startMs: nowMs - 6 * h,
+    endMs: nowMs,
+    lang: "en",
+    plotProbes: probes,
+    probeSeries: {
+      "sensor.canopy_t": points,
+      "sensor.lower_t": points.map((p) => ({ t: p.t, v: p.v - 2.0 })),
+    },
+    showSensors: true,
+    isStale: false,
+    hoverIdx: 0,
+  });
+
+  assert.ok(model.linePath.startsWith("M"));
+  assert.ok(model.areaPath.endsWith("Z"));
+  assert.equal(model.hasMinMax, true);
+  assert.ok(model.minMaxPath.endsWith("Z"));
+  assert.ok(model.controlSpreadPath.endsWith("Z"));
+  assert.equal(model.probeLinePaths.length, 2);
+  assert.equal(model.targetRects.length, 2);
+  assert.equal(model.showDayNightLegend, true);
+  assert.equal(model.xTicks.length, 5);
+  assert.ok(model.hover);
+  assert.equal(model.hover.isDark, true);
+  assert.deepEqual(model.hover.targetBand, [19.0, 21.0]);
+});
+
+test("Lit Climate Chart retains primary entity when it is also a probe and resets state on growbox switch", async () => {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const el = document.createElement("kraut-control-climate-chart-card") as InstanceType<
+    typeof KrautControlClimateChartCard
+  >;
+  document.body.appendChild(el);
+  try {
+    el.setConfig({ growbox: "Tent A", default_metric: "temp", default_range: "24h" });
+    el.hass = {
+      language: "en",
+      states: { "sensor.tent_a_temp": { state: "25.0" } },
+      callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+        if (msg.type === "kraut_control/climate_targets") {
+          const box = String(msg.growbox || "Tent A");
+          if (box === "Tent B") {
+            return {
+              found: true,
+              language: "en",
+              entry_id: "e_b",
+              growbox: "Tent B",
+              phase: "late_veg",
+              phase_label: "Late Veg",
+              entities: { temp: "sensor.tent_b_temp" },
+              live: { vpd_kpa: null, temp_c: 23.0, rh_pct: null },
+              targets: {
+                vpd_kpa: null,
+                day_temp_c: [22.0, 25.0],
+                night_temp_c: [19.0, 21.0],
+                rh_pct: [50.0, 60.0],
+                hard_max_rh_pct: 70.0,
+              },
+              server_now_utc: new Date(nowSec * 1000).toISOString(),
+            } as T;
+          }
+          return {
+            found: true,
+            language: "en",
+            entry_id: "e_a",
+            growbox: "Tent A",
+            phase: "early_flower",
+            phase_label: "Early Flower",
+            entities: { temp: "sensor.tent_a_temp" },
+            live: { vpd_kpa: null, temp_c: 25.0, rh_pct: null },
+            targets: {
+              vpd_kpa: null,
+              day_temp_c: [23.0, 26.0],
+              night_temp_c: [19.0, 21.0],
+              rh_pct: [45.0, 55.0],
+              hard_max_rh_pct: 65.0,
+            },
+            probes: [
+              {
+                entity_id: "sensor.tent_a_temp",
+                name: "Primary Canopy",
+                metric: "temp",
+                placement: "canopy",
+                placement_label: "Canopy",
+                is_control: true,
+                value: 25.0,
+              },
+              {
+                entity_id: "sensor.tent_a_lower",
+                name: "Lower",
+                metric: "temp",
+                placement: "lower",
+                placement_label: "Lower",
+                is_control: true,
+                value: 22.0,
+              },
+            ],
+            server_now_utc: new Date(nowSec * 1000).toISOString(),
+          } as T;
+        }
+        return {
+          "sensor.tent_a_temp": [
+            { s: "24.8", lu: nowSec - 3600 },
+            { s: "25.0", lu: nowSec - 60 },
+          ],
+          "sensor.tent_a_lower": [
+            { s: "21.8", lu: nowSec - 3600 },
+            { s: "22.0", lu: nowSec - 60 },
+          ],
+          "sensor.tent_b_temp": [
+            { s: "23.0", lu: nowSec - 3600 },
+            { s: "23.2", lu: nowSec - 60 },
+          ],
+        } as T;
+      },
+    };
+    await new Promise((r) => setTimeout(r, 30));
+    await el.updateComplete;
+    const root = el.shadowRoot!;
+    // Primary entity is included in control spread band and probe overlays when toggled on
+    assert.ok(root.querySelector("path.cc-spread-band"));
+    root.querySelector<HTMLButtonElement>('[data-action="toggle-sensors"]')!.click();
+    await el.updateComplete;
+    assert.equal(root.querySelectorAll("path.cc-probe-line").length, 2);
+
+    // Switching growbox resets _showSensors and clears prior probe overlays
+    el.setConfig({ growbox: "Tent B", default_metric: "temp", default_range: "24h" });
+    await new Promise((r) => setTimeout(r, 30));
+    await el.updateComplete;
+    assert.equal(root.querySelector('[data-action="toggle-sensors"]'), null);
+    assert.equal(root.querySelectorAll("path.cc-probe-line").length, 0);
   } finally {
     el.remove();
   }

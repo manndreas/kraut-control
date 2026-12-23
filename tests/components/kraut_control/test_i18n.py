@@ -6,7 +6,7 @@ import ast
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -193,8 +193,9 @@ def test_i18n_helpers_normalization_fallbacks_and_formatting() -> None:
     assert len(t_list("de", "guide.phase_guidance.seedling")) == 4
     dash_section = t_section("en", "dashboard")
     assert "cockpit" in dash_section
-    # R15-04: mutating returned t_section copy must never corrupt the global catalog
-    dash_section["cockpit"] = "CORRUPTED"
+    # Returned sections are read-only proxies so callers cannot corrupt the global catalog.
+    with pytest.raises(TypeError):
+        cast(dict[str, Any], dash_section)["cockpit"] = "CORRUPTED"
     assert t_section("en", "dashboard")["cockpit"] == "{name} · Cockpit"
 
     assert format_number(24.5, "en") == "24.5"
@@ -302,15 +303,36 @@ def test_field_guide_locale_catalogs_parity_and_terminology() -> None:
 
 def test_sync_translations_tool_checks_lists_hassfest_terminology_and_card_i18n(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify R15-01/R15-04/XB-04 guards in tools/sync_translations.py."""
+    """Verify Hassfest, locale parity, terminology, and per-card TS i18n guards."""
     from tools import sync_translations as st
 
     # Repo artifacts must be completely in sync right now
     assert st.main(["--check"]) == 0
     assert st.sync_card_i18n(check_only=True) is True
 
-    # Quoted placeholder detection (R15-01 Hassfest guard)
+    # Per-card i18n sync writes expected files, detects stale extra files, and cleans up legacy file
+    out_dir = tmp_path / "i18n"
+    legacy_path = tmp_path / "card_i18n.ts"
+    legacy_path.write_text("// legacy monolith\n", encoding="utf-8")
+    monkeypatch.setattr(st, "CARD_I18N_OUTPUT_DIR", out_dir)
+    monkeypatch.setattr(st, "LEGACY_CARD_I18N_PATH", legacy_path)
+    assert st.sync_card_i18n(check_only=True) is False
+    assert st.sync_card_i18n(check_only=False) is False
+    assert not legacy_path.exists()
+    assert (out_dir / "locales.ts").is_file()
+    assert (out_dir / "status_card.ts").is_file()
+    assert st.sync_card_i18n(check_only=True) is True
+
+    stale_file = out_dir / "stale_removed_card.ts"
+    stale_file.write_text("// stale\n", encoding="utf-8")
+    assert st.sync_card_i18n(check_only=True) is False
+    assert st.sync_card_i18n(check_only=False) is False
+    assert not stale_file.exists()
+    assert st.sync_card_i18n(check_only=True) is True
+
+    # Quoted placeholder detection (Hassfest guard)
     quoted_file = tmp_path / "strings_bad.json"
     quoted_file.write_text(
         json.dumps({"exceptions": {"bad": {"message": "Bad '{mode}' value"}}}),
@@ -320,7 +342,7 @@ def test_sync_translations_tool_checks_lists_hassfest_terminology_and_card_i18n(
     assert len(quoted_errors) == 1
     assert "quoted placeholder" in quoted_errors[0]
 
-    # List length & format-specifier placeholder parity (R15-04)
+    # List length & format-specifier placeholder parity
     base_json = tmp_path / "en.json"
     bad_json = tmp_path / "de.json"
     base_json.write_text(

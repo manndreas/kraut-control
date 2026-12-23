@@ -126,7 +126,7 @@ async def test_ws_push_subscriptions_deliver_initial_coalesced_and_filtered_upda
     assert set(pushed_by_id.keys()) == {1, 3}
     assert pushed_by_id[1]["journal_count"] == 1
     assert pushed_by_id[3]["runs"][0]["journal_count"] == 1
-    # Static labels were sent on the initial push and omitted on subsequent changed pushes
+    # Static UI labels live in per-card frontend i18n modules and are never sent over WS.
     assert "labels" not in pushed_by_id[1]
     assert "labels" not in pushed_by_id[3]
     conn.messages.clear()
@@ -492,7 +492,7 @@ async def test_ws_journal_subscription_caches_timelapse_stat_across_ticks(
             await _wait_until(lambda: len(conn.messages) == 1)
             assert stat_calls == 1
             assert conn.messages[0]["event"]["runs"][0]["has_timelapse"] is False
-            assert "labels" in conn.messages[0]["event"]
+            assert "labels" not in conn.messages[0]["event"]
             conn.messages.clear()
 
             # 2) Routine tick reuses cache (ZERO executor stat() calls) and deduplicates unchanged push

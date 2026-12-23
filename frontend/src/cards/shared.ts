@@ -6,11 +6,19 @@
  * dialog dispatch across all custom cards.
  */
 
-import type { CardI18nCatalog, CardLocale } from "../generated/card_i18n.ts";
+import { html, nothing, type TemplateResult } from "lit";
+
+import {
+  type CardI18nCatalog,
+  type CardLocale,
+  SUPPORTED_CARD_LOCALES,
+} from "../generated/i18n/locales.ts";
 import { isGermanLang } from "../shared/format.ts";
 import type { HomeAssistant } from "../types.ts";
 
 export { isGermanLang };
+
+const _SUPPORTED_LOCALE_SET: ReadonlySet<string> = new Set<string>(SUPPORTED_CARD_LOCALES);
 
 /** Resolve effective UI language from card config, HA locale, or fallback `"en"`. */
 export function resolveCardLang(
@@ -22,22 +30,24 @@ export function resolveCardLang(
 
 /** Normalize an arbitrary language tag (`de-AT`, `en_US`) to a supported `CardLocale`. */
 export function normalizeCardLocale(lang: string | null | undefined): CardLocale {
-  return isGermanLang(lang) ? "de" : "en";
+  const base = String(lang || "")
+    .trim()
+    .toLowerCase()
+    .split(/[-_]/)[0];
+  return _SUPPORTED_LOCALE_SET.has(base) ? (base as CardLocale) : "en";
 }
 
 /**
- * Look up a typed localized card string from a generated `locale/*.json` catalog,
- * honoring optional WebSocket-provided `overrides` and interpolating `{param}` tokens.
+ * Look up a typed localized card string from a generated `locale/*.json` catalog
+ * and interpolate `{param}` tokens.
  */
 export function tCard<K extends string>(
   catalog: CardI18nCatalog<K>,
   lang: string | null | undefined,
   key: K,
-  overrides?: Readonly<Record<string, string>> | null,
   params?: Readonly<Record<string, string | number>>,
 ): string {
-  const override = overrides?.[key];
-  let text = override || catalog[normalizeCardLocale(lang)][key];
+  let text = catalog[normalizeCardLocale(lang)][key];
   if (params) {
     for (const [paramKey, paramVal] of Object.entries(params)) {
       text = text.replaceAll(`{${paramKey}}`, String(paramVal));
@@ -47,21 +57,14 @@ export function tCard<K extends string>(
 }
 
 /**
- * Resolve a full typed label map for a card by overlaying optional WebSocket-provided
- * `overrides` onto the generated `locale/*.json` catalog for `lang`.
+ * Return the static readonly typed label map for `lang` from a generated card catalog
+ * with zero per-render object allocation.
  */
 export function resolveCardLabels<K extends string>(
   catalog: CardI18nCatalog<K>,
   lang: string | null | undefined,
-  overrides?: Readonly<Record<string, string>> | null,
 ): Readonly<Record<K, string>> {
-  const base = catalog[normalizeCardLocale(lang)];
-  if (!overrides) return base;
-  const merged: Record<string, string> = { ...base };
-  for (const [k, v] of Object.entries(overrides)) {
-    if (v) merged[k] = v;
-  }
-  return merged as Readonly<Record<K, string>>;
+  return catalog[normalizeCardLocale(lang)];
 }
 
 /**
@@ -164,4 +167,62 @@ export async function callHaService(
     }
     await hass.callWS(msg);
   }
+}
+
+/** Escape a string value for safe interpolation into a CSS `[attr="..."]` selector. */
+export function escapeAttrValue(value: string): string {
+  if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
+    return CSS.escape(value);
+  }
+  return value.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+}
+
+export interface CardErrorBoxOptions {
+  message: string;
+  retryLabel: string;
+  onRetry: () => void;
+  extraClass?: string;
+  retryAction?: string;
+}
+
+/** Render the standard `.kc-error-box` alert banner with an explicit Retry button. */
+export function renderCardErrorBox(opts: CardErrorBoxOptions): TemplateResult {
+  const cls = opts.extraClass ? `kc-error-box ${opts.extraClass}` : "kc-error-box";
+  return html`
+    <div class=${cls} role="alert">
+      <span class="kc-error-msg">
+        <ha-icon icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>
+        <span>${opts.message}</span>
+      </span>
+      <button
+        type="button"
+        class="kc-retry-btn"
+        data-retry="true"
+        data-action=${opts.retryAction ?? nothing}
+        @click=${opts.onRetry}
+      >
+        <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
+        <span>${opts.retryLabel}</span>
+      </button>
+    </div>
+  `;
+}
+
+export interface CardEmptyStateOptions {
+  icon: string;
+  message: string;
+  boxed?: boolean;
+  extraClass?: string;
+}
+
+/** Render the standard calm `.kc-empty-state` (or dashed `.kc-empty-box`) message. */
+export function renderCardEmptyState(opts: CardEmptyStateOptions): TemplateResult {
+  const base = opts.boxed ? "kc-empty-box" : "kc-empty-state";
+  const cls = opts.extraClass ? `${base} ${opts.extraClass}` : base;
+  return html`
+    <div class=${cls}>
+      <ha-icon icon=${opts.icon} aria-hidden="true"></ha-icon>
+      <span>${opts.message}</span>
+    </div>
+  `;
 }

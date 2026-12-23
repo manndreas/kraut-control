@@ -3,6 +3,7 @@
  */
 
 import type { HomeAssistant } from "../../types.ts";
+import { callHaService } from "../shared.ts";
 import {
   type EntryEditDraft,
   type PhotoAttachMode,
@@ -11,7 +12,7 @@ import {
 } from "./formatters.ts";
 import { datetimeLocalToIso } from "./timeline.ts";
 
-async function callKrautService(
+async function callKrautServiceWithResponse(
   hass: HomeAssistant,
   service: string,
   entityId: string,
@@ -50,19 +51,25 @@ export async function saveRunMetadataService(
   const harvestDay = rawHarvestDay
     ? parseClampedNumber(rawHarvestDay, { min: 21, max: 240, integer: true })
     : 0;
-  await callKrautService(hass, "update_run_metadata", entityId, {
-    run_id: runId,
-    run_name: draft.runName.trim(),
-    cultivar: draft.cultivar.trim(),
-    breeder: draft.breeder.trim(),
-    genetics_type: draft.geneticsType || "photoperiod",
-    substrate_note: draft.substrateNote.trim(),
-    plant_count: parseClampedNumber(draft.plantCount, { min: 0, max: 500, integer: true }),
-    dry_yield_grams: parseClampedNumber(draft.dryYieldGrams, { min: 0, max: 10_000 }),
-    expected_harvest_day: harvestDay,
-    harvest_slot_preference:
-      draft.harvestSlotPreference === "end_of_dark_period" ? "end_of_dark_period" : "any_time",
-  });
+  await callHaService(
+    hass,
+    "kraut_control",
+    "update_run_metadata",
+    {
+      run_id: runId,
+      run_name: draft.runName.trim(),
+      cultivar: draft.cultivar.trim(),
+      breeder: draft.breeder.trim(),
+      genetics_type: draft.geneticsType || "photoperiod",
+      substrate_note: draft.substrateNote.trim(),
+      plant_count: parseClampedNumber(draft.plantCount, { min: 0, max: 500, integer: true }),
+      dry_yield_grams: parseClampedNumber(draft.dryYieldGrams, { min: 0, max: 10_000 }),
+      expected_harvest_day: harvestDay,
+      harvest_slot_preference:
+        draft.harvestSlotPreference === "end_of_dark_period" ? "end_of_dark_period" : "any_time",
+    },
+    { entity_id: entityId },
+  );
 }
 
 export async function addJournalEntryService(
@@ -106,7 +113,7 @@ export async function addJournalEntryService(
   if (opts.isArchivedRun) {
     serviceData.run_id = opts.runId;
   }
-  const resp = await callKrautService(hass, "add_journal_entry", entityId, serviceData);
+  const resp = await callKrautServiceWithResponse(hass, "add_journal_entry", entityId, serviceData);
   // HA WS call_service wraps return_response payloads under `.response`; mocks may return flat.
   const inner = (resp?.response ?? resp ?? {}) as Record<string, unknown>;
   const entryObj = (inner.entry ?? {}) as Record<string, unknown>;
@@ -150,7 +157,9 @@ export async function updateJournalEntryService(
   if (isoTs) {
     serviceData.timestamp = isoTs;
   }
-  await callKrautService(hass, "update_journal_entry", entityId, serviceData);
+  await callHaService(hass, "kraut_control", "update_journal_entry", serviceData, {
+    entity_id: entityId,
+  });
 }
 
 export async function deleteJournalEntryService(
@@ -159,10 +168,16 @@ export async function deleteJournalEntryService(
   runId: string,
   entryId: string,
 ): Promise<void> {
-  await callKrautService(hass, "delete_journal_entry", entityId, {
-    entry_id: entryId,
-    run_id: runId,
-  });
+  await callHaService(
+    hass,
+    "kraut_control",
+    "delete_journal_entry",
+    {
+      entry_id: entryId,
+      run_id: runId,
+    },
+    { entity_id: entityId },
+  );
 }
 
 export async function captureSnapshotService(
@@ -175,7 +190,7 @@ export async function captureSnapshotService(
   if (cameraEntityId?.trim()) {
     data.camera_entity_id = cameraEntityId.trim();
   }
-  await callKrautService(hass, "capture_snapshot", entityId, data);
+  await callHaService(hass, "kraut_control", "capture_snapshot", data, { entity_id: entityId });
 }
 
 export async function updateSnapshotService(
@@ -202,7 +217,7 @@ export async function updateSnapshotService(
   if (patch.excludeFromTimelapse !== undefined) {
     data.exclude_from_timelapse = patch.excludeFromTimelapse;
   }
-  await callKrautService(hass, "update_snapshot", entityId, data);
+  await callHaService(hass, "kraut_control", "update_snapshot", data, { entity_id: entityId });
 }
 
 export async function deleteSnapshotService(
@@ -211,8 +226,14 @@ export async function deleteSnapshotService(
   runId: string,
   filePath: string,
 ): Promise<void> {
-  await callKrautService(hass, "delete_snapshot", entityId, {
-    file_path: filePath,
-    run_id: runId,
-  });
+  await callHaService(
+    hass,
+    "kraut_control",
+    "delete_snapshot",
+    {
+      file_path: filePath,
+      run_id: runId,
+    },
+    { entity_id: entityId },
+  );
 }

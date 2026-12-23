@@ -154,8 +154,8 @@ def _build_global_group(
     loaded: list[KrautControlConfigEntry],
     *,
     lang: str,
-    hub: dict[str, Any],
-    en_hub: dict[str, Any],
+    hub: Mapping[str, Any],
+    en_hub: Mapping[str, Any],
     shared_room_tents: dict[str, list[str]],
 ) -> SettingsGroupPayload:
     rows: list[SettingsRowItem] = []
@@ -235,9 +235,7 @@ def _build_global_group(
         )
     )
 
-    lang_name = t_or(lang, "format.language_name_en", lang.upper())
-    if lang == "de":
-        lang_name = "Deutsch"
+    lang_name = t_or(lang, "format.language_name_native", lang.upper())
     rows.append(
         make_row(
             None,
@@ -257,8 +255,8 @@ def _build_growbox_payload(
     entry: KrautControlConfigEntry,
     *,
     lang: str,
-    hub: dict[str, Any],
-    en_hub: dict[str, Any],
+    hub: Mapping[str, Any],
+    en_hub: Mapping[str, Any],
     shared_room_tents: dict[str, list[str]],
     local_now: time,
     group_filter: str | None,
@@ -313,10 +311,9 @@ def build_settings_catalog_response(
 ) -> SettingsCatalogPayload:
     """Build the admin-only Settings Hub catalog payload across global & growbox tiers."""
     resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
-    hub: dict[str, Any] = t_section(resolved_lang, "settings_hub")
-    en_hub: dict[str, Any] = t_section("en", "settings_hub")
-    card_labels: dict[str, str] = t_section(resolved_lang, "settings_card")
-    dash_labels: dict[str, str] = t_section(resolved_lang, "dashboard")
+    hub = t_section(resolved_lang, "settings_hub")
+    en_hub = t_section("en", "settings_hub")
+    dash_labels = t_section(resolved_lang, "dashboard")
 
     raw_scope = (scope or "all").strip().lower().replace("-", "_")
     if raw_scope not in ("all", "global", "growbox") and raw_scope not in VALID_GROUP_KEYS:
@@ -330,7 +327,6 @@ def build_settings_catalog_response(
             "scope": raw_scope,
             "integration_url": INTEGRATION_SETTINGS_URL,
             "growboxes": [],
-            "labels": card_labels,
             "empty_message": dash_labels["empty_md"],
         }
 
@@ -344,7 +340,6 @@ def build_settings_catalog_response(
                 "scope": raw_scope,
                 "integration_url": INTEGRATION_SETTINGS_URL,
                 "growboxes": [],
-                "labels": card_labels,
                 "empty_message": dash_labels["strategy_growbox_not_found"].format(
                     growbox=growbox.strip()
                 ),
@@ -404,5 +399,4 @@ def build_settings_catalog_response(
         "global_group": global_group,
         "growboxes": growboxes,
         "server_now_utc": now_utc.isoformat(),
-        "labels": card_labels,
     }

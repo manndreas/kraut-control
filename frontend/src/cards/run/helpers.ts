@@ -2,8 +2,10 @@
  * Pure formatting, color, icon, and status helpers for `custom:kraut-control-run-card`.
  */
 
-import type { RunCardI18nKey } from "../../generated/card_i18n.ts";
-import { formatDecimal, formatPercent } from "../../shared/format.ts";
+import type { RunCardI18nKey } from "../../generated/i18n/run_card.ts";
+import { formatDecimal, formatPercent, resolveIntlLocale } from "../../shared/format.ts";
+import { phaseAccentColor, type RunTone, stabilityTone } from "../../shared/phases.ts";
+import { type ParsedTrichomeSplit, parseTrichomeSplit } from "../../shared/trichome.ts";
 import type {
   DryingReadinessStatus,
   HarvestWindowStatus,
@@ -12,9 +14,16 @@ import type {
   RunStabilityLevel,
   TrichomeStage,
 } from "../../types.ts";
-import { isGermanLang } from "../shared.ts";
 
-export { formatDecimal, formatPercent };
+export {
+  formatDecimal,
+  formatPercent,
+  type ParsedTrichomeSplit,
+  parseTrichomeSplit,
+  phaseAccentColor,
+  type RunTone,
+  stabilityTone,
+};
 
 export interface RunCardConfig {
   type?: string;
@@ -27,8 +36,6 @@ export interface RunCardConfig {
 export type RunConfirmAction =
   "finish_drying" | "finish_curing" | "start_new" | "reset_akf" | "reset_plan" | "cancel_shift";
 
-export type RunTone = "ok" | "warn" | "error" | "muted";
-
 export interface StabilityPresentation {
   tone: RunTone;
   icon: string;
@@ -36,17 +43,6 @@ export interface StabilityPresentation {
   factorKey: RunCardI18nKey | null;
   hintTone: RunTone;
 }
-
-const PHASE_COLORS: Readonly<Record<string, string>> = {
-  seedling: "#84cc16",
-  early_veg: "#22c55e",
-  late_veg: "#10b981",
-  stretch: "#0ea5e9",
-  early_flower: "#f59e0b",
-  late_flower: "#ec4899",
-  drying: "#8b5cf6",
-  curing: "#6366f1",
-};
 
 const PHASE_ICONS: Readonly<Record<string, string>> = {
   seedling: "mdi:sprout-outline",
@@ -75,28 +71,9 @@ export function roleEnergyColor(role: string | undefined): string {
   return (role && ROLE_ENERGY_COLORS[role]) || "#64748b";
 }
 
-/** Return the semantic accent color matching Grow Journal phase bars. */
-export function phaseAccentColor(phase: string | undefined): string {
-  return (phase && PHASE_COLORS[phase]) || "#64748b";
-}
-
 /** Return a phase-appropriate MDI icon for the run identity badge. */
 export function phaseIcon(phase: string | undefined): string {
   return (phase && PHASE_ICONS[phase]) || "mdi:sprout-outline";
-}
-
-/** Map stability level to visual tone. */
-export function stabilityTone(level: RunStabilityLevel | undefined): RunTone {
-  switch (level) {
-    case "good":
-      return "ok";
-    case "warn":
-      return "warn";
-    case "poor":
-      return "error";
-    default:
-      return "muted";
-  }
 }
 
 /** Map a tone to its accessible shape+color MDI status icon. */
@@ -250,7 +227,7 @@ export function akfDisplayPercent(wearPct: number): number {
 /** Format kWh compactly with locale thousands separators (`2.45 kWh`, `1,250.4 kWh`). */
 export function formatEnergyKwh(kwh: number, lang: string): string {
   if (!Number.isFinite(kwh)) return "—";
-  const locale = isGermanLang(lang) ? "de-DE" : "en-US";
+  const locale = resolveIntlLocale(lang);
   const decimals = Math.abs(kwh) >= 10 ? 1 : 2;
   const formatted = new Intl.NumberFormat(locale, {
     minimumFractionDigits: decimals,
@@ -262,7 +239,7 @@ export function formatEnergyKwh(kwh: number, lang: string): string {
 /** Format hours compactly with thousands separator for large counters (`1,240` EN / `1.240` DE). */
 export function formatHours(hours: number, lang: string): string {
   if (!Number.isFinite(hours)) return "—";
-  const locale = isGermanLang(lang) ? "de-DE" : "en-US";
+  const locale = resolveIntlLocale(lang);
   // Use 9.95 threshold so 9.96 rounds to "10" instead of "10.0" right below 10.
   if (Math.abs(hours) >= 9.95) {
     return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(Math.round(hours));
@@ -273,14 +250,14 @@ export function formatHours(hours: number, lang: string): string {
 /** Format live wattage (`342 W`). */
 export function formatWatts(watts: number, lang: string): string {
   if (!Number.isFinite(watts)) return "—";
-  const locale = isGermanLang(lang) ? "de-DE" : "en-US";
+  const locale = resolveIntlLocale(lang);
   return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(Math.round(watts))} W`;
 }
 
 /** Format monetary amount using `Intl.NumberFormat` with safe fallback. */
 export function formatCurrency(amount: number, currency: string, lang: string): string {
   if (!Number.isFinite(amount)) return "—";
-  const locale = isGermanLang(lang) ? "de-DE" : "en-US";
+  const locale = resolveIntlLocale(lang);
   const code = (currency || "EUR").trim().toUpperCase();
   try {
     return new Intl.NumberFormat(locale, {
@@ -297,7 +274,7 @@ export function formatCurrency(amount: number, currency: string, lang: string): 
 /** Format electricity tariff preserving up to 4 fractional digits (`€0.32` or `€0.3245`). */
 export function formatTariff(tariff: number, currency: string, lang: string): string {
   if (!Number.isFinite(tariff)) return "—";
-  const locale = isGermanLang(lang) ? "de-DE" : "en-US";
+  const locale = resolveIntlLocale(lang);
   const code = (currency || "EUR").trim().toUpperCase();
   try {
     return new Intl.NumberFormat(locale, {
@@ -311,43 +288,6 @@ export function formatTariff(tariff: number, currency: string, lang: string): st
     const decimals = trimmed.includes(".") ? Math.max(2, trimmed.split(".")[1].length) : 2;
     return `${formatDecimal(tariff, decimals, lang)} ${code}`;
   }
-}
-
-export interface ParsedTrichomeSplit {
-  clear: number;
-  cloudy: number;
-  amber: number;
-  sum: number;
-  valid: boolean;
-}
-
-/** Parse and validate three trichome percentage input strings (whole numbers summing to 100). */
-export function parseTrichomeSplit(
-  clearRaw: string,
-  cloudyRaw: string,
-  amberRaw: string,
-): ParsedTrichomeSplit {
-  const parseOne = (raw: string): number => {
-    const trimmed = raw.trim();
-    if (!trimmed) return Number.NaN;
-    const n = Number(trimmed);
-    return Number.isInteger(n) && n >= 0 && n <= 100 ? n : Number.NaN;
-  };
-  const clear = parseOne(clearRaw);
-  const cloudy = parseOne(cloudyRaw);
-  const amber = parseOne(amberRaw);
-  const safeClear = Number.isFinite(clear) ? clear : 0;
-  const safeCloudy = Number.isFinite(cloudy) ? cloudy : 0;
-  const safeAmber = Number.isFinite(amber) ? amber : 0;
-  const sum = safeClear + safeCloudy + safeAmber;
-  const allFinite = Number.isFinite(clear) && Number.isFinite(cloudy) && Number.isFinite(amber);
-  return {
-    clear: safeClear,
-    cloudy: safeCloudy,
-    amber: safeAmber,
-    sum,
-    valid: allFinite && sum === 100,
-  };
 }
 
 /** Map harvest maturity window status to visual tone. */
@@ -426,7 +366,7 @@ export function formatSlotWindowLocal(
   const startMs = Date.parse(startIso);
   const endMs = Date.parse(endIso);
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return "";
-  const locale = isGermanLang(lang) ? "de-DE" : "en-GB";
+  const locale = resolveIntlLocale(lang);
   const fmt = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
   return `${fmt.format(new Date(startMs))}–${fmt.format(new Date(endMs))}`;
 }

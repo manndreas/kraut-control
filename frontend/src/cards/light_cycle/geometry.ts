@@ -3,7 +3,7 @@
  * countdown, and formatting helpers for `custom:kraut-control-light-cycle-card`.
  */
 
-import { LIGHT_CYCLE_I18N } from "../../generated/card_i18n.ts";
+import { LIGHT_CYCLE_I18N } from "../../generated/i18n/light_cycle.ts";
 import { formatDecimal, formatPercent } from "../../shared/format.ts";
 import type { LightCyclePayload } from "../../types.ts";
 import { resolveCardLabels } from "../shared.ts";
@@ -260,14 +260,13 @@ export function formatRampWindows(geom: LightCycleGeometry): string {
 
 export function formatGeneticsLabel(
   geneticsType: string | null | undefined,
-  labels?: Record<string, string>,
   lang?: string,
 ): string | null {
   const norm = String(geneticsType || "")
     .trim()
     .toLowerCase();
   if (!norm) return null;
-  const resolved = resolveCardLabels(LIGHT_CYCLE_I18N, lang, labels);
+  const resolved = resolveCardLabels(LIGHT_CYCLE_I18N, lang);
   if (norm === "autoflower") {
     return resolved.genetics_autoflower;
   }
@@ -306,7 +305,7 @@ export function computeLightCycleAlerts(
   lang?: string,
   suppressRedundantAlerts = false,
 ): LightCycleAlert[] {
-  const labels = resolveCardLabels(LIGHT_CYCLE_I18N, lang ?? data.language, data.labels);
+  const labels = resolveCardLabels(LIGHT_CYCLE_I18N, lang ?? data.language);
   const alerts: LightCycleAlert[] = [];
   const expectedOn = isScheduleExpectingLight(data);
 
@@ -393,7 +392,7 @@ export function formatLightLiveReadout(
 ): LightLiveReadout | null {
   if (!data.has_grow_light) return null;
   const resolvedLang = lang ?? data.language ?? "en";
-  const labels = resolveCardLabels(LIGHT_CYCLE_I18N, resolvedLang, data.labels);
+  const labels = resolveCardLabels(LIGHT_CYCLE_I18N, resolvedLang);
 
   if (data.actual_light_unavailable) {
     const parts: string[] = [labels.state_unavailable];
@@ -465,7 +464,7 @@ export function describeTimelineMinute(
   geom: LightCycleGeometry,
   lang?: string,
 ): TimelineInspection {
-  const labels = resolveCardLabels(LIGHT_CYCLE_I18N, lang ?? data.language, data.labels);
+  const labels = resolveCardLabels(LIGHT_CYCLE_I18N, lang ?? data.language);
   const clamped = Math.max(0, Math.min(MINUTES_PER_DAY - 1, Math.round(minute)));
   const isLit = isMinuteInSegments(clamped, geom.litSegments);
   const tags: string[] = [
@@ -502,7 +501,7 @@ export function buildTimelineAriaLabel(
   remainMin: number | null,
   lang?: string,
 ): string {
-  const labels = resolveCardLabels(LIGHT_CYCLE_I18N, lang ?? data.language, data.labels);
+  const labels = resolveCardLabels(LIGHT_CYCLE_I18N, lang ?? data.language);
   const mode = data.mode ?? "normal";
   const parts: string[] = [labels.heading];
 

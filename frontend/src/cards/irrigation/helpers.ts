@@ -3,10 +3,14 @@
  * `custom:kraut-control-irrigation-card`.
  */
 
-import type { IrrigationCardI18nKey } from "../../generated/card_i18n.ts";
-import { formatDecimal } from "../../shared/format.ts";
+import type { IrrigationCardI18nKey } from "../../generated/i18n/irrigation_card.ts";
+import {
+  formatDecimal,
+  formatDuration,
+  formatRelativeAge,
+  isGermanLang,
+} from "../../shared/format.ts";
 import type { IrrigationSeverity, IrrigationZonePayload, NumberBand } from "../../types.ts";
-import { isGermanLang } from "../shared.ts";
 
 export { formatDecimal };
 
@@ -154,13 +158,7 @@ export function zoneStatusTone(
 export function formatSecondsShort(seconds: number, lang: string): string {
   const safe = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
   if (safe >= 300) {
-    const rounded = Math.round(safe);
-    const mins = Math.floor(rounded / 60);
-    const remSec = rounded % 60;
-    if (isGermanLang(lang)) {
-      return remSec > 0 ? `${mins} Min. ${remSec} s` : `${mins} Min.`;
-    }
-    return remSec > 0 ? `${mins}m ${remSec}s` : `${mins}m`;
+    return formatDuration(Math.round(safe), lang, { style: "compact", includeSeconds: true });
   }
   if (safe > 0 && safe < 10 && Math.abs(safe - Math.round(safe)) >= 0.05) {
     return `${formatDecimal(safe, 1, lang)} s`;
@@ -179,22 +177,7 @@ export function formatRemainingCountdown(
   if (!Number.isFinite(endMs)) return null;
   const remSec = Math.ceil((endMs - nowMs) / 1000);
   if (remSec <= 0) return null;
-  const de = isGermanLang(lang);
-  if (remSec < 60) return `${remSec} s`;
-  const totalMin = Math.floor(remSec / 60);
-  const secs = remSec % 60;
-  if (totalMin < 60) {
-    if (de) {
-      return secs > 0 ? `${totalMin} Min. ${secs} s` : `${totalMin} Min.`;
-    }
-    return secs > 0 ? `${totalMin}m ${secs}s` : `${totalMin}m`;
-  }
-  const hrs = Math.floor(totalMin / 60);
-  const mins = totalMin % 60;
-  if (de) {
-    return mins > 0 ? `${hrs} Std. ${mins} Min.` : `${hrs} Std.`;
-  }
-  return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
+  return formatDuration(remSec, lang, { style: "compact", includeSeconds: true });
 }
 
 /**
@@ -212,17 +195,7 @@ export function formatIntervalRemaining(
   const remSec = Math.ceil((endMs - nowMs) / 1000);
   if (remSec <= 0) return null;
   if (remSec < 60) return "soon";
-  const totalMin = Math.ceil(remSec / 60);
-  const de = isGermanLang(lang);
-  if (totalMin < 60) {
-    return de ? `${totalMin} Min.` : `${totalMin}m`;
-  }
-  const hrs = Math.floor(totalMin / 60);
-  const mins = totalMin % 60;
-  if (de) {
-    return mins > 0 ? `${hrs} Std. ${mins} Min.` : `${hrs} Std.`;
-  }
-  return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
+  return formatDuration(Math.ceil(remSec / 60) * 60, lang, { style: "compact" });
 }
 
 /** Format an ISO past timestamp as a concise localized relative age string. */
@@ -231,22 +204,13 @@ export function formatRelativePast(
   nowMs: number,
   labels: Readonly<Record<IrrigationCardI18nKey, string>>,
 ): string | null {
-  if (!iso) return null;
-  const ts = Date.parse(iso);
-  if (!Number.isFinite(ts)) return null;
-  const elapsedSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
-  if (elapsedSec < 60) return labels.ago_just_now;
-  const mins = Math.floor(elapsedSec / 60);
-  if (mins < 60) return labels.ago_minutes.replaceAll("{m}", String(mins));
-  const hrs = Math.floor(mins / 60);
-  const remMins = mins % 60;
-  if (hrs < 24) {
-    return remMins > 0
-      ? labels.ago_hours_minutes.replaceAll("{h}", String(hrs)).replaceAll("{m}", String(remMins))
-      : labels.ago_hours.replaceAll("{h}", String(hrs));
-  }
-  const days = Math.floor(hrs / 24);
-  return labels.ago_days.replaceAll("{d}", String(days));
+  return formatRelativeAge(iso, nowMs, {
+    justNow: labels.ago_just_now,
+    minutes: labels.ago_minutes,
+    hours: labels.ago_hours,
+    hoursMinutes: labels.ago_hours_minutes,
+    days: labels.ago_days,
+  });
 }
 
 /** Capitalize German lockout reasons cleanly after `Sicherheitssperre:`. */

@@ -643,6 +643,18 @@ export const CURING_CARD_STYLES = css`
     user-select: none;
   }
 
+  button.cur-gauge {
+    appearance: none;
+    padding: 0;
+    border: none;
+    background: transparent;
+    border-radius: var(--kc-radius-pill);
+  }
+
+  .cur-gauge-track {
+    display: block;
+  }
+
   .cur-gauge.is-clickable {
     cursor: pointer;
   }

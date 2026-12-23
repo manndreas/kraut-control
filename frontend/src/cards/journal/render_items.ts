@@ -8,8 +8,9 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
 
-import type { JournalCardI18nKey } from "../../generated/card_i18n.ts";
+import type { JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
 import { renderSafeMarkdownHtml } from "../../markdown.ts";
+import { renderTrichomeBar } from "../../shared/trichome.ts";
 import type { JournalPayload, JournalTimelineItem } from "../../types.ts";
 import {
   CAT_COLORS,
@@ -53,7 +54,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
   const { item, payload, lang, labels: L } = props;
   const ts = formatJournalTimestamp(item.timestamp_utc, lang);
   const dayPrefix = L.day_prefix;
-  const climate = formatClimateContext(item);
+  const climate = formatClimateContext(item, lang, L.rh_unit);
 
   if (item.kind === "phase") {
     const durText =
@@ -434,11 +435,12 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                 item.trichome_reading
                   ? html`
                     <div class="jr-trichome-readout" data-trichome-reading=${entryId}>
-                      <div class="jr-trichome-bar" aria-hidden="true">
-                        ${item.trichome_reading.clear_pct > 0 ? html`<span class="jr-tri-seg is-clear" style="width: ${item.trichome_reading.clear_pct}%"></span>` : nothing}
-                        ${item.trichome_reading.cloudy_pct > 0 ? html`<span class="jr-tri-seg is-cloudy" style="width: ${item.trichome_reading.cloudy_pct}%"></span>` : nothing}
-                        ${item.trichome_reading.amber_pct > 0 ? html`<span class="jr-tri-seg is-amber" style="width: ${item.trichome_reading.amber_pct}%"></span>` : nothing}
-                      </div>
+                      ${renderTrichomeBar({
+                        clearPct: item.trichome_reading.clear_pct,
+                        cloudyPct: item.trichome_reading.cloudy_pct,
+                        amberPct: item.trichome_reading.amber_pct,
+                        barClass: "jr-trichome-bar",
+                      })}
                       <span class="jr-trichome-summary kc-tabular">
                         ${L.trichome_summary
                           .replace("{clear}", String(item.trichome_reading.clear_pct))

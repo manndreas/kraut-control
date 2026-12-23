@@ -104,7 +104,7 @@ def _build_role_energy_breakdown(
     if total <= 0.0:
         return []
     positive.sort(key=lambda item: (-item[1], item[0]))
-    other_label = t_or(lang, "run_card.role_other", "Other / shared")
+    other_label = t_or(lang, "backend_widgets.run.role_other", "Other / shared")
     return [
         {
             "role": role,
@@ -416,8 +416,7 @@ def build_run_overview_response(
 ) -> RunOverviewPayload:
     """Build live run, stability, energy/cost, and carbon-filter payload for ``run-card``."""
     resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
-    dash_labels: dict[str, str] = t_section(resolved_lang, "dashboard")
-    run_labels: dict[str, str] = t_section(resolved_lang, "run_card")
+    dash_labels = t_section(resolved_lang, "dashboard")
 
     entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
     if entry is None:
@@ -425,7 +424,6 @@ def build_run_overview_response(
             "found": False,
             "language": resolved_lang,
             "empty_message": _not_found_empty_message(growbox, dash_labels),
-            "labels": run_labels,
         }
 
     coord = entry.runtime_data.coordinator
@@ -554,5 +552,4 @@ def build_run_overview_response(
             ),
         },
         "server_now_utc": now_utc.isoformat(),
-        "labels": run_labels,
     }

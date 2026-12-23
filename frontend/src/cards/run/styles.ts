@@ -513,7 +513,7 @@ export const RUN_CARD_STYLES = css`
     flex-shrink: 0;
   }
 
-  /* ── Block 2b: Gradual Light Shift & Editable Phase Plan (#37) ────────── */
+  /* ── Block 2b: Gradual Light Shift & Editable Phase Plan ───────────────── */
   .run-shift-row {
     display: flex;
     align-items: center;
@@ -755,26 +755,8 @@ export const RUN_CARD_STYLES = css`
   }
 
   .run-trichome-bar {
-    display: flex;
-    width: 100%;
     height: 8px;
-    border-radius: var(--kc-radius-pill);
-    overflow: hidden;
     background: var(--kc-surface-card);
-    box-shadow: inset 0 0 0 1px var(--kc-divider);
-    gap: 1px;
-  }
-
-  .run-tri-seg.is-clear {
-    background: #94a3b8;
-  }
-
-  .run-tri-seg.is-cloudy {
-    background: color-mix(in srgb, #e2e8f0 75%, var(--primary-text-color));
-  }
-
-  .run-tri-seg.is-amber {
-    background: #d97706;
   }
 
   .run-trichome-meta {

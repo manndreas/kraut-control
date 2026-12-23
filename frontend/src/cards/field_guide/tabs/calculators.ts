@@ -7,15 +7,7 @@ import { unsafeHTML } from "lit/directives/unsafe-html.js";
 
 export { CALCULATORS_TAB_STYLES as TAB_STYLES } from "./styles_calculators.ts";
 
-import type {
-  BadgeState,
-  CalculatorInputs,
-  CalculatorKey,
-  DliCalcMode,
-  FieldGuideLocale,
-  LiveTentReading,
-  TentContext,
-} from "../../../types.ts";
+import type { TentContext } from "../../../types.ts";
 import {
   renderDliChartSvg,
   renderNightSpikeChartSvg,
@@ -23,6 +15,14 @@ import {
 } from "../charts_calculators.ts";
 import { type CalcSliderKey, VALID_CALC_KINDS } from "../constants.ts";
 import { computeCalculatorState, fmtNum } from "../physics.ts";
+import type {
+  BadgeState,
+  CalculatorInputs,
+  CalculatorKey,
+  DliCalcMode,
+  FieldGuideLocale,
+  LiveTentReading,
+} from "../types.ts";
 
 export { type CalcSliderKey, VALID_CALC_KINDS };
 
@@ -93,15 +93,13 @@ export function renderCalculatorsTab({
   };
 
   const calcTabs: ReadonlyArray<{ key: CalculatorKey; icon: string; label: string }> = [
-    { key: "dli", icon: _CALC_ICONS.dli, label: t.calc_tabs?.dli || "PPFD ↔ DLI" },
-    { key: "vpd", icon: _CALC_ICONS.vpd, label: t.calc_tabs?.vpd || "VPD & Dew Point" },
-    { key: "night", icon: _CALC_ICONS.night, label: t.calc_tabs?.night || "Night & Intake" },
-    { key: "ec", icon: _CALC_ICONS.ec, label: t.calc_tabs?.ec || "EC & RO Mix" },
+    { key: "dli", icon: _CALC_ICONS.dli, label: t.calc_tabs.dli },
+    { key: "vpd", icon: _CALC_ICONS.vpd, label: t.calc_tabs.vpd },
+    { key: "night", icon: _CALC_ICONS.night, label: t.calc_tabs.night },
+    { key: "ec", icon: _CALC_ICONS.ec, label: t.calc_tabs.ec },
   ];
 
-  const resetTitle = tentName
-    ? `${t.calc_reset_live || "Reset to live"} (${tentName})`
-    : t.calc_reset_live || "Reset to live";
+  const resetTitle = tentName ? `${t.calc_reset_live} (${tentName})` : t.calc_reset_live;
 
   const liveBarTpl = hasLive
     ? html`
@@ -109,11 +107,9 @@ export function renderCalculatorsTab({
           <span class="calc-live-state ${calcDirty ? "is-sim" : "is-synced"}">
             <span class="calc-live-dot" aria-hidden="true"></span>
             <span>
-              ${
-                calcDirty
-                  ? t.calc_sim_active || "Simulation active"
-                  : t.calc_live_synced || "Synced with live sensors"
-              }${tentName ? html`<span class="calc-live-tent"> · ${tentName}</span>` : nothing}
+              ${calcDirty ? t.calc_sim_active : t.calc_live_synced}${
+                tentName ? html`<span class="calc-live-tent"> · ${tentName}</span>` : nothing
+              }
             </span>
           </span>
           ${
@@ -127,7 +123,7 @@ export function renderCalculatorsTab({
                     @click=${() => callbacks.onResetLive()}
                   >
                     <ha-icon icon="mdi:restore" aria-hidden="true"></ha-icon>
-                    <span>${t.calc_reset_live || "Reset to live"}</span>
+                    <span>${t.calc_reset_live}</span>
                   </button>
                 `
               : nothing
@@ -151,11 +147,11 @@ export function renderCalculatorsTab({
         <div class="calc-split">
           <div class="calc-controls">
             <div class="calc-mode-row">
-              <span class="calc-mode-label">${t.calc_dli_mode_label || "Direction"}</span>
+              <span class="calc-mode-label">${t.calc_dli_mode_label}</span>
               <div
                 class="kc-segmented calc-mode-seg"
                 role="group"
-                aria-label=${t.calc_dli_mode_label || "Direction"}
+                aria-label=${t.calc_dli_mode_label}
               >
                 <button
                   type="button"
@@ -430,9 +426,7 @@ export function renderCalculatorsTab({
             <div class="calc-basis-banner" data-night-basis>
               <span class="calc-basis-text">
                 <ha-icon icon="mdi:white-balance-sunny" aria-hidden="true"></ha-icon>
-                <span class="calc-basis-label">
-                  ${t.calc_night_basis_label || "Daytime tent basis:"}
-                </span>
+                <span class="calc-basis-label">${t.calc_night_basis_label}</span>
                 <strong class="calc-basis-vals">
                   ${fmtNum(inputs.airTemp, sep, 1)} °C · ${inputs.rh}%
                 </strong>
@@ -443,7 +437,7 @@ export function renderCalculatorsTab({
                 data-calc-jump="vpd"
                 @click=${() => callbacks.onEditDayBasis()}
               >
-                <span>${t.calc_night_basis_edit || "Edit"}</span>
+                <span>${t.calc_night_basis_edit}</span>
                 <ha-icon icon="mdi:chevron-right" aria-hidden="true"></ha-icon>
               </button>
             </div>
@@ -549,7 +543,7 @@ export function renderCalculatorsTab({
           <div class="calc-controls">
             <div class="calc-section-head">
               <ha-icon icon="mdi:flash-outline" aria-hidden="true"></ha-icon>
-              <span>${t.calc_ec_ppm_heading || "EC ↔ PPM Converter"}</span>
+              <span>${t.calc_ec_ppm_heading}</span>
             </div>
 
             <div class="calc-slider-group">
@@ -573,17 +567,17 @@ export function renderCalculatorsTab({
               <div class="metric-tile">
                 <div class="metric-label">PPM 500</div>
                 <div class="metric-value" id="out-ppm-500">${st.ppm500}</div>
-                <div class="metric-sub">${t.calc_ppm_500_sub || "US · Hanna"}</div>
+                <div class="metric-sub">${t.calc_ppm_500_sub}</div>
               </div>
               <div class="metric-tile">
                 <div class="metric-label">PPM 640</div>
                 <div class="metric-value" id="out-ppm-640">${st.ppm640}</div>
-                <div class="metric-sub">${t.calc_ppm_640_sub || "EU · Eutech"}</div>
+                <div class="metric-sub">${t.calc_ppm_640_sub}</div>
               </div>
               <div class="metric-tile">
                 <div class="metric-label">PPM 700</div>
                 <div class="metric-value" id="out-ppm-700">${st.ppm700}</div>
-                <div class="metric-sub">${t.calc_ppm_700_sub || "AU · Truncheon"}</div>
+                <div class="metric-sub">${t.calc_ppm_700_sub}</div>
               </div>
             </div>
           </div>
@@ -591,7 +585,7 @@ export function renderCalculatorsTab({
           <div class="calc-visual calc-ec-mix-col">
             <div class="calc-section-head">
               <ha-icon icon="mdi:water-percent" aria-hidden="true"></ha-icon>
-              <span>${t.calc_ec_mix_heading || "Tap / RO Water Mix"}</span>
+              <span>${t.calc_ec_mix_heading}</span>
             </div>
 
             <div class="calc-slider-group">
@@ -664,14 +658,14 @@ export function renderCalculatorsTab({
                     class="chart-swatch"
                     style="--swatch: color-mix(in srgb, #f59e0b 75%, transparent);"
                   ></span>
-                  ${t.calc_mix_legend_tap || "Tap water"} ${tapPct}%
+                  ${t.calc_mix_legend_tap} ${tapPct}%
                 </span>
                 <span class="chart-legend-item">
                   <span
                     class="chart-swatch"
                     style="--swatch: color-mix(in srgb, #0ea5e9 75%, transparent);"
                   ></span>
-                  ${t.calc_mix_legend_ro || "RO water"} ${roPct}%
+                  ${t.calc_mix_legend_ro} ${roPct}%
                 </span>
               </div>
             </div>

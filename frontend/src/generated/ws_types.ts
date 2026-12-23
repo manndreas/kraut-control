@@ -179,6 +179,9 @@ export interface TentContext {
   name: string;
   phase?: string;
   genetics?: string;
+  autoflower_hours_on?: number;
+  carbon_filter_installed?: boolean;
+  propagation_dome_used?: boolean;
   substrates?: string[];
   is_lights_on?: boolean;
   day_leaf_offset_c?: number;
@@ -208,6 +211,7 @@ export interface DeviationRecord {
 }
 
 export interface ActiveEntrySummary {
+  entry_id?: string;
   name: string;
   phase: string;
   substrates?: string[];
@@ -242,6 +246,7 @@ export interface SetupAdvisorLocaleData {
 }
 
 export interface SetupAdvisorReport {
+  entry_id?: string;
   growbox: string;
   active_phase?: string;
   status_entity_id?: string | null;
@@ -262,6 +267,7 @@ export interface FieldGuideConfig {
   locale_base_url?: string;
   docs_base_url?: string;
   hardware_recipes_url?: string;
+  settings_view_path?: string | null;
   initial_tab?: FieldGuideTabKey;
   growbox?: string;
   active_phase?: string;
@@ -381,7 +387,6 @@ export interface LightCyclePayload {
   lights_on_shift?: LightsOnShiftPayload | null;
   server_now_utc?: string;
   server_local_minutes?: number;
-  labels?: Record<string, string>;
   empty_message?: string;
 }
 
@@ -450,7 +455,6 @@ export interface ActuatorOverviewPayload {
   server_now_utc?: string;
   devices: ActuatorOverviewDevice[];
   sensors?: ActuatorOverviewSensor[];
-  labels?: Record<string, string>;
   empty_message?: string;
 }
 
@@ -604,7 +608,6 @@ export interface JournalPayload {
   snapshots: JournalSnapshotItem[];
   timeline: JournalTimelineItem[];
   categories?: JournalCategoryMeta[];
-  labels?: Record<string, string>;
   empty_message?: string;
 }
 
@@ -628,7 +631,6 @@ export interface NavSummaryPayload {
   devices_paused?: number;
   devices_fault?: number;
   actuator_entity_ids?: string[];
-  labels?: Record<string, string>;
   empty_message?: string;
 }
 
@@ -707,7 +709,6 @@ export interface ClimateTargetsPayload {
   probes?: ClimateProbeInfo[];
   stratification?: ClimateStratificationInfo | null;
   server_now_utc?: string;
-  labels?: Record<string, string>;
   empty_message?: string;
 }
 
@@ -796,7 +797,6 @@ export interface IrrigationOverviewPayload {
   phase_entity_id?: string | null;
   server_now_utc?: string;
   zones: IrrigationZonePayload[];
-  labels?: Record<string, string>;
   empty_message?: string;
 }
 
@@ -858,7 +858,6 @@ export interface CuringOverviewPayload {
   drying?: CuringDryingPayload | null;
   containers: CuringContainerPayload[];
   burp_needed_count?: number;
-  labels?: Record<string, string>;
   empty_message?: string;
 }
 
@@ -988,7 +987,6 @@ export interface RunOverviewPayload {
   lights_on_shift?: LightsOnShiftPayload | null;
   entities?: RunOverviewEntities;
   server_now_utc?: string;
-  labels?: Record<string, string>;
   empty_message?: string;
 }
 
@@ -1118,7 +1116,6 @@ export interface GrowboxOverviewPayload {
   last_snapshot_url?: string | null;
   entities?: OverviewEntitiesPayload;
   server_now_utc?: string;
-  labels?: Record<string, string>;
   empty_message?: string;
 }
 
@@ -1220,7 +1217,6 @@ export interface SettingsCatalogPayload {
   global_group?: SettingsGroupPayload | null;
   growboxes: SettingsGrowboxPayload[];
   server_now_utc?: string;
-  labels?: Record<string, string>;
   empty_message?: string;
 }
 
@@ -1326,6 +1322,5 @@ export interface CameraOverviewPayload {
   timelapse_enabled?: boolean;
   max_snapshots_per_camera?: number;
   cameras: CameraCardCameraItem[];
-  labels?: Record<string, string>;
   empty_message?: string;
 }

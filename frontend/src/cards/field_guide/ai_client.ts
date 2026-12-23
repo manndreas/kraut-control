@@ -4,14 +4,12 @@
  */
 
 import type {
-  AiAnalysisResult,
-  AiCameraScope,
-  AiPhotoDraft,
   AiUploadPhotoPayload,
   HomeAssistant,
   JournalAiMetadata,
   SaveAiCheckJournalPayload,
 } from "../../types.ts";
+import type { AiAnalysisResult, AiCameraScope, AiPhotoDraft } from "./types.ts";
 
 // Shared deadline covering all sequential photo uploads plus vision-LLM inference latency.
 const AI_ANALYSIS_TIMEOUT_MS = 120_000;
