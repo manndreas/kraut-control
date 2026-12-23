@@ -162,36 +162,68 @@ export function parseFiniteState(raw: unknown): number | null {
  * Parse HA `history/history_during_period` response for `entityId`.
  * Supports both compressed (`minimal_response: true` with `s`/`lu`/`lc`)
  * and uncompressed (`state`/`last_updated`/`last_changed`) payloads.
+ *
+ * When `startMs` is supplied alongside `include_start_time_state: true`, the latest
+ * valid reading at or before `startMs` is projected onto `startMs` so flat curves reach
+ * the plot's left edge cleanly (unless superseded by an unavailable/unknown state).
  */
-export function parseHistorySeries(rawResult: unknown, entityId: string): ClimateChartPoint[] {
+export function parseHistorySeries(
+  rawResult: unknown,
+  entityId: string,
+  startMs?: number,
+): ClimateChartPoint[] {
   if (!rawResult || typeof rawResult !== "object") return [];
   const rawList = (rawResult as Record<string, unknown>)[entityId];
   if (!Array.isArray(rawList)) return [];
 
-  const points: ClimateChartPoint[] = [];
+  const entries: Array<{ t: number; v: number | null }> = [];
   for (const item of rawList) {
     if (!item || typeof item !== "object") continue;
     const rec = item as Record<string, unknown>;
-    const rawVal = "s" in rec ? rec.s : rec.state;
-    const val = parseFiniteState(rawVal);
-    if (val === null) continue;
     const rawTs = rec.lu ?? rec.lc ?? rec.last_updated ?? rec.last_changed ?? null;
     const ts = toEpochMs(rawTs);
     if (ts === null) continue;
-    points.push({ t: ts, v: val });
+    const rawVal = "s" in rec ? rec.s : rec.state;
+    const val = parseFiniteState(rawVal);
+    entries.push({ t: ts, v: val });
   }
 
-  points.sort((a, b) => a.t - b.t);
-  // Deduplicate identical timestamps (keep latest reading for same ms)
-  const deduped: ClimateChartPoint[] = [];
-  for (const pt of points) {
-    if (deduped.length > 0 && deduped[deduped.length - 1].t === pt.t) {
-      deduped[deduped.length - 1] = pt;
+  entries.sort((a, b) => a.t - b.t);
+  const dedupedEntries: Array<{ t: number; v: number | null }> = [];
+  for (const entry of entries) {
+    if (dedupedEntries.length > 0 && dedupedEntries[dedupedEntries.length - 1].t === entry.t) {
+      dedupedEntries[dedupedEntries.length - 1] = entry;
     } else {
-      deduped.push(pt);
+      dedupedEntries.push(entry);
     }
   }
-  return deduped;
+
+  const points: ClimateChartPoint[] = [];
+  let carryVal: number | null = null;
+  let hasCarry = false;
+  for (const entry of dedupedEntries) {
+    if (startMs !== undefined && entry.t <= startMs) {
+      if (entry.v !== null) {
+        carryVal = entry.v;
+        hasCarry = true;
+      } else {
+        carryVal = null;
+        hasCarry = false;
+      }
+      continue;
+    }
+    if (hasCarry && carryVal !== null && startMs !== undefined) {
+      points.push({ t: startMs, v: carryVal });
+      hasCarry = false;
+    }
+    if (entry.v !== null) {
+      points.push({ t: entry.t, v: entry.v });
+    }
+  }
+  if (hasCarry && carryVal !== null && startMs !== undefined) {
+    points.push({ t: startMs, v: carryVal });
+  }
+  return points;
 }
 
 /**

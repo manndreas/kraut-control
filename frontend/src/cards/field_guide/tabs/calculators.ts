@@ -243,7 +243,7 @@ export function renderCalculatorsTab({
                   return html`
                     <button
                       type="button"
-                      class="calc-preset-chip ${inputs.hours === hrs ? "is-active" : ""}"
+                      class="kc-chip is-filter calc-preset-chip ${inputs.hours === hrs ? "is-active" : ""}"
                       aria-pressed=${inputs.hours === hrs ? "true" : "false"}
                       data-hours=${hrs}
                       @click=${() => callbacks.onSelectHoursPreset(hrs)}

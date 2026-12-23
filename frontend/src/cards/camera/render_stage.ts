@@ -169,7 +169,7 @@ export function renderCameraLiveStage(args: LiveStageRenderArgs): TemplateResult
             : nothing
         }
         <div class="cam-dark-overlay">
-          <span class="cam-dark-badge">
+          <span class="kc-chip cam-dark-badge">
             <ha-icon icon="mdi:weather-night" aria-hidden="true"></ha-icon>
             <span>${t("dark_period_title")}</span>
           </span>
@@ -185,7 +185,7 @@ export function renderCameraLiveStage(args: LiveStageRenderArgs): TemplateResult
             !isFlowering && blockReason === "dark_period"
               ? html`<button
                   type="button"
-                  class="cam-dark-optin-btn"
+                  class="kc-btn-secondary cam-dark-optin-btn"
                   data-action="opt-in-dark-live"
                   @click=${onOptInDarkLive}
                 >
@@ -215,7 +215,7 @@ export function renderCameraLiveStage(args: LiveStageRenderArgs): TemplateResult
     allowDarkLiveOptIn && blockReason === "dark_period"
       ? html`<button
           type="button"
-          class="cam-overlay-pill"
+          class="kc-chip cam-overlay-pill"
           data-action="hide-dark-live"
           @click=${onHideDarkLive}
         >
@@ -278,7 +278,7 @@ export function renderCameraLiveStage(args: LiveStageRenderArgs): TemplateResult
           ? html`<div class="cam-overlay-top-right">
               ${
                 camStale
-                  ? html`<span class="cam-overlay-pill" data-camera-stale="true">
+                  ? html`<span class="kc-chip is-compact cam-overlay-pill" data-camera-stale="true">
                       <ha-icon icon="mdi:camera-timer" aria-hidden="true"></ha-icon>
                       <span>${t("camera_stale")}</span>
                     </span>`

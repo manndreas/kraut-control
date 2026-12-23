@@ -763,7 +763,7 @@ export class KrautControlActuatorsCard extends LitElement {
         </span>
         <button
           type="button"
-          class="ac-menu-btn"
+          class="kc-btn-secondary ac-menu-btn"
           ?disabled=${disabled}
           @click=${() => this._setExclusion(dev, true, 30, isExtend, actionOpts)}
         >
@@ -771,7 +771,7 @@ export class KrautControlActuatorsCard extends LitElement {
         </button>
         <button
           type="button"
-          class="ac-menu-btn"
+          class="kc-btn-secondary ac-menu-btn"
           ?disabled=${disabled}
           @click=${() => this._setExclusion(dev, true, 120, isExtend, actionOpts)}
         >
@@ -779,7 +779,7 @@ export class KrautControlActuatorsCard extends LitElement {
         </button>
         <button
           type="button"
-          class="ac-menu-btn"
+          class="kc-btn-secondary ac-menu-btn"
           ?disabled=${disabled}
           @click=${() => this._setExclusion(dev, true, 1440, isExtend, actionOpts)}
         >
@@ -787,7 +787,7 @@ export class KrautControlActuatorsCard extends LitElement {
         </button>
         <button
           type="button"
-          class="ac-menu-btn"
+          class="kc-btn-secondary ac-menu-btn"
           ?disabled=${disabled}
           @click=${() => this._setExclusion(dev, true, undefined, false, actionOpts)}
         >
@@ -795,7 +795,7 @@ export class KrautControlActuatorsCard extends LitElement {
         </button>
         <button
           type="button"
-          class="ac-menu-btn is-cancel"
+          class="kc-btn-secondary ac-menu-btn is-cancel"
           @click=${this._menu.cancel}
         >
           ${this._lbl("cancel_btn")}
@@ -869,7 +869,7 @@ export class KrautControlActuatorsCard extends LitElement {
         ? this._lbl("paused_remaining", { duration: rem ?? lessThanMin })
         : this._lbl("paused_indefinite");
       ctrlPill = html`
-        <span class="ac-ctrl-pill">
+        <span class="kc-chip is-compact is-warn ac-ctrl-pill">
           <ha-icon icon="mdi:pause-circle-outline" aria-hidden="true"></ha-icon>
           <span>${text}</span>
         </span>
@@ -885,7 +885,7 @@ export class KrautControlActuatorsCard extends LitElement {
         ? this._lbl("hold_remaining", { duration: rem ?? lessThanMin })
         : dev.control_state_label;
       ctrlPill = html`
-        <span class="ac-ctrl-pill">
+        <span class="kc-chip is-compact is-warn ac-ctrl-pill">
           <ha-icon icon="mdi:hand-back-left-outline" aria-hidden="true"></ha-icon>
           <span>${text}</span>
         </span>
@@ -1101,7 +1101,7 @@ export class KrautControlActuatorsCard extends LitElement {
               ></ha-icon>
             </span>
             <span class="ac-group-title">${group.roleLabel}</span>
-            <span class="ac-group-count">${group.devices.length}</span>
+            <span class="kc-chip is-compact is-muted">${group.devices.length}</span>
           </div>
           ${
             group.sharedReason
@@ -1197,7 +1197,7 @@ export class KrautControlActuatorsCard extends LitElement {
                       ? html`<span class="ac-sensor-ui-note">${this._lbl("sensor_monitor_only_note")}</span>`
                       : nothing
                   }
-                  <span class="ac-sensor-val ${isSensorFault ? "is-fault" : ""}">
+                  <span class="ac-sensor-val ${isSensorFault ? "kc-chip is-compact is-error is-fault" : ""}">
                     ${
                       isSensorFault
                         ? html`<ha-icon icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>`

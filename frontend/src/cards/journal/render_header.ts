@@ -201,7 +201,7 @@ export function renderSearchBar(props: JournalSearchBarProps): TemplateResult | 
                 return html`
                   <button
                     type="button"
-                    class="jr-cat-pill ${selected ? "is-selected" : ""}"
+                    class="kc-chip is-filter jr-cat-pill ${selected ? "is-selected" : ""}"
                     style="--cat-color: ${color}"
                     data-filter-cat=${cat.id}
                     aria-pressed=${selected ? "true" : "false"}

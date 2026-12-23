@@ -666,8 +666,7 @@ export const CLIMATE_CHART_STYLES = css`
   }
   .cc-strat-chip {
     gap: 4px;
-    padding: 2px 7px;
-    line-height: 1.35;
+    padding: 2.5px 7px 1.5px;
     --mdc-icon-size: 13px;
   }
   .cc-strat-chip.is-warn ha-icon {
@@ -680,11 +679,10 @@ export const CLIMATE_CHART_STYLES = css`
   }
   .cc-sensors-toggle {
     gap: 4px;
-    margin-left: auto;
+    margin-inline-start: auto;
     min-height: 24px;
-    padding: 2px 8px;
+    padding: 2.5px 8px 1.5px;
     color: var(--secondary-text-color);
-    line-height: 1.35;
     --mdc-icon-size: 13px;
   }
   .cc-sensors-toggle.is-active {

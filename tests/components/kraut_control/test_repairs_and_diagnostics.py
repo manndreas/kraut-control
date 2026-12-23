@@ -335,18 +335,21 @@ async def test_device_targeted_automations_frontend_loader_area_service_and_sub6
     hass: HomeAssistant,
 ) -> None:
     """Verify device-targeted triggers/conditions, add_extra_js_url, area_id, & <6W energy."""
+    # 1) Frontend strategy JS auto-registration via DATA_EXTRA_MODULE_URL (version + content hash)
+    import re
+
     from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, UrlManager
     from homeassistant.helpers import area_registry as ar
     from homeassistant.helpers.condition import async_from_config as async_cond_from_config
     from homeassistant.helpers.trigger import async_validate_trigger_config
 
-    # 1) Frontend strategy JS auto-registration via DATA_EXTRA_MODULE_URL
     hass.data.pop("kraut_control_frontend_registered", None)
     url_mgr = UrlManager(lambda _act, _url: None, [])
     hass.data[DATA_EXTRA_MODULE_URL] = url_mgr
     await async_setup_frontend(hass)
     assert any(
-        u.startswith("/kraut_control_static/kraut-control-strategy.js?v=") for u in url_mgr.urls
+        re.match(r"^/kraut_control_static/kraut-control-strategy\.js\?v=[^-]+-[0-9a-f]{8}$", u)
+        for u in url_mgr.urls
     )
 
     # 2) Path collision guard for tent named "Overview" (1 overview + 2*3 tent + 1 guide + 1 settings = 9)

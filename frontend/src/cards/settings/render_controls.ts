@@ -538,25 +538,25 @@ export function renderSettingsRow(
         <div class="sh-row-label-line">
           <span class="sh-row-label">${row.label}</span>
           <kc-tooltip label=${row.label} text=${row.description}></kc-tooltip>
-          <span class="sh-badge src-${row.source}">${row.source_label}</span>
+          <span class="kc-chip is-compact sh-badge src-${row.source}">${row.source_label}</span>
           ${
             row.is_modified
-              ? html`<span class="sh-badge is-modified" data-modified-badge>${t("badge_modified")}</span>`
+              ? html`<span class="kc-chip is-compact sh-badge is-modified" data-modified-badge>${t("badge_modified")}</span>`
               : nothing
           }
           ${
             row.is_expert
-              ? html`<span class="sh-badge is-expert" data-expert-badge>${t("badge_expert")}</span>`
+              ? html`<span class="kc-chip is-compact sh-badge is-expert" data-expert-badge>${t("badge_expert")}</span>`
               : nothing
           }
           ${
             row.option_control?.mid_run_risky
-              ? html`<span class="sh-badge is-mid-run">${t("badge_mid_run")}</span>`
+              ? html`<span class="kc-chip is-compact sh-badge is-mid-run">${t("badge_mid_run")}</span>`
               : nothing
           }
           ${
             row.requires_reload
-              ? html`<span class="sh-badge is-reload">${t("badge_reload")}</span>`
+              ? html`<span class="kc-chip is-compact sh-badge is-reload">${t("badge_reload")}</span>`
               : nothing
           }
         </div>

@@ -269,12 +269,12 @@ export function renderPortabilityDrawer(
                                       <span class="sh-diff-badges">
                                         ${
                                           ch.mid_run_risky
-                                            ? html`<span class="sh-badge is-mid-run">${t("badge_mid_run")}</span>`
+                                            ? html`<span class="kc-chip is-compact sh-badge is-mid-run">${t("badge_mid_run")}</span>`
                                             : nothing
                                         }
                                         ${
                                           ch.requires_reload
-                                            ? html`<span class="sh-badge is-reload">${t("badge_reload")}</span>`
+                                            ? html`<span class="kc-chip is-compact sh-badge is-reload">${t("badge_reload")}</span>`
                                             : nothing
                                         }
                                       </span>

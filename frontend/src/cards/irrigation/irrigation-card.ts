@@ -537,7 +537,7 @@ export class KrautControlIrrigationCard extends LitElement {
                   : nothing
               }
             </button>
-            <span class="irr-vwc-pill is-${pillKey}">
+            <span class="kc-chip is-compact irr-vwc-pill is-${pillKey}">
               <ha-icon icon=${pill.icon} aria-hidden="true"></ha-icon>
               <span>${pill.label}</span>
             </span>

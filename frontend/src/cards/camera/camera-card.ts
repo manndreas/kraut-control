@@ -21,6 +21,7 @@ import {
   KC_ALERT_STYLES,
   KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
+  KC_CHIP_STYLES,
   KC_SEGMENTED_STYLES,
   KC_TOKENS,
 } from "../../styles/tokens.ts";
@@ -74,6 +75,7 @@ export class KrautControlCameraCard extends LitElement {
     KC_CARD_CHROME_STYLES,
     KC_ALERT_STYLES,
     KC_BUTTON_STYLES,
+    KC_CHIP_STYLES,
     KC_SEGMENTED_STYLES,
     KC_MEDIA_LIGHTBOX_STYLES,
     CAMERA_CARD_STYLES,
@@ -1016,7 +1018,7 @@ export class KrautControlCameraCard extends LitElement {
                       <h2 class="cam-title">${activeCam.label || this._t("heading")}</h2>
                       ${
                         data.run_day !== undefined
-                          ? html`<span class="cam-phase-chip kc-tabular" data-camera-phase-chip="true">
+                          ? html`<span class="kc-chip is-compact kc-chip-truncate cam-phase-chip kc-tabular" data-camera-phase-chip="true">
                               ${
                                 phaseText
                                   ? this._t("day_phase", {

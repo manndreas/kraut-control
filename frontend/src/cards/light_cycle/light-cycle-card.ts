@@ -520,7 +520,7 @@ export class KrautControlLightCycleCard extends LitElement {
             inspection && scrubPct !== null
               ? html`
                 <span
-                  class="lc-scrub-tip"
+                  class="kc-chip is-compact lc-scrub-tip"
                   style="--lc-scrub-x:${scrubPct.toFixed(2)}%"
                 >
                   <strong>${inspection.timeText}</strong>
@@ -873,7 +873,7 @@ export class KrautControlLightCycleCard extends LitElement {
                     geneticsLabel
                       ? html`
                         <span
-                          class="lc-genetics-badge ${isAutoflower ? "is-auto" : ""}"
+                          class="kc-chip is-compact lc-genetics-badge ${isAutoflower ? "is-auto" : ""}"
                           data-genetics-badge="true"
                           data-genetics-type=${String(d.genetics_type || "")}
                         >

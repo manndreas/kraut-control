@@ -392,16 +392,7 @@ export const PHASE_TIP_STYLES = css`
   }
 
   .pt-sub-vwc {
-    display: inline-flex;
-    align-items: center;
-    padding: 1px 7px;
-    border-radius: var(--kc-radius-pill);
-    background: color-mix(in srgb, var(--info-color, #039be5) 11%, transparent);
-    border: 1px solid color-mix(in srgb, var(--info-color, #039be5) 32%, transparent);
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
-    color: var(--primary-text-color);
-    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
   .pt-sub-tip {

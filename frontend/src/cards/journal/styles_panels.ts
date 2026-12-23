@@ -171,17 +171,9 @@ export const JOURNAL_PANELS_STYLES = css`
 
   /* AI Grow Check journal entries */
   .jr-ai-badge {
-    display: inline-flex;
-    align-items: center;
     gap: 3px;
-    padding: 1px 7px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid color-mix(in srgb, #7e57c2 40%, var(--kc-divider));
+    border-color: color-mix(in srgb, #7e57c2 40%, var(--kc-divider));
     background: color-mix(in srgb, #7e57c2 12%, var(--kc-surface-card));
-    color: var(--primary-text-color);
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
-    line-height: 1.3;
     --mdc-icon-size: 12px;
   }
 
@@ -337,22 +329,11 @@ export const JOURNAL_PANELS_STYLES = css`
   }
 
   .jr-cat-pill {
-    appearance: none;
-    border: 1px solid var(--kc-divider);
+    min-height: 31px;
     background: var(--kc-surface-card);
     color: var(--secondary-text-color);
-    border-radius: var(--kc-radius-pill);
-    padding: 4px 10px;
-    min-height: 31px;
-    font-family: inherit;
-    font-size: var(--kc-font-xs);
     font-weight: 600;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
     --mdc-icon-size: 15px;
-    transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
   }
 
   .jr-cat-pill ha-icon {
@@ -363,8 +344,9 @@ export const JOURNAL_PANELS_STYLES = css`
     );
   }
 
-  .jr-cat-pill:hover {
+  .jr-cat-pill:hover:not(:disabled) {
     color: var(--primary-text-color);
+    background: var(--kc-surface-card);
     border-color: color-mix(in srgb, var(--cat-color, var(--primary-color, #03a9f4)) 55%, transparent);
   }
 

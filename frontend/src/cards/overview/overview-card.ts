@@ -604,7 +604,7 @@ export class KrautControlOverviewCard extends LitElement {
           isPrimary && extraCount > 0
             ? html`<button
                 type="button"
-                class="ov-alert-more ${hasHiddenError ? "has-error" : ""} kc-tabular"
+                class="kc-chip is-filter ov-alert-more ${hasHiddenError ? "has-error" : ""} kc-tabular"
                 data-alerts-more=${String(extraCount)}
                 aria-expanded=${this._alertsExpanded ? "true" : "false"}
                 aria-controls=${this._alertsExpanded ? "ov-alert-overflow" : nothing}
@@ -921,7 +921,7 @@ export class KrautControlOverviewCard extends LitElement {
               loading="lazy"
               @error=${() => this._onDarkSnapshotError(snapshotPath)}
             />
-            <span class="ov-camera-pill" data-camera-dark="true" aria-hidden="true">
+            <span class="kc-chip is-compact ov-camera-pill" data-camera-dark="true" aria-hidden="true">
               <ha-icon icon="mdi:weather-night"></ha-icon>
               <span>${this._t("camera_dark_period")} · ${this._t("camera_last_snapshot")}</span>
             </span>
@@ -1026,7 +1026,7 @@ export class KrautControlOverviewCard extends LitElement {
         />
         ${
           this._camStale
-            ? html`<span class="ov-camera-pill" data-camera-stale="true" aria-hidden="true">
+            ? html`<span class="kc-chip is-compact ov-camera-pill" data-camera-stale="true" aria-hidden="true">
                 <ha-icon icon="mdi:camera-timer"></ha-icon>
                 <span>${this._t("camera_stale")}</span>
               </span>`
@@ -1132,14 +1132,14 @@ export class KrautControlOverviewCard extends LitElement {
                     <span class="ov-title">${growboxName}</span>
                   </span>
                   <span class="ov-context-row">
-                    <span class="ov-phase-pill" data-phase=${data.phase || ""} title=${phaseLabel}>
+                    <span class="kc-chip is-compact ov-phase-pill" data-phase=${data.phase || ""} title=${phaseLabel}>
                       <span class="ov-phase-dot" aria-hidden="true"></span>
                       <span class="ov-phase-text">${phaseLabel}</span>
                       <span class="ov-phase-day kc-tabular"
                         >· ${this._t("day_short", { day: data.phase_day ?? 1 })}</span
                       >
                     </span>
-                    <span class="ov-mode-pill mode-${mode}" data-mode=${mode}>
+                    <span class="kc-chip is-compact ov-mode-pill mode-${mode}" data-mode=${mode}>
                       <ha-icon icon=${operatingModeIcon(mode)} aria-hidden="true"></ha-icon>
                       <span>${data.operating_mode_label || mode}</span>
                     </span>

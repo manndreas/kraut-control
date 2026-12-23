@@ -238,7 +238,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-filter-chip {
     min-height: 30px;
-    padding: 4px 10px;
+    padding: 4.5px 10px 3.5px;
     border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 45%, transparent);
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 11%, transparent);
     color: var(--primary-text-color);
@@ -285,7 +285,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-clear-chip {
     min-height: 28px;
-    padding: 3px 10px;
+    padding: 3.5px 10px 2.5px;
   }
 
   .jr-day-climate-grid {
@@ -676,18 +676,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
   }
 
   .jr-cam-pill {
-    display: inline-flex;
-    align-items: center;
-    padding: 1px 7px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
-    color: var(--jr-muted-on-subtle);
-    font-size: var(--kc-font-xs);
-    font-weight: 500;
-    line-height: 1.4;
-    margin-left: 6px;
-    vertical-align: middle;
+    margin-inline-start: 6px;
   }
 
   .jr-inline-star {
@@ -728,16 +717,10 @@ export const JOURNAL_TIMELINE_STYLES = css`
   }
 
   .jr-picked-chip {
-    display: inline-flex;
-    align-items: center;
     gap: 6px;
-    max-width: 100%;
     padding: 3px 6px 3px 4px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid var(--kc-divider);
     background: var(--kc-surface-card);
-    font-size: var(--kc-font-xs);
-    color: var(--primary-text-color);
+    font-weight: 500;
     --mdc-icon-size: 15px;
   }
 

@@ -485,17 +485,21 @@ export class KrautControlClimateChartCard extends LitElement {
           start_time: new Date(startMs).toISOString(),
           end_time: new Date(endMs).toISOString(),
           entity_ids: allEntityIds,
+          include_start_time_state: true,
           minimal_response: true,
           no_attributes: true,
           significant_changes_only: false,
         });
         if (seq !== this._seriesSeq) return;
-        parsed = downsampleSeries(parseHistorySeries(res, entityId), MAX_DOWNSAMPLE_BUCKETS);
+        parsed = downsampleSeries(
+          parseHistorySeries(res, entityId, startMs),
+          MAX_DOWNSAMPLE_BUCKETS,
+        );
         for (const pid of probeIds) {
           nextProbes[pid] =
             pid === entityId
               ? parsed
-              : downsampleSeries(parseHistorySeries(res, pid), MAX_DOWNSAMPLE_BUCKETS);
+              : downsampleSeries(parseHistorySeries(res, pid, startMs), MAX_DOWNSAMPLE_BUCKETS);
         }
       }
       this._settledSeriesKey = seriesKey;

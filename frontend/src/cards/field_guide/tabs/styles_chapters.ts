@@ -69,33 +69,7 @@ export const CHAPTERS_TAB_STYLES = css`
     gap: 6px;
   }
   .hb-cat-chip {
-    appearance: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 28px;
-    padding: 4px 11px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
-    color: var(--fg-muted);
-    font-family: inherit;
-    font-size: var(--kc-font-xs);
-    font-weight: 500;
-    line-height: 1.25;
-    cursor: pointer;
-    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
-  }
-  .hb-cat-chip:hover:not(.is-active) {
-    border-color: var(--primary-color, #03a9f4);
-    color: var(--primary-text-color);
-    background: var(--kc-hover-bg);
-  }
-  .hb-cat-chip.is-active {
-    border-color: var(--primary-color, #03a9f4);
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, var(--kc-surface-card));
-    color: var(--primary-text-color);
-    font-weight: 600;
+    padding: 4.5px 11px 3.5px;
   }
   @container (max-width: 560px) {
     .hb-cat-strip-wrap {
@@ -120,7 +94,7 @@ export const CHAPTERS_TAB_STYLES = css`
       flex: 0 0 auto;
       white-space: nowrap;
       min-height: 32px;
-      padding: 4px 12px;
+      padding: 4.5px 12px 3.5px;
       scroll-snap-align: center;
     }
     .hb-cat-scroll {
@@ -275,17 +249,6 @@ export const CHAPTERS_TAB_STYLES = css`
   .hb-cat-badge {
     grid-area: cat;
     justify-self: start;
-    display: inline-flex;
-    align-items: center;
-    padding: 2px 8px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
-    color: var(--fg-muted);
-    font-size: var(--kc-font-xs);
-    font-weight: 500;
-    line-height: 1.25;
-    max-width: 100%;
   }
   .glossary-row-link {
     grid-area: link;

@@ -14,7 +14,7 @@ import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { NAV_CARD_I18N, type NavCardI18nKey } from "../../generated/i18n/nav_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import { akfDisplayPercent } from "../../shared/format.ts";
-import { KC_CARD_CHROME_STYLES, KC_TOKENS } from "../../styles/tokens.ts";
+import { KC_CARD_CHROME_STYLES, KC_CHIP_STYLES, KC_TOKENS } from "../../styles/tokens.ts";
 import type { HomeAssistant, NavSummaryPayload } from "../../types.ts";
 import { cardConfigForm, cardMeta } from "../meta.ts";
 import {
@@ -109,6 +109,7 @@ export class KrautControlNavCard extends LitElement {
   static override styles = [
     KC_TOKENS,
     KC_CARD_CHROME_STYLES,
+    KC_CHIP_STYLES,
     css`
       :host {
         --nav-primary-accent: color-mix(
@@ -303,52 +304,10 @@ export class KrautControlNavCard extends LitElement {
         flex-shrink: 0;
       }
 
-      /* WCAG 2.1 AA pill badges: primary-text-color + colored semantic icon (Light & Dark safe). */
+      /* WCAG 2.1 AA pill badges layered on KC_CHIP_STYLES (.kc-chip.is-compact). */
       .nav-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        padding: 3px 8px;
-        border-radius: var(--kc-radius-pill);
-        font-size: var(--kc-font-xs);
-        font-weight: 600;
-        line-height: 1.25;
-        font-variant-numeric: tabular-nums;
-        color: var(--primary-text-color);
-        white-space: nowrap;
-      }
-
-      .nav-badge ha-icon {
         --mdc-icon-size: 14px;
-        flex-shrink: 0;
-      }
-
-      .nav-badge.is-warn {
-        background: color-mix(
-          in srgb,
-          var(--warning-color, #f59e0b) 13%,
-          transparent
-        );
-        border: 1px solid
-          color-mix(in srgb, var(--warning-color, #f59e0b) 42%, transparent);
-      }
-
-      .nav-badge.is-warn ha-icon {
-        color: var(--kc-warn-accent);
-      }
-
-      .nav-badge.is-danger {
-        background: color-mix(
-          in srgb,
-          var(--error-color, #e53935) 13%,
-          transparent
-        );
-        border: 1px solid
-          color-mix(in srgb, var(--error-color, #e53935) 42%, transparent);
-      }
-
-      .nav-badge.is-danger ha-icon {
-        color: var(--error-color, #e53935);
+        white-space: nowrap;
       }
 
       .nav-chevron {
@@ -356,6 +315,10 @@ export class KrautControlNavCard extends LitElement {
         color: var(--secondary-text-color);
         opacity: 0.85;
         transition: opacity 0.14s ease, transform 0.14s ease, color 0.14s ease;
+      }
+
+      :host(:dir(rtl)) .nav-chevron {
+        transform: scaleX(-1);
       }
 
       .nav-row:hover .nav-chevron {
@@ -405,7 +368,7 @@ export class KrautControlNavCard extends LitElement {
 
       @container (max-width: 340px) {
         .nav-badge {
-          padding: 2px 7px;
+          padding: 2.5px 7px 1.5px;
           gap: 3px;
         }
       }
@@ -779,14 +742,14 @@ export class KrautControlNavCard extends LitElement {
                           ${
                             akfStatus === "replace"
                               ? html`
-                                <span class="nav-badge is-danger" data-nav-akf="replace">
+                                <span class="kc-chip is-compact is-error nav-badge is-danger" data-nav-akf="replace">
                                   <ha-icon icon="mdi:air-filter" aria-hidden="true"></ha-icon>
                                   <span>${this._lbl("akf_replace_badge")}</span>
                                 </span>
                               `
                               : akfStatus === "warning" && akfWearPct !== null
                                 ? html`
-                                  <span class="nav-badge is-warn" data-nav-akf="warning">
+                                  <span class="kc-chip is-compact is-warn nav-badge" data-nav-akf="warning">
                                     <ha-icon icon="mdi:air-filter" aria-hidden="true"></ha-icon>
                                     <span>${this._lbl("akf_warning_badge", { pct: akfWearPct })}</span>
                                   </span>
@@ -829,7 +792,7 @@ export class KrautControlNavCard extends LitElement {
                           ${
                             faults > 0
                               ? html`
-                                <span class="nav-badge is-danger">
+                                <span class="kc-chip is-compact is-error nav-badge is-danger">
                                   <ha-icon
                                     icon="mdi:alert-circle-outline"
                                     aria-hidden="true"
@@ -839,7 +802,7 @@ export class KrautControlNavCard extends LitElement {
                               `
                               : paused > 0
                                 ? html`
-                                  <span class="nav-badge is-warn">
+                                  <span class="kc-chip is-compact is-warn nav-badge">
                                     <ha-icon
                                       icon="mdi:pause-circle-outline"
                                       aria-hidden="true"

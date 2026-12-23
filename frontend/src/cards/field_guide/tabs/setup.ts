@@ -263,7 +263,7 @@ export function renderSetupTab({
                     ? t.setup_status_rec_one
                     : t.setup_status_recs.replace("{count}", String(recs.length));
                 statusBadge = html`
-                  <span class="setup-pill ${hasP0 ? "badge-danger" : "badge-warn"}">
+                  <span class="kc-chip setup-pill ${hasP0 ? "badge-danger" : "badge-warn"}">
                     <ha-icon
                       icon=${hasP0 ? "mdi:alert-circle-outline" : "mdi:alert-outline"}
                       aria-hidden="true"
@@ -273,7 +273,7 @@ export function renderSetupTab({
                 `;
               } else if (!rep.warmup_complete) {
                 statusBadge = html`
-                  <span class="setup-pill badge-soft">
+                  <span class="kc-chip setup-pill badge-soft">
                     <ha-icon icon="mdi:progress-clock" aria-hidden="true"></ha-icon>
                     <span>
                       ${t.setup_status_warmup
@@ -284,7 +284,7 @@ export function renderSetupTab({
                 `;
               } else {
                 statusBadge = html`
-                  <span class="setup-pill badge-ok">
+                  <span class="kc-chip setup-pill badge-ok">
                     <ha-icon icon="mdi:check-circle-outline" aria-hidden="true"></ha-icon>
                     <span>${t.setup_status_ok}</span>
                   </span>
@@ -305,7 +305,7 @@ export function renderSetupTab({
                         i18nData.setup_stage_label
                           ? html`
                             <span
-                              class="setup-pill setup-stage-pill ${setupStageBadgeClass(rep.setup_stage)}"
+                              class="kc-chip setup-pill setup-stage-pill ${setupStageBadgeClass(rep.setup_stage)}"
                             >
                               <span class="setup-tier-dot" aria-hidden="true"></span>
                               <span>${i18nData.setup_stage_label}</span>
@@ -335,7 +335,7 @@ export function renderSetupTab({
                                   id=${recId}
                                 >
                                   <span
-                                    class="setup-prio-badge ${setupPriorityBadgeClass(r.priority)}"
+                                    class="kc-chip is-compact setup-prio-badge ${setupPriorityBadgeClass(r.priority)}"
                                   >
                                     ${r.priority || ""}
                                   </span>
@@ -431,7 +431,7 @@ export function renderSetupTab({
                             rowStatus = html`
                               <button
                                 type="button"
-                                class="setup-rec-link ${isP0Bottleneck ? "is-danger" : ""}"
+                                class="kc-chip is-compact setup-rec-link ${isP0Bottleneck ? "is-danger" : ""}"
                                 data-scroll-rec=${targetId}
                                 @click=${() => callbacks.onScrollToRecommendation(targetId)}
                               >
@@ -482,13 +482,13 @@ export function renderSetupTab({
                                 ${
                                   isNotNeeded
                                     ? html`
-                                      <span class="setup-tier-badge badge-tier-0 is-not-needed">
+                                      <span class="kc-chip is-compact setup-tier-badge badge-tier-0 is-not-needed">
                                         <span>${impLabel}</span>
                                       </span>
                                     `
                                     : html`
                                       <span
-                                        class="setup-tier-badge ${setupTierBadgeClass(c.tier)}"
+                                        class="kc-chip is-compact setup-tier-badge ${setupTierBadgeClass(c.tier)}"
                                       >
                                         <span class="setup-tier-dot" aria-hidden="true"></span>
                                         <span>${`${tierPrefix}${c.tier_label || c.tier || ""}`}</span>
@@ -587,7 +587,7 @@ export function renderSetupTab({
                   aria-hidden="true"
                 ></ha-icon>
                 <span class="setup-where-title">${title}</span>
-                <span class="setup-where-badge">${settingsMap.length}</span>
+                <span class="kc-chip is-compact setup-where-badge">${settingsMap.length}</span>
               </span>
               <ha-icon
                 class="setup-where-chevron"
@@ -638,7 +638,7 @@ export function renderSetupTab({
                     <div class="setup-where-filters" role="group" aria-label=${title}>
                       <button
                         type="button"
-                        class="setup-where-filter-chip ${activeSource === null ? "is-active" : ""}"
+                        class="kc-chip is-filter setup-where-filter-chip ${activeSource === null ? "is-active" : ""}"
                         aria-pressed=${activeSource === null ? "true" : "false"}
                         data-where-source-filter="all"
                         @click=${() => callbacks.onSelectSettingsSource?.(null)}
@@ -652,7 +652,7 @@ export function renderSetupTab({
                         return html`
                           <button
                             type="button"
-                            class="setup-where-filter-chip ${meta.cls} ${active ? "is-active" : ""}"
+                            class="kc-chip is-filter setup-where-filter-chip ${meta.cls} ${active ? "is-active" : ""}"
                             aria-pressed=${active ? "true" : "false"}
                             data-where-source-filter=${src}
                             @click=${() => callbacks.onSelectSettingsSource?.(active ? null : src)}
@@ -678,7 +678,7 @@ export function renderSetupTab({
                           <li class="setup-where-item" data-where-id=${item.id}>
                             <div class="setup-where-item-head">
                               <strong class="setup-where-topic">${item.topic}</strong>
-                              <span class="setup-where-source ${meta.cls}">
+                              <span class="kc-chip is-compact setup-where-source ${meta.cls}">
                                 <ha-icon icon=${meta.icon} aria-hidden="true"></ha-icon>
                                 <span>${srcLabel}</span>
                               </span>

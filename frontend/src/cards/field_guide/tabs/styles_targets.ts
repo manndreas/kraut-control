@@ -126,17 +126,8 @@ export const TARGETS_TAB_STYLES = css`
     color: var(--primary-text-color);
   }
   .targets-active-pill {
-    display: inline-flex;
-    align-items: center;
-    padding: 1px 7px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 38%, var(--kc-divider));
+    border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 38%, var(--kc-divider));
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 13%, var(--kc-surface-card));
-    color: var(--primary-text-color);
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
-    line-height: 1.3;
-    max-width: 100%;
     white-space: nowrap;
   }
   .targets-light-pill {

@@ -482,7 +482,7 @@ export class KrautControlPhaseTipCard extends LitElement {
                       <div class="pt-sub-head">
                         <ha-icon icon="mdi:water-percent" aria-hidden="true"></ha-icon>
                         <span class="pt-sub-name">${sub.name}</span>
-                        <span class="pt-sub-vwc">VWC ${sub.vwc_band}${isGermanLang(lang) ? "\u00a0%" : "%"}</span>
+                        <span class="kc-chip is-compact is-info pt-sub-vwc">VWC ${sub.vwc_band}${isGermanLang(lang) ? "\u00a0%" : "%"}</span>
                       </div>
                       <p class="pt-sub-tip">${renderInlineMd(sub.tip)}</p>
                     </div>

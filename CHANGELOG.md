@@ -83,6 +83,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Unified Pill Primitives, Optical Centering, RTL & Climate History Edges:**
+  Consolidated all custom card pills, badges, and filter chips across all 14
+  cards onto shared `KC_CHIP_STYLES` / `KC_BUTTON_STYLES` primitives with
+  optical Roboto vertical centering, aligned polymorphic `<button>`/`<div>` KPI
+  tiles, migrated shared tokens to CSS logical properties with `:dir(rtl)`
+  mirroring, anchored Climate History curves flush to the left window edge via
+  `include_start_time_state`, and added entry-bundle content-hash cache-busting
+  (`?v=<version>-<sha256>`).
 - **Pre-v1.0 Clean-Slate Schema & API Cleanup:** Reset config-entry and runtime
   storage to a clean `v1.1` schema (dropping pre-v1.0 legacy migration paths),
   consolidated report and service media fields to plural lists
