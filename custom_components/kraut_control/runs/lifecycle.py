@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+import secrets
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -26,6 +27,7 @@ from ..const import (
     EXPORT_FORMATS,
     HARVEST_SLOT_ANY_TIME,
     HARVEST_SLOT_PREFERENCES,
+    JOURNAL_TAG_PHASE_CHANGE,
 )
 from ..engine import (
     ActionHintState,
@@ -42,9 +44,8 @@ from ..persistence import (
     PhaseRecord,
     RunJournalEntry,
     RunMetadata,
-    RunSnapshotRecord,
     StoredGrowboxState,
-    bound_run_snapshots,
+    bound_run_journal,
 )
 from ..persistence.codec.primitives import (
     optional_harvest_day,
@@ -52,14 +53,14 @@ from ..persistence.codec.primitives import (
     optional_positive_int,
 )
 from .export import async_build_growbox_export, async_save_export_file
-from .journal import sort_and_bound_journal
 from .metrics import FLOWER_PHASES, compute_run_summary_view, run_display_name
 from .repository import runs_of
 from .snapshots import (
     async_generate_run_timelapse,
-    filter_timelapse_snapshots,
-    group_snapshots_by_camera,
+    filter_timelapse_media,
+    group_media_by_camera,
     timelapse_rel_path_for_run,
+    unique_run_media,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -138,28 +139,13 @@ def clean_optional_positive_float(raw: Any) -> float | None:
     return optional_positive_float(raw)
 
 
-def _merge_run_snapshots(
-    existing: tuple[RunSnapshotRecord, ...],
-    extra: list[RunSnapshotRecord],
-) -> tuple[RunSnapshotRecord, ...]:
-    if not extra:
-        return existing
-    seen = {rec.file_path for rec in existing}
-    merged = list(existing)
-    for rec in extra:
-        if rec.file_path not in seen:
-            seen.add(rec.file_path)
-            merged.append(rec)
-    return tuple(bound_run_snapshots(merged))
-
-
 def _merge_run_journal(
     existing: tuple[RunJournalEntry, ...],
     extra: list[RunJournalEntry],
 ) -> tuple[RunJournalEntry, ...]:
     if not extra:
         return existing
-    return tuple(sort_and_bound_journal([*existing, *extra]))
+    return tuple(bound_run_journal([*existing, *extra]))
 
 
 def clean_optional_genetics(raw: Any) -> str | None:
@@ -207,7 +193,6 @@ def build_run_summary(
     phase_history: tuple[PhaseRecord, ...] = (),
     role_energy_kwh: tuple[tuple[str, float], ...] = (),
     notes: str | None = None,
-    snapshots: tuple[RunSnapshotRecord, ...] = (),
     timelapse_paths: tuple[tuple[str, str], ...] = (),
     journal: tuple[RunJournalEntry, ...] = (),
 ) -> LastRunSummary:
@@ -255,7 +240,6 @@ def build_run_summary(
         phase_history=phase_history,
         role_energy_kwh=role_energy_kwh,
         notes=notes,
-        snapshots=snapshots,
         timelapse_paths=timelapse_paths,
         journal=journal,
     )
@@ -314,7 +298,6 @@ def archive_active_cultivation_run(
         phase_history=tuple(closed_phases),
         role_energy_kwh=prev.energy.role_energy_kwh,
         notes=clean_optional_text(notes),
-        snapshots=tuple(state.current_run_snapshots),
         journal=tuple(state.current_run_journal),
     )
     state.append_archived_run(summary)
@@ -338,7 +321,6 @@ def enrich_latest_run_with_drying(
     drying_kwh = round(counters.energy.energy_kwh_current_run, 4)
     merged_notes = merge_notes(latest.notes, clean_optional_text(notes))
     merged_journal = _merge_run_journal(latest.journal, state.current_run_journal)
-    merged_snapshots = _merge_run_snapshots(latest.snapshots, state.current_run_snapshots)
     resolved_yield = (
         clean_optional_positive_float(dry_yield_grams)
         if dry_yield_grams is not None
@@ -351,7 +333,6 @@ def enrich_latest_run_with_drying(
         drying_finished_at=now,
         notes=merged_notes,
         metadata=replace(latest.metadata, dry_yield_grams=resolved_yield),
-        snapshots=merged_snapshots,
         journal=merged_journal,
     )
     state.update_latest_archived_run(updated)
@@ -395,12 +376,12 @@ async def async_maybe_auto_export(
         entry.options.get(CONF_CAMERA_TIMELAPSE_GIF, DEFAULT_CAMERA_TIMELAPSE_GIF)
     )
     active_summary = summary
-    if want_timelapse and len(summary.snapshots) >= 2:
+    if want_timelapse and len(unique_run_media(summary.journal, camera_only=True)) >= 2:
         configured_cams = resolve_configured_cameras(entry.options)
-        buckets = group_snapshots_by_camera(summary.snapshots, configured_cameras=configured_cams)
+        buckets = group_media_by_camera(summary.journal, configured_cameras=configured_cams)
         tl_map: dict[str, str] = dict(summary.timelapse_paths)
         for bucket in buckets:
-            eligible_paths = filter_timelapse_snapshots(bucket.snapshots)
+            eligible_paths = filter_timelapse_media(bucket.media)
             if len(eligible_paths) < 2:
                 continue
             out_rel = timelapse_rel_path_for_run(
@@ -540,10 +521,9 @@ def apply_start_new_run(
         should_increment_counter = True
     elif state.active_phase is GrowthPhase.CURING and already_archived:
         latest = runs_of(state).require_latest_archived()
-        if state.current_run_journal or state.current_run_snapshots:
+        if state.current_run_journal:
             latest = replace(
                 latest,
-                snapshots=_merge_run_snapshots(latest.snapshots, state.current_run_snapshots),
                 journal=_merge_run_journal(latest.journal, state.current_run_journal),
             )
             state.update_latest_archived_run(latest)
@@ -601,7 +581,6 @@ def apply_start_new_run(
     state.harvest_ready_marked = False
     state.harvest_slot_fired_at = None
     state.harvest_slot_active_window_end = None
-    state.current_run_snapshots = []
     state.current_run_journal = []
 
     if operating_mode is not None:
@@ -684,6 +663,19 @@ def apply_phase_change(
         if prev.run_started_at is not None
         else new_phase_start
     )
+    # Automatically log phase transitions as normal editable/deletable journal entries.
+    if prev_phase is not next_phase or custom_recipe_name is not None:
+        state.append_journal_entry(
+            RunJournalEntry(
+                entry_id=secrets.token_hex(6),
+                timestamp_utc=now,
+                run_day=days_since(run_start, now),
+                phase=next_phase.value,
+                phase_day=clamped_day,
+                tags=(JOURNAL_TAG_PHASE_CHANGE,),
+                text=custom_recipe_name.strip() if custom_recipe_name else "",
+            )
+        )
     # Reset phase-specific control accumulators so PI/PPFD loops re-converge to new targets.
     state.counters = replace(
         prev,
@@ -842,14 +834,12 @@ def apply_finish_run(
         if (
             cleaned is not None
             or state.current_run_journal
-            or state.current_run_snapshots
             or cleaned_yield != latest.metadata.dry_yield_grams
         ):
             latest = replace(
                 latest,
                 notes=merge_notes(latest.notes, cleaned),
                 metadata=replace(latest.metadata, dry_yield_grams=cleaned_yield),
-                snapshots=_merge_run_snapshots(latest.snapshots, state.current_run_snapshots),
                 journal=_merge_run_journal(latest.journal, state.current_run_journal),
             )
             state.update_latest_archived_run(latest)
@@ -885,7 +875,6 @@ def apply_finish_run(
     state.harvest_ready_marked = False
     state.harvest_slot_fired_at = None
     state.harvest_slot_active_window_end = None
-    state.current_run_snapshots = []
     state.current_run_journal = []
     if next_phase is GrowthPhase.CURING:
         # Curing happens in jars outside active tent climate control; park tent in Standby.

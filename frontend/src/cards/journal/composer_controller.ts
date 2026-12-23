@@ -1,9 +1,9 @@
 /**
- * Lit `ReactiveController` managing Grow Journal mutations and editor forms:
- * - Add-note composer (category, text, backdate timestamp, photo attach mode)
+ * Lit `ReactiveController` managing unified Grow Journal mutations and editor forms:
+ * - Add-entry composer (tags, text, Markdown body, trichomes, backdate timestamp, photo attach)
  * - Run-metadata editor drawer
- * - Inline entry edit and entry/snapshot delete confirmation states
- * - Immediate camera snapshot capture
+ * - Unified inline entry edit (every field on every entry) & delete confirmation states
+ * - 1-click Star toggle, Lightbox quick-edit/remove, and immediate camera snapshot capture
  */
 
 import type { ReactiveController, ReactiveControllerHost } from "lit";
@@ -23,17 +23,18 @@ import {
   addJournalEntryService,
   captureSnapshotService,
   deleteJournalEntryService,
-  deleteSnapshotService,
+  patchJournalEntryService,
   saveRunMetadataService,
   updateJournalEntryService,
-  updateSnapshotService,
 } from "./actions.ts";
 import {
+  addTagsToList,
   type EntryEditDraft,
   MAX_JOURNAL_SNAPSHOT_PATHS,
   type PhotoAttachMode,
   parseOptionalTrichomeDraft,
   type RunMetadataDraft,
+  toggleTagInList,
 } from "./formatters.ts";
 import { isoToDatetimeLocal } from "./timeline.ts";
 
@@ -51,10 +52,8 @@ export interface JournalComposerOptions {
   isLightboxOpen?: () => boolean;
   setLightboxActionError?: (message: string) => void;
   onPanelOpen: () => void;
-  onSnapshotDeleted: (filePath: string) => void;
+  onMediaRemoved: (filePath: string) => void;
 }
-
-type JournalDeleteConfirm = { kind: "entry"; id: string } | { kind: "snapshot"; filePath: string };
 
 function _escapeAttr(value: string): string {
   if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
@@ -66,16 +65,20 @@ function _escapeAttr(value: string): string {
 export class JournalComposerController implements ReactiveController {
   private readonly _host: ReactiveControllerHost & HTMLElement;
   private readonly _options: JournalComposerOptions;
-  private readonly _deleteConfirm: ConfirmActionController<JournalDeleteConfirm>;
+  private readonly _deleteConfirm: ConfirmActionController<string>;
 
   public composerOpen = false;
   public backdateOpen = false;
-  public category = "note";
+  public tags: string[] = ["note"];
+  public customTagInput = "";
   public noteText = "";
+  public bodyText = "";
+  public showBody = false;
   public noteTimestamp = "";
   public trichomeClear = "";
   public trichomeCloudy = "";
   public trichomeAmber = "";
+  public showTrichomes = false;
   public photoMode: PhotoAttachMode = "none";
   public selectedSnapshotPaths: string[] = [];
   public photoPickerOpen = false;
@@ -87,18 +90,14 @@ export class JournalComposerController implements ReactiveController {
 
   public editingEntry: EntryEditDraft | null = null;
   public capturingSnapshot = false;
-  public updatingSnapshot = false;
+  public updatingEntry = false;
   public submitting = false;
 
   constructor(host: ReactiveControllerHost & HTMLElement, options: JournalComposerOptions) {
     this._host = host;
     this._options = options;
-    this._deleteConfirm = new ConfirmActionController<JournalDeleteConfirm>(host, {
-      isEqual: (a, b) =>
-        a.kind === b.kind &&
-        (a.kind === "entry"
-          ? a.id === (b as { kind: "entry"; id: string }).id
-          : a.filePath === (b as { kind: "snapshot"; filePath: string }).filePath),
+    this._deleteConfirm = new ConfirmActionController<string>(host, {
+      isEqual: (a, b) => a === b,
       restoreFocusOnToggle: true,
       requireConnected: false,
       isBusy: () => this.submitting,
@@ -111,13 +110,7 @@ export class JournalComposerController implements ReactiveController {
   hostDisconnected(): void {}
 
   get confirmDeleteEntryId(): string | null {
-    const pending = this._deleteConfirm.pending;
-    return pending?.kind === "entry" ? pending.id : null;
-  }
-
-  get confirmDeleteSnapshotPath(): string | null {
-    const pending = this._deleteConfirm.pending;
-    return pending?.kind === "snapshot" ? pending.filePath : null;
+    return this._deleteConfirm.pending;
   }
 
   /** Forward card-level Escape keydown to active inline delete confirmations. */
@@ -146,11 +139,16 @@ export class JournalComposerController implements ReactiveController {
   reset(): void {
     this.composerOpen = false;
     this.backdateOpen = false;
+    this.tags = ["note"];
+    this.customTagInput = "";
     this.noteText = "";
+    this.bodyText = "";
+    this.showBody = false;
     this.noteTimestamp = "";
     this.trichomeClear = "";
     this.trichomeCloudy = "";
     this.trichomeAmber = "";
+    this.showTrichomes = false;
     this.photoMode = "none";
     this.selectedSnapshotPaths = [];
     this.photoPickerOpen = false;
@@ -182,9 +180,7 @@ export class JournalComposerController implements ReactiveController {
     let changed = false;
     if (
       this.editingEntry &&
-      !timeline.some(
-        (item) => item.kind === "journal" && item.entry_id === this.editingEntry?.entryId,
-      )
+      !timeline.some((item) => item.entry_id === this.editingEntry?.entryId)
     ) {
       this.editingEntry = null;
       changed = true;
@@ -194,12 +190,14 @@ export class JournalComposerController implements ReactiveController {
       this.selectedSnapshotPaths = this.selectedSnapshotPaths.filter((fp) => validPaths.has(fp));
       changed = true;
     }
-    this._deleteConfirm.reconcile((pending) =>
-      pending.kind === "entry"
-        ? timeline.some((item) => item.kind === "journal" && item.entry_id === pending.id)
-        : snapshots.some((snap) => snap.file_path === pending.filePath) ||
-          timeline.some((item) => item.file_path === pending.filePath),
-    );
+    if (this.editingEntry?.snapshotPaths.some((fp) => !validPaths.has(fp))) {
+      this.editingEntry = {
+        ...this.editingEntry,
+        snapshotPaths: this.editingEntry.snapshotPaths.filter((fp) => validPaths.has(fp)),
+      };
+      changed = true;
+    }
+    this._deleteConfirm.reconcile((entryId) => timeline.some((item) => item.entry_id === entryId));
     if (changed) this._host.requestUpdate();
   }
 
@@ -219,39 +217,6 @@ export class JournalComposerController implements ReactiveController {
       this._focusSelectorAfterUpdate("#jr-note-input", () => this.composerOpen);
     }
     this._host.requestUpdate();
-  }
-
-  openComposerForSnapshot(
-    run: JournalRunSummary,
-    filePath: string,
-    capturedAt?: string | null,
-  ): void {
-    const clean = filePath.trim();
-    if (!clean) return;
-    this.composerOpen = true;
-    this.editRunOpen = false;
-    this._options.onPanelOpen();
-    this.backdateOpen = false;
-    this.photoPickerOpen = false;
-    this.photoMode = "none";
-    if (!this.selectedSnapshotPaths.includes(clean)) {
-      this.selectedSnapshotPaths = [clean, ...this.selectedSnapshotPaths].slice(
-        0,
-        MAX_JOURNAL_SNAPSHOT_PATHS,
-      );
-    }
-    this.noteTimestamp =
-      run.status === "completed"
-        ? isoToDatetimeLocal(capturedAt || run.finished_at || run.started_at)
-        : "";
-    this._host.requestUpdate();
-    void this._host.updateComplete.then(() => {
-      if (!this._host.isConnected || !this.composerOpen) return;
-      const input = this._host.shadowRoot?.getElementById("jr-note-input");
-      if (input && typeof input.focus === "function") {
-        input.focus();
-      }
-    });
   }
 
   togglePhotoPicker(): void {
@@ -321,14 +286,46 @@ export class JournalComposerController implements ReactiveController {
     }
   }
 
-  setCategory(value: string): void {
-    this.category = value;
-    if (
-      value === "trichome_check" &&
-      !this.trichomeClear &&
-      !this.trichomeCloudy &&
-      !this.trichomeAmber
-    ) {
+  toggleComposerTag(tagId: string): void {
+    const wasSelected = this.tags.some((t) => t.toLowerCase() === tagId.toLowerCase());
+    this.tags = toggleTagInList(this.tags, tagId);
+    if (!wasSelected && tagId === "trichome_check") {
+      this.showTrichomes = true;
+      if (!this.trichomeClear && !this.trichomeCloudy && !this.trichomeAmber) {
+        this.trichomeClear = "10";
+        this.trichomeCloudy = "75";
+        this.trichomeAmber = "15";
+      }
+    }
+    this._host.requestUpdate();
+  }
+
+  setComposerCustomTagInput(value: string): void {
+    this.customTagInput = value;
+    this._host.requestUpdate();
+  }
+
+  commitComposerCustomTag(): void {
+    const raw = this.customTagInput.trim();
+    if (!raw) return;
+    this.tags = addTagsToList(this.tags, raw, this._options.getPayload()?.preset_tags);
+    this.customTagInput = "";
+    this._host.requestUpdate();
+  }
+
+  toggleComposerBody(): void {
+    this.showBody = !this.showBody;
+    this._host.requestUpdate();
+  }
+
+  setBodyText(value: string): void {
+    this.bodyText = value;
+    this._host.requestUpdate();
+  }
+
+  toggleComposerTrichomes(): void {
+    this.showTrichomes = !this.showTrichomes;
+    if (this.showTrichomes && !this.trichomeClear && !this.trichomeCloudy && !this.trichomeAmber) {
       this.trichomeClear = "10";
       this.trichomeCloudy = "75";
       this.trichomeAmber = "15";
@@ -374,15 +371,32 @@ export class JournalComposerController implements ReactiveController {
     if (!item.entry_id) return;
     this._deleteConfirm.close(false);
     const entryId = item.entry_id;
+    const mediaExcl: Record<string, boolean> = {};
+    const snapPaths: string[] = [];
+    for (const m of item.media || []) {
+      snapPaths.push(m.file_path);
+      if (m.source === "camera") {
+        mediaExcl[m.file_path] = Boolean(m.exclude_from_timelapse);
+      }
+    }
     this.editingEntry = {
       entryId,
-      category: item.category || "note",
+      tags: [...(item.tags || [])],
+      customTagInput: "",
       text: item.text || "",
+      body: item.body || "",
+      showBody: Boolean(item.body?.trim()),
       timestampLocal: isoToDatetimeLocal(item.timestamp_utc),
       trichomeClear: item.trichome_reading != null ? String(item.trichome_reading.clear_pct) : "",
       trichomeCloudy: item.trichome_reading != null ? String(item.trichome_reading.cloudy_pct) : "",
       trichomeAmber: item.trichome_reading != null ? String(item.trichome_reading.amber_pct) : "",
+      showTrichomes:
+        item.trichome_reading != null || Boolean(item.tags?.includes("trichome_check")),
       hadTrichomeReading: item.trichome_reading != null,
+      snapshotPaths: snapPaths,
+      mediaTimelapseExclusions: mediaExcl,
+      photoPickerOpen: false,
+      photoPickerVisibleCount: COMPOSER_PICKER_PAGE_SIZE,
     };
     this._host.requestUpdate();
     const esc = _escapeAttr(entryId);
@@ -392,10 +406,73 @@ export class JournalComposerController implements ReactiveController {
     );
   }
 
+  startEditEntryById(entryId: string): boolean {
+    const timeline = this._options.getPayload()?.timeline || [];
+    const matched = timeline.find((item) => item.entry_id === entryId);
+    if (!matched) return false;
+    this.startEditEntry(matched);
+    return true;
+  }
+
   updateEditingEntry(patch: Partial<EntryEditDraft>): void {
     if (!this.editingEntry) return;
     this.editingEntry = { ...this.editingEntry, ...patch };
     this._host.requestUpdate();
+  }
+
+  toggleEditTag(tagId: string): void {
+    if (!this.editingEntry) return;
+    const wasSelected = this.editingEntry.tags.some((t) => t.toLowerCase() === tagId.toLowerCase());
+    const nextTags = toggleTagInList(this.editingEntry.tags, tagId);
+    const patch: Partial<EntryEditDraft> = { tags: nextTags };
+    if (!wasSelected && tagId === "trichome_check") {
+      patch.showTrichomes = true;
+    }
+    this.updateEditingEntry(patch);
+  }
+
+  commitEditCustomTag(): void {
+    if (!this.editingEntry) return;
+    const raw = this.editingEntry.customTagInput.trim();
+    if (!raw) return;
+    const nextTags = addTagsToList(
+      this.editingEntry.tags,
+      raw,
+      this._options.getPayload()?.preset_tags,
+    );
+    this.updateEditingEntry({ tags: nextTags, customTagInput: "" });
+  }
+
+  toggleEditPhoto(filePath: string): void {
+    if (!this.editingEntry) return;
+    const clean = filePath.trim();
+    if (!clean) return;
+    const cur = this.editingEntry.snapshotPaths;
+    if (cur.includes(clean)) {
+      this.updateEditingEntry({ snapshotPaths: cur.filter((fp) => fp !== clean) });
+    } else if (cur.length < MAX_JOURNAL_SNAPSHOT_PATHS) {
+      const snaps = this._options.getPayload()?.snapshots || [];
+      const matched = snaps.find((s) => s.file_path === clean);
+      const nextExcl = { ...this.editingEntry.mediaTimelapseExclusions };
+      if (matched && matched.source === "camera" && !(clean in nextExcl)) {
+        nextExcl[clean] = Boolean(matched.exclude_from_timelapse);
+      }
+      this.updateEditingEntry({
+        snapshotPaths: [...cur, clean],
+        mediaTimelapseExclusions: nextExcl,
+      });
+    }
+  }
+
+  toggleEditMediaTimelapse(filePath: string): void {
+    if (!this.editingEntry) return;
+    const prev = Boolean(this.editingEntry.mediaTimelapseExclusions[filePath]);
+    this.updateEditingEntry({
+      mediaTimelapseExclusions: {
+        ...this.editingEntry.mediaTimelapseExclusions,
+        [filePath]: !prev,
+      },
+    });
   }
 
   cancelEditEntry(restoreFocus = false): void {
@@ -410,36 +487,15 @@ export class JournalComposerController implements ReactiveController {
   toggleConfirmDeleteEntry(entryId: string): void {
     this.editingEntry = null;
     const esc = _escapeAttr(entryId);
-    this._deleteConfirm.open(
-      { kind: "entry", id: entryId },
-      {
-        open: `[data-confirm-entry-cancel="${esc}"]`,
-        returnPrimary: `[data-delete-entry="${esc}"]`,
-        returnFallback: "#jr-run-select",
-      },
-    );
+    this._deleteConfirm.open(entryId, {
+      open: `[data-confirm-entry-cancel="${esc}"]`,
+      returnPrimary: `[data-delete-entry="${esc}"]`,
+      returnFallback: "#jr-run-select",
+    });
   }
 
   cancelConfirmDeleteEntry(): void {
-    if (this._deleteConfirm.pending?.kind === "entry") {
-      this._deleteConfirm.cancel();
-    }
-  }
-
-  toggleConfirmDeleteSnapshot(filePath: string): void {
-    const esc = _escapeAttr(filePath);
-    this._deleteConfirm.open(
-      { kind: "snapshot", filePath },
-      {
-        open: `[data-confirm-snapshot-cancel="${esc}"]`,
-        returnPrimary: `[data-delete-snapshot="${esc}"]`,
-        returnFallback: "#jr-run-select",
-      },
-    );
-  }
-
-  cancelConfirmDeleteSnapshot(): void {
-    if (this._deleteConfirm.pending?.kind === "snapshot") {
+    if (this._deleteConfirm.pending !== null) {
       this._deleteConfirm.cancel();
     }
   }
@@ -485,12 +541,19 @@ export class JournalComposerController implements ReactiveController {
     const run = payload?.selected_run;
     const entityId = payload?.status_entity_id || this._options.getFallbackEntity();
     const text = this.noteText.trim();
+    const body = this.bodyText.trim();
     const L = this._options.getLabels();
-    const tri =
-      this.category === "trichome_check"
-        ? parseOptionalTrichomeDraft(this.trichomeClear, this.trichomeCloudy, this.trichomeAmber)
-        : { provided: false, valid: true, sum: 0, clear: 0, cloudy: 0, amber: 0 };
-    if (!hass || !entityId || !run || !text || !tri.valid || this.submitting) return;
+    const finalTags = this.customTagInput.trim()
+      ? addTagsToList(this.tags, this.customTagInput, payload?.preset_tags)
+      : this.tags;
+    const tri = this.showTrichomes
+      ? parseOptionalTrichomeDraft(this.trichomeClear, this.trichomeCloudy, this.trichomeAmber)
+      : { provided: false, valid: true, sum: 0, clear: 0, cloudy: 0, amber: 0 };
+    const hasMedia = this.photoMode !== "none" || this.selectedSnapshotPaths.length > 0;
+    const hasContent = Boolean(
+      text || body || hasMedia || tri.provided || finalTags.includes("phase_change"),
+    );
+    if (!hass || !entityId || !run || !hasContent || !tri.valid || this.submitting) return;
 
     const actionGen = this._options.getActionGen?.();
     this.submitting = true;
@@ -504,7 +567,8 @@ export class JournalComposerController implements ReactiveController {
           runId: run.run_id,
           isArchivedRun: run.status === "completed",
           text,
-          category: this.category,
+          body,
+          tags: finalTags,
           noteTimestamp: this.noteTimestamp,
           photoMode: this.photoMode,
           snapshotPaths: this.selectedSnapshotPaths,
@@ -518,10 +582,14 @@ export class JournalComposerController implements ReactiveController {
       const stillActiveRun = this._options.isActiveMutationTarget(run.selector, actionGen);
       if (stillActiveRun) {
         this.noteText = "";
+        this.bodyText = "";
+        this.showBody = false;
+        this.customTagInput = "";
         this.noteTimestamp = "";
         this.trichomeClear = "";
         this.trichomeCloudy = "";
         this.trichomeAmber = "";
+        this.showTrichomes = false;
         this.backdateOpen = false;
         this.photoMode = "none";
         this.selectedSnapshotPaths = [];
@@ -572,18 +640,32 @@ export class JournalComposerController implements ReactiveController {
     const hass = this._options.getHass();
     const payload = this._options.getPayload();
     const run = payload?.selected_run;
-    const draft = this.editingEntry;
+    const rawDraft = this.editingEntry;
     const entityId = payload?.status_entity_id || this._options.getFallbackEntity();
     const L = this._options.getLabels();
-    if (!hass || !entityId || !run || !draft || this.submitting) return;
+    if (!hass || !entityId || !run || !rawDraft || this.submitting) return;
+    const draft: EntryEditDraft = rawDraft.customTagInput.trim()
+      ? {
+          ...rawDraft,
+          tags: addTagsToList(rawDraft.tags, rawDraft.customTagInput, payload?.preset_tags),
+          customTagInput: "",
+        }
+      : rawDraft;
     const trimmed = draft.text.trim();
-    const showTrichomes = draft.category === "trichome_check" || draft.hadTrichomeReading;
+    const showTrichomes = draft.showTrichomes || draft.hadTrichomeReading;
     const tri = parseOptionalTrichomeDraft(
       draft.trichomeClear,
       draft.trichomeCloudy,
       draft.trichomeAmber,
     );
-    if (!trimmed || (showTrichomes && !tri.valid)) return;
+    const hasContent = Boolean(
+      trimmed ||
+        draft.body.trim() ||
+        draft.snapshotPaths.length > 0 ||
+        (showTrichomes && tri.provided) ||
+        draft.tags.includes("phase_change"),
+    );
+    if (!hasContent || (showTrichomes && !tri.valid)) return;
 
     const actionGen = this._options.getActionGen?.();
     this.submitting = true;
@@ -608,21 +690,22 @@ export class JournalComposerController implements ReactiveController {
     }
   }
 
-  async deleteEntry(entryId: string): Promise<void> {
+  async deleteEntry(entryId: string): Promise<boolean> {
     const hass = this._options.getHass();
     const payload = this._options.getPayload();
     const run = payload?.selected_run;
     const entityId = payload?.status_entity_id || this._options.getFallbackEntity();
     const L = this._options.getLabels();
-    if (!hass || !entityId || !run || this.submitting) return;
+    if (!hass || !entityId || !run || this.submitting) return false;
 
     const actionGen = this._options.getActionGen?.();
     this.submitting = true;
     this._options.setFeedback("", "");
+    this._options.setLightboxActionError?.("");
     this._host.requestUpdate();
     try {
       await deleteJournalEntryService(hass, entityId, run.run_id, entryId);
-      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
+      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return false;
       showToast(L.entry_deleted, { host: this._host, kind: "success" });
       this._deleteConfirm.close(false);
       if (this.editingEntry?.entryId === entryId) {
@@ -630,16 +713,106 @@ export class JournalComposerController implements ReactiveController {
       }
       this._host.requestUpdate();
       await this._options.reloadRun(run.selector);
+      return true;
     } catch (err) {
-      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
+      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return false;
       const msg = extractHaErrorMessage(err);
-      this._options.setFeedback(`${L.delete_error} ${msg}`, "is-error");
+      const errText = `${L.delete_error} ${msg}`;
+      if (this._options.isLightboxOpen?.() && this._options.setLightboxActionError) {
+        this._options.setLightboxActionError(errText);
+      } else {
+        this._options.setFeedback(errText, "is-error");
+      }
+      return false;
     } finally {
       this.submitting = false;
       if (this._host.isConnected) {
         this._host.requestUpdate();
       }
     }
+  }
+
+  async patchEntry(
+    entryId: string,
+    patch: {
+      text?: string;
+      starred?: boolean;
+      snapshotPaths?: readonly string[];
+      mediaExcludeFromTimelapse?: Readonly<Record<string, boolean>>;
+    },
+    onSuccess?: () => void,
+    toastMessage?: string,
+  ): Promise<void> {
+    const hass = this._options.getHass();
+    const payload = this._options.getPayload();
+    const run = payload?.selected_run;
+    const entityId = payload?.status_entity_id || this._options.getFallbackEntity();
+    const L = this._options.getLabels();
+    if (!hass || !entityId || !run || !entryId || this.updatingEntry || this.submitting) {
+      return;
+    }
+
+    const actionGen = this._options.getActionGen?.();
+    this.updatingEntry = true;
+    this._options.setFeedback("", "");
+    this._options.setLightboxActionError?.("");
+    this._host.requestUpdate();
+    try {
+      await patchJournalEntryService(hass, entityId, run.run_id, entryId, patch);
+      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
+      showToast(toastMessage ?? L.entry_updated, { host: this._host, kind: "success" });
+      onSuccess?.();
+      await this._options.reloadRun(run.selector);
+    } catch (err) {
+      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
+      const msg = extractHaErrorMessage(err);
+      const errText = `${L.save_error} ${msg}`;
+      if (this._options.isLightboxOpen?.() && this._options.setLightboxActionError) {
+        this._options.setLightboxActionError(errText);
+      } else {
+        this._options.setFeedback(errText, "is-error");
+      }
+    } finally {
+      this.updatingEntry = false;
+      if (this._host.isConnected) {
+        this._host.requestUpdate();
+      }
+    }
+  }
+
+  /** Remove one photo from an entry (or delete the whole entry if it had no other content). */
+  async removeMediaFromEntry(entryId: string, filePath: string): Promise<void> {
+    const payload = this._options.getPayload();
+    const entry = (payload?.timeline || []).find((item) => item.entry_id === entryId);
+    const L = this._options.getLabels();
+    if (!entry) {
+      if (await this.deleteEntry(entryId)) {
+        this._options.onMediaRemoved(filePath);
+      }
+      return;
+    }
+    const remainingPaths = (entry.media || [])
+      .map((m) => m.file_path)
+      .filter((fp) => fp !== filePath);
+    const hasOtherContent = Boolean(
+      remainingPaths.length > 0 ||
+        entry.text?.trim() ||
+        entry.body?.trim() ||
+        entry.trichome_reading ||
+        entry.tags?.includes("phase_change"),
+    );
+    if (!hasOtherContent) {
+      if (await this.deleteEntry(entryId)) {
+        this._options.onMediaRemoved(filePath);
+      }
+      return;
+    }
+    await this.patchEntry(
+      entryId,
+      { snapshotPaths: remainingPaths },
+      () => this._options.onMediaRemoved(filePath),
+      L.snapshot_deleted,
+    );
   }
 
   async captureSnapshotNow(cameraEntityId?: string | null): Promise<void> {
@@ -673,86 +846,6 @@ export class JournalComposerController implements ReactiveController {
       this._options.setFeedback(`${L.snapshot_capture_error} ${msg}`, "is-error");
     } finally {
       this.capturingSnapshot = false;
-      if (this._host.isConnected) {
-        this._host.requestUpdate();
-      }
-    }
-  }
-
-  async updateSnapshot(
-    filePath: string,
-    patch: { note?: string; starred?: boolean; excludeFromTimelapse?: boolean },
-    onSuccess?: () => void,
-  ): Promise<void> {
-    const hass = this._options.getHass();
-    const payload = this._options.getPayload();
-    const run = payload?.selected_run;
-    const entityId = payload?.status_entity_id || this._options.getFallbackEntity();
-    const L = this._options.getLabels();
-    if (!hass || !entityId || !run || !filePath || this.updatingSnapshot || this.submitting) {
-      return;
-    }
-
-    const actionGen = this._options.getActionGen?.();
-    this.updatingSnapshot = true;
-    this._options.setFeedback("", "");
-    this._options.setLightboxActionError?.("");
-    this._host.requestUpdate();
-    try {
-      await updateSnapshotService(hass, entityId, run.run_id, filePath, patch);
-      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
-      showToast(L.snapshot_updated, { host: this._host, kind: "success" });
-      onSuccess?.();
-      await this._options.reloadRun(run.selector);
-    } catch (err) {
-      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
-      const msg = extractHaErrorMessage(err);
-      const errText = `${L.save_error} ${msg}`;
-      if (this._options.isLightboxOpen?.() && this._options.setLightboxActionError) {
-        this._options.setLightboxActionError(errText);
-      } else {
-        this._options.setFeedback(errText, "is-error");
-      }
-    } finally {
-      this.updatingSnapshot = false;
-      if (this._host.isConnected) {
-        this._host.requestUpdate();
-      }
-    }
-  }
-
-  async deleteSnapshot(filePath: string): Promise<void> {
-    const hass = this._options.getHass();
-    const payload = this._options.getPayload();
-    const run = payload?.selected_run;
-    const entityId = payload?.status_entity_id || this._options.getFallbackEntity();
-    const L = this._options.getLabels();
-    if (!hass || !entityId || !run || !filePath || this.submitting) return;
-
-    const actionGen = this._options.getActionGen?.();
-    this.submitting = true;
-    this._options.setFeedback("", "");
-    this._options.setLightboxActionError?.("");
-    this._host.requestUpdate();
-    try {
-      await deleteSnapshotService(hass, entityId, run.run_id, filePath);
-      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
-      showToast(L.snapshot_deleted, { host: this._host, kind: "success" });
-      this._deleteConfirm.close(false);
-      this._options.onSnapshotDeleted(filePath);
-      this._host.requestUpdate();
-      await this._options.reloadRun(run.selector);
-    } catch (err) {
-      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
-      const msg = extractHaErrorMessage(err);
-      const errText = `${L.delete_error} ${msg}`;
-      if (this._options.isLightboxOpen?.() && this._options.setLightboxActionError) {
-        this._options.setLightboxActionError(errText);
-      } else {
-        this._options.setFeedback(errText, "is-error");
-      }
-    } finally {
-      this.submitting = false;
       if (this._host.isConnected) {
         this._host.requestUpdate();
       }

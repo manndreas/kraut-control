@@ -22,7 +22,7 @@ export type SensorPlacementKind = "canopy" | "upper" | "lower" | "controller_pro
 
 export type ClimateProbeMetric = "temp" | "rh";
 
-export type JournalTimelineKind = "phase" | "journal" | "snapshot";
+export type JournalMediaSource = "camera" | "upload";
 
 export type JournalRunStatus = "active" | "completed";
 
@@ -478,7 +478,7 @@ export interface ActuatorOverviewPayload {
   empty_message?: string;
 }
 
-export interface JournalCategoryMeta {
+export interface JournalTagMeta {
   id: string;
   label: string;
   icon: string;
@@ -537,10 +537,23 @@ export interface JournalCameraMeta {
   timelapse_generate_url?: string | null;
 }
 
+export interface JournalMediaItem {
+  file_path: string;
+  image_url: string | null;
+  captured_at: string;
+  source: JournalMediaSource;
+  camera_id?: string | null;
+  camera_label?: string | null;
+  slot_key?: string | null;
+  exclude_from_timelapse: boolean;
+}
+
 export interface JournalSnapshotItem {
+  entry_id: string;
   captured_at: string;
   file_path: string;
   image_url: string | null;
+  source: JournalMediaSource;
   run_day: number;
   phase: string;
   phase_label: string;
@@ -552,6 +565,7 @@ export interface JournalSnapshotItem {
   camera_id?: string | null;
   camera_label?: string | null;
   note?: string | null;
+  tags?: string[];
   starred?: boolean;
   exclude_from_timelapse?: boolean;
 }
@@ -575,36 +589,25 @@ export interface JournalTrichomeReading {
 
 export interface JournalTimelineItem {
   id: string;
-  kind: JournalTimelineKind;
+  entry_id: string;
   timestamp_utc: string;
-  entry_id?: string;
-  run_day?: number;
+  run_day: number;
   phase: string;
   phase_label: string;
-  phase_day?: number;
-  duration_days?: number | null;
-  ended_at?: string | null;
-  custom_recipe_name?: string | null;
-  category?: string;
-  category_label?: string;
-  category_icon?: string;
-  text?: string;
+  phase_day: number;
+  tags: string[];
+  tag_labels: string[];
+  primary_tag: string;
+  primary_icon: string;
+  text: string;
   body?: string | null;
+  starred: boolean;
+  media: JournalMediaItem[];
   ai_metadata?: JournalAiMetadata | null;
   trichome_reading?: JournalTrichomeReading | null;
-  slot_key?: string | null;
-  canopy_temp_c?: number | null;
-  canopy_rh_pct?: number | null;
-  leaf_vpd_kpa?: number | null;
-  file_path?: string | null;
-  snapshot_paths?: string[];
-  image_url?: string | null;
-  image_urls?: string[];
-  camera_id?: string | null;
-  camera_label?: string | null;
-  note?: string | null;
-  starred?: boolean;
-  exclude_from_timelapse?: boolean;
+  canopy_temp_c: number | null;
+  canopy_rh_pct: number | null;
+  leaf_vpd_kpa: number | null;
 }
 
 export interface JournalPayload {
@@ -627,7 +630,7 @@ export interface JournalPayload {
   phases?: JournalPhaseSegment[];
   snapshots: JournalSnapshotItem[];
   timeline: JournalTimelineItem[];
-  categories?: JournalCategoryMeta[];
+  preset_tags?: JournalTagMeta[];
   empty_message?: string;
 }
 
@@ -1300,6 +1303,7 @@ export interface SaveAiCheckJournalPayload {
 }
 
 export interface CameraCardSnapshotItem {
+  entry_id: string;
   captured_at: string;
   file_path: string;
   image_url: string | null;

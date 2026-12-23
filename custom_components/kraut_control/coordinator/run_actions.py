@@ -172,6 +172,7 @@ async def async_select_phase_option(coord: KrautControlCoordinator, option: str)
                 to_state=next_phase.value,
             )
         await coord.store.async_save(coord.stored_state)
+    coord.async_notify_journal_updated()
     await coord.async_refresh()
     async_notify_frontend_update(coord.hass, entry_id=coord.entry.entry_id, topic="config")
     await async_sync_sidebar_dashboard(coord.hass)
@@ -486,6 +487,7 @@ async def async_start_new_run(
             to_state=initial_phase.value,
         )
         await coord.store.async_save(coord.stored_state)
+    coord.async_notify_journal_updated()
     await coord.async_refresh()
     async_notify_frontend_update(coord.hass, entry_id=coord.entry.entry_id, topic="config")
     await async_sync_sidebar_dashboard(coord.hass)

@@ -1,14 +1,14 @@
 /**
  * Pure Lit template helpers for the Grow Journal run-summary metadata strip,
- * search + category filter drawer, and active filter chips.
+ * search + tag filter drawer, and active filter chips.
  */
 
 import { html, nothing, type TemplateResult } from "lit";
 
 import type { JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
 import { formatCompactDecimal, formatDecimal, formatQuotes } from "../../shared/format.ts";
-import type { JournalCategoryMeta, JournalRunSummary } from "../../types.ts";
-import { CAT_COLORS, categoryIcon } from "./formatters.ts";
+import type { JournalRunSummary, JournalTagMeta } from "../../types.ts";
+import { TAG_COLORS, tagIcon } from "./formatters.ts";
 
 export function formatGeneticsLabel(
   genetics: string | null | undefined,
@@ -140,13 +140,13 @@ export function renderRunSummaryBlock(
 export interface JournalSearchBarProps {
   open: boolean;
   searchQuery: string;
-  showCategoryFilters: boolean;
-  categories: readonly JournalCategoryMeta[];
-  selectedCategoryFilter: string | null;
+  showTagFilters: boolean;
+  filterTags: readonly JournalTagMeta[];
+  selectedTagFilter: string | null;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
   onQueryChange: (value: string) => void;
   onClearQuery: () => void;
-  onToggleCategory: (catId: string) => void;
+  onToggleTag: (tagId: string) => void;
 }
 
 export function renderSearchBar(props: JournalSearchBarProps): TemplateResult | typeof nothing {
@@ -184,24 +184,24 @@ export function renderSearchBar(props: JournalSearchBarProps): TemplateResult | 
         }
       </div>
       ${
-        props.showCategoryFilters && props.categories.length > 0
+        props.showTagFilters && props.filterTags.length > 0
           ? html`
-            <div class="jr-cat-pills" role="group" aria-label=${L.category_label}>
-              ${props.categories.map((cat) => {
-                const color = CAT_COLORS[cat.id] || "#607d8b";
-                const icon = categoryIcon(cat.id, cat.icon);
-                const selected = props.selectedCategoryFilter === cat.id;
+            <div class="jr-cat-pills" role="group" aria-label=${L.tags_label}>
+              ${props.filterTags.map((tag) => {
+                const color = TAG_COLORS[tag.id] || "#607d8b";
+                const icon = tagIcon(tag.id, tag.icon);
+                const selected = props.selectedTagFilter?.toLowerCase() === tag.id.toLowerCase();
                 return html`
                   <button
                     type="button"
                     class="kc-chip is-filter jr-cat-pill ${selected ? "is-selected" : ""}"
                     style="--cat-color: ${color}"
-                    data-filter-cat=${cat.id}
+                    data-filter-tag=${tag.id}
                     aria-pressed=${selected ? "true" : "false"}
-                    @click=${() => props.onToggleCategory(cat.id)}
+                    @click=${() => props.onToggleTag(tag.id)}
                   >
                     <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
-                    <span>${cat.label}</span>
+                    <span>${tag.label}</span>
                   </button>
                 `;
               })}
@@ -216,17 +216,19 @@ export function renderSearchBar(props: JournalSearchBarProps): TemplateResult | 
 export interface ActiveFiltersProps {
   lang?: string;
   selectedPhaseLabel: string | null;
-  selectedCategory: JournalCategoryMeta | null;
+  selectedTag: JournalTagMeta | null;
   selectedCameraLabel?: string | null;
   starredOnly?: boolean;
+  photosOnly?: boolean;
   queryLower: string;
   searchQueryTrimmed: string;
   activeFilterCount: number;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
   onClearPhase: () => void;
-  onClearCategory: () => void;
+  onClearTag: () => void;
   onClearCamera?: () => void;
   onClearStarred?: () => void;
+  onClearPhotosOnly?: () => void;
   onClearQuery: () => void;
   onClearAll: () => void;
 }
@@ -234,9 +236,10 @@ export interface ActiveFiltersProps {
 export function renderActiveFilters(props: ActiveFiltersProps): TemplateResult | typeof nothing {
   if (
     !props.selectedPhaseLabel &&
-    !props.selectedCategory &&
+    !props.selectedTag &&
     !props.selectedCameraLabel &&
     !props.starredOnly &&
+    !props.photosOnly &&
     !props.queryLower
   ) {
     return nothing;
@@ -260,19 +263,19 @@ export function renderActiveFilters(props: ActiveFiltersProps): TemplateResult |
           : nothing
       }
       ${
-        props.selectedCategory
+        props.selectedTag
           ? html`
             <button
               type="button"
               class="kc-btn-secondary jr-filter-chip"
-              data-clear-category-filter="true"
-              @click=${props.onClearCategory}
+              data-clear-tag-filter="true"
+              @click=${props.onClearTag}
             >
               <ha-icon
-                icon=${categoryIcon(props.selectedCategory.id, props.selectedCategory.icon)}
+                icon=${tagIcon(props.selectedTag.id, props.selectedTag.icon)}
                 aria-hidden="true"
               ></ha-icon>
-              <span>${props.selectedCategory.label}</span>
+              <span>${props.selectedTag.label}</span>
               <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
             </button>
           `
@@ -305,6 +308,22 @@ export function renderActiveFilters(props: ActiveFiltersProps): TemplateResult |
             >
               <ha-icon icon="mdi:star" aria-hidden="true"></ha-icon>
               <span>${L.filter_starred}</span>
+              <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+            </button>
+          `
+          : nothing
+      }
+      ${
+        props.photosOnly && props.onClearPhotosOnly
+          ? html`
+            <button
+              type="button"
+              class="kc-btn-secondary jr-filter-chip"
+              data-clear-photos-filter="true"
+              @click=${props.onClearPhotosOnly}
+            >
+              <ha-icon icon="mdi:image-outline" aria-hidden="true"></ha-icon>
+              <span>${L.filter_has_photos}</span>
               <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
             </button>
           `

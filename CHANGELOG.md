@@ -34,10 +34,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   recent strip with Lightbox, 7-day side-by-side comparison, and timelapse
   playback. Growboxes now support up to 4 labeled cameras across snapshots,
   timelapses, Journal filters, and AI Grow Check.
-- **Editable Journal Photos & Multi-Photo Notes:** Add captions, star
-  favorites, exclude individual frames from timelapses, filter the gallery by
-  starred photos or camera, start a note directly from any photo, and attach up
-  to 8 photos to a journal entry.
+- **Unified Grow Journal Entries, Flexible Tags & Multi-Photo Notes:** Every
+  journal item — manual notes, camera snapshots, trichome checks, AI Grow
+  Checks, and phase changes — now lives in a single unified entry model
+  (`Store` `v1.2`, migrated losslessly on startup) where every entry shares
+  identical editing, starring, tagging, multi-photo (up to 8 photos),
+  timelapse-exclusion, and deletion controls. Categories are now editable
+  multi-select **tags** combining localized presets with custom freeform tags
+  (or none), the Journal simplifies to focused **Timeline** and **Photos**
+  views with **With photos**, **Starred**, and camera filters, and all
+  mutations flow through `add_journal_entry`, `update_journal_entry`, and
+  `delete_journal_entry` (removing the legacy `update_snapshot` and
+  `delete_snapshot` actions while keeping `capture_snapshot` as a convenience
+  trigger and partitioned retention so scheduled snapshots never evict manual
+  notes).
 - **AI Grow Check Follow-Up Chat & Save to Journal:** Ask up to 6 read-only
   follow-up questions with quick reply chips and optional live data refresh, and
   save responses directly to the Grow Journal with an **AI-generated** badge

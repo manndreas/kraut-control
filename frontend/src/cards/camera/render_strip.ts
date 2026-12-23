@@ -161,7 +161,7 @@ export function renderCameraLightbox(
       : nothing,
     headerActions: html`
       ${
-        lb.kind === "snapshot" && lb.filePath
+        lb.kind === "snapshot" && lb.entryId
           ? html`<button
               type="button"
               class="kc-icon-btn cam-lb-star ${lb.starred ? "is-starred" : ""}"

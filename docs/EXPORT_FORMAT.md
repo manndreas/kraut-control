@@ -95,8 +95,8 @@ auto-generated from
 | `electricity_price_per_kwh`, `estimated_cost`, `currency` | `number/string \| null` | Tariff snapshot, estimated electricity cost, and currency code. |
 | `average_stability_score` | `number \| null` | Average climate stability (`0`–`100` %). |
 | `phase_history` | `ExportPhase[]` | Chronological phase segments (`phase`, `started_at`, `ended_at`, `duration_days`, `custom_recipe_name`, optional `energy_kwh`). |
-| `snapshots` | `ExportSnapshot[]` | Captured camera snapshots with run/phase day, optional `slot_key`, canopy `T`/`RH`/`VPD`, optional `camera_id` / `camera_label`, `note`, `starred`, and `exclude_from_timelapse`. |
-| `journal` | `ExportJournalEntry[]` | Timestamped grower notes with `entry_id`, `category`, `text`, optional `body`, `ai_metadata`, `trichome_reading` (`clear_pct` / `cloudy_pct` / `amber_pct`), climate context, `snapshot_path`, and `snapshot_paths`. |
+| `snapshots` | `ExportSnapshot[]` | Flattened `v1` projection of captured photos from the run's unified journal with run/phase day, optional `slot_key`, canopy `T`/`RH`/`VPD`, optional `camera_id` / `camera_label`, `note`, `starred`, and `exclude_from_timelapse`. |
+| `journal` | `ExportJournalEntry[]` | Unified timestamped journal entries with `entry_id`, `category` (primary preset tag alias), optional `tags` (preset + custom tags), `text`, optional `body`, `starred`, `media` (`ExportJournalMedia[]`), `ai_metadata`, `trichome_reading` (`clear_pct` / `cloudy_pct` / `amber_pct`), climate context, `snapshot_path`, and `snapshot_paths`. |
 | `timelapse_path` | `string \| null` | Relative path to the primary `timelapse.gif`, if available. |
 | `timelapse_paths` | `Record<string, string>` *(optional)* | Per-camera timelapse GIF paths keyed by camera entity ID when multi-camera timelapses exist. |
 | `notes` | `string \| null` | Optional closing harvest notes. |

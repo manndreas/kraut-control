@@ -79,7 +79,9 @@ export async function addJournalEntryService(
     runId: string;
     isArchivedRun: boolean;
     text: string;
-    category: string;
+    body?: string;
+    tags: readonly string[];
+    starred?: boolean;
     noteTimestamp: string;
     photoMode: PhotoAttachMode;
     snapshotPaths?: readonly string[];
@@ -94,11 +96,17 @@ export async function addJournalEntryService(
   const hasExplicitPhotos = linkedPaths.length > 0;
   const serviceData: Record<string, unknown> = {
     text: opts.text,
-    category: opts.category,
+    tags: [...opts.tags],
     attach_snapshot: !isBackdatedOrArchived && !hasExplicitPhotos && opts.photoMode === "capture",
     use_latest_snapshot:
       !isBackdatedOrArchived && !hasExplicitPhotos && opts.photoMode === "latest",
   };
+  if (opts.body?.trim()) {
+    serviceData.body = opts.body.trim();
+  }
+  if (opts.starred) {
+    serviceData.starred = true;
+  }
   if (opts.trichomeReading) {
     serviceData.trichome_clear_pct = opts.trichomeReading.clear;
     serviceData.trichome_cloudy_pct = opts.trichomeReading.cloudy;
@@ -134,10 +142,20 @@ export async function updateJournalEntryService(
     entry_id: draft.entryId,
     run_id: runId,
     text: trimmedText,
-    category: draft.category,
+    body: draft.body.trim() ? draft.body.trim() : null,
+    tags: [...draft.tags],
+    snapshot_paths: [...draft.snapshotPaths],
   };
-  const includeTrichomes = draft.category === "trichome_check" || draft.hadTrichomeReading;
-  if (includeTrichomes) {
+  const tlMap: Record<string, boolean> = {};
+  for (const fp of draft.snapshotPaths) {
+    if (fp in draft.mediaTimelapseExclusions) {
+      tlMap[fp] = Boolean(draft.mediaTimelapseExclusions[fp]);
+    }
+  }
+  if (Object.keys(tlMap).length > 0) {
+    serviceData.media_exclude_from_timelapse = tlMap;
+  }
+  if (draft.showTrichomes || draft.hadTrichomeReading) {
     const parsedTri = parseOptionalTrichomeDraft(
       draft.trichomeClear,
       draft.trichomeCloudy,
@@ -158,6 +176,39 @@ export async function updateJournalEntryService(
     serviceData.timestamp = isoTs;
   }
   await callHaService(hass, "kraut_control", "update_journal_entry", serviceData, {
+    entity_id: entityId,
+  });
+}
+
+export async function patchJournalEntryService(
+  hass: HomeAssistant,
+  entityId: string,
+  runId: string,
+  entryId: string,
+  patch: {
+    text?: string;
+    starred?: boolean;
+    snapshotPaths?: readonly string[];
+    mediaExcludeFromTimelapse?: Readonly<Record<string, boolean>>;
+  },
+): Promise<void> {
+  const data: Record<string, unknown> = {
+    entry_id: entryId,
+    run_id: runId,
+  };
+  if (patch.text !== undefined) {
+    data.text = patch.text;
+  }
+  if (patch.starred !== undefined) {
+    data.starred = patch.starred;
+  }
+  if (patch.snapshotPaths !== undefined) {
+    data.snapshot_paths = [...patch.snapshotPaths];
+  }
+  if (patch.mediaExcludeFromTimelapse !== undefined) {
+    data.media_exclude_from_timelapse = { ...patch.mediaExcludeFromTimelapse };
+  }
+  await callHaService(hass, "kraut_control", "update_journal_entry", data, {
     entity_id: entityId,
   });
 }
@@ -191,49 +242,4 @@ export async function captureSnapshotService(
     data.camera_entity_id = cameraEntityId.trim();
   }
   await callHaService(hass, "kraut_control", "capture_snapshot", data, { entity_id: entityId });
-}
-
-export async function updateSnapshotService(
-  hass: HomeAssistant,
-  entityId: string,
-  runId: string,
-  filePath: string,
-  patch: {
-    note?: string;
-    starred?: boolean;
-    excludeFromTimelapse?: boolean;
-  },
-): Promise<void> {
-  const data: Record<string, unknown> = {
-    file_path: filePath,
-    run_id: runId,
-  };
-  if (patch.note !== undefined) {
-    data.note = patch.note;
-  }
-  if (patch.starred !== undefined) {
-    data.starred = patch.starred;
-  }
-  if (patch.excludeFromTimelapse !== undefined) {
-    data.exclude_from_timelapse = patch.excludeFromTimelapse;
-  }
-  await callHaService(hass, "kraut_control", "update_snapshot", data, { entity_id: entityId });
-}
-
-export async function deleteSnapshotService(
-  hass: HomeAssistant,
-  entityId: string,
-  runId: string,
-  filePath: string,
-): Promise<void> {
-  await callHaService(
-    hass,
-    "kraut_control",
-    "delete_snapshot",
-    {
-      file_path: filePath,
-      run_id: runId,
-    },
-    { entity_id: entityId },
-  );
 }

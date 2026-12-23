@@ -91,13 +91,7 @@ from ..runs.snapshot_service import (
     async_capture_snapshot as _async_capture_snapshot_impl,
 )
 from ..runs.snapshot_service import (
-    async_delete_snapshot as _async_delete_snapshot_impl,
-)
-from ..runs.snapshot_service import (
     async_maybe_capture_scheduled_snapshot as _async_maybe_capture_scheduled_snapshot_impl,
-)
-from ..runs.snapshot_service import (
-    async_update_snapshot as _async_update_snapshot_impl,
 )
 from ..telemetry import read_binary
 from . import run_actions as _run_actions
@@ -682,8 +676,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
     async_water_zone_now = _async_water_zone_now_impl
     async_clear_zone_lockout = _async_clear_zone_lockout_impl
     async_capture_snapshot = _async_capture_snapshot_impl
-    async_update_snapshot = _async_update_snapshot_impl
-    async_delete_snapshot = _async_delete_snapshot_impl
     async_add_journal_entry = _async_add_journal_entry_impl
     async_update_journal_entry = _async_update_journal_entry_impl
     async_delete_journal_entry = _async_delete_journal_entry_impl

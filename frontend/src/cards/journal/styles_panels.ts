@@ -360,6 +360,22 @@ export const JOURNAL_PANELS_STYLES = css`
     );
   }
 
+  .jr-custom-tag-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .jr-custom-tag-input {
+    flex: 1 1 150px;
+    min-width: 0;
+  }
+
+  .jr-body-textarea {
+    min-height: 88px;
+  }
+
   .jr-composer-foot {
     display: flex;
     flex-wrap: wrap;

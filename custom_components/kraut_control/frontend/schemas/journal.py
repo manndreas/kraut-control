@@ -1,17 +1,17 @@
-"""TypedDict schemas for Grow Journal and Navigation Summary WebSocket payloads."""
+"""TypedDict schemas for unified Grow Journal and Navigation Summary WebSocket payloads."""
 
 from typing import Literal, NotRequired, TypedDict
 
 from .common import (
     HarvestSlotPreference,
+    JournalMediaSource,
     JournalRunStatus,
-    JournalTimelineKind,
     RunCarbonFilterStatus,
 )
 
 
-class JournalCategoryMeta(TypedDict):
-    """Journal category metadata."""
+class JournalTagMeta(TypedDict):
+    """Localized preset tag metadata."""
 
     id: str
     label: str
@@ -77,12 +77,27 @@ class JournalCameraMeta(TypedDict):
     timelapse_generate_url: NotRequired[str | None]
 
 
-class JournalSnapshotItem(TypedDict):
-    """Camera snapshot entry in ``JournalPayload``."""
+class JournalMediaItem(TypedDict):
+    """Single photo attachment embedded inside a unified journal entry."""
 
+    file_path: str
+    image_url: str | None
+    captured_at: str
+    source: JournalMediaSource
+    camera_id: NotRequired[str | None]
+    camera_label: NotRequired[str | None]
+    slot_key: NotRequired[str | None]
+    exclude_from_timelapse: bool
+
+
+class JournalSnapshotItem(TypedDict):
+    """Projected photo gallery item linked to its owning journal entry."""
+
+    entry_id: str
     captured_at: str
     file_path: str
     image_url: str | None
+    source: JournalMediaSource
     run_day: int
     phase: str
     phase_label: str
@@ -94,12 +109,13 @@ class JournalSnapshotItem(TypedDict):
     camera_id: NotRequired[str | None]
     camera_label: NotRequired[str | None]
     note: NotRequired[str | None]
+    tags: NotRequired[list[str]]
     starred: NotRequired[bool]
     exclude_from_timelapse: NotRequired[bool]
 
 
 class JournalAiMetadata(TypedDict):
-    """Structured AI provenance metadata attached to an ``ai_check`` journal item."""
+    """Structured AI provenance metadata attached to an AI-generated journal entry."""
 
     source: Literal["ai"]
     ai_task_entity: NotRequired[str | None]
@@ -120,39 +136,28 @@ class JournalTrichomeReading(TypedDict):
 
 
 class JournalTimelineItem(TypedDict):
-    """Merged chronological phase, journal note, or snapshot item."""
+    """Single unified grow-journal entry in the chronological timeline."""
 
     id: str
-    kind: JournalTimelineKind
+    entry_id: str
     timestamp_utc: str
-    entry_id: NotRequired[str]
-    run_day: NotRequired[int]
+    run_day: int
     phase: str
     phase_label: str
-    phase_day: NotRequired[int]
-    duration_days: NotRequired[int | None]
-    ended_at: NotRequired[str | None]
-    custom_recipe_name: NotRequired[str | None]
-    category: NotRequired[str]
-    category_label: NotRequired[str]
-    category_icon: NotRequired[str]
-    text: NotRequired[str]
+    phase_day: int
+    tags: list[str]
+    tag_labels: list[str]
+    primary_tag: str
+    primary_icon: str
+    text: str
     body: NotRequired[str | None]
+    starred: bool
+    media: list[JournalMediaItem]
     ai_metadata: NotRequired[JournalAiMetadata | None]
     trichome_reading: NotRequired[JournalTrichomeReading | None]
-    slot_key: NotRequired[str | None]
-    canopy_temp_c: NotRequired[float | None]
-    canopy_rh_pct: NotRequired[float | None]
-    leaf_vpd_kpa: NotRequired[float | None]
-    file_path: NotRequired[str | None]
-    snapshot_paths: NotRequired[list[str]]
-    image_url: NotRequired[str | None]
-    image_urls: NotRequired[list[str]]
-    camera_id: NotRequired[str | None]
-    camera_label: NotRequired[str | None]
-    note: NotRequired[str | None]
-    starred: NotRequired[bool]
-    exclude_from_timelapse: NotRequired[bool]
+    canopy_temp_c: float | None
+    canopy_rh_pct: float | None
+    leaf_vpd_kpa: float | None
 
 
 class JournalPayload(TypedDict):
@@ -177,7 +182,7 @@ class JournalPayload(TypedDict):
     phases: NotRequired[list[JournalPhaseSegment]]
     snapshots: list[JournalSnapshotItem]
     timeline: list[JournalTimelineItem]
-    categories: NotRequired[list[JournalCategoryMeta]]
+    preset_tags: NotRequired[list[JournalTagMeta]]
     empty_message: NotRequired[str]
 
 

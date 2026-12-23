@@ -679,8 +679,10 @@ def _demo_lights_on_time() -> str:
     return "06:00:00"
 
 
-def _seed_snapshot_files(now_utc: datetime, camera_entity_id: str) -> list[dict[str, Any]]:
-    """Create 4 progressive indoor growbox snapshot JPEGs for the Camera Strip & Compare view."""
+def _seed_snapshot_journal_entries(
+    now_utc: datetime, camera_entity_id: str
+) -> list[dict[str, Any]]:
+    """Create 4 progressive indoor growbox snapshot JPEGs as unified journal entries."""
     export_dir = DEMO_CONFIG_DIR / "kraut_control_exports"
     rel_dir = "snapshots/flower_tent_1/run-001"
     abs_dir = export_dir / rel_dir
@@ -739,7 +741,7 @@ def _seed_snapshot_files(now_utc: datetime, camera_entity_id: str) -> list[dict[
         ),
     )
 
-    records: list[dict[str, Any]] = []
+    entries: list[dict[str, Any]] = []
     for (
         run_day,
         phase,
@@ -759,24 +761,32 @@ def _seed_snapshot_files(now_utc: datetime, camera_entity_id: str) -> list[dict[
         shutil.copyfile(src_img_path, export_dir / rel_path)
         captured_at = now_utc - timedelta(days=days_ago)
         rec: dict[str, Any] = {
-            "captured_at": captured_at.isoformat(),
-            "file_path": rel_path,
+            "entry_id": f"demo-snap-d{run_day:03d}",
+            "timestamp_utc": captured_at.isoformat(),
             "run_day": run_day,
             "phase": phase,
             "phase_day": phase_day,
-            "slot_key": f"{captured_at.date().isoformat()}:solar_noon",
+            "tags": ["snapshot"],
+            "text": note or "",
             "canopy_temp_c": temp_c,
             "canopy_rh_pct": rh_pct,
             "leaf_vpd_kpa": vpd_kpa,
-            "camera_id": camera_entity_id,
-            "camera_label": "Canopy Cam",
+            "media": [
+                {
+                    "file_path": rel_path,
+                    "captured_at": captured_at.isoformat(),
+                    "source": "camera",
+                    "slot_key": f"{captured_at.date().isoformat()}:solar_noon",
+                    "camera_id": camera_entity_id,
+                    "camera_label": "Canopy Cam",
+                    "exclude_from_timelapse": False,
+                }
+            ],
         }
-        if note:
-            rec["note"] = note
         if starred:
             rec["starred"] = True
-        records.append(rec)
-    return records
+        entries.append(rec)
+    return entries
 
 
 def _patch_tent_1_store(
@@ -785,7 +795,7 @@ def _patch_tent_1_store(
     steady_stability: float,
     camera_entity_id: str,
 ) -> None:
-    """Patch Flower Tent 1's v1.1 store file on disk while the entry is disabled."""
+    """Patch Flower Tent 1's v1.2 store file on disk while the entry is disabled."""
     raw = json.loads(store_path.read_text(encoding="utf-8"))
     data = raw["data"]
     counters = data.setdefault("counters", {})
@@ -852,9 +862,13 @@ def _patch_tent_1_store(
         "late_flower": 14,
         "drying": 10,
     }
-    data["current_run_snapshots"] = _seed_snapshot_files(now_utc, camera_entity_id)
+    existing_journal = data.get("current_run_journal")
+    seeded_journal = list(existing_journal) if isinstance(existing_journal, list) else []
+    seeded_journal.extend(_seed_snapshot_journal_entries(now_utc, camera_entity_id))
+    data["current_run_journal"] = seeded_journal
+    data.pop("current_run_snapshots", None)
 
-    # Canonical v1.1 PersistentCounters schema
+    # Canonical v1.2 PersistentCounters schema
     counters["run_started_at"] = run_started.isoformat()
     counters["phase_started_at"] = phase_started.isoformat()
     counters["carbon_filter_wear_hours"] = 1420.0
@@ -2377,7 +2391,7 @@ async def _seed_demo_journal_and_metadata(client: _DemoClient) -> None:
     for entry_spec in seeded_entries:
         payload: dict[str, Any] = {
             "entity_id": "sensor.flower_tent_1_controller_status",
-            "category": entry_spec["category"],
+            "tags": [entry_spec["category"]],
             "text": entry_spec["text"],
         }
         if "offset" in entry_spec:

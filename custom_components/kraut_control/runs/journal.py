@@ -13,14 +13,15 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from ..const import DOMAIN, MAX_JOURNAL_ENTRIES_PER_RUN
+from ..const import DOMAIN
 from ..identifiers import entity_unique_id
-from ..persistence import RunJournalEntry
+from ..persistence import RunJournalEntry, bound_run_journal
 from .export_schema import (
     ExportAiJournalMetadata,
     ExportGrowthPhase,
     ExportJournalCategory,
     ExportJournalEntry,
+    ExportJournalMedia,
     ExportTrichomeReading,
 )
 
@@ -69,12 +70,13 @@ def validate_timestamp_in_run_bounds(
         )
 
 
-def sort_and_bound_journal(entries: list[RunJournalEntry]) -> list[RunJournalEntry]:
-    """Return journal entries sorted chronologically ascending and bounded to max capacity."""
-    ordered = sorted(entries, key=lambda item: (item.timestamp_utc, item.entry_id))
-    if len(ordered) > MAX_JOURNAL_ENTRIES_PER_RUN:
-        return ordered[-MAX_JOURNAL_ENTRIES_PER_RUN:]
-    return ordered
+def sort_and_bound_journal(
+    entries: list[RunJournalEntry],
+    *,
+    primary_camera_id: str | None = None,
+) -> list[RunJournalEntry]:
+    """Return journal entries sorted chronologically ascending with partitioned retention."""
+    return bound_run_journal(entries, primary_camera_id=primary_camera_id)
 
 
 def _parse_numeric_state(raw: Any) -> float | None:
@@ -278,7 +280,7 @@ type JournalEntryDict = ExportJournalEntry
 
 
 def journal_entry_to_dict(entry: RunJournalEntry) -> ExportJournalEntry:
-    """Return the canonical public dict of one journal entry (export, services, widgets)."""
+    """Return the canonical public dict of one unified journal entry (export, services, widgets)."""
     result: ExportJournalEntry = {
         "entry_id": entry.entry_id,
         "timestamp_utc": entry.timestamp_utc.isoformat(),
@@ -286,12 +288,33 @@ def journal_entry_to_dict(entry: RunJournalEntry) -> ExportJournalEntry:
         "phase": cast(ExportGrowthPhase, entry.phase),
         "phase_day": entry.phase_day,
         "category": cast(ExportJournalCategory, entry.category),
+        "tags": list(entry.tags),
         "text": entry.text,
         "canopy_temp_c": entry.canopy_temp_c,
         "canopy_rh_pct": entry.canopy_rh_pct,
         "leaf_vpd_kpa": entry.leaf_vpd_kpa,
         "snapshot_paths": list(entry.snapshot_paths),
     }
+    if entry.starred:
+        result["starred"] = True
+    if entry.media:
+        media_list: list[ExportJournalMedia] = []
+        for m in entry.media:
+            m_dict: ExportJournalMedia = {
+                "file_path": m.file_path,
+                "captured_at": m.captured_at.isoformat(),
+                "source": m.source,
+            }
+            if m.camera_id is not None:
+                m_dict["camera_id"] = m.camera_id
+            if m.camera_label is not None:
+                m_dict["camera_label"] = m.camera_label
+            if m.slot_key is not None:
+                m_dict["slot_key"] = m.slot_key
+            if m.exclude_from_timelapse:
+                m_dict["exclude_from_timelapse"] = True
+            media_list.append(m_dict)
+        result["media"] = media_list
     if entry.body is not None and entry.body.strip():
         result["body"] = entry.body
     if entry.ai_metadata is not None:

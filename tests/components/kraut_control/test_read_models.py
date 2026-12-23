@@ -766,7 +766,7 @@ async def test_read_models_per_tick_memoization_and_invalidation(hass: Any) -> N
             RunJournalEntry(
                 entry_id="j1",
                 timestamp_utc=now,
-                category="note",
+                tags=("note",),
                 text="Trichome check",
                 phase=GrowthPhase.LATE_FLOWER.value,
                 run_day=45,

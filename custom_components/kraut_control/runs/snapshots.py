@@ -27,7 +27,7 @@ from ..const import (
 )
 from ..engine.models import GrowthPhase
 from ..engine.photoperiod import PhotoperiodWindow, time_to_minutes
-from ..persistence import RunJournalEntry, RunSnapshotRecord
+from ..persistence import JournalMedia, RunJournalEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -412,16 +412,12 @@ async def async_capture_run_snapshot(
     growbox_name: str,
     run_id: str,
     run_day: int,
-    phase: str,
-    phase_day: int,
     now_utc: datetime,
     slot_key: str | None = None,
-    canopy_temp_c: float | None = None,
-    canopy_rh_pct: float | None = None,
-    leaf_vpd_kpa: float | None = None,
     camera_label: str | None = None,
     include_camera_slug_in_filename: bool = False,
-) -> RunSnapshotRecord | None:
+    exclude_from_timelapse: bool = False,
+) -> JournalMedia | None:
     """Capture a JPEG snapshot from ``camera_entity_id`` and save it under exports."""
     raw_bytes = await async_fetch_camera_bytes(hass, camera_entity_id)
     if not raw_bytes:
@@ -450,18 +446,14 @@ async def async_capture_run_snapshot(
         _LOGGER.warning("Failed to encode/save JPEG snapshot from %s: %s", camera_entity_id, err)
         return None
 
-    return RunSnapshotRecord(
-        captured_at=now_utc,
+    return JournalMedia(
         file_path=rel_path,
-        run_day=max(1, run_day),
-        phase=phase,
-        phase_day=max(1, phase_day),
-        slot_key=slot_key,
-        canopy_temp_c=canopy_temp_c,
-        canopy_rh_pct=canopy_rh_pct,
-        leaf_vpd_kpa=leaf_vpd_kpa,
+        captured_at=now_utc,
+        source="camera",
         camera_id=camera_entity_id,
         camera_label=camera_label,
+        slot_key=slot_key,
+        exclude_from_timelapse=exclude_from_timelapse,
     )
 
 
@@ -472,14 +464,8 @@ async def async_save_uploaded_journal_photo(
     growbox_name: str,
     run_id: str,
     run_day: int,
-    phase: str,
-    phase_day: int,
     now_utc: datetime,
-    canopy_temp_c: float | None = None,
-    canopy_rh_pct: float | None = None,
-    leaf_vpd_kpa: float | None = None,
-    note: str | None = None,
-) -> RunSnapshotRecord | None:
+) -> JournalMedia | None:
     """Persist an opt-in user-uploaded photo as an EXIF-normalized JPEG in the run snapshot folder."""
     if not raw_bytes:
         return None
@@ -502,22 +488,15 @@ async def async_save_uploaded_journal_photo(
         _LOGGER.warning("Failed to encode/save uploaded journal photo: %s", err)
         return None
 
-    return RunSnapshotRecord(
-        captured_at=now_utc,
+    return JournalMedia(
         file_path=rel_path,
-        run_day=max(1, run_day),
-        phase=phase,
-        phase_day=max(1, phase_day),
-        slot_key="journal_upload",
-        canopy_temp_c=canopy_temp_c,
-        canopy_rh_pct=canopy_rh_pct,
-        leaf_vpd_kpa=leaf_vpd_kpa,
+        captured_at=now_utc,
+        source="upload",
         camera_id=None,
         camera_label=None,
-        note=note,
+        slot_key="journal_upload",
         # Close-up user uploads (leaves/trichomes) must not disrupt fixed-angle tent timelapses.
         exclude_from_timelapse=True,
-        source="upload",
     )
 
 
@@ -636,26 +615,125 @@ _DELETABLE_SNAPSHOT_SUFFIXES = frozenset({".jpg", ".jpeg", ".gif"})
 
 
 @dataclass(frozen=True, slots=True)
-class CameraSnapshotBucket:
-    """Chronological snapshots grouped for one camera (configured or historical)."""
+class ProjectedRunMedia:
+    """Flattened view of one media attachment paired with its owning journal entry's context."""
+
+    entry_id: str
+    file_path: str
+    captured_at: datetime
+    run_day: int
+    phase: str
+    phase_day: int
+    source: str
+    camera_id: str | None
+    camera_label: str | None
+    slot_key: str | None
+    exclude_from_timelapse: bool
+    starred: bool
+    text: str
+    tags: tuple[str, ...]
+    canopy_temp_c: float | None
+    canopy_rh_pct: float | None
+    leaf_vpd_kpa: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class CameraMediaBucket:
+    """Chronological camera media grouped for one camera (configured or historical)."""
 
     camera_id: str | None
     label: str | None
     slug: str
     is_primary: bool
-    snapshots: tuple[RunSnapshotRecord, ...]
+    media: tuple[ProjectedRunMedia, ...]
 
 
-def filter_timelapse_snapshots(
-    snapshots: Sequence[RunSnapshotRecord],
+def iter_run_media(
+    journal: Sequence[RunJournalEntry],
+) -> list[ProjectedRunMedia]:
+    """Return every ``ProjectedRunMedia`` item across ``journal`` in chronological entry order."""
+    items: list[ProjectedRunMedia] = []
+    for entry in journal:
+        for m in entry.media:
+            items.append(
+                ProjectedRunMedia(
+                    entry_id=entry.entry_id,
+                    file_path=m.file_path,
+                    captured_at=m.captured_at,
+                    run_day=entry.run_day,
+                    phase=entry.phase,
+                    phase_day=entry.phase_day,
+                    source=m.source,
+                    camera_id=m.camera_id,
+                    camera_label=m.camera_label,
+                    slot_key=m.slot_key,
+                    exclude_from_timelapse=m.exclude_from_timelapse,
+                    starred=entry.starred,
+                    text=entry.text,
+                    tags=entry.tags,
+                    canopy_temp_c=entry.canopy_temp_c,
+                    canopy_rh_pct=entry.canopy_rh_pct,
+                    leaf_vpd_kpa=entry.leaf_vpd_kpa,
+                )
+            )
+    return items
+
+
+def unique_run_media(
+    journal: Sequence[RunJournalEntry],
+    *,
+    camera_only: bool = False,
+) -> list[ProjectedRunMedia]:
+    """Return deduplicated (by ``file_path``) chronological media projected from ``journal``."""
+    by_path: dict[str, ProjectedRunMedia] = {}
+    for item in iter_run_media(journal):
+        if camera_only and item.source != "camera":
+            continue
+        existing = by_path.get(item.file_path)
+        if existing is None:
+            by_path[item.file_path] = item
+        else:
+            # Keep earliest/owning entry_id while honoring starred/excluded state across refs.
+            if (item.starred and not existing.starred) or (
+                item.exclude_from_timelapse and not existing.exclude_from_timelapse
+            ):
+                by_path[item.file_path] = ProjectedRunMedia(
+                    entry_id=existing.entry_id,
+                    file_path=existing.file_path,
+                    captured_at=existing.captured_at,
+                    run_day=existing.run_day,
+                    phase=existing.phase,
+                    phase_day=existing.phase_day,
+                    source=existing.source,
+                    camera_id=existing.camera_id,
+                    camera_label=existing.camera_label,
+                    slot_key=existing.slot_key,
+                    exclude_from_timelapse=(
+                        existing.exclude_from_timelapse or item.exclude_from_timelapse
+                    ),
+                    starred=existing.starred or item.starred,
+                    text=existing.text or item.text,
+                    tags=existing.tags or item.tags,
+                    canopy_temp_c=existing.canopy_temp_c,
+                    canopy_rh_pct=existing.canopy_rh_pct,
+                    leaf_vpd_kpa=existing.leaf_vpd_kpa,
+                )
+    return sorted(by_path.values(), key=lambda m: (m.captured_at, m.file_path))
+
+
+def filter_timelapse_media(
+    media_items: Sequence[ProjectedRunMedia],
     *,
     camera_id: str | None = None,
     primary_camera_id: str | None = None,
 ) -> list[str]:
-    """Return non-excluded snapshot paths for timelapse generation (optionally per camera)."""
+    """Return non-excluded camera media paths for timelapse generation (optionally per camera)."""
     paths: list[str] = []
-    for rec in snapshots:
-        if rec.exclude_from_timelapse or not rec.file_path:
+    seen: set[str] = set()
+    for rec in media_items:
+        if rec.source != "camera" or rec.exclude_from_timelapse or not rec.file_path:
+            continue
+        if rec.file_path in seen:
             continue
         if camera_id is not None:
             matches = rec.camera_id == camera_id or (
@@ -663,31 +741,30 @@ def filter_timelapse_snapshots(
             )
             if not matches:
                 continue
+        seen.add(rec.file_path)
         paths.append(rec.file_path)
     return paths
 
 
-def group_snapshots_by_camera(
-    snapshots: Sequence[RunSnapshotRecord],
+def group_media_by_camera(
+    journal: Sequence[RunJournalEntry],
     *,
     configured_cameras: Sequence[ConfiguredCamera] = (),
-) -> list[CameraSnapshotBucket]:
-    """Group ``snapshots`` deterministically by camera, keeping primary first.
+) -> list[CameraMediaBucket]:
+    """Group camera-sourced media deterministically by camera, keeping primary first.
 
     Legacy snapshots without ``camera_id`` fold into the primary configured camera
     (or form a standalone primary bucket when no cameras are configured).
     """
     primary_cam = configured_cameras[0] if configured_cameras else None
-    grouped: dict[str | None, list[RunSnapshotRecord]] = {}
+    grouped: dict[str | None, list[ProjectedRunMedia]] = {}
     labels_by_id: dict[str | None, str | None] = {}
 
     for cam in configured_cameras:
         grouped[cam.entity_id] = []
         labels_by_id[cam.entity_id] = cam.label
 
-    for rec in snapshots:
-        if rec.source != "camera":
-            continue
+    for rec in unique_run_media(journal, camera_only=True):
         key = rec.camera_id
         if key is None and primary_cam is not None:
             key = primary_cam.entity_id
@@ -698,16 +775,16 @@ def group_snapshots_by_camera(
             labels_by_id[key] = rec.camera_label
         grouped[key].append(rec)
 
-    buckets: list[CameraSnapshotBucket] = []
+    buckets: list[CameraMediaBucket] = []
     seen_primary = False
     for cam in configured_cameras:
         buckets.append(
-            CameraSnapshotBucket(
+            CameraMediaBucket(
                 camera_id=cam.entity_id,
                 label=labels_by_id.get(cam.entity_id),
                 slug=cam.slug,
                 is_primary=cam.is_primary,
-                snapshots=tuple(grouped.pop(cam.entity_id, ())),
+                media=tuple(grouped.pop(cam.entity_id, ())),
             )
         )
         if cam.is_primary:
@@ -719,12 +796,12 @@ def group_snapshots_by_camera(
         is_primary = not seen_primary
         seen_primary = True
         buckets.append(
-            CameraSnapshotBucket(
+            CameraMediaBucket(
                 camera_id=key,
                 label=labels_by_id.get(key),
                 slug=camera_slug(key) if key is not None else "primary",
                 is_primary=is_primary,
-                snapshots=tuple(recs),
+                media=tuple(recs),
             )
         )
     return buckets
@@ -786,15 +863,32 @@ def _snapshot_file_exists_safe(export_dir: Path, rel_path: str) -> bool:
     return target is not None and target.is_file()
 
 
-def unreferenced_evicted_snapshot_paths(
-    evicted: Sequence[RunSnapshotRecord],
-    journal: Sequence[RunJournalEntry],
+def unreferenced_media_paths(
+    candidate_paths: Sequence[str],
+    remaining_journal: Sequence[RunJournalEntry],
 ) -> list[str]:
-    """Return file paths of evicted snapshots that are not referenced by any journal entry."""
+    """Return file paths from ``candidate_paths`` not referenced by any remaining journal entry."""
+    if not candidate_paths:
+        return []
+    referenced = {m.file_path for entry in remaining_journal for m in entry.media}
+    result: list[str] = []
+    seen: set[str] = set()
+    for path in candidate_paths:
+        if path and path not in referenced and path not in seen:
+            seen.add(path)
+            result.append(path)
+    return result
+
+
+def unreferenced_evicted_entry_paths(
+    evicted: Sequence[RunJournalEntry],
+    remaining_journal: Sequence[RunJournalEntry],
+) -> list[str]:
+    """Return file paths of evicted journal entries not referenced by any kept entry."""
     if not evicted:
         return []
-    referenced = {path for entry in journal for path in entry.snapshot_paths}
-    return [rec.file_path for rec in evicted if rec.file_path and rec.file_path not in referenced]
+    candidates = [m.file_path for entry in evicted for m in entry.media]
+    return unreferenced_media_paths(candidates, remaining_journal)
 
 
 async def async_delete_snapshot_file(hass: HomeAssistant, rel_path: str) -> bool:

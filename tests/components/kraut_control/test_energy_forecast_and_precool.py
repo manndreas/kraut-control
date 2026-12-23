@@ -438,7 +438,7 @@ def test_dim_curve_interpolation_prior_history_and_edge_cases() -> None:
 
 def test_store_energy_and_gain_roundtrip_and_lifecycle_preservation(hass: HomeAssistant) -> None:
     """Energy & gain counter fields roundtrip cleanly, clamp safely, and survive lifecycle transitions."""
-    assert STORAGE_MINOR_VERSION == 1
+    assert STORAGE_MINOR_VERSION == 2
     now = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
     entry = make_growbox_entry(
         name="Forecast Tent",

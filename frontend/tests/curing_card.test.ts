@@ -492,7 +492,7 @@ test("curing-card renders standalone header, burp banner, offline temp, drill-do
     assert.deepEqual(serviceCalls[0].target, { entity_id: "sensor.drying_tent_status" });
     assert.deepEqual(serviceCalls[0].data, {
       text: "Burped Jar 1 — Top Colas (65.2% RH)",
-      category: "note",
+      tags: ["note"],
       curing_container_ids: ["jar1"],
     });
     // Optimistic card feedback: picker closed, last-logged hint + per-jar burped age shown

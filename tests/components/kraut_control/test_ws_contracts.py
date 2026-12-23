@@ -39,7 +39,7 @@ from custom_components.kraut_control.const import (
     CONF_TENT_CAMERAS,
     CONF_WATER_TEMP_SENSOR,
     CONF_ZONE_NAME,
-    JOURNAL_CATEGORY_TRICHOME_CHECK,
+    JOURNAL_TAG_TRICHOME_CHECK,
     OPT_DAY_TEMP_OFFSET_C,
     OPT_MAX_EXHAUST_PCT,
     SECTION_IRRIGATION_SENSORS,
@@ -106,7 +106,7 @@ from custom_components.kraut_control.frontend.widgets import (
     build_camera_overview_response,
     build_export_settings_response,
 )
-from custom_components.kraut_control.persistence import RunSnapshotRecord
+from custom_components.kraut_control.persistence import JournalMedia, RunJournalEntry
 from tools import generate_ws_types as ws_gen
 from tools.generate_ws_types import OUTPUT_PATH, generate_ts_source
 
@@ -528,40 +528,54 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
     await coord.async_set_phase_plan(phase_days={"early_flower": 35, "late_flower": 14})
     await coord.async_add_journal_entry(
         text="80% cloudy trichomes",
-        category=JOURNAL_CATEGORY_TRICHOME_CHECK,
+        tags=(JOURNAL_TAG_TRICHOME_CHECK,),
         trichome_clear_pct=10,
         trichome_cloudy_pct=80,
         trichome_amber_pct=10,
     )
-    snap_old = RunSnapshotRecord(
-        captured_at=now_utc - timedelta(days=5),
-        file_path="snapshots/contract_tent/run-001/day010.jpg",
+    snap_old = RunJournalEntry(
+        entry_id="snap-old",
+        timestamp_utc=now_utc - timedelta(days=5),
         run_day=10,
         phase="early_flower",
         phase_day=10,
-        slot_key="2026-12-15:solar_noon",
+        tags=("snapshot",),
+        text="Stacking nicely",
+        starred=True,
         canopy_temp_c=24.2,
         canopy_rh_pct=50.5,
         leaf_vpd_kpa=1.22,
-        camera_id="camera.tent_cam",
-        camera_label="Canopy Cam",
-        note="Stacking nicely",
-        starred=True,
+        media=(
+            JournalMedia(
+                file_path="snapshots/contract_tent/run-001/day010.jpg",
+                captured_at=now_utc - timedelta(days=5),
+                slot_key="2026-12-15:solar_noon",
+                camera_id="camera.tent_cam",
+                camera_label="Canopy Cam",
+            ),
+        ),
     )
-    snap_new = RunSnapshotRecord(
-        captured_at=now_utc - timedelta(hours=2),
-        file_path="snapshots/contract_tent/run-001/day015.jpg",
+    snap_new = RunJournalEntry(
+        entry_id="snap-new",
+        timestamp_utc=now_utc - timedelta(hours=2),
         run_day=15,
         phase="early_flower",
         phase_day=15,
-        slot_key="2026-12-20:solar_noon",
+        tags=("snapshot",),
         canopy_temp_c=24.6,
         canopy_rh_pct=49.8,
         leaf_vpd_kpa=1.26,
-        camera_id="camera.tent_cam",
-        camera_label="Canopy Cam",
+        media=(
+            JournalMedia(
+                file_path="snapshots/contract_tent/run-001/day015.jpg",
+                captured_at=now_utc - timedelta(hours=2),
+                slot_key="2026-12-20:solar_noon",
+                camera_id="camera.tent_cam",
+                camera_label="Canopy Cam",
+            ),
+        ),
     )
-    coord.stored_state.current_run_snapshots = [snap_old, snap_new]
+    coord.stored_state.current_run_journal.extend([snap_old, snap_new])
     coord.stored_state.counters = replace(
         coord.stored_state.counters,
         lights_on_shift=create_lights_on_shift(

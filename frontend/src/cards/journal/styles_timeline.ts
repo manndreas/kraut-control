@@ -417,13 +417,17 @@ export const JOURNAL_TIMELINE_STYLES = css`
     margin: 0 -6px;
   }
 
-  .jr-item.is-phase {
-    align-items: center;
-    padding: 8px 6px;
+  .jr-extra-tag-pill {
+    margin-inline-start: 4px;
   }
 
-  .jr-item.is-snapshot {
-    align-items: center;
+  .jr-star-row-btn.is-starred {
+    color: var(--kc-warn-accent);
+    opacity: 1;
+  }
+
+  .jr-picked-remove.is-excluded {
+    color: var(--kc-warn-accent);
   }
 
   .jr-item-icon {
@@ -469,10 +473,6 @@ export const JOURNAL_TIMELINE_STYLES = css`
     display: block;
     font-size: var(--kc-font-s);
     line-height: 1.38;
-  }
-
-  .jr-item.is-phase .jr-item-meta {
-    font-size: var(--kc-font-xs);
   }
 
   .jr-item-title {

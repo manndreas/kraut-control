@@ -532,6 +532,7 @@ export class KrautControlCameraCard extends LitElement {
     const snap = cam.recent_snapshots[idx];
     this._lightbox = {
       ...lb,
+      entryId: snap.entry_id || null,
       title: this._formatSnapshotTitle(snap),
       subtitle: this._formatSnapshotSubtitle(snap),
       snapshotIndex: idx,
@@ -688,7 +689,7 @@ export class KrautControlCameraCard extends LitElement {
       !target ||
       !lb ||
       lb.kind !== "snapshot" ||
-      !lb.filePath ||
+      !lb.entryId ||
       this._updatingStar
     ) {
       return;
@@ -699,16 +700,16 @@ export class KrautControlCameraCard extends LitElement {
     this._lightboxError = null;
     try {
       const serviceData: Record<string, unknown> = {
-        file_path: lb.filePath,
+        entry_id: lb.entryId,
         starred: nextStar,
       };
       if (data?.run_id) {
         serviceData.run_id = data.run_id;
       }
-      await callHaService(hass, "kraut_control", "update_snapshot", serviceData, target);
+      await callHaService(hass, "kraut_control", "update_journal_entry", serviceData, target);
       if (!this.isConnected || gen !== this._actionGen) return;
-      // Only update the open lightbox when it still points to the same snapshot.
-      if (this._lightbox?.kind === "snapshot" && this._lightbox.filePath === lb.filePath) {
+      // Only update the open lightbox when it still points to the same entry.
+      if (this._lightbox?.kind === "snapshot" && this._lightbox.entryId === lb.entryId) {
         this._lightbox = { ...this._lightbox, starred: nextStar };
       }
       void this._widget.refresh();
@@ -781,6 +782,7 @@ export class KrautControlCameraCard extends LitElement {
     this._lightbox = {
       kind: "snapshot",
       path: snap.image_url,
+      entryId: snap.entry_id || null,
       filePath: snap.file_path,
       title: this._formatSnapshotTitle(snap),
       subtitle: this._formatSnapshotSubtitle(snap),
@@ -805,6 +807,7 @@ export class KrautControlCameraCard extends LitElement {
     this._lightbox = {
       kind: "timelapse",
       path: url,
+      entryId: null,
       filePath: null,
       title: `${this._t("timelapse_title")} · ${cam.label}`,
       subtitle: this._t("photo_count", {

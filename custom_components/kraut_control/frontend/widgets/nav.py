@@ -12,6 +12,7 @@ from ...const import CONF_HUMIDITY_SENSORS, CONF_TEMP_SENSORS
 from ...coordinator.read_models import compute_carbon_filter_wear
 from ...i18n import normalize_language, t_section
 from ...identifiers import entry_display_name, strip_actuator_role_prefix
+from ...runs.snapshots import unique_run_media
 from ..dashboard.common import (
     _resolve_dashboard_nav_path,
     _resolve_entry_dashboard_paths,
@@ -125,7 +126,7 @@ def build_nav_summary_response(
             entity_reg, entry.entry_id, "growth_phase", entity_map=entity_map
         ),
         "run_day": run_day,
-        "snapshot_count": len(state.current_run_snapshots),
+        "snapshot_count": len(unique_run_media(state.current_run_journal)),
         "journal_count": len(state.current_run_journal),
         "has_camera": has_camera,
         "carbon_filter_status": akf_wear.status if akf_wear is not None else None,

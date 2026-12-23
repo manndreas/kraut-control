@@ -21,7 +21,6 @@ from ..const import (
     SERVICE_ANALYZE_GROWBOX,
     SERVICE_CAPTURE_SNAPSHOT,
     SERVICE_DELETE_JOURNAL_ENTRY,
-    SERVICE_DELETE_SNAPSHOT,
     SERVICE_EXPORT_DASHBOARD_CONFIG,
     SERVICE_EXPORT_RUN_DATA,
     SERVICE_FINISH_RUN,
@@ -33,7 +32,6 @@ from ..const import (
     SERVICE_START_NEW_RUN,
     SERVICE_UPDATE_JOURNAL_ENTRY,
     SERVICE_UPDATE_RUN_METADATA,
-    SERVICE_UPDATE_SNAPSHOT,
 )
 from .ai import ANALYZE_GROWBOX_SCHEMA, _handle_analyze_growbox
 from .climate import (
@@ -70,11 +68,7 @@ from .runs import (
 )
 from .snapshots import (
     CAPTURE_SNAPSHOT_SCHEMA,
-    DELETE_SNAPSHOT_SCHEMA,
-    UPDATE_SNAPSHOT_SCHEMA,
     _handle_capture_snapshot,
-    _handle_delete_snapshot,
-    _handle_update_snapshot,
 )
 
 type _ServiceHandler = Callable[[HomeAssistant, ServiceCall], Coroutine[Any, Any, ServiceResponse]]
@@ -107,18 +101,6 @@ _SERVICE_REGISTRATIONS: Final[
         SERVICE_CAPTURE_SNAPSHOT,
         _handle_capture_snapshot,
         CAPTURE_SNAPSHOT_SCHEMA,
-        SupportsResponse.OPTIONAL,
-    ),
-    (
-        SERVICE_UPDATE_SNAPSHOT,
-        _handle_update_snapshot,
-        UPDATE_SNAPSHOT_SCHEMA,
-        SupportsResponse.OPTIONAL,
-    ),
-    (
-        SERVICE_DELETE_SNAPSHOT,
-        _handle_delete_snapshot,
-        DELETE_SNAPSHOT_SCHEMA,
         SupportsResponse.OPTIONAL,
     ),
     (
@@ -176,7 +158,6 @@ __all__ = [
     "ANALYZE_GROWBOX_SCHEMA",
     "CAPTURE_SNAPSHOT_SCHEMA",
     "DELETE_JOURNAL_ENTRY_SCHEMA",
-    "DELETE_SNAPSHOT_SCHEMA",
     "EXPORT_DASHBOARD_SCHEMA",
     "EXPORT_RUN_DATA_SCHEMA",
     "FINISH_RUN_SCHEMA",
@@ -188,7 +169,6 @@ __all__ = [
     "START_NEW_RUN_SCHEMA",
     "UPDATE_JOURNAL_ENTRY_SCHEMA",
     "UPDATE_RUN_METADATA_SCHEMA",
-    "UPDATE_SNAPSHOT_SCHEMA",
     "async_setup_services",
 ]
 

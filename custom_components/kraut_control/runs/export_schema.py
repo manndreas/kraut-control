@@ -38,7 +38,10 @@ type ExportJournalCategory = Literal[
     "milestone",
     "trichome_check",
     "ai_check",
+    "snapshot",
+    "phase_change",
 ]
+type ExportMediaSource = Literal["camera", "upload"]
 type ExportSetupTier = Literal["none", "passive", "on_off", "stepped", "variable"]
 type ExportSetupTierCode = Literal["T0", "T1", "T2", "T3", "T4"]
 type ExportSetupImportance = Literal["core", "high", "situational", "optional", "not_needed"]
@@ -112,8 +115,20 @@ class ExportTrichomeReading(TypedDict):
     amber_pct: int
 
 
+class ExportJournalMedia(TypedDict):
+    """Single photo/media attachment owned or referenced by a journal entry."""
+
+    file_path: str
+    captured_at: str
+    source: NotRequired[ExportMediaSource]
+    camera_id: NotRequired[str | None]
+    camera_label: NotRequired[str | None]
+    slot_key: NotRequired[str | None]
+    exclude_from_timelapse: NotRequired[bool]
+
+
 class ExportJournalEntry(TypedDict):
-    """Single timestamped grower journal note inside a grow run."""
+    """Single unified timestamped grow-journal entry inside a grow run."""
 
     entry_id: str
     timestamp_utc: str
@@ -121,8 +136,11 @@ class ExportJournalEntry(TypedDict):
     phase: ExportGrowthPhase
     phase_day: int
     category: ExportJournalCategory
+    tags: NotRequired[list[str]]
     text: str
     body: NotRequired[str | None]
+    starred: NotRequired[bool]
+    media: NotRequired[list[ExportJournalMedia]]
     ai_metadata: NotRequired[ExportAiJournalMetadata | None]
     trichome_reading: NotRequired[ExportTrichomeReading | None]
     canopy_temp_c: float | None

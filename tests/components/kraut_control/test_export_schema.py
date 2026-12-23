@@ -34,7 +34,7 @@ from custom_components.kraut_control.advisors.setup import (
 )
 from custom_components.kraut_control.const import (
     EXPORT_DIR_NAME,
-    JOURNAL_CATEGORIES,
+    JOURNAL_PRESET_TAGS,
     SNAPSHOTS_SUBDIR_NAME,
     docs_git_ref,
     export_schema_url,
@@ -50,9 +50,9 @@ from custom_components.kraut_control.frontend.export_zip_view import (
     _write_export_zip_to_tempfile,
 )
 from custom_components.kraut_control.persistence import (
+    JournalMedia,
     PhaseRecord,
     RunJournalEntry,
-    RunSnapshotRecord,
 )
 from custom_components.kraut_control.runs.export import (
     _AI_GROWBOX_KEYS,
@@ -336,7 +336,7 @@ def test_export_schema_enums_and_ai_allowlists_stay_in_sync() -> None:
     assert _literal_values(ExportGrowthPhase) == {p.value for p in GrowthPhase}
     assert _literal_values(ExportOperatingMode) == {m.value for m in OperatingMode}
     assert _literal_values(ExportGeneticsType) == {g.value for g in GeneticsType}
-    assert _literal_values(ExportJournalCategory) == set(JOURNAL_CATEGORIES)
+    assert _literal_values(ExportJournalCategory) == set(JOURNAL_PRESET_TAGS)
     assert _literal_values(ExportSetupTier) == set(TIER_CODES)
     assert _literal_values(ExportSetupTierCode) == set(TIER_CODES.values())
     assert _literal_values(ExportSetupImportance) == {
@@ -418,19 +418,6 @@ async def test_real_exports_validate_against_schema_and_key_snapshot(
             started_at=now - timedelta(days=14),
         ),
     ]
-    coord.stored_state.current_run_snapshots = [
-        RunSnapshotRecord(
-            captured_at=now - timedelta(days=1),
-            file_path="snapshots/schema_tent/run_001/day034.jpg",
-            run_day=34,
-            phase=GrowthPhase.EARLY_FLOWER.value,
-            phase_day=13,
-            slot_key="2026-07-09_noon",
-            canopy_temp_c=24.4,
-            canopy_rh_pct=53.5,
-            leaf_vpd_kpa=1.18,
-        )
-    ]
     coord.stored_state.current_run_journal = [
         RunJournalEntry(
             entry_id="j001",
@@ -438,12 +425,18 @@ async def test_real_exports_validate_against_schema_and_key_snapshot(
             run_day=35,
             phase=GrowthPhase.EARLY_FLOWER.value,
             phase_day=14,
-            category="training",
+            tags=("training",),
             text="Light canopy tucking",
             canopy_temp_c=24.5,
             canopy_rh_pct=52.0,
             leaf_vpd_kpa=1.22,
-            snapshot_paths=("snapshots/schema_tent/run_001/day034.jpg",),
+            media=(
+                JournalMedia(
+                    file_path="snapshots/schema_tent/run_001/day034.jpg",
+                    captured_at=now - timedelta(days=1),
+                    slot_key="2026-07-09_noon",
+                ),
+            ),
         )
     ]
 
@@ -517,15 +510,6 @@ async def test_real_exports_validate_against_schema_and_key_snapshot(
             notes="Harvested at peak cloudiness",
             save_export=False,
         )
-    coord.stored_state.current_run_snapshots = [
-        RunSnapshotRecord(
-            captured_at=now + timedelta(days=2),
-            file_path="snapshots/schema_tent/run_001/dry002.jpg",
-            run_day=2,
-            phase=GrowthPhase.DRYING.value,
-            phase_day=2,
-        )
-    ]
     coord.stored_state.current_run_journal = [
         RunJournalEntry(
             entry_id="j_dry",
@@ -533,8 +517,14 @@ async def test_real_exports_validate_against_schema_and_key_snapshot(
             run_day=2,
             phase=GrowthPhase.DRYING.value,
             phase_day=2,
-            category="note",
+            tags=("note",),
             text="Drying room holding 60/60",
+            media=(
+                JournalMedia(
+                    file_path="snapshots/schema_tent/run_001/dry002.jpg",
+                    captured_at=now + timedelta(days=2),
+                ),
+            ),
         )
     ]
     merged_payload = await async_build_growbox_export(

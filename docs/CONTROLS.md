@@ -434,9 +434,10 @@ field reference, JSON Schema (`v1`), and versioning policy.
 
 Captures an immediate JPEG snapshot from one of the growbox's linked cameras
 (defaults to the primary `tent_camera`) into
-`config/kraut_control_exports/snapshots/<growbox>/<run_id>/` and records its
-camera ID/label, run day, growth phase, and live climate telemetry on the
-active grow run (`SupportsResponse.OPTIONAL`).
+`config/kraut_control_exports/snapshots/<growbox>/<run_id>/` and records it as
+a regular, editable journal entry (tagged `snapshot`) with camera ID/label, run
+day, growth phase, and live climate telemetry on the active grow run
+(`SupportsResponse.OPTIONAL`).
 
 - **Target:** Growbox entity, device, area, floor, or label
 - **`allow_dark`** *(optional, default `false`)*: Override the photoperiod
@@ -445,23 +446,6 @@ active grow run (`SupportsResponse.OPTIONAL`).
   **every** configured camera).
 - **`camera_entity_id`** *(optional entity ID)*: Specific configured `camera.*`
   or `image.*` entity to capture from (defaults to the primary camera).
-
-### `kraut_control.update_snapshot`
-
-Updates photo metadata on an active or archived grow run without touching the
-image file (`SupportsResponse.OPTIONAL`).
-
-- **Target:** Growbox entity, device, area, floor, or label
-- **`file_path`** *(required string)*: Relative snapshot path inside the run.
-- **`run_id`** *(optional string)*: Target run ID (defaults to searching the
-  active run then archived runs).
-- **`note`** *(optional string or `null`, max 500 chars)*: Short photo caption
-  shown in reports and the Grow Journal (pass `""` or `null` to clear).
-- **`starred`** *(optional boolean)*: Mark or unmark the photo as a favorite
-  highlight.
-- **`exclude_from_timelapse`** *(optional boolean)*: Exclude this frame from
-  timelapse GIF generation while keeping the file on disk and in the gallery
-  (automatically refreshes or removes an existing timelapse GIF for that camera).
 
 ### `kraut_control.analyze_growbox`
 
@@ -544,65 +528,73 @@ watchdogs) always remain active.
 
 ### `kraut_control.add_journal_entry`
 
-Records a timestamped note in the active grow run's journal (persisted outside
-the Recorder in the versioned `Store`, archived automatically in
-`LastRunSummary.journal`, included in `Markdown` / `JSON` / `ZIP` reports and
-optional AI Grow Check context, and logged in the native Home Assistant
-Logbook; `SupportsResponse.OPTIONAL`).
+Records a unified timestamped entry in the active (or archived) grow run's
+journal (persisted outside the Recorder in the versioned `Store`, archived
+automatically in `LastRunSummary.journal`, included in `Markdown` / `JSON` /
+`ZIP` reports and optional AI Grow Check context, and logged in the native Home
+Assistant Logbook; `SupportsResponse.OPTIONAL`).
 
 - **Target:** Growbox entity, device, area, floor, or label
-- **`text`** *(required string, max 1000 chars)*: Observation, feeding/watering
-  note, training step, IPM note, milestone, or 1-line summary title for an AI
-  check.
+- **`text`** *(optional string, max 1000 chars)*: Short observation, title, or
+  caption (optional when `body`, photos, trichome split, or curing burps are
+  supplied).
 - **`body`** *(optional string, max 8000 chars)*: Extended Markdown body
-  (used by saved `ai_check` entries; rendered safely via the XSS-sanitized
-  Markdown renderer in the Journal card and included as a labeled blockquote in
-  Markdown reports).
-- **`category`** *(optional, default `note`)*: `note`, `watering_feeding`,
-  `training`, `defoliation`, `transplant`, `ipm`, `milestone`,
-  `trichome_check`, or `ai_check` (capped at `20` `ai_check` entries per run;
-  excluded from future AI prompts by default).
+  (available on any entry, including saved AI checks; rendered safely via the
+  XSS-sanitized Markdown renderer in the Journal card and included as a
+  blockquote in Markdown reports).
+- **`tags`** *(optional list of strings, max `8` tags, max `32` chars each)*:
+  Combine any preset tags (`note`, `watering_feeding`, `training`,
+  `defoliation`, `transplant`, `ipm`, `milestone`, `trichome_check`,
+  `ai_check`, `snapshot`, `phase_change`) with custom freeform tags (or leave
+  empty).
+- **`category`** *(optional legacy alias)*: Single preset tag alias used when
+  `tags` is omitted.
+- **`starred`** *(optional boolean, default `false`)*: Mark the entry as a
+  favorite highlight.
 - **`trichome_clear_pct` / `trichome_cloudy_pct` / `trichome_amber_pct`**
   *(optional integers `0..100`, all three together summing to `100`)*: Structured
-  trichome inspection split saved on the entry (most useful with
-  `category: trichome_check`), driving the Run card's advisory maturity trend
-  and exported in JSON & Markdown grow reports.
+  trichome inspection split saved on any entry, driving the Run card's advisory
+  maturity trend and exported in JSON & Markdown grow reports.
 - **`attach_snapshot`** *(optional, default `false`)*: Capture a new
-  lights-on tent-camera JPEG snapshot and link it to the entry (strictly
+  lights-on tent-camera JPEG snapshot and embed it on the entry (strictly
   skipped during dark periods and flowering nights while still saving your
-  note).
-- **`use_latest_snapshot`** *(optional, default `false`)*: Link the most
-  recently captured snapshot of the current run instead of taking a new photo.
+  entry).
+- **`use_latest_snapshot`** *(optional, default `false`)*: Attach the most
+  recently captured photo of the targeted run instead of taking a new photo.
 - **`snapshot_paths`** *(optional list of strings, max `8`)*: Attach one or
-  more existing snapshots from the targeted run to a single journal note.
+  more existing photos from the targeted run to the entry.
 - **`camera_entity_id`** *(optional entity ID)*: Specific configured camera to
   capture from when `attach_snapshot: true` (defaults to the primary camera).
 - **`timestamp`** *(optional ISO string)*: Backdate an entry within the run's
   window; automatically backfills canopy Temp/RH/Leaf-VPD from Home Assistant
   Recorder (with Long-Term Statistics fallback for > 10 days).
-- **`run_id`** *(optional string)*: Add a retroactive note to an archived run (or pass `current` / leave empty for the active run; `run_id` is shown in the run title tooltip, `report.json`, and diagnostics).
+- **`run_id`** *(optional string)*: Add a retroactive entry to an archived run
+  (or pass `current` / leave empty for the active run; `run_id` is shown in the
+  run title tooltip, `report.json`, and diagnostics).
 - **`curing_container_ids`** *(optional list of strings)*: Curing container
-  subentry IDs burped with this note so per-container last-burped timestamps
+  subentry IDs burped with this entry so per-container last-burped timestamps
   persist across container renames and run rollovers.
 
 ### `kraut_control.update_journal_entry` & `kraut_control.delete_journal_entry`
 
-Edit or permanently delete existing journal entries on the active run or any
-archived run:
+Edit or permanently delete **any** journal entry — notes, snapshots, trichome
+checks, AI checks, or phase changes — on the active run or any archived run:
 
 - **`entry_id`** *(required string)*: Unique identifier of the journal entry to
   update or delete.
 - **`run_id`** *(optional string)*: Target run ID (defaults to searching the
   active run, then archived runs).
 - **Editable fields on `update_journal_entry`** *(all optional)*: `text`,
-  `body`, `category`, `timestamp`, `snapshot_paths`, `trichome_clear_pct`,
-  `trichome_cloudy_pct`, and `trichome_amber_pct`.
-
-### `kraut_control.delete_snapshot`
-
-Deletes a saved snapshot (`file_path`, optional `run_id`) from the run record
-and disk, unlinks any journal entry pointing to it, revokes authenticated HTTP
-access immediately, and refreshes or removes the run's `timelapse.gif`.
+  `body`, `tags` (or legacy `category` alias), `starred`, `timestamp`,
+  `snapshot_paths`, `exclude_from_timelapse` (sets the timelapse flag for all
+  camera photos on the entry), `media_exclude_from_timelapse` (per-photo
+  `{file_path: bool}` map synced across shared references),
+  `trichome_clear_pct`, `trichome_cloudy_pct`, and `trichome_amber_pct`.
+- **Automatic media & timelapse cleanup:** Removing an unreferenced photo from
+  an entry or deleting an entry deletes unreferenced JPEGs on disk (shared
+  photos stay intact while referenced by another entry), revokes authenticated
+  HTTP access immediately, and refreshes or removes affected camera
+  `timelapse.gif` files automatically.
 
 ### `kraut_control.update_run_metadata`
 

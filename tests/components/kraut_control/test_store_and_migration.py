@@ -22,8 +22,9 @@ from custom_components.kraut_control.const import (
     CONFIG_ENTRY_VERSION,
     DOMAIN,
     MAX_CAMERA_LABEL_LENGTH,
+    MAX_JOURNAL_ENTRIES_PER_RUN,
     MAX_RUN_HISTORY,
-    MAX_SNAPSHOT_NOTE_LENGTH,
+    MAX_SNAPSHOTS_PER_RUN,
     STORAGE_MINOR_VERSION,
     STORAGE_VERSION,
 )
@@ -46,15 +47,16 @@ from custom_components.kraut_control.identifiers import (
     subentry_device_identifier,
 )
 from custom_components.kraut_control.persistence import (
+    JournalMedia,
     KrautControlStore,
     LastRunSummary,
     PhaseRecord,
     RunJournalEntry,
     RunMetadata,
-    RunSnapshotRecord,
     StoredGrowboxState,
     async_migrate_entry,
-    bound_run_snapshots,
+    bound_run_journal,
+    partition_bounded_journal,
     seed_initial_run_state,
 )
 from custom_components.kraut_control.persistence import codec as store_codec
@@ -79,9 +81,9 @@ def test_immutable_identifiers_never_depend_on_mutable_names() -> None:
 
 
 async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssistant) -> None:
-    """Verify atomic v1.1 Store save/load/remove and graceful fallback on malformed values."""
+    """Verify atomic v1.2 Store save/load/remove and graceful fallback on malformed values."""
     assert (CONFIG_ENTRY_VERSION, CONFIG_ENTRY_MINOR_VERSION) == (1, 1)
-    assert (STORAGE_VERSION, STORAGE_MINOR_VERSION) == (1, 1)
+    assert (STORAGE_VERSION, STORAGE_MINOR_VERSION) == (1, 2)
 
     store = KrautControlStore(hass, "entry_123")
     assert store.key == f"{DOMAIN}.entry_123"
@@ -119,7 +121,7 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
                 run_day=5,
                 phase="curing",
                 phase_day=2,
-                category="note",
+                tags=("note",),
                 text="Burped Jar 1 (65.0% RH)",
                 burped_container_ids=("jar_sub_1",),
             )
@@ -267,27 +269,27 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
                 cycle_baseline_vwc_pct=float("nan"),
             )
         },
-        current_run_snapshots=[
-            RunSnapshotRecord(
-                captured_at=t_now,
-                file_path="snap.jpg",
+        current_run_journal=[
+            RunJournalEntry(
+                entry_id="snap1",
+                timestamp_utc=t_now,
                 run_day=1,
                 phase="early_veg",
                 phase_day=1,
+                tags=("snapshot",),
                 canopy_temp_c=float("nan"),
-            )
-        ],
-        current_run_journal=[
+                media=(JournalMedia(file_path="snap.jpg", captured_at=t_now),),
+            ),
             RunJournalEntry(
                 entry_id="j1",
                 timestamp_utc=t_now,
                 run_day=1,
                 phase="early_veg",
                 phase_day=1,
-                category="note",
+                tags=("note",),
                 text="Test",
                 leaf_vpd_kpa=float("inf"),
-            )
+            ),
         ],
         run_history=[
             LastRunSummary(
@@ -722,38 +724,41 @@ def test_camera_normalization_and_snapshot_journal_roundtrip() -> None:
     assert camera_display_label(None, resolved_cams[2]) == "camera.three"
 
     now = datetime(2026, 8, 1, 12, 0, tzinfo=UTC)
-    snap1 = RunSnapshotRecord(
-        captured_at=now,
+    media1 = JournalMedia(
         file_path="snapshots/t/run_001/d1.jpg",
-        run_day=1,
-        phase="early_veg",
-        phase_day=1,
+        captured_at=now,
         camera_id="camera.one",
         camera_label="Top View",
-        note="Looks healthy",
-        starred=True,
         exclude_from_timelapse=True,
     )
-    snap2 = RunSnapshotRecord(
-        captured_at=now + timedelta(hours=2),
+    media2 = JournalMedia(
         file_path="snapshots/t/run_001/d1_cam2.jpg",
-        run_day=1,
-        phase="early_veg",
-        phase_day=1,
+        captured_at=now + timedelta(hours=2),
         camera_id="image.two",
         camera_label="Side",
     )
-    journal_multi = RunJournalEntry(
-        entry_id="jm1",
+    snap_entry = RunJournalEntry(
+        entry_id="snap-1",
         timestamp_utc=now,
         run_day=1,
         phase="early_veg",
         phase_day=1,
-        category="note",
-        text="Multi-photo check",
-        snapshot_paths=(snap1.file_path, snap2.file_path),
+        tags=("snapshot", "pheno-a"),
+        text="Looks healthy",
+        starred=True,
+        media=(media1,),
     )
-    assert journal_multi.snapshot_paths == (snap1.file_path, snap2.file_path)
+    journal_multi = RunJournalEntry(
+        entry_id="jm1",
+        timestamp_utc=now + timedelta(hours=2),
+        run_day=1,
+        phase="early_veg",
+        phase_day=1,
+        tags=("note",),
+        text="Multi-photo check",
+        media=(media1, media2),
+    )
+    assert journal_multi.snapshot_paths == (media1.file_path, media2.file_path)
 
     archived = LastRunSummary(
         finished_at=now,
@@ -762,93 +767,271 @@ def test_camera_normalization_and_snapshot_journal_roundtrip() -> None:
         total_energy_kwh=12.0,
         run_id="run-001",
         run_number=1,
-        snapshots=(snap1, snap2),
         timelapse_paths=(
             ("camera.one", "snapshots/t/run_001/timelapse.gif"),
             ("image.two", "snapshots/t/run_001/timelapse_image_two.gif"),
         ),
-        journal=(journal_multi,),
+        journal=(snap_entry, journal_multi),
     )
     state = StoredGrowboxState(
-        current_run_snapshots=[snap1, snap2],
-        current_run_journal=[journal_multi],
+        current_run_journal=[snap_entry, journal_multi],
         run_history=[archived],
     )
     raw = state.to_dict()
+    assert "current_run_snapshots" not in raw
+    assert "snapshots" not in raw["run_history"][0]
     reloaded = StoredGrowboxState.from_dict(raw)
-    assert reloaded.current_run_snapshots[0].note == "Looks healthy"
-    assert reloaded.current_run_snapshots[0].starred is True
-    assert reloaded.current_run_snapshots[0].exclude_from_timelapse is True
-    assert reloaded.current_run_snapshots[0].camera_id == "camera.one"
-    assert reloaded.current_run_snapshots[0].camera_label == "Top View"
-    assert reloaded.current_run_journal[0].snapshot_paths == (snap1.file_path, snap2.file_path)
+    assert reloaded.current_run_journal[0].text == "Looks healthy"
+    assert reloaded.current_run_journal[0].starred is True
+    assert reloaded.current_run_journal[0].tags == ("snapshot", "pheno-a")
+    assert reloaded.current_run_journal[0].media[0].exclude_from_timelapse is True
+    assert reloaded.current_run_journal[0].media[0].camera_id == "camera.one"
+    assert reloaded.current_run_journal[0].media[0].camera_label == "Top View"
+    assert reloaded.current_run_journal[1].snapshot_paths == (media1.file_path, media2.file_path)
     assert dict(reloaded.run_history[0].timelapse_paths) == {
         "camera.one": "snapshots/t/run_001/timelapse.gif",
         "image.two": "snapshots/t/run_001/timelapse_image_two.gif",
     }
 
-    # Over-length snapshot note is truncated and missing flags default cleanly
-    truncated_raw = {
-        **raw,
-        "current_run_journal": [
-            {
-                "entry_id": "j_single",
-                "timestamp_utc": now.isoformat(),
-                "run_day": 1,
-                "phase": "early_veg",
-                "phase_day": 1,
-                "category": "note",
-                "text": "Single-photo note",
-                "snapshot_paths": [snap1.file_path],
-            }
-        ],
-        "current_run_snapshots": [
-            {
-                "captured_at": now.isoformat(),
-                "file_path": snap1.file_path,
-                "run_day": 1,
-                "phase": "early_veg",
-                "phase_day": 1,
-                "note": "n" * (MAX_SNAPSHOT_NOTE_LENGTH + 50),
-            }
-        ],
-    }
-    truncated = StoredGrowboxState.from_dict(truncated_raw)
-    assert truncated.current_run_journal[0].snapshot_paths == (snap1.file_path,)
-    assert truncated.current_run_snapshots[0].starred is False
-    assert truncated.current_run_snapshots[0].exclude_from_timelapse is False
-    assert truncated.current_run_snapshots[0].note is not None
-    assert len(truncated.current_run_snapshots[0].note) == MAX_SNAPSHOT_NOTE_LENGTH
-
-    # Per-camera cap keeps max_per_camera per camera (excluded frames still count)
+    # Partitioned retention keeps untouched scheduled snapshots per camera without evicting
+    # user-authored, edited, starred, or structured entries.
     cam_a = [
-        RunSnapshotRecord(
-            captured_at=now + timedelta(minutes=i),
-            file_path=f"snapshots/t/run_001/a_{i}.jpg",
+        RunJournalEntry(
+            entry_id=f"a-{i}",
+            timestamp_utc=now + timedelta(minutes=i),
             run_day=1,
             phase="early_veg",
             phase_day=1,
-            camera_id="camera.a",
-            exclude_from_timelapse=(i == 2),
+            tags=("snapshot",),
+            media=(
+                JournalMedia(
+                    file_path=f"snapshots/t/run_001/a_{i}.jpg",
+                    captured_at=now + timedelta(minutes=i),
+                    slot_key=f"2026-08-01:slot_{i}",
+                    camera_id="camera.a",
+                    exclude_from_timelapse=(i == 2),
+                ),
+            ),
         )
         for i in range(4)
     ]
     cam_b = [
-        RunSnapshotRecord(
-            captured_at=now + timedelta(minutes=i),
-            file_path=f"snapshots/t/run_001/b_{i}.jpg",
+        RunJournalEntry(
+            entry_id=f"b-{i}",
+            timestamp_utc=now + timedelta(minutes=i),
             run_day=1,
             phase="early_veg",
             phase_day=1,
-            camera_id="camera.b",
+            tags=("snapshot",),
+            media=(
+                JournalMedia(
+                    file_path=f"snapshots/t/run_001/b_{i}.jpg",
+                    captured_at=now + timedelta(minutes=i),
+                    slot_key=f"2026-08-01:slot_{i}",
+                    camera_id="camera.b",
+                ),
+            ),
         )
         for i in range(3)
     ]
-    bounded = bound_run_snapshots([*cam_a, *cam_b], max_per_camera=2)
-    assert [r.file_path for r in bounded] == [
-        "snapshots/t/run_001/a_2.jpg",
-        "snapshots/t/run_001/a_3.jpg",
-        "snapshots/t/run_001/b_1.jpg",
-        "snapshots/t/run_001/b_2.jpg",
+    user_note = RunJournalEntry(
+        entry_id="user-old-note",
+        timestamp_utc=now - timedelta(days=30),
+        run_day=1,
+        phase="early_veg",
+        phase_day=1,
+        tags=("note",),
+        text="Old important note that must survive auto-snapshots",
+    )
+    starred_snap = RunJournalEntry(
+        entry_id="starred-snap",
+        timestamp_utc=now - timedelta(days=20),
+        run_day=1,
+        phase="early_veg",
+        phase_day=1,
+        tags=("snapshot",),
+        starred=True,
+        media=(
+            JournalMedia(
+                file_path="snapshots/t/run_001/starred.jpg",
+                captured_at=now - timedelta(days=20),
+                slot_key="2026-07-12:solar_noon",
+                camera_id="camera.a",
+            ),
+        ),
+    )
+    kept, evicted = partition_bounded_journal(
+        [user_note, starred_snap, *cam_a, *cam_b],
+        max_user_entries=MAX_JOURNAL_ENTRIES_PER_RUN,
+        max_auto_per_camera=2,
+    )
+    assert [e.entry_id for e in kept] == [
+        "user-old-note",
+        "starred-snap",
+        "b-1",
+        "a-2",
+        "b-2",
+        "a-3",
     ]
-    assert bound_run_snapshots(cam_a, max_per_camera=0) == []
+    assert {e.entry_id for e in evicted} == {"a-0", "a-1", "b-0"}
+    assert bound_run_journal(cam_a, max_user_entries=0, max_auto_per_camera=0) == []
+
+
+async def test_v1_1_to_v1_2_lossless_journal_migration_and_idempotence(
+    hass: HomeAssistant,
+) -> None:
+    """Verify v1.1 store payloads migrate losslessly once, auto-save v1.2, and never resurrect."""
+    t_start = datetime(2026, 6, 1, 8, 0, tzinfo=UTC)
+    t_flower = datetime(2026, 6, 20, 8, 0, tzinfo=UTC)
+    t_linked = datetime(2026, 6, 22, 12, 0, tzinfo=UTC)
+    t_standalone = datetime(2026, 6, 23, 12, 0, tzinfo=UTC)
+
+    v1_1_raw: dict[str, object] = {
+        "active_phase": "early_flower",
+        "operating_mode": "autopilot",
+        "current_run_phase_history": [
+            {
+                "phase": "early_veg",
+                "started_at": t_start.isoformat(),
+                "ended_at": t_flower.isoformat(),
+                "duration_days": 19,
+            },
+            {
+                "phase": "early_flower",
+                "started_at": t_flower.isoformat(),
+                "custom_recipe_name": "Bloom Boost",
+            },
+        ],
+        "current_run_snapshots": [
+            {
+                "captured_at": t_linked.isoformat(),
+                "file_path": "snapshots/t/run_001/linked.jpg",
+                "run_day": 22,
+                "phase": "early_flower",
+                "phase_day": 3,
+                "slot_key": "journal",
+                "camera_id": "camera.top",
+                "camera_label": "Top Cam",
+                "note": "Distinct photo caption",
+                "starred": True,
+                "exclude_from_timelapse": False,
+            },
+            {
+                "captured_at": t_standalone.isoformat(),
+                "file_path": "snapshots/t/run_001/auto.jpg",
+                "run_day": 23,
+                "phase": "early_flower",
+                "phase_day": 4,
+                "slot_key": "2026-06-23:solar_noon",
+                "camera_id": "camera.top",
+                "camera_label": "Top Cam",
+                "canopy_temp_c": 24.4,
+                "canopy_rh_pct": 52.0,
+                "leaf_vpd_kpa": 1.24,
+                "note": "Standalone photo note",
+                "starred": False,
+                "exclude_from_timelapse": True,
+            },
+        ],
+        "current_run_journal": [
+            {
+                "entry_id": "j-linked",
+                "timestamp_utc": t_linked.isoformat(),
+                "run_day": 22,
+                "phase": "early_flower",
+                "phase_day": 3,
+                "category": "training",
+                "text": "Defoliated lower canopy",
+                "snapshot_paths": ["snapshots/t/run_001/linked.jpg"],
+            },
+            {
+                "entry_id": "j-unknown",
+                "timestamp_utc": (t_linked + timedelta(minutes=5)).isoformat(),
+                "run_day": 22,
+                "phase": "early_flower",
+                "phase_day": 3,
+                "category": "custom_legacy_tag",
+                "text": "Legacy unknown category kept or normalized",
+            },
+        ],
+        "run_history": [
+            {
+                "finished_at": t_start.isoformat(),
+                "total_days": 70,
+                "flower_days": 50,
+                "total_energy_kwh": 110.0,
+                "run_id": "run-000",
+                "run_number": 0,
+                "phase_history": [
+                    {
+                        "phase": "seedling",
+                        "started_at": (t_start - timedelta(days=70)).isoformat(),
+                    }
+                ],
+                "snapshots": [
+                    {
+                        "captured_at": (t_start - timedelta(days=10)).isoformat(),
+                        "file_path": "snapshots/t/run_000/arch.jpg",
+                        "run_day": 60,
+                        "phase": "late_flower",
+                        "phase_day": 10,
+                    }
+                ],
+                "journal": [],
+            }
+        ],
+    }
+
+    store = KrautControlStore(hass, "entry_v1_1_mig")
+    # Seed raw v1.1 JSON directly into underlying HA Store
+    await store._store.async_save(v1_1_raw)
+
+    # Loading auto-migrates and persists v1.2 format back to disk once
+    migrated = await store.async_load()
+    assert len(migrated.current_run_phase_history) == 2
+
+    by_id = {e.entry_id: e for e in migrated.current_run_journal}
+    assert "j-linked" in by_id
+    linked = by_id["j-linked"]
+    assert linked.tags == ("training",)
+    assert linked.starred is True  # inherited from linked snapshot
+    assert linked.body == "Distinct photo caption"  # preserved non-duplicate snapshot.note
+    assert len(linked.media) == 1
+    assert linked.media[0].file_path == "snapshots/t/run_001/linked.jpg"
+    assert linked.media[0].camera_id == "camera.top"
+
+    standalone = [e for e in migrated.current_run_journal if e.entry_id.startswith("snap-")]
+    assert len(standalone) == 1
+    assert standalone[0].tags == ("snapshot",)
+    assert standalone[0].text == "Standalone photo note"
+    assert standalone[0].media[0].exclude_from_timelapse is True
+    assert standalone[0].canopy_temp_c == pytest.approx(24.4)
+
+    phase_entries = [e for e in migrated.current_run_journal if e.entry_id.startswith("ph-")]
+    assert len(phase_entries) == 2
+    assert all(e.tags == ("phase_change",) for e in phase_entries)
+    assert any(e.text == "Bloom Boost" for e in phase_entries)
+
+    # Archived run also migrated both snapshots and phase_history into journal
+    assert len(migrated.run_history) == 1
+    arch_entries = migrated.run_history[0].journal
+    assert any(e.entry_id.startswith("snap-") for e in arch_entries)
+    assert any(e.entry_id.startswith("ph-") for e in arch_entries)
+
+    # Verify disk payload is now v1.2 (no current_run_snapshots or archived snapshots keys)
+    raw_after = await store._store.async_load()
+    assert isinstance(raw_after, dict)
+    assert "current_run_snapshots" not in raw_after
+    assert "snapshots" not in raw_after["run_history"][0]
+
+    # Deleting a migrated phase_change or snapshot entry and reloading must NEVER resurrect it
+    migrated.current_run_journal = [
+        e for e in migrated.current_run_journal if not e.entry_id.startswith(("ph-", "snap-"))
+    ]
+    await store.async_save(migrated)
+    reloaded = await store.async_load()
+    assert not any(e.entry_id.startswith(("ph-", "snap-")) for e in reloaded.current_run_journal)
+    assert len(reloaded.current_run_phase_history) == 2
+
+    # Ensure MAX_SNAPSHOTS_PER_RUN remains 500
+    assert MAX_SNAPSHOTS_PER_RUN == 500

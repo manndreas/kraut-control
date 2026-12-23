@@ -900,7 +900,7 @@ export class KrautControlRunCard extends LitElement {
         "kraut_control",
         "add_journal_entry",
         {
-          category: "trichome_check",
+          tags: ["trichome_check"],
           text: summaryText,
           trichome_clear_pct: split.clear,
           trichome_cloudy_pct: split.cloudy,

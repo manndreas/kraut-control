@@ -1464,7 +1464,7 @@ test("run-card harvest readiness helpers and interactive assistant", async () =>
     assert.deepEqual(serviceCalls.at(-1), {
       service: "add_journal_entry",
       data: {
-        category: "trichome_check",
+        tags: ["trichome_check"],
         text: "Bracts milky with amber",
         trichome_clear_pct: 5,
         trichome_cloudy_pct: 70,

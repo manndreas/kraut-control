@@ -355,9 +355,6 @@
     "delete_journal_entry": {
       "service": "mdi:notebook-remove-outline"
     },
-    "delete_snapshot": {
-      "service": "mdi:image-remove-outline"
-    },
     "export_dashboard_config": {
       "service": "mdi:view-dashboard-edit-outline"
     },
@@ -390,9 +387,6 @@
     },
     "update_run_metadata": {
       "service": "mdi:tag-edit-outline"
-    },
-    "update_snapshot": {
-      "service": "mdi:image-edit-outline"
     }
   }
 }

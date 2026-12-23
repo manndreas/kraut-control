@@ -1123,7 +1123,7 @@ async def test_repairs_diagnostics_health_and_drying_condition(
             run_day=5,
             phase="early_flower",
             phase_day=5,
-            category="note",
+            tags=("note",),
             text="Secret private grower note",
         )
     )
@@ -1234,10 +1234,10 @@ async def test_ac_infinity_repair_guards_flowering_dark_light_and_diagnostics_re
     from custom_components.kraut_control.diagnostics import TO_REDACT
     from custom_components.kraut_control.engine import ActuatorRole
     from custom_components.kraut_control.persistence import (
+        JournalMedia,
         LastRunSummary,
         RunJournalEntry,
         RunMetadata,
-        RunSnapshotRecord,
     )
     from custom_components.kraut_control.repairs.issues import sync_coordinator_repairs
 
@@ -1363,20 +1363,15 @@ async def test_ac_infinity_repair_guards_flowering_dark_light_and_diagnostics_re
             run_day=3,
             phase="early_flower",
             phase_day=3,
-            category="note",
+            tags=("note", "custom-secret-tag"),
             text="Short summary",
             body="Long private grower diary and AI output",
-            snapshot_paths=("snapshots/tent/run_001/private.jpg",),
-        )
-    )
-    coord.stored_state.current_run_snapshots.append(
-        RunSnapshotRecord(
-            captured_at=now_utc,
-            file_path="snapshots/tent/run_001/private.jpg",
-            run_day=3,
-            phase="early_flower",
-            phase_day=3,
-            note="Private photo caption",
+            media=(
+                JournalMedia(
+                    file_path="snapshots/tent/run_001/private.jpg",
+                    captured_at=now_utc,
+                ),
+            ),
         )
     )
     coord.stored_state.append_archived_run(
@@ -1398,10 +1393,9 @@ async def test_ac_infinity_repair_guards_flowering_dark_light_and_diagnostics_re
     j_dump = rt_state["current_run_journal"][0]
     assert j_dump["text"] == REDACTED
     assert j_dump["body"] == REDACTED
-    assert j_dump["snapshot_paths"] == REDACTED
-    s_dump = rt_state["current_run_snapshots"][0]
-    assert s_dump["file_path"] == REDACTED
-    assert s_dump["note"] == REDACTED
+    assert j_dump["tags"] == REDACTED
+    assert j_dump["media"][0]["file_path"] == REDACTED
+    assert "current_run_snapshots" not in rt_state
     arch_dump = rt_state["run_history"][0]
     assert arch_dump["metadata"]["run_name"] == REDACTED
     assert "timelapse_path" not in arch_dump

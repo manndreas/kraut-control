@@ -3,17 +3,21 @@ import {
   addJournalEntryService,
   captureSnapshotService,
   deleteJournalEntryService,
-  deleteSnapshotService,
+  patchJournalEntryService,
   saveRunMetadataService,
   updateJournalEntryService,
 } from "../src/cards/journal/actions.ts";
 import {
-  CAT_COLORS,
-  categoryIcon,
+  addTagsToList,
   formatClimateContext,
   formatJournalTimestamp,
   formatRangeStat,
+  normalizeTagInput,
   parseOptionalTrichomeDraft,
+  TAG_COLORS,
+  tagColor,
+  tagIcon,
+  toggleTagInList,
 } from "../src/cards/journal/formatters.ts";
 import {
   buildCalendarMonthGrid,
@@ -72,6 +76,7 @@ function makeRun(overrides: Partial<JournalRunSummary> = {}): JournalRunSummary 
 
 function makeSnapshot(overrides: Partial<JournalSnapshotItem> = {}): JournalSnapshotItem {
   return {
+    entry_id: "tl-1",
     captured_at: "2026-06-03T12:00:00.000Z",
     file_path: "run-1/snap-1.jpg",
     image_url: "/api/kraut_control/media/snap-1.jpg",
@@ -80,6 +85,7 @@ function makeSnapshot(overrides: Partial<JournalSnapshotItem> = {}): JournalSnap
     phase_label: "Early Veg",
     phase_day: 3,
     slot_key: "noon",
+    source: "camera",
     canopy_temp_c: 24.5,
     canopy_rh_pct: 62,
     leaf_vpd_kpa: 1.05,
@@ -90,13 +96,19 @@ function makeSnapshot(overrides: Partial<JournalSnapshotItem> = {}): JournalSnap
 function makeTimelineItem(overrides: Partial<JournalTimelineItem> = {}): JournalTimelineItem {
   return {
     id: "tl-1",
-    kind: "journal",
+    entry_id: "tl-1",
     timestamp_utc: "2026-06-03T14:00:00.000Z",
     run_day: 3,
     phase: "early_veg",
     phase_label: "Early Veg",
-    category: "note",
+    phase_day: 3,
+    tags: ["note"],
+    tag_labels: ["Note"],
+    primary_tag: "note",
+    primary_icon: "mdi:note-text-outline",
     text: "Healthy canopy",
+    starred: false,
+    media: [],
     canopy_temp_c: 25.0,
     canopy_rh_pct: 60,
     leaf_vpd_kpa: 1.15,
@@ -201,13 +213,36 @@ async function flushMicrotasks(ticks = 6): Promise<void> {
 }
 
 describe("journal/formatters", () => {
-  it("exports expected category color palette and resolves MDI category icons", () => {
-    expect(CAT_COLORS.note).toBe("#607d8b");
-    expect(CAT_COLORS.milestone).toBe("#d97706");
-    expect(categoryIcon("watering_feeding")).toBe("mdi:watering-can-outline");
-    expect(categoryIcon("note", "mdi:star")).toBe("mdi:star");
-    expect(categoryIcon("unknown_cat")).toBe("mdi:note-text-outline");
-    expect(categoryIcon(null)).toBe("mdi:note-text-outline");
+  it("exports expected tag color palette and resolves MDI tag icons", () => {
+    expect(TAG_COLORS.note).toBe("#607d8b");
+    expect(TAG_COLORS.milestone).toBe("#d97706");
+    expect(tagIcon("watering_feeding")).toBe("mdi:watering-can-outline");
+    expect(tagIcon("note", "mdi:star")).toBe("mdi:star");
+    expect(tagIcon("unknown_tag")).toBe("mdi:tag-outline");
+    expect(tagIcon(null)).toBe("mdi:tag-outline");
+    expect(tagColor("milestone")).toBe("#d97706");
+    expect(tagColor("custom", true)).toBe("#00acc1");
+    expect(tagColor("custom", false)).toBe("#607d8b");
+    expect(tagColor(null, true)).toBe("#00acc1");
+  });
+
+  it("normalizes, toggles, and appends tags with dedup, preset canonicalization, and 8-tag cap", () => {
+    expect(normalizeTagInput("  Pheno   #1  ")).toBe("Pheno #1");
+    expect(normalizeTagInput("x".repeat(50))).toHaveLength(32);
+
+    expect(toggleTagInList(["note"], "   ")).toEqual(["note"]);
+    expect(toggleTagInList(["note"], "NOTE")).toEqual([]);
+    expect(toggleTagInList(["note"], "training")).toEqual(["note", "training"]);
+    const eight = ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8"];
+    expect(toggleTagInList(eight, "t9")).toEqual(eight);
+
+    const presets = [{ id: "watering_feeding", label: "Watering", icon: "mdi:water" }];
+    expect(addTagsToList(["note"], " , WATERING_FEEDING , note, Pheno-A ", presets)).toEqual([
+      "note",
+      "watering_feeding",
+      "Pheno-A",
+    ]);
+    expect(addTagsToList(eight.slice(0, 7), "a, b, c")).toEqual([...eight.slice(0, 7), "a"]);
   });
 
   it("formats journal timestamps across locales and invalid inputs", () => {
@@ -406,25 +441,45 @@ describe("journal/timeline", () => {
     const timeline: JournalTimelineItem[] = [
       makeTimelineItem({
         id: "tl-dup-snap",
-        kind: "snapshot",
+        entry_id: "tl-dup-snap",
+        tags: ["snapshot"],
+        text: "",
         timestamp_utc: "2026-06-03T18:00:00.000Z",
-        file_path: "snap-a.jpg", // already recorded from snapshots -> deduped
+        media: [
+          {
+            file_path: "snap-a.jpg",
+            image_url: "/media/snap-a.jpg",
+            captured_at: "2026-06-03T18:00:00.000Z",
+            source: "camera",
+            exclude_from_timelapse: false,
+          },
+        ],
         canopy_temp_c: 99,
       }),
       makeTimelineItem({
         id: "tl-unique-snap",
-        kind: "snapshot",
+        entry_id: "tl-unique-snap",
+        tags: ["snapshot"],
+        text: "",
         timestamp_utc: "2026-06-03T19:00:00.000Z",
-        file_path: null, // uses tl:id key
+        media: [
+          {
+            file_path: "snap-extra.jpg",
+            image_url: "/media/snap-extra.jpg",
+            captured_at: "2026-06-03T19:00:00.000Z",
+            source: "camera",
+            exclude_from_timelapse: false,
+          },
+        ],
         canopy_temp_c: 24.0,
         canopy_rh_pct: null,
         leaf_vpd_kpa: null,
       }),
       makeTimelineItem({
         id: "tl-milestone",
-        kind: "journal",
+        entry_id: "tl-milestone",
+        tags: ["milestone"],
         timestamp_utc: "2026-06-18T12:00:00.000Z", // later than run.finished_at -> expands endMs
-        category: "milestone",
         run_day: 18,
         canopy_temp_c: 25.0,
         canopy_rh_pct: null,
@@ -432,7 +487,9 @@ describe("journal/timeline", () => {
       }),
       makeTimelineItem({
         id: "tl-phase",
-        kind: "phase",
+        entry_id: "tl-phase",
+        tags: ["phase_change"],
+        text: "",
         timestamp_utc: "2026-06-10T00:00:00.000Z",
         phase: "late_veg",
         phase_label: "Late Veg",
@@ -442,21 +499,16 @@ describe("journal/timeline", () => {
       }),
       makeTimelineItem({
         id: "tl-bad-date",
-        kind: "journal",
+        entry_id: "tl-bad-date",
         timestamp_utc: "garbage",
       }),
       makeTimelineItem({
         id: "tl-fallback-date",
-        kind: "journal",
+        entry_id: "tl-fallback-date",
         timestamp_utc: "2026-88-88 bad",
         canopy_temp_c: null,
         canopy_rh_pct: 55,
         leaf_vpd_kpa: 1.2,
-      }),
-      makeTimelineItem({
-        id: "tl-unknown-kind",
-        kind: "future_event" as JournalTimelineItem["kind"],
-        timestamp_utc: "2026-06-10T06:00:00.000Z",
       }),
     ];
 
@@ -666,14 +718,14 @@ describe("journal/actions", () => {
       runId: "run-1",
       isArchivedRun: false,
       text: "Fed nutrients",
-      category: "watering_feeding",
+      tags: ["watering_feeding"],
       noteTimestamp: "",
       photoMode: "capture",
     });
     expect(liveCapture).toEqual({ snapshotStatus: "captured", isoTimestamp: null });
     expect(callWS.mock.calls[0][0].service_data).toEqual({
       text: "Fed nutrients",
-      category: "watering_feeding",
+      tags: ["watering_feeding"],
       attach_snapshot: true,
       use_latest_snapshot: false,
     });
@@ -684,7 +736,7 @@ describe("journal/actions", () => {
       runId: "run-1",
       isArchivedRun: false,
       text: "Defoliated lowers",
-      category: "defoliation",
+      tags: ["defoliation"],
       noteTimestamp: "",
       photoMode: "latest",
     });
@@ -700,7 +752,7 @@ describe("journal/actions", () => {
       runId: "run-1",
       isArchivedRun: false,
       text: "Backdated note",
-      category: "note",
+      tags: ["note"],
       noteTimestamp: "2026-06-14T10:30",
       photoMode: "capture",
     });
@@ -708,7 +760,7 @@ describe("journal/actions", () => {
     expect(backdated.isoTimestamp).toMatch(/^2026-06-14T\d{2}:\d{2}:00\.000Z$/);
     expect(callWS.mock.calls[2][0].service_data).toEqual({
       text: "Backdated note",
-      category: "note",
+      tags: ["note"],
       attach_snapshot: false,
       use_latest_snapshot: false,
       timestamp: backdated.isoTimestamp,
@@ -720,21 +772,21 @@ describe("journal/actions", () => {
       runId: "run-old",
       isArchivedRun: true,
       text: "Post-harvest note",
-      category: "milestone",
+      tags: ["milestone"],
       noteTimestamp: "",
       photoMode: "latest",
     });
     expect(archived).toEqual({ snapshotStatus: "", isoTimestamp: null });
     expect(callWS.mock.calls[3][0].service_data).toEqual({
       text: "Post-harvest note",
-      category: "milestone",
+      tags: ["milestone"],
       attach_snapshot: false,
       use_latest_snapshot: false,
       run_id: "run-old",
     });
   });
 
-  it("calls update, delete entry, capture snapshot, delete snapshot, and propagates WS errors", async () => {
+  it("calls update, delete entry, capture snapshot, and propagates WS errors", async () => {
     const callWS = vi.fn().mockResolvedValue({});
     const hass = { callWS } as unknown as HomeAssistant;
 
@@ -744,13 +796,21 @@ describe("journal/actions", () => {
       "run-1",
       {
         entryId: "e-1",
-        category: "training",
+        tags: ["training"],
+        customTagInput: "",
         text: "ignored untrimmed",
+        body: "",
+        showBody: false,
         timestampLocal: "2026-06-14T09:15",
+        snapshotPaths: [],
+        mediaTimelapseExclusions: {},
+        photoPickerOpen: false,
+        photoPickerVisibleCount: 24,
         trichomeClear: "",
         trichomeCloudy: "",
         trichomeAmber: "",
         hadTrichomeReading: false,
+        showTrichomes: false,
       },
       "Trimmed LST note",
     );
@@ -759,7 +819,7 @@ describe("journal/actions", () => {
       entry_id: "e-1",
       run_id: "run-1",
       text: "Trimmed LST note",
-      category: "training",
+      tags: ["training"],
     });
     expect(callWS.mock.calls[0][0].service_data.timestamp).toBeTruthy();
 
@@ -769,13 +829,21 @@ describe("journal/actions", () => {
       "run-1",
       {
         entryId: "e-2",
-        category: "note",
+        tags: ["note"],
+        customTagInput: "",
         text: "x",
+        body: "",
+        showBody: false,
         timestampLocal: "",
+        snapshotPaths: [],
+        mediaTimelapseExclusions: {},
+        photoPickerOpen: false,
+        photoPickerVisibleCount: 24,
         trichomeClear: "",
         trichomeCloudy: "",
         trichomeAmber: "",
         hadTrichomeReading: true,
+        showTrichomes: false,
       },
       "No timestamp edit",
     );
@@ -794,10 +862,45 @@ describe("journal/actions", () => {
       service_data: { allow_dark: false },
     });
 
-    await deleteSnapshotService(hass, "sensor.tent", "run-1", "run-1/snap-1.jpg");
+    await captureSnapshotService(hass, "sensor.tent", " camera.side ");
     expect(callWS.mock.calls[4][0]).toMatchObject({
-      service: "delete_snapshot",
-      service_data: { file_path: "run-1/snap-1.jpg", run_id: "run-1" },
+      service: "capture_snapshot",
+      service_data: { allow_dark: false, camera_entity_id: "camera.side" },
+    });
+
+    callWS.mockResolvedValueOnce({ response: { entry: { snapshot_status: "none" } } });
+    await addJournalEntryService(hass, "sensor.tent", {
+      runId: "run-1",
+      isArchivedRun: false,
+      text: "Summary",
+      body: "  ## Details  ",
+      tags: ["note"],
+      starred: true,
+      noteTimestamp: "",
+      photoMode: "none",
+    });
+    expect(callWS.mock.calls[5][0].service_data).toMatchObject({
+      text: "Summary",
+      body: "## Details",
+      starred: true,
+    });
+
+    await patchJournalEntryService(hass, "sensor.tent", "run-1", "e-1", {
+      text: "Updated",
+      starred: true,
+      snapshotPaths: ["a.jpg"],
+      mediaExcludeFromTimelapse: { "a.jpg": true },
+    });
+    expect(callWS.mock.calls[6][0]).toMatchObject({
+      service: "update_journal_entry",
+      service_data: {
+        entry_id: "e-1",
+        run_id: "run-1",
+        text: "Updated",
+        starred: true,
+        snapshot_paths: ["a.jpg"],
+        media_exclude_from_timelapse: { "a.jpg": true },
+      },
     });
 
     callWS.mockRejectedValueOnce(new Error("WS failed"));
@@ -851,9 +954,39 @@ describe("journal/media_loader", () => {
       makePayload({
         snapshots: [makeSnapshot({ image_url: "/media/a.jpg" }), makeSnapshot({ image_url: null })],
         timeline: [
-          makeTimelineItem({ kind: "journal", image_urls: ["/media/a.jpg"] }),
-          makeTimelineItem({ kind: "journal", image_urls: ["/media/b.jpg"] }),
-          makeTimelineItem({ kind: "snapshot", image_url: null }),
+          makeTimelineItem({
+            media: [
+              {
+                file_path: "a.jpg",
+                image_url: "/media/a.jpg",
+                captured_at: "2026-06-03T12:00:00Z",
+                source: "camera",
+                exclude_from_timelapse: false,
+              },
+            ],
+          }),
+          makeTimelineItem({
+            media: [
+              {
+                file_path: "b.jpg",
+                image_url: "/media/b.jpg",
+                captured_at: "2026-06-03T12:00:00Z",
+                source: "camera",
+                exclude_from_timelapse: false,
+              },
+            ],
+          }),
+          makeTimelineItem({
+            media: [
+              {
+                file_path: "c.jpg",
+                image_url: null,
+                captured_at: "2026-06-03T12:00:00Z",
+                source: "camera",
+                exclude_from_timelapse: false,
+              },
+            ],
+          }),
         ],
       }),
     );
@@ -1414,24 +1547,40 @@ describe("journal input validation & timeline edge cases", () => {
       ],
       [],
       [
-        {
+        makeTimelineItem({
           id: "phase-1",
-          kind: "phase",
+          entry_id: "phase-1",
           timestamp_utc: "2026-06-10T08:00:00Z",
+          run_day: 0,
           phase: "late_veg",
           phase_label: "Late Veg",
-        },
-        {
+          phase_day: 1,
+          tags: ["phase_change"],
+          tag_labels: ["Phase Change"],
+          primary_tag: "phase_change",
+          primary_icon: "mdi:flag-outline",
+          text: "",
+          canopy_temp_c: null,
+          canopy_rh_pct: null,
+          leaf_vpd_kpa: null,
+        }),
+        makeTimelineItem({
           id: "journal-1",
           entry_id: "j1",
-          kind: "journal",
           timestamp_utc: "2026-06-10T10:00:00Z",
           run_day: 12,
           phase: "late_veg",
           phase_label: "Late Veg",
-          category: "note",
+          phase_day: 1,
+          tags: ["note"],
+          tag_labels: ["Note"],
+          primary_tag: "note",
+          primary_icon: "mdi:note-text-outline",
           text: "Explicit day 12",
-        },
+          canopy_temp_c: null,
+          canopy_rh_pct: null,
+          leaf_vpd_kpa: null,
+        }),
       ],
     );
     expect(model.segments).toHaveLength(2);
@@ -1468,7 +1617,7 @@ describe("journal input validation & timeline edge cases", () => {
     const hass: HomeAssistant = { callWS: callWS as unknown as HomeAssistant["callWS"] };
 
     await addJournalEntryService(hass, "sensor.tent_status", {
-      category: "trichome_check",
+      tags: ["trichome_check"],
       text: "Top bud check",
       runId: "current",
       isArchivedRun: false,
@@ -1480,7 +1629,7 @@ describe("journal input validation & timeline edge cases", () => {
       expect.objectContaining({
         service: "add_journal_entry",
         service_data: expect.objectContaining({
-          category: "trichome_check",
+          tags: ["trichome_check"],
           trichome_clear_pct: 5,
           trichome_cloudy_pct: 80,
           trichome_amber_pct: 15,
@@ -1494,13 +1643,21 @@ describe("journal input validation & timeline edge cases", () => {
       "run-1",
       {
         entryId: "e-1",
-        category: "trichome_check",
+        tags: ["trichome_check"],
+        customTagInput: "",
         text: "Updated check",
+        body: "",
+        showBody: false,
         timestampLocal: "",
+        snapshotPaths: [],
+        mediaTimelapseExclusions: {},
+        photoPickerOpen: false,
+        photoPickerVisibleCount: 24,
         trichomeClear: "0",
         trichomeCloudy: "75",
         trichomeAmber: "25",
         hadTrichomeReading: true,
+        showTrichomes: true,
       },
       "Updated check",
     );

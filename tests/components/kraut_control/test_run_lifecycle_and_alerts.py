@@ -1578,7 +1578,7 @@ async def test_post_harvest_merge_yield_efficiency_and_export_hardening(
         SUBENTRY_TYPE_IRRIGATION_ZONE,
     )
     from custom_components.kraut_control.engine import GrowthPhase
-    from custom_components.kraut_control.persistence import RunJournalEntry, RunSnapshotRecord
+    from custom_components.kraut_control.persistence import JournalMedia, RunJournalEntry
     from custom_components.kraut_control.runs.export import (
         _async_query_period_statistics,
         _discover_metric_entities,
@@ -1590,6 +1590,7 @@ async def test_post_harvest_merge_yield_efficiency_and_export_hardening(
         clean_optional_positive_float,
         clean_optional_positive_int,
     )
+    from custom_components.kraut_control.runs.snapshots import unique_run_media
 
     hass.config.config_dir = str(tmp_path)
     hass.states.async_set("sensor.r8_lc_t", "24.0")
@@ -1661,12 +1662,19 @@ async def test_post_harvest_merge_yield_efficiency_and_export_hardening(
     assert g_per_kwh == pytest.approx(0.75, abs=0.001)
 
     # Add post-harvest snapshot & backdated journal entry during DRYING
-    dry_snap = RunSnapshotRecord(
-        captured_at=now + timedelta(days=2),
-        file_path="snapshots/r8_life_tent/run_001/dry_snap.jpg",
+    dry_snap_entry = RunJournalEntry(
+        entry_id="drysnap1",
+        timestamp_utc=now + timedelta(days=2),
         run_day=2,
         phase=GrowthPhase.DRYING.value,
         phase_day=2,
+        tags=("snapshot",),
+        media=(
+            JournalMedia(
+                file_path="snapshots/r8_life_tent/run_001/dry_snap.jpg",
+                captured_at=now + timedelta(days=2),
+            ),
+        ),
     )
     early_j = RunJournalEntry(
         entry_id="early1",
@@ -1674,20 +1682,19 @@ async def test_post_harvest_merge_yield_efficiency_and_export_hardening(
         run_day=60,
         phase=GrowthPhase.LATE_FLOWER.value,
         phase_day=30,
-        category="note",
+        tags=("note",),
         text="Earlier flower note",
     )
     late_j = RunJournalEntry(
         entry_id="late1",
-        timestamp_utc=now + timedelta(days=2),
+        timestamp_utc=now + timedelta(days=2, minutes=1),
         run_day=2,
         phase=GrowthPhase.DRYING.value,
         phase_day=2,
-        category="note",
+        tags=("note",),
         text="Drying check",
     )
-    coord.stored_state.current_run_snapshots = [dry_snap]
-    coord.stored_state.current_run_journal = [late_j, early_j]
+    coord.stored_state.current_run_journal = [late_j, early_j, dry_snap_entry]
 
     # export(all) during DRYING deduplicates run-001 and folds post-harvest media
     all_payload = await async_build_growbox_export(
@@ -1701,7 +1708,11 @@ async def test_post_harvest_merge_yield_efficiency_and_export_hardening(
     )
     assert [r["run_id"] for r in all_payload["runs"]] == ["run-001"]
     assert len(all_payload["runs"][0]["snapshots"]) == 1
-    assert [j["entry_id"] for j in all_payload["runs"][0]["journal"]] == ["early1", "late1"]
+    assert [j["entry_id"] for j in all_payload["runs"][0]["journal"]] == [
+        "early1",
+        "drysnap1",
+        "late1",
+    ]
 
     # Finish DRYING -> CURING merges snapshots & sorts journal
     with patch(
@@ -1710,39 +1721,57 @@ async def test_post_harvest_merge_yield_efficiency_and_export_hardening(
     ):
         await coord.async_finish_run(next_phase=GrowthPhase.CURING, save_export=False)
     assert coord.stored_state.last_run_summary is not None
-    assert len(coord.stored_state.last_run_summary.snapshots) == 1
-    assert [j.entry_id for j in coord.stored_state.last_run_summary.journal] == ["early1", "late1"]
+    assert len(unique_run_media(coord.stored_state.last_run_summary.journal)) == 1
+    assert [j.entry_id for j in coord.stored_state.last_run_summary.journal] == [
+        "early1",
+        "drysnap1",
+        "late1",
+    ]
 
     # Add snapshot during CURING, finish_run -> CURING and start_new_run both preserve snapshots
-    cure_snap = RunSnapshotRecord(
-        captured_at=now + timedelta(days=10),
-        file_path="snapshots/r8_life_tent/run_001/cure_snap.jpg",
+    cure_snap = RunJournalEntry(
+        entry_id="curesnap1",
+        timestamp_utc=now + timedelta(days=10),
         run_day=3,
         phase=GrowthPhase.CURING.value,
         phase_day=3,
+        tags=("snapshot",),
+        media=(
+            JournalMedia(
+                file_path="snapshots/r8_life_tent/run_001/cure_snap.jpg",
+                captured_at=now + timedelta(days=10),
+            ),
+        ),
     )
-    coord.stored_state.current_run_snapshots = [cure_snap]
+    coord.stored_state.current_run_journal = [cure_snap]
     with patch(
         "custom_components.kraut_control.coordinator.dt_util.utcnow",
         return_value=now + timedelta(days=11),
     ):
         await coord.async_finish_run(next_phase=GrowthPhase.CURING, save_export=False)
-    assert len(coord.stored_state.last_run_summary.snapshots) == 2
+    assert len(unique_run_media(coord.stored_state.last_run_summary.journal)) == 2
 
-    cure_snap_2 = RunSnapshotRecord(
-        captured_at=now + timedelta(days=12),
-        file_path="snapshots/r8_life_tent/run_001/cure_snap2.jpg",
+    cure_snap_2 = RunJournalEntry(
+        entry_id="curesnap2",
+        timestamp_utc=now + timedelta(days=12),
         run_day=4,
         phase=GrowthPhase.CURING.value,
         phase_day=4,
+        tags=("snapshot",),
+        media=(
+            JournalMedia(
+                file_path="snapshots/r8_life_tent/run_001/cure_snap2.jpg",
+                captured_at=now + timedelta(days=12),
+            ),
+        ),
     )
-    coord.stored_state.current_run_snapshots = [cure_snap_2]
+    coord.stored_state.current_run_journal = [cure_snap_2]
     with patch(
         "custom_components.kraut_control.coordinator.dt_util.utcnow",
         return_value=now + timedelta(days=13),
     ):
         await coord.async_start_new_run(initial_phase=GrowthPhase.SEEDLING)
-    assert len(coord.stored_state.last_run_summary.snapshots) == 3
+    assert len(unique_run_media(coord.stored_state.last_run_summary.journal)) == 3
 
     # Timelapse failure during export_run_data is logged and non-fatal
     with patch(

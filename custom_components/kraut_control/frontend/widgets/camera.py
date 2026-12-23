@@ -21,11 +21,11 @@ from ...const import (
 )
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
-from ...persistence import RunSnapshotRecord
 from ...runs.metrics import compute_run_summary_view
 from ...runs.snapshots import (
-    filter_timelapse_snapshots,
-    group_snapshots_by_camera,
+    ProjectedRunMedia,
+    filter_timelapse_media,
+    group_media_by_camera,
     timelapse_rel_path_for_run,
 )
 from ..schemas import (
@@ -59,11 +59,12 @@ def _capture_block_reason(block_key: str | None) -> CameraCaptureBlockReason | N
 
 def _serialize_camera_snapshot(
     entry_id: str,
-    rec: RunSnapshotRecord,
+    rec: ProjectedRunMedia,
     *,
     lang: str,
 ) -> CameraCardSnapshotItem:
     return {
+        "entry_id": rec.entry_id,
         "captured_at": rec.captured_at.isoformat(),
         "file_path": rec.file_path,
         "image_url": _snapshot_api_url(entry_id, rec.file_path),
@@ -76,20 +77,20 @@ def _serialize_camera_snapshot(
         "leaf_vpd_kpa": rec.leaf_vpd_kpa,
         "camera_id": rec.camera_id,
         "camera_label": rec.camera_label,
-        "note": rec.note,
+        "note": rec.text or None,
         "starred": rec.starred,
         "exclude_from_timelapse": rec.exclude_from_timelapse,
     }
 
 
 def _find_compare_snapshot(
-    newest_first: Sequence[RunSnapshotRecord],
-) -> tuple[RunSnapshotRecord, int] | None:
+    newest_first: Sequence[ProjectedRunMedia],
+) -> tuple[ProjectedRunMedia, int] | None:
     """Select the snapshot closest to 7 days before the latest frame (requiring >= 5 days span)."""
     if len(newest_first) < 2:
         return None
     latest = newest_first[0]
-    best: tuple[float, float, RunSnapshotRecord, int] | None = None
+    best: tuple[float, float, ProjectedRunMedia, int] | None = None
     for candidate in newest_first[1:]:
         if candidate.exclude_from_timelapse:
             continue
@@ -151,11 +152,10 @@ def build_camera_overview_response(
     existing_tls = set(active_timelapse_rel_paths or ())
 
     # Exclude user-uploaded photos from Tent Camera strips & 7-day canopy compare.
-    camera_snapshots = [rec for rec in state.current_run_snapshots if rec.source == "camera"]
     buckets_by_id = {
         bucket.camera_id: bucket
-        for bucket in group_snapshots_by_camera(
-            camera_snapshots, configured_cameras=configured_cameras
+        for bucket in group_media_by_camera(
+            state.current_run_journal, configured_cameras=configured_cameras
         )
         if bucket.camera_id is not None
     }
@@ -163,7 +163,7 @@ def build_camera_overview_response(
     cameras_payload: list[CameraCardCameraItem] = []
     for cfg_cam in configured_cameras:
         bucket = buckets_by_id.get(cfg_cam.entity_id)
-        snaps = list(bucket.snapshots) if bucket is not None else []
+        snaps = list(bucket.media) if bucket is not None else []
         newest_first = sorted(snaps, key=lambda rec: rec.captured_at, reverse=True)
         recent = [
             _serialize_camera_snapshot(entry.entry_id, rec, lang=resolved_lang)
@@ -176,7 +176,7 @@ def build_camera_overview_response(
             else None
         )
         compare_days = compare_match[1] if compare_match is not None else None
-        eligible_tl = filter_timelapse_snapshots(snaps)
+        eligible_tl = filter_timelapse_media(snaps)
         canonical_tl = timelapse_rel_path_for_run(
             gb_name,
             state.current_run_id,

@@ -79,6 +79,7 @@ test("kraut-control-journal-card responds to @container width, zero overflow, an
     ],
     snapshots: [
       {
+        entry_id: "j-1",
         captured_at: "2026-06-15T12:00:00+00:00",
         file_path: "snapshots/browser_tent/run_001/day015.jpg",
         image_url: snapUrl,
@@ -87,28 +88,36 @@ test("kraut-control-journal-card responds to @container width, zero overflow, an
         phase_label: "Early Flower",
         phase_day: 15,
         slot_key: "morning",
+        source: "camera",
         canopy_temp_c: 24.5,
         canopy_rh_pct: 55,
         leaf_vpd_kpa: 1.15,
+        starred: false,
+        exclude_from_timelapse: false,
       },
     ],
     timeline: [
       {
         id: "j-1",
-        kind: "journal",
         entry_id: "j-1",
         timestamp_utc: "2026-06-15T12:00:00+00:00",
         run_day: 15,
         phase: "early_flower",
         phase_label: "Early Flower",
         phase_day: 15,
-        category: "note",
-        category_label: "Note",
-        category_icon: "mdi:note-text-outline",
+        tags: ["note"],
+        tag_labels: ["Note"],
+        primary_tag: "note",
+        primary_icon: "mdi:note-text-outline",
         text: "Canopy looks healthy in real Chromium.",
+        starred: false,
+        canopy_temp_c: null,
+        canopy_rh_pct: null,
+        leaf_vpd_kpa: null,
+        media: [],
       },
     ],
-    categories: [{ id: "note", label: "Note", icon: "mdi:note-text-outline" }],
+    preset_tags: [{ id: "note", label: "Note", icon: "mdi:note-text-outline" }],
   };
 
   const hass: HomeAssistant = {
@@ -136,7 +145,7 @@ test("kraut-control-journal-card responds to @container width, zero overflow, an
     assertZeroOverflow(haCard!);
 
     // Photos tab switches to 4-column grid at 820px and 2-column grid at 360px
-    card.shadowRoot?.querySelector<HTMLButtonElement>('button[data-filter="snapshot"]')?.click();
+    card.shadowRoot?.querySelector<HTMLButtonElement>('button[data-filter="photos"]')?.click();
     await nextFrame(card);
     const photoGrid = card.shadowRoot?.querySelector<HTMLElement>(".jr-photo-grid");
     expect(photoGrid).not.toBeNull();
@@ -278,6 +287,7 @@ test("kraut-control-journal-card multi-camera tabs, star filter & editable Light
     ],
     snapshots: [
       {
+        entry_id: "j1",
         captured_at: "2026-06-14T12:00:00+00:00",
         file_path: "snapshots/mc/run_001/top.jpg",
         image_url: "/api/kraut_control/snapshots/e_browser_mc_journal/top.jpg",
@@ -286,6 +296,7 @@ test("kraut-control-journal-card multi-camera tabs, star filter & editable Light
         phase_label: "Early Flower",
         phase_day: 4,
         slot_key: "2026-06-14:noon",
+        source: "camera",
         canopy_temp_c: 24.4,
         canopy_rh_pct: 52,
         leaf_vpd_kpa: 1.24,
@@ -296,6 +307,7 @@ test("kraut-control-journal-card multi-camera tabs, star filter & editable Light
         exclude_from_timelapse: false,
       },
       {
+        entry_id: "j1",
         captured_at: "2026-06-14T12:02:00+00:00",
         file_path: "snapshots/mc/run_001/side.jpg",
         image_url: "/api/kraut_control/snapshots/e_browser_mc_journal/side.jpg",
@@ -304,6 +316,7 @@ test("kraut-control-journal-card multi-camera tabs, star filter & editable Light
         phase_label: "Early Flower",
         phase_day: 4,
         slot_key: "2026-06-14:noon",
+        source: "camera",
         canopy_temp_c: 24.4,
         canopy_rh_pct: 52,
         leaf_vpd_kpa: 1.24,
@@ -318,22 +331,39 @@ test("kraut-control-journal-card multi-camera tabs, star filter & editable Light
       {
         id: "j1",
         entry_id: "j1",
-        kind: "journal",
         timestamp_utc: "2026-06-14T13:00:00+00:00",
         run_day: 14,
         phase: "early_flower",
         phase_label: "Early Flower",
-        category: "training",
-        category_label: "Training",
+        tags: ["training"],
+        tag_labels: ["Training"],
+        primary_tag: "training",
+        primary_icon: "mdi:content-cut",
         text: "Multi-angle canopy inspection",
-        snapshot_paths: ["snapshots/mc/run_001/top.jpg", "snapshots/mc/run_001/side.jpg"],
-        image_urls: [
-          "/api/kraut_control/snapshots/e_browser_mc_journal/top.jpg",
-          "/api/kraut_control/snapshots/e_browser_mc_journal/side.jpg",
+        starred: true,
+        media: [
+          {
+            file_path: "snapshots/mc/run_001/top.jpg",
+            image_url: "/api/kraut_control/snapshots/e_browser_mc_journal/top.jpg",
+            captured_at: "2026-06-14T12:00:00+00:00",
+            source: "camera",
+            camera_id: "camera.top",
+            camera_label: "Top View",
+            exclude_from_timelapse: false,
+          },
+          {
+            file_path: "snapshots/mc/run_001/side.jpg",
+            image_url: "/api/kraut_control/snapshots/e_browser_mc_journal/side.jpg",
+            captured_at: "2026-06-14T12:02:00+00:00",
+            source: "camera",
+            camera_id: "image.side",
+            camera_label: "Side Canopy",
+            exclude_from_timelapse: true,
+          },
         ],
       },
     ],
-    categories: [{ id: "training", label: "Training", icon: "mdi:content-cut" }],
+    preset_tags: [{ id: "training", label: "Training", icon: "mdi:content-cut" }],
   };
 
   const card = new KrautControlJournalCard();
@@ -351,7 +381,7 @@ test("kraut-control-journal-card multi-camera tabs, star filter & editable Light
     assertZeroOverflow(haCard);
 
     // Switch to Photos tab with multi-camera tabs + star filter at 360px
-    card.shadowRoot!.querySelector<HTMLButtonElement>('button[data-filter="snapshot"]')!.click();
+    card.shadowRoot!.querySelector<HTMLButtonElement>('button[data-filter="photos"]')!.click();
     await waitForShadow<HTMLElement>(card, '[data-camera-tabs="true"]');
     await nextFrame(card);
     assertZeroOverflow(haCard);
@@ -399,6 +429,7 @@ test("kraut-control-camera-card fits 360px/412px with zero overflow, fixed 16:9 
         timelapse_url: "/api/kraut_control/snapshots/e_browser_cam/tl.gif",
         timelapse_generate_url: "/api/kraut_control/snapshots/e_browser_cam/tl.gif",
         recent_snapshots: [1, 2, 3, 4, 5, 6].map((idx) => ({
+          entry_id: `cam-snap-${idx}`,
           captured_at: `2026-05-${21 - idx}T12:00:00+00:00`,
           file_path: `snaps/top_${idx}.jpg`,
           image_url: `/api/kraut_control/snapshots/e_browser_cam/top_${idx}.jpg`,
@@ -416,6 +447,7 @@ test("kraut-control-camera-card fits 360px/412px with zero overflow, fixed 16:9 
           exclude_from_timelapse: false,
         })),
         compare_snapshot: {
+          entry_id: "cam-snap-old",
           captured_at: "2026-05-13T12:00:00+00:00",
           file_path: "snaps/top_old.jpg",
           image_url: "/api/kraut_control/snapshots/e_browser_cam/top_old.jpg",
@@ -694,6 +726,7 @@ test("native <dialog> Media Lightbox opens via showModal() in top layer with key
     ],
     snapshots: [
       {
+        entry_id: "lb-1",
         captured_at: "2026-06-10T12:00:00+00:00",
         file_path: "snaps/lb_1.jpg",
         image_url: "/api/kraut_control/snapshots/e_lb/lb_1.jpg",
@@ -702,12 +735,14 @@ test("native <dialog> Media Lightbox opens via showModal() in top layer with key
         phase_label: "Early Flower",
         phase_day: 3,
         slot_key: "noon",
+        source: "camera",
         canopy_temp_c: 24.4,
         canopy_rh_pct: 52,
         leaf_vpd_kpa: 1.24,
         note: "First frame note",
       },
       {
+        entry_id: "lb-2",
         captured_at: "2026-06-09T12:00:00+00:00",
         file_path: "snaps/lb_2.jpg",
         image_url: "/api/kraut_control/snapshots/e_lb/lb_2.jpg",
@@ -716,6 +751,7 @@ test("native <dialog> Media Lightbox opens via showModal() in top layer with key
         phase_label: "Early Flower",
         phase_day: 2,
         slot_key: "noon",
+        source: "camera",
         canopy_temp_c: 24.2,
         canopy_rh_pct: 53,
         leaf_vpd_kpa: 1.2,
@@ -723,7 +759,7 @@ test("native <dialog> Media Lightbox opens via showModal() in top layer with key
       },
     ],
     timeline: [],
-    categories: [{ id: "note", label: "Note", icon: "mdi:note-text-outline" }],
+    preset_tags: [{ id: "note", label: "Note", icon: "mdi:note-text-outline" }],
   };
 
   const journalCard = new KrautControlJournalCard();
@@ -761,6 +797,7 @@ test("native <dialog> Media Lightbox opens via showModal() in top layer with key
         timelapse_generate_url: null,
         recent_snapshots: [
           {
+            entry_id: "cam-lb-1",
             captured_at: "2026-06-10T12:00:00+00:00",
             file_path: "snaps/lb_1.jpg",
             image_url: "/api/kraut_control/snapshots/e_lb/lb_1.jpg",
@@ -778,6 +815,7 @@ test("native <dialog> Media Lightbox opens via showModal() in top layer with key
             exclude_from_timelapse: false,
           },
           {
+            entry_id: "cam-lb-2",
             captured_at: "2026-06-09T12:00:00+00:00",
             file_path: "snaps/lb_2.jpg",
             image_url: "/api/kraut_control/snapshots/e_lb/lb_2.jpg",
@@ -813,9 +851,9 @@ test("native <dialog> Media Lightbox opens via showModal() in top layer with key
       fetchWithAuth: async () =>
         new Response(new Blob(["fake-img"], { type: "image/png" }), { status: 200 }),
     };
-    await waitForShadow(journalCard, 'button[data-filter="snapshot"]');
+    await waitForShadow(journalCard, 'button[data-filter="photos"]');
     journalCard
-      .shadowRoot!.querySelector<HTMLButtonElement>('button[data-filter="snapshot"]')!
+      .shadowRoot!.querySelector<HTMLButtonElement>('button[data-filter="photos"]')!
       .click();
     const firstPhoto = await waitForShadow<HTMLButtonElement>(journalCard, ".jr-photo-card");
     firstPhoto.click();
@@ -959,6 +997,7 @@ test("kraut-control-journal-card enforces 0px tooltip halo clearance, >=24px hit
     ],
     snapshots: [
       {
+        entry_id: "a1",
         captured_at: "2026-06-14T12:00:00+00:00",
         file_path: "snaps/a1.jpg",
         image_url: "/api/kraut_control/snapshots/e_browser_jr_a11y/a1.jpg",
@@ -967,12 +1006,14 @@ test("kraut-control-journal-card enforces 0px tooltip halo clearance, >=24px hit
         phase_label: "Early Flower",
         phase_day: 4,
         slot_key: "noon",
+        source: "camera",
         canopy_temp_c: 24.1,
         canopy_rh_pct: 52,
         leaf_vpd_kpa: 1.22,
         exclude_from_timelapse: true,
       },
       {
+        entry_id: "a2",
         captured_at: "2026-06-15T12:00:00+00:00",
         file_path: "snaps/a2.jpg",
         image_url: "/api/kraut_control/snapshots/e_browser_jr_a11y/a2.jpg",
@@ -981,6 +1022,7 @@ test("kraut-control-journal-card enforces 0px tooltip halo clearance, >=24px hit
         phase_label: "Early Flower",
         phase_day: 5,
         slot_key: "noon",
+        source: "camera",
         canopy_temp_c: 24.4,
         canopy_rh_pct: 51,
         leaf_vpd_kpa: 1.25,
@@ -990,19 +1032,26 @@ test("kraut-control-journal-card enforces 0px tooltip halo clearance, >=24px hit
       {
         id: "ai-1",
         entry_id: "ai-1",
-        kind: "journal",
         timestamp_utc: "2026-06-15T13:00:00+00:00",
         run_day: 15,
         phase: "early_flower",
         phase_label: "Early Flower",
-        category: "ai_check",
-        category_label: "AI Grow Check",
+        phase_day: 5,
+        tags: ["ai_check"],
+        tag_labels: ["AI Grow Check"],
+        primary_tag: "ai_check",
+        primary_icon: "mdi:creation",
         text: "Canopy looks balanced.",
         body: "### Full check\n- Maintain 1.2 kPa VPD.",
+        starred: false,
+        canopy_temp_c: null,
+        canopy_rh_pct: null,
+        leaf_vpd_kpa: null,
+        media: [],
         ai_metadata: { source: "ai", ai_task_entity: "ai_task.gemini", focus: "canopy" },
       },
     ],
-    categories: [{ id: "ai_check", label: "AI Grow Check", icon: "mdi:creation" }],
+    preset_tags: [{ id: "ai_check", label: "AI Grow Check", icon: "mdi:creation" }],
   };
 
   const card = new KrautControlJournalCard();
@@ -1020,14 +1069,14 @@ test("kraut-control-journal-card enforces 0px tooltip halo clearance, >=24px hit
         new Response(new Blob(["fake-img"], { type: "image/png" }), { status: 200 }),
     };
 
-    await waitForShadow(card, '[data-toggle-ai-body="ai-1"]');
+    await waitForShadow(card, '[data-toggle-body="ai-1"]');
     await nextFrame(card);
     const root = card.shadowRoot!;
     const haCard = root.querySelector<HTMLElement>("ha-card")!;
     assertZeroOverflow(haCard);
 
-    // 1) >= 24px touch targets on AI body toggle & provenance summary
-    const aiToggle = root.querySelector<HTMLElement>('[data-toggle-ai-body="ai-1"]')!;
+    // 1) >= 24px touch targets on Markdown body toggle & provenance summary
+    const aiToggle = root.querySelector<HTMLElement>('[data-toggle-body="ai-1"]')!;
     const provSummary = root.querySelector<HTMLElement>(".jr-ai-provenance summary")!;
     expect(aiToggle.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
     expect(provSummary.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
@@ -1094,7 +1143,7 @@ test("kraut-control-journal-card enforces 0px tooltip halo clearance, >=24px hit
     expect(removeRect.height).toBeGreaterThanOrEqual(24);
 
     // 5) Photos tab disabled Timelapse tooltip clearance + top-layer Lightbox focus & in-modal error
-    root.querySelector<HTMLButtonElement>('button[data-filter="snapshot"]')!.click();
+    root.querySelector<HTMLButtonElement>('button[data-filter="photos"]')!.click();
     await waitForShadow(card, '[data-timelapse-unavailable="true"]');
     await nextFrame(card);
     assertZeroOverflow(haCard);

@@ -5,11 +5,11 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from ...const import MAX_JOURNAL_ENTRIES_PER_RUN, MAX_RUN_HISTORY
+from ...const import MAX_RUN_HISTORY
 from ...engine.irrigation import IrrigationZonePersistentState, IrrigationZoneStatus
 from ...engine.models import GrowthPhase, OperatingMode
 from ...engine.profiles import PLAN_PHASES
-from ..store import bound_run_snapshots
+from ..store import bound_run_journal
 from .counters import parse_persistent_counters, persistent_counters_to_dict
 from .primitives import (
     dt_to_iso,
@@ -24,6 +24,7 @@ from .primitives import (
 from .runs import (
     _build_cached_run_summary_dict,
     journal_entry_to_dict,
+    needs_v1_2_journal_migration,
     parse_phase_plan,
     parse_run_collections,
     parse_run_counter,
@@ -31,7 +32,6 @@ from .runs import (
     run_metadata_from_dict,
     run_metadata_to_dict,
     run_summary_to_dict,
-    snapshot_record_to_dict,
 )
 
 if TYPE_CHECKING:
@@ -40,6 +40,7 @@ if TYPE_CHECKING:
 __all__ = [
     "_build_cached_run_summary_dict",
     "deserialize_stored_state",
+    "needs_v1_2_journal_migration",
     "serialize_stored_state",
 ]
 
@@ -95,12 +96,8 @@ def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
         "harvest_ready_marked": bool(state.harvest_ready_marked),
         "harvest_slot_fired_at": dt_to_iso(state.harvest_slot_fired_at),
         "harvest_slot_active_window_end": dt_to_iso(state.harvest_slot_active_window_end),
-        "current_run_snapshots": [
-            snapshot_record_to_dict(rec) for rec in bound_run_snapshots(state.current_run_snapshots)
-        ],
         "current_run_journal": [
-            journal_entry_to_dict(item)
-            for item in state.current_run_journal[-MAX_JOURNAL_ENTRIES_PER_RUN:]
+            journal_entry_to_dict(item) for item in bound_run_journal(state.current_run_journal)
         ],
         "run_history": [run_summary_to_dict(item) for item in state.run_history[-MAX_RUN_HISTORY:]],
     }
@@ -120,7 +117,10 @@ def deserialize_stored_state(
     phase = parse_enum(GrowthPhase, raw.get("active_phase"), default_phase)
     mode = parse_enum(OperatingMode, raw.get("operating_mode"), default_mode)
     counters = parse_persistent_counters(raw.get("counters"))
-    run_history, phase_history, current_snapshots, current_journal = parse_run_collections(raw)
+    run_history, phase_history, current_journal = parse_run_collections(
+        raw,
+        run_started_at=counters.run_started_at,
+    )
     run_counter = parse_run_counter(raw.get("run_counter"), run_history)
 
     raw_date = raw.get("daily_budget_date")
@@ -152,7 +152,6 @@ def deserialize_stored_state(
         harvest_ready_marked=bool(raw.get("harvest_ready_marked", False)),
         harvest_slot_fired_at=iso_to_dt(raw.get("harvest_slot_fired_at")),
         harvest_slot_active_window_end=iso_to_dt(raw.get("harvest_slot_active_window_end")),
-        current_run_snapshots=current_snapshots,
         current_run_journal=current_journal,
         run_history=run_history,
     )

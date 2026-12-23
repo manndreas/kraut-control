@@ -634,7 +634,7 @@ test("JournalComposerController delete confirms dismiss on Escape unless submitt
     reloadRun: async () => {},
     setFeedback: () => {},
     onPanelOpen: () => {},
-    onSnapshotDeleted: () => {},
+    onMediaRemoved: () => {},
   });
 
   composer.toggleConfirmDeleteEntry("entry-1");
@@ -657,9 +657,4 @@ test("JournalComposerController delete confirms dismiss on Escape unless submitt
     stopPropagation() {},
   } as unknown as KeyboardEvent);
   assert.equal(composer.confirmDeleteEntryId, null);
-
-  composer.toggleConfirmDeleteSnapshot("run1/snap.jpg");
-  assert.equal(composer.confirmDeleteSnapshotPath, "run1/snap.jpg");
-  composer.cancelConfirmDeleteSnapshot();
-  assert.equal(composer.confirmDeleteSnapshotPath, null);
 });

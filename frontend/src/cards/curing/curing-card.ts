@@ -410,7 +410,7 @@ export class KrautControlCuringCard extends LitElement {
         "add_journal_entry",
         {
           text: noteText,
-          category: "note",
+          tags: ["note"],
           curing_container_ids: [...selectedIds],
         },
         { entity_id: statusEid },

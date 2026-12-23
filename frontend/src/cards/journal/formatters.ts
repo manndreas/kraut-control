@@ -1,5 +1,5 @@
 /**
- * Shared types, category palette/icons, and pure formatting helpers for
+ * Shared types, tag palette/icons, and pure formatting helpers for
  * `custom:kraut-control-journal-card`.
  */
 
@@ -14,7 +14,7 @@ import {
   type OptionalTrichomeDraftState,
   parseOptionalTrichomeDraft,
 } from "../../shared/trichome.ts";
-import type { JournalCameraMeta, JournalRunSummary } from "../../types.ts";
+import type { JournalCameraMeta, JournalRunSummary, JournalTagMeta } from "../../types.ts";
 
 export { formatJournalTimestamp, type OptionalTrichomeDraftState, parseOptionalTrichomeDraft };
 
@@ -26,14 +26,18 @@ export interface JournalCardConfig {
   language?: string;
 }
 
-export type TimelineFilter = "all" | "journal" | "phase" | "snapshot";
+export type TimelineFilter = "all" | "photos";
 export type PhotoAttachMode = "none" | "capture" | "latest";
 export type ExportScope = "run" | "all";
 export const MAX_JOURNAL_SNAPSHOT_PATHS = 8;
+export const MAX_JOURNAL_TAGS = 8;
+export const MAX_JOURNAL_TAG_LENGTH = 32;
 
 export interface LightboxMedia {
   path: string;
+  entryId: string | null;
   filePath: string | null;
+  source?: "camera" | "upload";
   title: string;
   subtitle: string;
   snapshotIndex: number | null;
@@ -55,16 +59,24 @@ export interface RunMetadataDraft {
 
 export interface EntryEditDraft {
   entryId: string;
-  category: string;
+  tags: string[];
+  customTagInput: string;
   text: string;
+  body: string;
+  showBody: boolean;
   timestampLocal: string;
   trichomeClear: string;
   trichomeCloudy: string;
   trichomeAmber: string;
+  showTrichomes: boolean;
   hadTrichomeReading: boolean;
+  snapshotPaths: string[];
+  mediaTimelapseExclusions: Record<string, boolean>;
+  photoPickerOpen: boolean;
+  photoPickerVisibleCount: number;
 }
 
-export const CAT_COLORS: Readonly<Record<string, string>> = {
+export const TAG_COLORS: Readonly<Record<string, string>> = {
   note: "#607d8b",
   watering_feeding: "#039be5",
   training: "#8e24aa",
@@ -74,9 +86,11 @@ export const CAT_COLORS: Readonly<Record<string, string>> = {
   milestone: "#d97706",
   trichome_check: "#eab308",
   ai_check: "#7e57c2",
+  snapshot: "#00acc1",
+  phase_change: "#10b981",
 };
 
-const CAT_ICONS: Readonly<Record<string, string>> = {
+const TAG_ICONS: Readonly<Record<string, string>> = {
   note: "mdi:note-text-outline",
   watering_feeding: "mdi:watering-can-outline",
   training: "mdi:content-cut",
@@ -86,17 +100,61 @@ const CAT_ICONS: Readonly<Record<string, string>> = {
   milestone: "mdi:flag-variant-outline",
   trichome_check: "mdi:magnify",
   ai_check: "mdi:creation",
+  snapshot: "mdi:camera-outline",
+  phase_change: "mdi:sprout-outline",
 };
 
-/** Resolve the semantic MDI icon for a journal category. */
-export function categoryIcon(
-  category: string | null | undefined,
-  explicit?: string | null,
-): string {
+/** Resolve the semantic MDI icon for a preset or custom journal tag. */
+export function tagIcon(tag: string | null | undefined, explicit?: string | null): string {
   const trimmed = explicit?.trim();
   if (trimmed) return trimmed;
-  if (!category) return "mdi:note-text-outline";
-  return CAT_ICONS[category] || "mdi:note-text-outline";
+  if (!tag) return "mdi:tag-outline";
+  return TAG_ICONS[tag] || "mdi:tag-outline";
+}
+
+/** Resolve the accent color for a preset or custom journal tag. */
+export function tagColor(tag: string | null | undefined, hasMedia = false): string {
+  if (tag && TAG_COLORS[tag]) return TAG_COLORS[tag];
+  return hasMedia ? "#00acc1" : "#607d8b";
+}
+
+/** Normalize one user-entered tag string, collapsing whitespace and bounding length. */
+export function normalizeTagInput(raw: string): string {
+  return raw.trim().replace(/\s+/g, " ").slice(0, MAX_JOURNAL_TAG_LENGTH).trim();
+}
+
+/** Toggle a tag in a tag list (case-insensitively), enforcing `MAX_JOURNAL_TAGS`. */
+export function toggleTagInList(tags: readonly string[], targetTag: string): string[] {
+  const clean = normalizeTagInput(targetTag);
+  if (!clean) return [...tags];
+  const targetLower = clean.toLowerCase();
+  if (tags.some((t) => t.toLowerCase() === targetLower)) {
+    return tags.filter((t) => t.toLowerCase() !== targetLower);
+  }
+  if (tags.length >= MAX_JOURNAL_TAGS) return [...tags];
+  return [...tags, clean];
+}
+
+/** Append one or more comma-separated tags (deduplicated case-insensitively) up to the cap. */
+export function addTagsToList(
+  tags: readonly string[],
+  rawInput: string,
+  presetTags?: readonly JournalTagMeta[],
+): string[] {
+  const presetByLower = new Map((presetTags || []).map((p) => [p.id.toLowerCase(), p.id]));
+  const next = [...tags];
+  const seen = new Set(next.map((t) => t.toLowerCase()));
+  for (const part of rawInput.split(",")) {
+    const clean = normalizeTagInput(part);
+    if (!clean) continue;
+    const canonical = presetByLower.get(clean.toLowerCase()) ?? clean;
+    const key = canonical.toLowerCase();
+    if (seen.has(key)) continue;
+    if (next.length >= MAX_JOURNAL_TAGS) break;
+    seen.add(key);
+    next.push(canonical);
+  }
+  return next;
 }
 
 /** Build a compact localized climate-context summary (`24.5 °C · 62% RH · 1.05 kPa`). */

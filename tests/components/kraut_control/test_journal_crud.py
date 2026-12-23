@@ -30,7 +30,6 @@ from custom_components.kraut_control.const import (
     EXPORT_DIR_NAME,
     SERVICE_ADD_JOURNAL_ENTRY,
     SERVICE_DELETE_JOURNAL_ENTRY,
-    SERVICE_DELETE_SNAPSHOT,
     SERVICE_EXPORT_RUN_DATA,
     SERVICE_FINISH_RUN,
     SERVICE_START_NEW_RUN,
@@ -59,6 +58,7 @@ from custom_components.kraut_control.frontend.snapshots_view import (
 )
 from custom_components.kraut_control.identifiers import entity_unique_id
 from custom_components.kraut_control.persistence import (
+    JournalMedia,
     LastRunSummary,
     PhaseRecord,
     RunJournalEntry,
@@ -675,12 +675,12 @@ async def test_journal_timestamp_parsing_history_pickers_and_bounds(
             run_day=1,
             phase="early_veg",
             phase_day=1,
-            category="note",
+            tags=("note",),
             text=f"note {i}",
         )
-        for i in range(210)
+        for i in range(510)
     ]
-    assert len(sort_and_bound_journal(many)) == 200
+    assert len(sort_and_bound_journal(many)) == 500
 
 
 async def test_journal_backdating_recorder_backfill_and_active_crud(
@@ -957,7 +957,7 @@ async def test_delete_snapshot_and_streaming_zip_export(
     hass: HomeAssistant,
     tmp_path: Path,
 ) -> None:
-    """Verify delete_snapshot (whitelist/timelapse sync) and streaming ZIP export."""
+    """Verify unified delete_journal_entry (ref-counted JPEG/timelapse sync) and streaming ZIP export."""
     hass.config.config_dir = str(tmp_path)
     entry = await _setup_journal_tent(hass, name="Zip Snap Tent", with_camera=True)
     status_eid = _status_eid(hass, entry.entry_id)
@@ -976,24 +976,19 @@ async def test_delete_snapshot_and_streaming_zip_export(
             ],
         ),
     ):
-        snap1 = await coord.async_capture_snapshot(slot_key="manual")
-        snap2 = await coord.async_capture_snapshot(slot_key="manual")
-        snap3 = await coord.async_capture_snapshot(slot_key="manual")
-        assert snap1 is not None and snap2 is not None and snap3 is not None
+        snap1_entry = await coord.async_capture_snapshot(slot_key="manual")
+        snap2_entry = await coord.async_capture_snapshot(slot_key="manual")
+        snap3_entry = await coord.async_capture_snapshot(slot_key="manual")
+        assert snap1_entry is not None and snap2_entry is not None and snap3_entry is not None
+        snap1 = snap1_entry.media[0]
+        snap2 = snap2_entry.media[0]
+        snap3 = snap3_entry.media[0]
+        snap1_entry_id = snap1_entry.entry_id
+        snap2_entry_id = snap2_entry.entry_id
         j_entry, _, _ = await coord.async_add_journal_entry(
             text="Linked photo note",
-            use_latest_snapshot=False,
+            snapshot_paths=[snap1.file_path],
         )
-    coord.stored_state.current_run_journal[0] = RunJournalEntry(
-        entry_id=j_entry.entry_id,
-        timestamp_utc=j_entry.timestamp_utc,
-        run_day=j_entry.run_day,
-        phase=j_entry.phase,
-        phase_day=j_entry.phase_day,
-        category=j_entry.category,
-        text=j_entry.text,
-        snapshot_paths=(snap1.file_path,),
-    )
 
     # Pre-generate timelapse.gif on disk so ZIP includes it without on-the-fly PIL rendering!
     tl_rel = await async_generate_run_timelapse(
@@ -1041,21 +1036,28 @@ async def test_delete_snapshot_and_streaming_zip_export(
     st_run_404, _, _ = await _invoke_zip_view(hass, entry.entry_id, "run-999")
     assert st_run_404 == 404
 
-    # 2) Delete snap1 -> unlinks journal ref, removes JPEG, rebuilds timelapse (>=2 left)
-    del_resp = await hass.services.async_call(
+    # 2) Deleting snap1's original entry while j_entry still references snap1 keeps the JPEG on disk!
+    del_snap1_entry = await hass.services.async_call(
         DOMAIN,
-        SERVICE_DELETE_SNAPSHOT,
-        {"entity_id": status_eid, "file_path": snap1.file_path},
+        SERVICE_DELETE_JOURNAL_ENTRY,
+        {"entity_id": status_eid, "entry_id": snap1_entry_id},
         blocking=True,
         return_response=True,
     )
-    assert isinstance(del_resp, dict)
-    assert del_resp["snapshot"]["deleted_file"] is True
-    assert del_resp["snapshot"]["unlinked_journal_entries"] == 1
-    assert del_resp["snapshot"]["timelapse_path"] == tl_rel
+    assert isinstance(del_snap1_entry, dict)
+    assert (export_dir / snap1.file_path).is_file()
+    assert snap1.file_path in collect_entry_allowed_snapshot_paths(entry)
+
+    # Now unlink snap1 from j_entry -> zero refs remain -> deletes JPEG and rebuilds timelapse (>=2 left)
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_UPDATE_JOURNAL_ENTRY,
+        {"entity_id": status_eid, "entry_id": j_entry.entry_id, "snapshot_paths": []},
+        blocking=True,
+        return_response=True,
+    )
     assert not (export_dir / snap1.file_path).exists()
     assert (export_dir / tl_rel).is_file()
-    assert coord.stored_state.current_run_journal[0].snapshot_paths == ()
     assert snap1.file_path not in collect_entry_allowed_snapshot_paths(entry)
 
     # HTTP snapshot view immediately returns 404 for deleted snap1
@@ -1074,22 +1076,30 @@ async def test_delete_snapshot_and_streaming_zip_export(
         assert any(n.startswith("photos/run_001/") for n in all_names)
         assert "run_001/timelapse.gif" in all_names
 
-    # 4) Delete snap2 on archived run-001 -> <2 snapshots remain -> deletes stale timelapse.gif
+    # 4) Delete snap2's entry on archived run-001 -> <2 snapshots remain -> deletes stale timelapse.gif
     #    AND synchronously updates BOTH run_history and last_run_summary!
+    from custom_components.kraut_control.runs.snapshots import unique_run_media
+
     del_arch = await hass.services.async_call(
         DOMAIN,
-        SERVICE_DELETE_SNAPSHOT,
-        {"entity_id": status_eid, "run_id": "run-001", "file_path": snap2.file_path},
+        SERVICE_DELETE_JOURNAL_ENTRY,
+        {"entity_id": status_eid, "run_id": "run-001", "entry_id": snap2_entry_id},
         blocking=True,
         return_response=True,
     )
     assert isinstance(del_arch, dict)
-    assert del_arch["snapshot"]["deleted_file"] is True
-    assert del_arch["snapshot"]["timelapse_path"] is None
+    assert del_arch["deleted"] == [
+        {
+            "growbox": "Zip Snap Tent",
+            "run_id": "run-001",
+            "entry_id": snap2_entry_id,
+            "deleted_files": [snap2.file_path],
+        }
+    ]
     assert not (export_dir / snap2.file_path).exists()
     assert not (export_dir / tl_rel).exists()
     assert coord.stored_state.last_run_summary is not None
-    assert len(coord.stored_state.last_run_summary.snapshots) == 1
+    assert len(unique_run_media(coord.stored_state.last_run_summary.journal)) == 1
     assert coord.stored_state.last_run_summary.timelapse_paths == ()
     assert snap2.file_path not in collect_entry_allowed_snapshot_paths(entry)
 
@@ -1101,15 +1111,8 @@ async def test_delete_snapshot_and_streaming_zip_export(
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(
             DOMAIN,
-            SERVICE_DELETE_SNAPSHOT,
-            {"entity_id": status_eid, "file_path": "../secret.jpg"},
-            blocking=True,
-        )
-    with pytest.raises(ServiceValidationError):
-        await hass.services.async_call(
-            DOMAIN,
-            SERVICE_DELETE_SNAPSHOT,
-            {"entity_id": status_eid, "run_id": "run-999", "file_path": snap3.file_path},
+            SERVICE_DELETE_JOURNAL_ENTRY,
+            {"entity_id": status_eid, "run_id": "run-999", "entry_id": "no-such-id"},
             blocking=True,
         )
 
@@ -1305,11 +1308,13 @@ async def test_archived_snapshot_deletion_timelapse_regen_and_zip_plan(
             ],
         ),
     ):
-        s1 = await coord.async_capture_snapshot(slot_key="manual")
-        s2 = await coord.async_capture_snapshot(slot_key="manual")
-        s3 = await coord.async_capture_snapshot(slot_key="manual")
-        assert s1 is not None and s2 is not None and s3 is not None
+        s1_entry = await coord.async_capture_snapshot(slot_key="manual")
+        s2_entry = await coord.async_capture_snapshot(slot_key="manual")
+        s3_entry = await coord.async_capture_snapshot(slot_key="manual")
+        assert s1_entry is not None and s2_entry is not None and s3_entry is not None
+        s1, s2, s3 = s1_entry.media[0], s2_entry.media[0], s3_entry.media[0]
 
+    s3_entry_id = s3_entry.entry_id
     tl_rel = await async_generate_run_timelapse(
         hass,
         growbox_name="Edge Tent",
@@ -1351,29 +1356,42 @@ async def test_archived_snapshot_deletion_timelapse_regen_and_zip_plan(
     assert isinstance(resp_reuse, dict)
     assert resp_reuse["entry"]["snapshot_status"] == "reused_latest"
     assert resp_reuse["entry"]["snapshot_paths"] == [s3.file_path]
+    reuse_entry_id = str(resp_reuse["entry"]["entry_id"])
 
-    # Delete s3 from archived run WITHOUT passing run_id -> auto-discovers archived run,
-    # unlinks journal entry, and regenerates timelapse (>= 2 snapshots remain!)
+    # Delete s3's snapshot entry AND unlink from reuse_entry on archived run WITHOUT passing run_id
+    # -> auto-discovers archived run, cleans up JPEG, and regenerates timelapse (>= 2 left!)
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_UPDATE_JOURNAL_ENTRY,
+        {"entity_id": status_eid, "entry_id": reuse_entry_id, "snapshot_paths": []},
+        blocking=True,
+        return_response=True,
+    )
     del_auto = await hass.services.async_call(
         DOMAIN,
-        SERVICE_DELETE_SNAPSHOT,
-        {"entity_id": status_eid, "file_path": s3.file_path},
+        SERVICE_DELETE_JOURNAL_ENTRY,
+        {"entity_id": status_eid, "entry_id": s3_entry_id},
         blocking=True,
         return_response=True,
     )
     assert isinstance(del_auto, dict)
-    assert del_auto["snapshot"]["run_id"] == "run-001"
-    assert del_auto["snapshot"]["unlinked_journal_entries"] == 1
-    assert del_auto["snapshot"]["timelapse_path"] == tl_rel
+    assert del_auto["deleted"] == [
+        {
+            "growbox": "Edge Tent",
+            "run_id": "run-001",
+            "entry_id": s3_entry_id,
+            "deleted_files": [s3.file_path],
+        }
+    ]
+    assert not (export_dir / s3.file_path).exists()
+    assert (export_dir / tl_rel).is_file()
 
     with pytest.raises(ServiceValidationError):
         await coord.async_delete_journal_entry(entry_id="missing", run_id="current")
     with pytest.raises(ServiceValidationError):
         await coord.async_delete_journal_entry(entry_id="missing", run_id="run-999")
     with pytest.raises(ServiceValidationError):
-        await coord.async_delete_snapshot(file_path="snapshots/none.jpg", run_id="current")
-    with pytest.raises(ServiceValidationError):
-        await coord.async_delete_snapshot(file_path="snapshots/none.jpg")
+        await coord.async_delete_journal_entry(entry_id="missing")
 
     # Duplicate 3x basenames disambiguate and journal-linked snapshots are included
     plan3, files3 = _build_media_archive_plan(
@@ -1472,7 +1490,6 @@ async def test_journal_snapshot_security_post_harvest_concurrency_and_http_cachi
         KrautControlExportZipView,
     )
     from custom_components.kraut_control.frontend.snapshots_view import _etag_matches
-    from custom_components.kraut_control.persistence import RunSnapshotRecord
 
     hass.config.config_dir = str(tmp_path)
     entry = await _setup_journal_tent(hass, name="R8 Sec Tent", with_camera=True)
@@ -1504,21 +1521,25 @@ async def test_journal_snapshot_security_post_harvest_concurrency_and_http_cachi
     (export_dir / snap_rel_1).parent.mkdir(parents=True, exist_ok=True)
     (export_dir / snap_rel_1).write_bytes(_jpeg((20, 140, 40)))
     (export_dir / snap_rel_2).write_bytes(_jpeg((40, 160, 60)))
-    snap1 = RunSnapshotRecord(
-        captured_at=run_start + timedelta(days=9),
-        file_path=snap_rel_1,
+    snap1_entry = RunJournalEntry(
+        entry_id="snap-s1",
+        timestamp_utc=run_start + timedelta(days=9),
         run_day=10,
         phase=GrowthPhase.EARLY_FLOWER.value,
         phase_day=10,
+        tags=("snapshot",),
+        media=(JournalMedia(file_path=snap_rel_1, captured_at=run_start + timedelta(days=9)),),
     )
-    snap2 = RunSnapshotRecord(
-        captured_at=run_start + timedelta(days=11),
-        file_path=snap_rel_2,
+    snap2_entry = RunJournalEntry(
+        entry_id="snap-s2",
+        timestamp_utc=run_start + timedelta(days=11),
         run_day=12,
         phase=GrowthPhase.EARLY_FLOWER.value,
         phase_day=12,
+        tags=("snapshot",),
+        media=(JournalMedia(file_path=snap_rel_2, captured_at=run_start + timedelta(days=11)),),
     )
-    coord.stored_state.current_run_snapshots = [snap1, snap2]
+    coord.stored_state.current_run_journal = [snap1_entry, snap2_entry]
 
     # update_journal_entry rejects cross-growbox, traversal & markdown-injection paths
     with patch(
@@ -1556,11 +1577,10 @@ async def test_journal_snapshot_security_post_harvest_concurrency_and_http_cachi
     async def _backfill_with_concurrent_unlink(
         _hass: HomeAssistant, _entry_id: str, _target: datetime
     ) -> tuple[float | None, float | None, float | None]:
-        # Simulate concurrent delete_snapshot unlinking snapshot_paths while backfill awaits
-        coord.stored_state.current_run_journal[0] = dc_replace(
-            coord.stored_state.current_run_journal[0],
-            snapshot_paths=(),
-        )
+        # Simulate concurrent unlink of media while backfill awaits
+        for idx, item in enumerate(coord.stored_state.current_run_journal):
+            if item.entry_id == j1.entry_id:
+                coord.stored_state.current_run_journal[idx] = dc_replace(item, media=())
         return 24.5, 52.0, 1.15
 
     with (
@@ -1584,15 +1604,12 @@ async def test_journal_snapshot_security_post_harvest_concurrency_and_http_cachi
     orphan_rel = "snapshots/r8_sec_tent/run_001/day019_orphan.jpg"
     orphan_disk = export_dir / orphan_rel
     orphan_disk.write_bytes(_jpeg((90, 90, 90)))
-    orphan_rec = RunSnapshotRecord(
+    orphan_rec = JournalMedia(
         captured_at=now,
         file_path=orphan_rel,
-        run_day=20,
-        phase=GrowthPhase.EARLY_FLOWER.value,
-        phase_day=20,
     )
 
-    async def _capture_and_advance_run(*_args: Any, **_kwargs: Any) -> RunSnapshotRecord:
+    async def _capture_and_advance_run(*_args: Any, **_kwargs: Any) -> JournalMedia:
         coord.stored_state.run_counter += 1
         return orphan_rec
 
@@ -1617,15 +1634,14 @@ async def test_journal_snapshot_security_post_harvest_concurrency_and_http_cachi
 
     # Post-harvest DRYING state: run-001 is archived while current_run_id stays run-001
     coord.stored_state.run_counter = 1
-    coord.stored_state.current_run_journal = [upd_race]
-    coord.stored_state.current_run_snapshots = [snap1, snap2]
+    coord.stored_state.current_run_journal = [snap1_entry, snap2_entry, upd_race]
     with patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=now):
         await coord.async_finish_run(next_phase=GrowthPhase.DRYING, save_export=False)
     assert coord.stored_state.current_run_id == "run-001"
     assert coord.stored_state.last_run_summary is not None
     assert coord.stored_state.last_run_summary.run_id == "run-001"
 
-    # Edit, backdated add, snapshot delete & journal delete on run_id="run-001" during DRYING
+    # Edit, backdated add, and entry delete on run_id="run-001" during DRYING
     upd_post, upd_rid = await coord.async_update_journal_entry(
         entry_id=j1.entry_id,
         text="Edited during drying",
@@ -1655,15 +1671,18 @@ async def test_journal_snapshot_security_post_harvest_concurrency_and_http_cachi
         e.entry_id == back_added.entry_id for e in coord.stored_state.last_run_summary.journal
     )
 
-    del_snap_res = await coord.async_delete_snapshot(file_path=snap_rel_1, run_id="run-001")
-    assert del_snap_res["run_id"] == "run-001"
-    assert del_snap_res["deleted_file"] is True
+    del_snap_rid, del_snap_files = await coord.async_delete_journal_entry(
+        entry_id=snap1_entry.entry_id, run_id="run-001"
+    )
+    assert del_snap_rid == "run-001"
+    assert del_snap_files == [snap_rel_1]
     assert not (export_dir / snap_rel_1).exists()
 
-    del_j_rid = await coord.async_delete_journal_entry(
+    del_j_rid, del_j_files = await coord.async_delete_journal_entry(
         entry_id=back_added.entry_id, run_id="run-001"
     )
     assert del_j_rid == "run-001"
+    assert del_j_files == []
 
     # SnapshotView 304 skips read_bytes(), supports weak/multi ETags, rejects symlinks
     assert _etag_matches(None, '"abc"') is False
@@ -1687,13 +1706,15 @@ async def test_journal_snapshot_security_post_harvest_concurrency_and_http_cachi
     symlink_rel = "snapshots/r8_sec_tent/run_001/sym_link.jpg"
     symlink_path = export_dir / symlink_rel
     symlink_path.symlink_to(export_dir / snap_rel_2)
-    coord.stored_state.current_run_snapshots = [
-        RunSnapshotRecord(
-            captured_at=now,
-            file_path=symlink_rel,
+    coord.stored_state.current_run_journal = [
+        RunJournalEntry(
+            entry_id="sym-snap",
+            timestamp_utc=now,
             run_day=1,
             phase=GrowthPhase.DRYING.value,
             phase_day=1,
+            tags=("snapshot",),
+            media=(JournalMedia(file_path=symlink_rel, captured_at=now),),
         )
     ]
     resp_sym = await snap_view.get(_CaptureStreamRequest(hass), entry.entry_id, symlink_rel)  # type: ignore[arg-type]
@@ -1803,15 +1824,13 @@ async def test_multi_photo_journal_entries_unlink_and_ws_camera_metadata(
     hass: HomeAssistant,
     tmp_path: Path,
 ) -> None:
-    """Verify multi-photo journal CRUD, partial unlink on snapshot delete, Markdown & WS cameras."""
+    """Verify multi-photo journal CRUD, unified tags/star/timelapse edit, Markdown & WS cameras."""
     from custom_components.kraut_control.const import (
         CONF_TENT_CAMERAS,
         SERVICE_ADD_JOURNAL_ENTRY,
-        SERVICE_DELETE_SNAPSHOT,
         SERVICE_UPDATE_JOURNAL_ENTRY,
     )
     from custom_components.kraut_control.frontend.widgets.journal import build_journal_response
-    from custom_components.kraut_control.persistence import RunSnapshotRecord
     from custom_components.kraut_control.runs.export import (
         RUN_SELECTION_CURRENT,
         async_build_growbox_export,
@@ -1832,37 +1851,49 @@ async def test_multi_photo_journal_entries_unlink_and_ws_camera_metadata(
     )
     coord = entry.runtime_data.coordinator
     now = datetime.now(tz=UTC)
-    s1 = RunSnapshotRecord(
+    m1 = JournalMedia(
         captured_at=now - timedelta(hours=2),
         file_path="snapshots/multiphoto_journal_tent/run_001/d1.jpg",
-        run_day=5,
-        phase="early_flower",
-        phase_day=3,
         camera_id="camera.main",
         camera_label="Main",
-        note="Canopy check",
-        starred=True,
     )
-    s2 = RunSnapshotRecord(
+    m2 = JournalMedia(
         captured_at=now - timedelta(hours=1),
         file_path="snapshots/multiphoto_journal_tent/run_001/d1_close.jpg",
-        run_day=5,
-        phase="early_flower",
-        phase_day=3,
         camera_id="camera.close",
         camera_label="Close-up",
     )
-    coord.stored_state.current_run_snapshots = [s1, s2]
+    snap_e1 = RunJournalEntry(
+        entry_id="snap-e1",
+        timestamp_utc=now - timedelta(hours=2),
+        run_day=5,
+        phase="early_flower",
+        phase_day=3,
+        tags=("snapshot",),
+        text="Canopy check",
+        starred=True,
+        media=(m1,),
+    )
+    snap_e2 = RunJournalEntry(
+        entry_id="snap-e2",
+        timestamp_utc=now - timedelta(hours=1),
+        run_day=5,
+        phase="early_flower",
+        phase_day=3,
+        tags=("snapshot",),
+        media=(m2,),
+    )
+    coord.stored_state.current_run_journal = [snap_e1, snap_e2]
 
-    # 1) Create a journal entry linked to BOTH photos via snapshot_paths.
+    # 1) Create a journal entry linked to BOTH photos via snapshot_paths & custom + preset tags.
     add_res = await hass.services.async_call(
         DOMAIN,
         SERVICE_ADD_JOURNAL_ENTRY,
         {
             "entity_id": "sensor.multiphoto_journal_tent_controller_status",
             "text": "Checked canopy and close-up trichomes",
-            "category": "milestone",
-            "snapshot_paths": [s1.file_path, s2.file_path],
+            "tags": ["milestone", "Pheno #2", "pheno #2"],
+            "snapshot_paths": [m1.file_path, m2.file_path],
         },
         blocking=True,
         return_response=True,
@@ -1871,11 +1902,11 @@ async def test_multi_photo_journal_entries_unlink_and_ws_camera_metadata(
     entry_out = add_res["entry"]
     assert isinstance(entry_out, dict)
     assert "snapshot_path" not in entry_out
-    assert entry_out["snapshot_paths"] == [s1.file_path, s2.file_path]
+    assert entry_out["snapshot_paths"] == [m1.file_path, m2.file_path]
+    assert entry_out["tags"] == ["milestone", "Pheno #2"]
     entry_id = str(entry_out["entry_id"])
 
-    # 2) WS journal payload exposes cameras[], snapshot metadata, and multi-photo timeline item
-    #    without duplicating linked snapshots as standalone timeline cards.
+    # 2) WS journal payload exposes cameras[], snapshot metadata, and unified timeline entries
     payload = build_journal_response(hass, growbox="MultiPhoto Journal Tent", language="en")
     assert payload["found"] is True
     assert len(payload["cameras"]) == 2
@@ -1885,11 +1916,11 @@ async def test_multi_photo_journal_entries_unlink_and_ws_camera_metadata(
     assert payload["cameras"][1]["entity_id"] == "camera.close"
     assert payload["snapshots"][0]["starred"] is True
     assert payload["snapshots"][0]["note"] == "Canopy check"
-    j_timeline = [t for t in payload["timeline"] if t["kind"] == "journal"]
-    assert len(j_timeline) == 1
-    assert j_timeline[0]["snapshot_paths"] == [s1.file_path, s2.file_path]
-    assert len(j_timeline[0]["image_urls"]) == 2
-    assert [t for t in payload["timeline"] if t["kind"] == "snapshot"] == []
+    assert payload["snapshots"][0]["entry_id"] == "snap-e1"
+    j_item = next(t for t in payload["timeline"] if t["entry_id"] == entry_id)
+    assert [m["file_path"] for m in j_item["media"]] == [m1.file_path, m2.file_path]
+    assert len(j_item["media"]) == 2
+    assert j_item["tags"] == ["milestone", "Pheno #2"]
 
     # Markdown renders multi-photo links ([photo 1](...), [photo 2](...)).
     exp = await async_build_growbox_export(
@@ -1904,20 +1935,31 @@ async def test_multi_photo_journal_entries_unlink_and_ws_camera_metadata(
     md = format_export_markdown([exp])
     assert "[photo 1](" in md and "[photo 2](" in md
 
-    # 3) Deleting s1 unlinks only s1 and promotes s2 to snapshot_path!
-    del_res = await hass.services.async_call(
+    # 3) Editing a snapshot entry directly: clear tags, toggle star, set per-media timelapse flag,
+    #    and edit media_exclude_from_timelapse propagates to other entries sharing the same file!
+    upd_snap = await hass.services.async_call(
         DOMAIN,
-        SERVICE_DELETE_SNAPSHOT,
+        SERVICE_UPDATE_JOURNAL_ENTRY,
         {
             "entity_id": "sensor.multiphoto_journal_tent_controller_status",
-            "file_path": s1.file_path,
+            "entry_id": "snap-e1",
+            "tags": [],
+            "text": "",
+            "starred": False,
+            "media_exclude_from_timelapse": {m1.file_path: True},
         },
         blocking=True,
         return_response=True,
     )
-    assert isinstance(del_res, dict)
-    assert del_res["snapshot"]["unlinked_journal_entries"] == 1
-    assert coord.stored_state.current_run_journal[0].snapshot_paths == (s2.file_path,)
+    assert isinstance(upd_snap, dict)
+    snap_entry = upd_snap["entry"]
+    assert isinstance(snap_entry, dict)
+    assert snap_entry["tags"] == []
+    assert snap_entry["text"] == ""
+    assert bool(snap_entry.get("starred")) is False
+    # Shared media ref on entry_id also received exclude_from_timelapse=True
+    linked_ref = next(e for e in coord.stored_state.current_run_journal if e.entry_id == entry_id)
+    assert linked_ref.media[0].exclude_from_timelapse is True
 
     # 4) update_journal_entry with snapshot_paths=[] clears all photo attachments.
     upd_res = await hass.services.async_call(
@@ -1977,41 +2019,41 @@ async def test_multi_photo_journal_entries_unlink_and_ws_camera_metadata(
             )
 
     # 6) Explicit single-element snapshot_paths on add_journal_entry, archived snapshot_paths attach,
-    #    resolve_active_timelapse_rel_paths helper, and _validate_updated_snapshot_paths edge cases.
+    #    resolve_active_timelapse_rel_paths helper, and _resolve_updated_media edge cases.
     from custom_components.kraut_control.frontend.widgets.journal import (
         resolve_active_timelapse_rel_paths,
     )
     from custom_components.kraut_control.runs.journal_service import (
-        _validate_updated_snapshot_paths,
+        _validate_and_resolve_media_paths,
     )
 
     assert resolve_active_timelapse_rel_paths(hass, growbox="MultiPhoto Journal Tent")
-    assert (
-        _validate_updated_snapshot_paths(None, run_snapshots=[], existing_snapshot_paths=()) == ()
-    )
-    assert _validate_updated_snapshot_paths(123, run_snapshots=[], existing_snapshot_paths=()) == ()
-    many_snaps = [
-        RunSnapshotRecord(
-            captured_at=now,
-            file_path=f"snapshots/t/r1/f{i}.jpg",
+    assert _validate_and_resolve_media_paths(None, run_entries=[], existing_media=()) == ()
+    assert _validate_and_resolve_media_paths(123, run_entries=[], existing_media=()) == ()
+    many_entries = [
+        RunJournalEntry(
+            entry_id=f"me-{i}",
+            timestamp_utc=now,
             run_day=1,
             phase="early_veg",
             phase_day=1,
+            tags=("snapshot",),
+            media=(JournalMedia(file_path=f"snapshots/t/r1/f{i}.jpg", captured_at=now),),
         )
         for i in range(10)
     ]
-    capped = _validate_updated_snapshot_paths(
-        [r.file_path for r in many_snaps],
-        run_snapshots=many_snaps,
-        existing_snapshot_paths=(),
+    capped = _validate_and_resolve_media_paths(
+        [e.media[0].file_path for e in many_entries],
+        run_entries=many_entries,
+        existing_media=(),
     )
     assert len(capped) == 8
 
     single_add, _, _ = await coord.async_add_journal_entry(
         text="Single explicit photo",
-        snapshot_paths=[s2.file_path],
+        snapshot_paths=[m2.file_path],
     )
-    assert single_add.snapshot_paths == (s2.file_path,)
+    assert single_add.snapshot_paths == (m2.file_path,)
 
     # Archive, start run-002, then attach explicit snapshot_paths to archived run-001 + query WS payload.
     with patch(
@@ -2023,10 +2065,10 @@ async def test_multi_photo_journal_entries_unlink_and_ws_camera_metadata(
     arch_entry, _, arch_rid = await coord.async_add_journal_entry(
         text="Retroactive photo note",
         run_id="run-001",
-        snapshot_paths=[s2.file_path],
+        snapshot_paths=[m2.file_path],
     )
     assert arch_rid == "run-001"
-    assert arch_entry.snapshot_paths == (s2.file_path,)
+    assert arch_entry.snapshot_paths == (m2.file_path,)
     arch_payload = build_journal_response(
         hass, growbox="MultiPhoto Journal Tent", run_id="run-001", language="en"
     )
@@ -2046,13 +2088,13 @@ def test_plural_timelapse_and_zip_archive_edge_helpers(tmp_path: Path) -> None:
     )
     from custom_components.kraut_control.persistence import LastRunSummary
     from custom_components.kraut_control.runs.snapshot_service import (
-        _update_archived_timelapse_fields,
+        update_archived_timelapse_fields,
     )
 
     assert _snapshot_api_url("e1", "") is None
     assert _snapshot_api_url("e1", "  ") is None
-    assert _timeline_sort_key({}) == 0.0
-    assert _timeline_sort_key({"timestamp_utc": "not-a-timestamp"}) == 0.0
+    assert _timeline_sort_key({}) == (0.0, "")
+    assert _timeline_sort_key({"timestamp_utc": "not-a-timestamp"}) == (0.0, "")
 
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     arch = LastRunSummary(
@@ -2081,7 +2123,7 @@ def test_plural_timelapse_and_zip_archive_edge_helpers(tmp_path: Path) -> None:
     assert _primary_archived_timelapse(arch_prim) == "snapshots/t/run_001/timelapse.gif"
 
     # Replacing "primary" key with explicit primary camera_id drops legacy "primary" key
-    promoted = _update_archived_timelapse_fields(
+    promoted = update_archived_timelapse_fields(
         arch_prim,
         effective_cam_id="camera.top",
         is_primary=True,
@@ -2090,7 +2132,7 @@ def test_plural_timelapse_and_zip_archive_edge_helpers(tmp_path: Path) -> None:
     assert dict(promoted.timelapse_paths) == {"camera.top": "snapshots/t/run_001/timelapse.gif"}
 
     # Deleting primary removes any "/timelapse.gif" entry while preserving secondary cameras
-    cleared = _update_archived_timelapse_fields(
+    cleared = update_archived_timelapse_fields(
         arch,
         effective_cam_id="camera.other",
         is_primary=True,
@@ -2101,7 +2143,7 @@ def test_plural_timelapse_and_zip_archive_edge_helpers(tmp_path: Path) -> None:
     }
 
     # Non-primary with no camera_id is a clean no-op
-    untouched = _update_archived_timelapse_fields(
+    untouched = update_archived_timelapse_fields(
         arch,
         effective_cam_id=None,
         is_primary=False,
@@ -2235,7 +2277,11 @@ async def test_journal_nan_trichomes_archived_uploads_and_atomic_orphan_cleanup(
     assert (export_dir / saved_arch_path).is_file()
     arch_run = coord.find_archived_run("run-001")
     assert arch_run is not None
-    assert any(s.file_path == saved_arch_path and s.source == "upload" for s in arch_run.snapshots)
+    assert any(
+        m.file_path == saved_arch_path and m.source == "upload"
+        for e in arch_run.journal
+        for m in e.media
+    )
 
     arch_written: list[str] = []
 
@@ -2347,8 +2393,9 @@ async def test_export_zip_tmp_dir_cleanup_streaming_and_snapshot_file_response(
             return_value=_jpeg_bytes(),
         ),
     ):
-        rec = await coord.async_capture_snapshot()
-    assert rec is not None
+        rec_entry = await coord.async_capture_snapshot()
+    assert rec_entry is not None and rec_entry.media
+    rec = rec_entry.media[0]
 
     snap_view = KrautControlSnapshotView()
     req = _CaptureStreamRequest(hass)

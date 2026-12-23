@@ -22,7 +22,7 @@ from custom_components.kraut_control.const import (
     DOMAIN,
     HARVEST_SLOT_ANY_TIME,
     HARVEST_SLOT_END_OF_DARK,
-    JOURNAL_CATEGORY_TRICHOME_CHECK,
+    JOURNAL_TAG_TRICHOME_CHECK,
     SERVICE_ADD_JOURNAL_ENTRY,
     SERVICE_EXPORT_RUN_DATA,
     SERVICE_FINISH_RUN,
@@ -64,7 +64,7 @@ from ._helpers import make_growbox_entry
 
 def test_harvest_reference_windows_and_trichome_trends() -> None:
     """Verify genetics reference windows, breeder target override, and trichome trend math."""
-    assert STORAGE_MINOR_VERSION == 1
+    assert STORAGE_MINOR_VERSION == 2
     assert normalize_harvest_slot_preference("END_OF_DARK_PERIOD") == HARVEST_SLOT_END_OF_DARK
     assert normalize_harvest_slot_preference("unknown") == HARVEST_SLOT_ANY_TIME
     assert normalize_harvest_slot_preference(None) == HARVEST_SLOT_ANY_TIME
@@ -397,7 +397,7 @@ def test_persistence_v22_to_v23_roundtrip_and_hashability() -> None:
         run_day=82,
         phase="late_flower",
         phase_day=16,
-        category=JOURNAL_CATEGORY_TRICHOME_CHECK,
+        tags=(JOURNAL_TAG_TRICHOME_CHECK,),
         text="Mostly milky",
         trichome_reading=TrichomeReading(clear_pct=10, cloudy_pct=75, amber_pct=15),
     )
@@ -519,7 +519,7 @@ async def test_harvest_services_one_shot_trigger_export_and_widgets(
                 SERVICE_ADD_JOURNAL_ENTRY,
                 {
                     "entity_id": status_eid,
-                    "category": JOURNAL_CATEGORY_TRICHOME_CHECK,
+                    "tags": [JOURNAL_TAG_TRICHOME_CHECK],
                     "text": "Invalid split",
                     **bad_payload,
                 },
@@ -530,7 +530,7 @@ async def test_harvest_services_one_shot_trigger_export_and_widgets(
     with pytest.raises(ServiceValidationError):
         await coord.async_add_journal_entry(
             text="Negative split",
-            category=JOURNAL_CATEGORY_TRICHOME_CHECK,
+            tags=(JOURNAL_TAG_TRICHOME_CHECK,),
             trichome_clear_pct=-5,
             trichome_cloudy_pct=95,
             trichome_amber_pct=10,
@@ -547,7 +547,7 @@ async def test_harvest_services_one_shot_trigger_export_and_widgets(
         SERVICE_ADD_JOURNAL_ENTRY,
         {
             "entity_id": status_eid,
-            "category": JOURNAL_CATEGORY_TRICHOME_CHECK,
+            "tags": [JOURNAL_TAG_TRICHOME_CHECK],
             "text": "Upper bracts mostly cloudy",
             "trichome_clear_pct": 15,
             "trichome_cloudy_pct": 75,
@@ -641,11 +641,11 @@ async def test_harvest_services_one_shot_trigger_export_and_widgets(
     tri_items = [
         item
         for item in journal_widget["timeline"]
-        if item.get("category") == JOURNAL_CATEGORY_TRICHOME_CHECK
+        if JOURNAL_TAG_TRICHOME_CHECK in item.get("tags", [])
     ]
     assert len(tri_items) == 1
     assert tri_items[0]["trichome_reading"] == {"clear_pct": 10, "cloudy_pct": 75, "amber_pct": 15}
-    assert tri_items[0]["category_icon"] == "mdi:magnify"
+    assert tri_items[0]["primary_icon"] == "mdi:magnify"
 
     # 5. After slot closes (06:05 UTC), binary sensor turns OFF
     freezer.move_to(datetime(2026, 6, 16, 6, 5, tzinfo=UTC))

@@ -20,6 +20,7 @@ class SaveAiCheckJournalPayload(TypedDict):
 class CameraCardSnapshotItem(TypedDict):
     """Compact snapshot record returned inside ``CameraOverviewPayload``."""
 
+    entry_id: str
     captured_at: str
     file_path: str
     image_url: str | None

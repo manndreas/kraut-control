@@ -697,7 +697,7 @@ async def test_ws_subscribe_growbox_overview_pushes_on_journal_snapshot_change(
     from datetime import UTC, datetime
 
     from custom_components.kraut_control.const import CONF_TENT_CAMERAS
-    from custom_components.kraut_control.persistence import RunSnapshotRecord
+    from custom_components.kraut_control.persistence import JournalMedia, RunJournalEntry
 
     entry = await create_tent(hass, "Overview Snap Push Tent")
     hass.config_entries.async_update_entry(
@@ -733,16 +733,23 @@ async def test_ws_subscribe_growbox_overview_pushes_on_journal_snapshot_change(
     assert conn.messages == []
 
     # New camera snapshot changes last_snapshot_url -> immediate push on topic="journal"
-    coord.stored_state.current_run_snapshots = [
-        RunSnapshotRecord(
-            captured_at=datetime(2026, 6, 15, 12, 0, tzinfo=UTC),
-            file_path="snapshots/overview_snap_push_tent/run_001/latest.jpg",
+    coord.stored_state.current_run_journal.append(
+        RunJournalEntry(
+            entry_id="snap-latest",
+            timestamp_utc=datetime(2026, 6, 15, 12, 0, tzinfo=UTC),
             run_day=1,
             phase="early_flower",
             phase_day=1,
-            camera_id="camera.ov_push_cam",
+            tags=("snapshot",),
+            media=(
+                JournalMedia(
+                    file_path="snapshots/overview_snap_push_tent/run_001/latest.jpg",
+                    captured_at=datetime(2026, 6, 15, 12, 0, tzinfo=UTC),
+                    camera_id="camera.ov_push_cam",
+                ),
+            ),
         )
-    ]
+    )
     async_notify_frontend_update(hass, entry_id=entry.entry_id, topic="journal")
     await conn.wait_for_messages(1)
     assert conn.messages[-1]["event"]["last_snapshot_url"].endswith("/latest.jpg")
