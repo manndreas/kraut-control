@@ -1987,3 +1987,108 @@ async def test_settings_hub_per_device_power_sensors_camera_export_and_substrate
     wd_row = irr_rows["irrigation_zone_watchdogs"]
     assert wd_row["is_modified"] is False
     assert f"{int(coco_default_pulse)} s" in str(wd_row.get("default_display"))
+
+
+async def test_settings_hub_standalone_nominal_ppfd_disabled_select_live_akf_and_de_standby(
+    hass: HomeAssistant,
+) -> None:
+    """Verify standalone nominal PPFD, disabled select hint, live AKF targets, and DE DIN 5008 %."""
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.kraut_control.engine import GrowthPhase
+    from custom_components.kraut_control.identifiers import entity_unique_id
+
+    for eid, state, attrs in (
+        ("sensor.rev_t1", "24.0", {}),
+        ("sensor.rev_h1", "55.0", {}),
+        ("light.rev_led", "on", {"brightness": 180, "supported_color_modes": ["brightness"]}),
+        ("fan.rev_exh", "on", {"percentage": 40, "supported_features": 1}),
+        ("sensor.rev_rt", "21.0", {}),
+        ("sensor.rev_rh", "48.0", {}),
+    ):
+        hass.states.async_set(eid, state, attrs)
+
+    entry = make_growbox_entry(
+        name="Review Parity Tent",
+        temp_sensors=("sensor.rev_t1",),
+        humidity_sensors=("sensor.rev_h1",),
+        initial_phase="seedling",
+        carbon_filter_installed=True,
+        device_bindings=[
+            {"role": "grow_light", "control": "light.rev_led"},
+            {"role": "exhaust_fan", "control": "fan.rev_exh"},
+        ],
+        options={
+            # Calibrated standalone nominal PPFD with NO PPFD/Lux sensor linked.
+            CONF_NOMINAL_PPFD_UMOL: 850.0,
+        },
+        subentries_data=[
+            {
+                "subentry_id": "sub_lung_rev",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Review Room",
+                "unique_id": "review_room",
+                "data": MappingProxyType(
+                    {
+                        CONF_ROOM_NAME: "Review Room",
+                        CONF_ROOM_TEMP_SENSORS: ["sensor.rev_rt"],
+                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rev_rh"],
+                        CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
+                        CONF_STANDBY_BASELINE_PRESET: "low",
+                        CONF_STANDBY_BASELINE_FAN_PCT: 30.0,
+                    }
+                ),
+            },
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # Disable select.<box>_light_intensity_mode in entity registry -> disabled hint must appear.
+    ent_reg = er.async_get(hass)
+    mode_eid = ent_reg.async_get_entity_id(
+        "select", DOMAIN, entity_unique_id(entry.entry_id, "light_intensity_mode")
+    )
+    assert mode_eid is not None
+    ent_reg.async_update_entity(mode_eid, disabled_by=er.RegistryEntryDisabler.USER)
+
+    # Mutate stored phase from seedling (where AKF RH cap is active) to late_flower (where AKF cap
+    # is NOT active) WITHOUT running a coordinator tick, verifying live build_effective_targets().
+    coord = entry.runtime_data.coordinator
+    assert coord.data is not None
+    assert coord.data.snapshot.targets.akf_rh_cap_active is True
+    coord.stored_state.active_phase = GrowthPhase.LATE_FLOWER
+
+    cat_de = build_settings_catalog_response(hass, growbox="Review Parity Tent", language="de")
+    assert cat_de["found"] is True
+    groups_de = {g["key"]: g for g in cat_de["growboxes"][0]["groups"]}
+
+    # 1. Standalone nominal_ppfd_umol is visible and marked modified without CONF_PPFD_SENSOR.
+    aux_rows = {r["key"]: r for r in groups_de["auxiliary_safety"]["rows"]}
+    assert "ppfd_sensor" not in aux_rows
+    assert "lux_to_ppfd_factor" not in aux_rows
+    assert "nominal_ppfd_umol" in aux_rows
+    assert aux_rows["nominal_ppfd_umol"]["is_modified"] is True
+    assert "850" in aux_rows["nominal_ppfd_umol"]["value_display"]
+
+    # 2. Disabled light_intensity_mode select carries entity_disabled_default info hint.
+    light_rows = {r["key"]: r for r in groups_de["light_photoperiod"]["rows"]}
+    mode_row = light_rows["light_intensity_mode"]
+    assert mode_row["entity_control"] is not None
+    assert mode_row["entity_control"]["disabled_in_registry"] is True
+    assert mode_row.get("effective_hint") is not None
+    assert mode_row.get("effective_tone") == "info"
+
+    # 3. Exhaust AKF hint uses live build_effective_targets(), not stale seedling tick snapshot.
+    exhaust_rows = {r["key"]: r for r in groups_de["exhaust"]["rows"]}
+    assert exhaust_rows["carbon_filter_installed"].get("effective_hint") is None
+
+    # 4. German lung_room_standby_policy uses DIN 5008 percent spacing ("30 %"), EN uses "30%".
+    lr_rows_de = {r["key"]: r for r in groups_de["lung_room"]["rows"]}
+    assert "30 %" in lr_rows_de["lung_room_standby_policy"]["value_display"]
+
+    cat_en = build_settings_catalog_response(hass, growbox="Review Parity Tent", language="en")
+    groups_en = {g["key"]: g for g in cat_en["growboxes"][0]["groups"]}
+    lr_rows_en = {r["key"]: r for r in groups_en["lung_room"]["rows"]}
+    assert "30%" in lr_rows_en["lung_room_standby_policy"]["value_display"]

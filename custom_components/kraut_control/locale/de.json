@@ -1620,7 +1620,27 @@
     "state_on": "An",
     "state_off": "Aus",
     "import_empty_json": "Leere JSON-Eingabe.",
-    "import_not_object": "JSON-Objekt ({ ... }) erwartet."
+    "import_not_object": "JSON-Objekt ({ ... }) erwartet.",
+    "open_entity_details_for": "Entitätsdetails öffnen: {label}",
+    "open_integration_for": "Integration: {label}",
+    "disabled_entity_cta_for": "In HA aktivieren: {label}",
+    "reset_to_default_value": "{label} auf Standard ({value}) zurücksetzen",
+    "tier_modified_aria": "{name} ({count} geändert)",
+    "export_import_for": "Export / Import — {growbox}",
+    "export_import_close_for": "Schließen: Export / Import — {growbox}",
+    "export_error": "Einstellungen konnten nicht exportiert werden:",
+    "copy_error": "Einstellungs-JSON konnte nicht kopiert werden:",
+    "import_error": "Einstellungen konnten nicht importiert werden:",
+    "import_file_error": "Datei konnte nicht gelesen werden:",
+    "import_file_too_large": "Datei ist zu groß (max. 256 KB).",
+    "import_textarea_label": "Einstellungs-JSON",
+    "import_err_invalid_type": "Ungültiger Werttyp.",
+    "import_err_out_of_range": "Wert liegt außerhalb des erlaubten Bereichs.",
+    "import_err_invalid_time": "Ungültiges Zeitformat (HH:MM erwartet).",
+    "import_err_invalid_option": "Option ist nicht zulässig.",
+    "import_err_min_exceeds_max": "Minimum überschreitet Maximum.",
+    "import_err_camera_required": "Zuerst eine Zeltkamera konfigurieren, bevor tägliche Snapshots aktiviert werden.",
+    "import_err_ppfd_required": "Zuerst einen PPFD-/Lux-Sensor konfigurieren, bevor der PPFD-Zielmodus aktiviert wird."
   },
   "settings_hub": {
     "groups": {

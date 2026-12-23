@@ -313,6 +313,17 @@ across all interactive cards (`actuators`, `camera`, `climate-chart`, `curing`,
 - **Form fields (`KC_SELECT_STYLES` + `KC_INPUT_STYLES`):** Pair `.kc-field-label`
   with `40px` `.kc-select`, `.kc-input`, and `.kc-textarea` controls so mixed
   forms have uniform heights, `10px` radii, and identical focus rings.
+  - On `<input type="number">`, always guard `el.value.trim() === ""` before
+    `Number(...)` — in JavaScript `Number("") === 0`, which silently clobbers
+    live settings when a user clears a field; snap empty, non-finite, or
+    unchanged clamped inputs back to the persisted value.
+  - Never hide `<input type="file">` with `display: none` inside a styled
+    `<label>` (removes it from keyboard tab order and the accessibility tree);
+    use visually-hidden `sr-only` styles plus `:focus-within` on the `<label>`.
+  - Custom CSS toggle switches (`role="switch"`) must meet WCAG 1.4.11
+    (`>= 3.0:1`) in both **off** and **on** states across Light and Dark themes
+    (use M3-style `--secondary-text-color` track outline & thumb when off, and
+    an AA-mixed primary track + `--kc-surface-card` thumb when on).
 
 ### Tooltips (`<kc-tooltip>`)
 

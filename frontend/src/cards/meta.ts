@@ -503,8 +503,9 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
       scope: "all",
       show_header: true,
     }),
-    configForm: () =>
-      buildStandardConfigForm({
+    configForm: () => {
+      const de = isDocumentGerman();
+      return buildStandardConfigForm({
         includeGrowbox: false,
         includeShowHeader: false,
         includeEntity: false,
@@ -515,22 +516,45 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
               select: {
                 mode: "dropdown",
                 options: [
-                  { value: "all", label: "All (Global + Growboxes)" },
-                  { value: "global", label: "Global only" },
-                  { value: "growbox", label: "Single Growbox" },
-                  { value: "sensors_placement", label: "Sensors & Placement" },
-                  { value: "light_photoperiod", label: "Light & Photoperiod" },
-                  { value: "exhaust", label: "Exhaust & Carbon Filter" },
-                  { value: "circulation", label: "Circulation" },
-                  { value: "climate_vpd", label: "Climate & Leaf VPD" },
-                  { value: "appliances", label: "Climate Appliances" },
-                  { value: "quiet_hours", label: "Quiet Hours" },
+                  {
+                    value: "all",
+                    label: de ? "Alle (Global + Growboxen)" : "All (Global + Growboxes)",
+                  },
+                  { value: "global", label: de ? "Nur Global" : "Global only" },
+                  { value: "growbox", label: de ? "Einzelne Growbox" : "Single Growbox" },
+                  {
+                    value: "sensors_placement",
+                    label: de ? "Sensoren & Platzierung" : "Sensors & Placement",
+                  },
+                  {
+                    value: "light_photoperiod",
+                    label: de ? "Licht & Photoperiode" : "Light & Photoperiod",
+                  },
+                  {
+                    value: "exhaust",
+                    label: de ? "Abluft & Aktivkohlefilter" : "Exhaust & Carbon Filter",
+                  },
+                  { value: "circulation", label: de ? "Umluft" : "Circulation" },
+                  { value: "climate_vpd", label: de ? "Klima & Blatt-VPD" : "Climate & Leaf VPD" },
+                  { value: "appliances", label: de ? "Klimageräte" : "Climate Appliances" },
+                  { value: "quiet_hours", label: de ? "Nachtruhe" : "Quiet Hours" },
                   { value: "lung_room", label: "Lung Room" },
-                  { value: "irrigation", label: "Irrigation Zones" },
-                  { value: "curing", label: "Curing Containers" },
-                  { value: "device_wiring", label: "Cross-Device Wiring" },
-                  { value: "auxiliary_safety", label: "Auxiliary Sensors, Energy & Safety" },
-                  { value: "camera_export", label: "Camera, Timelapse & Export" },
+                  { value: "irrigation", label: de ? "Bewässerungszonen" : "Irrigation Zones" },
+                  { value: "curing", label: de ? "Curing-Behälter" : "Curing Containers" },
+                  {
+                    value: "device_wiring",
+                    label: de ? "Geräte-Verknüpfung" : "Cross-Device Wiring",
+                  },
+                  {
+                    value: "auxiliary_safety",
+                    label: de
+                      ? "Zusatzsensoren, Energie & Sicherheit"
+                      : "Auxiliary Sensors, Energy & Safety",
+                  },
+                  {
+                    value: "camera_export",
+                    label: de ? "Kamera, Zeitraffer & Export" : "Camera, Timelapse & Export",
+                  },
                 ],
               },
             },
@@ -538,7 +562,8 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
           { name: "growbox", selector: { text: {} } },
           { name: "show_header", selector: { boolean: {} } },
         ],
-      }),
+      });
+    },
     cardSize: 6,
     gridOptions: { columns: "full", rows: "auto", min_columns: 6 },
   },

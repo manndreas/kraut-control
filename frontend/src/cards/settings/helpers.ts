@@ -3,7 +3,11 @@
  * `custom:kraut-control-settings-card`.
  */
 
-import { SETTINGS_CARD_I18N } from "../../generated/i18n/settings_card.ts";
+import {
+  SETTINGS_CARD_I18N,
+  type SettingsCardI18nKey,
+} from "../../generated/i18n/settings_card.ts";
+import { formatCompactDecimal, isGermanLang } from "../../shared/format.ts";
 import { matchesSearchTokens } from "../../shared/search.ts";
 import type {
   HomeAssistant,
@@ -133,7 +137,11 @@ export function readLiveNumberValue(
       return parsed;
     }
   }
-  const match = fallbackDisplay.replace(",", ".").match(/-?\d+(?:\.\d+)?/);
+  const normalized =
+    fallbackDisplay.includes(".") && fallbackDisplay.includes(",")
+      ? fallbackDisplay.replaceAll(".", "").replace(",", ".")
+      : fallbackDisplay.replace(",", ".");
+  const match = normalized.match(/-?\d+(?:\.\d+)?/);
   if (match) {
     const parsed = Number(match[0]);
     if (Number.isFinite(parsed)) {
@@ -177,7 +185,7 @@ export function readLiveSelectValue(
   return options[0]?.value ?? "";
 }
 
-/** Clamp and step a numeric value while avoiding floating-point precision artifacts. */
+/** Clamp and step a numeric value while preserving backend precision parity (e.g. 4-decimal lux factors). */
 export function clampAndRoundNumber(
   value: number,
   min: number | null | undefined,
@@ -192,7 +200,8 @@ export function clampAndRoundNumber(
     next = Math.min(max, next);
   }
   const stepNum = typeof step === "number" && step > 0 ? step : 1;
-  const decimals = Math.max(0, (String(stepNum).split(".")[1] || "").length);
+  const stepDecimals = Math.max(0, (String(stepNum).split(".")[1] || "").length);
+  const decimals = stepDecimals >= 3 ? Math.max(stepDecimals, 4) : stepDecimals;
   return Number(next.toFixed(decimals));
 }
 
@@ -207,6 +216,7 @@ export function formatOptionCandidateDisplay(
   value: number | boolean | string,
   onLabel: string,
   offLabel: string,
+  lang?: string,
 ): string {
   if (ctrl.value_type === "bool") {
     return value ? onLabel : offLabel;
@@ -218,10 +228,39 @@ export function formatOptionCandidateDisplay(
   if (ctrl.value_type === "time") {
     return String(value).slice(0, 5);
   }
+  const numVal = Number(value);
+  const hasStep = typeof ctrl.step === "number" && ctrl.step > 0;
+  const stepDecimals = hasStep ? Math.max(0, (String(ctrl.step).split(".")[1] || "").length) : 0;
+  const maxDecimals = hasStep ? (stepDecimals >= 3 ? Math.max(stepDecimals, 4) : stepDecimals) : 4;
+  const formatted = Number.isFinite(numVal)
+    ? formatCompactDecimal(numVal, maxDecimals, lang || "en")
+    : String(value);
   if (ctrl.unit) {
-    return ctrl.unit === "%" ? `${value}%` : `${value} ${ctrl.unit}`;
+    if (ctrl.unit === "%") {
+      return isGermanLang(lang) ? `${formatted} %` : `${formatted}%`;
+    }
+    return `${formatted} ${ctrl.unit}`;
   }
-  return String(value);
+  return formatted;
+}
+
+const _IMPORT_VALIDATION_CODE_KEYS: Readonly<Record<string, SettingsCardI18nKey>> = {
+  invalid_type: "import_err_invalid_type",
+  out_of_range: "import_err_out_of_range",
+  invalid_time: "import_err_invalid_time",
+  invalid_option: "import_err_invalid_option",
+  min_exceeds_max: "import_err_min_exceeds_max",
+  camera_required_for_snapshots: "import_err_camera_required",
+  ppfd_sensor_required: "import_err_ppfd_required",
+};
+
+/** Translate a backend `invalid_keys` validation error code into localized prose. */
+export function formatImportValidationCode(
+  code: string,
+  t: (key: SettingsCardI18nKey) => string,
+): string {
+  const key = _IMPORT_VALIDATION_CODE_KEYS[code];
+  return key ? t(key) : code;
 }
 
 /** Build a clean filename for downloading per-growbox settings JSON. */

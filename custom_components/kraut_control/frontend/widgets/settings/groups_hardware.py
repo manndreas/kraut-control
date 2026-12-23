@@ -18,7 +18,7 @@ from ....bindings import (
     iter_stored_device_bindings,
 )
 from ....cameras import camera_display_label, resolve_configured_cameras
-from ....coercion import opt_str, safe_float
+from ....coercion import opt_float, opt_str, safe_float
 from ....const import (
     CONF_AI_TASK_ENTITY,
     CONF_AUTOFLOWER_HOURS_ON,
@@ -35,6 +35,7 @@ from ....const import (
     CONF_LIGHTS_ON_TIME,
     CONF_NIGHT_TEMP_HIGH_C,
     CONF_NIGHT_TEMP_LOW_C,
+    CONF_NOMINAL_PPFD_UMOL,
     CONF_OUTDOOR_HUMIDITY_SENSOR,
     CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_POWER_SENSOR,
@@ -230,7 +231,9 @@ def build_light_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
         mode_uid = entity_unique_id(entry.entry_id, "light_intensity_mode")
         mode_reg = ctx.reg_by_uid.get(mode_uid)
         mode_ctrl: SettingsEntityControl | None = None
+        mode_disabled_hint: str | None = None
         if mode_reg is not None:
+            mode_disabled = mode_reg.disabled_by is not None
             opts: list[SettingsSelectOption] = [
                 {"value": m, "label": mode_labels.get(m, m)} for m in avail_modes
             ]
@@ -238,9 +241,11 @@ def build_light_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
                 "entity_id": mode_reg.entity_id,
                 "domain": "select",
                 "options": opts,
-                "disabled_in_registry": mode_reg.disabled_by is not None,
+                "disabled_in_registry": mode_disabled,
                 "default_value": LightIntensityMode.MANUAL_PERCENT.value,
             }
+            if mode_disabled:
+                mode_disabled_hint = str(ctx.hub["hints"]["entity_disabled_default"])
         rows.append(
             make_row(
                 ctx,
@@ -252,6 +257,8 @@ def build_light_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
                     LightIntensityMode.MANUAL_PERCENT.value, "Manual %"
                 ),
                 is_modified=mode_val != LightIntensityMode.MANUAL_PERCENT.value,
+                effective_hint=mode_disabled_hint,
+                effective_tone="info" if mode_disabled_hint else None,
                 entity_control=mode_ctrl,
             )
         )
@@ -305,7 +312,7 @@ def build_exhaust_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
         if e
     ]
     akf = bool(entry.data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED))
-    eff_targets = coord.effective_targets()
+    eff_targets = coord.build_effective_targets()
     akf_hint = str(ctx.hub["hints"]["akf_cap_active"]) if eff_targets.akf_rh_cap_active else None
 
     rows: list[SettingsRowItem] = [
@@ -596,6 +603,9 @@ def build_auxiliary_safety_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             )
         )
         rows.append(build_catalog_scalar_row(ctx, "lux_to_ppfd_factor"))
+
+    # Show nominal_ppfd_umol both alongside a PPFD sensor and when calibrated standalone without one.
+    if ppfd_eid is not None or opt_float(opts.get(CONF_NOMINAL_PPFD_UMOL)) is not None:
         rows.append(build_catalog_scalar_row(ctx, "nominal_ppfd_umol"))
 
     if co2_eid := opt_str(opts.get(CONF_CO2_SENSOR)):

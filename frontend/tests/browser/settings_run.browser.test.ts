@@ -1038,6 +1038,28 @@ test("kraut-control-settings-card renders cleanly at 360px mobile and 820px desk
             all_settings: { quiet_hours_start: "21:30" },
           } as unknown as T;
         }
+        if (msg.type === "kraut_control/import_settings") {
+          return {
+            ok: true,
+            dry_run: true,
+            entry_id: "e_browser_settings",
+            applied_count: 0,
+            skipped_keys: [],
+            invalid_keys: {},
+            changes: [
+              {
+                key: "fusion_strategy",
+                label: "Sensor fusion strategy",
+                current_display: "Average",
+                next_display: "Worst-case conservative",
+                mid_run_risky: true,
+                requires_reload: false,
+              },
+            ],
+            requires_reload: false,
+            has_mid_run_risky: true,
+          } as unknown as T;
+        }
         return payload as unknown as T;
       },
     };
@@ -1047,6 +1069,54 @@ test("kraut-control-settings-card renders cleanly at 360px mobile and 820px desk
     // 360px mobile: stacked single-column rows with zero horizontal overflow
     const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
     assertZeroOverflow(haCard);
+
+    // Touch targets >= 24px (WCAG 2.5.8) & status live region on match counter
+    expect(
+      card.shadowRoot!.querySelector<HTMLElement>("[data-match-count]")?.getAttribute("role"),
+    ).toBe("status");
+    for (const sel of [
+      '[data-tier-tab="all"]',
+      '[data-filter-chip="all"]',
+      '[data-step-dec="number.browser_max_exhaust"]',
+      '[data-inline-switch="switch.browser_quiet"]',
+      '[data-more-info="switch.browser_quiet"]',
+      '[data-portability-toggle="e_browser_settings"]',
+    ]) {
+      const rect = card.shadowRoot!.querySelector<HTMLElement>(sel)!.getBoundingClientRect();
+      expect(rect.height).toBeGreaterThanOrEqual(24);
+    }
+
+    // Zero hitbox overlap between <kc-tooltip> (-7px halo) and row controls at 360px & 412px
+    const rectsOverlap = (
+      a: { left: number; right: number; top: number; bottom: number },
+      b: { left: number; right: number; top: number; bottom: number },
+    ): boolean => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+    for (const width of [360, 412]) {
+      wrapper.style.width = `${width}px`;
+      await nextFrame(card);
+      assertZeroOverflow(haCard);
+      const row = card.shadowRoot!.querySelector<HTMLElement>(
+        '[data-row-key="max_exhaust_speed"]',
+      )!;
+      const tipBtn = row
+        .querySelector<HTMLElement>("kc-tooltip")!
+        .shadowRoot!.querySelector<HTMLElement>(".kc-tip-btn")!
+        .getBoundingClientRect();
+      const tipHalo = {
+        left: tipBtn.left - 7,
+        right: tipBtn.right + 7,
+        top: tipBtn.top - 7,
+        bottom: tipBtn.bottom + 7,
+      };
+      const decRect = row
+        .querySelector<HTMLElement>('[data-step-dec="number.browser_max_exhaust"]')!
+        .getBoundingClientRect();
+      expect(rectsOverlap(tipHalo, decRect)).toBe(false);
+    }
+
+    wrapper.style.width = "360px";
+    await nextFrame(card);
 
     // Open mid-run confirm bar & Export/Import drawer at 360px — still zero horizontal overflow
     const fusionSel = card.shadowRoot!.querySelector<HTMLSelectElement>(
@@ -1063,6 +1133,42 @@ test("kraut-control-settings-card renders cleanly at 360px mobile and 820px desk
     await nextFrame(card);
     expect(card.shadowRoot!.querySelector('[data-confirm-bar="fusion_strategy"]')).not.toBeNull();
     assertZeroOverflow(haCard);
+
+    // File input inside Export/Import drawer is keyboard-focusable (not display: none)
+    const fileInput = card.shadowRoot!.querySelector<HTMLInputElement>("[data-import-file]")!;
+    expect(getComputedStyle(fileInput).display).not.toBe("none");
+    fileInput.focus();
+    expect(card.shadowRoot!.activeElement).toBe(fileInput);
+
+    // Risky import confirm bar uses role="alertdialog", focuses Cancel on open, and restores focus on Escape
+    const ta = card.shadowRoot!.querySelector<HTMLTextAreaElement>("[data-import-textarea]")!;
+    ta.value = JSON.stringify({ fusion_strategy: "worst_case" });
+    ta.dispatchEvent(new Event("input"));
+    await nextFrame(card);
+    card.shadowRoot!.querySelector<HTMLButtonElement>("[data-import-preview-btn]")!.click();
+    const applyBtn = await waitForShadow<HTMLButtonElement>(card, "[data-import-apply-btn]");
+    applyBtn.click();
+    const importBar = await waitForShadow<HTMLElement>(card, "[data-import-confirm-bar]");
+    await nextFrame(card);
+    expect(importBar.getAttribute("role")).toBe("alertdialog");
+    expect(card.shadowRoot!.activeElement?.hasAttribute("data-import-confirm-cancel")).toBe(true);
+    haCard.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await nextFrame(card);
+    expect(card.shadowRoot!.querySelector("[data-import-confirm-bar]")).toBeNull();
+    expect(card.shadowRoot!.activeElement?.hasAttribute("data-import-apply-btn")).toBe(true);
+
+    // Tier tablist keyboard navigation moves focus & updates role="tabpanel"
+    const tablist = card.shadowRoot!.querySelector<HTMLElement>('[role="tablist"]')!;
+    tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await nextFrame(card);
+    expect(card.shadowRoot!.activeElement?.getAttribute("data-tier-tab")).toBe("global");
+    expect(
+      card
+        .shadowRoot!.querySelector<HTMLElement>('[role="tabpanel"]')
+        ?.getAttribute("aria-labelledby"),
+    ).toBe("sh-tier-tab-global");
+    tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+    await nextFrame(card);
 
     // 820px desktop: 2-column row grid + open drawer with zero horizontal overflow
     wrapper.style.width = "820px";

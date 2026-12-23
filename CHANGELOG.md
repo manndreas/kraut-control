@@ -340,6 +340,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ARIA 1.2 skeleton/status hygiene, post-retry focus restoration, dynamic
   `getCardSize()`, `NaN`/whitespace guards, and static `nav-*` CSS-parity
   coverage.
+- **Settings Hub Card (`settings-card`):** Prevented cleared `<input type="number">`
+  fields from silently committing `0` (`Number("") === 0`) and snapped empty or
+  no-op numeric/time edits cleanly back; fixed confirm-bar numeric `−`/`+`
+  steppers stepping repeatedly from `displayNum` (and re-enabling `−` back to
+  `min` to cancel cleanly); aligned 4-decimal `clampAndRoundNumber()` precision
+  for `lux_to_ppfd_factor` (`0.0185`) with backend validation and localized
+  German confirmation previews and Lung-Room standby policy DIN 5008 `%`
+  spacing; exposed calibrated standalone `nominal_ppfd_umol` without requiring
+  a linked PPFD sensor, switched exhaust AKF cap hints to live
+  `coord.build_effective_targets()`, and surfaced `entity_disabled_default`
+  hints on disabled `light_intensity_mode` selects; replaced `display: none` on
+  the import file picker with keyboard-accessible `sr-only` + `:focus-within`,
+  translated backend import validation codes, added dedicated export/copy/import
+  error prefixes, a `256 KB` file-size/read-error guard, and live export JSON
+  auto-refresh when the drawer stays open; upgraded Light/Dark WCAG 2.1 AA
+  contrast across custom switches, import-diff `.sh-diff-next` text, subtle-surface
+  secondary labels, confirmation notes, and status/accent icons; completed
+  WAI-ARIA `tablist` arrow/Home/End navigation + `tabpanel`, `alertdialog`
+  Escape + focus return for risky imports, linked import textarea
+  `<label for>`/`aria-invalid`/`aria-describedby`, scoped row action
+  `aria-label`s, mixed global bool ratio visibility, `role="status"` skeletons
+  & match counters, localized DE/EN `getConfigForm()` scope dropdowns,
+  display-only `setConfig` & `_actionGen` async guards, dynamic `getCardSize()`,
+  and `sh-*` CSS-parity coverage.
 - **Dashboard Cards, Timers & Mobile Polish:** Preserved card content during
   brief refresh errors, fixed clock-skew countdown drift and stale `"1 min"`
   timers (syncing on browser tab resume), made Curing jar gauges

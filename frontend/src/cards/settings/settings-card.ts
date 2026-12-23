@@ -128,6 +128,7 @@ export class KrautControlSettingsCard extends LitElement {
   private readonly _confirm: ConfirmActionController<PendingOptionConfirm>;
   private readonly _portability: SettingsPortabilityController;
   private _lastLiveWatchKey = "";
+  private _actionGen = 0;
 
   declare private _config: SettingsCardConfig;
   declare private _query: string;
@@ -167,9 +168,10 @@ export class KrautControlSettingsCard extends LitElement {
       retryCooldownMs: 15_000,
       getParams: () => this._wsParams(),
       getWatchKey: () => this._computeWatchKey(),
-      onData: () => {
+      onData: (payload) => {
         this._lastLiveWatchKey = this._computeWatchKey();
         this._reconcilePendingConfirm();
+        this._portability.reconcileWithCatalog(payload.found ? payload.growboxes : []);
       },
       onSubscribedHass: () => {
         // Re-render only when tracked live entity states actually changed.
@@ -182,24 +184,41 @@ export class KrautControlSettingsCard extends LitElement {
     });
   }
 
+  override disconnectedCallback(): void {
+    this._actionGen += 1;
+    super.disconnectedCallback();
+  }
+
   setConfig(config: SettingsCardConfig): void {
-    const prevScope = this._config?.scope;
-    const prevBox = this._config?.growbox;
+    const prevScope = (this._config?.scope || "all").trim();
+    const prevBox = (this._config?.growbox || "").trim();
+    const prevLang = this._config?.language;
     this._config = { ...config };
-    const targetChanged = prevScope !== this._config.scope || prevBox !== this._config.growbox;
+    const nextScope = (this._config.scope || "all").trim();
+    const nextBox = (this._config.growbox || "").trim();
+    const targetChanged = prevScope !== nextScope || prevBox !== nextBox;
+    const langChanged = prevLang !== this._config.language;
     if (targetChanged) {
+      this._actionGen += 1;
       this._selectedTier = "all";
+      this._actionError = null;
       this._confirm.close(false);
       this._portability.reset();
       this._lastLiveWatchKey = "";
     }
     const adminBlocked = isAdminAccessBlocked(this._rawHass, null);
-    this._widget.resetForConfig(targetChanged, true, { resync: !adminBlocked });
+    this._widget.resetForConfig(targetChanged, false, {
+      resync: !adminBlocked && (targetChanged || langChanged),
+    });
   }
 
   set hass(value: HomeAssistant | undefined) {
     this._rawHass = value || null;
     if (isAdminAccessBlocked(this._rawHass, null)) {
+      this._actionGen += 1;
+      this._actionError = null;
+      this._confirm.close(false);
+      this._portability.reset();
       this._widget.setHass(null);
       this.requestUpdate();
       return;
@@ -212,7 +231,27 @@ export class KrautControlSettingsCard extends LitElement {
   }
 
   getCardSize(): number {
-    return cardMeta("kraut-control-settings-card").cardSize;
+    if (isAdminAccessBlocked(this._rawHass, this._widget.error)) {
+      return 2;
+    }
+    const data = this._widget.data;
+    if (!data) {
+      return this._widget.error ? 2 : cardMeta("kraut-control-settings-card").cardSize;
+    }
+    if (!data.found) {
+      return 2;
+    }
+    let rows = data.global_group ? data.global_group.rows.length : 0;
+    let groups = data.global_group ? 1 : 0;
+    for (const box of data.growboxes) {
+      for (const grp of box.groups) {
+        if (grp.configured) {
+          groups += 1;
+          rows += grp.rows.length;
+        }
+      }
+    }
+    return Math.max(3, Math.min(18, Math.ceil(2 + rows * 0.45 + groups * 0.5)));
   }
 
   getGridOptions(): Record<string, unknown> {
@@ -288,7 +327,8 @@ export class KrautControlSettingsCard extends LitElement {
   ): Promise<void> {
     const hass = this._rawHass;
     const ctrl = row.entity_control;
-    if (!hass || !ctrl) return;
+    if (!hass || !ctrl || this._busyIds.has(row.id)) return;
+    const gen = this._actionGen;
     this._actionError = null;
     this._setRowBusy(row.id, true);
     try {
@@ -296,6 +336,7 @@ export class KrautControlSettingsCard extends LitElement {
         entity_id: ctrl.entity_id,
         ...serviceData,
       });
+      if (!this.isConnected || gen !== this._actionGen) return;
       showToast(
         isReset
           ? this._t("reset_done_toast", { label: row.label })
@@ -305,6 +346,7 @@ export class KrautControlSettingsCard extends LitElement {
         void this._widget.refresh();
       }
     } catch (err) {
+      if (!this.isConnected || gen !== this._actionGen) return;
       this._actionError = `${this._t("save_error")} ${extractHaErrorMessage(err)}`;
     } finally {
       this._setRowBusy(row.id, false);
@@ -353,27 +395,29 @@ export class KrautControlSettingsCard extends LitElement {
   ): void => {
     const entryId = row.entry_id || (ctrl.scope === "global" ? "global" : "");
     if (rowNeedsConfirmation(row)) {
-      // Toggling a pending bool/select/number edit back to the persisted value cancels cleanly.
-      if (!reset && this._confirm.pending?.rowId === row.id && nextValue === ctrl.raw_value) {
+      const sameRowOpen = this._confirm.pending?.rowId === row.id;
+      // Toggling or stepping a pending edit back to the persisted value cancels cleanly.
+      if (!reset && sameRowOpen && nextValue === ctrl.raw_value) {
         this._confirm.close(false);
         return;
       }
       const onLabel = this._t("state_on");
       const offLabel = this._t("state_off");
+      const lang = this._lang();
       const nextDisplay = reset
         ? row.default_display ||
-          formatOptionCandidateDisplay(ctrl, ctrl.default_value, onLabel, offLabel)
-        : formatOptionCandidateDisplay(ctrl, nextValue, onLabel, offLabel);
+          formatOptionCandidateDisplay(ctrl, ctrl.default_value, onLabel, offLabel, lang)
+        : formatOptionCandidateDisplay(ctrl, nextValue, onLabel, offLabel, lang);
       const safeKey = escapeAttrValue(row.key);
-      const returnPrimary = reset
-        ? `[data-row-key="${safeKey}"] [data-reset-row]`
-        : ctrl.value_type === "bool"
+      const controlSel =
+        ctrl.value_type === "bool"
           ? `[data-option-switch="${safeKey}"]`
           : ctrl.value_type === "select"
             ? `[data-option-select="${safeKey}"]`
             : ctrl.value_type === "time"
               ? `[data-option-time="${safeKey}"]`
               : `[data-option-number="${safeKey}"]`;
+      const returnPrimary = reset ? `[data-row-key="${safeKey}"] [data-reset-row]` : controlSel;
       this._confirm.open(
         {
           rowId: row.id,
@@ -389,8 +433,10 @@ export class KrautControlSettingsCard extends LitElement {
           requiresReload: row.requires_reload,
         },
         {
-          open: "[data-confirm-cancel]",
+          // Only steal focus to Cancel on initial open, not while stepping +/- repeatedly.
+          open: sameRowOpen && !reset ? null : "[data-confirm-cancel]",
           returnPrimary,
+          returnFallback: controlSel,
         },
       );
       return;
@@ -414,9 +460,10 @@ export class KrautControlSettingsCard extends LitElement {
     reset: boolean;
   }): Promise<void> {
     const hass = this._rawHass;
-    if (!hass) return;
+    if (!hass || this._busyIds.has(params.rowId)) return;
+    const gen = this._actionGen;
     this._actionError = null;
-    this._confirm.close(false);
+    this._confirm.close(true);
     this._setRowBusy(params.rowId, true);
     try {
       const msg: Record<string, unknown> = {
@@ -431,6 +478,7 @@ export class KrautControlSettingsCard extends LitElement {
         msg.value = params.value;
       }
       const res = await hass.callWS<SettingsUpdateResultPayload>(msg);
+      if (!this.isConnected || gen !== this._actionGen) return;
       if (res.reloaded) {
         showToast(this._t("saved_reload_toast", { label: params.label }));
       } else if (params.reset) {
@@ -442,11 +490,29 @@ export class KrautControlSettingsCard extends LitElement {
         void this._widget.refresh();
       }
     } catch (err) {
+      if (!this.isConnected || gen !== this._actionGen) return;
       this._actionError = `${this._t("save_error")} ${extractHaErrorMessage(err)}`;
     } finally {
       this._setRowBusy(params.rowId, false);
     }
   }
+
+  private _handleCardKeydown = (ev: KeyboardEvent): void => {
+    if (this._portability.handleKeydown(ev)) return;
+    this._confirm.handleKeydown(ev);
+  };
+
+  private _focusSearchInput(): void {
+    void this.updateComplete.then(() => {
+      if (!this.isConnected) return;
+      this.shadowRoot?.querySelector<HTMLInputElement>("[data-settings-search]")?.focus();
+    });
+  }
+
+  private _dismissActionError = (): void => {
+    this._actionError = null;
+    this._focusSearchInput();
+  };
 
   private _handleDeepLinkClick = (ev: MouseEvent, path: string): void => {
     if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) {
@@ -540,10 +606,22 @@ export class KrautControlSettingsCard extends LitElement {
         <ha-card>
           <div class="sh-wrap">
             ${this._renderHeader()}
-            <div class="sh-skel-rows" aria-busy="true" aria-label=${this._t("loading")}>
-              <div class="kc-skel-box sh-skel-h-lg"></div>
-              <div class="kc-skel-box sh-skel-h-md"></div>
-              <div class="kc-skel-box sh-skel-h-sm"></div>
+            <div class="sh-skel-rows" role="status" aria-busy="true" aria-label=${this._t("loading")}>
+              <div class="sh-skel-toolbar">
+                <div class="kc-skel-box sh-skel-h-lg"></div>
+                <div class="kc-skel-box sh-skel-h-md"></div>
+              </div>
+              ${[0, 1, 2, 3].map(
+                () => html`
+                  <div class="sh-skel-row">
+                    <div class="sh-skel-row-left">
+                      <div class="kc-skel-box sh-skel-h-md"></div>
+                      <div class="kc-skel-box sh-skel-h-sm"></div>
+                    </div>
+                    <div class="kc-skel-box sh-skel-ctrl"></div>
+                  </div>
+                `,
+              )}
             </div>
           </div>
         </ha-card>
@@ -647,9 +725,11 @@ export class KrautControlSettingsCard extends LitElement {
     }
 
     const rowCtx = this._rowRenderContext();
+    const showTierBar =
+      data.scope === "all" && Boolean(data.global_group) && data.growboxes.length >= 1;
 
     return html`
-      <ha-card @keydown=${this._confirm.handleKeydown}>
+      <ha-card @keydown=${this._handleCardKeydown}>
         <div class="sh-wrap">
           ${this._renderHeader(data.integration_url)}
           ${
@@ -660,9 +740,7 @@ export class KrautControlSettingsCard extends LitElement {
                     <button
                       type="button"
                       class="kc-btn-secondary"
-                      @click=${() => {
-                        this._actionError = null;
-                      }}
+                      @click=${this._dismissActionError}
                     >
                       ${this._t("dismiss")}
                     </button>
@@ -684,10 +762,20 @@ export class KrautControlSettingsCard extends LitElement {
             onQueryChange: (query) => {
               this._query = query;
             },
+            onClearSearch: () => {
+              this._query = "";
+              this._focusSearchInput();
+            },
             onSelectFilter: (mode) => {
               this._filterMode = mode;
             },
           })}
+          <div
+            id=${showTierBar ? "sh-tier-panel" : nothing}
+            class="sh-tier-panel"
+            role=${showTierBar ? "tabpanel" : nothing}
+            aria-labelledby=${showTierBar ? `sh-tier-tab-${activeTier}` : nothing}
+          >
           ${
             shownCount === 0
               ? html`
@@ -706,6 +794,7 @@ export class KrautControlSettingsCard extends LitElement {
                               @click=${() => {
                                 this._query = "";
                                 this._filterMode = "all";
+                                this._focusSearchInput();
                               }}
                             >
                               <ha-icon icon="mdi:filter-remove-outline" aria-hidden="true"></ha-icon>
@@ -753,6 +842,12 @@ export class KrautControlSettingsCard extends LitElement {
                               type="button"
                               class="sh-link-btn"
                               aria-expanded=${drawerOpen ? "true" : "false"}
+                              aria-controls=${drawerOpen ? `sh-drawer-${box.entry_id}` : nothing}
+                              aria-label=${
+                                drawerOpen
+                                  ? this._t("export_import_close_for", { growbox: box.name })
+                                  : this._t("export_import_for", { growbox: box.name })
+                              }
                               data-portability-toggle=${box.entry_id}
                               @click=${() => void this._portability.toggleDrawer(box)}
                             >
@@ -782,6 +877,7 @@ export class KrautControlSettingsCard extends LitElement {
                   })}
                 `
           }
+          </div>
         </div>
       </ha-card>
     `;

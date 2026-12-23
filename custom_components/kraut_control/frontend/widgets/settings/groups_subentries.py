@@ -271,7 +271,7 @@ def build_lung_room_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
     if policy_raw == "apply_baseline_preset":
         preset = str(d.get(CONF_STANDBY_BASELINE_PRESET, DEFAULT_STANDBY_BASELINE_PRESET))
         fan_pct = safe_float(d.get(CONF_STANDBY_BASELINE_FAN_PCT), DEFAULT_STANDBY_BASELINE_FAN_PCT)
-        pol_val = f"{pol_val} ({preset} / {format_number(fan_pct, ctx.lang, decimals=0)}%)"
+        pol_val = f"{pol_val} ({preset} / {fmt_num_unit(fan_pct, '%', ctx.lang, decimals=0)})"
     rows.append(
         make_row(
             ctx,

@@ -1620,7 +1620,27 @@
     "state_on": "On",
     "state_off": "Off",
     "import_empty_json": "Empty JSON input.",
-    "import_not_object": "Expected a JSON object ({ ... })."
+    "import_not_object": "Expected a JSON object ({ ... }).",
+    "open_entity_details_for": "Open entity details: {label}",
+    "open_integration_for": "Integration: {label}",
+    "disabled_entity_cta_for": "Enable in HA: {label}",
+    "reset_to_default_value": "Reset {label} to default ({value})",
+    "tier_modified_aria": "{name} ({count} changed)",
+    "export_import_for": "Export / Import — {growbox}",
+    "export_import_close_for": "Close Export / Import — {growbox}",
+    "export_error": "Could not export settings:",
+    "copy_error": "Could not copy settings JSON:",
+    "import_error": "Could not import settings:",
+    "import_file_error": "Could not read file:",
+    "import_file_too_large": "File is too large (max. 256 KB).",
+    "import_textarea_label": "Settings JSON",
+    "import_err_invalid_type": "Invalid value type.",
+    "import_err_out_of_range": "Value is outside the allowed range.",
+    "import_err_invalid_time": "Invalid time format (expected HH:MM).",
+    "import_err_invalid_option": "Option is not allowed.",
+    "import_err_min_exceeds_max": "Minimum exceeds maximum.",
+    "import_err_camera_required": "Configure a tent camera before enabling daily snapshots.",
+    "import_err_ppfd_required": "Configure a PPFD/Lux sensor before enabling PPFD target mode."
   },
   "settings_hub": {
     "groups": {
