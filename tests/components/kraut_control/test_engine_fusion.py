@@ -167,8 +167,8 @@ def test_fuse_zone_environment_growbox_vs_lung_room() -> None:
     assert dead_tent.leaf_temperature_c is None
 
 
-def test_cg13_two_probe_spread_and_stale_sensor_isolation() -> None:
-    """CG-13: flag 2-probe spread > max_outlier_deviation and isolate stale probes."""
+def test_two_probe_spread_and_stale_sensor_isolation() -> None:
+    """Flag 2-probe spread > max_outlier_deviation and isolate stale probes."""
     # Within threshold (4.0 C): clean, not degraded
     ok_pair = fuse_sensor_samples(
         [

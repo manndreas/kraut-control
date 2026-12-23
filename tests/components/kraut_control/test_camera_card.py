@@ -1,4 +1,4 @@
-"""Tests for the dedicated Camera Card widget payload & WebSocket commands (#35)."""
+"""Tests for the dedicated Camera Card widget payload & WebSocket commands."""
 
 from __future__ import annotations
 

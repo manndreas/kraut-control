@@ -44,8 +44,8 @@ def test_standalone_24h_climate_simulator_invariants() -> None:
     assert sim_main(["--phase", "early_veg", "--hours", "2"]) == 0
 
 
-def test_r2_simulator_curing_phase_step_guards_and_cli() -> None:
-    """Verify R2-09: simulator handles CURING phase without KeyError and validates inputs."""
+def test_simulator_curing_phase_step_guards_and_cli() -> None:
+    """Verify simulator handles CURING phase without KeyError and validates inputs."""
     curing_summary = run_simulation(phase=GrowthPhase.CURING, hours=2, step_seconds=300)
     assert curing_summary.steps > 0
     assert curing_summary.simultaneous_heat_and_cool_ticks == 0
@@ -789,7 +789,7 @@ def test_climate_conflict_matrix_cases_a_b_c_d_and_saturation_counters() -> None
     assert cold_humid_sim.min_temp_c >= 16.0
 
 
-def test_cg11_lung_room_partial_sensors_and_integral_freeze() -> None:
+def test_lung_room_partial_sensors_and_integral_freeze() -> None:
     """Missing Lung-Room RH keeps temperature feasibility; missing room temp freezes PI."""
     now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
     flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
@@ -863,7 +863,7 @@ def test_cg11_lung_room_partial_sensors_and_integral_freeze() -> None:
     assert no_room_rh_sim.max_temp_c < 29.0
 
 
-def test_cg01_dynamic_pi_integral_reaches_cap_without_dead_zone() -> None:
+def test_dynamic_pi_integral_reaches_cap_without_dead_zone() -> None:
     """Sustained moderate thermal error climbs past 73% to cap, staging cooler and Lung Room."""
     t0 = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # day high = 25.0 °C
@@ -925,7 +925,7 @@ def test_cg01_dynamic_pi_integral_reaches_cap_without_dead_zone() -> None:
     assert in_band.counters.climate_loop.exhaust_saturated_seconds == pytest.approx(150.0)
 
 
-def test_cg02_unified_exhaust_authority_saturation_debounce_and_p1_escalation() -> None:
+def test_unified_exhaust_authority_saturation_debounce_and_p1_escalation() -> None:
     """Fan saturation debounces 180 s before Lung-Room escalation; P1 overrides act immediately."""
     t0 = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # day high = 25.0 °C
@@ -1053,7 +1053,7 @@ def test_cg02_unified_exhaust_authority_saturation_debounce_and_p1_escalation() 
     assert hot_sim.simultaneous_heat_and_cool_ticks == 0
 
 
-def test_cg03_asymptotic_gradient_floor_keeps_p_term_and_freezes_integral() -> None:
+def test_asymptotic_gradient_floor_keeps_p_term_and_freezes_integral() -> None:
     """Within 0.5..1.2 °C of intake, exhaust holds P-term without dropping to min or winding up."""
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     prev = now - timedelta(seconds=30)
@@ -1144,7 +1144,7 @@ def test_cg03_asymptotic_gradient_floor_keeps_p_term_and_freezes_integral() -> N
     assert near_intake_sim.simultaneous_heat_and_cool_ticks == 0
 
 
-def test_cg05_manual_exhaust_hold_awareness_escalates_cooler_dehum_and_lung_room() -> None:
+def test_manual_exhaust_hold_awareness_escalates_cooler_dehum_and_lung_room() -> None:
     """Manual hold below desired exhaust triggers tent cooler/dehum & Lung-Room assist."""
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     prev = now - timedelta(seconds=30)

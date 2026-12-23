@@ -1080,10 +1080,10 @@ async def test_extend_pause_and_manual_hold_on_tent_and_shared_lung_room(
     )
 
 
-async def test_idea25_limited_actuators_in_actuators_overview_and_status_sensor(
+async def test_limited_actuators_in_actuators_overview_and_status_sensor(
     hass: HomeAssistant,
 ) -> None:
-    """Verify #25 limit payloads in Actuators widget, Overview widget, and status sensor attributes."""
+    """Verify limit payloads in Actuators widget, Overview widget, and status sensor attributes."""
     from dataclasses import replace as dc_replace
 
     from custom_components.kraut_control.engine import (
@@ -1258,10 +1258,10 @@ async def test_idea25_limited_actuators_in_actuators_overview_and_status_sensor(
     assert ov_res["status"]["limited_actuators"][0]["safety_purge_capped"] is True
 
 
-async def test_idea28_capacity_states_in_actuators_widget_status_and_binary_sensor(
+async def test_capacity_states_in_actuators_widget_status_and_binary_sensor(
     hass: HomeAssistant,
 ) -> None:
-    """Verify #28 capacity_state in Actuators widget, status sensor, disabled binary_sensor, & trigger."""
+    """Verify capacity_state in Actuators widget, status sensor, disabled binary_sensor, & trigger."""
     from dataclasses import replace as dc_replace
 
     from homeassistant.helpers.condition import ConditionConfig

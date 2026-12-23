@@ -179,7 +179,7 @@ def _ensure_ai_check_capacity(
     *,
     category: str,
 ) -> None:
-    """Enforce per-run cap on ``ai_check`` journal entries so AI outputs stay bounded (#32)."""
+    """Enforce per-run cap on ``ai_check`` journal entries so AI outputs stay bounded."""
     if category != JOURNAL_CATEGORY_AI_CHECK:
         return
     count = sum(1 for item in entries if item.category == JOURNAL_CATEGORY_AI_CHECK)

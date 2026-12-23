@@ -591,7 +591,7 @@ describe("light_cycle/geometry formatting helpers", () => {
     ).toContain("Dark period");
   });
 
-  it("snaps cursor left positions to whole device pixels across DPR 1, 2, and 3 (UX-02)", () => {
+  it("snaps cursor left positions to whole device pixels across DPR 1, 2, and 3", () => {
     // Fallback before stage width is measured
     expect(snapCursorLeftCss(43.26, null, 2, 4)).toBe("clamp(4px, 43.26%, calc(100% - 4px))");
     expect(snapCursorLeftCss(43.26, null, 2, 0)).toBe("43.26%");

@@ -28,7 +28,7 @@ from custom_components.kraut_control.engine import (
 from tools.simulate_climate import run_simulation
 
 
-def test_cg06_tent_appliance_hysteresis_latches_to_midpoint_and_safety_clears() -> None:
+def test_tent_appliance_hysteresis_latches_to_midpoint_and_safety_clears() -> None:
     """Tent appliances stay latched until crossing band midpoint; safety/tending/standby reset."""
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     changed = now - timedelta(minutes=10)
@@ -305,7 +305,7 @@ def test_cg06_tent_appliance_hysteresis_latches_to_midpoint_and_safety_clears() 
     assert hyst_sim.simultaneous_heat_and_cool_ticks == 0
 
 
-def test_cg07_day_night_transition_interpolation_feedforward_and_lamp_ema() -> None:
+def test_day_night_transition_interpolation_feedforward_and_lamp_ema() -> None:
     """Verify smooth 45-min band blend, sunrise/sunset holds, bypasses, and learned lamp EMA."""
     flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # day 24-25, night 20-21
     now = datetime(2026, 6, 15, 6, 15, tzinfo=UTC)
@@ -316,7 +316,7 @@ def test_cg07_day_night_transition_interpolation_feedforward_and_lamp_ema() -> N
         ActuatorStateSnapshot("cooler.tent", ActuatorRole.COOLER, False),
     )
 
-    # 1) Stage 1 + Stage 3 at lights-on +15 min (ramp=20 -> hold=30 min):
+    # 1) Transition interpolation + feedforward at lights-on +15 min (ramp=20 -> hold=30 min):
     #    interpolated band is ~21.33-22.33 °C; tent 20.5 °C is cold but heater + room heat held!
     sunrise_hold = evaluate_tick(
         TickSnapshot(
@@ -353,7 +353,7 @@ def test_cg07_day_night_transition_interpolation_feedforward_and_lamp_ema() -> N
     assert sunrise_cold_bypass.lung_room_demand is not None
     assert sunrise_cold_bypass.lung_room_demand.request_heat is True
 
-    # 2) Stage 1 + Stage 3 at lights-off +10 min (< 30 min):
+    # 2) Transition interpolation + feedforward at lights-off +10 min (< 30 min):
     #    interpolated band ~23.11-24.11 °C; tent 23.0 °C is above night band (21) yet cooler &
     #    room cool are suppressed while exhaust stays allowed when warm.
     sunset_hold = evaluate_tick(
@@ -388,7 +388,7 @@ def test_cg07_day_night_transition_interpolation_feedforward_and_lamp_ema() -> N
         next(c for c in sunset_hot_bypass.commands if c.role is ActuatorRole.COOLER).turn_on is True
     )
 
-    # 3) Stage 2: learn lamp_warmup_rise_c via EMA and use it past Stage-1 hold (ramp=0 -> hold=10m)
+    # 3) Lamp EMA: learn lamp_warmup_rise_c via EMA and use it past transition hold (ramp=0 -> hold=10m)
     cfg_zero_ramp = ControllerConfig(sunrise_ramp_minutes=0.0, sunset_ramp_minutes=0.0)
     t_start = datetime(2026, 6, 15, 6, 1, tzinfo=UTC)
     start_tick = evaluate_tick(
@@ -440,7 +440,7 @@ def test_cg07_day_night_transition_interpolation_feedforward_and_lamp_ema() -> N
     )
     assert learn_day2.counters.lamp_warmup_rise_c == pytest.approx(3.4)
 
-    # At +15 min with ramp=0 (past 10 min Stage-1 hold): learned_rise=5.0 -> remaining=2.5 °C.
+    # At +15 min with ramp=0 (past 10 min transition hold): learned_rise=5.0 -> remaining=2.5 °C.
     # Tent 21.8 + 2.5 = 24.3 >= day.low (24.0) -> heater suppressed!
     ema_suppress = evaluate_tick(
         TickSnapshot(
@@ -521,7 +521,7 @@ def test_cg07_day_night_transition_interpolation_feedforward_and_lamp_ema() -> N
     assert sim_24h.final_lamp_warmup_rise_c > 0.0
 
 
-def test_cg08_psychrometric_pre_dark_purge_scales_and_skips_dry_or_cold() -> None:
+def test_psychrometric_pre_dark_purge_scales_and_skips_dry_or_cold() -> None:
     """Verify pre-dark purge triggers only when predicted night RH exceeds target and never fights heat."""
     flower = resolve_effective_targets(GrowthPhase.LATE_FLOWER)  # day 22-24, night 18-20, RH 40-48
     now = datetime(2026, 6, 15, 17, 50, tzinfo=UTC)
@@ -596,7 +596,7 @@ def test_cg08_psychrometric_pre_dark_purge_scales_and_skips_dry_or_cold() -> Non
     assert blind_exh.level_pct == pytest.approx(70.0)
 
 
-def test_cg09_smart_dehumidifier_heat_trap_and_cooler_as_dehumidifier() -> None:
+def test_smart_dehumidifier_heat_trap_and_cooler_as_dehumidifier() -> None:
     """Verify smart heat-trap mitigation (heating, spare exhaust, post-lights-off) & cooler dehum."""
     flower = resolve_effective_targets(GrowthPhase.LATE_FLOWER)  # day 22-24, night 18-20, RH 40-48
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
@@ -682,7 +682,7 @@ def test_cg09_smart_dehumidifier_heat_trap_and_cooler_as_dehumidifier() -> None:
     assert cooler_dehum.counters.unmet_demand.unmet_dehumidify_hours == 0.0
 
 
-def test_cg15_heat_limited_light_dimming_opt_in_ppfd_freeze_and_p1_precedence() -> None:
+def test_heat_limited_light_dimming_opt_in_ppfd_freeze_and_p1_precedence() -> None:
     """Verify optional P3 heat-limited light dimming, PPFD freeze, DLI awareness, and P1/P0 precedence."""
 
     flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # day 24-25 °C
@@ -842,7 +842,7 @@ def test_cg15_heat_limited_light_dimming_opt_in_ppfd_freeze_and_p1_precedence() 
     assert res_dark.counters.climate_loop.heat_limited_light_cut_pct == 0.0
 
 
-def test_cg16_circulation_heat_boost_and_drying_lock() -> None:
+def test_circulation_heat_boost_and_drying_lock() -> None:
     """Verify canopy circulation boosts on heat spikes while keeping Drying anti-case-hardening lock."""
     flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
     drying = resolve_effective_targets(GrowthPhase.DRYING)
@@ -912,7 +912,7 @@ def test_cg16_circulation_heat_boost_and_drying_lock() -> None:
     assert circ_dry.level_pct == 25.0
 
 
-def test_cg17_warm_lung_room_passive_heating_and_heater_staging() -> None:
+def test_warm_lung_room_passive_heating_and_heater_staging() -> None:
     """Verify warm Lung-Room intake passively heats a cold tent and stages the tent heater."""
     flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # night 20-21 °C
     now = datetime(2026, 6, 15, 22, 0, tzinfo=UTC)
@@ -976,7 +976,7 @@ def test_cg17_warm_lung_room_passive_heating_and_heater_staging() -> None:
     assert ww_cmds[ActuatorRole.HEATER].turn_on is True
 
 
-def test_cg23_in_band_vpd_temperature_headroom_shift() -> None:
+def test_in_band_vpd_temperature_headroom_shift() -> None:
     """Verify mild in-band VPD deviations steer temperature headroom before moving moisture."""
     late_flower = resolve_effective_targets(
         GrowthPhase.LATE_FLOWER

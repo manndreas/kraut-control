@@ -1477,11 +1477,11 @@ async def test_journal_category_only_edit_breeder_markdown_and_light_cycle_genet
     assert "labels" not in lc_after
 
 
-async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_caching(
+async def test_journal_snapshot_security_post_harvest_concurrency_and_http_caching(
     hass: HomeAssistant,
     tmp_path: Path,
 ) -> None:
-    """Verify R8-01, R8-02, R8-04, R8-05, R8-08, and R8-09 journal/HTTP hardening."""
+    """Verify journal path safety, post-harvest edits, concurrency, and HTTP caching."""
     import asyncio
     from dataclasses import replace as dc_replace
 
@@ -1537,7 +1537,7 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
     )
     coord.stored_state.current_run_snapshots = [snap1, snap2]
 
-    # R8-01: update_journal_entry rejects cross-growbox, traversal & markdown-injection paths
+    # update_journal_entry rejects cross-growbox, traversal & markdown-injection paths
     with patch(
         "custom_components.kraut_control.runs.journal_service.dt_util.utcnow", return_value=now
     ):
@@ -1597,7 +1597,7 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
     assert upd_race.text == "Concurrent edit"
     assert upd_race.snapshot_paths == ()  # Concurrent unlink preserved, not clobbered
 
-    # R8-04 (b): Run change during journal snapshot capture cleans up orphan JPEG & marks status
+    # Run change during journal snapshot capture cleans up orphan JPEG & marks status
     orphan_rel = "snapshots/r8_sec_tent/run_001/day019_orphan.jpg"
     orphan_disk = export_dir / orphan_rel
     orphan_disk.write_bytes(_jpeg((90, 90, 90)))
@@ -1642,7 +1642,7 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
     assert coord.stored_state.last_run_summary is not None
     assert coord.stored_state.last_run_summary.run_id == "run-001"
 
-    # R8-02: Edit, backdated add, snapshot delete & journal delete on run_id="run-001" during DRYING
+    # Edit, backdated add, snapshot delete & journal delete on run_id="run-001" during DRYING
     upd_post, upd_rid = await coord.async_update_journal_entry(
         entry_id=j1.entry_id,
         text="Edited during drying",
@@ -1682,7 +1682,7 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
     )
     assert del_j_rid == "run-001"
 
-    # R8-08: SnapshotView 304 skips read_bytes(), supports weak/multi ETags, rejects symlinks
+    # SnapshotView 304 skips read_bytes(), supports weak/multi ETags, rejects symlinks
     assert _etag_matches(None, '"abc"') is False
     assert _etag_matches("*", '"abc"') is True
     assert _etag_matches('W/"abc"', '"abc"') is True
@@ -1717,7 +1717,7 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
     assert resp_sym.status == 404
     symlink_path.unlink()
 
-    # R8-05 (a): _write_export_zip_to_tempfile skips vanished/unreadable files gracefully
+    # _write_export_zip_to_tempfile skips vanished/unreadable files gracefully
     orig_write = zipfile.ZipFile.write
 
     def _flaky_write(
@@ -1762,7 +1762,7 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
     finally:
         zip_tmp.unlink(missing_ok=True)
 
-    # R8-05 (b): CancelledError during executor ZIP build cleans up the orphaned temp file
+    # CancelledError during executor ZIP build cleans up the orphaned temp file
     orphan_zip = tmp_path / "cancelled_export.zip"
     orphan_zip.write_bytes(b"PK\x05\x06" + b"\x00" * 18)
     cancelled_fut: asyncio.Future[tuple[Path, int]] = hass.loop.create_future()
@@ -1791,7 +1791,7 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
     await hass.async_block_till_done(wait_background_tasks=True)
     assert not orphan_zip.exists()
 
-    # R8-09: journal._pick_closest_* ignore bool and non-finite numeric timestamps
+    # journal._pick_closest_* ignore bool and non-finite numeric timestamps
     assert (
         _pick_closest_history_value(
             [

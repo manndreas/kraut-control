@@ -1021,11 +1021,11 @@ async def test_honest_dli_dimmer_gating_friendly_overrides_and_fault_summary(
     assert dli_meas.attributes["source"] == "measured"
 
 
-async def test_r6_button_safety_guards_recorder_hygiene_and_lts(
+async def test_button_safety_guards_recorder_hygiene_and_lts(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Verify R6-01..04/06/07: button guards, recorder hygiene, LTS, and offline states."""
+    """Verify button safety guards, recorder hygiene, LTS counters, and offline states."""
     from datetime import UTC, datetime
 
     from homeassistant.components.sensor import SensorStateClass
@@ -1160,7 +1160,7 @@ async def test_r6_button_safety_guards_recorder_hygiene_and_lts(
     await hass.async_block_till_done()
     coord = entry.runtime_data.coordinator
 
-    # R6-07: Lung-Room child device keeps model="Coupled Lung Room" after number & switch setup
+    # Lung-Room child device keeps model="Coupled Lung Room" after number & switch setup
     dev_reg = dr.async_get(hass)
     lung_dev = next(
         (
@@ -1173,7 +1173,7 @@ async def test_r6_button_safety_guards_recorder_hygiene_and_lts(
     assert lung_dev is not None
     assert lung_dev.model == "Coupled Lung Room"
 
-    # R6-03: All attribute-bearing sensor & binary_sensor classes exclude extra attrs from Recorder
+    # All attribute-bearing sensor & binary_sensor classes exclude extra attrs from Recorder
     for cls in (
         KrautControlSensor,
         KrautControlRunCostSensor,
@@ -1182,7 +1182,7 @@ async def test_r6_button_safety_guards_recorder_hygiene_and_lts(
     ):
         assert MATCH_ALL in cls._unrecorded_attributes
 
-    # R6-04: Resetting counters use TOTAL_INCREASING or TOTAL + last_reset
+    # Resetting counters use TOTAL_INCREASING or TOTAL + last_reset
     assert (
         require_state(hass, "sensor.r6_guard_tent_daily_light_integral_dli").attributes[
             "state_class"
@@ -1200,7 +1200,7 @@ async def test_r6_button_safety_guards_recorder_hygiene_and_lts(
     assert run_cost_st.attributes["state_class"] == SensorStateClass.TOTAL
     assert run_cost_st.attributes["last_reset"] == run_energy_st.attributes["last_reset"]
 
-    # R6-01a: Water Now refused in Advisor mode (read-only invariant)
+    # Water Now refused in Advisor mode (read-only invariant)
     await coord.async_set_operating_mode(OperatingMode.ADVISOR)
     calls.clear()
     with pytest.raises(ServiceValidationError) as err_adv_irr:
@@ -1213,7 +1213,7 @@ async def test_r6_button_safety_guards_recorder_hygiene_and_lts(
     assert err_adv_irr.value.translation_key == "advisor_mode_irrigation_blocked"
     assert not any(c.get("service") == "open_valve" for c in calls)
 
-    # R6-02b: Maintenance pause refused in Advisor and Standby
+    # Maintenance pause refused in Advisor and Standby
     with pytest.raises(ServiceValidationError) as err_adv_maint:
         await coord.async_start_maintenance_pause()
     assert err_adv_maint.value.translation_key == "maintenance_pause_requires_autopilot"
@@ -1224,12 +1224,12 @@ async def test_r6_button_safety_guards_recorder_hygiene_and_lts(
         await coord.async_start_maintenance_pause()
     assert err_stby_maint.value.translation_key == "maintenance_pause_requires_autopilot"
 
-    # R6-01b: Unknown zone rejected
+    # Unknown zone rejected
     with pytest.raises(ServiceValidationError) as err_unknown_zone:
         await coord.async_water_zone_now("no_such_zone")
     assert err_unknown_zone.value.translation_key == "irrigation_zone_not_found"
 
-    # R6-01b/c & R6-02a: Live leak blocks Water Now, inspection light (even in Standby), and reset
+    # Live leak blocks Water Now, inspection light (even in Standby), and reset
     hass.states.async_set("binary_sensor.r6_leak", "on")
     await hass.async_block_till_done()
     with pytest.raises(ServiceValidationError) as err_leak_insp:
@@ -1314,7 +1314,7 @@ async def test_r6_button_safety_guards_recorder_hygiene_and_lts(
         await coord.async_trigger_inspection_light()
     assert err_therm_insp.value.translation_key == "emergency_lockout_action_blocked"
 
-    # R6-06: Expired maintenance_pause_until immediately reports unknown (no 30s stale timestamp)
+    # Expired maintenance_pause_until immediately reports unknown (no 30s stale timestamp)
     hass.states.async_set("sensor.r6_t", "24.0")
     await coord.async_refresh()
     await coord.async_start_maintenance_pause(minutes=1)
@@ -1323,11 +1323,11 @@ async def test_r6_button_safety_guards_recorder_hygiene_and_lts(
     await coord.async_refresh()
     assert require_state(hass, "sensor.r6_guard_tent_maintenance_pause_ends").state == "unknown"
 
-    # R6-06: _next_light_transition_attributes passes local_dt cleanly
+    # _next_light_transition_attributes passes local_dt cleanly
     nlt_attrs = _next_light_transition_attributes(coord.data)
     assert nlt_attrs["next_state"] in ("on", "off")
 
-    # R6-06: Offline sensors report "unknown" (None) on Problem binary sensors, not "off" ("OK")
+    # Offline sensors report "unknown" (None) on Problem binary sensors, not "off" ("OK")
     hass.states.async_set("sensor.r6_t", "unavailable")
     hass.states.async_set("sensor.r6_room_t", "unavailable")
     hass.states.async_set("sensor.r6_jar_rh", "unavailable")
@@ -1365,11 +1365,11 @@ async def test_r6_button_safety_guards_recorder_hygiene_and_lts(
     hass.states.async_set("binary_sensor.r6_leak", "off")
 
 
-async def test_r6_capability_gating_orphan_cleanup_climate_and_nan_hardening(
+async def test_capability_gating_orphan_cleanup_climate_and_nan_hardening(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Verify R6-05, R6-08, and R6-09 across number, sensor, climate, and entity registry."""
+    """Verify capability gating, orphan cleanup, climate modes, and NaN hardening."""
     from dataclasses import replace
     from unittest.mock import AsyncMock, patch
 
@@ -1404,7 +1404,7 @@ async def test_r6_capability_gating_orphan_cleanup_climate_and_nan_hardening(
     freezer.move_to("2026-06-15T18:00:00Z")
     track_service_calls(hass)
 
-    # R6-05: fan_variable_speed_status handles None supported_features & cold-boot registry fallback
+    # fan_variable_speed_status handles None supported_features & cold-boot registry fallback
     ent_reg = er.async_get(hass)
     plug_entry = MockConfigEntry(domain="test_fans", title="Test Fans")
     plug_entry.add_to_hass(hass)
@@ -1526,7 +1526,7 @@ async def test_r6_capability_gating_orphan_cleanup_climate_and_nan_hardening(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    # R6-05: Binary switch.* exhaust fan omits min/max exhaust sliders AND all stale orphans removed
+    # Binary switch.* exhaust fan omits min/max exhaust sliders AND all stale orphans removed
     assert hass.states.get("number.r6_binary_tent_minimum_exhaust_speed") is None
     assert hass.states.get("number.r6_binary_tent_maximum_exhaust_speed") is None
     for dom_name, key, sub_id in stale_specs:
@@ -1540,7 +1540,7 @@ async def test_r6_capability_gating_orphan_cleanup_climate_and_nan_hardening(
     coord = entry.runtime_data.coordinator
     assert cleanup_orphaned_capability_entities(hass, entry, coord) == 0
 
-    # R6-09: Corrupt None / bad-string stored options fall back safely on Number entities
+    # Corrupt None / bad-string stored options fall back safely on Number entities
     day_off_st = require_state(hass, "number.r6_binary_tent_day_temperature_offset")
     assert float(day_off_st.state) == pytest.approx(0.0)
     night_off_st = require_state(hass, "number.r6_binary_tent_night_temperature_offset")
@@ -1548,7 +1548,7 @@ async def test_r6_capability_gating_orphan_cleanup_climate_and_nan_hardening(
     lung_rh_st = require_state(hass, "number.passive_room_room_mold_ceiling_max_rh")
     assert float(lung_rh_st.state) == pytest.approx(62.0)
 
-    # R6-09: NumberEntity rejects NaN/inf/bool and clamps out-of-range values
+    # NumberEntity rejects NaN/inf/bool and clamps out-of-range values
     num_ent = hass.data["entity_components"]["number"].get_entity(
         "number.r6_binary_tent_day_temperature_offset"
     )
@@ -1574,7 +1574,7 @@ async def test_r6_capability_gating_orphan_cleanup_climate_and_nan_hardening(
         require_state(hass, "number.passive_room_room_mold_ceiling_max_rh").state
     ) == pytest.approx(45.0)
 
-    # R6-09: LifetimeEnergySensor ignores NaN / negative / bool restored values
+    # LifetimeEnergySensor ignores NaN / negative / bool restored values
     life_sensor = KrautControlLifetimeEnergySensor(coord)
     life_sensor.hass = hass
     for bad_val in (float("nan"), float("inf"), -12.0, True):
@@ -1590,7 +1590,7 @@ async def test_r6_capability_gating_orphan_cleanup_climate_and_nan_hardening(
             await life_sensor.async_added_to_hass()
         assert life_sensor.native_value == pytest.approx(0.0)
 
-    # R6-09: Cost sensors handle None electricity price safely
+    # Cost sensors handle None electricity price safely
     cost_sensor = KrautControlRunCostSensor(coord)
     cost_sensor.hass = hass
     assert cost_sensor.native_value == pytest.approx(0.0)
@@ -1598,7 +1598,7 @@ async def test_r6_capability_gating_orphan_cleanup_climate_and_nan_hardening(
     proj_sensor.hass = hass
     assert proj_sensor.native_value is None
 
-    # R6-08: ClimateEntity mode strings, invalid mode, NaN/inverted range, and HVACAction
+    # ClimateEntity mode strings, invalid mode, NaN/inverted range, and HVACAction
     clim_id = "climate.r6_binary_tent_climate"
     clim_ent = hass.data["entity_components"][CLIMATE_DOMAIN].get_entity(clim_id)
     assert clim_ent is not None
@@ -1641,7 +1641,7 @@ async def test_quiet_hours_schedule_switch_attributes_and_light_cycle_active_now
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Verify UX-04 quiet-hours schedule switch attributes and light_cycle active-now flag."""
+    """Verify quiet-hours schedule switch attributes and light_cycle active-now flag."""
 
     from custom_components.kraut_control.const import (
         CONF_LUNG_ROOM_QUIET_HOURS_ENABLED,

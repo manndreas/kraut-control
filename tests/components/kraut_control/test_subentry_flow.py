@@ -1208,7 +1208,7 @@ def test_subentry_sections_collapse_defaults_and_flat_storage() -> None:
 async def test_lung_room_collision_vent_range_standby_cleanup_and_reconfigure_errors(
     hass: HomeAssistant,
 ) -> None:
-    """Verify R5-02/03/04/06 Lung Room, Irrigation, and Curing validation & schema resilience."""
+    """Verify Lung Room, Irrigation, and Curing validation & schema resilience."""
     from custom_components.kraut_control.const import (
         CONF_ODOR_NEGATIVE_PRESSURE_ENABLED,
         CONF_ROOM_EXTRACT_FAN,
@@ -1518,7 +1518,7 @@ async def test_lung_room_collision_vent_range_standby_cleanup_and_reconfigure_er
 async def test_irrigation_duplicate_actuator_guard_and_custom_vwc_band(
     hass: HomeAssistant,
 ) -> None:
-    """Verify #5 Stages 1–2: duplicate-actuator guard & per-zone custom VWC band flow."""
+    """Verify duplicate-actuator guard & per-zone custom VWC band flow."""
     from custom_components.kraut_control.const import (
         CONF_CUSTOM_VWC_HIGH_PCT,
         CONF_CUSTOM_VWC_LOW_PCT,

@@ -1,4 +1,4 @@
-"""Tests for Slice 4.2 (#37): gradual lights-on shift and per-run phase-duration plan."""
+"""Tests for gradual lights-on shift and per-run phase-duration plan."""
 
 from __future__ import annotations
 

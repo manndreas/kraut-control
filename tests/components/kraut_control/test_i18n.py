@@ -298,7 +298,7 @@ def test_field_guide_locale_catalogs_parity_and_terminology() -> None:
                 assert isinstance(g_loc[field], str) and g_loc[field].strip()
             assert (guide_root / docs_lang / g_loc["file"]).is_file()
 
-        # Settings Finder quick-reference parity (#26 Stage 0)
+        # Settings Finder quick-reference parity
         en_settings_map = en_fg["settings_map"]
         loc_settings_map = data["settings_map"]
         assert len(loc_settings_map) == len(en_settings_map) >= 12
@@ -427,7 +427,7 @@ def test_sync_translations_tool_checks_lists_hassfest_terminology_and_card_i18n(
 
 
 def test_no_shouted_all_caps_emphasis_in_strings_or_locales() -> None:
-    """Enforce UX-05 UI Style Guide rule: use bold instead of ALL-CAPS emphasis."""
+    """Enforce UI Style Guide rule: use bold instead of ALL-CAPS emphasis."""
     component_dir = _LOCALE_DIR.parent
     allowed_acronyms = frozenset(
         {

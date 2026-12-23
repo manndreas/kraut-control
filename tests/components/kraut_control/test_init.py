@@ -164,10 +164,10 @@ async def test_setup_entry_falls_back_on_unknown_enum_values(hass: HomeAssistant
     assert entry2.runtime_data.state.operating_mode is OperatingMode.AUTOPILOT
 
 
-async def test_r4_setup_failure_cleans_up_lung_room_and_filters_stale_holds(
+async def test_setup_failure_cleans_up_lung_room_and_filters_stale_holds(
     hass: HomeAssistant,
 ) -> None:
-    """Verify R4-04 (no Lung-Room leak on failed setup) and R4-09 (stale manual holds pruned)."""
+    """Verify no Lung-Room leak on failed setup and stale manual holds are pruned."""
     from datetime import timedelta
     from types import MappingProxyType
     from unittest.mock import patch
@@ -182,7 +182,7 @@ async def test_r4_setup_failure_cleans_up_lung_room_and_filters_stale_holds(
     from custom_components.kraut_control.lung_room import LungRoomDomainCoordinator
     from custom_components.kraut_control.persistence import KrautControlStore
 
-    # R4-04: Failed first refresh must clean up Lung-Room registration & room tracker!
+    # Failed first refresh must clean up Lung-Room registration & room tracker!
     bad_entry = make_growbox_entry(
         name="Failing Setup Tent",
         unique_id="failing_setup_tent",
@@ -218,7 +218,7 @@ async def test_r4_setup_failure_cleans_up_lung_room_and_filters_stale_holds(
     assert domain_arbiter.shared_room_count == before_rooms
     assert "leak_check_room" not in domain_arbiter._rooms
 
-    # R4-09: Persisted manual_holds for removed actuators are not restored on setup
+    # Persisted manual_holds for removed actuators are not restored on setup
     entry_holds = make_growbox_entry(
         name="Hold Filter Tent",
         unique_id="hold_filter_tent",

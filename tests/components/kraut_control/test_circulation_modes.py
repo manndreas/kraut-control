@@ -1,4 +1,4 @@
-"""Tests for canopy circulation breeze variation, proportional stratification boost, and switch gating (#38)."""
+"""Tests for canopy circulation breeze variation, proportional stratification boost, and switch gating."""
 
 from __future__ import annotations
 
@@ -287,7 +287,7 @@ def test_breeze_variation_protects_binary_fans_and_respects_all_safety_invariant
 
 
 def test_proportional_stratification_boost_scaling_and_limit_reporting() -> None:
-    """Stratification boost scales +15..+30 pp in 5% steps and surfaces #25 LimitInfo when capped."""
+    """Stratification boost scales +15..+30 pp in 5% steps and surfaces LimitInfo when capped."""
     now = datetime(2026, 6, 15, 12, 1, 30, tzinfo=UTC)
     cfg = ControllerConfig(
         min_circulation_pct=30.0,

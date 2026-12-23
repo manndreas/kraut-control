@@ -587,7 +587,7 @@ export class KrautControlActuatorsCard extends LitElement {
 
   private _renderCapacityChip(dev: ActuatorOverviewDevice): TemplateResult | typeof nothing {
     const cap = dev.capacity_state;
-    // Skip "ok" and avoid duplicating "user_limited" when dev.limit already renders its #25 chip.
+    // Skip "ok" and avoid duplicating "user_limited" when dev.limit already renders its limit chip.
     if (cap !== "at_capacity" && cap !== "idle_overshoot") return nothing;
     const isWarn = cap === "at_capacity";
     const chipLabel = this._lbl(isWarn ? "capacity_at_capacity" : "capacity_idle_overshoot");

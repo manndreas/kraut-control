@@ -1,4 +1,4 @@
-"""Run lifecycle and lockout actions for loaded *and* unloaded entries (TD-15).
+"""Run lifecycle and lockout actions for loaded *and* unloaded entries.
 
 Options flows and repair flows must work while an entry is not loaded (no coordinator).
 They used to re-implement the coordinator logic; this module is the single owner of the

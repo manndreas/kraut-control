@@ -313,7 +313,7 @@ test("run-card renders styled standalone header, tooltips, contextual confirms, 
     assert.ok((tooltips[0].getAttribute("text") || "").includes("0.3245"));
     assert.ok((tooltips[0].getAttribute("text") || "").includes("Photoperiod"));
 
-    // Run name exposes run_id in title tooltip (UX-07); clickable stability & AKF expose open-in-new
+    // Run name exposes run_id in title tooltip; clickable stability & AKF expose open-in-new
     assert.equal(root.querySelector(".run-name")?.getAttribute("title"), "Winter Run #4 (run-4)");
     assert.ok(root.querySelector('[data-kpi="stability_current"] .run-open-icon'));
     assert.ok(root.querySelector(".run-akf-hours-btn .run-open-icon"));
@@ -1052,7 +1052,7 @@ test("run-card renders phase plan timeline, due notice, inline editor, and gradu
   }
 });
 
-test("run-card renders phase-aware forecast range, method tooltip, and role energy breakdown (#34)", async () => {
+test("run-card renders phase-aware forecast range, method tooltip, and role energy breakdown", async () => {
   assert.equal(roleEnergyColor("grow_light"), "#f59e0b");
   assert.equal(roleEnergyColor("exhaust_fan"), "#0ea5e9");
   assert.equal(roleEnergyColor("unknown_role"), "#64748b");
@@ -1104,7 +1104,7 @@ test("run-card renders phase-aware forecast range, method tooltip, and role ener
   }
 });
 
-test("run-card harvest readiness helpers and interactive assistant (#29)", async () => {
+test("run-card harvest readiness helpers and interactive assistant", async () => {
   // Pure helper unit assertions across all enum variants
   assert.equal(harvestWindowTone("early"), "muted");
   assert.equal(harvestWindowTone("in_window"), "ok");

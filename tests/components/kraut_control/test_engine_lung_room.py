@@ -986,8 +986,8 @@ def test_reconcile_lung_room_assist_status_reasons_and_unmet_demand() -> None:
     )
 
 
-def test_r2_arbiter_priority_safety_thermal_p1_quiet_isolation_and_vent_assist() -> None:
-    """Verify R2-04/R2-05/R2-06/R2-07/R2-10 arbiter safety, P1 thermal, and KWL reconciliation."""
+def test_arbiter_priority_safety_thermal_p1_quiet_isolation_and_vent_assist() -> None:
+    """Verify arbiter priority safety, P1 thermal override, quiet isolation, and KWL reconciliation."""
     from custom_components.kraut_control.engine import (
         ActuatorCommand,
         LungRoomArbitrationResult,
@@ -1046,7 +1046,7 @@ def test_r2_arbiter_priority_safety_thermal_p1_quiet_isolation_and_vent_assist()
     assert dedup_rev[0].turn_on is False
     assert dedup_rev[0].priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
 
-    # R2-04 (2 & 3): P1 cooling emits P1 mutual_exclusion_guard OFF on separate heater,
+    # P1 cooling emits P1 mutual_exclusion_guard OFF on separate heater,
     # while idle moisture actuators stay at P3 (never leaking leader's P1 onto idle devices)
     sep_targets = SharedLungRoomTargets(
         dehumidifier_id="switch.room_dehum",
@@ -1079,7 +1079,7 @@ def test_r2_arbiter_priority_safety_thermal_p1_quiet_isolation_and_vent_assist()
     assert by_id["switch.room_hum"].priority is PriorityTier.P3_AGRONOMIC_TARGET
     assert by_id["switch.room_hum"].reason_key == "idle"
 
-    # R2-05: Tent thermal override (> 31 °C) escalates demand to P1 and overrides quiet hours
+    # Tent thermal override (> 31 °C) escalates demand to P1 and overrides quiet hours
     veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
     hot_tick = evaluate_tick(
         TickSnapshot(
@@ -1112,7 +1112,7 @@ def test_r2_arbiter_priority_safety_thermal_p1_quiet_isolation_and_vent_assist()
     assert hot_cmds["climate.room_ac"].turn_on is True
     assert hot_cmds["fan.kwl"].level_pct == pytest.approx(75.0)
 
-    # R2-07: P3 tent's 75% boost must not piggyback on another tent's P1 45% quiet override
+    # P3 tent's 75% boost must not piggyback on another tent's P1 45% quiet override
     mixed_quiet = arbitrate_lung_room(
         (
             LungRoomDemand(
@@ -1144,7 +1144,7 @@ def test_r2_arbiter_priority_safety_thermal_p1_quiet_isolation_and_vent_assist()
     )
     assert mixed_quiet.commands[0].level_pct == pytest.approx(45.0)
 
-    # R2-07: Target room temp is clamped into [min, max] on both sides, and dehum setpoint >= 30%
+    # Target room temp is clamped into [min, max] on both sides, and dehum setpoint >= 30%
     seedling = resolve_effective_targets(GrowthPhase.SEEDLING)
     clamp_tick = evaluate_tick(
         TickSnapshot(
@@ -1177,7 +1177,7 @@ def test_r2_arbiter_priority_safety_thermal_p1_quiet_isolation_and_vent_assist()
     )
     assert low_rh_arb.commands[0].level_pct == pytest.approx(30.0)
 
-    # R2-06 (1): Lung-Room MOLD_GUARD must not mask thermal unassisted reasons (too_cold)
+    # Lung-Room MOLD_GUARD must not mask thermal unassisted reasons (too_cold)
     snap_cold_lim = TickSnapshot(
         now_utc=now,
         local_time=time(12, 0),
@@ -1209,7 +1209,7 @@ def test_r2_arbiter_priority_safety_thermal_p1_quiet_isolation_and_vent_assist()
     )
     assert rec_cold_lim.reason_key == "out_of_range_lung_room_temp_limit"
 
-    # R2-06 (2): Active KWL ventilation boost counts as dehum assist & rolls back unmet_demand
+    # Active KWL ventilation boost counts as dehum assist & rolls back unmet_demand
     flower = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
     snap_humid = TickSnapshot(
         now_utc=now,
@@ -1446,8 +1446,8 @@ def test_lung_room_conflict_balancing_ac_preference_cold_dehum_and_sibling_attri
     assert rec_sib.climate_conflict == "shared_lung_room_priority"
 
 
-def test_cg04_latched_lung_room_assist_and_room_appliance_cycle_guards() -> None:
-    """Verify CG-04: Lung-Room demand latches prevent flapping and room appliances honor min-on/off."""
+def test_latched_lung_room_assist_and_room_appliance_cycle_guards() -> None:
+    """Verify Lung-Room demand latches prevent flapping and room appliances honor min-on/off."""
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # day 21-25, base cool = 19.5 °C
     exh = (ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 50.0),)
@@ -1520,7 +1520,7 @@ def test_cg04_latched_lung_room_assist_and_room_appliance_cycle_guards() -> None
     assert d1.counters.climate_loop.lung_dehum_assist_latched is True
 
     # Room dries to 53% RH (AH delta > 0.6 g/m³, still above AH-matched room target ~50.7% RH),
-    # tent still 58% RH -> latch holds dehum assist until room hits AH-matched target (CG-04/22)!
+    # tent still 58% RH -> latch holds dehum assist until room hits AH-matched target!
     d2 = evaluate_tick(
         TickSnapshot(
             now_utc=now + timedelta(seconds=30),
@@ -1841,8 +1841,8 @@ def test_cg04_latched_lung_room_assist_and_room_appliance_cycle_guards() -> None
     assert arb_sep_expired.commands[0].reason_key == "idle"
 
 
-def test_idea39_stage1_dynamic_lung_room_cooling_setpoint_and_floors() -> None:
-    """Verify #39 Stage 1: rate-limited dynamic pre-cooling below room temp, floored by min/dew-point."""
+def test_dynamic_lung_room_cooling_setpoint_and_floors() -> None:
+    """Verify rate-limited dynamic pre-cooling below room temp, floored by min/dew-point."""
     from tools.simulate_climate import run_simulation
 
     t0 = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
@@ -1971,7 +1971,7 @@ def test_idea39_stage1_dynamic_lung_room_cooling_setpoint_and_floors() -> None:
     assert min_floored.lung_room_demand is not None
     assert min_floored.lung_room_demand.target_room_temp_c == pytest.approx(20.0)
 
-    # 6) Closed-loop coupled simulation with Lung-Room AC & no tent cooler (CG-04 + #39 Stage 1)
+    # 6) Closed-loop coupled simulation with Lung-Room AC & no tent cooler
     # EARLY_FLOWER day band is 24-25 °C -> base_cool_room_temp = 22.5 °C.
     coupled_sim = run_simulation(
         phase=GrowthPhase.EARLY_FLOWER,
@@ -1990,8 +1990,8 @@ def test_idea39_stage1_dynamic_lung_room_cooling_setpoint_and_floors() -> None:
     assert coupled_sim.max_temp_c < 28.0
 
 
-def test_cg18_staged_room_heat_hum_error_setpoint_and_outdoor_kwl_boost() -> None:
-    """Verify CG-18: staged room heat/hum, error-driven heat setpoint, and free outdoor heat/moisture KWL."""
+def test_staged_room_heat_hum_error_setpoint_and_outdoor_kwl_boost() -> None:
+    """Verify staged room heat/hum, error-driven heat setpoint, and free outdoor heat/moisture KWL."""
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)  # day 24.5-25.5 °C (mid 25.0), RH 60-65
     tent_with_heat_hum = (
@@ -2069,8 +2069,8 @@ def test_cg18_staged_room_heat_hum_error_setpoint_and_outdoor_kwl_boost() -> Non
     assert severe_dry.lung_room_demand.desired_ventilation_pct == pytest.approx(75.0)
 
 
-def test_cg20_multi_tent_room_heat_cold_outdoor_guard_and_losing_cool_filter() -> None:
-    """Verify CG-20: room-wide cold-outdoor guard during heating and losing KWL cool-boost filter."""
+def test_multi_tent_room_heat_cold_outdoor_guard_and_losing_cool_filter() -> None:
+    """Verify room-wide cold-outdoor guard during heating and losing KWL cool-boost filter."""
     # Tent A wins thermal axis with req_heat; Tent B requests req_dehum with unrecovered cold outdoor
     tent_a_heat = LungRoomDemand(
         growbox_id="tent_a",
@@ -2141,8 +2141,8 @@ def test_cg20_multi_tent_room_heat_cold_outdoor_guard_and_losing_cool_filter() -
     assert not any(c.role is ActuatorRole.ROOM_VENTILATION for c in arb_drop.commands)
 
 
-def test_cg21_multi_tent_min_max_setpoints_and_same_tier_error_tiebreak() -> None:
-    """Verify CG-21: min/max same-direction setpoints and same-tier error tiebreak keeping P1 strict."""
+def test_multi_tent_min_max_setpoints_and_same_tier_error_tiebreak() -> None:
+    """Verify min/max same-direction setpoints and same-tier error tiebreak keeping P1 strict."""
     targets = SharedLungRoomTargets(cooler_id="climate.ac", heater_id="climate.heat")
 
     # 1) Same direction cooling picks min (17.5 °C), clamped by room min (16.0 °C)
@@ -2251,8 +2251,8 @@ def test_cg21_multi_tent_min_max_setpoints_and_same_tier_error_tiebreak() -> Non
     assert not any(c.role is ActuatorRole.COOLER and c.turn_on for c in arb_p1.commands)
 
 
-def test_cg22_ah_projected_room_rh_setpoints() -> None:
-    """Verify CG-22: room humidifier and dehumidifier setpoints project tent target AH to room temp."""
+def test_ah_projected_room_rh_setpoints() -> None:
+    """Verify room humidifier and dehumidifier setpoints project tent target AH to room temp."""
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     drying = resolve_effective_targets(GrowthPhase.DRYING)  # 18-20 °C (mid 19), RH 55-62 (mid 58.5)
 
@@ -2301,8 +2301,8 @@ def test_cg22_ah_projected_room_rh_setpoints() -> None:
     assert arb_dehum.commands[0].level_pct == pytest.approx(42.5)
 
 
-def test_idea8_stage1_co2_kwl_fresh_air_boost() -> None:
-    """Verify #8 Stage 1: lights-on CO2 depletion (< 400 ppm) & high CO2 (> 1200 ppm) KWL boost."""
+def test_co2_kwl_fresh_air_boost() -> None:
+    """Verify lights-on CO2 depletion (< 400 ppm) & high CO2 (> 1200 ppm) KWL boost."""
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # day 24-25 °C, RH 45-55
     cfg = ControllerConfig(min_room_ventilation_pct=15.0, max_room_ventilation_pct=75.0)

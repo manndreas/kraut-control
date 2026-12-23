@@ -1,4 +1,4 @@
-"""Tests for climate time series in grow reports (#31): engine, export, CSV, ZIP, service."""
+"""Tests for climate time series in grow reports: engine, export, CSV, ZIP, service."""
 
 from __future__ import annotations
 

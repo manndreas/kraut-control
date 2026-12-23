@@ -361,11 +361,11 @@ async def test_climate_targets_ws_and_dark_intervals(hass: HomeAssistant) -> Non
     assert unavail_res["live"]["temp_c"] is None
 
 
-async def test_r10_switched_dimmer_uis_widgets_light_cycle_and_numeric_guards(
+async def test_switched_dimmer_uis_widgets_light_cycle_and_numeric_guards(
     hass: HomeAssistant,
     freezer: Any,
 ) -> None:
-    """R10-03/R10-05/R10-07: SwitchedDimmer+UIS in light_cycle/actuators/nav & finite guards."""
+    """SwitchedDimmer+UIS in light_cycle/actuators/nav & finite numeric guards."""
     from dataclasses import replace
 
     from homeassistant.components.fan import FanEntityFeature
@@ -442,7 +442,7 @@ async def test_r10_switched_dimmer_uis_widgets_light_cycle_and_numeric_guards(
     coord = entry.runtime_data.coordinator
     light_adapter = next(a for a in coord.adapters.values() if a.role is ActuatorRole.GROW_LIGHT)
 
-    # R10-05 (XB-03): mode_conflict and UIS step formatting on SwitchedDimmerAdapter
+    # mode_conflict and UIS step formatting on SwitchedDimmerAdapter
     ov = build_actuator_overview_response(hass, growbox="Switched UIS Tent", language="en")
     light_row = next(d for d in ov["devices"] if d["actuator_id"] == light_adapter.actuator_id)
     assert light_row["control_state"] == "mode_conflict"
@@ -454,7 +454,7 @@ async def test_r10_switched_dimmer_uis_widgets_light_cycle_and_numeric_guards(
     assert num_reg.entity_id in nav["actuator_entity_ids"]
     assert mode_reg.entity_id in nav["actuator_entity_ids"]
 
-    # R10-03: light_cycle suppresses inspection_light_active during guarded dark period
+    # light_cycle suppresses inspection_light_active during guarded dark period
     # and honors thermal_shutoff_latched.
     coord.stored_state.inspection_light_until = dt_util.utcnow() + timedelta(minutes=10)
     coord.stored_state.counters = replace(
@@ -476,7 +476,7 @@ async def test_r10_switched_dimmer_uis_widgets_light_cycle_and_numeric_guards(
     assert lc["inspection_light_active"] is False
     assert lc["thermal_shutoff_active"] is True
 
-    # R10-03: switch.* primary key backed by SwitchedDimmerAdapter still reports dimmable.
+    # switch.* primary key backed by SwitchedDimmerAdapter still reports dimmable.
     orig_data = dict(entry.data)
     hass.config_entries.async_update_entry(
         entry,
@@ -506,7 +506,7 @@ async def test_r10_switched_dimmer_uis_widgets_light_cycle_and_numeric_guards(
     assert jr["found"] is True
     assert jr["runs"][0]["total_energy_kwh"] >= 0.0
 
-    # R10-07: actuators numeric/finite guards
+    # actuators numeric/finite guards
     hass.states.async_set("fan.bool_feat", "on", {"supported_features": True})
     assert variable_if_feature(hass, "fan.bool_feat", FanEntityFeature.SET_SPEED) == "binary"
 
@@ -531,10 +531,10 @@ async def test_r10_switched_dimmer_uis_widgets_light_cycle_and_numeric_guards(
     assert lbl == "Step 4 (40%)"
 
 
-async def test_r10_shared_lung_room_operating_mode_truthfulness(
+async def test_shared_lung_room_operating_mode_truthfulness(
     hass: HomeAssistant,
 ) -> None:
-    """R10-06: Shared Lung Room stays 'active' in actuators & anchors on autopilot member."""
+    """Shared Lung Room stays 'active' in actuators & anchors on autopilot member."""
     from custom_components.kraut_control.frontend import build_dashboard_config
 
     tent_standby = await _setup_widget_tent(

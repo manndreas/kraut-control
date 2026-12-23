@@ -1,4 +1,4 @@
-"""Single typed source for derived run-summary numbers (TD-07).
+"""Single typed source for derived run-summary numbers.
 
 Pure helper shared by the archive (``runs/lifecycle``), the export (``runs/export``) and the
 journal widget. Rounding is fixed here: energy 4 decimals, stability 2 decimals;
@@ -65,7 +65,7 @@ def resolve_run_display_name(
     run_id: str | None = None,
     lang: str = "en",
 ) -> str:
-    """Resolve a human-friendly run display name with a single canonical precedence (UX-07).
+    """Resolve a human-friendly run display name with a single canonical precedence.
 
     Precedence:
     1. Explicit ``run_name``

@@ -1,4 +1,4 @@
-"""Tests for phase-aware electricity forecasting (#34) and gain-aware Lung-Room pre-cooling (#39 S2)."""
+"""Tests for phase-aware electricity forecasting and gain-aware Lung-Room pre-cooling."""
 
 from __future__ import annotations
 
@@ -94,7 +94,7 @@ def _simulate_true_run_kwh_per_day(
 
 
 def test_multiphase_forecast_beats_flat_average_at_day_3_30_and_70() -> None:
-    """Phase-aware forecast (#34) strictly beats flat run-average at days 3, 30, 70 and stays monotonic."""
+    """Phase-aware forecast strictly beats flat run-average at days 3, 30, 70 and stays monotonic."""
     daily_kwh_by_phase = {p: _simulate_true_run_kwh_per_day(p) for p in PLAN_PHASES}
     true_total_kwh = sum(
         daily_kwh_by_phase[p] * DEFAULT_PHOTOPERIOD_PHASE_DAYS[p] for p in PLAN_PHASES
@@ -562,7 +562,7 @@ def test_store_energy_and_gain_roundtrip_and_lifecycle_preservation(hass: HomeAs
 
 
 def test_gain_aware_lung_room_precooling_capacity_freeze_and_floors() -> None:
-    """Verify #39 Stage 2 gain learning, at_capacity freeze, poor-coupling taper, and hard floors."""
+    """Verify gain-aware pre-cooling learning, at_capacity freeze, poor-coupling taper, and hard floors."""
     t0 = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
     targets = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # day 24-25 -> base cool 22.5 °C
     exh = (ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, level_pct=100.0),)
@@ -618,7 +618,7 @@ def test_gain_aware_lung_room_precooling_capacity_freeze_and_floors() -> None:
     assert res_no_benefit.counters.climate_loop.room_to_tent_gain < 0.75
     assert res_no_benefit.counters.climate_loop.lung_cool_setpoint_offset_c == pytest.approx(1.0)
 
-    # 3) Room cooler at_capacity (#28): offset freezes at prev_offset instead of pushing deeper
+    # 3) Room cooler at_capacity: offset freezes at prev_offset instead of pushing deeper
     c_at_cap = PersistentCounters(
         last_tick_utc=t0,
         climate_loop=ClimateLoopState(
@@ -704,7 +704,7 @@ def test_gain_aware_lung_room_precooling_capacity_freeze_and_floors() -> None:
 async def test_sensor_widget_and_export_surface_forecast_roles_and_precool_detail(
     hass: HomeAssistant,
 ) -> None:
-    """Verify HA sensors, Run widget, and export payload expose #34 + #39 S2 end-to-end."""
+    """Verify HA sensors, Run widget, and export payload expose forecast and pre-cooling end-to-end."""
     hass.states.async_set("sensor.tent_temp", "28.0")
     hass.states.async_set("sensor.tent_rh", "50.0")
     hass.states.async_set("sensor.room_temp", "21.0")
@@ -772,7 +772,7 @@ async def test_sensor_widget_and_export_surface_forecast_roles_and_precool_detai
     await coord.async_refresh()
     await hass.async_block_till_done()
 
-    # 1) Projected cost sensor attributes (#34)
+    # 1) Projected cost sensor attributes
     proj_state = hass.states.get("sensor.energy_tent_projected_run_electricity_cost")
     assert proj_state is not None
     assert proj_state.attributes["warmup_complete"] is True
@@ -786,7 +786,7 @@ async def test_sensor_widget_and_export_surface_forecast_roles_and_precool_detai
     assert proj_state.attributes["role_energy_kwh"]["other"] >= 0.5
     assert len(proj_state.attributes["phase_breakdown"]) >= 2
 
-    # 2) Lung-Room status sensor exposes pre-cooling detail in EN and DE (#39 S2)
+    # 2) Lung-Room status sensor exposes pre-cooling detail in EN and DE
     lung_state = hass.states.get("sensor.basement_room_room_status")
     assert lung_state is not None
     assert lung_state.attributes["pre_cooling_active"] is True

@@ -863,10 +863,10 @@ async def test_repairs_cross_domain_rebind_optional_unbind_errors_and_localizati
     assert _localize_lockout_reason("en", "unknown_reason") == "unknown_reason"
 
 
-async def test_r7_repairs_diagnostics_health_and_drying_condition(
+async def test_repairs_diagnostics_health_and_drying_condition(
     hass: HomeAssistant,
 ) -> None:
-    """Verify R7 fixes: repairs, UIS switched dimmer, diagnostics, health, and conditions."""
+    """Verify repairs, UIS switched dimmer, diagnostics redaction, health, and conditions."""
     from homeassistant.data_entry_flow import FlowResultType
     from homeassistant.helpers.condition import async_from_config as async_cond_from_config
 
@@ -896,7 +896,7 @@ async def test_r7_repairs_diagnostics_health_and_drying_condition(
         sync_coordinator_repairs,
     )
 
-    # 1) R7-05: _resolve_allowed_domains ignores unknown keys without KeyError
+    # 1) _resolve_allowed_domains ignores unknown keys without KeyError
     unknown_key_entry = make_growbox_entry(
         name="Unknown Key Tent",
         temp_sensors=("sensor.shared_x",),
@@ -979,7 +979,7 @@ async def test_r7_repairs_diagnostics_health_and_drying_condition(
     assert ok_rebind.get("type") is FlowResultType.CREATE_ENTRY
     assert issue_reg.async_get_issue(DOMAIN, sib_issue_id) is None
 
-    # 2) R7-04: AcInfinityConflictRepairFlow handles missing entity/service & TimeoutError
+    # 2) AcInfinityConflictRepairFlow handles missing entity/service & TimeoutError
     f_no_mode = AcInfinityConflictRepairFlow({"entry_id": unknown_key_entry.entry_id})
     f_no_mode.hass = hass
     res_no_mode = await f_no_mode.async_step_init({})
@@ -1000,7 +1000,7 @@ async def test_r7_repairs_diagnostics_health_and_drying_condition(
     res_timeout = await f_no_srv.async_step_init({})
     assert res_timeout.get("errors") == {"base": "mode_switch_failed"}
 
-    # 3) R7-01: Unloaded IrrigationLockoutRepairFlow blocks active hazards & resets daily cap
+    # 3) Unloaded IrrigationLockoutRepairFlow blocks active hazards & resets daily cap
     u_store = KrautControlStore(hass, unknown_key_entry.entry_id)
     u_state = await u_store.async_load()
     u_state.irrigation_zones["sub_irr_u"] = IrrigationZonePersistentState(
@@ -1040,7 +1040,7 @@ async def test_r7_repairs_diagnostics_health_and_drying_condition(
     assert reloaded_u.irrigation_zones["sub_irr_u"].locked_status is None
     assert reloaded_u.irrigation_zones["sub_irr_u"].daily_runtime_seconds == 0.0
 
-    # 4) Loaded tent setup for R7-01, R7-03, R7-06, and R7-09
+    # 4) Loaded tent setup for lockout repairs, diagnostics redaction, and health reporting
     hass.states.async_set("binary_sensor.leak", "off")
     hass.states.async_set("valve.r7_z1", "closed", {"supported_features": 0})
     hass.states.async_set("sensor.r7_vwc", "45.0")
@@ -1094,7 +1094,7 @@ async def test_r7_repairs_diagnostics_health_and_drying_condition(
     uis_dim_issue = f"{ISSUE_UIS_CONFLICT_PREFIX}{tent.entry_id}_number.r7_led_uis"
     assert issue_reg.async_get_issue(DOMAIN, uis_dim_issue) is not None
 
-    # R7-01 loaded path + R7-09 system_health P0 lockout reporting
+    # Loaded lockout repair path + system_health P0 lockout reporting
     hass.states.async_set("binary_sensor.leak", "on")
     await coord.async_refresh()
     irr_sub = coord.irrigation_zone_subentries[0]
@@ -1109,7 +1109,7 @@ async def test_r7_repairs_diagnostics_health_and_drying_condition(
     health = await system_health_info(hass)
     assert "R7 Tent (emergency_leak_lockout)" in health["active_safety_lockouts"]
 
-    # R7-06: diagnostics redacts export_path, notes, and journal text inside runtime
+    # diagnostics redacts export_path, notes, and journal text inside runtime
     now_utc = datetime.now(tz=UTC)
     coord.stored_state.current_run_journal.append(
         RunJournalEntry(
@@ -1142,7 +1142,7 @@ async def test_r7_repairs_diagnostics_health_and_drying_condition(
         "nan": None,
     }
 
-    # R7-09: DryingEquilibriumCondition live evaluation via async_cond_from_config
+    # DryingEquilibriumCondition live evaluation via async_cond_from_config
     dev_reg = dr.async_get(hass)
     tent_dev = dev_reg.async_get_device_by_identifier((DOMAIN, tent.entry_id), tent.entry_id)
     assert tent_dev is not None

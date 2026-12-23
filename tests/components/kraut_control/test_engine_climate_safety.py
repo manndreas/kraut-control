@@ -446,7 +446,7 @@ def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety()
     assert adv_dehum_off.counters.drying_equilibrium_hours == pytest.approx(10.1)
 
     # Brief active moisture intervention (< 15 min) soft-pauses equilibrium accrual instead of
-    # zeroing immediately (CG-24); sustained intervention (>= 15 min) resets to 0.0 h.
+    # zeroing immediately; sustained intervention (>= 15 min) resets to 0.0 h.
     adv_dehum_on = evaluate_tick(
         TickSnapshot(
             now_utc=now,
@@ -762,8 +762,8 @@ def test_actuator_power_loss_watchdogs() -> None:
     ]
 
 
-def test_r1_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion() -> None:
-    """Regression tests for R1-02, R1-03, R1-04, R1-07, R1-09, R1-10, and R1-11."""
+def test_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion() -> None:
+    """Regression tests for safety hierarchy, status honesty, no-exhaust PI, and mutual exclusion."""
     import math
 
     now = datetime(2026, 6, 15, 2, 0, tzinfo=UTC)
@@ -772,7 +772,7 @@ def test_r1_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion()
     drying = resolve_effective_targets(GrowthPhase.DRYING)
     veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
 
-    # R1-02: Nighttime overheating (38 °C < 43 °C P0) must override P4 quiet hours & cycle guards!
+    # Nighttime overheating (38 °C < 43 °C P0) must override P4 quiet hours & cycle guards!
     night_hot = evaluate_tick(
         TickSnapshot(
             now_utc=now,
@@ -807,7 +807,7 @@ def test_r1_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion()
     assert nh_cmds[ActuatorRole.COOLER].turn_on is True
     assert nh_cmds[ActuatorRole.COOLER].priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
 
-    # R1-03a: P1 mold_risk outranks P2 manual_hold on an unrelated actuator
+    # P1 mold_risk outranks P2 manual_hold on an unrelated actuator
     mold_vs_hold = evaluate_tick(
         TickSnapshot(
             now_utc=now,
@@ -830,7 +830,7 @@ def test_r1_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion()
     assert mold_vs_hold.active_priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
     assert mold_vs_hold.status is ControllerStatus.DEHUMIDIFYING
 
-    # R1-03b: mold_risk with saturated lung room and no dehumidifier must report OUT_OF_RANGE (P1)
+    # mold_risk with saturated lung room and no dehumidifier must report OUT_OF_RANGE (P1)
     mold_no_hw = evaluate_tick(
         TickSnapshot(
             now_utc=now,
@@ -846,7 +846,7 @@ def test_r1_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion()
     assert mold_no_hw.reason_key == "out_of_range_too_humid"
     assert mold_no_hw.active_priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
 
-    # R1-03c: Total sensor outage must never report OPTIMAL
+    # Total sensor outage must never report OPTIMAL
     no_sensors = evaluate_tick(
         TickSnapshot(
             now_utc=now,
@@ -860,7 +860,7 @@ def test_r1_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion()
     assert no_sensors.status is ControllerStatus.OUT_OF_RANGE
     assert no_sensors.reason_key == "sensor_degraded"
 
-    # R1-03d: Cold+humid tent holding exhaust to retain heat (cooler lung room + room heater
+    # Cold+humid tent holding exhaust to retain heat (cooler lung room + room heater
     # configured, no tent heater/dehum) must not falsely report passive DEHUMIDIFYING.
     cold_humid_retaining = evaluate_tick(
         TickSnapshot(
@@ -876,7 +876,7 @@ def test_r1_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion()
     )
     assert cold_humid_retaining.status is ControllerStatus.OUT_OF_RANGE
 
-    # R1-04: Missing or excluded exhaust engages dehumidifier and cooler immediately
+    # Missing or excluded exhaust engages dehumidifier and cooler immediately
     no_exh_dehum = evaluate_tick(
         TickSnapshot(
             now_utc=now,
@@ -906,7 +906,7 @@ def test_r1_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion()
     )
     assert next(c for c in excl_exh_cool.commands if c.role is ActuatorRole.COOLER).turn_on
 
-    # R1-07: Exhaust PI integrates rh_excess in DRYING even when VPD is in band, and scales with dt
+    # Exhaust PI integrates rh_excess in DRYING even when VPD is in band, and scales with dt
     dry_rh_pi = evaluate_tick(
         TickSnapshot(
             now_utc=now,
@@ -944,7 +944,7 @@ def test_r1_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion()
         < dry_rh_pi.counters.climate_loop.pi_integral_error
     )
 
-    # R1-09: DRYING mold_risk circulation floor uses P1; P3 cooler yields to manually held ON heater
+    # DRYING mold_risk circulation floor uses P1; P3 cooler yields to manually held ON heater
     dry_mold_p1 = evaluate_tick(
         TickSnapshot(
             now_utc=now,
@@ -990,7 +990,7 @@ def test_r1_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion()
     assert cooler_vs_held.turn_on is False
     assert cooler_vs_held.reason_key == "mutual_exclusion_guard"
 
-    # R1-10: Active tent dehumidifier/cooler prevents unmet_dehumidify/unmet_cooling accrual,
+    # Active tent dehumidifier/cooler prevents unmet_dehumidify/unmet_cooling accrual,
     # and STANDBY suppresses empty-tank wattage false alarms.
     active_hw_unmet = evaluate_tick(
         TickSnapshot(
@@ -1031,7 +1031,7 @@ def test_r1_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion()
     )
     assert not any(ev.code.endswith("_tank_empty_or_idle") for ev in stby_tank.safety_events)
 
-    # R1-11: Non-finite power_w must not poison energy counters; clock jump backwards must not
+    # Non-finite power_w must not poison energy counters; clock jump backwards must not
     # stick auto-tending; pre_dark_purge stays capped by quiet_max_fan_pct.
     inf_power = evaluate_tick(
         TickSnapshot(
@@ -1089,7 +1089,7 @@ def test_r1_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion()
     assert exh_purge.level_pct == pytest.approx(40.0)
 
 
-def test_cg10_canopy_temp_loss_failsafe_during_lights_on() -> None:
+def test_canopy_temp_loss_failsafe_during_lights_on() -> None:
     """Losing canopy temperature during lights-on derates dimmable light & holds exhaust floor."""
     now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
     flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)

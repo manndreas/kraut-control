@@ -272,7 +272,7 @@ describe("journal/formatters", () => {
     expect(formatRangeStat(58.4, 58.2, 58.1, 0, "%")).toBe("58%");
   });
 
-  it("parses optional trichome drafts for empty, valid, and invalid percentages (#29)", () => {
+  it("parses optional trichome drafts for empty, valid, and invalid percentages", () => {
     expect(parseOptionalTrichomeDraft("", "  ", "")).toEqual({
       provided: false,
       valid: true,
@@ -1330,7 +1330,7 @@ describe("journal/media_loader", () => {
   });
 });
 
-describe("R13 input validation & timeline edge cases", () => {
+describe("journal input validation & timeline edge cases", () => {
   it("clamps non-finite, decimal-comma, and out-of-range run metadata values", async () => {
     const callWS = vi.fn(async () => ({}));
     const hass: HomeAssistant = { callWS: callWS as unknown as HomeAssistant["callWS"] };
@@ -1465,7 +1465,7 @@ describe("R13 input validation & timeline edge cases", () => {
     expect(ongoing.segments[0].durationDays).toBe(35);
   });
 
-  it("forwards trichome percentages on add/update and harvest fields on run metadata (#29)", async () => {
+  it("forwards trichome percentages on add/update and harvest fields on run metadata", async () => {
     const callWS = vi.fn(async () => ({}));
     const hass: HomeAssistant = { callWS: callWS as unknown as HomeAssistant["callWS"] };
 

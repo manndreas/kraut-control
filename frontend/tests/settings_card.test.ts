@@ -646,7 +646,7 @@ test("kraut-control-settings-card supports tier tabs, synonym search, filter chi
   }
 });
 
-test("settings stage 2 & 3 helpers cover confirmation rules, display formatting, filenames, and JSON parsing", () => {
+test("settings export/import helpers cover confirmation rules, display formatting, filenames, and JSON parsing", () => {
   assert.equal(buildExportFilename("Flower Tent #1!"), "kraut-control-settings-flower-tent-1.json");
   assert.equal(buildExportFilename("!!!"), "kraut-control-settings-growbox.json");
 
@@ -778,7 +778,7 @@ test("kraut-control-settings-card handles inline option edits, mid-run/reload co
     growboxes: [
       {
         entry_id: "entry_stage2",
-        name: "Stage 2 Tent",
+        name: "Edit Flow Tent",
         phase: "early_flower",
         phase_label: "Early / Mid Flower",
         operating_mode: "autopilot",
@@ -983,7 +983,7 @@ test("kraut-control-settings-card handles inline option edits, mid-run/reload co
   const exportResp: SettingsExportPayload = {
     schema_version: 1,
     exported_at_utc: "2026-06-15T12:00:00+00:00",
-    growbox: "Stage 2 Tent",
+    growbox: "Edit Flow Tent",
     entry_id: "entry_stage2",
     diff_count: 2,
     diff: { fusion_strategy: "worst_case", quiet_hours_start: "21:30" },

@@ -1042,8 +1042,8 @@ async def test_device_fault_branches_and_dark_period_light_leak_alert(
         "sensor_unavailable",
     }
 
-    # C2) CG-13: staleness timeout (> 60 min without update) isolates tent & lung-room probes
-    # and triggers the CG-10 canopy temp-loss fail-safe during lights-on.
+    # C2) Staleness timeout (> 60 min without update) isolates tent & lung-room probes
+    # and triggers the canopy temp-loss fail-safe during lights-on.
     hass.states.async_set("sensor.bp_t", "24.0")
     hass.states.async_set("sensor.bp_h", "55.0")
     hass.states.async_set("sensor.bp_rt", "21.0")
@@ -1065,7 +1065,7 @@ async def test_device_fault_branches_and_dark_period_light_leak_alert(
     assert coord.data.snapshot.growbox.temperature_c is None
     assert any(ev.code == "canopy_temp_sensor_missing" for ev in coord.data.result.safety_events)
 
-    # C3) CG-13: 2-probe spread (> 4 C / > 12 % RH) flags sensor_degraded + sensor_probe_spread
+    # C3) 2-probe spread (> 4 C / > 12 % RH) flags sensor_degraded + sensor_probe_spread
     from custom_components.kraut_control.coordinator.faults import collect_device_faults
     from custom_components.kraut_control.engine import FusedChannelResult
 
@@ -1392,12 +1392,12 @@ async def test_ai_grow_check_blueprint_schema_validation(
     }
 
 
-async def test_r7_ai_blueprint_execution_and_service_validation_hardening(
+async def test_ai_blueprint_execution_and_service_validation_hardening(
     hass: HomeAssistant,
     tmp_path: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify R7-02 ai_grow_check blueprint null-input execution & R7-07 service validation."""
+    """Verify ai_grow_check blueprint null-input execution & service validation."""
     import probatio as vol
     from homeassistant.setup import async_setup_component
 
@@ -1480,7 +1480,7 @@ async def test_r7_ai_blueprint_execution_and_service_validation_hardening(
     assert len(persistent_calls) == 1
     assert persistent_calls[0]["message"] == "Canopy looks healthy."
 
-    # R7-07 (a): bool rejected for integer/float service fields
+    # bool rejected for integer/float service fields
     with pytest.raises(vol.Invalid):
         await hass.services.async_call(
             DOMAIN,
@@ -1507,7 +1507,7 @@ async def test_r7_ai_blueprint_execution_and_service_validation_hardening(
             blocking=True,
         )
 
-    # R7-07 (b): non-ai_task entity rejected both at schema level and from options
+    # non-ai_task entity rejected both at schema level and from options
     with pytest.raises(vol.Invalid):
         await hass.services.async_call(
             DOMAIN,
@@ -1534,7 +1534,7 @@ async def test_r7_ai_blueprint_execution_and_service_validation_hardening(
         )
     assert bad_ai_err.value.translation_key == "invalid_ai_task_entity"
 
-    # R7-07 (c): media-source://camera/ in non-flowering dark uses non-flowering error key
+    # media-source://camera/ in non-flowering dark uses non-flowering error key
     hass.config_entries.async_update_entry(
         tent,
         options={**tent.options, CONF_AI_TASK_ENTITY: "ai_task.grow_ollama"},
@@ -1561,11 +1561,11 @@ async def test_r7_ai_blueprint_execution_and_service_validation_hardening(
     assert dark_err.value.translation_key == "dark_period_snapshot_blocked"
 
 
-async def test_r8_post_harvest_merge_yield_efficiency_and_export_hardening(
+async def test_post_harvest_merge_yield_efficiency_and_export_hardening(
     hass: HomeAssistant,
     tmp_path: Path,
 ) -> None:
-    """Verify R8-06, R8-09, and R8-10 post-harvest merging, g/kWh, and export hardening."""
+    """Verify post-harvest merging, g/kWh yield efficiency, and export hardening."""
     from dataclasses import replace as dc_replace
     from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -1635,12 +1635,12 @@ async def test_r8_post_harvest_merge_yield_efficiency_and_export_hardening(
     await hass.async_block_till_done()
     coord = entry.runtime_data.coordinator
 
-    # R8-09: clean_optional_positive_int/float safely reject NaN, Inf, and bool
+    # clean_optional_positive_int/float safely reject NaN, Inf, and bool
     for bad_num in (float("nan"), float("inf"), float("-inf"), True, False, 0, -5):
         assert clean_optional_positive_int(bad_num) is None
         assert clean_optional_positive_float(bad_num) is None
 
-    # R8-06: Finish run -> DRYING with 200 kWh archived, then update dry_yield_grams during DRYING
+    # Finish run -> DRYING with 200 kWh archived, then update dry_yield_grams during DRYING
     now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
     coord.stored_state.counters = dc_replace(
         coord.stored_state.counters,
@@ -1687,7 +1687,7 @@ async def test_r8_post_harvest_merge_yield_efficiency_and_export_hardening(
     coord.stored_state.current_run_snapshots = [dry_snap]
     coord.stored_state.current_run_journal = [late_j, early_j]
 
-    # R8-09: export(all) during DRYING deduplicates run-001 and folds post-harvest media
+    # export(all) during DRYING deduplicates run-001 and folds post-harvest media
     all_payload = await async_build_growbox_export(
         hass,
         entry,
@@ -1742,7 +1742,7 @@ async def test_r8_post_harvest_merge_yield_efficiency_and_export_hardening(
         await coord.async_start_new_run(initial_phase=GrowthPhase.SEEDLING)
     assert len(coord.stored_state.last_run_summary.snapshots) == 3
 
-    # R8-09: Timelapse failure during export_run_data is logged and non-fatal
+    # Timelapse failure during export_run_data is logged and non-fatal
     with patch(
         "custom_components.kraut_control.runs.export.builder.async_generate_run_timelapse",
         new=AsyncMock(side_effect=RuntimeError("pil boom")),
@@ -1758,7 +1758,7 @@ async def test_r8_post_harvest_merge_yield_efficiency_and_export_hardening(
     assert "timelapse_path" not in tl_payload["runs"][0]
     assert tl_payload["runs"][0].get("timelapse_paths") is None
 
-    # R8-09: Reject path traversal on export write and NaN/Inf/bool in Recorder stats
+    # Reject path traversal on export write and NaN/Inf/bool in Recorder stats
     with pytest.raises(ValueError, match="outside export directory"):
         _write_unique_text_file(tmp_path / "exports", "../escape", "json", "{}")
 
@@ -1782,7 +1782,7 @@ async def test_r8_post_harvest_merge_yield_efficiency_and_export_hardening(
     assert stats["canopy_temperature"]["samples"] == 1
     assert stats["canopy_temperature"]["mean"] == 23.0
 
-    # R8-10: Duplicate irrigation zone names are disambiguated & Markdown cells/headings escaped
+    # Duplicate irrigation zone names are disambiguated & Markdown cells/headings escaped
     discovered = _discover_metric_entities(hass, entry)
     soil_keys = [k for k in discovered if k.startswith("soil_moisture_zone_1")]
     assert len(soil_keys) == 2
@@ -1825,10 +1825,10 @@ async def test_r8_post_harvest_merge_yield_efficiency_and_export_hardening(
     assert "| **Heating \\| A** | `full` | Pipe \\| and newline |" in md
 
 
-async def test_ux07_run_display_name_precedence_and_consumers(
+async def test_run_display_name_precedence_and_consumers(
     hass: HomeAssistant,
 ) -> None:
-    """UX-07: Single run_display_name resolver powers Run card, Journal, and Markdown exports."""
+    """Single run_display_name resolver powers Run card, Journal, and Markdown exports."""
     from dataclasses import replace
 
     from custom_components.kraut_control.frontend.widgets import (

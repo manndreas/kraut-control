@@ -809,10 +809,10 @@ async def test_uis_german_suffixes_port_matching_and_exponential_backoff(
     assert (await sw_custom.async_apply(cmd_p3_on, now_utc=now)).reason == "dispatch_backoff"
 
 
-async def test_r3_uis_cutoff_resilience_backoff_overflow_rate_limit_and_factory(
+async def test_uis_cutoff_resilience_backoff_overflow_rate_limit_and_factory(
     hass: HomeAssistant,
 ) -> None:
-    """Verify R3-01/02/06/09: UIS cutoff, backoff overflow, effective OFF, and factory."""
+    """Verify UIS cutoff resilience, backoff overflow, effective OFF, and factory wiring."""
     from homeassistant.exceptions import HomeAssistantError
     from homeassistant.helpers import device_registry as dr
     from homeassistant.helpers import entity_registry as er
@@ -827,7 +827,7 @@ async def test_r3_uis_cutoff_resilience_backoff_overflow_rate_limit_and_factory(
     now = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
     no_guard = WriteGuardConfig(min_command_interval_s=0.0)
 
-    # R3-01a: UIS P0 cutoff still zeros number.set_value even if select.select_option fails
+    # UIS P0 cutoff still zeros number.set_value even if select.select_option fails
     number_calls: list[ServiceCall] = []
 
     async def _fail_select(_call: ServiceCall) -> None:
@@ -885,7 +885,7 @@ async def test_r3_uis_cutoff_resilience_backoff_overflow_rate_limit_and_factory(
     assert res_both_fail.failed is True
     assert res_both_fail.reason == "service_call_failed"
 
-    # R3-01b: UIS _read_hardware_state respects non-zero min_level
+    # UIS _read_hardware_state respects non-zero min_level
     hass.states.async_set("number.uis_min1", "1", {"min": 1, "max": 10})
     uis_min1 = AcInfinityUisAdapter(
         hass,
@@ -898,7 +898,7 @@ async def test_r3_uis_cutoff_resilience_backoff_overflow_rate_limit_and_factory(
     assert snap_min1.is_on is False
     assert snap_min1.level_pct == 0.0
 
-    # R3-02: Backoff exponent never overflows even after >1024 consecutive failures
+    # Backoff exponent never overflows even after >1024 consecutive failures
     clock = [100.0]
     hass.states.async_set("switch.long_outage", "off")
     sw_outage = SwitchActuatorAdapter(
@@ -917,7 +917,7 @@ async def test_r3_uis_cutoff_resilience_backoff_overflow_rate_limit_and_factory(
     assert res_overflow.reason == "dispatch_backoff"
     assert res_overflow.failed is True
 
-    # R3-06a: (True, 50%) -> (True, 0%) effective-OFF bypasses rate-limit and backoff
+    # (True, 50%) -> (True, 0%) effective-OFF bypasses rate-limit and backoff
     num_calls: list[ServiceCall] = []
     fail_num = {"flag": False}
 
@@ -968,7 +968,7 @@ async def test_r3_uis_cutoff_resilience_backoff_overflow_rate_limit_and_factory(
     assert r_bypass.dispatched is True
     assert num_calls[-1].data["value"] == 0.0
 
-    # R3-06b: _new_context reuses the same Context within one dispatch even without before_dispatch
+    # _new_context reuses the same Context within one dispatch even without before_dispatch
     hass.states.async_set("number.ec_rate", "0", {"min": 0, "max": 100, "step": 1})
     recorded_ctxs: list[str] = []
 
@@ -993,7 +993,7 @@ async def test_r3_uis_cutoff_resilience_backoff_overflow_rate_limit_and_factory(
     assert len(recorded_ctxs) == 2
     assert recorded_ctxs[0] == recorded_ctxs[1]
 
-    # R3-09b: UIS grow light behind power switch wraps AcInfinityUisAdapter & respects mode conflict
+    # UIS grow light behind power switch wraps AcInfinityUisAdapter & respects mode conflict
     sw_calls = register_recording_services(
         hass,
         {
@@ -1068,7 +1068,7 @@ async def test_r3_uis_cutoff_resilience_backoff_overflow_rate_limit_and_factory(
     assert res_conflict.dispatched is False
     assert sw_calls == []
 
-    # R3-09c: duplicate circ_ids deduplicated & exhaust_id NOT overwritten by circ fan collision
+    # duplicate circ_ids deduplicated & exhaust_id NOT overwritten by circ fan collision
     assert built_sw["fan.shared_exh"].role is ActuatorRole.EXHAUST_FAN
     assert "circulation_fan:fan.shared_exh" in built_sw
     assert built_sw["circulation_fan:fan.shared_exh"].role is ActuatorRole.CIRCULATION_FAN

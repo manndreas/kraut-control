@@ -68,7 +68,7 @@ ignore_missing_imports = true
 [[tool.mypy.overrides]]
 module = [
     "tests.components.kraut_control.test_ai_analyze",
-    "tests.components.kraut_control.test_kwl_ventilation_physics",
+    "tests.components.kraut_control.test_room_ventilation_physics",
     "tests.components.kraut_control.test_widgets_irrigation_and_curing",
     "tests.components.kraut_control.test_widgets_overview_and_run",
 ]

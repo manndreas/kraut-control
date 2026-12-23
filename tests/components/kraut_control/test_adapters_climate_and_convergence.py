@@ -1277,10 +1277,10 @@ async def test_climate_cold_boot_typing_dual_mode_and_safe_setback(
     await arbiter.async_unregister_growbox("entry_b01", room_key, now_utc=now)
 
 
-async def test_r3_number_step_floor_climate_step_deadband_nan_and_select_case(
+async def test_number_step_floor_climate_step_deadband_nan_and_select_case(
     hass: HomeAssistant,
 ) -> None:
-    """Verify R3-03/04/09a: step floor, climate step deadband, NaN safety, and select case."""
+    """Verify step floor, climate step deadband, NaN safety, and case-insensitive select presets."""
     from homeassistant.components.climate import ClimateEntityFeature
     from homeassistant.components.cover import CoverEntityFeature
     from homeassistant.components.humidifier import HumidifierEntityFeature
@@ -1310,7 +1310,7 @@ async def test_r3_number_step_floor_climate_step_deadband_nan_and_select_case(
     now = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
     no_guard = WriteGuardConfig(min_command_interval_s=0.0)
 
-    # R3-03a: NumberActuatorAdapter never quantizes positive turn_on=True to min_v (OFF)
+    # NumberActuatorAdapter never quantizes positive turn_on=True to min_v (OFF)
     hass.states.async_set("number.ec_ten_step", "0", {"min": 0, "max": 10, "step": 1})
     num_ec = NumberActuatorAdapter(
         hass,
@@ -1326,7 +1326,7 @@ async def test_r3_number_step_floor_climate_step_deadband_nan_and_select_case(
     assert res_ec.dispatched is True
     assert calls[-1].data["value"] == 1.0
 
-    # R3-03b: RoomVentilationAdapter number.* (0..4, step=1) at 10% sets Stufe 1 (not 0=OFF)
+    # RoomVentilationAdapter number.* (0..4, step=1) at 10% sets Stufe 1 (not 0=OFF)
     hass.states.async_set("number.kwl_four_step", "0", {"min": 0, "max": 4, "step": 1})
     rv_num = RoomVentilationAdapter(
         hass,
@@ -1342,7 +1342,7 @@ async def test_r3_number_step_floor_climate_step_deadband_nan_and_select_case(
     assert res_kwl.dispatched is True
     assert calls[-1].data["value"] == 1.0
 
-    # R3-04a: ClimateActuatorAdapter respects target_temp_step=1.0 for convergence & idle setback
+    # ClimateActuatorAdapter respects target_temp_step=1.0 for convergence & idle setback
     hass.states.async_set(
         "climate.trv_1c",
         HVACMode.HEAT,
@@ -1390,7 +1390,7 @@ async def test_r3_number_step_floor_climate_step_deadband_nan_and_select_case(
     )
     assert res_trv_off.coalesced is True
 
-    # R3-04b: Non-finite level_pct (NaN / Inf) never crashes any entity or composite adapter
+    # Non-finite level_pct (NaN / Inf) never crashes any entity or composite adapter
     hass.states.async_set(
         "fan.nan_safe",
         "off",
@@ -1507,7 +1507,7 @@ async def test_r3_number_step_floor_climate_step_deadband_nan_and_select_case(
             )
             assert res.failed is False
 
-    # R3-09a: SelectActuatorAdapter resolves preset_mode case-insensitively against options
+    # SelectActuatorAdapter resolves preset_mode case-insensitively against options
     hass.states.async_set("select.cased_fan", "Off", {"options": ["Off", "Low", "High"]})
     sel_cased = SelectActuatorAdapter(
         hass,

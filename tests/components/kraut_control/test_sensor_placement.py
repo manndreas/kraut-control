@@ -1,4 +1,4 @@
-"""Comprehensive tests for #23 sensor placement, per-channel safety fusion, and stratification."""
+"""Comprehensive tests for sensor placement, per-channel safety fusion, and stratification."""
 
 from __future__ import annotations
 

@@ -392,7 +392,7 @@ test("chart helpers cover empty inputs, default labels, activeEntries, threshold
   assert.ok(vwcNoActive.includes("Standard Soil"));
 });
 
-test("Handbook SVGs stay in sync with FALLBACK_PHASES/SUBSTRATES and DLI clipPath IDs are unique (R14-05, R14-07)", () => {
+test("Handbook SVGs stay in sync with FALLBACK_PHASES/SUBSTRATES and DLI clipPath IDs are unique", () => {
   const guideDir = path.resolve(import.meta.dirname, "../../docs/images/guide");
   const ch01 = fs.readFileSync(path.join(guideDir, "ch01-lifecycle-photoperiod.svg"), "utf8");
   assert.ok(ch01.includes("RH 60–65%"), "ch01 Early Veg RH must match FALLBACK_PHASES");
@@ -412,7 +412,7 @@ test("Handbook SVGs stay in sync with FALLBACK_PHASES/SUBSTRATES and DLI clipPat
   const ch05 = fs.readFileSync(path.join(guideDir, "ch05-ph-nutrient-availability.svg"), "utf8");
   assert.ok(ch05.includes("Coco / Hydro (5.6–6.2)"), "ch05 Coco pH must match FALLBACK_SUBSTRATES");
 
-  // R14-07: clipPath IDs must be unique across multiple DLI charts in one DOM
+  // clipPath IDs must be unique across multiple DLI charts in one DOM
   const dli1 = renderDliChartSvg({ dli: 30 });
   const dli2 = renderDliChartSvg({ dli: 40 });
   const id1 = dli1.match(/id="(dli-bar-clip-\d+)"/)?.[1];
