@@ -111,6 +111,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   downloads and playable timelapses for active runs, live push updates for the
   Phase Tip card, visual Card Picker configuration forms across all 14 custom
   cards, and inline confirmation bars for destructive Journal and Run actions.
+- **Per-User Sidebar Dashboard Language & Live Entity Sync:** The built-in
+  **KrautControl** sidebar dashboard now adapts tabs, headings, confirmation
+  dialogs, and all 14 custom cards automatically to each logged-in user's Home
+  Assistant profile language, refreshes live when entities are enabled,
+  disabled, or renamed, and supports an optional `language` parameter on
+  `kraut_control.export_dashboard_config`.
 - **Upgraded Blueprints & Harmonized EN/DE Terminology:** Updated the AI Grow
   Check blueprint with selectable `include_sections` and multi-camera
   `camera_scope`, upgraded Critical Safety Alerts to use human-readable fault
@@ -140,295 +146,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   intervals and gradual lights-on shifts, and hardened unavailable-sensor
   handling, daily runtime caps, overnight dry-run (`ΔVWC`) tracking, and
   empty-tank wattage detection.
-- **Regulated Devices Card (`actuators-card`):** Fixed dual-role `role:entity_id`
-  service calls, `more-info` drill-downs, and override counts; hid **Extend
-  pause** on already-indefinite pauses; kept expiring timers from flashing as
-  manual/indefinite and added boundary refreshes; preserved distinct section
-  headings across multiple irrigation zones; surfaced `Advisor` / `Standby` mode
-  and advisory divergence clearly; eliminated desktop column drift and
-  `680–733 px` grid overflow; fixed `no-header` top/bottom padding, sensor row
-  alignment, clickable icons, WCAG AA fault contrast, `prefers-reduced-motion`,
-  fallback power-throttle error loops, `scope` config-form selection, ARIA
-  labels/focus return, and EN/DE unit & plural formatting.
-- **Controller Status Card (`status-card`):** Hydrated alerts, pause/hold
-  timers, and **Resume Autopilot** automatically for standalone Card Picker
-  placements and exposed `growbox`/`name` in the visual editor; tracked
-  `limited_actuators` target/role labels, `climate_conflict` labels/details, and
-  resume-button availability reactively; eliminated overlapping Snooze/Dismiss
-  touch hitboxes and button squish inside Action-Hint chips; fixed misleading
-  alert tooltips, explicit `language` overrides vs. `formatEntityState`,
-  `context_subtitle` preservation, invalid `<div>`-in-`<button>` markup,
-  `aria-describedby` screen-reader context, wrap-safe drill-down icons,
-  WCAG AA icon/link contrast, in-flight `setConfig` guards, dynamic card sizing,
-  and stale i18n keys.
-- **Climate History Card (`climate-chart-card`):** Unclipped the target-summary
-  `<kc-tooltip>` popover (`overflow: visible`); prevented 30-second WS
-  push-refetch loops and skeleton flickering when history is empty, Recorder is
-  absent, or queries fail; fixed **Retry** recovery for post-load metadata
-  errors and disconnect-during-fetch stale locks; fixed inverted Y-axis edge
-  tick classes (`.is-top` / `.is-bottom`), right-edge live-dot clamping, and
-  single-probe legend whitespace on 1-column cards; extended available
-  multi-probe overlay lines to the current timestamp and disambiguated
-  same-placement probes in hover tooltips; upgraded Light/Dark WCAG 1.4.11
-  contrast across icons, needles, and curves; added WAI-ARIA tablist keyboard
-  navigation, `tabpanel` linkage, an external screen-reader live region,
-  `>= 24 px` touch targets, non-AKF mold-ceiling wording, localized config-form
-  options, dynamic card sizing, and display-only `setConfig` guards.
-- **24h Light Cycle Card (`light-cycle-card`):** Exposed and honored
-  `effective_hours_on` so shortened earlier-shift days align the lit bar,
-  sunset ramp, Pre-Dark Purge sub-track, and scrubbing with `lights_off_time`;
-  removed the broken external `grow_light_entity_id` fallback when cancelling
-  lights-on shifts and added dismissible/auto-clearing shift errors; enlarged
-  legend buttons to `>= 24 px` and eliminated `<kc-tooltip>` hitbox overlaps;
-  added a screen-reader live region for keyboard scrubbing, `role="alert"` on
-  critical danger banners, touch outside-tap dismiss, viewport-clamped scrub
-  tooltips with ellipsis at `360 px`, and removed duplicate native SVG
-  `<title>` popups; upgraded Light/Dark WCAG 1.4.11 contrast across icons,
-  legend dots, purge sub-tracks, cursor dots, and info banners; localized DE
-  duration units (`Std.`/`Min.`) and decimal ratios; guarded display-only
-  `setConfig` updates, reconnect sync, short-day ramp clamping, watch keys for
-  `lights_on_shift`/`inspection_light_active`, and dynamic card sizing.
-- **Irrigation & Root-Zone Card (`irrigation-card`):** Aligned widget
-  `can_water_now` and `next_interval_at_iso` with fail-closed manual watering
-  when the leak sensor is offline (with updated EN/DE banner copy and disabled
-  reason), checked all composite adapter `watched_entity_ids` for
-  `actuator_unavailable`, added `status_standby` translations and `Drying` /
-  `Curing` cold-start standby handling, and preserved full `sensor_unavailable`
-  status labels; eliminated vertical hitbox overlaps between VWC buttons,
-  `<kc-tooltip>` halos, bullet gauges, and budget controls at `412 px` /
-  `360 px`; upgraded Light/Dark WCAG 1.4.11 contrast across error badges,
-  tonal/confirm/advisor icons, status dots, VWC needles, and daily budget bars;
-  replaced invalid `<div>`-in-`<button>` gauge markup with `<span>`, added
-  zone-scoped `aria-label`s, `role="alert"` on offline leak banners, and focus
-  return on error dismiss; guarded display-only `setConfig` toggles, stale
-  in-flight actions across growbox switches, reconnect/`visibilitychange` clock
-  sync, fractional custom VWC bands, and `0 s` daily-cap budget tone.
-- **Drying & Curing Card (`curing-card`):** Aligned `paused_intervention`
-  status, icon (`mdi:pause-circle-outline`), and drying tooltip copy with the
-  engine's 15-minute moisture-control hysteresis (including active exhaust
-  drying) instead of falsely reporting `"Reset to 0 h"` while hours remain
-  accumulated; eliminated rounding contradictions at `23.96 h` equilibrium
-  readiness (live and cold start) and `60/60` climate/jar target-band edges;
-  enlarged interactive `button.cur-gauge` touch targets to `>= 24 px` and
-  eliminated `<kc-tooltip>` halo overlap with the `60/60 Equilibrium` button;
-  fixed the `< 55% RH` burp-picker warning layout (`.kc-alert-body` and zero
-  top margin); upgraded Light/Dark WCAG 1.4.11/1.4.3 contrast across selected
-  picker icons, progress fills, RH needles, burp ticks, too-dry legend borders,
-  and `.kc-btn-secondary:hover` text; capped narrow custom burp-band widths
-  against the burp zone, populated the Curing tooltip dynamically from custom
-  target bands, fixed duplicate-word offline temperature and disabled
-  `aria-label`s, added focus return on error dismiss, matched cold-start
-  `getCardSize()`, and guarded display-only `setConfig` toggles, in-flight burp
-  logging across growbox switches, removed `status_entity_id`, and
-  reconnect/`visibilitychange` clock refreshes.
-- **Growbox Overview Card (`overview-card`):** Eliminated 30 s `110 px` camera
-  layout flicker on persistent camera errors (tracking `camera_entity_id`
-  independently of `_camLoadedEntityId`) and added a clean placeholder fallback
-  when dark-period snapshot retries fail; subscribed `growbox_overview` to
-  journal updates (`_TICK_AND_JOURNAL_TOPICS`) so dark-period
-  `last_snapshot_url` changes push immediately; aligned drying equilibrium
-  `23.96 h` rounding & cold-start readiness with `curing-card` and switched
-  `server_now_utc`/timer filtering to live `dt_util.utcnow()`; fixed disabled
-  header/alert states when `navigation_path` and `entities.status` are absent
-  and honored custom relative `navigation_path` overrides for tent alerts;
-  moved header heading semantics to valid `<h2><button>` outside `<button>`,
-  bound trailing status words with `ov-drill-icon` (`splitTrailingWordForWrap`),
-  deduplicated unavailable/neutral KPI `aria-label`s, removed empty `title=""`
-  attributes, gated `aria-controls` on expansion, enlarged 1-line alert buttons
-  to `>= 32 px` full-row hitboxes, refined `.ov-meta-row` spacing, upgraded
-  Light/Dark WCAG 1.4.11/1.4.3 contrast (including shared `.kc-retry-btn:hover`
-  and `<kc-tooltip>` hover/open states), matched cold-start `getCardSize()`,
-  and hardened display-only `setConfig`, `show_camera` hydration/teardown,
-  `IntervalController` tab-resume/timer-expiry, and fallback watch keys. Also
-  codified recurring contrast, hitbox, ARIA, lifecycle, and backend-parity rules
-  in `docs/dev/UI_STYLE_GUIDE.md`.
-- **Tent Camera Card (`camera-card`):** Added `is_lights_on` /
-  `operating_mode` watch keys in fallback mode so sunset dark-period guards
-  engage promptly while routing camera token/availability updates through local
-  `onFallbackHass` without redundant WS refetches; aligned
-  `dark_period_light_leak_guard` with live `coord.build_effective_targets()`
-  after mid-tick phase switches; forced timelapse revalidation
-  (`forceRefresh: true` + `Cache-Control: private, no-cache` for `.gif` with
-  `ETag` `304`) so newly captured snapshots refresh timelapses immediately;
-  replaced invalid `<button role="listitem">` strips with semantic
-  `<ul><li><button>` markup carrying timestamped/starred accessible labels;
-  preserved keyboard focus when stepping through Lightbox photos, ignored
-  modified `Alt`/`Ctrl`/`Meta` arrow shortcuts, added WAI-ARIA multi-camera
-  tablist keyboard navigation, live tab/snapshot offline gating,
-  `snapshot_count >= 1` timelapse hints, and in-modal star-error alerts
-  (`topSlot`) with fallback focus restoration; fixed display-only `setConfig`
-  refetches, in-flight capture/star generation guards across growbox switches,
-  persistent camera-error flickering, failed `JournalMediaLoader` image
-  fallbacks, waiting/refresh-error states, `8 px` action-bar `<kc-tooltip>`
-  clearance, `>= 28 px` overlay/toast-link hitboxes, and Light/Dark WCAG AA
-  contrast across Camera Card and shared Lightbox / `.kc-icon-btn:hover` /
-  `.kc-seg-btn` tokens.
-- **Grow Journal & Photo Timeline Card (`journal-card`):** Fixed post-harvest
-  active-run ZIP exports using `ACTIVE_RUN_SELECTOR` (`current`) instead of
-  ambiguous `run_id`, aligned `dark_period_light_leak_guard` with live
-  `coord.build_effective_targets()`, scoped `timelapse_generate_url` to the
-  primary camera bucket (preventing multi-camera `404`s and matching ZIP
-  tooltip/disabled hints for excluded photos), and added `is_lights_on` /
-  `operating_mode` fallback watch keys; preserved Lightbox focus across
-  Next/Prev stepping, surfaced snapshot update/delete errors inside the open
-  `<dialog>` (`topSlot`), added Lightbox delete-confirmation focus management,
-  and guarded cross-growbox mutations/exports with `_actionGen`; added WAI-ARIA
-  `tablist` roving `tabindex`/arrow navigation + `tabpanel`, linked inline-edit
-  trichome `<label for>`/`id` + `role="alert"` validation errors, scoped row
-  action/photo `aria-label`s, fixed `data-toggle-sort` double-negation,
-  `<ha-icon role="img">`, panel/search/feedback focus return, `mediaFailed`
-  thumbnail placeholders, scope-aware ZIP availability, Phases-tab star-toggle
-  gating, display-only `setConfig`, dynamic `getCardSize()`, and locale-aware
-  DE/EN run summary numbers; upgraded Light/Dark WCAG AA contrast (including
-  shared `--kc-warn-accent` and `.kc-card-title ha-icon`), `>= 24 px` touch
-  hitboxes, and `8 px` `<kc-tooltip>` clearances across toolbar, export drawer,
-  and gallery controls.
-- **Run, Energy & Maintenance Card (`run-card`):** Switched
-  `build_run_overview_response()` to live wall-clock `dt_util.utcnow()` and
-  live `build_effective_targets()` / `build_controller_config()` (`fresh_config=True`)
-  so `server_now_utc`, harvest slots, light shifts, and energy forecasts stay
-  immediately consistent on cold start and right after settings or phase
-  changes; filtered sub-`0.05%` rounding dust out of role energy breakdowns and
-  formatted positive `< 0.5%` slices honestly as `<1%` / `< 1 %` instead of
-  `0%`; added missing `.run-akf-fill.is-muted` styling for pre-window harvest
-  progress bars; hardened display-only `setConfig` toggles, `_actionGen` async
-  mutation guards across growbox switches, remote `run_id`/section editor
-  reconciliation, cold-start `getCardSize()` parity, and harvest-slot no-op
-  guards; converted Phase Plan and Harvest Target inline editors to `<form>`s
-  with linked `<label for>`/`id`, `role="alert"` + `aria-invalid` /
-  `aria-describedby` validation, `live()` bindings, `aria-current="step"`,
-  `Escape` close + deterministic focus restoration (including error-banner
-  dismiss), singular trichome check copy (`1 check` / `1 Check`), and DE `LF` /
-  `nicht verfügbar` wording; fixed `.run-sec-head` wrapping and `<kc-tooltip>`
-  halo spacing, removed `.run-day-btn` negative margins and empty `title=""`
-  attributes, updated `meta.ts` / `docs/DASHBOARD.md`, and upgraded Light/Dark
-  WCAG AA contrast across completed phase chips, validation errors, primary
-  hover states, role/phase accents, shared `.kc-drill-icon` (`opacity: 0.85`),
-  and shared `.kc-trichome-bar` segments.
-- **Phase Tip Card (`phase-tip-card`):** Switched `build_phase_tip_response()`
-  to live `coord.build_effective_targets()` so phase, recipe, and offset
-  changes immediately update targets without ghost deviations; resolved
-  `field_guide_path` via `_resolve_dashboard_nav_path()` gated by
-  `show_field_guide` and `register_sidebar_dashboard` (fixing `/lovelace/` 404s
-  on custom dashboards, dead buttons, and `section: phase_tip` heading taps)
-  and added an optional `field_guide_path` card config override; suppressed
-  active root-zone `substrate_tips` during post-harvest `drying` and `curing`;
-  unified German DIN 5008 non-breaking spaces before `%` across targets,
-  deviations, and Markdown; added display-only `setConfig` guards,
-  dynamic `getCardSize()` with cold-start parity, defensive `heading_fallback`,
-  Label-in-Name `aria-label`s for the phase button and external chapter link
-  (announcing new-tab navigation), `role="list"`/`role="listitem"` on targets,
-  `role="note"` on deviations, `>= 24 px` chapter-link touch targets, removed
-  `.pt-phase-btn` negative margins, and upgraded Light/Dark WCAG AA contrast
-  across all phase/metric/recipe/deviation/footer accents plus shared
-  `.kc-badge` headers.
-- **Subview Navigation Card (`nav-card`):** Fixed the invisible keyboard
-  `:focus-visible` ring caused by invalid `box-shadow: inset var(--kc-focus-ring)`
-  syntax (replaced with a valid AA-contrast `inset 0 0 0 2px` ring);
-  deduplicated physical dual-role actuators in `build_nav_summary_response()`
-  via `strip_actuator_role_prefix()` so device total/active/paused/fault
-  counters agree with `status-card` and `actuators-card`; resolved standalone
-  `journal_path` and `devices_path` automatically via
-  `_resolve_dashboard_nav_path()` with zero-config `stubConfig()`,
-  `show_journal`/`show_devices` Config Form toggles, and Zero-CLS 56 px
-  standalone loading skeletons; shared floored `akfDisplayPercent()` with
-  `run-card` (eliminating `94.6%` premature `95%` warning drift) and unified
-  German DIN 5008 non-breaking spaces before `%`; upgraded Light/Dark WCAG AA contrast
-  across icon circles, chevrons, hover/active subtitles, and the
-  counter-fallback footer; hardened display-only `setConfig` guards,
-  `IntervalController` tab-resume refresh (`pauseWhenHidden` + `onVisible`),
-  ARIA 1.2 skeleton/status hygiene, post-retry focus restoration, dynamic
-  `getCardSize()`, `NaN`/whitespace guards, and static `nav-*` CSS-parity
-  coverage.
-- **Settings Hub Card (`settings-card`):** Prevented cleared `<input type="number">`
-  fields from silently committing `0` (`Number("") === 0`) and snapped empty or
-  no-op numeric/time edits cleanly back; fixed confirm-bar numeric `−`/`+`
-  steppers stepping repeatedly from `displayNum` (and re-enabling `−` back to
-  `min` to cancel cleanly); aligned 4-decimal `clampAndRoundNumber()` precision
-  for `lux_to_ppfd_factor` (`0.0185`) with backend validation and localized
-  German confirmation previews and Lung-Room standby policy DIN 5008 `%`
-  spacing; exposed calibrated standalone `nominal_ppfd_umol` without requiring
-  a linked PPFD sensor, switched exhaust AKF cap hints to live
-  `coord.build_effective_targets()`, and surfaced `entity_disabled_default`
-  hints on disabled `light_intensity_mode` selects; replaced `display: none` on
-  the import file picker with keyboard-accessible `sr-only` + `:focus-within`,
-  translated backend import validation codes, added dedicated export/copy/import
-  error prefixes, a `256 KB` file-size/read-error guard, and live export JSON
-  auto-refresh when the drawer stays open; upgraded Light/Dark WCAG 2.1 AA
-  contrast across custom switches, import-diff `.sh-diff-next` text, subtle-surface
-  secondary labels, confirmation notes, and status/accent icons; completed
-  WAI-ARIA `tablist` arrow/Home/End navigation + `tabpanel`, `alertdialog`
-  Escape + focus return for risky imports, linked import textarea
-  `<label for>`/`aria-invalid`/`aria-describedby`, scoped row action
-  `aria-label`s, mixed global bool ratio visibility, `role="status"` skeletons
-  & match counters, localized DE/EN `getConfigForm()` scope dropdowns,
-  display-only `setConfig` & `_actionGen` async guards, dynamic `getCardSize()`,
-  and `sh-*` CSS-parity coverage.
-- **Interactive Field Guide Card (`field-guide-card`):** Switched
-  `_entry_effective_targets()` and `is_lights_on` in `guide_context.py` to live
-  `coord.build_effective_targets()` and `coord.is_currently_lights_on()`
-  (eliminating stale mid-tick deviation banners and cold-start dark-period
-  drift), and blocked `canCaptureAiSnapshotNow()` under `standby` /
-  `emergency_leak_lockout` / `emergency_thermal_cutoff`; skipped dark-period
-  `0` PPFD in `FieldGuideCalcController.syncLive()` so the DLI calculator never
-  clamps to `100 µmol/m²/s`; synchronized multi-tent `active_entries` with live
-  phase changes across the Targets table and phase chart; added an
-  `execCommand("copy")` clipboard fallback with honest failure handling,
-  `_saveSeqByTent` / `hostDisconnected()` async guards, localized 2 MB fallback
-  errors in `image_resize.ts`, display-only `setConfig` hydration preservation,
-  localized DE/EN `getConfigForm()` `initial_tab` labels, and fixed the
-  `ai_check` key in `docs/DASHBOARD.md`; upgraded Light/Dark WCAG 2.1 AA
-  contrast across all 6 tabs, charts (including the Night-Spike `70%` label and
-  dark-mode EC/RO bar), icons, tier dots, and range tracks, unified German
-  DIN 5008 `%` spacing, enlarged interactive compact chips/links/photo-remove
-  controls to `>= 24 px` with `0 px` `<kc-tooltip>` overlap, fixed
-  `<div role="listitem"><button>` search hits, Escape + focus return in
-  Diagnostics and AI Save-to-Journal, conditional `aria-controls`, Label-in-Name
-  source counts, scoped per-turn/photo `aria-label`s, named `progressbar`,
-  unclipped `<summary>` focus rings, and removed prohibited `aria-label` on
-  generic `.tier-legend`.
-- **Built-In Dashboard & Lovelace Strategies (`panel.py`, `dashboard/`):**
-  Delegated `KrautControlLovelaceDashboard` to the client-side
-  `custom:kraut-control` dashboard strategy so every logged-in user renders
-  tabs, headings, confirmation dialogs, and all 14 custom cards in their own
-  Home Assistant profile language (`hass.locale.language`); stopped flashing
-  an empty dashboard during single-tent `UNLOAD_IN_PROGRESS` reloads, avoided
-  redundant `EVENT_PANELS_UPDATED` panel re-registrations on routine state
-  updates, and added a coalesced `EVENT_ENTITY_REGISTRY_UPDATED` listener so
-  enabling, disabling, or renaming KrautControl entities refreshes the sidebar
-  dashboard immediately; synced leaf-temperature offsets, active-run genetics
-  changes, and global setup/unload/remove broadcasts across subscribed cards;
-  enforced strict `entry_id` → exact name → slug precedence in
-  `_resolve_entry_in_list()` so similar tent names (`Tent-1` vs. `Tent 1`)
-  never cross-wire cards; passed `"language"` and `field_guide_path` to
-  `status-card` (Cockpit & Lung Room), `journal_path` to `curing-card`,
-  `field_guide_path` to `phase-tip-card`, `overview-card`, and
-  `actuators-card`, and made `<kc-priority-badge>` honor explicit
-  `fieldGuidePath` with a GitHub Chapter 10 fallback when the Field Guide tab
-  is disabled; included custom flowering/drying recipe states (`recipe:<id>`)
-  in the Canopy `ΔT` dew-point spread badge visibility; fixed 24-column
-  **Fine Offsets** packing for every enabled tile subset, omitted orphan
-  heading-only Climate/Canopy sections, added a Devices subview empty fallback
-  and empty-dashboard `mdi:sprout` icon; fixed Card Picker `documentationURL`
-  (`manndreas/kraut-control`), localized lazy-wrapper chunk errors from
-  `config.language`/`hass.locale`, removed double dashboard generation in
-  `kraut_control.export_dashboard_config` (adding optional `language`),
-  enforced `growbox`/`room` not-found fallbacks on `field_guide`/`lung_room`,
-  added `overview` to `strategy_unknown_section`, cleaned 6 unused legacy
-  `dashboard.*` locale keys, and consolidated widget path resolution.
-- **Dashboard Cards, Timers & Mobile Polish:** Preserved card content during
-  brief refresh errors, fixed clock-skew countdown drift and stale `"1 min"`
-  timers (syncing on browser tab resume), made Curing jar gauges
-  keyboard-accessible, and fixed mobile layout, contrast, EN/DE number
-  formatting, Climate Chart RH stratification badges, Run Card trichome labels,
-  and `< 55% RH` curing warnings.
-- **Camera, Journal, Field Guide & Settings Hub:** Fixed Camera favorites,
-  header-off metadata, and cooldowns plus Journal caption saving, lightbox
-  navigation, and photo picker pagination; added multi-word handbook/glossary
-  search and Diagnostics symptom search; scoped multi-tent Field Guide targets
-  and Setup Advisor tabs accurately; corrected `Living Soil` pH (`6.2–6.8`);
-  tightened AI Grow Check privacy; and aligned *"Where is each setting?"* with
-  Settings Hub validation and navigation.
+- **Dashboard Navigation, Live Sync & Multi-Tent Reliability:** Eliminated
+  empty-dashboard flashes during config reloads, fixed cross-wired cards on
+  growboxes with similar names (e.g. `Tent-1` vs. `Tent 1`), kept custom
+  strategy dashboards and exported YAML links inside the active dashboard
+  (including Curing, Phase Tip, and `P0`–`P4` handbook links), showed the
+  Canopy dew-point spread badge during custom flowering/drying recipes, closed
+  24-column **Fine Offsets** grid gaps, omitted empty heading-only sections,
+  and fixed Lovelace Card Picker documentation links.
+- **Cockpit, Climate, Light & Control Cards:** Fixed dual-role device controls
+  and override counters on **Regulated Devices** and **Subview Navigation**,
+  standalone Card Picker auto-hydration on **Controller Status** and
+  **Navigation**, unclipped **Climate History** target tooltips and
+  empty/offline refresh loops, shortened-day alignment and shift cancellation
+  on **24h Light Cycle**, fail-closed offline leak-sensor gating on
+  **Irrigation**, honest `60/60` drying equilibrium rounding and pause feedback
+  on **Drying & Curing**, and camera-error flicker on **All Growboxes**.
+- **Camera, Journal, Run, Field Guide & Settings Hub:** Fixed live
+  dark-period and target sync across **Camera**, **Journal**, **Run**, **Phase
+  Tip**, and **Field Guide** (including multi-tent live phase updates and
+  `0` PPFD handling in the DLI calculator), immediate timelapse refreshes,
+  post-harvest active-run ZIP downloads, Lightbox focus and error handling,
+  HTTP-LAN clipboard copy and tightened privacy in **AI Grow Check**,
+  multi-word handbook/glossary and Diagnostics search, `Living Soil` pH
+  (`6.2–6.8`), and **Settings Hub** numeric inputs, confirm-bar steppers,
+  validation, and *"Where is each setting?"* alignment.
+- **Accessibility, Light/Dark Contrast & Mobile Polish:** Completed a full
+  WCAG 2.1 AA contrast, keyboard navigation (tabs, Escape & focus return,
+  visible focus rings), screen-reader semantics, and `>= 24 px` touch-target
+  pass across all 14 cards, preserved card content during brief refresh errors,
+  fixed clock-skew countdown drift and tab-resume timer refreshes, and unified
+  EN/DE number and DIN 5008 percent formatting across cards and charts.
 - **Adapters, Services, Exports & Privacy:** Hardened shared Lung-Room reloads
   and dual-use `climate.*` / ventilation adapters, prevented offline optional
   sensors from raising growbox faults, removed unused `finish_run` fields and
