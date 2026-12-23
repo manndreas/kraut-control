@@ -292,7 +292,7 @@ def _build_climate_hint_context(
     rh_excess = (
         max(0.0, gm.relative_humidity_pct - targets.target_rh_pct.high)
         if targets.control_rh
-        else 0.0
+        else max(0.0, gm.relative_humidity_pct - targets.effective_max_rh_pct)
     )
     vpd_active = is_vpd_control_active(
         is_lights_on=result.is_lights_on,

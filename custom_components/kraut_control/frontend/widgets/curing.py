@@ -172,6 +172,12 @@ def _build_drying_payload(
     )
 
     # Drying runs 0/24 dark (is_lights_on=False), so the controller regulates against night_temp_c.
+    # If an axis is disabled in Manual mode, compare against the built-in 60/60 drying benchmark.
+    drying_ref = get_phase_profile(GrowthPhase.DRYING)
+    temp_band = (
+        eff_targets.night_temp_c if eff_targets.control_temperature else drying_ref.night_temp_c
+    )
+    rh_band = eff_targets.target_rh_pct if eff_targets.control_rh else drying_ref.target_rh_pct
     return {
         "drying_day": phase_day,
         "typical_days_band": _TYPICAL_DRYING_DAYS_BAND,
@@ -184,15 +190,15 @@ def _build_drying_payload(
         "canopy_rh_pct": canopy_rh_pct,
         "temp_check": _classify_climate_check(
             value=raw_temp_c,
-            low=eff_targets.night_temp_c.low,
-            high=eff_targets.night_temp_c.high,
+            low=temp_band.low,
+            high=temp_band.high,
             unit="°C",
             entity_id=canopy_temp_eid,
         ),
         "rh_check": _classify_climate_check(
             value=raw_rh_pct,
-            low=eff_targets.target_rh_pct.low,
-            high=eff_targets.target_rh_pct.high,
+            low=rh_band.low,
+            high=rh_band.high,
             unit="%",
             entity_id=canopy_rh_eid,
         ),
@@ -301,6 +307,7 @@ def build_curing_overview_response(
     counters = data.result.counters if data is not None else stored.counters
     phase_day = _days_since(counters.phase_started_at, now_utc)
 
+    eff_targets = coord.effective_targets()
     drying_payload: CuringDryingPayload | None = None
     if active_phase is GrowthPhase.DRYING:
         drying_payload = _build_drying_payload(
@@ -310,12 +317,14 @@ def build_curing_overview_response(
             phase_day=phase_day,
             data=data,
             stored_eq_hours=stored.counters.drying_equilibrium_hours,
-            eff_targets=coord.effective_targets(),
+            eff_targets=eff_targets,
         )
 
+    # Sealed jars/Grove Bags always use the built-in curing jar band (58-62%) when Manual mode
+    # overrides tent climate so a manual tent RH setpoint never misclassifies curing containers.
     curing_target_band = (
-        coord.effective_targets().target_rh_pct
-        if active_phase is GrowthPhase.CURING
+        eff_targets.target_rh_pct
+        if (active_phase is GrowthPhase.CURING and not eff_targets.is_manual_targets)
         else get_phase_profile(GrowthPhase.CURING).target_rh_pct
     )
     jar_subentries = coord.curing_container_subentries

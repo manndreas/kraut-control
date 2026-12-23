@@ -96,11 +96,11 @@ class TentEntities(TypedDict):
 class TentTargets(TypedDict):
     """Effective target ranges for a growbox."""
 
-    day_temp_c: NotRequired[NumberBand]
-    night_temp_c: NotRequired[NumberBand]
-    rh_pct: NotRequired[NumberBand]
+    day_temp_c: NotRequired[NumberBand | None]
+    night_temp_c: NotRequired[NumberBand | None]
+    rh_pct: NotRequired[NumberBand | None]
     max_rh_pct: NotRequired[float]
-    vpd_kpa: NotRequired[NumberBand]
+    vpd_kpa: NotRequired[NumberBand | None]
     dli: NotRequired[NumberBand]
     ppfd: NotRequired[NumberBand]
     dp_spread_c: NotRequired[float]

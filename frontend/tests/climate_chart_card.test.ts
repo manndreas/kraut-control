@@ -2022,6 +2022,43 @@ test("Climate Chart card selects RH in manual rh_only mode and omits target band
     assert.ok(root.querySelector('.cc-tab[data-metric="rh"]')?.classList.contains("is-active"));
     assert.ok((root.querySelector(".cc-target-summary")?.textContent || "").includes("53"));
 
+    // Switching axes live from rh_only -> vpd_only (without manual tab choice) auto-switches back to VPD
+    const vpdOnlyMeta: ClimateTargetsPayload = {
+      ...rhOnlyMeta,
+      targets: {
+        vpd_kpa: [1.0, 1.2],
+        day_temp_c: null,
+        night_temp_c: null,
+        rh_pct: null,
+        hard_max_rh_pct: 68,
+      },
+    };
+    el.hass = {
+      ...el.hass,
+      states: {
+        ...el.hass.states,
+        "sensor.rh_status": {
+          state: "optimal",
+          attributes: { operating_mode: "manual", is_lights_on: false },
+        },
+      },
+      callWS: async <T>(msg: Record<string, unknown>) => {
+        if (msg.type === "kraut_control/climate_targets") return vpdOnlyMeta as T;
+        return {
+          "sensor.rh_vpd": [
+            { s: "1.05", lu: (nowMs - 2 * h) / 1000 },
+            { s: "1.10", lu: (nowMs - 60_000) / 1000 },
+          ],
+          "sensor.rh_temp": [
+            { s: "23.0", lu: (nowMs - 2 * h) / 1000 },
+            { s: "23.5", lu: (nowMs - 60_000) / 1000 },
+          ],
+        } as T;
+      },
+    };
+    await settle(el);
+    assert.ok(root.querySelector('.cc-tab[data-metric="vpd"]')?.classList.contains("is-active"));
+
     // Switching to disabled Temp tab omits target rects and target summary cleanly
     root.querySelector<HTMLButtonElement>('.cc-tab[data-metric="temp"]')!.click();
     await settle(el);

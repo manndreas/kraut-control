@@ -53,7 +53,8 @@ independent thermodynamic degrees of freedom**, **Manual target axes**
 - **`rh_only` (RH only):** Pure hygrostat control with coupled psychrometrics
   and ambient temperature floating within `P0`/`P1` thermal bounds.
 - **`temp_only` (Temperature only):** Pure thermostat control with `P1`
-  dew-point and carbon-filter (`68%` RH) mold protection always armed.
+  dew-point, active-phase Botrytis, and carbon-filter (`<= 68%` RH) mold
+  protection always armed.
 
 ## Grow-Light Intensity Modes & Automatic Lux-to-PPFD Conversion
 

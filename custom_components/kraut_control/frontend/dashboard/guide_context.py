@@ -281,15 +281,22 @@ def _collect_tent_guide_entities(
 
 def _build_tent_guide_targets(eff: EffectivePhaseTargets) -> dict[str, Any]:
     targets_dict: dict[str, Any] = {
-        "day_temp_c": [eff.day_temp_c.low, eff.day_temp_c.high],
-        "night_temp_c": [eff.night_temp_c.low, eff.night_temp_c.high],
-        "rh_pct": [eff.target_rh_pct.low, eff.target_rh_pct.high],
+        "day_temp_c": [eff.day_temp_c.low, eff.day_temp_c.high]
+        if eff.control_temperature
+        else None,
+        "night_temp_c": [eff.night_temp_c.low, eff.night_temp_c.high]
+        if eff.control_temperature
+        else None,
+        "rh_pct": [eff.target_rh_pct.low, eff.target_rh_pct.high] if eff.control_rh else None,
         "max_rh_pct": eff.effective_max_rh_pct,
+        "vpd_kpa": (
+            [eff.target_leaf_vpd_kpa.low, eff.target_leaf_vpd_kpa.high]
+            if eff.target_leaf_vpd_kpa is not None
+            else None
+        ),
         "dp_spread_c": eff.min_dew_point_spread_c,
         "hours_on": round(eff.hours_on, 1),
     }
-    if eff.target_leaf_vpd_kpa is not None:
-        targets_dict["vpd_kpa"] = [eff.target_leaf_vpd_kpa.low, eff.target_leaf_vpd_kpa.high]
     if eff.target_dli_mol_m2_d is not None:
         targets_dict["dli"] = [eff.target_dli_mol_m2_d.low, eff.target_dli_mol_m2_d.high]
     if eff.target_ppfd_umol is not None:

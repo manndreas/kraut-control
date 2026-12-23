@@ -131,9 +131,15 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
                 else snap.targets.night_temp_c
             )
             if (
-                snap.growbox.temperature_c is not None
+                snap.targets.control_temperature
+                and snap.growbox.temperature_c is not None
                 and snap.growbox.temperature_c > band.high
-                and any(c.role is ActuatorRole.EXHAUST_FAN and c.turn_on for c in res.commands)
+                and any(
+                    c.role is ActuatorRole.EXHAUST_FAN
+                    and c.turn_on
+                    and c.reason_key not in ("odor_baseline", "retain_heat_or_moisture")
+                    for c in res.commands
+                )
             ):
                 return HVACAction.COOLING
         return HVACAction.IDLE

@@ -1690,6 +1690,7 @@
       "akf_cap_active": "Begrenzt aktuell die Phasen-Feuchtegrenze auf 68 % zum Schutz des AKF.",
       "ir_leaf_overrides_offset": "Wird durch deinen Live-IR-Blatttemperatursensor übersteuert, solange dieser verfügbar ist.",
       "manual_targets_only_in_manual_mode": "Nur aktiv, wenn der Betriebsmodus auf Manuell (Zielwerte) steht.",
+      "manual_axis_disabled_by_mode": "Im gewählten manuellen Achsenmodus nicht aktiv.",
       "offsets_overridden_by_manual_mode": "Wird im Betriebsmodus Manuell (Zielwerte) ignoriert.",
       "recipe_active": "Aktuell aktives eigenes Phasen-Rezept.",
       "quiet_active_until": "Jetzt aktiv bis {time} (Sicherheitsstufen P0–P1 behalten Vorrang).",
@@ -1885,19 +1886,19 @@
       },
       "manual_target_temp": {
         "label": "Manuelle Zieltemperatur",
-        "desc": "Direkter Temperatur-Sollwert (±0,5 °C Band) im Modus Manuell bei aktiver Temperaturregelung."
+        "desc": "Direkter Temperatur-Sollwert (±0,5\u00a0°C Band) im Modus Manuell bei aktiver Temperaturregelung."
       },
       "manual_target_rh": {
         "label": "Manuelle Ziel-Luftfeuchte",
-        "desc": "Direkter rF-Sollwert (±2\u00a0% Band, begrenzt durch P1 AKF-/Schimmelgrenze) im Modus Manuell bei aktiver rF-Regelung."
+        "desc": "Direkter rF-Sollwert (±2\u00a0% Band, begrenzt durch P1-AKF-/Schimmelgrenze) im Modus Manuell bei aktiver rF-Regelung."
       },
       "manual_target_vpd": {
         "label": "Manueller Ziel-Blatt-VPD",
-        "desc": "Direkter Blatt-VPD-Sollwert (±0,10 kPa Band, 24/7 mit Stomata-Nachtrampe) im Modus Manuell bei aktiver VPD-Regelung."
+        "desc": "Direkter Blatt-VPD-Sollwert (±0,10\u00a0kPa Band, 24/7 mit Stomata-Nachtrampe) im Modus Manuell bei aktiver VPD-Regelung."
       },
       "manual_night_temp_drop": {
         "label": "Manuelle Nachtabsenkung",
-        "desc": "Optionale Temperaturabsenkung in der Dunkelphase gegenüber der manuellen Zieltemperatur (0 °C hält 24/7 konstante Temperatur)."
+        "desc": "Optionale Temperaturabsenkung in der Dunkelphase gegenüber der manuellen Zieltemperatur (0\u00a0°C hält 24/7 konstante Temperatur)."
       },
       "day_leaf_temp_offset": {
         "label": "Tag-Blatttemperatur-Offset",

@@ -391,6 +391,10 @@ def format_export_markdown(
         res_extra = (
             f" | **Statistics:** `{stats_res}`" if isinstance(stats_res, str) and stats_res else ""
         )
+        op_mode = gb.get("operating_mode")
+        mode_extra = (
+            f" | **Operating mode:** `{op_mode}`" if isinstance(op_mode, str) and op_mode else ""
+        )
         lines.extend(
             [
                 f"## {_md_inline(gb['name'])}",
@@ -398,6 +402,7 @@ def format_export_markdown(
                 f"- **Exported at:** `{gb_export['exported_at']}`"
                 f" | **Genetics:** `{gb['genetics_type']}`"
                 f" | **Active phase:** `{gb['active_phase']}`"
+                f"{mode_extra}"
                 f"{res_extra}",
                 "",
             ]

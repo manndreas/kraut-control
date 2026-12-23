@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, time, timedelta
 from typing import Any
 
@@ -54,6 +54,7 @@ from ..const import (
     SUBENTRY_TYPE_PHASE_RECIPE,
 )
 from ..engine import (
+    ClimateLoopState,
     ControllerConfig,
     ControllerStatus,
     EffectivePhaseTargets,
@@ -615,6 +616,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
     async def async_update_option_value(self, key: str, value: Any) -> None:
         """Persist a ``CONFIG`` number/switch adjustment into ``entry.options`` without reload."""
+        prev_val = self.entry.options.get(key)
         new_opts = compute_clamped_option_update(self.entry.options, key, value)
         update_entry_in_place(
             self.hass,
@@ -622,6 +624,22 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             options=new_opts,
             coordinator=self,
         )
+        if (
+            key == OPT_MANUAL_TARGET_MODE
+            and str(prev_val) != str(new_opts.get(key))
+            and self.stored_state.operating_mode is OperatingMode.MANUAL
+        ):
+            # Switching regulated axes inside Manual mode invalidates prior thermal/moisture PI integral.
+            async with self.tick_lock:
+                prev_loop = self.stored_state.counters.climate_loop
+                self.stored_state.counters = replace(
+                    self.stored_state.counters,
+                    climate_loop=ClimateLoopState(
+                        room_to_tent_gain=prev_loop.room_to_tent_gain,
+                        lung_cool_no_benefit=prev_loop.lung_cool_no_benefit,
+                    ),
+                )
+                await self.store.async_save(self.stored_state)
         await self.async_refresh()
         async_notify_frontend_update(self.hass, entry_id=self.entry.entry_id, topic="config")
         # Sidebar dashboard embeds VPD, temp target bands, manual targets, and leaf offsets.
@@ -644,6 +662,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         return runs_of(self.stored_state).find_archived(run_id)
 
     # Delegated run/phase/schedule/tending, irrigation, exclusion, snapshot, and journal actions.
+    seed_missing_manual_targets = _run_actions.seed_missing_manual_targets
     async_set_operating_mode = _run_actions.async_set_operating_mode
     async_select_phase_option = _run_actions.async_select_phase_option
     async_start_maintenance_pause = _run_actions.async_start_maintenance_pause
@@ -793,12 +812,13 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             room_has_heater=room_has_heater,
         )
 
-    def build_effective_targets(self) -> EffectivePhaseTargets:
+    def build_effective_targets(self, *, ignore_manual: bool = False) -> EffectivePhaseTargets:
         """Resolve active ``EffectivePhaseTargets`` for this growbox entry."""
         return _build_effective_targets_impl(
             self.entry,
             self.stored_state,
             self.custom_recipe_subentries,
+            ignore_manual=ignore_manual,
         )
 
 

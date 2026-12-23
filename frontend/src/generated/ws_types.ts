@@ -146,11 +146,11 @@ export interface TentEntities {
 }
 
 export interface TentTargets {
-  day_temp_c?: NumberBand;
-  night_temp_c?: NumberBand;
-  rh_pct?: NumberBand;
+  day_temp_c?: NumberBand | null;
+  night_temp_c?: NumberBand | null;
+  rh_pct?: NumberBand | null;
   max_rh_pct?: number;
-  vpd_kpa?: NumberBand;
+  vpd_kpa?: NumberBand | null;
   dli?: NumberBand;
   ppfd?: NumberBand;
   dp_spread_c?: number;

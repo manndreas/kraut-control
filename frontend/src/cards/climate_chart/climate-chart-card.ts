@@ -407,20 +407,27 @@ export class KrautControlClimateChartCard extends LitElement {
     if (!payload.found) return;
 
     const avail = this._availableMetrics();
+    const targets = payload.targets;
+    const hasBand = (m: ClimateChartMetric): boolean => {
+      if (!targets) return false;
+      if (m === "vpd") return Boolean(targets.vpd_kpa);
+      if (m === "temp") return Boolean(targets.day_temp_c || targets.night_temp_c);
+      return Boolean(targets.rh_pct);
+    };
     if (avail.length > 0 && !avail.includes(this._metric)) {
       this._metric = avail[0];
     } else if (
       !this._metricChosenByUser &&
       !this._config.default_metric &&
-      this._metric === "vpd" &&
-      !payload.targets?.vpd_kpa
+      !hasBand(this._metric)
     ) {
-      // Without a VPD target band (drying/curing or manual temp/RH), prefer an active axis.
-      if (payload.targets?.day_temp_c && avail.includes("temp")) {
-        this._metric = "temp";
-      } else if (payload.targets?.rh_pct && avail.includes("rh")) {
-        this._metric = "rh";
-      } else if (avail.includes("temp")) {
+      // Without a target band on the current metric (drying/curing or manual axis switch),
+      // automatically focus an actively regulated axis.
+      const preferred: ClimateChartMetric[] = ["vpd", "temp", "rh"];
+      const nextActive = preferred.find((m) => avail.includes(m) && hasBand(m));
+      if (nextActive) {
+        this._metric = nextActive;
+      } else if (this._metric === "vpd" && avail.includes("temp")) {
         this._metric = "temp";
       }
     }

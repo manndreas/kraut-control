@@ -1747,3 +1747,73 @@ test("Targets syncs live phase switches into multi-tent active_entries, Diagnost
     card.remove();
   }
 });
+
+test("Targets tab keeps disabled manual axes neutral (badge-soft) while P1 max_rh_pct still flags danger", async () => {
+  window.sessionStorage?.clear?.();
+  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
+    typeof KrautControlFieldGuideCard
+  >;
+  document.body.appendChild(card);
+  try {
+    card.setConfig({
+      language: "en",
+      locale_base_url: "/kraut_control_static/field_guide_locale",
+      initial_tab: "targets",
+      phases: [...FALLBACK_PHASES],
+      substrates: [...FALLBACK_SUBSTRATES],
+      tent_contexts: [
+        {
+          entry_id: "manual_vpd",
+          name: "Manual VPD Tent",
+          phase: "late_flower",
+          genetics: "photoperiod",
+          is_lights_on: true,
+          targets: {
+            day_temp_c: null,
+            night_temp_c: null,
+            rh_pct: null,
+            max_rh_pct: 68,
+            vpd_kpa: [1.0, 1.2],
+          },
+          entities: {
+            status: "sensor.mv_status",
+            temp: "sensor.mv_temp",
+            rh: "sensor.mv_rh",
+            vpd: "sensor.mv_vpd",
+          },
+        },
+      ],
+    });
+    card.hass = {
+      locale: { language: "en" },
+      states: {
+        "sensor.mv_status": { state: "optimal", attributes: { is_lights_on: true } },
+        // Floating 29 °C (well above late_flower 24 °C) must stay neutral badge-soft, not danger!
+        "sensor.mv_temp": { state: "29.0", attributes: {} },
+        // 72% RH exceeds P1 max_rh_pct 68 -> must still flag badge-danger!
+        "sensor.mv_rh": { state: "72", attributes: {} },
+        "sensor.mv_vpd": { state: "1.10", attributes: {} },
+      },
+      callWS: async <T = unknown>(): Promise<T> => ({}) as T,
+    };
+    await settle(card);
+    const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+    const tempChip = mustEl<HTMLElement>(
+      root.querySelector('tr.row-active button.live-inline[data-entity-id="sensor.mv_temp"]'),
+      "temp chip",
+    );
+    const rhChip = mustEl<HTMLElement>(
+      root.querySelector('tr.row-active button.live-inline[data-entity-id="sensor.mv_rh"]'),
+      "rh chip",
+    );
+    const vpdChip = mustEl<HTMLElement>(
+      root.querySelector('tr.row-active button.live-inline[data-entity-id="sensor.mv_vpd"]'),
+      "vpd chip",
+    );
+    assert.ok(tempChip.classList.contains("badge-soft"));
+    assert.ok(rhChip.classList.contains("badge-danger"));
+    assert.ok(vpdChip.classList.contains("badge-ok"));
+  } finally {
+    card.remove();
+  }
+});

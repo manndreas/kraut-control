@@ -388,13 +388,19 @@ export function renderTargetsTab({
                   : p.ppfd_12h || p.ppfd_18h;
                 const ppfd = ppfdPair ? `${ppfdPair[0]}–${ppfdPair[1]}` : "—";
 
+                // Distinguish explicit null (axis disabled in Manual mode) from omitted keys so
+                // live badges stay neutral instead of flagging disabled axes against phase defaults.
+                const resolvedTempBand = "day_temp_c" in tgt ? activeTempBand : p.day_temp_c;
+                const resolvedRhBand = "rh_pct" in tgt ? tgt.rh_pct : p.target_rh_pct;
+                const resolvedVpdBand = "vpd_kpa" in tgt ? tgt.vpd_kpa : p.leaf_vpd_kpa;
+
                 const liveTempChip =
                   isSelectedTentPhase && live && live.temp !== null
                     ? _renderInlineLiveChip({
-                        badgeCls: bandClass(live.temp, activeTempBand ?? p.day_temp_c, 1.5),
+                        badgeCls: bandClass(live.temp, resolvedTempBand, 1.5),
                         text: `${actualPrefix}: ${fmtNum(live.temp, sep, 1)} °C`,
-                        title: activeTempBand
-                          ? `${t.live_target_prefix}: ${fmtNum(activeTempBand[0], sep, 1)}–${fmtNum(activeTempBand[1], sep, 1)} °C`
+                        title: resolvedTempBand
+                          ? `${t.live_target_prefix}: ${fmtNum(resolvedTempBand[0], sep, 1)}–${fmtNum(resolvedTempBand[1], sep, 1)} °C`
                           : "",
                         entityId: ent.temp,
                         openDetailsLabel,
@@ -410,7 +416,7 @@ export function renderTargetsTab({
                         badgeCls:
                           Number.isFinite(tgt.max_rh_pct) && live.rh > Number(tgt.max_rh_pct)
                             ? "badge-danger"
-                            : bandClass(live.rh, tgt.rh_pct ?? p.target_rh_pct, 5),
+                            : bandClass(live.rh, resolvedRhBand, 5),
                         text: `${actualPrefix}: ${fmtNum(live.rh, sep, 0)}${pct}`,
                         entityId: ent.rh,
                         openDetailsLabel,
@@ -421,7 +427,7 @@ export function renderTargetsTab({
                 const liveVpdChip =
                   isSelectedTentPhase && live && live.vpd !== null
                     ? _renderInlineLiveChip({
-                        badgeCls: bandClass(live.vpd, tgt.vpd_kpa ?? p.leaf_vpd_kpa, 0.2),
+                        badgeCls: bandClass(live.vpd, resolvedVpdBand, 0.2),
                         text: `${actualPrefix}: ${fmtNum(live.vpd, sep, 2)} kPa`,
                         entityId: ent.vpd,
                         openDetailsLabel,

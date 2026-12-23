@@ -345,7 +345,8 @@ def resolve_manual_targets(
             low=round(clamped_temp - DEFAULT_MANUAL_TEMP_HALF_BAND_C, 2),
             high=round(clamped_temp + DEFAULT_MANUAL_TEMP_HALF_BAND_C, 2),
         )
-        night_mid = max(10.0, round(clamped_temp - clamped_drop, 1))
+        # Keep night band low >= 12.0 °C to match ClimateEntity min_temp.
+        night_mid = max(12.5, round(clamped_temp - clamped_drop, 1))
         night_temp = RangeBand(
             low=round(night_mid - DEFAULT_MANUAL_TEMP_HALF_BAND_C, 2),
             high=round(night_mid + DEFAULT_MANUAL_TEMP_HALF_BAND_C, 2),
@@ -359,22 +360,34 @@ def resolve_manual_targets(
         clamped_rh = min(80.0, max(25.0, round(safe_rh, 1)))
         rh_low = clamped_rh - DEFAULT_MANUAL_RH_HALF_BAND_PCT
         rh_high = clamped_rh + DEFAULT_MANUAL_RH_HALF_BAND_PCT
-        # Give explicit RH targets >=4 %RH headroom so P1 mold guard does not fight the setpoint.
-        hard_max_rh = max(
-            DEFAULT_MANUAL_MAX_RH_NO_AKF_PCT, rh_high + DEFAULT_MANUAL_RH_HEADROOM_PCT
+        # Preserve tighter phase mold ceilings when the manual RH target fits below them,
+        # while giving explicit higher RH targets >=4 %RH headroom above the target band.
+        raw_max_rh = max(
+            base_targets.effective_max_rh_pct, rh_high + DEFAULT_MANUAL_RH_HEADROOM_PCT
         )
-    else:
+    elif controls_vpd:
         rh_low = base_targets.target_rh_pct.low
         rh_high = base_targets.target_rh_pct.high
-        hard_max_rh = DEFAULT_MANUAL_MAX_RH_NO_AKF_PCT
+        raw_max_rh = max(base_targets.effective_max_rh_pct, DEFAULT_MANUAL_MAX_RH_NO_AKF_PCT)
+    else:
+        # Pure thermostat mode (temp_only): keep the underlying phase Botrytis/AKF mold ceiling intact.
+        rh_low = base_targets.target_rh_pct.low
+        rh_high = base_targets.target_rh_pct.high
+        raw_max_rh = base_targets.effective_max_rh_pct
 
+    # Propagation dome only relaxes AKF RH ceilings during Seedling, never Veg/Flower/Drying.
+    dome_active = propagation_dome_used and base_targets.phase is GrowthPhase.SEEDLING
+    hard_max_rh = raw_max_rh
     akf_cap_active = False
-    if carbon_filter_installed and not propagation_dome_used and hard_max_rh > akf_max_rh_pct:
-        hard_max_rh = akf_max_rh_pct
-        if controls_rh and rh_high > akf_max_rh_pct:
+    if carbon_filter_installed and not dome_active:
+        if raw_max_rh > akf_max_rh_pct:
+            hard_max_rh = akf_max_rh_pct
             akf_cap_active = True
-            rh_high = akf_max_rh_pct
-            rh_low = min(rh_low, rh_high)
+            if controls_rh and rh_high > akf_max_rh_pct:
+                rh_high = akf_max_rh_pct
+                rh_low = min(rh_low, rh_high)
+        elif not controls_rh and not controls_vpd:
+            akf_cap_active = base_targets.akf_rh_cap_active
 
     clamped_rh_low = min(MAX_VALID_RH_PCT, max(MIN_VALID_RH_PCT, round(rh_low, 2)))
     clamped_rh_high = min(MAX_VALID_RH_PCT, max(clamped_rh_low, round(rh_high, 2)))

@@ -23,6 +23,7 @@ from custom_components.kraut_control.engine.models import (
     GrowthPhase,
     LightIntensityMode,
     LungRoomStatus,
+    ManualTargetMode,
     OperatingMode,
     StandbyReleasePolicy,
     SubstrateType,
@@ -143,6 +144,8 @@ def test_translations_match_strings_and_enum_options() -> None:
 
     # Verify growbox, irrigation, and Lung-Room entity translation keys and enum states
     ent = strings["entity"]
+    assert set(ent["select"]["operating_mode"]["state"]) == {m.value for m in OperatingMode}
+    assert set(ent["select"]["manual_target_mode"]["state"]) == {m.value for m in ManualTargetMode}
     assert set(ent["select"]["light_intensity_mode"]["state"]) == {
         m.value for m in LightIntensityMode
     }

@@ -25,6 +25,7 @@ from .psychrometrics import (
     does_intake_worsen_dryness,
     estimate_rh_at_temperature_pct,
     evaluate_ventilation_feasibility,
+    rh_pct_for_leaf_vpd,
 )
 from .tick_status import TickContext, resolve_transition_temp_band
 from .timers import (
@@ -163,12 +164,24 @@ def evaluate_pre_dark_purge_need(
         return False, False, 0.0
     if ctx.grow_metrics is None:
         return True, can_vent_dry, PRE_DARK_PURGE_FULL_RH_EXCESS_PCT
+    night_t = targets.night_temp_c.midpoint
     predicted_night_rh = estimate_rh_at_temperature_pct(
         ctx.grow_metrics.air_temp_c,
         ctx.grow_metrics.relative_humidity_pct,
-        targets.night_temp_c.midpoint,
+        night_t,
     )
-    rh_ceiling = targets.target_rh_pct.high if targets.control_rh else targets.effective_max_rh_pct
+    if targets.control_rh:
+        rh_ceiling = targets.target_rh_pct.high
+    elif targets.vpd_control_24h and targets.target_leaf_vpd_kpa is not None:
+        # At night T_leaf converges to T_air; purge if cooldown would breach the low VPD bound.
+        rh_ceiling = rh_pct_for_leaf_vpd(
+            night_t,
+            night_t,
+            targets.target_leaf_vpd_kpa.low,
+            max_rh_pct=targets.effective_max_rh_pct,
+        )
+    else:
+        rh_ceiling = targets.effective_max_rh_pct
     rh_excess = predicted_night_rh - rh_ceiling
     if rh_excess <= 0.0:
         return False, False, 0.0

@@ -197,16 +197,26 @@ def reconcile_lung_room_assist(
         else cur_unmet.user_capped_lung_ventilation_hours
     )
 
-    temp_err = (
-        temp_band.signed_error(gm.air_temp_c)
-        if (gm is not None and targets.control_temperature)
-        else 0.0
-    )
-    rh_excess = (
-        max(0.0, gm.relative_humidity_pct - targets.target_rh_pct.high)
-        if (gm is not None and targets.control_rh)
-        else 0.0
-    )
+    # Keep P1 thermal and mold ceiling overshoots visible when P3 axis targeting is off.
+    if gm is None:
+        temp_err = 0.0
+        rh_excess = 0.0
+    else:
+        cfg = snapshot.config
+        high_temp_override = (
+            gm.air_temp_c > cfg.thermal_dim_start_c
+            and cfg.thermal_critical_shutoff_c > cfg.thermal_dim_start_c
+        )
+        temp_err = (
+            temp_band.signed_error(gm.air_temp_c)
+            if targets.control_temperature
+            else (max(0.0, gm.air_temp_c - cfg.thermal_dim_start_c) if high_temp_override else 0.0)
+        )
+        rh_excess = (
+            max(0.0, gm.relative_humidity_pct - targets.target_rh_pct.high)
+            if targets.control_rh
+            else max(0.0, gm.relative_humidity_pct - targets.effective_max_rh_pct)
+        )
     rh_deficit = (
         max(0.0, targets.target_rh_pct.low - gm.relative_humidity_pct)
         if (gm is not None and targets.control_rh)

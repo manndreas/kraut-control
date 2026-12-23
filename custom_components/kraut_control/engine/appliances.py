@@ -424,10 +424,12 @@ def compute_tent_appliance_plan(
         )
         hum_below_midpoint = ctx.grow_metrics.leaf_vpd_kpa > targets.target_leaf_vpd_kpa.midpoint
     else:
-        dehum_above_midpoint = (
-            targets.control_rh
-            and needs.rh_tent is not None
-            and needs.rh_tent > targets.target_rh_pct.midpoint
+        # In pure temp_only mode (control_rh=False), hold a 3 %RH hysteresis below the P1 ceiling
+        # so compressor dehumidifiers do not short-cycle across the mold/AKF threshold edge.
+        dehum_above_midpoint = needs.rh_tent is not None and (
+            needs.rh_tent > targets.target_rh_pct.midpoint
+            if targets.control_rh
+            else needs.rh_tent > max(30.0, targets.effective_max_rh_pct - 3.0)
         )
         hum_below_midpoint = (
             targets.control_rh
