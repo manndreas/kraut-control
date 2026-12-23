@@ -130,15 +130,31 @@ test("Lit Phase Tip card hydrates via WS, renders structured targets/markdown, a
   assert.ok(root.querySelector(".pt-advance em")?.textContent === "Late Veg");
   assert.ok(root.querySelector(".pt-sub-tip code.pt-code")?.textContent === "pH 5.6–6.2");
 
-  // Clickable Phase button dispatches HA hass-more-info for phase_entity_id
+  // Clickable Phase button dispatches HA hass-more-info for phase_entity_id and carries accessible Label-in-Name
   const moreInfoEvents: string[] = [];
   card.addEventListener("hass-more-info", (ev) => {
     moreInfoEvents.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
   });
   const phaseBtn = root.querySelector<HTMLButtonElement>(".pt-phase-btn");
   assert.ok(phaseBtn);
+  assert.equal(phaseBtn.getAttribute("aria-label"), "Early Veg — Change growth phase");
   phaseBtn.click();
   assert.deepEqual(moreInfoEvents, ["select.flower_tent_growth_phase"]);
+
+  // Targets grid exposes list semantics with backend targets_label, deviations use role="note",
+  // and external chapter link announces new-tab behavior with Label-in-Name.
+  const targetsGrid = root.querySelector(".pt-targets-grid");
+  assert.equal(targetsGrid?.getAttribute("role"), "list");
+  assert.equal(targetsGrid?.getAttribute("aria-label"), "Targets");
+  assert.equal(root.querySelectorAll('.pt-target-tile[role="listitem"]').length, 4);
+  const deviationsEl = root.querySelector(".pt-deviations");
+  assert.equal(deviationsEl?.getAttribute("role"), "note");
+  assert.equal(deviationsEl?.getAttribute("aria-label"), "Customized vs. recommendation");
+  const chapterLink = root.querySelector<HTMLAnchorElement>("a.pt-chapter-link");
+  assert.equal(
+    chapterLink?.getAttribute("aria-label"),
+    "Read full chapter: 02 — Light & Photosynthesis (opens in new tab)",
+  );
 
   // Clickable in-app Field Guide button triggers HA location-changed navigation
   let navEvents = 0;
@@ -388,7 +404,7 @@ test("Phase Tip card supports show_header toggle, 2-col targets, German locale V
       phase_title: "Trocknung",
       targets: [
         { key: "temp", label: "Temperatur", value: "18–20 °C", detail: "0/24 dunkel" },
-        { key: "rh", label: "Ziel-rF", value: "55–60% rF", detail: "Max 65% rF" },
+        { key: "rh", label: "Ziel-rF", value: "55–60\u00a0% rF", detail: "Max 65\u00a0% rF" },
       ],
       chapter_label: "Trocknungs-Kapitel",
       chapter_url: "http://example.invalid/drying",
@@ -407,6 +423,7 @@ test("Phase Tip card supports show_header toggle, 2-col targets, German locale V
     const link = root.querySelector("a.pt-chapter-link") as HTMLAnchorElement | null;
     assert.ok(link);
     assert.equal(link.getAttribute("href"), "http://example.invalid/drying");
+    assert.equal(link.getAttribute("aria-label"), "Trocknungs-Kapitel (öffnet in neuem Tab)");
     assert.ok(link.textContent!.includes("Trocknungs-Kapitel"));
 
     // Minimal payload with no phase_title / no targets renders cleanly without empty blocks
@@ -715,6 +732,123 @@ test("Phase Tip card preserves loaded phase content on transient background refr
     await settle(card);
     assert.equal(card.shadowRoot!.querySelector(".pt-refresh-error"), null);
     assert.ok(card.shadowRoot!.textContent!.includes("Early Veg"));
+  } finally {
+    card.remove();
+  }
+});
+
+test("Phase Tip card guards display-only setConfig, supports field_guide_path override, heading fallback, config form, and dynamic getCardSize", async () => {
+  const form = KrautControlPhaseTipCard.getConfigForm() as {
+    schema: Array<{ name: string }>;
+    computeLabel: (field: { name: string }) => string;
+  };
+  assert.ok(form.schema.some((f) => f.name === "field_guide_path"));
+  assert.equal(
+    form.computeLabel({ name: "field_guide_path" }),
+    "Field Guide navigation path (optional)",
+  );
+
+  const card = new KrautControlPhaseTipCard();
+  document.body.appendChild(card);
+
+  const wsCalls: Array<Record<string, unknown>> = [];
+  let failNext = false;
+  let activePayload: PhaseTipPayload = {
+    found: true,
+    language: "en",
+    growbox: "Tent Alpha",
+    heading: "",
+    phase: "late_flower",
+    phase_title: "Late Flower",
+    phase_entity_id: "select.tent_phase",
+    targets_label: "Targets",
+    targets: [
+      { key: "temp", label: "Temperature", value: "22–24 °C", detail: "Night 18–20 °C" },
+      { key: "rh", label: "Target RH", value: "42–48% RH", detail: "Max 52% RH" },
+      { key: "vpd", label: "Leaf VPD", value: "1.30–1.60 kPa" },
+      { key: "dli", label: "DLI", value: "35–45 mol/m²/d", detail: "810–1042 µmol/m²/s" },
+    ],
+    deviates_label: "Customized vs. recommendation",
+    rec_short: "rec.",
+    deviations: [
+      { label: "Day temp", configured: "23–25 °C", recommended: "22–24 °C", source: "Offset" },
+    ],
+    tips: ["Tip 1", "Tip 2", "Tip 3", "**When to advance:** Press **Finish run (Drying)**."],
+    substrate_tips: [
+      { label: "Substrate", name: "Coco", vwc_band: "35–62", tip: "Feed pH 5.6–6.2." },
+    ],
+    field_guide_path: null,
+    chapter_label: "Read full chapter: 08 — Harvest",
+    chapter_url: "https://example.invalid/ch08.md",
+  };
+
+  const makeHass = (phaseState = "late_flower"): HomeAssistant => ({
+    locale: { language: "en" },
+    states: { "select.tent_phase": { state: phaseState } },
+    callWS: async <T>(msg: Record<string, unknown>) => {
+      wsCalls.push(msg);
+      if (failNext) throw new Error("transient refresh error");
+      return activePayload as unknown as T;
+    },
+  });
+
+  try {
+    // Cold-start card size matches meta.ts (4)
+    assert.equal(card.getCardSize(), 4);
+
+    card.setConfig({ growbox: "Tent Alpha", show_header: true });
+    card.hass = makeHass();
+    await settle(card);
+    assert.equal(wsCalls.length, 1);
+
+    // Empty heading falls back cleanly, field_guide_path: null hides the guide button, and full payload scales cardSize > 4
+    const root = card.shadowRoot!;
+    assert.equal(
+      root.querySelector(".kc-card-title span")?.textContent?.trim(),
+      "Field Guide · Phase Tip",
+    );
+    assert.equal(root.querySelector(".pt-guide-btn"), null);
+    assert.ok(card.getCardSize() >= 7);
+
+    // Trigger transient refresh error to verify display-only setConfig preserves error and avoids WS refetch
+    failNext = true;
+    card.hass = makeHass("drying");
+    await settle(card);
+    assert.equal(wsCalls.length, 2);
+    assert.ok(root.querySelector(".pt-refresh-error"));
+
+    // Toggling show_header or setting field_guide_path must NOT refetch or clear the active error
+    card.setConfig({
+      growbox: "Tent Alpha",
+      show_header: false,
+      field_guide_path: "/lovelace/my-guide",
+    });
+    await settle(card);
+    assert.equal(wsCalls.length, 2);
+    assert.ok(root.querySelector(".pt-refresh-error"));
+    assert.equal(root.querySelector(".kc-card-header"), null);
+
+    // Custom field_guide_path override reveals the Field Guide button and navigates to that exact path
+    const guideBtn = root.querySelector<HTMLButtonElement>(".pt-guide-btn");
+    assert.ok(guideBtn);
+    const prevPath = window.location.pathname;
+    guideBtn.click();
+    assert.equal(window.location.pathname, "/lovelace/my-guide");
+    window.history.replaceState(null, "", prevPath || "/");
+
+    // Changing language triggers immediate WS resync and clears error
+    failNext = false;
+    activePayload = { found: false, language: "de", heading: "Kraut-Guide · Phasen-Tipp" };
+    card.setConfig({
+      growbox: "Tent Alpha",
+      show_header: false,
+      field_guide_path: "/lovelace/my-guide",
+      language: "de",
+    });
+    await settle(card);
+    assert.equal(wsCalls.length, 3);
+    assert.equal(wsCalls[2].language, "de");
+    assert.equal(card.getCardSize(), 2);
   } finally {
     card.remove();
   }

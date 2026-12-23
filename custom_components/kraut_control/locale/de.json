@@ -1161,6 +1161,7 @@
     "action_hint_error": "Handlungshinweis konnte nicht aktualisiert werden:"
   },
   "phase_tip_card": {
+    "heading_fallback": "Kraut-Guide · Phasen-Tipp",
     "loading": "KrautControl-Phasentipp wird geladen…",
     "waiting": "Warte auf KrautControl…",
     "empty_growbox": "Keine aktive KrautControl-Growbox gefunden.",
@@ -1168,7 +1169,8 @@
     "open_field_guide": "Kraut-Guide öffnen",
     "open_phase_details": "Wachstumsphase wechseln",
     "change_phase": "Phase",
-    "advance_heading": "Wann weiter"
+    "advance_heading": "Wann weiter",
+    "opens_in_new_tab": "öffnet in neuem Tab"
   },
   "irrigation_card": {
     "heading": "Bewässerung & Substrat",

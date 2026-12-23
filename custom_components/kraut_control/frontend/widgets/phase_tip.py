@@ -23,6 +23,7 @@ from ...const import (
 )
 from ...i18n import normalize_language, t_section
 from ...identifiers import entry_display_name
+from ..const import FIELD_GUIDE_VIEW_PATH
 from ..dashboard.common import (
     _build_entry_paths,
     _build_status_alert_configs,
@@ -71,7 +72,7 @@ def build_phase_tip_response(
     entity_reg = er.async_get(hass)
     entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
     coord = entry.runtime_data.coordinator
-    eff_targets = coord.effective_targets()
+    eff_targets = coord.build_effective_targets()
     payload = build_phase_tip_payload(
         coord.stored_state.active_phase,
         genetics=_entry_genetics(entry),
@@ -97,15 +98,25 @@ def build_phase_tip_response(
     )
     loaded_entries = _loaded_entries(hass)
     sidebar_enabled = _has_sidebar_dashboard(loaded_entries)
+    show_guide_tab = any(
+        bool(item.options.get(CONF_SHOW_FIELD_GUIDE, DEFAULT_SHOW_FIELD_GUIDE))
+        for item in loaded_entries
+    )
     entry_paths = _build_entry_paths(
         loaded_entries,
         has_lung_rooms=any(
             item.runtime_data.coordinator.lung_room_subentry is not None for item in loaded_entries
         ),
-        show_guide_tab=any(
-            bool(item.options.get(CONF_SHOW_FIELD_GUIDE, DEFAULT_SHOW_FIELD_GUIDE))
-            for item in loaded_entries
-        ),
+        show_guide_tab=show_guide_tab,
+    )
+    field_guide_path = (
+        _resolve_dashboard_nav_path(
+            FIELD_GUIDE_VIEW_PATH,
+            standalone=True,
+            sidebar_enabled=sidebar_enabled,
+        )
+        if show_guide_tab
+        else None
     )
     journal_path = _resolve_dashboard_nav_path(
         _subview_paths_for(entry_paths[entry.entry_id])[0],
@@ -156,6 +167,6 @@ def build_phase_tip_response(
         "substrate_tips": payload["substrate_tips"],
         "chapter_label": payload["chapter_label"],
         "chapter_url": payload["chapter_url"],
-        "field_guide_path": payload["field_guide_path"],
+        "field_guide_path": field_guide_path,
         "markdown": payload["markdown"],
     }

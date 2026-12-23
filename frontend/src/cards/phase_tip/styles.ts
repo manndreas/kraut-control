@@ -15,6 +15,25 @@
 import { css } from "lit";
 
 export const PHASE_TIP_STYLES = css`
+  :host {
+    /* WCAG 2.1 AA contrast-safe mixes across HA Light (#fff/#f0f0f0) and Dark (#1c1c1c/#282828). */
+    --pt-muted-on-subtle: color-mix(
+      in srgb,
+      var(--secondary-text-color) 70%,
+      var(--primary-text-color)
+    );
+    --pt-primary-icon: color-mix(
+      in srgb,
+      var(--primary-color, #03a9f4) 68%,
+      var(--primary-text-color)
+    );
+    --pt-primary-link: color-mix(
+      in srgb,
+      var(--primary-color, #03a9f4) 56%,
+      var(--primary-text-color)
+    );
+  }
+
   ha-card {
     padding: 14px 16px 13px;
   }
@@ -47,8 +66,7 @@ export const PHASE_TIP_STYLES = css`
     align-items: center;
     gap: 6px;
     min-height: 32px;
-    padding: 3px 8px 3px 6px;
-    margin: -3px 0 -3px -6px;
+    padding: 4px 8px 4px 6px;
     border: none;
     border-radius: var(--kc-radius-m, 10px);
     background: transparent;
@@ -70,15 +88,15 @@ export const PHASE_TIP_STYLES = css`
   }
 
   .pt-phase-icon.is-veg {
-    color: var(--success-color, #43a047);
+    color: color-mix(in srgb, var(--success-color, #43a047) 82%, var(--primary-text-color));
   }
 
   .pt-phase-icon.is-flower {
-    color: #f59e0b;
+    color: color-mix(in srgb, #f59e0b 64%, var(--primary-text-color));
   }
 
   .pt-phase-icon.is-post {
-    color: var(--info-color, #039be5);
+    color: color-mix(in srgb, var(--info-color, #039be5) 76%, var(--primary-text-color));
   }
 
   .pt-phase-title {
@@ -89,12 +107,13 @@ export const PHASE_TIP_STYLES = css`
   }
 
   .pt-phase-drill {
-    opacity: 0.5;
+    /* Inherit .kc-drill-icon resting opacity (0.85) so Light & Dark contrast stay >= 3.0:1. */
+    transition: opacity 0.15s ease, color 0.15s ease;
   }
 
   .pt-phase-btn:hover .pt-phase-drill {
-    opacity: 0.95;
-    color: var(--primary-color, #03a9f4);
+    opacity: 1;
+    color: var(--pt-primary-icon);
   }
 
   .pt-recipe-badge {
@@ -107,7 +126,7 @@ export const PHASE_TIP_STYLES = css`
 
   .pt-recipe-badge ha-icon {
     --mdc-icon-size: 13px;
-    color: #7c3aed;
+    color: color-mix(in srgb, #8b5cf6 72%, var(--primary-text-color));
   }
 
   /* ── Tier 2: Active Deviations Callout ─────────────────────────────────── */
@@ -134,7 +153,7 @@ export const PHASE_TIP_STYLES = css`
 
   .pt-dev-header ha-icon {
     --mdc-icon-size: 16px;
-    color: color-mix(in srgb, var(--warning-color, #d97706) 82%, var(--primary-text-color));
+    color: var(--kc-warn-accent);
     flex-shrink: 0;
   }
 
@@ -176,7 +195,7 @@ export const PHASE_TIP_STYLES = css`
   }
 
   .pt-dev-meta {
-    color: var(--secondary-text-color);
+    color: var(--pt-muted-on-subtle);
   }
 
   @container (max-width: 440px) {
@@ -217,7 +236,7 @@ export const PHASE_TIP_STYLES = css`
     font-size: var(--kc-font-xs);
     font-weight: 600;
     line-height: 1.25;
-    color: var(--secondary-text-color);
+    color: var(--pt-muted-on-subtle);
   }
 
   .pt-target-head ha-icon {
@@ -226,19 +245,19 @@ export const PHASE_TIP_STYLES = css`
   }
 
   .pt-target-tile.is-temp .pt-target-head ha-icon {
-    color: #ef6c00;
+    color: color-mix(in srgb, #ef6c00 76%, var(--primary-text-color));
   }
 
   .pt-target-tile.is-rh .pt-target-head ha-icon {
-    color: var(--info-color, #039be5);
+    color: color-mix(in srgb, var(--info-color, #039be5) 70%, var(--primary-text-color));
   }
 
   .pt-target-tile.is-vpd .pt-target-head ha-icon {
-    color: var(--success-color, #43a047);
+    color: color-mix(in srgb, var(--success-color, #43a047) 76%, var(--primary-text-color));
   }
 
   .pt-target-tile.is-dli .pt-target-head ha-icon {
-    color: #f59e0b;
+    color: color-mix(in srgb, #f59e0b 64%, var(--primary-text-color));
   }
 
   .pt-target-val {
@@ -249,7 +268,7 @@ export const PHASE_TIP_STYLES = css`
   .pt-target-detail {
     font-size: var(--kc-font-xs);
     line-height: 1.3;
-    color: var(--secondary-text-color);
+    color: var(--pt-muted-on-subtle);
     font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
   }
@@ -285,8 +304,7 @@ export const PHASE_TIP_STYLES = css`
     height: 5px;
     margin-top: 7px;
     border-radius: 50%;
-    background: var(--primary-color, #03a9f4);
-    opacity: 0.72;
+    background: var(--pt-primary-icon);
     flex-shrink: 0;
   }
 
@@ -323,7 +341,7 @@ export const PHASE_TIP_STYLES = css`
 
   .pt-advance ha-icon {
     --mdc-icon-size: 17px;
-    color: var(--primary-color, #03a9f4);
+    color: var(--pt-primary-icon);
     margin-top: 1px;
     flex-shrink: 0;
   }
@@ -364,7 +382,7 @@ export const PHASE_TIP_STYLES = css`
 
   .pt-sub-head ha-icon {
     --mdc-icon-size: 16px;
-    color: var(--info-color, #039be5);
+    color: color-mix(in srgb, var(--info-color, #039be5) 76%, var(--primary-text-color));
     flex-shrink: 0;
   }
 
@@ -407,16 +425,17 @@ export const PHASE_TIP_STYLES = css`
 
   .pt-guide-btn ha-icon:first-child {
     --mdc-icon-size: 15px;
-    color: var(--primary-color, #03a9f4);
+    color: var(--pt-primary-icon);
   }
 
   .pt-guide-btn .pt-guide-chev {
     --mdc-icon-size: 14px;
-    opacity: 0.7;
+    opacity: 0.85;
   }
 
   .pt-chapter-link {
-    display: inline;
+    display: inline-block;
+    padding: 4px 0;
     color: var(--secondary-text-color);
     font-weight: 600;
     line-height: 1.4;
@@ -425,7 +444,7 @@ export const PHASE_TIP_STYLES = css`
   }
 
   .pt-chapter-link:hover {
-    color: var(--primary-color, #03a9f4);
+    color: var(--pt-primary-link);
     text-decoration: underline;
   }
 
@@ -437,7 +456,7 @@ export const PHASE_TIP_STYLES = css`
     --mdc-icon-size: 12px;
     margin-left: 4px;
     vertical-align: -2px;
-    opacity: 0.72;
+    opacity: 0.85;
   }
 
   .pt-chapter-link:hover .pt-chapter-tail ha-icon {
@@ -463,6 +482,7 @@ export const PHASE_TIP_STYLES = css`
 
   @media (prefers-reduced-motion: reduce) {
     .pt-phase-btn,
+    .pt-phase-drill,
     .pt-chapter-link {
       transition: none;
     }

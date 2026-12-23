@@ -472,7 +472,7 @@ export const KC_CARD_CHROME_STYLES = css`
     font-weight: 600;
     line-height: 1.3;
     background: var(--kc-surface-subtle);
-    color: var(--secondary-text-color);
+    color: color-mix(in srgb, var(--secondary-text-color) 70%, var(--primary-text-color));
     border: 1px solid var(--kc-divider);
   }
 

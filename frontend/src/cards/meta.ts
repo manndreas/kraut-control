@@ -52,6 +52,7 @@ const _COMMON_LABELS_EN: Readonly<Record<string, string>> = {
   entity: "Growbox entity (optional)",
   journal_path: "Journal navigation path (optional)",
   devices_path: "Devices navigation path (optional)",
+  field_guide_path: "Field Guide navigation path (optional)",
   navigation_path: "Navigation path (optional)",
   default_metric: "Default metric",
   default_range: "Default time range",
@@ -67,6 +68,7 @@ const _COMMON_LABELS_DE: Readonly<Record<string, string>> = {
   entity: "Growbox-Entität (optional)",
   journal_path: "Journal-Navigationspfad (optional)",
   devices_path: "Geräte-Navigationspfad (optional)",
+  field_guide_path: "Kraut-Guide-Navigationspfad (optional)",
   navigation_path: "Navigationspfad (optional)",
   default_metric: "Standard-Messwert",
   default_range: "Standard-Zeitraum",
@@ -300,7 +302,10 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
       type: "custom:kraut-control-phase-tip-card",
       show_header: true,
     }),
-    configForm: () => buildStandardConfigForm(),
+    configForm: () =>
+      buildStandardConfigForm({
+        beforeEntity: [{ name: "field_guide_path", selector: { text: {} } }],
+      }),
     cardSize: 4,
     gridOptions: { columns: "full", rows: "auto" },
   },

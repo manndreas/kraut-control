@@ -1161,6 +1161,7 @@
     "action_hint_error": "Could not update action hint:"
   },
   "phase_tip_card": {
+    "heading_fallback": "Field Guide · Phase Tip",
     "loading": "Loading KrautControl phase tip…",
     "waiting": "Waiting for KrautControl…",
     "empty_growbox": "No active KrautControl growbox found.",
@@ -1168,7 +1169,8 @@
     "open_field_guide": "Open Field Guide",
     "open_phase_details": "Change growth phase",
     "change_phase": "Phase",
-    "advance_heading": "When to advance"
+    "advance_heading": "When to advance",
+    "opens_in_new_tab": "opens in new tab"
   },
   "irrigation_card": {
     "heading": "Irrigation & Substrate",

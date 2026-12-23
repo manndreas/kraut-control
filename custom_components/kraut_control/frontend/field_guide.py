@@ -220,8 +220,13 @@ def _fmt_seconds(value: float, loc: str) -> str:
     return f"{format_number(value, loc)} s"
 
 
+def _pct_suffix(loc: str) -> str:
+    """Return locale-appropriate percent suffix (DIN 5008 non-breaking space in German)."""
+    return "\u00a0%" if normalize_language(loc) == "de" else "%"
+
+
 def _fmt_pct(value: float, loc: str) -> str:
-    return f"{format_number(value, loc)}%"
+    return f"{format_number(value, loc)}{_pct_suffix(loc)}"
 
 
 def _fmt_named_deviation(key: str, name: str, loc: str) -> str:
@@ -351,10 +356,12 @@ def compute_tent_guide_deviations(
                 key="target_rh",
                 label_fn=lambda loc: t(loc, "guide.deviations.target_rh"),
                 recommended_fn=lambda loc: (
-                    f"{format_band(baseline.target_rh_pct.low, baseline.target_rh_pct.high, loc)}%"
+                    f"{format_band(baseline.target_rh_pct.low, baseline.target_rh_pct.high, loc)}"
+                    f"{_pct_suffix(loc)}"
                 ),
                 configured_fn=lambda loc: (
-                    f"{format_band(effective_targets.target_rh_pct.low, effective_targets.target_rh_pct.high, loc)}%"
+                    f"{format_band(effective_targets.target_rh_pct.low, effective_targets.target_rh_pct.high, loc)}"
+                    f"{_pct_suffix(loc)}"
                 ),
                 source_fn=_target_source,
             )
@@ -490,9 +497,10 @@ def build_phase_tip_payload(
     phase_title = f"{base_title} ({clean_recipe})" if clean_recipe else base_title
 
     rh_unit = t(lang, "format.rh_unit")
+    pct = _pct_suffix(lang)
     day_temp_str = f"{format_band(targets.day_temp_c.low, targets.day_temp_c.high, lang)} °C"
     rh_str = (
-        f"{format_band(targets.target_rh_pct.low, targets.target_rh_pct.high, lang)}% {rh_unit}"
+        f"{format_band(targets.target_rh_pct.low, targets.target_rh_pct.high, lang)}{pct} {rh_unit}"
     )
     target_parts: list[str] = [day_temp_str, rh_str]
     temp_target: PhaseTipTarget = {
@@ -516,7 +524,7 @@ def build_phase_tip_payload(
             "value": rh_str,
             "detail": (
                 f"{t(lang, 'guide.ui.max_prefix')} "
-                f"{format_number(targets.effective_max_rh_pct, lang)}% {rh_unit}"
+                f"{format_number(targets.effective_max_rh_pct, lang)}{pct} {rh_unit}"
             ),
         },
     ]
@@ -597,32 +605,34 @@ def build_phase_tip_payload(
         lines.append(f"*{deviates_label}:* {dev_summary}")
     lines.extend(["", *(f"- {tip}" for tip in tips)])
 
-    seen_subs: list[SubstrateType] = []
-    for sub in substrates:
-        if sub not in seen_subs:
-            seen_subs.append(sub)
+    # Post-harvest drying/curing have no active root-zone irrigation or VWC target band.
     substrate_tips: list[PhaseTipSubstrateNote] = []
-    substrate_label = t(lang, "guide.ui.substrate_label")
-    for sub in seen_subs:
-        sub_prof = SUBSTRATE_PROFILES[sub]
-        is_flower = phase in (
-            GrowthPhase.STRETCH,
-            GrowthPhase.EARLY_FLOWER,
-            GrowthPhase.LATE_FLOWER,
-        )
-        vwc = sub_prof.flower_vwc_pct if is_flower else sub_prof.veg_vwc_pct
-        sub_name = t(lang, f"guide.substrates.{sub.value}.name")
-        sub_tip = t(lang, f"guide.substrates.{sub.value}.tip")
-        vwc_band = format_band(vwc.low, vwc.high, lang)
-        substrate_tips.append(
-            {
-                "label": substrate_label,
-                "name": sub_name,
-                "vwc_band": vwc_band,
-                "tip": sub_tip,
-            }
-        )
-        lines.append(f"- **{substrate_label} ({sub_name}, VWC `{vwc_band}%`):** {sub_tip}")
+    if phase not in (GrowthPhase.DRYING, GrowthPhase.CURING):
+        seen_subs: list[SubstrateType] = []
+        for sub in substrates:
+            if sub not in seen_subs:
+                seen_subs.append(sub)
+        substrate_label = t(lang, "guide.ui.substrate_label")
+        for sub in seen_subs:
+            sub_prof = SUBSTRATE_PROFILES[sub]
+            is_flower = phase in (
+                GrowthPhase.STRETCH,
+                GrowthPhase.EARLY_FLOWER,
+                GrowthPhase.LATE_FLOWER,
+            )
+            vwc = sub_prof.flower_vwc_pct if is_flower else sub_prof.veg_vwc_pct
+            sub_name = t(lang, f"guide.substrates.{sub.value}.name")
+            sub_tip = t(lang, f"guide.substrates.{sub.value}.tip")
+            vwc_band = format_band(vwc.low, vwc.high, lang)
+            substrate_tips.append(
+                {
+                    "label": substrate_label,
+                    "name": sub_name,
+                    "vwc_band": vwc_band,
+                    "tip": sub_tip,
+                }
+            )
+            lines.append(f"- **{substrate_label} ({sub_name}, VWC `{vwc_band}{pct}`):** {sub_tip}")
 
     lines.extend(["", f"[{chapter_label}]({ch_url})"])
     return {

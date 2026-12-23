@@ -305,6 +305,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   WCAG AA contrast across completed phase chips, validation errors, primary
   hover states, role/phase accents, shared `.kc-drill-icon` (`opacity: 0.85`),
   and shared `.kc-trichome-bar` segments.
+- **Phase Tip Card (`phase-tip-card`):** Switched `build_phase_tip_response()`
+  to live `coord.build_effective_targets()` so phase, recipe, and offset
+  changes immediately update targets without ghost deviations; resolved
+  `field_guide_path` via `_resolve_dashboard_nav_path()` gated by
+  `show_field_guide` and `register_sidebar_dashboard` (fixing `/lovelace/` 404s
+  on custom dashboards, dead buttons, and `section: phase_tip` heading taps)
+  and added an optional `field_guide_path` card config override; suppressed
+  active root-zone `substrate_tips` during post-harvest `drying` and `curing`;
+  unified German DIN 5008 non-breaking spaces before `%` across targets,
+  deviations, and Markdown; added display-only `setConfig` guards,
+  dynamic `getCardSize()` with cold-start parity, defensive `heading_fallback`,
+  Label-in-Name `aria-label`s for the phase button and external chapter link
+  (announcing new-tab navigation), `role="list"`/`role="listitem"` on targets,
+  `role="note"` on deviations, `>= 24 px` chapter-link touch targets, removed
+  `.pt-phase-btn` negative margins, and upgraded Light/Dark WCAG AA contrast
+  across all phase/metric/recipe/deviation/footer accents plus shared
+  `.kc-badge` headers.
 - **Dashboard Cards, Timers & Mobile Polish:** Preserved card content during
   brief refresh errors, fixed clock-skew countdown drift and stale `"1 min"`
   timers (syncing on browser tab resume), made Curing jar gauges

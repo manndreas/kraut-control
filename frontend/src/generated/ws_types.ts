@@ -341,7 +341,7 @@ export interface PhaseTipPayload {
   substrate_tips?: PhaseTipSubstrateNote[];
   chapter_label?: string;
   chapter_url?: string;
-  field_guide_path?: string;
+  field_guide_path?: string | null;
   markdown?: string;
   empty_message?: string;
 }

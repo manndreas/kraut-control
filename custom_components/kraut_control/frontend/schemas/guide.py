@@ -323,6 +323,6 @@ class PhaseTipPayload(TypedDict):
     substrate_tips: NotRequired[list[PhaseTipSubstrateNote]]
     chapter_label: NotRequired[str]
     chapter_url: NotRequired[str]
-    field_guide_path: NotRequired[str]
+    field_guide_path: NotRequired[str | None]
     markdown: NotRequired[str]
     empty_message: NotRequired[str]

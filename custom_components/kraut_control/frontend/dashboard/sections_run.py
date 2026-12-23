@@ -231,6 +231,7 @@ def _build_field_guide_tip_section(
     force: bool = False,
     standalone: bool = False,
     sidebar_enabled: bool = True,
+    show_guide_tab: bool = True,
 ) -> dict[str, Any] | None:
     """Build contextual live Field Guide Phase Tip section when enabled or requested."""
     if not force and not _show_field_guide_for_entry(entry):
@@ -243,12 +244,16 @@ def _build_field_guide_tip_section(
         "icon": "mdi:book-open-page-variant-outline",
     }
     if (
-        guide_nav := _resolve_dashboard_nav_path(
-            FIELD_GUIDE_VIEW_PATH,
-            standalone=standalone,
-            sidebar_enabled=sidebar_enabled,
+        show_guide_tab
+        and (
+            guide_nav := _resolve_dashboard_nav_path(
+                FIELD_GUIDE_VIEW_PATH,
+                standalone=standalone,
+                sidebar_enabled=sidebar_enabled,
+            )
         )
-    ) is not None:
+        is not None
+    ):
         heading["tap_action"] = {
             "action": "navigate",
             "navigation_path": guide_nav,

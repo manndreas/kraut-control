@@ -249,9 +249,9 @@ export class WidgetDataController<T> implements ReactiveController {
     const shouldResync = options?.resync ?? true;
     if (targetChanged || shouldResync) {
       this._lastWatchKey = "";
+      this._error = null;
+      this._retryAfterMs = 0;
     }
-    this._error = null;
-    this._retryAfterMs = 0;
     if (this._hass && shouldResync) {
       this.sync(forceRefresh);
     }

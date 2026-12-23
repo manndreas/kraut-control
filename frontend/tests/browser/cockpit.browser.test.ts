@@ -411,7 +411,7 @@ test("kraut-control-phase-tip-card adapts target grid via @container, renders in
     targets_label: "Ziele",
     targets: [
       { key: "temp", label: "Temperatur", value: "21–23 °C", detail: "Nacht 17–19 °C" },
-      { key: "rh", label: "Ziel-rF", value: "40–45% rF", detail: "Max 52% rF" },
+      { key: "rh", label: "Ziel-rF", value: "40–45\u00a0% rF", detail: "Max 52\u00a0% rF" },
       { key: "vpd", label: "Blatt-VPD", value: "1,35–1,55 kPa" },
       { key: "dli", label: "DLI", value: "35–42 mol/m²/d", detail: "810–972 µmol/m²/s" },
     ],
@@ -426,7 +426,7 @@ test("kraut-control-phase-tip-card adapts target grid via @container, renders in
       },
     ],
     tips: [
-      "Botrytis-Schutz: rF bei `42–48%` auf den **Brakteen** halten (<img src=x onerror=alert(1)>).",
+      "Botrytis-Schutz: rF bei `42–48 %` auf den **Brakteen** halten (<img src=x onerror=alert(1)>).",
       "**Wann weiter:** **Grow abschließen (Trocknung)** auslösen.",
     ],
     substrate_tips: [
@@ -437,8 +437,8 @@ test("kraut-control-phase-tip-card adapts target grid via @container, renders in
         tip: "Nährlösung bei `pH 5,6–6,2` geben.",
       },
     ],
-    field_guide_path: "field-guide",
-    chapter_label: "Vollständiges Kapitel lesen: 08 — Ernte",
+    field_guide_path: "/kraut-control/field-guide",
+    chapter_label: "Vollständiges Kapitel lesen: 08 — Ernte, Trocknung & Curing",
     chapter_url: "https://example.invalid/ch08.md",
   };
 
@@ -456,28 +456,53 @@ test("kraut-control-phase-tip-card adapts target grid via @container, renders in
     const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
     expect(haCard).not.toBeNull();
     expect(getComputedStyle(grid).gridTemplateColumns.split(" ").length).toBe(4);
+    expect(grid.getAttribute("role")).toBe("list");
+    expect(grid.getAttribute("aria-label")).toBe("Ziele");
+    expect(card.shadowRoot?.querySelector(".pt-deviations")?.getAttribute("role")).toBe("note");
     assertZeroOverflow(haCard!);
     expect(card.shadowRoot?.textContent || "").not.toContain("**Wann weiter:**");
-    expect(card.shadowRoot?.textContent || "").not.toContain("`42–48%`");
+    expect(card.shadowRoot?.textContent || "").not.toContain("`42–48 %`");
     expect(card.shadowRoot?.querySelector("img")).toBeNull();
 
-    // Clickable Phase pill dispatches composed hass-more-info
+    // Clickable Phase pill dispatches composed hass-more-info and meets >= 24px touch height
     let moreInfoId = "";
     card.addEventListener("hass-more-info", (ev) => {
       moreInfoId = (ev as CustomEvent<{ entityId: string }>).detail.entityId;
     });
-    card.shadowRoot?.querySelector<HTMLButtonElement>(".pt-phase-btn")?.click();
+    const phaseBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(".pt-phase-btn");
+    expect(phaseBtn).not.toBeNull();
+    expect(phaseBtn!.getAttribute("aria-label")).toBe("Späte Blüte — Wachstumsphase wechseln");
+    expect(phaseBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+    phaseBtn!.click();
     expect(moreInfoId).toBe("select.blutezelt_growth_phase");
 
-    // 360px mobile collapses target grid to 2 columns with zero horizontal overflow,
-    // and trailing chapter link word + open-in-new icon stay glued on the same line
-    wrapper.style.width = "360px";
-    await nextFrame(card);
-    expect(getComputedStyle(grid).gridTemplateColumns.split(" ").length).toBe(2);
-    assertZeroOverflow(haCard!);
-    const chapterTail = card.shadowRoot?.querySelector<HTMLElement>(".pt-chapter-tail");
-    expect(chapterTail).not.toBeNull();
-    expect(getComputedStyle(chapterTail!).whiteSpace).toBe("nowrap");
+    // Guide button and external chapter link both clear WCAG 2.5.8 >= 24px height
+    const guideBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(".pt-guide-btn");
+    const chapterLink = card.shadowRoot?.querySelector<HTMLAnchorElement>("a.pt-chapter-link");
+    expect(guideBtn).not.toBeNull();
+    expect(chapterLink).not.toBeNull();
+    expect(guideBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(32);
+    expect(chapterLink!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+    expect(chapterLink!.getAttribute("aria-label")).toBe(
+      "Vollständiges Kapitel lesen: 08 — Ernte, Trocknung & Curing (öffnet in neuem Tab)",
+    );
+
+    // 412px 1-column HA section & 360px mobile collapse target grid to 2 columns, stack deviation rows,
+    // keep >= 24px interactive targets, zero horizontal overflow, and bind trailing link word + icon.
+    for (const width of ["412px", "360px"]) {
+      wrapper.style.width = width;
+      await nextFrame(card);
+      expect(getComputedStyle(grid).gridTemplateColumns.split(" ").length).toBe(2);
+      const devRow = card.shadowRoot?.querySelector<HTMLElement>(".pt-dev-row");
+      expect(devRow).not.toBeNull();
+      expect(getComputedStyle(devRow!).flexDirection).toBe("column");
+      assertZeroOverflow(haCard!);
+      expect(phaseBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+      expect(chapterLink!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+      const chapterTail = card.shadowRoot?.querySelector<HTMLElement>(".pt-chapter-tail");
+      expect(chapterTail).not.toBeNull();
+      expect(getComputedStyle(chapterTail!).whiteSpace).toBe("nowrap");
+    }
   } finally {
     cleanup();
   }

@@ -64,6 +64,7 @@ class _SectionBuildContext:
     standalone: bool = True
     sidebar_enabled: bool = True
     journal_path: str | None = None
+    show_guide_tab: bool = True
 
 
 _SectionBuilder = Callable[[_SectionBuildContext], dict[str, Any] | None]
@@ -128,6 +129,7 @@ _SECTION_BUILDERS: Final[dict[str, _SectionBuilder]] = {
         force=True,
         standalone=ctx.standalone,
         sidebar_enabled=ctx.sidebar_enabled,
+        show_guide_tab=ctx.show_guide_tab,
     ),
     "activity": lambda ctx: _build_activity_log_section(
         ctx.entity_reg,
@@ -762,6 +764,7 @@ def build_section_config(
                 standalone=True,
                 sidebar_enabled=sidebar_enabled,
                 journal_path=journal_nav,
+                show_guide_tab=show_guide_tab,
             )
         )
         if built is None:

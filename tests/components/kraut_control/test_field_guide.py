@@ -352,27 +352,37 @@ def test_field_guide_metadata_and_markdown_bilingual_coverage() -> None:
     for lang in ("en", "de"):
         advance_marker = "**When to advance:**" if lang == "en" else "**Wann weiter:**"
         for phase in GrowthPhase:
-            tip_photo = str(
-                build_phase_tip_payload(
-                    phase,
-                    genetics=GeneticsType.PHOTOPERIOD,
-                    substrates=[SubstrateType.COCO_ROCKWOOL, SubstrateType.COCO_ROCKWOOL],
-                    language=lang,
-                )["markdown"]
+            tip_photo_payload = build_phase_tip_payload(
+                phase,
+                genetics=GeneticsType.PHOTOPERIOD,
+                substrates=[SubstrateType.COCO_ROCKWOOL, SubstrateType.COCO_ROCKWOOL],
+                language=lang,
             )
-            tip_auto = str(
-                build_phase_tip_payload(
-                    phase,
-                    genetics=GeneticsType.AUTOFLOWER,
-                    substrates=[SubstrateType.LIVING_SOIL, SubstrateType.STANDARD_SOIL],
-                    language=lang,
-                    autoflower_hours_on=20.0,
-                    custom_recipe_name="Custom Kush",
-                    propagation_dome_used=True,
-                )["markdown"]
+            tip_auto_payload = build_phase_tip_payload(
+                phase,
+                genetics=GeneticsType.AUTOFLOWER,
+                substrates=[SubstrateType.LIVING_SOIL, SubstrateType.STANDARD_SOIL],
+                language=lang,
+                autoflower_hours_on=20.0,
+                custom_recipe_name="Custom Kush",
+                propagation_dome_used=True,
             )
-            assert "Coco" in tip_photo
-            assert "Living Soil" in tip_auto
+            tip_photo = str(tip_photo_payload["markdown"])
+            tip_auto = str(tip_auto_payload["markdown"])
+            if phase in (GrowthPhase.DRYING, GrowthPhase.CURING):
+                assert tip_photo_payload["substrate_tips"] == []
+                assert tip_auto_payload["substrate_tips"] == []
+                assert "Coco" not in tip_photo
+                assert "Living Soil" not in tip_auto
+            else:
+                assert len(tip_photo_payload["substrate_tips"]) == 1
+                assert len(tip_auto_payload["substrate_tips"]) == 2
+                assert "Coco" in tip_photo
+                assert "Living Soil" in tip_auto
+                if lang == "de":
+                    assert "\u00a0%`)" in tip_photo
+                else:
+                    assert "%`)" in tip_photo
             assert "(Custom Kush)" in tip_auto
             assert advance_marker in tip_photo
             if phase is GrowthPhase.DRYING:
@@ -502,11 +512,13 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     live_tip = build_phase_tip_response(hass, growbox="Field Guide", language="de")
     assert live_tip["found"] is True
     assert live_tip["custom_recipe_name"] == "Clone Boost"
-    assert "65–68% rF" in live_tip["markdown"]
+    assert live_tip["field_guide_path"] == "/kraut-control/field-guide"
+    assert "65–68\u00a0% rF" in live_tip["markdown"]
     assert "(Clone Boost)" in live_tip["markdown"]
     target_keys = [item["key"] for item in live_tip["targets"]]
     assert target_keys == ["temp", "rh", "vpd", "dli"]
-    assert "65–68% rF" in live_tip["targets"][1]["value"]
+    assert "65–68\u00a0% rF" in live_tip["targets"][1]["value"]
+    assert "Max 68\u00a0% rF" in live_tip["targets"][1]["detail"]
     # Standalone status-card hydration fields accompany status_entity_id
     assert live_tip["resume_entity_id"] and live_tip["resume_entity_id"].startswith("button.")
     assert live_tip["maintenance_pause_ends_entity_id"] is not None
@@ -1357,6 +1369,135 @@ async def test_field_guide_payload_per_tent_targets_and_disabled_sidebar(
     assert tent_ctx["propagation_dome_used"] is True
     assert "journal_view_path" not in tent_ctx
     assert fg_payload["setup_advisor"][0]["entry_id"] == entry.entry_id
+
+
+async def test_phase_tip_live_targets_nav_paths_de_spacing_and_post_harvest(
+    hass: HomeAssistant,
+) -> None:
+    """Verify live target rebuild, gated field_guide_path, DE DIN 5008 spacing, and post-harvest filter."""
+    from custom_components.kraut_control.const import CONF_REGISTER_SIDEBAR_DASHBOARD
+
+    hass.states.async_set("sensor.pt_t", "24.0")
+    hass.states.async_set("sensor.pt_h", "50.0")
+    hass.states.async_set("valve.pt_pump", "closed", {"supported_features": 0})
+    hass.states.async_set("sensor.pt_jar_rh", "60.0")
+    entry = make_growbox_entry(
+        name="Phase Tip Live",
+        unique_id="phase_tip_live",
+        temp_sensors=("sensor.pt_t",),
+        humidity_sensors=("sensor.pt_h",),
+        genetics_type="photoperiod",
+        initial_phase="early_veg",
+        phase_day=5,
+        lights_on_time="06:00:00",
+        carbon_filter_installed=True,
+        operating_mode="autopilot",
+        options={
+            CONF_SHOW_FIELD_GUIDE: True,
+            CONF_REGISTER_SIDEBAR_DASHBOARD: True,
+        },
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Coco Zone",
+                "unique_id": "pt_coco_zone",
+                "data": MappingProxyType(
+                    {
+                        CONF_ZONE_NAME: "Coco Zone",
+                        CONF_SUBSTRATE_TYPE: SubstrateType.COCO_ROCKWOOL.value,
+                        CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+                        CONF_IRRIGATION_ACTUATOR: "valve.pt_pump",
+                        CONF_INTERVAL_HOURS: 12.0,
+                        CONF_PULSE_SECONDS: 20,
+                        CONF_DAILY_MAX_SECONDS: 120,
+                        CONF_MAX_PULSE_WATCHDOG_SECONDS: 60,
+                    }
+                ),
+            },
+            {
+                "subentry_type": SUBENTRY_TYPE_CURING_CONTAINER,
+                "title": "Curing Jar",
+                "unique_id": "pt_jar",
+                "data": MappingProxyType(
+                    {
+                        CONF_CONTAINER_NAME: "Curing Jar",
+                        CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.pt_jar_rh",
+                        CONF_BURP_ALERT_RH_PCT: 62.0,
+                    }
+                ),
+            },
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    assert coord.data is not None
+
+    # 1. Active sidebar + show_field_guide=True emits absolute /kraut-control/field-guide path
+    #    and DE DIN 5008 non-breaking spaces before % in targets and curing-burp deviation.
+    resp_de = build_phase_tip_response(hass, growbox="Phase Tip Live", language="de")
+    assert resp_de["found"] is True
+    assert resp_de["field_guide_path"] == "/kraut-control/field-guide"
+    rh_tile = next(t for t in resp_de["targets"] if t["key"] == "rh")
+    assert rh_tile["value"].endswith("\u00a0% rF")
+    assert rh_tile["detail"].endswith("\u00a0% rF")
+    burp_dev = next(d for d in resp_de["deviations"] if "Curing Jar" in d["label"])
+    assert burp_dev["configured"] == "62\u00a0%"
+    assert burp_dev["recommended"] == "64\u00a0%"
+    assert len(resp_de["substrate_tips"]) == 1
+
+    # 2. Mutate stored_state.active_phase + day temp offset WITHOUT running a coordinator tick
+    #    (coord.data still holds stale early_veg snapshot targets) -> live build_effective_targets()
+    #    must produce late_flower targets with no ghost RH/VPD deviations.
+    assert coord.data.snapshot.targets.phase is GrowthPhase.EARLY_VEG
+    coord.stored_state.active_phase = GrowthPhase.LATE_FLOWER
+    object.__setattr__(
+        entry,
+        "options",
+        MappingProxyType({**entry.options, OPT_DAY_TEMP_OFFSET_C: 1.5}),
+    )
+    resp_stale_tick = build_phase_tip_response(hass, growbox="Phase Tip Live", language="en")
+    assert resp_stale_tick["phase"] == "late_flower"
+    dev_labels = {d["label"] for d in resp_stale_tick["deviations"]}
+    assert "Day temp" in dev_labels
+    assert "Target RH" not in dev_labels
+    assert "Leaf VPD" not in dev_labels
+    assert "Photoperiod" not in dev_labels
+    temp_tile = next(t for t in resp_stale_tick["targets"] if t["key"] == "temp")
+    assert temp_tile["value"] == "23.5–25.5 °C"
+
+    # 3. Post-harvest drying suppresses substrate watering tips even with irrigation zone configured
+    entry.runtime_data.coordinator.stored_state.active_phase = GrowthPhase.DRYING
+    resp_drying = build_phase_tip_response(hass, growbox="Phase Tip Live", language="en")
+    assert resp_drying["substrate_tips"] == []
+
+    # 4. show_field_guide=False clears field_guide_path and omits heading tap_action in section: phase_tip
+    hass.config_entries.async_update_entry(
+        entry,
+        options={**entry.options, CONF_SHOW_FIELD_GUIDE: False},
+    )
+    await hass.async_block_till_done()
+    resp_no_guide = build_phase_tip_response(hass, growbox="Phase Tip Live", language="en")
+    assert resp_no_guide["field_guide_path"] is None
+    sec_no_guide = build_section_config(
+        hass, section="phase_tip", growbox="Phase Tip Live", language="en"
+    )
+    assert "tap_action" not in sec_no_guide["cards"][0]
+
+    # 5. register_sidebar_dashboard=False also clears field_guide_path even when show_field_guide=True
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            **entry.options,
+            CONF_SHOW_FIELD_GUIDE: True,
+            CONF_REGISTER_SIDEBAR_DASHBOARD: False,
+        },
+    )
+    await hass.async_block_till_done()
+    resp_no_sidebar = build_phase_tip_response(hass, growbox="Phase Tip Live", language="en")
+    assert resp_no_sidebar["field_guide_path"] is None
 
 
 def test_docs_urls_pinned_to_manifest_release_tag(tmp_path: Path) -> None:

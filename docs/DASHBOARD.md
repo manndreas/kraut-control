@@ -294,14 +294,17 @@ automatically via WebSocket:
   ```
 
 - **KrautControl Phase Tip (`custom:kraut-control-phase-tip-card`):** Displays
-  contextual phase targets, custom-recipe/offset deviations, substrate VWC
-  guidance, and handbook chapter links, refreshing live whenever the growbox
-  switches phases:
+  live contextual phase targets, custom-recipe/offset deviations, growth-stage
+  substrate VWC guidance (omitted during post-harvest `drying`/`curing`),
+  reliable **Open Field Guide** navigation (automatically hidden when the
+  sidebar Field Guide tab is disabled unless overridden), and handbook chapter
+  links, refreshing live whenever the growbox switches phases or targets:
 
   ```yaml
   type: custom:kraut-control-phase-tip-card
   growbox: Flower Tent 1         # optional when only 1 growbox is configured
   show_header: true              # optional (default: true)
+  field_guide_path: /lovelace/guide  # optional override for custom Field Guide tabs
   ```
 
 - **KrautControl Field Guide (`custom:kraut-control-field-guide-card`):**
