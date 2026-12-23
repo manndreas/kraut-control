@@ -8,7 +8,7 @@ from typing import Any
 from homeassistant.helpers import entity_registry as er
 
 from ...bindings import has_role_binding
-from ...const import CONF_BASE_PHASE
+from ...const import CONF_BASE_PHASE, CONF_HUMIDITY_SENSORS, CONF_TEMP_SENSORS
 from ...engine.models import ActuatorRole
 from ...models import KrautControlConfigEntry
 from .common import (
@@ -41,8 +41,9 @@ def _build_cockpit_section(
     field_guide_path: str | None = None,
     standalone: bool = False,
     sidebar_enabled: bool = True,
+    include_camera: bool = True,
 ) -> dict[str, Any]:
-    """Build Section 1: Mobile-first Cockpit (Alerts, Status, Mode/Phase, Tending, Nav, Camera)."""
+    """Build Section 1: Mobile-first Cockpit (Alerts, Status, Mode/Phase, Tending, Nav)."""
     cockpit_heading: dict[str, Any] = {
         "type": "heading",
         "heading": labels["cockpit"].format(name=name) if show_name else labels["cockpit_short"],
@@ -116,15 +117,39 @@ def _build_cockpit_section(
     if nav_card is not None:
         control_cards.append(nav_card)
     if (
+        include_camera
+        and (
+            cam_card := _build_camera_card(
+                entry,
+                name=name,
+                language=language,
+                journal_path=journal_path,
+            )
+        )
+        is not None
+    ):
+        control_cards.append(cam_card)
+    return {"type": "grid", "cards": control_cards}
+
+
+def _build_camera_section(
+    entry: KrautControlConfigEntry,
+    *,
+    name: str,
+    language: str,
+    journal_path: str | None = None,
+) -> dict[str, Any] | None:
+    """Build standalone Tent Camera grid section when a camera is configured."""
+    if (
         cam_card := _build_camera_card(
             entry,
             name=name,
             language=language,
             journal_path=journal_path,
         )
-    ) is not None:
-        control_cards.append(cam_card)
-    return {"type": "grid", "cards": control_cards}
+    ) is None:
+        return None
+    return {"type": "grid", "cards": [cam_card]}
 
 
 def _build_canopy_physics_section(
@@ -204,7 +229,7 @@ def _build_lighting_section(
     labels: Mapping[str, str],
     language: str,
 ) -> dict[str, Any] | None:
-    """Build capability-gated Lighting section (24h cycle bar, dimmable controls, DLI)."""
+    """Build capability-gated Lighting section (24h cycle bar & DLI; config lives in Settings)."""
     light_cards: list[dict[str, Any]] = []
     if has_role_binding(entry.data, ActuatorRole.GROW_LIGHT):
         light_cards.append(
@@ -217,26 +242,6 @@ def _build_lighting_section(
                 "grid_options": {"columns": "full", "rows": "auto"},
             }
         )
-    light_cards.extend(
-        _tile_if_present(
-            entity_reg,
-            entry.entry_id,
-            "light_intensity_mode",
-            color="amber",
-            columns="full",
-        )
-    )
-    light_cards.extend(
-        _tile_if_present(
-            entity_reg,
-            entry.entry_id,
-            "max_light_intensity",
-            color="amber",
-            columns="full",
-            features=_NUMERIC_INPUT_FEATURE,
-            label_override=labels["tile_max_light"],
-        )
-    )
     dli_badges = _heading_badges(entity_reg, entry.entry_id, ("daily_light_integral",))
     if not light_cards and not dli_badges:
         return None
@@ -281,6 +286,16 @@ def _build_light_cycle_section(
     }
 
 
+def _has_tent_climate_sensors(entry: KrautControlConfigEntry) -> bool:
+    for key in (CONF_TEMP_SENSORS, CONF_HUMIDITY_SENSORS):
+        raw = entry.data.get(key)
+        if isinstance(raw, str) and raw.strip():
+            return True
+        if isinstance(raw, (list, tuple)) and any(isinstance(v, str) and v.strip() for v in raw):
+            return True
+    return False
+
+
 def _build_actuators_section(
     entry: KrautControlConfigEntry,
     *,
@@ -291,10 +306,15 @@ def _build_actuators_section(
     column_span: int | None = None,
     field_guide_path: str | None = None,
 ) -> dict[str, Any] | None:
-    """Build Live Regulated Devices & Exclusion section when matching actuators exist."""
+    """Build Live Regulated Devices & Climate Sensors section when devices or probes exist."""
     coord = entry.runtime_data.coordinator
+    # Keep tent-scoped Devices & Control populated on monitor-only tents via Climate Sensors.
     has_devices = (
-        bool(coord.adapters) if scope == "tent" else bool(coord.adapters or coord.room_adapters)
+        bool(coord.adapters) or _has_tent_climate_sensors(entry)
+        if scope == "tent"
+        else bool(coord.room_adapters)
+        if scope == "lung_room"
+        else bool(coord.adapters or coord.room_adapters or _has_tent_climate_sensors(entry))
     )
     if not has_devices:
         return None

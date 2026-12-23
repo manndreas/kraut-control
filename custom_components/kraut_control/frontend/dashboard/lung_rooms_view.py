@@ -18,7 +18,6 @@ from ...models import KrautControlConfigEntry
 from ..const import LUNG_ROOMS_VIEW_PATH
 from .common import (
     _LUNG_ROOM_LOGBOOK_ROWS,
-    _NUMERIC_INPUT_FEATURE,
     _external_entity_tile,
     _fallback_grid_section,
     _lookup_entity_entry,
@@ -32,19 +31,26 @@ from .common import (
 )
 
 
+def _extract_window_entity_ids(primary_sub: Any) -> list[str]:
+    raw_windows = primary_sub.data.get(CONF_WINDOW_SENSORS)
+    if not isinstance(raw_windows, (list, tuple)):
+        return []
+    return [
+        win_eid.strip() for win_eid in raw_windows if isinstance(win_eid, str) and win_eid.strip()
+    ]
+
+
 def _build_lung_room_status_section(
     entity_reg: er.EntityRegistry,
     primary_entry: KrautControlConfigEntry,
     primary_sub: Any,
     *,
-    room_key: str,
     room_title: str,
+    primary_tent_name: str,
     tent_names: str,
     multi_room: bool,
     labels: Mapping[str, str],
     language: str = "en",
-    include_activity: bool,
-    shared_room_status_eids: dict[str, list[str]],
     field_guide_path: str | None = None,
 ) -> dict[str, Any]:
     psid = primary_sub.subentry_id
@@ -89,38 +95,25 @@ def _build_lung_room_status_section(
                 "content": labels["lung_room_tents"].format(tents=tent_names),
             }
         )
-    window_cards: list[dict[str, Any]] = []
-    window_eids: list[str] = []
-    raw_windows = primary_sub.data.get(CONF_WINDOW_SENSORS)
-    if isinstance(raw_windows, (list, tuple)):
-        for win_eid in raw_windows:
-            if isinstance(win_eid, str) and win_eid.strip():
-                clean_win = win_eid.strip()
-                window_eids.append(clean_win)
-                window_cards.append(_external_entity_tile(clean_win))
+    window_cards = [_external_entity_tile(eid) for eid in _extract_window_entity_ids(primary_sub)]
     status_cards.extend(_pack_variable_tiles(window_cards))
-    if include_activity and (room_logbook_eids := shared_room_status_eids.get(room_key)):
-        activity_eids: list[str] = list(room_logbook_eids)
-        for win_eid in window_eids:
-            if win_eid not in activity_eids:
-                activity_eids.append(win_eid)
-        for room_adapter in primary_entry.runtime_data.coordinator.room_adapters.values():
-            adapter_eid = getattr(room_adapter, "entity_id", None)
-            if isinstance(adapter_eid, str) and adapter_eid and adapter_eid not in activity_eids:
-                activity_eids.append(adapter_eid)
+    if primary_entry.runtime_data.coordinator.room_adapters:
         status_cards.extend(
             [
                 {
                     "type": "heading",
-                    "heading": labels["activity"],
+                    "heading": labels["lung_room_devices"],
                     "heading_style": "title",
-                    "icon": "mdi:history",
+                    "icon": "mdi:devices",
                 },
                 {
-                    "type": "logbook",
-                    "entities": activity_eids,
-                    "hours_to_show": 24,
-                    "grid_options": {"columns": "full", "rows": _LUNG_ROOM_LOGBOOK_ROWS},
+                    "type": "custom:kraut-control-actuators-card",
+                    "growbox": primary_tent_name,
+                    "scope": "lung_room",
+                    "language": language,
+                    "show_header": False,
+                    "field_guide_path": field_guide_path,
+                    "grid_options": {"columns": "full", "rows": "auto"},
                 },
             ]
         )
@@ -189,102 +182,43 @@ def _build_lung_room_climate_section(
     return {"type": "grid", "cards": climate_cards}
 
 
-def _build_lung_room_hardware_section(
-    entity_reg: er.EntityRegistry,
+def _build_lung_room_activity_section(
     primary_entry: KrautControlConfigEntry,
-    psid: str,
+    primary_sub: Any,
     *,
-    primary_tent_name: str,
+    room_key: str,
     labels: Mapping[str, str],
-    language: str,
-    field_guide_path: str | None = None,
+    shared_room_status_eids: dict[str, list[str]],
 ) -> dict[str, Any] | None:
-    hw_cards: list[dict[str, Any]] = []
-    if primary_entry.runtime_data.coordinator.room_adapters:
-        hw_cards.extend(
-            [
-                {
-                    "type": "heading",
-                    "heading": labels["lung_room_devices"],
-                    "heading_style": "title",
-                    "icon": "mdi:devices",
-                },
-                {
-                    "type": "custom:kraut-control-actuators-card",
-                    "growbox": primary_tent_name,
-                    "scope": "lung_room",
-                    "language": language,
-                    "show_header": False,
-                    "field_guide_path": field_guide_path,
-                    "grid_options": {"columns": "full", "rows": "auto"},
-                },
-            ]
-        )
-
-    tuning_cards: list[dict[str, Any]] = [
-        *_tile_if_present(
-            entity_reg,
-            primary_entry.entry_id,
-            "lung_room_max_rh",
-            subentry_id=psid,
-            columns="full",
-            features=_NUMERIC_INPUT_FEATURE,
-            label_override=labels["tile_mold_ceiling"],
-        )
-    ]
-    for pair_specs in (
-        (
-            ("lung_room_min_temp", "tile_min_temp"),
-            ("lung_room_max_temp", "tile_max_temp"),
-        ),
-        (
-            ("lung_room_min_ventilation", "tile_min_vent"),
-            ("lung_room_max_ventilation", "tile_max_vent"),
-        ),
-    ):
-        pair_cards: list[dict[str, Any]] = []
-        for tune_key, tune_label in pair_specs:
-            pair_cards.extend(
-                _tile_if_present(
-                    entity_reg,
-                    primary_entry.entry_id,
-                    tune_key,
-                    subentry_id=psid,
-                    features=_NUMERIC_INPUT_FEATURE,
-                    label_override=labels[tune_label],
-                )
-            )
-        tuning_cards.extend(_pack_tile_pair(pair_cards))
-    quiet_pair: list[dict[str, Any]] = [
-        *_tile_if_present(
-            entity_reg,
-            primary_entry.entry_id,
-            "lung_room_quiet_hours_enabled",
-            subentry_id=psid,
-            color="indigo",
-            label_override=labels["tile_quiet_hours"],
-        ),
-        *_tile_if_present(
-            entity_reg,
-            primary_entry.entry_id,
-            "lung_room_quiet_max_ventilation",
-            subentry_id=psid,
-            features=_NUMERIC_INPUT_FEATURE,
-            label_override=labels["tile_quiet_max_vent"],
-        ),
-    ]
-    tuning_cards.extend(_pack_tile_pair(quiet_pair))
-    if tuning_cards:
-        hw_cards.append(
+    """Build Column 3: 24-hour Lung Room Activity logbook (Room Tuning lives in Settings)."""
+    room_logbook_eids = shared_room_status_eids.get(room_key)
+    if not room_logbook_eids:
+        return None
+    activity_eids: list[str] = list(room_logbook_eids)
+    for win_eid in _extract_window_entity_ids(primary_sub):
+        if win_eid not in activity_eids:
+            activity_eids.append(win_eid)
+    for room_adapter in primary_entry.runtime_data.coordinator.room_adapters.values():
+        adapter_eid = getattr(room_adapter, "entity_id", None)
+        if isinstance(adapter_eid, str) and adapter_eid and adapter_eid not in activity_eids:
+            activity_eids.append(adapter_eid)
+    return {
+        "type": "grid",
+        "cards": [
             {
                 "type": "heading",
-                "heading": labels["lung_room_tuning"],
+                "heading": labels["activity"],
                 "heading_style": "title",
-                "icon": "mdi:tune-vertical",
-            }
-        )
-        hw_cards.extend(tuning_cards)
-    return {"type": "grid", "cards": hw_cards} if hw_cards else None
+                "icon": "mdi:history",
+            },
+            {
+                "type": "logbook",
+                "entities": activity_eids,
+                "hours_to_show": 24,
+                "grid_options": {"columns": "full", "rows": _LUNG_ROOM_LOGBOOK_ROWS},
+            },
+        ],
+    }
 
 
 def _build_lung_rooms_view(
@@ -333,14 +267,12 @@ def _build_lung_rooms_view(
                 entity_reg,
                 primary_entry,
                 primary_sub,
-                room_key=room_key,
                 room_title=room_title,
+                primary_tent_name=primary_tent_name,
                 tent_names=tent_names,
                 multi_room=multi_room,
                 labels=labels,
                 language=language,
-                include_activity=include_activity,
-                shared_room_status_eids=shared_room_status_eids,
                 field_guide_path=field_guide_path,
             )
         )
@@ -354,17 +286,19 @@ def _build_lung_rooms_view(
         ) is not None:
             sections.append(climate_section)
         if (
-            hw_section := _build_lung_room_hardware_section(
-                entity_reg,
-                primary_entry,
-                psid,
-                primary_tent_name=primary_tent_name,
-                labels=labels,
-                language=language,
-                field_guide_path=field_guide_path,
+            include_activity
+            and (
+                activity_section := _build_lung_room_activity_section(
+                    primary_entry,
+                    primary_sub,
+                    room_key=room_key,
+                    labels=labels,
+                    shared_room_status_eids=shared_room_status_eids,
+                )
             )
-        ) is not None:
-            sections.append(hw_section)
+            is not None
+        ):
+            sections.append(activity_section)
 
     title = (
         single_room_title

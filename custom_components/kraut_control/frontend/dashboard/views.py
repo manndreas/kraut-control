@@ -20,6 +20,7 @@ from ..const import (
 )
 from ..field_guide import build_field_guide_view
 from .common import (
+    _build_camera_card,
     _build_shared_room_status_eids,
     _fallback_grid_section,
     _language_for_hass,
@@ -40,6 +41,7 @@ from .lung_rooms_view import _build_lung_room_section, _build_lung_rooms_view
 from .sections_climate import (
     _build_actuators_section,
     _build_airflow_section,
+    _build_camera_section,
     _build_canopy_physics_section,
     _build_cockpit_section,
     _build_fine_offsets_section,
@@ -100,6 +102,12 @@ _SECTION_BUILDERS: Final[dict[str, _SectionBuilder]] = {
         field_guide_path=ctx.field_guide_path,
         standalone=ctx.standalone,
         sidebar_enabled=ctx.sidebar_enabled,
+    ),
+    "camera": lambda ctx: _build_camera_section(
+        ctx.entry,
+        name=ctx.name,
+        language=ctx.language,
+        journal_path=ctx.journal_path,
     ),
     "canopy": lambda ctx: _build_canopy_physics_section(
         ctx.entity_reg, ctx.entry, name=ctx.name, labels=ctx.labels, language=ctx.language
@@ -251,10 +259,10 @@ def _build_growbox_view(
         raw_devices_path, standalone=standalone, sidebar_enabled=sidebar_enabled
     )
 
-    # Column 3 combines Lighting + compact Airflow so standard growboxes fill
-    # 3 balanced desktop columns, while Subview Navigation sits prominently in Cockpit.
-    # Dedicated drying/curing tents without a grow light promote Drying & Curing into
-    # Column 3 above Airflow so the hidden Lighting slot stays balanced.
+    # Column 3 pairs Lighting (or Drying & Curing on lightless tents) with Camera when present
+    # (or Drying & Curing / Irrigation otherwise), keeping Cockpit calm and all 3 desktop columns
+    # balanced while improving mobile order (Cockpit -> Climate -> Irrigation -> Lighting -> Camera).
+    # Rarely-changed Airflow & Light CONFIG tiles live in the dedicated Settings Hub tab.
     col3_cards: list[dict[str, Any]] = []
     lighting_sec = _build_lighting_section(
         entity_reg, entry, name=name, labels=labels, language=language
@@ -266,15 +274,35 @@ def _build_growbox_view(
         language=language,
         journal_path=journal_path,
     )
+    irrigation_sec = _build_irrigation_section(entry, name=name, labels=labels, language=language)
+    cam_card = _build_camera_card(
+        entry,
+        name=name,
+        language=language,
+        journal_path=journal_path,
+    )
+    remaining_irrigation = irrigation_sec
+    remaining_drying = drying_curing_sec
+
     if lighting_sec is not None:
         col3_cards.extend(lighting_sec["cards"])
-        standalone_drying_sec = drying_curing_sec
+        if cam_card is not None:
+            col3_cards.append(cam_card)
+        elif remaining_drying is not None:
+            col3_cards.extend(remaining_drying["cards"])
+            remaining_drying = None
+        elif remaining_irrigation is not None:
+            col3_cards.extend(remaining_irrigation["cards"])
+            remaining_irrigation = None
     else:
-        if drying_curing_sec is not None:
-            col3_cards.extend(drying_curing_sec["cards"])
-        standalone_drying_sec = None
-    if (airflow_sec := _build_airflow_section(entity_reg, entry, labels=labels)) is not None:
-        col3_cards.extend(airflow_sec["cards"])
+        if remaining_drying is not None:
+            col3_cards.extend(remaining_drying["cards"])
+            remaining_drying = None
+        if cam_card is not None:
+            col3_cards.append(cam_card)
+        elif not col3_cards and remaining_irrigation is not None:
+            col3_cards.extend(remaining_irrigation["cards"])
+            remaining_irrigation = None
 
     nav_card: dict[str, Any] | None = None
     if journal_path is not None or devices_path is not None:
@@ -289,8 +317,8 @@ def _build_growbox_view(
         if devices_path is not None:
             nav_card["devices_path"] = devices_path
 
-    # Column 2 combines Canopy & Leaf VPD with Irrigation & Substrate when present so
-    # all three desktop columns stay height-balanced without wrapping Irrigation onto row 2.
+    # Column 2 pairs Canopy & Leaf VPD with remaining Irrigation (or Drying & Curing when
+    # Camera occupies Column 3 and Irrigation is absent) to avoid orphan row-2 sections.
     col2_cards: list[dict[str, Any]] = []
     if (
         canopy_sec := _build_canopy_physics_section(
@@ -298,12 +326,11 @@ def _build_growbox_view(
         )
     ) is not None:
         col2_cards.extend(canopy_sec["cards"])
-    if (
-        irrigation_sec := _build_irrigation_section(
-            entry, name=name, labels=labels, language=language
-        )
-    ) is not None:
-        col2_cards.extend(irrigation_sec["cards"])
+    if remaining_irrigation is not None:
+        col2_cards.extend(remaining_irrigation["cards"])
+    elif remaining_drying is not None:
+        col2_cards.extend(remaining_drying["cards"])
+        remaining_drying = None
 
     candidate_sections: list[dict[str, Any] | None] = [
         _build_cockpit_section(
@@ -318,10 +345,11 @@ def _build_growbox_view(
             field_guide_path=field_guide_path,
             standalone=standalone,
             sidebar_enabled=sidebar_enabled,
+            include_camera=False,
         ),
         {"type": "grid", "cards": col2_cards} if col2_cards else None,
         {"type": "grid", "cards": col3_cards} if col3_cards else None,
-        standalone_drying_sec,
+        remaining_drying,
     ]
     return {
         "type": "sections",
@@ -398,29 +426,29 @@ def _build_growbox_devices_subview(
     standalone: bool = False,
     field_guide_path: str | None = None,
 ) -> dict[str, Any]:
-    """Build Subview 2: Devices & Control (wide tent-scoped actuators + fine offsets)."""
+    """Build Subview 2: Devices & Control (wide tent-scoped actuators & climate sensors)."""
     name = entry_display_name(entry)
     _, devices_path = _subview_paths_for(view_path)
 
-    candidate_sections = (
-        _build_actuators_section(
-            entry,
-            name=name,
-            labels=labels,
-            language=language,
-            scope="tent",
-            column_span=2,
-            field_guide_path=field_guide_path,
-        ),
-        _build_fine_offsets_section(entity_reg, entry, labels=labels, column_span=2),
+    # Fine Offsets live in the dedicated Settings Hub tab (opt-in `section: offsets` preserved).
+    actuators_sec = _build_actuators_section(
+        entry,
+        name=name,
+        labels=labels,
+        language=language,
+        scope="tent",
+        column_span=2,
+        field_guide_path=field_guide_path,
     )
-    sections = [sec for sec in candidate_sections if sec is not None]
-    if not sections:
-        sections = [
+    sections = (
+        [actuators_sec]
+        if actuators_sec is not None
+        else [
             _fallback_grid_section(
                 labels["strategy_section_empty"].format(section="devices", growbox=name)
             )
         ]
+    )
     view_cfg: dict[str, Any] = {
         "type": "sections",
         "subview": not standalone,

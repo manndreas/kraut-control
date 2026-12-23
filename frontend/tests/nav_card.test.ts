@@ -75,7 +75,7 @@ test("formatJournalNavSubtitle, formatDevicesNavSubtitle, and formatFaultBadgeLa
     formatDevicesNavSubtitle({ ...base, devices_paused: 0, devices_fault: 1 }),
     "3 / 4 aktiv",
   );
-  assert.equal(formatDevicesNavSubtitle({ ...base, devices_total: 0 }), "Offsets & Feintuning");
+  assert.equal(formatDevicesNavSubtitle({ ...base, devices_total: 0 }), "Klimasensoren");
 
   // Fault badge grammar (DE & EN singular/plural)
   assert.equal(formatFaultBadgeLabel(1, base), "1 Störung");
@@ -128,7 +128,7 @@ test("formatJournalNavSubtitle, formatDevicesNavSubtitle, and formatFaultBadgeLa
     }),
     "1 / 3 active · 1 paused",
   );
-  assert.equal(formatDevicesNavSubtitle({ found: true, language: "en" }), "Offsets & tuning");
+  assert.equal(formatDevicesNavSubtitle({ found: true, language: "en" }), "Climate sensors");
 });
 
 test("KrautControlNavCard renders live counters, WCAG AA icon badges, navigates cleanly, and refreshes on state change", async () => {

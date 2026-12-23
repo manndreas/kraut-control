@@ -150,13 +150,11 @@ async def test_step1_mold_alert_detail_and_layout_edge_branches(hass: HomeAssist
         entity_reg,
         entry,
         lung_sub,
-        room_key="step1_room",
         room_title="Step1 Room",
+        primary_tent_name="Step1 Tent",
         tent_names="Step1 Tent",
         multi_room=False,
         labels=labels,
-        include_activity=False,
-        shared_room_status_eids={},
     )
     status_card = next(
         c for c in sec_no_mold["cards"] if c.get("type") == "custom:kraut-control-status-card"
@@ -174,13 +172,11 @@ async def test_step1_mold_alert_detail_and_layout_edge_branches(hass: HomeAssist
         entity_reg,
         entry,
         lung_sub,
-        room_key="step1_room",
         room_title="Step1 Room",
+        primary_tent_name="Step1 Tent",
         tent_names="Step1 Tent",
         multi_room=False,
         labels=labels,
-        include_activity=False,
-        shared_room_status_eids={},
     )
     assert any(c.get("type") == "markdown" for c in sec_fallback["cards"])
 

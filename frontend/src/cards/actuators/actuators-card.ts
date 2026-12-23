@@ -1422,55 +1422,57 @@ export class KrautControlActuatorsCard extends LitElement {
           }
 
           ${
-            devices.length === 0
+            devices.length === 0 && sensors.length === 0
               ? renderCardEmptyState({ icon: "mdi:devices", message: this._lbl("empty") })
-              : html`
-                <div class="ac-table-head">
-                  <div>${this._lbl("col_device")}</div>
-                  <div class="ac-th-status">
-                    <span>${this._lbl("col_status")}</span>
-                    <kc-tooltip
-                      .text=${this._lbl("col_status_tip")}
-                      .label=${this._lbl("col_status")}
-                      position="bottom"
-                    ></kc-tooltip>
-                  </div>
-                  <div class="ac-th-power">
-                    ${this._lbl("col_power")}
-                  </div>
-                  <div>${this._lbl("col_reason")}</div>
-                  <div class="ac-th-prio">
-                    ${this._lbl("col_priority")}
-                  </div>
-                  <div class="ac-th-action">
-                    ${this._lbl("col_action")}
-                  </div>
-                </div>
-
-                ${sections.map(
-                  (sec) => html`
-                    <div
-                      class="ac-scope-section"
-                      data-scope="${sec.scope}"
-                    >
-                      ${
-                        sec.showHeading
-                          ? html`<div class="ac-scope-heading">
-                            ${sec.scopeLabel}
-                          </div>`
-                          : nothing
-                      }
-                      <div class="ac-list">
-                        ${sec.items.map((item) =>
-                          item.kind === "group"
-                            ? this._renderRoleGroup(item)
-                            : this._renderDeviceRow(item.device),
-                        )}
-                      </div>
+              : devices.length > 0
+                ? html`
+                  <div class="ac-table-head">
+                    <div>${this._lbl("col_device")}</div>
+                    <div class="ac-th-status">
+                      <span>${this._lbl("col_status")}</span>
+                      <kc-tooltip
+                        .text=${this._lbl("col_status_tip")}
+                        .label=${this._lbl("col_status")}
+                        position="bottom"
+                      ></kc-tooltip>
                     </div>
-                  `,
-                )}
-              `
+                    <div class="ac-th-power">
+                      ${this._lbl("col_power")}
+                    </div>
+                    <div>${this._lbl("col_reason")}</div>
+                    <div class="ac-th-prio">
+                      ${this._lbl("col_priority")}
+                    </div>
+                    <div class="ac-th-action">
+                      ${this._lbl("col_action")}
+                    </div>
+                  </div>
+
+                  ${sections.map(
+                    (sec) => html`
+                      <div
+                        class="ac-scope-section"
+                        data-scope="${sec.scope}"
+                      >
+                        ${
+                          sec.showHeading
+                            ? html`<div class="ac-scope-heading">
+                              ${sec.scopeLabel}
+                            </div>`
+                            : nothing
+                        }
+                        <div class="ac-list">
+                          ${sec.items.map((item) =>
+                            item.kind === "group"
+                              ? this._renderRoleGroup(item)
+                              : this._renderDeviceRow(item.device),
+                          )}
+                        </div>
+                      </div>
+                    `,
+                  )}
+                `
+                : nothing
           }
           ${sensors.length > 0 ? this._renderSensorsSection(sensors) : nothing}
         </div>

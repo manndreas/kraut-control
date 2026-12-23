@@ -358,9 +358,9 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
     )
     assert "Veg Tent" in room_status_card["context_subtitle"]
     assert "Flower Tent" in room_status_card["context_subtitle"]
-    # Shared Lung Room Activity card (inline in Col 1) + both tents' Journal subview Activity cards
+    # Shared Lung Room Activity card (Col 3) + both tents' Journal subview Activity cards
     shared_lr_logbook = next(
-        c for c in lr_view["sections"][0]["cards"] if c.get("type") == "logbook"
+        c for c in lr_view["sections"][2]["cards"] if c.get("type") == "logbook"
     )
     assert len(shared_lr_logbook["entities"]) == 2
     veg_journal = next(v for v in shared_dash["views"] if v["path"] == "veg_tent-journal")

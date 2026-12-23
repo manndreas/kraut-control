@@ -1379,7 +1379,7 @@
       "id": "exhaust_akf",
       "topic": "Abluft-Grenzen & Aktivkohlefilter",
       "source": "live_control",
-      "path": "Growbox-Gerät · Luftstrom (Lüfter-Hardware & AKF-Schalter unter Neu konfigurieren 2/3)",
+      "path": "Einstellungs-Hub → Abluft · Live-Steuerungen am Growbox-Gerät (Hardware & AKF-Schalter unter Neu konfigurieren 2/3)",
       "examples": "Min./Max.-Abluftstufe, Aktivkohlefilter vorhanden, Filter-Verschleiß-Reset auf Durchgang-Karte",
       "keywords": "abluft exhaust luefter fan min max drehzahl akf aktivkohlefilter carbon filter verschleiss",
       "effect": "Live: sofort · Neu konfig.: Neustart"
@@ -1388,7 +1388,7 @@
       "id": "circulation_breeze",
       "topic": "Umluft-Grenzen & Wind-Variation",
       "source": "live_control",
-      "path": "Growbox-Gerät · Luftstrom (Umluft-Entitäten unter Neu konfigurieren 2/3)",
+      "path": "Einstellungs-Hub → Umluft · Live-Steuerungen am Growbox-Gerät (Umluft-Entitäten unter Neu konfigurieren 2/3)",
       "examples": "Min./Max.-Umluftstufe, opt-in Blätterdach-Wind-Variation (stufenlose/mehrstufige Lüfter)",
       "keywords": "umluft circulation clip luefter fan min max wind breeze variation boeen schichtung",
       "effect": "Live: sofort · Neu konfig.: Neustart"
@@ -1397,7 +1397,7 @@
       "id": "light_photoperiod",
       "topic": "Grow-Lampe, Intensität & Photoperiode",
       "source": "reconfigure",
-      "path": "Neu konfigurieren (2/3) · Live-Grenzen am Gerät · Sanfte Verschiebung per shift_lights_on_time",
+      "path": "Einstellungs-Hub → Licht & Photoperiode · Neu konfigurieren (2/3) · Sanfte Verschiebung per shift_lights_on_time",
       "examples": "Grow-Lampe, Licht-an-Zeit, Max.-Intensität, Lichtmodus, Sonnenaufgangsrampe, Pflege-Dimmen, Autoflower-Stunden, Mindestdimmwert & Hitze-Dimmung",
       "keywords": "licht light led dimmer photoperiode lichtzeit lights_on_time sonnenaufgang sunrise rampe ppfd autoflower min_dim hitze",
       "effect": "Live & Shift: sofort · Menü: Neustart"
@@ -1442,7 +1442,7 @@
       "id": "lung_room",
       "topic": "Lung Room (Aufstellraum) & Raumlüftung (KWL)",
       "source": "subentry",
-      "path": "Untereinträge → Lung Room (1-Klick-Teilen) · Live-Grenzen am Lung-Room-Gerät & Tab",
+      "path": "Einstellungs-Hub → Lung Room (Live-Grenzen) · Untereinträge → Lung Room (1-Klick-Teilen & Hardware)",
       "examples": "Raumsensoren, KWL/WRG/ERV, zweiter Abluftventilator, Geruchs-Unterdruck, Fensterkontakte, Raumgeräte/Verschattung, Standby-Verhalten, Schimmel-Deckel, Komfort-Temp. & Raum-Nachtruhe",
       "keywords": "lung room aufstellraum raum kwl wrg erv hrv lueftung ventilation fenster window verschattung rollladen schimmel mold komfort geruch unterdruck standby",
       "effect": "Live-Grenzen: sofort · Untereintrag: Neustart"

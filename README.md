@@ -22,7 +22,7 @@ KrautControl (`kraut_control`) steers **Leaf VPD**, lighting, airflow, shared Lu
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/dashboard-tent-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/dashboard-tent-light.png">
-  <img alt="KrautControl growbox cockpit dashboard showing Leaf VPD history, 24h light cycle, airflow controls, and protected camera feed" src="./docs/images/screenshots/dashboard-tent-dark.png">
+  <img alt="KrautControl growbox cockpit dashboard showing Leaf VPD history, irrigation, 24h light cycle, and protected camera feed" src="./docs/images/screenshots/dashboard-tent-dark.png">
 </picture>
 
 ## Why KrautControl?
@@ -94,9 +94,9 @@ KrautControl generates a complete native Home Assistant `sections` sidebar dashb
 | --- | --- |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/dashboard-lung-room-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/dashboard-lung-room-light.png"><img alt="KrautControl dedicated Lung Room dashboard with absolute humidity and HRV/ERV control" src="./docs/images/screenshots/dashboard-lung-room-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/dashboard-drying-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/dashboard-drying-light.png"><img alt="KrautControl Drying 60/60 equilibrium and Curing Jars dashboard" src="./docs/images/screenshots/dashboard-drying-dark.png"></picture> |
 
-| Regulated Devices, `P0`–`P4` & Fine Offsets | Dedicated Camera Card & Recent Strip |
+| Regulated Devices, `P0`–`P4` & Climate Sensors | Dedicated Camera Card & Recent Strip |
 | --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/subview-devices-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/subview-devices-light.png"><img alt="KrautControl Regulated Devices table showing Canopy and Lower sensor placements, P0 to P4 priority badges, and Fine Offsets" src="./docs/images/screenshots/subview-devices-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/dashboard-camera-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/dashboard-camera-light.png"><img alt="KrautControl dedicated Tent Camera card with Canopy Cam preview, Snapshot, Compare, Timelapse, and 5-photo recent strip" src="./docs/images/screenshots/dashboard-camera-dark.png"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/subview-devices-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/subview-devices-light.png"><img alt="KrautControl Regulated Devices table showing Canopy and Lower sensor placements and P0 to P4 priority badges" src="./docs/images/screenshots/subview-devices-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/dashboard-camera-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/dashboard-camera-light.png"><img alt="KrautControl dedicated Tent Camera card with Canopy Cam preview, Snapshot, Compare, Timelapse, and 5-photo recent strip" src="./docs/images/screenshots/dashboard-camera-dark.png"></picture> |
 
 ### Grow Journal, Phase Plan & Harvest Readiness
 
