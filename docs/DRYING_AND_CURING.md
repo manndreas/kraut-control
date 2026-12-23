@@ -85,8 +85,7 @@ Bag** subentry per container:
 Whenever a growbox enters **Drying (`60/60`)** or **Curing** — or has one or
 more **Curing Jar / Bag** subentries configured — KrautControl automatically
 renders the **Drying & Curing** card (`custom:kraut-control-curing-card`,
-promoted into Column 3 above **Airflow** on dedicated drying tents without a
-grow light):
+promoted into Column 3 on dedicated drying tents without a grow light):
 
 - **Drying `60/60` equilibrium tracker:** Shows drying day (`Day X · 10–14 d`),
   the 24-hour passive equilibrium progress bar with honest reset/waiting status

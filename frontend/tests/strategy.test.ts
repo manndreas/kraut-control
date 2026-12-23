@@ -52,6 +52,7 @@ test("Dashboard, View, and Section Strategies dispatch kraut_control/dashboard_c
     type: "kraut_control/dashboard_config",
     section: "phase_tip",
     growbox: "Flower Tent",
+    column_span: 2,
     language: "de-DE",
   });
 

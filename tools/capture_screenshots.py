@@ -1442,7 +1442,7 @@ def _capture_theme(
     _settle_ui(page, 1400)
     _capture_fitted(page, OUTPUT_DIR / f"dashboard-overview-{mode}.png")
 
-    # 2) Dashboard: Flower Tent 1 Cockpit (full 3-column cockpit with Camera Strip & Airflow)
+    # 2) Dashboard: Flower Tent 1 Cockpit (balanced 3-column cockpit with Camera in Column 3)
     page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
     page.goto(f"{BASE_URL}/kraut-control/flower_tent_1")
     page.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
@@ -1450,12 +1450,13 @@ def _capture_theme(
     _settle_ui(page, 1400)
     _capture_fitted(page, OUTPUT_DIR / f"dashboard-tent-{mode}.png")
 
-    # 2a) Dashboard: Dedicated Camera Card (Canopy Cam, 5-photo strip, Compare & Timelapse)
+    # 2a) Dashboard: Dedicated Camera Card (heading + Canopy Cam, 5-photo strip, Compare & Timelapse)
     _capture_card_crop(
         page,
         "kraut-control-camera-card",
         OUTPUT_DIR / f"dashboard-camera-{mode}.png",
         include_section=False,
+        include_preceding_heading=True,
     )
 
     # 2b) Dashboard: Irrigation & Root-Zone Card (heading + irrigation card inside Column 2)
@@ -1467,7 +1468,7 @@ def _capture_theme(
         include_preceding_heading=True,
     )
 
-    # 2c) Dashboard: Drying Tent 60/60 (Drying & Curing + complete Airflow controls)
+    # 2c) Dashboard: Drying Tent 60/60 (3 balanced columns: Cockpit, Canopy, Drying & Curing)
     page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
     page.goto(f"{BASE_URL}/kraut-control/drying_tent_60_60")
     page.locator("kraut-control-curing-card").first.wait_for(timeout=20000)
@@ -1486,7 +1487,7 @@ def _capture_theme(
         _settle_ui(page, 700)
     _capture_fitted(page, OUTPUT_DIR / f"subview-journal-{mode}.png")
 
-    # 2e) Subview: Regulated Devices (Canopy + Lower probes) & complete Fine Offsets
+    # 2e) Subview: Regulated Devices (Canopy + Lower probes & P0-P4 priority badges)
     page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
     page.goto(f"{BASE_URL}/kraut-control/flower_tent_1-devices")
     page.locator("kraut-control-actuators-card").first.wait_for(timeout=20000)

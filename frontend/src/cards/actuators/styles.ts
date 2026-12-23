@@ -142,7 +142,7 @@ export const ACTUATORS_CARD_STYLES = css`
   }
 
   .ac-table-head + .ac-scope-section .ac-scope-heading,
-  .ac-wrap > .ac-sensors-section:first-child .ac-scope-heading {
+  .ac-sensors-section.is-sensors-only .ac-scope-heading {
     padding-top: 2px;
   }
 
@@ -294,7 +294,7 @@ export const ACTUATORS_CARD_STYLES = css`
   }
 
   .ac-icon-wrap.is-off {
-    color: var(--disabled-text-color, rgba(127, 127, 127, 0.55));
+    color: var(--secondary-text-color);
     background: var(--kc-surface-subtle);
   }
 
@@ -341,16 +341,16 @@ export const ACTUATORS_CARD_STYLES = css`
 
   .ac-drill-icon {
     --mdc-icon-size: 11px;
-    opacity: 0.35;
+    opacity: 0.8;
   }
 
   .ac-ident:hover .ac-drill-icon {
-    opacity: 0.95;
-    color: var(--primary-color, #03a9f4);
+    opacity: 1;
+    color: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
   }
 
   .ac-ident:hover .ac-name {
-    color: var(--primary-color, #03a9f4);
+    color: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
   }
 
   .ac-sub {
@@ -731,7 +731,7 @@ export const ACTUATORS_CARD_STYLES = css`
   .ac-sensors-section {
     margin-top: 6px;
   }
-  .ac-wrap > .ac-sensors-section:first-child {
+  .ac-sensors-section.is-sensors-only {
     margin-top: 0;
   }
   .ac-sensor-list {

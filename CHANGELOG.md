@@ -101,13 +101,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     while active `"Limited"` and Quiet Hours chips keep 1-tap `more-info`
     shortcuts intact.
   - Rebalanced the 3-column desktop layouts and mobile reading order across
-    growbox and Lung Room tabs (pairing **Lighting** + **Camera** in Column 3
-    on full tents, **Lighting** + **Irrigation** when no camera is configured,
-    and **Room Status + Regulated Room Devices | Room Climate | Activity** on
-    the Lung Room tab), kept monitor-only tents populated in **Devices &
-    Control** via **Climate Sensors** without a redundant empty-state box, and
-    preserved opt-in `section: airflow`, `section: offsets`, and new
-    `section: camera` custom section strategies.
+    growbox and Lung Room tabs (pairing **Lighting** + **Tent Camera** with a
+    matching HA section heading in Column 3 on full tents, **Lighting** +
+    **Irrigation** when no camera is configured, rendering a compact DLI tile
+    on lightless tents with a PPFD/Lux sensor, and **Room Status + Regulated
+    Room Devices | Room Climate | Activity** on the Lung Room tab with room
+    actuators tracked via `watched_entity_ids`), kept monitor-only tents
+    populated in **Devices & Control** via **Climate Sensors** with proper
+    spacing and WCAG AA Light-mode contrast, forwarded `column_span` for custom
+    section strategies, and preserved opt-in `section: airflow`,
+    `section: offsets`, and new `section: camera` strategies.
 - **Home Assistant `2026.12.3`, toolchain upgrades, DIN 5008 typography, cleanup & 5-stage demo media:**
   - **Breaking:** Requires Home Assistant `2026.12.3` or newer (migrated
     `homeassistant.helpers.typing.UNDEFINED` to `Undefined`, migrated all raw

@@ -266,7 +266,7 @@
     "step": {
       "init": {
         "title": "Growbox-Optionen",
-        "description": "Passe Regelung, Sensorpositionen, optionale Zusatzsensoren oder Kamera & Zeitraffer an. Gerätezuordnungen und tägliche Licht-an-Zeit findest du unter Neu konfigurieren; Live-Grenzen und Offsets (Lüfter Min/Max, Wind-Variation, Tag-/Nacht-Temp.- & VPD-Offsets, Nachtruhe-Schalter) liegen direkt auf dem Growbox-Gerät und im Dashboard; Lung Room, Bewässerungszonen, Phasen-Rezepte, Curing-Gläser und Geräte-Verknüpfungen liegen unter Untereinträge.",
+        "description": "Passe Regelung, Sensorpositionen, optionale Zusatzsensoren oder Kamera & Zeitraffer an. Gerätezuordnungen und tägliche Licht-an-Zeit findest du unter Neu konfigurieren; Live-Grenzen und Offsets (Lüfter Min/Max, Wind-Variation, Tag-/Nacht-Temp.- & VPD-Offsets, Nachtruhe-Schalter) lassen sich direkt im Tab Einstellungen oder auf dem Growbox-Gerät anpassen; Lung Room, Bewässerungszonen, Phasen-Rezepte, Curing-Gläser und Geräte-Verknüpfungen liegen unter Untereinträge.",
         "menu_options": {
           "tuning": "Regelung, Nachtruhe, Experten-Offsets & Dashboard",
           "sensor_placements": "Sensorpositionierung (Blätterdach / Oben / Unten / Monitor)",
@@ -280,7 +280,7 @@
       },
       "tuning": {
         "title": "Regelung, Nachtruhe, Experten-Offsets & Dashboard",
-        "description": "Feinabstimmung für Sensor-Fusion, Autoflower-Lichtstunden, manuelle Haltezeit, Strompreis, Nachtruhe-Zeitplan, Blatt-/Dimmer-Experten-Offsets, Seitenleisten-Dashboard und automatische Grow-Berichte. Live-Lüfter-/Lichtgrenzen sowie Temp.-/VPD-Offsets lassen sich ohne Neustart direkt auf dem Growbox-Gerät anpassen.",
+        "description": "Feinabstimmung für Sensor-Fusion, Autoflower-Lichtstunden, manuelle Haltezeit, Strompreis, Nachtruhe-Zeitplan, Blatt-/Dimmer-Experten-Offsets, Seitenleisten-Dashboard und automatische Grow-Berichte. Live-Lüfter-/Lichtgrenzen sowie Temp.-/VPD-Offsets lassen sich ohne Neustart im Tab Einstellungen oder auf dem Growbox-Gerät anpassen.",
         "data": {
           "fusion_strategy": "Multi-Sensor-Fusionsstrategie",
           "autoflower_hours_on": "Tägliche Lichtstunden für Autoflower",

@@ -231,6 +231,7 @@
     "all_growboxes": "All Growboxes",
     "cockpit": "{name} · Cockpit",
     "cockpit_short": "Cockpit",
+    "camera": "Tent Camera",
     "canopy": "Canopy & Leaf VPD",
     "lighting": "Lighting",
     "light_cycle": "24h Light Cycle",
@@ -243,7 +244,6 @@
     "subview_journal": "Run & Journal",
     "subview_devices": "Devices & Control",
     "settings_tab": "Settings",
-    "lung_room": "Lung Room · {title}",
     "lung_rooms_tab": "Lung Rooms",
     "lung_room_overview": "Room Status",
     "lung_room_climate": "Room Climate & History",
@@ -254,7 +254,6 @@
     "badge_dew_spread": "Dew spread",
     "irrigation": "Irrigation & Substrate",
     "drying_curing": "Drying & Curing",
-    "telemetry": "Run Telemetry & Energy",
     "run_lifecycle": "Run & Maintenance",
     "energy": "Energy & Cost",
     "journal": "Grow Journal & Timeline",
@@ -298,6 +297,7 @@
     "fault_badge_singular": "{count} fault",
     "fault_badge_plural": "{count} faults",
     "no_devices": "Climate sensors",
+    "no_devices_or_sensors": "No devices",
     "loading": "Loading…",
     "retry": "Retry",
     "refresh": "Refresh",
@@ -2085,7 +2085,7 @@
       },
       "tent_camera": {
         "label": "Tent camera",
-        "desc": "Camera or image entity displayed in Cockpit and used for daytime-only snapshots."
+        "desc": "Camera or image entity displayed on the growbox dashboard and used for daytime-only snapshots."
       },
       "camera_view": {
         "label": "Camera view mode",

@@ -1930,21 +1930,102 @@ test("Lit Actuators card renders tent Climate Sensors section with placement bad
     };
     await settle(el);
     const root = el.shadowRoot!;
-    // Sensor-only tents render Climate Sensors directly without a redundant "no devices" empty box
+    // Sensor-only tents render Climate Sensors directly with explicit .is-sensors-only spacing
     assert.equal(root.querySelector(".kc-empty-state"), null);
-    const sensorSec = root.querySelector('.ac-sensors-section[data-scope="sensors"]');
+    const sensorSec = root.querySelector(
+      '.ac-sensors-section.is-sensors-only[data-scope="sensors"]',
+    );
     assert.ok(sensorSec);
+    assert.equal(el.getCardSize(), 3);
     const rows = sensorSec.querySelectorAll(".ac-sensor-row");
     assert.equal(rows.length, 2);
 
-    const canopyRow = sensorSec.querySelector('[data-sensor-id="sensor.canopy_t"]')!;
+    // Sensor-only tent in Standby still keeps .is-sensors-only when .ac-tier1 precedes it
+    el.hass = {
+      ...el.hass!,
+      callWS: async <T>(): Promise<T> =>
+        ({
+          found: true,
+          growbox: "Monitor Tent",
+          language: "en",
+          operating_mode: "standby",
+          status_entity_id: "sensor.st",
+          excluded_count: 0,
+          manual_hold_count: 0,
+          devices: [],
+          sensors: [
+            {
+              entity_id: "sensor.canopy_t",
+              name: "Canopy Temp",
+              metric: "temp",
+              placement: "canopy",
+              placement_label: "Canopy",
+              is_control: true,
+              value_label: "24.8 °C",
+              is_unavailable: false,
+              is_stale: false,
+            },
+          ],
+        }) as unknown as T,
+    };
+    el.setConfig({ growbox: "Monitor Tent", show_header: true });
+    await settle(el);
+    assert.ok(root.querySelector(".ac-tier1"));
+    assert.ok(root.querySelector(".ac-sensors-section.is-sensors-only"));
+    assert.equal(root.querySelector(".kc-empty-state"), null);
+
+    // Re-set original two-sensor payload for downstream interaction assertions below
+    el.hass = {
+      ...el.hass!,
+      callWS: async <T>(): Promise<T> =>
+        ({
+          found: true,
+          growbox: "Multi-Probe Tent",
+          language: "en",
+          status_entity_id: "sensor.st",
+          excluded_count: 0,
+          manual_hold_count: 0,
+          devices: [],
+          sensors: [
+            {
+              entity_id: "sensor.canopy_t",
+              name: "Canopy Temp",
+              metric: "temp",
+              placement: "canopy",
+              placement_label: "Canopy",
+              is_control: true,
+              value_label: "24.8 °C",
+              is_unavailable: false,
+              is_stale: false,
+            },
+            {
+              entity_id: "sensor.shelf_t",
+              name: "Shelf Monitor",
+              metric: "temp",
+              placement: "monitor_only",
+              placement_label: "Monitor only",
+              is_control: false,
+              value_label: "Unavailable",
+              is_unavailable: true,
+              is_stale: false,
+            },
+          ],
+        }) as unknown as T,
+    };
+    el.setConfig({ growbox: "Multi-Probe Tent", show_header: false });
+    await settle(el);
+    const sensorSecAfter = root.querySelector(
+      '.ac-sensors-section.is-sensors-only[data-scope="sensors"]',
+    )!;
+
+    const canopyRow = sensorSecAfter.querySelector('[data-sensor-id="sensor.canopy_t"]')!;
     assert.equal(canopyRow.getAttribute("data-placement"), "canopy");
     assert.ok(
       canopyRow.querySelector(".ac-placement-chip.is-canopy")?.textContent?.includes("Canopy"),
     );
     assert.ok(canopyRow.querySelector(".ac-sensor-val")?.textContent?.includes("24.8 °C"));
 
-    const monRow = sensorSec.querySelector('[data-sensor-id="sensor.shelf_t"]')!;
+    const monRow = sensorSecAfter.querySelector('[data-sensor-id="sensor.shelf_t"]')!;
     assert.ok(monRow.classList.contains("is-monitor"));
     assert.ok(monRow.querySelector(".ac-sensor-ui-note")?.textContent?.includes("UI only"));
     assert.ok(monRow.querySelector(".ac-sensor-val.is-fault"));

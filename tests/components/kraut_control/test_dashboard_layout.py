@@ -175,14 +175,20 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
     assert first_section_cards[0].get("type") == "heading"
     assert first_section_cards[-1].get("type") == "custom:kraut-control-nav-card"
     col3_cards = dash_cfg["views"][1]["sections"][2]["cards"]
+    assert col3_cards[-2].get("type") == "heading"
+    assert col3_cards[-2].get("heading") == "Tent Camera"
     assert col3_cards[-1].get("type") == "custom:kraut-control-camera-card"
+    assert col3_cards[-1].get("show_header") is False
     assert col3_cards[-1].get("growbox") == "Cam Tent"
     assert col3_cards[-1].get("journal_path") == "cam_tent-journal"
-    # Standalone section: camera and section: cockpit (default include_camera=True) both stay available
+    # Standalone section: camera emits heading + compact camera-card; section: cockpit preserves inline camera
     cam_sec = build_section_config(hass, section="camera", growbox="Cam Tent", language="en")
-    assert cam_sec["cards"][0].get("type") == "custom:kraut-control-camera-card"
+    assert cam_sec["cards"][0].get("type") == "heading"
+    assert cam_sec["cards"][1].get("type") == "custom:kraut-control-camera-card"
+    assert cam_sec["cards"][1].get("show_header") is False
     cockpit_sec = build_section_config(hass, section="cockpit", growbox="Cam Tent", language="en")
     assert cockpit_sec["cards"][-1].get("type") == "custom:kraut-control-camera-card"
+    assert cockpit_sec["cards"][-1].get("show_header") is True
 
     # Light intensity mode select: ppfd_target unlocked because CONF_PPFD_SENSOR is set!
     lm_eid = "select.cam_tent_light_intensity_mode"
@@ -1003,6 +1009,8 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
     assert room_logbooks[0]["grid_options"]["rows"] == 5
     assert "binary_sensor.win_left" in room_logbooks[0]["entities"]
     assert "binary_sensor.balcony_door" in room_logbooks[0]["entities"]
+    assert "select.grid_kwl" in room_logbooks[0]["entities"]
+    assert "switch.grid_room_dehum" in room_logbooks[0]["entities"]
 
 
 async def test_dashboard_12col_grid_alignment_and_lung_room_layout(
@@ -2039,7 +2047,8 @@ async def test_dashboard_column_rebalancing_topologies_and_edge_branches(
     assert len(view_ll_irr["sections"]) == 3
     assert view_ll_irr["sections"][2]["cards"][1]["type"] == "custom:kraut-control-irrigation-card"
 
-    # 4) Lightless tent with Camera -> Camera lands in Column 3 and Irrigation returns to Column 2
+    # 4) Lightless tent with Camera -> Camera section (heading + compact card) lands in Column 3
+    #    and Irrigation returns to Column 2; disabling sidebar omits dangling journal_path.
     hass.config_entries.async_update_entry(
         lightless,
         options={**lightless.options, CONF_TENT_CAMERAS: [{"entity_id": "camera.reb_cam"}]},
@@ -2051,9 +2060,82 @@ async def test_dashboard_column_rebalancing_topologies_and_edge_branches(
         c.get("type") == "custom:kraut-control-irrigation-card"
         for c in view_ll_cam["sections"][1]["cards"]
     )
+    assert view_ll_cam["sections"][2]["cards"][0]["type"] == "heading"
+    assert view_ll_cam["sections"][2]["cards"][0]["heading"] == "Tent Camera"
     assert view_ll_cam["sections"][2]["cards"][-1]["type"] == "custom:kraut-control-camera-card"
+    assert view_ll_cam["sections"][2]["cards"][-1]["show_header"] is False
 
-    # 5) Helper edge branches: string sensor data, lung_room scope without room_adapters, missing room logbook
+    from custom_components.kraut_control.const import (
+        CONF_PPFD_SENSOR,
+        CONF_REGISTER_SIDEBAR_DASHBOARD,
+    )
+    from custom_components.kraut_control.frontend.ws_api import _ws_handle_dashboard_config
+    from custom_components.kraut_control.telemetry import read_sensor_list
+
+    # 5) Lightless tent with PPFD sensor renders DLI tile under Lighting (never a heading-only section)
+    hass.states.async_set("sensor.reb_ppfd", "450.0")
+    hass.config_entries.async_update_entry(
+        lightless,
+        options={
+            CONF_PPFD_SENSOR: "sensor.reb_ppfd",
+            CONF_TENT_CAMERAS: [{"entity_id": "camera.reb_cam"}],
+            CONF_REGISTER_SIDEBAR_DASHBOARD: False,
+        },
+    )
+    await hass.async_block_till_done()
+    ll_lighting = build_section_config(
+        hass, section="lighting", growbox="Rebal Lightless", language="en"
+    )
+    assert len(ll_lighting["cards"]) == 2
+    assert ll_lighting["cards"][0]["type"] == "heading"
+    assert "badges" not in ll_lighting["cards"][0]
+    assert ll_lighting["cards"][1]["type"] == "tile"
+    assert ll_lighting["cards"][1]["entity"].endswith("_daily_light_integral_dli")
+
+    # Standalone section: camera omits journal_path when sidebar dashboard is disabled on all entries
+    hass.config_entries.async_update_entry(
+        light_entry,
+        options={**light_entry.options, CONF_REGISTER_SIDEBAR_DASHBOARD: False},
+    )
+    await hass.async_block_till_done()
+    cam_no_sidebar = build_section_config(
+        hass, section="camera", growbox="Rebal Lightless", language="en"
+    )
+    assert "journal_path" not in cam_no_sidebar["cards"][1]
+
+    # 6) column_span=2 forwarded through WS handler produces 24-column packing for section: offsets
+    ws_results: list[dict[str, Any]] = []
+    ws_conn = type(
+        "FakeConn",
+        (),
+        {"send_result": lambda _self, _mid, payload: ws_results.append(payload)},
+    )()
+    _ws_handle_dashboard_config(
+        hass,
+        ws_conn,
+        {
+            "id": 99,
+            "type": "kraut_control/dashboard_config",
+            "section": "offsets",
+            "growbox": "Rebal Light",
+            "column_span": 2,
+            "language": "en",
+        },
+    )
+    assert ws_results[0]["column_span"] == 2
+    assert all(
+        c["grid_options"]["columns"] == 12
+        for c in ws_results[0]["cards"]
+        if c.get("type") == "tile"
+    )
+
+    # 7) Single-string sensor data stays consistent across _has_tent_climate_sensors and read_sensor_list
+    single_samples = read_sensor_list(hass, "sensor.reb_t", is_temperature=True)
+    assert len(single_samples) == 1
+    assert single_samples[0].sensor_id == "sensor.reb_t"
+
+    # 8) Helper edge branches: string sensor data, lung_room scope without room_adapters,
+    #    and activity logbook falling back to windows when room_status is missing vs empty -> None
     labels = t_section("en", "dashboard")
     assert (
         _build_actuators_section(
@@ -2065,6 +2147,15 @@ async def test_dashboard_column_rebalancing_topologies_and_edge_branches(
         )
         is None
     )
+    win_only_act = _build_lung_room_activity_section(
+        light_entry,
+        type("Sub", (), {"data": {"window_sensors": ["binary_sensor.win_only"]}})(),
+        room_key="missing_room",
+        labels=labels,
+        shared_room_status_eids={},
+    )
+    assert win_only_act is not None
+    assert win_only_act["cards"][1]["entities"] == ["binary_sensor.win_only"]
     assert (
         _build_lung_room_activity_section(
             light_entry,

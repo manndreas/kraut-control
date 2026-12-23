@@ -652,6 +652,7 @@ export interface NavSummaryPayload {
   devices_active?: number;
   devices_paused?: number;
   devices_fault?: number;
+  sensors_total?: number;
   actuator_entity_ids?: string[];
   empty_message?: string;
 }

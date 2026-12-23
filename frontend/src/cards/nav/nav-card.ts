@@ -80,6 +80,9 @@ export function formatDevicesNavSubtitle(data: NavSummaryPayload, lang?: string)
   const paused = _safeNonNegInt(data.devices_paused, 0);
   const faults = _safeNonNegInt(data.devices_fault, 0);
   if (total === 0) {
+    if (typeof data.sensors_total === "number" && _safeNonNegInt(data.sensors_total, 0) === 0) {
+      return labels.no_devices_or_sensors;
+    }
     return labels.no_devices;
   }
   const activeText = labels.active_of_total

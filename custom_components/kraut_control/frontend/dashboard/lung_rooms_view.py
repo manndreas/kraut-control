@@ -190,17 +190,16 @@ def _build_lung_room_activity_section(
     shared_room_status_eids: dict[str, list[str]],
 ) -> dict[str, Any] | None:
     """Build Column 3: 24-hour Lung Room Activity logbook (Room Tuning lives in Settings)."""
-    room_logbook_eids = shared_room_status_eids.get(room_key)
-    if not room_logbook_eids:
-        return None
-    activity_eids: list[str] = list(room_logbook_eids)
+    activity_eids: list[str] = list(shared_room_status_eids.get(room_key, ()))
     for win_eid in _extract_window_entity_ids(primary_sub):
         if win_eid not in activity_eids:
             activity_eids.append(win_eid)
     for room_adapter in primary_entry.runtime_data.coordinator.room_adapters.values():
-        adapter_eid = getattr(room_adapter, "entity_id", None)
-        if isinstance(adapter_eid, str) and adapter_eid and adapter_eid not in activity_eids:
-            activity_eids.append(adapter_eid)
+        for adapter_eid in room_adapter.watched_entity_ids:
+            if adapter_eid and adapter_eid not in activity_eids:
+                activity_eids.append(adapter_eid)
+    if not activity_eids:
+        return None
     return {
         "type": "grid",
         "cards": [

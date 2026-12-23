@@ -231,7 +231,8 @@ def read_sensor_list(
 ) -> tuple[SensorSample, ...]:
     """Read a multi-probe sensor list into typed ``SensorSample`` objects."""
     samples: list[SensorSample] = []
-    for raw_entity_id in entity_ids or ():
+    raw_items = (entity_ids,) if isinstance(entity_ids, str) else (entity_ids or ())
+    for raw_entity_id in raw_items:
         if not isinstance(raw_entity_id, str):
             continue
         entity_id = raw_entity_id.strip()

@@ -239,7 +239,12 @@ sections:
       type: custom:kraut-control
       growbox: Flower Tent 1     # optional when only 1 growbox is configured
       section: phase_tip         # overview | cockpit | camera | canopy | lighting | light_cycle | airflow | actuators | offsets | irrigation | drying_curing | telemetry | energy | journal | phase_tip | activity | lung_room | field_guide | settings
+      column_span: 2             # optional: forwards 24-column packing to actuators, offsets & journal
 ```
+
+*(Note: `section: cockpit` embeds the Tent Camera card at the bottom by default
+for backwards compatibility; use `section: camera` when placing the Tent Camera
+section separately.)*
 
 ## Option C — Standalone Self-Hydrating Cards (Lovelace Card Picker)
 

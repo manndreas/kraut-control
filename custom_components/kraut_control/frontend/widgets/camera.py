@@ -120,7 +120,7 @@ def build_camera_overview_response(
     entity_id: str | None = None,
     active_timelapse_rel_paths: set[str] | None = None,
 ) -> CameraOverviewPayload:
-    """Build lightweight Cockpit Camera Card payload for ``kraut_control/camera_overview``."""
+    """Build lightweight Tent Camera Card payload for ``kraut_control/camera_overview``."""
     resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
     dash_labels = t_section(resolved_lang, "dashboard")
 
@@ -150,7 +150,7 @@ def build_camera_overview_response(
     )
     existing_tls = set(active_timelapse_rel_paths or ())
 
-    # Exclude user-uploaded photos from Cockpit camera strips & 7-day canopy compare.
+    # Exclude user-uploaded photos from Tent Camera strips & 7-day canopy compare.
     camera_snapshots = [rec for rec in state.current_run_snapshots if rec.source == "camera"]
     buckets_by_id = {
         bucket.camera_id: bucket

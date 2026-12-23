@@ -231,6 +231,7 @@
     "all_growboxes": "Alle Growboxen",
     "cockpit": "{name} · Cockpit",
     "cockpit_short": "Cockpit",
+    "camera": "Zeltkamera",
     "canopy": "Blätterdach & Blatt-VPD",
     "lighting": "Beleuchtung",
     "light_cycle": "24-h-Lichtzyklus",
@@ -243,7 +244,6 @@
     "subview_journal": "Durchgang & Tagebuch",
     "subview_devices": "Geräte & Regelung",
     "settings_tab": "Einstellungen",
-    "lung_room": "Lung Room · {title}",
     "lung_rooms_tab": "Lung Rooms",
     "lung_room_overview": "Raum-Status",
     "lung_room_climate": "Raumklima & Verlauf",
@@ -254,7 +254,6 @@
     "badge_dew_spread": "ΔTaupunkt",
     "irrigation": "Bewässerung & Substrat",
     "drying_curing": "Trocknung & Curing",
-    "telemetry": "Durchgang & Energie",
     "run_lifecycle": "Durchgang & Wartung",
     "energy": "Energie & Kosten",
     "journal": "Grow-Tagebuch & Timeline",
@@ -298,6 +297,7 @@
     "fault_badge_singular": "{count} Störung",
     "fault_badge_plural": "{count} Störungen",
     "no_devices": "Klimasensoren",
+    "no_devices_or_sensors": "Keine Geräte",
     "loading": "Lade…",
     "retry": "Erneut versuchen",
     "refresh": "Aktualisieren",
@@ -2085,7 +2085,7 @@
       },
       "tent_camera": {
         "label": "Zeltkamera",
-        "desc": "Kamera- oder Bildentität für das Cockpit und automatische Tag-Snapshots."
+        "desc": "Kamera- oder Bildentität für das Growbox-Dashboard und automatische Tag-Snapshots."
       },
       "camera_view": {
         "label": "Kamera-Ansichtsmodus",
