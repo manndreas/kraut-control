@@ -471,15 +471,16 @@ def _build_camera_card(
     name: str,
     language: str,
     journal_path: str | None = None,
+    show_header: bool = True,
 ) -> dict[str, Any] | None:
-    """Build the dedicated KrautControl Camera card for Cockpit when a camera is configured."""
+    """Build the dedicated KrautControl Tent Camera card when a camera is configured."""
     if _camera_entity_id(entry) is None:
         return None
     card: dict[str, Any] = {
         "type": "custom:kraut-control-camera-card",
         "growbox": name,
         "language": language,
-        "show_header": True,
+        "show_header": show_header,
         "grid_options": {"columns": "full", "rows": "auto"},
     }
     if journal_path:

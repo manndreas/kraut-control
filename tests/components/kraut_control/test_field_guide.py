@@ -862,13 +862,16 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     await entry.runtime_data.coordinator.async_select_phase_option("recipe:custom_flw")
     await hass.async_block_till_done()
 
-    # Dedicated Camera card sits in Column 3 below Lighting (keeping Cockpit calm & vitals above the fold)
+    # Dedicated Tent Camera section sits in Column 3 below Lighting (heading + compact camera card)
     dash = build_dashboard_config(hass)
+    cam_heading = dash["views"][0]["sections"][2]["cards"][-2]
     cam_card = dash["views"][0]["sections"][2]["cards"][-1]
+    assert cam_heading["type"] == "heading"
+    assert cam_heading["heading"] == "Tent Camera"
     assert cam_card["type"] == "custom:kraut-control-camera-card"
     assert cam_card["growbox"] == "WebRTC Tent"
     assert cam_card["journal_path"] == "webrtc_tent-journal"
-    assert cam_card["show_header"] is True
+    assert cam_card["show_header"] is False
 
     guide_view = next(v for v in dash["views"] if v["path"] == FIELD_GUIDE_VIEW_PATH)
     guide_card = guide_view["sections"][0]["cards"][0]

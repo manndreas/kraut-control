@@ -358,11 +358,15 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
     )
     assert "Veg Tent" in room_status_card["context_subtitle"]
     assert "Flower Tent" in room_status_card["context_subtitle"]
-    # Shared Lung Room Activity card (Col 3) + both tents' Journal subview Activity cards
+    # Shared Lung Room Activity card (Col 3, including shared room actuator) + both tents' Journal Activity cards
     shared_lr_logbook = next(
         c for c in lr_view["sections"][2]["cards"] if c.get("type") == "logbook"
     )
-    assert len(shared_lr_logbook["entities"]) == 2
+    assert "select.meltem_basement" in shared_lr_logbook["entities"]
+    shared_status_eids = [
+        eid for eid in shared_lr_logbook["entities"] if eid != "select.meltem_basement"
+    ]
+    assert len(shared_status_eids) == 2
     veg_journal = next(v for v in shared_dash["views"] if v["path"] == "veg_tent-journal")
     flower_journal = next(v for v in shared_dash["views"] if v["path"] == "flower_tent-journal")
     veg_lb = next(
@@ -371,8 +375,8 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
     flower_lb = next(
         c for s in flower_journal["sections"] for c in s["cards"] if c.get("type") == "logbook"
     )
-    assert set(shared_lr_logbook["entities"]) <= set(veg_lb["entities"])
-    assert set(shared_lr_logbook["entities"]) <= set(flower_lb["entities"])
+    assert set(shared_status_eids) <= set(veg_lb["entities"])
+    assert set(shared_status_eids) <= set(flower_lb["entities"])
 
 
 async def test_irrigation_recipe_and_curing_subentries(hass: HomeAssistant) -> None:

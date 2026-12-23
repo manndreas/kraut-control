@@ -204,5 +204,6 @@ class NavSummaryPayload(TypedDict):
     devices_active: NotRequired[int]
     devices_paused: NotRequired[int]
     devices_fault: NotRequired[int]
+    sensors_total: NotRequired[int]
     actuator_entity_ids: NotRequired[list[str]]
     empty_message: NotRequired[str]

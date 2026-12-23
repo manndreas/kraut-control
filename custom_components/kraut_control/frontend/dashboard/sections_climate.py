@@ -242,20 +242,33 @@ def _build_camera_section(
     entry: KrautControlConfigEntry,
     *,
     name: str,
+    labels: Mapping[str, str],
     language: str,
     journal_path: str | None = None,
 ) -> dict[str, Any] | None:
-    """Build standalone Tent Camera grid section when a camera is configured."""
+    """Build Tent Camera section with HA heading card and compact card chrome."""
     if (
         cam_card := _build_camera_card(
             entry,
             name=name,
             language=language,
             journal_path=journal_path,
+            show_header=False,
         )
     ) is None:
         return None
-    return {"type": "grid", "cards": [cam_card]}
+    return {
+        "type": "grid",
+        "cards": [
+            {
+                "type": "heading",
+                "heading": labels["camera"],
+                "heading_style": "title",
+                "icon": "mdi:camera-outline",
+            },
+            cam_card,
+        ],
+    }
 
 
 def _build_canopy_physics_section(
@@ -349,7 +362,19 @@ def _build_lighting_section(
             }
         )
     dli_badges = _heading_badges(entity_reg, entry.entry_id, ("daily_light_integral",))
-    if not light_cards and not dli_badges:
+    if not light_cards:
+        # On lightless tents with a PPFD/Lux probe, surface DLI as a tile instead of an empty heading.
+        light_cards.extend(
+            _tile_if_present(
+                entity_reg,
+                entry.entry_id,
+                "daily_light_integral",
+                color="amber",
+                columns="full",
+            )
+        )
+        dli_badges = []
+    if not light_cards:
         return None
     light_heading: dict[str, Any] = {
         "type": "heading",
@@ -547,7 +572,7 @@ def _build_fine_offsets_section(
     labels: Mapping[str, str],
     column_span: int = 1,
 ) -> dict[str, Any] | None:
-    """Build Fine Offsets section for the Devices & Control subview."""
+    """Build opt-in Fine Offsets section for custom dashboards."""
     cards: list[dict[str, Any]] = []
     cards.extend(
         _tile_if_present(

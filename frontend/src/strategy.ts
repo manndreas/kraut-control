@@ -95,15 +95,18 @@ export class KrautControlSectionStrategy extends HTMLElement {
     };
     if (config?.growbox) wsMsg.growbox = config.growbox;
     if (config?.room) wsMsg.room = config.room;
-    const lang = resolveStrategyLanguage(config, hass);
-    if (lang) wsMsg.language = lang;
-    const sectionConfig = await hass.callWS<Record<string, unknown>>(wsMsg);
-    if (
+    const validSpan =
       typeof config?.column_span === "number" &&
       Number.isInteger(config.column_span) &&
       config.column_span > 0
-    ) {
-      return { ...sectionConfig, column_span: config.column_span };
+        ? config.column_span
+        : undefined;
+    if (validSpan !== undefined) wsMsg.column_span = validSpan;
+    const lang = resolveStrategyLanguage(config, hass);
+    if (lang) wsMsg.language = lang;
+    const sectionConfig = await hass.callWS<Record<string, unknown>>(wsMsg);
+    if (validSpan !== undefined) {
+      return { ...sectionConfig, column_span: validSpan };
     }
     return sectionConfig;
   }

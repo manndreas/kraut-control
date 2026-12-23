@@ -478,6 +478,12 @@ def _ws_handle_dashboard_config(
     growbox = opt_str(msg.get("growbox"))
     if (section := opt_str(msg.get("section"))) is not None:
         room = opt_str(msg.get("room"))
+        raw_span = msg.get("column_span")
+        col_span = (
+            raw_span
+            if isinstance(raw_span, int) and not isinstance(raw_span, bool) and raw_span > 0
+            else None
+        )
         connection.send_result(
             msg["id"],
             build_section_config(
@@ -486,6 +492,7 @@ def _ws_handle_dashboard_config(
                 growbox=growbox,
                 room=room,
                 language=language,
+                column_span=col_span,
             ),
         )
         return
@@ -785,6 +792,7 @@ def register_ws_commands(hass: HomeAssistant) -> None:
                 vol.Optional("section"): str,
                 vol.Optional("growbox"): str,
                 vol.Optional("room"): str,
+                vol.Optional("column_span"): vol.All(vol.Coerce(int), vol.Range(min=1, max=4)),
             }
         ),
     )

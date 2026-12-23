@@ -20,7 +20,6 @@ from ..const import (
 )
 from ..field_guide import build_field_guide_view
 from .common import (
-    _build_camera_card,
     _build_shared_room_status_eids,
     _fallback_grid_section,
     _language_for_hass,
@@ -72,6 +71,7 @@ class _SectionBuildContext:
     journal_path: str | None = None
     field_guide_path: str | None = None
     show_guide_tab: bool = True
+    column_span: int | None = None
 
 
 _SectionBuilder = Callable[[_SectionBuildContext], dict[str, Any] | None]
@@ -106,6 +106,7 @@ _SECTION_BUILDERS: Final[dict[str, _SectionBuilder]] = {
     "camera": lambda ctx: _build_camera_section(
         ctx.entry,
         name=ctx.name,
+        labels=ctx.labels,
         language=ctx.language,
         journal_path=ctx.journal_path,
     ),
@@ -124,10 +125,11 @@ _SECTION_BUILDERS: Final[dict[str, _SectionBuilder]] = {
         name=ctx.name,
         labels=ctx.labels,
         language=ctx.language,
+        column_span=ctx.column_span,
         field_guide_path=ctx.field_guide_path,
     ),
     "offsets": lambda ctx: _build_fine_offsets_section(
-        ctx.entity_reg, ctx.entry, labels=ctx.labels
+        ctx.entity_reg, ctx.entry, labels=ctx.labels, column_span=ctx.column_span or 1
     ),
     "irrigation": lambda ctx: _build_irrigation_section(
         ctx.entry, name=ctx.name, labels=ctx.labels, language=ctx.language
@@ -144,7 +146,7 @@ _SECTION_BUILDERS: Final[dict[str, _SectionBuilder]] = {
     ),
     "energy": lambda ctx: _build_energy_section(ctx.entity_reg, ctx.entry, labels=ctx.labels),
     "journal": lambda ctx: _build_journal_section(
-        name=ctx.name, labels=ctx.labels, language=ctx.language
+        name=ctx.name, labels=ctx.labels, language=ctx.language, column_span=ctx.column_span
     ),
     "phase_tip": lambda ctx: _build_field_guide_tip_section(
         ctx.entry,
@@ -275,9 +277,10 @@ def _build_growbox_view(
         journal_path=journal_path,
     )
     irrigation_sec = _build_irrigation_section(entry, name=name, labels=labels, language=language)
-    cam_card = _build_camera_card(
+    camera_sec = _build_camera_section(
         entry,
         name=name,
+        labels=labels,
         language=language,
         journal_path=journal_path,
     )
@@ -286,8 +289,8 @@ def _build_growbox_view(
 
     if lighting_sec is not None:
         col3_cards.extend(lighting_sec["cards"])
-        if cam_card is not None:
-            col3_cards.append(cam_card)
+        if camera_sec is not None:
+            col3_cards.extend(camera_sec["cards"])
         elif remaining_drying is not None:
             col3_cards.extend(remaining_drying["cards"])
             remaining_drying = None
@@ -298,8 +301,8 @@ def _build_growbox_view(
         if remaining_drying is not None:
             col3_cards.extend(remaining_drying["cards"])
             remaining_drying = None
-        if cam_card is not None:
-            col3_cards.append(cam_card)
+        if camera_sec is not None:
+            col3_cards.extend(camera_sec["cards"])
         elif not col3_cards and remaining_irrigation is not None:
             col3_cards.extend(remaining_irrigation["cards"])
             remaining_irrigation = None
@@ -777,6 +780,7 @@ def build_section_config(
     growbox: str | None = None,
     room: str | None = None,
     language: str | None = None,
+    column_span: int | None = None,
 ) -> dict[str, Any]:
     """Generate a single Lovelace ``grid`` section for ``ll-strategy-section-kraut-control``."""
     resolved_lang = normalize_language(language) if language else _language_for_hass(hass)
@@ -880,6 +884,7 @@ def build_section_config(
                 journal_path=journal_nav,
                 field_guide_path=standalone_guide_nav,
                 show_guide_tab=show_guide_tab,
+                column_span=column_span,
             )
         )
         if built is None:

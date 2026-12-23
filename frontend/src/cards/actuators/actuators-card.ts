@@ -1150,10 +1150,16 @@ export class KrautControlActuatorsCard extends LitElement {
     `;
   }
 
-  private _renderSensorsSection(sensors: readonly ActuatorOverviewSensor[]): TemplateResult {
+  private _renderSensorsSection(
+    sensors: readonly ActuatorOverviewSensor[],
+    sensorsOnly: boolean,
+  ): TemplateResult {
     const openDetailsLabel = this._lbl("open_details");
     return html`
-      <div class="ac-scope-section ac-sensors-section" data-scope="sensors">
+      <div
+        class="ac-scope-section ac-sensors-section ${sensorsOnly ? "is-sensors-only" : ""}"
+        data-scope="sensors"
+      >
         <div class="ac-scope-heading">${this._lbl("sensors_heading")}</div>
         <div class="ac-sensor-list">
           ${sensors.map((sensor) => {
@@ -1474,7 +1480,7 @@ export class KrautControlActuatorsCard extends LitElement {
                 `
                 : nothing
           }
-          ${sensors.length > 0 ? this._renderSensorsSection(sensors) : nothing}
+          ${sensors.length > 0 ? this._renderSensorsSection(sensors, devices.length === 0) : nothing}
         </div>
       </ha-card>
     `;

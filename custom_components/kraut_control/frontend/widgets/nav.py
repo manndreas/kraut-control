@@ -8,6 +8,7 @@ from homeassistant.util import dt as dt_util
 
 from ...cameras import resolve_configured_cameras
 from ...coercion import days_since
+from ...const import CONF_HUMIDITY_SENSORS, CONF_TEMP_SENSORS
 from ...coordinator.read_models import compute_carbon_filter_wear
 from ...i18n import normalize_language, t_section
 from ...identifiers import entry_display_name, strip_actuator_role_prefix
@@ -96,6 +97,14 @@ def build_nav_summary_response(
         sidebar_enabled=sidebar_enabled,
     )
 
+    sensor_ids: set[str] = set()
+    for key in (CONF_TEMP_SENSORS, CONF_HUMIDITY_SENSORS):
+        raw_sensors = entry.data.get(key)
+        raw_items = (raw_sensors,) if isinstance(raw_sensors, str) else (raw_sensors or ())
+        for raw_eid in raw_items:
+            if isinstance(raw_eid, str) and raw_eid.strip():
+                sensor_ids.add(raw_eid.strip())
+
     entity_reg = er.async_get(hass)
     entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
     akf_wear = compute_carbon_filter_wear(entry, counters)
@@ -132,5 +141,6 @@ def build_nav_summary_response(
         "devices_active": len(active_ids),
         "devices_paused": len(paused_ids),
         "devices_fault": len(fault_ids),
+        "sensors_total": len(sensor_ids),
         "actuator_entity_ids": actuator_entity_ids,
     }

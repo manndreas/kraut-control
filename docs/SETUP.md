@@ -182,7 +182,7 @@ time:
 - Adjust day-to-day limits and offsets (**Minimum/Maximum exhaust & circulation
   speed**, **Canopy breeze variation**, **Day/Night temperature & Leaf VPD
   offsets**, **Maximum grow-light intensity**, **Quiet-hours schedule** switch)
-  live on the Growbox device or dashboard without reloading.
+  live in the **Settings** tab or on the Growbox device without reloading.
 - Select **Configure** (gear icon) on a growbox for:
   - **Control, Quiet Hours, Expert Offsets & Dashboard:** Core tuning
     (multi-sensor fusion strategy, autoflower hours, propagation dome toggle,
