@@ -135,19 +135,10 @@ export const OVERVIEW_CARD_STYLES = css`
 
   .ov-phase-pill,
   .ov-mode-pill {
-    box-sizing: border-box;
-    display: inline-flex;
-    align-items: center;
     gap: 5px;
-    padding: 2px 8px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid color-mix(in srgb, var(--kc-divider) 65%, transparent);
+    border-color: color-mix(in srgb, var(--kc-divider) 65%, transparent);
     background: var(--ov-surface-kpi);
-    color: var(--primary-text-color);
-    font-size: var(--kc-font-xs);
     font-weight: 500;
-    line-height: 1.3;
-    max-width: 100%;
     min-width: 0;
   }
 
@@ -258,33 +249,22 @@ export const OVERVIEW_CARD_STYLES = css`
   }
 
   .ov-alert-more {
-    appearance: none;
     align-self: center;
     flex-shrink: 0;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 28px;
-    margin: 4px 9px 4px 0;
-    padding: 4px 10px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid color-mix(in srgb, var(--kc-alert-color) 46%, transparent);
+    margin-block: 4px;
+    margin-inline: 0 9px;
+    border-color: color-mix(in srgb, var(--kc-alert-color) 46%, transparent);
     background: var(--kc-surface-card);
     color: var(--primary-text-color);
-    font-family: inherit;
-    font-size: var(--kc-font-xs);
     font-weight: 600;
-    line-height: 1.25;
     white-space: nowrap;
-    cursor: pointer;
-    transition: border-color 0.15s ease, background-color 0.15s ease;
   }
 
   .ov-alert-more.has-error {
     border-color: color-mix(in srgb, var(--error-color, #e53935) 56%, transparent);
   }
 
-  .ov-alert-more:hover {
+  .ov-alert-more:hover:not(:disabled) {
     border-color: var(--kc-alert-color);
     background: color-mix(in srgb, var(--kc-alert-color) 14%, var(--kc-surface-card));
   }
@@ -659,19 +639,12 @@ export const OVERVIEW_CARD_STYLES = css`
 
   .ov-camera-pill {
     position: absolute;
-    left: 8px;
+    inset-inline-start: 8px;
     bottom: 8px;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 3px 8px;
-    border-radius: var(--kc-radius-pill);
+    border-color: transparent;
     background: rgba(18, 22, 28, 0.72);
     color: #fff;
-    font-size: var(--kc-font-xs);
     font-weight: 500;
-    line-height: 1.2;
-    --mdc-icon-size: 13px;
     pointer-events: none;
   }
 

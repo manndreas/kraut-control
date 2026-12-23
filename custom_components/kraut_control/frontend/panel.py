@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any, Final, override
@@ -53,6 +54,15 @@ def _read_manifest_version() -> str:
             "version", "0"
         )
     )
+
+
+def _read_bundle_version_token() -> str:
+    """Return cache-busting token combining manifest version with entry-bundle SHA-256."""
+    manifest_version = _read_manifest_version()
+    digest = ""
+    if _JS_FILE.is_file():
+        digest = hashlib.sha256(_JS_FILE.read_bytes()).hexdigest()[:8]
+    return f"{manifest_version}-{digest}" if digest else manifest_version
 
 
 class KrautControlLovelaceDashboard(LovelaceConfig):
@@ -121,8 +131,8 @@ async def async_register_static_assets(hass: HomeAssistant) -> None:
 
     # Only present when HA's frontend component is loaded; ?v= busts the unhashed entry JS.
     if DATA_EXTRA_MODULE_URL in hass.data:
-        manifest_version = await hass.async_add_executor_job(_read_manifest_version)
-        add_extra_js_url(hass, f"{FRONTEND_STATIC_URL}?v={manifest_version}")
+        version_token = await hass.async_add_executor_job(_read_bundle_version_token)
+        add_extra_js_url(hass, f"{FRONTEND_STATIC_URL}?v={version_token}")
 
 
 def register_entity_registry_sync(hass: HomeAssistant) -> None:

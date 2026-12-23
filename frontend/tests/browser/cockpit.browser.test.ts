@@ -4,6 +4,7 @@
  */
 
 import { expect, test } from "vitest";
+import { commands } from "vitest/browser";
 
 import "../../src/components/tooltip.ts";
 import { KrautControlActuatorsCard } from "../../src/cards/actuators/actuators-card.ts";
@@ -1976,5 +1977,164 @@ test("status, overview, and actuators cards render action hints with snooze and 
     mountedStatus.cleanup();
     mountedOverview.cleanup();
     mountedActuators.cleanup();
+  }
+});
+
+test("shared pills, polymorphic KPI tiles, RTL logical styles, and prefers-reduced-motion behave accurately in real Chromium", async () => {
+  // 1) Optical Roboto pill padding (+0.5px top / -0.5px bottom => delta ~1px) across chips, badges, and prio pills
+  const overviewCard = new KrautControlOverviewCard();
+  overviewCard.setConfig({ growbox: "Optical Tent", navigation_path: "optical", language: "en" });
+  const mountedOverview = mountInWrapper(412, overviewCard);
+
+  // 2) RTL layout on Nav card & Status card: logical start border + mirrored chevron + zero overflow
+  const navCard = new KrautControlNavCard();
+  navCard.setConfig({
+    growbox: "Optical Tent",
+    journal_path: "journal",
+    devices_path: "devices",
+    language: "en",
+  });
+  const mountedNav = mountInWrapper(360, navCard);
+  mountedNav.wrapper.dir = "rtl";
+
+  // 3) Skeleton card under prefers-reduced-motion: reduce
+  const loadingStatus = new KrautControlStatusCard();
+  loadingStatus.setConfig({ growbox: "Loading Tent", language: "en" });
+  const mountedLoading = mountInWrapper(360, loadingStatus);
+
+  try {
+    overviewCard.hass = {
+      language: "en",
+      states: {},
+      callWS: async <T>() =>
+        ({
+          found: true,
+          language: "en",
+          entry_id: "e_opt",
+          growbox: "Optical Tent",
+          phase: "flowering",
+          phase_label: "Flowering",
+          phase_day: 21,
+          operating_mode: "autopilot",
+          operating_mode_label: "Autopilot",
+          status: {
+            state: "dehumidifying",
+            label: "Dehumidifying",
+            reason: "Mold ceiling protection",
+            priority: "P1",
+            advisor_recommendation: null,
+            excluded_actuators_count: 0,
+            excluded_actuator_names: [],
+            timers: [],
+          },
+          alerts: [],
+          metrics: {
+            temp: {
+              value: 24.2,
+              unit: "°C",
+              target_band: [22.0, 26.0],
+              status: "in_range",
+              entity_id: "sensor.optical_temp",
+            },
+            rh: {
+              value: 52.0,
+              unit: "%",
+              target_band: [45.0, 55.0],
+              status: "in_range",
+              entity_id: null,
+            },
+            vpd: {
+              value: 1.25,
+              unit: "kPa",
+              target_band: [1.1, 1.5],
+              status: "in_range",
+              entity_id: "sensor.optical_vpd",
+            },
+          },
+          light: null,
+          drying: null,
+          stability_current_pct: 91.0,
+          stability_level: "good",
+          camera_entity_id: null,
+          entities: { status: "sensor.optical_status" },
+        }) as unknown as T,
+    };
+    const phasePill = await waitForShadow<HTMLElement>(overviewCard, ".ov-phase-pill");
+    const modePill = overviewCard.shadowRoot!.querySelector<HTMLElement>(".ov-mode-pill");
+    const prioHost = overviewCard.shadowRoot!.querySelector<HTMLElement>("kc-priority-badge");
+    expect(modePill).not.toBeNull();
+    expect(prioHost).not.toBeNull();
+    const prioPill = prioHost!.shadowRoot!.querySelector<HTMLElement>(".kc-prio");
+    expect(prioPill).not.toBeNull();
+    for (const pill of [phasePill, modePill!, prioPill!]) {
+      const cs = getComputedStyle(pill);
+      const pt = Number.parseFloat(cs.paddingTop);
+      const pb = Number.parseFloat(cs.paddingBottom);
+      expect(pt - pb).toBeCloseTo(1, 1);
+    }
+
+    // Polymorphic .kc-kpi-tile resets <button> UA defaults (margin, justify-content, align-items).
+    const kpiTiles = Array.from(
+      overviewCard.shadowRoot!.querySelectorAll<HTMLElement>(".kc-kpi-tile"),
+    );
+    expect(kpiTiles.length).toBeGreaterThanOrEqual(2);
+    const btnTile = kpiTiles.find((el) => el.tagName === "BUTTON");
+    expect(btnTile).toBeDefined();
+    if (btnTile) {
+      const btnCs = getComputedStyle(btnTile);
+      expect(btnCs.marginTop).toBe("0px");
+      expect(btnCs.justifyContent).not.toBe("center");
+      expect(btnCs.alignItems).toBe("stretch");
+    }
+
+    // RTL nav card: zero overflow, optical badge padding, and mirrored chevron
+    navCard.hass = {
+      language: "en",
+      states: {},
+      callWS: async <T>() =>
+        ({
+          found: true,
+          language: "en",
+          entry_id: "e_opt",
+          growbox: "Optical Tent",
+          run_day: 21,
+          snapshot_count: 5,
+          journal_count: 3,
+          has_camera: true,
+          devices_total: 4,
+          devices_active: 3,
+          devices_paused: 1,
+          devices_fault: 0,
+          akf_status: "warning",
+          akf_wear_pct: 84,
+        }) as unknown as T,
+    };
+    const navBadge = await waitForShadow<HTMLElement>(navCard, ".nav-badge");
+    const navBadgeCs = getComputedStyle(navBadge);
+    expect(
+      Number.parseFloat(navBadgeCs.paddingTop) - Number.parseFloat(navBadgeCs.paddingBottom),
+    ).toBeCloseTo(1, 1);
+    const navChevron = navCard.shadowRoot!.querySelector<HTMLElement>(".nav-chevron")!;
+    expect(getComputedStyle(navChevron).transform).toBe("matrix(-1, 0, 0, 1, 0, 0)");
+    assertZeroOverflow(navCard.shadowRoot!.querySelector<HTMLElement>("ha-card")!);
+
+    // prefers-reduced-motion: reduce disables skeleton animations cleanly
+    await commands.setReducedMotion("reduce");
+    try {
+      expect(window.matchMedia("(prefers-reduced-motion: reduce)").matches).toBe(true);
+      loadingStatus.hass = {
+        language: "en",
+        states: {},
+        callWS: () => new Promise(() => {}),
+      };
+      const skelBox = await waitForShadow<HTMLElement>(loadingStatus, ".kc-skel-box");
+      expect(getComputedStyle(skelBox).animationName).toBe("none");
+    } finally {
+      await commands.setReducedMotion("no-preference");
+    }
+  } finally {
+    mountedOverview.cleanup();
+    mountedNav.cleanup();
+    mountedLoading.cleanup();
   }
 });

@@ -22,17 +22,9 @@ export const LIGHT_CYCLE_STYLES = css`
     color: var(--primary-text-color);
   }
   .lc-genetics-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 3px 9px;
-    border-radius: var(--kc-radius-pill);
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
-    line-height: 1.3;
     background: color-mix(in srgb, #10b981 12%, transparent);
-    border: 1px solid color-mix(in srgb, #10b981 36%, transparent);
-    color: var(--primary-text-color);
+    border-color: color-mix(in srgb, #10b981 36%, transparent);
+    --mdc-icon-size: 14px;
   }
   .lc-genetics-badge.is-auto {
     background: color-mix(in srgb, #8b5cf6 12%, transparent);
@@ -135,21 +127,11 @@ export const LIGHT_CYCLE_STYLES = css`
     left: calc(var(--lc-scrub-x, 50%) + var(--lc-scrub-shift, 0px));
     bottom: 0;
     z-index: 15;
-    display: inline-flex;
-    align-items: center;
     gap: 5px;
-    max-width: 100%;
-    box-sizing: border-box;
-    padding: 2px 8px;
-    border-radius: var(--kc-radius-pill);
     background: var(--ha-card-background, var(--card-background-color, #1f242c));
-    border: 1px solid var(--kc-border-strong);
+    border-color: var(--kc-border-strong);
     box-shadow: 0 3px 10px rgba(0, 0, 0, 0.16);
-    color: var(--primary-text-color);
-    font-size: var(--kc-font-xs);
     font-weight: 500;
-    line-height: 1.3;
-    font-variant-numeric: tabular-nums;
     white-space: nowrap;
     transform: translateX(-50%);
     pointer-events: none;

@@ -182,7 +182,7 @@ export function renderChaptersTab({
                 data-glossary-term=${item.term}
               >
                 <strong class="glossary-term">${item.term}</strong>
-                ${showCatBadge ? html`<span class="hb-cat-badge">${item.cat}</span>` : nothing}
+                ${showCatBadge ? html`<span class="kc-chip is-compact is-muted hb-cat-badge">${item.cat}</span>` : nothing}
                 ${renderExternalLink(docsUrl(item.file), src.shortLabel, {
                   leadingIcon: "mdi:book-open-outline",
                   className: "glossary-row-link",
@@ -289,7 +289,7 @@ export function renderChaptersTab({
               >
                 <button
                   type="button"
-                  class="hb-cat-chip ${validCatIdx === null ? "is-active" : ""}"
+                  class="kc-chip is-filter hb-cat-chip ${validCatIdx === null ? "is-active" : ""}"
                   aria-pressed=${validCatIdx === null ? "true" : "false"}
                   data-glossary-cat="all"
                   @click=${() => callbacks.onSelectGlossaryCategory(null)}
@@ -300,7 +300,7 @@ export function renderChaptersTab({
                   (cat, idx) => html`
                     <button
                       type="button"
-                      class="hb-cat-chip ${validCatIdx === idx ? "is-active" : ""}"
+                      class="kc-chip is-filter hb-cat-chip ${validCatIdx === idx ? "is-active" : ""}"
                       aria-pressed=${validCatIdx === idx ? "true" : "false"}
                       data-glossary-cat=${String(idx)}
                       @click=${() => callbacks.onSelectGlossaryCategory(idx)}

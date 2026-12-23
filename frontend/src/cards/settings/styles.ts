@@ -176,28 +176,16 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-tier-btn {
-    appearance: none;
-    display: inline-flex;
-    align-items: center;
     gap: 6px;
     min-height: 34px;
-    padding: 5px 11px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid var(--kc-border-strong);
-    background: var(--kc-surface-subtle);
-    color: var(--primary-text-color);
-    font: inherit;
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
-    cursor: pointer;
+    padding: 5.5px 11px 4.5px;
     max-width: 100%;
-    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
-    --mdc-icon-size: 15px;
   }
 
-  .sh-tier-btn:hover {
+  .sh-tier-btn:hover:not(:disabled) {
     border-color: var(--primary-color, #03a9f4);
     background: var(--kc-hover-bg);
+    color: var(--primary-text-color);
   }
 
   .sh-tier-btn.is-active {
@@ -208,7 +196,6 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-tier-btn ha-icon {
     color: var(--secondary-text-color);
-    flex-shrink: 0;
   }
 
   .sh-tier-btn.is-active ha-icon {
@@ -222,12 +209,10 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-tier-count {
-    font-variant-numeric: tabular-nums;
-    padding: 1px 6px;
-    border-radius: var(--kc-radius-pill);
+    min-height: 20px;
+    padding: 1.5px 6px 0.5px;
+    border-color: transparent;
     background: color-mix(in srgb, var(--warning-color, #ffa600) 18%, transparent);
-    color: var(--primary-text-color);
-    font-size: var(--kc-font-xs);
   }
 
   .sh-search-row {
@@ -302,33 +287,13 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-filter-chip {
-    appearance: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
     min-height: 30px;
-    padding: 4px 10px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid var(--kc-divider);
     background: transparent;
-    color: var(--secondary-text-color);
-    font: inherit;
-    font-size: var(--kc-font-xs);
     font-weight: 600;
-    cursor: pointer;
-    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
-    --mdc-icon-size: 14px;
-  }
-
-  .sh-filter-chip:hover {
-    border-color: var(--primary-color, #03a9f4);
-    color: var(--primary-text-color);
   }
 
   .sh-filter-chip.is-active {
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 15%, var(--kc-surface-card));
-    border-color: var(--primary-color, #03a9f4);
-    color: var(--primary-text-color);
   }
 
   /* Tier & Group sections */
@@ -482,14 +447,7 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-badge {
-    display: inline-flex;
-    align-items: center;
     gap: 3px;
-    padding: 1px 7px;
-    border-radius: var(--kc-radius-pill);
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
-    line-height: 1.4;
     white-space: nowrap;
     flex-shrink: 0;
     --mdc-icon-size: 12px;

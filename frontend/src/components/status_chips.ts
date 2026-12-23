@@ -141,7 +141,7 @@ export const KC_STATUS_CHIPS_STYLES = css`
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    margin-left: 5px;
+    margin-inline-start: 5px;
     flex-shrink: 0;
   }
 

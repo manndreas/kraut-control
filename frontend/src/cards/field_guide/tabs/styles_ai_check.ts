@@ -172,17 +172,8 @@ export const AI_CHECK_TAB_STYLES = css`
   }
   .ai-general-pill,
   .ai-gen-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 2px 8px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid color-mix(in srgb, #7e57c2 38%, var(--kc-divider));
+    border-color: color-mix(in srgb, #7e57c2 38%, var(--kc-divider));
     background: color-mix(in srgb, #7e57c2 11%, var(--kc-surface-card));
-    color: var(--primary-text-color);
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
-    --mdc-icon-size: 13px;
   }
   .ai-bubble-meta {
     margin-top: 8px;
@@ -343,27 +334,10 @@ export const AI_CHECK_TAB_STYLES = css`
     margin-top: 1px;
   }
   .ai-readonly-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 3px 9px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
-    color: var(--fg-muted);
-    font-size: var(--kc-font-xs);
     font-weight: 600;
-    line-height: 1.25;
-    --mdc-icon-size: 14px;
-  }
-  .ai-readonly-pill ha-icon {
-    flex-shrink: 0;
   }
   .ai-readonly-pill kc-tooltip {
-    --kc-tip-size: 15px;
-    --kc-tip-font-size: 10px;
     --kc-tip-gap: 1px;
-    --kc-tip-offset-y: -0.5px;
   }
   .ai-chips-row {
     display: flex;
@@ -371,31 +345,12 @@ export const AI_CHECK_TAB_STYLES = css`
     gap: 6px;
   }
   .ai-chip {
-    appearance: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
     min-height: 30px;
-    padding: 4px 10px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid var(--kc-border-strong);
-    background: var(--kc-surface-subtle);
+    border-color: var(--kc-border-strong);
     color: var(--primary-text-color);
-    font-family: inherit;
-    font-size: var(--kc-font-xs);
-    font-weight: 500;
-    line-height: 1.25;
-    cursor: pointer;
-    --mdc-icon-size: 14px;
-    transition: background-color 0.15s ease, border-color 0.15s ease;
   }
   .ai-chip.is-symptom ha-icon {
     color: var(--fg-accent);
-    flex-shrink: 0;
-  }
-  .ai-chip:hover:not(:disabled) {
-    border-color: var(--primary-color, #03a9f4);
-    background: var(--kc-hover-bg);
   }
   .ai-chip.active {
     border-color: var(--primary-color, #03a9f4);
@@ -736,22 +691,11 @@ export const AI_CHECK_TAB_STYLES = css`
     flex: 1;
   }
   .ai-meta-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 3px 9px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid var(--kc-divider);
     background: var(--kc-surface-card);
-    color: var(--primary-text-color);
-    font-size: var(--kc-font-xs);
     font-weight: 500;
-    line-height: 1.3;
-    --mdc-icon-size: 14px;
   }
   .ai-meta-chip ha-icon {
     color: var(--secondary-text-color);
-    flex-shrink: 0;
   }
   .ai-meta-chip.is-ok {
     border-color: color-mix(in srgb, var(--success-color, #43a047) 40%, var(--kc-divider));

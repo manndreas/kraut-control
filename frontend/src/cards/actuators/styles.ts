@@ -224,17 +224,6 @@ export const ACTUATORS_CARD_STYLES = css`
     color: var(--primary-text-color);
   }
 
-  .ac-group-count {
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    color: var(--secondary-text-color);
-    padding: 1px 7px;
-    border-radius: var(--kc-radius-pill);
-    background: var(--kc-surface-subtle);
-    border: 1px solid var(--kc-divider);
-  }
-
   .ac-group-reason {
     grid-area: reason;
     font-size: var(--kc-font-xs);
@@ -577,25 +566,7 @@ export const ACTUATORS_CARD_STYLES = css`
 
   /* Row pause / manual-hold pill (MDI icon + WCAG AA primary text) */
   .ac-ctrl-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 2px 8px;
-    border-radius: var(--kc-radius-pill);
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
-    line-height: var(--kc-lh-tight);
-    font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 13%, transparent);
-    border: 1px solid color-mix(in srgb, var(--warning-color, #f59e0b) 38%, transparent);
-    color: var(--primary-text-color);
-    --mdc-icon-size: 13px;
-  }
-
-  .ac-ctrl-pill ha-icon {
-    color: var(--kc-warn-accent);
-    flex-shrink: 0;
   }
 
   /* Row user-limit transparency chip */
@@ -707,32 +678,15 @@ export const ACTUATORS_CARD_STYLES = css`
   }
 
   .ac-menu-btn {
-    appearance: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 32px;
-    padding: 4px 11px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid color-mix(in srgb, var(--warning-color, #f59e0b) 46%, transparent);
+    border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 46%, transparent);
     background: color-mix(in srgb, var(--warning-color, #f59e0b) 13%, transparent);
-    color: var(--primary-text-color);
-    font-family: inherit;
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
     font-variant-numeric: tabular-nums;
-    cursor: pointer;
-    transition: background-color 0.15s ease, border-color 0.15s ease;
   }
 
   .ac-menu-btn:hover:not(:disabled) {
     background: color-mix(in srgb, var(--warning-color, #f59e0b) 24%, transparent);
     border-color: var(--warning-color, #f59e0b);
-  }
-
-  .ac-menu-btn:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
+    color: var(--primary-text-color);
   }
 
   .ac-menu-btn.is-cancel {
@@ -877,21 +831,7 @@ export const ACTUATORS_CARD_STYLES = css`
   }
   /* WCAG 2.1 AA fault readout: primary text on tinted pill + red icon (avoids low-contrast red text). */
   .ac-sensor-val.is-fault {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
     min-width: 0;
-    padding: 2px 7px;
-    border-radius: var(--kc-radius-pill);
-    font-size: var(--kc-font-xs);
-    color: var(--primary-text-color);
-    background: color-mix(in srgb, var(--error-color, #e53935) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--error-color, #e53935) 42%, transparent);
-    --mdc-icon-size: 13px;
-  }
-  .ac-sensor-val.is-fault ha-icon {
-    color: var(--error-color, #e53935);
-    flex-shrink: 0;
   }
 
   /* Desktop 6-column table layout via Container Query (min tracks + gaps + padding = 672px <= 680px). */

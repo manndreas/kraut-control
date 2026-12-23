@@ -327,21 +327,6 @@ export const IRRIGATION_CARD_STYLES = css`
     line-height: 1.2;
   }
 
-  .irr-vwc-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 2px 8px;
-    border-radius: var(--kc-radius-pill);
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
-    line-height: 1.3;
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
-    color: var(--primary-text-color);
-    --mdc-icon-size: 13px;
-  }
-
   .irr-vwc-pill.is-in_band {
     border-color: color-mix(in srgb, #10b981 42%, transparent);
     background: color-mix(in srgb, #10b981 13%, transparent);

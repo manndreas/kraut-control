@@ -120,7 +120,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
             }
             ${
               props.showCameraLabel && item.camera_label
-                ? html`<span class="jr-cam-pill">${item.camera_label}</span>`
+                ? html`<span class="kc-chip is-compact is-muted jr-cam-pill">${item.camera_label}</span>`
                 : nothing
             }
             ${
@@ -262,7 +262,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
           <span class="jr-item-title">${item.category_label || item.category}</span>
           ${
             isAiEntry
-              ? html`<span class="jr-ai-badge" data-ai-badge="true">
+              ? html`<span class="kc-chip is-compact jr-ai-badge" data-ai-badge="true">
                 <ha-icon icon="mdi:creation" aria-hidden="true"></ha-icon>
                 <span>${L.ai_generated_badge}</span>
               </span>`
@@ -293,7 +293,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                     return html`
                       <button
                         type="button"
-                        class="jr-cat-pill ${sel ? "is-selected" : ""}"
+                        class="kc-chip is-filter jr-cat-pill ${sel ? "is-selected" : ""}"
                         style="--cat-color: ${cColor}"
                         data-edit-cat=${cat.id}
                         aria-pressed=${sel ? "true" : "false"}

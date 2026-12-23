@@ -479,7 +479,7 @@ export const CURING_CARD_STYLES = css`
   .cur-status-pill {
     gap: 4px;
     min-height: 28px;
-    padding: 3px 10px;
+    padding: 3.5px 10px 2.5px;
     line-height: 1.3;
     white-space: nowrap;
     flex-shrink: 0;

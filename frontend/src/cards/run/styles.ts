@@ -362,33 +362,10 @@ export const RUN_CARD_STYLES = css`
   }
 
   .run-watt-pill {
-    appearance: none;
-    box-sizing: border-box;
-    display: inline-flex;
-    align-items: center;
     gap: 4px;
     min-height: 28px;
-    padding: 3px 9px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid var(--kc-divider);
     background: var(--run-tile-bg);
-    color: var(--primary-text-color);
-    font-family: inherit;
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
-    line-height: 1.3;
-    --mdc-icon-size: 14px;
     flex-shrink: 0;
-    transition: background-color 0.15s ease, border-color 0.15s ease;
-  }
-
-  button.run-watt-pill {
-    cursor: pointer;
-  }
-
-  button.run-watt-pill:hover {
-    background: var(--kc-hover-bg);
-    border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 45%, transparent);
   }
 
   .run-watt-pill.is-static {

@@ -64,20 +64,7 @@ export const CAMERA_CARD_STYLES = css`
   }
 
   .cam-phase-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    max-width: 100%;
-    padding: 2px 8px;
-    border-radius: var(--kc-radius-pill);
-    background: var(--kc-surface-subtle);
-    border: 1px solid var(--kc-divider);
-    font-size: var(--kc-font-xs);
     font-weight: 500;
-    color: var(--primary-text-color);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .cam-meta-row {
@@ -188,21 +175,16 @@ export const CAMERA_CARD_STYLES = css`
   }
 
   .cam-dark-badge {
-    display: inline-flex;
-    align-items: center;
     gap: 6px;
-    max-width: 100%;
-    padding: 4px 11px;
-    border-radius: var(--kc-radius-pill);
+    padding: 4.5px 11px 3.5px;
     background: rgba(16, 22, 30, 0.84);
-    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-color: rgba(255, 255, 255, 0.22);
     font-size: var(--kc-font-s);
-    font-weight: 600;
     color: #fff;
+    --mdc-icon-size: 16px;
   }
 
   .cam-dark-badge ha-icon {
-    --mdc-icon-size: 16px;
     color: #90caf9;
   }
 
@@ -221,23 +203,16 @@ export const CAMERA_CARD_STYLES = css`
   }
 
   .cam-dark-optin-btn {
-    display: inline-flex;
-    align-items: center;
     gap: 6px;
-    min-height: 32px;
-    padding: 4px 12px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid rgba(255, 255, 255, 0.36);
+    border-color: rgba(255, 255, 255, 0.36);
     background: rgba(20, 28, 38, 0.86);
     color: #fff;
-    font: inherit;
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
-    cursor: pointer;
   }
 
-  .cam-dark-optin-btn:hover {
+  .cam-dark-optin-btn:hover:not(:disabled) {
+    border-color: rgba(255, 255, 255, 0.6);
     background: rgba(34, 46, 62, 0.94);
+    color: #fff;
   }
 
   .cam-overlay-top-right {
@@ -251,31 +226,24 @@ export const CAMERA_CARD_STYLES = css`
   }
 
   .cam-overlay-pill {
-    display: inline-flex;
-    align-items: center;
     gap: 5px;
-    padding: 3px 9px;
-    border-radius: var(--kc-radius-pill);
+    padding: 3.5px 9px 2.5px;
     background: rgba(12, 16, 22, 0.78);
-    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-color: rgba(255, 255, 255, 0.18);
     color: #fff;
-    font-size: var(--kc-font-xs);
     font-weight: 500;
-  }
-
-  .cam-overlay-pill ha-icon {
     --mdc-icon-size: 14px;
   }
 
   button.cam-overlay-pill {
     min-height: 28px;
-    padding: 4px 10px;
-    font-family: inherit;
-    cursor: pointer;
+    padding: 4.5px 10px 3.5px;
   }
 
-  button.cam-overlay-pill:hover {
+  button.cam-overlay-pill:hover:not(:disabled) {
+    border-color: rgba(255, 255, 255, 0.45);
     background: rgba(26, 36, 48, 0.92);
+    color: #fff;
   }
 
   /* Side-by-side compare stage */

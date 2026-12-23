@@ -219,34 +219,7 @@ export const CALCULATORS_TAB_STYLES = css`
     margin-top: 4px;
   }
   .calc-preset-chip {
-    appearance: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 28px;
-    padding: 3px 10px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
-    color: var(--fg-muted);
-    font-family: inherit;
-    font-size: var(--kc-font-xs);
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-    line-height: 1.25;
-    cursor: pointer;
-    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
-  }
-  .calc-preset-chip:hover:not(.is-active) {
-    border-color: var(--primary-color, #03a9f4);
-    color: var(--primary-text-color);
-    background: var(--kc-hover-bg);
-  }
-  .calc-preset-chip.is-active {
-    border-color: var(--primary-color, #03a9f4);
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, var(--kc-surface-card));
-    color: var(--primary-text-color);
-    font-weight: 600;
+    padding: 3.5px 10px 2.5px;
   }
   .calc-tip-label {
     display: inline-flex;

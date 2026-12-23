@@ -1338,6 +1338,23 @@ test("kraut-control-run-card renders Harvest Readiness UI with trichome logger a
       expect(runDayRect.height).toBeGreaterThanOrEqual(28);
       expect(phaseDayRect.height).toBeGreaterThanOrEqual(28);
       expect(rectsOverlap(runDayRect, phaseDayRect)).toBe(false);
+
+      // Polymorphic <button class="kc-kpi-tile"> and <div class="kc-kpi-tile"> align identically in the same row
+      const stabBtn = card.shadowRoot!.querySelector<HTMLElement>(
+        'button.kc-kpi-tile[data-kpi="stability_current"]',
+      );
+      const stabDiv = card.shadowRoot!.querySelector<HTMLElement>(
+        'div.kc-kpi-tile[data-kpi="stability_run_avg"]',
+      );
+      if (stabBtn && stabDiv) {
+        const bValTop = stabBtn
+          .querySelector<HTMLElement>(".kc-kpi-val")!
+          .getBoundingClientRect().top;
+        const dValTop = stabDiv
+          .querySelector<HTMLElement>(".kc-kpi-val")!
+          .getBoundingClientRect().top;
+        expect(Math.abs(bValTop - dValTop)).toBeLessThanOrEqual(1);
+      }
     }
   } finally {
     cleanup();

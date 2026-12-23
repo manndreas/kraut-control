@@ -457,7 +457,7 @@ export function renderTargetsTab({
                         <strong class="targets-name">${name}</strong>
                         ${
                           isAct
-                            ? html`<span class="targets-active-pill">${badgeText}</span>`
+                            ? html`<span class="kc-chip is-compact targets-active-pill">${badgeText}</span>`
                             : nothing
                         }
                       </div>
@@ -568,7 +568,7 @@ export function renderTargetsTab({
                         <strong class="targets-name">${name}</strong>
                         ${
                           isAct
-                            ? html`<span class="targets-active-pill">${badgeText}</span>`
+                            ? html`<span class="kc-chip is-compact targets-active-pill">${badgeText}</span>`
                             : nothing
                         }
                       </div>
@@ -632,7 +632,7 @@ export function renderTargetsTab({
             <span class="targets-check-title">${t.drying_checklist_title}</span>
             ${
               isDryingOrCuring
-                ? html`<span class="targets-active-pill">${t.active_badge}</span>`
+                ? html`<span class="kc-chip is-compact targets-active-pill">${t.active_badge}</span>`
                 : nothing
             }
           </span>

@@ -169,7 +169,7 @@ export function renderEnergyBlock(ctx: RenderEnergyBlockContext): TemplateResult
       ? html`
           <button
             type="button"
-            class="run-watt-pill kc-tabular"
+            class="kc-chip run-watt-pill kc-tabular"
             data-live-power="true"
             title=${openHint}
             @click=${() => onOpenMoreInfo(energy.live_power_entity_id)}
@@ -185,7 +185,7 @@ export function renderEnergyBlock(ctx: RenderEnergyBlockContext): TemplateResult
         `
       : html`
           <span
-            class="run-watt-pill is-static kc-tabular"
+            class="kc-chip run-watt-pill is-static kc-tabular"
             data-live-power="true"
             title=${t("live_power_summed_hint")}
           >
@@ -201,7 +201,7 @@ export function renderEnergyBlock(ctx: RenderEnergyBlockContext): TemplateResult
       ? html`
           <button
             type="button"
-            class="run-watt-pill is-unavailable"
+            class="kc-chip run-watt-pill is-unavailable"
             data-live-power="unavailable"
             title=${unavailTitle}
             @click=${() => onOpenMoreInfo(energy.live_power_entity_id)}
@@ -221,7 +221,7 @@ export function renderEnergyBlock(ctx: RenderEnergyBlockContext): TemplateResult
         `
       : html`
           <span
-            class="run-watt-pill is-static is-unavailable"
+            class="kc-chip run-watt-pill is-static is-unavailable"
             data-live-power="unavailable"
             title=${unavailTitle}
           >

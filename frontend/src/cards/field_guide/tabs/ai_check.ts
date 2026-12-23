@@ -441,7 +441,7 @@ function renderMessageBubble(
           ${
             sectionCount > 0
               ? html`
-                <span class="ai-meta-chip">
+                <span class="kc-chip ai-meta-chip">
                   <ha-icon icon="mdi:database-outline" aria-hidden="true"></ha-icon>
                   <span>${t.ai_sections_count.replace("{count}", String(sectionCount))}</span>
                 </span>
@@ -451,7 +451,7 @@ function renderMessageBubble(
           ${
             camMeta
               ? html`
-                <span class="ai-meta-chip ${camMeta.tone}">
+                <span class="kc-chip ai-meta-chip ${camMeta.tone}">
                   <ha-icon icon=${camMeta.icon} aria-hidden="true"></ha-icon>
                   <span>${camMeta.label}</span>
                 </span>
@@ -461,7 +461,7 @@ function renderMessageBubble(
           ${
             userPhotoCount > 0
               ? html`
-                <span class="ai-meta-chip is-ok">
+                <span class="kc-chip ai-meta-chip is-ok">
                   <ha-icon icon="mdi:image-multiple-outline" aria-hidden="true"></ha-icon>
                   <span>${t.ai_photo_badge.replace("{count}", String(userPhotoCount))}</span>
                 </span>
@@ -471,7 +471,7 @@ function renderMessageBubble(
           ${
             !isTurnOne
               ? html`
-                <span class="ai-meta-chip">
+                <span class="kc-chip ai-meta-chip">
                   <ha-icon
                     icon=${msg.contextRefreshed ? "mdi:refresh" : "mdi:pin-outline"}
                     aria-hidden="true"
@@ -505,7 +505,7 @@ function renderMessageBubble(
         <div class="ai-bubble-role">
           <ha-icon icon="mdi:creation" aria-hidden="true"></ha-icon>
           <span>${t.ai_assistant_label}</span>
-          <span class="ai-gen-pill">${t.ai_generated_badge}</span>
+          <span class="kc-chip is-compact ai-gen-pill">${t.ai_generated_badge}</span>
         </div>
         <div class="ai-result-actions">
           ${
@@ -570,7 +570,7 @@ export function renderAiCheckTab({
             <ha-icon icon="mdi:creation" aria-hidden="true"></ha-icon>
             <span>${t.ai_title}</span>
           </span>
-          <span class="ai-readonly-pill">
+          <span class="kc-chip is-muted ai-readonly-pill">
             <ha-icon icon="mdi:shield-lock-outline" aria-hidden="true"></ha-icon>
             <span>${readonlyBadge}</span>
           </span>
@@ -731,7 +731,7 @@ export function renderAiCheckTab({
               `
               : nothing
           }
-          <span class="ai-readonly-pill">
+          <span class="kc-chip is-muted ai-readonly-pill">
             <ha-icon icon="mdi:shield-lock-outline" aria-hidden="true"></ha-icon>
             <span>${readonlyBadge}</span>
             <kc-tooltip .label=${readonlyBadge} .text=${readonlyTip}></kc-tooltip>
@@ -785,7 +785,7 @@ export function renderAiCheckTab({
                       return html`
                         <button
                           type="button"
-                          class="ai-chip ${pressed ? "active" : ""} ${chip.isSymptom ? "is-symptom" : ""}"
+                          class="kc-chip is-filter ai-chip ${pressed ? "active" : ""} ${chip.isSymptom ? "is-symptom" : ""}"
                           aria-pressed=${pressed ? "true" : "false"}
                           data-ai-chip=${chip.id}
                           ?disabled=${aiState.busy}
@@ -1109,7 +1109,7 @@ export function renderAiCheckTab({
                               (chip) => html`
                                 <button
                                   type="button"
-                                  class="ai-chip"
+                                  class="kc-chip is-filter ai-chip"
                                   data-ai-followup-chip=${chip.id}
                                   ?disabled=${aiState.busy || aiState.saving}
                                   @click=${() => callbacks.onSendFollowup?.(chip.text)}

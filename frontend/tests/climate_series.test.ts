@@ -113,6 +113,45 @@ describe("climate_chart/series history & statistics parsers", () => {
       { t: 1_700_000_100_000, v: 24.2 },
       { t: 1_700_000_200_000, v: 25.0 },
     ]);
+
+    // Pre-window carry-forward point clamps onto startMs so curves start flush at the left edge.
+    const startMs = 1_700_000_100_000;
+    expect(
+      parseHistorySeries(
+        {
+          "sensor.t": [
+            { s: "21.0", lu: 1_699_999_000 },
+            { s: "22.5", lu: 1_700_000_050 },
+            { s: "24.0", lu: 1_700_000_200 },
+          ],
+        },
+        "sensor.t",
+        startMs,
+      ),
+    ).toEqual([
+      { t: startMs, v: 22.5 },
+      { t: 1_700_000_200_000, v: 24.0 },
+    ]);
+
+    // Pre-window flat state with no in-window changes still yields the carry-forward point at startMs.
+    expect(
+      parseHistorySeries({ "sensor.t": [{ s: "22.5", lu: 1_699_999_500 }] }, "sensor.t", startMs),
+    ).toEqual([{ t: startMs, v: 22.5 }]);
+
+    // Pre-window unavailable state cancels earlier carry-forward values instead of bleeding stale data.
+    expect(
+      parseHistorySeries(
+        {
+          "sensor.t": [
+            { s: "22.5", lu: 1_699_999_500 },
+            { s: "unavailable", lu: 1_700_000_050 },
+            { s: "24.0", lu: 1_700_000_200 },
+          ],
+        },
+        "sensor.t",
+        startMs,
+      ),
+    ).toEqual([{ t: 1_700_000_200_000, v: 24.0 }]);
   });
 
   it("parses HA recorder statistics payloads with optional min/max envelopes", () => {

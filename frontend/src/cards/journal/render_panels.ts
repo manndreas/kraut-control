@@ -309,7 +309,7 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
           return html`
             <button
               type="button"
-              class="jr-cat-pill ${selected ? "is-selected" : ""}"
+              class="kc-chip is-filter jr-cat-pill ${selected ? "is-selected" : ""}"
               style="--cat-color: ${color}"
               data-journal-cat=${cat.id}
               aria-pressed=${selected ? "true" : "false"}
@@ -456,7 +456,7 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
                   : fp.split("/").pop() || fp;
                 return html`
                   <span
-                    class="jr-picked-chip"
+                    class="kc-chip jr-picked-chip"
                     data-picked-path=${fp}
                     data-media-path=${snap?.image_url || nothing}
                   >
@@ -877,7 +877,7 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
     titleId: "jr-lb-title",
     title: lb.title,
     titleBadge: cameraLabel
-      ? html`<span class="jr-cam-pill" data-lightbox-camera="true">${cameraLabel}</span>`
+      ? html`<span class="kc-chip is-compact is-muted jr-cam-pill" data-lightbox-camera="true">${cameraLabel}</span>`
       : nothing,
     subtitle: lb.subtitle || null,
     subtitleClass: "jr-lightbox-sub",
