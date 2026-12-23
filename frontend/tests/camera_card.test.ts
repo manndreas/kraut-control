@@ -23,6 +23,7 @@ setupDom();
 
 function makeSnap(overrides: Partial<CameraCardSnapshotItem> = {}): CameraCardSnapshotItem {
   return {
+    entry_id: "snap-d34",
     captured_at: "2026-05-20T12:00:00+00:00",
     file_path: "snapshots/tent/run1/d34.jpg",
     image_url: "/api/kraut_control/snapshots/e1/snapshots/tent/run1/d34.jpg",
@@ -402,9 +403,9 @@ test("camera card handles multi-camera tabs, compare view, lightbox starring, ti
     const { hass } = makeHass(makePayload({ cameras: [camTop, camSide] }), {
       callService: async (...args) => {
         serviceCalls.push(args);
-        if (args[1] === "update_snapshot") {
-          const data = args[2] as { file_path?: string; starred?: boolean } | undefined;
-          const target = camTop.recent_snapshots.find((s) => s.file_path === data?.file_path);
+        if (args[1] === "update_journal_entry") {
+          const data = args[2] as { entry_id?: string; starred?: boolean } | undefined;
+          const target = camTop.recent_snapshots.find((s) => s.entry_id === data?.entry_id);
           if (target && typeof data?.starred === "boolean") {
             target.starred = data.starred;
           }
@@ -456,9 +457,9 @@ test("camera card handles multi-camera tabs, compare view, lightbox starring, ti
     starBtn!.click();
     await settle(card);
     assert.equal(serviceCalls.length, 1);
-    assert.equal(serviceCalls[0][1], "update_snapshot");
+    assert.equal(serviceCalls[0][1], "update_journal_entry");
     assert.deepEqual(serviceCalls[0][2], {
-      file_path: "snaps/d34.jpg",
+      entry_id: "snap-d34",
       starred: false,
       run_id: "run_1",
     });
@@ -590,6 +591,7 @@ test("camera card guards star race, formats HA object errors, resets cooldown on
         makeCam({
           recent_snapshots: [
             {
+              entry_id: "snap-a",
               file_path: "snapshots/flower_tent/run_001/snap_a.jpg",
               image_url: "/api/kraut_control/snapshots/e1/snap_a.jpg",
               captured_at: "2026-06-15T10:00:00+00:00",
@@ -607,6 +609,7 @@ test("camera card guards star race, formats HA object errors, resets cooldown on
               note: "Photo A",
             },
             {
+              entry_id: "snap-b",
               file_path: "snapshots/flower_tent/run_001/snap_b.jpg",
               image_url: "/api/kraut_control/snapshots/e1/snap_b.jpg",
               captured_at: "2026-06-15T11:00:00+00:00",
@@ -629,7 +632,7 @@ test("camera card guards star race, formats HA object errors, resets cooldown on
     });
     const { hass } = makeHass(basePayload, {
       callService: async (_domain, service) => {
-        if (service === "update_snapshot") {
+        if (service === "update_journal_entry") {
           await new Promise<void>((res) => {
             resolveStar = res;
           });
@@ -679,7 +682,7 @@ test("camera card guards star race, formats HA object errors, resets cooldown on
     assert.equal(card.shadowRoot?.querySelector('[data-lightbox-error="true"]'), null);
     assert.ok(card.shadowRoot?.querySelector(".cam-lb-stage img"));
 
-    // 3) Star race: closing lightbox before update_snapshot resolves must NOT reopen it
+    // 3) Star race: closing lightbox before update_journal_entry resolves must NOT reopen it
     card.shadowRoot?.querySelector<HTMLButtonElement>('[data-lightbox-star="true"]')?.click();
     await settle(card);
     card.shadowRoot?.querySelector<HTMLButtonElement>('[data-close-lightbox="true"]')?.click();
@@ -1059,7 +1062,7 @@ test("camera card enforces semantic strip list, lightbox focus preservation, in-
         "sensor.flower_tent_status": { state: "optimal" },
       },
       callService: async (_domain, service) => {
-        if (service === "update_snapshot") {
+        if (service === "update_journal_entry") {
           throw new Error("Star write failed");
         }
       },

@@ -12,6 +12,8 @@ import {
   formatJournalTimestamp,
   KrautControlJournalCard,
   makeJournalPayload,
+  makeMediaItem,
+  makeTimelineItem,
 } from "./_journal_test_helpers.ts";
 import { settle } from "./dom_helper.ts";
 
@@ -151,7 +153,7 @@ test("Lit Journal handles sparse payloads, default labels, empty macro timeline,
     selected_run: sparseEmptyRun,
     snapshots: undefined as unknown as JournalPayload["snapshots"],
     timeline: undefined as unknown as JournalPayload["timeline"],
-    categories: undefined as unknown as JournalPayload["categories"],
+    preset_tags: undefined as unknown as JournalPayload["preset_tags"],
   };
 
   try {
@@ -242,6 +244,7 @@ test("Lit Journal handles sparse payloads, default labels, empty macro timeline,
       },
       snapshots: [
         {
+          entry_id: "bare-snap",
           captured_at: `${todayKey}T12:00:00+00:00`,
           file_path: "snapshots/no_url.jpg",
           image_url: "",
@@ -250,48 +253,76 @@ test("Lit Journal handles sparse payloads, default labels, empty macro timeline,
           phase_label: "",
           phase_day: 5,
           slot_key: null,
+          source: "camera",
           canopy_temp_c: null,
           canopy_rh_pct: null,
           leaf_vpd_kpa: null,
         },
       ],
       timeline: [
-        {
+        makeTimelineItem({
           id: "milestone-1",
-          kind: "journal",
+          entry_id: "milestone-1",
           timestamp_utc: `${todayKey}T10:00:00+00:00`,
           phase: "early_veg",
           phase_label: "",
-          category: "milestone",
+          tags: ["milestone"],
+          tag_labels: ["Milestone"],
+          primary_tag: "milestone",
+          primary_icon: "mdi:flag-checkered",
           text: "First pistil sighted",
-        },
-        {
+        }),
+        makeTimelineItem({
           id: "bare-journal",
           entry_id: "e-bare",
-          kind: "journal",
           timestamp_utc: "",
           phase: "early_veg",
           phase_label: "Early Veg",
-          image_urls: ["/api/orphan-no-media.jpg"],
-        },
-        {
+          tags: [],
+          tag_labels: [],
+          primary_tag: undefined,
+          primary_icon: "mdi:note-text-outline",
+          text: "",
+          media: [
+            makeMediaItem({
+              file_path: "snapshots/orphan-no-media.jpg",
+              image_url: "/api/orphan-no-media.jpg",
+              captured_at: "",
+            }),
+          ],
+        }),
+        makeTimelineItem({
           id: "bare-snap",
-          kind: "snapshot",
+          entry_id: "bare-snap",
           timestamp_utc: `${todayKey}T11:00:00+00:00`,
           phase: "early_veg",
           phase_label: "Early Veg",
-          file_path: "snapshots/toggle.jpg",
-        },
-        {
+          tags: ["snapshot"],
+          tag_labels: ["Snapshot"],
+          primary_tag: "snapshot",
+          primary_icon: "mdi:camera-outline",
+          text: "",
+          media: [
+            makeMediaItem({
+              file_path: "snapshots/toggle.jpg",
+              image_url: null,
+            }),
+          ],
+        }),
+        makeTimelineItem({
           id: "bare-phase",
-          kind: "phase",
+          entry_id: "bare-phase",
           timestamp_utc: `${todayKey}T08:00:00+00:00`,
           phase: "early_veg",
           phase_label: "Early Veg",
-          duration_days: 5,
-        },
+          tags: ["phase_change"],
+          tag_labels: ["Phase Change"],
+          primary_tag: "phase_change",
+          primary_icon: "mdi:flag-outline",
+          text: "",
+        }),
       ],
-      categories: [{ id: "custom_cat", label: "Custom", icon: "mdi:star" }],
+      preset_tags: [{ id: "custom_cat", label: "Custom", icon: "mdi:star" }],
     };
 
     card.hass = {
@@ -313,7 +344,7 @@ test("Lit Journal handles sparse payloads, default labels, empty macro timeline,
     await settle(card);
 
     // Photos tab renders placeholder for imageless snapshot and opens timelapse
-    (root.querySelector('button[data-filter="snapshot"]') as HTMLButtonElement).click();
+    (root.querySelector('button[data-filter="photos"]') as HTMLButtonElement).click();
     await settle(card);
     assert.ok(root.querySelector(".jr-gallery-wrap .jr-thumb-placeholder"));
     (root.querySelector('[data-open-timelapse="true"]') as HTMLButtonElement).click();
@@ -326,7 +357,7 @@ test("Lit Journal handles sparse payloads, default labels, empty macro timeline,
     (root.querySelector('button[data-filter="all"]') as HTMLButtonElement).click();
     await settle(card);
 
-    // Composer falls back to default dark-guard label and unknown-category color
+    // Composer falls back to default dark-guard label and unknown-tag color
     (root.querySelector('[data-toggle-composer="true"]') as HTMLButtonElement).click();
     await settle(card);
     assert.ok(
@@ -348,21 +379,19 @@ test("Lit Journal handles sparse payloads, default labels, empty macro timeline,
     (root.querySelector('[data-close-lightbox="true"]') as HTMLButtonElement).click();
     await settle(card);
 
-    // Click edit on bare journal entry (undefined category & text)
+    // Click edit on bare journal entry (empty tags & text)
     (root.querySelector('[data-edit-entry="e-bare"]') as HTMLButtonElement).click();
     await settle(card);
     assert.ok(root.querySelector('[data-edit-entry-form="e-bare"]'));
 
-    // Toggle snapshot row delete confirm ON then OFF via trash button
-    const delSnap = root.querySelector(
-      '[data-delete-snapshot="snapshots/toggle.jpg"]',
-    ) as HTMLButtonElement;
+    // Toggle snapshot entry delete confirm ON then OFF via unified trash button
+    const delSnap = root.querySelector('[data-delete-entry="bare-snap"]') as HTMLButtonElement;
     delSnap.click();
     await settle(card);
-    assert.ok(root.querySelector('[data-confirm-delete-snapshot="snapshots/toggle.jpg"]'));
+    assert.ok(root.querySelector('[data-confirm-delete-entry="bare-snap"]'));
     delSnap.click();
     await settle(card);
-    assert.equal(root.querySelector('[data-confirm-delete-snapshot="snapshots/toggle.jpg"]'), null);
+    assert.equal(root.querySelector('[data-confirm-delete-entry="bare-snap"]'), null);
 
     card.remove();
   } finally {
@@ -384,28 +413,39 @@ test("Lit Journal guards re-entrant in-flight actions and syncs push subscriptio
 
   const payload = makeJournalPayload({
     timeline: [
-      {
+      makeTimelineItem({
         id: "journal-abc",
         entry_id: "abc",
-        kind: "journal",
         timestamp_utc: "2026-06-14T12:00:00+00:00",
         run_day: 14,
         phase: "early_veg",
         phase_label: "Early Veg",
-        category: "training",
-        category_label: "Training",
+        tags: ["training"],
+        tag_labels: ["Training"],
+        primary_tag: "training",
+        primary_icon: "mdi:content-cut",
         text: "Existing note",
-      },
-      {
-        id: "snap-0",
-        kind: "snapshot",
+      }),
+      makeTimelineItem({
+        id: "journal-snap-0",
+        entry_id: "snap-0",
         timestamp_utc: "2026-06-10T12:00:00+00:00",
         run_day: 10,
         phase: "early_veg",
         phase_label: "Early Veg",
-        file_path: "snapshots/main_tent/run_002/day010.jpg",
-        image_url: "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day010.jpg",
-      },
+        tags: ["snapshot"],
+        tag_labels: ["Snapshot"],
+        primary_tag: "snapshot",
+        primary_icon: "mdi:camera-outline",
+        text: "",
+        media: [
+          makeMediaItem({
+            file_path: "snapshots/main_tent/run_002/day010.jpg",
+            image_url:
+              "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day010.jpg",
+          }),
+        ],
+      }),
     ],
   });
 
@@ -854,6 +894,7 @@ test("Lit Journal reconciles day filter, lightbox index, inline edit, and run-sw
   let holdRefresh = false;
 
   const snap1 = {
+    entry_id: "snap-1",
     captured_at: "2026-06-10T12:00:00+00:00",
     file_path: "snapshots/main_tent/run_002/day010.jpg",
     image_url: "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day010.jpg",
@@ -862,11 +903,13 @@ test("Lit Journal reconciles day filter, lightbox index, inline edit, and run-sw
     phase_label: "Early Veg",
     phase_day: 10,
     slot_key: "morning",
+    source: "camera" as const,
     canopy_temp_c: 24.0,
     canopy_rh_pct: 60,
     leaf_vpd_kpa: 1.0,
   };
   const snap2 = {
+    entry_id: "snap-2",
     captured_at: "2026-06-12T12:00:00+00:00",
     file_path: "snapshots/main_tent/run_002/day012.jpg",
     image_url: "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day012.jpg",
@@ -875,6 +918,7 @@ test("Lit Journal reconciles day filter, lightbox index, inline edit, and run-sw
     phase_label: "Early Veg",
     phase_day: 12,
     slot_key: "morning",
+    source: "camera" as const,
     canopy_temp_c: 24.5,
     canopy_rh_pct: 58,
     leaf_vpd_kpa: 1.05,
@@ -882,30 +926,32 @@ test("Lit Journal reconciles day filter, lightbox index, inline edit, and run-sw
   const basePayload = makeJournalPayload({
     snapshots: [snap1, snap2],
     timeline: [
-      {
+      makeTimelineItem({
         id: "journal-e1",
         entry_id: "e1",
-        kind: "journal",
         timestamp_utc: "2026-06-14T12:00:00+00:00",
         run_day: 14,
         phase: "early_veg",
         phase_label: "Early Veg",
-        category: "note",
-        category_label: "Note",
+        tags: ["note"],
+        tag_labels: ["Note"],
+        primary_tag: "note",
+        primary_icon: "mdi:note-text-outline",
         text: "Only entry on day 14",
-      },
-      {
+      }),
+      makeTimelineItem({
         id: "journal-e2",
         entry_id: "e2",
-        kind: "journal",
         timestamp_utc: "2026-06-12T10:00:00+00:00",
         run_day: 12,
         phase: "early_veg",
         phase_label: "Early Veg",
-        category: "training",
-        category_label: "Training",
+        tags: ["training"],
+        tag_labels: ["Training"],
+        primary_tag: "training",
+        primary_icon: "mdi:content-cut",
         text: "Entry on day 12",
-      },
+      }),
     ],
   });
 
@@ -953,7 +999,7 @@ test("Lit Journal reconciles day filter, lightbox index, inline edit, and run-sw
     const root = card.shadowRoot!;
 
     // Verify valid HTML5 inside .jr-photo-card in Photos tab (no <div> inside <button>)
-    (root.querySelector('button[data-filter="snapshot"]') as HTMLButtonElement).click();
+    (root.querySelector('button[data-filter="photos"]') as HTMLButtonElement).click();
     await settle(card);
     const thumbBtn = root.querySelector("button.jr-photo-card");
     assert.ok(thumbBtn);
@@ -968,7 +1014,7 @@ test("Lit Journal reconciles day filter, lightbox index, inline edit, and run-sw
     assert.ok(day14Cell);
     day14Cell.click();
     await settle(card);
-    assert.equal(root.querySelectorAll('[data-timeline-kind="journal"]').length, 1);
+    assert.equal(root.querySelectorAll(".jr-item").length, 1);
 
     // Open inline edit on e1 (verify A11y attributes too)
     (root.querySelector('[data-edit-entry="e1"]') as HTMLButtonElement).click();
@@ -978,8 +1024,10 @@ test("Lit Journal reconciles day filter, lightbox index, inline edit, and run-sw
     assert.equal(editForm.querySelector(".jr-cat-pills")?.getAttribute("role"), "group");
     assert.ok(editForm.querySelector("textarea")?.getAttribute("aria-label"));
     const editTsInput = editForm.querySelector('[data-edit-ts="e1"]') as HTMLInputElement;
-    const editTsLabel = editForm.querySelector("label") as HTMLLabelElement;
-    assert.equal(editTsLabel.getAttribute("for"), editTsInput.id);
+    const editTsLabel = editForm.querySelector(
+      `label[for="${editTsInput.id}"]`,
+    ) as HTMLLabelElement;
+    assert.ok(editTsLabel);
 
     // Push removes e1 -> day filter AND orphaned inline edit reset, day 12 entry becomes visible!
     pushCb!({
@@ -989,12 +1037,12 @@ test("Lit Journal reconciles day filter, lightbox index, inline edit, and run-sw
     await settle(card);
     assert.equal(root.querySelector('[data-edit-entry-form="e1"]'), null);
     assert.equal(root.querySelector('[data-day-summary="true"]'), null);
-    assert.equal(root.querySelectorAll('[data-timeline-kind="journal"]').length, 1);
+    assert.equal(root.querySelectorAll(".jr-item").length, 1);
     assert.ok((root.textContent || "").includes("Entry on day 12"));
 
     pushCb!(basePayload);
     await settle(card);
-    (root.querySelector('button[data-filter="snapshot"]') as HTMLButtonElement).click();
+    (root.querySelector('button[data-filter="photos"]') as HTMLButtonElement).click();
     await settle(card);
     (root.querySelector('[data-snap-idx="1"]') as HTMLButtonElement).click();
     await settle(card);
@@ -1142,40 +1190,44 @@ test("Lit Journal search/category filters, Photos tab filtering, latest-month ca
       },
     ],
     timeline: [
-      {
+      makeTimelineItem({
         id: "j-calmag",
         entry_id: "e-calmag",
-        kind: "journal",
         timestamp_utc: "2026-06-14T18:00:00+00:00",
         run_day: 43,
         phase: "early_veg",
         phase_label: "Early Veg",
-        category: "watering_feeding",
-        category_label: "Watering / Feeding",
-        category_icon: "mdi:watering-can-outline",
+        tags: ["watering_feeding"],
+        tag_labels: ["Watering / Feeding"],
+        primary_tag: "watering_feeding",
+        primary_icon: "mdi:watering-can-outline",
         text: "Added 0.5 ml/L CalMag and checked runoff",
-      },
-      {
+      }),
+      makeTimelineItem({
         id: "j-train",
         entry_id: "e-train",
-        kind: "journal",
         timestamp_utc: "2026-06-10T14:00:00+00:00",
         run_day: 39,
         phase: "early_veg",
         phase_label: "Early Veg",
-        category: "training",
-        category_label: "Training",
-        category_icon: "mdi:content-cut",
+        tags: ["training"],
+        tag_labels: ["Training"],
+        primary_tag: "training",
+        primary_icon: "mdi:content-cut",
         text: "Low-stress training on top canopy",
-      },
-      {
+      }),
+      makeTimelineItem({
         id: "p-veg",
-        kind: "phase",
+        entry_id: "p-veg",
         timestamp_utc: "2026-06-08T08:00:00+00:00",
         phase: "early_veg",
         phase_label: "Early Veg",
-        duration_days: null,
-      },
+        tags: ["phase_change"],
+        tag_labels: ["Phase Change"],
+        primary_tag: "phase_change",
+        primary_icon: "mdi:flag-outline",
+        text: "",
+      }),
     ],
   });
 
@@ -1230,8 +1282,8 @@ test("Lit Journal search/category filters, Photos tab filtering, latest-month ca
   assert.equal(root.querySelectorAll(".jr-item").length, 1);
   assert.ok(root.querySelector('[data-clear-search="true"]'));
 
-  // Category filter combined with search shows multi-filter "Clear filters" action
-  (root.querySelector('[data-filter-cat="training"]') as HTMLButtonElement).click();
+  // Tag filter combined with search shows multi-filter "Clear filters" action
+  (root.querySelector('[data-filter-tag="training"]') as HTMLButtonElement).click();
   await settle(card);
   assert.equal(root.querySelectorAll(".jr-item").length, 0);
   assert.ok(
@@ -1244,8 +1296,8 @@ test("Lit Journal search/category filters, Photos tab filtering, latest-month ca
   await settle(card);
   assert.ok(root.querySelector(".jr-search-toggle .jr-active-dot"));
 
-  // Clear individual category & query chips
-  (root.querySelector('[data-clear-category-filter="true"]') as HTMLButtonElement).click();
+  // Clear individual tag & query chips
+  (root.querySelector('[data-clear-tag-filter="true"]') as HTMLButtonElement).click();
   await settle(card);
   assert.equal(root.querySelectorAll(".jr-item").length, 1);
   (root.querySelector('[data-clear-query-chip="true"]') as HTMLButtonElement).click();
@@ -1259,7 +1311,7 @@ test("Lit Journal search/category filters, Photos tab filtering, latest-month ca
   searchInput2.value = "nonexistent-term";
   searchInput2.dispatchEvent(new Event("input"));
   await settle(card);
-  (root.querySelector('button[data-filter="snapshot"]') as HTMLButtonElement).click();
+  (root.querySelector('button[data-filter="photos"]') as HTMLButtonElement).click();
   await settle(card);
   assert.equal(root.querySelectorAll(".jr-photo-card").length, 0);
   assert.ok(root.querySelector(".jr-gallery-wrap .kc-empty-state button"));
@@ -1298,7 +1350,7 @@ test("Lit Journal search/category filters, Photos tab filtering, latest-month ca
   assert.ok(root.querySelector("form.jr-composer"));
 
   // Empty Photos tab without active filters shows calm "No photos" message
-  (root.querySelector('button[data-filter="snapshot"]') as HTMLButtonElement).click();
+  (root.querySelector('button[data-filter="photos"]') as HTMLButtonElement).click();
   await settle(card);
   assert.ok(
     (root.querySelector(".jr-gallery-wrap .kc-empty-state")?.textContent || "").includes(
@@ -1307,18 +1359,21 @@ test("Lit Journal search/category filters, Photos tab filtering, latest-month ca
   );
 
   // 5) Progressive timeline pagination caps long runs to 15 items, expands via Load more / Show all
-  const longTimeline = Array.from({ length: 22 }, (_, i) => ({
-    id: `j-long-${i + 1}`,
-    entry_id: `e-long-${i + 1}`,
-    kind: "journal" as const,
-    timestamp_utc: `2026-06-${String(22 - i).padStart(2, "0")}T12:00:00+00:00`,
-    run_day: 22 - i,
-    phase: "early_veg",
-    phase_label: "Early Veg",
-    category: "note",
-    category_label: "Note",
-    text: `Long run note #${i + 1}`,
-  }));
+  const longTimeline = Array.from({ length: 22 }, (_, i) =>
+    makeTimelineItem({
+      id: `j-long-${i + 1}`,
+      entry_id: `e-long-${i + 1}`,
+      timestamp_utc: `2026-06-${String(22 - i).padStart(2, "0")}T12:00:00+00:00`,
+      run_day: 22 - i,
+      phase: "early_veg",
+      phase_label: "Early Veg",
+      tags: ["note"],
+      tag_labels: ["Note"],
+      primary_tag: "note",
+      primary_icon: "mdi:note-text-outline",
+      text: `Long run note #${i + 1}`,
+    }),
+  );
   const longPayload = makeJournalPayload({ timeline: longTimeline, snapshots: [] });
   card.hass = {
     ...hass,
@@ -1451,6 +1506,7 @@ test("Lit Journal supports WAI-ARIA tablist keyboard nav, fallback lights/mode w
       },
       snapshots: [
         {
+          entry_id: "snap-1",
           captured_at: "2026-06-15T12:00:00+00:00",
           file_path: "snaps/d15.jpg",
           image_url: "/api/kraut_control/snapshots/entry-1/d15.jpg",
@@ -1459,6 +1515,7 @@ test("Lit Journal supports WAI-ARIA tablist keyboard nav, fallback lights/mode w
           phase_label: "Frühe Blüte",
           phase_day: 5,
           slot_key: "noon",
+          source: "camera",
           canopy_temp_c: 24.5,
           canopy_rh_pct: 54,
           leaf_vpd_kpa: 1.25,
@@ -1468,18 +1525,27 @@ test("Lit Journal supports WAI-ARIA tablist keyboard nav, fallback lights/mode w
       ],
       timeline: [
         ...makeJournalPayload().timeline,
-        {
-          id: "snap-1",
-          kind: "snapshot",
+        makeTimelineItem({
+          id: "journal-snap-1",
+          entry_id: "snap-1",
           timestamp_utc: "2026-06-15T12:00:00+00:00",
           run_day: 15,
           phase: "early_flower",
           phase_label: "Frühe Blüte",
-          file_path: "snaps/d15.jpg",
-          image_url: "/api/kraut_control/snapshots/entry-1/d15.jpg",
+          tags: ["snapshot"],
+          tag_labels: ["Schnappschuss"],
+          primary_tag: "snapshot",
+          primary_icon: "mdi:camera-outline",
+          text: "",
           starred: true,
-          exclude_from_timelapse: true,
-        },
+          media: [
+            makeMediaItem({
+              file_path: "snaps/d15.jpg",
+              image_url: "/api/kraut_control/snapshots/entry-1/d15.jpg",
+              exclude_from_timelapse: true,
+            }),
+          ],
+        }),
       ],
     });
 
@@ -1529,42 +1595,40 @@ test("Lit Journal supports WAI-ARIA tablist keyboard nav, fallback lights/mode w
   await settle(card);
   assert.equal(wsFetchCount, 3);
 
-  // 3) WAI-ARIA tablist roving tabindex, arrow/Home/End navigation, and tabpanel linkage
-  const tabAll = root.querySelector<HTMLButtonElement>("#jr-tab-all")!;
-  const tabJournal = root.querySelector<HTMLButtonElement>("#jr-tab-journal")!;
-  const tabPhase = root.querySelector<HTMLButtonElement>("#jr-tab-phase")!;
-  assert.equal(tabAll.getAttribute("tabindex"), "0");
-  assert.equal(tabJournal.getAttribute("tabindex"), "-1");
-  assert.equal(tabAll.getAttribute("aria-controls"), "jr-tabpanel");
+  // 3) WAI-ARIA 2-tab tablist (Timeline | Photos) roving tabindex, arrow/Home/End nav, and tabpanel linkage
+  const tabTimeline = root.querySelector<HTMLButtonElement>("#jr-tab-all")!;
+  const tabPhotos = root.querySelector<HTMLButtonElement>("#jr-tab-photos")!;
+  assert.equal(tabTimeline.getAttribute("tabindex"), "0");
+  assert.equal(tabPhotos.getAttribute("tabindex"), "-1");
+  assert.equal(tabTimeline.getAttribute("aria-controls"), "jr-tabpanel");
   assert.equal(root.querySelector("#jr-tabpanel")?.getAttribute("role"), "tabpanel");
 
-  // Ctrl+ArrowRight is ignored; plain ArrowRight advances to journal tab & moves focus
-  tabAll.dispatchEvent(
+  // Ctrl+ArrowRight is ignored; plain ArrowRight advances to Photos tab & moves focus
+  tabTimeline.dispatchEvent(
     new KeyboardEvent("keydown", { key: "ArrowRight", ctrlKey: true, cancelable: true }),
   );
   await settle(card);
-  assert.equal(tabAll.getAttribute("aria-selected"), "true");
+  assert.equal(tabTimeline.getAttribute("aria-selected"), "true");
 
-  tabAll.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", cancelable: true }));
+  tabTimeline.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", cancelable: true }));
   await settle(card);
-  assert.equal(tabJournal.getAttribute("aria-selected"), "true");
-  assert.equal(root.activeElement, tabJournal);
+  assert.equal(tabPhotos.getAttribute("aria-selected"), "true");
+  assert.equal(root.activeElement, tabPhotos);
 
-  // End jumps to Phases tab; Starred filter toggle hides on Phases tab when inactive
-  tabJournal.dispatchEvent(new KeyboardEvent("keydown", { key: "End", cancelable: true }));
+  // Home returns to Timeline tab; Starred & Photos-only toggles are mounted
+  tabPhotos.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", cancelable: true }));
   await settle(card);
-  assert.equal(tabPhase.getAttribute("aria-selected"), "true");
-  assert.equal(root.querySelector('[data-toggle-starred="true"]'), null);
-
-  tabPhase.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", cancelable: true }));
-  await settle(card);
-  assert.equal(tabAll.getAttribute("aria-selected"), "true");
+  assert.equal(tabTimeline.getAttribute("aria-selected"), "true");
   assert.ok(root.querySelector('[data-toggle-starred="true"]'));
+  assert.ok(root.querySelector('[data-toggle-photos-only="true"]'));
 
-  // 4) Sort button omits misleading aria-pressed, icons use role="img", row buttons are scoped
+  // 4) Sort button omits misleading aria-pressed, excluded badge uses role="img", row buttons are scoped
   const sortBtn = root.querySelector<HTMLButtonElement>('[data-toggle-sort="true"]')!;
   assert.equal(sortBtn.getAttribute("aria-pressed"), null);
-  assert.equal(root.querySelector(".jr-inline-star")?.getAttribute("role"), "img");
+  assert.equal(
+    root.querySelector('[data-star-entry="snap-1"]')?.getAttribute("aria-pressed"),
+    "true",
+  );
   assert.equal(root.querySelector(".jr-inline-excluded")?.getAttribute("role"), "img");
   const editEntryBtn = root.querySelector<HTMLButtonElement>('[data-edit-entry="abc"]')!;
   assert.ok((editEntryBtn.getAttribute("aria-label") || "").includes("Tag 14"));

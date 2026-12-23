@@ -135,7 +135,9 @@
         "ipm": "IPM / Pest & Health",
         "milestone": "Milestone",
         "trichome_check": "Trichome check",
-        "ai_check": "AI Grow Check"
+        "ai_check": "AI Grow Check",
+        "snapshot": "Snapshot",
+        "phase_change": "Phase change"
       }
     },
     "harvest_slot_preference": {
@@ -1566,7 +1568,7 @@
     },
     "capture_snapshot": {
       "name": "Capture grow snapshot",
-      "description": "Captures an immediate JPEG snapshot from one of the growbox's linked cameras for the active run report.",
+      "description": "Captures an immediate JPEG snapshot from one of the growbox's linked cameras and records it as a unified journal entry.",
       "fields": {
         "allow_dark": {
           "name": "Allow capture during dark period",
@@ -1575,46 +1577,14 @@
         "camera_entity_id": {
           "name": "Camera entity (optional)",
           "description": "Optional configured tent camera or image entity to capture from (defaults to the primary tent camera)."
-        }
-      }
-    },
-    "update_snapshot": {
-      "name": "Update grow snapshot",
-      "description": "Edits a snapshot's caption note, favorite star, or timelapse exclusion flag on an active or archived run (and refreshes the timelapse GIF when exclusion changes).",
-      "fields": {
-        "file_path": {
-          "name": "Snapshot path",
-          "description": "Relative snapshot path (e.g. snapshots/growbox/run_001/day005_20261214_120000.jpg)."
         },
-        "run_id": {
-          "name": "Run ID (optional)",
-          "description": "Optional target run ID (e.g. run-001) or current (defaults to searching the active run and then archived runs)."
+        "text": {
+          "name": "Journal note (optional)",
+          "description": "Optional note stored directly on the new snapshot journal entry (up to 1000 characters)."
         },
-        "note": {
-          "name": "Photo caption (optional)",
-          "description": "Short caption stored on the photo (up to 500 characters; pass an empty string or null to clear)."
-        },
-        "starred": {
-          "name": "Starred highlight",
-          "description": "Mark or unmark this photo as a favorite highlight."
-        },
-        "exclude_from_timelapse": {
-          "name": "Exclude from timelapse",
-          "description": "Skip this frame when compiling timelapse GIFs while keeping the photo in the gallery and on disk."
-        }
-      }
-    },
-    "delete_snapshot": {
-      "name": "Delete grow snapshot",
-      "description": "Removes a snapshot from the active or archived run, unlinks journal references, deletes the JPEG file on disk, and refreshes or removes the run's timelapse GIF.",
-      "fields": {
-        "file_path": {
-          "name": "Snapshot path",
-          "description": "Relative snapshot path (e.g. snapshots/growbox/run_001/day005_20261214_120000.jpg)."
-        },
-        "run_id": {
-          "name": "Run ID (optional)",
-          "description": "Optional target run ID (e.g. run-001; shown in the run title tooltip, report.json, and diagnostics) or current (defaults to searching the active run and then archived runs)."
+        "tags": {
+          "name": "Tags (optional)",
+          "description": "Optional tags assigned to the new entry (defaults to snapshot)."
         }
       }
     },
@@ -1680,19 +1650,27 @@
     },
     "add_journal_entry": {
       "name": "Add grow journal entry",
-      "description": "Records a timestamped note in the active grow run's journal with automatic canopy climate context (temperature, RH, Leaf VPD) and an optional lights-on camera snapshot.",
+      "description": "Records a unified timestamped grow-journal entry with automatic canopy climate context (temperature, RH, Leaf VPD), optional tags, photos, and structured readings.",
       "fields": {
         "text": {
-          "name": "Journal note",
-          "description": "Short grower observation, feeding note, training step, or milestone (up to 1000 characters)."
+          "name": "Journal note (optional)",
+          "description": "Short grower observation, feeding note, training step, or milestone (up to 1000 characters; optional when photos or trichome values are attached)."
         },
         "body": {
           "name": "Extended Markdown body (optional)",
-          "description": "Optional longer Markdown body (up to 8000 characters), used for saved AI Grow Check analyses."
+          "description": "Optional longer Markdown body (up to 8000 characters)."
+        },
+        "tags": {
+          "name": "Tags (optional)",
+          "description": "Optional list of preset or custom tags (up to 8) for filtering and organization."
         },
         "category": {
-          "name": "Category",
-          "description": "Optional category tag for filtering and reporting."
+          "name": "Primary tag / category (optional)",
+          "description": "Optional single preset tag alias when tags is not provided."
+        },
+        "starred": {
+          "name": "Starred highlight",
+          "description": "Mark this journal entry as a favorite highlight."
         },
         "trichome_clear_pct": {
           "name": "Trichomes clear (%)",
@@ -1712,11 +1690,15 @@
         },
         "use_latest_snapshot": {
           "name": "Link latest run snapshot",
-          "description": "Attach a reference to the most recent snapshot already captured in the current run instead of taking a new photo."
+          "description": "Attach a reference to the most recent photo already recorded in the current run instead of taking a new photo."
         },
         "snapshot_paths": {
-          "name": "Link multiple snapshot paths (optional)",
-          "description": "Attach up to 8 existing snapshots from the targeted run by their relative paths."
+          "name": "Link multiple photo paths (optional)",
+          "description": "Attach up to 8 existing photos from the targeted run by their relative paths."
+        },
+        "exclude_from_timelapse": {
+          "name": "Exclude captured photo from timelapse",
+          "description": "Skip a newly captured live camera photo when compiling timelapse GIFs."
         },
         "camera_entity_id": {
           "name": "Camera entity for live capture (optional)",
@@ -1724,7 +1706,7 @@
         },
         "timestamp": {
           "name": "Entry timestamp (optional)",
-          "description": "Optional ISO date/time to backdate a journal note (automatically backfills canopy climate context from Home Assistant Recorder)."
+          "description": "Optional ISO date/time to backdate a journal entry (automatically backfills canopy climate context from Home Assistant Recorder)."
         },
         "run_id": {
           "name": "Run ID (optional)",
@@ -1732,13 +1714,13 @@
         },
         "curing_container_ids": {
           "name": "Burped curing container IDs (optional)",
-          "description": "Optional list of curing container subentry IDs burped with this note so last-burped timestamps persist across renames and run rollovers."
+          "description": "Optional list of curing container subentry IDs burped with this entry so last-burped timestamps persist across renames and run rollovers."
         }
       }
     },
     "update_journal_entry": {
       "name": "Update grow journal entry",
-      "description": "Edits text, category, timestamp, or linked snapshot on an existing grow journal entry.",
+      "description": "Edits text, Markdown details, tags, star flag, trichomes, timestamp, attached photos, or timelapse exclusion on any grow journal entry.",
       "fields": {
         "entry_id": {
           "name": "Journal entry ID",
@@ -1750,15 +1732,23 @@
         },
         "text": {
           "name": "Journal note",
-          "description": "Updated note text (up to 1000 characters)."
+          "description": "Updated note text (up to 1000 characters; may be empty if the entry has photos, details, or trichome values)."
         },
         "body": {
           "name": "Extended Markdown body",
           "description": "Updated Markdown body (up to 8000 characters) or null to clear."
         },
+        "tags": {
+          "name": "Tags",
+          "description": "Updated list of preset or custom tags (up to 8), or empty list / null to clear."
+        },
         "category": {
-          "name": "Category",
-          "description": "Updated category tag."
+          "name": "Primary tag / category",
+          "description": "Optional single preset tag alias when tags is not provided."
+        },
+        "starred": {
+          "name": "Starred highlight",
+          "description": "Mark or unmark this journal entry as a favorite highlight."
         },
         "trichome_clear_pct": {
           "name": "Trichomes clear (%)",
@@ -1777,14 +1767,22 @@
           "description": "Updated ISO date/time within the run bounds (recalculates run day, phase, and Recorder climate context)."
         },
         "snapshot_paths": {
-          "name": "Linked snapshot paths",
-          "description": "Updated list of relative snapshot paths (up to 8) or empty list to unlink all photos."
+          "name": "Attached photo paths",
+          "description": "Updated list of relative photo paths (up to 8) or empty list to remove photos (deletes unreferenced JPEGs and syncs timelapses)."
+        },
+        "exclude_from_timelapse": {
+          "name": "Exclude photos from timelapse",
+          "description": "Apply timelapse exclusion across this entry's camera photos and refresh existing timelapse GIFs."
+        },
+        "media_exclude_from_timelapse": {
+          "name": "Per-photo timelapse exclusion",
+          "description": "Mapping of relative photo path to boolean timelapse exclusion flag for multi-photo entries."
         }
       }
     },
     "delete_journal_entry": {
       "name": "Delete grow journal entry",
-      "description": "Permanently deletes a note from an active or archived grow run journal.",
+      "description": "Permanently deletes any entry from an active or archived grow run journal, removes unreferenced photo files on disk, and refreshes existing timelapse GIFs.",
       "fields": {
         "entry_id": {
           "name": "Journal entry ID",

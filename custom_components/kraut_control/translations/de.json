@@ -135,7 +135,9 @@
         "ipm": "IPM / Pflanzenschutz",
         "milestone": "Meilenstein",
         "trichome_check": "Trichom-Check",
-        "ai_check": "KI-Grow-Check"
+        "ai_check": "KI-Grow-Check",
+        "snapshot": "Snapshot",
+        "phase_change": "Phasenwechsel"
       }
     },
     "harvest_slot_preference": {
@@ -1566,7 +1568,7 @@
     },
     "capture_snapshot": {
       "name": "Grow-Snapshot aufnehmen",
-      "description": "Nimmt sofort einen JPEG-Snapshot einer verknüpften Zelt-Kamera für den aktuellen Grow-Bericht auf.",
+      "description": "Nimmt sofort einen JPEG-Snapshot einer verknüpften Zelt-Kamera auf und speichert ihn als regulären Tagebuch-Eintrag.",
       "fields": {
         "allow_dark": {
           "name": "Aufnahme in der Dunkelphase erlauben",
@@ -1575,46 +1577,14 @@
         "camera_entity_id": {
           "name": "Kamera-Entität (optional)",
           "description": "Optionale konfigurierte Zelt-Kamera oder Bild-Entität für die Aufnahme (Standard: primäre Zelt-Kamera)."
-        }
-      }
-    },
-    "update_snapshot": {
-      "name": "Grow-Snapshot bearbeiten",
-      "description": "Aktualisiert Bildunterschrift, Favoriten-Stern oder Zeitraffer-Ausschluss eines Snapshots im aktiven oder archivierten Durchgang (und aktualisiert bei geändertem Ausschluss das Zeitraffer-GIF).",
-      "fields": {
-        "file_path": {
-          "name": "Snapshot-Pfad",
-          "description": "Relativer Snapshot-Pfad (z. B. snapshots/growbox/run_001/day005_20261214_120000.jpg)."
         },
-        "run_id": {
-          "name": "Run-ID (optional)",
-          "description": "Optionale Ziel-Run-ID (z. B. run-001) oder current (durchsucht sonst zuerst den aktiven und danach archivierte Durchgänge)."
+        "text": {
+          "name": "Tagebuch-Notiz (optional)",
+          "description": "Optionale Notiz direkt am neuen Snapshot-Tagebucheintrag (bis 1000 Zeichen)."
         },
-        "note": {
-          "name": "Bildunterschrift (optional)",
-          "description": "Kurze Notiz direkt am Foto (bis 500 Zeichen; leerer String oder null zum Entfernen)."
-        },
-        "starred": {
-          "name": "Als Highlight markieren",
-          "description": "Markiert das Foto als Favorit oder hebt die Markierung auf."
-        },
-        "exclude_from_timelapse": {
-          "name": "Vom Zeitraffer ausschließen",
-          "description": "Überspringt dieses Bild beim Erstellen von Zeitraffer-GIFs, behält es aber in der Galerie und auf der Festplatte."
-        }
-      }
-    },
-    "delete_snapshot": {
-      "name": "Grow-Snapshot löschen",
-      "description": "Entfernt einen Snapshot aus dem aktiven oder archivierten Durchgang, löst Tagebuch-Verknüpfungen auf, löscht die JPEG-Datei sicher von der Festplatte und aktualisiert oder entfernt das Zeitraffer-GIF.",
-      "fields": {
-        "file_path": {
-          "name": "Snapshot-Pfad",
-          "description": "Relativer Snapshot-Pfad (z. B. snapshots/growbox/run_001/day005_20261214_120000.jpg)."
-        },
-        "run_id": {
-          "name": "Run-ID (optional)",
-          "description": "Optionale Ziel-Run-ID (z. B. run-001; sichtbar im Tooltip des Run-Titels, in report.json und in der Diagnose) oder current (durchsucht sonst zuerst den aktiven und danach archivierte Durchgänge)."
+        "tags": {
+          "name": "Tags (optional)",
+          "description": "Optionale Tags für den neuen Eintrag (Standard: snapshot)."
         }
       }
     },
@@ -1680,19 +1650,27 @@
     },
     "add_journal_entry": {
       "name": "Grow-Tagebuch-Eintrag hinzufügen",
-      "description": "Speichert eine datierte Notiz im Tagebuch des laufenden Durchgangs inkl. automatischem Klima-Kontext (Temperatur, rF, Blatt-VPD) und optionalem Lichtphasen-Kamera-Snapshot.",
+      "description": "Speichert einen einheitlichen datierten Tagebuch-Eintrag inkl. automatischem Klima-Kontext (Temperatur, rF, Blatt-VPD), optionalen Tags, Fotos und Messwerten.",
       "fields": {
         "text": {
-          "name": "Tagebuch-Notiz",
-          "description": "Kurze Beobachtung, Dünge-/Gießnotiz, Trainingsschritt oder Meilenstein (bis 1000 Zeichen)."
+          "name": "Tagebuch-Notiz (optional)",
+          "description": "Kurze Beobachtung, Dünge-/Gießnotiz, Trainingsschritt oder Meilenstein (bis 1000 Zeichen; optional, wenn Fotos oder Trichom-Werte angehängt sind)."
         },
         "body": {
           "name": "Erweiterter Markdown-Text (optional)",
-          "description": "Optionaler längerer Markdown-Inhalt (bis 8000 Zeichen), z. B. für gespeicherte KI-Grow-Checks."
+          "description": "Optionaler längerer Markdown-Inhalt (bis 8000 Zeichen)."
+        },
+        "tags": {
+          "name": "Tags (optional)",
+          "description": "Optionale Liste aus vordefinierten oder eigenen Tags (bis zu 8) zum Filtern und Strukturieren."
         },
         "category": {
-          "name": "Kategorie",
-          "description": "Optionale Kategorie zum Filtern in der Timeline und in Berichten."
+          "name": "Primäres Tag / Kategorie (optional)",
+          "description": "Optionales einzelnes Preset-Tag als Alias, wenn tags nicht angegeben ist."
+        },
+        "starred": {
+          "name": "Als Favorit markieren",
+          "description": "Markiert diesen Tagebuch-Eintrag als Favorit."
         },
         "trichome_clear_pct": {
           "name": "Trichome klar (%)",
@@ -1712,11 +1690,15 @@
         },
         "use_latest_snapshot": {
           "name": "Letzten Tages-Snapshot verknüpfen",
-          "description": "Verweist auf den zuletzt im aktuellen Durchgang aufgenommenen Snapshot, statt ein neues Foto auszulösen."
+          "description": "Verweist auf das zuletzt im aktuellen Durchgang gespeicherte Foto, statt ein neues Foto auszulösen."
         },
         "snapshot_paths": {
-          "name": "Mehrere Snapshot-Pfade verknüpfen (optional)",
+          "name": "Mehrere Fotopfade verknüpfen (optional)",
           "description": "Verknüpft bis zu 8 bereits vorhandene Fotos des Ziel-Durchgangs über ihre relativen Pfade."
+        },
+        "exclude_from_timelapse": {
+          "name": "Aufgenommenes Foto vom Zeitraffer ausschließen",
+          "description": "Überspringt ein neu aufgenommenes Live-Kamera-Foto beim Erstellen von Zeitraffer-GIFs."
         },
         "camera_entity_id": {
           "name": "Kamera-Entität für Live-Foto (optional)",
@@ -1732,13 +1714,13 @@
         },
         "curing_container_ids": {
           "name": "Gelüftete Curing-Behälter-IDs (optional)",
-          "description": "Optionale Liste der mit dieser Notiz gelüfteten Curing-Behälter-Untereintrags-IDs, damit Zeitstempel auch nach Umbenennungen und Durchgangswechseln erhalten bleiben."
+          "description": "Optionale Liste der mit diesem Eintrag gelüfteten Curing-Behälter-Untereintrags-IDs, damit Zeitstempel auch nach Umbenennungen und Durchgangswechseln erhalten bleiben."
         }
       }
     },
     "update_journal_entry": {
       "name": "Grow-Tagebuch-Eintrag bearbeiten",
-      "description": "Aktualisiert Text, Kategorie, Zeitstempel oder verknüpften Snapshot eines bestehenden Tagebuch-Eintrags.",
+      "description": "Aktualisiert Text, Markdown-Details, Tags, Favorit, Trichome, Zeitstempel, angehängte Fotos oder Zeitraffer-Ausschluss eines beliebigen Tagebuch-Eintrags.",
       "fields": {
         "entry_id": {
           "name": "Eintrags-ID",
@@ -1750,15 +1732,23 @@
         },
         "text": {
           "name": "Tagebuch-Notiz",
-          "description": "Aktualisierter Notiztext (bis 1000 Zeichen)."
+          "description": "Aktualisierter Notiztext (bis 1000 Zeichen; darf leer sein, solange Fotos, Details oder Trichom-Werte vorhanden sind)."
         },
         "body": {
           "name": "Erweiterter Markdown-Text",
           "description": "Aktualisierter Markdown-Inhalt (bis 8000 Zeichen) oder null zum Leeren."
         },
+        "tags": {
+          "name": "Tags",
+          "description": "Aktualisierte Liste aus Preset- oder eigenen Tags (bis zu 8) oder leere Liste / null zum Entfernen."
+        },
         "category": {
-          "name": "Kategorie",
-          "description": "Aktualisierte Kategorie."
+          "name": "Primäres Tag / Kategorie",
+          "description": "Optionales einzelnes Preset-Tag als Alias, wenn tags nicht angegeben ist."
+        },
+        "starred": {
+          "name": "Als Favorit markieren",
+          "description": "Markiert diesen Tagebuch-Eintrag als Favorit oder hebt die Markierung auf."
         },
         "trichome_clear_pct": {
           "name": "Trichome klar (%)",
@@ -1777,14 +1767,22 @@
           "description": "Aktualisierter ISO-Zeitstempel innerhalb des Durchgangszeitraums (berechnet Grow-Tag, Phase und Recorder-Klimakontext neu)."
         },
         "snapshot_paths": {
-          "name": "Verknüpfte Snapshot-Pfade",
-          "description": "Aktualisierte Liste relativer Snapshot-Pfade (bis zu 8) oder leere Liste zum Aufheben aller Verknüpfungen."
+          "name": "Angehängte Fotopfade",
+          "description": "Aktualisierte Liste relativer Fotopfade (bis zu 8) oder leere Liste zum Entfernen (löscht unreferenzierte JPEGs und synchronisiert Zeitraffer)."
+        },
+        "exclude_from_timelapse": {
+          "name": "Fotos vom Zeitraffer ausschließen",
+          "description": "Schließt die Kamera-Fotos dieses Eintrags vom Zeitraffer aus oder bezieht sie wieder ein und aktualisiert bestehende Zeitraffer-GIFs."
+        },
+        "media_exclude_from_timelapse": {
+          "name": "Zeitraffer-Ausschluss je Foto",
+          "description": "Zuordnung relativer Fotopfade auf Zeitraffer-Ausschluss (Boolean) für Einträge mit mehreren Fotos."
         }
       }
     },
     "delete_journal_entry": {
       "name": "Grow-Tagebuch-Eintrag löschen",
-      "description": "Löscht eine Notiz dauerhaft aus dem Tagebuch eines aktiven oder archivierten Durchgangs.",
+      "description": "Löscht einen beliebigen Eintrag dauerhaft aus dem Tagebuch eines aktiven oder archivierten Durchgangs, entfernt unreferenzierte Fotodateien von der Festplatte und aktualisiert bestehende Zeitraffer-GIFs.",
       "fields": {
         "entry_id": {
           "name": "Eintrags-ID",

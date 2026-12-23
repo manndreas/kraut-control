@@ -24,8 +24,8 @@ from ..models import KrautControlConfigEntry
 from ..runs.repository import runs_of
 from ..runs.snapshots import (
     async_ensure_run_timelapse,
-    filter_timelapse_snapshots,
-    group_snapshots_by_camera,
+    filter_timelapse_media,
+    group_media_by_camera,
     timelapse_rel_path_for_run,
 )
 from .const import API_SNAPSHOTS_BASE_URL
@@ -80,16 +80,14 @@ def collect_entry_allowed_snapshot_paths(entry: KrautControlConfigEntry) -> set[
             allowed.add(norm)
 
     gb_name = entry_display_name(entry)
-    for snap in state.current_run_snapshots:
-        _add(snap.file_path)
     for j_entry in state.current_run_journal:
-        for p in j_entry.snapshot_paths:
-            _add(p)
+        for m in j_entry.media:
+            _add(m.file_path)
 
     # Allow deterministic active-run timelapse paths for primary + every configured/historical camera.
     _add(timelapse_rel_path_for_run(gb_name, state.current_run_id))
-    for bucket in group_snapshots_by_camera(
-        state.current_run_snapshots, configured_cameras=configured_cams
+    for bucket in group_media_by_camera(
+        state.current_run_journal, configured_cameras=configured_cams
     ):
         _add(
             timelapse_rel_path_for_run(
@@ -106,7 +104,7 @@ def collect_entry_allowed_snapshot_paths(entry: KrautControlConfigEntry) -> set[
         for _cam_id, tl_rel in run.timelapse_paths:
             _add(tl_rel)
         _add(timelapse_rel_path_for_run(gb_name, run.run_id))
-        for bucket in group_snapshots_by_camera(run.snapshots, configured_cameras=configured_cams):
+        for bucket in group_media_by_camera(run.journal, configured_cameras=configured_cams):
             _add(
                 timelapse_rel_path_for_run(
                     gb_name,
@@ -115,11 +113,9 @@ def collect_entry_allowed_snapshot_paths(entry: KrautControlConfigEntry) -> set[
                     is_primary=bucket.is_primary,
                 )
             )
-        for snap in run.snapshots:
-            _add(snap.file_path)
         for j_entry in run.journal:
-            for p in j_entry.snapshot_paths:
-                _add(p)
+            for m in j_entry.media:
+                _add(m.file_path)
 
     return allowed
 
@@ -190,8 +186,8 @@ def _find_run_snapshots_for_timelapse(
     configured_cams = resolve_configured_cameras(entry.options)
 
     # Check active run first so an ongoing run gets fresh on-demand timelapse generation.
-    for bucket in group_snapshots_by_camera(
-        state.current_run_snapshots, configured_cameras=configured_cams
+    for bucket in group_media_by_camera(
+        state.current_run_journal, configured_cameras=configured_cams
     ):
         expected = timelapse_rel_path_for_run(
             gb_name,
@@ -200,13 +196,13 @@ def _find_run_snapshots_for_timelapse(
             is_primary=bucket.is_primary,
         )
         if expected == clean_rel:
-            paths = filter_timelapse_snapshots(bucket.snapshots)
+            paths = filter_timelapse_media(bucket.media)
             if len(paths) >= 2:
                 return state.current_run_id, paths
 
     for run in runs_of(state).archived:
         archived_tl_map = dict(run.timelapse_paths)
-        for bucket in group_snapshots_by_camera(run.snapshots, configured_cameras=configured_cams):
+        for bucket in group_media_by_camera(run.journal, configured_cameras=configured_cams):
             expected = timelapse_rel_path_for_run(
                 gb_name,
                 run.run_id,
@@ -226,7 +222,7 @@ def _find_run_snapshots_for_timelapse(
             if expected == clean_rel or (
                 persisted is not None and _normalize_relative_path(persisted) == clean_rel
             ):
-                paths = filter_timelapse_snapshots(bucket.snapshots)
+                paths = filter_timelapse_media(bucket.media)
                 if len(paths) >= 2:
                     return run.run_id, paths
     return None

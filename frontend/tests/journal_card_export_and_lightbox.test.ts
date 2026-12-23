@@ -12,6 +12,8 @@ import {
   MAX_CACHED_OBJECT_URLS,
   MAX_CONCURRENT_MEDIA_FETCHES,
   makeJournalPayload,
+  makeMediaItem,
+  makeTimelineItem,
 } from "./_journal_test_helpers.ts";
 import { settle, waitFor } from "./dom_helper.ts";
 
@@ -75,7 +77,7 @@ test("Lit Journal card handles fetchWithAuth disconnect/reconnect, config.langua
     assert.ok(!revoked.includes(rehydratedImg.getAttribute("src") || ""));
 
     // Escape closes lightbox and calls preventDefault (open from Photos tab)
-    (card.shadowRoot!.querySelector('button[data-filter="snapshot"]') as HTMLButtonElement).click();
+    (card.shadowRoot!.querySelector('button[data-filter="photos"]') as HTMLButtonElement).click();
     await settle(card);
     const thumbBtn = card.shadowRoot!.querySelector<HTMLButtonElement>("[data-snap-idx='0']")!;
     thumbBtn.click();
@@ -143,6 +145,7 @@ test("Lit Journal card prefers fetchWithAuth over auth/sign_path, uses Intersect
 
     // Build a 70-snapshot run (> MAX_CACHED_OBJECT_URLS = 64)
     const manySnapshots = Array.from({ length: 70 }, (_, idx) => ({
+      entry_id: `snap-${idx + 1}`,
       captured_at: `2026-06-${String(1 + (idx % 28)).padStart(2, "0")}T12:00:00+00:00`,
       file_path: `snapshots/main_tent/run_002/day${String(idx + 1).padStart(3, "0")}.jpg`,
       image_url: `/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day${String(idx + 1).padStart(3, "0")}.jpg`,
@@ -151,6 +154,7 @@ test("Lit Journal card prefers fetchWithAuth over auth/sign_path, uses Intersect
       phase_label: "Early Veg",
       phase_day: idx + 1,
       slot_key: null,
+      source: "camera" as const,
       canopy_temp_c: 24.5,
       canopy_rh_pct: 60,
       leaf_vpd_kpa: 1.05,
@@ -197,7 +201,7 @@ test("Lit Journal card prefers fetchWithAuth over auth/sign_path, uses Intersect
 
     // Switch to the dedicated Photos tab: progressive pagination renders first 16,
     // Load more expands to 32, and Show all mounts all 70 thumbnails lazily
-    (card.shadowRoot!.querySelector('button[data-filter="snapshot"]') as HTMLButtonElement).click();
+    (card.shadowRoot!.querySelector('button[data-filter="photos"]') as HTMLButtonElement).click();
     await settle(card);
     assert.equal(observed.size, 16);
     assert.ok(
@@ -290,44 +294,66 @@ test("Lit Journal lightbox supports Prev/Next buttons, ArrowLeft/ArrowRight, bac
   const signCalls: string[] = [];
   const payload = makeJournalPayload({
     timeline: [
-      {
+      makeTimelineItem({
         id: "journal-matched",
         entry_id: "e1",
-        kind: "journal",
         timestamp_utc: "2026-06-14T12:00:00+00:00",
         run_day: 14,
         phase: "early_veg",
         phase_label: "Early Veg",
-        category: "training",
-        category_label: "Training",
+        tags: ["training"],
+        tag_labels: ["Training"],
+        primary_tag: "training",
+        primary_icon: "mdi:content-cut",
         text: "Matched snapshot entry",
-        snapshot_paths: ["snapshots/main_tent/run_002/day014.jpg"],
-        image_urls: ["/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014.jpg"],
-      },
-      {
+        media: [
+          makeMediaItem({
+            file_path: "snapshots/main_tent/run_002/day014.jpg",
+            image_url:
+              "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014.jpg",
+          }),
+        ],
+      }),
+      makeTimelineItem({
         id: "journal-orphan",
         entry_id: "e2",
-        kind: "journal",
         timestamp_utc: "2026-06-13T12:00:00+00:00",
         run_day: 13,
         phase: "early_veg",
         phase_label: "Early Veg",
-        category: "note",
-        category_label: "Note",
+        tags: ["note"],
+        tag_labels: ["Note"],
+        primary_tag: "note",
+        primary_icon: "mdi:note-text-outline",
         text: "Standalone photo entry",
-        snapshot_paths: ["snapshots/main_tent/run_002/orphan.jpg"],
-        image_urls: ["/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/orphan.jpg"],
-      },
-      {
-        id: "snap-row",
-        kind: "snapshot",
+        media: [
+          makeMediaItem({
+            file_path: "snapshots/main_tent/run_002/orphan.jpg",
+            image_url:
+              "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/orphan.jpg",
+          }),
+        ],
+      }),
+      makeTimelineItem({
+        id: "journal-snap-row",
+        entry_id: "snap-0",
         timestamp_utc: "2026-06-10T12:00:00+00:00",
         run_day: 10,
         phase: "early_veg",
         phase_label: "Early Veg",
-        file_path: "snapshots/main_tent/run_002/day010.jpg",
-        image_url: "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day010.jpg",
-      },
+        tags: ["snapshot"],
+        tag_labels: ["Snapshot"],
+        primary_tag: "snapshot",
+        primary_icon: "mdi:camera-outline",
+        text: "",
+        media: [
+          makeMediaItem({
+            file_path: "snapshots/main_tent/run_002/day010.jpg",
+            image_url:
+              "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day010.jpg",
+          }),
+        ],
+      }),
     ],
   });
 
@@ -351,16 +377,16 @@ test("Lit Journal lightbox supports Prev/Next buttons, ArrowLeft/ArrowRight, bac
   await settle(card);
   const root = card.shadowRoot!;
 
-  // Trigger image error on snapshot timeline photo, journal timeline photo, and Photos gallery grid
+  // Trigger image error on snapshot entry photo, note entry photo, and Photos gallery grid
   const snapInlineImg = root.querySelector(
-    '[data-timeline-kind="snapshot"] .jr-inline-photo img',
+    '[data-entry-id="snap-0"] .jr-inline-photo img',
   ) as HTMLImageElement;
   snapInlineImg.dispatchEvent(new Event("error"));
   const journalInlineImg = root.querySelector(
-    '[data-timeline-kind="journal"] .jr-inline-photo img',
+    '[data-entry-id="e1"] .jr-inline-photo img',
   ) as HTMLImageElement;
   journalInlineImg.dispatchEvent(new Event("error"));
-  (root.querySelector('button[data-filter="snapshot"]') as HTMLButtonElement).click();
+  (root.querySelector('button[data-filter="photos"]') as HTMLButtonElement).click();
   await settle(card);
   const galleryImg = root.querySelector(".jr-gallery-wrap .jr-photo-img") as HTMLImageElement;
   assert.ok(galleryImg);
@@ -369,11 +395,9 @@ test("Lit Journal lightbox supports Prev/Next buttons, ArrowLeft/ArrowRight, bac
   await settle(card);
 
   // Open lightbox via matched journal inline photo -> finds snapshot index 1 (2 / 2)
-  const journalPhotos = root.querySelectorAll<HTMLButtonElement>(
-    '[data-timeline-kind="journal"] .jr-inline-photo',
-  );
-  assert.equal(journalPhotos.length, 2);
-  journalPhotos[0].click();
+  const e1Photo = root.querySelector<HTMLButtonElement>('[data-entry-id="e1"] .jr-inline-photo')!;
+  const e2Photo = root.querySelector<HTMLButtonElement>('[data-entry-id="e2"] .jr-inline-photo')!;
+  e1Photo.click();
   await settle(card);
   assert.ok((root.querySelector(".jr-lightbox-nav")?.textContent || "").includes("2 / 2"));
 
@@ -419,7 +443,7 @@ test("Lit Journal lightbox supports Prev/Next buttons, ArrowLeft/ArrowRight, bac
   assert.equal(root.querySelector(".jr-lightbox-dialog"), null);
 
   // Open standalone (unmatched) journal inline photo -> no nav bar, ArrowRight ignored
-  journalPhotos[1].click();
+  e2Photo.click();
   await settle(card);
   assert.ok(root.querySelector(".jr-lightbox-dialog"));
   assert.equal(root.querySelector(".jr-lightbox-nav"), null);
@@ -430,7 +454,7 @@ test("Lit Journal lightbox supports Prev/Next buttons, ArrowLeft/ArrowRight, bac
   await settle(card);
 
   const snapInlineBtn = root.querySelector(
-    '[data-timeline-kind="snapshot"] .jr-inline-photo',
+    '[data-entry-id="snap-0"] .jr-inline-photo',
   ) as HTMLButtonElement;
   snapInlineBtn.click();
   await settle(card);
@@ -664,7 +688,7 @@ test("Lit Journal uses display_name everywhere and shows dynamic ZIP tooltip & a
   assert.ok((zipTip!.getAttribute("text") || "").includes("timelapse"));
 
   // Photos tab exposes Play Timelapse on active run via timelapse_generate_url and uses display_name
-  root.querySelector<HTMLButtonElement>('button[data-filter="snapshot"]')!.click();
+  root.querySelector<HTMLButtonElement>('button[data-filter="photos"]')!.click();
   await settle(card);
   const playBtn = root.querySelector<HTMLButtonElement>('[data-open-timelapse="true"]');
   assert.ok(playBtn);
@@ -708,7 +732,7 @@ test("Lit Journal uses display_name everywhere and shows dynamic ZIP tooltip & a
   card.remove();
 });
 
-test("Lit Journal multi-camera tabs, star filter, lightbox metadata editing, 1-click note, and multi-photo composer", async () => {
+test("Lit Journal multi-camera tabs, star filter, unified lightbox editing, edit-entry jump, and multi-photo composer", async () => {
   const serviceCalls: Array<{ service: string; data: Record<string, unknown> }> = [];
   const fetchedMedia: string[] = [];
 
@@ -739,6 +763,7 @@ test("Lit Journal multi-camera tabs, star filter, lightbox metadata editing, 1-c
     ],
     snapshots: [
       {
+        entry_id: "e-multi",
         captured_at: "2026-06-14T12:00:00+00:00",
         file_path: "snapshots/main_tent/run_002/day014_top.jpg",
         image_url:
@@ -748,6 +773,7 @@ test("Lit Journal multi-camera tabs, star filter, lightbox metadata editing, 1-c
         phase_label: "Early Veg",
         phase_day: 10,
         slot_key: "2026-06-14:noon",
+        source: "camera",
         canopy_temp_c: 24.5,
         canopy_rh_pct: 60.0,
         leaf_vpd_kpa: 1.02,
@@ -758,6 +784,7 @@ test("Lit Journal multi-camera tabs, star filter, lightbox metadata editing, 1-c
         exclude_from_timelapse: false,
       },
       {
+        entry_id: "snap-side-row",
         captured_at: "2026-06-14T12:05:00+00:00",
         file_path: "snapshots/main_tent/run_002/day014_side.jpg",
         image_url:
@@ -767,6 +794,7 @@ test("Lit Journal multi-camera tabs, star filter, lightbox metadata editing, 1-c
         phase_label: "Early Veg",
         phase_day: 10,
         slot_key: "2026-06-14:noon",
+        source: "camera",
         canopy_temp_c: 24.5,
         canopy_rh_pct: 60.0,
         leaf_vpd_kpa: 1.02,
@@ -778,41 +806,61 @@ test("Lit Journal multi-camera tabs, star filter, lightbox metadata editing, 1-c
       },
     ],
     timeline: [
-      {
+      makeTimelineItem({
         id: "journal-multi",
         entry_id: "e-multi",
-        kind: "journal",
         timestamp_utc: "2026-06-14T13:00:00+00:00",
         run_day: 14,
         phase: "early_veg",
         phase_label: "Early Veg",
-        category: "training",
-        category_label: "Training",
+        tags: ["training"],
+        tag_labels: ["Training"],
+        primary_tag: "training",
+        primary_icon: "mdi:content-cut",
         text: "Multi-angle LST check",
-        snapshot_paths: [
-          "snapshots/main_tent/run_002/day014_top.jpg",
-          "snapshots/main_tent/run_002/day014_side.jpg",
+        starred: true,
+        media: [
+          makeMediaItem({
+            file_path: "snapshots/main_tent/run_002/day014_top.jpg",
+            image_url:
+              "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014_top.jpg",
+            camera_id: "camera.top",
+            camera_label: "Top View",
+            exclude_from_timelapse: false,
+          }),
+          makeMediaItem({
+            file_path: "snapshots/main_tent/run_002/day014_side.jpg",
+            image_url:
+              "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014_side.jpg",
+            camera_id: "image.side",
+            camera_label: "Side Canopy",
+            exclude_from_timelapse: true,
+          }),
         ],
-        image_urls: [
-          "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014_top.jpg",
-          "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014_side.jpg",
-        ],
-      },
-      {
-        id: "snap-side-row",
-        kind: "snapshot",
+      }),
+      makeTimelineItem({
+        id: "journal-snap-side-row",
+        entry_id: "snap-side-row",
         timestamp_utc: "2026-06-14T12:05:00+00:00",
         run_day: 14,
         phase: "early_veg",
         phase_label: "Early Veg",
-        file_path: "snapshots/main_tent/run_002/day014_side.jpg",
-        image_url:
-          "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014_side.jpg",
-        camera_id: "image.side",
-        camera_label: "Side Canopy",
-        starred: false,
-        exclude_from_timelapse: true,
-      },
+        tags: ["snapshot"],
+        tag_labels: ["Snapshot"],
+        primary_tag: "snapshot",
+        primary_icon: "mdi:camera-outline",
+        text: "",
+        media: [
+          makeMediaItem({
+            file_path: "snapshots/main_tent/run_002/day014_side.jpg",
+            image_url:
+              "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014_side.jpg",
+            camera_id: "image.side",
+            camera_label: "Side Canopy",
+            exclude_from_timelapse: true,
+          }),
+        ],
+      }),
     ],
   });
 
@@ -848,19 +896,19 @@ test("Lit Journal multi-camera tabs, star filter, lightbox metadata editing, 1-c
   assert.ok(multiStrip);
   assert.equal(multiStrip!.querySelectorAll("button.jr-inline-photo").length, 2);
 
-  // Timeline star filter icon button filters to starred items (including journal linked to starred snap)
+  // Timeline star filter icon button filters to starred items
   const timelineStarToggle = root.querySelector<HTMLButtonElement>('[data-toggle-starred="true"]');
   assert.ok(timelineStarToggle);
   timelineStarToggle!.click();
   await settle(card);
-  assert.equal(root.querySelectorAll('[data-timeline-kind="snapshot"]').length, 0);
-  assert.equal(root.querySelectorAll('[data-timeline-kind="journal"]').length, 1);
+  assert.equal(root.querySelectorAll(".jr-item").length, 1);
+  assert.ok(root.querySelector('[data-entry-id="e-multi"]'));
   // Clear starred filter via active filter chip
   root.querySelector<HTMLButtonElement>('[data-clear-starred-filter="true"]')!.click();
   await settle(card);
 
   // Switch to Photos tab: verify multi-camera tabs, badges, camera filter, and per-camera timelapse
-  root.querySelector<HTMLButtonElement>('button[data-filter="snapshot"]')!.click();
+  root.querySelector<HTMLButtonElement>('button[data-filter="photos"]')!.click();
   await settle(card);
   assert.ok(root.querySelector('[data-camera-tabs="true"]'));
   assert.equal(root.querySelectorAll(".jr-photo-card").length, 2);
@@ -890,20 +938,24 @@ test("Lit Journal multi-camera tabs, star filter, lightbox metadata editing, 1-c
   await settle(card);
   assert.equal(root.querySelectorAll(".jr-photo-card").length, 1);
 
-  // Open starred snapshot in Lightbox -> test Star, Exclude, Caption save, and 1-click "Add note"
+  // Open starred snapshot in Lightbox -> test Star, Exclude, Note save (all via update_journal_entry),
+  // and 1-click "Edit entry" jumping to inline editor on Timeline
   root.querySelector<HTMLButtonElement>(".jr-photo-card")!.click();
   await settle(card);
   assert.ok(root.querySelector('[data-lightbox-camera="true"]'));
 
   root.querySelector<HTMLButtonElement>('[data-lightbox-star="true"]')!.click();
   await settle(card);
-  assert.equal(serviceCalls.at(-1)?.service, "update_snapshot");
+  assert.equal(serviceCalls.at(-1)?.service, "update_journal_entry");
+  assert.equal(serviceCalls.at(-1)?.data.entry_id, "e-multi");
   assert.equal(serviceCalls.at(-1)?.data.starred, false);
 
   root.querySelector<HTMLButtonElement>('[data-lightbox-exclude="true"]')!.click();
   await settle(card);
-  assert.equal(serviceCalls.at(-1)?.service, "update_snapshot");
-  assert.equal(serviceCalls.at(-1)?.data.exclude_from_timelapse, true);
+  assert.equal(serviceCalls.at(-1)?.service, "update_journal_entry");
+  assert.deepEqual(serviceCalls.at(-1)?.data.media_exclude_from_timelapse, {
+    "snapshots/main_tent/run_002/day014_top.jpg": true,
+  });
 
   const noteInput = root.querySelector<HTMLInputElement>('[data-lightbox-note-input="true"]')!;
   noteInput.focus();
@@ -912,23 +964,30 @@ test("Lit Journal multi-camera tabs, star filter, lightbox metadata editing, 1-c
   window.dispatchEvent(arrowInInput);
   assert.equal(arrowInInput.defaultPrevented, false);
 
-  noteInput.value = "Updated caption";
+  noteInput.value = "Updated entry note";
   noteInput.dispatchEvent(new Event("input"));
   await settle(card);
   root.querySelector<HTMLButtonElement>('[data-lightbox-save-note="true"]')!.click();
   await settle(card);
-  assert.equal(serviceCalls.at(-1)?.service, "update_snapshot");
-  assert.equal(serviceCalls.at(-1)?.data.note, "Updated caption");
+  assert.equal(serviceCalls.at(-1)?.service, "update_journal_entry");
+  assert.equal(serviceCalls.at(-1)?.data.text, "Updated entry note");
 
-  // 1-click "Add note about this photo" closes Lightbox and opens Composer with photo linked
-  root.querySelector<HTMLButtonElement>('[data-lightbox-add-note="true"]')!.click();
+  // 1-click "Edit entry" closes Lightbox, switches to Timeline, and opens inline editor for e-multi
+  root.querySelector<HTMLButtonElement>('[data-lightbox-edit-entry="true"]')!.click();
   await settle(card);
   assert.equal(root.querySelector(".jr-lightbox-dialog"), null);
-  assert.ok(root.querySelector('[data-picked-path="snapshots/main_tent/run_002/day014_top.jpg"]'));
+  assert.ok(root.querySelector('[data-edit-entry-form="e-multi"]'));
 
-  // Open multi-photo picker and add the second snapshot, then submit journal entry
+  // Open composer & multi-photo picker to link two snapshots
+  root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
+  await settle(card);
   root.querySelector<HTMLButtonElement>('[data-toggle-photo-picker="true"]')!.click();
   await settle(card);
+  root
+    .querySelector<HTMLButtonElement>(
+      '[data-pick-snapshot="snapshots/main_tent/run_002/day014_top.jpg"]',
+    )!
+    .click();
   root
     .querySelector<HTMLButtonElement>(
       '[data-pick-snapshot="snapshots/main_tent/run_002/day014_side.jpg"]',
@@ -950,18 +1009,6 @@ test("Lit Journal multi-camera tabs, star filter, lightbox metadata editing, 1-c
     "snapshots/main_tent/run_002/day014_side.jpg",
   ]);
 
-  // Also test 1-click "Add note" button on standalone snapshot row in Timeline
-  root.querySelector<HTMLButtonElement>('[data-clear-starred-filter="true"]')?.click();
-  root.querySelector<HTMLButtonElement>('button[data-filter="all"]')!.click();
-  await settle(card);
-  root
-    .querySelector<HTMLButtonElement>(
-      '[data-note-for-snapshot="snapshots/main_tent/run_002/day014_side.jpg"]',
-    )!
-    .click();
-  await settle(card);
-  assert.ok(root.querySelector('[data-picked-path="snapshots/main_tent/run_002/day014_side.jpg"]'));
-
   card.remove();
 });
 
@@ -972,6 +1019,7 @@ test("Lit Journal resets on target change, preserves data on transient error, pa
   URL.revokeObjectURL = () => {};
   try {
     const manySnaps = Array.from({ length: 30 }, (_, idx) => ({
+      entry_id: `snap-e-${idx}`,
       captured_at: `2026-06-${String(1 + (idx % 28)).padStart(2, "0")}T12:00:00+00:00`,
       file_path: `snapshots/main_tent/run_002/snap_${idx}.jpg`,
       image_url: `/api/kraut_control/snapshots/entry-1/snap_${idx}.jpg`,
@@ -980,6 +1028,7 @@ test("Lit Journal resets on target change, preserves data on transient error, pa
       phase_label: "Early Veg",
       phase_day: idx + 1,
       slot_key: "noon",
+      source: "camera" as const,
       canopy_temp_c: 24.5,
       canopy_rh_pct: 58,
       leaf_vpd_kpa: 1.1,
@@ -1015,19 +1064,20 @@ test("Lit Journal resets on target change, preserves data on transient error, pa
       ],
       snapshots: manySnaps,
       timeline: [
-        {
+        makeTimelineItem({
           id: "journal-ai-expand",
           entry_id: "ai-expand-1",
-          kind: "journal",
           timestamp_utc: "2026-06-15T12:00:00+00:00",
           run_day: 15,
           phase: "early_veg",
           phase_label: "Early Veg",
-          category: "ai_check",
-          category_label: "AI Grow Check",
+          tags: ["ai_check"],
+          tag_labels: ["AI Grow Check"],
+          primary_tag: "ai_check",
+          primary_icon: "mdi:creation",
           text: "AI check summary",
           body: "### Notes\n- Good VPD",
-        },
+        }),
       ],
     });
 
@@ -1044,7 +1094,7 @@ test("Lit Journal resets on target change, preserves data on transient error, pa
           }
           return payload as T;
         }
-        if (msg.type === "call_service" && msg.service === "update_snapshot") {
+        if (msg.type === "call_service" && msg.service === "update_journal_entry") {
           await new Promise<void>((res) => {
             resolveCaptionSave = res;
           });
@@ -1108,7 +1158,7 @@ test("Lit Journal resets on target change, preserves data on transient error, pa
     );
 
     // 3) Filtered Photos tab lightbox respects starred filter (2 starred items), shows retry on 503, and guards caption save on navigation
-    root.querySelector<HTMLButtonElement>('button[data-filter="snapshot"]')!.click();
+    root.querySelector<HTMLButtonElement>('button[data-filter="photos"]')!.click();
     await settle(card);
     root.querySelector<HTMLButtonElement>('[data-filter-starred="true"]')!.click();
     await settle(card);
@@ -1147,16 +1197,16 @@ test("Lit Journal resets on target change, preserves data on transient error, pa
     root.querySelector<HTMLButtonElement>('[data-close-lightbox="true"]')!.click();
     await settle(card);
 
-    // 4) Expand AI body, then change growbox target via setConfig() -> resets expanded AI body & run state
+    // 4) Expand Markdown body, then change growbox target via setConfig() -> resets expanded body & run state
     root.querySelector<HTMLButtonElement>('[data-filter-starred="true"]')!.click();
     root.querySelector<HTMLButtonElement>('button[data-filter="all"]')!.click();
     await settle(card);
-    root.querySelector<HTMLButtonElement>('[data-toggle-ai-body="ai-expand-1"]')!.click();
+    root.querySelector<HTMLButtonElement>('[data-toggle-body="ai-expand-1"]')!.click();
     await settle(card);
-    assert.ok(root.querySelector('[data-ai-body-content="ai-expand-1"]'));
+    assert.ok(root.querySelector('[data-body-content="ai-expand-1"]'));
     card.setConfig({ growbox: "Second Tent" });
     await settle(card);
-    assert.equal(root.querySelector('[data-ai-body-content="ai-expand-1"]'), null);
+    assert.equal(root.querySelector('[data-body-content="ai-expand-1"]'), null);
 
     card.remove();
   } finally {
@@ -1204,6 +1254,7 @@ test("Lit Journal Lightbox preserves focus on step, surfaces in-modal action err
     ],
     snapshots: [
       {
+        entry_id: "s1-e",
         captured_at: "2026-06-14T12:00:00+00:00",
         file_path: "snapshots/s1.jpg",
         image_url: "/api/kraut_control/snapshots/entry-1/s1.jpg",
@@ -1212,12 +1263,14 @@ test("Lit Journal Lightbox preserves focus on step, surfaces in-modal action err
         phase_label: "Early Veg",
         phase_day: 6,
         slot_key: "noon",
+        source: "camera",
         canopy_temp_c: 24.0,
         canopy_rh_pct: 60,
         leaf_vpd_kpa: 1.0,
         exclude_from_timelapse: true,
       },
       {
+        entry_id: "s2-e",
         captured_at: "2026-06-15T12:00:00+00:00",
         file_path: "snapshots/s2.jpg",
         image_url: "/api/kraut_control/snapshots/entry-1/s2.jpg",
@@ -1226,6 +1279,7 @@ test("Lit Journal Lightbox preserves focus on step, surfaces in-modal action err
         phase_label: "Early Veg",
         phase_day: 7,
         slot_key: "noon",
+        source: "camera",
         canopy_temp_c: 24.5,
         canopy_rh_pct: 58,
         leaf_vpd_kpa: 1.1,
@@ -1241,7 +1295,7 @@ test("Lit Journal Lightbox preserves focus on step, surfaces in-modal action err
       return {} as T;
     },
     async callService(_domain: string, service: string): Promise<void> {
-      if (service === "update_snapshot" && failStar) {
+      if (service === "update_journal_entry" && failStar) {
         throw new Error("Star write failed");
       }
       if (service === "update_run_metadata") {
@@ -1279,7 +1333,7 @@ test("Lit Journal Lightbox preserves focus on step, surfaces in-modal action err
 
   // 2) Photos tab: activeSnapCount === 2 with excluded photo still shows disabled Timelapse hint
   //    and failed thumbnails render mdi:image-broken-variant
-  root.querySelector<HTMLButtonElement>('button[data-filter="snapshot"]')!.click();
+  root.querySelector<HTMLButtonElement>('button[data-filter="photos"]')!.click();
   await settle(card);
   assert.ok(root.querySelector('[data-timelapse-unavailable="true"]'));
   assert.ok(root.querySelector('.jr-thumb-placeholder ha-icon[icon="mdi:image-broken-variant"]'));
@@ -1331,4 +1385,257 @@ test("Lit Journal Lightbox preserves focus on step, surfaces in-modal action err
   assert.equal(root.querySelector(".jr-feedback"), null);
 
   card.remove();
+});
+
+test("Lit Journal Lightbox removes single photo from multi-photo/text entries via update_journal_entry, deletes photo-only/orphan entries via delete_journal_entry, surfaces delete errors in-modal, and reconciles standalone media", async () => {
+  const serviceCalls: Array<{ service: string; data: Record<string, unknown> }> = [];
+  let failDelete = false;
+  let pushCb: ((payload: unknown) => void) | undefined;
+
+  const snapMulti1 = {
+    entry_id: "e-multi",
+    captured_at: "2026-06-14T12:00:00+00:00",
+    file_path: "snapshots/m1.jpg",
+    image_url: "/api/kraut_control/snapshots/entry-1/m1.jpg",
+    run_day: 14,
+    phase: "early_veg",
+    phase_label: "Early Veg",
+    phase_day: 8,
+    slot_key: "noon",
+    source: "camera" as const,
+    camera_id: "camera.top",
+    camera_label: "Top View",
+    canopy_temp_c: 24.5,
+    canopy_rh_pct: 60,
+    leaf_vpd_kpa: 1.05,
+  };
+  const snapMulti2 = {
+    ...snapMulti1,
+    file_path: "snapshots/m2.jpg",
+    image_url: "/api/kraut_control/snapshots/entry-1/m2.jpg",
+    camera_id: "camera.side",
+    camera_label: "Side View",
+  };
+  const snapWithText = {
+    ...snapMulti1,
+    entry_id: "e-with-text",
+    file_path: "snapshots/text.jpg",
+    image_url: "/api/kraut_control/snapshots/entry-1/text.jpg",
+  };
+  const snapPhotoOnly = {
+    ...snapMulti1,
+    entry_id: "e-photo-only",
+    file_path: "snapshots/only.jpg",
+    image_url: "/api/kraut_control/snapshots/entry-1/only.jpg",
+  };
+  const snapOrphan = {
+    ...snapMulti1,
+    entry_id: "e-missing-from-timeline",
+    file_path: "snapshots/orphan.jpg",
+    image_url: "/api/kraut_control/snapshots/entry-1/orphan.jpg",
+  };
+
+  const payload = makeJournalPayload({
+    cameras: [
+      {
+        entity_id: "camera.top",
+        label: "Top View",
+        slug: "top",
+        is_primary: true,
+        snapshot_count: 3,
+        has_timelapse: false,
+        timelapse_url: null,
+        timelapse_generate_url: null,
+      },
+      {
+        entity_id: "camera.side",
+        label: "Side View",
+        slug: "side",
+        is_primary: false,
+        snapshot_count: 1,
+        has_timelapse: false,
+        timelapse_url: null,
+        timelapse_generate_url: null,
+      },
+    ],
+    snapshots: [snapMulti1, snapMulti2, snapWithText, snapPhotoOnly, snapOrphan],
+    timeline: [
+      makeTimelineItem({
+        id: "j-multi",
+        entry_id: "e-multi",
+        text: "Two angles",
+        media: [
+          makeMediaItem({ file_path: snapMulti1.file_path, image_url: snapMulti1.image_url }),
+          makeMediaItem({ file_path: snapMulti2.file_path, image_url: snapMulti2.image_url }),
+        ],
+      }),
+      makeTimelineItem({
+        id: "j-with-text",
+        entry_id: "e-with-text",
+        text: "Keep this note",
+        media: [
+          makeMediaItem({ file_path: snapWithText.file_path, image_url: snapWithText.image_url }),
+        ],
+      }),
+      makeTimelineItem({
+        id: "j-photo-only",
+        entry_id: "e-photo-only",
+        tags: ["snapshot"],
+        tag_labels: ["Snapshot"],
+        primary_tag: "snapshot",
+        text: "",
+        media: [
+          makeMediaItem({
+            file_path: snapPhotoOnly.file_path,
+            image_url: snapPhotoOnly.image_url,
+          }),
+        ],
+      }),
+      makeTimelineItem({
+        id: "j-upload",
+        entry_id: "e-upload",
+        tags: ["ai_check"],
+        tag_labels: ["AI Grow Check"],
+        primary_tag: "ai_check",
+        text: "Uploaded leaf check",
+        media: [
+          makeMediaItem({
+            file_path: "uploads/leaf.jpg",
+            image_url: "/api/kraut_control/snapshots/entry-1/uploads/leaf.jpg",
+            source: "upload",
+          }),
+        ],
+      }),
+    ],
+  });
+
+  const hass: HomeAssistant = {
+    language: "en",
+    states: { "sensor.main_tent_controller_status": { state: "optimal" } },
+    connection: {
+      async subscribeMessage(cb) {
+        pushCb = cb as (payload: unknown) => void;
+        return () => {};
+      },
+    },
+    async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
+      if (msg.type === "kraut_control/journal") return payload as T;
+      if (msg.type === "call_service") {
+        if (msg.service === "delete_journal_entry" && failDelete) {
+          throw new Error("Delete blocked");
+        }
+        serviceCalls.push({
+          service: String(msg.service),
+          data: (msg.service_data || {}) as Record<string, unknown>,
+        });
+        return {} as T;
+      }
+      return {} as T;
+    },
+    async fetchWithAuth(): Promise<Response> {
+      return new Response(new Blob(["IMG"], { type: "image/jpeg" }), { status: 200 });
+    },
+  };
+
+  const card = new KrautControlJournalCard();
+  card.setConfig({ growbox: "Main Tent" });
+  document.body.appendChild(card);
+  card.hass = hass;
+  await settle(card);
+  pushCb!(payload);
+  await settle(card);
+  const root = card.shadowRoot!;
+
+  try {
+    // 1) Filter by camera tab -> active camera filter chip clears via data-clear-camera-filter
+    root.querySelector<HTMLButtonElement>('button[data-filter="photos"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-camera-tab="camera.side"]')!.click();
+    await settle(card);
+    // Capture snapshot while camera.side is active passes camera_entity_id
+    root.querySelector<HTMLButtonElement>('[data-capture-snapshot="true"]')!.click();
+    await settle(card);
+    assert.equal(serviceCalls.at(-1)?.service, "capture_snapshot");
+    assert.equal(serviceCalls.at(-1)?.data.camera_entity_id, "camera.side");
+
+    root.querySelector<HTMLButtonElement>('[data-clear-camera-filter="true"]')!.click();
+    await settle(card);
+    assert.equal(root.querySelectorAll(".jr-photo-card").length, 5);
+
+    // 2) Delete 1 photo from multi-photo entry -> calls update_journal_entry with remaining snapshot_paths
+    root.querySelector<HTMLButtonElement>('[data-snap-idx="0"]')!.click();
+    await settle(card);
+    // Toggle confirm delete ON then OFF via trash button
+    root.querySelector<HTMLButtonElement>('[data-lightbox-delete="true"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-lightbox-delete="true"]')!.click();
+    await settle(card);
+    assert.equal(root.querySelector('[data-confirm-lightbox-delete="true"]'), null);
+    // Now confirm delete
+    root.querySelector<HTMLButtonElement>('[data-lightbox-delete="true"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-confirm-lightbox-yes="true"]')!.click();
+    await settle(card);
+    assert.equal(serviceCalls.at(-1)?.service, "update_journal_entry");
+    assert.equal(serviceCalls.at(-1)?.data.entry_id, "e-multi");
+    assert.deepEqual(serviceCalls.at(-1)?.data.snapshot_paths, [snapMulti2.file_path]);
+    assert.equal(root.querySelector(".jr-lightbox-dialog"), null);
+
+    // 3) Delete single photo from entry with text -> calls update_journal_entry(snapshot_paths=[])
+    root.querySelector<HTMLButtonElement>('[data-snap-idx="2"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-lightbox-delete="true"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-confirm-lightbox-yes="true"]')!.click();
+    await settle(card);
+    assert.equal(serviceCalls.at(-1)?.service, "update_journal_entry");
+    assert.equal(serviceCalls.at(-1)?.data.entry_id, "e-with-text");
+    assert.deepEqual(serviceCalls.at(-1)?.data.snapshot_paths, []);
+
+    // 4) Delete photo-only entry -> error surfaces in-modal first, then succeeds via delete_journal_entry
+    failDelete = true;
+    root.querySelector<HTMLButtonElement>('[data-snap-idx="3"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-lightbox-delete="true"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-confirm-lightbox-yes="true"]')!.click();
+    await settle(card);
+    assert.ok(
+      (root.querySelector('[data-lightbox-action-error="true"]')?.textContent || "").includes(
+        "Delete blocked",
+      ),
+    );
+    failDelete = false;
+    root.querySelector<HTMLButtonElement>('[data-confirm-lightbox-yes="true"]')!.click();
+    await settle(card);
+    assert.equal(serviceCalls.at(-1)?.service, "delete_journal_entry");
+    assert.equal(serviceCalls.at(-1)?.data.entry_id, "e-photo-only");
+
+    // 5) Delete orphan snapshot not present in timeline -> falls back to delete_journal_entry
+    root.querySelector<HTMLButtonElement>('[data-snap-idx="4"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-lightbox-delete="true"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-confirm-lightbox-yes="true"]')!.click();
+    await settle(card);
+    assert.equal(serviceCalls.at(-1)?.service, "delete_journal_entry");
+    assert.equal(serviceCalls.at(-1)?.data.entry_id, "e-missing-from-timeline");
+
+    // 6) Standalone uploaded photo (not in snapshots[]) opens without timelapse toggle and closes on push removal
+    root.querySelector<HTMLButtonElement>('button[data-filter="all"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-entry-id="e-upload"] .jr-inline-photo')!.click();
+    await settle(card);
+    assert.ok(root.querySelector(".jr-lightbox-dialog"));
+    assert.equal(root.querySelector('[data-lightbox-exclude="true"]'), null);
+    pushCb!({
+      ...payload,
+      timeline: payload.timeline.filter((item) => item.entry_id !== "e-upload"),
+    });
+    await settle(card);
+    assert.equal(root.querySelector(".jr-lightbox-dialog"), null);
+  } finally {
+    card.remove();
+    dismissFallbackToast();
+  }
 });

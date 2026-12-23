@@ -26,9 +26,11 @@ from custom_components.kraut_control.const import (
     CONF_TENT_CAMERAS,
     DOMAIN,
     EXPORT_DIR_NAME,
-    JOURNAL_CATEGORY_NOTE,
-    JOURNAL_CATEGORY_TRAINING,
-    JOURNAL_CATEGORY_WATERING_FEEDING,
+    JOURNAL_TAG_NOTE,
+    JOURNAL_TAG_PHASE_CHANGE,
+    JOURNAL_TAG_SNAPSHOT,
+    JOURNAL_TAG_TRAINING,
+    JOURNAL_TAG_WATERING_FEEDING,
     MAX_JOURNAL_ENTRIES_PER_RUN,
     SERVICE_ADD_JOURNAL_ENTRY,
     SERVICE_FINISH_RUN,
@@ -49,6 +51,7 @@ from custom_components.kraut_control.frontend.snapshots_view import _normalize_r
 from custom_components.kraut_control.identifiers import entity_unique_id
 from custom_components.kraut_control.logbook import format_activity_message
 from custom_components.kraut_control.persistence import (
+    JournalMedia,
     LastRunSummary,
     RunJournalEntry,
     StoredGrowboxState,
@@ -138,12 +141,21 @@ def test_store_journal_roundtrip_validation_and_capping() -> None:
                 run_day=10,
                 phase="early_veg",
                 phase_day=4,
-                category=JOURNAL_CATEGORY_TRAINING,
+                tags=(JOURNAL_TAG_TRAINING,),
                 text=f"Entry {i}",
                 canopy_temp_c=24.5,
                 canopy_rh_pct=60.0,
                 leaf_vpd_kpa=1.08,
-                snapshot_paths=("snapshots/tent/run_001/day010.jpg",) if i % 2 == 0 else (),
+                media=(
+                    (
+                        JournalMedia(
+                            file_path="snapshots/tent/run_001/day010.jpg",
+                            captured_at=now + timedelta(minutes=i),
+                        ),
+                    )
+                    if i % 2 == 0
+                    else ()
+                ),
             )
         )
     assert len(state.current_run_journal) == MAX_JOURNAL_ENTRIES_PER_RUN
@@ -166,7 +178,9 @@ def test_store_journal_roundtrip_validation_and_capping() -> None:
     raw["current_run_journal"].append("not-a-dict")
     raw["current_run_journal"].append(
         {
-            "timestamp_utc": now.isoformat(),
+            "timestamp_utc": (
+                now + timedelta(minutes=MAX_JOURNAL_ENTRIES_PER_RUN + 10)
+            ).isoformat(),
             "phase": "early_veg",
             "category": "unknown_cat",
             "text": "Fallback category note",
@@ -177,7 +191,8 @@ def test_store_journal_roundtrip_validation_and_capping() -> None:
 
     restored = StoredGrowboxState.from_dict(raw)
     assert len(restored.current_run_journal) == MAX_JOURNAL_ENTRIES_PER_RUN
-    assert restored.current_run_journal[-1].category == JOURNAL_CATEGORY_NOTE
+    assert restored.current_run_journal[-1].category == JOURNAL_TAG_NOTE
+    assert restored.current_run_journal[-1].tags == ("unknown_cat",)
     assert restored.current_run_journal[-1].text == "Fallback category note"
     assert len(restored.run_history) == 1
     assert len(restored.run_history[0].journal) == 1
@@ -233,7 +248,7 @@ async def test_journal_service_climate_context_camera_guards_and_logbook(
             {
                 "entity_id": status_eid,
                 "text": "Topped side branches and fed CalMag",
-                "category": JOURNAL_CATEGORY_WATERING_FEEDING,
+                "tags": [JOURNAL_TAG_WATERING_FEEDING],
                 "attach_snapshot": True,
             },
             blocking=True,
@@ -242,7 +257,8 @@ async def test_journal_service_climate_context_camera_guards_and_logbook(
     assert resp is not None
     assert mock_cam.call_count == 1
     created = _as_dict(resp["entry"])
-    assert created["category"] == JOURNAL_CATEGORY_WATERING_FEEDING
+    assert created["category"] == JOURNAL_TAG_WATERING_FEEDING
+    assert created["tags"] == [JOURNAL_TAG_WATERING_FEEDING]
     assert created["snapshot_status"] == "captured"
     assert len(created["snapshot_paths"]) == 1
     assert created["canopy_temp_c"] == pytest.approx(24.5, abs=0.1)
@@ -438,9 +454,9 @@ async def test_journal_export_ai_archiving_and_ws_timeline(
         include_statistics=False,
         include_timelapse=False,
     )
-    assert len(payload["runs"][0]["journal"]) == 1
+    assert len(payload["runs"][0]["journal"]) == 2
     md = format_export_markdown([payload])
-    assert "#### Grow Journal (1)" in md
+    assert "#### Grow Journal (2)" in md
     assert "First defoliation pass" in md
     assert "[photo](./snapshots/" in md
 
@@ -472,15 +488,23 @@ async def test_journal_export_ai_archiving_and_ws_timeline(
     ws_result = fake_conn.send_result.call_args[0][1]
     assert ws_result["found"] is True
     assert ws_result["selected_run"]["run_id"] == "run-001"
-    assert ws_result["selected_run"]["journal_count"] == 1
+    assert ws_result["selected_run"]["journal_count"] == 2
     assert ws_result["selected_run"]["has_timelapse"] is True
     assert ws_result["selected_run"]["timelapse_url"] is not None
     assert len(ws_result["snapshots"]) == 2
-    kinds = [item["kind"] for item in ws_result["timeline"]]
-    assert "journal" in kinds
-    assert "phase" in kinds
-    # Only the standalone snapshot appears as kind=='snapshot' (linked photo is on journal item)
-    assert kinds.count("snapshot") == 1
+    assert len(ws_result["timeline"]) == 2
+    assert all("entry_id" in item for item in ws_result["timeline"])
+    assert any(JOURNAL_TAG_SNAPSHOT in item["tags"] for item in ws_result["timeline"])
+    assert any("defoliation" in item["tags"] for item in ws_result["timeline"])
+
+    # Phase transition automatically logs an editable/deletable phase_change journal entry
+    await coord.async_select_phase_option(GrowthPhase.LATE_VEG.value)
+    phase_ws = build_journal_response(hass, language="en", growbox="Timeline Tent")
+    phase_items = [i for i in phase_ws["timeline"] if JOURNAL_TAG_PHASE_CHANGE in i["tags"]]
+    assert len(phase_items) == 1
+    await coord.async_delete_journal_entry(entry_id=phase_items[0]["entry_id"])
+    phase_ws_after = build_journal_response(hass, language="en", growbox="Timeline Tent")
+    assert not any(JOURNAL_TAG_PHASE_CHANGE in i["tags"] for i in phase_ws_after["timeline"])
 
     await hass.services.async_call(
         DOMAIN,
@@ -490,7 +514,7 @@ async def test_journal_export_ai_archiving_and_ws_timeline(
     )
     assert coord.stored_state.current_run_journal == []
     assert len(coord.stored_state.run_history) == 1
-    assert len(coord.stored_state.run_history[0].journal) == 1
+    assert len(coord.stored_state.run_history[0].journal) == 2
 
     await hass.services.async_call(
         DOMAIN,
@@ -523,7 +547,7 @@ async def test_journal_export_ai_archiving_and_ws_timeline(
         blocking=True,
     )
     # Drying-phase note merges into run-001's archived journal
-    assert len(coord.stored_state.run_history[0].journal) == 2
+    assert len(coord.stored_state.run_history[0].journal) == 3
 
     # Curing-phase note must also merge into run-001 when starting a new run
     await hass.services.async_call(
@@ -540,7 +564,7 @@ async def test_journal_export_ai_archiving_and_ws_timeline(
     )
     assert coord.stored_state.current_run_id == "run-002"
     assert coord.stored_state.current_run_journal == []
-    assert len(coord.stored_state.run_history[0].journal) == 3
+    assert len(coord.stored_state.run_history[0].journal) == 4
     assert any("Day 7 cure burp" in j.text for j in coord.stored_state.run_history[0].journal)
 
     archived_resp = build_journal_response(
@@ -583,8 +607,9 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
             return_value=_sample_jpeg_bytes(),
         ),
     ):
-        rec_a = await entry_a.runtime_data.coordinator.async_capture_snapshot()
-    assert rec_a is not None
+        rec_a_entry = await entry_a.runtime_data.coordinator.async_capture_snapshot()
+    assert rec_a_entry is not None and rec_a_entry.media
+    rec_a = rec_a_entry.media[0]
 
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
     tl_rel = f"{SNAPSHOTS_SUBDIR_NAME}/vault_tent_a/run_001/timelapse.gif"
@@ -644,9 +669,9 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
             run_day=1,
             phase="early_veg",
             phase_day=1,
-            category="note",
+            tags=("note",),
             text="Symlink test",
-            snapshot_paths=(symlink_rel,),
+            media=(JournalMedia(file_path=symlink_rel, captured_at=day_now),),
         )
     )
     resp_sym = await view.get(fake_req, entry_a.entry_id, symlink_rel)
@@ -661,9 +686,9 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
             run_day=1,
             phase="early_veg",
             phase_day=1,
-            category="note",
+            tags=("note",),
             text="Missing file test",
-            snapshot_paths=(missing_rel,),
+            media=(JournalMedia(file_path=missing_rel, captured_at=day_now),),
         )
     )
     resp_miss = await view.get(fake_req, entry_a.entry_id, missing_rel)
@@ -678,7 +703,6 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
             total_energy_kwh=80.0,
             run_id="run-001",
             run_number=1,
-            snapshots=(rec_a,),
             timelapse_paths=(("primary", tl_rel),),
             journal=(
                 RunJournalEntry(
@@ -687,14 +711,13 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
                     run_day=12,
                     phase="early_flower",
                     phase_day=5,
-                    category="milestone",
+                    tags=("milestone",),
                     text="Archived milestone",
-                    snapshot_paths=(rec_a.file_path,),
+                    media=(rec_a,),
                 ),
             ),
         )
     )
-    entry_a.runtime_data.coordinator.stored_state.current_run_snapshots = []
     entry_a.runtime_data.coordinator.stored_state.current_run_journal = []
     resp_arch = await view.get(fake_req, entry_a.entry_id, rec_a.file_path)
     assert resp_arch.status == 200
@@ -725,7 +748,17 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
             total_energy_kwh=5.0,
             run_id="run-099",
             run_number=99,
-            snapshots=(rec_a,),
+            journal=(
+                RunJournalEntry(
+                    entry_id="arch99",
+                    timestamp_utc=day_now,
+                    run_day=1,
+                    phase="early_veg",
+                    phase_day=1,
+                    tags=("snapshot",),
+                    media=(rec_a,),
+                ),
+            ),
         )
     )
     resp_last_only = await view.get(fake_req, entry_a.entry_id, rec_a.file_path)
@@ -742,7 +775,7 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
             run_day=3,
             phase="early_veg",
             phase_day=3,
-            category="note",
+            tags=("note",),
             text="Plain note without climate or photo",
         )
     ]
@@ -779,13 +812,12 @@ async def test_export_md_hardening_no_gif_reencode_and_diagnostics_redaction(
     from custom_components.kraut_control.const import SERVICE_EXPORT_RUN_DATA
     from custom_components.kraut_control.diagnostics import async_get_config_entry_diagnostics
     from custom_components.kraut_control.frontend.widgets.journal import _timeline_sort_key
-    from custom_components.kraut_control.persistence import RunSnapshotRecord
     from custom_components.kraut_control.runs.export import _md_table_cell
 
     # 1) Markdown table escaping and timeline sort safety
     assert _md_table_cell("Recipe | A\nLine 2") == "Recipe \\| A Line 2"
     assert _md_table_cell(None) == ""
-    assert _timeline_sort_key({"timestamp_utc": "invalid"}) == 0.0
+    assert _timeline_sort_key({"timestamp_utc": "invalid"}) == (0.0, "")
     assert _timeline_sort_key({"timestamp_utc": "2026-06-15T10:00:00Z"}) < _timeline_sort_key(
         {"timestamp_utc": "2026-06-15T10:00:01+00:00"}
     )
@@ -808,20 +840,31 @@ async def test_export_md_hardening_no_gif_reencode_and_diagnostics_redaction(
     #    whereas save_to_file=True with include_timelapse=True DOES.
     coord = entry.runtime_data.coordinator
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
-    coord.stored_state.current_run_snapshots = [
-        RunSnapshotRecord(
-            captured_at=now,
-            file_path="snapshots/legacy_cam_tent/run_001/d1.jpg",
+    coord.stored_state.current_run_journal = [
+        RunJournalEntry(
+            entry_id="snap-d1",
+            timestamp_utc=now,
             run_day=1,
             phase="early_veg",
             phase_day=1,
+            tags=("snapshot",),
+            media=(
+                JournalMedia(file_path="snapshots/legacy_cam_tent/run_001/d1.jpg", captured_at=now),
+            ),
         ),
-        RunSnapshotRecord(
-            captured_at=now,
-            file_path="snapshots/legacy_cam_tent/run_001/d2.jpg",
+        RunJournalEntry(
+            entry_id="snap-d2",
+            timestamp_utc=now + timedelta(days=1),
             run_day=2,
             phase="early_veg",
             phase_day=2,
+            tags=("snapshot",),
+            media=(
+                JournalMedia(
+                    file_path="snapshots/legacy_cam_tent/run_001/d2.jpg",
+                    captured_at=now + timedelta(days=1),
+                ),
+            ),
         ),
     ]
     with patch(
@@ -863,14 +906,11 @@ async def test_export_md_hardening_no_gif_reencode_and_diagnostics_redaction(
         mock_gen_tl.assert_called_once()
 
     # 4) Concurrent run change during snapshot capture drops stale snapshot path cleanly
-    async def _snap_while_run_switches(*_args: Any, **_kwargs: Any) -> RunSnapshotRecord:
+    async def _snap_while_run_switches(*_args: Any, **_kwargs: Any) -> JournalMedia:
         coord.stored_state.run_counter += 1
-        return RunSnapshotRecord(
+        return JournalMedia(
             captured_at=now,
             file_path="snapshots/legacy_cam_tent/run_001/stale.jpg",
-            run_day=1,
-            phase="early_veg",
-            phase_day=1,
         )
 
     with (
@@ -909,7 +949,6 @@ async def test_active_run_zip_and_snapshot_view_timelapse_generation(
     from custom_components.kraut_control.frontend.export_zip_view import (
         KrautControlExportZipView,
     )
-    from custom_components.kraut_control.persistence import RunSnapshotRecord
     from custom_components.kraut_control.runs.snapshots import (
         async_ensure_run_timelapse,
         ensure_run_timelapse_sync,
@@ -964,13 +1003,15 @@ async def test_active_run_zip_and_snapshot_view_timelapse_generation(
     # 1) Single snapshot (< 2 photos): ZIP succeeds WITHOUT timelapse.gif
     s1_rel = "snapshots/timelapse_zip_tent/run_001/day001.jpg"
     await hass.async_add_executor_job(_write_jpeg, s1_rel, (120, 40, 40))
-    coord.stored_state.current_run_snapshots = [
-        RunSnapshotRecord(
-            captured_at=now - timedelta(hours=2),
-            file_path=s1_rel,
+    coord.stored_state.current_run_journal = [
+        RunJournalEntry(
+            entry_id="snap-1",
+            timestamp_utc=now - timedelta(hours=2),
             run_day=1,
             phase="early_veg",
             phase_day=1,
+            tags=("snapshot",),
+            media=(JournalMedia(file_path=s1_rel, captured_at=now - timedelta(hours=2)),),
         )
     ]
     status, headers, raw_zip = await _fetch_zip("current")
@@ -986,21 +1027,25 @@ async def test_active_run_zip_and_snapshot_view_timelapse_generation(
     s3_rel = "snapshots/timelapse_zip_tent/run_001/day003.jpg"
     p2 = await hass.async_add_executor_job(_write_jpeg, s2_rel, (40, 120, 40))
     p3 = await hass.async_add_executor_job(_write_jpeg, s3_rel, (40, 40, 120))
-    coord.stored_state.current_run_snapshots.extend(
+    coord.stored_state.current_run_journal.extend(
         [
-            RunSnapshotRecord(
-                captured_at=now - timedelta(hours=1),
-                file_path=s2_rel,
+            RunJournalEntry(
+                entry_id="snap-2",
+                timestamp_utc=now - timedelta(hours=1),
                 run_day=2,
                 phase="early_veg",
                 phase_day=2,
+                tags=("snapshot",),
+                media=(JournalMedia(file_path=s2_rel, captured_at=now - timedelta(hours=1)),),
             ),
-            RunSnapshotRecord(
-                captured_at=now,
-                file_path=s3_rel,
+            RunJournalEntry(
+                entry_id="snap-3",
+                timestamp_utc=now,
                 run_day=3,
                 phase="early_veg",
                 phase_day=3,
+                tags=("snapshot",),
+                media=(JournalMedia(file_path=s3_rel, captured_at=now),),
             ),
         ]
     )
@@ -1133,12 +1178,24 @@ async def test_active_run_zip_and_snapshot_view_timelapse_generation(
             run_id="run-000",
             run_number=0,
             timelapse_paths=(("primary", legacy_tl_rel),),
-            snapshots=(
-                RunSnapshotRecord(
-                    captured_at=now, file_path=s1_rel, run_day=1, phase="early_veg", phase_day=1
+            journal=(
+                RunJournalEntry(
+                    entry_id="leg-1",
+                    timestamp_utc=now,
+                    run_day=1,
+                    phase="early_veg",
+                    phase_day=1,
+                    tags=("snapshot",),
+                    media=(JournalMedia(file_path=s1_rel, captured_at=now),),
                 ),
-                RunSnapshotRecord(
-                    captured_at=now, file_path=s2_rel, run_day=2, phase="early_veg", phase_day=2
+                RunJournalEntry(
+                    entry_id="leg-2",
+                    timestamp_utc=now + timedelta(hours=1),
+                    run_day=2,
+                    phase="early_veg",
+                    phase_day=2,
+                    tags=("snapshot",),
+                    media=(JournalMedia(file_path=s2_rel, captured_at=now + timedelta(hours=1)),),
                 ),
             ),
         )
@@ -1149,13 +1206,15 @@ async def test_active_run_zip_and_snapshot_view_timelapse_generation(
     assert (export_dir / legacy_tl_rel).is_file()
 
     # 9) Orphaned timelapse.gif on disk is NOT packed when a run has < 2 photos
-    coord.stored_state.current_run_snapshots = [
-        RunSnapshotRecord(
-            captured_at=now - timedelta(hours=2),
-            file_path=s1_rel,
+    coord.stored_state.current_run_journal = [
+        RunJournalEntry(
+            entry_id="snap-only-1",
+            timestamp_utc=now - timedelta(hours=2),
             run_day=1,
             phase="early_veg",
             phase_day=1,
+            tags=("snapshot",),
+            media=(JournalMedia(file_path=s1_rel, captured_at=now - timedelta(hours=2)),),
         )
     ]
     assert (export_dir / tl_rel).is_file()
@@ -1176,8 +1235,8 @@ def test_journal_widget_helper_edge_cases() -> None:
 
     assert _snapshot_api_url("e1", None) is None
     assert _snapshot_api_url("e1", "   ") is None
-    assert _timeline_sort_key({}) == 0.0
-    assert _timeline_sort_key({"timestamp_utc": "not-a-timestamp"}) == 0.0
+    assert _timeline_sort_key({}) == (0.0, "")
+    assert _timeline_sort_key({"timestamp_utc": "not-a-timestamp"}) == (0.0, "")
 
     now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
     run_named = LastRunSummary(
@@ -1220,7 +1279,6 @@ async def test_journal_widget_post_harvest_zip_live_dark_guard_and_multicam_time
         CONF_TENT_CAMERAS,
     )
     from custom_components.kraut_control.engine import GeneticsType
-    from custom_components.kraut_control.persistence import RunSnapshotRecord
 
     hass.config.config_dir = str(tmp_path)
     entry = await _setup_journal_tent(hass, name="Parity Tent", with_camera=True)
@@ -1268,33 +1326,54 @@ async def test_journal_widget_post_harvest_zip_live_dark_guard_and_multicam_time
     # 2) Multi-camera primary-bucket timelapse gating:
     #    1 primary + 2 secondary snapshots -> run-level timelapse_generate_url is None
     #    (primary timelapse.gif would 404), while secondary camera has timelapse_generate_url.
-    coord.stored_state.current_run_snapshots = [
-        RunSnapshotRecord(
-            captured_at=now,
-            file_path="snapshots/parity_tent/run_001/top1.jpg",
+    coord.stored_state.current_run_journal = [
+        RunJournalEntry(
+            entry_id="mc-top1",
+            timestamp_utc=now,
             run_day=1,
             phase="early_flower",
             phase_day=1,
-            camera_id="camera.tent_top",
-            camera_label="Top",
+            tags=("snapshot",),
+            media=(
+                JournalMedia(
+                    file_path="snapshots/parity_tent/run_001/top1.jpg",
+                    captured_at=now,
+                    camera_id="camera.tent_top",
+                    camera_label="Top",
+                ),
+            ),
         ),
-        RunSnapshotRecord(
-            captured_at=now + timedelta(hours=1),
-            file_path="snapshots/parity_tent/run_001/side1.jpg",
+        RunJournalEntry(
+            entry_id="mc-side1",
+            timestamp_utc=now + timedelta(hours=1),
             run_day=1,
             phase="early_flower",
             phase_day=1,
-            camera_id="camera.tent_side",
-            camera_label="Side",
+            tags=("snapshot",),
+            media=(
+                JournalMedia(
+                    file_path="snapshots/parity_tent/run_001/side1.jpg",
+                    captured_at=now + timedelta(hours=1),
+                    camera_id="camera.tent_side",
+                    camera_label="Side",
+                ),
+            ),
         ),
-        RunSnapshotRecord(
-            captured_at=now + timedelta(hours=2),
-            file_path="snapshots/parity_tent/run_001/side2.jpg",
+        RunJournalEntry(
+            entry_id="mc-side2",
+            timestamp_utc=now + timedelta(hours=2),
             run_day=2,
             phase="early_flower",
             phase_day=2,
-            camera_id="camera.tent_side",
-            camera_label="Side",
+            tags=("snapshot",),
+            media=(
+                JournalMedia(
+                    file_path="snapshots/parity_tent/run_001/side2.jpg",
+                    captured_at=now + timedelta(hours=2),
+                    camera_id="camera.tent_side",
+                    camera_label="Side",
+                ),
+            ),
         ),
     ]
     resp_mc = build_journal_response(hass, language="en", growbox="Parity Tent")

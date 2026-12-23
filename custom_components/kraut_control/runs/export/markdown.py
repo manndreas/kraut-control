@@ -292,10 +292,16 @@ def _append_journal_entry_markdown(
     meta_parts = [
         f"Day {j_item.get('run_day', 1)}",
         f"`{j_item.get('phase', '')}` (day {j_item.get('phase_day', 1)})",
-        f"`{j_item.get('category', 'note')}`",
     ]
+    raw_tags = j_item.get("tags")
+    if isinstance(raw_tags, list) and raw_tags:
+        meta_parts.append(", ".join(f"`{_md_inline(tag)}`" for tag in raw_tags if tag))
+    elif j_item.get("category"):
+        meta_parts.append(f"`{j_item['category']}`")
+    if j_item.get("starred"):
+        meta_parts.append("★")
     ai_meta = j_item.get("ai_metadata")
-    if j_item.get("category") == "ai_check" or isinstance(ai_meta, Mapping):
+    if isinstance(ai_meta, Mapping):
         meta_parts.append("[AI-generated]")
     trich = j_item.get("trichome_reading")
     if isinstance(trich, Mapping):
@@ -310,7 +316,10 @@ def _append_journal_entry_markdown(
     prefix = f"`{ts_short}` · " if ts_short else ""
     text_line = " ".join(str(j_item.get("text") or "").splitlines()).strip()
     photo_suffix = _format_journal_photo_suffix(j_item, map_media)
-    lines.append(f"- {prefix}**{' · '.join(meta_parts)}:** {text_line}{photo_suffix}")
+    if text_line:
+        lines.append(f"- {prefix}**{' · '.join(meta_parts)}:** {text_line}{photo_suffix}")
+    else:
+        lines.append(f"- {prefix}**{' · '.join(meta_parts)}**{photo_suffix}")
     if isinstance(ai_meta, Mapping):
         prov = _format_ai_provenance_parts(ai_meta)
         if prov:

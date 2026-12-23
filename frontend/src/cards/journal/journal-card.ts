@@ -1,17 +1,10 @@
 /**
- * Grow Journal & Interactive Timeline Card (`custom:kraut-control-journal-card`).
+ * Unified Grow Journal & Interactive Timeline Card (`custom:kraut-control-journal-card`).
  *
- * Capabilities:
- * - Clean HA-native top bar with readable Run switcher, primary "+ New entry" CTA,
- *   1-click "Snapshot now" (honoring Invariant #4 flowering dark guard + tooltip),
- *   inline "Edit run" metadata drawer, and dedicated contextual Export drawer (MD/JSON/ZIP)
- * - Calm two-line flat run metadata & key metrics strip (zero pill soup)
- * - Sleek proportional Macro Phase progress bar, flat clickable phase legend, and
- *   collapsible Monthly Calendar (anchored to the latest active month) with legend
- * - Unified Segmented View Tabs (`Timeline | Notes | Photos | Phases`), responsive
- *   Photo Grid Gallery with full readable climate context & Timelapse Lightbox,
- *   and collapsible Search + Category filter bar
- * - Resilient HA-native skeleton loader, error box with Retry, and empty-state CTA
+ * Every entry (manual note, camera snapshot, trichome check, AI Grow Check, or
+ * phase change) uses one uniform card row, inline editor, star toggle, and delete
+ * flow. View tabs switch cleanly between the chronological Timeline and the
+ * visual Photo Gallery + Timelapse player.
  */
 
 import { html, LitElement, nothing, type TemplateResult } from "lit";
@@ -45,6 +38,7 @@ import type {
   JournalPayload,
   JournalRunSummary,
   JournalSnapshotItem,
+  JournalTagMeta,
   JournalTimelineItem,
 } from "../../types.ts";
 import { cardConfigForm, cardMeta } from "../meta.ts";
@@ -120,9 +114,10 @@ export class KrautControlJournalCard extends LitElement {
     _newestFirst: { state: true },
     _selectedDateKey: { state: true },
     _selectedPhaseFilter: { state: true },
-    _selectedCategoryFilter: { state: true },
+    _selectedTagFilter: { state: true },
     _selectedCameraId: { state: true },
     _starredOnly: { state: true },
+    _photosOnly: { state: true },
     _searchOpen: { state: true },
     _searchQuery: { state: true },
     _calendarOpen: { state: true },
@@ -133,7 +128,7 @@ export class KrautControlJournalCard extends LitElement {
     _feedbackText: { state: true },
     _feedbackKind: { state: true },
     _mediaUrls: { state: true },
-    _expandedAiBodyIds: { state: true },
+    _expandedBodyIds: { state: true },
   };
 
   static getStubConfig(): JournalCardConfig {
@@ -156,7 +151,6 @@ export class KrautControlJournalCard extends LitElement {
     getHass: () => this._widget.hass,
     isConnected: () => this.isConnected,
     getShadowRoot: () => this.shadowRoot,
-    // Pin the currently open Lightbox image against LRU Blob-URL eviction.
     getProtectedPath: () => this._lightboxCtrl.media?.path ?? null,
     getMediaUrls: () => this._mediaUrls,
     setMediaUrls: (urls) => {
@@ -173,9 +167,10 @@ export class KrautControlJournalCard extends LitElement {
   declare private _newestFirst: boolean;
   declare private _selectedDateKey: string | null;
   declare private _selectedPhaseFilter: string | null;
-  declare private _selectedCategoryFilter: string | null;
+  declare private _selectedTagFilter: string | null;
   declare private _selectedCameraId: string | null;
   declare private _starredOnly: boolean;
+  declare private _photosOnly: boolean;
   declare private _searchOpen: boolean;
   declare private _searchQuery: string;
   declare private _calendarOpen: boolean;
@@ -186,7 +181,7 @@ export class KrautControlJournalCard extends LitElement {
   declare private _feedbackText: string;
   declare private _feedbackKind: "" | "is-ok" | "is-warn" | "is-error";
   declare private _mediaUrls: Record<string, string>;
-  declare private _expandedAiBodyIds: ReadonlySet<string>;
+  declare private _expandedBodyIds: ReadonlySet<string>;
 
   constructor() {
     super();
@@ -197,9 +192,10 @@ export class KrautControlJournalCard extends LitElement {
     this._newestFirst = true;
     this._selectedDateKey = null;
     this._selectedPhaseFilter = null;
-    this._selectedCategoryFilter = null;
+    this._selectedTagFilter = null;
     this._selectedCameraId = null;
     this._starredOnly = false;
+    this._photosOnly = false;
     this._searchOpen = false;
     this._searchQuery = "";
     this._calendarOpen = false;
@@ -210,7 +206,7 @@ export class KrautControlJournalCard extends LitElement {
     this._feedbackText = "";
     this._feedbackKind = "";
     this._mediaUrls = {};
-    this._expandedAiBodyIds = new Set();
+    this._expandedBodyIds = new Set();
     this._widget = new WidgetDataController<JournalPayload>(this, {
       subscribeType: "kraut_control/subscribe_journal",
       fallbackType: "kraut_control/journal",
@@ -259,7 +255,7 @@ export class KrautControlJournalCard extends LitElement {
         this._lightboxCtrl.setActionError(message);
       },
       onPanelOpen: () => this._exportCtrl.close(),
-      onSnapshotDeleted: (filePath) => {
+      onMediaRemoved: (filePath) => {
         this._lightboxCtrl.cancelConfirmDelete(false);
         if (this._lightboxCtrl.media?.filePath === filePath) {
           this._lightboxCtrl.close();
@@ -270,7 +266,6 @@ export class KrautControlJournalCard extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    // HA view switches detach/re-attach existing card instances; re-attach media observers.
     if (this._widget.data?.found) {
       void this.updateComplete.then(() => {
         if (this.isConnected) {
@@ -353,8 +348,6 @@ export class KrautControlJournalCard extends LitElement {
     const activeRunId =
       payload?.runs?.find((item) => item.status === "active")?.selector ||
       (payload?.selected_run?.status === "active" ? payload.selected_run.selector : null);
-    // Omit run_id when push-subscribed to the active run so the stream follows future run rollovers
-    // without churning the subscription key on post-mutation reloads.
     const targetRunId =
       rawRunId && activeRunId && rawRunId === activeRunId && this._widget.isSubscribed
         ? null
@@ -366,7 +359,6 @@ export class KrautControlJournalCard extends LitElement {
     return params;
   }
 
-  // Gate reloads on growbox-relevant fields; HA replaces the hass object on every entity update.
   private _computeWatchKey(): string {
     const hass = this._widget.hass;
     const payload = this._widget.data;
@@ -381,8 +373,6 @@ export class KrautControlJournalCard extends LitElement {
     return `${lang}|${this._selectedRunId || ""}|${st}|${String(lightsOn ?? "")}|${String(opMode ?? "")}|${ph}`;
   }
 
-  // Anchor the monthly calendar to the most recent relevant month (finished date for archived
-  // runs, latest active day or today for active runs) instead of the historical start month.
   private _syncCalendarAnchor(run: JournalRunSummary, macro: MacroTimelineModel): void {
     if (run.finished_at) {
       const finMs = Date.parse(run.finished_at);
@@ -429,17 +419,17 @@ export class KrautControlJournalCard extends LitElement {
     this._lightboxCtrl.reset();
     this._selectedDateKey = null;
     this._selectedPhaseFilter = null;
-    this._selectedCategoryFilter = null;
+    this._selectedTagFilter = null;
     this._selectedCameraId = null;
     this._starredOnly = false;
+    this._photosOnly = false;
     this._searchOpen = false;
     this._searchQuery = "";
     this._visibleTimelineCount = TIMELINE_PAGE_SIZE;
     this._visiblePhotosCount = PHOTOS_PAGE_SIZE;
-    this._expandedAiBodyIds = new Set();
+    this._expandedBodyIds = new Set();
   }
 
-  // Reconcile local UI state against fresh push payloads (e.g. deletions from another client).
   private _reconcileUiState(payload: JournalPayload, run: JournalRunSummary): void {
     const macro = this._getMacroTimeline(payload, run);
     const timeline = payload.timeline || [];
@@ -467,7 +457,6 @@ export class KrautControlJournalCard extends LitElement {
   }
 
   private _applyJournalPayload(payload: JournalPayload): void {
-    // Compare selectors, not run_ids: post-harvest the active and archived run share a run_id.
     const prevRunId = this._lastAppliedRunSelector;
     const nextRunId = payload.selected_run?.selector || null;
     if (prevRunId && nextRunId && prevRunId !== nextRunId) {
@@ -482,13 +471,11 @@ export class KrautControlJournalCard extends LitElement {
         this._selectedRunId = payload.selected_run.selector;
       }
       const macro = this._getMacroTimeline(payload, payload.selected_run);
-      // Only re-anchor the calendar on initial load or run switch so user browsing persists.
       if (!prevRunId || prevRunId !== nextRunId) {
         this._syncCalendarAnchor(payload.selected_run, macro);
       }
       this._composerCtrl.reconcilePhotoMode(payload);
       this._reconcileUiState(payload, payload.selected_run);
-      // Eager fallback without IntersectionObserver; otherwise updated() hooks lazy loading.
       if (typeof IntersectionObserver !== "function") {
         this._hydrateMediaUrls(payload);
       }
@@ -528,7 +515,6 @@ export class KrautControlJournalCard extends LitElement {
     this._mediaLoader.onImageError(path);
   }
 
-  // Guard post-await UI updates so responses for a switched-away growbox/run do not clobber active state.
   private _isActiveMutationTarget(runId: string, actionGen?: number): boolean {
     if (!this.isConnected) return false;
     if (actionGen !== undefined && actionGen !== this._actionGen) return false;
@@ -556,7 +542,7 @@ export class KrautControlJournalCard extends LitElement {
 
   private _onTabKeyDown(ev: KeyboardEvent, currentKey: TimelineFilter): void {
     if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
-    const order: readonly TimelineFilter[] = ["all", "journal", "snapshot", "phase"];
+    const order: readonly TimelineFilter[] = ["all", "photos"];
     const idx = order.indexOf(currentKey);
     if (idx < 0) return;
     let nextIdx = -1;
@@ -582,7 +568,6 @@ export class KrautControlJournalCard extends LitElement {
   }
 
   private _shiftCalendarMonth(delta: number): void {
-    // Anchor to day 1 so shifting from month-end (e.g. Jan 31) avoids JS Date month rollover.
     const d = new Date(this._calendarYear, this._calendarMonth0 + delta, 1);
     this._calendarYear = d.getFullYear();
     this._calendarMonth0 = d.getMonth();
@@ -606,11 +591,31 @@ export class KrautControlJournalCard extends LitElement {
   private _clearAllFilters(): void {
     this._selectedPhaseFilter = null;
     this._selectedDateKey = null;
-    this._selectedCategoryFilter = null;
+    this._selectedTagFilter = null;
     this._selectedCameraId = null;
     this._starredOnly = false;
+    this._photosOnly = false;
     this._searchQuery = "";
     this._resetPagination();
+  }
+
+  private _buildFilterTags(
+    payload: JournalPayload,
+    allItems: readonly JournalTimelineItem[],
+  ): JournalTagMeta[] {
+    const presets = payload.preset_tags || [];
+    const seen = new Set(presets.map((t) => t.id.toLowerCase()));
+    const merged: JournalTagMeta[] = [...presets];
+    for (const item of allItems) {
+      for (const tag of item.tags || []) {
+        const key = tag.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          merged.push({ id: tag, label: tag, icon: "mdi:tag-outline" });
+        }
+      }
+    }
+    return merged;
   }
 
   private _renderSkeleton(L: Readonly<Record<JournalCardI18nKey, string>>): TemplateResult {
@@ -687,12 +692,16 @@ export class KrautControlJournalCard extends LitElement {
       payload,
       run,
       entityId: payload.status_entity_id || this._config.entity,
-      category: c.category,
+      tags: c.tags,
+      customTagInput: c.customTagInput,
       noteText: c.noteText,
+      bodyText: c.bodyText,
+      showBody: c.showBody,
       noteTimestamp: c.noteTimestamp,
       trichomeClear: c.trichomeClear,
       trichomeCloudy: c.trichomeCloudy,
       trichomeAmber: c.trichomeAmber,
+      showTrichomes: c.showTrichomes,
       backdateOpen: c.backdateOpen,
       photoMode: c.photoMode,
       selectedSnapshotPaths: c.selectedSnapshotPaths,
@@ -705,18 +714,15 @@ export class KrautControlJournalCard extends LitElement {
       onClose: () => {
         c.closePanels('[data-toggle-composer="true"]');
       },
-      onCategoryChange: (catId) => {
-        c.setCategory(catId);
-      },
-      onNoteTextChange: (text) => {
-        c.setNoteText(text);
-      },
-      onTrichomeChange: (field, val) => {
-        c.setTrichomeField(field, val);
-      },
-      onToggleBackdate: () => {
-        c.toggleBackdate(false);
-      },
+      onToggleTag: (tagId) => c.toggleComposerTag(tagId),
+      onCustomTagInputChange: (val) => c.setComposerCustomTagInput(val),
+      onCommitCustomTag: () => c.commitComposerCustomTag(),
+      onNoteTextChange: (text) => c.setNoteText(text),
+      onToggleBody: () => c.toggleComposerBody(),
+      onBodyTextChange: (body) => c.setBodyText(body),
+      onToggleTrichomes: () => c.toggleComposerTrichomes(),
+      onTrichomeChange: (field, val) => c.setTrichomeField(field, val),
+      onToggleBackdate: () => c.toggleBackdate(false),
       onNoteTimestampChange: (ts) => {
         c.setNoteTimestamp(ts);
         if (ts.trim()) {
@@ -726,18 +732,10 @@ export class KrautControlJournalCard extends LitElement {
       onPhotoModeToggle: (mode) => {
         c.setPhotoMode(c.photoMode === mode ? "none" : mode);
       },
-      onTogglePhotoPicker: () => {
-        c.togglePhotoPicker();
-      },
-      onLoadMorePickerPhotos: () => {
-        c.loadMorePickerPhotos();
-      },
-      onToggleSnapshotPath: (fp) => {
-        c.toggleSnapshotSelection(fp);
-      },
-      onRemoveSnapshotPath: (fp) => {
-        c.removeSelectedSnapshot(fp);
-      },
+      onTogglePhotoPicker: () => c.togglePhotoPicker(),
+      onLoadMorePickerPhotos: () => c.loadMorePickerPhotos(),
+      onToggleSnapshotPath: (fp) => c.toggleSnapshotSelection(fp),
+      onRemoveSnapshotPath: (fp) => c.removeSelectedSnapshot(fp),
       onSubmit: (ev) => {
         void c.submitEntry(ev);
       },
@@ -790,7 +788,6 @@ export class KrautControlJournalCard extends LitElement {
   private _renderTimelineItem(
     item: JournalTimelineItem,
     payload: JournalPayload,
-    run: JournalRunSummary,
     showCameraLabel: boolean,
     L: Readonly<Record<JournalCardI18nKey, string>>,
   ): TemplateResult {
@@ -805,32 +802,24 @@ export class KrautControlJournalCard extends LitElement {
       showCameraLabel,
       editingEntry: c.editingEntry,
       confirmDeleteEntryId: c.confirmDeleteEntryId,
-      confirmDeleteSnapshotPath: c.confirmDeleteSnapshotPath,
-      expandedAiBodyIds: this._expandedAiBodyIds,
+      expandedBodyIds: this._expandedBodyIds,
       submitting: c.submitting,
-      onToggleAiBody: (entryId) => {
-        const next = new Set(this._expandedAiBodyIds);
+      updatingEntry: c.updatingEntry,
+      onToggleBody: (entryId) => {
+        const next = new Set(this._expandedBodyIds);
         if (next.has(entryId)) {
           next.delete(entryId);
         } else {
           next.add(entryId);
         }
-        this._expandedAiBodyIds = next;
+        this._expandedBodyIds = next;
       },
-      onToggleConfirmDeleteSnapshot: (fp) => c.toggleConfirmDeleteSnapshot(fp),
-      onCancelDeleteSnapshot: () => c.cancelConfirmDeleteSnapshot(),
-      onConfirmDeleteSnapshot: (fp) => {
-        void c.deleteSnapshot(fp);
-      },
-      onAddNoteForSnapshot: (targetItem) => {
-        const fp = targetItem.file_path;
-        if (fp) {
-          c.openComposerForSnapshot(run, fp, targetItem.timestamp_utc);
-        }
+      onToggleStarEntry: (targetItem) => {
+        void c.patchEntry(targetItem.entry_id, { starred: !targetItem.starred });
       },
       onToggleEditEntry: (targetItem) => {
-        const entryId = targetItem.entry_id || "";
-        if (entryId && c.editingEntry?.entryId === entryId) {
+        const entryId = targetItem.entry_id;
+        if (c.editingEntry?.entryId === entryId) {
           c.cancelEditEntry(true);
         } else {
           c.startEditEntry(targetItem);
@@ -838,6 +827,10 @@ export class KrautControlJournalCard extends LitElement {
       },
       onCancelEditEntry: () => c.cancelEditEntry(true),
       onUpdateEditField: (key, value) => c.updateEditingEntry({ [key]: value }),
+      onToggleEditTag: (tagId) => c.toggleEditTag(tagId),
+      onCommitEditCustomTag: () => c.commitEditCustomTag(),
+      onToggleEditPhoto: (fp) => c.toggleEditPhoto(fp),
+      onToggleEditMediaTimelapse: (fp) => c.toggleEditMediaTimelapse(fp),
       onSubmitEditEntry: (ev) => {
         void c.saveEntryEdit(ev);
       },
@@ -853,47 +846,53 @@ export class KrautControlJournalCard extends LitElement {
   }
 
   private _renderLightbox(
-    run: JournalRunSummary | undefined,
+    payload: JournalPayload,
     L: Readonly<Record<JournalCardI18nKey, string>>,
   ): TemplateResult | typeof nothing {
     const lb = this._lightboxCtrl.media;
     return renderLightbox({
       lightbox: lb,
       snapshots: this._lightboxCtrl.activeSnapshots,
+      timeline: payload.timeline || [],
       mediaUrls: this._mediaUrls,
       mediaFailed: this._mediaLoader.hasFailed(lb?.path),
       actionError: this._lightboxCtrl.actionError,
       confirmDelete: this._lightboxCtrl.confirmDelete,
-      captionDraft: this._lightboxCtrl.captionDraft,
-      updatingSnapshot: this._composerCtrl.updatingSnapshot,
+      noteDraft: this._lightboxCtrl.noteDraft,
+      updatingEntry: this._composerCtrl.updatingEntry,
       submitting: this._composerCtrl.submitting,
       labels: L,
       onClose: () => this._lightboxCtrl.close(),
       onDismissActionError: () => this._lightboxCtrl.dismissActionError(),
-      onToggleStar: (filePath, nextStarred) => {
-        void this._composerCtrl.updateSnapshot(filePath, { starred: nextStarred });
+      onToggleStar: (entryId, nextStarred) => {
+        void this._composerCtrl.patchEntry(entryId, { starred: nextStarred });
       },
-      onToggleExcludeTimelapse: (filePath, nextExcluded) => {
-        void this._composerCtrl.updateSnapshot(filePath, {
-          excludeFromTimelapse: nextExcluded,
+      onToggleExcludeTimelapse: (entryId, filePath, nextExcluded) => {
+        void this._composerCtrl.patchEntry(entryId, {
+          mediaExcludeFromTimelapse: { [filePath]: nextExcluded },
         });
       },
-      onCaptionInput: (value) => this._lightboxCtrl.setCaptionDraft(value),
-      onSaveCaption: (filePath) => {
-        const nextNote = this._lightboxCtrl.captionDraft.trim();
-        void this._composerCtrl.updateSnapshot(filePath, { note: nextNote }, () => {
-          this._lightboxCtrl.markCaptionSaved(filePath, nextNote);
+      onNoteInput: (value) => this._lightboxCtrl.setNoteDraft(value),
+      onSaveNote: (entryId) => {
+        const nextText = this._lightboxCtrl.noteDraft.trim();
+        void this._composerCtrl.patchEntry(entryId, { text: nextText }, () => {
+          this._lightboxCtrl.markNoteSaved(entryId, nextText);
         });
       },
-      onAddNoteForPhoto: (filePath, capturedAt) => {
-        if (!run) return;
-        this._lightboxCtrl.close();
-        this._composerCtrl.openComposerForSnapshot(run, filePath, capturedAt);
+      onEditFullEntry: (entryId) => {
+        this._lightboxCtrl.close(false);
+        this._filter = "all";
+        // Ensure the targeted entry is visible in pagination before focusing its inline editor.
+        const idx = (payload.timeline || []).findIndex((item) => item.entry_id === entryId);
+        if (idx >= this._visibleTimelineCount) {
+          this._visibleTimelineCount = idx + TIMELINE_PAGE_SIZE;
+        }
+        this._composerCtrl.startEditEntryById(entryId);
       },
       onToggleConfirmDelete: () => this._lightboxCtrl.toggleConfirmDelete(),
       onCancelDelete: () => this._lightboxCtrl.cancelConfirmDelete(),
-      onConfirmDelete: (filePath) => {
-        void this._composerCtrl.deleteSnapshot(filePath);
+      onConfirmDelete: (entryId, filePath) => {
+        void this._composerCtrl.removeMediaFromEntry(entryId, filePath);
       },
       onStep: (delta) => this._lightboxCtrl.step(delta),
       onImageError: (path) => this._onImageError(path),
@@ -903,16 +902,15 @@ export class KrautControlJournalCard extends LitElement {
 
   private _matchesSearch(item: JournalTimelineItem, queryLower: string): boolean {
     if (!queryLower) return true;
+    const camLabels = (item.media || []).map((m) => m.camera_label).filter(Boolean);
     const hay = [
       item.text,
       item.body,
-      item.note,
-      item.camera_label,
-      item.category_label,
-      item.category,
+      ...(item.tags || []),
+      ...(item.tag_labels || []),
+      ...camLabels,
       item.phase_label,
       item.phase,
-      item.custom_recipe_name,
     ]
       .filter(Boolean)
       .join(" ")
@@ -929,6 +927,7 @@ export class KrautControlJournalCard extends LitElement {
       snap.slot_key,
       snap.note,
       snap.camera_label,
+      ...(snap.tags || []),
     ]
       .filter(Boolean)
       .join(" ")
@@ -989,48 +988,37 @@ export class KrautControlJournalCard extends LitElement {
     const allSnapshots = payload.snapshots || [];
     const cameras = payload.cameras || [];
     const multiCamera = cameras.length >= 2;
-    const starredPaths = new Set(
-      allSnapshots.filter((s) => Boolean(s.starred)).map((s) => s.file_path),
-    );
-    const starredCount = starredPaths.size;
+    const starredEntryCount = allItems.filter((item) => Boolean(item.starred)).length;
+    const starredSnapCount = allSnapshots.filter((s) => Boolean(s.starred)).length;
     const queryLower = this._searchQuery.trim().toLowerCase();
-    const notesCount = allItems.filter((item) => item.kind === "journal").length;
-    const phasesCount = allItems.filter((item) => item.kind === "phase").length;
-    const photosCount = allSnapshots.length;
+    const filterTags = this._buildFilterTags(payload, allItems);
+    const selectedTagLower = this._selectedTagFilter?.toLowerCase() ?? null;
 
     const filteredItems = allItems.filter((item) => {
-      if (this._filter !== "all" && item.kind !== this._filter) return false;
       if (this._selectedPhaseFilter && item.phase !== this._selectedPhaseFilter) return false;
       if (this._selectedDateKey && toLocalDateKey(item.timestamp_utc) !== this._selectedDateKey) {
         return false;
       }
       if (
-        this._selectedCategoryFilter &&
-        (item.kind !== "journal" || item.category !== this._selectedCategoryFilter)
+        selectedTagLower &&
+        !(item.tags || []).some((t) => t.toLowerCase() === selectedTagLower)
       ) {
         return false;
       }
-      if (this._selectedCameraId && item.kind === "snapshot") {
-        if (item.camera_id !== this._selectedCameraId) return false;
+      if (this._photosOnly && !(item.media && item.media.length > 0)) return false;
+      if (
+        this._selectedCameraId &&
+        !(item.media || []).some((m) => m.camera_id === this._selectedCameraId)
+      ) {
+        return false;
       }
-      if (this._starredOnly) {
-        if (item.kind === "snapshot") {
-          if (!item.starred) return false;
-        } else if (item.kind === "journal") {
-          const linked = item.snapshot_paths || [];
-          if (!item.starred && !linked.some((fp) => starredPaths.has(fp))) return false;
-        } else {
-          return false;
-        }
-      }
+      if (this._starredOnly && !item.starred) return false;
       if (queryLower && !this._matchesSearch(item, queryLower)) return false;
       return true;
     });
-    // Backend delivers timeline items newest-first.
     const orderedItems = this._newestFirst ? filteredItems : [...filteredItems].reverse();
     const visibleItems = orderedItems.slice(0, this._visibleTimelineCount);
 
-    // Filter snapshots for the dedicated Photos tab while preserving global Lightbox indices.
     const indexedSnapshots = allSnapshots
       .map((snap, globalIndex) => ({ snap, globalIndex }))
       .filter(({ snap }) => {
@@ -1038,12 +1026,17 @@ export class KrautControlJournalCard extends LitElement {
         if (this._selectedDateKey && toLocalDateKey(snap.captured_at) !== this._selectedDateKey) {
           return false;
         }
+        if (
+          selectedTagLower &&
+          !(snap.tags || []).some((t) => t.toLowerCase() === selectedTagLower)
+        ) {
+          return false;
+        }
         if (this._selectedCameraId && snap.camera_id !== this._selectedCameraId) return false;
         if (this._starredOnly && !snap.starred) return false;
         if (queryLower && !this._matchesSnapshotSearch(snap, queryLower)) return false;
         return true;
       });
-    // Backend stores snapshots oldest-first; honor newest/oldest sort toggle in Photos gallery.
     const orderedSnapshots = this._newestFirst ? [...indexedSnapshots].reverse() : indexedSnapshots;
     const visibleSnapshots = orderedSnapshots.slice(0, this._visiblePhotosCount);
 
@@ -1078,21 +1071,25 @@ export class KrautControlJournalCard extends LitElement {
       ? macro.segments.find((s) => s.phase === this._selectedPhaseFilter)?.phaseLabel ||
         this._selectedPhaseFilter
       : null;
-    const selectedCategoryObj = this._selectedCategoryFilter
-      ? (payload.categories || []).find((c) => c.id === this._selectedCategoryFilter) || null
+    const selectedTagObj = selectedTagLower
+      ? filterTags.find((t) => t.id.toLowerCase() === selectedTagLower) || {
+          id: this._selectedTagFilter!,
+          label: this._selectedTagFilter!,
+          icon: "mdi:tag-outline",
+        }
       : null;
     const selectedCameraLabel = this._selectedCameraId
       ? cameras.find((c) => c.entity_id === this._selectedCameraId)?.label || this._selectedCameraId
       : null;
-    const hasSearchOrCatFilter = Boolean(queryLower || this._selectedCategoryFilter);
+    const hasSearchOrTagFilter = Boolean(queryLower || this._selectedTagFilter);
     const activeFilterCount =
       (selectedPhaseLabel ? 1 : 0) +
       (this._selectedDateKey ? 1 : 0) +
-      (this._selectedCategoryFilter ? 1 : 0) +
+      (this._selectedTagFilter ? 1 : 0) +
       (selectedCameraLabel ? 1 : 0) +
       (this._starredOnly ? 1 : 0) +
+      (this._photosOnly ? 1 : 0) +
       (queryLower ? 1 : 0);
-    const showCategoryFilters = this._filter === "all" || this._filter === "journal";
 
     return html`
       <ha-card @keydown=${this._composerCtrl.handleConfirmKeydown}>
@@ -1307,9 +1304,7 @@ export class KrautControlJournalCard extends LitElement {
             ${(
               [
                 ["all", L.tab_timeline, allItems.length],
-                ["journal", L.filter_notes, notesCount],
-                ["snapshot", L.filter_photos, photosCount],
-                ["phase", L.filter_phases, phasesCount],
+                ["photos", L.filter_photos, allSnapshots.length],
               ] as const
             ).map(([key, label, count]) => {
               const selected = this._filter === key;
@@ -1338,9 +1333,7 @@ export class KrautControlJournalCard extends LitElement {
 
           <div class="jr-view-controls">
             ${
-              this._filter !== "snapshot" &&
-              (this._filter !== "phase" || this._starredOnly) &&
-              (starredCount > 0 || this._starredOnly)
+              this._filter === "all" && (starredEntryCount > 0 || this._starredOnly)
                 ? html`
                   <button
                     type="button"
@@ -1358,6 +1351,26 @@ export class KrautControlJournalCard extends LitElement {
                       icon=${this._starredOnly ? "mdi:star" : "mdi:star-outline"}
                       aria-hidden="true"
                     ></ha-icon>
+                  </button>
+                `
+                : nothing
+            }
+            ${
+              this._filter === "all" && (allSnapshots.length > 0 || this._photosOnly)
+                ? html`
+                  <button
+                    type="button"
+                    class="kc-icon-btn jr-toggle-icon ${this._photosOnly ? "is-active" : ""}"
+                    data-toggle-photos-only="true"
+                    aria-label=${L.filter_has_photos}
+                    title=${L.filter_has_photos}
+                    aria-pressed=${this._photosOnly ? "true" : "false"}
+                    @click=${() => {
+                      this._photosOnly = !this._photosOnly;
+                      this._resetPagination();
+                    }}
+                  >
+                    <ha-icon icon="mdi:image-outline" aria-hidden="true"></ha-icon>
                   </button>
                 `
                 : nothing
@@ -1390,7 +1403,7 @@ export class KrautControlJournalCard extends LitElement {
 
             <button
               type="button"
-              class="kc-icon-btn jr-toggle-icon jr-search-toggle ${this._searchOpen || hasSearchOrCatFilter ? "is-active" : ""}"
+              class="kc-icon-btn jr-toggle-icon jr-search-toggle ${this._searchOpen || hasSearchOrTagFilter ? "is-active" : ""}"
               data-toggle-search="true"
               aria-label=${L.search_toggle}
               title=${L.search_toggle}
@@ -1405,7 +1418,7 @@ export class KrautControlJournalCard extends LitElement {
             >
               <ha-icon icon="mdi:magnify" aria-hidden="true"></ha-icon>
               ${
-                !this._searchOpen && hasSearchOrCatFilter
+                !this._searchOpen && hasSearchOrTagFilter
                   ? html`<span class="jr-active-dot" aria-hidden="true"></span>`
                   : nothing
               }
@@ -1435,9 +1448,9 @@ export class KrautControlJournalCard extends LitElement {
         ${renderSearchBar({
           open: this._searchOpen,
           searchQuery: this._searchQuery,
-          showCategoryFilters,
-          categories: payload.categories || [],
-          selectedCategoryFilter: this._selectedCategoryFilter,
+          showTagFilters: true,
+          filterTags,
+          selectedTagFilter: this._selectedTagFilter,
           labels: L,
           onQueryChange: (val) => {
             this._searchQuery = val;
@@ -1448,8 +1461,9 @@ export class KrautControlJournalCard extends LitElement {
             this._resetPagination();
             this._focusSelectorAfterUpdate('[data-journal-search="true"]');
           },
-          onToggleCategory: (catId) => {
-            this._selectedCategoryFilter = this._selectedCategoryFilter === catId ? null : catId;
+          onToggleTag: (tagId) => {
+            this._selectedTagFilter =
+              this._selectedTagFilter?.toLowerCase() === tagId.toLowerCase() ? null : tagId;
             this._resetPagination();
           },
         })}
@@ -1459,9 +1473,10 @@ export class KrautControlJournalCard extends LitElement {
         ${renderActiveFilters({
           lang: this._resolvedLang(),
           selectedPhaseLabel,
-          selectedCategory: selectedCategoryObj,
+          selectedTag: selectedTagObj,
           selectedCameraLabel,
           starredOnly: this._starredOnly,
+          photosOnly: this._photosOnly,
           queryLower,
           searchQueryTrimmed: this._searchQuery.trim(),
           activeFilterCount,
@@ -1470,8 +1485,8 @@ export class KrautControlJournalCard extends LitElement {
             this._selectedPhaseFilter = null;
             this._resetPagination();
           },
-          onClearCategory: () => {
-            this._selectedCategoryFilter = null;
+          onClearTag: () => {
+            this._selectedTagFilter = null;
             this._resetPagination();
           },
           onClearCamera: () => {
@@ -1480,6 +1495,10 @@ export class KrautControlJournalCard extends LitElement {
           },
           onClearStarred: () => {
             this._starredOnly = false;
+            this._resetPagination();
+          },
+          onClearPhotosOnly: () => {
+            this._photosOnly = false;
             this._resetPagination();
           },
           onClearQuery: () => {
@@ -1491,14 +1510,14 @@ export class KrautControlJournalCard extends LitElement {
 
         <div id="jr-tabpanel" role="tabpanel" aria-labelledby=${`jr-tab-${this._filter}`}>
         ${
-          this._filter === "snapshot"
+          this._filter === "photos"
             ? renderPhotoGallery({
                 run,
                 lang: this._resolvedLang(),
                 cameras,
                 selectedCameraId: this._selectedCameraId,
                 starredOnly: this._starredOnly,
-                starredCount,
+                starredCount: starredSnapCount,
                 timelapseEnabled,
                 snapshots: visibleSnapshots,
                 totalMatchingCount: orderedSnapshots.length,
@@ -1541,7 +1560,7 @@ export class KrautControlJournalCard extends LitElement {
               ? html`
                 <div class="kc-divider-list jr-timeline">
                   ${visibleItems.map((item) =>
-                    this._renderTimelineItem(item, payload, run, multiCamera, L),
+                    this._renderTimelineItem(item, payload, multiCamera, L),
                   )}
                 </div>
                 ${renderPaginationFooter({
@@ -1588,11 +1607,10 @@ export class KrautControlJournalCard extends LitElement {
         }
         </div>
       </ha-card>
-      ${this._renderLightbox(run, L)}
+      ${this._renderLightbox(payload, L)}
     `;
   }
 }
 
 defineElementOnce("kraut-control-journal-card", KrautControlJournalCard);
-
 registerCustomCard(cardMeta("kraut-control-journal-card").card);

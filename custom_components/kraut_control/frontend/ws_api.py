@@ -19,10 +19,11 @@ from ..coercion import opt_str
 from ..const import (
     DEFAULT_ACTION_HINT_SNOOZE_MINUTES,
     EXPORT_DIR_NAME,
-    JOURNAL_CATEGORY_AI_CHECK,
+    JOURNAL_TAG_AI_CHECK,
 )
 from ..engine import ACTION_HINT_CODE_SET
 from ..media_source import store_ephemeral_ai_photo, validate_image_magic_bytes
+from ..runs.snapshots import unique_run_media
 from ..settings_catalog import SettingValidationError
 from .const import (
     WS_TYPE_ACTUATOR_OVERVIEW,
@@ -149,7 +150,7 @@ def _active_timelapse_cache_key(
         return None
     entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
     count = (
-        len(entry.runtime_data.coordinator.stored_state.current_run_snapshots)
+        len(unique_run_media(entry.runtime_data.coordinator.stored_state.current_run_journal))
         if entry is not None
         else 0
     )
@@ -631,8 +632,8 @@ async def _ws_handle_save_ai_check_to_journal(
         j_entry, snap_status, resolved_run_id = await coord.async_add_journal_entry(
             text=text,
             body=body,
-            category=JOURNAL_CATEGORY_AI_CHECK,
-            ai_metadata=ai_metadata,
+            tags=(JOURNAL_TAG_AI_CHECK,),
+            ai_metadata=ai_metadata if ai_metadata is not None else {"source": "ai"},
             attach_snapshot=attach_camera,
             uploaded_photos=decoded_uploads or None,
         )

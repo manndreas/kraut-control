@@ -438,7 +438,7 @@ def test_phase_plan_defaults_custom_overrides_due_logic_and_forecast() -> None:
 
 def test_store_lights_on_shift_and_phase_plan_roundtrip() -> None:
     """Shift & phase-plan fields roundtrip cleanly and handle missing/corrupt payloads."""
-    assert STORAGE_MINOR_VERSION == 1
+    assert STORAGE_MINOR_VERSION == 2
     now = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
     shift = LightsOnShiftState(
         start_time=time(6, 0),

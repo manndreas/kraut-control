@@ -105,7 +105,16 @@
         "ipm",
         "milestone",
         "trichome_check",
-        "ai_check"
+        "ai_check",
+        "snapshot",
+        "phase_change"
+      ]
+    },
+    "ExportMediaSource": {
+      "type": "string",
+      "enum": [
+        "camera",
+        "upload"
       ]
     },
     "ExportSetupTier": {
@@ -421,8 +430,50 @@
         "amber_pct"
       ]
     },
+    "ExportJournalMedia": {
+      "description": "Single photo/media attachment owned or referenced by a journal entry.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "file_path": {
+          "type": "string"
+        },
+        "captured_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "source": {
+          "$ref": "#/$defs/ExportMediaSource"
+        },
+        "camera_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "camera_label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "slot_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "exclude_from_timelapse": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "file_path",
+        "captured_at"
+      ]
+    },
     "ExportJournalEntry": {
-      "description": "Single timestamped grower journal note inside a grow run.",
+      "description": "Single unified timestamped grow-journal entry inside a grow run.",
       "type": "object",
       "additionalProperties": true,
       "properties": {
@@ -447,6 +498,12 @@
         "category": {
           "$ref": "#/$defs/ExportJournalCategory"
         },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "text": {
           "type": "string"
         },
@@ -455,6 +512,15 @@
             "string",
             "null"
           ]
+        },
+        "starred": {
+          "type": "boolean"
+        },
+        "media": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExportJournalMedia"
+          }
         },
         "ai_metadata": {
           "anyOf": [

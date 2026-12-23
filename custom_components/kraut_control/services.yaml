@@ -274,47 +274,16 @@ capture_snapshot:
           filter:
             - domain: camera
             - domain: image
-
-update_snapshot:
-  target:
-    entity:
-      - integration: kraut_control
-  fields:
-    file_path:
-      required: true
-      selector:
-        text:
-    run_id:
-      required: false
-      selector:
-        text:
-    note:
+    text:
       required: false
       selector:
         text:
           multiline: true
-    starred:
-      required: false
-      selector:
-        boolean:
-    exclude_from_timelapse:
-      required: false
-      selector:
-        boolean:
-
-delete_snapshot:
-  target:
-    entity:
-      - integration: kraut_control
-  fields:
-    file_path:
-      required: true
-      selector:
-        text:
-    run_id:
+    tags:
       required: false
       selector:
         text:
+          multiple: true
 
 analyze_growbox:
   target:
@@ -411,7 +380,7 @@ add_journal_entry:
       - integration: kraut_control
   fields:
     text:
-      required: true
+      required: false
       selector:
         text:
           multiline: true
@@ -420,9 +389,13 @@ add_journal_entry:
       selector:
         text:
           multiline: true
+    tags:
+      required: false
+      selector:
+        text:
+          multiple: true
     category:
       required: false
-      default: note
       selector:
         select:
           options:
@@ -435,7 +408,14 @@ add_journal_entry:
             - milestone
             - trichome_check
             - ai_check
+            - snapshot
+            - phase_change
           translation_key: journal_category
+    starred:
+      required: false
+      default: false
+      selector:
+        boolean:
     trichome_clear_pct:
       required: false
       selector:
@@ -475,6 +455,11 @@ add_journal_entry:
       selector:
         text:
           multiple: true
+    exclude_from_timelapse:
+      required: false
+      default: false
+      selector:
+        boolean:
     camera_entity_id:
       required: false
       selector:
@@ -519,6 +504,11 @@ update_journal_entry:
       selector:
         text:
           multiline: true
+    tags:
+      required: false
+      selector:
+        text:
+          multiple: true
     category:
       required: false
       selector:
@@ -533,7 +523,13 @@ update_journal_entry:
             - milestone
             - trichome_check
             - ai_check
+            - snapshot
+            - phase_change
           translation_key: journal_category
+    starred:
+      required: false
+      selector:
+        boolean:
     trichome_clear_pct:
       required: false
       selector:
@@ -567,6 +563,14 @@ update_journal_entry:
       selector:
         text:
           multiple: true
+    exclude_from_timelapse:
+      required: false
+      selector:
+        boolean:
+    media_exclude_from_timelapse:
+      required: false
+      selector:
+        object:
 
 delete_journal_entry:
   target:

@@ -15,7 +15,13 @@ from ..const import (
     DEFAULT_STORAGE_SAVE_DELAY_SECONDS,
     DOMAIN,
     HARVEST_SLOT_ANY_TIME,
+    JOURNAL_PRESET_TAGS,
+    JOURNAL_TAG_NOTE,
+    JOURNAL_TAG_SNAPSHOT,
     MAX_JOURNAL_ENTRIES_PER_RUN,
+    MAX_JOURNAL_SNAPSHOT_PATHS,
+    MAX_JOURNAL_TAG_LENGTH,
+    MAX_JOURNAL_TAGS_PER_ENTRY,
     MAX_RUN_HISTORY,
     MAX_SNAPSHOTS_PER_RUN,
     STORAGE_MINOR_VERSION,
@@ -28,83 +34,57 @@ from ..engine.models import (
     PersistentCounters,
 )
 
+_PRESET_TAG_MAP: dict[str, str] = {tag.lower(): tag for tag in JOURNAL_PRESET_TAGS}
+_NON_SCHEDULED_SLOT_KEYS: frozenset[str] = frozenset(
+    {"manual", "journal", "journal_upload", "ai_upload"}
+)
+
+
+def normalize_journal_tags(raw: str | Sequence[str] | None) -> tuple[str, ...]:
+    """Normalize, deduplicate (case-insensitively), and bound journal tags."""
+    if raw is None:
+        return ()
+    items: Sequence[Any] = (raw,) if isinstance(raw, str) else raw
+    result: list[str] = []
+    seen_lower: set[str] = set()
+    for item in items:
+        if not isinstance(item, str):
+            continue
+        cleaned = " ".join(item.split())[:MAX_JOURNAL_TAG_LENGTH].strip()
+        if not cleaned:
+            continue
+        lowered = cleaned.lower()
+        canonical = _PRESET_TAG_MAP.get(lowered, cleaned)
+        key = canonical.lower()
+        if key in seen_lower:
+            continue
+        seen_lower.add(key)
+        result.append(canonical)
+        if len(result) >= MAX_JOURNAL_TAGS_PER_ENTRY:
+            break
+    return tuple(result)
+
+
+def primary_journal_tag(tags: Sequence[str]) -> str:
+    """Return the first preset tag in ``tags`` for backward-compatible category fields."""
+    for tag in tags:
+        canonical = _PRESET_TAG_MAP.get(tag.lower())
+        if canonical is not None:
+            return canonical
+    return JOURNAL_TAG_NOTE
+
 
 @dataclass(frozen=True, slots=True)
-class RunSnapshotRecord:
-    """Single camera JPEG snapshot captured during a grow run."""
+class JournalMedia:
+    """Single camera JPEG snapshot or uploaded photo attached to a journal entry."""
 
-    captured_at: datetime
     file_path: str
-    run_day: int
-    phase: str
-    phase_day: int
-    slot_key: str | None = None
-    canopy_temp_c: float | None = None
-    canopy_rh_pct: float | None = None
-    leaf_vpd_kpa: float | None = None
+    captured_at: datetime
+    source: Literal["camera", "upload"] = "camera"
     camera_id: str | None = None
     camera_label: str | None = None
-    note: str | None = None
-    starred: bool = False
+    slot_key: str | None = None
     exclude_from_timelapse: bool = False
-    source: Literal["camera", "upload"] = "camera"
-
-
-_UPLOAD_BUCKET_KEY = "__upload__"
-
-
-def partition_bounded_snapshots(
-    snapshots: Sequence[RunSnapshotRecord],
-    *,
-    max_per_camera: int = MAX_SNAPSHOTS_PER_RUN,
-    primary_camera_id: str | None = None,
-) -> tuple[list[RunSnapshotRecord], list[RunSnapshotRecord]]:
-    """Partition snapshots into ``(kept, evicted)`` bounded per camera and upload bucket."""
-    if max_per_camera <= 0:
-        return [], list(snapshots)
-    # Infer a deterministic primary camera when omitted (e.g. codec/lifecycle) so legacy
-    # camera_id=None camera snapshots bucket identically everywhere.
-    resolved_primary = primary_camera_id
-    if resolved_primary is None:
-        resolved_primary = next(
-            (rec.camera_id for rec in snapshots if rec.source == "camera" and rec.camera_id),
-            None,
-        )
-    # Walk from newest to oldest so each bucket keeps its most recent max_per_camera items
-    # while preserving original chronological order across all buckets.
-    counts: dict[str, int] = {}
-    kept_reversed: list[RunSnapshotRecord] = []
-    evicted_reversed: list[RunSnapshotRecord] = []
-    for rec in reversed(snapshots):
-        bucket = (
-            _UPLOAD_BUCKET_KEY
-            if rec.source == "upload"
-            else (rec.camera_id or resolved_primary or "")
-        )
-        cur = counts.get(bucket, 0)
-        if cur < max_per_camera:
-            counts[bucket] = cur + 1
-            kept_reversed.append(rec)
-        else:
-            evicted_reversed.append(rec)
-    kept_reversed.reverse()
-    evicted_reversed.reverse()
-    return kept_reversed, evicted_reversed
-
-
-def bound_run_snapshots(
-    snapshots: Sequence[RunSnapshotRecord],
-    *,
-    max_per_camera: int = MAX_SNAPSHOTS_PER_RUN,
-    primary_camera_id: str | None = None,
-) -> list[RunSnapshotRecord]:
-    """Bound snapshots chronologically to ``max_per_camera`` per camera (and upload bucket)."""
-    kept, _evicted = partition_bounded_snapshots(
-        snapshots,
-        max_per_camera=max_per_camera,
-        primary_camera_id=primary_camera_id,
-    )
-    return kept
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,36 +112,159 @@ class TrichomeReading:
 
 @dataclass(frozen=True, slots=True)
 class RunJournalEntry:
-    """Single timestamped grower journal note recorded during a grow run."""
+    """Single unified timestamped grow-journal entry (note, snapshot, trichome, AI, phase, ...)."""
 
     entry_id: str
     timestamp_utc: datetime
     run_day: int
     phase: str
     phase_day: int
-    category: str
-    text: str
+    tags: tuple[str, ...] = ()
+    text: str = ""
     body: str | None = None
+    starred: bool = False
+    media: tuple[JournalMedia, ...] = ()
     ai_metadata: AiJournalMetadata | None = None
     trichome_reading: TrichomeReading | None = None
     canopy_temp_c: float | None = None
     canopy_rh_pct: float | None = None
     leaf_vpd_kpa: float | None = None
-    snapshot_paths: tuple[str, ...] = ()
     burped_container_ids: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        cleaned_paths = tuple(
-            dict.fromkeys(
-                p.strip() for p in self.snapshot_paths if isinstance(p, str) and p.strip()
+        normalized_tags = normalize_journal_tags(self.tags)
+        object.__setattr__(self, "tags", normalized_tags)
+        deduped_media: list[JournalMedia] = []
+        seen_paths: set[str] = set()
+        for item in self.media:
+            clean_path = item.file_path.strip() if isinstance(item.file_path, str) else ""
+            if not clean_path or clean_path in seen_paths:
+                continue
+            seen_paths.add(clean_path)
+            deduped_media.append(
+                item if clean_path == item.file_path else replace(item, file_path=clean_path)
             )
-        )
-        object.__setattr__(self, "snapshot_paths", cleaned_paths)
+            if len(deduped_media) >= MAX_JOURNAL_SNAPSHOT_PATHS:
+                break
+        object.__setattr__(self, "media", tuple(deduped_media))
 
-    def with_snapshot_paths(self, paths: Sequence[str]) -> RunJournalEntry:
-        """Return a copy with ``snapshot_paths`` updated and deduplicated."""
-        cleaned = tuple(dict.fromkeys(p.strip() for p in paths if isinstance(p, str) and p.strip()))
-        return replace(self, snapshot_paths=cleaned)
+    @property
+    def snapshot_paths(self) -> tuple[str, ...]:
+        """Return ordered relative media paths attached to this entry."""
+        return tuple(item.file_path for item in self.media)
+
+    @property
+    def category(self) -> str:
+        """Return primary preset tag for backward-compatible consumers."""
+        return primary_journal_tag(self.tags)
+
+    def is_bare_scheduled_snapshot(self) -> bool:
+        """Return True for untouched scheduled camera frames eligible for per-camera eviction.
+
+        As soon as a grower adds text/body/trichomes, stars, re-tags, or attaches extra photos,
+        the entry graduates into the protected user-entry retention bucket.
+        """
+        if (
+            self.text.strip()
+            or (self.body is not None and self.body.strip())
+            or self.starred
+            or self.trichome_reading is not None
+            or self.ai_metadata is not None
+            or self.burped_container_ids
+            or len(self.media) != 1
+        ):
+            return False
+        if self.tags and self.tags != (JOURNAL_TAG_SNAPSHOT,):
+            return False
+        m = self.media[0]
+        return (
+            m.source == "camera"
+            and m.slot_key is not None
+            and m.slot_key not in _NON_SCHEDULED_SLOT_KEYS
+        )
+
+    def with_media(self, media: Sequence[JournalMedia]) -> RunJournalEntry:
+        """Return a copy with ``media`` updated and deduplicated."""
+        return replace(self, media=tuple(media))
+
+
+def partition_bounded_journal(
+    entries: Sequence[RunJournalEntry],
+    *,
+    max_user_entries: int = MAX_JOURNAL_ENTRIES_PER_RUN,
+    max_auto_per_camera: int = MAX_SNAPSHOTS_PER_RUN,
+    primary_camera_id: str | None = None,
+) -> tuple[list[RunJournalEntry], list[RunJournalEntry]]:
+    """Sort chronologically and partition into ``(kept, evicted)`` with partitioned retention.
+
+    Scheduled camera frames are bounded per camera (``max_auto_per_camera``) independently from
+    user-authored, edited, starred, or structured entries (``max_user_entries``) so automated
+    snapshots can never evict manual notes.
+    """
+    deduped: dict[str, RunJournalEntry] = {}
+    for entry in entries:
+        deduped[entry.entry_id] = entry
+    ordered = sorted(deduped.values(), key=lambda item: (item.timestamp_utc, item.entry_id))
+
+    resolved_primary = primary_camera_id
+    if resolved_primary is None:
+        resolved_primary = next(
+            (
+                m.camera_id
+                for entry in ordered
+                for m in entry.media
+                if m.source == "camera" and m.camera_id
+            ),
+            None,
+        )
+
+    user_count = 0
+    auto_counts: dict[str, int] = {}
+    kept_reversed: list[RunJournalEntry] = []
+    evicted_reversed: list[RunJournalEntry] = []
+
+    for entry in reversed(ordered):
+        if entry.is_bare_scheduled_snapshot():
+            if max_auto_per_camera <= 0:
+                evicted_reversed.append(entry)
+                continue
+            bucket = entry.media[0].camera_id or resolved_primary or ""
+            cur = auto_counts.get(bucket, 0)
+            if cur < max_auto_per_camera:
+                auto_counts[bucket] = cur + 1
+                kept_reversed.append(entry)
+            else:
+                evicted_reversed.append(entry)
+        else:
+            if max_user_entries <= 0:
+                evicted_reversed.append(entry)
+                continue
+            if user_count < max_user_entries:
+                user_count += 1
+                kept_reversed.append(entry)
+            else:
+                evicted_reversed.append(entry)
+
+    kept_reversed.reverse()
+    evicted_reversed.reverse()
+    return kept_reversed, evicted_reversed
+
+
+def bound_run_journal(
+    entries: Sequence[RunJournalEntry],
+    *,
+    max_user_entries: int = MAX_JOURNAL_ENTRIES_PER_RUN,
+    max_auto_per_camera: int = MAX_SNAPSHOTS_PER_RUN,
+    primary_camera_id: str | None = None,
+) -> list[RunJournalEntry]:
+    """Return chronologically sorted and retention-bounded journal entries."""
+    kept, _evicted = partition_bounded_journal(
+        entries,
+        max_user_entries=max_user_entries,
+        max_auto_per_camera=max_auto_per_camera,
+        primary_camera_id=primary_camera_id,
+    )
+    return kept
 
 
 @dataclass(frozen=True, slots=True)
@@ -231,7 +334,6 @@ class LastRunSummary:
     drying_finished_at: datetime | None = None
     notes: str | None = None
     export_path: str | None = None
-    snapshots: tuple[RunSnapshotRecord, ...] = ()
     timelapse_paths: tuple[tuple[str, str], ...] = ()
     journal: tuple[RunJournalEntry, ...] = ()
 
@@ -265,7 +367,6 @@ class StoredGrowboxState:
     harvest_ready_marked: bool = False
     harvest_slot_fired_at: datetime | None = None
     harvest_slot_active_window_end: datetime | None = None
-    current_run_snapshots: list[RunSnapshotRecord] = field(default_factory=list)
     current_run_journal: list[RunJournalEntry] = field(default_factory=list)
     run_history: list[LastRunSummary] = field(default_factory=list)
 
@@ -279,27 +380,19 @@ class StoredGrowboxState:
         """Return the stable identifier for the active grow run (e.g. ``run-001``)."""
         return f"run-{max(1, self.run_counter):03d}"
 
-    def append_run_snapshot(
+    def append_journal_entry(
         self,
-        record: RunSnapshotRecord,
+        entry: RunJournalEntry,
         *,
         primary_camera_id: str | None = None,
-    ) -> list[RunSnapshotRecord]:
-        """Append ``record`` to ``current_run_snapshots`` and return any evicted records."""
-        self.current_run_snapshots.append(record)
-        kept, evicted = partition_bounded_snapshots(
-            self.current_run_snapshots,
-            max_per_camera=MAX_SNAPSHOTS_PER_RUN,
+    ) -> list[RunJournalEntry]:
+        """Append ``entry`` to ``current_run_journal`` and return any evicted entries."""
+        kept, evicted = partition_bounded_journal(
+            [*self.current_run_journal, entry],
             primary_camera_id=primary_camera_id,
         )
-        self.current_run_snapshots = kept
+        self.current_run_journal = kept
         return evicted
-
-    def append_journal_entry(self, entry: RunJournalEntry) -> None:
-        """Append ``entry`` to bounded ``current_run_journal``."""
-        self.current_run_journal.append(entry)
-        if len(self.current_run_journal) > MAX_JOURNAL_ENTRIES_PER_RUN:
-            self.current_run_journal = self.current_run_journal[-MAX_JOURNAL_ENTRIES_PER_RUN:]
 
     def append_archived_run(self, summary: LastRunSummary) -> None:
         """Append ``summary`` to bounded ``run_history``."""
@@ -409,13 +502,19 @@ class KrautControlStore:
         default_phase: GrowthPhase = GrowthPhase.EARLY_VEG,
         default_mode: OperatingMode = OperatingMode.AUTOPILOT,
     ) -> StoredGrowboxState:
-        """Load persisted growbox runtime state or initialize clean defaults."""
+        """Load persisted growbox runtime state, auto-upgrading v1.1 journal/snapshot stores."""
+        from .codec import needs_v1_2_journal_migration
+
         raw = await self._store.async_load()
-        return StoredGrowboxState.from_dict(
+        state = StoredGrowboxState.from_dict(
             raw,
             default_phase=default_phase,
             default_mode=default_mode,
         )
+        # Persist once after migrating legacy v1.1 snapshots/phases so deletions stay durable.
+        if isinstance(raw, dict) and needs_v1_2_journal_migration(raw):
+            await self.async_save(state)
+        return state
 
     async def async_save(self, state: StoredGrowboxState) -> None:
         """Persist growbox runtime state atomically."""

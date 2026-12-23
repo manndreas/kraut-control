@@ -1,8 +1,8 @@
 /**
- * Lit `ReactiveController` managing the Grow Journal Lightbox dialog:
- * snapshot/photo/timelapse opening, keyboard navigation (Escape, Tab focus
- * trap, ArrowLeft/ArrowRight), delete-confirmation sub-state, trigger focus
- * restoration, and live push reconciliation when snapshots shift or vanish.
+ * Lit `ReactiveController` managing the unified Grow Journal Lightbox dialog:
+ * photo/timelapse opening, keyboard navigation (Escape, Tab focus trap,
+ * ArrowLeft/ArrowRight), delete-confirmation sub-state, trigger focus
+ * restoration, and live push reconciliation when entries/media change.
  */
 
 import type { ReactiveController, ReactiveControllerHost } from "lit";
@@ -42,8 +42,8 @@ export class JournalLightboxController implements ReactiveController {
   private _snapshotList: JournalSnapshotItem[] | null = null;
   private _confirmDelete = false;
   private _actionError = "";
-  private _captionDraft = "";
-  private _captionDirty = false;
+  private _noteDraft = "";
+  private _noteDirty = false;
   private _trigger: HTMLElement | null = null;
   private _focusSeq = 0;
 
@@ -51,9 +51,7 @@ export class JournalLightboxController implements ReactiveController {
     if (!this._media) return;
     if (ev.key === "Escape") {
       ev.preventDefault();
-      // Capture-phase window handler stops Escape before document-level confirm bars on sibling cards.
       ev.stopPropagation();
-      // First Escape cancels delete confirmation instead of dismissing the entire Lightbox.
       if (this._confirmDelete) {
         this.cancelConfirmDelete(true);
         return;
@@ -66,7 +64,6 @@ export class JournalLightboxController implements ReactiveController {
       return;
     }
     if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
-    // Do not hijack ArrowLeft/ArrowRight while editing the inline photo caption input.
     const active = this._safeShadowActiveElement();
     if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
       return;
@@ -102,8 +99,8 @@ export class JournalLightboxController implements ReactiveController {
     return this._actionError;
   }
 
-  get captionDraft(): string {
-    return this._captionDraft;
+  get noteDraft(): string {
+    return this._noteDraft;
   }
 
   setActionError(message: string): void {
@@ -127,22 +124,21 @@ export class JournalLightboxController implements ReactiveController {
     });
   }
 
-  setCaptionDraft(value: string): void {
-    this._captionDraft = value;
-    this._captionDirty = true;
+  setNoteDraft(value: string): void {
+    this._noteDraft = value;
+    this._noteDirty = true;
     this._host.requestUpdate();
   }
 
-  markCaptionSaved(filePath: string, value: string): void {
-    if (this._media?.filePath !== filePath) return;
-    this._captionDraft = value;
-    this._captionDirty = false;
+  markNoteSaved(entryId: string, value: string): void {
+    if (this._media?.entryId !== entryId) return;
+    this._noteDraft = value;
+    this._noteDirty = false;
     this._host.requestUpdate();
   }
 
   hostConnected(): void {
     if (typeof window !== "undefined") {
-      // Capture phase ensures the foreground Lightbox handles Escape ahead of sibling cards' document listeners.
       window.addEventListener("keydown", this._onKeyDown, true);
     }
   }
@@ -188,8 +184,8 @@ export class JournalLightboxController implements ReactiveController {
     this._snapshotList = null;
     this._confirmDelete = false;
     this._actionError = "";
-    this._captionDraft = "";
-    this._captionDirty = false;
+    this._noteDraft = "";
+    this._noteDirty = false;
     this._trigger = null;
     this._host.requestUpdate();
   }
@@ -213,11 +209,16 @@ export class JournalLightboxController implements ReactiveController {
     const lang = this._options.getLang();
     const climate = formatClimateContext(snap, lang, L.rh_unit);
     const ts = formatJournalTimestamp(snap.captured_at, lang);
-    this._captionDraft = snap.note || "";
-    this._captionDirty = false;
+    const owningEntry = (this._options.getPayload()?.timeline || []).find(
+      (e) => e.entry_id === snap.entry_id,
+    );
+    this._noteDraft = owningEntry?.text ?? snap.note ?? "";
+    this._noteDirty = false;
     this._setMedia({
       path: snap.image_url,
+      entryId: snap.entry_id || null,
       filePath: snap.file_path || null,
+      source: snap.source,
       title: `${L.day_prefix} ${snap.run_day} · ${snap.phase_label}`,
       subtitle: [ts, climate].filter(Boolean).join(" · "),
       snapshotIndex: index,
@@ -227,12 +228,15 @@ export class JournalLightboxController implements ReactiveController {
   }
 
   openPhotoUrl(item: JournalTimelineItem, specificUrl?: string | null): void {
-    const targetUrl =
-      specificUrl || (item.kind === "snapshot" ? item.image_url : item.image_urls?.[0]);
+    const mediaList = item.media || [];
+    const matchedMedia = specificUrl
+      ? mediaList.find((m) => m.image_url === specificUrl)
+      : mediaList[0];
+    const targetUrl = specificUrl || matchedMedia?.image_url;
     if (!targetUrl) return;
     const snaps = this._options.getPayload()?.snapshots || [];
     const matchIdx = snaps.findIndex((s) => s.image_url === targetUrl);
-    if (matchIdx >= 0) {
+    if (matchIdx >= 0 && snaps[matchIdx].entry_id === item.entry_id) {
       this.openSnapshot(matchIdx);
       return;
     }
@@ -240,22 +244,19 @@ export class JournalLightboxController implements ReactiveController {
     const L = this._options.getLabels();
     const lang = this._options.getLang();
     const climate = formatClimateContext(item, lang, L.rh_unit);
-    const ts = formatJournalTimestamp(item.timestamp_utc, lang);
-    const urlIdx = item.image_urls ? item.image_urls.indexOf(targetUrl) : -1;
-    const matchedFilePath =
-      urlIdx >= 0 && item.snapshot_paths?.[urlIdx]
-        ? item.snapshot_paths[urlIdx]
-        : item.file_path || null;
-    this._captionDraft = item.note || "";
-    this._captionDirty = false;
+    const ts = formatJournalTimestamp(matchedMedia?.captured_at || item.timestamp_utc, lang);
+    this._noteDraft = item.text || "";
+    this._noteDirty = false;
     this._setMedia({
       path: targetUrl,
-      filePath: matchedFilePath,
-      title: `${L.day_prefix} ${item.run_day ?? 1} · ${item.phase_label}`,
+      entryId: item.entry_id || null,
+      filePath: matchedMedia?.file_path || null,
+      source: matchedMedia?.source,
+      title: `${L.day_prefix} ${item.run_day} · ${item.phase_label}`,
       subtitle: [ts, climate].filter(Boolean).join(" · "),
-      snapshotIndex: null,
-      cameraLabel: item.camera_label || null,
-      capturedAt: item.timestamp_utc || null,
+      snapshotIndex: matchIdx >= 0 ? matchIdx : null,
+      cameraLabel: matchedMedia?.camera_label || null,
+      capturedAt: matchedMedia?.captured_at || item.timestamp_utc || null,
     });
   }
 
@@ -264,10 +265,11 @@ export class JournalLightboxController implements ReactiveController {
     if (!tlUrl) return;
     this._options.enqueueMediaFetch(tlUrl, { priority: true, forceRefresh: true });
     const L = this._options.getLabels();
-    this._captionDraft = "";
-    this._captionDirty = false;
+    this._noteDraft = "";
+    this._noteDirty = false;
     this._setMedia({
       path: tlUrl,
+      entryId: null,
       filePath: null,
       title: `${L.timelapse_title} · ${runDisplayLabel(run)}`,
       subtitle: `${run.snapshot_count} ${L.photos_unit}`,
@@ -280,10 +282,11 @@ export class JournalLightboxController implements ReactiveController {
     if (!tlUrl) return;
     this._options.enqueueMediaFetch(tlUrl, { priority: true, forceRefresh: true });
     const L = this._options.getLabels();
-    this._captionDraft = "";
-    this._captionDirty = false;
+    this._noteDraft = "";
+    this._noteDirty = false;
     this._setMedia({
       path: tlUrl,
+      entryId: null,
       filePath: null,
       title: `${L.timelapse_title} · ${camera.label}`,
       subtitle: `${runDisplayLabel(run)} · ${camera.snapshot_count} ${L.photos_unit}`,
@@ -299,7 +302,7 @@ export class JournalLightboxController implements ReactiveController {
     this._openSnapshotAt(snaps, nextIdx);
   }
 
-  close(): void {
+  close(restoreFocus = true): void {
     this._media = null;
     this._snapshotList = null;
     this._confirmDelete = false;
@@ -308,7 +311,7 @@ export class JournalLightboxController implements ReactiveController {
     this._trigger = null;
     const focusSeq = ++this._focusSeq;
     this._host.requestUpdate();
-    // Restore focus after dialog unmount, falling back if the original trigger was deleted.
+    if (!restoreFocus) return;
     void this._host.updateComplete.then(() => {
       if (!this._host.isConnected || focusSeq !== this._focusSeq || this._media !== null) {
         return;
@@ -324,7 +327,7 @@ export class JournalLightboxController implements ReactiveController {
     });
   }
 
-  /** Re-index or close open Lightbox after a live payload update shifts/removes snapshots. */
+  /** Re-index or close open Lightbox after a live payload update shifts/removes entries or photos. */
   reconcile(
     snapshots: readonly JournalSnapshotItem[],
     timeline: readonly JournalTimelineItem[],
@@ -351,13 +354,15 @@ export class JournalLightboxController implements ReactiveController {
         this.close();
       } else {
         const matched = activeList[nextIdx];
+        const matchedEntry = timeline.find((e) => e.entry_id === (lb.entryId || matched.entry_id));
         let changed = false;
         if (nextIdx !== lb.snapshotIndex) {
           this._media = { ...lb, snapshotIndex: nextIdx };
           changed = true;
         }
-        if (!this._captionDirty && (matched.note || "") !== this._captionDraft) {
-          this._captionDraft = matched.note || "";
+        const serverText = matchedEntry?.text ?? matched.note ?? "";
+        if (!this._noteDirty && serverText !== this._noteDraft) {
+          this._noteDraft = serverText;
           changed = true;
         }
         if (changed) this._host.requestUpdate();
@@ -365,10 +370,7 @@ export class JournalLightboxController implements ReactiveController {
     } else if (lb.filePath) {
       const stillExists =
         snapshots.some((snap) => snap.file_path === lb.filePath) ||
-        timeline.some(
-          (item) =>
-            item.file_path === lb.filePath || Boolean(item.snapshot_paths?.includes(lb.filePath!)),
-        );
+        timeline.some((item) => item.media?.some((m) => m.file_path === lb.filePath));
       if (!stillExists) {
         this.close();
       }
@@ -385,7 +387,6 @@ export class JournalLightboxController implements ReactiveController {
 
   private _setMedia(media: LightboxMedia): void {
     const wasClosed = !this._media;
-    // Save trigger only on initial open; check shadowRoot first due to Shadow DOM retargeting.
     if (wasClosed) {
       const active =
         this._safeShadowActiveElement() ||
@@ -396,7 +397,6 @@ export class JournalLightboxController implements ReactiveController {
     this._actionError = "";
     this._media = media;
     this._host.requestUpdate();
-    // Only focus Close on initial open so stepping via Next/Prev buttons preserves user focus.
     if (!wasClosed) return;
     const focusSeq = ++this._focusSeq;
     void this._host.updateComplete.then(() => {

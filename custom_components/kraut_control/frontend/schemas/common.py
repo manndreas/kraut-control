@@ -40,7 +40,7 @@ type SensorPlacementKind = Literal[
     "monitor_only",
 ]
 type ClimateProbeMetric = Literal["temp", "rh"]
-type JournalTimelineKind = Literal["phase", "journal", "snapshot"]
+type JournalMediaSource = Literal["camera", "upload"]
 type JournalRunStatus = Literal["active", "completed"]
 type TransitionAction = Literal["on", "off"]
 type IrrigationSeverity = Literal["ok", "active", "info", "warning", "error"]

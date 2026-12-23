@@ -26,7 +26,6 @@ from ...const import (
     CONF_ROOM_NAME,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
-    JOURNAL_CATEGORY_AI_CHECK,
     OPT_DAY_TEMP_OFFSET_C,
     OPT_NIGHT_TEMP_OFFSET_C,
     OPT_VPD_OFFSET_KPA,
@@ -82,11 +81,17 @@ def _active_run_journal_entries(
             )
     if include_ai_checks:
         return current_entries
-    # Exclude both ai_check entries and any entry carrying AI provenance (e.g. re-categorized).
+    # Exclude any entry carrying AI provenance (ADR-14 feedback-loop guard, independent of tags)
+    # and skip empty photo/phase-only entries so automated snapshots do not flood LLM prompts.
     return [
         item
         for item in current_entries
-        if item.category != JOURNAL_CATEGORY_AI_CHECK and item.ai_metadata is None
+        if item.ai_metadata is None
+        and (
+            bool(item.text.strip())
+            or (item.body is not None and bool(item.body.strip()))
+            or item.trichome_reading is not None
+        )
     ]
 
 
@@ -565,7 +570,9 @@ def _render_journal_section(coord: KrautControlCoordinator) -> list[str]:
         "<journal_notes>",
     ]
     for item in recent:
-        meta = [f"Day {item.run_day}", f"`{item.phase}`", f"`{item.category}`"]
+        meta = [f"Day {item.run_day}", f"`{item.phase}`"]
+        if item.tags:
+            meta.append(", ".join(f"`{sanitize_prompt_label(tag)}`" for tag in item.tags))
         climate: list[str] = []
         if item.canopy_temp_c is not None:
             climate.append(f"{item.canopy_temp_c:.1f} °C")
@@ -580,8 +587,12 @@ def _render_journal_section(coord: KrautControlCoordinator) -> list[str]:
             )
         if climate:
             meta.append(" / ".join(climate))
-        clean_text = sanitize_prompt_block(" ".join(item.text.splitlines()).strip())
-        lines.append(f"- **{' · '.join(meta)}:** {clean_text}")
+        raw_content = item.text.strip() or (item.body.strip()[:240] if item.body else "")
+        clean_text = sanitize_prompt_block(" ".join(raw_content.splitlines()).strip())
+        if clean_text:
+            lines.append(f"- **{' · '.join(meta)}:** {clean_text}")
+        else:
+            lines.append(f"- **{' · '.join(meta)}**")
     lines.append("</journal_notes>")
     return lines
 

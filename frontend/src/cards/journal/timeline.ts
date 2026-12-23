@@ -423,25 +423,23 @@ export function buildMacroTimeline(
       item.phase,
       item.phase_label,
     );
-    if (item.kind === "journal") {
+    const hasTextOrStructured = Boolean(
+      item.text?.trim() || item.body?.trim() || item.trichome_reading,
+    );
+    if (hasTextOrStructured || !item.media?.length) {
       acc.noteCount += 1;
-      if (item.category === "milestone") {
-        acc.hasMilestone = true;
-      }
-      recordClimate(
-        acc,
-        `journal:${item.id}`,
-        item.canopy_temp_c,
-        item.canopy_rh_pct,
-        item.leaf_vpd_kpa,
-      );
-    } else if (item.kind === "phase") {
-      acc.hasPhaseChange = true;
-    } else if (item.kind === "snapshot") {
-      // Reuse snap: key so snapshots present in both arrays are not double-counted.
-      const snapKey = item.file_path ? `snap:${item.file_path}` : `tl:${item.id}`;
-      recordClimate(acc, snapKey, item.canopy_temp_c, item.canopy_rh_pct, item.leaf_vpd_kpa);
     }
+    if (item.tags?.includes("milestone") || item.starred) {
+      acc.hasMilestone = true;
+    }
+    if (item.tags?.includes("phase_change")) {
+      acc.hasPhaseChange = true;
+    }
+    const dedupKey =
+      item.media?.length === 1 && !hasTextOrStructured
+        ? `snap:${item.media[0].file_path}`
+        : `journal:${item.entry_id || item.id}`;
+    recordClimate(acc, dedupKey, item.canopy_temp_c, item.canopy_rh_pct, item.leaf_vpd_kpa);
   }
 
   const days: GrowDayBucket[] = [];

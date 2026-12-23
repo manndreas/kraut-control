@@ -799,8 +799,6 @@
         ]),
         'current_run_phase_plan': dict({
         }),
-        'current_run_snapshots': list([
-        ]),
         'custom_recipe_subentry_id': None,
         'daily_budget_date': '2026-12-09',
         'excluded_actuators': dict({

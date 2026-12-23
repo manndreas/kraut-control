@@ -34,7 +34,6 @@ from ...const import (
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
     DEFAULT_PULSE_SECONDS,
     DEFAULT_SHOW_FIELD_GUIDE,
-    JOURNAL_CATEGORY_AI_CHECK,
 )
 from ...engine.models import EffectivePhaseTargets, GeneticsType, SubstrateType
 from ...i18n import available_locales, normalize_language
@@ -305,10 +304,10 @@ def _build_tent_guide_targets(eff: EffectivePhaseTargets) -> dict[str, Any]:
 
 
 def _latest_ai_check_summary(entry: KrautControlConfigEntry) -> dict[str, Any] | None:
-    """Return compact summary of the latest saved ``ai_check`` journal entry in the active run."""
+    """Return compact summary of the latest saved AI-generated journal entry in the active run."""
     journal = entry.runtime_data.coordinator.stored_state.current_run_journal
     for item in reversed(journal):
-        if item.category == JOURNAL_CATEGORY_AI_CHECK:
+        if item.ai_metadata is not None:
             return {
                 "entry_id": item.entry_id,
                 "timestamp_utc": item.timestamp_utc.isoformat(),

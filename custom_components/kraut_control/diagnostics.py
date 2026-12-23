@@ -24,11 +24,11 @@ TO_REDACT: set[str] = {
     "file_path",
     "latitude",
     "longitude",
-    "note",
     "notes",
     "run_name",
     "snapshot_paths",
     "substrate_note",
+    "tags",
     "text",
     "timelapse_paths",
 }

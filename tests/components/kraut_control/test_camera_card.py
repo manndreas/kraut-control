@@ -36,8 +36,11 @@ from custom_components.kraut_control.frontend.widgets.camera import (
     _find_compare_snapshot,
     build_camera_overview_response,
 )
-from custom_components.kraut_control.persistence import RunSnapshotRecord
-from custom_components.kraut_control.runs.snapshots import timelapse_rel_path_for_run
+from custom_components.kraut_control.persistence import JournalMedia, RunJournalEntry
+from custom_components.kraut_control.runs.snapshots import (
+    ProjectedRunMedia,
+    timelapse_rel_path_for_run,
+)
 
 from ._helpers import make_growbox_entry
 
@@ -57,7 +60,7 @@ class _FakeWsConn:
         self.message_event.set()
 
 
-def _make_snap(
+def _make_projected(
     *,
     captured_at: datetime,
     run_day: int,
@@ -67,22 +70,62 @@ def _make_snap(
     starred: bool = False,
     note: str | None = None,
     exclude_from_timelapse: bool = False,
-) -> RunSnapshotRecord:
-    return RunSnapshotRecord(
+) -> ProjectedRunMedia:
+    return ProjectedRunMedia(
+        entry_id=f"e-{run_day}",
         captured_at=captured_at,
         file_path=file_path,
         run_day=run_day,
         phase="early_flower",
         phase_day=max(1, run_day - 20),
         slot_key=f"day{run_day}",
+        source="camera",
         canopy_temp_c=24.5,
         canopy_rh_pct=54.0,
         leaf_vpd_kpa=1.18,
         camera_id=camera_id,
         camera_label=camera_label,
         starred=starred,
-        note=note,
+        text=note or "",
+        tags=("snapshot",),
         exclude_from_timelapse=exclude_from_timelapse,
+    )
+
+
+def _make_snap_entry(
+    *,
+    entry_id: str,
+    captured_at: datetime,
+    run_day: int,
+    file_path: str,
+    camera_id: str | None = "camera.tent_top",
+    camera_label: str | None = "Top View",
+    starred: bool = False,
+    note: str | None = None,
+    exclude_from_timelapse: bool = False,
+) -> RunJournalEntry:
+    return RunJournalEntry(
+        entry_id=entry_id,
+        timestamp_utc=captured_at,
+        run_day=run_day,
+        phase="early_flower",
+        phase_day=max(1, run_day - 20),
+        tags=("snapshot",),
+        text=note or "",
+        starred=starred,
+        canopy_temp_c=24.5,
+        canopy_rh_pct=54.0,
+        leaf_vpd_kpa=1.18,
+        media=(
+            JournalMedia(
+                file_path=file_path,
+                captured_at=captured_at,
+                slot_key=f"day{run_day}",
+                camera_id=camera_id,
+                camera_label=camera_label,
+                exclude_from_timelapse=exclude_from_timelapse,
+            ),
+        ),
     )
 
 
@@ -95,30 +138,38 @@ def test_capture_block_reason_and_compare_snapshot_selection() -> None:
     assert _capture_block_reason("dark_period_snapshot_blocked") == "dark_period"
 
     now = datetime(2026, 5, 20, 12, 0, tzinfo=UTC)
-    s_latest = _make_snap(captured_at=now, run_day=40, file_path="snaps/d40.jpg")
+    s_latest = _make_projected(captured_at=now, run_day=40, file_path="snaps/d40.jpg")
     assert _find_compare_snapshot([]) is None
     assert _find_compare_snapshot([s_latest]) is None
 
     # All frames < 5 days apart -> no compare pair
-    s_3d = _make_snap(captured_at=now - timedelta(days=3), run_day=37, file_path="snaps/d37.jpg")
+    s_3d = _make_projected(
+        captured_at=now - timedelta(days=3), run_day=37, file_path="snaps/d37.jpg"
+    )
     assert _find_compare_snapshot([s_latest, s_3d]) is None
 
     # Picks frame closest to 7 days (7.1d beats 5.5d and 10d)
-    s_5_5d = _make_snap(
+    s_5_5d = _make_projected(
         captured_at=now - timedelta(days=5, hours=12), run_day=35, file_path="snaps/d35.jpg"
     )
-    s_7_1d = _make_snap(
+    s_7_1d = _make_projected(
         captured_at=now - timedelta(days=7, hours=2), run_day=33, file_path="snaps/d33.jpg"
     )
-    s_10d = _make_snap(captured_at=now - timedelta(days=10), run_day=30, file_path="snaps/d30.jpg")
+    s_10d = _make_projected(
+        captured_at=now - timedelta(days=10), run_day=30, file_path="snaps/d30.jpg"
+    )
     match = _find_compare_snapshot([s_latest, s_3d, s_5_5d, s_7_1d, s_10d])
     assert match is not None
     assert match[0].file_path == "snaps/d33.jpg"
     assert match[1] == 7
 
     # Tie-break between 6d and 8d (both distance 1 from 7d) prefers the more recent frame (6d)
-    s_6d = _make_snap(captured_at=now - timedelta(days=6), run_day=34, file_path="snaps/d34.jpg")
-    s_8d = _make_snap(captured_at=now - timedelta(days=8), run_day=32, file_path="snaps/d32.jpg")
+    s_6d = _make_projected(
+        captured_at=now - timedelta(days=6), run_day=34, file_path="snaps/d34.jpg"
+    )
+    s_8d = _make_projected(
+        captured_at=now - timedelta(days=8), run_day=32, file_path="snaps/d32.jpg"
+    )
     tie_match = _find_compare_snapshot([s_latest, s_8d, s_6d])
     assert tie_match is not None
     assert tie_match[0].file_path == "snaps/d34.jpg"
@@ -197,7 +248,8 @@ async def test_camera_overview_multi_cam_dark_guard_and_ws_subscription(
     now = datetime(2026, 5, 20, 12, 0, tzinfo=UTC)
     # Seed 8 snapshots on primary (7d span -> triggers compare + caps strip to 6) and 1 on side
     primary_snaps = [
-        _make_snap(
+        _make_snap_entry(
+            entry_id=f"top-{offset}",
             captured_at=now - timedelta(days=offset),
             run_day=40 - offset,
             file_path=f"snapshots/studio_tent/run1/top_{offset}.jpg",
@@ -208,14 +260,15 @@ async def test_camera_overview_multi_cam_dark_guard_and_ws_subscription(
         )
         for offset in (0, 1, 2, 3, 4, 5, 7, 10)
     ]
-    side_snap = _make_snap(
+    side_snap = _make_snap_entry(
+        entry_id="side-0",
         captured_at=now - timedelta(hours=2),
         run_day=40,
         file_path="snapshots/studio_tent/run1/side_0.jpg",
         camera_id="camera.mc_side",
         camera_label="Side View",
     )
-    coord.stored_state.current_run_snapshots = [*primary_snaps, side_snap]
+    coord.stored_state.current_run_journal = [*primary_snaps, side_snap]
 
     # Place a real primary timelapse file on disk so WS off-loop stat() picks it up
     tl_rel = timelapse_rel_path_for_run(
@@ -263,6 +316,7 @@ async def test_camera_overview_multi_cam_dark_guard_and_ws_subscription(
     assert top_cam["is_available"] is True
     assert top_cam["snapshot_count"] == 8
     assert len(top_cam["recent_snapshots"]) == 6
+    assert top_cam["recent_snapshots"][0]["entry_id"] == "top-0"
     assert top_cam["recent_snapshots"][0]["run_day"] == 40
     assert top_cam["recent_snapshots"][0]["starred"] is True
     assert top_cam["recent_snapshots"][0]["note"] == "Looking frosty"
@@ -333,8 +387,9 @@ async def test_camera_overview_multi_cam_dark_guard_and_ws_subscription(
     await hass.async_block_till_done(wait_background_tasks=True)
     assert len(sub_conn.messages) == 1
 
-    coord_after.stored_state.current_run_snapshots.append(
-        _make_snap(
+    coord_after.stored_state.current_run_journal.append(
+        _make_snap_entry(
+            entry_id="top-new",
             captured_at=now + timedelta(minutes=10),
             run_day=41,
             file_path="snapshots/studio_tent/run1/top_new.jpg",
@@ -343,16 +398,23 @@ async def test_camera_overview_multi_cam_dark_guard_and_ws_subscription(
         )
     )
     # Uploaded AI close-up photos must not pollute Cockpit camera strips or compare view
-    coord_after.stored_state.current_run_snapshots.append(
-        RunSnapshotRecord(
-            captured_at=now + timedelta(minutes=20),
-            file_path="snapshots/studio_tent/run1/day041_upload.jpg",
+    coord_after.stored_state.current_run_journal.append(
+        RunJournalEntry(
+            entry_id="upload-1",
+            timestamp_utc=now + timedelta(minutes=20),
             run_day=41,
             phase="mid_flower",
             phase_day=20,
-            slot_key="journal_upload",
-            source="upload",
-            exclude_from_timelapse=True,
+            tags=("ai_check",),
+            media=(
+                JournalMedia(
+                    file_path="snapshots/studio_tent/run1/day041_upload.jpg",
+                    captured_at=now + timedelta(minutes=20),
+                    slot_key="journal_upload",
+                    source="upload",
+                    exclude_from_timelapse=True,
+                ),
+            ),
         )
     )
     after_upload = build_camera_overview_response(hass, growbox="Studio Tent")

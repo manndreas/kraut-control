@@ -1,4 +1,4 @@
-"""Grow-journal, photo-timeline, and run-history widget payload builder."""
+"""Unified grow-journal, photo-gallery, and run-history widget payload builder."""
 
 from __future__ import annotations
 
@@ -19,16 +19,18 @@ from ...const import (
     CONF_CAMERA_TIMELAPSE_GIF,
     CONF_GENETICS_TYPE,
     DEFAULT_CAMERA_TIMELAPSE_GIF,
-    JOURNAL_CATEGORIES,
-    JOURNAL_CATEGORY_AI_CHECK,
-    JOURNAL_CATEGORY_DEFOLIATION,
-    JOURNAL_CATEGORY_IPM,
-    JOURNAL_CATEGORY_MILESTONE,
-    JOURNAL_CATEGORY_NOTE,
-    JOURNAL_CATEGORY_TRAINING,
-    JOURNAL_CATEGORY_TRANSPLANT,
-    JOURNAL_CATEGORY_TRICHOME_CHECK,
-    JOURNAL_CATEGORY_WATERING_FEEDING,
+    JOURNAL_PRESET_TAGS,
+    JOURNAL_TAG_AI_CHECK,
+    JOURNAL_TAG_DEFOLIATION,
+    JOURNAL_TAG_IPM,
+    JOURNAL_TAG_MILESTONE,
+    JOURNAL_TAG_NOTE,
+    JOURNAL_TAG_PHASE_CHANGE,
+    JOURNAL_TAG_SNAPSHOT,
+    JOURNAL_TAG_TRAINING,
+    JOURNAL_TAG_TRANSPLANT,
+    JOURNAL_TAG_TRICHOME_CHECK,
+    JOURNAL_TAG_WATERING_FEEDING,
 )
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name, friendly_entity_name
@@ -37,7 +39,6 @@ from ...persistence import (
     LastRunSummary,
     PhaseRecord,
     RunJournalEntry,
-    RunSnapshotRecord,
     StoredGrowboxState,
     compute_yield_grams_per_kwh,
 )
@@ -45,18 +46,21 @@ from ...runs.journal import journal_entry_to_dict
 from ...runs.metrics import compute_run_summary_view, resolve_run_display_name
 from ...runs.repository import ACTIVE_RUN_SELECTOR, runs_of
 from ...runs.snapshots import (
-    filter_timelapse_snapshots,
-    group_snapshots_by_camera,
+    ProjectedRunMedia,
+    filter_timelapse_media,
+    group_media_by_camera,
     timelapse_rel_path_for_run,
+    unique_run_media,
 )
 from ..const import API_EXPORT_ZIP_BASE_URL, API_SNAPSHOTS_BASE_URL
 from ..schemas import (
     JournalCameraMeta,
-    JournalCategoryMeta,
+    JournalMediaItem,
     JournalPayload,
     JournalPhaseSegment,
     JournalRunSummary,
     JournalSnapshotItem,
+    JournalTagMeta,
     JournalTimelineItem,
 )
 from .common import (
@@ -66,16 +70,18 @@ from .common import (
     _resolve_entry_for_widget,
 )
 
-_JOURNAL_CATEGORY_ICONS: Final[dict[str, str]] = {
-    JOURNAL_CATEGORY_NOTE: "mdi:note-text-outline",
-    JOURNAL_CATEGORY_WATERING_FEEDING: "mdi:watering-can-outline",
-    JOURNAL_CATEGORY_TRAINING: "mdi:content-cut",
-    JOURNAL_CATEGORY_DEFOLIATION: "mdi:leaf-off",
-    JOURNAL_CATEGORY_TRANSPLANT: "mdi:pot-outline",
-    JOURNAL_CATEGORY_IPM: "mdi:shield-bug-outline",
-    JOURNAL_CATEGORY_MILESTONE: "mdi:flag-variant-outline",
-    JOURNAL_CATEGORY_TRICHOME_CHECK: "mdi:magnify",
-    JOURNAL_CATEGORY_AI_CHECK: "mdi:creation",
+_JOURNAL_TAG_ICONS: Final[dict[str, str]] = {
+    JOURNAL_TAG_NOTE: "mdi:note-text-outline",
+    JOURNAL_TAG_WATERING_FEEDING: "mdi:watering-can-outline",
+    JOURNAL_TAG_TRAINING: "mdi:content-cut",
+    JOURNAL_TAG_DEFOLIATION: "mdi:leaf-off",
+    JOURNAL_TAG_TRANSPLANT: "mdi:pot-outline",
+    JOURNAL_TAG_IPM: "mdi:shield-bug-outline",
+    JOURNAL_TAG_MILESTONE: "mdi:flag-variant-outline",
+    JOURNAL_TAG_TRICHOME_CHECK: "mdi:magnify",
+    JOURNAL_TAG_AI_CHECK: "mdi:creation",
+    JOURNAL_TAG_SNAPSHOT: "mdi:camera-outline",
+    JOURNAL_TAG_PHASE_CHANGE: "mdi:sprout-outline",
 }
 
 
@@ -88,14 +94,16 @@ def _snapshot_api_url(entry_id: str, rel_path: str | None) -> str | None:
 
 def _serialize_snapshot_item(
     entry_id: str,
-    rec: RunSnapshotRecord,
+    rec: ProjectedRunMedia,
     *,
     lang: str,
 ) -> JournalSnapshotItem:
     return {
+        "entry_id": rec.entry_id,
         "captured_at": rec.captured_at.isoformat(),
         "file_path": rec.file_path,
         "image_url": _snapshot_api_url(entry_id, rec.file_path),
+        "source": "upload" if rec.source == "upload" else "camera",
         "run_day": rec.run_day,
         "phase": rec.phase,
         "phase_label": t_or(lang, f"phases.{rec.phase}", rec.phase),
@@ -106,70 +114,77 @@ def _serialize_snapshot_item(
         "leaf_vpd_kpa": rec.leaf_vpd_kpa,
         "camera_id": rec.camera_id,
         "camera_label": rec.camera_label,
-        "note": rec.note,
+        "note": rec.text or None,
+        "tags": list(rec.tags),
         "starred": rec.starred,
         "exclude_from_timelapse": rec.exclude_from_timelapse,
     }
 
 
-def _timeline_sort_key(item: Mapping[str, Any]) -> float:
+def _timeline_sort_key(item: Mapping[str, Any]) -> tuple[float, str]:
     raw_ts = item.get("timestamp_utc")
+    ts = 0.0
     if isinstance(raw_ts, str) and raw_ts:
         parsed = dt_util.parse_datetime(raw_ts)
         if parsed is not None:
-            return parsed.timestamp()
-    return 0.0
+            ts = parsed.timestamp()
+    return (ts, str(item.get("entry_id") or ""))
+
+
+def _resolve_primary_tag_and_icon(entry: RunJournalEntry) -> tuple[str, str]:
+    for tag in entry.tags:
+        if tag in _JOURNAL_TAG_ICONS:
+            return tag, _JOURNAL_TAG_ICONS[tag]
+    if entry.media:
+        return "", "mdi:camera-outline"
+    return "", "mdi:note-text-outline"
 
 
 def _serialize_timeline_items(
     *,
     entry_id: str,
-    phases: list[PhaseRecord] | tuple[PhaseRecord, ...],
-    journal: list[RunJournalEntry] | tuple[RunJournalEntry, ...],
-    snapshots: list[RunSnapshotRecord] | tuple[RunSnapshotRecord, ...],
+    journal: Sequence[RunJournalEntry],
     lang: str,
     labels: Mapping[str, str],
 ) -> list[JournalTimelineItem]:
-    """Merge phase milestones, journal notes, and standalone snapshots chronologically."""
+    """Serialize unified grow-journal entries newest-first."""
     items: list[JournalTimelineItem] = []
-    linked_snapshot_paths = {p for j in journal for p in j.snapshot_paths}
-
-    for idx, ph in enumerate(phases):
-        items.append(
-            {
-                "id": f"phase-{idx}-{int(ph.started_at.timestamp())}",
-                "kind": "phase",
-                "timestamp_utc": ph.started_at.isoformat(),
-                "phase": ph.phase,
-                "phase_label": t_or(lang, f"phases.{ph.phase}", ph.phase),
-                "duration_days": ph.duration_days,
-                "ended_at": ph.ended_at.isoformat() if ph.ended_at is not None else None,
-                "custom_recipe_name": ph.custom_recipe_name,
-            }
-        )
 
     for j_entry in journal:
         j_dict = journal_entry_to_dict(j_entry)
-        j_paths = list(j_entry.snapshot_paths)
-        j_urls = [url for p in j_paths if (url := _snapshot_api_url(entry_id, p)) is not None]
+        primary_tag, primary_icon = _resolve_primary_tag_and_icon(j_entry)
+        tag_labels = [labels.get(f"cat_{tag}", tag) for tag in j_entry.tags]
+        media_items: list[JournalMediaItem] = [
+            {
+                "file_path": m.file_path,
+                "image_url": _snapshot_api_url(entry_id, m.file_path),
+                "captured_at": m.captured_at.isoformat(),
+                "source": m.source,
+                "camera_id": m.camera_id,
+                "camera_label": m.camera_label,
+                "slot_key": m.slot_key,
+                "exclude_from_timelapse": m.exclude_from_timelapse,
+            }
+            for m in j_entry.media
+        ]
         timeline_entry: JournalTimelineItem = {
-            "id": f"journal-{j_entry.entry_id}",
-            "kind": "journal",
-            "entry_id": j_dict["entry_id"],
+            "id": j_entry.entry_id,
+            "entry_id": j_entry.entry_id,
             "timestamp_utc": j_dict["timestamp_utc"],
             "run_day": j_dict["run_day"],
             "phase": j_dict["phase"],
             "phase_label": t_or(lang, f"phases.{j_entry.phase}", j_entry.phase),
             "phase_day": j_dict["phase_day"],
-            "category": j_dict["category"],
-            "category_label": labels.get(f"cat_{j_entry.category}", j_entry.category),
-            "category_icon": _JOURNAL_CATEGORY_ICONS.get(j_entry.category, "mdi:note-text-outline"),
+            "tags": list(j_entry.tags),
+            "tag_labels": tag_labels,
+            "primary_tag": primary_tag,
+            "primary_icon": primary_icon,
             "text": j_dict["text"],
+            "starred": j_entry.starred,
+            "media": media_items,
             "canopy_temp_c": j_dict["canopy_temp_c"],
             "canopy_rh_pct": j_dict["canopy_rh_pct"],
             "leaf_vpd_kpa": j_dict["leaf_vpd_kpa"],
-            "snapshot_paths": j_paths,
-            "image_urls": j_urls,
         }
         if "body" in j_dict and j_dict["body"] is not None:
             timeline_entry["body"] = j_dict["body"]
@@ -178,33 +193,6 @@ def _serialize_timeline_items(
         if "trichome_reading" in j_dict and j_dict["trichome_reading"] is not None:
             timeline_entry["trichome_reading"] = j_dict["trichome_reading"]
         items.append(timeline_entry)
-
-    for idx, snap in enumerate(snapshots):
-        # Omit snapshots already embedded in a journal card to avoid timeline duplicates.
-        if snap.file_path in linked_snapshot_paths:
-            continue
-        items.append(
-            {
-                "id": f"snap-{idx}-{int(snap.captured_at.timestamp())}",
-                "kind": "snapshot",
-                "timestamp_utc": snap.captured_at.isoformat(),
-                "run_day": snap.run_day,
-                "phase": snap.phase,
-                "phase_label": t_or(lang, f"phases.{snap.phase}", snap.phase),
-                "phase_day": snap.phase_day,
-                "slot_key": snap.slot_key,
-                "canopy_temp_c": snap.canopy_temp_c,
-                "canopy_rh_pct": snap.canopy_rh_pct,
-                "leaf_vpd_kpa": snap.leaf_vpd_kpa,
-                "file_path": snap.file_path,
-                "image_url": _snapshot_api_url(entry_id, snap.file_path),
-                "camera_id": snap.camera_id,
-                "camera_label": snap.camera_label,
-                "note": snap.note,
-                "starred": snap.starred,
-                "exclude_from_timelapse": snap.exclude_from_timelapse,
-            }
-        )
 
     items.sort(key=_timeline_sort_key, reverse=True)
     return items
@@ -224,8 +212,8 @@ def resolve_active_timelapse_rel_paths(
     state = entry.runtime_data.coordinator.stored_state
     configured_cams = resolve_configured_cameras(entry.options)
     paths: list[str] = [timelapse_rel_path_for_run(gb_name, state.current_run_id)]
-    for bucket in group_snapshots_by_camera(
-        state.current_run_snapshots, configured_cameras=configured_cams
+    for bucket in group_media_by_camera(
+        state.current_run_journal, configured_cameras=configured_cams
     ):
         rel = timelapse_rel_path_for_run(
             gb_name,
@@ -252,14 +240,14 @@ def _primary_archived_timelapse(
 
 
 def _primary_timelapse_eligible_count(
-    snapshots: Sequence[RunSnapshotRecord],
+    journal: Sequence[RunJournalEntry],
     *,
     configured_cameras: tuple[ConfiguredCamera, ...],
 ) -> int:
-    """Count non-excluded camera snapshots in the primary timelapse bucket."""
-    for bucket in group_snapshots_by_camera(snapshots, configured_cameras=configured_cameras):
+    """Count non-excluded camera media frames in the primary timelapse bucket."""
+    for bucket in group_media_by_camera(journal, configured_cameras=configured_cameras):
         if bucket.is_primary:
-            return len(filter_timelapse_snapshots(bucket.snapshots))
+            return len(filter_timelapse_media(bucket.media))
     return 0
 
 
@@ -286,9 +274,9 @@ def _build_active_run_summary(
     active_kwh = round(view.energy_kwh, 2)
     cur_tl_rel = timelapse_rel_path_for_run(gb_name, state.current_run_id)
     cur_has_tl = cur_tl_rel in existing_active_tl_paths
-    snap_count = len(state.current_run_snapshots)
+    snap_count = len(unique_run_media(state.current_run_journal))
     eligible_tl_count = _primary_timelapse_eligible_count(
-        state.current_run_snapshots,
+        state.current_run_journal,
         configured_cameras=configured_cameras,
     )
     cur_meta = state.current_run_metadata
@@ -367,9 +355,9 @@ def _build_archived_run_summary(
     tl_rel = _primary_archived_timelapse(run, primary_camera_id=primary_camera_id)
     has_tl = bool(tl_rel)
     default_tl_rel = tl_rel or timelapse_rel_path_for_run(gb_name, run.run_id)
-    snap_count = len(run.snapshots)
+    snap_count = len(unique_run_media(run.journal))
     eligible_tl_count = _primary_timelapse_eligible_count(
-        run.snapshots,
+        run.journal,
         configured_cameras=configured_cameras,
     )
     meta = run.metadata
@@ -431,7 +419,7 @@ def _build_camera_meta_list(
     selected_run_id: str,
     selected_is_active: bool,
     selected_archived: LastRunSummary | None,
-    selected_snapshots: list[RunSnapshotRecord] | tuple[RunSnapshotRecord, ...],
+    selected_journal: Sequence[RunJournalEntry],
     configured_cameras: tuple[ConfiguredCamera, ...],
     timelapse_enabled: bool,
     existing_active_tl_paths: set[str],
@@ -441,7 +429,7 @@ def _build_camera_meta_list(
     archived_tl_map = (
         dict(selected_archived.timelapse_paths) if selected_archived is not None else {}
     )
-    buckets = group_snapshots_by_camera(selected_snapshots, configured_cameras=configured_cameras)
+    buckets = group_media_by_camera(selected_journal, configured_cameras=configured_cameras)
     cameras_meta: list[JournalCameraMeta] = []
     for bucket in buckets:
         if bucket.camera_id is None:
@@ -452,7 +440,7 @@ def _build_camera_meta_list(
             if cfg_cam is not None
             else (bucket.label or friendly_entity_name(hass, bucket.camera_id))
         )
-        eligible = filter_timelapse_snapshots(bucket.snapshots)
+        eligible = filter_timelapse_media(bucket.media)
         canonical_tl = timelapse_rel_path_for_run(
             gb_name,
             selected_run_id,
@@ -477,7 +465,7 @@ def _build_camera_meta_list(
                 "label": label,
                 "slug": bucket.slug,
                 "is_primary": bucket.is_primary,
-                "snapshot_count": len(bucket.snapshots),
+                "snapshot_count": len(bucket.media),
                 "has_timelapse": has_tl,
                 "timelapse_url": _snapshot_api_url(entry_id, tl_rel) if has_tl else None,
                 "timelapse_generate_url": (
@@ -499,7 +487,7 @@ def build_journal_response(
     run_id: str | None = None,
     active_timelapse_rel_paths: set[str] | None = None,
 ) -> JournalPayload:
-    """Build grow-journal, photo-timeline, and run-history payload for ``kraut_control/journal``."""
+    """Build unified grow-journal, photo-gallery, and run-history payload for ``kraut_control/journal``."""
     resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
     dash_labels = t_section(resolved_lang, "dashboard")
     card_labels = t_section(resolved_lang, "backend_widgets.journal")
@@ -569,19 +557,14 @@ def build_journal_response(
         selected_summary = next(
             item for item in archived_summaries if item["run_id"].strip().lower() == chosen_lower
         )
-        selected_phases: list[PhaseRecord] | tuple[PhaseRecord, ...] = chosen_archived.phase_history
-        selected_journal: list[RunJournalEntry] | tuple[RunJournalEntry, ...] = (
-            chosen_archived.journal
-        )
-        selected_snapshots: list[RunSnapshotRecord] | tuple[RunSnapshotRecord, ...] = (
-            chosen_archived.snapshots
-        )
+        selected_phases: Sequence[PhaseRecord] = chosen_archived.phase_history
+        selected_journal: Sequence[RunJournalEntry] = chosen_archived.journal
     else:
         selected_summary = active_summary
         selected_phases = state.current_run_phase_history
         selected_journal = state.current_run_journal
-        selected_snapshots = state.current_run_snapshots
 
+    selected_media = unique_run_media(selected_journal)
     has_camera = bool(configured_cameras)
     cameras_meta = _build_camera_meta_list(
         hass,
@@ -590,20 +573,20 @@ def build_journal_response(
         selected_run_id=selected_summary["run_id"],
         selected_is_active=selected_archived is None,
         selected_archived=selected_archived,
-        selected_snapshots=selected_snapshots,
+        selected_journal=selected_journal,
         configured_cameras=configured_cameras,
         timelapse_enabled=timelapse_enabled,
         existing_active_tl_paths=existing_active_tls,
     )
     targets = coord.build_effective_targets()
 
-    categories: list[JournalCategoryMeta] = [
+    preset_tags: list[JournalTagMeta] = [
         {
-            "id": cat,
-            "label": card_labels.get(f"cat_{cat}", cat),
-            "icon": _JOURNAL_CATEGORY_ICONS.get(cat, "mdi:note-text-outline"),
+            "id": tag,
+            "label": card_labels.get(f"cat_{tag}", tag),
+            "icon": _JOURNAL_TAG_ICONS.get(tag, "mdi:tag-outline"),
         }
-        for cat in JOURNAL_CATEGORIES
+        for tag in JOURNAL_PRESET_TAGS
     ]
 
     phases_payload: list[JournalPhaseSegment] = [
@@ -635,23 +618,21 @@ def build_journal_response(
         "is_lights_on": coord.is_currently_lights_on(),
         "dark_period_light_leak_guard": targets.dark_period_light_leak_guard,
         "can_capture_snapshot_now": has_camera and coord.camera_capture_block_key() is None,
-        "has_latest_snapshot": bool(state.current_run_snapshots),
+        "has_latest_snapshot": bool(unique_run_media(state.current_run_journal)),
         "timelapse_enabled": timelapse_enabled,
         "runs": runs,
         "selected_run": selected_summary,
         "export_zip_all_url": f"{API_EXPORT_ZIP_BASE_URL}/{entry.entry_id}/all",
         "phases": phases_payload,
         "snapshots": [
-            _serialize_snapshot_item(entry.entry_id, snap, lang=resolved_lang)
-            for snap in selected_snapshots
+            _serialize_snapshot_item(entry.entry_id, rec, lang=resolved_lang)
+            for rec in selected_media
         ],
         "timeline": _serialize_timeline_items(
             entry_id=entry.entry_id,
-            phases=selected_phases,
             journal=selected_journal,
-            snapshots=selected_snapshots,
             lang=resolved_lang,
             labels=card_labels,
         ),
-        "categories": categories,
+        "preset_tags": preset_tags,
     }

@@ -44,7 +44,7 @@ from ...i18n import (
 )
 from ...identifiers import entry_display_name, friendly_entity_name, strip_actuator_role_prefix
 from ...models import KrautControlConfigEntry
-from ...runs.snapshots import group_snapshots_by_camera
+from ...runs.snapshots import group_media_by_camera
 from ...telemetry import read_curing_containers
 from ..const import DASHBOARD_URL_PATH, LUNG_ROOMS_VIEW_PATH
 from ..dashboard.common import (
@@ -843,19 +843,17 @@ def build_growbox_overview_response(
     camera_eid = primary_camera_entity_id(entry.options)
     last_snapshot_url: str | None = None
     if camera_eid is not None:
-        camera_snapshots = [rec for rec in stored.current_run_snapshots if rec.source == "camera"]
-        if camera_snapshots:
-            buckets = group_snapshots_by_camera(
-                camera_snapshots,
-                configured_cameras=resolve_configured_cameras(entry.options),
-            )
-            primary_bucket = next(
-                (bucket for bucket in buckets if bucket.camera_id == camera_eid),
-                None,
-            )
-            if primary_bucket is not None and primary_bucket.snapshots:
-                newest = max(primary_bucket.snapshots, key=lambda rec: rec.captured_at)
-                last_snapshot_url = _snapshot_api_url(entry.entry_id, newest.file_path)
+        buckets = group_media_by_camera(
+            stored.current_run_journal,
+            configured_cameras=resolve_configured_cameras(entry.options),
+        )
+        primary_bucket = next(
+            (bucket for bucket in buckets if bucket.camera_id == camera_eid),
+            None,
+        )
+        if primary_bucket is not None and primary_bucket.media:
+            newest = max(primary_bucket.media, key=lambda rec: rec.captured_at)
+            last_snapshot_url = _snapshot_api_url(entry.entry_id, newest.file_path)
     mode_val = operating_mode.value
     mode_label = overview_labels.get(f"mode_{mode_val}", mode_val)
 

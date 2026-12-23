@@ -31,7 +31,6 @@ from ...models import KrautControlConfigEntry
 from ...persistence import (
     LastRunSummary,
     PhaseRecord,
-    RunSnapshotRecord,
     StoredGrowboxState,
     compute_yield_grams_per_kwh,
 )
@@ -49,7 +48,12 @@ from ..export_schema import (
 from ..journal import journal_entry_to_dict
 from ..metrics import compute_run_summary_view, resolve_run_display_name
 from ..repository import runs_of
-from ..snapshots import async_generate_run_timelapse, timelapse_rel_path_for_run
+from ..snapshots import (
+    ProjectedRunMedia,
+    async_generate_run_timelapse,
+    timelapse_rel_path_for_run,
+    unique_run_media,
+)
 from .statistics import (
     _async_query_period_statistics,
     _discover_metric_entities,
@@ -259,7 +263,7 @@ def _phase_record_to_export_dict(
     return payload
 
 
-def _snapshot_record_to_export_dict(rec: RunSnapshotRecord) -> ExportSnapshot:
+def _projected_media_to_export_snapshot(rec: ProjectedRunMedia) -> ExportSnapshot:
     return {
         "captured_at": rec.captured_at.isoformat(),
         "file_path": rec.file_path,
@@ -272,7 +276,7 @@ def _snapshot_record_to_export_dict(rec: RunSnapshotRecord) -> ExportSnapshot:
         "leaf_vpd_kpa": rec.leaf_vpd_kpa,
         "camera_id": rec.camera_id,
         "camera_label": rec.camera_label,
-        "note": rec.note,
+        "note": rec.text or None,
         "starred": rec.starred,
         "exclude_from_timelapse": rec.exclude_from_timelapse,
     }
@@ -319,7 +323,9 @@ def _archived_run_to_dict(run: LastRunSummary, *, currency: str) -> ExportRun:
         "phase_history": [
             _phase_record_to_export_dict(rec, now=run.finished_at) for rec in run.phase_history
         ],
-        "snapshots": [_snapshot_record_to_export_dict(rec) for rec in run.snapshots],
+        "snapshots": [
+            _projected_media_to_export_snapshot(rec) for rec in unique_run_media(run.journal)
+        ],
         "journal": [journal_entry_to_dict(item) for item in run.journal],
         "notes": run.notes,
         "export_path": run.export_path,
@@ -406,7 +412,10 @@ def _build_current_run_dict(
             )
             for rec in phases
         ],
-        "snapshots": [_snapshot_record_to_export_dict(rec) for rec in state.current_run_snapshots],
+        "snapshots": [
+            _projected_media_to_export_snapshot(rec)
+            for rec in unique_run_media(state.current_run_journal)
+        ],
         "journal": [journal_entry_to_dict(item) for item in state.current_run_journal],
         "notes": None,
         "export_path": None,
