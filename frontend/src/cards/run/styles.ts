@@ -2,9 +2,10 @@
  * Styles for `custom:kraut-control-run-card`.
  *
  * Follows `docs/dev/UI_STYLE_GUIDE.md` (`KC_TOKENS`, `KC_CARD_CHROME_STYLES`,
- * `KC_BUTTON_STYLES`, `KC_ALERT_STYLES`, MDI-only icons, strict >= 12px floor,
- * WCAG 2.1 AA contrast in Light & Dark themes, touch targets >= 28px, and
- * zero-overflow responsiveness across 360px mobile and >= 560px wide layouts).
+ * `KC_BUTTON_STYLES`, `KC_ALERT_STYLES`, `KC_SEGMENTED_STYLES`,
+ * `KC_DIVIDER_LIST_STYLES`, MDI-only icons, strict >= 12px floor, WCAG 2.1 AA
+ * contrast in Light & Dark themes, logical RTL properties, touch targets
+ * >= 28px, and zero-overflow responsiveness across 360px..1280px).
  */
 
 import { css } from "lit";
@@ -23,7 +24,22 @@ export const RUN_CARD_STYLES = css`
     --run-error-text: color-mix(in srgb, var(--error-color, #e53935) 74%, var(--primary-text-color));
   }
 
-  /* ── Tier 1: Top-First Overdue Maintenance Banner ──────────────────────── */
+  /* ── Shared Compact Section-Header Button Scale ────────────────────────── */
+  .run-compact-btn {
+    min-height: 28px;
+    padding: 4px 10px 2px;
+    font-size: var(--kc-font-xs);
+    --mdc-icon-size: 14px;
+    flex-shrink: 0;
+  }
+
+  /* ── Tier 1: Top-First Actionable Alerts & Shift ───────────────────────── */
+  .run-top-alerts {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
   .run-top-alert {
     margin-top: 0;
     align-items: center;
@@ -36,6 +52,16 @@ export const RUN_CARD_STYLES = css`
   .run-top-alert-body ha-icon {
     --mdc-icon-size: 18px;
     color: var(--run-icon-error);
+  }
+
+  .run-slot-alert .kc-alert-body ha-icon {
+    color: var(--run-icon-ok);
+  }
+
+  .run-alert-jump-btn {
+    min-height: 28px;
+    padding: 4px 10px 2px;
+    flex-shrink: 0;
   }
 
   /* ── Block 1: Run Identity Header ──────────────────────────────────────── */
@@ -63,7 +89,7 @@ export const RUN_CARD_STYLES = css`
   .run-titles {
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 2px;
     flex: 1 1 0%;
     min-width: 0;
   }
@@ -78,8 +104,8 @@ export const RUN_CARD_STYLES = css`
   }
 
   .run-name {
-    font-size: var(--kc-font-m);
-    font-weight: 500;
+    font-size: var(--kc-font-subhead, 0.9375rem);
+    font-weight: 600;
     line-height: var(--kc-lh-tight);
     color: var(--primary-text-color);
     flex: 1 1 112px;
@@ -93,10 +119,15 @@ export const RUN_CARD_STYLES = css`
     display: inline-flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 4px 5px;
+    gap: 2px 3px;
     font-size: var(--kc-font-xs);
     line-height: 1.3;
     color: var(--secondary-text-color);
+  }
+
+  /* Flush-align clickable Day trigger directly underneath the run title edge. */
+  .run-days-row.has-start-btn {
+    margin-inline-start: -6px;
   }
 
   .run-day-btn {
@@ -104,8 +135,9 @@ export const RUN_CARD_STYLES = css`
     display: inline-flex;
     align-items: center;
     min-height: 28px;
-    padding: 2px 6px;
-    margin: 0;
+    padding: 4px 6px;
+    margin-block: -5px;
+    margin-inline: 0;
     border: none;
     border-radius: var(--kc-radius-s);
     background: transparent;
@@ -113,7 +145,7 @@ export const RUN_CARD_STYLES = css`
     font-family: inherit;
     font-size: inherit;
     font-weight: 500;
-    text-decoration: underline dotted color-mix(in srgb, currentColor 48%, transparent);
+    text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent);
     text-underline-offset: 2px;
     cursor: pointer;
     transition: color 0.15s ease, background-color 0.15s ease, text-decoration-color 0.15s ease;
@@ -151,9 +183,246 @@ export const RUN_CARD_STYLES = css`
     white-space: nowrap;
   }
 
+  /* ── Segmented Tab Bar & Panels ────────────────────────────────────────── */
+  .run-tabs {
+    display: flex;
+    width: 100%;
+  }
+
+  .run-tab-btn {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 30px;
+    padding-inline: 8px;
+    gap: 5px;
+  }
+
+  .run-tab-lbl {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .run-tab-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    transform: translateY(-1px);
+  }
+
+  .run-tab-dot.is-ok {
+    background: var(--run-icon-ok);
+  }
+
+  .run-tab-dot.is-warn {
+    background: var(--run-icon-warn);
+  }
+
+  .run-tab-dot.is-error {
+    background: var(--run-icon-error);
+  }
+
+  .run-tab-panel {
+    min-width: 0;
+  }
+
+  .run-tab-section {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    min-width: 0;
+  }
+
+  /* ── Overview Clickable Teaser Rows ────────────────────────────────────── */
+  .run-teaser-section {
+    min-width: 0;
+  }
+
+  .run-teaser-list {
+    gap: 0;
+  }
+
+  .run-teaser-btn {
+    position: relative;
+    appearance: none;
+    box-sizing: border-box;
+    width: calc(100% + 12px);
+    margin: 0;
+    margin-inline: -6px;
+    padding: 8px 6px;
+    border: none;
+    border-radius: var(--kc-radius-s);
+    background: transparent;
+    color: var(--primary-text-color);
+    font-family: inherit;
+    text-align: start;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+  }
+
+  /* Keep hairline dividers flush with card content edges (never overhanging with the hover bleed). */
+  .run-teaser-btn + .run-teaser-btn::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    inset-inline: 6px;
+    height: 1px;
+    background: var(--kc-divider);
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+  }
+
+  .run-teaser-btn:first-child {
+    padding-top: 4px;
+  }
+
+  .run-teaser-btn:last-child {
+    padding-bottom: 4px;
+  }
+
+  .run-teaser-btn:hover {
+    background: var(--kc-hover-bg);
+  }
+
+  .run-teaser-btn:hover::before,
+  .run-teaser-btn:hover + .run-teaser-btn::before {
+    opacity: 0;
+  }
+
+  .run-teaser-btn:hover .kc-drill-icon {
+    opacity: 1;
+    color: var(--run-primary-icon);
+  }
+
+  .run-teaser-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .run-teaser-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--kc-font-s);
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--primary-text-color);
+    --mdc-icon-size: 16px;
+    min-width: 0;
+  }
+
+  .run-teaser-title ha-icon {
+    color: var(--secondary-text-color);
+    flex-shrink: 0;
+  }
+
+  .run-teaser-end {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .run-teaser-stat {
+    font-size: var(--kc-font-xs);
+    font-weight: 500;
+    color: var(--secondary-text-color);
+  }
+
+  .run-teaser-watts {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: var(--kc-font-xs);
+    font-weight: 600;
+    color: var(--primary-text-color);
+    --mdc-icon-size: 14px;
+  }
+
+  .run-teaser-watts.is-error {
+    color: var(--run-error-text);
+  }
+
+  .run-teaser-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px 5px;
+    font-size: var(--kc-font-xs);
+    line-height: 1.35;
+    color: var(--secondary-text-color);
+  }
+
+  .run-teaser-meta-split {
+    justify-content: space-between;
+    gap: 2px 10px;
+  }
+
+  .run-mini-track {
+    display: block;
+    width: 100%;
+    height: 6px;
+    margin-block: 1px;
+    border-radius: var(--kc-radius-pill);
+    background: var(--run-tile-bg);
+    box-shadow: inset 0 0 0 1px var(--kc-divider);
+    overflow: hidden;
+  }
+
+  .run-mini-fill {
+    display: block;
+    height: 100%;
+    border-radius: var(--kc-radius-pill);
+    background: var(--run-icon-ok);
+    transition: width 0.25s ease;
+  }
+
+  .run-mini-fill.has-wear {
+    min-width: 3px;
+  }
+
+  .run-mini-fill.is-warn {
+    background: var(--run-icon-warn);
+  }
+
+  .run-mini-fill.is-error {
+    background: var(--run-icon-error);
+  }
+
+  .run-mini-fill.is-muted {
+    background: var(--run-primary-icon);
+  }
+
+  .run-mini-plan-bar {
+    display: flex;
+    width: 100%;
+    height: 6px;
+    margin-block: 1px;
+    gap: 2px;
+    border-radius: var(--kc-radius-pill);
+    background: var(--run-tile-bg);
+    box-shadow: inset 0 0 0 1px var(--kc-divider);
+    overflow: hidden;
+  }
+
   /* ── KPI Tiles (Stability & Energy; builds on KC_KPI_TILE_STYLES) ──────── */
+  .run-kpi-grid {
+    min-width: 0;
+  }
+
   .run-kpi-tile {
     --kc-kpi-bg: var(--run-tile-bg);
+    padding: 9px 11px;
+    gap: 3px;
   }
 
   .run-kpi-tile.is-static {
@@ -226,6 +495,12 @@ export const RUN_CARD_STYLES = css`
     color: var(--run-primary-icon);
   }
 
+  .run-kpi-val {
+    font-size: var(--kc-font-subhead, 0.9375rem);
+    font-weight: 700;
+    line-height: 1.25;
+  }
+
   .run-kpi-val.is-muted {
     font-size: var(--kc-font-s);
     font-weight: 500;
@@ -234,24 +509,58 @@ export const RUN_CARD_STYLES = css`
 
   .run-kpi-sub {
     font-size: var(--kc-font-xs);
-    line-height: 1.28;
+    line-height: 1.3;
     color: var(--run-tile-muted);
     overflow-wrap: break-word;
   }
 
   .run-kpi-range {
     font-size: var(--kc-font-xs);
-    line-height: 1.25;
+    line-height: 1.28;
     font-weight: 500;
     color: var(--run-tile-muted);
     overflow-wrap: break-word;
   }
 
-  .run-role-block {
+  .run-kpi-sub.is-warn,
+  .run-kpi-sub.is-error {
+    color: var(--primary-text-color);
+    font-weight: 500;
+  }
+
+  /* ── Energy Tab: kWh Strip & Role Breakdown ────────────────────────────── */
+  .run-energy-grid {
+    min-width: 0;
+  }
+
+  .run-energy-kwh-strip {
     display: flex;
-    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    padding-top: 2px;
+  }
+
+  .run-energy-kwh-item {
+    display: inline-flex;
+    align-items: center;
     gap: 6px;
-    padding-top: 4px;
+    font-size: var(--kc-font-xs);
+    line-height: 1.3;
+    color: var(--secondary-text-color);
+  }
+
+  .run-energy-lifetime-lbl {
+    font-weight: 500;
+  }
+
+  .run-kwh-btn {
+    margin-inline: -4px;
+  }
+
+  .run-role-block {
+    gap: 7px;
   }
 
   .run-role-heading {
@@ -280,9 +589,9 @@ export const RUN_CARD_STYLES = css`
   .run-role-legend {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px 10px;
+    gap: 4px 12px;
     font-size: var(--kc-font-xs);
-    line-height: 1.3;
+    line-height: 1.35;
     color: var(--secondary-text-color);
   }
 
@@ -314,19 +623,28 @@ export const RUN_CARD_STYLES = css`
     white-space: nowrap;
   }
 
-  .run-kpi-sub.is-warn,
-  .run-kpi-sub.is-error {
-    color: var(--primary-text-color);
-    font-weight: 500;
-  }
-
-  /* ── Section Dividers & Subheaders ─────────────────────────────────────── */
+  /* ── Section Dividers & Unified Subheaders ─────────────────────────────── */
   .run-section {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 9px;
+    padding-top: 12px;
+    border-top: 1px solid var(--kc-divider);
+  }
+
+  .run-subblock {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
     padding-top: 10px;
     border-top: 1px solid var(--kc-divider);
+  }
+
+  .run-harvest-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 4px;
   }
 
   .run-sec-head {
@@ -346,11 +664,16 @@ export const RUN_CARD_STYLES = css`
     max-width: 100%;
     gap: 4px 6px;
     min-width: 0;
-    font-size: var(--kc-font-xs);
+    font-size: var(--kc-font-s);
     font-weight: 600;
-    letter-spacing: 0.02em;
+    line-height: 1.3;
+    color: var(--primary-text-color);
+    --mdc-icon-size: 16px;
+  }
+
+  .run-sec-title ha-icon {
     color: var(--secondary-text-color);
-    --mdc-icon-size: 15px;
+    flex-shrink: 0;
   }
 
   .run-sec-title kc-tooltip {
@@ -384,7 +707,7 @@ export const RUN_CARD_STYLES = css`
     color: var(--run-icon-error);
   }
 
-  /* ── Block 3: Carbon Filter (AKF) Wear Bar ─────────────────────────────── */
+  /* ── Carbon Filter (AKF) Wear Bar ──────────────────────────────────────── */
   .run-akf-reset-btn {
     flex-shrink: 0;
   }
@@ -442,7 +765,8 @@ export const RUN_CARD_STYLES = css`
     gap: 4px;
     min-height: 28px;
     padding: 2px 6px;
-    margin: -2px -6px -2px 0;
+    margin-block: -2px;
+    margin-inline: 0 -6px;
     border: none;
     border-radius: var(--kc-radius-s);
     background: transparent;
@@ -485,7 +809,7 @@ export const RUN_CARD_STYLES = css`
     align-items: center;
     gap: 5px;
     color: var(--primary-text-color);
-    font-weight: 600;
+    font-weight: 500;
   }
 
   .run-akf-mult {
@@ -502,7 +826,7 @@ export const RUN_CARD_STYLES = css`
     flex-shrink: 0;
   }
 
-  /* ── Block 2b: Gradual Light Shift & Editable Phase Plan ───────────────── */
+  /* ── Gradual Light Shift & Decluttered Phase Plan ──────────────────────── */
   .run-shift-row {
     display: flex;
     align-items: center;
@@ -519,18 +843,17 @@ export const RUN_CARD_STYLES = css`
   }
 
   .run-shift-cancel-btn {
-    min-height: 28px;
     flex-shrink: 0;
   }
 
   .run-plan-total {
+    font-size: var(--kc-font-xs);
     font-weight: 500;
     color: var(--secondary-text-color);
   }
 
   .run-plan-edit-btn {
     flex-shrink: 0;
-    min-height: 28px;
   }
 
   .run-plan-due {
@@ -554,46 +877,108 @@ export const RUN_CARD_STYLES = css`
     font-weight: 400;
   }
 
-  .run-plan-track {
+  .run-plan-bar {
     display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
+    width: 100%;
+    height: 8px;
+    gap: 2px;
+    border-radius: var(--kc-radius-pill);
+    background: var(--run-tile-bg);
+    box-shadow: inset 0 0 0 1px var(--kc-divider);
+    overflow: hidden;
   }
 
-  .run-plan-step {
+  .run-plan-bar-seg {
+    height: 100%;
+    min-width: 4px;
+    background: color-mix(in srgb, var(--run-seg-color, #64748b) 72%, var(--primary-text-color));
+  }
+
+  .run-plan-bar-seg.is-completed {
+    opacity: 0.48;
+  }
+
+  .run-plan-bar-seg.is-upcoming {
+    background: color-mix(in srgb, var(--run-seg-color, #64748b) 22%, var(--run-tile-bg));
+  }
+
+  .run-plan-bar-seg.is-active {
+    opacity: 1;
+  }
+
+  .run-plan-bar-seg.is-active.is-due {
+    background: var(--run-icon-warn);
+  }
+
+  .run-plan-list {
+    margin-top: 2px;
+  }
+
+  .run-plan-row {
+    position: relative;
     box-sizing: border-box;
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    gap: 5px;
-    max-width: 100%;
-    padding: 4px 8px;
-    border-radius: var(--kc-radius-s);
-    border: 1px solid var(--kc-divider);
-    background: var(--run-tile-bg);
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 30px;
+    margin-inline: -6px;
+    padding: 4px 6px;
+    border-top: none;
     font-size: var(--kc-font-xs);
-    line-height: 1.25;
+    line-height: 1.3;
     color: var(--secondary-text-color);
   }
 
-  .run-plan-step.is-completed {
+  /* Flush divider aligned to card content edges (no overhang past progress bar). */
+  .run-plan-row + .run-plan-row::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    inset-inline: 6px;
+    height: 1px;
+    background: var(--kc-divider);
+    pointer-events: none;
+  }
+
+  .run-plan-row.is-active::before,
+  .run-plan-row.is-active + .run-plan-row::before,
+  .run-plan-row.is-warn::before,
+  .run-plan-row.is-warn + .run-plan-row::before {
+    opacity: 0;
+  }
+
+  /* Non-interactive phase rows stay calm on hover unless active/warn. */
+  .run-plan-row:not(.is-active):not(.is-warn):hover {
+    background: transparent;
+  }
+
+  .run-plan-row.is-completed {
     color: var(--run-tile-muted);
-    border-style: dashed;
   }
 
-  .run-plan-step.is-custom:not(.is-active) {
-    border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 42%, var(--kc-divider));
-  }
-
-  .run-plan-step.is-active {
-    border-color: color-mix(in srgb, var(--run-phase-color) 65%, transparent);
-    background: color-mix(in srgb, var(--run-phase-color) 13%, var(--kc-surface-card));
+  .run-plan-row.is-active {
     color: var(--primary-text-color);
     font-weight: 600;
   }
 
-  .run-plan-step.is-active.is-due {
-    border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 65%, transparent);
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 13%, var(--kc-surface-card));
+  .run-plan-row.is-custom:not(.is-active) .run-plan-step-name {
+    color: var(--primary-text-color);
+  }
+
+  .run-plan-row-main {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+
+  .run-plan-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--run-seg-color, #64748b) 70%, var(--primary-text-color));
+    flex-shrink: 0;
   }
 
   .run-plan-step-name {
@@ -602,10 +987,27 @@ export const RUN_CARD_STYLES = css`
     white-space: nowrap;
   }
 
+  .run-plan-custom-tag {
+    min-height: 18px;
+    padding: 2px 6px 0;
+    font-weight: 500;
+    flex-shrink: 0;
+  }
+
   .run-plan-step-days {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     font-weight: 600;
     color: var(--primary-text-color);
     white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .run-plan-done-icon {
+    --mdc-icon-size: 13px;
+    color: var(--run-icon-ok);
+    flex-shrink: 0;
   }
 
   .run-plan-editor {
@@ -658,15 +1060,7 @@ export const RUN_CARD_STYLES = css`
     gap: 8px;
   }
 
-  /* ── Block 2c: Advisory Harvest Readiness Assistant ────────────────────── */
-  .run-harvest-head-right {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-  }
-
+  /* ── Decluttered Advisory Harvest Readiness ────────────────────────────── */
   .run-harvest-chip {
     font-size: var(--kc-font-xs);
   }
@@ -686,13 +1080,17 @@ export const RUN_CARD_STYLES = css`
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 4px 8px;
+    gap: 6px 8px;
   }
 
   .run-harvest-day-lbl {
     font-size: var(--kc-font-xs);
     font-weight: 500;
-    color: var(--primary-text-color);
+    color: var(--secondary-text-color);
+  }
+
+  .run-target-btn {
+    flex-shrink: 0;
   }
 
   .run-harvest-target-chip {
@@ -721,42 +1119,33 @@ export const RUN_CARD_STYLES = css`
     width: 110px;
   }
 
-  .run-trichome-box {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 8px 10px;
-    border-radius: var(--kc-radius-m);
-    border: 1px solid var(--kc-divider);
-    background: var(--run-tile-bg);
-  }
-
   .run-trichome-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 6px 8px;
   }
 
   .run-trichome-title {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    font-size: var(--kc-font-xs);
+    gap: 6px;
+    font-size: var(--kc-font-s);
     font-weight: 600;
+    line-height: 1.3;
     color: var(--primary-text-color);
-    --mdc-icon-size: 15px;
+    --mdc-icon-size: 16px;
   }
 
-  .run-trichome-stage {
-    font-weight: 500;
+  .run-trichome-title ha-icon {
     color: var(--secondary-text-color);
+    flex-shrink: 0;
   }
 
   .run-trichome-bar {
     height: 8px;
-    background: var(--kc-surface-card);
+    background: var(--run-tile-bg);
   }
 
   .run-trichome-meta {
@@ -764,8 +1153,9 @@ export const RUN_CARD_STYLES = css`
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 4px 8px;
+    gap: 2px 10px;
     font-size: var(--kc-font-xs);
+    line-height: 1.35;
     color: var(--secondary-text-color);
   }
 
@@ -778,8 +1168,10 @@ export const RUN_CARD_STYLES = css`
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding-top: 6px;
-    border-top: 1px solid var(--kc-divider);
+    padding: 8px;
+    border-radius: var(--kc-radius-m);
+    border: 1px solid var(--kc-divider);
+    background: var(--run-tile-bg);
   }
 
   .run-trichome-inputs {
@@ -805,7 +1197,7 @@ export const RUN_CARD_STYLES = css`
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 5px;
   }
 
   .run-harvest-check-item {
@@ -840,9 +1232,7 @@ export const RUN_CARD_STYLES = css`
   }
 
   .run-harvest-slot-box {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
+    gap: 8px;
   }
 
   .run-harvest-slot-controls {
@@ -850,26 +1240,17 @@ export const RUN_CARD_STYLES = css`
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 6px 10px;
+    gap: 8px 10px;
   }
 
-  .run-harvest-slot-seg {
-    display: inline-flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-
-  .run-harvest-slot-seg .is-active {
-    border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 55%, transparent);
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, var(--kc-surface-card));
-    color: var(--primary-text-color);
-    font-weight: 600;
+  .run-harvest-slot-seg .kc-seg-btn {
+    padding-inline: 9px;
   }
 
   .run-harvest-ready-lbl {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 7px;
     font-size: var(--kc-font-xs);
     font-weight: 500;
     color: var(--primary-text-color);
@@ -877,20 +1258,46 @@ export const RUN_CARD_STYLES = css`
     min-height: 28px;
   }
 
+  /* Theme-aware checkbox meeting WCAG 1.4.11 (>= 3:1) in Light & Dark modes without glaring white UA fill. */
   .run-harvest-ready-lbl input[type="checkbox"] {
-    accent-color: var(--primary-color, #03a9f4);
+    appearance: none;
+    -webkit-appearance: none;
+    box-sizing: border-box;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    border-radius: 4px;
+    border: 1.5px solid color-mix(in srgb, var(--secondary-text-color) 75%, var(--primary-text-color));
+    background-color: var(--kc-surface-card);
+    flex-shrink: 0;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .run-harvest-ready-lbl input[type="checkbox"]:checked {
+    background-color: var(--primary-color, #03a9f4);
+    border-color: var(--primary-color, #03a9f4);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ffffff' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='3.2 8.2 6.6 11.6 12.8 4.6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 12px 12px;
+  }
+
+  .run-harvest-ready-lbl input[type="checkbox"]:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
   }
 
   .run-harvest-slot-hint {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 5px 9px;
+    padding: 6px 9px;
     border-radius: var(--kc-radius-s);
     border: 1px solid var(--kc-divider);
     background: var(--run-tile-bg);
     font-size: var(--kc-font-xs);
-    font-weight: 600;
+    font-weight: 500;
     color: var(--primary-text-color);
     --mdc-icon-size: 15px;
   }
@@ -898,13 +1305,14 @@ export const RUN_CARD_STYLES = css`
   .run-harvest-slot-hint.is-open {
     border-color: color-mix(in srgb, #10b981 48%, transparent);
     background: color-mix(in srgb, #10b981 13%, var(--kc-surface-card));
+    font-weight: 600;
   }
 
   .run-harvest-slot-hint.is-open ha-icon {
     color: var(--run-icon-ok);
   }
 
-  /* ── Block 4: Guarded Lifecycle Actions & Contextual Confirmation Bar ──── */
+  /* ── Guarded Lifecycle Actions & Contextual Confirmation Bar ───────────── */
   .run-actions-row {
     display: flex;
     flex-wrap: wrap;
@@ -928,7 +1336,7 @@ export const RUN_CARD_STYLES = css`
   }
 
   .kc-confirm-bar.run-confirm-bar:not(.is-danger) {
-    border-left: 3px solid var(--warning-color, #f59e0b);
+    border-inline-start: 3px solid var(--warning-color, #f59e0b);
     background: color-mix(in srgb, var(--warning-color, #f59e0b) 11%, var(--kc-surface-card));
   }
 
@@ -951,18 +1359,16 @@ export const RUN_CARD_STYLES = css`
   }
 
   /* ── Height-Matched Loading Skeleton (Zero CLS) ────────────────────────── */
+  .run-skel-grid {
+    min-width: 0;
+  }
+
   .run-skel-tile {
     height: 62px;
     border-radius: var(--kc-radius-m);
   }
 
   /* ── Responsive Container Queries ──────────────────────────────────────── */
-  @container (min-width: 560px) {
-    .run-energy-grid {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-    }
-  }
-
   @container (max-width: 265px) {
     .run-kpi-grid,
     .run-skel-grid {
@@ -979,7 +1385,11 @@ export const RUN_CARD_STYLES = css`
     .run-day-btn,
     .run-watt-pill,
     .run-akf-fill,
-    .run-akf-hours-btn {
+    .run-mini-fill,
+    .run-akf-hours-btn,
+    .run-teaser-btn,
+    .run-teaser-btn + .run-teaser-btn::before,
+    .run-harvest-ready-lbl input[type="checkbox"] {
       transition: none;
     }
   }

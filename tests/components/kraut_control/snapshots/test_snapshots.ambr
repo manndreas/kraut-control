@@ -1319,6 +1319,22 @@
           dict({
             'cards': list([
               dict({
+                'heading': 'Run & Maintenance',
+                'heading_style': 'title',
+                'icon': 'mdi:chart-box-outline',
+                'type': 'heading',
+              }),
+              dict({
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
+                'growbox': 'Snapshot Growbox',
+                'language': 'en',
+                'show_header': False,
+                'type': 'custom:kraut-control-run-card',
+              }),
+              dict({
                 'heading': 'Field Guide · Phase Tip',
                 'heading_style': 'title',
                 'icon': 'mdi:book-open-page-variant-outline',
@@ -1338,22 +1354,6 @@
                 'language': 'en',
                 'show_header': False,
                 'type': 'custom:kraut-control-phase-tip-card',
-              }),
-              dict({
-                'heading': 'Run & Maintenance',
-                'heading_style': 'title',
-                'icon': 'mdi:chart-box-outline',
-                'type': 'heading',
-              }),
-              dict({
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'growbox': 'Snapshot Growbox',
-                'language': 'en',
-                'show_header': False,
-                'type': 'custom:kraut-control-run-card',
               }),
               dict({
                 'heading': 'Activity',

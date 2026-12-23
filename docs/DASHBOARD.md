@@ -69,15 +69,17 @@ hashed card chunks on demand):
       `Timeline | Notes | Photos | Phases` tabs with photo gallery, lightbox &
       timelapse viewer, search/category filters, and contextual `MD` / `JSON` /
       `ZIP` export drawer (see [docs/EXPORT_FORMAT.md](./EXPORT_FORMAT.md)).
-    - *Sidebar:* Live **Field Guide · Phase Tip** card
-      (`custom:kraut-control-phase-tip-card`), consolidated **Run &
-      Maintenance** card (`custom:kraut-control-run-card` with run/phase days,
-      **Current** vs. **Run average** stability, editable per-run **Phase plan**
-      timeline, advisory flowering-stage **Harvest Readiness** with trichome
-      trend & Lung Room `60/60` pre-harvest check, phase-aware energy/cost
-      forecast & *"Where does my power go?"* role bar, carbon-filter wear &
-      reset, and inline-confirmed lifecycle actions), and the 24-hour
-      **Activity** `logbook` card.
+    - *Sidebar:* Compact tabbed **Run & Maintenance** card
+      (`custom:kraut-control-run-card` pinned at the top of the sidebar with
+      Tier-1 alerts above **Overview**, **Plan & Harvest**, and **Energy** tabs,
+      clickable 1-line Harvest/Plan & Energy summaries, Current vs. Run average
+      stability, proportional **Phase plan**, decluttered flowering-stage
+      **Harvest Readiness** with trichome logger & Lung Room `60/60` live
+      checks, paired run/forecast energy KPIs & *"Where does my power go?"* role
+      bar, carbon-filter wear & reset, and inline-confirmed lifecycle actions),
+      followed by the live **Field Guide · Phase Tip** card
+      (`custom:kraut-control-phase-tip-card`) and the 24-hour **Activity**
+      `logbook` card.
   - **Devices & Control Subview (`<tent>-devices`):** Wide tent-scoped
     `custom:kraut-control-actuators-card` grouped by role (composite HRV
     supply/extract row, state-aware **Actual → Target** display, localized
@@ -405,26 +407,28 @@ automatically via WebSocket:
   ```
 
 - **KrautControl Run, Energy & Maintenance (`custom:kraut-control-run-card`):**
-  Consolidated Grow Journal sidebar card combining active run/phase days,
-  **Current** vs. **Run average** climate stability with limiting-factor
-  feedback, an active gradual **Lights-on shift** badge with guarded cancel,
-  an editable per-run **Phase plan** timeline (with advisory end-reached due
-  notice and reset to genetics defaults), an advisory **Harvest readiness**
-  assistant (flower/total day window, editable target harvest day, structured
-  trichome check quick-logger and maturity trend, Lung Room `60/60` drying
-  checklist, and optional pre-lights-on harvest slot hint), live deduplicated
-  wattage (with honest unavailable status) and run/lifetime energy +
-  phase-aware electricity cost forecast (with confidence range, 24h warmup,
-  no-usage states, and *"Where does my power go?"* role breakdown bar),
-  humidity-weighted **Carbon filter** wear bar with guarded
-  `kraut_control.reset_carbon_filter_wear` reset (logged to the Activity Log),
-  inline-confirmed lifecycle transitions (**Finish run (Drying)**, **Finish
-  drying (Curing)**, **New run**), and a visual Card Picker configuration form:
+  Calm, tabbed Grow Journal sidebar card keeping Tier-1 alerts (overdue carbon
+  filter, phase plan end reached, active gradual lights-on shift with guarded
+  cancel, and open harvest slot) and active run/phase days (`Phase day 10/14`)
+  pinned above three focused tabs (with optional `initial_tab` selection):
+  **Overview** (**Current** vs. **Run average** climate stability, clickable
+  1-line Harvest/Plan & Energy teasers, humidity-weighted **Carbon filter** wear
+  bar with guarded `kraut_control.reset_carbon_filter_wear` reset, and
+  inline-confirmed **Finish run (Drying)** / **Finish drying (Curing)** / **New
+  run** actions), **Plan & Harvest** (decluttered advisory **Harvest
+  readiness** with unified target-day button, flat trichome quick-logger &
+  trend, live 2-item pre-harvest checklist, and segmented harvest-slot switch,
+  plus proportional **Phase plan** bar, flat phase list, and inline editor),
+  and **Energy** (capability-gated — live deduplicated wattage with honest
+  unavailable status, paired **This run** cost/kWh + **Forecast** KPI tiles,
+  compact lifetime total, and *"Where does my power go?"* role breakdown bar),
+  with a visual Card Picker configuration form:
 
   ```yaml
   type: custom:kraut-control-run-card
   growbox: Flower Tent 1         # optional when only 1 growbox is configured
   show_header: true              # optional (default: true)
+  initial_tab: overview          # optional: overview | plan | energy (default: overview)
   ```
 
 - **KrautControl Growbox Overview (`custom:kraut-control-overview-card`):**

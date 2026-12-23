@@ -504,10 +504,12 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     assert journal_sub["subview"] is True
     assert journal_sub["back_path"] == dash_de["views"][0]["path"]
     sidebar_cards = journal_sub["sections"][1]["cards"]
-    assert sidebar_cards[0]["heading"] == "Kraut-Guide · Phasen-Tipp"
-    assert sidebar_cards[1]["type"] == "custom:kraut-control-phase-tip-card"
-    assert sidebar_cards[1]["growbox"] == "Field Guide"
-    assert sidebar_cards[1]["show_header"] is False
+    assert sidebar_cards[0]["heading"] == "Durchgang & Wartung"
+    assert sidebar_cards[1]["type"] == "custom:kraut-control-run-card"
+    assert sidebar_cards[2]["heading"] == "Kraut-Guide · Phasen-Tipp"
+    assert sidebar_cards[3]["type"] == "custom:kraut-control-phase-tip-card"
+    assert sidebar_cards[3]["growbox"] == "Field Guide"
+    assert sidebar_cards[3]["show_header"] is False
     assert any(c.get("heading") == "Aktivität" for c in sidebar_cards)
     live_tip = build_phase_tip_response(hass, growbox="Field Guide", language="de")
     assert live_tip["found"] is True

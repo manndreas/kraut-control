@@ -1,6 +1,7 @@
 /**
- * Energy consumption, electricity cost forecast, live power pill, and role
- * breakdown renderers for `custom:kraut-control-run-card`.
+ * Energy consumption, electricity cost forecast, live power pill, paired
+ * run/forecast KPI tiles, compact lifetime row, and role breakdown renderers
+ * for `custom:kraut-control-run-card`.
  */
 
 import { html, nothing, type TemplateResult } from "lit";
@@ -235,8 +236,12 @@ export function renderEnergyBlock(ctx: RenderEnergyBlockContext): TemplateResult
         `;
   }
 
+  const runCostFormatted = formatCurrency(energy.run_cost, energy.currency, lang);
+  const runEnergyFormatted = formatEnergyKwh(energy.run_energy_kwh, lang);
+  const lifetimeFormatted = formatEnergyKwh(energy.lifetime_energy_kwh, lang);
+
   return html`
-    <div class="run-section" data-energy-block="true">
+    <div class="run-tab-section" data-energy-block="true">
       <div class="run-sec-head">
         <span class="run-sec-title">
           <ha-icon icon="mdi:lightning-bolt-outline" aria-hidden="true"></ha-icon>
@@ -248,30 +253,16 @@ export function renderEnergyBlock(ctx: RenderEnergyBlockContext): TemplateResult
 
       <div class="kc-kpi-grid run-kpi-grid run-energy-grid">
         ${renderEnergyTile({
-          kpiKey: "run_energy",
-          label: t("energy_run_label"),
-          value: formatEnergyKwh(energy.run_energy_kwh, lang),
-          entityId: energy.run_energy_entity_id,
-          openDetailsLabel: openHint,
-          onOpenMoreInfo,
-        })}
-        ${renderEnergyTile({
-          kpiKey: "lifetime_energy",
-          label: t("energy_total_label"),
-          value: formatEnergyKwh(energy.lifetime_energy_kwh, lang),
-          entityId: energy.lifetime_energy_entity_id,
-          openDetailsLabel: openHint,
-          onOpenMoreInfo,
-        })}
-        ${renderEnergyTile({
           kpiKey: "run_cost",
           label: t("cost_run_label"),
-          value: formatCurrency(energy.run_cost, energy.currency, lang),
+          value: runCostFormatted,
+          sub: tariffHint,
           entityId: energy.run_cost_entity_id,
           title: runCostTitle,
           openDetailsLabel: openHint,
           onOpenMoreInfo,
         })}
+
         ${renderEnergyTile({
           kpiKey: "projected_cost",
           label: t("cost_forecast_label"),
@@ -285,13 +276,71 @@ export function renderEnergyBlock(ctx: RenderEnergyBlockContext): TemplateResult
           onOpenMoreInfo,
         })}
       </div>
+
+      <div class="run-energy-kwh-strip">
+        <div class="run-energy-kwh-item">
+          <span class="run-energy-lifetime-lbl">${t("energy_run_label")}</span>
+          ${
+            energy.run_energy_entity_id
+              ? html`
+                  <button
+                    type="button"
+                    class="run-akf-hours-btn run-kwh-btn kc-tabular"
+                    data-kpi="run_energy"
+                    title=${openHint}
+                    @click=${() => onOpenMoreInfo(energy.run_energy_entity_id)}
+                  >
+                    <span>${runEnergyFormatted}</span>
+                    <ha-icon
+                      class="kc-drill-icon run-open-icon"
+                      icon="mdi:open-in-new"
+                      aria-hidden="true"
+                    ></ha-icon>
+                  </button>
+                `
+              : html`
+                  <span class="run-akf-hours-static kc-tabular" data-kpi="run_energy">
+                    ${runEnergyFormatted}
+                  </span>
+                `
+          }
+        </div>
+        <div class="run-energy-kwh-item">
+          <span class="run-energy-lifetime-lbl">${t("energy_total_label")}</span>
+          ${
+            energy.lifetime_energy_entity_id
+              ? html`
+                  <button
+                    type="button"
+                    class="run-akf-hours-btn run-kwh-btn kc-tabular"
+                    data-kpi="lifetime_energy"
+                    title=${openHint}
+                    @click=${() => onOpenMoreInfo(energy.lifetime_energy_entity_id)}
+                  >
+                    <span>${lifetimeFormatted}</span>
+                    <ha-icon
+                      class="kc-drill-icon run-open-icon"
+                      icon="mdi:open-in-new"
+                      aria-hidden="true"
+                    ></ha-icon>
+                  </button>
+                `
+              : html`
+                  <span class="run-akf-hours-static kc-tabular" data-kpi="lifetime_energy">
+                    ${lifetimeFormatted}
+                  </span>
+                `
+          }
+        </div>
+      </div>
+
       ${(() => {
         const roles = (energy.role_breakdown ?? []).filter(
           (item) => Number.isFinite(item.pct) && item.pct > 0,
         );
         if (roles.length === 0) return nothing;
         return html`
-          <div class="run-role-block" data-energy-roles="true">
+          <div class="run-subblock run-role-block" data-energy-roles="true">
             <span class="run-role-heading">${t("role_breakdown_heading")}</span>
             <div
               class="run-role-bar"

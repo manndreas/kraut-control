@@ -1,6 +1,7 @@
 /**
- * Advisory harvest readiness block (harvest window, target day editor,
- * trichome readout & quick logger, drying checklist, and slot selector) for
+ * Decluttered advisory harvest readiness block (harvest window, unified target
+ * day trigger, flat divider-separated trichome readout & quick logger, live
+ * 2-item pre-harvest checklist, and segmented harvest-slot selector) for
  * `custom:kraut-control-run-card`.
  */
 
@@ -100,7 +101,7 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
   const showTargetErr = !targetState.empty && targetInvalid;
 
   return html`
-    <div class="run-section" data-harvest-readiness="true">
+    <div class="run-tab-section" data-harvest-readiness="true">
       <div class="run-sec-head">
         <span class="run-sec-title">
           <ha-icon icon="mdi:flower-tulip-outline" aria-hidden="true"></ha-icon>
@@ -110,48 +111,53 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
             text=${t("harvest_tooltip")}
           ></kc-tooltip>
         </span>
-        <span class="run-harvest-head-right">
-          <span class="kc-chip run-harvest-chip is-${winTone}" data-harvest-window-status=${hr.window_status}>
-            ${t(harvestWindowLabelKey(hr.window_status))}
-          </span>
-          ${
-            hasTargetEntity
-              ? html`
-                  <button
-                    type="button"
-                    class="kc-btn-secondary"
-                    data-harvest-target-toggle="true"
-                    aria-expanded=${editingHarvestTarget ? "true" : "false"}
-                    @click=${onToggleHarvestTarget}
-                  >
-                    <ha-icon
-                      icon=${editingHarvestTarget ? "mdi:close" : "mdi:calendar-edit-outline"}
-                      aria-hidden="true"
-                    ></ha-icon>
-                    <span>
-                      ${t(
-                        editingHarvestTarget
-                          ? "harvest_target_close_btn"
-                          : "harvest_edit_target_btn",
-                      )}
-                    </span>
-                  </button>
-                `
-              : nothing
-          }
+        <span
+          class="kc-chip run-harvest-chip is-${winTone}"
+          data-harvest-window-status=${hr.window_status}
+        >
+          ${t(harvestWindowLabelKey(hr.window_status))}
         </span>
       </div>
 
       <div class="run-harvest-window-row">
         <span class="run-harvest-day-lbl kc-tabular">${dayRatioText}</span>
         ${
-          hr.expected_harvest_day != null
-            ? html`<span class="kc-chip run-harvest-target-chip kc-tabular" data-expected-harvest-day=${hr.expected_harvest_day}>
-                ${t("harvest_target_day_badge", { day: hr.expected_harvest_day })}
-              </span>`
-            : nothing
+          hasTargetEntity
+            ? html`
+                <button
+                  type="button"
+                  class="kc-btn-secondary run-compact-btn run-target-btn"
+                  data-harvest-target-toggle="true"
+                  data-expected-harvest-day=${hr.expected_harvest_day != null ? String(hr.expected_harvest_day) : nothing}
+                  aria-expanded=${editingHarvestTarget ? "true" : "false"}
+                  @click=${onToggleHarvestTarget}
+                >
+                  <ha-icon
+                    icon=${editingHarvestTarget ? "mdi:close" : "mdi:calendar-edit-outline"}
+                    aria-hidden="true"
+                  ></ha-icon>
+                  <span class="kc-tabular">
+                    ${
+                      editingHarvestTarget
+                        ? t("harvest_target_close_btn")
+                        : hr.expected_harvest_day != null
+                          ? t("harvest_target_day_badge", { day: hr.expected_harvest_day })
+                          : t("harvest_edit_target_btn")
+                    }
+                  </span>
+                </button>
+              `
+            : hr.expected_harvest_day != null
+              ? html`<span
+                  class="kc-chip run-harvest-target-chip kc-tabular"
+                  data-expected-harvest-day=${hr.expected_harvest_day}
+                >
+                  ${t("harvest_target_day_badge", { day: hr.expected_harvest_day })}
+                </span>`
+              : nothing
         }
       </div>
+
       <div
         class="run-akf-track"
         role="progressbar"
@@ -240,19 +246,18 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
           : nothing
       }
 
-      <div class="run-trichome-box" data-trichome-summary="true">
+      <div class="run-harvest-group" data-trichome-summary="true">
         <div class="run-trichome-head">
           <span class="run-trichome-title">
             <ha-icon icon="mdi:magnify" aria-hidden="true"></ha-icon>
             <span>${t("trichome_heading")}</span>
-            <span class="run-trichome-stage">· ${t(trichomeStageLabelKey(hr.trichome_stage))}</span>
           </span>
           ${
             hasTargetEntity
               ? html`
                   <button
                     type="button"
-                    class="kc-btn-secondary"
+                    class="kc-btn-secondary run-compact-btn"
                     data-trichome-log-toggle="true"
                     aria-expanded=${loggingTrichomes ? "true" : "false"}
                     @click=${onToggleTrichomeLogger}
@@ -287,17 +292,15 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
                     amber: latest.amber_pct,
                     day: latest.run_day,
                   })}</span>
-                  ${
-                    hr.estimated_days_to_target != null
-                      ? html`<span class="run-trichome-trend" data-trichome-trend="true">
-                          ${
-                            hr.estimated_days_to_target === 0
-                              ? t("trichome_trend_ready")
-                              : t("trichome_trend_days", { days: hr.estimated_days_to_target })
-                          }
-                        </span>`
-                      : nothing
-                  }
+                  <span class="run-trichome-trend" data-trichome-trend="true">
+                    ${
+                      hr.estimated_days_to_target === 0
+                        ? t("trichome_trend_ready")
+                        : hr.estimated_days_to_target != null
+                          ? t("trichome_trend_days", { days: hr.estimated_days_to_target })
+                          : t(trichomeStageLabelKey(hr.trichome_stage))
+                    }
+                  </span>
                 </div>
               `
             : html`<span class="run-harvest-muted">${t("trichome_none")}</span>`
@@ -410,44 +413,46 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
         }
       </div>
 
-      <ul class="run-harvest-checklist" aria-label=${t("harvest_checklist_heading")}>
-        <li class="run-harvest-check-item ${hr.trichome_count > 0 ? "is-done" : ""}">
-          <ha-icon
-            icon=${hr.trichome_count > 0 ? "mdi:check-circle" : "mdi:circle-outline"}
-            aria-hidden="true"
-          ></ha-icon>
-          <span>
-            ${
-              hr.trichome_count === 1
-                ? t("harvest_check_trichomes_done_one")
-                : hr.trichome_count > 1
-                  ? t("harvest_check_trichomes_done", { count: hr.trichome_count })
-                  : t("harvest_check_trichomes_todo")
-            }
-          </span>
-        </li>
-        <li
-          class="run-harvest-check-item ${dryingOk ? "is-done" : dryingWarn ? "is-warn" : ""}"
-          data-drying-readiness=${hr.drying_readiness_status}
-        >
-          <ha-icon
-            icon=${dryingOk ? "mdi:check-circle" : dryingWarn ? "mdi:alert-circle-outline" : "mdi:information-outline"}
-            aria-hidden="true"
-          ></ha-icon>
-          <span>${dryingLabel}</span>
-        </li>
-        <li class="run-harvest-check-item">
-          <ha-icon icon="mdi:scissors-cutting" aria-hidden="true"></ha-icon>
-          <span>${t("harvest_check_tools")}</span>
-        </li>
-      </ul>
+      <div class="run-harvest-group">
+        <ul class="run-harvest-checklist" aria-label=${t("harvest_checklist_heading")}>
+          <li class="run-harvest-check-item ${hr.trichome_count > 0 ? "is-done" : ""}">
+            <ha-icon
+              icon=${hr.trichome_count > 0 ? "mdi:check-circle" : "mdi:circle-outline"}
+              aria-hidden="true"
+            ></ha-icon>
+            <span>
+              ${
+                hr.trichome_count === 1
+                  ? t("harvest_check_trichomes_done_one")
+                  : hr.trichome_count > 1
+                    ? t("harvest_check_trichomes_done", { count: hr.trichome_count })
+                    : t("harvest_check_trichomes_todo")
+              }
+            </span>
+          </li>
+          <li
+            class="run-harvest-check-item ${dryingOk ? "is-done" : dryingWarn ? "is-warn" : ""}"
+            data-drying-readiness=${hr.drying_readiness_status}
+          >
+            <ha-icon
+              icon=${dryingOk ? "mdi:check-circle" : dryingWarn ? "mdi:alert-circle-outline" : "mdi:information-outline"}
+              aria-hidden="true"
+            ></ha-icon>
+            <span>${dryingLabel}</span>
+          </li>
+        </ul>
+      </div>
 
-      <div class="run-harvest-slot-box" data-harvest-slot-box="true">
+      <div class="run-harvest-group run-harvest-slot-box" data-harvest-slot-box="true">
         <div class="run-harvest-slot-controls">
-          <div class="run-harvest-slot-seg" role="group" aria-label=${t("harvest_slot_heading")}>
+          <div
+            class="kc-segmented run-harvest-slot-seg"
+            role="group"
+            aria-label=${t("harvest_slot_heading")}
+          >
             <button
               type="button"
-              class="kc-btn-secondary ${hr.harvest_slot_preference === "any_time" ? "is-active" : ""}"
+              class="kc-seg-btn ${hr.harvest_slot_preference === "any_time" ? "is-active" : ""}"
               data-harvest-slot-pref="any_time"
               aria-pressed=${hr.harvest_slot_preference === "any_time" ? "true" : "false"}
               ?disabled=${!hasTargetEntity || savingHarvest}
@@ -457,7 +462,7 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
             </button>
             <button
               type="button"
-              class="kc-btn-secondary ${hr.harvest_slot_preference === "end_of_dark_period" ? "is-active" : ""}"
+              class="kc-seg-btn ${hr.harvest_slot_preference === "end_of_dark_period" ? "is-active" : ""}"
               data-harvest-slot-pref="end_of_dark_period"
               aria-pressed=${hr.harvest_slot_preference === "end_of_dark_period" ? "true" : "false"}
               ?disabled=${!hasTargetEntity || savingHarvest}
@@ -501,7 +506,6 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
                     })}
                   </span>
                 </div>
-                <span class="run-harvest-muted">${t("harvest_slot_advisory_note")}</span>
               `
             : nothing
         }

@@ -19,6 +19,8 @@ import type {
   HarvestWindowStatus,
   RunCarbonFilterStatus,
   RunLimitingFactor,
+  RunOverviewPayload,
+  RunPhasePlanPayload,
   RunStabilityLevel,
   TrichomeStage,
 } from "../../types.ts";
@@ -34,12 +36,70 @@ export {
   stabilityTone,
 };
 
+export type RunCardTab = "overview" | "plan" | "energy";
+
 export interface RunCardConfig {
   type?: string;
   growbox?: string;
   entity?: string;
   show_header?: boolean;
+  initial_tab?: RunCardTab;
   language?: string;
+}
+
+/** Normalize YAML `initial_tab` to a valid run-card tab key. */
+export function normalizeRunTab(raw: unknown): RunCardTab {
+  if (raw === "plan" || raw === "energy") return raw;
+  return "overview";
+}
+
+/** Return the ordered capability-gated tabs available for a run payload. */
+export function availableRunTabs(data: RunOverviewPayload): RunCardTab[] {
+  const tabs: RunCardTab[] = ["overview"];
+  if (data.phase_plan || data.harvest_readiness) tabs.push("plan");
+  if (data.energy) tabs.push("energy");
+  return tabs;
+}
+
+/** Resolve the planned day target for the currently active phase, if present. */
+export function activePlannedDays(plan: RunPhasePlanPayload | null | undefined): number | null {
+  if (!plan) return null;
+  if (typeof plan.active_planned_days === "number" && plan.active_planned_days > 0) {
+    return plan.active_planned_days;
+  }
+  const active = plan.items.find((item) => item.status === "active");
+  return active && active.planned_days > 0 ? active.planned_days : null;
+}
+
+/** Return a subtle semantic indicator dot tone for a tab when it has notable status. */
+export function resolveTabBadgeTone(tab: RunCardTab, data: RunOverviewPayload): RunTone | null {
+  if (tab === "overview") {
+    if (data.carbon_filter?.status === "replace") return "error";
+    if (data.carbon_filter?.status === "warning") return "warn";
+    return null;
+  }
+  if (tab === "plan") {
+    const hr = data.harvest_readiness;
+    const dryingWarn =
+      hr != null &&
+      (hr.window_status === "in_window" || hr.window_status === "past_window") &&
+      (hr.drying_readiness_status === "warm" ||
+        hr.drying_readiness_status === "humid" ||
+        hr.drying_readiness_status === "dry" ||
+        hr.drying_readiness_status === "cold" ||
+        hr.drying_readiness_status === "unavailable");
+    if (data.phase_plan?.active_phase_due || hr?.window_status === "past_window" || dryingWarn) {
+      return "warn";
+    }
+    if (hr?.slot_open_now || hr?.window_status === "in_window") {
+      return "ok";
+    }
+    return null;
+  }
+  if (tab === "energy") {
+    return data.energy?.live_power_unavailable ? "error" : null;
+  }
+  return null;
 }
 
 export type RunConfirmAction =

@@ -96,6 +96,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Redesigned Run & Maintenance card (`custom:kraut-control-run-card`) & Grow
+  Journal sidebar:** Replaced the tall all-in-one sidebar stack with a calm,
+  tabbed workspace (**Overview** | **Plan & Harvest** | **Energy**, with
+  optional `initial_tab` card option and capability-gated Energy tab) while
+  pinning Tier-1 alerts (overdue carbon filter, phase end reached, active
+  light shift, open harvest slot) and integrated phase-day progress
+  (`Phase day 10/14`) above the tabs; added clickable 1-line Harvest/Plan and
+  Energy teasers on Overview, replaced the 7 wrapped phase-plan pill boxes with
+  a proportional timeline bar and flat divider list, removed box-in-box nesting
+  and static/duplicate clutter from Harvest Readiness (unifying target-day
+  editing and upgrading the harvest-slot selector to `.kc-segmented`), paired
+  Energy run cost/kWh beside the forecast tile with a compact lifetime row, and
+  promoted **Run & Maintenance** to the top of the **Run & Journal** sidebar
+  above **Field Guide · Phase Tip**.
 - **Lossless WebP documentation screenshots & ~5× faster capture pipeline:**
   Migrated all 38 light/dark documentation screenshots under
   `docs/images/screenshots/` from PNG to lossless RGB WebP (−56% total size),

@@ -1,12 +1,13 @@
 /**
- * Gradual lights-on shift badge and editable phase plan renderers for
- * `custom:kraut-control-run-card`.
+ * Gradual lights-on shift badge and decluttered proportional phase plan
+ * renderers for `custom:kraut-control-run-card`.
  */
 
 import { html, nothing, type TemplateResult } from "lit";
 import { live } from "lit/directives/live.js";
 
-import type { LightsOnShiftPayload, RunOverviewPayload, RunPhasePlanPayload } from "../../types.ts";
+import type { LightsOnShiftPayload, RunPhasePlanPayload } from "../../types.ts";
+import { phaseAccentColor } from "./helpers.ts";
 import type { RunTranslate } from "./render_energy.ts";
 
 export interface RenderShiftRowContext {
@@ -50,7 +51,7 @@ export function renderShiftRow(ctx: RenderShiftRowContext): TemplateResult {
           ? html`
               <button
                 type="button"
-                class="kc-btn-secondary run-shift-cancel-btn"
+                class="kc-btn-secondary run-compact-btn run-shift-cancel-btn"
                 data-run-cancel-shift="true"
                 aria-expanded=${isConfirmingCancel ? "true" : "false"}
                 ?disabled=${busy}
@@ -68,8 +69,8 @@ export function renderShiftRow(ctx: RenderShiftRowContext): TemplateResult {
 }
 
 export interface RenderPhasePlanContext {
-  data: RunOverviewPayload;
   plan: RunPhasePlanPayload;
+  isFirstInTab: boolean;
   hasTargetEntity: boolean;
   editingPlan: boolean;
   planDraft: Readonly<Record<string, string>>;
@@ -88,8 +89,8 @@ export interface RenderPhasePlanContext {
 
 export function renderPhasePlanBlock(ctx: RenderPhasePlanContext): TemplateResult {
   const {
-    data,
     plan,
+    isFirstInTab,
     hasTargetEntity,
     editingPlan,
     planDraft,
@@ -107,7 +108,10 @@ export function renderPhasePlanBlock(ctx: RenderPhasePlanContext): TemplateResul
   } = ctx;
 
   return html`
-    <div class="run-section" data-phase-plan-block="true">
+    <div
+      class=${isFirstInTab ? "run-tab-section" : "run-section"}
+      data-phase-plan-block="true"
+    >
       <div class="run-sec-head">
         <span class="run-sec-title">
           <ha-icon icon="mdi:calendar-range-outline" aria-hidden="true"></ha-icon>
@@ -121,7 +125,7 @@ export function renderPhasePlanBlock(ctx: RenderPhasePlanContext): TemplateResul
             ? html`
                 <button
                   type="button"
-                  class="kc-btn-secondary run-plan-edit-btn"
+                  class="kc-btn-secondary run-compact-btn run-plan-edit-btn"
                   data-phase-plan-toggle="true"
                   aria-expanded=${editingPlan ? "true" : "false"}
                   @click=${onToggleEditor}
@@ -139,28 +143,11 @@ export function renderPhasePlanBlock(ctx: RenderPhasePlanContext): TemplateResul
         }
       </div>
 
-      ${
-        plan.active_phase_due && plan.active_planned_days
-          ? html`
-              <div class="kc-alert is-warn run-plan-due" role="status" data-phase-plan-due="true">
-                <span class="kc-alert-body run-plan-due-body">
-                  <ha-icon icon="mdi:calendar-check-outline" aria-hidden="true"></ha-icon>
-                  <span>
-                    <strong>
-                      ${t("phase_plan_due_badge", {
-                        day: data.phase_day ?? 1,
-                        planned: plan.active_planned_days,
-                      })}
-                    </strong>
-                    <span class="run-plan-due-note">${t("phase_plan_due_note")}</span>
-                  </span>
-                </span>
-              </div>
-            `
-          : nothing
-      }
-
-      <div class="run-plan-track" role="list">
+      <div
+        class="run-plan-bar"
+        role="img"
+        aria-label=${t("phase_plan_bar_aria", { days: plan.total_planned_days })}
+      >
         ${plan.items.map((item) => {
           const daysText =
             item.status === "active" && item.actual_days != null
@@ -171,15 +158,59 @@ export function renderPhasePlanBlock(ctx: RenderPhasePlanContext): TemplateResul
               : t("phase_plan_days_short", { days: item.planned_days });
           return html`
             <span
-              class="run-plan-step is-${item.status} ${item.due ? "is-due" : ""} ${item.is_custom ? "is-custom" : ""}"
+              class="run-plan-bar-seg is-${item.status} ${item.due ? "is-due" : ""}"
+              style="flex: ${Math.max(1, item.planned_days)} 0 0; --run-seg-color: ${phaseAccentColor(item.phase)}"
+              title="${item.label}: ${daysText}"
+            ></span>
+          `;
+        })}
+      </div>
+
+      <div class="kc-divider-list run-plan-list" role="list">
+        ${plan.items.map((item) => {
+          const daysText =
+            item.status === "active" && item.actual_days != null
+              ? t("phase_plan_day_ratio", {
+                  day: item.actual_days,
+                  planned: item.planned_days,
+                })
+              : t("phase_plan_days_short", { days: item.planned_days });
+          const rowStateClass =
+            item.status === "active" ? (item.due ? "is-warn" : "is-active") : "";
+          return html`
+            <div
+              class="kc-divider-item run-plan-row is-${item.status} ${rowStateClass} ${item.is_custom ? "is-custom" : ""}"
               role="listitem"
               aria-current=${item.status === "active" ? "step" : nothing}
               data-plan-phase=${item.phase}
               data-plan-status=${item.status}
             >
-              <span class="run-plan-step-name">${item.label}</span>
-              <span class="run-plan-step-days kc-tabular">${daysText}</span>
-            </span>
+              <span class="run-plan-row-main">
+                <span
+                  class="run-plan-dot"
+                  style="--run-seg-color: ${phaseAccentColor(item.phase)}"
+                  aria-hidden="true"
+                ></span>
+                <span class="run-plan-step-name">${item.label}</span>
+                ${
+                  item.is_custom
+                    ? html`<span class="kc-badge run-plan-custom-tag">${t("phase_plan_custom_badge")}</span>`
+                    : nothing
+                }
+              </span>
+              <span class="run-plan-step-days kc-tabular">
+                ${
+                  item.status === "completed"
+                    ? html`<ha-icon
+                        class="run-plan-done-icon"
+                        icon="mdi:check"
+                        aria-hidden="true"
+                      ></ha-icon>`
+                    : nothing
+                }
+                <span>${daysText}</span>
+              </span>
+            </div>
           `;
         })}
       </div>

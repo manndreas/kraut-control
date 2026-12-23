@@ -683,18 +683,25 @@ test("kraut-control-run-card renders stability, energy, AKF bar, tooltips, touch
     expect(headerTitle).not.toBeNull();
     expect(Number(getComputedStyle(headerTitle!).fontWeight)).toBeGreaterThanOrEqual(600);
 
-    // Top-first overdue AKF alert + touch targets >= 28px/32px
+    // Top-first overdue AKF alert + touch targets >= 28px/32px on Overview tab
     expect(card.shadowRoot?.querySelector('[data-akf-alert="replace"]')).not.toBeNull();
     const dayBtn = card.shadowRoot?.querySelector<HTMLElement>('[data-day-btn="run_day"]');
-    const wattBtn = card.shadowRoot?.querySelector<HTMLElement>('[data-live-power="true"]');
     const akfResetBtn = card.shadowRoot?.querySelector<HTMLElement>(
       '[data-lifecycle-action="reset_akf"]',
     );
     const akfHoursBtn = card.shadowRoot?.querySelector<HTMLElement>(".run-akf-hours-btn");
     expect(dayBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
-    expect(wattBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
     expect(akfHoursBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
-    expect(akfResetBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(32);
+    expect(akfResetBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
+
+    // Run Day trigger aligns pixel-flush with the Run title above it
+    const runNameLeft = card
+      .shadowRoot!.querySelector<HTMLElement>(".run-name")!
+      .getBoundingClientRect().left;
+    const dayBtnStyle = getComputedStyle(dayBtn!);
+    const dayTextLeft =
+      dayBtn!.getBoundingClientRect().left + Number.parseFloat(dayBtnStyle.paddingLeft);
+    expect(Math.abs(runNameLeft - dayTextLeft)).toBeLessThanOrEqual(1);
 
     // Real AKF bar geometry & contextual AKF confirmation interaction
     const track = card.shadowRoot?.querySelector<HTMLElement>(".run-akf-track");
@@ -739,7 +746,7 @@ test("kraut-control-run-card renders stability, energy, AKF bar, tooltips, touch
     ).not.toBeNull();
     expect(card.shadowRoot?.querySelector(".run-akf-hours-btn .run-open-icon")).not.toBeNull();
 
-    // Verify 0px hitbox overlap for DE Energy & AKF <kc-tooltip> (-7px halo) vs right-side buttons at 360px & 412px
+    // Verify 0px hitbox overlap for DE AKF & Energy <kc-tooltip> (-7px halo) vs right-side buttons at 360px & 412px
     const rectsOverlap = (
       a: { left: number; right: number; top: number; bottom: number },
       b: { left: number; right: number; top: number; bottom: number },
@@ -754,13 +761,6 @@ test("kraut-control-run-card renders stability, energy, AKF bar, tooltips, touch
       wrapper.style.width = `${width}px`;
       await nextFrame(card);
       assertZeroOverflow(haCard!);
-      const energyTip = tipHitbox(
-        card.shadowRoot!.querySelector<HTMLElement>('[data-energy-block="true"] kc-tooltip')!,
-      );
-      const wattRect = card
-        .shadowRoot!.querySelector<HTMLElement>('[data-live-power="true"]')!
-        .getBoundingClientRect();
-      expect(rectsOverlap(energyTip, wattRect)).toBe(false);
 
       const akfTip = tipHitbox(
         card.shadowRoot!.querySelector<HTMLElement>('[data-akf-block="true"] kc-tooltip')!,
@@ -771,6 +771,30 @@ test("kraut-control-run-card renders stability, energy, AKF bar, tooltips, touch
       expect(rectsOverlap(akfTip, resetRect)).toBe(false);
     }
 
+    // Switch to Energy tab via teaser and verify touch target, tooltip clearance, and responsive widths
+    card.shadowRoot!.querySelector<HTMLButtonElement>('[data-overview-teaser="energy"]')!.click();
+    await nextFrame(card);
+    for (const width of [360, 412]) {
+      wrapper.style.width = `${width}px`;
+      await nextFrame(card);
+      assertZeroOverflow(haCard!);
+      const energyTip = tipHitbox(
+        card.shadowRoot!.querySelector<HTMLElement>('[data-energy-block="true"] kc-tooltip')!,
+      );
+      const wattBtn = card.shadowRoot!.querySelector<HTMLElement>('[data-live-power="true"]')!;
+      expect(wattBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
+      expect(rectsOverlap(energyTip, wattBtn.getBoundingClientRect())).toBe(false);
+
+      // Run cost & Forecast KPI tiles align to <= 1px baseline delta
+      const costValTop = card
+        .shadowRoot!.querySelector<HTMLElement>('[data-kpi="run_cost"] .kc-kpi-val')!
+        .getBoundingClientRect().top;
+      const fcstValTop = card
+        .shadowRoot!.querySelector<HTMLElement>('[data-kpi="projected_cost"] .kc-kpi-val')!
+        .getBoundingClientRect().top;
+      expect(Math.abs(costValTop - fcstValTop)).toBeLessThanOrEqual(1);
+    }
+
     // Very narrow <= 265px container collapses KPI grid to 1 column with zero overflow
     wrapper.style.width = "250px";
     await nextFrame(card);
@@ -779,12 +803,12 @@ test("kraut-control-run-card renders stability, energy, AKF bar, tooltips, touch
     expect(narrowCols.length).toBe(1);
     assertZeroOverflow(haCard!);
 
-    // Wide >= 560px container switches energy KPIs into 4 columns with zero overflow
+    // Wide container renders paired Energy KPIs in 2 clean columns with zero overflow
     wrapper.style.width = "620px";
     await nextFrame(card);
     const energyGrid = card.shadowRoot?.querySelector<HTMLElement>(".run-energy-grid");
     const colTracks = getComputedStyle(energyGrid!).gridTemplateColumns.trim().split(/\s+/);
-    expect(colTracks.length).toBe(4);
+    expect(colTracks.length).toBe(2);
     assertZeroOverflow(haCard!);
   } finally {
     cleanup();
@@ -1310,8 +1334,38 @@ test("kraut-control-run-card renders Harvest Readiness UI with trichome logger a
       },
     };
 
+    const haCard = await waitForShadow<HTMLElement>(card, "ha-card");
+    // Overview tab keeps resting card compact (< 600px at 380px sidebar width) while pinning open harvest slot alert at Tier 1
+    expect(card.shadowRoot!.querySelector('[data-harvest-slot-alert="open"]')).not.toBeNull();
+    wrapper.style.width = "380px";
+    await nextFrame(card);
+    expect(haCard.getBoundingClientRect().height).toBeLessThan(600);
+    wrapper.style.width = "820px";
+    await nextFrame(card);
+    const overviewTeaser = await waitForShadow<HTMLButtonElement>(
+      card,
+      '[data-overview-teaser="harvest"]',
+    );
+    // Polymorphic <button class="kc-kpi-tile"> and <div class="kc-kpi-tile"> align identically on Overview
+    const stabBtn = card.shadowRoot!.querySelector<HTMLElement>(
+      'button.kc-kpi-tile[data-kpi="stability_current"]',
+    );
+    const stabDiv = card.shadowRoot!.querySelector<HTMLElement>(
+      'div.kc-kpi-tile[data-kpi="stability_run_avg"]',
+    );
+    if (stabBtn && stabDiv) {
+      const bValTop = stabBtn
+        .querySelector<HTMLElement>(".kc-kpi-val")!
+        .getBoundingClientRect().top;
+      const dValTop = stabDiv
+        .querySelector<HTMLElement>(".kc-kpi-val")!
+        .getBoundingClientRect().top;
+      expect(Math.abs(bValTop - dValTop)).toBeLessThanOrEqual(1);
+    }
+
+    // Jump to Plan & Harvest tab via overview teaser
+    overviewTeaser.click();
     const harvestBlock = await waitForShadow<HTMLElement>(card, '[data-harvest-readiness="true"]');
-    const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
     expect(harvestBlock.querySelector('[data-harvest-window-status="in_window"]')).not.toBeNull();
     expect(harvestBlock.querySelector('[data-expected-harvest-day="63"]')).not.toBeNull();
     expect(harvestBlock.querySelector('[data-trichome-summary="true"]')).not.toBeNull();
@@ -1376,14 +1430,21 @@ test("kraut-control-run-card renders Harvest Readiness UI with trichome logger a
       assertZeroOverflow(haCard);
 
       const harvestTip = tipHitbox(harvestBlock.querySelector<HTMLElement>("kc-tooltip")!);
-      const harvestToggleRect = harvestBlock
-        .querySelector<HTMLElement>('[data-harvest-target-toggle="true"]')!
+      const harvestChipRect = harvestBlock
+        .querySelector<HTMLElement>("[data-harvest-window-status]")!
         .getBoundingClientRect();
-      expect(rectsOverlap(harvestTip, harvestToggleRect)).toBe(false);
+      expect(rectsOverlap(harvestTip, harvestChipRect)).toBe(false);
 
-      // Harvest title stays crisp on one line (not squished into 2 narrow lines)
+      // Harvest & Trichome headers stay crisp on one line (no awkward button wrap at 360px/412px)
       const harvestTitle = harvestBlock.querySelector<HTMLElement>(".run-sec-title")!;
       expect(harvestTitle.getBoundingClientRect().height).toBeLessThanOrEqual(24);
+      const triTitleRect = harvestBlock
+        .querySelector<HTMLElement>(".run-trichome-title")!
+        .getBoundingClientRect();
+      const triBtnRect = harvestBlock
+        .querySelector<HTMLElement>('[data-trichome-log-toggle="true"]')!
+        .getBoundingClientRect();
+      expect(Math.abs(triTitleRect.top - triBtnRect.top)).toBeLessThanOrEqual(10);
 
       const runDayRect = card
         .shadowRoot!.querySelector<HTMLElement>('[data-day-btn="run_day"]')!
@@ -1394,23 +1455,6 @@ test("kraut-control-run-card renders Harvest Readiness UI with trichome logger a
       expect(runDayRect.height).toBeGreaterThanOrEqual(28);
       expect(phaseDayRect.height).toBeGreaterThanOrEqual(28);
       expect(rectsOverlap(runDayRect, phaseDayRect)).toBe(false);
-
-      // Polymorphic <button class="kc-kpi-tile"> and <div class="kc-kpi-tile"> align identically in the same row
-      const stabBtn = card.shadowRoot!.querySelector<HTMLElement>(
-        'button.kc-kpi-tile[data-kpi="stability_current"]',
-      );
-      const stabDiv = card.shadowRoot!.querySelector<HTMLElement>(
-        'div.kc-kpi-tile[data-kpi="stability_run_avg"]',
-      );
-      if (stabBtn && stabDiv) {
-        const bValTop = stabBtn
-          .querySelector<HTMLElement>(".kc-kpi-val")!
-          .getBoundingClientRect().top;
-        const dValTop = stabDiv
-          .querySelector<HTMLElement>(".kc-kpi-val")!
-          .getBoundingClientRect().top;
-        expect(Math.abs(bValTop - dValTop)).toBeLessThanOrEqual(1);
-      }
     }
   } finally {
     cleanup();
@@ -1526,13 +1570,17 @@ test("kraut-control-run-card renders active lights-on shift row and editable Pha
     };
 
     const shiftRow = await waitForShadow<HTMLElement>(card, '[data-run-lights-on-shift="true"]');
-    const planBlock = card.shadowRoot!.querySelector<HTMLElement>(
-      '[data-phase-plan-block="true"]',
-    )!;
     const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
     expect(shiftRow.textContent).toContain("07:30");
     expect(shiftRow.textContent).toContain("09:00");
-    expect(planBlock.querySelector('[data-phase-plan-due="true"]')).not.toBeNull();
+    // Tier-1 due alert is pinned at the top of the card before switching to Plan tab
+    expect(card.shadowRoot!.querySelector('[data-phase-plan-due="true"]')).not.toBeNull();
+    assertZeroOverflow(haCard);
+
+    // Switch to Plan tab and verify proportional bar & flat phase divider list
+    card.shadowRoot!.querySelector<HTMLButtonElement>('[data-run-tab="plan"]')!.click();
+    const planBlock = await waitForShadow<HTMLElement>(card, '[data-phase-plan-block="true"]');
+    expect(planBlock.querySelector(".run-plan-bar")).not.toBeNull();
     expect(planBlock.querySelectorAll("[data-plan-phase]").length).toBe(5);
     assertZeroOverflow(haCard);
 

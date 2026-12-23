@@ -384,13 +384,13 @@ def _build_growbox_journal_subview(
 
     sidebar_cards: list[dict[str, Any]] = []
     for sub_sec in (
+        _build_run_lifecycle_section(name=name, labels=labels, language=language),
         _build_field_guide_tip_section(
             entry,
             language=language,
             standalone=standalone,
             sidebar_enabled=sidebar_enabled,
         ),
-        _build_run_lifecycle_section(name=name, labels=labels, language=language),
         _build_activity_log_section(
             entity_reg,
             entry,
