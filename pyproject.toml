@@ -18,7 +18,7 @@ dev = [
     "homeassistant==2026.11.0",
     "pytest-homeassistant @ https://github.com/home-assistant/core/archive/refs/tags/2026.11.0.tar.gz#subdirectory=packages/pytest-homeassistant",
     "ruff==0.17.7",
-    "mypy==2.4.1",
+    "mypy==2.5.0",
     "pytest-cov==7.1.0",
 ]
 screenshots = [
