@@ -1339,11 +1339,11 @@ async def test_cold_boot_dimmable_cleanup_and_lung_room_assist_end_to_end(
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
-async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
+async def test_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Verify R4-01, R4-02 (XB-01), R4-03 (XB-02), R4-05, R4-06, R4-07, R4-08 (XB-03), and R4-09."""
+    """Verify tick locking, dark guard, irrigation cap, cold-boot reconciliation, and hardening."""
     import asyncio
     from unittest.mock import patch
 
@@ -1419,7 +1419,7 @@ async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     hass.services.async_register("fan", "turn_off", _srv_fan)
     hass.services.async_register("fan", "set_percentage", _srv_fan)
 
-    # Set up UIS grow light behind a power switch (XB-03)
+    # Set up UIS grow light behind a power switch
     ext_entry = MockConfigEntry(domain="ac_infinity", title="UIS R4")
     ext_entry.add_to_hass(hass)
     dev_reg = dr.async_get(hass)
@@ -1461,7 +1461,7 @@ async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
         "select.r4_hrv", "medium", {"options": ["inactive", "low", "medium", "high"]}
     )
     hass.states.async_set("switch.r4_dehum", "off")
-    # Climate starts UNAVAILABLE for Tent A cold-boot test (R4-05)
+    # Climate starts UNAVAILABLE for Tent A cold-boot test
     hass.states.async_set("climate.r4_trv", "unavailable")
 
     entry_a = make_growbox_entry(
@@ -1536,7 +1536,7 @@ async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     coord_a.startup_grace._started_monotonic = -1000.0
     domain_arbiter = LungRoomDomainCoordinator.async_get(hass)
 
-    # R4-05: Now climate.r4_trv boots as heat-only BEFORE Tent B registers with identical config.
+    # Now climate.r4_trv boots as heat-only BEFORE Tent B registers with identical config.
     hass.states.async_set(
         "climate.r4_trv",
         "off",
@@ -1589,17 +1589,17 @@ async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     hass.services.async_register("fan", "turn_off", _srv_fan)
     hass.services.async_register("fan", "set_percentage", _srv_fan)
 
-    # R4-08 (XB-03): SwitchedDimmerAdapter wrapping UIS light reports controller_mode_conflict.
+    # SwitchedDimmerAdapter wrapping UIS light reports controller_mode_conflict.
     await coord_a.async_refresh()
     assert "controller_mode_conflict" in coord_a.data.device_fault_reasons
     assert "select.r4_light_active_mode" in coord_a.data.device_fault_entities
 
-    # R4-02 (XB-01): inspection_light_until is cleared immediately during guarded dark period.
+    # inspection_light_until is cleared immediately during guarded dark period.
     coord_a.stored_state.inspection_light_until = dt_util.utcnow() + timedelta(minutes=8)
     await coord_a.async_refresh()
     assert coord_a.stored_state.inspection_light_until is None
 
-    # R4-03 (XB-02): Backward NTP midnight jump does not reset daily_runtime_seconds,
+    # Backward NTP midnight jump does not reset daily_runtime_seconds,
     # while Clear Lockout does reset daily_runtime_seconds specifically for LOCKED_DAILY_CAP.
     zone_sub = coord_a.irrigation_zone_subentries[0]
     coord_a.stored_state.daily_budget_date = "2026-06-16"
@@ -1639,7 +1639,7 @@ async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     await coord_a.async_clear_zone_lockout(zone_sub.subentry_id)
     assert coord_a.stored_state.irrigation_zones[zone_sub.subentry_id].daily_runtime_seconds == 60.0
 
-    # R4-06a: P1 emergency clears manual hold and immediately syncs stored_state.manual_holds.
+    # P1 emergency clears manual hold and immediately syncs stored_state.manual_holds.
     future_hold = dt_util.utcnow() + timedelta(minutes=25)
     coord_a.override_tracker._holds_until_utc["fan.r4_exh"] = future_hold
     coord_a.stored_state.manual_holds["fan.r4_exh"] = future_hold
@@ -1648,7 +1648,7 @@ async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     assert "fan.r4_exh" not in coord_a.override_tracker.active_holds()
     assert "fan.r4_exh" not in coord_a.stored_state.manual_holds
 
-    # R4-06c: Lung-Room commands dispatch P1 mold breach BEFORE P3 climate (advance past 5-min
+    # Lung-Room commands dispatch P1 mold breach BEFORE P3 climate (advance past 5-min
     # min-off cycle guard so the P3 heater is eligible to turn on alongside P1 dehumidification).
     freezer.tick(timedelta(minutes=6))
     hass.states.async_set("sensor.r4_t", "17.0")  # Cold tent -> P3 room heat demand
@@ -1660,7 +1660,7 @@ async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     clim_idx = next(i for i, c in enumerate(room_call_order) if "climate.r4_trv" in c)
     assert dehum_idx < clim_idx
 
-    # R4-06b: Transient KWL standby failure leaves was_standby=False so next tick retries.
+    # Transient KWL standby failure leaves was_standby=False so next tick retries.
     fail_standby["flag"] = True
     await coord_a.async_set_operating_mode(OperatingMode.STANDBY)
     room_rt = domain_arbiter._rooms[coord_a.room_key]
@@ -1671,13 +1671,13 @@ async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     assert room_rt.was_standby is True
     assert any("select.r4_hrv" in c for c in room_call_order)
 
-    # R4-08b: Irrigation dispatch clears _pending_hold_release_log
+    # Irrigation dispatch clears _pending_hold_release_log
     await coord_a.async_set_operating_mode(OperatingMode.AUTOPILOT)
     coord_a.activity.pending_hold_release_log.add("switch.r4_pump")
     await coord_a.async_water_zone_now(zone_sub.subentry_id)
     assert "switch.r4_pump" not in coord_a.activity.pending_hold_release_log
 
-    # R4-08c: Manual override on Lung-Room actuator triggers immediate member refresh callback
+    # Manual override on Lung-Room actuator triggers immediate member refresh callback
     room_rt.override_tracker._started_monotonic = -1000.0
     refresh_hits = 0
     orig_req_refresh = coord_a.async_request_refresh
@@ -1696,14 +1696,14 @@ async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
         await hass.async_block_till_done()
     assert refresh_hits >= 1
 
-    # R4-07: Interval wakeup > 30s does NOT arm a useless 24h pulse timer
+    # Interval wakeup > 30s does NOT arm a useless 24h pulse timer
     coord_a.stored_state.irrigation_zones[zone_sub.subentry_id] = IrrigationZonePersistentState(
         last_completed_watering_at=dt_util.utcnow()
     )
     await coord_a.async_refresh()
     assert coord_a._unsub_pulse_timer is None
 
-    # R4-01: Concurrent async_water_zone_now during an in-flight tick waits for _tick_lock
+    # Concurrent async_water_zone_now during an in-flight tick waits for _tick_lock
     assert hasattr(room_rt, "lock") and isinstance(room_rt.lock, asyncio.Lock)
     gate = asyncio.Event()
     in_tick = asyncio.Event()
@@ -1731,7 +1731,7 @@ async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
         IrrigationZoneStatus.MANUAL_PULSE
     )
 
-    # R4-09: Non-finite durations, inverted recipe bands, boundary temp clamping, bad recipe phase
+    # Non-finite durations, inverted recipe bands, boundary temp clamping, bad recipe phase
     await coord_a.async_start_maintenance_pause(minutes=float("inf"))
     assert coord_a.stored_state.maintenance_pause_until is not None
     await coord_a.async_set_actuator_exclusion(
@@ -1761,7 +1761,7 @@ async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     assert await hass.config_entries.async_unload(entry_b.entry_id) is True
     assert await hass.config_entries.async_unload(entry_a.entry_id) is True
 
-    # R4-05b: Unloading conflicting Tent 1 reconciles room hardware to surviving Tent 2's config
+    # Unloading conflicting Tent 1 reconciles room hardware to surviving Tent 2's config
     from homeassistant.config_entries import ConfigSubentry
 
     from custom_components.kraut_control.adapters import ManualOverrideTracker
@@ -1800,11 +1800,11 @@ async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     await domain_arbiter.async_unregister_growbox(rec_key, "rec_e2", now_utc=dt_util.utcnow())
 
 
-async def test_r16_multi_tent_shared_lung_room_override_survives_reload(
+async def test_multi_tent_shared_lung_room_override_survives_reload(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """R16-05 E2E: Multi-tent shared Lung Room + active manual overrides survive entry reload."""
+    """E2E: Multi-tent shared Lung Room + active manual overrides survive entry reload."""
     from homeassistant.core import Context
 
     from custom_components.kraut_control.frontend import build_dashboard_config

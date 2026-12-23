@@ -14,8 +14,8 @@ await import("../src/components/priority_badge.ts");
 const { KrautControlFieldGuideCard } = await import("../src/cards/field_guide/field-guide-card.ts");
 const { KrautControlLightCycleCard } = await import("../src/cards/light_cycle/light-cycle-card.ts");
 
-describe("Slice 0.2 UX & #21 components", () => {
-  it("renderSafeInlineMarkdownHtml renders bold cleanly and escapes raw HTML (UX-05)", () => {
+describe("Priority badge, inline markdown, and quiet-hours UX components", () => {
+  it("renderSafeInlineMarkdownHtml renders bold cleanly and escapes raw HTML", () => {
     const rendered = renderSafeInlineMarkdownHtml(
       "Clawing **only** on leaves <script>alert(1)</script> & <img src=x onerror=alert(1)>",
     );
@@ -26,7 +26,7 @@ describe("Slice 0.2 UX & #21 components", () => {
     expect(renderSafeInlineMarkdownHtml("")).toBe("");
   });
 
-  it("kc-priority-badge shows 5-tier stack with active highlight and deep-links to Field Guide Ch. 10 (#21)", async () => {
+  it("kc-priority-badge shows 5-tier stack with active highlight and deep-links to Field Guide Ch. 10", async () => {
     const badge = document.createElement("kc-priority-badge") as LitElement & {
       priority: string;
       lang: string;
@@ -160,7 +160,7 @@ describe("Slice 0.2 UX & #21 components", () => {
     fg.remove();
   });
 
-  it("light-cycle card shows live active-until and next quiet-hours window status (UX-04)", async () => {
+  it("light-cycle card shows live active-until and next quiet-hours window status", async () => {
     const makePayload = (activeNow: boolean) => ({
       found: true,
       entry_id: "e1",

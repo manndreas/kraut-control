@@ -428,7 +428,7 @@ test("camera card handles multi-camera tabs, compare view, lightbox starring, ti
     await settle(card);
     assert.ok(card.shadowRoot?.querySelector('[data-camera-compare="true"]'));
 
-    // Switch to side camera (no compare snapshot -> auto-exits compare, shows UX-06 disabled timelapse hint)
+    // Switch to side camera (no compare snapshot -> auto-exits compare, shows disabled timelapse hint)
     card.shadowRoot
       ?.querySelector<HTMLButtonElement>('[data-camera-tab="camera.tent_side"]')
       ?.click();

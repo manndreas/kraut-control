@@ -1,4 +1,4 @@
-"""Pure, clock-free Harvest Readiness Assistant physics & scheduling helpers (#29).
+"""Pure, clock-free Harvest Readiness Assistant physics & scheduling helpers.
 
 Strictly advisory: computes reference harvest windows, trichome maturity trends,
 DST-safe pre-lights-on harvest slots, and Lung Room 60/60 drying readiness without

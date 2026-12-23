@@ -1,4 +1,4 @@
-"""Tests for Setup Capabilities Matrix, Unmet-Demand counters, and Hardware Advisor (#18)."""
+"""Tests for Setup Capabilities Matrix, Unmet-Demand counters, and Hardware Advisor."""
 
 from __future__ import annotations
 
@@ -817,10 +817,10 @@ def test_setup_advisor_two_axis_tiers_drying_phase_stages_and_72h_coupling(
     assert [c.key for c in rep_dry.capabilities[-2:]] == ["light", "irrigation"]
 
 
-def test_r9_setup_advisor_cold_boot_drying_cooling_and_hardware_completeness(
+def test_setup_advisor_cold_boot_drying_cooling_and_hardware_completeness(
     hass: HomeAssistant,
 ) -> None:
-    """Verify R9-02, R9-03, R9-06, R9-08: crash-safe tiers, registry fallback, drying & hardware."""
+    """Verify crash-safe tiers, registry fallback, drying cooling, and hardware completeness."""
     from homeassistant.components.sensor import SensorDeviceClass
     from homeassistant.helpers import device_registry as dr
     from homeassistant.helpers import entity_registry as er
@@ -835,7 +835,7 @@ def test_r9_setup_advisor_cold_boot_drying_cooling_and_hardware_completeness(
         CONF_ROOM_EXTRACT_FAN,
     )
 
-    # R9-02: Fan with supported_features=None or invalid string & bad number attrs must NOT crash
+    # Fan with supported_features=None or invalid string & bad number attrs must NOT crash
     hass.states.async_set("fan.none_feats", "on", {"supported_features": None})
     hass.states.async_set("fan.bad_feats", "on", {"supported_features": "invalid"})
     hass.states.async_set("number.nan_num", "5", {"min": float("nan"), "max": 10, "step": 1})
@@ -987,7 +987,7 @@ def test_r9_setup_advisor_cold_boot_drying_cooling_and_hardware_completeness(
     caps_pp = {c.key: c for c in build_capability_matrix(hass, entry_pump_explicit)}
     assert any(d.key == "power_kwh" for d in caps_pp["safety_sensors"].details)
 
-    # R9-03: In DRYING with on/off grow light + high cooling demand, NEVER suggest dimmable light!
+    # In DRYING with on/off grow light + high cooling demand, NEVER suggest dimmable light!
     hass.states.async_set("light.onoff_dry", "on", {"supported_color_modes": ["onoff"]})
     hass.states.async_set("fan.onoff_dry_exh", "on", {"supported_features": 0})
     dry_hot_entry = make_growbox_entry(
@@ -1007,7 +1007,7 @@ def test_r9_setup_advisor_cold_boot_drying_cooling_and_hardware_completeness(
     assert "upgrade_dimmable_light" not in dry_codes
     assert "upgrade_ec_exhaust" in dry_codes
 
-    # R9-03: Cooling bottleneck with on/off light must NOT mark cooling or lung_room as room_ok!
+    # Cooling bottleneck with on/off light must NOT mark cooling or lung_room as room_ok!
     rep_veg_hot = evaluate_setup_advisor(
         hass,
         dry_hot_entry,
@@ -1020,7 +1020,7 @@ def test_r9_setup_advisor_cold_boot_drying_cooling_and_hardware_completeness(
     assert veg_caps["lung_room"].advisor_status != ADVISOR_STATUS_ROOM_OK
     assert veg_caps["heating"].advisor_status == ADVISOR_STATUS_ROOM_OK
 
-    # R9-03: observed_hours=0 is never warmup_complete (even warmup=0); ratio clamps <= 100%
+    # observed_hours=0 is never warmup_complete (even warmup=0); ratio clamps <= 100%
     rep_zero = evaluate_setup_advisor(
         hass,
         dry_hot_entry,
@@ -1110,7 +1110,7 @@ def test_setup_advisor_detects_saturated_humidifier_and_cooling_capacity_bottlen
     assert "Befeuchter am Limit" in hum_rec.title(lang="de")
 
 
-async def test_cg12_outdoor_humidity_sensor_telemetry_advisor_and_redaction(
+async def test_outdoor_humidity_sensor_telemetry_advisor_and_redaction(
     hass: HomeAssistant,
 ) -> None:
     """Verify outdoor_humidity_sensor merging, Setup Advisor KWL hint, and diagnostics redaction."""
@@ -1215,10 +1215,10 @@ async def test_cg12_outdoor_humidity_sensor_telemetry_advisor_and_redaction(
     assert diag["entry"]["options"][CONF_OUTDOOR_HUMIDITY_SENSOR] == "**REDACTED**"
 
 
-def test_idea25_setup_advisor_prioritizes_raising_user_limits_over_hardware_upgrades(
+def test_setup_advisor_prioritizes_raising_user_limits_over_hardware_upgrades(
     hass: HomeAssistant,
 ) -> None:
-    """Verify Setup Advisor recommends raising user limits before buying hardware (#25)."""
+    """Verify Setup Advisor recommends raising user limits before buying hardware."""
     hass.states.async_set("fan.ec_exh", "on", {"percentage": 60, "supported_features": 1})
     hass.states.async_set("fan.circ", "on", {"percentage": 40, "supported_features": 1})
     hass.states.async_set("light.dim_led", "on", {"supported_color_modes": ["brightness"]})
@@ -1278,10 +1278,10 @@ def test_idea25_setup_advisor_prioritizes_raising_user_limits_over_hardware_upgr
     ]
 
 
-def test_idea28_capacity_and_oversizing_setup_advisor_recommendations(
+def test_capacity_and_oversizing_setup_advisor_recommendations(
     hass: HomeAssistant,
 ) -> None:
-    """Verify Setup Advisor Stage 1 saturation & Stage 2 7-day oversizing recommendations (#28)."""
+    """Verify Setup Advisor saturation & 7-day oversizing recommendations."""
     from custom_components.kraut_control.advisors.setup import ADVISOR_STATUS_BOTTLENECK
     from custom_components.kraut_control.engine import RoleLoadCounters
 
@@ -1300,7 +1300,7 @@ def test_idea28_capacity_and_oversizing_setup_advisor_recommendations(
         heater="switch.heater",
     )
 
-    # 1) Stage 1 saturation across dehumidifier, heater, exhaust, light_too_weak, light_thermally_limited
+    # 1) Saturation across dehumidifier, heater, exhaust, light_too_weak, light_thermally_limited
     rep_sat = evaluate_setup_advisor(
         hass,
         entry,
@@ -1354,7 +1354,7 @@ def test_idea28_capacity_and_oversizing_setup_advisor_recommendations(
     assert "raise_exhaust_limit" in capped_codes
     assert "raise_light_limit" in capped_codes
 
-    # 3) Stage 2 oversizing info hints (P4) unlock ONLY at >= 168 h and never paint rows as bottleneck
+    # 3) Oversizing info hints (P4) unlock ONLY at >= 168 h and never paint rows as bottleneck
     oversize_roles = (
         ("heater", RoleLoadCounters(demand_hours=10.0, cycles=60, cycle_guard_hits=20)),
         ("exhaust_fan", RoleLoadCounters(lights_on_hours=100.0, lights_on_min_hours=95.0)),

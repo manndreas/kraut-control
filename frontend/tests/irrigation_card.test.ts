@@ -1171,7 +1171,7 @@ test("KrautControlIrrigationCard covers review fixes: actuator faults, active lo
   card.remove();
 });
 
-test("CG-14: sensor_unavailable status uses warning tone, paused badge, and suppresses interval forecast", () => {
+test("sensor_unavailable status uses warning tone, paused badge, and suppresses interval forecast", () => {
   assert.equal(zoneStatusIcon("sensor_unavailable"), "mdi:water-alert-outline");
   assert.equal(zoneStatusTone("warning", "sensor_unavailable"), "warn");
   assert.equal(zoneStatusTone("ok", "sensor_unavailable"), "warn");
@@ -1188,7 +1188,7 @@ test("CG-14: sensor_unavailable status uses warning tone, paused badge, and supp
   );
 });
 
-test("#5 Stage 2: custom_vwc_override displays Custom target label and tooltips in EN and DE", async () => {
+test("custom_vwc_override displays Custom target label and tooltips in EN and DE", async () => {
   const pushRef: { cb: ((payload: IrrigationOverviewPayload) => void) | null } = { cb: null };
   const initialPayload = makePayload({
     language: "en",

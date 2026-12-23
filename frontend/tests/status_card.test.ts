@@ -180,7 +180,7 @@ test("Lit Status card renders multi-line reason, priority tooltip, Resume Autopi
     assert.ok(root.textContent!.includes("1 pausiert"));
     const p2Tooltip = p2Root.querySelector("kc-tooltip") as HTMLElement | null;
     assert.ok(p2Tooltip, "expected priority tooltip");
-    // R15-02: P2 must describe equipment & filter protection (not climate/VPD)
+    // P2 must describe equipment & filter protection (not climate/VPD)
     assert.ok(
       (p2Root.textContent || "").includes("Geräte-"),
       "P2 tooltip must reflect equipment & filter protection",

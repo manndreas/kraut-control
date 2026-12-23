@@ -147,7 +147,7 @@ def test_stability_score_breakdown_mold_penalty_and_dropout_freeze() -> None:
     assert res_drop.stability_breakdown.limiting_factor == "sensor_unavailable"
 
 
-def test_cg24_drying_equilibrium_effort_check_aligned_band_and_soft_pause() -> None:
+def test_drying_equilibrium_effort_check_aligned_band_and_soft_pause() -> None:
     """Verify aligned 55-62% drying band, exhaust-effort check, soft pause, and high-RH reset."""
     drying = resolve_effective_targets(GrowthPhase.DRYING)
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
@@ -235,7 +235,7 @@ def test_cg24_drying_equilibrium_effort_check_aligned_band_and_soft_pause() -> N
     assert high_rh_reset.counters.drying_intervention_seconds == 0.0
 
 
-def test_cg27_curing_over_dry_jar_alert_and_burp_coexistence() -> None:
+def test_curing_over_dry_jar_alert_and_burp_coexistence() -> None:
     """Verify over-dry curing jars (< 55% RH) emit P3 alert alongside P1 burp alerts."""
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     curing = resolve_effective_targets(GrowthPhase.CURING)
@@ -263,8 +263,8 @@ def test_cg27_curing_over_dry_jar_alert_and_burp_coexistence() -> None:
     assert dry_events[0].message_key == "curing_jar_humidity_low_rehydrate"
 
 
-def test_idea25_limit_info_exhaust_circulation_light_and_relevance_hysteresis() -> None:
-    """Verify LimitInfo across exhaust, circulation, light, KWL, 10-min hysteresis & counters (#25)."""
+def test_limit_info_exhaust_circulation_light_and_relevance_hysteresis() -> None:
+    """Verify LimitInfo across exhaust, circulation, light, KWL, 10-min hysteresis & counters."""
     from custom_components.kraut_control.engine import (
         LungRoomAssistContext,
         LungRoomDemand,

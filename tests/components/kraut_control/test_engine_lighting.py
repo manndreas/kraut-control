@@ -1200,15 +1200,15 @@ def test_advisor_power_faults_standby_photo_quiet_early_returns_and_dst() -> Non
     assert next_sw == expected_next_on + timedelta(hours=23.5)
 
 
-def test_r1_standby_inspection_dark_transition_zero_dim_dli_and_dst_window() -> None:
-    """Regression tests for R1-01, R1-05, R1-06, R1-08, and R1-11 lighting/DLI edge cases."""
+def test_standby_inspection_dark_transition_zero_dim_dli_and_dst_window() -> None:
+    """Regression tests for standby inspection, dark transition, zero dim, DLI, and DST edge cases."""
     import math
     from zoneinfo import ZoneInfo
 
     flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
     veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
 
-    # R1-01: Standby inspection light started before lights-off must schedule wakeup at lights-off
+    # Standby inspection light started before lights-off must schedule wakeup at lights-off
     # and immediately emit P1 turn_on=False once the protected dark period begins!
     pre_dark = datetime(2026, 6, 15, 17, 59, 45, tzinfo=UTC)
     insp_until = datetime(2026, 6, 15, 18, 5, 0, tzinfo=UTC)
@@ -1243,7 +1243,7 @@ def test_r1_standby_inspection_dark_transition_zero_dim_dli_and_dst_window() -> 
     assert dark_cmds[0].priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
     assert dark_cmds[0].reason_key == "dark_period_light_leak_guard"
 
-    # R1-05: Opening tent door during daytime P0 thermal shutoff must NOT fire flowering dark alert
+    # Opening tent door during daytime P0 thermal shutoff must NOT fire flowering dark alert
     day_now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     t_hot_door = evaluate_tick(
         TickSnapshot(
@@ -1257,7 +1257,7 @@ def test_r1_standby_inspection_dark_transition_zero_dim_dli_and_dst_window() -> 
     )
     assert not any(ev.code == "flowering_dark_period_door_open" for ev in t_hot_door.safety_events)
 
-    # R1-06: Dimmer reporting is_on=True with level_pct=0.0 must NOT be coerced to 100.0%
+    # Dimmer reporting is_on=True with level_pct=0.0 must NOT be coerced to 100.0%
     t_zero_dim_ppfd = evaluate_tick(
         TickSnapshot(
             now_utc=day_now,
@@ -1293,7 +1293,7 @@ def test_r1_standby_inspection_dark_transition_zero_dim_dli_and_dst_window() -> 
     )
     assert t_zero_dim_adv.counters.accumulated_dli_mol_m2_d == 0.0
 
-    # R1-08: Standby with OFF light crossing lights-off must not integrate phantom DLI,
+    # Standby with OFF light crossing lights-off must not integrate phantom DLI,
     # and nighttime standby inspection light must evaluate stability against night temp band.
     t_standby_off_cross = evaluate_tick(
         TickSnapshot(
@@ -1327,7 +1327,7 @@ def test_r1_standby_inspection_dark_transition_zero_dim_dli_and_dst_window() -> 
     assert t_standby_insp_night.stability_breakdown is not None
     assert t_standby_insp_night.stability_breakdown.temp_penalty == 0.0
 
-    # R1-11: Non-finite PPFD must not poison DLI or step PPFD closed-loop;
+    # Non-finite PPFD must not poison DLI or step PPFD closed-loop;
     # DST spring-forward 23h day with hours_on=23.2 must not trigger false sunset/pre-dark purge.
     assert (
         integrate_dli_step(

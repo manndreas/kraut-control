@@ -834,10 +834,10 @@ async def test_switched_dimmer_relay_off_select_no_off_and_service_not_found(
     assert sw_missing.last_dispatch_failed is True
 
 
-async def test_r3_room_vent_asymmetric_restore_standby_echo_and_override_guards(
+async def test_room_vent_asymmetric_restore_standby_echo_and_override_guards(
     hass: HomeAssistant,
 ) -> None:
-    """Verify R3-05, R3-07, and R3-08 (KWL restore/standby/state, dimmer echo, override guards)."""
+    """Verify room-vent restore/standby/state, dimmer echo, and manual override guards."""
     from homeassistant.core import CoreState, State
 
     from custom_components.kraut_control.adapters import (
@@ -857,7 +857,7 @@ async def test_r3_room_vent_asymmetric_restore_standby_echo_and_override_guards(
     now = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
     no_guard = WriteGuardConfig(min_command_interval_s=0.0)
 
-    # R3-05a + R3-05c: Asymmetric dual-fan HRV (supply=off/0%, extract=on/10%)
+    # Asymmetric dual-fan HRV (supply=off/0%, extract=on/10%)
     hass.states.async_set(
         "fan.r3_supply",
         "off",
@@ -876,7 +876,7 @@ async def test_r3_room_vent_asymmetric_restore_standby_echo_and_override_guards(
         extract_fan_entity_id="fan.r3_extract",
         write_guard=no_guard,
     )
-    # R3-05c: read_snapshot sees extract=on(10%) as ON, not False!
+    # read_snapshot sees extract=on(10%) as ON, not False!
     snap_asym = rv_asym.read_snapshot(now_utc=now)
     assert snap_asym.is_on is True
     assert snap_asym.level_pct == pytest.approx(10.0)
@@ -885,9 +885,9 @@ async def test_r3_room_vent_asymmetric_restore_standby_echo_and_override_guards(
     rv_asym._consecutive_dispatch_failures = 3
     rv_asym._last_dispatch_failed = True
     assert await rv_asym.async_restore_transient_snapshot() is True
-    # R3-05a: restored _last_applied_command converges with asymmetric live state (0% / 10%)!
+    # Restored _last_applied_command converges with asymmetric live state (0% / 10%)!
     assert rv_asym.is_converged_with_last_command() is True
-    # R3-05d: failure counters cleared on restore
+    # Failure counters cleared on restore
     assert rv_asym._consecutive_dispatch_failures == 0
     assert rv_asym.last_dispatch_failed is False
 
@@ -932,7 +932,7 @@ async def test_r3_room_vent_asymmetric_restore_standby_echo_and_override_guards(
         {"percentage": 10, "supported_features": int(FanEntityFeature.SET_SPEED)},
     )
 
-    # R3-05b: number.* + SET_SPEED extract standby with default baseline_fan_pct=None sends 25%
+    # number.* + SET_SPEED extract standby with default baseline_fan_pct=None sends 25%
     calls.clear()
     rv_num_asym._consecutive_dispatch_failures = 2
     assert await rv_num_asym.async_apply_standby(StandbyReleasePolicy.APPLY_BASELINE_PRESET) is True
@@ -941,7 +941,7 @@ async def test_r3_room_vent_asymmetric_restore_standby_echo_and_override_guards(
     assert calls[-1].data == {"entity_id": "fan.r3_kwl_ext", "percentage": 25}
     assert rv_num_asym._consecutive_dispatch_failures == 0
 
-    # R3-05d: invalid number snapshot does NOT fire before_dispatch; sub-1% fan clamps to 1
+    # Invalid number snapshot does NOT fire before_dispatch; sub-1% fan clamps to 1
     before_fired: list[str] = []
     hass.states.async_set("number.r3_kwl_sup", "bad")
     rv_num_asym.capture_transient_snapshot()
@@ -970,7 +970,7 @@ async def test_r3_room_vent_asymmetric_restore_standby_echo_and_override_guards(
     assert supply_call.service == "set_percentage"
     assert supply_call.data["percentage"] == 1
 
-    # R3-07: SwitchedDimmerAdapter does NOT register expected_state="off" on number.* dimmer
+    # SwitchedDimmerAdapter does NOT register expected_state="off" on number.* dimmer
     clock = [100.0]
     tracker = ManualOverrideTracker(
         hass,
@@ -1014,7 +1014,7 @@ async def test_r3_room_vent_asymmetric_restore_standby_echo_and_override_guards(
     finally:
         tracker.async_stop()
 
-    # R3-08a: StartupGraceTracker.async_start() unsubscribes prior listener on repeated calls
+    # StartupGraceTracker.async_start() unsubscribes prior listener on repeated calls
     hass.set_state(CoreState.not_running)
     try:
         grace = StartupGraceTracker(hass, grace_seconds=float("inf"), monotonic_fn=lambda: clock[0])
@@ -1030,12 +1030,12 @@ async def test_r3_room_vent_asymmetric_restore_standby_echo_and_override_guards(
     finally:
         hass.set_state(CoreState.running)
 
-    # R3-08b: _control_state_changed treats NaN == NaN in attributes as unchanged
+    # _control_state_changed treats NaN == NaN in attributes as unchanged
     st_old = State("climate.nan_trv", "heat", {"temperature": float("nan"), "power_w": 10.0})
     st_new = State("climate.nan_trv", "heat", {"temperature": float("nan"), "power_w": 12.5})
     assert _control_state_changed(st_old, st_new) is False
 
-    # R3-08c: Non-finite hold_minutes/durations sanitize safely without OverflowError
+    # Non-finite hold_minutes/durations sanitize safely without OverflowError
     tracker_inf = ManualOverrideTracker(
         hass,
         hold_minutes=float("inf"),

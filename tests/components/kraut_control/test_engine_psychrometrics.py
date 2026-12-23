@@ -235,7 +235,7 @@ def test_does_intake_worsen_dryness_distinguishes_dry_vs_synergistic_intake() ->
 
 
 def test_ventilation_feasibility_single_axis_partial_sensors() -> None:
-    """Missing RH must not discard temperature feasibility (CG-11 / CG-12)."""
+    """Missing RH must not discard temperature feasibility."""
     # Hot attic (30 °C, RH missing) vs 25 °C tent -> temperature axis still rejects cooling
     hot_no_rh = evaluate_ventilation_feasibility(
         source_zone=ZoneKind.LUNG_ROOM,

@@ -184,7 +184,7 @@ describe("runGrowboxAiAnalysis", () => {
     assert.deepEqual(svcCall.service_data.include_sections, ["climate"]);
   });
 
-  it("rejects with a timeout error when callWS hangs past timeoutMs (R14-03)", async () => {
+  it("rejects with a timeout error when callWS hangs past timeoutMs", async () => {
     const { hass } = makeHassWithWs(
       () =>
         new Promise(() => {

@@ -206,7 +206,7 @@ def test_controller_wrg_winter_drying_and_frost_and_summer_cooling() -> None:
     assert res_wrg.lung_room_demand.desired_ventilation_pct == 75.0
 
     # 2) Deep frost (-8 °C outdoor) blocks WRG even with heat recovery — both at min_temp and
-    # in a normally heated room (21 °C > 18 °C min_temp, R2-03)!
+    # in a normally heated room (21 °C > 18 °C min_temp)!
     res_frost = evaluate_tick(
         _make_lung_tick(
             outdoor_temp=-8.0,
@@ -249,7 +249,7 @@ def test_controller_wrg_winter_drying_and_frost_and_summer_cooling() -> None:
     assert res_frost_mold.lung_room_demand.room_mold_breach is True
     assert res_frost_mold.lung_room_demand.desired_ventilation_pct == 100.0
 
-    # R2-07: Non-finite inputs to evaluate_ventilation_feasibility fail closed safely
+    # Non-finite inputs to evaluate_ventilation_feasibility fail closed safely
     import math
 
     nan_feas = evaluate_ventilation_feasibility(
@@ -729,7 +729,7 @@ async def test_lung_room_subentry_validation_sharing_and_widgets(
     assert domain_coord.has_config_mismatch(room_key) is True
 
 
-def test_cg12_outdoor_temp_only_sensor_enables_kwl_cooling_and_frost_guard() -> None:
+def test_outdoor_temp_only_sensor_enables_kwl_cooling_and_frost_guard() -> None:
     """Temp-only outdoor sensor.* enables KWL cooling and cold-outdoor block without RH."""
     # 1) Cool outdoor temp-only sensor (14 °C, RH None) enables KWL cooling boost (NONE recovery)
     cool_snap = _make_lung_tick(
@@ -831,8 +831,8 @@ def test_cg12_outdoor_temp_only_sensor_enables_kwl_cooling_and_frost_guard() -> 
     assert res_mold.lung_room_demand.desired_ventilation_pct == 100.0
 
 
-def test_cg19_wrg_erv_summer_bypass_and_derived_residual_cooling() -> None:
-    """Verify CG-19: WRG/ERV residual cooling >= 1.5 °C and opt-in summer bypass (>= 10 °C)."""
+def test_wrg_erv_summer_bypass_and_derived_residual_cooling() -> None:
+    """Verify WRG/ERV residual cooling >= 1.5 °C and opt-in summer bypass (>= 10 °C)."""
     # 1) Without bypass: room 27 °C, outdoor 12 °C, WRG (η=0.88 -> eff 25.2 °C = 1.8 K drop >= 1.5 K)
     wrg_large_delta = evaluate_ventilation_feasibility(
         source_zone=ZoneKind.OUTDOOR,

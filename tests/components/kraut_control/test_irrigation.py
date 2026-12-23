@@ -954,8 +954,8 @@ async def test_mid_pulse_mode_switch_closes_valve_and_unavailable_leak_sensor_is
     )
 
 
-def test_r2_irrigation_priority_ordering_clock_jump_non_finite_and_advisor() -> None:
-    """Verify R2-01/02/08 irrigation safety ordering, clock-jump cutoff, and Advisor guards."""
+def test_irrigation_priority_ordering_clock_jump_non_finite_and_advisor() -> None:
+    """Verify irrigation safety ordering, clock-jump cutoff, and Advisor guards."""
     import math
 
     from custom_components.kraut_control.engine import PriorityTier
@@ -972,7 +972,7 @@ def test_r2_irrigation_priority_ordering_clock_jump_non_finite_and_advisor() -> 
         daily_max_seconds=90.0,
     )
 
-    # R2-01: P0 max-pulse watchdog outranks P2 empty-reservoir / dry-run wattage
+    # P0 max-pulse watchdog outranks P2 empty-reservoir / dry-run wattage
     wd_and_empty = evaluate_irrigation_zone(
         now_utc=now,
         operating_mode=OperatingMode.AUTOPILOT,
@@ -986,7 +986,7 @@ def test_r2_irrigation_priority_ordering_clock_jump_non_finite_and_advisor() -> 
     assert wd_and_empty.command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
     assert wd_and_empty.command.turn_on is False
 
-    # R2-01: Latched P0 watchdog or P1 daily cap must not be downgraded to P2 empty reservoir
+    # Latched P0 watchdog or P1 daily cap must not be downgraded to P2 empty reservoir
     latched_p0 = evaluate_irrigation_zone(
         now_utc=now,
         operating_mode=OperatingMode.AUTOPILOT,
@@ -1001,7 +1001,7 @@ def test_r2_irrigation_priority_ordering_clock_jump_non_finite_and_advisor() -> 
     assert latched_p0.status is IrrigationZoneStatus.LOCKED_PULSE_WATCHDOG
     assert latched_p0.command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
 
-    # R2-01: Active P1 leak_sensor_unavailable outranks new P2 empty-reservoir trigger,
+    # Active P1 leak_sensor_unavailable outranks new P2 empty-reservoir trigger,
     # while an already latched LOCKED_EMPTY_RESERVOIR stays latched during sensor flicker.
     unavail_and_empty = evaluate_irrigation_zone(
         now_utc=now,
@@ -1028,7 +1028,7 @@ def test_r2_irrigation_priority_ordering_clock_jump_non_finite_and_advisor() -> 
     )
     assert latched_empty_unavail.status is IrrigationZoneStatus.LOCKED_EMPTY_RESERVOIR
 
-    # R2-02: Backward NTP clock jump mid-pulse must fail-safe close immediately instead of extending
+    # Backward NTP clock jump mid-pulse must fail-safe close immediately instead of extending
     clock_back = evaluate_irrigation_zone(
         now_utc=now,
         operating_mode=OperatingMode.AUTOPILOT,
@@ -1045,7 +1045,7 @@ def test_r2_irrigation_priority_ordering_clock_jump_non_finite_and_advisor() -> 
     assert clock_back.command.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
     assert clock_back.state.pulse_started_at is None
 
-    # R2-02: Backward clock jump during soak caps soak_until to soak_minutes
+    # Backward clock jump during soak caps soak_until to soak_minutes
     soak_back = evaluate_irrigation_zone(
         now_utc=now,
         operating_mode=OperatingMode.AUTOPILOT,
@@ -1058,7 +1058,7 @@ def test_r2_irrigation_priority_ordering_clock_jump_non_finite_and_advisor() -> 
     assert soak_back.status is IrrigationZoneStatus.SOAKING
     assert soak_back.next_transition_utc == now + timedelta(minutes=4)
 
-    # R2-02: Zero/non-positive pulse duration never emits turn_on=True (manual or auto)
+    # Zero/non-positive pulse duration never emits turn_on=True (manual or auto)
     zero_cfg = IrrigationZoneConfig(
         zone_id="z_zero",
         name="Zero",
@@ -1089,7 +1089,7 @@ def test_r2_irrigation_priority_ordering_clock_jump_non_finite_and_advisor() -> 
     assert zero_auto.command.turn_on is False
     assert zero_auto.status is IrrigationZoneStatus.IDLE
 
-    # R2-02: Non-finite dt_seconds / VWC / EC / pH / water_temp must not poison state or false-lock
+    # Non-finite dt_seconds / VWC / EC / pH / water_temp must not poison state or false-lock
     nan_soak = evaluate_irrigation_zone(
         now_utc=now,
         operating_mode=OperatingMode.AUTOPILOT,
@@ -1118,7 +1118,7 @@ def test_r2_irrigation_priority_ordering_clock_jump_non_finite_and_advisor() -> 
     assert nan_soak.state.cycle_baseline_vwc_pct == pytest.approx(34.0)
     assert nan_soak.state.pulses_in_current_cycle == 2
 
-    # R2-08: Running MANUAL_PULSE keeps consistent P2 priority and manual_water_now_pulse reason
+    # Running MANUAL_PULSE keeps consistent P2 priority and manual_water_now_pulse reason
     man_start = evaluate_irrigation_zone(
         now_utc=now,
         operating_mode=OperatingMode.AUTOPILOT,
@@ -1142,7 +1142,7 @@ def test_r2_irrigation_priority_ordering_clock_jump_non_finite_and_advisor() -> 
     assert man_mid.command.priority is PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
     assert man_mid.command.reason_key == "manual_water_now_pulse"
 
-    # R2-08: ADVISOR mode must not permanently latch LOCKED_DAILY_CAP when remaining_budget == 0
+    # ADVISOR mode must not permanently latch LOCKED_DAILY_CAP when remaining_budget == 0
     adv_cap = evaluate_irrigation_zone(
         now_utc=now,
         operating_mode=OperatingMode.ADVISOR,
@@ -1161,7 +1161,7 @@ def test_r2_irrigation_priority_ordering_clock_jump_non_finite_and_advisor() -> 
 
 
 def test_next_eligible_interval_utc_dst_spring_and_fall_nights() -> None:
-    """TD-08: Pre-lights-off deferral honors 23h spring-forward and 25h fall-back nights."""
+    """Pre-lights-off deferral honors 23h spring-forward and 25h fall-back nights."""
     from datetime import time
     from zoneinfo import ZoneInfo
 
@@ -1204,7 +1204,7 @@ def test_next_eligible_interval_utc_dst_spring_and_fall_nights() -> None:
 
 
 def test_effective_pulse_seconds_sanitizes_non_finite_and_sets_event_target_id() -> None:
-    """TD-08 & TD-31: effective_pulse_seconds handles NaN/inf and irrigation events set target_id."""
+    """effective_pulse_seconds handles NaN/inf and irrigation events set target_id."""
     import math
 
     from custom_components.kraut_control.engine.irrigation import effective_pulse_seconds
@@ -1239,8 +1239,8 @@ def test_effective_pulse_seconds_sanitizes_non_finite_and_sets_event_target_id()
     assert all(ev.target_id == "zone_alpha" for ev in leak_res.safety_events)
 
 
-def test_cg14_vwc_sensor_unavailable_and_overnight_watchdog_preservation() -> None:
-    """CG-14: VWC loss surfaces SENSOR_UNAVAILABLE (P2) and dark cutoff keeps ΔVWC watchdog."""
+def test_vwc_sensor_unavailable_and_overnight_watchdog_preservation() -> None:
+    """VWC loss surfaces SENSOR_UNAVAILABLE (P2) and dark cutoff keeps ΔVWC watchdog."""
     from custom_components.kraut_control.engine import PriorityTier
 
     now = datetime(2026, 5, 1, 12, 0, tzinfo=UTC)
@@ -1389,7 +1389,7 @@ def test_cg14_vwc_sensor_unavailable_and_overnight_watchdog_preservation() -> No
 
 
 def test_custom_vwc_band_override_in_veg_flower_and_safety_invariants() -> None:
-    """Verify #5 Stage 2 per-zone custom VWC band overrides & fallback guards."""
+    """Verify per-zone custom VWC band overrides & fallback guards."""
     import math
 
     from custom_components.kraut_control.coercion import opt_float

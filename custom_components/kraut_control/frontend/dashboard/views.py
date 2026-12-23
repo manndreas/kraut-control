@@ -144,7 +144,7 @@ def _build_settings_view(
     language: str,
     growbox: str | None = None,
 ) -> dict[str, Any]:
-    """Build the admin-only Settings Hub top-level view (#26 Stage 1)."""
+    """Build the admin-only Settings Hub top-level view."""
     card: dict[str, Any] = {
         "type": "custom:kraut-control-settings-card",
         "scope": "growbox" if growbox else "all",

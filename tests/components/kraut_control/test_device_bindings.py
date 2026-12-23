@@ -1,4 +1,4 @@
-"""Tests for Unified Device Bindings (#22 Stages 1 & 2): model, grouping, and subentry."""
+"""Tests for Unified Device Bindings: model, grouping, and subentry."""
 
 from __future__ import annotations
 

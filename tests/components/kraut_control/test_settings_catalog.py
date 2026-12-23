@@ -1,4 +1,4 @@
-"""Tests for the declarative Settings Hub catalog, admin WS API, and Settings dashboard tab (#26 Stage 1)."""
+"""Tests for the declarative Settings Hub catalog, admin WS API, and Settings dashboard tab."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Single resolver for active / post-harvest / archived runs (TD-06).
+"""Single resolver for active / post-harvest / archived runs.
 
 ``StoredGrowboxState.run_history`` is the only persisted list; ``last_run_summary`` is a
 read-only alias of its tail. Callers resolve runs and selectors (``"current"`` vs archived

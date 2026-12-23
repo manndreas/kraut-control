@@ -1,4 +1,4 @@
-"""Tests for generalized actuator capacity, oversizing, and CG-25 Lung-Room reconciliation (#28)."""
+"""Tests for generalized actuator capacity, oversizing, and Lung-Room reconciliation."""
 
 from __future__ import annotations
 
@@ -162,7 +162,7 @@ def test_binary_appliance_saturation_debounce_decay_and_suppression() -> None:
 
 
 def test_exhaust_and_grow_light_capacity_and_user_cap_suppression() -> None:
-    """Exhaust & light saturation respect #25 user-cap suppression and track thermal dimming."""
+    """Exhaust & light saturation respect user-cap suppression and track thermal dimming."""
     now = datetime(2026, 8, 1, 12, 0, tzinfo=UTC)
     flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
 
@@ -305,7 +305,7 @@ def test_exhaust_and_grow_light_capacity_and_user_cap_suppression() -> None:
 
 
 def test_oversizing_stage2_short_cycling_overshoot_and_exhaust_pinned() -> None:
-    """Verify Stage 2 oversizing detection helpers and live idle_overshoot state."""
+    """Verify oversizing detection helpers and live idle_overshoot state."""
     # Below 168 h warmup -> never oversized
     short_rl = RoleLoadCounters(demand_hours=10.0, cycles=60, cycle_guard_hits=20)
     assert is_appliance_oversized(short_rl, observed_hours=100.0) is False
@@ -390,8 +390,8 @@ def test_oversizing_stage2_short_cycling_overshoot_and_exhaust_pinned() -> None:
         assert dict(outcome.capacity_states)["exhaust_fan"] == "idle_overshoot"
 
 
-def test_cg25_lung_room_assist_reconciliation_stops_hiding_sustained_shortfall() -> None:
-    """Verify CG-25: sustained KWL boost or room appliance shortfalls are never erased."""
+def test_lung_room_assist_reconciliation_stops_hiding_sustained_shortfall() -> None:
+    """Verify sustained KWL boost or room appliance shortfalls are never erased."""
     now = datetime(2026, 8, 1, 12, 0, tzinfo=UTC)
     prev_tick = now - timedelta(minutes=10)
     flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)

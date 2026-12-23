@@ -684,7 +684,7 @@ describe("renderDiagLiveTemplate", () => {
     assert.equal(renderDiagLiveTemplate(baseCtx, makeLive(), "thrips", ui, "."), nothing);
   });
 
-  it("localizes condensation risk chip label via live_dew_mold (R15-03)", () => {
+  it("localizes condensation risk chip label via live_dew_mold", () => {
     const deUi = {
       ...ui,
       live_dew_mold: "Taupunkt / Schimmel",

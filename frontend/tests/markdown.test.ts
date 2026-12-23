@@ -166,7 +166,7 @@ test("renderSafeMarkdownHtml covers heading levels, inline formatting in links, 
   assert.equal(renderSafeMarkdownHtml(""), "");
 });
 
-test("renderSafeMarkdownHtml blocks NUL-sentinel injection and backticks inside URLs (R14-01)", () => {
+test("renderSafeMarkdownHtml blocks NUL-sentinel injection and backticks inside URLs", () => {
   const sentinelAttack =
     "[a](https://a.de/onclick=alert(1)//) [b](https://b.de/\u0000TOK0\u0000) [c](https://c.de/\u0000LNK0\u0000)";
   const html = renderSafeMarkdownHtml(sentinelAttack);

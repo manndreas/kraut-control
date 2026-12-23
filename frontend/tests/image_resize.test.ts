@@ -243,7 +243,7 @@ describe("image_resize edge cases and browser fallbacks", () => {
     assert.equal(noImageFallback.mimeType, "image/png");
   });
 
-  it("blocks SVG immediately, rejects unsupported fallback MIME types, and enforces 2 MB cap on canvas output (R14-02)", async () => {
+  it("blocks SVG immediately, rejects unsupported fallback MIME types, and enforces 2 MB cap on canvas output", async () => {
     const svgBlob = new Blob(['<svg xmlns="http://www.w3.org/2000/svg"></svg>'], {
       type: "image/svg+xml",
     });

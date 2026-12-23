@@ -1,4 +1,4 @@
-"""Unit and integration tests for Live Action Hints (#30 Stages 1-3)."""
+"""Unit and integration tests for Live Action Hints."""
 
 from __future__ import annotations
 
@@ -545,7 +545,7 @@ def test_snooze_dismiss_and_stage3_effectiveness_cooldown() -> None:
     )
     assert len(res_active.action_hints) == 1
 
-    # 2) Stage 3 effectiveness: still 28.5 C after 30 min -> auto-cooldown for 6 h!
+    # 2) Effectiveness auto-cooldown: still 28.5 C after 30 min -> auto-cooldown for 6 h!
     t_30m = t0 + timedelta(seconds=300 + int(DEFAULT_ACTION_HINT_EFFECTIVENESS_WINDOW_SECONDS))
     res_ineff = evaluate_tick(
         _snap(

@@ -146,7 +146,7 @@ test("Lit Actuators card renders devices, opens more-info, and calls exclusion s
   assert.ok(normText.includes("P0 emergency cutoffs"));
   assert.ok(root.querySelector("kc-tooltip"));
 
-  // UX-09: diverging pairs carry state-aware data-divergence, aria-label, and inline tooltip
+  // Diverging pairs carry state-aware data-divergence, aria-label, and inline tooltip
   const rampingPair = root.querySelector<HTMLElement>(
     '[data-actuator-id="number.exhaust"] .ac-status-pair',
   );
@@ -158,7 +158,7 @@ test("Lit Actuators card renders devices, opens more-info, and calls exclusion s
   assert.equal(heldPair?.dataset.divergence, "held");
   assert.ok((heldPair?.getAttribute("aria-label") || "").includes("Held"));
 
-  // UX-08: show_header=false applies compact no-header class on ha-card
+  // show_header=false applies compact no-header class on ha-card
   assert.equal(root.querySelector("ha-card")?.classList.contains("no-header"), false);
   el.setConfig({ growbox: "Main Tent", show_header: false });
   await settle(el);
@@ -1857,7 +1857,7 @@ test("Lit Actuators card renders capacity chips for at_capacity and idle_oversho
       capOver.querySelector(".ac-limit-chip")?.textContent?.includes("Short-cycling / oversized"),
     );
 
-    // user_limited renders only its #25 limit chip, never a duplicate capacity chip
+    // user_limited renders only its limit chip, never a duplicate capacity chip
     const exhRow = root.querySelector('[data-actuator-id="fan.exh"]')!;
     assert.ok(exhRow.querySelector('[data-limit-kind="user_max"]'));
     assert.equal(exhRow.querySelector(".ac-capacity-wrap"), null);
@@ -1866,7 +1866,7 @@ test("Lit Actuators card renders capacity chips for at_capacity and idle_oversho
   }
 });
 
-test("Lit Actuators card renders tent Climate Sensors section with placement badges and more-info (#23)", async () => {
+test("Lit Actuators card renders tent Climate Sensors section with placement badges and more-info", async () => {
   const el = document.createElement("kraut-control-actuators-card") as InstanceType<
     typeof KrautControlActuatorsCard
   >;

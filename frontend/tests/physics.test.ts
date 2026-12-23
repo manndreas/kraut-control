@@ -231,7 +231,7 @@ test("status badge helpers cover every threshold tier and computeCalculatorState
   assert.equal(state.vpdTentBadge, null);
   assert.equal(state.mixNote, ui.calc_ro_none);
 
-  // R14-04: RH clamping parity with psychrometrics.py & div-by-0/negative guards
+  // RH clamping parity with psychrometrics.py & div-by-0/negative guards
   assert.equal(clampRhPct(Number.NaN), 1.0);
   assert.equal(clampRhPct(-10), 1.0);
   assert.equal(clampRhPct(150), 100.0);

@@ -108,8 +108,8 @@ def test_numeric_binary_ppfd_power_and_outdoor_readers(hass: HomeAssistant) -> N
     assert read_outdoor_zone(hass, {CONF_OUTDOOR_WEATHER_ENTITY: "input_text.unsupported"}) is None
 
 
-def test_r4_telemetry_canopy_placement_and_non_finite_lux_factor(hass: HomeAssistant) -> None:
-    """R4-09: leading blank sensor keeps CANOPY placement and NaN lux factor stays safe."""
+def test_telemetry_canopy_placement_and_non_finite_lux_factor(hass: HomeAssistant) -> None:
+    """Leading blank sensor keeps CANOPY placement and NaN lux factor stays safe."""
     from custom_components.kraut_control.engine import SensorPlacement
 
     hass.states.async_set("sensor.canopy_t", "24.0", {"unit_of_measurement": "°C"})
@@ -129,8 +129,8 @@ def test_r4_telemetry_canopy_placement_and_non_finite_lux_factor(hass: HomeAssis
     assert ppfd is not None and ppfd > 0.0
 
 
-def test_cg13_sensor_staleness_detection(hass: HomeAssistant) -> None:
-    """CG-13: states without updates past staleness timeout are marked stale."""
+def test_sensor_staleness_detection(hass: HomeAssistant) -> None:
+    """States without updates past staleness timeout are marked stale."""
     from datetime import UTC, datetime, timedelta
     from types import SimpleNamespace
 

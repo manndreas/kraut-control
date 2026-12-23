@@ -196,7 +196,7 @@ def is_state_stale(
         or max_staleness_seconds <= 0.0
     ):
         return False
-    # Prefer HA's last_reported (updates even on identical values) over last_updated (CG-13).
+    # Prefer HA's last_reported (updates even on identical values) over last_updated.
     reported_at = getattr(state, "last_reported", None) or getattr(state, "last_updated", None)
     if not isinstance(reported_at, datetime):
         return False

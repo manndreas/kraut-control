@@ -958,7 +958,7 @@ test("Lit Climate Chart card prevents cross-metric flash, clears tooltip on blur
     await el.updateComplete;
     assert.equal(root.querySelector(".cc-tooltip"), null);
 
-    // Switching VPD -> Temp keeps old VPD series dimmed (stale-while-revalidate, UX-01)
+    // Switching VPD -> Temp keeps old VPD series dimmed (stale-while-revalidate)
     // with its VPD Y-axis intact so VPD values never flash on a °C axis and height never shifts.
     root.querySelector<HTMLButtonElement>('button.cc-tab[data-metric="temp"]')!.click();
     await el.updateComplete;
@@ -1191,7 +1191,7 @@ test("Lit Climate Chart card supports WS push subscriptions, Retry recovery, mor
   }
 });
 
-test("Lit Climate Chart card renders control-probe spread band, Sensors toggle overlay, and stratification chip (#23)", async () => {
+test("Lit Climate Chart card renders control-probe spread band, Sensors toggle overlay, and stratification chip", async () => {
   const el = document.createElement("kraut-control-climate-chart-card") as InstanceType<
     typeof KrautControlClimateChartCard
   >;

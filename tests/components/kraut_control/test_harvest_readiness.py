@@ -1,4 +1,4 @@
-"""Tests for #29 Advisory Harvest Readiness Assistant (Stage 0, 1, 2)."""
+"""Tests for the Advisory Harvest Readiness Assistant."""
 
 from __future__ import annotations
 

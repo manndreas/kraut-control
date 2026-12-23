@@ -845,7 +845,7 @@ test("Field Guide handles disconnect cleanup, reconnect recovery, clamped sessio
         tent_contexts: [
           {
             entry_id: "r14_entry",
-            name: "R14 Box",
+            name: "Retry Box",
             phase: "early_flower",
             genetics: "autoflower",
             ai_task_entity: "ai_task.local",
@@ -863,7 +863,7 @@ test("Field Guide handles disconnect cleanup, reconnect recovery, clamped sessio
   await settle(card);
   assert.equal(wsAttempt, 1);
 
-  // Disconnect & reconnect retries hydration (#2), then disconnect cancels in-flight #2
+  // Disconnect & reconnect retries hydration attempt #2, then disconnect cancels in-flight attempt #2
   card.remove();
   document.body.appendChild(card);
   assert.equal(wsAttempt, 2);

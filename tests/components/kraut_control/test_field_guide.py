@@ -1210,10 +1210,10 @@ async def test_modular_view_section_strategies_and_hydration_websockets(
     assert "Ghost" in missing_tip["empty_message"]
 
 
-async def test_r9_field_guide_phase_tip_effective_targets_safe_floats_and_vpd_none_mismatch(
+async def test_field_guide_phase_tip_effective_targets_safe_floats_and_vpd_none_mismatch(
     hass: HomeAssistant,
 ) -> None:
-    """Verify R9-04/R9-08: effective_targets with data=None, safe floats, and VPD diff."""
+    """Verify effective_targets with data=None, safe floats, and VPD diff handling."""
     from dataclasses import replace as _dc_replace
 
     from custom_components.kraut_control.engine.models import RangeBand
@@ -1260,7 +1260,7 @@ async def test_r9_field_guide_phase_tip_effective_targets_safe_floats_and_vpd_no
     )
     assert "detail" not in flat_payload["targets"][0]
 
-    # R9-04: build_phase_tip_response uses coord.effective_targets() even when coord.data is None
+    # build_phase_tip_response uses coord.effective_targets() even when coord.data is None
     #        and tolerates None numeric options without crashing
     hass.states.async_set("sensor.r9_t", "24.0")
     hass.states.async_set("sensor.r9_h", "52.0")

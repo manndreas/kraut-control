@@ -1,4 +1,4 @@
-"""Contract & JSON Schema validation tests for KrautControl grow-report exports (TD-37)."""
+"""Contract & JSON Schema validation tests for KrautControl grow-report exports."""
 
 from __future__ import annotations
 

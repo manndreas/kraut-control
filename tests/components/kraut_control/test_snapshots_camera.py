@@ -962,11 +962,11 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
     assert coord.stored_state.last_run_summary.export_path is not None
 
 
-async def test_r8_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
+async def test_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
     hass: HomeAssistant,
     tmp_path: Path,
 ) -> None:
-    """Verify R8-03 and R8-07 snapshot safety, size/symlink guards, and timelapse cleanup."""
+    """Verify snapshot safety, size/symlink guards, atomic writes, and timelapse cleanup."""
     from custom_components.kraut_control.engine.models import (
         ControllerConfig,
         ControllerStatus,
@@ -990,13 +990,13 @@ async def test_r8_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
     hass.config.config_dir = str(tmp_path)
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
 
-    # R8-07 (a): Oversized and empty camera payloads rejected before Pillow decode
+    # Oversized and empty camera payloads rejected before Pillow decode
     with pytest.raises(ValueError, match="maximum allowed size"):
         encode_snapshot_jpeg(b"")
     with pytest.raises(ValueError, match="maximum allowed size"):
         encode_snapshot_jpeg(b"\xff\xd8\xff" + b"0" * MAX_CAMERA_SNAPSHOT_BYTES)
 
-    # R8-07 (b): _encode_and_write_unique_jpeg rejects outside snapshots_root & handles collisions
+    # _encode_and_write_unique_jpeg rejects outside snapshots_root & handles collisions
     valid_png = _make_image_bytes(mode="RGBA", size=(24, 24), fmt="PNG")
     with pytest.raises(ValueError, match="outside snapshots root"):
         _encode_and_write_unique_jpeg(valid_png, export_dir, "escape", "day001")
@@ -1005,7 +1005,7 @@ async def test_r8_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
     assert first_rel == "snapshots/t/run_001/d1.jpg"
     assert second_rel == "snapshots/t/run_001/d1_2.jpg"
 
-    # R8-07 (c): build_timelapse_gif enforces snapshots_root, rejects symlinks, cleans tmp on error
+    # build_timelapse_gif enforces snapshots_root, rejects symlinks, cleans tmp on error
     assert build_timelapse_gif(export_dir, [first_rel, second_rel], "outside_snapshots.gif") is None
     sym_snap = export_dir / "snapshots/t/run_001/sym.jpg"
     sym_snap.symlink_to(export_dir / first_rel)
@@ -1017,7 +1017,7 @@ async def test_r8_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
         )
         is None
     )
-    # R8-07 (d): delete_snapshot_file_safe rejects symlinks without deleting target
+    # delete_snapshot_file_safe rejects symlinks without deleting target
     assert delete_snapshot_file_safe(export_dir, "snapshots/t/run_001/sym.jpg") is False
     assert (export_dir / first_rel).is_file()
     sym_snap.unlink()
@@ -1034,7 +1034,7 @@ async def test_r8_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
     assert not list((export_dir / "snapshots/t/run_001").glob(".timelapse_*.tmp"))
     assert not (export_dir / "snapshots/t/run_001/timelapse.gif").exists()
 
-    # R8-03: Scheduled snapshots blocked in STANDBY, thermal_shutoff_latched & P0 emergencies
+    # Scheduled snapshots blocked in STANDBY, thermal_shutoff_latched & P0 emergencies
     hass.states.async_set("sensor.r8_cam_t", "24.0")
     hass.states.async_set("sensor.r8_cam_h", "55.0")
     hass.states.async_set("light.r8_cam_l", "on")
@@ -1147,7 +1147,7 @@ async def test_r8_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
                 == "dark_period_flowering_snapshot_blocked"
             )
 
-    # R8-03 (b): Manual capture notifies listeners and cleans up if run changed mid-capture
+    # Manual capture notifies listeners and cleans up if run changed mid-capture
 
     notified = 0
 
@@ -1202,7 +1202,7 @@ async def test_r8_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
     finally:
         unsub()
 
-    # R8-07 (e): _async_sync_timelapse_after_delete removes old timelapse after growbox rename
+    # _async_sync_timelapse_after_delete removes old timelapse after growbox rename
     old_tl_rel = "snapshots/old_box/run_001/timelapse.gif"
     old_tl_file = export_dir / old_tl_rel
     old_tl_file.parent.mkdir(parents=True, exist_ok=True)

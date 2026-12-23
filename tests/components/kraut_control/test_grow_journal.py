@@ -888,11 +888,11 @@ async def test_export_md_hardening_no_gif_reencode_and_diagnostics_redaction(
         assert resolved_run_id == coord.stored_state.current_run_id
 
 
-async def test_ux06_active_run_zip_and_snapshot_view_timelapse_generation(
+async def test_active_run_zip_and_snapshot_view_timelapse_generation(
     hass: HomeAssistant,
     tmp_path: Any,
 ) -> None:
-    """UX-06: ZIP & Play Timelapse build/refresh active-run GIFs, honor options, and cache fresh GIFs."""
+    """ZIP & Play Timelapse build/refresh active-run GIFs, honor options, and cache fresh GIFs."""
     import io
     import os
     import zipfile

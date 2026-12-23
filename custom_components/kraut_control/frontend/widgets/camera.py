@@ -1,4 +1,4 @@
-"""Dedicated Camera Card widget payload builder (#35)."""
+"""Dedicated Camera Card widget payload builder."""
 
 from __future__ import annotations
 

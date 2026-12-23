@@ -198,7 +198,7 @@ async def test_ws_subscription_not_found_and_global_broadcast(
 async def test_ws_subscribe_journal_detects_active_timelapse_and_protocol_order(
     hass: HomeAssistant,
 ) -> None:
-    """R10-01/R10-02: subscribe_journal detects disk timelapse and follows HA WS order."""
+    """subscribe_journal detects disk timelapse and follows HA WS order."""
     from pathlib import Path
 
     from homeassistant.util import slugify
@@ -265,7 +265,7 @@ async def test_ws_subscribe_journal_detects_active_timelapse_and_protocol_order(
 async def test_ws_subscription_unload_recreate_clears_pin_and_guards_flush_errors(
     hass: HomeAssistant,
 ) -> None:
-    """R10-02: Unload notifies clients, clears dead entry_id pin, and catches flush errors."""
+    """Unload notifies clients, clears dead entry_id pin, and catches flush errors."""
     hass.states.async_set("sensor.re_t", "24.0")
     hass.states.async_set("sensor.re_h", "55.0")
     entry1 = make_growbox_entry(
@@ -456,7 +456,7 @@ async def test_ws_subscription_async_edge_paths_rerun_errors_and_cancel(
 async def test_ws_journal_subscription_caches_timelapse_stat_across_ticks(
     hass: HomeAssistant,
 ) -> None:
-    """TD-27: routine ticks reuse cached active_timelapse_exists; journal/all re-probes."""
+    """Routine ticks reuse cached active_timelapse_exists; journal/all re-probes."""
     from pathlib import Path
     from unittest.mock import patch
 
@@ -561,7 +561,7 @@ async def test_ws_journal_subscription_caches_timelapse_stat_across_ticks(
 
 
 async def test_ws_async_subscription_filters_topics(hass: HomeAssistant) -> None:
-    """TD-27: async subscriptions ignore signals outside their subscribed topic set."""
+    """Async subscriptions ignore signals outside their subscribed topic set."""
     from custom_components.kraut_control.frontend.subscriptions import (
         FRONTEND_TOPIC_TICK,
         _subscribe_async_widget_payload,
@@ -599,7 +599,7 @@ async def test_ws_async_subscription_filters_topics(hass: HomeAssistant) -> None
 
 
 async def test_build_journal_async_tl_cache_epoch_prevents_toctou_race(hass: HomeAssistant) -> None:
-    """TD-27: A concurrent epoch bump during executor stat() must not be clobbered."""
+    """A concurrent epoch bump during executor stat() must not be clobbered."""
     from pathlib import Path
     from unittest.mock import patch
 

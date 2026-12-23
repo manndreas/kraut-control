@@ -1071,10 +1071,10 @@ async def test_dashboard_12col_grid_alignment_and_lung_room_layout(
     assert await hass.config_entries.async_unload(t2.entry_id)
 
 
-async def test_r10_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
+async def test_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
     hass: HomeAssistant,
 ) -> None:
-    """R10-07/08/09: lung_room missing guard, tile packing, live phase tips, and cache."""
+    """Verify lung_room missing guard, tile packing, live phase tips, and registry cache."""
     from homeassistant.helpers import entity_registry as er
 
     from custom_components.kraut_control.const import (
@@ -1092,7 +1092,7 @@ async def test_r10_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
     dash, t1, t2 = await _build_two_tent_layout_dashboard(hass)
     assert dash["views"]
 
-    # R10-08 (1): explicit nonexistent growbox on lung_room section must return not-found markdown
+    # Explicit nonexistent growbox on lung_room section must return not-found markdown
     missing_lr = build_section_config(
         hass, section="lung_room", growbox="No Such Tent", language="en"
     )
@@ -1100,7 +1100,7 @@ async def test_r10_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
     assert missing_lr["cards"][0]["type"] == "markdown"
     assert "No Such Tent" in missing_lr["cards"][0]["content"]
 
-    # R10-08 (2): disabling lung_room_humidity expands remaining temp sparkline to full width
+    # Disabling lung_room_humidity expands remaining temp sparkline to full width
     from custom_components.kraut_control.identifiers import entity_unique_id
 
     ent_reg = er.async_get(hass)
@@ -1186,7 +1186,7 @@ async def test_r10_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
     assert "custom:kraut-control-curing-card" in col3_types
     assert col3_types.index("custom:kraut-control-curing-card") < col3_types.index("tile")
 
-    # R10-07: phase_tip uses live effective_targets() when coord.data is None and tolerates
+    # phase_tip uses live effective_targets() when coord.data is None and tolerates
     # None numeric options without crashing.
     hass.config_entries.async_update_entry(
         t1,
@@ -1211,7 +1211,7 @@ async def test_r10_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
     assert tip_payload["targets"]
     assert tip_payload["markdown"]
 
-    # R10-09: EntityRegistry cache stays clean outside build_view_config/build_section_config
+    # EntityRegistry cache stays clean outside build_view_config/build_section_config
     assert _ENTITY_REG_CACHE.get() is None
 
     assert await hass.config_entries.async_unload(t1.entry_id)
