@@ -235,7 +235,7 @@ test("registerAllLazyCards registers all 12 KrautControl cards, guards double re
   const expected: Array<{ tag: string; size: number }> = [
     { tag: "kraut-control-status-card", size: 2 },
     { tag: "kraut-control-nav-card", size: 2 },
-    { tag: "kraut-control-climate-chart-card", size: 4 },
+    { tag: "kraut-control-climate-chart-card", size: 7 },
     { tag: "kraut-control-field-guide-card", size: 7 },
     { tag: "kraut-control-phase-tip-card", size: 4 },
     { tag: "kraut-control-light-cycle-card", size: 2 },

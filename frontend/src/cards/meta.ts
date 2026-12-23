@@ -210,8 +210,9 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
       default_range: "24h",
       show_header: true,
     }),
-    configForm: () =>
-      buildStandardConfigForm({
+    configForm: () => {
+      const de = isDocumentGerman();
+      return buildStandardConfigForm({
         beforeEntity: [
           {
             name: "default_metric",
@@ -219,9 +220,9 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
               select: {
                 mode: "dropdown",
                 options: [
-                  { value: "vpd", label: "Leaf VPD" },
-                  { value: "temp", label: "Temperature" },
-                  { value: "rh", label: "Humidity" },
+                  { value: "vpd", label: de ? "Blatt-VPD" : "Leaf VPD" },
+                  { value: "temp", label: de ? "Temperatur" : "Temperature" },
+                  { value: "rh", label: de ? "Luftfeuchte" : "Humidity" },
                 ],
               },
             },
@@ -232,16 +233,17 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
               select: {
                 mode: "dropdown",
                 options: [
-                  { value: "6h", label: "6 h" },
-                  { value: "24h", label: "24 h" },
-                  { value: "7d", label: "7 d" },
+                  { value: "6h", label: de ? "6 Std." : "6 h" },
+                  { value: "24h", label: de ? "24 Std." : "24 h" },
+                  { value: "7d", label: de ? "7 Tage" : "7 d" },
                 ],
               },
             },
           },
         ],
-      }),
-    cardSize: 4,
+      });
+    },
+    cardSize: 7,
     gridOptions: { columns: "full", rows: "auto" },
   },
   "kraut-control-field-guide-card": {

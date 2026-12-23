@@ -31,7 +31,6 @@ const DOM_TEST_HOOK_ALLOWLIST = new Set<string>([
   "cc-alert-banner",
   "cc-dark-band",
   "cc-hard-max-line",
-  "cc-line",
   "cc-minmax-area",
   "cc-probe-line",
   "cc-range-btn",

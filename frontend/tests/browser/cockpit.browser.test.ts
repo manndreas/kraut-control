@@ -739,6 +739,37 @@ test("kraut-control-climate-chart-card renders Bullet-Gauge, segmented ranges, t
     moreInfoBtn?.click();
     expect(moreInfoId).toBe("sensor.browser_rh");
 
+    // Target-summary <kc-tooltip> is never clipped by .cc-target-summary overflow
+    const targetSummary = card.shadowRoot!.querySelector<HTMLElement>(".cc-target-summary")!;
+    expect(getComputedStyle(targetSummary).overflow).toBe("visible");
+    const targetTip = targetSummary.querySelector<HTMLElement>("kc-tooltip")!;
+    const targetTipBtn =
+      targetTip.shadowRoot!.querySelector<HTMLButtonElement>("button.kc-tip-btn")!;
+    const targetTipBubble = targetTip.shadowRoot!.querySelector<HTMLElement>("[role='tooltip']")!;
+    targetTipBtn.click();
+    await nextFrame(card);
+    expect(targetTipBubble.classList.contains("is-open")).toBe(true);
+    const bubbleRect = targetTipBubble.getBoundingClientRect();
+    expect(bubbleRect.width).toBeGreaterThan(80);
+    expect(bubbleRect.height).toBeGreaterThan(20);
+    targetTipBtn.click();
+    await nextFrame(card);
+
+    // Header phase button satisfies WCAG 2.5.8 >= 24px touch target
+    const phaseBtn = card.shadowRoot!.querySelector<HTMLButtonElement>("button.cc-phase-btn")!;
+    expect(phaseBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+
+    // Y-axis top/bottom edge ticks sit inside the plot vertical range and live dot stays inside plot bounds
+    const yTicks = Array.from(card.shadowRoot!.querySelectorAll<HTMLElement>(".cc-y-tick"));
+    expect(yTicks[0].classList.contains("is-bottom")).toBe(true);
+    expect(yTicks[yTicks.length - 1].classList.contains("is-top")).toBe(true);
+    const plotRect = plotSvg.getBoundingClientRect();
+    const dotRect = card
+      .shadowRoot!.querySelector<HTMLElement>(".cc-dot-marker")!
+      .getBoundingClientRect();
+    expect(dotRect.right).toBeLessThanOrEqual(plotRect.right + 1);
+    expect(dotRect.left).toBeGreaterThanOrEqual(plotRect.left - 1);
+
     // 412px 1-column HA section width & 360px mobile maintain zero horizontal overflow
     wrapper.style.width = "412px";
     await nextFrame(card);
@@ -1288,6 +1319,10 @@ test("kraut-control-climate-chart-card & actuators-card multi-probe overlays hav
     // Switch to Temp (now shows spread band + Sensors toggle + ΔT chip) — stable card height
     chart.shadowRoot!.querySelector<HTMLButtonElement>('button[data-metric="temp"]')!.click();
     await waitForShadow<SVGPathElement>(chart, "path.cc-spread-band");
+    const sensorsBtn = chart.shadowRoot!.querySelector<HTMLButtonElement>(
+      '[data-action="toggle-sensors"]',
+    )!;
+    expect(sensorsBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
     await nextFrame(chart);
     const tempHeight = haCard.getBoundingClientRect().height;
     expect(Math.abs(tempHeight - vpdHeight)).toBeLessThanOrEqual(2);

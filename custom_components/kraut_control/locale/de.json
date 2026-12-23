@@ -1031,6 +1031,7 @@
     "status_above": "Über Ziel",
     "status_below": "Unter Ziel",
     "status_above_ceiling": "Über Schimmel- / AKF-Grenze",
+    "status_above_mold_ceiling": "Über Schimmel-Grenze",
     "status_unavailable": "Sensor nicht verfügbar",
     "unavailable_short": "Nicht verf.",
     "retry": "Erneut versuchen",
@@ -1052,8 +1053,9 @@
     "empty_growbox": "Keine Growbox gefunden.",
     "aria_metrics": "Klimamesswerte",
     "aria_range": "Zeitraum",
-    "aria_bullet": "{metric}-Skala: {value} ({status}), Ziel {target}",
-    "aria_chart": "{metric} ({range}): aktuell {value} ({status}). {target}. Verlauf {min} bis {max}."
+    "aria_bullet": "{metric}-Skala: {value}, Ziel {target}",
+    "aria_chart": "{metric} ({range}): aktuell {value}. {target}. Verlauf {min} bis {max}.",
+    "aria_chart_no_target": "{metric} ({range}): aktuell {value}. Verlauf {min} bis {max}."
   },
   "status_card": {
     "heading_fallback": "Regler-Status",

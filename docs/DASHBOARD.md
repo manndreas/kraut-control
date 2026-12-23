@@ -256,7 +256,15 @@ automatically via WebSocket:
   ceiling markers, subtle min–max control-probe spread band and optional
   **"Sensors"** legend toggle for per-placement probe lines on multi-probe
   tents, compact `ΔT` vertical stratification chip with top↔bottom tooltip,
-  keyboard/touch scrubbing, and instant WebSocket push updates.
+  keyboard/touch scrubbing, and instant WebSocket push updates:
+
+  ```yaml
+  type: custom:kraut-control-climate-chart-card
+  growbox: Flower Tent 1         # optional when only 1 growbox is configured
+  default_metric: vpd            # optional: vpd | temp | rh (default: vpd)
+  default_range: 24h             # optional: 6h | 24h | 7d (default: 24h)
+  show_header: true              # optional (default: true)
+  ```
 
 - **KrautControl 24h Light Cycle (`custom:kraut-control-light-cycle-card`):**
   Compact 24-hour SVG photoperiod bar with overnight wrap support, moving live

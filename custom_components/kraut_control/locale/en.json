@@ -1031,6 +1031,7 @@
     "status_above": "Above target",
     "status_below": "Below target",
     "status_above_ceiling": "Above mold / carbon ceiling",
+    "status_above_mold_ceiling": "Above mold ceiling",
     "status_unavailable": "Sensor unavailable",
     "unavailable_short": "Unavailable",
     "retry": "Retry",
@@ -1052,8 +1053,9 @@
     "empty_growbox": "No growbox found.",
     "aria_metrics": "Climate metrics",
     "aria_range": "Time range",
-    "aria_bullet": "{metric} scale: {value} ({status}), target {target}",
-    "aria_chart": "{metric} ({range}): current {value} ({status}). {target}. Recorded span {min} to {max}."
+    "aria_bullet": "{metric} scale: {value}, target {target}",
+    "aria_chart": "{metric} ({range}): current {value}. {target}. Recorded span {min} to {max}.",
+    "aria_chart_no_target": "{metric} ({range}): current {value}. Recorded span {min} to {max}."
   },
   "status_card": {
     "heading_fallback": "Controller status",

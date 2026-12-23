@@ -161,6 +161,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `aria-describedby` screen-reader context, wrap-safe drill-down icons,
   WCAG AA icon/link contrast, in-flight `setConfig` guards, dynamic card sizing,
   and stale i18n keys.
+- **Climate History Card (`climate-chart-card`):** Unclipped the target-summary
+  `<kc-tooltip>` popover (`overflow: visible`); prevented 30-second WS
+  push-refetch loops and skeleton flickering when history is empty, Recorder is
+  absent, or queries fail; fixed **Retry** recovery for post-load metadata
+  errors and disconnect-during-fetch stale locks; fixed inverted Y-axis edge
+  tick classes (`.is-top` / `.is-bottom`), right-edge live-dot clamping, and
+  single-probe legend whitespace on 1-column cards; extended available
+  multi-probe overlay lines to the current timestamp and disambiguated
+  same-placement probes in hover tooltips; upgraded Light/Dark WCAG 1.4.11
+  contrast across icons, needles, and curves; added WAI-ARIA tablist keyboard
+  navigation, `tabpanel` linkage, an external screen-reader live region,
+  `>= 24 px` touch targets, non-AKF mold-ceiling wording, localized config-form
+  options, dynamic card sizing, and display-only `setConfig` guards.
 - **Dashboard Cards, Timers & Mobile Polish:** Preserved card content during
   brief refresh errors, fixed clock-skew countdown drift and stale `"1 min"`
   timers (syncing on browser tab resume), made Curing jar gauges
