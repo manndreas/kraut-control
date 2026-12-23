@@ -5,7 +5,12 @@
 
 import { type CSSResult, html, nothing, type TemplateResult } from "lit";
 
-import type { FieldGuideConfig, FieldGuideTabKey, TentContext } from "../../types.ts";
+import type {
+  ActiveEntrySummary,
+  FieldGuideConfig,
+  FieldGuideTabKey,
+  TentContext,
+} from "../../types.ts";
 import { dispatchMoreInfo, navigateToLovelacePath } from "../shared.ts";
 import type { FieldGuideAiController } from "./ai_controller.ts";
 import type { FieldGuideCalcController } from "./calc_controller.ts";
@@ -97,6 +102,7 @@ export interface FieldGuideRenderHost {
   recipesUrl: () => string;
   withActiveTent: (fn: (ctx: TentContext) => void) => void;
   focusShadowId: (id: string) => void;
+  focusShadowSelector: (selector: string, fallbackSelector?: string) => void;
   askAiAboutSymptom: (symptom: TriageSymptom) => void;
   runAiCheck: () => Promise<void>;
   highlightRecommendation: (elementId: string) => void;
@@ -119,6 +125,35 @@ function _allLiveEntries(hydration: FieldGuideHydrationController): LiveEntryCha
     const ctx = hydration.withLivePhase(rawCtx);
     return { name: ctx.name, phase: ctx.phase, live: readLiveTent(ctx, hydration.hass) };
   });
+}
+
+function _syncActiveEntriesWithLivePhases(
+  hydration: FieldGuideHydrationController,
+  entries: readonly ActiveEntrySummary[] | null | undefined,
+): ActiveEntrySummary[] | undefined {
+  if (!Array.isArray(entries) || entries.length === 0) return undefined;
+  const liveContexts = hydration.tentContexts().map((c) => hydration.withLivePhase(c));
+  if (liveContexts.length === 0) return undefined;
+  let changed = false;
+  const next = entries.map((entry) => {
+    const match =
+      (entry.entry_id ? liveContexts.find((c) => c.entry_id === entry.entry_id) : undefined) ??
+      liveContexts.find(
+        (c) =>
+          String(c.name || "")
+            .trim()
+            .toLowerCase() ===
+          String(entry.name || "")
+            .trim()
+            .toLowerCase(),
+      );
+    if (match?.phase && match.phase !== entry.phase) {
+      changed = true;
+      return { ...entry, phase: match.phase };
+    }
+    return entry;
+  });
+  return changed ? next : undefined;
 }
 
 function _hasReadableLiveValues(
@@ -280,7 +315,7 @@ export function renderFieldGuideTabBar(args: {
               id=${`tab-${key}`}
               role="tab"
               aria-selected=${active ? "true" : "false"}
-              aria-controls=${`panel-${key}`}
+              aria-controls=${active ? `panel-${key}` : nothing}
               tabindex=${active ? "0" : "-1"}
               data-tab=${key}
               @click=${() => args.onSelectTab(key)}
@@ -327,7 +362,10 @@ export function buildDiagnosticsTabBody(
       onSelectZone: (zoneId, symptomId) => host.patchState({ zoneId, symptomId }, true),
       onSelectSymptom: (symptomId) => host.patchState({ symptomId }, true),
       onSearchInput: (diagSearch) => host.patchState({ diagSearch }),
-      onClearSearch: () => host.patchState({ diagSearch: "" }),
+      onClearSearch: () => {
+        host.patchState({ diagSearch: "" });
+        host.focusShadowId("in-diag-search");
+      },
       onSelectSearchMatch: (zoneId, symptomId) =>
         host.patchState({ zoneId, symptomId, diagSearch: "" }, true),
       onAskAiAboutSymptom: (symptom) => host.askAiAboutSymptom(symptom),
@@ -390,11 +428,27 @@ export function buildAiCheckTabBody(
         host.withActiveTent((ctx) => void aiCtrl.sendFollowup(ctx, prompt)),
       onToggleRefreshContext: (refresh) =>
         host.withActiveTent((ctx) => aiCtrl.setRefreshContext(ctx, refresh)),
-      onCopyAiResult: (msgId) => host.withActiveTent((ctx) => aiCtrl.copyResult(ctx, msgId)),
+      onCopyAiResult: (msgId) => host.withActiveTent((ctx) => void aiCtrl.copyResult(ctx, msgId)),
       onClearAiResult: () => host.withActiveTent((ctx) => aiCtrl.clearResult(ctx)),
       onOpenSavePanel: (mode, msgId) =>
-        host.withActiveTent((ctx) => aiCtrl.openSavePanel(ctx, mode, msgId)),
-      onCloseSavePanel: () => host.withActiveTent((ctx) => aiCtrl.closeSavePanel(ctx)),
+        host.withActiveTent((ctx) => {
+          aiCtrl.openSavePanel(ctx, mode, msgId);
+          host.focusShadowId("in-ai-save-title");
+        }),
+      onCloseSavePanel: () =>
+        host.withActiveTent((ctx) => {
+          const targetId = aiCtrl.stateFor(ctx).saveTargetMessageId;
+          aiCtrl.closeSavePanel(ctx);
+          if (targetId) {
+            const safeId =
+              typeof CSS !== "undefined" && typeof CSS.escape === "function"
+                ? CSS.escape(targetId)
+                : targetId.replace(/["\\]/g, "\\$&");
+            host.focusShadowSelector(`[data-ai-save-msg="${safeId}"]`, "[data-ai-save-open]");
+          } else {
+            host.focusShadowSelector("[data-ai-save-open]");
+          }
+        }),
       onSelectSaveMode: (mode) => host.withActiveTent((ctx) => aiCtrl.setSaveMode(ctx, mode)),
       onSaveTitleInput: (val) => host.withActiveTent((ctx) => aiCtrl.setSaveTitle(ctx, val)),
       onToggleSaveCameraPhoto: (checked) =>
@@ -445,7 +499,11 @@ export function buildTargetsTabBody(
   activeCtx: TentContext | null,
   live: LiveTentReading | null,
 ): TemplateResult | typeof nothing {
-  const config: FieldGuideConfig = host.hydration.config;
+  const rawConfig: FieldGuideConfig = host.hydration.config;
+  const syncedEntries = _syncActiveEntriesWithLivePhases(host.hydration, rawConfig.active_entries);
+  const config: FieldGuideConfig = syncedEntries
+    ? { ...rawConfig, active_entries: syncedEntries }
+    : rawConfig;
   const effectivePhase = activeCtx?.phase || config.active_phase || null;
   const defaultChecklistOpen = effectivePhase === "drying" || effectivePhase === "curing";
   return mod.renderTargetsTab({

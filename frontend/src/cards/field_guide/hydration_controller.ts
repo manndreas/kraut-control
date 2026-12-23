@@ -27,6 +27,9 @@ export class FieldGuideHydrationController implements ReactiveController {
   private readonly _cb: FieldGuideHydrationCallbacks;
   private _rawConfig: FieldGuideConfig = {};
   private _config: FieldGuideConfig = {};
+  private _lastHydrated: FieldGuideConfig | null = null;
+  private _hydratedScope = "";
+  private _hydratedLang = "";
   private _hass: HomeAssistant | null = null;
   private _hydrated = false;
   private _hydrating = false;
@@ -94,16 +97,52 @@ export class FieldGuideHydrationController implements ReactiveController {
       : FALLBACK_SUBSTRATES;
   }
 
+  private _mergeHydrated(hydrated: FieldGuideConfig, raw: FieldGuideConfig): FieldGuideConfig {
+    // Explicit YAML fields override hydrated backend defaults; omitted fields fall back.
+    return {
+      ...hydrated,
+      ...raw,
+      phases: raw.phases ?? hydrated.phases,
+      substrates: raw.substrates ?? hydrated.substrates,
+      tent_contexts: raw.tent_contexts ?? hydrated.tent_contexts,
+      setup_advisor: raw.setup_advisor ?? hydrated.setup_advisor,
+      active_entries: raw.active_entries ?? hydrated.active_entries,
+      live_telemetry: raw.live_telemetry ?? hydrated.live_telemetry,
+      settings_view_path: raw.settings_view_path ?? hydrated.settings_view_path,
+    };
+  }
+
   setConfig(config: FieldGuideConfig): void {
     const prevScope = String(this._rawConfig.growbox || "").trim();
-    this._rawConfig = config || {};
-    if (String(this._rawConfig.growbox || "").trim() !== prevScope) {
+    const prevLang = String(this._rawConfig.language || "").trim();
+    const nextRaw = config || {};
+    const nextScope = String(nextRaw.growbox || "").trim();
+    const nextLang = String(nextRaw.language || "").trim();
+    const nextNeedsHydration = this.needsConfigHydration(nextRaw);
+    this._rawConfig = nextRaw;
+    if (nextScope !== prevScope) {
       this._cb.onScopeChanged();
     }
+    // Preserve hydrated tents/setup across display-only setConfig() edits (e.g. initial_tab).
+    if (
+      nextNeedsHydration &&
+      this._hydrated &&
+      this._lastHydrated !== null &&
+      nextScope === this._hydratedScope &&
+      nextLang === this._hydratedLang &&
+      prevScope === nextScope &&
+      prevLang === nextLang
+    ) {
+      this._applyEffectiveConfig(this._mergeHydrated(this._lastHydrated, this._rawConfig));
+      return;
+    }
+    this._lastHydrated = null;
+    this._hydratedScope = "";
+    this._hydratedLang = "";
     this._hydrateSeq += 1;
     this._hydrating = false;
     this._hydrateFailed = false;
-    this._hydrated = !this.needsConfigHydration(this._rawConfig);
+    this._hydrated = !nextNeedsHydration;
     this._applyEffectiveConfig(this._rawConfig);
     if (!this._hydrated && this._hass) {
       void this.hydrateFromBackend();
@@ -203,19 +242,10 @@ export class FieldGuideHydrationController implements ReactiveController {
       this._hydrated = true;
       this._hydrateFailed = false;
       if (hydrated && typeof hydrated === "object") {
-        // Explicit YAML fields override hydrated backend defaults; omitted fields fall back.
-        const merged: FieldGuideConfig = {
-          ...hydrated,
-          ...this._rawConfig,
-          phases: this._rawConfig.phases ?? hydrated.phases,
-          substrates: this._rawConfig.substrates ?? hydrated.substrates,
-          tent_contexts: this._rawConfig.tent_contexts ?? hydrated.tent_contexts,
-          setup_advisor: this._rawConfig.setup_advisor ?? hydrated.setup_advisor,
-          active_entries: this._rawConfig.active_entries ?? hydrated.active_entries,
-          live_telemetry: this._rawConfig.live_telemetry ?? hydrated.live_telemetry,
-          settings_view_path: this._rawConfig.settings_view_path ?? hydrated.settings_view_path,
-        };
-        this._applyEffectiveConfig(merged);
+        this._lastHydrated = hydrated;
+        this._hydratedScope = String(this._rawConfig.growbox || "").trim();
+        this._hydratedLang = String(this._rawConfig.language || "").trim();
+        this._applyEffectiveConfig(this._mergeHydrated(hydrated, this._rawConfig));
         this._lastLiveSig = this.computeLiveSignature(this._hass);
       }
     } catch {

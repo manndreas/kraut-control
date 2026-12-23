@@ -82,6 +82,11 @@ export function fmtNum(val: unknown, decimalSep = ".", decimals: number | null =
   return decimalSep && decimalSep !== "." ? text.replace(".", decimalSep) : text;
 }
 
+/** Return locale-appropriate percent suffix (`" %"` for DIN 5008 comma-decimal locales, `"%"` otherwise). */
+export function pctSuffix(decimalSep = "."): string {
+  return decimalSep === "," ? " %" : "%";
+}
+
 // Floor at 1% (not 0%) so Math.log(rh / 100) in calcMetrics never yields -Infinity / NaN.
 export function clampRhPct(rhPct: number): number {
   if (!Number.isFinite(rhPct)) return 1.0;

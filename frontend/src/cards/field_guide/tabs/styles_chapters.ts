@@ -36,7 +36,7 @@ export const CHAPTERS_TAB_STYLES = css`
     color: var(--primary-text-color);
   }
   .hb-mode-btn.is-active ha-icon {
-    color: var(--primary-color, #03a9f4);
+    color: var(--fg-accent);
   }
   .hb-search-row {
     flex: 1 1 260px;
@@ -78,7 +78,7 @@ export const CHAPTERS_TAB_STYLES = css`
     border-radius: var(--kc-radius-pill);
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-subtle);
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
     font-family: inherit;
     font-size: var(--kc-font-xs);
     font-weight: 500;
@@ -168,7 +168,7 @@ export const CHAPTERS_TAB_STYLES = css`
     border-radius: 50%;
     border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 24%, var(--kc-divider));
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 12%, var(--kc-surface-card));
-    color: var(--primary-color, #03a9f4);
+    color: var(--fg-accent);
     flex-shrink: 0;
     --mdc-icon-size: 18px;
   }
@@ -281,7 +281,7 @@ export const CHAPTERS_TAB_STYLES = css`
     border-radius: var(--kc-radius-pill);
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-subtle);
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
     font-size: var(--kc-font-xs);
     font-weight: 500;
     line-height: 1.25;

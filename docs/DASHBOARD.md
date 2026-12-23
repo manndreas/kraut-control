@@ -324,7 +324,7 @@ automatically via WebSocket:
 
   ```yaml
   type: custom:kraut-control-field-guide-card
-  initial_tab: calculators       # optional: diagnostics | ai | calculators | targets | setup | chapters
+  initial_tab: calculators       # optional: diagnostics | ai_check | calculators | targets | setup | chapters
   growbox: Flower Tent 1         # optional pre-selected growbox
   ```
 

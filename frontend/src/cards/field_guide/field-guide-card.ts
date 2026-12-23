@@ -289,6 +289,8 @@ export class KrautControlFieldGuideCard extends LitElement {
       recipesUrl: () => card._recipesUrl(),
       withActiveTent: (fn) => card._withActiveTent(fn),
       focusShadowId: (id) => card._focusShadowId(id),
+      focusShadowSelector: (selector, fallbackSelector) =>
+        card._focusShadowSelector(selector, fallbackSelector),
       askAiAboutSymptom: (s) => card._askAiAboutSymptom(s),
       runAiCheck: () => card._runAiCheck(),
       highlightRecommendation: (id) => card._highlightRecommendation(id),
@@ -555,6 +557,16 @@ export class KrautControlFieldGuideCard extends LitElement {
     });
   }
 
+  private _focusShadowSelector(selector: string, fallbackSelector?: string): void {
+    void this.updateComplete.then(() => {
+      if (this._hydration.disconnected) return;
+      const el =
+        this.shadowRoot?.querySelector<HTMLElement>(selector) ??
+        (fallbackSelector ? this.shadowRoot?.querySelector<HTMLElement>(fallbackSelector) : null);
+      if (el && typeof el.focus === "function") el.focus();
+    });
+  }
+
   private _askAiAboutSymptom(symptom: TriageSymptom): void {
     const ctx = this._activeTent();
     const loc = this._localeCtrl.data();
@@ -585,6 +597,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._tab = nextTab;
     this._aiCtrl.setSourcesOpen(false);
     this._aiCtrl.clearCopyState();
+    this._clearRecHighlight();
     this._persistSessionState();
     this._focusShadowId(`tab-${nextTab}`);
   }

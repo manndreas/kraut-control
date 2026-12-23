@@ -22,11 +22,17 @@ export const DIAGNOSTICS_TAB_STYLES = css`
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-subtle);
   }
+  .diag-search-hit-item {
+    min-width: 0;
+  }
   .diag-search-hit {
     appearance: none;
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     gap: 8px;
+    width: 100%;
+    height: 100%;
     padding: 6px 8px;
     border-radius: var(--kc-radius-s);
     border: 1px solid transparent;
@@ -56,7 +62,7 @@ export const DIAGNOSTICS_TAB_STYLES = css`
   }
   .diag-search-hit-meta {
     font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
     line-height: 1.25;
   }
   .diag-search-empty {
@@ -68,7 +74,7 @@ export const DIAGNOSTICS_TAB_STYLES = css`
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-subtle);
     font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
     --mdc-icon-size: 16px;
   }
   .diag-step-label {
@@ -309,7 +315,7 @@ export const DIAGNOSTICS_TAB_STYLES = css`
     font-size: var(--kc-font-s, 0.8125rem);
     text-transform: uppercase;
     letter-spacing: 0.04em;
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
   }
   .result-title {
     font-size: var(--kc-font-l, 1rem);
@@ -375,7 +381,7 @@ export const DIAGNOSTICS_TAB_STYLES = css`
     --mdc-icon-size: 16px;
   }
   .diag-section-head ha-icon {
-    color: var(--primary-color, #03a9f4);
+    color: var(--fg-accent);
     flex-shrink: 0;
   }
   .diag-body-text {
@@ -412,10 +418,10 @@ export const DIAGNOSTICS_TAB_STYLES = css`
   }
   .diag-muted-head,
   .diag-muted-head ha-icon {
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
   }
   .diag-muted-text {
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
     font-size: var(--kc-font-s);
   }
   .diag-result-footer {
@@ -432,11 +438,11 @@ export const DIAGNOSTICS_TAB_STYLES = css`
     gap: 7px;
     font-size: var(--kc-font-xs);
     line-height: var(--kc-lh-normal);
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
     --mdc-icon-size: 16px;
   }
   .diag-note-row ha-icon {
-    color: var(--success-color, #43a047);
+    color: var(--fg-ok-accent);
     flex-shrink: 0;
     margin-top: 1px;
   }
@@ -467,12 +473,12 @@ export const DIAGNOSTICS_TAB_STYLES = css`
     font-size: var(--kc-font-xs);
     font-weight: 600;
     line-height: 1.3;
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
     margin-bottom: 7px;
     --mdc-icon-size: 15px;
   }
   .diag-live-head ha-icon {
-    color: var(--primary-color, #03a9f4);
+    color: var(--fg-accent);
     flex-shrink: 0;
     margin-top: 0.5px;
   }
@@ -490,7 +496,7 @@ export const DIAGNOSTICS_TAB_STYLES = css`
   .symptom-svg-caption {
     font-size: var(--kc-font-xs);
     line-height: 1.3;
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
     margin-top: 5px;
   }
   @container (max-width: 460px) {

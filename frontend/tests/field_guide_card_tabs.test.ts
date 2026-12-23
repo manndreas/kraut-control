@@ -1639,3 +1639,111 @@ test("Targets tab switches autoflower hours, AKF RH cap, and deviations per focu
     card.remove();
   }
 });
+
+test("Targets syncs live phase switches into multi-tent active_entries, Diagnostics wraps search listitems with Escape/focus return, and Setup names progressbar cleanly", async () => {
+  window.sessionStorage?.clear?.();
+  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
+    typeof KrautControlFieldGuideCard
+  >;
+  document.body.appendChild(card);
+  try {
+    card.setConfig({
+      language: "en",
+      initial_tab: "targets",
+      available_locales: ["en", "de"],
+      locale_base_url: "/kraut_control_static/field_guide_locale",
+      phases: [...FALLBACK_PHASES],
+      substrates: [...FALLBACK_SUBSTRATES],
+      tent_contexts: [
+        {
+          entry_id: "sync_1",
+          name: "Tent Alpha",
+          phase: "early_flower",
+          entities: { phase: "select.alpha_phase", temp: "sensor.alpha_temp" },
+        },
+        {
+          entry_id: "sync_2",
+          name: "Tent Beta",
+          phase: "drying",
+          entities: { phase: "select.beta_phase" },
+        },
+      ],
+      active_entries: [
+        { entry_id: "sync_1", name: "Tent Alpha", phase: "early_flower", substrates: [] },
+        { entry_id: "sync_2", name: "Tent Beta", phase: "drying", substrates: [] },
+      ],
+      setup_advisor: [
+        {
+          entry_id: "sync_1",
+          growbox: "Tent Alpha",
+          setup_stage: "starter",
+          observed_hours: 18,
+          warmup_hours: 72,
+          warmup_complete: false,
+          i18n: { en: { setup_stage_label: "Starter", capabilities: [], recommendations: [] } },
+        },
+      ],
+    });
+    card.hass = {
+      language: "en",
+      states: {
+        "select.alpha_phase": { state: "late_flower" },
+        "sensor.alpha_temp": { state: "23.0" },
+        "select.beta_phase": { state: "drying" },
+      },
+      callWS: async <T = unknown>(): Promise<T> => ({}) as T,
+    };
+    await waitForTabReady(card);
+    const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+
+    // Tent Alpha switched live from early_flower -> late_flower: Active badge & live chip share Late Flower row
+    const activeRows = Array.from(
+      root.querySelectorAll(".targets-phase-table tbody tr.row-active"),
+    );
+    const alphaRow = activeRows.find((r) => r.textContent?.includes("Tent Alpha"));
+    assert.ok(alphaRow?.textContent?.includes("Late Flower"));
+    assert.ok(alphaRow?.textContent?.includes("23.0 °C"));
+    assert.equal(
+      activeRows.some((r) => r.textContent?.includes("Early / Mid Flower")),
+      false,
+    );
+
+    // Diagnostics search wraps <button> inside [role="listitem"], clears on Escape, and returns focus on Clear
+    mustEl<HTMLButtonElement>(root.getElementById("tab-diagnostics"), "#tab-diagnostics").click();
+    await waitForTabReady(card);
+    const diagInput = mustEl<HTMLInputElement>(
+      root.getElementById("in-diag-search"),
+      "#in-diag-search",
+    );
+    diagInput.value = "yellow";
+    diagInput.dispatchEvent(new Event("input"));
+    await card.updateComplete;
+    assert.equal(root.querySelector('button[role="listitem"]'), null);
+    assert.ok(root.querySelector('[role="listitem"] > button.diag-search-hit'));
+
+    let diagFocused = false;
+    diagInput.focus = () => {
+      diagFocused = true;
+    };
+    mustEl<HTMLElement>(
+      root.querySelector(".diag-search-block"),
+      ".diag-search-block",
+    ).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await settle(card);
+    assert.equal(diagInput.value, "");
+    assert.equal(diagFocused, true);
+
+    // Setup progressbar has accessible name & valuetext; generic .tier-legend div has no aria-label
+    mustEl<HTMLButtonElement>(root.getElementById("tab-setup"), "#tab-setup").click();
+    await waitForTabReady(card);
+    const pb = mustEl<HTMLElement>(
+      root.querySelector('[role="progressbar"]'),
+      "warmup progressbar",
+    );
+    assert.ok(pb.getAttribute("aria-label"));
+    assert.ok(pb.getAttribute("aria-valuetext")?.includes("25%"));
+    assert.equal(root.querySelector(".tier-legend")?.getAttribute("aria-label"), null);
+  } finally {
+    card.remove();
+  }
+});

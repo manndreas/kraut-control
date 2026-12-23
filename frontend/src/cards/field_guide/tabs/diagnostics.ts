@@ -104,7 +104,15 @@ export function renderDiagnosticsTab({
       ${
         callbacks.onSearchInput
           ? html`
-            <div class="diag-search-block">
+            <div
+              class="diag-search-block"
+              @keydown=${(ev: KeyboardEvent) => {
+                if (ev.key === "Escape" && search.length > 0) {
+                  ev.preventDefault();
+                  callbacks.onClearSearch?.();
+                }
+              }}
+            >
               ${renderSearchBox({
                 id: "in-diag-search",
                 value: search,
@@ -122,28 +130,29 @@ export function renderDiagnosticsTab({
                       <div class="diag-search-results" role="list" data-diag-search-results>
                         ${searchMatches.map(
                           ({ zoneId: mZoneId, zoneLabel, symptom: mSym }) => html`
-                            <button
-                              type="button"
-                              role="listitem"
-                              class="diag-search-hit ${mZoneId === zone.id && mSym.id === symptom.id ? "is-active" : ""}"
-                              data-diag-search-hit="${mZoneId}:${mSym.id}"
-                              @click=${() => {
-                                if (callbacks.onSelectSearchMatch) {
-                                  callbacks.onSelectSearchMatch(mZoneId, mSym.id);
-                                } else {
-                                  callbacks.onSelectZone(mZoneId, mSym.id);
-                                  callbacks.onSelectSymptom(mSym.id);
-                                }
-                              }}
-                            >
-                              <span class="diag-sym-thumb" aria-hidden="true">
-                                ${unsafeSVG(renderSymptomSvg(mSym.id, "thumb"))}
-                              </span>
-                              <span class="diag-search-hit-body">
-                                <span class="diag-search-hit-label">${mSym.label}</span>
-                                <span class="diag-search-hit-meta">${mSym.cause} · ${zoneLabel}</span>
-                              </span>
-                            </button>
+                            <div class="diag-search-hit-item" role="listitem">
+                              <button
+                                type="button"
+                                class="diag-search-hit ${mZoneId === zone.id && mSym.id === symptom.id ? "is-active" : ""}"
+                                data-diag-search-hit="${mZoneId}:${mSym.id}"
+                                @click=${() => {
+                                  if (callbacks.onSelectSearchMatch) {
+                                    callbacks.onSelectSearchMatch(mZoneId, mSym.id);
+                                  } else {
+                                    callbacks.onSelectZone(mZoneId, mSym.id);
+                                    callbacks.onSelectSymptom(mSym.id);
+                                  }
+                                }}
+                              >
+                                <span class="diag-sym-thumb" aria-hidden="true">
+                                  ${unsafeSVG(renderSymptomSvg(mSym.id, "thumb"))}
+                                </span>
+                                <span class="diag-search-hit-body">
+                                  <span class="diag-search-hit-label">${mSym.label}</span>
+                                  <span class="diag-search-hit-meta">${mSym.cause} · ${zoneLabel}</span>
+                                </span>
+                              </button>
+                            </div>
                           `,
                         )}
                       </div>

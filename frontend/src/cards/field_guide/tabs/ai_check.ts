@@ -266,7 +266,7 @@ function renderSavePanel(
       ${
         assistantCount >= 2
           ? html`
-            <div class="kc-segmented" role="group">
+            <div class="kc-segmented" role="group" aria-label=${t.ai_save_panel_title}>
               <button
                 type="button"
                 class="kc-seg-btn"
@@ -390,7 +390,11 @@ function renderSavePanel(
           ?disabled=${ai.saving || !ai.saveTitle.trim()}
           @click=${() => callbacks.onConfirmSaveToJournal?.()}
         >
-          <ha-icon icon=${ai.saving ? "mdi:loading" : "mdi:check"} aria-hidden="true"></ha-icon>
+          <ha-icon
+            class=${ai.saving ? "ai-save-spin" : ""}
+            icon=${ai.saving ? "mdi:loading" : "mdi:check"}
+            aria-hidden="true"
+          ></ha-icon>
           <span>${ai.saving ? t.ai_saving : t.ai_save_confirm_btn}</span>
         </button>
       </div>
@@ -487,9 +491,13 @@ function renderMessageBubble(
   const mdHtml = renderSafeMarkdownHtml(msg.content);
   const isThisCopied =
     copied && (copiedMessageId === msg.id || (!copiedMessageId && idx === totalMessages - 1));
-  const copyLabel = isThisCopied ? t.ai_copied : t.ai_copy_btn;
-  const saveSingleLabel = t.ai_save_single_btn;
   const hasMultipleTurns = totalMessages > 2;
+  const turnNum = Math.floor(idx / 2) + 1;
+  const copyBase = isThisCopied ? t.ai_copied : t.ai_copy_btn;
+  const copyLabel = hasMultipleTurns ? `${copyBase} (#${turnNum})` : copyBase;
+  const saveSingleLabel = hasMultipleTurns
+    ? `${t.ai_save_single_btn} (#${turnNum})`
+    : t.ai_save_single_btn;
 
   return html`
     <div class="ai-bubble is-assistant" data-ai-msg-role="assistant" data-ai-msg-id=${msg.id}>
@@ -848,8 +856,8 @@ export function renderAiCheckTab({
                     id="btn-ai-sources"
                     class="kc-btn-secondary ai-tool-btn ${sourcesOpen ? "is-open" : ""}"
                     aria-expanded=${sourcesOpen ? "true" : "false"}
-                    aria-controls="ai-sources-drawer"
-                    aria-label=${t.ai_sources_title}
+                    aria-controls=${sourcesOpen ? "ai-sources-drawer" : nothing}
+                    aria-label=${`${sourcesSummary} — ${t.ai_sources_title}`}
                     ?disabled=${aiState.busy}
                     @click=${() => callbacks.onToggleAiSourcesOpen()}
                   >
@@ -1021,7 +1029,8 @@ export function renderAiCheckTab({
                                 type="button"
                                 class="ai-photo-remove"
                                 ?disabled=${aiState.busy}
-                                aria-label=${t.ai_photo_remove}
+                                title=${`${t.ai_photo_remove}: ${photo.name}`}
+                                aria-label=${`${t.ai_photo_remove}: ${photo.name}`}
                                 @click=${() => callbacks.onRemoveAiPhoto(photo.id)}
                               >
                                 <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>

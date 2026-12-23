@@ -17,7 +17,7 @@ import type {
 } from "../../../types.ts";
 import { renderPhaseProfileChartSvg, renderSubstrateVwcChartSvg } from "../charts_targets.ts";
 import { dliLiveBadgeClass, renderTargetsExtraLiveBar } from "../live.ts";
-import { bandClass, fmtNum } from "../physics.ts";
+import { bandClass, fmtNum, pctSuffix } from "../physics.ts";
 import { renderLiveChip } from "../primitives.ts";
 import type {
   FieldGuideLocale,
@@ -166,6 +166,7 @@ export function renderTargetsTab({
 }: TargetsTabArgs): TemplateResult {
   const t = loc.ui;
   const sep = loc.decimal_sep || ".";
+  const pct = pctSuffix(sep);
   const activePhase = activeCtx?.phase || config.active_phase || null;
   const activeSub = activeCtx?.substrates?.[0] || config.active_substrate || null;
   const activeEntries = Array.isArray(config.active_entries) ? config.active_entries : null;
@@ -362,7 +363,7 @@ export function renderTargetsTab({
                 const nightTemp = `${fmtNum(p.night_temp_c[0], sep)}–${fmtNum(p.night_temp_c[1], sep)} °C`;
                 const sameDayNight =
                   p.day_temp_c[0] === p.night_temp_c[0] && p.day_temp_c[1] === p.night_temp_c[1];
-                const rh = `${fmtNum(p.target_rh_pct[0], sep)}–${fmtNum(p.target_rh_pct[1], sep)}%${p.akf_rh_cap_active ? "*" : ""}`;
+                const rh = `${fmtNum(p.target_rh_pct[0], sep)}–${fmtNum(p.target_rh_pct[1], sep)}${pct}${p.akf_rh_cap_active ? "*" : ""}`;
                 const vpd = p.leaf_vpd_kpa
                   ? `${fmtNum(p.leaf_vpd_kpa[0], sep, 2)}–${fmtNum(p.leaf_vpd_kpa[1], sep, 2)}`
                   : "—";
@@ -409,7 +410,7 @@ export function renderTargetsTab({
                           Number.isFinite(tgt.max_rh_pct) && live.rh > Number(tgt.max_rh_pct)
                             ? "badge-danger"
                             : bandClass(live.rh, tgt.rh_pct ?? p.target_rh_pct, 5),
-                        text: `${actualPrefix}: ${fmtNum(live.rh, sep, 0)}%`,
+                        text: `${actualPrefix}: ${fmtNum(live.rh, sep, 0)}${pct}`,
                         entityId: ent.rh,
                         openDetailsLabel,
                         onOpenEntity: callbacks.onOpenEntity,
@@ -555,8 +556,8 @@ export function renderTargetsTab({
                     : t.active_badge;
                 const name = s.names?.[lang] || s.names?.en || s.substrate;
                 const sLoc = s.i18n?.[lang] || s.i18n?.en || {};
-                const vegVwc = `${fmtNum(s.veg_vwc_pct[0], sep)}–${fmtNum(s.veg_vwc_pct[1], sep)}%`;
-                const flwVwc = `${fmtNum(s.flower_vwc_pct[0], sep)}–${fmtNum(s.flower_vwc_pct[1], sep)}%`;
+                const vegVwc = `${fmtNum(s.veg_vwc_pct[0], sep)}–${fmtNum(s.veg_vwc_pct[1], sep)}${pct}`;
+                const flwVwc = `${fmtNum(s.flower_vwc_pct[0], sep)}–${fmtNum(s.flower_vwc_pct[1], sep)}${pct}`;
                 const ecVeg = sLoc.ec_veg || "";
                 const ecFlw = sLoc.ec_flower || "";
                 const sameEc = ecVeg === ecFlw;

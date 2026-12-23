@@ -364,6 +364,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   & match counters, localized DE/EN `getConfigForm()` scope dropdowns,
   display-only `setConfig` & `_actionGen` async guards, dynamic `getCardSize()`,
   and `sh-*` CSS-parity coverage.
+- **Interactive Field Guide Card (`field-guide-card`):** Switched
+  `_entry_effective_targets()` and `is_lights_on` in `guide_context.py` to live
+  `coord.build_effective_targets()` and `coord.is_currently_lights_on()`
+  (eliminating stale mid-tick deviation banners and cold-start dark-period
+  drift), and blocked `canCaptureAiSnapshotNow()` under `standby` /
+  `emergency_leak_lockout` / `emergency_thermal_cutoff`; skipped dark-period
+  `0` PPFD in `FieldGuideCalcController.syncLive()` so the DLI calculator never
+  clamps to `100 µmol/m²/s`; synchronized multi-tent `active_entries` with live
+  phase changes across the Targets table and phase chart; added an
+  `execCommand("copy")` clipboard fallback with honest failure handling,
+  `_saveSeqByTent` / `hostDisconnected()` async guards, localized 2 MB fallback
+  errors in `image_resize.ts`, display-only `setConfig` hydration preservation,
+  localized DE/EN `getConfigForm()` `initial_tab` labels, and fixed the
+  `ai_check` key in `docs/DASHBOARD.md`; upgraded Light/Dark WCAG 2.1 AA
+  contrast across all 6 tabs, charts (including the Night-Spike `70%` label and
+  dark-mode EC/RO bar), icons, tier dots, and range tracks, unified German
+  DIN 5008 `%` spacing, enlarged interactive compact chips/links/photo-remove
+  controls to `>= 24 px` with `0 px` `<kc-tooltip>` overlap, fixed
+  `<div role="listitem"><button>` search hits, Escape + focus return in
+  Diagnostics and AI Save-to-Journal, conditional `aria-controls`, Label-in-Name
+  source counts, scoped per-turn/photo `aria-label`s, named `progressbar`,
+  unclipped `<summary>` focus rings, and removed prohibited `aria-label` on
+  generic `.tier-legend`.
 - **Dashboard Cards, Timers & Mobile Polish:** Preserved card content during
   brief refresh errors, fixed clock-skew countdown drift and stale `"1 min"`
   timers (syncing on browser tab resume), made Curing jar gauges

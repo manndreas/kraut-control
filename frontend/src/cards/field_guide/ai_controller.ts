@@ -169,13 +169,53 @@ function createEmptyTentAiState(): TentAiState {
   };
 }
 
+function copyViaExecCommand(text: string): boolean {
+  if (typeof document === "undefined" || typeof document.execCommand !== "function") {
+    return false;
+  }
+  const body = document.body;
+  if (!body) return false;
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.top = "-9999px";
+  textarea.style.left = "-9999px";
+  textarea.style.opacity = "0";
+  body.appendChild(textarea);
+  try {
+    textarea.select();
+    textarea.setSelectionRange(0, text.length);
+    return Boolean(document.execCommand("copy"));
+  } catch {
+    return false;
+  } finally {
+    textarea.remove();
+  }
+}
+
+async function writeTextToClipboard(text: string): Promise<boolean> {
+  const clipboard = typeof navigator !== "undefined" ? navigator.clipboard : null;
+  if (clipboard && typeof clipboard.writeText === "function") {
+    try {
+      await clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to execCommand fallback on HTTP / restricted clipboard permissions.
+    }
+  }
+  return copyViaExecCommand(text);
+}
+
 export class FieldGuideAiController implements ReactiveController {
   private readonly _host: ReactiveControllerHost;
   private readonly _options: FieldGuideAiOptions;
   private readonly _stateByTent: Record<string, TentAiState> = {};
   private readonly _reqSeqByTent: Record<string, number> = {};
+  private readonly _saveSeqByTent: Record<string, number> = {};
   private readonly _abortByTent: Record<string, AbortController> = {};
   private _disconnected = false;
+  private _copySeq = 0;
   private _copyTimer: ReturnType<typeof setTimeout> | null = null;
   public sourcesOpen = false;
   public copied = false;
@@ -193,8 +233,15 @@ export class FieldGuideAiController implements ReactiveController {
 
   hostDisconnected(): void {
     this._disconnected = true;
+    this._copySeq += 1;
     for (const key of Object.keys(this._abortByTent)) {
       this._abortTent(key);
+    }
+    for (const key of Object.keys(this._stateByTent)) {
+      this._reqSeqByTent[key] = (this._reqSeqByTent[key] || 0) + 1;
+      this._saveSeqByTent[key] = (this._saveSeqByTent[key] || 0) + 1;
+      this._stateByTent[key].busy = false;
+      this._stateByTent[key].saving = false;
     }
     this.clearCopyState();
   }
@@ -348,6 +395,7 @@ export class FieldGuideAiController implements ReactiveController {
   }
 
   clearCopyState(): void {
+    this._copySeq += 1;
     if (this._copyTimer !== null) {
       clearTimeout(this._copyTimer);
       this._copyTimer = null;
@@ -359,34 +407,36 @@ export class FieldGuideAiController implements ReactiveController {
     }
   }
 
-  copyResult(ctx: TentContext, messageId?: string): void {
+  async copyResult(ctx: TentContext, messageId?: string): Promise<boolean> {
     const ai = this.stateFor(ctx);
     const targetMsg = messageId ? ai.messages.find((m) => m.id === messageId) : null;
     const text = (targetMsg?.content || ai.result?.analysis || "").trim();
-    if (!text) return;
-    const clipboard = typeof navigator !== "undefined" ? navigator.clipboard : null;
-    if (clipboard && typeof clipboard.writeText === "function") {
-      void clipboard.writeText(text).catch(() => {
-        // Ignore clipboard permission errors in restricted contexts.
-      });
-    }
+    if (!text) return false;
     this.clearCopyState();
+    const seq = ++this._copySeq;
+    const ok = await writeTextToClipboard(text);
+    if (!ok || this._disconnected || seq !== this._copySeq) {
+      return false;
+    }
     this.copied = true;
     this.copiedMessageId = messageId ?? null;
     this._host.requestUpdate();
     this._copyTimer = setTimeout(() => {
       this._copyTimer = null;
-      if (!this._disconnected) {
+      if (!this._disconnected && seq === this._copySeq) {
         this.copied = false;
         this.copiedMessageId = null;
         this._host.requestUpdate();
       }
     }, 2000);
+    return true;
   }
 
   clearResult(ctx: TentContext): void {
+    const key = this._tentKey(ctx);
     const ai = this.stateFor(ctx);
     if (ai.busy || ai.saving) return;
+    this._saveSeqByTent[key] = (this._saveSeqByTent[key] || 0) + 1;
     ai.result = null;
     ai.messages = [];
     ai.followupText = "";
@@ -524,6 +574,9 @@ export class FieldGuideAiController implements ReactiveController {
       turn_count: turnCount,
     };
 
+    const key = this._tentKey(ctx);
+    const saveSeq = (this._saveSeqByTent[key] || 0) + 1;
+    this._saveSeqByTent[key] = saveSeq;
     ai.saving = true;
     ai.saveError = null;
     this._host.requestUpdate();
@@ -538,7 +591,13 @@ export class FieldGuideAiController implements ReactiveController {
         attachCameraSnapshot: effectiveSaveCamera,
         uploadedPhotos: ai.saveUploadedPhotos ? ai.lastRunPhotos : undefined,
       });
-      if (this._disconnected) return;
+      if (
+        this._disconnected ||
+        this._saveSeqByTent[key] !== saveSeq ||
+        this._stateByTent[key] !== ai
+      ) {
+        return;
+      }
       ai.savedEntry = {
         entry_id: saved.entry_id,
         timestamp_utc: saved.timestamp_utc,
@@ -551,13 +610,19 @@ export class FieldGuideAiController implements ReactiveController {
       ai.saveCameraPhoto = false;
       ai.saveUploadedPhotos = false;
     } catch (err) {
-      if (!this._disconnected) {
+      if (
+        !this._disconnected &&
+        this._saveSeqByTent[key] === saveSeq &&
+        this._stateByTent[key] === ai
+      ) {
         ai.saveError = extractHaErrorMessage(err);
       }
     } finally {
-      ai.saving = false;
-      if (!this._disconnected) {
-        this._host.requestUpdate();
+      if (this._saveSeqByTent[key] === saveSeq && this._stateByTent[key] === ai) {
+        ai.saving = false;
+        if (!this._disconnected) {
+          this._host.requestUpdate();
+        }
       }
     }
   }
@@ -741,6 +806,9 @@ export class FieldGuideAiController implements ReactiveController {
     }
     for (const key of Object.keys(this._reqSeqByTent)) {
       delete this._reqSeqByTent[key];
+    }
+    for (const key of Object.keys(this._saveSeqByTent)) {
+      delete this._saveSeqByTent[key];
     }
     this.sourcesOpen = false;
     this.clearCopyState();

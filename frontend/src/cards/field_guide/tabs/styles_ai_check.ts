@@ -38,7 +38,7 @@ export const AI_CHECK_TAB_STYLES = css`
     --mdc-icon-size: 18px;
   }
   .ai-empty-title ha-icon {
-    color: var(--primary-color, #03a9f4);
+    color: var(--fg-accent);
     flex-shrink: 0;
   }
   .ai-empty-body {
@@ -82,7 +82,7 @@ export const AI_CHECK_TAB_STYLES = css`
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-subtle);
     font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
   }
   .ai-last-saved-text {
     display: inline-flex;
@@ -91,7 +91,7 @@ export const AI_CHECK_TAB_STYLES = css`
     --mdc-icon-size: 15px;
   }
   .ai-last-saved-text ha-icon {
-    color: var(--success-color, #43a047);
+    color: var(--fg-ok-accent);
     flex-shrink: 0;
   }
   .ai-link-btn {
@@ -99,11 +99,12 @@ export const AI_CHECK_TAB_STYLES = css`
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 2px 6px;
+    min-height: 28px;
+    padding: 3px 8px;
     border: none;
     border-radius: var(--kc-radius-s);
     background: transparent;
-    color: var(--primary-color, #03a9f4);
+    color: var(--fg-link);
     font-family: inherit;
     font-size: var(--kc-font-xs);
     font-weight: 600;
@@ -152,15 +153,15 @@ export const AI_CHECK_TAB_STYLES = css`
     gap: 6px;
     font-size: var(--kc-font-xs);
     font-weight: 600;
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
     --mdc-icon-size: 15px;
   }
   .ai-bubble.is-assistant .ai-bubble-role ha-icon {
-    color: var(--primary-color, #03a9f4);
+    color: var(--fg-accent);
   }
   .ai-bubble-time {
     font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
   }
   .ai-user-text {
     font-size: var(--kc-font-m);
@@ -211,7 +212,7 @@ export const AI_CHECK_TAB_STYLES = css`
     --mdc-icon-size: 17px;
   }
   .ai-save-title ha-icon {
-    color: var(--primary-color, #03a9f4);
+    color: var(--fg-accent);
   }
   .ai-save-field {
     display: flex;
@@ -244,7 +245,7 @@ export const AI_CHECK_TAB_STYLES = css`
   }
   .ai-save-hint {
     font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
     line-height: 1.35;
   }
   .ai-save-actions {
@@ -253,6 +254,14 @@ export const AI_CHECK_TAB_STYLES = css`
     justify-content: flex-end;
     gap: 8px;
     flex-wrap: wrap;
+  }
+  .ai-save-spin {
+    animation: fg-spin 1s linear infinite;
+  }
+  @keyframes fg-spin {
+    to {
+      transform: rotate(360deg);
+    }
   }
   .ai-cancel-btn {
     margin-left: auto;
@@ -271,7 +280,7 @@ export const AI_CHECK_TAB_STYLES = css`
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-subtle);
     font-size: var(--kc-font-s);
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
   }
   .ai-followup-composer {
     display: flex;
@@ -341,7 +350,7 @@ export const AI_CHECK_TAB_STYLES = css`
     border-radius: var(--kc-radius-pill);
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-subtle);
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
     font-size: var(--kc-font-xs);
     font-weight: 600;
     line-height: 1.25;
@@ -381,7 +390,7 @@ export const AI_CHECK_TAB_STYLES = css`
     transition: background-color 0.15s ease, border-color 0.15s ease;
   }
   .ai-chip.is-symptom ha-icon {
-    color: var(--primary-color, #03a9f4);
+    color: var(--fg-accent);
     flex-shrink: 0;
   }
   .ai-chip:hover:not(:disabled) {
@@ -494,7 +503,7 @@ export const AI_CHECK_TAB_STYLES = css`
     gap: 6px;
     font-size: var(--kc-font-xs);
     font-weight: 600;
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
     --mdc-icon-size: 15px;
   }
   .ai-camera-scope-seg {
@@ -525,7 +534,7 @@ export const AI_CHECK_TAB_STYLES = css`
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.04em;
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
   }
   .ai-sources-drawer-actions {
     display: inline-flex;
@@ -535,13 +544,16 @@ export const AI_CHECK_TAB_STYLES = css`
   }
   .ai-sources-reset {
     appearance: none;
+    display: inline-flex;
+    align-items: center;
+    min-height: 26px;
     border: none;
     background: transparent;
-    color: var(--primary-color, #03a9f4);
+    color: var(--fg-link);
     font-family: inherit;
     font-size: var(--kc-font-xs);
     font-weight: 600;
-    padding: 3px 6px;
+    padding: 3px 8px;
     border-radius: var(--kc-radius-s);
     cursor: pointer;
     transition: background-color 0.15s ease;
@@ -628,13 +640,13 @@ export const AI_CHECK_TAB_STYLES = css`
   .ai-photo-remove {
     appearance: none;
     position: absolute;
-    top: 3px;
-    right: 3px;
-    width: 22px;
-    height: 22px;
+    top: 2px;
+    right: 2px;
+    width: 24px;
+    height: 24px;
     border: none;
     border-radius: 999px;
-    background: rgba(0, 0, 0, 0.72);
+    background: rgba(0, 0, 0, 0.78);
     color: #fff;
     cursor: pointer;
     display: inline-flex;
@@ -661,7 +673,7 @@ export const AI_CHECK_TAB_STYLES = css`
     --mdc-icon-size: 14px;
   }
   .ai-photo-privacy ha-icon {
-    color: var(--success-color, #43a047);
+    color: var(--fg-ok-accent);
     flex-shrink: 0;
   }
   .ai-error-box {
@@ -690,7 +702,7 @@ export const AI_CHECK_TAB_STYLES = css`
     --mdc-icon-size: 17px;
   }
   .ai-loading-icon {
-    color: var(--primary-color, #03a9f4);
+    color: var(--fg-accent);
     flex-shrink: 0;
     animation: kc-pulse 1.5s ease-in-out infinite;
   }
@@ -704,7 +716,7 @@ export const AI_CHECK_TAB_STYLES = css`
     margin: 0;
     font-size: var(--kc-font-xs);
     line-height: var(--kc-lh-normal);
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
   }
   .ai-result-head {
     display: flex;
@@ -746,7 +758,7 @@ export const AI_CHECK_TAB_STYLES = css`
     background: color-mix(in srgb, var(--success-color, #43a047) 10%, var(--kc-surface-card));
   }
   .ai-meta-chip.is-ok ha-icon {
-    color: var(--success-color, #43a047);
+    color: var(--fg-ok-accent);
   }
   .ai-meta-chip.is-night {
     border-color: color-mix(in srgb, #5c6bc0 42%, var(--kc-divider));
@@ -892,10 +904,10 @@ export const AI_CHECK_TAB_STYLES = css`
   .ai-md blockquote {
     margin: 10px 0;
     padding: 8px 12px;
-    border-left: 3px solid var(--primary-color, #03a9f4);
+    border-left: 3px solid var(--fg-accent);
     border-radius: 0 var(--kc-radius-s) var(--kc-radius-s) 0;
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 6%, var(--kc-surface-card));
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
     font-size: var(--kc-font-s);
     line-height: var(--kc-lh-normal);
   }
@@ -917,7 +929,7 @@ export const AI_CHECK_TAB_STYLES = css`
     padding: 7px 10px;
     background: var(--kc-surface-subtle);
     font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
     font-weight: 600;
     border-bottom: 1px solid var(--kc-divider);
     white-space: nowrap;
@@ -939,7 +951,7 @@ export const AI_CHECK_TAB_STYLES = css`
     margin: 12px 0;
   }
   .ai-md a {
-    color: var(--primary-color, #03a9f4);
+    color: var(--fg-link);
     font-weight: 500;
     text-decoration: underline;
     text-underline-offset: 2px;

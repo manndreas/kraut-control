@@ -155,10 +155,13 @@ test("AI Grow Check 2.0 renders prompt chips, data-source multiselect, photo upl
   );
   assert.ok(sourcesBtn.textContent?.includes("6/6"));
   assert.equal(sourcesBtn.getAttribute("aria-expanded"), "false");
+  assert.equal(sourcesBtn.getAttribute("aria-controls"), null);
+  assert.ok(sourcesBtn.getAttribute("aria-label")?.includes("6/6"));
   assert.equal(root.getElementById("ai-sources-drawer"), null);
   sourcesBtn.click();
   await card.updateComplete;
   assert.equal(sourcesBtn.getAttribute("aria-expanded"), "true");
+  assert.equal(sourcesBtn.getAttribute("aria-controls"), "ai-sources-drawer");
   assert.ok(root.getElementById("ai-sources-drawer"));
   const camBox = mustEl<HTMLInputElement>(
     root.querySelector('input[data-ai-section="camera"]'),
@@ -193,7 +196,10 @@ test("AI Grow Check 2.0 renders prompt chips, data-source multiselect, photo upl
   await waitFor(() => root.querySelectorAll(".ai-photo-thumb").length >= 2, card);
   assert.equal(root.querySelectorAll(".ai-photo-thumb").length, 2);
 
-  mustEl<HTMLButtonElement>(root.querySelector(".ai-photo-remove"), "remove btn").click();
+  const removeBtns = root.querySelectorAll<HTMLButtonElement>(".ai-photo-remove");
+  assert.ok(removeBtns[0]?.getAttribute("aria-label")?.includes("leaf1.jpg"));
+  assert.ok(removeBtns[1]?.getAttribute("aria-label")?.includes("leaf2.jpg"));
+  removeBtns[0].click();
   await card.updateComplete;
   assert.equal(root.querySelectorAll(".ai-photo-thumb").length, 1);
 
@@ -245,7 +251,7 @@ test("AI Grow Check 2.0 renders prompt chips, data-source multiselect, photo upl
       "copy result button",
     );
     copyBtn.click();
-    await card.updateComplete;
+    await waitFor(() => copyBtn.classList.contains("is-copied"), card);
     assert.ok(copiedText.includes("Klima-Check"));
     assert.ok(copyBtn.classList.contains("is-copied"));
     mustEl<HTMLButtonElement>(root.querySelector("[data-ai-clear]"), "clear result button").click();
@@ -813,20 +819,42 @@ test("AI Grow Check stateless conversation, turn budget, cancel, refresh toggle,
     await card.updateComplete;
     assert.equal(root.querySelector('[data-ai-save-panel="true"]'), null);
 
-    // Per-bubble save button & per-bubble copy button
+    // Per-bubble save button & per-bubble copy button carry turn-scoped aria-labels
     const firstAiMsgId = mustEl<HTMLElement>(
       root.querySelector('[data-ai-msg-role="assistant"]'),
       "first ai msg",
     ).getAttribute("data-ai-msg-id")!;
-    mustEl<HTMLButtonElement>(
+    const firstCopyBtn = mustEl<HTMLButtonElement>(
       root.querySelector(`[data-ai-copy="${firstAiMsgId}"]`),
       "bubble copy",
-    ).click();
+    );
+    assert.ok(firstCopyBtn.getAttribute("aria-label")?.includes("#1"));
+    firstCopyBtn.click();
     await card.updateComplete;
-    mustEl<HTMLButtonElement>(
+    const firstSaveBtn = mustEl<HTMLButtonElement>(
       root.querySelector(`[data-ai-save-msg="${firstAiMsgId}"]`),
       "bubble save",
-    ).click();
+    );
+    assert.ok(firstSaveBtn.getAttribute("aria-label")?.includes("#1"));
+    firstSaveBtn.click();
+    await card.updateComplete;
+    const saveScopeGroup = root.querySelector('[data-ai-save-panel="true"] [role="group"]');
+    assert.ok(saveScopeGroup?.getAttribute("aria-label"));
+    // Focus moves to save title input on open and returns to trigger button on Escape
+    await settle(card);
+    assert.equal(root.activeElement?.id, "in-ai-save-title");
+    let restoredToTrigger = false;
+    firstSaveBtn.focus = () => {
+      restoredToTrigger = true;
+    };
+    mustEl<HTMLElement>(
+      root.querySelector('[data-ai-save-panel="true"]'),
+      "save panel for escape",
+    ).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await settle(card);
+    assert.equal(restoredToTrigger, true);
+    // Re-open save panel to complete save flow
+    firstSaveBtn.click();
     await card.updateComplete;
     mustEl<HTMLButtonElement>(
       root.querySelector('[data-ai-save-mode="thread"]'),

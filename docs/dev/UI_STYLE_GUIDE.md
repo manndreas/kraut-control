@@ -392,8 +392,10 @@ across all interactive cards (`actuators`, `camera`, `climate-chart`, `curing`,
     visible label).
   - Always associate every `<label for="...">` with a unique input `id` in
     dynamic inline-edit forms, mark inline validation messages with
-    `role="alert"` + `aria-invalid` / `aria-describedby`, and add `role="img"`
-    whenever an informative `<ha-icon>` carries an `aria-label`.
+    `role="alert"` + `aria-invalid` / `aria-describedby`, give every
+    `role="progressbar"` and `role="group"` an accessible name, add `role="img"`
+    whenever an informative `<ha-icon>` carries an `aria-label`, and never put
+    `aria-label` on a generic `<div>` / `<span>` without a semantic role.
   - On disabled buttons, omit `"— Open details"` suffixes, omit empty `title=""`
     attributes (pass `nothing`), and hide hover/chevron/drill affordances.
   - Set `aria-controls` only while the referenced element is actually mounted
@@ -410,7 +412,9 @@ across all interactive cards (`actuators`, `camera`, `climate-chart`, `curing`,
   into `box-shadow` (it is a `2px solid ...` `outline` shorthand and is
   silently dropped by browsers inside `box-shadow`); for inset rings inside
   `overflow: hidden` cards, use `box-shadow: inset 0 0 0 2px <aa-accent>` with
-  a contrast-safe primary mix (`>= 3.0:1` Light & Dark).
+  a contrast-safe primary mix (`>= 3.0:1` Light & Dark), and set
+  `outline-offset: -2px` on `<summary>` elements inside `overflow: hidden`
+  `<details>` containers so focus outlines are never clipped.
 
 ---
 

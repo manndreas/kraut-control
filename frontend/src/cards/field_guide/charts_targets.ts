@@ -13,7 +13,7 @@ import type {
   PhaseReference,
   SubstrateReference,
 } from "../../types.ts";
-import { fmtNum } from "./physics.ts";
+import { fmtNum, pctSuffix } from "./physics.ts";
 import { type ChartLegendItem, esc, renderChartLegendHtml } from "./primitives.ts";
 import type {
   FieldGuideUiStrings,
@@ -115,6 +115,7 @@ export function renderPhaseProfileChartSvg({
     dli: { min: 0, max: 55, ticks: [0, 15, 30, 45], unit: "mol/m²/d", dec: 0, key: "dli" },
   };
   const spec = specByMetric[metric] || specByMetric.vpd;
+  const pct = pctSuffix(sep);
 
   const xAt = (i: number): number => padL + stepX * (i + 0.5);
   const yAt = (v: number): number =>
@@ -295,7 +296,7 @@ export function renderPhaseProfileChartSvg({
       const cy = yAt(pt.val);
       const valStr =
         spec.unit === "%"
-          ? `${fmtNum(pt.val, sep, spec.dec)}%`
+          ? `${fmtNum(pt.val, sep, spec.dec)}${pct}`
           : `${fmtNum(pt.val, sep, spec.dec)} ${spec.unit}`;
       const preferBelow = cy < padT + 22 || (group.length > 1 && pos % 2 === 1);
       const labelY = preferBelow
@@ -339,7 +340,7 @@ export function renderPhaseProfileChartSvg({
   for (const pt of livePoints) {
     const valStr =
       spec.unit === "%"
-        ? `${fmtNum(pt.val, sep, spec.dec)}%`
+        ? `${fmtNum(pt.val, sep, spec.dec)}${pct}`
         : `${fmtNum(pt.val, sep, spec.dec)} ${spec.unit}`;
     ariaParts.push(`${pt.name}: ${valStr}`);
   }
@@ -400,6 +401,7 @@ export function renderSubstrateVwcChartSvg({
   }
 
   const zones = Array.isArray(liveZones) ? liveZones : [];
+  const pct = pctSuffix(sep);
   const vegLabel = t.chart_vwc_veg || "Veg VWC";
   const flwLabel = t.chart_vwc_flower || "Flower VWC";
   const zoneLegendItems: ChartLegendItem[] = [];
@@ -416,8 +418,8 @@ export function renderSubstrateVwcChartSvg({
       const vegW = Math.max(1.5, _clamp(veg[1], 0, 100) - vegX1);
       const flwX1 = _clamp(flw[0], 0, 100);
       const flwW = Math.max(1.5, _clamp(flw[1], 0, 100) - flwX1);
-      const vegStr = `${fmtNum(veg[0], sep)}–${fmtNum(veg[1], sep)}%`;
-      const flwStr = `${fmtNum(flw[0], sep)}–${fmtNum(flw[1], sep)}%`;
+      const vegStr = `${fmtNum(veg[0], sep)}–${fmtNum(veg[1], sep)}${pct}`;
+      const flwStr = `${fmtNum(flw[0], sep)}–${fmtNum(flw[1], sep)}${pct}`;
 
       const matchingLive = zones.filter(
         (z): z is LiveZoneReading & { vwc: number } =>
@@ -427,7 +429,7 @@ export function renderSubstrateVwcChartSvg({
         .map((z, pos) => {
           const color = _seriesColor(zoneColorIdx++);
           const label = z.label || z.name || t.chart_live_marker || "Live";
-          const vwcStr = `${fmtNum(z.vwc, sep, 1)}%`;
+          const vwcStr = `${fmtNum(z.vwc, sep, 1)}${pct}`;
           zoneLegendItems.push({ color, label: `${label} (${vwcStr})`, dot: true });
           ariaParts.push(`${label}: ${vwcStr} VWC`);
           const leftPct = _clamp(z.vwc, 0, 100).toFixed(1);
@@ -468,17 +470,17 @@ export function renderSubstrateVwcChartSvg({
     <div class="chart-box vwc-chart-box" role="img" aria-label="${esc(ariaParts.join(" · "))}">
       <div class="calc-chart-head">
         <span class="calc-chart-title">${esc(t.chart_vwc_title || "Substrate VWC corridors")}</span>
-        <span class="vwc-axis-unit">0–100% VWC</span>
+        <span class="vwc-axis-unit">${esc(`0–100${pct} VWC`)}</span>
       </div>
       <div class="vwc-rows">${rowsHtml}</div>
       <div class="vwc-axis-row" aria-hidden="true">
         <span class="vwc-axis-spacer"></span>
         <div class="vwc-axis">
-          <span class="vwc-tick is-start" style="left: 0%;">0%</span>
-          <span class="vwc-tick" style="left: 25%;">25%</span>
-          <span class="vwc-tick" style="left: 50%;">50%</span>
-          <span class="vwc-tick" style="left: 75%;">75%</span>
-          <span class="vwc-tick is-end" style="left: 100%;">100%</span>
+          <span class="vwc-tick is-start" style="left: 0%;">${esc(`0${pct}`)}</span>
+          <span class="vwc-tick" style="left: 25%;">${esc(`25${pct}`)}</span>
+          <span class="vwc-tick" style="left: 50%;">${esc(`50${pct}`)}</span>
+          <span class="vwc-tick" style="left: 75%;">${esc(`75${pct}`)}</span>
+          <span class="vwc-tick is-end" style="left: 100%;">${esc(`100${pct}`)}</span>
         </div>
       </div>
       ${legendHtml}

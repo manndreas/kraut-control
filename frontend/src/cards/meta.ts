@@ -270,8 +270,9 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
       type: "custom:kraut-control-field-guide-card",
       initial_tab: "diagnostics",
     }),
-    configForm: () =>
-      buildStandardConfigForm({
+    configForm: () => {
+      const de = isDocumentGerman();
+      return buildStandardConfigForm({
         includeShowHeader: false,
         includeEntity: false,
         beforeEntity: [
@@ -281,18 +282,22 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
               select: {
                 mode: "dropdown",
                 options: [
-                  { value: "diagnostics", label: "Diagnostics" },
-                  { value: "ai_check", label: "AI Grow Check" },
-                  { value: "calculators", label: "Calculators" },
-                  { value: "targets", label: "Targets & Substrates" },
-                  { value: "chapters", label: "Handbook & Glossary" },
-                  { value: "setup", label: "My Setup" },
+                  { value: "diagnostics", label: de ? "Diagnose" : "Diagnostics" },
+                  { value: "ai_check", label: de ? "KI-Check" : "AI Grow Check" },
+                  { value: "calculators", label: de ? "Rechner" : "Calculators" },
+                  {
+                    value: "targets",
+                    label: de ? "Zielwerte & Substrate" : "Targets & Substrates",
+                  },
+                  { value: "chapters", label: de ? "Handbuch & Glossar" : "Handbook & Glossary" },
+                  { value: "setup", label: de ? "Mein Setup" : "My Setup" },
                 ],
               },
             },
           },
         ],
-      }),
+      });
+    },
     cardSize: 7,
     gridOptions: { columns: "full", rows: "auto", min_columns: 6 },
   },

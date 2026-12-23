@@ -7,7 +7,7 @@ import { html, nothing, type TemplateResult } from "lit";
 
 import type { HomeAssistant, NumberBand, TentContext } from "../../types.ts";
 import { SYMPTOM_LIVE_GROUPS } from "./fallbacks.ts";
-import { bandClass, calcMetrics, fmtNum } from "./physics.ts";
+import { bandClass, calcMetrics, fmtNum, pctSuffix } from "./physics.ts";
 import { esc, renderLiveChip } from "./primitives.ts";
 import type { FieldGuideUiStrings, LiveTentReading } from "./types.ts";
 
@@ -40,12 +40,22 @@ function substratePhBand(substrate: string): NumberBand {
   return [6.0, 6.8];
 }
 
+const _BLOCKED_CAMERA_STATUSES: ReadonlySet<string> = new Set([
+  "standby",
+  "emergency_leak_lockout",
+  "emergency_thermal_cutoff",
+]);
+
 export function canCaptureAiSnapshotNow(
   ctx: TentContext | null,
   live: LiveTentReading | null,
 ): boolean {
   if (!ctx || (ctx.camera_count ?? 0) <= 0) return false;
   if (live) {
+    // Mirror backend camera_capture_block_key(): standby & P0 emergencies park grow lights.
+    if (live.statusState && _BLOCKED_CAMERA_STATUSES.has(live.statusState)) {
+      return false;
+    }
     // Enforce live dark-period protection immediately when lights go off.
     if (!live.isLightsOn) return false;
     if (ctx.is_lights_on === false && live.isLightsOn) return true;
@@ -93,6 +103,10 @@ export function readLiveTent(
       ? Number(snap.room_rh_pct)
       : null;
   const statusSt = e.status && hass?.states ? hass.states[e.status] : undefined;
+  const statusState =
+    statusSt && statusSt.state !== "unavailable" && statusSt.state !== "unknown"
+      ? statusSt.state
+      : null;
   const attrLightsOn = statusSt?.attributes?.is_lights_on;
   const isLightsOn =
     typeof attrLightsOn === "boolean"
@@ -148,6 +162,7 @@ export function readLiveTent(
     roomTemp,
     roomRh,
     isLightsOn,
+    statusState,
     leafOffset,
     hoursOn: ctx.targets?.hours_on ?? snap.hours_on ?? null,
     zones,
@@ -224,6 +239,7 @@ export function renderTargetsExtraLiveBar(
   const entZones = Array.isArray(ent.zones) ? ent.zones : [];
   const entJars = Array.isArray(ent.jars) ? ent.jars : [];
   const openDetailsLabel = t.live_open_details;
+  const pct = pctSuffix(sep);
   const chips: LiveChipData[] = [];
 
   if (live.dpSpread !== null) {
@@ -249,7 +265,7 @@ export function renderTargetsExtraLiveBar(
     if (z.vwc !== null) {
       chips.push({
         label: `${z.name} · VWC`,
-        valStr: `${fmtNum(z.vwc, sep, 1)}%`,
+        valStr: `${fmtNum(z.vwc, sep, 1)}${pct}`,
         cls: "badge-soft",
         targetStr: "",
         entityId: ez?.vwc,
@@ -308,7 +324,7 @@ export function renderTargetsExtraLiveBar(
       const note = j.rh >= j.burpThreshold ? t.live_burp_due : t.live_jar_ok;
       chips.push({
         label: j.name,
-        valStr: `${fmtNum(j.rh, sep, 1)}%`,
+        valStr: `${fmtNum(j.rh, sep, 1)}${pct}`,
         cls,
         targetStr: note,
         entityId: ej?.rh,
@@ -348,6 +364,7 @@ export function renderDiagLiveTemplate(
     live.isLightsOn === false && tgt.night_temp_c ? tgt.night_temp_c : tgt.day_temp_c;
   const targetPrefix = t.live_target_prefix;
   const openDetailsLabel = t.live_open_details;
+  const pct = pctSuffix(sep);
   const chips: LiveChipData[] = [];
 
   if (grp === "light_heat") {
@@ -426,8 +443,8 @@ export function renderDiagLiveTemplate(
           : bandClass(live.rh, tgt.rh_pct, 5);
       chips.push({
         label: t.col_rh,
-        valStr: `${fmtNum(live.rh, sep, 0)}%`,
-        targetStr: fmtBandTarget(tgt.rh_pct, "%", 0, sep, targetPrefix),
+        valStr: `${fmtNum(live.rh, sep, 0)}${pct}`,
+        targetStr: fmtBandTarget(tgt.rh_pct, pct, 0, sep, targetPrefix),
         cls,
         entityId: ent.rh,
       });
@@ -457,7 +474,7 @@ export function renderDiagLiveTemplate(
       if (z.vwc !== null) {
         chips.push({
           label: `${z.name} · VWC`,
-          valStr: `${fmtNum(z.vwc, sep, 1)}%`,
+          valStr: `${fmtNum(z.vwc, sep, 1)}${pct}`,
           targetStr: "",
           cls: "badge-soft",
           entityId: ez?.vwc,
@@ -495,8 +512,8 @@ export function renderDiagLiveTemplate(
     if (live.rh !== null) {
       chips.push({
         label: t.col_rh,
-        valStr: `${fmtNum(live.rh, sep, 0)}%`,
-        targetStr: fmtBandTarget(tgt.rh_pct, "%", 0, sep, targetPrefix),
+        valStr: `${fmtNum(live.rh, sep, 0)}${pct}`,
+        targetStr: fmtBandTarget(tgt.rh_pct, pct, 0, sep, targetPrefix),
         cls: bandClass(live.rh, tgt.rh_pct, 5),
         entityId: ent.rh,
       });

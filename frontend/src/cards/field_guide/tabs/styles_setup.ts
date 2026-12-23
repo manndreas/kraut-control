@@ -32,7 +32,7 @@ export const SETUP_TAB_STYLES = css`
     --mdc-icon-size: 18px;
   }
   .setup-report-title ha-icon {
-    color: var(--primary-color, #03a9f4);
+    color: var(--fg-accent);
     flex-shrink: 0;
   }
   .setup-header-badges {
@@ -74,38 +74,43 @@ export const SETUP_TAB_STYLES = css`
     height: 7px;
     border-radius: 999px;
     flex-shrink: 0;
-    background: var(--tier-accent, var(--secondary-text-color));
+    background: var(--tier-dot, var(--tier-accent, var(--secondary-text-color)));
   }
   .setup-tier-badge.badge-tier-0,
   .setup-stage-pill.badge-tier-0,
   .setup-tier-dot.badge-tier-0 {
     --tier-accent: var(--secondary-text-color);
+    --tier-dot: var(--fg-muted);
   }
   .setup-tier-badge.badge-tier-1,
   .setup-stage-pill.badge-tier-1,
   .setup-tier-dot.badge-tier-1 {
     --tier-accent: #8b5cf6;
+    --tier-dot: color-mix(in srgb, #8b5cf6 78%, var(--primary-text-color));
   }
   .setup-tier-badge.badge-tier-2,
   .setup-stage-pill.badge-tier-2,
   .setup-tier-dot.badge-tier-2 {
     --tier-accent: #f59e0b;
+    --tier-dot: color-mix(in srgb, #f59e0b 60%, var(--primary-text-color));
   }
   .setup-tier-badge.badge-tier-3,
   .setup-stage-pill.badge-tier-3,
   .setup-tier-dot.badge-tier-3 {
     --tier-accent: #0ea5e9;
+    --tier-dot: color-mix(in srgb, #0ea5e9 64%, var(--primary-text-color));
   }
   .setup-tier-badge.badge-tier-4,
   .setup-stage-pill.badge-tier-4,
   .setup-tier-dot.badge-tier-4 {
     --tier-accent: #22c55e;
+    --tier-dot: color-mix(in srgb, #22c55e 60%, var(--primary-text-color));
   }
   .setup-tier-badge.badge-tier-0,
   .setup-stage-pill.badge-tier-0 {
     background: var(--kc-surface-subtle);
     border: 1px solid var(--kc-divider);
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
   }
   .setup-tier-badge.badge-tier-0 .setup-tier-dot,
   .setup-tier-dot.badge-tier-0 {
@@ -129,18 +134,22 @@ export const SETUP_TAB_STYLES = css`
   .setup-pill.badge-ok,
   .setup-prio-badge.badge-ok {
     --pill-accent: var(--success-color, #43a047);
+    --pill-icon: var(--fg-ok-accent);
   }
   .setup-pill.badge-info,
   .setup-prio-badge.badge-info {
     --pill-accent: var(--info-color, #039be5);
+    --pill-icon: var(--fg-info-accent);
   }
   .setup-pill.badge-warn,
   .setup-prio-badge.badge-warn {
     --pill-accent: var(--warning-color, #ffa600);
+    --pill-icon: var(--kc-warn-accent);
   }
   .setup-pill.badge-danger,
   .setup-prio-badge.badge-danger {
     --pill-accent: var(--error-color, #db4437);
+    --pill-icon: var(--error-color, #db4437);
   }
   .setup-pill.badge-ok,
   .setup-pill.badge-info,
@@ -158,7 +167,7 @@ export const SETUP_TAB_STYLES = css`
   .setup-pill.badge-info ha-icon,
   .setup-pill.badge-warn ha-icon,
   .setup-pill.badge-danger ha-icon {
-    color: var(--pill-accent);
+    color: var(--pill-icon, var(--pill-accent));
     flex-shrink: 0;
   }
   .setup-pill.badge-soft,
@@ -173,6 +182,7 @@ export const SETUP_TAB_STYLES = css`
   }
   .setup-callout {
     --callout-accent: var(--primary-color, #03a9f4);
+    --callout-icon: var(--fg-accent);
     margin-bottom: 12px;
     padding: 10px 12px;
     border-radius: var(--kc-radius-m);
@@ -183,15 +193,19 @@ export const SETUP_TAB_STYLES = css`
   }
   .setup-rec-box.is-danger {
     --callout-accent: var(--error-color, #db4437);
+    --callout-icon: var(--error-color, #db4437);
   }
   .setup-rec-box.is-warn {
     --callout-accent: var(--warning-color, #ffa600);
+    --callout-icon: var(--kc-warn-accent);
   }
   .setup-rec-box.is-info {
     --callout-accent: var(--info-color, #039be5);
+    --callout-icon: var(--fg-info-accent);
   }
   .setup-warmup-box {
     --callout-accent: var(--primary-color, #03a9f4);
+    --callout-icon: var(--fg-accent);
     display: flex;
     flex-direction: column;
     gap: 7px;
@@ -204,7 +218,7 @@ export const SETUP_TAB_STYLES = css`
     --mdc-icon-size: 18px;
   }
   .setup-ok-box ha-icon {
-    color: var(--success-color, #43a047);
+    color: var(--fg-ok-accent);
     flex-shrink: 0;
     margin-top: 1px;
   }
@@ -226,7 +240,7 @@ export const SETUP_TAB_STYLES = css`
     --mdc-icon-size: 17px;
   }
   .setup-callout-head ha-icon {
-    color: var(--callout-accent);
+    color: var(--callout-icon, var(--callout-accent));
     flex-shrink: 0;
   }
   .setup-rec-box .setup-callout-head {
@@ -273,7 +287,7 @@ export const SETUP_TAB_STYLES = css`
     margin-top: 2px;
     font-size: var(--kc-font-s);
     line-height: var(--kc-lh-normal);
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
   }
   .setup-warmup-head {
     display: flex;
@@ -293,19 +307,19 @@ export const SETUP_TAB_STYLES = css`
     width: 100%;
     height: 6px;
     border-radius: var(--kc-radius-pill);
-    background: color-mix(in srgb, var(--primary-text-color) 11%, transparent);
+    background: color-mix(in srgb, var(--primary-text-color) 16%, transparent);
     overflow: hidden;
   }
   .setup-progress-fill {
     height: 100%;
     border-radius: var(--kc-radius-pill);
-    background: var(--primary-color, #03a9f4);
+    background: var(--fg-accent);
     transition: width 0.25s ease;
   }
   .setup-callout-note {
     font-size: var(--kc-font-xs);
     line-height: var(--kc-lh-normal);
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
   }
   .setup-table-wrap {
     margin-top: 2px;
@@ -379,13 +393,13 @@ export const SETUP_TAB_STYLES = css`
     width: 14px;
   }
   .imp-core .imp-icon {
-    color: var(--primary-color, #03a9f4);
+    color: var(--fg-accent);
   }
   .imp-high .imp-icon {
-    color: #f59e0b;
+    color: color-mix(in srgb, #f59e0b 60%, var(--primary-text-color));
   }
   .imp-situational .imp-icon {
-    color: #0d9488;
+    color: color-mix(in srgb, #0d9488 76%, var(--primary-text-color));
   }
   .imp-optional {
     color: var(--secondary-text-color);
@@ -437,7 +451,7 @@ export const SETUP_TAB_STYLES = css`
     font-weight: 500;
   }
   .setup-row-ok ha-icon {
-    color: var(--success-color, #43a047);
+    color: var(--fg-ok-accent);
     flex-shrink: 0;
   }
   .setup-rec-link {
@@ -460,7 +474,7 @@ export const SETUP_TAB_STYLES = css`
     transition: background-color 0.15s ease, border-color 0.15s ease;
   }
   .setup-rec-link ha-icon {
-    color: var(--warning-color, #ffa600);
+    color: var(--kc-warn-accent);
     flex-shrink: 0;
   }
   .setup-rec-link:hover {
@@ -626,6 +640,9 @@ export const SETUP_TAB_STYLES = css`
   .setup-where-summary:hover {
     background: var(--kc-hover-bg);
   }
+  .setup-where-summary:focus-visible {
+    outline-offset: -2px;
+  }
   .setup-where-head {
     display: inline-flex;
     align-items: center;
@@ -635,7 +652,7 @@ export const SETUP_TAB_STYLES = css`
     --mdc-icon-size: 18px;
   }
   .setup-where-icon {
-    color: var(--primary-color, #03a9f4);
+    color: var(--fg-accent);
     flex-shrink: 0;
   }
   .setup-where-title {
@@ -689,6 +706,7 @@ export const SETUP_TAB_STYLES = css`
   }
   .setup-where-filter-chip {
     --src-accent: var(--primary-color, #03a9f4);
+    --src-icon: var(--fg-accent);
     appearance: none;
     display: inline-flex;
     align-items: center;
@@ -698,7 +716,7 @@ export const SETUP_TAB_STYLES = css`
     border-radius: var(--kc-radius-pill);
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-subtle);
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
     font-family: inherit;
     font-size: var(--kc-font-xs);
     font-weight: 500;
@@ -708,7 +726,7 @@ export const SETUP_TAB_STYLES = css`
     transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
   }
   .setup-where-filter-chip ha-icon {
-    color: var(--src-accent);
+    color: var(--src-icon, var(--src-accent));
     flex-shrink: 0;
   }
   .setup-where-filter-chip:hover:not(.is-active) {
@@ -778,32 +796,38 @@ export const SETUP_TAB_STYLES = css`
     --mdc-icon-size: 13px;
   }
   .setup-where-source ha-icon {
-    color: var(--src-accent);
+    color: var(--src-icon, var(--src-accent));
     flex-shrink: 0;
   }
   .setup-where-source.src-hub,
   .setup-where-filter-chip.src-hub {
     --src-accent: var(--primary-color, #03a9f4);
+    --src-icon: var(--fg-accent);
   }
   .setup-where-source.src-live,
   .setup-where-filter-chip.src-live {
     --src-accent: var(--success-color, #43a047);
+    --src-icon: var(--fg-ok-accent);
   }
   .setup-where-source.src-options,
   .setup-where-filter-chip.src-options {
     --src-accent: var(--info-color, #039be5);
+    --src-icon: var(--fg-info-accent);
   }
   .setup-where-source.src-reconfigure,
   .setup-where-filter-chip.src-reconfigure {
     --src-accent: var(--warning-color, #ffa600);
+    --src-icon: var(--kc-warn-accent);
   }
   .setup-where-source.src-subentry,
   .setup-where-filter-chip.src-subentry {
     --src-accent: #8b5cf6;
+    --src-icon: color-mix(in srgb, #8b5cf6 78%, var(--primary-text-color));
   }
   .setup-where-source.src-dashboard,
   .setup-where-filter-chip.src-dashboard {
     --src-accent: var(--secondary-text-color);
+    --src-icon: var(--fg-muted);
   }
   .setup-where-source.src-dashboard {
     border-color: var(--kc-divider);
@@ -822,7 +846,7 @@ export const SETUP_TAB_STYLES = css`
     --mdc-icon-size: 14px;
   }
   .setup-where-path ha-icon {
-    color: var(--primary-color, #03a9f4);
+    color: var(--fg-accent);
     flex-shrink: 0;
     margin-top: 2px;
   }

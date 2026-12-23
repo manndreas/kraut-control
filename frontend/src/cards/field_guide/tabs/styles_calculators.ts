@@ -34,7 +34,7 @@ export const CALCULATORS_TAB_STYLES = css`
     color: var(--primary-text-color);
   }
   .calc-subnav-btn.is-active ha-icon {
-    color: var(--primary-color, #03a9f4);
+    color: var(--fg-accent);
   }
   @container (max-width: 560px) {
     .calc-subnav {
@@ -78,10 +78,10 @@ export const CALCULATORS_TAB_STYLES = css`
     background: var(--secondary-text-color);
   }
   .calc-live-state.is-synced .calc-live-dot {
-    background: var(--success-color, #43a047);
+    background: var(--fg-ok-accent);
   }
   .calc-live-state.is-sim .calc-live-dot {
-    background: var(--warning-color, #ffa600);
+    background: var(--kc-warn-accent);
   }
   .calc-reset-btn {
     min-height: 30px;
@@ -159,11 +159,11 @@ export const CALCULATORS_TAB_STYLES = css`
     flex-wrap: wrap;
     gap: 4px 5px;
     min-width: 0;
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
     --mdc-icon-size: 15px;
   }
   .calc-basis-text ha-icon {
-    color: var(--warning-color, #f59e0b);
+    color: var(--kc-warn-accent);
     flex-shrink: 0;
   }
   .calc-basis-vals {
@@ -176,12 +176,13 @@ export const CALCULATORS_TAB_STYLES = css`
     display: inline-flex;
     align-items: center;
     gap: 2px;
-    padding: 2px 6px;
-    margin: -2px -4px -2px 0;
+    min-height: 28px;
+    padding: 3px 8px;
+    margin: -3px -4px -3px 0;
     border: none;
     border-radius: var(--kc-radius-s);
     background: transparent;
-    color: var(--primary-color, #03a9f4);
+    color: var(--fg-link);
     font-family: inherit;
     font-size: var(--kc-font-xs);
     font-weight: 600;
@@ -205,7 +206,7 @@ export const CALCULATORS_TAB_STYLES = css`
     --mdc-icon-size: 17px;
   }
   .calc-section-head ha-icon {
-    color: var(--primary-color, #03a9f4);
+    color: var(--fg-accent);
     flex-shrink: 0;
   }
   .calc-slider-group {
@@ -227,7 +228,7 @@ export const CALCULATORS_TAB_STYLES = css`
     border-radius: var(--kc-radius-pill);
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-subtle);
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
     font-family: inherit;
     font-size: var(--kc-font-xs);
     font-weight: 500;
@@ -250,7 +251,7 @@ export const CALCULATORS_TAB_STYLES = css`
   .calc-tip-label {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 8px;
   }
   .calc-tip-label kc-tooltip {
     --kc-tip-size: 14px;
@@ -272,7 +273,7 @@ export const CALCULATORS_TAB_STYLES = css`
     font-variant-numeric: tabular-nums;
   }
   .mix-seg-tap {
-    background: color-mix(in srgb, #f59e0b 55%, var(--kc-surface-card));
+    background: color-mix(in srgb, #f59e0b 38%, var(--kc-surface-card));
     color: var(--primary-text-color);
     display: flex;
     align-items: center;
@@ -280,7 +281,7 @@ export const CALCULATORS_TAB_STYLES = css`
     transition: width 0.15s ease;
   }
   .mix-seg-ro {
-    background: color-mix(in srgb, #0ea5e9 52%, var(--kc-surface-card));
+    background: color-mix(in srgb, #0ea5e9 38%, var(--kc-surface-card));
     color: var(--primary-text-color);
     display: flex;
     align-items: center;
@@ -305,6 +306,10 @@ export const CALCULATORS_TAB_STYLES = css`
     font-size: var(--kc-font-s);
     line-height: 1.35;
     margin: 0 0 2px;
+  }
+  /* Reserve >= 8px clearance below inline <kc-tooltip> triggers before the range hitbox. */
+  .slider-row.has-tooltip {
+    margin-bottom: 6px;
   }
   .slider-label {
     color: var(--secondary-text-color);
@@ -335,7 +340,7 @@ export const CALCULATORS_TAB_STYLES = css`
   .calc-range::-webkit-slider-runnable-track {
     height: 5px;
     border-radius: 999px;
-    background: color-mix(in srgb, var(--primary-text-color) 16%, transparent);
+    background: color-mix(in srgb, var(--primary-text-color) 48%, var(--kc-surface-card));
   }
   .calc-range::-webkit-slider-thumb {
     -webkit-appearance: none;
@@ -343,7 +348,7 @@ export const CALCULATORS_TAB_STYLES = css`
     height: 17px;
     margin-top: -6px;
     border-radius: 999px;
-    background: var(--primary-color, #03a9f4);
+    background: var(--fg-accent);
     border: 2px solid var(--kc-surface-card);
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
     transition: transform 0.12s ease, box-shadow 0.12s ease;
@@ -356,14 +361,14 @@ export const CALCULATORS_TAB_STYLES = css`
   .calc-range::-moz-range-track {
     height: 5px;
     border-radius: 999px;
-    background: color-mix(in srgb, var(--primary-text-color) 16%, transparent);
+    background: color-mix(in srgb, var(--primary-text-color) 48%, var(--kc-surface-card));
     border: none;
   }
   .calc-range::-moz-range-thumb {
     width: 17px;
     height: 17px;
     border-radius: 999px;
-    background: var(--primary-color, #03a9f4);
+    background: var(--fg-accent);
     border: 2px solid var(--kc-surface-card);
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
     transition: transform 0.12s ease, box-shadow 0.12s ease;
@@ -395,7 +400,7 @@ export const CALCULATORS_TAB_STYLES = css`
   }
   .metric-label {
     font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
     line-height: 1.3;
   }
   .metric-value {
@@ -412,11 +417,11 @@ export const CALCULATORS_TAB_STYLES = css`
   .metric-value small {
     font-size: var(--kc-font-xs);
     font-weight: 500;
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
   }
   .metric-sub {
     font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
+    color: var(--fg-muted);
     margin-top: 2px;
     line-height: 1.25;
   }
@@ -452,7 +457,7 @@ export const CALCULATORS_TAB_STYLES = css`
     color: var(--primary-text-color);
   }
   .calc-status-pill.badge-ok ha-icon {
-    color: var(--success-color, #43a047);
+    color: var(--fg-ok-accent);
   }
   .calc-status-pill.badge-info {
     background: color-mix(in srgb, var(--info-color, #039be5) 12%, var(--kc-surface-card));
@@ -460,7 +465,7 @@ export const CALCULATORS_TAB_STYLES = css`
     color: var(--primary-text-color);
   }
   .calc-status-pill.badge-info ha-icon {
-    color: var(--info-color, #039be5);
+    color: var(--fg-info-accent);
   }
   .calc-status-pill.badge-warn {
     background: color-mix(in srgb, var(--warning-color, #ffa600) 13%, var(--kc-surface-card));
@@ -468,7 +473,7 @@ export const CALCULATORS_TAB_STYLES = css`
     color: var(--primary-text-color);
   }
   .calc-status-pill.badge-warn ha-icon {
-    color: var(--warning-color, #ffa600);
+    color: var(--kc-warn-accent);
   }
   .calc-status-pill.badge-danger {
     background: color-mix(in srgb, var(--error-color, #db4437) 12%, var(--kc-surface-card));

@@ -570,7 +570,9 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     assert set(guide_card["setup_advisor"][0]["i18n"]) == {"en", "de"}
     assert guide_card["hardware_recipes_url"].endswith("HARDWARE_RECIPES.md")
 
-    # Verify night-period leaf offset & is_lights_on=False in tent context and JS card safeguards
+    # Verify night-period leaf offset & is_lights_on=False in tent context and JS card safeguards.
+    # Move clock into dark period (02:00 with lights_on_time=06:00, 18/6) so live photoperiod
+    # evaluation reports night even while the last cached tick snapshot still holds daytime data.
     from dataclasses import replace as _dc_replace
 
     orig_data = entry.runtime_data.coordinator.data
@@ -581,14 +583,15 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
             orig_data.snapshot,
             growbox=_dc_replace(orig_data.snapshot.growbox, leaf_temperature_c=None),
         ),
-        result=_dc_replace(orig_data.result, is_lights_on=False),
     )
+    freezer.move_to(datetime(2026, 6, 15, 2, 0, tzinfo=dt_util.get_default_time_zone()))
     dash_night = build_dashboard_config(hass)
     guide_view_night = next(v for v in dash_night["views"] if v["path"] == FIELD_GUIDE_VIEW_PATH)
     night_card = guide_view_night["sections"][0]["cards"][0]
     assert night_card["tent_contexts"][0]["is_lights_on"] is False
     assert night_card["live_telemetry"]["leaf_offset_c"] == 0.0
     entry.runtime_data.coordinator.data = orig_data
+    freezer.move_to(datetime(2026, 6, 15, 12, 0, tzinfo=dt_util.get_default_time_zone()))
 
     ai_ctrl_source = (
         _REPO_ROOT / "frontend" / "src" / "cards" / "field_guide" / "ai_controller.ts"
@@ -1557,3 +1560,46 @@ def test_docs_urls_pinned_to_manifest_release_tag(tmp_path: Path) -> None:
         getattr(kc_const, "NONEXISTENT_CONST")
     with pytest.raises(AttributeError):
         getattr(kc_fg, "NONEXISTENT_FG_CONST")
+
+
+async def test_field_guide_payload_live_targets_and_cold_start_lights_on(
+    hass: HomeAssistant,
+) -> None:
+    """Verify build_field_guide_payload uses live build_effective_targets and is_currently_lights_on."""
+    from unittest.mock import patch
+
+    hass.states.async_set("sensor.fg_live_t", "24.0")
+    hass.states.async_set("sensor.fg_live_rh", "52.0")
+    entry = make_growbox_entry(
+        name="Live Parity Tent",
+        unique_id="fg_live_parity",
+        temp_sensors=("sensor.fg_live_t",),
+        humidity_sensors=("sensor.fg_live_rh",),
+        genetics_type="photoperiod",
+        initial_phase="early_veg",
+        lights_on_time="06:00:00",
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    # Switch phase directly on stored_state without running a coordinator tick:
+    # cached coord.data.snapshot.targets still holds early_veg, while build_effective_targets()
+    # resolves late_flower cleanly without spurious deviations.
+    coord.stored_state.active_phase = GrowthPhase.LATE_FLOWER
+    with patch.object(coord, "is_currently_lights_on", return_value=False):
+        payload = build_field_guide_payload(hass, growbox=entry.entry_id, language="en")
+    tent_ctx = payload["tent_contexts"][0]
+    assert tent_ctx["phase"] == GrowthPhase.LATE_FLOWER.value
+    assert tent_ctx["targets"]["day_temp_c"] == [22.0, 24.0]
+    assert tent_ctx["targets"]["rh_pct"] == [42.0, 48.0]
+    assert tent_ctx["is_lights_on"] is False
+    assert "active_entries" not in payload  # no spurious deviations for single tent
+
+    # Cold start (coord.data is None) in dark period / drying 0/24 must report is_lights_on=False.
+    coord.stored_state.active_phase = GrowthPhase.DRYING
+    coord.data = None
+    cold_payload = build_field_guide_payload(hass, growbox=entry.entry_id, language="en")
+    assert cold_payload["tent_contexts"][0]["is_lights_on"] is False
+    assert cold_payload["tent_contexts"][0]["targets"]["hours_on"] == 0.0

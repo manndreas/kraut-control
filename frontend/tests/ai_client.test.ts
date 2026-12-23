@@ -391,8 +391,22 @@ describe("FieldGuideAiController conversation and save flows", () => {
     await ctrl.sendFollowup(ctx, "A ".repeat(80));
     assert.equal(st.messages.length, 4);
     const secondAiId = st.messages[3].id;
-    ctrl.copyResult(ctx, secondAiId);
-    assert.equal(ctrl.copiedMessageId, secondAiId);
+    const origClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async () => {} },
+    });
+    try {
+      const copiedOk = await ctrl.copyResult(ctx, secondAiId);
+      assert.equal(copiedOk, true);
+      assert.equal(ctrl.copiedMessageId, secondAiId);
+    } finally {
+      if (origClipboard) {
+        Object.defineProperty(navigator, "clipboard", origClipboard);
+      } else {
+        delete (navigator as unknown as Record<string, unknown>).clipboard;
+      }
+    }
 
     // Open save panel targeting a specific message, toggle modes, title, camera & upload opt-ins
     ctrl.openSavePanel(ctx, "latest", secondAiId);
@@ -457,11 +471,24 @@ describe("FieldGuideAiController conversation and save flows", () => {
     assert.equal(st.saveOpen, false);
     ctrl.cancelRequest(ctx); // no-op when not busy
     vi.useFakeTimers();
-    ctrl.copyResult(ctx, "a1");
-    assert.equal(ctrl.copied, true);
-    vi.advanceTimersByTime(2100);
-    assert.equal(ctrl.copied, false);
-    vi.useRealTimers();
+    const origClip2 = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async () => {} },
+    });
+    try {
+      assert.equal(await ctrl.copyResult(ctx, "a1"), true);
+      assert.equal(ctrl.copied, true);
+      vi.advanceTimersByTime(2100);
+      assert.equal(ctrl.copied, false);
+    } finally {
+      if (origClip2) {
+        Object.defineProperty(navigator, "clipboard", origClip2);
+      } else {
+        delete (navigator as unknown as Record<string, unknown>).clipboard;
+      }
+      vi.useRealTimers();
+    }
     ctrl.hostConnected();
     ctrl.hostDisconnected();
     ctrl.resetScope();
@@ -820,5 +847,123 @@ describe("FieldGuideAiController conversation and save flows", () => {
     ctrl.resetScope();
     await runPromise;
     assert.equal(ctrl.stateFor(ctx).busy, false);
+  });
+
+  it("copyResult falls back to execCommand when clipboard API rejects, stays honest on failure, and guards saveToJournal across disconnect/reconnect", async () => {
+    const enLocale = loadFieldGuideLocale("en");
+    const saveReleaseHolder: { resolve: (() => void) | null } = { resolve: null };
+    const { hass } = makeHassWithWs(async () => {
+      await new Promise<void>((resolve) => {
+        saveReleaseHolder.resolve = resolve;
+      });
+      return {
+        entry_id: "stale_save",
+        run_id: "r1",
+        timestamp_utc: "",
+        run_day: 1,
+        text: "stale",
+        snapshot_status: "none",
+        snapshot_paths: [],
+      };
+    });
+    const host = {
+      addController() {},
+      removeController() {},
+      requestUpdate() {},
+      updateComplete: Promise.resolve(true),
+    };
+    const ctrl = new FieldGuideAiController(host, {
+      getHass: () => hass,
+      getLocale: () => enLocale,
+      persistSession: () => {},
+    });
+    const ctx: TentContext = {
+      entry_id: "clip_tent",
+      name: "Clip Tent",
+      entities: { status: "sensor.clip_status" },
+    };
+    const st = ctrl.stateFor(ctx);
+    st.messages = [
+      { id: "u1", role: "user", content: "Check", timestamp: "" },
+      { id: "a1", role: "assistant", content: "Healthy canopy", timestamp: "" },
+    ];
+
+    const origClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const origExec = (document as unknown as Record<string, unknown>).execCommand;
+    try {
+      // 1. Both clipboard API rejection and execCommand failure keep copied = false
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: async () => {
+            throw new Error("Permission denied");
+          },
+        },
+      });
+      (document as unknown as Record<string, unknown>).execCommand = () => false;
+      assert.equal(await ctrl.copyResult(ctx, "a1"), false);
+      assert.equal(ctrl.copied, false);
+
+      // 2. execCommand fallback succeeds on HTTP LAN HA instances
+      let execCalled = false;
+      (document as unknown as Record<string, unknown>).execCommand = (cmd: string) => {
+        execCalled = cmd === "copy";
+        return true;
+      };
+      assert.equal(await ctrl.copyResult(ctx, "a1"), true);
+      assert.equal(execCalled, true);
+      assert.equal(ctrl.copied, true);
+      ctrl.clearCopyState();
+    } finally {
+      if (origClipboard) {
+        Object.defineProperty(navigator, "clipboard", origClipboard);
+      } else {
+        delete (navigator as unknown as Record<string, unknown>).clipboard;
+      }
+      if (origExec !== undefined) {
+        (document as unknown as Record<string, unknown>).execCommand = origExec;
+      } else {
+        delete (document as unknown as Record<string, unknown>).execCommand;
+      }
+    }
+
+    // 3. hostDisconnected immediately clears saving/busy and invalidates late saveToJournal responses
+    ctrl.openSavePanel(ctx);
+    const savePromise = ctrl.saveToJournal(ctx);
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(st.saving, true);
+    ctrl.hostDisconnected();
+    assert.equal(st.saving, false);
+    ctrl.hostConnected();
+    saveReleaseHolder.resolve?.();
+    await savePromise;
+    assert.equal(st.savedEntry, null);
+    assert.equal(st.savedCurrentThread, false);
+
+    // 4. resizeImageFileToJpegBase64 raw fallback throws localized errTooLarge instead of hardcoded English
+    const { resizeImageFileToJpegBase64 } = await import(
+      "../src/cards/field_guide/image_resize.ts"
+    );
+    const hugeFakeBlob = {
+      size: 1024,
+      type: "image/jpeg",
+      arrayBuffer: async () => new Uint8Array(2 * 1024 * 1024 + 32).buffer,
+    } as unknown as Blob;
+    const origFileReader = globalThis.FileReader;
+    const origImage = globalThis.Image;
+    try {
+      (globalThis as unknown as Record<string, unknown>).FileReader = undefined;
+      (globalThis as unknown as Record<string, unknown>).Image = undefined;
+      await assert.rejects(
+        () =>
+          resizeImageFileToJpegBase64(hugeFakeBlob, undefined, undefined, {
+            tooLarge: "Bild zu groß (max. {max_mb} MB).",
+          }),
+        (err: unknown) => err instanceof Error && err.message === "Bild zu groß (max. 2 MB).",
+      );
+    } finally {
+      (globalThis as unknown as Record<string, unknown>).FileReader = origFileReader;
+      (globalThis as unknown as Record<string, unknown>).Image = origImage;
+    }
   });
 });

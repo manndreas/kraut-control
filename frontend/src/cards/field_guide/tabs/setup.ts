@@ -11,7 +11,7 @@ import type {
   SetupCapabilityItem,
   SetupRecommendationItem,
 } from "../../../types.ts";
-import { fmtNum } from "../physics.ts";
+import { fmtNum, pctSuffix } from "../physics.ts";
 import { renderExternalLink, renderSearchBox } from "../primitives.ts";
 import type { FieldGuideLocale, SettingsFinderItem, SettingsFinderSource } from "../types.ts";
 
@@ -197,6 +197,7 @@ export function renderSetupTab({
 }: SetupTabArgs): TemplateResult {
   const t = loc.ui;
   const sep = loc.decimal_sep || ".";
+  const pct = pctSuffix(sep);
   const allReports = Array.isArray(reports) ? reports : [];
   const list = resolveVisibleSetupReports(allReports, activeEntryId, activeTentName);
   const ch00File =
@@ -369,15 +370,17 @@ export function renderSetupTab({
                               <span>${t.setup_warmup_title}</span>
                             </div>
                             <span class="setup-warmup-stat">
-                              ${obsStr} / ${warmStr} h (${warmPct}%)
+                              ${obsStr} / ${warmStr} h (${warmPct}${pct})
                             </span>
                           </div>
                           <div
                             class="setup-progress-track"
                             role="progressbar"
+                            aria-label=${t.setup_warmup_title}
                             aria-valuenow=${warmPct}
                             aria-valuemin="0"
                             aria-valuemax="100"
+                            aria-valuetext=${`${obsStr} / ${warmStr} h (${warmPct}${pct})`}
                           >
                             <div class="setup-progress-fill" style=${`width:${warmPct}%`}></div>
                           </div>
@@ -520,7 +523,7 @@ export function renderSetupTab({
             })
       }
 
-      <div class="tier-legend" aria-label=${t.setup_legend_title}>
+      <div class="tier-legend">
         <span class="tier-legend-title">${t.setup_legend_title}</span>
         ${tierLegendItems.map(
           (item) => html`

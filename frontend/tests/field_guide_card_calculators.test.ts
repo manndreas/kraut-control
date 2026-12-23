@@ -437,6 +437,66 @@ test("Field Guide covers diagnostics quick-search, live dark-guard save checkbox
     } finally {
       card.remove();
     }
+
+    // 3) CalcController skips dark-period 0 PPFD instead of clamping to 100 µmol/m²/s
+    const darkCalc = new FieldGuideCalcController(calcHost, {
+      getLive: () => ({
+        temp: 20,
+        rh: 55,
+        vpd: 0.9,
+        dli: 38,
+        ppfd: 0,
+        dpSpread: 6,
+        condRisk: false,
+        dryingEq: false,
+        roomTemp: 19,
+        roomRh: 50,
+        isLightsOn: false,
+        leafOffset: 0,
+        hoursOn: 12,
+        zones: [],
+        jars: [],
+      }),
+      getFallbackTelemetry: () => ({}),
+      persistSession: () => {},
+    });
+    darkCalc.syncLive();
+    assert.equal(darkCalc.ppfd, 750);
+
+    // 4) German calculators format percentages with DIN 5008 spacing and AA-safe 70 % SVG label
+    const deCard = document.createElement("kraut-control-field-guide-card") as InstanceType<
+      typeof KrautControlFieldGuideCard
+    >;
+    document.body.appendChild(deCard);
+    try {
+      deCard.setConfig({
+        language: "de",
+        initial_tab: "calculators",
+        available_locales: ["en", "de"],
+        locale_base_url: "/kraut_control_static/field_guide_locale",
+        phases: [...FALLBACK_PHASES],
+        substrates: [...FALLBACK_SUBSTRATES],
+      });
+      deCard.hass = {
+        locale: { language: "de" },
+        states: {},
+        callWS: async <T = unknown>(): Promise<T> => ({}) as T,
+      };
+      await waitForTabReady(deCard);
+      const deRoot = mustEl<ShadowRoot>(deCard.shadowRoot, "de shadowRoot");
+      mustEl<HTMLButtonElement>(deRoot.querySelector('[data-calc="vpd"]'), "de vpd").click();
+      await deCard.updateComplete;
+      assert.ok(deRoot.getElementById("out-rh")?.textContent?.includes(" %"));
+      assert.ok(deRoot.querySelector(".slider-row.has-tooltip"));
+      mustEl<HTMLButtonElement>(deRoot.querySelector('[data-calc="night"]'), "de night").click();
+      await deCard.updateComplete;
+      assert.ok(deRoot.getElementById("out-room-rh")?.textContent?.includes(" %"));
+      const nightSvg = deRoot.querySelector('[data-chart-slot="night"]')?.innerHTML || "";
+      assert.ok(nightSvg.includes("70 %"));
+      assert.ok(nightSvg.includes("var(--fg-err-text"));
+    } finally {
+      deCard.remove();
+    }
   } finally {
     globalThis.fetch = origFetch;
     setLocaleVersionQuery(null);
