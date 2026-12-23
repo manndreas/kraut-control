@@ -14,10 +14,13 @@ export const RUN_CARD_STYLES = css`
     /* Lighter tile surface than raw --secondary-background-color (#e5e5e5) so Light Mode stays calm and >= 4.5:1 AA. */
     --run-tile-bg: color-mix(in srgb, var(--kc-surface-subtle) 45%, var(--kc-surface-card));
     --run-tile-muted: color-mix(in srgb, var(--primary-text-color) 72%, var(--kc-surface-card));
-    /* Mixed with --primary-text-color so icons & progress fills clear >= 3:1 AA in Light & Dark modes. */
+    /* Mixed with --primary-text-color so icons, text & progress fills clear AA in Light & Dark modes. */
+    --run-primary-text: color-mix(in srgb, var(--primary-color, #03a9f4) 56%, var(--primary-text-color));
+    --run-primary-icon: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
     --run-icon-ok: color-mix(in srgb, #10b981 76%, var(--primary-text-color));
     --run-icon-warn: color-mix(in srgb, var(--warning-color, #f59e0b) 62%, var(--primary-text-color));
     --run-icon-error: var(--error-color, #e53935);
+    --run-error-text: color-mix(in srgb, var(--error-color, #e53935) 74%, var(--primary-text-color));
   }
 
   /* ── Tier 1: Top-First Overdue Maintenance Banner ──────────────────────── */
@@ -90,7 +93,7 @@ export const RUN_CARD_STYLES = css`
     display: inline-flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 2px 5px;
+    gap: 4px 5px;
     font-size: var(--kc-font-xs);
     line-height: 1.3;
     color: var(--secondary-text-color);
@@ -101,8 +104,8 @@ export const RUN_CARD_STYLES = css`
     display: inline-flex;
     align-items: center;
     min-height: 28px;
-    padding: 2px 4px;
-    margin: -2px -4px;
+    padding: 2px 6px;
+    margin: 0;
     border: none;
     border-radius: var(--kc-radius-s);
     background: transparent;
@@ -117,7 +120,7 @@ export const RUN_CARD_STYLES = css`
   }
 
   .run-day-btn:hover {
-    color: var(--primary-color, #03a9f4);
+    color: var(--run-primary-text);
     background: var(--kc-hover-bg);
     text-decoration-color: currentColor;
   }
@@ -139,7 +142,7 @@ export const RUN_CARD_STYLES = css`
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--run-phase-color, #10b981);
+    background: color-mix(in srgb, var(--run-phase-color, #10b981) 68%, var(--primary-text-color));
     flex-shrink: 0;
   }
 
@@ -220,8 +223,8 @@ export const RUN_CARD_STYLES = css`
   button.run-kpi-tile:hover:not(:disabled) .run-open-icon,
   button.run-watt-pill:hover .run-open-icon,
   button.run-akf-hours-btn:hover .run-open-icon {
-    opacity: 0.95;
-    color: var(--primary-color, #03a9f4);
+    opacity: 1;
+    color: var(--run-primary-icon);
   }
 
   .run-kpi-val.is-muted {
@@ -272,6 +275,7 @@ export const RUN_CARD_STYLES = css`
   .run-role-seg {
     height: 100%;
     min-width: 3px;
+    background: color-mix(in srgb, var(--role-color, #64748b) 68%, var(--primary-text-color));
   }
 
   .run-role-legend {
@@ -294,6 +298,7 @@ export const RUN_CARD_STYLES = css`
     width: 8px;
     height: 8px;
     border-radius: 50%;
+    background: color-mix(in srgb, var(--role-color, #64748b) 68%, var(--primary-text-color));
     flex-shrink: 0;
   }
 
@@ -329,14 +334,18 @@ export const RUN_CARD_STYLES = css`
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    flex-wrap: wrap;
+    gap: 8px 10px;
     min-width: 0;
   }
 
   .run-sec-title {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    max-width: 100%;
+    gap: 4px 6px;
     min-width: 0;
     font-size: var(--kc-font-xs);
     font-weight: 600;
@@ -446,6 +455,10 @@ export const RUN_CARD_STYLES = css`
     background: var(--run-icon-error);
   }
 
+  .run-akf-fill.is-muted {
+    background: var(--run-primary-icon);
+  }
+
   .run-akf-hours-btn {
     appearance: none;
     display: inline-flex;
@@ -468,7 +481,7 @@ export const RUN_CARD_STYLES = css`
   }
 
   .run-akf-hours-btn:hover {
-    color: var(--primary-color, #03a9f4);
+    color: var(--run-primary-text);
     background: var(--kc-hover-bg);
   }
 
@@ -561,7 +574,7 @@ export const RUN_CARD_STYLES = css`
 
   .run-plan-due-note {
     font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
+    color: var(--run-tile-muted);
     font-weight: 400;
   }
 
@@ -587,7 +600,12 @@ export const RUN_CARD_STYLES = css`
   }
 
   .run-plan-step.is-completed {
-    opacity: 0.72;
+    color: var(--run-tile-muted);
+    border-style: dashed;
+  }
+
+  .run-plan-step.is-custom:not(.is-active) {
+    border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 42%, var(--kc-divider));
   }
 
   .run-plan-step.is-active {
@@ -708,13 +726,19 @@ export const RUN_CARD_STYLES = css`
 
   .run-harvest-inline-box {
     display: flex;
-    align-items: center;
-    flex-wrap: wrap;
+    flex-direction: column;
     gap: 6px;
     padding: 8px;
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-divider);
     background: var(--run-tile-bg);
+  }
+
+  .run-harvest-inline-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
   }
 
   .run-harvest-inline-box .run-plan-input {
@@ -790,7 +814,7 @@ export const RUN_CARD_STYLES = css`
 
   .run-trichome-err {
     font-size: var(--kc-font-xs);
-    color: var(--run-icon-error);
+    color: var(--run-error-text);
     font-weight: 500;
   }
 
@@ -875,6 +899,10 @@ export const RUN_CARD_STYLES = css`
     color: var(--primary-text-color);
     cursor: pointer;
     min-height: 28px;
+  }
+
+  .run-harvest-ready-lbl input[type="checkbox"] {
+    accent-color: var(--primary-color, #03a9f4);
   }
 
   .run-harvest-slot-hint {

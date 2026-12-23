@@ -410,7 +410,7 @@ export const KC_CARD_CHROME_STYLES = css`
   .kc-drill-icon {
     --mdc-icon-size: 12px;
     color: var(--secondary-text-color);
-    opacity: 0.52;
+    opacity: 0.85;
     flex-shrink: 0;
     transition: opacity 0.15s ease, color 0.15s ease;
   }

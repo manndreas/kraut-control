@@ -365,7 +365,7 @@ export function renderRunOverviewTop(ctx: RenderRunOverviewTopContext): Template
       <div class="run-titles">
         <div class="run-title-row">
           <span class="run-name" title=${runTitleTooltip}>${runDisplayName}</span>
-          <span class="kc-chip run-phase-pill" title=${data.phase_label || ""}>
+          <span class="kc-chip run-phase-pill" title=${data.phase_label || nothing}>
             <span class="run-phase-dot" aria-hidden="true"></span>
             <span class="run-phase-pill-text">${data.phase_label}</span>
           </span>

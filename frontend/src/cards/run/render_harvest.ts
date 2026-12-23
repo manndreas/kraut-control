@@ -5,6 +5,7 @@
  */
 
 import { html, nothing, type TemplateResult } from "lit";
+import { live } from "lit/directives/live.js";
 
 import type { RunCardI18nKey } from "../../generated/i18n/run_card.ts";
 import { parseTrichomeSplit, renderTrichomeBar } from "../../shared/trichome.ts";
@@ -15,6 +16,7 @@ import {
   formatSlotWindowLocal,
   harvestWindowLabelKey,
   harvestWindowTone,
+  parseHarvestTargetDay,
   trichomeStageLabelKey,
 } from "./helpers.ts";
 import type { RunTranslate } from "./render_energy.ts";
@@ -81,10 +83,9 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
   const progressPct = Math.max(0, Math.min(100, hr.progress_pct));
   const latest = hr.latest_trichomes ?? null;
   const dryingDetail = formatDryingDetail(hr.drying_room_temp_c, hr.drying_room_rh_pct, lang);
-  const dryingLabel = t(
-    dryingReadinessLabelKey(hr.drying_readiness_status),
-    dryingDetail ? { detail: dryingDetail } : undefined,
-  );
+  const dryingLabel = t(dryingReadinessLabelKey(hr.drying_readiness_status), {
+    detail: dryingDetail || "—",
+  });
   const dryingOk = hr.drying_readiness_status === "ready";
   const dryingWarn =
     hr.drying_readiness_status === "warm" ||
@@ -94,10 +95,9 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
   const slotWindowStr = formatSlotWindowLocal(hr.slot_start_utc, hr.slot_end_utc, lang);
   const split = parseTrichomeSplit(trichomeClear, trichomeCloudy, trichomeAmber);
 
-  const trimmedTarget = harvestTargetDraft.trim();
-  const parsedTarget = Number(trimmedTarget);
-  const targetInvalid =
-    !trimmedTarget || !Number.isInteger(parsedTarget) || parsedTarget < 21 || parsedTarget > 240;
+  const targetState = parseHarvestTargetDay(harvestTargetDraft);
+  const targetInvalid = !targetState.valid;
+  const showTargetErr = !targetState.empty && targetInvalid;
 
   return html`
     <div class="run-section" data-harvest-readiness="true">
@@ -124,8 +124,17 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
                     aria-expanded=${editingHarvestTarget ? "true" : "false"}
                     @click=${onToggleHarvestTarget}
                   >
-                    <ha-icon icon="mdi:calendar-edit-outline" aria-hidden="true"></ha-icon>
-                    <span>${t("harvest_edit_target_btn")}</span>
+                    <ha-icon
+                      icon=${editingHarvestTarget ? "mdi:close" : "mdi:calendar-edit-outline"}
+                      aria-hidden="true"
+                    ></ha-icon>
+                    <span>
+                      ${t(
+                        editingHarvestTarget
+                          ? "harvest_target_close_btn"
+                          : "harvest_edit_target_btn",
+                      )}
+                    </span>
                   </button>
                 `
               : nothing
@@ -160,45 +169,73 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
       ${
         editingHarvestTarget
           ? html`
-              <div class="run-harvest-inline-box" data-harvest-target-editor="true">
-                <input
-                  type="number"
-                  class="run-plan-input kc-tabular"
-                  min="21"
-                  max="240"
-                  step="1"
-                  data-harvest-target-input="true"
-                  placeholder=${t("harvest_target_placeholder")}
-                  .value=${harvestTargetDraft}
-                  @input=${(ev: Event) => {
-                    onHarvestTargetInput((ev.target as HTMLInputElement).value);
-                  }}
-                />
-                <button
-                  type="button"
-                  class="kc-btn-tonal"
-                  data-harvest-target-save="true"
-                  ?disabled=${savingHarvest || targetInvalid}
-                  @click=${() => onSaveHarvestTarget(false)}
-                >
-                  ${t("harvest_target_save")}
-                </button>
+              <form
+                class="run-harvest-inline-box"
+                data-harvest-target-editor="true"
+                @submit=${(ev: Event) => {
+                  ev.preventDefault();
+                  if (!savingHarvest && !targetInvalid) {
+                    onSaveHarvestTarget(false);
+                  }
+                }}
+              >
+                <label class="run-plan-field-lbl" for="run-harvest-target-input">
+                  ${t("harvest_target_label")}
+                </label>
+                <div class="run-harvest-inline-row">
+                  <input
+                    id="run-harvest-target-input"
+                    type="number"
+                    class="run-plan-input kc-tabular"
+                    min="21"
+                    max="240"
+                    step="1"
+                    data-harvest-target-input="true"
+                    placeholder=${t("harvest_target_placeholder")}
+                    aria-invalid=${showTargetErr ? "true" : "false"}
+                    aria-describedby=${showTargetErr ? "run-harvest-target-err" : nothing}
+                    .value=${live(harvestTargetDraft)}
+                    @input=${(ev: Event) => {
+                      onHarvestTargetInput((ev.target as HTMLInputElement).value);
+                    }}
+                  />
+                  <button
+                    type="submit"
+                    class="kc-btn-tonal"
+                    data-harvest-target-save="true"
+                    ?disabled=${savingHarvest || targetInvalid}
+                  >
+                    ${t("harvest_target_save")}
+                  </button>
+                  ${
+                    hr.expected_harvest_day != null
+                      ? html`
+                          <button
+                            type="button"
+                            class="kc-btn-secondary"
+                            data-harvest-target-clear="true"
+                            ?disabled=${savingHarvest}
+                            @click=${() => onSaveHarvestTarget(true)}
+                          >
+                            ${t("harvest_target_clear")}
+                          </button>
+                        `
+                      : nothing
+                  }
+                </div>
                 ${
-                  hr.expected_harvest_day != null
-                    ? html`
-                        <button
-                          type="button"
-                          class="kc-btn-secondary"
-                          data-harvest-target-clear="true"
-                          ?disabled=${savingHarvest}
-                          @click=${() => onSaveHarvestTarget(true)}
-                        >
-                          ${t("harvest_target_clear")}
-                        </button>
-                      `
+                  showTargetErr
+                    ? html`<span
+                        id="run-harvest-target-err"
+                        class="run-trichome-err"
+                        role="alert"
+                        data-harvest-target-err="true"
+                      >
+                        ${t("harvest_target_range_error")}
+                      </span>`
                     : nothing
                 }
-              </div>
+              </form>
             `
           : nothing
       }
@@ -275,66 +312,84 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
                   @submit=${onSubmitTrichomeCheck}
                 >
                   <div class="run-trichome-inputs">
-                    <label class="run-plan-field">
+                    <label class="run-plan-field" for="run-tri-clear">
                       <span class="run-plan-field-lbl">${t("trichome_clear_lbl")}</span>
                       <input
+                        id="run-tri-clear"
                         type="number"
                         class="run-plan-input kc-tabular"
                         min="0"
                         max="100"
                         step="1"
                         data-trichome-input="clear"
-                        .value=${trichomeClear}
+                        aria-invalid=${!split.valid ? "true" : "false"}
+                        aria-describedby=${!split.valid ? "run-trichome-sum-err" : nothing}
+                        .value=${live(trichomeClear)}
                         @input=${(ev: Event) => {
                           onTrichomeFieldChange("clear", (ev.target as HTMLInputElement).value);
                         }}
                       />
                     </label>
-                    <label class="run-plan-field">
+                    <label class="run-plan-field" for="run-tri-cloudy">
                       <span class="run-plan-field-lbl">${t("trichome_cloudy_lbl")}</span>
                       <input
+                        id="run-tri-cloudy"
                         type="number"
                         class="run-plan-input kc-tabular"
                         min="0"
                         max="100"
                         step="1"
                         data-trichome-input="cloudy"
-                        .value=${trichomeCloudy}
+                        aria-invalid=${!split.valid ? "true" : "false"}
+                        aria-describedby=${!split.valid ? "run-trichome-sum-err" : nothing}
+                        .value=${live(trichomeCloudy)}
                         @input=${(ev: Event) => {
                           onTrichomeFieldChange("cloudy", (ev.target as HTMLInputElement).value);
                         }}
                       />
                     </label>
-                    <label class="run-plan-field">
+                    <label class="run-plan-field" for="run-tri-amber">
                       <span class="run-plan-field-lbl">${t("trichome_amber_lbl")}</span>
                       <input
+                        id="run-tri-amber"
                         type="number"
                         class="run-plan-input kc-tabular"
                         min="0"
                         max="100"
                         step="1"
                         data-trichome-input="amber"
-                        .value=${trichomeAmber}
+                        aria-invalid=${!split.valid ? "true" : "false"}
+                        aria-describedby=${!split.valid ? "run-trichome-sum-err" : nothing}
+                        .value=${live(trichomeAmber)}
                         @input=${(ev: Event) => {
                           onTrichomeFieldChange("amber", (ev.target as HTMLInputElement).value);
                         }}
                       />
                     </label>
                   </div>
-                  <input
-                    type="text"
-                    class="run-plan-input"
-                    maxlength="240"
-                    data-trichome-note="true"
-                    placeholder=${t("trichome_note_placeholder")}
-                    .value=${trichomeNote}
-                    @input=${(ev: Event) => {
-                      onTrichomeFieldChange("note", (ev.target as HTMLInputElement).value);
-                    }}
-                  />
+                  <label class="run-plan-field" for="run-tri-note">
+                    <span class="run-plan-field-lbl">${t("trichome_note_label")}</span>
+                    <input
+                      id="run-tri-note"
+                      type="text"
+                      class="run-plan-input"
+                      maxlength="240"
+                      data-trichome-note="true"
+                      placeholder=${t("trichome_note_placeholder")}
+                      .value=${live(trichomeNote)}
+                      @input=${(ev: Event) => {
+                        onTrichomeFieldChange("note", (ev.target as HTMLInputElement).value);
+                      }}
+                    />
+                  </label>
                   ${
                     !split.valid
-                      ? html`<span class="run-trichome-err" data-trichome-sum-err="true">
+                      ? html`<span
+                          id="run-trichome-sum-err"
+                          class="run-trichome-err"
+                          role="alert"
+                          data-trichome-sum-err="true"
+                        >
                           ${t("trichome_sum_error", { sum: split.sum })}
                         </span>`
                       : nothing
@@ -363,9 +418,11 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
           ></ha-icon>
           <span>
             ${
-              hr.trichome_count > 0
-                ? t("harvest_check_trichomes_done", { count: hr.trichome_count })
-                : t("harvest_check_trichomes_todo")
+              hr.trichome_count === 1
+                ? t("harvest_check_trichomes_done_one")
+                : hr.trichome_count > 1
+                  ? t("harvest_check_trichomes_done", { count: hr.trichome_count })
+                  : t("harvest_check_trichomes_todo")
             }
           </span>
         </li>

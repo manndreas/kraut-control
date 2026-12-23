@@ -283,6 +283,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shared `--kc-warn-accent` and `.kc-card-title ha-icon`), `>= 24 px` touch
   hitboxes, and `8 px` `<kc-tooltip>` clearances across toolbar, export drawer,
   and gallery controls.
+- **Run, Energy & Maintenance Card (`run-card`):** Switched
+  `build_run_overview_response()` to live wall-clock `dt_util.utcnow()` and
+  live `build_effective_targets()` / `build_controller_config()` (`fresh_config=True`)
+  so `server_now_utc`, harvest slots, light shifts, and energy forecasts stay
+  immediately consistent on cold start and right after settings or phase
+  changes; filtered sub-`0.05%` rounding dust out of role energy breakdowns and
+  formatted positive `< 0.5%` slices honestly as `<1%` / `< 1 %` instead of
+  `0%`; added missing `.run-akf-fill.is-muted` styling for pre-window harvest
+  progress bars; hardened display-only `setConfig` toggles, `_actionGen` async
+  mutation guards across growbox switches, remote `run_id`/section editor
+  reconciliation, cold-start `getCardSize()` parity, and harvest-slot no-op
+  guards; converted Phase Plan and Harvest Target inline editors to `<form>`s
+  with linked `<label for>`/`id`, `role="alert"` + `aria-invalid` /
+  `aria-describedby` validation, `live()` bindings, `aria-current="step"`,
+  `Escape` close + deterministic focus restoration (including error-banner
+  dismiss), singular trichome check copy (`1 check` / `1 Check`), and DE `LF` /
+  `nicht verfügbar` wording; fixed `.run-sec-head` wrapping and `<kc-tooltip>`
+  halo spacing, removed `.run-day-btn` negative margins and empty `title=""`
+  attributes, updated `meta.ts` / `docs/DASHBOARD.md`, and upgraded Light/Dark
+  WCAG AA contrast across completed phase chips, validation errors, primary
+  hover states, role/phase accents, shared `.kc-drill-icon` (`opacity: 0.85`),
+  and shared `.kc-trichome-bar` segments.
 - **Dashboard Cards, Timers & Mobile Polish:** Preserved card content during
   brief refresh errors, fixed clock-skew countdown drift and stale `"1 min"`
   timers (syncing on browser tab resume), made Curing jar gauges

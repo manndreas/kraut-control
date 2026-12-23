@@ -417,7 +417,7 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
       type: "kraut-control-run-card",
       name: "KrautControl Run, Energy & Maintenance",
       description:
-        "Consolidated run progress, Current vs. Run Avg climate stability, energy & electricity cost projection, carbon filter wear bar with reset, and guarded lifecycle actions.",
+        "Consolidated run progress, Current vs. Run Avg stability, editable phase plan, gradual lights-on shift, advisory harvest readiness (trichome logger, 60/60 drying check, harvest slot), phase-aware energy & cost breakdown, carbon filter wear bar, and guarded lifecycle actions.",
       preview: true,
       documentationURL: _DASHBOARD_DOC_URL,
     },

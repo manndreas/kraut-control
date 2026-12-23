@@ -739,6 +739,38 @@ test("kraut-control-run-card renders stability, energy, AKF bar, tooltips, touch
     ).not.toBeNull();
     expect(card.shadowRoot?.querySelector(".run-akf-hours-btn .run-open-icon")).not.toBeNull();
 
+    // Verify 0px hitbox overlap for DE Energy & AKF <kc-tooltip> (-7px halo) vs right-side buttons at 360px & 412px
+    const rectsOverlap = (
+      a: { left: number; right: number; top: number; bottom: number },
+      b: { left: number; right: number; top: number; bottom: number },
+    ): boolean => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    const tipHitbox = (tipHost: HTMLElement) => {
+      const r = tipHost
+        .shadowRoot!.querySelector<HTMLElement>(".kc-tip-btn")!
+        .getBoundingClientRect();
+      return { left: r.left - 7, right: r.right + 7, top: r.top - 7, bottom: r.bottom + 7 };
+    };
+    for (const width of [360, 412]) {
+      wrapper.style.width = `${width}px`;
+      await nextFrame(card);
+      assertZeroOverflow(haCard!);
+      const energyTip = tipHitbox(
+        card.shadowRoot!.querySelector<HTMLElement>('[data-energy-block="true"] kc-tooltip')!,
+      );
+      const wattRect = card
+        .shadowRoot!.querySelector<HTMLElement>('[data-live-power="true"]')!
+        .getBoundingClientRect();
+      expect(rectsOverlap(energyTip, wattRect)).toBe(false);
+
+      const akfTip = tipHitbox(
+        card.shadowRoot!.querySelector<HTMLElement>('[data-akf-block="true"] kc-tooltip')!,
+      );
+      const resetRect = card
+        .shadowRoot!.querySelector<HTMLElement>('[data-lifecycle-action="reset_akf"]')!
+        .getBoundingClientRect();
+      expect(rectsOverlap(akfTip, resetRect)).toBe(false);
+    }
+
     // Very narrow <= 265px container collapses KPI grid to 1 column with zero overflow
     wrapper.style.width = "250px";
     await nextFrame(card);
@@ -1148,6 +1180,59 @@ test("kraut-control-run-card renders Harvest Readiness UI with trichome logger a
       }),
     );
     assertZeroOverflow(haCard);
+
+    // Escape closes the focused target editor first, then the remaining trichome logger, restoring focus each time
+    haCard.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await nextFrame(card);
+    expect(harvestBlock.querySelector('[data-harvest-target-editor="true"]')).toBeNull();
+    expect(card.shadowRoot!.activeElement).toBe(
+      harvestBlock.querySelector('[data-harvest-target-toggle="true"]'),
+    );
+    haCard.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await nextFrame(card);
+    expect(harvestBlock.querySelector('[data-trichome-log-form="true"]')).toBeNull();
+    expect(card.shadowRoot!.activeElement).toBe(
+      harvestBlock.querySelector('[data-trichome-log-toggle="true"]'),
+    );
+
+    // Verify 0px hitbox overlap for <kc-tooltip> (-7px halo) and .run-day-btn at 360px & 412px
+    const rectsOverlap = (
+      a: { left: number; right: number; top: number; bottom: number },
+      b: { left: number; right: number; top: number; bottom: number },
+    ): boolean => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+    const tipHitbox = (tipHost: HTMLElement) => {
+      const r = tipHost
+        .shadowRoot!.querySelector<HTMLElement>(".kc-tip-btn")!
+        .getBoundingClientRect();
+      return { left: r.left - 7, right: r.right + 7, top: r.top - 7, bottom: r.bottom + 7 };
+    };
+
+    for (const width of [360, 412]) {
+      wrapper.style.width = `${width}px`;
+      await nextFrame(card);
+      assertZeroOverflow(haCard);
+
+      const harvestTip = tipHitbox(harvestBlock.querySelector<HTMLElement>("kc-tooltip")!);
+      const harvestToggleRect = harvestBlock
+        .querySelector<HTMLElement>('[data-harvest-target-toggle="true"]')!
+        .getBoundingClientRect();
+      expect(rectsOverlap(harvestTip, harvestToggleRect)).toBe(false);
+
+      // Harvest title stays crisp on one line (not squished into 2 narrow lines)
+      const harvestTitle = harvestBlock.querySelector<HTMLElement>(".run-sec-title")!;
+      expect(harvestTitle.getBoundingClientRect().height).toBeLessThanOrEqual(24);
+
+      const runDayRect = card
+        .shadowRoot!.querySelector<HTMLElement>('[data-day-btn="run_day"]')!
+        .getBoundingClientRect();
+      const phaseDayRect = card
+        .shadowRoot!.querySelector<HTMLElement>('[data-day-btn="phase_day"]')!
+        .getBoundingClientRect();
+      expect(runDayRect.height).toBeGreaterThanOrEqual(28);
+      expect(phaseDayRect.height).toBeGreaterThanOrEqual(28);
+      expect(rectsOverlap(runDayRect, phaseDayRect)).toBe(false);
+    }
   } finally {
     cleanup();
   }

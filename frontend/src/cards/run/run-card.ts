@@ -52,11 +52,13 @@ import {
   formatEnergyKwh,
   formatHours,
   formatPercent,
+  formatRolePercent,
   formatTariff,
   formatWatts,
   isDestructiveConfirmAction,
   isPrimaryLifecycleAction,
   limitingFactorKey,
+  parseHarvestTargetDay,
   phaseAccentColor,
   phaseIcon,
   type RunCardConfig,
@@ -93,11 +95,13 @@ export {
   formatEnergyKwh,
   formatHours,
   formatPercent,
+  formatRolePercent,
   formatTariff,
   formatWatts,
   isDestructiveConfirmAction,
   isPrimaryLifecycleAction,
   limitingFactorKey,
+  parseHarvestTargetDay,
   phaseAccentColor,
   phaseIcon,
   resolveStabilityPresentation,
@@ -146,6 +150,9 @@ export class KrautControlRunCard extends LitElement {
   }
 
   private _pendingConfirmRunId: string | null = null;
+  private _actionGen = 0;
+  private _lastRunId: string | null = null;
+  private _focusSeq = 0;
   private readonly _confirm = new ConfirmActionController<RunConfirmAction>(this, {
     requireConnected: false,
     isBusy: () => this._busyAction !== null,
@@ -196,10 +203,16 @@ export class KrautControlRunCard extends LitElement {
       fallbackType: "kraut_control/run_overview",
       getParams: () => this._wsParams(),
       getWatchKey: () => this._computeWatchKey(),
-      onData: () => {
-        this._reconcilePendingConfirm();
+      onData: (payload) => {
+        this._reconcileOnData(payload);
       },
     });
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this._actionGen += 1;
+    this._focusSeq += 1;
   }
 
   setConfig(config: RunCardConfig): void {
@@ -209,14 +222,28 @@ export class KrautControlRunCard extends LitElement {
     this._config = { ...(config || {}) };
     const targetChanged =
       this._config.growbox !== prevGrowbox || this._config.entity !== prevEntity;
-    this._actionError = null;
-    this._editingPlan = false;
-    this._planDraft = {};
-    this._editingHarvestTarget = false;
-    this._loggingTrichomes = false;
-    this._confirm.close(false);
+    const langChanged = this._config.language !== prevLanguage;
+    if (targetChanged) {
+      this._actionGen += 1;
+      this._lastRunId = null;
+      this._busyAction = null;
+      this._savingPlan = false;
+      this._savingHarvest = false;
+      this._savingTrichomes = false;
+      this._actionError = null;
+      this._editingPlan = false;
+      this._planDraft = {};
+      this._editingHarvestTarget = false;
+      this._harvestTargetDraft = "";
+      this._loggingTrichomes = false;
+      this._trichomeClear = "10";
+      this._trichomeCloudy = "75";
+      this._trichomeAmber = "15";
+      this._trichomeNote = "";
+      this._confirm.close(false);
+    }
     this._widget.resetForConfig(targetChanged, false, {
-      resync: targetChanged || this._config.language !== prevLanguage || !this._widget.data,
+      resync: targetChanged || langChanged,
     });
   }
 
@@ -230,11 +257,13 @@ export class KrautControlRunCard extends LitElement {
 
   getCardSize(): number {
     const data = this._widget.data;
+    if (!data) return cardMeta("kraut-control-run-card").cardSize;
+    if (!data.found) return 2;
     let rows = 3;
-    if (data?.phase_plan) rows += 1;
-    if (data?.harvest_readiness) rows += 2;
-    if (data?.energy) rows += 2;
-    if (data?.carbon_filter) rows += 1;
+    if (data.phase_plan) rows += 1;
+    if (data.harvest_readiness) rows += 2;
+    if (data.energy) rows += 2;
+    if (data.carbon_filter) rows += 1;
     return rows;
   }
 
@@ -306,6 +335,102 @@ export class KrautControlRunCard extends LitElement {
     return parts.join("|");
   }
 
+  private _reconcileOnData(data: RunOverviewPayload): void {
+    this._reconcilePendingConfirm();
+    const nextRunId = data.found ? (data.run_id ?? null) : null;
+    const runChanged =
+      this._lastRunId !== null && nextRunId !== null && nextRunId !== this._lastRunId;
+    this._lastRunId = nextRunId;
+    if (!data.found || runChanged) {
+      this._editingPlan = false;
+      this._planDraft = {};
+      this._editingHarvestTarget = false;
+      this._loggingTrichomes = false;
+      this._actionError = null;
+      return;
+    }
+    if (!data.phase_plan && this._editingPlan) {
+      this._editingPlan = false;
+      this._planDraft = {};
+    }
+    if (!data.harvest_readiness) {
+      this._editingHarvestTarget = false;
+      this._loggingTrichomes = false;
+    }
+  }
+
+  private _focusSelector(selector: string, fallback?: string): void {
+    const seq = ++this._focusSeq;
+    void this.updateComplete.then(() => {
+      if (!this.isConnected || seq !== this._focusSeq) return;
+      const primary = this.shadowRoot?.querySelector<HTMLElement>(selector);
+      if (primary && !("disabled" in primary && (primary as HTMLButtonElement).disabled)) {
+        primary.focus();
+        return;
+      }
+      if (fallback) {
+        const fb = this.shadowRoot?.querySelector<HTMLElement>(fallback);
+        if (fb && !("disabled" in fb && (fb as HTMLButtonElement).disabled)) {
+          fb.focus();
+        }
+      }
+    });
+  }
+
+  private _closeInlineEditor(editor: "trichomes" | "harvest_target" | "plan"): void {
+    this._actionError = null;
+    if (editor === "trichomes") {
+      this._loggingTrichomes = false;
+      this._focusSelector('[data-trichome-log-toggle="true"]');
+    } else if (editor === "harvest_target") {
+      this._editingHarvestTarget = false;
+      this._focusSelector('[data-harvest-target-toggle="true"]');
+    } else {
+      this._editingPlan = false;
+      this._focusSelector('[data-phase-plan-toggle="true"]');
+    }
+  }
+
+  private _handleCardKeydown = (ev: KeyboardEvent): void => {
+    if (this._confirm.isOpen) {
+      this._confirm.handleKeydown(ev);
+      return;
+    }
+    if (ev.key !== "Escape") return;
+    const active = this.shadowRoot?.activeElement ?? null;
+    let target: "trichomes" | "harvest_target" | "plan" | null = null;
+    if (
+      this._loggingTrichomes &&
+      !this._savingTrichomes &&
+      active?.closest('[data-trichome-log-form="true"]')
+    ) {
+      target = "trichomes";
+    } else if (
+      this._editingHarvestTarget &&
+      !this._savingHarvest &&
+      active?.closest('[data-harvest-target-editor="true"]')
+    ) {
+      target = "harvest_target";
+    } else if (
+      this._editingPlan &&
+      !this._savingPlan &&
+      active?.closest('[data-phase-plan-editor="true"]')
+    ) {
+      target = "plan";
+    } else if (this._loggingTrichomes && !this._savingTrichomes) {
+      target = "trichomes";
+    } else if (this._editingHarvestTarget && !this._savingHarvest) {
+      target = "harvest_target";
+    } else if (this._editingPlan && !this._savingPlan) {
+      target = "plan";
+    }
+    if (target) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      this._closeInlineEditor(target);
+    }
+  };
+
   private _reconcilePendingConfirm(): void {
     this._confirm.reconcile((pending) => {
       const data = this._widget.data;
@@ -347,7 +472,36 @@ export class KrautControlRunCard extends LitElement {
   };
 
   private _dismissActionError = (): void => {
+    const scope = this._actionError?.scope;
     this._actionError = null;
+    if (scope === "akf") {
+      this._focusSelector('[data-lifecycle-action="reset_akf"]');
+    } else if (scope === "plan") {
+      this._focusSelector('[data-phase-plan-toggle="true"]');
+    } else if (scope === "shift") {
+      this._focusSelector('[data-run-cancel-shift="true"]');
+    } else if (scope === "harvest") {
+      this._focusSelector(
+        '[data-harvest-target-toggle="true"]',
+        '[data-trichome-log-toggle="true"]',
+      );
+    } else if (scope === "lifecycle") {
+      this._focusSelector("[data-lifecycle-action]");
+    }
+    if (scope === "akf") {
+      this._focusSelector('[data-lifecycle-action="reset_akf"]');
+    } else if (scope === "plan") {
+      this._focusSelector('[data-phase-plan-toggle="true"]');
+    } else if (scope === "shift") {
+      this._focusSelector('[data-run-cancel-shift="true"]');
+    } else if (scope === "harvest") {
+      this._focusSelector(
+        '[data-harvest-target-toggle="true"]',
+        '[data-trichome-log-toggle="true"]',
+      );
+    } else if (scope === "lifecycle") {
+      this._focusSelector("[data-lifecycle-action]");
+    }
   };
 
   private _requestConfirm(action: RunConfirmAction): void {
@@ -415,13 +569,16 @@ export class KrautControlRunCard extends LitElement {
         break;
     }
 
+    const gen = this._actionGen;
     this._busyAction = action;
     this._actionError = null;
     try {
       await callHaService(hass, "kraut_control", service, serviceData, { entity_id: targetEid });
+      if (gen !== this._actionGen) return;
       this._confirm.close(false);
       if (action === "reset_plan") {
         this._editingPlan = false;
+        this._focusSelector('[data-phase-plan-toggle="true"]');
       }
       if (this.isConnected) {
         showToast(toastMsg, { host: this, kind: "success" });
@@ -430,12 +587,15 @@ export class KrautControlRunCard extends LitElement {
         await this._widget.refresh();
       }
     } catch (err) {
+      if (gen !== this._actionGen) return;
       this._actionError = {
         scope: errorScope,
         message: `${this._t("action_error")} ${extractHaErrorMessage(err)}`,
       };
     } finally {
-      this._busyAction = null;
+      if (gen === this._actionGen) {
+        this._busyAction = null;
+      }
     }
   }
 
@@ -471,6 +631,7 @@ export class KrautControlRunCard extends LitElement {
       if (this._confirm.is("reset_plan")) {
         this._confirm.close(false);
       }
+      this._focusSelector('[data-phase-plan-toggle="true"]');
       return;
     }
     const draft: Record<string, string> = {};
@@ -479,6 +640,7 @@ export class KrautControlRunCard extends LitElement {
     }
     this._planDraft = draft;
     this._editingPlan = true;
+    this._focusSelector("[data-plan-input]");
   }
 
   private _onPlanInput = (phase: string, ev: Event): void => {
@@ -500,6 +662,7 @@ export class KrautControlRunCard extends LitElement {
     const hass = this._widget.hass;
     const targetEid = data.entities?.growth_phase || data.entities?.status;
     if (!hass || !targetEid || this._savingPlan) return;
+    const gen = this._actionGen;
     this._savingPlan = true;
     this._actionError = null;
     const payload: Record<string, number> = {};
@@ -514,10 +677,12 @@ export class KrautControlRunCard extends LitElement {
       await callHaService(hass, "kraut_control", "set_phase_plan", payload, {
         entity_id: targetEid,
       });
+      if (gen !== this._actionGen) return;
       this._editingPlan = false;
       if (this._confirm.is("reset_plan")) {
         this._confirm.close(false);
       }
+      this._focusSelector('[data-phase-plan-toggle="true"]');
       if (this.isConnected) {
         showToast(this._t("phase_plan_saved_toast"), {
           host: this,
@@ -528,12 +693,15 @@ export class KrautControlRunCard extends LitElement {
         await this._widget.refresh();
       }
     } catch (err) {
+      if (gen !== this._actionGen) return;
       this._actionError = {
         scope: "plan",
         message: `${this._t("action_error")} ${extractHaErrorMessage(err)}`,
       };
     } finally {
-      this._savingPlan = false;
+      if (gen === this._actionGen) {
+        this._savingPlan = false;
+      }
     }
   }
 
@@ -543,12 +711,20 @@ export class KrautControlRunCard extends LitElement {
     if (this._editingHarvestTarget) {
       this._harvestTargetDraft =
         hr.expected_harvest_day != null ? String(hr.expected_harvest_day) : "";
+      this._focusSelector('[data-harvest-target-input="true"]');
+    } else {
+      this._focusSelector('[data-harvest-target-toggle="true"]');
     }
   }
 
   private _toggleTrichomeLogger = (): void => {
     this._actionError = null;
     this._loggingTrichomes = !this._loggingTrichomes;
+    if (this._loggingTrichomes) {
+      this._focusSelector('[data-trichome-input="clear"]');
+    } else {
+      this._focusSelector('[data-trichome-log-toggle="true"]');
+    }
   };
 
   private _onTrichomeFieldChange = (
@@ -565,17 +741,23 @@ export class KrautControlRunCard extends LitElement {
     data: RunOverviewPayload,
     serviceData: Record<string, unknown>,
     toastKey: RunCardI18nKey,
+    restoreTargetToggle = false,
   ): Promise<void> {
     const hass = this._widget.hass;
     const targetEid = data.entities?.growth_phase || data.entities?.status;
     if (!hass || !targetEid || this._savingHarvest) return;
+    const gen = this._actionGen;
     this._savingHarvest = true;
     this._actionError = null;
     try {
       await callHaService(hass, "kraut_control", "update_run_metadata", serviceData, {
         entity_id: targetEid,
       });
-      this._editingHarvestTarget = false;
+      if (gen !== this._actionGen) return;
+      if (restoreTargetToggle) {
+        this._editingHarvestTarget = false;
+        this._focusSelector('[data-harvest-target-toggle="true"]');
+      }
       if (this.isConnected) {
         showToast(this._t(toastKey), { host: this, kind: "success" });
       }
@@ -583,22 +765,35 @@ export class KrautControlRunCard extends LitElement {
         await this._widget.refresh();
       }
     } catch (err) {
+      if (gen !== this._actionGen) return;
       this._actionError = {
         scope: "harvest",
         message: `${this._t("action_error")} ${extractHaErrorMessage(err)}`,
       };
     } finally {
-      this._savingHarvest = false;
+      if (gen === this._actionGen) {
+        this._savingHarvest = false;
+      }
     }
   }
 
   private async _saveHarvestTargetDay(data: RunOverviewPayload, clear: boolean): Promise<void> {
-    const parsed = clear ? 0 : Number.parseInt(this._harvestTargetDraft.trim(), 10);
-    if (!clear && (!Number.isFinite(parsed) || parsed < 21 || parsed > 240)) return;
+    if (!clear) {
+      const parsed = parseHarvestTargetDay(this._harvestTargetDraft);
+      if (!parsed.valid) return;
+      await this._updateHarvestMetadata(
+        data,
+        { expected_harvest_day: parsed.value },
+        "harvest_target_saved_toast",
+        true,
+      );
+      return;
+    }
     await this._updateHarvestMetadata(
       data,
-      { expected_harvest_day: parsed },
+      { expected_harvest_day: 0 },
       "harvest_target_saved_toast",
+      true,
     );
   }
 
@@ -606,6 +801,7 @@ export class KrautControlRunCard extends LitElement {
     data: RunOverviewPayload,
     pref: HarvestSlotPreference,
   ): Promise<void> {
+    if (data.harvest_readiness?.harvest_slot_preference === pref) return;
     await this._updateHarvestMetadata(
       data,
       { harvest_slot_preference: pref },
@@ -631,6 +827,7 @@ export class KrautControlRunCard extends LitElement {
       this._trichomeAmber,
     );
     if (!hass || !targetEid || !split.valid || this._savingTrichomes) return;
+    const gen = this._actionGen;
     this._savingTrichomes = true;
     this._actionError = null;
     const summaryText =
@@ -655,8 +852,10 @@ export class KrautControlRunCard extends LitElement {
         },
         { entity_id: targetEid },
       );
+      if (gen !== this._actionGen) return;
       this._loggingTrichomes = false;
       this._trichomeNote = "";
+      this._focusSelector('[data-trichome-log-toggle="true"]');
       if (this.isConnected) {
         showToast(this._t("trichome_saved_toast"), { host: this, kind: "success" });
       }
@@ -664,12 +863,15 @@ export class KrautControlRunCard extends LitElement {
         await this._widget.refresh();
       }
     } catch (err) {
+      if (gen !== this._actionGen) return;
       this._actionError = {
         scope: "harvest",
         message: `${this._t("action_error")} ${extractHaErrorMessage(err)}`,
       };
     } finally {
-      this._savingTrichomes = false;
+      if (gen === this._actionGen) {
+        this._savingTrichomes = false;
+      }
     }
   }
 
@@ -734,7 +936,7 @@ export class KrautControlRunCard extends LitElement {
     return html`
       <ha-card
         style="--run-phase-color: ${phaseColor}"
-        @keydown=${this._confirm.handleKeydown}
+        @keydown=${this._handleCardKeydown}
       >
         ${this._renderHeader(data.growbox)}
         <div class="kc-stack">

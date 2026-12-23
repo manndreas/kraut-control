@@ -760,8 +760,8 @@ def evaluate_coordinator_harvest_readiness(
     meta = stored.current_run_metadata
     genetics = entry_genetics(meta.genetics_type or coord.entry.data.get(CONF_GENETICS_TYPE))
 
-    resolved_cfg = cfg if cfg is not None else coord.controller_config()
-    resolved_targets = targets if targets is not None else coord.effective_targets()
+    resolved_cfg = cfg if cfg is not None else coord.build_controller_config()
+    resolved_targets = targets if targets is not None else coord.build_effective_targets()
 
     lung_sub = coord.lung_room_subentry
     resolved_lung_metrics = (

@@ -368,9 +368,16 @@ automatically via WebSocket:
 - **KrautControl Run, Energy & Maintenance (`custom:kraut-control-run-card`):**
   Consolidated Grow Journal sidebar card combining active run/phase days,
   **Current** vs. **Run average** climate stability with limiting-factor
-  feedback, live deduplicated wattage (with honest unavailable status) and
-  run/lifetime energy + electricity cost forecast (with 24h warmup and
-  no-usage states), humidity-weighted **Carbon filter** wear bar with guarded
+  feedback, an active gradual **Lights-on shift** badge with guarded cancel,
+  an editable per-run **Phase plan** timeline (with advisory end-reached due
+  notice and reset to genetics defaults), an advisory **Harvest readiness**
+  assistant (flower/total day window, editable target harvest day, structured
+  trichome check quick-logger and maturity trend, Lung Room `60/60` drying
+  checklist, and optional pre-lights-on harvest slot hint), live deduplicated
+  wattage (with honest unavailable status) and run/lifetime energy +
+  phase-aware electricity cost forecast (with confidence range, 24h warmup,
+  no-usage states, and *"Where does my power go?"* role breakdown bar),
+  humidity-weighted **Carbon filter** wear bar with guarded
   `kraut_control.reset_carbon_filter_wear` reset (logged to the Activity Log),
   inline-confirmed lifecycle transitions (**Finish run (Drying)**, **Finish
   drying (Curing)**, **New run**), and a visual Card Picker configuration form:
