@@ -94,6 +94,18 @@
       "lung_room_quiet_max_ventilation": {
         "default": "mdi:fan-chevron-down"
       },
+      "manual_night_temp_drop": {
+        "default": "mdi:weather-night"
+      },
+      "manual_target_rh": {
+        "default": "mdi:water-percent"
+      },
+      "manual_target_temp": {
+        "default": "mdi:thermometer"
+      },
+      "manual_target_vpd": {
+        "default": "mdi:leaf-circle-outline"
+      },
       "max_light_intensity": {
         "default": "mdi:brightness-percent"
       },
@@ -138,11 +150,22 @@
           "ppfd_target": "mdi:sun-wireless-outline"
         }
       },
+      "manual_target_mode": {
+        "default": "mdi:tune-variant",
+        "state": {
+          "rh_only": "mdi:water-percent",
+          "temp_only": "mdi:thermometer",
+          "temp_rh": "mdi:thermometer-water",
+          "temp_vpd": "mdi:leaf-circle-outline",
+          "vpd_only": "mdi:leaf-circle-outline"
+        }
+      },
       "operating_mode": {
         "default": "mdi:robot-outline",
         "state": {
           "advisor": "mdi:eye-check-outline",
           "autopilot": "mdi:robot-outline",
+          "manual": "mdi:tune-variant",
           "standby": "mdi:power-standby"
         }
       }

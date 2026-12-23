@@ -21,7 +21,8 @@
     },
     "operating_mode": {
       "options": {
-        "autopilot": "Autopilot (Active control)",
+        "autopilot": "Autopilot (Phase automation)",
+        "manual": "Manual (Custom targets)",
         "advisor": "Advisor / Shadow Mode (Observe only)",
         "standby": "Standby (Monitoring only)"
       }
@@ -247,7 +248,7 @@
           "dehumidifier": "Optional dehumidifier entity or smart plug.",
           "heater": "Optional heater climate entity or smart plug.",
           "cooler": "Optional air conditioner or active cooling entity.",
-          "operating_mode": "Autopilot actively controls hardware; Advisor (recommended for your first 24 h or mid-grow) computes recommendations without switching devices."
+          "operating_mode": "Autopilot controls hardware from phase targets; Manual regulates your own VPD, temperature, and/or RH targets; Advisor (recommended for your first 24 h or mid-grow) computes recommendations without switching devices."
         }
       }
     },
@@ -1053,6 +1054,7 @@
         "name": "Operating mode",
         "state": {
           "autopilot": "Autopilot",
+          "manual": "Manual (Targets)",
           "advisor": "Advisor (Shadow)",
           "standby": "Standby"
         }
@@ -1076,6 +1078,16 @@
           "manual_percent": "Fixed max level (%)",
           "phase_preset": "Phase auto-scaling",
           "ppfd_target": "PPFD sensor target (bounded)"
+        }
+      },
+      "manual_target_mode": {
+        "name": "Manual target axes",
+        "state": {
+          "temp_vpd": "Temperature + Leaf VPD",
+          "temp_rh": "Temperature + RH",
+          "vpd_only": "Leaf VPD only",
+          "rh_only": "RH only",
+          "temp_only": "Temperature only"
         }
       }
     },
@@ -1284,6 +1296,18 @@
       "vpd_offset": {
         "name": "Leaf VPD target offset"
       },
+      "manual_target_temp": {
+        "name": "Manual target temperature"
+      },
+      "manual_target_rh": {
+        "name": "Manual target humidity"
+      },
+      "manual_target_vpd": {
+        "name": "Manual target Leaf VPD"
+      },
+      "manual_night_temp_drop": {
+        "name": "Manual night temperature drop"
+      },
       "day_leaf_temp_offset": {
         "name": "Day leaf temperature offset"
       },
@@ -1406,7 +1430,7 @@
         },
         "operating_mode": {
           "name": "Operating mode",
-          "description": "Optional mode override. When omitted, Standby automatically resumes Autopilot while Advisor is preserved."
+          "description": "Optional mode override. When omitted, Standby and Manual automatically resume Autopilot while Advisor is preserved."
         },
         "keep_phase_plan": {
           "name": "Keep current phase plan",
@@ -2250,7 +2274,7 @@
       "message": "Action refused in {growbox}: a critical safety lockout ({reason}) is currently active."
     },
     "maintenance_pause_requires_autopilot": {
-      "message": "Maintenance pause refused in {growbox}: switch operating mode to Autopilot first."
+      "message": "Maintenance pause refused in {growbox}: switch operating mode to Autopilot or Manual first."
     },
     "invalid_hvac_mode": {
       "message": "Unsupported HVAC mode {hvac_mode} for {growbox}."
@@ -2260,6 +2284,12 @@
     },
     "invalid_light_intensity_mode": {
       "message": "Unsupported light intensity mode {option} for {growbox}."
+    },
+    "invalid_manual_target_mode": {
+      "message": "Unsupported manual target mode {option} for {growbox}."
+    },
+    "manual_temperature_control_disabled": {
+      "message": "Cannot adjust target temperature for {growbox}: temperature control is disabled in the active manual target mode."
     },
     "invalid_temperature_range": {
       "message": "Invalid temperature target for {growbox}: lower bound must not exceed upper bound and values must be finite."

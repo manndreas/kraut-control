@@ -76,6 +76,23 @@ def leaf_vpd_kpa(air_temp_c: float, rh_pct: float, leaf_temp_c: float) -> float:
     return max(0.0, es_leaf - ea_air)
 
 
+def rh_pct_for_leaf_vpd(
+    air_temp_c: float,
+    leaf_temp_c: float,
+    target_vpd_kpa: float,
+    *,
+    max_rh_pct: float = MAX_VALID_RH_PCT,
+) -> float:
+    """Invert leaf VPD analytically to equivalent ambient ``RH%`` at ``air_temp_c``."""
+    es_air = saturation_vapor_pressure_kpa(air_temp_c)
+    es_leaf = saturation_vapor_pressure_kpa(leaf_temp_c)
+    ea_needed = es_leaf - max(0.0, target_vpd_kpa)
+    raw_rh = (ea_needed / es_air) * 100.0 if es_air > 0.0 else MIN_VALID_RH_PCT
+    clamped = clamp_rh_pct(raw_rh)
+    cap = clamp_rh_pct(max_rh_pct)
+    return round(min(cap, clamped), 1)
+
+
 def dew_point_c(temp_c: float, rh_pct: float) -> float:
     """Compute analytical dew-point temperature in ``°C``."""
     clamped_rh = clamp_rh_pct(rh_pct)

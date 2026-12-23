@@ -374,25 +374,29 @@ def compute_stability_breakdown(
             limiting_factor="sensor_unavailable",
         )
 
-    temp_band = snapshot.targets.day_temp_c if photo_is_day else snapshot.targets.night_temp_c
+    targets = snapshot.targets
+    temp_band = targets.day_temp_c if photo_is_day else targets.night_temp_c
     temp_penalty = (
         abs(temp_band.signed_error(grow_metrics.air_temp_c)) * STABILITY_TEMP_PENALTY_PER_C
+        if targets.control_temperature
+        else 0.0
     )
     vpd_active = is_vpd_control_active(
         is_lights_on=photo_is_day,
-        phase=snapshot.targets.phase,
-        target_vpd=snapshot.targets.target_leaf_vpd_kpa,
+        phase=targets.phase,
+        target_vpd=targets.target_leaf_vpd_kpa,
+        vpd_control_24h=targets.vpd_control_24h,
     )
-    if vpd_active and snapshot.targets.target_leaf_vpd_kpa is not None:
-        vpd_dev = abs(snapshot.targets.target_leaf_vpd_kpa.signed_error(grow_metrics.leaf_vpd_kpa))
+    if vpd_active and targets.target_leaf_vpd_kpa is not None:
+        vpd_dev = abs(targets.target_leaf_vpd_kpa.signed_error(grow_metrics.leaf_vpd_kpa))
         vpd_penalty = vpd_dev * STABILITY_VPD_PENALTY_PER_KPA
-    else:
-        rh_dev = abs(
-            snapshot.targets.target_rh_pct.signed_error(grow_metrics.relative_humidity_pct)
-        )
+    elif targets.control_rh:
+        rh_dev = abs(targets.target_rh_pct.signed_error(grow_metrics.relative_humidity_pct))
         vpd_penalty = rh_dev * STABILITY_MOLD_PENALTY_PER_RH
+    else:
+        vpd_penalty = 0.0
 
-    rh_excess = max(0.0, grow_metrics.relative_humidity_pct - snapshot.targets.effective_max_rh_pct)
+    rh_excess = max(0.0, grow_metrics.relative_humidity_pct - targets.effective_max_rh_pct)
     mold_penalty = rh_excess * 5.0 + (35.0 if grow_metrics.condensation_risk else 0.0)
 
     # Discount secondary/tertiary penalties because temp, VPD, and mold risk are psychrometrically

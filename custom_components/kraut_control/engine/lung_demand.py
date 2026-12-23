@@ -11,11 +11,13 @@ from ..const import (
     DEFAULT_CO2_DEPLETION_PPM,
     DEFAULT_CO2_HIGH_PPM,
     DEFAULT_CO2_VENT_BOOST_PCT,
+    DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
     DEFAULT_LUNG_COOL_GAIN_C_PER_C,
     DEFAULT_LUNG_COOL_MAX_OFFSET_C,
     DEFAULT_LUNG_COOL_STEP_C_PER_10MIN,
     DEFAULT_LUNG_COOL_TRIGGER_ERR_C,
     DEFAULT_MIN_DEW_POINT_SPREAD_C,
+    DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
     DEFAULT_ROOM_TO_TENT_GAIN,
     DEFAULT_ROOM_TO_TENT_GAIN_EMA_ALPHA,
     DEFAULT_ROOM_TO_TENT_GAIN_MIN_ROOM_DELTA_C,
@@ -42,6 +44,7 @@ from .photoperiod import is_time_in_window
 from .psychrometrics import (
     estimate_rh_at_temperature_pct,
     evaluate_ventilation_feasibility,
+    rh_pct_for_leaf_vpd,
 )
 
 
@@ -205,6 +208,55 @@ def _select_desired_room_vent_pct(
     if req_co2_vent and not cold_outdoor_blocked:
         return round(max(min_vent, min(max_vent, DEFAULT_CO2_VENT_BOOST_PCT)), 1), "co2"
     return None, None
+
+
+def _resolve_tent_rh_reference_for_room(
+    snapshot: TickSnapshot,
+    signals: LungDemandSignals,
+    *,
+    temp_band: RangeBand,
+) -> tuple[float, float, float]:
+    """Return ``(tent_ref_temp_c, tent_rh_low_pct, tent_rh_mid_pct)`` for AH projection."""
+    targets = snapshot.targets
+    tent_temp = snapshot.growbox.temperature_c
+    ref_temp = (
+        temp_band.midpoint
+        if targets.control_temperature
+        else (
+            tent_temp
+            if (tent_temp is not None and math.isfinite(tent_temp))
+            else temp_band.midpoint
+        )
+    )
+    if targets.control_rh:
+        return ref_temp, targets.target_rh_pct.low, targets.target_rh_pct.midpoint
+    if targets.target_leaf_vpd_kpa is not None:
+        if (
+            tent_temp is not None
+            and snapshot.growbox.leaf_temperature_c is not None
+            and math.isfinite(tent_temp)
+            and math.isfinite(snapshot.growbox.leaf_temperature_c)
+        ):
+            leaf_delta = snapshot.growbox.leaf_temperature_c - tent_temp
+        else:
+            leaf_delta = (
+                DEFAULT_DAY_LEAF_TEMP_OFFSET_C
+                if signals.is_lights_on
+                else DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C
+            )
+        ref_leaf = ref_temp + leaf_delta
+        cap = targets.effective_max_rh_pct
+        rh_low = rh_pct_for_leaf_vpd(
+            ref_temp, ref_leaf, targets.target_leaf_vpd_kpa.high, max_rh_pct=cap
+        )
+        rh_mid = rh_pct_for_leaf_vpd(
+            ref_temp, ref_leaf, targets.target_leaf_vpd_kpa.midpoint, max_rh_pct=cap
+        )
+        return ref_temp, rh_low, rh_mid
+    # Temp-only manual mode: only P1 mold/AKF protection can request room dehumidification.
+    safe_low = max(30.0, targets.effective_max_rh_pct - 8.0)
+    safe_mid = max(30.0, targets.effective_max_rh_pct - 5.0)
+    return ref_temp, safe_low, safe_mid
 
 
 def _project_room_rh_targets(
@@ -460,10 +512,15 @@ def build_lung_room_demand(
         if signals.effective_temp_band is not None
         else (targets.day_temp_c if signals.is_lights_on else targets.night_temp_c)
     )
+    tent_ref_temp_c, tent_rh_low_pct, tent_rh_mid_pct = _resolve_tent_rh_reference_for_room(
+        snapshot,
+        signals,
+        temp_band=temp_band,
+    )
     dehum_target_rh, hum_target_rh = _project_room_rh_targets(
-        tent_mid_temp_c=temp_band.midpoint,
-        tent_rh_low_pct=targets.target_rh_pct.low,
-        tent_rh_mid_pct=targets.target_rh_pct.midpoint,
+        tent_mid_temp_c=tent_ref_temp_c,
+        tent_rh_low_pct=tent_rh_low_pct,
+        tent_rh_mid_pct=tent_rh_mid_pct,
         room_temp_c=room_temp_c,
         max_room_rh_pct=cfg.lung_room_max_rh_pct,
     )
@@ -505,7 +562,10 @@ def build_lung_room_demand(
 
     room_min_t = cfg.lung_room_min_temp_c
     room_max_t = max(room_min_t, cfg.lung_room_max_temp_c)
-    base_cool_room_temp = round(min(room_max_t, max(room_min_t, temp_band.low - 1.5)), 1)
+    raw_base_cool = (
+        temp_band.low - 1.5 if targets.control_temperature else cfg.thermal_dim_start_c - 4.0
+    )
+    base_cool_room_temp = round(min(room_max_t, max(room_min_t, raw_base_cool)), 1)
     sat_map = dict(snapshot.counters.saturation_active_seconds)
     room_cooler_at_capacity = (
         sat_map.get(f"room_assist:{ActuatorRole.COOLER.value}", 0.0)

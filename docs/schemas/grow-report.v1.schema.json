@@ -82,6 +82,7 @@
       "type": "string",
       "enum": [
         "autopilot",
+        "manual",
         "advisor",
         "standby"
       ]

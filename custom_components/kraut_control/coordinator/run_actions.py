@@ -21,9 +21,13 @@ from ..const import (
     DOMAIN,
     MAX_LIGHTS_ON_SHIFT_STEP_MINUTES,
     MIN_LIGHTS_ON_SHIFT_STEP_MINUTES,
+    OPT_MANUAL_TARGET_RH_PCT,
+    OPT_MANUAL_TARGET_TEMP_C,
+    OPT_MANUAL_TARGET_VPD_KPA,
 )
 from ..engine import (
     PLAN_PHASES,
+    ClimateLoopState,
     GrowthPhase,
     OperatingMode,
     apply_action_hint_snooze,
@@ -44,9 +48,11 @@ from ..runs.lifecycle import (
     async_maybe_auto_export,
 )
 from ..runs.repository import runs_of
+from ..settings_catalog import TUNING_BOUNDS
 from .config import (
     async_sync_room_exclusions_to_siblings,
     sanitize_duration_minutes,
+    update_entry_in_place,
 )
 from .read_models import entry_genetics
 
@@ -56,10 +62,53 @@ if TYPE_CHECKING:
 CUSTOM_PHASE_PREFIX = "recipe:"
 
 
+def _seed_missing_manual_targets(coord: KrautControlCoordinator) -> None:
+    """Seed unset manual target options once from the active phase's effective midpoints."""
+    opts = coord.entry.options
+    needed = (
+        OPT_MANUAL_TARGET_TEMP_C,
+        OPT_MANUAL_TARGET_RH_PCT,
+        OPT_MANUAL_TARGET_VPD_KPA,
+    )
+    if all(key in opts for key in needed):
+        return
+    base_targets = coord.build_effective_targets()
+    seeded = dict(opts)
+    if OPT_MANUAL_TARGET_TEMP_C not in seeded:
+        b = TUNING_BOUNDS[OPT_MANUAL_TARGET_TEMP_C]
+        snapped_t = round(round(base_targets.day_temp_c.midpoint * 2.0) / 2.0, 1)
+        seeded[OPT_MANUAL_TARGET_TEMP_C] = min(b.maximum, max(b.minimum, snapped_t))
+    if OPT_MANUAL_TARGET_RH_PCT not in seeded:
+        b = TUNING_BOUNDS[OPT_MANUAL_TARGET_RH_PCT]
+        snapped_rh = float(round(base_targets.target_rh_pct.midpoint))
+        seeded[OPT_MANUAL_TARGET_RH_PCT] = min(b.maximum, max(b.minimum, snapped_rh))
+    if OPT_MANUAL_TARGET_VPD_KPA not in seeded and base_targets.target_leaf_vpd_kpa is not None:
+        b = TUNING_BOUNDS[OPT_MANUAL_TARGET_VPD_KPA]
+        snapped_vpd = round(round(base_targets.target_leaf_vpd_kpa.midpoint * 20.0) / 20.0, 2)
+        seeded[OPT_MANUAL_TARGET_VPD_KPA] = min(b.maximum, max(b.minimum, snapped_vpd))
+    if seeded != opts:
+        update_entry_in_place(coord.hass, coord.entry, options=seeded, coordinator=coord)
+
+
 async def async_set_operating_mode(coord: KrautControlCoordinator, mode: OperatingMode) -> None:
-    """Switch between ``Autopilot``, ``Advisor``, and ``Standby`` immediately."""
+    """Switch between ``Autopilot``, ``Manual``, ``Advisor``, and ``Standby`` immediately."""
     async with coord.tick_lock:
+        prev_mode = coord.stored_state.operating_mode
+        if mode is OperatingMode.MANUAL and prev_mode is not OperatingMode.MANUAL:
+            _seed_missing_manual_targets(coord)
         coord.stored_state.operating_mode = mode
+        if prev_mode is not mode and (
+            prev_mode is OperatingMode.MANUAL or mode is OperatingMode.MANUAL
+        ):
+            # Reset PI integral and appliance latches when switching target sources.
+            prev_loop = coord.stored_state.counters.climate_loop
+            coord.stored_state.counters = replace(
+                coord.stored_state.counters,
+                climate_loop=ClimateLoopState(
+                    room_to_tent_gain=prev_loop.room_to_tent_gain,
+                    lung_cool_no_benefit=prev_loop.lung_cool_no_benefit,
+                ),
+            )
         await coord.store.async_save(coord.stored_state)
     await coord.async_refresh()
     async_notify_frontend_update(coord.hass, entry_id=coord.entry.entry_id, topic="config")
@@ -118,7 +167,7 @@ async def async_start_maintenance_pause(
     duration = sanitize_duration_minutes(minutes)
     # Validate mode and live P0 lockouts inside tick_lock so concurrent ticks cannot race.
     async with coord.tick_lock:
-        if coord.stored_state.operating_mode is not OperatingMode.AUTOPILOT:
+        if not coord.stored_state.operating_mode.is_active_control:
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="maintenance_pause_requires_autopilot",

@@ -1959,3 +1959,75 @@ test("buildClimatePlotModel extends available probe lines to endMs and disambigu
     el.remove();
   }
 });
+
+test("Climate Chart card selects RH in manual rh_only mode and omits target bands for disabled axes", async () => {
+  const nowMs = Date.now();
+  const h = 3_600_000;
+  const rhOnlyMeta: ClimateTargetsPayload = {
+    found: true,
+    language: "en",
+    growbox: "RH Tent",
+    phase: "early_flower",
+    phase_label: "Early Flower",
+    entities: {
+      vpd: "sensor.rh_vpd",
+      temp: "sensor.rh_temp",
+      rh: "sensor.rh_hum",
+      status: "sensor.rh_status",
+    },
+    live: { vpd_kpa: 1.0, temp_c: 23.5, rh_pct: 55.0 },
+    targets: {
+      vpd_kpa: null,
+      day_temp_c: null,
+      night_temp_c: null,
+      rh_pct: [53, 57],
+      hard_max_rh_pct: 68,
+    },
+    photoperiod: { mode: "normal", is_lights_on: true, lights_on_minutes: 360, hours_on: 12 },
+    dark_intervals: [],
+    server_now_utc: new Date(nowMs).toISOString(),
+  };
+
+  const el = document.createElement("kraut-control-climate-chart-card") as InstanceType<
+    typeof KrautControlClimateChartCard
+  >;
+  document.body.appendChild(el);
+  try {
+    el.setConfig({ growbox: "RH Tent" });
+    el.hass = {
+      language: "en",
+      states: {
+        "sensor.rh_vpd": { state: "1.0" },
+        "sensor.rh_temp": { state: "23.5" },
+        "sensor.rh_hum": { state: "55.0" },
+        "sensor.rh_status": { state: "optimal", attributes: { operating_mode: "manual" } },
+      },
+      callWS: async <T>(msg: Record<string, unknown>) => {
+        if (msg.type === "kraut_control/climate_targets") return rhOnlyMeta as T;
+        return {
+          "sensor.rh_hum": [
+            { s: "54.0", lu: (nowMs - 2 * h) / 1000 },
+            { s: "55.0", lu: (nowMs - 60_000) / 1000 },
+          ],
+          "sensor.rh_temp": [
+            { s: "23.0", lu: (nowMs - 2 * h) / 1000 },
+            { s: "23.5", lu: (nowMs - 60_000) / 1000 },
+          ],
+        } as T;
+      },
+    };
+    await settle(el);
+    const root = el.shadowRoot!;
+    // Auto-selects active RH metric instead of disabled VPD/Temp
+    assert.ok(root.querySelector('.cc-tab[data-metric="rh"]')?.classList.contains("is-active"));
+    assert.ok((root.querySelector(".cc-target-summary")?.textContent || "").includes("53"));
+
+    // Switching to disabled Temp tab omits target rects and target summary cleanly
+    root.querySelector<HTMLButtonElement>('.cc-tab[data-metric="temp"]')!.click();
+    await settle(el);
+    assert.equal(root.querySelectorAll(".cc-target-band").length, 0);
+    assert.equal((root.querySelector(".cc-target-summary")?.textContent || "").trim(), "");
+  } finally {
+    el.remove();
+  }
+});

@@ -259,7 +259,7 @@
     "energy": "Energy & Cost",
     "journal": "Grow Journal & Timeline",
     "activity": "Activity",
-    "confirm_change_operating_mode": "Change operating mode for {name}? Switching between Autopilot, Advisor, and Standby takes effect immediately on all regulated devices.",
+    "confirm_change_operating_mode": "Change operating mode for {name}? Switching between Autopilot, Manual, Advisor, and Standby takes effect immediately on all regulated devices.",
     "confirm_change_growth_phase": "Change growth phase for {name}? Switching phases immediately updates climate, VPD, and lighting targets.",
     "tile_pause": "Pause (30 min)",
     "tile_inspect": "Inspect (10 min)",
@@ -965,7 +965,9 @@
       "irrigation_pulse": "Irrigation pulse ({name})",
       "curing_burp": "Curing burp ({name})",
       "source_recipe": "Recipe: {name}",
+      "source_manual": "Manual mode",
       "source_offset": "Offset",
+      "axis_off": "Not controlled",
       "source_autoflower": "Autoflower",
       "source_options": "Options",
       "source_zone": "Zone setting",
@@ -1687,6 +1689,8 @@
       "lights_on_shift_active": "Gradual lights-on shift active: {current} → {target}",
       "akf_cap_active": "Currently capping phase RH ceiling at 68% to protect the carbon filter.",
       "ir_leaf_overrides_offset": "Overridden by your live IR leaf temperature sensor while available.",
+      "manual_targets_only_in_manual_mode": "Active only when operating mode is set to Manual (Targets).",
+      "offsets_overridden_by_manual_mode": "Ignored while operating mode is Manual (Targets).",
       "recipe_active": "Currently active custom phase recipe.",
       "quiet_active_until": "Active now until {time} (P0–P1 safety guards keep priority).",
       "quiet_armed_next": "Armed · next window starts at {time}.",
@@ -1711,6 +1715,7 @@
     "enums": {
       "operating_mode": {
         "autopilot": "Autopilot",
+        "manual": "Manual (Targets)",
         "advisor": "Advisor",
         "standby": "Standby"
       },
@@ -1727,6 +1732,13 @@
         "manual_percent": "Manual max %",
         "phase_preset": "Phase preset %",
         "ppfd_target": "PPFD target loop"
+      },
+      "manual_target_mode": {
+        "temp_vpd": "Temperature + Leaf VPD",
+        "temp_rh": "Temperature + RH",
+        "vpd_only": "Leaf VPD only",
+        "rh_only": "RH only",
+        "temp_only": "Temperature only"
       },
       "ventilation_recovery_type": {
         "none": "No heat recovery",
@@ -1866,6 +1878,26 @@
       "vpd_offset": {
         "label": "Leaf VPD offset",
         "desc": "Temporary live offset shifting the active phase's Leaf VPD target band."
+      },
+      "manual_target_mode": {
+        "label": "Manual target axes",
+        "desc": "Select which climate axes are actively controlled in Manual mode (Temperature, Leaf VPD, and/or RH) while P0–P1 safety guards remain active."
+      },
+      "manual_target_temp": {
+        "label": "Manual target temperature",
+        "desc": "Direct temperature setpoint (±0.5 °C band) used in Manual mode when temperature control is active."
+      },
+      "manual_target_rh": {
+        "label": "Manual target humidity",
+        "desc": "Direct relative-humidity setpoint (±2% band, capped by P1 carbon-filter/mold limits) used in Manual mode when RH control is active."
+      },
+      "manual_target_vpd": {
+        "label": "Manual target Leaf VPD",
+        "desc": "Direct Leaf VPD setpoint (±0.10 kPa band, 24/7 with stomatal night ramp) used in Manual mode when VPD control is active."
+      },
+      "manual_night_temp_drop": {
+        "label": "Manual night temperature drop",
+        "desc": "Optional lights-off temperature setback subtracted from the manual target temperature (0 °C keeps constant temperature 24/7)."
       },
       "day_leaf_temp_offset": {
         "label": "Day leaf-temp offset",
@@ -2198,6 +2230,7 @@
     },
     "overview": {
       "mode_autopilot": "Autopilot",
+      "mode_manual": "Manual",
       "mode_advisor": "Advisor",
       "mode_standby": "Standby",
       "alert_curing_burp_needed": "Burp needed",

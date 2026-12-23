@@ -54,8 +54,43 @@ class OperatingMode(StrEnum):
     """Top-level operating modes of a growbox controller."""
 
     AUTOPILOT = "autopilot"
+    MANUAL = "manual"
     ADVISOR = "advisor"
     STANDBY = "standby"
+
+    @property
+    def is_active_control(self) -> bool:
+        """Return True for modes that actively dispatch climate & irrigation commands."""
+        return self in (OperatingMode.AUTOPILOT, OperatingMode.MANUAL)
+
+
+class ManualTargetMode(StrEnum):
+    """Thermodynamically consistent target-axis combination in ``OperatingMode.MANUAL``."""
+
+    TEMP_VPD = "temp_vpd"
+    TEMP_RH = "temp_rh"
+    VPD_ONLY = "vpd_only"
+    RH_ONLY = "rh_only"
+    TEMP_ONLY = "temp_only"
+
+    @property
+    def controls_temperature(self) -> bool:
+        """Return True when temperature is actively regulated."""
+        return self in (
+            ManualTargetMode.TEMP_VPD,
+            ManualTargetMode.TEMP_RH,
+            ManualTargetMode.TEMP_ONLY,
+        )
+
+    @property
+    def controls_vpd(self) -> bool:
+        """Return True when Leaf-VPD governs moisture."""
+        return self in (ManualTargetMode.TEMP_VPD, ManualTargetMode.VPD_ONLY)
+
+    @property
+    def controls_rh(self) -> bool:
+        """Return True when relative humidity governs moisture."""
+        return self in (ManualTargetMode.TEMP_RH, ManualTargetMode.RH_ONLY)
 
 
 class GeneticsType(StrEnum):
@@ -381,6 +416,11 @@ class EffectivePhaseTargets:
     allow_circulation_humidity_boost: bool
     enforce_odor_negative_pressure: bool
     default_light_intensity_pct: float = 100.0
+    control_temperature: bool = True
+    control_rh: bool = True
+    vpd_control_24h: bool = False
+    is_manual_targets: bool = False
+    manual_target_mode: ManualTargetMode | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -567,9 +607,21 @@ def is_vpd_control_active(
     is_lights_on: bool,
     phase: GrowthPhase,
     target_vpd: RangeBand | None,
+    vpd_control_24h: bool = False,
 ) -> bool:
-    """Return True when Leaf-VPD actively governs moisture (daytime transpiration or 24/7 Drying)."""
-    return target_vpd is not None and (is_lights_on or phase is GrowthPhase.DRYING)
+    """Return True when Leaf-VPD actively governs moisture (daytime, Drying, or 24/7 manual)."""
+    return target_vpd is not None and (
+        vpd_control_24h or is_lights_on or phase is GrowthPhase.DRYING
+    )
+
+
+def is_standby_tick(operating_mode: OperatingMode, phase: GrowthPhase) -> bool:
+    """Return True when the tick must run passive standby monitoring only."""
+    # CURING defaults to passive monitoring in Autopilot/Advisor, while explicit MANUAL
+    # mode allows active climate conditioning (e.g. 19 °C / 60% RH) with lights locked off.
+    return operating_mode is OperatingMode.STANDBY or (
+        phase is GrowthPhase.CURING and operating_mode is not OperatingMode.MANUAL
+    )
 
 
 @dataclass(frozen=True, slots=True)

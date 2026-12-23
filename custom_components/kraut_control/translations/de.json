@@ -21,7 +21,8 @@
     },
     "operating_mode": {
       "options": {
-        "autopilot": "Autopilot (Aktive Regelung)",
+        "autopilot": "Autopilot (Phasen-Automatik)",
+        "manual": "Manuell (Zielwerte)",
         "advisor": "Advisor / Shadow Mode (Nur beobachten)",
         "standby": "Standby (Nur Überwachung)"
       }
@@ -247,7 +248,7 @@
           "dehumidifier": "Optionaler Luftentfeuchter oder Schaltsteckdose.",
           "heater": "Optionale Heizungs-Entität oder Heizmatte.",
           "cooler": "Optionales Klimagerät oder aktive Kühlung.",
-          "operating_mode": "Autopilot steuert Geräte aktiv; Advisor (empfohlen für die ersten 24 h oder mitten im Grow) berechnet Empfehlungen ohne Geräte zu schalten."
+          "operating_mode": "Autopilot steuert nach Phasenprofil; Manuell regelt direkt auf eigene VPD-, Temperatur- und/oder rF-Zielwerte; Advisor (empfohlen für die ersten 24 h oder mitten im Grow) berechnet Empfehlungen ohne Geräte zu schalten."
         }
       }
     },
@@ -1053,6 +1054,7 @@
         "name": "Betriebsmodus",
         "state": {
           "autopilot": "Autopilot",
+          "manual": "Manuell (Zielwerte)",
           "advisor": "Advisor (Shadow)",
           "standby": "Standby"
         }
@@ -1076,6 +1078,16 @@
           "manual_percent": "Feste Maximalstufe (%)",
           "phase_preset": "Phasen-Automatik",
           "ppfd_target": "PPFD-Sensorregelung (begrenzt)"
+        }
+      },
+      "manual_target_mode": {
+        "name": "Manuelle Zielachsen",
+        "state": {
+          "temp_vpd": "Temperatur + Blatt-VPD",
+          "temp_rh": "Temperatur + rF",
+          "vpd_only": "Nur Blatt-VPD",
+          "rh_only": "Nur rF",
+          "temp_only": "Nur Temperatur"
         }
       }
     },
@@ -1284,6 +1296,18 @@
       "vpd_offset": {
         "name": "Blatt-VPD Soll-Offset"
       },
+      "manual_target_temp": {
+        "name": "Manuelle Zieltemperatur"
+      },
+      "manual_target_rh": {
+        "name": "Manuelle Ziel-Luftfeuchte"
+      },
+      "manual_target_vpd": {
+        "name": "Manueller Ziel-Blatt-VPD"
+      },
+      "manual_night_temp_drop": {
+        "name": "Manuelle Nachtabsenkung"
+      },
       "day_leaf_temp_offset": {
         "name": "Tag-Blatttemperatur-Offset"
       },
@@ -1406,7 +1430,7 @@
         },
         "operating_mode": {
           "name": "Betriebsmodus",
-          "description": "Optionale Moduswahl. Ohne Angabe wechselt Standby automatisch auf Autopilot; Advisor bleibt erhalten."
+          "description": "Optionale Moduswahl. Ohne Angabe wechseln Standby und Manuell automatisch auf Autopilot; Advisor bleibt erhalten."
         },
         "keep_phase_plan": {
           "name": "Aktuellen Phasenplan behalten",
@@ -2250,7 +2274,7 @@
       "message": "Aktion in {growbox} abgelehnt: Eine kritische Sicherheits-Notabschaltung ({reason}) ist derzeit aktiv."
     },
     "maintenance_pause_requires_autopilot": {
-      "message": "Wartungspause in {growbox} abgelehnt: Betriebsmodus zuerst auf Autopilot stellen."
+      "message": "Wartungspause in {growbox} abgelehnt: Betriebsmodus zuerst auf Autopilot oder Manuell stellen."
     },
     "invalid_hvac_mode": {
       "message": "Nicht unterstützter Klima-Modus {hvac_mode} für {growbox}."
@@ -2260,6 +2284,12 @@
     },
     "invalid_light_intensity_mode": {
       "message": "Nicht unterstützter Lichtintensitäts-Modus {option} für {growbox}."
+    },
+    "invalid_manual_target_mode": {
+      "message": "Nicht unterstützter manueller Zielmodus {option} für {growbox}."
+    },
+    "manual_temperature_control_disabled": {
+      "message": "Zieltemperatur für {growbox} kann nicht geändert werden: Temperaturregelung ist im aktiven manuellen Zielmodus deaktiviert."
     },
     "invalid_temperature_range": {
       "message": "Ungültiger Temperatur-Zielwert für {growbox}: Untergrenze darf Obergrenze nicht überschreiten und Werte müssen endlich sein."

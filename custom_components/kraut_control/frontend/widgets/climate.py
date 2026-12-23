@@ -304,6 +304,21 @@ def build_climate_targets_response(
         if targets.target_leaf_vpd_kpa is not None
         else None
     )
+    day_temp_band: NumberBand | None = (
+        (round(targets.day_temp_c.low, 1), round(targets.day_temp_c.high, 1))
+        if targets.control_temperature
+        else None
+    )
+    night_temp_band: NumberBand | None = (
+        (round(targets.night_temp_c.low, 1), round(targets.night_temp_c.high, 1))
+        if targets.control_temperature
+        else None
+    )
+    rh_band: NumberBand | None = (
+        (round(targets.target_rh_pct.low, 1), round(targets.target_rh_pct.high, 1))
+        if targets.control_rh
+        else None
+    )
 
     probes, stratification = _build_probes_and_stratification(
         hass,
@@ -336,12 +351,9 @@ def build_climate_targets_response(
         "unavailable": unavailable,
         "targets": {
             "vpd_kpa": vpd_band,
-            "day_temp_c": (round(targets.day_temp_c.low, 1), round(targets.day_temp_c.high, 1)),
-            "night_temp_c": (
-                round(targets.night_temp_c.low, 1),
-                round(targets.night_temp_c.high, 1),
-            ),
-            "rh_pct": (round(targets.target_rh_pct.low, 1), round(targets.target_rh_pct.high, 1)),
+            "day_temp_c": day_temp_band,
+            "night_temp_c": night_temp_band,
+            "rh_pct": rh_band,
             "hard_max_rh_pct": round(targets.effective_max_rh_pct, 1),
             "akf_cap_active": bool(targets.akf_rh_cap_active),
         },

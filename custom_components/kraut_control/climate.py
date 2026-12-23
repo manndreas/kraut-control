@@ -20,7 +20,14 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .bindings import TUNING_BOUNDS
 from .coercion import safe_float as _safe_float
-from .const import DOMAIN, OPT_DAY_TEMP_OFFSET_C, OPT_NIGHT_TEMP_OFFSET_C
+from .const import (
+    DEFAULT_MANUAL_NIGHT_TEMP_DROP_C,
+    DOMAIN,
+    OPT_DAY_TEMP_OFFSET_C,
+    OPT_MANUAL_NIGHT_TEMP_DROP_C,
+    OPT_MANUAL_TARGET_TEMP_C,
+    OPT_NIGHT_TEMP_OFFSET_C,
+)
 from .coordinator import KrautControlCoordinator
 from .engine import ActuatorRole, ControllerStatus, OperatingMode
 from .entity import KrautControlEntity
@@ -70,15 +77,15 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
 
     @property
     def hvac_mode(self) -> HVACMode:
-        """Return ``AUTO`` only in Autopilot, and ``OFF`` in Standby or read-only Advisor."""
-        if self.coordinator.stored_state.operating_mode is OperatingMode.AUTOPILOT:
+        """Return ``AUTO`` for active control (Autopilot/Manual), and ``OFF`` in Standby/Advisor."""
+        if self.coordinator.stored_state.operating_mode.is_active_control:
             return HVACMode.AUTO
         return HVACMode.OFF
 
     @property
     def hvac_action(self) -> HVACAction:
         """Map ``ControllerStatus`` and active commands to Home Assistant ``HVACAction``."""
-        if self.coordinator.stored_state.operating_mode is not OperatingMode.AUTOPILOT:
+        if not self.coordinator.stored_state.operating_mode.is_active_control:
             return HVACAction.OFF
         res = self.coordinator.data.result
         status = res.status
@@ -142,9 +149,11 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
         return self.coordinator.data.snapshot.growbox.relative_humidity_pct
 
     @property
-    def native_target_temperature_low(self) -> float:
-        """Return lower bound of the active day/night phase temperature corridor."""
+    def native_target_temperature_low(self) -> float | None:
+        """Return lower bound of the active temperature corridor, or None when temp axis is off."""
         d = self.coordinator.data
+        if not d.snapshot.targets.control_temperature:
+            return None
         band = (
             d.snapshot.targets.day_temp_c
             if self._is_scheduled_day_period()
@@ -153,9 +162,11 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
         return band.low
 
     @property
-    def native_target_temperature_high(self) -> float:
-        """Return upper bound of the active day/night phase temperature corridor."""
+    def native_target_temperature_high(self) -> float | None:
+        """Return upper bound of the active temperature corridor, or None when temp axis is off."""
         d = self.coordinator.data
+        if not d.snapshot.targets.control_temperature:
+            return None
         band = (
             d.snapshot.targets.day_temp_c
             if self._is_scheduled_day_period()
@@ -204,15 +215,18 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
         return val
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
-        """Synchronize thermostat adjustments directly with the active day/night offset."""
+        """Synchronize thermostat adjustments with manual target temp or phase offsets."""
         d = self.coordinator.data
         is_day = self._is_scheduled_day_period()
-        opt_key = OPT_DAY_TEMP_OFFSET_C if is_day else OPT_NIGHT_TEMP_OFFSET_C
-        current_offset = _safe_float(self.coordinator.entry.options.get(opt_key, 0.0), 0.0)
-        band = d.snapshot.targets.day_temp_c if is_day else d.snapshot.targets.night_temp_c
-        # Recover unshifted phase midpoint; single-bound edits shift the fixed-width corridor.
-        base_mid = band.midpoint - current_offset
+        is_manual = self.coordinator.stored_state.operating_mode is OperatingMode.MANUAL
+        if is_manual and not d.snapshot.targets.control_temperature:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="manual_temperature_control_disabled",
+                translation_placeholders={"growbox": self.coordinator.growbox_display_name()},
+            )
 
+        band = d.snapshot.targets.day_temp_c if is_day else d.snapshot.targets.night_temp_c
         if ATTR_TARGET_TEMP_LOW in kwargs and ATTR_TARGET_TEMP_HIGH in kwargs:
             low = self._parse_finite_temp(kwargs[ATTR_TARGET_TEMP_LOW])
             high = self._parse_finite_temp(kwargs[ATTR_TARGET_TEMP_HIGH])
@@ -234,6 +248,24 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
         else:
             return
 
+        if is_manual:
+            night_drop = _safe_float(
+                self.coordinator.entry.options.get(
+                    OPT_MANUAL_NIGHT_TEMP_DROP_C, DEFAULT_MANUAL_NIGHT_TEMP_DROP_C
+                ),
+                DEFAULT_MANUAL_NIGHT_TEMP_DROP_C,
+            )
+            desired_day = desired_mid if is_day else desired_mid + max(0.0, night_drop)
+            temp_bound = TUNING_BOUNDS[OPT_MANUAL_TARGET_TEMP_C]
+            clamped = min(temp_bound.maximum, max(temp_bound.minimum, desired_day))
+            snapped = round(round(clamped * 2.0) / 2.0, 1)
+            await self.coordinator.async_update_option_value(OPT_MANUAL_TARGET_TEMP_C, snapped)
+            return
+
+        opt_key = OPT_DAY_TEMP_OFFSET_C if is_day else OPT_NIGHT_TEMP_OFFSET_C
+        current_offset = _safe_float(self.coordinator.entry.options.get(opt_key, 0.0), 0.0)
+        # Recover unshifted phase midpoint; single-bound edits shift the fixed-width corridor.
+        base_mid = band.midpoint - current_offset
         offset_bound = TUNING_BOUNDS[opt_key]
         clamped_delta = min(offset_bound.maximum, max(offset_bound.minimum, desired_mid - base_mid))
         snapped_offset = round(round(clamped_delta * 2.0) / 2.0, 2)

@@ -11,7 +11,6 @@ from ..engine import (
     ActuatorStateSnapshot,
     IrrigationZonePersistentState,
     IrrigationZoneStatus,
-    OperatingMode,
     PriorityTier,
     TickResult,
     TickSnapshot,
@@ -48,7 +47,7 @@ def select_winning_irrigation_commands(
     prev_zone_states: Mapping[str, IrrigationZonePersistentState],
 ) -> list[tuple[ActuatorCommand, str, str]]:
     """Select priority-winning irrigation commands eligible for dispatch."""
-    is_autopilot = coordinator.stored_state.operating_mode is OperatingMode.AUTOPILOT
+    is_active = coordinator.stored_state.operating_mode.is_active_control
     eligible_cmds: list[ActuatorCommand] = []
     eligible_meta: dict[int, tuple[str, str]] = {}
     for z_id, rt in irrigation_runtimes.items():
@@ -61,10 +60,10 @@ def select_winning_irrigation_commands(
             cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
             or rt.result.state.locked_status is not None
         )
-        # Non-Autopilot modes still dispatch manual pulses, pulse-end shutoffs (avoiding
+        # Non-active modes still dispatch manual pulses, pulse-end shutoffs (avoiding
         # stuck-open valves), and P0/P1 or lockout safety cutoffs.
         if not (
-            is_autopilot
+            is_active
             or rt.result.status is IrrigationZoneStatus.MANUAL_PULSE
             or had_active_pulse
             or is_safety_cutoff

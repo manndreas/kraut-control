@@ -101,7 +101,11 @@ def transition_feedforward_suppression(
     high_temp_override: bool,
 ) -> tuple[bool, bool]:
     """Suppress post-lights-on heating and post-lights-off active cooling while lamp heat shifts."""
-    if not has_split_photoperiod(ctx) or t_tent is None:
+    if (
+        not has_split_photoperiod(ctx)
+        or t_tent is None
+        or not ctx.snapshot.targets.control_temperature
+    ):
         return False, False
     snapshot = ctx.snapshot
     targets = snapshot.targets
@@ -150,6 +154,8 @@ def evaluate_pre_dark_purge_need(
 ) -> tuple[bool, bool, float]:
     """Evaluate pre-dark night-RH risk (blocks humidifying) and dry-exhaust purge need."""
     targets = ctx.snapshot.targets
+    if not targets.control_temperature:
+        return False, False, 0.0
     cold_abort = (
         t_tent is not None and t_tent < targets.day_temp_c.low - _PRE_DARK_PURGE_COLD_ABORT_MARGIN_C
     )
@@ -162,7 +168,8 @@ def evaluate_pre_dark_purge_need(
         ctx.grow_metrics.relative_humidity_pct,
         targets.night_temp_c.midpoint,
     )
-    rh_excess = predicted_night_rh - targets.target_rh_pct.high
+    rh_ceiling = targets.target_rh_pct.high if targets.control_rh else targets.effective_max_rh_pct
+    rh_excess = predicted_night_rh - rh_ceiling
     if rh_excess <= 0.0:
         return False, False, 0.0
     return True, can_vent_dry, round(rh_excess, 3)
@@ -320,13 +327,20 @@ def evaluate_climate_needs(
     )
     thermal_emergency = high_temp_override or ctx.light_decision.thermal_shutoff_active
 
-    base_temp_err = temp_band.signed_error(t_tent) if t_tent is not None else 0.0
+    base_temp_err = (
+        temp_band.signed_error(t_tent)
+        if (t_tent is not None and targets.control_temperature)
+        else 0.0
+    )
     if thermal_emergency:
         # Under vertical stratification, canopy thermal_temp_c can breach P1/P0 while fused
         # t_tent remains in band; drive cooling error from the hotter thermal channel so exhaust,
         # cooler, and Lung-Room AC engage together with light dimming/shutoff.
+        thermal_ref_high = (
+            temp_band.high if targets.control_temperature else cfg.thermal_dim_start_c
+        )
         thermal_over_band = (
-            max(0.0, thermal_temp_c - temp_band.high) if thermal_temp_c is not None else 0.0
+            max(0.0, thermal_temp_c - thermal_ref_high) if thermal_temp_c is not None else 0.0
         )
         temp_err = max(base_temp_err, thermal_over_band)
     else:
@@ -335,29 +349,38 @@ def evaluate_climate_needs(
         is_lights_on=ctx.photo_win.is_lights_on,
         phase=targets.phase,
         target_vpd=targets.target_leaf_vpd_kpa,
+        vpd_control_24h=targets.vpd_control_24h,
     )
     vpd_err = (
         targets.target_leaf_vpd_kpa.signed_error(ctx.grow_metrics.leaf_vpd_kpa)
         if (ctx.grow_metrics is not None and vpd_active and targets.target_leaf_vpd_kpa is not None)
         else 0.0
     )
-    rh_deficit = max(0.0, targets.target_rh_pct.low - rh_tent) if rh_tent is not None else 0.0
-    rh_excess = max(0.0, rh_tent - targets.target_rh_pct.high) if rh_tent is not None else 0.0
+    rh_deficit = (
+        max(0.0, targets.target_rh_pct.low - rh_tent)
+        if (rh_tent is not None and targets.control_rh)
+        else 0.0
+    )
+    rh_excess = (
+        max(0.0, rh_tent - targets.target_rh_pct.high)
+        if (rh_tent is not None and targets.control_rh)
+        else 0.0
+    )
 
     need_cooling = temp_err > 0.0 or thermal_emergency
     need_heating = temp_err < 0.0 and not thermal_emergency
     # When the tent is too cold and RH is at or below target_rh.high, low VPD is a purely thermal
     # artifact — heating back to target temperature raises VPD without stripping moisture.
+    rh_upper_ref = (
+        targets.target_rh_pct.high if targets.control_rh else targets.effective_max_rh_pct
+    )
     cold_low_vpd_only = (
-        need_heating
-        and not mold_risk
-        and rh_tent is not None
-        and rh_tent <= targets.target_rh_pct.high
+        need_heating and not mold_risk and rh_tent is not None and rh_tent <= rh_upper_ref
     )
     need_drying = (
         mold_risk
         or (vpd_active and vpd_err < 0.0 and not cold_low_vpd_only)
-        or (rh_tent is not None and rh_tent > targets.target_rh_pct.high)
+        or (targets.control_rh and rh_tent is not None and rh_tent > targets.target_rh_pct.high)
     )
 
     # Without lung-room sensors on an axis, assume exhaust can help rather than stall.
@@ -426,7 +449,12 @@ def evaluate_climate_needs(
         and not need_drying
         and (
             (vpd_active and vpd_err > 0.0)
-            or (not vpd_active and rh_tent is not None and rh_tent < targets.target_rh_pct.low)
+            or (
+                not vpd_active
+                and targets.control_rh
+                and rh_tent is not None
+                and rh_tent < targets.target_rh_pct.low
+            )
         )
     )
     intake_worsens_dryness = False
@@ -507,8 +535,8 @@ def evaluate_climate_needs(
         temp_band=temp_band,
         temp_err=temp_err,
         vpd_err=vpd_err,
-        target_rh_low=targets.target_rh_pct.low,
-        target_rh_high=targets.target_rh_pct.high,
+        target_rh_low=targets.target_rh_pct.low if targets.control_rh else 0.0,
+        target_rh_high=rh_upper_ref,
         can_vent_cool=can_vent_cool,
         intake_worsens_dryness=vpd_headroom_intake_dry,
         has_heat_source=has_heater or can_vent_heat or ctx.photo_win.is_lights_on,
@@ -516,7 +544,8 @@ def evaluate_climate_needs(
         and snapshot.counters.climate_loop.heater_latched
         and not can_vent_heat,
         blocked=(
-            mold_risk
+            not targets.control_temperature
+            or mold_risk
             or akf_ceiling_hit
             or pre_dark_purge_active
             or high_temp_override

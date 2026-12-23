@@ -477,14 +477,17 @@ export function computeYDomain(
     if (metric === "vpd" && targets.vpd_kpa) {
       vals.push(targets.vpd_kpa[0], targets.vpd_kpa[1]);
     } else if (metric === "temp") {
-      vals.push(
-        targets.day_temp_c[0],
-        targets.day_temp_c[1],
-        targets.night_temp_c[0],
-        targets.night_temp_c[1],
-      );
+      if (targets.day_temp_c) {
+        vals.push(targets.day_temp_c[0], targets.day_temp_c[1]);
+      }
+      if (targets.night_temp_c) {
+        vals.push(targets.night_temp_c[0], targets.night_temp_c[1]);
+      }
     } else if (metric === "rh") {
-      vals.push(targets.rh_pct[0], targets.rh_pct[1], targets.hard_max_rh_pct);
+      if (targets.rh_pct) {
+        vals.push(targets.rh_pct[0], targets.rh_pct[1]);
+      }
+      vals.push(targets.hard_max_rh_pct);
     }
   }
 
@@ -741,8 +744,10 @@ export function computeBulletGauge(
       scaleMax = Math.max(scaleMax, liveValue + 0.1);
     }
   } else if (metric === "temp") {
-    scaleMin = Math.min(targets.day_temp_c[0], targets.night_temp_c[0]) - 3.5;
-    scaleMax = Math.max(targets.day_temp_c[1], targets.night_temp_c[1]) + 3.5;
+    const dayBand = targets.day_temp_c ?? band;
+    const nightBand = targets.night_temp_c ?? band;
+    scaleMin = Math.min(dayBand[0], nightBand[0]) - 3.5;
+    scaleMax = Math.max(dayBand[1], nightBand[1]) + 3.5;
     if (hasLive) {
       scaleMin = Math.min(scaleMin, liveValue - 1.0);
       scaleMax = Math.max(scaleMax, liveValue + 1.0);

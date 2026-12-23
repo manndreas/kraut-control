@@ -169,6 +169,7 @@ export function buildClimatePlotModel(args: BuildClimatePlotModelArgs): ClimateP
     if (plotMetric === "temp") {
       for (const seg of lightDarkSegs) {
         const band = seg.isDark ? targets.night_temp_c : targets.day_temp_c;
+        if (!band) continue;
         const x1 = xOf(seg.startMs);
         const x2 = xOf(seg.endMs);
         const yTop = yOf(band[1]);
@@ -303,6 +304,8 @@ export function buildClimatePlotModel(args: BuildClimatePlotModelArgs): ClimateP
   const showDayNightLegend = Boolean(
     plotMetric === "temp" &&
       targets &&
+      targets.day_temp_c &&
+      targets.night_temp_c &&
       (targets.day_temp_c[0] !== targets.night_temp_c[0] ||
         targets.day_temp_c[1] !== targets.night_temp_c[1]),
   );

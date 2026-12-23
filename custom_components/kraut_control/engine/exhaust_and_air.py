@@ -21,6 +21,7 @@ from ..const import (
     DEFAULT_STRATIFICATION_RH_DELTA_PCT,
     DEFAULT_STRATIFICATION_TEMP_DELTA_C,
     DEFAULT_TICK_INTERVAL_SECONDS,
+    MANUAL_RH_BOOST_CEILING_MARGIN_PCT,
 )
 from .climate_needs import PRE_DARK_PURGE_FULL_RH_EXCESS_PCT, ClimateNeeds
 from .models import (
@@ -274,7 +275,7 @@ def compute_exhaust_plan(
     pi_integral = snapshot.counters.climate_loop.pi_integral_error
     rh_excess = (
         max(0.0, (needs.rh_tent or 0.0) - targets.target_rh_pct.high)
-        if needs.need_drying and needs.can_vent_dry
+        if (needs.need_drying and needs.can_vent_dry and targets.control_rh)
         else 0.0
     )
     proportional = _compute_exhaust_proportional(needs, rh_excess=rh_excess)
@@ -644,10 +645,15 @@ def compute_circulation_commands(
     targets = snapshot.targets
     raw_min_circ = min(100.0, max(0.0, cfg.min_circulation_pct))
     raw_max_circ = min(100.0, max(raw_min_circ, cfg.max_circulation_pct))
+    anti_stagnation_rh_floor = (
+        targets.target_rh_pct.high
+        if targets.control_rh
+        else targets.effective_max_rh_pct - MANUAL_RH_BOOST_CEILING_MARGIN_PCT
+    )
     anti_stagnation_needed = mold_risk or (
         (targets.dark_period_light_leak_guard or not targets.allow_circulation_humidity_boost)
         and rh_tent is not None
-        and rh_tent >= targets.target_rh_pct.high
+        and rh_tent >= anti_stagnation_rh_floor
     )
     effective_min_circ = (
         max(raw_min_circ, DEFAULT_FLOWER_MIN_SAFE_CIRCULATION_PCT)
@@ -666,7 +672,12 @@ def compute_circulation_commands(
     is_drying_locked = (
         targets.phase is GrowthPhase.DRYING or not targets.allow_circulation_humidity_boost
     )
-    rh_boost = rh_tent is not None and rh_tent > targets.target_rh_pct.high + 3.0
+    rh_boost_threshold = (
+        targets.target_rh_pct.high + 3.0
+        if targets.control_rh
+        else targets.effective_max_rh_pct - MANUAL_RH_BOOST_CEILING_MARGIN_PCT
+    )
+    rh_boost = rh_tent is not None and rh_tent > rh_boost_threshold
     raw_drying_cap = min(raw_max_circ, cfg.drying_circulation_pct)
     unconstrained_boost_pct = 100.0
     breeze_pct: float | None = None

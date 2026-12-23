@@ -64,6 +64,7 @@ from .models import (
     LimitInfo,
     LungRoomDemand,
     LungRoomStatus,
+    ManualTargetMode,
     OperatingMode,
     PersistentCounters,
     PhaseProfile,
@@ -97,12 +98,14 @@ from .profiles import (
     get_phase_profile,
     get_substrate_profile,
     resolve_effective_targets,
+    resolve_manual_targets,
 )
 from .psychrometrics import (
     absolute_humidity_g_m3,
     carbon_filter_wear_multiplier,
     compute_psychrometrics,
     evaluate_ventilation_feasibility,
+    rh_pct_for_leaf_vpd,
     saturation_vapor_pressure_kpa,
 )
 
@@ -139,6 +142,7 @@ __all__ = [
     "LungRoomAssistContext",
     "LungRoomDemand",
     "LungRoomStatus",
+    "ManualTargetMode",
     "OperatingMode",
     "PersistentCounters",
     "PhaseProfile",
@@ -188,8 +192,10 @@ __all__ = [
     "project_run_electricity_cost",
     "reconcile_lung_room_assist",
     "resolve_effective_targets",
+    "resolve_manual_targets",
     "resolve_phase_plan_days",
     "resolve_zone_vwc_band",
+    "rh_pct_for_leaf_vpd",
     "saturation_vapor_pressure_kpa",
     "time_to_minutes",
 ]

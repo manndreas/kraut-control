@@ -132,6 +132,30 @@ NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         mode=NumberMode.BOX,
     ),
     _catalog_number(
+        "manual_target_temp",
+        device_class=NumberDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        mode=NumberMode.BOX,
+    ),
+    _catalog_number(
+        "manual_target_rh",
+        device_class=NumberDeviceClass.HUMIDITY,
+        native_unit_of_measurement=PERCENTAGE,
+        mode=NumberMode.BOX,
+    ),
+    _catalog_number(
+        "manual_target_vpd",
+        native_unit_of_measurement=UnitOfPressure.KPA,
+        mode=NumberMode.BOX,
+    ),
+    _catalog_number(
+        "manual_night_temp_drop",
+        device_class=NumberDeviceClass.TEMPERATURE_DELTA,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        mode=NumberMode.BOX,
+        entity_registry_enabled_default=False,
+    ),
+    _catalog_number(
         "day_leaf_temp_offset",
         device_class=NumberDeviceClass.TEMPERATURE_DELTA,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,

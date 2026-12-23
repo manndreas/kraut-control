@@ -114,6 +114,8 @@ export function operatingModeIcon(mode: string | undefined): string {
   switch (mode) {
     case "autopilot":
       return "mdi:robot-outline";
+    case "manual":
+      return "mdi:tune-variant";
     case "advisor":
       return "mdi:eye-outline";
     default:

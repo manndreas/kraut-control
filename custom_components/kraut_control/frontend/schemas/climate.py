@@ -35,9 +35,9 @@ class ClimateTargetsBandConfig(TypedDict):
     """Target bands rendered on ``climate-chart-card``."""
 
     vpd_kpa: NumberBand | None
-    day_temp_c: NumberBand
-    night_temp_c: NumberBand
-    rh_pct: NumberBand
+    day_temp_c: NumberBand | None
+    night_temp_c: NumberBand | None
+    rh_pct: NumberBand | None
     hard_max_rh_pct: float
     akf_cap_active: NotRequired[bool]
 

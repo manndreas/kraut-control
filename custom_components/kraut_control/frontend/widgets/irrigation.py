@@ -494,7 +494,7 @@ def _compute_zone_timing_and_budget(
         )
         if (
             snap.mode is IrrigationMode.INTERVAL
-            and operating_mode is OperatingMode.AUTOPILOT
+            and operating_mode.is_active_control
             and not is_locked
             and not is_pulsing
             and not is_soaking

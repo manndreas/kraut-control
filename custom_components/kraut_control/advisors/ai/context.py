@@ -259,29 +259,36 @@ def _collect_active_target_modifiers(
 ) -> list[str]:
     entry = coord.entry
     modifiers: list[str] = []
-    recipe_id = coord.stored_state.custom_recipe_subentry_id
-    if recipe_id is not None and (sub := coord.custom_recipe_subentries.get(recipe_id)):
-        recipe_label = sanitize_prompt_label(sub.data.get(CONF_RECIPE_NAME, sub.title))
-        modifiers.append(f"custom recipe `{recipe_label}`")
+    if targets.is_manual_targets:
+        mode_val = (
+            targets.manual_target_mode.value if targets.manual_target_mode is not None else "manual"
+        )
+        modifiers.append(f"manual target mode `{mode_val}`")
+    else:
+        recipe_id = coord.stored_state.custom_recipe_subentry_id
+        if recipe_id is not None and (sub := coord.custom_recipe_subentries.get(recipe_id)):
+            recipe_label = sanitize_prompt_label(sub.data.get(CONF_RECIPE_NAME, sub.title))
+            modifiers.append(f"custom recipe `{recipe_label}`")
     if targets.akf_rh_cap_active:
         modifiers.append(f"carbon filter RH cap <= {targets.effective_max_rh_pct:.0f}%")
     elif not bool(entry.data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)):
         modifiers.append("no carbon filter installed")
     if bool(entry.options.get(CONF_PROPAGATION_DOME_USED, False)) and phase is GrowthPhase.SEEDLING:
         modifiers.append("propagation dome active")
-    for opt_key, label, unit in (
-        (OPT_DAY_TEMP_OFFSET_C, "day temp offset", "°C"),
-        (OPT_NIGHT_TEMP_OFFSET_C, "night temp offset", "°C"),
-        (OPT_VPD_OFFSET_KPA, "VPD offset", "kPa"),
-    ):
-        raw_off = entry.options.get(opt_key)
-        if (
-            isinstance(raw_off, (int, float))
-            and not isinstance(raw_off, bool)
-            and math.isfinite(float(raw_off))
-            and abs(float(raw_off)) > 1e-6
+    if not targets.is_manual_targets:
+        for opt_key, label, unit in (
+            (OPT_DAY_TEMP_OFFSET_C, "day temp offset", "°C"),
+            (OPT_NIGHT_TEMP_OFFSET_C, "night temp offset", "°C"),
+            (OPT_VPD_OFFSET_KPA, "VPD offset", "kPa"),
         ):
-            modifiers.append(f"{label} {float(raw_off):+.2g} {unit}")
+            raw_off = entry.options.get(opt_key)
+            if (
+                isinstance(raw_off, (int, float))
+                and not isinstance(raw_off, bool)
+                and math.isfinite(float(raw_off))
+                and abs(float(raw_off)) > 1e-6
+            ):
+                modifiers.append(f"{label} {float(raw_off):+.2g} {unit}")
     return modifiers
 
 
@@ -332,11 +339,21 @@ def _render_live_climate_section(hass: HomeAssistant, coord: KrautControlCoordin
         if targets.target_leaf_vpd_kpa is not None
         else "n/a"
     )
+    temp_target_txt = (
+        f"Day {targets.day_temp_c.low:.1f}–{targets.day_temp_c.high:.1f} °C "
+        f"| Night {targets.night_temp_c.low:.1f}–{targets.night_temp_c.high:.1f} °C"
+        if targets.control_temperature
+        else "Temp disabled (ambient; P0/P1 safety active)"
+    )
+    rh_target_txt = (
+        f"RH {targets.target_rh_pct.low:.0f}–{targets.target_rh_pct.high:.0f}% "
+        f"(hard max {targets.effective_max_rh_pct:.0f}%)"
+        if targets.control_rh
+        else f"RH disabled (hard max {targets.effective_max_rh_pct:.0f}%)"
+    )
     target_line = (
-        f"- **Active target bands:** Day {targets.day_temp_c.low:.1f}–{targets.day_temp_c.high:.1f} °C "
-        f"| Night {targets.night_temp_c.low:.1f}–{targets.night_temp_c.high:.1f} °C "
-        f"| RH {targets.target_rh_pct.low:.0f}–{targets.target_rh_pct.high:.0f}% "
-        f"(hard max {targets.effective_max_rh_pct:.0f}%) "
+        f"- **Active target bands:** {temp_target_txt} "
+        f"| {rh_target_txt} "
         f"| Leaf VPD {vpd_target} | Min dew-point spread {targets.min_dew_point_spread_c:.1f} °C"
     )
     if modifiers:

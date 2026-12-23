@@ -23,7 +23,7 @@ the plan.
 
 ---
 
-## Control, AI, Data & Tooling Decisions (ADR-7 – ADR-15)
+## Control, AI, Data & Tooling Decisions (ADR-7 – ADR-16)
 
 | ID | Topic | Decision & Rationale |
 | --- | --- | --- |
@@ -36,3 +36,4 @@ the plan.
 | **ADR-13** | **Declarative Settings Catalog & Admin-Only Settings Hub** | Derive scalar option bounds, defaults, validation, and UI metadata from one declarative catalog (`settings_catalog/`), exposed strictly over `@websocket_api.require_admin` commands. Keep the operational dashboard tabs (Growbox, Devices & Control, Lung Room) free of set-and-forget `EntityCategory.CONFIG` tiles so the Settings Hub serves as the single UI surface for configuration tuning (while preserving opt-in `section: airflow` / `section: offsets` custom section strategies and 1-tap `"Limited"` `more-info` chips). Hardware entity binding/rebinding stays in native Home Assistant Reconfigure and Subentry flows so Settings Hub edits never bypass entity-selector validation or weaken `P0`–`P4` safety bounds. |
 | **ADR-14** | **Stateless Multi-Turn AI & Feedback-Loop Exclusion** | Extend `ADR-8` with bounded stateless follow-ups (`<= 6` turns, frozen turn-1 context, XML-delimited untrusted history, per-growbox rate limit) exclusively over `ai_task.generate_data` — still never `conversation.process`. Saved AI analyses use the dedicated `ai_check` journal category and are strictly excluded from the `journal` context section (even if re-categorized) to prevent AI self-reinforcement loops. |
 | **ADR-15** | **Strictly Advisory Harvest Readiness & Phase Plans** | Keep per-run phase-duration plans and harvest readiness (flower-day window, trichome logs, pre-harvest drying checks, one-shot harvest-slot hints) 100% advisory: KrautControl never auto-switches growth phases and never opens or overrides flowering dark-period light guards (Invariant #4). |
+| **ADR-16** | **Two-Axis Manual Target Mode (`OperatingMode.MANUAL`)** | Offer direct live climate setpoints as `OperatingMode.MANUAL` rather than a synthetic `GrowthPhase` so phase/run history, photoperiods, flowering dark-period guards, and irrigation steering remain intact. Model manual axes via `ManualTargetMode` (`temp_vpd`, `temp_rh`, `vpd_only`, `rh_only`, `temp_only`) to respect the two thermodynamic degrees of freedom (`T × RH × VPD` cannot be independently overconstrained), derive equivalent RH% analytically (`rh_pct_for_leaf_vpd`) for smart humidifiers and coupled Lung-Room projection in VPD modes, and keep `P0`/`P1` safety ceilings non-negotiable. |
