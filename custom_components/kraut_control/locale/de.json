@@ -5,7 +5,7 @@
     "language_name_en": "German",
     "language_name_native": "Deutsch",
     "thousands_sep": ".",
-    "percent_space": " "
+    "percent_space": " "
   },
   "phases": {
     "seedling": "Sämling / Steckling",
@@ -53,8 +53,8 @@
       "inspection_light_expired": "Inspektionslicht beendet",
       "thermal_light_dimming": "thermisches Dimmen",
       "heat_limited_light_dimming": "Hitze-Lichtdimmung (P3)",
-      "missing_temp_light_derating": "Zelt-Temperatursensor verloren — Licht sicher gedrosselt",
-      "missing_temp_failsafe_exhaust": "Zelt-Temperatursensor verloren — sichere Mindest-Abluft aktiv",
+      "missing_temp_light_derating": "Zelt-Temperatursensor verloren – Licht sicher gedrosselt",
+      "missing_temp_failsafe_exhaust": "Zelt-Temperatursensor verloren – sichere Mindest-Abluft aktiv",
       "emergency_thermal_cutoff": "Notabschaltung wegen Übertemperatur",
       "emergency_thermal_purge": "Notlüftung wegen Übertemperatur",
       "mold_guard_purge": "Schimmel- & Taupunktschutz",
@@ -120,9 +120,9 @@
       "emergency_leak_lockout": "Wasserleck erkannt",
       "water_leak_detected": "Wasserleck erkannt",
       "irrigation_leak_lockout": "Bewässerungs-Leckagesperre",
-      "irrigation_leak_sensor_unavailable": "Lecksensor nicht verfügbar — automatisches Gießen pausiert",
-      "leak_sensor_unavailable": "Lecksensor nicht verfügbar — automatisches Gießen pausiert",
-      "irrigation_vwc_sensor_unavailable": "Bodenfeuchte-Sensor nicht verfügbar — automatisches Gießen pausiert",
+      "irrigation_leak_sensor_unavailable": "Lecksensor nicht verfügbar – automatisches Gießen pausiert",
+      "leak_sensor_unavailable": "Lecksensor nicht verfügbar – automatisches Gießen pausiert",
+      "irrigation_vwc_sensor_unavailable": "Bodenfeuchte-Sensor nicht verfügbar – automatisches Gießen pausiert",
       "irrigation_pulse_watchdog": "Bewässerungs-Puls-Watchdog ausgelöst",
       "irrigation_daily_cap": "Tages-Bewässerungslimit erreicht",
       "irrigation_no_vwc_response": "keine Bodenfeuchte-Reaktion (Sperre)",
@@ -132,11 +132,11 @@
       "reservoir_temp_drift": "Wassertemperatur außerhalb des Zielbereichs",
       "high_temperature_dimming": "thermisches Dimmen aktiv",
       "canopy_temp_sensor_missing": "Zelt-Temperatursensor während Lichtphase ausgefallen",
-      "canopy_temp_sensor_missing_derating": "Zelt-Temperatursensor ausgefallen — Licht gedeckelt und sichere Abluft gehalten",
+      "canopy_temp_sensor_missing_derating": "Zelt-Temperatursensor ausgefallen – Licht gedeckelt und sichere Abluft gehalten",
       "botrytis_mold_ceiling": "Schimmel-/Taupunktobergrenze im Zelt überschritten",
       "lung_room_mold_ceiling": "Schimmel-Feuchtegrenze im Lung Room überschritten",
-      "curing_burp_needed": "Curing-Glas zu feucht — Lüften (Burp) nötig",
-      "curing_jar_too_dry": "Curing-Glas zu trocken — Feuchtepack erwägen",
+      "curing_burp_needed": "Curing-Glas zu feucht – Lüften (Burp) nötig",
+      "curing_jar_too_dry": "Curing-Glas zu trocken – Feuchtepack erwägen",
       "empty_reservoir_lockout": "Tank leer / Trockenlaufschutz",
       "max_pulse_watchdog_cutoff": "Puls-Watchdog-Abschaltung",
       "daily_runtime_cap_cutoff": "Tages-Bewässerungslimit erreicht",
@@ -233,7 +233,7 @@
     "cockpit_short": "Cockpit",
     "canopy": "Blätterdach & Blatt-VPD",
     "lighting": "Beleuchtung",
-    "light_cycle": "24h-Lichtzyklus",
+    "light_cycle": "24-h-Lichtzyklus",
     "airflow": "Luftstrom",
     "subgroup_exhaust": "Abluft",
     "subgroup_circulation": "Umluft",
@@ -262,8 +262,8 @@
     "activity": "Aktivität",
     "confirm_change_operating_mode": "Betriebsmodus für {name} ändern? Ein Wechsel zwischen Autopilot, Advisor und Standby wirkt sofort auf alle geregelten Geräte.",
     "confirm_change_growth_phase": "Wachstumsphase für {name} ändern? Ein Phasenwechsel passt sofort Klima-, VPD- und Lichtziele an.",
-    "tile_pause": "Pause (30m)",
-    "tile_inspect": "Inspektion (10m)",
+    "tile_pause": "Pause (30 Min.)",
+    "tile_inspect": "Inspektion (10 Min.)",
     "tile_temp": "Temperatur",
     "tile_humidity": "Luftfeuchte",
     "tile_max_light": "Max. Licht",
@@ -300,7 +300,7 @@
     "note_singular": "{count} Notiz",
     "note_plural": "{count} Notizen",
     "akf_replace_badge": "AKF fällig",
-    "akf_warning_badge": "AKF {pct}\u00a0%",
+    "akf_warning_badge": "AKF {pct} %",
     "active_of_total": "{active} / {total} aktiv",
     "paused_count": "{count} pausiert",
     "paused_badge": "{count} pausiert",
@@ -316,7 +316,7 @@
     "empty_growbox": "Keine aktive KrautControl-Growbox gefunden."
   },
   "light_cycle": {
-    "heading": "24h-Lichtzyklus",
+    "heading": "24-h-Lichtzyklus",
     "day_period": "Tagphase",
     "dark_period": "Dunkelphase",
     "dark_period_protected": "Dunkelphase geschützt",
@@ -335,7 +335,7 @@
     "purge_active": "Pre-Dark Purge aktiv",
     "purge_tooltip": "Erhöht kurz vor Licht-aus die Abluft, um die Feuchte vor dem abendlichen Temperaturabfall zu senken und Schimmelspitzen zu vermeiden.",
     "quiet_hours_label": "Nachtruhe",
-    "quiet_hours_tooltip": "Schalter aktiviert den Nachtruhe-Zeitplan — Lüfterbegrenzungen greifen nur im konfigurierten Start–Ende-Fenster (Sicherheitsstufen P0–P1 haben weiterhin Vorrang).",
+    "quiet_hours_tooltip": "Schalter aktiviert den Nachtruhe-Zeitplan – Lüfterbegrenzungen greifen nur im konfigurierten Start–Ende-Fenster (Sicherheitsstufen P0–P1 haben weiterhin Vorrang).",
     "quiet_hours_active_until": "aktiv bis {time}",
     "quiet_hours_next_at": "ab {time}",
     "inspection_active": "Inspektionslicht aktiv",
@@ -410,23 +410,23 @@
     "opt_plus_2h": "+2 Std.",
     "opt_plus_24h": "+24 Std.",
     "extended_toast": "Pause verlängert.",
-    "status_ramping_tip": "Aktuell {actual} — Autopilot-Ziel {target}",
-    "status_held_tip": "Gehalten bei {actual} — Autopilot würde {target} setzen",
-    "status_advisory_tip": "Aktuell {actual} — Empfehlung {target} (wird nicht automatisch geschaltet)",
-    "status_fault_tip": "Aktuell {actual} — folgt Ziel {target} nicht",
+    "status_ramping_tip": "Aktuell {actual} – Autopilot-Ziel {target}",
+    "status_held_tip": "Gehalten bei {actual} – Autopilot würde {target} setzen",
+    "status_advisory_tip": "Aktuell {actual} – Empfehlung {target} (wird nicht automatisch geschaltet)",
+    "status_fault_tip": "Aktuell {actual} – folgt Ziel {target} nicht",
     "status_target_prefix": "Ziel",
     "status_held_prefix": "Autopilot",
     "status_advisory_prefix": "Empfehlung",
     "status_value_tip_label": "Ist- und Sollzustand",
-    "limit_user_max": "Begrenzt: max. {pct} %",
-    "limit_user_min": "Begrenzt: min. {pct} %",
-    "limit_quiet_hours": "Begrenzt: Nachtruhe {pct} %",
-    "limit_drying_cap": "Begrenzt: Trocknung {pct} %",
-    "limit_lung_room_cap": "Begrenzt: Raum {pct} %",
-    "limit_light_max": "Begrenzt: max. {pct} %",
-    "limit_light_min_dim": "Begrenzt: Min.-Dim {pct} %",
-    "limit_tooltip": "Unbegrenztes Ziel: {target} % (durch Einstellung auf {applied} % begrenzt)",
-    "limit_safety_purge_tooltip": "Sicherheits-Abluft durch Maximal-Einstellung auf {applied} % statt {target} % begrenzt",
+    "limit_user_max": "Begrenzt: max. {pct} %",
+    "limit_user_min": "Begrenzt: min. {pct} %",
+    "limit_quiet_hours": "Begrenzt: Nachtruhe {pct} %",
+    "limit_drying_cap": "Begrenzt: Trocknung {pct} %",
+    "limit_lung_room_cap": "Begrenzt: Raum {pct} %",
+    "limit_light_max": "Begrenzt: max. {pct} %",
+    "limit_light_min_dim": "Begrenzt: Min.-Dim {pct} %",
+    "limit_tooltip": "Unbegrenztes Ziel: {target} % (durch Einstellung auf {applied} % begrenzt)",
+    "limit_safety_purge_tooltip": "Sicherheits-Abluft durch Maximal-Einstellung auf {applied} % statt {target} % begrenzt",
     "limit_open_setting": "Einstellung öffnen",
     "capacity_at_capacity": "Am Limit",
     "capacity_at_capacity_tooltip": "Läuft dauerhaft mit maximaler Nutzleistung, während das Klima außerhalb des Zielbands bleibt.",
@@ -460,9 +460,9 @@
     "trichome_clear": "Klar",
     "trichome_cloudy": "Milchig",
     "trichome_amber": "Bernstein",
-    "trichome_sum_label": "Summe: {sum} %",
-    "trichome_sum_hint": "Klar + Milchig + Bernstein müssen zusammen 100 % ergeben.",
-    "trichome_summary": "{clear} % klar · {cloudy} % milchig · {amber} % bernstein",
+    "trichome_sum_label": "Summe: {sum} %",
+    "trichome_sum_hint": "Klar + Milchig + Bernstein müssen zusammen 100 % ergeben.",
+    "trichome_summary": "{clear} % klar · {cloudy} % milchig · {amber} % bernstein",
     "expected_harvest_day_label": "Erwarteter Erntetag (optional)",
     "harvest_slot_label": "Ernte-Zeitfenster-Hinweis",
     "harvest_slot_any_time": "Beliebig (Standard)",
@@ -481,14 +481,14 @@
     "note_placeholder": "Kurze Grow-Notiz hinzufügen (Dünger, Training, Beobachtung)…",
     "attach_live_photo": "Live-Foto anhängen",
     "link_latest_photo": "Letzten Snapshot verknüpfen",
-    "dark_guard_flowering": "Blüte-Dunkelphase — Live-Kamera-Foto blockiert",
-    "dark_guard_night": "Licht aus — Live-Kamera-Foto deaktiviert",
+    "dark_guard_flowering": "Blüte-Dunkelphase – Live-Kamera-Foto blockiert",
+    "dark_guard_night": "Licht aus – Live-Kamera-Foto deaktiviert",
     "add_btn": "Eintrag speichern",
     "saving": "Speichere…",
     "saved_ok": "Tagebuch-Eintrag gespeichert.",
     "saved_with_photo": "Eintrag & Foto gespeichert.",
-    "saved_photo_blocked_flower": "Eintrag gespeichert — Live-Foto in Blüte-Dunkelphase blockiert.",
-    "saved_photo_blocked_dark": "Eintrag gespeichert — Live-Foto während Dunkelphase übersprungen.",
+    "saved_photo_blocked_flower": "Eintrag gespeichert – Live-Foto in Blüte-Dunkelphase blockiert.",
+    "saved_photo_blocked_dark": "Eintrag gespeichert – Live-Foto während Dunkelphase übersprungen.",
     "save_error": "Speichern fehlgeschlagen:",
     "play_timelapse": "Timelapse-GIF abspielen",
     "timelapse_title": "Durchgangs-Timelapse",
@@ -577,7 +577,7 @@
     "empty_photos": "Für diesen Durchgang liegen noch keine Fotos vor.",
     "first_entry_btn": "Ersten Eintrag erstellen",
     "flower_days_short": "{count} Blütetage",
-    "stability_short": "Ø {score} % Run-Stabilität",
+    "stability_short": "Ø {score} % Run-Stabilität",
     "calendar_legend_photo": "Foto",
     "calendar_legend_note": "Notiz",
     "calendar_legend_milestone": "Meilenstein",
@@ -629,7 +629,7 @@
     "row_status": {
       "not_needed": "In dieser Phase nicht benötigt",
       "room_ok": "Für deinen Raum nicht nötig",
-      "bottleneck": "Engpass erkannt — siehe Empfehlung"
+      "bottleneck": "Engpass erkannt – siehe Empfehlung"
     },
     "subsystems": {
       "light": "Beleuchtung",
@@ -650,10 +650,10 @@
       "col_tier": "Regelungsstufe",
       "col_details": "Details",
       "rec_heading": "Datengetriebene Anschaffungs-Empfehlungen",
-      "warmup_note": "Klimaanalyse in der Lernphase: `{observed} / {warmup} h` beobachtet (ohne Wartungs-/Tür-offen-Zeiten) — klimabasierte Hardware-Empfehlungen erscheinen ab `{warmup} h` Betriebsdaten.",
-      "all_good": "Deine aktuelle Hardware deckt deine Umgebung gut ab (`{observed} h` beobachtet) — kein Upgrade nötig",
+      "warmup_note": "Klimaanalyse in der Lernphase: `{observed} / {warmup} h` beobachtet (ohne Wartungs-/Tür-offen-Zeiten) – klimabasierte Hardware-Empfehlungen erscheinen ab `{warmup} h` Betriebsdaten.",
+      "all_good": "Deine aktuelle Hardware deckt deine Umgebung gut ab (`{observed} h` beobachtet) – kein Upgrade nötig",
       "recipes_link": "Markenneutrale Hardware-Rezepte",
-      "ch00_link": "Kapitel 00 — Planung & Setup-Basics"
+      "ch00_link": "Kapitel 00 – Planung & Setup-Basics"
     },
     "details": {
       "zero_watt_relay": "0 W-Trennschalter",
@@ -689,111 +689,111 @@
     "recommendations": {
       "add_leak_sensor": {
         "title": "Boden-Wasserlecksensor (P0-Flutschutz)",
-        "reason": "Aktive Bewässerung läuft ohne verknüpften Wasserlecksensor — ein günstiger Bodensensor schaltet sofortigen P0-Pumpen-/Ventilstopp frei."
+        "reason": "Aktive Bewässerung läuft ohne verknüpften Wasserlecksensor – ein günstiger Bodensensor schaltet sofortigen P0-Pumpen-/Ventilstopp frei."
       },
       "raise_exhaust_limit": {
         "title": "Maximale Abluft oder Nachtruhe-Grenze anheben",
-        "reason": "Die Abluft wurde {pct} % der letzten {observed} h durch das Maximum oder die Nachtruhe-Grenze gebremst, während das Klima außerhalb des Zielbands lag — das Anheben dieser Regler erschließt mehr Kühl- und Entfeuchtungsleistung, bevor neue Hardware nötig ist."
+        "reason": "Die Abluft wurde {pct} % der letzten {observed} h durch das Maximum oder die Nachtruhe-Grenze gebremst, während das Klima außerhalb des Zielbands lag – das Anheben dieser Regler erschließt mehr Kühl- und Entfeuchtungsleistung, bevor neue Hardware nötig ist."
       },
       "raise_circulation_limit": {
         "title": "Maximale Umluft oder Nachtruhe-Grenze anheben",
-        "reason": "Die Blätterdach-Umluft wurde {pct} % der letzten {observed} h bei hoher Feuchte oder Wärme durch das Maximum, die Nachtruhe oder das Trocknungs-Limit begrenzt — prüfe, ob Lautstärke und Luftstrom eine höhere Grenze zulassen."
+        "reason": "Die Blätterdach-Umluft wurde {pct} % der letzten {observed} h bei hoher Feuchte oder Wärme durch das Maximum, die Nachtruhe oder das Trocknungs-Limit begrenzt – prüfe, ob Lautstärke und Luftstrom eine höhere Grenze zulassen."
       },
       "raise_light_limit": {
         "title": "Maximale Grow-Licht-Intensität anheben",
-        "reason": "Die Grow-Lampe wurde {pct} % der letzten {observed} h durch dein Intensitäts-Limit begrenzt, während der gemessene PPFD unter dem Zielband lag — hebe den Regler für die maximale Lichtintensität an, sofern die Temperatur es zulässt."
+        "reason": "Die Grow-Lampe wurde {pct} % der letzten {observed} h durch dein Intensitäts-Limit begrenzt, während der gemessene PPFD unter dem Zielband lag – hebe den Regler für die maximale Lichtintensität an, sofern die Temperatur es zulässt."
       },
       "raise_lung_ventilation_limit": {
         "title": "Lung-Room-Raumlüftung oder Nachtruhe-Limit anheben",
-        "reason": "Die Raumlüftung im Lung Room wurde {pct} % der letzten {observed} h durch dein Lüftungs- oder Nachtruhe-Limit gebremst, während das Zelt Unterstützung brauchte — ein höheres Limit nutzt mehr kostenlosen Luftaustausch."
+        "reason": "Die Raumlüftung im Lung Room wurde {pct} % der letzten {observed} h durch dein Lüftungs- oder Nachtruhe-Limit gebremst, während das Zelt Unterstützung brauchte – ein höheres Limit nutzt mehr kostenlosen Luftaustausch."
       },
       "add_dehumidifier": {
         "title": "Luftentfeuchter (ideal im Lung Room gegen Wärmestau)",
-        "reason": "Die Zeltfeuchte lag {pct} % der letzten {observed} h trotz Abluft im Sättigungs- oder Schimmelbereich ohne aktiven Entfeuchter."
+        "reason": "Die Zeltfeuchte lag {pct} % der letzten {observed} h trotz Abluft im Sättigungs- oder Schimmelbereich ohne aktiven Entfeuchter."
       },
       "dehumidifier_at_capacity": {
         "title": "Luftentfeuchter am Kapazitätslimit",
-        "reason": "Die Luftfeuchte blieb {pct} % der letzten {observed} h trotz dauerhaft laufendem Entfeuchter über dem Zielband — Luftaustausch im Lung Room prüfen, offene Wasserflächen reduzieren oder leistungsstärkeren Entfeuchter einplanen."
+        "reason": "Die Luftfeuchte blieb {pct} % der letzten {observed} h trotz dauerhaft laufendem Entfeuchter über dem Zielband – Luftaustausch im Lung Room prüfen, offene Wasserflächen reduzieren oder leistungsstärkeren Entfeuchter einplanen."
       },
       "add_dome_or_humidifier": {
         "title": "Anzuchthaube (Dome) oder Luftbefeuchter",
-        "reason": "Die Sämlingsluft war {pct} % der letzten {observed} h zu trocken — eine günstige Anzuchthaube oder ein Befeuchter hilft sofort."
+        "reason": "Die Sämlingsluft war {pct} % der letzten {observed} h zu trocken – eine günstige Anzuchthaube oder ein Befeuchter hilft sofort."
       },
       "add_humidifier": {
         "title": "Luftbefeuchter",
-        "reason": "Der Blatt-VPD lag {pct} % der letzten {observed} h zu trocken ohne aktiven Luftbefeuchter."
+        "reason": "Der Blatt-VPD lag {pct} % der letzten {observed} h zu trocken ohne aktiven Luftbefeuchter."
       },
       "humidifier_at_capacity_or_heat_conflict": {
         "title": "Befeuchter am Limit oder Wärme-/Trockenheits-Konflikt",
-        "reason": "Die Luft blieb trotz konfiguriertem Luftbefeuchter {pct} % der letzten {observed} h zu trocken oder im Kühl-/Feuchte-Konflikt — Befeuchtung im Lung Room, weniger Zeltwärme (LED-Treiber auslagern / Lichtphase nachts) oder ein +1,0 bis +1,5 °C höherer Tag-Temperatur-Offset unter LED reduzieren den Feuchteverlust über die Abluft."
+        "reason": "Die Luft blieb trotz konfiguriertem Luftbefeuchter {pct} % der letzten {observed} h zu trocken oder im Kühl-/Feuchte-Konflikt – Befeuchtung im Lung Room, weniger Zeltwärme (LED-Treiber auslagern / Lichtphase nachts) oder ein +1,0 bis +1,5 °C höherer Tag-Temperatur-Offset unter LED reduzieren den Feuchteverlust über die Abluft."
       },
       "add_heater": {
         "title": "Zeltheizung oder Heizmatte",
-        "reason": "Die Zelt-Temperatur lag {pct} % der letzten {observed} h unter dem Zielband ohne aktive Heizung."
+        "reason": "Die Zelt-Temperatur lag {pct} % der letzten {observed} h unter dem Zielband ohne aktive Heizung."
       },
       "heater_at_capacity": {
         "title": "Heizung am Kapazitätslimit",
-        "reason": "Die Zelt-Temperatur blieb {pct} % der letzten {observed} h trotz dauerhafter Heizung unter dem Zielband — kalte Zuluftwege dämmen, Lung Room leicht vorwärmen oder höhere Heizleistung einplanen."
+        "reason": "Die Zelt-Temperatur blieb {pct} % der letzten {observed} h trotz dauerhafter Heizung unter dem Zielband – kalte Zuluftwege dämmen, Lung Room leicht vorwärmen oder höhere Heizleistung einplanen."
       },
       "exhaust_at_capacity": {
         "title": "Abluft am Kapazitätslimit",
-        "reason": "Die Abluft lief {pct} % der letzten {observed} h nahe 100 %, obwohl die Zuluft noch kühlen oder trocknen konnte — AKF-Widerstand und Schlauchbögen prüfen oder leistungsstärkeren EC-Rohrventilator wählen."
+        "reason": "Die Abluft lief {pct} % der letzten {observed} h nahe 100 %, obwohl die Zuluft noch kühlen oder trocknen konnte – AKF-Widerstand und Schlauchbögen prüfen oder leistungsstärkeren EC-Rohrventilator wählen."
       },
       "light_too_weak": {
-        "title": "Grow-Lampe bei 100 % unter PPFD-Ziel",
-        "reason": "Die Grow-Lampe lief {pct} % der letzten {observed} h auf vollen 100 %, während der gemessene PPFD unter dem Phasen-Zielband lag — Lampenabstand verringern, sofern die Temperatur es zulässt, oder stärkere LED einplanen."
+        "title": "Grow-Lampe bei 100 % unter PPFD-Ziel",
+        "reason": "Die Grow-Lampe lief {pct} % der letzten {observed} h auf vollen 100 %, während der gemessene PPFD unter dem Phasen-Zielband lag – Lampenabstand verringern, sofern die Temperatur es zulässt, oder stärkere LED einplanen."
       },
       "light_thermally_limited": {
         "title": "Grow-Lampe häufig durch Hitzeschutz gedimmt",
-        "reason": "Das thermische P1-Dimmen reduzierte die Lichtleistung {pct} % der letzten {observed} h — Kühlung oder Abluft verbessern, LED-Treiber auslagern oder die Lichtphase in kühlere Nachtstunden verlegen."
+        "reason": "Das thermische P1-Dimmen reduzierte die Lichtleistung {pct} % der letzten {observed} h – Kühlung oder Abluft verbessern, LED-Treiber auslagern oder die Lichtphase in kühlere Nachtstunden verlegen."
       },
       "oversized_appliance_short_cycling": {
         "title": "Klimagerät taktet häufig oder überschwingt Zielband (Info)",
-        "reason": "Ein An-/Aus-Klimagerät zeigte häufiges Takten oder wiederholtes Überschwingen ({pct} %-Index über {observed} h) — Vorkonditionierung im Lung Room oder ein kleineres bzw. stufenlos regelbares Gerät glättet den Verlauf."
+        "reason": "Ein An-/Aus-Klimagerät zeigte häufiges Takten oder wiederholtes Überschwingen ({pct} %-Index über {observed} h) – Vorkonditionierung im Lung Room oder ein kleineres bzw. stufenlos regelbares Gerät glättet den Verlauf."
       },
       "oversized_exhaust_fan": {
         "title": "Abluft überwiegend auf Minimalstufe (Info)",
-        "reason": "Die Abluft lief {pct} % der Lichtstunden über {observed} h auf Minimalstufe bei stabilem Zielklima — dein Lüfter hat reichlich Reserve; prüfe, ob die Minimalstufe noch sicheren Unterdruck am AKF hält."
+        "reason": "Die Abluft lief {pct} % der Lichtstunden über {observed} h auf Minimalstufe bei stabilem Zielklima – dein Lüfter hat reichlich Reserve; prüfe, ob die Minimalstufe noch sicheren Unterdruck am AKF hält."
       },
       "upgrade_dimmable_light": {
         "title": "Dimmbare Grow-LED (0–10 V / PWM)",
-        "reason": "Kühlung war {pct} % von {observed} h am Limit — eine dimmbare LED schaltet automatisches thermisches Dimmen frei."
+        "reason": "Kühlung war {pct} % von {observed} h am Limit – eine dimmbare LED schaltet automatisches thermisches Dimmen frei."
       },
       "upgrade_ec_exhaust": {
         "title": "Stufenlose EC-Abluft",
-        "reason": "Die Wärme lag {pct} % von {observed} h über der Grenze — stufenlose EC-Abluft regelt Temperatur und Lautstärke sauber."
+        "reason": "Die Wärme lag {pct} % von {observed} h über der Grenze – stufenlose EC-Abluft regelt Temperatur und Lautstärke sauber."
       },
       "add_cooling_or_shading": {
         "title": "Sonnenschutz-Rollos oder Raumkühlung",
-        "reason": "Kühlung war {pct} % von {observed} h gesättigt oder thermisches Dimmen griff trotz variabler Abluft."
+        "reason": "Kühlung war {pct} % von {observed} h gesättigt oder thermisches Dimmen griff trotz variabler Abluft."
       },
       "cooling_at_capacity": {
         "title": "Kühlung am Kapazitätslimit",
-        "reason": "Die Zelt-Temperatur blieb {pct} % der letzten {observed} h trotz aktiver Kühlung deutlich über dem Zielband — Sonnenschutz-Rollos ergänzen, Lichtphase in kühlere Nachtstunden legen oder Wärmequellen aus dem Lung Room entfernen."
+        "reason": "Die Zelt-Temperatur blieb {pct} % der letzten {observed} h trotz aktiver Kühlung deutlich über dem Zielband – Sonnenschutz-Rollos ergänzen, Lichtphase in kühlere Nachtstunden legen oder Wärmequellen aus dem Lung Room entfernen."
       },
       "add_lung_room_sensors": {
         "title": "Temperatur- & Feuchtesensor im Lung Room",
-        "reason": "Wiederkehrende Klimaengpässe traten ohne Lung-Room-Sensoren auf — ein Raumsensor aktiviert die exakte g/m³-Zuluft-Machbarkeitsprüfung."
+        "reason": "Wiederkehrende Klimaengpässe traten ohne Lung-Room-Sensoren auf – ein Raumsensor aktiviert die exakte g/m³-Zuluft-Machbarkeitsprüfung."
       },
       "add_outdoor_humidity_sensor": {
         "title": "Außenfeuchte-Sensor oder Wetter-Entität für Raumlüftung",
-        "reason": "Es ist nur ein einzelner Außensensor ohne Außenfeuchte-Sensor verknüpft — Kühl- und Frostschutz arbeiten, aber KWL-Entfeuchtungsboosts und exakte Feuchte-Drosselung benötigen eine weather.*-Entität oder einen Außenfeuchte-Sensor."
+        "reason": "Es ist nur ein einzelner Außensensor ohne Außenfeuchte-Sensor verknüpft – Kühl- und Frostschutz arbeiten, aber KWL-Entfeuchtungsboosts und exakte Feuchte-Drosselung benötigen eine weather.*-Entität oder einen Außenfeuchte-Sensor."
       },
       "ambiguous_device_binding": {
         "title": "Mehrdeutige Geräte-Verknüpfung eindeutig zuordnen",
-        "reason": "Bei {count} Gerät(en) wurden mehrere Steuer- und Schalt-/Modus-Entitäten ausgewählt, die nicht eindeutig zugeordnet werden konnten — lege eine Geräte-Verknüpfung (Subentry) an oder wähle nur die primäre Geschwindigkeits-Entität, damit jedes physische Gerät sauber geregelt wird."
+        "reason": "Bei {count} Gerät(en) wurden mehrere Steuer- und Schalt-/Modus-Entitäten ausgewählt, die nicht eindeutig zugeordnet werden konnten – lege eine Geräte-Verknüpfung (Subentry) an oder wähle nur die primäre Geschwindigkeits-Entität, damit jedes physische Gerät sauber geregelt wird."
       },
       "no_canopy_probe_assigned": {
         "title": "Blätterdach-Sensor zuweisen",
-        "reason": "Es wurden Sensorpositionen vergeben, aber kein Temperatur- oder Feuchtesensor ist als Blätterdach markiert — KrautControl weicht auf übrige Regelsonden aus; eine Blätterdach-Sonde verbessert Blatt-VPD-Genauigkeit und Übertemperaturschutz."
+        "reason": "Es wurden Sensorpositionen vergeben, aber kein Temperatur- oder Feuchtesensor ist als Blätterdach markiert – KrautControl weicht auf übrige Regelsonden aus; eine Blätterdach-Sonde verbessert Blatt-VPD-Genauigkeit und Übertemperaturschutz."
       },
       "vertical_stratification_detected": {
         "title": "Vertikale Klimaschichtung erkannt",
-        "reason": "Vertikale Temperatur- (> 3 °C) oder Feuchteschichtung (> 10 %) trat in {pct} % von {observed} h auf — Umluft stärker über das Blätterdach ausrichten, Umluft-Limit moderat anheben oder obere Sonden vor direkter Lampenstrahlung schützen."
+        "reason": "Vertikale Temperatur- (> 3 °C) oder Feuchteschichtung (> 10 %) trat in {pct} % von {observed} h auf – Umluft stärker über das Blätterdach ausrichten, Umluft-Limit moderat anheben oder obere Sonden vor direkter Lampenstrahlung schützen."
       },
       "frequent_manual_action_hints": {
         "title": "Häufige manuelle Lüftungshinweise (Info)",
-        "reason": "Manuelle Lüftungs- oder Klimahinweise wurden in den letzten {observed} h {count}-mal ausgelöst — automatische Lung-Room-Lüftung oder gezielte Klimatisierung kann manuelle Eingriffe reduzieren."
+        "reason": "Manuelle Lüftungs- oder Klimahinweise wurden in den letzten {observed} h {count}-mal ausgelöst – automatische Lung-Room-Lüftung oder gezielte Klimatisierung kann manuelle Eingriffe reduzieren."
       }
     }
   },
@@ -807,26 +807,26 @@
     "close_window_heat_title": "Fenster schließen (Wärme halten)",
     "close_window_heat_detail": "Das Fenster ist geöffnet, während die Zelt-Temperatur unter dem Zielband liegt und es draußen kälter ist.",
     "refill_or_empty_appliance_title": "Befeuchter-/Entfeuchter-Tank prüfen",
-    "refill_or_empty_appliance_detail": "Geringe Leistungsaufnahme an einem Feuchtegerät erkannt — Befeuchter nachfüllen oder Entfeuchter-Tank leeren.",
+    "refill_or_empty_appliance_detail": "Geringe Leistungsaufnahme an einem Feuchtegerät erkannt – Befeuchter nachfüllen oder Entfeuchter-Tank leeren.",
     "refill_or_empty_humidifier_title": "Befeuchter-Tank nachfüllen",
-    "refill_or_empty_humidifier_detail": "Der Luftbefeuchter zieht im Betrieb kaum Leistung — der Wassertank ist vermutlich leer.",
+    "refill_or_empty_humidifier_detail": "Der Luftbefeuchter zieht im Betrieb kaum Leistung – der Wassertank ist vermutlich leer.",
     "refill_or_empty_dehumidifier_title": "Entfeuchter-Tank leeren",
-    "refill_or_empty_dehumidifier_detail": "Der Luftentfeuchter zieht im Betrieb kaum Leistung — der Auffangbehälter ist vermutlich voll.",
+    "refill_or_empty_dehumidifier_detail": "Der Luftentfeuchter zieht im Betrieb kaum Leistung – der Auffangbehälter ist vermutlich voll.",
     "check_filter_title": "Aktivkohlefilter prüfen",
-    "check_filter_detail": "Die AKF-Abnutzung nähert sich dem empfohlenen Wechselintervall — Geruchsfilterung und Luftwiderstand prüfen.",
+    "check_filter_detail": "Die AKF-Abnutzung nähert sich dem empfohlenen Wechselintervall – Geruchsfilterung und Luftwiderstand prüfen.",
     "raise_light_title": "Lampe höher hängen oder Wärme reduzieren",
-    "raise_light_detail": "Thermisches Dimmen ist aktiv, während die Kühlung am Limit läuft — mehr Lampenabstand oder ausgelagerte Netzteile senken die Blätterdach-Wärme.",
+    "raise_light_detail": "Thermisches Dimmen ist aktiv, während die Kühlung am Limit läuft – mehr Lampenabstand oder ausgelagerte Netzteile senken die Blätterdach-Wärme.",
     "water_manually_title": "Substrat manuell gießen",
     "water_manually_detail": "Die Bodenfeuchte liegt unter dem Dryback-Ziel, während die automatische Bewässerung pausiert oder gesperrt ist.",
     "water_manually_detail_zones": "{zones}: Bodenfeuchte unter dem Dryback-Ziel, während automatisches Gießen pausiert oder gesperrt ist.",
     "open_tent_door_brief_title": "Zelttür kurz lüften",
-    "open_tent_door_brief_detail": "Die Lung-Room-Luft ist kühler oder trockener als im Zelt, während die Abluft gesättigt ist — kurzes Öffnen der Zelttür kann helfen.",
+    "open_tent_door_brief_detail": "Die Lung-Room-Luft ist kühler oder trockener als im Zelt, während die Abluft gesättigt ist – kurzes Öffnen der Zelttür kann helfen.",
     "benefit_outdoor_temp_delta_c": "Draußen {delta} °C kühler",
     "benefit_outdoor_ah_delta_g_m3": "Draußen {delta} g/m³ trockener",
     "benefit_room_temp_delta_c": "Raum {delta} °C kühler",
     "benefit_room_ah_delta_g_m3": "Raum {delta} g/m³ trockener",
-    "benefit_filter_wear_pct": "{delta} % Verschleiß",
-    "benefit_vwc_deficit_pct": "{delta} % unter Dryback"
+    "benefit_filter_wear_pct": "{delta} % Verschleiß",
+    "benefit_vwc_deficit_pct": "{delta} % unter Dryback"
   },
   "guide": {
     "ui": {
@@ -904,20 +904,20 @@
         "ph_range": "6,2–6,8",
         "ec_veg": "Wasser / Organisch",
         "ec_flower": "Wasser / Organisch",
-        "tip": "Feuchte gleichmäßig ohne Drain halten — Oberfläche nie hydrophob austrocknen lassen, damit das Bodenmikrobiom aktiv bleibt."
+        "tip": "Feuchte gleichmäßig ohne Drain halten – Oberfläche nie hydrophob austrocknen lassen, damit das Bodenmikrobiom aktiv bleibt."
       },
       "coco_rockwool": {
         "name": "Coco / Steinwolle",
         "ph_range": "5,6–6,2",
         "ec_veg": "1,0–1,8",
         "ec_flower": "1,6–2,4",
-        "tip": "Ausgewogene Nährlösung + Cal-Mag bei `pH 5,6–6,2` (`10–20 %` Drain) geben und Drain-EC gegen Salzstau beim Dryback im Blick behalten."
+        "tip": "Ausgewogene Nährlösung + Cal-Mag bei `pH 5,6–6,2` (`10–20 %` Drain) geben und Drain-EC gegen Salzstau beim Dryback im Blick behalten."
       }
     },
     "phase_guidance": {
       "seedling": [
         "Sanftes Licht (`12–18 mol/m²/d`) und hohe lokale Luftfeuchte (oder Anzuchthaube) nutzen, bis die Wurzeln greifen.",
-        "Junge Wurzeln nicht ertränken — erst gießen, wenn das Substrat spürbar leichter wird.",
+        "Junge Wurzeln nicht ertränken – erst gießen, wenn das Substrat spürbar leichter wird.",
         "Wurzeltemperatur bei `21–24 °C` halten und nur sehr mild düngen (`0,3–0,6 mS/cm`; in vorgedüngter Erde nur Wasser).",
         "**Wann weiter:** Auf *Frühe Vegi* wechseln, sobald 3–4 echte Blattpaare stehen und die Pflanze stabil wurzelt (~10–14 Tage)."
       ],
@@ -925,13 +925,13 @@
         "DLI schrittweise auf `20–30 mol/m²/d` steigern und Blatt-VPD bei `0,80–1,00 kPa` für stabilen Kalziumtransport halten.",
         "Ab dem 4.–5. Nodium (Blattknoten) mit sanftem Low-Stress Training (LST) für ein ebenes Blätterdach starten.",
         "Ausgewogene Vegi-Versorgung (`N` + `Ca/Mg`) beginnen und pH sauber im Substrat-Fenster prüfen.",
-        "**Wann weiter:** Auf *Späte Vegi* wechseln, sobald Seitentriebe kräftig zulegen und ~50 % der Zeltfläche begrünt sind (~2–3 Wochen)."
+        "**Wann weiter:** Auf *Späte Vegi* wechseln, sobald Seitentriebe kräftig zulegen und ~50 % der Zeltfläche begrünt sind (~2–3 Wochen)."
       ],
       "late_veg": [
         "Struktur-Training (Topping, SCROG-Einflechten) `5–7 Tage` vor der Umstellung auf `12/12` abschließen.",
-        "Blattunterseiten jetzt mit `30×`-Lupe auf Schädlinge prüfen — vor Blütenbildung ist IPM am effektivsten.",
+        "Blattunterseiten jetzt mit `30×`-Lupe auf Schädlinge prüfen – vor Blütenbildung ist IPM am effektivsten.",
         "Reißverschlüsse und Geräte-LEDs vor `12/12` auf Störlicht in der Dunkelphase kontrollieren.",
-        "**Wann weiter:** Auf *Stretch* wechseln, wenn ~60–70 % der Fläche voll sind (Photoperiodisch: `12/12`-Umstellung; Autoflower: erste weiße Blütenfäden)."
+        "**Wann weiter:** Auf *Stretch* wechseln, wenn ~60–70 % der Fläche voll sind (Photoperiodisch: `12/12`-Umstellung; Autoflower: erste weiße Blütenfäden)."
       ],
       "stretch": [
         "Plane `1,5×–2,5×` Höhenwachstum über 2–3 Wochen ein und passe den LED-Abstand laufend an.",
@@ -941,27 +941,27 @@
       ],
       "early_flower": [
         "Haupt-Photosynthesephase (`40–50 mol/m²/d` DLI): Blatt-VPD bei `1,20–1,40 kPa` und gleichmäßige Umluft sichern.",
-        "Stickstoff nach dem Stretch leicht senken, `Ca`, `Mg` und `K` stabil halten — extreme PK-Überdosen vermeiden.",
+        "Stickstoff nach dem Stretch leicht senken, `Ca`, `Mg` und `K` stabil halten – extreme PK-Überdosen vermeiden.",
         "Ab jetzt keinerlei Blattspritzungen mehr; bei Schädlingen nur Nützlinge und Klima einsetzen.",
         "**Wann weiter:** Auf *Späte Blüte* wechseln, wenn kaum neue weiße Fäden nachkommen und die Blütenkelche anschwellen (~2–3 Wochen vor Ernte)."
       ],
       "late_flower": [
-        "Botrytis-Schutz hat Vorrang: rF bei `42–48 %` (hart `<= 52 %`), Taupunktabstand `>= 3,5 °C` und dichte Blüten täglich prüfen.",
+        "Botrytis-Schutz hat Vorrang: rF bei `42–48 %` (hart `≤ 52 %`), Taupunktabstand `≥ 3,5 °C` und dichte Blüten täglich prüfen.",
         "Leicht kühlere Temperaturen (`22–24 °C`) und sanftes DLI-Tapering (`35–45`) verringern plausibel den Verlust flüchtiger Monoterpene.",
-        "Drüsentrichome auf den **Brakteen** („Kelchen“, nicht Zuckerblättern) mit `30×–60×` prüfen: milchig + `10–30 %` bernstein.",
-        "**Wann weiter:** **Grow abschließen (Trocknung)** auslösen, sobald Brakteen-Trichome überwiegend milchig + `10–30 %` bernstein zeigen."
+        "Drüsentrichome auf den **Brakteen** („Kelchen“, nicht Zuckerblättern) mit `30×–60×` prüfen: milchig + `10–30 %` bernstein.",
+        "**Wann weiter:** **Grow abschließen (Trocknung)** auslösen, sobald Brakteen-Trichome überwiegend milchig + `10–30 %` bernstein zeigen."
       ],
       "drying": [
-        "Langsame `60/60`-Trocknung (benannt nach der US-Faustformel `60 °F ≈ 15,5 °C` / `60 % rF`; wohnraumtauglich auf `18–20 °C`, `55–60 % rF`, `0/24` dunkel) über `10–14 Tage` für sauberen Chlorophyll-Abbau.",
-        "Ventilatoren nie direkt auf Äste richten — nur sanfte indirekte Umluft verhindert Case Hardening.",
-        "**Trocknungs-Gleichgewicht erreicht** (`55–62 % rF` stabil über `24 h`) und sauberes Knacken kleiner Stängel vor dem Einglasen prüfen.",
+        "Langsame `60/60`-Trocknung (benannt nach der US-Faustformel `60 °F ≈ 15,5 °C` / `60 % rF`; wohnraumtauglich auf `18–20 °C`, `55–60 % rF`, `0/24` dunkel) über `10–14 Tage` für sauberen Chlorophyll-Abbau.",
+        "Ventilatoren nie direkt auf Äste richten – nur sanfte indirekte Umluft verhindert Case Hardening.",
+        "**Trocknungs-Gleichgewicht erreicht** (`55–62 % rF` stabil über `24 h`) und sauberes Knacken kleiner Stängel vor dem Einglasen prüfen.",
         "**Wann weiter:** **Trocknung beenden (Curing)** drücken, sobald kleine Stängel sauber knacken und **Trocknungs-Gleichgewicht erreicht** aktiv ist."
       ],
       "curing": [
-        "Gläser zu `70–75 %` füllen und dunkel bei `17–21 °C` in der goldenen Zone (`58–62 % rF`, `aw 0,58–0,62`) reifen lassen.",
-        "Gläser `10–15 Min.` lüften („Burpen“), sobald die Glas-rF `>= 64 %` erreicht (über `68 %` kurz offen nachlüften).",
+        "Gläser zu `70–75 %` füllen und dunkel bei `17–21 °C` in der goldenen Zone (`58–62 % rF`, `aw 0,58–0,62`) reifen lassen.",
+        "Gläser `10–15 Min.` lüften („Burpen“), sobald die Glas-rF `≥ 64 %` erreicht (über `68 %` kurz offen nachlüften).",
         "Aroma und Milde entfalten sich besonders ab `2–4 Wochen` stabilem Curing.",
-        "**Wann weiter:** Gläser bei `58–62 % rF` stabil lagern oder **Neuen Durchgang starten** für den nächsten Zyklus."
+        "**Wann weiter:** Gläser bei `58–62 % rF` stabil lagern oder **Neuen Durchgang starten** für den nächsten Zyklus."
       ]
     },
     "deviations": {
@@ -1001,9 +1001,9 @@
     "tab_vpd": "Blatt-VPD",
     "tab_temp": "Temp",
     "tab_rh": "rF",
-    "range_6h": "6h",
-    "range_24h": "24h",
-    "range_7d": "7d",
+    "range_6h": "6 Std.",
+    "range_24h": "24 Std.",
+    "range_7d": "7 T.",
     "legend_measured": "Messwert",
     "legend_hourly_mean": "Stundenmittel",
     "legend_target_band": "Aktuelles Zielband",
@@ -1036,7 +1036,7 @@
     "open_details": "Sensor-Details öffnen",
     "open_phase_details": "Wachstumsphase-Details öffnen",
     "window_span": "{range}: {band}",
-    "alert_sensor_unavailable": "Live-Sensor nicht verfügbar — zeige aufgezeichneten Verlauf.",
+    "alert_sensor_unavailable": "Live-Sensor nicht verfügbar – zeige aufgezeichneten Verlauf.",
     "alert_rh_ceiling": "Luftfeuchte ({value}) überschreitet Schimmel- / AKF-Grenze ({max}).",
     "alert_rh_mold_ceiling": "Luftfeuchte ({value}) überschreitet Schimmel-Grenze ({max}).",
     "tip_vpd": "Blatt-VPD misst das Dampfdruckdefizit zwischen Blatt und Luft (Transpirationsantrieb) aus Temperatur, Luftfeuchte und Blattoffset.",
@@ -1044,8 +1044,8 @@
     "tip_rh": "Feuchte-Zielband der aktiven Phase; die rote Grenze markiert erhöhtes Schimmelrisiko bzw. sinkende AKF-Filterwirkung.",
     "tip_akf_ceiling": "Oberhalb dieser Feuchtegrenze verliert Aktivkohle deutlich an Geruchsbindung und das Schimmelrisiko (Botrytis) steigt.",
     "tip_mold_ceiling": "Sicherheitsgrenze, oberhalb derer Kondensations- und Schimmelrisiko deutlich ansteigen.",
-    "no_history": "Noch keine Verlaufsdaten — warte auf Recorder-Messwerte.",
-    "recorder_unavailable": "Verlauf nicht verfügbar — aktiviere die Home-Assistant-Recorder-Integration für Klimagrafiken.",
+    "no_history": "Noch keine Verlaufsdaten – warte auf Recorder-Messwerte.",
+    "recorder_unavailable": "Verlauf nicht verfügbar – aktiviere die Home-Assistant-Recorder-Integration für Klimagrafiken.",
     "loading": "Lade Klimaverlauf…",
     "no_sensors": "Keine Zelt-Klimasensoren konfiguriert.",
     "empty_growbox": "Keine Growbox gefunden.",
@@ -1076,10 +1076,10 @@
     "timer_maintenance_pause": "Wartungspause",
     "timer_manual_hold": "Haltezeit",
     "timer_inspection_light": "Inspektionslicht",
-    "less_than_minute": "< 1 Min.",
-    "remaining_min": "noch {min} Min.",
-    "remaining_hr": "noch {hr} h",
-    "remaining_hr_min": "noch {hr} h {min} Min.",
+    "less_than_minute": "< 1 Min.",
+    "remaining_min": "noch {min} Min.",
+    "remaining_hr": "noch {hr} Std.",
+    "remaining_hr_min": "noch {hr} Std. {min} Min.",
     "alerts_region_label": "Aktive Growbox-Probleme",
     "alert_dark_period_light_leak": "Störlicht in Blüte-Dunkelphase",
     "alert_device_fault": "Geräte- oder Sensorausfall",
@@ -1116,12 +1116,12 @@
     "state_emergency_leak_lockout": "Not-Aus Wasserleck",
     "state_unknown": "Unbekannt",
     "state_unavailable": "Nicht verfügbar",
-    "prio_p0": "P0 Sicherheit: Lebens-, Sach- & Wasserschutz (Wasserleck, Bewässerungs-Watchdog, ≥ 43 °C Licht-Not-Aus) — höchste Priorität.",
+    "prio_p0": "P0 Sicherheit: Lebens-, Sach- & Wasserschutz (Wasserleck, Bewässerungs-Watchdog, ≥ 43 °C Licht-Not-Aus) – höchste Priorität.",
     "prio_p1": "P1 Ernte- & Schimmelschutz: Blüte-Nachtschutz, Botrytis-Taupunkt- & Schimmelgrenzen, thermisches Licht-Dimmen.",
     "prio_p2": "P2 Geräte- & Filterschutz: Kompressor-Taktschutz, Bewässerungs-ΔVWC-/Trockenlauf-Sperren, AKF-68-%-Grenze, Unterdruck-Untergrenze.",
     "prio_p3": "P3 Agronomische Optimierung: Blatt-VPD, Tag-/Nacht-Temperatur, DLI und Substrat-Dryback.",
     "prio_p4": "P4 Komfort & Energie: Nachtruhe, Raum-Komfortgrenzen und passiver Luftaustausch vor aktiven Geräten.",
-    "prio_stack_header": "Priorität {rank} von 5 — kleinere Zahl gewinnt immer",
+    "prio_stack_header": "Priorität {rank} von 5 – kleinere Zahl gewinnt immer",
     "prio_p0_short": "Sicherheit",
     "prio_p1_short": "Ernte & Schimmel",
     "prio_p2_short": "Geräte & Filter",
@@ -1129,18 +1129,18 @@
     "prio_p4_short": "Komfort & Energie",
     "prio_learn_more": "So funktioniert der Prioritäten-Stack",
     "conflict_cooling_vs_humidifying": "Kompromiss: Kühlen ↔ Feuchte",
-    "conflict_cooling_vs_humidifying_detail": "Zelt ist warm und trocken bei trockenerer Zuluft — die Abluft wird in P3 ausbalanciert, damit Kühlen den Blatt-VPD nicht weiter verschärft (P1-Übertemperaturschutz bleibt aktiv).",
+    "conflict_cooling_vs_humidifying_detail": "Zelt ist warm und trocken bei trockenerer Zuluft – die Abluft wird in P3 ausbalanciert, damit Kühlen den Blatt-VPD nicht weiter verschärft (P1-Übertemperaturschutz bleibt aktiv).",
     "conflict_heating_vs_dehumidifying": "Kompromiss: Heizen ↔ Entfeuchten",
-    "conflict_heating_vs_dehumidifying_detail": "Zelt ist kühl und feucht — die Abluft hält Wärme zurück, während ein vorhandener Entfeuchter gleichzeitig trocknet und erwärmt (P1-Schimmelschutz hat immer Vorrang).",
+    "conflict_heating_vs_dehumidifying_detail": "Zelt ist kühl und feucht – die Abluft hält Wärme zurück, während ein vorhandener Entfeuchter gleichzeitig trocknet und erwärmt (P1-Schimmelschutz hat immer Vorrang).",
     "conflict_dehumidifying_heat_trap": "Entfeuchter-Wärmestauschutz",
     "conflict_dehumidifying_heat_trap_detail": "Der Zelt-Entfeuchter pausiert, damit seine Kompressor-Abwärme das Blätterdach nicht überhitzt; der Lung Room unterstützt sofern verfügbar.",
     "conflict_drying_vs_hot_intake": "Kompromiss: Entfeuchten ↔ warme Zuluft",
-    "conflict_drying_vs_hot_intake_detail": "Die Lung-Room-Luft ist trockener, aber wärmer als das Zelt — die Entfeuchtungs-Abluft wird in P3 begrenzt, um das Zelt nicht zusätzlich aufzuheizen.",
+    "conflict_drying_vs_hot_intake_detail": "Die Lung-Room-Luft ist trockener, aber wärmer als das Zelt – die Entfeuchtungs-Abluft wird in P3 begrenzt, um das Zelt nicht zusätzlich aufzuheizen.",
     "conflict_shared_lung_room_priority": "Geteilter Lung Room belegt",
     "conflict_shared_lung_room_priority_detail": "Eine andere Growbox in einer höher priorisierten oder schimmelanfälligeren Phase hat aktuell Vorrang im gemeinsamen Lung Room.",
     "limited_by_settings": "Durch Einstellungen begrenzt",
     "limited_safety_purge": "Sicherheits-Abluft durch Limit begrenzt",
-    "limited_item_detail": "{role}: {applied} % (Ziel {target} %)",
+    "limited_item_detail": "{role}: {applied} % (Ziel {target} %)",
     "limited_kind_user_max": "Max.-Limit",
     "limited_kind_user_min": "Min.-Limit",
     "limited_kind_quiet_hours": "Nachtruhe",
@@ -1191,10 +1191,10 @@
     "water_now_started_toast": "Gießimpuls für {zone} gestartet.",
     "water_now_error": "Gießimpuls konnte nicht gestartet werden:",
     "water_now_disabled_advisor": "Im Advisor-Modus deaktiviert (nur Überwachung).",
-    "water_now_disabled_locked": "Zone ist gesperrt — erst prüfen und Sperre aufheben.",
-    "water_now_disabled_leak": "Aktives Wasserleck erkannt — manuelles Gießen gesperrt.",
-    "water_now_disabled_leak_unavailable": "Lecksensor nicht verfügbar — manuelles Gießen gesperrt (Fail-Safe).",
-    "water_now_disabled_reservoir": "Wassertank leer — vor dem Gießen nachfüllen.",
+    "water_now_disabled_locked": "Zone ist gesperrt – erst prüfen und Sperre aufheben.",
+    "water_now_disabled_leak": "Aktives Wasserleck erkannt – manuelles Gießen gesperrt.",
+    "water_now_disabled_leak_unavailable": "Lecksensor nicht verfügbar – manuelles Gießen gesperrt (Fail-Safe).",
+    "water_now_disabled_reservoir": "Wassertank leer – vor dem Gießen nachfüllen.",
     "water_now_disabled_cap": "Tageslimit erreicht.",
     "water_now_disabled_actuator_unavailable": "Verknüpfte Pumpe bzw. Ventil ist derzeit nicht verfügbar.",
     "water_now_disabled_actuator_excluded": "Verknüpfte Pumpe bzw. Ventil ist unter Geräte & Steuerung pausiert.",
@@ -1208,20 +1208,20 @@
     "cancel_btn": "Abbrechen",
     "open_actuator_details": "Pumpen-/Ventildetails öffnen",
     "lockout_banner_prefix": "Sicherheitssperre",
-    "lockout_condition_leak_active": "Lecksensor noch nass — erst trocknen, dann Sperre aufheben.",
-    "lockout_condition_reservoir_active": "Wassertank noch leer — erst nachfüllen, dann Sperre aufheben.",
-    "leak_unavailable_banner": "Lecksensor nicht verfügbar — automatisches und manuelles Gießen pausiert (Fail-Safe).",
-    "actuator_unavailable_banner": "Pumpe / Ventil nicht verfügbar — Bewässerung erst nach Wiederverbindung möglich.",
-    "actuator_excluded_banner": "Pumpe / Ventil unter Geräte & Steuerung pausiert — automatisches und manuelles Gießen pausiert.",
-    "advisor_banner": "Advisor-Modus (nur Überwachung) — automatisches und manuelles Gießen sind deaktiviert.",
+    "lockout_condition_leak_active": "Lecksensor noch nass – erst trocknen, dann Sperre aufheben.",
+    "lockout_condition_reservoir_active": "Wassertank noch leer – erst nachfüllen, dann Sperre aufheben.",
+    "leak_unavailable_banner": "Lecksensor nicht verfügbar – automatisches und manuelles Gießen pausiert (Fail-Safe).",
+    "actuator_unavailable_banner": "Pumpe / Ventil nicht verfügbar – Bewässerung erst nach Wiederverbindung möglich.",
+    "actuator_excluded_banner": "Pumpe / Ventil unter Geräte & Steuerung pausiert – automatisches und manuelles Gießen pausiert.",
+    "advisor_banner": "Advisor-Modus (nur Überwachung) – automatisches und manuelles Gießen sind deaktiviert.",
     "advisor_prefix": "Advisor",
     "vwc_label": "VWC",
-    "vwc_target": "Ziel {low}–{high} %",
-    "vwc_target_custom": "Eigen {low}–{high} %",
-    "vwc_tooltip": "Substratfeuchte (VWC). Automatische Impulse starten unter {low} % und stoppen bei {high} %.",
-    "vwc_tooltip_custom": "Eigenes Zonen-VWC-Band ({low}–{high} %). Überschreibt das Substrat-Profil in Vegi und Blüte; automatische Impulse starten unter {low} % und stoppen bei {high} %.",
-    "vwc_tooltip_interval": "Substratfeuchte-Referenzband (VWC: {low}–{high} %). Im Intervall-Modus wird nach Zeitplan statt Bodenfeuchte gegossen.",
-    "vwc_tooltip_interval_custom": "Eigenes Zonen-VWC-Referenzband ({low}–{high} %). Überschreibt das Substrat-Profil; im Intervall-Modus wird nach Zeitplan statt Bodenfeuchte gegossen.",
+    "vwc_target": "Ziel {low}–{high} %",
+    "vwc_target_custom": "Eigen {low}–{high} %",
+    "vwc_tooltip": "Substratfeuchte (VWC). Automatische Impulse starten unter {low} % und stoppen bei {high} %.",
+    "vwc_tooltip_custom": "Eigenes Zonen-VWC-Band ({low}–{high} %). Überschreibt das Substrat-Profil in Vegi und Blüte; automatische Impulse starten unter {low} % und stoppen bei {high} %.",
+    "vwc_tooltip_interval": "Substratfeuchte-Referenzband (VWC: {low}–{high} %). Im Intervall-Modus wird nach Zeitplan statt Bodenfeuchte gegossen.",
+    "vwc_tooltip_interval_custom": "Eigenes Zonen-VWC-Referenzband ({low}–{high} %). Überschreibt das Substrat-Profil; im Intervall-Modus wird nach Zeitplan statt Bodenfeuchte gegossen.",
     "vwc_tooltip_label": "Info zum VWC-Zielband",
     "dark_window_tooltip": "Tag-Gießfenster geschlossen (Dunkelphase, Einschalt-Verzögerung nach Licht-an oder Dryback-Sperrzeit vor Licht-aus).",
     "dark_window_tooltip_label": "Info zum Tag-Gießfenster",
@@ -1229,7 +1229,7 @@
     "vwc_dry": "Trocken",
     "vwc_wet": "Feucht",
     "vwc_unavailable": "Nicht verfügbar",
-    "aria_vwc_gauge": "{zone} Bodenfeuchte {value} ({status}), Ziel {low}–{high} %",
+    "aria_vwc_gauge": "{zone} Bodenfeuchte {value} ({status}), Ziel {low}–{high} %",
     "last_watered": "Zuletzt {ago}",
     "last_watered_just_now": "Gerade gegossen",
     "last_watered_never": "Noch nicht gegossen",
@@ -1260,34 +1260,34 @@
     "retry": "Erneut versuchen",
     "dismiss": "Schließen",
     "not_found": "Growbox nicht gefunden. Konfiguriere eine Growbox oder Entität in dieser Karte.",
-    "empty_curing_phase": "Curing aktiv (Tag {day}) — füge ein Curing-Glas / Bag als Untereintrag hinzu, um Glas-rF und Lüft-Alarme hier zu sehen.",
+    "empty_curing_phase": "Curing aktiv (Tag {day}) – füge ein Curing-Glas / Bag als Untereintrag hinzu, um Glas-rF und Lüft-Alarme hier zu sehen.",
     "empty_no_data": "Keine Curing-Gläser konfiguriert und Growbox ist nicht in der Trocknungs- oder Curing-Phase.",
     "open_details": "Details öffnen",
     "burp_banner_single": "Lüften nötig: {names}",
     "burp_banner_multi": "Lüften nötig ({count}): {names}",
     "drying_title": "60/60 Gleichgewicht",
     "drying_tooltip_label": "Über das 60/60-Gleichgewicht",
-    "drying_tooltip": "Zählt 24 durchgehende Stunden passiv im {low}–{high} %-rF-Fenster (Trocknungsziel {rh_low}–{rh_high} %). Pausiert bei aktiver Feuchteregelung (Be-/Entfeuchter oder aktive Abluft-Trocknung) und startet nach 15 Min. oder sofort über {limit} % rF bei 0 h neu.",
+    "drying_tooltip": "Zählt 24 durchgehende Stunden passiv im {low}–{high} %-rF-Fenster (Trocknungsziel {rh_low}–{rh_high} %). Pausiert bei aktiver Feuchteregelung (Be-/Entfeuchter oder aktive Abluft-Trocknung) und startet nach 15 Min. oder sofort über {limit} % rF bei 0 h neu.",
     "drying_day": "Tag {day}",
     "drying_day_target": "{min}–{max} Tage",
     "eq_hours_progress": "{hours} / {target} h",
-    "eq_state_ready": "Gleichgewicht erreicht — bereit zum Trimmen & Einglasen",
-    "eq_state_holding": "Stabil im {low}–{high} %-rF-Fenster",
-    "eq_state_paused_intervention": "Pausiert — aktive Feuchteregelung (Reset nach 15 Min.)",
-    "eq_state_paused_intervention_zero": "Bei 0 h pausiert — aktive Feuchteregelung",
-    "eq_state_reset_high_rh": "Zurückgesetzt auf 0 h — über {limit} % rF (Fenster {low}–{high} %)",
-    "eq_state_waiting_rh": "Wartet auf passives {low}–{high} %-rF-Fenster",
+    "eq_state_ready": "Gleichgewicht erreicht – bereit zum Trimmen & Einglasen",
+    "eq_state_holding": "Stabil im {low}–{high} %-rF-Fenster",
+    "eq_state_paused_intervention": "Pausiert – aktive Feuchteregelung (Reset nach 15 Min.)",
+    "eq_state_paused_intervention_zero": "Bei 0 h pausiert – aktive Feuchteregelung",
+    "eq_state_reset_high_rh": "Zurückgesetzt auf 0 h – über {limit} % rF (Fenster {low}–{high} %)",
+    "eq_state_waiting_rh": "Wartet auf passives {low}–{high} %-rF-Fenster",
     "eq_state_unavailable": "Zelt-Feuchtesensor nicht verfügbar",
     "eq_ready_badge": "Bereit",
     "eq_next_step_btn": "Trocknung abschließen",
-    "aria_eq_progress": "Trocknungs-Gleichgewicht {hours} von {target} Stunden ({pct} %)",
+    "aria_eq_progress": "Trocknungs-Gleichgewicht {hours} von {target} Stunden ({pct} %)",
     "curing_title": "Curing",
     "curing_tooltip_label": "Über das Curing",
-    "curing_tooltip": "Gläser dunkel bei 17–21 °C und {low}–{high} % rF lagern. Kurz lüften, sobald die Schwelle erreicht wird; unter 55 % rF pausiert das Curing.",
+    "curing_tooltip": "Gläser dunkel bei 17–21 °C und {low}–{high} % rF lagern. Kurz lüften, sobald die Schwelle erreicht wird; unter 55 % rF pausiert das Curing.",
     "curing_week": "Woche {week}",
     "curing_cadence_early": "Woche 1–2: täglich prüfen & bei Anstieg lüften",
     "curing_cadence_late": "Ab Woche 3: wöchentlich prüfen & ruhig lagern",
-    "check_temp_label": "Temp",
+    "check_temp_label": "Temp.",
     "check_rh_label": "rF",
     "check_ok": "im Zielbereich",
     "check_unavailable": "Nicht verf.",
@@ -1301,19 +1301,19 @@
     "status_dry": "Leicht trocken",
     "status_too_dry": "Zu trocken",
     "status_unavailable": "Nicht verf.",
-    "jar_target_band": "Ziel {low}–{high} %",
-    "jar_burp_threshold": "Lüften ≥ {threshold} %",
+    "jar_target_band": "Ziel {low}–{high} %",
+    "jar_burp_threshold": "Lüften ≥ {threshold} %",
     "jar_temp_unavailable": "Temperatursensor nicht verfügbar",
     "jar_last_burped": "Zuletzt gelüftet {age}",
-    "jar_too_dry_hint": "Unter 55 % rF — Curing pausiert evtl.; Feuchtepack prüfen.",
-    "gauge_legend_too_dry": "< 55 % zu trocken",
-    "gauge_legend_optimal": "{low}–{high} % optimal",
+    "jar_too_dry_hint": "Unter 55 % rF – Curing pausiert evtl.; Feuchtepack prüfen.",
+    "gauge_legend_too_dry": "< 55 % zu trocken",
+    "gauge_legend_optimal": "{low}–{high} % optimal",
     "gauge_legend_burp": "Lüft-Zone",
-    "aria_jar_gauge": "{name} Luftfeuchte {value} ({status}), Ziel {low}–{high} %, Lüft-Alarm ab {threshold} %",
-    "aria_jar_rh_btn": "{name} Luftfeuchte {value} ({status}) — {details}",
+    "aria_jar_gauge": "{name} Luftfeuchte {value} ({status}), Ziel {low}–{high} %, Lüft-Alarm ab {threshold} %",
+    "aria_jar_rh_btn": "{name} Luftfeuchte {value} ({status}) – {details}",
     "aria_jar_rh_readonly": "{name} Luftfeuchte {value} ({status})",
-    "aria_jar_status_btn": "{name} Status: {status} — {details}",
-    "aria_jar_temp_btn": "{name} Temperatur {value} — {details}",
+    "aria_jar_status_btn": "{name} Status: {status} – {details}",
+    "aria_jar_temp_btn": "{name} Temperatur {value} – {details}",
     "aria_jar_temp_readonly": "{name} Temperatur {value}",
     "age_just_now": "gerade eben",
     "age_minutes": "vor {m} Min.",
@@ -1330,7 +1330,7 @@
     "log_burp_note_single": "{name} gelüftet",
     "log_burp_toast": "Lüften im Grow-Journal protokolliert.",
     "log_burp_error": "Journal-Eintrag konnte nicht gespeichert werden:",
-    "log_burp_too_dry_warn": "Hinweis: Mindestens ein gewählter Behälter liegt unter 55 % rF — Lüften trocknet weiter aus."
+    "log_burp_too_dry_warn": "Hinweis: Mindestens ein gewählter Behälter liegt unter 55 % rF – Lüften trocknet weiter aus."
   },
   "run_card": {
     "title": "Durchgang & Wartung",
@@ -1349,11 +1349,11 @@
     "stability_waiting_hint": "Wartet auf Sensordaten",
     "stability_no_avg": "Sammelt Daten",
     "limiting_prefix": "Limit: {factor}",
-    "factor_temperature": "Temp",
+    "factor_temperature": "Temp.",
     "factor_vpd": "VPD",
-    "factor_humidity": "LF",
+    "factor_humidity": "rF",
     "factor_mold_risk": "Schimmelrisiko",
-    "factor_humidity_ceiling": "LF-Grenze",
+    "factor_humidity_ceiling": "rF-Grenze",
     "factor_sensor_unavailable": "Sensor offline",
     "genetics_photoperiod": "Photoperiodisch",
     "genetics_autoflower": "Autoflower",
@@ -1368,7 +1368,7 @@
     "cost_run_label": "Kosten",
     "cost_forecast_label": "Prognose",
     "cost_forecast_final": "Endstand",
-    "cost_range_hint": "{low}–{high}",
+    "cost_range_hint": "{low} – {high}",
     "forecast_method_light_index": "Phasen-Lichtindex-Modell",
     "forecast_method_phase_history": "Phasenverlaufs-Modell",
     "forecast_method_dim_curve": "Kalibriertes Dimmkurven-Modell",
@@ -1384,9 +1384,9 @@
     "cost_tariff_hint": "Tarif {tariff}/kWh",
     "akf_heading": "Aktivkohlefilter (AKF)",
     "akf_tooltip_label": "Hinweis zum AKF-Verschleiß",
-    "akf_tooltip": "Feuchtegewichtete Verschleißstunden (Wechsel bei ca. {max} h). Über 60 % LF beschleunigt Feuchte die Kohlesättigung quadratisch.",
-    "akf_alert_replace": "Aktivkohlefilter fällig ({pct} %) — Filter wechseln und Zähler zurücksetzen.",
-    "akf_progress": "{used} / {max} h",
+    "akf_tooltip": "Feuchtegewichtete Verschleißstunden (Wechsel bei ca. {max} h). Über 60 % rF beschleunigt Feuchte die Kohlesättigung quadratisch.",
+    "akf_alert_replace": "Aktivkohlefilter fällig ({pct} %) – Filter wechseln und Zähler zurücksetzen.",
+    "akf_progress": "{used}/{max} h",
     "akf_status_ok": "Gut",
     "akf_status_warning": "Wechsel planen",
     "akf_status_replace": "Filter wechseln",
@@ -1395,7 +1395,7 @@
     "akf_reset_confirm": "AKF-Verschleißzähler für {growbox} nach dem Einbau eines neuen Filters auf 0 h zurücksetzen?",
     "akf_reset_confirm_yes": "Auf 0 h setzen",
     "akf_reset_done_toast": "AKF-Verschleißzähler auf 0 h zurückgesetzt.",
-    "akf_aria_progress": "Aktivkohlefilter-Verschleiß {used} von {max} Stunden ({pct} %)",
+    "akf_aria_progress": "Aktivkohlefilter-Verschleiß {used} von {max} Stunden ({pct} %)",
     "phase_plan_heading": "Phasenplan",
     "phase_plan_total": "{days} T. gesamt",
     "phase_plan_edit_btn": "Plan bearbeiten",
@@ -1404,7 +1404,7 @@
     "phase_plan_saving": "Speichert…",
     "phase_plan_reset_btn": "Standardwerte",
     "phase_plan_due_badge": "Geplantes Phasenende erreicht (Tag {day} / {planned})",
-    "phase_plan_due_note": "Nur Hinweis — die Phase wechselt nie automatisch.",
+    "phase_plan_due_note": "Nur Hinweis – die Phase wechselt nie automatisch.",
     "phase_plan_day_ratio": "{day}/{planned} T.",
     "phase_plan_days_short": "{days} T.",
     "phase_plan_saved_toast": "Phasenplan aktualisiert.",
@@ -1424,14 +1424,14 @@
     "harvest_edit_target_btn": "Zieltag",
     "harvest_target_close_btn": "Schließen",
     "harvest_target_label": "Ernte-Zieltag (21–240)",
-    "harvest_target_placeholder": "z. B. 63",
+    "harvest_target_placeholder": "z. B. 63",
     "harvest_target_range_error": "Ganze Zahl zwischen 21 und 240 eingeben.",
     "harvest_target_save": "Speichern",
     "harvest_target_clear": "Zurücksetzen",
     "harvest_target_saved_toast": "Ernte-Zieltag aktualisiert.",
     "trichome_heading": "Trichom-Check",
     "trichome_none": "Noch kein Trichom-Check erfasst",
-    "trichome_latest": "{clear} % klar · {cloudy} % milchig · {amber} % bernstein (Tag {day})",
+    "trichome_latest": "{clear} % klar · {cloudy} % milchig · {amber} % bernstein (Tag {day})",
     "trichome_stage_none": "Nicht geprüft",
     "trichome_stage_immature": "Unreif (überwiegend klar)",
     "trichome_stage_approaching": "Nahe Peak-Reife",
@@ -1445,8 +1445,8 @@
     "trichome_cloudy_lbl": "Milchig %",
     "trichome_amber_lbl": "Bernstein %",
     "trichome_note_label": "Beobachtung (optional)",
-    "trichome_note_placeholder": "Optionale Beobachtung (z. B. obere Colas überwiegend milchig)…",
-    "trichome_sum_error": "Anteile müssen zusammen 100 % ergeben (aktuell {sum} %).",
+    "trichome_note_placeholder": "Optionale Beobachtung (z. B. obere Colas überwiegend milchig)…",
+    "trichome_sum_error": "Anteile müssen zusammen 100 % ergeben (aktuell {sum} %).",
     "trichome_save_btn": "Check speichern",
     "trichome_saved_toast": "Trichom-Check im Grow-Tagebuch gespeichert.",
     "harvest_checklist_heading": "Vor-Ernte-Checkliste",
@@ -1458,8 +1458,8 @@
     "harvest_check_drying_humid": "Lung Room zu feucht für 60/60 ({detail})",
     "harvest_check_drying_dry": "Lung Room zu trocken für 60/60 ({detail})",
     "harvest_check_drying_cold": "Lung Room zu kühl für 60/60 ({detail})",
-    "harvest_check_drying_no_room": "Trockenraum auf 18–20 °C & 55–60 % LF prüfen",
-    "harvest_check_drying_unavailable": "Lung-Room-Klima nicht verfügbar — 60/60-Raum prüfen",
+    "harvest_check_drying_no_room": "Trockenraum auf 18–20 °C & 55–60 % LF prüfen",
+    "harvest_check_drying_unavailable": "Lung-Room-Klima nicht verfügbar – 60/60-Raum prüfen",
     "harvest_check_tools": "Scheren, Leinen, Gläser & kalibrierte Hygrometer bereit",
     "harvest_slot_heading": "Optionaler Ernte-Zeitfenster-Hinweis",
     "harvest_slot_any_time": "Beliebig",
@@ -1467,7 +1467,7 @@
     "harvest_ready_toggle": "Erntebereit markieren",
     "harvest_slot_open_now": "Ernte-Zeitfenster jetzt offen ({window})",
     "harvest_slot_next": "Nächstes Hinweis-Fenster: {window}",
-    "harvest_slot_advisory_note": "Nur Hinweis — steuert weder Licht noch Phasenwechsel.",
+    "harvest_slot_advisory_note": "Nur Hinweis – steuert weder Licht noch Phasenwechsel.",
     "harvest_slot_updated_toast": "Ernte-Zeitfenster aktualisiert.",
     "harvest_ready_updated_toast": "Erntebereit-Status aktualisiert.",
     "btn_finish_drying": "Abschließen (Trocknung)",
@@ -1486,8 +1486,8 @@
     "working_btn": "Wird ausgeführt…",
     "cancel_btn": "Abbrechen",
     "dismiss_btn": "Schließen",
-    "toast_finish_drying": "Durchgang archiviert — {growbox} auf 60/60-Trocknung umgestellt.",
-    "toast_finish_curing": "Trocknung gespeichert — {growbox} auf Curing umgestellt.",
+    "toast_finish_drying": "Durchgang archiviert – {growbox} auf 60/60-Trocknung umgestellt.",
+    "toast_finish_curing": "Trocknung gespeichert – {growbox} auf Curing umgestellt.",
     "toast_start_new": "Neuer Grow-Durchgang in {growbox} gestartet.",
     "action_error": "Aktion fehlgeschlagen:"
   },
@@ -1509,7 +1509,7 @@
     "kpi_temp": "Temp",
     "kpi_rh": "rF",
     "kpi_vpd": "Blatt-VPD",
-    "target_max": "max. {max} %",
+    "target_max": "max. {max} %",
     "status_in_range": "Im Zielband",
     "status_below": "Unter Ziel",
     "status_above": "Über Ziel",
@@ -1517,7 +1517,7 @@
     "status_unavailable": "Nicht verf.",
     "status_neutral": "Überwacht",
     "light_on": "Licht an",
-    "light_on_pct": "Licht {pct} %",
+    "light_on_pct": "Licht {pct} %",
     "light_off": "Licht aus",
     "light_dark": "Dunkelphase",
     "light_unavailable": "Licht offline",
@@ -1528,7 +1528,7 @@
     "stability_label": "Stabilität {pct}",
     "camera_unavailable": "Kamera nicht verfügbar",
     "camera_dark_period": "Dunkelphase",
-    "camera_dark_protected": "Dunkelphase geschützt — Live-Kamera pausiert",
+    "camera_dark_protected": "Dunkelphase geschützt – Live-Kamera pausiert",
     "camera_last_snapshot": "Letzter Snapshot",
     "camera_stale": "Vorschau verzögert"
   },
@@ -1575,7 +1575,7 @@
     "growbox_switcher_label": "Growbox auswählen",
     "reset_to_default": "{label} auf Standard zurücksetzen",
     "reset_done_toast": "{label} auf Standard zurückgesetzt.",
-    "saved_reload_toast": "{label} aktualisiert — Integration lädt kurz neu.",
+    "saved_reload_toast": "{label} aktualisiert – Integration lädt kurz neu.",
     "badge_mid_run": "Im Betrieb",
     "confirm_change_title": "{label} ändern: {current} → {next}?",
     "confirm_reset_title": "{label} auf Standard ({next}) zurücksetzen?",
@@ -1603,12 +1603,12 @@
     "import_invalid_json": "Ungültige JSON-Syntax:",
     "import_no_changes": "Alle gültigen Einstellungen entsprechen bereits den aktuellen Werten.",
     "import_skipped_note": "Ignorierte Schlüssel (Entitäts-IDs / unbekannt): {keys}",
-    "import_invalid_note": "Validierungsfehler — vor dem Anwenden korrigieren:",
+    "import_invalid_note": "Validierungsfehler – vor dem Anwenden korrigieren:",
     "import_col_setting": "Einstellung",
     "import_col_current": "Aktuell",
     "import_col_next": "Neu",
     "import_done_toast": "{count} importierte Einstellungen angewendet.",
-    "import_done_reload_toast": "{count} importierte Einstellungen angewendet — Integration lädt kurz neu.",
+    "import_done_reload_toast": "{count} importierte Einstellungen angewendet – Integration lädt kurz neu.",
     "import_confirm_risky_title": "{count} importierte Änderungen anwenden?",
     "import_confirm_risky_one_title": "1 importierte Änderung anwenden?",
     "import_failed_note": "Import konnte nicht angewendet werden.",
@@ -1621,8 +1621,8 @@
     "disabled_entity_cta_for": "In HA aktivieren: {label}",
     "reset_to_default_value": "{label} auf Standard ({value}) zurücksetzen",
     "tier_modified_aria": "{name} ({count} geändert)",
-    "export_import_for": "Export / Import — {growbox}",
-    "export_import_close_for": "Schließen: Export / Import — {growbox}",
+    "export_import_for": "Export / Import – {growbox}",
+    "export_import_close_for": "Schließen: Export / Import – {growbox}",
     "export_error": "Einstellungen konnten nicht exportiert werden:",
     "copy_error": "Einstellungs-JSON konnte nicht kopiert werden:",
     "import_error": "Einstellungen konnten nicht importiert werden:",
@@ -1686,24 +1686,24 @@
       "mixed_ratio": "Gemischt ({enabled}/{total} Growboxen)",
       "pause_appliances": "Raumgeräte pausieren",
       "summer_bypass": "Sommer-Bypass",
-      "odor_neg_pressure": "Unterdruck +{pct} %",
+      "odor_neg_pressure": "Unterdruck +{pct} %",
       "snapshots_per_day": "{count} / Tag",
       "cameras_count": "{count} Kameras · {names}"
     },
     "hints": {
-      "global_mixed": "Unterschiedliche Werte je Growbox — bei Bedarf in den Optionen jeder Growbox angleichen.",
+      "global_mixed": "Unterschiedliche Werte je Growbox – bei Bedarf in den Optionen jeder Growbox angleichen.",
       "shared_lung_rooms_active": "Mehrere Growboxen teilen sich einen Lung-Room-Arbiter; Raum-Einstellungen gelten für alle verknüpften Zelte.",
       "lights_on_shift_active": "Sanfte Licht-Verschiebung aktiv: {current} → {target}",
-      "akf_cap_active": "Begrenzt aktuell die Phasen-Feuchtegrenze auf 68 % zum Schutz des AKF.",
+      "akf_cap_active": "Begrenzt aktuell die Phasen-Feuchtegrenze auf 68 % zum Schutz des AKF.",
       "ir_leaf_overrides_offset": "Wird durch deinen Live-IR-Blatttemperatursensor übersteuert, solange dieser verfügbar ist.",
       "recipe_active": "Aktuell aktives eigenes Phasen-Rezept.",
       "quiet_active_until": "Jetzt aktiv bis {time} (Sicherheitsstufen P0–P1 behalten Vorrang).",
       "quiet_armed_next": "Aktiviert · nächstes Fenster startet um {time}.",
-      "lung_room_shared": "Geteilt mit {count} Growboxen ({tents}) — Änderungen gelten für alle.",
+      "lung_room_shared": "Geteilt mit {count} Growboxen ({tents}) – Änderungen gelten für alle.",
       "custom_vwc_active": "Eigenes VWC-Band aktiv (überschreibt Substrat-Vorgabe).",
-      "entity_disabled_default": "In HA standardmäßig deaktiviert — in der Geräteansicht aktivieren, um direkt hier zu ändern.",
-      "limit_active": "Begrenzt aktuell den Aktor auf {applied} % (unbegrenztes Ziel {target} %).",
-      "limit_safety_purge": "Begrenzt aktuell die Sicherheits-Abluft auf {applied} % statt {target} %."
+      "entity_disabled_default": "In HA standardmäßig deaktiviert – in der Geräteansicht aktivieren, um direkt hier zu ändern.",
+      "limit_active": "Begrenzt aktuell den Aktor auf {applied} % (unbegrenztes Ziel {target} %).",
+      "limit_safety_purge": "Begrenzt aktuell die Sicherheits-Abluft auf {applied} % statt {target} %."
     },
     "add_hints": {
       "light_photoperiod": "Keine Grow-Lampe verknüpft. Über Integration → Neu konfigurieren hinzufügen.",
@@ -2033,7 +2033,7 @@
         "desc": "Umrechnungsfaktor, wenn der verknüpfte Lichtsensor Beleuchtungsstärke in Lux liefert."
       },
       "nominal_ppfd_umol": {
-        "label": "Nominale PPFD bei 100 %",
+        "label": "Nominale PPFD bei 100 %",
         "desc": "Ersatz-PPFD-Schätzwert bei voller Leistung, wenn kein Live-PPFD-/Lux-Sensor verknüpft ist."
       },
       "co2_sensor": {
@@ -2149,7 +2149,7 @@
       "state_open": "Offen",
       "state_closed": "Geschlossen",
       "state_unavailable": "Nicht verfügbar",
-      "state_step": "Stufe {step} ({pct} %)",
+      "state_step": "Stufe {step} ({pct} %)",
       "ctrl_active": "Autopilot",
       "ctrl_excluded": "Pausiert",
       "ctrl_manual_hold": "Manuell gehalten",
@@ -2157,10 +2157,10 @@
       "ctrl_standby": "Standby",
       "ctrl_unavailable": "Nicht verfügbar",
       "ctrl_mode_conflict": "Moduskonflikt",
-      "state_rh": "{pct} % rF",
-      "state_target_rh": "(Ziel {pct} % rF)",
+      "state_rh": "{pct} % rF",
+      "state_target_rh": "(Ziel {pct} % rF)",
       "ventilation_composite_name": "Raumlüftung (Zu-/Abluft)",
-      "vent_in_out": "Zu {supply} % · Ab {extract} %",
+      "vent_in_out": "Zu {supply} % · Ab {extract} %",
       "state_stale": "Veraltet"
     },
     "journal": {
@@ -2175,7 +2175,7 @@
       "cat_ai_check": "KI-Grow-Check"
     },
     "status": {
-      "alert_detail_rh_ceiling": "{rh} % rF > Max. {max} %",
+      "alert_detail_rh_ceiling": "{rh} % rF > Max. {max} %",
       "alert_detail_dew_spread": "Taupunkt-Abstand {spread} °C < {min} °C",
       "lung_room_pre_cooling_detail": "Kühlt Lung Room vor ({from_temp} → {target_temp} °C) zur Zelt-Unterstützung",
       "lung_room_pre_cooling_target": "Kühlt Lung Room vor ({target_temp} °C) zur Zelt-Unterstützung"
@@ -2211,13 +2211,13 @@
       "mode_standby": "Standby",
       "alert_curing_burp_needed": "Lüften nötig",
       "alert_curing_burp_plural": "{count} Gläser",
-      "alert_detail_curing_burp": "{rh} % rF ≥ {threshold} %",
+      "alert_detail_curing_burp": "{rh} % rF ≥ {threshold} %",
       "alert_leak_sensor_unavailable": "Lecksensor offline",
       "alert_detail_leak_sensor_unavailable": "Automatisches Gießen pausiert (Fail-Safe)",
       "alert_reservoir_nutrient_drift": "Tank-EC/pH/Temp-Abweichung",
       "alert_detail_reservoir_nutrient_drift": "EC, pH oder Wassertemperatur außerhalb des Zielbereichs",
       "alert_carbon_filter_replace": "Aktivkohlefilter wechseln",
-      "alert_detail_carbon_filter_replace": "{used} / {max} h ({pct} %)"
+      "alert_detail_carbon_filter_replace": "{used} / {max} h ({pct} %)"
     }
   }
 }

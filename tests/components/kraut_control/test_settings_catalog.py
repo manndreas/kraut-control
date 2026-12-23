@@ -735,7 +735,7 @@ async def test_settings_catalog_edge_branches_binary_hardware_and_fallbacks(
     assert _read_entity_id_list(None) == []
     assert _fmt_num_unit(12.5, None, "en", decimals=1) == "12.5"
     assert _fmt_num_unit(55.0, "%", "en", decimals=0) == "55%"
-    assert _fmt_num_unit(55.0, "%", "de", decimals=0) == "55 %"
+    assert _fmt_num_unit(55.0, "%", "de", decimals=0) == "55\u00a0%"
     assert _format_entity_list(hass, [], en_hub) == en_hub["values"]["not_set"]
 
     hass.states.async_set("sensor.bin_t", "23.0")
@@ -911,8 +911,8 @@ def test_settings_catalog_single_source_of_truth_parity_and_validators() -> None
         NUMBER_DESCRIPTIONS,
     )
     from custom_components.kraut_control.settings_catalog import (
+        SETTING_DEFINITIONS_BY_KEY,
         TUNING_BOUNDS,
-        get_setting_definition,
         normalize_options_mapping,
     )
     from custom_components.kraut_control.switch import (
@@ -921,9 +921,9 @@ def test_settings_catalog_single_source_of_truth_parity_and_validators() -> None
     )
 
     assert BINDINGS_TUNING_BOUNDS is TUNING_BOUNDS
-    assert get_setting_definition("day_temp_offset").decimals == 1
-    assert get_setting_definition("fusion_strategy").enum_section == "fusion_strategy"
-    assert get_setting_definition("auto_export_format").enum_section == "export_format"
+    assert SETTING_DEFINITIONS_BY_KEY["day_temp_offset"].decimals == 1
+    assert SETTING_DEFINITIONS_BY_KEY["fusion_strategy"].enum_section == "fusion_strategy"
+    assert SETTING_DEFINITIONS_BY_KEY["auto_export_format"].enum_section == "export_format"
 
     normalized_opts = normalize_options_mapping(
         {CONF_MANUAL_HOLD_MINUTES: 30.0, "non_catalog_passthrough": "keep"}
@@ -2084,9 +2084,9 @@ async def test_settings_hub_standalone_nominal_ppfd_disabled_select_live_akf_and
     exhaust_rows = {r["key"]: r for r in groups_de["exhaust"]["rows"]}
     assert exhaust_rows["carbon_filter_installed"].get("effective_hint") is None
 
-    # 4. German lung_room_standby_policy uses DIN 5008 percent spacing ("30 %"), EN uses "30%".
+    # 4. German lung_room_standby_policy uses DIN 5008 percent spacing ("30\u00a0%"), EN uses "30%".
     lr_rows_de = {r["key"]: r for r in groups_de["lung_room"]["rows"]}
-    assert "30 %" in lr_rows_de["lung_room_standby_policy"]["value_display"]
+    assert "30\u00a0%" in lr_rows_de["lung_room_standby_policy"]["value_display"]
 
     cat_en = build_settings_catalog_response(hass, growbox="Review Parity Tent", language="en")
     groups_en = {g["key"]: g for g in cat_en["growboxes"][0]["groups"]}

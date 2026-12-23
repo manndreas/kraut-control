@@ -28,6 +28,7 @@ import {
 } from "../../generated/i18n/overview_card.ts";
 import { STATUS_CARD_I18N } from "../../generated/i18n/status_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
+import { formatDashSep } from "../../shared/format.ts";
 import {
   KC_ALERT_STYLES,
   KC_CARD_CHROME_STYLES,
@@ -696,7 +697,7 @@ export class KrautControlOverviewCard extends LitElement {
         data-kpi=${metric}
         data-kpi-status=${item.status}
         ?disabled=${!item.entity_id}
-        title=${item.entity_id ? `${metricLabel}: ${statusLabel} — ${this._t("open_details")}` : `${metricLabel}: ${statusLabel}`}
+        title=${item.entity_id ? `${metricLabel}: ${statusLabel}${formatDashSep(this._lang())}${this._t("open_details")}` : `${metricLabel}: ${statusLabel}`}
         aria-label=${kpiAriaLabel}
         @click=${() => this._handleMoreInfo(item.entity_id)}
       >

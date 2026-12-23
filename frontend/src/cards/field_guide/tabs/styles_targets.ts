@@ -71,7 +71,6 @@ export const TARGETS_TAB_STYLES = css`
   }
   .targets-chart-scroll {
     overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
     scrollbar-width: thin;
   }
   @container (max-width: 520px) {

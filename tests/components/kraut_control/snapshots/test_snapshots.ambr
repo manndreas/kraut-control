@@ -973,7 +973,7 @@
                     'entity_id': 'button.snapshot_growbox_maintenance_pause_30_min',
                   }),
                 }),
-                'name': 'Pause (30m)',
+                'name': 'Pause (30 min)',
                 'tap_action': dict({
                   'action': 'perform-action',
                   'perform_action': 'button.press',
@@ -998,7 +998,7 @@
                     'entity_id': 'button.snapshot_growbox_inspection_light_10_min',
                   }),
                 }),
-                'name': 'Inspect (10m)',
+                'name': 'Inspect (10 min)',
                 'tap_action': dict({
                   'action': 'perform-action',
                   'perform_action': 'button.press',
@@ -2047,7 +2047,7 @@
                           }),
                           dict({
                             'advisor_status': 'bottleneck',
-                            'advisor_status_label': 'Engpass erkannt — siehe Empfehlung',
+                            'advisor_status_label': 'Engpass erkannt – siehe Empfehlung',
                             'detail': 'Leistung / kWh, Außenwetter',
                             'importance': 'core',
                             'importance_label': 'Kern',
@@ -2135,7 +2135,7 @@
                           dict({
                             'code': 'add_leak_sensor',
                             'priority': 'P0',
-                            'reason': 'Aktive Bewässerung läuft ohne verknüpften Wasserlecksensor — ein günstiger Bodensensor schaltet sofortigen P0-Pumpen-/Ventilstopp frei.',
+                            'reason': 'Aktive Bewässerung läuft ohne verknüpften Wasserlecksensor – ein günstiger Bodensensor schaltet sofortigen P0-Pumpen-/Ventilstopp frei.',
                             'title': 'Boden-Wasserlecksensor (P0-Flutschutz)',
                           }),
                         ]),
@@ -3412,6 +3412,7 @@
       <ClimateEntityCapabilityAttribute.MAX_TEMP: 'max_temp'>: 35.0,
       <ClimateEntityCapabilityAttribute.MIN_TEMP: 'min_temp'>: 12.0,
       <ClimateEntityCapabilityAttribute.TARGET_TEMP_STEP: 'target_temp_step'>: 0.5,
+      <ClimateEntityCapabilityAttribute.TEMPERATURE_UNIT: 'temperature_unit'>: <UnitOfTemperature.CELSIUS: '°C'>,
     }),
     'config_entry_id': <ANY>,
     'config_subentry_id': None,
@@ -3460,7 +3461,7 @@
       <ClimateEntityStateAttribute.TARGET_TEMP_HIGH: 'target_temp_high'>: 21.0,
       <ClimateEntityStateAttribute.TARGET_TEMP_LOW: 'target_temp_low'>: 20.0,
       <ClimateEntityCapabilityAttribute.TARGET_TEMP_STEP: 'target_temp_step'>: 0.5,
-      <ClimateEntityStateAttribute.TEMPERATURE_UNIT: 'temperature_unit'>: <UnitOfTemperature.CELSIUS: '°C'>,
+      <ClimateEntityCapabilityAttribute.TEMPERATURE_UNIT: 'temperature_unit'>: <UnitOfTemperature.CELSIUS: '°C'>,
     }),
     'context': <ANY>,
     'entity_id': 'climate.snapshot_growbox_climate',

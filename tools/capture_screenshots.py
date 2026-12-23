@@ -551,34 +551,56 @@ def _seed_snapshot_files(now_utc: datetime, camera_entity_id: str) -> list[dict[
     abs_dir = export_dir / rel_dir
     abs_dir.mkdir(parents=True, exist_ok=True)
 
-    # Four distinct progressive frames (days 60, 72, 82, 89) + live Day 95 frame added via Journal
-    # -> 5 photos spanning >7 days so the Camera Card enables Recent Strip, Compare, and Timelapse.
+    # Four distinct lifecycle frames (days 12, 34, 58, 80) + live Day 95 frame added via Journal
+    # -> 5 photos spanning full growth from young plants to late-flower ripening & leaf senescence.
     specs: tuple[tuple[int, str, int, int, str, float, float, float, bool, str | None], ...] = (
-        (60, "early_flower", 10, 35, "hops_tent_day60.jpg", 24.4, 50.2, 1.28, False, None),
-        (72, "early_flower", 22, 23, "hops_tent_day72.jpg", 24.1, 49.4, 1.31, False, None),
         (
-            82,
-            "early_flower",
-            32,
-            13,
-            "hops_tent_day82.jpg",
-            23.6,
-            48.0,
-            1.34,
+            12,
+            "early_veg",
+            2,
+            83,
+            "hops_tent_day12.jpg",
+            25.2,
+            68.0,
+            0.95,
             False,
-            "Heavy bract stacking",
+            "Young plants established in 70/30 Coco",
         ),
         (
-            89,
-            "late_flower",
-            4,
-            6,
-            "hops_tent_day89.jpg",
-            23.2,
-            46.8,
-            1.35,
+            34,
+            "late_veg",
+            10,
+            61,
+            "hops_tent_day34.jpg",
+            24.6,
+            60.5,
+            1.12,
+            False,
+            "SCROG trellis fitted — even canopy",
+        ),
+        (
+            58,
+            "early_flower",
+            8,
+            37,
+            "hops_tent_day58.jpg",
+            24.2,
+            52.0,
+            1.26,
+            False,
+            "Post-stretch bud sites forming",
+        ),
+        (
+            80,
+            "early_flower",
+            30,
+            15,
+            "hops_tent_day80.jpg",
+            23.4,
+            48.5,
+            1.34,
             True,
-            "First amber trichomes visible",
+            "Heavy bract stacking across all tops",
         ),
     )
 
@@ -1458,6 +1480,10 @@ def _capture_theme(
     page.locator("kraut-control-journal-card").first.wait_for(timeout=20000)
     page.locator("kraut-control-run-card").first.wait_for(timeout=20000)
     _settle_ui(page, 1400)
+    show_all_btn = page.locator('[data-show-all="true"]').first
+    if show_all_btn.count() > 0:
+        show_all_btn.click()
+        _settle_ui(page, 700)
     _capture_fitted(page, OUTPUT_DIR / f"subview-journal-{mode}.png")
 
     # 2e) Subview: Regulated Devices (Canopy + Lower probes) & complete Fine Offsets
@@ -1756,9 +1782,39 @@ def _seed_demo_journal_and_metadata(token: str) -> None:
     now_utc = DEMO_FIXED_NOW_UTC
     seeded_entries: tuple[dict[str, Any], ...] = (
         {
+            "category": "milestone",
+            "text": "Four Northern Kraut seeds germinated cleanly in buffered coco plugs under 24 °C dome.",
+            "offset": timedelta(days=93, hours=18),
+        },
+        {
+            "category": "note",
+            "text": "Removed humidity dome gradually; sturdy first true leaves, 240 µmol/m²/s PPFD.",
+            "offset": timedelta(days=89, hours=4),
+        },
+        {
+            "category": "transplant",
+            "text": "Transplanted all four seedlings into 15 L fabric pots with buffered 70/30 Coco/Perlite.",
+            "offset": timedelta(days=84, hours=3),
+        },
+        {
+            "category": "watering_feeding",
+            "text": "Enabled automated Coco Drip pulses (EC 1.1 mS/cm, pH 5.8, Cal-Mag supplemented).",
+            "offset": timedelta(days=80, hours=2),
+        },
+        {
             "category": "training",
             "text": "Topped main stems above the 5th node and started gentle LST tie-downs.",
             "offset": timedelta(days=77, hours=2),
+        },
+        {
+            "category": "note",
+            "text": "Strong lateral branching across all four canopies; raised light to 480 µmol/m²/s.",
+            "offset": timedelta(days=72, hours=5),
+        },
+        {
+            "category": "watering_feeding",
+            "text": "Stepped veg feed to EC 1.4 mS/cm (pH 5.9); clean 15% runoff with stable root-zone EC.",
+            "offset": timedelta(days=67, hours=3),
         },
         {
             "category": "training",
@@ -1766,14 +1822,39 @@ def _seed_demo_journal_and_metadata(token: str) -> None:
             "offset": timedelta(days=63, hours=3),
         },
         {
+            "category": "milestone",
+            "text": "Flipped photoperiod to 12/12 (06:00–18:00) with 20 min sunrise/sunset ramps.",
+            "offset": timedelta(days=58, hours=4),
+        },
+        {
             "category": "defoliation",
             "text": "Cleaned shaded lower leaves below trellis for smooth airflow and lower RH.",
             "offset": timedelta(days=51, hours=2),
         },
         {
+            "category": "note",
+            "text": "Stretch tapering off at 65 cm canopy height; dialed Leaf VPD to 1.25 kPa.",
+            "offset": timedelta(days=46, hours=3),
+        },
+        {
+            "category": "watering_feeding",
+            "text": "Transitioned to bloom nutrient ratio (EC 1.8 mS/cm, pH 6.0); peak transpiration uptake.",
+            "offset": timedelta(days=40, hours=2),
+        },
+        {
             "category": "ipm",
             "text": "Preventive underside leaf check with 30x loupe — zero pests, clean foliage.",
             "offset": timedelta(days=34, hours=5),
+        },
+        {
+            "category": "defoliation",
+            "text": "Selective upper fan-leaf tucking to open light channels to mid-canopy bud sites.",
+            "offset": timedelta(days=27, hours=3),
+        },
+        {
+            "category": "note",
+            "text": "Pre-Dark Purge keeping post-sunset humidity spike cleanly below 52% RH ceiling.",
+            "offset": timedelta(days=21, hours=2),
         },
         {
             "category": "milestone",

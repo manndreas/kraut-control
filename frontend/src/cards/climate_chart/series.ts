@@ -5,12 +5,7 @@
  */
 
 import { extractHaErrorMessage } from "../../errors.ts";
-import {
-  formatDecimal,
-  formatPercent,
-  isGermanLang,
-  resolveIntlLocale,
-} from "../../shared/format.ts";
+import { formatDateTime, formatDecimal, formatPercent, isGermanLang } from "../../shared/format.ts";
 import type {
   ClimateChartMetric,
   ClimateChartPoint,
@@ -838,42 +833,31 @@ export function formatBandShort(
   if (metric === "temp") {
     return `${formatNum(band[0], lang, 1)}–${formatNum(band[1], lang, 1)} °C`;
   }
-  const suffix = isGermanLang(lang) ? " %" : "%";
+  const suffix = isGermanLang(lang) ? "\u00a0%" : "%";
   return `${formatNum(band[0], lang, 0)}–${formatNum(band[1], lang, 0)}${suffix}`;
 }
 
 export function formatAxisTime(tsMs: number, range: ClimateChartRange, lang: string): string {
-  const locale = resolveIntlLocale(lang);
-  const dt = new Date(tsMs);
   if (range === "7d") {
-    return new Intl.DateTimeFormat(locale, {
-      weekday: "short",
-      day: "numeric",
-    }).format(dt);
+    return formatDateTime(tsMs, { weekday: "short", day: "numeric" }, lang);
   }
-  return new Intl.DateTimeFormat(locale, {
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).format(dt);
+  return formatDateTime(tsMs, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }, lang);
 }
 
 export function formatTooltipTime(tsMs: number, range: ClimateChartRange, lang: string): string {
-  const locale = resolveIntlLocale(lang);
-  const dt = new Date(tsMs);
   if (range === "7d") {
-    return new Intl.DateTimeFormat(locale, {
-      weekday: "short",
-      day: "2-digit",
-      month: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    }).format(dt);
+    return formatDateTime(
+      tsMs,
+      {
+        weekday: "short",
+        day: "2-digit",
+        month: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      },
+      lang,
+    );
   }
-  return new Intl.DateTimeFormat(locale, {
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).format(dt);
+  return formatDateTime(tsMs, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }, lang);
 }

@@ -26,12 +26,15 @@ test("formatRemainingUntil formats minutes, hours, days, German units, and < 1 m
   assert.equal(formatRemainingUntil("2026-06-02T15:00:00Z", now), "1 d 3 h");
   assert.equal(formatRemainingUntil("2026-06-02T12:00:00Z", now), "1 d");
   assert.equal(formatRemainingUntil("2026-06-01T12:00:30Z", now, "en", "< 1 min"), "< 1 min");
-  assert.equal(formatRemainingUntil("2026-06-01T12:25:00Z", now, "de"), "25 Min.");
-  assert.equal(formatRemainingUntil("2026-06-01T14:00:00Z", now, "de"), "2 Std.");
-  assert.equal(formatRemainingUntil("2026-06-01T13:42:00Z", now, "de"), "1 Std. 42 Min.");
-  assert.equal(formatRemainingUntil("2026-06-02T15:00:00Z", now, "de"), "1 T 3 Std.");
-  assert.equal(formatRemainingUntil("2026-06-02T12:00:00Z", now, "de"), "1 T");
-  assert.equal(formatRemainingUntil("2026-06-01T12:00:30Z", now, "de", "< 1 Min."), "< 1 Min.");
+  assert.equal(formatRemainingUntil("2026-06-01T12:25:00Z", now, "de"), "25\u00a0Min.");
+  assert.equal(formatRemainingUntil("2026-06-01T14:00:00Z", now, "de"), "2\u00a0Std.");
+  assert.equal(formatRemainingUntil("2026-06-01T13:42:00Z", now, "de"), "1\u00a0Std. 42\u00a0Min.");
+  assert.equal(formatRemainingUntil("2026-06-02T15:00:00Z", now, "de"), "1\u00a0T. 3\u00a0Std.");
+  assert.equal(formatRemainingUntil("2026-06-02T12:00:00Z", now, "de"), "1\u00a0T.");
+  assert.equal(
+    formatRemainingUntil("2026-06-01T12:00:30Z", now, "de", "< 1\u00a0Min."),
+    "< 1\u00a0Min.",
+  );
 });
 
 test("Lit Actuators card renders devices, opens more-info, and calls exclusion service", async () => {
@@ -2017,7 +2020,7 @@ test("Lit Actuators card applies serverNowMs clock skew, localizes DE watts, and
 
     const root = el.shadowRoot!;
     // Server-skew-adjusted countdown shows 15 Min. and wattage uses German decimal comma
-    assert.ok(root.textContent?.includes("15 Min."));
+    assert.ok(root.textContent?.includes("15\u00a0Min."));
     assert.ok(root.textContent?.includes("12,4 W"));
 
     // Transient refresh failure preserves device rows and renders inline retry banner

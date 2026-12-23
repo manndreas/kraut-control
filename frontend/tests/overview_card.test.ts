@@ -164,7 +164,7 @@ test("overview pure helpers format values, tones, icons, timers, and camera URLs
   assert.equal(formatOverviewMetricValue("temp", 25.4, "en"), "25.4 °C");
   assert.equal(formatOverviewMetricValue("temp", 25.4, "de"), "25,4 °C");
   assert.equal(formatOverviewMetricValue("rh", 54.0, "en"), "54.0%");
-  assert.equal(formatOverviewMetricValue("rh", 54.0, "de"), "54,0 %");
+  assert.equal(formatOverviewMetricValue("rh", 54.0, "de"), "54,0\u00a0%");
   assert.equal(formatOverviewMetricValue("vpd", 1.25, "en"), "1.25 kPa");
   assert.equal(formatOverviewMetricValue("vpd", null, "en"), "—");
 
@@ -174,7 +174,7 @@ test("overview pure helpers format values, tones, icons, timers, and camera URLs
   });
   assert.deepEqual(formatOverviewTargetBandParts("rh", [40.0, 50.0], "de"), {
     range: "40–50",
-    unit: " %",
+    unit: "\u00a0%",
   });
   assert.deepEqual(formatOverviewTargetBandParts("vpd", [1.1, 1.5], "de"), {
     range: "1,1–1,5",
@@ -183,13 +183,13 @@ test("overview pure helpers format values, tones, icons, timers, and camera URLs
   assert.equal(formatOverviewTargetBandParts("vpd", null, "en"), null);
 
   assert.equal(formatOverviewCuringRange(60.2, 65.1, "en"), "60–65%");
-  assert.equal(formatOverviewCuringRange(60.2, 65.1, "de"), "60–65 %");
+  assert.equal(formatOverviewCuringRange(60.2, 65.1, "de"), "60–65\u00a0%");
   assert.equal(formatOverviewCuringRange(61.1, 61.4, "en"), "61%");
-  assert.equal(formatOverviewCuringRange(61.0, null, "de"), "61 %");
+  assert.equal(formatOverviewCuringRange(61.0, null, "de"), "61\u00a0%");
   assert.equal(formatOverviewCuringRange(null, 62.0, "en"), null);
 
   assert.equal(formatOverviewWholePct(88.6, "en"), "89%");
-  assert.equal(formatOverviewWholePct(88.6, "de"), "89 %");
+  assert.equal(formatOverviewWholePct(88.6, "de"), "89\u00a0%");
   assert.equal(formatOverviewWholePct(null, "en"), "—");
   assert.equal(formatOverviewHours(14.0, "en"), "14");
   assert.equal(formatOverviewHours(14.5, "de"), "14,5");
@@ -694,7 +694,7 @@ test("kraut-control-overview-card covers light-off vs dark-period, manual overri
     const curingBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-meta="curing"]');
     assert.ok(curingBtn);
     assert.ok(curingBtn.classList.contains("is-burp"));
-    assert.ok(curingBtn.textContent?.includes("2 Gläser · 60–65 %"));
+    assert.ok(curingBtn.textContent?.includes("2 Gläser · 60–65\u00a0%"));
     // Single-line status aligns priority badge centered
     assert.ok(card.shadowRoot?.querySelector(".ov-status-row.is-single-line"));
 

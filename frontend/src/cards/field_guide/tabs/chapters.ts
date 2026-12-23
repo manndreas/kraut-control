@@ -6,6 +6,7 @@ import { html, nothing, type TemplateResult } from "lit";
 
 export { CHAPTERS_TAB_STYLES as TAB_STYLES } from "./styles_chapters.ts";
 
+import { formatDashSep } from "../../../shared/format.ts";
 import {
   matchesSearchQuery,
   matchesSearchTokens,
@@ -84,19 +85,20 @@ function glossarySourceInfo(
   file: string,
   term: string,
   t: FieldGuideUiStrings,
+  dashSep: string,
 ): { shortLabel: string; ariaLabel: string } {
   const m = /^(\d{2})-/.exec(file || "");
   if (m) {
     const shortLabel = t.hb_chapter_short.replace("{num}", m[1]);
     return {
       shortLabel,
-      ariaLabel: `${term} — ${t.read_chapter} (${shortLabel})`,
+      ariaLabel: `${term}${dashSep}${t.read_chapter} (${shortLabel})`,
     };
   }
   const shortLabel = t.hb_glossary_short;
   return {
     shortLabel,
-    ariaLabel: `${term} — ${t.open_glossary}`,
+    ariaLabel: `${term}${dashSep}${t.open_glossary}`,
   };
 }
 
@@ -174,7 +176,12 @@ export function renderChaptersTab({
     resultsTpl =
       matchedTerms.length > 0
         ? matchedTerms.map((item) => {
-            const src = glossarySourceInfo(item.file, item.term, t);
+            const src = glossarySourceInfo(
+              item.file,
+              item.term,
+              t,
+              formatDashSep(loc.number_locale),
+            );
             const showCatBadge = activeCat === null && Boolean(item.cat);
             return html`
               <article
@@ -219,7 +226,7 @@ export function renderChaptersTab({
                 ${renderExternalLink(docsUrl(ch.file), chapterLinkLabel, {
                   className: "chapter-link",
                   title: t.read_chapter,
-                  ariaLabel: `${ch.num} ${ch.title} — ${t.read_chapter}`,
+                  ariaLabel: `${ch.num} ${ch.title}${formatDashSep(loc.number_locale)}${t.read_chapter}`,
                 })}
                 <ul class="chapter-points">
                   ${(ch.points || []).map((pt) => html`<li>${pt}</li>`)}

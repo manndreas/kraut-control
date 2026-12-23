@@ -262,8 +262,8 @@
     "activity": "Activity",
     "confirm_change_operating_mode": "Change operating mode for {name}? Switching between Autopilot, Advisor, and Standby takes effect immediately on all regulated devices.",
     "confirm_change_growth_phase": "Change growth phase for {name}? Switching phases immediately updates climate, VPD, and lighting targets.",
-    "tile_pause": "Pause (30m)",
-    "tile_inspect": "Inspect (10m)",
+    "tile_pause": "Pause (30 min)",
+    "tile_inspect": "Inspect (10 min)",
     "tile_temp": "Temperature",
     "tile_humidity": "Humidity",
     "tile_max_light": "Max light",
@@ -946,7 +946,7 @@
         "**When to advance:** Switch to *Late Flower* once new white pistils slow down and bracts begin swelling (~2–3 weeks before harvest)."
       ],
       "late_flower": [
-        "Botrytis protection first: keep RH `42–48%` (`<= 52%` hard max), dew-point spread `>= 3.5 °C`, and inspect dense tops daily.",
+        "Botrytis protection first: keep RH `42–48%` (`≤ 52%` hard max), dew-point spread `≥ 3.5 °C`, and inspect dense tops daily.",
         "Slightly cooler temps (`22–24 °C`) and gentle DLI taper (`35–45`) plausibly reduce loss of volatile monoterpenes.",
         "Inspect glandular trichomes on flower **bracts** (not sugar leaves) at `30×–60×` for cloudy + `10–30%` amber ripeness.",
         "**When to advance:** Press **Finish run (Drying)** once bract trichomes are mostly cloudy with `10–30%` amber."
@@ -959,7 +959,7 @@
       ],
       "curing": [
         "Fill airtight jars `70–75%` full and keep in darkness at `17–21 °C` inside the golden `58–62% RH` (`aw 0.58–0.62`) zone.",
-        "Burp jars for `10–15 min` whenever container RH hits `>= 64%` (spread out briefly if any jar spikes above `68%`).",
+        "Burp jars for `10–15 min` whenever container RH hits `≥ 64%` (spread out briefly if any jar spikes above `68%`).",
         "Flavor and smoothness peak after `2–4 weeks` of stable curing.",
         "**When to advance:** Keep jars sealed at `58–62% RH` for long-term storage, or press **Start new run** when starting your next cycle."
       ]
@@ -1386,7 +1386,7 @@
     "akf_tooltip_label": "About carbon filter wear",
     "akf_tooltip": "Humidity-weighted wear hours (replace around {max} h). Above 60% RH, water vapor accelerates carbon saturation quadratically.",
     "akf_alert_replace": "Carbon filter due ({pct}%) — replace filter and reset counter.",
-    "akf_progress": "{used} / {max} h",
+    "akf_progress": "{used}/{max} h",
     "akf_status_ok": "Good",
     "akf_status_warning": "Plan replacement",
     "akf_status_replace": "Replace filter",

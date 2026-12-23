@@ -472,7 +472,7 @@ test("kraut-control-phase-tip-card adapts target grid via @container, renders in
     });
     const phaseBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(".pt-phase-btn");
     expect(phaseBtn).not.toBeNull();
-    expect(phaseBtn!.getAttribute("aria-label")).toBe("Späte Blüte — Wachstumsphase wechseln");
+    expect(phaseBtn!.getAttribute("aria-label")).toBe("Späte Blüte – Wachstumsphase wechseln");
     expect(phaseBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
     phaseBtn!.click();
     expect(moreInfoId).toBe("select.blutezelt_growth_phase");

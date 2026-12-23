@@ -271,12 +271,10 @@ async def test_entry_runs_unloaded_fixes(hass: Any) -> None:
 
     from homeassistant.config_entries import ConfigEntryState
 
-    from custom_components.kraut_control.const import CONF_GENETICS_TYPE
     from custom_components.kraut_control.engine import GrowthPhase, OperatingMode
     from custom_components.kraut_control.persistence import KrautControlStore
     from custom_components.kraut_control.runs.entry_runs import (
         async_clear_irrigation_lockout,
-        async_start_new_run_for_entry,
     )
 
     from ._helpers import make_growbox_entry
@@ -290,43 +288,17 @@ async def test_entry_runs_unloaded_fixes(hass: Any) -> None:
     entry.add_to_hass(hass)
     # Stale runtime_data while NOT LOADED must NOT be invoked
     dead_coord = SimpleNamespace(
-        async_start_new_run=AsyncMock(),
         async_clear_zone_lockout=AsyncMock(),
     )
     entry.runtime_data = SimpleNamespace(coordinator=dead_coord)
     assert entry.state is not ConfigEntryState.LOADED
 
-    # 1) Unloaded clear_lockout with no store yet preserves configured phase & mode defaults
+    # Unloaded clear_lockout with no store yet preserves configured phase & mode defaults
     assert await async_clear_irrigation_lockout(hass, entry, "zone_1") is True
     dead_coord.async_clear_zone_lockout.assert_not_awaited()
     loaded_state = await KrautControlStore(hass, entry.entry_id).async_load()
     assert loaded_state.active_phase is GrowthPhase.LATE_FLOWER
     assert loaded_state.operating_mode is OperatingMode.ADVISOR
-
-    # 2) Unloaded start_new_run writes sanitized genetics_type, not invalid raw strings
-    await async_start_new_run_for_entry(
-        hass,
-        entry,
-        initial_phase=GrowthPhase.EARLY_VEG,
-        run_name="Run 2",
-        phase_day=1,
-        operating_mode=OperatingMode.AUTOPILOT,
-        genetics_type="  AUTOFLOWER  ",
-    )
-    dead_coord.async_start_new_run.assert_not_awaited()
-    assert entry.data[CONF_GENETICS_TYPE] == "autoflower"
-
-    await async_start_new_run_for_entry(
-        hass,
-        entry,
-        initial_phase=GrowthPhase.EARLY_VEG,
-        run_name="Run 3",
-        phase_day=1,
-        operating_mode=OperatingMode.AUTOPILOT,
-        genetics_type="not_a_real_genetics",
-    )
-    # Invalid genetics must NOT overwrite entry.data with an unvalidated string
-    assert entry.data[CONF_GENETICS_TYPE] == "autoflower"
 
 
 def test_coercion_and_entity_state_helpers(hass: Any) -> None:

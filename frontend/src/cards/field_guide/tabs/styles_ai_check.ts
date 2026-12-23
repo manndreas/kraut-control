@@ -857,7 +857,6 @@ export const AI_CHECK_TAB_STYLES = css`
   }
   .ai-md-table-wrap {
     overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
     margin: 10px 0;
     border-radius: var(--kc-radius-s);
     border: 1px solid var(--kc-divider);

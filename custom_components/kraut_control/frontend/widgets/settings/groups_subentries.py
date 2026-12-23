@@ -404,6 +404,7 @@ def _build_irrigation_zone_rows(
         or abs(daily_s - DEFAULT_DAILY_MAX_SECONDS) > 1e-6
         or abs(interval_h - DEFAULT_INTERVAL_HOURS) > 1e-6
     )
+    max_prefix = "max.\u00a0" if ctx.lang == "de" else "max "
     rows.append(
         make_row(
             ctx,
@@ -413,13 +414,13 @@ def _build_irrigation_zone_rows(
             row_id=f"{ctx.entry.entry_id}:irr:{sid}:watchdogs",
             value_display=(
                 f"{format_number(pulse_s, ctx.lang, decimals=0)} s · "
-                f"max {format_number(wd_s, ctx.lang, decimals=0)} s / "
+                f"{max_prefix}{format_number(wd_s, ctx.lang, decimals=0)} s / "
                 f"{format_number(daily_s, ctx.lang, decimals=0)} s/d · "
                 f"{format_number(interval_h, ctx.lang, decimals=0)} h"
             ),
             default_display=(
                 f"{format_number(default_pulse_s, ctx.lang, decimals=0)} s · "
-                f"max {DEFAULT_MAX_PULSE_WATCHDOG_SECONDS} s / "
+                f"{max_prefix}{DEFAULT_MAX_PULSE_WATCHDOG_SECONDS} s / "
                 f"{DEFAULT_DAILY_MAX_SECONDS} s/d · {DEFAULT_INTERVAL_HOURS} h"
             ),
             is_modified=is_wd_mod,

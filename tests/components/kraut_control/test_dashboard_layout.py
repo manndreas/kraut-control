@@ -1285,9 +1285,11 @@ async def test_cockpit_mode_phase_guardrails_and_overview_readonly(
         assert "confirmation" not in cockpit_tiles[btn_eid]["tap_action"]
 
     # 3) English standalone cockpit section + YAML export has zero anchors/aliases
+    from homeassistant.util.yaml import dump as yaml_dump
+
     from custom_components.kraut_control.frontend.dashboard import (
+        build_dashboard_config,
         build_section_config,
-        export_dashboard_yaml,
     )
 
     en_cockpit = build_section_config(hass, section="cockpit", growbox="Flower Box", language="en")
@@ -1300,7 +1302,7 @@ async def test_cockpit_mode_phase_guardrails_and_overview_readonly(
         "Change growth phase for Flower Box?"
         in en_tiles["select.flower_box_growth_phase"]["tap_action"]["confirmation"]["text"]
     )
-    exported_yaml = export_dashboard_yaml(hass)
+    exported_yaml = yaml_dump(build_dashboard_config(hass))
     assert "&id" not in exported_yaml
     assert "*id" not in exported_yaml
 
@@ -1653,7 +1655,6 @@ async def test_dashboard_panel_sync_reload_guard_entity_registry_and_entry_prece
         async_sync_sidebar_dashboard,
         build_section_config,
         build_view_config,
-        export_dashboard_yaml,
     )
     from custom_components.kraut_control.frontend.dashboard.common import _resolve_entry_in_list
     from custom_components.kraut_control.identifiers import entity_unique_id
@@ -1874,7 +1875,6 @@ async def test_dashboard_panel_sync_reload_guard_entity_registry_and_entry_prece
     assert isinstance(res, dict)
     assert res["format"] == "yaml"
     assert "Alle Growboxen" in str(res["yaml"])
-    assert "Alle Growboxen" in export_dashboard_yaml(hass, language="de")
 
     # Disable sidebar & guide on both tents -> field_guide_path becomes None cleanly.
     for entry in (t_dash, t_space):

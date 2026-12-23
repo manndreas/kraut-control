@@ -281,7 +281,7 @@ def test_command_state_transition_and_locale_formatting() -> None:
             },
             language="de-DE",
         )
-        == "Abluft 40% → 50% (Abluft nutzt kühlere Zuluft · P3)"
+        == "Abluft 40\u00a0% → 50\u00a0% (Abluft nutzt kühlere Zuluft · P3)"
     )
     assert (
         format_activity_message(
@@ -760,7 +760,7 @@ async def test_meltem_inactive_and_manual_hold_release_logbook_wording(
         },
         language="de",
     )
-    assert msg_de_unknown == "Raumlüftung (manuell gehalten) → 20% (Raumlüftungs-Schub · P3)"
+    assert msg_de_unknown == "Raumlüftung (manuell gehalten) → 20\u00a0% (Raumlüftungs-Schub · P3)"
 
     msg_en_unknown = format_activity_message(
         {
@@ -790,7 +790,7 @@ async def test_meltem_inactive_and_manual_hold_release_logbook_wording(
         language="de",
     )
     assert msg_de_known == (
-        "Raumlüftung 100% → 20% (nach manueller Haltezeit · Raumlüftungs-Schub · P3)"
+        "Raumlüftung 100\u00a0% → 20\u00a0% (nach manueller Haltezeit · Raumlüftungs-Schub · P3)"
     )
 
     msg_en_onoff = format_activity_message(

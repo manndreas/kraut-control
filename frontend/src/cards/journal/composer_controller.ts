@@ -37,7 +37,7 @@ import {
 } from "./formatters.ts";
 import { isoToDatetimeLocal } from "./timeline.ts";
 
-export const COMPOSER_PICKER_PAGE_SIZE = 24;
+const COMPOSER_PICKER_PAGE_SIZE = 24;
 
 export interface JournalComposerOptions {
   getHass: () => HomeAssistant | null;

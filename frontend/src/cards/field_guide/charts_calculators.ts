@@ -87,7 +87,7 @@ export function renderVpdHeatmapSvg({
   const xTicks = [14, 18, 22, 26, 30, 34]
     .map(
       (tv) =>
-        `<text x="${xOfT(tv).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10.5" fill="var(--secondary-text-color, #888)">${tv}°</text>`,
+        `<text x="${xOfT(tv).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10.5" fill="var(--secondary-text-color, #888)">${tv}\u00a0°C</text>`,
     )
     .join("");
   const yTicks = [30, 50, 70, 85]

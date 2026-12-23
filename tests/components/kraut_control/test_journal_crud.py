@@ -566,9 +566,7 @@ async def test_run_metadata_genetics_yield_and_options_flow(
     assert j_ws["selected_run"]["export_zip_url"].endswith(f"/{entry.entry_id}/run-001")
     assert len(j_ws["phases"]) >= 1
 
-    # 5) Run lifecycle services (genetics + dry_yield_grams) and offline helper
-    from custom_components.kraut_control.runs.entry_runs import async_start_new_run_for_entry
-
+    # 5) Run lifecycle services (genetics + dry_yield_grams)
     await coord.async_start_new_run(
         initial_phase=GrowthPhase.SEEDLING,
         phase_day=1,
@@ -585,21 +583,6 @@ async def test_run_metadata_genetics_yield_and_options_flow(
     )
     assert coord.stored_state.last_run_summary is not None
     assert coord.stored_state.last_run_summary.metadata.dry_yield_grams == 142.5
-
-    # Offline helper path (unloaded entry) also persists genetics
-    assert await hass.config_entries.async_unload(entry.entry_id)
-    await hass.async_block_till_done()
-    entry.runtime_data = None
-    await async_start_new_run_for_entry(
-        hass,
-        entry,
-        initial_phase=GrowthPhase.EARLY_VEG,
-        phase_day=1,
-        operating_mode=OperatingMode.AUTOPILOT,
-        run_name="Offline Photo Run",
-        genetics_type=GeneticsType.PHOTOPERIOD,
-    )
-    assert entry.data[CONF_GENETICS_TYPE] == GeneticsType.PHOTOPERIOD.value
 
 
 async def test_journal_timestamp_parsing_history_pickers_and_bounds(

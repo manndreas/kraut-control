@@ -19,7 +19,7 @@ export interface AiHistoryTurnPayload {
   content: string;
 }
 
-export class AiAbortError extends Error {
+class AiAbortError extends Error {
   constructor() {
     super("AI request aborted");
     this.name = "AbortError";

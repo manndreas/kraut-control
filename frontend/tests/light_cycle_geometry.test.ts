@@ -249,18 +249,18 @@ describe("light_cycle/geometry formatting helpers", () => {
     expect(formatCountdownMinutes(-5)).toBe("< 1 min");
     expect(formatCountdownMinutes(0.2, "< 1 Min.", "de")).toBe("< 1 Min.");
     expect(formatCountdownMinutes(18)).toBe("18 min");
-    expect(formatCountdownMinutes(18, "< 1 Min.", "de")).toBe("18 Min.");
+    expect(formatCountdownMinutes(18, "< 1\u00a0Min.", "de")).toBe("18\u00a0Min.");
     expect(formatCountdownMinutes(120)).toBe("2 h");
-    expect(formatCountdownMinutes(120, "< 1 Min.", "de")).toBe("2 Std.");
+    expect(formatCountdownMinutes(120, "< 1\u00a0Min.", "de")).toBe("2\u00a0Std.");
     expect(formatCountdownMinutes(635)).toBe("10 h 35 min");
-    expect(formatCountdownMinutes(635, "< 1 Min.", "de")).toBe("10 Std. 35 Min.");
+    expect(formatCountdownMinutes(635, "< 1\u00a0Min.", "de")).toBe("10\u00a0Std. 35\u00a0Min.");
 
     expect(formatRampDuration(20, 20, "en")).toBe("20 min");
-    expect(formatRampDuration(20, 20, "de")).toBe("20 Min.");
+    expect(formatRampDuration(20, 20, "de")).toBe("20\u00a0Min.");
     expect(formatRampDuration(15, 30, "en")).toBe("15 / 30 min");
-    expect(formatRampDuration(15, 30, "de")).toBe("15 / 30 Min.");
+    expect(formatRampDuration(15, 30, "de")).toBe("15 / 30\u00a0Min.");
     expect(formatRampDuration(60, 90, "en")).toBe("1 h / 1 h 30 min");
-    expect(formatRampDuration(0, 25, "de")).toBe("25 Min.");
+    expect(formatRampDuration(0, 25, "de")).toBe("25\u00a0Min.");
 
     expect(minToPct(-10)).toBe(0);
     expect(minToPct(720)).toBe(50);
@@ -319,7 +319,7 @@ describe("light_cycle/geometry formatting helpers", () => {
           current_light_power_w: 145.4,
         }),
       ),
-    ).toEqual({ isOn: true, text: "An · 75 % · 145 W" });
+    ).toEqual({ isOn: true, text: "An · 75\u00a0% · 145 W" });
 
     // On via is_lights_on fallback, low power (< 10 W with 1 decimal), 0% omitted
     expect(
@@ -685,6 +685,6 @@ describe("light_cycle/geometry formatting helpers", () => {
         }),
         "de",
       ),
-    ).toEqual({ isOn: true, text: "An · 75 % · 4,3 W" });
+    ).toEqual({ isOn: true, text: "An · 75\u00a0% · 4,3 W" });
   });
 });

@@ -94,10 +94,10 @@ from custom_components.kraut_control.frontend.field_guide import (
     chapter_url,
     cockpit_guide_heading,
     compute_tent_guide_deviations,
-    normalize_guide_language,
     serialize_phase_reference,
     serialize_substrate_reference,
 )
+from custom_components.kraut_control.i18n import normalize_language
 
 from ._helpers import make_growbox_entry
 
@@ -274,11 +274,11 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
 
 def test_field_guide_metadata_and_markdown_bilingual_coverage() -> None:
     """Verify language normalization, decimal formatting, AKF caps, and bilingual builders."""
-    assert normalize_guide_language("de-DE") == "de"
-    assert normalize_guide_language("DE") == "de"
-    assert normalize_guide_language("en-US") == "en"
-    assert normalize_guide_language("fr") == "en"
-    assert normalize_guide_language(None) == "en"
+    assert normalize_language("de-DE") == "de"
+    assert normalize_language("DE") == "de"
+    assert normalize_language("en-US") == "en"
+    assert normalize_language("fr") == "en"
+    assert normalize_language(None) == "en"
 
     assert cockpit_guide_heading("en") == "Field Guide · Phase Tip"
     assert cockpit_guide_heading("de") == "Kraut-Guide · Phasen-Tipp"
@@ -887,7 +887,7 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     maint_tile = next(
         c for c in all_tent_cards if str(c.get("entity", "")).endswith("_maintenance_pause_30_min")
     )
-    assert maint_tile["name"] == "Pause (30m)"
+    assert maint_tile["name"] == "Pause (30 min)"
     assert maint_tile["hide_state"] is True
     assert maint_tile["tap_action"]["perform_action"] == "button.press"
     assert maint_tile["icon_tap_action"] == maint_tile["tap_action"]
@@ -986,7 +986,9 @@ async def test_modular_view_section_strategies_and_hydration_websockets(
     hass: HomeAssistant,
 ) -> None:
     """Verify view/section strategies, self-hydrating WS endpoints, and empty/fallback paths."""
-    hass.data.pop("kraut_control_frontend_registered", None)
+    from custom_components.kraut_control.frontend import _REGISTERED_KEY
+
+    hass.data.pop(_REGISTERED_KEY, None)
     await async_setup_frontend(hass)
     ws_handlers = hass.data["websocket_api"]
     dash_ws, _ = ws_handlers[WS_TYPE_DASHBOARD_CONFIG]
@@ -1506,10 +1508,10 @@ async def test_phase_tip_live_targets_nav_paths_de_spacing_and_post_harvest(
 def test_docs_urls_pinned_to_manifest_release_tag(tmp_path: Path) -> None:
     """Verify GitHub docs URLs pin to the manifest release tag with safe main fallback."""
     from custom_components.kraut_control.const import (
-        DOCS_GIT_REF,
-        DOCS_GUIDE_BASE_URL,
-        DOCS_HARDWARE_RECIPES_URL,
         _read_manifest_version,
+        docs_git_ref,
+        docs_guide_base_url,
+        docs_hardware_recipes_url,
         resolve_docs_ref,
     )
 
@@ -1519,14 +1521,14 @@ def test_docs_urls_pinned_to_manifest_release_tag(tmp_path: Path) -> None:
         )
     )
     expected_ref = f"v{manifest['version']}"
-    assert DOCS_GIT_REF == expected_ref
-    assert DOCS_GUIDE_BASE_URL == (
+    assert docs_git_ref() == expected_ref
+    assert docs_guide_base_url() == (
         f"https://github.com/manndreas/kraut-control/blob/{expected_ref}/docs/guide"
     )
-    assert DOCS_HARDWARE_RECIPES_URL == (
+    assert docs_hardware_recipes_url() == (
         f"https://github.com/manndreas/kraut-control/blob/{expected_ref}/docs/HARDWARE_RECIPES.md"
     )
-    assert chapter_url("planning", "en").startswith(f"{DOCS_GUIDE_BASE_URL}/en/")
+    assert chapter_url("planning", "en").startswith(f"{docs_guide_base_url()}/en/")
 
     assert resolve_docs_ref("0.12.0") == "v0.12.0"
     assert resolve_docs_ref("1.0.0-rc1") == "v1.0.0-rc1"

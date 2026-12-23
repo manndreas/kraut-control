@@ -8,7 +8,7 @@ solenoid valves.
 
 ## Prerequisites
 
-- **Home Assistant `2026.11.0` or newer**
+- **Home Assistant `2026.12.3` or newer**
 - At least one **temperature** sensor (`sensor.*` with `device_class:
   temperature`) and one **relative humidity** sensor (`sensor.*` with
   `device_class: humidity`) inside your growbox or drying tent.

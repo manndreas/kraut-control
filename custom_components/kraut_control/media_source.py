@@ -18,6 +18,7 @@ from homeassistant.components.media_source import (
 )
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.event import async_call_later
+from homeassistant.util.hass_dict import HassKey
 
 from .advisors.ai import (
     AI_UPLOAD_MAX_BYTES,
@@ -29,7 +30,7 @@ from .advisors.ai import (
 )
 from .const import DOMAIN
 
-_STORE_KEY: Final = f"{DOMAIN}_ephemeral_ai_photos"
+_STORE_KEY: HassKey[dict[str, EphemeralAIPhoto]] = HassKey(f"{DOMAIN}_ephemeral_ai_photos")
 _UPLOAD_PREFIX: Final = "ai_upload/"
 
 

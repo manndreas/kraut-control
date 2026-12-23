@@ -345,15 +345,11 @@ def test_sync_translations_tool_checks_lists_hassfest_terminology_and_card_i18n(
     assert st.main(["--check"]) == 0
     assert st.sync_card_i18n(check_only=True) is True
 
-    # Per-card i18n sync writes expected files, detects stale extra files, and cleans up legacy file
+    # Per-card i18n sync writes expected files and detects stale extra files
     out_dir = tmp_path / "i18n"
-    legacy_path = tmp_path / "card_i18n.ts"
-    legacy_path.write_text("// legacy monolith\n", encoding="utf-8")
     monkeypatch.setattr(st, "CARD_I18N_OUTPUT_DIR", out_dir)
-    monkeypatch.setattr(st, "LEGACY_CARD_I18N_PATH", legacy_path)
     assert st.sync_card_i18n(check_only=True) is False
     assert st.sync_card_i18n(check_only=False) is False
-    assert not legacy_path.exists()
     assert (out_dir / "locales.ts").is_file()
     assert (out_dir / "status_card.ts").is_file()
     assert st.sync_card_i18n(check_only=True) is True

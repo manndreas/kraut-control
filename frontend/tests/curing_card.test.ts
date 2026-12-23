@@ -238,7 +238,7 @@ test("pure curing helpers compute shared gauge scales, icons, tones, ages, defau
   assert.equal(formatCompactNum(14.5, "de"), "14,5");
   assert.equal(formatCompactNum(Number.NaN, "en"), "—");
   assert.equal(formatPercent(65.2, 1, "en"), "65.2%");
-  assert.equal(formatPercent(65.2, 1, "de"), "65,2 %");
+  assert.equal(formatPercent(65.2, 1, "de"), "65,2\u00a0%");
   assert.equal(formatPercent(Number.NaN, 1, "en"), "—");
   assert.equal(formatTemp(19.4, "en"), "19.4 °C");
   assert.equal(formatTemp(19.4, "de"), "19,4 °C");
@@ -326,7 +326,7 @@ test("pure curing helpers compute shared gauge scales, icons, tones, ages, defau
     }),
   ];
   const allNoteDe = buildBurpJournalNote(allOkContainers, "de", CURING_CARD_I18N.de);
-  assert.equal(allNoteDe, "Curing-Gläser gelüftet (Jar 1 — Top Colas: 60,5 % rF, Glas 2: —)");
+  assert.equal(allNoteDe, "Curing-Gläser gelüftet (Jar 1 — Top Colas: 60,5\u00a0% rF, Glas 2: —)");
   assert.equal(buildBurpJournalNote([], "en", CURING_CARD_I18N.en), "Burped curing jars");
 });
 
@@ -687,7 +687,7 @@ test("curing-card handles push updates, honest reset states, curing context, emp
       }),
     );
     await settle(card);
-    assert.ok((card.shadowRoot?.textContent || "").includes("über 64 % rF"));
+    assert.ok((card.shadowRoot?.textContent || "").includes("über 64\u00a0% rF"));
 
     pushRef.cb?.(
       makePayload({

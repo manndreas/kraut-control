@@ -347,7 +347,7 @@ async def test_actuator_overview_ws_exclusion_service_reload_and_shared_room(
     assert "switch.wt_pump" in by_id
     assert "fan.wt_kwl" in by_id
     assert "cover.wt_shade" in by_id
-    assert by_id["number.wt_exhaust"]["actual_label"] == "Stufe 4 (40 %)"
+    assert by_id["number.wt_exhaust"]["actual_label"] == "Stufe 4 (40\u00a0%)"
     assert by_id["switch.wt_pump"]["scope"] == "irrigation"
     assert by_id["switch.wt_pump"]["scope_label"] == "Bed 1"
     assert by_id["fan.wt_kwl"]["scope"] == "lung_room"
@@ -750,7 +750,7 @@ async def test_capability_honest_actuator_formatting(
     )
     assert row_hum_plug["actual_label"] == "An"
     assert row_hum_plug["target_label"] == "An"
-    assert row_hum_plug["target_hint"] == "(Ziel 57 % rF)"
+    assert row_hum_plug["target_hint"] == "(Ziel 57\u00a0% rF)"
     assert row_hum_plug["is_converged"] is True
 
     hass.states.async_set("humidifier.tent_hum", "on", {"humidity": 55})
@@ -890,8 +890,11 @@ async def test_capability_honest_actuator_formatting(
         == "Closed (80%)"
     )
     assert _format_composite_vent_target(20.0, 20.0, labels_en, lang="en") == "20%"
-    assert _format_composite_vent_target(20.0, 20.0, labels_de, lang="de") == "20 %"
-    assert _format_composite_vent_target(20.0, 30.0, labels_de, lang="de") == "Zu 20 % · Ab 30 %"
+    assert _format_composite_vent_target(20.0, 20.0, labels_de, lang="de") == "20\u00a0%"
+    assert (
+        _format_composite_vent_target(20.0, 30.0, labels_de, lang="de")
+        == "Zu 20\u00a0% · Ab 30\u00a0%"
+    )
     assert (
         _format_actual_state(
             hass,
@@ -912,7 +915,7 @@ async def test_capability_honest_actuator_formatting(
             lang="de",
             capability="variable",
         )
-        == "Geschlossen (80 %)"
+        == "Geschlossen (80\u00a0%)"
     )
 
     hass.states.async_set("light.onoff_tent", "on", {"supported_color_modes": ["onoff"]})
@@ -972,8 +975,8 @@ async def test_composite_kwl_ventilation_row_and_channel_helpers(hass: HomeAssis
     )
     assert row_kwl["extract_entity_id"] == "fan.kwl_extract"
     assert row_kwl["name"] == "Raumlüftung (Zu-/Abluft)"
-    assert row_kwl["actual_label"] == "Zu 20 % · Ab 20 %"
-    assert row_kwl["target_label"] == "20 %"
+    assert row_kwl["actual_label"] == "Zu 20\u00a0% · Ab 20\u00a0%"
+    assert row_kwl["target_label"] == "20\u00a0%"
     assert row_kwl["is_converged"] is True
 
     hass.states.async_set(
@@ -1411,7 +1414,7 @@ async def test_dual_role_actuator_entity_id_dedup_and_locale_sensor_rh(
 
     ov_de = build_actuator_overview_response(hass, growbox="Dual Role Tent", language="de")
     rh_de = next(s for s in ov_de.get("sensors", []) if s["entity_id"] == "sensor.dr_rh")
-    assert rh_de["value_label"] == "46 %"
+    assert rh_de["value_label"] == "46\u00a0%"
 
     # nav_summary must deduplicate dual-role bindings to 1 physical device and resolve subview URLs
     from custom_components.kraut_control.const import CONF_REGISTER_SIDEBAR_DASHBOARD

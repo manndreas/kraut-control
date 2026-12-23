@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from homeassistant.core import HomeAssistant
+from homeassistant.util.hass_dict import HassKey
 
 from .dashboard import (
     build_dashboard_config,
     build_field_guide_payload,
     build_section_config,
     build_view_config,
-    export_dashboard_yaml,
 )
 from .export_zip_view import KrautControlExportZipView, async_cleanup_stale_export_temp_files
 from .panel import (
@@ -57,10 +57,9 @@ __all__ = [
     "build_section_config",
     "build_settings_catalog_response",
     "build_view_config",
-    "export_dashboard_yaml",
 ]
 
-_REGISTERED_KEY = "kraut_control_frontend_registered"
+_REGISTERED_KEY: HassKey[bool] = HassKey("kraut_control_frontend_registered")
 
 
 async def async_setup_frontend(hass: HomeAssistant) -> None:

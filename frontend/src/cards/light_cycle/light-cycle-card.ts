@@ -19,7 +19,7 @@ import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { LIGHT_CYCLE_I18N, type LightCycleI18nKey } from "../../generated/i18n/light_cycle.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
-import { formatDuration } from "../../shared/format.ts";
+import { formatDashSep, formatDuration } from "../../shared/format.ts";
 import {
   KC_ALERT_STYLES,
   KC_BUTTON_STYLES,
@@ -1022,7 +1022,11 @@ export class KrautControlLightCycleCard extends LitElement {
                           label=${this._lbl("ramp_label")}
                           text=${[formatRampWindows(geom), this._lbl("ramp_tooltip")]
                             .filter(Boolean)
-                            .join(" — ")}
+                            .join(
+                              formatDashSep(
+                                resolveCardLang(this._widget.hass, this._config.language),
+                              ),
+                            )}
                         ></kc-tooltip>
                       </span>
                     `

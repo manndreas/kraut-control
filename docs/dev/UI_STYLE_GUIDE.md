@@ -293,9 +293,13 @@ lowest urgency:
     never strand the icon alone.
 - **Locale-aware formatting & concise bilingual microcopy (`en` / `de`):**
   - Use shared cached `Intl` formatters in
-    [shared/format.ts](../../frontend/src/shared/format.ts) with typographic
-    minus (`−`, never `−0.0`), German decimal comma, and DIN 5008 percent
-    spacing (`84,7 %` DE vs. `84.7%` EN).
+    [shared/format.ts](../../frontend/src/shared/format.ts)
+    (`formatNumberIntl()`, `formatInteger()`, `formatDateTime()`,
+    `formatDashSep()`, `formatQuotes()`) with typographic minus (`−`, never
+    `−0.0`), German decimal comma, DIN 5008 non-breaking spaces (`\u00a0`)
+    before German `%` (`84,7 %` DE vs. `84.7%` EN) and abbreviated duration
+    units (`Min.`, `Std.`, `T.`, `s`), spaced en-dashes (` – `) in DE vs.
+    ` — ` in EN, and German quotes (`„…“` vs. `“…”`).
   - Keep chip and legend labels concise (especially in German) so pills do not
     wrap awkwardly at `360px`; put detailed explanations into `<kc-tooltip>`.
   - Never display stale-looking `in 0 min` countdowns — show `< 1 min` /

@@ -1,17 +1,17 @@
-# 01 — Genetik & Botanik
+# 01 – Genetik & Botanik
 
 [🏠 Handbuch-Start](./README.md) · [📖 Glossar](./glossar.md) · [🌐 English](../en/01-genetics-and-botany.md) · [← 00 Planung & Setup](./00-planung-und-setup-basics.md) · [02 Licht & Photosynthese →](./02-licht-und-photosynthese.md)
 
 **Lesezeit:** ~5 Min. · **Passende Tech-Doku:** [Setup-Guide](../../SETUP.md)
 
-Kein Klimaregler, keine High-End-LED und kein Dünger kann Eigenschaften herbeizaubern, die nicht bereits in der DNA deiner Pflanze angelegt sind. Die Genetik bestimmt die Obergrenze für Wuchskraft, Blütenstruktur, Schimmelresistenz, Blütedauer und Aromaprofil — während dein Indoor-Klima entscheidet, wie viel dieses Potenzials du tatsächlich in der Ernte wiederfindest. Dieses Kapitel führt dich von der Sorten- und Saatgutwahl über die sichere Keimung bis zu Lebensphasen, Stecklingen und Stressprävention.
+Kein Klimaregler, keine High-End-LED und kein Dünger kann Eigenschaften herbeizaubern, die nicht bereits in der DNA deiner Pflanze angelegt sind. Die Genetik bestimmt die Obergrenze für Wuchskraft, Blütenstruktur, Schimmelresistenz, Blütedauer und Aromaprofil – während dein Indoor-Klima entscheidet, wie viel dieses Potenzials du tatsächlich in der Ernte wiederfindest. Dieses Kapitel führt dich von der Sorten- und Saatgutwahl über die sichere Keimung bis zu Lebensphasen, Stecklingen und Stressprävention.
 
 > [!TIP]
 > **Kurzfassung (TL;DR)**
 >
 > - Der **Genotyp** ist der DNA-Bauplan; der **Phänotyp** ist das reale Ergebnis im Zelt (`Phänotyp = Genetik + Umwelt + G×E` (Falconer & Mackay, 1996)).
 > - **Photoperiodische feminisierte Samen** sind für Einsteiger meist am verzeihendsten, weil du den Blütestart selbst wählst und frühe Fehler vorher auswachsen können.
-> - **Unbestäubte weibliche Blüten** bilden die harz- und terpenreichen Drüsentrichome — vermeide Störlicht und Dauerstress, um Pollensäcke (Zwitter) auszuschließen.
+> - **Unbestäubte weibliche Blüten** bilden die harz- und terpenreichen Drüsentrichome – vermeide Störlicht und Dauerstress, um Pollensäcke (Zwitter) auszuschließen.
 
 ## Auf dieser Seite
 
@@ -29,22 +29,22 @@ Kein Klimaregler, keine High-End-LED und kein Dünger kann Eigenschaften herbeiz
 
 Ignoriere beim Sortenkauf blumige Werbesuperlative und schau stattdessen auf handfeste Merkmale, die zu deiner Growbox passen:
 
-- **Feminisierte vs. reguläre Samen:** **Feminisierte Samen** liefern zu ~`99%` weibliche Pflanzen und sparen in kleinen Zelten Platz und Zeit. **Reguläre Samen** ergeben ca. `50%` männliche und `50%` weibliche Pflanzen — spannend für eigene Zucht oder robuste Mutterpflanzen, erfordern aber Aussortieren.
-- **Samen vs. Stecklinge:** Samen starten schädlingsfrei mit starker Pfahlwurzel, sind aber genetische Individuen. **Stecklinge** aus seriöser Quelle sparen die Keimung und liefern identische Wuchshöhe und Erntezeit — fremde Stecklinge *immer* `10–14 Tage` in Quarantäne beobachten, um keine Schädlinge oder Viroide einzuschleppen.
+- **Feminisierte vs. reguläre Samen:** **Feminisierte Samen** liefern zu ~`99 %` weibliche Pflanzen und sparen in kleinen Zelten Platz und Zeit. **Reguläre Samen** ergeben ca. `50 %` männliche und `50 %` weibliche Pflanzen – spannend für eigene Zucht oder robuste Mutterpflanzen, erfordern aber Aussortieren.
+- **Samen vs. Stecklinge:** Samen starten schädlingsfrei mit starker Pfahlwurzel, sind aber genetische Individuen. **Stecklinge** aus seriöser Quelle sparen die Keimung und liefern identische Wuchshöhe und Erntezeit – fremde Stecklinge *immer* `10–14 Tage` in Quarantäne beobachten, um keine Schädlinge oder Viroide einzuschleppen.
 - **Sorte ans Zelt anpassen:** In niedrigeren Zelten (`160–180 cm`) sind **kompakte Linien mit moderatem Stretch (`8–9 Wochen` Blüte)** deutlich entspannter als hochwüchsige `11–13-Wochen`-Sorten. In feuchteren Kellern lohnen Sorten mit **luftigerer Blütenstruktur und guter Botrytis-Resistenz**.
 - **Misch-Zelte simpel halten:** Vier völlig unterschiedliche Sorten unter einer Lampe führen oft dazu, dass eine Pflanze an die LED stößt, während die kleine Nachbarin im Schatten verkümmert. In den ersten Grows machen ein bis zwei ähnlich wachsende Sorten das Leben enorm leichter.
 
 ## Genotyp, Phänotyp & Chemotyp
 
-Jeder Samen besitzt einen eigenen **Genotyp** (seinen genetischen Code) — selbst zwei Samen aus derselben Packung ähneln sich wie Geschwister, sind aber keine Kopien. Was du real im Zelt siehst, riechst und erntest, ist der **Phänotyp**:
+Jeder Samen besitzt einen eigenen **Genotyp** (seinen genetischen Code) – selbst zwei Samen aus derselben Packung ähneln sich wie Geschwister, sind aber keine Kopien. Was du real im Zelt siehst, riechst und erntest, ist der **Phänotyp**:
 
 ```text
 Phänotyp = Genotyp (G) + Umwelt (E) + Wechselwirkung (G × E)
 ```
 
-Zwei identische Stecklinge teilen exakt denselben Genotyp, doch eine Pflanze bei `25 °C` und `45 mol/m²/d` DLI entwickelt sich sichtbar und aromatisch anders als ein Klon bei `19 °C` und schwachem Licht. Spürbar kühlere Nächte in der Endblüte können beispielsweise violette Anthocyane sichtbar machen — allerdings nur bei genetisch dafür veranlagten Linien; Kälte verstärkt die Farbe, erzeugt sie aber nicht.
+Zwei identische Stecklinge teilen exakt denselben Genotyp, doch eine Pflanze bei `25 °C` und `45 mol/m²/d` DLI entwickelt sich sichtbar und aromatisch anders als ein Klon bei `19 °C` und schwachem Licht. Spürbar kühlere Nächte in der Endblüte können beispielsweise violette Anthocyane sichtbar machen – allerdings nur bei genetisch dafür veranlagten Linien; Kälte verstärkt die Farbe, erzeugt sie aber nicht.
 
-Die moderne Pflanzenforschung ordnet Kraut primär nach dem **Chemotyp** ein — also dem messbaren Profil aus Harzbestandteilen und aromatischen **Terpenen** (wie Myrcen, Limonen, Pinen, Caryophyllen, Terpinolen und Linalool) statt allein nach breiten oder schmalen Blättern.
+Die moderne Pflanzenforschung ordnet Kraut primär nach dem **Chemotyp** ein – also dem messbaren Profil aus Harzbestandteilen und aromatischen **Terpenen** (wie Myrcen, Limonen, Pinen, Caryophyllen, Terpinolen und Linalool) statt allein nach breiten oder schmalen Blättern.
 
 ## Photoperiodisch vs. Autoflower
 
@@ -56,21 +56,21 @@ Botanisch ist **photoperiodisches** Kraut eine **Kurztagpflanze**: Seine Blätte
 
 | Merkmal | Photoperiodisches Kraut | Autoflower-Kraut |
 | --- | --- | --- |
-| **Blüteauslöser** | Ununterbrochene Dunkelphase (`12/12` über Phytochrom) | Biologisches Alter (ca. `3–5 Wochen` ab Keimung; tagneutraler `Autoflower1`-Lokus — Toth et al., 2022) |
+| **Blüteauslöser** | Ununterbrochene Dunkelphase (`12/12` über Phytochrom) | Biologisches Alter (ca. `3–5 Wochen` ab Keimung; tagneutraler `Autoflower1`-Lokus – Toth et al., 2022) |
 | **Gesamtdauer Samen → Ernte** | Flexibel: meist `12–16 Wochen` (`4–6 W.` Vegi + `8–10 W.` Blüte) | Fest: typischerweise `10–13 Wochen` (`75–95 Tage` ab Keimung) |
-| **Wachstumsdauer (Vegi)** | Frei steuerbar (Wochen bis Monate) | Genetisch festgelegt — frühe Bremsen kosten dauerhaft Ertrag |
+| **Wachstumsdauer (Vegi)** | Frei steuerbar (Wochen bis Monate) | Genetisch festgelegt – frühe Bremsen kosten dauerhaft Ertrag |
 | **Lichtplan in der Blüte** | `12 h` an / `12 h` aus | Meist dauerhaft `18/6` oder `20/4` |
-| **Störlicht in der Dunkelphase** | **Kritisches Risiko** — verzögert Blüte oder fördert Zwitter | Unempfindlich (nicht an Phytochrom-Nachtlänge gekoppelt) |
-| **Stecklinge / Mutterpflanzen** | Ideal — Klone bleiben unter `18/6` vegetativ | Nicht sinnvoll — Stecklinge erben das Alter der Mutter |
-| **Einsteigerfreundlichkeit** | **Sehr hoch** — Fehler lassen sich vor `12/12` korrigieren | Mittel — schnell & störlicht-tolerant, aber wenig Puffer am Start |
+| **Störlicht in der Dunkelphase** | **Kritisches Risiko** – verzögert Blüte oder fördert Zwitter | Unempfindlich (nicht an Phytochrom-Nachtlänge gekoppelt) |
+| **Stecklinge / Mutterpflanzen** | Ideal – Klone bleiben unter `18/6` vegetativ | Nicht sinnvoll – Stecklinge erben das Alter der Mutter |
+| **Einsteigerfreundlichkeit** | **Sehr hoch** – Fehler lassen sich vor `12/12` korrigieren | Mittel – schnell & störlicht-tolerant, aber wenig Puffer am Start |
 
 ## Keimung & sicherer Start für Sämlinge
 
-Für zuverlässige Keimung braucht ein Samen nur **Feuchte, Wärme (`22–25 °C`) und Dunkelheit** — niemals stehende Nässe:
+Für zuverlässige Keimung braucht ein Samen nur **Feuchte, Wärme (`22–25 °C`) und Dunkelheit** – niemals stehende Nässe:
 
 1. **Direkt ins leicht feuchte Substrat (geringstes Wurzelrisiko):** Samen `0,5–1,0 cm` tief in einen kleinen Anzucht-Plug oder lockere Anzuchterde legen, locker bedecken und sanft befeuchten.
 2. **Feuchtes Küchentuch:** Samen zwischen feuchtes (nicht tropfendes) Papier in einer leicht belüfteten Box bei `23–25 °C` legen. Sobald eine `0,5–1,5 cm` weiße Keimwurzel erscheint (`24–72 h`), vorsichtig mit der Wurzel nach unten einsetzen, ohne die feinen Wurzelhaare zu berühren.
-3. **Umfallkrankheit („Damping-off“) vermeiden:** Der häufigste Sämlingskiller ist kaltes, dauernasses Substrat, in dem *Pythium* — ein pilzähnlicher Eipilz (Oomyzet) — den zarten Stängel am Boden abfaulen lässt. Substrat luftig und angenehm warm halten und Anzuchthauben entfernen, sobald die ersten echten gezackten Blätter sauber stehen.
+3. **Umfallkrankheit („Damping-off“) vermeiden:** Der häufigste Sämlingskiller ist kaltes, dauernasses Substrat, in dem *Pythium* – ein pilzähnlicher Eipilz (Oomyzet) – den zarten Stängel am Boden abfaulen lässt. Substrat luftig und angenehm warm halten und Anzuchthauben entfernen, sobald die ersten echten gezackten Blätter sauber stehen.
 
 ## Pflanzenanatomie, Lebenszyklus & Geschlecht
 
@@ -87,7 +87,7 @@ Kraut ist von Natur aus **zweihäusig (diözisch)** und durchläuft fünf klare 
 Stecklinge einer bewährten weiblichen Mutterpflanze sichern exakt einen **Genotyp** für gleichmäßige Höhe, identischen Erntezeitpunkt und reproduzierbares Aroma:
 
 - Halte Mutterpflanzen unter `18/6`-Licht bei moderatem DLI (`20–30 mol/m²/d`) und konstanter Vegi-Versorgung.
-- Frische Stecklinge besitzen noch keine Wurzeln und können starke Verdunstung nicht ausgleichen. Biete für `7–10 Tage` sanftes Licht (`12–18 mol/m²/d`, ca. `150–250 µmol/m²/s`) und hohe lokale Luftfeuchte (`65–72% rF` unter einer Haube, max. `75%`, Blatt-VPD `0,4–0,8 kPa`) und lüfte die Haube schrittweise, sobald Wurzeln sichtbar werden.
+- Frische Stecklinge besitzen noch keine Wurzeln und können starke Verdunstung nicht ausgleichen. Biete für `7–10 Tage` sanftes Licht (`12–18 mol/m²/d`, ca. `150–250 µmol/m²/s`) und hohe lokale Luftfeuchte (`65–72 % rF` unter einer Haube, max. `75 %`, Blatt-VPD `0,4–0,8 kPa`) und lüfte die Haube schrittweise, sobald Wurzeln sichtbar werden.
 
 ## Stress & Zwitter-Prävention
 
@@ -104,7 +104,7 @@ Unter starkem Überlebensstress kann genetisch weibliches Kraut **zwittrige** Po
 
 - **Photoperiod / Autoflower-Entkopplung:** Wählst du im Setup **Autoflower**, bleibt dein `18/6`- oder `20/4`-Lichtplan über alle Blütephasen aktiv, während Blüte-VPD, Schimmelschutz und DLI-angepasste PPFD-Ziele automatisch greifen.
 - **Dunkelphasen-Störlicht-Wächter:** Verknüpfe einen **Zelttür- / Reißverschluss-Kontaktsensor** unter **Zusatzsensoren, Leistungsmessung & KI-Check**, um bei geöffneter Tür in der Blüte-Dunkelphase sofort einen `dark_period_light_leak`-Alarm zu erhalten.
-- **Anzuchthauben-Option:** Ist unter **Regelung, Nachtruhe, Experten-Offsets & Dashboard** die Option **Anzuchthaube (Dome) für Sämlinge/Stecklinge genutzt** aktiv, erlaubt das Sämlingsprofil `65–72% rF` lokal ohne Konflikt mit dem Aktivkohlefilter-Deckel.
+- **Anzuchthauben-Option:** Ist unter **Regelung, Nachtruhe, Experten-Offsets & Dashboard** die Option **Anzuchthaube (Dome) für Sämlinge/Stecklinge genutzt** aktiv, erlaubt das Sämlingsprofil `65–72 % rF` lokal ohne Konflikt mit dem Aktivkohlefilter-Deckel.
 
 ## Wissenschaftliche Quellen
 
@@ -117,4 +117,4 @@ Unter starkem Überlebensstress kann genetisch weibliches Kraut **zwittrige** Po
 
 ---
 
-[← 00 — Planung & Setup-Basics](./00-planung-und-setup-basics.md) · [🏠 Handbuch-Start](./README.md) · [🌐 English](../en/01-genetics-and-botany.md) · [Weiter: 02 — Licht & Photosynthese →](./02-licht-und-photosynthese.md)
+[← 00 – Planung & Setup-Basics](./00-planung-und-setup-basics.md) · [🏠 Handbuch-Start](./README.md) · [🌐 English](../en/01-genetics-and-botany.md) · [Weiter: 02 – Licht & Photosynthese →](./02-licht-und-photosynthese.md)

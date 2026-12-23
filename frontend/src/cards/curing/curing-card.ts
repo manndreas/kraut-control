@@ -27,6 +27,7 @@ import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { CURING_CARD_I18N, type CuringCardI18nKey } from "../../generated/i18n/curing_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
+import { formatDashSep } from "../../shared/format.ts";
 import {
   KC_ALERT_STYLES,
   KC_BULLET_GAUGE_STYLES,
@@ -496,7 +497,8 @@ export class KrautControlCuringCard extends LitElement {
     const lowStr = formatCompactNum(check.band[0], lang);
     const highStr = formatCompactNum(check.band[1], lang);
     const rawUnit = check.unit || (kind === "temp" ? "°C" : "%");
-    const unitDisplay = rawUnit === "%" ? (isGermanLang(lang) ? " %" : "%") : ` ${rawUnit.trim()}`;
+    const unitDisplay =
+      rawUnit === "%" ? (isGermanLang(lang) ? "\u00a0%" : "%") : ` ${rawUnit.trim()}`;
     const targetText = this._t("check_target_hint", {
       low: lowStr,
       high: highStr,
@@ -517,7 +519,7 @@ export class KrautControlCuringCard extends LitElement {
     }
     const titleText = statusWord ? `${targetText} · ${statusWord}` : targetText;
     const ariaLabel = check.entity_id
-      ? `${label} ${valStr} (${titleText}) — ${this._t("open_details")}`
+      ? `${label} ${valStr} (${titleText})${formatDashSep(this._lang())}${this._t("open_details")}`
       : `${label} ${valStr} (${titleText})`;
 
     return html`
@@ -573,7 +575,7 @@ export class KrautControlCuringCard extends LitElement {
     });
     const dryingTitle = this._t("drying_title");
     const eqBtnAria = drying.equilibrium_entity_id
-      ? `${dryingTitle} — ${this._t("open_details")}`
+      ? `${dryingTitle}${formatDashSep(this._lang())}${this._t("open_details")}`
       : dryingTitle;
 
     return html`
@@ -798,7 +800,7 @@ export class KrautControlCuringCard extends LitElement {
               name: jar.name,
               value: tempValText,
             })
-        : `${jar.name}: ${this._t("jar_temp_unavailable")}${tempEntity ? ` — ${openDetails}` : ""}`;
+        : `${jar.name}: ${this._t("jar_temp_unavailable")}${tempEntity ? `${formatDashSep(this._lang())}${openDetails}` : ""}`;
 
     return html`
       <div

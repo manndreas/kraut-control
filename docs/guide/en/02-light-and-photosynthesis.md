@@ -31,7 +31,7 @@ Ignore "1000W equivalent" product titles — always check the **actual power dra
 
 - **Bar-style LEDs vs. Quantum Boards:** Multi-bar fixtures spread diodes close to the tent edges, giving dramatically more even corner-to-corner PPFD and better passive heat dissipation (especially in `80 × 80 cm` and larger tents). Compact quantum boards work great in `60 × 60 cm` tents and propagation cabinets.
 - **Efficiency (`µmol/J`):** Quality modern fixtures achieve **`2.5–2.9+ µmol/J`** (system efficacy, not just bare diode ratings). Higher efficiency means more usable photons and less waste heat to exhaust.
-- **Dimmability & Smart Control:** Always pick a fixture with smooth dimming (`10–100%`) so seedlings aren't cooked at full blast. Fixtures supporting `0–10V` / PWM dimming (via ESPHome, Shelly, or smart controllers) unlock KrautControl's automatic sunrise/sunset ramps, phase presets, and thermal protection dimming.
+- **Dimmability & Smart Control:** Always pick a fixture with smooth dimming (`10–100%`) so seedlings aren't cooked at full blast. Fixtures supporting `0–10 V` / PWM dimming (via ESPHome, Shelly, or smart controllers) unlock KrautControl's automatic sunrise/sunset ramps, phase presets, and thermal protection dimming.
 - **Remote driver mounting (bonus):** Being able to mount the LED driver outside the tent cuts indoor heat load by `~5–10%` (the driver's conversion losses) in warm summer rooms.
 
 ## PAR, PPFD & Daily Light Integral (DLI)

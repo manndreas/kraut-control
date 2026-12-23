@@ -86,11 +86,6 @@ _PHASE_CHAPTER: Final[dict[GrowthPhase, str]] = {
 }
 
 
-def normalize_guide_language(language: str | None) -> str:
-    """Normalize a Home Assistant language code to a supported runtime locale."""
-    return normalize_language(language)
-
-
 def chapter_file(chapter_key: str, language: str) -> str:
     """Return localized Markdown filename for ``chapter_key``."""
     # Validate against CHAPTERS so unknown keys fail fast with KeyError.
@@ -401,12 +396,12 @@ def compute_tent_guide_deviations(
                 key="leaf_temp_offset",
                 label_fn=lambda loc: t(loc, "guide.deviations.leaf_temp_offset"),
                 recommended_fn=lambda loc: (
-                    f"{format_number(DEFAULT_DAY_LEAF_TEMP_OFFSET_C, loc)}° / "
-                    f"{format_number(DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C, loc)} °C"
+                    f"{format_number(DEFAULT_DAY_LEAF_TEMP_OFFSET_C, loc)}\u00a0°C / "
+                    f"{format_number(DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C, loc)}\u00a0°C"
                 ),
                 configured_fn=lambda loc: (
-                    f"{format_number(day_leaf_offset_c, loc)}° / "
-                    f"{format_number(night_leaf_offset_c, loc)} °C"
+                    f"{format_number(day_leaf_offset_c, loc)}\u00a0°C / "
+                    f"{format_number(night_leaf_offset_c, loc)}\u00a0°C"
                 ),
                 source_fn=lambda loc: t(loc, "guide.deviations.source_options"),
             )
@@ -592,7 +587,8 @@ def build_phase_tip_payload(
     targets_summary = " · ".join(target_parts)
     deviates_label = t(lang, "guide.ui.deviates_label")
     rec_short = t(lang, "guide.ui.rec_short")
-    chapter_label = f"{t(lang, 'guide.ui.read_full')}: {ch_meta.number} — {ch_title}"
+    chapter_sep = " – " if lang == "de" else " — "
+    chapter_label = f"{t(lang, 'guide.ui.read_full')}: {ch_meta.number}{chapter_sep}{ch_title}"
 
     lines: list[str] = [
         f"**{phase_title}** · {targets_label}: `{targets_summary}`",

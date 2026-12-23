@@ -31,7 +31,6 @@ from .specs import (
 from .validation import (
     SettingValidationError,
     get_numeric_bounds,
-    get_setting_definition,
     get_setting_spec,
     is_setting_equal,
     normalize_options_mapping,
@@ -61,7 +60,6 @@ __all__ = [
     "SettingValueType",
     "TuningBound",
     "get_numeric_bounds",
-    "get_setting_definition",
     "get_setting_spec",
     "is_setting_equal",
     "normalize_options_mapping",

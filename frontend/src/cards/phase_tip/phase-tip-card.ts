@@ -13,6 +13,7 @@ import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { PHASE_TIP_CARD_I18N } from "../../generated/i18n/phase_tip_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
+import { formatDashSep } from "../../shared/format.ts";
 import {
   KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
@@ -360,7 +361,7 @@ export class KrautControlPhaseTipCard extends LitElement {
                       <button
                         type="button"
                         class="pt-phase-btn"
-                        aria-label="${displayPhaseTitle} — ${phaseActionLabel}"
+                        aria-label="${displayPhaseTitle}${formatDashSep(resolveCardLang(this._widget.hass, this._config.language))}${phaseActionLabel}"
                         title=${phaseActionLabel}
                         @click=${() => dispatchMoreInfo(this, phaseEid)}
                       >

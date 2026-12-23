@@ -6,16 +6,9 @@
 import { html, nothing, type TemplateResult } from "lit";
 
 import type { JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
-import { formatDecimal } from "../../shared/format.ts";
+import { formatCompactDecimal, formatDecimal, formatQuotes } from "../../shared/format.ts";
 import type { JournalCategoryMeta, JournalRunSummary } from "../../types.ts";
 import { CAT_COLORS, categoryIcon } from "./formatters.ts";
-
-function _formatCompactNumber(value: number, maxDecimals: number, lang: string): string {
-  const rounded = Number(value.toFixed(maxDecimals));
-  const fixed = rounded.toFixed(maxDecimals).replace(/\.?0+$/, "");
-  const decimals = fixed.includes(".") ? fixed.length - fixed.indexOf(".") - 1 : 0;
-  return formatDecimal(rounded, decimals, lang);
-}
 
 export function formatGeneticsLabel(
   genetics: string | null | undefined,
@@ -103,14 +96,14 @@ export function renderRunSummaryBlock(
     </span>`,
     html`<span class="jr-fact">
       <ha-icon icon="mdi:flash-outline" aria-hidden="true"></ha-icon>
-      <span>${_formatCompactNumber(run.total_energy_kwh, 2, lang)} kWh</span>
+      <span>${formatCompactDecimal(run.total_energy_kwh, 2, lang)}\u00a0kWh</span>
     </span>`,
   ];
   if (run.average_stability_score != null) {
     factItems.push(html`
       <span class="jr-fact">
         <ha-icon icon="mdi:shield-check-outline" aria-hidden="true"></ha-icon>
-        <span>${L.stability_short.replace("{score}", _formatCompactNumber(run.average_stability_score, 1, lang))}</span>
+        <span>${L.stability_short.replace("{score}", formatCompactDecimal(run.average_stability_score, 1, lang))}</span>
       </span>
     `);
   }
@@ -118,7 +111,7 @@ export function renderRunSummaryBlock(
     factItems.push(html`
       <span class="jr-fact" data-yield-badge="true">
         <ha-icon icon="mdi:scale-balance" aria-hidden="true"></ha-icon>
-        <span>${_formatCompactNumber(run.dry_yield_grams, 1, lang)} ${L.yield_unit}</span>
+        <span>${formatCompactDecimal(run.dry_yield_grams, 1, lang)} ${L.yield_unit}</span>
       </span>
     `);
   }
@@ -221,6 +214,7 @@ export function renderSearchBar(props: JournalSearchBarProps): TemplateResult | 
 }
 
 export interface ActiveFiltersProps {
+  lang?: string;
   selectedPhaseLabel: string | null;
   selectedCategory: JournalCategoryMeta | null;
   selectedCameraLabel?: string | null;
@@ -325,7 +319,7 @@ export function renderActiveFilters(props: ActiveFiltersProps): TemplateResult |
               data-clear-query-chip="true"
               @click=${props.onClearQuery}
             >
-              <span>“${props.searchQueryTrimmed}”</span>
+              <span>${formatQuotes(props.searchQueryTrimmed, props.lang)}</span>
               <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
             </button>
           `

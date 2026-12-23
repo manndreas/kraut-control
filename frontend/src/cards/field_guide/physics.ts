@@ -5,6 +5,7 @@
  * (Alduchov-Eskridge 1996 Magnus-Tetens formulation).
  */
 
+import { formatCompactDecimal, formatDecimal } from "../../shared/format.ts";
 import type { NumberBand, TentContext } from "../../types.ts";
 import type {
   BadgeState,
@@ -72,19 +73,16 @@ export function svpKpa(tempC: number): number {
 export function fmtNum(val: unknown, decimalSep = ".", decimals: number | null = null): string {
   const num = Number(val);
   if (!Number.isFinite(num)) return String(val ?? "");
-  let text: string;
+  const lang = decimalSep === "," ? "de" : "en";
   if (decimals !== null) {
-    text = num.toFixed(decimals);
-  } else {
-    const rounded = Math.round(num * 10) / 10;
-    text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+    return formatDecimal(num, decimals, lang);
   }
-  return decimalSep && decimalSep !== "." ? text.replace(".", decimalSep) : text;
+  return formatCompactDecimal(num, 1, lang);
 }
 
-/** Return locale-appropriate percent suffix (`" %"` for DIN 5008 comma-decimal locales, `"%"` otherwise). */
+/** Return locale-appropriate percent suffix (`"\u00a0%"` for DIN 5008 comma-decimal locales, `"%"` otherwise). */
 export function pctSuffix(decimalSep = "."): string {
-  return decimalSep === "," ? " %" : "%";
+  return decimalSep === "," ? "\u00a0%" : "%";
 }
 
 // Floor at 1% (not 0%) so Math.log(rh / 100) in calcMetrics never yields -Infinity / NaN.

@@ -20,10 +20,10 @@
     "diag_check": "Zuerst prüfen",
     "diag_action": "Empfohlene Maßnahme",
     "diag_confused": "Oft verwechselt mit",
-    "diag_svg_caption": "Schematische Darstellung — echte Symptome variieren je nach Sorte und Stadium.",
-    "diag_note": "Hinweis: Geschädigte alte Blätter werden nicht wieder grün — bewerte Besserung immer am **Neuaustrieb**.",
+    "diag_svg_caption": "Schematische Darstellung – echte Symptome variieren je nach Sorte und Stadium.",
+    "diag_note": "Hinweis: Geschädigte alte Blätter werden nicht wieder grün – bewerte Besserung immer am **Neuaustrieb**.",
     "diag_ask_ai_btn": "Mit KI-Check prüfen",
-    "diag_search_placeholder": "Alle Symptome durchsuchen (z. B. braune Flecken, Einrollen, Milben, pH)…",
+    "diag_search_placeholder": "Alle Symptome durchsuchen (z. B. braune Flecken, Einrollen, Milben, pH)…",
     "diag_search_clear": "Symptomsuche leeren",
     "diag_search_no_matches": "Keine passenden Symptome gefunden.",
     "read_chapter": "Kapitel auf GitHub öffnen",
@@ -61,11 +61,11 @@
     "calc_room_ah": "Raum abs. Feuchte",
     "calc_delta_ah": "Delta (Zelt − Raum)",
     "calc_night_safe": "Nacht-rF bleibt im grünen Bereich",
-    "calc_night_watch": "Erhöhte Nacht-rF — Pre-Dark Purge sinnvoll",
+    "calc_night_watch": "Erhöhte Nacht-rF – Pre-Dark Purge sinnvoll",
     "calc_night_risk": "Hohes Kondensations-/Botrytis-Risiko!",
     "calc_intake_dry": "Abluft kann Zelt trocknen (Raumluft trockener)",
     "calc_intake_marginal": "Geringe Trocknungsreserve (kleines Δ g/m³)",
-    "calc_intake_wet": "Zuluft zu feucht — Entfeuchter erforderlich",
+    "calc_intake_wet": "Zuluft zu feucht – Entfeuchter erforderlich",
     "calc_ec_in": "Nährlösungs-EC",
     "calc_ppm_500_sub": "US · Hanna",
     "calc_ppm_640_sub": "EU · Eutech",
@@ -78,7 +78,7 @@
     "calc_mix_legend_tap": "Leitungswasser",
     "calc_mix_legend_ro": "RO-Wasser",
     "calc_ro_none": "Leitungswasser ist bereits ≤ Ziel-Basis-EC (0 L RO nötig)",
-    "calc_ro_ratio": "Mischung {tap} % Leitung + {ro} % RO für {ec} mS/cm Basis",
+    "calc_ro_ratio": "Mischung {tap} % Leitung + {ro} % RO für {ec} mS/cm Basis",
     "calc_air_temp": "Lufttemperatur",
     "calc_rh": "Relative Luftfeuchte",
     "calc_leaf_offset": "Blatttemp.-Offset",
@@ -92,14 +92,14 @@
       "seedling": "Sämling / Steckling (12–18)",
       "veg": "Wachstum / Vegi (20–40)",
       "flower": "Hauptblüte (40–50)",
-      "high": "Sehr hoch — nur mit Top-Klima / CO₂ (50+)"
+      "high": "Sehr hoch – nur mit Top-Klima / CO₂ (50+)"
     },
     "vpd_bands": {
-      "low": "VPD zu niedrig (< 0,4) — Schimmel/Ca-Risiko",
+      "low": "VPD zu niedrig (< 0,4) – Schimmel/Ca-Risiko",
       "seedling": "Sämling / Steckling (0,4–0,8)",
       "veg": "Wachstum / Vegi (0,8–1,2)",
       "flower": "Blüte (1,2–1,6)",
-      "high": "VPD zu hoch (> 1,6) — Trockenstress"
+      "high": "VPD zu hoch (> 1,6) – Trockenstress"
     },
     "mold_safe": "Taupunkt sicher (≥ 3,0 °C)",
     "mold_watch": "Knappe Reserve (2,0–3,0 °C)",
@@ -110,7 +110,7 @@
     "targets_genetics_auto": "Autoflower ({sched})",
     "targets_veg_short": "Vegi",
     "targets_flower_short": "Blüte",
-    "targets_akf_note": "*Bis 65–72 % (75 % Max) mit Anzuchthaube oder ohne Aktivkohlefilter.",
+    "targets_akf_note": "*Bis 65–72 % (75 % Max) mit Anzuchthaube oder ohne Aktivkohlefilter.",
     "deviations_title": "Abweichende Konfigurationen deiner Zelte",
     "deviations_rec": "Empf.",
     "active_badge": "Aktiv",
@@ -127,14 +127,14 @@
     "col_ph": "pH",
     "col_ec": "EC (mS/cm)",
     "drying_checklist_title": "Kurz-Checkliste 60/60-Trocknung & Curing",
-    "drying_checklist_note": "Benannt nach der US-Faustformel „60 °F (≈ 15,5 °C) / 60 % rF“; KrautControl regelt wohnraumtauglich auf 18–20 °C & 55–60 % rF.",
+    "drying_checklist_note": "Benannt nach der US-Faustformel „60 °F (≈ 15,5 °C) / 60 % rF“; KrautControl regelt wohnraumtauglich auf 18–20 °C & 55–60 % rF.",
     "drying_checklist_items": [
-      "Trocknung: 18–20 °C · 55–60 % rF · 0/24 dunkel · nur sanfte indirekte Umluft · 10–14 Tage",
-      "Bereit fürs Glas: Kleine Stängel knacken sauber & Zelt hält 55–62 % rF stabil über 24 h",
-      "Curing: 58–62 % rF (aw 0,58–0,62) · luftdichte Gläser lüften („Burpen“) ab ≥ 64 % rF"
+      "Trocknung: 18–20 °C · 55–60 % rF · 0/24 dunkel · nur sanfte indirekte Umluft · 10–14 Tage",
+      "Bereit fürs Glas: Kleine Stängel knacken sauber & Zelt hält 55–62 % rF stabil über 24 h",
+      "Curing: 58–62 % rF (aw 0,58–0,62) · luftdichte Gläser lüften („Burpen“) ab ≥ 64 % rF"
     ],
-    "search_placeholder": "Kapitel filtern (z. B. VPD, Cal-Mag, Botrytis, 60/60)...",
-    "glossary_search_placeholder": "{count} Glossar-Begriffe durchsuchen (z. B. Pre-Dark Purge, VPD, ERV, 60/60)...",
+    "search_placeholder": "Kapitel filtern (z. B. VPD, Cal-Mag, Botrytis, 60/60)…",
+    "glossary_search_placeholder": "{count} Glossar-Begriffe durchsuchen (z. B. Pre-Dark Purge, VPD, ERV, 60/60)…",
     "glossary_cat_all": "Alle",
     "hb_chapters": "Kapitel ({count})",
     "hb_glossary": "Glossar ({count})",
@@ -162,7 +162,7 @@
     "setup_col_details": "Details",
     "setup_legend_title": "Regelungsstufen:",
     "setup_devices_hint_title": "Werte in „Geregelte Geräte“ lesen (Ist → Soll):",
-    "setup_devices_hint_body": "Ein Pfeil erscheint nur, solange der Messwert vom Autopilot-Ziel abweicht (z. B. beim Hochregeln). Ein gestricheltes Ziel mit Hand-Symbol steht für manuelles Halten oder Pause — deine Einstellung bleibt aktiv und das Autopilot-Ziel wird nicht gesetzt.",
+    "setup_devices_hint_body": "Ein Pfeil erscheint nur, solange der Messwert vom Autopilot-Ziel abweicht (z. B. beim Hochregeln). Ein gestricheltes Ziel mit Hand-Symbol steht für manuelles Halten oder Pause – deine Einstellung bleibt aktiv und das Autopilot-Ziel wird nicht gesetzt.",
     "setup_tiers": {
       "none": "Nicht vorhanden",
       "passive": "Nur Messung",
@@ -173,18 +173,18 @@
     "setup_row_see_rec": "Zur Empfehlung",
     "setup_rec_heading": "Evidenzbasierte Upgrade-Empfehlungen",
     "setup_warmup_title": "Klimaanalyse in der Lernphase",
-    "setup_warmup_note": "Ohne Wartungs- und Tür-offen-Zeiten — klimabasierte Hardware-Empfehlungen erscheinen ab {warmup} h Betriebsdaten.",
-    "setup_all_good": "Deine aktuelle Hardware deckt deine Umgebung gut ab ({observed} h beobachtet) — kein Upgrade nötig",
+    "setup_warmup_note": "Ohne Wartungs- und Tür-offen-Zeiten – klimabasierte Hardware-Empfehlungen erscheinen ab {warmup} h Betriebsdaten.",
+    "setup_all_good": "Deine aktuelle Hardware deckt deine Umgebung gut ab ({observed} h beobachtet) – kein Upgrade nötig",
     "setup_status_warmup": "Lernphase ({observed}/{warmup} h)",
     "setup_status_rec_one": "1 Empfehlung",
     "setup_status_recs": "{count} Empfehlungen",
     "setup_status_ok": "Optimal",
     "setup_empty": "Noch keine Setup-Analyse verfügbar.",
     "setup_recipes_link": "Markenneutrale Hardware-Rezepte",
-    "setup_ch00_link": "Kapitel 00 — Planung & Setup-Grundlagen",
+    "setup_ch00_link": "Kapitel 00 – Planung & Setup-Grundlagen",
     "setup_where_title": "Wo finde ich welche Einstellung?",
     "setup_where_intro": "Schnellübersicht über den Einstellungs-Hub (Optionen & Live-Steuerungen), Neu konfigurieren, Untereinträge und Dashboard-Karten.",
-    "setup_where_search_placeholder": "Einstellungen suchen (z. B. Nachtruhe, Abluft, VPD, Licht-an, Bewässerung)…",
+    "setup_where_search_placeholder": "Einstellungen suchen (z. B. Nachtruhe, Abluft, VPD, Licht-an, Bewässerung)…",
     "setup_where_search_clear": "Einstellungssuche leeren",
     "setup_where_empty": "Keine passenden Einstellungen gefunden.",
     "setup_where_open_hub": "Einstellungs-Hub öffnen",
@@ -209,11 +209,11 @@
     "chart_live_marker": "Live",
     "chart_sim_marker": "Simulation",
     "chart_vpd_map_title": "Blatt-VPD-Karte (Temperatur × rF)",
-    "chart_vpd_low": "<0,4 Schimmel",
+    "chart_vpd_low": "< 0,4 Schimmel",
     "chart_vpd_seedling": "0,4–0,8 Anzucht",
     "chart_vpd_veg": "0,8–1,2 Vegi",
     "chart_vpd_flower": "1,2–1,6 Blüte",
-    "chart_vpd_high": ">1,6 Stress",
+    "chart_vpd_high": "> 1,6 Stress",
     "chart_dli_band_title": "DLI-Zielbereich",
     "chart_night_title": "Nacht-Spike & Luftfeuchte (g/m³)",
     "chart_night_rh_panel": "rF-Anstieg (%)",
@@ -236,20 +236,20 @@
     "condensation_off": "Kein Kondensationsrisiko",
     "ai_title": "KI-Grow-Check",
     "ai_readonly_badge": "Nur Lesen",
-    "ai_readonly_tip": "Reine Analyse ohne Schreibzugriff — die KI steuert keine Geräte. Hochgeladene Fotos werden automatisch verkleinert und sofort nach der Analyse gelöscht.",
+    "ai_readonly_tip": "Reine Analyse ohne Schreibzugriff – die KI steuert keine Geräte. Hochgeladene Fotos werden automatisch verkleinert und sofort nach der Analyse gelöscht.",
     "ai_prompts_label": "Schnell-Prompts",
     "ai_setup_hint": "Hinterlege eine AI-Task-Entität in den KrautControl-Optionen, um den schreibgeschützten KI-Grow-Check für {tent} zu aktivieren.",
-    "ai_focus_placeholder": "Optionaler Fokus oder eigene Frage (z. B. Blattspitzen oder Nacht-rF prüfen)…",
+    "ai_focus_placeholder": "Optionaler Fokus oder eigene Frage (z. B. Blattspitzen oder Nacht-rF prüfen)…",
     "ai_focus_clear": "Fokus leeren",
     "ai_run_btn": "KI-Check starten",
     "ai_running": "Analysiere Telemetrie…",
-    "ai_running_hint": "Telemetrie und angehängte Medien werden ausgewertet — dies kann einige Sekunden dauern.",
+    "ai_running_hint": "Telemetrie und angehängte Medien werden ausgewertet – dies kann einige Sekunden dauern.",
     "ai_cam_yes": "Lichtphasen-Foto angehängt",
     "ai_cam_yes_multi": "{count} Lichtphasen-Fotos angehängt",
-    "ai_cam_dark": "Dunkelphase — Foto übersprungen",
+    "ai_cam_dark": "Dunkelphase – Foto übersprungen",
     "ai_cam_no": "Nur Telemetrie (keine Kamera)",
     "ai_cam_disabled": "Zeltkamera abgewählt",
-    "ai_cam_unavailable": "Zeltkamera nicht verfügbar — übersprungen",
+    "ai_cam_unavailable": "Zeltkamera nicht verfügbar – übersprungen",
     "ai_camera_scope_label": "Kameraansicht",
     "ai_camera_scope_primary": "Primäre Kamera",
     "ai_camera_scope_all": "Alle Kameras ({count})",
@@ -260,12 +260,12 @@
     "ai_copied": "Kopiert",
     "ai_clear_result": "Ergebnis schließen",
     "ai_close_btn": "Schließen",
-    "ai_timeout_error": "KI-Anfrage nach {seconds} s abgelaufen — der Anbieter hat zu lange nicht geantwortet.",
+    "ai_timeout_error": "KI-Anfrage nach {seconds} s abgelaufen – der Anbieter hat zu lange nicht geantwortet.",
     "ai_prompts": {
       "overall_label": "Gesamt-Check",
       "overall_text": "Gib mir einen kompakten Gesamt-Check für dieses Zelt: vergleiche Live-Telemetrie mit den aktiven Phasen-Zielwerten, benenne Risiken und die wichtigsten nächsten Prüfschritte.",
       "climate_label": "Klima & Nacht-rF",
-      "climate_text": "Analysiere Temperatur, Luftfeuchte, Blatt-VPD und Taupunktabstand — insbesondere das Risiko für Nacht-Feuchtespitzen, Kondensation und Botrytis.",
+      "climate_text": "Analysiere Temperatur, Luftfeuchte, Blatt-VPD und Taupunktabstand – insbesondere das Risiko für Nacht-Feuchtespitzen, Kondensation und Botrytis.",
       "leaf_photo_label": "Blätter & Foto",
       "leaf_photo_text": "Bewerte das bzw. die angehängten Blatt-/Blätterdach-Fotos zusammen mit der aktuellen Klima-Telemetrie. Welche sichtbaren Hinweise gibt es und was sollte ich zuerst prüfen?",
       "phase_label": "Phasenwechsel",
@@ -273,9 +273,9 @@
       "drying_label": "60/60-Trocknung",
       "drying_text": "Bewerte das aktuelle Trocknungs-/Curing-Klima (Temperatur, rF, Taupunktabstand, Gleichgewicht) im Vergleich zum 60/60-Ziel und warne vor Schimmel- oder Übertrocknungsrisiken.",
       "energy_label": "Energie & Effizienz",
-      "energy_text": "Prüfe aktuelle Leistungsaufnahme und Durchgangs-Energieverbrauch im Zusammenhang mit dem Klimaverhalten — gibt es sinnvolle Effizienz-Optimierungen?",
+      "energy_text": "Prüfe aktuelle Leistungsaufnahme und Durchgangs-Energieverbrauch im Zusammenhang mit dem Klimaverhalten – gibt es sinnvolle Effizienz-Optimierungen?",
       "symptom_label": "Prüfen: {cause}",
-      "symptom_text": "Prüfe anhand meiner aktuellen Telemetrie und Fotos, ob {cause} ({symptom}) plausibel ist — was sollte ich vor einer Maßnahme zuerst kontrollieren?"
+      "symptom_text": "Prüfe anhand meiner aktuellen Telemetrie und Fotos, ob {cause} ({symptom}) plausibel ist – was sollte ich vor einer Maßnahme zuerst kontrollieren?"
     },
     "ai_sources_btn": "Daten: {selected}/{total}",
     "ai_sources_all": "Daten: Alle ({total}/{total})",
@@ -340,7 +340,7 @@
     "ai_save_cam_label": "Aktuellen Zeltkamera-Snapshot anhängen",
     "ai_save_cam_dark_hint": "In der Dunkelphase blockiert",
     "ai_save_uploads_label": "{count} hochgeladene(s) Foto(s) im Tagebuch behalten",
-    "ai_save_uploads_hint": "Nur auf ausdrücklichen Wunsch — hochgeladene Fotos werden ohne diesen Haken nicht dauerhaft gespeichert.",
+    "ai_save_uploads_hint": "Nur auf ausdrücklichen Wunsch – hochgeladene Fotos werden ohne diesen Haken nicht dauerhaft gespeichert.",
     "ai_save_confirm_btn": "Eintrag speichern",
     "ai_saving": "Speichere…",
     "ai_saved_ok": "Im Grow-Tagebuch gespeichert.",
@@ -359,7 +359,7 @@
           "label": "Gleichmäßig hellgelb von unten",
           "cause": "Stickstoff-Mangel (N)",
           "tag": "Mobiler Nährstoff",
-          "why": "Stickstoff ist mobil — die Pflanze zieht Chlorophyll aus alten unteren Blättern in neue Triebe ab.",
+          "why": "Stickstoff ist mobil – die Pflanze zieht Chlorophyll aus alten unteren Blättern in neue Triebe ab.",
           "check": [
             "Gieß-/Wurzel-pH prüfen (Erde 6,0–6,8 · Coco 5,6–6,2).",
             "Phase beachten: leichtes Aufhellen in den letzten 2 Blütewochen ist normale Reifung."
@@ -379,7 +379,7 @@
             "Prüfen, ob PK-Booster oder sehr kalkreiches Wasser Mg verdrängen."
           ],
           "action": "Zuerst pH korrigieren, dann 0,5–1,0 g/L Bittersalz (MgSO₄) oder ausgewogenes Cal-Mag ergänzen.",
-          "confused": "Eisen-Lockout (Fe — leuchtend gelb an **neuen** oberen Trieben, während Mg unten/in der Mitte startet).",
+          "confused": "Eisen-Lockout (Fe – leuchtend gelb an **neuen** oberen Trieben, während Mg unten/in der Mitte startet).",
           "chapter": "05-naehrstoffe-ph-und-ec.md"
         },
         {
@@ -421,7 +421,7 @@
           "label": "Rostbraune Flecken & verdrehte junge Blätter",
           "cause": "Kalzium-Mangel (Ca)",
           "tag": "Immobil + VPD",
-          "why": "Kalzium ist immobil und wandert nur mit dem Transpirationsstrom — niedriger VPD, weiches/RO-Wasser oder Coco lösen Mängel schnell aus.",
+          "why": "Kalzium ist immobil und wandert nur mit dem Transpirationsstrom – niedriger VPD, weiches/RO-Wasser oder Coco lösen Mängel schnell aus.",
           "check": [
             "Blatt-VPD prüfen (mind. ≥ 0,8 kPa, sonst stockt der Ca-Transport).",
             "Ausgangs-EC prüfen (< 0,2 mS/cm braucht Cal-Mag-Aufhärtung)."
@@ -433,15 +433,15 @@
         {
           "id": "fe_lock",
           "label": "Leuchtend gelbe neue Triebe, scharf grüne Adern",
-          "cause": "Eisen-Lockout (Fe — meist pH zu hoch)",
+          "cause": "Eisen-Lockout (Fe – meist pH zu hoch)",
           "tag": "Immobil / Hoher pH",
           "why": "Eisen fällt bei zu hohem Wurzel-pH oder in kalten, dauerfeuchten Töpfen rasch unlöslich aus.",
           "check": [
             "pH-Messgerät kalibrieren und Gieß- sowie Drain-pH prüfen.",
             "Sicherstellen, dass Wurzeln nicht nasskalt stehen."
           ],
-          "action": "Gieß-pH ins Zielband senken (5,7–6,0 Coco / 6,2–6,5 Erde) — extra Eisen ist nach pH-Korrektur meist gar nicht nötig.",
-          "confused": "Schwefel-Mangel (S — gleichmäßig blass-hellgrün ohne messerscharf grüne Adern) oder Mg-Mangel (startet unten).",
+          "action": "Gieß-pH ins Zielband senken (5,7–6,0 Coco / 6,2–6,5 Erde) – extra Eisen ist nach pH-Korrektur meist gar nicht nötig.",
+          "confused": "Schwefel-Mangel (S – gleichmäßig blass-hellgrün ohne messerscharf grüne Adern) oder Mg-Mangel (startet unten).",
           "chapter": "05-naehrstoffe-ph-und-ec.md"
         },
         {
@@ -449,12 +449,12 @@
           "label": "Gebleichte Spitzen oder hochgerollte Ränder („Tacoing“)",
           "cause": "Lichtstress (zu hoher DLI/PPFD) oder zu hoher VPD",
           "tag": "Licht / Hitze",
-          "why": "Obere Spitzen direkt unter der LED erhalten maximale Photonen und Wärme. Übersteigt das Licht, was Hitze, VPD, Nährstoffe oder Sorte verkraften — oft ab ~1000 µmol/m²/s bei 12/12, bei 18–20 h deutlich früher —, bleichen die Spitzen aus.",
+          "why": "Obere Spitzen direkt unter der LED erhalten maximale Photonen und Wärme. Übersteigt das Licht, was Hitze, VPD, Nährstoffe oder Sorte verkraften – oft ab ~1000 µmol/m²/s bei 12/12, bei 18–20 h deutlich früher, bleichen die Spitzen aus.",
           "check": [
             "Blätterdach-PPFD messen & DLI im Rechner-Tab prüfen.",
             "Blatt-VPD prüfen (> 1,6 kPa verstärkt das Einrollen)."
           ],
-          "action": "LED 10–15 % dimmen oder 5–10 cm höher hängen; max_light_intensity und Ziel-DLI prüfen.",
+          "action": "LED 10–15 % dimmen oder 5–10 cm höher hängen; max_light_intensity und Ziel-DLI prüfen.",
           "confused": "Hitzestress/hoher VPD ohne zu hohe PPFD oder Rostmilben (Unterseiten/Stängel mit 60×+ prüfen).",
           "chapter": "02-licht-und-photosynthese.md"
         },
@@ -469,7 +469,7 @@
             "Prüfen, ob reines Osmosewasser ohne Bittersalz (MgSO₄) oder schwefelhaltigen Basisdünger genutzt wird."
           ],
           "action": "Zuerst pH stabilisieren, dann 0,5 g/L Bittersalz (Magnesiumsulfat) oder einen vollständigen Basisdünger ergänzen.",
-          "confused": "Stickstoff-Mangel (N — startet an **alten** unteren Blättern) oder Eisen-Lockout (Fe — scharf grüne Adern).",
+          "confused": "Stickstoff-Mangel (N – startet an **alten** unteren Blättern) oder Eisen-Lockout (Fe – scharf grüne Adern).",
           "chapter": "05-naehrstoffe-ph-und-ec.md"
         },
         {
@@ -483,7 +483,7 @@
             "Sowohl Gieß-pH als auch Drain-/Slurry-pH messen (Erde 6,0–6,8 · Coco/Hydro 5,6–6,2)."
           ],
           "action": "**Keine** extra Booster zugeben! Wurzel-pH ruhig mit sauber eingestellter, moderater Basis-Nährlösung zurückführen und Neuaustrieb beobachten.",
-          "confused": "Kalzium- + Magnesium-Mangel oder K-Brand — das Korrigieren des pH löst meist alle Symptome gemeinsam.",
+          "confused": "Kalzium- + Magnesium-Mangel oder K-Brand – das Korrigieren des pH löst meist alle Symptome gemeinsam.",
           "chapter": "05-naehrstoffe-ph-und-ec.md"
         }
       ]
@@ -510,7 +510,7 @@
           "label": "Schwere eingerollte hängende Blätter + nasser Topf",
           "cause": "Überwässerung / Sauerstoffmangel im Wurzelraum",
           "tag": "Wurzelsauerstoff",
-          "why": "Dauernasse Poren verhindern die Wurzelatmung — die Pflanze lässt Blätter hängen, obwohl der Topf nass ist.",
+          "why": "Dauernasse Poren verhindern die Wurzelatmung – die Pflanze lässt Blätter hängen, obwohl der Topf nass ist.",
           "check": [
             "Topf anheben oder VWC-Verlauf prüfen (findet überhaupt Dryback statt?).",
             "Drainagelöcher und Untersetzer auf Staunässe kontrollieren."
@@ -528,8 +528,8 @@
           "check": [
             "Gieß-EC mit Drain-EC vergleichen (> 0,5 mS/cm Anstieg zeigt Salzstau)."
           ],
-          "action": "Gieß-EC um 15–25 % senken; in Coco/mineralischer Erde mit milder Nährlösung auf ~15 % Drain gießen.",
-          "confused": "Kalium-Mangel (K — verbrennt ganze Blattränder statt nur die äußersten 1–3 mm der Spitzen).",
+          "action": "Gieß-EC um 15–25 % senken; in Coco/mineralischer Erde mit milder Nährlösung auf ~15 % Drain gießen.",
+          "confused": "Kalium-Mangel (K – verbrennt ganze Blattränder statt nur die äußersten 1–3 mm der Spitzen).",
           "chapter": "05-naehrstoffe-ph-und-ec.md"
         },
         {
@@ -554,7 +554,7 @@
           "why": "Warme (> 24 °C), sauerstoffarme Wurzelzonen oder Lichtlecks im Tank lassen Pythium-Eipilze die Feinwurzeln zerstören, sodass Pflanzen bei Licht welken.",
           "check": [
             "Wurzeln und Wassertemperatur (Ziel 18–22 °C) sowie Geruch (faulig/muffig?) prüfen.",
-            "Sicherstellen, dass Hydro-Tanks 100 % lichtdicht sind und Ausströmer kräftig belüften."
+            "Sicherstellen, dass Hydro-Tanks 100 % lichtdicht sind und Ausströmer kräftig belüften."
           ],
           "action": "Wurzelraum/Tank auf 18–20 °C kühlen, Belüftung und Dryback maximieren, Tanks abdichten und nützliche Bacillus-amyloliquefaciens-Kulturen einsetzen.",
           "confused": "Einfache Überwässerung (kein fauliger Geruch, weiße Wurzeln) oder Unterwässerung (trockener leichter Topf).",
@@ -570,7 +570,7 @@
             "Prüfen, ob die Krallen NUR auf der dem Clip-Ventilator zugewandten Seite auftreten, während der Rest normal aussieht."
           ],
           "action": "Umluft indirekt über Zeltwände oder über das Blätterdach richten und max_circulation_speed senken, sodass Blätter nur sanft rascheln.",
-          "confused": "Stickstoff-Überschuss (N — betrifft die **gesamte** Pflanze gleichmäßig mit dunkel-glänzendem Laub).",
+          "confused": "Stickstoff-Überschuss (N – betrifft die **gesamte** Pflanze gleichmäßig mit dunkel-glänzendem Laub).",
           "chapter": "07-diagnose-schaedlinge-und-ipm.md"
         },
         {
@@ -583,7 +583,7 @@
             "Stängelbasis direkt an der Substratoberfläche auf eine dünne, braun eingeschnürte Stelle prüfen.",
             "Kontrollieren, ob Anzuchtwürfel/Erde unter geschlossener Haube dauerhaft tropfnass standen."
           ],
-          "action": "Ein umgefallener Sämling ist nicht zu retten — sauber neu starten mit nur leicht feuchtem (nie nassem) Anzuchtsubstrat, 24–25 °C und belüfteter Haube.",
+          "action": "Ein umgefallener Sämling ist nicht zu retten – sauber neu starten mit nur leicht feuchtem (nie nassem) Anzuchtsubstrat, 24–25 °C und belüfteter Haube.",
           "confused": "Spargelnder Sämling durch schwaches/zu hohes Licht (Stiel bleibt prall und grün, kippt nur wegen Überlänge).",
           "chapter": "07-diagnose-schaedlinge-und-ipm.md"
         }
@@ -600,10 +600,10 @@
           "tag": "Akuter Pilz",
           "why": "Nächtliche Taupunkt-Kondensation im Inneren dichter Blüten lässt Botrytis-Sporen rasant auskeimen.",
           "check": [
-            "Vorsichtig an auffälligen gelben Zuckerblättern zupfen — lösen sie sich widerstandslos, Blüte innen prüfen.",
+            "Vorsichtig an auffälligen gelben Zuckerblättern zupfen – lösen sie sich widerstandslos, Blüte innen prüfen.",
             "Nacht-rF-Spitzen und Taupunktabstand in KrautControl kontrollieren."
           ],
-          "action": "Umluft kurz aus, befallene Blüten im Beutel mit desinfizierter Schere großzügig herausschneiden, rF auf 42–48 % senken und täglich prüfen.",
+          "action": "Umluft kurz aus, befallene Blüten im Beutel mit desinfizierter Schere großzügig herausschneiden, rF auf 42–48 % senken und täglich prüfen.",
           "confused": "Normales spätes Vergilben (gesunde Zuckerblätter sitzen fest und riechen nie muffig/pilzig).",
           "chapter": "07-diagnose-schaedlinge-und-ipm.md"
         },
@@ -614,10 +614,10 @@
           "tag": "Viroid",
           "why": "HLVd verbreitet sich über Pflanzensaft durch Werkzeug, Stecklinge und Mutterpflanzen; Alkohol inaktiviert es nicht, befallene Pflanzen sind nicht heilbar.",
           "check": [
-            "Zuerst Wurzel-, pH- und Klimaprobleme ausschließen — die Symptome sind unspezifisch.",
+            "Zuerst Wurzel-, pH- und Klimaprobleme ausschließen – die Symptome sind unspezifisch.",
             "Mutterpflanzen im Labor testen lassen (RT-PCR), wenn Stecklinge schlecht bewurzeln oder die Vitalität über Generationen nachlässt."
           ],
-          "action": "Positive Pflanzen entsorgen, Werkzeug in auf 0,5–1 % Natriumhypochlorit verdünnter Bleichlauge desinfizieren und mit getestetem Material oder Samen neu starten.",
+          "action": "Positive Pflanzen entsorgen, Werkzeug in auf 0,5–1 % Natriumhypochlorit verdünnter Bleichlauge desinfizieren und mit getestetem Material oder Samen neu starten.",
           "confused": "Chronischer Wurzelsauerstoffmangel / Pythium, anhaltender pH-Lockout oder schwache Stecklingsgenetik.",
           "chapter": "07-diagnose-schaedlinge-und-ipm.md"
         },
@@ -629,7 +629,7 @@
           "why": "Sporen kommen mit Stecklingen, Kleidung oder Zuluft und gedeihen in dichtem, schlecht belüftetem Laub. Anders als Botrytis braucht Mehltau kein freies Wasser und breitet sich schon bei moderater Feuchte aus; große Tag/Nacht-Sprünge fördern ihn zusätzlich.",
           "check": [
             "Prüfen, ob sich der Belag mehlartig abwischen lässt (im Gegensatz zu Kalkflecken).",
-            "Umluft-Abdeckung und Lung-Room-rF (≤ 62 %) prüfen."
+            "Umluft-Abdeckung und Lung-Room-rF (≤ 62 %) prüfen."
           ],
           "action": "Befallene Blätter behutsam entfernen & eintüten, Umluft/Abluft verbessern und niemals Öle auf offene Blüten sprühen.",
           "confused": "Eingetrocknete Kalk- oder Spritzflecken (lassen sich nicht mehlig abwischen und breiten sich nicht aus).",
@@ -646,7 +646,7 @@
             "Echte Pollensäcke (glatte Kügelchen an kleinem Stiel ohne weiße Härchen) sauber von geschwollenen weiblichen Brakteen unterscheiden."
           ],
           "action": "Störlicht sofort abdichten. Einzelne späte „Bananen“ mit feuchter Pinzette entfernen; bei frühem, starkem Befall Pflanze aus dem Zelt nehmen, um die übrigen Pflanzen vor Samenbildung zu schützen.",
-          "confused": "Geschwollene weibliche Brakteen an den Achseln (tropfenförmig mit zwei weißen/braunen Härchen — völlig normal).",
+          "confused": "Geschwollene weibliche Brakteen an den Achseln (tropfenförmig mit zwei weißen/braunen Härchen – völlig normal).",
           "chapter": "07-diagnose-schaedlinge-und-ipm.md"
         },
         {
@@ -659,7 +659,7 @@
             "Prüfen, ob Foxtails NUR an den höchsten Colas direkt unter der LED sitzen (Stress) oder gleichmäßig auch unten (normale Genetik).",
             "Spätblüte-Temperatur (22–24 °C) und DLI-Absenkung (35–45 mol/m²/d) prüfen."
           ],
-          "action": "Bei lokalen Spitzen-Foxtails LED um 10–15 % dimmen und Zelt auf 22–24 °C kühlen. Erntereife an älteren inneren Brakteen statt an frischen Foxtail-Spitzen prüfen.",
+          "action": "Bei lokalen Spitzen-Foxtails LED um 10–15 % dimmen und Zelt auf 22–24 °C kühlen. Erntereife an älteren inneren Brakteen statt an frischen Foxtail-Spitzen prüfen.",
           "confused": "Genetisches Foxtailing bei manchen Haze-/Landsorten-Genetiken (harmlos und gleichmäßig an der ganzen Pflanze).",
           "chapter": "07-diagnose-schaedlinge-und-ipm.md"
         }
@@ -691,7 +691,7 @@
           "check": [
             "Blattunterseiten mit 30×-Lupe auf bewegliche Punkte und Eier prüfen."
           ],
-          "action": "Temperatur leicht senken und Raubmilben ausbringen (Neoseiulus californicus bei trockener Blüte < 55 % rF; Phytoseiulus persimilis ab ≥ 55 % rF). Keine Öle in der Blüte sprühen.",
+          "action": "Temperatur leicht senken und Raubmilben ausbringen (Neoseiulus californicus bei trockener Blüte < 55 % rF; Phytoseiulus persimilis ab ≥ 55 % rF). Keine Öle in der Blüte sprühen.",
           "confused": "Thripse (silbrige Fraßbahnen + schwarze Kotpünktchen statt feiner Saugpunkte & Gespinste) oder frühe Ca-Flecken.",
           "chapter": "07-diagnose-schaedlinge-und-ipm.md"
         },
@@ -715,11 +715,11 @@
           "tag": "Versteckter Schädling",
           "why": "Diese mikroskopisch kleinen Milben (Polyphagotarsonemus latus, Aculops cannabicola) kommen fast immer mit Stecklingen; ihr Schadbild ähnelt Herbizidschäden oder Kalzium-Mangel.",
           "check": [
-            "Neuaustrieb und Stängel mit 60×+ oder USB-Mikroskop prüfen — eine 30×-Lupe reicht meist nicht.",
+            "Neuaustrieb und Stängel mit 60×+ oder USB-Mikroskop prüfen – eine 30×-Lupe reicht meist nicht.",
             "Ohne sichtbare Milben zuerst pH-/Ca-Probleme ausschließen."
           ],
-          "action": "Isolieren und stark befallene Pflanzen entfernen. Nur in der Vegi: Raubmilben (A. swirskii / N. californicus) oder Netzschwefel — niemals Schwefel in der Blüte.",
-          "confused": "Kalzium-Mangel (Ca), pH-Schwankung oder Hitze-Tacoing — immer mit 60×+-Vergrößerung abklären.",
+          "action": "Isolieren und stark befallene Pflanzen entfernen. Nur in der Vegi: Raubmilben (A. swirskii / N. californicus) oder Netzschwefel – niemals Schwefel in der Blüte.",
+          "confused": "Kalzium-Mangel (Ca), pH-Schwankung oder Hitze-Tacoing – immer mit 60×+-Vergrößerung abklären.",
           "chapter": "07-diagnose-schaedlinge-und-ipm.md"
         },
         {
@@ -742,7 +742,7 @@
           "tag": "Saug-Schädling",
           "why": "Erwachsene Motten und flache Larven saugen in warmer, stehender Luft an Blattunterseiten, schwächen das Laub und hinterlassen klebrigen Honigtau.",
           "check": [
-            "Untere Zweige sanft schütteln — Weiße Fliegen fliegen sofort auf; Unterseiten auf winzige ovale Eier/Larven prüfen."
+            "Untere Zweige sanft schütteln – Weiße Fliegen fliegen sofort auf; Unterseiten auf winzige ovale Eier/Larven prüfen."
           ],
           "action": "Gelbtafeln auf Blätterdachhöhe aufhängen, Umluft verbessern und Schlupfwespen (Encarsia formosa) oder A. swirskii ausbringen (Kaliseife nur in der Vegi).",
           "confused": "Trauermücken (schwarze Fliegen direkt über feuchter Erde statt weißer Motten unter den Blättern).",
@@ -758,8 +758,8 @@
       "file": "00-planung-und-setup-basics.md",
       "keywords": "planning setup tent growbox size height clearance lung room led watt exhaust akf starter zelt zeltgröße höhe planung abluft",
       "points": [
-        "Plane 180–200 cm Zelthöhe ein — AKF, LED, Lampenabstand und Topf beanspruchen schnell 80–100 cm.",
-        "LED rund 300–400 W/m² wählen und EC-Abluft größer dimensionieren, damit sie leise bei 25–50 % läuft.",
+        "Plane 180–200 cm Zelthöhe ein – AKF, LED, Lampenabstand und Topf beanspruchen schnell 80–100 cm.",
+        "LED rund 300–400 W/m² wählen und EC-Abluft größer dimensionieren, damit sie leise bei 25–50 % läuft.",
         "Der Lung Room bestimmt dein Klima-Fundament; 120 × 60 cm Zelte halten jede Pflanze bequem in Griffweite."
       ]
     },
@@ -769,7 +769,7 @@
       "file": "01-genetik-und-botanik.md",
       "keywords": "genotype phenotype chemotype photoperiod autoflower clone mother hermie stress genetics genetik phänotyp steckling",
       "points": [
-        "Phänotyp = Genetik + Umwelt + G×E — identische Klone reagieren stark auf Klima und Licht.",
+        "Phänotyp = Genetik + Umwelt + G×E – identische Klone reagieren stark auf Klima und Licht.",
         "Photoperiodisches Kraut blüht bei 12/12 Dunkelheit; Autoflower blühen altersabhängig (18/6 oder 20/4).",
         "Störlicht vor der Umstellung auf 12/12 komplett ausschließen, um Zwitterbildung zu vermeiden."
       ]
@@ -780,9 +780,9 @@
       "file": "02-licht-und-photosynthese.md",
       "keywords": "light par ppfd dli spectrum led lux co2 saturation liebig licht spektrum",
       "points": [
-        "DLI (mol/m²/d) = PPFD × Stunden × 0,0036 — Autoflower brauchen weniger PPFD für denselben DLI.",
+        "DLI (mol/m²/d) = PPFD × Stunden × 0,0036 – Autoflower brauchen weniger PPFD für denselben DLI.",
         "Vollspektrum-Weiß-LEDs mit 660 nm Rot durchdringen das Blätterdach tief und zeigen echte Blattfarben.",
-        "Blätter sättigen um 900–1000 µmol/m²/s, der Pflanzenertrag kann weiter steigen — ~850–1000 µmol/m²/s bei 12/12 ist ein sinnvoller Home-Sweet-Spot."
+        "Blätter sättigen um 900–1000 µmol/m²/s, der Pflanzenertrag kann weiter steigen – ~850–1000 µmol/m²/s bei 12/12 ist ein sinnvoller Home-Sweet-Spot."
       ]
     },
     {
@@ -793,7 +793,7 @@
       "points": [
         "Unter LEDs sind transpirierende Blätter tagsüber ~1,5 °C kühler als die Luft und nachts nahe 0 °C Differenz.",
         "Taupunktabstand in der Blüte ≥ 3,0 °C (Spätblüte ≥ 3,5 °C) verhindert Nacht-Kondensation.",
-        "Aktivkohlefilter schützen: Abluft-rF dauerhaft ≤ 68 % halten."
+        "Aktivkohlefilter schützen: Abluft-rF dauerhaft ≤ 68 % halten."
       ]
     },
     {
@@ -803,7 +803,7 @@
       "keywords": "soil living soil coco rockwool hydro cec oxygen dryback crop steering vwc root erde steinwolle wurzel",
       "points": [
         "Überwässerung ist fast immer Wurzelsauerstoffmangel durch zu häufiges Gießen.",
-        "Living Soil liebt gleichmäßige 45–60 % VWC ohne Drain; Coco/Steinwolle glänzt mit Pulse-&-Soak-Dryback.",
+        "Living Soil liebt gleichmäßige 45–60 % VWC ohne Drain; Coco/Steinwolle glänzt mit Pulse-&-Soak-Dryback.",
         "Wurzel- und Tanktemperatur bei 18–22 °C für hohen gelösten Sauerstoff halten."
       ]
     },
@@ -813,7 +813,7 @@
       "file": "05-naehrstoffe-ph-und-ec.md",
       "keywords": "nutrients npk calcium magnesium cal-mag calmag ph ec lockout osmosis mulder dünger nährstoffe",
       "points": [
-        "Vor dem Nachdüngen immer pH und Drain-EC prüfen — meist liegt ein Lockout oder Salzstau vor.",
+        "Vor dem Nachdüngen immer pH und Drain-EC prüfen – meist liegt ein Lockout oder Salzstau vor.",
         "Mobile Nährstoffe (N, P, K, Mg) zeigen sich unten/alt; immobile (Ca, Fe, S, B, Mn, Zn) oben/jung.",
         "Weiches/Osmosewasser (< 0,2 mS/cm) und Coco brauchen zuverlässige Cal-Mag-Grundversorgung."
       ]
@@ -826,7 +826,7 @@
       "points": [
         "Ein ebenes Blätterdach hält alle Hauptblüten im selben produktiven Lichtband unter der LED.",
         "LST funktioniert bei Photoperiodisch und Autoflower nahezu ohne Erholungspause.",
-        "Gezielt für Luftstrom auslichten (Lollipopping um Blütetag 18–21) — gesunde Lichtblätter nicht kahlrasieren."
+        "Gezielt für Luftstrom auslichten (Lollipopping um Blütetag 18–21) – gesunde Lichtblätter nicht kahlrasieren."
       ]
     },
     {
@@ -836,8 +836,8 @@
       "keywords": "diagnostics pests ipm fungus gnats spider mites broad mites russet mites thrips whiteflies powdery mildew botrytis bud rot root rot hlvd viroid schädlinge schimmel trauermücken spinnmilben weichhautmilben rostmilben mehltau",
       "points": [
         "Fremde Stecklinge 10–14 Tage isolieren und Blattunterseiten wöchentlich mit 30×-Lupe prüfen.",
-        "Niemals Öle oder Spritzmittel auf offene Blüten — in der Blüte nur Nützlinge (BTI, Nematoden, Raubmilben) & Klima.",
-        "Botrytis-Blüten sofort im Beutel herausschneiden und Spätblüte-rF auf 42–48 % senken."
+        "Niemals Öle oder Spritzmittel auf offene Blüten – in der Blüte nur Nützlinge (BTI, Nematoden, Raubmilben) & Klima.",
+        "Botrytis-Blüten sofort im Beutel herausschneiden und Spätblüte-rF auf 42–48 % senken."
       ]
     },
     {
@@ -846,9 +846,9 @@
       "file": "08-ernte-trocknung-und-curing.md",
       "keywords": "harvest trichomes drying 60/60 curing water activity burp jars storage terpenes ernte trocknung trichome lagerung",
       "points": [
-        "Trichome auf den Brakteen („Kelchen“) prüfen, nicht auf Zuckerblättern: milchig + 10–30 % bernstein ist der Klassiker.",
-        "Langsame 60/60-Trocknung (US-Faustformel: 60 °F ≈ 15,5 °C / 60 % rF; Wohnraum-Ziel 18–20 °C, 55–60 % rF, 0/24 dunkel, indirekte Luft) über 10–14 Tage schützt Terpene.",
-        "Curing bei 58–62 % rF (aw 0,58–0,62); Gläser ab ≥ 64 % rF regelmäßig kurz lüften."
+        "Trichome auf den Brakteen („Kelchen“) prüfen, nicht auf Zuckerblättern: milchig + 10–30 % bernstein ist der Klassiker.",
+        "Langsame 60/60-Trocknung (US-Faustformel: 60 °F ≈ 15,5 °C / 60 % rF; Wohnraum-Ziel 18–20 °C, 55–60 % rF, 0/24 dunkel, indirekte Luft) über 10–14 Tage schützt Terpene.",
+        "Curing bei 58–62 % rF (aw 0,58–0,62); Gläser ab ≥ 64 % rF regelmäßig kurz lüften."
       ]
     },
     {
@@ -858,7 +858,7 @@
       "keywords": "science bro-science myth flush darkness ice water pk booster uv-b indica sativa wissenschaft mythos spülen dunkelheit",
       "points": [
         "48–72 h Dunkelheit vor Ernte bringt keinen belegten Harz-Vorteil, erhöht aber das Botrytis-Risiko deutlich.",
-        "Ein Blindversuch fand keinen Nutzen durch 14 Tage Spülen — Milde entsteht durch saubere 60/60-Trocknung & Curing.",
+        "Ein Blindversuch fand keinen Nutzen durch 14 Tage Spülen – Milde entsteht durch saubere 60/60-Trocknung & Curing.",
         "EC in den letzten 7–10 Tagen sanft absenken und auf DLI, Blatt-VPD, Wurzeln & Trocknung setzen."
       ]
     },
@@ -868,9 +868,9 @@
       "file": "10-physik-formeln-und-regelungstechnik.md",
       "keywords": "physics math formulas magnus alduchov eskridge vpd dew point absolute humidity ideal gas pi controller anti windup fusion median akf wear deterministic offline physik formeln mathe regelungstechnik taupunkt",
       "points": [
-        "100 % lokale, offline-fähige, deterministische Psychrometrie (Alduchov-Eskridge 1996 Magnus, Blatt-VPD, ideales Gasgesetz g/m³) — null Black-Box-KI in der Regelung.",
+        "100 % lokale, offline-fähige, deterministische Psychrometrie (Alduchov-Eskridge 1996 Magnus, Blatt-VPD, ideales Gasgesetz g/m³) – null Black-Box-KI in der Regelung.",
         "Der PI-Abluftregler friert das Integral (Anti-Windup) ein, sobald Zelt-Temp oder g/m³ das physische Lung-Room-Limit erreichen.",
-        "Median-Ausreißerfilter (≥ 3 Sensoren), quadratischer AKF-Verschleiß ab 60 % rF und lineares Thermal Dimming (31–43 °C) mit Rechenbeispielen."
+        "Median-Ausreißerfilter (≥ 3 Sensoren), quadratischer AKF-Verschleiß ab 60 % rF und lineares Thermal Dimming (31–43 °C) mit Rechenbeispielen."
       ]
     }
   ],
@@ -884,7 +884,7 @@
     {
       "term": "AKF (Aktivkohlefilter)",
       "cat": "Klima, Psychrometrie & Luftführung",
-      "def": "Geruchsfilter an der Abluft mit mikroporöser Aktivkohle. Oberhalb von ~68 % rF verstopft Wasserdampf die Poren und beschleunigt den Verschleiß.",
+      "def": "Geruchsfilter an der Abluft mit mikroporöser Aktivkohle. Oberhalb von ~68 % rF verstopft Wasserdampf die Poren und beschleunigt den Verschleiß.",
       "file": "00-planung-und-setup-basics.md"
     },
     {
@@ -896,7 +896,7 @@
     {
       "term": "Taupunkt & Taupunktabstand (°C)",
       "cat": "Klima, Psychrometrie & Luftführung",
-      "def": "Temperatur, bei der Luft 100 % rF erreicht und flüssig kondensiert. Ein Abstand Blatttemp. − Taupunkt über 2,5–3,5 °C verhindert Botrytis-Kondensation an Blüten.",
+      "def": "Temperatur, bei der Luft 100 % rF erreicht und flüssig kondensiert. Ein Abstand Blatttemp. − Taupunkt über 2,5–3,5 °C verhindert Botrytis-Kondensation an Blüten.",
       "file": "03-klima-vpd-und-luftfuehrung.md"
     },
     {
@@ -908,13 +908,13 @@
     {
       "term": "Enthalpiewärmetauscher (ERV)",
       "cat": "Klima, Psychrometrie & Luftführung",
-      "def": "Wärmetauscher, der sowohl Wärme (~80–85 %) als auch einen großen Teil der Feuchte (~50–65 %) zurückgewinnt — hält Winterluft angenehmer, reduziert aber die Entfeuchtung im Sommer.",
+      "def": "Wärmetauscher, der sowohl Wärme (~80–85 %) als auch einen großen Teil der Feuchte (~50–65 %) zurückgewinnt – hält Winterluft angenehmer, reduziert aber die Entfeuchtung im Sommer.",
       "file": "00-planung-und-setup-basics.md"
     },
     {
       "term": "Wärmerückgewinnung (WRG / HRV)",
       "cat": "Klima, Psychrometrie & Luftführung",
-      "def": "Kreuzgegenstrom-Wärmetauscher, der ~85–90 % der Raumwärme hält, aber fast 100 % der Feuchte austauscht — ideal, um im Winter feuchte Räume ohne Auskühlung zu trocknen.",
+      "def": "Kreuzgegenstrom-Wärmetauscher, der ~85–90 % der Raumwärme hält, aber fast 100 % der Feuchte austauscht – ideal, um im Winter feuchte Räume ohne Auskühlung zu trocknen.",
       "file": "00-planung-und-setup-basics.md"
     },
     {
@@ -926,7 +926,7 @@
     {
       "term": "Blatt-VPD (kPa)",
       "cat": "Klima, Psychrometrie & Luftführung",
-      "def": "Dampfdruckdefizit zwischen dem gesättigten Blattinneren (bei Blatttemperatur, unter LEDs meist ~1,5 °C kühler als Luft) und der Zeltluft — der Hauptantrieb der Transpiration.",
+      "def": "Dampfdruckdefizit zwischen dem gesättigten Blattinneren (bei Blatttemperatur, unter LEDs meist ~1,5 °C kühler als Luft) und der Zeltluft – der Hauptantrieb der Transpiration.",
       "file": "03-klima-vpd-und-luftfuehrung.md"
     },
     {
@@ -956,7 +956,7 @@
     {
       "term": "Relative Luftfeuchte (rF, %)",
       "cat": "Klima, Psychrometrie & Luftführung",
-      "def": "Verhältnis des vorhandenen Wasserdampfs zur maximal möglichen Menge bei genau dieser Temperatur — steigt beim Abkühlen immer an, selbst ohne zusätzliche Feuchte.",
+      "def": "Verhältnis des vorhandenen Wasserdampfs zur maximal möglichen Menge bei genau dieser Temperatur – steigt beim Abkühlen immer an, selbst ohne zusätzliche Feuchte.",
       "file": "03-klima-vpd-und-luftfuehrung.md"
     },
     {
@@ -1004,7 +1004,7 @@
     {
       "term": "Lichtsättigungspunkt",
       "cat": "Licht & Photoperiode",
-      "def": "PPFD-Obergrenze (~900–1.050 µmol/m²/s bei normalem CO₂), oberhalb der zusätzliches Licht die Photosynthese nicht mehr steigert, sondern Lichtstress oder Bleichen auslöst.",
+      "def": "PPFD-Obergrenze (ca. 900–1050 µmol/m²/s bei normalem CO₂), oberhalb der zusätzliches Licht die Photosynthese nicht mehr steigert, sondern Lichtstress oder Bleichen auslöst.",
       "file": "02-licht-und-photosynthese.md"
     },
     {
@@ -1052,7 +1052,7 @@
     {
       "term": "Chemotyp",
       "cat": "Botanik & Pflanzenführung",
-      "def": "Messbares biochemisches Profil aus Harzbestandteilen und Terpenen — deutlich aussagekräftiger als pauschale „Indica/Sativa“-Etiketten.",
+      "def": "Messbares biochemisches Profil aus Harzbestandteilen und Terpenen – deutlich aussagekräftiger als pauschale „Indica/Sativa“-Etiketten.",
       "file": "01-genetik-und-botanik.md"
     },
     {
@@ -1148,13 +1148,13 @@
     {
       "term": "Living Soil",
       "cat": "Substrate, Bewässerung & Nährstoffe",
-      "def": "Biologisch aktives organisches Erdbeet, in dem Mikroben und Mykorrhiza feste Dünger aufschließen; bevorzugt gleichmäßige Feuchte (35–48 % VWC) ohne Drain.",
+      "def": "Biologisch aktives organisches Erdbeet, in dem Mikroben und Mykorrhiza feste Dünger aufschließen; bevorzugt gleichmäßige Feuchte (35–48 % VWC) ohne Drain.",
       "file": "04-substrate-und-wurzelzone.md"
     },
     {
       "term": "Lockout (Nährstoffsperre)",
       "cat": "Substrate, Bewässerung & Nährstoffe",
-      "def": "Wurzeln können vorhandene Nährstoffe nicht aufnehmen — meist durch falschen pH, zu hohe EC-Salzanreicherung oder Nährstoff-Antagonismus.",
+      "def": "Wurzeln können vorhandene Nährstoffe nicht aufnehmen – meist durch falschen pH, zu hohe EC-Salzanreicherung oder Nährstoff-Antagonismus.",
       "file": "05-naehrstoffe-ph-und-ec.md"
     },
     {
@@ -1172,7 +1172,7 @@
     {
       "term": "Perlit & Substratbelüftung",
       "cat": "Substrate, Bewässerung & Nährstoffe",
-      "def": "Geblähtes Vulkanglas (20–30 % Beimischung in Erde oder Coco) für hohe Luftporosität, zügigen Ablauf und Schutz vor Sauerstoffmangel an den Wurzeln.",
+      "def": "Geblähtes Vulkanglas (20–30 % Beimischung in Erde oder Coco) für hohe Luftporosität, zügigen Ablauf und Schutz vor Sauerstoffmangel an den Wurzeln.",
       "file": "04-substrate-und-wurzelzone.md"
     },
     {
@@ -1196,7 +1196,7 @@
     {
       "term": "Drain / Runoff",
       "cat": "Substrate, Bewässerung & Nährstoffe",
-      "def": "Überschüssige Nährlösung (10–20 %), die bei Mineral-/Coco-Töpfen unten abläuft, um Salze auszuspülen und Wurzelzonen-EC/pH zu prüfen.",
+      "def": "Überschüssige Nährlösung (10–20 %), die bei Mineral-/Coco-Töpfen unten abläuft, um Salze auszuspülen und Wurzelzonen-EC/pH zu prüfen.",
       "file": "04-substrate-und-wurzelzone.md"
     },
     {
@@ -1214,25 +1214,25 @@
     {
       "term": "60/60-Trocknung",
       "cat": "Diagnose, Schädlinge & Ernte",
-      "def": "Klassische US-Faustformel (60 °F ≈ 15,5 °C / 60 % rF) für langsames Trocknen über 10–14 Tage; KrautControl nutzt wohnraumtaugliche 18–20 °C & 55–60 % rF im selben VPD-Fenster.",
+      "def": "Klassische US-Faustformel (60 °F ≈ 15,5 °C / 60 % rF) für langsames Trocknen über 10–14 Tage; KrautControl nutzt wohnraumtaugliche 18–20 °C & 55–60 % rF im selben VPD-Fenster.",
       "file": "08-ernte-trocknung-und-curing.md"
     },
     {
       "term": "aw (Wasseraktivität)",
       "cat": "Diagnose, Schädlinge & Ernte",
-      "def": "Freies, für Schimmel verfügbares Wasser in getrockneten Blüten (aw ≈ Glas-rF / 100); Zielbereich 0,58–0,62 (58–62 % rF).",
+      "def": "Freies, für Schimmel verfügbares Wasser in getrockneten Blüten (aw ≈ Glas-rF / 100); Zielbereich 0,58–0,62 (58–62 % rF).",
       "file": "08-ernte-trocknung-und-curing.md"
     },
     {
       "term": "Botrytis (Grauschimmel / Budrot)",
       "cat": "Diagnose, Schädlinge & Ernte",
-      "def": "Aggressiver Schimmelpilz tief in dichten Spätblüte-Colas bei rF über ~60 % oder Taupunkt-Kondensation.",
+      "def": "Aggressiver Schimmelpilz tief in dichten Spätblüte-Colas bei rF über ~60 % oder Taupunkt-Kondensation.",
       "file": "03-klima-vpd-und-luftfuehrung.md"
     },
     {
       "term": "Burpen (Lüften)",
       "cat": "Diagnose, Schädlinge & Ernte",
-      "def": "Kurzes Öffnen luftdichter Curing-Gläser (5–15 Min.) in den ersten Wochen, sobald die Glas-rF auf >= 64 % steigt.",
+      "def": "Kurzes Öffnen luftdichter Curing-Gläser (5–15 Min.) in den ersten Wochen, sobald die Glas-rF auf ≥ 64 % steigt.",
       "file": "08-ernte-trocknung-und-curing.md"
     },
     {
@@ -1250,7 +1250,7 @@
     {
       "term": "Curing (Reifung im Glas)",
       "cat": "Diagnose, Schädlinge & Ernte",
-      "def": "Mehrwöchige kontrollierte Nachreifung getrockneter Blüten in luftdichten Gläsern bei 58–62 % rF (aw 0,58–0,62) für Feuchteausgleich, Chlorophyll-Abbau und Terpen-Erhalt.",
+      "def": "Mehrwöchige kontrollierte Nachreifung getrockneter Blüten in luftdichten Gläsern bei 58–62 % rF (aw 0,58–0,62) für Feuchteausgleich, Chlorophyll-Abbau und Terpen-Erhalt.",
       "file": "08-ernte-trocknung-und-curing.md"
     },
     {
@@ -1352,7 +1352,7 @@
     {
       "term": "Wartungs- / Pflegemodus (Tending)",
       "cat": "KrautControl-Konzepte",
-      "def": "Zeitgesteuerte Pause (30 Min.-Button oder optionaler Türkontakt), die Befeuchtung/CO₂ pausiert, grelle LEDs auf 15 % dimmt und sanfte Abluft hält.",
+      "def": "Zeitgesteuerte Pause (30 Min.-Button oder optionaler Türkontakt), die Befeuchtung/CO₂ pausiert, grelle LEDs auf 15 % dimmt und sanfte Abluft hält.",
       "file": "glossar.md"
     }
   ],

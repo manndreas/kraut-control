@@ -53,7 +53,6 @@ export const FIELD_GUIDE_STYLES = css`
     overflow-x: auto;
     overflow-y: hidden;
     scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
     scroll-snap-type: x proximity;
     margin-bottom: -1px;
     padding: 2px 0 0;

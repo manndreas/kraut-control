@@ -13,6 +13,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import VolDictType
 from homeassistant.util import dt as dt_util
+from homeassistant.util.hass_dict import HassKey
 from PIL import Image, ImageOps
 
 from ..advisors.ai import (
@@ -120,7 +121,7 @@ _LIVE_CAMERA_MEDIA_SOURCE_PREFIXES: Final = (
     "media-source://image/",
 )
 
-_AI_RATE_LIMIT_KEY: Final = f"{DOMAIN}_ai_rate_limit"
+_AI_RATE_LIMIT_KEY: HassKey[dict[str, dict[str, Any]]] = HassKey(f"{DOMAIN}_ai_rate_limit")
 
 _AI_CAMERA_MAX_WIDTH: Final = 1024
 _AI_CAMERA_JPEG_QUALITY: Final = 78

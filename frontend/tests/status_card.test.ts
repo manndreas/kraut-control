@@ -956,7 +956,7 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
       'button[data-timer-kind="maintenance_pause"]',
     ) as HTMLButtonElement | null;
     assert.ok(maintChip);
-    assert.ok(maintChip.textContent!.includes("noch 14 Min."));
+    assert.ok(maintChip.textContent!.includes("noch 14\u00a0Min."));
     maintChip.click();
     assert.deepEqual(moreInfoEntities, [
       "binary_sensor.tent_device_fault",
@@ -965,12 +965,12 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
 
     const inspChip = root.querySelector('span[data-timer-kind="inspection_light"]');
     assert.ok(inspChip);
-    assert.ok(inspChip.textContent!.includes("noch 5 Min."));
+    assert.ok(inspChip.textContent!.includes("noch 5\u00a0Min."));
 
     // Advance fake timers 60 s -> interval updates countdown automatically
     await vi.advanceTimersByTimeAsync(60_000);
     await settle(el);
-    assert.ok(maintChip.textContent!.includes("noch 13 Min."));
+    assert.ok(maintChip.textContent!.includes("noch 13\u00a0Min."));
 
     // Clearing alerts & timers restores calm green tone and stops interval cleanly
     el.hass = {

@@ -8,7 +8,6 @@ from typing import Any, Final
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
-from homeassistant.util.yaml import dump as yaml_dump
 
 from ...i18n import normalize_language, t, t_section
 from ...identifiers import entry_display_name
@@ -860,9 +859,3 @@ def build_section_config(
                 labels["strategy_section_empty"].format(section=section_key, growbox=name)
             )
         return built
-
-
-def export_dashboard_yaml(hass: HomeAssistant, *, language: str | None = None) -> str:
-    """Serialize ``build_dashboard_config(hass)`` into clean user-editable YAML."""
-    config = build_dashboard_config(hass, language=language)
-    return yaml_dump(config)

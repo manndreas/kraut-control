@@ -56,7 +56,7 @@ export const LIGHT_CYCLE_I18N = {
     "empty_growbox": "No active KrautControl growbox found."
   },
   "de": {
-    "heading": "24h-Lichtzyklus",
+    "heading": "24-h-Lichtzyklus",
     "day_period": "Tagphase",
     "dark_period": "Dunkelphase",
     "dark_period_protected": "Dunkelphase geschützt",
@@ -75,7 +75,7 @@ export const LIGHT_CYCLE_I18N = {
     "purge_active": "Pre-Dark Purge aktiv",
     "purge_tooltip": "Erhöht kurz vor Licht-aus die Abluft, um die Feuchte vor dem abendlichen Temperaturabfall zu senken und Schimmelspitzen zu vermeiden.",
     "quiet_hours_label": "Nachtruhe",
-    "quiet_hours_tooltip": "Schalter aktiviert den Nachtruhe-Zeitplan — Lüfterbegrenzungen greifen nur im konfigurierten Start–Ende-Fenster (Sicherheitsstufen P0–P1 haben weiterhin Vorrang).",
+    "quiet_hours_tooltip": "Schalter aktiviert den Nachtruhe-Zeitplan – Lüfterbegrenzungen greifen nur im konfigurierten Start–Ende-Fenster (Sicherheitsstufen P0–P1 haben weiterhin Vorrang).",
     "quiet_hours_active_until": "aktiv bis {time}",
     "quiet_hours_next_at": "ab {time}",
     "inspection_active": "Inspektionslicht aktiv",

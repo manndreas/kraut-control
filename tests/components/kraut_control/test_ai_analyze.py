@@ -2588,11 +2588,11 @@ async def test_ai_analyze_dark_image_uri_guard_case_insensitive_upload_and_dark_
     # Only Alice's own upload passed ownership check, and it was cleaned up afterwards.
     sent_ids = [a["media_content_id"] for a in ai_calls[-1].get("attachments", ())]
     assert sent_ids == [upper_own]
-    assert _extract_upload_token(upper_own) not in hass.data.get(
-        f"{DOMAIN}_ephemeral_ai_photos", {}
-    )
+    from custom_components.kraut_control.media_source import _STORE_KEY
+
+    assert _extract_upload_token(upper_own) not in hass.data.get(_STORE_KEY, {})
     # Other user's upload was untouched & never forwarded.
-    assert _extract_upload_token(other_uri) in hass.data.get(f"{DOMAIN}_ephemeral_ai_photos", {})
+    assert _extract_upload_token(other_uri) in hass.data.get(_STORE_KEY, {})
 
     # 3) Multi-view / image.* loop transitioning into dark period before camera 1 reports
     #    camera_skipped_reason == "dark_period_guard" (never "camera_unavailable").

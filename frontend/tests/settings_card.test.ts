@@ -345,7 +345,7 @@ test("settings helpers cover admin guard, number clamping, live readers, and sub
     readLiveNumberValue(
       { states: { "number.x": { state: "unavailable" } }, callWS: async () => ({}) as never },
       numCtrl,
-      "80,5 %",
+      "80,5\u00a0%",
     ),
     80.5,
   );
@@ -1819,7 +1819,7 @@ test("settings helpers cover edge branches for display formatting, clamping, exp
       "Aus",
       "de",
     ),
-    "15 %",
+    "15\u00a0%",
   );
   assert.equal(
     formatOptionCandidateDisplay(

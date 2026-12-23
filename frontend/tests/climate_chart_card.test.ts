@@ -328,7 +328,7 @@ test("Lit Climate Chart card renders tabs with live values, day/night temp bands
   assert.ok(root.textContent!.includes("Blatt-VPD"));
   assert.ok(root.textContent!.includes("1,25 kPa"));
   assert.ok(root.textContent!.includes("25,4 °C"));
-  assert.ok(root.textContent!.includes("54 %"));
+  assert.ok(root.textContent!.includes("54\u00a0%"));
   assert.ok(root.querySelector("svg.cc-plot-svg"));
   assert.equal(root.querySelectorAll("rect.cc-dark-band").length, 1);
   assert.equal(root.querySelectorAll("rect.cc-target-band").length, 1);
@@ -1151,7 +1151,7 @@ test("Lit Climate Chart card supports WS push subscriptions, Retry recovery, mor
     await vi.advanceTimersByTimeAsync(20);
     await el.updateComplete;
     assert.ok(root.querySelector(".cc-phase-badge"));
-    assert.ok(root.querySelector(".cc-alert-banner.is-danger")?.textContent?.includes("60 %"));
+    assert.ok(root.querySelector(".cc-alert-banner.is-danger")?.textContent?.includes("60\u00a0%"));
 
     // suppress_mold_alert_banner hides the redundant red ceiling banner while keeping RH KPI status
     el.setConfig({

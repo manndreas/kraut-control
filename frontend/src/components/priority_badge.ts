@@ -30,7 +30,7 @@ const _PRIORITY_TIERS: readonly PriorityTierSpec[] = [
   { code: "P4", rank: 5, cls: "prio-p4", shortKey: "prio_p4_short", detailKey: "prio_p4" },
 ];
 
-export class KrautControlPriorityBadge extends LitElement {
+class KrautControlPriorityBadge extends LitElement {
   static override styles = [
     KC_TOKENS,
     KC_PRIO_BADGE_STYLES,

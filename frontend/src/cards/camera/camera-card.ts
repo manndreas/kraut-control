@@ -17,6 +17,7 @@ import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { CAMERA_CARD_I18N, type CameraCardI18nKey } from "../../generated/i18n/camera_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
+import { formatDashSep } from "../../shared/format.ts";
 import {
   KC_ALERT_STYLES,
   KC_BUTTON_STYLES,
@@ -1057,7 +1058,7 @@ export class KrautControlCameraCard extends LitElement {
                       aria-label=${
                         tabAvailable
                           ? nothing
-                          : `${cam.label} (${cam.snapshot_count}) — ${this._t("camera_unavailable")}`
+                          : `${cam.label} (${cam.snapshot_count})${formatDashSep(this._lang())}${this._t("camera_unavailable")}`
                       }
                       data-camera-tab=${cam.entity_id}
                       @click=${() => this._selectCamera(cam.entity_id)}
@@ -1237,7 +1238,7 @@ export class KrautControlCameraCard extends LitElement {
               data-action="open-more-info"
               aria-label=${
                 isFloweringDark
-                  ? `${this._t("fullscreen_btn")} — ${this._t("dark_period_title")}`
+                  ? `${this._t("fullscreen_btn")}${formatDashSep(this._lang())}${this._t("dark_period_title")}`
                   : this._t("fullscreen_btn")
               }
               title=${isFloweringDark ? this._t("dark_period_title") : this._t("fullscreen_btn")}

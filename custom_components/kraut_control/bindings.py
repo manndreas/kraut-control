@@ -375,11 +375,6 @@ def iter_stored_device_bindings(data: Mapping[str, Any]) -> tuple[DeviceBinding,
     return ()
 
 
-def get_role_bindings(data: Mapping[str, Any], role: ActuatorRole) -> tuple[DeviceBinding, ...]:
-    """Return all stored tent bindings matching ``role``."""
-    return tuple(b for b in iter_stored_device_bindings(data) if b.role is role)
-
-
 def get_role_binding(data: Mapping[str, Any], role: ActuatorRole) -> DeviceBinding | None:
     """Return the first stored tent binding matching ``role``, or ``None``."""
     for binding in iter_stored_device_bindings(data):

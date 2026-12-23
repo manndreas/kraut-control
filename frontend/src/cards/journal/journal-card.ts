@@ -26,6 +26,7 @@ import {
 import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { JOURNAL_CARD_I18N, type JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
+import { formatDashSep } from "../../shared/format.ts";
 import { KC_TRICHOME_STYLES } from "../../shared/trichome.ts";
 import {
   KC_ALERT_STYLES,
@@ -1070,7 +1071,7 @@ export class KrautControlJournalCard extends LitElement {
     const captureBtnLabel = this._composerCtrl.capturingSnapshot
       ? L.snapshot_capturing
       : !canCaptureNow
-        ? `${L.snapshot_now_btn} — ${guardTip}`
+        ? `${L.snapshot_now_btn}${formatDashSep(this._resolvedLang())}${guardTip}`
         : L.snapshot_now_btn;
 
     const selectedPhaseLabel = this._selectedPhaseFilter
@@ -1456,6 +1457,7 @@ export class KrautControlJournalCard extends LitElement {
         ${this._renderDaySummary(activeDayBucket, L)}
 
         ${renderActiveFilters({
+          lang: this._resolvedLang(),
           selectedPhaseLabel,
           selectedCategory: selectedCategoryObj,
           selectedCameraLabel,
