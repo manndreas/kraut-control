@@ -469,6 +469,7 @@ export interface ActuatorOverviewPayload {
   operating_mode?: string;
   status_entity_id?: string | null;
   lung_room_status_entity_id?: string | null;
+  field_guide_path?: string | null;
   excluded_count?: number;
   manual_hold_count?: number;
   server_now_utc?: string;
@@ -1118,6 +1119,7 @@ export interface GrowboxOverviewPayload {
   entry_id?: string;
   growbox?: string;
   navigation_path?: string | null;
+  field_guide_path?: string | null;
   phase?: string;
   phase_label?: string;
   phase_day?: number;

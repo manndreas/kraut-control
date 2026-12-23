@@ -197,6 +197,14 @@ export_dashboard_config:
           options:
             - yaml
             - json
+    language:
+      required: false
+      selector:
+        select:
+          custom_value: true
+          options:
+            - en
+            - de
 
 export_run_data:
   target:

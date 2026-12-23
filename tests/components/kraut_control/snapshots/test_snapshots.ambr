@@ -903,10 +903,12 @@
                   }),
                 ]),
                 'entity': 'sensor.snapshot_growbox_controller_status',
+                'field_guide_path': 'field-guide',
                 'grid_options': dict({
                   'columns': 'full',
                   'rows': 'auto',
                 }),
+                'language': 'en',
                 'maintenance_pause_ends_entity': 'sensor.snapshot_growbox_maintenance_pause_ends',
                 'manual_hold_ends_entity': 'sensor.snapshot_growbox_manual_hold_ends',
                 'resume_entity': 'button.snapshot_growbox_resume_autopilot',
@@ -1216,6 +1218,7 @@
                   'rows': 'auto',
                 }),
                 'growbox': 'Snapshot Growbox',
+                'journal_path': 'snapshot_growbox-journal',
                 'language': 'en',
                 'show_header': False,
                 'type': 'custom:kraut-control-curing-card',
@@ -1269,6 +1272,7 @@
                 'type': 'heading',
               }),
               dict({
+                'field_guide_path': 'field-guide',
                 'grid_options': dict({
                   'columns': 'full',
                   'rows': 'auto',
@@ -1336,6 +1340,7 @@
                 'type': 'heading',
               }),
               dict({
+                'field_guide_path': 'field-guide',
                 'grid_options': dict({
                   'columns': 'full',
                   'rows': 'auto',
@@ -1451,10 +1456,12 @@
                 ]),
                 'context_subtitle': 'Tents: Snapshot Growbox',
                 'entity': 'sensor.basement_room_room_status',
+                'field_guide_path': 'field-guide',
                 'grid_options': dict({
                   'columns': 'full',
                   'rows': 'auto',
                 }),
+                'language': 'en',
                 'type': 'custom:kraut-control-status-card',
               }),
               dict({

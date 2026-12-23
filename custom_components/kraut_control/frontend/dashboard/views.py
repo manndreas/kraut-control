@@ -10,20 +10,25 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util.yaml import dump as yaml_dump
 
-from ...i18n import normalize_language, t_section
+from ...i18n import normalize_language, t, t_section
 from ...identifiers import entry_display_name
 from ...models import KrautControlConfigEntry
-from ..const import DASHBOARD_URL_PATH, LUNG_ROOMS_VIEW_PATH, SETTINGS_VIEW_PATH
+from ..const import (
+    DASHBOARD_URL_PATH,
+    FIELD_GUIDE_VIEW_PATH,
+    LUNG_ROOMS_VIEW_PATH,
+    SETTINGS_VIEW_PATH,
+)
 from ..field_guide import build_field_guide_view
 from .common import (
-    _build_entry_paths,
     _build_shared_room_status_eids,
     _fallback_grid_section,
-    _has_sidebar_dashboard,
     _language_for_hass,
     _loaded_entries,
     _resolve_dashboard_nav_path,
     _resolve_entry,
+    _resolve_entry_dashboard_paths,
+    _resolve_field_guide_nav_path,
     _scoped_entity_registry_cache,
     _subview_paths_for,
 )
@@ -64,6 +69,7 @@ class _SectionBuildContext:
     standalone: bool = True
     sidebar_enabled: bool = True
     journal_path: str | None = None
+    field_guide_path: str | None = None
     show_guide_tab: bool = True
 
 
@@ -79,6 +85,7 @@ _SECTION_BUILDERS: Final[dict[str, _SectionBuilder]] = {
                 "growbox": ctx.name,
                 "language": ctx.language,
                 "show_camera": True,
+                "field_guide_path": ctx.field_guide_path,
                 "grid_options": {"columns": "full", "rows": "auto"},
             }
         ],
@@ -91,6 +98,7 @@ _SECTION_BUILDERS: Final[dict[str, _SectionBuilder]] = {
         language=ctx.language,
         show_name=True,
         journal_path=ctx.journal_path,
+        field_guide_path=ctx.field_guide_path,
         standalone=ctx.standalone,
         sidebar_enabled=ctx.sidebar_enabled,
     ),
@@ -105,7 +113,11 @@ _SECTION_BUILDERS: Final[dict[str, _SectionBuilder]] = {
     ),
     "airflow": lambda ctx: _build_airflow_section(ctx.entity_reg, ctx.entry, labels=ctx.labels),
     "actuators": lambda ctx: _build_actuators_section(
-        ctx.entry, name=ctx.name, labels=ctx.labels, language=ctx.language
+        ctx.entry,
+        name=ctx.name,
+        labels=ctx.labels,
+        language=ctx.language,
+        field_guide_path=ctx.field_guide_path,
     ),
     "offsets": lambda ctx: _build_fine_offsets_section(
         ctx.entity_reg, ctx.entry, labels=ctx.labels
@@ -114,7 +126,11 @@ _SECTION_BUILDERS: Final[dict[str, _SectionBuilder]] = {
         ctx.entry, name=ctx.name, labels=ctx.labels, language=ctx.language
     ),
     "drying_curing": lambda ctx: _build_drying_and_curing_section(
-        ctx.entry, name=ctx.name, labels=ctx.labels, language=ctx.language
+        ctx.entry,
+        name=ctx.name,
+        labels=ctx.labels,
+        language=ctx.language,
+        journal_path=ctx.journal_path,
     ),
     "telemetry": lambda ctx: _build_run_lifecycle_section(
         name=ctx.name, labels=ctx.labels, language=ctx.language
@@ -180,6 +196,7 @@ def _build_multi_tent_overview_view(
     language: str,
     standalone: bool = False,
     sidebar_enabled: bool = True,
+    field_guide_path: str | None = None,
 ) -> dict[str, Any]:
     """Build the Mission-Control All Growboxes view with one unified card per growbox."""
     sections: list[dict[str, Any]] = []
@@ -190,6 +207,7 @@ def _build_multi_tent_overview_view(
             "growbox": name,
             "language": language,
             "show_camera": True,
+            "field_guide_path": field_guide_path,
             "grid_options": {"columns": "full", "rows": "auto"},
         }
         if (
@@ -222,6 +240,7 @@ def _build_growbox_view(
     language: str,
     standalone: bool = False,
     sidebar_enabled: bool = True,
+    field_guide_path: str | None = None,
 ) -> dict[str, Any]:
     """Build the clean 1-screen Growbox main tab with live subview jump tiles."""
     name = entry_display_name(entry)
@@ -242,7 +261,11 @@ def _build_growbox_view(
         entity_reg, entry, name=name, labels=labels, language=language
     )
     drying_curing_sec = _build_drying_and_curing_section(
-        entry, name=name, labels=labels, language=language
+        entry,
+        name=name,
+        labels=labels,
+        language=language,
+        journal_path=journal_path,
     )
     if lighting_sec is not None:
         col3_cards.extend(lighting_sec["cards"])
@@ -277,6 +300,7 @@ def _build_growbox_view(
             show_name=False,
             nav_card=nav_card,
             journal_path=journal_path,
+            field_guide_path=field_guide_path,
             standalone=standalone,
             sidebar_enabled=sidebar_enabled,
         ),
@@ -360,6 +384,7 @@ def _build_growbox_devices_subview(
     labels: Mapping[str, str],
     language: str,
     standalone: bool = False,
+    field_guide_path: str | None = None,
 ) -> dict[str, Any]:
     """Build Subview 2: Devices & Control (wide tent-scoped actuators + fine offsets)."""
     name = entry_display_name(entry)
@@ -373,10 +398,17 @@ def _build_growbox_devices_subview(
             language=language,
             scope="tent",
             column_span=2,
+            field_guide_path=field_guide_path,
         ),
         _build_fine_offsets_section(entity_reg, entry, labels=labels, column_span=2),
     )
     sections = [sec for sec in candidate_sections if sec is not None]
+    if not sections:
+        sections = [
+            _fallback_grid_section(
+                labels["strategy_section_empty"].format(section="devices", growbox=name)
+            )
+        ]
     view_cfg: dict[str, Any] = {
         "type": "sections",
         "subview": not standalone,
@@ -414,6 +446,7 @@ def build_dashboard_config(
                     "type": "sections",
                     "title": "KrautControl",
                     "path": DASHBOARD_URL_PATH,
+                    "icon": "mdi:sprout",
                     "max_columns": 2,
                     "sections": [_fallback_grid_section(labels["empty_md"])],
                 }
@@ -423,11 +456,11 @@ def build_dashboard_config(
     has_lung_rooms = any(
         entry.runtime_data.coordinator.lung_room_subentry is not None for entry in loaded_entries
     )
-    show_guide_tab = any(_show_field_guide_for_entry(entry) for entry in loaded_entries)
-    entry_paths = _build_entry_paths(
-        loaded_entries,
-        has_lung_rooms=has_lung_rooms,
+    _sidebar_enabled, show_guide_tab, entry_paths = _resolve_entry_dashboard_paths(loaded_entries)
+    guide_nav = _resolve_field_guide_nav_path(
         show_guide_tab=show_guide_tab,
+        standalone=False,
+        sidebar_enabled=True,
     )
 
     views: list[dict[str, Any]] = []
@@ -439,6 +472,7 @@ def build_dashboard_config(
                     entry_paths=entry_paths,
                     labels=labels,
                     language=resolved_lang,
+                    field_guide_path=guide_nav,
                 )
             )
 
@@ -453,6 +487,7 @@ def build_dashboard_config(
                     view_path=v_path,
                     labels=labels,
                     language=resolved_lang,
+                    field_guide_path=guide_nav,
                 )
             )
             views.append(
@@ -472,6 +507,7 @@ def build_dashboard_config(
                     view_path=v_path,
                     labels=labels,
                     language=resolved_lang,
+                    field_guide_path=guide_nav,
                 )
             )
 
@@ -483,6 +519,7 @@ def build_dashboard_config(
                     labels=labels,
                     language=resolved_lang,
                     shared_room_status_eids=shared_room_status_eids,
+                    field_guide_path=guide_nav,
                 )
             )
 
@@ -527,6 +564,42 @@ def _fallback_view(
     }
 
 
+def _build_standalone_field_guide_view(
+    hass: HomeAssistant,
+    entity_reg: er.EntityRegistry,
+    loaded_entries: list[KrautControlConfigEntry],
+    *,
+    growbox: str | None,
+    labels: Mapping[str, str],
+    language: str,
+    sidebar_enabled: bool,
+) -> dict[str, Any]:
+    """Build standalone ``view: field_guide`` with explicit growbox validation."""
+    if not loaded_entries:
+        return build_field_guide_view(language=language)
+    ordered = list(loaded_entries)
+    if growbox and growbox.strip():
+        matched = _resolve_entry(ordered, growbox)
+        if matched is None:
+            return _fallback_view(
+                labels["strategy_growbox_not_found"].format(growbox=growbox.strip()),
+                title=t(language, "guide.ui.view_title"),
+                path=FIELD_GUIDE_VIEW_PATH,
+            )
+        ordered.remove(matched)
+        ordered.insert(0, matched)
+    return build_field_guide_view(
+        **_build_field_guide_kwargs(
+            hass,
+            entity_reg,
+            ordered,
+            language=language,
+            standalone=True,
+            sidebar_enabled=sidebar_enabled,
+        )
+    )
+
+
 def build_view_config(
     hass: HomeAssistant,
     *,
@@ -543,24 +616,19 @@ def build_view_config(
 
     with _scoped_entity_registry_cache():
         # Handle field_guide before the empty-entries check: it works standalone with 0 growboxes.
-        sidebar_enabled = _has_sidebar_dashboard(loaded_entries)
+        sidebar_enabled, show_guide_tab, entry_paths = _resolve_entry_dashboard_paths(
+            loaded_entries
+        )
         if view_key == "field_guide":
-            if loaded_entries:
-                ordered = list(loaded_entries)
-                if growbox and (matched := _resolve_entry(ordered, growbox)) is not None:
-                    ordered.remove(matched)
-                    ordered.insert(0, matched)
-                return build_field_guide_view(
-                    **_build_field_guide_kwargs(
-                        hass,
-                        entity_reg,
-                        ordered,
-                        language=resolved_lang,
-                        standalone=True,
-                        sidebar_enabled=sidebar_enabled,
-                    )
-                )
-            return build_field_guide_view(language=resolved_lang)
+            return _build_standalone_field_guide_view(
+                hass,
+                entity_reg,
+                loaded_entries,
+                growbox=growbox,
+                labels=labels,
+                language=resolved_lang,
+                sidebar_enabled=sidebar_enabled,
+            )
 
         if not loaded_entries:
             return _fallback_view(labels["empty_md"])
@@ -569,12 +637,10 @@ def build_view_config(
             entry.runtime_data.coordinator.lung_room_subentry is not None
             for entry in loaded_entries
         )
-        show_guide_tab = any(_show_field_guide_for_entry(entry) for entry in loaded_entries)
-        # Compute full dashboard paths so standalone links match build_dashboard_config's URLs.
-        entry_paths = _build_entry_paths(
-            loaded_entries,
-            has_lung_rooms=has_lung_rooms,
+        standalone_guide_nav = _resolve_field_guide_nav_path(
             show_guide_tab=show_guide_tab,
+            standalone=True,
+            sidebar_enabled=sidebar_enabled,
         )
         shared_room_status_eids = _build_shared_room_status_eids(entity_reg, loaded_entries)
 
@@ -586,6 +652,7 @@ def build_view_config(
                 language=resolved_lang,
                 standalone=True,
                 sidebar_enabled=sidebar_enabled,
+                field_guide_path=standalone_guide_nav,
             )
 
         if view_key == "settings":
@@ -618,6 +685,7 @@ def build_view_config(
                 labels=labels,
                 language=resolved_lang,
                 shared_room_status_eids=shared_room_status_eids,
+                field_guide_path=standalone_guide_nav,
             )
 
         if view_key in ("growbox", "journal", "devices"):
@@ -646,6 +714,7 @@ def build_view_config(
                     labels=labels,
                     language=resolved_lang,
                     standalone=True,
+                    field_guide_path=standalone_guide_nav,
                 )
             return _build_growbox_view(
                 entity_reg,
@@ -655,6 +724,7 @@ def build_view_config(
                 language=resolved_lang,
                 standalone=True,
                 sidebar_enabled=sidebar_enabled,
+                field_guide_path=standalone_guide_nav,
             )
 
         return _fallback_view(labels["strategy_unknown_view"].format(view=view_key))
@@ -678,6 +748,11 @@ def build_section_config(
     with _scoped_entity_registry_cache():
         # Handle field_guide before the empty-entries check: it works standalone with 0 growboxes.
         if section_key == "field_guide":
+            if loaded_entries and growbox and growbox.strip():
+                if _resolve_entry(loaded_entries, growbox) is None:
+                    return _fallback_grid_section(
+                        labels["strategy_growbox_not_found"].format(growbox=growbox.strip())
+                    )
             return {
                 "type": "grid",
                 "column_span": 2,
@@ -693,6 +768,14 @@ def build_section_config(
         if not loaded_entries:
             return _fallback_grid_section(labels["empty_md"])
 
+        sidebar_enabled, show_guide_tab, entry_paths = _resolve_entry_dashboard_paths(
+            loaded_entries
+        )
+        standalone_guide_nav = _resolve_field_guide_nav_path(
+            show_guide_tab=show_guide_tab,
+            standalone=True,
+            sidebar_enabled=sidebar_enabled,
+        )
         shared_room_status_eids = _build_shared_room_status_eids(entity_reg, loaded_entries)
 
         if section_key == "lung_room":
@@ -704,6 +787,7 @@ def build_section_config(
                 labels=labels,
                 language=resolved_lang,
                 shared_room_status_eids=shared_room_status_eids,
+                field_guide_path=standalone_guide_nav,
             )
 
         if section_key == "settings":
@@ -738,16 +822,6 @@ def build_section_config(
                 labels["strategy_unknown_section"].format(section=section_key)
             )
 
-        sidebar_enabled = _has_sidebar_dashboard(loaded_entries)
-        has_lung_rooms = any(
-            item.runtime_data.coordinator.lung_room_subentry is not None for item in loaded_entries
-        )
-        show_guide_tab = any(_show_field_guide_for_entry(item) for item in loaded_entries)
-        entry_paths = _build_entry_paths(
-            loaded_entries,
-            has_lung_rooms=has_lung_rooms,
-            show_guide_tab=show_guide_tab,
-        )
         raw_journal_path, _ = _subview_paths_for(entry_paths[entry.entry_id])
         journal_nav = _resolve_dashboard_nav_path(
             raw_journal_path, standalone=True, sidebar_enabled=sidebar_enabled
@@ -764,6 +838,7 @@ def build_section_config(
                 standalone=True,
                 sidebar_enabled=sidebar_enabled,
                 journal_path=journal_nav,
+                field_guide_path=standalone_guide_nav,
                 show_guide_tab=show_guide_tab,
             )
         )
@@ -774,7 +849,7 @@ def build_section_config(
         return built
 
 
-def export_dashboard_yaml(hass: HomeAssistant) -> str:
+def export_dashboard_yaml(hass: HomeAssistant, *, language: str | None = None) -> str:
     """Serialize ``build_dashboard_config(hass)`` into clean user-editable YAML."""
-    config = build_dashboard_config(hass)
+    config = build_dashboard_config(hass, language=language)
     return yaml_dump(config)

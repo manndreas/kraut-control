@@ -5,7 +5,7 @@
 
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 
-import { navigateToLovelacePath, tCard } from "../cards/shared.ts";
+import { isGermanLang, navigateToLovelacePath, tCard } from "../cards/shared.ts";
 import { STATUS_CARD_I18N, type StatusCardI18nKey } from "../generated/i18n/status_card.ts";
 import { defineElementOnce } from "../registry.ts";
 import { requestFieldGuideDeepLink } from "../shared/field_guide_links.ts";
@@ -131,6 +131,7 @@ export class KrautControlPriorityBadge extends LitElement {
         align-items: center;
         gap: 4px;
         align-self: flex-start;
+        min-height: 24px;
         padding: 2px 0;
         border: none;
         background: none;
@@ -164,12 +165,14 @@ export class KrautControlPriorityBadge extends LitElement {
     lang: { type: String },
     position: { type: String },
     detail: { type: String },
+    fieldGuidePath: { attribute: false },
   };
 
   declare priority: string;
   declare lang: string;
   declare position: "top" | "bottom";
   declare detail: string;
+  declare fieldGuidePath: string | null | undefined;
 
   constructor() {
     super();
@@ -177,25 +180,47 @@ export class KrautControlPriorityBadge extends LitElement {
     this.lang = "en";
     this.position = "top";
     this.detail = "";
+    this.fieldGuidePath = undefined;
   }
 
   private _t(key: StatusCardI18nKey, params?: Readonly<Record<string, string | number>>): string {
     return tCard(STATUS_CARD_I18N, this.lang || "en", key, params);
   }
 
-  private _onLearnMoreClick(ev: Event): void {
-    ev.stopPropagation();
+  private _externalChapterUrl(): string {
+    const de = isGermanLang(this.lang || "en");
+    return de
+      ? "https://github.com/manndreas/kraut-control/blob/main/docs/guide/de/10-physik-formeln-und-regelungstechnik.md"
+      : "https://github.com/manndreas/kraut-control/blob/main/docs/guide/en/10-physics-formulas-and-control-theory.md";
+  }
+
+  private _closeTooltip(): void {
     const tip = this.shadowRoot?.querySelector("kc-tooltip") as KrautControlTooltip | null;
     tip?.close();
+  }
+
+  private _onLearnMoreClick(ev: Event): void {
+    ev.stopPropagation();
+    this._closeTooltip();
     requestFieldGuideDeepLink({
       tab: "chapters",
       handbookMode: "chapters",
       chapterNum: "10",
     });
+    const explicitPath = typeof this.fieldGuidePath === "string" ? this.fieldGuidePath.trim() : "";
+    if (explicitPath) {
+      navigateToLovelacePath(explicitPath);
+      return;
+    }
     const inDashboard =
       typeof window !== "undefined" &&
       /^\/kraut-control(?:\/|$)/.test(window.location.pathname || "");
     navigateToLovelacePath(inDashboard ? "field-guide" : "/kraut-control/field-guide");
+  }
+
+  private _onExternalGuideClick(ev: Event): void {
+    ev.stopPropagation();
+    this._closeTooltip();
   }
 
   protected override render(): TemplateResult | typeof nothing {
@@ -232,15 +257,33 @@ export class KrautControlPriorityBadge extends LitElement {
                     )}
                   </ol>
                   ${detailText ? html`<div class="kc-prio-tip-detail">${detailText}</div>` : nothing}
-                  <button
-                    type="button"
-                    class="kc-prio-tip-link"
-                    data-action="open-priority-guide"
-                    @click=${this._onLearnMoreClick}
-                  >
-                    <ha-icon icon="mdi:book-open-page-variant-outline" aria-hidden="true"></ha-icon>
-                    <span>${this._t("prio_learn_more")}</span>
-                  </button>
+                  ${
+                    this.fieldGuidePath === null
+                      ? html`
+                        <a
+                          class="kc-prio-tip-link"
+                          href=${this._externalChapterUrl()}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          data-action="open-priority-guide"
+                          @click=${this._onExternalGuideClick}
+                        >
+                          <ha-icon icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
+                          <span>${this._t("prio_learn_more")}</span>
+                        </a>
+                      `
+                      : html`
+                        <button
+                          type="button"
+                          class="kc-prio-tip-link"
+                          data-action="open-priority-guide"
+                          @click=${this._onLearnMoreClick}
+                        >
+                          <ha-icon icon="mdi:book-open-page-variant-outline" aria-hidden="true"></ha-icon>
+                          <span>${this._t("prio_learn_more")}</span>
+                        </button>
+                      `
+                  }
                 </div>
               </kc-tooltip>
             `

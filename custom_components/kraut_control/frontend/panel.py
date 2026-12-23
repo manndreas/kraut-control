@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, override
+from typing import Any, Final, override
 
 from homeassistant.components import frontend
 from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, add_extra_js_url
@@ -12,7 +12,8 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_YAML
 from homeassistant.components.lovelace.dashboard import LovelaceConfig
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.json import cached_json_fragment, json_fragment
 
 from ..const import (
@@ -29,12 +30,20 @@ from .const import (
 from .dashboard import build_dashboard_config
 from .export_zip_view import KrautControlExportZipView
 from .snapshots_view import KrautControlSnapshotView
+from .subscriptions import async_notify_frontend_update
 
 _FRONTEND_DIR = Path(__file__).resolve().parent
 _BUNDLE_DIR = _FRONTEND_DIR / "bundle"
 _JS_FILE = _BUNDLE_DIR / "kraut-control-strategy.js"
 _CHUNKS_DIR = _BUNDLE_DIR / "chunks"
 _FIELD_GUIDE_LOCALE_DIR = _FRONTEND_DIR.parent / "locale" / "field_guide"
+_ER_SYNC_FIELDS: Final[frozenset[str]] = frozenset({"disabled_by", "name", "entity_id"})
+# Delegate sidebar dashboard rendering to `ll-strategy-dashboard-kraut-control` so every
+# connected browser builds views in its own Home Assistant profile language (`hass.locale.language`).
+_SIDEBAR_STRATEGY_CONFIG: Final[dict[str, Any]] = {
+    "title": "KrautControl",
+    "strategy": {"type": f"custom:{DASHBOARD_URL_PATH}"},
+}
 
 
 def _read_manifest_version() -> str:
@@ -64,15 +73,18 @@ class KrautControlLovelaceDashboard(LovelaceConfig):
 
     @override
     async def async_load(self, force: bool) -> dict[str, Any]:
-        """Generate the latest multi-tent Lovelace configuration."""
+        """Return the client-side Lovelace strategy envelope for per-user language rendering."""
         del force
-        return build_dashboard_config(self.hass)
+        return {
+            "title": _SIDEBAR_STRATEGY_CONFIG["title"],
+            "strategy": dict(_SIDEBAR_STRATEGY_CONFIG["strategy"]),
+        }
 
     @override
     async def async_json(self, force: bool) -> json_fragment:
-        """Return JSON-serialized Lovelace configuration fragment."""
+        """Return JSON-serialized Lovelace strategy envelope fragment."""
         del force
-        return cached_json_fragment(build_dashboard_config(self.hass))
+        return cached_json_fragment(_SIDEBAR_STRATEGY_CONFIG)
 
     @callback
     def notify_updated(self) -> None:
@@ -113,6 +125,50 @@ async def async_register_static_assets(hass: HomeAssistant) -> None:
         add_extra_js_url(hass, f"{FRONTEND_STATIC_URL}?v={manifest_version}")
 
 
+def register_entity_registry_sync(hass: HomeAssistant) -> None:
+    """Refresh the sidebar dashboard when a KrautControl entity is enabled, disabled, or renamed."""
+    pending = False
+    pending_entry_ids: set[str | None] = set()
+
+    @callback
+    def _flush_er_sync() -> None:
+        nonlocal pending
+        pending = False
+        entry_ids = set(pending_entry_ids)
+        pending_entry_ids.clear()
+        lovelace_data = hass.data.get(LOVELACE_DATA)
+        if lovelace_data is not None:
+            current = lovelace_data.dashboards.get(DASHBOARD_URL_PATH)
+            if isinstance(current, KrautControlLovelaceDashboard):
+                current.notify_updated()
+        scoped_entry = next(iter(entry_ids)) if len(entry_ids) == 1 else None
+        async_notify_frontend_update(hass, entry_id=scoped_entry, topic="config")
+
+    @callback
+    def _on_entity_registry_updated(
+        event: Event[er.EventEntityRegistryUpdatedData],
+    ) -> None:
+        nonlocal pending
+        data = event.data
+        if data.get("action") != "update":
+            return
+        changes = data.get("changes")
+        if not isinstance(changes, dict) or not (set(changes) & _ER_SYNC_FIELDS):
+            return
+        entity_id = data.get("entity_id")
+        if not isinstance(entity_id, str):
+            return
+        reg_entry = er.async_get(hass).async_get(entity_id)
+        if reg_entry is None or reg_entry.platform != DOMAIN:
+            return
+        pending_entry_ids.add(reg_entry.config_entry_id)
+        if not pending:
+            pending = True
+            hass.loop.call_soon(_flush_er_sync)
+
+    hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, _on_entity_registry_updated)
+
+
 async def async_sync_sidebar_dashboard(
     hass: HomeAssistant,
     *,
@@ -142,6 +198,10 @@ async def async_sync_sidebar_dashboard(
             )
         )
     ]
+    reloading_unloaded = any(
+        entry.entry_id == unloading_entry_id and entry.state is ConfigEntryState.UNLOAD_IN_PROGRESS
+        for entry in candidate_entries
+    )
     want_sidebar = any(
         bool(
             entry.options.get(
@@ -160,15 +220,19 @@ async def async_sync_sidebar_dashboard(
         if existing is None and frontend.async_panel_exists(hass, DASHBOARD_URL_PATH):
             return
         if isinstance(existing, KrautControlLovelaceDashboard):
+            # During an active config-entry reload (UNLOAD_IN_PROGRESS), keep the panel registered
+            # without broadcasting lovelace_updated mid-unload; setup or remove will broadcast once
+            # the transition settles, preventing single-tent empty flashes or dropped tent tabs.
+            if not reloading_unloaded:
 
-            @callback
-            def _notify_if_still_registered() -> None:
-                current = lovelace_data.dashboards.get(DASHBOARD_URL_PATH)
-                if isinstance(current, KrautControlLovelaceDashboard):
-                    current.notify_updated()
+                @callback
+                def _notify_if_still_registered() -> None:
+                    current = lovelace_data.dashboards.get(DASHBOARD_URL_PATH)
+                    if isinstance(current, KrautControlLovelaceDashboard):
+                        current.notify_updated()
 
-            # Defer until panel sync finishes; re-check in case teardown won the same turn.
-            hass.loop.call_soon(_notify_if_still_registered)
+                # Defer until panel sync finishes; re-check in case teardown won the same turn.
+                hass.loop.call_soon(_notify_if_still_registered)
         else:
             lovelace_data.dashboards[DASHBOARD_URL_PATH] = KrautControlLovelaceDashboard(
                 hass,
@@ -180,17 +244,20 @@ async def async_sync_sidebar_dashboard(
                     "require_admin": False,
                 },
             )
-        frontend.async_register_built_in_panel(
-            hass,
-            "lovelace",
-            sidebar_title="KrautControl",
-            sidebar_icon="mdi:sprout",
-            frontend_url_path=DASHBOARD_URL_PATH,
-            config={"mode": MODE_YAML},
-            require_admin=False,
-            show_in_sidebar=True,
-            update=frontend.async_panel_exists(hass, DASHBOARD_URL_PATH),
-        )
+        # Only register the built-in panel when missing; calling with update=True on every routine
+        # phase/offset change unnecessarily fires EVENT_PANELS_UPDATED across all connected clients.
+        if not frontend.async_panel_exists(hass, DASHBOARD_URL_PATH):
+            frontend.async_register_built_in_panel(
+                hass,
+                "lovelace",
+                sidebar_title="KrautControl",
+                sidebar_icon="mdi:sprout",
+                frontend_url_path=DASHBOARD_URL_PATH,
+                config={"mode": MODE_YAML},
+                require_admin=False,
+                show_in_sidebar=True,
+                update=False,
+            )
         return
 
     if isinstance(existing, KrautControlLovelaceDashboard):

@@ -95,6 +95,7 @@ export interface StatusCardConfig {
   alerts?: StatusAlertConfig[];
   maintenance_pause_ends_entity?: string;
   manual_hold_ends_entity?: string;
+  field_guide_path?: string | null;
 }
 
 const _TIMER_TICK_MS = 30_000;
@@ -141,6 +142,7 @@ export class KrautControlStatusCard extends LitElement {
   private _hydratedMaintEndsEntity: string | null = null;
   private _hydratedHoldEndsEntity: string | null = null;
   private _hydratedAlerts: readonly StatusAlertConfig[] | undefined = undefined;
+  private _hydratedFieldGuidePath: string | null | undefined = undefined;
   private _lastHasActiveTimers = false;
   private readonly _countdown = new IntervalController(this);
 
@@ -205,6 +207,7 @@ export class KrautControlStatusCard extends LitElement {
     this._hydratedMaintEndsEntity = null;
     this._hydratedHoldEndsEntity = null;
     this._hydratedAlerts = undefined;
+    this._hydratedFieldGuidePath = undefined;
     this._hydrateSeq += 1;
     this._actionSeq += 1;
     this._hydrating = false;
@@ -429,6 +432,8 @@ export class KrautControlStatusCard extends LitElement {
           Array.isArray(res.status_alerts) && res.status_alerts.length > 0
             ? (res.status_alerts as StatusAlertConfig[])
             : undefined;
+        this._hydratedFieldGuidePath =
+          "field_guide_path" in res ? (res.field_guide_path ?? null) : undefined;
         this._hydrateRetryAfterMs = 0;
         this._notFound = false;
         this._syncStateSignature();
@@ -453,6 +458,14 @@ export class KrautControlStatusCard extends LitElement {
     this._hydrateError = null;
     this._notFound = false;
     void this._hydrateEntity();
+  }
+
+  private _resolvedFieldGuidePath(): string | null | undefined {
+    if ("field_guide_path" in this._config) {
+      const raw = this._config.field_guide_path;
+      return typeof raw === "string" && raw.trim() ? raw.trim() : null;
+    }
+    return this._hydratedFieldGuidePath;
   }
 
   private _openMoreInfo(entityId?: string | null): void {
@@ -744,6 +757,7 @@ export class KrautControlStatusCard extends LitElement {
                   <kc-priority-badge
                     .priority=${prio}
                     .lang=${this._resolvedLang()}
+                    .fieldGuidePath=${this._resolvedFieldGuidePath()}
                   ></kc-priority-badge>
                 </span>
               `

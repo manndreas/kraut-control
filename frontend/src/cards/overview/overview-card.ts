@@ -449,6 +449,18 @@ export class KrautControlOverviewCard extends LitElement {
     return parts.join("|");
   }
 
+  private _resolvedFieldGuidePath(data: GrowboxOverviewPayload): string | null | undefined {
+    if ("field_guide_path" in this._config) {
+      const raw = this._config.field_guide_path;
+      return typeof raw === "string" && raw.trim() ? raw.trim() : null;
+    }
+    if ("field_guide_path" in data) {
+      const raw = data.field_guide_path;
+      return typeof raw === "string" && raw.trim() ? raw.trim() : null;
+    }
+    return undefined;
+  }
+
   private _navigationPath(): string | undefined {
     const cfgPath = this._config.navigation_path?.trim();
     if (cfgPath) return cfgPath;
@@ -1184,6 +1196,7 @@ export class KrautControlOverviewCard extends LitElement {
                 ? html`<kc-priority-badge
                     .priority=${prio}
                     .lang=${lang}
+                    .fieldGuidePath=${this._resolvedFieldGuidePath(data)}
                   ></kc-priority-badge>`
                 : nothing
             }

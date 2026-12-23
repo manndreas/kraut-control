@@ -1503,6 +1503,10 @@
         "format": {
           "name": "Output format",
           "description": "Return YAML text plus structure or JSON structure only."
+        },
+        "language": {
+          "name": "Language",
+          "description": "Optional dashboard language override (e.g. en or de; defaults to Home Assistant's language)."
         }
       }
     },

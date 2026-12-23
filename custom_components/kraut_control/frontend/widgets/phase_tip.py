@@ -14,22 +14,19 @@ from ...const import (
     CONF_DAY_LEAF_TEMP_OFFSET_C,
     CONF_NIGHT_LEAF_TEMP_OFFSET_C,
     CONF_PROPAGATION_DOME_USED,
-    CONF_SHOW_FIELD_GUIDE,
     DEFAULT_AUTOFLOWER_HOURS_ON,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
-    DEFAULT_SHOW_FIELD_GUIDE,
 )
 from ...i18n import normalize_language, t_section
 from ...identifiers import entry_display_name
-from ..const import FIELD_GUIDE_VIEW_PATH
 from ..dashboard.common import (
-    _build_entry_paths,
     _build_status_alert_configs,
-    _has_sidebar_dashboard,
     _loaded_entries,
     _resolve_dashboard_nav_path,
+    _resolve_entry_dashboard_paths,
+    _resolve_field_guide_nav_path,
     _subview_paths_for,
 )
 from ..dashboard.guide_context import (
@@ -97,26 +94,11 @@ def build_phase_tip_response(
         curing_burp_thresholds=_entry_curing_burps(entry),
     )
     loaded_entries = _loaded_entries(hass)
-    sidebar_enabled = _has_sidebar_dashboard(loaded_entries)
-    show_guide_tab = any(
-        bool(item.options.get(CONF_SHOW_FIELD_GUIDE, DEFAULT_SHOW_FIELD_GUIDE))
-        for item in loaded_entries
-    )
-    entry_paths = _build_entry_paths(
-        loaded_entries,
-        has_lung_rooms=any(
-            item.runtime_data.coordinator.lung_room_subentry is not None for item in loaded_entries
-        ),
+    sidebar_enabled, show_guide_tab, entry_paths = _resolve_entry_dashboard_paths(loaded_entries)
+    field_guide_path = _resolve_field_guide_nav_path(
         show_guide_tab=show_guide_tab,
-    )
-    field_guide_path = (
-        _resolve_dashboard_nav_path(
-            FIELD_GUIDE_VIEW_PATH,
-            standalone=True,
-            sidebar_enabled=sidebar_enabled,
-        )
-        if show_guide_tab
-        else None
+        standalone=True,
+        sidebar_enabled=sidebar_enabled,
     )
     journal_path = _resolve_dashboard_nav_path(
         _subview_paths_for(entry_paths[entry.entry_id])[0],

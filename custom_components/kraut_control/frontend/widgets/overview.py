@@ -17,11 +17,7 @@ from ...coercion import days_since as _days_since
 from ...coercion import opt_str as _opt_str
 from ...const import (
     CONF_CONTAINER_HUMIDITY_SENSOR,
-    CONF_REGISTER_SIDEBAR_DASHBOARD,
-    CONF_SHOW_FIELD_GUIDE,
     DEFAULT_DRYING_EQUILIBRIUM_HOURS,
-    DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
-    DEFAULT_SHOW_FIELD_GUIDE,
 )
 from ...coordinator.formatting import format_action_hint, format_mold_alert_detail
 from ...coordinator.read_models import (
@@ -51,7 +47,10 @@ from ...models import KrautControlConfigEntry
 from ...runs.snapshots import group_snapshots_by_camera
 from ...telemetry import read_curing_containers
 from ..const import DASHBOARD_URL_PATH, LUNG_ROOMS_VIEW_PATH
-from ..dashboard.common import _build_entry_paths
+from ..dashboard.common import (
+    _resolve_entry_dashboard_paths,
+    _resolve_field_guide_nav_path,
+)
 from ..schemas import (
     GrowboxOverviewPayload,
     OverviewActionHintItem,
@@ -107,19 +106,6 @@ def _classify_overview_metric(
     return "in_range"
 
 
-def _has_sidebar_dashboard(loaded: list[KrautControlConfigEntry]) -> bool:
-    """Return True when at least one loaded growbox enables the built-in sidebar dashboard."""
-    return any(
-        bool(
-            item.options.get(
-                CONF_REGISTER_SIDEBAR_DASHBOARD,
-                DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
-            )
-        )
-        for item in loaded
-    )
-
-
 def _resolve_navigation_path(
     hass: HomeAssistant,
     entry_id: str,
@@ -128,17 +114,7 @@ def _resolve_navigation_path(
 ) -> str:
     """Compute the canonical KrautControl dashboard URL path via ``_build_entry_paths``."""
     entries = loaded if loaded is not None else _loaded_entries(hass)
-    has_lung_rooms = any(
-        item.runtime_data.coordinator.lung_room_subentry is not None for item in entries
-    )
-    show_guide_tab = any(
-        bool(item.options.get(CONF_SHOW_FIELD_GUIDE, DEFAULT_SHOW_FIELD_GUIDE)) for item in entries
-    )
-    entry_paths = _build_entry_paths(
-        entries,
-        has_lung_rooms=has_lung_rooms,
-        show_guide_tab=show_guide_tab,
-    )
+    _sidebar_enabled, _show_guide_tab, entry_paths = _resolve_entry_dashboard_paths(entries)
     if (view_path := entry_paths.get(entry_id)) is not None:
         return f"/{DASHBOARD_URL_PATH}/{view_path}"
     return f"/{DASHBOARD_URL_PATH}"
@@ -848,9 +824,17 @@ def build_growbox_overview_response(
         now_utc=now_utc,
     )
 
-    sidebar_enabled = _has_sidebar_dashboard(loaded)
+    sidebar_enabled, show_guide_tab, entry_paths = _resolve_entry_dashboard_paths(loaded)
+    view_path = entry_paths.get(entry.entry_id)
     navigation_path = (
-        _resolve_navigation_path(hass, entry.entry_id, loaded=loaded) if sidebar_enabled else None
+        f"/{DASHBOARD_URL_PATH}/{view_path}"
+        if (sidebar_enabled and view_path is not None)
+        else None
+    )
+    field_guide_path = _resolve_field_guide_nav_path(
+        show_guide_tab=show_guide_tab,
+        standalone=True,
+        sidebar_enabled=sidebar_enabled,
     )
 
     stability = resolve_stability_summary(
@@ -887,6 +871,7 @@ def build_growbox_overview_response(
         "entry_id": entry.entry_id,
         "growbox": name,
         "navigation_path": navigation_path,
+        "field_guide_path": field_guide_path,
         "phase": active_phase.value,
         "phase_label": t_or(resolved_lang, f"phases.{active_phase.value}", active_phase.value),
         "phase_day": _days_since(counters.phase_started_at, now_utc),

@@ -1181,7 +1181,7 @@ async def test_modular_view_section_strategies_and_hydration_websockets(
     lr_default = build_section_config(hass, section="lung_room")
     assert lr_default["cards"][0]["heading"] == "Grow Room"
     lr_missing = build_section_config(hass, section="lung_room", room="Unknown Room")
-    assert "No KrautControl growbox" in lr_missing["cards"][0]["content"]
+    assert "No KrautControl Lung Room" in lr_missing["cards"][0]["content"]
     assert (
         "Unknown KrautControl section"
         in build_section_config(hass, section="bogus", growbox="Full Tent")["cards"][0]["content"]

@@ -38,6 +38,10 @@ from ...engine.capacity import lung_room_role_load_key
 from ...entity_state import is_state_unavailable
 from ...i18n import format_number, normalize_language, t, t_or, t_section
 from ...identifiers import entry_display_name, strip_actuator_role_prefix
+from ..dashboard.common import (
+    _resolve_entry_dashboard_paths,
+    _resolve_field_guide_nav_path,
+)
 from ..schemas import (
     ActuatorCapacityState,
     ActuatorControlState,
@@ -52,6 +56,7 @@ from ..schemas import (
 from .common import (
     _build_entry_entity_map,
     _friendly_name,
+    _loaded_entries,
     _lookup_entity_id,
     _not_found_empty_message,
     _resolve_entry_for_widget,
@@ -876,6 +881,14 @@ def build_actuator_overview_response(
         else []
     )
 
+    loaded_entries = _loaded_entries(hass)
+    sidebar_enabled, show_guide_tab, _entry_paths = _resolve_entry_dashboard_paths(loaded_entries)
+    field_guide_path = _resolve_field_guide_nav_path(
+        show_guide_tab=show_guide_tab,
+        standalone=True,
+        sidebar_enabled=sidebar_enabled,
+    )
+
     payload: ActuatorOverviewPayload = {
         "found": True,
         "entry_id": entry.entry_id,
@@ -886,6 +899,7 @@ def build_actuator_overview_response(
             entity_reg, entry.entry_id, "status", entity_map=entity_map
         ),
         "lung_room_status_entity_id": lung_room_status_eid,
+        "field_guide_path": field_guide_path,
         "excluded_count": excluded_count,
         "manual_hold_count": manual_hold_count,
         "server_now_utc": now_utc.isoformat(),

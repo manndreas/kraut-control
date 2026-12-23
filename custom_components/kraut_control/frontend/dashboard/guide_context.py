@@ -46,13 +46,13 @@ from ..field_guide import (
     compute_tent_guide_deviations,
 )
 from .common import (
-    _build_entry_paths,
     _has_sidebar_dashboard,
     _language_for_hass,
     _loaded_entries,
     _lookup_entity_id,
     _resolve_dashboard_nav_path,
     _resolve_entry,
+    _resolve_entry_dashboard_paths,
     _scoped_entity_registry_cache,
     _subview_paths_for,
 )
@@ -424,14 +424,7 @@ def _build_field_guide_kwargs(
         for e in guide_entries
     ]
     all_loaded = _loaded_entries(hass)
-    entry_paths = _build_entry_paths(
-        all_loaded or guide_entries,
-        has_lung_rooms=any(
-            e.runtime_data.coordinator.lung_room_subentry is not None
-            for e in (all_loaded or guide_entries)
-        ),
-        show_guide_tab=any(_show_field_guide_for_entry(e) for e in (all_loaded or guide_entries)),
-    )
+    _, _, entry_paths = _resolve_entry_dashboard_paths(all_loaded or guide_entries)
     tent_contexts = [
         _build_tent_guide_context(
             entity_reg,

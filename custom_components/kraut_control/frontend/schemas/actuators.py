@@ -150,6 +150,7 @@ class ActuatorOverviewPayload(TypedDict):
     operating_mode: NotRequired[str]
     status_entity_id: NotRequired[str | None]
     lung_room_status_entity_id: NotRequired[str | None]
+    field_guide_path: NotRequired[str | None]
     excluded_count: NotRequired[int]
     manual_hold_count: NotRequired[int]
     server_now_utc: NotRequired[str]

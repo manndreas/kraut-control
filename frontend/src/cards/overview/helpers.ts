@@ -50,6 +50,7 @@ export interface OverviewCardConfig {
   growbox?: string;
   entity?: string;
   navigation_path?: string;
+  field_guide_path?: string | null;
   show_camera?: boolean;
   language?: string;
 }

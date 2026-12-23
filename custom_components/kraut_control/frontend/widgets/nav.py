@@ -8,14 +8,12 @@ from homeassistant.util import dt as dt_util
 
 from ...cameras import resolve_configured_cameras
 from ...coercion import days_since
-from ...const import CONF_SHOW_FIELD_GUIDE, DEFAULT_SHOW_FIELD_GUIDE
 from ...coordinator.read_models import compute_carbon_filter_wear
 from ...i18n import normalize_language, t_section
 from ...identifiers import entry_display_name, strip_actuator_role_prefix
 from ..dashboard.common import (
-    _build_entry_paths,
-    _has_sidebar_dashboard,
     _resolve_dashboard_nav_path,
+    _resolve_entry_dashboard_paths,
     _subview_paths_for,
 )
 from ..schemas import NavSummaryPayload
@@ -85,18 +83,7 @@ def build_nav_summary_response(
     active_ids -= fault_ids
 
     loaded_entries = _loaded_entries(hass)
-    sidebar_enabled = _has_sidebar_dashboard(loaded_entries)
-    show_guide_tab = any(
-        bool(item.options.get(CONF_SHOW_FIELD_GUIDE, DEFAULT_SHOW_FIELD_GUIDE))
-        for item in loaded_entries
-    )
-    entry_paths = _build_entry_paths(
-        loaded_entries,
-        has_lung_rooms=any(
-            item.runtime_data.coordinator.lung_room_subentry is not None for item in loaded_entries
-        ),
-        show_guide_tab=show_guide_tab,
-    )
+    sidebar_enabled, _show_guide_tab, entry_paths = _resolve_entry_dashboard_paths(loaded_entries)
     raw_journal_path, raw_devices_path = _subview_paths_for(entry_paths[entry.entry_id])
     journal_path = _resolve_dashboard_nav_path(
         raw_journal_path,

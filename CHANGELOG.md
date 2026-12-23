@@ -387,6 +387,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   source counts, scoped per-turn/photo `aria-label`s, named `progressbar`,
   unclipped `<summary>` focus rings, and removed prohibited `aria-label` on
   generic `.tier-legend`.
+- **Built-In Dashboard & Lovelace Strategies (`panel.py`, `dashboard/`):**
+  Delegated `KrautControlLovelaceDashboard` to the client-side
+  `custom:kraut-control` dashboard strategy so every logged-in user renders
+  tabs, headings, confirmation dialogs, and all 14 custom cards in their own
+  Home Assistant profile language (`hass.locale.language`); stopped flashing
+  an empty dashboard during single-tent `UNLOAD_IN_PROGRESS` reloads, avoided
+  redundant `EVENT_PANELS_UPDATED` panel re-registrations on routine state
+  updates, and added a coalesced `EVENT_ENTITY_REGISTRY_UPDATED` listener so
+  enabling, disabling, or renaming KrautControl entities refreshes the sidebar
+  dashboard immediately; synced leaf-temperature offsets, active-run genetics
+  changes, and global setup/unload/remove broadcasts across subscribed cards;
+  enforced strict `entry_id` → exact name → slug precedence in
+  `_resolve_entry_in_list()` so similar tent names (`Tent-1` vs. `Tent 1`)
+  never cross-wire cards; passed `"language"` and `field_guide_path` to
+  `status-card` (Cockpit & Lung Room), `journal_path` to `curing-card`,
+  `field_guide_path` to `phase-tip-card`, `overview-card`, and
+  `actuators-card`, and made `<kc-priority-badge>` honor explicit
+  `fieldGuidePath` with a GitHub Chapter 10 fallback when the Field Guide tab
+  is disabled; included custom flowering/drying recipe states (`recipe:<id>`)
+  in the Canopy `ΔT` dew-point spread badge visibility; fixed 24-column
+  **Fine Offsets** packing for every enabled tile subset, omitted orphan
+  heading-only Climate/Canopy sections, added a Devices subview empty fallback
+  and empty-dashboard `mdi:sprout` icon; fixed Card Picker `documentationURL`
+  (`manndreas/kraut-control`), localized lazy-wrapper chunk errors from
+  `config.language`/`hass.locale`, removed double dashboard generation in
+  `kraut_control.export_dashboard_config` (adding optional `language`),
+  enforced `growbox`/`room` not-found fallbacks on `field_guide`/`lung_room`,
+  added `overview` to `strategy_unknown_section`, cleaned 6 unused legacy
+  `dashboard.*` locale keys, and consolidated widget path resolution.
 - **Dashboard Cards, Timers & Mobile Polish:** Preserved card content during
   brief refresh errors, fixed clock-skew countdown drift and stale `"1 min"`
   timers (syncing on browser tab resume), made Curing jar gauges

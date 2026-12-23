@@ -9,7 +9,9 @@ from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import VolDictType
+from homeassistant.util.yaml import dump as yaml_dump
 
+from ..coercion import opt_str
 from ..const import (
     DOMAIN,
     EXPORT_FORMAT_JSON,
@@ -22,7 +24,7 @@ from ..const import (
     STATISTICS_RESOLUTIONS,
 )
 from ..engine import PLAN_PHASES, GeneticsType, GrowthPhase, OperatingMode
-from ..frontend import build_dashboard_config, export_dashboard_yaml
+from ..frontend import build_dashboard_config
 from ..identifiers import entry_display_name
 from ..runs.export import (
     RUN_SELECTION_LATEST,
@@ -45,6 +47,7 @@ from .const import (
     ATTR_INCLUDE_TIMELAPSE,
     ATTR_INITIAL_PHASE,
     ATTR_KEEP_PHASE_PLAN,
+    ATTR_LANGUAGE,
     ATTR_NEXT_PHASE,
     ATTR_NOTES,
     ATTR_OPERATING_MODE,
@@ -123,6 +126,7 @@ UPDATE_RUN_METADATA_SCHEMA: Final = vol.Schema(_UPDATE_RUN_METADATA_FIELDS)
 EXPORT_DASHBOARD_SCHEMA: Final = vol.Schema(
     {
         vol.Optional(ATTR_FORMAT, default="yaml"): vol.In(["yaml", "json"]),
+        vol.Optional(ATTR_LANGUAGE): cv.string,
     }
 )
 
@@ -278,12 +282,13 @@ async def _handle_update_run_metadata(hass: HomeAssistant, call: ServiceCall) ->
 
 async def _handle_export_dashboard(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     fmt = str(call.data.get(ATTR_FORMAT, "yaml"))
-    config: dict[str, Any] = build_dashboard_config(hass)
+    language = opt_str(call.data.get(ATTR_LANGUAGE))
+    config: dict[str, Any] = build_dashboard_config(hass, language=language)
     if fmt == "json":
         return {"format": "json", "dashboard": config}
     return {
         "format": "yaml",
-        "yaml": export_dashboard_yaml(hass),
+        "yaml": yaml_dump(config),
         "dashboard": config,
     }
 

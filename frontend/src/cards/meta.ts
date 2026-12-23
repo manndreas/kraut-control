@@ -22,8 +22,7 @@ import type { RunCardConfig } from "./run/helpers.ts";
 import type { SettingsCardConfig } from "./settings/helpers.ts";
 import type { StatusCardConfig } from "./status/status-card.ts";
 
-const _DASHBOARD_DOC_URL =
-  "https://github.com/hahn-andreas/kraut-control/blob/main/docs/DASHBOARD.md";
+const _DASHBOARD_DOC_URL = "https://github.com/manndreas/kraut-control/blob/main/docs/DASHBOARD.md";
 
 /** Detect whether the host document language targets German (`de`, `de-DE`, etc.). */
 export function isDocumentGerman(): boolean {

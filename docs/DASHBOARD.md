@@ -149,10 +149,12 @@ your first growbox is set up — no YAML copy-pasting required.
   jar — or switch growth phases, operating modes, or VPD offsets — the
   dashboard updates itself automatically in open browser tabs (without dropping
   the sidebar panel during single-tent reloads).
-- Section headings and run-lifecycle confirmation dialogs automatically adapt
-  to your Home Assistant language (including English and German), status tiles
-  reflect active emergency/override/standby colors truthfully, and **Advisor**
-  mode displays live control recommendations directly on the status card.
+- Tab titles, section headings, confirmation dialogs, and all 14 custom cards
+  automatically adapt to each logged-in user's Home Assistant profile language
+  (including English and German) via the built-in dashboard strategy, status
+  tiles reflect active emergency/override/standby colors truthfully, and
+  **Advisor** mode displays live control recommendations directly on the status
+  card.
 - Active P0/P1 safety alerts (**Flowering dark-period light leak**, **Device or
   sensor fault**, **Sensor fusion degraded**, **Condensation risk**, **Lung-Room
   mold risk**, and **Irrigation lockout**) and live pause/hold/inspection
@@ -466,7 +468,8 @@ resource:
 1. Open **Developer Tools → Actions**.
 2. Select **KrautControl: Export Lovelace dashboard config**
    (`kraut_control.export_dashboard_config`).
-3. Choose `format: yaml` and click **Perform action**.
+3. Choose `format: yaml` (and optional `language: en` / `de`) and click
+   **Perform action**.
 4. Copy the returned `yaml` block into the **Raw configuration editor** of any
    Home Assistant dashboard and customize cards freely.
 

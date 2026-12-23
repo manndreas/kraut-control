@@ -152,6 +152,7 @@ class GrowboxOverviewPayload(TypedDict):
     entry_id: NotRequired[str]
     growbox: NotRequired[str]
     navigation_path: NotRequired[str | None]
+    field_guide_path: NotRequired[str | None]
     phase: NotRequired[str]
     phase_label: NotRequired[str]
     phase_day: NotRequired[int]

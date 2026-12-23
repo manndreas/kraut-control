@@ -8,6 +8,7 @@ from typing import Any
 from homeassistant.helpers import entity_registry as er
 
 from ...bindings import has_role_binding
+from ...const import CONF_BASE_PHASE
 from ...engine.models import ActuatorRole
 from ...models import KrautControlConfigEntry
 from .common import (
@@ -37,6 +38,7 @@ def _build_cockpit_section(
     show_name: bool = False,
     nav_card: dict[str, Any] | None = None,
     journal_path: str | None = None,
+    field_guide_path: str | None = None,
     standalone: bool = False,
     sidebar_enabled: bool = True,
 ) -> dict[str, Any]:
@@ -60,9 +62,11 @@ def _build_cockpit_section(
         _build_status_tiles(
             entity_reg,
             entry,
+            language=language,
             standalone=standalone,
             sidebar_enabled=sidebar_enabled,
             journal_path=journal_path,
+            field_guide_path=field_guide_path,
         )
     )
     mode_confirm = labels["confirm_change_operating_mode"].format(name=name)
@@ -130,8 +134,14 @@ def _build_canopy_physics_section(
     name: str,
     labels: Mapping[str, str],
     language: str,
-) -> dict[str, Any]:
+) -> dict[str, Any] | None:
     """Build Section 2: Canopy Physics, Target-Annotated Leaf VPD & Climate History Chart."""
+    has_chart_sensor = any(
+        _lookup_entity_entry(entity_reg, entry.entry_id, key) is not None
+        for key in ("leaf_vpd", "canopy_temperature", "canopy_humidity")
+    )
+    if not has_chart_sensor:
+        return None
     eff_targets = _entry_effective_targets(entry)
     canopy_heading: dict[str, Any] = {
         "type": "heading",
@@ -139,7 +149,7 @@ def _build_canopy_physics_section(
         "heading_style": "title",
         "icon": "mdi:leaf-circle-outline",
     }
-    # Show leaf dew-point spread (ΔT) in mold-risk phases or within 1.0 °C of the min threshold.
+    # Show leaf dew-point spread (ΔT) in mold-risk phases (incl. custom recipes) or within 1.0 °C.
     if (
         dp_spread_eid := _lookup_entity_id(entity_reg, entry.entry_id, "dew_point_spread")
     ) is not None:
@@ -152,10 +162,16 @@ def _build_canopy_physics_section(
             }
         ]
         if (phase_eid := _lookup_entity_id(entity_reg, entry.entry_id, "growth_phase")) is not None:
-            for risk_phase in ("stretch", "early_flower", "late_flower", "drying"):
+            risk_phases = ("stretch", "early_flower", "late_flower", "drying")
+            for risk_phase in risk_phases:
                 dp_conditions.append(
                     {"condition": "state", "entity": phase_eid, "state": risk_phase}
                 )
+            for sub_id, sub in entry.runtime_data.coordinator.custom_recipe_subentries.items():
+                if str(sub.data.get(CONF_BASE_PHASE, "")).strip() in risk_phases:
+                    dp_conditions.append(
+                        {"condition": "state", "entity": phase_eid, "state": f"recipe:{sub_id}"}
+                    )
         canopy_heading["badges"] = [
             {
                 "type": "entity",
@@ -165,23 +181,17 @@ def _build_canopy_physics_section(
                 "visibility": [{"condition": "or", "conditions": dp_conditions}],
             }
         ]
-    canopy_cards: list[dict[str, Any]] = [canopy_heading]
-
-    has_chart_sensor = any(
-        _lookup_entity_entry(entity_reg, entry.entry_id, key) is not None
-        for key in ("leaf_vpd", "canopy_temperature", "canopy_humidity")
-    )
-    if has_chart_sensor:
-        canopy_cards.append(
-            {
-                "type": "custom:kraut-control-climate-chart-card",
-                "growbox": name,
-                "language": language,
-                "show_header": False,
-                "suppress_mold_alert_banner": True,
-                "grid_options": {"columns": "full", "rows": "auto"},
-            }
-        )
+    canopy_cards: list[dict[str, Any]] = [
+        canopy_heading,
+        {
+            "type": "custom:kraut-control-climate-chart-card",
+            "growbox": name,
+            "language": language,
+            "show_header": False,
+            "suppress_mold_alert_banner": True,
+            "grid_options": {"columns": "full", "rows": "auto"},
+        },
+    ]
 
     return {"type": "grid", "cards": canopy_cards}
 
@@ -279,6 +289,7 @@ def _build_actuators_section(
     language: str,
     scope: str | None = None,
     column_span: int | None = None,
+    field_guide_path: str | None = None,
 ) -> dict[str, Any] | None:
     """Build Live Regulated Devices & Exclusion section when matching actuators exist."""
     coord = entry.runtime_data.coordinator
@@ -292,6 +303,7 @@ def _build_actuators_section(
         "growbox": name,
         "language": language,
         "show_header": False,
+        "field_guide_path": field_guide_path,
         "grid_options": {"columns": "full", "rows": "auto"},
     }
     if scope is not None:
@@ -433,19 +445,12 @@ def _build_fine_offsets_section(
             )
         )
     if column_span > 1:
-        # In a 2-column-span (24-unit) section: 4 cards (climate + 3 offsets) form a flush 2x2 grid
-        # at 12 cols each; 1 climate + 1 offset pack side-by-side at 12 cols each; 3 cards without
-        # climate span a single row at 8 cols each.
-        if cards and len(offset_tiles) in (1, 3):
-            for tile in offset_tiles:
-                _set_tile_columns(tile, 12)
-            cards.extend(offset_tiles)
-        elif not cards and len(offset_tiles) == 3:
-            for tile in offset_tiles:
-                _set_tile_columns(tile, 8)
-            cards.extend(offset_tiles)
-        else:
-            cards.extend(_pack_variable_tiles(offset_tiles))
+        # In a 2-column-span (24-unit) section, distribute all present tiles evenly with zero
+        # half-empty trailing rows across every enabled/disabled subset (1..4 tiles).
+        cards.extend(offset_tiles)
+        tile_cols: int | str = "full" if len(cards) == 1 else (8 if len(cards) == 3 else 12)
+        for tile in cards:
+            _set_tile_columns(tile, tile_cols)
     else:
         cards.extend(_pack_variable_tiles(offset_tiles))
     if not cards:

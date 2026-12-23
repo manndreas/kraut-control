@@ -627,11 +627,25 @@ export class KrautControlActuatorsCard extends LitElement {
     );
   }
 
+  private _resolvedFieldGuidePath(): string | null | undefined {
+    if ("field_guide_path" in this._config) {
+      const raw = this._config.field_guide_path;
+      return typeof raw === "string" && raw.trim() ? raw.trim() : null;
+    }
+    const data = this._widget.data;
+    if (data && "field_guide_path" in data) {
+      const raw = data.field_guide_path;
+      return typeof raw === "string" && raw.trim() ? raw.trim() : null;
+    }
+    return undefined;
+  }
+
   private _renderPriorityBadge(priority: string): TemplateResult {
     return html`
       <kc-priority-badge
         .priority=${priority}
         .lang=${this._resolvedLang()}
+        .fieldGuidePath=${this._resolvedFieldGuidePath()}
       ></kc-priority-badge>
     `;
   }

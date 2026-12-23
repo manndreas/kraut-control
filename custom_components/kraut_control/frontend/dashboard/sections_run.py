@@ -17,13 +17,12 @@ from ...const import (
 )
 from ...identifiers import config_entry_unique_id, entry_display_name
 from ...models import KrautControlConfigEntry
-from ..const import FIELD_GUIDE_VIEW_PATH
 from ..field_guide import cockpit_guide_heading
 from .common import (
     _LOGBOOK_ROWS,
     _lookup_entity_id,
     _pack_tile_pair,
-    _resolve_dashboard_nav_path,
+    _resolve_field_guide_nav_path,
     _tile_if_present,
 )
 from .guide_context import _show_field_guide_for_entry
@@ -66,12 +65,22 @@ def _build_drying_and_curing_section(
     name: str,
     labels: Mapping[str, str],
     language: str,
+    journal_path: str | None = None,
 ) -> dict[str, Any] | None:
     """Build Drying & Curing section when jars exist or phase is drying/curing."""
     coord = entry.runtime_data.coordinator
     jars = coord.curing_container_subentries
     if not jars and coord.stored_state.active_phase.value not in ("drying", "curing"):
         return None
+    curing_card: dict[str, Any] = {
+        "type": "custom:kraut-control-curing-card",
+        "growbox": name,
+        "language": language,
+        "show_header": False,
+        "grid_options": {"columns": "full", "rows": "auto"},
+    }
+    if journal_path is not None:
+        curing_card["journal_path"] = journal_path
     return {
         "type": "grid",
         "cards": [
@@ -81,13 +90,7 @@ def _build_drying_and_curing_section(
                 "heading_style": "title",
                 "icon": "mdi:bottle-tonic-outline",
             },
-            {
-                "type": "custom:kraut-control-curing-card",
-                "growbox": name,
-                "language": language,
-                "show_header": False,
-                "grid_options": {"columns": "full", "rows": "auto"},
-            },
+            curing_card,
         ],
     }
 
@@ -243,32 +246,30 @@ def _build_field_guide_tip_section(
         "heading_style": "title",
         "icon": "mdi:book-open-page-variant-outline",
     }
-    if (
-        show_guide_tab
-        and (
-            guide_nav := _resolve_dashboard_nav_path(
-                FIELD_GUIDE_VIEW_PATH,
-                standalone=standalone,
-                sidebar_enabled=sidebar_enabled,
-            )
-        )
-        is not None
-    ):
+    guide_nav = _resolve_field_guide_nav_path(
+        show_guide_tab=show_guide_tab,
+        standalone=standalone,
+        sidebar_enabled=sidebar_enabled,
+    )
+    if guide_nav is not None:
         heading["tap_action"] = {
             "action": "navigate",
             "navigation_path": guide_nav,
         }
+    tip_card: dict[str, Any] = {
+        "type": "custom:kraut-control-phase-tip-card",
+        "growbox": name,
+        "language": language,
+        "show_header": False,
+        "grid_options": {"columns": "full", "rows": "auto"},
+    }
+    if guide_nav is not None:
+        tip_card["field_guide_path"] = guide_nav
     return {
         "type": "grid",
         "cards": [
             heading,
-            {
-                "type": "custom:kraut-control-phase-tip-card",
-                "growbox": name,
-                "language": language,
-                "show_header": False,
-                "grid_options": {"columns": "full", "rows": "auto"},
-            },
+            tip_card,
         ],
     }
 

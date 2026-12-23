@@ -28,9 +28,11 @@ from ..adapters import (
 )
 from ..coercion import opt_str as _opt_str
 from ..const import (
+    CONF_DAY_LEAF_TEMP_OFFSET_C,
     CONF_GENETICS_TYPE,
     CONF_LEAK_SENSOR,
     CONF_LIGHTS_ON_TIME,
+    CONF_NIGHT_LEAF_TEMP_OFFSET_C,
     CONF_RECIPE_NAME,
     CONF_RESERVOIR_EMPTY_SENSOR,
     CONF_TENT_DOOR_SENSOR,
@@ -617,8 +619,14 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         )
         await self.async_refresh()
         async_notify_frontend_update(self.hass, entry_id=self.entry.entry_id, topic="config")
-        # Sidebar dashboard charts embed VPD and temperature target bands derived from offsets.
-        if key in (OPT_VPD_OFFSET_KPA, OPT_DAY_TEMP_OFFSET_C, OPT_NIGHT_TEMP_OFFSET_C):
+        # Sidebar dashboard embeds VPD, temp target bands, and Field Guide leaf offsets.
+        if key in (
+            OPT_VPD_OFFSET_KPA,
+            OPT_DAY_TEMP_OFFSET_C,
+            OPT_NIGHT_TEMP_OFFSET_C,
+            CONF_DAY_LEAF_TEMP_OFFSET_C,
+            CONF_NIGHT_LEAF_TEMP_OFFSET_C,
+        ):
             await async_sync_sidebar_dashboard(self.hass)
 
     def find_archived_run(self, run_id: str) -> LastRunSummary | None:

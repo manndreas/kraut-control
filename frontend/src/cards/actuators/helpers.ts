@@ -12,6 +12,7 @@ export interface ActuatorsCardConfig {
   entity?: string;
   scope?: "all" | "tent" | "lung_room";
   show_header?: boolean;
+  field_guide_path?: string | null;
   language?: string;
 }
 

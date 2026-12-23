@@ -14,12 +14,10 @@ from ...coercion import opt_str as _opt_str
 from ...const import (
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_TEMP_SENSOR,
-    CONF_REGISTER_SIDEBAR_DASHBOARD,
     DEFAULT_CURING_JAR_MIN_RH_PCT,
     DEFAULT_DRYING_EQUILIBRIUM_HOURS,
     DEFAULT_DRYING_EQUILIBRIUM_MAX_RH_PCT,
     DEFAULT_DRYING_EQUILIBRIUM_MIN_RH_PCT,
-    DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
 )
 from ...engine import (
     CuringContainerSnapshot,
@@ -31,7 +29,11 @@ from ...engine.counters import drying_equilibrium_state
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
 from ...telemetry import read_curing_containers
-from ..const import DASHBOARD_URL_PATH
+from ..dashboard.common import (
+    _resolve_dashboard_nav_path,
+    _resolve_entry_dashboard_paths,
+    _subview_paths_for,
+)
 from ..schemas import (
     CuringClimateCheck,
     CuringContainerPayload,
@@ -48,7 +50,6 @@ from .common import (
     _not_found_empty_message,
     _resolve_entry_for_widget,
 )
-from .overview import _resolve_navigation_path
 
 if TYPE_CHECKING:
     from ...coordinator import GrowboxCoordinatorData
@@ -257,21 +258,15 @@ def _serialize_container(
 def _resolve_journal_path(hass: HomeAssistant, entry_id: str) -> str | None:
     """Return the built-in KrautControl Grow Journal subview URL when sidebar dashboard is active."""
     loaded = _loaded_entries(hass)
-    sidebar_enabled = any(
-        bool(
-            item.options.get(
-                CONF_REGISTER_SIDEBAR_DASHBOARD,
-                DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
-            )
-        )
-        for item in loaded
+    sidebar_enabled, _show_guide_tab, entry_paths = _resolve_entry_dashboard_paths(loaded)
+    if not sidebar_enabled or (view_path := entry_paths.get(entry_id)) is None:
+        return None
+    raw_journal_path, _ = _subview_paths_for(view_path)
+    return _resolve_dashboard_nav_path(
+        raw_journal_path,
+        standalone=True,
+        sidebar_enabled=sidebar_enabled,
     )
-    if not sidebar_enabled:
-        return None
-    base_path = _resolve_navigation_path(hass, entry_id, loaded=loaded)
-    if base_path == f"/{DASHBOARD_URL_PATH}":
-        return None
-    return f"{base_path}-journal"
 
 
 def build_curing_overview_response(
