@@ -2660,7 +2660,6 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
             humidity_pct=None,
             target_low=58.0,
             target_high=62.0,
-            burp_alert_rh_pct=64.0,
             burp_needed=False,
         )
         == "unavailable"
@@ -2670,7 +2669,6 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
             humidity_pct=63.0,
             target_low=58.0,
             target_high=62.0,
-            burp_alert_rh_pct=64.0,
             burp_needed=False,
         )
         == "elevated"
@@ -2680,7 +2678,6 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
             humidity_pct=56.5,
             target_low=58.0,
             target_high=62.0,
-            burp_alert_rh_pct=64.0,
             burp_needed=False,
         )
         == "dry"
@@ -2690,7 +2687,6 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
             humidity_pct=52.0,
             target_low=58.0,
             target_high=62.0,
-            burp_alert_rh_pct=64.0,
             burp_needed=False,
         )
         == "too_dry"

@@ -25,16 +25,13 @@ from .const import (
     CONF_ROOM_VENTILATION_ENTITY,
     CONF_SHADING_COVERS,
     CONF_TENT_DOOR_SENSOR,
-    DEFAULT_CIRCULATION_BREEZE_VARIATION,
-    OPT_AUTO_TENDING_ENABLED,
-    OPT_CIRCULATION_BREEZE_VARIATION,
-    OPT_INSPECTION_DIM_ENABLED,
 )
 from .coordinator import KrautControlCoordinator
 from .engine.models import ActuatorRole, ControllerConfig
 from .engine.photoperiod import is_time_in_window
 from .entity import KrautControlEntity
 from .models import KrautControlConfigEntry
+from .settings_catalog import get_setting_spec
 
 PARALLEL_UPDATES = 0
 
@@ -48,40 +45,41 @@ class KrautControlSwitchDescription(SwitchEntityDescription):
     capability_fn: Callable[[KrautControlCoordinator], bool] = lambda _c: True
 
 
-SWITCH_DESCRIPTIONS: tuple[KrautControlSwitchDescription, ...] = (
-    KrautControlSwitchDescription(
-        key="quiet_hours_enabled",
-        translation_key="quiet_hours_enabled",
-        option_key=CONF_QUIET_HOURS_ENABLED,
-        default_value=False,
+def _catalog_switch(
+    key: str,
+    *,
+    capability_fn: Callable[[KrautControlCoordinator], bool] = lambda _c: True,
+) -> KrautControlSwitchDescription:
+    """Build a switch description deriving option key and default from the catalog."""
+    spec = get_setting_spec(key)
+    return KrautControlSwitchDescription(
+        key=key,
+        translation_key=key,
+        option_key=spec.option_key,
+        default_value=bool(spec.default),
         entity_category=EntityCategory.CONFIG,
+        capability_fn=capability_fn,
+    )
+
+
+SWITCH_DESCRIPTIONS: tuple[KrautControlSwitchDescription, ...] = (
+    _catalog_switch(
+        "quiet_hours_enabled",
         capability_fn=lambda c: (
             has_role_binding(c.entry.data, ActuatorRole.EXHAUST_FAN)
             or has_role_binding(c.entry.data, ActuatorRole.CIRCULATION_FAN)
         ),
     ),
-    KrautControlSwitchDescription(
-        key="circulation_breeze_variation",
-        translation_key="circulation_breeze_variation",
-        option_key=OPT_CIRCULATION_BREEZE_VARIATION,
-        default_value=DEFAULT_CIRCULATION_BREEZE_VARIATION,
-        entity_category=EntityCategory.CONFIG,
+    _catalog_switch(
+        "circulation_breeze_variation",
         capability_fn=has_variable_circulation_fan,
     ),
-    KrautControlSwitchDescription(
-        key="auto_tending_enabled",
-        translation_key="auto_tending_enabled",
-        option_key=OPT_AUTO_TENDING_ENABLED,
-        default_value=False,
-        entity_category=EntityCategory.CONFIG,
+    _catalog_switch(
+        "auto_tending_enabled",
         capability_fn=lambda c: bool(c.entry.options.get(CONF_TENT_DOOR_SENSOR)),
     ),
-    KrautControlSwitchDescription(
-        key="inspection_dim_enabled",
-        translation_key="inspection_dim_enabled",
-        option_key=OPT_INSPECTION_DIM_ENABLED,
-        default_value=True,
-        entity_category=EntityCategory.CONFIG,
+    _catalog_switch(
+        "inspection_dim_enabled",
         capability_fn=has_dimmable_grow_light,
     ),
 )
@@ -103,12 +101,8 @@ def _has_lung_room_quiet_actuators(coordinator: KrautControlCoordinator) -> bool
 
 
 LUNG_ROOM_SWITCH_DESCRIPTIONS: tuple[KrautControlSwitchDescription, ...] = (
-    KrautControlSwitchDescription(
-        key="lung_room_quiet_hours_enabled",
-        translation_key="lung_room_quiet_hours_enabled",
-        option_key=CONF_LUNG_ROOM_QUIET_HOURS_ENABLED,
-        default_value=False,
-        entity_category=EntityCategory.CONFIG,
+    _catalog_switch(
+        "lung_room_quiet_hours_enabled",
         capability_fn=_has_lung_room_quiet_actuators,
     ),
 )

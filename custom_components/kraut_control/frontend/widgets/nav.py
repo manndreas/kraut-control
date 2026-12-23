@@ -7,6 +7,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from ...cameras import resolve_configured_cameras
+from ...coercion import days_since
 from ...coordinator.read_models import compute_carbon_filter_wear
 from ...i18n import normalize_language, t_section
 from ...identifiers import entry_display_name
@@ -45,11 +46,7 @@ def build_nav_summary_response(
     state = coord.stored_state
     counters = coord.data.result.counters if coord.data is not None else state.counters
     now_utc = dt_util.utcnow()
-    run_day = (
-        max(1, int((now_utc - counters.run_started_at).total_seconds() // 86400) + 1)
-        if counters.run_started_at is not None
-        else 1
-    )
+    run_day = days_since(counters.run_started_at, now_utc)
     has_camera = bool(resolve_configured_cameras(entry.options))
 
     devices_total = 0

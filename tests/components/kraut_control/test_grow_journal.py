@@ -825,7 +825,7 @@ async def test_export_md_hardening_no_gif_reencode_and_diagnostics_redaction(
         ),
     ]
     with patch(
-        "custom_components.kraut_control.runs.export.async_generate_run_timelapse",
+        "custom_components.kraut_control.runs.export.builder.async_generate_run_timelapse",
         return_value="snapshots/legacy_cam_tent/run_001/timelapse.gif",
     ) as mock_gen_tl:
         resp = await hass.services.async_call(

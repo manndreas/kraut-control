@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from datetime import datetime
 from typing import Any
 
@@ -17,14 +16,8 @@ from homeassistant.core import HomeAssistant, State
 from homeassistant.util.unit_conversion import TemperatureConverter
 
 from ..engine.models import ActuatorCommand, ActuatorRole
-from ..entity_state import supported_features
+from ._helpers import attr_float, finite_num, supported_features
 from .base import AdapterWriteResult, HardwareAdapter, UiCapabilityKind
-
-
-def _finite_num(raw: Any) -> float | None:
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool) and math.isfinite(raw):
-        return float(raw)
-    return None
 
 
 class ClimateActuatorAdapter(HardwareAdapter):
@@ -99,8 +92,8 @@ class ClimateActuatorAdapter(HardwareAdapter):
         target = self._to_ha_temp(temp_c)
         if state is None:
             return target
-        min_t = _finite_num(state.attributes.get("min_temp"))
-        max_t = _finite_num(state.attributes.get("max_temp"))
+        min_t = attr_float(state, "min_temp")
+        max_t = attr_float(state, "max_temp")
         if min_t is not None and max_t is not None and max_t < min_t:
             return target
         if min_t is not None:
@@ -171,8 +164,8 @@ class ClimateActuatorAdapter(HardwareAdapter):
             or not bool(supported_features(state) & ClimateEntityFeature.TARGET_TEMPERATURE)
         ):
             return None
-        min_t = _finite_num(state.attributes.get("min_temp"))
-        max_t = _finite_num(state.attributes.get("max_temp"))
+        min_t = attr_float(state, "min_temp")
+        max_t = attr_float(state, "max_temp")
         if min_t is not None and max_t is not None and max_t < min_t:
             return None
         setback_mode = self._effective_setback_mode(state, command)
@@ -182,7 +175,7 @@ class ClimateActuatorAdapter(HardwareAdapter):
         return self._clamped_ha_temp(state, idle_c)
 
     def _temp_deadband(self, state: State | None) -> float:
-        step = _finite_num(state.attributes.get("target_temp_step")) if state is not None else None
+        step = attr_float(state, "target_temp_step")
         if step is not None and step > 0.0:
             return max(0.25, step / 2.0)
         return 0.25
@@ -217,7 +210,7 @@ class ClimateActuatorAdapter(HardwareAdapter):
                     and state.state in (HVACMode.HEAT_COOL, HVACMode.AUTO)
                 )
             )
-        raw_temp = _finite_num(state.attributes.get("temperature"))
+        raw_temp = attr_float(state, "temperature")
         # Without HVACMode.OFF, units stay in heat/cool while idling at setback temperature;
         # report is_on=False once within deadband of the setback so the engine sees them idle.
         if (
@@ -244,7 +237,7 @@ class ClimateActuatorAdapter(HardwareAdapter):
             if self._supports_hvac_mode(state, HVACMode.OFF):
                 return state.state == HVACMode.OFF
             if (setback := self._idle_setback_ha_temp(state, command=command)) is not None:
-                raw_temp = _finite_num(state.attributes.get("temperature"))
+                raw_temp = attr_float(state, "temperature")
                 return raw_temp is not None and abs(raw_temp - setback) <= deadband
             return False
         expected_mode = command.preset_mode or self._target_hvac_mode(command.role).value
@@ -252,13 +245,13 @@ class ClimateActuatorAdapter(HardwareAdapter):
             return False
         if state.state != expected_mode:
             return False
-        level = _finite_num(command.level_pct)
+        level = finite_num(command.level_pct)
         if (
             level is not None
             and command.role in (ActuatorRole.HEATER, ActuatorRole.COOLER)
             and self._can_set_target_temp(state)
         ):
-            raw_temp = _finite_num(state.attributes.get("temperature"))
+            raw_temp = attr_float(state, "temperature")
             if raw_temp is None:
                 return False
             target_ha = self._clamped_ha_temp(state, level)
@@ -296,7 +289,7 @@ class ClimateActuatorAdapter(HardwareAdapter):
         # Order matters: switch HVAC mode before set_temperature, sharing one echo-window ctx.
         # Skip redundant set_hvac_mode writes when the unit is already in the target mode.
         already_in_mode = state is not None and state.state == hvac_mode
-        level = _finite_num(command.level_pct)
+        level = finite_num(command.level_pct)
         needs_temp = (
             level is not None
             and command.role in (ActuatorRole.HEATER, ActuatorRole.COOLER)

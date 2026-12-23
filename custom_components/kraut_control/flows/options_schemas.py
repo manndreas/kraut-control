@@ -15,36 +15,26 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
 
-from ..bindings import TUNING_BOUNDS, binding_domains
+from ..bindings import binding_domains
 from ..cameras import resolve_configured_cameras
 from ..coercion import safe_float as _safe_float
-from ..coercion import safe_int as _safe_int
 from ..const import (
-    CAMERA_SNAPSHOTS_PER_DAY_OPTIONS,
-    CAMERA_VIEW_OPTIONS,
     CONF_AI_TASK_ENTITY,
     CONF_AUTO_EXPORT_FORMAT,
     CONF_AUTO_EXPORT_ON_FINISH,
-    CONF_AUTOFLOWER_HOURS_ON,
-    CONF_CAMERA_SNAPSHOTS_PER_DAY,
-    CONF_CAMERA_TIMELAPSE_GIF,
-    CONF_CAMERA_VIEW,
     CONF_CO2_SENSOR,
     CONF_DAY_LEAF_TEMP_OFFSET_C,
-    CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_EXTRA_CAMERA_2,
     CONF_EXTRA_CAMERA_2_LABEL,
     CONF_EXTRA_CAMERA_3,
     CONF_EXTRA_CAMERA_3_LABEL,
     CONF_EXTRA_CAMERA_4,
     CONF_EXTRA_CAMERA_4_LABEL,
-    CONF_FUSION_STRATEGY,
     CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
     CONF_HUMIDITY_SENSORS,
     CONF_IR_LEAF_TEMP_SENSOR,
     CONF_LEAK_SENSOR,
     CONF_LUX_TO_PPFD_FACTOR,
-    CONF_MANUAL_HOLD_MINUTES,
     CONF_MIN_DIM_PERCENT,
     CONF_NIGHT_LEAF_TEMP_OFFSET_C,
     CONF_NOMINAL_PPFD_UMOL,
@@ -52,56 +42,43 @@ from ..const import (
     CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_POWER_SENSOR,
     CONF_PPFD_SENSOR,
-    CONF_PROPAGATION_DOME_USED,
     CONF_QUIET_HOURS_ENABLED,
-    CONF_QUIET_HOURS_END,
-    CONF_QUIET_HOURS_START,
-    CONF_QUIET_MAX_CIRCULATION_PCT,
-    CONF_QUIET_MAX_FAN_PCT,
     CONF_REGISTER_SIDEBAR_DASHBOARD,
     CONF_SENSOR_PLACEMENTS,
     CONF_SHOW_FIELD_GUIDE,
     CONF_TEMP_SENSORS,
     CONF_TENT_CAMERA_LABEL,
     CONF_TENT_CAMERAS,
-    CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
     CONF_TENT_DOOR_SENSOR,
     DEFAULT_AUTO_EXPORT_FORMAT,
     DEFAULT_AUTO_EXPORT_ON_FINISH,
-    DEFAULT_AUTOFLOWER_HOURS_ON,
-    DEFAULT_CAMERA_SNAPSHOTS_PER_DAY,
-    DEFAULT_CAMERA_TIMELAPSE_GIF,
-    DEFAULT_CAMERA_VIEW,
     DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
-    DEFAULT_ELECTRICITY_PRICE_PER_KWH,
     DEFAULT_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
     DEFAULT_LUX_TO_PPFD_FACTOR,
-    DEFAULT_MANUAL_HOLD_MINUTES,
     DEFAULT_MIN_DIM_PERCENT,
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
-    DEFAULT_QUIET_HOURS_END,
-    DEFAULT_QUIET_HOURS_START,
-    DEFAULT_QUIET_MAX_CIRCULATION_PCT,
-    DEFAULT_QUIET_MAX_FAN_PCT,
     DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
     DEFAULT_SHOW_FIELD_GUIDE,
-    DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS,
-    EXPORT_FORMATS,
     SECTION_ADDITIONAL_CAMERAS,
     SECTION_DASHBOARD_EXPORT,
     SECTION_EXPERT_OFFSETS,
     SECTION_POWER_AND_LUX,
     SECTION_QUIET_HOURS,
 )
-from ..engine.models import (
-    FusionStrategy,
-    GeneticsType,
-    SensorPlacement,
-)
+from ..engine.models import GeneticsType, SensorPlacement
 from ..identifiers import friendly_entity_name
-from ..settings_catalog import get_numeric_bounds, get_setting_spec
+from ..settings_catalog import get_numeric_bounds
 from ..telemetry import resolve_sensor_placement
-from .selectors import opt_entity
+from .selectors import (
+    catalog_bool_field,
+    catalog_number_field,
+    catalog_select_field,
+    catalog_time_field,
+    opt_entity,
+    section_defaults,
+)
+
+FORM_PRIMARY_CAMERA: Final = "tent_camera"
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,7 +105,7 @@ def build_sensor_placement_groups(
     data: Mapping[str, Any],
     options: Mapping[str, Any],
 ) -> tuple[SensorPlacementGroup, ...]:
-    """Group configured temp/RH sensors by physical HA device for placement assignment (#23)."""
+    """Group configured temp/RH sensors by physical HA device for placement assignment."""
     raw_placements = options.get(CONF_SENSOR_PLACEMENTS)
     existing: Mapping[str, Any] | None = (
         raw_placements if isinstance(raw_placements, Mapping) else None
@@ -198,7 +175,7 @@ def build_sensor_placement_groups(
 def build_options_sensor_placements_schema(
     groups: tuple[SensorPlacementGroup, ...],
 ) -> vol.Schema:
-    """Build dynamic per-device sensor placement selector schema (#23)."""
+    """Build dynamic per-device sensor placement selector schema."""
     return vol.Schema(
         {
             vol.Required(
@@ -216,19 +193,8 @@ def build_options_sensor_placements_schema(
     )
 
 
-def build_options_tuning_schema(
-    defaults: Mapping[str, Any],
-    *,
-    genetics_type: str | None = None,
-) -> vol.Schema:
-    """Options form 1: Core tuning plus collapsible quiet hours, expert offsets, and dashboard."""
-    raw_quiet = defaults.get(SECTION_QUIET_HOURS)
-    quiet_defaults: Mapping[str, Any] = raw_quiet if isinstance(raw_quiet, Mapping) else defaults
-    quiet_enabled = bool(quiet_defaults.get(CONF_QUIET_HOURS_ENABLED, False))
-
-    raw_expert = defaults.get(SECTION_EXPERT_OFFSETS)
-    expert_defaults: Mapping[str, Any] = raw_expert if isinstance(raw_expert, Mapping) else defaults
-    has_custom_expert = (
+def _has_custom_expert_offsets(expert_defaults: Mapping[str, Any]) -> bool:
+    return (
         _safe_float(
             expert_defaults.get(CONF_DAY_LEAF_TEMP_OFFSET_C), DEFAULT_DAY_LEAF_TEMP_OFFSET_C
         )
@@ -246,9 +212,9 @@ def build_options_tuning_schema(
         != DEFAULT_HEAT_LIMITED_LIGHT_MAX_CUT_PCT
     )
 
-    raw_dash = defaults.get(SECTION_DASHBOARD_EXPORT)
-    dash_defaults: Mapping[str, Any] = raw_dash if isinstance(raw_dash, Mapping) else defaults
-    has_custom_dash = (
+
+def _has_custom_dashboard_export(dash_defaults: Mapping[str, Any]) -> bool:
+    return (
         bool(
             dash_defaults.get(
                 CONF_REGISTER_SIDEBAR_DASHBOARD,
@@ -265,259 +231,92 @@ def build_options_tuning_schema(
             )
         )
         != DEFAULT_AUTO_EXPORT_ON_FINISH
-        or str(
-            dash_defaults.get(
-                CONF_AUTO_EXPORT_FORMAT,
-                DEFAULT_AUTO_EXPORT_FORMAT,
-            )
-        )
+        or str(dash_defaults.get(CONF_AUTO_EXPORT_FORMAT, DEFAULT_AUTO_EXPORT_FORMAT))
         != DEFAULT_AUTO_EXPORT_FORMAT
     )
 
-    auto_min, auto_max, auto_step = get_numeric_bounds("autoflower_hours_on")
-    hold_min, hold_max, hold_step = get_numeric_bounds("manual_hold_minutes")
-    price_min, price_max, price_step = get_numeric_bounds("electricity_price_per_kwh")
-    qfan_min, qfan_max, qfan_step = get_numeric_bounds("quiet_max_fan_pct")
-    qcirc_min, qcirc_max, qcirc_step = get_numeric_bounds("quiet_max_circulation_pct")
-    dim_min, dim_max, dim_step = get_numeric_bounds("min_dim_percent")
-    hcut_min, hcut_max, hcut_step = get_numeric_bounds("heat_limited_light_max_cut_pct")
 
-    fields: dict[Any, Any] = {
-        vol.Required(
-            CONF_FUSION_STRATEGY,
-            default=defaults.get(CONF_FUSION_STRATEGY, FusionStrategy.AVERAGE.value),
-        ): selector.SelectSelector(
-            selector.SelectSelectorConfig(
-                options=list(get_setting_spec("fusion_strategy").options),
-                translation_key="fusion_strategy",
-                mode=selector.SelectSelectorMode.DROPDOWN,
-            )
-        ),
-    }
+def build_options_tuning_schema(
+    defaults: Mapping[str, Any],
+    *,
+    genetics_type: str | None = None,
+) -> vol.Schema:
+    """Options form 1: Core tuning plus collapsible quiet hours, expert offsets, and dashboard."""
+    quiet_defaults = section_defaults(defaults, SECTION_QUIET_HOURS)
+    quiet_enabled = bool(quiet_defaults.get(CONF_QUIET_HOURS_ENABLED, False))
+    expert_defaults = section_defaults(defaults, SECTION_EXPERT_OFFSETS)
+    dash_defaults = section_defaults(defaults, SECTION_DASHBOARD_EXPORT)
+
+    fields: dict[Any, Any] = dict(
+        [catalog_select_field("fusion_strategy", defaults, translation_key="fusion_strategy")]
+    )
     # Photoperiod tents derive light hours from the active phase; hide the autoflower knob.
     if genetics_type != GeneticsType.PHOTOPERIOD.value:
-        fields[
-            vol.Required(
-                CONF_AUTOFLOWER_HOURS_ON,
-                default=_safe_float(
-                    defaults.get(CONF_AUTOFLOWER_HOURS_ON), DEFAULT_AUTOFLOWER_HOURS_ON
-                ),
-            )
-        ] = selector.NumberSelector(
-            selector.NumberSelectorConfig(
-                min=auto_min,
-                max=auto_max,
-                step=auto_step,
-                unit_of_measurement=UnitOfTime.HOURS,
-                mode=selector.NumberSelectorMode.BOX,
-            )
+        fields.update(
+            dict([catalog_number_field("autoflower_hours_on", defaults, unit=UnitOfTime.HOURS)])
         )
     fields.update(
-        {
-            vol.Required(
-                CONF_PROPAGATION_DOME_USED,
-                default=bool(defaults.get(CONF_PROPAGATION_DOME_USED, False)),
-            ): selector.BooleanSelector(),
-            vol.Required(
-                CONF_MANUAL_HOLD_MINUTES,
-                default=_safe_int(
-                    defaults.get(CONF_MANUAL_HOLD_MINUTES), DEFAULT_MANUAL_HOLD_MINUTES
-                ),
-            ): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=hold_min,
-                    max=hold_max,
-                    step=hold_step,
-                    unit_of_measurement=UnitOfTime.MINUTES,
-                    mode=selector.NumberSelectorMode.BOX,
-                )
-            ),
-            vol.Required(
-                CONF_ELECTRICITY_PRICE_PER_KWH,
-                default=_safe_float(
-                    defaults.get(CONF_ELECTRICITY_PRICE_PER_KWH),
-                    DEFAULT_ELECTRICITY_PRICE_PER_KWH,
-                ),
-            ): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=price_min,
-                    max=price_max,
-                    step=price_step,
-                    mode=selector.NumberSelectorMode.BOX,
-                )
-            ),
-            vol.Optional(SECTION_QUIET_HOURS): section(
-                vol.Schema(
-                    {
-                        vol.Required(
-                            CONF_QUIET_HOURS_ENABLED,
-                            default=quiet_enabled,
-                        ): selector.BooleanSelector(),
-                        vol.Required(
-                            CONF_QUIET_HOURS_START,
-                            default=quiet_defaults.get(
-                                CONF_QUIET_HOURS_START,
-                                DEFAULT_QUIET_HOURS_START,
-                            ),
-                        ): selector.TimeSelector(),
-                        vol.Required(
-                            CONF_QUIET_HOURS_END,
-                            default=quiet_defaults.get(
-                                CONF_QUIET_HOURS_END,
-                                DEFAULT_QUIET_HOURS_END,
-                            ),
-                        ): selector.TimeSelector(),
-                        vol.Required(
-                            CONF_QUIET_MAX_FAN_PCT,
-                            default=_safe_float(
-                                quiet_defaults.get(CONF_QUIET_MAX_FAN_PCT),
-                                DEFAULT_QUIET_MAX_FAN_PCT,
-                            ),
-                        ): selector.NumberSelector(
-                            selector.NumberSelectorConfig(
-                                min=qfan_min,
-                                max=qfan_max,
-                                step=qfan_step,
-                                unit_of_measurement="%",
-                                mode=selector.NumberSelectorMode.BOX,
-                            )
-                        ),
-                        vol.Required(
-                            CONF_QUIET_MAX_CIRCULATION_PCT,
-                            default=_safe_float(
-                                quiet_defaults.get(CONF_QUIET_MAX_CIRCULATION_PCT),
-                                DEFAULT_QUIET_MAX_CIRCULATION_PCT,
-                            ),
-                        ): selector.NumberSelector(
-                            selector.NumberSelectorConfig(
-                                min=qcirc_min,
-                                max=qcirc_max,
-                                step=qcirc_step,
-                                unit_of_measurement="%",
-                                mode=selector.NumberSelectorMode.BOX,
-                            )
-                        ),
-                    }
-                ),
-                {"collapsed": not quiet_enabled},
-            ),
-            vol.Optional(SECTION_EXPERT_OFFSETS): section(
-                vol.Schema(
-                    {
-                        vol.Required(
-                            CONF_DAY_LEAF_TEMP_OFFSET_C,
-                            default=_safe_float(
-                                expert_defaults.get(CONF_DAY_LEAF_TEMP_OFFSET_C),
-                                DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
-                            ),
-                        ): selector.NumberSelector(
-                            selector.NumberSelectorConfig(
-                                min=TUNING_BOUNDS[CONF_DAY_LEAF_TEMP_OFFSET_C].minimum,
-                                max=TUNING_BOUNDS[CONF_DAY_LEAF_TEMP_OFFSET_C].maximum,
-                                step=0.1,
-                                unit_of_measurement=UnitOfTemperature.CELSIUS,
-                                mode=selector.NumberSelectorMode.BOX,
-                            )
-                        ),
-                        vol.Required(
-                            CONF_NIGHT_LEAF_TEMP_OFFSET_C,
-                            default=_safe_float(
-                                expert_defaults.get(CONF_NIGHT_LEAF_TEMP_OFFSET_C),
-                                DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
-                            ),
-                        ): selector.NumberSelector(
-                            selector.NumberSelectorConfig(
-                                min=TUNING_BOUNDS[CONF_NIGHT_LEAF_TEMP_OFFSET_C].minimum,
-                                max=TUNING_BOUNDS[CONF_NIGHT_LEAF_TEMP_OFFSET_C].maximum,
-                                step=0.1,
-                                unit_of_measurement=UnitOfTemperature.CELSIUS,
-                                mode=selector.NumberSelectorMode.BOX,
-                            )
-                        ),
-                        vol.Required(
-                            CONF_MIN_DIM_PERCENT,
-                            default=_safe_float(
-                                expert_defaults.get(CONF_MIN_DIM_PERCENT),
-                                DEFAULT_MIN_DIM_PERCENT,
-                            ),
-                        ): selector.NumberSelector(
-                            selector.NumberSelectorConfig(
-                                min=dim_min,
-                                max=dim_max,
-                                step=dim_step,
-                                unit_of_measurement="%",
-                                mode=selector.NumberSelectorMode.BOX,
-                            )
-                        ),
-                        vol.Required(
-                            CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
-                            default=_safe_float(
-                                expert_defaults.get(CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT),
-                                DEFAULT_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
-                            ),
-                        ): selector.NumberSelector(
-                            selector.NumberSelectorConfig(
-                                min=hcut_min,
-                                max=hcut_max,
-                                step=hcut_step,
-                                unit_of_measurement="%",
-                                mode=selector.NumberSelectorMode.BOX,
-                            )
-                        ),
-                    }
-                ),
-                {"collapsed": not has_custom_expert},
-            ),
-            vol.Optional(SECTION_DASHBOARD_EXPORT): section(
-                vol.Schema(
-                    {
-                        vol.Required(
-                            CONF_REGISTER_SIDEBAR_DASHBOARD,
-                            default=bool(
-                                dash_defaults.get(
-                                    CONF_REGISTER_SIDEBAR_DASHBOARD,
-                                    DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
-                                )
-                            ),
-                        ): selector.BooleanSelector(),
-                        vol.Required(
-                            CONF_SHOW_FIELD_GUIDE,
-                            default=bool(
-                                dash_defaults.get(
-                                    CONF_SHOW_FIELD_GUIDE,
-                                    DEFAULT_SHOW_FIELD_GUIDE,
-                                )
-                            ),
-                        ): selector.BooleanSelector(),
-                        vol.Required(
-                            CONF_AUTO_EXPORT_ON_FINISH,
-                            default=bool(
-                                dash_defaults.get(
-                                    CONF_AUTO_EXPORT_ON_FINISH,
-                                    DEFAULT_AUTO_EXPORT_ON_FINISH,
-                                )
-                            ),
-                        ): selector.BooleanSelector(),
-                        vol.Required(
-                            CONF_AUTO_EXPORT_FORMAT,
-                            default=(
-                                str(dash_defaults.get(CONF_AUTO_EXPORT_FORMAT))
-                                if str(dash_defaults.get(CONF_AUTO_EXPORT_FORMAT, ""))
-                                in EXPORT_FORMATS
-                                else DEFAULT_AUTO_EXPORT_FORMAT
-                            ),
-                        ): selector.SelectSelector(
-                            selector.SelectSelectorConfig(
-                                options=list(EXPORT_FORMATS),
-                                translation_key="export_format",
-                                mode=selector.SelectSelectorMode.DROPDOWN,
-                            )
-                        ),
-                    }
-                ),
-                {"collapsed": not has_custom_dash},
-            ),
-        }
+        dict(
+            [
+                catalog_bool_field("propagation_dome_used", defaults),
+                catalog_number_field("manual_hold_minutes", defaults, unit=UnitOfTime.MINUTES),
+                catalog_number_field("electricity_price_per_kwh", defaults),
+            ]
+        )
+    )
+    fields[vol.Optional(SECTION_QUIET_HOURS)] = section(
+        vol.Schema(
+            dict(
+                [
+                    catalog_bool_field("quiet_hours_enabled", quiet_defaults),
+                    catalog_time_field("quiet_hours_start", quiet_defaults),
+                    catalog_time_field("quiet_hours_end", quiet_defaults),
+                    catalog_number_field("quiet_max_fan_pct", quiet_defaults, unit="%"),
+                    catalog_number_field("quiet_max_circulation_pct", quiet_defaults, unit="%"),
+                ]
+            )
+        ),
+        {"collapsed": not quiet_enabled},
+    )
+    fields[vol.Optional(SECTION_EXPERT_OFFSETS)] = section(
+        vol.Schema(
+            dict(
+                [
+                    catalog_number_field(
+                        "day_leaf_temp_offset",
+                        expert_defaults,
+                        unit=UnitOfTemperature.CELSIUS,
+                    ),
+                    catalog_number_field(
+                        "night_leaf_temp_offset",
+                        expert_defaults,
+                        unit=UnitOfTemperature.CELSIUS,
+                    ),
+                    catalog_number_field("min_dim_percent", expert_defaults, unit="%"),
+                    catalog_number_field(
+                        "heat_limited_light_max_cut_pct", expert_defaults, unit="%"
+                    ),
+                ]
+            )
+        ),
+        {"collapsed": not _has_custom_expert_offsets(expert_defaults)},
+    )
+    fields[vol.Optional(SECTION_DASHBOARD_EXPORT)] = section(
+        vol.Schema(
+            dict(
+                [
+                    catalog_bool_field("register_sidebar_dashboard", dash_defaults),
+                    catalog_bool_field("show_field_guide", dash_defaults),
+                    catalog_bool_field("auto_export_on_finish", dash_defaults),
+                    catalog_select_field(
+                        "auto_export_format",
+                        dash_defaults,
+                        translation_key="export_format",
+                    ),
+                ]
+            )
+        ),
+        {"collapsed": not _has_custom_dashboard_export(dash_defaults)},
     )
     return vol.Schema(fields)
 
@@ -533,55 +332,31 @@ def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.S
                 device_class=SensorDeviceClass.TEMPERATURE,
             ),
             opt_entity(CONF_TENT_DOOR_SENSOR, defaults, domain="binary_sensor"),
+            catalog_number_field("tent_door_open_delay_seconds", defaults, unit=UnitOfTime.SECONDS),
+            opt_entity(CONF_LEAK_SENSOR, defaults, domain="binary_sensor"),
+            opt_entity(CONF_PPFD_SENSOR, defaults, domain="sensor"),
+            opt_entity(
+                CONF_CO2_SENSOR,
+                defaults,
+                domain="sensor",
+                device_class=SensorDeviceClass.CO2,
+            ),
+            opt_entity(
+                CONF_OUTDOOR_WEATHER_ENTITY,
+                defaults,
+                domain=binding_domains(CONF_OUTDOOR_WEATHER_ENTITY),
+            ),
+            opt_entity(
+                CONF_OUTDOOR_HUMIDITY_SENSOR,
+                defaults,
+                domain=binding_domains(CONF_OUTDOOR_HUMIDITY_SENSOR),
+                device_class=SensorDeviceClass.HUMIDITY,
+            ),
+            opt_entity(CONF_AI_TASK_ENTITY, defaults, domain="ai_task"),
         ]
     )
-    door_min, door_max, door_step = get_numeric_bounds("tent_door_open_delay_seconds")
-    fields[
-        vol.Required(
-            CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
-            default=_safe_int(
-                defaults.get(CONF_TENT_DOOR_OPEN_DELAY_SECONDS),
-                int(DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS),
-            ),
-        )
-    ] = selector.NumberSelector(
-        selector.NumberSelectorConfig(
-            min=door_min,
-            max=door_max,
-            step=door_step,
-            unit_of_measurement=UnitOfTime.SECONDS,
-            mode=selector.NumberSelectorMode.BOX,
-        )
-    )
-    fields.update(
-        dict(
-            [
-                opt_entity(CONF_LEAK_SENSOR, defaults, domain="binary_sensor"),
-                opt_entity(CONF_PPFD_SENSOR, defaults, domain="sensor"),
-                opt_entity(
-                    CONF_CO2_SENSOR,
-                    defaults,
-                    domain="sensor",
-                    device_class=SensorDeviceClass.CO2,
-                ),
-                opt_entity(
-                    CONF_OUTDOOR_WEATHER_ENTITY,
-                    defaults,
-                    domain=binding_domains(CONF_OUTDOOR_WEATHER_ENTITY),
-                ),
-                opt_entity(
-                    CONF_OUTDOOR_HUMIDITY_SENSOR,
-                    defaults,
-                    domain=binding_domains(CONF_OUTDOOR_HUMIDITY_SENSOR),
-                    device_class=SensorDeviceClass.HUMIDITY,
-                ),
-                opt_entity(CONF_AI_TASK_ENTITY, defaults, domain="ai_task"),
-            ]
-        )
-    )
 
-    raw_power = defaults.get(SECTION_POWER_AND_LUX)
-    power_defaults: Mapping[str, Any] = raw_power if isinstance(raw_power, Mapping) else defaults
+    power_defaults = section_defaults(defaults, SECTION_POWER_AND_LUX)
     lux_factor = _safe_float(
         power_defaults.get(CONF_LUX_TO_PPFD_FACTOR),
         DEFAULT_LUX_TO_PPFD_FACTOR,
@@ -600,23 +375,10 @@ def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.S
                 domain="sensor",
                 device_class=SensorDeviceClass.POWER,
             ),
+            catalog_number_field("lux_to_ppfd_factor", power_defaults),
         ]
     )
-    lux_min, lux_max, _lux_step = get_numeric_bounds("lux_to_ppfd_factor")
     nom_min, nom_max, nom_step = get_numeric_bounds("nominal_ppfd_umol")
-    power_fields[
-        vol.Required(
-            CONF_LUX_TO_PPFD_FACTOR,
-            default=lux_factor,
-        )
-    ] = selector.NumberSelector(
-        selector.NumberSelectorConfig(
-            min=lux_min,
-            max=lux_max,
-            step="any",
-            mode=selector.NumberSelectorMode.BOX,
-        )
-    )
     # Use suggested_value instead of default so clearing the box unsets nominal PPFD.
     nom_key = (
         vol.Optional(
@@ -650,9 +412,6 @@ def _opt_label_field(key: str, value: Any) -> tuple[Any, Any]:
         else vol.Optional(key)
     )
     return vol_key, selector.TextSelector()
-
-
-FORM_PRIMARY_CAMERA: Final = "tent_camera"
 
 
 def build_options_camera_schema(defaults: Mapping[str, Any]) -> vol.Schema:
@@ -690,7 +449,6 @@ def build_options_camera_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             _opt_label_field(CONF_TENT_CAMERA_LABEL, primary_label),
         ]
     )
-
     extra_fields: dict[Any, Any] = dict(
         [
             opt_entity(CONF_EXTRA_CAMERA_2, extra_defaults, domain=cam_domains),
@@ -711,53 +469,17 @@ def build_options_camera_schema(defaults: Mapping[str, Any]) -> vol.Schema:
         vol.Schema(extra_fields),
         {"collapsed": not has_extra},
     )
-
-    raw_view = str(defaults.get(CONF_CAMERA_VIEW) or "")
-    safe_view = raw_view if raw_view in CAMERA_VIEW_OPTIONS else DEFAULT_CAMERA_VIEW
-    # SelectSelector requires string option keys, while options store this count as int.
-    raw_per_day = str(
-        defaults.get(CONF_CAMERA_SNAPSHOTS_PER_DAY)
-        if defaults.get(CONF_CAMERA_SNAPSHOTS_PER_DAY) is not None
-        else DEFAULT_CAMERA_SNAPSHOTS_PER_DAY
-    )
-    safe_per_day = (
-        raw_per_day
-        if raw_per_day in CAMERA_SNAPSHOTS_PER_DAY_OPTIONS
-        else str(DEFAULT_CAMERA_SNAPSHOTS_PER_DAY)
-    )
-    fields[
-        vol.Required(
-            CONF_CAMERA_VIEW,
-            default=safe_view,
-        )
-    ] = selector.SelectSelector(
-        selector.SelectSelectorConfig(
-            options=list(CAMERA_VIEW_OPTIONS),
-            mode=selector.SelectSelectorMode.DROPDOWN,
-            translation_key="camera_view",
+    fields.update(
+        dict(
+            [
+                catalog_select_field("camera_view", defaults, translation_key="camera_view"),
+                catalog_select_field(
+                    "camera_snapshots_per_day",
+                    defaults,
+                    translation_key="camera_snapshots_per_day",
+                ),
+                catalog_bool_field("camera_timelapse_gif", defaults),
+            ]
         )
     )
-    fields[
-        vol.Required(
-            CONF_CAMERA_SNAPSHOTS_PER_DAY,
-            default=safe_per_day,
-        )
-    ] = selector.SelectSelector(
-        selector.SelectSelectorConfig(
-            options=list(CAMERA_SNAPSHOTS_PER_DAY_OPTIONS),
-            mode=selector.SelectSelectorMode.DROPDOWN,
-            translation_key="camera_snapshots_per_day",
-        )
-    )
-    fields[
-        vol.Required(
-            CONF_CAMERA_TIMELAPSE_GIF,
-            default=bool(
-                defaults.get(
-                    CONF_CAMERA_TIMELAPSE_GIF,
-                    DEFAULT_CAMERA_TIMELAPSE_GIF,
-                )
-            ),
-        )
-    ] = selector.BooleanSelector()
     return vol.Schema(fields)

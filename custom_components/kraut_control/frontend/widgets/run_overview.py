@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -32,6 +32,7 @@ from ...engine import (
     ActuatorRole,
     GeneticsType,
     GrowthPhase,
+    PersistentCounters,
     carbon_filter_wear_multiplier,
     default_phase_plan_days,
     is_phase_plan_due,
@@ -39,6 +40,8 @@ from ...engine import (
 )
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
+from ...models import KrautControlConfigEntry
+from ...persistence import StoredGrowboxState
 from ...runs.metrics import resolve_run_display_name
 from ..schemas import (
     HarvestSlotPreference,
@@ -61,6 +64,9 @@ from .common import (
 )
 from .light_cycle import _serialize_lights_on_shift
 
+if TYPE_CHECKING:
+    from ...coordinator import GrowboxCoordinatorData, KrautControlCoordinator
+
 _VALID_LIMITING_FACTORS: dict[str, RunLimitingFactor] = {
     "optimal": "optimal",
     "temperature": "temperature",
@@ -75,9 +81,9 @@ _VALID_LIMITING_FACTORS: dict[str, RunLimitingFactor] = {
 def _resolve_live_power(
     hass: HomeAssistant,
     *,
-    coord: Any,
+    coord: KrautControlCoordinator,
     power_sensor_eid: str | None,
-    data: Any,
+    data: GrowboxCoordinatorData | None,
 ) -> tuple[float | None, str | None, bool, list[str]]:
     """Return ``(live_power_w, clickable_entity_id, is_unavailable, all_power_sensor_eids)``."""
     live = compute_live_growbox_power_watts(
@@ -117,16 +123,15 @@ def _build_role_energy_breakdown(
 def _build_energy_payload(
     hass: HomeAssistant,
     *,
-    coord: Any,
-    entry: Any,
+    coord: KrautControlCoordinator,
+    entry: KrautControlConfigEntry,
     entity_reg: er.EntityRegistry,
     entity_map: dict[str, str],
-    counters: Any,
+    counters: PersistentCounters,
     now_utc: datetime,
-    active_phase: Any,
-    phase_day: int,
+    active_phase: GrowthPhase,
     genetics: GeneticsType,
-    data: Any,
+    data: GrowboxCoordinatorData | None,
     lang: str,
 ) -> RunEnergyPayload:
     """Serialize run/lifetime energy, costs, live wattage, and transparent forecast."""
@@ -161,6 +166,7 @@ def _build_energy_payload(
         active_light_intensity_pct=getattr(targets, "default_light_intensity_pct", None),
         phase_history=stored.current_run_phase_history,
         run_history=stored.run_history,
+        cache=coord.read_model_cache,
     )
     projection = forecast.projection
     remaining_days = forecast.assumed_remaining_days
@@ -224,7 +230,7 @@ def _build_phase_plan_payload(
     entry_id: str,
     entity_reg: er.EntityRegistry,
     entity_map: dict[str, str],
-    stored: Any,
+    stored: StoredGrowboxState,
     active_phase: GrowthPhase,
     phase_day: int,
     genetics: GeneticsType,
@@ -292,7 +298,7 @@ def _build_phase_plan_payload(
 
 def _build_harvest_readiness_payload(
     *,
-    coord: Any,
+    coord: KrautControlCoordinator,
     entry_id: str,
     entity_reg: er.EntityRegistry,
     entity_map: dict[str, str],
@@ -359,11 +365,11 @@ def _build_harvest_readiness_payload(
 
 def _build_carbon_filter_payload(
     *,
-    entry: Any,
+    entry: KrautControlConfigEntry,
     entity_reg: er.EntityRegistry,
     entity_map: dict[str, str],
-    counters: Any,
-    data: Any,
+    counters: PersistentCounters,
+    data: GrowboxCoordinatorData | None,
 ) -> RunCarbonFilterPayload | None:
     """Serialize humidity-weighted carbon filter wear bar when exhaust + AKF are enabled."""
     wear = compute_carbon_filter_wear(entry, counters)
@@ -472,7 +478,6 @@ def build_run_overview_response(
             counters=counters,
             now_utc=now_utc,
             active_phase=active_phase,
-            phase_day=phase_day,
             genetics=genetics,
             data=data,
             lang=resolved_lang,

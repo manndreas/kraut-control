@@ -9,7 +9,6 @@ from typing import Any, Final
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
-from homeassistant.util import slugify
 
 from ...cameras import (
     ConfiguredCamera,
@@ -21,7 +20,6 @@ from ...const import (
     CONF_GENETICS_TYPE,
     DEFAULT_CAMERA_TIMELAPSE_GIF,
     JOURNAL_CATEGORIES,
-    SNAPSHOTS_SUBDIR_NAME,
 )
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name, friendly_entity_name
@@ -249,7 +247,7 @@ def _build_active_run_summary(
     state: StoredGrowboxState,
     *,
     now_utc: datetime,
-    gb_slug: str,
+    gb_name: str,
     currency: str,
     resolved_lang: str,
     existing_active_tl_paths: set[str],
@@ -264,8 +262,7 @@ def _build_active_run_summary(
         completed_flower_days=state.completed_flower_days,
     )
     active_kwh = round(view.energy_kwh, 2)
-    cur_run_slug = slugify(state.current_run_id) or "run"
-    cur_tl_rel = f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{cur_run_slug}/timelapse.gif"
+    cur_tl_rel = timelapse_rel_path_for_run(gb_name, state.current_run_id)
     cur_has_tl = cur_tl_rel in existing_active_tl_paths
     snap_count = len(state.current_run_snapshots)
     eligible_tl_count = len(filter_timelapse_snapshots(state.current_run_snapshots))
@@ -335,7 +332,7 @@ def _build_archived_run_summary(
     entry_id: str,
     run: LastRunSummary,
     *,
-    gb_slug: str,
+    gb_name: str,
     default_currency: str,
     resolved_lang: str,
     timelapse_enabled: bool,
@@ -343,8 +340,7 @@ def _build_archived_run_summary(
 ) -> JournalRunSummary:
     tl_rel = _primary_archived_timelapse(run, primary_camera_id=primary_camera_id)
     has_tl = bool(tl_rel)
-    run_slug = slugify(run.run_id) or "run"
-    default_tl_rel = tl_rel or f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}/timelapse.gif"
+    default_tl_rel = tl_rel or timelapse_rel_path_for_run(gb_name, run.run_id)
     snap_count = len(run.snapshots)
     eligible_tl_count = len(filter_timelapse_snapshots(run.snapshots))
     meta = run.metadata
@@ -496,7 +492,6 @@ def build_journal_response(
     entity_reg = er.async_get(hass)
     now_utc = dt_util.utcnow()
     gb_name = entry_display_name(entry)
-    gb_slug = slugify(gb_name) or "growbox"
     currency = str(getattr(hass.config, "currency", None) or "EUR")
 
     timelapse_enabled = bool(
@@ -510,7 +505,7 @@ def build_journal_response(
         entry,
         state,
         now_utc=now_utc,
-        gb_slug=gb_slug,
+        gb_name=gb_name,
         currency=currency,
         resolved_lang=resolved_lang,
         existing_active_tl_paths=existing_active_tls,
@@ -524,7 +519,7 @@ def build_journal_response(
         _build_archived_run_summary(
             entry.entry_id,
             run,
-            gb_slug=gb_slug,
+            gb_name=gb_name,
             default_currency=currency,
             resolved_lang=resolved_lang,
             timelapse_enabled=timelapse_enabled,

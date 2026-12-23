@@ -42,6 +42,7 @@ from ..const import (
     SECTION_QUIET_HOURS,
 )
 from ..engine.models import SensorPlacement
+from ..settings_catalog import normalize_options_mapping, validate_setting_value
 from .helpers import (
     build_options_auxiliary_sensors_schema,
     build_options_camera_schema,
@@ -146,7 +147,7 @@ class KrautControlOptionsFlow(OptionsFlow):
         """Configure sensor fusion, quiet hours, expert offsets, and dashboard/auto-export."""
         if user_input is not None:
             flat = flatten_sections(user_input, _TUNING_SECTIONS)
-            merged = {**self.config_entry.options, **flat}
+            merged = {**self.config_entry.options, **normalize_options_mapping(flat)}
             return self.async_create_entry(title="", data=merged)
 
         return self.async_show_form(
@@ -172,11 +173,15 @@ class KrautControlOptionsFlow(OptionsFlow):
                 else:
                     cleaned.pop(key, None)
             if CONF_TENT_DOOR_OPEN_DELAY_SECONDS in flat:
-                cleaned[CONF_TENT_DOOR_OPEN_DELAY_SECONDS] = int(
-                    flat[CONF_TENT_DOOR_OPEN_DELAY_SECONDS]
+                cleaned[CONF_TENT_DOOR_OPEN_DELAY_SECONDS] = validate_setting_value(
+                    "tent_door_open_delay_seconds",
+                    flat[CONF_TENT_DOOR_OPEN_DELAY_SECONDS],
                 )
             if CONF_LUX_TO_PPFD_FACTOR in flat:
-                cleaned[CONF_LUX_TO_PPFD_FACTOR] = float(flat[CONF_LUX_TO_PPFD_FACTOR])
+                cleaned[CONF_LUX_TO_PPFD_FACTOR] = validate_setting_value(
+                    "lux_to_ppfd_factor",
+                    flat[CONF_LUX_TO_PPFD_FACTOR],
+                )
             # Drop empty, zero, or non-finite values so unset nominal PPFD falls back.
             raw_nominal = flat.get(CONF_NOMINAL_PPFD_UMOL)
             if (
@@ -185,7 +190,10 @@ class KrautControlOptionsFlow(OptionsFlow):
                 and math.isfinite(raw_nominal)
                 and float(raw_nominal) > 0.0
             ):
-                cleaned[CONF_NOMINAL_PPFD_UMOL] = float(raw_nominal)
+                cleaned[CONF_NOMINAL_PPFD_UMOL] = validate_setting_value(
+                    "nominal_ppfd_umol",
+                    raw_nominal,
+                )
             else:
                 cleaned.pop(CONF_NOMINAL_PPFD_UMOL, None)
             return self.async_create_entry(title="", data=cleaned)

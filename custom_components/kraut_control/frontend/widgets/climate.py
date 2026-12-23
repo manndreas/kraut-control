@@ -11,9 +11,6 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from ...const import (
-    CONF_HUMIDITY_SENSORS,
-    CONF_SENSOR_PLACEMENTS,
-    CONF_TEMP_SENSORS,
     DEFAULT_OUTLIER_MAX_DEV_RH_PCT,
     DEFAULT_OUTLIER_MAX_DEV_TEMP_C,
     DEFAULT_STRATIFICATION_RH_DELTA_PCT,
@@ -25,13 +22,14 @@ from ...const import (
 )
 from ...engine import (
     SensorPlacement,
+    SensorSample,
+    ZoneEnvironment,
     fuse_sensor_samples,
     time_to_minutes,
 )
 from ...entity_state import is_present_but_unavailable
 from ...i18n import normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
-from ...telemetry import read_sensor_list
 from ..schemas import (
     ClimateProbeInfo,
     ClimateProbeMetric,
@@ -49,6 +47,7 @@ from .common import (
     _lookup_entity_id,
     _not_found_empty_message,
     _resolve_entry_for_widget,
+    read_tent_climate_probes,
 )
 
 
@@ -89,6 +88,62 @@ def _compute_dark_intervals_utc(
     return intervals
 
 
+def _resolve_vertical_tier_values(
+    samples: tuple[SensorSample, ...],
+    *,
+    min_valid: float,
+    max_valid: float,
+) -> tuple[float | None, float | None]:
+    """Return average ``(top_value, bottom_value)`` across valid vertical probe tiers."""
+    by_tier: dict[SensorPlacement, list[float]] = {}
+    for sample in samples:
+        if (
+            sample.placement is SensorPlacement.MONITOR_ONLY
+            or not sample.is_available
+            or sample.is_stale
+            or sample.value is None
+            or not (min_valid <= sample.value <= max_valid)
+        ):
+            continue
+        by_tier.setdefault(sample.placement, []).append(sample.value)
+    upper = by_tier.get(SensorPlacement.UPPER)
+    canopy = by_tier.get(SensorPlacement.CANOPY)
+    lower = by_tier.get(SensorPlacement.LOWER)
+    if upper and lower:
+        return round(sum(upper) / len(upper), 3), round(sum(lower) / len(lower), 3)
+    if upper and canopy:
+        return round(sum(upper) / len(upper), 3), round(sum(canopy) / len(canopy), 3)
+    if canopy and lower:
+        return round(sum(canopy) / len(canopy), 3), round(sum(lower) / len(lower), 3)
+    return None, None
+
+
+def _resolve_channel_stratification(
+    samples: tuple[SensorSample, ...],
+    *,
+    snapshot_delta: float | None,
+    min_valid: float,
+    max_valid: float,
+    max_outlier_deviation: float,
+) -> tuple[float | None, float | None, float | None]:
+    """Return ``(delta, top_val, bottom_val)``, reusing snapshot delta when live probes match."""
+    top_val, bottom_val = _resolve_vertical_tier_values(
+        samples, min_valid=min_valid, max_valid=max_valid
+    )
+    if top_val is None or bottom_val is None:
+        return None, None, None
+    live_delta = round(top_val - bottom_val, 3)
+    if snapshot_delta is not None and abs(live_delta - snapshot_delta) <= 1e-3:
+        return snapshot_delta, top_val, bottom_val
+    res = fuse_sensor_samples(
+        samples,
+        min_valid=min_valid,
+        max_valid=max_valid,
+        max_outlier_deviation=max_outlier_deviation,
+    )
+    return res.stratification_delta, res.top_value, res.bottom_value
+
+
 def _build_probes_and_stratification(
     hass: HomeAssistant,
     *,
@@ -96,28 +151,18 @@ def _build_probes_and_stratification(
     entry_options: Mapping[str, Any],
     now_utc: datetime,
     lang: str,
+    growbox_env: ZoneEnvironment | None = None,
 ) -> tuple[list[ClimateProbeInfo], ClimateStratificationInfo | None]:
-    """Collect configured temp/RH probe metadata and live vertical stratification (#23)."""
-    raw_placements = entry_options.get(CONF_SENSOR_PLACEMENTS)
-    placements: Mapping[str, Any] | None = (
-        raw_placements if isinstance(raw_placements, Mapping) else None
-    )
-    temp_samples = read_sensor_list(
+    """Collect configured temp/RH probe metadata and live vertical stratification."""
+    temp_samples, rh_samples = read_tent_climate_probes(
         hass,
-        entry_data.get(CONF_TEMP_SENSORS, ()),
-        is_temperature=True,
+        entry_data=entry_data,
+        entry_options=entry_options,
         now_utc=now_utc,
-        sensor_placements=placements,
-    )
-    rh_samples = read_sensor_list(
-        hass,
-        entry_data.get(CONF_HUMIDITY_SENSORS, ()),
-        now_utc=now_utc,
-        sensor_placements=placements,
     )
 
     probes: list[ClimateProbeInfo] = []
-    metric_batches: tuple[tuple[ClimateProbeMetric, tuple[Any, ...]], ...] = (
+    metric_batches: tuple[tuple[ClimateProbeMetric, tuple[SensorSample, ...]], ...] = (
         ("temp", temp_samples),
         ("rh", rh_samples),
     )
@@ -138,20 +183,24 @@ def _build_probes_and_stratification(
                 }
             )
 
-    temp_res = fuse_sensor_samples(
+    t_delta, t_top, t_bottom = _resolve_channel_stratification(
         temp_samples,
+        snapshot_delta=(
+            growbox_env.stratification_temp_delta_c if growbox_env is not None else None
+        ),
         min_valid=MIN_VALID_TEMP_C,
         max_valid=MAX_VALID_TEMP_C,
         max_outlier_deviation=DEFAULT_OUTLIER_MAX_DEV_TEMP_C,
     )
-    rh_res = fuse_sensor_samples(
+    rh_delta, rh_top, rh_bottom = _resolve_channel_stratification(
         rh_samples,
+        snapshot_delta=(
+            growbox_env.stratification_rh_delta_pct if growbox_env is not None else None
+        ),
         min_valid=MIN_VALID_RH_PCT,
         max_valid=MAX_VALID_RH_PCT,
         max_outlier_deviation=DEFAULT_OUTLIER_MAX_DEV_RH_PCT,
     )
-    t_delta = temp_res.stratification_delta
-    rh_delta = rh_res.stratification_delta
     if t_delta is None and rh_delta is None:
         return probes, None
 
@@ -161,14 +210,10 @@ def _build_probes_and_stratification(
     strat: ClimateStratificationInfo = {
         "temp_delta_c": round(t_delta, 1) if t_delta is not None else None,
         "rh_delta_pct": round(rh_delta, 1) if rh_delta is not None else None,
-        "temp_top_c": round(temp_res.top_value, 1) if temp_res.top_value is not None else None,
-        "temp_bottom_c": (
-            round(temp_res.bottom_value, 1) if temp_res.bottom_value is not None else None
-        ),
-        "rh_top_pct": round(rh_res.top_value, 1) if rh_res.top_value is not None else None,
-        "rh_bottom_pct": (
-            round(rh_res.bottom_value, 1) if rh_res.bottom_value is not None else None
-        ),
+        "temp_top_c": round(t_top, 1) if t_top is not None else None,
+        "temp_bottom_c": round(t_bottom, 1) if t_bottom is not None else None,
+        "rh_top_pct": round(rh_top, 1) if rh_top is not None else None,
+        "rh_bottom_pct": round(rh_bottom, 1) if rh_bottom is not None else None,
         "is_stratified": is_stratified,
     }
     return probes, strat
@@ -268,6 +313,7 @@ def build_climate_targets_response(
         entry_options=entry.options,
         now_utc=now_utc,
         lang=resolved_lang,
+        growbox_env=coord.data.snapshot.growbox if coord.data is not None else None,
     )
 
     payload: ClimateTargetsPayload = {

@@ -57,23 +57,47 @@ def _loaded_entries(hass: HomeAssistant) -> list[KrautControlConfigEntry]:
     ]
 
 
+def _resolve_entry_in_list(
+    loaded: list[KrautControlConfigEntry],
+    *,
+    growbox: str | None = None,
+    entity_id: str | None = None,
+    entity_reg: er.EntityRegistry | None = None,
+) -> KrautControlConfigEntry | None:
+    """Resolve one growbox entry from a pre-fetched ``loaded`` list."""
+    if not loaded:
+        return None
+    if (
+        entity_id
+        and entity_reg is not None
+        and (ent_entry := entity_reg.async_get(entity_id.strip())) is not None
+    ):
+        matched = next(
+            (item for item in loaded if item.entry_id == ent_entry.config_entry_id),
+            None,
+        )
+        if matched is not None:
+            return matched
+
+    if not growbox or not growbox.strip():
+        return loaded[0]
+
+    needle = growbox.strip()
+    needle_lower = needle.lower()
+    needle_slug = slugify(needle)
+    for entry in loaded:
+        name = entry_display_name(entry)
+        if entry.entry_id == needle or name.lower() == needle_lower or slugify(name) == needle_slug:
+            return entry
+    return None
+
+
 def _resolve_entry(
     entries: list[KrautControlConfigEntry],
     growbox: str | None,
 ) -> KrautControlConfigEntry | None:
     """Resolve a growbox ConfigEntry by entry_id, case-insensitive name, or slug."""
-    if not entries:
-        return None
-    if growbox is None or not growbox.strip():
-        return entries[0]
-    needle = growbox.strip()
-    needle_lower = needle.lower()
-    needle_slug = slugify(needle)
-    for entry in entries:
-        name = entry_display_name(entry)
-        if entry.entry_id == needle or name.lower() == needle_lower or slugify(name) == needle_slug:
-            return entry
-    return None
+    return _resolve_entry_in_list(entries, growbox=growbox)
 
 
 def _build_shared_room_status_eids(

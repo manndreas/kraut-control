@@ -433,8 +433,9 @@ def _build_fine_offsets_section(
         )
     if column_span > 1:
         # In a 2-column-span (24-unit) section: 4 cards (climate + 3 offsets) form a flush 2x2 grid
-        # at 12 cols each; 3 cards without climate span a single row at 8 cols each.
-        if cards and len(offset_tiles) == 3:
+        # at 12 cols each; 1 climate + 1 offset pack side-by-side at 12 cols each; 3 cards without
+        # climate span a single row at 8 cols each.
+        if cards and len(offset_tiles) in (1, 3):
             for tile in offset_tiles:
                 _set_tile_columns(tile, 12)
             cards.extend(offset_tiles)

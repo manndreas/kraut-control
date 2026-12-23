@@ -18,10 +18,8 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from .bindings import has_role_binding
-from .coercion import days_since as _days_since
 from .const import (
     CONF_EC_SENSOR,
-    CONF_GENETICS_TYPE,
     CONF_PH_SENSOR,
     CONF_TENT_DOOR_SENSOR,
     CONF_WATER_TEMP_SENSOR,
@@ -31,13 +29,13 @@ from .coordinator.read_models import (
     assess_growbox_mold,
     assess_lung_room_mold,
     device_fault_active,
-    entry_genetics,
+    evaluate_phase_plan_status,
     is_harvest_slot_open_one_shot,
     light_leak_codes,
     reservoir_drift_state,
     sensor_degraded_active,
 )
-from .engine import PLAN_PHASES, ActuatorRole, is_phase_plan_due, resolve_phase_plan_days
+from .engine import ActuatorRole
 from .entity import KrautControlEntity
 from .i18n import format_action_hint, format_mold_alert_detail, normalize_language, t_or
 from .models import KrautControlConfigEntry
@@ -94,35 +92,14 @@ def _action_hint_active_attributes(coord: KrautControlCoordinator) -> Mapping[st
     }
 
 
-def _phase_plan_due_state(coord: KrautControlCoordinator) -> tuple[bool, int, int | None]:
-    state = coord.stored_state
-    now_utc = coord.data.snapshot.now_utc
-    phase_day = _days_since(coord.data.result.counters.phase_started_at, now_utc)
-    genetics = entry_genetics(
-        state.current_run_metadata.genetics_type or coord.entry.data.get(CONF_GENETICS_TYPE)
-    )
-    due, planned = is_phase_plan_due(
-        active_phase=state.active_phase,
-        phase_day=phase_day,
-        genetics=genetics,
-        custom_plan=state.current_run_phase_plan,
-    )
-    return due, phase_day, planned
-
-
 def _phase_plan_due_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
-    state = coord.stored_state
-    due, phase_day, planned = _phase_plan_due_state(coord)
-    genetics = entry_genetics(
-        state.current_run_metadata.genetics_type or coord.entry.data.get(CONF_GENETICS_TYPE)
-    )
-    resolved = resolve_phase_plan_days(genetics, state.current_run_phase_plan)
+    plan_status = evaluate_phase_plan_status(coord)
     return {
-        "active_phase": state.active_phase.value,
-        "phase_day": phase_day,
-        "planned_days": planned,
-        "overdue_days": max(0, phase_day - planned) if (due and planned is not None) else 0,
-        "phase_plan": {p.value: resolved[p] for p in PLAN_PHASES},
+        "active_phase": coord.stored_state.active_phase.value,
+        "phase_day": plan_status.phase_day,
+        "planned_days": plan_status.planned_days,
+        "overdue_days": plan_status.overdue_days,
+        "phase_plan": plan_status.phase_plan_days,
     }
 
 
@@ -227,7 +204,7 @@ class KrautControlSubentryBinarySensorDescription(BinarySensorEntityDescription)
 
 
 # Entity keys are matched by unique_id suffix in trigger.py/condition.py, and capability gates
-# drive number.cleanup_orphaned_capability_entities (derived from these descriptions).
+# drive entity_cleanup.cleanup_orphaned_capability_entities (derived from these descriptions).
 GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, ...] = (
     KrautControlBinarySensorDescription(
         key="condensation_risk",
@@ -289,7 +266,7 @@ GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, .
         translation_key="phase_plan_due",
         entity_category=EntityCategory.DIAGNOSTIC,
         is_on_fn=lambda _d: False,
-        coord_is_on_fn=lambda c: _phase_plan_due_state(c)[0],
+        coord_is_on_fn=lambda c: evaluate_phase_plan_status(c).due,
         extra_attrs_fn=_phase_plan_due_attributes,
     ),
     KrautControlBinarySensorDescription(

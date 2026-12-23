@@ -1,4 +1,4 @@
-"""Pure value-coercion helpers shared across KrautControl modules (TD-09)."""
+"""Pure value-coercion helpers shared across KrautControl modules."""
 
 from __future__ import annotations
 

@@ -5,10 +5,12 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from datetime import datetime, time, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
-from homeassistant.config_entries import ConfigEntry, ConfigSubentry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState, ConfigSubentry
+from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers.typing import UNDEFINED
 from homeassistant.util import dt as dt_util
 
 from ..activity_log import async_fire_activity_event, resolve_device_and_status_entity
@@ -114,6 +116,67 @@ from ..persistence import StoredGrowboxState
 
 if TYPE_CHECKING:
     from . import KrautControlCoordinator
+
+
+class _ReloadSuppressible(Protocol):
+    def suppress_next_reload(self) -> None: ...
+    def consume_reload_suppression(self) -> bool: ...
+
+
+def _should_suppress_reload(entry: ConfigEntry[Any]) -> bool:
+    return entry.state is ConfigEntryState.LOADED and bool(entry.update_listeners)
+
+
+def update_entry_in_place(
+    hass: HomeAssistant,
+    entry: ConfigEntry[Any],
+    *,
+    data: Mapping[str, Any] | None = None,
+    options: Mapping[str, Any] | None = None,
+    coordinator: _ReloadSuppressible | None = None,
+) -> bool:
+    """Update ``entry`` data/options in place without triggering a spurious entry reload."""
+    # Arm only for LOADED entries with active update listeners and roll back on no-op or
+    # exception so a leftover suppression token can never swallow a subsequent real reload.
+    armed = coordinator is not None and _should_suppress_reload(entry)
+    if armed and coordinator is not None:
+        coordinator.suppress_next_reload()
+    try:
+        changed = hass.config_entries.async_update_entry(
+            entry,
+            data=UNDEFINED if data is None else data,
+            options=UNDEFINED if options is None else options,
+        )
+    except Exception:
+        if armed and coordinator is not None:
+            coordinator.consume_reload_suppression()
+        raise
+    if armed and coordinator is not None and not changed:
+        coordinator.consume_reload_suppression()
+    return changed
+
+
+def update_subentry_in_place(
+    hass: HomeAssistant,
+    entry: ConfigEntry[Any],
+    subentry: ConfigSubentry,
+    *,
+    data: Mapping[str, Any],
+    coordinator: _ReloadSuppressible | None = None,
+) -> bool:
+    """Update ``subentry`` data in place without triggering a spurious entry reload."""
+    armed = coordinator is not None and _should_suppress_reload(entry)
+    if armed and coordinator is not None:
+        coordinator.suppress_next_reload()
+    try:
+        updated = hass.config_entries.async_update_subentry(entry, subentry, data=dict(data))
+    except Exception:
+        if armed and coordinator is not None:
+            coordinator.consume_reload_suppression()
+        raise
+    if armed and coordinator is not None and not updated:
+        coordinator.consume_reload_suppression()
+    return updated
 
 
 def sanitize_duration_minutes(
@@ -444,18 +507,20 @@ def compute_clamped_lung_room_update(
             )
             new_data[CONF_MIN_ROOM_TEMP_C] = changed_keys[CONF_MIN_ROOM_TEMP_C] = clamped
     elif key == CONF_MIN_ROOM_VENTILATION_PCT:
-        val_f = min(100.0, max(0.0, val_f))
+        min_v_bound = TUNING_BOUNDS[CONF_MIN_ROOM_VENTILATION_PCT]
+        max_v_bound = TUNING_BOUNDS[CONF_MAX_ROOM_VENTILATION_PCT]
+        val_f = min(min_v_bound.maximum, max(min_v_bound.minimum, val_f))
         new_data[key] = changed_keys[key] = val_f
         cur_max_v = _safe_float(
             new_data.get(CONF_MAX_ROOM_VENTILATION_PCT), DEFAULT_MAX_ROOM_VENTILATION_PCT
         )
         if val_f > cur_max_v:
-            # 10% floor matches lung_room_max_ventilation slider minimum in number.py.
-            clamped_v = max(10.0, val_f)
+            clamped_v = max(max_v_bound.minimum, val_f)
             new_data[CONF_MAX_ROOM_VENTILATION_PCT] = clamped_v
             changed_keys[CONF_MAX_ROOM_VENTILATION_PCT] = clamped_v
     elif key == CONF_MAX_ROOM_VENTILATION_PCT:
-        val_f = min(100.0, max(10.0, val_f))
+        max_v_bound = TUNING_BOUNDS[CONF_MAX_ROOM_VENTILATION_PCT]
+        val_f = min(max_v_bound.maximum, max(max_v_bound.minimum, val_f))
         new_data[key] = changed_keys[key] = val_f
         cur_min_v = _safe_float(
             new_data.get(CONF_MIN_ROOM_VENTILATION_PCT), DEFAULT_MIN_ROOM_VENTILATION_PCT

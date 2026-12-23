@@ -1504,3 +1504,49 @@ async def test_cockpit_status_alerts_parity_and_device_binding_power_badges(
     assert "sensor.alert_led_power" in badge_entities
 
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_fine_offsets_two_column_packs_climate_and_single_offset_side_by_side(
+    hass: HomeAssistant,
+) -> None:
+    """In a 2-column-span section, 1 Climate tile + 1 Offset tile pack flush at 12 cols each."""
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.kraut_control.frontend.dashboard.sections_climate import (
+        _build_fine_offsets_section,
+    )
+    from custom_components.kraut_control.i18n import t_section
+
+    hass.states.async_set("sensor.pack_t", "24.0")
+    hass.states.async_set("sensor.pack_h", "55.0")
+    entry = make_growbox_entry(
+        name="Pack Tent",
+        temp_sensors=("sensor.pack_t",),
+        humidity_sensors=("sensor.pack_h",),
+        initial_phase="early_veg",
+        operating_mode="autopilot",
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    entity_reg = er.async_get(hass)
+    # Disable 2 of the 3 offset entities so exactly 1 Climate + 1 Offset tile remain enabled.
+    for item in er.async_entries_for_config_entry(entity_reg, entry.entry_id):
+        if item.unique_id.endswith(("night_temp_offset", "vpd_offset")):
+            entity_reg.async_update_entity(
+                item.entity_id, disabled_by=er.RegistryEntryDisabler.USER
+            )
+
+    sec = _build_fine_offsets_section(
+        entity_reg,
+        entry,
+        labels=t_section("en", "dashboard"),
+        column_span=2,
+    )
+    assert sec is not None
+    tiles = [c for c in sec["cards"] if c.get("type") == "tile"]
+    assert len(tiles) == 2
+    assert [t["grid_options"]["columns"] for t in tiles] == [12, 12]
+
+    assert await hass.config_entries.async_unload(entry.entry_id)

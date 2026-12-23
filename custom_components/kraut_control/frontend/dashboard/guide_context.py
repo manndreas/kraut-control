@@ -36,17 +36,14 @@ from ...const import (
     DEFAULT_SHOW_FIELD_GUIDE,
     JOURNAL_CATEGORY_AI_CHECK,
 )
-from ...engine.models import GeneticsType, SubstrateType
-from ...i18n import available_locales, normalize_language, t_section
+from ...engine.models import EffectivePhaseTargets, GeneticsType, SubstrateType
+from ...i18n import available_locales, normalize_language
 from ...identifiers import entry_display_name
 from ...models import KrautControlConfigEntry
 from ..field_guide import (
     build_field_guide_card_config,
-    build_phase_tip_payload,
-    cockpit_guide_heading,
     compute_tent_guide_deviations,
 )
-from ..schemas import PhaseTipPayload
 from .common import (
     _build_entry_paths,
     _language_for_hass,
@@ -133,11 +130,11 @@ def _entry_curing_burps(entry: KrautControlConfigEntry) -> list[tuple[str, float
     ]
 
 
-def _entry_effective_targets(entry: KrautControlConfigEntry) -> Any:
+def _entry_effective_targets(entry: KrautControlConfigEntry) -> EffectivePhaseTargets:
     return entry.runtime_data.coordinator.effective_targets()
 
 
-def _entry_guide_deviations(entry: KrautControlConfigEntry) -> list[dict[str, str]]:
+def _entry_guide_deviations(entry: KrautControlConfigEntry) -> list[dict[str, Any]]:
     coord = entry.runtime_data.coordinator
     phase = coord.stored_state.active_phase
     genetics = _entry_genetics(entry)
@@ -284,7 +281,7 @@ def _collect_tent_guide_entities(
     return eid_map
 
 
-def _build_tent_guide_targets(eff: Any) -> dict[str, Any]:
+def _build_tent_guide_targets(eff: EffectivePhaseTargets) -> dict[str, Any]:
     targets_dict: dict[str, Any] = {
         "day_temp_c": [eff.day_temp_c.low, eff.day_temp_c.high],
         "night_temp_c": [eff.night_temp_c.low, eff.night_temp_c.high],
@@ -495,88 +492,3 @@ def build_field_guide_payload(
                 language=resolved_lang,
             )
         )
-
-
-def build_phase_tip_response(
-    hass: HomeAssistant,
-    *,
-    language: str | None = None,
-    growbox: str | None = None,
-    entity_id: str | None = None,
-) -> PhaseTipPayload:
-    """Build structured + Markdown live phase tip response for ``kraut_control/phase_tip``."""
-    resolved_lang = normalize_language(language) if language else _language_for_hass(hass)
-    labels: dict[str, str] = t_section(resolved_lang, "dashboard")
-    loaded_entries = _loaded_entries(hass)
-    entity_reg = er.async_get(hass)
-
-    entry: KrautControlConfigEntry | None = None
-    if entity_id and (ent_entry := entity_reg.async_get(entity_id.strip())) is not None:
-        entry = next(
-            (item for item in loaded_entries if item.entry_id == ent_entry.config_entry_id),
-            None,
-        )
-    if entry is None:
-        entry = _resolve_entry(loaded_entries, growbox)
-
-    if entry is None:
-        empty_msg = (
-            labels["strategy_growbox_not_found"].format(growbox=growbox.strip())
-            if growbox and growbox.strip()
-            else labels["empty_md"]
-        )
-        return {
-            "found": False,
-            "language": resolved_lang,
-            "heading": cockpit_guide_heading(resolved_lang),
-            "empty_message": empty_msg,
-        }
-
-    coord = entry.runtime_data.coordinator
-    eff_targets = coord.effective_targets()
-    payload = build_phase_tip_payload(
-        coord.stored_state.active_phase,
-        genetics=_entry_genetics(entry),
-        substrates=_entry_substrates(entry),
-        language=resolved_lang,
-        effective_targets=eff_targets,
-        custom_recipe_name=_entry_custom_recipe_name(entry),
-        autoflower_hours_on=safe_float(
-            entry.options.get(CONF_AUTOFLOWER_HOURS_ON), DEFAULT_AUTOFLOWER_HOURS_ON
-        ),
-        carbon_filter_installed=bool(
-            entry.data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)
-        ),
-        propagation_dome_used=bool(entry.options.get(CONF_PROPAGATION_DOME_USED, False)),
-        day_leaf_offset_c=safe_float(
-            entry.options.get(CONF_DAY_LEAF_TEMP_OFFSET_C), DEFAULT_DAY_LEAF_TEMP_OFFSET_C
-        ),
-        night_leaf_offset_c=safe_float(
-            entry.options.get(CONF_NIGHT_LEAF_TEMP_OFFSET_C), DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C
-        ),
-        irrigation_pulses=_entry_irrigation_pulses(entry),
-        curing_burp_thresholds=_entry_curing_burps(entry),
-    )
-    return {
-        "found": True,
-        "entry_id": entry.entry_id,
-        "growbox": entry_display_name(entry),
-        "phase": coord.stored_state.active_phase.value,
-        "phase_entity_id": _lookup_entity_id(entity_reg, entry.entry_id, "growth_phase"),
-        "status_entity_id": _lookup_entity_id(entity_reg, entry.entry_id, "status"),
-        "language": payload["language"],
-        "heading": payload["heading"],
-        "phase_title": payload["phase_title"],
-        "custom_recipe_name": payload["custom_recipe_name"],
-        "targets_label": payload["targets_label"],
-        "targets": payload["targets"],
-        "deviates_label": payload["deviates_label"],
-        "rec_short": payload["rec_short"],
-        "deviations": payload["deviations"],
-        "tips": payload["tips"],
-        "substrate_tips": payload["substrate_tips"],
-        "chapter_label": payload["chapter_label"],
-        "chapter_url": payload["chapter_url"],
-        "field_guide_path": payload["field_guide_path"],
-        "markdown": payload["markdown"],
-    }

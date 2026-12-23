@@ -578,7 +578,7 @@ async def test_hourly_export_schema_csv_markdown_ai_and_warnings(
 
     # 4) No telemetry entities registered -> warning.
     with patch(
-        "custom_components.kraut_control.runs.export._discover_metric_entities",
+        "custom_components.kraut_control.runs.export.builder._discover_metric_entities",
         return_value={},
     ):
         no_ent_payload = await async_build_growbox_export(

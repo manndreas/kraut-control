@@ -1194,9 +1194,11 @@ async def test_cold_boot_dimmable_cleanup_and_lung_room_assist_end_to_end(
     from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.advisors.capabilities import grow_light_dimmable_status
+    from custom_components.kraut_control.entity_cleanup import (
+        cleanup_orphaned_dimmable_light_entities,
+    )
     from custom_components.kraut_control.frontend import build_actuator_overview_response
     from custom_components.kraut_control.identifiers import entity_unique_id
-    from custom_components.kraut_control.number import cleanup_orphaned_dimmable_light_entities
 
     await hass.config.async_set_time_zone("UTC")
     freezer.move_to("2026-12-15T12:00:00+00:00")

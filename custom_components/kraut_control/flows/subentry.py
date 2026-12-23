@@ -1,4 +1,4 @@
-"""Modular ConfigSubentryFlows for Lung Room, Irrigation, Phase Recipes, and Curing."""
+"""Modular ConfigSubentryFlows for Lung Room, Irrigation, Phase Recipes, Curing, and Device Wiring."""
 
 from __future__ import annotations
 
@@ -38,7 +38,6 @@ from ..const import (
     CONF_DAILY_MAX_SECONDS,
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
-    CONF_INTERVAL_HOURS,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
     CONF_MAX_PULSE_WATCHDOG_SECONDS,
@@ -66,14 +65,10 @@ from ..const import (
     CONF_TARGET_VPD_HIGH_KPA,
     CONF_TARGET_VPD_LOW_KPA,
     CONF_ZONE_NAME,
-    DEFAULT_DAILY_MAX_SECONDS,
-    DEFAULT_INTERVAL_HOURS,
     DEFAULT_LUNG_ROOM_MAX_TEMP_C,
     DEFAULT_LUNG_ROOM_MIN_TEMP_C,
-    DEFAULT_MAX_PULSE_WATCHDOG_SECONDS,
     DEFAULT_MAX_ROOM_VENTILATION_PCT,
     DEFAULT_MIN_ROOM_VENTILATION_PCT,
-    DEFAULT_PULSE_SECONDS,
     DOMAIN,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
     MAX_CUSTOM_VWC_PCT,
@@ -107,7 +102,15 @@ from .helpers import (
     build_phase_recipe_schema,
 )
 from .selectors import flatten_sections
-from .subentry_schemas import collect_bindable_control_entities
+from .subentry_schemas import (
+    IRRIGATION_SCHEDULE_DEFAULTS,
+    PHASE_RECIPE_NUMERIC_DEFAULTS,
+    collect_bindable_control_entities,
+)
+
+type FlowMapping = Mapping[str, object]
+type FlowData = dict[str, object]
+type EntryRef = ConfigEntry[Any]
 
 
 def _discover_shareable_lung_rooms(
@@ -152,31 +155,13 @@ _PHASE_RECIPE_SECTIONS = (
     SECTION_RECIPE_HUMIDITY_VPD,
 )
 
-_IRRIGATION_SCHEDULE_DEFAULTS: dict[str, int] = {
-    CONF_INTERVAL_HOURS: DEFAULT_INTERVAL_HOURS,
-    CONF_PULSE_SECONDS: DEFAULT_PULSE_SECONDS,
-    CONF_MAX_PULSE_WATCHDOG_SECONDS: DEFAULT_MAX_PULSE_WATCHDOG_SECONDS,
-    CONF_DAILY_MAX_SECONDS: DEFAULT_DAILY_MAX_SECONDS,
-}
-
-_PHASE_RECIPE_NUMERIC_DEFAULTS: dict[str, float] = {
-    CONF_DAY_TEMP_LOW_C: 23.0,
-    CONF_DAY_TEMP_HIGH_C: 25.0,
-    CONF_NIGHT_TEMP_LOW_C: 19.0,
-    CONF_NIGHT_TEMP_HIGH_C: 21.0,
-    CONF_TARGET_RH_LOW_PCT: 48.0,
-    CONF_TARGET_RH_HIGH_PCT: 54.0,
-    CONF_TARGET_VPD_LOW_KPA: 1.1,
-    CONF_TARGET_VPD_HIGH_KPA: 1.4,
-}
-
 
 class LungRoomSubentryFlow(ConfigSubentryFlow):
     """Add (or 1-click share) a Lung Room module, or reconfigure an existing one."""
 
     def __init__(self) -> None:
         super().__init__()
-        self._draft: dict[str, Any] = {}
+        self._draft: FlowData = {}
         self._is_reconfigure = False
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
@@ -248,7 +233,7 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
         entry = self._get_entry()
         self._is_reconfigure = False
         errors: dict[str, str] = {}
-        form_defaults: Mapping[str, Any] = self._draft
+        form_defaults: FlowMapping = self._draft
         if user_input is not None:
             flat_input = flatten_sections(user_input, _LUNG_ROOM_SECTIONS)
             room_name, errors = _validate_lung_room_input(
@@ -288,7 +273,7 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
         self._is_reconfigure = True
         errors: dict[str, str] = {}
 
-        form_defaults: Mapping[str, Any] = subentry.data
+        form_defaults: FlowMapping = subentry.data
         if user_input is not None:
             flat_input = flatten_sections(user_input, _LUNG_ROOM_SECTIONS)
             raw_room_name = str(flat_input.get(CONF_ROOM_NAME, "")).strip()
@@ -343,7 +328,7 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
         """Ask for standby preset or fan percentage only when 'apply_baseline_preset' is chosen."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            merged = dict(self._draft)
+            merged: FlowData = dict(self._draft)
             if CONF_STANDBY_BASELINE_FAN_PCT in user_input:
                 merged.pop(CONF_STANDBY_BASELINE_PRESET, None)
                 merged[CONF_STANDBY_BASELINE_FAN_PCT] = _safe_float(
@@ -394,7 +379,7 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
         )
 
     @staticmethod
-    def _needs_standby_baseline_step(data: Mapping[str, Any]) -> bool:
+    def _needs_standby_baseline_step(data: FlowMapping) -> bool:
         return bool(
             data.get(CONF_STANDBY_RELEASE_POLICY)
             == StandbyReleasePolicy.APPLY_BASELINE_PRESET.value
@@ -403,11 +388,11 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
 
     @staticmethod
     def _merge_lung_room_input(
-        existing: Mapping[str, Any],
-        flat_input: Mapping[str, Any],
+        existing: FlowMapping,
+        flat_input: FlowMapping,
         room_name: str,
-    ) -> dict[str, Any]:
-        cleaned = dict(existing)
+    ) -> FlowData:
+        cleaned: FlowData = dict(existing)
         # Cleared optional selectors are omitted by HA; drop old values first.
         for key in _LUNG_ROOM_OPTIONAL_ENTITIES:
             cleaned.pop(key, None)
@@ -424,21 +409,17 @@ class _SingleStepSubentryFlow(ConfigSubentryFlow, ABC):
     default_name_prefix: str | None = None
     strip_empty_values: bool = True
 
-    def _merge_input(
-        self,
-        existing: Mapping[str, Any],
-        user_input: Mapping[str, Any],
-    ) -> dict[str, Any]:
+    def _merge_input(self, existing: FlowMapping, user_input: FlowMapping) -> FlowData:
         del existing
         return dict(user_input)
 
     @abstractmethod
-    def _validate(self, flat_input: Mapping[str, Any]) -> dict[str, str]: ...
+    def _validate(self, flat_input: FlowMapping) -> dict[str, str]: ...
 
     def _validate_with_context(
         self,
-        entry: ConfigEntry[Any],
-        flat_input: Mapping[str, Any],
+        entry: EntryRef,
+        flat_input: FlowMapping,
         *,
         exclude_subentry_id: str | None,
     ) -> dict[str, str]:
@@ -446,7 +427,7 @@ class _SingleStepSubentryFlow(ConfigSubentryFlow, ABC):
         return self._validate(flat_input)
 
     @abstractmethod
-    def _build_schema(self, defaults: Mapping[str, Any]) -> vol.Schema: ...
+    def _build_schema(self, defaults: FlowMapping) -> vol.Schema: ...
 
     async def _async_handle_step(
         self,
@@ -456,7 +437,7 @@ class _SingleStepSubentryFlow(ConfigSubentryFlow, ABC):
         subentry: ConfigSubentry | None,
     ) -> SubentryFlowResult:
         entry = self._get_entry()
-        existing = subentry.data if subentry is not None else {}
+        existing: FlowMapping = subentry.data if subentry is not None else {}
         flat_input = self._merge_input(existing, user_input) if user_input is not None else None
         exclude_id = subentry.subentry_id if subentry is not None else None
         errors = (
@@ -470,12 +451,12 @@ class _SingleStepSubentryFlow(ConfigSubentryFlow, ABC):
                 entry,
                 self.subentry_type,
                 name,
-                exclude_subentry_id=subentry.subentry_id if subentry is not None else None,
+                exclude_subentry_id=exclude_id,
             ):
                 errors[self.name_key] = "name_already_exists"
         if flat_input is not None and not errors:
             name = str(flat_input[self.name_key]).strip()
-            cleaned = (
+            cleaned: FlowData = (
                 {k: v for k, v in flat_input.items() if v not in ("", None)}
                 if self.strip_empty_values
                 else dict(flat_input)
@@ -494,7 +475,7 @@ class _SingleStepSubentryFlow(ConfigSubentryFlow, ABC):
             return self.async_create_entry(title=name, data=cleaned, unique_id=uid)
 
         if subentry is not None:
-            defaults: Mapping[str, Any] = flat_input if flat_input is not None else subentry.data
+            defaults: FlowMapping = flat_input if flat_input is not None else subentry.data
         elif user_input is not None:
             defaults = dict(user_input)
         elif self.default_name_prefix is not None:
@@ -534,20 +515,16 @@ class IrrigationZoneSubentryFlow(_SingleStepSubentryFlow):
     name_key = CONF_ZONE_NAME
     default_name_prefix = "Zone"
 
-    def _merge_input(
-        self,
-        existing: Mapping[str, Any],
-        user_input: Mapping[str, Any],
-    ) -> dict[str, Any]:
+    def _merge_input(self, existing: FlowMapping, user_input: FlowMapping) -> FlowData:
         return _merge_irrigation_zone_input(existing, user_input)
 
-    def _validate(self, flat_input: Mapping[str, Any]) -> dict[str, str]:
+    def _validate(self, flat_input: FlowMapping) -> dict[str, str]:
         return _validate_irrigation_zone(flat_input)
 
     def _validate_with_context(
         self,
-        entry: ConfigEntry[Any],
-        flat_input: Mapping[str, Any],
+        entry: EntryRef,
+        flat_input: FlowMapping,
         *,
         exclude_subentry_id: str | None,
     ) -> dict[str, str]:
@@ -566,7 +543,7 @@ class IrrigationZoneSubentryFlow(_SingleStepSubentryFlow):
             errors[CONF_IRRIGATION_ACTUATOR] = "actuator_already_assigned"
         return errors
 
-    def _build_schema(self, defaults: Mapping[str, Any]) -> vol.Schema:
+    def _build_schema(self, defaults: FlowMapping) -> vol.Schema:
         return build_irrigation_zone_schema(defaults)
 
 
@@ -577,17 +554,13 @@ class PhaseRecipeSubentryFlow(_SingleStepSubentryFlow):
     name_key = CONF_RECIPE_NAME
     strip_empty_values = False
 
-    def _merge_input(
-        self,
-        existing: Mapping[str, Any],
-        user_input: Mapping[str, Any],
-    ) -> dict[str, Any]:
+    def _merge_input(self, existing: FlowMapping, user_input: FlowMapping) -> FlowData:
         return _merge_phase_recipe_input(existing, user_input)
 
-    def _validate(self, flat_input: Mapping[str, Any]) -> dict[str, str]:
+    def _validate(self, flat_input: FlowMapping) -> dict[str, str]:
         return _validate_phase_recipe(flat_input)
 
-    def _build_schema(self, defaults: Mapping[str, Any]) -> vol.Schema:
+    def _build_schema(self, defaults: FlowMapping) -> vol.Schema:
         return build_phase_recipe_schema(defaults)
 
 
@@ -598,7 +571,7 @@ class CuringContainerSubentryFlow(_SingleStepSubentryFlow):
     name_key = CONF_CONTAINER_NAME
     default_name_prefix = "Jar"
 
-    def _validate(self, flat_input: Mapping[str, Any]) -> dict[str, str]:
+    def _validate(self, flat_input: FlowMapping) -> dict[str, str]:
         errors: dict[str, str] = {}
         if not str(flat_input.get(CONF_CONTAINER_NAME, "")).strip():
             errors[CONF_CONTAINER_NAME] = "invalid_name"
@@ -606,7 +579,7 @@ class CuringContainerSubentryFlow(_SingleStepSubentryFlow):
             errors[CONF_CONTAINER_HUMIDITY_SENSOR] = "sensor_required"
         return errors
 
-    def _build_schema(self, defaults: Mapping[str, Any]) -> vol.Schema:
+    def _build_schema(self, defaults: FlowMapping) -> vol.Schema:
         return build_curing_container_schema(defaults)
 
 
@@ -648,7 +621,7 @@ class DeviceBindingSubentryFlow(ConfigSubentryFlow):
                 exclude_subentry_id=subentry.subentry_id if subentry is not None else None,
             )
             if not errors:
-                cleaned: dict[str, Any] = {CONF_BINDING_CONTROL_ENTITY: control}
+                cleaned: FlowData = {CONF_BINDING_CONTROL_ENTITY: control}
                 if binding_name:
                     cleaned[CONF_BINDING_NAME] = binding_name
                 if mode_select:
@@ -670,7 +643,7 @@ class DeviceBindingSubentryFlow(ConfigSubentryFlow):
                     )
                 return self.async_create_entry(title=title, data=cleaned, unique_id=uid)
 
-        defaults: Mapping[str, Any] = (
+        defaults: FlowMapping = (
             user_input
             if user_input is not None
             else (subentry.data if subentry is not None else {})
@@ -704,7 +677,7 @@ class DeviceBindingSubentryFlow(ConfigSubentryFlow):
 
 def _validate_device_binding_aux_uniqueness(
     hass: HomeAssistant | None,
-    entry: ConfigEntry[Any],
+    entry: EntryRef,
     *,
     control: str,
     mode_select: str,
@@ -750,7 +723,7 @@ def _validate_device_binding_aux_uniqueness(
 
 
 def _validate_device_binding(
-    entry: ConfigEntry[Any],
+    entry: EntryRef,
     *,
     hass: HomeAssistant | None = None,
     control: str,
@@ -802,7 +775,7 @@ def _subentry_unique_id(subentry_type: str, name: str) -> str:
 
 
 def _has_duplicate_subentry_name(
-    entry: ConfigEntry[Any],
+    entry: EntryRef,
     subentry_type: str,
     name: str,
     *,
@@ -819,7 +792,7 @@ def _has_duplicate_subentry_name(
 
 
 def _next_default_subentry_name(
-    entry: ConfigEntry[Any],
+    entry: EntryRef,
     subentry_type: str,
     prefix: str,
 ) -> str:
@@ -836,7 +809,7 @@ def _sync_shared_lung_room_siblings(
     source_entry_id: str,
     old_room_key: str,
     room_name: str,
-    data: Mapping[str, Any],
+    data: FlowMapping,
 ) -> None:
     """Propagate Lung Room reconfigure changes to sibling growboxes sharing the same room."""
     new_uid = _subentry_unique_id(SUBENTRY_TYPE_LUNG_ROOM, room_name)
@@ -854,24 +827,25 @@ def _sync_shared_lung_room_siblings(
 
 def _finish_subentry_reconfigure(
     flow: ConfigSubentryFlow,
-    entry: ConfigEntry[Any],
+    entry: EntryRef,
     subentry: ConfigSubentry,
     *,
     title: str,
-    data: Mapping[str, Any],
-    unique_id: str | None = None,
+    data: FlowMapping,
+    unique_id: str,
 ) -> SubentryFlowResult:
     """Update a subentry safely whether its parent entry is loaded or unloaded."""
-    kwargs: dict[str, Any] = {"title": title, "data": data}
-    if unique_id is not None:
-        kwargs["unique_id"] = unique_id
     # Loaded entries already reload via _async_reload_entry; avoid double reload.
     if entry.update_listeners:
-        return flow.async_update_and_abort(entry, subentry, **kwargs)
+        return flow.async_update_and_abort(
+            entry, subentry, title=title, data=data, unique_id=unique_id
+        )
     return flow.async_update_reload_and_abort(
         entry,
         subentry,
-        **kwargs,
+        title=title,
+        data=data,
+        unique_id=unique_id,
         reload_even_if_entry_is_unchanged=False,
     )
 
@@ -904,8 +878,8 @@ def _has_conflicting_lung_room_name(
 
 def _validate_lung_room_input(
     hass: HomeAssistant,
-    entry: ConfigEntry[Any],
-    flat_input: Mapping[str, Any],
+    entry: EntryRef,
+    flat_input: FlowMapping,
     *,
     exclude_entry_id: str,
     ignore_room_key: str | None = None,
@@ -956,31 +930,25 @@ def _validate_lung_room_input(
     return room_name, errors
 
 
-def _merge_irrigation_zone_input(
-    existing: Mapping[str, Any],
-    user_input: Mapping[str, Any],
-) -> dict[str, Any]:
+def _merge_irrigation_zone_input(existing: FlowMapping, user_input: FlowMapping) -> FlowData:
     """Flatten irrigation zone sections while preserving schedule defaults when omitted."""
     flat = flatten_sections(user_input, _IRRIGATION_ZONE_SECTIONS)
     # HA omits untouched collapsed sections; seed from existing values before applying flat.
-    merged: dict[str, Any] = {
+    merged: FlowData = {
         key: _safe_int(existing.get(key), default)
-        for key, default in _IRRIGATION_SCHEDULE_DEFAULTS.items()
+        for key, default in IRRIGATION_SCHEDULE_DEFAULTS.items()
     }
     merged.update(flat)
     return merged
 
 
-def _merge_phase_recipe_input(
-    existing: Mapping[str, Any],
-    user_input: Mapping[str, Any],
-) -> dict[str, Any]:
+def _merge_phase_recipe_input(existing: FlowMapping, user_input: FlowMapping) -> FlowData:
     """Flatten phase recipe sections while preserving target defaults when omitted."""
     flat = flatten_sections(user_input, _PHASE_RECIPE_SECTIONS)
     # HA omits untouched collapsed sections; seed from existing values before applying flat.
-    merged: dict[str, Any] = {
+    merged: FlowData = {
         key: _safe_float(existing.get(key), default)
-        for key, default in _PHASE_RECIPE_NUMERIC_DEFAULTS.items()
+        for key, default in PHASE_RECIPE_NUMERIC_DEFAULTS.items()
     }
     merged.update(flat)
     return merged
@@ -1005,7 +973,7 @@ def _has_duplicate_irrigation_actuator(
     return bool(validate_actuator_uniqueness(candidate, existing))
 
 
-def _validate_irrigation_zone(user_input: Mapping[str, Any]) -> dict[str, str]:
+def _validate_irrigation_zone(user_input: FlowMapping) -> dict[str, str]:
     errors: dict[str, str] = {}
     if not str(user_input.get(CONF_ZONE_NAME, "")).strip():
         errors[CONF_ZONE_NAME] = "invalid_name"
@@ -1046,19 +1014,20 @@ def _validate_irrigation_zone(user_input: Mapping[str, Any]) -> dict[str, str]:
     return errors
 
 
-def _validate_phase_recipe(user_input: Mapping[str, Any]) -> dict[str, str]:
+def _validate_phase_recipe(user_input: FlowMapping) -> dict[str, str]:
     errors: dict[str, str] = {}
     if not str(user_input.get(CONF_RECIPE_NAME, "")).strip():
         errors[CONF_RECIPE_NAME] = "invalid_name"
+    d = PHASE_RECIPE_NUMERIC_DEFAULTS
     if (
-        _safe_float(user_input.get(CONF_DAY_TEMP_LOW_C), 23.0)
-        > _safe_float(user_input.get(CONF_DAY_TEMP_HIGH_C), 25.0)
-        or _safe_float(user_input.get(CONF_NIGHT_TEMP_LOW_C), 19.0)
-        > _safe_float(user_input.get(CONF_NIGHT_TEMP_HIGH_C), 21.0)
-        or _safe_float(user_input.get(CONF_TARGET_RH_LOW_PCT), 48.0)
-        > _safe_float(user_input.get(CONF_TARGET_RH_HIGH_PCT), 54.0)
-        or _safe_float(user_input.get(CONF_TARGET_VPD_LOW_KPA), 1.1)
-        > _safe_float(user_input.get(CONF_TARGET_VPD_HIGH_KPA), 1.4)
+        _safe_float(user_input.get(CONF_DAY_TEMP_LOW_C), d[CONF_DAY_TEMP_LOW_C])
+        > _safe_float(user_input.get(CONF_DAY_TEMP_HIGH_C), d[CONF_DAY_TEMP_HIGH_C])
+        or _safe_float(user_input.get(CONF_NIGHT_TEMP_LOW_C), d[CONF_NIGHT_TEMP_LOW_C])
+        > _safe_float(user_input.get(CONF_NIGHT_TEMP_HIGH_C), d[CONF_NIGHT_TEMP_HIGH_C])
+        or _safe_float(user_input.get(CONF_TARGET_RH_LOW_PCT), d[CONF_TARGET_RH_LOW_PCT])
+        > _safe_float(user_input.get(CONF_TARGET_RH_HIGH_PCT), d[CONF_TARGET_RH_HIGH_PCT])
+        or _safe_float(user_input.get(CONF_TARGET_VPD_LOW_KPA), d[CONF_TARGET_VPD_LOW_KPA])
+        > _safe_float(user_input.get(CONF_TARGET_VPD_HIGH_KPA), d[CONF_TARGET_VPD_HIGH_KPA])
     ):
         errors["base"] = "min_above_max"
     return errors

@@ -1,4 +1,4 @@
-"""Grow Journal CRUD and Snapshot lifecycle operations for KrautControl."""
+"""Grow Journal CRUD operations for KrautControl."""
 
 from __future__ import annotations
 
@@ -38,6 +38,7 @@ from ..persistence import (
     TrichomeReading,
     partition_bounded_snapshots,
 )
+from .context import live_climate_context
 from .journal import (
     async_backfill_climate_context,
     parse_journal_timestamp,
@@ -55,40 +56,6 @@ from .snapshots import (
 
 if TYPE_CHECKING:
     from ..coordinator import KrautControlCoordinator
-
-
-def _current_run_and_phase_days(
-    stored_state: StoredGrowboxState,
-    now_utc: datetime,
-) -> tuple[int, int]:
-    counters = stored_state.counters
-    run_day = (
-        max(1, int((now_utc - counters.run_started_at).total_seconds() // 86400) + 1)
-        if counters.run_started_at is not None
-        else 1
-    )
-    phase_day = (
-        max(1, int((now_utc - counters.phase_started_at).total_seconds() // 86400) + 1)
-        if counters.phase_started_at is not None
-        else 1
-    )
-    return run_day, phase_day
-
-
-def _live_climate_context(
-    coordinator: KrautControlCoordinator,
-) -> tuple[float | None, float | None, float | None]:
-    cur_data = coordinator.data
-    if cur_data is None:
-        return None, None, None
-    temp_c = cur_data.snapshot.growbox.temperature_c
-    rh_pct = cur_data.snapshot.growbox.relative_humidity_pct
-    vpd_kpa = (
-        cur_data.result.growbox_metrics.leaf_vpd_kpa
-        if cur_data.result.growbox_metrics is not None
-        else None
-    )
-    return temp_c, rh_pct, vpd_kpa
 
 
 def _normalize_journal_body(raw_body: str | None) -> str | None:
@@ -726,7 +693,7 @@ async def async_add_journal_entry(
             entry_ts,
         )
     else:
-        temp_c, rh_pct, vpd_kpa = _live_climate_context(coordinator)
+        temp_c, rh_pct, vpd_kpa = live_climate_context(coordinator)
 
     captured_path: str | None = None
     snapshot_status: str | None = None

@@ -7,11 +7,12 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 from homeassistant.config_entries import ConfigEntry
 
 from .cameras import resolve_configured_cameras
+from .coercion import opt_str
 from .const import (
     CONF_BINDING_CONTROL_ENTITY,
     CONF_BINDING_MODE_SELECT,
@@ -22,7 +23,6 @@ from .const import (
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_TEMP_SENSOR,
     CONF_COOLER,
-    CONF_DAY_LEAF_TEMP_OFFSET_C,
     CONF_DEHUMIDIFIER,
     CONF_DEVICE_BINDINGS,
     CONF_EC_SENSOR,
@@ -39,13 +39,6 @@ from .const import (
     CONF_IR_LEAF_TEMP_SENSOR,
     CONF_IRRIGATION_ACTUATOR,
     CONF_LEAK_SENSOR,
-    CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
-    CONF_MAX_ROOM_RH_PCT,
-    CONF_MAX_ROOM_TEMP_C,
-    CONF_MAX_ROOM_VENTILATION_PCT,
-    CONF_MIN_ROOM_TEMP_C,
-    CONF_MIN_ROOM_VENTILATION_PCT,
-    CONF_NIGHT_LEAF_TEMP_OFFSET_C,
     CONF_OUTDOOR_HUMIDITY_SENSOR,
     CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_PH_SENSOR,
@@ -68,18 +61,13 @@ from .const import (
     CONF_WATER_TEMP_SENSOR,
     CONF_WINDOW_SENSORS,
     DOMAIN,
-    OPT_DAY_TEMP_OFFSET_C,
-    OPT_MAX_CIRCULATION_PCT,
-    OPT_MAX_EXHAUST_PCT,
-    OPT_MIN_CIRCULATION_PCT,
-    OPT_MIN_EXHAUST_PCT,
-    OPT_NIGHT_TEMP_OFFSET_C,
-    OPT_VPD_OFFSET_KPA,
     SUBENTRY_TYPE_DEVICE_BINDING,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
 from .engine.models import ActuatorRole
+from .settings_catalog import TUNING_BOUNDS as TUNING_BOUNDS
+from .settings_catalog import TuningBound as TuningBound
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -225,12 +213,24 @@ BINDING_ROLE_CONTROL_DOMAINS: Final[Mapping[ActuatorRole, tuple[str, ...]]] = {
 }
 
 
-def _clean_str(value: Any) -> str | None:
-    if isinstance(value, str):
-        cleaned = value.strip()
-        if cleaned:
-            return cleaned
-    return None
+def sanitize_aux_slots(
+    control: str,
+    *,
+    mode_select: str | None,
+    power_switch: str | None,
+) -> tuple[str | None, str | None]:
+    """Drop self-referencing auxiliary slots and redundant switches on switch controls."""
+    clean_mode = mode_select if (mode_select is not None and mode_select != control) else None
+    clean_switch = (
+        power_switch
+        if (
+            power_switch is not None
+            and power_switch != control
+            and not control.startswith("switch.")
+        )
+        else None
+    )
+    return clean_mode, clean_switch
 
 
 def _sanitize_binding_fields(
@@ -242,15 +242,10 @@ def _sanitize_binding_fields(
     power_switch: str | None = None,
     power_sensor: str | None = None,
 ) -> DeviceBinding:
-    clean_mode = mode_select if (mode_select is not None and mode_select != control) else None
-    clean_switch = (
-        power_switch
-        if (
-            power_switch is not None
-            and power_switch != control
-            and not control.startswith("switch.")
-        )
-        else None
+    clean_mode, clean_switch = sanitize_aux_slots(
+        control,
+        mode_select=mode_select,
+        power_switch=power_switch,
     )
     return DeviceBinding(
         role=role,
@@ -267,10 +262,10 @@ def serialize_device_binding(binding: DeviceBinding) -> dict[str, str]:
     clean = _sanitize_binding_fields(
         role=binding.role,
         control=binding.control.strip(),
-        name=_clean_str(binding.name),
-        mode_select=_clean_str(binding.mode_select),
-        power_switch=_clean_str(binding.power_switch),
-        power_sensor=_clean_str(binding.power_sensor),
+        name=opt_str(binding.name),
+        mode_select=opt_str(binding.mode_select),
+        power_switch=opt_str(binding.power_switch),
+        power_sensor=opt_str(binding.power_sensor),
     )
     record: dict[str, str] = {
         "role": clean.role.value,
@@ -289,30 +284,30 @@ def serialize_device_binding(binding: DeviceBinding) -> dict[str, str]:
 
 def _bindings_from_form_draft(data: Mapping[str, Any]) -> list[DeviceBinding]:
     bindings: list[DeviceBinding] = []
-    if (light := _clean_str(data.get(CONF_GROW_LIGHT))) is not None:
+    if (light := opt_str(data.get(CONF_GROW_LIGHT))) is not None:
         bindings.append(
             _sanitize_binding_fields(
                 role=ActuatorRole.GROW_LIGHT,
                 control=light,
-                mode_select=_clean_str(data.get(CONF_GROW_LIGHT_MODE_SELECT)),
-                power_switch=_clean_str(data.get(CONF_GROW_LIGHT_POWER_SWITCH)),
+                mode_select=opt_str(data.get(CONF_GROW_LIGHT_MODE_SELECT)),
+                power_switch=opt_str(data.get(CONF_GROW_LIGHT_POWER_SWITCH)),
             )
         )
-    if (exhaust := _clean_str(data.get(CONF_EXHAUST_FAN))) is not None:
+    if (exhaust := opt_str(data.get(CONF_EXHAUST_FAN))) is not None:
         bindings.append(
             _sanitize_binding_fields(
                 role=ActuatorRole.EXHAUST_FAN,
                 control=exhaust,
-                mode_select=_clean_str(data.get(CONF_EXHAUST_MODE_SELECT)),
-                power_switch=_clean_str(data.get(CONF_EXHAUST_POWER_SWITCH)),
-                power_sensor=_clean_str(data.get(CONF_EXHAUST_POWER_SENSOR)),
+                mode_select=opt_str(data.get(CONF_EXHAUST_MODE_SELECT)),
+                power_switch=opt_str(data.get(CONF_EXHAUST_POWER_SWITCH)),
+                power_sensor=opt_str(data.get(CONF_EXHAUST_POWER_SENSOR)),
             )
         )
     raw_circ = data.get(CONF_CIRCULATION_FANS)
     if isinstance(raw_circ, (list, tuple)):
         seen_circ: set[str] = set()
         for item in raw_circ:
-            if (fan_id := _clean_str(item)) is not None and fan_id not in seen_circ:
+            if (fan_id := opt_str(item)) is not None and fan_id not in seen_circ:
                 seen_circ.add(fan_id)
                 bindings.append(DeviceBinding(role=ActuatorRole.CIRCULATION_FAN, control=fan_id))
     for key, role in (
@@ -321,7 +316,7 @@ def _bindings_from_form_draft(data: Mapping[str, Any]) -> list[DeviceBinding]:
         (CONF_HEATER, ActuatorRole.HEATER),
         (CONF_COOLER, ActuatorRole.COOLER),
     ):
-        if (entity_id := _clean_str(data.get(key))) is not None:
+        if (entity_id := opt_str(data.get(key))) is not None:
             bindings.append(DeviceBinding(role=role, control=entity_id))
     return bindings
 
@@ -334,8 +329,8 @@ def _parse_stored_binding_list(raw_bindings: list[Any] | tuple[Any, ...]) -> lis
     for item in raw_bindings:
         if not isinstance(item, Mapping):
             continue
-        raw_role = _clean_str(item.get("role"))
-        control = _clean_str(item.get("control"))
+        raw_role = opt_str(item.get("role"))
+        control = opt_str(item.get("control"))
         if raw_role is None or control is None:
             continue
         role = _TENT_BINDING_ROLE_BY_VALUE.get(raw_role)
@@ -354,10 +349,10 @@ def _parse_stored_binding_list(raw_bindings: list[Any] | tuple[Any, ...]) -> lis
             _sanitize_binding_fields(
                 role=role,
                 control=control,
-                name=_clean_str(item.get("name")),
-                mode_select=_clean_str(item.get("mode_select")),
-                power_switch=_clean_str(item.get("power_switch")),
-                power_sensor=_clean_str(item.get("power_sensor")),
+                name=opt_str(item.get("name")),
+                mode_select=opt_str(item.get("mode_select")),
+                power_switch=opt_str(item.get("power_switch")),
+                power_sensor=opt_str(item.get("power_sensor")),
             )
         )
     return parsed
@@ -414,7 +409,7 @@ def get_role_power_sensor(
     if binding is not None and binding.power_sensor is not None:
         return binding.power_sensor
     if options is not None and (opt_key := _ROLE_OPTION_POWER_KEY.get(role)) is not None:
-        return _clean_str(options.get(opt_key))
+        return opt_str(options.get(opt_key))
     return None
 
 
@@ -651,11 +646,8 @@ class ActuatorSlot:
 
 
 def _norm_eid(value: Any) -> str | None:
-    if isinstance(value, str):
-        cleaned = value.strip().lower()
-        if cleaned:
-            return cleaned
-    return None
+    cleaned = opt_str(value)
+    return cleaned.lower() if cleaned is not None else None
 
 
 def _slots_compatible(a: ActuatorSlot, b: ActuatorSlot) -> bool:
@@ -944,29 +936,3 @@ def check_rebind_actuator_uniqueness(
             )
 
     return not validate_actuator_uniqueness(rebound, unchanged)
-
-
-class TuningBound(NamedTuple):
-    """Inclusive numeric range shared by the config-flow selector and the number entity."""
-
-    minimum: float
-    maximum: float
-
-
-TUNING_BOUNDS: Mapping[str, TuningBound] = {
-    OPT_DAY_TEMP_OFFSET_C: TuningBound(-5.0, 5.0),
-    OPT_NIGHT_TEMP_OFFSET_C: TuningBound(-5.0, 5.0),
-    OPT_VPD_OFFSET_KPA: TuningBound(-0.5, 0.5),
-    OPT_MIN_EXHAUST_PCT: TuningBound(0.0, 100.0),
-    OPT_MAX_EXHAUST_PCT: TuningBound(20.0, 100.0),
-    OPT_MIN_CIRCULATION_PCT: TuningBound(0.0, 100.0),
-    OPT_MAX_CIRCULATION_PCT: TuningBound(10.0, 100.0),
-    CONF_DAY_LEAF_TEMP_OFFSET_C: TuningBound(-5.0, 2.0),
-    CONF_NIGHT_LEAF_TEMP_OFFSET_C: TuningBound(-3.0, 2.0),
-    CONF_MAX_ROOM_RH_PCT: TuningBound(45.0, 75.0),
-    CONF_MIN_ROOM_TEMP_C: TuningBound(12.0, 26.0),
-    CONF_MAX_ROOM_TEMP_C: TuningBound(16.0, 32.0),
-    CONF_MIN_ROOM_VENTILATION_PCT: TuningBound(0.0, 100.0),
-    CONF_MAX_ROOM_VENTILATION_PCT: TuningBound(10.0, 100.0),
-    CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT: TuningBound(0.0, 100.0),
-}

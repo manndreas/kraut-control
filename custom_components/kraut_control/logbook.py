@@ -16,7 +16,7 @@ from homeassistant.components.logbook import (
 from homeassistant.const import ATTR_ENTITY_ID, ATTR_NAME
 from homeassistant.core import HomeAssistant, callback
 
-from .activity_log import _KIND_ICONS, _ROLE_ICONS, format_attribution_name
+from .activity_log import KIND_ICONS, ROLE_ICONS, format_attribution_name
 from .const import DOMAIN, EVENT_KRAUT_CONTROL_ACTIVITY, EVENT_KRAUT_CONTROL_COMMAND
 from .engine.models import ActuatorRole
 from .i18n import normalize_language, t, t_or
@@ -269,9 +269,9 @@ def async_describe_events(
         kind = str(data.get("kind", "actuator"))
         role = data.get("role")
         icon = (
-            _ROLE_ICONS.get(str(role), "mdi:greenhouse")
+            ROLE_ICONS.get(str(role), "mdi:greenhouse")
             if kind == "actuator" and role is not None
-            else _KIND_ICONS.get(kind, "mdi:greenhouse")
+            else KIND_ICONS.get(kind, "mdi:greenhouse")
         )
         described: dict[str, Any] = {
             LOGBOOK_ENTRY_NAME: format_attribution_name(
@@ -296,9 +296,7 @@ def async_describe_events(
         data = dict(event.data)
         lang = getattr(hass.config, "language", "en")
         role = data.get("role")
-        icon = (
-            _ROLE_ICONS.get(str(role), "mdi:greenhouse") if role is not None else "mdi:greenhouse"
-        )
+        icon = ROLE_ICONS.get(str(role), "mdi:greenhouse") if role is not None else "mdi:greenhouse"
         return {
             LOGBOOK_ENTRY_NAME: format_attribution_name(
                 data.get(ATTR_NAME),

@@ -1393,8 +1393,8 @@ async def test_r6_capability_gating_orphan_cleanup_climate_and_nan_hardening(
         SUBENTRY_TYPE_IRRIGATION_ZONE,
     )
     from custom_components.kraut_control.engine import ControllerStatus, OperatingMode
+    from custom_components.kraut_control.entity_cleanup import cleanup_orphaned_capability_entities
     from custom_components.kraut_control.identifiers import entity_unique_id
-    from custom_components.kraut_control.number import cleanup_orphaned_capability_entities
     from custom_components.kraut_control.sensor import (
         KrautControlLifetimeEnergySensor,
         KrautControlProjectedRunCostSensor,
@@ -1922,7 +1922,7 @@ async def test_curing_jar_temperature_sensor_capability_gated_and_orphan_cleanup
         CONF_CONTAINER_TEMP_SENSOR,
         SUBENTRY_TYPE_CURING_CONTAINER,
     )
-    from custom_components.kraut_control.number import cleanup_orphaned_capability_entities
+    from custom_components.kraut_control.entity_cleanup import cleanup_orphaned_capability_entities
 
     hass.states.async_set("sensor.jar_t_tent", "21.0")
     hass.states.async_set("sensor.jar_h_tent", "58.0")

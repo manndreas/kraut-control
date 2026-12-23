@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import math
 from datetime import datetime
 from typing import Any, Final
 
@@ -21,18 +20,17 @@ from homeassistant.core import HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
 
 from ..engine.models import ActuatorCommand, PriorityTier
+from ._helpers import finite_num, match_option
 from .base import (
+    DEFAULT_WRITE_GUARD,
     AdapterWriteResult,
     HardwareAdapter,
     UiCapabilityKind,
     best_effort_step_timeout_seconds,
 )
-from .room_ventilation import (
-    RoomVentilationAdapter,
-    RoomVentilationSnapshot,
-    _attr_float,
-    _finite_num,
-)
+from .entities import NumberActuatorAdapter
+from .override import ManualOverrideTracker
+from .room_ventilation import RoomVentilationAdapter, RoomVentilationSnapshot
 
 __all__ = [
     "UIS_CONFLICTING_MODES",
@@ -57,8 +55,179 @@ UIS_CONFLICTING_MODES: Final[frozenset[str]] = frozenset(
 )
 
 
-class AcInfinityUisAdapter(HardwareAdapter):
-    """Composite adapter for AC Infinity UIS ports (``number`` 0-10 + ``select`` mode + power).
+class ModeGuardedAdapter(HardwareAdapter):
+    """Wrap any domain adapter with an external controller mode ``select.*`` conflict guard."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        *,
+        control_adapter: HardwareAdapter,
+        mode_select_entity_id: str | None,
+        on_mode_option: str = "On",
+        off_mode_option: str = "Off",
+        auto_takeover_mode: bool = False,
+        **kwargs: Any,
+    ) -> None:
+        self._control_adapter = control_adapter
+        self._mode_entity_id = mode_select_entity_id
+        self._on_mode_option = on_mode_option
+        self._off_mode_option = off_mode_option
+        self._auto_takeover_mode = auto_takeover_mode
+        super().__init__(hass, **kwargs)
+        # Share tracker after super().__init__() so inner writes emit echo windows cleanly.
+        self._propagate_override_tracker(self._override_tracker)
+
+    def _propagate_override_tracker(self, tracker: ManualOverrideTracker | None) -> None:
+        """Share the parent override tracker with the wrapped control adapter."""
+        self._override_tracker = tracker
+        if isinstance(self._control_adapter, ModeGuardedAdapter):
+            self._control_adapter._propagate_override_tracker(tracker)
+        else:
+            self._control_adapter._override_tracker = tracker
+
+    @property
+    def control_adapter(self) -> HardwareAdapter:
+        """Return the inner domain control adapter."""
+        return self._control_adapter
+
+    @property
+    def mode_entity_id(self) -> str | None:
+        """Return the optional external controller mode select entity ID."""
+        return self._mode_entity_id
+
+    @property
+    def auto_takeover_mode(self) -> bool:
+        """Return True when autonomous external mode takeover is enabled."""
+        return self._auto_takeover_mode
+
+    @property
+    def watched_entity_ids(self) -> tuple[str, ...]:
+        if self._mode_entity_id is not None:
+            return (*self._control_adapter.watched_entity_ids, self._mode_entity_id)
+        return self._control_adapter.watched_entity_ids
+
+    def ui_capability_kind(self) -> UiCapabilityKind:
+        return self._control_adapter.ui_capability_kind()
+
+    def _read_preset_mode(self) -> str | None:
+        return self._control_adapter._read_preset_mode()
+
+    def has_controller_mode_conflict(self) -> bool:
+        """Return True when the controller port is locked in an autonomous internal mode."""
+        if self._mode_entity_id is None:
+            return False
+        mode_state = self._hass.states.get(self._mode_entity_id)
+        if mode_state is None or mode_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            return False
+        return mode_state.state.strip().lower() in UIS_CONFLICTING_MODES
+
+    def _resolve_mode_option(self, mode_state: State | None, preferred: str) -> str:
+        """Match ``preferred`` case-insensitively against the entity's live ``options`` list."""
+        return match_option(mode_state, "options", preferred) or preferred
+
+    def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
+        inner_on, inner_pct, inner_changed = self._control_adapter._read_hardware_state()
+        if not inner_on and inner_pct is None and inner_changed is None:
+            return False, None, None
+        # Controllers retain their last numeric setpoint even when mode is Off,
+        # so mode=Off overrides the inner reading as 0% output.
+        if self._mode_entity_id is not None:
+            mode_state = self._hass.states.get(self._mode_entity_id)
+            if (
+                mode_state is not None
+                and mode_state.state.strip().lower() == self._off_mode_option.lower()
+            ):
+                return False, 0.0, mode_state.last_changed
+        return inner_on, inner_pct, inner_changed
+
+    def _is_already_converged(self, command: ActuatorCommand) -> bool:
+        if self._mode_entity_id is not None:
+            mode_state = self._hass.states.get(self._mode_entity_id)
+            if mode_state is None or mode_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+                return False
+            level = finite_num(command.level_pct)
+            want_off = not command.turn_on or (level is not None and level <= 0.0)
+            expected_mode = self._off_mode_option if want_off else self._on_mode_option
+            if mode_state.state.strip().lower() != expected_mode.lower():
+                return False
+        return self._control_adapter._is_already_converged(command)
+
+    def sync_sibling_command(self, command: ActuatorCommand) -> None:
+        super().sync_sibling_command(command)
+        self._control_adapter.sync_sibling_command(command)
+
+    async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
+        level = finite_num(command.level_pct)
+        want_off = not command.turn_on or (level is not None and level <= 0.0)
+        is_p0_cutoff = command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and want_off
+        # Refuse to fight an autonomous controller loop unless takeover is enabled,
+        # except for P0 life/flood safety cutoffs which always force shutdown.
+        if (
+            self.has_controller_mode_conflict()
+            and not self._auto_takeover_mode
+            and not is_p0_cutoff
+        ):
+            return AdapterWriteResult(
+                dispatched=False,
+                mode_conflict=True,
+                reason="ac_infinity_autonomous_mode_conflict",
+            )
+
+        ctx = self._new_context()
+        self._control_adapter._active_dispatch_context = ctx
+        try:
+            mode_state = (
+                self._hass.states.get(self._mode_entity_id)
+                if self._mode_entity_id is not None
+                else None
+            )
+            if want_off:
+                mode_err: Exception | None = None
+                # Best-effort mode=Off before shutting down inner control: use a shorter inner
+                # timeout so a hung select call raises TimeoutError and inner shutoff still runs.
+                if self._mode_entity_id is not None:
+                    off_opt = self._resolve_mode_option(mode_state, self._off_mode_option)
+                    try:
+                        async with asyncio.timeout(best_effort_step_timeout_seconds()):
+                            await self._hass.services.async_call(
+                                "select",
+                                "select_option",
+                                {ATTR_ENTITY_ID: self._mode_entity_id, "option": off_opt},
+                                blocking=True,
+                                context=ctx,
+                            )
+                    except (HomeAssistantError, TimeoutError, ServiceNotFound) as err:
+                        mode_err = err
+                res = await self._control_adapter._async_dispatch_command(command)
+                if mode_err is not None:
+                    _LOGGER.warning(
+                        "Controller mode select off failed for %s (%s), but control command ran",
+                        self._actuator_id,
+                        mode_err,
+                    )
+                return res
+
+            # Switch mode to On before writing speed so the controller applies the new level.
+            if self._mode_entity_id is not None and (
+                mode_state is None
+                or mode_state.state.strip().lower() != self._on_mode_option.lower()
+            ):
+                on_opt = self._resolve_mode_option(mode_state, self._on_mode_option)
+                await self._hass.services.async_call(
+                    "select",
+                    "select_option",
+                    {ATTR_ENTITY_ID: self._mode_entity_id, "option": on_opt},
+                    blocking=True,
+                    context=ctx,
+                )
+            return await self._control_adapter._async_dispatch_command(command)
+        finally:
+            self._control_adapter._active_dispatch_context = None
+
+
+class AcInfinityUisAdapter(ModeGuardedAdapter):
+    """Composite adapter for AC Infinity UIS ports (``number`` 0-10 + ``select`` mode).
 
     Prevents control wars by checking whether the UIS port is still running an
     autonomous internal ``Auto`` / ``VPD`` / ``Schedule`` loop.
@@ -76,357 +245,29 @@ class AcInfinityUisAdapter(HardwareAdapter):
         min_dim_percent: float = 0.0,
         **kwargs: Any,
     ) -> None:
+        clamped_dim = max(0.0, min(95.0, float(min_dim_percent)))
         self._speed_entity_id = speed_number_entity_id
-        self._mode_entity_id = mode_select_entity_id
-        self._on_mode_option = on_mode_option
-        self._off_mode_option = off_mode_option
-        self._auto_takeover_mode = auto_takeover_mode
-        self._min_dim_percent = max(0.0, min(95.0, float(min_dim_percent)))
-        super().__init__(hass, **kwargs)
-
-    @property
-    def mode_entity_id(self) -> str | None:
-        """Return the optional external UIS controller mode select entity ID."""
-        return self._mode_entity_id
-
-    @property
-    def auto_takeover_mode(self) -> bool:
-        """Return True when autonomous UIS mode takeover is enabled."""
-        return self._auto_takeover_mode
-
-    @property
-    def watched_entity_ids(self) -> tuple[str, ...]:
-        if self._mode_entity_id is not None:
-            return (self._speed_entity_id, self._mode_entity_id)
-        return (self._speed_entity_id,)
-
-    def has_controller_mode_conflict(self) -> bool:
-        """Return True when the UIS port is locked in an autonomous internal mode."""
-        if self._mode_entity_id is None:
-            return False
-        mode_state = self._hass.states.get(self._mode_entity_id)
-        if mode_state is None or mode_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-            return False
-        return mode_state.state.strip().lower() in UIS_CONFLICTING_MODES
-
-    def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
-        speed_state = self._hass.states.get(self._speed_entity_id)
-        if speed_state is None or speed_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-            return False, None, None
-
-        try:
-            raw_level = float(speed_state.state)
-        except ValueError:
-            return False, None, None
-        if not math.isfinite(raw_level):
-            return False, None, None
-
-        min_level = max(0.0, _attr_float(speed_state, "min", 0.0))
-        max_level = max(min_level + 1.0, _attr_float(speed_state, "max", 10.0))
-        pct = round(
-            min(100.0, max(0.0, ((raw_level - min_level) / (max_level - min_level)) * 100.0)),
-            1,
+        self._min_dim_percent = clamped_dim
+        speed_adapter = NumberActuatorAdapter(
+            hass,
+            entity_id=speed_number_entity_id,
+            actuator_id=kwargs.get("actuator_id", speed_number_entity_id),
+            role=kwargs["role"],
+            override_tracker=None,
+            min_dim_percent=clamped_dim,
+            default_max=10.0,
+            integer_steps=True,
+            write_guard=kwargs.get("write_guard", DEFAULT_WRITE_GUARD),
         )
-
-        # UIS controllers retain the last speed setpoint in number.* even when mode is Off,
-        # so mode=Off overrides the numeric reading as 0% output.
-        if self._mode_entity_id is not None:
-            mode_state = self._hass.states.get(self._mode_entity_id)
-            if (
-                mode_state is not None
-                and mode_state.state.strip().lower() == self._off_mode_option.lower()
-            ):
-                return False, 0.0, mode_state.last_changed
-
-        return pct > 0.0, pct, speed_state.last_changed
-
-    def _resolve_mode_option(self, mode_state: State | None, preferred: str) -> str:
-        """Match ``preferred`` case-insensitively against the entity's live ``options`` list."""
-        if mode_state is not None:
-            raw_opts = mode_state.attributes.get("options")
-            if isinstance(raw_opts, (list, tuple)):
-                wanted = preferred.strip().lower()
-                for opt in raw_opts:
-                    if str(opt).strip().lower() == wanted:
-                        return str(opt)
-        return preferred
-
-    def _is_already_converged(self, command: ActuatorCommand) -> bool:
-        for entity_id in self.watched_entity_ids:
-            st = self._hass.states.get(entity_id)
-            if st is None or st.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-                return False
-
-        speed_state = self._hass.states.get(self._speed_entity_id)
-        assert speed_state is not None
-        try:
-            raw_level = float(speed_state.state)
-        except ValueError:
-            return False
-        if not math.isfinite(raw_level):
-            return False
-
-        min_level = max(0.0, _attr_float(speed_state, "min", 0.0))
-        max_level = max(min_level + 1.0, _attr_float(speed_state, "max", 10.0))
-        mode_state = (
-            self._hass.states.get(self._mode_entity_id)
-            if self._mode_entity_id is not None
-            else None
+        super().__init__(
+            hass,
+            control_adapter=speed_adapter,
+            mode_select_entity_id=mode_select_entity_id,
+            on_mode_option=on_mode_option,
+            off_mode_option=off_mode_option,
+            auto_takeover_mode=auto_takeover_mode,
+            **kwargs,
         )
-        level = _finite_num(command.level_pct)
-
-        if not command.turn_on or (level is not None and level <= 0.0):
-            mode_ok = mode_state is None or (
-                mode_state.state.strip().lower() == self._off_mode_option.lower()
-            )
-            return mode_ok and round(raw_level) == round(min_level)
-
-        raw_pct = 100.0 if level is None else min(100.0, max(1.0, level))
-        pct = max(self._min_dim_percent, raw_pct)
-        step_level = max(
-            round(min_level) + 1,
-            min(round(max_level), round(min_level + (pct / 100.0) * (max_level - min_level))),
-        )
-        mode_ok = mode_state is None or (
-            mode_state.state.strip().lower() == self._on_mode_option.lower()
-        )
-        return mode_ok and round(raw_level) == step_level
-
-    async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
-        level = _finite_num(command.level_pct)
-        want_off = not command.turn_on or (level is not None and level <= 0.0)
-        is_p0_cutoff = command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and want_off
-        # Refuse to fight an autonomous UIS controller loop unless takeover is enabled,
-        # except for P0 life/flood safety cutoffs which always force shutdown.
-        if (
-            self.has_controller_mode_conflict()
-            and not self._auto_takeover_mode
-            and not is_p0_cutoff
-        ):
-            return AdapterWriteResult(
-                dispatched=False,
-                mode_conflict=True,
-                reason="ac_infinity_autonomous_mode_conflict",
-            )
-
-        speed_state = self._hass.states.get(self._speed_entity_id)
-        min_level = max(0.0, _attr_float(speed_state, "min", 0.0))
-        max_level = max(min_level + 1.0, _attr_float(speed_state, "max", 10.0))
-
-        if want_off:
-            ctx = self._new_context()
-            mode_err: Exception | None = None
-            # Best-effort mode=Off before zeroing speed: use a shorter inner timeout so a hung
-            # select call raises TimeoutError (not outer CancelledError) and speed still zeroes.
-            if self._mode_entity_id is not None:
-                mode_state = self._hass.states.get(self._mode_entity_id)
-                off_opt = self._resolve_mode_option(mode_state, self._off_mode_option)
-                try:
-                    async with asyncio.timeout(best_effort_step_timeout_seconds()):
-                        await self._hass.services.async_call(
-                            "select",
-                            "select_option",
-                            {ATTR_ENTITY_ID: self._mode_entity_id, "option": off_opt},
-                            blocking=True,
-                            context=ctx,
-                        )
-                except (HomeAssistantError, TimeoutError, ServiceNotFound) as err:
-                    mode_err = err
-            await self._hass.services.async_call(
-                "number",
-                "set_value",
-                {ATTR_ENTITY_ID: self._speed_entity_id, "value": round(min_level)},
-                blocking=True,
-                context=ctx,
-            )
-            if mode_err is not None:
-                _LOGGER.warning(
-                    "UIS mode select off failed for %s (%s), but speed %s was set to %s",
-                    self._actuator_id,
-                    mode_err,
-                    self._speed_entity_id,
-                    round(min_level),
-                )
-            return AdapterWriteResult(dispatched=True)
-
-        raw_pct = 100.0 if level is None else min(100.0, max(1.0, level))
-        pct = max(self._min_dim_percent, raw_pct)
-        # Floor ON requests at min_level + 1 so low percentages never round down to step 0 (off).
-        step_level = max(
-            round(min_level) + 1,
-            min(round(max_level), round(min_level + (pct / 100.0) * (max_level - min_level))),
-        )
-        ctx = self._new_context()
-
-        # Switch mode to On before writing speed so the UIS controller applies the new level.
-        if self._mode_entity_id is not None:
-            mode_state = self._hass.states.get(self._mode_entity_id)
-            if mode_state is None or (
-                mode_state.state.strip().lower() != self._on_mode_option.lower()
-            ):
-                on_opt = self._resolve_mode_option(mode_state, self._on_mode_option)
-                await self._hass.services.async_call(
-                    "select",
-                    "select_option",
-                    {ATTR_ENTITY_ID: self._mode_entity_id, "option": on_opt},
-                    blocking=True,
-                    context=ctx,
-                )
-
-        await self._hass.services.async_call(
-            "number",
-            "set_value",
-            {ATTR_ENTITY_ID: self._speed_entity_id, "value": step_level},
-            blocking=True,
-            context=ctx,
-        )
-        return AdapterWriteResult(dispatched=True)
-
-
-class ModeGuardedAdapter(HardwareAdapter):
-    """Wrap any domain adapter with an external controller mode ``select.*`` conflict guard."""
-
-    def __init__(
-        self,
-        hass: HomeAssistant,
-        *,
-        control_adapter: HardwareAdapter,
-        mode_select_entity_id: str,
-        on_mode_option: str = "On",
-        off_mode_option: str = "Off",
-        auto_takeover_mode: bool = False,
-        **kwargs: Any,
-    ) -> None:
-        self._control_adapter = control_adapter
-        self._mode_entity_id = mode_select_entity_id
-        self._on_mode_option = on_mode_option
-        self._off_mode_option = off_mode_option
-        self._auto_takeover_mode = auto_takeover_mode
-        super().__init__(hass, **kwargs)
-        # Share tracker after super().__init__() so inner writes emit echo windows cleanly.
-        self._control_adapter._override_tracker = self._override_tracker
-
-    @property
-    def control_adapter(self) -> HardwareAdapter:
-        """Return the inner domain control adapter."""
-        return self._control_adapter
-
-    @property
-    def mode_entity_id(self) -> str:
-        """Return the external controller mode select entity ID."""
-        return self._mode_entity_id
-
-    @property
-    def auto_takeover_mode(self) -> bool:
-        """Return True when autonomous external mode takeover is enabled."""
-        return self._auto_takeover_mode
-
-    @property
-    def watched_entity_ids(self) -> tuple[str, ...]:
-        return (*self._control_adapter.watched_entity_ids, self._mode_entity_id)
-
-    def ui_capability_kind(self) -> UiCapabilityKind:
-        return self._control_adapter.ui_capability_kind()
-
-    def _read_preset_mode(self) -> str | None:
-        return self._control_adapter._read_preset_mode()
-
-    def has_controller_mode_conflict(self) -> bool:
-        mode_state = self._hass.states.get(self._mode_entity_id)
-        if mode_state is None or mode_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-            return False
-        return mode_state.state.strip().lower() in UIS_CONFLICTING_MODES
-
-    def _resolve_mode_option(self, mode_state: State | None, preferred: str) -> str:
-        if mode_state is not None:
-            raw_opts = mode_state.attributes.get("options")
-            if isinstance(raw_opts, (list, tuple)):
-                wanted = preferred.strip().lower()
-                for opt in raw_opts:
-                    if str(opt).strip().lower() == wanted:
-                        return str(opt)
-        return preferred
-
-    def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
-        mode_state = self._hass.states.get(self._mode_entity_id)
-        if (
-            mode_state is not None
-            and mode_state.state.strip().lower() == self._off_mode_option.lower()
-        ):
-            return False, 0.0, mode_state.last_changed
-        return self._control_adapter._read_hardware_state()
-
-    def _is_already_converged(self, command: ActuatorCommand) -> bool:
-        mode_state = self._hass.states.get(self._mode_entity_id)
-        if mode_state is None or mode_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-            return False
-        level = _finite_num(command.level_pct)
-        want_off = not command.turn_on or (level is not None and level <= 0.0)
-        expected_mode = self._off_mode_option if want_off else self._on_mode_option
-        if mode_state.state.strip().lower() != expected_mode.lower():
-            return False
-        return self._control_adapter._is_already_converged(command)
-
-    def sync_sibling_command(self, command: ActuatorCommand) -> None:
-        super().sync_sibling_command(command)
-        self._control_adapter.sync_sibling_command(command)
-
-    async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
-        level = _finite_num(command.level_pct)
-        want_off = not command.turn_on or (level is not None and level <= 0.0)
-        is_p0_cutoff = command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and want_off
-        if (
-            self.has_controller_mode_conflict()
-            and not self._auto_takeover_mode
-            and not is_p0_cutoff
-        ):
-            return AdapterWriteResult(
-                dispatched=False,
-                mode_conflict=True,
-                reason="ac_infinity_autonomous_mode_conflict",
-            )
-
-        ctx = self._new_context()
-        self._control_adapter._active_dispatch_context = ctx
-        try:
-            mode_state = self._hass.states.get(self._mode_entity_id)
-            if want_off:
-                mode_err: Exception | None = None
-                off_opt = self._resolve_mode_option(mode_state, self._off_mode_option)
-                try:
-                    async with asyncio.timeout(best_effort_step_timeout_seconds()):
-                        await self._hass.services.async_call(
-                            "select",
-                            "select_option",
-                            {ATTR_ENTITY_ID: self._mode_entity_id, "option": off_opt},
-                            blocking=True,
-                            context=ctx,
-                        )
-                except (HomeAssistantError, TimeoutError, ServiceNotFound) as err:
-                    mode_err = err
-                res = await self._control_adapter._async_dispatch_command(command)
-                if mode_err is not None:
-                    _LOGGER.warning(
-                        "Controller mode select off failed for %s (%s), but control command ran",
-                        self._actuator_id,
-                        mode_err,
-                    )
-                return res
-
-            if mode_state is None or (
-                mode_state.state.strip().lower() != self._on_mode_option.lower()
-            ):
-                on_opt = self._resolve_mode_option(mode_state, self._on_mode_option)
-                await self._hass.services.async_call(
-                    "select",
-                    "select_option",
-                    {ATTR_ENTITY_ID: self._mode_entity_id, "option": on_opt},
-                    blocking=True,
-                    context=ctx,
-                )
-            return await self._control_adapter._async_dispatch_command(command)
-        finally:
-            self._control_adapter._active_dispatch_context = None
 
 
 class SwitchedPowerAdapter(HardwareAdapter):
@@ -451,7 +292,10 @@ class SwitchedPowerAdapter(HardwareAdapter):
         super().__init__(hass, **kwargs)
         # Share tracker after super().__init__() so inner_control emits echo windows without
         # double-registering its own convergence check (factory passes override_tracker=None).
-        self._control_adapter._override_tracker = self._override_tracker
+        if isinstance(self._control_adapter, ModeGuardedAdapter):
+            self._control_adapter._propagate_override_tracker(self._override_tracker)
+        else:
+            self._control_adapter._override_tracker = self._override_tracker
 
     @property
     def control_adapter(self) -> HardwareAdapter:
@@ -509,7 +353,7 @@ class SwitchedPowerAdapter(HardwareAdapter):
         sw_state = self._hass.states.get(self._power_switch_entity_id)
         if sw_state is None or sw_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
             return False
-        level = _finite_num(command.level_pct)
+        level = finite_num(command.level_pct)
         want_off = not command.turn_on or (level is not None and level <= 0.0)
         # When off, relay state is authoritative; the unpowered device may cache old levels.
         if want_off:
@@ -519,7 +363,7 @@ class SwitchedPowerAdapter(HardwareAdapter):
         return self._control_adapter._is_already_converged(command)
 
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
-        level = _finite_num(command.level_pct)
+        level = finite_num(command.level_pct)
         want_off = not command.turn_on or (level is not None and level <= 0.0)
         is_p0_cutoff = command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and want_off
         # Check inner controller mode conflict before toggling the mains relay (except P0 cutoffs).
