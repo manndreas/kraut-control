@@ -7,7 +7,18 @@ homeassistant:
 http:
   server_port: 18123
 
-default_config:
+# Minimal Home Assistant core components needed for KrautControl demo screenshots
+# (avoids default_config's Bluetooth/Cloud/SSDP/Zeroconf/UPnP/Energy boot overhead & LAN scans).
+frontend:
+config:
+history:
+logbook:
+recorder:
+  commit_interval: 1
+  auto_purge: false
+  auto_repack: false
+media_source:
+conversation:
 
 automation: !include automations.yaml
 

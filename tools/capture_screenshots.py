@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import argparse
 import asyncio
+import fnmatch
 import io
 import json
 import math
@@ -12,16 +14,16 @@ import sqlite3
 import subprocess
 import sys
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
+from concurrent.futures import Future, ProcessPoolExecutor
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import aiohttp
 from PIL import Image
-from playwright.sync_api import Page, sync_playwright
+from playwright.async_api import Browser, BrowserContext, Page, async_playwright
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEMO_CONFIG_DIR = REPO_ROOT / "tools" / "demo_config"
@@ -41,41 +43,121 @@ WIDTH_CARD = 560
 WIDTH_DIALOG = 1000
 MEASURE_HEIGHT = 3600
 FIT_PAD_BOTTOM = 24
+DEFAULT_WORKERS_PER_THEME = 3
+WEBP_LOSSLESS_QUALITY = 90
+WEBP_LOSSLESS_METHOD = 6
+
+ALL_SHOT_NAMES: tuple[str, ...] = (
+    "dashboard-overview",
+    "dashboard-tent",
+    "dashboard-camera",
+    "dashboard-irrigation",
+    "dashboard-drying",
+    "subview-journal",
+    "subview-devices",
+    "dashboard-lung-room",
+    "dashboard-settings",
+    "field-guide-diagnostics",
+    "field-guide-calculators",
+    "field-guide-targets",
+    "field-guide-handbook",
+    "field-guide-setup",
+    "field-guide-ai-check",
+    "integration-overview",
+    "setup-step1",
+    "device-growbox",
+    "device-irrigation-zone",
+)
 
 
-def _http_json(
-    method: str,
-    path: str,
-    payload: dict[str, Any] | None = None,
-    *,
-    token: str | None = None,
-) -> Any:
-    url = f"{BASE_URL}{path}"
-    data = json.dumps(payload).encode("utf-8") if payload is not None else None
-    headers = {"Content-Type": "application/json"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            body = resp.read().decode("utf-8")
+@dataclass(slots=True)
+class _DemoClient:
+    """Persistent keep-alive HTTP and WebSocket client for the local demo HA instance."""
+
+    session: aiohttp.ClientSession
+    token: str | None = None
+    _ws: aiohttp.ClientWebSocketResponse | None = None
+    _ws_id: int = 0
+    _ws_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+    async def close(self) -> None:
+        if self._ws is not None and not self._ws.closed:
+            await self._ws.close()
+        self._ws = None
+
+    async def http_json(
+        self,
+        method: str,
+        path: str,
+        payload: dict[str, Any] | None = None,
+        *,
+        token: str | None = None,
+    ) -> Any:
+        auth_token = token if token is not None else self.token
+        headers: dict[str, str] = {"Content-Type": "application/json"}
+        if auth_token:
+            headers["Authorization"] = f"Bearer {auth_token}"
+        async with self.session.request(
+            method,
+            f"{BASE_URL}{path}",
+            json=payload,
+            headers=headers,
+        ) as resp:
+            body = await resp.text()
+            if resp.status >= 400:
+                raise RuntimeError(f"HTTP {resp.status} on {method} {path}: {body}")
             return json.loads(body) if body else {}
-    except urllib.error.HTTPError as err:
-        detail = err.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"HTTP {err.code} on {method} {path}: {detail}") from err
 
+    async def post_form(self, path: str, form: dict[str, str]) -> Any:
+        async with self.session.post(f"{BASE_URL}{path}", data=form) as resp:
+            body = await resp.text()
+            if resp.status >= 400:
+                raise RuntimeError(f"HTTP {resp.status} on POST {path}: {body}")
+            return json.loads(body) if body else {}
 
-def _post_form(path: str, form: dict[str, str]) -> Any:
-    url = f"{BASE_URL}{path}"
-    data = urllib.parse.urlencode(form).encode("utf-8")
-    req = urllib.request.Request(
-        url,
-        data=data,
-        headers={"Content-Type": "application/x-www-form-urlencoded"},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    async def post_template(self, template: str) -> str:
+        headers: dict[str, str] = {"Content-Type": "application/json"}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        async with self.session.post(
+            f"{BASE_URL}/api/template",
+            json={"template": template},
+            headers=headers,
+        ) as resp:
+            body = await resp.text()
+            if resp.status >= 400:
+                raise RuntimeError(f"HTTP {resp.status} on POST /api/template: {body}")
+            return body.strip()
+
+    async def ws_command(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Send an authenticated WebSocket command over a reused connection."""
+        async with self._ws_lock:
+            if self._ws is None or self._ws.closed:
+                if not self.token:
+                    raise RuntimeError("WS command requires an authenticated access token")
+                ws_url = BASE_URL.replace("http://", "ws://") + "/api/websocket"
+                ws = await self.session.ws_connect(ws_url)
+                hello = await ws.receive_json()
+                if hello.get("type") != "auth_required":
+                    await ws.close()
+                    raise RuntimeError(f"Unexpected WS hello: {hello}")
+                await ws.send_json({"type": "auth", "access_token": self.token})
+                auth_res = await ws.receive_json()
+                if auth_res.get("type") != "auth_ok":
+                    await ws.close()
+                    raise RuntimeError(f"WS auth failed: {auth_res}")
+                self._ws = ws
+                self._ws_id = 0
+
+            self._ws_id += 1
+            msg_id = self._ws_id
+            await self._ws.send_json({"id": msg_id, **payload})
+            while True:
+                msg: dict[str, Any] = await self._ws.receive_json()
+                if msg.get("id") == msg_id:
+                    if not msg.get("success"):
+                        raise RuntimeError(f"WS command failed: {msg}")
+                    return msg
 
 
 def _cleanup_demo_dir() -> None:
@@ -236,19 +318,25 @@ def _write_demo_ai_task_component(target_dir: Path) -> None:
     )
 
 
-def _wait_for_ha(timeout_s: float = 90.0) -> None:
+async def _wait_for_ha(client: _DemoClient, timeout_s: float = 90.0) -> None:
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         try:
-            _http_json("GET", "/api/onboarding")
+            await client.http_json("GET", "/api/onboarding", token="")
             return
-        except OSError, urllib.error.URLError, json.JSONDecodeError, ValueError:
-            time.sleep(0.5)
+        except aiohttp.ClientConnectorError as err:
+            if isinstance(err.os_error, PermissionError):
+                raise err.os_error from err
+            await asyncio.sleep(0.15)
+        except PermissionError:
+            raise
+        except OSError, aiohttp.ClientError, json.JSONDecodeError, ValueError, RuntimeError:
+            await asyncio.sleep(0.15)
     raise TimeoutError("Home Assistant did not become ready in time")
 
 
-def _complete_onboarding() -> dict[str, Any]:
-    user_resp = _http_json(
+async def _complete_onboarding(client: _DemoClient) -> dict[str, Any]:
+    user_resp = await client.http_json(
         "POST",
         "/api/onboarding/users",
         {
@@ -258,8 +346,9 @@ def _complete_onboarding() -> dict[str, Any]:
             "password": "demo-password-123",
             "language": "en",
         },
+        token="",
     )
-    tokens = _post_form(
+    tokens = await client.post_form(
         "/auth/token",
         {
             "grant_type": "authorization_code",
@@ -267,36 +356,45 @@ def _complete_onboarding() -> dict[str, Any]:
             "client_id": CLIENT_ID,
         },
     )
-    access_token = tokens["access_token"]
-    _http_json("POST", "/api/onboarding/core_config", {}, token=access_token)
-    _http_json("POST", "/api/onboarding/analytics", {}, token=access_token)
-    _http_json(
+    client.token = str(tokens["access_token"])
+    await client.http_json("POST", "/api/onboarding/core_config", {})
+    await client.http_json("POST", "/api/onboarding/analytics", {})
+    await client.http_json(
         "POST",
         "/api/onboarding/integration",
         {"client_id": CLIENT_ID, "redirect_uri": CLIENT_ID},
-        token=access_token,
     )
+    # Promote migrated YAML http.server_port from pending -> stable so HA's
+    # <dialog-http-pending-config> confirmation overlay never intercepts Playwright clicks.
+    try:
+        await client.ws_command({"type": "http/config/promote"})
+    except RuntimeError:
+        pass
     return dict(tokens)
 
 
-def _wait_for_entities(token: str, entity_ids: list[str], timeout_s: float = 30.0) -> None:
+async def _wait_for_entities(
+    client: _DemoClient, entity_ids: list[str], timeout_s: float = 30.0
+) -> None:
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
-        states = _http_json("GET", "/api/states", token=token)
+        states = await client.http_json("GET", "/api/states")
         present = {s["entity_id"] for s in states}
         if all(eid in present for eid in entity_ids):
             return
-        time.sleep(0.5)
+        await asyncio.sleep(0.15)
     raise TimeoutError(f"Missing expected demo entities: {entity_ids}")
 
 
-def _wait_for_populated_states(token: str, entity_ids: list[str], timeout_s: float = 30.0) -> None:
+async def _wait_for_populated_states(
+    client: _DemoClient, entity_ids: list[str], timeout_s: float = 30.0
+) -> None:
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
-        states = {s["entity_id"]: s["state"] for s in _http_json("GET", "/api/states", token=token)}
+        states = {s["entity_id"]: s["state"] for s in await client.http_json("GET", "/api/states")}
         if all(states.get(eid) not in (None, "unknown", "unavailable") for eid in entity_ids):
             return
-        time.sleep(0.5)
+        await asyncio.sleep(0.15)
 
 
 def _build_recorder_curves(steps: int) -> dict[str, Any]:
@@ -381,16 +479,32 @@ def _seed_recorder_history() -> None:
             if row is None:
                 continue
             metadata_id = row[0]
-            # Reuse the live row's attributes_id so HA history retains unit and state_class.
-            attr_row = conn.execute(
-                "SELECT attributes_id FROM states WHERE metadata_id = ? "
+            # Keep only the newest settled live row for each seeded curve entity so
+            # cold-boot transient states never create a vertical wiggle at the right edge.
+            live_row = conn.execute(
+                "SELECT state_id, attributes_id FROM states WHERE metadata_id = ? "
                 "ORDER BY state_id DESC LIMIT 1",
                 (metadata_id,),
             ).fetchone()
-            attributes_id = attr_row[0] if attr_row else None
+            latest_state_id = live_row[0] if live_row else None
+            attributes_id = live_row[1] if live_row else None
+            if latest_state_id is not None:
+                conn.execute(
+                    "DELETE FROM states WHERE metadata_id = ? AND state_id != ?",
+                    (metadata_id, latest_state_id),
+                )
 
             rows_to_insert = []
-            for i in range(steps):
+            # Anchor points across the left 24h boundary [now-24h-60s .. now-24h+6m]
+            # guarantee curves start flush at x=0 even as tick=True advances 15-60s
+            # and HA's in-memory RunHistory skips pre-boot include_start_time_state lookups.
+            start_val = str(fn(0))
+            for anchor_offset_s in (-60, 0, 10, 20, 30, 45, 60, 120, 180, 240, 300, 360):
+                anchor_ts = now_ts - 86400.0 + float(anchor_offset_s)
+                rows_to_insert.append(
+                    (start_val, anchor_ts, anchor_ts, anchor_ts, attributes_id, 0, metadata_id)
+                )
+            for i in range(1, steps):
                 # Offset by 60s so synthetic history strictly predates the live Recorder state.
                 ts = now_ts - (steps - 1 - i) * step_s - 60.0
                 rows_to_insert.append((str(fn(i)), ts, ts, ts, attributes_id, 0, metadata_id))
@@ -486,62 +600,83 @@ def _seed_recorder_history() -> None:
         conn.close()
 
 
-def _create_demo_camera(token: str) -> str:
+def _recorder_entities_ready() -> bool:
+    """Return True once Recorder SQLite has committed initial rows for seeded demo entities."""
+    db_path = DEMO_CONFIG_DIR / "home-assistant_v2.db"
+    if not db_path.exists():
+        return False
+    required = (
+        "sensor.flower_tent_1_canopy_temperature",
+        "sensor.flower_tent_1_leaf_vpd",
+        "sensor.drying_tent_60_60_canopy_temperature",
+        "sensor.lung_room_temperature",
+        "binary_sensor.window",
+        "switch.room_dehumidifier",
+    )
+    try:
+        conn = sqlite3.connect(str(db_path), timeout=5)
+        try:
+            placeholders = ",".join("?" for _ in required)
+            rows = conn.execute(
+                f"SELECT m.entity_id FROM states_meta m "
+                f"WHERE m.entity_id IN ({placeholders}) "
+                f"AND EXISTS (SELECT 1 FROM states s WHERE s.metadata_id = m.metadata_id)",
+                required,
+            ).fetchall()
+            if len(rows) < len(required):
+                return False
+            lr = conn.execute(
+                "SELECT 1 FROM states_meta m "
+                "WHERE m.entity_id LIKE '%grow_room%status%' "
+                "AND EXISTS (SELECT 1 FROM states s WHERE s.metadata_id = m.metadata_id) "
+                "LIMIT 1"
+            ).fetchone()
+            return lr is not None
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return False
+
+
+async def _wait_for_recorder_ready(timeout_s: float = 10.0) -> None:
+    """Poll Recorder SQLite until live entity rows are flushed instead of sleeping blindly."""
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if await asyncio.to_thread(_recorder_entities_ready):
+            return
+        await asyncio.sleep(0.15)
+
+
+async def _create_demo_camera(client: _DemoClient) -> str:
     """Create a local_file camera entity backed by the hops demo image."""
-    flow = _http_json(
+    flow = await client.http_json(
         "POST",
         "/api/config/config_entries/flow",
         {"handler": "local_file"},
-        token=token,
     )
-    _http_json(
+    await client.http_json(
         "POST",
         f"/api/config/config_entries/flow/{flow['flow_id']}",
         {"file_path": str(DEMO_CONFIG_DIR / "hops_tent.jpg")},
-        token=token,
     )
-    _wait_for_entities(token, ["camera.hops_tent"])
+    await _wait_for_entities(client, ["camera.hops_tent"])
     return "camera.hops_tent"
 
 
-def _create_demo_ai_task(token: str) -> str:
+async def _create_demo_ai_task(client: _DemoClient) -> str:
     """Create the deterministic offline Demo Advisor ai_task entity."""
-    _http_json(
+    await client.http_json(
         "POST",
         "/api/config/config_entries/flow",
         {"handler": "demo_ai_task"},
-        token=token,
     )
-    _wait_for_entities(token, ["ai_task.demo_advisor"])
+    await _wait_for_entities(client, ["ai_task.demo_advisor"])
     return "ai_task.demo_advisor"
 
 
 def _demo_lights_on_time() -> str:
     """Return Flower Tent 1's fixed 12/12 lights-on time (DEMO_FIXED_NOW is 10:00 CET)."""
     return "06:00:00"
-
-
-def _ws_command(token: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """Send a single authenticated WebSocket command to the local demo HA instance."""
-    import aiohttp
-
-    async def _run() -> dict[str, Any]:
-        ws_url = BASE_URL.replace("http://", "ws://") + "/api/websocket"
-        async with aiohttp.ClientSession() as session, session.ws_connect(ws_url) as ws:
-            hello = await ws.receive_json()
-            if hello.get("type") != "auth_required":
-                raise RuntimeError(f"Unexpected WS hello: {hello}")
-            await ws.send_json({"type": "auth", "access_token": token})
-            auth_res = await ws.receive_json()
-            if auth_res.get("type") != "auth_ok":
-                raise RuntimeError(f"WS auth failed: {auth_res}")
-            await ws.send_json({"id": 1, **payload})
-            res: dict[str, Any] = await ws.receive_json()
-            if not res.get("success"):
-                raise RuntimeError(f"WS command failed: {res}")
-            return res
-
-    return asyncio.run(_run())
 
 
 def _seed_snapshot_files(now_utc: datetime, camera_entity_id: str) -> list[dict[str, Any]]:
@@ -644,30 +779,13 @@ def _seed_snapshot_files(now_utc: datetime, camera_entity_id: str) -> list[dict[
     return records
 
 
-def _seed_multi_phase_run_history(token: str, entry_id: str, camera_entity_id: str) -> None:
-    """Seed a cohesive 95-day (Flower Day 59) v1.1 run history, energy, telemetry & snapshots."""
-    steady_stability = 95.0
-    try:
-        stab_state = _http_json(
-            "GET",
-            "/api/states/sensor.flower_tent_1_stability_score",
-            token=token,
-        )
-        instant = stab_state.get("attributes", {}).get("instant_score")
-        if isinstance(instant, int | float):
-            steady_stability = round(float(instant), 2)
-    except RuntimeError:
-        pass
-
-    # Disable the entry first so HA unloads & flushes cleanly before we patch v1.1 storage on disk.
-    _ws_command(
-        token,
-        {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": "user"},
-    )
-    store_path = DEMO_CONFIG_DIR / ".storage" / f"kraut_control.{entry_id}"
-    deadline = time.monotonic() + 10.0
-    while not store_path.exists() and time.monotonic() < deadline:
-        time.sleep(0.2)
+def _patch_tent_1_store(
+    store_path: Path,
+    *,
+    steady_stability: float,
+    camera_entity_id: str,
+) -> None:
+    """Patch Flower Tent 1's v1.1 store file on disk while the entry is disabled."""
     raw = json.loads(store_path.read_text(encoding="utf-8"))
     data = raw["data"]
     counters = data.setdefault("counters", {})
@@ -769,23 +887,54 @@ def _seed_multi_phase_run_history(token: str, entry_id: str, camera_entity_id: s
 
     store_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
 
-    # Re-enable so HA loads the patched v1.1 state cleanly into memory.
-    _ws_command(
-        token,
-        {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": None},
-    )
+
+def _wait_for_store_file_sync(store_path: Path, timeout_s: float = 10.0) -> None:
+    deadline = time.monotonic() + timeout_s
+    while not store_path.exists() and time.monotonic() < deadline:
+        time.sleep(0.1)
 
 
-def _seed_drying_tent_state(token: str, entry_id: str) -> None:
-    """Seed realistic 60/60 drying equilibrium progress into Drying Tent 60/60's v1.1 store."""
-    _ws_command(
-        token,
-        {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": "user"},
+async def _wait_for_store_file(store_path: Path, timeout_s: float = 10.0) -> None:
+    await asyncio.to_thread(_wait_for_store_file_sync, store_path, timeout_s)
+
+
+async def _seed_multi_phase_run_history(
+    client: _DemoClient, entry_id: str, camera_entity_id: str
+) -> None:
+    """Seed a cohesive 95-day (Flower Day 59) v1.1 run history, energy, telemetry & snapshots."""
+    steady_stability = 95.0
+    try:
+        stab_state = await client.http_json(
+            "GET",
+            "/api/states/sensor.flower_tent_1_stability_score",
+        )
+        instant = stab_state.get("attributes", {}).get("instant_score")
+        if isinstance(instant, int | float):
+            steady_stability = round(float(instant), 2)
+    except RuntimeError:
+        pass
+
+    # Disable the entry first so HA unloads & flushes cleanly before we patch v1.1 storage on disk.
+    await client.ws_command(
+        {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": "user"}
     )
     store_path = DEMO_CONFIG_DIR / ".storage" / f"kraut_control.{entry_id}"
-    deadline = time.monotonic() + 10.0
-    while not store_path.exists() and time.monotonic() < deadline:
-        time.sleep(0.2)
+    await _wait_for_store_file(store_path)
+    await asyncio.to_thread(
+        _patch_tent_1_store,
+        store_path,
+        steady_stability=steady_stability,
+        camera_entity_id=camera_entity_id,
+    )
+
+    # Re-enable so HA loads the patched v1.1 state cleanly into memory.
+    await client.ws_command(
+        {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": None}
+    )
+
+
+def _patch_drying_tent_store(store_path: Path) -> None:
+    """Patch Drying Tent 60/60's v1.1 store file on disk while the entry is disabled."""
     raw = json.loads(store_path.read_text(encoding="utf-8"))
     counters = raw["data"].setdefault("counters", {})
     counters["drying_equilibrium_hours"] = 14.5
@@ -794,22 +943,30 @@ def _seed_drying_tent_state(token: str, entry_id: str) -> None:
     counters["run_stability_hours"] = 96.0
     store_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
 
-    _ws_command(
-        token,
-        {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": None},
+
+async def _seed_drying_tent_state(client: _DemoClient, entry_id: str) -> None:
+    """Seed realistic 60/60 drying equilibrium progress into Drying Tent 60/60's v1.1 store."""
+    await client.ws_command(
+        {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": "user"}
+    )
+    store_path = DEMO_CONFIG_DIR / ".storage" / f"kraut_control.{entry_id}"
+    await _wait_for_store_file(store_path)
+    await asyncio.to_thread(_patch_drying_tent_store, store_path)
+
+    await client.ws_command(
+        {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": None}
     )
 
 
-def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, str]:
-    """Create 2 Growbox entries + Lung Room + Irrigation + Curing subentries via REST flow API."""
+async def _create_tent_1_entry(client: _DemoClient, *, camera_entity_id: str) -> str:
+    """Create Flower Tent 1 + auxiliary sensors, camera, Lung Room, and Irrigation subentries."""
     # Tent 1: Flower Tent 1 (late_flower, day 10, dual canopy/lower probes + full actuators)
-    flow1 = _http_json(
+    flow1 = await client.http_json(
         "POST",
         "/api/config/config_entries/flow",
         {"handler": "kraut_control"},
-        token=token,
     )
-    flow1 = _http_json(
+    flow1 = await client.http_json(
         "POST",
         f"/api/config/config_entries/flow/{flow1['flow_id']}",
         {
@@ -820,9 +977,8 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
             "initial_phase": "late_flower",
             "phase_day": 10,
         },
-        token=token,
     )
-    flow1 = _http_json(
+    flow1 = await client.http_json(
         "POST",
         f"/api/config/config_entries/flow/{flow1['flow_id']}",
         {
@@ -835,9 +991,8 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
                 "exhaust_power_sensor": "sensor.tent_1_power",
             },
         },
-        token=token,
     )
-    res1 = _http_json(
+    res1 = await client.http_json(
         "POST",
         f"/api/config/config_entries/flow/{flow1['flow_id']}",
         {
@@ -845,24 +1000,21 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
             "dehumidifier": "switch.dehumidifier",
             "operating_mode": "autopilot",
         },
-        token=token,
     )
     entry1_id = str(res1["result"]["entry_id"])
 
     # Enrich Tent 1 via OptionsFlow -> auxiliary_sensors (leaf temp, PPFD, CO2, power, door, leak)
-    opt1 = _http_json(
+    opt1 = await client.http_json(
         "POST",
         "/api/config/config_entries/options/flow",
         {"handler": entry1_id},
-        token=token,
     )
-    opt1 = _http_json(
+    opt1 = await client.http_json(
         "POST",
         f"/api/config/config_entries/options/flow/{opt1['flow_id']}",
         {"next_step_id": "auxiliary_sensors"},
-        token=token,
     )
-    _http_json(
+    await client.http_json(
         "POST",
         f"/api/config/config_entries/options/flow/{opt1['flow_id']}",
         {
@@ -876,40 +1028,35 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
                 "power_sensor": "sensor.tent_1_power",
             },
         },
-        token=token,
     )
 
     # Enrich Tent 1 via OptionsFlow -> camera with friendly "Canopy Cam" label
-    opt1_cam = _http_json(
+    opt1_cam = await client.http_json(
         "POST",
         "/api/config/config_entries/options/flow",
         {"handler": entry1_id},
-        token=token,
     )
-    opt1_cam = _http_json(
+    opt1_cam = await client.http_json(
         "POST",
         f"/api/config/config_entries/options/flow/{opt1_cam['flow_id']}",
         {"next_step_id": "camera"},
-        token=token,
     )
-    _http_json(
+    await client.http_json(
         "POST",
         f"/api/config/config_entries/options/flow/{opt1_cam['flow_id']}",
         {
             "tent_camera": camera_entity_id,
             "tent_camera_label": "Canopy Cam",
         },
-        token=token,
     )
 
     # Subentry 1: Lung Room
-    sub_lr = _http_json(
+    sub_lr = await client.http_json(
         "POST",
         "/api/config/config_entries/subentries/flow",
         {"handler": [entry1_id, "lung_room"]},
-        token=token,
     )
-    _http_json(
+    await client.http_json(
         "POST",
         f"/api/config/config_entries/subentries/flow/{sub_lr['flow_id']}",
         {
@@ -925,17 +1072,15 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
                 "room_dehumidifier": "switch.room_dehumidifier",
             },
         },
-        token=token,
     )
 
     # Subentry 2: Irrigation Zone (recommended 12s Coco pulse -> zero synthetic deviation warning)
-    sub_irr = _http_json(
+    sub_irr = await client.http_json(
         "POST",
         "/api/config/config_entries/subentries/flow",
         {"handler": [entry1_id, "irrigation_zone"]},
-        token=token,
     )
-    _http_json(
+    await client.http_json(
         "POST",
         f"/api/config/config_entries/subentries/flow/{sub_irr['flow_id']}",
         {
@@ -953,17 +1098,20 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
                 "water_temp_sensor": "sensor.tent_1_reservoir_water_temp",
             },
         },
-        token=token,
     )
 
+    return entry1_id
+
+
+async def _create_tent_2_entry(client: _DemoClient) -> str:
+    """Create Drying Tent 60/60 and its two Curing Jar subentries."""
     # Tent 2: Drying Tent 60/60 (drying phase, day 4) -> enables Multi-Tent Overview
-    flow2 = _http_json(
+    flow2 = await client.http_json(
         "POST",
         "/api/config/config_entries/flow",
         {"handler": "kraut_control"},
-        token=token,
     )
-    flow2 = _http_json(
+    flow2 = await client.http_json(
         "POST",
         f"/api/config/config_entries/flow/{flow2['flow_id']}",
         {
@@ -974,9 +1122,8 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
             "initial_phase": "drying",
             "phase_day": 4,
         },
-        token=token,
     )
-    flow2 = _http_json(
+    flow2 = await client.http_json(
         "POST",
         f"/api/config/config_entries/flow/{flow2['flow_id']}",
         {
@@ -984,15 +1131,13 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
             "exhaust_fan": "fan.tent_2_exhaust_fan",
             "carbon_filter_installed": True,
         },
-        token=token,
     )
-    res2 = _http_json(
+    res2 = await client.http_json(
         "POST",
         f"/api/config/config_entries/flow/{flow2['flow_id']}",
         {
             "operating_mode": "autopilot",
         },
-        token=token,
     )
     entry2_id = str(res2["result"]["entry_id"])
 
@@ -1001,13 +1146,12 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
         ("Jar #1 · Main Colas", "sensor.jar_1_humidity", "sensor.jar_1_temperature"),
         ("Jar #2 · Lower Buds", "sensor.jar_2_humidity", "sensor.jar_2_temperature"),
     ):
-        sub_jar = _http_json(
+        sub_jar = await client.http_json(
             "POST",
             "/api/config/config_entries/subentries/flow",
             {"handler": [entry2_id, "curing_container"]},
-            token=token,
         )
-        _http_json(
+        await client.http_json(
             "POST",
             f"/api/config/config_entries/subentries/flow/{sub_jar['flow_id']}",
             {
@@ -1016,33 +1160,54 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
                 "container_temp_sensor": temp_eid,
                 "burp_alert_rh_pct": 64.0,
             },
-            token=token,
         )
 
-    return entry1_id, entry2_id
+    return entry2_id
 
 
-def _post_template(token: str, template: str) -> str:
-    url = f"{BASE_URL}/api/template"
-    data = json.dumps({"template": template}).encode("utf-8")
-    req = urllib.request.Request(
-        url,
-        data=data,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {token}",
-        },
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        return str(resp.read().decode("utf-8")).strip()
+async def _ensure_grow_room_area_and_device_map(client: _DemoClient) -> dict[str, str]:
+    """Create the Grow Room area and assign demo devices via WS before Playwright runs."""
+    areas_res = await client.ws_command({"type": "config/area_registry/list"})
+    areas: list[dict[str, Any]] = areas_res.get("result") or []
+    grow_area = next((a for a in areas if a.get("name") == "Grow Room"), None)
+    if grow_area is None:
+        created = await client.ws_command(
+            {
+                "type": "config/area_registry/create",
+                "name": "Grow Room",
+                "icon": "mdi:sprout",
+            }
+        )
+        grow_area = created["result"]
+    area_id = str(grow_area["area_id"])
+
+    devices_res = await client.ws_command({"type": "config/device_registry/list"})
+    devices: list[dict[str, Any]] = devices_res.get("result") or []
+    assign_names = {"Flower Tent 1", "Grow Room", "Coco Drip Zone", "Drying Tent 60/60"}
+    device_map: dict[str, str] = {}
+    for dev in devices:
+        name = dev.get("name")
+        dev_id = dev.get("id")
+        if isinstance(name, str) and isinstance(dev_id, str):
+            device_map[name] = dev_id
+            if name in assign_names:
+                await client.ws_command(
+                    {
+                        "type": "config/device_registry/update",
+                        "device_id": dev_id,
+                        "area_id": area_id,
+                    }
+                )
+    return device_map
 
 
-def _create_demo_automations(token: str) -> None:
+async def _create_demo_automations(client: _DemoClient) -> None:
     """Create sample KrautControl automations so device 'Related' panels are populated."""
-    growbox_device_id = _post_template(token, "{{ device_id('sensor.flower_tent_1_leaf_vpd') }}")
-    irrigation_device_id = _post_template(
-        token, "{{ device_id('sensor.coco_drip_zone_irrigation_status') }}"
+    growbox_device_id = await client.post_template(
+        "{{ device_id('sensor.flower_tent_1_leaf_vpd') }}"
+    )
+    irrigation_device_id = await client.post_template(
+        "{{ device_id('sensor.coco_drip_zone_irrigation_status') }}"
     )
 
     automations = [
@@ -1161,15 +1326,16 @@ def _create_demo_automations(token: str) -> None:
     ]
 
     for auto_id, payload in automations:
-        _http_json(
+        await client.http_json(
             "POST",
             f"/api/config/automation/config/{auto_id}",
             payload,
-            token=token,
         )
 
 
-def _inject_auth(page: Page, tokens: dict[str, Any], *, dark: bool = False) -> None:
+async def _inject_auth(
+    context: BrowserContext, tokens: dict[str, Any], *, dark: bool = False
+) -> None:
     hass_tokens = json.dumps(
         {
             "hassUrl": BASE_URL,
@@ -1181,7 +1347,7 @@ def _inject_auth(page: Page, tokens: dict[str, Any], *, dark: bool = False) -> N
         }
     )
     selected_theme = json.dumps({"dark": dark})
-    page.add_init_script(
+    await context.add_init_script(
         f"""
         localStorage.setItem('hassTokens', {json.dumps(hass_tokens)});
         localStorage.setItem('selectedTheme', {json.dumps(selected_theme)});
@@ -1190,29 +1356,147 @@ def _inject_auth(page: Page, tokens: dict[str, Any], *, dark: bool = False) -> N
     )
 
 
-def _dismiss_http_confirm_if_present(page: Page) -> None:
+async def _dismiss_http_confirm_if_present(page: Page) -> None:
     confirm_btn = page.get_by_role("button", name="Confirm")
     try:
-        confirm_btn.wait_for(timeout=3000)
-        confirm_btn.click()
-        page.wait_for_timeout(500)
+        if await confirm_btn.count() > 0 and await confirm_btn.first.is_visible():
+            await confirm_btn.first.click()
+            await page.wait_for_timeout(150)
     except Exception:  # noqa: BLE001
         pass
 
 
-def _settle_ui(page: Page, extra_ms: int = 1200) -> None:
-    page.wait_for_load_state("networkidle")
-    page.wait_for_timeout(extra_ms)
+_VIEW_READY_JS = """({ scopeTags, requiredTags, requiredText, waitForImages }) => {
+    function findFirst(root, tags) {
+        const queue = [root];
+        while (queue.length) {
+            const node = queue.shift();
+            if (!node) continue;
+            if (node.nodeType === 1) {
+                const tag = node.tagName.toLowerCase();
+                if (tags.includes(tag)) {
+                    const r = node.getBoundingClientRect();
+                    if (r.width > 0 && r.height > 0) return node;
+                }
+                if (node.shadowRoot) queue.push(node.shadowRoot);
+            }
+            const children = node.children || [];
+            for (const child of children) queue.push(child);
+        }
+        return null;
+    }
+
+    const scope = findFirst(document, scopeTags);
+    if (!scope) return false;
+
+    const foundRequired = new Set();
+    let textMatched = !requiredText;
+    let busy = false;
+    const busyTags = new Set(['ha-circular-progress', 'ha-spinner', 'mwc-circular-progress']);
+    const skelClasses = ['kc-skeleton', 'kc-skel-box', 'fg-skeleton', 'sh-skel-rows', 'cc-plot-skeleton'];
+
+    function walk(node) {
+        if (!node || busy) return;
+        if (node.nodeType === 1) {
+            const style = window.getComputedStyle(node);
+            if (style.display === 'none' || style.visibility === 'hidden') return;
+            const tag = node.tagName.toLowerCase();
+            const r = node.getBoundingClientRect();
+            const visible = r.width > 0 && r.height > 0;
+
+            if (visible && requiredTags.includes(tag)) {
+                if (tag.startsWith('kraut-control-') && tag.endsWith('-card')) {
+                    const impl = node.querySelector(`${tag}-impl`);
+                    if (node.shadowRoot || (impl && impl.shadowRoot)) {
+                        foundRequired.add(tag);
+                    } else {
+                        busy = true;
+                        return;
+                    }
+                } else {
+                    foundRequired.add(tag);
+                }
+            }
+
+            if (visible && tag.startsWith('kraut-control-') && tag.endsWith('-card')) {
+                const impl = node.querySelector(`${tag}-impl`);
+                if (!node.shadowRoot && !(impl && impl.shadowRoot)) {
+                    busy = true;
+                    return;
+                }
+            }
+
+            if (visible && node.getAttribute('aria-busy') === 'true') {
+                busy = true;
+                return;
+            }
+            if (visible && busyTags.has(tag)) {
+                busy = true;
+                return;
+            }
+            if (visible && skelClasses.some((cls) => node.classList.contains(cls))) {
+                busy = true;
+                return;
+            }
+            if (waitForImages && visible && tag === 'img') {
+                if (!node.complete || node.naturalWidth === 0) {
+                    busy = true;
+                    return;
+                }
+            }
+            if (!textMatched && requiredText && node.textContent && node.textContent.includes(requiredText)) {
+                textMatched = true;
+            }
+            if (node.shadowRoot) walk(node.shadowRoot);
+        }
+        const children = node.children || [];
+        for (const child of children) walk(child);
+    }
+
+    walk(scope);
+    if (busy || !textMatched) return false;
+    return requiredTags.every((t) => foundRequired.has(t));
+}"""
 
 
-def _measure_content_bottom(
+async def _wait_for_paint(page: Page) -> None:
+    await page.evaluate(
+        "() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))"
+    )
+
+
+async def _wait_for_view_ready(
+    page: Page,
+    *,
+    scope_tags: tuple[str, ...] = ("hui-sections-view", "hui-view"),
+    required_tags: tuple[str, ...] = (),
+    required_text: str | None = None,
+    wait_for_images: bool = True,
+    timeout_ms: int = 20000,
+) -> None:
+    """Wait deterministically until shadow-DOM cards, images, charts, and fonts finish rendering."""
+    await page.wait_for_function(
+        _VIEW_READY_JS,
+        arg={
+            "scopeTags": list(scope_tags),
+            "requiredTags": list(required_tags),
+            "requiredText": required_text,
+            "waitForImages": wait_for_images,
+        },
+        timeout=timeout_ms,
+    )
+    await page.evaluate("() => document.fonts ? document.fonts.ready : Promise.resolve()")
+    await _wait_for_paint(page)
+
+
+async def _measure_content_bottom(
     page: Page,
     *,
     scope_tags: tuple[str, ...],
     leaf_selectors: tuple[str, ...],
 ) -> float:
     """Measure the exact rendered bottom pixel across open Shadow DOM roots inside ``scope_tags``."""
-    result: float = page.evaluate(
+    result: float = await page.evaluate(
         """({ scopeTags, leafSelectors }) => {
             const vw = window.innerWidth;
             const vh = window.innerHeight;
@@ -1281,499 +1565,698 @@ def _measure_content_bottom(
     return float(result)
 
 
-def _capture_fitted(
+async def _wait_for_stable_bottom(
     page: Page,
-    output_path: Path,
     *,
-    width: int = WIDTH_WIDE,
-    scope_tags: tuple[str, ...] = ("hui-sections-view", "hui-view"),
-    leaf_selectors: tuple[str, ...] = ("ha-card", "hui-card", "hui-grid-section"),
-    pad_bottom: int = FIT_PAD_BOTTOM,
-    min_height: int = 440,
-    max_height: int = MEASURE_HEIGHT,
-) -> None:
-    """Measure true content height without clipping, resize viewport cleanly, and screenshot."""
-    # Expand viewport first so HA's internal scroll containers lay out every card completely.
-    page.set_viewport_size({"width": width, "height": max_height})
-    page.wait_for_timeout(350)
-    bottom = _measure_content_bottom(page, scope_tags=scope_tags, leaf_selectors=leaf_selectors)
-    target_h = max(min_height, min(max_height, math.ceil(bottom) + pad_bottom))
-
-    page.set_viewport_size({"width": width, "height": target_h})
-    page.wait_for_timeout(300)
-    # Re-measure once in case responsive charts/grids shifted slightly after resize.
-    bottom2 = _measure_content_bottom(page, scope_tags=scope_tags, leaf_selectors=leaf_selectors)
-    if bottom2 > target_h - 10 and target_h < max_height:
-        target_h = min(max_height, math.ceil(bottom2) + pad_bottom)
-        page.set_viewport_size({"width": width, "height": target_h})
-        page.wait_for_timeout(200)
-
-    page.screenshot(path=str(output_path))
+    scope_tags: tuple[str, ...],
+    leaf_selectors: tuple[str, ...],
+    interval_ms: int = 80,
+    max_checks: int = 8,
+) -> float:
+    """Poll content bottom until two consecutive measurements agree within 2 px."""
+    prev = await _measure_content_bottom(page, scope_tags=scope_tags, leaf_selectors=leaf_selectors)
+    for _ in range(max_checks):
+        await page.wait_for_timeout(interval_ms)
+        cur = await _measure_content_bottom(
+            page, scope_tags=scope_tags, leaf_selectors=leaf_selectors
+        )
+        if abs(cur - prev) <= 2.0 and cur > 0:
+            return cur
+        prev = cur
+    return prev
 
 
-def _capture_card_crop(
-    page: Page,
-    card_selector: str,
-    output_path: Path,
-    *,
-    width: int = WIDTH_CARD,
-    include_section: bool = True,
-    include_preceding_heading: bool = False,
-    pad: int = 8,
-) -> None:
-    """Capture a single card, card+heading pair, or grid section cleanly across Shadow DOM."""
-    page.set_viewport_size({"width": width, "height": MEASURE_HEIGHT})
-    card = page.locator(card_selector).first
-    card.wait_for(timeout=20000)
-    page.wait_for_timeout(450)
-    box: dict[str, float] = card.evaluate(
-        """(el, opts) => {
-            function findAncestorAcrossShadow(node, tagName) {
-                let cur = node;
-                while (cur) {
-                    if (cur.nodeType === 1 && cur.tagName.toLowerCase() === tagName) return cur;
-                    if (cur.parentElement) {
-                        cur = cur.parentElement;
-                    } else {
-                        const root = cur.getRootNode && cur.getRootNode();
-                        cur = root && root.host ? root.host : null;
-                    }
-                }
-                return null;
-            }
-            if (opts.includePrecedingHeading) {
-                const huiCard = findAncestorAcrossShadow(el, 'hui-card') || el;
-                const rCard = huiCard.getBoundingClientRect();
-                const prev = huiCard.previousElementSibling;
-                const rPrev = prev ? prev.getBoundingClientRect() : rCard;
-                const top = Math.min(rPrev.y, rCard.y);
-                const bottom = Math.max(rPrev.bottom, rCard.bottom);
-                return { x: rCard.x, y: top, width: rCard.width, height: bottom - top };
-            }
-            const target = opts.includeSection
-                ? (findAncestorAcrossShadow(el, 'hui-grid-section') || el)
-                : el;
-            const r = target.getBoundingClientRect();
-            return { x: r.x, y: r.y, width: r.width, height: r.height };
-        }""",
-        {
-            "includeSection": include_section,
-            "includePrecedingHeading": include_preceding_heading,
-        },
-    )
-    clip_y = max(0.0, float(box["y"]) - float(pad))
-    clip_h = min(float(MEASURE_HEIGHT) - clip_y, float(box["height"]) + float(pad) * 2.0)
-    page.screenshot(
-        path=str(output_path),
-        clip={
-            "x": 0.0,
-            "y": clip_y,
-            "width": float(width),
-            "height": clip_h,
-        },
-    )
+@dataclass(slots=True)
+class _WorkerState:
+    """Tracks SPA initialization and current viewport on one reusable Playwright page."""
 
+    page: Page
+    mode: str
+    selected: set[str]
+    submit_png: Any
+    initialized: bool = False
+    viewport_width: int = WIDTH_WIDE
+    viewport_height: int = MEASURE_HEIGHT
 
-def _capture_dialog_crop(page: Page, output_path: Path, *, width: int = WIDTH_DIALOG) -> None:
-    """Crop tightly and symmetrically around an active Home Assistant dialog."""
-    dialog_vh = 1400
-    page.set_viewport_size({"width": width, "height": dialog_vh})
-    page.wait_for_timeout(350)
-    box: dict[str, float] | None = page.evaluate(
-        """() => {
-            const targets = ['ha-dialog', 'ha-adaptive-dialog', 'wa-dialog'];
-            const queue = [document];
-            let best = null;
-            while (queue.length) {
-                const node = queue.shift();
-                if (!node) continue;
-                if (node.nodeType === 1) {
-                    const tag = node.tagName.toLowerCase();
-                    if (
-                        targets.includes(tag) ||
-                        node.classList.contains('mdc-dialog__surface') ||
-                        node.classList.contains('dialog')
-                    ) {
-                        const r = node.getBoundingClientRect();
-                        if (r.width >= 320 && r.height >= 260 && r.width < window.innerWidth - 20) {
-                            if (!best || (r.width * r.height < best.width * best.height)) {
-                                best = { x: r.x, y: r.y, width: r.width, height: r.height };
-                            }
+    def wants(self, shot_name: str) -> bool:
+        return shot_name in self.selected
+
+    async def ensure_viewport(self, width: int, height: int) -> None:
+        if self.viewport_width != width or self.viewport_height != height:
+            await self.page.set_viewport_size({"width": width, "height": height})
+            self.viewport_width = width
+            self.viewport_height = height
+            await _wait_for_paint(self.page)
+
+    async def navigate(
+        self,
+        path: str,
+        *,
+        scope_tags: tuple[str, ...] = ("hui-sections-view", "hui-view"),
+        required_tags: tuple[str, ...] = (),
+        required_text: str | None = None,
+        wait_for_images: bool = True,
+    ) -> None:
+        """Navigate via HA's client-side SPA router after the first cold load."""
+        await self.ensure_viewport(WIDTH_WIDE, MEASURE_HEIGHT)
+        if not self.initialized:
+            await self.page.goto(f"{BASE_URL}{path}", wait_until="domcontentloaded")
+            self.initialized = True
+        else:
+            await self.page.evaluate(
+                """(targetPath) => {
+                    window.history.pushState(null, "", targetPath);
+                    window.dispatchEvent(
+                        new CustomEvent("location-changed", { detail: { replace: false } })
+                    );
+                }""",
+                path,
+            )
+            try:
+                await self.page.wait_for_function(
+                    "(p) => window.location.pathname === p",
+                    arg=path,
+                    timeout=3000,
+                )
+            except Exception:  # noqa: BLE001
+                await self.page.goto(f"{BASE_URL}{path}", wait_until="domcontentloaded")
+
+        try:
+            await _wait_for_view_ready(
+                self.page,
+                scope_tags=scope_tags,
+                required_tags=required_tags,
+                required_text=required_text,
+                wait_for_images=wait_for_images,
+                timeout_ms=12000 if self.initialized else 20000,
+            )
+        except Exception:  # noqa: BLE001
+            # Fallback to a full navigation if HA's SPA router skipped re-mounting a view.
+            await self.page.goto(f"{BASE_URL}{path}", wait_until="domcontentloaded")
+            await _wait_for_view_ready(
+                self.page,
+                scope_tags=scope_tags,
+                required_tags=required_tags,
+                required_text=required_text,
+                wait_for_images=wait_for_images,
+                timeout_ms=20000,
+            )
+        await _dismiss_http_confirm_if_present(self.page)
+
+    async def capture_fitted(
+        self,
+        shot_name: str,
+        *,
+        width: int = WIDTH_WIDE,
+        scope_tags: tuple[str, ...] = ("hui-sections-view", "hui-view"),
+        leaf_selectors: tuple[str, ...] = ("ha-card", "hui-card", "hui-grid-section"),
+        pad_bottom: int = FIT_PAD_BOTTOM,
+        min_height: int = 440,
+        max_height: int = MEASURE_HEIGHT,
+    ) -> None:
+        """Measure true content height and capture via single-pass clip without double reflow."""
+        await self.ensure_viewport(width, max_height)
+        bottom = await _wait_for_stable_bottom(
+            self.page, scope_tags=scope_tags, leaf_selectors=leaf_selectors
+        )
+        target_h = max(min_height, min(max_height, math.ceil(bottom) + pad_bottom))
+        output_path = OUTPUT_DIR / f"{shot_name}-{self.mode}.webp"
+        png_bytes = await self.page.screenshot(
+            clip={"x": 0.0, "y": 0.0, "width": float(width), "height": float(target_h)},
+            animations="disabled",
+        )
+        self.submit_png(png_bytes, output_path)
+
+    async def capture_card_crop(
+        self,
+        card_selector: str,
+        shot_name: str,
+        *,
+        width: int = WIDTH_CARD,
+        include_section: bool = True,
+        include_preceding_heading: bool = False,
+        pad: int = 8,
+    ) -> None:
+        """Capture a single card, card+heading pair, or grid section cleanly across Shadow DOM."""
+        await self.ensure_viewport(width, MEASURE_HEIGHT)
+        card = self.page.locator(card_selector).first
+        await card.wait_for(timeout=20000)
+        await _wait_for_paint(self.page)
+        await self.page.wait_for_timeout(120)
+        box: dict[str, float] = await card.evaluate(
+            """(el, opts) => {
+                function findAncestorAcrossShadow(node, tagName) {
+                    let cur = node;
+                    while (cur) {
+                        if (cur.nodeType === 1 && cur.tagName.toLowerCase() === tagName) return cur;
+                        if (cur.parentElement) {
+                            cur = cur.parentElement;
+                        } else {
+                            const root = cur.getRootNode && cur.getRootNode();
+                            cur = root && root.host ? root.host : null;
                         }
                     }
-                    if (node.shadowRoot) queue.push(node.shadowRoot);
+                    return null;
                 }
-                const children = node.children || [];
-                for (const child of children) queue.push(child);
-            }
-            return best;
-        }"""
+                if (opts.includePrecedingHeading) {
+                    const huiCard = findAncestorAcrossShadow(el, 'hui-card') || el;
+                    const rCard = huiCard.getBoundingClientRect();
+                    const prev = huiCard.previousElementSibling;
+                    const rPrev = prev ? prev.getBoundingClientRect() : rCard;
+                    const top = Math.min(rPrev.y, rCard.y);
+                    const bottom = Math.max(rPrev.bottom, rCard.bottom);
+                    return { x: rCard.x, y: top, width: rCard.width, height: bottom - top };
+                }
+                const target = opts.includeSection
+                    ? (findAncestorAcrossShadow(el, 'hui-grid-section') || el)
+                    : el;
+                const r = target.getBoundingClientRect();
+                return { x: r.x, y: r.y, width: r.width, height: r.height };
+            }""",
+            {
+                "includeSection": include_section,
+                "includePrecedingHeading": include_preceding_heading,
+            },
+        )
+        clip_y = max(0.0, float(box["y"]) - float(pad))
+        clip_h = min(float(MEASURE_HEIGHT) - clip_y, float(box["height"]) + float(pad) * 2.0)
+        output_path = OUTPUT_DIR / f"{shot_name}-{self.mode}.webp"
+        png_bytes = await self.page.screenshot(
+            clip={
+                "x": 0.0,
+                "y": clip_y,
+                "width": float(width),
+                "height": clip_h,
+            },
+            animations="disabled",
+        )
+        self.submit_png(png_bytes, output_path)
+
+    async def capture_dialog_crop(self, shot_name: str, *, width: int = WIDTH_DIALOG) -> None:
+        """Crop tightly and symmetrically around an active Home Assistant dialog."""
+        dialog_vh = 1400
+        await self.ensure_viewport(width, dialog_vh)
+        await _wait_for_paint(self.page)
+        await self.page.wait_for_timeout(120)
+        box: dict[str, float] | None = await self.page.evaluate(
+            """() => {
+                const targets = ['ha-dialog', 'ha-adaptive-dialog', 'wa-dialog'];
+                const queue = [document];
+                let best = null;
+                while (queue.length) {
+                    const node = queue.shift();
+                    if (!node) continue;
+                    if (node.nodeType === 1) {
+                        const tag = node.tagName.toLowerCase();
+                        if (
+                            targets.includes(tag) ||
+                            node.classList.contains('mdc-dialog__surface') ||
+                            node.classList.contains('dialog')
+                        ) {
+                            const r = node.getBoundingClientRect();
+                            if (r.width >= 320 && r.height >= 260 && r.width < window.innerWidth - 20) {
+                                if (!best || (r.width * r.height < best.width * best.height)) {
+                                    best = { x: r.x, y: r.y, width: r.width, height: r.height };
+                                }
+                            }
+                        }
+                        if (node.shadowRoot) queue.push(node.shadowRoot);
+                    }
+                    const children = node.children || [];
+                    for (const child of children) queue.push(child);
+                }
+                return best;
+            }"""
+        )
+        output_path = OUTPUT_DIR / f"{shot_name}-{self.mode}.webp"
+        if box is None:
+            await self.ensure_viewport(width, 760)
+            png_bytes = await self.page.screenshot(animations="disabled")
+            self.submit_png(png_bytes, output_path)
+            return
+
+        margin = 20.0
+        clip_x = max(0.0, float(box["x"]) - margin)
+        clip_y = max(0.0, float(box["y"]) - margin)
+        clip_w = min(float(width) - clip_x, float(box["width"]) + margin * 2.0)
+        clip_h = min(float(dialog_vh) - clip_y, float(box["height"]) + margin * 2.0)
+        png_bytes = await self.page.screenshot(
+            clip={"x": clip_x, "y": clip_y, "width": clip_w, "height": clip_h},
+            animations="disabled",
+        )
+        self.submit_png(png_bytes, output_path)
+
+
+async def _capture_group_tents(worker: _WorkerState) -> None:
+    """Capture Overview, Flower Tent 1 (+ camera & irrigation crops), and Drying Tent."""
+    if worker.wants("dashboard-overview"):
+        await worker.navigate(
+            "/kraut-control/overview",
+            required_tags=("kraut-control-overview-card",),
+        )
+        await worker.capture_fitted("dashboard-overview")
+
+    if any(
+        worker.wants(name)
+        for name in ("dashboard-tent", "dashboard-camera", "dashboard-irrigation")
+    ):
+        await worker.navigate(
+            "/kraut-control/flower_tent_1",
+            required_tags=("kraut-control-camera-card", "kraut-control-irrigation-card"),
+        )
+        if worker.wants("dashboard-tent"):
+            await worker.capture_fitted("dashboard-tent")
+        if worker.wants("dashboard-camera"):
+            await worker.capture_card_crop(
+                "kraut-control-camera-card",
+                "dashboard-camera",
+                include_section=False,
+                include_preceding_heading=True,
+            )
+        if worker.wants("dashboard-irrigation"):
+            await worker.capture_card_crop(
+                "kraut-control-irrigation-card",
+                "dashboard-irrigation",
+                include_section=False,
+                include_preceding_heading=True,
+            )
+
+    if worker.wants("dashboard-drying"):
+        await worker.navigate(
+            "/kraut-control/drying_tent_60_60",
+            required_tags=("kraut-control-curing-card",),
+        )
+        await worker.capture_fitted("dashboard-drying")
+
+
+async def _capture_group_subviews(worker: _WorkerState, *, entry1_id: str) -> None:
+    """Capture Journal, Regulated Devices, Lung Room, and Admin Settings Hub."""
+    if worker.wants("subview-journal"):
+        await worker.navigate(
+            "/kraut-control/flower_tent_1-journal",
+            required_tags=("kraut-control-journal-card", "kraut-control-run-card"),
+        )
+        show_all_btn = worker.page.locator('[data-show-all="true"]').first
+        if await show_all_btn.count() > 0:
+            await show_all_btn.click()
+            await _wait_for_view_ready(
+                worker.page,
+                required_tags=("kraut-control-journal-card", "kraut-control-run-card"),
+            )
+        await worker.capture_fitted("subview-journal")
+
+    if worker.wants("subview-devices"):
+        await worker.navigate(
+            "/kraut-control/flower_tent_1-devices",
+            required_tags=("kraut-control-actuators-card",),
+        )
+        await worker.capture_fitted("subview-devices")
+
+    if worker.wants("dashboard-lung-room"):
+        await worker.navigate("/kraut-control/lung-rooms")
+        await worker.capture_fitted("dashboard-lung-room")
+
+    if worker.wants("dashboard-settings"):
+        await worker.navigate(
+            "/kraut-control/settings",
+            required_tags=("kraut-control-settings-card",),
+        )
+        scope_sel = worker.page.locator("[data-scope-select]").first
+        if await scope_sel.count() > 0:
+            await scope_sel.select_option(entry1_id)
+            await _wait_for_paint(worker.page)
+        climate_tab = worker.page.locator('[data-nav-tab="group:climate_vpd"]').first
+        if await climate_tab.count() > 0:
+            await climate_tab.click()
+            await _wait_for_view_ready(
+                worker.page,
+                scope_tags=("kraut-control-settings-card",),
+            )
+        await worker.capture_fitted(
+            "dashboard-settings",
+            scope_tags=("kraut-control-settings-card",),
+            leaf_selectors=(
+                "ha-card",
+                ".sh-rail",
+                ".sh-detail",
+                ".sh-group",
+                ".sh-inactive-block",
+                ".sh-hardware-block",
+                ".sh-unconfigured",
+            ),
+        )
+
+
+@dataclass(slots=True)
+class _AiCheckGate:
+    """Serialize AI Grow Check calls across parallel themes honoring backend 2s cooldown."""
+
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    last_started: float = 0.0
+    min_interval_s: float = 2.2
+
+    async def acquire_slot(self) -> None:
+        if self.last_started > 0.0:
+            wait_s = self.min_interval_s - (time.monotonic() - self.last_started)
+            if wait_s > 0.0:
+                await asyncio.sleep(wait_s)
+        self.last_started = time.monotonic()
+
+
+async def _capture_ai_check_tab(worker: _WorkerState, ai_gate: _AiCheckGate) -> None:
+    await worker.page.locator("#tab-ai_check").first.click()
+    await worker.page.locator(".ai-workspace").first.wait_for(timeout=15000)
+    await worker.page.locator('[data-ai-chip="climate"]').first.click()
+    # Backend enforces single-flight + 2.0s cooldown per growbox (AI_MIN_REQUEST_INTERVAL_SECONDS).
+    async with ai_gate.lock:
+        await ai_gate.acquire_slot()
+        await worker.page.locator("#btn-run-ai").first.click()
+        await worker.page.locator(".ai-result-box .ai-md").first.wait_for(timeout=15000)
+    await _wait_for_view_ready(
+        worker.page,
+        scope_tags=("kraut-control-field-guide-card",),
     )
-    if box is None:
-        page.set_viewport_size({"width": width, "height": 760})
-        page.wait_for_timeout(200)
-        page.screenshot(path=str(output_path))
-        return
-
-    margin = 20.0
-    clip_x = max(0.0, float(box["x"]) - margin)
-    clip_y = max(0.0, float(box["y"]) - margin)
-    clip_w = min(float(width) - clip_x, float(box["width"]) + margin * 2.0)
-    clip_h = min(float(dialog_vh) - clip_y, float(box["height"]) + margin * 2.0)
-    page.screenshot(
-        path=str(output_path),
-        clip={"x": clip_x, "y": clip_y, "width": clip_w, "height": clip_h},
+    await worker.capture_fitted(
+        "field-guide-ai-check",
+        scope_tags=("kraut-control-field-guide-card",),
+        leaf_selectors=("ha-card", ".fg-footer", ".fg-support"),
     )
 
 
-def _capture_theme(
-    page: Page,
+async def _capture_group_field_guide(
+    worker: _WorkerState,
     *,
-    mode: str,
-    entry1_id: str,
-    device_map: dict[str, str],
-) -> dict[str, str]:
-    """Capture the complete set of dashboard, Field Guide, Settings, and config screenshots."""
-    # 1) Dashboard: Multi-Tent Overview
-    page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
-    page.goto(f"{BASE_URL}/kraut-control/overview")
-    page.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
-    _dismiss_http_confirm_if_present(page)
-    _settle_ui(page, 1400)
-    _capture_fitted(page, OUTPUT_DIR / f"dashboard-overview-{mode}.png")
-
-    # 2) Dashboard: Flower Tent 1 Cockpit (balanced 3-column cockpit with Camera in Column 3)
-    page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
-    page.goto(f"{BASE_URL}/kraut-control/flower_tent_1")
-    page.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
-    page.locator("kraut-control-camera-card").first.wait_for(timeout=20000)
-    _settle_ui(page, 1400)
-    _capture_fitted(page, OUTPUT_DIR / f"dashboard-tent-{mode}.png")
-
-    # 2a) Dashboard: Dedicated Camera Card (heading + Canopy Cam, 5-photo strip, Compare & Timelapse)
-    _capture_card_crop(
-        page,
-        "kraut-control-camera-card",
-        OUTPUT_DIR / f"dashboard-camera-{mode}.png",
-        include_section=False,
-        include_preceding_heading=True,
-    )
-
-    # 2b) Dashboard: Irrigation & Root-Zone Card (heading + irrigation card inside Column 2)
-    _capture_card_crop(
-        page,
-        "kraut-control-irrigation-card",
-        OUTPUT_DIR / f"dashboard-irrigation-{mode}.png",
-        include_section=False,
-        include_preceding_heading=True,
-    )
-
-    # 2c) Dashboard: Drying Tent 60/60 (3 balanced columns: Cockpit, Canopy, Drying & Curing)
-    page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
-    page.goto(f"{BASE_URL}/kraut-control/drying_tent_60_60")
-    page.locator("kraut-control-curing-card").first.wait_for(timeout=20000)
-    _settle_ui(page, 1400)
-    _capture_fitted(page, OUTPUT_DIR / f"dashboard-drying-{mode}.png")
-
-    # 2d) Subview: Grow Journal & Timeline + complete Run & Maintenance (Harvest Readiness & Power)
-    page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
-    page.goto(f"{BASE_URL}/kraut-control/flower_tent_1-journal")
-    page.locator("kraut-control-journal-card").first.wait_for(timeout=20000)
-    page.locator("kraut-control-run-card").first.wait_for(timeout=20000)
-    _settle_ui(page, 1400)
-    show_all_btn = page.locator('[data-show-all="true"]').first
-    if show_all_btn.count() > 0:
-        show_all_btn.click()
-        _settle_ui(page, 700)
-    _capture_fitted(page, OUTPUT_DIR / f"subview-journal-{mode}.png")
-
-    # 2e) Subview: Regulated Devices (Canopy + Lower probes & P0-P4 priority badges)
-    page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
-    page.goto(f"{BASE_URL}/kraut-control/flower_tent_1-devices")
-    page.locator("kraut-control-actuators-card").first.wait_for(timeout=20000)
-    _settle_ui(page, 1400)
-    _capture_fitted(page, OUTPUT_DIR / f"subview-devices-{mode}.png")
-
-    # 3) Dashboard: Dedicated Lung Room Tab (clean bottom framing)
-    page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
-    page.goto(f"{BASE_URL}/kraut-control/lung-rooms")
-    page.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
-    _settle_ui(page, 1400)
-    _capture_fitted(page, OUTPUT_DIR / f"dashboard-lung-room-{mode}.png")
-
-    # 3b) Dashboard: Searchable Admin Settings Hub (Flower Tent 1 · Climate & Leaf VPD)
-    page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
-    page.goto(f"{BASE_URL}/kraut-control/settings")
-    page.locator("kraut-control-settings-card").first.wait_for(timeout=20000)
-    _settle_ui(page, 1200)
-    scope_sel = page.locator("[data-scope-select]").first
-    if scope_sel.count() > 0:
-        scope_sel.select_option(entry1_id)
-        page.wait_for_timeout(250)
-    climate_tab = page.locator('[data-nav-tab="group:climate_vpd"]').first
-    if climate_tab.count() > 0:
-        climate_tab.click()
-        page.wait_for_timeout(350)
-    _capture_fitted(
-        page,
-        OUTPUT_DIR / f"dashboard-settings-{mode}.png",
-        scope_tags=("kraut-control-settings-card",),
-        leaf_selectors=(
-            "ha-card",
-            ".sh-rail",
-            ".sh-detail",
-            ".sh-group",
-            ".sh-inactive-block",
-            ".sh-hardware-block",
-            ".sh-unconfigured",
-        ),
-    )
-
-    # 4-8) Interactive Field Guide Tabs (each auto-fitted to its exact tab content height)
-    page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
-    page.goto(f"{BASE_URL}/kraut-control/field-guide")
-    page.locator("#tab-diagnostics").first.wait_for(timeout=20000)
-    _settle_ui(page, 1200)
-    for tab_id, shot_name in (
+    ai_gate: _AiCheckGate,
+) -> None:
+    """Capture all selected Interactive Field Guide tabs + AI Grow Check on one page."""
+    tabs: tuple[tuple[str, str], ...] = (
         ("tab-diagnostics", "field-guide-diagnostics"),
         ("tab-calculators", "field-guide-calculators"),
         ("tab-targets", "field-guide-targets"),
         ("tab-chapters", "field-guide-handbook"),
         ("tab-setup", "field-guide-setup"),
-    ):
-        page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
-        page.locator(f"#{tab_id}").first.click()
-        page.wait_for_timeout(500)
-        _capture_fitted(
-            page,
-            OUTPUT_DIR / f"{shot_name}-{mode}.png",
+    )
+    wants_ai = worker.wants("field-guide-ai-check")
+    if not wants_ai and not any(worker.wants(name) for _, name in tabs):
+        return
+
+    await worker.navigate(
+        "/kraut-control/field-guide",
+        required_tags=("kraut-control-field-guide-card",),
+    )
+    await worker.page.locator("#tab-diagnostics").first.wait_for(timeout=20000)
+
+    # Stagger Light (AI first) vs Dark (AI last) so the backend 2s cooldown overlaps
+    # naturally with the 5 other Field Guide tabs instead of adding idle wait time.
+    if wants_ai and worker.mode == "light":
+        await _capture_ai_check_tab(worker, ai_gate)
+
+    for tab_id, shot_name in tabs:
+        if not worker.wants(shot_name):
+            continue
+        await worker.page.locator(f"#{tab_id}").first.click()
+        await _wait_for_view_ready(
+            worker.page,
+            scope_tags=("kraut-control-field-guide-card",),
+        )
+        await worker.capture_fitted(
+            shot_name,
             scope_tags=("kraut-control-field-guide-card",),
             leaf_selectors=("ha-card", ".fg-footer", ".fg-support"),
         )
 
-    # 8b) AI Grow Check (Dedicated AI Tab + Prompt Chip + Synced Offline Demo Markdown Response)
-    page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
-    page.locator("#tab-ai_check").first.click()
-    page.locator(".ai-workspace").first.wait_for(timeout=15000)
-    page.locator('[data-ai-chip="climate"]').first.click()
-    page.wait_for_timeout(200)
-    page.locator("#btn-run-ai").first.click()
-    page.locator(".ai-result-box .ai-md").first.wait_for(timeout=15000)
-    page.wait_for_timeout(400)
-    _capture_fitted(
-        page,
-        OUTPUT_DIR / f"field-guide-ai-check-{mode}.png",
-        scope_tags=("kraut-control-field-guide-card",),
-        leaf_selectors=("ha-card", ".fg-footer", ".fg-support"),
-    )
+    if wants_ai and worker.mode != "light":
+        await _capture_ai_check_tab(worker, ai_gate)
 
-    # 9) Integration overview page (both growboxes & all subentries fitted cleanly)
-    page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
-    page.goto(f"{BASE_URL}/config/integrations/integration/kraut_control")
-    page.locator("ha-config-integration-page").first.wait_for(timeout=20000)
-    try:
-        page.get_by_text("Add Lung Room").first.wait_for(timeout=4000)
-    except Exception:  # noqa: BLE001
-        page.reload()
-        page.locator("ha-config-integration-page").first.wait_for(timeout=20000)
-        page.get_by_text("Add Lung Room").first.wait_for(timeout=15000)
-    _settle_ui(page, 1200)
-    _capture_fitted(
-        page,
-        OUTPUT_DIR / f"integration-overview-{mode}.png",
-        scope_tags=("ha-config-integration-page",),
-        leaf_selectors=("ha-card", "ha-expansion-panel", "ha-config-entry-row"),
-    )
 
-    # Area/Device registries are WebSocket-only, so resolve & assign them once on the first pass.
-    if not device_map:
-        device_map = page.evaluate(
-            """async () => {
-                const ha = document.querySelector('home-assistant');
-                const areas = await ha.hass.callWS({ type: 'config/area_registry/list' });
-                let growArea = areas.find(a => a.name === 'Grow Room');
-                if (!growArea) {
-                    growArea = await ha.hass.callWS({
-                        type: 'config/area_registry/create',
-                        name: 'Grow Room',
-                        icon: 'mdi:sprout',
-                    });
-                }
-                const devices = await ha.hass.callWS({ type: 'config/device_registry/list' });
-                const out = {};
-                for (const d of devices) {
-                    if (d.name && d.id) {
-                        out[d.name] = d.id;
-                        if (['Flower Tent 1', 'Grow Room', 'Coco Drip Zone', 'Drying Tent 60/60'].includes(d.name)) {
-                            await ha.hass.callWS({
-                                type: 'config/device_registry/update',
-                                device_id: d.id,
-                                area_id: growArea.area_id,
-                            });
-                        }
-                    }
-                }
-                return out;
-            }"""
-        )
-
-    # 10-11) Device pages (Growbox & Irrigation Zone — auto-fitted without bottom card cutoffs)
-    for dev_name, prefix, max_h in (
+async def _capture_group_config(worker: _WorkerState, *, device_map: dict[str, str]) -> None:
+    """Capture Device pages, Integration Overview, and Setup Step 1 dialog without double load."""
+    for dev_name, shot_name, max_h in (
         ("Flower Tent 1", "device-growbox", MEASURE_HEIGHT),
         ("Coco Drip Zone", "device-irrigation-zone", 1800),
     ):
+        if not worker.wants(shot_name):
+            continue
         dev_id = device_map.get(dev_name)
-        if dev_id:
-            page.set_viewport_size({"width": WIDTH_WIDE, "height": MEASURE_HEIGHT})
-            page.goto(f"{BASE_URL}/config/devices/device/{dev_id}")
-            page.locator("ha-config-device-page").first.wait_for(timeout=20000)
-            _settle_ui(page, 1500)
-            _capture_fitted(
-                page,
-                OUTPUT_DIR / f"{prefix}-{mode}.png",
-                scope_tags=("ha-config-device-page",),
-                leaf_selectors=("ha-card", "ha-device-entities-card"),
-                max_height=max_h,
-            )
-
-    # 12) Setup Wizard Step 1 (tightly cropped dialog with realistic example name pre-filled)
-    page.set_viewport_size({"width": WIDTH_DIALOG, "height": 1200})
-    page.goto(f"{BASE_URL}/config/integrations/integration/kraut_control")
-    page.locator("ha-config-integration-page").first.wait_for(timeout=20000)
-    _settle_ui(page, 1000)
-    add_btn = (
-        page.get_by_role("button", name="Add service")
-        .or_(page.get_by_role("button", name="Add device"))
-        .or_(page.get_by_role("button", name="Add entry"))
-        .or_(page.get_by_role("button", name="Add hub"))
-    )
-    add_btn.first.click()
-    page.get_by_text("Tent temperature sensor").first.wait_for(timeout=15000)
-    _settle_ui(page, 800)
-    name_input = page.locator('input[name="name"]').first
-    try:
-        if name_input.is_visible(timeout=2000):
-            name_input.fill("Flower Tent 2")
-            page.wait_for_timeout(200)
-    except Exception:  # noqa: BLE001
-        pass
-    _capture_dialog_crop(page, OUTPUT_DIR / f"setup-step1-{mode}.png")
-
-    return device_map
-
-
-def _optimize_png(path: Path) -> tuple[int, int]:
-    """Optimize a PNG losslessly without ever reducing bit depth or color space."""
-    before = path.stat().st_size
-
-    oxipng = shutil.which("oxipng")
-    if oxipng:
-        subprocess.run(
-            [oxipng, "-o", "4", "--strip", "safe", "--nb", "--nc", "--quiet", str(path)],
-            check=False,
-            capture_output=True,
+        if not dev_id:
+            continue
+        await worker.navigate(
+            f"/config/devices/device/{dev_id}",
+            scope_tags=("ha-config-device-page",),
+            required_text=dev_name,
         )
-        return before, path.stat().st_size
-
-    optipng = shutil.which("optipng")
-    if optipng:
-        subprocess.run(
-            [optipng, "-o2", "-nb", "-nc", "-quiet", str(path)],
-            check=False,
-            capture_output=True,
+        await worker.capture_fitted(
+            shot_name,
+            scope_tags=("ha-config-device-page",),
+            leaf_selectors=("ha-card", "ha-device-entities-card"),
+            max_height=max_h,
         )
-        return before, path.stat().st_size
 
-    current_size = path.stat().st_size
-    with Image.open(path) as img:
-        buf = io.BytesIO()
-        img.save(buf, format="PNG", optimize=True, compress_level=9)
-        data = buf.getvalue()
-    if len(data) < current_size:
-        path.write_bytes(data)
-
-    return before, path.stat().st_size
-
-
-def _audit_screenshot_framing(directory: Path = OUTPUT_DIR) -> None:
-    """Report dimensions and warn if any screenshot has excessive empty bottom margin."""
-    targets = sorted(p for p in directory.glob("*-dark.png"))
-    if not targets:
+    wants_overview = worker.wants("integration-overview")
+    wants_setup = worker.wants("setup-step1")
+    if not (wants_overview or wants_setup):
         return
-    print("Screenshot framing audit (dark mode):")
-    for png in targets:
-        with Image.open(png) as img:
-            rgb = img.convert("RGB")
-            w, h = rgb.size
-            bg = rgb.getpixel((w - 1, h - 1))
-            empty_bottom = 0
-            for y in range(h - 1, -1, -1):
-                row_matches = all(rgb.getpixel((x, y)) == bg for x in range(0, w, max(1, w // 40)))
-                if row_matches:
-                    empty_bottom += 1
-                else:
-                    break
+
+    await worker.navigate(
+        "/config/integrations/integration/kraut_control",
+        scope_tags=("ha-config-integration-page",),
+        required_text="Add Lung Room",
+    )
+    if wants_overview:
+        await worker.capture_fitted(
+            "integration-overview",
+            scope_tags=("ha-config-integration-page",),
+            leaf_selectors=("ha-card", "ha-expansion-panel", "ha-config-entry-row"),
+        )
+
+    if wants_setup:
+        await worker.ensure_viewport(WIDTH_DIALOG, 1400)
+        add_btn = (
+            worker.page.get_by_role("button", name="Add service")
+            .or_(worker.page.get_by_role("button", name="Add device"))
+            .or_(worker.page.get_by_role("button", name="Add entry"))
+            .or_(worker.page.get_by_role("button", name="Add hub"))
+        )
+        await add_btn.first.click()
+        await worker.page.get_by_text("Tent temperature sensor").first.wait_for(timeout=15000)
+        name_input = worker.page.locator('input[name="name"]').first
+        try:
+            if await name_input.is_visible(timeout=2000):
+                await name_input.fill("Flower Tent 2")
+                await _wait_for_paint(worker.page)
+        except Exception:  # noqa: BLE001
+            pass
+        await worker.capture_dialog_crop("setup-step1")
+
+
+def _audit_dark_rgb(name: str, rgb: Image.Image) -> tuple[str, int, int, int] | None:
+    """Measure trailing uniform-color rows at the bottom of a dark-mode image using row bytes."""
+    if not name.endswith("-dark.webp"):
+        return None
+    w, h = rgb.size
+    raw = rgb.tobytes()
+    stride = w * 3
+    bg = raw[(h * stride) - 3 : h * stride]
+    step = max(1, w // 40)
+    sample_offsets = tuple(x * 3 for x in range(0, w, step))
+    empty_bottom = 0
+    for y in range(h - 1, -1, -1):
+        row_start = y * stride
+        if all(raw[row_start + off : row_start + off + 3] == bg for off in sample_offsets):
+            empty_bottom += 1
+        else:
+            break
+    return (name, w, h, empty_bottom)
+
+
+def _encode_webp_and_audit_worker(
+    png_bytes: bytes, path_str: str
+) -> tuple[int, int, tuple[str, int, int, int] | None]:
+    """Top-level picklable worker: encode raw PNG bytes to lossless RGB WebP and audit framing."""
+    path = Path(path_str)
+    with Image.open(io.BytesIO(png_bytes)) as img:
+        rgb = img.convert("RGB")
+        buf = io.BytesIO()
+        rgb.save(
+            buf,
+            format="WEBP",
+            lossless=True,
+            quality=WEBP_LOSSLESS_QUALITY,
+            method=WEBP_LOSSLESS_METHOD,
+        )
+        data = buf.getvalue()
+        audit = _audit_dark_rgb(path.name, rgb)
+    path.write_bytes(data)
+    return len(png_bytes), len(data), audit
+
+
+def _reoptimize_webp_and_audit_worker(
+    path_str: str,
+) -> tuple[int, int, tuple[str, int, int, int] | None]:
+    """Top-level picklable worker: re-encode an existing WebP losslessly and audit dark framing."""
+    path = Path(path_str)
+    before = path.stat().st_size
+    with Image.open(path) as img:
+        rgb = img.convert("RGB")
+        buf = io.BytesIO()
+        rgb.save(
+            buf,
+            format="WEBP",
+            lossless=True,
+            quality=WEBP_LOSSLESS_QUALITY,
+            method=WEBP_LOSSLESS_METHOD,
+        )
+        data = buf.getvalue()
+        audit = _audit_dark_rgb(path.name, rgb)
+    if len(data) < before:
+        path.write_bytes(data)
+    return before, path.stat().st_size, audit
+
+
+def _create_image_executor() -> ProcessPoolExecutor:
+    """Use a process pool to encode lossless WebP across CPU cores without GIL contention."""
+    max_workers = max(1, min(os.cpu_count() or 4, 8))
+    return ProcessPoolExecutor(max_workers=max_workers)
+
+
+def _report_optimization_and_audit(
+    results: list[tuple[int, int, tuple[str, int, int, int] | None]],
+) -> None:
+    if not results:
+        return
+    total_before = sum(b for b, _, _ in results)
+    total_after = sum(a for _, a, _ in results)
+    saved_pct = (100.0 * (total_before - total_after) / total_before) if total_before else 0.0
+    print(
+        f"Encoded {len(results)} WebPs (lossless RGB): "
+        f"{total_before / 1024:.0f} KB -> {total_after / 1024:.0f} KB (-{saved_pct:.0f}%)"
+    )
+    audits = sorted((a for _, _, a in results if a is not None), key=lambda item: item[0])
+    if audits:
+        print("Screenshot framing audit (dark mode):")
+        for name, w, h, empty_bottom in audits:
             flag = " [WARN: >80px blank bottom]" if empty_bottom > 80 else ""
-            print(f"  {png.name:<38} {w:4d}x{h:<4d} (bottom margin ~{empty_bottom:3d}px){flag}")
+            print(f"  {name:<39} {w:4d}x{h:<4d} (bottom margin ~{empty_bottom:3d}px){flag}")
 
 
 def _optimize_screenshots(directory: Path = OUTPUT_DIR) -> None:
-    """Losslessly optimize all generated light/dark PNG screenshots in ``directory``."""
+    """Losslessly re-optimize and audit all generated light/dark WebP screenshots in parallel."""
     targets = sorted(
-        p for p in directory.glob("*.png") if p.name.endswith(("-light.png", "-dark.png"))
+        p for p in directory.glob("*.webp") if p.name.endswith(("-light.webp", "-dark.webp"))
     )
     if not targets:
         return
-    total_before = 0
-    total_after = 0
-    for png in targets:
-        b, a = _optimize_png(png)
-        total_before += b
-        total_after += a
-    saved_pct = (100.0 * (total_before - total_after) / total_before) if total_before else 0.0
-    print(
-        f"Optimized {len(targets)} PNGs (lossless truecolor): "
-        f"{total_before / 1024:.0f} KB -> {total_after / 1024:.0f} KB (-{saved_pct:.0f}%)"
+    with _create_image_executor() as executor:
+        results = list(executor.map(_reoptimize_webp_and_audit_worker, (str(p) for p in targets)))
+    _report_optimization_and_audit(results)
+
+
+async def _create_theme_context(
+    browser: Browser,
+    tokens: dict[str, Any],
+    *,
+    dark: bool,
+) -> BrowserContext:
+    ctx = await browser.new_context(
+        viewport={"width": WIDTH_WIDE, "height": MEASURE_HEIGHT},
+        device_scale_factor=1,
+        color_scheme="dark" if dark else "light",
+        reduced_motion="reduce",
+        timezone_id=DEMO_TIMEZONE,
+        locale="en-US",
     )
+    await _inject_auth(ctx, tokens, dark=dark)
+    return ctx
 
 
-def _capture_all(tokens: dict[str, Any], *, entry1_id: str) -> None:
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+async def _capture_theme_parallel(
+    context: BrowserContext,
+    *,
+    mode: str,
+    entry1_id: str,
+    device_map: dict[str, str],
+    selected: set[str],
+    workers_per_theme: int,
+    submit_png: Any,
+    ai_gate: _AiCheckGate,
+) -> None:
+    """Run selected view groups across ``workers_per_theme`` reusable SPA pages."""
+    group_tasks: list[Any] = [
+        lambda w: _capture_group_tents(w),
+        lambda w: _capture_group_subviews(w, entry1_id=entry1_id),
+        lambda w: _capture_group_field_guide(w, ai_gate=ai_gate),
+        lambda w: _capture_group_config(w, device_map=device_map),
+    ]
+    queue: asyncio.Queue[Any] = asyncio.Queue()
+    for task_fn in group_tasks:
+        queue.put_nowait(task_fn)
 
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        device_map: dict[str, str] = {}
+    async def _run_worker() -> None:
+        page = await context.new_page()
+        # Pin Date.now() / new Date() in Chromium without freezing timers or WS heartbeats.
+        await page.clock.set_fixed_time(DEMO_FIXED_NOW)
+        worker = _WorkerState(page=page, mode=mode, selected=selected, submit_png=submit_png)
+        try:
+            while not queue.empty():
+                task_fn = queue.get_nowait()
+                await task_fn(worker)
+        finally:
+            await page.close()
 
-        for mode, dark in (("light", False), ("dark", True)):
-            print(f"Capturing {mode} mode screenshots...")
-            ctx = browser.new_context(
-                viewport={"width": WIDTH_WIDE, "height": MEASURE_HEIGHT},
-                device_scale_factor=1,
-                color_scheme="dark" if dark else "light",
-                timezone_id=DEMO_TIMEZONE,
-                locale="en-US",
-            )
-            page = ctx.new_page()
-            # Pin Date.now() / new Date() in Chromium without freezing timers or WS heartbeats.
-            page.clock.set_fixed_time(DEMO_FIXED_NOW)
-            _inject_auth(page, tokens, dark=dark)
-            device_map = _capture_theme(
-                page,
+    num_pages = max(1, min(workers_per_theme, len(group_tasks)))
+    await asyncio.gather(*(_run_worker() for _ in range(num_pages)))
+
+
+async def _capture_all_async(
+    contexts: dict[str, BrowserContext],
+    *,
+    entry1_id: str,
+    device_map: dict[str, str],
+    selected: set[str],
+    workers_per_theme: int,
+    image_executor: ProcessPoolExecutor,
+) -> tuple[float, float]:
+    """Capture selected themes in parallel while pipelining lossless WebP encoding."""
+    await asyncio.to_thread(OUTPUT_DIR.mkdir, parents=True, exist_ok=True)
+    futures: list[Future[tuple[int, int, tuple[str, int, int, int] | None]]] = []
+
+    def _submit(png_bytes: bytes, path: Path) -> None:
+        futures.append(image_executor.submit(_encode_webp_and_audit_worker, png_bytes, str(path)))
+
+    t_cap_start = time.perf_counter()
+    theme_names = ", ".join(contexts.keys())
+    print(
+        f"Capturing {len(selected)} view(s) in {theme_names} mode "
+        f"({workers_per_theme} worker page(s)/theme)..."
+    )
+    ai_gate = _AiCheckGate()
+    await asyncio.gather(
+        *(
+            _capture_theme_parallel(
+                ctx,
                 mode=mode,
                 entry1_id=entry1_id,
                 device_map=device_map,
+                selected=selected,
+                workers_per_theme=workers_per_theme,
+                submit_png=_submit,
+                ai_gate=ai_gate,
             )
-            ctx.close()
+            for mode, ctx in contexts.items()
+        )
+    )
+    capture_elapsed = time.perf_counter() - t_cap_start
 
-        browser.close()
+    t_opt_wait = time.perf_counter()
+    results = [await asyncio.to_thread(fut.result) for fut in futures]
+    opt_wait_elapsed = time.perf_counter() - t_opt_wait
+    _report_optimization_and_audit(results)
+    return capture_elapsed, opt_wait_elapsed
 
-    _optimize_screenshots(OUTPUT_DIR)
-    _audit_screenshot_framing(OUTPUT_DIR)
 
-
-def _seed_demo_journal_and_metadata(token: str) -> None:
+async def _seed_demo_journal_and_metadata(client: _DemoClient) -> None:
     """Seed run metadata (incl. harvest target) and structured Grow Journal entries."""
-    _http_json(
+    await client.http_json(
         "POST",
         "/api/services/kraut_control/update_run_metadata",
         {
@@ -1786,7 +2269,6 @@ def _seed_demo_journal_and_metadata(token: str) -> None:
             "expected_harvest_day": 63,
             "harvest_slot_preference": "end_of_dark_period",
         },
-        token=token,
     )
     now_utc = DEMO_FIXED_NOW_UTC
     seeded_entries: tuple[dict[str, Any], ...] = (
@@ -1905,11 +2387,10 @@ def _seed_demo_journal_and_metadata(token: str) -> None:
         for pct_key in ("trichome_clear_pct", "trichome_cloudy_pct", "trichome_amber_pct"):
             if pct_key in entry_spec:
                 payload[pct_key] = entry_spec[pct_key]
-        _http_json(
+        await client.http_json(
             "POST",
             "/api/services/kraut_control/add_journal_entry",
             payload,
-            token=token,
         )
 
 
@@ -1939,20 +2420,283 @@ def _run_demo_hass(config_dir: str, iso_timestamp: str) -> int:
         return int(ha_main() or 0)
 
 
-def main() -> int:
-    if "--optimize-only" in sys.argv[1:]:
-        _optimize_screenshots(OUTPUT_DIR)
-        _audit_screenshot_framing(OUTPUT_DIR)
-        return 0
+def _parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Generate deterministic KrautControl README screenshots via local HA + Playwright."
+    )
+    parser.add_argument(
+        "--optimize-only",
+        action="store_true",
+        help="Losslessly re-optimize existing light/dark WebPs and run framing audit without HA.",
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=DEFAULT_WORKERS_PER_THEME,
+        help=f"Parallel Playwright worker pages per theme (default: {DEFAULT_WORKERS_PER_THEME}).",
+    )
+    parser.add_argument(
+        "--theme",
+        choices=("both", "light", "dark"),
+        default="both",
+        help="Theme(s) to capture (default: both).",
+    )
+    parser.add_argument(
+        "--only",
+        action="append",
+        default=[],
+        help=(
+            "Restrict capture to matching screenshot base names (glob or substring, repeatable "
+            "or comma-separated, e.g. --only dashboard-tent --only 'field-guide-*')."
+        ),
+    )
+    return parser.parse_args(argv)
 
+
+def _resolve_selected_shots(only_filters: list[str]) -> set[str]:
+    if not only_filters:
+        return set(ALL_SHOT_NAMES)
+    patterns = [part.strip() for raw in only_filters for part in raw.split(",") if part.strip()]
+    if not patterns:
+        return set(ALL_SHOT_NAMES)
+    matched = {
+        name
+        for name in ALL_SHOT_NAMES
+        if any(fnmatch.fnmatch(name, pat) or pat in name for pat in patterns)
+    }
+    if not matched:
+        raise ValueError(
+            f"--only patterns {patterns!r} matched no screenshots. "
+            f"Valid names: {', '.join(ALL_SHOT_NAMES)}"
+        )
+    return matched
+
+
+async def _run_tending_buttons(client: _DemoClient) -> None:
+    """Press tending buttons once, restore dimmer to 100%, and resume autopilot."""
+    for btn in (
+        "button.flower_tent_1_maintenance_pause_30_min",
+        "button.flower_tent_1_inspection_light_10_min",
+    ):
+        try:
+            await client.http_json("POST", "/api/services/button/press", {"entity_id": btn})
+        except RuntimeError:
+            if "inspection_light" not in btn:
+                raise
+    await client.http_json(
+        "POST",
+        "/api/services/input_number/set_value",
+        {"entity_id": "input_number.tent_1_light_pct_sim", "value": 100},
+    )
+    light_deadline = time.monotonic() + 15.0
+    while time.monotonic() < light_deadline:
+        lst = await client.http_json("GET", "/api/states/light.grow_light")
+        if int(lst.get("attributes", {}).get("brightness") or 0) >= 250:
+            break
+        await asyncio.sleep(0.1)
+    await client.http_json(
+        "POST",
+        "/api/services/button/press",
+        {"entity_id": "button.flower_tent_1_resume_autopilot"},
+    )
+
+
+async def _run_bounded_irrigation_pulse(client: _DemoClient, pulse_started: float) -> None:
+    """Bump simulated VWC mid-pulse (41.5 -> 46.5%) and wait for the 12s pulse to complete."""
+    remaining_bump = 3.5 - (time.monotonic() - pulse_started)
+    if remaining_bump > 0:
+        await asyncio.sleep(remaining_bump)
+    await client.http_json(
+        "POST",
+        "/api/services/input_number/set_value",
+        {"entity_id": "input_number.tent_1_soil_vwc_sim", "value": 46.5},
+    )
+    irr_deadline = time.monotonic() + 25.0
+    while time.monotonic() < irr_deadline:
+        st = await client.http_json("GET", "/api/states/sensor.coco_drip_zone_irrigation_status")
+        if st.get("state") == "idle":
+            return
+        await asyncio.sleep(0.15)
+
+
+async def _run_overlapped_demo_setup(
+    client: _DemoClient,
+) -> dict[str, str]:
+    """Configure Tent 2, automations, area/device registry, and journal while Tent 1 pulses."""
+    print("Configuring Drying Tent 60/60, automations, registry & journal during pulse...")
+    entry2_id = await _create_tent_2_entry(client)
+    await _wait_for_populated_states(
+        client,
+        [
+            "sensor.drying_tent_60_60_canopy_temperature",
+            "sensor.drying_tent_60_60_leaf_vpd",
+        ],
+    )
+    await _seed_drying_tent_state(client, entry2_id)
+    await _wait_for_populated_states(client, ["sensor.drying_tent_60_60_leaf_vpd"])
+    await _create_demo_automations(client)
+    device_map = await _ensure_grow_room_area_and_device_map(client)
+    await _seed_demo_journal_and_metadata(client)
+    return device_map
+
+
+async def _run_demo_session(
+    *,
+    selected: set[str],
+    themes: tuple[tuple[str, bool], ...],
+    workers_per_theme: int,
+    t_total_start: float,
+) -> None:
+    timeout = aiohttp.ClientTimeout(total=30)
+    connector = aiohttp.TCPConnector(limit=16)
+    async with aiohttp.ClientSession(timeout=timeout, connector=connector) as session:
+        client = _DemoClient(session=session)
+        try:
+            print("Starting local Home Assistant demo instance...")
+            await _wait_for_ha(client, timeout_s=90.0)
+            t_ha_ready = time.perf_counter()
+
+            print("Completing onboarding...")
+            tokens = await _complete_onboarding(client)
+            print("Waiting for mock entities...")
+            await _wait_for_entities(
+                client,
+                [
+                    "sensor.tent_1_temperature",
+                    "sensor.tent_1_humidity",
+                    "sensor.tent_1_lower_temperature",
+                    "sensor.tent_1_lower_humidity",
+                    "sensor.tent_1_co2",
+                    "light.grow_light",
+                    "fan.exhaust_fan",
+                    "switch.humidifier",
+                    "switch.dehumidifier",
+                    "switch.irrigation_pump",
+                    "sensor.tent_1_reservoir_ec",
+                    "sensor.tent_1_reservoir_ph",
+                    "sensor.tent_1_reservoir_water_temp",
+                    "sensor.jar_1_humidity",
+                    "sensor.jar_2_humidity",
+                    "sensor.lung_room_temperature",
+                    "binary_sensor.window",
+                    "fan.room_ventilation",
+                ],
+            )
+            print("Creating demo hops camera & offline AI advisor...")
+            camera_entity_id, _ = await asyncio.gather(
+                _create_demo_camera(client),
+                _create_demo_ai_task(client),
+            )
+            print("Configuring Flower Tent 1 & seeding 95-day (Flower Day 59) run history...")
+            entry1_id = await _create_tent_1_entry(client, camera_entity_id=camera_entity_id)
+            await _wait_for_populated_states(
+                client,
+                [
+                    "sensor.flower_tent_1_leaf_vpd",
+                    "sensor.coco_drip_zone_irrigation_status",
+                ],
+            )
+            await _seed_multi_phase_run_history(client, entry1_id, camera_entity_id)
+            await _wait_for_populated_states(
+                client,
+                [
+                    "sensor.flower_tent_1_leaf_vpd",
+                    "sensor.coco_drip_zone_irrigation_status",
+                ],
+            )
+            await _run_tending_buttons(client)
+
+            # Start the real 12s bounded irrigation pulse early and overlap all remaining
+            # setup work + Chromium/context startup behind it.
+            await client.http_json(
+                "POST",
+                "/api/services/button/press",
+                {"entity_id": "button.coco_drip_zone_water_now_bounded_pulse"},
+            )
+            pulse_started = time.monotonic()
+
+            async with async_playwright() as pw:
+                with _create_image_executor() as image_executor:
+
+                    async def _launch_browser_and_contexts() -> tuple[
+                        Browser, dict[str, BrowserContext]
+                    ]:
+                        browser = await pw.chromium.launch(headless=True)
+                        ctxs: dict[str, BrowserContext] = {}
+                        for mode, dark in themes:
+                            ctxs[mode] = await _create_theme_context(browser, tokens, dark=dark)
+                        return browser, ctxs
+
+                    _, device_map, (browser, contexts) = await asyncio.gather(
+                        _run_bounded_irrigation_pulse(client, pulse_started),
+                        _run_overlapped_demo_setup(client),
+                        _launch_browser_and_contexts(),
+                    )
+                    try:
+                        await _wait_for_populated_states(
+                            client,
+                            [
+                                "sensor.flower_tent_1_leaf_vpd",
+                                "sensor.drying_tent_60_60_canopy_temperature",
+                                "sensor.drying_tent_60_60_leaf_vpd",
+                            ],
+                        )
+                        await _wait_for_recorder_ready()
+                        print("Seeding 24h Recorder history for sparkline graphs...")
+                        await asyncio.to_thread(_seed_recorder_history)
+                        t_seed_done = time.perf_counter()
+
+                        capture_s, opt_wait_s = await _capture_all_async(
+                            contexts,
+                            entry1_id=entry1_id,
+                            device_map=device_map,
+                            selected=selected,
+                            workers_per_theme=workers_per_theme,
+                            image_executor=image_executor,
+                        )
+                    finally:
+                        for ctx in contexts.values():
+                            await ctx.close()
+                        await browser.close()
+
+            total_s = time.perf_counter() - t_total_start
+            print(
+                f"Timings: HA boot {t_ha_ready - t_total_start:.1f}s | "
+                f"seeding {t_seed_done - t_ha_ready:.1f}s | "
+                f"capture {capture_s:.1f}s | "
+                f"WebP wait {opt_wait_s:.1f}s | "
+                f"total {total_s:.1f}s"
+            )
+            print(f"Done! Screenshots saved to {OUTPUT_DIR}")
+        finally:
+            await client.close()
+
+
+def main() -> int:
     if len(sys.argv) >= 4 and sys.argv[1] == "--run-demo-hass":
         return _run_demo_hass(sys.argv[2], sys.argv[3])
+
+    args = _parse_args(sys.argv[1:])
+    if args.optimize_only:
+        t0 = time.perf_counter()
+        _optimize_screenshots(OUTPUT_DIR)
+        print(f"Optimize-only finished in {time.perf_counter() - t0:.2f}s")
+        return 0
+
+    selected = _resolve_selected_shots(args.only)
+    themes: tuple[tuple[str, bool], ...] = (
+        (("light", False), ("dark", True))
+        if args.theme == "both"
+        else ((args.theme, args.theme == "dark"),)
+    )
+    workers_per_theme = max(1, min(6, int(args.workers)))
 
     hass_bin = Path(sys.executable).parent / "hass"
     if not hass_bin.exists():
         print(f"ERROR: hass binary not found at {hass_bin}", file=sys.stderr)
         return 1
 
+    t_total_start = time.perf_counter()
     _prepare_demo_dir()
     env = os.environ.copy()
     env["PYTHONUNBUFFERED"] = "1"
@@ -1976,140 +2720,14 @@ def main() -> int:
         env=env,
     )
     try:
-        print("Starting local Home Assistant demo instance...")
-        _wait_for_ha(timeout_s=90.0)
-        print("Completing onboarding...")
-        tokens = _complete_onboarding()
-        token = tokens["access_token"]
-        print("Waiting for mock entities...")
-        _wait_for_entities(
-            token,
-            [
-                "sensor.tent_1_temperature",
-                "sensor.tent_1_humidity",
-                "sensor.tent_1_lower_temperature",
-                "sensor.tent_1_lower_humidity",
-                "sensor.tent_1_co2",
-                "light.grow_light",
-                "fan.exhaust_fan",
-                "switch.humidifier",
-                "switch.dehumidifier",
-                "switch.irrigation_pump",
-                "sensor.tent_1_reservoir_ec",
-                "sensor.tent_1_reservoir_ph",
-                "sensor.tent_1_reservoir_water_temp",
-                "sensor.jar_1_humidity",
-                "sensor.jar_2_humidity",
-                "sensor.lung_room_temperature",
-                "binary_sensor.window",
-                "fan.room_ventilation",
-            ],
-        )
-        print("Creating demo hops camera & offline AI advisor...")
-        camera_entity_id = _create_demo_camera(token)
-        _create_demo_ai_task(token)
-        print("Configuring KrautControl demo entries & subentries...")
-        entry1_id, entry2_id = _create_growbox_entries(token, camera_entity_id=camera_entity_id)
-        _wait_for_populated_states(
-            token,
-            [
-                "sensor.flower_tent_1_leaf_vpd",
-                "sensor.coco_drip_zone_irrigation_status",
-                "sensor.drying_tent_60_60_canopy_temperature",
-                "sensor.drying_tent_60_60_leaf_vpd",
-            ],
-        )
-        print("Seeding multi-phase 95-day (Flower Day 59) v1.1 run history for Flower Tent 1...")
-        _seed_multi_phase_run_history(token, entry1_id, camera_entity_id)
-        print("Seeding 60/60 equilibrium progress for Drying Tent 60/60...")
-        _seed_drying_tent_state(token, entry2_id)
-        _wait_for_populated_states(
-            token,
-            [
-                "sensor.flower_tent_1_leaf_vpd",
-                "sensor.coco_drip_zone_irrigation_status",
-                "sensor.drying_tent_60_60_leaf_vpd",
-            ],
-        )
-        print("Creating demo KrautControl automations...")
-        _create_demo_automations(token)
-        # Press tending buttons once so button tiles show real timestamps instead of HA's
-        # default "Unknown" state, restore the simulated dimmer to 100%, and THEN resume
-        # autopilot so manual-hold detection clears cleanly and Light/Dark both show Optimal.
-        for btn in (
-            "button.flower_tent_1_maintenance_pause_30_min",
-            "button.flower_tent_1_inspection_light_10_min",
-        ):
-            try:
-                _http_json(
-                    "POST",
-                    "/api/services/button/press",
-                    {"entity_id": btn},
-                    token=token,
-                )
-            except RuntimeError:
-                if "inspection_light" not in btn:
-                    raise
-        _http_json(
-            "POST",
-            "/api/services/input_number/set_value",
-            {"entity_id": "input_number.tent_1_light_pct_sim", "value": 100},
-            token=token,
-        )
-        light_deadline = time.monotonic() + 15.0
-        while time.monotonic() < light_deadline:
-            lst = _http_json("GET", "/api/states/light.grow_light", token=token)
-            if int(lst.get("attributes", {}).get("brightness") or 0) >= 250:
-                break
-            time.sleep(0.3)
-        _http_json(
-            "POST",
-            "/api/services/button/press",
-            {"entity_id": "button.flower_tent_1_resume_autopilot"},
-            token=token,
-        )
-        # Run one bounded 12s irrigation pulse and bump simulated VWC mid-pulse (41.5 -> 46.5%)
-        # to satisfy the ΔVWC watchdog and show realistic Activity & daily runtime.
-        _http_json(
-            "POST",
-            "/api/services/button/press",
-            {"entity_id": "button.coco_drip_zone_water_now_bounded_pulse"},
-            token=token,
-        )
-        time.sleep(3.5)
-        _http_json(
-            "POST",
-            "/api/services/input_number/set_value",
-            {"entity_id": "input_number.tent_1_soil_vwc_sim", "value": 46.5},
-            token=token,
-        )
-        irr_deadline = time.monotonic() + 25.0
-        while time.monotonic() < irr_deadline:
-            st = _http_json(
-                "GET",
-                "/api/states/sensor.coco_drip_zone_irrigation_status",
-                token=token,
+        asyncio.run(
+            _run_demo_session(
+                selected=selected,
+                themes=themes,
+                workers_per_theme=workers_per_theme,
+                t_total_start=t_total_start,
             )
-            if st.get("state") == "idle":
-                break
-            time.sleep(0.5)
-        _wait_for_populated_states(
-            token,
-            [
-                "sensor.flower_tent_1_leaf_vpd",
-                "sensor.drying_tent_60_60_canopy_temperature",
-                "sensor.drying_tent_60_60_leaf_vpd",
-            ],
         )
-        # Let Recorder flush live entity rows to SQLite before seeding 24h history against them.
-        time.sleep(2.0)
-        print("Seeding 24h Recorder history for sparkline graphs...")
-        _seed_recorder_history()
-        # Seed rich run metadata (incl. harvest target day 63) + staggered Grow Journal entries.
-        _seed_demo_journal_and_metadata(token)
-        print("Capturing screenshots with Playwright...")
-        _capture_all(tokens, entry1_id=entry1_id)
-        print(f"Done! Screenshots saved to {OUTPUT_DIR}")
         return 0
     except BaseException:
         log_fh.flush()

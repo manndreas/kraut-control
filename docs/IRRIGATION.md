@@ -125,7 +125,7 @@ scaling cleanly across `1..N` zones with:
   now** (showing budget- or watchdog-capped pulse durations and Standby/Drying
   cautions) and **Reset lockout**, plus a visual Lovelace Card Picker config form
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-irrigation-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-irrigation-light.png"><img alt="KrautControl Irrigation and Root-Zone dashboard card" src="./images/screenshots/dashboard-irrigation-dark.png" width="560"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-irrigation-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-irrigation-light.webp"><img alt="KrautControl Irrigation and Root-Zone dashboard card" src="./images/screenshots/dashboard-irrigation-dark.webp" width="560"></picture>
 
 ## Irrigation Zone Entities
 
