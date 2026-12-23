@@ -268,6 +268,62 @@ test("kraut-control-irrigation-card renders VWC bullet gauge, drift chips, inlin
       expect(nRect.left).toBeGreaterThanOrEqual(tRect.left - 1);
       expect(nRect.right).toBeLessThanOrEqual(tRect.right + 1);
     }
+
+    // Verify zero hitbox overlap (including <kc-tooltip> 7px touch halo) at 360px & 412px
+    const rectsOverlap = (
+      a: { left: number; right: number; top: number; bottom: number },
+      b: { left: number; right: number; top: number; bottom: number },
+    ): boolean => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+    const tipHitbox = (tipHost: HTMLElement) => {
+      const r = tipHost
+        .shadowRoot!.querySelector<HTMLElement>(".kc-tip-btn")!
+        .getBoundingClientRect();
+      return { left: r.left - 7, right: r.right + 7, top: r.top - 7, bottom: r.bottom + 7 };
+    };
+
+    pushPayload!({
+      ...payload,
+      server_now_utc: new Date().toISOString(),
+      zones: [
+        {
+          ...payload.zones[0],
+          status: "dark_window_blocked",
+          status_label: "Wartet auf Tag-Gießfenster",
+          severity: "info",
+          is_pulsing: false,
+          custom_vwc_override: true,
+        },
+      ],
+    });
+    for (const width of [360, 412]) {
+      wrapper.style.width = `${width}px`;
+      await nextFrame(card);
+      assertZeroOverflow(haCard!);
+
+      const vwcBtn = card
+        .shadowRoot!.querySelector<HTMLElement>(".irr-vwc-btn")!
+        .getBoundingClientRect();
+      const vwcTip = tipHitbox(
+        card.shadowRoot!.querySelector<HTMLElement>(".irr-vwc-target-wrap kc-tooltip")!,
+      );
+      const gBtn = card
+        .shadowRoot!.querySelector<HTMLElement>("button.irr-gauge")!
+        .getBoundingClientRect();
+      const darkTip = tipHitbox(
+        card.shadowRoot!.querySelector<HTMLElement>(".irr-state-line kc-tooltip")!,
+      );
+      const bBtn = card
+        .shadowRoot!.querySelector<HTMLElement>(".irr-budget-btn")!
+        .getBoundingClientRect();
+
+      expect(rectsOverlap(vwcBtn, gBtn)).toBe(false);
+      expect(rectsOverlap(vwcTip, gBtn)).toBe(false);
+      expect(rectsOverlap(vwcBtn, vwcTip)).toBe(false);
+      expect(rectsOverlap(gBtn, darkTip)).toBe(false);
+      expect(rectsOverlap(gBtn, bBtn)).toBe(false);
+      expect(rectsOverlap(darkTip, bBtn)).toBe(false);
+    }
   } finally {
     cleanup();
   }

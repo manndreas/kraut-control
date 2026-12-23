@@ -188,6 +188,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   duration units (`Std.`/`Min.`) and decimal ratios; guarded display-only
   `setConfig` updates, reconnect sync, short-day ramp clamping, watch keys for
   `lights_on_shift`/`inspection_light_active`, and dynamic card sizing.
+- **Irrigation & Root-Zone Card (`irrigation-card`):** Aligned widget
+  `can_water_now` and `next_interval_at_iso` with fail-closed manual watering
+  when the leak sensor is offline (with updated EN/DE banner copy and disabled
+  reason), checked all composite adapter `watched_entity_ids` for
+  `actuator_unavailable`, added `status_standby` translations and `Drying` /
+  `Curing` cold-start standby handling, and preserved full `sensor_unavailable`
+  status labels; eliminated vertical hitbox overlaps between VWC buttons,
+  `<kc-tooltip>` halos, bullet gauges, and budget controls at `412 px` /
+  `360 px`; upgraded Light/Dark WCAG 1.4.11 contrast across error badges,
+  tonal/confirm/advisor icons, status dots, VWC needles, and daily budget bars;
+  replaced invalid `<div>`-in-`<button>` gauge markup with `<span>`, added
+  zone-scoped `aria-label`s, `role="alert"` on offline leak banners, and focus
+  return on error dismiss; guarded display-only `setConfig` toggles, stale
+  in-flight actions across growbox switches, reconnect/`visibilitychange` clock
+  sync, fractional custom VWC bands, and `0 s` daily-cap budget tone.
 - **Dashboard Cards, Timers & Mobile Polish:** Preserved card content during
   brief refresh errors, fixed clock-skew countdown drift and stale `"1 min"`
   timers (syncing on browser tab resume), made Curing jar gauges

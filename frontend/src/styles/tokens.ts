@@ -653,7 +653,7 @@ export const KC_BUTTON_STYLES = css`
   }
 
   .kc-btn-tonal ha-icon {
-    color: var(--primary-color, #03a9f4);
+    color: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
     flex-shrink: 0;
   }
 
@@ -922,7 +922,7 @@ export const KC_CONFIRM_BAR_STYLES = css`
 
   .kc-confirm-text ha-icon {
     --mdc-icon-size: 17px;
-    color: var(--primary-color, #03a9f4);
+    color: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
     flex-shrink: 0;
     margin-top: 1px;
   }
@@ -957,6 +957,7 @@ export const KC_CONFIRM_BAR_STYLES = css`
  */
 export const KC_BULLET_GAUGE_STYLES = css`
   .kc-gauge-track {
+    display: block;
     position: relative;
     width: 100%;
     height: 8px;
