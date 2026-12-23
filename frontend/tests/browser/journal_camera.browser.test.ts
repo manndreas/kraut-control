@@ -708,18 +708,19 @@ test("native <dialog> Media Lightbox opens via showModal() in top layer with key
     expect(jrDialog instanceof HTMLDialogElement).toBe(true);
     expect(jrDialog.open).toBe(true);
     expect(jrDialog.matches(":modal")).toBe(true);
-    expect(jrDialog.textContent).toContain("1 / 2");
+    // Gallery renders snapshots newest-first, so the first tile opens index 2 / 2.
+    expect(jrDialog.textContent).toContain("2 / 2");
     assertZeroOverflow(jrDialog);
 
-    // Focus close button so ArrowRight navigates snapshots rather than moving text caret
+    // Focus close button so ArrowLeft/ArrowRight navigate snapshots rather than moving text caret
     jrDialog.querySelector<HTMLButtonElement>('[data-close-lightbox="true"]')?.focus();
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", cancelable: true }));
-    await nextFrame(journalCard);
-    expect(jrDialog.textContent).toContain("2 / 2");
-
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", cancelable: true }));
     await nextFrame(journalCard);
     expect(jrDialog.textContent).toContain("1 / 2");
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", cancelable: true }));
+    await nextFrame(journalCard);
+    expect(jrDialog.textContent).toContain("2 / 2");
 
     // Native <dialog> cancel event closes lightbox cleanly
     jrDialog.dispatchEvent(new Event("cancel", { cancelable: true }));

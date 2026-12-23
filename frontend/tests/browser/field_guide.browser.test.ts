@@ -779,7 +779,7 @@ test("kraut-control-field-guide-card AI multi-turn conversation and Save-to-Jour
       expect.objectContaining({
         type: "kraut_control/save_ai_check_to_journal",
         text: "Late-flower VPD & RH consultation",
-        growbox: "AI Multi Tent",
+        growbox: "fg-ai-multi",
       }),
     );
     assertZeroOverflow(haCard);
