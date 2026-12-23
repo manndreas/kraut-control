@@ -290,6 +290,22 @@ def _build_growbox_view(
         if devices_path is not None:
             nav_card["devices_path"] = devices_path
 
+    # Column 2 combines Canopy & Leaf VPD with Irrigation & Substrate when present so
+    # all three desktop columns stay height-balanced without wrapping Irrigation onto row 2.
+    col2_cards: list[dict[str, Any]] = []
+    if (
+        canopy_sec := _build_canopy_physics_section(
+            entity_reg, entry, name=name, labels=labels, language=language
+        )
+    ) is not None:
+        col2_cards.extend(canopy_sec["cards"])
+    if (
+        irrigation_sec := _build_irrigation_section(
+            entry, name=name, labels=labels, language=language
+        )
+    ) is not None:
+        col2_cards.extend(irrigation_sec["cards"])
+
     candidate_sections: list[dict[str, Any] | None] = [
         _build_cockpit_section(
             entity_reg,
@@ -304,11 +320,8 @@ def _build_growbox_view(
             standalone=standalone,
             sidebar_enabled=sidebar_enabled,
         ),
-        _build_canopy_physics_section(
-            entity_reg, entry, name=name, labels=labels, language=language
-        ),
+        {"type": "grid", "cards": col2_cards} if col2_cards else None,
         {"type": "grid", "cards": col3_cards} if col3_cards else None,
-        _build_irrigation_section(entry, name=name, labels=labels, language=language),
         standalone_drying_sec,
     ]
     return {

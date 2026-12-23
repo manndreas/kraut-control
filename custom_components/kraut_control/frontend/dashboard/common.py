@@ -39,6 +39,7 @@ from ..const import (
 
 _NUMERIC_INPUT_FEATURE: list[dict[str, Any]] = [{"type": "numeric-input", "style": "buttons"}]
 _LOGBOOK_ROWS = 8
+_LUNG_ROOM_LOGBOOK_ROWS = 5
 
 _ENTITY_REG_CACHE: ContextVar[dict[tuple[int, str], dict[str, er.RegistryEntry]] | None] = (
     ContextVar("kraut_control_dashboard_er_cache", default=None)

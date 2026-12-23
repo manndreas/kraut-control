@@ -178,7 +178,7 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-tier-btn {
     gap: 6px;
     min-height: 34px;
-    padding: 5.5px 11px 4.5px;
+    padding: 6px 11px 4px;
     max-width: 100%;
   }
 
@@ -210,7 +210,7 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-tier-count {
     min-height: 20px;
-    padding: 1.5px 6px 0.5px;
+    padding: 2px 6px 0;
     border-color: transparent;
     background: color-mix(in srgb, var(--warning-color, #ffa600) 18%, transparent);
   }
@@ -935,7 +935,7 @@ export const SETTINGS_CARD_STYLES = css`
     align-items: center;
     gap: 5px;
     min-height: 32px;
-    padding: 4px 10px;
+    padding: 5px 10px 3px;
     border-radius: var(--kc-radius-s);
     border: 1px solid var(--kc-border-strong);
     background: var(--kc-surface-subtle);
@@ -943,10 +943,15 @@ export const SETTINGS_CARD_STYLES = css`
     text-decoration: none;
     font-size: var(--kc-font-xs);
     font-weight: 600;
+    line-height: 1.2;
     white-space: nowrap;
     flex-shrink: 0;
     --mdc-icon-size: 14px;
     transition: border-color 0.14s ease, background-color 0.14s ease;
+  }
+
+  .sh-link-btn ha-icon {
+    transform: translateY(-1px);
   }
 
   .sh-link-btn:hover {

@@ -120,7 +120,7 @@ export const DIAGNOSTICS_TAB_STYLES = css`
   .diag-zone-btn {
     flex: 1 1 auto;
     min-height: 36px;
-    padding: 5px 8px;
+    padding: 6px 8px 4px;
     font-size: var(--kc-font-xs);
     white-space: nowrap;
     text-align: center;
@@ -157,7 +157,7 @@ export const DIAGNOSTICS_TAB_STYLES = css`
     .diag-zone-btn {
       white-space: normal;
       min-height: 32px;
-      padding: 4px 7px;
+      padding: 5px 7px 3px;
       line-height: 1.2;
     }
   }

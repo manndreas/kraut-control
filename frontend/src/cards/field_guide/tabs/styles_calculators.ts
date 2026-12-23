@@ -20,7 +20,7 @@ export const CALCULATORS_TAB_STYLES = css`
   }
   .calc-subnav-btn {
     min-height: 36px;
-    padding: 5px 8px;
+    padding: 6px 8px 4px;
     font-size: var(--kc-font-xs);
     white-space: nowrap;
     --mdc-icon-size: 16px;
@@ -41,7 +41,7 @@ export const CALCULATORS_TAB_STYLES = css`
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .calc-subnav-btn {
-      padding: 5px 6px;
+      padding-inline: 6px;
       gap: 4px;
       --mdc-icon-size: 15px;
     }
@@ -85,7 +85,7 @@ export const CALCULATORS_TAB_STYLES = css`
   }
   .calc-reset-btn {
     min-height: 30px;
-    padding: 4px 10px;
+    padding: 5px 10px 3px;
     flex-shrink: 0;
   }
   .calc-workspace {
@@ -136,7 +136,7 @@ export const CALCULATORS_TAB_STYLES = css`
   }
   .calc-mode-seg .kc-seg-btn {
     min-height: 28px;
-    padding: 3px 10px;
+    padding: 4px 10px 2px;
     font-size: var(--kc-font-xs);
   }
   .calc-basis-banner {
@@ -219,7 +219,7 @@ export const CALCULATORS_TAB_STYLES = css`
     margin-top: 4px;
   }
   .calc-preset-chip {
-    padding: 3.5px 10px 2.5px;
+    padding-inline: 10px;
   }
   .calc-tip-label {
     display: inline-flex;
@@ -411,7 +411,7 @@ export const CALCULATORS_TAB_STYLES = css`
     box-sizing: border-box;
     white-space: normal;
     flex-shrink: 1;
-    padding: 5px 10px;
+    padding: 6px 10px 4px;
     border-radius: var(--kc-radius-m);
     font-size: var(--kc-font-xs);
     font-weight: 500;
@@ -423,6 +423,7 @@ export const CALCULATORS_TAB_STYLES = css`
   .calc-status-pill ha-icon {
     flex-shrink: 0;
     margin-top: 1px;
+    transform: translateY(-1px);
   }
   .calc-status-pill.badge-ok {
     background: color-mix(in srgb, var(--success-color, #43a047) 12%, var(--kc-surface-card));

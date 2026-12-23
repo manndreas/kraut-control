@@ -238,7 +238,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-filter-chip {
     min-height: 30px;
-    padding: 4.5px 10px 3.5px;
+    padding: 5px 10px 3px;
     border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 45%, transparent);
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 11%, transparent);
     color: var(--primary-text-color);
@@ -285,7 +285,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-clear-chip {
     min-height: 28px;
-    padding: 3.5px 10px 2.5px;
+    padding: 5px 10px 3px;
   }
 
   .jr-day-climate-grid {
@@ -608,7 +608,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-cam-tab {
     min-height: 30px;
-    padding: 4px 10px;
+    padding: 5px 10px 3px;
     font-size: var(--kc-font-xs);
     gap: 5px;
     max-width: 100%;

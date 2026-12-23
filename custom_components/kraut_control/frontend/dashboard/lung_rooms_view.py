@@ -17,7 +17,7 @@ from ...identifiers import config_entry_unique_id, entry_display_name
 from ...models import KrautControlConfigEntry
 from ..const import LUNG_ROOMS_VIEW_PATH
 from .common import (
-    _LOGBOOK_ROWS,
+    _LUNG_ROOM_LOGBOOK_ROWS,
     _NUMERIC_INPUT_FEATURE,
     _external_entity_tile,
     _fallback_grid_section,
@@ -90,13 +90,24 @@ def _build_lung_room_status_section(
             }
         )
     window_cards: list[dict[str, Any]] = []
+    window_eids: list[str] = []
     raw_windows = primary_sub.data.get(CONF_WINDOW_SENSORS)
     if isinstance(raw_windows, (list, tuple)):
         for win_eid in raw_windows:
             if isinstance(win_eid, str) and win_eid.strip():
-                window_cards.append(_external_entity_tile(win_eid.strip()))
+                clean_win = win_eid.strip()
+                window_eids.append(clean_win)
+                window_cards.append(_external_entity_tile(clean_win))
     status_cards.extend(_pack_variable_tiles(window_cards))
     if include_activity and (room_logbook_eids := shared_room_status_eids.get(room_key)):
+        activity_eids: list[str] = list(room_logbook_eids)
+        for win_eid in window_eids:
+            if win_eid not in activity_eids:
+                activity_eids.append(win_eid)
+        for room_adapter in primary_entry.runtime_data.coordinator.room_adapters.values():
+            adapter_eid = getattr(room_adapter, "entity_id", None)
+            if isinstance(adapter_eid, str) and adapter_eid and adapter_eid not in activity_eids:
+                activity_eids.append(adapter_eid)
         status_cards.extend(
             [
                 {
@@ -107,9 +118,9 @@ def _build_lung_room_status_section(
                 },
                 {
                     "type": "logbook",
-                    "entities": list(room_logbook_eids),
+                    "entities": activity_eids,
                     "hours_to_show": 24,
-                    "grid_options": {"columns": "full", "rows": _LOGBOOK_ROWS},
+                    "grid_options": {"columns": "full", "rows": _LUNG_ROOM_LOGBOOK_ROWS},
                 },
             ]
         )

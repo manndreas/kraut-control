@@ -70,7 +70,7 @@ export const JOURNAL_BASE_STYLES = css`
   .jr-toolbar-actions .kc-btn-tonal {
     min-height: 40px;
     height: 40px;
-    padding: 0 14px;
+    padding: 7px 14px 5px;
     white-space: nowrap;
   }
 
@@ -389,7 +389,7 @@ export const JOURNAL_RESPONSIVE_STYLES = css`
       grid-template-columns: repeat(4, minmax(0, 1fr));
     }
     .jr-tabs .kc-seg-btn {
-      padding: 4px 5px;
+      padding-inline: 5px;
       gap: 5px;
     }
     .jr-view-controls {

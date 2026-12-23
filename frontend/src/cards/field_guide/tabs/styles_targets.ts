@@ -38,7 +38,6 @@ export const TARGETS_TAB_STYLES = css`
   .targets-metric-seg .kc-seg-btn,
   .targets-genetics-seg .kc-seg-btn {
     min-height: 30px;
-    padding: 4px 10px;
     font-size: var(--kc-font-xs);
     white-space: nowrap;
   }
@@ -57,7 +56,7 @@ export const TARGETS_TAB_STYLES = css`
     }
     .targets-metric-seg .kc-seg-btn,
     .targets-genetics-seg .kc-seg-btn {
-      padding: 4px 6px;
+      padding-inline: 6px;
       text-align: center;
       white-space: normal;
       line-height: 1.2;
@@ -133,7 +132,7 @@ export const TARGETS_TAB_STYLES = css`
   .targets-light-pill {
     display: inline-flex;
     align-items: center;
-    padding: 2px 7px;
+    padding: 3px 7px 1px;
     border-radius: var(--kc-radius-s);
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-subtle);
@@ -141,7 +140,7 @@ export const TARGETS_TAB_STYLES = css`
     font-size: var(--kc-font-xs);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
-    line-height: 1.25;
+    line-height: 1.2;
   }
   .targets-dual-val {
     display: flex;

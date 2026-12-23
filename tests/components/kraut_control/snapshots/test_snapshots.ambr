@@ -1084,6 +1084,22 @@
                 'suppress_mold_alert_banner': True,
                 'type': 'custom:kraut-control-climate-chart-card',
               }),
+              dict({
+                'heading': 'Irrigation & Substrate',
+                'heading_style': 'title',
+                'icon': 'mdi:watering-can-outline',
+                'type': 'heading',
+              }),
+              dict({
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
+                'growbox': 'Snapshot Growbox',
+                'language': 'en',
+                'show_header': False,
+                'type': 'custom:kraut-control-irrigation-card',
+              }),
             ]),
             'type': 'grid',
           }),
@@ -1179,27 +1195,6 @@
                 }),
                 'name': 'Quiet-hours schedule',
                 'type': 'tile',
-              }),
-            ]),
-            'type': 'grid',
-          }),
-          dict({
-            'cards': list([
-              dict({
-                'heading': 'Irrigation & Substrate',
-                'heading_style': 'title',
-                'icon': 'mdi:watering-can-outline',
-                'type': 'heading',
-              }),
-              dict({
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'growbox': 'Snapshot Growbox',
-                'language': 'en',
-                'show_header': False,
-                'type': 'custom:kraut-control-irrigation-card',
               }),
             ]),
             'type': 'grid',
@@ -1476,7 +1471,7 @@
                 ]),
                 'grid_options': dict({
                   'columns': 'full',
-                  'rows': 8,
+                  'rows': 5,
                 }),
                 'hours_to_show': 24,
                 'type': 'logbook',

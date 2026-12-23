@@ -176,8 +176,8 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     assert single_dash["views"][3]["path"] == "lung-rooms"
     assert single_dash["views"][4]["path"] == "field-guide"
     assert single_dash["views"][5]["path"] == "settings"
-    # Main tab stays compact: Cockpit, Canopy, Col3, Irrigation, Drying/Curing = 5 sections
-    assert len(single_dash["views"][0]["sections"]) == 5
+    # Main tab stays compact: Cockpit, Canopy+Irrigation, Col3, Drying/Curing = 4 sections
+    assert len(single_dash["views"][0]["sections"]) == 4
 
     diag = await async_get_config_entry_diagnostics(hass, entry)
     assert diag["entry"]["options"][CONF_OUTDOOR_WEATHER_ENTITY] == REDACTED

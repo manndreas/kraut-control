@@ -359,7 +359,7 @@ export class KrautControlNavCard extends LitElement {
 
       .nav-counter-fallback .kc-retry-btn {
         min-height: 26px;
-        padding: 3px 9px;
+        padding: 4px 9px 2px;
       }
 
       .nav-empty-wrap {
@@ -368,7 +368,7 @@ export class KrautControlNavCard extends LitElement {
 
       @container (max-width: 340px) {
         .nav-badge {
-          padding: 2.5px 7px 1.5px;
+          padding-inline: 7px;
           gap: 3px;
         }
       }

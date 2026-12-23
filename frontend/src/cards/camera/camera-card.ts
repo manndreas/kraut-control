@@ -1231,11 +1231,9 @@ export class KrautControlCameraCard extends LitElement {
                 : nothing
             }
 
-            <span class="cam-spacer"></span>
-
             <button
               type="button"
-              class="kc-icon-btn"
+              class="kc-icon-btn cam-fullscreen-btn"
               data-action="open-more-info"
               aria-label=${
                 isFloweringDark

@@ -579,7 +579,7 @@ export const ACTUATORS_CARD_STYLES = css`
 
   .ac-limit-chip {
     --ac-limit-accent: var(--info-color, #039be5);
-    padding: 2px 7px;
+    padding-inline: 7px;
     font-size: var(--kc-font-xs);
     font-weight: 600;
     line-height: var(--kc-lh-tight);

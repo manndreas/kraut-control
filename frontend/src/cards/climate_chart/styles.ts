@@ -260,7 +260,7 @@ export const CLIMATE_CHART_STYLES = css`
   /* Match 36px outer height across .cc-ranges (28 + 6 pad + 2 border) and .cc-more-info-btn. */
   .cc-ranges .kc-seg-btn {
     min-height: 28px;
-    padding: 3px 9px;
+    padding: 4px 9px 2px;
   }
   .cc-more-info-btn {
     color: var(--secondary-text-color);
@@ -666,7 +666,7 @@ export const CLIMATE_CHART_STYLES = css`
   }
   .cc-strat-chip {
     gap: 4px;
-    padding: 2.5px 7px 1.5px;
+    padding-inline: 7px;
     --mdc-icon-size: 13px;
   }
   .cc-strat-chip.is-warn ha-icon {
@@ -681,7 +681,7 @@ export const CLIMATE_CHART_STYLES = css`
     gap: 4px;
     margin-inline-start: auto;
     min-height: 24px;
-    padding: 2.5px 8px 1.5px;
+    padding-inline: 8px;
     color: var(--secondary-text-color);
     --mdc-icon-size: 13px;
   }
@@ -797,7 +797,7 @@ export const CLIMATE_CHART_STYLES = css`
       gap: 6px;
     }
     .cc-ranges .kc-seg-btn {
-      padding: 3px 7px;
+      padding-inline: 7px;
     }
   }
 

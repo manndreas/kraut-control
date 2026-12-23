@@ -22,7 +22,7 @@ export const CHAPTERS_TAB_STYLES = css`
   }
   .hb-mode-btn {
     min-height: 32px;
-    padding: 4px 11px;
+    padding: 5px 11px 3px;
     font-size: var(--kc-font-xs);
     white-space: nowrap;
     --mdc-icon-size: 16px;
@@ -53,7 +53,7 @@ export const CHAPTERS_TAB_STYLES = css`
       width: 100%;
     }
     .hb-mode-btn {
-      padding: 4px 8px;
+      padding-inline: 8px;
     }
     .hb-search-row {
       flex: 0 0 auto;
@@ -69,7 +69,7 @@ export const CHAPTERS_TAB_STYLES = css`
     gap: 6px;
   }
   .hb-cat-chip {
-    padding: 4.5px 11px 3.5px;
+    padding-inline: 11px;
   }
   @container (max-width: 560px) {
     .hb-cat-strip-wrap {
@@ -94,7 +94,7 @@ export const CHAPTERS_TAB_STYLES = css`
       flex: 0 0 auto;
       white-space: nowrap;
       min-height: 32px;
-      padding: 4.5px 12px 3.5px;
+      padding-inline: 12px;
       scroll-snap-align: center;
     }
     .hb-cat-scroll {

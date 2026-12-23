@@ -74,10 +74,10 @@ export class KrautControlPriorityBadge extends LitElement {
         display: flex;
         align-items: center;
         gap: 6px;
-        padding: 2px 6px;
+        padding: 3px 6px 1px;
         border-radius: 5px;
         font-size: var(--kc-font-xs);
-        line-height: 1.3;
+        line-height: 1.2;
         color: var(--secondary-text-color);
       }
 

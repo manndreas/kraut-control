@@ -515,6 +515,18 @@ test("kraut-control-camera-card fits 360px/412px with zero overflow, fixed 16:9 
     assertZeroOverflow(haCard);
     checkTooltipClearance();
 
+    // At standalone card width (512px, matching 560px HA view), action bar stays on a single row
+    wrapper.style.width = "512px";
+    await nextFrame(card);
+    const actionBtns = Array.from(
+      card.shadowRoot!.querySelectorAll<HTMLElement>(".cam-actions button"),
+    );
+    expect(actionBtns.length).toBeGreaterThanOrEqual(4);
+    const firstBtnTop = actionBtns[0]!.getBoundingClientRect().top;
+    for (const btn of actionBtns) {
+      expect(Math.abs(btn.getBoundingClientRect().top - firstBtnTop)).toBeLessThanOrEqual(2);
+    }
+
     // Semantic <ul><li><button> strip opens Lightbox with <h2> title and closes via Escape
     const stripBtn = card.shadowRoot!.querySelector<HTMLButtonElement>(
       'ul.cam-strip > li > button[data-strip-index="0"]',
