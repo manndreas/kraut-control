@@ -1730,3 +1730,53 @@ test("kraut-control-overview-card hardens camera error stability, dark retry fal
     vi.useRealTimers();
   }
 });
+
+test("overview card renders manual operating mode pill and null disabled target bands", async () => {
+  assert.equal(operatingModeIcon("manual"), "mdi:tune-variant");
+  const card = document.createElement("kraut-control-overview-card") as InstanceType<
+    typeof KrautControlOverviewCard
+  >;
+  document.body.appendChild(card);
+  try {
+    const manualPayload = makeOverviewPayload({
+      operating_mode: "manual",
+      operating_mode_label: "Manual",
+      metrics: {
+        temp: {
+          value: 26.2,
+          unit: "°C",
+          target_band: null,
+          status: "neutral",
+          entity_id: "sensor.flower_tent_1_temp",
+        },
+        rh: {
+          value: 52.0,
+          unit: "%",
+          target_band: null,
+          hard_max: 68.0,
+          status: "neutral",
+          entity_id: "sensor.flower_tent_1_rh",
+        },
+        vpd: {
+          value: 1.12,
+          unit: "kPa",
+          target_band: [1.0, 1.2],
+          status: "in_range",
+          entity_id: "sensor.flower_tent_1_vpd",
+        },
+      },
+    });
+    card.setConfig({ growbox: "Flower Tent 1", language: "en" });
+    card.hass = {
+      language: "en",
+      states: {},
+      callWS: async <T>() => manualPayload as T,
+    };
+    await settle(card);
+    const pill = card.shadowRoot?.querySelector(".ov-mode-pill.mode-manual");
+    assert.ok(pill);
+    assert.ok(pill.textContent?.includes("Manual"));
+  } finally {
+    card.remove();
+  }
+});

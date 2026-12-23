@@ -22,7 +22,13 @@ from ..const import (
     docs_guide_base_url,
     docs_hardware_recipes_url,
 )
-from ..engine.models import EffectivePhaseTargets, GeneticsType, GrowthPhase, SubstrateType
+from ..engine.models import (
+    EffectivePhaseTargets,
+    GeneticsType,
+    GrowthPhase,
+    RangeBand,
+    SubstrateType,
+)
 from ..engine.profiles import (
     PHASE_PROFILES,
     SUBSTRATE_PROFILES,
@@ -250,6 +256,51 @@ def _build_deviation(
     }
 
 
+def _bands_equal(a: RangeBand, b: RangeBand) -> bool:
+    return (round(a.low, 2), round(a.high, 2)) == (round(b.low, 2), round(b.high, 2))
+
+
+def _append_axis_band_deviation(
+    items: list[dict[str, Any]],
+    *,
+    key: str,
+    label_key: str,
+    enabled: bool,
+    configured: RangeBand,
+    baseline: RangeBand,
+    fmt_band: Callable[[RangeBand, str], str],
+    source_fn: Callable[[str], str],
+) -> None:
+    if not enabled:
+        items.append(
+            _build_deviation(
+                key=key,
+                label_fn=lambda loc: t(loc, label_key),
+                recommended_fn=lambda loc: fmt_band(baseline, loc),
+                configured_fn=lambda loc: t(loc, "guide.deviations.axis_off"),
+                source_fn=source_fn,
+            )
+        )
+    elif not _bands_equal(configured, baseline):
+        items.append(
+            _build_deviation(
+                key=key,
+                label_fn=lambda loc: t(loc, label_key),
+                recommended_fn=lambda loc: fmt_band(baseline, loc),
+                configured_fn=lambda loc: fmt_band(configured, loc),
+                source_fn=source_fn,
+            )
+        )
+
+
+def _fmt_temp_band(band: RangeBand, loc: str) -> str:
+    return f"{format_band(band.low, band.high, loc)} °C"
+
+
+def _fmt_rh_band(band: RangeBand, loc: str) -> str:
+    return f"{format_band(band.low, band.high, loc)}{_pct_suffix(loc)}"
+
+
 def compute_tent_guide_deviations(
     phase: GrowthPhase,
     *,
@@ -275,6 +326,8 @@ def compute_tent_guide_deviations(
     clean_recipe = _inline_label(custom_recipe_name) if custom_recipe_name else None
 
     def _target_source(loc: str) -> str:
+        if effective_targets.is_manual_targets:
+            return t(loc, "guide.deviations.source_manual")
         if clean_recipe:
             return t(loc, "guide.deviations.source_recipe", name=clean_recipe)
         return t(loc, "guide.deviations.source_offset")
@@ -297,70 +350,40 @@ def compute_tent_guide_deviations(
             )
         )
 
-    if (
-        round(effective_targets.day_temp_c.low, 2),
-        round(effective_targets.day_temp_c.high, 2),
-    ) != (
-        round(baseline.day_temp_c.low, 2),
-        round(baseline.day_temp_c.high, 2),
-    ):
-        items.append(
-            _build_deviation(
-                key="day_temp",
-                label_fn=lambda loc: t(loc, "guide.deviations.day_temp"),
-                recommended_fn=lambda loc: (
-                    f"{format_band(baseline.day_temp_c.low, baseline.day_temp_c.high, loc)} °C"
-                ),
-                configured_fn=lambda loc: (
-                    f"{format_band(effective_targets.day_temp_c.low, effective_targets.day_temp_c.high, loc)} °C"
-                ),
-                source_fn=_target_source,
-            )
-        )
+    _append_axis_band_deviation(
+        items,
+        key="day_temp",
+        label_key="guide.deviations.day_temp",
+        enabled=effective_targets.control_temperature,
+        configured=effective_targets.day_temp_c,
+        baseline=baseline.day_temp_c,
+        fmt_band=_fmt_temp_band,
+        source_fn=_target_source,
+    )
 
-    if (
-        round(effective_targets.night_temp_c.low, 2),
-        round(effective_targets.night_temp_c.high, 2),
-    ) != (
-        round(baseline.night_temp_c.low, 2),
-        round(baseline.night_temp_c.high, 2),
+    if effective_targets.control_temperature and not _bands_equal(
+        effective_targets.night_temp_c, baseline.night_temp_c
     ):
         items.append(
             _build_deviation(
                 key="night_temp",
                 label_fn=lambda loc: t(loc, "guide.deviations.night_temp"),
-                recommended_fn=lambda loc: (
-                    f"{format_band(baseline.night_temp_c.low, baseline.night_temp_c.high, loc)} °C"
-                ),
-                configured_fn=lambda loc: (
-                    f"{format_band(effective_targets.night_temp_c.low, effective_targets.night_temp_c.high, loc)} °C"
-                ),
+                recommended_fn=lambda loc: _fmt_temp_band(baseline.night_temp_c, loc),
+                configured_fn=lambda loc: _fmt_temp_band(effective_targets.night_temp_c, loc),
                 source_fn=_target_source,
             )
         )
 
-    if (
-        round(effective_targets.target_rh_pct.low, 2),
-        round(effective_targets.target_rh_pct.high, 2),
-    ) != (
-        round(baseline.target_rh_pct.low, 2),
-        round(baseline.target_rh_pct.high, 2),
-    ):
-        items.append(
-            _build_deviation(
-                key="target_rh",
-                label_fn=lambda loc: t(loc, "guide.deviations.target_rh"),
-                recommended_fn=lambda loc: (
-                    f"{format_band(baseline.target_rh_pct.low, baseline.target_rh_pct.high, loc)}"
-                    f"{_pct_suffix(loc)}"
-                ),
-                configured_fn=lambda loc: (
-                    f"{format_band(effective_targets.target_rh_pct.low, effective_targets.target_rh_pct.high, loc)}"
-                    f"{_pct_suffix(loc)}"
-                ),
-                source_fn=_target_source,
-            )
-        )
+    _append_axis_band_deviation(
+        items,
+        key="target_rh",
+        label_key="guide.deviations.target_rh",
+        enabled=effective_targets.control_rh,
+        configured=effective_targets.target_rh_pct,
+        baseline=baseline.target_rh_pct,
+        fmt_band=_fmt_rh_band,
+        source_fn=_target_source,
+    )
 
     eff_vpd = effective_targets.target_leaf_vpd_kpa
     base_vpd = baseline.target_leaf_vpd_kpa
@@ -493,36 +516,55 @@ def build_phase_tip_payload(
 
     rh_unit = t(lang, "format.rh_unit")
     pct = _pct_suffix(lang)
-    day_temp_str = f"{format_band(targets.day_temp_c.low, targets.day_temp_c.high, lang)} °C"
-    rh_str = (
-        f"{format_band(targets.target_rh_pct.low, targets.target_rh_pct.high, lang)}{pct} {rh_unit}"
-    )
-    target_parts: list[str] = [day_temp_str, rh_str]
-    temp_target: PhaseTipTarget = {
-        "key": "temp",
-        "label": t(lang, "guide.ui.target_temp"),
-        "value": day_temp_str,
-    }
-    if (round(targets.night_temp_c.low, 2), round(targets.night_temp_c.high, 2)) != (
-        round(targets.day_temp_c.low, 2),
-        round(targets.day_temp_c.high, 2),
-    ):
-        night_band = format_band(targets.night_temp_c.low, targets.night_temp_c.high, lang)
-        temp_target["detail"] = f"{t(lang, 'guide.ui.night_prefix')} {night_band} °C"
-    elif targets.hours_on <= 0:
-        temp_target["detail"] = t(lang, "guide.ui.dark_24h")
-    structured_targets: list[PhaseTipTarget] = [
-        temp_target,
-        {
-            "key": "rh",
-            "label": t(lang, "guide.ui.target_rh"),
-            "value": rh_str,
-            "detail": (
-                f"{t(lang, 'guide.ui.max_prefix')} "
-                f"{format_number(targets.effective_max_rh_pct, lang)}{pct} {rh_unit}"
-            ),
-        },
-    ]
+    target_parts: list[str] = []
+    structured_targets: list[PhaseTipTarget] = []
+    if targets.control_temperature:
+        day_temp_str = f"{format_band(targets.day_temp_c.low, targets.day_temp_c.high, lang)} °C"
+        target_parts.append(day_temp_str)
+        temp_target: PhaseTipTarget = {
+            "key": "temp",
+            "label": t(lang, "guide.ui.target_temp"),
+            "value": day_temp_str,
+        }
+        if (round(targets.night_temp_c.low, 2), round(targets.night_temp_c.high, 2)) != (
+            round(targets.day_temp_c.low, 2),
+            round(targets.day_temp_c.high, 2),
+        ):
+            night_band = format_band(targets.night_temp_c.low, targets.night_temp_c.high, lang)
+            temp_target["detail"] = f"{t(lang, 'guide.ui.night_prefix')} {night_band} °C"
+        elif targets.hours_on <= 0:
+            temp_target["detail"] = t(lang, "guide.ui.dark_24h")
+        structured_targets.append(temp_target)
+    if targets.control_rh:
+        rh_str = (
+            f"{format_band(targets.target_rh_pct.low, targets.target_rh_pct.high, lang)}"
+            f"{pct} {rh_unit}"
+        )
+        target_parts.append(rh_str)
+        structured_targets.append(
+            {
+                "key": "rh",
+                "label": t(lang, "guide.ui.target_rh"),
+                "value": rh_str,
+                "detail": (
+                    f"{t(lang, 'guide.ui.max_prefix')} "
+                    f"{format_number(targets.effective_max_rh_pct, lang)}{pct} {rh_unit}"
+                ),
+            }
+        )
+    else:
+        max_rh_str = (
+            f"{t(lang, 'guide.ui.max_prefix')} "
+            f"{format_number(targets.effective_max_rh_pct, lang)}{pct} {rh_unit}"
+        )
+        target_parts.append(max_rh_str)
+        structured_targets.append(
+            {
+                "key": "rh",
+                "label": t(lang, "guide.ui.target_rh"),
+                "value": max_rh_str,
+            }
+        )
     if targets.target_leaf_vpd_kpa is not None:
         vpd_band = format_band(
             targets.target_leaf_vpd_kpa.low,

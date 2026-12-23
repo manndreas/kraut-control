@@ -39,6 +39,7 @@ from .models import (
     TickResult,
     TickSnapshot,
     ZoneKind,
+    is_standby_tick,
 )
 from .photoperiod import (
     advance_lights_on_shift,
@@ -302,10 +303,8 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
                 message_key="thermal_light_dimming_active",
             )
         )
-    elif (
-        light_decision.missing_temp_derating_active
-        and snapshot.operating_mode is not OperatingMode.STANDBY
-        and targets.phase is not GrowthPhase.CURING
+    elif light_decision.missing_temp_derating_active and not is_standby_tick(
+        snapshot.operating_mode, targets.phase
     ):
         safety_events.append(
             SafetyEvent(
@@ -345,8 +344,7 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
 
     empty_tank_actuator_ids = (
         check_empty_tank_wattage(snapshot.actuators, now, safety_events)
-        if snapshot.operating_mode is not OperatingMode.STANDBY
-        and targets.phase is not GrowthPhase.CURING
+        if not is_standby_tick(snapshot.operating_mode, targets.phase)
         else frozenset()
     )
     return TickContext(
@@ -604,11 +602,9 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
     ctx = _build_tick_context(snapshot, growbox_id=growbox_id)
 
     # Standby / Curing mode: release actuators & track telemetry only (P0 leak still locks valves,
-    # and explicit Inspection Light button still works safely with automatic turn-off on expiry)
-    if (
-        snapshot.operating_mode is OperatingMode.STANDBY
-        or snapshot.targets.phase is GrowthPhase.CURING
-    ):
+    # and explicit Inspection Light button still works safely with automatic turn-off on expiry).
+    # Explicit MANUAL mode still runs active climate control in CURING (with lights locked off).
+    if is_standby_tick(snapshot.operating_mode, snapshot.targets.phase):
         return _evaluate_standby_tick(ctx)
 
     plan = compute_climate_and_fan_plan(ctx)

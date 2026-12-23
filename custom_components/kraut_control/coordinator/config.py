@@ -66,6 +66,10 @@ from ..const import (
     DEFAULT_LUNG_ROOM_MAX_TEMP_C,
     DEFAULT_LUNG_ROOM_MIN_TEMP_C,
     DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
+    DEFAULT_MANUAL_NIGHT_TEMP_DROP_C,
+    DEFAULT_MANUAL_TARGET_RH_PCT,
+    DEFAULT_MANUAL_TARGET_TEMP_C,
+    DEFAULT_MANUAL_TARGET_VPD_KPA,
     DEFAULT_MAX_CIRCULATION_PCT,
     DEFAULT_MAX_EXHAUST_PCT,
     DEFAULT_MAX_LIGHT_INTENSITY_PCT,
@@ -89,6 +93,11 @@ from ..const import (
     OPT_DAY_TEMP_OFFSET_C,
     OPT_INSPECTION_DIM_ENABLED,
     OPT_LIGHT_INTENSITY_MODE,
+    OPT_MANUAL_NIGHT_TEMP_DROP_C,
+    OPT_MANUAL_TARGET_MODE,
+    OPT_MANUAL_TARGET_RH_PCT,
+    OPT_MANUAL_TARGET_TEMP_C,
+    OPT_MANUAL_TARGET_VPD_KPA,
     OPT_MAX_CIRCULATION_PCT,
     OPT_MAX_EXHAUST_PCT,
     OPT_MAX_LIGHT_INTENSITY_PCT,
@@ -104,11 +113,14 @@ from ..engine import (
     GeneticsType,
     GrowthPhase,
     LightIntensityMode,
+    ManualTargetMode,
+    OperatingMode,
     PhaseProfile,
     RangeBand,
     VentilationRecoveryType,
     get_phase_profile,
     resolve_effective_targets,
+    resolve_manual_targets,
 )
 from ..frontend.subscriptions import async_notify_frontend_update
 from ..identifiers import strip_actuator_role_prefix
@@ -403,20 +415,44 @@ def build_effective_targets(
         if CONF_PHOTOPERIOD_HOURS_ON in sub.data:
             hours_override = _opt_float(sub.data[CONF_PHOTOPERIOD_HOURS_ON])
 
-    return resolve_effective_targets(
+    carbon_filter_installed = bool(
+        data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)
+    )
+    propagation_dome_used = bool(opts.get(CONF_PROPAGATION_DOME_USED, False))
+    base_targets = resolve_effective_targets(
         phase_or_profile,
         genetics=genetics,
         autoflower_hours_on=_safe_float(
             opts.get(CONF_AUTOFLOWER_HOURS_ON), DEFAULT_AUTOFLOWER_HOURS_ON
         ),
         hours_on_override=hours_override,
-        carbon_filter_installed=bool(
-            data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)
-        ),
-        propagation_dome_used=bool(opts.get(CONF_PROPAGATION_DOME_USED, False)),
+        carbon_filter_installed=carbon_filter_installed,
+        propagation_dome_used=propagation_dome_used,
         day_temp_offset_c=_safe_float(opts.get(OPT_DAY_TEMP_OFFSET_C, 0.0), 0.0),
         night_temp_offset_c=_safe_float(opts.get(OPT_NIGHT_TEMP_OFFSET_C, 0.0), 0.0),
         vpd_offset_kpa=_safe_float(opts.get(OPT_VPD_OFFSET_KPA, 0.0), 0.0),
+    )
+    if stored_state.operating_mode is not OperatingMode.MANUAL:
+        return base_targets
+
+    target_mode = _safe_enum(
+        ManualTargetMode,
+        opts.get(OPT_MANUAL_TARGET_MODE),
+        ManualTargetMode.TEMP_VPD,
+    )
+    return resolve_manual_targets(
+        base_targets,
+        target_mode=target_mode,
+        target_temp_c=_safe_float(opts.get(OPT_MANUAL_TARGET_TEMP_C), DEFAULT_MANUAL_TARGET_TEMP_C),
+        target_rh_pct=_safe_float(opts.get(OPT_MANUAL_TARGET_RH_PCT), DEFAULT_MANUAL_TARGET_RH_PCT),
+        target_vpd_kpa=_safe_float(
+            opts.get(OPT_MANUAL_TARGET_VPD_KPA), DEFAULT_MANUAL_TARGET_VPD_KPA
+        ),
+        night_temp_drop_c=_safe_float(
+            opts.get(OPT_MANUAL_NIGHT_TEMP_DROP_C), DEFAULT_MANUAL_NIGHT_TEMP_DROP_C
+        ),
+        carbon_filter_installed=carbon_filter_installed,
+        propagation_dome_used=propagation_dome_used,
     )
 
 

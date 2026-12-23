@@ -33,7 +33,7 @@ from .models import (
     PriorityTier,
     RoleLoadCounters,
 )
-from .psychrometrics import would_dehumidifier_breach_temp_ceiling
+from .psychrometrics import rh_pct_for_leaf_vpd, would_dehumidifier_breach_temp_ceiling
 from .tick_status import TickContext, by_role
 
 _HUMIDIFIER_EXHAUST_HYSTERESIS_PCT: Final = 5.0
@@ -167,6 +167,26 @@ def build_tending_plan(
     )
 
 
+def _resolve_moisture_target_rh(ctx: TickContext, needs: ClimateNeeds) -> float:
+    """Resolve equivalent target RH% for smart humidifiers/dehumidifiers across target modes."""
+    targets = ctx.snapshot.targets
+    if (
+        needs.vpd_control_active
+        and not targets.control_rh
+        and ctx.grow_metrics is not None
+        and targets.target_leaf_vpd_kpa is not None
+    ):
+        return rh_pct_for_leaf_vpd(
+            ctx.grow_metrics.air_temp_c,
+            ctx.grow_metrics.leaf_temp_c,
+            targets.target_leaf_vpd_kpa.midpoint,
+            max_rh_pct=max(30.0, targets.effective_max_rh_pct - 2.0),
+        )
+    if targets.control_rh:
+        return targets.target_rh_pct.midpoint
+    return round(max(30.0, targets.effective_max_rh_pct - 5.0), 1)
+
+
 def _is_dehum_heat_mitigated(
     ctx: TickContext,
     needs: ClimateNeeds,
@@ -292,7 +312,8 @@ def compute_tent_appliance_plan(
     # at band edges, while safety/conflict guards always override immediately.
     temp_mid = needs.temp_band.midpoint
     cooler_continue_latch = (
-        has_cooler
+        targets.control_temperature
+        and has_cooler
         and prev_loop.cooler_latched
         and needs.t_tent is not None
         and needs.t_tent > temp_mid
@@ -318,27 +339,35 @@ def compute_tent_appliance_plan(
         desired_exhaust=desired_exhaust,
         effective_fan_cap=effective_fan_cap,
     )
+    dehum_temp_ceiling = (
+        needs.temp_band.high + 0.8
+        if targets.control_temperature
+        else snapshot.config.thermal_dim_start_c
+    )
     dehum_heat_blocked = (
         needs.t_tent is not None
         and not needs.mold_risk
-        and would_dehumidifier_breach_temp_ceiling(needs.t_tent, needs.temp_band.high + 0.8)
+        and would_dehumidifier_breach_temp_ceiling(needs.t_tent, dehum_temp_ceiling)
         and not dehum_heat_mitigated
     )
     # Use tent cooler as latent dehumidifier when in-tent dehumidifier is heat-trapped.
+    cooler_dehum_floor = (
+        needs.temp_band.low + _COOLER_DEHUM_LOW_BAND_MARGIN_C
+        if targets.control_temperature
+        else 18.0
+    )
     cooler_for_dehum = (
         needs.need_drying
         and dehum_heat_blocked
         and has_cooler
         and not needs.need_heating
         and not needs.suppress_cooler
-        and (
-            needs.t_tent is None
-            or needs.t_tent >= needs.temp_band.low + _COOLER_DEHUM_LOW_BAND_MARGIN_C
-        )
+        and (needs.t_tent is None or needs.t_tent >= cooler_dehum_floor)
     )
     want_cooler = cooler_for_temp or cooler_for_dehum
     heater_continue_latch = (
-        has_heater
+        targets.control_temperature
+        and has_heater
         and prev_loop.heater_latched
         and needs.t_tent is not None
         and needs.t_tent < temp_mid
@@ -387,7 +416,8 @@ def compute_tent_appliance_plan(
         dehum_above_midpoint = (
             ctx.grow_metrics.leaf_vpd_kpa < targets.target_leaf_vpd_kpa.midpoint
             or (
-                needs.rh_tent is not None
+                targets.control_rh
+                and needs.rh_tent is not None
                 and needs.rh_tent > targets.target_rh_pct.midpoint
                 and ctx.grow_metrics.leaf_vpd_kpa < targets.target_leaf_vpd_kpa.high
             )
@@ -395,10 +425,14 @@ def compute_tent_appliance_plan(
         hum_below_midpoint = ctx.grow_metrics.leaf_vpd_kpa > targets.target_leaf_vpd_kpa.midpoint
     else:
         dehum_above_midpoint = (
-            needs.rh_tent is not None and needs.rh_tent > targets.target_rh_pct.midpoint
+            targets.control_rh
+            and needs.rh_tent is not None
+            and needs.rh_tent > targets.target_rh_pct.midpoint
         )
         hum_below_midpoint = (
-            needs.rh_tent is not None and needs.rh_tent < targets.target_rh_pct.midpoint
+            targets.control_rh
+            and needs.rh_tent is not None
+            and needs.rh_tent < targets.target_rh_pct.midpoint
         )
     dehum_continue_latch = (
         has_dehum
@@ -487,6 +521,7 @@ def compute_tent_appliance_plan(
         if (needs.mold_risk and want_dehum)
         else PriorityTier.P3_AGRONOMIC_TARGET
     )
+    moisture_target_level = _resolve_moisture_target_rh(ctx, needs)
     hum_cmds, dehum_cmds = compute_mutually_exclusive_pair(
         snapshot,
         MutuallyExclusiveSpec(
@@ -498,7 +533,7 @@ def compute_tent_appliance_plan(
             secondary_prio=dehum_prio,
             primary_active_reason="vpd_humidifying",
             secondary_active_reason="dehumidifying",
-            target_level=targets.target_rh_pct.midpoint,
+            target_level=moisture_target_level,
             empty_tank_ids=ctx.empty_tank_actuator_ids,
             primary_empty_reason="humidifier_tank_empty_or_idle",
             secondary_empty_reason="dehumidifier_tank_empty_or_idle",
@@ -545,7 +580,11 @@ def compute_tent_appliance_plan(
             target_level=(
                 round(needs.temp_band.high - VPD_HEADROOM_MARGIN_C, 1)
                 if heater_active_reason == "vpd_thermal_headroom_heating"
-                else needs.temp_band.midpoint
+                else (
+                    needs.temp_band.midpoint
+                    if targets.control_temperature
+                    else round(snapshot.config.thermal_dim_start_c - 2.0, 1)
+                )
             ),
         ),
     )

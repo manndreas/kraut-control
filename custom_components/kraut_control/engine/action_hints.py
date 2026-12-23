@@ -30,12 +30,12 @@ from .models import (
     ControllerStatus,
     GrowthPhase,
     IrrigationHintZone,
-    OperatingMode,
     PersistentCounters,
     TickResult,
     TickSnapshot,
     VentilationFeasibility,
     ZoneKind,
+    is_standby_tick,
     is_vpd_control_active,
 )
 from .photoperiod import is_time_in_window
@@ -115,11 +115,8 @@ class _CandidateHint:
 
 
 def _is_mode_or_phase_suppressed(snapshot: TickSnapshot) -> bool:
-    """Return True when explicit Standby mode or Curing phase clears all active hint state."""
-    return (
-        snapshot.operating_mode is OperatingMode.STANDBY
-        or snapshot.targets.phase is GrowthPhase.CURING
-    )
+    """Return True when explicit Standby mode or passive Curing clears all active hint state."""
+    return is_standby_tick(snapshot.operating_mode, snapshot.targets.phase)
 
 
 def _is_temporarily_suppressed(result: TickResult) -> bool:
@@ -282,13 +279,26 @@ def _build_climate_hint_context(
 
     cfg = snapshot.config
     targets = snapshot.targets
+    high_temp_override = (
+        gm.air_temp_c > cfg.thermal_dim_start_c
+        and cfg.thermal_critical_shutoff_c > cfg.thermal_dim_start_c
+    )
     temp_band = targets.day_temp_c if result.is_lights_on else targets.night_temp_c
-    temp_err = temp_band.signed_error(gm.air_temp_c)
-    rh_excess = max(0.0, gm.relative_humidity_pct - targets.target_rh_pct.high)
+    temp_err = (
+        temp_band.signed_error(gm.air_temp_c)
+        if targets.control_temperature
+        else (max(0.0, gm.air_temp_c - cfg.thermal_dim_start_c) if high_temp_override else 0.0)
+    )
+    rh_excess = (
+        max(0.0, gm.relative_humidity_pct - targets.target_rh_pct.high)
+        if targets.control_rh
+        else 0.0
+    )
     vpd_active = is_vpd_control_active(
         is_lights_on=result.is_lights_on,
         phase=targets.phase,
         target_vpd=targets.target_leaf_vpd_kpa,
+        vpd_control_24h=targets.vpd_control_24h,
     )
     vpd_err = (
         targets.target_leaf_vpd_kpa.signed_error(gm.leaf_vpd_kpa)
@@ -297,10 +307,6 @@ def _build_climate_hint_context(
     )
     mold_risk = gm.condensation_risk or gm.relative_humidity_pct > targets.effective_max_rh_pct
     room_mold_breach = bool(result.lung_room_demand and result.lung_room_demand.room_mold_breach)
-    high_temp_override = (
-        gm.air_temp_c > cfg.thermal_dim_start_c
-        and cfg.thermal_critical_shutoff_c > cfg.thermal_dim_start_c
-    )
 
     lung = snapshot.lung_room
     window_open = bool(

@@ -26,7 +26,6 @@ from .models import (
     LimitInfo,
     LungRoomDemand,
     LungRoomStatus,
-    OperatingMode,
     PriorityTier,
     deduplicate_commands,
 )
@@ -906,7 +905,7 @@ def arbitrate_lung_room(
       Drying)* needs dehumidification, the higher-priority / mold-sensitive stage wins,
       preventing conflicting humidify + dehumidify activation.
     """
-    active = [d for d in demands if d.operating_mode is OperatingMode.AUTOPILOT]
+    active = [d for d in demands if d.operating_mode.is_active_control]
     # Fall back to all demands when standby so telemetry still reports strictest RH/quiet limits;
     # window_open always spans all demands because a shared room window affects every tent.
     rh_source = active if active else demands

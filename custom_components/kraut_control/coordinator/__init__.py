@@ -40,6 +40,11 @@ from ..const import (
     DEFAULT_TICK_INTERVAL_SECONDS,
     DOMAIN,
     OPT_DAY_TEMP_OFFSET_C,
+    OPT_MANUAL_NIGHT_TEMP_DROP_C,
+    OPT_MANUAL_TARGET_MODE,
+    OPT_MANUAL_TARGET_RH_PCT,
+    OPT_MANUAL_TARGET_TEMP_C,
+    OPT_MANUAL_TARGET_VPD_KPA,
     OPT_NIGHT_TEMP_OFFSET_C,
     OPT_VPD_OFFSET_KPA,
     SUBENTRY_TYPE_CURING_CONTAINER,
@@ -619,11 +624,16 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         )
         await self.async_refresh()
         async_notify_frontend_update(self.hass, entry_id=self.entry.entry_id, topic="config")
-        # Sidebar dashboard embeds VPD, temp target bands, and Field Guide leaf offsets.
+        # Sidebar dashboard embeds VPD, temp target bands, manual targets, and leaf offsets.
         if key in (
             OPT_VPD_OFFSET_KPA,
             OPT_DAY_TEMP_OFFSET_C,
             OPT_NIGHT_TEMP_OFFSET_C,
+            OPT_MANUAL_TARGET_MODE,
+            OPT_MANUAL_TARGET_TEMP_C,
+            OPT_MANUAL_TARGET_RH_PCT,
+            OPT_MANUAL_TARGET_VPD_KPA,
+            OPT_MANUAL_NIGHT_TEMP_DROP_C,
             CONF_DAY_LEAF_TEMP_OFFSET_C,
             CONF_NIGHT_LEAF_TEMP_OFFSET_C,
         ):

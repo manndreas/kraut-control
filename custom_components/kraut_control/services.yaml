@@ -63,6 +63,7 @@ start_new_run:
         select:
           options:
             - autopilot
+            - manual
             - advisor
             - standby
           translation_key: operating_mode

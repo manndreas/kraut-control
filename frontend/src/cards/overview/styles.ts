@@ -173,6 +173,10 @@ export const OVERVIEW_CARD_STYLES = css`
     color: color-mix(in srgb, #009688 78%, var(--primary-text-color));
   }
 
+  .ov-mode-pill.mode-manual ha-icon {
+    color: color-mix(in srgb, #f57c00 82%, var(--primary-text-color));
+  }
+
   .ov-mode-pill.mode-advisor ha-icon {
     color: color-mix(in srgb, #00acc1 78%, var(--primary-text-color));
   }

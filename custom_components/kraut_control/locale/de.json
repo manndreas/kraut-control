@@ -259,7 +259,7 @@
     "energy": "Energie & Kosten",
     "journal": "Grow-Tagebuch & Timeline",
     "activity": "Aktivität",
-    "confirm_change_operating_mode": "Betriebsmodus für {name} ändern? Ein Wechsel zwischen Autopilot, Advisor und Standby wirkt sofort auf alle geregelten Geräte.",
+    "confirm_change_operating_mode": "Betriebsmodus für {name} ändern? Ein Wechsel zwischen Autopilot, Manuell, Advisor und Standby wirkt sofort auf alle geregelten Geräte.",
     "confirm_change_growth_phase": "Wachstumsphase für {name} ändern? Ein Phasenwechsel passt sofort Klima-, VPD- und Lichtziele an.",
     "tile_pause": "Pause (30 Min.)",
     "tile_inspect": "Inspektion (10 Min.)",
@@ -965,7 +965,9 @@
       "irrigation_pulse": "Bewässerungs-Puls ({name})",
       "curing_burp": "Curing-Burp ({name})",
       "source_recipe": "Rezept: {name}",
+      "source_manual": "Manueller Modus",
       "source_offset": "Offset",
+      "axis_off": "Nicht geregelt",
       "source_autoflower": "Autoflower",
       "source_options": "Optionen",
       "source_zone": "Zonen-Einstellung",
@@ -1687,6 +1689,8 @@
       "lights_on_shift_active": "Sanfte Licht-Verschiebung aktiv: {current} → {target}",
       "akf_cap_active": "Begrenzt aktuell die Phasen-Feuchtegrenze auf 68 % zum Schutz des AKF.",
       "ir_leaf_overrides_offset": "Wird durch deinen Live-IR-Blatttemperatursensor übersteuert, solange dieser verfügbar ist.",
+      "manual_targets_only_in_manual_mode": "Nur aktiv, wenn der Betriebsmodus auf Manuell (Zielwerte) steht.",
+      "offsets_overridden_by_manual_mode": "Wird im Betriebsmodus Manuell (Zielwerte) ignoriert.",
       "recipe_active": "Aktuell aktives eigenes Phasen-Rezept.",
       "quiet_active_until": "Jetzt aktiv bis {time} (Sicherheitsstufen P0–P1 behalten Vorrang).",
       "quiet_armed_next": "Aktiviert · nächstes Fenster startet um {time}.",
@@ -1711,6 +1715,7 @@
     "enums": {
       "operating_mode": {
         "autopilot": "Autopilot",
+        "manual": "Manuell (Zielwerte)",
         "advisor": "Advisor",
         "standby": "Standby"
       },
@@ -1727,6 +1732,13 @@
         "manual_percent": "Manuelles Max. %",
         "phase_preset": "Phasen-Vorgabe %",
         "ppfd_target": "PPFD-Zielregelung"
+      },
+      "manual_target_mode": {
+        "temp_vpd": "Temperatur + Blatt-VPD",
+        "temp_rh": "Temperatur + rF",
+        "vpd_only": "Nur Blatt-VPD",
+        "rh_only": "Nur rF",
+        "temp_only": "Nur Temperatur"
       },
       "ventilation_recovery_type": {
         "none": "Keine Wärmerückgewinnung",
@@ -1866,6 +1878,26 @@
       "vpd_offset": {
         "label": "Blatt-VPD-Offset",
         "desc": "Temporäre Live-Verschiebung des Blatt-VPD-Zielbands der aktuellen Phase."
+      },
+      "manual_target_mode": {
+        "label": "Manuelle Zielachsen",
+        "desc": "Wählt im Modus Manuell die aktiv geregelten Klimaachsen (Temperatur, Blatt-VPD und/oder rF), während der P0–P1-Sicherheitsschutz aktiv bleibt."
+      },
+      "manual_target_temp": {
+        "label": "Manuelle Zieltemperatur",
+        "desc": "Direkter Temperatur-Sollwert (±0,5 °C Band) im Modus Manuell bei aktiver Temperaturregelung."
+      },
+      "manual_target_rh": {
+        "label": "Manuelle Ziel-Luftfeuchte",
+        "desc": "Direkter rF-Sollwert (±2\u00a0% Band, begrenzt durch P1 AKF-/Schimmelgrenze) im Modus Manuell bei aktiver rF-Regelung."
+      },
+      "manual_target_vpd": {
+        "label": "Manueller Ziel-Blatt-VPD",
+        "desc": "Direkter Blatt-VPD-Sollwert (±0,10 kPa Band, 24/7 mit Stomata-Nachtrampe) im Modus Manuell bei aktiver VPD-Regelung."
+      },
+      "manual_night_temp_drop": {
+        "label": "Manuelle Nachtabsenkung",
+        "desc": "Optionale Temperaturabsenkung in der Dunkelphase gegenüber der manuellen Zieltemperatur (0 °C hält 24/7 konstante Temperatur)."
       },
       "day_leaf_temp_offset": {
         "label": "Tag-Blatttemperatur-Offset",
@@ -2198,6 +2230,7 @@
     },
     "overview": {
       "mode_autopilot": "Autopilot",
+      "mode_manual": "Manuell",
       "mode_advisor": "Advisor",
       "mode_standby": "Standby",
       "alert_curing_burp_needed": "Lüften nötig",

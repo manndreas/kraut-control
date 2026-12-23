@@ -12,7 +12,6 @@ from ...const import (
     CONF_ROOM_NAME,
     CONF_WINDOW_SENSORS,
 )
-from ...engine.models import OperatingMode
 from ...identifiers import config_entry_unique_id, entry_display_name
 from ...models import KrautControlConfigEntry
 from ..const import LUNG_ROOMS_VIEW_PATH
@@ -245,14 +244,13 @@ def _build_lung_rooms_view(
     single_room_title: str | None = None
     multi_room = len(groups) > 1 or show_single_room_heading
     for room_key, members in groups.items():
-        # Prefer an AUTOPILOT tent as room representative so displayed status/actuators reflect
-        # the active room controller rather than a standby or advisor tent.
+        # Prefer an actively controlling tent (Autopilot/Manual) as room representative so displayed
+        # status/actuators reflect the active room controller rather than a standby or advisor tent.
         primary_entry, primary_sub = next(
             (
                 (entry, sub)
                 for entry, sub in members
-                if entry.runtime_data.coordinator.stored_state.operating_mode
-                is OperatingMode.AUTOPILOT
+                if entry.runtime_data.coordinator.stored_state.operating_mode.is_active_control
             ),
             members[0],
         )

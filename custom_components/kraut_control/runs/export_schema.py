@@ -26,7 +26,7 @@ type ExportGrowthPhase = Literal[
     "drying",
     "curing",
 ]
-type ExportOperatingMode = Literal["autopilot", "advisor", "standby"]
+type ExportOperatingMode = Literal["autopilot", "manual", "advisor", "standby"]
 type ExportGeneticsType = Literal["photoperiod", "autoflower"]
 type ExportJournalCategory = Literal[
     "note",

@@ -9,9 +9,9 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .advisors.capabilities import has_dimmable_grow_light
-from .const import CONF_PPFD_SENSOR, DOMAIN, OPT_LIGHT_INTENSITY_MODE
+from .const import CONF_PPFD_SENSOR, DOMAIN, OPT_LIGHT_INTENSITY_MODE, OPT_MANUAL_TARGET_MODE
 from .coordinator import KrautControlCoordinator
-from .engine import LightIntensityMode, OperatingMode
+from .engine import LightIntensityMode, ManualTargetMode, OperatingMode
 from .entity import KrautControlEntity
 from .models import KrautControlConfigEntry
 
@@ -29,6 +29,7 @@ async def async_setup_entry(
     entities: list[SelectEntity] = [
         KrautControlOperatingModeSelect(coordinator),
         KrautControlGrowthPhaseSelect(coordinator),
+        KrautControlManualTargetModeSelect(coordinator),
     ]
     if has_dimmable_grow_light(coordinator):
         entities.append(KrautControlLightIntensityModeSelect(coordinator))
@@ -134,3 +135,40 @@ class KrautControlLightIntensityModeSelect(KrautControlEntity, SelectEntity):
                 },
             )
         await self.coordinator.async_update_option_value(OPT_LIGHT_INTENSITY_MODE, option)
+
+
+class KrautControlManualTargetModeSelect(KrautControlEntity, SelectEntity):
+    """CONFIG selector choosing which climate axes are regulated in Manual mode."""
+
+    _attr_translation_key = "manual_target_mode"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: KrautControlCoordinator) -> None:
+        super().__init__(coordinator, "manual_target_mode")
+        self._attr_options = [m.value for m in ManualTargetMode]
+
+    @property
+    def current_option(self) -> str:
+        """Return the active manual target-axis combination."""
+        raw = str(
+            self.coordinator.entry.options.get(
+                OPT_MANUAL_TARGET_MODE,
+                ManualTargetMode.TEMP_VPD.value,
+            )
+        )
+        if raw in self._attr_options:
+            return raw
+        return ManualTargetMode.TEMP_VPD.value
+
+    async def async_select_option(self, option: str) -> None:
+        """Persist the selected manual target-axis combination without reloading."""
+        if option not in self._attr_options:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="invalid_manual_target_mode",
+                translation_placeholders={
+                    "growbox": self.coordinator.growbox_display_name(),
+                    "option": str(option),
+                },
+            )
+        await self.coordinator.async_update_option_value(OPT_MANUAL_TARGET_MODE, option)

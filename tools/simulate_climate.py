@@ -18,6 +18,7 @@ from custom_components.kraut_control.engine import (
     LungRoomArbitrationResult,
     LungRoomAssistContext,
     LungRoomDemand,
+    ManualTargetMode,
     OperatingMode,
     PersistentCounters,
     PriorityTier,
@@ -31,6 +32,7 @@ from custom_components.kraut_control.engine import (
     evaluate_tick,
     reconcile_lung_room_assist,
     resolve_effective_targets,
+    resolve_manual_targets,
     saturation_vapor_pressure_kpa,
 )
 
@@ -161,6 +163,12 @@ def run_simulation(
     *,
     phase: GrowthPhase = GrowthPhase.LATE_FLOWER,
     genetics: GeneticsType = GeneticsType.PHOTOPERIOD,
+    operating_mode: OperatingMode = OperatingMode.AUTOPILOT,
+    manual_target_mode: ManualTargetMode = ManualTargetMode.TEMP_VPD,
+    manual_target_temp_c: float = 24.0,
+    manual_target_rh_pct: float = 55.0,
+    manual_target_vpd_kpa: float = 1.1,
+    manual_night_temp_drop_c: float = 0.0,
     hours: int = 24,
     step_seconds: int = 60,
     lung_temp_c: float = 20.5,
@@ -180,7 +188,19 @@ def run_simulation(
         msg = f"step_seconds must be > 0 (got {step_seconds})"
         raise ValueError(msg)
 
-    targets = resolve_effective_targets(phase, genetics=genetics)
+    base_targets = resolve_effective_targets(phase, genetics=genetics)
+    targets = (
+        resolve_manual_targets(
+            base_targets,
+            target_mode=manual_target_mode,
+            target_temp_c=manual_target_temp_c,
+            target_rh_pct=manual_target_rh_pct,
+            target_vpd_kpa=manual_target_vpd_kpa,
+            night_temp_drop_c=manual_night_temp_drop_c,
+        )
+        if operating_mode is OperatingMode.MANUAL
+        else base_targets
+    )
     cfg = ControllerConfig(
         lights_on_time=time(6, 0),
         min_cycle_on_seconds=120.0,
@@ -265,7 +285,7 @@ def run_simulation(
             now_utc=now,
             local_time=now.time(),
             local_dt=now,
-            operating_mode=OperatingMode.AUTOPILOT,
+            operating_mode=operating_mode,
             targets=targets,
             growbox=ZoneEnvironment(ZoneKind.GROWBOX, observed_tent_temp, round(tent_rh, 2)),
             lung_room=ZoneEnvironment(
@@ -318,7 +338,8 @@ def run_simulation(
             max_exhaust_pct = max(max_exhaust_pct, exh_cmd.level_pct)
             active_band = targets.day_temp_c if res.is_lights_on else targets.night_temp_c
             if (
-                observed_tent_temp is not None
+                targets.control_temperature
+                and observed_tent_temp is not None
                 and observed_tent_temp > active_band.high + 0.2
                 and observed_tent_temp > cur_lung_temp + 0.55
                 and exh_cmd.level_pct <= cfg.min_exhaust_pct + 0.1

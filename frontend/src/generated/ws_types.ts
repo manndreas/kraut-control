@@ -678,9 +678,9 @@ export interface ClimateTargetsUnavailable {
 
 export interface ClimateTargetsBandConfig {
   vpd_kpa: NumberBand | null;
-  day_temp_c: NumberBand;
-  night_temp_c: NumberBand;
-  rh_pct: NumberBand;
+  day_temp_c: NumberBand | null;
+  night_temp_c: NumberBand | null;
+  rh_pct: NumberBand | null;
   hard_max_rh_pct: number;
   akf_cap_active?: boolean;
 }

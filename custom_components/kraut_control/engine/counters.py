@@ -27,7 +27,6 @@ from .models import (
     EnergyCounters,
     GrowthPhase,
     LimitedActuatorSummary,
-    OperatingMode,
     PersistentCounters,
     PsychrometricMetrics,
     RoleLoadCounters,
@@ -35,6 +34,7 @@ from .models import (
     TickSnapshot,
     UnmetDemandCounters,
     UnmetDemandFlags,
+    is_standby_tick,
 )
 from .photoperiod import integrate_dli_step
 from .psychrometrics import carbon_filter_wear_multiplier
@@ -106,7 +106,7 @@ def _integrate_tick_dli(snapshot: TickSnapshot, inp: CounterUpdateInput) -> floa
         inp.prev_light_level_pct is not None and inp.prev_light_level_pct > 0.0
     ) or (
         not by_role(snapshot.actuators, ActuatorRole.GROW_LIGHT)
-        and snapshot.operating_mode is OperatingMode.AUTOPILOT
+        and snapshot.operating_mode.is_active_control
         and not snapshot.counters.thermal_shutoff_latched
     )
     if inp.is_lights_on:
@@ -511,7 +511,7 @@ def update_counters(
     if not inp.tending_active and dt_hours > 0.0 and breakdown.instant_score is not None:
         run_stab_sum = round(run_stab_sum + breakdown.instant_score * dt_hours, 4)
         run_stab_hours = round(run_stab_hours + dt_hours, 4)
-        if snapshot.targets.phase is not GrowthPhase.CURING:
+        if not is_standby_tick(snapshot.operating_mode, snapshot.targets.phase):
             flags = inp.unmet_flags
             unmet = UnmetDemandCounters(
                 observed_hours=round(unmet.observed_hours + dt_hours, 4),

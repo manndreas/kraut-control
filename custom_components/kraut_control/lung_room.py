@@ -58,7 +58,6 @@ from .engine import (
     ActuatorRole,
     LungRoomArbitrationResult,
     LungRoomDemand,
-    OperatingMode,
     PriorityTier,
     SharedLungRoomTargets,
     StandbyReleasePolicy,
@@ -540,10 +539,10 @@ class LungRoomDomainCoordinator:
         """Return True when ``entry_id`` owns shared Lung-Room repair issues."""
         if room_key is None or (room := self._rooms.get(room_key)) is None:
             return True
-        # Prefer the first AUTOPILOT member so standby tents don't own active-room repairs.
+        # Prefer the first actively controlling member (Autopilot/Manual) so standby tents don't own active-room repairs.
         for eid in room.member_subentries:
             demand = room.demands.get(eid)
-            if demand is not None and demand.operating_mode is OperatingMode.AUTOPILOT:
+            if demand is not None and demand.operating_mode.is_active_control:
                 return eid == entry_id
         return next(iter(room.member_subentries), entry_id) == entry_id
 

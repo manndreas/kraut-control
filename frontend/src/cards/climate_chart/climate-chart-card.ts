@@ -365,9 +365,10 @@ export class KrautControlClimateChartCard extends LitElement {
     const phaseEid = this._widget.data?.entities?.phase || "";
     const statusEid = this._widget.data?.entities?.status || this._config.entity || "";
     const stPhase = phaseEid && states ? (states[phaseEid]?.state ?? "") : "";
-    const stLights =
-      statusEid && states ? String(states[statusEid]?.attributes?.is_lights_on ?? "") : "";
-    return `${stPhase}|${stLights}`;
+    const stAttrs = statusEid && states ? states[statusEid]?.attributes : undefined;
+    const stLights = stAttrs ? String(stAttrs.is_lights_on ?? "") : "";
+    const stMode = stAttrs ? String(stAttrs.operating_mode ?? "") : "";
+    return `${stPhase}|${stLights}|${stMode}`;
   }
 
   private _computeLiveKey(): string {
@@ -412,11 +413,16 @@ export class KrautControlClimateChartCard extends LitElement {
       !this._metricChosenByUser &&
       !this._config.default_metric &&
       this._metric === "vpd" &&
-      !payload.targets?.vpd_kpa &&
-      avail.includes("temp")
+      !payload.targets?.vpd_kpa
     ) {
-      // In drying/curing without a VPD target band, default to Temp
-      this._metric = "temp";
+      // Without a VPD target band (drying/curing or manual temp/RH), prefer an active axis.
+      if (payload.targets?.day_temp_c && avail.includes("temp")) {
+        this._metric = "temp";
+      } else if (payload.targets?.rh_pct && avail.includes("rh")) {
+        this._metric = "rh";
+      } else if (avail.includes("temp")) {
+        this._metric = "temp";
+      }
     }
     void this._fetchSeries(forceSeries);
   }
@@ -681,8 +687,10 @@ export class KrautControlClimateChartCard extends LitElement {
       return `${prefix}: ${formatBandShort(targets.vpd_kpa, "vpd", lang)}`;
     }
     if (this._metric === "rh") {
+      if (!targets.rh_pct) return "";
       return `${prefix}: ${formatBandShort(targets.rh_pct, "rh", lang)}`;
     }
+    if (!targets.day_temp_c || !targets.night_temp_c) return "";
     const dayLbl = this._lbl("day_short");
     const nightLbl = this._lbl("night_short");
     const dayStr = formatBandShort(targets.day_temp_c, "temp", lang);

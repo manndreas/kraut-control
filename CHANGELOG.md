@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Manual Target Operating Mode (`operating_mode: manual`):** Specify direct
+  live climate setpoints (**Temperature**, **Leaf VPD**, and/or **Relative
+  Humidity**) via `Manual target axes` (`temp_vpd`, `temp_rh`, `vpd_only`,
+  `rh_only`, `temp_only`) and optional night temperature drop — with zero
+  reload, automatic first-switch seeding from the active phase, conditional
+  Cockpit tiles, direct `climate` entity editing, coupled Lung-Room
+  psychrometrics, and full `P0`–`P1` safety guards while keeping photoperiods,
+  phase/run history, and irrigation intact.
 - **Settings Hub (`Settings` dashboard tab):** Admin-only, searchable hub
   grouping global and per-growbox settings with bilingual search, **Changed /
   Live controls / Expert** filters, inline editing (with confirmation bars for

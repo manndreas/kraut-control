@@ -726,8 +726,16 @@ def build_growbox_overview_response(
             vpd_val = round(metrics.leaf_vpd_kpa, 2)
 
     active_temp_band = targets.day_temp_c if photo_win.is_lights_on else targets.night_temp_c
-    temp_band = (round(active_temp_band.low, 1), round(active_temp_band.high, 1))
-    rh_band = (round(targets.target_rh_pct.low, 1), round(targets.target_rh_pct.high, 1))
+    temp_band = (
+        (round(active_temp_band.low, 1), round(active_temp_band.high, 1))
+        if targets.control_temperature
+        else None
+    )
+    rh_band = (
+        (round(targets.target_rh_pct.low, 1), round(targets.target_rh_pct.high, 1))
+        if targets.control_rh
+        else None
+    )
     hard_max_rh = round(targets.effective_max_rh_pct, 1)
     vpd_band = (
         (round(targets.target_leaf_vpd_kpa.low, 2), round(targets.target_leaf_vpd_kpa.high, 2))

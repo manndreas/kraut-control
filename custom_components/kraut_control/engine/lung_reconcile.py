@@ -12,13 +12,13 @@ from .models import (
     ActuatorRole,
     ClimateConflict,
     ControllerStatus,
-    GrowthPhase,
     LungRoomDemand,
     LungRoomStatus,
     OperatingMode,
     TickResult,
     TickSnapshot,
     UnmetDemandCounters,
+    is_standby_tick,
     is_vpd_control_active,
 )
 from .photoperiod import evaluate_effective_photoperiod
@@ -86,10 +86,7 @@ def reconcile_lung_room_assist(
     ``HEATING`` / ``lung_room_heating_assist``) instead of ``OUT_OF_RANGE`` ("no active
     heater") and does not falsely accumulate ``unmet_demand`` hours.
     """
-    if (
-        snapshot.operating_mode is OperatingMode.STANDBY
-        or snapshot.targets.phase is GrowthPhase.CURING
-    ):
+    if is_standby_tick(snapshot.operating_mode, snapshot.targets.phase):
         return result
 
     arb = assist.arbitration
@@ -159,6 +156,7 @@ def reconcile_lung_room_assist(
         is_lights_on=result.is_lights_on,
         phase=targets.phase,
         target_vpd=targets.target_leaf_vpd_kpa,
+        vpd_control_24h=targets.vpd_control_24h,
     )
 
     # Reconcile Lung-Room KWL ventilation user limits into limited_actuators & counters.
@@ -199,12 +197,20 @@ def reconcile_lung_room_assist(
         else cur_unmet.user_capped_lung_ventilation_hours
     )
 
-    temp_err = temp_band.signed_error(gm.air_temp_c) if gm is not None else 0.0
+    temp_err = (
+        temp_band.signed_error(gm.air_temp_c)
+        if (gm is not None and targets.control_temperature)
+        else 0.0
+    )
     rh_excess = (
-        max(0.0, gm.relative_humidity_pct - targets.target_rh_pct.high) if gm is not None else 0.0
+        max(0.0, gm.relative_humidity_pct - targets.target_rh_pct.high)
+        if (gm is not None and targets.control_rh)
+        else 0.0
     )
     rh_deficit = (
-        max(0.0, targets.target_rh_pct.low - gm.relative_humidity_pct) if gm is not None else 0.0
+        max(0.0, targets.target_rh_pct.low - gm.relative_humidity_pct)
+        if (gm is not None and targets.control_rh)
+        else 0.0
     )
     vpd_err = (
         targets.target_leaf_vpd_kpa.signed_error(gm.leaf_vpd_kpa)

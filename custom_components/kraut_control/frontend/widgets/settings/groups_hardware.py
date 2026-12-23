@@ -50,11 +50,14 @@ from ....const import (
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_LIGHTS_ON_TIME,
     OPT_LIGHT_INTENSITY_MODE,
+    OPT_MANUAL_TARGET_MODE,
 )
 from ....engine import (
     ActuatorRole,
     GeneticsType,
     LightIntensityMode,
+    ManualTargetMode,
+    OperatingMode,
     SensorPlacement,
 )
 from ....i18n import format_number, t, t_or, t_section
@@ -392,17 +395,118 @@ def build_circulation_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
     return finalize_group(GROUP_SPEC_BY_KEY["circulation"], hub=ctx.hub, configured=True, rows=rows)
 
 
+def _build_manual_target_mode_row(ctx: EntryHubCtx) -> SettingsRowItem:
+    """Build the live ``select`` Settings Hub row for ``manual_target_mode``."""
+    entry = ctx.entry
+    mode_labels: Mapping[str, str] = ctx.hub["enums"]["manual_target_mode"]
+    avail_modes = [m.value for m in ManualTargetMode]
+    default_mode = ManualTargetMode.TEMP_VPD.value
+    mode_val = str(entry.options.get(OPT_MANUAL_TARGET_MODE, default_mode))
+    if mode_val not in avail_modes:
+        mode_val = default_mode
+
+    mode_uid = entity_unique_id(entry.entry_id, "manual_target_mode")
+    mode_reg = ctx.reg_by_uid.get(mode_uid)
+    mode_ctrl: SettingsEntityControl | None = None
+    mode_disabled_hint: str | None = None
+    if mode_reg is not None:
+        mode_disabled = mode_reg.disabled_by is not None
+        opts: list[SettingsSelectOption] = [
+            {"value": m, "label": mode_labels.get(m, m)} for m in avail_modes
+        ]
+        mode_ctrl = {
+            "entity_id": mode_reg.entity_id,
+            "domain": "select",
+            "options": opts,
+            "disabled_in_registry": mode_disabled,
+            "default_value": default_mode,
+        }
+        if mode_disabled:
+            mode_disabled_hint = str(ctx.hub["hints"]["entity_disabled_default"])
+    return make_row(
+        ctx,
+        hub=ctx.hub,
+        en_hub=ctx.en_hub,
+        key="manual_target_mode",
+        value_display=mode_labels.get(mode_val, mode_val),
+        default_display=mode_labels.get(default_mode, default_mode),
+        is_modified=mode_val != default_mode,
+        effective_hint=mode_disabled_hint,
+        effective_tone="info" if mode_disabled_hint else None,
+        entity_control=mode_ctrl,
+    )
+
+
 def build_climate_vpd_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
     """Build the Climate, Leaf-VPD & Custom Phase Recipes Settings Hub group."""
     entry = ctx.entry
     coord = entry.runtime_data.coordinator
     has_ir = bool(opt_str(entry.options.get(CONF_IR_LEAF_TEMP_SENSOR)))
     ir_hint = str(ctx.hub["hints"]["ir_leaf_overrides_offset"]) if has_ir else None
+    is_manual = coord.stored_state.operating_mode is OperatingMode.MANUAL
+    manual_inactive_hint = (
+        None if is_manual else str(ctx.hub["hints"]["manual_targets_only_in_manual_mode"])
+    )
+    phase_offsets_overridden_hint = (
+        str(ctx.hub["hints"]["offsets_overridden_by_manual_mode"]) if is_manual else None
+    )
 
     rows: list[SettingsRowItem] = [
-        build_live_number_row(ctx, "day_temp_offset", source_mapping=entry.options, decimals=1),
-        build_live_number_row(ctx, "night_temp_offset", source_mapping=entry.options, decimals=1),
-        build_live_number_row(ctx, "vpd_offset", source_mapping=entry.options, decimals=2),
+        build_live_number_row(
+            ctx,
+            "day_temp_offset",
+            source_mapping=entry.options,
+            decimals=1,
+            effective_hint=phase_offsets_overridden_hint,
+            effective_tone="info" if phase_offsets_overridden_hint else None,
+        ),
+        build_live_number_row(
+            ctx,
+            "night_temp_offset",
+            source_mapping=entry.options,
+            decimals=1,
+            effective_hint=phase_offsets_overridden_hint,
+            effective_tone="info" if phase_offsets_overridden_hint else None,
+        ),
+        build_live_number_row(
+            ctx,
+            "vpd_offset",
+            source_mapping=entry.options,
+            decimals=2,
+            effective_hint=phase_offsets_overridden_hint,
+            effective_tone="info" if phase_offsets_overridden_hint else None,
+        ),
+        _build_manual_target_mode_row(ctx),
+        build_live_number_row(
+            ctx,
+            "manual_target_temp",
+            source_mapping=entry.options,
+            decimals=1,
+            effective_hint=manual_inactive_hint,
+            effective_tone="info" if manual_inactive_hint else None,
+        ),
+        build_live_number_row(
+            ctx,
+            "manual_target_rh",
+            source_mapping=entry.options,
+            decimals=0,
+            effective_hint=manual_inactive_hint,
+            effective_tone="info" if manual_inactive_hint else None,
+        ),
+        build_live_number_row(
+            ctx,
+            "manual_target_vpd",
+            source_mapping=entry.options,
+            decimals=2,
+            effective_hint=manual_inactive_hint,
+            effective_tone="info" if manual_inactive_hint else None,
+        ),
+        build_live_number_row(
+            ctx,
+            "manual_night_temp_drop",
+            source_mapping=entry.options,
+            decimals=1,
+        ),
         build_live_number_row(
             ctx,
             "day_leaf_temp_offset",

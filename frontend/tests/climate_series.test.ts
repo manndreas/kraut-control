@@ -671,5 +671,24 @@ describe("climate_chart/series Y-domain, lookup, status & formatting", () => {
     // extraSeries expands Y domain to cover higher/lower probe curves
     const dom = computeYDomain("temp", ref, TARGETS, [[{ t: 1000, v: 33.5 }]]);
     expect(dom.max).toBeGreaterThanOrEqual(33.5);
+
+    // Null target bands (disabled manual axes) compute clean domains, neutral status, and null gauge
+    const vpdOnlyTargets = {
+      vpd_kpa: [1.0, 1.2] as [number, number],
+      day_temp_c: null,
+      night_temp_c: null,
+      rh_pct: null,
+      hard_max_rh_pct: 68,
+    };
+    expect(computeYDomain("temp", ref, vpdOnlyTargets).ticks.length).toBeGreaterThanOrEqual(3);
+    expect(computeYDomain("rh", [{ t: 1000, v: 55 }], vpdOnlyTargets).max).toBeGreaterThanOrEqual(
+      68,
+    );
+    expect(classifyMetricStatus(28.0, "temp", vpdOnlyTargets, true)).toBe("neutral");
+    expect(classifyMetricStatus(55.0, "rh", vpdOnlyTargets, true)).toBe("neutral");
+    expect(classifyMetricStatus(70.0, "rh", vpdOnlyTargets, true)).toBe("above_ceiling");
+    expect(computeBulletGauge("temp", 28.0, vpdOnlyTargets, true)).toBeNull();
+    expect(computeBulletGauge("rh", 55.0, vpdOnlyTargets, true)).toBeNull();
+    expect(computeBulletGauge("vpd", 1.1, vpdOnlyTargets, true)).not.toBeNull();
   });
 });

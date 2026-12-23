@@ -9,7 +9,7 @@ from homeassistant.helpers import entity_registry as er
 
 from ...bindings import has_role_binding
 from ...const import CONF_BASE_PHASE, CONF_HUMIDITY_SENSORS, CONF_TEMP_SENSORS
-from ...engine.models import ActuatorRole
+from ...engine.models import ActuatorRole, ManualTargetMode, OperatingMode
 from ...models import KrautControlConfigEntry
 from .common import (
     _NUMERIC_INPUT_FEATURE,
@@ -26,6 +26,111 @@ from .common import (
     _tile_if_present,
 )
 from .guide_context import _entry_effective_targets
+
+
+def _manual_axis_visibility(
+    op_mode_eid: str,
+    target_mode_eid: str | None,
+    allowed_modes: tuple[ManualTargetMode, ...],
+) -> list[dict[str, Any]]:
+    """Build Lovelace visibility conditions for one manual target axis tile."""
+    conds: list[dict[str, Any]] = [
+        {"condition": "state", "entity": op_mode_eid, "state": OperatingMode.MANUAL.value}
+    ]
+    if target_mode_eid is not None:
+        conds.append(
+            {
+                "condition": "or",
+                "conditions": [
+                    {"condition": "state", "entity": target_mode_eid, "state": mode.value}
+                    for mode in allowed_modes
+                ],
+            }
+        )
+    return conds
+
+
+def _build_manual_target_tiles(
+    entity_reg: er.EntityRegistry,
+    entry: KrautControlConfigEntry,
+    *,
+    columns_mode: int | str = "full",
+    columns_value: int | str = 6,
+    include_night_drop: bool = False,
+) -> list[dict[str, Any]]:
+    """Build conditional manual-target tiles visible only while ``operating_mode == manual``."""
+    op_mode_eid = _lookup_entity_id(entity_reg, entry.entry_id, "operating_mode")
+    if op_mode_eid is None:
+        return []
+    target_mode_eid = _lookup_entity_id(entity_reg, entry.entry_id, "manual_target_mode")
+    manual_vis = [
+        {"condition": "state", "entity": op_mode_eid, "state": OperatingMode.MANUAL.value}
+    ]
+    temp_modes = (
+        ManualTargetMode.TEMP_VPD,
+        ManualTargetMode.TEMP_RH,
+        ManualTargetMode.TEMP_ONLY,
+    )
+    vpd_modes = (ManualTargetMode.TEMP_VPD, ManualTargetMode.VPD_ONLY)
+    rh_modes = (ManualTargetMode.TEMP_RH, ManualTargetMode.RH_ONLY)
+
+    tiles: list[dict[str, Any]] = []
+    tiles.extend(
+        _tile_if_present(
+            entity_reg,
+            entry.entry_id,
+            "manual_target_mode",
+            color="deep-orange",
+            columns=columns_mode,
+            visibility=manual_vis,
+        )
+    )
+    tiles.extend(
+        _tile_if_present(
+            entity_reg,
+            entry.entry_id,
+            "manual_target_temp",
+            color="amber",
+            columns=columns_value,
+            features=_NUMERIC_INPUT_FEATURE,
+            visibility=_manual_axis_visibility(op_mode_eid, target_mode_eid, temp_modes),
+        )
+    )
+    tiles.extend(
+        _tile_if_present(
+            entity_reg,
+            entry.entry_id,
+            "manual_target_vpd",
+            color="cyan",
+            columns=columns_value,
+            features=_NUMERIC_INPUT_FEATURE,
+            visibility=_manual_axis_visibility(op_mode_eid, target_mode_eid, vpd_modes),
+        )
+    )
+    tiles.extend(
+        _tile_if_present(
+            entity_reg,
+            entry.entry_id,
+            "manual_target_rh",
+            color="blue",
+            columns=columns_value,
+            features=_NUMERIC_INPUT_FEATURE,
+            visibility=_manual_axis_visibility(op_mode_eid, target_mode_eid, rh_modes),
+        )
+    )
+    if include_night_drop:
+        tiles.extend(
+            _tile_if_present(
+                entity_reg,
+                entry.entry_id,
+                "manual_night_temp_drop",
+                color="indigo",
+                columns=columns_value,
+                features=_NUMERIC_INPUT_FEATURE,
+                visibility=_manual_axis_visibility(op_mode_eid, target_mode_eid, temp_modes),
+            )
+        )
+    return tiles
 
 
 def _build_cockpit_section(
@@ -94,6 +199,7 @@ def _build_cockpit_section(
             ]
         )
     )
+    control_cards.extend(_build_manual_target_tiles(entity_reg, entry))
     control_cards.extend(
         _pack_tile_pair(
             [
@@ -454,25 +560,46 @@ def _build_fine_offsets_section(
             label_override=labels["tile_temp_offset_climate"],
         )
     )
-    offset_tiles: list[dict[str, Any]] = []
-    for off_key in ("day_temp_offset", "night_temp_offset", "vpd_offset"):
-        offset_tiles.extend(
-            _tile_if_present(
-                entity_reg,
-                entry.entry_id,
-                off_key,
-                features=_NUMERIC_INPUT_FEATURE,
-            )
+    op_mode_eid = _lookup_entity_id(entity_reg, entry.entry_id, "operating_mode")
+    is_manual_mode = (
+        getattr(entry, "runtime_data", None) is not None
+        and entry.runtime_data.coordinator.stored_state.operating_mode is OperatingMode.MANUAL
+    )
+    if is_manual_mode:
+        manual_tiles = _build_manual_target_tiles(
+            entity_reg,
+            entry,
+            columns_mode=12 if column_span > 1 else "full",
+            columns_value=12 if column_span > 1 else 6,
+            include_night_drop=True,
         )
-    if column_span > 1:
-        # In a 2-column-span (24-unit) section, distribute all present tiles evenly with zero
-        # half-empty trailing rows across every enabled/disabled subset (1..4 tiles).
-        cards.extend(offset_tiles)
-        tile_cols: int | str = "full" if len(cards) == 1 else (8 if len(cards) == 3 else 12)
-        for tile in cards:
-            _set_tile_columns(tile, tile_cols)
+        cards.extend(manual_tiles)
     else:
-        cards.extend(_pack_variable_tiles(offset_tiles))
+        non_manual_vis = (
+            [{"condition": "state", "entity": op_mode_eid, "state_not": OperatingMode.MANUAL.value}]
+            if op_mode_eid is not None
+            else None
+        )
+        offset_tiles: list[dict[str, Any]] = []
+        for off_key in ("day_temp_offset", "night_temp_offset", "vpd_offset"):
+            offset_tiles.extend(
+                _tile_if_present(
+                    entity_reg,
+                    entry.entry_id,
+                    off_key,
+                    features=_NUMERIC_INPUT_FEATURE,
+                    visibility=non_manual_vis,
+                )
+            )
+        if column_span > 1:
+            # In a 2-column-span (24-unit) section, distribute all present tiles evenly with zero
+            # half-empty trailing rows across every enabled/disabled subset (1..4 tiles).
+            cards.extend(offset_tiles)
+            tile_cols: int | str = "full" if len(cards) == 1 else (8 if len(cards) == 3 else 12)
+            for tile in cards:
+                _set_tile_columns(tile, tile_cols)
+        else:
+            cards.extend(_pack_variable_tiles(offset_tiles))
     if not cards:
         return None
     section: dict[str, Any] = {

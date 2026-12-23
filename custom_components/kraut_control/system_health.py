@@ -8,7 +8,7 @@ from homeassistant.components import system_health
 from homeassistant.core import HomeAssistant, callback
 
 from .const import DOMAIN
-from .engine import ControllerStatus, OperatingMode
+from .engine import ControllerStatus
 from .lung_room import LungRoomDomainCoordinator
 from .models import KrautControlRuntimeData
 
@@ -38,7 +38,7 @@ async def system_health_info(hass: HomeAssistant) -> dict[str, Any]:
         runtime_data: KrautControlRuntimeData | None = getattr(entry, "runtime_data", None)
         if runtime_data is None:
             continue
-        if runtime_data.state.operating_mode is OperatingMode.AUTOPILOT:
+        if runtime_data.state.operating_mode.is_active_control:
             autopilot_count += 1
         data = runtime_data.coordinator.data
         if data is None:

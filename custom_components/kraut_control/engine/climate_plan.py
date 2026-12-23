@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Final
 
+from ..const import MANUAL_RH_BOOST_CEILING_MARGIN_PCT
 from .appliances import (
     apply_heat_limited_light_dimming,
     build_tending_plan,
@@ -359,6 +360,11 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
     exhaust_limit_oob = (exhaust_has_upper_limit and exhaust_upper_oob) or (
         exhaust_has_min_limit and exhaust_lower_oob
     )
+    circ_rh_boost_threshold = (
+        targets.target_rh_pct.high + 3.0
+        if targets.control_rh
+        else targets.effective_max_rh_pct - MANUAL_RH_BOOST_CEILING_MARGIN_PCT
+    )
     circ_limit_oob = any(
         cmd.role is ActuatorRole.CIRCULATION_FAN and cmd.limit is not None for cmd in commands
     ) and (
@@ -366,7 +372,7 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         or needs.high_temp_override
         or ctx.light_decision.thermal_shutoff_active
         or cooling_authority_used_up
-        or (needs.rh_tent is not None and needs.rh_tent > targets.target_rh_pct.high + 3.0)
+        or (needs.rh_tent is not None and needs.rh_tent > circ_rh_boost_threshold)
     )
     light_limit_oob = (
         any(cmd.role is ActuatorRole.GROW_LIGHT and cmd.limit is not None for cmd in commands)
@@ -391,7 +397,9 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
     )
 
     rh_excess = (
-        max(0.0, needs.rh_tent - targets.target_rh_pct.high) if needs.rh_tent is not None else 0.0
+        max(0.0, needs.rh_tent - targets.target_rh_pct.high)
+        if (needs.rh_tent is not None and targets.control_rh)
+        else 0.0
     )
     light_ppfd_saturated = (
         cfg.light_intensity_mode is LightIntensityMode.PPFD_TARGET

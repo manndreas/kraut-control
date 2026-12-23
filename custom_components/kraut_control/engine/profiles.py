@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
+from dataclasses import replace
 from types import MappingProxyType
 from typing import Final
 
@@ -11,6 +12,15 @@ from ..const import (
     DEFAULT_AUTOFLOWER_HOURS_ON,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_CARBON_FILTER_MAX_RH_PCT,
+    DEFAULT_MANUAL_MAX_RH_NO_AKF_PCT,
+    DEFAULT_MANUAL_NIGHT_TEMP_DROP_C,
+    DEFAULT_MANUAL_RH_HALF_BAND_PCT,
+    DEFAULT_MANUAL_RH_HEADROOM_PCT,
+    DEFAULT_MANUAL_TARGET_RH_PCT,
+    DEFAULT_MANUAL_TARGET_TEMP_C,
+    DEFAULT_MANUAL_TARGET_VPD_KPA,
+    DEFAULT_MANUAL_TEMP_HALF_BAND_C,
+    DEFAULT_MANUAL_VPD_HALF_BAND_KPA,
     DEFAULT_MIN_DEW_POINT_SPREAD_C,
     FLOWER_MIN_DEW_POINT_SPREAD_C,
     LATE_FLOWER_MIN_DEW_POINT_SPREAD_C,
@@ -21,6 +31,7 @@ from .models import (
     EffectivePhaseTargets,
     GeneticsType,
     GrowthPhase,
+    ManualTargetMode,
     PhaseProfile,
     RangeBand,
     SubstrateProfile,
@@ -301,4 +312,98 @@ def resolve_effective_targets(
         allow_circulation_humidity_boost=profile.allow_circulation_humidity_boost,
         enforce_odor_negative_pressure=profile.enforce_odor_negative_pressure,
         default_light_intensity_pct=profile.default_light_intensity_pct,
+    )
+
+
+def resolve_manual_targets(
+    base_targets: EffectivePhaseTargets,
+    *,
+    target_mode: ManualTargetMode = ManualTargetMode.TEMP_VPD,
+    target_temp_c: float = DEFAULT_MANUAL_TARGET_TEMP_C,
+    target_rh_pct: float = DEFAULT_MANUAL_TARGET_RH_PCT,
+    target_vpd_kpa: float = DEFAULT_MANUAL_TARGET_VPD_KPA,
+    night_temp_drop_c: float = DEFAULT_MANUAL_NIGHT_TEMP_DROP_C,
+    carbon_filter_installed: bool = DEFAULT_CARBON_FILTER_INSTALLED,
+    propagation_dome_used: bool = False,
+    akf_max_rh_pct: float = DEFAULT_CARBON_FILTER_MAX_RH_PCT,
+) -> EffectivePhaseTargets:
+    """Overlay user manual climate targets onto ``base_targets`` while keeping safety & light rules."""
+    controls_temp = target_mode.controls_temperature
+    controls_rh = target_mode.controls_rh
+    controls_vpd = target_mode.controls_vpd
+
+    if controls_temp:
+        safe_temp = target_temp_c if math.isfinite(target_temp_c) else DEFAULT_MANUAL_TARGET_TEMP_C
+        clamped_temp = min(32.0, max(12.0, round(safe_temp, 1)))
+        safe_drop = (
+            night_temp_drop_c
+            if math.isfinite(night_temp_drop_c)
+            else DEFAULT_MANUAL_NIGHT_TEMP_DROP_C
+        )
+        clamped_drop = min(8.0, max(0.0, round(safe_drop, 1)))
+        day_temp = RangeBand(
+            low=round(clamped_temp - DEFAULT_MANUAL_TEMP_HALF_BAND_C, 2),
+            high=round(clamped_temp + DEFAULT_MANUAL_TEMP_HALF_BAND_C, 2),
+        )
+        night_mid = max(10.0, round(clamped_temp - clamped_drop, 1))
+        night_temp = RangeBand(
+            low=round(night_mid - DEFAULT_MANUAL_TEMP_HALF_BAND_C, 2),
+            high=round(night_mid + DEFAULT_MANUAL_TEMP_HALF_BAND_C, 2),
+        )
+    else:
+        day_temp = base_targets.day_temp_c
+        night_temp = base_targets.night_temp_c
+
+    if controls_rh:
+        safe_rh = target_rh_pct if math.isfinite(target_rh_pct) else DEFAULT_MANUAL_TARGET_RH_PCT
+        clamped_rh = min(80.0, max(25.0, round(safe_rh, 1)))
+        rh_low = clamped_rh - DEFAULT_MANUAL_RH_HALF_BAND_PCT
+        rh_high = clamped_rh + DEFAULT_MANUAL_RH_HALF_BAND_PCT
+        # Give explicit RH targets >=4 %RH headroom so P1 mold guard does not fight the setpoint.
+        hard_max_rh = max(
+            DEFAULT_MANUAL_MAX_RH_NO_AKF_PCT, rh_high + DEFAULT_MANUAL_RH_HEADROOM_PCT
+        )
+    else:
+        rh_low = base_targets.target_rh_pct.low
+        rh_high = base_targets.target_rh_pct.high
+        hard_max_rh = DEFAULT_MANUAL_MAX_RH_NO_AKF_PCT
+
+    akf_cap_active = False
+    if carbon_filter_installed and not propagation_dome_used and hard_max_rh > akf_max_rh_pct:
+        hard_max_rh = akf_max_rh_pct
+        if controls_rh and rh_high > akf_max_rh_pct:
+            akf_cap_active = True
+            rh_high = akf_max_rh_pct
+            rh_low = min(rh_low, rh_high)
+
+    clamped_rh_low = min(MAX_VALID_RH_PCT, max(MIN_VALID_RH_PCT, round(rh_low, 2)))
+    clamped_rh_high = min(MAX_VALID_RH_PCT, max(clamped_rh_low, round(rh_high, 2)))
+    target_rh = RangeBand(low=clamped_rh_low, high=clamped_rh_high)
+    effective_max_rh = min(MAX_VALID_RH_PCT, max(MIN_VALID_RH_PCT, round(hard_max_rh, 2)))
+
+    if controls_vpd:
+        safe_vpd = (
+            target_vpd_kpa if math.isfinite(target_vpd_kpa) else DEFAULT_MANUAL_TARGET_VPD_KPA
+        )
+        clamped_vpd = min(2.2, max(0.3, round(safe_vpd, 2)))
+        target_vpd: RangeBand | None = RangeBand(
+            low=max(0.1, round(clamped_vpd - DEFAULT_MANUAL_VPD_HALF_BAND_KPA, 2)),
+            high=min(3.0, round(clamped_vpd + DEFAULT_MANUAL_VPD_HALF_BAND_KPA, 2)),
+        )
+    else:
+        target_vpd = None
+
+    return replace(
+        base_targets,
+        day_temp_c=day_temp,
+        night_temp_c=night_temp,
+        target_rh_pct=target_rh,
+        effective_max_rh_pct=effective_max_rh,
+        akf_rh_cap_active=akf_cap_active,
+        target_leaf_vpd_kpa=target_vpd,
+        control_temperature=controls_temp,
+        control_rh=controls_rh,
+        vpd_control_24h=controls_vpd,
+        is_manual_targets=True,
+        manual_target_mode=target_mode,
     )

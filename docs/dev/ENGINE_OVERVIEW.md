@@ -16,7 +16,7 @@ All constants and thresholds below were verified directly against `const.py`,
 
 | Module | Responsibility |
 | --- | --- |
-| `controller.py` | Pure `evaluate_tick` entry point, immutable `TickContext` builder, Standby/Advisor/Autopilot routing |
+| `controller.py` | Pure `evaluate_tick` entry point, immutable `TickContext` builder, Standby/Advisor/Autopilot/Manual routing |
 | `models.py`, `profiles.py`, `timers.py` | Immutable snapshot/result dataclasses, `PriorityTier`, `command_rank`, phase & substrate profiles, hysteresis timer primitive (`advance_hysteresis_timer`) |
 | `psychrometrics.py`, `fusion.py` | Leaf VPD, Magnus dew point, `g/m³` absolute humidity, single-axis intake feasibility, placement-aware multi-probe fusion & outlier rejection |
 | `photoperiod.py`, `lighting.py` | DST-safe photoperiod windows, gradual lights-on shifts, `is_manual_inspection_light_active`, `evaluate_light_schedule`, thermal dimming/shutoff, PPFD loop, dark-period lamp guards |
@@ -95,11 +95,11 @@ flowchart TD
         C1 --> C2 --> C3 --> C4 --> C5 --> C6
     end
     CTX --> MODE{"Mode or Phase?"}
-    MODE -- "STANDBY or phase == CURING" --> SB["_evaluate_standby_tick: telemetry, P0 leak valve lockouts, safe inspection light, freeze stability/unmet"]
-    MODE -- "ADVISOR or AUTOPILOT" --> PLAN["compute_climate_and_fan_plan"]
+    MODE -- "STANDBY or passive CURING" --> SB["_evaluate_standby_tick: telemetry, P0 leak valve lockouts, safe inspection light, freeze stability/unmet"]
+    MODE -- "ADVISOR, AUTOPILOT, or MANUAL" --> PLAN["compute_climate_and_fan_plan (honors control_temperature / control_rh / vpd_control_24h)"]
     PLAN --> PF{"OperatingMode == ADVISOR?"}
     PF -- "Yes" --> ADV["Skip power-fault check, freeze PPFD target, keep planned_commands, emit ONLY P0 OFF cutoffs"]
-    PF -- "No (AUTOPILOT)" --> AUTO["evaluate_actuator_power_faults + update_counters (DLI, filter wear, latches, warmup EMA, drying 60/60) + emit full commands"]
+    PF -- "No (AUTOPILOT / MANUAL)" --> AUTO["evaluate_actuator_power_faults + update_counters (DLI, filter wear, latches, warmup EMA, drying 60/60) + emit full commands"]
 ```
 
 Key light-schedule rules inside `evaluate_light_schedule` (`engine/lighting.py`):

@@ -28,6 +28,33 @@ prematurely.*
 night stomata close, so dew-point spread and hard RH ceilings take priority.
 During `60/60` **Drying**, `0.75–1.05 kPa` represents air/surface VPD.*
 
+## Manual Target Mode (`operating_mode: manual`)
+
+Alongside phase-driven **Autopilot**, **Manual (Targets)** lets you specify
+direct climate targets live (without reloading or altering `phase_day`,
+`flower_days`, photoperiod schedules, or irrigation profiles) while preserving
+coupled Lung-Room psychrometrics, compressor cycle guards, and the full
+`P0`–`P1` safety stack.
+
+Because air temperature, relative humidity, and Leaf VPD share only **two
+independent thermodynamic degrees of freedom**, **Manual target axes**
+(`manual_target_mode`) selects one of five consistent combinations:
+
+- **`temp_vpd` (Temperature + Leaf VPD):** Regulates temperature (`±0.5 °C`,
+  plus optional `manual_night_temp_drop`) and 24/7 VPD (`±0.10 kPa`, smoothly
+  converging to air VPD at night via the 15-minute stomatal ramp), deriving
+  equivalent RH% analytically for smart humidifiers/dehumidifiers and coupled
+  Lung-Room demand.
+- **`temp_rh` (Temperature + RH):** Classic climate-chamber control (`±0.5 °C`
+  and `±2% RH`) without VPD steering.
+- **`vpd_only` (Leaf VPD only):** Floats with ambient temperature (only
+  `P1 > 31 °C` / `P0 >= 43 °C` thermal protection engages cooling) while
+  actively steering moisture to the target VPD.
+- **`rh_only` (RH only):** Pure hygrostat control with coupled psychrometrics
+  and ambient temperature floating within `P0`/`P1` thermal bounds.
+- **`temp_only` (Temperature only):** Pure thermostat control with `P1`
+  dew-point and carbon-filter (`68%` RH) mold protection always armed.
+
 ## Grow-Light Intensity Modes & Automatic Lux-to-PPFD Conversion
 
 When a dimmable or stepped grow light (`light.*`, `number.*`, or `select.*`) is

@@ -606,8 +606,8 @@ def apply_start_new_run(
 
     if operating_mode is not None:
         state.operating_mode = operating_mode
-    elif state.operating_mode is OperatingMode.STANDBY:
-        # Wake Standby into Autopilot by default, leaving explicit Monitor-Only untouched.
+    elif state.operating_mode in (OperatingMode.STANDBY, OperatingMode.MANUAL):
+        # Wake Standby or reset Manual targets back to phase Autopilot; keep explicit Advisor.
         state.operating_mode = OperatingMode.AUTOPILOT
 
     state.counters = PersistentCounters(
