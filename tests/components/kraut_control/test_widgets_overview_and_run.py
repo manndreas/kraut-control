@@ -692,7 +692,6 @@ async def test_growbox_overview_widget_and_ws(
     from custom_components.kraut_control.frontend.const import WS_TYPE_GROWBOX_OVERVIEW
     from custom_components.kraut_control.frontend.widgets.overview import (
         _classify_overview_metric,
-        _resolve_navigation_path,
     )
 
     freezer.move_to(datetime(2026, 6, 15, 12, 0, tzinfo=dt_util.get_default_time_zone()))
@@ -717,7 +716,6 @@ async def test_growbox_overview_widget_and_ws(
     missing = build_growbox_overview_response(hass, growbox="No Such Tent", language="de")
     assert missing["found"] is False
     assert "No Such Tent" in missing["empty_message"]
-    assert _resolve_navigation_path(hass, "nonexistent") == "/kraut-control"
 
     # Setup rich lit tent with camera, lung room, irrigation zones, and curing jars
     hass.states.async_set("sensor.ov_t", "25.4")
@@ -902,9 +900,9 @@ async def test_growbox_overview_widget_and_ws(
         # German alert details format decimals with comma & consistent % rF suffix
         res_de = build_growbox_overview_response(hass, growbox="Overview Tent", language="de")
         de_alerts = {a["kind"]: a for a in res_de["alerts"]}
-        assert "58,0 % rF" in de_alerts["condensation_risk"]["detail"]
-        assert "66,5 % rF" in de_alerts["curing_burp_needed"]["detail"]
-        assert "7.700 / 8.000 h (96 %)" in de_alerts["carbon_filter_replace"]["detail"]
+        assert "58,0\u00a0% rF" in de_alerts["condensation_risk"]["detail"]
+        assert "66,5\u00a0% rF" in de_alerts["curing_burp_needed"]["detail"]
+        assert "7.700 / 8.000 h (96\u00a0%)" in de_alerts["carbon_filter_replace"]["detail"]
 
         # Errors always sort ahead of warnings
         severities = [a["severity"] for a in res["alerts"]]
@@ -1001,7 +999,7 @@ async def test_growbox_overview_widget_and_ws(
         frac_res = build_growbox_overview_response(hass, growbox="Overview Tent", language="de")
         assert frac_res["metrics"]["rh"]["status"] == "above_ceiling"
         cond_alert = next(a for a in frac_res["alerts"] if a["kind"] == "condensation_risk")
-        assert "52,5 %" in cond_alert["detail"]
+        assert "52,5\u00a0%" in cond_alert["detail"]
         assert "Taupunkt-Abstand" in cond_alert["detail"]
 
         # Missing light adapter reports unavailable=True & is_on=False (never substitutes schedule)
@@ -1080,8 +1078,8 @@ async def test_growbox_overview_widget_and_ws(
         burp_alerts = [a for a in grouped_de["alerts"] if a["kind"] == "curing_burp_needed"]
         assert len(burp_alerts) == 1
         assert "2 Gläser" in burp_alerts[0]["title"]
-        assert "66,5 %" in burp_alerts[0]["detail"]
-        assert "65,1 %" in burp_alerts[0]["detail"]
+        assert "66,5\u00a0%" in burp_alerts[0]["detail"]
+        assert "65,1\u00a0%" in burp_alerts[0]["detail"]
         multi_leak = [a for a in grouped_de["alerts"] if a["kind"] == "leak_sensor_unavailable"]
         assert len(multi_leak) == 1
         assert "Coco Drip" in multi_leak[0]["detail"]

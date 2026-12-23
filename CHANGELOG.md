@@ -83,6 +83,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Home Assistant `2026.12.3`, toolchain upgrades, DIN 5008 typography, cleanup & 5-stage demo media:**
+  - **Breaking:** Requires Home Assistant `2026.12.3` or newer (migrated
+    `homeassistant.helpers.typing.UNDEFINED` to `Undefined`, migrated all raw
+    `hass.data` string keys to typed `HassKey[T]`, switched startup task
+    creation to `entry.async_create_task()`, and upgraded `habluetooth` to
+    `7.2.1`, TypeScript to `7.1.2`, Biome to `2.6.12`, Ruff to `0.17.8`, mypy
+    to `2.5.0`, Playwright to `1.66.1`, and `markdownlint-cli2` to `0.25.0`).
+  - **DIN 5008 & German typography compliance:** Consolidated card number/date
+    formatting onto cached `Intl` helpers in `shared/format.ts` (`formatNumberIntl`,
+    `formatInteger`, `formatDateTime`, `formatDashSep`, `formatQuotes`) with
+    typographic minus (`−`, zero `-0`), 24-hour times, non-breaking spaces
+    (`\u00a0`) before German `%` and duration/energy units (`Min.`, `Std.`,
+    `T.`, `s`, `kWh`, `W`), German spaced en-dashes (` – `) and quotation marks
+    (`„…“` / `‚…‘`), plus DIN 5008 cleanup across all German UI catalogs,
+    Home Assistant translations, and all 13 German Field Guide chapters.
+  - **Dead code & deprecated CSS cleanup:** Removed unused backend helpers
+    (`export_dashboard_yaml`, `const.__getattr__` shim, unused entry-run/guide/
+    binding/catalog helpers), tightened internal-only TypeScript exports,
+    removed obsolete `-webkit-overflow-scrolling: touch`, and replaced
+    deprecated `clip: rect(0, 0, 0, 0)` with `clip-path: inset(50%)`.
+  - **5-stage full-lifecycle demo photos & balanced Journal screenshot:**
+    Regenerated pixel-locked indoor growbox snapshots spanning Days `12`, `34`,
+    `58`, `80`, and `95` (young sprouts → SCROG trellis veg → post-stretch →
+    dense green flower colas → golden ripening with natural autumn leaf fade)
+    and expanded the demo Grow Journal timeline to align cleanly with the
+    right-hand Activity card.
 - **Tent/Lung-Room Layout, Camera Framing & Optical Pill Centering:** Placed
   Irrigation & Substrate directly under Canopy & Leaf VPD in Column 2 of the
   Growbox view for 3 height-balanced desktop columns, tightened the Lung Room

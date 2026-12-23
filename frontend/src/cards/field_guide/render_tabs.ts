@@ -29,7 +29,7 @@ import type {
   TriageSymptom,
 } from "./types.ts";
 
-export const TAB_ICONS: Record<FieldGuideTabKey, string> = {
+const TAB_ICONS: Record<FieldGuideTabKey, string> = {
   diagnostics: "mdi:stethoscope",
   ai_check: "mdi:creation",
   calculators: "mdi:calculator-variant-outline",
@@ -214,7 +214,7 @@ export function renderPreLocaleCard(
   `;
 }
 
-export function renderTabLoadError(
+function renderTabLoadError(
   pre: PreLocaleText,
   tabError: string,
   onRetry: () => void,
@@ -233,7 +233,7 @@ export function renderTabLoadError(
   `;
 }
 
-export function renderTabLoadingSkeleton(pre: PreLocaleText): TemplateResult {
+function renderTabLoadingSkeleton(pre: PreLocaleText): TemplateResult {
   return html`
     <div
       class="kc-skeleton fg-tab-skeleton"
@@ -340,7 +340,7 @@ export function renderFieldGuideTabBar(args: {
   `;
 }
 
-export function buildDiagnosticsTabBody(
+function buildDiagnosticsTabBody(
   mod: { renderDiagnosticsTab: typeof import("./tabs/diagnostics.ts").renderDiagnosticsTab },
   host: FieldGuideRenderHost,
   loc: FieldGuideLocale,
@@ -376,7 +376,7 @@ export function buildDiagnosticsTabBody(
   });
 }
 
-export function buildAiCheckTabBody(
+function buildAiCheckTabBody(
   mod: { renderAiCheckTab: typeof import("./tabs/ai_check.ts").renderAiCheckTab },
   host: FieldGuideRenderHost,
   loc: FieldGuideLocale,
@@ -461,7 +461,7 @@ export function buildAiCheckTabBody(
   });
 }
 
-export function buildCalculatorsTabBody(
+function buildCalculatorsTabBody(
   mod: { renderCalculatorsTab: typeof import("./tabs/calculators.ts").renderCalculatorsTab },
   host: FieldGuideRenderHost,
   loc: FieldGuideLocale,
@@ -491,7 +491,7 @@ export function buildCalculatorsTabBody(
   });
 }
 
-export function buildTargetsTabBody(
+function buildTargetsTabBody(
   mod: { renderTargetsTab: typeof import("./tabs/targets.ts").renderTargetsTab },
   host: FieldGuideRenderHost,
   loc: FieldGuideLocale,
@@ -527,7 +527,7 @@ export function buildTargetsTabBody(
   });
 }
 
-export function buildSetupTabBody(
+function buildSetupTabBody(
   mod: { renderSetupTab: typeof import("./tabs/setup.ts").renderSetupTab },
   host: FieldGuideRenderHost,
   loc: FieldGuideLocale,
@@ -759,7 +759,7 @@ export function renderActiveTabPanel(args: {
   return nothing;
 }
 
-export function buildChaptersTabBody(
+function buildChaptersTabBody(
   mod: { renderChaptersTab: typeof import("./tabs/chapters.ts").renderChaptersTab },
   host: FieldGuideRenderHost,
   loc: FieldGuideLocale,

@@ -15,7 +15,7 @@ Thanks for helping improve **KrautControl**!
 
 ## Development Setup
 
-KrautControl targets Python `>= 3.14.2` and Home Assistant `2026.11.0`:
+KrautControl targets Python `>= 3.14.2` and Home Assistant `2026.12.3`:
 
 ```bash
 uv sync --frozen --group dev

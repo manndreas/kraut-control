@@ -228,28 +228,28 @@ test("pure run helpers format numbers, tariffs, phase icons, stability presentat
   assert.equal(formatDecimal(88.9, 1, "de"), "88,9");
   assert.equal(formatDecimal(Number.NaN, 1, "en"), "—");
   assert.equal(formatPercent(88.9, 1, "en"), "88.9%");
-  assert.equal(formatPercent(88.9, 1, "de"), "88,9 %");
+  assert.equal(formatPercent(88.9, 1, "de"), "88,9\u00a0%");
   assert.equal(formatPercent(Number.NaN, 1, "en"), "—");
-  assert.equal(formatEnergyKwh(2.45, "en"), "2.45 kWh");
-  assert.equal(formatEnergyKwh(184.6, "de"), "184,6 kWh");
-  assert.equal(formatEnergyKwh(1250.4, "en"), "1,250.4 kWh");
-  assert.equal(formatEnergyKwh(1250.4, "de"), "1.250,4 kWh");
+  assert.equal(formatEnergyKwh(2.45, "en"), "2.45\u00a0kWh");
+  assert.equal(formatEnergyKwh(184.6, "de"), "184,6\u00a0kWh");
+  assert.equal(formatEnergyKwh(1250.4, "en"), "1,250.4\u00a0kWh");
+  assert.equal(formatEnergyKwh(1250.4, "de"), "1.250,4\u00a0kWh");
   assert.equal(formatEnergyKwh(Number.NaN, "en"), "—");
   assert.equal(formatHours(4.5, "de"), "4,5");
   assert.equal(formatHours(9.96, "en"), "10");
   assert.equal(formatHours(1240, "en"), "1,240");
   assert.equal(formatHours(Number.NaN, "en"), "—");
-  assert.equal(formatWatts(342, "en"), "342 W");
+  assert.equal(formatWatts(342, "en"), "342\u00a0W");
   assert.equal(formatWatts(Number.NaN, "en"), "—");
 
   assert.ok(formatCurrency(59.07, "EUR", "en").includes("59.07"));
-  assert.equal(formatCurrency(59.07, "INVALID_CUR", "en"), "59.07 INVALID_CUR");
+  assert.equal(formatCurrency(59.07, "INVALID_CUR", "en"), "59.07\u00a0INVALID_CUR");
   assert.equal(formatCurrency(Number.NaN, "EUR", "en"), "—");
 
   assert.ok(formatTariff(0.3245, "EUR", "en").includes("0.3245"));
   assert.ok(formatTariff(0.32, "EUR", "de").includes("0,32"));
-  assert.equal(formatTariff(0.3245, "INVALID_CUR", "en"), "0.3245 INVALID_CUR");
-  assert.equal(formatTariff(0.3, "INVALID_CUR", "en"), "0.30 INVALID_CUR");
+  assert.equal(formatTariff(0.3245, "INVALID_CUR", "en"), "0.3245\u00a0INVALID_CUR");
+  assert.equal(formatTariff(0.3, "INVALID_CUR", "en"), "0.30\u00a0INVALID_CUR");
   assert.equal(formatTariff(Number.NaN, "EUR", "en"), "—");
 });
 
@@ -305,9 +305,9 @@ test("run-card renders styled standalone header, tooltips, contextual confirms, 
     assert.ok((root.textContent || "").includes("Day 85"));
     assert.ok((root.textContent || "").includes("87.5%"));
     assert.ok((root.textContent || "").includes("88.9%"));
-    assert.ok((root.textContent || "").includes("342 W"));
-    assert.ok((root.textContent || "").includes("184.6 kWh"));
-    assert.ok((root.textContent || "").includes("1,240 / 8,000 h"));
+    assert.ok((root.textContent || "").includes("342\u00a0W"));
+    assert.ok((root.textContent || "").includes("184.6\u00a0kWh"));
+    assert.ok((root.textContent || "").includes("1,240/8,000 h"));
     // EN heading omits German (AKF) acronym and exposes mobile-accessible <kc-tooltip>s
     assert.ok(!(root.textContent || "").includes("(AKF)"));
     const tooltips = root.querySelectorAll("kc-tooltip");
@@ -320,7 +320,7 @@ test("run-card renders styled standalone header, tooltips, contextual confirms, 
     assert.ok(root.querySelector('[data-kpi="stability_current"] .run-open-icon'));
     assert.ok(root.querySelector(".run-akf-hours-btn .run-open-icon"));
     const forecastBtn = root.querySelector('[data-kpi="projected_cost"]') as HTMLButtonElement;
-    assert.ok((forecastBtn.getAttribute("title") || "").includes("215.4 kWh"));
+    assert.ok((forecastBtn.getAttribute("title") || "").includes("215.4\u00a0kWh"));
     assert.ok((forecastBtn.getAttribute("title") || "").includes("Open details"));
 
     // Run average is an honest static tile (not a duplicate stability_score button)
@@ -1435,9 +1435,9 @@ test("run-card interpolates trichome default day, keeps string drafts across pus
 test("run-card hardens display-only setConfig, _actionGen races, cold-start sizing, <1% roles, muted bar, form ARIA, and focus", async () => {
   // Pure helper edge cases: sub-0.5% role percent & strict harvest target day parsing
   assert.equal(formatRolePercent(0.2, "en"), "<1%");
-  assert.equal(formatRolePercent(0.2, "de"), "< 1 %");
+  assert.equal(formatRolePercent(0.2, "de"), "< 1\u00a0%");
   assert.equal(formatRolePercent(14.6, "en"), "15%");
-  assert.equal(formatRolePercent(14.6, "de"), "15 %");
+  assert.equal(formatRolePercent(14.6, "de"), "15\u00a0%");
   assert.equal(formatRolePercent(Number.NaN, "en"), "—");
 
   assert.deepEqual(parseHarvestTargetDay(""), { valid: false, value: Number.NaN, empty: true });

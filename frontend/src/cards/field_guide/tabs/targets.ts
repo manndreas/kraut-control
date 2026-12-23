@@ -7,6 +7,7 @@ import { unsafeHTML } from "lit/directives/unsafe-html.js";
 
 export { TARGETS_TAB_STYLES as TAB_STYLES } from "./styles_targets.ts";
 
+import { isGermanLang } from "../../../shared/format.ts";
 import type {
   ActiveEntrySummary,
   FieldGuideConfig,
@@ -585,7 +586,9 @@ export function renderTargetsTab({
                       </div>
                     </td>
                     <td class="targets-cell-metric" data-label=${t.col_pulse}>
-                      <span class="targets-val-primary">${s.pulse_seconds}s / ${s.soak_minutes}m</span>
+                      <span class="targets-val-primary">
+                        ${s.pulse_seconds}\u00a0s / ${s.soak_minutes}\u00a0${isGermanLang(lang) ? "Min." : "min"}
+                      </span>
                     </td>
                     <td class="targets-cell-metric" data-label=${t.col_ph}>
                       <span class="targets-val-primary">${sLoc.ph_range || ""}</span>

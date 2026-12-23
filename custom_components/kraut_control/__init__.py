@@ -138,7 +138,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
 
         def _on_hold_refresh() -> None:
             if not coordinator.is_unloading:
-                hass.async_create_task(coordinator.async_request_refresh())
+                entry.async_create_task(
+                    hass,
+                    coordinator.async_request_refresh(),
+                    name=f"{DOMAIN}_hold_refresh_{entry.entry_id}",
+                )
 
         override_tracker.set_on_hold_changed(_on_hold_refresh)
         domain_arbiter.set_member_refresh_callback(

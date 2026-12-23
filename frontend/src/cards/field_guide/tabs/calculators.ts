@@ -7,6 +7,7 @@ import { unsafeHTML } from "lit/directives/unsafe-html.js";
 
 export { CALCULATORS_TAB_STYLES as TAB_STYLES } from "./styles_calculators.ts";
 
+import { formatInteger } from "../../../shared/format.ts";
 import type { TentContext } from "../../../types.ts";
 import {
   renderDliChartSvg,
@@ -201,7 +202,9 @@ export function renderCalculatorsTab({
                     <div class="calc-slider-group">
                       <label class="slider-row" for="in-ppfd">
                         <span class="slider-label">${t.calc_ppfd}</span>
-                        <strong class="slider-val" id="out-ppfd">${inputs.ppfd} µmol/m²/s</strong>
+                        <strong class="slider-val" id="out-ppfd">
+                          ${formatInteger(inputs.ppfd, loc.number_locale)}\u00a0µmol/m²/s
+                        </strong>
                       </label>
                       <input
                         class="calc-range"
@@ -567,17 +570,17 @@ export function renderCalculatorsTab({
             <div class="metric-grid calc-ppm-grid">
               <div class="metric-tile">
                 <div class="metric-label">PPM 500</div>
-                <div class="metric-value" id="out-ppm-500">${st.ppm500}</div>
+                <div class="metric-value" id="out-ppm-500">${formatInteger(st.ppm500, loc.number_locale)}</div>
                 <div class="metric-sub">${t.calc_ppm_500_sub}</div>
               </div>
               <div class="metric-tile">
                 <div class="metric-label">PPM 640</div>
-                <div class="metric-value" id="out-ppm-640">${st.ppm640}</div>
+                <div class="metric-value" id="out-ppm-640">${formatInteger(st.ppm640, loc.number_locale)}</div>
                 <div class="metric-sub">${t.calc_ppm_640_sub}</div>
               </div>
               <div class="metric-tile">
                 <div class="metric-label">PPM 700</div>
-                <div class="metric-value" id="out-ppm-700">${st.ppm700}</div>
+                <div class="metric-value" id="out-ppm-700">${formatInteger(st.ppm700, loc.number_locale)}</div>
                 <div class="metric-sub">${t.calc_ppm_700_sub}</div>
               </div>
             </div>

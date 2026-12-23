@@ -15,10 +15,12 @@ pattern = '"version":\s*"(?P<version>[^"]+)"'
 
 [dependency-groups]
 dev = [
-    "homeassistant==2026.11.0",
-    "pytest-homeassistant @ https://github.com/home-assistant/core/archive/refs/tags/2026.11.0.tar.gz#subdirectory=packages/pytest-homeassistant",
-    "ruff==0.17.7",
-    "mypy==2.4.1",
+    "homeassistant==2026.12.3",
+    "pytest-homeassistant @ https://github.com/home-assistant/core/archive/refs/tags/2026.12.3.tar.gz#subdirectory=packages/pytest-homeassistant",
+    # Match Home Assistant 2026.12.3's bluetooth pin; habluetooth 10+ removed util.recover_adapter patched by pytest-homeassistant.
+    "habluetooth==7.2.1",
+    "ruff==0.17.8",
+    "mypy==2.5.0",
     "pytest-cov==7.1.0",
 ]
 screenshots = [

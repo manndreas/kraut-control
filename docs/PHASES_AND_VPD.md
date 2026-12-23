@@ -76,7 +76,7 @@ temperature during lights-on. Once lights turn off, plant **stomata close** and
 leaf temperature converges toward ambient air (`~0.0 °C` offset).
 
 - Without an IR sensor, KrautControl interpolates smoothly across a **15-minute
-  stomatal transition ramp** between **Day leaf offset** (`-1.5 °C`) and **Night
+  stomatal transition ramp** between **Day leaf offset** (`−1.5 °C`) and **Night
   leaf offset** (`0.0 °C`), preventing false nighttime low-VPD alarms and
   unnecessary overnight dehumidifier runs.
 - With a physical **IR leaf temperature sensor**, readings are clamped within
@@ -166,7 +166,7 @@ appliances, Lung-Room assist, and unmet-demand counters:
   appliances.
 - **Dynamic Lung-Room pre-cooling:** While tent exhaust authority is used up
   and the tent remains `>= 0.3 °C` above target, the coupled Lung-Room cooling
-  setpoint steps down smoothly (`0.5 °C / 10 min`, up to `-4.0 °C` below the
+  setpoint steps down smoothly (`0.5 °C / 10 min`, up to `−4.0 °C` below the
   `day_temp_low - 1.5 °C` base), hard-floored by both `lung_room_min_temp_c`
   and the room dew-point condensation margin (`dew_point + 2.5 °C`), then
   releases slowly once the tent returns in band.
@@ -288,7 +288,7 @@ subentry lets you select the heat-exchanger type (`ventilation_recovery_type`):
   `~88%` thermal recovery and `0%` moisture recovery
   ($T_{\text{eff}} = T_{\text{out}} + 0.88 \cdot (T_{\text{room}} - T_{\text{out}})$).
   Allows dry winter air to dehumidify the room safely without false cold-air
-  lockouts (blocking only at deep frost `<= -5 °C` or unheated chill), derives
+  lockouts (blocking only at deep frost `≤ −5 °C` or unheated chill), derives
   residual cooling when the effective post-exchanger drop reaches `>= 1.5 °C`,
   and supports an opt-in **Summer bypass** toggle
   (`ventilation_summer_bypass`) for units that bypass the core on cool nights

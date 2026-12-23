@@ -2,7 +2,7 @@
 
 [🏠 KrautControl Startseite](../../../README.md) · [🌐 English](../en/README.md) · [📖 Glossar](./glossar.md) · [📊 Dashboard-Doku](../../DASHBOARD.md)
 
-Willkommen im **Kraut-Praxis-Handbuch** — einem kompakten, wissenschaftlich fundierten Leitfaden für den Indoor-Anbau von **Kraut**, vom ersten Zeltkauf bis zur sauber gereiften Ernte im Glas. Jedes Kapitel liest sich in rund 5–6 Minuten, verbindet konkrete Praxis-Basics (Growbox-Größe, Substrat- und Düngerwahl, Gießrhythmus, ruhige Fehlersuche) mit echter Pflanzenphysiologie und verknüpft alles direkt mit der Physik-Engine und dem Home-Assistant-Dashboard von **KrautControl**.
+Willkommen im **Kraut-Praxis-Handbuch** – einem kompakten, wissenschaftlich fundierten Leitfaden für den Indoor-Anbau von **Kraut**, vom ersten Zeltkauf bis zur sauber gereiften Ernte im Glas. Jedes Kapitel liest sich in rund 5–6 Minuten, verbindet konkrete Praxis-Basics (Growbox-Größe, Substrat- und Düngerwahl, Gießrhythmus, ruhige Fehlersuche) mit echter Pflanzenphysiologie und verknüpft alles direkt mit der Physik-Engine und dem Home-Assistant-Dashboard von **KrautControl**.
 
 > [!TIP]
 > **Auch direkt in Home Assistant verfügbar:** Öffne den Tab **Kraut-Guide** in deinem KrautControl-Sidebar-Dashboard für ein interaktives Blatt-Diagnose-Tool, PPFD/DLI- & Blatt-VPD-Rechner, Live-Zielwerttabellen sowie automatische phasenabhängige Tipps in der Journal-Ansicht jeder Growbox.
@@ -36,7 +36,7 @@ Nicht sicher, wo du anfangen sollst? Wähle den Pfad, der gerade zu deinem Ziel 
 
 ## Grow-Zeitplan auf einen Blick
 
-Ein typischer photoperiodischer Durchgang ab Samen — Autoflowers durchlaufen dieselben Schritte ohne Lichtumstellung in `~10–13` Wochen:
+Ein typischer photoperiodischer Durchgang ab Samen – Autoflowers durchlaufen dieselben Schritte ohne Lichtumstellung in `~10–13` Wochen:
 
 | Wann | Phase | Wichtigste Aufgaben | Kapitel |
 | --- | --- | --- | --- |
@@ -45,31 +45,31 @@ Ein typischer photoperiodischer Durchgang ab Samen — Autoflowers durchlaufen d
 | **Woche 3–6+** | Vegi | DLI steigern, LST/Topping starten, umtopfen, wöchentlich auf Schädlinge prüfen | [02](./02-licht-und-photosynthese.md), [05](./05-naehrstoffe-ph-und-ec.md), [06](./06-training-und-pflanzenfuehrung.md), [07](./07-diagnose-schaedlinge-und-ipm.md) |
 | **Blütewoche 1–3** | Stretch (`12/12`) | Störlicht abdichten, LED mitführen, Lollipopping ca. Tag `18–21`, Stütznetz einziehen | [03](./03-klima-vpd-und-luftfuehrung.md), [06](./06-training-und-pflanzenfuehrung.md) |
 | **Blütewoche 4–7** | Frühe / mittlere Blüte | Spitzen-DLI, Blüte-VPD, keine Blattspritzungen mehr, Nacht-rF-Spitzen im Blick | [02](./02-licht-und-photosynthese.md), [03](./03-klima-vpd-und-luftfuehrung.md), [07](./07-diagnose-schaedlinge-und-ipm.md) |
-| **Letzte 2–3 Wochen** | Späte Blüte | rF `42–48%`, DLI/EC sanft absenken, täglich *Botrytis*- und Trichom-Check | [05](./05-naehrstoffe-ph-und-ec.md), [08](./08-ernte-trocknung-und-curing.md) |
+| **Letzte 2–3 Wochen** | Späte Blüte | rF `42–48 %`, DLI/EC sanft absenken, täglich *Botrytis*- und Trichom-Check | [05](./05-naehrstoffe-ph-und-ec.md), [08](./08-ernte-trocknung-und-curing.md) |
 | **Ernte + `10–14` Tage** | Trocknung | Langsame `60/60`-Trocknung in voller Dunkelheit | [08](./08-ernte-trocknung-und-curing.md) |
-| **Danach `2–8` Wochen** | Curing | Gläser bei `58–62% rF`, bei Bedarf lüften, danach langfristig lagern | [08](./08-ernte-trocknung-und-curing.md) |
+| **Danach `2–8` Wochen** | Curing | Gläser bei `58–62 % rF`, bei Bedarf lüften, danach langfristig lagern | [08](./08-ernte-trocknung-und-curing.md) |
 
 ## Glossar
 
-Suchst du einen Gartenbau-, Physik- oder KrautControl-Fachbegriff? Nutze das eigenständige **[📖 Kraut-Glossar (`80` Begriffe inkl. Kapitel-Links)](./glossar.md)** — auch direkt in Home Assistant durchsuchbar unter **Kraut-Guide → Handbuch → Glossar**.
+Suchst du einen Gartenbau-, Physik- oder KrautControl-Fachbegriff? Nutze das eigenständige **[📖 Kraut-Glossar (`80` Begriffe inkl. Kapitel-Links)](./glossar.md)** – auch direkt in Home Assistant durchsuchbar unter **Kraut-Guide → Handbuch → Glossar**.
 
-## Schnellreferenz — KrautControl-Zielwerte im Überblick
+## Schnellreferenz – KrautControl-Zielwerte im Überblick
 
 Alle Werte in diesem Handbuch entsprechen exakt den eingebauten KrautControl-Profilen:
 
 | Phase | Photoperiode (Photo / Auto) | Tag-Temp | Nacht-Temp | Ziel-rF | Blatt-VPD | Ziel-DLI (`mol/m²/d`) |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Sämling / Steckling** | `18/6` / `18–20 h` | `24,0–25,0 °C` | `21,5–22,5 °C` | `65–68%`* | `0,40–0,80 kPa` | `12–18` |
-| **Frühe Vegi** | `18/6` / `18–20 h` | `24,5–25,5 °C` | `21,0–22,0 °C` | `60–65%` | `0,80–1,00 kPa` | `20–30` |
-| **Späte Vegi** | `18/6` / `18–20 h` | `24,5–25,5 °C` | `20,5–21,5 °C` | `55–60%` | `0,90–1,20 kPa` | `30–40` |
-| **Stretch / Übergang** | `12/12` / unverändert | `24,0–25,0 °C` | `22,0–23,0 °C` | `52–58%` | `1,00–1,30 kPa` | `35–45` |
-| **Frühe / Mittlere Blüte** | `12/12` / unverändert | `24,0–25,0 °C` | `20,0–21,0 °C` | `48–52%` | `1,20–1,40 kPa` | `40–50` |
-| **Späte Blüte / Reife** | `12/12` / unverändert | `22,0–24,0 °C` | `18,0–20,0 °C` | `42–48%` | `1,30–1,60 kPa` | `35–45` |
-| **Trocknung (`60/60`)** | `0/24` (gesperrt) | `18,0–20,0 °C` | `18,0–20,0 °C` | `55–60%` | `0,75–1,05 kPa` | — |
-| **Curing / Standby** | `0/24` (aus) | `17,0–21,0 °C` | `17,0–21,0 °C` | `58–62%` | — | — |
+| **Sämling / Steckling** | `18/6` / `18–20 h` | `24,0–25,0 °C` | `21,5–22,5 °C` | `65–68 %`* | `0,40–0,80 kPa` | `12–18` |
+| **Frühe Vegi** | `18/6` / `18–20 h` | `24,5–25,5 °C` | `21,0–22,0 °C` | `60–65 %` | `0,80–1,00 kPa` | `20–30` |
+| **Späte Vegi** | `18/6` / `18–20 h` | `24,5–25,5 °C` | `20,5–21,5 °C` | `55–60 %` | `0,90–1,20 kPa` | `30–40` |
+| **Stretch / Übergang** | `12/12` / unverändert | `24,0–25,0 °C` | `22,0–23,0 °C` | `52–58 %` | `1,00–1,30 kPa` | `35–45` |
+| **Frühe / Mittlere Blüte** | `12/12` / unverändert | `24,0–25,0 °C` | `20,0–21,0 °C` | `48–52 %` | `1,20–1,40 kPa` | `40–50` |
+| **Späte Blüte / Reife** | `12/12` / unverändert | `22,0–24,0 °C` | `18,0–20,0 °C` | `42–48 %` | `1,30–1,60 kPa` | `35–45` |
+| **Trocknung (`60/60`)** | `0/24` (gesperrt) | `18,0–20,0 °C` | `18,0–20,0 °C` | `55–60 %` | `0,75–1,05 kPa` | — |
+| **Curing / Standby** | `0/24` (aus) | `17,0–21,0 °C` | `17,0–21,0 °C` | `58–62 %` | — | — |
 
-*\*Bis `65–72%` (`75%` Max) mit Anzuchthaube oder ohne Aktivkohlefilter. Blatt-VPD-Zielbänder gelten für die aktive Lichtphase; nachts schließen sich die Stomata, sodass Taupunktabstand und rF-Obergrenze Vorrang haben (bei der `60/60`-Trocknung beschreibt `0,75–1,05 kPa` den Luft-/Oberflächen-VPD).*
+*\*Bis `65–72 %` (`75 %` Max) mit Anzuchthaube oder ohne Aktivkohlefilter. Blatt-VPD-Zielbänder gelten für die aktive Lichtphase; nachts schließen sich die Stomata, sodass Taupunktabstand und rF-Obergrenze Vorrang haben (bei der `60/60`-Trocknung beschreibt `0,75–1,05 kPa` den Luft-/Oberflächen-VPD).*
 
 ---
 
-[Jetzt lesen: Kapitel 00 — Planung & Setup-Basics →](./00-planung-und-setup-basics.md)
+[Jetzt lesen: Kapitel 00 – Planung & Setup-Basics →](./00-planung-und-setup-basics.md)

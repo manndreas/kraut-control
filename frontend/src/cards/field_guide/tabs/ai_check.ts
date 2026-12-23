@@ -11,6 +11,7 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import { renderSafeMarkdownHtml } from "../../../markdown.ts";
+import { formatDashSep, formatDateTime } from "../../../shared/format.ts";
 import type { LastAiCheckInfo, TentContext } from "../../../types.ts";
 import { AI_MAX_PHOTOS, AI_MAX_TURNS, buildSymptomPromptText } from "../constants.ts";
 import { canCaptureAiSnapshotNow } from "../live.ts";
@@ -162,10 +163,11 @@ function formatShortTime(iso: string | undefined, numberLocale: string | undefin
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return "";
   try {
-    return new Intl.DateTimeFormat(numberLocale || "en-US", {
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(new Date(ms));
+    return formatDateTime(
+      ms,
+      { hour: "2-digit", minute: "2-digit", hourCycle: "h23" },
+      numberLocale,
+    );
   } catch {
     return "";
   }
@@ -857,7 +859,7 @@ export function renderAiCheckTab({
                     class="kc-btn-secondary ai-tool-btn ${sourcesOpen ? "is-open" : ""}"
                     aria-expanded=${sourcesOpen ? "true" : "false"}
                     aria-controls=${sourcesOpen ? "ai-sources-drawer" : nothing}
-                    aria-label=${`${sourcesSummary} — ${t.ai_sources_title}`}
+                    aria-label=${`${sourcesSummary}${formatDashSep(loc.number_locale)}${t.ai_sources_title}`}
                     ?disabled=${aiState.busy}
                     @click=${() => callbacks.onToggleAiSourcesOpen()}
                   >

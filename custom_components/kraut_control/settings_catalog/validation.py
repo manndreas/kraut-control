@@ -10,7 +10,6 @@ from typing import Any, Final
 from .specs import (
     SETTING_DEFINITIONS_BY_KEY,
     SETTING_DEFINITIONS_BY_OPTION_KEY,
-    SettingDefinition,
     SettingScalarValue,
     SettingValueSpec,
 )
@@ -25,11 +24,6 @@ class SettingValidationError(ValueError):
         super().__init__(message)
         self.code = code
         self.message = message
-
-
-def get_setting_definition(key: str) -> SettingDefinition:
-    """Return the ``SettingDefinition`` for ``key``."""
-    return SETTING_DEFINITIONS_BY_KEY[key]
 
 
 def get_setting_spec(key: str) -> SettingValueSpec:

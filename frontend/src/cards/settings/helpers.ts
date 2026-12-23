@@ -237,7 +237,7 @@ export function formatOptionCandidateDisplay(
     : String(value);
   if (ctrl.unit) {
     if (ctrl.unit === "%") {
-      return isGermanLang(lang) ? `${formatted} %` : `${formatted}%`;
+      return isGermanLang(lang) ? `${formatted}\u00a0%` : `${formatted}%`;
     }
     return `${formatted} ${ctrl.unit}`;
   }

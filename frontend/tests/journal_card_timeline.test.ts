@@ -1510,8 +1510,8 @@ test("Lit Journal supports WAI-ARIA tablist keyboard nav, fallback lights/mode w
 
   // 1) German locale decimal commas in run summary
   const factsText = root.querySelector(".jr-run-facts")?.textContent || "";
-  assert.ok(factsText.includes("248,41 kWh"));
-  assert.ok(factsText.includes("92,4 %"));
+  assert.ok(factsText.includes("248,41\u00a0kWh"));
+  assert.ok(factsText.includes("92,4\u00a0%"));
   assert.ok(factsText.includes("120,5 g"));
   assert.ok(factsText.includes("1,15 g/kWh"));
 

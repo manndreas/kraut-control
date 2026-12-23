@@ -29,7 +29,7 @@
     "fusion_strategy": {
       "options": {
         "average": "Durchschnitt über alle Sensoren",
-        "canopy_priority": "Blätterdach-Priorität (3x Canopy-Gewichtung)",
+        "canopy_priority": "Blätterdach-Priorität (3× Canopy-Gewichtung)",
         "worst_case": "Worst-Case / Spitzenwert-Schutz"
       }
     },
@@ -51,8 +51,8 @@
     "ventilation_recovery_type": {
       "options": {
         "none": "Keine WRG (reine Abluft / direkte Außenluft)",
-        "heat_recovery": "Wärmerückgewinnung (WRG — ~88 % Wärme, 0 % Feuchte)",
-        "enthalpy": "Enthalpie-WRG (ERV — ~82 % Wärme, ~58 % Feuchte)"
+        "heat_recovery": "Wärmerückgewinnung (WRG – ~88 % Wärme, 0 % Feuchte)",
+        "enthalpy": "Enthalpie-WRG (ERV – ~82 % Wärme, ~58 % Feuchte)"
       }
     },
     "substrate_type": {
@@ -102,7 +102,7 @@
     },
     "camera_view": {
       "options": {
-        "auto": "Automatisch (periodische Standbilder — geringe Bandbreite)",
+        "auto": "Automatisch (periodische Standbilder – geringe Bandbreite)",
         "live": "Live-Stream (nutzt Home Assistant WebRTC / go2rtc)"
       }
     },
@@ -147,7 +147,7 @@
   "config": {
     "step": {
       "user": {
-        "title": "Growbox einrichten (1/3 — Basisdaten)",
+        "title": "Growbox einrichten (1/3 – Basisdaten)",
         "description": "Wähle die Temperatur- und Luftfeuchtesensoren im Zelt, die Genetik sowie die aktuelle Wachstumsphase.",
         "data": {
           "name": "Name der Growbox",
@@ -167,7 +167,7 @@
         }
       },
       "reconfigure": {
-        "title": "Growbox neu konfigurieren (1/3 — Basisdaten)",
+        "title": "Growbox neu konfigurieren (1/3 – Basisdaten)",
         "description": "Name, Hauptsensoren im Zelt, Genetik oder aktuelle Phase anpassen.",
         "data": {
           "name": "Name der Growbox",
@@ -197,22 +197,22 @@
           "circulation_fans": "Umluftventilator(en)"
         },
         "data_description": {
-          "grow_light": "Schalt- oder dimmbare Lampe, Schaltsteckdose, 0-10V-Kanal oder Stufen-Auswahl.",
-          "lights_on_time": "Uhrzeit des Sonnenaufgangs im Zelt für Photoperiode und Tag/Nacht-Sollwerte. Direkte Änderungen wirken sofort und können eine aktive Blüte-Dunkelphase stören — nutze für schrittweise Verschiebungen die Aktion shift_lights_on_time.",
+          "grow_light": "Schalt- oder dimmbare Lampe, Schaltsteckdose, 0–10-V-Kanal oder Stufen-Auswahl.",
+          "lights_on_time": "Uhrzeit des Sonnenaufgangs im Zelt für Photoperiode und Tag/Nacht-Sollwerte. Direkte Änderungen wirken sofort und können eine aktive Blüte-Dunkelphase stören – nutze für schrittweise Verschiebungen die Aktion shift_lights_on_time.",
           "exhaust_fan": "Haupt-Abluftlüfter, stufenlose Drehzahl-Entität oder mehrstufige Auswahl.",
-          "carbon_filter_installed": "Begrenzt die Sämlings-Luftfeuchte auf max. 68 % rF zum Schutz der Aktivkohle.",
+          "carbon_filter_installed": "Begrenzt die Sämlings-Luftfeuchte auf max. 68 % rF zum Schutz der Aktivkohle.",
           "circulation_fans": "Ein oder mehrere Clip-/Umluftventilatoren, Schaltsteckdosen oder Stufen-Entitäten im Zelt."
         },
         "sections": {
           "advanced_light": {
             "name": "Erweitert: Lampen-Controller-Modus & Netzschalter",
-            "description": "Optionale Modus-Entität eines externen Controllers oder vorgeschalteter Smart-Plug/Relais für einen 0-10V-/PWM-Dimmer für saubere 0-W-Abschaltung in der Dunkelphase (einen eigenen Leistungssensor kannst du unter Zusatzsensoren oder Geräte-Verknüpfung hinterlegen).",
+            "description": "Optionale Modus-Entität eines externen Controllers oder vorgeschalteter Smart-Plug/Relais für einen 0–10-V-/PWM-Dimmer für saubere 0-W-Abschaltung in der Dunkelphase (einen eigenen Leistungssensor kannst du unter Zusatzsensoren oder Geräte-Verknüpfung hinterlegen).",
             "data": {
               "grow_light_mode_select": "Controller-Modus-Auswahl (optional)",
               "grow_light_power_switch": "Vorgeschalteter Lampen-Netzschalter (optional)"
             },
             "data_description": {
-              "grow_light_mode_select": "Optionale Modus-Entität eines externen Controllers (z. B. AC Infinity UIS) zur Erkennung interner Automatik-Konflikte (Auto/VPD/Schedule).",
+              "grow_light_mode_select": "Optionale Modus-Entität eines externen Controllers (z. B. AC Infinity UIS) zur Erkennung interner Automatik-Konflikte (Auto/VPD/Schedule).",
               "grow_light_power_switch": "Smart-Plug oder Relais, das vor dem Hochdimmen eingeschaltet und in der Dunkelphase komplett getrennt wird (kein Standby oder Nachglimmen)."
             }
           },
@@ -226,7 +226,7 @@
             },
             "data_description": {
               "exhaust_mode_select": "Optionale Modus-Entität eines externen Controllers zur Erkennung interner Automatik-Konflikte (Auto/VPD/Schedule).",
-              "exhaust_power_switch": "Optionaler vorgeschalteter Smart-Plug oder Relais, das vor dem Hochregeln eingeschaltet und bei 0 % sauber getrennt wird.",
+              "exhaust_power_switch": "Optionaler vorgeschalteter Smart-Plug oder Relais, das vor dem Hochregeln eingeschaltet und bei 0 % sauber getrennt wird.",
               "exhaust_power_sensor": "Optionaler Watt-Sensor zur Funktionsüberwachung der Abluft."
             }
           }
@@ -323,10 +323,10 @@
               "heat_limited_light_max_cut_pct": "Hitze-Lichtdimmung max. Reduktion (P3, Opt-in)"
             },
             "data_description": {
-              "day_leaf_temp_offset_c": "Transpirationskühlung unter LED ohne IR-Blattsensor (typisch -1,5 °C).",
+              "day_leaf_temp_offset_c": "Transpirationskühlung unter LED ohne IR-Blattsensor (typisch −1,5 °C).",
               "night_leaf_temp_offset_c": "Blattoffset bei Licht aus mit geschlossenen Stomata (typisch 0,0 °C).",
               "min_dim_percent": "Kleinster Dimmwert oberhalb der Abschalt-/Flackergrenze des LED-Treibers.",
-              "heat_limited_light_max_cut_pct": "Optionaler P3-Kühlhebel (0 % = aus, max. 20 %): dimmt die LED sanft ab, wenn die Kühlleistung ausgeschöpft ist und die Temperatur über dem Zielband bleibt. P1/P0-Überhitzungsschutz bleibt unverändert."
+              "heat_limited_light_max_cut_pct": "Optionaler P3-Kühlhebel (0 % = aus, max. 20 %): dimmt die LED sanft ab, wenn die Kühlleistung ausgeschöpft ist und die Temperatur über dem Zielband bleibt. P1/P0-Überhitzungsschutz bleibt unverändert."
             }
           },
           "dashboard_export": {
@@ -370,7 +370,7 @@
           "co2_sensor": "Erfasst die CO₂-Konzentration im Zelt in ppm.",
           "outdoor_weather_entity": "Wetter- oder Außensensor zum Vergleich von Außentemperatur und absoluter Außenfeuchte (g/m³).",
           "outdoor_humidity_sensor": "Optionaler Außen-Feuchtesensor als Ergänzung zu einem reinen Außentemperatur-Sensor für g/m³-Prüfungen der Raumlüftung.",
-          "ai_task_entity": "Streng freiwillige Home-Assistant-ai_task.*-Entität (z. B. lokales Ollama oder Cloud-Modell) für den Read-Only-Service und den Diagnose-Button (null KI in der Regelung)."
+          "ai_task_entity": "Streng freiwillige Home-Assistant-ai_task.*-Entität (z. B. lokales Ollama oder Cloud-Modell) für den Read-Only-Service und den Diagnose-Button (null KI in der Regelung)."
         },
         "sections": {
           "power_and_lux": {
@@ -384,7 +384,7 @@
             "data_description": {
               "power_sensor": "Prüft die Leistungsaufnahme der Lampe auf Plausibilität und zählt kWh pro Run. Gerätespezifische Zwischenstecker-Leistungssensoren (Befeuchter, Entfeuchter, Heizung, Lüfter) werden über Geräte-Verknüpfung-Untereinträge konfiguriert.",
               "lux_to_ppfd_factor": "Wird nur bei Lux-Sensoren (lx) angewendet; ~0,0185 entspricht weißen Vollspektrum-LEDs.",
-              "nominal_ppfd_umol": "Leer lassen, sofern du den 100-%-PPFD auf Blätterdachhöhe nicht selbst gemessen hast (z. B. per PAR-Meter oder Photone-App). Aktiviert einen geschätzten DLI-Sensor ohne eigenen PPFD-/Lux-Sensor."
+              "nominal_ppfd_umol": "Leer lassen, sofern du den 100-%-PPFD auf Blätterdachhöhe nicht selbst gemessen hast (z. B. per PAR-Meter oder Photone-App). Aktiviert einen geschätzten DLI-Sensor ohne eigenen PPFD-/Lux-Sensor."
             }
           }
         }
@@ -409,7 +409,7 @@
         "sections": {
           "additional_cameras": {
             "name": "Weitere Kameras (bis zu 3 zusätzliche)",
-            "description": "Optionale zusätzliche Perspektiven (z. B. Nahaufnahme, Unterbau oder Tank). Alle Kameras teilen sich den Tagesplan und den Blüte-Dunkelphasen-Störlichtschutz.",
+            "description": "Optionale zusätzliche Perspektiven (z. B. Nahaufnahme, Unterbau oder Tank). Alle Kameras teilen sich den Tagesplan und den Blüte-Dunkelphasen-Störlichtschutz.",
             "data": {
               "extra_camera_2": "Kamera 2",
               "extra_camera_2_label": "Bezeichnung Kamera 2 (optional)",
@@ -461,7 +461,7 @@
             "room_humidity_sensors": "Raum-Luftfeuchtesensor(en)"
           },
           "data_description": {
-            "room_name": "Name des Aufstellraums (z. B. Keller oder Arbeitszimmer).",
+            "room_name": "Name des Aufstellraums (z. B. Keller oder Arbeitszimmer).",
             "room_temp_sensors": "Ein oder mehrere Temperatursensoren im Aufstellraum.",
             "room_humidity_sensors": "Ein oder mehrere Luftfeuchtesensoren im Aufstellraum."
           },
@@ -480,12 +480,12 @@
                 "window_open_delay_seconds": "Entprellzeit für Fenster- / Türkontakt"
               },
               "data_description": {
-                "room_ventilation_entity": "Primärer Raumlüfter, Drehzahl-Entität oder Modus-Select (z. B. Meltem-Schnellmodus).",
+                "room_ventilation_entity": "Primärer Raumlüfter, Drehzahl-Entität oder Modus-Select (z. B. Meltem-Schnellmodus).",
                 "room_extract_fan": "Optionaler zweiter Lüfter für getrennte Zu-/Abluftgeräte.",
                 "ventilation_recovery_type": "Berechnet effektive Nach-Wärmetauscher-Zuluftwerte, sodass WRG-/ERV-Anlagen im Winter sicher entfeuchten und im Sommer ohne Bypass nicht fälschlich kühlen.",
-                "ventilation_summer_bypass": "Aktivieren, wenn die KWL-/ERV-Anlage in kühlen Sommernächten (>= 10 °C außen) den Wärmetauscher automatisch umgeht und volle passive Kühlung erlaubt.",
+                "ventilation_summer_bypass": "Aktivieren, wenn die KWL-/ERV-Anlage in kühlen Sommernächten (≥ 10 °C außen) den Wärmetauscher automatisch umgeht und volle passive Kühlung erlaubt.",
                 "odor_negative_pressure_enabled": "Optionaler leichter Unterdruck (Abluft höher als Zuluft), automatisch nur in Blüte, Spätblüte und Trocknung aktiv. Erfordert primäre Zuluft und getrennten zweiten Abluftventilator. **Sicherheitshinweis:** Niemals bei raumluftabhängigen Feuerstätten (Kaminofen, Gastherme) aktivieren (Lebensgefahr durch Abgasrückschlag).",
-                "odor_negative_pressure_offset_pct": "Konservativer Abluft-Überschuss über der Zuluftstufe (5–20 %, Standard 10 %) bei aktivem Geruchsschutz-Unterdruck.",
+                "odor_negative_pressure_offset_pct": "Konservativer Abluft-Überschuss über der Zuluftstufe (5–20 %, Standard 10 %) bei aktivem Geruchsschutz-Unterdruck.",
                 "window_sensors": "Pausiert Raumheizung, Klimaanlage und Befeuchtung bei dauerhaft geöffnetem Fenster oder geöffneter Tür.",
                 "window_open_delay_seconds": "Sekunden, die ein Fenster oder eine Zimmertür offen bleiben muss, bevor Raumgeräte pausieren (verhindert Schalten beim kurzen Durchgehen)."
               }
@@ -519,10 +519,10 @@
               },
               "data_description": {
                 "max_room_rh_pct": "Strikte Feuchteobergrenze zum Schutz von Wänden und Bausubstanz vor Schimmel.",
-                "min_room_temp_c": "Komfort-Untergrenze (z. B. 20 °C im Schlafzimmer): KrautControl kühlt nicht darunter und zieht keine kältere Außenluft für P3-Kühlung/Entfeuchtung an.",
-                "max_room_temp_c": "Komfort-Obergrenze (z. B. 22 °C im Schlafzimmer): KrautControl heizt den Raum nicht aktiv über diese Grenze auf.",
-                "min_room_ventilation_pct": "Hygienische KWL-Grundlüftung, die selbst beim Drosseln für Befeuchtung erhalten bleibt (0 % erlaubt komplettes Abschalten).",
-                "max_room_ventilation_pct": "Komfort-/Geräuschgrenze für P3-Raumlüftungs-Schübe (P1-Schimmelalarme dürfen weiterhin bis 100 % übersteuern).",
+                "min_room_temp_c": "Komfort-Untergrenze (z. B. 20 °C im Schlafzimmer): KrautControl kühlt nicht darunter und zieht keine kältere Außenluft für P3-Kühlung/Entfeuchtung an.",
+                "max_room_temp_c": "Komfort-Obergrenze (z. B. 22 °C im Schlafzimmer): KrautControl heizt den Raum nicht aktiv über diese Grenze auf.",
+                "min_room_ventilation_pct": "Hygienische KWL-Grundlüftung, die selbst beim Drosseln für Befeuchtung erhalten bleibt (0 % erlaubt komplettes Abschalten).",
+                "max_room_ventilation_pct": "Komfort-/Geräuschgrenze für P3-Raumlüftungs-Schübe (P1-Schimmelalarme dürfen weiterhin bis 100 % übersteuern).",
                 "standby_release_policy": "Aktion für geteilte Raumgeräte, sobald alle Zelte im Raum im Standby sind."
               }
             },
@@ -540,7 +540,7 @@
                 "lung_room_quiet_hours_enabled": "Aktiviert den Lung-Room-Nachtruhe-Zeitplan (begrenzt P3-Raumlüftung und unterdrückt automatische Sonnenschutz-Rollo-Fahrten nur im konfigurierten Start–Ende-Fenster).",
                 "lung_room_quiet_hours_start": "Lokale Startzeit der Lung-Room-Nachtruhe.",
                 "lung_room_quiet_hours_end": "Lokale Endzeit der Lung-Room-Nachtruhe.",
-                "lung_room_quiet_max_ventilation_pct": "Obergrenze der KWL-/Raumlüftung während der Nachtruhe bei normalem P3-Bedarf (P1-Schimmelalarme übersteuern weiterhin bis 100 %).",
+                "lung_room_quiet_max_ventilation_pct": "Obergrenze der KWL-/Raumlüftung während der Nachtruhe bei normalem P3-Bedarf (P1-Schimmelalarme übersteuern weiterhin bis 100 %).",
                 "lung_room_quiet_pause_appliances": "Pausiert P3-Befehle für Raum-Entfeuchter, -Befeuchter, -Heizung und -Kühlung während der Nachtruhe (P1-Schimmelschutz bleibt aktiv)."
               }
             }
@@ -555,7 +555,7 @@
             "room_humidity_sensors": "Raum-Luftfeuchtesensor(en)"
           },
           "data_description": {
-            "room_name": "Name des Aufstellraums (z. B. Keller oder Arbeitszimmer).",
+            "room_name": "Name des Aufstellraums (z. B. Keller oder Arbeitszimmer).",
             "room_temp_sensors": "Ein oder mehrere Temperatursensoren im Aufstellraum.",
             "room_humidity_sensors": "Ein oder mehrere Luftfeuchtesensoren im Aufstellraum."
           },
@@ -574,12 +574,12 @@
                 "window_open_delay_seconds": "Entprellzeit für Fenster- / Türkontakt"
               },
               "data_description": {
-                "room_ventilation_entity": "Primärer Raumlüfter, Drehzahl-Entität oder Modus-Select (z. B. Meltem-Schnellmodus).",
+                "room_ventilation_entity": "Primärer Raumlüfter, Drehzahl-Entität oder Modus-Select (z. B. Meltem-Schnellmodus).",
                 "room_extract_fan": "Optionaler zweiter Lüfter für getrennte Zu-/Abluftgeräte.",
                 "ventilation_recovery_type": "Berechnet effektive Nach-Wärmetauscher-Zuluftwerte, sodass WRG-/ERV-Anlagen im Winter sicher entfeuchten und im Sommer ohne Bypass nicht fälschlich kühlen.",
-                "ventilation_summer_bypass": "Aktivieren, wenn die KWL-/ERV-Anlage in kühlen Sommernächten (>= 10 °C außen) den Wärmetauscher automatisch umgeht und volle passive Kühlung erlaubt.",
+                "ventilation_summer_bypass": "Aktivieren, wenn die KWL-/ERV-Anlage in kühlen Sommernächten (≥ 10 °C außen) den Wärmetauscher automatisch umgeht und volle passive Kühlung erlaubt.",
                 "odor_negative_pressure_enabled": "Optionaler leichter Unterdruck (Abluft höher als Zuluft), automatisch nur in Blüte, Spätblüte und Trocknung aktiv. Erfordert primäre Zuluft und getrennten zweiten Abluftventilator. **Sicherheitshinweis:** Niemals bei raumluftabhängigen Feuerstätten (Kaminofen, Gastherme) aktivieren (Lebensgefahr durch Abgasrückschlag).",
-                "odor_negative_pressure_offset_pct": "Konservativer Abluft-Überschuss über der Zuluftstufe (5–20 %, Standard 10 %) bei aktivem Geruchsschutz-Unterdruck.",
+                "odor_negative_pressure_offset_pct": "Konservativer Abluft-Überschuss über der Zuluftstufe (5–20 %, Standard 10 %) bei aktivem Geruchsschutz-Unterdruck.",
                 "window_sensors": "Pausiert Raumheizung, Klimaanlage und Befeuchtung bei dauerhaft geöffnetem Fenster oder geöffneter Tür.",
                 "window_open_delay_seconds": "Sekunden, die ein Fenster oder eine Zimmertür offen bleiben muss, bevor Raumgeräte pausieren (verhindert Schalten beim kurzen Durchgehen)."
               }
@@ -613,10 +613,10 @@
               },
               "data_description": {
                 "max_room_rh_pct": "Strikte Feuchteobergrenze zum Schutz von Wänden und Bausubstanz vor Schimmel.",
-                "min_room_temp_c": "Komfort-Untergrenze (z. B. 20 °C im Schlafzimmer): KrautControl kühlt nicht darunter und zieht keine kältere Außenluft für P3-Kühlung/Entfeuchtung an.",
-                "max_room_temp_c": "Komfort-Obergrenze (z. B. 22 °C im Schlafzimmer): KrautControl heizt den Raum nicht aktiv über diese Grenze auf.",
-                "min_room_ventilation_pct": "Hygienische KWL-Grundlüftung, die selbst beim Drosseln für Befeuchtung erhalten bleibt (0 % erlaubt komplettes Abschalten).",
-                "max_room_ventilation_pct": "Komfort-/Geräuschgrenze für P3-Raumlüftungs-Schübe (P1-Schimmelalarme dürfen weiterhin bis 100 % übersteuern).",
+                "min_room_temp_c": "Komfort-Untergrenze (z. B. 20 °C im Schlafzimmer): KrautControl kühlt nicht darunter und zieht keine kältere Außenluft für P3-Kühlung/Entfeuchtung an.",
+                "max_room_temp_c": "Komfort-Obergrenze (z. B. 22 °C im Schlafzimmer): KrautControl heizt den Raum nicht aktiv über diese Grenze auf.",
+                "min_room_ventilation_pct": "Hygienische KWL-Grundlüftung, die selbst beim Drosseln für Befeuchtung erhalten bleibt (0 % erlaubt komplettes Abschalten).",
+                "max_room_ventilation_pct": "Komfort-/Geräuschgrenze für P3-Raumlüftungs-Schübe (P1-Schimmelalarme dürfen weiterhin bis 100 % übersteuern).",
                 "standby_release_policy": "Aktion für geteilte Raumgeräte, sobald alle Zelte im Raum im Standby sind."
               }
             },
@@ -634,7 +634,7 @@
                 "lung_room_quiet_hours_enabled": "Aktiviert den Lung-Room-Nachtruhe-Zeitplan (begrenzt P3-Raumlüftung und unterdrückt automatische Sonnenschutz-Rollo-Fahrten nur im konfigurierten Start–Ende-Fenster).",
                 "lung_room_quiet_hours_start": "Lokale Startzeit der Lung-Room-Nachtruhe.",
                 "lung_room_quiet_hours_end": "Lokale Endzeit der Lung-Room-Nachtruhe.",
-                "lung_room_quiet_max_ventilation_pct": "Obergrenze der KWL-/Raumlüftung während der Nachtruhe bei normalem P3-Bedarf (P1-Schimmelalarme übersteuern weiterhin bis 100 %).",
+                "lung_room_quiet_max_ventilation_pct": "Obergrenze der KWL-/Raumlüftung während der Nachtruhe bei normalem P3-Bedarf (P1-Schimmelalarme übersteuern weiterhin bis 100 %).",
                 "lung_room_quiet_pause_appliances": "Pausiert P3-Befehle für Raum-Entfeuchter, -Befeuchter, -Heizung und -Kühlung während der Nachtruhe (P1-Schimmelschutz bleibt aktiv)."
               }
             }
@@ -648,8 +648,8 @@
             "standby_baseline_fan_pct": "Basis-Lüfterleistung im Standby"
           },
           "data_description": {
-            "standby_baseline_preset": "Preset oder Schnellmodus deiner Raumlüftung für den Standby-Betrieb (z. B. Meltem 'low').",
-            "standby_baseline_fan_pct": "Lüfterleistung in % (0–100 %) für prozentgesteuerte Raumlüfter ohne Preset-Modi."
+            "standby_baseline_preset": "Preset oder Schnellmodus deiner Raumlüftung für den Standby-Betrieb (z. B. Meltem 'low').",
+            "standby_baseline_fan_pct": "Lüfterleistung in % (0–100 %) für prozentgesteuerte Raumlüfter ohne Preset-Modi."
           }
         }
       },
@@ -686,7 +686,7 @@
             "soil_moisture_sensor": "Bodenfeuchtesensor (VWC %)"
           },
           "data_description": {
-            "zone_name": "Anzeigename dieser Bewässerungszone (z. B. Hauptbeet oder Topf 1).",
+            "zone_name": "Anzeigename dieser Bewässerungszone (z. B. Hauptbeet oder Topf 1).",
             "irrigation_actuator": "Schalter- oder Ventil-Entität für die Wasserzufuhr.",
             "substrate_type": "Wählt passende Dryback-Grenzen und Einweichpausen für Erde, Living Soil oder Kokos.",
             "irrigation_mode": "Intervall gießt zeitgesteuert am Pflanzentag; Bodenfeuchte-Autopilot nutzt Pulse & Soak.",
@@ -705,7 +705,7 @@
               "data_description": {
                 "interval_hours": "Stunden zwischen zwei Bewässerungen im Intervall-Modus.",
                 "pulse_seconds": "Laufzeit eines einzelnen Gießimpulses vor der Einweichpause.",
-                "max_pulse_watchdog_seconds": "Harte Sicherheitsabschaltung pro Impuls (muss >= Impulsdauer sein).",
+                "max_pulse_watchdog_seconds": "Harte Sicherheitsabschaltung pro Impuls (muss ≥ Impulsdauer sein).",
                 "daily_max_seconds": "Neustartsicheres Tageslimit der Pumpenlaufzeit gegen Überflutung."
               }
             },
@@ -717,8 +717,8 @@
                 "custom_vwc_high_pct": "Eigene obere VWC-Grenze (Impuls-Stoppziel)"
               },
               "data_description": {
-                "custom_vwc_low_pct": "Optionale untere Feuchtegrenze (5–95 %, mindestens 3 % unter der Obergrenze). Gilt für Vegi und Blüte, sobald gesetzt.",
-                "custom_vwc_high_pct": "Optionales oberes Feuchteziel (5–95 %, mindestens 3 % über der Untergrenze). Beide Felder leeren, um zum Substrat-Profil zurückzukehren."
+                "custom_vwc_low_pct": "Optionale untere Feuchtegrenze (5–95 %, mindestens 3 % unter der Obergrenze). Gilt für Vegi und Blüte, sobald gesetzt.",
+                "custom_vwc_high_pct": "Optionales oberes Feuchteziel (5–95 %, mindestens 3 % über der Untergrenze). Beide Felder leeren, um zum Substrat-Profil zurückzukehren."
               }
             },
             "irrigation_sensors": {
@@ -752,7 +752,7 @@
             "soil_moisture_sensor": "Bodenfeuchtesensor (VWC %)"
           },
           "data_description": {
-            "zone_name": "Anzeigename dieser Bewässerungszone (z. B. Hauptbeet oder Topf 1).",
+            "zone_name": "Anzeigename dieser Bewässerungszone (z. B. Hauptbeet oder Topf 1).",
             "irrigation_actuator": "Schalter- oder Ventil-Entität für die Wasserzufuhr.",
             "substrate_type": "Wählt passende Dryback-Grenzen und Einweichpausen für Erde, Living Soil oder Kokos.",
             "irrigation_mode": "Intervall gießt zeitgesteuert am Pflanzentag; Bodenfeuchte-Autopilot nutzt Pulse & Soak.",
@@ -771,7 +771,7 @@
               "data_description": {
                 "interval_hours": "Stunden zwischen zwei Bewässerungen im Intervall-Modus.",
                 "pulse_seconds": "Laufzeit eines einzelnen Gießimpulses vor der Einweichpause.",
-                "max_pulse_watchdog_seconds": "Harte Sicherheitsabschaltung pro Impuls (muss >= Impulsdauer sein).",
+                "max_pulse_watchdog_seconds": "Harte Sicherheitsabschaltung pro Impuls (muss ≥ Impulsdauer sein).",
                 "daily_max_seconds": "Neustartsicheres Tageslimit der Pumpenlaufzeit gegen Überflutung."
               }
             },
@@ -783,8 +783,8 @@
                 "custom_vwc_high_pct": "Eigene obere VWC-Grenze (Impuls-Stoppziel)"
               },
               "data_description": {
-                "custom_vwc_low_pct": "Optionale untere Feuchtegrenze (5–95 %, mindestens 3 % unter der Obergrenze). Gilt für Vegi und Blüte, sobald gesetzt.",
-                "custom_vwc_high_pct": "Optionales oberes Feuchteziel (5–95 %, mindestens 3 % über der Untergrenze). Beide Felder leeren, um zum Substrat-Profil zurückzukehren."
+                "custom_vwc_low_pct": "Optionale untere Feuchtegrenze (5–95 %, mindestens 3 % unter der Obergrenze). Gilt für Vegi und Blüte, sobald gesetzt.",
+                "custom_vwc_high_pct": "Optionales oberes Feuchteziel (5–95 %, mindestens 3 % über der Untergrenze). Beide Felder leeren, um zum Substrat-Profil zurückzukehren."
               }
             },
             "irrigation_sensors": {
@@ -817,7 +817,7 @@
         "watchdog_below_pulse": "Der Impuls-Watchdog muss größer oder gleich der Einzelimpulsdauer sein.",
         "daily_cap_below_pulse": "Das Tageslimit muss größer oder gleich der Einzelimpulsdauer sein.",
         "custom_vwc_pair_required": "Bitte entweder beide eigenen VWC-Grenzen (Unter- und Obergrenze) angeben oder beide leer lassen, um das Substrat-Profil zu nutzen.",
-        "invalid_custom_vwc_range": "Die eigenen VWC-Grenzen müssen zwischen 5 % und 95 % liegen und mindestens 3 % Abstand zueinander haben."
+        "invalid_custom_vwc_range": "Die eigenen VWC-Grenzen müssen zwischen 5 % und 95 % liegen und mindestens 3 % Abstand zueinander haben."
       },
       "abort": {
         "reconfigure_successful": "Bewässerungszone wurde aktualisiert."
@@ -841,8 +841,8 @@
           },
           "data_description": {
             "recipe_name": "Eindeutiger Name in der Phasenauswahl der Growbox.",
-            "base_phase": "Übernimmt Schutzregeln (z. B. Schimmelpriorität oder Lichtsperre beim Trocknen) dieser Phase.",
-            "photoperiod_hours_on": "Tägliche Beleuchtungsdauer für photoperiodische Genetik (0 für Dunkeltrocknung). Änderungen wirken sofort bei aktivem Rezept — vermeide es, eine laufende Blüte-Dunkelphase zu verkürzen.",
+            "base_phase": "Übernimmt Schutzregeln (z. B. Schimmelpriorität oder Lichtsperre beim Trocknen) dieser Phase.",
+            "photoperiod_hours_on": "Tägliche Beleuchtungsdauer für photoperiodische Genetik (0 für Dunkeltrocknung). Änderungen wirken sofort bei aktivem Rezept – vermeide es, eine laufende Blüte-Dunkelphase zu verkürzen.",
             "target_light_intensity_pct": "Standard-Dimmstufe in % für dieses Rezept im Modus 'Phasen-Automatik'."
           },
           "sections": {
@@ -891,8 +891,8 @@
           },
           "data_description": {
             "recipe_name": "Eindeutiger Name in der Phasenauswahl der Growbox.",
-            "base_phase": "Übernimmt Schutzregeln (z. B. Schimmelpriorität oder Lichtsperre beim Trocknen) dieser Phase.",
-            "photoperiod_hours_on": "Tägliche Beleuchtungsdauer für photoperiodische Genetik (0 für Dunkeltrocknung). Änderungen wirken sofort bei aktivem Rezept — vermeide es, eine laufende Blüte-Dunkelphase zu verkürzen.",
+            "base_phase": "Übernimmt Schutzregeln (z. B. Schimmelpriorität oder Lichtsperre beim Trocknen) dieser Phase.",
+            "photoperiod_hours_on": "Tägliche Beleuchtungsdauer für photoperiodische Genetik (0 für Dunkeltrocknung). Änderungen wirken sofort bei aktivem Rezept – vermeide es, eine laufende Blüte-Dunkelphase zu verkürzen.",
             "target_light_intensity_pct": "Standard-Dimmstufe in % für dieses Rezept im Modus 'Phasen-Automatik'."
           },
           "sections": {
@@ -957,7 +957,7 @@
             "burp_alert_rh_pct": "Lüftungs-Warnschwelle (Burp rF)"
           },
           "data_description": {
-            "container_name": "Bezeichnung für dieses Glas oder diesen Beutel (z. B. Glas #1 — Haze).",
+            "container_name": "Bezeichnung für dieses Glas oder diesen Beutel (z. B. Glas #1 – Haze).",
             "container_humidity_sensor": "BLE- oder Funksensor für die relative Luftfeuchte im Behälter.",
             "container_temp_sensor": "Optionaler Temperatursensor im Curing-Behälter.",
             "burp_alert_rh_pct": "Meldet Lüftungsbedarf zum Schimmelschutz, sobald die Glas-rF diesen Wert überschreitet."
@@ -973,7 +973,7 @@
             "burp_alert_rh_pct": "Lüftungs-Warnschwelle (Burp rF)"
           },
           "data_description": {
-            "container_name": "Bezeichnung für dieses Glas oder diesen Beutel (z. B. Glas #1 — Haze).",
+            "container_name": "Bezeichnung für dieses Glas oder diesen Beutel (z. B. Glas #1 – Haze).",
             "container_humidity_sensor": "BLE- oder Funksensor für die relative Luftfeuchte im Behälter.",
             "container_temp_sensor": "Optionaler Temperatursensor im Curing-Behälter.",
             "burp_alert_rh_pct": "Meldet Lüftungsbedarf zum Schimmelschutz, sobald die Glas-rF diesen Wert überschreitet."
@@ -1009,8 +1009,8 @@
           "data_description": {
             "control_entity": "Konfigurierter Growbox-Aktor, der um geräteübergreifende Hilfsentitäten erweitert werden soll.",
             "binding_name": "Optionale lesbare Bezeichnung in der Karte „Geregelte Geräte“ statt des rohen Entitätsnamens.",
-            "mode_select": "Modus-Entität eines externen Controllers (z. B. AC Infinity UIS) zur Erkennung interner Auto-/VPD-/Zeitplan-Konflikte.",
-            "power_switch": "Vorgeschalteter Smart-Plug oder Relais, das vor dem Einschalten aktiviert und bei 0 % / Ausschalten sauber getrennt wird (nicht kombinierbar mit einem switch.*-Primäraktor).",
+            "mode_select": "Modus-Entität eines externen Controllers (z. B. AC Infinity UIS) zur Erkennung interner Auto-/VPD-/Zeitplan-Konflikte.",
+            "power_switch": "Vorgeschalteter Smart-Plug oder Relais, das vor dem Einschalten aktiviert und bei 0 % / Ausschalten sauber getrennt wird (nicht kombinierbar mit einem switch.*-Primäraktor).",
             "power_sensor": "Eigener Watt-Sensor (W), der diesem physischen Aktor für Störungserkennung und Energie-Aufschlüsselung zugeordnet wird."
           }
         },
@@ -1027,8 +1027,8 @@
           "data_description": {
             "control_entity": "Konfigurierter Growbox-Aktor, der um geräteübergreifende Hilfsentitäten erweitert werden soll.",
             "binding_name": "Optionale lesbare Bezeichnung in der Karte „Geregelte Geräte“ statt des rohen Entitätsnamens.",
-            "mode_select": "Modus-Entität eines externen Controllers (z. B. AC Infinity UIS) zur Erkennung interner Auto-/VPD-/Zeitplan-Konflikte.",
-            "power_switch": "Vorgeschalteter Smart-Plug oder Relais, das vor dem Einschalten aktiviert und bei 0 % / Ausschalten sauber getrennt wird (nicht kombinierbar mit einem switch.*-Primäraktor).",
+            "mode_select": "Modus-Entität eines externen Controllers (z. B. AC Infinity UIS) zur Erkennung interner Auto-/VPD-/Zeitplan-Konflikte.",
+            "power_switch": "Vorgeschalteter Smart-Plug oder Relais, das vor dem Einschalten aktiviert und bei 0 % / Ausschalten sauber getrennt wird (nicht kombinierbar mit einem switch.*-Primäraktor).",
             "power_sensor": "Eigener Watt-Sensor (W), der diesem physischen Aktor für Störungserkennung und Energie-Aufschlüsselung zugeordnet wird."
           }
         }
@@ -1398,7 +1398,7 @@
         },
         "substrate_note": {
           "name": "Substrat- & Topfnotiz",
-          "description": "Optionale Angabe zu Medium und Topfgröße (z. B. 11 L Bio-Erde)."
+          "description": "Optionale Angabe zu Medium und Topfgröße (z. B. 11 L Bio-Erde)."
         },
         "phase_day": {
           "name": "Start-Phasentag",
@@ -1452,7 +1452,7 @@
       "fields": {
         "run_id": {
           "name": "Run-ID (optional)",
-          "description": "Ziel-Run-ID (z. B. run-001; sichtbar im Tooltip des Run-Titels, in report.json und in der Diagnose), current oder leer lassen, um den aktuell laufenden Durchgang zu bearbeiten."
+          "description": "Ziel-Run-ID (z. B. run-001; sichtbar im Tooltip des Run-Titels, in report.json und in der Diagnose), current oder leer lassen, um den aktuell laufenden Durchgang zu bearbeiten."
         },
         "run_name": {
           "name": "Durchgangsname",
@@ -1506,7 +1506,7 @@
         },
         "language": {
           "name": "Sprache",
-          "description": "Optionale Sprachvorgabe für das Dashboard (z. B. en oder de; Standard: Home-Assistant-Sprache)."
+          "description": "Optionale Sprachvorgabe für das Dashboard (z. B. en oder de; Standard: Home-Assistant-Sprache)."
         }
       }
     },
@@ -1516,7 +1516,7 @@
       "fields": {
         "run_selection": {
           "name": "Durchgangsauswahl",
-          "description": "Wähle letzten abgeschlossenen Durchgang, aktuellen Durchgang, alle Durchgänge oder eine konkrete Run-ID (z. B. run-001; sichtbar im Tooltip des Run-Titels, in report.json und in der Diagnose)."
+          "description": "Wähle letzten abgeschlossenen Durchgang, aktuellen Durchgang, alle Durchgänge oder eine konkrete Run-ID (z. B. run-001; sichtbar im Tooltip des Run-Titels, in report.json und in der Diagnose)."
         },
         "format": {
           "name": "Exportformat",
@@ -1560,11 +1560,11 @@
       "fields": {
         "file_path": {
           "name": "Snapshot-Pfad",
-          "description": "Relativer Snapshot-Pfad (z. B. snapshots/growbox/run_001/day005_20261214_120000.jpg)."
+          "description": "Relativer Snapshot-Pfad (z. B. snapshots/growbox/run_001/day005_20261214_120000.jpg)."
         },
         "run_id": {
           "name": "Run-ID (optional)",
-          "description": "Optionale Ziel-Run-ID (z. B. run-001) oder current (durchsucht sonst zuerst den aktiven und danach archivierte Durchgänge)."
+          "description": "Optionale Ziel-Run-ID (z. B. run-001) oder current (durchsucht sonst zuerst den aktiven und danach archivierte Durchgänge)."
         },
         "note": {
           "name": "Bildunterschrift (optional)",
@@ -1586,11 +1586,11 @@
       "fields": {
         "file_path": {
           "name": "Snapshot-Pfad",
-          "description": "Relativer Snapshot-Pfad (z. B. snapshots/growbox/run_001/day005_20261214_120000.jpg)."
+          "description": "Relativer Snapshot-Pfad (z. B. snapshots/growbox/run_001/day005_20261214_120000.jpg)."
         },
         "run_id": {
           "name": "Run-ID (optional)",
-          "description": "Optionale Ziel-Run-ID (z. B. run-001; sichtbar im Tooltip des Run-Titels, in report.json und in der Diagnose) oder current (durchsucht sonst zuerst den aktiven und danach archivierte Durchgänge)."
+          "description": "Optionale Ziel-Run-ID (z. B. run-001; sichtbar im Tooltip des Run-Titels, in report.json und in der Diagnose) oder current (durchsucht sonst zuerst den aktiven und danach archivierte Durchgänge)."
         }
       }
     },
@@ -1604,7 +1604,7 @@
         },
         "focus": {
           "name": "Analyse-Fokus (optional)",
-          "description": "Optionale kurze Frage oder Schwerpunkt (z. B. Blattspitzen oder Nacht-rF prüfen)."
+          "description": "Optionale kurze Frage oder Schwerpunkt (z. B. Blattspitzen oder Nacht-rF prüfen)."
         },
         "camera_scope": {
           "name": "Kamera-Auswahl",
@@ -1616,7 +1616,7 @@
         },
         "attachments": {
           "name": "Zusätzliche Fotos (optional)",
-          "description": "Bis zu 3 eigene Fotos (z. B. Nahaufnahmen von Blättern oder Blüten), die zusätzlich zum Growbox-Kontext angehängt werden."
+          "description": "Bis zu 3 eigene Fotos (z. B. Nahaufnahmen von Blättern oder Blüten), die zusätzlich zum Growbox-Kontext angehängt werden."
         },
         "history": {
           "name": "Gesprächsverlauf (optional)",
@@ -1664,7 +1664,7 @@
         },
         "body": {
           "name": "Erweiterter Markdown-Text (optional)",
-          "description": "Optionaler längerer Markdown-Inhalt (bis 8000 Zeichen), z. B. für gespeicherte KI-Grow-Checks."
+          "description": "Optionaler längerer Markdown-Inhalt (bis 8000 Zeichen), z. B. für gespeicherte KI-Grow-Checks."
         },
         "category": {
           "name": "Kategorie",
@@ -1672,15 +1672,15 @@
         },
         "trichome_clear_pct": {
           "name": "Trichome klar (%)",
-          "description": "Optionaler Anteil klarer Trichom-Köpfe (0–100; klar + milchig + bernstein müssen 100 % ergeben)."
+          "description": "Optionaler Anteil klarer Trichom-Köpfe (0–100; klar + milchig + bernstein müssen 100 % ergeben)."
         },
         "trichome_cloudy_pct": {
           "name": "Trichome milchig / trüb (%)",
-          "description": "Optionaler Anteil milchiger Trichom-Köpfe (0–100; klar + milchig + bernstein müssen 100 % ergeben)."
+          "description": "Optionaler Anteil milchiger Trichom-Köpfe (0–100; klar + milchig + bernstein müssen 100 % ergeben)."
         },
         "trichome_amber_pct": {
           "name": "Trichome bernstein (%)",
-          "description": "Optionaler Anteil bernsteinfarbener Trichom-Köpfe (0–100; klar + milchig + bernstein müssen 100 % ergeben)."
+          "description": "Optionaler Anteil bernsteinfarbener Trichom-Köpfe (0–100; klar + milchig + bernstein müssen 100 % ergeben)."
         },
         "attach_snapshot": {
           "name": "Live-Kamera-Foto anhängen",
@@ -1704,7 +1704,7 @@
         },
         "run_id": {
           "name": "Run-ID (optional)",
-          "description": "Optionale Run-ID (z. B. run-001; sichtbar im Tooltip des Run-Titels, in report.json und in der Diagnose) oder current für einen bestimmten Durchgang (Standard: aktiver Durchgang)."
+          "description": "Optionale Run-ID (z. B. run-001; sichtbar im Tooltip des Run-Titels, in report.json und in der Diagnose) oder current für einen bestimmten Durchgang (Standard: aktiver Durchgang)."
         },
         "curing_container_ids": {
           "name": "Gelüftete Curing-Behälter-IDs (optional)",
@@ -1738,15 +1738,15 @@
         },
         "trichome_clear_pct": {
           "name": "Trichome klar (%)",
-          "description": "Aktualisierter Anteil klarer Trichom-Köpfe (0–100; Summe muss 100 % sein, oder alle drei auf null zum Löschen)."
+          "description": "Aktualisierter Anteil klarer Trichom-Köpfe (0–100; Summe muss 100 % sein, oder alle drei auf null zum Löschen)."
         },
         "trichome_cloudy_pct": {
           "name": "Trichome milchig / trüb (%)",
-          "description": "Aktualisierter Anteil milchiger Trichom-Köpfe (0–100; Summe muss 100 % sein, oder alle drei auf null zum Löschen)."
+          "description": "Aktualisierter Anteil milchiger Trichom-Köpfe (0–100; Summe muss 100 % sein, oder alle drei auf null zum Löschen)."
         },
         "trichome_amber_pct": {
           "name": "Trichome bernstein (%)",
-          "description": "Aktualisierter Anteil bernsteinfarbener Trichom-Köpfe (0–100; Summe muss 100 % sein, oder alle drei auf null zum Löschen)."
+          "description": "Aktualisierter Anteil bernsteinfarbener Trichom-Köpfe (0–100; Summe muss 100 % sein, oder alle drei auf null zum Löschen)."
         },
         "timestamp": {
           "name": "Zeitstempel",
@@ -1782,7 +1782,7 @@
       "fields": {
         "target_time": {
           "name": "Ziel-Startzeit",
-          "description": "Gewünschte Uhrzeit für Licht-an (kürzester Weg über die 24h-Uhr, auch über Mitternacht)."
+          "description": "Gewünschte Uhrzeit für Licht-an (kürzester Weg über die 24-Stunden-Uhr, auch über Mitternacht)."
         },
         "max_minutes_per_day": {
           "name": "Max. Verschiebung pro Tag",
@@ -2084,7 +2084,7 @@
         "step": {
           "init": {
             "title": "Fehlende Entität neu zuordnen oder entfernen",
-            "description": "Die Entität `{entity_id}` existiert nicht mehr in Home Assistant. Wähle eine kompatible Ersatz-Entität aus — oder entferne sie, falls sie optional ist — um KrautControl automatisch zu aktualisieren.",
+            "description": "Die Entität `{entity_id}` existiert nicht mehr in Home Assistant. Wähle eine kompatible Ersatz-Entität aus – oder entferne sie, falls sie optional ist – um KrautControl automatisch zu aktualisieren.",
             "data": {
               "replacement_entity": "Ersatz-Entität",
               "remove_entity": "Optionale Entität stattdessen entfernen"
@@ -2125,11 +2125,11 @@
     },
     "empty_appliance_tank": {
       "title": "{growbox}: Tank von {appliance} vermutlich leer oder voll",
-      "description": "{appliance} ist eingeschaltet, nimmt aber nahezu 0 W Leistung auf. Bitte Wassertank nachfüllen bzw. leeren — diese Meldung verschwindet automatisch, sobald wieder normaler Betrieb erkannt wird."
+      "description": "{appliance} ist eingeschaltet, nimmt aber nahezu 0 W Leistung auf. Bitte Wassertank nachfüllen bzw. leeren – diese Meldung verschwindet automatisch, sobald wieder normaler Betrieb erkannt wird."
     },
     "actuator_no_power": {
       "title": "{growbox}: {actuator} zieht keinen Strom",
-      "description": "{actuator} soll eingeschaltet sein, zieht aber nahezu 0 W Leistung. Bitte Stecker, Sicherung, Smart Plug oder Gerät prüfen — diese Meldung verschwindet automatisch, sobald wieder normaler Stromfluss gemessen wird."
+      "description": "{actuator} soll eingeschaltet sein, zieht aber nahezu 0 W Leistung. Bitte Stecker, Sicherung, Smart Plug oder Gerät prüfen – diese Meldung verschwindet automatisch, sobald wieder normaler Stromfluss gemessen wird."
     },
     "irrigation_zone_lockout": {
       "title": "{growbox}: Bewässerungszone {zone} gesperrt ({reason})",
@@ -2187,7 +2187,7 @@
       "message": "Der Home-Assistant-Dienst ai_task.generate_data ist nicht verfügbar. Bitte zuerst eine AI-Task-Integration einrichten."
     },
     "ai_max_output_tokens_reached": {
-      "message": "Das Ausgabe-Token-Limit von {ai_entity} wurde erreicht, bevor die Analyse fertig war. Erhöhe Max tokens in den Einstellungen deiner AI-Task-Integration (z. B. 2000–4000 bei Reasoning-Modellen) oder wähle weniger Datenquellen."
+      "message": "Das Ausgabe-Token-Limit von {ai_entity} wurde erreicht, bevor die Analyse fertig war. Erhöhe Max tokens in den Einstellungen deiner AI-Task-Integration (z. B. 2000–4000 bei Reasoning-Modellen) oder wähle weniger Datenquellen."
     },
     "ai_invalid_history": {
       "message": "Ungültiges Format für den KI-Gesprächsverlauf. Jeder Eintrag benötigt eine gültige Rolle (user oder assistant) und Textinhalt."
@@ -2211,7 +2211,7 @@
       "message": "Der Text eines Tagebuch-Eintrags darf nicht leer sein."
     },
     "invalid_trichome_reading": {
-      "message": "Trichom-Anteile müssen ganze Zahlen zwischen 0 und 100 sein und zusammen genau 100 % ergeben."
+      "message": "Trichom-Anteile müssen ganze Zahlen zwischen 0 und 100 sein und zusammen genau 100 % ergeben."
     },
     "journal_ai_check_limit_reached": {
       "message": "In diesem Durchgang wurde das Maximum von {limit} gespeicherten KI-Grow-Checks erreicht. Lösche zuerst einen älteren KI-Eintrag."

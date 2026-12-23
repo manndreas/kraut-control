@@ -338,7 +338,7 @@ describe("renderTargetsExtraLiveBar", () => {
     assert.ok(el.querySelector('.targets-extra-head ha-icon[icon="mdi:pulse"]'));
     assert.ok(el.textContent?.includes("3,5 °C"));
     assert.ok(el.textContent?.includes("Coco 1 · VWC"));
-    assert.ok(el.textContent?.includes("54,2 %"));
+    assert.ok(el.textContent?.includes("54,2\u00a0%"));
     assert.ok(el.textContent?.includes("Coco 1 · pH"));
     assert.ok(el.textContent?.includes("5,90"));
     assert.ok(el.textContent?.includes("Soil 2 · pH"));
@@ -349,7 +349,7 @@ describe("renderTargetsExtraLiveBar", () => {
     assert.ok(!el.textContent?.includes("✓"));
     assert.ok(el.querySelector('ha-icon[icon="mdi:check-circle-outline"]'));
     assert.ok(el.textContent?.includes("Jar A"));
-    assert.ok(el.textContent?.includes("66,0 %"));
+    assert.ok(el.textContent?.includes("66,0\u00a0%"));
     assert.ok(el.textContent?.includes("Jar B"));
     assert.ok(!el.textContent?.includes("Jar Empty"));
 

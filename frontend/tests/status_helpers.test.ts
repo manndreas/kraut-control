@@ -241,13 +241,16 @@ test("formatRemainingCountdown and collectActiveTimers handle <1m, minutes, exac
   assert.equal(formatRemainingCountdown(now, now, EN), null);
   assert.equal(formatRemainingCountdown(Number.NaN, now, EN), null);
   assert.equal(formatRemainingCountdown(now + 25_000, now, EN), "< 1 min");
-  assert.equal(formatRemainingCountdown(now + 25_000, now, DE), "< 1 Min.");
+  assert.equal(formatRemainingCountdown(now + 25_000, now, DE), "< 1\u00a0Min.");
   assert.equal(formatRemainingCountdown(now + 14 * 60_000, now, EN), "14 min left");
-  assert.equal(formatRemainingCountdown(now + 14 * 60_000, now, DE), "noch 14 Min.");
+  assert.equal(formatRemainingCountdown(now + 14 * 60_000, now, DE), "noch 14\u00a0Min.");
   assert.equal(formatRemainingCountdown(now + 120 * 60_000, now, EN), "2 h left");
-  assert.equal(formatRemainingCountdown(now + 120 * 60_000, now, DE), "noch 2 h");
+  assert.equal(formatRemainingCountdown(now + 120 * 60_000, now, DE), "noch 2\u00a0Std.");
   assert.equal(formatRemainingCountdown(now + 75 * 60_000, now, EN), "1 h 15 min left");
-  assert.equal(formatRemainingCountdown(now + 75 * 60_000, now, DE), "noch 1 h 15 Min.");
+  assert.equal(
+    formatRemainingCountdown(now + 75 * 60_000, now, DE),
+    "noch 1\u00a0Std. 15\u00a0Min.",
+  );
 
   const timers = collectActiveTimers(
     {
@@ -270,12 +273,12 @@ test("formatRemainingCountdown and collectActiveTimers handle <1m, minutes, exac
   );
   assert.equal(timers.length, 3);
   assert.equal(timers[0].kind, "maintenance_pause");
-  assert.equal(timers[0].remainingLabel, "noch 14 Min.");
+  assert.equal(timers[0].remainingLabel, "noch 14\u00a0Min.");
   assert.equal(timers[0].entity, "sensor.maint_ends");
   assert.equal(timers[1].kind, "manual_hold");
-  assert.equal(timers[1].remainingLabel, "noch 42 Min.");
+  assert.equal(timers[1].remainingLabel, "noch 42\u00a0Min.");
   assert.equal(timers[2].kind, "inspection_light");
-  assert.equal(timers[2].remainingLabel, "noch 8 Min.");
+  assert.equal(timers[2].remainingLabel, "noch 8\u00a0Min.");
   assert.equal(timers[2].entity, undefined);
 
   // Unknown, unavailable, non-string, invalid date, and past timestamps are ignored
@@ -442,8 +445,8 @@ test("resolveLimitedSettingsChip filters irrelevant items, formats EN/DE tooltip
   assert.equal(warnChip.icon, "mdi:alert-circle-outline");
   assert.equal(warnChip.label, DE.limited_safety_purge);
   assert.equal(warnChip.count, 2);
-  assert.ok(warnChip.detail.includes("exhaust_fan: 60 % (Ziel 100 %) · custom_cap"));
-  assert.ok(warnChip.detail.includes("Actuator: 70 % (Ziel 100 %)"));
+  assert.ok(warnChip.detail.includes("exhaust_fan: 60\u00a0% (Ziel 100\u00a0%) · custom_cap"));
+  assert.ok(warnChip.detail.includes("Actuator: 70\u00a0% (Ziel 100\u00a0%)"));
 });
 
 test("resolveActionHintChip selects top hint, +N overflow, severity, and icons", () => {

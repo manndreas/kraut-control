@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState, ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
-from homeassistant.helpers.typing import UNDEFINED
+from homeassistant.helpers.typing import Undefined
 from homeassistant.util import dt as dt_util
 
 from ..activity_log import async_fire_activity_event, resolve_device_and_status_entity
@@ -144,8 +144,8 @@ def update_entry_in_place(
     try:
         changed = hass.config_entries.async_update_entry(
             entry,
-            data=UNDEFINED if data is None else data,
-            options=UNDEFINED if options is None else options,
+            data=Undefined if data is None else data,
+            options=Undefined if options is None else options,
         )
     except Exception:
         if armed and coordinator is not None:

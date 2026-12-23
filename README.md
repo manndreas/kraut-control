@@ -6,7 +6,7 @@
   <img alt="KrautControl — Physics-aware growbox autopilot for Home Assistant" src="./docs/images/logo-banner-flipped.png" width="800">
 </picture>
 
-[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.11%2B-18BCF2.svg?logo=homeassistant&logoColor=white)](https://www.home-assistant.io)
+[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.12%2B-18BCF2.svg?logo=homeassistant&logoColor=white)](https://www.home-assistant.io)
 [![HA Marketplace Custom](https://img.shields.io/badge/HA%20Marketplace-Custom-41BDF5.svg)](https://www.home-assistant.io/integrations/marketplace)
 [![Release](https://img.shields.io/github/v/release/manndreas/kraut-control)](https://github.com/manndreas/kraut-control/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/manndreas/kraut-control/ci.yml?branch=main&label=CI)](https://github.com/manndreas/kraut-control/actions/workflows/ci.yml)
@@ -132,7 +132,7 @@ Inside Home Assistant, the **Field Guide** dashboard tab turns the handbook into
 
 ### Requirements
 
-- **Home Assistant `2026.11.0`** or newer
+- **Home Assistant `2026.12.3`** or newer
 - At least one **temperature** and one **humidity** sensor inside the tent
 - Everything else — lights, fans, climate helpers, valves, cameras — is optional and safe to add mid-grow
 

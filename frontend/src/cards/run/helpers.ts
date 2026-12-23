@@ -5,10 +5,12 @@
 import type { RunCardI18nKey } from "../../generated/i18n/run_card.ts";
 import {
   akfDisplayPercent,
+  formatDateTime,
   formatDecimal,
+  formatInteger,
+  formatNumberIntl,
   formatPercent,
   isGermanLang,
-  resolveIntlLocale,
 } from "../../shared/format.ts";
 import { phaseAccentColor, type RunTone, stabilityTone } from "../../shared/phases.ts";
 import { type ParsedTrichomeSplit, parseTrichomeSplit } from "../../shared/trichome.ts";
@@ -226,7 +228,7 @@ export function isDestructiveConfirmAction(
 export function formatRolePercent(pct: number, lang: string): string {
   if (!Number.isFinite(pct)) return "—";
   if (pct > 0 && pct < 0.5) {
-    return isGermanLang(lang) ? "< 1 %" : "<1%";
+    return isGermanLang(lang) ? "< 1\u00a0%" : "<1%";
   }
   return formatPercent(pct, 0, lang);
 }
@@ -247,22 +249,21 @@ export function parseHarvestTargetDay(raw: string): {
 /** Format kWh compactly with locale thousands separators (`2.45 kWh`, `1,250.4 kWh`). */
 export function formatEnergyKwh(kwh: number, lang: string): string {
   if (!Number.isFinite(kwh)) return "—";
-  const locale = resolveIntlLocale(lang);
   const decimals = Math.abs(kwh) >= 10 ? 1 : 2;
-  const formatted = new Intl.NumberFormat(locale, {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  }).format(kwh);
-  return `${formatted} kWh`;
+  const formatted = formatNumberIntl(
+    kwh,
+    { minimumFractionDigits: decimals, maximumFractionDigits: decimals },
+    lang,
+  );
+  return `${formatted}\u00a0kWh`;
 }
 
 /** Format hours compactly with thousands separator for large counters (`1,240` EN / `1.240` DE). */
 export function formatHours(hours: number, lang: string): string {
   if (!Number.isFinite(hours)) return "—";
-  const locale = resolveIntlLocale(lang);
   // Use 9.95 threshold so 9.96 rounds to "10" instead of "10.0" right below 10.
   if (Math.abs(hours) >= 9.95) {
-    return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(Math.round(hours));
+    return formatInteger(hours, lang);
   }
   return formatDecimal(hours, 1, lang);
 }
@@ -270,43 +271,48 @@ export function formatHours(hours: number, lang: string): string {
 /** Format live wattage (`342 W`). */
 export function formatWatts(watts: number, lang: string): string {
   if (!Number.isFinite(watts)) return "—";
-  const locale = resolveIntlLocale(lang);
-  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(Math.round(watts))} W`;
+  return `${formatInteger(watts, lang)}\u00a0W`;
 }
 
-/** Format monetary amount using `Intl.NumberFormat` with safe fallback. */
+/** Format monetary amount using cached `Intl.NumberFormat` with safe fallback. */
 export function formatCurrency(amount: number, currency: string, lang: string): string {
   if (!Number.isFinite(amount)) return "—";
-  const locale = resolveIntlLocale(lang);
   const code = (currency || "EUR").trim().toUpperCase();
   try {
-    return new Intl.NumberFormat(locale, {
-      style: "currency",
-      currency: code,
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(amount);
+    return formatNumberIntl(
+      amount,
+      {
+        style: "currency",
+        currency: code,
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      },
+      lang,
+    );
   } catch {
-    return `${formatDecimal(amount, 2, lang)} ${code}`;
+    return `${formatDecimal(amount, 2, lang)}\u00a0${code}`;
   }
 }
 
 /** Format electricity tariff preserving up to 4 fractional digits (`€0.32` or `€0.3245`). */
 export function formatTariff(tariff: number, currency: string, lang: string): string {
   if (!Number.isFinite(tariff)) return "—";
-  const locale = resolveIntlLocale(lang);
   const code = (currency || "EUR").trim().toUpperCase();
   try {
-    return new Intl.NumberFormat(locale, {
-      style: "currency",
-      currency: code,
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 4,
-    }).format(tariff);
+    return formatNumberIntl(
+      tariff,
+      {
+        style: "currency",
+        currency: code,
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 4,
+      },
+      lang,
+    );
   } catch {
     const trimmed = Number(tariff.toFixed(4)).toString();
     const decimals = trimmed.includes(".") ? Math.max(2, trimmed.split(".")[1].length) : 2;
-    return `${formatDecimal(tariff, decimals, lang)} ${code}`;
+    return `${formatDecimal(tariff, decimals, lang)}\u00a0${code}`;
   }
 }
 
@@ -386,7 +392,6 @@ export function formatSlotWindowLocal(
   const startMs = Date.parse(startIso);
   const endMs = Date.parse(endIso);
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return "";
-  const locale = resolveIntlLocale(lang);
-  const fmt = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
-  return `${fmt.format(new Date(startMs))}–${fmt.format(new Date(endMs))}`;
+  const opts: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+  return `${formatDateTime(startMs, opts, lang)}–${formatDateTime(endMs, opts, lang)}`;
 }

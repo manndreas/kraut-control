@@ -106,20 +106,6 @@ def _classify_overview_metric(
     return "in_range"
 
 
-def _resolve_navigation_path(
-    hass: HomeAssistant,
-    entry_id: str,
-    *,
-    loaded: list[KrautControlConfigEntry] | None = None,
-) -> str:
-    """Compute the canonical KrautControl dashboard URL path via ``_build_entry_paths``."""
-    entries = loaded if loaded is not None else _loaded_entries(hass)
-    _sidebar_enabled, _show_guide_tab, entry_paths = _resolve_entry_dashboard_paths(entries)
-    if (view_path := entry_paths.get(entry_id)) is not None:
-        return f"/{DASHBOARD_URL_PATH}/{view_path}"
-    return f"/{DASHBOARD_URL_PATH}"
-
-
 def _build_grouped_zone_alert(
     *,
     kind: OverviewAlertKind,

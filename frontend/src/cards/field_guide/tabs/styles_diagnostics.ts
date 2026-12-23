@@ -263,7 +263,6 @@ export const DIAGNOSTICS_TAB_STYLES = css`
       overflow-x: auto;
       overflow-y: hidden;
       scrollbar-width: none;
-      -webkit-overflow-scrolling: touch;
       scroll-snap-type: x proximity;
       scroll-padding-inline: 28px;
       border-top: none;

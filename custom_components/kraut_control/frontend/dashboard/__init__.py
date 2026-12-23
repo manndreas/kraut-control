@@ -7,7 +7,6 @@ from .views import (
     build_dashboard_config,
     build_section_config,
     build_view_config,
-    export_dashboard_yaml,
 )
 
 __all__ = [
@@ -15,5 +14,4 @@ __all__ = [
     "build_field_guide_payload",
     "build_section_config",
     "build_view_config",
-    "export_dashboard_yaml",
 ]

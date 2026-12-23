@@ -190,7 +190,7 @@ export function formatOverviewTargetBandParts(
   if (metric === "rh") {
     return {
       range: `${formatCompactBound(band[0], 1, lang)}–${formatCompactBound(band[1], 1, lang)}`,
-      unit: isGermanLang(lang) ? " %" : "%",
+      unit: isGermanLang(lang) ? "\u00a0%" : "%",
     };
   }
   return {
@@ -209,7 +209,7 @@ export function formatOverviewCuringRange(
   const hi = maxRh !== null && maxRh !== undefined && Number.isFinite(maxRh) ? maxRh : minRh;
   const loRound = Math.round(minRh);
   const hiRound = Math.round(hi);
-  const unit = isGermanLang(lang) ? " %" : "%";
+  const unit = isGermanLang(lang) ? "\u00a0%" : "%";
   return loRound === hiRound ? `${loRound}${unit}` : `${loRound}–${hiRound}${unit}`;
 }
 

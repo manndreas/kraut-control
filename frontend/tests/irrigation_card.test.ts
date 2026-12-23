@@ -194,8 +194,8 @@ test("pure irrigation helpers compute dynamic VWC gauge, timers, formatting, and
   assert.equal(formatSecondsShort(6.5, "de"), "6,5 s");
   assert.equal(formatSecondsShort(300, "en"), "5m");
   assert.equal(formatSecondsShort(1840, "en"), "30m 40s");
-  assert.equal(formatSecondsShort(300, "de"), "5 Min.");
-  assert.equal(formatSecondsShort(1840, "de"), "30 Min. 40 s");
+  assert.equal(formatSecondsShort(300, "de"), "5\u00a0Min.");
+  assert.equal(formatSecondsShort(1840, "de"), "30\u00a0Min. 40\u00a0s");
   assert.equal(formatSecondsShort(Number.NaN, "en"), "0 s");
 
   // Lockout reason capitalization (DE vs EN)
@@ -297,18 +297,24 @@ test("pure irrigation helpers compute dynamic VWC gauge, timers, formatting, and
   assert.equal(formatRemainingCountdown("2026-12-18T20:05:00Z", now), "5m");
   assert.equal(formatRemainingCountdown("2026-12-18T21:15:00Z", now), "1h 15m");
   assert.equal(formatRemainingCountdown("2026-12-18T22:00:00Z", now), "2h");
-  assert.equal(formatRemainingCountdown("2026-12-18T20:00:14Z", now, "de"), "14 s");
-  assert.equal(formatRemainingCountdown("2026-12-18T20:04:12Z", now, "de"), "4 Min. 12 s");
-  assert.equal(formatRemainingCountdown("2026-12-18T20:05:00Z", now, "de"), "5 Min.");
-  assert.equal(formatRemainingCountdown("2026-12-18T21:15:00Z", now, "de"), "1 Std. 15 Min.");
-  assert.equal(formatRemainingCountdown("2026-12-18T22:00:00Z", now, "de"), "2 Std.");
+  assert.equal(formatRemainingCountdown("2026-12-18T20:00:14Z", now, "de"), "14\u00a0s");
+  assert.equal(
+    formatRemainingCountdown("2026-12-18T20:04:12Z", now, "de"),
+    "4\u00a0Min. 12\u00a0s",
+  );
+  assert.equal(formatRemainingCountdown("2026-12-18T20:05:00Z", now, "de"), "5\u00a0Min.");
+  assert.equal(
+    formatRemainingCountdown("2026-12-18T21:15:00Z", now, "de"),
+    "1\u00a0Std. 15\u00a0Min.",
+  );
+  assert.equal(formatRemainingCountdown("2026-12-18T22:00:00Z", now, "de"), "2\u00a0Std.");
   assert.equal(formatRemainingCountdown("2026-12-18T19:59:00Z", now), null);
   assert.equal(formatRemainingCountdown("not-a-date", now), null);
   assert.equal(formatIntervalRemaining("2026-12-18T20:00:42Z", now, "en"), "soon");
   assert.equal(formatIntervalRemaining("2026-12-18T20:15:00Z", now, "en"), "15m");
-  assert.equal(formatIntervalRemaining("2026-12-18T20:15:00Z", now, "de"), "15 Min.");
+  assert.equal(formatIntervalRemaining("2026-12-18T20:15:00Z", now, "de"), "15\u00a0Min.");
   assert.equal(formatIntervalRemaining("2026-12-18T21:30:00Z", now, "en"), "1h 30m");
-  assert.equal(formatIntervalRemaining("2026-12-18T22:00:00Z", now, "de"), "2 Std.");
+  assert.equal(formatIntervalRemaining("2026-12-18T22:00:00Z", now, "de"), "2\u00a0Std.");
   assert.equal(formatIntervalRemaining("2026-12-18T19:59:00Z", now, "en"), null);
   assert.equal(formatIntervalRemaining(null, now, "en"), null);
 
@@ -1285,7 +1291,7 @@ test("custom_vwc_override displays Custom target label and tooltips in EN and DE
     card.shadowRoot
       ?.querySelector('[data-vwc-zone="z_custom"] .irr-vwc-target')
       ?.textContent?.trim(),
-    "Eigen 28,5–44,5 %",
+    "Eigen 28,5–44,5\u00a0%",
   );
 
   card.remove();

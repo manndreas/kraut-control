@@ -1,4 +1,8 @@
-/** Locale-aware number formatters shared by all cards (EN `.`/`65.2%`, DE `,`/`65,2 %`). */
+/** Locale-aware number & date formatters shared by all cards (EN `.`/`65.2%`, DE `,`/`65,2\u00a0%`). */
+
+const _MAX_INTL_CACHE = 64;
+const _numberFmtCache = new Map<string, Intl.NumberFormat>();
+const _dateFmtCache = new Map<string, Intl.DateTimeFormat>();
 
 /** Return true when a language tag targets German (`de`, `de-DE`, `de_DE`). */
 export function isGermanLang(lang: string | null | undefined): boolean {
@@ -15,27 +19,94 @@ export function resolveIntlLocale(lang: string | null | undefined): "de-DE" | "e
   return isGermanLang(lang) ? "de-DE" : "en-GB";
 }
 
-/** Format a numeric value with locale-appropriate decimal separator; `—` when not finite. */
+/** Return a locale-appropriate parenthetical dash separator (` – ` in DE per DIN 5008, ` — ` in EN). */
+export function formatDashSep(lang: string | null | undefined): string {
+  return isGermanLang(lang) ? " – " : " — ";
+}
+
+/** Wrap text in locale-appropriate typographic quotation marks (`„…“` in DE, `“…”` in EN). */
+export function formatQuotes(text: string, lang: string | null | undefined): string {
+  return isGermanLang(lang) ? `„${text}“` : `“${text}”`;
+}
+
+function _normalizeMinus(text: string): string {
+  return text.startsWith("-") ? `−${text.slice(1)}` : text;
+}
+
+/** Format a number using a cached `Intl.NumberFormat` instance (normalized minus, zero `-0`). */
+export function formatNumberIntl(
+  value: number,
+  options: Intl.NumberFormatOptions,
+  lang: string | null | undefined,
+): string {
+  if (!Number.isFinite(value)) return "—";
+  const locale = resolveIntlLocale(lang);
+  const cacheKey = `${locale}|${JSON.stringify(options)}`;
+  let fmt = _numberFmtCache.get(cacheKey);
+  if (!fmt) {
+    if (_numberFmtCache.size >= _MAX_INTL_CACHE) {
+      _numberFmtCache.clear();
+    }
+    fmt = new Intl.NumberFormat(locale, options);
+    _numberFmtCache.set(cacheKey, fmt);
+  }
+  const safe = Object.is(value, -0) ? 0 : value;
+  return _normalizeMinus(fmt.format(safe));
+}
+
+/** Format an integer with locale grouping (`1,400` EN, `1.400` DE); `—` when not finite. */
+export function formatInteger(
+  value: number | null | undefined,
+  lang: string | null | undefined,
+): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  const rounded = Math.round(value);
+  return formatNumberIntl(rounded === 0 ? 0 : rounded, { maximumFractionDigits: 0 }, lang);
+}
+
+/** Format a date/timestamp using a cached `Intl.DateTimeFormat` instance (`de-DE` / `en-GB`). */
+export function formatDateTime(
+  value: Date | number,
+  options: Intl.DateTimeFormatOptions,
+  lang: string | null | undefined,
+): string {
+  const ts = value instanceof Date ? value.getTime() : value;
+  if (!Number.isFinite(ts)) return "—";
+  const locale = resolveIntlLocale(lang);
+  const cacheKey = `${locale}|${JSON.stringify(options)}`;
+  let fmt = _dateFmtCache.get(cacheKey);
+  if (!fmt) {
+    if (_dateFmtCache.size >= _MAX_INTL_CACHE) {
+      _dateFmtCache.clear();
+    }
+    fmt = new Intl.DateTimeFormat(locale, options);
+    _dateFmtCache.set(cacheKey, fmt);
+  }
+  return fmt.format(value instanceof Date ? value : new Date(ts));
+}
+
+/** Format a numeric value with locale-appropriate decimal separator and typographic minus; `—` when not finite. */
 export function formatDecimal(value: number, decimals: number, lang: string): string {
   if (!Number.isFinite(value)) return "—";
   const fixed = value.toFixed(decimals);
-  return isGermanLang(lang) ? fixed.replace(".", ",") : fixed;
+  const normalized = Number(fixed) === 0 ? (0).toFixed(decimals) : _normalizeMinus(fixed);
+  return isGermanLang(lang) ? normalized.replace(".", ",") : normalized;
 }
 
-/** Format a compact number trimming trailing `.0` / `,0` for crisp target labels. */
+/** Format a compact number trimming trailing `.0` / `,0` with typographic minus and zero `-0`. */
 export function formatCompactDecimal(value: number, maxDecimals: number, lang: string): string {
   if (!Number.isFinite(value)) return "—";
   const fixed = value.toFixed(maxDecimals);
   const trimmed = fixed.replace(/(\.\d*?[1-9])0+$/, "$1").replace(/\.0+$/, "");
-  const normalized = trimmed === "-0" ? "0" : trimmed;
+  const normalized = trimmed === "-0" ? "0" : _normalizeMinus(trimmed);
   return isGermanLang(lang) ? normalized.replace(".", ",") : normalized;
 }
 
-/** Format a percentage with locale-appropriate spacing (`88.9%` EN, `88,9 %` DE). */
+/** Format a percentage with locale-appropriate spacing (`88.9%` EN, `88,9\u00a0%` DE per DIN 5008). */
 export function formatPercent(value: number, decimals: number, lang: string): string {
   if (!Number.isFinite(value)) return "—";
   const num = formatDecimal(value, decimals, lang);
-  return isGermanLang(lang) ? `${num} %` : `${num}%`;
+  return isGermanLang(lang) ? `${num}\u00a0%` : `${num}%`;
 }
 
 /**
@@ -62,8 +133,8 @@ const _DURATION_UNITS = {
     compact: { d: "d", h: "h", m: "m", s: "s" },
   },
   de: {
-    spaced: { d: " T", h: " Std.", m: " Min.", s: " s" },
-    compact: { d: " T", h: " Std.", m: " Min.", s: " s" },
+    spaced: { d: "\u00a0T.", h: "\u00a0Std.", m: "\u00a0Min.", s: "\u00a0s" },
+    compact: { d: "\u00a0T.", h: "\u00a0Std.", m: "\u00a0Min.", s: "\u00a0s" },
   },
 } as const;
 
@@ -86,7 +157,7 @@ export function formatDuration(
   const includeDays = options?.includeDays ?? false;
 
   if (includeSeconds && safeSec < 60) {
-    return `${safeSec} s`;
+    return locale === "de" ? `${safeSec}\u00a0s` : `${safeSec} s`;
   }
 
   const totalMin = includeSeconds ? Math.floor(safeSec / 60) : Math.max(1, Math.ceil(safeSec / 60));
@@ -153,14 +224,15 @@ export function formatJournalTimestamp(iso: string | null | undefined, lang: str
   if (!iso) return "";
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return iso.slice(0, 16).replace("T", " ");
-  try {
-    return new Intl.DateTimeFormat(lang || "en", {
+  return formatDateTime(
+    ms,
+    {
       month: "short",
       day: "2-digit",
       hour: "2-digit",
       minute: "2-digit",
-    }).format(new Date(ms));
-  } catch {
-    return iso.slice(0, 16).replace("T", " ");
-  }
+      hourCycle: "h23",
+    },
+    lang,
+  );
 }

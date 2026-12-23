@@ -64,7 +64,7 @@ export const OVERVIEW_CARD_I18N = {
     "kpi_temp": "Temp",
     "kpi_rh": "rF",
     "kpi_vpd": "Blatt-VPD",
-    "target_max": "max. {max} %",
+    "target_max": "max. {max} %",
     "status_in_range": "Im Zielband",
     "status_below": "Unter Ziel",
     "status_above": "Über Ziel",
@@ -72,7 +72,7 @@ export const OVERVIEW_CARD_I18N = {
     "status_unavailable": "Nicht verf.",
     "status_neutral": "Überwacht",
     "light_on": "Licht an",
-    "light_on_pct": "Licht {pct} %",
+    "light_on_pct": "Licht {pct} %",
     "light_off": "Licht aus",
     "light_dark": "Dunkelphase",
     "light_unavailable": "Licht offline",
@@ -83,7 +83,7 @@ export const OVERVIEW_CARD_I18N = {
     "stability_label": "Stabilität {pct}",
     "camera_unavailable": "Kamera nicht verfügbar",
     "camera_dark_period": "Dunkelphase",
-    "camera_dark_protected": "Dunkelphase geschützt — Live-Kamera pausiert",
+    "camera_dark_protected": "Dunkelphase geschützt – Live-Kamera pausiert",
     "camera_last_snapshot": "Letzter Snapshot",
     "camera_stale": "Vorschau verzögert"
   }

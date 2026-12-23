@@ -233,12 +233,8 @@ async def test_options_flow_auto_export_options_and_run_lifecycle_helpers(
     hass: HomeAssistant,
     tmp_path: object,
 ) -> None:
-    """Verify OptionsFlow auto-export options and loaded/unloaded run lifecycle helpers."""
+    """Verify OptionsFlow auto-export options and loaded coordinator run lifecycle actions."""
     from custom_components.kraut_control.engine.models import GrowthPhase, OperatingMode
-    from custom_components.kraut_control.runs.entry_runs import (
-        async_finish_run_for_entry,
-        async_start_new_run_for_entry,
-    )
 
     hass.config.config_dir = str(tmp_path)
     hass.states.async_set("sensor.t1", "24.0")
@@ -265,9 +261,7 @@ async def test_options_flow_auto_export_options_and_run_lifecycle_helpers(
     assert entry.options[CONF_AUTO_EXPORT_FORMAT] == EXPORT_FORMAT_MARKDOWN
 
     coord = entry.runtime_data.coordinator  # type: ignore[attr-defined]
-    await async_finish_run_for_entry(
-        hass,
-        entry,
+    await coord.async_finish_run(
         next_phase=GrowthPhase.DRYING,
         notes="Harvested at milky trichomes",
         dry_yield_grams=None,
@@ -279,9 +273,7 @@ async def test_options_flow_auto_export_options_and_run_lifecycle_helpers(
     assert coord.stored_state.last_run_summary.export_path is not None
 
     # Starting a new run from drying records drying_days on last_run_summary
-    await async_start_new_run_for_entry(
-        hass,
-        entry,
+    await coord.async_start_new_run(
         run_name="Amnesia Haze #2",
         genetics_type=None,
         initial_phase=GrowthPhase.EARLY_VEG,
@@ -295,9 +287,7 @@ async def test_options_flow_auto_export_options_and_run_lifecycle_helpers(
 
     # Starting a new run from Advisor mode preserves Advisor mode
     await coord.async_set_operating_mode(OperatingMode.ADVISOR)
-    await async_start_new_run_for_entry(
-        hass,
-        entry,
+    await coord.async_start_new_run(
         run_name=None,
         genetics_type=None,
         initial_phase=GrowthPhase.SEEDLING,
@@ -305,28 +295,6 @@ async def test_options_flow_auto_export_options_and_run_lifecycle_helpers(
         operating_mode=OperatingMode.ADVISOR,
     )
     assert coord.stored_state.operating_mode.value == "advisor"
-
-    # Unloaded fallback path also completes cleanly
-    assert await hass.config_entries.async_unload(entry.entry_id)
-    await hass.async_block_till_done()
-    entry.runtime_data = None
-    await async_finish_run_for_entry(
-        hass,
-        entry,
-        next_phase=GrowthPhase.CURING,
-        notes=None,
-        dry_yield_grams=None,
-        save_export=False,
-    )
-    await async_start_new_run_for_entry(
-        hass,
-        entry,
-        run_name="Offline Start",
-        genetics_type=None,
-        initial_phase=GrowthPhase.SEEDLING,
-        phase_day=1,
-        operating_mode=OperatingMode.ADVISOR,
-    )
 
 
 async def test_unloaded_options_lifecycle_and_shared_lung_room_repair_sync(
@@ -376,14 +344,13 @@ async def test_unloaded_options_lifecycle_and_shared_lung_room_repair_sync(
         {"entry_id": tent_a.entry_id, "missing_entity_id": "sensor.room_t_old"}
     )
     flow.hass = hass
-    flow.issue_id = f"{ISSUE_MISSING_ENTITY_PREFIX}{tent_a.entry_id}_sensor.room_t_old"
+    flow.context = {"issue_id": f"{ISSUE_MISSING_ENTITY_PREFIX}{tent_a.entry_id}_sensor.room_t_old"}
     res = await flow.async_step_init({CONF_REPLACEMENT_ENTITY: "sensor.room_t_new"})
     assert res.get("type") is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     sub_b = next(iter(tent_b.subentries.values()))
     assert sub_b.data[CONF_ROOM_TEMP_SENSORS] == ["sensor.room_t_new"]
 
-    assert await hass.config_entries.async_unload(tent_a.entry_id)
     from custom_components.kraut_control.engine.models import (
         EnergyCounters,
         GrowthPhase,
@@ -391,8 +358,8 @@ async def test_unloaded_options_lifecycle_and_shared_lung_room_repair_sync(
     )
     from custom_components.kraut_control.persistence import KrautControlStore
 
-    store = KrautControlStore(hass, tent_a.entry_id)
-    st = await store.async_load()
+    coord_a = tent_a.runtime_data.coordinator  # type: ignore[attr-defined]
+    st = coord_a.stored_state
     st.counters = st.counters.__class__(
         run_started_at=st.counters.run_started_at,
         phase_started_at=st.counters.phase_started_at,
@@ -402,31 +369,24 @@ async def test_unloaded_options_lifecycle_and_shared_lung_room_repair_sync(
         ),
         last_tick_utc=st.counters.last_tick_utc,
     )
-    await store.async_save(st)
-
-    from custom_components.kraut_control.runs.entry_runs import async_start_new_run_for_entry
-
-    tent_a.runtime_data = None
-    await async_start_new_run_for_entry(
-        hass,
-        tent_a,
+    await coord_a.async_start_new_run(
         run_name=None,
         genetics_type=None,
         initial_phase=GrowthPhase.SEEDLING,
         phase_day=1,
         operating_mode=OperatingMode.AUTOPILOT,
     )
-    reloaded = await store.async_load()
+    reloaded = await KrautControlStore(hass, tent_a.entry_id).async_load()
     assert reloaded.counters.energy.lifetime_energy_kwh == 42.5
     assert reloaded.run_counter >= 2
     assert len(reloaded.run_history) >= 1
 
 
-async def test_options_flow_unloaded_advisor_default_finish_export_and_corrupt_defaults(
+async def test_options_flow_advisor_finish_export_and_corrupt_defaults(
     hass: HomeAssistant,
     tmp_path: object,
 ) -> None:
-    """Verify unloaded run defaults, export phase context, and corrupt-option schema resilience."""
+    """Verify finish-run export phase context and corrupt-option schema resilience."""
     from unittest.mock import AsyncMock, patch
 
     from custom_components.kraut_control.const import (
@@ -442,24 +402,19 @@ async def test_options_flow_unloaded_advisor_default_finish_export_and_corrupt_d
         build_options_tuning_schema,
     )
     from custom_components.kraut_control.persistence import KrautControlStore
-    from custom_components.kraut_control.runs.entry_runs import async_finish_run_for_entry
 
     hass.config.config_dir = str(tmp_path)
     entry = await create_growbox_entry(hass, "Unloaded Advisor Tent")
     coord = entry.runtime_data.coordinator  # type: ignore[attr-defined]
     await coord.async_select_phase_option("late_flower")
     await coord.async_set_operating_mode(OperatingMode.ADVISOR)
-    assert await hass.config_entries.async_unload(entry.entry_id)
-    entry.runtime_data = None
 
-    # 1) Unloaded finish_run passes pre-finish active_phase to async_maybe_auto_export
+    # 1) finish_run passes pre-finish active_phase to async_maybe_auto_export
     with patch(
-        "custom_components.kraut_control.runs.entry_runs.async_maybe_auto_export",
+        "custom_components.kraut_control.coordinator.run_actions.async_maybe_auto_export",
         new_callable=AsyncMock,
     ) as mock_export:
-        await async_finish_run_for_entry(
-            hass,
-            entry,
+        await coord.async_finish_run(
             next_phase=GrowthPhase.DRYING,
             notes=None,
             dry_yield_grams=None,

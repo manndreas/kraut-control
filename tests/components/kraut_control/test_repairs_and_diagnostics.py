@@ -217,7 +217,7 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     )
     assert isinstance(fix1, RebindMissingEntityRepairFlow)
     fix1.hass = hass
-    fix1.issue_id = missing_id
+    fix1.context = {"issue_id": missing_id}
     form1 = await fix1.async_step_init(None)
     assert form1.get("type") is not None
     done1 = await fix1.async_step_init({CONF_REPLACEMENT_ENTITY: "sensor.replacement_t1"})
@@ -343,7 +343,9 @@ async def test_device_targeted_automations_frontend_loader_area_service_and_sub6
     from homeassistant.helpers.condition import async_from_config as async_cond_from_config
     from homeassistant.helpers.trigger import async_validate_trigger_config
 
-    hass.data.pop("kraut_control_frontend_registered", None)
+    from custom_components.kraut_control.frontend import _REGISTERED_KEY
+
+    hass.data.pop(_REGISTERED_KEY, None)
     url_mgr = UrlManager(lambda _act, _url: None, [])
     hass.data[DATA_EXTRA_MODULE_URL] = url_mgr
     await async_setup_frontend(hass)

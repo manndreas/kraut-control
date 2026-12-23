@@ -19,7 +19,7 @@ from homeassistant.core import HomeAssistant, callback
 from .activity_log import KIND_ICONS, ROLE_ICONS, format_attribution_name
 from .const import DOMAIN, EVENT_KRAUT_CONTROL_ACTIVITY, EVENT_KRAUT_CONTROL_COMMAND
 from .engine.models import ActuatorRole
-from .i18n import normalize_language, t, t_or
+from .i18n import format_number, normalize_language, t, t_or
 
 
 def _role_label(lang: str, role: str | None) -> str:
@@ -38,8 +38,9 @@ def _phase_label(lang: str, phase_key: str) -> str:
     return t_or(lang, f"phases.{phase_key}", phase_key.replace("_", " "))
 
 
-def _format_level(val: float | int) -> str:
-    return f"{round(float(val))}%"
+def _format_level(val: float | int, lang: str = "en") -> str:
+    pct_space = t(lang, "format.percent_space")
+    return f"{round(float(val))}{pct_space}%"
 
 
 def _format_actuator_message(data: dict[str, Any], *, lang: str) -> str:
@@ -70,14 +71,14 @@ def _format_actuator_message(data: dict[str, Any], *, lang: str) -> str:
         base = f"{subject}: {action}"
     elif isinstance(to_state, (int, float)) and not isinstance(to_state, bool):
         if isinstance(from_state, (int, float)) and not isinstance(from_state, bool):
-            base = f"{subject} {_format_level(from_state)} → {_format_level(to_state)}"
+            base = f"{subject} {_format_level(from_state, lang)} → {_format_level(to_state, lang)}"
         elif from_manual_hold:
             held_label = t(lang, "logbook.templates.manually_held")
-            base = f"{subject} ({held_label}) → {_format_level(to_state)}"
+            base = f"{subject} ({held_label}) → {_format_level(to_state, lang)}"
             # Avoid repeating "after manual hold" in the trailing parenthetical below.
             annotate_after_hold = False
         else:
-            base = f"{subject} → {_format_level(to_state)}"
+            base = f"{subject} → {_format_level(to_state, lang)}"
     else:
         action = t(
             lang,
@@ -162,10 +163,16 @@ def _format_lifecycle_message(
             to_state=_phase_label(lang, str(data.get("to_state", ""))),
         )
     if kind == "carbon_filter_replaced":
+        raw_detail = str(data.get("detail") or "0")
+        try:
+            hours_val = float(raw_detail)
+            detail_fmt = format_number(hours_val, lang, decimals=1 if "." in raw_detail else 0)
+        except ValueError:
+            detail_fmt = raw_detail
         return t(
             lang,
             "logbook.templates.carbon_filter_replaced",
-            detail=str(data.get("detail") or "0"),
+            detail=detail_fmt,
         )
     if kind == "journal_entry":
         category = t_or(

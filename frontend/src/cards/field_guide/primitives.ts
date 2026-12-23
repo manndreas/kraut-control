@@ -150,7 +150,7 @@ export function renderSearchBox(opts: SearchBoxOptions): TemplateResult {
 
 export type LiveChipTone = "is-ok" | "is-warn" | "is-danger" | "is-soft";
 
-export function normalizeLiveTone(cls: string): LiveChipTone {
+function normalizeLiveTone(cls: string): LiveChipTone {
   if (cls === "badge-ok" || cls === "is-ok") return "is-ok";
   if (cls === "badge-warn" || cls === "is-warn") return "is-warn";
   if (cls === "badge-danger" || cls === "is-danger") return "is-danger";

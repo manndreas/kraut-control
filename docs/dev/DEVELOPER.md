@@ -115,7 +115,7 @@ without Docker.
 
 ```bash
 python3 -m venv .venv-screenshots
-.venv-screenshots/bin/pip install "homeassistant==2026.11.0" home-assistant-frontend playwright time-machine
+.venv-screenshots/bin/pip install "homeassistant==2026.12.3" home-assistant-frontend playwright time-machine
 .venv-screenshots/bin/playwright install chromium
 ```
 

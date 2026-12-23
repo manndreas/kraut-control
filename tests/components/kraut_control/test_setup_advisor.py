@@ -399,7 +399,7 @@ async def test_export_includes_setup_advisor_section(hass: HomeAssistant) -> Non
         unmet_demand=UnmetDemandCounters(observed_hours=80.0, unmet_dehumidify_hours=10.0),
         active_phase=GrowthPhase.EARLY_FLOWER,
     )
-    assert "12,5 %" in rep_de_rec.recommendations[0].reason(lang="de")
+    assert "12,5\u00a0%" in rep_de_rec.recommendations[0].reason(lang="de")
 
 
 async def test_start_new_run_auto_export_preserves_previous_unmet_demand(

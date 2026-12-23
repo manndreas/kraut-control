@@ -10,6 +10,7 @@ import { unsafeHTML } from "lit/directives/unsafe-html.js";
 
 import type { JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
 import { renderSafeMarkdownHtml } from "../../markdown.ts";
+import { formatDashSep } from "../../shared/format.ts";
 import { renderTrichomeBar } from "../../shared/trichome.ts";
 import type { JournalPayload, JournalTimelineItem } from "../../types.ts";
 import {
@@ -179,7 +180,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                 type="button"
                 class="jr-inline-photo"
                 data-media-path=${item.image_url}
-                aria-label=${`${L.open_photo} — ${snapContext}`}
+                aria-label=${`${L.open_photo}${formatDashSep(lang)}${snapContext}`}
                 @click=${() => props.onOpenPhotoLightbox(item)}
               >
                 ${
@@ -206,7 +207,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                   type="button"
                   class="kc-icon-btn jr-row-icon-btn"
                   data-note-for-snapshot=${fp}
-                  aria-label=${`${L.add_note_for_photo} — ${snapContext}`}
+                  aria-label=${`${L.add_note_for_photo}${formatDashSep(lang)}${snapContext}`}
                   title=${L.add_note_for_photo}
                   @click=${() => props.onAddNoteForSnapshot(item)}
                 >
@@ -216,7 +217,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                   type="button"
                   class="kc-icon-btn jr-row-icon-btn is-danger"
                   data-delete-snapshot=${fp}
-                  aria-label=${`${L.delete_snapshot_btn} — ${snapContext}`}
+                  aria-label=${`${L.delete_snapshot_btn}${formatDashSep(lang)}${snapContext}`}
                   title=${L.delete_snapshot_btn}
                   @click=${() => props.onToggleConfirmDeleteSnapshot(fp)}
                 >
@@ -600,7 +601,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
               type="button"
               class="jr-inline-photo"
               data-media-path=${u}
-              aria-label=${`${L.open_photo} — ${entryContext}`}
+              aria-label=${`${L.open_photo}${formatDashSep(lang)}${entryContext}`}
               @click=${() => props.onOpenPhotoLightbox(item, u)}
             >
               ${
@@ -628,7 +629,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                   type="button"
                   class="jr-inline-photo is-multi"
                   data-media-path=${u}
-                  aria-label=${`${L.open_photo} ${idx + 1}/${urls.length} — ${entryContext}`}
+                  aria-label=${`${L.open_photo} ${idx + 1}/${urls.length}${formatDashSep(lang)}${entryContext}`}
                   @click=${() => props.onOpenPhotoLightbox(item, u)}
                 >
                   ${
@@ -657,7 +658,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                 type="button"
                 class="kc-icon-btn jr-row-icon-btn"
                 data-edit-entry=${entryId}
-                aria-label=${`${L.edit_entry_btn} — ${entryContext}`}
+                aria-label=${`${L.edit_entry_btn}${formatDashSep(lang)}${entryContext}`}
                 title=${L.edit_entry_btn}
                 @click=${() => props.onToggleEditEntry(item)}
               >
@@ -667,7 +668,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                 type="button"
                 class="kc-icon-btn jr-row-icon-btn is-danger"
                 data-delete-entry=${entryId}
-                aria-label=${`${L.delete_entry_btn} — ${entryContext}`}
+                aria-label=${`${L.delete_entry_btn}${formatDashSep(lang)}${entryContext}`}
                 title=${L.delete_entry_btn}
                 @click=${() => props.onToggleConfirmDeleteEntry(entryId)}
               >

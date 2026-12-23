@@ -159,7 +159,7 @@ test("Calculators tab handles DLI reverse mode, hour presets, all 13 sliders, ed
   await setSlider("in-night-temp", "18.5");
   await setSlider("in-room-temp", "28");
   await setSlider("in-room-rh", "80");
-  assert.ok(root.getElementById("out-delta-ah")?.textContent?.includes("-"));
+  assert.ok(root.getElementById("out-delta-ah")?.textContent?.includes("−"));
 
   // EC tab: PPM scale subtitles, mix-ratio legend, and extreme ratios where tapPct < 18 and roPct < 18
   mustEl<HTMLButtonElement>(root.querySelector('[data-calc="ec"]'), "ec pill").click();
@@ -486,13 +486,14 @@ test("Field Guide covers diagnostics quick-search, live dark-guard save checkbox
       const deRoot = mustEl<ShadowRoot>(deCard.shadowRoot, "de shadowRoot");
       mustEl<HTMLButtonElement>(deRoot.querySelector('[data-calc="vpd"]'), "de vpd").click();
       await deCard.updateComplete;
-      assert.ok(deRoot.getElementById("out-rh")?.textContent?.includes(" %"));
+      assert.ok(deRoot.getElementById("out-rh")?.textContent?.includes("\u00a0%"));
       assert.ok(deRoot.querySelector(".slider-row.has-tooltip"));
       mustEl<HTMLButtonElement>(deRoot.querySelector('[data-calc="night"]'), "de night").click();
       await deCard.updateComplete;
-      assert.ok(deRoot.getElementById("out-room-rh")?.textContent?.includes(" %"));
-      const nightSvg = deRoot.querySelector('[data-chart-slot="night"]')?.innerHTML || "";
-      assert.ok(nightSvg.includes("70 %"));
+      assert.ok(deRoot.getElementById("out-room-rh")?.textContent?.includes("\u00a0%"));
+      const nightSlot = deRoot.querySelector('[data-chart-slot="night"]');
+      const nightSvg = nightSlot?.innerHTML || "";
+      assert.ok(nightSlot?.textContent?.includes("70\u00a0%"));
       assert.ok(nightSvg.includes("var(--fg-err-text"));
     } finally {
       deCard.remove();

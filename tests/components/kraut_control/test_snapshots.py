@@ -36,11 +36,11 @@ from custom_components.kraut_control.const import (
     CONF_STANDBY_RELEASE_POLICY,
     CONF_SUBSTRATE_TYPE,
     CONF_ZONE_NAME,
-    DOCS_GIT_REF,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
+    docs_git_ref,
 )
 from custom_components.kraut_control.diagnostics import async_get_config_entry_diagnostics
 from custom_components.kraut_control.frontend import build_dashboard_config
@@ -182,7 +182,7 @@ async def test_platform_entity_snapshots(
 
 def _normalize_docs_ref(obj: object) -> object:
     """Replace the release-pinned GitHub ref so version bumps do not churn snapshots."""
-    token = f"/blob/{DOCS_GIT_REF}/"
+    token = f"/blob/{docs_git_ref()}/"
     if isinstance(obj, str):
         return obj.replace(token, "/blob/<DOCS_GIT_REF>/")
     if isinstance(obj, list):
@@ -201,6 +201,6 @@ async def test_diagnostics_and_dashboard_snapshots(
     entry = await setup_snapshot_entry(list(PLATFORMS))
     assert await async_get_config_entry_diagnostics(hass, entry) == snapshot
     dashboard = build_dashboard_config(hass)
-    assert f"/blob/{DOCS_GIT_REF}/docs/guide" in str(dashboard)
+    assert f"/blob/{docs_git_ref()}/docs/guide" in str(dashboard)
     assert _normalize_docs_ref(dashboard) == snapshot
     assert await hass.config_entries.async_unload(entry.entry_id)

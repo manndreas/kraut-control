@@ -38,7 +38,6 @@ from custom_components.kraut_control.bindings import (
     collect_referenced_sensor_entities,
     form_draft_to_stored_bindings,
     get_role_binding,
-    get_role_bindings,
     get_role_control,
     get_role_controls,
     get_role_power_sensor,
@@ -1088,7 +1087,6 @@ def test_canonical_stored_device_bindings_api_and_fallbacks() -> None:
         "fan.clip_1",
         "fan.clip_2",
     )
-    assert len(get_role_bindings(canonical_data, ActuatorRole.CIRCULATION_FAN)) == 2
     assert has_role_binding(canonical_data, ActuatorRole.COOLER) is True
 
     # 4) Power sensor resolution checks binding first, then grow_light option fallback

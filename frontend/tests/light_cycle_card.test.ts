@@ -199,9 +199,9 @@ test("Lit Light Cycle card hydrates via WS and renders 24h SVG, flowering guard,
   assert.ok(root.querySelectorAll("kc-tooltip").length >= 4);
   assert.ok(root.textContent!.includes("Dunkelphase geschützt (12/12)"));
   assert.ok(root.textContent!.includes("Licht an um 20:00"));
-  assert.ok(root.textContent!.includes("4 Std. 12 Min."));
-  assert.ok(root.textContent!.includes("Rampe: 20 Min."));
-  assert.ok(root.textContent!.includes("Pre-Dark Purge: 20 Min."));
+  assert.ok(root.textContent!.includes("4\u00a0Std. 12\u00a0Min."));
+  assert.ok(root.textContent!.includes("Rampe: 20\u00a0Min."));
+  assert.ok(root.textContent!.includes("Pre-Dark Purge: 20\u00a0Min."));
   assert.ok(root.textContent!.includes("Nachtruhe"));
   // No native SVG <title> tooltip duplicating custom scrub pill
   assert.equal(svgEl.querySelectorAll("title").length, 0);

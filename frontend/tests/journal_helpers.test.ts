@@ -225,10 +225,8 @@ describe("journal/formatters", () => {
     expect(formatJournalTimestamp("not-a-timestampT12:34:56Z", "en")).toBe("not-a-timestamp ");
     expect(formatJournalTimestamp("2026-99-99T18:30:00Z", "en")).toBe("2026-99-99 18:30");
 
-    // Invalid BCP-47 locale forces Intl.DateTimeFormat catch fallback
-    expect(formatJournalTimestamp("2026-06-14T18:30:00.000Z", "invalid___locale")).toBe(
-      "2026-06-14 18:30",
-    );
+    // Unrecognized locale tag falls back safely to en-GB via resolveIntlLocale
+    expect(formatJournalTimestamp("2026-06-14T18:30:00.000Z", "invalid___locale")).toBe(en);
   });
 
   it("formats climate context with full, partial, and non-finite inputs", () => {
@@ -248,7 +246,7 @@ describe("journal/formatters", () => {
         },
         "de",
       ),
-    ).toBe("24,5 °C · 62 % rF · 1,05 kPa");
+    ).toBe("24,5 °C · 62\u00a0% rF · 1,05 kPa");
 
     expect(formatClimateContext({ canopy_temp_c: 23.0, canopy_rh_pct: null })).toBe("23.0 °C");
     expect(
@@ -340,12 +338,12 @@ describe("journal/timeline", () => {
     const enShort = formatShortDate("2026-06-14", "en");
     expect(enShort).toMatch(/Jun|14/);
     expect(formatShortDate("2026-06-14", "")).toBe(enShort);
-    expect(formatShortDate("2026-06-14", "invalid___locale")).toBe("14.06.");
+    expect(formatShortDate("2026-06-14", "invalid___locale")).toBe(enShort);
 
     const enMonth = formatCalendarMonthLabel(2026, 5, "en");
     expect(enMonth).toMatch(/June.*2026/);
     expect(formatCalendarMonthLabel(2026, 5, "")).toBe(enMonth);
-    expect(formatCalendarMonthLabel(2026, 5, "invalid___locale")).toBe("2026-06");
+    expect(formatCalendarMonthLabel(2026, 5, "invalid___locale")).toBe(enMonth);
   });
 
   it("builds a macro timeline with unsorted phases, deduplicated climate stats, and event markers", () => {

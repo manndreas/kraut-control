@@ -3,6 +3,7 @@
  * `custom:kraut-control-journal-card`.
  */
 
+import { formatDateTime } from "../../shared/format.ts";
 import { PHASE_COLORS, phaseAccentColor } from "../../shared/phases.ts";
 import type {
   JournalPhaseSegment,
@@ -38,28 +39,14 @@ export function formatShortDate(dateKey: string, lang: string): string {
   if (!m) return dateKey;
   // Anchor at local noon (not UTC or local 00:00) to avoid TZ and DST midnight day shifts.
   const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0);
-  try {
-    return new Intl.DateTimeFormat(lang || "en", {
-      month: "short",
-      day: "2-digit",
-    }).format(d);
-  } catch {
-    return `${m[3]}.${m[2]}.`;
-  }
+  return formatDateTime(d, { month: "short", day: "2-digit" }, lang);
 }
 
 /** Format month + year label for the calendar header (e.g. ``June 2026``). */
 export function formatCalendarMonthLabel(year: number, month0: number, lang: string): string {
   // Anchor at local noon so midnight DST transitions cannot shift the formatted month.
   const d = new Date(year, month0, 1, 12, 0, 0);
-  try {
-    return new Intl.DateTimeFormat(lang || "en", {
-      month: "long",
-      year: "numeric",
-    }).format(d);
-  } catch {
-    return `${year}-${String(month0 + 1).padStart(2, "0")}`;
-  }
+  return formatDateTime(d, { month: "long", year: "numeric" }, lang);
 }
 
 /** Convert an ISO timestamp to an HTML ``<input type="datetime-local">`` value (``YYYY-MM-DDTHH:mm``). */

@@ -9,6 +9,7 @@ from typing import Final
 from aiohttp import web
 from homeassistant.components.http import KEY_HASS, HomeAssistantView
 from homeassistant.core import HomeAssistant
+from homeassistant.util.hass_dict import HassKey
 
 from ..cameras import resolve_configured_cameras
 from ..const import (
@@ -32,13 +33,13 @@ from .dashboard.common import _loaded_entries
 
 # Cap concurrent ZIP/timelapse builds to bound executor threads and temp disk usage.
 _MAX_CONCURRENT_MEDIA_BUILDS: Final = 2
-_ZIP_SEMAPHORE_KEY: Final = f"{DOMAIN}_export_zip_semaphore"
+_ZIP_SEMAPHORE_KEY: HassKey[asyncio.Semaphore] = HassKey(f"{DOMAIN}_export_zip_semaphore")
 
 
 def media_build_semaphore(hass: HomeAssistant) -> asyncio.Semaphore:
     """Return the shared per-HA semaphore bounding concurrent ZIP and timelapse builds."""
     sem = hass.data.get(_ZIP_SEMAPHORE_KEY)
-    if not isinstance(sem, asyncio.Semaphore):
+    if sem is None:
         sem = asyncio.Semaphore(_MAX_CONCURRENT_MEDIA_BUILDS)
         hass.data[_ZIP_SEMAPHORE_KEY] = sem
     return sem

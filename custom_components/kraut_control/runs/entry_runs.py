@@ -16,7 +16,6 @@ from homeassistant.util import dt as dt_util
 
 from ..coercion import opt_str, safe_enum, safe_int
 from ..const import (
-    CONF_GENETICS_TYPE,
     CONF_INITIAL_PHASE,
     CONF_LEAK_SENSOR,
     CONF_OPERATING_MODE,
@@ -28,12 +27,7 @@ from ..engine import IrrigationZonePersistentState, IrrigationZoneStatus
 from ..engine.models import GrowthPhase, OperatingMode
 from ..persistence import KrautControlStore, StoredGrowboxState
 from ..telemetry import read_binary
-from .lifecycle import (
-    apply_finish_run,
-    apply_reconfigured_state,
-    apply_start_new_run,
-    async_maybe_auto_export,
-)
+from .lifecycle import apply_reconfigured_state
 
 
 def _loaded_runtime(entry: ConfigEntry[Any]) -> Any | None:
@@ -58,111 +52,6 @@ async def async_load_entry_state(
     return await KrautControlStore(hass, entry.entry_id).async_load(
         default_phase=default_phase, default_mode=default_mode
     )
-
-
-async def async_start_new_run_for_entry(
-    hass: HomeAssistant,
-    entry: ConfigEntry[Any],
-    *,
-    initial_phase: GrowthPhase,
-    run_name: str | None,
-    phase_day: int,
-    operating_mode: OperatingMode,
-    genetics_type: str | None,
-) -> None:
-    """Archive the active run and start a new one (loaded or unloaded entry)."""
-    runtime = _loaded_runtime(entry)
-    if runtime is not None:
-        await runtime.coordinator.async_start_new_run(
-            initial_phase=initial_phase,
-            run_name=run_name,
-            phase_day=phase_day,
-            operating_mode=operating_mode,
-            genetics_type=genetics_type,
-        )
-        return
-    store = KrautControlStore(hass, entry.entry_id)
-    state = await async_load_entry_state(entry, hass)
-    now = dt_util.utcnow()
-    # Capture pre-reset counters/phase before apply_start_new_run clears state.
-    prev_counters = state.counters
-    prev_phase = state.active_phase
-    archived_summary = apply_start_new_run(
-        hass,
-        entry,
-        state,
-        now=now,
-        initial_phase=initial_phase,
-        run_name=run_name,
-        phase_day=phase_day,
-        operating_mode=operating_mode,
-        genetics_type=genetics_type,
-    )
-    sanitized_genetics = state.current_run_metadata.genetics_type
-    if sanitized_genetics is not None and sanitized_genetics != entry.data.get(CONF_GENETICS_TYPE):
-        hass.config_entries.async_update_entry(
-            entry, data={**entry.data, CONF_GENETICS_TYPE: sanitized_genetics}
-        )
-    if archived_summary is not None:
-        await async_maybe_auto_export(
-            hass,
-            entry,
-            state,
-            archived_summary,
-            save_export=None,
-            now=now,
-            advisor_counters_override=prev_counters,
-            advisor_phase_override=prev_phase,
-        )
-    await store.async_save(state)
-
-
-async def async_finish_run_for_entry(
-    hass: HomeAssistant,
-    entry: ConfigEntry[Any],
-    *,
-    next_phase: GrowthPhase,
-    notes: str | None,
-    save_export: bool,
-    dry_yield_grams: float | None,
-) -> None:
-    """Archive the active run and move to Drying/Curing (loaded or unloaded entry)."""
-    runtime = _loaded_runtime(entry)
-    if runtime is not None:
-        await runtime.coordinator.async_finish_run(
-            next_phase=next_phase,
-            notes=notes,
-            save_export=save_export,
-            dry_yield_grams=dry_yield_grams,
-        )
-        return
-    store = KrautControlStore(hass, entry.entry_id)
-    state = await async_load_entry_state(entry, hass)
-    now = dt_util.utcnow()
-    # Capture pre-reset counters/phase before apply_finish_run clears state.
-    prev_counters = state.counters
-    prev_phase = state.active_phase
-    summary = apply_finish_run(
-        hass,
-        entry,
-        state,
-        now=now,
-        next_phase=next_phase,
-        notes=notes,
-        dry_yield_grams=dry_yield_grams,
-    )
-    if summary is not None:
-        await async_maybe_auto_export(
-            hass,
-            entry,
-            state,
-            summary,
-            save_export=save_export,
-            now=now,
-            advisor_counters_override=prev_counters,
-            advisor_phase_override=prev_phase,
-        )
-    await store.async_save(state)
 
 
 def _is_unloaded_lockout_condition_active(

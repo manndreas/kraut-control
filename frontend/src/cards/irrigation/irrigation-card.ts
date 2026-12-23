@@ -27,7 +27,7 @@ import {
   type IrrigationCardI18nKey,
 } from "../../generated/i18n/irrigation_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
-import { formatCompactDecimal, formatPercent } from "../../shared/format.ts";
+import { formatCompactDecimal, formatDashSep, formatPercent } from "../../shared/format.ts";
 import {
   KC_ALERT_STYLES,
   KC_BULLET_GAUGE_STYLES,
@@ -491,7 +491,7 @@ export class KrautControlIrrigationCard extends LitElement {
     const isUnavail = pillKey === "unavailable";
     const vwcBtnVisible = `${this._t("vwc_label")} ${liveText}`;
     const vwcBtnAria = soilEid
-      ? `${vwcBtnVisible} (${zone.name}) — ${this._t("open_details")}`
+      ? `${vwcBtnVisible} (${zone.name})${formatDashSep(this._lang())}${this._t("open_details")}`
       : `${vwcBtnVisible} (${zone.name})`;
     const trackContent = html`
       <span class="kc-gauge-track irr-gauge-track">
@@ -557,7 +557,7 @@ export class KrautControlIrrigationCard extends LitElement {
               <button
                 type="button"
                 class="irr-gauge ${isUnavail ? "is-unavailable" : ""}"
-                aria-label="${ariaLabel} — ${this._t("open_details")}"
+                aria-label="${ariaLabel}${formatDashSep(this._lang())}${this._t("open_details")}"
                 title=${this._t("open_details")}
                 @click=${() => dispatchMoreInfo(this, soilEid)}
               >
@@ -758,7 +758,7 @@ export class KrautControlIrrigationCard extends LitElement {
     const budgetTone = dailyBudgetTone(zone.daily_budget_pct, zone.daily_max_s);
     const budgetVisible = `${this._t("daily_budget_label")}: ${usedStr} / ${maxStr}`;
     const budgetAria = dailyEid
-      ? `${budgetVisible} (${zone.name}) — ${this._t("open_details")}`
+      ? `${budgetVisible} (${zone.name})${formatDashSep(this._lang())}${this._t("open_details")}`
       : `${budgetVisible} (${zone.name})`;
     const budgetTip = this._t("daily_budget_tooltip", {
       used: Math.round(zone.daily_runtime_s),
@@ -816,13 +816,14 @@ export class KrautControlIrrigationCard extends LitElement {
         : this._t("water_now_running")
       : disabledReason || this._t("water_now_btn");
     // Preserve WCAG 2.5.3 Label-in-Name while scoping multi-zone actions by zone name.
+    const dashSep = formatDashSep(this._lang());
     const waterBtnAriaLabel = zone.is_pulsing
       ? actuatorEid
-        ? `${waterBtnLabel} (${zone.name}) — ${this._t("open_actuator_details")}`
+        ? `${waterBtnLabel} (${zone.name})${dashSep}${this._t("open_actuator_details")}`
         : `${waterBtnLabel} (${zone.name})`
       : !zone.can_water_now && disabledReason
-        ? `${waterBtnLabel} (${zone.name}) — ${disabledReason}`
-        : `${waterBtnLabel} — ${zone.name}`;
+        ? `${waterBtnLabel} (${zone.name})${dashSep}${disabledReason}`
+        : `${waterBtnLabel}${dashSep}${zone.name}`;
 
     const hasActuatorBanner = !zone.is_locked && (actuatorUnavailable || actuatorExcluded);
     const showDisabledHint = Boolean(
@@ -866,7 +867,7 @@ export class KrautControlIrrigationCard extends LitElement {
             class="irr-zone-ident"
             data-zone-ident=${zone.zone_id}
             ?disabled=${!statusEid}
-            title=${statusEid ? `${zone.name} — ${this._t("open_details")}` : zone.name}
+            title=${statusEid ? `${zone.name}${formatDashSep(this._lang())}${this._t("open_details")}` : zone.name}
             @click=${() => statusEid && dispatchMoreInfo(this, statusEid)}
           >
             <span class="irr-status-badge is-${tone}" aria-hidden="true">
@@ -972,7 +973,7 @@ export class KrautControlIrrigationCard extends LitElement {
                         type="button"
                         class="kc-btn-secondary irr-banner-reset"
                         data-reset-lockout=${zone.zone_id}
-                        aria-label="${this._t("reset_lockout_btn")} — ${zone.name}"
+                        aria-label="${this._t("reset_lockout_btn")}${formatDashSep(this._lang())}${zone.name}"
                         aria-expanded=${isConfirmingReset ? "true" : "false"}
                         ?disabled=${busy}
                         @click=${() => this._openConfirm(zone.zone_id, "reset_lockout")}

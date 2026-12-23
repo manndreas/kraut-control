@@ -204,21 +204,23 @@ describe("cards/shared utilities", () => {
     expect(formatCompactDecimal(Number.NaN, 1, "en")).toBe("—");
     expect(formatDecimal(12.4, 1, "de")).toBe("12,4");
     expect(formatPercent(54, 0, "en")).toBe("54%");
-    expect(formatPercent(54, 0, "de")).toBe("54 %");
+    expect(formatPercent(54, 0, "de")).toBe("54\u00a0%");
 
     expect(resolveIntlLocale("de-AT")).toBe("de-DE");
     expect(resolveIntlLocale("en-US")).toBe("en-GB");
 
     expect(formatDuration(18 * 60, "en", { style: "spaced", includeDays: true })).toBe("18 min");
     expect(formatDuration(102 * 60, "de", { style: "spaced", includeDays: true })).toBe(
-      "1 Std. 42 Min.",
+      "1\u00a0Std. 42\u00a0Min.",
     );
     expect(formatDuration(27 * 3600, "en", { style: "spaced", includeDays: true })).toBe("1 d 3 h");
-    expect(formatDuration(24 * 3600, "de", { style: "spaced", includeDays: true })).toBe("1 T");
+    expect(formatDuration(24 * 3600, "de", { style: "spaced", includeDays: true })).toBe(
+      "1\u00a0T.",
+    );
     expect(formatDuration(45, "en", { style: "compact", includeSeconds: true })).toBe("45 s");
     expect(formatDuration(1840, "en", { style: "compact", includeSeconds: true })).toBe("30m 40s");
     expect(formatDuration(1840, "de", { style: "compact", includeSeconds: true })).toBe(
-      "30 Min. 40 s",
+      "30\u00a0Min. 40\u00a0s",
     );
     expect(formatDuration(Number.NaN, "en", { style: "compact", includeSeconds: true })).toBe(
       "0 s",

@@ -50,10 +50,10 @@ $$
 \text{VPD}_{\text{leaf}} = \max\!\bigl(0,\; e_s(T_{\text{leaf}}) - e_a\bigr)
 $$
 
-- **Without an IR leaf probe:** KrautControl linearly interpolates the leaf offset across a **`15 min` stomatal transition ramp** between **Day leaf offset** (`-1.5 °C`, transpiring under LEDs) and **Night leaf offset** (`0.0 °C`, stomata closed).
+- **Without an IR leaf probe:** KrautControl linearly interpolates the leaf offset across a **`15 min` stomatal transition ramp** between **Day leaf offset** (`−1.5 °C`, transpiring under LEDs) and **Night leaf offset** (`0.0 °C`, stomata closed).
 - **With an IR leaf probe:** Measured $T_{\text{IR}}$ is clamped to $[T_{\text{air}} - 5.0,\; T_{\text{air}} + 5.0]\text{ °C}$ so a misaligned probe aimed at an LED heatsink or wet pot cannot corrupt VPD.
 
-> **Worked example:** At `25.0 °C` air, `55% RH`, and `-1.5 °C` leaf offset ($T_{\text{leaf}} = 23.5\text{ °C}$):
+> **Worked example:** At `25.0 °C` air, `55% RH`, and `−1.5 °C` leaf offset ($T_{\text{leaf}} = 23.5\text{ °C}$):
 > $e_s(25.0) \approx 3.162\text{ kPa}$, $e_a \approx 1.739\text{ kPa}$, $e_s(23.5) \approx 2.890\text{ kPa}$ → **Air VPD `1.42 kPa`**, **Leaf VPD `1.15 kPa`**. Ignoring leaf cooling overestimates plant drying force by ~24%!
 
 ### Analytical Dew Point & Condensation Margin

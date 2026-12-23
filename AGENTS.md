@@ -12,7 +12,7 @@ holds the actionable rules.
   growbox climate, Leaf-VPD, photoperiod, lung-room, irrigation, drying, and
   curing automation
 - Repository / package slug: `kraut-control` · integration domain:
-  `kraut_control` · Python `3.14` · Home Assistant `>= 2026.11.0`
+  `kraut_control` · Python `3.14` · Home Assistant `>= 2026.12.3`
 
 ## Setup & Quick Check
 

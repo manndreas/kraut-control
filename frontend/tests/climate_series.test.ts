@@ -607,13 +607,13 @@ describe("climate_chart/series Y-domain, lookup, status & formatting", () => {
     expect(formatMetricValue(Number.NaN, "temp", "en")).toBe("—");
     expect(formatMetricValue(1.15, "vpd", "de")).toBe("1,15 kPa");
     expect(formatMetricValue(24.3, "temp", "en")).toBe("24.3 °C");
-    expect(formatMetricValue(58.6, "rh", "de")).toBe("59 %");
+    expect(formatMetricValue(58.6, "rh", "de")).toBe("59\u00a0%");
     expect(formatMetricValue(58.6, "rh", "en")).toBe("59%");
 
     expect(formatBandShort([0.9, 1.3], "vpd", "en")).toBe("0.90–1.30 kPa");
     expect(formatBandShort([22.5, 25.5], "temp", "de")).toBe("22,5–25,5 °C");
     expect(formatBandShort([50, 65], "rh", "en")).toBe("50–65%");
-    expect(formatBandShort([50, 65], "rh", "de")).toBe("50–65 %");
+    expect(formatBandShort([50, 65], "rh", "de")).toBe("50–65\u00a0%");
 
     const ts = Date.parse("2026-06-14T15:45:00.000Z");
     expect(formatAxisTime(ts, "6h", "en")).toMatch(/\d{2}:\d{2}/);

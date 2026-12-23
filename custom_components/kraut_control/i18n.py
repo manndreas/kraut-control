@@ -106,12 +106,19 @@ def t_section(language: str | None, key: str) -> Mapping[str, Any]:
 
 
 def format_number(value: float, language: str | None, *, decimals: int | None = None) -> str:
-    """Format ``value`` with the locale decimal mark, dropping trailing ``.0`` when unfixed."""
+    """Format ``value`` with locale decimal mark and typographic minus, normalizing ``-0``."""
     if decimals is not None:
         text = f"{value:.{decimals}f}"
+        if float(text) == 0.0:
+            text = f"{0.0:.{decimals}f}"
     else:
         rounded = round(value, 1)
-        text = f"{int(rounded)}" if rounded.is_integer() else f"{rounded:.1f}"
+        if rounded == 0.0:
+            text = "0"
+        else:
+            text = f"{int(rounded)}" if rounded.is_integer() else f"{rounded:.1f}"
+    if text.startswith("-"):
+        text = f"−{text[1:]}"
     sep = t(language, "format.decimal_sep")
     return text.replace(".", sep) if sep != "." else text
 

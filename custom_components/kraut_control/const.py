@@ -6,12 +6,7 @@ import json
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
-
-if TYPE_CHECKING:
-    DOCS_GIT_REF: str
-    DOCS_GUIDE_BASE_URL: str
-    DOCS_HARDWARE_RECIPES_URL: str
+from typing import Final
 
 DOMAIN: Final = "kraut_control"
 EVENT_KRAUT_CONTROL_ACTIVITY: Final = "kraut_control_activity"
@@ -291,19 +286,6 @@ def docs_hardware_recipes_url() -> str:
 def export_schema_url(schema_version: int = 1) -> str:
     """Return the release-pinned raw GitHub URL for the grow-report JSON Schema."""
     return f"{_REPO_RAW_BASE_URL}/{docs_git_ref()}/docs/schemas/grow-report.v{schema_version}.schema.json"
-
-
-if not TYPE_CHECKING:
-
-    def __getattr__(name: str) -> str:
-        """Lazily expose release-pinned docs URL constants without import-time disk I/O."""
-        if name == "DOCS_GIT_REF":
-            return docs_git_ref()
-        if name == "DOCS_GUIDE_BASE_URL":
-            return docs_guide_base_url()
-        if name == "DOCS_HARDWARE_RECIPES_URL":
-            return docs_hardware_recipes_url()
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 # Main ConfigEntry data keys (3-step setup)
