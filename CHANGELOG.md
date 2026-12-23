@@ -96,6 +96,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Lossless WebP documentation screenshots & ~5× faster capture pipeline:**
+  Migrated all 38 light/dark documentation screenshots under
+  `docs/images/screenshots/` from PNG to lossless RGB WebP (−56% total size),
+  refactored `tools/capture_screenshots.py` to parallel `async_playwright` with
+  client-side SPA navigation, Shadow-DOM readiness checks, minimal demo HA
+  config, overlapped demo seeding, pipelined WebP encoding, and
+  `--workers`/`--theme`/`--only` CLI flags, and anchored 24h Recorder history
+  flush at `x = 0` on the Tent and Drying climate charts.
 - **Cleaner operational dashboard & balanced 3-column layouts (Settings Hub consolidation):**
   - Removed rarely-changed `EntityCategory.CONFIG` tile blocks from the
     operational dashboard views — **Airflow** and **Lighting** mode/max-dim

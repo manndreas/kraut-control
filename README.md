@@ -20,9 +20,9 @@ KrautControl (`kraut_control`) steers **Leaf VPD**, lighting, airflow, shared Lu
 [Why KrautControl](#why-krautcontrol) · [Features](#what-it-controls) · [How It Works](#how-it-works) · [Dashboard](#inside-the-dashboard) · [Field Guide](#kraut-field-guide) · [Quick Start](#quick-start) · [Hardware](#hardware-automations--localization) · [Docs](#documentation)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/dashboard-tent-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/dashboard-tent-light.png">
-  <img alt="KrautControl growbox cockpit dashboard showing Leaf VPD history, irrigation, 24h light cycle, and protected camera feed" src="./docs/images/screenshots/dashboard-tent-dark.png">
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/dashboard-tent-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/dashboard-tent-light.webp">
+  <img alt="KrautControl growbox cockpit dashboard showing Leaf VPD history, irrigation, 24h light cycle, and protected camera feed" src="./docs/images/screenshots/dashboard-tent-dark.webp">
 </picture>
 
 ## Why KrautControl?
@@ -85,27 +85,27 @@ KrautControl generates a complete native Home Assistant `sections` sidebar dashb
 ### All Growboxes — Multi-Tent Overview
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/dashboard-overview-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/dashboard-overview-light.png">
-  <img alt="KrautControl All Growboxes multi-tent overview dashboard showing Flower Tent 1 and Drying Tent 60/60" src="./docs/images/screenshots/dashboard-overview-dark.png">
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/dashboard-overview-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/dashboard-overview-light.webp">
+  <img alt="KrautControl All Growboxes multi-tent overview dashboard showing Flower Tent 1 and Drying Tent 60/60" src="./docs/images/screenshots/dashboard-overview-dark.webp">
 </picture>
 
 | Shared Lung Room & HRV/ERV | Drying (`60/60`) & Curing Jars |
 | --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/dashboard-lung-room-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/dashboard-lung-room-light.png"><img alt="KrautControl dedicated Lung Room dashboard with absolute humidity and HRV/ERV control" src="./docs/images/screenshots/dashboard-lung-room-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/dashboard-drying-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/dashboard-drying-light.png"><img alt="KrautControl Drying 60/60 equilibrium and Curing Jars dashboard" src="./docs/images/screenshots/dashboard-drying-dark.png"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/dashboard-lung-room-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/dashboard-lung-room-light.webp"><img alt="KrautControl dedicated Lung Room dashboard with absolute humidity and HRV/ERV control" src="./docs/images/screenshots/dashboard-lung-room-dark.webp"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/dashboard-drying-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/dashboard-drying-light.webp"><img alt="KrautControl Drying 60/60 equilibrium and Curing Jars dashboard" src="./docs/images/screenshots/dashboard-drying-dark.webp"></picture> |
 
 | Regulated Devices, `P0`–`P4` & Climate Sensors | Dedicated Camera Card & Recent Strip |
 | --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/subview-devices-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/subview-devices-light.png"><img alt="KrautControl Regulated Devices table showing Canopy and Lower sensor placements and P0 to P4 priority badges" src="./docs/images/screenshots/subview-devices-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/dashboard-camera-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/dashboard-camera-light.png"><img alt="KrautControl dedicated Tent Camera card with Canopy Cam preview, Snapshot, Compare, Timelapse, and 5-photo recent strip" src="./docs/images/screenshots/dashboard-camera-dark.png"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/subview-devices-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/subview-devices-light.webp"><img alt="KrautControl Regulated Devices table showing Canopy and Lower sensor placements and P0 to P4 priority badges" src="./docs/images/screenshots/subview-devices-dark.webp"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/dashboard-camera-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/dashboard-camera-light.webp"><img alt="KrautControl dedicated Tent Camera card with Canopy Cam preview, Snapshot, Compare, Timelapse, and 5-photo recent strip" src="./docs/images/screenshots/dashboard-camera-dark.webp"></picture> |
 
 ### Grow Journal, Phase Plan & Harvest Readiness
 
 Track runs, multi-photo notes, structured 3-segment trichome logs, phase plans, Harvest Readiness, power breakdown, carbon-filter wear, and one-click `MD` / `JSON` / `ZIP` exports alongside live phase tips:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/subview-journal-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/subview-journal-light.png">
-  <img alt="KrautControl Grow Journal, interactive timeline with trichome logs, phase tips, Harvest Readiness, and power breakdown sidebar" src="./docs/images/screenshots/subview-journal-dark.png" width="760">
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/subview-journal-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/subview-journal-light.webp">
+  <img alt="KrautControl Grow Journal, interactive timeline with trichome logs, phase tips, Harvest Readiness, and power breakdown sidebar" src="./docs/images/screenshots/subview-journal-dark.webp" width="760">
 </picture>
 
 More views — including the searchable **Settings Hub**, Irrigation & Root-Zone, Field Guide Diagnostics, Targets, Hardware Advisor, and the Setup Wizard — live in the [Dashboard Guide](./docs/DASHBOARD.md#screenshots) and [Setup Guide](./docs/SETUP.md#screenshots).
@@ -126,7 +126,7 @@ Inside Home Assistant, the **Field Guide** dashboard tab turns the handbook into
 
 | Interactive Calculators (Live Tent Sync) | Read-Only AI Grow Check |
 | --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/field-guide-calculators-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/field-guide-calculators-light.png"><img alt="KrautControl Field Guide interactive calculators synced with live tent sensors" src="./docs/images/screenshots/field-guide-calculators-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/field-guide-ai-check-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/field-guide-ai-check-light.png"><img alt="KrautControl Field Guide read-only AI Grow Check tab with telemetry snapshot and follow-up chat" src="./docs/images/screenshots/field-guide-ai-check-dark.png"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/field-guide-calculators-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/field-guide-calculators-light.webp"><img alt="KrautControl Field Guide interactive calculators synced with live tent sensors" src="./docs/images/screenshots/field-guide-calculators-dark.webp"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/field-guide-ai-check-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/field-guide-ai-check-light.webp"><img alt="KrautControl Field Guide read-only AI Grow Check tab with telemetry snapshot and follow-up chat" src="./docs/images/screenshots/field-guide-ai-check-dark.webp"></picture> |
 
 ## Quick Start
 

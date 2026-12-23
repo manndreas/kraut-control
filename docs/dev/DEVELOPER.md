@@ -121,11 +121,23 @@ python3 -m venv .venv-screenshots
 
 ### Regenerating Screenshots
 
-Run the script from the repository root:
+Run the script from the repository root (regenerates all 38 light/dark WebPs):
 
 ```bash
 .venv-screenshots/bin/python -m tools.capture_screenshots
 ```
+
+Optional CLI flags for tuning or fast local iteration:
+
+- `--workers N`: parallel Playwright pages per theme (default `3`, use `1` on
+  small CI runners).
+- `--theme {both,light,dark}`: restrict capture to a single theme (default
+  `both`).
+- `--only PATTERN`: capture only matching screenshot base names (glob or
+  substring, repeatable or comma-separated, e.g.
+  `--only dashboard-tent --only 'field-guide-*'`).
+- `--optimize-only`: run parallel lossless WebP re-optimization and dark-mode
+  framing audit on existing files without starting Home Assistant.
 
 What the workflow does:
 
@@ -140,14 +152,13 @@ What the workflow does:
    with reservoir sensors, and two *Curing Jar* subentries via the Home
    Assistant REST flow APIs, then seeds realistic multi-phase journal history,
    `60/60` drying equilibrium progress, and 24-hour Recorder sparklines.
-4. Captures 19 content-fitted PNG views in **both** light and dark themes (`38`
-   `*-light.png` / `*-dark.png` files across dashboard, subview, Settings Hub,
+4. Captures 19 content-fitted views in **both** light and dark themes (`38`
+   `*-light.webp` / `*-dark.webp` files across dashboard, subview, Settings Hub,
    Field Guide, and setup screens) into
    [docs/images/screenshots/](../images/screenshots) via Playwright — measuring
    true rendered Shadow-DOM bounds to avoid clipped cards or excess empty bottom
-   margins — and optimizes them offline strictly **losslessly in full truecolor
-   (`RGB`/`RGBA`)** without bit-depth or palette reduction (`oxipng --nb --nc`,
-   `optipng -nb -nc`, or lossless Pillow `compress_level=9`):
+   margins — and encodes them offline strictly **losslessly in full RGB WebP**
+   (`lossless=True`, `quality=90`, `method=6`) without palette quantization:
    `dashboard-overview`, `dashboard-tent`, `dashboard-camera`,
    `dashboard-irrigation`, `dashboard-drying`, `dashboard-lung-room`,
    `dashboard-settings`, `subview-devices`, `subview-journal`,

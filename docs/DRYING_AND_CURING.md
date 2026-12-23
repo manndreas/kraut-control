@@ -98,4 +98,4 @@ promoted into Column 3 on dedicated drying tents without a grow light):
   temperature probes (including offline state), last-burped timestamps, and an
   inline **Log burp** container picker writing straight into the Grow Journal.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-drying-dark.png"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-drying-light.png"><img alt="KrautControl Drying 60/60 and Curing Jars dashboard" src="./images/screenshots/dashboard-drying-dark.png"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-drying-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-drying-light.webp"><img alt="KrautControl Drying 60/60 and Curing Jars dashboard" src="./images/screenshots/dashboard-drying-dark.webp"></picture>
