@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.helpers import entity_registry as er
@@ -32,7 +33,7 @@ def _build_irrigation_section(
     entry: KrautControlConfigEntry,
     *,
     name: str,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
     language: str,
 ) -> dict[str, Any] | None:
     """Build Modular Irrigation Zones section when configured."""
@@ -63,7 +64,7 @@ def _build_drying_and_curing_section(
     entry: KrautControlConfigEntry,
     *,
     name: str,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
     language: str,
 ) -> dict[str, Any] | None:
     """Build Drying & Curing section when jars exist or phase is drying/curing."""
@@ -94,7 +95,7 @@ def _build_drying_and_curing_section(
 def _build_run_lifecycle_section(
     *,
     name: str,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
     language: str,
 ) -> dict[str, Any]:
     """Build consolidated Run, Energy & Maintenance section."""
@@ -122,7 +123,7 @@ def _build_energy_section(
     entity_reg: er.EntityRegistry,
     entry: KrautControlConfigEntry,
     *,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
 ) -> dict[str, Any] | None:
     """Build dedicated Energy & Cost section with projected run cost."""
     energy_cards: list[dict[str, Any]] = []
@@ -195,7 +196,7 @@ def _build_energy_section(
 def _build_journal_section(
     *,
     name: str,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
     language: str,
     column_span: int | None = None,
 ) -> dict[str, Any]:
@@ -271,7 +272,7 @@ def _build_activity_log_section(
     entity_reg: er.EntityRegistry,
     entry: KrautControlConfigEntry,
     *,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
     shared_room_status_eids: dict[str, list[str]],
 ) -> dict[str, Any] | None:
     """Build native Home Assistant 24-hour Activity Log section."""

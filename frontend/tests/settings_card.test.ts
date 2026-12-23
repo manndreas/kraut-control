@@ -651,8 +651,16 @@ test("settings stage 2 & 3 helpers cover confirmation rules, display formatting,
   assert.equal(buildExportFilename("!!!"), "kraut-control-settings-growbox.json");
 
   assert.deepEqual(parseImportJson('{"a": 1}'), { ok: true, data: { a: 1 } });
-  assert.equal(parseImportJson("   ").ok, false);
-  assert.equal(parseImportJson("[1, 2]").ok, false);
+  assert.deepEqual(parseImportJson("   ", "en"), { ok: false, error: "Empty JSON input." });
+  assert.deepEqual(parseImportJson("   ", "de"), { ok: false, error: "Leere JSON-Eingabe." });
+  assert.deepEqual(parseImportJson("[1, 2]", "en"), {
+    ok: false,
+    error: "Expected a JSON object ({ ... }).",
+  });
+  assert.deepEqual(parseImportJson("[1, 2]", "de"), {
+    ok: false,
+    error: "JSON-Objekt ({ ... }) erwartet.",
+  });
   assert.equal(parseImportJson("{bad json").ok, false);
 
   assert.equal(
@@ -1537,5 +1545,137 @@ test("settings-card guards export races, surfaces non-ok import errors, diffs su
     URL.createObjectURL = origCreateUrl;
     URL.revokeObjectURL = origRevokeUrl;
     vi.useRealTimers();
+  }
+});
+
+test("settings-card confirm bar focuses Cancel, cancels on Escape, reconciles on WS push, and shows pending bool candidate state", async () => {
+  const baseCatalog = makeCatalogPayload();
+  // Mark a bool option row as mid_run_risky so toggling opens the confirm bar
+  const riskyBoolRow = {
+    id: "e_tent_a:co2_enrichment_enabled",
+    key: "co2_enrichment_enabled",
+    group: "climate",
+    label: "CO2 Enrichment",
+    description: "Enable CO2 dosing during light hours.",
+    keywords: "co2",
+    source: "options" as const,
+    source_label: "Options",
+    menu_path: "Climate -> CO2",
+    value_display: "Off",
+    default_display: "Off",
+    is_modified: false,
+    is_expert: false,
+    requires_reload: false,
+    deep_link: "/config/integrations/integration/kraut_control",
+    entry_id: "e_tent_a",
+    can_reset: false,
+    option_control: {
+      scope: "growbox" as const,
+      value_type: "bool" as const,
+      raw_value: false,
+      default_value: false,
+      mid_run_risky: true,
+    },
+  };
+  const catalogWithBool: SettingsCatalogPayload = {
+    ...baseCatalog,
+    growboxes: baseCatalog.growboxes.map((box, idx) =>
+      idx === 0
+        ? {
+            ...box,
+            groups: box.groups.map((grp, gIdx) =>
+              gIdx === 0 ? { ...grp, rows: [...grp.rows, riskyBoolRow] } : grp,
+            ),
+          }
+        : box,
+    ),
+  };
+
+  const pushCbs: Array<(payload: SettingsCatalogPayload) => void> = [];
+  const card = new KrautControlSettingsCard();
+  card.setConfig({ type: "custom:kraut-control-settings-card" });
+  document.body.appendChild(card);
+
+  try {
+    card.hass = {
+      language: "en",
+      user: { is_admin: true },
+      connection: {
+        subscribeMessage: async (cb) => {
+          const typedCb = cb as (payload: SettingsCatalogPayload) => void;
+          pushCbs.push(typedCb);
+          typedCb(catalogWithBool);
+          return () => {};
+        },
+      },
+      callWS: async <T>() => catalogWithBool as unknown as T,
+    };
+    await settle(card);
+    const root = card.shadowRoot!;
+
+    // 1. Toggling risky bool switch shows candidate ON state and focuses Cancel button
+    const boolSwitch = root.querySelector<HTMLButtonElement>(
+      '[data-option-switch="co2_enrichment_enabled"]',
+    )!;
+    assert.equal(boolSwitch.getAttribute("aria-checked"), "false");
+    boolSwitch.click();
+    await settle(card);
+
+    assert.ok(root.querySelector('[data-confirm-bar="co2_enrichment_enabled"]'));
+    assert.equal(boolSwitch.getAttribute("aria-checked"), "true");
+    assert.equal(boolSwitch.classList.contains("is-on"), true);
+    const cancelBtn = root.querySelector<HTMLButtonElement>("[data-confirm-cancel]")!;
+    assert.equal(root.activeElement === cancelBtn, true);
+
+    // 2. Pressing Escape closes confirm bar, snaps switch back to OFF, and restores focus to switch
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await settle(card);
+    assert.equal(root.querySelector('[data-confirm-bar="co2_enrichment_enabled"]'), null);
+    assert.equal(boolSwitch.getAttribute("aria-checked"), "false");
+    assert.equal(root.activeElement === boolSwitch, true);
+
+    // 3. Reopening and toggling switch back to persisted value cancels cleanly
+    boolSwitch.click();
+    await settle(card);
+    assert.ok(root.querySelector('[data-confirm-bar="co2_enrichment_enabled"]'));
+    boolSwitch.click();
+    await settle(card);
+    assert.equal(root.querySelector('[data-confirm-bar="co2_enrichment_enabled"]'), null);
+
+    // 4. External WS push changing the underlying option value reconciles & closes stale confirm bar
+    boolSwitch.click();
+    await settle(card);
+    assert.ok(root.querySelector('[data-confirm-bar="co2_enrichment_enabled"]'));
+    const pushedChanged: SettingsCatalogPayload = {
+      ...catalogWithBool,
+      growboxes: catalogWithBool.growboxes.map((box, idx) =>
+        idx === 0
+          ? {
+              ...box,
+              groups: box.groups.map((grp, gIdx) =>
+                gIdx === 0
+                  ? {
+                      ...grp,
+                      rows: grp.rows.map((r) =>
+                        r.id === riskyBoolRow.id
+                          ? {
+                              ...r,
+                              value_display: "On",
+                              option_control: { ...r.option_control!, raw_value: true },
+                            }
+                          : r,
+                      ),
+                    }
+                  : grp,
+              ),
+            }
+          : box,
+      ),
+    };
+    pushCbs[0]?.(pushedChanged);
+    await settle(card);
+    assert.equal(root.querySelector('[data-confirm-bar="co2_enrichment_enabled"]'), null);
+  } finally {
+    card.remove();
   }
 });

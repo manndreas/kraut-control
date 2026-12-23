@@ -8,14 +8,14 @@
  */
 
 import { html, LitElement, nothing, type TemplateResult } from "lit";
-import { live } from "lit/directives/live.js";
 
 import "../../components/tooltip.ts";
 import { ConfirmActionController } from "../../controllers/confirm_action.ts";
 import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
-import { RUN_CARD_I18N, type RunCardI18nKey } from "../../generated/card_i18n.ts";
+import { RUN_CARD_I18N, type RunCardI18nKey } from "../../generated/i18n/run_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
+import { KC_TRICHOME_STYLES, parseTrichomeSplit } from "../../shared/trichome.ts";
 import {
   KC_ALERT_STYLES,
   KC_BUTTON_STYLES,
@@ -29,9 +29,6 @@ import { showToast } from "../../toast.ts";
 import type {
   HarvestSlotPreference,
   HomeAssistant,
-  LightsOnShiftPayload,
-  RunCarbonFilterPayload,
-  RunEnergyPayload,
   RunHarvestReadinessPayload,
   RunOverviewPayload,
   RunPhasePlanPayload,
@@ -41,6 +38,8 @@ import {
   callHaService,
   dispatchMoreInfo,
   quantizePowerState,
+  renderCardEmptyState,
+  renderCardErrorBox,
   resolveCardLang,
   tCard,
 } from "../shared.ts";
@@ -48,22 +47,16 @@ import {
   akfDisplayPercent,
   akfStatusLabelKey,
   akfTone,
-  dryingReadinessLabelKey,
   formatCurrency,
   formatDecimal,
-  formatDryingDetail,
   formatEnergyKwh,
   formatHours,
   formatPercent,
-  formatSlotWindowLocal,
   formatTariff,
   formatWatts,
-  harvestWindowLabelKey,
-  harvestWindowTone,
   isDestructiveConfirmAction,
   isPrimaryLifecycleAction,
   limitingFactorKey,
-  parseTrichomeSplit,
   phaseAccentColor,
   phaseIcon,
   type RunCardConfig,
@@ -74,8 +67,20 @@ import {
   type StabilityPresentation,
   stabilityTone,
   statusToneIcon,
-  trichomeStageLabelKey,
 } from "./helpers.ts";
+import { renderCarbonFilterBlock } from "./render_carbon_filter.ts";
+import { renderEnergyBlock } from "./render_energy.ts";
+import { renderHarvestReadinessBlock } from "./render_harvest.ts";
+import {
+  type RunActionScope,
+  renderActionErrorBanner,
+  renderLifecycleBlock,
+  renderRunConfirmBar,
+  renderRunOverviewTop,
+  renderRunSkeleton,
+  type ScopedActionError,
+} from "./render_lifecycle.ts";
+import { renderPhasePlanBlock, renderShiftRow } from "./render_phase_plan.ts";
 import { RUN_CARD_STYLES } from "./styles.ts";
 
 export type { RunCardConfig, RunConfirmAction, RunTone, StabilityPresentation };
@@ -101,11 +106,6 @@ export {
   statusToneIcon,
 };
 
-interface ScopedActionError {
-  scope: "akf" | "lifecycle" | "plan" | "shift" | "harvest";
-  message: string;
-}
-
 export class KrautControlRunCard extends LitElement {
   static override styles = [
     KC_TOKENS,
@@ -115,6 +115,7 @@ export class KrautControlRunCard extends LitElement {
     KC_CHIP_STYLES,
     KC_KPI_TILE_STYLES,
     KC_CONFIRM_BAR_STYLES,
+    KC_TRICHOME_STYLES,
     RUN_CARD_STYLES,
   ];
 
@@ -137,7 +138,7 @@ export class KrautControlRunCard extends LitElement {
   };
 
   static getStubConfig(): RunCardConfig {
-    return cardMeta("kraut-control-run-card").stubConfig() as unknown as RunCardConfig;
+    return cardMeta("kraut-control-run-card").stubConfig();
   }
 
   static getConfigForm(): Record<string, unknown> {
@@ -248,9 +249,8 @@ export class KrautControlRunCard extends LitElement {
     return resolveCardLang(hass, hassLang ? undefined : this._widget.data?.language);
   }
 
-  private _t(key: RunCardI18nKey, params?: Readonly<Record<string, string | number>>): string {
-    return tCard(RUN_CARD_I18N, this._lang(), key, this._widget.data?.labels, params);
-  }
+  private _t = (key: RunCardI18nKey, params?: Readonly<Record<string, string | number>>): string =>
+    tCard(RUN_CARD_I18N, this._lang(), key, params);
 
   private _wsParams(): Record<string, unknown> {
     const params: Record<string, unknown> = { language: this._lang() };
@@ -340,11 +340,11 @@ export class KrautControlRunCard extends LitElement {
     });
   }
 
-  private _openMoreInfo(entityId: string | null | undefined): void {
+  private _openMoreInfo = (entityId: string | null | undefined): void => {
     if (entityId) {
       dispatchMoreInfo(this, entityId);
     }
-  }
+  };
 
   private _dismissActionError = (): void => {
     this._actionError = null;
@@ -439,537 +439,29 @@ export class KrautControlRunCard extends LitElement {
     }
   }
 
-  private _renderActionError(
-    scope: "akf" | "lifecycle" | "plan" | "shift" | "harvest",
-  ): TemplateResult | typeof nothing {
-    if (!this._actionError || this._actionError.scope !== scope) return nothing;
-    return html`
-      <div class="kc-alert is-error run-action-error" role="alert" data-action-error-scope=${scope}>
-        <span>${this._actionError.message}</span>
-        <button
-          type="button"
-          class="kc-alert-dismiss"
-          data-dismiss-action-error="true"
-          aria-label=${this._t("dismiss_btn")}
-          @click=${this._dismissActionError}
-        >
-          <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-        </button>
-      </div>
-    `;
+  private _renderActionError(scope: RunActionScope): TemplateResult | typeof nothing {
+    return renderActionErrorBanner(
+      this._actionError,
+      scope,
+      this._t("dismiss_btn"),
+      this._dismissActionError,
+    );
   }
 
   private _renderConfirmBar(
     data: RunOverviewPayload,
     scope: "akf" | "lifecycle" | "plan" | "shift",
   ): TemplateResult | typeof nothing {
-    const action = this._confirm.pending;
-    if (!action) return nothing;
-    if (scope === "akf" && action !== "reset_akf") return nothing;
-    if (scope === "plan" && action !== "reset_plan") return nothing;
-    if (scope === "shift" && action !== "cancel_shift") return nothing;
-    if (
-      scope === "lifecycle" &&
-      (action === "reset_akf" || action === "reset_plan" || action === "cancel_shift")
-    ) {
-      return nothing;
-    }
-
-    const growboxName = data.growbox || this._config.growbox || "";
-    let promptText = "";
-    let confirmLabel = "";
-    switch (action) {
-      case "finish_drying":
-        promptText = this._t("confirm_finish_drying", { growbox: growboxName });
-        confirmLabel = this._t("confirm_finish_drying_yes");
-        break;
-      case "finish_curing":
-        promptText = this._t("confirm_finish_curing", { growbox: growboxName });
-        confirmLabel = this._t("confirm_finish_curing_yes");
-        break;
-      case "start_new":
-        promptText = this._t("confirm_start_new", { growbox: growboxName });
-        confirmLabel = this._t("confirm_start_new_yes");
-        break;
-      case "reset_akf":
-        promptText = this._t("akf_reset_confirm", { growbox: growboxName });
-        confirmLabel = this._t("akf_reset_confirm_yes");
-        break;
-      case "reset_plan":
-        promptText = this._t("confirm_reset_plan", { growbox: growboxName });
-        confirmLabel = this._t("confirm_reset_plan_yes");
-        break;
-      case "cancel_shift":
-        promptText = this._t("confirm_cancel_shift", { growbox: growboxName });
-        confirmLabel = this._t("confirm_cancel_shift_yes");
-        break;
-    }
-
-    const busy = this._busyAction !== null;
-    const destructive = isDestructiveConfirmAction(data.phase, action);
-    const confirmBtnClass = destructive
-      ? "kc-btn-secondary is-danger run-confirm-danger"
-      : "kc-btn-tonal";
-
-    return html`
-      <div
-        class="kc-confirm-bar run-confirm-bar ${destructive ? "is-danger" : "is-warn"}"
-        role="alertdialog"
-        aria-modal="false"
-        aria-label=${promptText}
-        data-confirm-action=${action}
-      >
-        <span class="kc-confirm-text run-confirm-text">
-          <ha-icon
-            icon=${destructive ? "mdi:alert-octagon-outline" : "mdi:alert-outline"}
-            aria-hidden="true"
-          ></ha-icon>
-          <span>${promptText}</span>
-        </span>
-        <span class="kc-confirm-actions run-confirm-actions">
-          <button
-            type="button"
-            class="kc-btn-secondary"
-            data-confirm-cancel="true"
-            ?disabled=${busy}
-            @click=${this._confirm.cancel}
-          >
-            ${this._t("cancel_btn")}
-          </button>
-          <button
-            type="button"
-            class=${confirmBtnClass}
-            data-confirm-yes=${action}
-            ?disabled=${busy}
-            @click=${() => void this._executeConfirmedAction(action)}
-          >
-            ${this._busyAction === action ? this._t("working_btn") : confirmLabel}
-          </button>
-        </span>
-      </div>
-    `;
-  }
-
-  private _renderEnergyTile(opts: {
-    kpiKey: string;
-    label: string;
-    value: string;
-    sub?: string;
-    range?: string;
-    muted?: boolean;
-    entityId?: string | null;
-    title?: string;
-  }): TemplateResult {
-    const clickable = Boolean(opts.entityId);
-    const content = html`
-      <span class="kc-kpi-top run-kpi-top">
-        <span class="run-kpi-lbl">${opts.label}</span>
-        ${
-          clickable
-            ? html`<ha-icon
-                class="kc-drill-icon run-open-icon"
-                icon="mdi:open-in-new"
-                aria-hidden="true"
-              ></ha-icon>`
-            : nothing
-        }
-      </span>
-      <span class="kc-kpi-val run-kpi-val kc-tabular ${opts.muted ? "is-muted" : ""}">${opts.value}</span>
-      ${opts.range ? html`<span class="run-kpi-range kc-tabular">${opts.range}</span>` : nothing}
-      ${opts.sub ? html`<span class="run-kpi-sub kc-tabular">${opts.sub}</span>` : nothing}
-    `;
-
-    if (!clickable) {
-      return html`
-        <div
-          class="kc-kpi-tile run-kpi-tile is-static"
-          data-kpi=${opts.kpiKey}
-          title=${opts.title || ""}
-        >
-          ${content}
-        </div>
-      `;
-    }
-
-    return html`
-      <button
-        type="button"
-        class="kc-kpi-tile run-kpi-tile"
-        data-kpi=${opts.kpiKey}
-        title=${opts.title || this._t("open_details")}
-        @click=${() => this._openMoreInfo(opts.entityId)}
-      >
-        ${content}
-      </button>
-    `;
-  }
-
-  private _renderEnergyBlock(
-    data: RunOverviewPayload,
-    energy: RunEnergyPayload,
-    lang: string,
-  ): TemplateResult {
-    const tariffStr = formatTariff(energy.tariff_per_kwh, energy.currency, lang);
-    const geneticsLabel =
-      data.genetics_type === "autoflower"
-        ? this._t("genetics_autoflower")
-        : this._t("genetics_photoperiod");
-    const tariffHint = this._t("cost_tariff_hint", { tariff: tariffStr });
-    const openHint = this._t("open_details");
-    const runCostTitle = energy.run_cost_entity_id ? `${tariffHint} · ${openHint}` : tariffHint;
-    const energyTooltip = this._t("energy_tooltip", {
-      tariff: tariffStr,
-      genetics: geneticsLabel,
+    return renderRunConfirmBar({
+      data,
+      fallbackGrowbox: this._config.growbox,
+      scope,
+      pendingAction: this._confirm.pending,
+      busyAction: this._busyAction,
+      t: this._t,
+      onCancel: this._confirm.cancel,
+      onConfirm: (action) => void this._executeConfirmedAction(action),
     });
-
-    let forecastVal: string;
-    let forecastSub: string;
-    let forecastRange = "";
-    let forecastMuted = false;
-    const forecastTitleParts: string[] = [tariffHint];
-
-    if (energy.warmup_complete && energy.projected_cost !== null) {
-      forecastVal = formatCurrency(energy.projected_cost, energy.currency, lang);
-      if (
-        energy.assumed_remaining_days > 0 &&
-        energy.projected_cost_low != null &&
-        energy.projected_cost_high != null &&
-        Number.isFinite(energy.projected_cost_low) &&
-        Number.isFinite(energy.projected_cost_high) &&
-        energy.projected_cost_high > energy.projected_cost_low
-      ) {
-        forecastRange = this._t("cost_range_hint", {
-          low: formatCurrency(energy.projected_cost_low, energy.currency, lang),
-          high: formatCurrency(energy.projected_cost_high, energy.currency, lang),
-        });
-        forecastTitleParts.push(forecastRange);
-      }
-      if (energy.projected_total_kwh !== null && Number.isFinite(energy.projected_total_kwh)) {
-        forecastTitleParts.push(
-          this._t("cost_projected_kwh_hint", {
-            kwh: formatEnergyKwh(energy.projected_total_kwh, lang),
-          }),
-        );
-      }
-      if (energy.forecast_method) {
-        const methodKey = `forecast_method_${energy.forecast_method}` as RunCardI18nKey;
-        forecastTitleParts.push(this._t(methodKey));
-      }
-      if (energy.assumed_remaining_days === 0) {
-        forecastSub = this._t("cost_forecast_final");
-      } else if (energy.avg_daily_cost !== null) {
-        const daily = formatCurrency(energy.avg_daily_cost, energy.currency, lang);
-        forecastSub =
-          energy.assumed_remaining_days === 1
-            ? this._t("cost_daily_hint_one", { daily })
-            : this._t("cost_daily_hint", {
-                daily,
-                days: energy.assumed_remaining_days,
-              });
-      } else {
-        forecastSub = "";
-      }
-    } else if (energy.warmup_remaining_hours > 0) {
-      forecastVal = this._t("cost_warmup", {
-        hours: Math.max(1, Math.ceil(energy.warmup_remaining_hours)),
-      });
-      forecastSub = this._t("cost_warmup_hint");
-      forecastMuted = true;
-    } else {
-      forecastVal = this._t("cost_no_usage");
-      forecastSub = this._t("cost_no_usage_hint");
-      forecastMuted = true;
-    }
-    if (energy.projected_cost_entity_id) {
-      forecastTitleParts.push(openHint);
-    }
-    const forecastTitle = forecastTitleParts.join(" · ");
-
-    let livePowerPill: TemplateResult | typeof nothing = nothing;
-    if (energy.live_power_w !== null) {
-      livePowerPill = energy.live_power_entity_id
-        ? html`
-            <button
-              type="button"
-              class="run-watt-pill kc-tabular"
-              data-live-power="true"
-              title=${openHint}
-              @click=${() => this._openMoreInfo(energy.live_power_entity_id)}
-            >
-              <ha-icon class="run-watt-icon" icon="mdi:flash" aria-hidden="true"></ha-icon>
-              <span>${formatWatts(energy.live_power_w, lang)}</span>
-              <ha-icon
-                class="kc-drill-icon run-open-icon"
-                icon="mdi:open-in-new"
-                aria-hidden="true"
-              ></ha-icon>
-            </button>
-          `
-        : html`
-            <span
-              class="run-watt-pill is-static kc-tabular"
-              data-live-power="true"
-              title=${this._t("live_power_summed_hint")}
-            >
-              <ha-icon class="run-watt-icon" icon="mdi:flash" aria-hidden="true"></ha-icon>
-              <span>${formatWatts(energy.live_power_w, lang)}</span>
-            </span>
-          `;
-    } else if (energy.live_power_unavailable) {
-      const unavailTitle = energy.live_power_entity_id
-        ? `${this._t("live_power_unavailable_hint")} · ${openHint}`
-        : this._t("live_power_unavailable_hint");
-      livePowerPill = energy.live_power_entity_id
-        ? html`
-            <button
-              type="button"
-              class="run-watt-pill is-unavailable"
-              data-live-power="unavailable"
-              title=${unavailTitle}
-              @click=${() => this._openMoreInfo(energy.live_power_entity_id)}
-            >
-              <ha-icon
-                class="run-watt-icon is-error"
-                icon="mdi:flash-off"
-                aria-hidden="true"
-              ></ha-icon>
-              <span>${this._t("live_power_unavailable")}</span>
-              <ha-icon
-                class="kc-drill-icon run-open-icon"
-                icon="mdi:open-in-new"
-                aria-hidden="true"
-              ></ha-icon>
-            </button>
-          `
-        : html`
-            <span
-              class="run-watt-pill is-static is-unavailable"
-              data-live-power="unavailable"
-              title=${unavailTitle}
-            >
-              <ha-icon
-                class="run-watt-icon is-error"
-                icon="mdi:flash-off"
-                aria-hidden="true"
-              ></ha-icon>
-              <span>${this._t("live_power_unavailable")}</span>
-            </span>
-          `;
-    }
-
-    return html`
-      <div class="run-section" data-energy-block="true">
-        <div class="run-sec-head">
-          <span class="run-sec-title">
-            <ha-icon icon="mdi:lightning-bolt-outline" aria-hidden="true"></ha-icon>
-            <span>${this._t("energy_heading")}</span>
-            <kc-tooltip
-              label=${this._t("energy_tooltip_label")}
-              text=${energyTooltip}
-            ></kc-tooltip>
-          </span>
-          ${livePowerPill}
-        </div>
-
-        <div class="kc-kpi-grid run-kpi-grid run-energy-grid">
-          ${this._renderEnergyTile({
-            kpiKey: "run_energy",
-            label: this._t("energy_run_label"),
-            value: formatEnergyKwh(energy.run_energy_kwh, lang),
-            entityId: energy.run_energy_entity_id,
-          })}
-          ${this._renderEnergyTile({
-            kpiKey: "lifetime_energy",
-            label: this._t("energy_total_label"),
-            value: formatEnergyKwh(energy.lifetime_energy_kwh, lang),
-            entityId: energy.lifetime_energy_entity_id,
-          })}
-          ${this._renderEnergyTile({
-            kpiKey: "run_cost",
-            label: this._t("cost_run_label"),
-            value: formatCurrency(energy.run_cost, energy.currency, lang),
-            entityId: energy.run_cost_entity_id,
-            title: runCostTitle,
-          })}
-          ${this._renderEnergyTile({
-            kpiKey: "projected_cost",
-            label: this._t("cost_forecast_label"),
-            value: forecastVal,
-            range: forecastRange || undefined,
-            sub: forecastSub,
-            muted: forecastMuted,
-            entityId: energy.projected_cost_entity_id,
-            title: forecastTitle,
-          })}
-        </div>
-        ${
-          energy.role_breakdown && energy.role_breakdown.length > 0
-            ? html`
-                <div class="run-role-block" data-energy-roles="true">
-                  <span class="run-role-heading">${this._t("role_breakdown_heading")}</span>
-                  <div
-                    class="run-role-bar"
-                    role="img"
-                    aria-label="${this._t("role_breakdown_heading")}: ${energy.role_breakdown
-                      .map((item) => `${item.label} ${formatPercent(item.pct, 0, lang)}`)
-                      .join(", ")}"
-                  >
-                    ${energy.role_breakdown.map(
-                      (item) => html`
-                        <span
-                          class="run-role-seg"
-                          style="width: ${Math.max(1, item.pct).toFixed(1)}%; background: ${roleEnergyColor(item.role)}"
-                          title="${item.label}: ${formatPercent(item.pct, 0, lang)} (${formatEnergyKwh(item.kwh, lang)})"
-                        ></span>
-                      `,
-                    )}
-                  </div>
-                  <div class="run-role-legend">
-                    ${energy.role_breakdown.map(
-                      (item) => html`
-                        <span class="run-role-item kc-tabular" data-energy-role=${item.role}>
-                          <span
-                            class="run-role-dot"
-                            style="background: ${roleEnergyColor(item.role)}"
-                            aria-hidden="true"
-                          ></span>
-                          <span class="run-role-name">${item.label}</span>
-                          <span class="run-role-pct">${formatPercent(item.pct, 0, lang)}</span>
-                        </span>
-                      `,
-                    )}
-                  </div>
-                </div>
-              `
-            : nothing
-        }
-      </div>
-    `;
-  }
-
-  private _renderCarbonFilterBlock(
-    data: RunOverviewPayload,
-    akf: RunCarbonFilterPayload,
-    lang: string,
-    hasTargetEntity: boolean,
-  ): TemplateResult {
-    const tone = akfTone(akf.status);
-    const barPct = Math.max(0, Math.min(100, akf.wear_pct));
-    const displayPct = akfDisplayPercent(akf.wear_pct);
-    const usedStr = formatHours(akf.wear_hours, lang);
-    const maxStr = formatHours(akf.max_hours, lang);
-    const statusLabel = this._t(akfStatusLabelKey(akf.status));
-    const ariaProgress = this._t("akf_aria_progress", {
-      used: usedStr,
-      max: maxStr,
-      pct: displayPct,
-    });
-    const showMultiplier = akf.current_multiplier > 1.05 && akf.canopy_rh_pct !== null;
-    const isConfirmingReset = this._confirm.is("reset_akf");
-    const resetBtnClass =
-      akf.status === "replace"
-        ? `kc-btn-tonal run-akf-reset-btn ${isConfirmingReset ? "is-confirming" : ""}`
-        : `kc-btn-secondary run-akf-reset-btn ${isConfirmingReset ? "is-confirming" : ""}`;
-
-    return html`
-      <div class="run-section" data-akf-block="true">
-        <div class="run-sec-head">
-          <span class="run-sec-title">
-            <ha-icon icon="mdi:air-filter" aria-hidden="true"></ha-icon>
-            <span>${this._t("akf_heading")}</span>
-            <kc-tooltip
-              label=${this._t("akf_tooltip_label")}
-              text=${this._t("akf_tooltip", { max: maxStr })}
-            ></kc-tooltip>
-          </span>
-          ${
-            hasTargetEntity
-              ? html`
-                  <button
-                    type="button"
-                    class=${resetBtnClass}
-                    data-lifecycle-action="reset_akf"
-                    aria-expanded=${isConfirmingReset ? "true" : "false"}
-                    ?disabled=${akf.wear_hours <= 0 || this._busyAction !== null}
-                    @click=${() => this._requestConfirm("reset_akf")}
-                  >
-                    <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
-                    <span>${this._t("akf_reset_btn")}</span>
-                  </button>
-                `
-              : nothing
-          }
-        </div>
-
-        <div class="run-akf-bar-row">
-          <div
-            class="run-akf-track"
-            role="progressbar"
-            aria-label=${ariaProgress}
-            aria-valuemin="0"
-            aria-valuemax="100"
-            aria-valuenow=${Math.min(100, Math.round(barPct))}
-          >
-            <div
-              class="run-akf-fill is-${tone} ${barPct > 0 ? "has-wear" : ""}"
-              style="width: ${barPct.toFixed(1)}%"
-            ></div>
-          </div>
-          ${
-            akf.entity_id
-              ? html`
-                  <button
-                    type="button"
-                    class="run-akf-hours-btn kc-tabular"
-                    title=${this._t("open_details")}
-                    @click=${() => this._openMoreInfo(akf.entity_id)}
-                  >
-                    <span>${this._t("akf_progress", { used: usedStr, max: maxStr })}</span>
-                    <ha-icon
-                      class="kc-drill-icon run-open-icon"
-                      icon="mdi:open-in-new"
-                      aria-hidden="true"
-                    ></ha-icon>
-                  </button>
-                `
-              : html`
-                  <span class="run-akf-hours-static kc-tabular">
-                    ${this._t("akf_progress", { used: usedStr, max: maxStr })}
-                  </span>
-                `
-          }
-        </div>
-
-        <div class="run-akf-meta">
-          <span class="run-akf-status kc-tabular">
-            <ha-icon
-              class="run-status-icon is-${tone}"
-              icon=${statusToneIcon(tone)}
-              aria-hidden="true"
-            ></ha-icon>
-            <span>${statusLabel} · ${formatPercent(displayPct, 0, lang)}</span>
-          </span>
-          ${
-            showMultiplier
-              ? html`
-                  <span class="run-akf-mult kc-tabular">
-                    <ha-icon icon="mdi:water-alert-outline" aria-hidden="true"></ha-icon>
-                    <span>
-                      ${this._t("akf_multiplier_hint", {
-                        mult: formatDecimal(akf.current_multiplier, 1, lang),
-                        rh: formatPercent(akf.canopy_rh_pct!, 0, lang),
-                      })}
-                    </span>
-                  </span>
-                `
-              : nothing
-          }
-        </div>
-
-        ${this._renderActionError("akf")}
-        ${this._renderConfirmBar(data, "akf")}
-      </div>
-    `;
   }
 
   private _togglePlanEditor(plan: RunPhasePlanPayload): void {
@@ -989,20 +481,20 @@ export class KrautControlRunCard extends LitElement {
     this._editingPlan = true;
   }
 
-  private _onPlanInput(phase: string, ev: Event): void {
+  private _onPlanInput = (phase: string, ev: Event): void => {
     const input = ev.currentTarget as HTMLInputElement | null;
     if (!input) return;
     this._planDraft = { ...this._planDraft, [phase]: input.value };
-  }
+  };
 
-  private _onPlanBlur(phase: string, fallbackDays: number): void {
+  private _onPlanBlur = (phase: string, fallbackDays: number): void => {
     const raw = (this._planDraft[phase] ?? "").trim();
     const parsed = Number.parseInt(raw, 10);
     const normalized = Number.isFinite(parsed)
       ? Math.max(1, Math.min(365, parsed))
       : Math.max(1, Math.min(365, fallbackDays));
     this._planDraft = { ...this._planDraft, [phase]: String(normalized) };
-  }
+  };
 
   private async _savePhasePlan(data: RunOverviewPayload): Promise<void> {
     const hass = this._widget.hass;
@@ -1045,185 +537,6 @@ export class KrautControlRunCard extends LitElement {
     }
   }
 
-  private _renderShiftRow(
-    data: RunOverviewPayload,
-    shift: LightsOnShiftPayload,
-    hasTargetEntity: boolean,
-  ): TemplateResult {
-    return html`
-      <div class="run-shift-row" data-run-lights-on-shift="true">
-        <span class="kc-chip run-shift-chip">
-          <ha-icon icon="mdi:sun-clock-outline" aria-hidden="true"></ha-icon>
-          <span>
-            ${this._t("shift_badge", {
-              current: shift.current_time,
-              target: shift.target_time,
-              done: shift.completed_steps,
-              total: shift.total_steps,
-            })}
-          </span>
-        </span>
-        ${
-          hasTargetEntity
-            ? html`
-              <button
-                type="button"
-                class="kc-btn-secondary run-shift-cancel-btn"
-                data-run-cancel-shift="true"
-                aria-expanded=${this._confirm.is("cancel_shift") ? "true" : "false"}
-                ?disabled=${this._busyAction !== null}
-                @click=${() => this._requestConfirm("cancel_shift")}
-              >
-                ${this._t("shift_cancel_btn")}
-              </button>
-            `
-            : nothing
-        }
-      </div>
-      ${this._renderConfirmBar(data, "shift")}
-      ${this._renderActionError("shift")}
-    `;
-  }
-
-  private _renderPhasePlanBlock(
-    data: RunOverviewPayload,
-    plan: RunPhasePlanPayload,
-    hasTargetEntity: boolean,
-  ): TemplateResult {
-    return html`
-      <div class="run-section" data-phase-plan-block="true">
-        <div class="run-sec-head">
-          <span class="run-sec-title">
-            <ha-icon icon="mdi:calendar-range-outline" aria-hidden="true"></ha-icon>
-            <span>${this._t("phase_plan_heading")}</span>
-            <span class="run-plan-total kc-tabular">
-              · ${this._t("phase_plan_total", { days: plan.total_planned_days })}
-            </span>
-          </span>
-          ${
-            hasTargetEntity
-              ? html`
-                <button
-                  type="button"
-                  class="kc-btn-secondary run-plan-edit-btn"
-                  data-phase-plan-toggle="true"
-                  aria-expanded=${this._editingPlan ? "true" : "false"}
-                  @click=${() => this._togglePlanEditor(plan)}
-                >
-                  <ha-icon
-                    icon=${this._editingPlan ? "mdi:close" : "mdi:pencil-outline"}
-                    aria-hidden="true"
-                  ></ha-icon>
-                  <span>
-                    ${this._t(this._editingPlan ? "phase_plan_close_btn" : "phase_plan_edit_btn")}
-                  </span>
-                </button>
-              `
-              : nothing
-          }
-        </div>
-
-        ${
-          plan.active_phase_due && plan.active_planned_days
-            ? html`
-              <div class="kc-alert is-warn run-plan-due" role="status" data-phase-plan-due="true">
-                <span class="kc-alert-body run-plan-due-body">
-                  <ha-icon icon="mdi:calendar-check-outline" aria-hidden="true"></ha-icon>
-                  <span>
-                    <strong>
-                      ${this._t("phase_plan_due_badge", {
-                        day: data.phase_day ?? 1,
-                        planned: plan.active_planned_days,
-                      })}
-                    </strong>
-                    <span class="run-plan-due-note">${this._t("phase_plan_due_note")}</span>
-                  </span>
-                </span>
-              </div>
-            `
-            : nothing
-        }
-
-        <div class="run-plan-track" role="list">
-          ${plan.items.map((item) => {
-            const daysText =
-              item.status === "active" && item.actual_days != null
-                ? this._t("phase_plan_day_ratio", {
-                    day: item.actual_days,
-                    planned: item.planned_days,
-                  })
-                : this._t("phase_plan_days_short", { days: item.planned_days });
-            return html`
-              <span
-                class="run-plan-step is-${item.status} ${item.due ? "is-due" : ""} ${item.is_custom ? "is-custom" : ""}"
-                role="listitem"
-                data-plan-phase=${item.phase}
-                data-plan-status=${item.status}
-              >
-                <span class="run-plan-step-name">${item.label}</span>
-                <span class="run-plan-step-days kc-tabular">${daysText}</span>
-              </span>
-            `;
-          })}
-        </div>
-
-        ${this._renderActionError("plan")}
-
-        ${
-          this._editingPlan
-            ? html`
-              <div class="run-plan-editor" data-phase-plan-editor="true">
-                <div class="run-plan-editor-grid">
-                  ${plan.items.map(
-                    (item) => html`
-                      <label class="run-plan-field">
-                        <span class="run-plan-field-lbl">${item.label}</span>
-                        <input
-                          type="number"
-                          class="run-plan-input kc-tabular"
-                          min="1"
-                          max="365"
-                          step="1"
-                          data-plan-input=${item.phase}
-                          .value=${live(this._planDraft[item.phase] ?? String(item.planned_days))}
-                          @input=${(ev: Event) => this._onPlanInput(item.phase, ev)}
-                          @change=${(ev: Event) => this._onPlanInput(item.phase, ev)}
-                          @blur=${() => this._onPlanBlur(item.phase, item.planned_days)}
-                        />
-                      </label>
-                    `,
-                  )}
-                </div>
-                <div class="run-plan-editor-actions">
-                  <button
-                    type="button"
-                    class="kc-btn-tonal"
-                    data-phase-plan-save="true"
-                    ?disabled=${this._savingPlan || this._busyAction !== null}
-                    @click=${() => void this._savePhasePlan(data)}
-                  >
-                    ${this._t(this._savingPlan ? "phase_plan_saving" : "phase_plan_save_btn")}
-                  </button>
-                  <button
-                    type="button"
-                    class="kc-btn-secondary"
-                    data-phase-plan-reset="true"
-                    aria-expanded=${this._confirm.is("reset_plan") ? "true" : "false"}
-                    ?disabled=${this._savingPlan || this._busyAction !== null}
-                    @click=${() => this._requestConfirm("reset_plan")}
-                  >
-                    ${this._t("phase_plan_reset_btn")}
-                  </button>
-                </div>
-                ${this._renderConfirmBar(data, "plan")}
-              </div>
-            `
-            : nothing
-        }
-      </div>
-    `;
-  }
-
   private _toggleHarvestTargetEditor(hr: RunHarvestReadinessPayload): void {
     this._actionError = null;
     this._editingHarvestTarget = !this._editingHarvestTarget;
@@ -1233,10 +546,20 @@ export class KrautControlRunCard extends LitElement {
     }
   }
 
-  private _toggleTrichomeLogger(): void {
+  private _toggleTrichomeLogger = (): void => {
     this._actionError = null;
     this._loggingTrichomes = !this._loggingTrichomes;
-  }
+  };
+
+  private _onTrichomeFieldChange = (
+    field: "clear" | "cloudy" | "amber" | "note",
+    value: string,
+  ): void => {
+    if (field === "clear") this._trichomeClear = value;
+    else if (field === "cloudy") this._trichomeCloudy = value;
+    else if (field === "amber") this._trichomeAmber = value;
+    else this._trichomeNote = value;
+  };
 
   private async _updateHarvestMetadata(
     data: RunOverviewPayload,
@@ -1350,430 +673,6 @@ export class KrautControlRunCard extends LitElement {
     }
   }
 
-  private _renderHarvestReadinessBlock(
-    data: RunOverviewPayload,
-    hr: RunHarvestReadinessPayload,
-    lang: string,
-    hasTargetEntity: boolean,
-  ): TemplateResult {
-    const winTone = harvestWindowTone(hr.window_status);
-    const dayRatioKey: RunCardI18nKey =
-      hr.reference_basis === "total_day" ? "harvest_total_day_ratio" : "harvest_flower_day_ratio";
-    const dayRatioText = this._t(dayRatioKey, {
-      day: hr.current_day,
-      start: hr.window_start_day,
-      end: hr.window_end_day,
-    });
-    const progressPct = Math.max(0, Math.min(100, hr.progress_pct));
-    const latest = hr.latest_trichomes ?? null;
-    const dryingDetail = formatDryingDetail(hr.drying_room_temp_c, hr.drying_room_rh_pct, lang);
-    const dryingLabel = this._t(
-      dryingReadinessLabelKey(hr.drying_readiness_status),
-      dryingDetail ? { detail: dryingDetail } : undefined,
-    );
-    const dryingOk = hr.drying_readiness_status === "ready";
-    const dryingWarn =
-      hr.drying_readiness_status === "warm" ||
-      hr.drying_readiness_status === "humid" ||
-      hr.drying_readiness_status === "dry" ||
-      hr.drying_readiness_status === "cold";
-    const slotWindowStr = formatSlotWindowLocal(hr.slot_start_utc, hr.slot_end_utc, lang);
-    const split = parseTrichomeSplit(
-      this._trichomeClear,
-      this._trichomeCloudy,
-      this._trichomeAmber,
-    );
-
-    return html`
-      <div class="run-section run-harvest-block" data-harvest-readiness="true">
-        <div class="run-sec-head">
-          <span class="run-sec-title">
-            <ha-icon icon="mdi:flower-tulip-outline" aria-hidden="true"></ha-icon>
-            <span>${this._t("harvest_heading")}</span>
-            <kc-tooltip
-              label=${this._t("harvest_tooltip_label")}
-              text=${this._t("harvest_tooltip")}
-            ></kc-tooltip>
-          </span>
-          <span class="run-harvest-head-right">
-            <span class="kc-chip run-harvest-chip is-${winTone}" data-harvest-window-status=${hr.window_status}>
-              ${this._t(harvestWindowLabelKey(hr.window_status))}
-            </span>
-            ${
-              hasTargetEntity
-                ? html`
-                  <button
-                    type="button"
-                    class="kc-btn-secondary"
-                    data-harvest-target-toggle="true"
-                    aria-expanded=${this._editingHarvestTarget ? "true" : "false"}
-                    @click=${() => this._toggleHarvestTargetEditor(hr)}
-                  >
-                    <ha-icon icon="mdi:calendar-edit-outline" aria-hidden="true"></ha-icon>
-                    <span>${this._t("harvest_edit_target_btn")}</span>
-                  </button>
-                `
-                : nothing
-            }
-          </span>
-        </div>
-
-        <div class="run-harvest-window-row">
-          <span class="run-harvest-day-lbl kc-tabular">${dayRatioText}</span>
-          ${
-            hr.expected_harvest_day != null
-              ? html`<span class="kc-chip run-harvest-target-chip kc-tabular" data-expected-harvest-day=${hr.expected_harvest_day}>
-                ${this._t("harvest_target_day_badge", { day: hr.expected_harvest_day })}
-              </span>`
-              : nothing
-          }
-        </div>
-        <div
-          class="run-akf-track"
-          role="progressbar"
-          aria-label=${dayRatioText}
-          aria-valuemin="0"
-          aria-valuemax="100"
-          aria-valuenow=${Math.round(progressPct)}
-        >
-          <div
-            class="run-akf-fill is-${winTone} ${progressPct > 0 ? "has-wear" : ""}"
-            style="width: ${progressPct.toFixed(1)}%"
-          ></div>
-        </div>
-
-        ${
-          this._editingHarvestTarget
-            ? html`
-              <div class="run-harvest-inline-box" data-harvest-target-editor="true">
-                <input
-                  type="number"
-                  class="run-plan-input kc-tabular"
-                  min="21"
-                  max="240"
-                  step="1"
-                  data-harvest-target-input="true"
-                  placeholder=${this._t("harvest_target_placeholder")}
-                  .value=${this._harvestTargetDraft}
-                  @input=${(ev: Event) => {
-                    this._harvestTargetDraft = (ev.target as HTMLInputElement).value;
-                  }}
-                />
-                <button
-                  type="button"
-                  class="kc-btn-tonal"
-                  data-harvest-target-save="true"
-                  ?disabled=${
-                    this._savingHarvest ||
-                    (
-                      () => {
-                        const trimmed = this._harvestTargetDraft.trim();
-                        if (!trimmed) return true;
-                        const parsed = Number(trimmed);
-                        return !Number.isInteger(parsed) || parsed < 21 || parsed > 240;
-                      }
-                    )()
-                  }
-                  @click=${() => void this._saveHarvestTargetDay(data, false)}
-                >
-                  ${this._t("harvest_target_save")}
-                </button>
-                ${
-                  hr.expected_harvest_day != null
-                    ? html`
-                      <button
-                        type="button"
-                        class="kc-btn-secondary"
-                        data-harvest-target-clear="true"
-                        ?disabled=${this._savingHarvest}
-                        @click=${() => void this._saveHarvestTargetDay(data, true)}
-                      >
-                        ${this._t("harvest_target_clear")}
-                      </button>
-                    `
-                    : nothing
-                }
-              </div>
-            `
-            : nothing
-        }
-
-        <div class="run-trichome-box" data-trichome-summary="true">
-          <div class="run-trichome-head">
-            <span class="run-trichome-title">
-              <ha-icon icon="mdi:magnify" aria-hidden="true"></ha-icon>
-              <span>${this._t("trichome_heading")}</span>
-              <span class="run-trichome-stage">· ${this._t(trichomeStageLabelKey(hr.trichome_stage))}</span>
-            </span>
-            ${
-              hasTargetEntity
-                ? html`
-                  <button
-                    type="button"
-                    class="kc-btn-secondary"
-                    data-trichome-log-toggle="true"
-                    aria-expanded=${this._loggingTrichomes ? "true" : "false"}
-                    @click=${() => this._toggleTrichomeLogger()}
-                  >
-                    <ha-icon icon=${this._loggingTrichomes ? "mdi:close" : "mdi:plus"} aria-hidden="true"></ha-icon>
-                    <span>${this._t(this._loggingTrichomes ? "trichome_log_close" : "trichome_log_btn")}</span>
-                  </button>
-                `
-                : nothing
-            }
-          </div>
-
-          ${
-            latest
-              ? html`
-                <div class="run-trichome-bar" role="img" aria-label=${this._t("trichome_latest", {
-                  clear: latest.clear_pct,
-                  cloudy: latest.cloudy_pct,
-                  amber: latest.amber_pct,
-                  day: latest.run_day,
-                })}>
-                  ${latest.clear_pct > 0 ? html`<span class="run-tri-seg is-clear" style="width: ${latest.clear_pct}%"></span>` : nothing}
-                  ${latest.cloudy_pct > 0 ? html`<span class="run-tri-seg is-cloudy" style="width: ${latest.cloudy_pct}%"></span>` : nothing}
-                  ${latest.amber_pct > 0 ? html`<span class="run-tri-seg is-amber" style="width: ${latest.amber_pct}%"></span>` : nothing}
-                </div>
-                <div class="run-trichome-meta kc-tabular">
-                  <span>${this._t("trichome_latest", {
-                    clear: latest.clear_pct,
-                    cloudy: latest.cloudy_pct,
-                    amber: latest.amber_pct,
-                    day: latest.run_day,
-                  })}</span>
-                  ${
-                    hr.estimated_days_to_target != null
-                      ? html`<span class="run-trichome-trend" data-trichome-trend="true">
-                        ${
-                          hr.estimated_days_to_target === 0
-                            ? this._t("trichome_trend_ready")
-                            : this._t("trichome_trend_days", { days: hr.estimated_days_to_target })
-                        }
-                      </span>`
-                      : nothing
-                  }
-                </div>
-              `
-              : html`<span class="run-harvest-muted">${this._t("trichome_none")}</span>`
-          }
-
-          ${
-            this._loggingTrichomes
-              ? html`
-                <form
-                  class="run-trichome-form"
-                  data-trichome-log-form="true"
-                  @submit=${(ev: Event) => void this._submitTrichomeCheck(data, ev)}
-                >
-                  <div class="run-trichome-inputs">
-                    <label class="run-plan-field">
-                      <span class="run-plan-field-lbl">${this._t("trichome_clear_lbl")}</span>
-                      <input
-                        type="number"
-                        class="run-plan-input kc-tabular"
-                        min="0"
-                        max="100"
-                        step="1"
-                        data-trichome-input="clear"
-                        .value=${this._trichomeClear}
-                        @input=${(ev: Event) => {
-                          this._trichomeClear = (ev.target as HTMLInputElement).value;
-                        }}
-                      />
-                    </label>
-                    <label class="run-plan-field">
-                      <span class="run-plan-field-lbl">${this._t("trichome_cloudy_lbl")}</span>
-                      <input
-                        type="number"
-                        class="run-plan-input kc-tabular"
-                        min="0"
-                        max="100"
-                        step="1"
-                        data-trichome-input="cloudy"
-                        .value=${this._trichomeCloudy}
-                        @input=${(ev: Event) => {
-                          this._trichomeCloudy = (ev.target as HTMLInputElement).value;
-                        }}
-                      />
-                    </label>
-                    <label class="run-plan-field">
-                      <span class="run-plan-field-lbl">${this._t("trichome_amber_lbl")}</span>
-                      <input
-                        type="number"
-                        class="run-plan-input kc-tabular"
-                        min="0"
-                        max="100"
-                        step="1"
-                        data-trichome-input="amber"
-                        .value=${this._trichomeAmber}
-                        @input=${(ev: Event) => {
-                          this._trichomeAmber = (ev.target as HTMLInputElement).value;
-                        }}
-                      />
-                    </label>
-                  </div>
-                  <input
-                    type="text"
-                    class="run-plan-input"
-                    maxlength="240"
-                    data-trichome-note="true"
-                    placeholder=${this._t("trichome_note_placeholder")}
-                    .value=${this._trichomeNote}
-                    @input=${(ev: Event) => {
-                      this._trichomeNote = (ev.target as HTMLInputElement).value;
-                    }}
-                  />
-                  ${
-                    !split.valid
-                      ? html`<span class="run-trichome-err" data-trichome-sum-err="true">
-                        ${this._t("trichome_sum_error", { sum: split.sum })}
-                      </span>`
-                      : nothing
-                  }
-                  <div class="run-plan-editor-actions">
-                    <button
-                      type="submit"
-                      class="kc-btn-tonal"
-                      data-trichome-save="true"
-                      ?disabled=${!split.valid || this._savingTrichomes}
-                    >
-                      ${this._t(this._savingTrichomes ? "phase_plan_saving" : "trichome_save_btn")}
-                    </button>
-                  </div>
-                </form>
-              `
-              : nothing
-          }
-        </div>
-
-        <ul class="run-harvest-checklist" aria-label=${this._t("harvest_checklist_heading")}>
-          <li class="run-harvest-check-item ${hr.trichome_count > 0 ? "is-done" : ""}">
-            <ha-icon
-              icon=${hr.trichome_count > 0 ? "mdi:check-circle" : "mdi:circle-outline"}
-              aria-hidden="true"
-            ></ha-icon>
-            <span>
-              ${
-                hr.trichome_count > 0
-                  ? this._t("harvest_check_trichomes_done", { count: hr.trichome_count })
-                  : this._t("harvest_check_trichomes_todo")
-              }
-            </span>
-          </li>
-          <li
-            class="run-harvest-check-item ${dryingOk ? "is-done" : dryingWarn ? "is-warn" : ""}"
-            data-drying-readiness=${hr.drying_readiness_status}
-          >
-            <ha-icon
-              icon=${dryingOk ? "mdi:check-circle" : dryingWarn ? "mdi:alert-circle-outline" : "mdi:information-outline"}
-              aria-hidden="true"
-            ></ha-icon>
-            <span>${dryingLabel}</span>
-          </li>
-          <li class="run-harvest-check-item">
-            <ha-icon icon="mdi:scissors-cutting" aria-hidden="true"></ha-icon>
-            <span>${this._t("harvest_check_tools")}</span>
-          </li>
-        </ul>
-
-        <div class="run-harvest-slot-box" data-harvest-slot-box="true">
-          <div class="run-harvest-slot-controls">
-            <div class="run-harvest-slot-seg" role="group" aria-label=${this._t("harvest_slot_heading")}>
-              <button
-                type="button"
-                class="kc-btn-secondary ${hr.harvest_slot_preference === "any_time" ? "is-active" : ""}"
-                data-harvest-slot-pref="any_time"
-                aria-pressed=${hr.harvest_slot_preference === "any_time" ? "true" : "false"}
-                ?disabled=${!hasTargetEntity || this._savingHarvest}
-                @click=${() => void this._setHarvestSlotPreference(data, "any_time")}
-              >
-                ${this._t("harvest_slot_any_time")}
-              </button>
-              <button
-                type="button"
-                class="kc-btn-secondary ${hr.harvest_slot_preference === "end_of_dark_period" ? "is-active" : ""}"
-                data-harvest-slot-pref="end_of_dark_period"
-                aria-pressed=${hr.harvest_slot_preference === "end_of_dark_period" ? "true" : "false"}
-                ?disabled=${!hasTargetEntity || this._savingHarvest}
-                @click=${() => void this._setHarvestSlotPreference(data, "end_of_dark_period")}
-              >
-                ${this._t("harvest_slot_end_of_dark")}
-              </button>
-            </div>
-            ${
-              hasTargetEntity
-                ? html`
-                  <label class="run-harvest-ready-lbl">
-                    <input
-                      type="checkbox"
-                      data-harvest-ready-toggle="true"
-                      .checked=${hr.harvest_ready_marked}
-                      ?disabled=${this._savingHarvest}
-                      @change=${(ev: Event) =>
-                        void this._toggleHarvestReady(
-                          data,
-                          (ev.target as HTMLInputElement).checked,
-                        )}
-                    />
-                    <span>${this._t("harvest_ready_toggle")}</span>
-                  </label>
-                `
-                : nothing
-            }
-          </div>
-          ${
-            hr.harvest_slot_preference === "end_of_dark_period" &&
-            hr.slot_available &&
-            slotWindowStr
-              ? html`
-                <div
-                  class="run-harvest-slot-hint kc-tabular ${hr.slot_open_now ? "is-open" : ""}"
-                  data-harvest-slot-hint=${hr.slot_open_now ? "open" : "upcoming"}
-                >
-                  <ha-icon
-                    icon=${hr.slot_open_now ? "mdi:weather-sunset-up" : "mdi:clock-outline"}
-                    aria-hidden="true"
-                  ></ha-icon>
-                  <span>
-                    ${this._t(hr.slot_open_now ? "harvest_slot_open_now" : "harvest_slot_next", {
-                      window: slotWindowStr,
-                    })}
-                  </span>
-                </div>
-                <span class="run-harvest-muted">${this._t("harvest_slot_advisory_note")}</span>
-              `
-              : nothing
-          }
-        </div>
-
-        ${this._renderActionError("harvest")}
-      </div>
-    `;
-  }
-
-  private _renderDayTrigger(
-    kind: "run_day" | "phase_day",
-    label: string,
-    entityId: string | null | undefined,
-  ): TemplateResult {
-    if (!entityId) {
-      return html`<span class="run-day-static" data-day-btn=${kind}>${label}</span>`;
-    }
-    return html`
-      <button
-        type="button"
-        class="run-day-btn"
-        data-day-btn=${kind}
-        title=${this._t("open_details")}
-        @click=${() => this._openMoreInfo(entityId)}
-      >
-        ${label}
-      </button>
-    `;
-  }
-
   private _renderHeader(growboxName?: string): TemplateResult | typeof nothing {
     if (this._config.show_header === false) return nothing;
     return html`
@@ -1791,37 +690,6 @@ export class KrautControlRunCard extends LitElement {
     `;
   }
 
-  private _renderSkeleton(): TemplateResult {
-    return html`
-      <div class="kc-skeleton" aria-hidden="true">
-        <div class="kc-skel-row">
-          <span class="kc-skel-box kc-skel-circle"></span>
-          <div class="kc-skel-lines">
-            <span class="kc-skel-box" style="width: 58%; height: 15px"></span>
-            <span class="kc-skel-box" style="width: 42%; height: 12px"></span>
-          </div>
-          <span class="kc-skel-box" style="width: 96px; height: 22px; border-radius: 999px"></span>
-        </div>
-        <div class="kc-kpi-grid run-skel-grid">
-          <span class="kc-skel-box run-skel-tile"></span>
-          <span class="kc-skel-box run-skel-tile"></span>
-        </div>
-        <span class="kc-skel-box" style="width: 38%; height: 13px"></span>
-        <div class="kc-kpi-grid run-skel-grid">
-          <span class="kc-skel-box run-skel-tile"></span>
-          <span class="kc-skel-box run-skel-tile"></span>
-          <span class="kc-skel-box run-skel-tile"></span>
-          <span class="kc-skel-box run-skel-tile"></span>
-        </div>
-        <span class="kc-skel-box" style="width: 100%; height: 12px; border-radius: 999px"></span>
-        <div class="kc-kpi-grid run-skel-grid">
-          <span class="kc-skel-box" style="height: 36px; border-radius: 999px"></span>
-          <span class="kc-skel-box" style="height: 36px; border-radius: 999px"></span>
-        </div>
-      </div>
-    `;
-  }
-
   override render(): TemplateResult {
     const lang = this._lang();
     const data = this._widget.data;
@@ -1830,7 +698,7 @@ export class KrautControlRunCard extends LitElement {
       return html`
         <ha-card aria-busy="true" aria-label=${this._t("loading")}>
           ${this._renderHeader(this._config.growbox)}
-          ${this._renderSkeleton()}
+          ${renderRunSkeleton()}
         </ha-card>
       `;
     }
@@ -1839,21 +707,11 @@ export class KrautControlRunCard extends LitElement {
       return html`
         <ha-card>
           ${this._renderHeader(this._config.growbox)}
-          <div class="kc-error-box" role="alert">
-            <span class="kc-error-msg">
-              <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
-              <span>${this._t("load_error")} ${this._widget.error}</span>
-            </span>
-            <button
-              type="button"
-              class="kc-retry-btn"
-              data-retry="true"
-              @click=${this._widget.retry}
-            >
-              <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
-              <span>${this._t("retry")}</span>
-            </button>
-          </div>
+          ${renderCardErrorBox({
+            message: `${this._t("load_error")} ${this._widget.error}`,
+            retryLabel: this._t("retry"),
+            onRetry: this._widget.retry,
+          })}
         </ha-card>
       `;
     }
@@ -1862,70 +720,16 @@ export class KrautControlRunCard extends LitElement {
       return html`
         <ha-card>
           ${this._renderHeader(this._config.growbox)}
-          <div class="kc-empty-state">
-            <ha-icon icon="mdi:chart-box-outline" aria-hidden="true"></ha-icon>
-            <span>${data?.empty_message || this._t("not_found")}</span>
-          </div>
+          ${renderCardEmptyState({
+            icon: "mdi:chart-box-outline",
+            message: data?.empty_message || this._t("not_found"),
+          })}
         </ha-card>
       `;
     }
 
     const phaseColor = phaseAccentColor(data.phase);
-    const stabPres = resolveStabilityPresentation(data.stability_level, data.limiting_factor);
-    const stabHint = stabPres.factorKey
-      ? this._t(stabPres.hintKey, { factor: this._t(stabPres.factorKey) })
-      : this._t(stabPres.hintKey);
-    const stabTileToneClass =
-      stabPres.tone === "warn" || stabPres.tone === "error" ? `is-${stabPres.tone}` : "";
     const hasTargetEntity = Boolean(data.entities?.growth_phase || data.entities?.status);
-    const showFinishDrying = data.phase !== "drying" && data.phase !== "curing";
-    const showFinishCuring = data.phase === "drying";
-    const akfReplaceDue = data.carbon_filter?.status === "replace";
-    const stabClickable = Boolean(data.entities?.stability_score);
-
-    const finishDryingClass = `${isPrimaryLifecycleAction(data.phase, "finish_drying") ? "kc-btn-tonal" : "kc-btn-secondary"} run-action-btn ${this._confirm.is("finish_drying") ? "is-confirming" : ""}`;
-    const finishCuringClass = `${isPrimaryLifecycleAction(data.phase, "finish_curing") ? "kc-btn-tonal" : "kc-btn-secondary"} run-action-btn ${this._confirm.is("finish_curing") ? "is-confirming" : ""}`;
-    const startNewClass = `${isPrimaryLifecycleAction(data.phase, "start_new") ? "kc-btn-tonal" : "kc-btn-secondary"} run-action-btn ${this._confirm.is("start_new") ? "is-confirming" : ""}`;
-
-    const hasCurrentStability =
-      data.stability_current_pct !== null &&
-      data.stability_current_pct !== undefined &&
-      Number.isFinite(data.stability_current_pct);
-
-    const stabilityCurrentContent = html`
-      <span class="kc-kpi-top run-kpi-top">
-        <span class="run-kpi-lbl">${this._t("stability_current_label")}</span>
-        <span class="run-kpi-icons">
-          <ha-icon
-            class="run-status-icon is-${stabPres.tone}"
-            icon=${stabPres.icon}
-            aria-hidden="true"
-          ></ha-icon>
-          ${
-            stabClickable
-              ? html`<ha-icon
-                  class="kc-drill-icon run-open-icon"
-                  icon="mdi:open-in-new"
-                  aria-hidden="true"
-                ></ha-icon>`
-              : nothing
-          }
-        </span>
-      </span>
-      ${
-        hasCurrentStability
-          ? html`
-              <span class="kc-kpi-val run-kpi-val kc-tabular">
-                ${formatPercent(data.stability_current_pct!, 1, lang)}
-              </span>
-            `
-          : html`<span class="kc-kpi-val run-kpi-val is-muted">—</span>`
-      }
-      <span class="run-kpi-sub is-${stabPres.hintTone}">${stabHint}</span>
-    `;
-
-    const runDisplayName = data.display_name || data.run_name || "";
-    const runTitleTooltip = data.run_id ? `${runDisplayName} (${data.run_id})` : runDisplayName;
 
     return html`
       <ha-card
@@ -1934,190 +738,125 @@ export class KrautControlRunCard extends LitElement {
       >
         ${this._renderHeader(data.growbox)}
         <div class="kc-stack run-stack">
-          ${
-            akfReplaceDue && data.carbon_filter
-              ? html`
-                  <!-- Run & Nav cards use 3-tier AKF error tone at >=95% while Overview keeps it warning below P0/P1. -->
-                  <div
-                    class="kc-alert is-error run-top-alert"
-                    role="status"
-                    aria-live="polite"
-                    data-akf-alert="replace"
-                  >
-                    <span class="kc-alert-body run-top-alert-body">
-                      <ha-icon icon="mdi:air-filter" aria-hidden="true"></ha-icon>
-                      <span>
-                        ${this._t("akf_alert_replace", {
-                          pct: akfDisplayPercent(data.carbon_filter.wear_pct),
-                        })}
-                      </span>
-                    </span>
-                  </div>
-                `
-              : nothing
-          }
-
-          <div class="run-head">
-            <span class="run-icon-badge" aria-hidden="true">
-              <ha-icon icon=${phaseIcon(data.phase)}></ha-icon>
-            </span>
-            <div class="run-titles">
-              <div class="run-title-row">
-                <span class="run-name" title=${runTitleTooltip}>${runDisplayName}</span>
-                <span class="kc-chip run-phase-pill" title=${data.phase_label || ""}>
-                  <span class="run-phase-dot" aria-hidden="true"></span>
-                  <span class="run-phase-pill-text">${data.phase_label}</span>
-                </span>
-              </div>
-              <span class="run-days-row kc-tabular">
-                ${this._renderDayTrigger(
-                  "run_day",
-                  this._t("run_day_short", { day: data.run_day ?? 1 }),
-                  data.entities?.run_day,
-                )}
-                <span aria-hidden="true">·</span>
-                ${this._renderDayTrigger(
-                  "phase_day",
-                  this._t("phase_day_short", { day: data.phase_day ?? 1 }),
-                  data.entities?.phase_day,
-                )}
-              </span>
-            </div>
-          </div>
-
-          <div class="kc-kpi-grid run-kpi-grid">
-            ${
-              stabClickable
-                ? html`
-                    <button
-                      type="button"
-                      class="kc-kpi-tile run-kpi-tile ${stabTileToneClass}"
-                      data-kpi="stability_current"
-                      title=${this._t("open_details")}
-                      @click=${() => this._openMoreInfo(data.entities?.stability_score)}
-                    >
-                      ${stabilityCurrentContent}
-                    </button>
-                  `
-                : html`
-                    <div
-                      class="kc-kpi-tile run-kpi-tile is-static ${stabTileToneClass}"
-                      data-kpi="stability_current"
-                    >
-                      ${stabilityCurrentContent}
-                    </div>
-                  `
-            }
-
-            <div class="kc-kpi-tile run-kpi-tile is-static" data-kpi="stability_run_avg">
-              <span class="kc-kpi-top run-kpi-top">
-                <span class="run-kpi-lbl">${this._t("stability_run_avg_label")}</span>
-              </span>
-              ${
-                data.stability_run_avg_pct !== null && data.stability_run_avg_pct !== undefined
-                  ? html`
-                      <span class="kc-kpi-val run-kpi-val kc-tabular">
-                        ${formatPercent(data.stability_run_avg_pct, 1, lang)}
-                      </span>
-                      <span class="run-kpi-sub">${this._t("stability_run_avg_hint")}</span>
-                    `
-                  : html`
-                      <span class="kc-kpi-val run-kpi-val is-muted">${this._t("stability_no_avg")}</span>
-                      <span class="run-kpi-sub">${this._t("stability_run_avg_hint")}</span>
-                    `
-              }
-            </div>
-          </div>
+          ${renderRunOverviewTop({
+            data,
+            lang,
+            t: this._t,
+            onOpenMoreInfo: this._openMoreInfo,
+          })}
 
           ${
             data.lights_on_shift
-              ? this._renderShiftRow(data, data.lights_on_shift, hasTargetEntity)
+              ? renderShiftRow({
+                  shift: data.lights_on_shift,
+                  hasTargetEntity,
+                  isConfirmingCancel: this._confirm.is("cancel_shift"),
+                  busy: this._busyAction !== null,
+                  t: this._t,
+                  onRequestCancel: () => this._requestConfirm("cancel_shift"),
+                  renderConfirmBar: () => this._renderConfirmBar(data, "shift"),
+                  renderActionError: () => this._renderActionError("shift"),
+                })
               : nothing
           }
 
           ${
             data.phase_plan
-              ? this._renderPhasePlanBlock(data, data.phase_plan, hasTargetEntity)
+              ? renderPhasePlanBlock({
+                  data,
+                  plan: data.phase_plan,
+                  hasTargetEntity,
+                  editingPlan: this._editingPlan,
+                  planDraft: this._planDraft,
+                  savingPlan: this._savingPlan,
+                  busy: this._busyAction !== null,
+                  isConfirmingReset: this._confirm.is("reset_plan"),
+                  t: this._t,
+                  onToggleEditor: () => this._togglePlanEditor(data.phase_plan!),
+                  onPlanInput: this._onPlanInput,
+                  onPlanBlur: this._onPlanBlur,
+                  onSavePlan: () => void this._savePhasePlan(data),
+                  onRequestReset: () => this._requestConfirm("reset_plan"),
+                  renderActionError: () => this._renderActionError("plan"),
+                  renderConfirmBar: () => this._renderConfirmBar(data, "plan"),
+                })
               : nothing
           }
 
           ${
             data.harvest_readiness
-              ? this._renderHarvestReadinessBlock(
-                  data,
-                  data.harvest_readiness,
+              ? renderHarvestReadinessBlock({
+                  hr: data.harvest_readiness,
                   lang,
                   hasTargetEntity,
-                )
+                  editingHarvestTarget: this._editingHarvestTarget,
+                  harvestTargetDraft: this._harvestTargetDraft,
+                  savingHarvest: this._savingHarvest,
+                  loggingTrichomes: this._loggingTrichomes,
+                  trichomeClear: this._trichomeClear,
+                  trichomeCloudy: this._trichomeCloudy,
+                  trichomeAmber: this._trichomeAmber,
+                  trichomeNote: this._trichomeNote,
+                  savingTrichomes: this._savingTrichomes,
+                  t: this._t,
+                  onToggleHarvestTarget: () =>
+                    this._toggleHarvestTargetEditor(data.harvest_readiness!),
+                  onHarvestTargetInput: (val) => {
+                    this._harvestTargetDraft = val;
+                  },
+                  onSaveHarvestTarget: (clear) => void this._saveHarvestTargetDay(data, clear),
+                  onToggleTrichomeLogger: this._toggleTrichomeLogger,
+                  onTrichomeFieldChange: this._onTrichomeFieldChange,
+                  onSubmitTrichomeCheck: (ev) => void this._submitTrichomeCheck(data, ev),
+                  onSetHarvestSlotPreference: (pref) =>
+                    void this._setHarvestSlotPreference(data, pref),
+                  onToggleHarvestReady: (checked) => void this._toggleHarvestReady(data, checked),
+                  renderActionError: () => this._renderActionError("harvest"),
+                })
               : nothing
           }
 
-          ${data.energy ? this._renderEnergyBlock(data, data.energy, lang) : nothing}
+          ${
+            data.energy
+              ? renderEnergyBlock({
+                  data,
+                  energy: data.energy,
+                  lang,
+                  t: this._t,
+                  onOpenMoreInfo: this._openMoreInfo,
+                })
+              : nothing
+          }
 
           ${
             data.carbon_filter
-              ? this._renderCarbonFilterBlock(data, data.carbon_filter, lang, hasTargetEntity)
+              ? renderCarbonFilterBlock({
+                  data,
+                  akf: data.carbon_filter,
+                  lang,
+                  hasTargetEntity,
+                  isConfirmingReset: this._confirm.is("reset_akf"),
+                  busy: this._busyAction !== null,
+                  t: this._t,
+                  onRequestReset: () => this._requestConfirm("reset_akf"),
+                  onOpenMoreInfo: this._openMoreInfo,
+                  renderActionError: () => this._renderActionError("akf"),
+                  renderConfirmBar: () => this._renderConfirmBar(data, "akf"),
+                })
               : nothing
           }
 
           ${
             hasTargetEntity
-              ? html`
-                  <div class="run-section" data-lifecycle-block="true">
-                    ${this._renderActionError("lifecycle")}
-                    ${this._renderConfirmBar(data, "lifecycle")}
-                    <div class="run-actions-row">
-                      ${
-                        showFinishDrying
-                          ? html`
-                              <button
-                                type="button"
-                                class=${finishDryingClass}
-                                data-lifecycle-action="finish_drying"
-                                aria-expanded=${this._confirm.is("finish_drying") ? "true" : "false"}
-                                ?disabled=${this._busyAction !== null}
-                                @click=${() => this._requestConfirm("finish_drying")}
-                              >
-                                <ha-icon icon="mdi:flag-checkered" aria-hidden="true"></ha-icon>
-                                <span>${this._t("btn_finish_drying")}</span>
-                              </button>
-                            `
-                          : nothing
-                      }
-                      ${
-                        showFinishCuring
-                          ? html`
-                              <button
-                                type="button"
-                                class=${finishCuringClass}
-                                data-lifecycle-action="finish_curing"
-                                aria-expanded=${this._confirm.is("finish_curing") ? "true" : "false"}
-                                ?disabled=${this._busyAction !== null}
-                                @click=${() => this._requestConfirm("finish_curing")}
-                              >
-                                <ha-icon
-                                  icon="mdi:bottle-tonic-outline"
-                                  aria-hidden="true"
-                                ></ha-icon>
-                                <span>${this._t("btn_finish_curing")}</span>
-                              </button>
-                            `
-                          : nothing
-                      }
-                      <button
-                        type="button"
-                        class=${startNewClass}
-                        data-lifecycle-action="start_new"
-                        aria-expanded=${this._confirm.is("start_new") ? "true" : "false"}
-                        ?disabled=${this._busyAction !== null}
-                        @click=${() => this._requestConfirm("start_new")}
-                      >
-                        <ha-icon icon="mdi:sprout-outline" aria-hidden="true"></ha-icon>
-                        <span>${this._t("btn_start_new")}</span>
-                      </button>
-                    </div>
-                  </div>
-                `
+              ? renderLifecycleBlock({
+                  phase: data.phase,
+                  pendingAction: this._confirm.pending,
+                  busy: this._busyAction !== null,
+                  t: this._t,
+                  onRequestConfirm: (action) => this._requestConfirm(action),
+                  renderActionError: () => this._renderActionError("lifecycle"),
+                  renderConfirmBar: () => this._renderConfirmBar(data, "lifecycle"),
+                })
               : nothing
           }
         </div>

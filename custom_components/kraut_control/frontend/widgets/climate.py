@@ -228,8 +228,7 @@ def build_climate_targets_response(
 ) -> ClimateTargetsPayload:
     """Build target bands, entity IDs, and photoperiod shading for ``climate-chart-card``."""
     resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
-    dash_labels: dict[str, str] = t_section(resolved_lang, "dashboard")
-    chart_labels: dict[str, str] = t_section(resolved_lang, "climate_chart")
+    dash_labels = t_section(resolved_lang, "dashboard")
 
     entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
     if entry is None:
@@ -237,7 +236,6 @@ def build_climate_targets_response(
             "found": False,
             "language": resolved_lang,
             "empty_message": _not_found_empty_message(growbox, dash_labels),
-            "labels": chart_labels,
         }
 
     coord = entry.runtime_data.coordinator
@@ -356,7 +354,6 @@ def build_climate_targets_response(
         },
         "dark_intervals": dark_intervals,
         "server_now_utc": now_utc.isoformat(),
-        "labels": chart_labels,
     }
     if probes:
         payload["probes"] = probes

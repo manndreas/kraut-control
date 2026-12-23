@@ -11,20 +11,19 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import { renderSafeMarkdownHtml } from "../../../markdown.ts";
+import type { LastAiCheckInfo, TentContext } from "../../../types.ts";
+import { AI_MAX_PHOTOS, AI_MAX_TURNS, buildSymptomPromptText } from "../constants.ts";
+import { canCaptureAiSnapshotNow } from "../live.ts";
 import type {
   AiCameraScope,
   AiChatMessage,
   AiSaveMode,
   FieldGuideLocale,
   FieldGuideUiStrings,
-  LastAiCheckInfo,
   LiveTentReading,
   TentAiState,
-  TentContext,
   TriageSymptom,
-} from "../../../types.ts";
-import { AI_MAX_PHOTOS, AI_MAX_TURNS, buildSymptomPromptText } from "../constants.ts";
-import { canCaptureAiSnapshotNow } from "../live.ts";
+} from "../types.ts";
 
 export { AI_CHECK_TAB_STYLES as TAB_STYLES } from "./styles_ai_check.ts";
 export { buildSymptomPromptText };
@@ -178,12 +177,9 @@ function formatLastSavedLabel(info: LastAiCheckInfo, t: FieldGuideUiStrings): st
     ? Math.max(0, Math.floor((Date.now() - ms) / 86_400_000))
     : 0;
   if (diffDays === 0) {
-    return (t.ai_last_saved_today || "Last saved analysis: today (Day {day})").replace(
-      "{day}",
-      String(info.run_day),
-    );
+    return t.ai_last_saved_today.replace("{day}", String(info.run_day));
   }
-  return (t.ai_last_saved_days || "Last saved analysis: {days}d ago (Day {day})")
+  return t.ai_last_saved_days
     .replace("{days}", String(diffDays))
     .replace("{day}", String(info.run_day));
 }
@@ -203,17 +199,14 @@ function resolveCameraMeta(
   const camUnavailable = !camAttached && msg.cameraSkippedReason === "camera_unavailable";
   const label = camAttached
     ? camAttachedCount >= 2
-      ? (t.ai_cam_yes_multi || "{count} lights-on photos attached").replace(
-          "{count}",
-          String(camAttachedCount),
-        )
+      ? t.ai_cam_yes_multi.replace("{count}", String(camAttachedCount))
       : t.ai_cam_yes
     : camDark
       ? t.ai_cam_dark
       : camDisabled
-        ? t.ai_cam_disabled || t.ai_cam_no
+        ? t.ai_cam_disabled
         : camUnavailable
-          ? t.ai_cam_unavailable || t.ai_cam_no
+          ? t.ai_cam_unavailable
           : t.ai_cam_no;
   const icon = camAttached
     ? "mdi:camera-outline"
@@ -237,15 +230,15 @@ function renderSavePanel(
   const canCaptureNow = canCaptureAiSnapshotNow(ctx, live ?? null);
   const uploadCount = ai.lastRunPhotos.length;
   const singleScopeLabel = ai.saveTargetMessageId
-    ? t.ai_save_scope_selected || "Selected answer"
-    : t.ai_save_scope_latest || "Latest answer";
+    ? t.ai_save_scope_selected
+    : t.ai_save_scope_latest;
 
   return html`
     <div
       class="ai-save-panel"
       data-ai-save-panel="true"
       role="region"
-      aria-label=${t.ai_save_panel_title || "Save AI check to journal"}
+      aria-label=${t.ai_save_panel_title}
       @keydown=${(ev: KeyboardEvent) => {
         if (ev.key === "Escape" && !ai.saving) {
           ev.preventDefault();
@@ -256,13 +249,13 @@ function renderSavePanel(
       <div class="ai-save-head">
         <span class="ai-save-title">
           <ha-icon icon="mdi:notebook-plus-outline" aria-hidden="true"></ha-icon>
-          <span>${t.ai_save_panel_title || "Save AI check to journal"}</span>
+          <span>${t.ai_save_panel_title}</span>
         </span>
         <button
           type="button"
           class="ai-sources-close"
           data-ai-save-close
-          aria-label=${t.ai_close_btn || "Close"}
+          aria-label=${t.ai_close_btn}
           ?disabled=${ai.saving}
           @click=${() => callbacks.onCloseSavePanel?.()}
         >
@@ -292,10 +285,7 @@ function renderSavePanel(
                 ?disabled=${ai.saving}
                 @click=${() => callbacks.onSelectSaveMode?.("thread")}
               >
-                ${(t.ai_save_scope_thread || "Full thread ({count} turns)").replace(
-                  "{count}",
-                  String(assistantCount),
-                )}
+                ${t.ai_save_scope_thread.replace("{count}", String(assistantCount))}
               </button>
             </div>
           `
@@ -303,16 +293,14 @@ function renderSavePanel(
       }
 
       <div class="ai-save-field">
-        <label class="kc-field-label" for="in-ai-save-title">
-          ${t.ai_save_title_label || "Summary title"}
-        </label>
+        <label class="kc-field-label" for="in-ai-save-title">${t.ai_save_title_label}</label>
         <input
           id="in-ai-save-title"
           class="kc-input"
           type="text"
           maxlength="200"
           data-ai-save-title
-          placeholder=${t.ai_save_title_placeholder || "Short title for the journal timeline…"}
+          placeholder=${t.ai_save_title_placeholder}
           .value=${ai.saveTitle}
           ?disabled=${ai.saving}
           @input=${(ev: Event) => {
@@ -337,12 +325,10 @@ function renderSavePanel(
                 }}
               />
               <span>
-                ${t.ai_save_cam_label || "Attach fresh tent-camera snapshot"}
+                ${t.ai_save_cam_label}
                 ${
                   !canCaptureNow
-                    ? html`<span class="ai-save-hint">
-                      (${t.ai_save_cam_dark_hint || "Blocked during dark period"})
-                    </span>`
+                    ? html`<span class="ai-save-hint">(${t.ai_save_cam_dark_hint})</span>`
                     : nothing
                 }
               </span>
@@ -366,18 +352,9 @@ function renderSavePanel(
                     if (input) callbacks.onToggleSaveUploadedPhotos?.(input.checked);
                   }}
                 />
-                <span>
-                  ${(
-                    t.ai_save_uploads_label || "Keep {count} uploaded photo(s) in journal"
-                  ).replace("{count}", String(uploadCount))}
-                </span>
+                <span>${t.ai_save_uploads_label.replace("{count}", String(uploadCount))}</span>
               </label>
-              <span class="ai-save-hint">
-                ${
-                  t.ai_save_uploads_hint ||
-                  "Opt-in only — uploaded photos are not saved on disk unless you check this box."
-                }
-              </span>
+              <span class="ai-save-hint">${t.ai_save_uploads_hint}</span>
             </div>
           `
           : nothing
@@ -389,7 +366,7 @@ function renderSavePanel(
             <div class="kc-error-box" role="alert">
               <span class="kc-error-msg">
                 <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
-                <span>${t.ai_save_error || "Could not save to journal:"} ${ai.saveError}</span>
+                <span>${t.ai_save_error} ${ai.saveError}</span>
               </span>
             </div>
           `
@@ -404,7 +381,7 @@ function renderSavePanel(
           ?disabled=${ai.saving}
           @click=${() => callbacks.onCloseSavePanel?.()}
         >
-          ${t.ai_cancel_btn || "Cancel"}
+          ${t.ai_cancel_btn}
         </button>
         <button
           type="button"
@@ -414,7 +391,7 @@ function renderSavePanel(
           @click=${() => callbacks.onConfirmSaveToJournal?.()}
         >
           <ha-icon icon=${ai.saving ? "mdi:loading" : "mdi:check"} aria-hidden="true"></ha-icon>
-          <span>${ai.saving ? t.ai_saving || "Saving…" : t.ai_save_confirm_btn || "Save entry"}</span>
+          <span>${ai.saving ? t.ai_saving : t.ai_save_confirm_btn}</span>
         </button>
       </div>
     </div>
@@ -442,7 +419,7 @@ function renderMessageBubble(
         <div class="ai-bubble-head">
           <span class="ai-bubble-role">
             <ha-icon icon="mdi:account-outline" aria-hidden="true"></ha-icon>
-            <span>${t.ai_user_label || "Your question"}</span>
+            <span>${t.ai_user_label}</span>
           </span>
           ${timeLabel ? html`<span class="ai-bubble-time kc-tabular">${timeLabel}</span>` : nothing}
         </div>
@@ -451,7 +428,7 @@ function renderMessageBubble(
             msg.isGeneralCheck || !msg.content.trim()
               ? html`<span class="ai-general-pill">
                 <ha-icon icon="mdi:clipboard-check-outline" aria-hidden="true"></ha-icon>
-                <span>${t.ai_general_check_label || "General check"}</span>
+                <span>${t.ai_general_check_label}</span>
               </span>`
               : msg.content
           }
@@ -462,12 +439,7 @@ function renderMessageBubble(
               ? html`
                 <span class="ai-meta-chip">
                   <ha-icon icon="mdi:database-outline" aria-hidden="true"></ha-icon>
-                  <span>
-                    ${(t.ai_sections_count || "{count} sources").replace(
-                      "{count}",
-                      String(sectionCount),
-                    )}
-                  </span>
+                  <span>${t.ai_sections_count.replace("{count}", String(sectionCount))}</span>
                 </span>
               `
               : nothing
@@ -487,12 +459,7 @@ function renderMessageBubble(
               ? html`
                 <span class="ai-meta-chip is-ok">
                   <ha-icon icon="mdi:image-multiple-outline" aria-hidden="true"></ha-icon>
-                  <span>
-                    ${(t.ai_photo_badge || "+{count} photo(s)").replace(
-                      "{count}",
-                      String(userPhotoCount),
-                    )}
-                  </span>
+                  <span>${t.ai_photo_badge.replace("{count}", String(userPhotoCount))}</span>
                 </span>
               `
               : nothing
@@ -506,11 +473,7 @@ function renderMessageBubble(
                     aria-hidden="true"
                   ></ha-icon>
                   <span>
-                    ${
-                      msg.contextRefreshed
-                        ? t.ai_context_refreshed_chip || "Live data refreshed"
-                        : t.ai_context_frozen_chip || "Turn-1 telemetry"
-                    }
+                    ${msg.contextRefreshed ? t.ai_context_refreshed_chip : t.ai_context_frozen_chip}
                   </span>
                 </span>
               `
@@ -524,8 +487,8 @@ function renderMessageBubble(
   const mdHtml = renderSafeMarkdownHtml(msg.content);
   const isThisCopied =
     copied && (copiedMessageId === msg.id || (!copiedMessageId && idx === totalMessages - 1));
-  const copyLabel = isThisCopied ? t.ai_copied || "Copied" : t.ai_copy_btn || "Copy analysis";
-  const saveSingleLabel = t.ai_save_single_btn || "Save this answer";
+  const copyLabel = isThisCopied ? t.ai_copied : t.ai_copy_btn;
+  const saveSingleLabel = t.ai_save_single_btn;
   const hasMultipleTurns = totalMessages > 2;
 
   return html`
@@ -533,8 +496,8 @@ function renderMessageBubble(
       <div class="ai-result-head ai-bubble-head">
         <div class="ai-bubble-role">
           <ha-icon icon="mdi:creation" aria-hidden="true"></ha-icon>
-          <span>${t.ai_assistant_label || "AI Grow Check"}</span>
-          <span class="ai-gen-pill">${t.ai_generated_badge || "AI-generated"}</span>
+          <span>${t.ai_assistant_label}</span>
+          <span class="ai-gen-pill">${t.ai_generated_badge}</span>
         </div>
         <div class="ai-result-actions">
           ${
@@ -586,17 +549,12 @@ export function renderAiCheckTab({
   callbacks,
 }: AiCheckTabArgs): TemplateResult {
   const t = loc.ui;
-  const readonlyBadge = t.ai_readonly_badge || "Read-Only";
-  const readonlyTip =
-    t.ai_readonly_tip ||
-    "Read-only analysis — the AI never controls devices. Uploaded photos are auto-resized and deleted immediately after analysis.";
+  const readonlyBadge = t.ai_readonly_badge;
+  const readonlyTip = t.ai_readonly_tip;
 
   if (!activeCtx?.ai_task_entity || !activeCtx.entities?.status || !aiState) {
     const tentLabel = activeCtx?.name || "Growbox";
-    const setupHint = (
-      t.ai_setup_hint ||
-      "Configure an AI Task entity in KrautControl options to enable the read-only AI Grow Check for {tent}."
-    ).replace("{tent}", tentLabel);
+    const setupHint = t.ai_setup_hint.replace("{tent}", tentLabel);
     return html`
       <div class="ai-empty-box">
         <div class="ai-empty-head">
@@ -625,11 +583,8 @@ export function renderAiCheckTab({
   const followupChips = buildFollowupChips(t);
 
   const sourcesSummary = allSelected
-    ? (t.ai_sources_all || "Data: All ({total}/{total})").replace(
-        /\{total\}/g,
-        String(available.length),
-      )
-    : (t.ai_sources_btn || "Data: {selected}/{total}")
+    ? t.ai_sources_all.replace(/\{total\}/g, String(available.length))
+    : t.ai_sources_btn
         .replace("{selected}", String(selected.length))
         .replace("{total}", String(available.length));
 
@@ -663,7 +618,7 @@ export function renderAiCheckTab({
                   @click=${() => callbacks.onCancelAiRequest?.()}
                 >
                   <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-                  <span>${t.ai_cancel_btn || "Cancel"}</span>
+                  <span>${t.ai_cancel_btn}</span>
                 </button>
               `
               : nothing
@@ -675,12 +630,7 @@ export function renderAiCheckTab({
           <div class="kc-skel-box" style="width: 88%; height: 13px;"></div>
           <div class="kc-skel-box" style="width: 68%; height: 13px;"></div>
         </div>
-        <p class="ai-loading-hint">
-          ${
-            t.ai_running_hint ||
-            "Evaluating telemetry and attached media — this may take a few seconds."
-          }
-        </p>
+        <p class="ai-loading-hint">${t.ai_running_hint}</p>
       </div>
     `
     : nothing;
@@ -699,7 +649,7 @@ export function renderAiCheckTab({
                 type="button"
                 class="kc-alert-dismiss"
                 data-ai-dismiss-photo-error
-                aria-label=${t.ai_close_btn || "Close"}
+                aria-label=${t.ai_close_btn}
                 @click=${() => callbacks.onDismissPhotoError?.()}
               >
                 <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
@@ -726,7 +676,7 @@ export function renderAiCheckTab({
             @click=${() => (hasThread ? callbacks.onSendFollowup?.() : callbacks.onRunAiCheck())}
           >
             <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
-            <span>${t.ai_retry_btn || "Retry"}</span>
+            <span>${t.ai_retry_btn}</span>
           </button>
         </div>
       `
@@ -738,11 +688,11 @@ export function renderAiCheckTab({
         <span class="ai-context-label">
           ${
             hasThread
-              ? (t.ai_turn_budget || "Turn {current} of {max}")
+              ? t.ai_turn_budget
                   .replace("{current}", String(turnCount))
                   .replace("{max}", String(maxTurns))
               : chips.length > 0
-                ? t.ai_prompts_label || "Quick prompts"
+                ? t.ai_prompts_label
                 : t.ai_title
           }
         </span>
@@ -758,7 +708,7 @@ export function renderAiCheckTab({
                   @click=${() => callbacks.onOpenSavePanel?.()}
                 >
                   <ha-icon icon="mdi:notebook-plus-outline" aria-hidden="true"></ha-icon>
-                  <span>${t.ai_save_btn || "Save to journal"}</span>
+                  <span>${t.ai_save_btn}</span>
                 </button>
                 <button
                   type="button"
@@ -768,7 +718,7 @@ export function renderAiCheckTab({
                   @click=${() => callbacks.onClearAiResult()}
                 >
                   <ha-icon icon="mdi:chat-plus-outline" aria-hidden="true"></ha-icon>
-                  <span>${t.ai_new_chat_btn || "New chat"}</span>
+                  <span>${t.ai_new_chat_btn}</span>
                 </button>
               `
               : nothing
@@ -790,7 +740,7 @@ export function renderAiCheckTab({
                 <span>
                   ${
                     aiState.savedCurrentThread && aiState.savedEntry
-                      ? t.ai_saved_ok || "Saved to grow journal."
+                      ? t.ai_saved_ok
                       : formatLastSavedLabel(lastSavedInfo, t)
                   }
                 </span>
@@ -804,7 +754,7 @@ export function renderAiCheckTab({
                       data-ai-open-journal
                       @click=${() => callbacks.onOpenJournalView?.(journalPath)}
                     >
-                      <span>${t.ai_saved_open_journal || "Open journal"}</span>
+                      <span>${t.ai_saved_open_journal}</span>
                       <ha-icon icon="mdi:arrow-right" aria-hidden="true"></ha-icon>
                     </button>
                   `
@@ -881,8 +831,8 @@ export function renderAiCheckTab({
                         type="button"
                         class="ai-focus-clear"
                         data-ai-clear-focus
-                        title=${t.ai_focus_clear || "Clear focus"}
-                        aria-label=${t.ai_focus_clear || "Clear focus"}
+                        title=${t.ai_focus_clear}
+                        aria-label=${t.ai_focus_clear}
                         @click=${() => callbacks.onClearAiFocus()}
                       >
                         <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
@@ -899,7 +849,7 @@ export function renderAiCheckTab({
                     class="kc-btn-secondary ai-tool-btn ${sourcesOpen ? "is-open" : ""}"
                     aria-expanded=${sourcesOpen ? "true" : "false"}
                     aria-controls="ai-sources-drawer"
-                    aria-label=${t.ai_sources_title || "Context data sources"}
+                    aria-label=${t.ai_sources_title}
                     ?disabled=${aiState.busy}
                     @click=${() => callbacks.onToggleAiSourcesOpen()}
                   >
@@ -926,7 +876,7 @@ export function renderAiCheckTab({
                     type="button"
                     class="kc-btn-secondary ai-tool-btn"
                     id="btn-ai-photo"
-                    title=${t.ai_photo_btn_title || ""}
+                    title=${t.ai_photo_btn_title}
                     ?disabled=${photoLimitReached || aiState.busy}
                     @click=${(ev: Event) => {
                       const btn = ev.currentTarget as HTMLElement | null;
@@ -940,7 +890,7 @@ export function renderAiCheckTab({
                   >
                     <ha-icon icon="mdi:image-plus-outline" aria-hidden="true"></ha-icon>
                     <span class="ai-tool-label">
-                      ${t.ai_photo_btn || "Photo"}${
+                      ${t.ai_photo_btn}${
                         aiState.photos.length > 0
                           ? ` (${aiState.photos.length}/${AI_MAX_PHOTOS})`
                           : ""
@@ -955,7 +905,7 @@ export function renderAiCheckTab({
                         id="ai-sources-drawer"
                         class="ai-sources-drawer"
                         role="region"
-                        aria-label=${t.ai_sources_title || "Context data sources"}
+                        aria-label=${t.ai_sources_title}
                         @keydown=${(ev: KeyboardEvent) => {
                           if (ev.key === "Escape") {
                             ev.preventDefault();
@@ -964,9 +914,7 @@ export function renderAiCheckTab({
                         }}
                       >
                         <div class="ai-sources-drawer-head">
-                          <span class="ai-sources-drawer-title">
-                            ${t.ai_sources_title || "Context data sources"}
-                          </span>
+                          <span class="ai-sources-drawer-title">${t.ai_sources_title}</span>
                           <div class="ai-sources-drawer-actions">
                             ${
                               !allSelected
@@ -977,7 +925,7 @@ export function renderAiCheckTab({
                                     data-ai-sources-reset
                                     @click=${() => callbacks.onResetAiSections()}
                                   >
-                                    ${t.ai_sources_reset_all || "Select all"}
+                                    ${t.ai_sources_reset_all}
                                   </button>
                                 `
                                 : nothing
@@ -985,7 +933,7 @@ export function renderAiCheckTab({
                             <button
                               type="button"
                               class="ai-sources-close"
-                              aria-label=${t.ai_close_btn || "Close"}
+                              aria-label=${t.ai_close_btn}
                               @click=${() => callbacks.onCloseAiSources()}
                             >
                               <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
@@ -994,7 +942,7 @@ export function renderAiCheckTab({
                         </div>
                         <div class="ai-sources-grid">
                           ${available.map((sec) => {
-                            const label = t.ai_sources?.[sec] || sec;
+                            const label = t.ai_sources[sec] || sec;
                             return html`
                               <label class="ai-source-option">
                                 <input
@@ -1028,12 +976,12 @@ export function renderAiCheckTab({
                     <div class="ai-camera-scope-row" data-ai-camera-scope="true">
                       <span class="ai-camera-scope-label">
                         <ha-icon icon="mdi:camera-burst" aria-hidden="true"></ha-icon>
-                        <span>${t.ai_camera_scope_label || "Camera view"}</span>
+                        <span>${t.ai_camera_scope_label}</span>
                       </span>
                       <div
                         class="kc-segmented ai-camera-scope-seg"
                         role="group"
-                        aria-label=${t.ai_camera_scope_label || "Camera view"}
+                        aria-label=${t.ai_camera_scope_label}
                       >
                         <button
                           type="button"
@@ -1043,7 +991,7 @@ export function renderAiCheckTab({
                           ?disabled=${aiState.busy}
                           @click=${() => callbacks.onSelectAiCameraScope?.("primary")}
                         >
-                          ${t.ai_camera_scope_primary || "Primary camera"}
+                          ${t.ai_camera_scope_primary}
                         </button>
                         <button
                           type="button"
@@ -1053,10 +1001,7 @@ export function renderAiCheckTab({
                           ?disabled=${aiState.busy}
                           @click=${() => callbacks.onSelectAiCameraScope?.("all")}
                         >
-                          ${(t.ai_camera_scope_all || "All cameras ({count})").replace(
-                            "{count}",
-                            String(activeCtx.camera_count),
-                          )}
+                          ${t.ai_camera_scope_all.replace("{count}", String(activeCtx.camera_count))}
                         </button>
                       </div>
                     </div>
@@ -1076,7 +1021,7 @@ export function renderAiCheckTab({
                                 type="button"
                                 class="ai-photo-remove"
                                 ?disabled=${aiState.busy}
-                                aria-label=${t.ai_photo_remove || "Remove photo"}
+                                aria-label=${t.ai_photo_remove}
                                 @click=${() => callbacks.onRemoveAiPhoto(photo.id)}
                               >
                                 <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
@@ -1087,9 +1032,7 @@ export function renderAiCheckTab({
                       </div>
                       <div class="ai-photo-privacy">
                         <ha-icon icon="mdi:shield-check-outline" aria-hidden="true"></ha-icon>
-                        <span>
-                          ${t.ai_photo_ephemeral || "Photos are deleted right after analysis"}
-                        </span>
+                        <span>${t.ai_photo_ephemeral}</span>
                       </div>
                     </div>
                   `
@@ -1097,12 +1040,7 @@ export function renderAiCheckTab({
               }
               <p class="ai-privacy-note">
                 <ha-icon icon="mdi:cloud-lock-outline" aria-hidden="true"></ha-icon>
-                <span>
-                  ${
-                    t.ai_cloud_privacy_note ||
-                    "Prompts are sent to your configured AI Task provider; chats stay in browser memory only unless saved."
-                  }
-                </span>
+                <span>${t.ai_cloud_privacy_note}</span>
               </p>
             </form>
             ${photoErrorTpl}
@@ -1132,12 +1070,7 @@ export function renderAiCheckTab({
               limitReached
                 ? html`
                   <div class="ai-limit-banner" data-ai-limit-reached="true">
-                    <span>
-                      ${(
-                        t.ai_turn_limit_reached ||
-                          "Conversation limit reached ({max} turns). Start a new chat to ask more."
-                      ).replace("{max}", String(maxTurns))}
-                    </span>
+                    <span>${t.ai_turn_limit_reached.replace("{max}", String(maxTurns))}</span>
                     <button
                       type="button"
                       class="kc-btn-tonal"
@@ -1146,7 +1079,7 @@ export function renderAiCheckTab({
                       @click=${() => callbacks.onClearAiResult()}
                     >
                       <ha-icon icon="mdi:chat-plus-outline" aria-hidden="true"></ha-icon>
-                      <span>${t.ai_new_chat_btn || "New chat"}</span>
+                      <span>${t.ai_new_chat_btn}</span>
                     </button>
                   </div>
                 `
@@ -1185,8 +1118,8 @@ export function renderAiCheckTab({
                         id="in-ai-followup"
                         class="kc-textarea ai-followup-input"
                         rows="2"
-                        aria-label=${t.ai_followup_placeholder || "Ask a follow-up question…"}
-                        placeholder=${t.ai_followup_placeholder || "Ask a follow-up question…"}
+                        aria-label=${t.ai_followup_placeholder}
+                        placeholder=${t.ai_followup_placeholder}
                         .value=${aiState.followupText}
                         ?disabled=${aiState.busy || aiState.saving}
                         @input=${(ev: Event) => {
@@ -1207,11 +1140,11 @@ export function renderAiCheckTab({
                         ?disabled=${aiState.busy || aiState.saving || !aiState.followupText.trim()}
                       >
                         <ha-icon icon="mdi:send" aria-hidden="true"></ha-icon>
-                        <span>${t.ai_followup_send_btn || "Ask follow-up"}</span>
+                        <span>${t.ai_followup_send_btn}</span>
                       </button>
                     </div>
                     <div class="ai-followup-foot">
-                      <label class="ai-refresh-toggle" title=${t.ai_refresh_context_hint || ""}>
+                      <label class="ai-refresh-toggle" title=${t.ai_refresh_context_hint}>
                         <input
                           type="checkbox"
                           data-ai-refresh-context
@@ -1222,16 +1155,11 @@ export function renderAiCheckTab({
                             if (input) callbacks.onToggleRefreshContext?.(input.checked);
                           }}
                         />
-                        <span>${t.ai_refresh_context_label || "Refresh live data"}</span>
+                        <span>${t.ai_refresh_context_label}</span>
                       </label>
                       <span class="ai-privacy-note">
                         <ha-icon icon="mdi:cloud-lock-outline" aria-hidden="true"></ha-icon>
-                        <span>
-                          ${
-                            t.ai_cloud_privacy_note ||
-                            "Prompts are sent to your configured AI Task provider; chats stay in browser memory only unless saved."
-                          }
-                        </span>
+                        <span>${t.ai_cloud_privacy_note}</span>
                       </span>
                     </div>
                   </form>

@@ -16,12 +16,6 @@ import {
   parseOptionalTrichomeDraft,
 } from "../src/cards/journal/formatters.ts";
 import {
-  type JournalMediaHost,
-  JournalMediaLoader,
-  MAX_CACHED_OBJECT_URLS,
-  MAX_CONCURRENT_MEDIA_FETCHES,
-} from "../src/cards/journal/media_loader.ts";
-import {
   buildCalendarMonthGrid,
   buildMacroTimeline,
   datetimeLocalToIso,
@@ -32,6 +26,12 @@ import {
   phaseColor,
   toLocalDateKey,
 } from "../src/cards/journal/timeline.ts";
+import {
+  type JournalMediaHost,
+  JournalMediaLoader,
+  MAX_CACHED_OBJECT_URLS,
+  MAX_CONCURRENT_MEDIA_FETCHES,
+} from "../src/controllers/media_loader.ts";
 import type {
   HomeAssistant,
   JournalPayload,
@@ -239,6 +239,16 @@ describe("journal/formatters", () => {
         leaf_vpd_kpa: 1.054,
       }),
     ).toBe("24.5 °C · 62% RH · 1.05 kPa");
+    expect(
+      formatClimateContext(
+        {
+          canopy_temp_c: 24.54,
+          canopy_rh_pct: 61.6,
+          leaf_vpd_kpa: 1.054,
+        },
+        "de",
+      ),
+    ).toBe("24,5 °C · 62 % rF · 1,05 kPa");
 
     expect(formatClimateContext({ canopy_temp_c: 23.0, canopy_rh_pct: null })).toBe("23.0 °C");
     expect(
@@ -254,6 +264,7 @@ describe("journal/formatters", () => {
   it("formats range statistics for ranges, equal bounds, missing bounds, and decimals", () => {
     expect(formatRangeStat(20, null, 25, 1, " °C")).toBeNull();
     expect(formatRangeStat(22.1, 24.0, 26.2, 1, " °C")).toBe("22.1–26.2 °C (Ø 24.0 °C)");
+    expect(formatRangeStat(22.1, 24.0, 26.2, 1, " °C", "de")).toBe("22,1–26,2 °C (Ø 24,0 °C)");
     expect(formatRangeStat(55.2, 60.4, 65.8, 0, "%")).toBe("55–66% (Ø 60%)");
     expect(formatRangeStat(24.01, 24.02, 24.04, 1, " °C")).toBe("24.0 °C");
     expect(formatRangeStat(null, 24.5, 26.0, 1, " °C")).toBe("24.5 °C");
@@ -624,7 +635,6 @@ describe("journal/actions", () => {
         expected_harvest_day: 63,
         harvest_slot_preference: "end_of_dark_period",
       },
-      return_response: true,
     });
 
     callWS.mockClear();

@@ -3,21 +3,14 @@
  * `custom:kraut-control-overview-card`.
  */
 
+import { resolveCameraPreviewUrl } from "../../shared/camera.ts";
 import {
   formatCompactDecimal,
   formatDecimal,
   formatPercent,
   isGermanLang,
 } from "../../shared/format.ts";
-import type {
-  HassEntityState,
-  NumberBand,
-  OverviewAlertItem,
-  OverviewAlertKind,
-  OverviewMetricStatus,
-  OverviewTimerKind,
-} from "../../types.ts";
-import { phaseAccentColor, type RunTone, stabilityTone } from "../run/helpers.ts";
+import { phaseAccentColor, type RunTone, stabilityTone } from "../../shared/phases.ts";
 import {
   formatPriorityBadge,
   formatRemainingCountdown,
@@ -28,7 +21,14 @@ import {
   resolveStatusPresentation,
   type StatusLocaleStrings,
   type StatusTone,
-} from "../status/helpers.ts";
+} from "../../shared/status.ts";
+import type {
+  NumberBand,
+  OverviewAlertItem,
+  OverviewAlertKind,
+  OverviewMetricStatus,
+  OverviewTimerKind,
+} from "../../types.ts";
 
 export {
   formatPriorityBadge,
@@ -36,6 +36,7 @@ export {
   isRedundantSubtitle,
   phaseAccentColor,
   resolveActionHintChip,
+  resolveCameraPreviewUrl,
   resolveClimateConflictChip,
   resolveLimitedSettingsChip,
   resolveStatusPresentation,
@@ -307,27 +308,4 @@ export function shouldPollCameraPreview(
 ): boolean {
   if (!cameraEntityId || isDarkGuarded) return false;
   return !cameraEntityId.startsWith("image.");
-}
-
-/** Build a safe, cache-busted Home Assistant camera snapshot URL from `entity_picture`. */
-export function resolveCameraPreviewUrl(
-  stateObj: HassEntityState | undefined,
-  refreshTick: number,
-): string | null {
-  if (!stateObj || stateObj.state === "unavailable" || stateObj.state === "unknown") {
-    return null;
-  }
-  const raw = stateObj.attributes?.entity_picture;
-  if (typeof raw !== "string") return null;
-  const trimmed = raw.trim();
-  if (
-    !trimmed ||
-    trimmed.startsWith("//") ||
-    (!trimmed.startsWith("/") && !trimmed.startsWith("https://") && !trimmed.startsWith("http://"))
-  ) {
-    return null;
-  }
-  if (refreshTick <= 0) return trimmed;
-  const sep = trimmed.includes("?") ? "&" : "?";
-  return `${trimmed}${sep}_kc_ts=${refreshTick}`;
 }

@@ -140,17 +140,6 @@ test("Lit Light Cycle card hydrates via WS and renders 24h SVG, flowering guard,
       phase_entity_id: "select.blutezelt_growth_phase",
       status_entity_id: "sensor.blutezelt_controller_status",
       server_local_minutes: 948,
-      labels: {
-        heading: "24h-Lichtzyklus",
-        dark_period_protected: "Dunkelphase geschützt",
-        lights_on_at: "Licht an um {time}",
-        in_duration: "in {duration}",
-        flowering_guard: "Blüte-Dunkelphasen-Schutz",
-        ramp_label: "Sonnenauf-/untergangs-Rampe",
-        purge_label: "Pre-Dark Purge",
-        quiet_hours_label: "Nachtruhe",
-        continuous_dark: "Dauerhaft dunkel (0/24) — kein Schaltzeitpunkt",
-      },
     },
     {
       found: true,
@@ -164,10 +153,6 @@ test("Lit Light Cycle card hydrates via WS and renders 24h SVG, flowering guard,
       phase_entity_id: "select.blutezelt_growth_phase",
       status_entity_id: "sensor.blutezelt_controller_status",
       server_local_minutes: 950,
-      labels: {
-        heading: "24h-Lichtzyklus",
-        continuous_dark: "Dauerhaft dunkel (0/24) — kein Schaltzeitpunkt",
-      },
     },
   ];
 
@@ -267,7 +252,6 @@ test("Lit Light Cycle card avoids hass churn re-renders, handles asymmetric ramp
         sunset_ramp_minutes: 30,
         server_now_utc: "2026-07-15T12:00:00+00:00",
         server_local_minutes: 720,
-        labels: { ramp_label: "Sunrise/Sunset ramp" },
       } as T;
     },
   };
@@ -294,8 +278,8 @@ test("Lit Light Cycle card avoids hass churn re-renders, handles asymmetric ramp
     await settle(el);
     assert.equal(wsCalls, 2);
     const txt = el.shadowRoot!.textContent || "";
-    assert.match(txt, /Sunrise\/Sunset ramp:\s*30 min/);
-    assert.doesNotMatch(txt, /Sunrise\/Sunset ramp:\s*0 min/);
+    assert.match(txt, /Ramp:\s*30 min/);
+    assert.doesNotMatch(txt, /Ramp:\s*0 min/);
 
     // Unrelated hass update after load must NOT trigger WS or re-render
     let updates = 0;
@@ -322,7 +306,6 @@ test("formatLightLiveReadout formats read-only grow-light state & live wattage",
     is_lights_on: true,
     actual_light_is_on: true,
     current_light_power_w: 74.6,
-    labels: { state_on: "An", state_off: "Aus" },
   });
   assert.deepEqual(onBinary, { isOn: true, text: "An · 75 W" });
 
@@ -334,7 +317,6 @@ test("formatLightLiveReadout formats read-only grow-light state & live wattage",
     actual_light_is_on: true,
     current_light_pct: 60,
     current_light_power_w: 148.2,
-    labels: { state_on: "On", state_off: "Off" },
   });
   assert.deepEqual(onDim, { isOn: true, text: "On · 60% · 148 W" });
 
@@ -344,7 +326,6 @@ test("formatLightLiveReadout formats read-only grow-light state & live wattage",
     has_grow_light: true,
     actual_light_is_on: false,
     current_light_power_w: 0.0,
-    labels: { state_on: "An", state_off: "Aus" },
   });
   assert.deepEqual(offReadout, { isOn: false, text: "Aus" });
 
@@ -967,7 +948,7 @@ test("Lit Light Cycle card supports more-info drilldown, interactive scrubbing, 
     await settle(el);
 
     // Error state renders Retry button that recovers immediately
-    const retryBtn = el.shadowRoot!.querySelector<HTMLButtonElement>(".lc-retry-btn");
+    const retryBtn = el.shadowRoot!.querySelector<HTMLButtonElement>(".kc-retry-btn");
     assert.ok(retryBtn);
     retryBtn.click();
     await settle(el);
@@ -1212,7 +1193,7 @@ test("Lit Light Cycle card adjusts countdown for clock skew, preserves loaded da
 
     // Clicking Retry recovers and clears the inline error banner
     failNext = false;
-    root.querySelector<HTMLButtonElement>(".lc-refresh-error .lc-retry-btn")!.click();
+    root.querySelector<HTMLButtonElement>(".lc-refresh-error .kc-retry-btn")!.click();
     await vi.advanceTimersByTimeAsync(10);
     await el.updateComplete;
     assert.equal(root.querySelector(".lc-refresh-error"), null);

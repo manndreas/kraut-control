@@ -9,17 +9,19 @@
 
 import type {
   ActiveEntrySummary,
+  NumberBand,
+  PhaseReference,
+  SubstrateReference,
+} from "../../types.ts";
+import { fmtNum } from "./physics.ts";
+import { type ChartLegendItem, esc, renderChartLegendHtml } from "./primitives.ts";
+import type {
   FieldGuideUiStrings,
   LiveEntryChartPoint,
   LiveTentReading,
   LiveZoneReading,
-  NumberBand,
   PhaseChartMetric,
-  PhaseReference,
-  SubstrateReference,
-} from "../../types.ts";
-import { esc } from "./live.ts";
-import { fmtNum } from "./physics.ts";
+} from "./types.ts";
 
 const _SERIES_COLORS = [
   "var(--primary-color, #03a9f4)",
@@ -55,13 +57,6 @@ function _shortPhaseLabel(name: string): string {
     }
   }
   return base.length > 13 ? `${base.slice(0, 12)}…` : base;
-}
-
-interface LegendItem {
-  color: string;
-  label: string;
-  dot?: boolean;
-  dashed?: boolean;
 }
 
 export interface PhaseProfileChartArgs {
@@ -190,7 +185,7 @@ export function renderPhaseProfileChartSvg({
   };
 
   let seriesSvg = "";
-  let legendItems: LegendItem[] = [];
+  let legendItems: ChartLegendItem[] = [];
 
   if (metric === "temp") {
     seriesSvg += buildBandSvg(
@@ -338,16 +333,7 @@ export function renderPhaseProfileChartSvg({
     })
     .join("");
 
-  const legendHtml = legendItems
-    .map(
-      (item) => `
-        <span class="chart-legend-item">
-          <span class="chart-swatch ${item.dot ? "chart-swatch-dot" : ""} ${item.dashed ? "chart-swatch-dashed" : ""}" style="--swatch: ${item.color};"></span>
-          ${esc(item.label)}
-        </span>
-      `,
-    )
-    .join("");
+  const legendHtml = renderChartLegendHtml(legendItems);
 
   const ariaParts = [`${t.chart_phase_title || "Phase targets"} (${spec.unit})`];
   for (const pt of livePoints) {
@@ -372,7 +358,7 @@ export function renderPhaseProfileChartSvg({
           ${xLabels}
         </svg>
       </div>
-      <div class="chart-legend">${legendHtml}</div>
+      ${legendHtml}
     </div>
   `;
 }
@@ -416,7 +402,7 @@ export function renderSubstrateVwcChartSvg({
   const zones = Array.isArray(liveZones) ? liveZones : [];
   const vegLabel = t.chart_vwc_veg || "Veg VWC";
   const flwLabel = t.chart_vwc_flower || "Flower VWC";
-  const zoneLegendItems: LegendItem[] = [];
+  const zoneLegendItems: ChartLegendItem[] = [];
   const ariaParts = [t.chart_vwc_title || "Substrate VWC corridors"];
   let zoneColorIdx = 0;
 
@@ -471,17 +457,12 @@ export function renderSubstrateVwcChartSvg({
     })
     .join("");
 
-  const legend: LegendItem[] = [
+  const legend: ChartLegendItem[] = [
     { color: "rgba(76, 175, 80, 0.72)", label: vegLabel },
     { color: "rgba(255, 152, 0, 0.72)", label: flwLabel },
     ...zoneLegendItems,
   ];
-  const legendHtml = legend
-    .map(
-      (item) =>
-        `<span class="chart-legend-item"><span class="chart-swatch ${item.dot ? "chart-swatch-dot" : ""}" style="--swatch: ${item.color};"></span>${esc(item.label)}</span>`,
-    )
-    .join("");
+  const legendHtml = renderChartLegendHtml(legend);
 
   return `
     <div class="chart-box vwc-chart-box" role="img" aria-label="${esc(ariaParts.join(" · "))}">
@@ -500,7 +481,7 @@ export function renderSubstrateVwcChartSvg({
           <span class="vwc-tick is-end" style="left: 100%;">100%</span>
         </div>
       </div>
-      <div class="chart-legend">${legendHtml}</div>
+      ${legendHtml}
     </div>
   `;
 }

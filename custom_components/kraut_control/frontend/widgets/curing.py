@@ -277,15 +277,13 @@ def build_curing_overview_response(
 ) -> CuringOverviewPayload:
     """Build live drying 60/60 & curing containers payload for ``curing-card``."""
     resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
-    dash_labels: dict[str, str] = t_section(resolved_lang, "dashboard")
-    curing_labels: dict[str, str] = t_section(resolved_lang, "curing_card")
+    dash_labels = t_section(resolved_lang, "dashboard")
     entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
     if entry is None:
         return {
             "found": False,
             "language": resolved_lang,
             "empty_message": _not_found_empty_message(growbox, dash_labels),
-            "labels": curing_labels,
             "containers": [],
         }
 
@@ -380,5 +378,4 @@ def build_curing_overview_response(
         "drying": drying_payload,
         "containers": containers,
         "burp_needed_count": sum(1 for c in containers if c["burp_needed"]),
-        "labels": curing_labels,
     }

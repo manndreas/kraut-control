@@ -8,19 +8,17 @@
 import type { ReactiveController, ReactiveControllerHost } from "lit";
 
 import { extractHaErrorMessage } from "../../errors.ts";
+import type { HomeAssistant, JournalAiMetadata, TentContext } from "../../types.ts";
+import { AI_MAX_PHOTOS, AI_MAX_TURNS } from "./constants.ts";
+import { canCaptureAiSnapshotNow, readLiveTent } from "./live.ts";
 import type {
   AiAnalysisResult,
   AiCameraScope,
   AiChatMessage,
   AiSaveMode,
   FieldGuideLocale,
-  HomeAssistant,
-  JournalAiMetadata,
   TentAiState,
-  TentContext,
-} from "../../types.ts";
-import { AI_MAX_PHOTOS, AI_MAX_TURNS } from "./constants.ts";
-import { canCaptureAiSnapshotNow, readLiveTent } from "./live.ts";
+} from "./types.ts";
 
 export interface SerializedTentAiState {
   focus: string;

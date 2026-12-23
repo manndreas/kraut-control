@@ -1998,9 +1998,11 @@
                     ]),
                   }),
                 ]),
+                'settings_view_path': 'settings',
                 'setup_advisor': list([
                   dict({
                     'active_phase': 'early_flower',
+                    'entry_id': '01KRAUTSNAPSHOTENTRY000000',
                     'growbox': 'Snapshot Growbox',
                     'i18n': dict({
                       'de': dict({
@@ -2376,6 +2378,8 @@
                 ]),
                 'tent_contexts': list([
                   dict({
+                    'autoflower_hours_on': 18.0,
+                    'carbon_filter_installed': True,
                     'day_leaf_offset_c': -1.5,
                     'entities': dict({
                       'condensation_risk': 'binary_sensor.snapshot_growbox_condensation_mold_risk',
@@ -2410,6 +2414,7 @@
                     'name': 'Snapshot Growbox',
                     'night_leaf_offset_c': 0.0,
                     'phase': 'early_flower',
+                    'propagation_dome_used': False,
                     'snapshot': dict({
                       'air_temp_c': 24.5,
                       'hours_on': 12.0,

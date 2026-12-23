@@ -20,7 +20,7 @@ import {
   jarStatusTone,
   KrautControlCuringCard,
 } from "../src/cards/curing/curing-card.ts";
-import { CURING_CARD_I18N } from "../src/generated/card_i18n.ts";
+import { CURING_CARD_I18N } from "../src/generated/i18n/curing_card.ts";
 import type {
   CuringContainerPayload,
   CuringDryingPayload,
@@ -405,11 +405,16 @@ test("curing-card renders standalone header, burp banner, offline temp, drill-do
     assert.ok(root.querySelector('[data-jar-temp="jar1"]'));
     assert.ok(root.querySelector('[data-jar-id="jar3"] .cur-jar-hint'));
 
+    // Clickable jar gauge uses semantic <button> when humidity entity is configured
+    const jar1Gauge = root.querySelector('[data-jar-id="jar1"] .cur-gauge') as HTMLElement;
+    assert.equal(jar1Gauge.tagName, "BUTTON");
+    assert.equal(jar1Gauge.getAttribute("type"), "button");
+
     // Clickable drill-downs emit hass-more-info (including clicking the bullet gauge)
     (root.querySelector('[data-drying-eq-btn="true"]') as HTMLButtonElement).click();
     (root.querySelector('[data-climate-check="temp"]') as HTMLButtonElement).click();
     (root.querySelector('[data-jar-rh="jar1"]') as HTMLButtonElement).click();
-    (root.querySelector('[data-jar-id="jar1"] .cur-gauge') as HTMLElement).click();
+    jar1Gauge.click();
     (root.querySelector('[data-jar-status-pill="jar1"]') as HTMLButtonElement).click();
     (root.querySelector('[data-jar-temp="jar1"]') as HTMLButtonElement).click();
     assert.deepEqual(moreInfoEvents, [

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -22,6 +23,7 @@ from ...const import (
     DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
     DEFAULT_SHOW_FIELD_GUIDE,
 )
+from ...coordinator.formatting import format_action_hint, format_mold_alert_detail
 from ...coordinator.read_models import (
     GrowboxAlertSnapshot,
     collect_override_summary,
@@ -38,10 +40,9 @@ from ...engine import (
 )
 from ...entity_state import is_present_but_unavailable
 from ...i18n import (
-    format_action_hint,
-    format_mold_alert_detail,
     format_number,
     normalize_language,
+    t,
     t_or,
     t_section,
 )
@@ -176,13 +177,14 @@ def _build_grouped_zone_alert(
 def _fmt_int(value: float, lang: str) -> str:
     """Format a rounded integer with locale thousands separator (`7,680` EN / `7.680` DE)."""
     grouped = f"{round(value):,}"
-    return grouped.replace(",", ".") if lang == "de" else grouped
+    sep = t(lang, "format.thousands_sep")
+    return grouped.replace(",", sep) if sep != "," else grouped
 
 
 def _format_curing_burp_alert(
     *,
     resolved_lang: str,
-    overview_labels: dict[str, str],
+    overview_labels: Mapping[str, str],
     snapshot: GrowboxAlertSnapshot,
     entry_id: str,
     entity_reg: er.EntityRegistry,
@@ -206,7 +208,7 @@ def _format_curing_burp_alert(
         title = f"{base_title} · {jar.jar_name}" if jar.jar_name else base_title
         burp_sid = jar.subentry_id
     else:
-        pct_suffix = " %" if resolved_lang == "de" else "%"
+        pct_suffix = f"{t(resolved_lang, 'format.percent_space')}%"
         jar_parts = [
             f"{jar.jar_name} ({format_number(jar.rh_pct, resolved_lang, decimals=1)}{pct_suffix})"
             if jar.jar_name and jar.rh_pct is not None
@@ -245,8 +247,8 @@ def _format_curing_burp_alert(
 def _build_active_alerts(
     *,
     resolved_lang: str,
-    status_labels: dict[str, str],
-    overview_labels: dict[str, str],
+    status_labels: Mapping[str, str],
+    overview_labels: Mapping[str, str],
     coord: KrautControlCoordinator,
     entry_id: str,
     entity_reg: er.EntityRegistry,
@@ -474,7 +476,7 @@ def _build_status_payload(
     hass: HomeAssistant,
     *,
     resolved_lang: str,
-    status_labels: dict[str, str],
+    status_labels: Mapping[str, str],
     coord: KrautControlCoordinator,
     entry_id: str,
     entity_reg: er.EntityRegistry,
@@ -695,9 +697,9 @@ def build_growbox_overview_response(
 ) -> GrowboxOverviewPayload:
     """Build compact Mission-Control overview payload for ``overview-card``."""
     resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
-    dash_labels: dict[str, str] = t_section(resolved_lang, "dashboard")
-    status_labels: dict[str, str] = t_section(resolved_lang, "status_card")
-    overview_labels: dict[str, str] = t_section(resolved_lang, "overview_card")
+    dash_labels = t_section(resolved_lang, "dashboard")
+    status_labels = t_section(resolved_lang, "status_card")
+    overview_labels = t_section(resolved_lang, "backend_widgets.overview")
 
     loaded = _loaded_entries(hass)
     entity_reg = er.async_get(hass)
@@ -712,7 +714,6 @@ def build_growbox_overview_response(
             "found": False,
             "language": resolved_lang,
             "empty_message": _not_found_empty_message(growbox, dash_labels),
-            "labels": overview_labels,
         }
 
     coord = entry.runtime_data.coordinator
@@ -940,5 +941,4 @@ def build_growbox_overview_response(
             ),
         },
         "server_now_utc": now_utc.isoformat(),
-        "labels": overview_labels,
     }

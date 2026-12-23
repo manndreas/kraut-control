@@ -5,24 +5,13 @@
 
 import { html, nothing, type TemplateResult } from "lit";
 
-import type {
-  FieldGuideUiStrings,
-  HomeAssistant,
-  LiveTentReading,
-  NumberBand,
-  TentContext,
-} from "../../types.ts";
+import type { HomeAssistant, NumberBand, TentContext } from "../../types.ts";
 import { SYMPTOM_LIVE_GROUPS } from "./fallbacks.ts";
 import { bandClass, calcMetrics, fmtNum } from "./physics.ts";
+import { esc, renderLiveChip } from "./primitives.ts";
+import type { FieldGuideUiStrings, LiveTentReading } from "./types.ts";
 
-export function esc(val: unknown): string {
-  return String(val ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
+export { esc };
 
 function readNumEntity(
   hass: HomeAssistant | null | undefined,
@@ -188,58 +177,23 @@ function fmtBandTarget(
   return `${prefix}: ${fmtNum(band[0], sep, decimals)}–${fmtNum(band[1], sep, decimals)}${unit}`;
 }
 
-function diagToneClass(badgeCls: string): string {
-  if (badgeCls === "badge-ok") return "is-ok";
-  if (badgeCls === "badge-warn") return "is-warn";
-  if (badgeCls === "badge-danger") return "is-danger";
-  return "is-soft";
-}
-
-function renderLiveChip(
+function renderDiagChip(
   chip: LiveChipData,
   openDetailsLabel: string,
   onOpenEntity?: (entityId: string) => void,
 ): TemplateResult {
-  const tone = diagToneClass(chip.cls);
-  const indicator =
-    tone === "is-danger"
-      ? html`<ha-icon class="diag-live-status-icon" icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>`
-      : tone === "is-warn"
-        ? html`<ha-icon class="diag-live-status-icon" icon="mdi:alert-outline" aria-hidden="true"></ha-icon>`
-        : tone === "is-ok" && chip.okIcon
-          ? html`<ha-icon class="diag-live-status-icon" icon=${chip.okIcon} aria-hidden="true"></ha-icon>`
-          : html`<span class="diag-live-dot" aria-hidden="true"></span>`;
-  const entityId = chip.entityId || null;
-  const extra = chip.extraClass ? ` ${chip.extraClass}` : "";
-  if (entityId && onOpenEntity) {
-    const tooltip = chip.targetStr ? `${chip.targetStr} · ${openDetailsLabel}` : openDetailsLabel;
-    return html`
-      <button
-        type="button"
-        class="diag-live-chip${extra} is-clickable ${tone}"
-        data-entity-id=${entityId}
-        data-tone=${tone}
-        title=${tooltip}
-        @click=${() => onOpenEntity(entityId)}
-      >
-        ${indicator}
-        <span class="diag-live-label">${chip.label}</span>
-        <span class="diag-live-val">${chip.valStr}</span>
-        <ha-icon class="diag-live-ext" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
-      </button>
-    `;
-  }
-  return html`
-    <span
-      class="diag-live-chip${extra} ${tone}"
-      data-tone=${tone}
-      title=${chip.targetStr || nothing}
-    >
-      ${indicator}
-      <span class="diag-live-label">${chip.label}</span>
-      <span class="diag-live-val">${chip.valStr}</span>
-    </span>
-  `;
+  const className = chip.extraClass ? `diag-live-chip ${chip.extraClass}` : "diag-live-chip";
+  return renderLiveChip({
+    label: chip.label,
+    value: chip.valStr,
+    badgeCls: chip.cls,
+    title: chip.targetStr,
+    entityId: chip.entityId,
+    openDetailsLabel,
+    onOpenEntity,
+    okIcon: chip.okIcon,
+    className,
+  });
 }
 
 export function dliLiveBadgeClass(val: number, band: NumberBand | null | undefined): string {
@@ -269,7 +223,7 @@ export function renderTargetsExtraLiveBar(
   const ent = ctx.entities || {};
   const entZones = Array.isArray(ent.zones) ? ent.zones : [];
   const entJars = Array.isArray(ent.jars) ? ent.jars : [];
-  const openDetailsLabel = t.live_open_details || (sep === "," ? "Details öffnen" : "Open details");
+  const openDetailsLabel = t.live_open_details;
   const chips: LiveChipData[] = [];
 
   if (live.dpSpread !== null) {
@@ -371,7 +325,7 @@ export function renderTargetsExtraLiveBar(
         <span class="targets-extra-tent">${ctx.name}:</span>
       </div>
       <div class="diag-live-chips">
-        ${chips.map((chip) => renderLiveChip(chip, openDetailsLabel, onOpenEntity))}
+        ${chips.map((chip) => renderDiagChip(chip, openDetailsLabel, onOpenEntity))}
       </div>
     </div>
   `;
@@ -393,7 +347,7 @@ export function renderDiagLiveTemplate(
   const tempBand =
     live.isLightsOn === false && tgt.night_temp_c ? tgt.night_temp_c : tgt.day_temp_c;
   const targetPrefix = t.live_target_prefix;
-  const openDetailsLabel = t.live_open_details || (sep === "," ? "Details öffnen" : "Open details");
+  const openDetailsLabel = t.live_open_details;
   const chips: LiveChipData[] = [];
 
   if (grp === "light_heat") {
@@ -490,7 +444,7 @@ export function renderDiagLiveTemplate(
     }
     if (live.condRisk !== null) {
       chips.push({
-        label: t.live_dew_mold || "Dew / Mold",
+        label: t.live_dew_mold,
         valStr: live.condRisk ? t.condensation_on : t.condensation_off,
         targetStr: "",
         cls: live.condRisk ? "badge-danger" : "badge-ok",
@@ -557,7 +511,7 @@ export function renderDiagLiveTemplate(
         <span>${t.live_diag_title.replace("{tent}", ctx.name)}</span>
       </div>
       <div class="diag-live-chips">
-        ${chips.map((chip) => renderLiveChip(chip, openDetailsLabel, onOpenEntity))}
+        ${chips.map((chip) => renderDiagChip(chip, openDetailsLabel, onOpenEntity))}
       </div>
     </div>
   `;

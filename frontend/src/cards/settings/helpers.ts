@@ -1,8 +1,10 @@
 /**
  * Pure filtering, live-entity reading, and sub-block grouping helpers for
- * `custom:kraut-control-settings-card` (#26 Stage 1).
+ * `custom:kraut-control-settings-card`.
  */
 
+import { SETTINGS_CARD_I18N } from "../../generated/i18n/settings_card.ts";
+import { matchesSearchTokens } from "../../shared/search.ts";
 import type {
   HomeAssistant,
   SettingsEntityControl,
@@ -10,7 +12,7 @@ import type {
   SettingsOptionControl,
   SettingsRowItem,
 } from "../../types.ts";
-import { matchesSearchTokens } from "../field_guide/search.ts";
+import { tCard } from "../shared.ts";
 
 export type SettingsFilterMode = "all" | "modified" | "live" | "expert";
 
@@ -235,15 +237,15 @@ export type ParsedImportJson =
   { ok: true; data: Record<string, unknown> } | { ok: false; error: string };
 
 /** Parse pasted/uploaded settings JSON and ensure it is a plain key/value object. */
-export function parseImportJson(rawText: string): ParsedImportJson {
+export function parseImportJson(rawText: string, lang?: string): ParsedImportJson {
   const trimmed = rawText.trim();
   if (!trimmed) {
-    return { ok: false, error: "Empty JSON input." };
+    return { ok: false, error: tCard(SETTINGS_CARD_I18N, lang, "import_empty_json") };
   }
   try {
     const parsed: unknown = JSON.parse(trimmed);
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return { ok: false, error: "Expected a JSON object ({ ... })." };
+      return { ok: false, error: tCard(SETTINGS_CARD_I18N, lang, "import_not_object") };
     }
     return { ok: true, data: parsed as Record<string, unknown> };
   } catch (err) {

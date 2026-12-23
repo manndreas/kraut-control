@@ -17,9 +17,16 @@
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 
 import "../../components/tooltip.ts";
+import { KC_MEDIA_LIGHTBOX_STYLES } from "../../components/media_lightbox.ts";
+import {
+  JournalMediaLoader,
+  MAX_CACHED_OBJECT_URLS,
+  MAX_CONCURRENT_MEDIA_FETCHES,
+} from "../../controllers/media_loader.ts";
 import { WidgetDataController } from "../../controllers/widget_data.ts";
-import { JOURNAL_CARD_I18N, type JournalCardI18nKey } from "../../generated/card_i18n.ts";
+import { JOURNAL_CARD_I18N, type JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
+import { KC_TRICHOME_STYLES } from "../../shared/trichome.ts";
 import {
   KC_ALERT_STYLES,
   KC_BUTTON_STYLES,
@@ -39,7 +46,7 @@ import type {
   JournalTimelineItem,
 } from "../../types.ts";
 import { cardConfigForm, cardMeta } from "../meta.ts";
-import { resolveCardLabels, resolveCardLang } from "../shared.ts";
+import { renderCardEmptyState, resolveCardLabels, resolveCardLang } from "../shared.ts";
 import { JournalComposerController } from "./composer_controller.ts";
 import { JournalExportController } from "./export_controller.ts";
 import {
@@ -53,11 +60,6 @@ import {
   type TimelineFilter,
 } from "./formatters.ts";
 import { JournalLightboxController } from "./lightbox_controller.ts";
-import {
-  JournalMediaLoader,
-  MAX_CACHED_OBJECT_URLS,
-  MAX_CONCURRENT_MEDIA_FETCHES,
-} from "./media_loader.ts";
 import { renderActiveFilters, renderRunSummaryBlock, renderSearchBar } from "./render_header.ts";
 import { renderTimelineItem } from "./render_items.ts";
 import {
@@ -103,7 +105,9 @@ export class KrautControlJournalCard extends LitElement {
     KC_DIVIDER_LIST_STYLES,
     KC_ALERT_STYLES,
     KC_CONFIRM_BAR_STYLES,
-    JOURNAL_CARD_STYLES,
+    KC_MEDIA_LIGHTBOX_STYLES,
+    KC_TRICHOME_STYLES,
+    ...JOURNAL_CARD_STYLES,
   ];
 
   static override properties = {
@@ -130,7 +134,7 @@ export class KrautControlJournalCard extends LitElement {
   };
 
   static getStubConfig(): JournalCardConfig {
-    return cardMeta("kraut-control-journal-card").stubConfig() as unknown as JournalCardConfig;
+    return cardMeta("kraut-control-journal-card").stubConfig();
   }
 
   static getConfigForm(): Record<string, unknown> {
@@ -325,7 +329,7 @@ export class KrautControlJournalCard extends LitElement {
   }
 
   private _labels(): Readonly<Record<JournalCardI18nKey, string>> {
-    return resolveCardLabels(JOURNAL_CARD_I18N, this._resolvedLang(), this._widget.data?.labels);
+    return resolveCardLabels(JOURNAL_CARD_I18N, this._resolvedLang());
   }
 
   private _wsParams(): Record<string, unknown> {
@@ -916,10 +920,11 @@ export class KrautControlJournalCard extends LitElement {
     if (!payload.found || !payload.selected_run) {
       return html`
         <ha-card>
-          <div class="kc-empty-state jr-empty-block">
-            <ha-icon icon="mdi:notebook-edit-outline" aria-hidden="true"></ha-icon>
-            <span>${payload.empty_message || L.empty_no_growbox}</span>
-          </div>
+          ${renderCardEmptyState({
+            icon: "mdi:notebook-edit-outline",
+            message: payload.empty_message || L.empty_no_growbox,
+            extraClass: "jr-empty-block",
+          })}
         </ha-card>
       `;
     }
@@ -1412,6 +1417,7 @@ export class KrautControlJournalCard extends LitElement {
           this._filter === "snapshot"
             ? renderPhotoGallery({
                 run,
+                lang: this._resolvedLang(),
                 cameras,
                 selectedCameraId: this._selectedCameraId,
                 starredOnly: this._starredOnly,

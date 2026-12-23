@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -58,7 +58,7 @@ class _SectionBuildContext:
     entity_reg: er.EntityRegistry
     entry: KrautControlConfigEntry
     name: str
-    labels: dict[str, str]
+    labels: Mapping[str, str]
     language: str
     shared_room_status_eids: dict[str, list[str]]
     standalone: bool = True
@@ -140,7 +140,7 @@ _SECTION_BUILDERS: Final[dict[str, _SectionBuilder]] = {
 
 def _build_settings_view(
     *,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
     language: str,
     growbox: str | None = None,
 ) -> dict[str, Any]:
@@ -174,7 +174,7 @@ def _build_multi_tent_overview_view(
     entries: list[KrautControlConfigEntry],
     *,
     entry_paths: dict[str, str],
-    labels: dict[str, str],
+    labels: Mapping[str, str],
     language: str,
     standalone: bool = False,
     sidebar_enabled: bool = True,
@@ -216,7 +216,7 @@ def _build_growbox_view(
     entry: KrautControlConfigEntry,
     *,
     view_path: str,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
     language: str,
     standalone: bool = False,
     sidebar_enabled: bool = True,
@@ -301,7 +301,7 @@ def _build_growbox_journal_subview(
     entry: KrautControlConfigEntry,
     *,
     view_path: str,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
     language: str,
     shared_room_status_eids: dict[str, list[str]],
     standalone: bool = False,
@@ -355,7 +355,7 @@ def _build_growbox_devices_subview(
     entry: KrautControlConfigEntry,
     *,
     view_path: str,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
     language: str,
     standalone: bool = False,
 ) -> dict[str, Any]:
@@ -400,7 +400,7 @@ def build_dashboard_config(
     tabs with Journal and Devices subviews, plus optional Lung Rooms and Field Guide tabs.
     """
     resolved_lang = normalize_language(language) if language else _language_for_hass(hass)
-    labels: dict[str, str] = t_section(resolved_lang, "dashboard")
+    labels: Mapping[str, str] = t_section(resolved_lang, "dashboard")
     entity_reg = er.async_get(hass)
     loaded_entries = _loaded_entries(hass)
 
@@ -534,7 +534,7 @@ def build_view_config(
 ) -> dict[str, Any]:
     """Generate a single Lovelace ``sections`` view for ``ll-strategy-view-kraut-control``."""
     resolved_lang = normalize_language(language) if language else _language_for_hass(hass)
-    labels: dict[str, str] = t_section(resolved_lang, "dashboard")
+    labels: Mapping[str, str] = t_section(resolved_lang, "dashboard")
     view_key = view.strip().lower().replace("-", "_") if view else "growbox"
     loaded_entries = _loaded_entries(hass)
     entity_reg = er.async_get(hass)
@@ -668,7 +668,7 @@ def build_section_config(
 ) -> dict[str, Any]:
     """Generate a single Lovelace ``grid`` section for ``ll-strategy-section-kraut-control``."""
     resolved_lang = normalize_language(language) if language else _language_for_hass(hass)
-    labels: dict[str, str] = t_section(resolved_lang, "dashboard")
+    labels: Mapping[str, str] = t_section(resolved_lang, "dashboard")
     section_key = section.strip().lower().replace("-", "_") if section else "cockpit"
     loaded_entries = _loaded_entries(hass)
     entity_reg = er.async_get(hass)

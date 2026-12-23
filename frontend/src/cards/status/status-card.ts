@@ -18,9 +18,10 @@ import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { IntervalController } from "../../controllers/interval.ts";
 
 import "../../components/priority_badge.ts";
+import { KC_STATUS_CHIPS_STYLES, renderStatusContextChips } from "../../components/status_chips.ts";
 import "../../components/tooltip.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
-import { STATUS_CARD_I18N } from "../../generated/card_i18n.ts";
+import { STATUS_CARD_I18N } from "../../generated/i18n/status_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import {
   KC_ALERT_STYLES,
@@ -32,11 +33,13 @@ import {
 } from "../../styles/tokens.ts";
 import { showToast } from "../../toast.ts";
 import type { HassEntityState, HomeAssistant, PhaseTipPayload } from "../../types.ts";
-import { cardMeta } from "../meta.ts";
+import { cardConfigForm, cardMeta } from "../meta.ts";
 import {
   callHaService,
   dispatchMoreInfo,
   navigateToLovelacePath,
+  renderCardEmptyState,
+  renderCardErrorBox,
   resolveCardLabels,
   resolveCardLang,
 } from "../shared.ts";
@@ -49,7 +52,6 @@ import {
   type ResolvedClimateConflict,
   type ResolvedLimitedSettingsChip,
   type ResolvedStatusAlert,
-  type ResolvedStatusTimer,
   resolveActionHintChip,
   resolveClimateConflictChip,
   resolveEffectiveCardTone,
@@ -101,6 +103,7 @@ export class KrautControlStatusCard extends LitElement {
     KC_ALERT_STYLES,
     KC_BUTTON_STYLES,
     KC_CHIP_STYLES,
+    KC_STATUS_CHIPS_STYLES,
     STATUS_CARD_STYLES,
   ];
 
@@ -118,7 +121,11 @@ export class KrautControlStatusCard extends LitElement {
   };
 
   static getStubConfig(): StatusCardConfig {
-    return cardMeta("kraut-control-status-card").stubConfig() as unknown as StatusCardConfig;
+    return cardMeta("kraut-control-status-card").stubConfig();
+  }
+
+  static getConfigForm(): Record<string, unknown> {
+    return cardConfigForm("kraut-control-status-card");
   }
 
   private _hass: HomeAssistant | null = null;
@@ -518,33 +525,6 @@ export class KrautControlStatusCard extends LitElement {
     `;
   }
 
-  private _renderTimerChip(timer: ResolvedStatusTimer, t: StatusLocaleStrings): TemplateResult {
-    const content = html`
-      <ha-icon icon=${timer.icon} aria-hidden="true"></ha-icon>
-      <span>${timer.label}</span>
-      <span class="st-chip-sep" aria-hidden="true">·</span>
-      <span>${timer.remainingLabel}</span>
-    `;
-    if (timer.entity) {
-      return html`
-        <button
-          type="button"
-          class="kc-chip st-chip st-timer-chip kind-${timer.kind}"
-          data-timer-kind=${timer.kind}
-          title=${t.open_details}
-          @click=${() => this._openMoreInfo(timer.entity)}
-        >
-          ${content}
-        </button>
-      `;
-    }
-    return html`
-      <span class="kc-chip st-chip st-timer-chip kind-${timer.kind}" data-timer-kind=${timer.kind}>
-        ${content}
-      </span>
-    `;
-  }
-
   private _renderMissingState(t: StatusLocaleStrings): TemplateResult {
     if (this._hydrating) {
       return html`
@@ -562,30 +542,21 @@ export class KrautControlStatusCard extends LitElement {
     if (this._hydrateError) {
       return html`
         <ha-card class="tone-grey is-chrome-state">
-          <div class="kc-error-box" role="alert">
-            <span class="kc-error-msg">
-              <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
-              <span>${t.hydrate_error} ${this._hydrateError}</span>
-            </span>
-            <button
-              type="button"
-              class="kc-retry-btn"
-              data-action="retry-hydrate"
-              @click=${this._onRetryHydrate}
-            >
-              <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
-              ${t.retry_btn}
-            </button>
-          </div>
+          ${renderCardErrorBox({
+            message: `${t.hydrate_error} ${this._hydrateError}`,
+            retryLabel: t.retry_btn,
+            onRetry: this._onRetryHydrate,
+            retryAction: "retry-hydrate",
+          })}
         </ha-card>
       `;
     }
     return html`
       <ha-card class="tone-grey is-chrome-state">
-        <div class="kc-empty-state">
-          <ha-icon icon="mdi:power-standby" aria-hidden="true"></ha-icon>
-          <span>${this._notFound ? t.empty_growbox : t.waiting}</span>
-        </div>
+        ${renderCardEmptyState({
+          icon: "mdi:power-standby",
+          message: this._notFound ? t.empty_growbox : t.waiting,
+        })}
       </ha-card>
     `;
   }
@@ -678,127 +649,29 @@ export class KrautControlStatusCard extends LitElement {
           showFooter
             ? html`
               <div class="kc-card-footer st-footer">
-                ${
-                  hasChips
-                    ? html`
-                      <div class="st-chips">
-                        ${
-                          conflictChip
-                            ? html`
-                              <span
-                                class="kc-chip st-chip st-conflict-chip"
-                                data-climate-conflict=${conflictChip.kind}
-                              >
-                                <ha-icon icon=${conflictChip.icon} aria-hidden="true"></ha-icon>
-                                <span>${conflictChip.label}</span>
-                                ${
-                                  conflictChip.detail
-                                    ? html`<kc-tooltip
-                                      label=${conflictChip.label}
-                                      text=${conflictChip.detail}
-                                    ></kc-tooltip>`
-                                    : nothing
-                                }
-                              </span>
-                            `
-                            : nothing
-                        }
-                        ${
-                          limitedChip
-                            ? html`
-                              <span
-                                class="kc-chip st-chip st-limit-chip ${limitedChip.isWarning ? "is-warning" : ""}"
-                                data-limited-settings=${limitedChip.isWarning ? "warning" : "info"}
-                              >
-                                <ha-icon icon=${limitedChip.icon} aria-hidden="true"></ha-icon>
-                                <span>${limitedChip.label}</span>
-                                ${
-                                  limitedChip.detail
-                                    ? html`<kc-tooltip
-                                      label=${limitedChip.label}
-                                      text=${limitedChip.detail}
-                                    ></kc-tooltip>`
-                                    : nothing
-                                }
-                              </span>
-                            `
-                            : nothing
-                        }
-                        ${
-                          actionHintChip
-                            ? html`
-                              <span
-                                class="kc-chip st-chip st-hint-chip ${actionHintChip.isWarning ? "is-warning" : ""}"
-                                data-action-hint=${actionHintChip.code}
-                              >
-                                <ha-icon icon=${actionHintChip.icon} aria-hidden="true"></ha-icon>
-                                <span class="st-hint-label">${actionHintChip.label}</span>
-                                ${
-                                  actionHintChip.moreLabel
-                                    ? html`<span class="st-hint-more kc-tabular"
-                                        >${actionHintChip.moreLabel}</span
-                                      >`
-                                    : nothing
-                                }
-                                ${
-                                  actionHintChip.detail
-                                    ? html`<kc-tooltip
-                                      label=${actionHintChip.label}
-                                      text=${actionHintChip.detail}
-                                    ></kc-tooltip>`
-                                    : nothing
-                                }
-                                <button
-                                  type="button"
-                                  class="st-hint-action-btn"
-                                  data-action="snooze-hint"
-                                  title=${t.action_hint_snooze}
-                                  aria-label=${t.action_hint_snooze}
-                                  ?disabled=${this._hintBusy}
-                                  @click=${(ev: Event) =>
-                                    this._onActionHintAction(ev, actionHintChip.code, false)}
-                                >
-                                  <ha-icon icon="mdi:clock-outline" aria-hidden="true"></ha-icon>
-                                </button>
-                                <button
-                                  type="button"
-                                  class="st-hint-action-btn"
-                                  data-action="dismiss-hint"
-                                  title=${t.action_hint_dismiss}
-                                  aria-label=${t.action_hint_dismiss}
-                                  ?disabled=${this._hintBusy}
-                                  @click=${(ev: Event) =>
-                                    this._onActionHintAction(ev, actionHintChip.code, true)}
-                                >
-                                  <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-                                </button>
-                              </span>
-                            `
-                            : nothing
-                        }
-                        ${activeTimers.map((timer) => this._renderTimerChip(timer, t))}
-                        ${
-                          hasExcluded
-                            ? html`
-                              <span class="kc-chip st-chip st-paused-chip">
-                                <ha-icon icon="mdi:pause-circle-outline" aria-hidden="true"></ha-icon>
-                                <span>${t.paused_devices.replace("{count}", String(excludedCount))}</span>
-                                ${
-                                  excludedNames.length > 0
-                                    ? html`<kc-tooltip
-                                      label=${t.paused_devices_label}
-                                      text=${excludedNames.join(", ")}
-                                    ></kc-tooltip>`
-                                    : nothing
-                                }
-                              </span>
-                            `
-                            : nothing
-                        }
-                      </div>
-                    `
-                    : nothing
-                }
+                ${renderStatusContextChips({
+                  variant: "status",
+                  conflictChip,
+                  limitedChip,
+                  actionHintChip,
+                  timers: activeTimers.map((timer) => ({
+                    kind: timer.kind,
+                    icon: timer.icon,
+                    label: timer.label,
+                    remainingLabel: timer.remainingLabel,
+                    entityId: timer.entity,
+                  })),
+                  excludedCount: hasExcluded ? excludedCount : 0,
+                  excludedNames,
+                  labels: t,
+                  openDetailsTitle: t.open_details,
+                  onOpenEntity: (entityId) => this._openMoreInfo(entityId),
+                  hintActions: {
+                    busy: this._hintBusy,
+                    onAction: (ev, code, permanent) =>
+                      void this._onActionHintAction(ev, code, permanent),
+                  },
+                })}
                 ${
                   showResume
                     ? html`

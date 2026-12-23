@@ -168,7 +168,9 @@ def _format_lifecycle_message(
             detail=str(data.get("detail") or "0"),
         )
     if kind == "journal_entry":
-        category = t_or(lang, f"journal_card.cat_{reason_key}", reason_key.replace("_", " "))
+        category = t_or(
+            lang, f"backend_widgets.journal.cat_{reason_key}", reason_key.replace("_", " ")
+        )
         return t(
             lang,
             "logbook.templates.journal_entry",

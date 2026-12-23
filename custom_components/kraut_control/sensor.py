@@ -57,6 +57,7 @@ from .coordinator import (
     IrrigationZoneRuntime,
     KrautControlCoordinator,
 )
+from .coordinator.formatting import format_action_hint
 from .coordinator.read_models import (
     ReadModelCache,
     RunEnergyProjection,
@@ -78,7 +79,7 @@ from .engine import (
     is_manual_inspection_light_active,
 )
 from .entity import KrautControlEntity
-from .i18n import format_action_hint, format_number, normalize_language, t_or
+from .i18n import format_number, normalize_language, t, t_or
 from .identifiers import friendly_entity_name, strip_actuator_role_prefix
 from .models import KrautControlConfigEntry
 from .runs.repository import runs_of
@@ -297,18 +298,17 @@ def _format_pre_cooling_detail(
     )
     if from_temp is not None:
         from_str = format_number(from_temp, lang, decimals=1)
-        template = t_or(
+        return t(
             lang,
-            "status_card.lung_room_pre_cooling_detail",
-            "Pre-cooling Lung Room ({from_temp} → {target_temp} °C) to assist tent",
+            "backend_widgets.status.lung_room_pre_cooling_detail",
+            from_temp=from_str,
+            target_temp=target_str,
         )
-        return template.format(from_temp=from_str, target_temp=target_str)
-    template = t_or(
+    return t(
         lang,
-        "status_card.lung_room_pre_cooling_target",
-        "Pre-cooling Lung Room ({target_temp} °C) to assist tent",
+        "backend_widgets.status.lung_room_pre_cooling_target",
+        target_temp=target_str,
     )
-    return template.format(target_temp=target_str)
 
 
 def _lung_room_status_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:

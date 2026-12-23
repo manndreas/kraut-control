@@ -8,7 +8,8 @@
 
 import { html, nothing, type TemplateResult } from "lit";
 
-import type { JournalCardI18nKey } from "../../generated/card_i18n.ts";
+import type { JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
+import { isGermanLang } from "../../shared/format.ts";
 import type { JournalCameraMeta, JournalRunSummary, JournalSnapshotItem } from "../../types.ts";
 import { formatClimateContext, formatRangeStat } from "./formatters.ts";
 import {
@@ -215,9 +216,10 @@ export function renderDaySummary(props: DaySummaryProps): TemplateResult | typeo
   if (!bucket) return nothing;
   const dayPrefix = L.day_prefix;
   const c = bucket.climateSummary;
-  const tempStr = c ? formatRangeStat(c.tempMin, c.tempAvg, c.tempMax, 1, " °C") : null;
-  const rhStr = c ? formatRangeStat(c.rhMin, c.rhAvg, c.rhMax, 0, "% RH") : null;
-  const vpdStr = c ? formatRangeStat(c.vpdMin, c.vpdAvg, c.vpdMax, 2, " kPa") : null;
+  const tempStr = c ? formatRangeStat(c.tempMin, c.tempAvg, c.tempMax, 1, " °C", lang) : null;
+  const rhSuffix = isGermanLang(lang) ? ` % ${L.rh_unit}` : `% ${L.rh_unit}`;
+  const rhStr = c ? formatRangeStat(c.rhMin, c.rhAvg, c.rhMax, 0, rhSuffix, lang) : null;
+  const vpdStr = c ? formatRangeStat(c.vpdMin, c.vpdAvg, c.vpdMax, 2, " kPa", lang) : null;
 
   return html`
     <div class="jr-day-summary" data-day-summary="true">
@@ -312,6 +314,7 @@ export interface PhotoGalleryProps {
   totalSnapshotCount: number;
   hasActiveFilters: boolean;
   mediaUrls: Record<string, string>;
+  lang?: string;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
   onSelectCamera: (cameraId: string | null) => void;
   onToggleStarred: () => void;
@@ -472,7 +475,7 @@ export function renderPhotoGallery(props: PhotoGalleryProps): TemplateResult {
               ${snapshots.map(({ snap, globalIndex }) => {
                 // data-media-path lets JournalMediaLoader lazy-hydrate mediaUrls.
                 const src = snap.image_url ? props.mediaUrls[snap.image_url] : null;
-                const climate = formatClimateContext(snap);
+                const climate = formatClimateContext(snap, props.lang ?? "en", L.rh_unit);
                 return html`
                   <button
                     type="button"

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Synchronize ``translations/en.json``, generate ``card_i18n.ts``, and validate locales.
+"""Synchronize ``translations/en.json``, generate per-card TS i18n modules, and validate locales.
 
 Ensures:
 - ``translations/en.json`` is generated deterministically from ``strings.json``
-- ``frontend/src/generated/card_i18n.ts`` is generated deterministically from the
-  frontend card sections in ``locale/*.json`` (Single Source of Truth, ``XB-04``)
+- ``frontend/src/generated/i18n/*.ts`` is generated deterministically from the
+  frontend card sections in ``locale/*.json`` (Single Source of Truth)
 - Every ``translations/*.json``, ``locale/*.json``, and ``locale/field_guide/*.json``
   shares identical key trees, list lengths, and ``{placeholder}`` token sets with EN
 - Hassfest string rules (no quoted ``'{placeholder}'`` / ``"{placeholder}"`` tokens)
@@ -27,28 +27,29 @@ EN_TRANSLATION_PATH: Final = COMPONENT_DIR / "translations" / "en.json"
 TRANSLATIONS_DIR: Final = COMPONENT_DIR / "translations"
 LOCALE_DIR: Final = COMPONENT_DIR / "locale"
 FIELD_GUIDE_LOCALE_DIR: Final = LOCALE_DIR / "field_guide"
-CARD_I18N_OUTPUT_PATH: Final = REPO_ROOT / "frontend" / "src" / "generated" / "card_i18n.ts"
+CARD_I18N_OUTPUT_DIR: Final = REPO_ROOT / "frontend" / "src" / "generated" / "i18n"
+LEGACY_CARD_I18N_PATH: Final = REPO_ROOT / "frontend" / "src" / "generated" / "card_i18n.ts"
 
 _PLACEHOLDER_RE: Final = re.compile(r"\{([a-zA-Z0-9_]+(?::[^}]+)?)\}")
 _QUOTED_PLACEHOLDER_RE: Final = re.compile(r"""['"]\{[a-zA-Z0-9_]+(?::[^}]+)?\}['"]""")
 # Split literal so repo-wide terminology scans do not flag this validator itself.
 _DISALLOWED_TERM: Final = "ca" + "nna" + "bi" + "s"
 
-# (locale JSON section key, TypeScript const export name, TypeScript key type name)
-CARD_I18N_SECTIONS: Final[tuple[tuple[str, str, str], ...]] = (
-    ("nav_card", "NAV_CARD_I18N", "NavCardI18nKey"),
-    ("light_cycle", "LIGHT_CYCLE_I18N", "LightCycleI18nKey"),
-    ("actuators_card", "ACTUATORS_CARD_I18N", "ActuatorsCardI18nKey"),
-    ("journal_card", "JOURNAL_CARD_I18N", "JournalCardI18nKey"),
-    ("climate_chart", "CLIMATE_CHART_I18N", "ClimateChartI18nKey"),
-    ("status_card", "STATUS_CARD_I18N", "StatusCardI18nKey"),
-    ("phase_tip_card", "PHASE_TIP_CARD_I18N", "PhaseTipCardI18nKey"),
-    ("irrigation_card", "IRRIGATION_CARD_I18N", "IrrigationCardI18nKey"),
-    ("curing_card", "CURING_CARD_I18N", "CuringCardI18nKey"),
-    ("run_card", "RUN_CARD_I18N", "RunCardI18nKey"),
-    ("overview_card", "OVERVIEW_CARD_I18N", "OverviewCardI18nKey"),
-    ("camera_card", "CAMERA_CARD_I18N", "CameraCardI18nKey"),
-    ("settings_card", "SETTINGS_CARD_I18N", "SettingsCardI18nKey"),
+# (locale JSON section key, TS const export name, TS key type name, TS labels map type name)
+CARD_I18N_SECTIONS: Final[tuple[tuple[str, str, str, str], ...]] = (
+    ("nav_card", "NAV_CARD_I18N", "NavCardI18nKey", "NavCardLabels"),
+    ("light_cycle", "LIGHT_CYCLE_I18N", "LightCycleI18nKey", "LightCycleLabels"),
+    ("actuators_card", "ACTUATORS_CARD_I18N", "ActuatorsCardI18nKey", "ActuatorsCardLabels"),
+    ("journal_card", "JOURNAL_CARD_I18N", "JournalCardI18nKey", "JournalCardLabels"),
+    ("climate_chart", "CLIMATE_CHART_I18N", "ClimateChartI18nKey", "ClimateChartLabels"),
+    ("status_card", "STATUS_CARD_I18N", "StatusCardI18nKey", "StatusCardLabels"),
+    ("phase_tip_card", "PHASE_TIP_CARD_I18N", "PhaseTipCardI18nKey", "PhaseTipCardLabels"),
+    ("irrigation_card", "IRRIGATION_CARD_I18N", "IrrigationCardI18nKey", "IrrigationCardLabels"),
+    ("curing_card", "CURING_CARD_I18N", "CuringCardI18nKey", "CuringCardLabels"),
+    ("run_card", "RUN_CARD_I18N", "RunCardI18nKey", "RunCardLabels"),
+    ("overview_card", "OVERVIEW_CARD_I18N", "OverviewCardI18nKey", "OverviewCardLabels"),
+    ("camera_card", "CAMERA_CARD_I18N", "CameraCardI18nKey", "CameraCardLabels"),
+    ("settings_card", "SETTINGS_CARD_I18N", "SettingsCardI18nKey", "SettingsCardLabels"),
 )
 
 
@@ -190,30 +191,41 @@ def sync_english_translation(*, check_only: bool = False) -> bool:
     return False
 
 
-def generate_card_i18n_source() -> str:
-    """Render deterministic TypeScript card i18n catalogs from ``locale/*.json``."""
+_GENERATED_HEADER: Final[tuple[str, ...]] = (
+    "/**",
+    " * AUTO-GENERATED from `custom_components/kraut_control/locale/*.json`.",
+    " *",
+    " * Do NOT edit by hand — run `python3 tools/sync_translations.py` (or `make i18n-sync`).",
+    " */",
+    "",
+)
+
+
+def generate_card_i18n_files() -> dict[str, str]:
+    """Render deterministic per-card TypeScript i18n modules from ``locale/*.json``."""
     locale_paths = sorted(LOCALE_DIR.glob("*.json"))
     ordered_codes = ["en", *(p.stem.lower() for p in locale_paths if p.stem.lower() != "en")]
     catalogs: dict[str, dict[str, Any]] = {
         p.stem.lower(): json.loads(p.read_text(encoding="utf-8")) for p in locale_paths
     }
 
-    lines: list[str] = [
-        "/**",
-        " * AUTO-GENERATED from `custom_components/kraut_control/locale/*.json`.",
-        " *",
-        " * Do NOT edit by hand — run `python3 tools/sync_translations.py` (or `make i18n-sync`).",
-        " */",
-        "",
-        f"export type CardLocale = {' | '.join(json.dumps(code) for code in ordered_codes)};",
-        "",
-        "export type CardI18nCatalog<K extends string> = Readonly<",
-        "  Record<CardLocale, Readonly<Record<K, string>>>",
-        ">;",
-        "",
-    ]
+    files: dict[str, str] = {}
+    locales_literal = ", ".join(json.dumps(code) for code in ordered_codes)
+    files["locales.ts"] = "\n".join(
+        [
+            *_GENERATED_HEADER,
+            f"export const SUPPORTED_CARD_LOCALES = [{locales_literal}] as const;",
+            "",
+            "export type CardLocale = (typeof SUPPORTED_CARD_LOCALES)[number];",
+            "",
+            "export type CardI18nCatalog<K extends string> = Readonly<",
+            "  Record<CardLocale, Readonly<Record<K, string>>>",
+            ">;",
+            "",
+        ]
+    )
 
-    for section_key, export_name, type_name in CARD_I18N_SECTIONS:
+    for section_key, export_name, key_type_name, labels_type_name in CARD_I18N_SECTIONS:
         section_map: dict[str, dict[str, str]] = {}
         for code in ordered_codes:
             raw_sec = catalogs[code].get(section_key)
@@ -226,31 +238,61 @@ def generate_card_i18n_source() -> str:
             section_map[code] = raw_sec
 
         payload_json = json.dumps(section_map, ensure_ascii=False, indent=2)
-        lines.append(f"export const {export_name} = {payload_json} as const;")
-        lines.append(f"export type {type_name} = keyof typeof {export_name}.en;")
-        lines.append("")
+        files[f"{section_key}.ts"] = "\n".join(
+            [
+                *_GENERATED_HEADER,
+                f"export const {export_name} = {payload_json} as const;",
+                f"export type {key_type_name} = keyof typeof {export_name}.en;",
+                f"export type {labels_type_name} = Readonly<Record<{key_type_name}, string>>;",
+                "",
+            ]
+        )
 
-    return "\n".join(lines)
+    return files
 
 
 def sync_card_i18n(*, check_only: bool = False) -> bool:
-    """Sync ``frontend/src/generated/card_i18n.ts``; return True if already in sync."""
-    expected = generate_card_i18n_source()
-    current = (
-        CARD_I18N_OUTPUT_PATH.read_text(encoding="utf-8") if CARD_I18N_OUTPUT_PATH.is_file() else ""
+    """Sync ``frontend/src/generated/i18n/*.ts``; return True if already in sync."""
+    expected_files = generate_card_i18n_files()
+    in_sync = True
+
+    if LEGACY_CARD_I18N_PATH.exists():
+        in_sync = False
+        if not check_only:
+            LEGACY_CARD_I18N_PATH.unlink()
+
+    existing_files = (
+        {p.name for p in CARD_I18N_OUTPUT_DIR.iterdir() if p.is_file()}
+        if CARD_I18N_OUTPUT_DIR.is_dir()
+        else set()
     )
-    if current == expected:
-        return True
+    stale_files = sorted(existing_files - set(expected_files))
+    if stale_files:
+        in_sync = False
+        if not check_only:
+            for name in stale_files:
+                (CARD_I18N_OUTPUT_DIR / name).unlink()
+
     if not check_only:
-        CARD_I18N_OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-        CARD_I18N_OUTPUT_PATH.write_text(expected, encoding="utf-8")
-    return False
+        CARD_I18N_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+    for filename, expected_text in expected_files.items():
+        target = CARD_I18N_OUTPUT_DIR / filename
+        current_text = target.read_text(encoding="utf-8") if target.is_file() else ""
+        if current_text != expected_text:
+            in_sync = False
+            if not check_only:
+                target.write_text(expected_text, encoding="utf-8")
+
+    return in_sync
 
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for ``make i18n-sync`` and CI parity checks."""
     parser = argparse.ArgumentParser(
-        description="Sync English translation, generate card_i18n.ts, and validate locales."
+        description=(
+            "Sync English translation, generate per-card TS i18n modules, and validate locales."
+        )
     )
     parser.add_argument(
         "--check",
@@ -269,8 +311,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.check and not card_i18n_in_sync:
         errors.append(
-            "frontend/src/generated/card_i18n.ts is out of sync with locale/*.json "
-            "(run `make i18n-sync`)"
+            "frontend/src/generated/i18n/ is out of sync with locale/*.json (run `make i18n-sync`)"
         )
 
     translation_files = sorted(TRANSLATIONS_DIR.glob("*.json"))

@@ -183,13 +183,14 @@
     "setup_recipes_link": "Markenneutrale Hardware-Rezepte",
     "setup_ch00_link": "Kapitel 00 — Planung & Setup-Grundlagen",
     "setup_where_title": "Wo finde ich welche Einstellung?",
-    "setup_where_intro": "Schnellübersicht über Live-Gerätesteuerungen, Growbox-Optionen, Neu konfigurieren und Untereinträge.",
+    "setup_where_intro": "Schnellübersicht über den Einstellungs-Hub (Optionen & Live-Steuerungen), Neu konfigurieren, Untereinträge und Dashboard-Karten.",
     "setup_where_search_placeholder": "Einstellungen suchen (z. B. Nachtruhe, Abluft, VPD, Licht-an, Bewässerung)…",
     "setup_where_search_clear": "Einstellungssuche leeren",
     "setup_where_empty": "Keine passenden Einstellungen gefunden.",
     "setup_where_open_hub": "Einstellungs-Hub öffnen",
     "setup_where_reset": "Suche zurücksetzen",
     "setup_where_sources": {
+      "settings_hub": "Einstellungs-Hub",
       "live_control": "Live-Steuerung",
       "options": "Optionen",
       "reconfigure": "Setup / Neu konfig.",
@@ -1368,10 +1369,10 @@
     {
       "id": "climate_offsets",
       "topic": "Klimaziele, Blatt-VPD & Temperatur-Offsets",
-      "source": "live_control",
-      "path": "Growbox-Gerät · Geräte & Steuerung (eigene Bänder als Phasen-Rezept-Untereintrag)",
+      "source": "settings_hub",
+      "path": "Einstellungs-Hub · Live-Steuerungen am Growbox-Gerät (eigene Bänder als Phasen-Rezept-Untereintrag)",
       "examples": "Tag-/Nachttemperatur-Offset, Blatt-VPD-Offset, Klima-Entität, Anzuchthaube, Blatttemperatur-Offsets",
-      "keywords": "klima climate temp temperatur vpd blatt leaf offset ziel target sollwert haube dome rezept recipe",
+      "keywords": "klima climate temp temperatur vpd blatt leaf offset ziel target sollwert haube dome rezept recipe einstellungs-hub settings hub",
       "effect": "Live: sofort · Optionen: Neustart"
     },
     {
@@ -1413,10 +1414,10 @@
     {
       "id": "quiet_hours",
       "topic": "Nachtruhe (Zelt & Lung Room)",
-      "source": "options",
-      "path": "Optionen → Regelung, Nachtruhe, Experten-Offsets & Dashboard · Live-Schalter am Gerät",
+      "source": "settings_hub",
+      "path": "Einstellungs-Hub → Nachtruhe · Live-Schalter am Gerät · Raum-Zeitplan im Lung-Room-Untereintrag",
       "examples": "Zelt Start-/Endzeit, Nachtruhe-Max.-Abluft & -Umluft, Live-Schalter; Raum-Nachtruhe im Lung-Room-Untereintrag",
-      "keywords": "nachtruhe quiet hours schlafzimmer bedroom leise lautstaerke zeitplan schedule deckel",
+      "keywords": "nachtruhe quiet hours schlafzimmer bedroom leise lautstaerke zeitplan schedule deckel einstellungs-hub settings hub",
       "effect": "Schalter: sofort · Zeitplan: Neustart"
     },
     {
@@ -1431,10 +1432,10 @@
     {
       "id": "auxiliary_energy_ai",
       "topic": "Zusatzsensoren, Strompreis & KI-Grow-Check",
-      "source": "options",
-      "path": "Optionen → Zusatzsensoren, Leistungsmessung & KI-Check · Strompreis & Haltezeit unter Regelung",
+      "source": "settings_hub",
+      "path": "Einstellungs-Hub (Optionen & Tür-Schalter) · Optionen → Zusatzsensoren für Entitäts-Auswahl",
       "examples": "IR-Blattsensor, Türkontakt + Entprellzeit + Live-Pflegemodus-Schalter, Lecksensor, PPFD/Lux + kalibrierter 100%-PPFD, CO₂, Außenwetter/-rF, ai_task-Entität, Leistungssensoren, kWh-Preis & Haltezeit",
-      "keywords": "zusatz auxiliary sensor ir tuer door kontakt pflegemodus tending leck leak wasser ppfd lux dli co2 aussen outdoor wetter ki ai task ollama leistung strom preis kwh haltezeit",
+      "keywords": "zusatz auxiliary sensor ir tuer door kontakt pflegemodus tending leck leak wasser ppfd lux dli co2 aussen outdoor wetter ki ai task ollama leistung strom preis kwh haltezeit einstellungs-hub settings hub",
       "effect": "Tür-Schalter: sofort · Optionen: Neustart"
     },
     {
@@ -1476,19 +1477,19 @@
     {
       "id": "camera_timelapse",
       "topic": "Zelt-Kamera, Live-Ansicht & Zeitraffer-GIFs",
-      "source": "options",
-      "path": "Optionen → Kamera & Zeitraffer · Manueller Snapshot auf der Tagebuch-Karte",
+      "source": "settings_hub",
+      "path": "Einstellungs-Hub → Kamera & Zeitraffer · Optionen → Kamera für Entitäts-Auswahl · Snapshot auf der Tagebuch-Karte",
       "examples": "Zelt-Kamera/Bild-Entität, Auto- vs. Live-WebRTC/go2rtc-Ansicht, tägliche Lichtphasen-Snapshots (nie im Dunkeln), Zeitraffer-GIF",
-      "keywords": "kamera camera live webrtc go2rtc rtsp snapshot foto bild zeitraffer timelapse gif",
+      "keywords": "kamera camera live webrtc go2rtc rtsp snapshot foto bild zeitraffer timelapse gif einstellungs-hub settings hub",
       "effect": "Lädt Eintrag neu"
     },
     {
       "id": "dashboard_run_export",
       "topic": "Dashboard, Kraut-Guide, Durchgänge & Berichts-Export",
       "source": "dashboard",
-      "path": "Optionen → Regelung (Dashboard & Auto-Export) · Grow verwalten · Tagebuch- & Durchgang-Karte",
+      "path": "Einstellungs-Hub → Global (Dashboard & Auto-Export) · Grow verwalten · Tagebuch- & Durchgang-Karte",
       "examples": "Seitenleisten-Dashboard ein/aus, Kraut-Guide-Tipps, automatischer Export & Format, Durchgang abschließen/starten, Trockenertrag, Aktor pausieren",
-      "keywords": "dashboard seitenleiste sidebar guide praxis export bericht report markdown json zip durchgang run ernte harvest ertrag yield pause pausieren",
+      "keywords": "dashboard seitenleiste sidebar guide praxis export bericht report markdown json zip durchgang run ernte harvest ertrag yield pause pausieren einstellungs-hub settings hub",
       "effect": "Dashboard-Aktionen: sofort · Optionen: Neustart"
     }
   ]

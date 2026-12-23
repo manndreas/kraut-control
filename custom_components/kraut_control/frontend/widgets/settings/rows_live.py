@@ -76,8 +76,8 @@ class EntryHubCtx:
     hass: HomeAssistant
     entity_reg: er.EntityRegistry
     lang: str
-    hub: dict[str, Any]
-    en_hub: dict[str, Any]
+    hub: Mapping[str, Any]
+    en_hub: Mapping[str, Any]
     entry: KrautControlConfigEntry
     reg_by_uid: dict[str, er.RegistryEntry]
     active_limits: dict[str, tuple[str, SettingsHintTone]]

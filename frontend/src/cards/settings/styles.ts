@@ -730,19 +730,10 @@ export const SETTINGS_CARD_STYLES = css`
     cursor: not-allowed;
   }
 
-  /* Inline confirmation bar for mid-run-risky or reloading changes */
+  /* Inline confirmation bar grid span (base layout & warn tone from KC_CONFIRM_BAR_STYLES) */
   .sh-confirm-bar {
     grid-column: 1 / -1;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px 12px;
     margin-top: 6px;
-    padding: 10px 12px;
-    border-radius: var(--kc-radius-s);
-    border: 1px solid color-mix(in srgb, var(--warning-color, #ffa600) 48%, var(--kc-divider));
-    background: color-mix(in srgb, var(--warning-color, #ffa600) 11%, var(--kc-surface-card));
     min-width: 0;
   }
 
@@ -767,14 +758,6 @@ export const SETTINGS_CARD_STYLES = css`
     color: var(--secondary-text-color);
     line-height: 1.35;
     overflow-wrap: anywhere;
-  }
-
-  .sh-confirm-actions {
-    display: inline-flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
-    flex-shrink: 0;
   }
 
   /* Export / Import drawer (0 px when collapsed) */

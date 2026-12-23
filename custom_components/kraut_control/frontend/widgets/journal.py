@@ -119,7 +119,7 @@ def _serialize_timeline_items(
     journal: list[RunJournalEntry] | tuple[RunJournalEntry, ...],
     snapshots: list[RunSnapshotRecord] | tuple[RunSnapshotRecord, ...],
     lang: str,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
 ) -> list[JournalTimelineItem]:
     """Merge phase milestones, journal notes, and standalone snapshots chronologically."""
     items: list[JournalTimelineItem] = []
@@ -472,8 +472,8 @@ def build_journal_response(
 ) -> JournalPayload:
     """Build grow-journal, photo-timeline, and run-history payload for ``kraut_control/journal``."""
     resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
-    dash_labels: dict[str, str] = t_section(resolved_lang, "dashboard")
-    card_labels: dict[str, str] = t_section(resolved_lang, "journal_card")
+    dash_labels = t_section(resolved_lang, "dashboard")
+    card_labels = t_section(resolved_lang, "backend_widgets.journal")
 
     entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
     if entry is None:
@@ -481,7 +481,6 @@ def build_journal_response(
             "found": False,
             "language": resolved_lang,
             "empty_message": _not_found_empty_message(growbox, dash_labels),
-            "labels": card_labels,
             "runs": [],
             "timeline": [],
             "snapshots": [],
@@ -624,5 +623,4 @@ def build_journal_response(
             labels=card_labels,
         ),
         "categories": categories,
-        "labels": card_labels,
     }

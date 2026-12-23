@@ -96,7 +96,6 @@ class ClimateTargetsPayload(TypedDict):
     probes: NotRequired[list[ClimateProbeInfo]]
     stratification: NotRequired[ClimateStratificationInfo | None]
     server_now_utc: NotRequired[str]
-    labels: NotRequired[dict[str, str]]
     empty_message: NotRequired[str]
 
 

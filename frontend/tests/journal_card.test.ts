@@ -173,15 +173,6 @@ function makeJournalPayload(overrides: Partial<JournalPayload> = {}): JournalPay
       { id: "training", label: "Training", icon: "mdi:content-cut" },
       { id: "watering_feeding", label: "Watering / Feeding", icon: "mdi:watering-can-outline" },
     ],
-    labels: {
-      title: "Grow Journal & Timeline",
-      day_prefix: "Day",
-      days_unit: "d",
-      add_btn: "Add entry",
-      saved_with_photo: "Journal entry & photo saved.",
-      dark_guard_flowering: "Flowering dark period — live camera photo blocked",
-      play_timelapse: "Play Timelapse GIF",
-    },
     ...overrides,
   };
 }
@@ -1085,7 +1076,6 @@ test("Lit Journal handles sparse payloads, default labels, empty macro timeline,
     snapshots: undefined as unknown as JournalPayload["snapshots"],
     timeline: undefined as unknown as JournalPayload["timeline"],
     categories: undefined as unknown as JournalPayload["categories"],
-    labels: undefined as unknown as JournalPayload["labels"],
   };
 
   try {
@@ -1226,7 +1216,6 @@ test("Lit Journal handles sparse payloads, default labels, empty macro timeline,
         },
       ],
       categories: [{ id: "custom_cat", label: "Custom", icon: "mdi:star" }],
-      labels: undefined as unknown as JournalPayload["labels"],
     };
 
     card.setConfig({ entity: "sensor.fallback_tent" });
@@ -1315,7 +1304,6 @@ test("Lit Journal guards re-entrant in-flight actions and syncs push subscriptio
   URL.revokeObjectURL = () => {};
 
   const payload = makeJournalPayload({
-    labels: undefined as unknown as JournalPayload["labels"],
     timeline: [
       {
         id: "journal-abc",
@@ -3625,7 +3613,7 @@ test("Lit Journal supports trichome_check readouts, composer/edit trichome split
     // 1) Timeline renders 3-segment trichome readout bar
     const readout = root.querySelector('[data-trichome-reading="tri-1"]');
     assert.ok(readout);
-    assert.equal(readout.querySelectorAll(".jr-tri-seg").length, 3);
+    assert.equal(readout.querySelectorAll(".kc-tri-seg").length, 3);
     assert.ok(readout.textContent?.includes("75%"));
 
     // 2) Composer shows trichome inputs when trichome_check is selected and validates sum == 100

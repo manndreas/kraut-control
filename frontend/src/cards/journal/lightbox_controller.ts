@@ -7,7 +7,8 @@
 
 import type { ReactiveController, ReactiveControllerHost } from "lit";
 
-import type { JournalCardI18nKey } from "../../generated/card_i18n.ts";
+import { trapDialogFocus } from "../../components/media_lightbox.ts";
+import type { JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
 import type {
   JournalCameraMeta,
   JournalPayload,
@@ -165,8 +166,9 @@ export class JournalLightboxController implements ReactiveController {
     if (!snap?.image_url) return;
     this._options.enqueueMediaFetch(snap.image_url, { priority: true });
     const L = this._options.getLabels();
-    const climate = formatClimateContext(snap);
-    const ts = formatJournalTimestamp(snap.captured_at, this._options.getLang());
+    const lang = this._options.getLang();
+    const climate = formatClimateContext(snap, lang, L.rh_unit);
+    const ts = formatJournalTimestamp(snap.captured_at, lang);
     this._captionDraft = snap.note || "";
     this._captionDirty = false;
     this._setMedia({
@@ -192,8 +194,9 @@ export class JournalLightboxController implements ReactiveController {
     }
     this._options.enqueueMediaFetch(targetUrl, { priority: true });
     const L = this._options.getLabels();
-    const climate = formatClimateContext(item);
-    const ts = formatJournalTimestamp(item.timestamp_utc, this._options.getLang());
+    const lang = this._options.getLang();
+    const climate = formatClimateContext(item, lang, L.rh_unit);
+    const ts = formatJournalTimestamp(item.timestamp_utc, lang);
     const urlIdx = item.image_urls ? item.image_urls.indexOf(targetUrl) : -1;
     const matchedFilePath =
       urlIdx >= 0 && item.snapshot_paths?.[urlIdx]
@@ -359,29 +362,7 @@ export class JournalLightboxController implements ReactiveController {
   }
 
   private _trapFocus(ev: KeyboardEvent): void {
-    const dialog = this._host.shadowRoot?.querySelector<HTMLElement>(".jr-lightbox-dialog");
-    if (!dialog) return;
-    const focusables = Array.from(
-      dialog.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      ),
-    );
-    if (!focusables.length) {
-      ev.preventDefault();
-      return;
-    }
-    const first = focusables[0];
-    const last = focusables[focusables.length - 1];
-    // Must read shadowRoot.activeElement; document.activeElement stops at the custom element host.
-    const active = this._safeShadowActiveElement();
-    if (ev.shiftKey) {
-      if (!active || active === first || !dialog.contains(active)) {
-        ev.preventDefault();
-        last.focus();
-      }
-    } else if (!active || active === last || !dialog.contains(active)) {
-      ev.preventDefault();
-      first.focus();
-    }
+    const dialog = this._host.shadowRoot?.querySelector<HTMLElement>(".jr-lightbox-dialog") ?? null;
+    trapDialogFocus(this._host.shadowRoot, dialog, ev);
   }
 }

@@ -10,7 +10,7 @@
 
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import type { CustomCardRegistration, HomeAssistant } from "../types.ts";
-import { CARD_METAS } from "./meta.ts";
+import { CARD_METAS, type CardTagName, isDocumentGerman } from "./meta.ts";
 
 export interface LovelaceCardElement extends HTMLElement {
   hass?: HomeAssistant;
@@ -22,7 +22,7 @@ export interface LovelaceCardElement extends HTMLElement {
 export interface LazyCardSpec {
   tagName: string;
   card: CustomCardRegistration;
-  stubConfig: () => Record<string, unknown>;
+  stubConfig: () => object;
   configForm?: () => Record<string, unknown>;
   cardSize: number;
   gridOptions: Record<string, unknown>;
@@ -72,7 +72,7 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
     private _retryAfterMs = 0;
 
     static getStubConfig(): Record<string, unknown> {
-      return spec.stubConfig();
+      return spec.stubConfig() as Record<string, unknown>;
     }
 
     setConfig(config: Record<string, unknown>): void {
@@ -153,12 +153,15 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
         box.setAttribute("role", "alert");
         box.style.cssText =
           "display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 10px;border-radius:6px;background:color-mix(in srgb,var(--error-color,#e53935) 10%,transparent);border:1px solid color-mix(in srgb,var(--error-color,#e53935) 40%,transparent);border-left:3px solid var(--error-color,#e53935);color:var(--primary-text-color);font-size:13px;line-height:1.4;";
+        const isDe = isDocumentGerman();
         const text = document.createElement("span");
-        text.textContent = `Failed to load ${spec.tagName}: ${msg}`;
+        text.textContent = isDe
+          ? `Karte ${spec.tagName} konnte nicht geladen werden: ${msg}`
+          : `Failed to load ${spec.tagName}: ${msg}`;
         const retryBtn = document.createElement("button");
         retryBtn.type = "button";
         retryBtn.className = "kc-lazy-retry";
-        retryBtn.textContent = "Retry";
+        retryBtn.textContent = isDe ? "Erneut versuchen" : "Retry";
         retryBtn.style.cssText =
           "padding:5px 10px;min-height:30px;border-radius:6px;border:1px solid var(--divider-color,rgba(127,127,127,0.36));background:var(--ha-card-background,var(--card-background-color,#fff));color:var(--primary-text-color);font:inherit;font-size:12px;font-weight:600;cursor:pointer;";
         retryBtn.addEventListener("click", () => {
@@ -189,7 +192,7 @@ function registerLazyCard(spec: LazyCardSpec): void {
 }
 
 // Heavy card chunks are loaded on demand; metadata lives in `meta.ts`.
-const _LOADERS: Readonly<Record<string, () => Promise<CustomElementConstructor>>> = {
+const _LOADERS: Readonly<Record<CardTagName, () => Promise<CustomElementConstructor>>> = {
   "kraut-control-status-card": async () =>
     (await import("./status/status-card.ts")).KrautControlStatusCard,
   "kraut-control-nav-card": async () => (await import("./nav/nav-card.ts")).KrautControlNavCard,
@@ -222,7 +225,7 @@ export function registerAllLazyCards(): void {
   for (const meta of CARD_METAS) {
     registerLazyCard({
       ...meta,
-      load: _LOADERS[meta.tagName] as () => Promise<CustomElementConstructor>,
+      load: _LOADERS[meta.tagName],
     });
   }
 }

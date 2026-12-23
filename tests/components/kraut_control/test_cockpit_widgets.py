@@ -579,7 +579,7 @@ async def test_light_cycle_sensor_ws_and_dashboard_sections(hass: HomeAssistant)
     assert lc_payload["dark_period_light_leak_guard"] is True
     assert lc_payload["next_transition_utc"] is not None
     assert lc_payload["next_transition_local"] in ("10:00", "22:00")
-    assert lc_payload["labels"]["heading"] == "24h-Lichtzyklus"
+    assert "labels" not in lc_payload
 
     missing = build_light_cycle_response(hass, growbox="Nonexistent Tent", language="en")
     assert missing["found"] is False
@@ -975,8 +975,7 @@ async def test_widget_formatting_and_lung_room_exclusion_edge_cases(hass: HomeAs
     assert nav_res["run_day"] >= 1
     assert nav_res["carbon_filter_status"] == "ok"
     assert nav_res["carbon_filter_wear_pct"] == 0.0
-    assert "journal_title" in nav_res["labels"]
-    assert nav_res["labels"]["journal_title"] == "Durchgang & Tagebuch"
+    assert "labels" not in nav_res
 
     # High AKF wear surfaces warning/replace status in nav_summary for Cockpit visibility
     from dataclasses import replace
@@ -1005,7 +1004,7 @@ async def test_widget_formatting_and_lung_room_exclusion_edge_cases(hass: HomeAs
     assert lc_power["actual_light_is_on"] is True
     assert lc_power["current_light_power_w"] == 75.4
     assert lc_power["light_power_sensor_entity_id"] == "sensor.wt_light_w"
-    assert lc_power["labels"]["lamp_label"] == "Lampe"
+    assert "labels" not in lc_power
 
 
 async def test_capability_honest_actuator_formatting(
@@ -1034,8 +1033,8 @@ async def test_capability_honest_actuator_formatting(
     )
     from custom_components.kraut_control.i18n import t_section
 
-    labels_de = t_section("de", "actuators_card")
-    labels_en = t_section("en", "actuators_card")
+    labels_de = t_section("de", "backend_widgets.actuators")
+    labels_en = t_section("en", "backend_widgets.actuators")
     now = dt_util.utcnow()
 
     # Binary fan (no SET_SPEED) must not display fake percentage targets.
@@ -1278,8 +1277,8 @@ async def test_composite_kwl_ventilation_row_and_channel_helpers(hass: HomeAssis
     )
     from custom_components.kraut_control.i18n import t_section
 
-    labels_de = t_section("de", "actuators_card")
-    labels_en = t_section("en", "actuators_card")
+    labels_de = t_section("de", "backend_widgets.actuators")
+    labels_en = t_section("en", "backend_widgets.actuators")
     now = dt_util.utcnow()
 
     hass.states.async_set(
@@ -1517,7 +1516,7 @@ async def test_climate_targets_ws_and_dark_intervals(hass: HomeAssistant) -> Non
 
     empty_res = build_climate_targets_response(hass, language="de")
     assert empty_res["found"] is False
-    assert "heading" in empty_res["labels"]
+    assert "labels" not in empty_res
 
     missing_res = build_climate_targets_response(hass, growbox="Ghost Tent", language="de")
     assert missing_res["found"] is False
@@ -1548,7 +1547,7 @@ async def test_climate_targets_ws_and_dark_intervals(hass: HomeAssistant) -> Non
     assert res["targets"]["hard_max_rh_pct"] > 0
     assert res["photoperiod"]["mode"] == "normal"
     assert isinstance(res["dark_intervals"], list)
-    assert res["labels"]["tab_vpd"] == "Blatt-VPD"
+    assert "labels" not in res
 
     await coord.async_select_phase_option("curing")
     await hass.async_block_till_done()
@@ -1925,13 +1924,14 @@ async def test_step1_mold_alert_detail_and_layout_edge_branches(hass: HomeAssist
         CONF_ROOM_TEMP_SENSORS,
         SUBENTRY_TYPE_LUNG_ROOM,
     )
+    from custom_components.kraut_control.coordinator.formatting import format_mold_alert_detail
     from custom_components.kraut_control.frontend.dashboard.lung_rooms_view import (
         _build_lung_room_status_section,
     )
     from custom_components.kraut_control.frontend.dashboard.sections_climate import (
         _build_fine_offsets_section,
     )
-    from custom_components.kraut_control.i18n import format_mold_alert_detail, t_section
+    from custom_components.kraut_control.i18n import t_section
 
     # Combined RH + dew-point spread detail formatting (EN & DE)
     both_en = format_mold_alert_detail(

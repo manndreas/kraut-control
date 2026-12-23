@@ -657,6 +657,7 @@ def build_field_guide_card_config(
     live_telemetry: dict[str, float] | None = None,
     tent_contexts: Sequence[dict[str, Any]] | None = None,
     setup_advisor: Sequence[dict[str, Any]] | None = None,
+    settings_view_path: str | None = None,
 ) -> dict[str, Any]:
     """Build configuration for ``custom:kraut-control-field-guide-card``."""
     lang = normalize_language(language)
@@ -691,6 +692,8 @@ def build_field_guide_card_config(
     if setup_advisor:
         card["setup_advisor"] = list(setup_advisor)
         card["hardware_recipes_url"] = docs_hardware_recipes_url()
+    if settings_view_path:
+        card["settings_view_path"] = settings_view_path
     return card
 
 
@@ -707,6 +710,7 @@ def build_field_guide_view(
     live_telemetry: dict[str, float] | None = None,
     tent_contexts: Sequence[dict[str, Any]] | None = None,
     setup_advisor: Sequence[dict[str, Any]] | None = None,
+    settings_view_path: str | None = None,
 ) -> dict[str, Any]:
     """Build the dedicated ``Field Guide`` Lovelace sections view."""
     lang = normalize_language(language)
@@ -727,6 +731,7 @@ def build_field_guide_view(
                     live_telemetry=live_telemetry,
                     tent_contexts=tent_contexts,
                     setup_advisor=setup_advisor,
+                    settings_view_path=settings_view_path,
                 ),
             ],
         },

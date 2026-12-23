@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import type { FieldGuideLocale } from "../src/types.ts";
+import type { FieldGuideLocale } from "../src/cards/field_guide/types.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 export const LOCALE_DIR = path.join(

@@ -21,7 +21,7 @@ import {
   zoneStatusIcon,
   zoneStatusTone,
 } from "../src/cards/irrigation/irrigation-card.ts";
-import { IRRIGATION_CARD_I18N } from "../src/generated/card_i18n.ts";
+import { IRRIGATION_CARD_I18N } from "../src/generated/i18n/irrigation_card.ts";
 import { dismissFallbackToast } from "../src/toast.ts";
 import type {
   HomeAssistant,
@@ -1185,14 +1185,6 @@ test("CG-14: sensor_unavailable status uses warning tone, paused badge, and supp
       "autopilot",
     ),
     null,
-  );
-  assert.equal(
-    IRRIGATION_CARD_I18N.en.status_sensor_unavailable,
-    "Paused (moisture sensor offline)",
-  );
-  assert.equal(
-    IRRIGATION_CARD_I18N.de.status_sensor_unavailable,
-    "Pausiert (Feuchtesensor offline)",
   );
 });
 

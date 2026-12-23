@@ -15,7 +15,7 @@ export const ACTUATORS_CARD_STYLES = css`
     container-name: ac-card;
   }
 
-  /* Compact chrome when mounted below a section heading card (show_header: false, UX-08). */
+  /* Compact chrome when mounted below a section heading card (show_header: false). */
   ha-card.no-header {
     padding: 6px 16px 8px;
   }
@@ -459,7 +459,7 @@ export const ACTUATORS_CARD_STYLES = css`
     font-weight: 600;
   }
 
-  /* State-aware WCAG AA divergence target pill (UX-09) */
+  /* State-aware WCAG AA divergence target pill */
   .ac-val-target {
     display: inline-flex;
     align-items: center;
@@ -575,7 +575,7 @@ export const ACTUATORS_CARD_STYLES = css`
     flex-shrink: 0;
   }
 
-  /* Row user-limit transparency chip (#25) */
+  /* Row user-limit transparency chip */
   .ac-limit-wrap {
     display: inline-flex;
     align-items: center;
@@ -750,7 +750,7 @@ export const ACTUATORS_CARD_STYLES = css`
     flex-shrink: 0;
   }
 
-  /* Tent climate probes & placement list (#23) */
+  /* Tent climate probes & placement list */
   .ac-sensors-section {
     margin-top: 6px;
   }

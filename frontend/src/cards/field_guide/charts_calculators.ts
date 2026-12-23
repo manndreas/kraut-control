@@ -7,21 +7,13 @@
  * attributes must pass through `esc()`.
  */
 
-import type { FieldGuideUiStrings, NumberBand } from "../../types.ts";
-import { esc } from "./live.ts";
+import type { NumberBand } from "../../types.ts";
 import { calcMetrics, fmtNum } from "./physics.ts";
+import { type ChartLegendItem, esc, renderChartLegendHtml } from "./primitives.ts";
+import type { FieldGuideUiStrings } from "./types.ts";
 
 function _clamp(val: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, val));
-}
-
-interface LegendItem {
-  color: string;
-  label: string;
-  dot?: boolean;
-  dashed?: boolean;
-  ring?: boolean;
-  outline?: boolean;
 }
 
 export interface VpdHeatmapChartArgs {
@@ -136,30 +128,20 @@ export function renderVpdHeatmapSvg({
   const pillX = cx + 9 + pillW > W - padR ? cx - 9 - pillW : cx + 9;
   const pillY = _clamp(cy - pillH / 2, padT + 2, padT + plotH - pillH - 2);
 
-  const zoneLegendItems: LegendItem[] = [
+  const zoneLegendItems: ChartLegendItem[] = [
     { color: "rgba(244, 67, 54, 0.62)", label: t.chart_vpd_low || "<0.4" },
     { color: "rgba(33, 150, 243, 0.62)", label: t.chart_vpd_seedling || "0.4–0.8" },
     { color: "rgba(76, 175, 80, 0.66)", label: t.chart_vpd_veg || "0.8–1.2" },
     { color: "rgba(0, 150, 136, 0.68)", label: t.chart_vpd_flower || "1.2–1.6" },
     { color: "rgba(255, 152, 0, 0.66)", label: t.chart_vpd_high || ">1.6" },
   ];
-  const markerLegendItems: LegendItem[] = [
+  const markerLegendItems: ChartLegendItem[] = [
     { color: "var(--primary-color, #03a9f4)", label: simLabel, dot: true },
     ...(hasLivePoint
       ? [{ color: "var(--primary-text-color, #222)", label: liveLabel, ring: true }]
       : []),
   ];
-  const renderSwatch = (item: LegendItem): string => {
-    const cls = item.ring
-      ? "chart-swatch chart-swatch-ring"
-      : item.outline
-        ? "chart-swatch chart-swatch-outline"
-        : item.dot
-          ? "chart-swatch chart-swatch-dot"
-          : "chart-swatch";
-    return `<span class="chart-legend-item"><span class="${cls}" style="--swatch: ${item.color};"></span>${esc(item.label)}</span>`;
-  };
-  const legend = [...zoneLegendItems, ...markerLegendItems].map(renderSwatch).join("");
+  const legendHtml = renderChartLegendHtml([...zoneLegendItems, ...markerLegendItems]);
 
   const title = t.chart_vpd_map_title || "Leaf VPD map";
   const ariaParts = [
@@ -188,7 +170,7 @@ export function renderVpdHeatmapSvg({
         ${xTicks}
         ${yTicks}
       </svg>
-      <div class="chart-legend">${legend}</div>
+      ${legendHtml}
     </div>
   `;
 }
@@ -274,7 +256,7 @@ export function renderDliChartSvg({
 
   let dliLegend = "";
   if (hasTargetBand || hasLiveDli) {
-    const items: LegendItem[] = [
+    const items: ChartLegendItem[] = [
       { color: "var(--primary-color, #03a9f4)", label: simLabel, dot: true },
     ];
     if (hasTargetBand) {
@@ -291,16 +273,7 @@ export function renderDliChartSvg({
         ring: true,
       });
     }
-    dliLegend = `<div class="chart-legend">${items
-      .map((item) => {
-        const cls = item.ring
-          ? "chart-swatch chart-swatch-ring"
-          : item.outline
-            ? "chart-swatch chart-swatch-outline"
-            : "chart-swatch chart-swatch-dot";
-        return `<span class="chart-legend-item"><span class="${cls}" style="--swatch: ${item.color};"></span>${esc(item.label)}</span>`;
-      })
-      .join("")}</div>`;
+    dliLegend = renderChartLegendHtml(items);
   }
 
   const clipId = `dli-bar-clip-${++_dliClipSeq}`;

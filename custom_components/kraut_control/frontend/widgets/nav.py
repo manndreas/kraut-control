@@ -30,8 +30,7 @@ def build_nav_summary_response(
 ) -> NavSummaryPayload:
     """Build compact live summary counters for ``custom:kraut-control-nav-card``."""
     resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
-    dash_labels: dict[str, str] = t_section(resolved_lang, "dashboard")
-    nav_labels: dict[str, str] = t_section(resolved_lang, "nav_card")
+    dash_labels = t_section(resolved_lang, "dashboard")
 
     entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
     if entry is None:
@@ -39,7 +38,6 @@ def build_nav_summary_response(
             "found": False,
             "language": resolved_lang,
             "empty_message": _not_found_empty_message(growbox, dash_labels),
-            "labels": nav_labels,
         }
 
     coord = entry.runtime_data.coordinator
@@ -110,5 +108,4 @@ def build_nav_summary_response(
         "devices_paused": devices_paused,
         "devices_fault": devices_fault,
         "actuator_entity_ids": actuator_entity_ids,
-        "labels": nav_labels,
     }

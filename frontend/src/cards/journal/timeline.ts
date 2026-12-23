@@ -3,6 +3,7 @@
  * `custom:kraut-control-journal-card`.
  */
 
+import { PHASE_COLORS, phaseAccentColor } from "../../shared/phases.ts";
 import type {
   JournalPhaseSegment,
   JournalRunSummary,
@@ -10,20 +11,10 @@ import type {
   JournalTimelineItem,
 } from "../../types.ts";
 
-export const PHASE_COLORS: Readonly<Record<string, string>> = {
-  seedling: "#84cc16",
-  early_veg: "#22c55e",
-  late_veg: "#10b981",
-  stretch: "#0ea5e9",
-  early_flower: "#f59e0b",
-  late_flower: "#ec4899",
-  drying: "#8b5cf6",
-  curing: "#6366f1",
-};
+export { PHASE_COLORS };
 
 export function phaseColor(phase: string | null | undefined): string {
-  if (!phase) return "#64748b";
-  return PHASE_COLORS[phase] || "#64748b";
+  return phaseAccentColor(phase);
 }
 
 /** Convert an ISO timestamp string to a local calendar key ``YYYY-MM-DD``. */

@@ -182,7 +182,7 @@ export const LIGHT_CYCLE_STYLES = css`
     height: 100%;
   }
 
-  /* Device-pixel-snapped 4px halo housing a centered 2px line: symmetric at DPR 1/2/3 (UX-02). */
+  /* Device-pixel-snapped 4px halo housing a centered 2px line: symmetric at DPR 1/2/3. */
   .lc-now-cursor {
     position: absolute;
     top: -4px;
@@ -458,7 +458,7 @@ export const LIGHT_CYCLE_STYLES = css`
     background: linear-gradient(90deg, #312e81 0%, #ea580c 50%, #fbbf24 100%);
   }
 
-  /* ── Gradual Lights-On Shift Banner (#37) ─────────────────────────────── */
+  /* ── Gradual Lights-On Shift Banner ───────────────────────────────────── */
   .lc-shift-banner {
     margin-bottom: 8px;
     justify-content: space-between;

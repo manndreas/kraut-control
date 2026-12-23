@@ -22,7 +22,10 @@ import { ConfirmActionController } from "../../controllers/confirm_action.ts";
 import { IntervalController } from "../../controllers/interval.ts";
 import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
-import { IRRIGATION_CARD_I18N, type IrrigationCardI18nKey } from "../../generated/card_i18n.ts";
+import {
+  IRRIGATION_CARD_I18N,
+  type IrrigationCardI18nKey,
+} from "../../generated/i18n/irrigation_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import { formatPercent } from "../../shared/format.ts";
 import {
@@ -45,6 +48,9 @@ import { cardConfigForm, cardMeta } from "../meta.ts";
 import {
   callHaService,
   dispatchMoreInfo,
+  escapeAttrValue,
+  renderCardEmptyState,
+  renderCardErrorBox,
   resolveCardLabels,
   resolveCardLang,
   tCard,
@@ -106,13 +112,6 @@ interface ZoneActionError {
   message: string;
 }
 
-function _escapeAttrValue(value: string): string {
-  if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
-    return CSS.escape(value);
-  }
-  return value.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
-}
-
 export class KrautControlIrrigationCard extends LitElement {
   static override styles = [
     KC_TOKENS,
@@ -133,9 +132,7 @@ export class KrautControlIrrigationCard extends LitElement {
   };
 
   static getStubConfig(): IrrigationCardConfig {
-    return cardMeta(
-      "kraut-control-irrigation-card",
-    ).stubConfig() as unknown as IrrigationCardConfig;
+    return cardMeta("kraut-control-irrigation-card").stubConfig();
   }
 
   static getConfigForm(): Record<string, unknown> {
@@ -232,14 +229,14 @@ export class KrautControlIrrigationCard extends LitElement {
   }
 
   private _labels(): Readonly<Record<IrrigationCardI18nKey, string>> {
-    return resolveCardLabels(IRRIGATION_CARD_I18N, this._lang(), this._widget.data?.labels);
+    return resolveCardLabels(IRRIGATION_CARD_I18N, this._lang());
   }
 
   private _t(
     key: IrrigationCardI18nKey,
     params?: Readonly<Record<string, string | number>>,
   ): string {
-    return tCard(IRRIGATION_CARD_I18N, this._lang(), key, this._widget.data?.labels, params);
+    return tCard(IRRIGATION_CARD_I18N, this._lang(), key, params);
   }
 
   private _wsParams(): Record<string, unknown> {
@@ -341,7 +338,7 @@ export class KrautControlIrrigationCard extends LitElement {
 
   private _openConfirm(zoneId: string, action: ConfirmAction): void {
     this._actionError = null;
-    const escaped = _escapeAttrValue(zoneId);
+    const escaped = escapeAttrValue(zoneId);
     this._confirm.open(
       { zoneId, action },
       {
@@ -1090,10 +1087,10 @@ export class KrautControlIrrigationCard extends LitElement {
       return html`
         <ha-card>
           ${this._renderHeader(this._config.growbox)}
-          <div class="kc-empty-state">
-            <ha-icon icon="mdi:watering-can-outline" aria-hidden="true"></ha-icon>
-            <span>${this._t("waiting")}</span>
-          </div>
+          ${renderCardEmptyState({
+            icon: "mdi:watering-can-outline",
+            message: this._t("waiting"),
+          })}
         </ha-card>
       `;
     }
@@ -1121,16 +1118,11 @@ export class KrautControlIrrigationCard extends LitElement {
       return html`
         <ha-card>
           ${this._renderHeader(this._config.growbox)}
-          <div class="kc-error-box" role="alert">
-            <span class="kc-error-msg">
-              <ha-icon icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>
-              <span>${this._widget.error}</span>
-            </span>
-            <button type="button" class="kc-retry-btn" @click=${this._widget.retry}>
-              <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
-              <span>${this._t("retry_btn")}</span>
-            </button>
-          </div>
+          ${renderCardErrorBox({
+            message: this._widget.error,
+            retryLabel: this._t("retry_btn"),
+            onRetry: this._widget.retry,
+          })}
         </ha-card>
       `;
     }
@@ -1139,10 +1131,10 @@ export class KrautControlIrrigationCard extends LitElement {
       return html`
         <ha-card>
           ${this._renderHeader(this._config.growbox)}
-          <div class="kc-empty-state">
-            <ha-icon icon="mdi:watering-can-outline" aria-hidden="true"></ha-icon>
-            <span>${data?.empty_message || this._t("empty_growbox")}</span>
-          </div>
+          ${renderCardEmptyState({
+            icon: "mdi:watering-can-outline",
+            message: data?.empty_message || this._t("empty_growbox"),
+          })}
         </ha-card>
       `;
     }
@@ -1151,10 +1143,10 @@ export class KrautControlIrrigationCard extends LitElement {
       return html`
         <ha-card>
           ${this._renderHeader(data.growbox)}
-          <div class="kc-empty-state">
-            <ha-icon icon="mdi:watering-can-outline" aria-hidden="true"></ha-icon>
-            <span>${this._t("empty_zones")}</span>
-          </div>
+          ${renderCardEmptyState({
+            icon: "mdi:watering-can-outline",
+            message: this._t("empty_zones"),
+          })}
         </ha-card>
       `;
     }

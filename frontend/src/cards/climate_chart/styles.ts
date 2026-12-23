@@ -15,7 +15,7 @@
 import { css } from "lit";
 
 export const CLIMATE_CHART_STYLES = css`
-  /* Prevent mobile scroll-anchoring jumps if transient content changes inside the card (UX-01). */
+  /* Prevent mobile scroll-anchoring jumps if transient content changes inside the card. */
   ha-card {
     overflow-anchor: none;
   }
@@ -235,30 +235,11 @@ export const CLIMATE_CHART_STYLES = css`
     padding: 3px 9px;
   }
   .cc-more-info-btn {
-    appearance: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    box-sizing: border-box;
-    width: 36px;
-    height: 36px;
-    padding: 0;
-    border-radius: var(--kc-radius-m, 10px);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
     color: var(--secondary-text-color);
-    cursor: pointer;
-    flex-shrink: 0;
     --mdc-icon-size: 16px;
-    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
-  }
-  .cc-more-info-btn:hover {
-    border-color: var(--primary-color, #03a9f4);
-    background: var(--kc-hover-bg);
-    color: var(--primary-color, #03a9f4);
   }
 
-  /* ── Horizontal Target Bullet-Gauge ─────────────────────────────────────── */
+  /* ── Horizontal Target Bullet-Gauge (extends KC_BULLET_GAUGE_STYLES) ────── */
   .cc-bullet {
     position: relative;
     width: 100%;
@@ -267,15 +248,6 @@ export const CLIMATE_CHART_STYLES = css`
     align-items: center;
     margin-bottom: 14px;
     user-select: none;
-  }
-  .cc-bullet-track {
-    position: relative;
-    width: 100%;
-    height: 8px;
-    border-radius: var(--kc-radius-pill);
-    background: var(--kc-surface-subtle);
-    overflow: hidden;
-    box-shadow: inset 0 0 0 1px var(--kc-divider);
   }
   .cc-bullet-zone {
     position: absolute;
@@ -307,18 +279,7 @@ export const CLIMATE_CHART_STYLES = css`
     opacity: 0.9;
   }
   .cc-bullet-needle {
-    position: absolute;
-    top: 50%;
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    transform: translate(-50%, -50%);
     background: var(--cc-accent, #0ea5e9);
-    border: 2px solid var(--ha-card-background, var(--card-background-color, #fff));
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.34);
-    box-sizing: border-box;
-    pointer-events: none;
-    z-index: 2;
   }
   .cc-bullet-needle.is-in_range {
     background: #10b981;
@@ -672,22 +633,10 @@ export const CLIMATE_CHART_STYLES = css`
     border-top: 2px dashed var(--error-color, #e53935);
   }
   .cc-strat-chip {
-    display: inline-flex;
-    align-items: center;
     gap: 4px;
     padding: 1px 7px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
-    color: var(--primary-text-color);
-    font-weight: 600;
-    font-size: var(--kc-font-xs, 0.78rem);
     line-height: 1.35;
     --mdc-icon-size: 13px;
-  }
-  .cc-strat-chip.is-warn {
-    border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 55%, transparent);
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 14%, transparent);
   }
   .cc-strat-chip.is-warn ha-icon {
     color: color-mix(in srgb, var(--warning-color, #d97706) 85%, var(--primary-text-color));
@@ -698,27 +647,12 @@ export const CLIMATE_CHART_STYLES = css`
     --kc-tip-gap: 0px;
   }
   .cc-sensors-toggle {
-    appearance: none;
-    display: inline-flex;
-    align-items: center;
     gap: 4px;
     margin-left: auto;
     padding: 1px 8px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
     color: var(--secondary-text-color);
-    font-family: inherit;
-    font-size: var(--kc-font-xs, 0.78rem);
-    font-weight: 600;
     line-height: 1.35;
-    cursor: pointer;
     --mdc-icon-size: 13px;
-    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
-  }
-  .cc-sensors-toggle:hover {
-    border-color: var(--primary-color, #03a9f4);
-    color: var(--primary-text-color);
   }
   .cc-sensors-toggle.is-active {
     border-color: color-mix(in srgb, var(--cc-accent, #0ea5e9) 70%, transparent);

@@ -9,9 +9,18 @@ import {
   tCard,
   unrefTimer,
 } from "../src/cards/shared.ts";
-import { CLIMATE_CHART_I18N, NAV_CARD_I18N } from "../src/generated/card_i18n.ts";
+import { syncNativeDialogModal, trapDialogFocus } from "../src/components/media_lightbox.ts";
+import { CLIMATE_CHART_I18N } from "../src/generated/i18n/climate_chart.ts";
+import { NAV_CARD_I18N } from "../src/generated/i18n/nav_card.ts";
+import { isSafeHttpUrl } from "../src/markdown.ts";
 import { defineElementOnce, registerCustomCard } from "../src/registry.ts";
-import { formatCompactDecimal, formatDecimal, formatPercent } from "../src/shared/format.ts";
+import {
+  formatCompactDecimal,
+  formatDecimal,
+  formatDuration,
+  formatPercent,
+  resolveIntlLocale,
+} from "../src/shared/format.ts";
 import type { CustomCardRegistration, HomeAssistant } from "../src/types.ts";
 
 describe("registry helpers", () => {
@@ -168,7 +177,7 @@ describe("cards/shared utilities", () => {
     ]);
   });
 
-  it("resolves typed card i18n strings from generated catalogs with overrides and params (XB-04)", () => {
+  it("resolves typed card i18n strings from per-card generated catalogs with params", () => {
     expect(normalizeCardLocale("de-AT")).toBe("de");
     expect(normalizeCardLocale("DE_CH")).toBe("de");
     expect(normalizeCardLocale("en-GB")).toBe("en");
@@ -177,26 +186,15 @@ describe("cards/shared utilities", () => {
 
     expect(tCard(CLIMATE_CHART_I18N, "de-DE", "empty_growbox")).toBe("Keine Growbox gefunden.");
     expect(tCard(CLIMATE_CHART_I18N, "en", "empty_growbox")).toBe("No growbox found.");
-    expect(tCard(NAV_CARD_I18N, "de", "day_count", undefined, { count: 14 })).toBe("Tag 14");
-    expect(
-      tCard(NAV_CARD_I18N, "de", "day_count", { day_count: "Custom {count}" }, { count: 7 }),
-    ).toBe("Custom 7");
+    expect(tCard(NAV_CARD_I18N, "de", "day_count", { count: 14 })).toBe("Tag 14");
 
-    // Without overrides returns the generated readonly catalog directly
+    // Returns the generated readonly catalog directly with zero copying
     const baseDe = resolveCardLabels(CLIMATE_CHART_I18N, "de");
     expect(baseDe).toBe(CLIMATE_CHART_I18N.de);
-
-    // With overrides merges non-empty keys without mutating the source catalog
-    const merged = resolveCardLabels(CLIMATE_CHART_I18N, "de", {
-      heading: "Mein Klima",
-      loading: "",
-    });
-    expect(merged.heading).toBe("Mein Klima");
-    expect(merged.loading).toBe(CLIMATE_CHART_I18N.de.loading);
     expect(CLIMATE_CHART_I18N.de.heading).toBe("Klimaverlauf");
   });
 
-  it("formats compact decimals cleanly without negative zero or trailing zeros", () => {
+  it("formats compact decimals, durations, and Intl locales cleanly", () => {
     expect(formatCompactDecimal(-0.0001, 1, "en")).toBe("0");
     expect(formatCompactDecimal(-0.0001, 2, "de")).toBe("0");
     expect(formatCompactDecimal(24.999, 1, "en")).toBe("25");
@@ -207,5 +205,116 @@ describe("cards/shared utilities", () => {
     expect(formatDecimal(12.4, 1, "de")).toBe("12,4");
     expect(formatPercent(54, 0, "en")).toBe("54%");
     expect(formatPercent(54, 0, "de")).toBe("54 %");
+
+    expect(resolveIntlLocale("de-AT")).toBe("de-DE");
+    expect(resolveIntlLocale("en-US")).toBe("en-GB");
+
+    expect(formatDuration(18 * 60, "en", { style: "spaced", includeDays: true })).toBe("18 min");
+    expect(formatDuration(102 * 60, "de", { style: "spaced", includeDays: true })).toBe(
+      "1 Std. 42 Min.",
+    );
+    expect(formatDuration(27 * 3600, "en", { style: "spaced", includeDays: true })).toBe("1 d 3 h");
+    expect(formatDuration(24 * 3600, "de", { style: "spaced", includeDays: true })).toBe("1 T");
+    expect(formatDuration(45, "en", { style: "compact", includeSeconds: true })).toBe("45 s");
+    expect(formatDuration(1840, "en", { style: "compact", includeSeconds: true })).toBe("30m 40s");
+    expect(formatDuration(1840, "de", { style: "compact", includeSeconds: true })).toBe(
+      "30 Min. 40 s",
+    );
+    expect(formatDuration(Number.NaN, "en", { style: "compact", includeSeconds: true })).toBe(
+      "0 s",
+    );
+  });
+});
+
+describe("URL safety and native dialog lightbox helpers", () => {
+  it("validates http/https URLs strictly via isSafeHttpUrl", () => {
+    expect(isSafeHttpUrl("https://example.com/path?a=1#top")).toBe(true);
+    expect(isSafeHttpUrl("http://homeassistant.local:8123/lovelace")).toBe(true);
+    expect(isSafeHttpUrl("  https://example.com/trimmed  ")).toBe(true);
+    expect(isSafeHttpUrl("javascript:alert(1)")).toBe(false);
+    expect(isSafeHttpUrl("data:text/html,<script>1</script>")).toBe(false);
+    expect(isSafeHttpUrl("https://example.com/with space")).toBe(false);
+    expect(isSafeHttpUrl('https://example.com/"quote')).toBe(false);
+    expect(isSafeHttpUrl("https://example.com/'single")).toBe(false);
+    expect(isSafeHttpUrl("https://example.com/<tag>")).toBe(false);
+    expect(isSafeHttpUrl("")).toBe(false);
+  });
+
+  it("syncNativeDialogModal uses showModal when available and falls back to open attribute", () => {
+    syncNativeDialogModal(undefined);
+    const dlg = document.createElement("dialog");
+    document.body.appendChild(dlg);
+    try {
+      let showCalls = 0;
+      dlg.showModal = () => {
+        showCalls += 1;
+        dlg.setAttribute("open", "");
+      };
+
+      syncNativeDialogModal(dlg);
+      expect(showCalls).toBe(1);
+      expect(dlg.hasAttribute("open")).toBe(true);
+
+      // Calling again while already open is a no-op
+      syncNativeDialogModal(dlg);
+      expect(showCalls).toBe(1);
+
+      // Fallback when showModal throws (e.g. non-modal edge case)
+      dlg.removeAttribute("open");
+      dlg.showModal = () => {
+        throw new Error("not supported");
+      };
+      syncNativeDialogModal(dlg);
+      expect(dlg.hasAttribute("open")).toBe(true);
+    } finally {
+      dlg.remove();
+    }
+  });
+
+  it("trapDialogFocus traps Tab even with a single focusable button and wraps across multiple", () => {
+    const host = document.createElement("div");
+    const root = host.attachShadow({ mode: "open" });
+    const dlg = document.createElement("dialog");
+    root.appendChild(dlg);
+    document.body.appendChild(host);
+    try {
+      // Empty dialog still prevents Tab escape
+      const emptyTab = new KeyboardEvent("keydown", { key: "Tab", cancelable: true });
+      trapDialogFocus(root, dlg, emptyTab);
+      expect(emptyTab.defaultPrevented).toBe(true);
+
+      // Single focusable element keeps focus pinned inside dialog
+      const onlyBtn = document.createElement("button");
+      onlyBtn.textContent = "Close";
+      dlg.appendChild(onlyBtn);
+      onlyBtn.focus();
+      const singleTab = new KeyboardEvent("keydown", { key: "Tab", cancelable: true });
+      trapDialogFocus(root, dlg, singleTab);
+      expect(singleTab.defaultPrevented).toBe(true);
+      expect(root.activeElement).toBe(onlyBtn);
+
+      // Multiple focusable elements wrap forward and backward
+      const secondBtn = document.createElement("button");
+      secondBtn.textContent = "Next";
+      dlg.appendChild(secondBtn);
+
+      secondBtn.focus();
+      const fwdTab = new KeyboardEvent("keydown", { key: "Tab", cancelable: true });
+      trapDialogFocus(root, dlg, fwdTab);
+      expect(fwdTab.defaultPrevented).toBe(true);
+      expect(root.activeElement).toBe(onlyBtn);
+
+      onlyBtn.focus();
+      const backTab = new KeyboardEvent("keydown", {
+        key: "Tab",
+        shiftKey: true,
+        cancelable: true,
+      });
+      trapDialogFocus(root, dlg, backTab);
+      expect(backTab.defaultPrevented).toBe(true);
+      expect(root.activeElement).toBe(secondBtn);
+    } finally {
+      host.remove();
+    }
   });
 });

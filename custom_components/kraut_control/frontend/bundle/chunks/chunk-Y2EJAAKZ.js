@@ -1,0 +1,2 @@
+// KrautControl Frontend Bundle (TypeScript + Lit + esbuild). Edit frontend/src/ and run `npm run build`.
+var r={seedling:"#84cc16",early_veg:"#22c55e",late_veg:"#10b981",stretch:"#0ea5e9",early_flower:"#f59e0b",late_flower:"#ec4899",drying:"#8b5cf6",curing:"#6366f1"};function t(e){return e&&r[e]||"#64748b"}function n(e){switch(e){case"good":return"ok";case"warn":return"warn";case"poor":return"error";default:return"muted"}}export{t as a,n as b};

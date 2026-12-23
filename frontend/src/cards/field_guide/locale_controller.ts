@@ -6,7 +6,8 @@
 import type { ReactiveController, ReactiveControllerHost } from "lit";
 
 import { extractHaErrorMessage } from "../../errors.ts";
-import type { FieldGuideConfig, FieldGuideLocale } from "../../types.ts";
+import type { FieldGuideConfig } from "../../types.ts";
+import type { FieldGuideLocale } from "./types.ts";
 
 const DEFAULT_LOCALE_BASE = "/kraut_control_static/field_guide_locale";
 

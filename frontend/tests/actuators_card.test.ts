@@ -101,19 +101,6 @@ test("Lit Actuators card renders devices, opens more-info, and calls exclusion s
         power_w: null,
       },
     ],
-    labels: {
-      heading: "Regulated Devices",
-      pause_btn: "Pause",
-      resume_btn: "Resume",
-      cancel_btn: "Cancel",
-      opt_30m: "30 min",
-      opt_2h: "2 h",
-      opt_24h: "24 h",
-      opt_indefinite: "Until resumed",
-      paused_indefinite: "Paused · Manual",
-      summary_excluded: "{count} paused",
-      p0_safety_note: "P0 emergency cutoffs remain active even while paused.",
-    },
   };
 
   const serviceCalls: Array<{
@@ -357,7 +344,6 @@ test("Lit Actuators card auto-refreshes on power-sensor and status last_updated 
         power_sensor_entity_id: "sensor.grow_led_power",
       },
     ],
-    labels: { heading: "Regulated Devices", pause_btn: "Pause" },
   });
 
   const baseStates = {
@@ -683,20 +669,6 @@ test("Lit Actuators card supports role grouping, extend pause (+), scope-isolate
         extract_entity_id: "fan.room_extract",
       },
     ],
-    labels: {
-      heading: "Regulated Devices",
-      pause_btn: "Pause",
-      resume_btn: "Resume",
-      extend_btn: "Extend pause",
-      resume_all_btn: "Resume all",
-      opt_plus_30m: "+30 min",
-      opt_plus_2h: "+2 h",
-      opt_plus_24h: "+24 h",
-      opt_indefinite: "Until resumed",
-      cancel_btn: "Cancel",
-      summary_excluded: "{count} paused",
-      summary_holds: "{count} manual hold",
-    },
   };
 
   const baseStates: HomeAssistant["states"] = {
@@ -902,7 +874,7 @@ test("Lit Actuators card handles push subscriptions, forced refresh, and push er
     await settle(el);
     assert.ok(el.shadowRoot!.textContent!.includes("65%"));
 
-    // Triggering a pause action calls forced refresh via _wsSub.refresh()
+    // Triggering a pause action when subscribed skips redundant callWS refresh (push delivers update)
     el.shadowRoot!.querySelector<HTMLButtonElement>(".ac-pause-btn")!.click();
     await settle(el);
     const btn24h = Array.from(
@@ -912,7 +884,10 @@ test("Lit Actuators card handles push subscriptions, forced refresh, and push er
     await settle(el);
     assert.equal(serviceCalls.length, 1);
     assert.equal(serviceCalls[0].duration_minutes, 1440);
-    assert.ok(fallbackWsMsgs.some((m) => m.type === "kraut_control/actuator_overview"));
+    assert.equal(
+      fallbackWsMsgs.some((m) => m.type === "kraut_control/actuator_overview"),
+      false,
+    );
 
     el.setConfig({});
     el.hass = {
@@ -1460,8 +1435,9 @@ test("Lit Actuators card handles empty, not-found, fault/off groups, power debou
 test("Lit Actuators card awaits push refresh, reconciles/escapes menu, locks resume-all, and tears down on null hass", async () => {
   let pushCb: ((payload: unknown) => void) | null = null;
   let unsubCalls = 0;
-  let resolveRefresh!: (payload: ActuatorOverviewPayload) => void;
+  let resolveSvc!: () => void;
   let svcCalls = 0;
+  let wsRefreshCalls = 0;
 
   const makeDev = (excluded: boolean) => ({
     actuator_id: "fan.exh",
@@ -1519,12 +1495,15 @@ test("Lit Actuators card awaits push refresh, reconciles/escapes menu, locks res
           };
         },
       },
-      callWS: <T>(): Promise<T> =>
-        new Promise<T>((r) => {
-          resolveRefresh = r as (payload: ActuatorOverviewPayload) => void;
-        }),
-      callService: async () => {
+      callWS: async <T>(): Promise<T> => {
+        wsRefreshCalls += 1;
+        return pausedPayload as T;
+      },
+      callService: () => {
         svcCalls += 1;
+        return new Promise<void>((r) => {
+          resolveSvc = r;
+        });
       },
     };
     await settle(el);
@@ -1543,6 +1522,14 @@ test("Lit Actuators card awaits push refresh, reconciles/escapes menu, locks res
     await settle(el);
     assert.equal(root.querySelector(".ac-menu"), null);
 
+    // Document-level Escape also closes the duration menu cleanly
+    root.querySelector<HTMLButtonElement>(".ac-extend-btn")!.click();
+    await settle(el);
+    assert.ok(root.querySelector('.ac-menu[data-menu-mode="extend"]'));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await settle(el);
+    assert.equal(root.querySelector(".ac-menu"), null);
+
     // Open Extend menu -> remote push resumes device -> menu reconciles & closes automatically
     root.querySelector<HTMLButtonElement>(".ac-extend-btn")!.click();
     await settle(el);
@@ -1551,7 +1538,7 @@ test("Lit Actuators card awaits push refresh, reconciles/escapes menu, locks res
     await settle(el);
     assert.equal(root.querySelector(".ac-menu"), null);
 
-    // Busy lock & disabled Resume-all persist until the post-action push refresh resolves
+    // Busy lock & disabled Resume-all persist while service call is in flight (no redundant callWS when subscribed)
     pushCb!(pausedPayload);
     await settle(el);
     root.querySelector<HTMLButtonElement>(".ac-resume-btn")!.click();
@@ -1560,7 +1547,10 @@ test("Lit Actuators card awaits push refresh, reconciles/escapes menu, locks res
     assert.equal(root.querySelector<HTMLButtonElement>(".ac-resume-btn")!.disabled, true);
     assert.equal(root.querySelector<HTMLButtonElement>(".ac-resume-all-btn")!.disabled, true);
 
-    resolveRefresh({ ...pausedPayload, excluded_count: 0, devices: [makeDev(false)] });
+    resolveSvc();
+    await settle(el);
+    assert.equal(wsRefreshCalls, 0);
+    pushCb!({ ...pausedPayload, excluded_count: 0, devices: [makeDev(false)] });
     await settle(el);
     assert.ok(root.querySelector(".ac-pause-btn"));
 

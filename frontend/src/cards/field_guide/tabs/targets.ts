@@ -8,13 +8,9 @@ import { unsafeHTML } from "lit/directives/unsafe-html.js";
 export { TARGETS_TAB_STYLES as TAB_STYLES } from "./styles_targets.ts";
 
 import type {
+  ActiveEntrySummary,
   FieldGuideConfig,
-  FieldGuideLocale,
-  GeneticsMode,
-  LiveEntryChartPoint,
-  LiveTentReading,
-  LiveZoneReading,
-  PhaseChartMetric,
+  NumberBand,
   PhaseReference,
   SubstrateReference,
   TentContext,
@@ -22,6 +18,17 @@ import type {
 import { renderPhaseProfileChartSvg, renderSubstrateVwcChartSvg } from "../charts_targets.ts";
 import { dliLiveBadgeClass, renderTargetsExtraLiveBar } from "../live.ts";
 import { bandClass, fmtNum } from "../physics.ts";
+import { renderLiveChip } from "../primitives.ts";
+import type {
+  FieldGuideLocale,
+  GeneticsMode,
+  LiveEntryChartPoint,
+  LiveTentReading,
+  LiveZoneReading,
+  PhaseChartMetric,
+} from "../types.ts";
+
+const AKF_MAX_RH_PCT = 68;
 
 export interface TargetsTabCallbacks {
   onSelectPhaseMetric: (metric: PhaseChartMetric) => void;
@@ -41,7 +48,7 @@ export interface TargetsTabArgs {
   activeCtx: TentContext | null;
   live: LiveTentReading | null;
   liveEntries: readonly LiveEntryChartPoint[];
-  allLiveZones: readonly LiveZoneReading[];
+  allLiveZones?: readonly LiveZoneReading[];
   checklistOpen?: boolean;
   callbacks: TargetsTabCallbacks;
 }
@@ -54,41 +61,81 @@ function _renderInlineLiveChip(args: {
   openDetailsLabel: string;
   onOpenEntity?: (entityId: string) => void;
 }): TemplateResult {
-  const { badgeCls, text, title = "", entityId, openDetailsLabel, onOpenEntity } = args;
-  const indicator =
-    badgeCls === "badge-danger"
-      ? html`<ha-icon class="targets-live-status-icon" icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>`
-      : badgeCls === "badge-warn"
-        ? html`<ha-icon class="targets-live-status-icon" icon="mdi:alert-outline" aria-hidden="true"></ha-icon>`
-        : html`<span class="targets-live-dot" aria-hidden="true"></span>`;
-
-  if (entityId && onOpenEntity) {
-    const fullTitle = title ? `${title} · ${openDetailsLabel}` : openDetailsLabel;
-    return html`
-      <div class="target-live-row">
-        <button
-          type="button"
-          class="targets-live-chip live-inline is-clickable ${badgeCls}"
-          data-entity-id=${entityId}
-          title=${fullTitle}
-          @click=${() => onOpenEntity(entityId)}
-        >
-          ${indicator}
-          <span>${text}</span>
-          <ha-icon class="targets-live-ext" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
-        </button>
-      </div>
-    `;
-  }
-
   return html`
     <div class="target-live-row">
-      <span class="targets-live-chip live-inline ${badgeCls}" title=${title || nothing}>
-        ${indicator}
-        <span>${text}</span>
-      </span>
+      ${renderLiveChip({
+        value: args.text,
+        badgeCls: args.badgeCls,
+        title: args.title,
+        entityId: args.entityId,
+        openDetailsLabel: args.openDetailsLabel,
+        onOpenEntity: args.onOpenEntity,
+        compact: true,
+        className: "targets-live-chip live-inline",
+      })}
     </div>
   `;
+}
+
+function _matchesTentEntry(entry: ActiveEntrySummary, activeCtx: TentContext | null): boolean {
+  if (!activeCtx) return false;
+  if (activeCtx.entry_id && entry.entry_id) {
+    return entry.entry_id === activeCtx.entry_id;
+  }
+  const targetName = String(activeCtx.name || "")
+    .trim()
+    .toLowerCase();
+  if (!targetName) return false;
+  return (
+    String(entry.name || "")
+      .trim()
+      .toLowerCase() === targetName
+  );
+}
+
+function _resolveTentPhases(
+  phases: readonly PhaseReference[],
+  activeCtx: TentContext | null,
+  autoHrs: number,
+): readonly PhaseReference[] {
+  const hasAkfOverride =
+    activeCtx !== null &&
+    (activeCtx.carbon_filter_installed !== undefined ||
+      activeCtx.propagation_dome_used !== undefined);
+  const akfCapEnabled =
+    (activeCtx?.carbon_filter_installed ?? true) && !activeCtx?.propagation_dome_used;
+
+  return phases.map((p) => {
+    let next = p;
+    if (hasAkfOverride) {
+      const rawRh = p.unclipped_rh_pct ?? p.target_rh_pct;
+      const exceedsAkf = rawRh[1] > AKF_MAX_RH_PCT || p.hard_max_rh_pct > AKF_MAX_RH_PCT;
+      const akfCapActive = akfCapEnabled && exceedsAkf;
+      const targetRh: NumberBand = akfCapActive
+        ? [Math.min(rawRh[0], AKF_MAX_RH_PCT), Math.min(rawRh[1], AKF_MAX_RH_PCT)]
+        : [rawRh[0], rawRh[1]];
+      const hardMaxRh = akfCapActive ? AKF_MAX_RH_PCT : Math.max(p.hard_max_rh_pct, rawRh[1]);
+      next = {
+        ...next,
+        target_rh_pct: targetRh,
+        akf_rh_cap_active: akfCapActive,
+        hard_max_rh_pct: hardMaxRh,
+      };
+    }
+    if (next.photoperiod_h > 0 && next.dli_mol_m2_d && autoHrs > 0) {
+      if (next.autoflower_h !== autoHrs || !next.ppfd_auto) {
+        next = {
+          ...next,
+          autoflower_h: autoHrs,
+          ppfd_auto: [
+            Math.round((next.dli_mol_m2_d[0] * 1_000_000) / (autoHrs * 3600)),
+            Math.round((next.dli_mol_m2_d[1] * 1_000_000) / (autoHrs * 3600)),
+          ],
+        };
+      }
+    }
+    return next;
+  });
 }
 
 function _splitChecklistItem(item: string): { lead: string; rest: string } {
@@ -120,35 +167,45 @@ export function renderTargetsTab({
   const t = loc.ui;
   const sep = loc.decimal_sep || ".";
   const activePhase = activeCtx?.phase || config.active_phase || null;
-  const activeSub = config.active_substrate || null;
+  const activeSub = activeCtx?.substrates?.[0] || config.active_substrate || null;
   const activeEntries = Array.isArray(config.active_entries) ? config.active_entries : null;
   const isMultiTent = Boolean(activeEntries && activeEntries.length >= 2);
-  const deviatingEntries = activeEntries
-    ? activeEntries.filter((e) => Array.isArray(e.deviations) && e.deviations.length > 0)
+  const scopedEntries =
+    activeEntries && activeCtx && activeEntries.some((e) => _matchesTentEntry(e, activeCtx))
+      ? activeEntries.filter((e) => _matchesTentEntry(e, activeCtx))
+      : activeEntries;
+  const deviatingEntries = scopedEntries
+    ? scopedEntries.filter((e) => Array.isArray(e.deviations) && e.deviations.length > 0)
     : [];
 
   const isAuto = genetics === "autoflower";
-  const autoHrs = Number(config.autoflower_hours_on) || 18;
+  const autoHrs =
+    (typeof activeCtx?.autoflower_hours_on === "number" &&
+    Number.isFinite(activeCtx.autoflower_hours_on) &&
+    activeCtx.autoflower_hours_on > 0
+      ? activeCtx.autoflower_hours_on
+      : Number(config.autoflower_hours_on)) || 18;
   const autoOff = Math.max(0, Math.round((24 - autoHrs) * 10) / 10);
   const autoSchedule = `${fmtNum(autoHrs, sep)}/${fmtNum(autoOff, sep)}`;
   const autoBtnLabel = t.targets_genetics_auto.replace("{sched}", autoSchedule);
+  const effectivePhases = _resolveTentPhases(phases, activeCtx, autoHrs);
 
-  const anyAkfCap = phases.some((p) => Boolean(p.akf_rh_cap_active));
-  const actualPrefix = t.live_actual_prefix || "Live";
-  const openDetailsLabel = t.live_open_details || (sep === "," ? "Details öffnen" : "Open details");
-  const nightShort = t.chart_night_short || (sep === "," ? "Nacht" : "Night");
-  const vegShort = t.targets_veg_short || (sep === "," ? "Vegi" : "Veg");
-  const flowerShort = t.targets_flower_short || (sep === "," ? "Blüte" : "Flower");
+  const anyAkfCap = effectivePhases.some((p) => Boolean(p.akf_rh_cap_active));
+  const actualPrefix = t.live_actual_prefix;
+  const openDetailsLabel = t.live_open_details;
+  const nightShort = t.chart_night_short;
+  const vegShort = t.targets_veg_short;
+  const flowerShort = t.targets_flower_short;
 
   const metricOptions: ReadonlyArray<{ key: PhaseChartMetric; label: string }> = [
-    { key: "vpd", label: t.chart_metric_vpd || "Leaf VPD" },
-    { key: "temp", label: t.chart_metric_temp || "Temp °C" },
-    { key: "rh", label: t.chart_metric_rh || "RH %" },
-    { key: "dli", label: t.chart_metric_dli || "DLI" },
+    { key: "vpd", label: t.chart_metric_vpd },
+    { key: "temp", label: t.chart_metric_temp },
+    { key: "rh", label: t.chart_metric_rh },
+    { key: "dli", label: t.chart_metric_dli },
   ];
 
   const phaseChartSvg = renderPhaseProfileChartSvg({
-    phases,
+    phases: effectivePhases,
     metric: phaseMetric,
     lang,
     sep,
@@ -159,13 +216,14 @@ export function renderTargetsTab({
     t,
   });
 
+  const focusedLiveZones = live ? live.zones : allLiveZones || [];
   const substrateChartSvg = renderSubstrateVwcChartSvg({
     substrates,
     lang,
     sep,
     activeSub,
-    activeEntries,
-    liveZones: allLiveZones.length ? allLiveZones : live?.zones || [],
+    activeEntries: scopedEntries,
+    liveZones: focusedLiveZones,
     t,
   });
 
@@ -219,9 +277,9 @@ export function renderTargetsTab({
       <div class="targets-bar">
         <div class="targets-sec-head">
           <ha-icon icon="mdi:chart-timeline-variant" aria-hidden="true"></ha-icon>
-          <span>${t.chart_phase_title || t.targets_phases}</span>
+          <span>${t.chart_phase_title}</span>
         </div>
-        <div class="kc-segmented targets-metric-seg" role="group" aria-label=${t.chart_phase_title || t.targets_phases}>
+        <div class="kc-segmented targets-metric-seg" role="group" aria-label=${t.chart_phase_title}>
           ${metricOptions.map(
             (m) => html`
               <button
@@ -281,7 +339,7 @@ export function renderTargetsTab({
               </tr>
             </thead>
             <tbody>
-              ${phases.map((p) => {
+              ${effectivePhases.map((p) => {
                 const matchedTents = activeEntries
                   ? activeEntries.filter((e) => e.phase === p.phase).map((e) => e.name)
                   : [];

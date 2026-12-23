@@ -11,7 +11,7 @@
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 
 import { WidgetDataController } from "../../controllers/widget_data.ts";
-import { PHASE_TIP_CARD_I18N } from "../../generated/card_i18n.ts";
+import { PHASE_TIP_CARD_I18N } from "../../generated/i18n/phase_tip_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import {
   KC_BUTTON_STYLES,
@@ -21,11 +21,13 @@ import {
   KC_TOKENS,
 } from "../../styles/tokens.ts";
 import type { HomeAssistant, PhaseTipPayload, PhaseTipTarget } from "../../types.ts";
-import { cardMeta } from "../meta.ts";
+import { cardConfigForm, cardMeta } from "../meta.ts";
 import {
   dispatchMoreInfo,
   isGermanLang,
   navigateToLovelacePath,
+  renderCardEmptyState,
+  renderCardErrorBox,
   resolveCardLang,
   tCard,
 } from "../shared.ts";
@@ -78,7 +80,11 @@ export class KrautControlPhaseTipCard extends LitElement {
   };
 
   static getStubConfig(): PhaseTipCardConfig {
-    return cardMeta("kraut-control-phase-tip-card").stubConfig() as unknown as PhaseTipCardConfig;
+    return cardMeta("kraut-control-phase-tip-card").stubConfig();
+  }
+
+  static getConfigForm(): Record<string, unknown> {
+    return cardConfigForm("kraut-control-phase-tip-card");
   }
 
   private readonly _widget: WidgetDataController<PhaseTipPayload>;
@@ -188,16 +194,11 @@ export class KrautControlPhaseTipCard extends LitElement {
     if (error && !data?.found) {
       return html`
         <ha-card>
-          <div class="kc-error-box" role="alert">
-            <span class="kc-error-msg">
-              <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
-              <span>${error}</span>
-            </span>
-            <button type="button" class="kc-retry-btn" @click=${this._widget.retry}>
-              <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
-              <span>${tCard(PHASE_TIP_CARD_I18N, lang, "retry")}</span>
-            </button>
-          </div>
+          ${renderCardErrorBox({
+            message: error,
+            retryLabel: tCard(PHASE_TIP_CARD_I18N, lang, "retry"),
+            onRetry: this._widget.retry,
+          })}
         </ha-card>
       `;
     }
@@ -227,10 +228,10 @@ export class KrautControlPhaseTipCard extends LitElement {
       }
       return html`
         <ha-card>
-          <div class="kc-empty-state">
-            <ha-icon icon="mdi:sprout-outline" aria-hidden="true"></ha-icon>
-            <span>${tCard(PHASE_TIP_CARD_I18N, lang, "waiting")}</span>
-          </div>
+          ${renderCardEmptyState({
+            icon: "mdi:sprout-outline",
+            message: tCard(PHASE_TIP_CARD_I18N, lang, "waiting"),
+          })}
         </ha-card>
       `;
     }
@@ -238,12 +239,10 @@ export class KrautControlPhaseTipCard extends LitElement {
     if (!data.found) {
       return html`
         <ha-card>
-          <div class="kc-empty-state">
-            <ha-icon icon="mdi:sprout-outline" aria-hidden="true"></ha-icon>
-            <span>
-              ${data.empty_message || tCard(PHASE_TIP_CARD_I18N, lang, "empty_growbox")}
-            </span>
-          </div>
+          ${renderCardEmptyState({
+            icon: "mdi:sprout-outline",
+            message: data.empty_message || tCard(PHASE_TIP_CARD_I18N, lang, "empty_growbox"),
+          })}
         </ha-card>
       `;
     }
@@ -293,18 +292,12 @@ export class KrautControlPhaseTipCard extends LitElement {
 
         ${
           error
-            ? html`
-              <div class="kc-error-box pt-refresh-error" role="alert">
-                <span class="kc-error-msg">
-                  <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
-                  <span>${error}</span>
-                </span>
-                <button type="button" class="kc-retry-btn" @click=${this._widget.retry}>
-                  <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
-                  <span>${tCard(PHASE_TIP_CARD_I18N, lang, "retry")}</span>
-                </button>
-              </div>
-            `
+            ? renderCardErrorBox({
+                message: error,
+                retryLabel: tCard(PHASE_TIP_CARD_I18N, lang, "retry"),
+                onRetry: this._widget.retry,
+                extraClass: "pt-refresh-error",
+              })
             : nothing
         }
 

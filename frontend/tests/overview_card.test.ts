@@ -19,7 +19,7 @@ import {
   resolveOverviewTimers,
   shouldPollCameraPreview,
 } from "../src/cards/overview/overview-card.ts";
-import { STATUS_CARD_I18N } from "../src/generated/card_i18n.ts";
+import { STATUS_CARD_I18N } from "../src/generated/i18n/status_card.ts";
 import type { GrowboxOverviewPayload, HassConnection } from "../src/types.ts";
 import { settle, setupDom } from "./dom_helper.ts";
 

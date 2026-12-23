@@ -368,63 +368,14 @@ export const OVERVIEW_CARD_STYLES = css`
     overflow-wrap: anywhere;
   }
 
-  .ov-override-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
   .ov-chip {
     min-height: 26px;
     padding: 3px 9px;
-    background: color-mix(in srgb, var(--ov-chip-accent, var(--warning-color, #f59e0b)) 10%, transparent);
-    border-color: color-mix(in srgb, var(--ov-chip-accent, var(--warning-color, #f59e0b)) 28%, transparent);
-  }
-
-  .ov-chip ha-icon:not(.ov-drill-icon) {
-    color: color-mix(
-      in srgb,
-      var(--ov-chip-accent, var(--warning-color, #f59e0b)) 66%,
-      var(--primary-text-color)
-    );
-  }
-
-  .ov-chip.kind-manual_hold {
-    --ov-chip-accent: #fb8c00;
-  }
-
-  .ov-chip.kind-inspection_light,
-  .ov-chip.kind-climate_conflict,
-  .ov-chip.kind-limited_info,
-  .ov-chip.kind-action_hint_info {
-    --ov-chip-accent: var(--info-color, #039be5);
-  }
-
-  .ov-chip.kind-limited_warning,
-  .ov-chip.kind-action_hint_warning {
-    --ov-chip-accent: var(--warning-color, #f59e0b);
-    background: color-mix(in srgb, var(--ov-chip-accent) 14%, transparent);
-    border-color: color-mix(in srgb, var(--ov-chip-accent) 44%, transparent);
-  }
-
-  .ov-hint-more {
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
-    padding: 0 5px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--ov-chip-accent, var(--info-color, #039be5)) 18%, transparent);
-    color: var(--primary-text-color);
   }
 
   button.ov-chip {
     min-height: 28px;
     padding: 4px 10px;
-    border-color: color-mix(in srgb, var(--ov-chip-accent, var(--warning-color, #f59e0b)) 42%, transparent);
-  }
-
-  button.ov-chip:hover {
-    background: color-mix(in srgb, var(--ov-chip-accent, var(--warning-color, #f59e0b)) 18%, transparent);
-    border-color: color-mix(in srgb, var(--ov-chip-accent, var(--warning-color, #f59e0b)) 58%, transparent);
   }
 
   /* ── Tier 3: Target-Band Colored Climate KPI Grid (builds on KC_KPI_TILE_STYLES) ── */

@@ -5,14 +5,13 @@
  * (Alduchov-Eskridge 1996 Magnus-Tetens formulation).
  */
 
+import type { NumberBand, TentContext } from "../../types.ts";
 import type {
   BadgeState,
   CalculatorInputs,
   FieldGuideLocale,
   FieldGuideUiStrings,
-  NumberBand,
-  TentContext,
-} from "../../types.ts";
+} from "./types.ts";
 
 const MAGNUS_A = 0.61094;
 const MAGNUS_B = 17.625;

@@ -17,14 +17,16 @@
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 
 import "../../components/priority_badge.ts";
+import { KC_STATUS_CHIPS_STYLES, renderStatusContextChips } from "../../components/status_chips.ts";
 import "../../components/tooltip.ts";
 import { IntervalController } from "../../controllers/interval.ts";
+import { JournalMediaLoader } from "../../controllers/media_loader.ts";
 import { WidgetDataController } from "../../controllers/widget_data.ts";
 import {
   OVERVIEW_CARD_I18N,
   type OverviewCardI18nKey,
-  STATUS_CARD_I18N,
-} from "../../generated/card_i18n.ts";
+} from "../../generated/i18n/overview_card.ts";
+import { STATUS_CARD_I18N } from "../../generated/i18n/status_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import {
   KC_ALERT_STYLES,
@@ -40,11 +42,12 @@ import type {
   OverviewAlertItem,
   OverviewMetricPayload,
 } from "../../types.ts";
-import { JournalMediaLoader } from "../journal/media_loader.ts";
 import { cardConfigForm, cardMeta } from "../meta.ts";
 import {
   dispatchMoreInfo,
   navigateToLovelacePath,
+  renderCardEmptyState,
+  renderCardErrorBox,
   resolveCardLabels,
   resolveCardLang,
   tCard,
@@ -106,6 +109,7 @@ export class KrautControlOverviewCard extends LitElement {
     KC_STATUS_TONE_STYLES,
     KC_ALERT_STYLES,
     KC_CHIP_STYLES,
+    KC_STATUS_CHIPS_STYLES,
     KC_KPI_TILE_STYLES,
     OVERVIEW_CARD_STYLES,
   ];
@@ -123,7 +127,7 @@ export class KrautControlOverviewCard extends LitElement {
   };
 
   static getStubConfig(): OverviewCardConfig {
-    return cardMeta("kraut-control-overview-card").stubConfig() as unknown as OverviewCardConfig;
+    return cardMeta("kraut-control-overview-card").stubConfig();
   }
 
   static getConfigForm(): Record<string, unknown> {
@@ -270,7 +274,7 @@ export class KrautControlOverviewCard extends LitElement {
   }
 
   private _t(key: OverviewCardI18nKey, params?: Readonly<Record<string, string | number>>): string {
-    return tCard(OVERVIEW_CARD_I18N, this._lang(), key, this._widget.data?.labels, params);
+    return tCard(OVERVIEW_CARD_I18N, this._lang(), key, params);
   }
 
   private _wsParams(): Record<string, unknown> {
@@ -932,21 +936,12 @@ export class KrautControlOverviewCard extends LitElement {
     if (this._widget.error && !data) {
       return html`
         <ha-card class="is-chrome-state">
-          <div class="kc-error-box" role="alert">
-            <span class="kc-error-msg">
-              <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
-              <span>${this._t("load_error")} ${this._widget.error}</span>
-            </span>
-            <button
-              type="button"
-              class="kc-retry-btn"
-              data-action="retry"
-              @click=${this._widget.retry}
-            >
-              <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
-              ${this._t("retry")}
-            </button>
-          </div>
+          ${renderCardErrorBox({
+            message: `${this._t("load_error")} ${this._widget.error}`,
+            retryLabel: this._t("retry"),
+            onRetry: this._widget.retry,
+            retryAction: "retry",
+          })}
         </ha-card>
       `;
     }
@@ -954,10 +949,10 @@ export class KrautControlOverviewCard extends LitElement {
     if (!data?.found || !data.status || !data.metrics) {
       return html`
         <ha-card class="is-chrome-state">
-          <div class="kc-empty-state">
-            <ha-icon icon="mdi:greenhouse" aria-hidden="true"></ha-icon>
-            <span>${data?.empty_message || this._t("not_found")}</span>
-          </div>
+          ${renderCardEmptyState({
+            icon: "mdi:greenhouse",
+            message: data?.empty_message || this._t("not_found"),
+          })}
         </ha-card>
       `;
     }
@@ -1073,126 +1068,18 @@ export class KrautControlOverviewCard extends LitElement {
             }
           </div>
 
-          ${
-            timers.length > 0 ||
-            excludedCount > 0 ||
-            conflictChip !== null ||
-            limitedChip !== null ||
-            actionHintChip !== null
-              ? html`<div class="ov-override-chips">
-                  ${
-                    conflictChip
-                      ? html`<span
-                          class="kc-chip ov-chip kind-climate_conflict"
-                          data-climate-conflict=${conflictChip.kind}
-                        >
-                          <ha-icon icon=${conflictChip.icon} aria-hidden="true"></ha-icon>
-                          <span>${conflictChip.label}</span>
-                          ${
-                            conflictChip.detail
-                              ? html`<kc-tooltip
-                                  label=${conflictChip.label}
-                                  text=${conflictChip.detail}
-                                ></kc-tooltip>`
-                              : nothing
-                          }
-                        </span>`
-                      : nothing
-                  }
-                  ${
-                    limitedChip
-                      ? html`<span
-                          class="kc-chip ov-chip ${limitedChip.isWarning ? "kind-limited_warning" : "kind-limited_info"}"
-                          data-limited-settings=${limitedChip.isWarning ? "warning" : "info"}
-                        >
-                          <ha-icon icon=${limitedChip.icon} aria-hidden="true"></ha-icon>
-                          <span>${limitedChip.label}</span>
-                          ${
-                            limitedChip.detail
-                              ? html`<kc-tooltip
-                                  label=${limitedChip.label}
-                                  text=${limitedChip.detail}
-                                ></kc-tooltip>`
-                              : nothing
-                          }
-                        </span>`
-                      : nothing
-                  }
-                  ${
-                    actionHintChip
-                      ? html`<span
-                          class="kc-chip ov-chip ${actionHintChip.isWarning ? "kind-action_hint_warning" : "kind-action_hint_info"}"
-                          data-action-hint=${actionHintChip.code}
-                        >
-                          <ha-icon icon=${actionHintChip.icon} aria-hidden="true"></ha-icon>
-                          <span>${actionHintChip.label}</span>
-                          ${
-                            actionHintChip.moreLabel
-                              ? html`<span class="ov-hint-more kc-tabular"
-                                  >${actionHintChip.moreLabel}</span
-                                >`
-                              : nothing
-                          }
-                          ${
-                            actionHintChip.detail
-                              ? html`<kc-tooltip
-                                  label=${actionHintChip.label}
-                                  text=${actionHintChip.detail}
-                                ></kc-tooltip>`
-                              : nothing
-                          }
-                        </span>`
-                      : nothing
-                  }
-                  ${timers.map((timer) =>
-                    timer.entityId
-                      ? html`<button
-                          type="button"
-                          class="kc-chip ov-chip kind-${timer.kind}"
-                          data-timer-kind=${timer.kind}
-                          title=${this._t("open_details")}
-                          @click=${() => this._handleMoreInfo(timer.entityId)}
-                        >
-                          <ha-icon icon=${timer.icon} aria-hidden="true"></ha-icon>
-                          <span>${timer.label} · ${timer.remainingLabel}</span>
-                          <ha-icon
-                            class="kc-drill-icon ov-drill-icon"
-                            icon="mdi:open-in-new"
-                            aria-hidden="true"
-                          ></ha-icon>
-                        </button>`
-                      : html`<span
-                          class="kc-chip ov-chip kind-${timer.kind}"
-                          data-timer-kind=${timer.kind}
-                        >
-                          <ha-icon icon=${timer.icon} aria-hidden="true"></ha-icon>
-                          <span>${timer.label} · ${timer.remainingLabel}</span>
-                        </span>`,
-                  )}
-                  ${
-                    excludedCount > 0
-                      ? html`<span class="kc-chip ov-chip" data-paused-count=${String(excludedCount)}>
-                          <ha-icon icon="mdi:pause-circle-outline" aria-hidden="true"></ha-icon>
-                          <span
-                            >${statusLabels.paused_devices.replace(
-                              "{count}",
-                              String(excludedCount),
-                            )}</span
-                          >
-                          ${
-                            excludedNames.length > 0
-                              ? html`<kc-tooltip
-                                  label=${statusLabels.paused_devices_label}
-                                  text=${excludedNames.join(", ")}
-                                ></kc-tooltip>`
-                              : nothing
-                          }
-                        </span>`
-                      : nothing
-                  }
-                </div>`
-              : nothing
-          }
+          ${renderStatusContextChips({
+            variant: "overview",
+            conflictChip,
+            limitedChip,
+            actionHintChip,
+            timers,
+            excludedCount,
+            excludedNames,
+            labels: statusLabels,
+            openDetailsTitle: this._t("open_details"),
+            onOpenEntity: (entityId) => this._handleMoreInfo(entityId),
+          })}
 
           <div class="kc-kpi-grid ov-kpi-grid">
             ${this._renderMetricTile("temp", data.metrics.temp, lang)}

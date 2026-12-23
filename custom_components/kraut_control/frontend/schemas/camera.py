@@ -76,5 +76,4 @@ class CameraOverviewPayload(TypedDict):
     timelapse_enabled: NotRequired[bool]
     max_snapshots_per_camera: NotRequired[int]
     cameras: list[CameraCardCameraItem]
-    labels: NotRequired[dict[str, str]]
     empty_message: NotRequired[str]

@@ -3,8 +3,20 @@
  * `custom:kraut-control-journal-card`.
  */
 
-import type { JournalCardI18nKey } from "../../generated/card_i18n.ts";
+import type { JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
+import {
+  formatDecimal,
+  formatJournalTimestamp,
+  formatPercent,
+  isGermanLang,
+} from "../../shared/format.ts";
+import {
+  type OptionalTrichomeDraftState,
+  parseOptionalTrichomeDraft,
+} from "../../shared/trichome.ts";
 import type { JournalRunSummary } from "../../types.ts";
+
+export { formatJournalTimestamp, type OptionalTrichomeDraftState, parseOptionalTrichomeDraft };
 
 export interface JournalCardConfig {
   type?: string;
@@ -52,42 +64,6 @@ export interface EntryEditDraft {
   hadTrichomeReading: boolean;
 }
 
-export interface OptionalTrichomeDraftState {
-  provided: boolean;
-  valid: boolean;
-  sum: number;
-  clear: number;
-  cloudy: number;
-  amber: number;
-}
-
-/** Parse optional trichome percentage strings; valid when all empty or integer triple summing to 100. */
-export function parseOptionalTrichomeDraft(
-  clearRaw: string,
-  cloudyRaw: string,
-  amberRaw: string,
-): OptionalTrichomeDraftState {
-  const c = clearRaw.trim();
-  const m = cloudyRaw.trim();
-  const a = amberRaw.trim();
-  if (!c && !m && !a) {
-    return { provided: false, valid: true, sum: 0, clear: 0, cloudy: 0, amber: 0 };
-  }
-  const toInt = (raw: string): number => {
-    if (!raw) return Number.NaN;
-    const n = Number(raw);
-    return Number.isInteger(n) && n >= 0 && n <= 100 ? n : Number.NaN;
-  };
-  const clear = toInt(c);
-  const cloudy = toInt(m);
-  const amber = toInt(a);
-  if (!Number.isFinite(clear) || !Number.isFinite(cloudy) || !Number.isFinite(amber)) {
-    return { provided: true, valid: false, sum: 0, clear: 0, cloudy: 0, amber: 0 };
-  }
-  const sum = clear + cloudy + amber;
-  return { provided: true, valid: sum === 100, sum, clear, cloudy, amber };
-}
-
 export const CAT_COLORS: Readonly<Record<string, string>> = {
   note: "#607d8b",
   watering_feeding: "#039be5",
@@ -123,38 +99,26 @@ export function categoryIcon(
   return CAT_ICONS[category] || "mdi:note-text-outline";
 }
 
-/** Format an ISO timestamp concisely in the user's locale (e.g. ``14.12., 18:30``). */
-export function formatJournalTimestamp(iso: string | null | undefined, lang: string): string {
-  if (!iso) return "";
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return iso.slice(0, 16).replace("T", " ");
-  try {
-    return new Intl.DateTimeFormat(lang || "en", {
-      month: "short",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(new Date(ms));
-  } catch {
-    return iso.slice(0, 16).replace("T", " ");
-  }
-}
-
-/** Build a compact climate-context summary string (``24.5 °C · 62% RH · 1.05 kPa``). */
-export function formatClimateContext(item: {
-  canopy_temp_c?: number | null;
-  canopy_rh_pct?: number | null;
-  leaf_vpd_kpa?: number | null;
-}): string {
+/** Build a compact localized climate-context summary (`24.5 °C · 62% RH · 1.05 kPa`). */
+export function formatClimateContext(
+  item: {
+    canopy_temp_c?: number | null;
+    canopy_rh_pct?: number | null;
+    leaf_vpd_kpa?: number | null;
+  },
+  lang = "en",
+  rhUnit?: string,
+): string {
   const parts: string[] = [];
   if (typeof item.canopy_temp_c === "number" && Number.isFinite(item.canopy_temp_c)) {
-    parts.push(`${item.canopy_temp_c.toFixed(1)} °C`);
+    parts.push(`${formatDecimal(item.canopy_temp_c, 1, lang)} °C`);
   }
   if (typeof item.canopy_rh_pct === "number" && Number.isFinite(item.canopy_rh_pct)) {
-    parts.push(`${Math.round(item.canopy_rh_pct)}% RH`);
+    const unit = rhUnit ?? (isGermanLang(lang) ? "rF" : "RH");
+    parts.push(`${formatPercent(Math.round(item.canopy_rh_pct), 0, lang)} ${unit}`);
   }
   if (typeof item.leaf_vpd_kpa === "number" && Number.isFinite(item.leaf_vpd_kpa)) {
-    parts.push(`${item.leaf_vpd_kpa.toFixed(2)} kPa`);
+    parts.push(`${formatDecimal(item.leaf_vpd_kpa, 2, lang)} kPa`);
   }
   return parts.join(" · ");
 }
@@ -165,9 +129,11 @@ export function formatRangeStat(
   max: number | null,
   decimals: number,
   unit: string,
+  lang = "en",
 ): string | null {
   if (avg === null) return null;
-  const fmt = (v: number) => (decimals === 0 ? String(Math.round(v)) : v.toFixed(decimals));
+  const fmt = (v: number) =>
+    decimals === 0 ? String(Math.round(v)) : formatDecimal(v, decimals, lang);
   if (min !== null && max !== null && fmt(min) !== fmt(max)) {
     return `${fmt(min)}–${fmt(max)}${unit} (Ø ${fmt(avg)}${unit})`;
   }
@@ -187,7 +153,7 @@ export function runDisplayLabel(run: {
   return run.run_id;
 }
 
-/** Build the truthful, scope-aware ZIP bundle summary for the export `<kc-tooltip>` (UX-06). */
+/** Build the truthful, scope-aware ZIP bundle summary for the export `<kc-tooltip>`. */
 export function formatZipContentsSummary(opts: {
   runs: readonly JournalRunSummary[];
   selectedRun: JournalRunSummary;

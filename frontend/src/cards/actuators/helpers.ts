@@ -3,6 +3,7 @@
  * `custom:kraut-control-actuators-card`.
  */
 
+import { formatDuration } from "../../shared/format.ts";
 import type { ActuatorOverviewDevice } from "../../types.ts";
 
 export interface ActuatorsCardConfig {
@@ -103,22 +104,7 @@ export function formatRemainingUntil(
     return lessThanMinuteLabel;
   }
   const diffMin = Math.max(1, Math.ceil(diffMs / 60_000));
-  const isDe = typeof lang === "string" && lang.toLowerCase().startsWith("de");
-  const minUnit = isDe ? "Min." : "min";
-  const hrUnit = isDe ? "Std." : "h";
-  const dayUnit = isDe ? "T" : "d";
-
-  if (diffMin < 60) {
-    return `${diffMin} ${minUnit}`;
-  }
-  const hours = Math.floor(diffMin / 60);
-  const mins = diffMin % 60;
-  if (hours < 24) {
-    return mins > 0 ? `${hours} ${hrUnit} ${mins} ${minUnit}` : `${hours} ${hrUnit}`;
-  }
-  const days = Math.floor(hours / 24);
-  const remH = hours % 24;
-  return remH > 0 ? `${days} ${dayUnit} ${remH} ${hrUnit}` : `${days} ${dayUnit}`;
+  return formatDuration(diffMin * 60, lang, { style: "spaced", includeDays: true });
 }
 
 /** Return semantic CSS accent color for an active actuator role. */

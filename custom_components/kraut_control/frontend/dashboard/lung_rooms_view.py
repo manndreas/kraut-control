@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.helpers import entity_registry as er
@@ -40,7 +41,7 @@ def _build_lung_room_status_section(
     room_title: str,
     tent_names: str,
     multi_room: bool,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
     include_activity: bool,
     shared_room_status_eids: dict[str, list[str]],
 ) -> dict[str, Any]:
@@ -116,7 +117,7 @@ def _build_lung_room_climate_section(
     primary_entry: KrautControlConfigEntry,
     psid: str,
     *,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
 ) -> dict[str, Any]:
     climate_cards: list[dict[str, Any]] = [
         {
@@ -177,7 +178,7 @@ def _build_lung_room_hardware_section(
     psid: str,
     *,
     primary_tent_name: str,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
     language: str,
 ) -> dict[str, Any] | None:
     hw_cards: list[dict[str, Any]] = []
@@ -271,7 +272,7 @@ def _build_lung_rooms_view(
     entity_reg: er.EntityRegistry,
     entries: list[KrautControlConfigEntry],
     *,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
     language: str,
     shared_room_status_eids: dict[str, list[str]],
     include_activity: bool = True,
@@ -363,7 +364,7 @@ def _build_lung_room_section(
     *,
     growbox: str | None,
     room: str | None,
-    labels: dict[str, str],
+    labels: Mapping[str, str],
     language: str,
     shared_room_status_eids: dict[str, list[str]],
 ) -> dict[str, Any]:

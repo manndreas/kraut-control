@@ -600,36 +600,6 @@ export const SETUP_TAB_STYLES = css`
     border-top: 1px solid var(--kc-divider);
     gap: 8px 16px;
   }
-  .setup-ext-link {
-    display: inline;
-    color: var(--primary-color, #03a9f4);
-    font-size: var(--kc-font-s);
-    font-weight: 600;
-    line-height: 1.45;
-    text-decoration: none;
-    --mdc-icon-size: 15px;
-  }
-  .setup-ext-link:hover {
-    text-decoration: underline;
-    text-underline-offset: 2px;
-  }
-  .setup-link-icon {
-    vertical-align: -2.5px;
-    margin-right: 4px;
-  }
-  .setup-link-tail {
-    white-space: nowrap;
-  }
-  .setup-ext-icon {
-    --mdc-icon-size: 12px;
-    vertical-align: -1.5px;
-    margin-left: 3px;
-    opacity: 0.65;
-    transition: opacity 0.15s ease;
-  }
-  .setup-ext-link:hover .setup-ext-icon {
-    opacity: 1;
-  }
   .setup-where-box {
     margin-top: 12px;
     padding: 0;
@@ -709,73 +679,48 @@ export const SETUP_TAB_STYLES = css`
     color: var(--secondary-text-color);
   }
   .setup-where-search-row {
+    margin-bottom: 8px;
+  }
+  .setup-where-filters {
     display: flex;
-    align-items: center;
-    gap: 8px;
+    flex-wrap: wrap;
+    gap: 6px;
     margin-bottom: 10px;
-    min-width: 0;
   }
-  .setup-where-search-wrap {
-    position: relative;
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-  .setup-where-search-icon {
-    position: absolute;
-    left: 11px;
-    top: 50%;
-    transform: translateY(-50%);
-    color: var(--secondary-text-color);
-    pointer-events: none;
-    --mdc-icon-size: 18px;
-  }
-  .setup-where-input {
-    width: 100%;
-    box-sizing: border-box;
-    padding-left: 36px;
-    padding-right: 12px;
-  }
-  .setup-where-input.has-clear {
-    padding-right: 36px;
-  }
-  .setup-where-input::-webkit-search-decoration,
-  .setup-where-input::-webkit-search-cancel-button,
-  .setup-where-input::-webkit-search-results-button,
-  .setup-where-input::-webkit-search-results-decoration {
-    -webkit-appearance: none;
+  .setup-where-filter-chip {
+    --src-accent: var(--primary-color, #03a9f4);
     appearance: none;
-  }
-  .setup-where-clear {
-    appearance: none;
-    position: absolute;
-    right: 5px;
-    top: 50%;
-    transform: translateY(-50%);
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    border: none;
-    border-radius: var(--kc-radius-s);
-    background: transparent;
+    gap: 4px;
+    min-height: 28px;
+    padding: 3px 10px;
+    border-radius: var(--kc-radius-pill);
+    border: 1px solid var(--kc-divider);
+    background: var(--kc-surface-subtle);
     color: var(--secondary-text-color);
+    font-family: inherit;
+    font-size: var(--kc-font-xs);
+    font-weight: 500;
+    line-height: 1.25;
     cursor: pointer;
-    --mdc-icon-size: 16px;
-    transition: background-color 0.15s ease, color 0.15s ease;
+    --mdc-icon-size: 13px;
+    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
   }
-  .setup-where-clear:hover {
+  .setup-where-filter-chip ha-icon {
+    color: var(--src-accent);
+    flex-shrink: 0;
+  }
+  .setup-where-filter-chip:hover:not(.is-active) {
+    border-color: var(--src-accent);
     color: var(--primary-text-color);
     background: var(--kc-hover-bg);
   }
-  .setup-where-count {
-    font-size: var(--kc-font-xs);
+  .setup-where-filter-chip.is-active {
+    border-color: var(--src-accent);
+    background: color-mix(in srgb, var(--src-accent) 14%, var(--kc-surface-card));
+    color: var(--primary-text-color);
     font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    color: var(--secondary-text-color);
-    white-space: nowrap;
-    flex-shrink: 0;
   }
   .setup-where-list {
     list-style: none;
@@ -836,17 +781,29 @@ export const SETUP_TAB_STYLES = css`
     color: var(--src-accent);
     flex-shrink: 0;
   }
-  .setup-where-source.src-live {
+  .setup-where-source.src-hub,
+  .setup-where-filter-chip.src-hub {
+    --src-accent: var(--primary-color, #03a9f4);
+  }
+  .setup-where-source.src-live,
+  .setup-where-filter-chip.src-live {
     --src-accent: var(--success-color, #43a047);
   }
-  .setup-where-source.src-options {
+  .setup-where-source.src-options,
+  .setup-where-filter-chip.src-options {
     --src-accent: var(--info-color, #039be5);
   }
-  .setup-where-source.src-reconfigure {
+  .setup-where-source.src-reconfigure,
+  .setup-where-filter-chip.src-reconfigure {
     --src-accent: var(--warning-color, #ffa600);
   }
-  .setup-where-source.src-subentry {
+  .setup-where-source.src-subentry,
+  .setup-where-filter-chip.src-subentry {
     --src-accent: #8b5cf6;
+  }
+  .setup-where-source.src-dashboard,
+  .setup-where-filter-chip.src-dashboard {
+    --src-accent: var(--secondary-text-color);
   }
   .setup-where-source.src-dashboard {
     border-color: var(--kc-divider);

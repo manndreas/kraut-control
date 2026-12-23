@@ -713,3 +713,74 @@ test("camera card guards star race, formats HA object errors, resets cooldown on
     vi.useRealTimers();
   }
 });
+
+test("camera-card preserves compact meta line when show_header is false and handles native dialog lightbox cancel, backdrop click, and focus restore", async () => {
+  const payload = makePayload();
+  const card = new KrautControlCameraCard();
+  card.setConfig({ growbox: "Flower Tent", show_header: false });
+  document.body.appendChild(card);
+
+  const origCreateUrl = URL.createObjectURL;
+  const origRevokeUrl = URL.revokeObjectURL;
+  URL.createObjectURL = () => "blob:cam-dialog";
+  URL.revokeObjectURL = () => {};
+
+  try {
+    card.hass = {
+      language: "en",
+      fetchWithAuth: async () =>
+        new Response(new Blob(["img"], { type: "image/jpeg" }), { status: 200 }),
+      callWS: async <T>() => payload as unknown as T,
+    };
+    await settle(card);
+
+    // Compact meta line remains visible when standalone header is hidden
+    assert.equal(card.shadowRoot?.querySelector(".kc-card-header"), null);
+    const metaRow = card.shadowRoot?.querySelector('[data-camera-meta="true"]');
+    assert.ok(metaRow);
+    assert.ok((metaRow.textContent || "").includes("14"));
+
+    // Open lightbox from strip tile and verify native <dialog> cancel + backdrop + focus restore
+    const stripBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-strip-index="0"]');
+    assert.ok(stripBtn);
+    stripBtn.focus();
+    stripBtn.click();
+    await settle(card);
+
+    const dialog = card.shadowRoot?.querySelector<HTMLDialogElement>(
+      'dialog[data-camera-lightbox="true"]',
+    );
+    assert.ok(dialog);
+    assert.equal(dialog.hasAttribute("open"), true);
+
+    // Native dialog cancel event closes lightbox without propagating to parent dialogs
+    let parentSawCancel = false;
+    const onParentCancel = () => {
+      parentSawCancel = true;
+    };
+    card.addEventListener("cancel", onParentCancel);
+    const cancelEv = new Event("cancel", { cancelable: true, bubbles: true });
+    dialog.dispatchEvent(cancelEv);
+    await settle(card);
+    card.removeEventListener("cancel", onParentCancel);
+    assert.equal(cancelEv.defaultPrevented, true);
+    assert.equal(parentSawCancel, false);
+    assert.equal(card.shadowRoot?.querySelector('[data-camera-lightbox="true"]'), null);
+    assert.equal(card.shadowRoot?.activeElement === stripBtn, true);
+
+    // Reopen and close via backdrop click directly on the <dialog> element
+    stripBtn.click();
+    await settle(card);
+    const dialog2 = card.shadowRoot?.querySelector<HTMLDialogElement>(
+      'dialog[data-camera-lightbox="true"]',
+    );
+    assert.ok(dialog2);
+    dialog2.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await settle(card);
+    assert.equal(card.shadowRoot?.querySelector('[data-camera-lightbox="true"]'), null);
+  } finally {
+    card.remove();
+    URL.createObjectURL = origCreateUrl;
+    URL.revokeObjectURL = origRevokeUrl;
+  }
+});

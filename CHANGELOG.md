@@ -129,7 +129,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `adapters/discovery.py` + composed `RoomVentilationAdapter` / unified
   `AcInfinityUisAdapter`, and domain packages for `persistence/codec/`,
   `runs/export/`, `advisors/{setup,ai}/`, `frontend/schemas/`, and
-  `frontend/widgets/settings/`).
+  `frontend/widgets/settings/`), and streamlined the frontend & i18n
+  architecture (split per-card generated i18n modules eliminating the 92 KB
+  monolith chunk, dropped redundant static `"labels"` from all 11 WebSocket
+  widget payloads, deep-froze `i18n.py` catalogs, added atomic `--check` /
+  HTML-comment / `svg`-template minification to `frontend/build.mjs`, added
+  `getConfigForm()` across all 14 cards, introduced shared native `<dialog>`
+  lightbox, status-chip, media-loader, and Field Guide UI primitives, and
+  decomposed oversized card modules).
 - **Smarter Climate, Transition & Multi-Tent Control:**
   - **Unified exhaust authority & hysteresis:** Eliminated exhaust dead zones
     and limit-cycling near Lung-Room temperature, added manual-hold awareness,
@@ -287,7 +294,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   normalized `OptionsFlow` scalar option types (`int` vs `float`) and `lux`
   calibration steps via `settings_catalog`, prevented emoji/punctuation Lung
   Room slug collisions, packed 2-column Devices fine-offset tiles side-by-side,
-  and migrated the canopy
+  migrated `climate-chart-card` onto `WidgetDataController` (fixing backoff,
+  target reset, self-probe overlay, and redundant meta refreshes), unified
+  `actuators-card` and `settings-card` confirmation bars onto
+  `ConfirmActionController`, made Curing jar gauges keyboard-accessible
+  `<button>` controls, preserved Camera Card metadata when `show_header` is
+  off, scoped Field Guide Setup Advisor and Targets tabs accurately across
+  multi-tent setups (`entry_id` and per-tent autoflower/AKF/dome references),
+  aligned the Field Guide *"Where is each setting?"* finder with Settings Hub
+  (with admin + sidebar path gating), eliminated remaining hardcoded language
+  branches and non-localized JSON/duration strings, and migrated the canopy
   CO₂ unit from deprecated `CONCENTRATION_PARTS_PER_MILLION` to
   `UnitOfRatio.PARTS_PER_MILLION`.
 

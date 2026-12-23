@@ -209,7 +209,6 @@ test("kraut-control-journal-card responds to @container width, zero overflow, an
       },
     ],
     categories: [{ id: "note", label: "Note", icon: "mdi:note-text-outline" }],
-    labels: { title: "Grow Journal" },
   };
 
   const hass: HomeAssistant = {
@@ -323,7 +322,6 @@ test("kraut-control-climate-chart-card renders real SVG chart geometry and switc
     },
     dark_intervals: [],
     server_now_utc: new Date().toISOString(),
-    labels: { title: "Climate History" },
   };
 
   const hass: HomeAssistant = {
@@ -953,7 +951,7 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
                   importance: "situational",
                   importance_label: "Situational",
                   advisor_status: "room_ok",
-                  advisor_status_label: "Not needed for your room ✓",
+                  advisor_status_label: "Not needed for your room",
                   detail: "",
                 },
                 {

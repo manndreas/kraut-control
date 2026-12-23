@@ -1199,7 +1199,7 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
 
 test("Status card collects active_state, numeric above, and binary parity alerts", async () => {
   const { collectActiveAlerts } = await import("../src/cards/status/helpers.ts");
-  const { STATUS_CARD_I18N } = await import("../src/generated/card_i18n.ts");
+  const { STATUS_CARD_I18N } = await import("../src/generated/i18n/status_card.ts");
 
   const active = collectActiveAlerts(
     [

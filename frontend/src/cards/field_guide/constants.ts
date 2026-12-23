@@ -9,7 +9,7 @@ import type {
   CalculatorKey,
   FieldGuideUiStrings,
   TriageSymptom,
-} from "../../types.ts";
+} from "./types.ts";
 
 export type CalcSliderKey = keyof Omit<CalculatorInputs, "dliMode">;
 

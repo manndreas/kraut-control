@@ -3,8 +3,13 @@
  * `custom:kraut-control-curing-card`.
  */
 
-import type { CuringCardI18nKey } from "../../generated/card_i18n.ts";
-import { formatCompactDecimal, formatDecimal, formatPercent } from "../../shared/format.ts";
+import type { CuringCardI18nKey } from "../../generated/i18n/curing_card.ts";
+import {
+  formatCompactDecimal,
+  formatDecimal,
+  formatPercent,
+  formatRelativeAge,
+} from "../../shared/format.ts";
 import type {
   CuringContainerPayload,
   CuringEquilibriumState,
@@ -280,17 +285,12 @@ export function formatRelativeBurpAge(
     >
   >,
 ): string | null {
-  if (!iso) return null;
-  const ts = Date.parse(iso);
-  if (!Number.isFinite(ts)) return null;
-  const elapsedSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
-  if (elapsedSec < 60) return labels.age_just_now;
-  const mins = Math.floor(elapsedSec / 60);
-  if (mins < 60) return labels.age_minutes.replaceAll("{m}", String(mins));
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return labels.age_hours.replaceAll("{h}", String(hrs));
-  const days = Math.floor(hrs / 24);
-  return labels.age_days.replaceAll("{d}", String(days));
+  return formatRelativeAge(iso, nowMs, {
+    justNow: labels.age_just_now,
+    minutes: labels.age_minutes,
+    hours: labels.age_hours,
+    days: labels.age_days,
+  });
 }
 
 /**

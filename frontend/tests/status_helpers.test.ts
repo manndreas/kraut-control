@@ -14,7 +14,7 @@ import {
   resolveStatusPresentation,
   shouldShowResumeAction,
 } from "../src/cards/status/helpers.ts";
-import { STATUS_CARD_I18N } from "../src/generated/card_i18n.ts";
+import { STATUS_CARD_I18N } from "../src/generated/i18n/status_card.ts";
 
 const EN = STATUS_CARD_I18N.en;
 const DE = STATUS_CARD_I18N.de;

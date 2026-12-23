@@ -17,7 +17,7 @@ import "../../components/tooltip.ts";
 import { IntervalController } from "../../controllers/interval.ts";
 import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
-import { LIGHT_CYCLE_I18N, type LightCycleI18nKey } from "../../generated/card_i18n.ts";
+import { LIGHT_CYCLE_I18N, type LightCycleI18nKey } from "../../generated/i18n/light_cycle.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import {
   KC_ALERT_STYLES,
@@ -28,11 +28,13 @@ import {
 } from "../../styles/tokens.ts";
 import { showToast } from "../../toast.ts";
 import type { HomeAssistant, LightCyclePayload, LightsOnShiftPayload } from "../../types.ts";
-import { cardMeta } from "../meta.ts";
+import { cardConfigForm, cardMeta } from "../meta.ts";
 import {
   callHaService,
   dispatchMoreInfo,
   quantizePowerState,
+  renderCardEmptyState,
+  renderCardErrorBox,
   resolveCardLang,
   tCard,
 } from "../shared.ts";
@@ -116,9 +118,11 @@ export class KrautControlLightCycleCard extends LitElement {
   };
 
   static getStubConfig(): LightCycleCardConfig {
-    return cardMeta(
-      "kraut-control-light-cycle-card",
-    ).stubConfig() as unknown as LightCycleCardConfig;
+    return cardMeta("kraut-control-light-cycle-card").stubConfig();
+  }
+
+  static getConfigForm(): Record<string, unknown> {
+    return cardConfigForm("kraut-control-light-cycle-card");
   }
 
   private _lastBoundaryRefreshKey = "";
@@ -300,7 +304,7 @@ export class KrautControlLightCycleCard extends LitElement {
   }
 
   private _lbl(key: LightCycleI18nKey, params?: Readonly<Record<string, string | number>>): string {
-    return tCard(LIGHT_CYCLE_I18N, this._resolvedLang(), key, this._widget.data?.labels, params);
+    return tCard(LIGHT_CYCLE_I18N, this._resolvedLang(), key, params);
   }
 
   private _openEntityMoreInfo(entityId: string | null | undefined): void {
@@ -550,7 +554,7 @@ export class KrautControlLightCycleCard extends LitElement {
               : nothing
           }
 
-          <!-- Device-pixel-snapped live wall-clock cursor with symmetric halo (UX-02) -->
+          <!-- Device-pixel-snapped live wall-clock cursor with symmetric halo -->
           <div
             class="lc-now-cursor"
             style="left:${nowCursorLeft}"
@@ -595,20 +599,12 @@ export class KrautControlLightCycleCard extends LitElement {
     if (error && !data?.found) {
       return html`
         <ha-card>
-          <div class="kc-error-box lc-error" role="alert">
-            <span class="kc-error-msg">
-              <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
-              <span>${error}</span>
-            </span>
-            <button
-              type="button"
-              class="kc-retry-btn lc-retry-btn"
-              @click=${this._widget.retry}
-            >
-              <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
-              ${this._lbl("retry_btn")}
-            </button>
-          </div>
+          ${renderCardErrorBox({
+            message: error,
+            retryLabel: this._lbl("retry_btn"),
+            onRetry: this._widget.retry,
+            extraClass: "lc-error",
+          })}
         </ha-card>
       `;
     }
@@ -632,20 +628,20 @@ export class KrautControlLightCycleCard extends LitElement {
       }
       return html`
         <ha-card>
-          <div class="kc-empty-state">
-            <ha-icon icon="mdi:sun-clock-outline" aria-hidden="true"></ha-icon>
-            <span>${this._lbl("waiting")}</span>
-          </div>
+          ${renderCardEmptyState({
+            icon: "mdi:sun-clock-outline",
+            message: this._lbl("waiting"),
+          })}
         </ha-card>
       `;
     }
     if (!data.found) {
       return html`
         <ha-card>
-          <div class="kc-empty-state">
-            <ha-icon icon="mdi:sun-clock-outline" aria-hidden="true"></ha-icon>
-            <span>${data.empty_message || this._lbl("empty_growbox")}</span>
-          </div>
+          ${renderCardEmptyState({
+            icon: "mdi:sun-clock-outline",
+            message: data.empty_message || this._lbl("empty_growbox"),
+          })}
         </ha-card>
       `;
     }
@@ -727,7 +723,7 @@ export class KrautControlLightCycleCard extends LitElement {
         : `${sunriseMin > 0 ? sunriseMin : sunsetMin} min`;
     const hasPurge = mode === "normal" && (d.pre_dark_purge_minutes ?? 0) > 0;
     const lightReadout = formatLightLiveReadout(d, lang);
-    const geneticsLabel = formatGeneticsLabel(d.genetics_type, d.labels, lang);
+    const geneticsLabel = formatGeneticsLabel(d.genetics_type, lang);
     const isAutoflower =
       String(d.genetics_type || "")
         .trim()
@@ -807,22 +803,12 @@ export class KrautControlLightCycleCard extends LitElement {
 
         ${
           error
-            ? html`
-              <div class="kc-error-box lc-error lc-refresh-error" role="alert">
-                <span class="kc-error-msg">
-                  <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
-                  <span>${error}</span>
-                </span>
-                <button
-                  type="button"
-                  class="kc-retry-btn lc-retry-btn"
-                  @click=${this._widget.retry}
-                >
-                  <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
-                  ${this._lbl("retry_btn")}
-                </button>
-              </div>
-            `
+            ? renderCardErrorBox({
+                message: error,
+                retryLabel: this._lbl("retry_btn"),
+                onRetry: this._widget.retry,
+                extraClass: "lc-error lc-refresh-error",
+              })
             : nothing
         }
 
