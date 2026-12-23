@@ -890,6 +890,9 @@ def apply_finish_run(
     if next_phase is GrowthPhase.CURING:
         # Curing happens in jars outside active tent climate control; park tent in Standby.
         state.operating_mode = OperatingMode.STANDBY
+    elif next_phase is GrowthPhase.DRYING and state.operating_mode is OperatingMode.MANUAL:
+        # Never carry flower manual setpoints (e.g. 25 °C / 1.5 kPa) into fresh-harvest 60/60 drying.
+        state.operating_mode = OperatingMode.AUTOPILOT
     state.counters = PersistentCounters(
         run_started_at=now,
         phase_started_at=now,

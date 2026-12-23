@@ -133,6 +133,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
         domain_arbiter=domain_arbiter,
     )
     try:
+        if state.operating_mode is OperatingMode.MANUAL:
+            coordinator.seed_missing_manual_targets()
         # Hydrate state before attaching listeners so initial sync cannot trigger false holds.
         await coordinator.async_config_entry_first_refresh()
 

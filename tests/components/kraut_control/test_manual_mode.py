@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta
 
 import pytest
 from homeassistant.components.climate import (
+    ATTR_HVAC_ACTION,
     ATTR_TARGET_TEMP_HIGH,
     ATTR_TARGET_TEMP_LOW,
+    HVACAction,
     HVACMode,
 )
 from homeassistant.const import ATTR_ENTITY_ID
@@ -17,6 +20,8 @@ from homeassistant.helpers import entity_registry as er
 
 from custom_components.kraut_control.advisors.ai.context import build_live_context_markdown
 from custom_components.kraut_control.const import (
+    CONF_CONTAINER_HUMIDITY_SENSOR,
+    CONF_CONTAINER_NAME,
     CONF_MAX_ROOM_RH_PCT,
     CONF_ROOM_CLIMATE,
     CONF_ROOM_DEHUMIDIFIER,
@@ -29,7 +34,9 @@ from custom_components.kraut_control.const import (
     OPT_MANUAL_TARGET_RH_PCT,
     OPT_MANUAL_TARGET_TEMP_C,
     OPT_MANUAL_TARGET_VPD_KPA,
+    SERVICE_FINISH_RUN,
     SERVICE_START_NEW_RUN,
+    SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
 from custom_components.kraut_control.engine import (
@@ -57,6 +64,9 @@ from custom_components.kraut_control.engine import (
     rh_pct_for_leaf_vpd,
 )
 from custom_components.kraut_control.engine.psychrometrics import leaf_vpd_kpa
+from custom_components.kraut_control.frontend.dashboard.guide_context import (
+    _build_tent_guide_targets,
+)
 from custom_components.kraut_control.frontend.dashboard.sections_climate import (
     _build_cockpit_section,
     _build_fine_offsets_section,
@@ -66,6 +76,7 @@ from custom_components.kraut_control.frontend.field_guide import (
     compute_tent_guide_deviations,
 )
 from custom_components.kraut_control.frontend.widgets.climate import build_climate_targets_response
+from custom_components.kraut_control.frontend.widgets.curing import build_curing_overview_response
 from custom_components.kraut_control.frontend.widgets.overview import (
     build_growbox_overview_response,
 )
@@ -74,6 +85,8 @@ from custom_components.kraut_control.frontend.widgets.settings import (
 )
 from custom_components.kraut_control.i18n import t_section
 from custom_components.kraut_control.identifiers import entity_unique_id
+from custom_components.kraut_control.runs.export.builder import async_build_growbox_export
+from custom_components.kraut_control.runs.export.markdown import format_export_markdown
 from custom_components.kraut_control.system_health import system_health_info
 from tools.simulate_climate import run_simulation
 
@@ -177,8 +190,51 @@ def test_resolve_manual_targets_all_modes_akf_and_safety_inheritance() -> None:
     assert t_vpd.target_leaf_vpd_kpa is not None
     assert (t_vpd.target_leaf_vpd_kpa.low, t_vpd.target_leaf_vpd_kpa.high) == (0.9, 1.1)
     assert t_vpd.effective_max_rh_pct == 68.0
+    assert t_vpd.akf_rh_cap_active is True
     assert t_vpd.dark_period_light_leak_guard is True
     assert t_vpd.hours_on == 12.0
+
+    # Stale propagation_dome_used=True in LATE_FLOWER must NOT bypass the 68% AKF cap,
+    # whereas in SEEDLING it legitimately permits high-RH dome propagation.
+    t_dome_flower = resolve_manual_targets(
+        base_flower,
+        target_mode=ManualTargetMode.TEMP_VPD,
+        target_temp_c=24.0,
+        target_vpd_kpa=1.0,
+        carbon_filter_installed=True,
+        propagation_dome_used=True,
+    )
+    assert t_dome_flower.effective_max_rh_pct == 68.0
+    assert t_dome_flower.akf_rh_cap_active is True
+
+    base_seedling = resolve_effective_targets(
+        GrowthPhase.SEEDLING,
+        carbon_filter_installed=True,
+        propagation_dome_used=True,
+    )
+    t_dome_seedling = resolve_manual_targets(
+        base_seedling,
+        target_mode=ManualTargetMode.TEMP_RH,
+        target_temp_c=25.0,
+        target_rh_pct=78.0,
+        carbon_filter_installed=True,
+        propagation_dome_used=True,
+    )
+    assert t_dome_seedling.effective_max_rh_pct == 84.0
+    assert t_dome_seedling.akf_rh_cap_active is False
+
+    # Low manual RH target in LATE_FLOWER preserves the tighter 52% phase Botrytis ceiling,
+    # and night_temp_c.low never drops below ClimateEntity min_temp (12.0 °C).
+    t_low_rh = resolve_manual_targets(
+        base_flower,
+        target_mode=ManualTargetMode.TEMP_RH,
+        target_temp_c=13.0,
+        target_rh_pct=45.0,
+        night_temp_drop_c=6.0,
+        carbon_filter_installed=False,
+    )
+    assert t_low_rh.effective_max_rh_pct == 52.0
+    assert t_low_rh.night_temp_c.low == 12.0
 
     # Explicit RH target > AKF 68% clips band and flags akf_rh_cap_active
     t_rh_akf = resolve_manual_targets(
@@ -209,7 +265,7 @@ def test_resolve_manual_targets_all_modes_akf_and_safety_inheritance() -> None:
     assert (t_rh_no_akf.target_rh_pct.low, t_rh_no_akf.target_rh_pct.high) == (72.0, 76.0)
     assert t_rh_no_akf.effective_max_rh_pct == 80.0
 
-    # Non-finite values fall back safely
+    # Non-finite values fall back safely; TEMP_ONLY preserves the 52% LATE_FLOWER mold ceiling
     t_nan = resolve_manual_targets(
         base_flower,
         target_mode=ManualTargetMode.TEMP_ONLY,
@@ -223,7 +279,7 @@ def test_resolve_manual_targets_all_modes_akf_and_safety_inheritance() -> None:
     assert t_nan.control_rh is False
     assert t_nan.target_leaf_vpd_kpa is None
     assert t_nan.day_temp_c.midpoint == 24.0
-    assert t_nan.effective_max_rh_pct == 75.0
+    assert t_nan.effective_max_rh_pct == 52.0
 
 
 def test_manual_vpd_only_floats_temperature_runs_24h_and_keeps_p0_p1_safety() -> None:
@@ -299,7 +355,7 @@ def test_manual_temp_only_and_rh_only_and_curing_active_control() -> None:
     assert res_td.stability_breakdown.vpd_penalty == 0.0
     assert not any(c.role is ActuatorRole.HUMIDIFIER and c.turn_on for c in res_td.commands)
 
-    # temp_only: P1 AKF/mold ceiling (> 68% RH) STILL purges & engages dehumidifier
+    # temp_only: P1 phase mold ceiling (58% in EARLY_FLOWER) STILL purges & engages dehumidifier
     snap_temp_mold = _manual_snapshot(
         target_mode=ManualTargetMode.TEMP_ONLY,
         temp_c=24.0,
@@ -312,7 +368,30 @@ def test_manual_temp_only_and_rh_only_and_curing_active_control() -> None:
     assert res_tm.active_priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
     dehum_cmd = next(c for c in res_tm.commands if c.role is ActuatorRole.DEHUMIDIFIER)
     assert dehum_cmd.turn_on is True
-    assert dehum_cmd.level_pct == 63.0
+    assert dehum_cmd.level_pct == 53.0
+
+    # temp_only P1 dehumidifier hysteresis: latched ON stays active down to ceiling - 3% (55%),
+    # then releases cleanly once dried below 55% instead of chattering at 57.9% <-> 58.1%.
+    snap_temp_latch = _manual_snapshot(
+        target_mode=ManualTargetMode.TEMP_ONLY,
+        temp_c=24.0,
+        rh_pct=56.5,
+        target_temp_c=24.0,
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 45.0),
+        counters=PersistentCounters(climate_loop=ClimateLoopState(dehumidifier_latched=True)),
+    )
+    res_tl = evaluate_tick(snap_temp_latch)
+    assert any(c.role is ActuatorRole.DEHUMIDIFIER and c.turn_on for c in res_tl.commands)
+    snap_temp_release = _manual_snapshot(
+        target_mode=ManualTargetMode.TEMP_ONLY,
+        temp_c=24.0,
+        rh_pct=54.5,
+        target_temp_c=24.0,
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 45.0),
+        counters=PersistentCounters(climate_loop=ClimateLoopState(dehumidifier_latched=True)),
+    )
+    res_tr = evaluate_tick(snap_temp_release)
+    assert not any(c.role is ActuatorRole.DEHUMIDIFIER and c.turn_on for c in res_tr.commands)
 
     # rh_only: ignores cold temperature, dries high RH cleanly
     snap_rh = _manual_snapshot(
@@ -725,3 +804,299 @@ async def test_manual_mode_ha_entities_smart_seeding_climate_and_lifecycle(
     await hass.async_block_till_done()
     assert entry.runtime_data.coordinator.stored_state.operating_mode is OperatingMode.AUTOPILOT
     assert entry.runtime_data.coordinator.stored_state.active_phase is GrowthPhase.SEEDLING
+
+
+def test_manual_p1_capacity_action_hints_pre_dark_vpd_and_two_tent_arbitration() -> None:
+    """Verify P1 residual errors for capacity/hints, TEMP_VPD pre-dark purge, and 2-tent arbitration."""
+    # 1) TEMP_VPD with night drop purges before lights-off when predicted night RH breaches night VPD low
+    # (26 °C / 48% RH -> at 21 °C night temp predicts ~64.5% RH (< 68% AKF!) -> VPD ~0.88 kPa < 1.20 kPa)
+    snap_vpd_purge = _manual_snapshot(
+        target_mode=ManualTargetMode.TEMP_VPD,
+        temp_c=26.0,
+        rh_pct=48.0,
+        local_time=time(17, 50),
+        target_temp_c=26.0,
+        target_vpd_kpa=1.30,
+        night_temp_drop_c=5.0,
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 35.0),
+    )
+    res_vpd_purge = evaluate_tick(snap_vpd_purge)
+    assert res_vpd_purge.status is ControllerStatus.PRE_DARK_PURGE
+
+    # 2) P1 mold breach in TEMP_ONLY (control_rh=False) still drives capacity saturation & action hints
+    now_t = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    snap_p1_mold = _manual_snapshot(
+        target_mode=ManualTargetMode.TEMP_ONLY,
+        phase=GrowthPhase.LATE_FLOWER,
+        temp_c=24.0,
+        rh_pct=65.0,  # +13% above LATE_FLOWER 52% P1 ceiling
+        target_temp_c=24.0,
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 24.0, 70.0),
+        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 18.0, 35.0),
+        counters=PersistentCounters(
+            last_tick_utc=now_t - timedelta(seconds=60),
+            saturation_active_seconds=(("dehumidifier", 1900.0),),
+        ),
+    )
+    res_p1_mold = evaluate_tick(snap_p1_mold)
+    cap_map = dict(res_p1_mold.capacity_states)
+    assert cap_map.get("dehumidifier") == "at_capacity"
+    assert any(h.code == "open_window_dry" for h in res_p1_mold.action_hints)
+
+    # 3) P1 thermal breach (> 31 °C) in VPD_ONLY (control_temperature=False) keeps lung_room:cooler saturation
+    snap_p1_heat = _manual_snapshot(
+        target_mode=ManualTargetMode.VPD_ONLY,
+        temp_c=33.5,
+        rh_pct=66.0,
+        target_vpd_kpa=1.5,
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 29.0, 50.0),
+        actuators=(
+            ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),
+            ActuatorStateSnapshot("fan.circ", ActuatorRole.CIRCULATION_FAN, True, 30.0),
+            ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 80.0),
+        ),
+        counters=PersistentCounters(
+            last_tick_utc=now_t - timedelta(seconds=60),
+            saturation_active_seconds=(("room_assist:cooler", 1900.0),),
+        ),
+    )
+    res_p1_heat = evaluate_tick(snap_p1_heat, growbox_id="manual_tent")
+    assert res_p1_heat.climate_conflict is None
+    room_targets = SharedLungRoomTargets(
+        cooler_id="climate.room_ac",
+        dehumidifier_id="switch.room_dehum",
+    )
+    assert res_p1_heat.lung_room_demand is not None
+    # Two-tent arbitration: Manual VPD-only tent + Autopilot tent competing in the same Lung Room
+    auto_base = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+    snap_auto = TickSnapshot(
+        now_utc=now_t,
+        local_time=time(12, 0),
+        operating_mode=OperatingMode.AUTOPILOT,
+        targets=auto_base,
+        config=ControllerConfig(),
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.5, 62.0),
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 29.0, 50.0),
+        actuators=snap_p1_heat.actuators,
+        counters=PersistentCounters(),
+    )
+    res_auto = evaluate_tick(snap_auto, growbox_id="auto_tent")
+    assert res_auto.lung_room_demand is not None
+    arb = arbitrate_lung_room(
+        (res_p1_heat.lung_room_demand, res_auto.lung_room_demand),
+        room_targets,
+    )
+    assert arb.all_standby is False
+    assert any(c.role is ActuatorRole.COOLER and c.turn_on for c in arb.commands)
+    reconciled = reconcile_lung_room_assist(
+        res_p1_heat,
+        snapshot=snap_p1_heat,
+        assist=LungRoomAssistContext(targets=room_targets, arbitration=arb),
+    )
+    assert dict(reconciled.capacity_states).get("lung_room:cooler") == "at_capacity"
+
+
+async def test_manual_mode_review_edge_cases_ha_lifecycle_curing_guide_and_export(
+    hass: HomeAssistant,
+) -> None:
+    """Verify CURING seeding, finish_run reset, dark-period ClimateEntity, PI axis reset, Curing/Guide/Export."""
+    hass.states.async_set("sensor.ec_t", "19.0")
+    hass.states.async_set("sensor.ec_h", "60.0")
+    hass.states.async_set("sensor.ec_jar_h", "60.0")
+    hass.states.async_set("fan.ec_exh", "on", {"percentage": 20})
+    hass.states.async_set("light.ec_led", "off")
+
+    # 1) Direct initial setup in CURING -> switching to MANUAL seeds temp_rh & analytical VPD (~0.90 kPa)
+    entry = make_growbox_entry(
+        name="Edge Tent",
+        temp_sensors=("sensor.ec_t",),
+        humidity_sensors=("sensor.ec_h",),
+        initial_phase="curing",
+        operating_mode="standby",
+        exhaust_fan="fan.ec_exh",
+        grow_light="light.ec_led",
+        subentries_data=(
+            {
+                "subentry_type": SUBENTRY_TYPE_CURING_CONTAINER,
+                "title": "Jar 1",
+                "unique_id": "jar_1",
+                "data": {
+                    CONF_CONTAINER_NAME: "Jar 1",
+                    CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.ec_jar_h",
+                },
+            },
+        ),
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    entity_reg = er.async_get(hass)
+
+    def _eid(domain: str, key: str) -> str:
+        eid = entity_reg.async_get_entity_id(domain, DOMAIN, entity_unique_id(entry.entry_id, key))
+        assert eid is not None
+        return eid
+
+    op_eid = _eid("select", "operating_mode")
+    axis_eid = _eid("select", "manual_target_mode")
+    rh_eid = _eid("number", "manual_target_rh")
+    night_drop_eid = _eid("number", "manual_night_temp_drop")
+    climate_eid = _eid("climate", "growbox_climate")
+
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {ATTR_ENTITY_ID: op_eid, "option": OperatingMode.MANUAL.value},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    assert entry.options[OPT_MANUAL_TARGET_MODE] == ManualTargetMode.TEMP_RH.value
+    assert entry.options[OPT_MANUAL_TARGET_TEMP_C] == 19.0
+    assert entry.options[OPT_MANUAL_TARGET_RH_PCT] == 60.0
+    assert entry.options[OPT_MANUAL_TARGET_VPD_KPA] == 0.9
+
+    # 2) CURING + MANUAL with manual tent RH = 45% must NOT alter sealed curing jar target band (58-62%)
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {ATTR_ENTITY_ID: rh_eid, "value": 45.0},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    curing_ws = build_curing_overview_response(hass, growbox="Edge Tent", language="en")
+    assert curing_ws["found"] is True
+    assert curing_ws["containers"][0]["target_rh_band"] == (58.0, 62.0)
+    assert curing_ws["containers"][0]["rh_status"] == "in_band"
+
+    # 3) Switching manual_target_mode inside MANUAL resets PI integral & latches
+    coord = entry.runtime_data.coordinator
+    coord.stored_state.counters = coord.stored_state.counters.__class__(
+        **{
+            **{
+                f: getattr(coord.stored_state.counters, f)
+                for f in coord.stored_state.counters.__dataclass_fields__
+            },
+            "climate_loop": ClimateLoopState(pi_integral_error=9.5, heater_latched=True),
+        }
+    )
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {ATTR_ENTITY_ID: axis_eid, "option": ManualTargetMode.VPD_ONLY.value},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    assert coord.stored_state.counters.climate_loop.pi_integral_error < 1.0
+    assert coord.stored_state.counters.climate_loop.heater_latched is False
+
+    # 4) Guide targets emit explicit None for disabled axes; Settings Hub shows axis-disabled hints
+    guide_tgts = _build_tent_guide_targets(coord.build_effective_targets())
+    assert guide_tgts["day_temp_c"] is None
+    assert guide_tgts["night_temp_c"] is None
+    assert guide_tgts["rh_pct"] is None
+    assert guide_tgts["vpd_kpa"] == [0.8, 1.0]
+
+    entity_reg.async_update_entity(night_drop_eid, disabled_by=None)
+    hub_manual = build_settings_catalog_response(hass, language="en")
+    grp_m = next(g for g in hub_manual["growboxes"][0]["groups"] if g["key"] == "climate_vpd")
+    rows_m = {r["key"]: r for r in grp_m["rows"]}
+    assert "Not regulated" in (rows_m["manual_target_temp"].get("effective_hint") or "")
+    assert "Not regulated" in (rows_m["manual_night_temp_drop"].get("effective_hint") or "")
+    assert "Not regulated" in (rows_m["manual_target_rh"].get("effective_hint") or "")
+    assert rows_m["manual_target_vpd"].get("effective_hint") is None
+
+    # 5) ClimateEntity during INSPECTION_LIGHT in vpd_only must NOT falsely report COOLING
+    assert coord.data is not None
+    coord.data = replace(
+        coord.data,
+        result=replace(coord.data.result, status=ControllerStatus.INSPECTION_LIGHT),
+    )
+    coord.async_update_listeners()
+    await hass.async_block_till_done()
+    clim_insp = hass.states.get(climate_eid)
+    assert clim_insp is not None
+    assert clim_insp.attributes.get(ATTR_HVAC_ACTION) is not HVACAction.COOLING
+
+    # 6) ClimateEntity.async_set_temperature during dark period with night_temp_drop adds drop back to day target
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {ATTR_ENTITY_ID: axis_eid, "option": ManualTargetMode.TEMP_RH.value},
+        blocking=True,
+    )
+    await coord.async_update_option_value(OPT_MANUAL_NIGHT_TEMP_DROP_C, 3.0)
+    await hass.async_block_till_done()
+    # CURING is 0/24 dark -> _is_scheduled_day_period() is False; setting 19.5..20.5 sets day target = 23.0
+    await hass.services.async_call(
+        "climate",
+        "set_temperature",
+        {ATTR_ENTITY_ID: climate_eid, ATTR_TARGET_TEMP_LOW: 19.5, ATTR_TARGET_TEMP_HIGH: 20.5},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    assert entry.options[OPT_MANUAL_TARGET_TEMP_C] == 23.0
+
+    # 7) Markdown export includes Operating mode in growbox header
+    export_payload = await async_build_growbox_export(
+        hass,
+        entry,
+        entry.runtime_data.coordinator.stored_state,
+        run_selection="current",
+        include_statistics=False,
+    )
+    export_md = format_export_markdown([export_payload])
+    assert "**Operating mode:** `manual`" in export_md
+
+    # 8) finish_run(next_phase=drying) from active MANUAL resets MANUAL -> AUTOPILOT for 60/60 drying safety
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_START_NEW_RUN,
+        {ATTR_ENTITY_ID: op_eid, "initial_phase": "late_flower", "operating_mode": "manual"},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    assert entry.runtime_data.coordinator.stored_state.operating_mode == OperatingMode.MANUAL
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_FINISH_RUN,
+        {ATTR_ENTITY_ID: op_eid, "next_phase": "drying"},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    assert entry.runtime_data.coordinator.stored_state.active_phase == GrowthPhase.DRYING
+    assert entry.runtime_data.coordinator.stored_state.operating_mode == OperatingMode.AUTOPILOT
+
+    # DRYING + MANUAL vpd_only keeps 60/60 drying reference bands on curing card checks
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {ATTR_ENTITY_ID: op_eid, "option": OperatingMode.MANUAL.value},
+        blocking=True,
+    )
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {ATTR_ENTITY_ID: axis_eid, "option": ManualTargetMode.VPD_ONLY.value},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    dry_ws = build_curing_overview_response(hass, growbox="Edge Tent", language="en")
+    assert dry_ws["found"] is True
+    assert dry_ws["drying"] is not None
+    assert dry_ws["drying"]["temp_check"]["band"] == (18.0, 20.0)
+    assert dry_ws["drying"]["rh_check"]["band"] == (55.0, 60.0)
+
+    # 9) Direct ConfigEntry boot with operating_mode="manual" seeds missing manual options immediately
+    entry_direct = make_growbox_entry(
+        name="Direct Manual",
+        temp_sensors=("sensor.ec_t",),
+        humidity_sensors=("sensor.ec_h",),
+        initial_phase="early_veg",
+        operating_mode="manual",
+    )
+    entry_direct.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry_direct.entry_id)
+    await hass.async_block_till_done()
+    assert entry_direct.options[OPT_MANUAL_TARGET_TEMP_C] == 25.0
+    assert entry_direct.options[OPT_MANUAL_TARGET_VPD_KPA] == 0.9

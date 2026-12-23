@@ -1603,6 +1603,14 @@ async def test_fine_offsets_two_column_packs_climate_and_single_offset_side_by_s
                 item.entity_id, disabled_by=er.RegistryEntryDisabler.USER
             )
 
+    def _non_manual_tiles(section: dict[str, Any]) -> list[dict[str, Any]]:
+        return [
+            c
+            for c in section["cards"]
+            if c.get("type") == "tile"
+            and not any(v.get("state") == "manual" for v in c.get("visibility", []))
+        ]
+
     sec = _build_fine_offsets_section(
         entity_reg,
         entry,
@@ -1610,9 +1618,13 @@ async def test_fine_offsets_two_column_packs_climate_and_single_offset_side_by_s
         column_span=2,
     )
     assert sec is not None
-    tiles = [c for c in sec["cards"] if c.get("type") == "tile"]
+    tiles = _non_manual_tiles(sec)
     assert len(tiles) == 2
     assert [t["grid_options"]["columns"] for t in tiles] == [12, 12]
+    assert any(
+        c.get("type") == "tile" and any(v.get("state") == "manual" for v in c.get("visibility", []))
+        for c in sec["cards"]
+    )
 
     # Disabling remaining offset leaves 1 Climate tile -> full-width (24 cols)
     for item in er.async_entries_for_config_entry(entity_reg, entry.entry_id):
@@ -1627,7 +1639,7 @@ async def test_fine_offsets_two_column_packs_climate_and_single_offset_side_by_s
         column_span=2,
     )
     assert sec_one is not None
-    tiles_one = [c for c in sec_one["cards"] if c.get("type") == "tile"]
+    tiles_one = _non_manual_tiles(sec_one)
     assert [t["grid_options"]["columns"] for t in tiles_one] == ["full"]
 
     # Disabling Climate + 1 offset leaves 2 Offsets -> flush 12+12 (24 cols)
@@ -1645,7 +1657,7 @@ async def test_fine_offsets_two_column_packs_climate_and_single_offset_side_by_s
         column_span=2,
     )
     assert sec_two_off is not None
-    tiles_two_off = [c for c in sec_two_off["cards"] if c.get("type") == "tile"]
+    tiles_two_off = _non_manual_tiles(sec_two_off)
     assert [t["grid_options"]["columns"] for t in tiles_two_off] == [12, 12]
 
     # Re-enabling Climate with 2 Offsets leaves 3 total tiles -> flush 8+8+8 (24 cols)
@@ -1659,7 +1671,7 @@ async def test_fine_offsets_two_column_packs_climate_and_single_offset_side_by_s
         column_span=2,
     )
     assert sec_three is not None
-    tiles_three = [c for c in sec_three["cards"] if c.get("type") == "tile"]
+    tiles_three = _non_manual_tiles(sec_three)
     assert [t["grid_options"]["columns"] for t in tiles_three] == [8, 8, 8]
 
     assert await hass.config_entries.async_unload(entry.entry_id)

@@ -395,7 +395,11 @@ def build_circulation_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
     return finalize_group(GROUP_SPEC_BY_KEY["circulation"], hub=ctx.hub, configured=True, rows=rows)
 
 
-def _build_manual_target_mode_row(ctx: EntryHubCtx) -> SettingsRowItem:
+def _build_manual_target_mode_row(
+    ctx: EntryHubCtx,
+    *,
+    inactive_hint: str | None = None,
+) -> tuple[SettingsRowItem, ManualTargetMode]:
     """Build the live ``select`` Settings Hub row for ``manual_target_mode``."""
     entry = ctx.entry
     mode_labels: Mapping[str, str] = ctx.hub["enums"]["manual_target_mode"]
@@ -404,6 +408,7 @@ def _build_manual_target_mode_row(ctx: EntryHubCtx) -> SettingsRowItem:
     mode_val = str(entry.options.get(OPT_MANUAL_TARGET_MODE, default_mode))
     if mode_val not in avail_modes:
         mode_val = default_mode
+    active_mode = ManualTargetMode(mode_val)
 
     mode_uid = entity_unique_id(entry.entry_id, "manual_target_mode")
     mode_reg = ctx.reg_by_uid.get(mode_uid)
@@ -423,17 +428,21 @@ def _build_manual_target_mode_row(ctx: EntryHubCtx) -> SettingsRowItem:
         }
         if mode_disabled:
             mode_disabled_hint = str(ctx.hub["hints"]["entity_disabled_default"])
-    return make_row(
-        ctx,
-        hub=ctx.hub,
-        en_hub=ctx.en_hub,
-        key="manual_target_mode",
-        value_display=mode_labels.get(mode_val, mode_val),
-        default_display=mode_labels.get(default_mode, default_mode),
-        is_modified=mode_val != default_mode,
-        effective_hint=mode_disabled_hint,
-        effective_tone="info" if mode_disabled_hint else None,
-        entity_control=mode_ctrl,
+    hint = mode_disabled_hint or inactive_hint
+    return (
+        make_row(
+            ctx,
+            hub=ctx.hub,
+            en_hub=ctx.en_hub,
+            key="manual_target_mode",
+            value_display=mode_labels.get(mode_val, mode_val),
+            default_display=mode_labels.get(default_mode, default_mode),
+            is_modified=mode_val != default_mode,
+            effective_hint=hint,
+            effective_tone="info" if hint else None,
+            entity_control=mode_ctrl,
+        ),
+        active_mode,
     )
 
 
@@ -447,8 +456,36 @@ def build_climate_vpd_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
     manual_inactive_hint = (
         None if is_manual else str(ctx.hub["hints"]["manual_targets_only_in_manual_mode"])
     )
+    axis_disabled_hint = str(ctx.hub["hints"]["manual_axis_disabled_by_mode"])
     phase_offsets_overridden_hint = (
         str(ctx.hub["hints"]["offsets_overridden_by_manual_mode"]) if is_manual else None
+    )
+
+    mode_row, active_manual_mode = _build_manual_target_mode_row(
+        ctx, inactive_hint=manual_inactive_hint
+    )
+    temp_manual_hint = (
+        manual_inactive_hint
+        if not is_manual
+        else (None if active_manual_mode.controls_temperature else axis_disabled_hint)
+    )
+    rh_manual_hint = (
+        manual_inactive_hint
+        if not is_manual
+        else (None if active_manual_mode.controls_rh else axis_disabled_hint)
+    )
+    vpd_manual_hint = (
+        manual_inactive_hint
+        if not is_manual
+        else (None if active_manual_mode.controls_vpd else axis_disabled_hint)
+    )
+    # Only attach mode/axis hints to manual_night_temp_drop when enabled in registry so
+    # the default-disabled entity keeps its "disabled in HA" guidance hint.
+    night_drop_reg = ctx.reg_by_uid.get(entity_unique_id(entry.entry_id, "manual_night_temp_drop"))
+    night_drop_hint = (
+        temp_manual_hint
+        if (night_drop_reg is not None and night_drop_reg.disabled_by is None)
+        else None
     )
 
     rows: list[SettingsRowItem] = [
@@ -476,36 +513,38 @@ def build_climate_vpd_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             effective_hint=phase_offsets_overridden_hint,
             effective_tone="info" if phase_offsets_overridden_hint else None,
         ),
-        _build_manual_target_mode_row(ctx),
+        mode_row,
         build_live_number_row(
             ctx,
             "manual_target_temp",
             source_mapping=entry.options,
             decimals=1,
-            effective_hint=manual_inactive_hint,
-            effective_tone="info" if manual_inactive_hint else None,
+            effective_hint=temp_manual_hint,
+            effective_tone="info" if temp_manual_hint else None,
         ),
         build_live_number_row(
             ctx,
             "manual_target_rh",
             source_mapping=entry.options,
             decimals=0,
-            effective_hint=manual_inactive_hint,
-            effective_tone="info" if manual_inactive_hint else None,
+            effective_hint=rh_manual_hint,
+            effective_tone="info" if rh_manual_hint else None,
         ),
         build_live_number_row(
             ctx,
             "manual_target_vpd",
             source_mapping=entry.options,
             decimals=2,
-            effective_hint=manual_inactive_hint,
-            effective_tone="info" if manual_inactive_hint else None,
+            effective_hint=vpd_manual_hint,
+            effective_tone="info" if vpd_manual_hint else None,
         ),
         build_live_number_row(
             ctx,
             "manual_night_temp_drop",
             source_mapping=entry.options,
             decimals=1,
+            effective_hint=night_drop_hint,
+            effective_tone="info" if night_drop_hint else None,
         ),
         build_live_number_row(
             ctx,

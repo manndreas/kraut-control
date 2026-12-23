@@ -188,11 +188,21 @@ async def test_step1_mold_alert_detail_and_layout_edge_branches(hass: HomeAssist
         entity_reg.async_update_entity(climate_eid, disabled_by=er.RegistryEntryDisabler.USER)
     sec_no_climate = _build_fine_offsets_section(entity_reg, entry, labels=labels, column_span=2)
     assert sec_no_climate is not None and sec_no_climate["column_span"] == 2
-    assert all(
-        c["grid_options"]["columns"] == 8
+    non_manual_tiles = [
+        c
         for c in sec_no_climate["cards"]
         if c.get("type") == "tile"
-    )
+        and not any(v.get("state") == "manual" for v in c.get("visibility", []))
+    ]
+    assert len(non_manual_tiles) == 3
+    assert all(c["grid_options"]["columns"] == 8 for c in non_manual_tiles)
+    manual_tiles = [
+        c
+        for c in sec_no_climate["cards"]
+        if c.get("type") == "tile"
+        and any(v.get("state") == "manual" for v in c.get("visibility", []))
+    ]
+    assert len(manual_tiles) >= 4
 
     vpd_off_eid = entity_reg.async_get_entity_id(
         "number", DOMAIN, entity_unique_id(entry.entry_id, "vpd_offset")

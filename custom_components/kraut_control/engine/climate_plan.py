@@ -396,11 +396,13 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         ),
     )
 
-    rh_excess = (
-        max(0.0, needs.rh_tent - targets.target_rh_pct.high)
-        if (needs.rh_tent is not None and targets.control_rh)
-        else 0.0
-    )
+    # Keep P1 ceiling excess visible for capacity diagnostics even when P3 RH targeting is off.
+    if needs.rh_tent is None:
+        rh_excess = 0.0
+    elif targets.control_rh:
+        rh_excess = max(0.0, needs.rh_tent - targets.target_rh_pct.high)
+    else:
+        rh_excess = max(0.0, needs.rh_tent - targets.effective_max_rh_pct)
     light_ppfd_saturated = (
         cfg.light_intensity_mode is LightIntensityMode.PPFD_TARGET
         and ctx.photo_win.is_lights_on

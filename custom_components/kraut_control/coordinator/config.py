@@ -396,6 +396,8 @@ def build_effective_targets(
     entry: ConfigEntry[Any],
     stored_state: StoredGrowboxState,
     custom_recipe_subentries: Mapping[str, ConfigSubentry],
+    *,
+    ignore_manual: bool = False,
 ) -> EffectivePhaseTargets:
     """Resolve effective phase targets incorporating custom recipes and user fine offsets."""
     data = entry.data
@@ -432,7 +434,7 @@ def build_effective_targets(
         night_temp_offset_c=_safe_float(opts.get(OPT_NIGHT_TEMP_OFFSET_C, 0.0), 0.0),
         vpd_offset_kpa=_safe_float(opts.get(OPT_VPD_OFFSET_KPA, 0.0), 0.0),
     )
-    if stored_state.operating_mode is not OperatingMode.MANUAL:
+    if ignore_manual or stored_state.operating_mode is not OperatingMode.MANUAL:
         return base_targets
 
     target_mode = _safe_enum(

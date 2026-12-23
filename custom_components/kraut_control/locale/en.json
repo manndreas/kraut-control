@@ -1690,6 +1690,7 @@
       "akf_cap_active": "Currently capping phase RH ceiling at 68% to protect the carbon filter.",
       "ir_leaf_overrides_offset": "Overridden by your live IR leaf temperature sensor while available.",
       "manual_targets_only_in_manual_mode": "Active only when operating mode is set to Manual (Targets).",
+      "manual_axis_disabled_by_mode": "Not regulated by the selected manual target axes.",
       "offsets_overridden_by_manual_mode": "Ignored while operating mode is Manual (Targets).",
       "recipe_active": "Currently active custom phase recipe.",
       "quiet_active_until": "Active now until {time} (P0–P1 safety guards keep priority).",

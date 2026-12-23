@@ -586,45 +586,42 @@ def _build_fine_offsets_section(
         )
     )
     op_mode_eid = _lookup_entity_id(entity_reg, entry.entry_id, "operating_mode")
-    is_manual_mode = (
-        getattr(entry, "runtime_data", None) is not None
-        and entry.runtime_data.coordinator.stored_state.operating_mode is OperatingMode.MANUAL
+    non_manual_vis = (
+        [{"condition": "state", "entity": op_mode_eid, "state_not": OperatingMode.MANUAL.value}]
+        if op_mode_eid is not None
+        else None
     )
-    if is_manual_mode:
-        manual_tiles = _build_manual_target_tiles(
+    offset_tiles: list[dict[str, Any]] = []
+    for off_key in ("day_temp_offset", "night_temp_offset", "vpd_offset"):
+        offset_tiles.extend(
+            _tile_if_present(
+                entity_reg,
+                entry.entry_id,
+                off_key,
+                features=_NUMERIC_INPUT_FEATURE,
+                visibility=non_manual_vis,
+            )
+        )
+    if column_span > 1:
+        # In a 2-column-span (24-unit) section, distribute non-manual tiles evenly with zero
+        # half-empty trailing rows across every enabled/disabled subset (1..4 tiles).
+        cards.extend(offset_tiles)
+        tile_cols: int | str = "full" if len(cards) == 1 else (8 if len(cards) == 3 else 12)
+        for tile in cards:
+            _set_tile_columns(tile, tile_cols)
+    else:
+        cards.extend(_pack_variable_tiles(offset_tiles))
+    # Always append conditional manual target tiles so custom section-strategy dashboards switch
+    # live between Autopilot and Manual via HA visibility without requiring a browser reload.
+    cards.extend(
+        _build_manual_target_tiles(
             entity_reg,
             entry,
             columns_mode=12 if column_span > 1 else "full",
             columns_value=12 if column_span > 1 else 6,
             include_night_drop=True,
         )
-        cards.extend(manual_tiles)
-    else:
-        non_manual_vis = (
-            [{"condition": "state", "entity": op_mode_eid, "state_not": OperatingMode.MANUAL.value}]
-            if op_mode_eid is not None
-            else None
-        )
-        offset_tiles: list[dict[str, Any]] = []
-        for off_key in ("day_temp_offset", "night_temp_offset", "vpd_offset"):
-            offset_tiles.extend(
-                _tile_if_present(
-                    entity_reg,
-                    entry.entry_id,
-                    off_key,
-                    features=_NUMERIC_INPUT_FEATURE,
-                    visibility=non_manual_vis,
-                )
-            )
-        if column_span > 1:
-            # In a 2-column-span (24-unit) section, distribute all present tiles evenly with zero
-            # half-empty trailing rows across every enabled/disabled subset (1..4 tiles).
-            cards.extend(offset_tiles)
-            tile_cols: int | str = "full" if len(cards) == 1 else (8 if len(cards) == 3 else 12)
-            for tile in cards:
-                _set_tile_columns(tile, tile_cols)
-        else:
-            cards.extend(_pack_variable_tiles(offset_tiles))
+    )
     if not cards:
         return None
     section: dict[str, Any] = {

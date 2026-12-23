@@ -21,6 +21,7 @@ from ..const import (
     DOMAIN,
     MAX_LIGHTS_ON_SHIFT_STEP_MINUTES,
     MIN_LIGHTS_ON_SHIFT_STEP_MINUTES,
+    OPT_MANUAL_TARGET_MODE,
     OPT_MANUAL_TARGET_RH_PCT,
     OPT_MANUAL_TARGET_TEMP_C,
     OPT_MANUAL_TARGET_VPD_KPA,
@@ -29,11 +30,13 @@ from ..engine import (
     PLAN_PHASES,
     ClimateLoopState,
     GrowthPhase,
+    ManualTargetMode,
     OperatingMode,
     apply_action_hint_snooze,
     create_lights_on_shift,
     resolve_phase_plan_days,
 )
+from ..engine.psychrometrics import air_vpd_kpa
 from ..frontend import async_notify_frontend_update, async_sync_sidebar_dashboard
 from ..identifiers import entry_display_name
 from ..persistence import LastRunSummary, RunMetadata, compute_yield_grams_per_kwh
@@ -62,7 +65,19 @@ if TYPE_CHECKING:
 CUSTOM_PHASE_PREFIX = "recipe:"
 
 
-def _seed_missing_manual_targets(coord: KrautControlCoordinator) -> None:
+def _reset_climate_loop_for_target_switch(coord: KrautControlCoordinator) -> None:
+    """Reset PI integral and appliance latches when switching target sources/axes."""
+    prev_loop = coord.stored_state.counters.climate_loop
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        climate_loop=ClimateLoopState(
+            room_to_tent_gain=prev_loop.room_to_tent_gain,
+            lung_cool_no_benefit=prev_loop.lung_cool_no_benefit,
+        ),
+    )
+
+
+def seed_missing_manual_targets(coord: KrautControlCoordinator) -> None:
     """Seed unset manual target options once from the active phase's effective midpoints."""
     opts = coord.entry.options
     needed = (
@@ -72,20 +87,33 @@ def _seed_missing_manual_targets(coord: KrautControlCoordinator) -> None:
     )
     if all(key in opts for key in needed):
         return
-    base_targets = coord.build_effective_targets()
+    base_targets = coord.build_effective_targets(ignore_manual=True)
     seeded = dict(opts)
+    b_t = TUNING_BOUNDS[OPT_MANUAL_TARGET_TEMP_C]
+    snapped_t = min(
+        b_t.maximum,
+        max(b_t.minimum, round(round(base_targets.day_temp_c.midpoint * 2.0) / 2.0, 1)),
+    )
     if OPT_MANUAL_TARGET_TEMP_C not in seeded:
-        b = TUNING_BOUNDS[OPT_MANUAL_TARGET_TEMP_C]
-        snapped_t = round(round(base_targets.day_temp_c.midpoint * 2.0) / 2.0, 1)
-        seeded[OPT_MANUAL_TARGET_TEMP_C] = min(b.maximum, max(b.minimum, snapped_t))
+        seeded[OPT_MANUAL_TARGET_TEMP_C] = snapped_t
+    b_rh = TUNING_BOUNDS[OPT_MANUAL_TARGET_RH_PCT]
+    snapped_rh = min(
+        b_rh.maximum, max(b_rh.minimum, float(round(base_targets.target_rh_pct.midpoint)))
+    )
     if OPT_MANUAL_TARGET_RH_PCT not in seeded:
-        b = TUNING_BOUNDS[OPT_MANUAL_TARGET_RH_PCT]
-        snapped_rh = float(round(base_targets.target_rh_pct.midpoint))
-        seeded[OPT_MANUAL_TARGET_RH_PCT] = min(b.maximum, max(b.minimum, snapped_rh))
-    if OPT_MANUAL_TARGET_VPD_KPA not in seeded and base_targets.target_leaf_vpd_kpa is not None:
-        b = TUNING_BOUNDS[OPT_MANUAL_TARGET_VPD_KPA]
-        snapped_vpd = round(round(base_targets.target_leaf_vpd_kpa.midpoint * 20.0) / 20.0, 2)
-        seeded[OPT_MANUAL_TARGET_VPD_KPA] = min(b.maximum, max(b.minimum, snapped_vpd))
+        seeded[OPT_MANUAL_TARGET_RH_PCT] = snapped_rh
+    if OPT_MANUAL_TARGET_VPD_KPA not in seeded:
+        b_vpd = TUNING_BOUNDS[OPT_MANUAL_TARGET_VPD_KPA]
+        if base_targets.target_leaf_vpd_kpa is not None:
+            raw_vpd = base_targets.target_leaf_vpd_kpa.midpoint
+        else:
+            # Post-harvest phases (Drying/Curing) have no VPD band: derive equivalent dark air VPD
+            # and default unset target axes to temp_rh so Curing is not dried to 1.1 kPa (~50% RH).
+            raw_vpd = air_vpd_kpa(snapped_t, snapped_rh)
+            if OPT_MANUAL_TARGET_MODE not in seeded:
+                seeded[OPT_MANUAL_TARGET_MODE] = ManualTargetMode.TEMP_RH.value
+        snapped_vpd = round(round(raw_vpd * 20.0) / 20.0, 2)
+        seeded[OPT_MANUAL_TARGET_VPD_KPA] = min(b_vpd.maximum, max(b_vpd.minimum, snapped_vpd))
     if seeded != opts:
         update_entry_in_place(coord.hass, coord.entry, options=seeded, coordinator=coord)
 
@@ -95,20 +123,12 @@ async def async_set_operating_mode(coord: KrautControlCoordinator, mode: Operati
     async with coord.tick_lock:
         prev_mode = coord.stored_state.operating_mode
         if mode is OperatingMode.MANUAL and prev_mode is not OperatingMode.MANUAL:
-            _seed_missing_manual_targets(coord)
+            seed_missing_manual_targets(coord)
         coord.stored_state.operating_mode = mode
         if prev_mode is not mode and (
             prev_mode is OperatingMode.MANUAL or mode is OperatingMode.MANUAL
         ):
-            # Reset PI integral and appliance latches when switching target sources.
-            prev_loop = coord.stored_state.counters.climate_loop
-            coord.stored_state.counters = replace(
-                coord.stored_state.counters,
-                climate_loop=ClimateLoopState(
-                    room_to_tent_gain=prev_loop.room_to_tent_gain,
-                    lung_cool_no_benefit=prev_loop.lung_cool_no_benefit,
-                ),
-            )
+            _reset_climate_loop_for_target_switch(coord)
         await coord.store.async_save(coord.stored_state)
     await coord.async_refresh()
     async_notify_frontend_update(coord.hass, entry_id=coord.entry.entry_id, topic="config")
@@ -445,6 +465,8 @@ async def async_start_new_run(
             substrate_note=substrate_note,
             keep_phase_plan=keep_phase_plan,
         )
+        if coord.stored_state.operating_mode is OperatingMode.MANUAL:
+            seed_missing_manual_targets(coord)
         if coord.stored_state.current_run_metadata.genetics_type:
             coord._sync_active_entry_genetics(coord.stored_state.current_run_metadata.genetics_type)
         if archived_summary is not None:
@@ -510,6 +532,7 @@ async def async_sync_reconfigured_state(
     """Apply reconfigured mode/phase/phase_day under ``tick_lock`` and persist."""
     now = dt_util.utcnow()
     async with coord.tick_lock:
+        prev_mode = coord.stored_state.operating_mode
         changed = apply_reconfigured_state(
             coord.stored_state,
             now=now,
@@ -520,6 +543,13 @@ async def async_sync_reconfigured_state(
             cancel_lights_on_shift=cancel_lights_on_shift,
         )
         if changed:
+            if coord.stored_state.operating_mode is OperatingMode.MANUAL:
+                seed_missing_manual_targets(coord)
+            if prev_mode is not coord.stored_state.operating_mode and (
+                prev_mode is OperatingMode.MANUAL
+                or coord.stored_state.operating_mode is OperatingMode.MANUAL
+            ):
+                _reset_climate_loop_for_target_switch(coord)
             await coord.store.async_save(coord.stored_state)
         return changed
 
