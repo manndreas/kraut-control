@@ -60,7 +60,7 @@ export class KrautControlTooltip extends LitElement {
     .kc-tip-btn:hover,
     .kc-tip-btn[aria-expanded="true"] {
       border-color: var(--primary-color, #03a9f4);
-      color: var(--primary-color, #03a9f4);
+      color: color-mix(in srgb, var(--primary-color, #03a9f4) 60%, var(--primary-text-color));
       background: color-mix(in srgb, var(--primary-color, #03a9f4) 12%, transparent);
     }
 

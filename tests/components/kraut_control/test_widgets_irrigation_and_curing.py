@@ -698,16 +698,6 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
         == "ok"
     )
     # Rounded boundary parity: values rounding onto band edges stay "ok" instead of contradicting UI
-    # Rounded boundary parity: values rounding onto band edges stay "ok" instead of contradicting UI
-    assert _classify_climate_check(value=17.96, low=18.0, high=20.0, unit="°C", entity_id=None)[
-        "status"
-    ] == "ok"
-    assert _classify_climate_check(value=20.04, low=18.0, high=20.0, unit="°C", entity_id=None)[
-        "status"
-    ] == "ok"
-    assert _classify_climate_check(value=17.94, low=18.0, high=20.0, unit="°C", entity_id=None)[
-        "status"
-    ] == "low"
     assert (
         _classify_climate_check(value=17.96, low=18.0, high=20.0, unit="°C", entity_id=None)[
             "status"

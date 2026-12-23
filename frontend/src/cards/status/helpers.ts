@@ -19,6 +19,7 @@ import {
   type StatusPresentation,
   type StatusTimerKind,
   type StatusTone,
+  splitTrailingWordForWrap,
 } from "../../shared/status.ts";
 import type { HassEntityState } from "../../types.ts";
 
@@ -37,6 +38,7 @@ export {
   type StatusPresentation,
   type StatusTimerKind,
   type StatusTone,
+  splitTrailingWordForWrap,
 };
 
 export type StatusAlertSeverity = "error" | "warning" | "info";
@@ -324,12 +326,4 @@ export function resolveAlertTooltip(
     return labels.open_journal;
   }
   return labels.open_view;
-}
-
-/** Split a multi-word title so its trailing word stays bound to an inline drill-down icon. */
-export function splitTrailingWordForWrap(text: string): { prefix: string; tail: string } {
-  const trimmed = text.trim();
-  if (!trimmed) return { prefix: "", tail: "" };
-  const match = /^(.*\s)(\S+)$/s.exec(trimmed);
-  return match ? { prefix: match[1], tail: match[2] } : { prefix: "", tail: trimmed };
 }

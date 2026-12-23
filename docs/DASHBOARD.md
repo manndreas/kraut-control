@@ -396,6 +396,7 @@ automatically via WebSocket:
   type: custom:kraut-control-overview-card
   growbox: Flower Tent 1         # optional when only 1 growbox is configured
   show_camera: true              # optional (default: true)
+  navigation_path: flower_tent_1 # optional custom-dashboard view path override
   ```
 
 - **KrautControl Tent Camera (`custom:kraut-control-camera-card`):**

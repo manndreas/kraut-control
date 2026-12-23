@@ -278,3 +278,11 @@ export function formatRemainingCountdown(
   }
   return labels.remaining_hr_min.replace("{hr}", String(hours)).replace("{min}", String(mins));
 }
+
+/** Split a multi-word title so its trailing word stays bound to an inline drill-down icon. */
+export function splitTrailingWordForWrap(text: string): { prefix: string; tail: string } {
+  const trimmed = text.trim();
+  if (!trimmed) return { prefix: "", tail: "" };
+  const match = /^(.*\s)(\S+)$/s.exec(trimmed);
+  return match ? { prefix: match[1], tail: match[2] } : { prefix: "", tail: trimmed };
+}

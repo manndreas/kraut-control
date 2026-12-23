@@ -221,6 +221,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `getCardSize()`, and guarded display-only `setConfig` toggles, in-flight burp
   logging across growbox switches, removed `status_entity_id`, and
   reconnect/`visibilitychange` clock refreshes.
+- **Growbox Overview Card (`overview-card`):** Eliminated 30 s `110 px` camera
+  layout flicker on persistent camera errors (tracking `camera_entity_id`
+  independently of `_camLoadedEntityId`) and added a clean placeholder fallback
+  when dark-period snapshot retries fail; subscribed `growbox_overview` to
+  journal updates (`_TICK_AND_JOURNAL_TOPICS`) so dark-period
+  `last_snapshot_url` changes push immediately; aligned drying equilibrium
+  `23.96 h` rounding & cold-start readiness with `curing-card` and switched
+  `server_now_utc`/timer filtering to live `dt_util.utcnow()`; fixed disabled
+  header/alert states when `navigation_path` and `entities.status` are absent
+  and honored custom relative `navigation_path` overrides for tent alerts;
+  moved header heading semantics to valid `<h2><button>` outside `<button>`,
+  bound trailing status words with `ov-drill-icon` (`splitTrailingWordForWrap`),
+  deduplicated unavailable/neutral KPI `aria-label`s, removed empty `title=""`
+  attributes, gated `aria-controls` on expansion, enlarged 1-line alert buttons
+  to `>= 32 px` full-row hitboxes, refined `.ov-meta-row` spacing, upgraded
+  Light/Dark WCAG 1.4.11/1.4.3 contrast (including shared `.kc-retry-btn:hover`
+  and `<kc-tooltip>` hover/open states), matched cold-start `getCardSize()`,
+  and hardened display-only `setConfig`, `show_camera` hydration/teardown,
+  `IntervalController` tab-resume/timer-expiry, and fallback watch keys. Also
+  codified recurring contrast, hitbox, ARIA, lifecycle, and backend-parity rules
+  in `docs/dev/UI_STYLE_GUIDE.md`.
 - **Dashboard Cards, Timers & Mobile Polish:** Preserved card content during
   brief refresh errors, fixed clock-skew countdown drift and stale `"1 min"`
   timers (syncing on browser tab resume), made Curing jar gauges

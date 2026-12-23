@@ -1172,3 +1172,61 @@ async def test_overview_widget_exposes_primary_last_snapshot_url_excluding_ai_up
     assert res_snap["last_snapshot_url"] == (
         f"/api/kraut_control/snapshots/{entry.entry_id}/snapshots/dark_snap_tent/run_001/latest_primary.jpg"
     )
+
+
+async def test_overview_widget_drying_rounding_edge_and_live_server_clock(
+    hass: HomeAssistant,
+    freezer: Any,
+) -> None:
+    """Drying near-ready rounding stays honest and server_now_utc/timers use live wall clock."""
+    from dataclasses import replace
+
+    from custom_components.kraut_control.frontend.widgets.overview import (
+        build_growbox_overview_response,
+    )
+
+    freezer.move_to(datetime(2026, 6, 15, 12, 0, 0, tzinfo=UTC))
+    entry = await _setup_widget_tent(hass, name="Clock Dry Tent")
+    coord = entry.runtime_data.coordinator
+    await coord.async_select_phase_option(GrowthPhase.DRYING.value)
+    await hass.async_block_till_done()
+
+    orig_data = coord.data
+    assert orig_data is not None
+
+    # 1) 23.96 h with drying_equilibrium_reached=False must display 23.9 (never 24.0 / 24 h)
+    coord.data = replace(
+        orig_data,
+        result=replace(
+            orig_data.result,
+            drying_equilibrium_reached=False,
+            counters=replace(orig_data.result.counters, drying_equilibrium_hours=23.96),
+        ),
+    )
+    try:
+        near_res = build_growbox_overview_response(hass, growbox="Clock Dry Tent", language="en")
+        assert near_res["drying"] is not None
+        assert near_res["drying"]["equilibrium_ready"] is False
+        assert near_res["drying"]["equilibrium_hours"] == 23.9
+
+        # Cold start (data is None) also compares unrounded raw_eq_hours >= target
+        coord.stored_state.counters = replace(
+            coord.stored_state.counters, drying_equilibrium_hours=23.96
+        )
+        coord.data = None
+        cold_near = build_growbox_overview_response(hass, growbox="Clock Dry Tent", language="en")
+        assert cold_near["drying"] is not None
+        assert cold_near["drying"]["equilibrium_ready"] is False
+        assert cold_near["drying"]["equilibrium_hours"] == 23.9
+
+        # 2) Live wall clock advances 45 s past stale tick snapshot: server_now_utc reflects live
+        #    time and timers that expired since the last tick are excluded immediately.
+        coord.data = orig_data
+        coord.stored_state.maintenance_pause_until = datetime(2026, 6, 15, 12, 0, 20, tzinfo=UTC)
+        freezer.move_to(datetime(2026, 6, 15, 12, 0, 45, tzinfo=UTC))
+        live_res = build_growbox_overview_response(hass, growbox="Clock Dry Tent", language="en")
+        assert live_res["server_now_utc"] == "2026-06-15T12:00:45+00:00"
+        assert live_res["status"]["timers"] == []
+    finally:
+        coord.data = orig_data
+        coord.stored_state.maintenance_pause_until = None

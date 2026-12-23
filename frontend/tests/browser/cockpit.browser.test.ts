@@ -1049,6 +1049,104 @@ test("kraut-control-overview-card renders alerts, 3-up KPIs, meta footer, and ca
     const targetUnit = card.shadowRoot?.querySelector<HTMLElement>(".ov-kpi-target-unit");
     expect(targetUnit).not.toBeNull();
     expect(getComputedStyle(targetUnit!).display).toBe("none");
+
+    // Valid heading sits outside <button> (no presentational role="heading" inside button)
+    const headHeading = card.shadowRoot?.querySelector<HTMLElement>("h2.ov-head-heading");
+    expect(headHeading).not.toBeNull();
+    expect(headHeading!.querySelector(".ov-head-btn")).not.toBeNull();
+    expect(card.shadowRoot?.querySelector(".ov-title")?.getAttribute("role")).toBeNull();
+
+    // 1-line alert without detail keeps >= 28px WCAG 2.5.8 touch target, long multi-word status
+    // keeps drill-down icon glued to trailing word, and footer/chip hitboxes never overlap at 360px
+    const futureIso = new Date(Date.now() + 14 * 60_000).toISOString();
+    card.hass = {
+      language: "de",
+      locale: { language: "de" },
+      states: {},
+      callWS: async <T>() =>
+        ({
+          ...payload,
+          camera_entity_id: null,
+          alerts: [
+            {
+              kind: "sensor_degraded",
+              severity: "warning",
+              title: "Sensorfusion eingeschränkt",
+              detail: "",
+              entity_id: "binary_sensor.t1_degraded",
+            },
+          ],
+          status: {
+            state: "cooling_passive",
+            label: "Kühlen (passive Abluftsteuerung)",
+            reason: "Ausgleichsregelung aktiv",
+            priority: "P3",
+            climate_conflict: "cooling_vs_humidifying",
+            excluded_actuators_count: 1,
+            excluded_actuator_names: ["Abluft", "Umluft"],
+            timers: [
+              {
+                kind: "maintenance_pause",
+                ends_at_utc: futureIso,
+                entity_id: "sensor.t1_pause",
+              },
+            ],
+          },
+        }) as unknown as T,
+    };
+    card.setConfig({ growbox: "Blütezelt 1", navigation_path: "bluetezelt_1", language: "de" });
+    // Trigger target resync via language toggle to load the single-line alert fixture
+    card.setConfig({ growbox: "Blütezelt 1", navigation_path: "bluetezelt_1", language: "de-DE" });
+    await waitForShadow(card, '[data-alert-primary="sensor_degraded"]');
+    await nextFrame(card);
+    assertZeroOverflow(haCard!);
+
+    const singleLineAlertBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(".ov-alert-main");
+    expect(singleLineAlertBtn).not.toBeNull();
+    expect(singleLineAlertBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
+
+    const statusTail = card.shadowRoot?.querySelector<HTMLElement>(".ov-title-tail");
+    const statusDrill = card.shadowRoot?.querySelector<HTMLElement>(
+      ".ov-status-btn .ov-drill-icon",
+    );
+    expect(statusTail).not.toBeNull();
+    expect(statusDrill).not.toBeNull();
+    expect(getComputedStyle(statusTail!).whiteSpace).toBe("nowrap");
+    expect(
+      Math.abs(statusDrill!.getBoundingClientRect().top - statusTail!.getBoundingClientRect().top),
+    ).toBeLessThan(12);
+
+    // Footer buttons maintain horizontal separation without negative-margin collision
+    const footLeft = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-meta="light"]');
+    const footRight = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-meta="stability"]');
+    expect(footLeft).not.toBeNull();
+    expect(footRight).not.toBeNull();
+    const flRect = footLeft!.getBoundingClientRect();
+    const frRect = footRight!.getBoundingClientRect();
+    if (Math.abs(flRect.top - frRect.top) < 10) {
+      expect(frRect.left).toBeGreaterThanOrEqual(flRect.right + 4);
+    }
+
+    // <kc-tooltip> (-7px halo) inside status context chips never overlaps clickable timer chip
+    const ctxTips = Array.from(
+      card.shadowRoot?.querySelectorAll<HTMLElement>(".ov-override-chips kc-tooltip") ?? [],
+    ).map((el) => {
+      const r = el
+        .shadowRoot!.querySelector<HTMLButtonElement>(".kc-tip-btn")!
+        .getBoundingClientRect();
+      return { left: r.left - 7, right: r.right + 7, top: r.top - 7, bottom: r.bottom + 7 };
+    });
+    const timerBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-timer-kind="maintenance_pause"]',
+    );
+    expect(timerBtn).not.toBeNull();
+    const timerBtnRect = timerBtn!.getBoundingClientRect();
+    expect(ctxTips.length).toBeGreaterThanOrEqual(2);
+    for (const tipRect of ctxTips) {
+      const overlapX = tipRect.left < timerBtnRect.right && tipRect.right > timerBtnRect.left;
+      const overlapY = tipRect.top < timerBtnRect.bottom && tipRect.bottom > timerBtnRect.top;
+      expect(overlapX && overlapY).toBe(false);
+    }
   } finally {
     cleanup();
   }

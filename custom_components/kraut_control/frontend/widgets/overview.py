@@ -724,7 +724,7 @@ def build_growbox_overview_response(
     data = coord.data
     active_phase = stored.active_phase
     operating_mode = stored.operating_mode
-    now_utc = data.snapshot.now_utc if data is not None else dt_util.utcnow()
+    now_utc = dt_util.utcnow()
     local_dt = dt_util.as_local(now_utc)
     counters = data.result.counters if data is not None else stored.counters
 
@@ -818,13 +818,17 @@ def build_growbox_overview_response(
 
     drying_payload: OverviewDryingPayload | None = None
     if active_phase is GrowthPhase.DRYING:
-        eq_hours = round(max(0.0, counters.drying_equilibrium_hours), 1)
+        raw_eq_hours = max(0.0, counters.drying_equilibrium_hours)
         eq_target = float(DEFAULT_DRYING_EQUILIBRIUM_HOURS)
         eq_ready = (
             bool(data.result.drying_equilibrium_reached)
             if data is not None
-            else (eq_hours >= eq_target)
+            else (raw_eq_hours >= eq_target)
         )
+        eq_hours = round(raw_eq_hours, 1)
+        # Never display 24/24 h while the unrounded engine counter has not reached readiness.
+        if not eq_ready and eq_hours >= eq_target:
+            eq_hours = round(max(0.0, eq_target - 0.1), 1)
         drying_payload = {
             "equilibrium_hours": eq_hours,
             "equilibrium_target_hours": eq_target,

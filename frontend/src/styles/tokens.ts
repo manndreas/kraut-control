@@ -610,7 +610,7 @@ export const KC_CARD_CHROME_STYLES = css`
 
   .kc-retry-btn:hover {
     border-color: var(--primary-color, #03a9f4);
-    color: var(--primary-color, #03a9f4);
+    color: color-mix(in srgb, var(--primary-color, #03a9f4) 60%, var(--primary-text-color));
   }
 
   @media (prefers-reduced-motion: reduce) {

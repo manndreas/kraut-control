@@ -113,11 +113,26 @@ card, `#ffa600` warning, `#db4437` error) and Dark Mode (`#1c1c1c` card).
 - **Body, label, and chip text:** `>= 4.5:1` contrast against its rendered
   background in both themes.
 - **Icons, borders, and graphical indicators:** `>= 3:1` contrast.
-- **Avoid raw `--warning-color` / `--error-color` for body text on tinted boxes:**
-  HA's default `--warning-color` (`#ffa600`) fails AA on white cards, and
-  `#e53935` often falls below AA on tinted dark cards. Use
-  `var(--primary-text-color)` for alert/chip text, paired with a colored
-  `<ha-icon>`, a `3px` colored left border, and a `10–14%` `color-mix()` tint.
+- **Avoid raw `--primary-color` (`#03a9f4`), `--warning-color` (`#ffa600`), or
+  `--disabled-text-color` (`#bdbdbd`) on Light cards:**
+  - HA's default `--primary-color` (`#03a9f4`) yields only **2.63:1** on white
+    `#ffffff` cards — failing both text (`>= 4.5:1`) and UI icon (`>= 3.0:1`)
+    thresholds. Always mix with `var(--primary-text-color)`:
+    `color-mix(in srgb, var(--primary-color, #03a9f4) 60%, var(--primary-text-color))`
+    for hover/link text (`>= 4.7:1` Light / `>= 6.9:1` Dark) and `68–72%` for
+    icons (`>= 4.2:1` Light / `>= 7.6:1` Dark).
+  - HA's default `--warning-color` (`#ffa600`) fails AA on white cards; use
+    `var(--kc-warn-accent)` for amber icons/accents and
+    `var(--primary-text-color)` for alert/chip text paired with a colored
+    `<ha-icon>`, a `3px` colored left border, and a `10–14%` `color-mix()` tint.
+  - Standby/muted icon circles (`state-tone-grey`) must use
+    `var(--secondary-text-color)` (or a primary-mixed secondary token) rather
+    than `--disabled-text-color` so the icon stays `>= 3.0:1` on tinted Light
+    backgrounds.
+  - Bright semantic fills, needles, ticks, and legend dots (`#10b981`,
+    `#f59e0b`, `#84cc16`) on pale Light surfaces should be mixed toward
+    `var(--primary-text-color)` or framed with a subtle contrast hairline
+    (`box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color) 18%, transparent)`).
 - **Crisp primary text + colored icon:** Keep primary status, phase, and device
   titles in `var(--primary-text-color)` paired with a semantic colored
   `<ha-icon>` — do not tint headline text muddy amber/ochre or slate.
@@ -215,7 +230,9 @@ lowest urgency:
   - Primary status / alert icon: `17–18px`
   - Chip / inline control icon: `14–15px`
   - Interactive drill-down affordance (`mdi:open-in-new`): `11–12px`
-    (`opacity: 0.55`, `0.95` + `var(--primary-color)` on hover)
+    (`opacity: 0.78` on `--secondary-text-color` / primary-mixed secondary so
+    Light contrast stays `>= 3.0:1`; `opacity: 1` + primary-mixed accent on
+    hover)
 - **Typography:**
   - Never render text smaller than `12px` (`--kc-font-xs`).
   - Apply `font-variant-numeric: tabular-nums` to all timestamps, countdowns,
@@ -233,11 +250,13 @@ lowest urgency:
     German caps lose noun capitalization cues). Standard technical acronyms
     (`PPFD`, `SCROG`, `HVAC`, `JSON`, `JPEG`, `YAML`, etc.) and CSS decorative
     uppercase section headers (`.eyebrow`, `.ac-scope-heading`) are excepted.
-  - **Wrap-safe external links (`mdi:open-in-new`):** Render multi-word external
-    links as `display: inline` (never `display: inline-flex` around a wrapping
-    `<span>` + `<ha-icon>`) and bind the trailing word + `<ha-icon>` inside a
-    `white-space: nowrap` span so 2-line wraps never strand the `↗` icon alone
-    at the right edge of line 1.
+  - **Wrap-safe external links & status drill-down titles (`mdi:open-in-new`):**
+    Render multi-word links and clickable status titles as `display: inline`
+    (never `display: inline-flex` around a wrapping `<span>` + `<ha-icon>`) and
+    bind the trailing word + `<ha-icon>` inside a `white-space: nowrap` span
+    (using `splitTrailingWordForWrap` from
+    [shared/status.ts](../../frontend/src/shared/status.ts)) so 2-line wraps
+    never strand the `↗` icon alone on a new line.
 
 ---
 
@@ -288,8 +307,16 @@ across all interactive cards (`actuators`, `camera`, `climate-chart`, `curing`,
 - `<kc-tooltip>` automatically clamps horizontal viewport overflow (`--kc-tip-shift`),
   flips vertically (`is-top` <-> `is-bottom`) when within `8px` of the top or
   bottom viewport edge, and elevates `:host([data-open])` above sibling pills.
-- Maintain a touch/pointer hit area of `>= 24×24px` (WCAG 2.5.8) — `<kc-tooltip>`
-  expands its compact visual circle via `::after { inset: -7px }` (`>= 29×29px`).
+- Maintain a touch/pointer hit area of `>= 24×24px` (WCAG 2.5.8) on every
+  interactive control — place padding directly inside `<button>` (never on a
+  wrapper `<div>` around a `padding: 0` button, which shrinks 1-line buttons
+  below `24px` and leaves dead borders).
+- `<kc-tooltip>` expands its compact visual circle via `::after { inset: -7px }`
+  (`>= 29×29px`). Keep at least `>= 8px` horizontal gap between a `<kc-tooltip>`
+  and adjacent interactive buttons, and avoid negative margins or tight flex
+  `row-gap` that cause `::after` halos to overlap neighboring rows when chips
+  or legends wrap at `360px` / `412px`. Enforce zero overlap in Chromium browser
+  tests via `getBoundingClientRect()`.
 - Match tooltip button sizing and optical vertical alignment to its surrounding
   line using the component custom properties:
 
@@ -313,6 +340,31 @@ across all interactive cards (`actuators`, `camera`, `climate-chart`, `curing`,
 - Every visualization container with `role="img"` MUST expose a **dynamic,
   data-rich `aria-label`** summarizing the current state, schedule/targets, and
   next transition — never just the static card title.
+
+### Semantic HTML5, WAI-ARIA & Focus Hygiene
+
+- **Valid button content & heading hierarchy:** Never nest block `<div>`
+  elements or `role="heading"` inside `<button>` (`<button>` enforces
+  `Children Presentational: True` in WAI-ARIA 1.2, stripping heading semantics).
+  Put phrasing content (`<span>`, `<ha-icon>`) inside `<button>`, and wrap
+  clickable card headings as `<h2><button>…</button></h2>`.
+- **Clean, non-duplicated accessible names:**
+  - Never repeat status words in `aria-label` (e.g., avoid
+    `"Temp —, Unavailable, Unavailable"`).
+  - Scope multi-zone / multi-jar / multi-device controls by item name while
+    preserving WCAG 2.5.3 Label-in-Name (start `aria-label` with the visible
+    label).
+  - On disabled buttons, omit `"— Open details"` suffixes, omit empty `title=""`
+    attributes (pass `nothing`), and hide hover/chevron/drill affordances.
+  - Set `aria-controls` only while the referenced element is actually mounted
+    in the DOM.
+  - Use `role="alert"` for critical P0/offline-safety banners and
+    `role="status" aria-live="polite"` for calm alert/status regions and
+    keyboard-scrubbing live regions.
+- **Alert layout & focus return:** Wrap `.kc-alert` icon + text in
+  `.kc-alert-body` so dismiss buttons align cleanly; whenever an inline
+  confirmation bar or dismissible error closes, restore focus deterministically
+  to the triggering control (or a safe fallback button).
 - Always honor `:focus-visible` (inherited from `KC_TOKENS`) and
   `@media (prefers-reduced-motion: reduce)`.
 
@@ -338,6 +390,34 @@ across all interactive cards (`actuators`, `camera`, `climate-chart`, `curing`,
   while suppressing redundant mismatch warnings when an active safety interlock
   or override (e.g., P0 thermal shutoff, inspection light) already explains the
   hardware state.
+
+### Card Lifecycle, Sizing & Backend Parity
+
+- **Display-only `setConfig()` guards:** Only re-subscribe or re-fetch when the
+  target (`growbox` / `entity`), `language`, or backend query scope changed
+  (`resetForConfig(targetChanged, false, { resync: targetChanged || langChanged })`).
+  Purely visual options (`show_header`, `show_camera`, `navigation_path`,
+  `journal_path`, `suppress_redundant_alerts`) must never spam WS refetches or
+  discard open confirmation UI.
+- **Async race guards & reconnect/tab-resume hygiene:** Guard in-flight service
+  and WS mutations with a generation/sequence counter against target switches
+  and disconnects. Use `IntervalController` (`{ pauseWhenHidden: true, onVisible }`)
+  instead of manual `visibilitychange` listeners, stop countdown intervals once
+  no future timers remain, and refresh `_nowMs` on `connectedCallback()`.
+- **Cold-start `getCardSize()` parity:** Before initial WS data arrives
+  (`!this._widget.data`), `getCardSize()` must match `cardMeta(tag).cardSize`
+  (used by lazy wrappers) so chunk load does not cause a masonry height jump.
+- **Backend↔Frontend contract parity:**
+  - Emit fresh wall-clock `dt_util.utcnow()` (never a stale coordinator
+    `data.snapshot.now_utc`) for `server_now_utc` and active timer filtering so
+    client clock-skew compensation stays accurate.
+  - Align displayed rounded readings with classification flags and readiness
+    states (e.g., never display `24/24 h` while `equilibrium_ready` is `False`,
+    and evaluate cold-start `data is None` consistently against unrounded
+    engine thresholds).
+  - Inspect every `adapter.watched_entity_ids` entry on composite adapters when
+    reporting availability, and disable interactive buttons truthfully when
+    backing entities or navigation paths are absent.
 
 ---
 
@@ -371,21 +451,30 @@ Verify every new or redesigned card against this checklist before merging:
 
 1. **HA-native look:** Uses `KC_TOKENS`, HA theme variables, and MDI `<ha-icon>`
    only (zero system emojis).
-2. **Light & Dark contrast:** Visually verified in both Light (`560px`) and Dark
-   (`560px`) themes; markers over colored tracks have contrasting halos.
-3. **Mobile (`360px`):** Zero horizontal overflow; fixed readable heights on
-   bars/charts; no pill soup.
+2. **Light & Dark contrast:** Verified mathematically and visually in both Light
+   (`#fff`/`#f0f0f0`) and Dark (`#1c1c1c`/`#282828`) themes (`>= 4.5:1` text,
+   `>= 3.0:1` icons/borders/indicators — no raw `#03a9f4`/`#ffa600`/`#bdbdbd`
+   failures in Light); markers over colored tracks have contrasting halos.
+3. **Mobile (`360px` / `412px`) & hitboxes:** Zero horizontal overflow; fixed
+   readable heights on bars/charts; no pill soup; all interactive buttons
+   `>= 24×24px` with `0px` overlap against `<kc-tooltip>` (`-7px`) halos.
 4. **Top-first urgency:** Active P0/P1 alerts, faults, and mismatches appear at
    the top of the card.
 5. **Zero duplication:** Same metric/badge is not repeated across header,
    status, and chip tiers.
-6. **Honest hardware state:** `unavailable` and schedule/actual mismatches are
-   surfaced truthfully.
+6. **Honest hardware & backend parity:** `unavailable`, composite adapters,
+   rounding edges, cold-start (`data is None`), and fresh `server_now_utc` stay
+   in sync with engine invariants; buttons without backing entities/paths are
+   disabled cleanly.
 7. **Drill-down & tooltips:** Entity chips open `more-info`; `<kc-tooltip>`
    triggers align optically with text and keep `overflow: visible` on `ha-card`.
-8. **Resilient states:** Skeleton loader (no CLS), clear empty state, error box
-   with working Retry button.
-9. **Accessibility:** Dynamic `aria-label` on visuals, keyboard support,
-   `:focus-visible`, `prefers-reduced-motion`.
+8. **Resilient lifecycle & sizing:** Height-matched skeleton loader, cold-start
+   `getCardSize()` matching `meta.ts`, display-only `setConfig` guards,
+   sequence-guarded async actions, `IntervalController` tab-resume sync, and
+   error box with working Retry button.
+9. **Accessibility:** Valid HTML5/ARIA (no `<div>` or `role="heading"` inside
+   `<button>`), clean non-duplicated `aria-label`s, no empty `title=""`,
+   keyboard support, focus return after confirm/dismiss, `:focus-visible`, and
+   `prefers-reduced-motion`.
 10. **Quality gates:** `make js-check`, `make test-browser` (real Chromium),
     `make lint`, `make mypy`, `make docs-lint`, and `pytest` all pass.
