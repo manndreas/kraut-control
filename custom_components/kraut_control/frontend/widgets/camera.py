@@ -212,7 +212,7 @@ def build_camera_overview_response(
 
     block_key = coord.camera_capture_block_key()
     block_reason = _capture_block_reason(block_key)
-    targets = coord.effective_targets()
+    targets = coord.build_effective_targets()
     run_view = compute_run_summary_view(
         now=now_utc,
         counters=state.counters,

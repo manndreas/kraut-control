@@ -2383,6 +2383,23 @@ async def test_export_zip_tmp_dir_cleanup_streaming_and_snapshot_file_response(
     assert resp_304.status == 304
     assert resp_304.headers["ETag"] == etag
 
+    # Mutable timelapse GIFs force ETag revalidation (no-cache) instead of 5-minute HTTP caching.
+    tl_rel = timelapse_rel_path_for_run("Stream View Tent", coord.stored_state.current_run_id)
+    tl_disk = Path(hass.config.path(EXPORT_DIR_NAME)) / tl_rel
+    tl_disk.parent.mkdir(parents=True, exist_ok=True)
+    tl_disk.write_bytes(b"GIF89a")
+    resp_gif = await snap_view.get(_CaptureStreamRequest(hass), entry.entry_id, tl_rel)  # type: ignore[arg-type]
+    assert isinstance(resp_gif, web.FileResponse)
+    assert resp_gif.status == 200
+    assert resp_gif.content_type == "image/gif"
+    assert resp_gif.headers["Cache-Control"] == "private, no-cache"
+    gif_etag = resp_gif.headers["ETag"]
+    req_gif_304 = _CaptureStreamRequest(hass)
+    req_gif_304.headers["If-None-Match"] = gif_etag
+    resp_gif_304 = await snap_view.get(req_gif_304, entry.entry_id, tl_rel)  # type: ignore[arg-type]
+    assert resp_gif_304.status == 304
+    assert resp_gif_304.headers["Cache-Control"] == "private, no-cache"
+
     # 4) Export ZIP streaming cleans up temp ZIP even when client write raises CancelledError
     async def _fake_prepare(self: web.StreamResponse, request: Any) -> Any:
         del request

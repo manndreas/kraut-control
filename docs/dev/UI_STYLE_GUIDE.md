@@ -133,6 +133,17 @@ card, `#ffa600` warning, `#db4437` error) and Dark Mode (`#1c1c1c` card).
     `#f59e0b`, `#84cc16`) on pale Light surfaces should be mixed toward
     `var(--primary-text-color)` or framed with a subtle contrast hairline
     (`box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color) 18%, transparent)`).
+  - Do not stack translucent `opacity` (e.g., `0.72 × 0.72`) on top of
+    `--secondary-text-color` over `--kc-surface-subtle` (`#f0f0f0`), where raw
+    `--secondary-text-color` already sits at `4.22:1` in Light mode. Mix
+    inactive tab/segmented controls toward `--primary-text-color` (`70%`
+    secondary / `30%` primary yields `>= 6.0:1` in both themes) and mark
+    unavailable items via iconography/typography rather than opacity loss.
+  - Controls placed over always-dark media stages (such as `#0d1117` lightboxes
+    or photo captions) MUST declare explicit light-on-dark surface/hover colors
+    and a dark scrim (`rgba(10, 14, 20, 0.78–0.92)`) instead of inheriting
+    Light-theme `--kc-hover-bg` or `--primary-text-color`, which turn
+    dark-on-dark on hover in HA Light mode.
 - **Crisp primary text + colored icon:** Keep primary status, phase, and device
   titles in `var(--primary-text-color)` paired with a semantic colored
   `<ha-icon>` — do not tint headline text muddy amber/ochre or slate.
@@ -345,9 +356,18 @@ across all interactive cards (`actuators`, `camera`, `climate-chart`, `curing`,
 
 - **Valid button content & heading hierarchy:** Never nest block `<div>`
   elements or `role="heading"` inside `<button>` (`<button>` enforces
-  `Children Presentational: True` in WAI-ARIA 1.2, stripping heading semantics).
-  Put phrasing content (`<span>`, `<ha-icon>`) inside `<button>`, and wrap
-  clickable card headings as `<h2><button>…</button></h2>`.
+  `Children Presentational: True` in WAI-ARIA 1.2, stripping heading semantics),
+  and never put `role="listitem"` directly on `<button>` (which overrides the
+  interactive `button` role — wrap in `<ul><li><button>…</button></li></ul>`
+  instead). Put phrasing content (`<span>`, `<ha-icon>`) inside `<button>`, and
+  wrap clickable card headings as `<h2><button>…</button></h2>`.
+- **Modal & Lightbox focus/error hygiene:** Only move focus to a modal's Close
+  button on initial open — never steal focus back from `Next`/`Previous` or
+  toolbar controls while stepping between items inside an open dialog. Ignore
+  modified arrow keys (`Alt`/`Ctrl`/`Meta` + `ArrowLeft`/`ArrowRight`), restore
+  focus to a safe fallback if the opening trigger was deleted while the modal
+  was open, and surface in-modal action errors inside the top-layer `<dialog>`
+  (`topSlot`) rather than solely behind `::backdrop`.
 - **Clean, non-duplicated accessible names:**
   - Never repeat status words in `aria-label` (e.g., avoid
     `"Temp —, Unavailable, Unavailable"`).

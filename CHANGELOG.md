@@ -242,6 +242,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `IntervalController` tab-resume/timer-expiry, and fallback watch keys. Also
   codified recurring contrast, hitbox, ARIA, lifecycle, and backend-parity rules
   in `docs/dev/UI_STYLE_GUIDE.md`.
+- **Tent Camera Card (`camera-card`):** Added `is_lights_on` /
+  `operating_mode` watch keys in fallback mode so sunset dark-period guards
+  engage promptly while routing camera token/availability updates through local
+  `onFallbackHass` without redundant WS refetches; aligned
+  `dark_period_light_leak_guard` with live `coord.build_effective_targets()`
+  after mid-tick phase switches; forced timelapse revalidation
+  (`forceRefresh: true` + `Cache-Control: private, no-cache` for `.gif` with
+  `ETag` `304`) so newly captured snapshots refresh timelapses immediately;
+  replaced invalid `<button role="listitem">` strips with semantic
+  `<ul><li><button>` markup carrying timestamped/starred accessible labels;
+  preserved keyboard focus when stepping through Lightbox photos, ignored
+  modified `Alt`/`Ctrl`/`Meta` arrow shortcuts, added WAI-ARIA multi-camera
+  tablist keyboard navigation, live tab/snapshot offline gating,
+  `snapshot_count >= 1` timelapse hints, and in-modal star-error alerts
+  (`topSlot`) with fallback focus restoration; fixed display-only `setConfig`
+  refetches, in-flight capture/star generation guards across growbox switches,
+  persistent camera-error flickering, failed `JournalMediaLoader` image
+  fallbacks, waiting/refresh-error states, `8 px` action-bar `<kc-tooltip>`
+  clearance, `>= 28 px` overlay/toast-link hitboxes, and Light/Dark WCAG AA
+  contrast across Camera Card and shared Lightbox / `.kc-icon-btn:hover` /
+  `.kc-seg-btn` tokens.
 - **Dashboard Cards, Timers & Mobile Polish:** Preserved card content during
   brief refresh errors, fixed clock-skew countdown drift and stale `"1 min"`
   timers (syncing on browser tab resume), made Curing jar gauges

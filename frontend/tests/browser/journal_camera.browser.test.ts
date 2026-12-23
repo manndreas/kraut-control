@@ -484,6 +484,25 @@ test("kraut-control-camera-card fits 360px/412px with zero overflow, fixed 16:9 
     expect(Math.abs(stageRect.width / stageRect.height - 16 / 9)).toBeLessThan(0.15);
     expect(card.shadowRoot!.querySelector('[data-action="opt-in-dark-live"]')).toBeNull();
 
+    // <kc-tooltip> (-7px expanded hit area) must not overlap the adjacent Compare button at 360px
+    const checkTooltipClearance = () => {
+      const tipHost = card.shadowRoot!.querySelector<HTMLElement>(".cam-action-group kc-tooltip");
+      const tipBtn = tipHost?.shadowRoot?.querySelector<HTMLElement>(".kc-tip-btn");
+      const compareBtn = card.shadowRoot!.querySelector<HTMLElement>(
+        '[data-action="toggle-compare"]',
+      );
+      expect(tipBtn).not.toBeNull();
+      expect(compareBtn).not.toBeNull();
+      const tipRect = tipBtn!.getBoundingClientRect();
+      const cmpRect = compareBtn!.getBoundingClientRect();
+      const sameRow = Math.abs(tipRect.top - cmpRect.top) < 24;
+      if (sameRow) {
+        // Expanded ::after halo adds 7px on the right edge of .kc-tip-btn.
+        expect(tipRect.right + 7).toBeLessThanOrEqual(cmpRect.left + 0.5);
+      }
+    };
+    checkTooltipClearance();
+
     // Multi-camera tabs + Compare side-by-side view fit cleanly at 360px and 412px
     expect(card.shadowRoot!.querySelector('[data-camera-tabs="true"]')).not.toBeNull();
     card.shadowRoot!.querySelector<HTMLButtonElement>('[data-action="toggle-compare"]')!.click();
@@ -494,15 +513,104 @@ test("kraut-control-camera-card fits 360px/412px with zero overflow, fixed 16:9 
     wrapper.style.width = "412px";
     await nextFrame(card);
     assertZeroOverflow(haCard);
+    checkTooltipClearance();
 
-    // Recent strip opens Lightbox cleanly and closes via Escape
-    card.shadowRoot!.querySelector<HTMLButtonElement>('[data-strip-index="0"]')!.click();
+    // Semantic <ul><li><button> strip opens Lightbox with <h2> title and closes via Escape
+    const stripBtn = card.shadowRoot!.querySelector<HTMLButtonElement>(
+      'ul.cam-strip > li > button[data-strip-index="0"]',
+    );
+    expect(stripBtn).not.toBeNull();
+    expect(stripBtn!.getAttribute("role")).toBeNull();
+    stripBtn!.click();
     const lb = await waitForShadow<HTMLElement>(card, '[data-camera-lightbox="true"]');
     await nextFrame(card);
+    expect(lb.querySelector("h2.kc-lb-title")).not.toBeNull();
     expect(lb.textContent || "").toContain("Frosty top colas");
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
     await nextFrame(card);
     expect(card.shadowRoot!.querySelector('[data-camera-lightbox="true"]')).toBeNull();
+  } finally {
+    cleanup();
+  }
+});
+
+test("kraut-control-camera-card enforces >=24px overlay/toast-link targets and zero overflow with long custom phase names at 360px", async () => {
+  const payload: CameraOverviewPayload = {
+    found: true,
+    language: "en",
+    entry_id: "e_browser_cam_targets",
+    growbox: "Camera Tent",
+    status_entity_id: "sensor.camera_tent_status",
+    run_id: "run_001",
+    run_day: 95,
+    phase: "late_flower",
+    phase_label: "Ultra Long Custom Hydroponic Late Flower Ripening Recipe Name",
+    camera_view: "auto",
+    is_lights_on: false,
+    dark_period_light_leak_guard: false,
+    can_capture_snapshot_now: true,
+    capture_block_reason: "dark_period",
+    timelapse_enabled: false,
+    max_snapshots_per_camera: 500,
+    cameras: [
+      {
+        entity_id: "camera.cam_top",
+        label: "Canopy Primary Camera",
+        slug: "top_view",
+        is_primary: true,
+        is_available: true,
+        snapshot_count: 2,
+        last_captured_at: "2026-05-20T12:00:00+00:00",
+        has_timelapse: false,
+        timelapse_url: null,
+        timelapse_generate_url: null,
+        recent_snapshots: [],
+        compare_snapshot: null,
+        compare_days_apart: null,
+      },
+    ],
+  };
+
+  const card = new KrautControlCameraCard();
+  card.setConfig({ growbox: "Camera Tent", journal_path: "camera_tent-journal", language: "en" });
+  const { cleanup } = mountInWrapper(360, card);
+  try {
+    card.hass = {
+      language: "en",
+      states: {
+        "camera.cam_top": {
+          state: "idle",
+          attributes: { entity_picture: "/api/camera_proxy/camera.cam_top" },
+        },
+        "sensor.camera_tent_status": { state: "optimal" },
+      },
+      callWS: async <T>() => payload as unknown as T,
+      callService: async () => undefined,
+    };
+
+    const optInBtn = await waitForShadow<HTMLButtonElement>(
+      card,
+      '[data-action="opt-in-dark-live"]',
+    );
+    await nextFrame(card);
+    const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
+    assertZeroOverflow(haCard);
+
+    // Non-flowering dark opt-in -> "Pause live view" overlay pill meets >= 24px touch target height
+    optInBtn.click();
+    const hideBtn = await waitForShadow<HTMLButtonElement>(card, '[data-action="hide-dark-live"]');
+    await nextFrame(card);
+    expect(hideBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+
+    // Snapshot toast "Open in Journal" link meets >= 24px touch target height with zero overflow
+    card.shadowRoot!.querySelector<HTMLButtonElement>('[data-action="capture-snapshot"]')!.click();
+    const toastLink = await waitForShadow<HTMLButtonElement>(
+      card,
+      '[data-toast-open-journal="true"]',
+    );
+    await nextFrame(card);
+    expect(toastLink.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+    assertZeroOverflow(haCard);
   } finally {
     cleanup();
   }

@@ -10,7 +10,7 @@ import type { CameraCardCameraItem, CameraOverviewPayload, HomeAssistant } from 
 import {
   canLiveViewNow,
   formatSnapshotClimate,
-  isCameraStateAvailable,
+  isCameraAvailable,
   resolveCameraPreviewUrl,
 } from "./helpers.ts";
 
@@ -23,18 +23,24 @@ export interface CompareStageRenderArgs {
   cam: CameraCardCameraItem;
   lang: string;
   mediaUrls: Readonly<Record<string, string>>;
+  isMediaFailed?: (path: string | null | undefined) => boolean;
   t: CameraTranslateFn;
   onImageError: (path: string | null | undefined) => void;
 }
 
 /** Render the side-by-side Today vs. Earlier comparison panes. */
 export function renderCameraCompareStage(args: CompareStageRenderArgs): TemplateResult {
-  const { cam, lang, mediaUrls, t, onImageError } = args;
+  const { cam, lang, mediaUrls, isMediaFailed, t, onImageError } = args;
   const latest = cam.recent_snapshots[0];
   const earlier = cam.compare_snapshot;
   const daysApart = cam.compare_days_apart ?? 7;
-  const latestUrl = latest?.image_url ? mediaUrls[latest.image_url] : undefined;
-  const earlierUrl = earlier?.image_url ? mediaUrls[earlier.image_url] : undefined;
+  const latestFailed = Boolean(latest?.image_url && isMediaFailed?.(latest.image_url));
+  const earlierFailed = Boolean(earlier?.image_url && isMediaFailed?.(earlier.image_url));
+  const latestUrl = !latestFailed && latest?.image_url ? mediaUrls[latest.image_url] : undefined;
+  const earlierUrl =
+    !earlierFailed && earlier?.image_url ? mediaUrls[earlier.image_url] : undefined;
+  const earlierClimate = earlier ? formatSnapshotClimate(earlier, lang) : "";
+  const latestClimate = latest ? formatSnapshotClimate(latest, lang) : "";
   return html`
     <div class="cam-compare-grid" data-camera-compare="true">
       <div class="cam-compare-pane" data-compare-side="earlier">
@@ -45,17 +51,21 @@ export function renderCameraCompareStage(args: CompareStageRenderArgs): Template
                 alt=${t("compare_earlier", { days: daysApart, day: earlier?.run_day ?? 1 })}
                 @error=${() => onImageError(earlier?.image_url)}
               />`
-            : html`<div class="cam-thumb-placeholder">
-                <ha-icon icon="mdi:camera-outline" aria-hidden="true"></ha-icon>
+            : html`<div
+                class="cam-thumb-placeholder"
+                data-media-failed=${earlierFailed ? "true" : nothing}
+              >
+                <ha-icon
+                  icon=${earlierFailed ? "mdi:image-broken-variant" : "mdi:camera-outline"}
+                  aria-hidden="true"
+                ></ha-icon>
               </div>`
         }
         <div class="cam-compare-caption">
           <strong>${t("compare_earlier", { days: daysApart, day: earlier?.run_day ?? 1 })}</strong>
           ${
-            earlier
-              ? html`<span class="cam-compare-climate"
-                  >${formatSnapshotClimate(earlier, lang)}</span
-                >`
+            earlierClimate
+              ? html`<span class="cam-compare-climate">${earlierClimate}</span>`
               : nothing
           }
         </div>
@@ -68,17 +78,21 @@ export function renderCameraCompareStage(args: CompareStageRenderArgs): Template
                 alt=${t("compare_latest", { day: latest?.run_day ?? 1 })}
                 @error=${() => onImageError(latest?.image_url)}
               />`
-            : html`<div class="cam-thumb-placeholder">
-                <ha-icon icon="mdi:camera-outline" aria-hidden="true"></ha-icon>
+            : html`<div
+                class="cam-thumb-placeholder"
+                data-media-failed=${latestFailed ? "true" : nothing}
+              >
+                <ha-icon
+                  icon=${latestFailed ? "mdi:image-broken-variant" : "mdi:camera-outline"}
+                  aria-hidden="true"
+                ></ha-icon>
               </div>`
         }
         <div class="cam-compare-caption">
           <strong>${t("compare_latest", { day: latest?.run_day ?? 1 })}</strong>
           ${
-            latest
-              ? html`<span class="cam-compare-climate"
-                  >${formatSnapshotClimate(latest, lang)}</span
-                >`
+            latestClimate
+              ? html`<span class="cam-compare-climate">${latestClimate}</span>`
               : nothing
           }
         </div>
@@ -100,6 +114,7 @@ export interface LiveStageRenderArgs {
   camErrorUrl: string | null;
   camStale: boolean;
   mediaUrls: Readonly<Record<string, string>>;
+  isMediaFailed?: (path: string | null | undefined) => boolean;
   t: CameraTranslateFn;
   onOptInDarkLive: () => void;
   onHideDarkLive: () => void;
@@ -123,6 +138,7 @@ export function renderCameraLiveStage(args: LiveStageRenderArgs): TemplateResult
     camErrorUrl,
     camStale,
     mediaUrls,
+    isMediaFailed,
     t,
     onOptInDarkLive,
     onHideDarkLive,
@@ -136,7 +152,9 @@ export function renderCameraLiveStage(args: LiveStageRenderArgs): TemplateResult
 
   if (!canLive) {
     const latestSnap = cam.recent_snapshots[0] ?? null;
-    const latestUrl = latestSnap?.image_url ? mediaUrls[latestSnap.image_url] : undefined;
+    const latestFailed = Boolean(latestSnap?.image_url && isMediaFailed?.(latestSnap.image_url));
+    const latestUrl =
+      !latestFailed && latestSnap?.image_url ? mediaUrls[latestSnap.image_url] : undefined;
     const isFlowering = blockReason === "dark_period_flowering";
     return html`
       <div class="cam-stage" data-camera-stage="dark-protected" data-block-reason=${blockReason || ""}>
@@ -145,7 +163,7 @@ export function renderCameraLiveStage(args: LiveStageRenderArgs): TemplateResult
             ? html`<img
                 class="cam-stage-img is-dimmed"
                 src=${latestUrl}
-                alt=${t("dark_last_snapshot_label")}
+                alt=""
                 @error=${() => onMediaError(latestSnap?.image_url)}
               />`
             : nothing
@@ -159,7 +177,7 @@ export function renderCameraLiveStage(args: LiveStageRenderArgs): TemplateResult
             ${isFlowering ? t("dark_period_flowering_desc") : t("dark_period_desc")}
           </p>
           ${
-            latestSnap
+            latestSnap && !latestFailed
               ? html`<span class="cam-dark-sub">${t("dark_last_snapshot_label")}</span>`
               : nothing
           }
@@ -182,8 +200,7 @@ export function renderCameraLiveStage(args: LiveStageRenderArgs): TemplateResult
   }
 
   const stateObj = hass?.states?.[cam.entity_id];
-  const available = stateObj ? isCameraStateAvailable(stateObj) : cam.is_available;
-  if (!available) {
+  if (!isCameraAvailable(cam, hass)) {
     return html`
       <div class="cam-stage" data-camera-stage="unavailable">
         <div class="cam-stage-placeholder">
@@ -256,17 +273,21 @@ export function renderCameraLiveStage(args: LiveStageRenderArgs): TemplateResult
         @load=${() => onLiveImgLoad(activeUrl, cam.entity_id, failedCurrent)}
         @error=${() => onLiveImgError(liveUrl, failedCurrent, hasFallback)}
       />
-      <div class="cam-overlay-top-right">
-        ${
-          camStale
-            ? html`<span class="cam-overlay-pill" data-camera-stale="true">
-                <ha-icon icon="mdi:camera-timer" aria-hidden="true"></ha-icon>
-                <span>${t("camera_stale")}</span>
-              </span>`
-            : nothing
-        }
-        ${optInPill}
-      </div>
+      ${
+        camStale || optInPill !== nothing
+          ? html`<div class="cam-overlay-top-right">
+              ${
+                camStale
+                  ? html`<span class="cam-overlay-pill" data-camera-stale="true">
+                      <ha-icon icon="mdi:camera-timer" aria-hidden="true"></ha-icon>
+                      <span>${t("camera_stale")}</span>
+                    </span>`
+                  : nothing
+              }
+              ${optInPill}
+            </div>`
+          : nothing
+      }
     </div>
   `;
 }

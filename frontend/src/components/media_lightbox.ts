@@ -176,6 +176,7 @@ export const KC_MEDIA_LIGHTBOX_STYLES = css`
   }
 
   .kc-lb-title {
+    margin: 0;
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -237,6 +238,19 @@ export const KC_MEDIA_LIGHTBOX_STYLES = css`
   .kc-lb-placeholder ha-icon {
     --mdc-icon-size: 32px;
     color: rgba(255, 255, 255, 0.72);
+  }
+
+  /* Keep the retry control high-contrast over the always-dark #0d1117 stage in Light and Dark themes. */
+  .kc-lb-error .kc-btn-secondary {
+    background: rgba(255, 255, 255, 0.12);
+    border-color: rgba(255, 255, 255, 0.34);
+    color: #fff;
+  }
+
+  .kc-lb-error .kc-btn-secondary:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.22);
+    border-color: rgba(255, 255, 255, 0.62);
+    color: #fff;
   }
 
   .kc-lb-spin {
@@ -325,10 +339,10 @@ export function renderMediaLightbox(props: MediaLightboxProps): TemplateResult {
       <div class="kc-lightbox-surface">
         <div class="kc-lb-head">
           <div class="kc-lb-titles">
-            <div class="kc-lb-title" id=${props.titleId}>
+            <h2 class="kc-lb-title" id=${props.titleId}>
               <span>${props.title}</span>
               ${props.titleBadge ?? nothing}
-            </div>
+            </h2>
             ${props.subtitle ? html`<div class=${subCls}>${props.subtitle}</div>` : nothing}
           </div>
           <div class="kc-lb-actions">

@@ -457,7 +457,11 @@ test("camera card handles multi-camera tabs, compare view, lightbox starring, ti
     await settle(card);
     assert.equal(serviceCalls.length, 1);
     assert.equal(serviceCalls[0][1], "update_snapshot");
-    assert.deepEqual(serviceCalls[0][2], { file_path: "snaps/d34.jpg", starred: false });
+    assert.deepEqual(serviceCalls[0][2], {
+      file_path: "snaps/d34.jpg",
+      starred: false,
+      run_id: "run_1",
+    });
     assert.equal(starBtn?.getAttribute("aria-pressed"), "false");
 
     // Step to next snapshot and close via Escape
@@ -782,5 +786,347 @@ test("camera-card preserves compact meta line when show_header is false and hand
     card.remove();
     URL.createObjectURL = origCreateUrl;
     URL.revokeObjectURL = origRevokeUrl;
+  }
+});
+
+test("camera card fallback watch keys react to lights/mode without refetching on camera token changes or display-only setConfig", async () => {
+  const card = new KrautControlCameraCard();
+  document.body.appendChild(card);
+  try {
+    let wsCalls = 0;
+    let currentPayload = makePayload();
+    const baseStates: NonNullable<HomeAssistant["states"]> = {
+      "camera.tent_top": {
+        state: "idle",
+        attributes: { entity_picture: "/api/camera_proxy/camera.tent_top?token=v1" },
+      },
+      "sensor.flower_tent_status": {
+        state: "optimal",
+        attributes: { is_lights_on: true, operating_mode: "autopilot" },
+      },
+    };
+    const makeFallbackHass = (states: NonNullable<HomeAssistant["states"]>): HomeAssistant => ({
+      language: "en",
+      states,
+      callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+        if (msg.type === "auth/sign_path") {
+          return { path: `${String(msg.path)}?authSig=test` } as unknown as T;
+        }
+        wsCalls += 1;
+        return currentPayload as unknown as T;
+      },
+    });
+
+    // Before hass arrives, card renders calm waiting state instead of "not found"
+    card.setConfig({ growbox: "Flower Tent", language: "en" });
+    await settle(card);
+    assert.match(card.shadowRoot?.textContent || "", /Waiting for KrautControl/);
+    assert.equal(card.getCardSize(), 5);
+
+    card.hass = makeFallbackHass(baseStates);
+    await settle(card);
+    assert.equal(wsCalls, 1);
+    assert.equal(card.getCardSize(), 6);
+
+    // Display-only setConfig (show_header / journal_path) must NOT trigger a WS refetch
+    card.setConfig({
+      growbox: "Flower Tent",
+      language: "en",
+      show_header: false,
+      journal_path: "flower-journal",
+    });
+    await settle(card);
+    assert.equal(wsCalls, 1);
+
+    // Camera entity_picture token rotation updates <img> locally without backend callWS
+    card.hass = makeFallbackHass({
+      ...baseStates,
+      "camera.tent_top": {
+        state: "idle",
+        attributes: { entity_picture: "/api/camera_proxy/camera.tent_top?token=v2" },
+      },
+    });
+    await settle(card);
+    assert.equal(wsCalls, 1);
+    const liveImg = card.shadowRoot?.querySelector<HTMLImageElement>(".cam-stage-img");
+    assert.ok(liveImg?.getAttribute("src")?.includes("token=v2"));
+
+    // Status is_lights_on attribute flip (sunset) MUST trigger backend WS refresh in fallback mode
+    currentPayload = makePayload({
+      is_lights_on: false,
+      can_capture_snapshot_now: false,
+      capture_block_reason: "dark_period_flowering",
+    });
+    card.hass = makeFallbackHass({
+      ...baseStates,
+      "sensor.flower_tent_status": {
+        state: "optimal",
+        attributes: { is_lights_on: false, operating_mode: "autopilot" },
+      },
+    });
+    await settle(card);
+    assert.equal(wsCalls, 2);
+    assert.ok(card.shadowRoot?.querySelector('[data-camera-stage="dark-protected"]'));
+    const moreInfoBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-action="open-more-info"]',
+    );
+    assert.equal(moreInfoBtn?.disabled, true);
+    assert.match(moreInfoBtn?.getAttribute("aria-label") || "", /Dark period protected/);
+  } finally {
+    card.remove();
+  }
+});
+
+test("camera card guards async target switches, persistent camera errors, offline snapshots, timelapse refresh, and failed media fallbacks", async () => {
+  const card = new KrautControlCameraCard();
+  document.body.appendChild(card);
+  const origCreateUrl = URL.createObjectURL;
+  const origRevokeUrl = URL.revokeObjectURL;
+  let blobSeq = 0;
+  URL.createObjectURL = () => `blob:cam-${++blobSeq}`;
+  URL.revokeObjectURL = () => {};
+  try {
+    let resolveCapture = null as (() => void) | null;
+    const fetchedPaths: string[] = [];
+    const { hass, pushEvent } = makeHass(makePayload(), {
+      subscribe: true,
+      callService: async (_domain, service) => {
+        if (service === "capture_snapshot") {
+          await new Promise<void>((res) => {
+            resolveCapture = res;
+          });
+        }
+      },
+    });
+    hass.fetchWithAuth = async (path: string) => {
+      fetchedPaths.push(path);
+      if (path.includes("broken")) {
+        return new Response("Not Found", { status: 404 });
+      }
+      return new Response(new Blob(["GIF89a"], { type: "image/gif" }), { status: 200 });
+    };
+
+    card.setConfig({ growbox: "Tent A", language: "en" });
+    card.hass = hass;
+    await settle(card);
+
+    // 1) In-flight capture discarded cleanly when setConfig switches growbox target
+    const snapBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-action="capture-snapshot"]',
+    );
+    assert.ok(snapBtn);
+    snapBtn.click();
+    await settle(card);
+    assert.equal(snapBtn.disabled, true);
+
+    card.setConfig({ growbox: "Tent B", language: "en" });
+    await settle(card);
+    resolveCapture?.();
+    await settle(card);
+    assert.equal(card.shadowRoot?.querySelector('[data-camera-toast="ok"]'), null);
+    assert.equal(
+      card.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="capture-snapshot"]')
+        ?.disabled,
+      false,
+    );
+
+    // 2) Persistent live camera error stays on unavailable stage across 30s WS pushes for same camera
+    const liveImg = card.shadowRoot?.querySelector<HTMLImageElement>(".cam-stage-img");
+    assert.ok(liveImg);
+    liveImg.dispatchEvent(new Event("error"));
+    await settle(card);
+    assert.ok(card.shadowRoot?.querySelector('[data-camera-stage="unavailable"]'));
+
+    pushEvent(makePayload());
+    await settle(card);
+    assert.ok(card.shadowRoot?.querySelector('[data-camera-stage="unavailable"]'));
+
+    // 3) Timelapse always revalidates even when has_timelapse is already true
+    fetchedPaths.length = 0;
+    const tlBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-action="play-timelapse"]',
+    );
+    assert.ok(tlBtn);
+    tlBtn.click();
+    await settle(card);
+    const tlCount1 = fetchedPaths.filter((p) => p.endsWith("timelapse.gif")).length;
+    assert.equal(tlCount1, 1);
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-close-lightbox="true"]')?.click();
+    await settle(card);
+    tlBtn.click();
+    await settle(card);
+    const tlCount2 = fetchedPaths.filter((p) => p.endsWith("timelapse.gif")).length;
+    assert.equal(tlCount2, 2);
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-close-lightbox="true"]')?.click();
+    await settle(card);
+
+    // 4) Offline active camera disables Snapshot with camera_unavailable tooltip + timelapse hint for excluded photos
+    pushEvent(
+      makePayload({
+        cameras: [
+          makeCam({
+            is_available: false,
+            snapshot_count: 3,
+            has_timelapse: false,
+            timelapse_url: null,
+            timelapse_generate_url: null,
+          }),
+        ],
+      }),
+    );
+    hass.states = {
+      ...hass.states,
+      "camera.tent_top": { state: "unavailable" },
+    };
+    card.hass = { ...hass };
+    await settle(card);
+    assert.equal(
+      card.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="capture-snapshot"]')
+        ?.disabled,
+      true,
+    );
+    const snapTip = card.shadowRoot?.querySelector<HTMLElement>(
+      '.cam-action-group kc-tooltip[label="Snapshot"]',
+    );
+    assert.equal(snapTip?.getAttribute("text"), "Camera unavailable");
+    assert.equal(
+      card.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="play-timelapse"]')?.disabled,
+      true,
+    );
+
+    // 5) Failed media paths render clean placeholders (no broken <img>) in dark stage, compare, and strip
+    pushEvent(
+      makePayload({
+        is_lights_on: false,
+        can_capture_snapshot_now: false,
+        capture_block_reason: "dark_period_flowering",
+        cameras: [
+          makeCam({
+            recent_snapshots: [
+              makeSnap({
+                file_path: "snaps/broken_latest.jpg",
+                image_url: "/api/snaps/broken_latest.jpg",
+              }),
+            ],
+            compare_snapshot: makeSnap({
+              file_path: "snaps/broken_earlier.jpg",
+              image_url: "/api/snaps/broken_earlier.jpg",
+              run_day: 27,
+            }),
+          }),
+        ],
+      }),
+    );
+    await settle(card);
+    assert.equal(card.shadowRoot?.querySelector(".cam-stage-img"), null);
+    assert.equal(card.shadowRoot?.querySelector(".cam-dark-sub"), null);
+    assert.ok(card.shadowRoot?.querySelector('.cam-strip [data-media-failed="true"]'));
+
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="toggle-compare"]')?.click();
+    await settle(card);
+    assert.equal(card.shadowRoot?.querySelector(".cam-compare-pane img"), null);
+    assert.equal(
+      card.shadowRoot?.querySelectorAll('.cam-compare-pane [data-media-failed="true"]').length,
+      2,
+    );
+  } finally {
+    card.remove();
+    URL.createObjectURL = origCreateUrl;
+    URL.revokeObjectURL = origRevokeUrl;
+  }
+});
+
+test("camera card enforces semantic strip list, lightbox focus preservation, in-modal star errors, modifier keys, and tablist keyboard nav", async () => {
+  const card = new KrautControlCameraCard();
+  document.body.appendChild(card);
+  try {
+    const camTop = makeCam();
+    const camSide = makeCam({
+      entity_id: "camera.tent_side",
+      label: "Side View",
+      is_primary: false,
+      is_available: false,
+      snapshot_count: 1,
+      recent_snapshots: [makeSnap({ file_path: "snaps/s1.jpg", image_url: "/api/snaps/s1.jpg" })],
+    });
+    const { hass } = makeHass(makePayload({ cameras: [camTop, camSide] }), {
+      states: {
+        "camera.tent_top": {
+          state: "idle",
+          attributes: { entity_picture: "/api/camera_proxy/camera.tent_top" },
+        },
+        "camera.tent_side": { state: "unavailable" },
+        "sensor.flower_tent_status": { state: "optimal" },
+      },
+      callService: async (_domain, service) => {
+        if (service === "update_snapshot") {
+          throw new Error("Star write failed");
+        }
+      },
+    });
+    card.setConfig({ growbox: "Flower Tent", language: "en" });
+    card.hass = hass;
+    await settle(card);
+
+    // 1) Semantic <ul><li><button> strip (never role="listitem" on <button>) + enriched aria-label
+    const stripList = card.shadowRoot?.querySelector("ul.cam-strip");
+    assert.ok(stripList);
+    const firstStripBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      'ul.cam-strip > li > button[data-strip-index="0"]',
+    );
+    assert.ok(firstStripBtn);
+    assert.equal(firstStripBtn.getAttribute("role"), null);
+    assert.match(firstStripBtn.getAttribute("aria-label") || "", /Day 34 · Early Flower.*Starred/);
+
+    // 2) Multi-camera tablist ARIA + keyboard navigation (ArrowRight / Home / End)
+    const tablist = card.shadowRoot?.querySelector('[role="tablist"]');
+    assert.equal(tablist?.getAttribute("aria-label"), "Cameras");
+    const tabs = card.shadowRoot?.querySelectorAll<HTMLButtonElement>("[data-camera-tab]");
+    assert.equal(tabs?.length, 2);
+    assert.equal(tabs?.[0].getAttribute("tabindex"), "0");
+    assert.equal(tabs?.[1].getAttribute("tabindex"), "-1");
+    assert.match(tabs?.[1].getAttribute("aria-label") || "", /Side View.*Camera unavailable/);
+
+    tabs?.[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await settle(card);
+    assert.equal(tabs?.[1].getAttribute("aria-selected"), "true");
+    tabs?.[1].dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+    await settle(card);
+    assert.equal(tabs?.[0].getAttribute("aria-selected"), "true");
+
+    // 3) Lightbox uses semantic <h2>, keeps focus on Next while stepping, ignores Alt+ArrowLeft, and shows star error in-modal
+    firstStripBtn.click();
+    await settle(card);
+    assert.ok(card.shadowRoot?.querySelector("h2.kc-lb-title"));
+    const nextBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-lightbox-next="true"]',
+    );
+    assert.ok(nextBtn);
+    nextBtn.focus();
+    nextBtn.click();
+    await settle(card);
+    // Focus MUST stay on Next instead of jumping back to Close
+    assert.equal(card.shadowRoot?.activeElement, nextBtn);
+
+    // Alt+ArrowLeft must not step the lightbox
+    const titleBeforeAlt = card.shadowRoot?.querySelector("h2.kc-lb-title")?.textContent;
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowLeft", altKey: true, cancelable: true }),
+    );
+    await settle(card);
+    assert.equal(card.shadowRoot?.querySelector("h2.kc-lb-title")?.textContent, titleBeforeAlt);
+
+    // Star failure renders visible alert INSIDE the open lightbox (not hidden behind backdrop)
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-lightbox-star="true"]')?.click();
+    await settle(card);
+    const modalErr = card.shadowRoot?.querySelector('[data-lightbox-action-error="true"]');
+    assert.ok(modalErr);
+    assert.match(modalErr.textContent || "", /Star write failed/);
+    assert.equal(card.shadowRoot?.querySelector('[data-camera-toast="error"]'), null);
+    modalErr.querySelector<HTMLButtonElement>(".kc-alert-dismiss")?.click();
+    await settle(card);
+    assert.equal(card.shadowRoot?.querySelector('[data-lightbox-action-error="true"]'), null);
+  } finally {
+    card.remove();
   }
 });

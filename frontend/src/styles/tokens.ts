@@ -711,7 +711,7 @@ export const KC_BUTTON_STYLES = css`
   .kc-icon-btn:hover:not(:disabled) {
     border-color: var(--primary-color, #03a9f4);
     background: var(--kc-hover-bg);
-    color: var(--primary-color, #03a9f4);
+    color: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
   }
 
   .kc-btn-secondary.is-danger {
@@ -778,7 +778,7 @@ export const KC_SEGMENTED_STYLES = css`
     border-radius: calc(var(--kc-radius-m, 10px) - 3px);
     border: 1px solid transparent;
     background: transparent;
-    color: var(--secondary-text-color);
+    color: color-mix(in srgb, var(--secondary-text-color) 70%, var(--primary-text-color));
     font-family: inherit;
     font-size: var(--kc-font-xs);
     font-weight: 600;
