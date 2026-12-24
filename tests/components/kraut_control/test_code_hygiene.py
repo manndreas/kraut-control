@@ -36,7 +36,7 @@ STALE_ID_RULES: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
     ("idea_ref", re.compile(r"\bIdea\s*#\d+\b", re.IGNORECASE)),
     (
         "paren_backlog_ref",
-        re.compile(r"\(\s*#[1-9]\d?(?:\s*(?:[,/&]\s*#[1-9]\d?|\s*(?:S\d+|Stage\s*\d+)))*\s*\)"),
+        re.compile(r"\(\s*#[1-9]\d?(?:\s*[,/&]\s*#[1-9]\d?|\s+(?:S\d+|Stage\s*\d+))*\s*\)"),
     ),
     ("hash_stage_ref", re.compile(r"#\d+\s+(?:Stage[s]?|S\d+)\b")),
     (
@@ -133,6 +133,7 @@ def test_stale_id_scanner_rejects_tracking_tags_and_allows_valid_strings() -> No
         'test("renders harvest card (#37)", () => {});',
         '"""Pre-cooling (#8 S1)."""',
         '"""Settings Hub (#26 Stage 0)."""',
+        '"""Combined refs (#1, #2 & #3 S1)."""',
         'test("#5 Stage 2: custom VWC override", () => {});',
         "def test_cg01_foo() -> None:",
         "async def test_r10_bar() -> None:",
@@ -155,3 +156,6 @@ def test_stale_id_scanner_rejects_tracking_tags_and_allows_valid_strings() -> No
     for sample in valid_lines:
         matches = _scan_text_for_stale_ids(sample)
         assert not matches, f"Scanner falsely flagged valid line {sample!r}: {matches}"
+
+    paren_pattern = dict(STALE_ID_RULES)["paren_backlog_ref"]
+    assert paren_pattern.search("(#1" + " S9" * 100 + "!") is None
