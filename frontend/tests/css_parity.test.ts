@@ -28,6 +28,7 @@ const CHECKED_CLASS_PREFIX_RE =
  */
 const DOM_TEST_HOOK_ALLOWLIST = new Set<string>([
   "ac-capacity-wrap",
+  "ac-status-chip",
   "cc-alert-banner",
   "cc-dark-band",
   "cc-hard-max-line",
@@ -736,6 +737,7 @@ describe("Static CSS-class parity across cards and components", () => {
     const pairs: { helperImport: string; requiredStyle: string }[] = [
       { helperImport: "renderStatusContextChips", requiredStyle: "KC_STATUS_CHIPS_STYLES" },
       { helperImport: "renderMediaLightbox", requiredStyle: "KC_MEDIA_LIGHTBOX_STYLES" },
+      { helperImport: "renderHorizontalAxis", requiredStyle: "KC_X_AXIS_STYLES" },
     ];
     const violations: string[] = [];
     for (const target of cardTargets) {

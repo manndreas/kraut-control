@@ -6,7 +6,12 @@
 import { html, nothing, type TemplateResult } from "lit";
 
 import type { CameraCardI18nKey } from "../../generated/i18n/camera_card.ts";
-import type { CameraCardCameraItem, CameraOverviewPayload, HomeAssistant } from "../../types.ts";
+import type {
+  CameraCardCameraItem,
+  CameraCardSnapshotItem,
+  CameraOverviewPayload,
+  HomeAssistant,
+} from "../../types.ts";
 import {
   canLiveViewNow,
   formatSnapshotClimate,
@@ -28,75 +33,68 @@ export interface CompareStageRenderArgs {
   onImageError: (path: string | null | undefined) => void;
 }
 
+function _renderComparePane(args: {
+  side: "earlier" | "latest";
+  snap: CameraCardSnapshotItem | undefined | null;
+  caption: string;
+  lang: string;
+  mediaUrls: Readonly<Record<string, string>>;
+  isMediaFailed?: (path: string | null | undefined) => boolean;
+  onImageError: (path: string | null | undefined) => void;
+}): TemplateResult {
+  const { side, snap, caption, lang, mediaUrls, isMediaFailed, onImageError } = args;
+  const failed = Boolean(snap?.image_url && isMediaFailed?.(snap.image_url));
+  const url = !failed && snap?.image_url ? mediaUrls[snap.image_url] : undefined;
+  const climate = snap ? formatSnapshotClimate(snap, lang) : "";
+  return html`
+    <div class="cam-compare-pane" data-compare-side=${side}>
+      ${
+        url
+          ? html`<img src=${url} alt=${caption} @error=${() => onImageError(snap?.image_url)} />`
+          : html`<div
+              class="cam-thumb-placeholder"
+              data-media-failed=${failed ? "true" : nothing}
+            >
+              <ha-icon
+                icon=${failed ? "mdi:image-broken-variant" : "mdi:camera-outline"}
+                aria-hidden="true"
+              ></ha-icon>
+            </div>`
+      }
+      <div class="cam-compare-caption">
+        <strong>${caption}</strong>
+        ${climate ? html`<span class="cam-compare-climate">${climate}</span>` : nothing}
+      </div>
+    </div>
+  `;
+}
+
 /** Render the side-by-side Today vs. Earlier comparison panes. */
 export function renderCameraCompareStage(args: CompareStageRenderArgs): TemplateResult {
   const { cam, lang, mediaUrls, isMediaFailed, t, onImageError } = args;
   const latest = cam.recent_snapshots[0];
   const earlier = cam.compare_snapshot;
   const daysApart = cam.compare_days_apart ?? 7;
-  const latestFailed = Boolean(latest?.image_url && isMediaFailed?.(latest.image_url));
-  const earlierFailed = Boolean(earlier?.image_url && isMediaFailed?.(earlier.image_url));
-  const latestUrl = !latestFailed && latest?.image_url ? mediaUrls[latest.image_url] : undefined;
-  const earlierUrl =
-    !earlierFailed && earlier?.image_url ? mediaUrls[earlier.image_url] : undefined;
-  const earlierClimate = earlier ? formatSnapshotClimate(earlier, lang) : "";
-  const latestClimate = latest ? formatSnapshotClimate(latest, lang) : "";
   return html`
     <div class="cam-compare-grid" data-camera-compare="true">
-      <div class="cam-compare-pane" data-compare-side="earlier">
-        ${
-          earlierUrl
-            ? html`<img
-                src=${earlierUrl}
-                alt=${t("compare_earlier", { days: daysApart, day: earlier?.run_day ?? 1 })}
-                @error=${() => onImageError(earlier?.image_url)}
-              />`
-            : html`<div
-                class="cam-thumb-placeholder"
-                data-media-failed=${earlierFailed ? "true" : nothing}
-              >
-                <ha-icon
-                  icon=${earlierFailed ? "mdi:image-broken-variant" : "mdi:camera-outline"}
-                  aria-hidden="true"
-                ></ha-icon>
-              </div>`
-        }
-        <div class="cam-compare-caption">
-          <strong>${t("compare_earlier", { days: daysApart, day: earlier?.run_day ?? 1 })}</strong>
-          ${
-            earlierClimate
-              ? html`<span class="cam-compare-climate">${earlierClimate}</span>`
-              : nothing
-          }
-        </div>
-      </div>
-      <div class="cam-compare-pane" data-compare-side="latest">
-        ${
-          latestUrl
-            ? html`<img
-                src=${latestUrl}
-                alt=${t("compare_latest", { day: latest?.run_day ?? 1 })}
-                @error=${() => onImageError(latest?.image_url)}
-              />`
-            : html`<div
-                class="cam-thumb-placeholder"
-                data-media-failed=${latestFailed ? "true" : nothing}
-              >
-                <ha-icon
-                  icon=${latestFailed ? "mdi:image-broken-variant" : "mdi:camera-outline"}
-                  aria-hidden="true"
-                ></ha-icon>
-              </div>`
-        }
-        <div class="cam-compare-caption">
-          <strong>${t("compare_latest", { day: latest?.run_day ?? 1 })}</strong>
-          ${
-            latestClimate
-              ? html`<span class="cam-compare-climate">${latestClimate}</span>`
-              : nothing
-          }
-        </div>
-      </div>
+      ${_renderComparePane({
+        side: "earlier",
+        snap: earlier,
+        caption: t("compare_earlier", { days: daysApart, day: earlier?.run_day ?? 1 }),
+        lang,
+        mediaUrls,
+        isMediaFailed,
+        onImageError,
+      })}
+      ${_renderComparePane({
+        side: "latest",
+        snap: latest,
+        caption: t("compare_latest", { day: latest?.run_day ?? 1 }),
+        lang,
+        mediaUrls,
+        isMediaFailed,
+        onImageError,
+      })}
     </div>
   `;
 }

@@ -9,10 +9,6 @@
 import { css } from "lit";
 
 export const CAMERA_CARD_STYLES = css`
-  ha-card {
-    overflow: visible;
-  }
-
   .cam-wrap {
     display: flex;
     flex-direction: column;
@@ -47,7 +43,7 @@ export const CAMERA_CARD_STYLES = css`
 
   .cam-title-icon {
     --mdc-icon-size: 18px;
-    color: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
+    color: var(--kc-primary-icon);
     flex-shrink: 0;
   }
 
@@ -388,7 +384,7 @@ export const CAMERA_CARD_STYLES = css`
     min-height: 28px;
     border: 0;
     background: transparent;
-    color: color-mix(in srgb, var(--primary-color, #03a9f4) 60%, var(--primary-text-color));
+    color: var(--kc-primary-text);
     font: inherit;
     font-size: var(--kc-font-xs);
     font-weight: 600;
@@ -520,7 +516,6 @@ export const CAMERA_CARD_STYLES = css`
       animation: none;
     }
 
-    .cam-tab,
     .cam-thumb-btn {
       transition: none;
     }

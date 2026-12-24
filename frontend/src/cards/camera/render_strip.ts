@@ -7,6 +7,7 @@ import { html, nothing, type TemplateResult } from "lit";
 
 import { renderMediaLightbox } from "../../components/media_lightbox.ts";
 import type { CameraCardCameraItem, CameraCardSnapshotItem } from "../../types.ts";
+import { renderDismissibleAlert } from "../shared.ts";
 import { type CameraLightboxState, formatJournalTimestamp } from "./helpers.ts";
 import type { CameraTranslateFn } from "./render_stage.ts";
 
@@ -140,24 +141,14 @@ export function renderCameraLightbox(
     closeLabel: t("close"),
     onClose,
     topSlot: errorText
-      ? html`<div
-          class="kc-alert is-error cam-lb-alert"
-          role="alert"
-          data-lightbox-action-error="true"
-        >
-          <span class="kc-alert-body">
-            <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
-            <span>${errorText}</span>
-          </span>
-          <button
-            type="button"
-            class="kc-alert-dismiss"
-            aria-label=${t("dismiss")}
-            @click=${() => onDismissError?.()}
-          >
-            <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-          </button>
-        </div>`
+      ? renderDismissibleAlert({
+          message: errorText,
+          dismissLabel: t("dismiss"),
+          onDismiss: () => onDismissError?.(),
+          icon: "mdi:alert-outline",
+          extraClass: "cam-lb-alert",
+          dataLightboxError: true,
+        })
       : nothing,
     headerActions: html`
       ${

@@ -1,0 +1,2 @@
+// KrautControl Frontend Bundle (TypeScript + Lit + esbuild). Edit frontend/src/ and run `npm run build`.
+import{b as e}from"./chunk-57ZJ5VXG.js";function t(a){return e` <div class="kc-x-ticks" aria-hidden="true"> ${a.map(i=>e` <span class="kc-x-tick ${i.align==="end"?"is-end":""}" style="left:${i.pct.toFixed(1)}%" ></span> `)} </div><div class="kc-x-axis" aria-hidden="true"> ${a.map(i=>e` <span class="kc-x-lbl is-${i.align}" style=${i.align==="mid"?`left:${i.pct.toFixed(1)}%`:""} > ${i.label} </span> `)} </div> `}export{t as a};

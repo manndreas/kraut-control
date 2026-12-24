@@ -407,7 +407,10 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
               value: "light_photoperiod",
               label: de ? "Licht & Photoperiode" : "Light & Photoperiod",
             },
-            { value: "exhaust", label: de ? "Abluft & Aktivkohlefilter" : "Exhaust & Carbon Filter" },
+            {
+              value: "exhaust",
+              label: de ? "Abluft & Aktivkohlefilter" : "Exhaust & Carbon Filter",
+            },
             { value: "circulation", label: de ? "Umluft" : "Circulation" },
             { value: "climate_vpd", label: de ? "Klima & Blatt-VPD" : "Climate & Leaf VPD" },
             { value: "appliances", label: de ? "Klimageräte" : "Climate Appliances" },

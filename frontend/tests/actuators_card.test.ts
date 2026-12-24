@@ -1075,7 +1075,7 @@ test("Lit Actuators card handles menu buttons, toggle close, WS fallback service
     const root = el.shadowRoot!;
     assert.equal(root.querySelector(".kc-card-header"), null);
     assert.ok(root.querySelector('[data-actuator-id="switch.humidifier"].is-fault'));
-    assert.ok(root.querySelector('[data-actuator-id="switch.humidifier"] .ac-icon.is-fault'));
+    assert.ok(root.querySelector('[data-actuator-id="switch.humidifier"] .ac-icon-wrap.is-fault'));
     assert.ok(root.querySelector('[data-actuator-id="switch.humidifier"] .ac-dot.is-fault'));
     assert.ok(root.querySelector(".ac-status-chip.is-fault")?.textContent?.includes("1 fault"));
     assert.equal(isFaultDevice(payload.devices[0]), false);
@@ -1089,7 +1089,7 @@ test("Lit Actuators card handles menu buttons, toggle close, WS fallback service
     assert.ok(root.textContent!.includes("Manual hold"));
     // Differing reasons/priorities in a role group suppress shared header labels
     const group = root.querySelector('[data-role-group="circulation_fan"]')!;
-    assert.ok(group.querySelector(".ac-icon.is-paused"));
+    assert.ok(group.querySelector(".ac-icon-wrap.is-paused"));
     assert.equal(group.querySelector(".ac-group-reason"), null);
     assert.equal(group.querySelector(".ac-group-prio"), null);
 
@@ -1350,8 +1350,10 @@ test("Lit Actuators card handles empty, not-found, fault/off groups, power debou
     await vi.advanceTimersByTimeAsync(20);
     await el.updateComplete;
 
-    assert.ok(el.shadowRoot!.querySelector('[data-role-group="exhaust_fan"] .ac-icon.is-fault'));
-    assert.ok(el.shadowRoot!.querySelector('[data-role-group="grow_light"] .ac-icon.is-off'));
+    assert.ok(
+      el.shadowRoot!.querySelector('[data-role-group="exhaust_fan"] .ac-icon-wrap.is-fault'),
+    );
+    assert.ok(el.shadowRoot!.querySelector('[data-role-group="grow_light"] .ac-icon-wrap.is-off'));
     assert.ok(el.shadowRoot!.textContent!.includes("1 manual hold"));
     // Clicking Resume all when no devices are actually paused/held returns early cleanly
     el.shadowRoot!.querySelector<HTMLButtonElement>(".ac-resume-all-btn")!.click();

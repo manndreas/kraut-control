@@ -83,25 +83,6 @@ export const IRRIGATION_CARD_STYLES = css`
     color: var(--primary-color, #03a9f4);
   }
 
-  .irr-status-badge {
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    --mdc-icon-size: 20px;
-    background: var(--kc-surface-subtle);
-    color: var(--secondary-text-color);
-  }
-
-  /* Adaptive color-mix guarantees >= 3:1 WCAG 1.4.11 icon contrast in Light & Dark themes. */
-  .irr-status-badge.is-ok {
-    background: color-mix(in srgb, #10b981 16%, transparent);
-    color: color-mix(in srgb, #10b981 74%, var(--primary-text-color));
-  }
-
   .irr-status-badge.is-active {
     background: color-mix(in srgb, #0284c7 20%, transparent);
     color: color-mix(in srgb, #0284c7 80%, var(--primary-text-color));
@@ -122,22 +103,6 @@ export const IRRIGATION_CARD_STYLES = css`
   .irr-status-badge.is-info {
     background: color-mix(in srgb, #14b8a6 18%, transparent);
     color: color-mix(in srgb, #0d9488 78%, var(--primary-text-color));
-  }
-
-  /* 50% mix guarantees >= 4.5:1 WCAG AA contrast in HA Light (#ffa600) & Dark modes. */
-  .irr-status-badge.is-warn {
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 18%, transparent);
-    color: color-mix(in srgb, var(--warning-color, #d97706) 50%, var(--primary-text-color));
-  }
-
-  .irr-status-badge.is-error {
-    background: color-mix(in srgb, var(--error-color, #e53935) 18%, transparent);
-    color: color-mix(in srgb, var(--error-color, #e53935) 80%, var(--primary-text-color));
-  }
-
-  .irr-status-badge.is-muted {
-    background: var(--kc-surface-subtle);
-    color: var(--secondary-text-color);
   }
 
   .irr-zone-titles {
@@ -239,7 +204,7 @@ export const IRRIGATION_CARD_STYLES = css`
 
   .irr-advisor-note ha-icon {
     --mdc-icon-size: 16px;
-    color: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
+    color: var(--kc-primary-icon);
     flex-shrink: 0;
     margin-top: 1px;
   }
@@ -325,37 +290,6 @@ export const IRRIGATION_CARD_STYLES = css`
     font-size: var(--kc-font-m);
     font-weight: 700;
     line-height: 1.2;
-  }
-
-  .irr-vwc-pill.is-in_band {
-    border-color: color-mix(in srgb, #10b981 42%, transparent);
-    background: color-mix(in srgb, #10b981 13%, transparent);
-  }
-
-  .irr-vwc-pill.is-in_band ha-icon {
-    color: color-mix(in srgb, #10b981 74%, var(--primary-text-color));
-  }
-
-  .irr-vwc-pill.is-dry {
-    border-color: color-mix(in srgb, #f59e0b 48%, transparent);
-    background: color-mix(in srgb, #f59e0b 14%, transparent);
-  }
-
-  .irr-vwc-pill.is-dry ha-icon {
-    color: color-mix(in srgb, #d97706 85%, var(--primary-text-color));
-  }
-
-  .irr-vwc-pill.is-wet {
-    border-color: color-mix(in srgb, #3b82f6 44%, transparent);
-    background: color-mix(in srgb, #3b82f6 13%, transparent);
-  }
-
-  .irr-vwc-pill.is-wet ha-icon {
-    color: color-mix(in srgb, #2563eb 82%, var(--primary-text-color));
-  }
-
-  .irr-vwc-pill.is-unavailable {
-    color: var(--secondary-text-color);
   }
 
   .irr-vwc-target-wrap {
@@ -545,7 +479,7 @@ export const IRRIGATION_CARD_STYLES = css`
     display: block;
     height: 100%;
     border-radius: var(--kc-radius-pill);
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
+    background: var(--kc-primary-icon);
     transition: width 0.25s ease;
   }
 
@@ -610,12 +544,6 @@ export const IRRIGATION_CARD_STYLES = css`
     color: var(--secondary-text-color);
   }
 
-  .irr-skel-zone {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
   /* Compact 360px container polish */
   @container (max-width: 340px) {
     .irr-zone-head {
@@ -659,7 +587,6 @@ export const IRRIGATION_CARD_STYLES = css`
     .irr-zone-ident,
     .irr-vwc-btn,
     .irr-gauge-track,
-    .irr-gauge-needle,
     .irr-budget-btn,
     .irr-budget-fill {
       transition: none;

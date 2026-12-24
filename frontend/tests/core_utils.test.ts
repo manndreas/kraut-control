@@ -20,6 +20,7 @@ import {
 } from "../src/cards/shared.ts";
 import { renderBulletGauge } from "../src/components/bullet_gauge.ts";
 import { syncNativeDialogModal, trapDialogFocus } from "../src/components/media_lightbox.ts";
+import { renderHorizontalAxis } from "../src/components/x_axis.ts";
 import { CLIMATE_CHART_I18N } from "../src/generated/i18n/climate_chart.ts";
 import { NAV_CARD_I18N } from "../src/generated/i18n/nav_card.ts";
 import { STATUS_CARD_I18N } from "../src/generated/i18n/status_card.ts";
@@ -687,5 +688,17 @@ describe("shared P10 primitives (format, status, cards/shared, markdown, bullet_
     );
     expect(host.querySelector('div.test-gauge-ro[role="img"]')).not.toBeNull();
     expect(host.querySelector(".kc-gauge-needle")).toBeNull();
+
+    render(
+      renderHorizontalAxis([
+        { pct: 0, label: "00:00", align: "start" },
+        { pct: 50, label: "12:00", align: "mid" },
+        { pct: 100, label: "24:00", align: "end" },
+      ]),
+      host,
+    );
+    expect(host.querySelectorAll(".kc-x-tick").length).toBe(3);
+    expect(host.querySelector(".kc-x-tick.is-end")).not.toBeNull();
+    expect(host.querySelectorAll(".kc-x-lbl").length).toBe(3);
   });
 });

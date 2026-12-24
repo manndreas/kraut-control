@@ -14,6 +14,7 @@
 import { html, LitElement, nothing, svg, type TemplateResult } from "lit";
 
 import "../../components/tooltip.ts";
+import { type HorizontalAxisTick, renderHorizontalAxis } from "../../components/x_axis.ts";
 import { IntervalController } from "../../controllers/interval.ts";
 import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
@@ -27,16 +28,20 @@ import {
   KC_CARD_CHROME_STYLES,
   KC_CHIP_STYLES,
   KC_TOKENS,
+  KC_X_AXIS_STYLES,
 } from "../../styles/tokens.ts";
 import { showToast } from "../../toast.ts";
 import type { HomeAssistant, LightCyclePayload, LightsOnShiftPayload } from "../../types.ts";
 import { cardConfigForm, cardMeta } from "../meta.ts";
 import {
+  buildStandardWsParams,
   callHaService,
   dispatchMoreInfo,
   quantizePowerState,
   renderCardEmptyState,
   renderCardErrorBox,
+  renderCardHeader,
+  renderDismissibleAlert,
   resolveCardLang,
   tCard,
 } from "../shared.ts";
@@ -101,6 +106,13 @@ export {
 
 const _SVG_W = 600;
 const _SVG_H = 28;
+const _AXIS_TICKS: readonly HorizontalAxisTick[] = [
+  { pct: 0, label: "00:00", align: "start" },
+  { pct: 25, label: "06:00", align: "mid" },
+  { pct: 50, label: "12:00", align: "mid" },
+  { pct: 75, label: "18:00", align: "mid" },
+  { pct: 100, label: "24:00", align: "end" },
+];
 
 export class KrautControlLightCycleCard extends LitElement {
   static override styles = [
@@ -108,9 +120,9 @@ export class KrautControlLightCycleCard extends LitElement {
     KC_CARD_CHROME_STYLES,
     KC_BUTTON_STYLES,
     KC_ALERT_BANNER_STYLES,
-    KC_ALERT_BANNER_STYLES,
     KC_ALERT_STYLES,
     KC_CHIP_STYLES,
+    KC_X_AXIS_STYLES,
     LIGHT_CYCLE_STYLES,
   ];
 
@@ -131,8 +143,7 @@ export class KrautControlLightCycleCard extends LitElement {
     return cardConfigForm("kraut-control-light-cycle-card");
   }
 
-  private _lastBoundaryRefreshKey = "";
-  private _lastBoundaryRefreshAtMs = 0;
+  private _configGen = 0;
   private _fetchedAtMs: number | null = null;
   private _stageResizeObs: ResizeObserver | null = null;
   private _observedStageEl: HTMLElement | null = null;
@@ -183,20 +194,11 @@ export class KrautControlLightCycleCard extends LitElement {
         // Force a refresh once past the scheduled switch (+2s grace for backend tick);
         // 60s same-target cooldown prevents hammering if next_transition_utc lags behind.
         const nextUtc = this._widget.data?.next_transition_utc;
-        if (
-          nextUtc &&
-          this._nowMs >= this._widget.retryAfterMs &&
-          (typeof document === "undefined" || !document.hidden)
-        ) {
+        if (nextUtc && (typeof document === "undefined" || !document.hidden)) {
           const targetMs = Date.parse(nextUtc);
           const serverNow = this._widget.serverNowMs(this._nowMs);
-          const sameTargetCooldown =
-            nextUtc === this._lastBoundaryRefreshKey &&
-            this._nowMs - this._lastBoundaryRefreshAtMs < 60_000;
-          if (Number.isFinite(targetMs) && serverNow >= targetMs + 2000 && !sameTargetCooldown) {
-            this._lastBoundaryRefreshKey = nextUtc;
-            this._lastBoundaryRefreshAtMs = this._nowMs;
-            void this._widget.refresh();
+          if (Number.isFinite(targetMs) && serverNow >= targetMs + 2000) {
+            this._widget.refreshIfBoundaryExpired(nextUtc, 60_000, this._nowMs);
           }
         }
       };
@@ -209,7 +211,6 @@ export class KrautControlLightCycleCard extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
-    this._poll.stop();
     this._disconnectStageObserver();
     this._setScrubMin(null);
   }
@@ -305,11 +306,10 @@ export class KrautControlLightCycleCard extends LitElement {
       this._config.growbox !== prevGrowbox || this._config.entity !== prevEntity;
     const langChanged = this._config.language !== prevLang;
     if (targetChanged) {
+      this._configGen += 1;
       this._setScrubMin(null);
       this._shiftError = null;
       this._cancellingShift = false;
-      this._lastBoundaryRefreshKey = "";
-      this._lastBoundaryRefreshAtMs = 0;
       this._fetchedAtMs = null;
     }
     // Display-only toggles (show_header, suppress_redundant_alerts) do not need a WS refetch
@@ -349,10 +349,7 @@ export class KrautControlLightCycleCard extends LitElement {
   }
 
   private _wsParams(): Record<string, unknown> {
-    const params: Record<string, unknown> = { language: this._resolvedLang() };
-    if (this._config.growbox) params.growbox = this._config.growbox;
-    if (this._config.entity) params.entity_id = this._config.entity;
-    return params;
+    return buildStandardWsParams(this._resolvedLang(), this._config);
   }
 
   private _computeWatchKey(): string {
@@ -392,12 +389,6 @@ export class KrautControlLightCycleCard extends LitElement {
 
   private _lbl(key: LightCycleI18nKey, params?: Readonly<Record<string, string | number>>): string {
     return tCard(LIGHT_CYCLE_I18N, this._resolvedLang(), key, params);
-  }
-
-  private _openEntityMoreInfo(entityId: string | null | undefined): void {
-    if (entityId) {
-      dispatchMoreInfo(this, entityId);
-    }
   }
 
   private _minuteFromPointerEvent(ev: PointerEvent): number | null {
@@ -533,7 +524,7 @@ export class KrautControlLightCycleCard extends LitElement {
               : nothing
           }
         </div>
-        <span class="lc-sr-live" role="status" aria-live="polite">
+        <span class="kc-sr-only" data-sr-live="true" role="status" aria-live="polite">
           ${inspection ? `${inspection.timeText} · ${inspection.tags.join(" · ")}` : ""}
         </span>
 
@@ -676,20 +667,208 @@ export class KrautControlLightCycleCard extends LitElement {
         </div>
 
         <!-- Pixel-aligned ticks & HTML hour axis labels -->
-        <div class="lc-ticks-row" aria-hidden="true">
-          <span class="lc-tick" style="left:0%"></span>
-          <span class="lc-tick" style="left:25%"></span>
-          <span class="lc-tick" style="left:50%"></span>
-          <span class="lc-tick" style="left:75%"></span>
-          <span class="lc-tick is-end" style="left:100%"></span>
-        </div>
-        <div class="lc-axis-row" aria-hidden="true">
-          <span class="lc-axis-lbl is-start">00:00</span>
-          <span class="lc-axis-lbl is-mid" style="left:25%">06:00</span>
-          <span class="lc-axis-lbl is-mid" style="left:50%">12:00</span>
-          <span class="lc-axis-lbl is-mid" style="left:75%">18:00</span>
-          <span class="lc-axis-lbl is-end">24:00</span>
-        </div>
+        ${renderHorizontalAxis(_AXIS_TICKS)}
+      </div>
+    `;
+  }
+
+  private _renderGeneticsBadge(
+    geneticsLabel: string,
+    isAutoflower: boolean,
+    geneticsType: string | null | undefined,
+    compact: boolean,
+  ): TemplateResult {
+    return html`
+      <span
+        class="kc-chip ${compact ? "is-compact" : ""} lc-chip is-genetics ${isAutoflower ? "is-auto" : ""}"
+        data-genetics-badge="true"
+        data-genetics-type=${String(geneticsType || "")}
+      >
+        <ha-icon
+          icon=${isAutoflower ? "mdi:sprout" : "mdi:sun-clock-outline"}
+          aria-hidden="true"
+        ></ha-icon>
+        ${geneticsLabel}
+      </span>
+    `;
+  }
+
+  private _renderLiveRow(
+    d: LightCyclePayload,
+    lightReadout: LightLiveReadout | null,
+    geneticsLabel: string | null,
+    isAutoflower: boolean,
+    showHeader: boolean,
+    showArmedGuardChip: boolean,
+  ): TemplateResult | typeof nothing {
+    if (!lightReadout && (showHeader || !geneticsLabel) && !showArmedGuardChip) {
+      return nothing;
+    }
+    const lampToneCls = lightReadout?.isMismatch
+      ? lightReadout.mismatchSeverity === "danger"
+        ? "is-error is-danger"
+        : "is-warn"
+      : lightReadout?.isOn
+        ? "is-on"
+        : "";
+    const lampIcon = lightReadout?.isUnavailable
+      ? "mdi:lightbulb-off-outline"
+      : lightReadout?.isMismatch
+        ? "mdi:lightbulb-alert-outline"
+        : lightReadout?.isOn
+          ? "mdi:lightbulb-on-outline"
+          : "mdi:lightbulb-outline";
+    return html`
+      <div class="lc-live-row">
+        ${
+          lightReadout
+            ? d.grow_light_entity_id
+              ? html`
+                <button
+                  type="button"
+                  class="kc-chip lc-chip is-lamp ${lampToneCls}"
+                  title=${this._lbl("open_details")}
+                  @click=${() => dispatchMoreInfo(this, d.grow_light_entity_id)}
+                >
+                  <ha-icon icon=${lampIcon} aria-hidden="true"></ha-icon>
+                  <span>${this._lbl("lamp_label")}: ${lightReadout.text}</span>
+                  <ha-icon
+                    class="kc-drill-icon"
+                    icon="mdi:open-in-new"
+                    aria-hidden="true"
+                  ></ha-icon>
+                </button>
+              `
+              : html`
+                <span class="kc-chip lc-chip is-lamp ${lampToneCls}">
+                  <ha-icon icon=${lampIcon} aria-hidden="true"></ha-icon>
+                  <span>${this._lbl("lamp_label")}: ${lightReadout.text}</span>
+                </span>
+              `
+            : nothing
+        }
+        ${
+          !showHeader && geneticsLabel
+            ? this._renderGeneticsBadge(geneticsLabel, isAutoflower, d.genetics_type, false)
+            : nothing
+        }
+        ${
+          showArmedGuardChip
+            ? html`
+              <span class="kc-chip lc-chip is-guard">
+                <ha-icon icon="mdi:shield-lock-outline" aria-hidden="true"></ha-icon>
+                <span>${this._lbl("flowering_guard")}</span>
+                <kc-tooltip
+                  label=${this._lbl("flowering_guard")}
+                  text=${this._lbl("flowering_guard_tooltip")}
+                ></kc-tooltip>
+              </span>
+            `
+            : nothing
+        }
+      </div>
+    `;
+  }
+
+  private _renderQuietHoursItem(d: LightCyclePayload): TemplateResult {
+    const quietStart = d.quiet_hours_start || formatHHMM(d.quiet_hours_start_minutes ?? 22 * 60);
+    const quietEnd = d.quiet_hours_end || formatHHMM(d.quiet_hours_end_minutes ?? 7 * 60);
+    const windowStatus = d.quiet_hours_active_now
+      ? this._lbl("quiet_hours_active_until", { time: quietEnd })
+      : this._lbl("quiet_hours_next_at", { time: quietStart });
+    const quietText = `${this._lbl("quiet_hours_label")}: ${quietStart}–${quietEnd} (${windowStatus})`;
+    return html`
+      <span class="lc-legend-item">
+        ${
+          d.quiet_hours_entity_id
+            ? html`
+              <button
+                type="button"
+                class="lc-legend-btn"
+                title=${this._lbl("open_details")}
+                @click=${() => dispatchMoreInfo(this, d.quiet_hours_entity_id)}
+              >
+                <span class="lc-dot is-quiet" aria-hidden="true"></span>
+                <span>${quietText}</span>
+                <ha-icon
+                  class="kc-drill-icon"
+                  icon="mdi:open-in-new"
+                  aria-hidden="true"
+                ></ha-icon>
+              </button>
+            `
+            : html`
+              <span class="lc-dot is-quiet" aria-hidden="true"></span>
+              <span>${quietText}</span>
+            `
+        }
+        <kc-tooltip
+          label=${this._lbl("quiet_hours_label")}
+          text=${this._lbl("quiet_hours_tooltip")}
+        ></kc-tooltip>
+      </span>
+    `;
+  }
+
+  private _renderLegend(
+    d: LightCyclePayload,
+    geom: LightCycleGeometry,
+    mode: string,
+    lang: string,
+  ): TemplateResult | typeof nothing {
+    const sunriseMin = Math.round(d.sunrise_ramp_minutes ?? 0);
+    const sunsetMin = Math.round(d.sunset_ramp_minutes ?? 0);
+    const hasRamps =
+      mode === "normal" && Boolean(d.is_dimmable) && (sunriseMin > 0 || sunsetMin > 0);
+    const purgeMin = Math.round(d.pre_dark_purge_minutes ?? 0);
+    const hasPurge = mode === "normal" && geom.purgeSegments.length > 0 && purgeMin > 0;
+    const hasTimes = Boolean(mode === "normal" && d.lights_on_time && d.lights_off_time);
+    if (!hasTimes && !hasRamps && !hasPurge && !d.quiet_hours_enabled) {
+      return nothing;
+    }
+    return html`
+      <div class="lc-legend">
+        ${
+          hasTimes
+            ? html`
+              <span class="lc-legend-item">
+                <span class="lc-dot is-lit" aria-hidden="true"></span>
+                <span>${d.lights_on_time}–${d.lights_off_time}</span>
+              </span>
+            `
+            : nothing
+        }
+        ${
+          hasRamps
+            ? html`
+              <span class="lc-legend-item">
+                <span class="lc-dot is-ramp" aria-hidden="true"></span>
+                <span>${this._lbl("ramp_label")}: ${formatRampDuration(sunriseMin, sunsetMin, lang)}</span>
+                <kc-tooltip
+                  label=${this._lbl("ramp_label")}
+                  text=${[formatRampWindows(geom), this._lbl("ramp_tooltip")]
+                    .filter(Boolean)
+                    .join(formatDashSep(lang))}
+                ></kc-tooltip>
+              </span>
+            `
+            : nothing
+        }
+        ${
+          hasPurge
+            ? html`
+              <span class="lc-legend-item ${d.in_pre_dark_purge ? "is-active-purge" : ""}">
+                <span class="lc-dot is-purge" aria-hidden="true"></span>
+                <span>${this._lbl("purge_label")}: ${formatDuration(purgeMin * 60, lang, { style: "spaced" })}</span>
+                <kc-tooltip
+                  label=${this._lbl("purge_label")}
+                  text=${this._lbl("purge_tooltip")}
+                ></kc-tooltip>
+              </span>
+            `
+            : nothing
+        }
+        ${d.quiet_hours_enabled ? this._renderQuietHoursItem(d) : nothing}
       </div>
     `;
   }
@@ -814,13 +993,6 @@ export class KrautControlLightCycleCard extends LitElement {
       }
     }
 
-    const sunriseMin = Math.round(d.sunrise_ramp_minutes ?? 0);
-    const sunsetMin = Math.round(d.sunset_ramp_minutes ?? 0);
-    const hasRamps =
-      mode === "normal" && Boolean(d.is_dimmable) && (sunriseMin > 0 || sunsetMin > 0);
-    const rampDurationText = formatRampDuration(sunriseMin, sunsetMin, lang);
-    const purgeMin = Math.round(d.pre_dark_purge_minutes ?? 0);
-    const hasPurge = mode === "normal" && geom.purgeSegments.length > 0 && purgeMin > 0;
     const lightReadout = formatLightLiveReadout(d, lang);
     const geneticsLabel = formatGeneticsLabel(d.genetics_type, lang);
     const isAutoflower =
@@ -831,72 +1003,40 @@ export class KrautControlLightCycleCard extends LitElement {
     // Show armed flowering-guard chip during day/continuous modes; in dark period it is already
     // represented with its tooltip on the primary status pill to avoid duplicate badges.
     const showArmedGuardChip = Boolean(d.dark_period_light_leak_guard) && !isProtectedDark;
-    const hasLiveRow = Boolean(
-      lightReadout || (!showHeader && geneticsLabel) || showArmedGuardChip,
-    );
-    const hasLegendRow = Boolean(
-      (mode === "normal" && d.lights_on_time && d.lights_off_time) ||
-        hasRamps ||
-        hasPurge ||
-        d.quiet_hours_enabled,
-    );
-
-    const lampToneCls = lightReadout?.isMismatch
-      ? lightReadout.mismatchSeverity === "danger"
-        ? "is-danger"
-        : "is-warn"
-      : lightReadout?.isOn
-        ? "is-on"
-        : "";
-    const lampIcon = lightReadout?.isUnavailable
-      ? "mdi:lightbulb-off-outline"
-      : lightReadout?.isMismatch
-        ? "mdi:lightbulb-alert-outline"
-        : lightReadout?.isOn
-          ? "mdi:lightbulb-on-outline"
-          : "mdi:lightbulb-outline";
+    const hasHeaderBadges = Boolean(d.phase_label || geneticsLabel || d.growbox);
 
     return html`
       <ha-card>
         ${
           showHeader
-            ? html`
-              <div class="kc-card-header">
-                <div class="kc-card-title">
-                  <ha-icon icon="mdi:sun-clock-outline" aria-hidden="true"></ha-icon>
-                  <span>${this._lbl("heading")}</span>
-                </div>
-                <div class="kc-card-header-badges">
-                  ${
-                    d.phase_label
-                      ? html`<span class="kc-badge lc-phase-badge">${d.phase_label}</span>`
-                      : nothing
-                  }
-                  ${
-                    geneticsLabel
-                      ? html`
-                        <span
-                          class="kc-chip is-compact lc-genetics-badge ${isAutoflower ? "is-auto" : ""}"
-                          data-genetics-badge="true"
-                          data-genetics-type=${String(d.genetics_type || "")}
-                        >
-                          <ha-icon
-                            icon=${isAutoflower ? "mdi:sprout" : "mdi:sun-clock-outline"}
-                            aria-hidden="true"
-                          ></ha-icon>
-                          ${geneticsLabel}
-                        </span>
-                      `
-                      : nothing
-                  }
-                  ${
-                    d.growbox
-                      ? html`<span class="kc-badge lc-tent-badge">${d.growbox}</span>`
-                      : nothing
-                  }
-                </div>
-              </div>
-            `
+            ? renderCardHeader({
+                icon: "mdi:sun-clock-outline",
+                title: this._lbl("heading"),
+                badges: hasHeaderBadges
+                  ? html`
+                      ${
+                        d.phase_label
+                          ? html`<span class="kc-badge lc-phase-badge">${d.phase_label}</span>`
+                          : nothing
+                      }
+                      ${
+                        geneticsLabel
+                          ? this._renderGeneticsBadge(
+                              geneticsLabel,
+                              isAutoflower,
+                              d.genetics_type,
+                              true,
+                            )
+                          : nothing
+                      }
+                      ${
+                        d.growbox
+                          ? html`<span class="kc-badge lc-tent-badge">${d.growbox}</span>`
+                          : nothing
+                      }
+                    `
+                  : nothing,
+              })
             : nothing
         }
 
@@ -933,177 +1073,12 @@ export class KrautControlLightCycleCard extends LitElement {
         </div>
 
         ${this._renderTimelineSvg(d, geom, liveMin, remainMin)}
-
-        ${
-          hasLiveRow
-            ? html`
-              <div class="lc-live-row">
-                ${
-                  lightReadout
-                    ? d.grow_light_entity_id
-                      ? html`
-                        <button
-                          type="button"
-                          class="kc-chip lc-chip is-lamp ${lampToneCls}"
-                          title=${this._lbl("open_details")}
-                          @click=${() => this._openEntityMoreInfo(d.grow_light_entity_id)}
-                        >
-                          <ha-icon icon=${lampIcon} aria-hidden="true"></ha-icon>
-                          <span>${this._lbl("lamp_label")}: ${lightReadout.text}</span>
-                          <ha-icon
-                            class="lc-open-hint"
-                            icon="mdi:open-in-new"
-                            aria-hidden="true"
-                          ></ha-icon>
-                        </button>
-                      `
-                      : html`
-                        <span class="kc-chip lc-chip is-lamp ${lampToneCls}">
-                          <ha-icon icon=${lampIcon} aria-hidden="true"></ha-icon>
-                          <span>${this._lbl("lamp_label")}: ${lightReadout.text}</span>
-                        </span>
-                      `
-                    : nothing
-                }
-                ${
-                  !showHeader && geneticsLabel
-                    ? html`
-                      <span
-                        class="kc-chip lc-chip is-genetics ${isAutoflower ? "is-auto" : ""}"
-                        data-genetics-badge="true"
-                        data-genetics-type=${String(d.genetics_type || "")}
-                      >
-                        <ha-icon
-                          icon=${isAutoflower ? "mdi:sprout" : "mdi:sun-clock-outline"}
-                          aria-hidden="true"
-                        ></ha-icon>
-                        ${geneticsLabel}
-                      </span>
-                    `
-                    : nothing
-                }
-                ${
-                  showArmedGuardChip
-                    ? html`
-                      <span class="kc-chip lc-chip is-guard">
-                        <ha-icon icon="mdi:shield-lock-outline" aria-hidden="true"></ha-icon>
-                        <span>${this._lbl("flowering_guard")}</span>
-                        <kc-tooltip
-                          label=${this._lbl("flowering_guard")}
-                          text=${this._lbl("flowering_guard_tooltip")}
-                        ></kc-tooltip>
-                      </span>
-                    `
-                    : nothing
-                }
-              </div>
-            `
-            : nothing
-        }
-
-        ${
-          hasLegendRow
-            ? html`
-              <div class="lc-legend">
-                ${
-                  mode === "normal" && d.lights_on_time && d.lights_off_time
-                    ? html`
-                      <span class="lc-legend-item">
-                        <span class="lc-dot is-lit" aria-hidden="true"></span>
-                        <span>${d.lights_on_time}–${d.lights_off_time}</span>
-                      </span>
-                    `
-                    : nothing
-                }
-                ${
-                  hasRamps
-                    ? html`
-                      <span class="lc-legend-item">
-                        <span class="lc-dot is-ramp" aria-hidden="true"></span>
-                        <span>${this._lbl("ramp_label")}: ${rampDurationText}</span>
-                        <kc-tooltip
-                          label=${this._lbl("ramp_label")}
-                          text=${[formatRampWindows(geom), this._lbl("ramp_tooltip")]
-                            .filter(Boolean)
-                            .join(
-                              formatDashSep(
-                                resolveCardLang(this._widget.hass, this._config.language),
-                              ),
-                            )}
-                        ></kc-tooltip>
-                      </span>
-                    `
-                    : nothing
-                }
-                ${
-                  hasPurge
-                    ? html`
-                      <span class="lc-legend-item ${d.in_pre_dark_purge ? "is-active-purge" : ""}">
-                        <span class="lc-dot is-purge" aria-hidden="true"></span>
-                        <span>${this._lbl("purge_label")}: ${formatDuration(purgeMin * 60, lang, { style: "spaced" })}</span>
-                        <kc-tooltip
-                          label=${this._lbl("purge_label")}
-                          text=${this._lbl("purge_tooltip")}
-                        ></kc-tooltip>
-                      </span>
-                    `
-                    : nothing
-                }
-                ${
-                  d.quiet_hours_enabled
-                    ? html`
-                      <span class="lc-legend-item">
-                        ${(() => {
-                          const quietStart =
-                            d.quiet_hours_start ||
-                            formatHHMM(d.quiet_hours_start_minutes ?? 22 * 60);
-                          const quietEnd =
-                            d.quiet_hours_end || formatHHMM(d.quiet_hours_end_minutes ?? 7 * 60);
-                          const windowStatus = d.quiet_hours_active_now
-                            ? this._lbl("quiet_hours_active_until", {
-                                time: quietEnd,
-                              })
-                            : this._lbl("quiet_hours_next_at", {
-                                time: quietStart,
-                              });
-                          const quietText = `${this._lbl("quiet_hours_label")}: ${quietStart}–${quietEnd} (${windowStatus})`;
-                          return d.quiet_hours_entity_id
-                            ? html`
-                              <button
-                                type="button"
-                                class="lc-legend-btn"
-                                title=${this._lbl("open_details")}
-                                @click=${() => this._openEntityMoreInfo(d.quiet_hours_entity_id)}
-                              >
-                                <span class="lc-dot is-quiet" aria-hidden="true"></span>
-                                <span>${quietText}</span>
-                                <ha-icon
-                                  class="lc-open-hint"
-                                  icon="mdi:open-in-new"
-                                  aria-hidden="true"
-                                ></ha-icon>
-                              </button>
-                            `
-                            : html`
-                              <span class="lc-dot is-quiet" aria-hidden="true"></span>
-                              <span>${quietText}</span>
-                            `;
-                        })()}
-                        <kc-tooltip
-                          label=${this._lbl("quiet_hours_label")}
-                          text=${this._lbl("quiet_hours_tooltip")}
-                        ></kc-tooltip>
-                      </span>
-                    `
-                    : nothing
-                }
-              </div>
-            `
-            : nothing
-        }
+        ${this._renderLiveRow(d, lightReadout, geneticsLabel, isAutoflower, showHeader, showArmedGuardChip)}
+        ${this._renderLegend(d, geom, mode, lang)}
       </ha-card>
     `;
   }
+
   private _resolveShiftTargetEntity(d: LightCyclePayload): string | null {
     // Only KrautControl-owned entities resolve to a growbox config entry in services/targeting.py;
     // external grow_light_entity_id always fails with no_target_growbox_found.
@@ -1120,6 +1095,7 @@ export class KrautControlLightCycleCard extends LitElement {
     const hass = this._widget.hass;
     const targetEid = this._resolveShiftTargetEntity(d);
     if (!hass || !targetEid || this._cancellingShift) return;
+    const gen = this._configGen;
     this._cancellingShift = true;
     this._shiftError = null;
     try {
@@ -1130,14 +1106,18 @@ export class KrautControlLightCycleCard extends LitElement {
         { cancel: true },
         { entity_id: targetEid },
       );
+      if (gen !== this._configGen) return;
       showToast(this._lbl("shift_cancelled_toast"), { host: this, kind: "success" });
       if (!this._widget.isSubscribed) {
         await this._widget.refresh();
       }
     } catch (err) {
+      if (gen !== this._configGen) return;
       this._shiftError = `${this._lbl("shift_cancel_error")} ${extractHaErrorMessage(err)}`;
     } finally {
-      this._cancellingShift = false;
+      if (gen === this._configGen) {
+        this._cancellingShift = false;
+      }
     }
   }
 
@@ -1175,21 +1155,14 @@ export class KrautControlLightCycleCard extends LitElement {
       </div>
       ${
         this._shiftError
-          ? html`
-            <div class="kc-alert is-error lc-shift-error" role="alert">
-              <span>${this._shiftError}</span>
-              <button
-                type="button"
-                class="kc-alert-dismiss"
-                aria-label=${this._lbl("dismiss_btn")}
-                @click=${() => {
-                  this._shiftError = null;
-                }}
-              >
-                <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-              </button>
-            </div>
-          `
+          ? renderDismissibleAlert({
+              message: this._shiftError,
+              dismissLabel: this._lbl("dismiss_btn"),
+              onDismiss: () => {
+                this._shiftError = null;
+              },
+              extraClass: "lc-shift-error",
+            })
           : nothing
       }
     `;

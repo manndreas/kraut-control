@@ -432,7 +432,7 @@ test("kraut-control-curing-card renders 60/60 equilibrium, RH bullet gauges, leg
     assertZeroOverflow(haCard!);
 
     // Real bullet-gauge track, too-dry zone, burp tick, and needle geometry
-    const track = card.shadowRoot?.querySelector<HTMLElement>(".cur-gauge-track");
+    const track = card.shadowRoot?.querySelector<HTMLElement>(".cur-gauge .kc-gauge-track");
     const tooDryZone = card.shadowRoot?.querySelector<HTMLElement>(".cur-gauge-too-dry");
     const burpTick = card.shadowRoot?.querySelector<HTMLElement>(".cur-gauge-burp-tick");
     const needle = card.shadowRoot?.querySelector<HTMLElement>(".cur-gauge-needle");

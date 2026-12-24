@@ -7,6 +7,11 @@
 
 import { html, nothing, svg, type TemplateResult } from "lit";
 
+import {
+  type BulletGaugeZone,
+  renderBulletGauge as renderSharedBulletGauge,
+} from "../../components/bullet_gauge.ts";
+import { renderHorizontalAxis } from "../../components/x_axis.ts";
 import type { ClimateChartI18nKey } from "../../generated/i18n/climate_chart.ts";
 import { formatPercent } from "../../shared/format.ts";
 import type {
@@ -16,7 +21,7 @@ import type {
   ClimateProbeInfo,
   ClimateTargetsPayload,
 } from "../../types.ts";
-import { renderCardErrorBox } from "../shared.ts";
+import { renderCardEmptyState, renderCardErrorBox } from "../shared.ts";
 import { buildClimatePlotModel } from "./plot_model.ts";
 import {
   computeBulletGauge,
@@ -80,54 +85,31 @@ export function renderBulletGauge(args: BulletGaugeRenderArgs): TemplateResult {
   const highWidthPct = Math.max(0, highEndPct - bullet.highPct);
   const dangerWidthPct = bullet.ceilingPct !== null ? Math.max(0, 100 - highEndPct) : 0;
 
-  return html`
-    <div
-      class="cc-bullet"
-      style="--cc-accent:${METRIC_COLORS[metric]}"
-      role="img"
-      aria-label=${ariaText}
-    >
-      <div class="kc-gauge-track">
-        <span
-          class="cc-bullet-zone is-low"
-          style="left:0%;width:${bullet.lowPct.toFixed(2)}%"
-        ></span>
-        <span
-          class="cc-bullet-zone is-target"
-          style="left:${bullet.lowPct.toFixed(2)}%;width:${bullet.widthPct.toFixed(2)}%"
-        ></span>
-        <span
-          class="cc-bullet-zone is-high"
-          style="left:${bullet.highPct.toFixed(2)}%;width:${highWidthPct.toFixed(2)}%"
-        ></span>
-        ${
-          bullet.ceilingPct !== null
-            ? html`
-                <span
-                  class="cc-bullet-zone is-danger"
-                  style="left:${highEndPct.toFixed(2)}%;width:${dangerWidthPct.toFixed(2)}%"
-                ></span>
-                <span
-                  class="cc-bullet-ceil-tick"
-                  style="left:${bullet.ceilingPct.toFixed(2)}%"
-                ></span>
-              `
-            : nothing
-        }
-      </div>
-      ${
-        bullet.needlePct !== null
-          ? html`
-              <span
-                class="kc-gauge-needle cc-bullet-needle is-${bullet.status}"
-                style="left:clamp(6px, ${bullet.needlePct.toFixed(2)}%, calc(100% - 6px))"
-                aria-hidden="true"
-              ></span>
-            `
-          : nothing
-      }
-    </div>
-  `;
+  const zones: BulletGaugeZone[] = [
+    { leftPct: 0, widthPct: bullet.lowPct, className: "cc-bullet-zone is-low" },
+    { leftPct: bullet.highPct, widthPct: highWidthPct, className: "cc-bullet-zone is-high" },
+  ];
+  if (bullet.ceilingPct !== null) {
+    zones.push({
+      leftPct: highEndPct,
+      widthPct: dangerWidthPct,
+      className: "cc-bullet-zone is-danger",
+    });
+  }
+
+  return renderSharedBulletGauge({
+    wrapperClass: "cc-bullet",
+    wrapperStyle: `--cc-accent:${METRIC_COLORS[metric]}`,
+    ariaLabel: ariaText,
+    zones,
+    band: { leftPct: bullet.lowPct, widthPct: bullet.widthPct },
+    ticks:
+      bullet.ceilingPct !== null
+        ? [{ leftPct: bullet.ceilingPct, className: "cc-bullet-ceil-tick", insideTrack: true }]
+        : undefined,
+    needlePct: bullet.needlePct,
+    needleClass: `cc-bullet-needle is-${bullet.status}`,
+  });
 }
 
 function _renderStratificationChip(
@@ -306,10 +288,13 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
     return html`
       <div class="cc-chart-stage" aria-busy="false">
         <div class="cc-plot-area">
-          <div class="kc-empty-box cc-empty-box" data-state="recorder-unavailable">
-            <ha-icon icon="mdi:database-off-outline" aria-hidden="true"></ha-icon>
-            <span>${lbl("recorder_unavailable")}</span>
-          </div>
+          ${renderCardEmptyState({
+            icon: "mdi:database-off-outline",
+            message: lbl("recorder_unavailable"),
+            boxed: true,
+            extraClass: "cc-empty-box",
+            dataState: "recorder-unavailable",
+          })}
           ${errorOverlay}
         </div>
         <div class="cc-legend is-placeholder ${legendMetaCls}" aria-hidden="true"></div>
@@ -325,8 +310,8 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
             <div class="cc-y-axis" aria-hidden="true"></div>
             <div class="kc-skel-box cc-plot-skeleton" data-state="loading"></div>
             <div class="cc-x-wrap" aria-hidden="true">
-              <div class="cc-x-ticks"></div>
-              <div class="cc-x-axis"></div>
+              <div class="kc-x-ticks"></div>
+              <div class="kc-x-axis"></div>
             </div>
           </div>
         </div>
@@ -342,12 +327,13 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
           ${
             seriesError
               ? nothing
-              : html`
-                  <div class="kc-empty-box cc-empty-box" data-state="empty">
-                    <ha-icon icon="mdi:chart-timeline-variant" aria-hidden="true"></ha-icon>
-                    <span>${lbl("no_history")}</span>
-                  </div>
-                `
+              : renderCardEmptyState({
+                  icon: "mdi:chart-timeline-variant",
+                  message: lbl("no_history"),
+                  boxed: true,
+                  extraClass: "cc-empty-box",
+                  dataState: "empty",
+                })
           }
           ${errorOverlay}
         </div>
@@ -671,34 +657,13 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
           </div>
 
           <div class="cc-x-wrap" aria-hidden="true">
-            <div class="cc-x-ticks">
-              ${model.xTicks.map(
-                (tk) => html`
-                  <span
-                    class="cc-x-tick ${tk.align === "end" ? "is-end" : ""}"
-                    style="left:${tk.pct.toFixed(1)}%"
-                  ></span>
-                `,
-              )}
-            </div>
-            <div class="cc-x-axis">
-              ${model.xTicks.map(
-                (tk) => html`
-                  <span
-                    class="cc-x-lbl is-${tk.align}"
-                    style=${tk.align === "mid" ? `left:${tk.pct.toFixed(1)}%` : ""}
-                  >
-                    ${tk.label}
-                  </span>
-                `,
-              )}
-            </div>
+            ${renderHorizontalAxis(model.xTicks)}
           </div>
         </div>
         ${errorOverlay}
       </div>
 
-      <div class="cc-sr-live" role="status" aria-live="polite">${srHoverAnnouncement}</div>
+      <div class="kc-sr-only" data-sr-live="true" role="status" aria-live="polite">${srHoverAnnouncement}</div>
 
       <div class="cc-legend ${legendMetaCls}" style="--cc-accent:${accent}">
         <span class="cc-leg-item">

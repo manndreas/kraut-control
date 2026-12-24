@@ -24,19 +24,6 @@ export const CLIMATE_CHART_STYLES = css`
     --cc-night-ink: color-mix(in srgb, #5c6bc0 78%, var(--primary-text-color));
   }
 
-  .cc-sr-only,
-  .cc-sr-live {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-    border: 0;
-  }
-
   .cc-panel {
     display: block;
   }
@@ -61,12 +48,12 @@ export const CLIMATE_CHART_STYLES = css`
     border-color: var(--primary-color, #03a9f4);
     background: var(--kc-hover-bg);
   }
-  .cc-open-hint {
+  button.cc-phase-btn .kc-drill-icon {
     --mdc-icon-size: 11px;
     opacity: 0.65;
     margin-left: 1px;
   }
-  button.cc-phase-btn:hover .cc-open-hint {
+  button.cc-phase-btn:hover .kc-drill-icon {
     opacity: 0.95;
     color: var(--primary-color, #03a9f4);
   }
@@ -285,12 +272,6 @@ export const CLIMATE_CHART_STYLES = css`
   .cc-bullet-zone.is-low {
     background: color-mix(in srgb, #3b82f6 18%, transparent);
   }
-  .cc-bullet-zone.is-target {
-    background: color-mix(in srgb, #10b981 36%, transparent);
-    border-left: 1.5px solid #10b981;
-    border-right: 1.5px solid #10b981;
-    box-sizing: border-box;
-  }
   .cc-bullet-zone.is-high {
     background: color-mix(in srgb, #f59e0b 18%, transparent);
   }
@@ -443,45 +424,6 @@ export const CLIMATE_CHART_STYLES = css`
     grid-column: 2;
     width: 100%;
     user-select: none;
-  }
-  .cc-x-ticks {
-    position: relative;
-    width: 100%;
-    height: 4px;
-  }
-  .cc-x-tick {
-    position: absolute;
-    top: 0;
-    width: 1px;
-    height: 4px;
-    background: var(--divider-color, rgba(127, 127, 127, 0.5));
-  }
-  .cc-x-tick.is-end {
-    transform: translateX(-1px);
-  }
-  .cc-x-axis {
-    position: relative;
-    width: 100%;
-    height: 16px;
-    margin-top: 3px;
-    font-size: var(--kc-font-xs, 0.78rem);
-    line-height: 1.25;
-    color: var(--secondary-text-color);
-    font-variant-numeric: tabular-nums;
-  }
-  .cc-x-lbl {
-    position: absolute;
-    top: 0;
-    white-space: nowrap;
-  }
-  .cc-x-lbl.is-start {
-    left: 0;
-  }
-  .cc-x-lbl.is-mid {
-    transform: translateX(-50%);
-  }
-  .cc-x-lbl.is-end {
-    right: 0;
   }
   .cc-dot-marker {
     position: absolute;
@@ -669,9 +611,6 @@ export const CLIMATE_CHART_STYLES = css`
     padding-inline: 7px;
     --mdc-icon-size: 13px;
   }
-  .cc-strat-chip.is-warn ha-icon {
-    color: var(--kc-warn-accent);
-  }
   .cc-strat-chip kc-tooltip {
     --kc-tip-size: 14px;
     --kc-tip-font-size: 9px;
@@ -740,9 +679,6 @@ export const CLIMATE_CHART_STYLES = css`
     width: 100%;
     border-radius: var(--kc-radius-s, 6px);
   }
-  .cc-series-error {
-    margin-top: 10px;
-  }
 
   /* Stack toolbar consistently on <=500px containers so Day+Night temp bands never jump rows. */
   @container (max-width: 500px) {
@@ -804,8 +740,6 @@ export const CLIMATE_CHART_STYLES = css`
   @media (prefers-reduced-motion: reduce) {
     button.cc-phase-btn,
     .cc-tab,
-    .cc-more-info-btn,
-    .cc-sensors-toggle,
     .cc-chart-shell {
       transition: none;
     }

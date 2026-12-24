@@ -374,7 +374,7 @@ test("kraut-control-light-cycle-card renders 24h SVG geometry and aligned live m
 
     // Verify 06:00 and 18:00 axis labels sit centered under 25% and 75% ticks
     const axisLabels = Array.from(
-      card.shadowRoot?.querySelectorAll<HTMLElement>(".lc-axis-lbl") ?? [],
+      card.shadowRoot?.querySelectorAll<HTMLElement>(".kc-x-lbl") ?? [],
     );
     expect(axisLabels.length).toBe(5);
     const lbl06Rect = axisLabels[1].getBoundingClientRect();
@@ -1730,7 +1730,7 @@ test("kraut-control-light-cycle-card enforces >= 24px legend hitboxes without to
     }
 
     // 4) Screen-reader live region reflects active scrub and outside-tap dismisses touch scrub
-    const srLive = card.shadowRoot!.querySelector<HTMLElement>(".lc-sr-live")!;
+    const srLive = card.shadowRoot!.querySelector<HTMLElement>('[data-sr-live="true"]')!;
     expect(srLive.textContent?.trim().length).toBeGreaterThan(0);
     haCard.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true }));
     await nextFrame(card);

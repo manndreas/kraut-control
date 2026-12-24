@@ -153,6 +153,19 @@ export function parseFiniteState(raw: unknown): number | null {
   return null;
 }
 
+function sortAndDedupByTimestamp<T extends { t: number }>(items: T[]): T[] {
+  items.sort((a, b) => a.t - b.t);
+  const deduped: T[] = [];
+  for (const item of items) {
+    if (deduped.length > 0 && deduped[deduped.length - 1].t === item.t) {
+      deduped[deduped.length - 1] = item;
+    } else {
+      deduped.push(item);
+    }
+  }
+  return deduped;
+}
+
 /**
  * Parse HA `history/history_during_period` response for `entityId`.
  * Supports both compressed (`minimal_response: true` with `s`/`lu`/`lc`)
@@ -183,15 +196,7 @@ export function parseHistorySeries(
     entries.push({ t: ts, v: val });
   }
 
-  entries.sort((a, b) => a.t - b.t);
-  const dedupedEntries: Array<{ t: number; v: number | null }> = [];
-  for (const entry of entries) {
-    if (dedupedEntries.length > 0 && dedupedEntries[dedupedEntries.length - 1].t === entry.t) {
-      dedupedEntries[dedupedEntries.length - 1] = entry;
-    } else {
-      dedupedEntries.push(entry);
-    }
-  }
+  const dedupedEntries = sortAndDedupByTimestamp(entries);
 
   const points: ClimateChartPoint[] = [];
   let carryVal: number | null = null;
@@ -249,16 +254,7 @@ export function parseStatisticsSeries(rawResult: unknown, entityId: string): Cli
     }
     points.push(pt);
   }
-  points.sort((a, b) => a.t - b.t);
-  const deduped: ClimateChartPoint[] = [];
-  for (const pt of points) {
-    if (deduped.length > 0 && deduped[deduped.length - 1].t === pt.t) {
-      deduped[deduped.length - 1] = pt;
-    } else {
-      deduped.push(pt);
-    }
-  }
-  return deduped;
+  return sortAndDedupByTimestamp(points);
 }
 
 /**

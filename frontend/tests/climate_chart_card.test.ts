@@ -953,7 +953,7 @@ test("Lit Climate Chart card prevents cross-metric flash, clears tooltip on blur
     const plotWrap = root.querySelector<HTMLElement>(".cc-plot-wrap")!;
     plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     await el.updateComplete;
-    const srLive = root.querySelector<HTMLElement>(".cc-sr-live")!;
+    const srLive = root.querySelector<HTMLElement>('[data-sr-live="true"]')!;
     assert.equal(srLive.getAttribute("role"), "status");
     assert.equal(srLive.getAttribute("aria-live"), "polite");
     assert.ok(srLive.textContent!.includes("kPa"));
@@ -1350,7 +1350,7 @@ test("Lit Climate Chart card renders control-probe spread band, Sensors toggle o
     plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
     await el.updateComplete;
     assert.equal(root.querySelectorAll(".cc-tt-probe-row").length, 3);
-    const srLive = root.querySelector<HTMLElement>(".cc-sr-live")!;
+    const srLive = root.querySelector<HTMLElement>('[data-sr-live="true"]')!;
     assert.equal(srLive.getAttribute("role"), "status");
     assert.equal(srLive.getAttribute("aria-live"), "polite");
     assert.ok(srLive.textContent!.includes("°C"));
@@ -1741,8 +1741,8 @@ test("Lit Climate Chart guards push-refetch loops, metaError retry, disconnect/r
     assert.equal(rhTab.getAttribute("aria-controls"), "cc-panel");
     // No nested role="img" inside role="tab"; status uses sr-only text with non-AKF mold wording
     assert.equal(rhTab.querySelector('[role="img"]'), null);
-    assert.ok(rhTab.querySelector(".cc-sr-only")?.textContent?.includes("Above mold ceiling"));
-    assert.ok(!rhTab.querySelector(".cc-sr-only")?.textContent?.includes("carbon"));
+    assert.ok(rhTab.querySelector(".kc-sr-only")?.textContent?.includes("Above mold ceiling"));
+    assert.ok(!rhTab.querySelector(".kc-sr-only")?.textContent?.includes("carbon"));
 
     historyMode = "ok";
     tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));

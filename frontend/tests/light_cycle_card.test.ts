@@ -183,7 +183,7 @@ test("Lit Light Cycle card hydrates via WS and renders 24h SVG, flowering guard,
   assert.ok(svgEl);
   // Hour labels and live clock render as crisp HTML (not shrunken SVG <text>)
   assert.equal(svgEl.querySelectorAll("text").length, 0);
-  const axisRow = root.querySelector(".lc-axis-row");
+  const axisRow = root.querySelector(".kc-x-axis");
   assert.ok(axisRow);
   assert.ok(axisRow.textContent!.includes("00:00"));
   assert.ok(axisRow.textContent!.includes("12:00"));
@@ -1302,7 +1302,7 @@ test("Lit Light Cycle card handles shift targeting/dismiss, a11y live region & a
 
     // Keyboard scrubbing updates persistent screen-reader live region outside role="img"
     const barStage = root.querySelector<HTMLElement>(".lc-bar-stage")!;
-    const srLive = root.querySelector<HTMLElement>(".lc-sr-live")!;
+    const srLive = root.querySelector<HTMLElement>('[data-sr-live="true"]')!;
     assert.equal(srLive.getAttribute("role"), "status");
     assert.equal(srLive.textContent?.trim(), "");
     barStage.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));

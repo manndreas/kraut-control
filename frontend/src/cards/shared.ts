@@ -329,14 +329,20 @@ export interface DismissibleAlertOptions {
   extraClass?: string;
   role?: "alert" | "status";
   extraActions?: TemplateResult | typeof nothing;
+  /** Wrap `extraActions` and the dismiss button in `<span class=actionsClass>` when set. */
+  actionsClass?: string;
   dismissAction?: string;
+  dismissTitle?: string;
+  dismissActionError?: boolean;
+  dataActionError?: boolean;
+  dataLightboxError?: boolean;
+  dataCameraToast?: "ok" | "error";
 }
 
 /** Render the standard dismissible `.kc-alert` feedback banner. */
 export function renderDismissibleAlert(opts: DismissibleAlertOptions): TemplateResult {
   const tone = opts.tone ?? "error";
-  const toneClass = tone === "ok" ? "" : `is-${tone}`;
-  const cls = ["kc-alert", toneClass, opts.extraClass].filter(Boolean).join(" ");
+  const cls = ["kc-alert", `is-${tone}`, opts.extraClass].filter(Boolean).join(" ");
   const icon =
     opts.icon ??
     (tone === "error"
@@ -347,22 +353,36 @@ export function renderDismissibleAlert(opts: DismissibleAlertOptions): TemplateR
           ? "mdi:check-circle-outline"
           : "mdi:information-outline");
   const role = opts.role ?? (tone === "error" ? "alert" : "status");
+  const dismissBtn = html`
+    <button
+      type="button"
+      class="kc-alert-dismiss"
+      data-action=${opts.dismissAction ?? nothing}
+      data-dismiss-action-error=${opts.dismissActionError ? "true" : nothing}
+      aria-label=${opts.dismissLabel}
+      title=${opts.dismissTitle ?? nothing}
+      @click=${opts.onDismiss}
+    >
+      <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+    </button>
+  `;
   return html`
-    <div class=${cls} role=${role}>
+    <div
+      class=${cls}
+      role=${role}
+      data-action-error=${opts.dataActionError ? "" : nothing}
+      data-lightbox-action-error=${opts.dataLightboxError ? "true" : nothing}
+      data-camera-toast=${opts.dataCameraToast ?? nothing}
+    >
       <span class="kc-alert-body">
         <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
         <span>${opts.message}</span>
       </span>
-      ${opts.extraActions ?? nothing}
-      <button
-        type="button"
-        class="kc-alert-dismiss"
-        data-action=${opts.dismissAction ?? nothing}
-        aria-label=${opts.dismissLabel}
-        @click=${opts.onDismiss}
-      >
-        <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-      </button>
+      ${
+        opts.actionsClass
+          ? html`<span class=${opts.actionsClass}>${opts.extraActions ?? nothing}${dismissBtn}</span>`
+          : html`${opts.extraActions ?? nothing}${dismissBtn}`
+      }
     </div>
   `;
 }
@@ -403,6 +423,7 @@ export interface CardEmptyStateOptions {
   message: string;
   boxed?: boolean;
   extraClass?: string;
+  dataState?: string;
 }
 
 /** Render the standard calm `.kc-empty-state` (or dashed `.kc-empty-box`) message. */
@@ -410,7 +431,7 @@ export function renderCardEmptyState(opts: CardEmptyStateOptions): TemplateResul
   const base = opts.boxed ? "kc-empty-box" : "kc-empty-state";
   const cls = opts.extraClass ? `${base} ${opts.extraClass}` : base;
   return html`
-    <div class=${cls}>
+    <div class=${cls} data-state=${opts.dataState ?? nothing}>
       <ha-icon icon=${opts.icon} aria-hidden="true"></ha-icon>
       <span>${opts.message}</span>
     </div>

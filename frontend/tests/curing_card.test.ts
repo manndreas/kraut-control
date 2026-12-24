@@ -748,7 +748,7 @@ test("curing-card handles push updates, honest reset states, curing context, emp
     );
     await settle(card);
     assert.ok(card.shadowRoot?.querySelector('[data-curing-context="true"]'));
-    assert.ok(card.shadowRoot?.querySelector('[data-empty-curing="true"]'));
+    assert.ok(card.shadowRoot?.querySelector('[data-state="empty-curing"]'));
     assert.ok((card.shadowRoot?.textContent || "").includes("Tag 9"));
     assert.ok((card.shadowRoot?.textContent || "").includes("Woche 2"));
 
