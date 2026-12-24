@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Local Home Assistant deploy, rollback & official-release CLI:** Added
+  `tools/deploy_ha.py` (backed by `tools/_ha_deploy/`, `.env.example`, and
+  `make deploy-check` / `make deploy` / `make deploy-official`) to install or
+  update KrautControl on a Home Assistant instance over SSH or a local config
+  mount, optionally sync automation blueprints (`--blueprints`), back up and
+  roll back previous installs, or restore any official GitHub Release
+  (`--release`).
+
 ### Fixed
 
 - **Sidebar sync on setting updates:** Changing `autoflower_hours_on`,
