@@ -367,6 +367,92 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     color: var(--fg-accent);
   }
 
+  /* Shared live-telemetry strip container (Diagnostics & Targets extra live bar) */
+  .fg-live-strip {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 8px 10px;
+    border-radius: var(--kc-radius-m);
+    border: 1px solid var(--kc-divider);
+    background: color-mix(in srgb, var(--primary-text-color) 3%, var(--kc-surface-card));
+  }
+  .fg-live-strip-head {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: var(--kc-font-xs);
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--fg-muted);
+    --mdc-icon-size: 15px;
+  }
+  .fg-live-strip-head ha-icon {
+    color: var(--fg-accent);
+    flex-shrink: 0;
+  }
+
+  /* Shared collapsible <details> disclosure box (Targets 60/60 checklist & Setup Settings Finder) */
+  .fg-disclosure {
+    padding: 0;
+    border-radius: var(--kc-radius-m);
+    border: 1px solid var(--kc-divider);
+    background: var(--kc-surface-subtle);
+    overflow: hidden;
+  }
+  .fg-disclosure-summary {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    cursor: pointer;
+    user-select: none;
+    color: var(--primary-text-color);
+    transition: background-color 0.15s ease;
+  }
+  .fg-disclosure-summary::-webkit-details-marker {
+    display: none;
+  }
+  .fg-disclosure-summary:hover {
+    background: var(--kc-hover-bg);
+  }
+  .fg-disclosure-summary:focus-visible {
+    outline-offset: -2px;
+  }
+  .fg-disclosure-head {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 7px;
+    min-width: 0;
+    --mdc-icon-size: 18px;
+  }
+  .fg-disclosure-icon {
+    color: var(--fg-accent);
+    flex-shrink: 0;
+  }
+  .fg-disclosure-title {
+    font-size: var(--kc-font-s);
+    font-weight: 600;
+    line-height: var(--kc-lh-tight);
+    color: var(--primary-text-color);
+  }
+  .fg-disclosure-chevron {
+    color: var(--secondary-text-color);
+    flex-shrink: 0;
+    --mdc-icon-size: 20px;
+    transition: transform 0.15s ease;
+  }
+  .fg-disclosure[open] .fg-disclosure-chevron {
+    transform: rotate(180deg);
+  }
+  .fg-disclosure-body {
+    padding: 10px 12px 12px;
+    border-top: 1px solid var(--kc-divider);
+  }
+
   /* Shadow-DOM-scoped reduced motion covers the shell and all lazy-loaded tabs without cross-file coupling. */
   @media (prefers-reduced-motion: reduce) {
     *,

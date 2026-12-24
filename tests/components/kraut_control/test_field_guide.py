@@ -175,7 +175,11 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
     for en_sym, de_sym in zip(en_symptoms, de_symptoms, strict=True):
         assert en_sym["id"] == de_sym["id"]
         assert en_sym["confused"] and de_sym["confused"]
-        assert f'case "{en_sym["id"]}":' in ts_svgs, f"Missing SVG case for {en_sym['id']}"
+        assert re.search(
+            rf"^\s*{re.escape(en_sym['id'])}:\s*\(g\)\s*=>",
+            ts_svgs,
+            re.MULTILINE,
+        ), f"Missing SVG renderer for {en_sym['id']}"
 
     assert (
         _REPO_ROOT / "docs" / "images" / "guide" / "nutrient-deficiencies-overview.svg"

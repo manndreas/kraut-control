@@ -7,9 +7,8 @@ import { unsafeHTML } from "lit/directives/unsafe-html.js";
 
 export { TARGETS_TAB_STYLES as TAB_STYLES } from "./styles_targets.ts";
 
-import { isGermanLang } from "../../../shared/format.ts";
+import { formatDuration } from "../../../shared/format.ts";
 import type {
-  ActiveEntrySummary,
   FieldGuideConfig,
   NumberBand,
   PhaseReference,
@@ -19,13 +18,12 @@ import type {
 import { renderPhaseProfileChartSvg, renderSubstrateVwcChartSvg } from "../charts_targets.ts";
 import { dliLiveBadgeClass, renderTargetsExtraLiveBar } from "../live.ts";
 import { bandClass, fmtNum, pctSuffix } from "../physics.ts";
-import { renderLiveChip } from "../primitives.ts";
+import { matchesTent, renderLiveChip } from "../primitives.ts";
 import type {
   FieldGuideLocale,
   GeneticsMode,
   LiveEntryChartPoint,
   LiveTentReading,
-  LiveZoneReading,
   PhaseChartMetric,
 } from "../types.ts";
 
@@ -34,8 +32,8 @@ const AKF_MAX_RH_PCT = 68;
 export interface TargetsTabCallbacks {
   onSelectPhaseMetric: (metric: PhaseChartMetric) => void;
   onSelectGenetics: (genetics: GeneticsMode) => void;
-  onOpenEntity?: (entityId: string) => void;
-  onToggleChecklist?: (open: boolean) => void;
+  onOpenEntity: (entityId: string) => void;
+  onToggleChecklist: (open: boolean) => void;
 }
 
 export interface TargetsTabArgs {
@@ -49,7 +47,6 @@ export interface TargetsTabArgs {
   activeCtx: TentContext | null;
   live: LiveTentReading | null;
   liveEntries: readonly LiveEntryChartPoint[];
-  allLiveZones?: readonly LiveZoneReading[];
   checklistOpen?: boolean;
   callbacks: TargetsTabCallbacks;
 }
@@ -76,22 +73,6 @@ function _renderInlineLiveChip(args: {
       })}
     </div>
   `;
-}
-
-function _matchesTentEntry(entry: ActiveEntrySummary, activeCtx: TentContext | null): boolean {
-  if (!activeCtx) return false;
-  if (activeCtx.entry_id && entry.entry_id) {
-    return entry.entry_id === activeCtx.entry_id;
-  }
-  const targetName = String(activeCtx.name || "")
-    .trim()
-    .toLowerCase();
-  if (!targetName) return false;
-  return (
-    String(entry.name || "")
-      .trim()
-      .toLowerCase() === targetName
-  );
 }
 
 function _resolveTentPhases(
@@ -161,7 +142,6 @@ export function renderTargetsTab({
   activeCtx,
   live,
   liveEntries,
-  allLiveZones,
   checklistOpen,
   callbacks,
 }: TargetsTabArgs): TemplateResult {
@@ -173,8 +153,8 @@ export function renderTargetsTab({
   const activeEntries = Array.isArray(config.active_entries) ? config.active_entries : null;
   const isMultiTent = Boolean(activeEntries && activeEntries.length >= 2);
   const scopedEntries =
-    activeEntries && activeCtx && activeEntries.some((e) => _matchesTentEntry(e, activeCtx))
-      ? activeEntries.filter((e) => _matchesTentEntry(e, activeCtx))
+    activeEntries && activeCtx && activeEntries.some((e) => matchesTent(e, activeCtx))
+      ? activeEntries.filter((e) => matchesTent(e, activeCtx))
       : activeEntries;
   const deviatingEntries = scopedEntries
     ? scopedEntries.filter((e) => Array.isArray(e.deviations) && e.deviations.length > 0)
@@ -218,14 +198,13 @@ export function renderTargetsTab({
     t,
   });
 
-  const focusedLiveZones = live ? live.zones : allLiveZones || [];
   const substrateChartSvg = renderSubstrateVwcChartSvg({
     substrates,
     lang,
     sep,
     activeSub,
     activeEntries: scopedEntries,
-    liveZones: focusedLiveZones,
+    liveZones: live?.zones ?? [],
     t,
   });
 
@@ -371,21 +350,7 @@ export function renderTargetsTab({
                 const dli = p.dli_mol_m2_d
                   ? `${fmtNum(p.dli_mol_m2_d[0], sep)}–${fmtNum(p.dli_mol_m2_d[1], sep)}`
                   : "—";
-                // Derive PPFD (µmol/m²/s) from DLI (mol/m²/d) whenever custom autoflower hours
-                // differ from the precomputed phase reference (e.g. offline FALLBACK_PHASES at 18h).
-                const autoPpfdComputed: readonly [number, number] | null =
-                  isAuto &&
-                  (!p.ppfd_auto || (p.autoflower_h !== undefined && p.autoflower_h !== autoHrs)) &&
-                  p.dli_mol_m2_d &&
-                  autoHrs > 0
-                    ? [
-                        Math.round((p.dli_mol_m2_d[0] * 1_000_000) / (autoHrs * 3600)),
-                        Math.round((p.dli_mol_m2_d[1] * 1_000_000) / (autoHrs * 3600)),
-                      ]
-                    : null;
-                const ppfdPair = isAuto
-                  ? autoPpfdComputed || p.ppfd_auto || p.ppfd_18h
-                  : p.ppfd_12h || p.ppfd_18h;
+                const ppfdPair = isAuto ? p.ppfd_auto || p.ppfd_18h : p.ppfd_12h || p.ppfd_18h;
                 const ppfd = ppfdPair ? `${ppfdPair[0]}–${ppfdPair[1]}` : "—";
 
                 // Distinguish explicit null (axis disabled in Manual mode) from omitted keys so
@@ -393,69 +358,68 @@ export function renderTargetsTab({
                 const resolvedTempBand = "day_temp_c" in tgt ? activeTempBand : p.day_temp_c;
                 const resolvedRhBand = "rh_pct" in tgt ? tgt.rh_pct : p.target_rh_pct;
                 const resolvedVpdBand = "vpd_kpa" in tgt ? tgt.vpd_kpa : p.leaf_vpd_kpa;
-
-                const liveTempChip =
-                  isSelectedTentPhase && live && live.temp !== null
+                const liveChip = (
+                  val: number | null,
+                  badgeCls: string,
+                  formatted: string,
+                  entityId: string | null | undefined,
+                  title?: string,
+                ): TemplateResult | typeof nothing =>
+                  isSelectedTentPhase && val !== null
                     ? _renderInlineLiveChip({
-                        badgeCls: bandClass(live.temp, resolvedTempBand, 1.5),
-                        text: `${actualPrefix}: ${fmtNum(live.temp, sep, 1)} °C`,
-                        title: resolvedTempBand
-                          ? `${t.live_target_prefix}: ${fmtNum(resolvedTempBand[0], sep, 1)}–${fmtNum(resolvedTempBand[1], sep, 1)} °C`
-                          : "",
-                        entityId: ent.temp,
+                        badgeCls,
+                        text: `${actualPrefix}: ${formatted}`,
+                        title,
+                        entityId,
                         openDetailsLabel,
                         onOpenEntity: callbacks.onOpenEntity,
                       })
                     : nothing;
 
-                // Hard RH ceiling (AKF/mold cap) forces danger immediately,
-                // bypassing the ±5% warn tolerance band.
-                const liveRhChip =
-                  isSelectedTentPhase && live && live.rh !== null
-                    ? _renderInlineLiveChip({
-                        badgeCls:
-                          Number.isFinite(tgt.max_rh_pct) && live.rh > Number(tgt.max_rh_pct)
-                            ? "badge-danger"
-                            : bandClass(live.rh, resolvedRhBand, 5),
-                        text: `${actualPrefix}: ${fmtNum(live.rh, sep, 0)}${pct}`,
-                        entityId: ent.rh,
-                        openDetailsLabel,
-                        onOpenEntity: callbacks.onOpenEntity,
-                      })
-                    : nothing;
-
-                const liveVpdChip =
-                  isSelectedTentPhase && live && live.vpd !== null
-                    ? _renderInlineLiveChip({
-                        badgeCls: bandClass(live.vpd, resolvedVpdBand, 0.2),
-                        text: `${actualPrefix}: ${fmtNum(live.vpd, sep, 2)} kPa`,
-                        entityId: ent.vpd,
-                        openDetailsLabel,
-                        onOpenEntity: callbacks.onOpenEntity,
-                      })
-                    : nothing;
-
-                const liveDliChip =
-                  isSelectedTentPhase && live && live.dli !== null
-                    ? _renderInlineLiveChip({
-                        badgeCls: dliLiveBadgeClass(live.dli, tgt.dli ?? p.dli_mol_m2_d),
-                        text: `${actualPrefix}: ${fmtNum(live.dli, sep, 1)} mol/m²/d`,
-                        entityId: ent.dli,
-                        openDetailsLabel,
-                        onOpenEntity: callbacks.onOpenEntity,
-                      })
-                    : nothing;
-
-                const livePpfdChip =
-                  isSelectedTentPhase && live && live.ppfd !== null
-                    ? _renderInlineLiveChip({
-                        badgeCls: bandClass(live.ppfd, tgt.ppfd ?? ppfdPair, 100),
-                        text: `${actualPrefix}: ${Math.round(live.ppfd)}`,
-                        entityId: ent.ppfd,
-                        openDetailsLabel,
-                        onOpenEntity: callbacks.onOpenEntity,
-                      })
-                    : nothing;
+                const liveTempChip = liveChip(
+                  live?.temp ?? null,
+                  live?.temp !== null && live?.temp !== undefined
+                    ? bandClass(live.temp, resolvedTempBand, 1.5)
+                    : "badge-soft",
+                  live?.temp != null ? `${fmtNum(live.temp, sep, 1)} °C` : "",
+                  ent.temp,
+                  resolvedTempBand
+                    ? `${t.live_target_prefix}: ${fmtNum(resolvedTempBand[0], sep, 1)}–${fmtNum(resolvedTempBand[1], sep, 1)} °C`
+                    : "",
+                );
+                // Hard RH ceiling (AKF/mold cap) forces danger immediately, bypassing ±5% warn margin.
+                const liveRhChip = liveChip(
+                  live?.rh ?? null,
+                  live?.rh != null
+                    ? Number.isFinite(tgt.max_rh_pct) && live.rh > Number(tgt.max_rh_pct)
+                      ? "badge-danger"
+                      : bandClass(live.rh, resolvedRhBand, 5)
+                    : "badge-soft",
+                  live?.rh != null ? `${fmtNum(live.rh, sep, 0)}${pct}` : "",
+                  ent.rh,
+                );
+                const liveVpdChip = liveChip(
+                  live?.vpd ?? null,
+                  live?.vpd != null ? bandClass(live.vpd, resolvedVpdBand, 0.2) : "badge-soft",
+                  live?.vpd != null ? `${fmtNum(live.vpd, sep, 2)} kPa` : "",
+                  ent.vpd,
+                );
+                const liveDliChip = liveChip(
+                  live?.dli ?? null,
+                  live?.dli != null
+                    ? dliLiveBadgeClass(live.dli, tgt.dli ?? p.dli_mol_m2_d)
+                    : "badge-soft",
+                  live?.dli != null ? `${fmtNum(live.dli, sep, 1)} mol/m²/d` : "",
+                  ent.dli,
+                );
+                const livePpfdChip = liveChip(
+                  live?.ppfd ?? null,
+                  live?.ppfd != null
+                    ? bandClass(live.ppfd, tgt.ppfd ?? ppfdPair, 100)
+                    : "badge-soft",
+                  live?.ppfd != null ? `${Math.round(live.ppfd)}` : "",
+                  ent.ppfd,
+                );
 
                 return html`
                   <tr class=${isAct ? "row-active" : ""}>
@@ -593,7 +557,7 @@ export function renderTargetsTab({
                     </td>
                     <td class="targets-cell-metric" data-label=${t.col_pulse}>
                       <span class="targets-val-primary">
-                        ${s.pulse_seconds}\u00a0s / ${s.soak_minutes}\u00a0${isGermanLang(lang) ? "Min." : "min"}
+                        ${formatDuration(s.pulse_seconds, lang, { includeSeconds: true })} / ${formatDuration(s.soak_minutes * 60, lang)}
                       </span>
                     </td>
                     <td class="targets-cell-metric" data-label=${t.col_ph}>
@@ -625,29 +589,28 @@ export function renderTargetsTab({
       </div>
 
       <details
-        class="checklist-box targets-checklist ${isDryingOrCuring ? "is-active" : ""}"
+        class="fg-disclosure checklist-box targets-checklist ${isDryingOrCuring ? "is-active" : ""}"
         ?open=${effectiveChecklistOpen}
       >
         <summary
-          class="targets-check-summary"
+          class="fg-disclosure-summary targets-check-summary"
           @click=${(ev: Event) => {
-            if (!callbacks.onToggleChecklist) return;
             ev.preventDefault();
             callbacks.onToggleChecklist(!effectiveChecklistOpen);
           }}
         >
-          <span class="targets-check-head">
-            <ha-icon class="targets-check-icon" icon="mdi:clipboard-check-outline" aria-hidden="true"></ha-icon>
-            <span class="targets-check-title">${t.drying_checklist_title}</span>
+          <span class="fg-disclosure-head targets-check-head">
+            <ha-icon class="fg-disclosure-icon targets-check-icon" icon="mdi:clipboard-check-outline" aria-hidden="true"></ha-icon>
+            <span class="fg-disclosure-title targets-check-title">${t.drying_checklist_title}</span>
             ${
               isDryingOrCuring
                 ? html`<span class="kc-chip is-compact targets-active-pill">${t.active_badge}</span>`
                 : nothing
             }
           </span>
-          <ha-icon class="targets-check-chevron" icon="mdi:chevron-down" aria-hidden="true"></ha-icon>
+          <ha-icon class="fg-disclosure-chevron targets-check-chevron" icon="mdi:chevron-down" aria-hidden="true"></ha-icon>
         </summary>
-        <div class="targets-check-body">
+        <div class="fg-disclosure-body targets-check-body">
           <p class="targets-check-note">${t.drying_checklist_note}</p>
           <ol class="targets-check-list">
             ${t.drying_checklist_items.map((item, idx) => {

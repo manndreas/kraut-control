@@ -344,6 +344,7 @@ def test_sync_translations_tool_checks_lists_hassfest_terminology_and_card_i18n(
     assert st.sync_card_i18n(check_only=False) is False
     assert (out_dir / "locales.ts").is_file()
     assert (out_dir / "status_card.ts").is_file()
+    assert (out_dir / "field_guide_types.ts").is_file()
     assert st.sync_card_i18n(check_only=True) is True
 
     stale_file = out_dir / "stale_removed_card.ts"

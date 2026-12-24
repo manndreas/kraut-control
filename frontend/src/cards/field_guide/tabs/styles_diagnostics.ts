@@ -295,31 +295,6 @@ export const DIAGNOSTICS_TAB_STYLES = css`
       border-radius: 0 var(--kc-radius-m) var(--kc-radius-m) 0;
     }
   }
-  .result-box {
-    border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.28));
-    border-radius: 12px;
-    padding: 16px;
-    background: var(--secondary-background-color, rgba(127, 127, 127, 0.05));
-    margin-top: 10px;
-  }
-  .result-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 10px;
-    flex-wrap: wrap;
-    margin-bottom: 8px;
-  }
-  .eyebrow {
-    font-size: var(--kc-font-s, 0.8125rem);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--fg-muted);
-  }
-  .result-title {
-    font-size: var(--kc-font-l, 1rem);
-    font-weight: 600;
-  }
   .diag-detail {
     margin-top: 0;
     padding: 14px 16px;
@@ -334,8 +309,12 @@ export const DIAGNOSTICS_TAB_STYLES = css`
     }
   }
   .diag-detail-header {
-    margin-bottom: 10px;
+    display: flex;
+    justify-content: space-between;
     align-items: flex-start;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
   }
   .diag-detail-title-wrap {
     min-width: 0;
@@ -344,9 +323,14 @@ export const DIAGNOSTICS_TAB_STYLES = css`
   .diag-detail .eyebrow {
     font-size: var(--kc-font-xs);
     font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--fg-muted);
     margin-bottom: 2px;
   }
   .diag-detail .result-title {
+    font-size: var(--kc-font-l, 1rem);
+    font-weight: 600;
     line-height: var(--kc-lh-tight);
   }
   .diag-tag-badge {
@@ -460,25 +444,11 @@ export const DIAGNOSTICS_TAB_STYLES = css`
   }
   .diag-live-strip {
     margin: 6px 0 8px;
-    padding: 8px 10px;
-    border-radius: var(--kc-radius-m);
-    border: 1px solid var(--kc-divider);
-    background: color-mix(in srgb, var(--primary-text-color) 3%, var(--kc-surface-card));
   }
   .diag-live-head {
-    display: flex;
     align-items: flex-start;
-    gap: 5px;
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
-    line-height: 1.3;
-    color: var(--fg-muted);
-    margin-bottom: 7px;
-    --mdc-icon-size: 15px;
   }
   .diag-live-head ha-icon {
-    color: var(--fg-accent);
-    flex-shrink: 0;
     margin-top: 0.5px;
   }
   .symptom-svg-card {

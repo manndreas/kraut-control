@@ -9,23 +9,15 @@ export { CALCULATORS_TAB_STYLES as TAB_STYLES } from "./styles_calculators.ts";
 
 import { formatInteger } from "../../../shared/format.ts";
 import type { TentContext } from "../../../types.ts";
+import type { FieldGuideCalcController } from "../calc_controller.ts";
 import {
   renderDliChartSvg,
   renderNightSpikeChartSvg,
   renderVpdHeatmapSvg,
 } from "../charts_calculators.ts";
-import { type CalcSliderKey, VALID_CALC_KINDS } from "../constants.ts";
+import { CALC_SLIDER_SPECS, type CalcSliderKey, VALID_CALC_KINDS } from "../constants.ts";
 import { computeCalculatorState, fmtNum, pctSuffix } from "../physics.ts";
-import type {
-  BadgeState,
-  CalculatorInputs,
-  CalculatorKey,
-  DliCalcMode,
-  FieldGuideLocale,
-  LiveTentReading,
-} from "../types.ts";
-
-export { type CalcSliderKey, VALID_CALC_KINDS };
+import type { BadgeState, CalculatorKey, FieldGuideLocale, LiveTentReading } from "../types.ts";
 
 const _CALC_ICONS: Record<CalculatorKey, string> = {
   dli: "mdi:white-balance-sunny",
@@ -43,55 +35,93 @@ function _statusIcon(cls: string): string {
 
 function _renderStatusPill(id: string, state: BadgeState): TemplateResult {
   return html`
-    <span id=${id} class="badge calc-status-pill ${state.cls}">
+    <span id=${id} class="badge fg-tone-pill calc-status-pill ${state.cls}">
       <ha-icon icon=${_statusIcon(state.cls)} aria-hidden="true"></ha-icon>
       <span>${state.text}</span>
     </span>
   `;
 }
 
-export interface CalculatorsTabCallbacks {
-  onSelectCalcKind: (kind: CalculatorKey) => void;
-  onSliderInput: (key: CalcSliderKey, value: number) => void;
-  onSelectDliMode: (mode: DliCalcMode) => void;
-  onSelectHoursPreset: (hours: number) => void;
-  onResetLive: () => void;
-  onEditDayBasis: () => void;
+function _renderSliderGroup(opts: {
+  sliderKey: CalcSliderKey;
+  id: string;
+  outId: string;
+  label: string;
+  valueText: string;
+  value: number;
+  onInput: (ev: Event) => void;
+  tooltip?: string;
+  extra?: TemplateResult;
+}): TemplateResult {
+  const spec = CALC_SLIDER_SPECS[opts.sliderKey];
+  return html`
+    <div class="calc-slider-group">
+      ${
+        opts.tooltip
+          ? html`
+              <div class="slider-row has-tooltip">
+                <span class="slider-label calc-tip-label">
+                  <label for=${opts.id}>${opts.label}</label>
+                  <kc-tooltip label=${opts.label} text=${opts.tooltip}></kc-tooltip>
+                </span>
+                <strong class="slider-val" id=${opts.outId}>${opts.valueText}</strong>
+              </div>
+            `
+          : html`
+              <label class="slider-row" for=${opts.id}>
+                <span class="slider-label">${opts.label}</span>
+                <strong class="slider-val" id=${opts.outId}>${opts.valueText}</strong>
+              </label>
+            `
+      }
+      <input
+        class="calc-range"
+        id=${opts.id}
+        type="range"
+        min=${spec.min}
+        max=${spec.max}
+        step=${spec.step}
+        .value=${String(opts.value)}
+        @input=${opts.onInput}
+      />
+      ${opts.extra ?? nothing}
+    </div>
+  `;
 }
 
 export interface CalculatorsTabArgs {
   loc: FieldGuideLocale;
-  calcKind: CalculatorKey;
-  inputs: CalculatorInputs;
+  calcCtrl: FieldGuideCalcController;
   activeCtx: TentContext | null;
   hasLive: boolean;
-  calcDirty: boolean;
   live: LiveTentReading | null;
-  callbacks: CalculatorsTabCallbacks;
+  onFocusId: (id: string) => void;
 }
 
 export function renderCalculatorsTab({
   loc,
-  calcKind,
-  inputs,
+  calcCtrl,
   activeCtx,
   hasLive,
-  calcDirty,
   live,
-  callbacks,
+  onFocusId,
 }: CalculatorsTabArgs): TemplateResult {
   const t = loc.ui;
+  const inputs = calcCtrl.inputs();
+  const calcDirty = calcCtrl.dirty;
   const st = computeCalculatorState(inputs, loc, activeCtx);
   const { sep, isRev, metrics: m, mix } = st;
   const pct = pctSuffix(sep);
   const tentName = activeCtx?.name || null;
-  const activeCalc: CalculatorKey = VALID_CALC_KINDS.includes(calcKind) ? calcKind : "dli";
+  const activeCalc: CalculatorKey = VALID_CALC_KINDS.includes(calcCtrl.calcKind)
+    ? calcCtrl.calcKind
+    : "dli";
 
   const onNumInput = (key: CalcSliderKey) => (ev: Event) => {
     const el = ev.target as HTMLInputElement | null;
     if (!el || el.value.trim() === "") return;
     const val = Number(el.value);
-    if (Number.isFinite(val)) callbacks.onSliderInput(key, val);
+    if (Number.isFinite(val)) calcCtrl.setSliderValue(key, val);
   };
 
   const calcTabs: ReadonlyArray<{ key: CalculatorKey; icon: string; label: string }> = [
@@ -122,7 +152,7 @@ export function renderCalculatorsTab({
                     class="kc-btn-secondary calc-reset-btn"
                     id="btn-reset-live"
                     title=${resetTitle}
-                    @click=${() => callbacks.onResetLive()}
+                    @click=${() => calcCtrl.resetToLive()}
                   >
                     <ha-icon icon="mdi:restore" aria-hidden="true"></ha-icon>
                     <span>${t.calc_reset_live}</span>
@@ -160,7 +190,7 @@ export function renderCalculatorsTab({
                   class="kc-seg-btn ${!isRev ? "is-active" : ""}"
                   aria-pressed=${!isRev ? "true" : "false"}
                   data-dlimode="ppfd_to_dli"
-                  @click=${() => callbacks.onSelectDliMode("ppfd_to_dli")}
+                  @click=${() => calcCtrl.setDliMode("ppfd_to_dli")}
                 >
                   ${t.calc_mode_ppfd}
                 </button>
@@ -169,7 +199,7 @@ export function renderCalculatorsTab({
                   class="kc-seg-btn ${isRev ? "is-active" : ""}"
                   aria-pressed=${isRev ? "true" : "false"}
                   data-dlimode="dli_to_ppfd"
-                  @click=${() => callbacks.onSelectDliMode("dli_to_ppfd")}
+                  @click=${() => calcCtrl.setDliMode("dli_to_ppfd")}
                 >
                   ${t.calc_mode_dli}
                 </button>
@@ -178,85 +208,58 @@ export function renderCalculatorsTab({
 
             ${
               isRev
-                ? html`
-                    <div class="calc-slider-group">
-                      <label class="slider-row" for="in-target-dli">
-                        <span class="slider-label">${t.calc_target_dli}</span>
-                        <strong class="slider-val" id="out-target-dli">
-                          ${fmtNum(inputs.targetDli, sep, 0)} mol/m²/d
-                        </strong>
-                      </label>
-                      <input
-                        class="calc-range"
-                        id="in-target-dli"
-                        type="range"
-                        min="10"
-                        max="60"
-                        step="1"
-                        .value=${String(inputs.targetDli)}
-                        @input=${onNumInput("targetDli")}
-                      />
-                    </div>
-                  `
-                : html`
-                    <div class="calc-slider-group">
-                      <label class="slider-row" for="in-ppfd">
-                        <span class="slider-label">${t.calc_ppfd}</span>
-                        <strong class="slider-val" id="out-ppfd">
-                          ${formatInteger(inputs.ppfd, loc.number_locale)}\u00a0µmol/m²/s
-                        </strong>
-                      </label>
-                      <input
-                        class="calc-range"
-                        id="in-ppfd"
-                        type="range"
-                        min="100"
-                        max="1400"
-                        step="10"
-                        .value=${String(inputs.ppfd)}
-                        @input=${onNumInput("ppfd")}
-                      />
-                    </div>
-                  `
+                ? _renderSliderGroup({
+                    sliderKey: "targetDli",
+                    id: "in-target-dli",
+                    outId: "out-target-dli",
+                    label: t.calc_target_dli,
+                    valueText: `${fmtNum(inputs.targetDli, sep, 0)} mol/m²/d`,
+                    value: inputs.targetDli,
+                    onInput: onNumInput("targetDli"),
+                  })
+                : _renderSliderGroup({
+                    sliderKey: "ppfd",
+                    id: "in-ppfd",
+                    outId: "out-ppfd",
+                    label: t.calc_ppfd,
+                    valueText: `${formatInteger(inputs.ppfd, loc.number_locale)}\u00a0µmol/m²/s`,
+                    value: inputs.ppfd,
+                    onInput: onNumInput("ppfd"),
+                  })
             }
 
-            <div class="calc-slider-group">
-              <label class="slider-row" for="in-hours">
-                <span class="slider-label">${t.calc_hours}</span>
-                <strong class="slider-val" id="out-hours">${fmtNum(inputs.hours, sep)} h</strong>
-              </label>
-              <input
-                class="calc-range"
-                id="in-hours"
-                type="range"
-                min="6"
-                max="24"
-                step="1"
-                .value=${String(inputs.hours)}
-                @input=${onNumInput("hours")}
-              />
-              <div class="calc-preset-row">
-                ${([12, 18, 20] as const).map((hrs) => {
-                  const label =
-                    hrs === 12
-                      ? t.calc_preset_12
-                      : hrs === 18
-                        ? t.calc_preset_18
-                        : t.calc_preset_20;
-                  return html`
-                    <button
-                      type="button"
-                      class="kc-chip is-filter calc-preset-chip ${inputs.hours === hrs ? "is-active" : ""}"
-                      aria-pressed=${inputs.hours === hrs ? "true" : "false"}
-                      data-hours=${hrs}
-                      @click=${() => callbacks.onSelectHoursPreset(hrs)}
-                    >
-                      ${label}
-                    </button>
-                  `;
-                })}
-              </div>
-            </div>
+            ${_renderSliderGroup({
+              sliderKey: "hours",
+              id: "in-hours",
+              outId: "out-hours",
+              label: t.calc_hours,
+              valueText: `${fmtNum(inputs.hours, sep)} h`,
+              value: inputs.hours,
+              onInput: onNumInput("hours"),
+              extra: html`
+                <div class="calc-preset-row">
+                  ${([12, 18, 20] as const).map((hrs) => {
+                    const label =
+                      hrs === 12
+                        ? t.calc_preset_12
+                        : hrs === 18
+                          ? t.calc_preset_18
+                          : t.calc_preset_20;
+                    return html`
+                      <button
+                        type="button"
+                        class="kc-chip is-filter calc-preset-chip ${inputs.hours === hrs ? "is-active" : ""}"
+                        aria-pressed=${inputs.hours === hrs ? "true" : "false"}
+                        data-hours=${hrs}
+                        @click=${() => calcCtrl.setHoursPreset(hrs)}
+                      >
+                        ${label}
+                      </button>
+                    `;
+                  })}
+                </div>
+              `,
+            })}
 
             <div class="metric-grid">
               <div class="metric-tile is-primary">
@@ -310,70 +313,34 @@ export function renderCalculatorsTab({
       <div class="calc-workspace" data-calc-panel="vpd">
         <div class="calc-split">
           <div class="calc-controls">
-            <div class="calc-slider-group">
-              <label class="slider-row" for="in-air-temp">
-                <span class="slider-label">${t.calc_air_temp}</span>
-                <strong class="slider-val" id="out-air-temp">
-                  ${fmtNum(inputs.airTemp, sep, 1)} °C
-                </strong>
-              </label>
-              <input
-                class="calc-range"
-                id="in-air-temp"
-                type="range"
-                min="14"
-                max="34"
-                step="0.5"
-                .value=${String(inputs.airTemp)}
-                @input=${onNumInput("airTemp")}
-              />
-            </div>
-
-            <div class="calc-slider-group">
-              <label class="slider-row" for="in-rh">
-                <span class="slider-label">${t.calc_rh}</span>
-                <strong class="slider-val" id="out-rh">${inputs.rh}${pct}</strong>
-              </label>
-              <input
-                class="calc-range"
-                id="in-rh"
-                type="range"
-                min="30"
-                max="85"
-                step="1"
-                .value=${String(inputs.rh)}
-                @input=${onNumInput("rh")}
-              />
-            </div>
-
-            <div class="calc-slider-group">
-              <div class="slider-row ${t.calc_leaf_offset_tip ? "has-tooltip" : ""}">
-                <span class="slider-label calc-tip-label">
-                  <label for="in-leaf-offset">${t.calc_leaf_offset}</label>
-                  ${
-                    t.calc_leaf_offset_tip
-                      ? html`<kc-tooltip
-                          label=${t.calc_leaf_offset}
-                          text=${t.calc_leaf_offset_tip}
-                        ></kc-tooltip>`
-                      : nothing
-                  }
-                </span>
-                <strong class="slider-val" id="out-leaf-offset">
-                  ${inputs.leafOffset > 0 ? "+" : ""}${fmtNum(inputs.leafOffset, sep, 1)} °C
-                </strong>
-              </div>
-              <input
-                class="calc-range"
-                id="in-leaf-offset"
-                type="range"
-                min="-3"
-                max="1"
-                step="0.5"
-                .value=${String(inputs.leafOffset)}
-                @input=${onNumInput("leafOffset")}
-              />
-            </div>
+            ${_renderSliderGroup({
+              sliderKey: "airTemp",
+              id: "in-air-temp",
+              outId: "out-air-temp",
+              label: t.calc_air_temp,
+              valueText: `${fmtNum(inputs.airTemp, sep, 1)} °C`,
+              value: inputs.airTemp,
+              onInput: onNumInput("airTemp"),
+            })}
+            ${_renderSliderGroup({
+              sliderKey: "rh",
+              id: "in-rh",
+              outId: "out-rh",
+              label: t.calc_rh,
+              valueText: `${inputs.rh}${pct}`,
+              value: inputs.rh,
+              onInput: onNumInput("rh"),
+            })}
+            ${_renderSliderGroup({
+              sliderKey: "leafOffset",
+              id: "in-leaf-offset",
+              outId: "out-leaf-offset",
+              label: t.calc_leaf_offset,
+              valueText: `${inputs.leafOffset > 0 ? "+" : ""}${fmtNum(inputs.leafOffset, sep, 1)} °C`,
+              value: inputs.leafOffset,
+              onInput: onNumInput("leafOffset"),
+              tooltip: t.calc_leaf_offset_tip || undefined,
+            })}
 
             <div class="metric-grid">
               <div class="metric-tile is-primary">
@@ -439,67 +406,43 @@ export function renderCalculatorsTab({
                 type="button"
                 class="calc-basis-edit"
                 data-calc-jump="vpd"
-                @click=${() => callbacks.onEditDayBasis()}
+                @click=${() => {
+                  calcCtrl.setKind("vpd");
+                  onFocusId("in-air-temp");
+                }}
               >
                 <span>${t.calc_night_basis_edit}</span>
                 <ha-icon icon="mdi:chevron-right" aria-hidden="true"></ha-icon>
               </button>
             </div>
 
-            <div class="calc-slider-group">
-              <label class="slider-row" for="in-night-temp">
-                <span class="slider-label">${t.calc_night_temp}</span>
-                <strong class="slider-val" id="out-night-temp">
-                  ${fmtNum(inputs.nightTemp, sep, 1)} °C
-                </strong>
-              </label>
-              <input
-                class="calc-range"
-                id="in-night-temp"
-                type="range"
-                min="14"
-                max="26"
-                step="0.5"
-                .value=${String(inputs.nightTemp)}
-                @input=${onNumInput("nightTemp")}
-              />
-            </div>
-
-            <div class="calc-slider-group">
-              <label class="slider-row" for="in-room-temp">
-                <span class="slider-label">${t.calc_room_temp}</span>
-                <strong class="slider-val" id="out-room-temp">
-                  ${fmtNum(inputs.roomTemp, sep, 1)} °C
-                </strong>
-              </label>
-              <input
-                class="calc-range"
-                id="in-room-temp"
-                type="range"
-                min="12"
-                max="30"
-                step="0.5"
-                .value=${String(inputs.roomTemp)}
-                @input=${onNumInput("roomTemp")}
-              />
-            </div>
-
-            <div class="calc-slider-group">
-              <label class="slider-row" for="in-room-rh">
-                <span class="slider-label">${t.calc_room_rh}</span>
-                <strong class="slider-val" id="out-room-rh">${inputs.roomRh}${pct}</strong>
-              </label>
-              <input
-                class="calc-range"
-                id="in-room-rh"
-                type="range"
-                min="25"
-                max="85"
-                step="1"
-                .value=${String(inputs.roomRh)}
-                @input=${onNumInput("roomRh")}
-              />
-            </div>
+            ${_renderSliderGroup({
+              sliderKey: "nightTemp",
+              id: "in-night-temp",
+              outId: "out-night-temp",
+              label: t.calc_night_temp,
+              valueText: `${fmtNum(inputs.nightTemp, sep, 1)} °C`,
+              value: inputs.nightTemp,
+              onInput: onNumInput("nightTemp"),
+            })}
+            ${_renderSliderGroup({
+              sliderKey: "roomTemp",
+              id: "in-room-temp",
+              outId: "out-room-temp",
+              label: t.calc_room_temp,
+              valueText: `${fmtNum(inputs.roomTemp, sep, 1)} °C`,
+              value: inputs.roomTemp,
+              onInput: onNumInput("roomTemp"),
+            })}
+            ${_renderSliderGroup({
+              sliderKey: "roomRh",
+              id: "in-room-rh",
+              outId: "out-room-rh",
+              label: t.calc_room_rh,
+              valueText: `${inputs.roomRh}${pct}`,
+              value: inputs.roomRh,
+              onInput: onNumInput("roomRh"),
+            })}
 
             <div class="metric-grid">
               <div class="metric-tile is-primary">
@@ -550,22 +493,15 @@ export function renderCalculatorsTab({
               <span>${t.calc_ec_ppm_heading}</span>
             </div>
 
-            <div class="calc-slider-group">
-              <label class="slider-row" for="in-ec">
-                <span class="slider-label">${t.calc_ec_in}</span>
-                <strong class="slider-val" id="out-ec">${fmtNum(inputs.ecVal, sep, 2)} mS/cm</strong>
-              </label>
-              <input
-                class="calc-range"
-                id="in-ec"
-                type="range"
-                min="0"
-                max="3.2"
-                step="0.05"
-                .value=${String(inputs.ecVal)}
-                @input=${onNumInput("ecVal")}
-              />
-            </div>
+            ${_renderSliderGroup({
+              sliderKey: "ecVal",
+              id: "in-ec",
+              outId: "out-ec",
+              label: t.calc_ec_in,
+              valueText: `${fmtNum(inputs.ecVal, sep, 2)} mS/cm`,
+              value: inputs.ecVal,
+              onInput: onNumInput("ecVal"),
+            })}
 
             <div class="metric-grid calc-ppm-grid">
               <div class="metric-tile">
@@ -592,60 +528,33 @@ export function renderCalculatorsTab({
               <span>${t.calc_ec_mix_heading}</span>
             </div>
 
-            <div class="calc-slider-group">
-              <label class="slider-row" for="in-tap-ec">
-                <span class="slider-label">${t.calc_tap_ec}</span>
-                <strong class="slider-val" id="out-tap-ec">
-                  ${fmtNum(inputs.tapEc, sep, 2)} mS/cm
-                </strong>
-              </label>
-              <input
-                class="calc-range"
-                id="in-tap-ec"
-                type="range"
-                min="0.1"
-                max="1.5"
-                step="0.05"
-                .value=${String(inputs.tapEc)}
-                @input=${onNumInput("tapEc")}
-              />
-            </div>
-
-            <div class="calc-slider-group">
-              <label class="slider-row" for="in-base-ec">
-                <span class="slider-label">${t.calc_base_ec}</span>
-                <strong class="slider-val" id="out-base-ec">
-                  ${fmtNum(inputs.baseEc, sep, 2)} mS/cm
-                </strong>
-              </label>
-              <input
-                class="calc-range"
-                id="in-base-ec"
-                type="range"
-                min="0.05"
-                max="0.8"
-                step="0.05"
-                .value=${String(inputs.baseEc)}
-                @input=${onNumInput("baseEc")}
-              />
-            </div>
-
-            <div class="calc-slider-group">
-              <label class="slider-row" for="in-mix-l">
-                <span class="slider-label">${t.calc_volume_l}</span>
-                <strong class="slider-val" id="out-mix-l">${inputs.mixLiters} L</strong>
-              </label>
-              <input
-                class="calc-range"
-                id="in-mix-l"
-                type="range"
-                min="1"
-                max="100"
-                step="1"
-                .value=${String(inputs.mixLiters)}
-                @input=${onNumInput("mixLiters")}
-              />
-            </div>
+            ${_renderSliderGroup({
+              sliderKey: "tapEc",
+              id: "in-tap-ec",
+              outId: "out-tap-ec",
+              label: t.calc_tap_ec,
+              valueText: `${fmtNum(inputs.tapEc, sep, 2)} mS/cm`,
+              value: inputs.tapEc,
+              onInput: onNumInput("tapEc"),
+            })}
+            ${_renderSliderGroup({
+              sliderKey: "baseEc",
+              id: "in-base-ec",
+              outId: "out-base-ec",
+              label: t.calc_base_ec,
+              valueText: `${fmtNum(inputs.baseEc, sep, 2)} mS/cm`,
+              value: inputs.baseEc,
+              onInput: onNumInput("baseEc"),
+            })}
+            ${_renderSliderGroup({
+              sliderKey: "mixLiters",
+              id: "in-mix-l",
+              outId: "out-mix-l",
+              label: t.calc_volume_l,
+              valueText: `${inputs.mixLiters} L`,
+              value: inputs.mixLiters,
+              onInput: onNumInput("mixLiters"),
+            })}
 
             <div class="mix-ratio-wrap">
               <div class="mix-ratio-bar" aria-hidden="true">
@@ -712,7 +621,7 @@ export function renderCalculatorsTab({
               class="kc-seg-btn calc-subnav-btn ${activeCalc === item.key ? "is-active" : ""}"
               aria-pressed=${activeCalc === item.key ? "true" : "false"}
               data-calc=${item.key}
-              @click=${() => callbacks.onSelectCalcKind(item.key)}
+              @click=${() => calcCtrl.setKind(item.key)}
             >
               <ha-icon icon=${item.icon} aria-hidden="true"></ha-icon>
               <span>${item.label}</span>

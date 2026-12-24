@@ -217,6 +217,55 @@ _GENERATED_HEADER: Final[tuple[str, ...]] = (
 )
 
 
+_GENERATED_FG_TYPES_HEADER: Final[tuple[str, ...]] = (
+    "/**",
+    " * AUTO-GENERATED from `custom_components/kraut_control/locale/field_guide/en.json`.",
+    " *",
+    " * Type-only contract for runtime-fetched Field Guide locale JSON (zero runtime bytes).",
+    " * Do NOT edit by hand — run `python3 tools/sync_translations.py` (or `make i18n-sync`).",
+    " */",
+    "",
+)
+
+_TS_IDENT_RE: Final = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _ts_prop_key(key: str) -> str:
+    """Format a TypeScript interface property key (unquoted when a valid identifier)."""
+    return key if _TS_IDENT_RE.fullmatch(key) else json.dumps(key)
+
+
+def _generate_field_guide_types_ts() -> str:
+    """Render type-only `FieldGuideUiStrings` interface from `locale/field_guide/en.json`."""
+    fg_en = json.loads((FIELD_GUIDE_LOCALE_DIR / "en.json").read_text(encoding="utf-8"))
+    ui = fg_en.get("ui")
+    if not isinstance(ui, dict):
+        raise ValueError("locale/field_guide/en.json must contain a 'ui' object")
+
+    lines: list[str] = [*_GENERATED_FG_TYPES_HEADER, "export interface FieldGuideUiStrings {"]
+    for key, val in ui.items():
+        if not isinstance(key, str):
+            raise ValueError(f"locale/field_guide/en.json ui key must be str, got {key!r}")
+        prop = _ts_prop_key(key)
+        if isinstance(val, str):
+            lines.append(f"  {prop}: string;")
+        elif isinstance(val, list) and all(isinstance(item, str) for item in val):
+            lines.append(f"  {prop}: string[];")
+        elif isinstance(val, dict) and all(
+            isinstance(k, str) and isinstance(v, str) for k, v in val.items()
+        ):
+            lines.append(f"  {prop}: {{")
+            for sub_key in val:
+                lines.append(f"    {_ts_prop_key(sub_key)}: string;")
+            lines.append("  };")
+        else:
+            raise ValueError(
+                f"locale/field_guide/en.json ui.{key} has unsupported type {type(val).__name__}"
+            )
+    lines.extend(["}", ""])
+    return "\n".join(lines)
+
+
 def generate_card_i18n_files() -> dict[str, str]:
     """Render deterministic per-card TypeScript i18n modules from ``locale/*.json``."""
     locale_paths = sorted(LOCALE_DIR.glob("*.json"))
@@ -263,6 +312,8 @@ def generate_card_i18n_files() -> dict[str, str]:
                 "",
             ]
         )
+
+    files["field_guide_types.ts"] = _generate_field_guide_types_ts()
 
     return files
 

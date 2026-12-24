@@ -7,11 +7,7 @@ import { html, nothing, type TemplateResult } from "lit";
 export { CHAPTERS_TAB_STYLES as TAB_STYLES } from "./styles_chapters.ts";
 
 import { formatDashSep } from "../../../shared/format.ts";
-import {
-  matchesSearchQuery,
-  matchesSearchTokens,
-  normalizeSearchText,
-} from "../../../shared/search.ts";
+import { matchesSearchTokens } from "../../../shared/search.ts";
 import { renderExternalLink, renderSearchBox } from "../primitives.ts";
 import type {
   FieldGuideLocale,
@@ -19,8 +15,6 @@ import type {
   GlossaryItem,
   HandbookMode,
 } from "../types.ts";
-
-export { matchesSearchQuery, matchesSearchTokens, normalizeSearchText };
 
 export interface ChaptersTabCallbacks {
   onSelectHandbookMode: (mode: HandbookMode) => void;

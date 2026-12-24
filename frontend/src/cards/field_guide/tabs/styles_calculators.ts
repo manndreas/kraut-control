@@ -425,38 +425,6 @@ export const CALCULATORS_TAB_STYLES = css`
     margin-top: 1px;
     transform: translateY(-1px);
   }
-  .calc-status-pill.badge-ok {
-    background: color-mix(in srgb, var(--success-color, #43a047) 12%, var(--kc-surface-card));
-    border-color: color-mix(in srgb, var(--success-color, #43a047) 38%, var(--kc-divider));
-    color: var(--primary-text-color);
-  }
-  .calc-status-pill.badge-ok ha-icon {
-    color: var(--fg-ok-accent);
-  }
-  .calc-status-pill.badge-info {
-    background: color-mix(in srgb, var(--info-color, #039be5) 12%, var(--kc-surface-card));
-    border-color: color-mix(in srgb, var(--info-color, #039be5) 38%, var(--kc-divider));
-    color: var(--primary-text-color);
-  }
-  .calc-status-pill.badge-info ha-icon {
-    color: var(--fg-info-accent);
-  }
-  .calc-status-pill.badge-warn {
-    background: color-mix(in srgb, var(--warning-color, #ffa600) 13%, var(--kc-surface-card));
-    border-color: color-mix(in srgb, var(--warning-color, #ffa600) 44%, var(--kc-divider));
-    color: var(--primary-text-color);
-  }
-  .calc-status-pill.badge-warn ha-icon {
-    color: var(--kc-warn-accent);
-  }
-  .calc-status-pill.badge-danger {
-    background: color-mix(in srgb, var(--error-color, #db4437) 12%, var(--kc-surface-card));
-    border-color: color-mix(in srgb, var(--error-color, #db4437) 42%, var(--kc-divider));
-    color: var(--primary-text-color);
-  }
-  .calc-status-pill.badge-danger ha-icon {
-    color: var(--error-color, #db4437);
-  }
   .status-row {
     display: flex;
     flex-wrap: wrap;

@@ -7,6 +7,7 @@ import type { ReactiveController, ReactiveControllerHost } from "lit";
 
 import { extractHaErrorMessage } from "../../errors.ts";
 import type { FieldGuideConfig } from "../../types.ts";
+import { AsyncCacheLoader } from "./async_cache.ts";
 import type { FieldGuideLocale } from "./types.ts";
 
 const DEFAULT_LOCALE_BASE = "/kraut_control_static/field_guide_locale";
@@ -44,8 +45,7 @@ export function resolveLocaleVersionQuery(): string {
   return "";
 }
 
-const _LOCALE_CACHE = new Map<string, FieldGuideLocale>();
-const _LOCALE_INFLIGHT = new Map<string, Promise<FieldGuideLocale>>();
+const _LOCALE_LOADER = new AsyncCacheLoader<string, FieldGuideLocale>();
 
 export interface FieldGuideLocaleOptions {
   getConfig: () => FieldGuideConfig;
@@ -130,16 +130,16 @@ export class FieldGuideLocaleController implements ReactiveController {
 
   data(): FieldGuideLocale | null {
     return (
-      _LOCALE_CACHE.get(this._cacheKey(this._lang)) ||
-      (this._loadedLang ? _LOCALE_CACHE.get(this._cacheKey(this._loadedLang)) : null) ||
-      _LOCALE_CACHE.get(this._cacheKey("en")) ||
+      _LOCALE_LOADER.get(this._cacheKey(this._lang)) ||
+      (this._loadedLang ? _LOCALE_LOADER.get(this._cacheKey(this._loadedLang)) : null) ||
+      _LOCALE_LOADER.get(this._cacheKey("en")) ||
       null
     );
   }
 
   ensure(lang = this._lang, forceRetry = false): void {
     const key = this._cacheKey(lang);
-    if (_LOCALE_CACHE.has(key)) {
+    if (_LOCALE_LOADER.has(key)) {
       const changed = this._loadedLang !== lang || this._error !== null;
       this._loadedLang = lang;
       this._error = null;
@@ -160,43 +160,41 @@ export class FieldGuideLocaleController implements ReactiveController {
       this._error = null;
       this._host.requestUpdate();
     }
-    let promise = _LOCALE_INFLIGHT.get(key);
-    if (!promise) {
-      const base = this.localeBaseUrl();
-      const fetchJson = async (code: string): Promise<FieldGuideLocale> => {
-        const url = `${base}/${encodeURIComponent(code)}.json${resolveLocaleVersionQuery()}`;
-        const resp = await fetch(url);
-        if (!resp.ok) {
-          throw new Error(`HTTP ${resp.status} (${code}.json)`);
-        }
-        return (await resp.json()) as FieldGuideLocale;
-      };
-      promise = (async () => {
-        try {
-          const data = await fetchJson(lang);
-          _LOCALE_CACHE.set(key, data);
-          return data;
-        } catch (err) {
-          if (lang !== "en") {
-            const fallback = await fetchJson("en");
-            _LOCALE_CACHE.set(`${base}|en`, fallback);
-            return fallback;
+    const base = this.localeBaseUrl();
+    const fetchJson = async (code: string): Promise<FieldGuideLocale> => {
+      const url = `${base}/${encodeURIComponent(code)}.json${resolveLocaleVersionQuery()}`;
+      const resp = await fetch(url);
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status} (${code}.json)`);
+      }
+      return (await resp.json()) as FieldGuideLocale;
+    };
+    _LOCALE_LOADER
+      .load(
+        key,
+        async () => {
+          try {
+            const data = await fetchJson(lang);
+            _LOCALE_LOADER.set(key, data);
+            return data;
+          } catch (err) {
+            if (lang !== "en") {
+              const fallback = await fetchJson("en");
+              _LOCALE_LOADER.set(`${base}|en`, fallback);
+              return fallback;
+            }
+            throw err;
           }
-          throw err;
-        } finally {
-          _LOCALE_INFLIGHT.delete(key);
-        }
-      })();
-      _LOCALE_INFLIGHT.set(key, promise);
-    }
-    promise
+        },
+        false,
+      )
       .then(() => {
         if (this._disconnected) return;
         this._failedKeys.delete(key);
         let loaded: string | null = null;
         if (this._lang === lang) {
           this._error = null;
-          this._loadedLang = _LOCALE_CACHE.has(key) ? lang : "en";
+          this._loadedLang = _LOCALE_LOADER.has(key) ? lang : "en";
           loaded = this._loadedLang;
         }
         // Schedule host render before onLoaded so host.updateComplete awaits the rendered tab.
