@@ -12,10 +12,7 @@ import { css } from "lit";
 
 export const SETTINGS_CARD_STYLES = css`
   :host {
-    /* WCAG 2.1 AA contrast-safe accent & subtle-surface text mixes (Light & Dark). */
-    --sh-accent-icon: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
-    --sh-accent-text: color-mix(in srgb, var(--primary-color, #03a9f4) 55%, var(--primary-text-color));
-    --sh-secondary-on-subtle: color-mix(in srgb, var(--secondary-text-color) 70%, var(--primary-text-color));
+    /* Settings-local semantic mixes (primary & muted mixes live in KC_TOKENS). */
     --sh-info-icon: color-mix(in srgb, var(--info-color, #039be5) 68%, var(--primary-text-color));
     --sh-ok-icon: color-mix(in srgb, var(--success-color, #43a047) 72%, var(--primary-text-color));
     --sh-switch-on-bg: color-mix(in srgb, var(--primary-color, #03a9f4) 74%, var(--primary-text-color));
@@ -33,18 +30,6 @@ export const SETTINGS_CARD_STYLES = css`
     flex-direction: column;
     gap: 14px;
     min-width: 0;
-  }
-
-  .sh-sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-    border: 0;
   }
 
   /* Header & compact top actions */
@@ -165,7 +150,7 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-admin-notice ha-icon {
-    color: var(--sh-accent-icon);
+    color: var(--kc-primary-icon);
     flex-shrink: 0;
     margin-top: 1px;
   }
@@ -180,7 +165,7 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-admin-body {
     font-size: var(--kc-font-s);
     font-weight: 400;
-    color: var(--sh-secondary-on-subtle);
+    color: var(--kc-text-muted);
     line-height: 1.45;
   }
 
@@ -416,7 +401,7 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-rail-item.is-active ha-icon {
-    color: var(--sh-accent-icon);
+    color: var(--kc-primary-icon);
   }
 
   .sh-rail-item.is-warn ha-icon {
@@ -522,7 +507,7 @@ export const SETTINGS_CARD_STYLES = css`
     justify-content: center;
     width: 20px;
     height: 20px;
-    color: var(--sh-accent-icon);
+    color: var(--kc-primary-icon);
     flex-shrink: 0;
   }
 
@@ -570,7 +555,7 @@ export const SETTINGS_CARD_STYLES = css`
     justify-content: center;
     width: 20px;
     height: 20px;
-    color: var(--sh-accent-icon);
+    color: var(--kc-primary-icon);
     flex-shrink: 0;
   }
 
@@ -728,7 +713,7 @@ export const SETTINGS_CARD_STYLES = css`
     font-size: var(--kc-font-xs);
     font-weight: 400;
     line-height: 1.3;
-    color: var(--sh-secondary-on-subtle);
+    color: var(--kc-text-muted);
   }
 
   .sh-inactive-body {
@@ -860,7 +845,7 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-badge.is-expert {
     background: var(--kc-surface-subtle);
     border: 1px solid var(--kc-divider);
-    color: var(--sh-secondary-on-subtle);
+    color: var(--kc-text-muted);
   }
 
   .sh-badge.is-reload {
@@ -1042,13 +1027,13 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-pair-slot-label {
     font-size: var(--kc-font-xs);
     font-weight: 500;
-    color: var(--sh-secondary-on-subtle);
+    color: var(--kc-text-muted);
   }
 
   .sh-pair-slot-desc {
     font-size: var(--kc-font-xs);
     font-weight: 400;
-    color: var(--sh-secondary-on-subtle);
+    color: var(--kc-text-muted);
     line-height: 1.4;
     overflow-wrap: anywhere;
   }
@@ -1146,7 +1131,7 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-hw-link:hover {
     background: var(--kc-hover-bg);
-    color: var(--sh-accent-text);
+    color: var(--kc-primary-text);
   }
 
   .sh-hw-val-wrap {
@@ -1302,32 +1287,10 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-icon-btn {
-    box-sizing: border-box;
-    appearance: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 36px;
-    height: 36px;
     border-radius: var(--kc-radius-s);
-    border: 1px solid var(--kc-divider);
     background: transparent;
     color: var(--secondary-text-color);
-    cursor: pointer;
-    flex-shrink: 0;
     --mdc-icon-size: 16px;
-    transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
-  }
-
-  .sh-icon-btn:hover:not(:disabled) {
-    border-color: var(--primary-color, #03a9f4);
-    color: var(--sh-accent-icon);
-    background: var(--kc-hover-bg);
-  }
-
-  .sh-icon-btn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
   }
 
   /* Inline confirmation bar grid span */
@@ -1356,7 +1319,7 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-confirm-note {
     font-size: var(--kc-font-xs);
     font-weight: 400;
-    color: var(--sh-secondary-on-subtle);
+    color: var(--kc-text-muted);
     line-height: 1.35;
     overflow-wrap: anywhere;
   }
@@ -1398,7 +1361,7 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-drawer-hint {
     font-size: var(--kc-font-xs);
     font-weight: 400;
-    color: var(--sh-secondary-on-subtle);
+    color: var(--kc-text-muted);
     line-height: 1.4;
     overflow-wrap: anywhere;
   }
@@ -1436,19 +1399,6 @@ export const SETTINGS_CARD_STYLES = css`
     border-color: var(--primary-color, #03a9f4);
   }
 
-  /* Visually hidden (not display: none) so keyboard & screen-reader users can trigger file selection. */
-  .sh-file-input {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-    border: 0;
-  }
-
   .sh-diff-table-wrap {
     width: 100%;
     overflow-x: auto;
@@ -1472,13 +1422,13 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-diff-table th {
-    color: var(--sh-secondary-on-subtle);
+    color: var(--kc-text-muted);
     font-weight: 500;
   }
 
   .sh-diff-next {
     font-weight: 500;
-    color: var(--sh-accent-text);
+    color: var(--kc-primary-text);
   }
 
   .sh-diff-badges {
@@ -1495,41 +1445,23 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-link-btn {
-    box-sizing: border-box;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
     gap: 6px;
     min-height: 36px;
     height: 36px;
     padding: 0 12px;
     border-radius: var(--kc-radius-s);
-    border: 1px solid var(--kc-border-strong);
-    background: var(--kc-surface-subtle);
-    color: var(--primary-text-color);
     text-decoration: none;
-    font-family: inherit;
     font-size: var(--kc-font-s);
     font-weight: 500;
     line-height: 1;
     white-space: nowrap;
     flex-shrink: 0;
-    cursor: pointer;
-    --mdc-icon-size: 15px;
-    transition: border-color 0.14s ease, background-color 0.14s ease;
   }
 
   .sh-link-btn ha-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--mdc-icon-size, 15px);
-    height: var(--mdc-icon-size, 15px);
-    line-height: 1;
-    flex-shrink: 0;
+    transform: none;
   }
 
-  .sh-link-btn:hover,
   .sh-link-btn.is-active {
     border-color: var(--primary-color, #03a9f4);
     background: var(--kc-hover-bg);

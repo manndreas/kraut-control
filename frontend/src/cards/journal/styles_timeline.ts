@@ -27,7 +27,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-tab-count {
     font-weight: 500;
-    color: var(--jr-muted-on-subtle);
+    color: var(--kc-text-muted);
   }
 
   .jr-view-controls {
@@ -48,7 +48,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--jr-primary-icon);
+    background: var(--kc-primary-icon);
     box-shadow: 0 0 0 1.5px var(--kc-surface-card);
   }
 
@@ -67,7 +67,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
   }
 
   .jr-filter-btn.is-active ha-icon {
-    color: var(--jr-primary-icon);
+    color: var(--kc-primary-icon);
   }
 
   .jr-filter-badge {
@@ -78,7 +78,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     height: 18px;
     padding: 0 5px;
     border-radius: var(--kc-radius-pill);
-    background: var(--jr-primary-icon);
+    background: var(--kc-primary-icon);
     color: var(--kc-surface-card);
     font-size: var(--kc-font-xs);
     font-weight: 700;
@@ -128,7 +128,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     text-align: center;
     font-size: var(--kc-font-xs);
     font-weight: 600;
-    color: var(--jr-muted-on-subtle);
+    color: var(--kc-text-muted);
     padding: 2px 0 4px;
   }
 
@@ -137,7 +137,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     border-radius: var(--kc-radius-s);
     border: 1px solid transparent;
     background: transparent;
-    color: var(--jr-muted-on-subtle);
+    color: var(--kc-text-muted);
     font-family: inherit;
     font-size: var(--kc-font-xs);
     display: flex;
@@ -208,7 +208,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     padding-top: 8px;
     border-top: 1px solid var(--kc-divider);
     font-size: var(--kc-font-xs);
-    color: var(--jr-muted-on-subtle);
+    color: var(--kc-text-muted);
   }
 
   .jr-cal-legend-item {
@@ -313,7 +313,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
   }
 
   .jr-day-summary-title ha-icon {
-    color: var(--jr-primary-icon);
+    color: var(--kc-primary-icon);
   }
 
   .jr-clear-chip {
@@ -433,7 +433,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
   .jr-photo-climate {
     font-size: var(--kc-font-xs);
     line-height: 1.35;
-    color: var(--jr-muted-on-subtle);
+    color: var(--kc-text-muted);
   }
 
   /* Phase-Grouped Timeline Feed (Calm Section Headers, 2-Line Rows, Overflow Action Menu) */
@@ -500,7 +500,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-phase-meta,
   .jr-phase-note {
-    color: var(--jr-muted-on-subtle);
+    color: var(--kc-text-muted);
   }
 
   .jr-phase-items {
@@ -831,7 +831,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-photo-cam-label {
     font-size: var(--kc-font-xs);
-    color: var(--jr-muted-on-subtle);
+    color: var(--kc-text-muted);
     font-weight: 500;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1011,7 +1011,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-picker-caption {
     font-size: var(--kc-font-xs);
-    color: var(--jr-muted-on-subtle);
+    color: var(--kc-text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

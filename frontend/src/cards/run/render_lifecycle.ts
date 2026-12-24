@@ -9,6 +9,7 @@ import { html, nothing, type TemplateResult } from "lit";
 
 import type { RunCardI18nKey } from "../../generated/i18n/run_card.ts";
 import type { RunOverviewPayload } from "../../types.ts";
+import { renderDismissibleAlert } from "../shared.ts";
 import {
   activePlannedDays,
   akfDisplayPercent,
@@ -45,26 +46,17 @@ export function renderActionErrorBanner(
   onDismiss: () => void,
 ): TemplateResult | typeof nothing {
   if (!error || error.scope !== scope) return nothing;
-  return html`
-    <div class="kc-alert is-error run-action-error" role="alert" data-action-error-scope=${scope}>
-      <span class="kc-alert-body">
-        <ha-icon icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>
-        <span>${error.message}</span>
-      </span>
-      <button
-        type="button"
-        class="kc-alert-dismiss"
-        data-dismiss-action-error="true"
-        aria-label=${dismissLabel}
-        @click=${onDismiss}
-      >
-        <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-      </button>
-    </div>
-  `;
+  return renderDismissibleAlert({
+    message: error.message,
+    dismissLabel,
+    onDismiss,
+    extraClass: "run-action-error",
+    dismissActionError: true,
+    dataActionErrorScope: scope,
+  });
 }
 
-export interface RenderConfirmBarContext {
+interface RenderConfirmBarContext {
   data: RunOverviewPayload;
   fallbackGrowbox?: string;
   scope: "akf" | "lifecycle" | "plan" | "shift";
@@ -165,19 +157,18 @@ export function renderRunConfirmBar(ctx: RenderConfirmBarContext): TemplateResul
   `;
 }
 
-export interface RenderLifecycleBlockContext {
+interface RenderLifecycleBlockContext {
   phase: string | undefined;
   pendingAction: RunConfirmAction | null;
   busy: boolean;
   t: RunTranslate;
   onRequestConfirm: (action: RunConfirmAction) => void;
-  renderActionError: () => TemplateResult | typeof nothing;
-  renderConfirmBar: () => TemplateResult | typeof nothing;
+  actionErrorTpl: TemplateResult | typeof nothing;
+  confirmBarTpl: TemplateResult | typeof nothing;
 }
 
 export function renderLifecycleBlock(ctx: RenderLifecycleBlockContext): TemplateResult {
-  const { phase, pendingAction, busy, t, onRequestConfirm, renderActionError, renderConfirmBar } =
-    ctx;
+  const { phase, pendingAction, busy, t, onRequestConfirm, actionErrorTpl, confirmBarTpl } = ctx;
   const showFinishDrying = phase !== "drying" && phase !== "curing";
   const showFinishCuring = phase === "drying";
   const btnClass = (action: "finish_drying" | "finish_curing" | "start_new") =>
@@ -185,8 +176,8 @@ export function renderLifecycleBlock(ctx: RenderLifecycleBlockContext): Template
 
   return html`
     <div class="run-section" data-lifecycle-block="true">
-      ${renderActionError()}
-      ${renderConfirmBar()}
+      ${actionErrorTpl}
+      ${confirmBarTpl}
       <div class="run-actions-row">
         ${
           showFinishDrying
@@ -287,7 +278,7 @@ function renderDayTrigger(
   `;
 }
 
-export interface RenderTopAlertsContext {
+interface RenderTopAlertsContext {
   data: RunOverviewPayload;
   lang: string;
   activeTab: RunCardTab;
@@ -405,7 +396,7 @@ export function renderRunTopAlerts(ctx: RenderTopAlertsContext): TemplateResult 
   `;
 }
 
-export interface RenderIdentityHeaderContext {
+interface RenderIdentityHeaderContext {
   data: RunOverviewPayload;
   t: RunTranslate;
   onOpenMoreInfo: (entityId: string | null | undefined) => void;
@@ -459,7 +450,7 @@ export function renderRunIdentityHeader(ctx: RenderIdentityHeaderContext): Templ
   `;
 }
 
-export interface RenderTabsContext {
+interface RenderTabsContext {
   data: RunOverviewPayload;
   tabs: readonly RunCardTab[];
   activeTab: RunCardTab;
@@ -513,7 +504,7 @@ export function renderRunTabs(ctx: RenderTabsContext): TemplateResult | typeof n
   `;
 }
 
-export interface RenderStabilityGridContext {
+interface RenderStabilityGridContext {
   data: RunOverviewPayload;
   lang: string;
   t: RunTranslate;
@@ -615,7 +606,7 @@ export function renderStabilityGrid(ctx: RenderStabilityGridContext): TemplateRe
   `;
 }
 
-export interface RenderOverviewTeasersContext {
+interface RenderOverviewTeasersContext {
   data: RunOverviewPayload;
   lang: string;
   t: RunTranslate;
@@ -677,9 +668,9 @@ export function renderOverviewTeasers(
               ></ha-icon>
             </span>
           </span>
-          <span class="run-mini-track" aria-hidden="true">
+          <span class="run-akf-track is-compact" aria-hidden="true">
             <span
-              class="run-mini-fill is-${winTone} ${progressPct > 0 ? "has-wear" : ""}"
+              class="run-akf-fill is-${winTone} ${progressPct > 0 ? "has-wear" : ""}"
               style="width: ${progressPct.toFixed(1)}%"
             ></span>
           </span>

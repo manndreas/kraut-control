@@ -22,7 +22,7 @@ import {
 } from "./helpers.ts";
 import type { RunTranslate } from "./render_energy.ts";
 
-export interface RenderHarvestReadinessContext {
+interface RenderHarvestReadinessContext {
   hr: RunHarvestReadinessPayload;
   lang: string;
   hasTargetEntity: boolean;
@@ -30,10 +30,12 @@ export interface RenderHarvestReadinessContext {
   harvestTargetDraft: string;
   savingHarvest: boolean;
   loggingTrichomes: boolean;
-  trichomeClear: string;
-  trichomeCloudy: string;
-  trichomeAmber: string;
-  trichomeNote: string;
+  trichomeDraft: {
+    readonly clear: string;
+    readonly cloudy: string;
+    readonly amber: string;
+    readonly note: string;
+  };
   savingTrichomes: boolean;
   t: RunTranslate;
   onToggleHarvestTarget: () => void;
@@ -44,7 +46,7 @@ export interface RenderHarvestReadinessContext {
   onSubmitTrichomeCheck: (ev: Event) => void;
   onSetHarvestSlotPreference: (pref: HarvestSlotPreference) => void;
   onToggleHarvestReady: (checked: boolean) => void;
-  renderActionError: () => TemplateResult | typeof nothing;
+  actionErrorTpl: TemplateResult | typeof nothing;
 }
 
 export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext): TemplateResult {
@@ -56,10 +58,7 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
     harvestTargetDraft,
     savingHarvest,
     loggingTrichomes,
-    trichomeClear,
-    trichomeCloudy,
-    trichomeAmber,
-    trichomeNote,
+    trichomeDraft,
     savingTrichomes,
     t,
     onToggleHarvestTarget,
@@ -70,8 +69,14 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
     onSubmitTrichomeCheck,
     onSetHarvestSlotPreference,
     onToggleHarvestReady,
-    renderActionError,
+    actionErrorTpl,
   } = ctx;
+  const {
+    clear: trichomeClear,
+    cloudy: trichomeCloudy,
+    amber: trichomeAmber,
+    note: trichomeNote,
+  } = trichomeDraft;
 
   const winTone = harvestWindowTone(hr.window_status);
   const dayRatioKey: RunCardI18nKey =
@@ -192,7 +197,7 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
                   <input
                     id="run-harvest-target-input"
                     type="number"
-                    class="run-plan-input kc-tabular"
+                    class="kc-input run-plan-input kc-tabular"
                     min="21"
                     max="240"
                     step="1"
@@ -320,7 +325,7 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
                       <input
                         id="run-tri-clear"
                         type="number"
-                        class="run-plan-input kc-tabular"
+                        class="kc-input run-plan-input kc-tabular"
                         min="0"
                         max="100"
                         step="1"
@@ -338,7 +343,7 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
                       <input
                         id="run-tri-cloudy"
                         type="number"
-                        class="run-plan-input kc-tabular"
+                        class="kc-input run-plan-input kc-tabular"
                         min="0"
                         max="100"
                         step="1"
@@ -356,7 +361,7 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
                       <input
                         id="run-tri-amber"
                         type="number"
-                        class="run-plan-input kc-tabular"
+                        class="kc-input run-plan-input kc-tabular"
                         min="0"
                         max="100"
                         step="1"
@@ -375,7 +380,7 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
                     <input
                       id="run-tri-note"
                       type="text"
-                      class="run-plan-input"
+                      class="kc-input run-plan-input"
                       maxlength="240"
                       data-trichome-note="true"
                       placeholder=${t("trichome_note_placeholder")}
@@ -511,7 +516,7 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
         }
       </div>
 
-      ${renderActionError()}
+      ${actionErrorTpl}
     </div>
   `;
 }

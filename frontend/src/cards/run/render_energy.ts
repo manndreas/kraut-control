@@ -80,7 +80,7 @@ function renderEnergyTile(opts: EnergyTileOptions): TemplateResult {
   `;
 }
 
-export interface RenderEnergyBlockContext {
+interface RenderEnergyBlockContext {
   data: RunOverviewPayload;
   energy: RunEnergyPayload;
   lang: string;

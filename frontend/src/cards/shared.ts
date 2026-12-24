@@ -334,7 +334,9 @@ export interface DismissibleAlertOptions {
   dismissAction?: string;
   dismissTitle?: string;
   dismissActionError?: boolean;
+  dismissLightboxError?: boolean;
   dataActionError?: boolean;
+  dataActionErrorScope?: string;
   dataLightboxError?: boolean;
   dataCameraToast?: "ok" | "error";
 }
@@ -359,6 +361,7 @@ export function renderDismissibleAlert(opts: DismissibleAlertOptions): TemplateR
       class="kc-alert-dismiss"
       data-action=${opts.dismissAction ?? nothing}
       data-dismiss-action-error=${opts.dismissActionError ? "true" : nothing}
+      data-dismiss-lightbox-error=${opts.dismissLightboxError ? "true" : nothing}
       aria-label=${opts.dismissLabel}
       title=${opts.dismissTitle ?? nothing}
       @click=${opts.onDismiss}
@@ -371,6 +374,7 @@ export function renderDismissibleAlert(opts: DismissibleAlertOptions): TemplateR
       class=${cls}
       role=${role}
       data-action-error=${opts.dataActionError ? "" : nothing}
+      data-action-error-scope=${opts.dataActionErrorScope ?? nothing}
       data-lightbox-action-error=${opts.dataLightboxError ? "true" : nothing}
       data-camera-toast=${opts.dataCameraToast ?? nothing}
     >

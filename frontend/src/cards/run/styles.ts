@@ -15,9 +15,7 @@ export const RUN_CARD_STYLES = css`
     /* Lighter tile surface than raw --secondary-background-color (#e5e5e5) so Light Mode stays calm and >= 4.5:1 AA. */
     --run-tile-bg: color-mix(in srgb, var(--kc-surface-subtle) 45%, var(--kc-surface-card));
     --run-tile-muted: color-mix(in srgb, var(--primary-text-color) 72%, var(--kc-surface-card));
-    /* Mixed with --primary-text-color so icons, text & progress fills clear AA in Light & Dark modes. */
-    --run-primary-text: color-mix(in srgb, var(--primary-color, #03a9f4) 56%, var(--primary-text-color));
-    --run-primary-icon: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
+    /* Mixed with --primary-text-color so semantic icons & progress fills clear AA in Light & Dark modes. */
     --run-icon-ok: color-mix(in srgb, #10b981 76%, var(--primary-text-color));
     --run-icon-warn: color-mix(in srgb, var(--warning-color, #f59e0b) 62%, var(--primary-text-color));
     --run-icon-error: var(--error-color, #e53935);
@@ -152,7 +150,7 @@ export const RUN_CARD_STYLES = css`
   }
 
   .run-day-btn:hover {
-    color: var(--run-primary-text);
+    color: var(--kc-primary-text);
     background: var(--kc-hover-bg);
     text-decoration-color: currentColor;
   }
@@ -295,7 +293,7 @@ export const RUN_CARD_STYLES = css`
 
   .run-teaser-btn:hover .kc-drill-icon {
     opacity: 1;
-    color: var(--run-primary-icon);
+    color: var(--kc-primary-icon);
   }
 
   .run-teaser-top {
@@ -365,41 +363,6 @@ export const RUN_CARD_STYLES = css`
   .run-teaser-meta-split {
     justify-content: space-between;
     gap: 2px 10px;
-  }
-
-  .run-mini-track {
-    display: block;
-    width: 100%;
-    height: 6px;
-    margin-block: 1px;
-    border-radius: var(--kc-radius-pill);
-    background: var(--run-tile-bg);
-    box-shadow: inset 0 0 0 1px var(--kc-divider);
-    overflow: hidden;
-  }
-
-  .run-mini-fill {
-    display: block;
-    height: 100%;
-    border-radius: var(--kc-radius-pill);
-    background: var(--run-icon-ok);
-    transition: width 0.25s ease;
-  }
-
-  .run-mini-fill.has-wear {
-    min-width: 3px;
-  }
-
-  .run-mini-fill.is-warn {
-    background: var(--run-icon-warn);
-  }
-
-  .run-mini-fill.is-error {
-    background: var(--run-icon-error);
-  }
-
-  .run-mini-fill.is-muted {
-    background: var(--run-primary-icon);
   }
 
   .run-mini-plan-bar {
@@ -492,7 +455,7 @@ export const RUN_CARD_STYLES = css`
   button.run-watt-pill:hover .run-open-icon,
   button.run-akf-hours-btn:hover .run-open-icon {
     opacity: 1;
-    color: var(--run-primary-icon);
+    color: var(--kc-primary-icon);
   }
 
   .run-kpi-val {
@@ -725,6 +688,7 @@ export const RUN_CARD_STYLES = css`
   }
 
   .run-akf-track {
+    display: block;
     flex: 1 1 0%;
     min-width: 60px;
     height: 7px;
@@ -735,7 +699,15 @@ export const RUN_CARD_STYLES = css`
     overflow: hidden;
   }
 
+  .run-akf-track.is-compact {
+    flex: none;
+    width: 100%;
+    height: 6px;
+    margin-block: 1px;
+  }
+
   .run-akf-fill {
+    display: block;
     height: 100%;
     border-radius: var(--kc-radius-pill);
     background: var(--run-icon-ok);
@@ -755,7 +727,7 @@ export const RUN_CARD_STYLES = css`
   }
 
   .run-akf-fill.is-muted {
-    background: var(--run-primary-icon);
+    background: var(--kc-primary-icon);
   }
 
   .run-akf-hours-btn {
@@ -781,7 +753,7 @@ export const RUN_CARD_STYLES = css`
   }
 
   .run-akf-hours-btn:hover {
-    color: var(--run-primary-text);
+    color: var(--kc-primary-text);
     background: var(--kc-hover-bg);
   }
 
@@ -1042,15 +1014,12 @@ export const RUN_CARD_STYLES = css`
   }
 
   .run-plan-input {
-    box-sizing: border-box;
-    width: 100%;
     min-height: 32px;
+    height: 32px;
     padding: 4px 8px;
     border-radius: var(--kc-radius-s);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-card);
-    color: var(--primary-text-color);
-    font-family: inherit;
+    border-color: var(--kc-divider);
+    background-color: var(--kc-surface-card);
     font-size: var(--kc-font-xs);
   }
 
@@ -1385,7 +1354,6 @@ export const RUN_CARD_STYLES = css`
     .run-day-btn,
     .run-watt-pill,
     .run-akf-fill,
-    .run-mini-fill,
     .run-akf-hours-btn,
     .run-teaser-btn,
     .run-teaser-btn + .run-teaser-btn::before,

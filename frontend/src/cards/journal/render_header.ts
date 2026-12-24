@@ -1,29 +1,278 @@
 /**
- * Pure Lit template helpers for the Grow Journal run-summary metadata strip,
- * search + tag filter drawer, and active filter chips.
+ * Pure Lit template helpers for the Grow Journal top toolbar, run-summary
+ * metadata strip, view-tab bar, search + tag filter drawer, and active filter chips.
  */
 
 import { html, nothing, type TemplateResult } from "lit";
 
 import type { JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
-import { formatCompactDecimal, formatDecimal, formatQuotes } from "../../shared/format.ts";
-import type { JournalRunSummary, JournalTagMeta } from "../../types.ts";
-import { tagColor, tagIcon } from "./formatters.ts";
+import {
+  formatCompactDecimal,
+  formatDashSep,
+  formatDecimal,
+  formatGeneticsLabel,
+  formatQuotes,
+} from "../../shared/format.ts";
+import type { JournalPayload, JournalRunSummary, JournalTagMeta } from "../../types.ts";
+import type { JournalComposerController } from "./composer_controller.ts";
+import type { JournalExportController } from "./export_controller.ts";
+import { runDisplayLabel, type TimelineFilter, tagColor, tagIcon } from "./formatters.ts";
 
-export function formatGeneticsLabel(
-  genetics: string | null | undefined,
-  L: Readonly<Record<JournalCardI18nKey, string>>,
-): string | null {
-  const norm = String(genetics || "")
-    .trim()
-    .toLowerCase();
-  if (!norm) return null;
-  if (norm === "autoflower") return L.genetics_autoflower;
-  if (norm === "photoperiod") return L.genetics_photoperiod;
-  return genetics || null;
+interface JournalToolbarProps {
+  payload: JournalPayload;
+  run: JournalRunSummary;
+  runs: readonly JournalRunSummary[];
+  lang: string;
+  selectedCameraId: string | null;
+  composer: JournalComposerController;
+  exportCtrl: JournalExportController;
+  labels: Readonly<Record<JournalCardI18nKey, string>>;
+  onRunSwitch: (ev: Event) => void;
+  onToggleExport: () => void;
 }
 
-export interface RunSummaryProps {
+function _runOptionLabel(
+  run: JournalRunSummary,
+  L: Readonly<Record<JournalCardI18nKey, string>>,
+): string {
+  const statusText = run.status === "active" ? L.status_active : L.status_completed;
+  return `${runDisplayLabel(run)} · ${statusText} (${run.total_days} ${L.days_unit})`;
+}
+
+export function renderJournalToolbar(props: JournalToolbarProps): TemplateResult {
+  const { payload, run, runs, lang, composer, exportCtrl, labels: L } = props;
+  const showCaptureBtn = run.status === "active" && Boolean(payload.has_camera);
+  const canCaptureNow = Boolean(payload.can_capture_snapshot_now);
+  const guardTip = payload.dark_period_light_leak_guard
+    ? L.dark_guard_flowering
+    : L.dark_guard_night;
+  const captureBtnLabel = composer.capturingSnapshot
+    ? L.snapshot_capturing
+    : !canCaptureNow
+      ? `${L.snapshot_now_btn}${formatDashSep(lang)}${guardTip}`
+      : L.snapshot_now_btn;
+
+  return html`
+    <div class="jr-toolbar">
+      <select
+        class="jr-select kc-select"
+        id="jr-run-select"
+        aria-label=${L.run_switcher_label}
+        title=${`${runDisplayLabel(run)} (${run.run_id})`}
+        .value=${run.selector}
+        @change=${props.onRunSwitch}
+      >
+        ${runs.map(
+          (item) => html`
+            <option value=${item.selector} ?selected=${item.selector === run.selector}>
+              ${_runOptionLabel(item, L)}
+            </option>
+          `,
+        )}
+      </select>
+
+      <div class="jr-toolbar-actions">
+        <button
+          type="button"
+          class="kc-btn-tonal jr-new-entry-btn"
+          data-toggle-composer="true"
+          aria-expanded=${composer.composerOpen ? "true" : "false"}
+          aria-controls=${composer.composerOpen ? "jr-composer-panel" : nothing}
+          @click=${() => composer.toggleComposer(run)}
+        >
+          <ha-icon icon=${composer.composerOpen ? "mdi:minus" : "mdi:plus"} aria-hidden="true"></ha-icon>
+          <span>${L.new_entry_btn}</span>
+        </button>
+
+        ${
+          showCaptureBtn
+            ? html`
+              <span class="jr-snap-wrap">
+                <button
+                  type="button"
+                  class="kc-icon-btn"
+                  data-capture-snapshot="true"
+                  aria-label=${captureBtnLabel}
+                  title=${captureBtnLabel}
+                  ?disabled=${!canCaptureNow || composer.capturingSnapshot}
+                  @click=${() => void composer.captureSnapshotNow(props.selectedCameraId)}
+                >
+                  <ha-icon
+                    class=${composer.capturingSnapshot ? "jr-spin" : ""}
+                    icon=${composer.capturingSnapshot ? "mdi:loading" : "mdi:camera-outline"}
+                    aria-hidden="true"
+                  ></ha-icon>
+                </button>
+                ${
+                  !canCaptureNow
+                    ? html`
+                      <kc-tooltip
+                        label=${L.snapshot_now_btn}
+                        text=${guardTip}
+                      ></kc-tooltip>
+                    `
+                    : nothing
+                }
+              </span>
+            `
+            : nothing
+        }
+
+        <button
+          type="button"
+          class="kc-icon-btn ${exportCtrl.open ? "is-active" : ""}"
+          data-toggle-export="true"
+          aria-label=${L.export_btn}
+          title=${L.export_btn}
+          aria-expanded=${exportCtrl.open ? "true" : "false"}
+          aria-controls=${exportCtrl.open ? "jr-export-panel" : nothing}
+          @click=${props.onToggleExport}
+        >
+          <ha-icon icon="mdi:download-outline" aria-hidden="true"></ha-icon>
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+interface JournalViewBarProps {
+  activeTab: TimelineFilter;
+  timelineCount: number;
+  snapshotCount: number;
+  showStarToggle: boolean;
+  starredOnly: boolean;
+  showCalendarToggle: boolean;
+  calendarOpen: boolean;
+  selectedDateKey: string | null;
+  searchOpen: boolean;
+  drawerFilterCount: number;
+  newestFirst: boolean;
+  labels: Readonly<Record<JournalCardI18nKey, string>>;
+  onSelectTab: (tab: TimelineFilter) => void;
+  onTabKeyDown: (ev: KeyboardEvent, tab: TimelineFilter) => void;
+  onToggleStarred: () => void;
+  onToggleCalendar: () => void;
+  onToggleSearch: () => void;
+  onToggleSort: () => void;
+}
+
+export function renderJournalViewBar(props: JournalViewBarProps): TemplateResult {
+  const L = props.labels;
+  const sortLabel = `${L.sort_order_label}: ${props.newestFirst ? L.sort_newest : L.sort_oldest}`;
+
+  return html`
+    <div class="jr-view-bar">
+      <div class="kc-segmented jr-tabs" role="tablist" aria-label=${L.timeline_bar_heading}>
+        ${(
+          [
+            ["all", L.tab_timeline, props.timelineCount],
+            ["photos", L.filter_photos, props.snapshotCount],
+          ] as const
+        ).map(([key, label, count]) => {
+          const selected = props.activeTab === key;
+          return html`
+            <button
+              type="button"
+              id=${`jr-tab-${key}`}
+              role="tab"
+              class="kc-seg-btn"
+              data-filter=${key}
+              aria-selected=${selected ? "true" : "false"}
+              aria-controls="jr-tabpanel"
+              tabindex=${selected ? "0" : "-1"}
+              @click=${() => props.onSelectTab(key)}
+              @keydown=${(ev: KeyboardEvent) => props.onTabKeyDown(ev, key)}
+            >
+              <span>${label}</span>
+              ${count > 0 ? html`<span class="jr-tab-count">${count}</span>` : nothing}
+            </button>
+          `;
+        })}
+      </div>
+
+      <div class="jr-view-controls">
+        ${
+          props.showStarToggle
+            ? html`
+              <button
+                type="button"
+                class="kc-icon-btn jr-toggle-icon ${props.starredOnly ? "is-active is-starred" : ""}"
+                data-toggle-starred="true"
+                aria-label=${L.filter_starred}
+                title=${L.filter_starred}
+                aria-pressed=${props.starredOnly ? "true" : "false"}
+                @click=${props.onToggleStarred}
+              >
+                <ha-icon
+                  icon=${props.starredOnly ? "mdi:star" : "mdi:star-outline"}
+                  aria-hidden="true"
+                ></ha-icon>
+              </button>
+            `
+            : nothing
+        }
+        ${
+          props.showCalendarToggle
+            ? html`
+              <button
+                type="button"
+                class="kc-icon-btn jr-toggle-icon ${props.calendarOpen || props.selectedDateKey ? "is-active" : ""}"
+                data-toggle-calendar="true"
+                aria-label=${L.calendar_toggle}
+                title=${L.calendar_toggle}
+                aria-expanded=${props.calendarOpen ? "true" : "false"}
+                aria-controls=${props.calendarOpen ? "jr-calendar-drawer" : nothing}
+                @click=${props.onToggleCalendar}
+              >
+                <ha-icon icon="mdi:calendar-month-outline" aria-hidden="true"></ha-icon>
+                ${
+                  !props.calendarOpen && props.selectedDateKey
+                    ? html`<span class="jr-active-dot" aria-hidden="true"></span>`
+                    : nothing
+                }
+              </button>
+            `
+            : nothing
+        }
+
+        <button
+          type="button"
+          class="kc-btn-secondary jr-filter-btn jr-search-toggle ${props.searchOpen || props.drawerFilterCount > 0 ? "is-active" : ""}"
+          data-toggle-search="true"
+          aria-label=${L.search_toggle}
+          title=${L.search_toggle}
+          aria-expanded=${props.searchOpen ? "true" : "false"}
+          aria-controls=${props.searchOpen ? "jr-search-panel" : nothing}
+          @click=${props.onToggleSearch}
+        >
+          <ha-icon icon="mdi:tune-variant" aria-hidden="true"></ha-icon>
+          <span>${L.filter_btn}</span>
+          ${
+            props.drawerFilterCount > 0
+              ? html`<span class="jr-filter-badge kc-tabular" data-filter-badge="true">${props.drawerFilterCount}</span>`
+              : nothing
+          }
+        </button>
+
+        <button
+          type="button"
+          class="kc-icon-btn jr-sort-icon-btn"
+          data-toggle-sort="true"
+          aria-label=${sortLabel}
+          title=${sortLabel}
+          @click=${props.onToggleSort}
+        >
+          <ha-icon
+            icon=${props.newestFirst ? "mdi:sort-descending" : "mdi:sort-ascending"}
+            aria-hidden="true"
+          ></ha-icon>
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+interface RunSummaryProps {
   run: JournalRunSummary;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
   phaseProgressTpl: TemplateResult | typeof nothing;
@@ -159,7 +408,7 @@ export function renderRunSummaryBlock(props: RunSummaryProps): TemplateResult {
   `;
 }
 
-export interface JournalSearchBarProps {
+interface JournalSearchBarProps {
   open: boolean;
   searchQuery: string;
   showTagFilters: boolean;
@@ -263,7 +512,7 @@ export function renderSearchBar(props: JournalSearchBarProps): TemplateResult | 
   `;
 }
 
-export interface ActiveFiltersProps {
+interface ActiveFiltersProps {
   lang?: string;
   selectedPhaseLabel: string | null;
   selectedTag: JournalTagMeta | null;

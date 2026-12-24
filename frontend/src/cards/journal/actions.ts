@@ -98,8 +98,6 @@ export async function addJournalEntryService(
     text: opts.text,
     tags: [...opts.tags],
     attach_snapshot: !isBackdatedOrArchived && !hasExplicitPhotos && opts.photoMode === "capture",
-    use_latest_snapshot:
-      !isBackdatedOrArchived && !hasExplicitPhotos && opts.photoMode === "latest",
   };
   if (opts.body?.trim()) {
     serviceData.body = opts.body.trim();

@@ -19,6 +19,7 @@ import type {
   JournalSnapshotItem,
   JournalTimelineItem,
 } from "../../types.ts";
+import { escapeAttrValue, focusAfterUpdate } from "../shared.ts";
 import {
   addJournalEntryService,
   captureSnapshotService,
@@ -30,7 +31,10 @@ import {
 import {
   addTagsToList,
   classifyPhotoRemoval,
+  createDefaultComposerDraft,
   type EntryEditDraft,
+  entryDraftHasContent,
+  type JournalEntryDraft,
   MAX_JOURNAL_SNAPSHOT_PATHS,
   PHOTO_PICKER_PAGE_SIZE,
   type PhotoAttachMode,
@@ -55,12 +59,7 @@ export interface JournalComposerOptions {
   onMediaRemoved: (filePath: string) => void;
 }
 
-function _escapeAttr(value: string): string {
-  if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
-    return CSS.escape(value);
-  }
-  return value.replace(/["\\]/g, "\\$&");
-}
+type MutationBusyFlag = "savingRun" | "submitting" | "updatingEntry" | "capturingSnapshot";
 
 export class JournalComposerController implements ReactiveController {
   private readonly _host: ReactiveControllerHost & HTMLElement;
@@ -70,21 +69,8 @@ export class JournalComposerController implements ReactiveController {
 
   public composerOpen = false;
   public backdateOpen = false;
-  public moreTagsOpen = false;
-  public tags: string[] = ["note"];
-  public customTagInput = "";
-  public noteText = "";
-  public bodyText = "";
-  public showBody = false;
-  public noteTimestamp = "";
-  public trichomeClear = "";
-  public trichomeCloudy = "";
-  public trichomeAmber = "";
-  public showTrichomes = false;
   public photoMode: PhotoAttachMode = "none";
-  public selectedSnapshotPaths: string[] = [];
-  public photoPickerOpen = false;
-  public photoPickerVisibleCount = PHOTO_PICKER_PAGE_SIZE;
+  public composerDraft: JournalEntryDraft = createDefaultComposerDraft();
 
   public editRunOpen = false;
   public runDraft: RunMetadataDraft | null = null;
@@ -126,21 +112,13 @@ export class JournalComposerController implements ReactiveController {
     this._deleteConfirm.handleKeydown(ev);
   };
 
-  private _focusSelectorAfterUpdate(selector: string, guard?: () => boolean): void {
-    void this._host.updateComplete.then(() => {
-      if (!this._host.isConnected) return;
-      if (guard && !guard()) return;
-      this._host.shadowRoot?.querySelector<HTMLElement>(selector)?.focus?.();
-    });
-  }
-
   closePanels(restoreFocusSelector?: string): void {
     if (!this.composerOpen && !this.editRunOpen) return;
     this.composerOpen = false;
     this.editRunOpen = false;
     this._host.requestUpdate();
     if (restoreFocusSelector) {
-      this._focusSelectorAfterUpdate(restoreFocusSelector);
+      focusAfterUpdate(this._host, restoreFocusSelector);
     }
   }
 
@@ -148,21 +126,8 @@ export class JournalComposerController implements ReactiveController {
     this._resetGen += 1;
     this.composerOpen = false;
     this.backdateOpen = false;
-    this.moreTagsOpen = false;
-    this.tags = ["note"];
-    this.customTagInput = "";
-    this.noteText = "";
-    this.bodyText = "";
-    this.showBody = false;
-    this.noteTimestamp = "";
-    this.trichomeClear = "";
-    this.trichomeCloudy = "";
-    this.trichomeAmber = "";
-    this.showTrichomes = false;
     this.photoMode = "none";
-    this.selectedSnapshotPaths = [];
-    this.photoPickerOpen = false;
-    this.photoPickerVisibleCount = PHOTO_PICKER_PAGE_SIZE;
+    this.composerDraft = createDefaultComposerDraft();
     this.editRunOpen = false;
     this.runDraft = null;
     this.savingRun = false;
@@ -175,16 +140,10 @@ export class JournalComposerController implements ReactiveController {
   }
 
   reconcilePhotoMode(payload: JournalPayload): void {
-    let changed = false;
     if (!payload.can_capture_snapshot_now && this.photoMode === "capture") {
       this.photoMode = "none";
-      changed = true;
+      this._host.requestUpdate();
     }
-    if (!payload.has_latest_snapshot && this.photoMode === "latest") {
-      this.photoMode = "none";
-      changed = true;
-    }
-    if (changed) this._host.requestUpdate();
   }
 
   reconcile(
@@ -200,8 +159,11 @@ export class JournalComposerController implements ReactiveController {
       changed = true;
     }
     const validPaths = new Set(snapshots.map((snap) => snap.file_path));
-    if (this.selectedSnapshotPaths.some((fp) => !validPaths.has(fp))) {
-      this.selectedSnapshotPaths = this.selectedSnapshotPaths.filter((fp) => validPaths.has(fp));
+    if (this.composerDraft.snapshotPaths.some((fp) => !validPaths.has(fp))) {
+      this.composerDraft = {
+        ...this.composerDraft,
+        snapshotPaths: this.composerDraft.snapshotPaths.filter((fp) => validPaths.has(fp)),
+      };
       changed = true;
     }
     if (this.editingEntry?.snapshotPaths.some((fp) => !validPaths.has(fp))) {
@@ -221,47 +183,151 @@ export class JournalComposerController implements ReactiveController {
       this.editRunOpen = false;
       this._options.onPanelOpen();
       this.backdateOpen = false;
-      this.moreTagsOpen = false;
-      this.photoPickerOpen = false;
-      this.photoPickerVisibleCount = PHOTO_PICKER_PAGE_SIZE;
-      this.noteTimestamp =
-        run.status === "completed" ? isoToDatetimeLocal(run.finished_at || run.started_at) : "";
+      this.composerDraft = {
+        ...this.composerDraft,
+        showMoreTags: false,
+        photoPickerOpen: false,
+        photoPickerVisibleCount: PHOTO_PICKER_PAGE_SIZE,
+        timestampLocal:
+          run.status === "completed" ? isoToDatetimeLocal(run.finished_at || run.started_at) : "",
+      };
       if (run.status === "completed") {
         this.photoMode = "none";
       }
-      this._focusSelectorAfterUpdate("#jr-note-input", () => this.composerOpen);
+      focusAfterUpdate(this._host, "#jr-note-input", () => this.composerOpen);
     }
     this._host.requestUpdate();
   }
 
-  togglePhotoPicker(): void {
-    this.photoPickerOpen = !this.photoPickerOpen;
-    if (this.photoPickerOpen) {
-      this.photoPickerVisibleCount = PHOTO_PICKER_PAGE_SIZE;
+  updateComposerDraft(patch: Partial<JournalEntryDraft>): void {
+    this.composerDraft = { ...this.composerDraft, ...patch };
+    this._host.requestUpdate();
+  }
+
+  toggleComposerPhotoPicker(): void {
+    const nextOpen = !this.composerDraft.photoPickerOpen;
+    this.updateComposerDraft({
+      photoPickerOpen: nextOpen,
+      photoPickerVisibleCount: nextOpen
+        ? PHOTO_PICKER_PAGE_SIZE
+        : this.composerDraft.photoPickerVisibleCount,
+    });
+  }
+
+  toggleComposerTrichomes(): void {
+    const nextShow = !this.composerDraft.showTrichomes;
+    const patch: Partial<JournalEntryDraft> = { showTrichomes: nextShow };
+    if (
+      nextShow &&
+      !this.composerDraft.trichomeClear &&
+      !this.composerDraft.trichomeCloudy &&
+      !this.composerDraft.trichomeAmber
+    ) {
+      patch.trichomeClear = "10";
+      patch.trichomeCloudy = "75";
+      patch.trichomeAmber = "15";
     }
-    this._host.requestUpdate();
+    this.updateComposerDraft(patch);
   }
 
-  loadMorePickerPhotos(): void {
-    this.photoPickerVisibleCount += PHOTO_PICKER_PAGE_SIZE;
-    this._host.requestUpdate();
-  }
-
-  toggleSnapshotSelection(filePath: string): void {
-    const clean = filePath.trim();
-    if (!clean) return;
-    if (this.selectedSnapshotPaths.includes(clean)) {
-      this.selectedSnapshotPaths = this.selectedSnapshotPaths.filter((fp) => fp !== clean);
-    } else if (this.selectedSnapshotPaths.length < MAX_JOURNAL_SNAPSHOT_PATHS) {
-      this.selectedSnapshotPaths = [...this.selectedSnapshotPaths, clean];
+  setComposerTimestamp(value: string): void {
+    this.composerDraft = { ...this.composerDraft, timestampLocal: value };
+    if (value.trim()) {
       this.photoMode = "none";
     }
     this._host.requestUpdate();
   }
 
-  removeSelectedSnapshot(filePath: string): void {
-    this.selectedSnapshotPaths = this.selectedSnapshotPaths.filter((fp) => fp !== filePath);
+  toggleBackdate(clearTimestampOnClose: boolean): void {
+    this.backdateOpen = !this.backdateOpen;
+    if (!this.backdateOpen && clearTimestampOnClose) {
+      this.composerDraft = { ...this.composerDraft, timestampLocal: "" };
+    }
     this._host.requestUpdate();
+  }
+
+  setPhotoMode(mode: PhotoAttachMode): void {
+    this.photoMode = mode;
+    if (mode !== "none") {
+      this.composerDraft = {
+        ...this.composerDraft,
+        snapshotPaths: [],
+        photoPickerOpen: false,
+      };
+    }
+    this._host.requestUpdate();
+  }
+
+  toggleDraftTag(target: "composer" | "edit", tagId: string): void {
+    const draft = target === "composer" ? this.composerDraft : this.editingEntry;
+    if (!draft) return;
+    const wasSelected = draft.tags.some((t) => t.toLowerCase() === tagId.toLowerCase());
+    const patch: Partial<JournalEntryDraft> = { tags: toggleTagInList(draft.tags, tagId) };
+    if (!wasSelected && tagId === "trichome_check") {
+      patch.showTrichomes = true;
+      if (
+        target === "composer" &&
+        !draft.trichomeClear &&
+        !draft.trichomeCloudy &&
+        !draft.trichomeAmber
+      ) {
+        patch.trichomeClear = "10";
+        patch.trichomeCloudy = "75";
+        patch.trichomeAmber = "15";
+      }
+    }
+    if (target === "composer") {
+      this.updateComposerDraft(patch);
+    } else {
+      this.updateEditingEntry(patch);
+    }
+  }
+
+  commitDraftCustomTag(target: "composer" | "edit"): void {
+    const draft = target === "composer" ? this.composerDraft : this.editingEntry;
+    if (!draft) return;
+    const raw = draft.customTagInput.trim();
+    if (!raw) return;
+    const patch: Partial<JournalEntryDraft> = {
+      tags: addTagsToList(draft.tags, raw, this._options.getPayload()?.preset_tags),
+      customTagInput: "",
+    };
+    if (target === "composer") {
+      this.updateComposerDraft(patch);
+    } else {
+      this.updateEditingEntry(patch);
+    }
+  }
+
+  toggleDraftPhoto(target: "composer" | "edit", filePath: string): void {
+    const clean = filePath.trim();
+    if (!clean) return;
+    if (target === "composer") {
+      const cur = this.composerDraft.snapshotPaths;
+      if (cur.includes(clean)) {
+        this.updateComposerDraft({ snapshotPaths: cur.filter((fp) => fp !== clean) });
+      } else if (cur.length < MAX_JOURNAL_SNAPSHOT_PATHS) {
+        this.photoMode = "none";
+        this.updateComposerDraft({ snapshotPaths: [...cur, clean] });
+      }
+      return;
+    }
+    if (!this.editingEntry) return;
+    const cur = this.editingEntry.snapshotPaths;
+    if (cur.includes(clean)) {
+      this.updateEditingEntry({ snapshotPaths: cur.filter((fp) => fp !== clean) });
+    } else if (cur.length < MAX_JOURNAL_SNAPSHOT_PATHS) {
+      const snaps = this._options.getPayload()?.snapshots || [];
+      const matched = snaps.find((s) => s.file_path === clean);
+      const nextExcl = { ...this.editingEntry.mediaTimelapseExclusions };
+      if (matched && matched.source === "camera" && !(clean in nextExcl)) {
+        nextExcl[clean] = Boolean(matched.exclude_from_timelapse);
+      }
+      this.updateEditingEntry({
+        snapshotPaths: [...cur, clean],
+        mediaTimelapseExclusions: nextExcl,
+      });
+    }
   }
 
   toggleEditRun(run: JournalRunSummary): void {
@@ -281,7 +347,7 @@ export class JournalComposerController implements ReactiveController {
           run.expected_harvest_day != null ? String(run.expected_harvest_day) : "",
         harvestSlotPreference: run.harvest_slot_preference || "any_time",
       };
-      this._focusSelectorAfterUpdate("#jr-meta-name", () => this.editRunOpen);
+      focusAfterUpdate(this._host, "#jr-meta-name", () => this.editRunOpen);
     }
     this._host.requestUpdate();
   }
@@ -297,94 +363,8 @@ export class JournalComposerController implements ReactiveController {
     this.runDraft = null;
     this._host.requestUpdate();
     if (restoreFocus) {
-      this._focusSelectorAfterUpdate('[data-toggle-edit-run="true"]');
+      focusAfterUpdate(this._host, '[data-toggle-edit-run="true"]');
     }
-  }
-
-  toggleComposerMoreTags(): void {
-    this.moreTagsOpen = !this.moreTagsOpen;
-    this._host.requestUpdate();
-  }
-
-  toggleComposerTag(tagId: string): void {
-    const wasSelected = this.tags.some((t) => t.toLowerCase() === tagId.toLowerCase());
-    this.tags = toggleTagInList(this.tags, tagId);
-    if (!wasSelected && tagId === "trichome_check") {
-      this.showTrichomes = true;
-      if (!this.trichomeClear && !this.trichomeCloudy && !this.trichomeAmber) {
-        this.trichomeClear = "10";
-        this.trichomeCloudy = "75";
-        this.trichomeAmber = "15";
-      }
-    }
-    this._host.requestUpdate();
-  }
-
-  setComposerCustomTagInput(value: string): void {
-    this.customTagInput = value;
-    this._host.requestUpdate();
-  }
-
-  commitComposerCustomTag(): void {
-    const raw = this.customTagInput.trim();
-    if (!raw) return;
-    this.tags = addTagsToList(this.tags, raw, this._options.getPayload()?.preset_tags);
-    this.customTagInput = "";
-    this._host.requestUpdate();
-  }
-
-  toggleComposerBody(): void {
-    this.showBody = !this.showBody;
-    this._host.requestUpdate();
-  }
-
-  setBodyText(value: string): void {
-    this.bodyText = value;
-    this._host.requestUpdate();
-  }
-
-  toggleComposerTrichomes(): void {
-    this.showTrichomes = !this.showTrichomes;
-    if (this.showTrichomes && !this.trichomeClear && !this.trichomeCloudy && !this.trichomeAmber) {
-      this.trichomeClear = "10";
-      this.trichomeCloudy = "75";
-      this.trichomeAmber = "15";
-    }
-    this._host.requestUpdate();
-  }
-
-  setTrichomeField(field: "clear" | "cloudy" | "amber", value: string): void {
-    if (field === "clear") this.trichomeClear = value;
-    else if (field === "cloudy") this.trichomeCloudy = value;
-    else this.trichomeAmber = value;
-    this._host.requestUpdate();
-  }
-
-  setNoteText(value: string): void {
-    this.noteText = value;
-    this._host.requestUpdate();
-  }
-
-  setNoteTimestamp(value: string): void {
-    this.noteTimestamp = value;
-    this._host.requestUpdate();
-  }
-
-  toggleBackdate(clearTimestampOnClose: boolean): void {
-    this.backdateOpen = !this.backdateOpen;
-    if (!this.backdateOpen && clearTimestampOnClose) {
-      this.noteTimestamp = "";
-    }
-    this._host.requestUpdate();
-  }
-
-  setPhotoMode(mode: PhotoAttachMode): void {
-    this.photoMode = mode;
-    if (mode !== "none") {
-      this.selectedSnapshotPaths = [];
-      this.photoPickerOpen = false;
-    }
-    this._host.requestUpdate();
   }
 
   startEditEntry(item: JournalTimelineItem): void {
@@ -422,8 +402,9 @@ export class JournalComposerController implements ReactiveController {
       photoPickerVisibleCount: PHOTO_PICKER_PAGE_SIZE,
     };
     this._host.requestUpdate();
-    const esc = _escapeAttr(entryId);
-    this._focusSelectorAfterUpdate(
+    const esc = escapeAttrValue(entryId);
+    focusAfterUpdate(
+      this._host,
       `[data-edit-text="${esc}"]`,
       () => this.editingEntry?.entryId === entryId,
     );
@@ -433,50 +414,6 @@ export class JournalComposerController implements ReactiveController {
     if (!this.editingEntry) return;
     this.editingEntry = { ...this.editingEntry, ...patch };
     this._host.requestUpdate();
-  }
-
-  toggleEditTag(tagId: string): void {
-    if (!this.editingEntry) return;
-    const wasSelected = this.editingEntry.tags.some((t) => t.toLowerCase() === tagId.toLowerCase());
-    const nextTags = toggleTagInList(this.editingEntry.tags, tagId);
-    const patch: Partial<EntryEditDraft> = { tags: nextTags };
-    if (!wasSelected && tagId === "trichome_check") {
-      patch.showTrichomes = true;
-    }
-    this.updateEditingEntry(patch);
-  }
-
-  commitEditCustomTag(): void {
-    if (!this.editingEntry) return;
-    const raw = this.editingEntry.customTagInput.trim();
-    if (!raw) return;
-    const nextTags = addTagsToList(
-      this.editingEntry.tags,
-      raw,
-      this._options.getPayload()?.preset_tags,
-    );
-    this.updateEditingEntry({ tags: nextTags, customTagInput: "" });
-  }
-
-  toggleEditPhoto(filePath: string): void {
-    if (!this.editingEntry) return;
-    const clean = filePath.trim();
-    if (!clean) return;
-    const cur = this.editingEntry.snapshotPaths;
-    if (cur.includes(clean)) {
-      this.updateEditingEntry({ snapshotPaths: cur.filter((fp) => fp !== clean) });
-    } else if (cur.length < MAX_JOURNAL_SNAPSHOT_PATHS) {
-      const snaps = this._options.getPayload()?.snapshots || [];
-      const matched = snaps.find((s) => s.file_path === clean);
-      const nextExcl = { ...this.editingEntry.mediaTimelapseExclusions };
-      if (matched && matched.source === "camera" && !(clean in nextExcl)) {
-        nextExcl[clean] = Boolean(matched.exclude_from_timelapse);
-      }
-      this.updateEditingEntry({
-        snapshotPaths: [...cur, clean],
-        mediaTimelapseExclusions: nextExcl,
-      });
-    }
   }
 
   toggleEditMediaTimelapse(filePath: string): void {
@@ -495,16 +432,14 @@ export class JournalComposerController implements ReactiveController {
     this.editingEntry = null;
     this._host.requestUpdate();
     if (restoreFocus && prevId) {
-      const esc = _escapeAttr(prevId);
-      this._focusSelectorAfterUpdate(
-        `[data-entry-menu-toggle="${esc}"], [data-edit-entry="${esc}"]`,
-      );
+      const esc = escapeAttrValue(prevId);
+      focusAfterUpdate(this._host, `[data-entry-menu-toggle="${esc}"], [data-edit-entry="${esc}"]`);
     }
   }
 
   toggleConfirmDeleteEntry(entryId: string): void {
     this.editingEntry = null;
-    const esc = _escapeAttr(entryId);
+    const esc = escapeAttrValue(entryId);
     this._deleteConfirm.open(entryId, {
       open: `[data-confirm-entry-cancel="${esc}"]`,
       returnPrimary: `[data-entry-menu-toggle="${esc}"]`,
@@ -518,164 +453,166 @@ export class JournalComposerController implements ReactiveController {
     }
   }
 
-  async saveRunMetadata(ev: Event): Promise<void> {
-    ev.preventDefault();
+  private _resolveContext(): {
+    hass: HomeAssistant;
+    payload: JournalPayload;
+    run: JournalRunSummary;
+    entityId: string;
+    L: Readonly<Record<JournalCardI18nKey, string>>;
+  } | null {
     const hass = this._options.getHass();
     const payload = this._options.getPayload();
     const run = payload?.selected_run;
-    const draft = this.runDraft;
     const entityId = payload?.status_entity_id || this._options.getFallbackEntity();
-    const L = this._options.getLabels();
-    if (!hass || !entityId || !run || !draft || this.savingRun) return;
+    if (!hass || !payload || !run || !entityId) return null;
+    return { hass, payload, run, entityId, L: this._options.getLabels() };
+  }
 
+  private async _runMutation<T = void>(opts: {
+    busyFlag: MutationBusyFlag;
+    runSelector: string;
+    errorPrefix: string;
+    routeErrorToLightbox?: boolean;
+    execute: () => Promise<T>;
+    onSuccess: (result: T) => void;
+  }): Promise<boolean> {
     const actionGen = this._options.getActionGen?.();
     const resetGen = this._resetGen;
-    this.savingRun = true;
+    this[opts.busyFlag] = true;
     this._options.setFeedback("", "");
+    if (opts.routeErrorToLightbox) {
+      this._options.setLightboxActionError?.("");
+    }
     this._host.requestUpdate();
     try {
-      const targetRunId = run.status === "completed" ? run.run_id : "current";
-      await saveRunMetadataService(hass, entityId, targetRunId, draft);
-      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
-      showToast(L.run_updated, { host: this._host, kind: "success" });
-      this.editRunOpen = false;
-      this.runDraft = null;
-      this._host.requestUpdate();
-      await this._options.reloadRun(run.selector);
+      const result = await opts.execute();
+      if (!this._options.isActiveMutationTarget(opts.runSelector, actionGen)) return false;
+      opts.onSuccess(result);
+      await this._options.reloadRun(opts.runSelector);
+      return true;
     } catch (err) {
-      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
-      const msg = extractHaErrorMessage(err);
-      this._options.setFeedback(`${L.save_error} ${msg}`, "is-error");
+      if (!this._options.isActiveMutationTarget(opts.runSelector, actionGen)) return false;
+      const errText = `${opts.errorPrefix} ${extractHaErrorMessage(err)}`;
+      if (
+        opts.routeErrorToLightbox &&
+        this._options.isLightboxOpen?.() &&
+        this._options.setLightboxActionError
+      ) {
+        this._options.setLightboxActionError(errText);
+      } else {
+        this._options.setFeedback(errText, "is-error");
+      }
+      return false;
     } finally {
       if (this._isCurrentGen(actionGen, resetGen)) {
-        this.savingRun = false;
+        this[opts.busyFlag] = false;
         if (this._host.isConnected) {
           this._host.requestUpdate();
         }
       }
     }
+  }
+
+  async saveRunMetadata(ev: Event): Promise<void> {
+    ev.preventDefault();
+    const ctx = this._resolveContext();
+    const draft = this.runDraft;
+    if (!ctx || !draft || this.savingRun) return;
+    await this._runMutation({
+      busyFlag: "savingRun",
+      runSelector: ctx.run.selector,
+      errorPrefix: ctx.L.save_error,
+      execute: () =>
+        saveRunMetadataService(
+          ctx.hass,
+          ctx.entityId,
+          ctx.run.status === "completed" ? ctx.run.run_id : "current",
+          draft,
+        ),
+      onSuccess: () => {
+        showToast(ctx.L.run_updated, { host: this._host, kind: "success" });
+        this.editRunOpen = false;
+        this.runDraft = null;
+        this._host.requestUpdate();
+      },
+    });
   }
 
   async submitEntry(ev: Event): Promise<void> {
     ev.preventDefault();
-    const hass = this._options.getHass();
-    const payload = this._options.getPayload();
-    const run = payload?.selected_run;
-    const entityId = payload?.status_entity_id || this._options.getFallbackEntity();
-    const text = this.noteText.trim();
-    const body = this.bodyText.trim();
-    const L = this._options.getLabels();
-    const finalTags = this.customTagInput.trim()
-      ? addTagsToList(this.tags, this.customTagInput, payload?.preset_tags)
-      : this.tags;
-    const tri = this.showTrichomes
-      ? parseOptionalTrichomeDraft(this.trichomeClear, this.trichomeCloudy, this.trichomeAmber)
+    const ctx = this._resolveContext();
+    if (!ctx || this.submitting) return;
+    const d = this.composerDraft;
+    const text = d.text.trim();
+    const body = d.body.trim();
+    const finalTags = d.customTagInput.trim()
+      ? addTagsToList(d.tags, d.customTagInput, ctx.payload.preset_tags)
+      : d.tags;
+    const tri = d.showTrichomes
+      ? parseOptionalTrichomeDraft(d.trichomeClear, d.trichomeCloudy, d.trichomeAmber)
       : { provided: false, valid: true, sum: 0, clear: 0, cloudy: 0, amber: 0 };
-    const hasMedia = this.photoMode !== "none" || this.selectedSnapshotPaths.length > 0;
-    const hasContent = Boolean(
-      text || body || hasMedia || tri.provided || finalTags.includes("phase_change"),
-    );
-    if (!hass || !entityId || !run || !hasContent || !tri.valid || this.submitting) return;
+    const hasContent = entryDraftHasContent({
+      text,
+      body,
+      snapshotCount: d.snapshotPaths.length,
+      attachLivePhoto: this.photoMode !== "none",
+      trichomesProvided: tri.provided,
+      tags: finalTags,
+    });
+    if (!hasContent || !tri.valid) return;
 
-    const actionGen = this._options.getActionGen?.();
-    const resetGen = this._resetGen;
-    this.submitting = true;
-    this._options.setFeedback("", "");
-    this._host.requestUpdate();
-    try {
-      const { snapshotStatus: snapStatus, isoTimestamp: isoTs } = await addJournalEntryService(
-        hass,
-        entityId,
-        {
-          runId: run.run_id,
-          isArchivedRun: run.status === "completed",
+    await this._runMutation({
+      busyFlag: "submitting",
+      runSelector: ctx.run.selector,
+      errorPrefix: ctx.L.save_error,
+      execute: () =>
+        addJournalEntryService(ctx.hass, ctx.entityId, {
+          runId: ctx.run.run_id,
+          isArchivedRun: ctx.run.status === "completed",
           text,
           body,
           tags: finalTags,
-          noteTimestamp: this.noteTimestamp,
+          noteTimestamp: d.timestampLocal,
           photoMode: this.photoMode,
-          snapshotPaths: this.selectedSnapshotPaths,
+          snapshotPaths: d.snapshotPaths,
           trichomeReading: tri.provided
             ? { clear: tri.clear, cloudy: tri.cloudy, amber: tri.amber }
             : null,
-        },
-      );
-
-      if (!this._host.isConnected) return;
-      const stillActiveRun = this._options.isActiveMutationTarget(run.selector, actionGen);
-      if (stillActiveRun) {
-        this.tags = ["note"];
-        this.moreTagsOpen = false;
-        this.noteText = "";
-        this.bodyText = "";
-        this.showBody = false;
-        this.customTagInput = "";
-        this.noteTimestamp = "";
-        this.trichomeClear = "";
-        this.trichomeCloudy = "";
-        this.trichomeAmber = "";
-        this.showTrichomes = false;
+        }),
+      onSuccess: ({ snapshotStatus: snapStatus, isoTimestamp: isoTs }) => {
+        this.composerDraft = createDefaultComposerDraft();
         this.backdateOpen = false;
         this.photoMode = "none";
-        this.selectedSnapshotPaths = [];
-        this.photoPickerOpen = false;
-        this.photoPickerVisibleCount = PHOTO_PICKER_PAGE_SIZE;
         this.composerOpen = false;
         this._host.requestUpdate();
-      }
 
-      if (snapStatus === "dark_period_flowering_guard") {
-        const warnMsg = L.saved_photo_blocked_flower;
-        if (stillActiveRun) {
+        if (snapStatus === "dark_period_flowering_guard" || snapStatus === "dark_period_guard") {
+          const warnMsg =
+            snapStatus === "dark_period_flowering_guard"
+              ? ctx.L.saved_photo_blocked_flower
+              : ctx.L.saved_photo_blocked_dark;
           this._options.setFeedback(warnMsg, "is-warn");
           showToast(warnMsg, { host: this._host, kind: "warning", durationMs: 5500 });
-        }
-      } else if (snapStatus === "dark_period_guard") {
-        const warnMsg = L.saved_photo_blocked_dark;
-        if (stillActiveRun) {
-          this._options.setFeedback(warnMsg, "is-warn");
-          showToast(warnMsg, { host: this._host, kind: "warning", durationMs: 5500 });
-        }
-      } else if (stillActiveRun) {
-        if (snapStatus === "captured") {
-          showToast(L.saved_with_photo, { host: this._host, kind: "success" });
+        } else if (snapStatus === "captured") {
+          showToast(ctx.L.saved_with_photo, { host: this._host, kind: "success" });
         } else if (snapStatus === "skipped_backdated" || isoTs) {
-          showToast(L.saved_backdated, { host: this._host, kind: "success" });
+          showToast(ctx.L.saved_backdated, { host: this._host, kind: "success" });
         } else {
-          showToast(L.saved_ok, { host: this._host, kind: "success" });
+          showToast(ctx.L.saved_ok, { host: this._host, kind: "success" });
         }
-      }
-
-      if (stillActiveRun) {
-        await this._options.reloadRun(run.selector);
-      }
-    } catch (err) {
-      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
-      const msg = extractHaErrorMessage(err);
-      this._options.setFeedback(`${L.save_error} ${msg}`, "is-error");
-    } finally {
-      if (this._isCurrentGen(actionGen, resetGen)) {
-        this.submitting = false;
-        if (this._host.isConnected) {
-          this._host.requestUpdate();
-        }
-      }
-    }
+      },
+    });
   }
 
   async saveEntryEdit(ev: Event): Promise<void> {
     ev.preventDefault();
-    const hass = this._options.getHass();
-    const payload = this._options.getPayload();
-    const run = payload?.selected_run;
+    const ctx = this._resolveContext();
     const rawDraft = this.editingEntry;
-    const entityId = payload?.status_entity_id || this._options.getFallbackEntity();
-    const L = this._options.getLabels();
-    if (!hass || !entityId || !run || !rawDraft || this.submitting || this.updatingEntry) return;
+    if (!ctx || !rawDraft || this.submitting || this.updatingEntry) return;
     const draft: EntryEditDraft = rawDraft.customTagInput.trim()
       ? {
           ...rawDraft,
-          tags: addTagsToList(rawDraft.tags, rawDraft.customTagInput, payload?.preset_tags),
+          tags: addTagsToList(rawDraft.tags, rawDraft.customTagInput, ctx.payload.preset_tags),
           customTagInput: "",
         }
       : rawDraft;
@@ -686,84 +623,47 @@ export class JournalComposerController implements ReactiveController {
       draft.trichomeCloudy,
       draft.trichomeAmber,
     );
-    const hasContent = Boolean(
-      trimmed ||
-        draft.body.trim() ||
-        draft.snapshotPaths.length > 0 ||
-        (showTrichomes && tri.provided) ||
-        draft.tags.includes("phase_change"),
-    );
+    const hasContent = entryDraftHasContent({
+      text: trimmed,
+      body: draft.body,
+      snapshotCount: draft.snapshotPaths.length,
+      trichomesProvided: showTrichomes && tri.provided,
+      tags: draft.tags,
+    });
     if (!hasContent || (showTrichomes && !tri.valid)) return;
 
-    const actionGen = this._options.getActionGen?.();
-    const resetGen = this._resetGen;
-    this.submitting = true;
-    this._options.setFeedback("", "");
-    this._host.requestUpdate();
-    try {
-      await updateJournalEntryService(hass, entityId, run.run_id, draft, trimmed);
-      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
-      showToast(L.entry_updated, { host: this._host, kind: "success" });
-      this.editingEntry = null;
-      this._host.requestUpdate();
-      await this._options.reloadRun(run.selector);
-    } catch (err) {
-      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
-      const msg = extractHaErrorMessage(err);
-      this._options.setFeedback(`${L.save_error} ${msg}`, "is-error");
-    } finally {
-      if (this._isCurrentGen(actionGen, resetGen)) {
-        this.submitting = false;
-        if (this._host.isConnected) {
-          this._host.requestUpdate();
-        }
-      }
-    }
+    await this._runMutation({
+      busyFlag: "submitting",
+      runSelector: ctx.run.selector,
+      errorPrefix: ctx.L.save_error,
+      execute: () =>
+        updateJournalEntryService(ctx.hass, ctx.entityId, ctx.run.run_id, draft, trimmed),
+      onSuccess: () => {
+        showToast(ctx.L.entry_updated, { host: this._host, kind: "success" });
+        this.editingEntry = null;
+        this._host.requestUpdate();
+      },
+    });
   }
 
   async deleteEntry(entryId: string, toastMessage?: string): Promise<boolean> {
-    const hass = this._options.getHass();
-    const payload = this._options.getPayload();
-    const run = payload?.selected_run;
-    const entityId = payload?.status_entity_id || this._options.getFallbackEntity();
-    const L = this._options.getLabels();
-    if (!hass || !entityId || !run || this.submitting || this.updatingEntry) return false;
-
-    const actionGen = this._options.getActionGen?.();
-    const resetGen = this._resetGen;
-    this.submitting = true;
-    this._options.setFeedback("", "");
-    this._options.setLightboxActionError?.("");
-    this._host.requestUpdate();
-    try {
-      await deleteJournalEntryService(hass, entityId, run.run_id, entryId);
-      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return false;
-      showToast(toastMessage ?? L.entry_deleted, { host: this._host, kind: "success" });
-      this._deleteConfirm.close(false);
-      if (this.editingEntry?.entryId === entryId) {
-        this.editingEntry = null;
-      }
-      this._host.requestUpdate();
-      await this._options.reloadRun(run.selector);
-      return true;
-    } catch (err) {
-      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return false;
-      const msg = extractHaErrorMessage(err);
-      const errText = `${L.delete_error} ${msg}`;
-      if (this._options.isLightboxOpen?.() && this._options.setLightboxActionError) {
-        this._options.setLightboxActionError(errText);
-      } else {
-        this._options.setFeedback(errText, "is-error");
-      }
-      return false;
-    } finally {
-      if (this._isCurrentGen(actionGen, resetGen)) {
-        this.submitting = false;
-        if (this._host.isConnected) {
-          this._host.requestUpdate();
+    const ctx = this._resolveContext();
+    if (!ctx || this.submitting || this.updatingEntry) return false;
+    return this._runMutation({
+      busyFlag: "submitting",
+      runSelector: ctx.run.selector,
+      errorPrefix: ctx.L.delete_error,
+      routeErrorToLightbox: true,
+      execute: () => deleteJournalEntryService(ctx.hass, ctx.entityId, ctx.run.run_id, entryId),
+      onSuccess: () => {
+        showToast(toastMessage ?? ctx.L.entry_deleted, { host: this._host, kind: "success" });
+        this._deleteConfirm.close(false);
+        if (this.editingEntry?.entryId === entryId) {
+          this.editingEntry = null;
         }
-      }
-    }
+        this._host.requestUpdate();
+      },
+    });
   }
 
   async patchEntry(
@@ -777,44 +677,20 @@ export class JournalComposerController implements ReactiveController {
     onSuccess?: () => void,
     toastMessage?: string,
   ): Promise<void> {
-    const hass = this._options.getHass();
-    const payload = this._options.getPayload();
-    const run = payload?.selected_run;
-    const entityId = payload?.status_entity_id || this._options.getFallbackEntity();
-    const L = this._options.getLabels();
-    if (!hass || !entityId || !run || !entryId || this.updatingEntry || this.submitting) {
-      return;
-    }
-
-    const actionGen = this._options.getActionGen?.();
-    const resetGen = this._resetGen;
-    this.updatingEntry = true;
-    this._options.setFeedback("", "");
-    this._options.setLightboxActionError?.("");
-    this._host.requestUpdate();
-    try {
-      await patchJournalEntryService(hass, entityId, run.run_id, entryId, patch);
-      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
-      showToast(toastMessage ?? L.entry_updated, { host: this._host, kind: "success" });
-      onSuccess?.();
-      await this._options.reloadRun(run.selector);
-    } catch (err) {
-      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
-      const msg = extractHaErrorMessage(err);
-      const errText = `${L.save_error} ${msg}`;
-      if (this._options.isLightboxOpen?.() && this._options.setLightboxActionError) {
-        this._options.setLightboxActionError(errText);
-      } else {
-        this._options.setFeedback(errText, "is-error");
-      }
-    } finally {
-      if (this._isCurrentGen(actionGen, resetGen)) {
-        this.updatingEntry = false;
-        if (this._host.isConnected) {
-          this._host.requestUpdate();
-        }
-      }
-    }
+    const ctx = this._resolveContext();
+    if (!ctx || !entryId || this.updatingEntry || this.submitting) return;
+    await this._runMutation({
+      busyFlag: "updatingEntry",
+      runSelector: ctx.run.selector,
+      errorPrefix: ctx.L.save_error,
+      routeErrorToLightbox: true,
+      execute: () =>
+        patchJournalEntryService(ctx.hass, ctx.entityId, ctx.run.run_id, entryId, patch),
+      onSuccess: () => {
+        showToast(toastMessage ?? ctx.L.entry_updated, { host: this._host, kind: "success" });
+        onSuccess?.();
+      },
+    });
   }
 
   /** Remove one photo from an entry (or delete the whole entry if it had no other content). */
@@ -826,21 +702,18 @@ export class JournalComposerController implements ReactiveController {
     const L = this._options.getLabels();
     const removalMode = classifyPhotoRemoval(timeline, entryId, filePath);
     const toastMessage = removalMode === "unlink_shared" ? L.snapshot_unlinked : L.snapshot_deleted;
-    if (!entry) {
-      if (await this.deleteEntry(entryId, toastMessage)) {
-        this._options.onMediaRemoved(filePath);
-      }
-      return;
-    }
-    const remainingPaths = (entry.media || [])
+    const remainingPaths = (entry?.media || [])
       .map((m) => m.file_path)
       .filter((fp) => fp !== filePath);
     const hasOtherContent = Boolean(
-      remainingPaths.length > 0 ||
-        entry.text?.trim() ||
-        entry.body?.trim() ||
-        entry.trichome_reading ||
-        entry.tags?.includes("phase_change"),
+      entry &&
+        entryDraftHasContent({
+          text: entry.text,
+          body: entry.body,
+          snapshotCount: remainingPaths.length,
+          trichomesProvided: Boolean(entry.trichome_reading),
+          tags: entry.tags,
+        }),
     );
     if (!hasOtherContent) {
       if (await this.deleteEntry(entryId, toastMessage)) {
@@ -857,42 +730,16 @@ export class JournalComposerController implements ReactiveController {
   }
 
   async captureSnapshotNow(cameraEntityId?: string | null): Promise<void> {
-    const hass = this._options.getHass();
-    const payload = this._options.getPayload();
-    const run = payload?.selected_run;
-    const entityId = payload?.status_entity_id || this._options.getFallbackEntity();
-    const L = this._options.getLabels();
-    if (
-      !hass ||
-      !entityId ||
-      !run ||
-      !payload?.can_capture_snapshot_now ||
-      this.capturingSnapshot
-    ) {
-      return;
-    }
-
-    const actionGen = this._options.getActionGen?.();
-    const resetGen = this._resetGen;
-    this.capturingSnapshot = true;
-    this._options.setFeedback("", "");
-    this._host.requestUpdate();
-    try {
-      await captureSnapshotService(hass, entityId, cameraEntityId);
-      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
-      showToast(L.snapshot_captured, { host: this._host, kind: "success" });
-      await this._options.reloadRun(run.selector);
-    } catch (err) {
-      if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
-      const msg = extractHaErrorMessage(err);
-      this._options.setFeedback(`${L.snapshot_capture_error} ${msg}`, "is-error");
-    } finally {
-      if (this._isCurrentGen(actionGen, resetGen)) {
-        this.capturingSnapshot = false;
-        if (this._host.isConnected) {
-          this._host.requestUpdate();
-        }
-      }
-    }
+    const ctx = this._resolveContext();
+    if (!ctx?.payload.can_capture_snapshot_now || this.capturingSnapshot) return;
+    await this._runMutation({
+      busyFlag: "capturingSnapshot",
+      runSelector: ctx.run.selector,
+      errorPrefix: ctx.L.snapshot_capture_error,
+      execute: () => captureSnapshotService(ctx.hass, ctx.entityId, cameraEntityId),
+      onSuccess: () => {
+        showToast(ctx.L.snapshot_captured, { host: this._host, kind: "success" });
+      },
+    });
   }
 }

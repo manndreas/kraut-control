@@ -9,21 +9,6 @@ export const JOURNAL_BASE_STYLES = css`
   ha-card {
     container-name: jr-card;
     padding: 14px 16px 13px;
-    --jr-primary-text: color-mix(in srgb, var(--primary-color, #03a9f4) 56%, var(--primary-text-color));
-    --jr-primary-icon: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
-    --jr-muted-on-subtle: color-mix(in srgb, var(--secondary-text-color) 70%, var(--primary-text-color));
-  }
-
-  .jr-sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-    border: 0;
   }
 
   ha-icon {
@@ -84,7 +69,7 @@ export const JOURNAL_BASE_STYLES = css`
   .jr-meta-edit-btn.is-active {
     border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 52%, transparent);
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, transparent);
-    color: var(--jr-primary-icon);
+    color: var(--kc-primary-icon);
   }
 
   .jr-snap-wrap {

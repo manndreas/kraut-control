@@ -8,6 +8,7 @@ import {
   formatCompactDecimal,
   formatDecimal,
   formatDuration,
+  formatGeneticsLabel as formatGeneticsLabelWithMap,
   formatPercent,
 } from "../../shared/format.ts";
 import type { LightCyclePayload } from "../../types.ts";
@@ -278,18 +279,7 @@ export function formatGeneticsLabel(
   geneticsType: string | null | undefined,
   lang?: string,
 ): string | null {
-  const norm = String(geneticsType || "")
-    .trim()
-    .toLowerCase();
-  if (!norm) return null;
-  const resolved = resolveCardLabels(LIGHT_CYCLE_I18N, lang);
-  if (norm === "autoflower") {
-    return resolved.genetics_autoflower;
-  }
-  if (norm === "photoperiod") {
-    return resolved.genetics_photoperiod;
-  }
-  return geneticsType ? String(geneticsType) : null;
+  return formatGeneticsLabelWithMap(geneticsType, resolveCardLabels(LIGHT_CYCLE_I18N, lang));
 }
 
 /**

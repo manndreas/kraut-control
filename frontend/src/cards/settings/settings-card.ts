@@ -36,7 +36,6 @@ import { showToast } from "../../toast.ts";
 import type {
   HomeAssistant,
   SettingsCatalogPayload,
-  SettingsEntityControl,
   SettingsGroupPayload,
   SettingsGrowboxPayload,
   SettingsOptionControl,
@@ -48,36 +47,38 @@ import {
   callHaService,
   dispatchMoreInfo,
   escapeAttrValue,
+  focusAfterUpdate,
   navigateToLovelacePath,
   renderCardEmptyState,
   renderCardErrorBox,
+  renderDismissibleAlert,
   resolveCardLang,
   tCard,
 } from "../shared.ts";
 import {
   type ActiveLimitJumpItem,
   buildScopeOptions,
-  clampAndRoundNumber,
   collectActiveLimitRows,
   countHiddenExpertRows,
   extractSharedLungRooms,
   filterRowsByExpertVisibility,
+  findCatalogRow,
   findSharedLungRoomForGroup,
   formatOptionCandidateDisplay,
-  growboxOwnRows,
   isAdminAccessBlocked,
   isHiddenByExpertMode,
   isRowActiveLimit,
+  iterScopeGroups,
   resolveDefaultGrowboxCategory,
   rowNeedsConfirmation,
   type SettingsCardConfig,
-  type SettingsFilterMode,
   type SharedLungRoomScope,
   searchCatalogAcrossScopes,
 } from "./helpers.ts";
 import { SettingsPortabilityController } from "./portability_controller.ts";
 import type { PendingOptionConfirm, SettingsRowRenderContext } from "./render_controls.ts";
 import {
+  collectRailData,
   renderActiveLimitsBanner,
   renderCategoryRail,
   renderMobileCategoryBar,
@@ -88,27 +89,7 @@ import { renderPortabilityDrawer } from "./render_portability.ts";
 import { renderSettingsGroup, renderUnconfiguredGroups } from "./render_sections.ts";
 import { SETTINGS_CARD_STYLES } from "./styles.ts";
 
-export type { SettingsCardConfig, SettingsFilterMode };
-
-function findCatalogRow(
-  data: SettingsCatalogPayload | null,
-  rowId: string,
-): SettingsRowItem | null {
-  if (!data?.found) return null;
-  if (data.global_group) {
-    for (const row of data.global_group.rows) {
-      if (row.id === rowId) return row;
-    }
-  }
-  for (const box of data.growboxes) {
-    for (const grp of box.groups) {
-      for (const row of grp.rows) {
-        if (row.id === rowId) return row;
-      }
-    }
-  }
-  return null;
-}
+export type { SettingsCardConfig };
 
 export class KrautControlSettingsCard extends LitElement {
   static override styles = [
@@ -166,10 +147,6 @@ export class KrautControlSettingsCard extends LitElement {
     this._showExpert = false;
     this._busyIds = new Set();
     this._actionError = null;
-    this._confirm = new ConfirmActionController<PendingOptionConfirm>(this, {
-      requireConnected: false,
-      isBusy: (pending) => this._busyIds.has(pending.rowId),
-    });
     this._portability = new SettingsPortabilityController(this, {
       getHass: () => this._rawHass,
       getLang: () => this._lang(),
@@ -182,6 +159,10 @@ export class KrautControlSettingsCard extends LitElement {
           void this._widget.refresh();
         }
       },
+    });
+    this._confirm = new ConfirmActionController<PendingOptionConfirm>(this, {
+      requireConnected: false,
+      isBusy: (pending) => this._busyIds.has(pending.rowId),
     });
     this._widget = new WidgetDataController<SettingsCatalogPayload>(this, {
       subscribeType: "kraut_control/subscribe_settings_catalog",
@@ -366,14 +347,9 @@ export class KrautControlSettingsCard extends LitElement {
     }
   }
 
-  private _commitNumber = (
-    row: SettingsRowItem,
-    ctrl: SettingsEntityControl,
-    rawValue: number,
-  ): void => {
-    if (!Number.isFinite(rawValue)) return;
-    const clamped = clampAndRoundNumber(rawValue, ctrl.min, ctrl.max, ctrl.step);
-    void this._callEntityControl(row, "number", "set_value", { value: clamped });
+  private _commitNumber = (row: SettingsRowItem, value: number): void => {
+    if (!Number.isFinite(value)) return;
+    void this._callEntityControl(row, "number", "set_value", { value });
   };
 
   private _resetEntityRow = (row: SettingsRowItem): void => {
@@ -516,10 +492,7 @@ export class KrautControlSettingsCard extends LitElement {
   };
 
   private _focusSearchInput(): void {
-    void this.updateComplete.then(() => {
-      if (!this.isConnected) return;
-      this.shadowRoot?.querySelector<HTMLInputElement>("[data-settings-search]")?.focus();
-    });
+    focusAfterUpdate(this, "[data-settings-search]");
   }
 
   private _dismissActionError = (): void => {
@@ -582,33 +555,18 @@ export class KrautControlSettingsCard extends LitElement {
   }
 
   private _renderSimpleHeader(integrationUrl?: string): TemplateResult | typeof nothing {
-    if (this._config.show_header === false) return nothing;
-    return html`
-      <div class="kc-card-header sh-card-header">
-        <div class="sh-header-main">
-          <div class="kc-card-title">
-            <ha-icon icon="mdi:cog-outline" aria-hidden="true"></ha-icon>
-            <span>${this._t("heading")}</span>
-          </div>
-        </div>
-        ${
-          integrationUrl
-            ? html`
-                <div class="sh-header-actions">
-                  <a
-                    class="sh-link-btn"
-                    href=${integrationUrl}
-                    @click=${(ev: MouseEvent) => this._handleDeepLinkClick(ev, integrationUrl)}
-                  >
-                    <ha-icon icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
-                    <span>${this._t("open_integration_short")}</span>
-                  </a>
-                </div>
-              `
-            : nothing
-        }
-      </div>
-    `;
+    return renderTopChrome({
+      showHeader: this._config.show_header !== false,
+      integrationUrl,
+      scopeOptions: [],
+      activeScopeId: "",
+      activeGrowbox: null,
+      drawerOpen: false,
+      t: this._t,
+      onSelectScope: () => {},
+      onTogglePortability: () => {},
+      onDeepLinkClick: this._handleDeepLinkClick,
+    });
   }
 
   private _renderAdminNotice(): TemplateResult {
@@ -860,22 +818,13 @@ export class KrautControlSettingsCard extends LitElement {
     const rowCtx = this._rowRenderContext();
 
     // Compute total catalog rows & hidden-expert counts for the active scope (or full catalog during search).
-    let scopeAllRows: SettingsRowItem[] = [];
-    if (isSearching) {
-      if (data.global_group) scopeAllRows.push(...data.global_group.rows);
-      for (const box of data.growboxes) {
-        scopeAllRows.push(...growboxOwnRows(box, sharedLungRooms));
-      }
-      for (const lr of sharedLungRooms) {
-        scopeAllRows.push(...lr.group.rows);
-      }
-    } else if (activeScopeId === "global" && data.global_group) {
-      scopeAllRows = [...data.global_group.rows];
-    } else if (activeSharedLungRoom) {
-      scopeAllRows = [...activeSharedLungRoom.group.rows];
-    } else if (activeGrowbox) {
-      scopeAllRows = growboxOwnRows(activeGrowbox, sharedLungRooms);
-    }
+    const scopeAllRows = iterScopeGroups(
+      data,
+      sharedLungRooms,
+      isSearching ? null : activeScopeId,
+      globalLabel,
+      lungRoomLabel,
+    ).flatMap((entry) => entry.group.rows);
 
     const hiddenExpertCount = countHiddenExpertRows(scopeAllRows);
     const activeLimitItems = collectActiveLimitRows(
@@ -977,9 +926,9 @@ export class KrautControlSettingsCard extends LitElement {
         scopeActiveLimitCount > 0,
       );
       const unconfiguredGroups = activeGrowbox.groups.filter((g) => !g.configured);
+      const railData = collectRailData(activeGrowbox, sharedLungRooms, scopeActiveLimitCount);
       const railCtx = {
-        growbox: activeGrowbox,
-        sharedLungRooms,
+        railData,
         activeNavId,
         scopeModifiedCount,
         scopeActiveLimitCount,
@@ -1092,18 +1041,11 @@ export class KrautControlSettingsCard extends LitElement {
 
           ${
             this._actionError
-              ? html`
-                  <div class="kc-alert is-error" role="alert">
-                    <span>${this._actionError}</span>
-                    <button
-                      type="button"
-                      class="kc-btn-secondary"
-                      @click=${this._dismissActionError}
-                    >
-                      ${this._t("dismiss")}
-                    </button>
-                  </div>
-                `
+              ? renderDismissibleAlert({
+                  message: this._actionError,
+                  dismissLabel: this._t("dismiss"),
+                  onDismiss: this._dismissActionError,
+                })
               : nothing
           }
 

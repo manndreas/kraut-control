@@ -5,10 +5,9 @@
 
 import type { JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
 import {
+  formatClimateContext,
   formatDecimal,
   formatJournalTimestamp,
-  formatPercent,
-  isGermanLang,
 } from "../../shared/format.ts";
 import {
   type OptionalTrichomeDraftState,
@@ -21,7 +20,12 @@ import type {
   JournalTimelineItem,
 } from "../../types.ts";
 
-export { formatJournalTimestamp, type OptionalTrichomeDraftState, parseOptionalTrichomeDraft };
+export {
+  formatClimateContext,
+  formatJournalTimestamp,
+  type OptionalTrichomeDraftState,
+  parseOptionalTrichomeDraft,
+};
 
 export interface JournalCardConfig {
   type?: string;
@@ -32,7 +36,7 @@ export interface JournalCardConfig {
 }
 
 export type TimelineFilter = "all" | "photos";
-export type PhotoAttachMode = "none" | "capture" | "latest";
+export type PhotoAttachMode = "none" | "capture";
 export type ExportScope = "run" | "all";
 export const MAX_JOURNAL_SNAPSHOT_PATHS = 8;
 export const MAX_JOURNAL_TAGS = 8;
@@ -65,8 +69,7 @@ export interface RunMetadataDraft {
   harvestSlotPreference: string;
 }
 
-export interface EntryEditDraft {
-  entryId: string;
+export interface JournalEntryDraft {
   tags: string[];
   customTagInput: string;
   showMoreTags: boolean;
@@ -74,16 +77,59 @@ export interface EntryEditDraft {
   body: string;
   showBody: boolean;
   timestampLocal: string;
-  initialTimestampLocal: string;
   trichomeClear: string;
   trichomeCloudy: string;
   trichomeAmber: string;
   showTrichomes: boolean;
-  hadTrichomeReading: boolean;
   snapshotPaths: string[];
-  mediaTimelapseExclusions: Record<string, boolean>;
   photoPickerOpen: boolean;
   photoPickerVisibleCount: number;
+}
+
+export interface EntryEditDraft extends JournalEntryDraft {
+  entryId: string;
+  initialTimestampLocal: string;
+  hadTrichomeReading: boolean;
+  mediaTimelapseExclusions: Record<string, boolean>;
+}
+
+/** Return a clean initial draft for the New Entry composer. */
+export function createDefaultComposerDraft(): JournalEntryDraft {
+  return {
+    tags: ["note"],
+    customTagInput: "",
+    showMoreTags: false,
+    text: "",
+    body: "",
+    showBody: false,
+    timestampLocal: "",
+    trichomeClear: "",
+    trichomeCloudy: "",
+    trichomeAmber: "",
+    showTrichomes: false,
+    snapshotPaths: [],
+    photoPickerOpen: false,
+    photoPickerVisibleCount: PHOTO_PICKER_PAGE_SIZE,
+  };
+}
+
+/** True when a journal entry or draft carries at least one persistable payload field. */
+export function entryDraftHasContent(opts: {
+  text?: string | null;
+  body?: string | null;
+  snapshotCount?: number;
+  attachLivePhoto?: boolean;
+  trichomesProvided?: boolean;
+  tags?: readonly string[] | null;
+}): boolean {
+  return Boolean(
+    opts.text?.trim() ||
+      opts.body?.trim() ||
+      (opts.snapshotCount ?? 0) > 0 ||
+      opts.attachLivePhoto ||
+      opts.trichomesProvided ||
+      opts.tags?.includes("phase_change"),
+  );
 }
 
 /**
@@ -187,13 +233,13 @@ export function classifyPhotoRemoval(
   const remainingPaths = (entry.media || [])
     .map((m) => m.file_path)
     .filter((fp) => fp !== filePath);
-  const hasOtherContent = Boolean(
-    remainingPaths.length > 0 ||
-      entry.text?.trim() ||
-      entry.body?.trim() ||
-      entry.trichome_reading ||
-      entry.tags?.includes("phase_change"),
-  );
+  const hasOtherContent = entryDraftHasContent({
+    text: entry.text,
+    body: entry.body,
+    snapshotCount: remainingPaths.length,
+    trichomesProvided: Boolean(entry.trichome_reading),
+    tags: entry.tags,
+  });
   return hasOtherContent ? "delete_keep_entry" : "delete_permanent";
 }
 
@@ -243,30 +289,6 @@ export function addTagsToList(
     next.push(canonical);
   }
   return next;
-}
-
-/** Build a compact localized climate-context summary (`24.5 °C · 62% RH · 1.05 kPa`). */
-export function formatClimateContext(
-  item: {
-    canopy_temp_c?: number | null;
-    canopy_rh_pct?: number | null;
-    leaf_vpd_kpa?: number | null;
-  },
-  lang = "en",
-  rhUnit?: string,
-): string {
-  const parts: string[] = [];
-  if (typeof item.canopy_temp_c === "number" && Number.isFinite(item.canopy_temp_c)) {
-    parts.push(`${formatDecimal(item.canopy_temp_c, 1, lang)} °C`);
-  }
-  if (typeof item.canopy_rh_pct === "number" && Number.isFinite(item.canopy_rh_pct)) {
-    const unit = rhUnit ?? (isGermanLang(lang) ? "rF" : "RH");
-    parts.push(`${formatPercent(Math.round(item.canopy_rh_pct), 0, lang)} ${unit}`);
-  }
-  if (typeof item.leaf_vpd_kpa === "number" && Number.isFinite(item.leaf_vpd_kpa)) {
-    parts.push(`${formatDecimal(item.leaf_vpd_kpa, 2, lang)} kPa`);
-  }
-  return parts.join(" · ");
 }
 
 export function formatRangeStat(

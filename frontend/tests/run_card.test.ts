@@ -2,34 +2,30 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import {
-  dryingReadinessLabelKey,
-  formatDryingDetail,
-  formatRolePercent,
-  formatSlotWindowLocal,
-  harvestWindowLabelKey,
-  harvestWindowTone,
-  parseHarvestTargetDay,
-  parseTrichomeSplit,
-  trichomeStageLabelKey,
-} from "../src/cards/run/helpers.ts";
-import {
   activePlannedDays,
   akfDisplayPercent,
   akfStatusLabelKey,
   akfTone,
   availableRunTabs,
+  dryingReadinessLabelKey,
   formatCurrency,
   formatDecimal,
+  formatDryingDetail,
   formatEnergyKwh,
   formatHours,
   formatPercent,
+  formatRolePercent,
+  formatSlotWindowLocal,
   formatTariff,
   formatWatts,
+  harvestWindowLabelKey,
+  harvestWindowTone,
   isDestructiveConfirmAction,
   isPrimaryLifecycleAction,
-  KrautControlRunCard,
   limitingFactorKey,
   normalizeRunTab,
+  parseHarvestTargetDay,
+  parseTrichomeSplit,
   phaseAccentColor,
   phaseIcon,
   resolveStabilityPresentation,
@@ -37,7 +33,9 @@ import {
   roleEnergyColor,
   stabilityTone,
   statusToneIcon,
-} from "../src/cards/run/run-card.ts";
+  trichomeStageLabelKey,
+} from "../src/cards/run/helpers.ts";
+import { KrautControlRunCard } from "../src/cards/run/run-card.ts";
 import type {
   HassConnection,
   HomeAssistant,

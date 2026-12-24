@@ -15,7 +15,7 @@ import {
   type SettingsRowRenderContext,
 } from "./render_controls.ts";
 
-export interface RenderGroupOptions {
+interface RenderGroupOptions {
   breadcrumb?: string;
   forceOpenInactive?: boolean;
   hiddenExpertCount?: number;
@@ -98,7 +98,7 @@ function renderHardwareBlock(
           <span>${rowCtx.t("hardware_section_title")}</span>
         </span>
         <a
-          class="sh-link-btn"
+          class="kc-btn-secondary sh-link-btn"
           href=${deepLink}
           @click=${(ev: MouseEvent) => rowCtx.onDeepLinkClick(ev, deepLink)}
         >
@@ -163,7 +163,7 @@ export function renderSettingsGroup(
                     isPureReadOnly
                       ? html`
                           <a
-                            class="sh-link-btn"
+                            class="kc-btn-secondary sh-link-btn"
                             href=${group.deep_link}
                             @click=${(ev: MouseEvent) =>
                               rowCtx.onDeepLinkClick(ev, group.deep_link)}
@@ -283,7 +283,7 @@ export function renderUnconfiguredGroups(
                 ${grp.add_hint ? html`<span class="sh-unconfigured-hint">${grp.add_hint}</span>` : nothing}
               </div>
               <a
-                class="sh-link-btn"
+                class="kc-btn-secondary sh-link-btn"
                 href=${grp.deep_link}
                 @click=${(ev: MouseEvent) => onDeepLinkClick(ev, grp.deep_link)}
               >

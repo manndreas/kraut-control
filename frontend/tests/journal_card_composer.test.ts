@@ -741,14 +741,6 @@ test("Lit Journal composer handles night-guard notice, latest photo toggle, arch
     (root.querySelector('[data-dark-guard="true"]')?.textContent || "").includes("Lights off"),
   );
 
-  const latestBtn = root.querySelector('button[data-photo-mode="latest"]') as HTMLButtonElement;
-  latestBtn.click();
-  await settle(card);
-  assert.equal(latestBtn.getAttribute("aria-pressed"), "true");
-  latestBtn.click();
-  await settle(card);
-  assert.equal(latestBtn.getAttribute("aria-pressed"), "false");
-
   // Toggle backdate input on active run, then clear and reset back to "Use now"
   (root.querySelector('[data-toggle-backdate="true"]') as HTMLButtonElement).click();
   await settle(card);

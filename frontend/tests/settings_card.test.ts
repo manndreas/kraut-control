@@ -6,7 +6,6 @@ import {
   buildScopeOptions,
   clampAndRoundNumber,
   collectActiveLimitRows,
-  countSettingsRows,
   extractSharedLungRooms,
   filterGroupRows,
   formatImportValidationCode,
@@ -401,12 +400,6 @@ test("settings helpers cover admin guard, number clamping, live readers, and sub
 
   const payload = makeCatalogPayload();
   const rows = payload.growboxes[0].groups.flatMap((g) => g.rows);
-  const counts = countSettingsRows(rows);
-  assert.equal(counts.total, 6);
-  assert.equal(counts.modified, 2);
-  assert.equal(counts.live, 4);
-  assert.equal(counts.expert, 1);
-
   const blocks = groupRowsBySubBlock(rows);
   assert.equal(blocks.length, 2);
   assert.equal(blocks[0].id, null);
@@ -2836,14 +2829,13 @@ test("settings helpers cover rail bucketing, pairing edge cases, active limits, 
   const basePayload = makeCatalogPayload();
   const baseRows = basePayload.growboxes[0].groups.flatMap((g) => g.rows);
 
-  // 1. filterGroupRows supports modified, live, expert, and blank-query branches
+  // 1. filterGroupRows supports blank-query and multi-token search
   const mixedGroup = {
     ...basePayload.growboxes[0].groups[0],
     rows: baseRows,
   };
-  assert.equal(filterGroupRows(mixedGroup, "modified", "").length, 2);
-  assert.equal(filterGroupRows(mixedGroup, "live", "").length, 4);
-  assert.equal(filterGroupRows(mixedGroup, "expert", "").length, 1);
+  assert.equal(filterGroupRows(mixedGroup, "").length, baseRows.length);
+  assert.ok(filterGroupRows(mixedGroup, "quiet").length >= 1);
 
   // 2. extractSharedLungRooms falls back cleanly when identity row is absent & handles duplicate rooms
   const fallbackLrGroup = {

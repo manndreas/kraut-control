@@ -733,29 +733,13 @@ test("Lit Journal card handles WS push subscriptions, card lifecycle/config, emp
   emitPush(
     makeJournalPayload({
       can_capture_snapshot_now: false,
-      has_latest_snapshot: true,
-      snapshots: [],
-    }),
-  );
-  await settle(card);
-  // Push disabling has_latest_snapshot resets active photoMode="latest" (fallback button when snapshots=[])
-  (card.shadowRoot!.querySelector('button[data-photo-mode="latest"]') as HTMLButtonElement).click();
-  await settle(card);
-  assert.equal(
-    card
-      .shadowRoot!.querySelector('button[data-photo-mode="latest"]')
-      ?.getAttribute("aria-pressed"),
-    "true",
-  );
-  emitPush(
-    makeJournalPayload({
-      can_capture_snapshot_now: false,
       has_latest_snapshot: false,
       snapshots: [],
     }),
   );
   await settle(card);
-  assert.equal(card.shadowRoot!.querySelector('button[data-photo-mode="latest"]'), null);
+  // Push disabling can_capture_snapshot_now removes live photo toggle and clears capture mode
+  assert.equal(card.shadowRoot!.querySelector('button[data-photo-mode="capture"]'), null);
 
   // Display-only setConfig does NOT trigger redundant WS refetches; language change DOES resync
   const beforeWs = wsCalls.length;
@@ -1355,7 +1339,7 @@ test("Lit Journal search/category filters, Photos tab filtering, latest-month ca
     (root.querySelector(".kc-error-box")?.textContent || "").includes("Temporary WS outage"),
   );
   failLoad = false;
-  (root.querySelector('[data-journal-retry="true"]') as HTMLButtonElement).click();
+  (root.querySelector('[data-retry="true"]') as HTMLButtonElement).click();
   await settle(card);
   assert.equal(root.querySelector(".kc-error-box"), null);
   assert.ok(

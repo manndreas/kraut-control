@@ -296,3 +296,17 @@ export function splitTrailingWordForWrap(text: string): { prefix: string; tail: 
   const match = /^(.*\s)(\S+)$/s.exec(trimmed);
   return match ? { prefix: match[1], tail: match[2] } : { prefix: "", tail: trimmed };
 }
+
+/** Format a normalized genetics identifier (`autoflower` / `photoperiod`) with localized labels. */
+export function formatGeneticsLabel(
+  geneticsType: string | null | undefined,
+  labels: { readonly genetics_autoflower: string; readonly genetics_photoperiod: string },
+): string | null {
+  const norm = String(geneticsType || "")
+    .trim()
+    .toLowerCase();
+  if (!norm) return null;
+  if (norm === "autoflower") return labels.genetics_autoflower;
+  if (norm === "photoperiod") return labels.genetics_photoperiod;
+  return geneticsType ? String(geneticsType) : null;
+}

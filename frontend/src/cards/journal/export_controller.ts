@@ -16,6 +16,7 @@ import type {
   ReportFormat,
   StatisticsResolution,
 } from "../../types.ts";
+import { focusAfterUpdate } from "../shared.ts";
 import { runDisplayLabel } from "./formatters.ts";
 
 export type ExportScope = "run" | "all";
@@ -90,10 +91,7 @@ export class JournalExportController implements ReactiveController {
     this._open = false;
     this._host.requestUpdate();
     if (restoreFocus) {
-      void this._host.updateComplete.then(() => {
-        if (!this._host.isConnected) return;
-        this._host.shadowRoot?.querySelector<HTMLElement>('[data-toggle-export="true"]')?.focus?.();
-      });
+      focusAfterUpdate(this._host, '[data-toggle-export="true"]');
     }
   }
 

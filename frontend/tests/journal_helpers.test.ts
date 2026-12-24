@@ -31,7 +31,6 @@ import {
   isCompactPhaseChangeEntry,
   isoToDatetimeLocal,
   PHASE_COLORS,
-  phaseColor,
   toLocalDateKey,
 } from "../src/cards/journal/timeline.ts";
 import {
@@ -41,6 +40,7 @@ import {
   type MediaLoaderHost,
   type MediaLoaderOptions,
 } from "../src/controllers/media_loader.ts";
+import { phaseAccentColor } from "../src/shared/phases.ts";
 import type {
   HomeAssistant,
   JournalPhaseSegment,
@@ -472,11 +472,11 @@ describe("journal/formatters", () => {
 describe("journal/timeline", () => {
   it("resolves phase colors with fallback", () => {
     for (const [phase, color] of Object.entries(PHASE_COLORS)) {
-      expect(phaseColor(phase)).toBe(color);
+      expect(phaseAccentColor(phase)).toBe(color);
     }
-    expect(phaseColor("unknown_phase")).toBe("#64748b");
-    expect(phaseColor(null)).toBe("#64748b");
-    expect(phaseColor(undefined)).toBe("#64748b");
+    expect(phaseAccentColor("unknown_phase")).toBe("#64748b");
+    expect(phaseAccentColor(null)).toBe("#64748b");
+    expect(phaseAccentColor(undefined)).toBe("#64748b");
   });
 
   it("converts timestamps to local date keys and datetime-local strings", () => {
@@ -981,23 +981,23 @@ describe("journal/actions", () => {
       text: "Fed nutrients",
       tags: ["watering_feeding"],
       attach_snapshot: true,
-      use_latest_snapshot: false,
     });
 
-    // Live active run with latest photo mode and flat response
-    callWS.mockResolvedValueOnce({ entry: { snapshot_status: "attached_latest" } });
-    const liveLatest = await addJournalEntryService(hass, "sensor.tent", {
+    // Live active run without live capture and flat response
+    callWS.mockResolvedValueOnce({ entry: { snapshot_status: "none" } });
+    const liveNoPhoto = await addJournalEntryService(hass, "sensor.tent", {
       runId: "run-1",
       isArchivedRun: false,
       text: "Defoliated lowers",
       tags: ["defoliation"],
       noteTimestamp: "",
-      photoMode: "latest",
+      photoMode: "none",
     });
-    expect(liveLatest.snapshotStatus).toBe("attached_latest");
-    expect(callWS.mock.calls[1][0].service_data).toMatchObject({
+    expect(liveNoPhoto.snapshotStatus).toBe("none");
+    expect(callWS.mock.calls[1][0].service_data).toEqual({
+      text: "Defoliated lowers",
+      tags: ["defoliation"],
       attach_snapshot: false,
-      use_latest_snapshot: true,
     });
 
     // Backdated entry disables photo attachment and includes ISO timestamp
@@ -1016,7 +1016,6 @@ describe("journal/actions", () => {
       text: "Backdated note",
       tags: ["note"],
       attach_snapshot: false,
-      use_latest_snapshot: false,
       timestamp: backdated.isoTimestamp,
     });
 
@@ -1028,14 +1027,13 @@ describe("journal/actions", () => {
       text: "Post-harvest note",
       tags: ["milestone"],
       noteTimestamp: "",
-      photoMode: "latest",
+      photoMode: "capture",
     });
     expect(archived).toEqual({ snapshotStatus: "", isoTimestamp: null });
     expect(callWS.mock.calls[3][0].service_data).toEqual({
       text: "Post-harvest note",
       tags: ["milestone"],
       attach_snapshot: false,
-      use_latest_snapshot: false,
       run_id: "run-old",
     });
   });
