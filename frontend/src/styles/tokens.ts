@@ -42,8 +42,17 @@ export const KC_TOKENS = css`
     --kc-surface-subtle: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
     --kc-hover-bg: color-mix(in srgb, var(--primary-color, #03a9f4) 7%, transparent);
     --kc-focus-ring: 2px solid var(--primary-color, #03a9f4);
-    /* WCAG 2.1 AA warning icon/accent token: darkens amber on light cards, brightens on dark cards. */
+    /* WCAG 2.1 AA contrast-safe mixes across HA Light & Dark themes. */
     --kc-warn-accent: color-mix(in srgb, var(--warning-color, #ffa600) 64%, var(--primary-text-color));
+    --kc-text-muted: color-mix(in srgb, var(--secondary-text-color) 70%, var(--primary-text-color));
+    --kc-primary-icon: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
+    --kc-primary-text: color-mix(in srgb, var(--primary-color, #03a9f4) 60%, var(--primary-text-color));
+    /* Shared sensor-placement palette (Climate History probes + Regulated Devices chips). */
+    --kc-placement-canopy: #10b981;
+    --kc-placement-upper: #ef4444;
+    --kc-placement-lower: #6366f1;
+    --kc-placement-controller-probe: #a855f7;
+    --kc-placement-monitor-only: #9ca3af;
   }
 
   /* Elevate active card above grid siblings so floating tooltips & menus never clip under neighbors. */
@@ -57,6 +66,18 @@ export const KC_TOKENS = css`
   :focus-visible {
     outline: var(--kc-focus-ring);
     outline-offset: 2px;
+  }
+
+  .kc-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
 `;
 
@@ -159,8 +180,7 @@ export const KC_DIVIDER_LIST_STYLES = css`
 `;
 
 /**
- * Dismissible inline alert banners, status alert banners, and interactive
- * alert-row stacks shared across KrautControl cards.
+ * Dismissible inline alert banner (`.kc-alert`) shared across KrautControl cards.
  */
 export const KC_ALERT_STYLES = css`
   .kc-alert {
@@ -250,6 +270,18 @@ export const KC_ALERT_STYLES = css`
     background: rgba(127, 127, 127, 0.16);
   }
 
+  @media (prefers-reduced-motion: reduce) {
+    .kc-alert-dismiss {
+      transition: none;
+    }
+  }
+`;
+
+/**
+ * Top-first status alert banners (`.kc-alerts`, `.kc-alert-banner`) used by
+ * Climate History and 24h Light Cycle cards.
+ */
+export const KC_ALERT_BANNER_STYLES = css`
   .kc-alerts {
     display: flex;
     flex-direction: column;
@@ -306,7 +338,13 @@ export const KC_ALERT_STYLES = css`
   .kc-alert-banner.is-info ha-icon {
     color: color-mix(in srgb, #00acc1 70%, var(--primary-text-color));
   }
+`;
 
+/**
+ * Interactive problem alert-row stacks (`.kc-alert-stack`, `.kc-alert-row`)
+ * used by Status and Overview cards.
+ */
+export const KC_ALERT_ROW_STYLES = css`
   .kc-alert-stack {
     display: flex;
     flex-direction: column;
@@ -374,7 +412,6 @@ export const KC_ALERT_STYLES = css`
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .kc-alert-dismiss,
     .kc-alert-row,
     .kc-alert-row-affordance {
       transition: none;
@@ -468,7 +505,7 @@ export const KC_CARD_CHROME_STYLES = css`
 
   .kc-card-title ha-icon {
     --mdc-icon-size: 20px;
-    color: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
+    color: var(--kc-primary-icon);
     flex-shrink: 0;
   }
 
@@ -495,7 +532,7 @@ export const KC_CARD_CHROME_STYLES = css`
     line-height: 1.2;
     vertical-align: middle;
     background: var(--kc-surface-subtle);
-    color: color-mix(in srgb, var(--secondary-text-color) 70%, var(--primary-text-color));
+    color: var(--kc-text-muted);
     border: 1px solid var(--kc-divider);
     --mdc-icon-size: 14px;
   }
@@ -647,7 +684,7 @@ export const KC_CARD_CHROME_STYLES = css`
 
   .kc-retry-btn:hover {
     border-color: var(--primary-color, #03a9f4);
-    color: color-mix(in srgb, var(--primary-color, #03a9f4) 60%, var(--primary-text-color));
+    color: var(--kc-primary-text);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -710,7 +747,7 @@ export const KC_BUTTON_STYLES = css`
   }
 
   .kc-btn-tonal ha-icon {
-    color: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
+    color: var(--kc-primary-icon);
   }
 
   .kc-btn-tonal:hover:not(:disabled) {
@@ -745,7 +782,7 @@ export const KC_BUTTON_STYLES = css`
   .kc-btn-secondary:hover:not(:disabled) {
     border-color: var(--primary-color, #03a9f4);
     background: var(--kc-hover-bg);
-    color: color-mix(in srgb, var(--primary-color, #03a9f4) 60%, var(--primary-text-color));
+    color: var(--kc-primary-text);
   }
 
   .kc-icon-btn {
@@ -770,7 +807,7 @@ export const KC_BUTTON_STYLES = css`
   .kc-icon-btn:hover:not(:disabled) {
     border-color: var(--primary-color, #03a9f4);
     background: var(--kc-hover-bg);
-    color: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
+    color: var(--kc-primary-icon);
   }
 
   .kc-btn-secondary.is-danger {
@@ -839,7 +876,7 @@ export const KC_SEGMENTED_STYLES = css`
     border-radius: calc(var(--kc-radius-m, 10px) - 3px);
     border: 1px solid transparent;
     background: transparent;
-    color: color-mix(in srgb, var(--secondary-text-color) 70%, var(--primary-text-color));
+    color: var(--kc-text-muted);
     font-family: inherit;
     font-size: var(--kc-font-xs);
     font-weight: 600;
@@ -995,7 +1032,7 @@ export const KC_CONFIRM_BAR_STYLES = css`
 
   .kc-confirm-text ha-icon {
     --mdc-icon-size: 17px;
-    color: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
+    color: var(--kc-primary-icon);
     flex-shrink: 0;
     margin-top: 1px;
   }
@@ -1072,86 +1109,238 @@ export const KC_BULLET_GAUGE_STYLES = css`
 `;
 
 /**
- * Shared P0–P4 controller priority badge primitive (`.kc-prio`, `.kc-prio-dot`,
- * `.prio-p0`..`.prio-p4`, `.prio-none`) used by Actuators, Overview, and Status cards.
+ * Shared 36×36 circular semantic icon badge primitive (`.kc-icon-circle`) with
+ * WCAG 2.1 AA tinted backgrounds and adaptive icon contrast in Light & Dark modes.
  */
-export const KC_PRIO_BADGE_STYLES = css`
-  :host {
-    --kc-prio-p0: var(--error-color, #e53935);
-    --kc-prio-p1: #f4511e;
-    --kc-prio-p2: var(--warning-color, #f59e0b);
-    --kc-prio-p3: #10b981;
-    --kc-prio-p4: #5c6bc0;
-  }
-
-  .kc-prio {
-    box-sizing: border-box;
+export const KC_ICON_CIRCLE_STYLES = css`
+  .kc-icon-circle {
+    width: var(--kc-icon-circle-size, 36px);
+    height: var(--kc-icon-circle-size, 36px);
+    border-radius: 50%;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 5px;
-    min-height: 22px;
-    margin: 0;
-    padding: 3px 8px 1px;
-    border-radius: var(--kc-radius-pill);
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
-    line-height: 1.2;
-    letter-spacing: 0.02em;
-    font-variant-numeric: tabular-nums;
-    vertical-align: middle;
-    color: var(--primary-text-color);
+    flex-shrink: 0;
+    --mdc-icon-size: var(--kc-icon-circle-icon, 20px);
     background: var(--kc-surface-subtle);
-    border: 1px solid var(--kc-divider);
+    color: var(--secondary-text-color);
+  }
+
+  .kc-icon-circle.is-ok {
+    background: color-mix(in srgb, var(--success-color, #10b981) 18%, transparent);
+    color: color-mix(in srgb, var(--success-color, #10b981) 66%, var(--primary-text-color));
+  }
+
+  .kc-icon-circle.is-info {
+    background: color-mix(in srgb, var(--info-color, #0ea5e9) 18%, transparent);
+    color: color-mix(in srgb, var(--info-color, #0ea5e9) 66%, var(--primary-text-color));
+  }
+
+  .kc-icon-circle.is-warn {
+    background: color-mix(in srgb, var(--warning-color, #f59e0b) 18%, transparent);
+    color: var(--kc-warn-accent);
+  }
+
+  .kc-icon-circle.is-error {
+    background: color-mix(in srgb, var(--error-color, #e53935) 18%, transparent);
+    color: var(--error-color, #e53935);
+  }
+
+  .kc-icon-circle.is-muted {
+    background: var(--kc-surface-subtle);
+    color: var(--secondary-text-color);
+  }
+`;
+
+/**
+ * Shared pixel-aligned horizontal tick & axis-label row (`.kc-x-ticks`,
+ * `.kc-x-tick`, `.kc-x-axis`, `.kc-x-lbl`) used by Climate History and 24h Light Cycle.
+ */
+export const KC_X_AXIS_STYLES = css`
+  .kc-x-ticks {
+    position: relative;
+    width: 100%;
+    height: var(--kc-x-tick-h, 4px);
+  }
+
+  .kc-x-tick {
+    position: absolute;
+    top: 0;
+    width: 1px;
+    height: var(--kc-x-tick-h, 4px);
+    background: var(--divider-color, rgba(127, 127, 127, 0.5));
+  }
+
+  .kc-x-tick.is-end {
+    transform: translateX(-1px);
+  }
+
+  .kc-x-axis {
+    position: relative;
+    width: 100%;
+    height: 16px;
+    margin-top: var(--kc-x-axis-gap, 3px);
+    font-size: var(--kc-font-xs, 0.78rem);
+    line-height: 1.25;
+    color: var(--secondary-text-color);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .kc-x-lbl {
+    position: absolute;
+    top: 0;
     white-space: nowrap;
   }
 
-  .kc-prio-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    flex-shrink: 0;
-    transform: translateY(-1px);
-    background: var(--kc-prio-accent, var(--secondary-text-color));
+  .kc-x-lbl.is-start {
+    left: 0;
   }
 
-  .kc-prio.prio-p0 {
-    --kc-prio-accent: var(--kc-prio-p0);
-    font-weight: 700;
-    background: color-mix(in srgb, var(--kc-prio-accent) 12%, transparent);
-    border-color: color-mix(in srgb, var(--kc-prio-accent) 42%, transparent);
+  .kc-x-lbl.is-mid {
+    transform: translateX(-50%);
   }
 
-  .kc-prio.prio-p1 {
-    --kc-prio-accent: var(--kc-prio-p1);
-    font-weight: 700;
-    background: color-mix(in srgb, var(--kc-prio-accent) 12%, transparent);
-    border-color: color-mix(in srgb, var(--kc-prio-accent) 42%, transparent);
+  .kc-x-lbl.is-end {
+    right: 0;
+  }
+`;
+
+/**
+ * Shared safe rendered-Markdown container styles (`.kc-md`, `.ai-md-code`,
+ * `.ai-md-table-wrap`) paired with `markdown.ts:renderSafeMarkdownHtml`.
+ */
+export const KC_MARKDOWN_STYLES = css`
+  .kc-md {
+    font-size: var(--kc-md-font-size, var(--kc-font-s));
+    line-height: var(--kc-md-lh, 1.5);
+    color: var(--primary-text-color);
+    overflow-wrap: break-word;
   }
 
-  .kc-prio.prio-p2 {
-    --kc-prio-accent: var(--kc-prio-p2);
-    background: color-mix(in srgb, var(--kc-prio-accent) 11%, transparent);
-    border-color: color-mix(in srgb, var(--kc-prio-accent) 38%, transparent);
+  .kc-md > :first-child {
+    margin-top: 0;
   }
 
-  .kc-prio.prio-p3 {
-    --kc-prio-accent: var(--kc-prio-p3);
+  .kc-md > :last-child {
+    margin-bottom: 0;
   }
 
-  .kc-prio.prio-p4 {
-    --kc-prio-accent: var(--kc-prio-p4);
+  .kc-md h3,
+  .kc-md h4 {
+    margin: 12px 0 5px;
+    font-size: var(--kc-font-m);
+    font-weight: 600;
+    line-height: var(--kc-lh-tight);
+    color: var(--primary-text-color);
   }
 
-  .kc-prio.prio-none {
-    --kc-prio-accent: var(--secondary-text-color);
+  .kc-md p {
+    margin: 6px 0;
   }
 
-  .kc-prio kc-tooltip {
-    --kc-tip-size: 15px;
-    --kc-tip-font-size: 10px;
-    --kc-tip-gap: 0px;
-    --kc-tip-offset-y: -1px;
+  .kc-md ul,
+  .kc-md ol {
+    margin: 5px 0;
+    padding-inline-start: 18px;
+  }
+
+  .kc-md li {
+    margin: 3px 0;
+  }
+
+  .kc-md blockquote {
+    margin: 8px 0;
+    padding: 6px 10px;
+    border-inline-start: 3px solid var(--kc-md-quote-accent, var(--kc-primary-icon));
+    border-radius: 0 var(--kc-radius-s) var(--kc-radius-s) 0;
+    background: var(--kc-md-quote-bg, var(--kc-surface-card));
+    color: var(--kc-text-muted);
+    font-size: var(--kc-font-s);
+    line-height: var(--kc-lh-normal);
+  }
+
+  .kc-md a {
+    color: var(--kc-md-link, var(--kc-primary-text));
+    font-weight: 500;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    overflow-wrap: anywhere;
+  }
+
+  .kc-md code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.875em;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--primary-text-color) 7%, transparent);
+    overflow-wrap: anywhere;
+  }
+
+  .kc-md .ai-md-code {
+    margin: 8px 0;
+    padding: 8px 10px;
+    border-radius: var(--kc-radius-s);
+    border: 1px solid var(--kc-divider);
+    background: var(--kc-md-code-bg, color-mix(in srgb, var(--primary-text-color) 6%, transparent));
+    overflow-x: auto;
+    max-width: 100%;
+    font-size: var(--kc-font-xs);
+    line-height: 1.45;
+  }
+
+  .kc-md .ai-md-code code {
+    padding: 0;
+    background: transparent;
+    white-space: pre;
+    overflow-wrap: normal;
+  }
+
+  .kc-md .ai-md-table-wrap {
+    overflow-x: auto;
+    margin: 8px 0;
+    border-radius: var(--kc-radius-s);
+    border: 1px solid var(--kc-divider);
+    background: var(--kc-surface-card);
+  }
+
+  .kc-md table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--kc-font-xs);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .kc-md th {
+    padding: 6px 8px;
+    background: var(--kc-surface-subtle);
+    font-size: var(--kc-font-xs);
+    color: var(--kc-text-muted);
+    font-weight: 600;
+    border-bottom: 1px solid var(--kc-divider);
+    text-align: start;
+    white-space: nowrap;
+  }
+
+  .kc-md td {
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--kc-divider);
+    text-align: start;
+  }
+
+  .kc-md tbody tr:last-child td {
+    border-bottom: none;
+  }
+
+  .kc-md td code {
+    white-space: nowrap;
+  }
+
+  .kc-md hr {
+    border: none;
+    border-top: 1px solid var(--kc-divider);
+    margin: 10px 0;
   }
 `;
 
@@ -1195,7 +1384,7 @@ export const KC_CHIP_STYLES = css`
     min-height: 28px;
     padding: 5px 10px 3px;
     font-weight: 500;
-    color: color-mix(in srgb, var(--secondary-text-color) 70%, var(--primary-text-color));
+    color: var(--kc-text-muted);
   }
 
   .kc-chip.is-filter.is-active,
@@ -1209,7 +1398,7 @@ export const KC_CHIP_STYLES = css`
 
   .kc-chip.is-muted {
     font-weight: 500;
-    color: color-mix(in srgb, var(--secondary-text-color) 70%, var(--primary-text-color));
+    color: var(--kc-text-muted);
   }
 
   .kc-chip-truncate {

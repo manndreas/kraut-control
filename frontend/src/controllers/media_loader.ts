@@ -1,10 +1,15 @@
 /**
- * Authenticated media loader with bounded concurrency, LRU Blob-URL caching,
- * signed-URL TTL tracking, and IntersectionObserver lazy hydration shared by
- * Grow Journal, Camera, and Overview cards.
+ * Authenticated media loader `ReactiveController` with bounded concurrency,
+ * LRU Blob-URL caching, signed-URL TTL tracking, and `IntersectionObserver`
+ * lazy hydration shared by Grow Journal, Camera, and Overview cards.
+ *
+ * Automatically revokes Object URLs and aborts in-flight fetches on
+ * `hostDisconnected()`.
  */
 
-import type { HomeAssistant, JournalPayload } from "../types.ts";
+import type { ReactiveController, ReactiveControllerHost } from "lit";
+
+import type { HomeAssistant } from "../types.ts";
 
 export const MAX_CONCURRENT_MEDIA_FETCHES = 4;
 export const MAX_CACHED_OBJECT_URLS = 64;
@@ -13,18 +18,22 @@ const _SIGNED_URL_TTL_SECONDS = 300;
 // Refresh signed URLs 20 s early so <img> loads do not race against HA's 300 s token expiry.
 const _SIGNED_URL_REFRESH_BUFFER_MS = 20_000;
 
-export interface JournalMediaHost {
-  getHass(): HomeAssistant | null;
-  isConnected(): boolean;
-  getShadowRoot(): ShadowRoot | null;
-  getProtectedPath(): string | null;
-  getMediaUrls(): Record<string, string>;
-  setMediaUrls(urls: Record<string, string>): void;
+export type MediaLoaderHost = ReactiveControllerHost & {
+  isConnected: boolean;
+  shadowRoot: ShadowRoot | null;
+};
+
+export interface MediaLoaderOptions {
+  getHass: () => HomeAssistant | null;
+  getProtectedPath?: () => string | null;
+  getMediaUrls: () => Record<string, string>;
+  setMediaUrls: (urls: Record<string, string>) => void;
   onMediaFailedChange?: () => void;
 }
 
-export class JournalMediaLoader {
-  private readonly _host: JournalMediaHost;
+export class MediaLoaderController implements ReactiveController {
+  private readonly _host: MediaLoaderHost;
+  private readonly _options: MediaLoaderOptions;
   private _objectUrls = new Map<string, string>();
   private _signedUrls = new Map<string, string>();
   private _mediaExpiry = new Map<string, number>();
@@ -40,8 +49,14 @@ export class JournalMediaLoader {
   private _intersectionObserver: IntersectionObserver | null = null;
   private _observedElementPaths = new WeakMap<Element, string>();
 
-  constructor(host: JournalMediaHost) {
+  constructor(host: MediaLoaderHost, options: MediaLoaderOptions) {
     this._host = host;
+    this._options = options;
+    host.addController(this);
+  }
+
+  hostDisconnected(): void {
+    this.teardown();
   }
 
   get failedPaths(): ReadonlySet<string> {
@@ -57,7 +72,7 @@ export class JournalMediaLoader {
     const hadFailed = this._failedPaths.delete(path);
     this._retriedPaths.delete(path);
     if (hadFailed) {
-      this._host.onMediaFailedChange?.();
+      this._notifyFailedChange();
     }
     this.enqueue(path, { priority: true, forceRefresh: true });
   }
@@ -83,18 +98,24 @@ export class JournalMediaLoader {
     this._observedElementPaths = new WeakMap<Element, string>();
     this._revokeAndClearMedia();
     if (hadFailed) {
-      this._host.onMediaFailedChange?.();
+      this._notifyFailedChange();
     }
   }
 
-  observeOrHydrate(payload: JournalPayload | null): void {
-    if (!this._host.isConnected() || !payload?.found) return;
+  /**
+   * Observe `[data-media-path]` elements in `host.shadowRoot` via `IntersectionObserver`,
+   * falling back to eager hydration of `fallbackPaths()` when `IntersectionObserver` is absent.
+   */
+  observeElements(fallbackPaths?: () => Iterable<string>): void {
+    if (!this._host.isConnected) return;
     const observer = this._ensureIntersectionObserver();
     if (!observer) {
-      this.hydratePayload(payload);
+      if (fallbackPaths) {
+        this.hydratePaths(fallbackPaths());
+      }
       return;
     }
-    const nodes = this._host.getShadowRoot()?.querySelectorAll("[data-media-path]");
+    const nodes = this._host.shadowRoot?.querySelectorAll("[data-media-path]");
     if (!nodes) return;
     const presentPaths = new Set<string>();
     for (const el of nodes) {
@@ -120,30 +141,26 @@ export class JournalMediaLoader {
     }
   }
 
-  hydratePayload(payload: JournalPayload): void {
-    const paths = new Set<string>();
-    for (const snap of payload.snapshots || []) {
-      if (snap.image_url) paths.add(snap.image_url);
-    }
-    for (const item of payload.timeline || []) {
-      for (const m of item.media || []) {
-        if (m.image_url) paths.add(m.image_url);
-      }
-    }
+  /** Deduplicate and enqueue an arbitrary collection of media paths for hydration. */
+  hydratePaths(paths: Iterable<string | null | undefined>): void {
+    const unique = new Set<string>();
     for (const path of paths) {
+      if (path) unique.add(path);
+    }
+    for (const path of unique) {
       this.enqueue(path);
     }
   }
 
   enqueue(path: string, opts?: { priority?: boolean; forceRefresh?: boolean }): void {
-    if (!this._host.getHass() || !this._host.isConnected() || !path) return;
+    if (!this._options.getHass() || !this._host.isConnected || !path) return;
     const priority = Boolean(opts?.priority);
     const forceRefresh = Boolean(opts?.forceRefresh);
     if (!forceRefresh && this._failedPaths.has(path)) {
       return;
     }
     if (forceRefresh && this._failedPaths.delete(path)) {
-      this._host.onMediaFailedChange?.();
+      this._notifyFailedChange();
     }
     if (!forceRefresh && this._isMediaFresh(path)) {
       this._touchObjectUrl(path);
@@ -177,17 +194,25 @@ export class JournalMediaLoader {
     this.enqueue(path, { priority: true, forceRefresh: true });
   }
 
+  private _notifyFailedChange(): void {
+    if (this._options.onMediaFailedChange) {
+      this._options.onMediaFailedChange();
+    } else {
+      this._host.requestUpdate();
+    }
+  }
+
   private _markFailed(path: string, gen: number): void {
-    if (gen !== this._mediaGeneration || !this._host.isConnected()) return;
+    if (gen !== this._mediaGeneration || !this._host.isConnected) return;
     if (!this._failedPaths.has(path)) {
       this._failedPaths.add(path);
-      this._host.onMediaFailedChange?.();
+      this._notifyFailedChange();
     }
   }
 
   private _clearFailed(path: string): void {
     if (this._failedPaths.delete(path)) {
-      this._host.onMediaFailedChange?.();
+      this._notifyFailedChange();
     }
   }
 
@@ -199,7 +224,7 @@ export class JournalMediaLoader {
     ) {
       return;
     }
-    const nextMedia = { ...this._host.getMediaUrls() };
+    const nextMedia = { ...this._options.getMediaUrls() };
     let mediaChanged = false;
     for (const [path, blobUrl] of this._objectUrls.entries()) {
       if (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
@@ -220,12 +245,12 @@ export class JournalMediaLoader {
     this._signedUrls.clear();
     this._mediaExpiry.clear();
     if (mediaChanged) {
-      this._host.setMediaUrls(nextMedia);
+      this._options.setMediaUrls(nextMedia);
     }
   }
 
   private _isMediaFresh(path: string): boolean {
-    if (!this._host.getMediaUrls()[path]) return false;
+    if (!this._options.getMediaUrls()[path]) return false;
     const exp = this._mediaExpiry.get(path);
     return exp === undefined || Date.now() < exp - _SIGNED_URL_REFRESH_BUFFER_MS;
   }
@@ -246,7 +271,7 @@ export class JournalMediaLoader {
 
   private _pickEvictKey(map: Map<string, string>, skipPath: string): string | null {
     // Two-pass LRU: evict off-screen entries first, keeping the open Lightbox path pinned.
-    const protectedPath = this._host.getProtectedPath();
+    const protectedPath = this._options.getProtectedPath?.() ?? null;
     for (const candidate of map.keys()) {
       if (
         candidate !== skipPath &&
@@ -264,6 +289,32 @@ export class JournalMediaLoader {
     return null;
   }
 
+  private _evictOverCapacity(
+    map: Map<string, string>,
+    skipPath: string,
+    nextMedia: Record<string, string>,
+    revokeBlob: boolean,
+  ): void {
+    while (map.size > MAX_CACHED_OBJECT_URLS) {
+      const evictKey = this._pickEvictKey(map, skipPath);
+      if (evictKey === null) break;
+      const evictedUrl = map.get(evictKey);
+      map.delete(evictKey);
+      if (
+        revokeBlob &&
+        evictedUrl &&
+        typeof URL !== "undefined" &&
+        typeof URL.revokeObjectURL === "function"
+      ) {
+        URL.revokeObjectURL(evictedUrl);
+      }
+      if (nextMedia[evictKey] === evictedUrl) {
+        delete nextMedia[evictKey];
+      }
+      this._mediaExpiry.delete(evictKey);
+    }
+  }
+
   private _storeObjectUrl(path: string, objUrl: string): void {
     const prevBlob = this._objectUrls.get(path);
     if (prevBlob) {
@@ -275,28 +326,14 @@ export class JournalMediaLoader {
     this._signedUrls.delete(path);
     this._objectUrls.set(path, objUrl);
     const nextMedia: Record<string, string> = {
-      ...this._host.getMediaUrls(),
+      ...this._options.getMediaUrls(),
       [path]: objUrl,
     };
-
-    while (this._objectUrls.size > MAX_CACHED_OBJECT_URLS) {
-      const evictKey = this._pickEvictKey(this._objectUrls, path);
-      if (evictKey === null) break;
-      const evictedUrl = this._objectUrls.get(evictKey);
-      this._objectUrls.delete(evictKey);
-      if (evictedUrl && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
-        URL.revokeObjectURL(evictedUrl);
-      }
-      if (nextMedia[evictKey] === evictedUrl) {
-        delete nextMedia[evictKey];
-      }
-      this._mediaExpiry.delete(evictKey);
-    }
-
+    this._evictOverCapacity(this._objectUrls, path, nextMedia, true);
     this._mediaExpiry.delete(path);
     this._retriedPaths.delete(path);
     this._clearFailed(path);
-    this._host.setMediaUrls(nextMedia);
+    this._options.setMediaUrls(nextMedia);
   }
 
   private _storeSignedUrl(path: string, signedUrl: string): void {
@@ -304,24 +341,13 @@ export class JournalMediaLoader {
     this._signedUrls.set(path, signedUrl);
     this._mediaExpiry.set(path, Date.now() + _SIGNED_URL_TTL_SECONDS * 1000);
     const nextMedia: Record<string, string> = {
-      ...this._host.getMediaUrls(),
+      ...this._options.getMediaUrls(),
       [path]: signedUrl,
     };
-
-    while (this._signedUrls.size > MAX_CACHED_OBJECT_URLS) {
-      const evictKey = this._pickEvictKey(this._signedUrls, path);
-      if (evictKey === null) break;
-      const evictedUrl = this._signedUrls.get(evictKey);
-      this._signedUrls.delete(evictKey);
-      this._mediaExpiry.delete(evictKey);
-      if (nextMedia[evictKey] === evictedUrl) {
-        delete nextMedia[evictKey];
-      }
-    }
-
+    this._evictOverCapacity(this._signedUrls, path, nextMedia, false);
     this._retriedPaths.delete(path);
     this._clearFailed(path);
-    this._host.setMediaUrls(nextMedia);
+    this._options.setMediaUrls(nextMedia);
   }
 
   private _ensureIntersectionObserver(): IntersectionObserver | null {
@@ -359,7 +385,7 @@ export class JournalMediaLoader {
   }
 
   private _drainFetchQueue(): void {
-    if (!this._host.getHass() || !this._host.isConnected()) return;
+    if (!this._options.getHass() || !this._host.isConnected) return;
     while (this._inFlightPaths.size < MAX_CONCURRENT_MEDIA_FETCHES && this._fetchQueue.length > 0) {
       const path = this._fetchQueue.shift()!;
       this._queuedPaths.delete(path);
@@ -370,7 +396,7 @@ export class JournalMediaLoader {
       void this._fetchMediaPath(path, gen).finally(() => {
         if (gen === this._mediaGeneration) {
           this._inFlightPaths.delete(path);
-          if (this._host.isConnected()) {
+          if (this._host.isConnected) {
             this._drainFetchQueue();
           }
         }
@@ -379,8 +405,8 @@ export class JournalMediaLoader {
   }
 
   private async _fetchMediaPath(path: string, gen: number): Promise<string | null> {
-    const hass = this._host.getHass();
-    if (!hass || gen !== this._mediaGeneration || !this._host.isConnected()) {
+    const hass = this._options.getHass();
+    if (!hass || gen !== this._mediaGeneration || !this._host.isConnected) {
       return null;
     }
     try {
@@ -390,7 +416,7 @@ export class JournalMediaLoader {
         const resp = signal
           ? await hass.fetchWithAuth(path, { signal })
           : await hass.fetchWithAuth(path);
-        if (gen !== this._mediaGeneration || !this._host.isConnected()) {
+        if (gen !== this._mediaGeneration || !this._host.isConnected) {
           return null;
         }
         if (!resp.ok) {
@@ -402,12 +428,12 @@ export class JournalMediaLoader {
           return null;
         }
         const blob = await resp.blob();
-        if (gen !== this._mediaGeneration || !this._host.isConnected()) {
+        if (gen !== this._mediaGeneration || !this._host.isConnected) {
           return null;
         }
         const objUrl = URL.createObjectURL(blob);
         // Revoke immediately if torn down during createObjectURL to prevent Blob memory leaks.
-        if (gen !== this._mediaGeneration || !this._host.isConnected()) {
+        if (gen !== this._mediaGeneration || !this._host.isConnected) {
           if (typeof URL.revokeObjectURL === "function") {
             URL.revokeObjectURL(objUrl);
           }
@@ -423,7 +449,7 @@ export class JournalMediaLoader {
           path,
           expires: _SIGNED_URL_TTL_SECONDS,
         });
-        if (gen !== this._mediaGeneration || !this._host.isConnected()) {
+        if (gen !== this._mediaGeneration || !this._host.isConnected) {
           return null;
         }
         if (signed && typeof signed.path === "string" && signed.path) {

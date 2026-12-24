@@ -12,7 +12,7 @@ import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { KC_MEDIA_LIGHTBOX_STYLES, trapDialogFocus } from "../../components/media_lightbox.ts";
 import "../../components/tooltip.ts";
 import { IntervalController } from "../../controllers/interval.ts";
-import { JournalMediaLoader } from "../../controllers/media_loader.ts";
+import { MediaLoaderController } from "../../controllers/media_loader.ts";
 import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { CAMERA_CARD_I18N, type CameraCardI18nKey } from "../../generated/i18n/camera_card.ts";
@@ -129,7 +129,7 @@ export class KrautControlCameraCard extends LitElement {
   declare private _lightboxError: string | null;
 
   private readonly _widget: WidgetDataController<CameraOverviewPayload>;
-  private readonly _media: JournalMediaLoader;
+  private readonly _media: MediaLoaderController;
   private readonly _pollInterval = new IntervalController(this);
   private readonly _cooldownInterval = new IntervalController(this);
   private _cooldownUntilMs = 0;
@@ -197,17 +197,12 @@ export class KrautControlCameraCard extends LitElement {
     this._lightbox = null;
     this._lightboxError = null;
 
-    this._media = new JournalMediaLoader({
+    this._media = new MediaLoaderController(this, {
       getHass: () => this._widget.hass,
-      isConnected: () => this.isConnected,
-      getShadowRoot: () => this.shadowRoot,
       getProtectedPath: () => this._lightbox?.path || null,
       getMediaUrls: () => this._mediaUrls,
       setMediaUrls: (urls) => {
         this._mediaUrls = urls;
-      },
-      onMediaFailedChange: () => {
-        this.requestUpdate();
       },
     });
 
@@ -356,7 +351,6 @@ export class KrautControlCameraCard extends LitElement {
       window.removeEventListener("keydown", this._onKeyDown, true);
       this._keydownAttached = false;
     }
-    this._media.teardown();
   }
 
   private _lang(): string {

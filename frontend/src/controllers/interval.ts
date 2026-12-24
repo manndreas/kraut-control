@@ -7,13 +7,20 @@
 
 import type { ReactiveController, ReactiveControllerHost } from "lit";
 
-import { unrefTimer } from "../cards/shared.ts";
+import { unrefTimer } from "../shared/runtime.ts";
 
 export interface IntervalOptions {
   /** Skip firing the interval callback while `document.hidden` is true. */
   pauseWhenHidden?: boolean;
   /** Invoked immediately when `document` becomes visible again while the interval is active. */
   onVisible?: () => void;
+}
+
+function _isDocumentHidden(): boolean {
+  return (
+    typeof document !== "undefined" &&
+    (Boolean(document.hidden) || document.visibilityState === "hidden")
+  );
 }
 
 export class IntervalController implements ReactiveController {
@@ -37,7 +44,7 @@ export class IntervalController implements ReactiveController {
   }
 
   private readonly _handleVisibilityChange = (): void => {
-    if (typeof document !== "undefined" && !document.hidden) {
+    if (!_isDocumentHidden()) {
       this._onVisible?.();
     }
   };
@@ -48,7 +55,7 @@ export class IntervalController implements ReactiveController {
     this.stop();
     const pauseWhenHidden = options?.pauseWhenHidden ?? false;
     this._id = setInterval(() => {
-      if (pauseWhenHidden && typeof document !== "undefined" && document.hidden) {
+      if (pauseWhenHidden && _isDocumentHidden()) {
         return;
       }
       callback();

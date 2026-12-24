@@ -18,16 +18,14 @@ import { KC_CARD_CHROME_STYLES, KC_CHIP_STYLES, KC_TOKENS } from "../../styles/t
 import type { HomeAssistant, NavSummaryPayload } from "../../types.ts";
 import { cardConfigForm, cardMeta } from "../meta.ts";
 import {
+  buildStandardWsParams,
   navigateToLovelacePath,
   renderCardEmptyState,
   renderCardErrorBox,
   resolveCardLabels,
   resolveCardLang,
-  resolveNavigationPath,
   tCard,
 } from "../shared.ts";
-
-export { resolveNavigationPath };
 
 export interface NavCardConfig {
   type?: string;
@@ -115,17 +113,7 @@ export class KrautControlNavCard extends LitElement {
     KC_CHIP_STYLES,
     css`
       :host {
-        --nav-primary-accent: color-mix(
-          in srgb,
-          var(--primary-color, #03a9f4) 68%,
-          var(--primary-text-color)
-        );
         --nav-journal-accent: color-mix(in srgb, #26a69a 72%, var(--primary-text-color));
-        --nav-muted-on-subtle: color-mix(
-          in srgb,
-          var(--secondary-text-color) 70%,
-          var(--primary-text-color)
-        );
       }
 
       ha-card {
@@ -172,13 +160,13 @@ export class KrautControlNavCard extends LitElement {
 
       .nav-row:hover .nav-sub,
       .nav-row:active .nav-sub {
-        color: var(--nav-muted-on-subtle);
+        color: var(--kc-text-muted);
       }
 
       /* Use valid inset box-shadow inside overflow:hidden ha-card so the AA ring never clips. */
       .nav-row:focus-visible {
         outline: none;
-        box-shadow: inset 0 0 0 2px var(--nav-primary-accent);
+        box-shadow: inset 0 0 0 2px var(--kc-primary-icon);
       }
 
       .nav-row:first-child:focus-visible {
@@ -209,7 +197,7 @@ export class KrautControlNavCard extends LitElement {
           var(--primary-color, #03a9f4) 16%,
           transparent
         );
-        color: var(--nav-primary-accent);
+        color: var(--kc-primary-icon);
       }
 
       .nav-icon-wrap.is-journal {
@@ -326,7 +314,7 @@ export class KrautControlNavCard extends LitElement {
 
       .nav-row:hover .nav-chevron {
         opacity: 1;
-        color: var(--nav-primary-accent);
+        color: var(--kc-primary-icon);
         transform: translateX(2px);
       }
 
@@ -345,7 +333,7 @@ export class KrautControlNavCard extends LitElement {
         background: var(--kc-surface-subtle);
         font-size: var(--kc-font-xs);
         line-height: 1.3;
-        color: var(--nav-muted-on-subtle);
+        color: var(--kc-text-muted);
       }
 
       .nav-counter-msg {
@@ -421,12 +409,6 @@ export class KrautControlNavCard extends LitElement {
 
   private readonly _triggerBackgroundRefresh = (): void => {
     if (this._widget.isSubscribed) return;
-    if (
-      typeof document !== "undefined" &&
-      (document.hidden || document.visibilityState === "hidden")
-    ) {
-      return;
-    }
     this._widget.invalidateWatchKey();
     if (this._widget.hass && Date.now() >= this._widget.retryAfterMs) {
       void this._widget.refresh();
@@ -440,12 +422,10 @@ export class KrautControlNavCard extends LitElement {
       this._poll.stop();
       return;
     }
-    if (!this._poll.running) {
-      this._poll.ensure(this._triggerBackgroundRefresh, _BG_REFRESH_MS, {
-        pauseWhenHidden: true,
-        onVisible: this._triggerBackgroundRefresh,
-      });
-    }
+    this._poll.ensure(this._triggerBackgroundRefresh, _BG_REFRESH_MS, {
+      pauseWhenHidden: true,
+      onVisible: this._triggerBackgroundRefresh,
+    });
   }
 
   private readonly _handleRetry = (): void => {
@@ -480,7 +460,6 @@ export class KrautControlNavCard extends LitElement {
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this._restoreFocusAfterRetry = false;
-    this._poll.stop();
   }
 
   setConfig(config: NavCardConfig): void {
@@ -568,10 +547,7 @@ export class KrautControlNavCard extends LitElement {
   }
 
   private _wsParams(): Record<string, unknown> {
-    const params: Record<string, unknown> = { language: this._resolvedLang() };
-    if (this._config.growbox) params.growbox = this._config.growbox;
-    if (this._config.entity) params.entity_id = this._config.entity;
-    return params;
+    return buildStandardWsParams(this._resolvedLang(), this._config);
   }
 
   // Gates fallback `callWS` polling against unrelated HA state ticks when WS push is absent.
@@ -600,11 +576,6 @@ export class KrautControlNavCard extends LitElement {
 
   private _lbl(key: NavCardI18nKey, params?: Readonly<Record<string, string | number>>): string {
     return tCard(NAV_CARD_I18N, this._resolvedLang(), key, params);
-  }
-
-  // Trigger Home Assistant's client-side SPA router without a full page reload.
-  private _navigate(targetPath: string | undefined): void {
-    navigateToLovelacePath(targetPath);
   }
 
   private _renderSubtitle(text: string | null): TemplateResult | typeof nothing {
@@ -730,7 +701,7 @@ export class KrautControlNavCard extends LitElement {
                         class="nav-row"
                         data-nav="journal"
                         aria-busy=${journalSub === null && !error ? "true" : nothing}
-                        @click=${() => this._navigate(journalPath)}
+                        @click=${() => navigateToLovelacePath(journalPath)}
                       >
                         <span class="nav-icon-wrap ${journalIconCls}" aria-hidden="true">
                           <ha-icon icon="mdi:notebook-edit-outline"></ha-icon>
@@ -777,7 +748,7 @@ export class KrautControlNavCard extends LitElement {
                         class="nav-row"
                         data-nav="devices"
                         aria-busy=${devicesSub === null && !error ? "true" : nothing}
-                        @click=${() => this._navigate(devicesPath)}
+                        @click=${() => navigateToLovelacePath(devicesPath)}
                       >
                         <span
                           class="nav-icon-wrap ${devicesIconCls}"

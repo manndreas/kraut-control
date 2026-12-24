@@ -16,13 +16,20 @@ export function isSafeHttpUrl(url: string | null | undefined): boolean {
   return typeof url === "string" && SAFE_URL_RE.test(url.trim());
 }
 
-function escapeHtml(val: unknown): string {
+export function escapeHtml(val: unknown): string {
   return String(val ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+function formatEmphasis(text: string): string {
+  return text
+    .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/__([^_\n]+)__/g, "<strong>$1</strong>")
+    .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
 }
 
 function renderInline(raw: string): string {
@@ -63,20 +70,14 @@ function renderInline(raw: string): string {
         return label;
       }
       const safeHref = escapeHtml(unescapedUrl);
-      const formattedLabel = label
-        .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-        .replace(/__([^_\n]+)__/g, "<strong>$1</strong>")
-        .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
       return protectLink(
-        `<a href="${safeHref}" target="_blank" rel="noopener noreferrer">${formattedLabel}</a>`,
+        `<a href="${safeHref}" target="_blank" rel="noopener noreferrer">${formatEmphasis(label)}</a>`,
       );
     },
   );
 
   // 3) Strong (**text** or __text__) then emphasis (*text*).
-  out = out.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
-  out = out.replace(/__([^_\n]+)__/g, "<strong>$1</strong>");
-  out = out.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
+  out = formatEmphasis(out);
 
   // 4) Restore links before code so inline code inside link labels expands, while preventing
   //    recursive placeholder expansion (code was extracted first and never contains LNK tokens).

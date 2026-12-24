@@ -20,7 +20,7 @@ import "../../components/priority_badge.ts";
 import { KC_STATUS_CHIPS_STYLES, renderStatusContextChips } from "../../components/status_chips.ts";
 import "../../components/tooltip.ts";
 import { IntervalController } from "../../controllers/interval.ts";
-import { JournalMediaLoader } from "../../controllers/media_loader.ts";
+import { MediaLoaderController } from "../../controllers/media_loader.ts";
 import { WidgetDataController } from "../../controllers/widget_data.ts";
 import {
   OVERVIEW_CARD_I18N,
@@ -28,9 +28,25 @@ import {
 } from "../../generated/i18n/overview_card.ts";
 import { STATUS_CARD_I18N } from "../../generated/i18n/status_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
-import { formatDashSep } from "../../shared/format.ts";
+import { resolveCameraPreviewUrl } from "../../shared/camera.ts";
 import {
-  KC_ALERT_STYLES,
+  formatCompactDecimal,
+  formatDashSep,
+  splitTrailingWordForWrap,
+} from "../../shared/format.ts";
+import { phaseAccentColor, stabilityTone } from "../../shared/phases.ts";
+import {
+  escalateStatusTone,
+  formatPriorityBadge,
+  resolveActionHintChip,
+  resolveAlertMeta,
+  resolveClimateConflictChip,
+  resolveLimitedSettingsChip,
+  resolveStatusPresentation,
+  resolveStatusSubtitle,
+} from "../../shared/status.ts";
+import {
+  KC_ALERT_ROW_STYLES,
   KC_CARD_CHROME_STYLES,
   KC_CHIP_STYLES,
   KC_KPI_TILE_STYLES,
@@ -45,62 +61,31 @@ import type {
 } from "../../types.ts";
 import { cardConfigForm, cardMeta } from "../meta.ts";
 import {
+  buildStandardWsParams,
   dispatchMoreInfo,
   navigateToLovelacePath,
   renderCardEmptyState,
   renderCardErrorBox,
   resolveCardLabels,
   resolveCardLang,
+  resolveFieldGuidePath,
   tCard,
 } from "../shared.ts";
 import {
-  formatCompactBound,
   formatOverviewCuringRange,
   formatOverviewHours,
   formatOverviewMetricValue,
   formatOverviewTargetBandParts,
   formatOverviewWholePct,
-  formatPriorityBadge,
-  isRedundantSubtitle,
   type OverviewCardConfig,
   operatingModeIcon,
   overviewMetricStatusIcon,
   overviewStabilityIcon,
-  phaseAccentColor,
-  type ResolvedOverviewTimer,
-  resolveActionHintChip,
-  resolveCameraPreviewUrl,
-  resolveClimateConflictChip,
-  resolveLimitedSettingsChip,
-  resolveOverviewAlertIcon,
   resolveOverviewAlertNavPath,
-  resolveOverviewCardTone,
   resolveOverviewTimers,
-  resolveStatusPresentation,
   shouldPollCameraPreview,
-  splitTrailingWordForWrap,
-  stabilityTone,
 } from "./helpers.ts";
 import { OVERVIEW_CARD_STYLES } from "./styles.ts";
-
-export type { OverviewCardConfig, ResolvedOverviewTimer };
-export {
-  formatCompactBound,
-  formatOverviewCuringRange,
-  formatOverviewHours,
-  formatOverviewMetricValue,
-  formatOverviewTargetBandParts,
-  formatOverviewWholePct,
-  operatingModeIcon,
-  overviewMetricStatusIcon,
-  overviewStabilityIcon,
-  resolveCameraPreviewUrl,
-  resolveOverviewAlertIcon,
-  resolveOverviewAlertNavPath,
-  resolveOverviewCardTone,
-  resolveOverviewTimers,
-  shouldPollCameraPreview,
-};
 
 const _TIMER_TICK_MS = 30_000;
 
@@ -109,7 +94,7 @@ export class KrautControlOverviewCard extends LitElement {
     KC_TOKENS,
     KC_CARD_CHROME_STYLES,
     KC_STATUS_TONE_STYLES,
-    KC_ALERT_STYLES,
+    KC_ALERT_ROW_STYLES,
     KC_CHIP_STYLES,
     KC_STATUS_CHIPS_STYLES,
     KC_KPI_TILE_STYLES,
@@ -141,7 +126,7 @@ export class KrautControlOverviewCard extends LitElement {
   private _lastCameraEntityId: string | null = null;
   private _darkSnapRetriedPath: string | null = null;
   private readonly _tickInterval = new IntervalController(this);
-  private readonly _media: JournalMediaLoader;
+  private readonly _media: MediaLoaderController;
   private readonly _widget: WidgetDataController<GrowboxOverviewPayload>;
 
   declare private _config: OverviewCardConfig;
@@ -167,17 +152,12 @@ export class KrautControlOverviewCard extends LitElement {
     this._mediaUrls = {};
     this._darkSnapFailedPath = null;
     this._alertsExpanded = false;
-    this._media = new JournalMediaLoader({
+    this._media = new MediaLoaderController(this, {
       getHass: () => this._widget.hass,
-      isConnected: () => this.isConnected,
-      getShadowRoot: () => this.shadowRoot,
       getProtectedPath: () => this._widget.data?.last_snapshot_url || null,
       getMediaUrls: () => this._mediaUrls,
       setMediaUrls: (urls) => {
         this._mediaUrls = urls;
-      },
-      onMediaFailedChange: () => {
-        this.requestUpdate();
       },
     });
     this._widget = new WidgetDataController<GrowboxOverviewPayload>(this, {
@@ -305,12 +285,6 @@ export class KrautControlOverviewCard extends LitElement {
     this._syncTickTimer();
   }
 
-  override disconnectedCallback(): void {
-    super.disconnectedCallback();
-    this._tickInterval.stop();
-    this._media.teardown();
-  }
-
   private _lang(): string {
     const hass = this._widget.hass;
     if (this._config.language || hass?.locale?.language || hass?.language) {
@@ -328,10 +302,7 @@ export class KrautControlOverviewCard extends LitElement {
   }
 
   private _wsParams(): Record<string, unknown> {
-    const params: Record<string, unknown> = { language: this._lang() };
-    if (this._config.growbox) params.growbox = this._config.growbox;
-    if (this._config.entity) params.entity_id = this._config.entity;
-    return params;
+    return buildStandardWsParams(this._lang(), this._config);
   }
 
   private _showsCamera(): boolean {
@@ -357,7 +328,7 @@ export class KrautControlOverviewCard extends LitElement {
 
   private _syncTickTimer(): void {
     const needsTick = this.isConnected && (this._hasActiveTimers() || this._shouldPollCamera());
-    if (needsTick && !this._tickInterval.running) {
+    if (needsTick) {
       const tick = (): void => {
         if (!this.isConnected) return;
         this._nowMs = Date.now();
@@ -372,7 +343,7 @@ export class KrautControlOverviewCard extends LitElement {
         pauseWhenHidden: true,
         onVisible: tick,
       });
-    } else if (!needsTick && this._tickInterval.running) {
+    } else {
       this._tickInterval.stop();
     }
   }
@@ -450,18 +421,6 @@ export class KrautControlOverviewCard extends LitElement {
     return parts.join("|");
   }
 
-  private _resolvedFieldGuidePath(data: GrowboxOverviewPayload): string | null | undefined {
-    if ("field_guide_path" in this._config) {
-      const raw = this._config.field_guide_path;
-      return typeof raw === "string" && raw.trim() ? raw.trim() : null;
-    }
-    if ("field_guide_path" in data) {
-      const raw = data.field_guide_path;
-      return typeof raw === "string" && raw.trim() ? raw.trim() : null;
-    }
-    return undefined;
-  }
-
   private _navigationPath(): string | undefined {
     const cfgPath = this._config.navigation_path?.trim();
     if (cfgPath) return cfgPath;
@@ -475,15 +434,7 @@ export class KrautControlOverviewCard extends LitElement {
       navigateToLovelacePath(target);
       return;
     }
-    const statusEid = this._widget.data?.entities?.status;
-    if (statusEid) {
-      dispatchMoreInfo(this, statusEid);
-    }
-  }
-
-  private _handleMoreInfo(entityId: string | null | undefined): void {
-    if (!entityId) return;
-    dispatchMoreInfo(this, entityId);
+    dispatchMoreInfo(this, this._widget.data?.entities?.status);
   }
 
   private _handleAlertClick(alert: OverviewAlertItem): void {
@@ -554,7 +505,7 @@ export class KrautControlOverviewCard extends LitElement {
     isPrimary: boolean,
     extraAlerts: readonly OverviewAlertItem[],
   ): TemplateResult {
-    const icon = resolveOverviewAlertIcon(alert.kind);
+    const icon = resolveAlertMeta(alert.kind).icon;
     const alertNavPath = resolveOverviewAlertNavPath(alert, this._config.navigation_path);
     const effectiveNavPath =
       alertNavPath ?? (!alert.entity_id ? this._navigationPath() : undefined);
@@ -662,7 +613,9 @@ export class KrautControlOverviewCard extends LitElement {
     let targetContent: TemplateResult | string;
     let targetAria: string;
     if (item.status === "above_ceiling" && item.hard_max != null) {
-      const maxStr = this._t("target_max", { max: formatCompactBound(item.hard_max, 1, lang) });
+      const maxStr = this._t("target_max", {
+        max: formatCompactDecimal(item.hard_max, 1, lang),
+      });
       if (bandParts && bandStr) {
         targetContent = html`<span class="ov-kpi-ceil-band"
             >${bandParts.range}<span class="ov-kpi-target-unit">${bandParts.unit}</span></span
@@ -699,7 +652,7 @@ export class KrautControlOverviewCard extends LitElement {
         ?disabled=${!item.entity_id}
         title=${item.entity_id ? `${metricLabel}: ${statusLabel}${formatDashSep(this._lang())}${this._t("open_details")}` : `${metricLabel}: ${statusLabel}`}
         aria-label=${kpiAriaLabel}
-        @click=${() => this._handleMoreInfo(item.entity_id)}
+        @click=${() => dispatchMoreInfo(this, item.entity_id)}
       >
         <span class="kc-kpi-top ov-kpi-top">
           <span class="ov-kpi-label">${metricLabel}</span>
@@ -738,7 +691,7 @@ export class KrautControlOverviewCard extends LitElement {
         data-meta="curing"
         ?disabled=${!cur.entity_id}
         title=${cur.entity_id ? this._t("open_details") : nothing}
-        @click=${() => this._handleMoreInfo(cur.entity_id)}
+        @click=${() => dispatchMoreInfo(this, cur.entity_id)}
       >
         <ha-icon icon="mdi:bottle-tonic-outline" aria-hidden="true"></ha-icon>
         <span>${curingText}</span>
@@ -775,7 +728,7 @@ export class KrautControlOverviewCard extends LitElement {
           data-meta="drying"
           ?disabled=${!dry.entity_id}
           title=${dry.entity_id ? this._t("open_details") : nothing}
-          @click=${() => this._handleMoreInfo(dry.entity_id)}
+          @click=${() => dispatchMoreInfo(this, dry.entity_id)}
         >
           <ha-icon
             icon=${isReady ? "mdi:check-decagram-outline" : "mdi:scale-balance"}
@@ -824,7 +777,7 @@ export class KrautControlOverviewCard extends LitElement {
           data-meta="light"
           ?disabled=${!lt.entity_id}
           title=${lt.entity_id ? this._t("open_details") : nothing}
-          @click=${() => this._handleMoreInfo(lt.entity_id)}
+          @click=${() => dispatchMoreInfo(this, lt.entity_id)}
         >
           <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
           <span>${text}</span>
@@ -853,7 +806,7 @@ export class KrautControlOverviewCard extends LitElement {
           data-meta="stability"
           ?disabled=${!stabEid}
           title=${stabEid ? this._t("open_details") : nothing}
-          @click=${() => this._handleMoreInfo(stabEid)}
+          @click=${() => dispatchMoreInfo(this, stabEid)}
         >
           <ha-icon class="ov-stab-icon is-${stabTone}" icon=${stabIcon} aria-hidden="true"></ha-icon>
           <span>${this._t("stability_label", { pct: stabPct })}</span>
@@ -972,7 +925,7 @@ export class KrautControlOverviewCard extends LitElement {
           data-camera-preview="unavailable"
           title=${this._t("open_details")}
           aria-label=${unavailAria}
-          @click=${() => this._handleMoreInfo(camEid)}
+          @click=${() => dispatchMoreInfo(this, camEid)}
         >
           <ha-icon icon="mdi:camera-off-outline" aria-hidden="true"></ha-icon>
           <span>${this._t("camera_unavailable")}</span>
@@ -996,7 +949,7 @@ export class KrautControlOverviewCard extends LitElement {
         data-camera-preview="live"
         title=${baseCameraLabel}
         aria-label=${cameraAriaLabel}
-        @click=${() => this._handleMoreInfo(camEid)}
+        @click=${() => dispatchMoreInfo(this, camEid)}
       >
         <img
           class="ov-camera-img"
@@ -1074,18 +1027,17 @@ export class KrautControlOverviewCard extends LitElement {
     const statusLabels = resolveCardLabels(STATUS_CARD_I18N, lang);
     const pres = resolveStatusPresentation(data.status.state);
     const alerts = data.alerts ?? [];
-    const effectiveTone = resolveOverviewCardTone(pres.tone, alerts);
+    const effectiveTone = escalateStatusTone(pres.tone, alerts);
     const prio = formatPriorityBadge(data.status.priority);
 
-    const manualOverrideNames = data.status.manual_override_names ?? [];
-    const rawSubtitle =
-      data.status.state === "advisor_observing" && data.status.advisor_recommendation
-        ? data.status.advisor_recommendation
-        : data.status.state === "manual_override" && manualOverrideNames.length > 0
-          ? `${statusLabels.held_prefix} ${manualOverrideNames.join(", ")}`
-          : data.status.reason;
-    const subtitle =
-      rawSubtitle && !isRedundantSubtitle(data.status.label, rawSubtitle) ? rawSubtitle : "";
+    const subtitle = resolveStatusSubtitle({
+      state: data.status.state,
+      title: data.status.label,
+      reason: data.status.reason,
+      advisorRecommendation: data.status.advisor_recommendation,
+      manualOverrideNames: data.status.manual_override_names,
+      labels: statusLabels,
+    });
 
     const timers = resolveOverviewTimers(
       data.status.timers ?? [],
@@ -1168,7 +1120,7 @@ export class KrautControlOverviewCard extends LitElement {
               data-action="status-details"
               ?disabled=${!statusEid}
               title=${statusEid ? this._t("open_details") : nothing}
-              @click=${() => this._handleMoreInfo(statusEid)}
+              @click=${() => dispatchMoreInfo(this, statusEid)}
             >
               <span class="ov-status-icon" aria-hidden="true">
                 <ha-icon icon=${pres.icon}></ha-icon>
@@ -1197,7 +1149,7 @@ export class KrautControlOverviewCard extends LitElement {
                 ? html`<kc-priority-badge
                     .priority=${prio}
                     .lang=${lang}
-                    .fieldGuidePath=${this._resolvedFieldGuidePath(data)}
+                    .fieldGuidePath=${resolveFieldGuidePath(this._config, data)}
                   ></kc-priority-badge>`
                 : nothing
             }
@@ -1213,7 +1165,7 @@ export class KrautControlOverviewCard extends LitElement {
             excludedNames,
             labels: statusLabels,
             openDetailsTitle: this._t("open_details"),
-            onOpenEntity: (entityId) => this._handleMoreInfo(entityId),
+            onOpenEntity: (entityId) => dispatchMoreInfo(this, entityId),
           })}
 
           <div class="kc-kpi-grid ov-kpi-grid">

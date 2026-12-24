@@ -12,9 +12,9 @@ import { html, LitElement, nothing, type TemplateResult } from "lit";
 import "../../components/tooltip.ts";
 import { KC_MEDIA_LIGHTBOX_STYLES } from "../../components/media_lightbox.ts";
 import {
-  JournalMediaLoader,
   MAX_CACHED_OBJECT_URLS,
   MAX_CONCURRENT_MEDIA_FETCHES,
+  MediaLoaderController,
 } from "../../controllers/media_loader.ts";
 import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { JOURNAL_CARD_I18N, type JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
@@ -154,17 +154,12 @@ export class KrautControlJournalCard extends LitElement {
   private readonly _lightboxCtrl: JournalLightboxController;
   private readonly _exportCtrl: JournalExportController;
   private readonly _composerCtrl: JournalComposerController;
-  private readonly _mediaLoader: JournalMediaLoader = new JournalMediaLoader({
+  private readonly _mediaLoader: MediaLoaderController = new MediaLoaderController(this, {
     getHass: () => this._widget.hass,
-    isConnected: () => this.isConnected,
-    getShadowRoot: () => this.shadowRoot,
     getProtectedPath: () => this._lightboxCtrl.media?.path ?? null,
     getMediaUrls: () => this._mediaUrls,
     setMediaUrls: (urls) => {
       this._mediaUrls = urls;
-    },
-    onMediaFailedChange: () => {
-      this.requestUpdate();
     },
   });
 
@@ -294,7 +289,6 @@ export class KrautControlJournalCard extends LitElement {
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this._detachMenuDocListener();
-    this._teardownMediaLoader();
   }
 
   private _attachMenuDocListener(): void {
@@ -612,12 +606,27 @@ export class KrautControlJournalCard extends LitElement {
     this._widget.retry();
   };
 
+  private _collectPayloadMediaPaths(payload: JournalPayload): string[] {
+    const paths: string[] = [];
+    for (const snap of payload.snapshots || []) {
+      if (snap.image_url) paths.push(snap.image_url);
+    }
+    for (const item of payload.timeline || []) {
+      for (const m of item.media || []) {
+        if (m.image_url) paths.push(m.image_url);
+      }
+    }
+    return paths;
+  }
+
   private _observeOrHydrateMedia(): void {
-    this._mediaLoader.observeOrHydrate(this._widget.data);
+    const payload = this._widget.data;
+    if (!payload?.found) return;
+    this._mediaLoader.observeElements(() => this._collectPayloadMediaPaths(payload));
   }
 
   private _hydrateMediaUrls(payload: JournalPayload): void {
-    this._mediaLoader.hydratePayload(payload);
+    this._mediaLoader.hydratePaths(this._collectPayloadMediaPaths(payload));
   }
 
   private _enqueueMediaFetch(

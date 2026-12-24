@@ -621,7 +621,7 @@ test("kraut-control-status-card renders integrated Tier-1 alerts, timers, and ze
     await nextFrame(card);
     assertZeroOverflow(haCard);
 
-    const hintChip = card.shadowRoot?.querySelector<HTMLElement>(".st-hint-chip");
+    const hintChip = card.shadowRoot?.querySelector<HTMLElement>("[data-action-hint]");
     expect(hintChip).not.toBeNull();
     const hintTip = hintChip?.querySelector<HTMLElement>("kc-tooltip");
     const tipBtn = hintTip?.shadowRoot?.querySelector<HTMLButtonElement>(".kc-tip-btn");
@@ -1199,7 +1199,7 @@ test("kraut-control-overview-card renders alerts, 3-up KPIs, meta footer, and ca
 
     // <kc-tooltip> (-7px halo) inside status context chips never overlaps clickable timer chip
     const ctxTips = Array.from(
-      card.shadowRoot?.querySelectorAll<HTMLElement>(".ov-override-chips kc-tooltip") ?? [],
+      card.shadowRoot?.querySelectorAll<HTMLElement>(".kc-ctx-chips kc-tooltip") ?? [],
     ).map((el) => {
       const r = el
         .shadowRoot!.querySelector<HTMLButtonElement>(".kc-tip-btn")!
@@ -1801,7 +1801,7 @@ test("status, overview, and actuators cards render action hints with snooze and 
 
     const hintChip = await waitForShadow<HTMLElement>(
       statusCard,
-      '.st-hint-chip[data-action-hint="open_window_dry"]',
+      '[data-action-hint="open_window_dry"]',
     );
     const statusHaCard = statusCard.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
     expect(hintChip.classList.contains("is-warning")).toBe(true);

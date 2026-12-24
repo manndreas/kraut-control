@@ -12,8 +12,8 @@ const {
   formatDevicesNavSubtitle,
   formatFaultBadgeLabel,
   formatJournalNavSubtitle,
-  resolveNavigationPath,
 } = await import("../src/cards/nav/nav-card.ts");
+const { resolveNavigationPath } = await import("../src/cards/shared.ts");
 
 test("resolveNavigationPath resolves relative and absolute Lovelace subview paths", () => {
   assert.equal(

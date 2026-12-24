@@ -562,7 +562,7 @@ export const ACTUATORS_CARD_STYLES = css`
   }
 
   /* WCAG AA Priority Pill: 1:1 aligned with status-card (.st-prio) */
-  /* Priority pill uses shared KC_PRIO_BADGE_STYLES (.kc-prio, .kc-prio-dot) */
+  /* Priority pill is rendered by <kc-priority-badge> */
 
   /* Row pause / manual-hold pill (MDI icon + WCAG AA primary text) */
   .ac-ctrl-pill {

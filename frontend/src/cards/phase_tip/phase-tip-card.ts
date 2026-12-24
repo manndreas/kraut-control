@@ -12,8 +12,9 @@ import { html, LitElement, nothing, type TemplateResult } from "lit";
 
 import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { PHASE_TIP_CARD_I18N } from "../../generated/i18n/phase_tip_card.ts";
+import { isSafeHttpUrl } from "../../markdown.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
-import { formatDashSep } from "../../shared/format.ts";
+import { formatDashSep, splitTrailingWordForWrap } from "../../shared/format.ts";
 import {
   KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
@@ -24,21 +25,21 @@ import {
 import type { HomeAssistant, PhaseTipPayload, PhaseTipTarget } from "../../types.ts";
 import { cardConfigForm, cardMeta } from "../meta.ts";
 import {
+  buildStandardWsParams,
   dispatchMoreInfo,
   isGermanLang,
   navigateToLovelacePath,
   renderCardEmptyState,
   renderCardErrorBox,
+  renderCardHeader,
   resolveCardLang,
   tCard,
 } from "../shared.ts";
 import {
   getPhaseVisualMeta,
   getTargetMetricIcon,
-  isSafeExternalUrl,
   parseInlineMarkdown,
   splitAdvanceTip,
-  splitTrailingWord,
   stripRecipeFromPhaseTitle,
 } from "./helpers.ts";
 import { PHASE_TIP_STYLES } from "./styles.ts";
@@ -151,7 +152,7 @@ export class KrautControlPhaseTipCard extends LitElement {
     }
     if (
       this._effectiveGuidePath(data) ||
-      (Boolean(data.chapter_label) && isSafeExternalUrl(data.chapter_url))
+      (Boolean(data.chapter_label) && isSafeHttpUrl(data.chapter_url))
     ) {
       units += 0.8;
     }
@@ -174,16 +175,7 @@ export class KrautControlPhaseTipCard extends LitElement {
   }
 
   private _wsParams(): Record<string, unknown> {
-    const params: Record<string, unknown> = {
-      language: this._resolvedLang(),
-    };
-    if (this._config.growbox) {
-      params.growbox = this._config.growbox;
-    }
-    if (this._config.entity) {
-      params.entity_id = this._config.entity;
-    }
-    return params;
+    return buildStandardWsParams(this._resolvedLang(), this._config);
   }
 
   // Watch both `phase_entity_id` and `status_entity_id.attributes.phase` so fallback polling
@@ -303,8 +295,8 @@ export class KrautControlPhaseTipCard extends LitElement {
     const { guidance, advanceTip } = splitAdvanceTip(Array.isArray(d.tips) ? d.tips : []);
     const subTips = Array.isArray(d.substrate_tips) ? d.substrate_tips : [];
     const guidePath = this._effectiveGuidePath(d);
-    const hasChapterLink = Boolean(d.chapter_label) && isSafeExternalUrl(d.chapter_url);
-    const chapterParts = hasChapterLink ? splitTrailingWord(d.chapter_label || "") : null;
+    const hasChapterLink = Boolean(d.chapter_label) && isSafeHttpUrl(d.chapter_url);
+    const chapterParts = hasChapterLink ? splitTrailingWordForWrap(d.chapter_label || "") : null;
     const showFooter = Boolean(guidePath) || hasChapterLink;
     const displayPhaseTitle =
       phaseTitle || (phaseEid ? tCard(PHASE_TIP_CARD_I18N, lang, "change_phase") : "");
@@ -317,26 +309,11 @@ export class KrautControlPhaseTipCard extends LitElement {
       <ha-card>
         ${
           showHeader
-            ? html`
-              <div class="kc-card-header">
-                <div class="kc-card-title">
-                  <ha-icon
-                    icon="mdi:book-open-page-variant-outline"
-                    aria-hidden="true"
-                  ></ha-icon>
-                  <span>${headingText}</span>
-                </div>
-                ${
-                  d.growbox
-                    ? html`
-                      <div class="kc-card-header-badges">
-                        <span class="kc-badge">${d.growbox}</span>
-                      </div>
-                    `
-                    : nothing
-                }
-              </div>
-            `
+            ? renderCardHeader({
+                icon: "mdi:book-open-page-variant-outline",
+                title: headingText,
+                growboxBadge: d.growbox,
+              })
             : nothing
         }
 
@@ -361,7 +338,7 @@ export class KrautControlPhaseTipCard extends LitElement {
                       <button
                         type="button"
                         class="pt-phase-btn"
-                        aria-label="${displayPhaseTitle}${formatDashSep(resolveCardLang(this._widget.hass, this._config.language))}${phaseActionLabel}"
+                        aria-label="${displayPhaseTitle}${formatDashSep(lang)}${phaseActionLabel}"
                         title=${phaseActionLabel}
                         @click=${() => dispatchMoreInfo(this, phaseEid)}
                       >

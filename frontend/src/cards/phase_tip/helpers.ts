@@ -7,7 +7,6 @@
  * zero `innerHTML` or `unsafeHTML` usage.
  */
 
-import { isSafeHttpUrl } from "../../markdown.ts";
 import type { PhaseTipTarget } from "../../types.ts";
 
 export type InlineMdToken =
@@ -148,24 +147,4 @@ export function getTargetMetricIcon(key: PhaseTipTarget["key"]): string {
     case "dli":
       return "mdi:white-balance-sunny";
   }
-}
-
-/** Allow only safe `http://` or `https://` external URLs for handbook links. */
-export function isSafeExternalUrl(url: string | null | undefined): boolean {
-  return isSafeHttpUrl(url);
-}
-
-/**
- * Split a label into `{ prefix, tail }` around its last whitespace run so a
- * trailing icon can stay bound to `tail` via `white-space: nowrap` when
- * multi-word external links wrap across lines.
- */
-export function splitTrailingWord(raw: string): { prefix: string; tail: string } {
-  const trimmed = String(raw || "").trim();
-  if (!trimmed) return { prefix: "", tail: "" };
-  const match = /^(.*\s)(\S+)$/s.exec(trimmed);
-  if (!match) {
-    return { prefix: "", tail: trimmed };
-  }
-  return { prefix: match[1], tail: match[2] };
 }

@@ -20,10 +20,10 @@ const entryPoint = path.join(repoRoot, "frontend/src/index.ts");
 const outdir = path.join(repoRoot, "custom_components/kraut_control/frontend/bundle");
 const manifestPath = path.join(repoRoot, "custom_components/kraut_control/manifest.json");
 
-const _PLAIN_MARKUP_START_RE =
-  /^\s*<(?:svg|div|g|defs|linearGradient|radialGradient|clipPath|path|rect|circle|ellipse|polygon|polyline|line|span)\b/;
-const _PLAIN_MARKUP_HINT_RE =
-  /`\s*<(?:svg|div|g|defs|linearGradient|radialGradient|clipPath|path|rect|circle|ellipse|polygon|polyline|line|span)\b/;
+const _MARKUP_TAG_NAMES =
+  "svg|div|g|defs|linearGradient|radialGradient|clipPath|path|rect|circle|ellipse|polygon|polyline|line|span";
+const _PLAIN_MARKUP_START_RE = new RegExp(`^\\s*<(?:${_MARKUP_TAG_NAMES})\\b`);
+const _PLAIN_MARKUP_HINT_RE = new RegExp(`\`\\s*<(?:${_MARKUP_TAG_NAMES})\\b`);
 
 const _REGEX_PRECEDING_KEYWORDS = new Set([
   "return",
@@ -79,6 +79,22 @@ function _minifyCssSegment(segment) {
     plain = "";
   };
 
+  const scanCssQuoted = (quote) => {
+    out += quote;
+    i += 1;
+    while (i < n) {
+      const sc = segment[i];
+      out += sc;
+      if (sc === "\\" && i + 1 < n) {
+        out += segment[i + 1];
+        i += 2;
+        continue;
+      }
+      i += 1;
+      if (sc === quote) break;
+    }
+  };
+
   while (i < n) {
     const ch = segment[i];
     if (ch === "/" && segment[i + 1] === "*") {
@@ -94,20 +110,7 @@ function _minifyCssSegment(segment) {
     }
     if (ch === "'" || ch === '"') {
       flushPlain();
-      const quote = ch;
-      out += ch;
-      i += 1;
-      while (i < n) {
-        const sc = segment[i];
-        out += sc;
-        if (sc === "\\" && i + 1 < n) {
-          out += segment[i + 1];
-          i += 2;
-          continue;
-        }
-        i += 1;
-        if (sc === quote) break;
-      }
+      scanCssQuoted(ch);
       continue;
     }
     if (
@@ -122,20 +125,7 @@ function _minifyCssSegment(segment) {
       while (i < n) {
         const uc = segment[i];
         if (uc === "'" || uc === '"') {
-          const quote = uc;
-          out += uc;
-          i += 1;
-          while (i < n) {
-            const sc = segment[i];
-            out += sc;
-            if (sc === "\\" && i + 1 < n) {
-              out += segment[i + 1];
-              i += 2;
-              continue;
-            }
-            i += 1;
-            if (sc === quote) break;
-          }
+          scanCssQuoted(uc);
           continue;
         }
         out += uc;
@@ -245,8 +235,7 @@ export function minifyLitTemplates(source) {
     return buf;
   };
 
-  const scanPlainTemplate = () => {
-    i += 1;
+  const scanTemplateParts = () => {
     /** @type {Array<{ type: "seg" | "expr", text: string }>} */
     const parts = [];
     let segment = "";
@@ -279,6 +268,12 @@ export function minifyLitTemplates(source) {
       segment += ch;
       i += 1;
     }
+    return { parts, hasNewline };
+  };
+
+  const scanPlainTemplate = () => {
+    i += 1;
+    const { parts, hasNewline } = scanTemplateParts();
 
     const firstSeg = parts[0]?.type === "seg" ? parts[0].text : "";
     const lastPart = parts[parts.length - 1];
@@ -307,41 +302,19 @@ export function minifyLitTemplates(source) {
   };
 
   const scanLitTemplate = (tag) => {
-    let buf = `${tag}\``;
     i += tag.length + 1;
-    let segment = "";
+    const { parts } = scanTemplateParts();
     const htmlState = { preDepth: 0 };
-
-    const flushSegment = () => {
-      if (!segment) return;
-      buf += tag === "css" ? _minifyCssSegment(segment) : _minifyHtmlSegment(segment, htmlState);
-      segment = "";
-    };
-
-    while (i < n) {
-      const ch = source[i];
-      if (ch === "\\" && i + 1 < n) {
-        segment += source.slice(i, i + 2);
-        i += 2;
-        continue;
+    let buf = `${tag}\``;
+    for (const part of parts) {
+      if (part.type === "expr") {
+        buf += part.text;
+      } else if (part.text) {
+        buf +=
+          tag === "css" ? _minifyCssSegment(part.text) : _minifyHtmlSegment(part.text, htmlState);
       }
-      if (ch === "`") {
-        flushSegment();
-        buf += "`";
-        i += 1;
-        break;
-      }
-      if (ch === "$" && source[i + 1] === "{") {
-        flushSegment();
-        buf += "${";
-        i += 2;
-        buf += scanCode(true);
-        continue;
-      }
-      segment += ch;
-      i += 1;
     }
-    return buf;
+    return `${buf}\``;
   };
 
   const scanCode = (stopAtCloseBrace) => {

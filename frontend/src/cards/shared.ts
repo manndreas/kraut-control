@@ -1,12 +1,13 @@
 /**
- * Shared runtime utilities for KrautControl Lit cards.
+ * Shared runtime and template utilities for KrautControl Lit cards.
  *
- * Consolidates language resolution, safe Node/browser timer unref handling,
- * numeric power-sensor quantization, and Home Assistant `hass-more-info`
- * dialog dispatch across all custom cards.
+ * Consolidates language resolution, WS parameter building, numeric power-sensor
+ * quantization, `hass-more-info` & SPA navigation dispatch, post-update focus
+ * & roving-tabindex helpers, and standard card chrome templates (header,
+ * dismissible alerts, error box, and empty state).
  */
 
-import { html, nothing, type TemplateResult } from "lit";
+import { html, nothing, type ReactiveControllerHost, type TemplateResult } from "lit";
 
 import {
   type CardI18nCatalog,
@@ -14,9 +15,10 @@ import {
   SUPPORTED_CARD_LOCALES,
 } from "../generated/i18n/locales.ts";
 import { isGermanLang } from "../shared/format.ts";
+import { unrefTimer } from "../shared/runtime.ts";
 import type { HomeAssistant } from "../types.ts";
 
-export { isGermanLang };
+export { isGermanLang, unrefTimer };
 
 const _SUPPORTED_LOCALE_SET: ReadonlySet<string> = new Set<string>(SUPPORTED_CARD_LOCALES);
 
@@ -67,13 +69,37 @@ export function resolveCardLabels<K extends string>(
   return catalog[normalizeCardLocale(lang)];
 }
 
+/** Build the standard `{ language, growbox?, entity_id? }` WS subscription params object. */
+export function buildStandardWsParams(
+  lang: string,
+  config: { growbox?: string; entity?: string },
+): Record<string, unknown> {
+  const params: Record<string, unknown> = { language: lang };
+  if (config.growbox) params.growbox = config.growbox;
+  if (config.entity) params.entity_id = config.entity;
+  return params;
+}
+
 /**
- * Call `.unref()` on a timer handle when running under Node's test runner so
- * long-lived card polling intervals never block test process exit.
+ * Resolve `field_guide_path` with explicit card-config precedence (allowing `null`
+ * to force external GitHub links) over hydrated/WS payload values.
  */
-export function unrefTimer(timer: unknown): void {
-  const handle = timer as { unref?: () => void } | null;
-  handle?.unref?.();
+export function resolveFieldGuidePath(
+  config: { field_guide_path?: string | null },
+  fallbackSource?: { field_guide_path?: string | null } | string | null,
+): string | null | undefined {
+  if ("field_guide_path" in config) {
+    const raw = config.field_guide_path;
+    return typeof raw === "string" && raw.trim() ? raw.trim() : null;
+  }
+  if (fallbackSource && typeof fallbackSource === "object") {
+    if ("field_guide_path" in fallbackSource) {
+      const raw = fallbackSource.field_guide_path;
+      return typeof raw === "string" && raw.trim() ? raw.trim() : null;
+    }
+    return undefined;
+  }
+  return fallbackSource;
 }
 
 /**
@@ -90,7 +116,7 @@ export function quantizePowerState(rawState: string | undefined): string {
 }
 
 /** Open Home Assistant's native more-info dialog for an entity from a card host. */
-export function dispatchMoreInfo(host: EventTarget, entityId: string): void {
+export function dispatchMoreInfo(host: EventTarget, entityId: string | null | undefined): void {
   if (!entityId) return;
   host.dispatchEvent(
     new CustomEvent("hass-more-info", {
@@ -175,6 +201,170 @@ export function escapeAttrValue(value: string): string {
     return CSS.escape(value);
   }
   return value.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+}
+
+export type FocusHost = ReactiveControllerHost & {
+  isConnected: boolean;
+  shadowRoot: ShadowRoot | null;
+};
+
+/** Schedule focus onto the first matching element in `host.shadowRoot` after `updateComplete`. */
+export function focusAfterUpdate(host: FocusHost, selector: string, guard?: () => boolean): void {
+  void host.updateComplete.then(() => {
+    if (!host.isConnected || (guard && !guard())) return;
+    host.shadowRoot?.querySelector<HTMLElement>(selector)?.focus?.();
+  });
+}
+
+/**
+ * After `updateComplete`, focus the first non-disabled element matching any selector
+ * in `selectors` (in priority order).
+ */
+export function focusFirstAvailable(
+  host: FocusHost,
+  selectors: readonly string[],
+  guard?: () => boolean,
+): void {
+  void host.updateComplete.then(() => {
+    if (!host.isConnected || (guard && !guard())) return;
+    const root = host.shadowRoot;
+    if (!root) return;
+    for (const sel of selectors) {
+      const el = root.querySelector<HTMLElement & { disabled?: boolean }>(sel);
+      if (el && !el.disabled) {
+        el.focus?.();
+        return;
+      }
+    }
+  });
+}
+
+export type RovingOrientation = "horizontal" | "vertical" | "both";
+
+/**
+ * Compute the next index for a WAI-ARIA roving-tabindex tablist/menu keydown
+ * (`ArrowLeft`/`ArrowRight`/`ArrowUp`/`ArrowDown`/`Home`/`End`), or `null` if unhandled.
+ */
+export function resolveNextTabIndex(
+  key: string,
+  currentIndex: number,
+  count: number,
+  orientation: RovingOrientation = "horizontal",
+): number | null {
+  if (count <= 0) return null;
+  const allowHoriz = orientation === "horizontal" || orientation === "both";
+  const allowVert = orientation === "vertical" || orientation === "both";
+  if ((allowHoriz && key === "ArrowRight") || (allowVert && key === "ArrowDown")) {
+    return currentIndex >= 0 ? (currentIndex + 1) % count : 0;
+  }
+  if ((allowHoriz && key === "ArrowLeft") || (allowVert && key === "ArrowUp")) {
+    return currentIndex >= 0 ? (currentIndex - 1 + count) % count : count - 1;
+  }
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  return null;
+}
+
+/**
+ * Handle roving-tabindex keyboard navigation over an ordered list of keys,
+ * calling `ev.preventDefault()` and `onSelect(nextKey, nextIndex)` when moved.
+ */
+export function handleRovingTabKeydown<TKey>(
+  ev: KeyboardEvent,
+  keys: readonly TKey[],
+  currentKey: TKey,
+  onSelect: (nextKey: TKey, nextIndex: number) => void,
+  orientation: RovingOrientation = "horizontal",
+): boolean {
+  if (ev.altKey || ev.ctrlKey || ev.metaKey) return false;
+  const curIdx = keys.indexOf(currentKey);
+  if (curIdx < 0) return false;
+  const nextIdx = resolveNextTabIndex(ev.key, curIdx, keys.length, orientation);
+  if (nextIdx === null) return false;
+  ev.preventDefault();
+  onSelect(keys[nextIdx], nextIdx);
+  return true;
+}
+
+export interface CardHeaderOptions {
+  icon: string;
+  title: string;
+  /** Optional single growbox name badge (shorthand when no custom `badges` slot is needed). */
+  growboxBadge?: string | null;
+  /** Optional custom badges template rendered inside `.kc-card-header-badges`. */
+  badges?: TemplateResult | typeof nothing;
+  extraClass?: string;
+}
+
+/** Render the standard `.kc-card-header` bar with icon, title, and optional badges. */
+export function renderCardHeader(opts: CardHeaderOptions): TemplateResult {
+  const cls = opts.extraClass ? `kc-card-header ${opts.extraClass}` : "kc-card-header";
+  const hasBadges =
+    (opts.badges !== undefined && opts.badges !== nothing) || Boolean(opts.growboxBadge);
+  return html`
+    <div class=${cls}>
+      <div class="kc-card-title">
+        <ha-icon icon=${opts.icon} aria-hidden="true"></ha-icon>
+        <span>${opts.title}</span>
+      </div>
+      ${
+        hasBadges
+          ? html`
+            <div class="kc-card-header-badges">
+              ${opts.badges ?? html`<span class="kc-badge">${opts.growboxBadge}</span>`}
+            </div>
+          `
+          : nothing
+      }
+    </div>
+  `;
+}
+
+export interface DismissibleAlertOptions {
+  message: string;
+  dismissLabel: string;
+  onDismiss: () => void;
+  tone?: "error" | "warn" | "info" | "ok";
+  icon?: string;
+  extraClass?: string;
+  role?: "alert" | "status";
+  extraActions?: TemplateResult | typeof nothing;
+  dismissAction?: string;
+}
+
+/** Render the standard dismissible `.kc-alert` feedback banner. */
+export function renderDismissibleAlert(opts: DismissibleAlertOptions): TemplateResult {
+  const tone = opts.tone ?? "error";
+  const toneClass = tone === "ok" ? "" : `is-${tone}`;
+  const cls = ["kc-alert", toneClass, opts.extraClass].filter(Boolean).join(" ");
+  const icon =
+    opts.icon ??
+    (tone === "error"
+      ? "mdi:alert-circle-outline"
+      : tone === "warn"
+        ? "mdi:alert-outline"
+        : tone === "ok"
+          ? "mdi:check-circle-outline"
+          : "mdi:information-outline");
+  const role = opts.role ?? (tone === "error" ? "alert" : "status");
+  return html`
+    <div class=${cls} role=${role}>
+      <span class="kc-alert-body">
+        <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
+        <span>${opts.message}</span>
+      </span>
+      ${opts.extraActions ?? nothing}
+      <button
+        type="button"
+        class="kc-alert-dismiss"
+        data-action=${opts.dismissAction ?? nothing}
+        aria-label=${opts.dismissLabel}
+        @click=${opts.onDismiss}
+      >
+        <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+      </button>
+    </div>
+  `;
 }
 
 export interface CardErrorBoxOptions {

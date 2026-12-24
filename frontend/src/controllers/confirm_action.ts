@@ -2,14 +2,11 @@
  * Reusable Lit `ReactiveController` for inline confirmation bars and pickers.
  *
  * Encapsulates pending-action state, toggle-to-close, document & shadow-DOM
- * `Escape` dismissal (via `EscapeKeyController`), and post-render focus
- * management (focusing Cancel on open, restoring focus to the triggering
- * button or fallback on close/cancel).
+ * `Escape` dismissal, and post-render focus management (focusing Cancel on
+ * open, restoring focus to the triggering button or fallback on close/cancel).
  */
 
 import type { ReactiveController, ReactiveControllerHost } from "lit";
-
-import { EscapeKeyController } from "./escape_key.ts";
 
 export type ConfirmActionHost = ReactiveControllerHost & {
   isConnected: boolean;
@@ -44,21 +41,24 @@ export class ConfirmActionController<TAction> implements ReactiveController {
   private readonly _host: ConfirmActionHost;
   private readonly _options: ConfirmActionOptions<TAction>;
   private readonly _isEqual: (a: TAction, b: TAction) => boolean;
-  private readonly _escape: EscapeKeyController;
   private _pending: TAction | null = null;
   private _returnPrimary: string | null = null;
   private _returnFallback: string | null = null;
   private _focusSeq = 0;
+  private _escapeAttached = false;
+
+  private readonly _onDocKeydown = (ev: KeyboardEvent): void => {
+    if (ev.key === "Escape" && this._isEscapeActive()) {
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      this.cancel();
+    }
+  };
 
   constructor(host: ConfirmActionHost, options: ConfirmActionOptions<TAction> = {}) {
     this._host = host;
     this._options = options;
     this._isEqual = options.isEqual ?? Object.is;
-    this._escape = new EscapeKeyController(host, {
-      isActive: () => this._pending !== null && !this._options.isBusy?.(this._pending),
-      onEscape: () => this.cancel(),
-      requireConnected: options.requireConnected,
-    });
     host.addController(this);
   }
 
@@ -89,7 +89,7 @@ export class ConfirmActionController<TAction> implements ReactiveController {
     this._pending = action;
     this._returnPrimary = focus.returnPrimary ?? null;
     this._returnFallback = focus.returnFallback ?? null;
-    this._escape.sync();
+    this._syncEscapeListener();
     this._host.requestUpdate();
     const focusSeq = ++this._focusSeq;
     if (focus.open) {
@@ -112,7 +112,7 @@ export class ConfirmActionController<TAction> implements ReactiveController {
     this._pending = null;
     this._returnPrimary = null;
     this._returnFallback = null;
-    this._escape.sync();
+    this._syncEscapeListener();
     if (prev !== null) {
       this._options.onClose?.(prev);
       this._host.requestUpdate();
@@ -156,7 +156,7 @@ export class ConfirmActionController<TAction> implements ReactiveController {
 
   /** Host-level `@keydown` handler for Escape inside Shadow DOM (e.g. `<ha-card @keydown=...>`). */
   handleKeydown = (ev: KeyboardEvent): void => {
-    if (ev.key === "Escape" && this._pending !== null && !this._options.isBusy?.(this._pending)) {
+    if (ev.key === "Escape" && this._isEscapeActive()) {
       ev.preventDefault();
       ev.stopPropagation();
       this.cancel();
@@ -164,10 +164,33 @@ export class ConfirmActionController<TAction> implements ReactiveController {
   };
 
   hostConnected(): void {
-    this._escape.sync();
+    this._syncEscapeListener();
   }
 
   hostDisconnected(): void {
-    this._escape.detach();
+    this._detachEscapeListener();
+  }
+
+  private _isEscapeActive(): boolean {
+    return this._pending !== null && !this._options.isBusy?.(this._pending);
+  }
+
+  private _syncEscapeListener(): void {
+    if (typeof document === "undefined") return;
+    const connectedOk = this._options.requireConnected === false || this._host.isConnected;
+    const shouldAttach = connectedOk && this._isEscapeActive();
+    if (shouldAttach && !this._escapeAttached) {
+      document.addEventListener("keydown", this._onDocKeydown);
+      this._escapeAttached = true;
+    } else if (!shouldAttach && this._escapeAttached) {
+      this._detachEscapeListener();
+    }
+  }
+
+  private _detachEscapeListener(): void {
+    if (this._escapeAttached && typeof document !== "undefined") {
+      document.removeEventListener("keydown", this._onDocKeydown);
+    }
+    this._escapeAttached = false;
   }
 }

@@ -23,7 +23,24 @@ import "../../components/tooltip.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { STATUS_CARD_I18N } from "../../generated/i18n/status_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
+import { splitTrailingWordForWrap } from "../../shared/format.ts";
 import {
+  escalateStatusTone,
+  formatPriorityBadge,
+  type ResolvedActionHintChip,
+  type ResolvedClimateConflict,
+  type ResolvedLimitedSettingsChip,
+  resolveActionHintChip,
+  resolveClimateConflictChip,
+  resolveLimitedSettingsChip,
+  resolveStatusPresentation,
+  resolveStatusSubtitle,
+  type StatusLocaleStrings,
+  type StatusPresentation,
+  type StatusTone,
+} from "../../shared/status.ts";
+import {
+  KC_ALERT_ROW_STYLES,
   KC_ALERT_STYLES,
   KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
@@ -41,48 +58,39 @@ import {
   normalizeCardLocale,
   renderCardEmptyState,
   renderCardErrorBox,
+  renderDismissibleAlert,
   resolveCardLabels,
   resolveCardLang,
+  resolveFieldGuidePath,
 } from "../shared.ts";
 import {
   collectActiveAlerts,
   collectActiveTimers,
-  formatPriorityBadge,
-  isRedundantSubtitle,
-  type ResolvedActionHintChip,
-  type ResolvedClimateConflict,
-  type ResolvedLimitedSettingsChip,
   type ResolvedStatusAlert,
-  resolveActionHintChip,
+  type ResolvedStatusTimer,
   resolveAlertTooltip,
-  resolveClimateConflictChip,
-  resolveEffectiveCardTone,
-  resolveLimitedSettingsChip,
-  resolveStatusPresentation,
   type StatusAlertConfig,
-  type StatusLocaleStrings,
-  type StatusPresentation,
   type StatusTimerConfig,
-  type StatusTone,
   shouldShowResumeAction,
-  splitTrailingWordForWrap,
 } from "./helpers.ts";
 import { STATUS_CARD_STYLES } from "./styles.ts";
 
-export {
-  formatPriorityBadge,
-  type ResolvedActionHintChip,
-  type ResolvedClimateConflict,
-  type ResolvedLimitedSettingsChip,
-  resolveActionHintChip,
-  resolveClimateConflictChip,
-  resolveLimitedSettingsChip,
-  resolveStatusPresentation,
-  type StatusAlertConfig,
-  type StatusPresentation,
-  type StatusTone,
-  shouldShowResumeAction,
-};
+interface DerivedStatusView {
+  pres: StatusPresentation;
+  activeAlerts: ResolvedStatusAlert[];
+  effectiveTone: StatusTone;
+  activeTimers: ResolvedStatusTimer[];
+  excludedCount: number;
+  hasExcluded: boolean;
+  excludedNames: string[];
+  conflictChip: ResolvedClimateConflict | null;
+  limitedChip: ResolvedLimitedSettingsChip | null;
+  actionHintChip: ResolvedActionHintChip | null;
+  resumeEid: string | null;
+  showResume: boolean;
+  hasChips: boolean;
+  showFooter: boolean;
+}
 
 export interface StatusCardConfig {
   type?: string;
@@ -106,6 +114,7 @@ export class KrautControlStatusCard extends LitElement {
     KC_CARD_CHROME_STYLES,
     KC_STATUS_TONE_STYLES,
     KC_ALERT_STYLES,
+    KC_ALERT_ROW_STYLES,
     KC_BUTTON_STYLES,
     KC_CHIP_STYLES,
     KC_STATUS_CHIPS_STYLES,
@@ -193,7 +202,6 @@ export class KrautControlStatusCard extends LitElement {
     this._hydrating = false;
     this._busy = false;
     this._hintBusy = false;
-    this._stopCountdownTimer();
   }
 
   protected override updated(): void {
@@ -240,6 +248,55 @@ export class KrautControlStatusCard extends LitElement {
     return this._hass;
   }
 
+  private _deriveStatusView(
+    stateObj: HassEntityState,
+    states: Readonly<Record<string, HassEntityState | undefined>> | undefined,
+    t: StatusLocaleStrings,
+  ): DerivedStatusView {
+    const attrs = stateObj.attributes ?? {};
+    const pres = resolveStatusPresentation(stateObj.state);
+    const activeAlerts = collectActiveAlerts(this._alertsConfig(), states, t);
+    const effectiveTone = escalateStatusTone(pres.tone, activeAlerts);
+    const activeTimers = collectActiveTimers(this._timerConfig(), stateObj, states, this._nowMs, t);
+    const excludedCount = Number(attrs.excluded_actuators_count ?? 0);
+    const hasExcluded = Number.isFinite(excludedCount) && excludedCount > 0;
+    const excludedNames = Array.isArray(attrs.excluded_actuator_names)
+      ? attrs.excluded_actuator_names.map((v) => String(v)).filter(Boolean)
+      : [];
+    const conflictChip = resolveClimateConflictChip(
+      attrs.climate_conflict,
+      t,
+      attrs.climate_conflict_label,
+      attrs.climate_conflict_detail,
+    );
+    const limitedChip = resolveLimitedSettingsChip(attrs.limited_actuators, t);
+    const actionHintChip = resolveActionHintChip(attrs.action_hints, t);
+    const resumeEid = this._resumeEntityId();
+    const showResume = shouldShowResumeAction(stateObj, resumeEid);
+    const hasChips =
+      activeTimers.length > 0 ||
+      hasExcluded ||
+      conflictChip !== null ||
+      limitedChip !== null ||
+      actionHintChip !== null;
+    return {
+      pres,
+      activeAlerts,
+      effectiveTone,
+      activeTimers,
+      excludedCount,
+      hasExcluded,
+      excludedNames,
+      conflictChip,
+      limitedChip,
+      actionHintChip,
+      resumeEid,
+      showResume,
+      hasChips,
+      showFooter: hasChips || showResume,
+    };
+  }
+
   getCardSize(): number {
     const baseSize = cardMeta("kraut-control-status-card").cardSize;
     const eid = this._entityId();
@@ -247,22 +304,8 @@ export class KrautControlStatusCard extends LitElement {
     const stateObj = eid && states ? states[eid] : undefined;
     if (!stateObj) return baseSize;
     const t = resolveCardLabels(STATUS_CARD_I18N, this._resolvedLang());
-    const alerts = collectActiveAlerts(this._alertsConfig(), states, t);
-    const attrs = stateObj.attributes ?? {};
-    const excludedCount = Number(attrs.excluded_actuators_count ?? 0);
-    const hasFooter =
-      collectActiveTimers(this._timerConfig(), stateObj, states, this._nowMs, t).length > 0 ||
-      (Number.isFinite(excludedCount) && excludedCount > 0) ||
-      resolveClimateConflictChip(
-        attrs.climate_conflict,
-        t,
-        attrs.climate_conflict_label,
-        attrs.climate_conflict_detail,
-      ) !== null ||
-      resolveLimitedSettingsChip(attrs.limited_actuators, t) !== null ||
-      resolveActionHintChip(attrs.action_hints, t) !== null ||
-      shouldShowResumeAction(stateObj, this._resumeEntityId());
-    return Math.min(6, baseSize + alerts.length + (hasFooter ? 1 : 0));
+    const view = this._deriveStatusView(stateObj, states, t);
+    return Math.min(6, baseSize + view.activeAlerts.length + (view.showFooter ? 1 : 0));
   }
 
   getGridOptions(): Record<string, unknown> {
@@ -304,7 +347,7 @@ export class KrautControlStatusCard extends LitElement {
   }
 
   private _ensureCountdownTimer(active: boolean): void {
-    if (active && !this._countdown.running) {
+    if (active) {
       const tick = (): void => {
         this._nowMs = Date.now();
       };
@@ -312,13 +355,9 @@ export class KrautControlStatusCard extends LitElement {
         pauseWhenHidden: true,
         onVisible: tick,
       });
-    } else if (!active && this._countdown.running) {
-      this._stopCountdownTimer();
+    } else {
+      this._countdown.stop();
     }
-  }
-
-  private _stopCountdownTimer(): void {
-    this._countdown.stop();
   }
 
   // `_hass` is intentionally non-reactive; derive `_stateSig` from only the watched status,
@@ -461,11 +500,7 @@ export class KrautControlStatusCard extends LitElement {
   }
 
   private _resolvedFieldGuidePath(): string | null | undefined {
-    if ("field_guide_path" in this._config) {
-      const raw = this._config.field_guide_path;
-      return typeof raw === "string" && raw.trim() ? raw.trim() : null;
-    }
-    return this._hydratedFieldGuidePath;
+    return resolveFieldGuidePath(this._config, this._hydratedFieldGuidePath);
   }
 
   private _openMoreInfo(entityId?: string | null): void {
@@ -564,31 +599,19 @@ export class KrautControlStatusCard extends LitElement {
     t: StatusLocaleStrings,
   ): string {
     const attrs = stateObj.attributes ?? {};
-    const state = stateObj.state;
+    const primary = resolveStatusSubtitle({
+      state: stateObj.state,
+      title: titleText,
+      reason: String(attrs.status_reason ?? ""),
+      advisorRecommendation: String(attrs.advisor_recommendation ?? ""),
+      manualOverrideNames: Array.isArray(attrs.manual_override_names)
+        ? attrs.manual_override_names.map((v) => String(v))
+        : [],
+      labels: t,
+      fallbackUnavailable: true,
+    });
     const contextSub = (this._config.context_subtitle ?? "").trim();
-
-    let primary = "";
-    if (state === "advisor_observing") {
-      primary = String(attrs.advisor_recommendation ?? "").trim();
-    }
-    if (!primary && state === "manual_override") {
-      const overrideNames = Array.isArray(attrs.manual_override_names)
-        ? attrs.manual_override_names.map((v) => String(v)).filter(Boolean)
-        : [];
-      if (overrideNames.length > 0) {
-        primary = `${t.held_prefix} ${overrideNames.join(", ")}`;
-      }
-    }
-    if (!primary) {
-      const rawReason = String(attrs.status_reason ?? "").trim();
-      primary = rawReason && !isRedundantSubtitle(titleText, rawReason) ? rawReason : "";
-    }
-    if (!primary && (state === "unavailable" || state === "unknown")) {
-      primary = t.unavailable_detail;
-    }
-
-    if (primary && contextSub) return `${primary} · ${contextSub}`;
-    return primary || contextSub;
+    return primary && contextSub ? `${primary} · ${contextSub}` : primary || contextSub;
   }
 
   private _renderAlerts(
@@ -685,38 +708,28 @@ export class KrautControlStatusCard extends LitElement {
     }
 
     const attrs = stateObj.attributes ?? {};
-    const pres = resolveStatusPresentation(stateObj.state);
-    const activeAlerts = collectActiveAlerts(this._alertsConfig(), states, t);
-    const effectiveTone = resolveEffectiveCardTone(pres.tone, activeAlerts);
+    const view = this._deriveStatusView(stateObj, states, t);
+    const {
+      pres,
+      activeAlerts,
+      effectiveTone,
+      activeTimers,
+      excludedCount,
+      hasExcluded,
+      excludedNames,
+      conflictChip,
+      limitedChip,
+      actionHintChip,
+      resumeEid,
+      showResume,
+      showFooter,
+    } = view;
+    this._lastHasActiveTimers = activeTimers.length > 0;
     const titleText = this._formatStateTitle(stateObj, t);
     const { prefix: titlePrefix, tail: titleTail } = splitTrailingWordForWrap(titleText);
     const subtitle = this._buildSubtitle(stateObj, titleText, t);
     const prio = formatPriorityBadge(attrs.active_priority);
-    const excludedCount = Number(attrs.excluded_actuators_count ?? 0);
-    const hasExcluded = Number.isFinite(excludedCount) && excludedCount > 0;
-    const excludedNames = Array.isArray(attrs.excluded_actuator_names)
-      ? attrs.excluded_actuator_names.map((v) => String(v)).filter(Boolean)
-      : [];
-    const activeTimers = collectActiveTimers(this._timerConfig(), stateObj, states, this._nowMs, t);
-    this._lastHasActiveTimers = activeTimers.length > 0;
-    const conflictChip = resolveClimateConflictChip(
-      attrs.climate_conflict,
-      t,
-      attrs.climate_conflict_label,
-      attrs.climate_conflict_detail,
-    );
-    const limitedChip = resolveLimitedSettingsChip(attrs.limited_actuators, t);
-    const actionHintChip = resolveActionHintChip(attrs.action_hints, t);
-    const resumeEid = this._resumeEntityId();
-    const showResume = shouldShowResumeAction(stateObj, resumeEid);
     const resumeUnavailable = Boolean(resumeEid && states?.[resumeEid]?.state === "unavailable");
-    const hasChips =
-      activeTimers.length > 0 ||
-      hasExcluded ||
-      conflictChip !== null ||
-      limitedChip !== null ||
-      actionHintChip !== null;
-    const showFooter = hasChips || showResume;
     const primaryLabel = `${this._config.name || t.heading_fallback}: ${titleText}`;
 
     return html`
@@ -817,24 +830,14 @@ export class KrautControlStatusCard extends LitElement {
 
         ${
           this._error
-            ? html`
-              <div class="kc-alert is-error" role="alert">
-                <span class="kc-alert-body">
-                  <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
-                  <span>${this._error}</span>
-                </span>
-                <button
-                  type="button"
-                  class="kc-alert-dismiss"
-                  aria-label=${t.dismiss}
-                  @click=${() => {
-                    this._error = null;
-                  }}
-                >
-                  <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-                </button>
-              </div>
-            `
+            ? renderDismissibleAlert({
+                message: this._error,
+                dismissLabel: t.dismiss,
+                icon: "mdi:alert-outline",
+                onDismiss: () => {
+                  this._error = null;
+                },
+              })
             : nothing
         }
       </ha-card>

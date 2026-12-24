@@ -19,7 +19,7 @@ import {
 } from "../../generated/i18n/climate_chart.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import {
-  KC_ALERT_STYLES,
+  KC_ALERT_BANNER_STYLES,
   KC_BULLET_GAUGE_STYLES,
   KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
@@ -113,7 +113,7 @@ export class KrautControlClimateChartCard extends LitElement {
   static override styles = [
     KC_TOKENS,
     KC_CARD_CHROME_STYLES,
-    KC_ALERT_STYLES,
+    KC_ALERT_BANNER_STYLES,
     KC_BUTTON_STYLES,
     KC_BULLET_GAUGE_STYLES,
     KC_CHIP_STYLES,

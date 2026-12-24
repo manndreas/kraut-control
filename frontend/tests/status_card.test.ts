@@ -7,12 +7,9 @@ import { settle, setupDom } from "./dom_helper.ts";
 
 setupDom();
 
-const {
-  KrautControlStatusCard,
-  resolveStatusPresentation,
-  formatPriorityBadge,
-  shouldShowResumeAction,
-} = await import("../src/cards/status/status-card.ts");
+const { KrautControlStatusCard } = await import("../src/cards/status/status-card.ts");
+const { shouldShowResumeAction } = await import("../src/cards/status/helpers.ts");
+const { formatPriorityBadge, resolveStatusPresentation } = await import("../src/shared/status.ts");
 const { STATUS_CARD_I18N } = await import("../src/generated/i18n/status_card.ts");
 const { dismissFallbackToast } = await import("../src/toast.ts");
 
@@ -422,7 +419,7 @@ test("Status card handles advisor_observing, manual_override, unavailable/unknow
     assert.ok(root.querySelector("ha-card.tone-green"));
     assert.equal(root.querySelector(".st-reason"), null);
     assert.equal(root.querySelector(".st-prio"), null);
-    assert.equal(root.querySelector(".st-paused-chip"), null);
+    assert.equal(root.querySelector("[data-paused-count]"), null);
     assert.equal(root.querySelector(".st-resume-btn"), null);
 
     // formatEntityState returning distinct formatted label is used
@@ -459,8 +456,8 @@ test("Status card handles advisor_observing, manual_override, unavailable/unknow
     await settle(el);
     assert.equal(root.querySelector(".st-state-title")?.textContent?.trim(), "custom_future_state");
     // Non-array excluded_actuator_names renders paused chip without tooltip
-    assert.ok(root.querySelector(".st-paused-chip"));
-    assert.equal(root.querySelector(".st-paused-chip kc-tooltip"), null);
+    assert.ok(root.querySelector("[data-paused-count]"));
+    assert.equal(root.querySelector("[data-paused-count] kc-tooltip"), null);
   } finally {
     el.remove();
   }
@@ -815,7 +812,7 @@ test("Status card keeps tooltip outside role=button, updates excluded_actuator_n
 
     // Changing excluded_actuator_names with same count updates paused-devices tooltip text
     const getPausedTipText = (): string => {
-      const pTip = root.querySelector(".st-paused-chip kc-tooltip") as
+      const pTip = root.querySelector("[data-paused-count] kc-tooltip") as
         | (HTMLElement & { text?: string })
         | null;
       return String(pTip?.getAttribute("text") || pTip?.text || "");
@@ -1030,9 +1027,7 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
       callWS: async <T>(): Promise<T> => ({}) as T,
     };
     await settle(el);
-    const conflictChip = root.querySelector(
-      '.st-conflict-chip[data-climate-conflict="cooling_vs_humidifying"]',
-    );
+    const conflictChip = root.querySelector('[data-climate-conflict="cooling_vs_humidifying"]');
     assert.ok(conflictChip);
     assert.ok(conflictChip.textContent?.includes("Kompromiss"));
     assert.ok(conflictChip.querySelector("kc-tooltip"));
@@ -1052,7 +1047,7 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
     };
     await settle(el);
     assert.ok(root.querySelector('[data-climate-conflict="custom_conflict_no_detail"]'));
-    assert.equal(root.querySelector(".st-conflict-chip kc-tooltip"), null);
+    assert.equal(root.querySelector("[data-climate-conflict] kc-tooltip"), null);
 
     el.hass = {
       locale: { language: "de" },
@@ -1065,7 +1060,7 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
       callWS: async <T>(): Promise<T> => ({}) as T,
     };
     await settle(el);
-    assert.equal(root.querySelector(".st-conflict-chip"), null);
+    assert.equal(root.querySelector("[data-climate-conflict]"), null);
     assert.equal(root.querySelector(".st-footer"), null);
 
     // Limited by your settings chip: info tone -> warning tone on safety purge cap -> hidden when irrelevant
@@ -1094,7 +1089,7 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
     };
     el.setConfig({ entity: "sensor.tent_status", language: "en" });
     await settle(el);
-    const limInfo = root.querySelector('.st-limit-chip[data-limited-settings="info"]');
+    const limInfo = root.querySelector('[data-limited-settings="info"]');
     assert.ok(limInfo);
     assert.ok(limInfo.textContent?.includes("Limited by your settings"));
     assert.ok(limInfo.querySelector("kc-tooltip"));
@@ -1122,9 +1117,7 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
       callWS: async <T>(): Promise<T> => ({}) as T,
     };
     await settle(el);
-    const limWarn = root.querySelector(
-      '.st-limit-chip.is-warning[data-limited-settings="warning"]',
-    );
+    const limWarn = root.querySelector('.is-warning[data-limited-settings="warning"]');
     assert.ok(limWarn);
     assert.ok(limWarn.textContent?.includes("Safety purge limited by max cap"));
 
@@ -1163,9 +1156,7 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
     };
     el.setConfig({ entity: "sensor.tent_status", growbox: "Tent A", language: "en" });
     await settle(el);
-    const hintChip = root.querySelector(
-      '.st-hint-chip.is-warning[data-action-hint="open_window_dry"]',
-    );
+    const hintChip = root.querySelector('.is-warning[data-action-hint="open_window_dry"]');
     assert.ok(hintChip);
     assert.ok(hintChip.textContent?.includes("Open window to dry"));
     assert.ok(hintChip.textContent?.includes("+1"));
@@ -1525,12 +1516,12 @@ test("Status card watches limited_actuators/conflict details, disables unavailab
 
     const root = el.shadowRoot!;
     const limitTip = (): string =>
-      String(root.querySelector(".st-limit-chip kc-tooltip")?.getAttribute("text") || "");
+      String(root.querySelector("[data-limited-settings] kc-tooltip")?.getAttribute("text") || "");
     const conflictTip = (): string =>
-      String(root.querySelector(".st-conflict-chip kc-tooltip")?.getAttribute("text") || "");
+      String(root.querySelector("[data-climate-conflict] kc-tooltip")?.getAttribute("text") || "");
 
     assert.ok(limitTip().includes("Exhaust fan: 60% (target 75%)"));
-    assert.ok(root.querySelector(".st-conflict-chip")?.textContent?.includes("Custom A"));
+    assert.ok(root.querySelector("[data-climate-conflict]")?.textContent?.includes("Custom A"));
     assert.equal(conflictTip(), "Detail A");
 
     // Unavailable resume button is disabled and blocks clicks
@@ -1559,7 +1550,7 @@ test("Status card watches limited_actuators/conflict details, disables unavailab
     });
     await settle(el);
     assert.ok(limitTip().includes("Main Exhaust: 60% (target 95%)"));
-    assert.ok(root.querySelector(".st-conflict-chip")?.textContent?.includes("Custom B"));
+    assert.ok(root.querySelector("[data-climate-conflict]")?.textContent?.includes("Custom B"));
     assert.equal(conflictTip(), "Detail B");
     assert.equal(resumeBtn.disabled, false);
 

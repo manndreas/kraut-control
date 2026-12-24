@@ -4,6 +4,7 @@
  * `return_response: true`) and authenticated streaming ZIP endpoint.
  */
 
+import { unrefTimer } from "./shared/runtime.ts";
 import type {
   HomeAssistant,
   ReportFormat,
@@ -98,7 +99,7 @@ export function triggerBlobDownload(
     link?.remove?.();
     if (typeof setTimeout === "function") {
       const tid = setTimeout(() => URL.revokeObjectURL?.(objectUrl), revokeDelayMs);
-      (tid as unknown as { unref?: () => void })?.unref?.();
+      unrefTimer(tid);
     } else {
       URL.revokeObjectURL?.(objectUrl);
     }

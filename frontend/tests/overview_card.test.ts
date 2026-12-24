@@ -2,24 +2,24 @@ import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 
 import {
-  formatCompactBound,
   formatOverviewCuringRange,
   formatOverviewHours,
   formatOverviewMetricValue,
   formatOverviewTargetBandParts,
   formatOverviewWholePct,
-  KrautControlOverviewCard,
   operatingModeIcon,
   overviewMetricStatusIcon,
   overviewStabilityIcon,
-  resolveCameraPreviewUrl,
   resolveOverviewAlertIcon,
   resolveOverviewAlertNavPath,
   resolveOverviewCardTone,
   resolveOverviewTimers,
   shouldPollCameraPreview,
-} from "../src/cards/overview/overview-card.ts";
+} from "../src/cards/overview/helpers.ts";
+import { KrautControlOverviewCard } from "../src/cards/overview/overview-card.ts";
 import { STATUS_CARD_I18N } from "../src/generated/i18n/status_card.ts";
+import { resolveCameraPreviewUrl } from "../src/shared/camera.ts";
+import { formatCompactDecimal } from "../src/shared/format.ts";
 import type { GrowboxOverviewPayload, HassConnection } from "../src/types.ts";
 import { settle, setupDom } from "./dom_helper.ts";
 
@@ -194,8 +194,8 @@ test("overview pure helpers format values, tones, icons, timers, and camera URLs
   assert.equal(formatOverviewHours(14.0, "en"), "14");
   assert.equal(formatOverviewHours(14.5, "de"), "14,5");
   assert.equal(formatOverviewHours(Number.NaN, "en"), "0");
-  assert.equal(formatCompactBound(Number.NaN, 1, "en"), "—");
-  assert.equal(formatCompactBound(52.5, 1, "de"), "52,5");
+  assert.equal(formatCompactDecimal(Number.NaN, 1, "en"), "—");
+  assert.equal(formatCompactDecimal(52.5, 1, "de"), "52,5");
   assert.equal(formatOverviewMetricValue("temp", Number.NaN, "en"), "—");
 
   // Alert navigation resolution for custom strategy dashboards vs standalone cards

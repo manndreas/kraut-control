@@ -49,10 +49,6 @@ const DOM_TEST_HOOK_ALLOWLIST = new Set<string>([
   "lc-tent-badge",
   "ov-alert-overflow",
   "ov-kpi-ceil-max",
-  "st-conflict-chip",
-  "st-hint-chip",
-  "st-limit-chip",
-  "st-paused-chip",
 ]);
 
 interface TemplateChunk {

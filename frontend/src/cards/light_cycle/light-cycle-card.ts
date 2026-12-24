@@ -21,6 +21,7 @@ import { LIGHT_CYCLE_I18N, type LightCycleI18nKey } from "../../generated/i18n/l
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import { formatDashSep, formatDuration } from "../../shared/format.ts";
 import {
+  KC_ALERT_BANNER_STYLES,
   KC_ALERT_STYLES,
   KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
@@ -106,6 +107,8 @@ export class KrautControlLightCycleCard extends LitElement {
     KC_TOKENS,
     KC_CARD_CHROME_STYLES,
     KC_BUTTON_STYLES,
+    KC_ALERT_BANNER_STYLES,
+    KC_ALERT_BANNER_STYLES,
     KC_ALERT_STYLES,
     KC_CHIP_STYLES,
     LIGHT_CYCLE_STYLES,
