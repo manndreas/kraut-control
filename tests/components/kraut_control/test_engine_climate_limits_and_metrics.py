@@ -18,12 +18,13 @@ from custom_components.kraut_control.engine import (
     OperatingMode,
     PersistentCounters,
     PriorityTier,
-    TickSnapshot,
     ZoneEnvironment,
     ZoneKind,
     evaluate_tick,
     resolve_effective_targets,
 )
+
+from ._helpers import make_tick
 
 
 def test_stability_score_breakdown_mold_penalty_and_dropout_freeze() -> None:
@@ -32,15 +33,7 @@ def test_stability_score_breakdown_mold_penalty_and_dropout_freeze() -> None:
     late_flower = resolve_effective_targets(GrowthPhase.LATE_FLOWER)  # day 22-24 °C, max RH 52%
 
     # 1) Optimal conditions -> 100 instant_score, limiting_factor="optimal"
-    res_opt = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=late_flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.5, 42.0),
-        )
-    )
+    res_opt = evaluate_tick(make_tick(now, targets=late_flower, temp_c=23.5, rh_pct=42.0))
     assert res_opt.stability_breakdown is not None
     assert res_opt.stability_breakdown.instant_score == pytest.approx(100.0)
     assert res_opt.stability_breakdown.temp_penalty == 0.0
@@ -52,15 +45,7 @@ def test_stability_score_breakdown_mold_penalty_and_dropout_freeze() -> None:
     # Seedling with AKF caps RH at 68% (day 23-26 °C, VPD 0.55-0.85 kPa). At 25.0 °C / 74% RH:
     # temp_penalty=0, vpd_penalty=0 (Leaf VPD ~0.55 kPa), mold_penalty=(74-68)*5=30.0!
     seedling_akf = resolve_effective_targets(GrowthPhase.SEEDLING, carbon_filter_installed=True)
-    res_ceil = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=seedling_akf,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.0, 74.0),
-        )
-    )
+    res_ceil = evaluate_tick(make_tick(now, targets=seedling_akf, temp_c=25.0, rh_pct=74.0))
     assert res_ceil.stability_breakdown is not None
     assert res_ceil.stability_breakdown.temp_penalty == 0.0
     assert res_ceil.stability_breakdown.mold_penalty == pytest.approx(30.0)
@@ -69,56 +54,32 @@ def test_stability_score_breakdown_mold_penalty_and_dropout_freeze() -> None:
     assert res_ceil.stability_breakdown.instant_score <= 70.0
 
     # 3) Condensation risk -> +35 mold penalty & limiting_factor="mold_risk"
-    res_cond = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=late_flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 88.0),
-        )
-    )
+    res_cond = evaluate_tick(make_tick(now, targets=late_flower, temp_c=23.0, rh_pct=88.0))
     assert res_cond.stability_breakdown is not None
     assert res_cond.stability_breakdown.mold_penalty >= 35.0
     assert res_cond.stability_breakdown.limiting_factor == "mold_risk"
     assert res_cond.stability_breakdown.instant_score == pytest.approx(0.0)
 
     # 4) Pure temperature deviation -> limiting_factor="temperature"
-    res_temp = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=late_flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 20.0, 42.0),
-        )
-    )
+    res_temp = evaluate_tick(make_tick(now, targets=late_flower, temp_c=20.0, rh_pct=42.0))
     assert res_temp.stability_breakdown is not None
     assert res_temp.stability_breakdown.temp_penalty > 0.0
     assert res_temp.stability_breakdown.limiting_factor == "temperature"
 
     # 5) Pure VPD deviation (in-band temp, very dry air) -> limiting_factor="vpd"
-    res_vpd = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=late_flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 22.0),
-        )
-    )
+    res_vpd = evaluate_tick(make_tick(now, targets=late_flower, temp_c=23.0, rh_pct=22.0))
     assert res_vpd.stability_breakdown is not None
     assert res_vpd.stability_breakdown.vpd_penalty > 0.0
     assert res_vpd.stability_breakdown.limiting_factor == "vpd"
 
     # 6) Curing (no VPD target) humidity deviation -> limiting_factor="humidity"
     res_cure = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
+        make_tick(
+            now,
             operating_mode=OperatingMode.STANDBY,
-            targets=resolve_effective_targets(GrowthPhase.CURING),
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 45.0),
+            phase=GrowthPhase.CURING,
+            temp_c=19.0,
+            rh_pct=45.0,
         )
     )
     assert res_cure.stability_breakdown is not None
@@ -126,12 +87,11 @@ def test_stability_score_breakdown_mold_penalty_and_dropout_freeze() -> None:
 
     # 7) Sensor dropout (grow_metrics is None) -> freezes EMA instead of drifting toward 100.0
     res_drop = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=late_flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, None, None),
+            temp_c=None,
+            rh_pct=None,
             counters=PersistentCounters(
                 stability_score_ema=72.5,
                 run_stability_sum_hours=145.0,
@@ -155,13 +115,13 @@ def test_drying_equilibrium_effort_check_aligned_band_and_soft_pause() -> None:
 
     # 1) Aligned band (55-62%): 56.5% RH at passive min exhaust accrues equilibrium hours!
     aligned_hold = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=drying,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.5, 56.5),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 18.5, 55.0),
+            temp_c=18.5,
+            rh_pct=56.5,
+            lung_temp_c=18.5,
+            lung_rh_pct=55.0,
             actuators=exh_only,
             counters=PersistentCounters(
                 drying_equilibrium_hours=10.0,
@@ -177,13 +137,13 @@ def test_drying_equilibrium_effort_check_aligned_band_and_soft_pause() -> None:
     # 2) Working exhaust (RH 61.0% inside 55-62% equilibrium band, but PI integral > 2.0 actively
     #    venting moisture out of the tent) marks active_moisture_intervention=True and pauses accrual!
     active_exh = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=drying,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.5, 61.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 18.5, 42.0),
+            temp_c=18.5,
+            rh_pct=61.0,
+            lung_temp_c=18.5,
+            lung_rh_pct=42.0,
             actuators=exh_only,
             counters=PersistentCounters(
                 drying_equilibrium_hours=12.0,
@@ -198,13 +158,13 @@ def test_drying_equilibrium_effort_check_aligned_band_and_soft_pause() -> None:
 
     # Sustained active exhaust (>= 15 min total) resets drying_equilibrium_hours to 0.0
     active_exh_reset = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=drying,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.5, 61.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 18.5, 42.0),
+            temp_c=18.5,
+            rh_pct=61.0,
+            lung_temp_c=18.5,
+            lung_rh_pct=42.0,
             actuators=exh_only,
             counters=PersistentCounters(
                 drying_equilibrium_hours=12.0,
@@ -218,12 +178,11 @@ def test_drying_equilibrium_effort_check_aligned_band_and_soft_pause() -> None:
 
     # 3) High-RH spike (> 64%) resets immediately without soft-pause grace
     high_rh_reset = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=drying,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.5, 65.0),
+            temp_c=18.5,
+            rh_pct=65.0,
             actuators=exh_only,
             counters=PersistentCounters(
                 drying_equilibrium_hours=15.0,
@@ -246,12 +205,12 @@ def test_curing_over_dry_jar_alert_and_burp_coexistence() -> None:
         CuringContainerSnapshot("jar_none", "Offline", humidity_pct=None, burp_alert_rh_pct=64.0),
     )
     res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
+        make_tick(
+            now,
             operating_mode=OperatingMode.STANDBY,
             targets=curing,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 58.0),
+            temp_c=19.0,
+            rh_pct=58.0,
             curing_containers=jars,
         )
     )
@@ -263,35 +222,31 @@ def test_curing_over_dry_jar_alert_and_burp_coexistence() -> None:
     assert dry_events[0].message_key == "curing_jar_humidity_low_rehydrate"
 
 
-def test_limit_info_exhaust_circulation_light_and_relevance_hysteresis() -> None:
-    """Verify LimitInfo across exhaust, circulation, light, KWL, 10-min hysteresis & counters."""
-    from custom_components.kraut_control.engine import (
-        LungRoomAssistContext,
-        LungRoomDemand,
-        SharedLungRoomTargets,
-        arbitrate_lung_room,
-        reconcile_lung_room_assist,
-    )
-
-    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # day 23-26, RH 45-55, max 60
-    late_flower = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
-    drying = resolve_effective_targets(GrowthPhase.DRYING)
-    now = datetime(2026, 7, 10, 12, 0, tzinfo=UTC)
-    acts = (
+def _standard_limit_actuators() -> tuple[ActuatorStateSnapshot, ...]:
+    """Return nominal grow light, exhaust fan, and circulation fan snapshots for limit tests."""
+    return (
         ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 70.0),
         ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 45.0),
         ActuatorStateSnapshot("fan.circ", ActuatorRole.CIRCULATION_FAN, True, 30.0),
     )
 
-    # 1) P0 emergency thermal purge capped by max_exhaust_pct=60 -> safety_purge_capped & immediately relevant
+
+def test_limit_info_exhaust_safety_purge_pre_dark_and_user_min() -> None:
+    """Verify exhaust/circulation LimitInfo across P0/P1 safety purges, pre-dark purge, and min floor."""
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # day 23-26, RH 45-55, max 60
+    late_flower = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
+    now = datetime(2026, 7, 10, 12, 0, tzinfo=UTC)
+    acts = _standard_limit_actuators()
+
+    # 1) P0 emergency thermal purge capped by max_exhaust_pct=60 -> safety_purge_capped & relevant
     p0_capped = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 44.0, 50.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 45.0),
+            temp_c=44.0,
+            rh_pct=50.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=45.0,
             actuators=acts,
             config=ControllerConfig(max_exhaust_pct=60.0, max_circulation_pct=55.0),
         )
@@ -313,13 +268,13 @@ def test_limit_info_exhaust_circulation_light_and_relevance_hysteresis() -> None
 
     # 2) P1 mold_guard_purge capped by max_exhaust_pct=65 -> safety_purge_capped=True
     p1_mold = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=late_flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 62.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 40.0),
+            temp_c=23.0,
+            rh_pct=62.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=40.0,
             actuators=acts,
             config=ControllerConfig(max_exhaust_pct=65.0, max_circulation_pct=60.0),
         )
@@ -333,12 +288,11 @@ def test_limit_info_exhaust_circulation_light_and_relevance_hysteresis() -> None
 
     # 3) P1 missing_temp_failsafe capped by max_exhaust_pct=40 -> user_max (non-purge)
     missing_t = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, None, 50.0),
+            temp_c=None,
+            rh_pct=50.0,
             actuators=acts,
             config=ControllerConfig(max_exhaust_pct=40.0),
         )
@@ -348,13 +302,14 @@ def test_limit_info_exhaust_circulation_light_and_relevance_hysteresis() -> None
 
     # 4) P2 pre_dark_purge capped by quiet_hours (and without quiet by user_max)
     p2_quiet = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(17, 50),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=flower,  # 12h on from 06:00 -> off at 18:00
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.0, 52.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 40.0),
+            targets=flower,
+            temp_c=25.0,
+            rh_pct=52.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=40.0,
             actuators=acts,
             config=ControllerConfig(
                 quiet_hours_enabled=True,
@@ -369,13 +324,14 @@ def test_limit_info_exhaust_circulation_light_and_relevance_hysteresis() -> None
     assert p2q_exh.limit is not None and p2q_exh.limit.kind == "quiet_hours"
 
     p2_max = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(17, 50),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.0, 52.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 40.0),
+            temp_c=25.0,
+            rh_pct=52.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=40.0,
             actuators=acts,
             config=ControllerConfig(max_exhaust_pct=45.0),
         )
@@ -383,15 +339,15 @@ def test_limit_info_exhaust_circulation_light_and_relevance_hysteresis() -> None
     p2m_exh = next(c for c in p2_max.commands if c.role is ActuatorRole.EXHAUST_FAN)
     assert p2m_exh.limit is not None and p2m_exh.limit.kind == "user_max"
 
-    # 5) P3 retain_heat_or_moisture -> user_min; optimal -> no limit
+    # 5) P3 retain_heat_or_moisture -> user_min
     cold_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 48.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 18.0, 45.0),
+            temp_c=19.0,
+            rh_pct=48.0,
+            lung_temp_c=18.0,
+            lung_rh_pct=45.0,
             actuators=acts,
             config=ControllerConfig(min_exhaust_pct=25.0),
         )
@@ -402,10 +358,13 @@ def test_limit_info_exhaust_circulation_light_and_relevance_hysteresis() -> None
     assert cold_exh.limit.unconstrained_pct == 0.0
     assert cold_exh.limit.applied_pct == 25.0
 
-    # 6) 10-min relevance filter + decay hysteresis + user_capped_*_hours accumulation
-    #    Use EARLY_VEG (target 24.5-25.5 °C, RH 60-65%, max 68%) with pre-saturated exhaust so
-    #    28.5 °C / 63% RH triggers P3 exhaust cooling + P3 circulation heat_boost under quiet hours.
+
+def test_limit_info_relevance_hysteresis_and_drying_circulation_caps() -> None:
+    """Verify 10-min limit relevance filter, user_capped_*_hours accumulation, and drying caps."""
+    now = datetime(2026, 7, 10, 12, 0, tzinfo=UTC)
+    acts = _standard_limit_actuators()
     veg_targets = resolve_effective_targets(GrowthPhase.EARLY_VEG)
+    drying = resolve_effective_targets(GrowthPhase.DRYING)
     quiet_cfg = ControllerConfig(
         quiet_hours_enabled=True,
         quiet_hours_start=time(0, 0),
@@ -417,16 +376,18 @@ def test_limit_info_exhaust_circulation_light_and_relevance_hysteresis() -> None
     counters = PersistentCounters(
         last_tick_utc=now, climate_loop=ClimateLoopState(exhaust_saturated_seconds=180.0)
     )
+
     # 5 min out of band -> NOT relevant yet
     t1 = now + timedelta(minutes=5)
     r1 = evaluate_tick(
-        TickSnapshot(
-            now_utc=t1,
+        make_tick(
+            t1,
             local_time=time(12, 5),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=veg_targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 28.5, 66.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 65.0),
+            temp_c=28.5,
+            rh_pct=66.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=65.0,
             actuators=acts,
             counters=counters,
             config=quiet_cfg,
@@ -441,13 +402,14 @@ def test_limit_info_exhaust_circulation_light_and_relevance_hysteresis() -> None
     # Another 5 min out of band (total 10 min) -> becomes relevant!
     t2 = t1 + timedelta(minutes=5)
     r2 = evaluate_tick(
-        TickSnapshot(
-            now_utc=t2,
+        make_tick(
+            t2,
             local_time=time(12, 10),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=veg_targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 28.5, 66.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 65.0),
+            temp_c=28.5,
+            rh_pct=66.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=65.0,
             actuators=acts,
             counters=r1.counters,
             config=quiet_cfg,
@@ -459,15 +421,15 @@ def test_limit_info_exhaust_circulation_light_and_relevance_hysteresis() -> None
     assert r2_circ_lim.kind == "quiet_hours"
     assert r2_circ_lim.relevant is True
 
-    # 7) Drying circulation cap (drying_cap & quiet_hours during drying)
+    # Drying circulation cap (drying_cap & quiet_hours during drying)
     dry_cap_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=drying,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 20.0, 64.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 18.0, 45.0),
+            temp_c=20.0,
+            rh_pct=64.0,
+            lung_temp_c=18.0,
+            lung_rh_pct=45.0,
             actuators=acts,
             config=ControllerConfig(max_circulation_pct=75.0, drying_circulation_pct=25.0),
         )
@@ -476,13 +438,13 @@ def test_limit_info_exhaust_circulation_light_and_relevance_hysteresis() -> None
     assert dc_circ.limit is not None and dc_circ.limit.kind == "drying_cap"
 
     dry_quiet_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=drying,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 58.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.5, 50.0),
+            temp_c=23.0,
+            rh_pct=58.0,
+            lung_temp_c=22.5,
+            lung_rh_pct=50.0,
             actuators=acts,
             config=ControllerConfig(
                 max_circulation_pct=75.0,
@@ -497,15 +459,24 @@ def test_limit_info_exhaust_circulation_light_and_relevance_hysteresis() -> None
     dq_circ = next(c for c in dry_quiet_res.commands if c.role is ActuatorRole.CIRCULATION_FAN)
     assert dq_circ.limit is not None and dq_circ.limit.kind == "quiet_hours"
 
-    # 8) Grow light: PPFD_TARGET light_max / light_min_dim, PHASE_PRESET non-relevant,
-    #    MANUAL_PERCENT without PPFD -> no limit; thermal & heat_limited dimming -> limit=None
+
+def test_limit_info_grow_light_ppfd_preset_ramp_and_heat_dimming() -> None:
+    """Verify grow light LimitInfo across PPFD_TARGET, MANUAL_PERCENT, PHASE_PRESET, ramp, & heat."""
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+    now = datetime(2026, 7, 10, 12, 0, tzinfo=UTC)
+    t1 = now + timedelta(minutes=5)
+    t2 = t1 + timedelta(minutes=5)
+    acts = _standard_limit_actuators()
+
+    # PPFD_TARGET light_max & light_min_dim
     ppfd_low = evaluate_tick(
-        TickSnapshot(
-            now_utc=t2,
+        make_tick(
+            t2,
             local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0, ppfd_umol=500.0),
+            temp_c=24.5,
+            rh_pct=50.0,
+            ppfd_umol=500.0,
             actuators=acts,
             counters=PersistentCounters(
                 last_tick_utc=t1,
@@ -525,12 +496,12 @@ def test_limit_info_exhaust_circulation_light_and_relevance_hysteresis() -> None
     assert ppfd_low.counters.unmet_demand.user_capped_light_hours > 0.0
 
     ppfd_high = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0, ppfd_umol=1400.0),
+            temp_c=24.5,
+            rh_pct=50.0,
+            ppfd_umol=1400.0,
             actuators=acts,
             counters=PersistentCounters(ppfd_target_dim_pct=15.0),
             config=ControllerConfig(
@@ -544,12 +515,11 @@ def test_limit_info_exhaust_circulation_light_and_relevance_hysteresis() -> None
 
     # Manual 80% without PPFD sensor -> NO limit (zero alarm fatigue)
     manual_no_ppfd = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
+            temp_c=24.5,
+            rh_pct=50.0,
             actuators=acts,
             config=ControllerConfig(
                 light_intensity_mode=LightIntensityMode.MANUAL_PERCENT,
@@ -561,14 +531,14 @@ def test_limit_info_exhaust_circulation_light_and_relevance_hysteresis() -> None
         next(c for c in manual_no_ppfd.commands if c.role is ActuatorRole.GROW_LIGHT).limit is None
     )
 
-    # PHASE_PRESET capped by max_light_intensity_pct without PPFD -> row limit set, relevant=False
+    # PHASE_PRESET capped without PPFD -> row limit set, decay hysteresis clears relevance
     preset_capped = evaluate_tick(
-        TickSnapshot(
-            now_utc=t2,
+        make_tick(
+            t2,
             local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
+            temp_c=24.5,
+            rh_pct=50.0,
             actuators=acts,
             counters=PersistentCounters(
                 last_tick_utc=t1,
@@ -582,18 +552,17 @@ def test_limit_info_exhaust_circulation_light_and_relevance_hysteresis() -> None
     )
     pc_cmd = next(c for c in preset_capped.commands if c.role is ActuatorRole.GROW_LIGHT)
     assert pc_cmd.limit is not None and pc_cmd.limit.kind == "light_max"
-    # Decay hysteresis: 600 - 2*300 = 0 -> relevant drops to False once decayed past 50%
     pc_sum = next(s for s in preset_capped.limited_actuators if s.role is ActuatorRole.GROW_LIGHT)
     assert pc_sum.relevant is False
 
     # Sunrise ramp floored by min_dim_percent -> light_min_dim
     ramp_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(6, 1),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
+            temp_c=24.5,
+            rh_pct=50.0,
             actuators=acts,
             config=ControllerConfig(min_dim_percent=20.0, sunrise_ramp_minutes=20.0),
         )
@@ -603,13 +572,14 @@ def test_limit_info_exhaust_circulation_light_and_relevance_hysteresis() -> None
 
     # P3 heat_limited_light_dimming clears any light limit so it isn't misreported as user cap
     heat_cut_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.5, 50.0, ppfd_umol=500.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 27.0, 50.0),
+            temp_c=27.5,
+            rh_pct=50.0,
+            ppfd_umol=500.0,
+            lung_temp_c=27.0,
+            lung_rh_pct=50.0,
             actuators=acts,
             config=ControllerConfig(
                 light_intensity_mode=LightIntensityMode.MANUAL_PERCENT,
@@ -622,15 +592,33 @@ def test_limit_info_exhaust_circulation_light_and_relevance_hysteresis() -> None
     assert hc_cmd.reason_key == "heat_limited_light_dimming"
     assert hc_cmd.limit is None
 
-    # 9) Lung-Room KWL quiet_hours & lung_room_cap + reconcile_lung_room_assist merge
-    lung_snap = TickSnapshot(
-        now_utc=t2,
+
+def test_limit_info_lung_room_kwl_quiet_hours_cap_and_humidification_floor() -> None:
+    """Verify Lung-Room KWL quiet_hours, lung_room_cap ceiling/floor, and reconciliation merge."""
+    from custom_components.kraut_control.engine import (
+        LungRoomAssistContext,
+        LungRoomDemand,
+        SharedLungRoomTargets,
+        arbitrate_lung_room,
+        reconcile_lung_room_assist,
+    )
+
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+    now = datetime(2026, 7, 10, 12, 0, tzinfo=UTC)
+    t1 = now + timedelta(minutes=5)
+    t2 = t1 + timedelta(minutes=5)
+    acts = _standard_limit_actuators()
+
+    lung_snap = make_tick(
+        t2,
         local_time=time(23, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
         targets=flower,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 29.0, 50.0),
-        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 28.5, 45.0),
-        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 16.0, 45.0),
+        temp_c=29.0,
+        rh_pct=50.0,
+        lung_temp_c=28.5,
+        lung_rh_pct=45.0,
+        outdoor_temp_c=16.0,
+        outdoor_rh_pct=45.0,
         actuators=acts,
         counters=PersistentCounters(
             last_tick_utc=t1,
@@ -753,12 +741,12 @@ def test_drying_equilibrium_intervention_linear_decay_catches_periodic_cycling()
 
     # 10 min ON (Advisor mode reads actual is_on state directly for active moisture intervention).
     c1_on = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
+        make_tick(
+            now,
             operating_mode=OperatingMode.ADVISOR,
             targets=drying,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.5, 60.0),
+            temp_c=18.5,
+            rh_pct=60.0,
             actuators=dehum_on,
             counters=PersistentCounters(
                 drying_equilibrium_hours=10.0,
@@ -772,12 +760,13 @@ def test_drying_equilibrium_intervention_linear_decay_catches_periodic_cycling()
     # 5 min OFF in holding band (60% RH): decays linearly by 300s (600 -> 300), never hard-resets.
     t2 = now + timedelta(minutes=5)
     c1_off = evaluate_tick(
-        TickSnapshot(
-            now_utc=t2,
+        make_tick(
+            t2,
             local_time=time(12, 5),
             operating_mode=OperatingMode.ADVISOR,
             targets=drying,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.5, 60.0),
+            temp_c=18.5,
+            rh_pct=60.0,
             actuators=dehum_off,
             counters=c1_on.counters,
         )
@@ -788,12 +777,13 @@ def test_drying_equilibrium_intervention_linear_decay_catches_periodic_cycling()
     # 1 min in waiting_rh (< 55% RH): also decays linearly (300 -> 240) without advancing hours.
     t3 = t2 + timedelta(minutes=1)
     c_wait = evaluate_tick(
-        TickSnapshot(
-            now_utc=t3,
+        make_tick(
+            t3,
             local_time=time(12, 6),
             operating_mode=OperatingMode.ADVISOR,
             targets=drying,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.5, 52.0),
+            temp_c=18.5,
+            rh_pct=52.0,
             actuators=dehum_off,
             counters=c1_off.counters,
         )
@@ -806,12 +796,13 @@ def test_drying_equilibrium_intervention_linear_decay_catches_periodic_cycling()
     # Next 10 min ON (240 + 600 = 840 < 900) followed by 2 min ON (960 >= 900) resets both counters.
     t4 = t3 + timedelta(minutes=10)
     c2_on = evaluate_tick(
-        TickSnapshot(
-            now_utc=t4,
+        make_tick(
+            t4,
             local_time=time(12, 16),
             operating_mode=OperatingMode.ADVISOR,
             targets=drying,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.5, 60.0),
+            temp_c=18.5,
+            rh_pct=60.0,
             actuators=dehum_on,
             counters=c_wait.counters,
         )
@@ -821,12 +812,13 @@ def test_drying_equilibrium_intervention_linear_decay_catches_periodic_cycling()
 
     t5 = t4 + timedelta(minutes=2)
     c2_reset = evaluate_tick(
-        TickSnapshot(
-            now_utc=t5,
+        make_tick(
+            t5,
             local_time=time(12, 18),
             operating_mode=OperatingMode.ADVISOR,
             targets=drying,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.5, 60.0),
+            temp_c=18.5,
+            rh_pct=60.0,
             actuators=dehum_on,
             counters=c2_on.counters,
         )
@@ -841,24 +833,24 @@ def test_drying_equilibrium_intervention_linear_decay_catches_periodic_cycling()
         last_tick_utc=now,
     )
     calm_mid = evaluate_tick(
-        TickSnapshot(
-            now_utc=now + timedelta(minutes=10),
-            local_time=time(12, 10),
+        make_tick(
+            now + timedelta(minutes=10),
             operating_mode=OperatingMode.ADVISOR,
             targets=drying,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.5, 60.0),
+            temp_c=18.5,
+            rh_pct=60.0,
             actuators=dehum_off,
             counters=calm_start,
         )
     )
     assert calm_mid.counters.drying_intervention_seconds == pytest.approx(100.0)
     calm_done = evaluate_tick(
-        TickSnapshot(
-            now_utc=now + timedelta(minutes=15),
-            local_time=time(12, 15),
+        make_tick(
+            now + timedelta(minutes=15),
             operating_mode=OperatingMode.ADVISOR,
             targets=drying,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.5, 60.0),
+            temp_c=18.5,
+            rh_pct=60.0,
             actuators=dehum_off,
             counters=calm_mid.counters,
         )
@@ -936,10 +928,8 @@ def test_stability_score_ema_is_time_constant_across_tick_cadences() -> None:
 
     # dt == 0.0 holds prev.stability_score_ema unchanged.
     zero_dt = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
             growbox=env,
             counters=PersistentCounters(stability_score_ema=88.5, last_tick_utc=now),
@@ -949,10 +939,8 @@ def test_stability_score_ema_is_time_constant_across_tick_cadences() -> None:
 
     # dt == 30.0 matches prev * 0.9 + instant * 0.1 identically.
     single_30s = evaluate_tick(
-        TickSnapshot(
-            now_utc=now + timedelta(seconds=30),
-            local_time=time(12, 0, 30),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now + timedelta(seconds=30),
             targets=flower,
             growbox=env,
             counters=PersistentCounters(stability_score_ema=100.0, last_tick_utc=now),
@@ -968,14 +956,7 @@ def test_stability_score_ema_is_time_constant_across_tick_cadences() -> None:
     for step in range(1, 11):
         ts = now + timedelta(seconds=step * 3)
         res = evaluate_tick(
-            TickSnapshot(
-                now_utc=ts,
-                local_time=ts.time(),
-                operating_mode=OperatingMode.AUTOPILOT,
-                targets=flower,
-                growbox=env,
-                counters=counters,
-            )
+            make_tick(ts, local_time=ts.time(), targets=flower, growbox=env, counters=counters)
         )
         counters = res.counters
     assert counters.stability_score_ema == pytest.approx(expected_30s, abs=0.1)

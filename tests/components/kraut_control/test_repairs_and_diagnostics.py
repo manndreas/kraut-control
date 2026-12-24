@@ -85,7 +85,7 @@ from custom_components.kraut_control.trigger import (
     async_get_triggers,
 )
 
-from ._helpers import create_tent, make_growbox_entry
+from ._helpers import create_tent, expire_startup_grace, make_growbox_entry
 
 
 async def test_repairs_triggers_conditions_diagnostics_and_system_health(
@@ -185,7 +185,7 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
 
     # Expire startup grace so automated Repair issue detection activates!
     coord = entry.runtime_data.coordinator
-    entry.runtime_data.startup_grace._started_monotonic = -1000.0
+    expire_startup_grace(entry.runtime_data)
 
     # Trigger missing sensor, UIS conflict, and leak lockout; seed 0.5W for empty-tank warmup
     hass.states.async_remove("sensor.t1")
@@ -405,7 +405,7 @@ async def test_device_targeted_automations_frontend_loader_area_service_and_sub6
 
         hass.services.async_register("select", "select_option", _apply_select)
 
-    t_over1.runtime_data.startup_grace._started_monotonic = -1000.0
+    expire_startup_grace(t_over1.runtime_data)
     hass.states.async_remove("sensor.t1")
     await coord1.async_refresh()
     uis_fix = await async_create_fix_flow(
@@ -588,7 +588,7 @@ async def test_floor_label_targets_ulid_path_dedup_repairs_and_none_data_guards(
     assert _resolve_select_option(hass, "select.lc_uis", "on", default="On") == "on"
 
     # Advisor mode with empty humidifier tank still creates empty_appliance_tank Repair issue!
-    t1.runtime_data.startup_grace._started_monotonic = -1000.0
+    expire_startup_grace(t1.runtime_data)
     t1.runtime_data.state.operating_mode = OperatingMode.ADVISOR
     hass.states.async_set("humidifier.hum", "on")
     hass.states.async_set("sensor.power_w", "0.5")
@@ -1083,7 +1083,7 @@ async def test_repairs_diagnostics_health_and_drying_condition(
     await hass.async_block_till_done()
 
     coord = tent.runtime_data.coordinator
-    tent.runtime_data.startup_grace._started_monotonic = -1000.0
+    expire_startup_grace(tent.runtime_data)
     await coord.async_refresh()
 
     # SwitchedPowerAdapter wrapping AcInfinityUisAdapter creates UIS conflict repair
@@ -1289,7 +1289,7 @@ async def test_ac_infinity_repair_guards_flowering_dark_light_and_diagnostics_re
     hass.services.async_register("number", "set_value", AsyncMock())
 
     coord = entry.runtime_data.coordinator
-    entry.runtime_data.startup_grace._started_monotonic = -1000.0
+    expire_startup_grace(entry.runtime_data)
     coord.adapters["number.dk_fan_lvl"] = AcInfinityUisAdapter(
         hass,
         actuator_id="number.dk_fan_lvl",
@@ -1478,7 +1478,7 @@ async def test_optional_auxiliary_entities_do_not_trigger_growbox_device_fault(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    entry.runtime_data.startup_grace._started_monotonic = -1000.0
+    expire_startup_grace(entry.runtime_data)
     coord = entry.runtime_data.coordinator
     await coord.async_refresh()
 

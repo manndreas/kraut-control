@@ -37,7 +37,6 @@ from custom_components.kraut_control.engine import (
     GrowthPhase,
     LungRoomDemand,
     OperatingMode,
-    PersistentCounters,
     PriorityTier,
     SharedLungRoomTargets,
     TickSnapshot,
@@ -54,6 +53,8 @@ from custom_components.kraut_control.engine.psychrometrics import recovery_effic
 from custom_components.kraut_control.frontend.widgets import build_actuator_overview_response
 from custom_components.kraut_control.i18n import t_section
 from custom_components.kraut_control.lung_room import LungRoomDomainCoordinator
+
+from ._helpers import make_tick
 
 
 def test_recovery_efficiencies_and_feasibility_physics() -> None:
@@ -161,17 +162,12 @@ def _make_lung_tick(
         lung_room_ventilation_recovery_type=recovery_type,
         lung_room_has_heater=has_heater,
     )
-    return TickSnapshot(
-        now_utc=datetime(2026, 1, 15, 12, 0, tzinfo=UTC),
+    return make_tick(
+        datetime(2026, 1, 15, 12, 0, tzinfo=UTC),
         local_time=time(13, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
         targets=targets,
-        config=cfg,
-        growbox=ZoneEnvironment(
-            zone=ZoneKind.GROWBOX,
-            temperature_c=tent_temp,
-            relative_humidity_pct=tent_rh,
-        ),
+        temp_c=tent_temp,
+        rh_pct=tent_rh,
         lung_room=ZoneEnvironment(
             zone=ZoneKind.LUNG_ROOM,
             temperature_c=room_temp,
@@ -182,8 +178,7 @@ def _make_lung_tick(
             temperature_c=outdoor_temp,
             relative_humidity_pct=outdoor_rh,
         ),
-        actuators=(),
-        counters=PersistentCounters(),
+        config=cfg,
     )
 
 
@@ -740,14 +735,14 @@ def test_outdoor_temp_only_sensor_enables_kwl_cooling_and_frost_guard() -> None:
         outdoor_temp=14.0,
         recovery_type=VentilationRecoveryType.NONE,
     )
-    cool_snap = TickSnapshot(
-        now_utc=cool_snap.now_utc,
+    cool_snap = make_tick(
+        cool_snap.now_utc,
         local_time=cool_snap.local_time,
         operating_mode=cool_snap.operating_mode,
         targets=cool_snap.targets,
         growbox=cool_snap.growbox,
         lung_room=cool_snap.lung_room,
-        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 14.0, None),
+        outdoor_temp_c=14.0,
         actuators=cool_snap.actuators,
         config=cool_snap.config,
     )
@@ -765,14 +760,14 @@ def test_outdoor_temp_only_sensor_enables_kwl_cooling_and_frost_guard() -> None:
         outdoor_temp=8.0,
         recovery_type=VentilationRecoveryType.NONE,
     )
-    cold_snap = TickSnapshot(
-        now_utc=cold_snap.now_utc,
+    cold_snap = make_tick(
+        cold_snap.now_utc,
         local_time=cold_snap.local_time,
         operating_mode=cold_snap.operating_mode,
         targets=cold_snap.targets,
         growbox=cold_snap.growbox,
         lung_room=cold_snap.lung_room,
-        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 8.0, None),
+        outdoor_temp_c=8.0,
         actuators=cold_snap.actuators,
         config=cold_snap.config,
     )
@@ -789,14 +784,14 @@ def test_outdoor_temp_only_sensor_enables_kwl_cooling_and_frost_guard() -> None:
         outdoor_temp=15.0,
         recovery_type=VentilationRecoveryType.NONE,
     )
-    dehum_snap = TickSnapshot(
-        now_utc=dehum_snap.now_utc,
+    dehum_snap = make_tick(
+        dehum_snap.now_utc,
         local_time=dehum_snap.local_time,
         operating_mode=dehum_snap.operating_mode,
         targets=dehum_snap.targets,
         growbox=dehum_snap.growbox,
         lung_room=dehum_snap.lung_room,
-        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 15.0, None),
+        outdoor_temp_c=15.0,
         actuators=dehum_snap.actuators,
         config=dehum_snap.config,
     )
@@ -814,14 +809,14 @@ def test_outdoor_temp_only_sensor_enables_kwl_cooling_and_frost_guard() -> None:
         outdoor_temp=15.0,
         recovery_type=VentilationRecoveryType.NONE,
     )
-    mold_snap = TickSnapshot(
-        now_utc=mold_snap.now_utc,
+    mold_snap = make_tick(
+        mold_snap.now_utc,
         local_time=mold_snap.local_time,
         operating_mode=mold_snap.operating_mode,
         targets=mold_snap.targets,
         growbox=mold_snap.growbox,
         lung_room=mold_snap.lung_room,
-        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 15.0, None),
+        outdoor_temp_c=15.0,
         actuators=mold_snap.actuators,
         config=mold_snap.config,
     )

@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
@@ -42,22 +41,7 @@ from custom_components.kraut_control.runs.snapshots import (
     timelapse_rel_path_for_run,
 )
 
-from ._helpers import make_growbox_entry
-
-
-class _FakeWsConn:
-    def __init__(self) -> None:
-        self.results: list[tuple[int, Any]] = []
-        self.messages: list[dict[str, Any]] = []
-        self.subscriptions: dict[int, Any] = {}
-        self.message_event = asyncio.Event()
-
-    def send_result(self, msg_id: int, result: Any = None) -> None:
-        self.results.append((msg_id, result))
-
-    def send_message(self, msg: dict[str, Any]) -> None:
-        self.messages.append(msg)
-        self.message_event.set()
+from ._helpers import FakeWsConnection, make_growbox_entry
 
 
 def _make_projected(
@@ -284,7 +268,7 @@ async def test_camera_overview_multi_cam_dark_guard_and_ws_subscription(
     # 1) Lights-on one-shot WS command
     ws_handlers = hass.data["websocket_api"]
     oneshot_handler, oneshot_schema = ws_handlers[WS_TYPE_CAMERA_OVERVIEW]
-    conn = _FakeWsConn()
+    conn = FakeWsConnection()
     with patch.object(coord, "camera_capture_block_key", return_value=None):
         with patch.object(coord, "is_currently_lights_on", return_value=True):
             oneshot_handler(
@@ -371,7 +355,7 @@ async def test_camera_overview_multi_cam_dark_guard_and_ws_subscription(
 
     # 5) Subscribe command pushes initial payload and live journal update on new snapshot
     sub_handler, sub_schema = ws_handlers[WS_TYPE_SUBSCRIBE_CAMERA_OVERVIEW]
-    sub_conn = _FakeWsConn()
+    sub_conn = FakeWsConnection()
     sub_handler(
         hass,
         sub_conn,

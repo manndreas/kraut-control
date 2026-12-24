@@ -148,27 +148,7 @@ from custom_components.kraut_control.settings_catalog import (
     validate_setting_value,
 )
 
-from ._helpers import create_tent, make_growbox_entry
-
-
-class _FakeWsConn:
-    """Minimal WS connection stub with configurable user admin flag."""
-
-    def __init__(self, *, is_admin: bool | None) -> None:
-        self.user = None if is_admin is None else SimpleNamespace(id="u1", is_admin=is_admin)
-        self.results: list[tuple[int, Any]] = []
-        self.errors: list[tuple[int, str, str]] = []
-        self.messages: list[dict[str, Any]] = []
-        self.subscriptions: dict[int, Any] = {}
-
-    def send_result(self, msg_id: int, result: Any = None) -> None:
-        self.results.append((msg_id, result))
-
-    def send_error(self, msg_id: int, code: str, message: str) -> None:
-        self.errors.append((msg_id, code, message))
-
-    def send_message(self, msg: dict[str, Any]) -> None:
-        self.messages.append(msg)
+from ._helpers import FakeWsConnection, create_tent, make_growbox_entry
 
 
 def test_settings_catalog_locale_coverage() -> None:
@@ -679,12 +659,12 @@ async def test_settings_catalog_ws_enforces_require_admin(hass: HomeAssistant) -
 
         # Anonymous & non-admin connections are rejected with Unauthorized
         with pytest.raises(Unauthorized):
-            handler(hass, _FakeWsConn(is_admin=None), msg)
+            handler(hass, FakeWsConnection(is_admin=None), msg)
         with pytest.raises(Unauthorized):
-            handler(hass, _FakeWsConn(is_admin=False), msg)
+            handler(hass, FakeWsConnection(is_admin=False), msg)
 
         # Admin connection succeeds
-        admin_conn = _FakeWsConn(is_admin=True)
+        admin_conn = FakeWsConnection(is_admin=True)
         handler(hass, admin_conn, msg)
         assert len(admin_conn.results) == 1
         if ws_type == WS_TYPE_SETTINGS_CATALOG:
@@ -1007,7 +987,7 @@ async def test_settings_hub_admin_ws_update_setting_and_permissions(
 
     # Non-admin & anonymous users rejected on all 3 new commands
     for is_admin in (False, None):
-        conn = _FakeWsConn(is_admin=is_admin)
+        conn = FakeWsConnection(is_admin=is_admin)
         with pytest.raises(Unauthorized):
             upd_handler(
                 hass,
@@ -1023,7 +1003,7 @@ async def test_settings_hub_admin_ws_update_setting_and_permissions(
                 imp_schema({"id": 3, "type": WS_TYPE_IMPORT_SETTINGS, "settings": {}}),
             )
 
-    admin = _FakeWsConn(is_admin=True)
+    admin = FakeWsConnection(is_admin=True)
 
     # 1. Global setting updates all loaded growboxes in-place without reload
     upd_handler(
@@ -1217,7 +1197,7 @@ async def test_settings_hub_export_and_import_ws_preview_and_apply(
 
     exp_handler, exp_schema = hass.data["websocket_api"][WS_TYPE_EXPORT_SETTINGS]
     imp_handler, imp_schema = hass.data["websocket_api"][WS_TYPE_IMPORT_SETTINGS]
-    admin = _FakeWsConn(is_admin=True)
+    admin = FakeWsConnection(is_admin=True)
 
     # 1. Export pure scalar settings (strictly zero entity IDs)
     exp_handler(
@@ -1573,7 +1553,7 @@ async def test_subscription_scoping_startup_entry_id_and_exception_rerun_recover
     ):
         # 1. Settings catalog WS subscription ignores tick/journal and scopes growbox config updates.
         handler, schema = hass.data["websocket_api"][WS_TYPE_SUBSCRIBE_SETTINGS_CATALOG]
-        conn_a = _FakeWsConn(is_admin=True)
+        conn_a = FakeWsConnection(is_admin=True)
         handler(
             hass,
             conn_a,
@@ -1608,7 +1588,7 @@ async def test_subscription_scoping_startup_entry_id_and_exception_rerun_recover
         assert len(conn_a.messages) == 2
 
         # Global scope="all" ignores tick/journal and reacts to any box config change.
-        conn_all = _FakeWsConn(is_admin=True)
+        conn_all = FakeWsConnection(is_admin=True)
         handler(
             hass,
             conn_all,
@@ -1637,7 +1617,7 @@ async def test_subscription_scoping_startup_entry_id_and_exception_rerun_recover
         assert len(conn_all.messages) == 2
 
         # Implicit scope="growbox" (without growbox name) scopes to first loaded growbox.
-        conn_implicit = _FakeWsConn(is_admin=True)
+        conn_implicit = FakeWsConnection(is_admin=True)
         handler(
             hass,
             conn_implicit,
@@ -1670,7 +1650,7 @@ async def test_subscription_scoping_startup_entry_id_and_exception_rerun_recover
                 raise RuntimeError("transient build failure")
             return {"found": True, "entry_id": box_a.entry_id, "step": call_count}
 
-        async_conn = _FakeWsConn(is_admin=True)
+        async_conn = FakeWsConnection(is_admin=True)
         sub = _WidgetSubscription(
             hass,
             async_conn,  # type: ignore[arg-type]
@@ -1730,7 +1710,7 @@ async def test_settings_import_coupled_min_max_validation_and_reload_unset_on_de
     await hass.async_block_till_done()
 
     imp_handler, imp_schema = hass.data["websocket_api"][WS_TYPE_IMPORT_SETTINGS]
-    admin = _FakeWsConn(is_admin=True)
+    admin = FakeWsConnection(is_admin=True)
 
     # 1. Paired contradictory min > max (exhaust & circulation) rejected in dry-run and apply.
     imp_handler(

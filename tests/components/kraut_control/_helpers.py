@@ -2,13 +2,24 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from datetime import datetime, timedelta
-from typing import Any
+import asyncio
+import io
+import types
+import typing
+from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, datetime, time, timedelta
+from types import SimpleNamespace
+from typing import Any, Literal, NotRequired, ReadOnly, Required
+from unittest.mock import AsyncMock, patch
 
+from aiohttp import web
+from homeassistant import config_entries
+from homeassistant.components.http import KEY_HASS
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_NAME, EVENT_CALL_SERVICE
 from homeassistant.core import Event, HomeAssistant, ServiceCall, State, callback
+from homeassistant.helpers import entity_registry as er
+from PIL import Image
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.bindings import (
@@ -16,9 +27,9 @@ from custom_components.kraut_control.bindings import (
     normalize_stored_device_bindings,
 )
 from custom_components.kraut_control.const import (
+    CONF_CAMERA_SNAPSHOTS_PER_DAY,
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CIRCULATION_FANS,
-    CONF_CO2_SENSOR,
     CONF_COOLER,
     CONF_DEHUMIDIFIER,
     CONF_DEVICE_BINDINGS,
@@ -40,16 +51,33 @@ from custom_components.kraut_control.const import (
     CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_PHASE_DAY,
     CONF_POWER_SENSOR,
-    CONF_PPFD_SENSOR,
     CONF_TEMP_SENSORS,
-    CONF_TENT_DOOR_SENSOR,
+    CONF_TENT_CAMERAS,
     CONFIG_ENTRY_MINOR_VERSION,
     CONFIG_ENTRY_VERSION,
     DOMAIN,
     SECTION_ADVANCED_EXHAUST,
     SECTION_POWER_AND_LUX,
 )
-from custom_components.kraut_control.engine import ActuatorRole, ActuatorStateSnapshot
+from custom_components.kraut_control.engine import (
+    ActuatorRole,
+    ActuatorStateSnapshot,
+    ControllerConfig,
+    CuringContainerSnapshot,
+    EffectivePhaseTargets,
+    GeneticsType,
+    GrowthPhase,
+    OperatingMode,
+    PersistentCounters,
+    TickSnapshot,
+    ZoneEnvironment,
+    ZoneKind,
+    resolve_effective_targets,
+)
+from custom_components.kraut_control.frontend.export_zip_view import KrautControlExportZipView
+from custom_components.kraut_control.identifiers import entity_unique_id
+
+DEFAULT_TICK_NOW = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
 
 
 def _build_entry_device_bindings(
@@ -295,78 +323,468 @@ def track_service_calls(hass: HomeAssistant) -> list[dict[str, Any]]:
     return recorded
 
 
-async def setup_equipped_growbox(hass: HomeAssistant, name: str = "Main Tent") -> Any:
-    """Create and configure a fully equipped growbox entry for coordinator and entity tests."""
-    hass.states.async_set("sensor.tent_t", "24.5")
-    hass.states.async_set("sensor.tent_h", "51.0")
-    hass.states.async_set(
-        "light.grow_led", "on", {"brightness": 255, "supported_color_modes": ["brightness"]}
+def make_tick(
+    now_utc: datetime = DEFAULT_TICK_NOW,
+    *,
+    local_time: time | None = None,
+    operating_mode: OperatingMode = OperatingMode.AUTOPILOT,
+    targets: EffectivePhaseTargets | None = None,
+    phase: GrowthPhase = GrowthPhase.EARLY_FLOWER,
+    growbox: ZoneEnvironment | None = None,
+    temp_c: float | None = 24.5,
+    rh_pct: float | None = 50.0,
+    ppfd_umol: float | None = None,
+    co2_ppm: float | None = None,
+    contact_open: bool = False,
+    leak_detected: bool = False,
+    lung_room: ZoneEnvironment | None = None,
+    lung_temp_c: float | None = None,
+    lung_rh_pct: float | None = None,
+    outdoor: ZoneEnvironment | None = None,
+    outdoor_temp_c: float | None = None,
+    outdoor_rh_pct: float | None = None,
+    actuators: tuple[ActuatorStateSnapshot, ...] = (),
+    counters: PersistentCounters | None = None,
+    config: ControllerConfig | None = None,
+    curing_containers: tuple[CuringContainerSnapshot, ...] = (),
+    maintenance_pause_until: datetime | None = None,
+    inspection_light_until: datetime | None = None,
+    local_dt: datetime | None = None,
+) -> TickSnapshot:
+    """Build a deterministic ``TickSnapshot`` with ergonomic defaults for engine tests."""
+    resolved_growbox = (
+        growbox
+        if growbox is not None
+        else ZoneEnvironment(
+            ZoneKind.GROWBOX,
+            temp_c,
+            rh_pct,
+            ppfd_umol=ppfd_umol,
+            co2_ppm=co2_ppm,
+            contact_open=contact_open,
+            leak_detected=leak_detected,
+        )
     )
-    hass.states.async_set("fan.tent_exhaust", "on", {"percentage": 35, "supported_features": 1})
-    hass.states.async_set("fan.tent_clip", "on", {"percentage": 30, "supported_features": 1})
-    hass.states.async_set("sensor.led_power", "265.0")
-    hass.states.async_set("sensor.canopy_ppfd", "790.0")
-    hass.states.async_set("sensor.tent_co2", "610.0")
-    hass.states.async_set("binary_sensor.tent_door", "off")
-    hass.states.async_set("binary_sensor.tent_leak", "off")
-    hass.states.async_set("weather.home", "sunny", {"temperature": 21.0, "humidity": 50.0})
+    resolved_lung = (
+        lung_room
+        if lung_room is not None
+        else (
+            ZoneEnvironment(ZoneKind.LUNG_ROOM, lung_temp_c, lung_rh_pct)
+            if (lung_temp_c is not None or lung_rh_pct is not None)
+            else None
+        )
+    )
+    resolved_outdoor = (
+        outdoor
+        if outdoor is not None
+        else (
+            ZoneEnvironment(ZoneKind.OUTDOOR, outdoor_temp_c, outdoor_rh_pct)
+            if (outdoor_temp_c is not None or outdoor_rh_pct is not None)
+            else None
+        )
+    )
+    if local_time is not None:
+        resolved_local_time = local_time
+    elif local_dt is not None:
+        resolved_local_time = local_dt.time().replace(tzinfo=None)
+    else:
+        resolved_local_time = now_utc.time().replace(tzinfo=None)
 
-    s1 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
-    fid = str(s1.get("flow_id"))
-    await hass.config_entries.flow.async_configure(
-        fid,
-        {
-            CONF_NAME: name,
-            CONF_TEMP_SENSORS: ["sensor.tent_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.tent_h"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_flower",
-            CONF_PHASE_DAY: 21,
-        },
+    return TickSnapshot(
+        now_utc=now_utc,
+        local_time=resolved_local_time,
+        operating_mode=operating_mode,
+        targets=targets if targets is not None else resolve_effective_targets(phase),
+        growbox=resolved_growbox,
+        lung_room=resolved_lung,
+        outdoor=resolved_outdoor,
+        actuators=actuators,
+        counters=counters if counters is not None else PersistentCounters(),
+        config=config if config is not None else ControllerConfig(),
+        curing_containers=curing_containers,
+        maintenance_pause_until=maintenance_pause_until,
+        inspection_light_until=inspection_light_until,
+        local_dt=local_dt,
     )
-    await hass.config_entries.flow.async_configure(
-        fid,
-        {
-            CONF_GROW_LIGHT: "light.grow_led",
-            CONF_LIGHTS_ON_TIME: "00:00:00",
-            CONF_EXHAUST_FAN: "fan.tent_exhaust",
-            CONF_CARBON_FILTER_INSTALLED: True,
-            CONF_CIRCULATION_FANS: ["fan.tent_clip"],
-        },
-    )
-    done = await hass.config_entries.flow.async_configure(
-        fid,
-        {
-            CONF_HUMIDIFIER: "humidifier.tent_hum",
-            CONF_DEHUMIDIFIER: "humidifier.tent_dehum",
-            CONF_HEATER: "climate.tent_heater",
-            CONF_COOLER: "fan.tent_ac",
-            CONF_OPERATING_MODE: "autopilot",
-        },
-    )
-    entry = done.get("result")
-    assert entry is not None
 
-    opt_menu = await hass.config_entries.options.async_init(entry.entry_id)
-    opt_aux = await hass.config_entries.options.async_configure(
-        str(opt_menu.get("flow_id")),
-        {"next_step_id": "auxiliary_sensors"},
+
+class FakeWsConnection:
+    """In-memory stand-in for ``websocket_api.ActiveConnection`` (no TCP socket required)."""
+
+    def __init__(self, *, is_admin: bool | None = True, user_id: str = "u1") -> None:
+        self.user: Any = (
+            None if is_admin is None else SimpleNamespace(id=user_id, is_admin=is_admin)
+        )
+        self.events: list[str] = []
+        self.messages: list[dict[str, Any]] = []
+        self.results: list[tuple[int, Any]] = []
+        self.errors: list[tuple[int, str, str]] = []
+        self.subscriptions: dict[int, Callable[[], None]] = {}
+        self.message_event = asyncio.Event()
+        self.last: dict[str, Any] = {}
+
+    def send_message(self, msg: dict[str, Any]) -> None:
+        self.events.append(f"message:{msg.get('id')}")
+        self.messages.append(msg)
+        self.message_event.set()
+
+    def send_result(self, msg_id: int, result: Any = None) -> None:
+        self.events.append(f"result:{msg_id}")
+        self.results.append((msg_id, result))
+        self.last = {"id": msg_id, "success": True, "result": result}
+
+    def send_error(self, msg_id: int, code: str, message: str) -> None:
+        self.events.append(f"error:{msg_id}:{code}")
+        self.errors.append((msg_id, code, message))
+        self.last = {
+            "id": msg_id,
+            "success": False,
+            "error": {"code": code, "message": message},
+        }
+
+    async def wait_for_messages(self, count: int) -> None:
+        """Await until at least ``count`` event messages have been delivered."""
+        async with asyncio.timeout(2.0):
+            while len(self.messages) < count:
+                self.message_event.clear()
+                if len(self.messages) >= count:
+                    return
+                await self.message_event.wait()
+
+
+def make_jpeg_bytes(
+    *,
+    size: tuple[int, int] = (64, 48),
+    color: tuple[int, ...] | int = (40, 140, 60),
+    quality: int = 85,
+    mode: str = "RGB",
+    fmt: str = "JPEG",
+) -> bytes:
+    """Encode a synthetic in-memory image (JPEG by default) for camera/journal tests."""
+    buf = io.BytesIO()
+    save_kwargs: dict[str, Any] = {"format": fmt}
+    if fmt.upper() == "JPEG":
+        save_kwargs["quality"] = quality
+    Image.new(mode, size, color).save(buf, **save_kwargs)
+    return buf.getvalue()
+
+
+def status_entity_id(hass: HomeAssistant, entry_id: str) -> str:
+    """Resolve the growbox controller-status sensor entity ID from the entity registry."""
+    eid = er.async_get(hass).async_get_entity_id(
+        "sensor", DOMAIN, entity_unique_id(entry_id, "status")
     )
-    await hass.config_entries.options.async_configure(
-        str(opt_aux.get("flow_id")),
-        {
-            CONF_TENT_DOOR_SENSOR: "binary_sensor.tent_door",
-            CONF_LEAK_SENSOR: "binary_sensor.tent_leak",
-            CONF_PPFD_SENSOR: "sensor.canopy_ppfd",
-            CONF_CO2_SENSOR: "sensor.tent_co2",
-            CONF_OUTDOOR_WEATHER_ENTITY: "weather.home",
-            SECTION_POWER_AND_LUX: {
-                CONF_POWER_SENSOR: "sensor.led_power",
-            },
-        },
+    assert eid is not None, f"Missing status sensor for entry {entry_id}"
+    return eid
+
+
+async def setup_journal_tent(
+    hass: HomeAssistant,
+    *,
+    name: str = "Journal Tent",
+    phase: str = GrowthPhase.EARLY_VEG.value,
+    genetics: str = GeneticsType.PHOTOPERIOD.value,
+    lights_on_time: str = "06:00:00",
+    with_camera: bool = True,
+    with_light: bool = False,
+    snapshots_per_day: int | None = 4,
+    rh_pct: str = "58.0",
+) -> MockConfigEntry:
+    """Set up a growbox entry configured for journal, snapshot, and export tests."""
+    hass.states.async_set("sensor.journal_temp", "24.5", {"unit_of_measurement": "°C"})
+    hass.states.async_set("sensor.journal_rh", rh_pct, {"unit_of_measurement": "%"})
+    if with_light:
+        hass.states.async_set("light.journal_lamp", "on", {"brightness": 200})
+    if with_camera:
+        hass.states.async_set("camera.journal_cam", "idle")
+    opts: dict[str, Any] = {}
+    if with_camera:
+        opts[CONF_TENT_CAMERAS] = [{"entity_id": "camera.journal_cam"}]
+        if snapshots_per_day is not None:
+            opts[CONF_CAMERA_SNAPSHOTS_PER_DAY] = snapshots_per_day
+    entry = make_growbox_entry(
+        name=name,
+        temp_sensors=("sensor.journal_temp",),
+        humidity_sensors=("sensor.journal_rh",),
+        genetics_type=genetics,
+        initial_phase=phase,
+        phase_day=1,
+        grow_light="light.journal_lamp" if with_light else None,
+        lights_on_time=lights_on_time,
+        operating_mode=OperatingMode.AUTOPILOT.value,
+        options=opts,
     )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
+    assert entry.state is config_entries.ConfigEntryState.LOADED
     return entry
+
+
+class CaptureStreamRequest:
+    """Minimal aiohttp-like Request stub capturing ``StreamResponse`` chunks."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self.app: dict[Any, Any] = {KEY_HASS: hass}
+        self.headers: dict[str, str] = {}
+
+
+async def invoke_zip_view(
+    hass: HomeAssistant,
+    entry_id: str,
+    run_selection: str,
+) -> tuple[int, dict[str, str], bytes]:
+    """Invoke ``KrautControlExportZipView`` in memory and return ``(status, headers, body)``."""
+    view = KrautControlExportZipView()
+    req = CaptureStreamRequest(hass)
+    chunks: list[bytes] = []
+
+    async def _fake_prepare(self: web.StreamResponse, request: Any) -> Any:
+        del request
+        return None
+
+    async def _fake_write(self: web.StreamResponse, data: bytes) -> None:
+        chunks.append(bytes(data))
+
+    async def _fake_eof(self: web.StreamResponse) -> None:
+        return None
+
+    with (
+        patch.object(web.StreamResponse, "prepare", _fake_prepare),
+        patch.object(web.StreamResponse, "write", _fake_write),
+        patch.object(web.StreamResponse, "write_eof", _fake_eof),
+    ):
+        resp = await view.get(req, entry_id, run_selection)  # type: ignore[arg-type]
+
+    if isinstance(resp, web.Response):
+        body = resp.body if isinstance(resp.body, (bytes, bytearray)) else b""
+        return resp.status, dict(resp.headers), bytes(body)
+    return resp.status, dict(resp.headers), b"".join(chunks)
+
+
+def patch_camera_fetch(
+    data: bytes | None = None,
+    *,
+    side_effect: Any = None,
+    new: Any = None,
+) -> Any:
+    """Patch ``runs.snapshots.async_fetch_camera_bytes`` with an ``AsyncMock`` or custom callable."""
+    target = "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes"
+    if new is not None:
+        return patch(target, new=new)
+    if side_effect is not None:
+        return patch(target, new=AsyncMock(side_effect=side_effect))
+    return patch(target, new=AsyncMock(return_value=data))
+
+
+def expire_startup_grace(
+    *targets: Any,
+    include_override_settle: bool = False,
+    clear_pending_echoes: bool = False,
+) -> None:
+    """Expire startup grace (and optionally override-settle) windows for deterministic tests."""
+    for target in targets:
+        grace = getattr(target, "startup_grace", None)
+        if grace is not None and hasattr(grace, "_started_monotonic"):
+            grace._started_monotonic = -10_000.0
+        if include_override_settle:
+            tracker = getattr(target, "override_tracker", None)
+            if tracker is not None and hasattr(tracker, "_started_monotonic"):
+                tracker._started_monotonic = -10_000.0
+                if clear_pending_echoes:
+                    tracker._pending_echo_by_entity.clear()
+        if hasattr(target, "_started_monotonic"):
+            target._started_monotonic = -10_000.0
+            if clear_pending_echoes and hasattr(target, "_pending_echo_by_entity"):
+                target._pending_echo_by_entity.clear()
+
+
+def get_shared_room(target: Any, room_key: str | None = None) -> Any:
+    """Return the active ``_SharedRoomRuntime`` for a coordinator or domain arbiter."""
+    arbiter = getattr(target, "domain_arbiter", target)
+    key = room_key if room_key is not None else getattr(target, "room_key", None)
+    assert key is not None, "Expected a non-None room_key"
+    return arbiter._rooms[key]
+
+
+def has_shared_room(target: Any, room_key: str) -> bool:
+    """Return True if ``room_key`` is currently registered on the shared Lung-Room arbiter."""
+    arbiter = getattr(target, "domain_arbiter", target)
+    return room_key in arbiter._rooms
+
+
+def _unwrap_annotation(annotation: Any) -> Any:
+    """Strip ``TypeAliasType``, ``NotRequired``, ``Required``, ``ReadOnly``, and ``Annotated``."""
+    tp = annotation
+    while True:
+        if isinstance(tp, typing.TypeAliasType):
+            tp = tp.__value__
+            continue
+        origin = typing.get_origin(tp)
+        if origin in (NotRequired, Required, ReadOnly, typing.Annotated):
+            tp = typing.get_args(tp)[0]
+            continue
+        return tp
+
+
+def _validate_union(
+    value: Any,
+    args: tuple[Any, ...],
+    tp: Any,
+    *,
+    label: str,
+    visited: set[type[Any]],
+) -> None:
+    """Validate ``value`` against any branch of a Union type, recording only matched TypedDicts."""
+    errors: list[str] = []
+    ordered = sorted(args, key=lambda a: (a is types.NoneType) if value is not None else False)
+    for branch in ordered:
+        branch_visited: set[type[Any]] = set()
+        try:
+            _validate_value(value, branch, label=label, visited=branch_visited)
+        except AssertionError as err:
+            errors.append(str(err))
+        else:
+            visited.update(branch_visited)
+            return
+    raise AssertionError(f"{label}: value {value!r} matched no branch of {tp!r}: {errors}")
+
+
+def _validate_tuple(
+    value: Any,
+    args: tuple[Any, ...],
+    *,
+    label: str,
+    visited: set[type[Any]],
+) -> None:
+    """Validate fixed-length or variadic tuple annotations (accepting JSON list serialization)."""
+    assert isinstance(value, (tuple, list)), (
+        f"{label}: expected tuple/list, got {type(value).__name__}"
+    )
+    if len(args) == 2 and args[1] is Ellipsis:
+        for idx, item in enumerate(value):
+            _validate_value(item, args[0], label=f"{label}[{idx}]", visited=visited)
+        return
+    assert len(value) == len(args), (
+        f"{label}: expected tuple of length {len(args)}, got {len(value)}"
+    )
+    for idx, (item, item_tp) in enumerate(zip(value, args, strict=True)):
+        _validate_value(item, item_tp, label=f"{label}[{idx}]", visited=visited)
+
+
+def _validate_primitive(value: Any, tp: Any, *, label: str) -> None:
+    """Validate scalar primitive types with strict bool vs int/float separation."""
+    if tp is bool:
+        assert isinstance(value, bool), (
+            f"{label}: expected bool, got {value!r} ({type(value).__name__})"
+        )
+        return
+    if tp is int:
+        assert isinstance(value, int) and not isinstance(value, bool), (
+            f"{label}: expected int (not bool), got {value!r} ({type(value).__name__})"
+        )
+        return
+    if tp is float:
+        assert isinstance(value, (int, float)) and not isinstance(value, bool), (
+            f"{label}: expected float|int (not bool), got {value!r} ({type(value).__name__})"
+        )
+        return
+    if tp is str:
+        assert isinstance(value, str), (
+            f"{label}: expected str, got {value!r} ({type(value).__name__})"
+        )
+        return
+    assert isinstance(value, tp), (
+        f"{label}: expected {tp!r}, got {value!r} ({type(value).__name__})"
+    )
+
+
+def _validate_value(
+    value: Any,
+    annotation: Any,
+    *,
+    label: str,
+    visited: set[type[Any]],
+) -> None:
+    """Recursively validate ``value`` against a runtime Python type annotation."""
+    tp = _unwrap_annotation(annotation)
+
+    if tp is Any or tp is object:
+        return
+    if tp is None or tp is types.NoneType:
+        assert value is None, f"{label}: expected None, got {value!r} ({type(value).__name__})"
+        return
+    if typing.is_typeddict(tp):
+        assert_matches_typeddict(value, tp, label=label, visited=visited)
+        return
+
+    origin = typing.get_origin(tp)
+    args = typing.get_args(tp)
+
+    if origin is Literal:
+        assert any(type(value) is type(lit) and value == lit for lit in args), (
+            f"{label}: value {value!r} not in Literal{args!r}"
+        )
+        return
+    if origin in (typing.Union, types.UnionType):
+        _validate_union(value, args, tp, label=label, visited=visited)
+        return
+    if origin is list:
+        assert isinstance(value, list), f"{label}: expected list, got {type(value).__name__}"
+        item_tp = args[0] if args else Any
+        for idx, item in enumerate(value):
+            _validate_value(item, item_tp, label=f"{label}[{idx}]", visited=visited)
+        return
+    if origin is tuple:
+        _validate_tuple(value, args, label=label, visited=visited)
+        return
+    if origin in (dict, Mapping):
+        assert isinstance(value, Mapping), f"{label}: expected dict, got {type(value).__name__}"
+        key_tp = args[0] if len(args) >= 1 else Any
+        val_tp = args[1] if len(args) >= 2 else Any
+        for k, v in value.items():
+            _validate_value(k, key_tp, label=f"{label}.key({k!r})", visited=visited)
+            _validate_value(v, val_tp, label=f"{label}[{k!r}]", visited=visited)
+        return
+    _validate_primitive(value, tp, label=label)
+
+
+def assert_matches_typeddict(
+    payload: Mapping[str, Any],
+    schema: type[Any],
+    *,
+    label: str,
+    visited: set[type[Any]] | None = None,
+) -> None:
+    """Recursively assert that ``payload`` conforms to ``schema`` and every nested annotation."""
+    assert isinstance(payload, Mapping), (
+        f"{label}: expected Mapping for {schema.__name__}, got {type(payload).__name__}"
+    )
+    hints = typing.get_type_hints(schema, include_extras=True)
+    base_optional = set(getattr(schema, "__optional_keys__", ()))
+    required: set[str] = set()
+    optional: set[str] = set()
+    for key, hint in hints.items():
+        origin = typing.get_origin(hint)
+        if origin is NotRequired:
+            optional.add(key)
+        elif origin is Required:
+            required.add(key)
+        elif key in base_optional:
+            optional.add(key)
+        else:
+            required.add(key)
+    allowed = required | optional
+    keys = set(payload.keys())
+    missing = required - keys
+    extra = keys - allowed
+    assert not missing, f"{label}: missing required keys {sorted(missing)}"
+    assert not extra, f"{label}: undeclared extra keys {sorted(extra)}"
+
+    local_visited = visited if visited is not None else set()
+    local_visited.add(schema)
+    for key, val in payload.items():
+        _validate_value(val, hints[key], label=f"{label}.{key}", visited=local_visited)
 
 
 async def create_growbox_entry(

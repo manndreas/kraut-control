@@ -23,7 +23,6 @@ from custom_components.kraut_control.engine import (
     PriorityTier,
     RangeBand,
     SharedLungRoomTargets,
-    TickSnapshot,
     ZoneEnvironment,
     ZoneKind,
     arbitrate_lung_room,
@@ -32,7 +31,7 @@ from custom_components.kraut_control.engine import (
     resolve_effective_targets,
 )
 
-from ._helpers import full_actuators
+from ._helpers import full_actuators, make_tick
 
 
 def test_multi_tent_lung_room_arbiter_conflict_resolution() -> None:
@@ -212,13 +211,14 @@ def test_split_authority_saturation_pre_dark_purge_co2_tending_and_arbiter_dedup
     # 1) Drying saturated (lung room wetter AH than tent) while cooling authority is healthy
     # (lung room 18 °C vs tent 27 °C): must NOT falsely request lung-room cooling!
     dry_sat_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.0, 56.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 18.0, 95.0),
+            temp_c=27.0,
+            rh_pct=56.0,
+            lung_temp_c=18.0,
+            lung_rh_pct=95.0,
             actuators=full_actuators(now),
         )
     )
@@ -229,13 +229,14 @@ def test_split_authority_saturation_pre_dark_purge_co2_tending_and_arbiter_dedup
     # Cooling saturated (lung room warm 26.5 °C, dry 25% RH) while drying authority is healthy:
     # must request lung-room cooling, NOT lung-room dehumidifying!
     cool_sat_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.0, 54.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 26.5, 25.0),
+            temp_c=27.0,
+            rh_pct=54.0,
+            lung_temp_c=26.5,
+            lung_rh_pct=25.0,
             actuators=full_actuators(now),
         )
     )
@@ -246,13 +247,13 @@ def test_split_authority_saturation_pre_dark_purge_co2_tending_and_arbiter_dedup
     # 2) Pre-dark purge (17:50 with 06:00-18:00 schedule):
     # Strong cooling (30.5 °C) isn't capped at 70%, and P1 thermal override (38 °C) outranks P2
     pre_dark_warm = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(17, 50),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 30.5, 48.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 40.0),
+            temp_c=30.5,
+            rh_pct=48.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=40.0,
             actuators=full_actuators(now),
         )
     )
@@ -261,13 +262,13 @@ def test_split_authority_saturation_pre_dark_purge_co2_tending_and_arbiter_dedup
     assert exh_warm.reason_key == "pre_dark_purge"
 
     pre_dark_hot = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(17, 50),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 38.0, 48.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 40.0),
+            temp_c=38.0,
+            rh_pct=48.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=40.0,
             actuators=full_actuators(now),
         )
     )
@@ -284,12 +285,12 @@ def test_split_authority_saturation_pre_dark_purge_co2_tending_and_arbiter_dedup
         last_changed_at=now - timedelta(seconds=10),
     )
     tend_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
+            temp_c=24.5,
+            rh_pct=50.0,
             actuators=(heater_just_on,),
             counters=PersistentCounters(
                 energy=EnergyCounters(energy_kwh_current_run=1.0),
@@ -304,14 +305,7 @@ def test_split_authority_saturation_pre_dark_purge_co2_tending_and_arbiter_dedup
 
     # 4) Monitor-only tent (no exhaust fan) does not falsely report COOLING_PASSIVE
     monitor_hot = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 28.0, 45.0),
-            actuators=(),
-        )
+        make_tick(now, local_time=time(12, 0), targets=targets, temp_c=28.0, rh_pct=45.0)
     )
     assert monitor_hot.status is not ControllerStatus.COOLING_PASSIVE
 
@@ -404,14 +398,15 @@ def test_lung_room_comfort_temperature_guardrails_and_arbiter_clamping() -> None
     # 1) Bedroom already at 19.5 °C (<= 20.0 °C floor) with cold outdoor air (10 °C):
     # tent wants cooling/dehum (P3), yet bedroom must NOT be chilled further!
     res_floor = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 26.5, 58.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 19.5, 55.0),
-            outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 10.0, 50.0),
+            temp_c=26.5,
+            rh_pct=58.0,
+            lung_temp_c=19.5,
+            lung_rh_pct=55.0,
+            outdoor_temp_c=10.0,
+            outdoor_rh_pct=50.0,
             config=bedroom_cfg,
         )
     )
@@ -420,14 +415,15 @@ def test_lung_room_comfort_temperature_guardrails_and_arbiter_clamping() -> None
     assert res_floor.lung_room_demand.desired_ventilation_pct is None
 
     # 2) Bedroom at 21.5 °C (> 20.0 °C floor), cooling saturated: target clamped >= 20.0 °C
+    # DRYING 18-20 °C -> low-1.5 = 16.5, clamped to bedroom comfort floor 20.0 °C
     res_cool_clamp = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=resolve_effective_targets(GrowthPhase.DRYING),  # 18-20 °C -> low-1.5 = 16.5
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 22.0, 56.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 21.5, 52.0),
+        make_tick(
+            now,
+            phase=GrowthPhase.DRYING,
+            temp_c=22.0,
+            rh_pct=56.0,
+            lung_temp_c=21.5,
+            lung_rh_pct=52.0,
             config=bedroom_cfg,
         )
     )
@@ -437,14 +433,15 @@ def test_lung_room_comfort_temperature_guardrails_and_arbiter_clamping() -> None
 
     # 3) P1 room_mold_breach (72% RH) STILL overrides P4 comfort floor to protect walls!
     res_mold = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.0, 55.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 19.5, 72.0),
-            outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 10.0, 50.0),
+            temp_c=25.0,
+            rh_pct=55.0,
+            lung_temp_c=19.5,
+            lung_rh_pct=72.0,
+            outdoor_temp_c=10.0,
+            outdoor_rh_pct=50.0,
             config=bedroom_cfg,
         )
     )
@@ -454,13 +451,13 @@ def test_lung_room_comfort_temperature_guardrails_and_arbiter_clamping() -> None
 
     # 4) Room >= 22.0 °C ceiling blocks active heating; at 20.5 °C target clamps <= 22.0 °C
     res_heat_blocked = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 22.0, 50.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.5, 48.0),
+            temp_c=22.0,
+            rh_pct=50.0,
+            lung_temp_c=22.5,
+            lung_rh_pct=48.0,
             config=bedroom_cfg,
         )
     )
@@ -468,13 +465,13 @@ def test_lung_room_comfort_temperature_guardrails_and_arbiter_clamping() -> None
     assert res_heat_blocked.lung_room_demand.request_heat is False
 
     res_heat_clamp = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 21.0, 50.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.5, 48.0),
+            temp_c=21.0,
+            rh_pct=50.0,
+            lung_temp_c=20.5,
+            lung_rh_pct=48.0,
             config=bedroom_cfg,
         )
     )
@@ -521,14 +518,15 @@ def test_lung_room_kwl_ventilation_bounds_and_p1_mold_override() -> None:
 
     # 1) Throttling for humidification keeps hygienic KWL floor (20%, turn_on=True) instead of 0%
     res_throttle = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=veg,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 35.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 42.0),
-            outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 14.0, 45.0),
+            temp_c=24.5,
+            rh_pct=35.0,
+            lung_temp_c=22.0,
+            lung_rh_pct=42.0,
+            outdoor_temp_c=14.0,
+            outdoor_rh_pct=45.0,
             config=kwl_cfg,
         )
     )
@@ -548,14 +546,15 @@ def test_lung_room_kwl_ventilation_bounds_and_p1_mold_override() -> None:
 
     # 2) P3 cooling/dehum boost respects comfort ceiling max_room_ventilation_pct (55%)
     res_p3 = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.5, 58.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 52.0),
-            outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 14.0, 45.0),
+            temp_c=27.5,
+            rh_pct=58.0,
+            lung_temp_c=22.0,
+            lung_rh_pct=52.0,
+            outdoor_temp_c=14.0,
+            outdoor_rh_pct=45.0,
             config=kwl_cfg,
         )
     )
@@ -570,14 +569,15 @@ def test_lung_room_kwl_ventilation_bounds_and_p1_mold_override() -> None:
 
     # 3) P1 room_mold_breach overrides max_room_ventilation_pct up to 100%
     res_p1 = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 55.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 72.0),
-            outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 14.0, 45.0),
+            temp_c=24.5,
+            rh_pct=55.0,
+            lung_temp_c=22.0,
+            lung_rh_pct=72.0,
+            outdoor_temp_c=14.0,
+            outdoor_rh_pct=45.0,
             config=kwl_cfg,
         )
     )
@@ -607,14 +607,15 @@ def test_lung_room_quiet_hours_and_p1_mold_override() -> None:
         max_room_ventilation_pct=75.0,
     )
     tick_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(23, 30),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=veg,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 28.0, 62.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 27.5, 55.0),
-            outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 25.0, 45.0),
+            temp_c=28.0,
+            rh_pct=62.0,
+            lung_temp_c=27.5,
+            lung_rh_pct=55.0,
+            outdoor_temp_c=25.0,
+            outdoor_rh_pct=45.0,
             config=quiet_cfg,
         )
     )
@@ -774,18 +775,18 @@ def test_reconcile_lung_room_assist_status_reasons_and_unmet_demand() -> None:
     )
 
     # 1) Cold tent without heater + room actively heating -> HEATING & unmet_heating preserved
-    snap_cold = TickSnapshot(
-        now_utc=now,
-        local_time=time(12, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
+    snap_cold = make_tick(
+        now,
         targets=veg,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.0, 50.0),
-        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 19.0, 50.0),
+        temp_c=18.0,
+        rh_pct=50.0,
+        lung_temp_c=19.0,
+        lung_rh_pct=50.0,
+        actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 20.0),),
         counters=PersistentCounters(
             last_tick_utc=prev_tick,
             unmet_demand=UnmetDemandCounters(unmet_heating_hours=1.0),
         ),
-        actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 20.0),),
     )
     raw_cold = evaluate_tick(snap_cold, growbox_id="tent_1")
     assert raw_cold.status is ControllerStatus.OUT_OF_RANGE
@@ -830,15 +831,15 @@ def test_reconcile_lung_room_assist_status_reasons_and_unmet_demand() -> None:
     assert rec_unavail.reason_key == "out_of_range_lung_room_actuator_unavailable"
 
     # 4) Room already at max_room_temp_c (below veg day low 22 °C) -> honest temp limit reason
-    snap_temp_lim = TickSnapshot(
-        now_utc=now,
-        local_time=time(12, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
+    snap_temp_lim = make_tick(
+        now,
         targets=veg,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.0, 50.0),
-        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 21.0, 50.0),
-        config=ControllerConfig(lung_room_max_temp_c=20.5),
+        temp_c=18.0,
+        rh_pct=50.0,
+        lung_temp_c=21.0,
+        lung_rh_pct=50.0,
         actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 20.0),),
+        config=ControllerConfig(lung_room_max_temp_c=20.5),
     )
     raw_tlim = evaluate_tick(snap_temp_lim, growbox_id="tent_1")
     assert raw_tlim.lung_room_demand is not None
@@ -852,18 +853,18 @@ def test_reconcile_lung_room_assist_status_reasons_and_unmet_demand() -> None:
     assert rec_tlim.reason_key == "out_of_range_lung_room_temp_limit"
 
     # 5) Dry seedling + room actively humidifying -> HUMIDIFYING & unmet_humidify preserved
-    snap_dry = TickSnapshot(
-        now_utc=now,
-        local_time=time(12, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
+    snap_dry = make_tick(
+        now,
         targets=seedling,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 45.0),
-        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 44.0),
+        temp_c=24.5,
+        rh_pct=45.0,
+        lung_temp_c=22.0,
+        lung_rh_pct=44.0,
+        actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 20.0),),
         counters=PersistentCounters(
             last_tick_utc=prev_tick,
             unmet_demand=UnmetDemandCounters(unmet_humidify_hours=2.0),
         ),
-        actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 20.0),),
     )
     raw_dry = evaluate_tick(snap_dry, growbox_id="tent_1")
     assert raw_dry.status is ControllerStatus.OUT_OF_RANGE
@@ -927,15 +928,15 @@ def test_reconcile_lung_room_assist_status_reasons_and_unmet_demand() -> None:
         == "out_of_range_lung_room_quiet_hours"
     )
 
-    snap_rh_lim = TickSnapshot(
-        now_utc=now,
-        local_time=time(12, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
+    snap_rh_lim = make_tick(
+        now,
         targets=seedling,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 45.0),
-        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 62.0),
-        config=ControllerConfig(lung_room_max_rh_pct=62.0),
+        temp_c=24.5,
+        rh_pct=45.0,
+        lung_temp_c=22.0,
+        lung_rh_pct=62.0,
         actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 20.0),),
+        config=ControllerConfig(lung_room_max_rh_pct=62.0),
     )
     raw_rh_lim = evaluate_tick(snap_rh_lim, growbox_id="tent_1")
     arb_idle = LungRoomArbitrationResult(
@@ -968,12 +969,8 @@ def test_reconcile_lung_room_assist_status_reasons_and_unmet_demand() -> None:
     )
 
     # 7) Standby returns result unchanged
-    snap_standby = TickSnapshot(
-        now_utc=now,
-        local_time=time(12, 0),
-        operating_mode=OperatingMode.STANDBY,
-        targets=veg,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.0, 50.0),
+    snap_standby = make_tick(
+        now, operating_mode=OperatingMode.STANDBY, targets=veg, temp_c=18.0, rh_pct=50.0
     )
     raw_sb = evaluate_tick(snap_standby, growbox_id="tent_1")
     assert (
@@ -1082,14 +1079,15 @@ def test_arbiter_priority_safety_thermal_p1_quiet_isolation_and_vent_assist() ->
     # Tent thermal override (> 31 °C) escalates demand to P1 and overrides quiet hours
     veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
     hot_tick = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(23, 30),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=veg,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 33.0, 50.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 25.0, 48.0),
-            outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 18.0, 50.0),
+            temp_c=33.0,
+            rh_pct=50.0,
+            lung_temp_c=25.0,
+            lung_rh_pct=48.0,
+            outdoor_temp_c=18.0,
+            outdoor_rh_pct=50.0,
             config=ControllerConfig(
                 lung_room_quiet_hours_enabled=True,
                 lung_room_quiet_hours_start=time(22, 0),
@@ -1147,13 +1145,14 @@ def test_arbiter_priority_safety_thermal_p1_quiet_isolation_and_vent_assist() ->
     # Target room temp is clamped into [min, max] on both sides, and dehum setpoint >= 30%
     seedling = resolve_effective_targets(GrowthPhase.SEEDLING)
     clamp_tick = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=seedling,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 28.0, 55.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 21.5, 50.0),
+            temp_c=28.0,
+            rh_pct=55.0,
+            lung_temp_c=21.5,
+            lung_rh_pct=50.0,
             config=ControllerConfig(lung_room_min_temp_c=19.0, lung_room_max_temp_c=22.0),
         ),
         growbox_id="tent_seed",
@@ -1178,15 +1177,16 @@ def test_arbiter_priority_safety_thermal_p1_quiet_isolation_and_vent_assist() ->
     assert low_rh_arb.commands[0].level_pct == pytest.approx(30.0)
 
     # Lung-Room MOLD_GUARD must not mask thermal unassisted reasons (too_cold)
-    snap_cold_lim = TickSnapshot(
-        now_utc=now,
+    snap_cold_lim = make_tick(
+        now,
         local_time=time(12, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
         targets=veg,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.0, 50.0),
-        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 21.0, 72.0),
-        config=ControllerConfig(lung_room_max_temp_c=20.5),
+        temp_c=18.0,
+        rh_pct=50.0,
+        lung_temp_c=21.0,
+        lung_rh_pct=72.0,
         actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 20.0),),
+        config=ControllerConfig(lung_room_max_temp_c=20.5),
     )
     raw_cold_lim = evaluate_tick(snap_cold_lim, growbox_id="tent_1")
     arb_mold_only = LungRoomArbitrationResult(
@@ -1211,19 +1211,21 @@ def test_arbiter_priority_safety_thermal_p1_quiet_isolation_and_vent_assist() ->
 
     # Active KWL ventilation boost counts as dehum assist & rolls back unmet_demand
     flower = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
-    snap_humid = TickSnapshot(
-        now_utc=now,
+    snap_humid = make_tick(
+        now,
         local_time=time(12, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
         targets=flower,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 68.0),
-        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 24.0, 66.0),
-        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 12.0, 45.0),
+        temp_c=24.0,
+        rh_pct=68.0,
+        lung_temp_c=24.0,
+        lung_rh_pct=66.0,
+        outdoor_temp_c=12.0,
+        outdoor_rh_pct=45.0,
+        actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),),
         counters=PersistentCounters(
             last_tick_utc=prev_tick,
             unmet_demand=UnmetDemandCounters(unmet_dehumidify_hours=1.5),
         ),
-        actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),),
     )
     raw_humid = evaluate_tick(snap_humid, growbox_id="tent_fl")
     assert raw_humid.status is ControllerStatus.OUT_OF_RANGE
@@ -1285,17 +1287,18 @@ def test_lung_room_conflict_balancing_ac_preference_cold_dehum_and_sibling_attri
     veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
 
     # Case A in Lung Room: Warm & dry tent constrained by dry intake triggers early req_cool
-    snap_conflict = TickSnapshot(
-        now_utc=now,
-        local_time=time(12, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
+    snap_conflict = make_tick(
+        now,
         targets=veg,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 29.2, 48.0),
-        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 24.5, 34.0),
-        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 18.0, 35.0),
-        config=ControllerConfig(min_room_ventilation_pct=20.0, max_room_ventilation_pct=80.0),
-        counters=PersistentCounters(last_tick_utc=prev),
+        temp_c=29.2,
+        rh_pct=48.0,
+        lung_temp_c=24.5,
+        lung_rh_pct=34.0,
+        outdoor_temp_c=18.0,
+        outdoor_rh_pct=35.0,
         actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 40.0),),
+        counters=PersistentCounters(last_tick_utc=prev),
+        config=ControllerConfig(min_room_ventilation_pct=20.0, max_room_ventilation_pct=80.0),
     )
     tick_a = evaluate_tick(snap_conflict, growbox_id="tent_veg")
     assert tick_a.lung_room_demand is not None
@@ -1378,21 +1381,22 @@ def test_lung_room_conflict_balancing_ac_preference_cold_dehum_and_sibling_attri
 
     # Case B in Lung Room: unrecovered ventilation (NONE) defers cold outdoor air when room
     # dehumidifier handles P3 drying alongside heating, and caps at mid-speed without a dehum.
-    snap_cold_wet = TickSnapshot(
-        now_utc=now,
-        local_time=time(12, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
+    snap_cold_wet = make_tick(
+        now,
         targets=veg,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 21.0, 67.0),
-        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.5, 66.0),
-        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 12.0, 45.0),
+        temp_c=21.0,
+        rh_pct=67.0,
+        lung_temp_c=20.5,
+        lung_rh_pct=66.0,
+        outdoor_temp_c=12.0,
+        outdoor_rh_pct=45.0,
+        actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
         config=ControllerConfig(
             lung_room_max_rh_pct=70.0,
             lung_room_ventilation_recovery_type=VentilationRecoveryType.NONE,
             min_room_ventilation_pct=20.0,
             max_room_ventilation_pct=80.0,
         ),
-        actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
     )
     tick_b = evaluate_tick(snap_cold_wet, growbox_id="tent_veg")
     assert tick_b.lung_room_demand is not None
@@ -1413,13 +1417,13 @@ def test_lung_room_conflict_balancing_ac_preference_cold_dehum_and_sibling_attri
     assert b_vent.level_pct == pytest.approx(56.0)
 
     # Case E: Multi-tent sibling preemption sets sibling_priority reason & shared conflict key
-    snap_dry_tent = TickSnapshot(
-        now_utc=now,
-        local_time=time(12, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
-        targets=resolve_effective_targets(GrowthPhase.SEEDLING),
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 45.0),
-        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 44.0),
+    snap_dry_tent = make_tick(
+        now,
+        phase=GrowthPhase.SEEDLING,
+        temp_c=24.5,
+        rh_pct=45.0,
+        lung_temp_c=22.0,
+        lung_rh_pct=44.0,
         actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
     )
     raw_dry = evaluate_tick(snap_dry_tent, growbox_id="tent_veg")
@@ -1446,21 +1450,21 @@ def test_lung_room_conflict_balancing_ac_preference_cold_dehum_and_sibling_attri
     assert rec_sib.climate_conflict == "shared_lung_room_priority"
 
 
-def test_latched_lung_room_assist_and_room_appliance_cycle_guards() -> None:
-    """Verify Lung-Room demand latches prevent flapping and room appliances honor min-on/off."""
+def test_lung_room_cooling_and_dehumidification_demand_latches() -> None:
+    """Verify Lung-Room cooling & dehumidification latches hold until tent recovers or target hits."""
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # day 21-25, base cool = 19.5 °C
     exh = (ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 50.0),)
 
     # 1) Cooling demand latch: tent 26.0 °C, room 25.2 °C (delta = 0.8 K <= 1.2 K -> saturated)
     t1 = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 26.0, 50.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 25.2, 48.0),
+            temp_c=26.0,
+            rh_pct=50.0,
+            lung_temp_c=25.2,
+            lung_rh_pct=48.0,
             actuators=exh,
         )
     )
@@ -1468,16 +1472,15 @@ def test_latched_lung_room_assist_and_room_appliance_cycle_guards() -> None:
     assert t1.lung_room_demand.request_cool is True
     assert t1.counters.climate_loop.lung_cool_assist_latched is True
 
-    # Room cools to 23.5 °C (delta = 2.5 K > 1.2 K, cooling_saturated=False), tent still 26.0 °C:
-    # latch MUST keep request_cool=True until tent recovers or room hits target (19.5 °C)!
+    # Room cools to 23.5 °C (delta = 2.5 K > 1.2 K), tent still 26.0 °C -> latch holds request_cool
     t2 = evaluate_tick(
-        TickSnapshot(
-            now_utc=now + timedelta(seconds=30),
-            local_time=time(12, 0, 30),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now + timedelta(seconds=30),
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 26.0, 50.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 23.5, 48.0),
+            temp_c=26.0,
+            rh_pct=50.0,
+            lung_temp_c=23.5,
+            lung_rh_pct=48.0,
             actuators=exh,
             counters=t1.counters,
         )
@@ -1488,13 +1491,13 @@ def test_latched_lung_room_assist_and_room_appliance_cycle_guards() -> None:
 
     # Tent recovers inside band (24.5 °C) -> latch releases cleanly!
     t3 = evaluate_tick(
-        TickSnapshot(
-            now_utc=now + timedelta(seconds=60),
-            local_time=time(12, 1),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now + timedelta(seconds=60),
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 48.0),
+            temp_c=24.5,
+            rh_pct=50.0,
+            lung_temp_c=22.0,
+            lung_rh_pct=48.0,
             actuators=exh,
             counters=t2.counters,
         )
@@ -1503,15 +1506,15 @@ def test_latched_lung_room_assist_and_room_appliance_cycle_guards() -> None:
     assert t3.lung_room_demand.request_cool is False
     assert t3.counters.climate_loop.lung_cool_assist_latched is False
 
-    # 2) Dehumidification demand latch: tent 23.0 °C / 58% RH, room 23.0 °C / 57% RH (AH delta ~0.2)
+    # 2) Dehumidification demand latch: tent 23.0 °C / 58% RH, room 23.0 °C / 57% RH
     d1 = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 58.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 23.0, 57.0),
+            temp_c=23.0,
+            rh_pct=58.0,
+            lung_temp_c=23.0,
+            lung_rh_pct=57.0,
             actuators=exh,
         )
     )
@@ -1519,16 +1522,15 @@ def test_latched_lung_room_assist_and_room_appliance_cycle_guards() -> None:
     assert d1.lung_room_demand.request_dehumidify is True
     assert d1.counters.climate_loop.lung_dehum_assist_latched is True
 
-    # Room dries to 53% RH (AH delta > 0.6 g/m³, still above AH-matched room target ~50.7% RH),
-    # tent still 58% RH -> latch holds dehum assist until room hits AH-matched target!
+    # Room dries to 53% RH while tent stays 58% RH -> latch holds dehum assist
     d2 = evaluate_tick(
-        TickSnapshot(
-            now_utc=now + timedelta(seconds=30),
-            local_time=time(12, 0, 30),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now + timedelta(seconds=30),
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 58.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 23.0, 53.0),
+            temp_c=23.0,
+            rh_pct=58.0,
+            lung_temp_c=23.0,
+            lung_rh_pct=53.0,
             actuators=exh,
             counters=d1.counters,
         )
@@ -1539,13 +1541,13 @@ def test_latched_lung_room_assist_and_room_appliance_cycle_guards() -> None:
 
     # Room hits dehum target RH (44% <= 45% low) -> latch releases cleanly!
     d3 = evaluate_tick(
-        TickSnapshot(
-            now_utc=now + timedelta(seconds=60),
-            local_time=time(12, 1),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now + timedelta(seconds=60),
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 58.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 23.0, 44.0),
+            temp_c=23.0,
+            rh_pct=58.0,
+            lung_temp_c=23.0,
+            lung_rh_pct=44.0,
             actuators=exh,
             counters=d2.counters,
         )
@@ -1554,7 +1556,10 @@ def test_latched_lung_room_assist_and_room_appliance_cycle_guards() -> None:
     assert d3.lung_room_demand.request_dehumidify is False
     assert d3.counters.climate_loop.lung_dehum_assist_latched is False
 
-    # 3) Arbiter room-appliance min-on / min-off cycle guards (separate entities + mutual exclusion)
+
+def test_arbiter_separate_room_appliance_cycle_guards_mutex_and_p1_bypass() -> None:
+    """Verify separate room appliances honor min-on/min-off, mutual exclusion, & P1 bypass."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     sep_targets = SharedLungRoomTargets(
         dehumidifier_id="switch.room_dehum",
         humidifier_id="switch.room_hum",
@@ -1634,7 +1639,7 @@ def test_latched_lung_room_assist_and_room_appliance_cycle_guards() -> None:
     assert cmds_off["switch.room_hum"].reason_key == "min_off_cycle_guard"
     assert arb_min_off.status is LungRoomStatus.IDLE
 
-    # Opposing mutual exclusion: heater held ON by min_on blocks P3 cooler; dehum held ON blocks P3 hum
+    # Opposing mutual exclusion: heater held ON by min_on blocks P3 cooler; dehum blocks P3 hum
     arb_mutex = arbitrate_lung_room(
         (p3_start,),
         sep_targets,
@@ -1737,7 +1742,7 @@ def test_latched_lung_room_assist_and_room_appliance_cycle_guards() -> None:
     assert cmds_p1["switch.room_dehum"].turn_on is True
     assert cmds_p1["switch.room_hum"].turn_on is False
 
-    # Single-side targets (only one of the pair configured) also honor cycle guard cleanly
+    # Single-side targets and expired min-on turn off cleanly
     arb_single = arbitrate_lung_room(
         (idle_demand,),
         SharedLungRoomTargets(humidifier_id="switch.room_hum", heater_id="climate.room_heat"),
@@ -1753,8 +1758,36 @@ def test_latched_lung_room_assist_and_room_appliance_cycle_guards() -> None:
     )
     assert all(c.turn_on and c.reason_key == "min_on_cycle_guard" for c in arb_single.commands)
 
-    # 4) Shared dual-mode climate entity preserves active mode during min_on and blocks min_off
+    arb_sep_expired = arbitrate_lung_room(
+        (idle_demand,),
+        SharedLungRoomTargets(cooler_id="climate.room_ac"),
+        actuator_states={
+            "climate.room_ac": ActuatorStateSnapshot(
+                "climate.room_ac", ActuatorRole.COOLER, True, 20.0, last_changed_at=old
+            ),
+        },
+        now_utc=now,
+    )
+    assert arb_sep_expired.commands[0].turn_on is False
+    assert arb_sep_expired.commands[0].reason_key == "idle"
+
+
+def test_arbiter_dual_mode_climate_cycle_guards() -> None:
+    """Verify shared dual-mode climate preserves active mode during min-on & honors min-off."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    recent = now - timedelta(seconds=60)
+    old = now - timedelta(minutes=10)
+    p3_start = LungRoomDemand(
+        growbox_id="tent_1",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_cool=True,
+        request_humidify=True,
+        target_room_temp_c=20.0,
+    )
     dual_targets = SharedLungRoomTargets(cooler_id="climate.split", heater_id="climate.split")
+
     arb_dual_min_on = arbitrate_lung_room(
         (p3_start,),
         dual_targets,
@@ -1792,8 +1825,7 @@ def test_latched_lung_room_assist_and_room_appliance_cycle_guards() -> None:
     assert arb_dual_min_off.commands[0].turn_on is False
     assert arb_dual_min_off.commands[0].reason_key == "min_off_cycle_guard"
 
-    # After min_off expires (10 min ago), dual-mode starts cleanly; staying in same mode during
-    # min_on passes through cleanly; and separate entity after min_on expires turns off cleanly.
+    # After min_off expires, dual-mode starts cleanly; staying in same mode passes through
     arb_dual_ok = arbitrate_lung_room(
         (p3_start,),
         dual_targets,
@@ -1827,19 +1859,6 @@ def test_latched_lung_room_assist_and_room_appliance_cycle_guards() -> None:
     )
     assert arb_dual_same.commands[0].reason_key == "arbiter_room_cool"
 
-    arb_sep_expired = arbitrate_lung_room(
-        (idle_demand,),
-        SharedLungRoomTargets(cooler_id="climate.room_ac"),
-        actuator_states={
-            "climate.room_ac": ActuatorStateSnapshot(
-                "climate.room_ac", ActuatorRole.COOLER, True, 20.0, last_changed_at=old
-            ),
-        },
-        now_utc=now,
-    )
-    assert arb_sep_expired.commands[0].turn_on is False
-    assert arb_sep_expired.commands[0].reason_key == "idle"
-
 
 def test_dynamic_lung_room_cooling_setpoint_and_floors() -> None:
     """Verify rate-limited dynamic pre-cooling below room temp, floored by min/dew-point."""
@@ -1865,13 +1884,14 @@ def test_dynamic_lung_room_cooling_setpoint_and_floors() -> None:
     for step in range(1, 22):  # 21 min in 1-min steps
         now = t0 + timedelta(minutes=step)
         res = evaluate_tick(
-            TickSnapshot(
-                now_utc=now,
+            make_tick(
+                now,
                 local_time=time(12, step),
-                operating_mode=OperatingMode.AUTOPILOT,
                 targets=hot_veg,
-                growbox=ZoneEnvironment(ZoneKind.GROWBOX, 28.0, 55.0),
-                lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 21.0, 50.0),
+                temp_c=28.0,
+                rh_pct=55.0,
+                lung_temp_c=21.0,
+                lung_rh_pct=50.0,
                 actuators=exh,
                 counters=counters,
             )
@@ -1890,13 +1910,13 @@ def test_dynamic_lung_room_cooling_setpoint_and_floors() -> None:
 
     # 2) While tent still warm (27.1 °C, err 0.1 < 0.3), offset holds steady
     held = evaluate_tick(
-        TickSnapshot(
-            now_utc=t0 + timedelta(minutes=22),
-            local_time=time(12, 22),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            t0 + timedelta(minutes=22),
             targets=hot_veg,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.1, 55.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.5, 50.0),
+            temp_c=27.1,
+            rh_pct=55.0,
+            lung_temp_c=20.5,
+            lung_rh_pct=50.0,
             actuators=exh,
             counters=counters,
         )
@@ -1907,13 +1927,13 @@ def test_dynamic_lung_room_cooling_setpoint_and_floors() -> None:
 
     # 3) Once tent returns in band (25.5 °C), offset releases slowly at 0.5 °C / 10 min
     released = evaluate_tick(
-        TickSnapshot(
-            now_utc=t0 + timedelta(minutes=32),
-            local_time=time(12, 32),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            t0 + timedelta(minutes=32),
             targets=hot_veg,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.5, 55.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.5, 50.0),
+            temp_c=25.5,
+            rh_pct=55.0,
+            lung_temp_c=20.5,
+            lung_rh_pct=50.0,
             actuators=exh,
             counters=held.counters,
         )
@@ -1925,13 +1945,13 @@ def test_dynamic_lung_room_cooling_setpoint_and_floors() -> None:
 
     # 4) Dew-point condensation floor: room 21.0 °C / 80% RH -> dew point ~17.4 °C -> floor ~19.9 °C
     humid_room = evaluate_tick(
-        TickSnapshot(
-            now_utc=t0 + timedelta(minutes=10),
-            local_time=time(12, 10),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            t0 + timedelta(minutes=10),
             targets=hot_veg,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 28.5, 55.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 21.0, 80.0),
+            temp_c=28.5,
+            rh_pct=55.0,
+            lung_temp_c=21.0,
+            lung_rh_pct=80.0,
             actuators=exh,
             counters=PersistentCounters(
                 last_tick_utc=t0,
@@ -1949,14 +1969,13 @@ def test_dynamic_lung_room_cooling_setpoint_and_floors() -> None:
 
     # 5) lung_room_min_temp_c floor: min_temp = 20.0 °C -> setpoint never drops below 20.0 °C
     min_floored = evaluate_tick(
-        TickSnapshot(
-            now_utc=t0 + timedelta(minutes=10),
-            local_time=time(12, 10),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            t0 + timedelta(minutes=10),
             targets=hot_veg,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 29.0, 55.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 21.0, 45.0),
-            config=ControllerConfig(lung_room_min_temp_c=20.0),
+            temp_c=29.0,
+            rh_pct=55.0,
+            lung_temp_c=21.0,
+            lung_rh_pct=45.0,
             actuators=exh,
             counters=PersistentCounters(
                 last_tick_utc=t0,
@@ -1966,6 +1985,7 @@ def test_dynamic_lung_room_cooling_setpoint_and_floors() -> None:
                     lung_cool_setpoint_offset_c=4.0,
                 ),
             ),
+            config=ControllerConfig(lung_room_min_temp_c=20.0),
         )
     )
     assert min_floored.lung_room_demand is not None
@@ -2002,13 +2022,13 @@ def test_staged_room_heat_hum_error_setpoint_and_outdoor_kwl_boost() -> None:
 
     # 1) With tent heater + mild deficit (-0.5 °C): room heating stays staged OFF
     mild_cold = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=veg,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 62.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 50.0),
+            temp_c=24.0,
+            rh_pct=62.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=50.0,
             actuators=tent_with_heat_hum,
         )
     )
@@ -2018,16 +2038,17 @@ def test_staged_room_heat_hum_error_setpoint_and_outdoor_kwl_boost() -> None:
     # Larger deficit (-1.5 °C) escalates to room heating with error-driven target (25.0 + 1.5 = 26.5 °C)
     # and warm outdoor air (26 °C) boosts KWL!
     deep_cold = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=veg,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 62.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 19.0, 45.0),
-            outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 26.0, 40.0),
-            config=ControllerConfig(lung_room_max_temp_c=28.0),
+            temp_c=23.0,
+            rh_pct=62.0,
+            lung_temp_c=19.0,
+            lung_rh_pct=45.0,
+            outdoor_temp_c=26.0,
+            outdoor_rh_pct=40.0,
             actuators=tent_with_heat_hum,
+            config=ControllerConfig(lung_room_max_temp_c=28.0),
         )
     )
     assert deep_cold.lung_room_demand is not None
@@ -2037,13 +2058,13 @@ def test_staged_room_heat_hum_error_setpoint_and_outdoor_kwl_boost() -> None:
 
     # 2) With tent humidifier + mild dry deficit (VPD err < 0.20, RH deficit < 6%): room hum staged OFF
     mild_dry = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=veg,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.0, 58.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 48.0),
+            temp_c=25.0,
+            rh_pct=58.0,
+            lung_temp_c=22.0,
+            lung_rh_pct=48.0,
             actuators=tent_with_heat_hum,
         )
     )
@@ -2052,14 +2073,15 @@ def test_staged_room_heat_hum_error_setpoint_and_outdoor_kwl_boost() -> None:
 
     # Severe dry deficit escalates to room hum; moist outdoor air boosts KWL (instead of throttling!)
     severe_dry = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=veg,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.0, 35.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 35.0),
-            outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 22.0, 65.0),
+            temp_c=25.0,
+            rh_pct=35.0,
+            lung_temp_c=22.0,
+            lung_rh_pct=35.0,
+            outdoor_temp_c=22.0,
+            outdoor_rh_pct=65.0,
             actuators=tent_with_heat_hum,
         )
     )
@@ -2259,14 +2281,7 @@ def test_ah_projected_room_rh_setpoints() -> None:
     # Warmer room (24 °C) feeding cooler tent (19 °C / 58.5% RH target -> ~43.5% RH at 24 °C):
     # room humidifier target drops to ~43.5% instead of fixed 58.5%!
     warm_room_tick = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=drying,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 45.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 24.0, 35.0),
-        )
+        make_tick(now, targets=drying, temp_c=19.0, rh_pct=45.0, lung_temp_c=24.0, lung_rh_pct=35.0)
     )
     assert warm_room_tick.lung_room_demand is not None
     assert warm_room_tick.lung_room_demand.request_humidify is True
@@ -2310,14 +2325,16 @@ def test_co2_kwl_fresh_air_boost() -> None:
 
     # 1) Lights-on depletion (360 ppm < 400 ppm) -> gentle 50% P3 fresh-air boost
     dep_tick = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0, co2_ppm=360.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 50.0),
-            outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 18.0, 50.0),
+            temp_c=24.5,
+            rh_pct=50.0,
+            co2_ppm=360.0,
+            lung_temp_c=22.0,
+            lung_rh_pct=50.0,
+            outdoor_temp_c=18.0,
+            outdoor_rh_pct=50.0,
             config=cfg,
         )
     )
@@ -2331,14 +2348,16 @@ def test_co2_kwl_fresh_air_boost() -> None:
 
     # 2) Lights-off low CO2 (360 ppm) does NOT trigger depletion boost
     dark_low = evaluate_tick(
-        TickSnapshot(
-            now_utc=datetime(2026, 6, 15, 22, 0, tzinfo=UTC),
-            local_time=time(22, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            datetime(2026, 6, 15, 22, 0, tzinfo=UTC),
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 20.5, 50.0, co2_ppm=360.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 50.0),
-            outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 18.0, 50.0),
+            temp_c=20.5,
+            rh_pct=50.0,
+            co2_ppm=360.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=50.0,
+            outdoor_temp_c=18.0,
+            outdoor_rh_pct=50.0,
             config=cfg,
         )
     )
@@ -2347,14 +2366,16 @@ def test_co2_kwl_fresh_air_boost() -> None:
 
     # 3) High occupied-room CO2 (1350 ppm > 1200 ppm) boosts even during lights-off, capped in quiet
     high_co2 = evaluate_tick(
-        TickSnapshot(
-            now_utc=datetime(2026, 6, 15, 23, 0, tzinfo=UTC),
-            local_time=time(23, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            datetime(2026, 6, 15, 23, 0, tzinfo=UTC),
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 20.5, 50.0, co2_ppm=1350.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 50.0),
-            outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 18.0, 50.0),
+            temp_c=20.5,
+            rh_pct=50.0,
+            co2_ppm=1350.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=50.0,
+            outdoor_temp_c=18.0,
+            outdoor_rh_pct=50.0,
             config=ControllerConfig(
                 min_room_ventilation_pct=15.0,
                 max_room_ventilation_pct=75.0,
@@ -2382,16 +2403,17 @@ def test_kwl_free_heat_and_hum_assist_reconciliation_and_co2_no_false_credit() -
     prev_counters = PersistentCounters(last_tick_utc=t0)
 
     # 1) Cold tent (19 °C), room 19 °C, warm outdoor 26 °C -> KWL free heating assist
-    heat_snap = TickSnapshot(
-        now_utc=now,
-        local_time=time(12, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
+    heat_snap = make_tick(
+        now,
         targets=veg,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 58.0),
-        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 19.0, 55.0),
-        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 26.0, 45.0),
-        config=cfg,
+        temp_c=19.0,
+        rh_pct=58.0,
+        lung_temp_c=19.0,
+        lung_rh_pct=55.0,
+        outdoor_temp_c=26.0,
+        outdoor_rh_pct=45.0,
         counters=prev_counters,
+        config=cfg,
     )
     heat_res = evaluate_tick(heat_snap)
     assert heat_res.status is ControllerStatus.OUT_OF_RANGE
@@ -2410,16 +2432,17 @@ def test_kwl_free_heat_and_hum_assist_reconciliation_and_co2_no_false_credit() -
     assert rec_heat.counters.unmet_demand.unmet_heating_hours == 0.0
 
     # 2) Dry tent (25.5 °C, 35% RH), room 24 °C / 35%, humid outdoor 22 °C / 70% -> KWL humidify assist
-    hum_snap = TickSnapshot(
-        now_utc=now,
-        local_time=time(12, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
+    hum_snap = make_tick(
+        now,
         targets=veg,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.5, 35.0),
-        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 24.0, 35.0),
-        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 22.0, 70.0),
-        config=cfg,
+        temp_c=25.5,
+        rh_pct=35.0,
+        lung_temp_c=24.0,
+        lung_rh_pct=35.0,
+        outdoor_temp_c=22.0,
+        outdoor_rh_pct=70.0,
         counters=prev_counters,
+        config=cfg,
     )
     hum_res = evaluate_tick(hum_snap)
     assert hum_res.status is ControllerStatus.OUT_OF_RANGE
@@ -2449,16 +2472,18 @@ def test_kwl_free_heat_and_hum_assist_reconciliation_and_co2_no_false_credit() -
         lung_room_quiet_max_ventilation_pct=30.0,
     )
     flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # day 24-25 °C, RH 45-55
-    co2_hot_snap = TickSnapshot(
-        now_utc=now,
-        local_time=time(12, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
+    co2_hot_snap = make_tick(
+        now,
         targets=flower,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 26.5, 52.0, co2_ppm=350.0),
-        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 26.0, 50.0),
-        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 32.0, 45.0),
-        config=cfg,
+        temp_c=26.5,
+        rh_pct=52.0,
+        co2_ppm=350.0,
+        lung_temp_c=26.0,
+        lung_rh_pct=50.0,
+        outdoor_temp_c=32.0,
+        outdoor_rh_pct=45.0,
         counters=prev_counters,
+        config=cfg,
     )
     co2_hot_res = evaluate_tick(co2_hot_snap)
     assert co2_hot_res.lung_room_demand is not None
@@ -2504,14 +2529,17 @@ def test_axis_priority_isolation_prevents_cycle_guard_quiet_and_multi_tent_bleed
     #    room dehumidifier bypasses min-off (P1), while room AC stays P3 and honors min-off.
     late_flower = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
     tick_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=late_flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 26.2, 56.0, co2_ppm=340.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 25.5, 55.0),
-            outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 31.0, 72.0),
+            temp_c=26.2,
+            rh_pct=56.0,
+            co2_ppm=340.0,
+            lung_temp_c=25.5,
+            lung_rh_pct=55.0,
+            outdoor_temp_c=31.0,
+            outdoor_rh_pct=72.0,
             actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 60.0),),
             config=ControllerConfig(
                 min_room_ventilation_pct=15.0,
@@ -2694,19 +2722,19 @@ def test_reconcile_uses_transition_temp_band_after_lights_off() -> None:
     # 18:05 is 5 min into dark period: interpolated band ~23.56-24.56 °C (not raw night 20-21 °C!)
     now = datetime(2026, 6, 15, 18, 5, tzinfo=UTC)
     prev_tick = now - timedelta(minutes=5)
-    snap = TickSnapshot(
-        now_utc=now,
-        local_time=time(18, 5),
-        local_dt=now,
-        operating_mode=OperatingMode.AUTOPILOT,
+    snap = make_tick(
+        now,
         targets=flower,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.4, 48.0),
-        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 46.0),
+        temp_c=24.4,
+        rh_pct=48.0,
+        lung_temp_c=22.0,
+        lung_rh_pct=46.0,
         actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
         counters=PersistentCounters(
             last_tick_utc=prev_tick,
             saturation_active_seconds=(("room_assist:cooler", 1500.0),),
         ),
+        local_dt=now,
     )
     raw = evaluate_tick(snap, growbox_id="tent_a")
     assert raw.is_lights_on is False
@@ -2796,13 +2824,14 @@ def test_arbiter_axis_accurate_winner_thermal_override_and_idle_box() -> None:
 
     # Reconcile Box A (too cold, no tent heater): must recognize sibling preemption by Box B!
     now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
-    snap_a = TickSnapshot(
-        now_utc=now,
-        local_time=time(12, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
-        targets=resolve_effective_targets(GrowthPhase.LATE_FLOWER),  # day 22-24 °C
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 21.6, 45.0),
-        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 45.0),
+    # LATE_FLOWER day 22-24 °C
+    snap_a = make_tick(
+        now,
+        phase=GrowthPhase.LATE_FLOWER,
+        temp_c=21.6,
+        rh_pct=45.0,
+        lung_temp_c=20.0,
+        lung_rh_pct=45.0,
         actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
     )
     raw_a = evaluate_tick(snap_a, growbox_id="box_a")
@@ -3043,17 +3072,14 @@ def test_arbiter_tiebreaks_and_reconcile_edge_cases() -> None:
 
     # 3) Legacy demand with ventilation_boost_axis=None + mismatched is_lights_on fallback + no room temp
     now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
-    snap = TickSnapshot(
-        now_utc=now,
-        local_time=time(12, 0),
-        local_dt=now,
-        operating_mode=OperatingMode.AUTOPILOT,
-        targets=resolve_effective_targets(GrowthPhase.EARLY_FLOWER),
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 29.0, 50.0),
+    snap = make_tick(
+        now,
+        temp_c=29.0,
+        rh_pct=50.0,
         lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, None, None),
-        actuators=(),
         counters=PersistentCounters(last_tick_utc=now - timedelta(seconds=300)),
         config=ControllerConfig(lights_on_time=time(6, 0)),
+        local_dt=now,
     )
     raw = evaluate_tick(snap)
     # Force is_lights_on mismatch to cover resolve_result_temp_band fallback branch

@@ -31,9 +31,6 @@ from custom_components.kraut_control.engine import (
     GrowthPhase,
     OperatingMode,
     PriorityTier,
-    TickSnapshot,
-    ZoneEnvironment,
-    ZoneKind,
     evaluate_actuator_power_faults,
     evaluate_tick,
     resolve_effective_targets,
@@ -45,10 +42,10 @@ from custom_components.kraut_control.frontend import (
 from custom_components.kraut_control.frontend.const import (
     WS_TYPE_ACTUATOR_OVERVIEW,
 )
-from custom_components.kraut_control.identifiers import entity_unique_id
 from custom_components.kraut_control.logbook import format_activity_message
 from custom_components.kraut_control.persistence import StoredGrowboxState
 
+from ._helpers import make_growbox_entry, make_tick, status_entity_id
 from ._widget_test_helpers import setup_widget_tent as _setup_widget_tent
 
 
@@ -110,12 +107,11 @@ def test_excluded_actuators_skip_false_power_and_empty_tank_faults() -> None:
     assert evaluate_actuator_power_faults((exh,), (cmd,), now) == ()
 
     targets = resolve_effective_targets(GrowthPhase.EARLY_FLOWER, genetics=GeneticsType.PHOTOPERIOD)
-    snap = TickSnapshot(
-        now_utc=now,
-        local_time=time(12, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
+    snap = make_tick(
+        now,
         targets=targets,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, temperature_c=24.0, relative_humidity_pct=55.0),
+        temp_c=24.0,
+        rh_pct=55.0,
         actuators=(
             ActuatorStateSnapshot(
                 actuator_id="light.grow",
@@ -280,11 +276,7 @@ async def test_actuator_overview_ws_exclusion_service_reload_and_shared_room(
         share_lung_room_from=entry,
         with_irrigation=False,
     )
-    ent_reg = er.async_get(hass)
-    status_eid = ent_reg.async_get_entity_id(
-        "sensor", DOMAIN, entity_unique_id(entry.entry_id, "status")
-    )
-    assert status_eid is not None
+    status_eid = status_entity_id(hass, entry.entry_id)
 
     await hass.services.async_call(
         DOMAIN,
@@ -1042,11 +1034,7 @@ async def test_extend_pause_and_manual_hold_on_tent_and_shared_lung_room(
         share_lung_room_from=entry,
         with_irrigation=False,
     )
-    ent_reg = er.async_get(hass)
-    status_eid = ent_reg.async_get_entity_id(
-        "sensor", DOMAIN, entity_unique_id(entry.entry_id, "status")
-    )
-    assert status_eid is not None
+    status_eid = status_entity_id(hass, entry.entry_id)
     coord = entry.runtime_data.coordinator
 
     await hass.services.async_call(
@@ -1373,7 +1361,6 @@ async def test_dual_role_actuator_entity_id_dedup_and_locale_sensor_rh(
     hass: HomeAssistant,
 ) -> None:
     """Dual-role bindings emit stripped entity_id, deduplicate override counts, and localize sensor %."""
-    from ._helpers import make_growbox_entry
 
     hass.states.async_set("sensor.dr_t", "24.0", {"unit_of_measurement": "°C"})
     hass.states.async_set("sensor.dr_rh", "46.0", {"unit_of_measurement": "%"})

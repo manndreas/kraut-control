@@ -38,17 +38,22 @@ from custom_components.kraut_control.const import (
     CONF_BURP_ALERT_RH_PCT,
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CIRCULATION_FANS,
+    CONF_CO2_SENSOR,
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_NAME,
     CONF_CONTAINER_TEMP_SENSOR,
     CONF_COOLER,
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
+    CONF_DEHUMIDIFIER,
+    CONF_EXHAUST_FAN,
     CONF_GENETICS_TYPE,
     CONF_GROW_LIGHT,
     CONF_HEATER,
+    CONF_HUMIDIFIER,
     CONF_HUMIDITY_SENSORS,
     CONF_INITIAL_PHASE,
+    CONF_LEAK_SENSOR,
     CONF_LIGHTS_ON_TIME,
     CONF_MAX_ROOM_RH_PCT,
     CONF_NIGHT_TEMP_HIGH_C,
@@ -76,6 +81,7 @@ from custom_components.kraut_control.const import (
     CONF_TARGET_VPD_HIGH_KPA,
     CONF_TARGET_VPD_LOW_KPA,
     CONF_TEMP_SENSORS,
+    CONF_TENT_DOOR_SENSOR,
     CONF_WINDOW_SENSORS,
     DOMAIN,
     SECTION_LUNG_ROOM_APPLIANCES,
@@ -91,11 +97,86 @@ from custom_components.kraut_control.const import (
 from custom_components.kraut_control.identifiers import custom_recipe_label
 
 from ._helpers import (
+    expire_startup_grace,
+    get_shared_room,
     make_growbox_entry,
     require_state,
-    setup_equipped_growbox,
     track_service_calls,
 )
+
+
+async def _setup_equipped_growbox(hass: HomeAssistant, name: str = "Main Tent") -> Any:
+    """Create and configure a fully equipped growbox entry for entity platform tests."""
+    hass.states.async_set("sensor.tent_t", "24.5")
+    hass.states.async_set("sensor.tent_h", "51.0")
+    hass.states.async_set(
+        "light.grow_led", "on", {"brightness": 255, "supported_color_modes": ["brightness"]}
+    )
+    hass.states.async_set("fan.tent_exhaust", "on", {"percentage": 35, "supported_features": 1})
+    hass.states.async_set("fan.tent_clip", "on", {"percentage": 30, "supported_features": 1})
+    hass.states.async_set("sensor.led_power", "265.0")
+    hass.states.async_set("sensor.canopy_ppfd", "790.0")
+    hass.states.async_set("sensor.tent_co2", "610.0")
+    hass.states.async_set("binary_sensor.tent_door", "off")
+    hass.states.async_set("binary_sensor.tent_leak", "off")
+    hass.states.async_set("weather.home", "sunny", {"temperature": 21.0, "humidity": 50.0})
+
+    s1 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    fid = str(s1.get("flow_id"))
+    await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_NAME: name,
+            CONF_TEMP_SENSORS: ["sensor.tent_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.tent_h"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_flower",
+            CONF_PHASE_DAY: 21,
+        },
+    )
+    await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_GROW_LIGHT: "light.grow_led",
+            CONF_LIGHTS_ON_TIME: "00:00:00",
+            CONF_EXHAUST_FAN: "fan.tent_exhaust",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: ["fan.tent_clip"],
+        },
+    )
+    done = await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_HUMIDIFIER: "humidifier.tent_hum",
+            CONF_DEHUMIDIFIER: "humidifier.tent_dehum",
+            CONF_HEATER: "climate.tent_heater",
+            CONF_COOLER: "fan.tent_ac",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+    )
+    entry = done.get("result")
+    assert entry is not None
+
+    opt_menu = await hass.config_entries.options.async_init(entry.entry_id)
+    opt_aux = await hass.config_entries.options.async_configure(
+        str(opt_menu.get("flow_id")),
+        {"next_step_id": "auxiliary_sensors"},
+    )
+    await hass.config_entries.options.async_configure(
+        str(opt_aux.get("flow_id")),
+        {
+            CONF_TENT_DOOR_SENSOR: "binary_sensor.tent_door",
+            CONF_LEAK_SENSOR: "binary_sensor.tent_leak",
+            CONF_PPFD_SENSOR: "sensor.canopy_ppfd",
+            CONF_CO2_SENSOR: "sensor.tent_co2",
+            CONF_OUTDOOR_WEATHER_ENTITY: "weather.home",
+            SECTION_POWER_AND_LUX: {
+                CONF_POWER_SENSOR: "sensor.led_power",
+            },
+        },
+    )
+    await hass.async_block_till_done()
+    return entry
 
 
 async def test_all_seven_entity_platforms_and_live_controls(
@@ -111,7 +192,7 @@ async def test_all_seven_entity_platforms_and_live_controls(
     hass.states.async_set("humidifier.tent_dehum", "off")
     hass.states.async_set("climate.tent_heater", "off")
     hass.states.async_set("fan.tent_ac", "off")
-    entry = await setup_equipped_growbox(hass, "Connoisseur Tent")
+    entry = await _setup_equipped_growbox(hass, "Connoisseur Tent")
 
     status_state = hass.states.get("sensor.connoisseur_tent_controller_status")
     assert status_state is not None
@@ -363,8 +444,8 @@ async def test_multi_tent_shared_lung_room_custom_recipe_and_curing_jar_entities
     hass.states.async_set("sensor.jar_rh", "67.2")
     hass.states.async_set("sensor.jar_t", "19.0")
 
-    tent_a = await setup_equipped_growbox(hass, "Tent A")
-    tent_b = await setup_equipped_growbox(hass, "Tent B")
+    tent_a = await _setup_equipped_growbox(hass, "Tent A")
+    tent_b = await _setup_equipped_growbox(hass, "Tent B")
 
     lr_init = await hass.config_entries.subentries.async_init(
         (tent_a.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
@@ -754,9 +835,9 @@ async def test_fahrenheit_sensors_standalone_power_resume_room_holds_and_flower_
     ) == pytest.approx(0.5)
 
     # Resume Autopilot clears shared Lung-Room override tracker holds too
-    room_rt = coord._domain_arbiter._rooms[coord._room_key]
-    room_rt.override_tracker._holds_until_utc["humidifier.room_dehum_f"] = (
-        dt_util.utcnow() + timedelta(minutes=25)
+    room_rt = get_shared_room(coord)
+    room_rt.override_tracker.restore_holds(
+        {"humidifier.room_dehum_f": dt_util.utcnow() + timedelta(minutes=25)}
     )
     assert room_rt.override_tracker.is_on_hold("humidifier.room_dehum_f") is True
     await coord.async_resume_autopilot()
@@ -793,14 +874,14 @@ async def test_fahrenheit_sensors_standalone_power_resume_room_holds_and_flower_
             }
         ),
     )
-    lkey = coord._domain_arbiter.register_growbox_room(
+    lkey = coord.domain_arbiter.register_growbox_room(
         "legacy_entry",
         fake_sub,
         coord.override_tracker,
     )
-    assert coord._domain_arbiter._rooms[lkey].targets.cooler_id is None
-    assert coord._domain_arbiter._rooms[lkey].targets.heater_id is None
-    await coord._domain_arbiter.async_unregister_growbox(
+    assert get_shared_room(coord, lkey).targets.cooler_id is None
+    assert get_shared_room(coord, lkey).targets.heater_id is None
+    await coord.domain_arbiter.async_unregister_growbox(
         lkey,
         "legacy_entry",
         now_utc=dt_util.utcnow(),
@@ -943,8 +1024,8 @@ async def test_honest_dli_dimmer_gating_friendly_overrides_and_fault_summary(
         # Manual override reports human-readable friendly_name alongside raw entity_id
         from custom_components.kraut_control.identifiers import friendly_entity_name
 
-        coord.override_tracker._holds_until_utc["light.dli_onoff"] = datetime(
-            2099, 1, 1, 0, 0, tzinfo=UTC
+        coord.override_tracker.restore_holds(
+            {"light.dli_onoff": datetime(2099, 1, 1, 0, 0, tzinfo=UTC)}
         )
         await coord.async_refresh()
         await hass.async_block_till_done()
@@ -967,7 +1048,7 @@ async def test_honest_dli_dimmer_gating_friendly_overrides_and_fault_summary(
         # Device fault exposes localized fault_summary alongside raw fault_reasons
         hass.states.async_set("light.dli_onoff", "unavailable")
         # Bypass startup grace so actuator_unavailable raises a fault immediately
-        coord.startup_grace._started_monotonic = -1000.0
+        expire_startup_grace(coord)
         await coord.async_refresh()
         await hass.async_block_till_done()
         fault_st = require_state(hass, "binary_sensor.dli_tent_device_or_sensor_fault")

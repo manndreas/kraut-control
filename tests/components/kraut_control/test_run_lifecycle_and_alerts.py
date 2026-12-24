@@ -64,7 +64,12 @@ from custom_components.kraut_control.trigger import (
     DarkPeriodLightLeakTrigger,
 )
 
-from ._helpers import create_tent, make_growbox_entry
+from ._helpers import (
+    create_tent,
+    expire_startup_grace,
+    make_growbox_entry,
+    status_entity_id,
+)
 
 
 async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
@@ -896,7 +901,7 @@ async def test_device_fault_and_condensation_blueprint_alerts(
     await coord.async_refresh()
 
     # Expire startup grace window
-    entry.runtime_data.startup_grace._started_monotonic = -1000.0
+    expire_startup_grace(entry.runtime_data)
     await coord.async_refresh()
     assert hass.states.get(fault_eid).state == "off"  # type: ignore[union-attr]
 
@@ -1026,7 +1031,7 @@ async def test_device_fault_branches_and_dark_period_light_leak_alert(
         notify_calls,
         fault_eid,
     ) = await _setup_blueprint_alert_tent(hass, freezer, tmp_path, monkeypatch)
-    entry.runtime_data.startup_grace._started_monotonic = -1000.0
+    expire_startup_grace(entry.runtime_data)
     await coord.async_refresh()
 
     # C) Multi-entity outage: sensor_degraded, lung-room, and auxiliary sensor faults
@@ -1291,7 +1296,7 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
     assert len(coord.stored_state.run_history) == 3
 
     # Expire startup grace: 2.0 µmol PPFD while LED is on triggers ppfd_sensor_occluded
-    tent.runtime_data.startup_grace._started_monotonic = -1000.0
+    expire_startup_grace(tent.runtime_data)
     await coord.async_update_option_value(OPT_VPD_OFFSET_KPA, 0.1)
     assert "ppfd_sensor_occluded" in coord.data.device_fault_reasons
 
@@ -1998,7 +2003,6 @@ async def test_service_targeting_exclude_and_all_none_sentinels(hass: HomeAssist
     from homeassistant.exceptions import ServiceValidationError
     from homeassistant.helpers import area_registry as ar
     from homeassistant.helpers import device_registry as dr
-    from homeassistant.helpers import entity_registry as er
 
     from custom_components.kraut_control.services.targeting import _resolve_target_coordinators
 
@@ -2006,13 +2010,11 @@ async def test_service_targeting_exclude_and_all_none_sentinels(hass: HomeAssist
     tent_b = await create_tent(hass, "Target Tent Beta")
     tent_c = await create_tent(hass, "Target Tent Gamma")
 
-    ent_reg = er.async_get(hass)
     dev_reg = dr.async_get(hass)
     area_reg = ar.async_get(hass)
 
-    status_a = ent_reg.async_get_entity_id("sensor", DOMAIN, f"{tent_a.entry_id}_status")
-    status_b = ent_reg.async_get_entity_id("sensor", DOMAIN, f"{tent_b.entry_id}_status")
-    assert status_a is not None and status_b is not None
+    status_a = status_entity_id(hass, tent_a.entry_id)
+    status_entity_id(hass, tent_b.entry_id)
 
     dev_b = next(iter(dr.async_entries_for_config_entry(dev_reg, tent_b.entry_id)))
     dev_c = next(iter(dr.async_entries_for_config_entry(dev_reg, tent_c.entry_id)))

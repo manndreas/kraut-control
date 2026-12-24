@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -49,7 +49,7 @@ from custom_components.kraut_control.logbook import (
     format_command_message,
 )
 
-from ._helpers import make_growbox_entry
+from ._helpers import get_shared_room, make_growbox_entry
 
 
 def _cmd(
@@ -461,9 +461,7 @@ async def test_logbook_platform_and_end_to_end_activity_events(
         assert leak_count_2 == 1
 
         # Newly latched manual override emits manual_hold event
-        coord.override_tracker._holds_until_utc["fan.lb_exh"] = datetime(
-            2099, 1, 1, 0, 0, tzinfo=UTC
-        )
+        coord.override_tracker.restore_holds({"fan.lb_exh": datetime(2099, 1, 1, 0, 0, tzinfo=UTC)})
         await coord.async_refresh()
         await hass.async_block_till_done()
         assert any(e.data.get("kind") == "manual_hold" for e in captured)
@@ -641,11 +639,11 @@ async def test_logbook_irrigation_safety_and_lung_room_debouncer_resets(
 
         # 4) Shared Lung-Room manual hold (non-emergency RH) logs once on lung_room_status
         hass.states.async_set("sensor.lb2_room_h", "45.0")
-        room_key = coord._room_key
+        room_key = coord.room_key
         assert room_key is not None
-        room_rt = coord._domain_arbiter._rooms[room_key]
-        room_rt.override_tracker._holds_until_utc["fan.lb2_kwl"] = datetime(
-            2099, 1, 1, 0, 0, tzinfo=UTC
+        room_rt = get_shared_room(coord, room_key)
+        room_rt.override_tracker.restore_holds(
+            {"fan.lb2_kwl": datetime(2099, 1, 1, 0, 0, tzinfo=UTC)}
         )
         await coord.async_refresh()
         await hass.async_block_till_done()
@@ -859,22 +857,23 @@ async def test_meltem_inactive_and_manual_hold_release_logbook_wording(
         await hass.async_block_till_done()
 
         coord = entry.runtime_data.coordinator
-        room_key = coord._room_key
+        room_key = coord.room_key
         assert room_key is not None
-        room_rt = coord._domain_arbiter._rooms[room_key]
+        room_rt = get_shared_room(coord, room_key)
 
         # Latch active holds on both tent exhaust (manually set to 30%) and room ventilation
         hass.states.async_set("fan.mh_exh", "on", {"percentage": 30, "supported_features": 1})
         future_hold = datetime(2099, 1, 1, 0, 0, tzinfo=UTC)
-        coord.override_tracker._holds_until_utc["fan.mh_exh"] = future_hold
-        room_rt.override_tracker._holds_until_utc["select.mh_kwl"] = future_hold
+        coord.override_tracker.restore_holds({"fan.mh_exh": future_hold})
+        room_rt.override_tracker.restore_holds({"select.mh_kwl": future_hold})
         await coord.async_refresh()
         await hass.async_block_till_done()
 
         # Expire both holds naturally (without pressing Resume Autopilot) and trigger control
         past_hold = datetime(2020, 1, 1, 0, 0, tzinfo=UTC)
-        coord.override_tracker._holds_until_utc["fan.mh_exh"] = past_hold
-        room_rt.override_tracker._holds_until_utc["select.mh_kwl"] = past_hold
+        before_past = past_hold - timedelta(seconds=1)
+        coord.override_tracker.restore_holds({"fan.mh_exh": past_hold}, now_utc=before_past)
+        room_rt.override_tracker.restore_holds({"select.mh_kwl": past_hold}, now_utc=before_past)
         coord.adapters["fan.mh_exh"]._last_write_monotonic = -1000.0
         room_rt.adapters["select.mh_kwl"]._last_write_monotonic = -1000.0
         hass.states.async_set("sensor.mh_t", "30.5")

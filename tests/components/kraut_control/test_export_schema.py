@@ -70,47 +70,23 @@ from custom_components.kraut_control.runs.export_schema import (
     AiExportGrowbox,
     AiExportRunBase,
     AiExportRunEnergy,
-    ExportDailyStatRow,
-    ExportDayNightDailyRow,
-    ExportDayNightSummary,
     ExportGeneticsType,
     ExportGrowbox,
     ExportGrowthPhase,
-    ExportHourlyStatRow,
     ExportJournalCategory,
-    ExportJournalEntry,
-    ExportMetricStatistics,
     ExportOperatingMode,
     ExportPayload,
-    ExportPeriodAggregate,
-    ExportPhase,
     ExportRun,
-    ExportSetupAdvisor,
     ExportSetupAdvisorStatus,
-    ExportSetupCapability,
     ExportSetupImportance,
-    ExportSetupRecommendation,
     ExportSetupStage,
     ExportSetupTier,
     ExportSetupTierCode,
-    ExportSnapshot,
 )
 from tools import generate_export_schema as schema_gen
 from tools.generate_export_schema import OUTPUT_PATH, SCHEMA_DRAFT_URL, generate_schema_json
 
-from ._helpers import create_tent
-
-
-def _assert_matches_typeddict(payload: Mapping[str, Any], schema: type[Any], *, label: str) -> None:
-    """Assert every required key exists and no undeclared key exists on a TypedDict."""
-    required = set(getattr(schema, "__required_keys__", ()))
-    optional = set(getattr(schema, "__optional_keys__", ()))
-    allowed = required | optional
-    keys = set(payload.keys())
-    missing = required - keys
-    extra = keys - allowed
-    assert not missing, f"{label}: missing required keys {sorted(missing)}"
-    assert not extra, f"{label}: undeclared extra keys {sorted(extra)}"
+from ._helpers import assert_matches_typeddict, create_tent
 
 
 def _resolve_ref(ref: str, root: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -238,57 +214,7 @@ def _validate_against_schema(
 
 
 def _assert_payload_matches_typeddicts(payload: Mapping[str, Any]) -> None:
-    _assert_matches_typeddict(payload, ExportPayload, label="export_payload")
-    _assert_matches_typeddict(payload["growbox"], ExportGrowbox, label="export_payload.growbox")
-    if "setup_advisor" in payload:
-        adv = payload["setup_advisor"]
-        _assert_matches_typeddict(adv, ExportSetupAdvisor, label="export_payload.setup_advisor")
-        for cap in adv["capabilities"]:
-            _assert_matches_typeddict(cap, ExportSetupCapability, label="setup_advisor.capability")
-        for rec in adv["recommendations"]:
-            _assert_matches_typeddict(
-                rec, ExportSetupRecommendation, label="setup_advisor.recommendation"
-            )
-    for run in payload["runs"]:
-        _assert_matches_typeddict(run, ExportRun, label=f"run[{run['run_id']}]")
-        for phase in run["phase_history"]:
-            _assert_matches_typeddict(phase, ExportPhase, label="run.phase_history")
-        for snap in run["snapshots"]:
-            _assert_matches_typeddict(snap, ExportSnapshot, label="run.snapshots")
-        for j_entry in run["journal"]:
-            _assert_matches_typeddict(j_entry, ExportJournalEntry, label="run.journal")
-        for metric_key, metric in run["statistics"].items():
-            _assert_matches_typeddict(
-                metric, ExportMetricStatistics, label=f"run.statistics.{metric_key}"
-            )
-            for daily_row in metric["daily"]:
-                _assert_matches_typeddict(
-                    daily_row, ExportDailyStatRow, label=f"run.statistics.{metric_key}.daily"
-                )
-            for hourly_row in metric.get("hourly") or ():
-                _assert_matches_typeddict(
-                    hourly_row, ExportHourlyStatRow, label=f"run.statistics.{metric_key}.hourly"
-                )
-            for dn_row in metric.get("day_night_daily") or ():
-                _assert_matches_typeddict(
-                    dn_row,
-                    ExportDayNightDailyRow,
-                    label=f"run.statistics.{metric_key}.day_night_daily",
-                )
-                for period_key in ("day", "night"):
-                    period_agg = dn_row.get(period_key)
-                    if period_agg is not None:
-                        _assert_matches_typeddict(
-                            period_agg,
-                            ExportPeriodAggregate,
-                            label=f"run.statistics.{metric_key}.day_night_daily.{period_key}",
-                        )
-            if "day_night_summary" in metric:
-                _assert_matches_typeddict(
-                    metric["day_night_summary"],
-                    ExportDayNightSummary,
-                    label=f"run.statistics.{metric_key}.day_night_summary",
-                )
+    assert_matches_typeddict(payload, ExportPayload, label="export_payload")
 
 
 def _literal_values(alias: Any) -> set[str]:

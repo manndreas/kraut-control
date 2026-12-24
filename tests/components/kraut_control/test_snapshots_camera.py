@@ -8,6 +8,7 @@ import types
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
 
@@ -53,20 +54,7 @@ from custom_components.kraut_control.runs.snapshots import (
     unique_run_media,
 )
 
-from ._helpers import make_growbox_entry
-
-
-def _make_image_bytes(
-    *,
-    mode: str = "RGB",
-    size: tuple[int, int] = (32, 24),
-    color: tuple[int, ...] | int = (40, 180, 60),
-    fmt: str = "PNG",
-) -> bytes:
-    img = Image.new(mode, size, color)
-    buf = io.BytesIO()
-    img.save(buf, format=fmt)
-    return buf.getvalue()
+from ._helpers import make_growbox_entry, make_jpeg_bytes, patch_camera_fetch
 
 
 def test_select_due_snapshot_slot_scheduling_and_dark_guards() -> None:
@@ -460,9 +448,9 @@ def test_select_due_snapshot_slot_overnight_midnight_and_dst() -> None:
 
 def test_encode_snapshot_jpeg_and_timelapse_gif_generation(tmp_path: Path) -> None:
     """Verify non-JPEG inputs normalize to RGB JPEG and timelapse GIF handles resizing."""
-    rgba_png = _make_image_bytes(mode="RGBA", size=(800, 600), color=(20, 200, 40, 128), fmt="PNG")
-    gray_png = _make_image_bytes(mode="L", size=(400, 300), color=180, fmt="PNG")
-    rgb_webp = _make_image_bytes(mode="RGB", size=(200, 150), color=(90, 140, 200), fmt="WEBP")
+    rgba_png = make_jpeg_bytes(mode="RGBA", size=(800, 600), color=(20, 200, 40, 128), fmt="PNG")
+    gray_png = make_jpeg_bytes(mode="L", size=(400, 300), color=180, fmt="PNG")
+    rgb_webp = make_jpeg_bytes(mode="RGB", size=(200, 150), color=(90, 140, 200), fmt="WEBP")
 
     for raw in (rgba_png, gray_png, rgb_webp):
         jpg = encode_snapshot_jpeg(raw)
@@ -566,7 +554,7 @@ def test_encode_snapshot_jpeg_and_timelapse_gif_generation(tmp_path: Path) -> No
 async def test_fetch_camera_bytes_and_capture_errors(hass: HomeAssistant, tmp_path: Path) -> None:
     """Verify image.*, camera.*, unsupported domains, and corrupt payload handling."""
     hass.config.config_dir = str(tmp_path)
-    png_bytes = _make_image_bytes(mode="RGB", size=(40, 30), fmt="PNG")
+    png_bytes = make_jpeg_bytes(mode="RGB", size=(40, 30), fmt="PNG")
 
     with patch(
         "homeassistant.components.image.async_get_image",
@@ -596,10 +584,7 @@ async def test_fetch_camera_bytes_and_capture_errors(hass: HomeAssistant, tmp_pa
     assert await async_fetch_camera_bytes(hass, "sensor.not_a_camera") is None
 
     # Duplicate-second captures auto-suffix _2.jpg; corrupt bytes fail cleanly
-    with patch(
-        "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
-        new=AsyncMock(return_value=png_bytes),
-    ):
+    with patch_camera_fetch(png_bytes):
         same_ts = datetime(2026, 12, 10, 12, 0, 0, tzinfo=UTC)
         rec_a = await async_capture_run_snapshot(
             hass,
@@ -621,10 +606,7 @@ async def test_fetch_camera_bytes_and_capture_errors(hass: HomeAssistant, tmp_pa
         assert rec_a.file_path != rec_b.file_path
         assert rec_b.file_path.endswith("_2.jpg")
 
-    with patch(
-        "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
-        new=AsyncMock(return_value=b"corrupt-bytes"),
-    ):
+    with patch_camera_fetch(b"corrupt-bytes"):
         assert (
             await async_capture_run_snapshot(
                 hass,
@@ -747,13 +729,10 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
         {"next_step_id": "camera"},
     )
     assert cam_form.get("type") is FlowResultType.FORM
-    png1 = _make_image_bytes(mode="RGB", size=(120, 90), color=(40, 170, 50), fmt="PNG")
-    png2 = _make_image_bytes(mode="RGB", size=(120, 90), color=(70, 210, 90), fmt="PNG")
+    png1 = make_jpeg_bytes(mode="RGB", size=(120, 90), color=(40, 170, 50), fmt="PNG")
+    png2 = make_jpeg_bytes(mode="RGB", size=(120, 90), color=(70, 210, 90), fmt="PNG")
 
-    with patch(
-        "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
-        new=AsyncMock(return_value=png1),
-    ) as mock_fetch:
+    with patch_camera_fetch(png1) as mock_fetch:
         saved_opt = await hass.config_entries.options.async_configure(
             cam_form["flow_id"],
             {
@@ -781,10 +760,7 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
 
     # 3) On-demand capture_snapshot adds a second JPEG frame
     freezer.move_to("2026-12-10T13:00:00+00:00")
-    with patch(
-        "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
-        new=AsyncMock(return_value=png2),
-    ):
+    with patch_camera_fetch(png2):
         cap_resp = await hass.services.async_call(
             DOMAIN,
             SERVICE_CAPTURE_SNAPSHOT,
@@ -803,10 +779,7 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
 
     # 4) Failed camera fetch during service raises snapshot_capture_failed
     with (
-        patch(
-            "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
-            new=AsyncMock(return_value=None),
-        ),
+        patch_camera_fetch(None),
         pytest.raises(ServiceValidationError) as fail_err,
     ):
         await hass.services.async_call(
@@ -858,10 +831,7 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
         )
     assert veg_dark_err.value.translation_key == "dark_period_snapshot_blocked"
 
-    with patch(
-        "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
-        new=AsyncMock(return_value=png2),
-    ):
+    with patch_camera_fetch(png2):
         dark_ok = await hass.services.async_call(
             DOMAIN,
             SERVICE_CAPTURE_SNAPSHOT,
@@ -880,10 +850,7 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
 
     # 6) Failure cooldown prevents hammering an offline camera on every 30s tick
     freezer.move_to("2026-12-11T12:30:00+00:00")
-    with patch(
-        "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
-        new=AsyncMock(return_value=None),
-    ) as offline_fetch:
+    with patch_camera_fetch(None) as offline_fetch:
         await coord.async_refresh()
         await coord.async_refresh()
         assert offline_fetch.await_count == 1
@@ -1002,7 +969,7 @@ async def test_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
         encode_snapshot_jpeg(b"\xff\xd8\xff" + b"0" * MAX_CAMERA_SNAPSHOT_BYTES)
 
     # _encode_and_write_unique_jpeg rejects outside snapshots_root & handles collisions
-    valid_png = _make_image_bytes(mode="RGBA", size=(24, 24), fmt="PNG")
+    valid_png = make_jpeg_bytes(mode="RGBA", size=(24, 24), fmt="PNG")
     with pytest.raises(ValueError, match="outside snapshots root"):
         _encode_and_write_unique_jpeg(valid_png, export_dir, "escape", "day001")
     first_rel = _encode_and_write_unique_jpeg(valid_png, export_dir, "snapshots/t/run_001", "d1")
@@ -1164,10 +1131,7 @@ async def test_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
     try:
         with (
             patch.object(coord, "camera_capture_block_key", return_value=None),
-            patch(
-                "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
-                new=AsyncMock(return_value=valid_png),
-            ),
+            patch_camera_fetch(valid_png),
         ):
             rec_ok = await async_capture_snapshot(coord)
         assert rec_ok is not None
@@ -1189,10 +1153,7 @@ async def test_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
 
         with (
             patch.object(coord, "camera_capture_block_key", return_value=None),
-            patch(
-                "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
-                new=AsyncMock(return_value=valid_png),
-            ),
+            patch_camera_fetch(valid_png),
             patch(
                 "custom_components.kraut_control.runs.snapshot_service.async_capture_run_snapshot",
                 side_effect=_capture_during_run_change,
@@ -1223,56 +1184,20 @@ async def test_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
     assert not old_tl_file.exists()
 
 
-async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_journal_entry(
+async def _setup_multicam_tent(
     hass: HomeAssistant,
     tmp_path: Path,
     freezer: FrozenDateTimeFactory,
-) -> None:
-    """Verify multi-camera capture, shared dark guard, independent cooldowns, unified edit & per-camera timelapse."""
-    import zipfile
-
-    from homeassistant.exceptions import ServiceValidationError
-
-    from custom_components.kraut_control.const import (
-        CONF_TENT_CAMERAS,
-        SERVICE_CAPTURE_SNAPSHOT,
-        SERVICE_UPDATE_JOURNAL_ENTRY,
-    )
-    from custom_components.kraut_control.engine.models import (
-        ControllerConfig,
-        ControllerStatus,
-        PersistentCounters,
-        TickResult,
-        ZoneEnvironment,
-        ZoneKind,
-    )
-    from custom_components.kraut_control.frontend.export_zip_view import (
-        _build_media_archive_plan,
-        _write_export_zip_to_tempfile,
-    )
-    from custom_components.kraut_control.frontend.snapshots_view import (
-        _find_run_snapshots_for_timelapse,
-        collect_entry_allowed_snapshot_paths,
-    )
-    from custom_components.kraut_control.runs.export import (
-        RUN_SELECTION_CURRENT,
-        async_attach_export_timelapses,
-        async_build_growbox_export,
-        format_export_markdown,
-    )
-    from custom_components.kraut_control.runs.snapshot_service import (
-        async_maybe_capture_scheduled_snapshot,
-    )
-
+) -> tuple[Any, Any, Path, datetime, bytes, bytes]:
+    """Set up a two-camera growbox frozen in pre-lights-on dark period during initial setup."""
     from ._helpers import create_tent
 
-    # Freeze in pre-lights-on dark period during setup so unmocked cameras never trigger cooldowns.
     await hass.config.async_set_time_zone("UTC")
     freezer.move_to("2026-07-15T04:00:00+00:00")
     hass.config.config_dir = str(tmp_path)
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
-    valid_jpeg_a = _make_image_bytes(mode="RGB", size=(48, 36), fmt="JPEG")
-    valid_jpeg_b = _make_image_bytes(mode="RGBA", size=(48, 36), fmt="PNG")
+    valid_jpeg_a = make_jpeg_bytes(mode="RGB", size=(48, 36), fmt="JPEG")
+    valid_jpeg_b = make_jpeg_bytes(mode="RGBA", size=(48, 36), fmt="PNG")
 
     hass.states.async_set("camera.top", "idle")
     hass.states.async_set("image.side", "2026-07-15T11:00:00+00:00")
@@ -1292,7 +1217,130 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_journal
     await hass.async_block_till_done()
     coord = entry.runtime_data.coordinator
     now_utc = datetime(2026, 7, 15, 11, 0, tzinfo=UTC)
-    local_dt = datetime(2026, 7, 15, 11, 0, tzinfo=UTC)
+    return entry, coord, export_dir, now_utc, valid_jpeg_a, valid_jpeg_b
+
+
+async def _seed_multicam_two_frames_each(
+    hass: HomeAssistant,
+    tmp_path: Path,
+    freezer: FrozenDateTimeFactory,
+) -> tuple[Any, Any, Path, datetime, Any, str, str, str]:
+    """Set up MultiCam Tent and capture 2 snapshots per camera (camera.top & image.side)."""
+    from custom_components.kraut_control.engine.models import (
+        ControllerConfig,
+        ControllerStatus,
+        PersistentCounters,
+        TickResult,
+        ZoneEnvironment,
+        ZoneKind,
+    )
+    from custom_components.kraut_control.runs.snapshot_service import (
+        async_maybe_capture_scheduled_snapshot,
+    )
+
+    entry, coord, export_dir, now_utc, valid_jpeg_a, valid_jpeg_b = await _setup_multicam_tent(
+        hass, tmp_path, freezer
+    )
+    lit_win = PhotoperiodWindow(
+        is_lights_on=True,
+        minutes_into_period=300.0,
+        minutes_until_transition=780.0,
+        in_pre_dark_purge=False,
+    )
+    targets = coord.build_effective_targets()
+    cfg = ControllerConfig()
+    env = ZoneEnvironment(zone=ZoneKind.GROWBOX, temperature_c=24.5, relative_humidity_pct=56.0)
+    tick_res = TickResult(
+        status=ControllerStatus.OPTIMAL,
+        reason_key="test",
+        active_priority=coord.data.result.active_priority,
+        commands=(),
+        safety_events=(),
+        next_wakeup_utc=now_utc + timedelta(seconds=30),
+        counters=PersistentCounters(),
+        is_lights_on=True,
+    )
+
+    async def _fetch_both(_hass: HomeAssistant, eid: str) -> bytes | None:
+        return valid_jpeg_a if eid == "camera.top" else valid_jpeg_b
+
+    with (
+        patch.object(coord, "camera_capture_block_key", return_value=None),
+        patch_camera_fetch(side_effect=_fetch_both),
+    ):
+        assert (
+            await async_maybe_capture_scheduled_snapshot(
+                coord,
+                now_utc=now_utc,
+                local_dt=now_utc,
+                photo_win=lit_win,
+                targets=targets,
+                cfg=cfg,
+                growbox_env=env,
+                result=tick_res,
+            )
+            is True
+        )
+        side_snap_1 = next(
+            m
+            for m in unique_run_media(coord.stored_state.current_run_journal)
+            if m.camera_id == "image.side"
+        )
+        resp_top = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_CAPTURE_SNAPSHOT,
+            {
+                "entity_id": "sensor.multicam_tent_controller_status",
+                "camera_entity_id": "camera.top",
+            },
+            blocking=True,
+            return_response=True,
+        )
+        resp_side = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_CAPTURE_SNAPSHOT,
+            {
+                "entity_id": "sensor.multicam_tent_controller_status",
+                "camera_entity_id": "image.side",
+            },
+            blocking=True,
+            return_response=True,
+        )
+    assert isinstance(resp_top, dict) and isinstance(resp_side, dict)
+    return (
+        entry,
+        coord,
+        export_dir,
+        now_utc,
+        side_snap_1,
+        str(resp_top["snapshots"][0]["entry_id"]),
+        str(resp_side["snapshots"][0]["entry_id"]),
+        str(resp_side["snapshots"][0]["file_path"]),
+    )
+
+
+async def test_multi_camera_dark_guard_independent_cooldowns_and_manual_capture(
+    hass: HomeAssistant,
+    tmp_path: Path,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify shared flowering dark guard, independent per-camera cooldowns, and manual capture."""
+    from custom_components.kraut_control.engine.models import (
+        ControllerConfig,
+        ControllerStatus,
+        PersistentCounters,
+        TickResult,
+        ZoneEnvironment,
+        ZoneKind,
+    )
+    from custom_components.kraut_control.runs.snapshot_service import (
+        async_maybe_capture_scheduled_snapshot,
+    )
+
+    _entry, coord, _export_dir, now_utc, valid_jpeg_a, valid_jpeg_b = await _setup_multicam_tent(
+        hass, tmp_path, freezer
+    )
+    local_dt = now_utc
     lit_win = PhotoperiodWindow(
         is_lights_on=True,
         minutes_into_period=300.0,
@@ -1326,10 +1374,7 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_journal
             "camera_capture_block_key",
             return_value="dark_period_flowering_snapshot_blocked",
         ),
-        patch(
-            "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
-            new=AsyncMock(return_value=valid_jpeg_a),
-        ) as mock_fetch_blocked,
+        patch_camera_fetch(valid_jpeg_a) as mock_fetch_blocked,
     ):
         assert (
             await async_maybe_capture_scheduled_snapshot(
@@ -1364,10 +1409,7 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_journal
 
     with (
         patch.object(coord, "camera_capture_block_key", return_value=None),
-        patch(
-            "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
-            side_effect=_fetch_top_fails,
-        ),
+        patch_camera_fetch(side_effect=_fetch_top_fails),
     ):
         did_capture = await async_maybe_capture_scheduled_snapshot(
             coord,
@@ -1393,10 +1435,7 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_journal
     #    the same morning slot while image.side is already deduplicated for that slot!
     with (
         patch.object(coord, "camera_capture_block_key", return_value=None),
-        patch(
-            "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
-            new=AsyncMock(return_value=valid_jpeg_a),
-        ) as mock_fetch_cd,
+        patch_camera_fetch(valid_jpeg_a) as mock_fetch_cd,
     ):
         assert (
             await async_maybe_capture_scheduled_snapshot(
@@ -1430,17 +1469,13 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_journal
         assert mock_fetch_cd.await_count == 1
     snaps_after_2 = unique_run_media(coord.stored_state.current_run_journal)
     assert len(snaps_after_2) == 2
-    top_snap_1 = snaps_after_2[1]
-    assert top_snap_1.camera_id == "camera.top"
-    assert top_snap_1.camera_label == "Top View"
+    assert snaps_after_2[1].camera_id == "camera.top"
+    assert snaps_after_2[1].camera_label == "Top View"
 
     # 4) Manual capture_snapshot service supports camera_entity_id and rejects unconfigured cameras.
     with (
         patch.object(coord, "camera_capture_block_key", return_value=None),
-        patch(
-            "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
-            new=AsyncMock(return_value=valid_jpeg_a),
-        ),
+        patch_camera_fetch(valid_jpeg_a),
     ):
         resp_top = await hass.services.async_call(
             DOMAIN,
@@ -1475,11 +1510,46 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_journal
             )
     assert isinstance(resp_top, dict) and resp_top["snapshots"][0]["camera_id"] == "camera.top"
     assert isinstance(resp_side, dict) and resp_side["snapshots"][0]["camera_id"] == "image.side"
-    top_snap_2_entry_id = str(resp_top["snapshots"][0]["entry_id"])
-    side_snap_2_entry_id = str(resp_side["snapshots"][0]["entry_id"])
-    side_snap_2_path = str(resp_side["snapshots"][0]["file_path"])
 
-    # 5) Export + ZIP builds per-camera timelapses & per-camera folders, and skips excluded frames!
+
+async def test_multi_camera_timelapse_export_exclude_flag_and_zip_packaging(
+    hass: HomeAssistant,
+    tmp_path: Path,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify per-camera timelapses, exclude_from_timelapse pruning, Markdown, and ZIP folders."""
+    import zipfile
+
+    from custom_components.kraut_control.cameras import resolve_configured_cameras
+    from custom_components.kraut_control.const import SERVICE_UPDATE_JOURNAL_ENTRY
+    from custom_components.kraut_control.frontend.export_zip_view import (
+        _build_media_archive_plan,
+        _snapshot_zip_arcname,
+        _write_export_zip_to_tempfile,
+    )
+    from custom_components.kraut_control.frontend.snapshots_view import (
+        _find_run_snapshots_for_timelapse,
+        collect_entry_allowed_snapshot_paths,
+    )
+    from custom_components.kraut_control.runs.export import (
+        RUN_SELECTION_CURRENT,
+        async_attach_export_timelapses,
+        async_build_growbox_export,
+        format_export_markdown,
+    )
+
+    (
+        entry,
+        coord,
+        export_dir,
+        now_utc,
+        side_snap_1,
+        _top_snap_2_entry_id,
+        side_snap_2_entry_id,
+        side_snap_2_path,
+    ) = await _seed_multicam_two_frames_each(hass, tmp_path, freezer)
+
+    # Export builds per-camera timelapses
     export_payload = await async_build_growbox_export(
         hass,
         entry,
@@ -1504,8 +1574,7 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_journal
     )
     assert matched_side == ("run-001", [side_snap_2_path, side_snap_1.file_path])
 
-    # 6) update_journal_entry sets text, star, and exclude_from_timelapse on any snapshot entry;
-    #    excluding 1 of 2 frames removes the camera's timelapse GIF cleanly!
+    # update_journal_entry sets text, star, and exclude_from_timelapse -> removes secondary GIF
     upd_resp = await hass.services.async_call(
         DOMAIN,
         SERVICE_UPDATE_JOURNAL_ENTRY,
@@ -1524,13 +1593,10 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_journal
     assert upd_resp["entry"]["starred"] is True
     assert upd_resp["entry"]["media"][0]["exclude_from_timelapse"] is True
     assert not (export_dir / "snapshots/multicam_tent/run_001/timelapse_image_side.gif").exists()
-    # Primary camera timelapse remains intact!
     assert (export_dir / "snapshots/multicam_tent/run_001/timelapse.gif").is_file()
 
     # Markdown export includes camera label, star icon, text, and secondary timelapse when present.
-    md_full = format_export_markdown([export_payload])
-    assert "timelapse_image_side.gif" in md_full
-
+    assert "timelapse_image_side.gif" in format_export_markdown([export_payload])
     export_after_excl = await async_build_growbox_export(
         hass,
         entry,
@@ -1545,7 +1611,7 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_journal
     assert "★" in md
     assert "_Blurry hand in frame_" in md
 
-    # Re-include side_snap_2 briefly so multi-camera ZIP packs BOTH timelapses + multi-run path helper.
+    # Re-include side_snap_2 so multi-camera ZIP packs BOTH timelapses + multi-run path helper.
     await coord.async_update_journal_entry(
         entry_id=side_snap_2_entry_id,
         exclude_from_timelapse=False,
@@ -1559,9 +1625,6 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_journal
         include_timelapse=False,
         now_utc=now_utc + timedelta(hours=3, minutes=5),
     )
-    from custom_components.kraut_control.cameras import resolve_configured_cameras
-    from custom_components.kraut_control.frontend.export_zip_view import _snapshot_zip_arcname
-
     assert (
         _snapshot_zip_arcname(
             rel="snapshots/x/r1/a.jpg",
@@ -1582,11 +1645,10 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_journal
         ensure_fresh=True,
         timelapse_enabled=True,
     )
-    allowed_both = collect_entry_allowed_snapshot_paths(entry)
     file_entries_both = _build_media_archive_plan(
         growbox_name="MultiCam Tent",
         runs=both_runs,
-        allowed_paths=allowed_both,
+        allowed_paths=collect_entry_allowed_snapshot_paths(entry),
         include_timelapse=True,
         configured_cameras=configured_cams,
     )
@@ -1604,7 +1666,7 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_journal
     finally:
         zip_both_path.unlink(missing_ok=True)
 
-    # Now re-exclude side_snap_2 and verify ZIP omits secondary timelapse cleanly.
+    # Re-exclude side_snap_2 -> ZIP omits secondary timelapse cleanly
     await coord.async_update_journal_entry(
         entry_id=side_snap_2_entry_id,
         exclude_from_timelapse=True,
@@ -1618,11 +1680,10 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_journal
         ensure_fresh=True,
         timelapse_enabled=True,
     )
-    allowed = collect_entry_allowed_snapshot_paths(entry)
     file_entries = _build_media_archive_plan(
         growbox_name="MultiCam Tent",
         runs=runs_list,
-        allowed_paths=allowed,
+        allowed_paths=collect_entry_allowed_snapshot_paths(entry),
         include_timelapse=True,
         configured_cameras=configured_cams,
     )
@@ -1642,13 +1703,60 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_journal
     finally:
         zip_path.unlink(missing_ok=True)
 
-    # 7) Archive run with auto-export (generates per-camera timelapses) and verify update_journal_entry
-    #    on archived runs including clearing text="" & excluding frames removes archived timelapse.
-    with patch(
-        "custom_components.kraut_control.coordinator.dt_util.utcnow",
-        return_value=now_utc + timedelta(days=1),
-    ):
-        await coord.async_finish_run(next_phase=GrowthPhase.DRYING, save_export=True)
+    # _write_export_zip_to_tempfile strips timelapse_paths entries that are not packed into the ZIP.
+    missing_tl_payload = {
+        **export_both,
+        "runs": [
+            {
+                **export_both["runs"][0],
+                "timelapse_paths": {"image.side": "snapshots/multicam_tent/run_001/missing.gif"},
+            }
+        ],
+    }
+    zip_miss, _ = _write_export_zip_to_tempfile(
+        export_dir=export_dir,
+        growbox_name="MultiCam Tent",
+        payload=missing_tl_payload,
+        file_entries=[],
+    )
+    try:
+        with zipfile.ZipFile(zip_miss) as zf:
+            assert "missing.gif" not in zf.read("report.md").decode("utf-8")
+    finally:
+        zip_miss.unlink(missing_ok=True)
+
+
+async def test_multi_camera_archived_run_update_timelapse_rebuild_and_helpers(
+    hass: HomeAssistant,
+    tmp_path: Path,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify archived-run edit/timelapse rebuild, historical camera grouping, & missing-ID errors."""
+    from custom_components.kraut_control.cameras import resolve_configured_cameras
+    from custom_components.kraut_control.const import SERVICE_UPDATE_JOURNAL_ENTRY
+    from custom_components.kraut_control.frontend.snapshots_view import (
+        _find_run_snapshots_for_timelapse,
+    )
+    from custom_components.kraut_control.runs.snapshots import group_snapshot_paths_by_camera
+
+    (
+        entry,
+        coord,
+        export_dir,
+        now_utc,
+        _side_snap_1,
+        top_snap_2_entry_id,
+        side_snap_2_entry_id,
+        _side_snap_2_path,
+    ) = await _seed_multicam_two_frames_each(hass, tmp_path, freezer)
+    await coord.async_update_journal_entry(
+        entry_id=side_snap_2_entry_id,
+        exclude_from_timelapse=True,
+    )
+
+    # Archive run with auto-export and verify update_journal_entry clears text & archived timelapse
+    freezer.move_to(now_utc + timedelta(days=1))
+    await coord.async_finish_run(next_phase=GrowthPhase.DRYING, save_export=True)
     arch_upd = await hass.services.async_call(
         DOMAIN,
         SERVICE_UPDATE_JOURNAL_ENTRY,
@@ -1693,8 +1801,7 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_journal
     )
 
     # group_snapshot_paths_by_camera skips excluded/empty entries and keeps historical cameras.
-    from custom_components.kraut_control.runs.snapshots import group_snapshot_paths_by_camera
-
+    configured_cams = resolve_configured_cameras(entry.options)
     grouped = group_snapshot_paths_by_camera(
         [
             {"file_path": "a.jpg", "camera_id": "camera.top", "exclude_from_timelapse": True},
@@ -1705,28 +1812,6 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_journal
         configured_cameras=configured_cams,
     )
     assert grouped == [("camera.historical", False, ["h1.jpg", "h2.jpg"])]
-
-    # _write_export_zip_to_tempfile strips timelapse_paths entries that are not packed into the ZIP.
-    missing_tl_payload = {
-        **export_both,
-        "runs": [
-            {
-                **export_both["runs"][0],
-                "timelapse_paths": {"image.side": "snapshots/multicam_tent/run_001/missing.gif"},
-            }
-        ],
-    }
-    zip_miss, _ = _write_export_zip_to_tempfile(
-        export_dir=export_dir,
-        growbox_name="MultiCam Tent",
-        payload=missing_tl_payload,
-        file_entries=[],
-    )
-    try:
-        with zipfile.ZipFile(zip_miss) as zf:
-            assert "missing.gif" not in zf.read("report.md").decode("utf-8")
-    finally:
-        zip_miss.unlink(missing_ok=True)
 
     with pytest.raises(ServiceValidationError):
         await coord.async_update_journal_entry(entry_id="missing-id", starred=True)
@@ -1741,7 +1826,6 @@ async def test_scheduled_snapshot_runs_decoupled_after_tick_lock_and_unloads_cle
 ) -> None:
     """Slow camera HTTP fetches must not block tick persistence, command dispatch, or leak ticks."""
     import asyncio
-    from typing import Any
 
     from custom_components.kraut_control.const import (
         CONF_IRRIGATION_ACTUATOR,
@@ -1806,7 +1890,7 @@ async def test_scheduled_snapshot_runs_decoupled_after_tick_lock_and_unloads_cle
     hass.states.async_set("sensor.dec_t", "24.0")
     hass.states.async_set("sensor.dec_h", "55.0")
 
-    png_bytes = _make_image_bytes(mode="RGB", size=(80, 60), color=(30, 180, 60), fmt="PNG")
+    png_bytes = make_jpeg_bytes(mode="RGB", size=(80, 60), color=(30, 180, 60), fmt="PNG")
     fetch_started = asyncio.Event()
     release_fetch = asyncio.Event()
     fetch_calls = 0
@@ -1818,10 +1902,7 @@ async def test_scheduled_snapshot_runs_decoupled_after_tick_lock_and_unloads_cle
         await release_fetch.wait()
         return png_bytes
 
-    with patch(
-        "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
-        new=_slow_fetch,
-    ):
+    with patch_camera_fetch(new=_slow_fetch):
         await coord.async_refresh()
         await asyncio.wait_for(fetch_started.wait(), timeout=2.0)
 
@@ -1860,10 +1941,7 @@ async def test_scheduled_snapshot_runs_decoupled_after_tick_lock_and_unloads_cle
         await never_release.wait()
         return png_bytes
 
-    with patch(
-        "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
-        new=_hanging_fetch,
-    ):
+    with patch_camera_fetch(new=_hanging_fetch):
         await coord.async_refresh()
         await asyncio.wait_for(fetch_started2.wait(), timeout=2.0)
         assert coord._scheduled_snapshot_task is not None
@@ -1956,6 +2034,7 @@ def test_update_archived_timelapse_fields_plural_map_transitions() -> None:
 
 async def test_snapshot_source_separation_eviction_cleanup_and_note_preserves_timelapse(
     hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
     tmp_path: Path,
 ) -> None:
     """Verify upload bucket isolation, ring-buffer JPEG eviction cleanup, and text edit timelapse."""
@@ -1980,8 +2059,10 @@ async def test_snapshot_source_separation_eviction_cleanup_and_note_preserves_ti
     )
 
     hass.config.config_dir = str(tmp_path)
+    await hass.config.async_set_time_zone("UTC")
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
     now = datetime(2026, 7, 10, 12, 0, tzinfo=UTC)
+    freezer.move_to(now)
 
     # 1) Uploads live in the protected user bucket and never consume scheduled camera quota
     cam_entries = [
@@ -2112,8 +2193,8 @@ async def test_snapshot_source_separation_eviction_cleanup_and_note_preserves_ti
     snaps_dir.mkdir(parents=True, exist_ok=True)
     oldest_unref_rel = "snapshots/evict_tent/run_001/old_unref.jpg"
     oldest_ref_rel = "snapshots/evict_tent/run_001/old_ref.jpg"
-    (export_dir / oldest_unref_rel).write_bytes(_make_image_bytes(fmt="JPEG"))
-    (export_dir / oldest_ref_rel).write_bytes(_make_image_bytes(fmt="JPEG"))
+    (export_dir / oldest_unref_rel).write_bytes(make_jpeg_bytes(fmt="JPEG"))
+    (export_dir / oldest_ref_rel).write_bytes(make_jpeg_bytes(fmt="JPEG"))
 
     seeded: list[RunJournalEntry] = [
         RunJournalEntry(
@@ -2189,14 +2270,7 @@ async def test_snapshot_source_separation_eviction_cleanup_and_note_preserves_ti
     )
     coord.stored_state.current_run_journal = seeded
 
-    with (
-        patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=now),
-        patch("custom_components.kraut_control.coordinator.dt_util.as_local", return_value=now),
-        patch(
-            "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
-            return_value=_make_image_bytes(fmt="JPEG"),
-        ),
-    ):
+    with patch_camera_fetch(make_jpeg_bytes()):
         rec_a = await coord.async_capture_snapshot(slot_key="2026-07-10:slot_1")
         rec_b = await coord.async_capture_snapshot(slot_key="2026-07-10:slot_2")
     assert rec_a is not None and rec_b is not None
@@ -2207,7 +2281,7 @@ async def test_snapshot_source_separation_eviction_cleanup_and_note_preserves_ti
     # Upload does not appear in camera overview gallery
     await coord.async_add_journal_entry(
         text="Upload close-up",
-        uploaded_photos=[_make_image_bytes(fmt="JPEG")],
+        uploaded_photos=[make_jpeg_bytes(fmt="JPEG")],
     )
     cam_ov = build_camera_overview_response(hass, growbox="Evict Tent")
     assert all("_upload" not in s["file_path"] for s in cam_ov["cameras"][0]["recent_snapshots"])
@@ -2318,7 +2392,7 @@ async def test_reordered_cameras_preserve_archived_timelapses_and_corrupt_rebuil
         for rel in (top_rel, side_rel):
             p = export_dir / rel
             p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_bytes(_make_image_bytes(fmt="JPEG", color=(40 + idx * 30, 100, 60)))
+            p.write_bytes(make_jpeg_bytes(fmt="JPEG", color=(40 + idx * 30, 100, 60)))
         top_paths.append(top_rel)
         side_paths.append(side_rel)
         arch_entries.append(
@@ -2419,9 +2493,10 @@ async def test_reordered_cameras_preserve_archived_timelapses_and_corrupt_rebuil
 
 async def test_eviction_cleanup_preserves_jpeg_still_referenced_in_archived_run(
     hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
     tmp_path: Path,
 ) -> None:
-    """Active-run ring-buffer eviction must not delete JPEGs still referenced in run_history (M7)."""
+    """Active-run ring-buffer eviction must not delete JPEGs still referenced in run_history."""
     from custom_components.kraut_control.const import (
         CONF_TENT_CAMERAS,
         EXPORT_DIR_NAME,
@@ -2436,6 +2511,8 @@ async def test_eviction_cleanup_preserves_jpeg_still_referenced_in_archived_run(
     from ._helpers import make_growbox_entry
 
     hass.config.config_dir = str(tmp_path)
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to(datetime(2026, 7, 22, 12, 0, tzinfo=UTC))
     hass.states.async_set("sensor.xref_t", "24.0")
     hass.states.async_set("sensor.xref_h", "55.0")
     hass.states.async_set("light.xref_lamp", "on")
@@ -2459,7 +2536,7 @@ async def test_eviction_cleanup_preserves_jpeg_still_referenced_in_archived_run(
     shared_rel = "snapshots/crossrun_evict_tent/run_001/shared_oldest.jpg"
     shared_file = export_dir / shared_rel
     shared_file.parent.mkdir(parents=True, exist_ok=True)
-    shared_file.write_bytes(_make_image_bytes(fmt="JPEG"))
+    shared_file.write_bytes(make_jpeg_bytes(fmt="JPEG"))
 
     # Fill active bare snapshot bucket to capacity with shared_rel as the oldest frame.
     base_ts = now - timedelta(days=30)
@@ -2513,14 +2590,7 @@ async def test_eviction_cleanup_preserves_jpeg_still_referenced_in_archived_run(
         )
     )
 
-    with (
-        patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=now),
-        patch("custom_components.kraut_control.coordinator.dt_util.as_local", return_value=now),
-        patch(
-            "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
-            return_value=_make_image_bytes(fmt="JPEG"),
-        ),
-    ):
+    with patch_camera_fetch(make_jpeg_bytes()):
         rec = await coord.async_capture_snapshot(slot_key="2026-07-22:slot_new")
     assert rec is not None
     # bare-0000 was evicted from active run, yet shared_file stays on disk because run-000 uses it.

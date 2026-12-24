@@ -21,7 +21,6 @@ from custom_components.kraut_control.engine import (
     PersistentCounters,
     PriorityTier,
     SharedLungRoomTargets,
-    TickSnapshot,
     ZoneEnvironment,
     ZoneKind,
     arbitrate_lung_room,
@@ -41,7 +40,7 @@ from custom_components.kraut_control.engine.photoperiod import (
     integrate_dli_step,
 )
 
-from ._helpers import full_actuators
+from ._helpers import full_actuators, make_tick
 
 
 def test_manual_inspection_light_active_single_source_rules() -> None:
@@ -181,12 +180,11 @@ def test_contact_debounce_window_and_door_delays_and_dark_leak_immediacy() -> No
     # 1) Room window/door opened 5s ago (< 30s delay): NOT paused yet, schedules exact wakeup!
     win_opened_at = now - timedelta(seconds=5)
     brief_win = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower_targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.0, 52.0),
+            temp_c=27.0,
+            rh_pct=52.0,
             lung_room=ZoneEnvironment(
                 ZoneKind.LUNG_ROOM,
                 26.5,
@@ -203,12 +201,11 @@ def test_contact_debounce_window_and_door_delays_and_dark_leak_immediacy() -> No
 
     # After 35s (>= 30s delay), window_open engages cleanly
     sustained_win = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower_targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
+            temp_c=24.5,
+            rh_pct=50.0,
             lung_room=ZoneEnvironment(
                 ZoneKind.LUNG_ROOM,
                 21.0,
@@ -227,10 +224,8 @@ def test_contact_debounce_window_and_door_delays_and_dark_leak_immediacy() -> No
     # while dark-period flowering light-leak alert still fires IMMEDIATELY (0s)!
     door_4s = now - timedelta(seconds=4)
     brief_door_day = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower_targets,
             growbox=ZoneEnvironment(
                 ZoneKind.GROWBOX,
@@ -239,8 +234,8 @@ def test_contact_debounce_window_and_door_delays_and_dark_leak_immediacy() -> No
                 contact_open=True,
                 contact_open_since_utc=door_4s,
             ),
-            config=ControllerConfig(auto_tending_enabled=True, tent_door_open_delay_seconds=10.0),
             actuators=full_actuators(now),
+            config=ControllerConfig(auto_tending_enabled=True, tent_door_open_delay_seconds=10.0),
         )
     )
     assert brief_door_day.status is ControllerStatus.OPTIMAL
@@ -248,10 +243,9 @@ def test_contact_debounce_window_and_door_delays_and_dark_leak_immediacy() -> No
     assert brief_door_day.next_wakeup_utc == door_4s + timedelta(seconds=10)
 
     dark_leak_instant = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(2, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=flower_targets,
             growbox=ZoneEnvironment(
                 ZoneKind.GROWBOX,
@@ -283,19 +277,19 @@ def test_lamp_on_during_guarded_dark_period_raises_light_leak_event() -> None:
         maintenance: bool = False,
     ) -> set[str]:
         res = evaluate_tick(
-            TickSnapshot(
-                now_utc=now,
+            make_tick(
+                now,
                 local_time=local,
-                operating_mode=OperatingMode.AUTOPILOT,
                 targets=targets,
-                growbox=ZoneEnvironment(ZoneKind.GROWBOX, 20.5, 50.0),
-                config=cfg,
-                maintenance_pause_until=now + timedelta(minutes=20) if maintenance else None,
+                temp_c=20.5,
+                rh_pct=50.0,
                 actuators=(
                     ActuatorStateSnapshot(
                         "light.led", ActuatorRole.GROW_LIGHT, lamp_on, 100.0 if lamp_on else 0.0
                     ),
                 ),
+                config=cfg,
+                maintenance_pause_until=now + timedelta(minutes=20) if maintenance else None,
             )
         )
         return {ev.code for ev in res.safety_events}
@@ -321,14 +315,13 @@ def test_grow_light_phase_preset_and_ppfd_target_slew_and_shadow_clamp() -> None
 
     # Grow-light modes: PHASE_PRESET (35% in Seedling) & PPFD_TARGET (slew + shadow clamp!)
     light_seedling = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=seedling_targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 66.0),
-            config=ControllerConfig(light_intensity_mode=LightIntensityMode.PHASE_PRESET),
+            temp_c=24.5,
+            rh_pct=66.0,
             actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 35.0),),
+            config=ControllerConfig(light_intensity_mode=LightIntensityMode.PHASE_PRESET),
         )
     )
     l_cmd = next(c for c in light_seedling.commands if c.role is ActuatorRole.GROW_LIGHT)
@@ -415,12 +408,15 @@ def test_circulation_quiet_hours_mold_override_and_inspection_status() -> None:
     # Circulation quiet-hours cap (Late Veg: target 55-60%, hard_max 65%, RH=63.5% -> boost
     # capped to 35% in quiet hours!) vs P1 mold override + Inspection Light headline status!
     quiet_circ = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(23, 30),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=resolve_effective_targets(GrowthPhase.LATE_VEG),
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 63.5),
+            phase=GrowthPhase.LATE_VEG,
+            temp_c=24.5,
+            rh_pct=63.5,
+            actuators=(
+                ActuatorStateSnapshot("fan.clip", ActuatorRole.CIRCULATION_FAN, True, 30.0),
+            ),
             config=ControllerConfig(
                 lights_on_time=time(18, 0),
                 min_circulation_pct=25.0,
@@ -428,21 +424,21 @@ def test_circulation_quiet_hours_mold_override_and_inspection_status() -> None:
                 quiet_hours_enabled=True,
                 quiet_max_circulation_pct=35.0,
             ),
-            actuators=(
-                ActuatorStateSnapshot("fan.clip", ActuatorRole.CIRCULATION_FAN, True, 30.0),
-            ),
         )
     )
     c_quiet = next(c for c in quiet_circ.commands if c.role is ActuatorRole.CIRCULATION_FAN)
     assert c_quiet.level_pct == pytest.approx(35.0)
 
     mold_circ = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(23, 30),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=flower_targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 75.0),
+            temp_c=24.0,
+            rh_pct=75.0,
+            actuators=(
+                ActuatorStateSnapshot("fan.clip", ActuatorRole.CIRCULATION_FAN, True, 30.0),
+            ),
             config=ControllerConfig(
                 lights_on_time=time(18, 0),
                 min_circulation_pct=0.0,
@@ -450,21 +446,17 @@ def test_circulation_quiet_hours_mold_override_and_inspection_status() -> None:
                 quiet_hours_enabled=True,
                 quiet_max_circulation_pct=30.0,
             ),
-            actuators=(
-                ActuatorStateSnapshot("fan.clip", ActuatorRole.CIRCULATION_FAN, True, 30.0),
-            ),
         )
     )
     c_mold = next(c for c in mold_circ.commands if c.role is ActuatorRole.CIRCULATION_FAN)
     assert c_mold.level_pct == pytest.approx(85.0)
 
     insp_tick = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=resolve_effective_targets(GrowthPhase.DRYING),
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 58.0),
+        make_tick(
+            now,
+            phase=GrowthPhase.DRYING,
+            temp_c=19.0,
+            rh_pct=58.0,
             actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),),
             inspection_light_until=now + timedelta(minutes=8),
         )
@@ -473,16 +465,15 @@ def test_circulation_quiet_hours_mold_override_and_inspection_status() -> None:
 
     # Tending active with circulation fan at 0% min_circulation_pct turns circulation off cleanly
     tend_zero_circ = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower_targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
-            config=ControllerConfig(min_circulation_pct=0.0),
+            temp_c=24.5,
+            rh_pct=50.0,
             actuators=(
                 ActuatorStateSnapshot("fan.clip", ActuatorRole.CIRCULATION_FAN, True, 30.0),
             ),
+            config=ControllerConfig(min_circulation_pct=0.0),
             maintenance_pause_until=now + timedelta(minutes=15),
         )
     )
@@ -492,16 +483,15 @@ def test_circulation_quiet_hours_mold_override_and_inspection_status() -> None:
     )
     # Drying with mold_risk enforces 20% anti-stagnation floor even if drying_circulation_pct=10%
     dry_mold_circ = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=resolve_effective_targets(GrowthPhase.DRYING),
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 75.0),
-            config=ControllerConfig(drying_circulation_pct=10.0),
+        make_tick(
+            now,
+            phase=GrowthPhase.DRYING,
+            temp_c=19.0,
+            rh_pct=75.0,
             actuators=(
                 ActuatorStateSnapshot("fan.clip", ActuatorRole.CIRCULATION_FAN, True, 10.0),
             ),
+            config=ControllerConfig(drying_circulation_pct=10.0),
         )
     )
     assert next(
@@ -674,14 +664,15 @@ def test_ppfd_ramps_thermal_quantization_inspection_and_drying_quiet() -> None:
         light_intensity_mode=LightIntensityMode.PPFD_TARGET,
     )
     t0 = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(6, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=veg,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 55.0, ppfd_umol=100.0),
-            config=cfg_ppfd,
+            temp_c=24.0,
+            rh_pct=55.0,
+            ppfd_umol=100.0,
             actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),),
+            config=cfg_ppfd,
         )
     )
     assert t0.counters.ppfd_target_dim_pct == pytest.approx(75.0)
@@ -689,15 +680,16 @@ def test_ppfd_ramps_thermal_quantization_inspection_and_drying_quiet() -> None:
 
     # Tick 1 (10 min into 20 min sunrise, hardware reports 10%): ramps halfway to 75% -> 42.5%!
     t1 = evaluate_tick(
-        TickSnapshot(
-            now_utc=now + timedelta(minutes=10),
+        make_tick(
+            now + timedelta(minutes=10),
             local_time=time(6, 10),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=veg,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 55.0, ppfd_umol=100.0),
-            config=cfg_ppfd,
-            counters=t0.counters,
+            temp_c=24.0,
+            rh_pct=55.0,
+            ppfd_umol=100.0,
             actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 10.0),),
+            counters=t0.counters,
+            config=cfg_ppfd,
         )
     )
     assert t1.counters.ppfd_target_dim_pct == pytest.approx(75.0)
@@ -707,15 +699,16 @@ def test_ppfd_ramps_thermal_quantization_inspection_and_drying_quiet() -> None:
 
     # 2) PPFD_TARGET sunset ramp stays linear even when hardware reads back dimmed sunset value
     t_sun = evaluate_tick(
-        TickSnapshot(
-            now_utc=now + timedelta(hours=17, minutes=50),
+        make_tick(
+            now + timedelta(hours=17, minutes=50),
             local_time=time(23, 50),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=veg,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 55.0, ppfd_umol=200.0),
-            config=cfg_ppfd,
-            counters=t1.counters,
+            temp_c=24.0,
+            rh_pct=55.0,
+            ppfd_umol=200.0,
             actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 42.5),),
+            counters=t1.counters,
+            config=cfg_ppfd,
         )
     )
     assert t_sun.counters.ppfd_target_dim_pct == pytest.approx(75.0)
@@ -727,17 +720,18 @@ def test_ppfd_ramps_thermal_quantization_inspection_and_drying_quiet() -> None:
     counters_acc = PersistentCounters(ppfd_target_dim_pct=70.0)
     for step in range(4):
         tick = evaluate_tick(
-            TickSnapshot(
-                now_utc=now + timedelta(hours=6, seconds=30 * step),
+            make_tick(
+                now + timedelta(hours=6, seconds=30 * step),
                 local_time=time(12, 0),
-                operating_mode=OperatingMode.AUTOPILOT,
                 targets=flower,
-                growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 50.0, ppfd_umol=530.0),
-                config=cfg_ppfd,
-                counters=counters_acc,
+                temp_c=24.0,
+                rh_pct=50.0,
+                ppfd_umol=530.0,
                 actuators=(
                     ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 70.0),
                 ),
+                counters=counters_acc,
+                config=cfg_ppfd,
             )
         )
         counters_acc = tick.counters
@@ -747,28 +741,30 @@ def test_ppfd_ramps_thermal_quantization_inspection_and_drying_quiet() -> None:
     # 4) Thermal dimming & inspection dim preserve ppfd_target_dim_pct instead of collapsing it
     saved_target = counters_acc.ppfd_target_dim_pct
     t_hot = evaluate_tick(
-        TickSnapshot(
-            now_utc=now + timedelta(hours=7),
+        make_tick(
+            now + timedelta(hours=7),
             local_time=time(13, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 35.0, 50.0, ppfd_umol=500.0),
-            config=cfg_ppfd,
-            counters=counters_acc,
+            temp_c=35.0,
+            rh_pct=50.0,
+            ppfd_umol=500.0,
             actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 55.0),),
+            counters=counters_acc,
+            config=cfg_ppfd,
         )
     )
     assert t_hot.counters.ppfd_target_dim_pct == pytest.approx(saved_target)
     t_insp_ppfd = evaluate_tick(
-        TickSnapshot(
-            now_utc=now + timedelta(hours=7, minutes=1),
+        make_tick(
+            now + timedelta(hours=7, minutes=1),
             local_time=time(13, 1),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 50.0, ppfd_umol=100.0),
-            config=cfg_ppfd,
-            counters=t_hot.counters,
+            temp_c=24.0,
+            rh_pct=50.0,
+            ppfd_umol=100.0,
             actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 15.0),),
+            counters=t_hot.counters,
+            config=cfg_ppfd,
             inspection_light_until=now + timedelta(hours=7, minutes=10),
         )
     )
@@ -776,12 +772,12 @@ def test_ppfd_ramps_thermal_quantization_inspection_and_drying_quiet() -> None:
 
     # 5) INSPECTION_LIGHT outranks P3 cooling/dehumidifying status
     t_insp_cool = evaluate_tick(
-        TickSnapshot(
-            now_utc=now + timedelta(hours=6),
+        make_tick(
+            now + timedelta(hours=6),
             local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 28.0, 48.0),
+            temp_c=28.0,
+            rh_pct=48.0,
             actuators=(
                 ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 100.0),
                 ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 50.0),
@@ -794,12 +790,13 @@ def test_ppfd_ramps_thermal_quantization_inspection_and_drying_quiet() -> None:
     # 6) INSPECTION_LIGHT works in STANDBY / CURING and auto-turns OFF on exact expiry wakeup
     exp_at = now + timedelta(seconds=15)
     t_curing_on = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(12, 0),
             operating_mode=OperatingMode.STANDBY,
-            targets=resolve_effective_targets(GrowthPhase.CURING),
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 60.0),
+            phase=GrowthPhase.CURING,
+            temp_c=19.0,
+            rh_pct=60.0,
             actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),),
             inspection_light_until=exp_at,
         )
@@ -809,12 +806,13 @@ def test_ppfd_ramps_thermal_quantization_inspection_and_drying_quiet() -> None:
     assert next(c for c in t_curing_on.commands if c.role is ActuatorRole.GROW_LIGHT).turn_on
 
     t_curing_exp = evaluate_tick(
-        TickSnapshot(
-            now_utc=exp_at,
+        make_tick(
+            exp_at,
             local_time=time(12, 0, 15),
             operating_mode=OperatingMode.STANDBY,
-            targets=resolve_effective_targets(GrowthPhase.CURING),
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 60.0),
+            phase=GrowthPhase.CURING,
+            temp_c=19.0,
+            rh_pct=60.0,
             actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 15.0),),
             inspection_light_until=exp_at,
         )
@@ -826,20 +824,20 @@ def test_ppfd_ramps_thermal_quantization_inspection_and_drying_quiet() -> None:
 
     # 7) DRYING honors quiet_max_circulation_pct (< 25%) when not in mold_risk
     dry_quiet = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(23, 30),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=resolve_effective_targets(GrowthPhase.DRYING),
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 58.0),
+            phase=GrowthPhase.DRYING,
+            temp_c=19.0,
+            rh_pct=58.0,
+            actuators=(
+                ActuatorStateSnapshot("fan.clip", ActuatorRole.CIRCULATION_FAN, True, 25.0),
+            ),
             config=ControllerConfig(
                 quiet_hours_enabled=True,
                 quiet_hours_start=time(22, 0),
                 quiet_hours_end=time(7, 0),
                 quiet_max_circulation_pct=15.0,
-            ),
-            actuators=(
-                ActuatorStateSnapshot("fan.clip", ActuatorRole.CIRCULATION_FAN, True, 25.0),
             ),
         )
     )
@@ -863,30 +861,30 @@ def test_ppfd_ceiling_occlusion_shared_power_standby_stability_and_arbiter_setpo
         light_intensity_mode=LightIntensityMode.PPFD_TARGET,
     )
     weak_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=seedling,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 66.0, ppfd_umol=90.0),
-            config=cfg_ppfd,
-            counters=PersistentCounters(ppfd_target_dim_pct=89.0),
+            temp_c=24.5,
+            rh_pct=66.0,
+            ppfd_umol=90.0,
             actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 89.0),),
+            counters=PersistentCounters(ppfd_target_dim_pct=89.0),
+            config=cfg_ppfd,
         )
     )
     assert weak_res.counters.ppfd_target_dim_pct == pytest.approx(90.0)
     assert not any(ev.code == "ppfd_sensor_occluded" for ev in weak_res.safety_events)
 
     occ_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=seedling,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 66.0, ppfd_umol=4.0),
-            config=cfg_ppfd,
-            counters=PersistentCounters(ppfd_target_dim_pct=65.0),
+            temp_c=24.5,
+            rh_pct=66.0,
+            ppfd_umol=4.0,
             actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 65.0),),
+            counters=PersistentCounters(ppfd_target_dim_pct=65.0),
+            config=cfg_ppfd,
         )
     )
     assert occ_res.counters.ppfd_target_dim_pct == pytest.approx(65.0)
@@ -903,12 +901,11 @@ def test_ppfd_ceiling_occlusion_shared_power_standby_stability_and_arbiter_setpo
     # 2) Inspection light expiring in dark period & shared power sensor:
     # zero false grow_light_stuck_on, zero false empty_tank, and deduplicated kWh.
     insp_exp = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(2, 10),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=resolve_effective_targets(GrowthPhase.EARLY_FLOWER),
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 20.5, 50.0),
+            temp_c=20.5,
+            rh_pct=50.0,
             actuators=(
                 ActuatorStateSnapshot(
                     "light.led",
@@ -953,15 +950,14 @@ def test_ppfd_ceiling_occlusion_shared_power_standby_stability_and_arbiter_setpo
         ),
     )
     shared_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(2, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=resolve_effective_targets(GrowthPhase.EARLY_FLOWER),
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 20.5, 50.0),
-            config=ControllerConfig(carbon_filter_installed=False),
-            counters=PersistentCounters(last_tick_utc=now - timedelta(minutes=10)),
+            temp_c=20.5,
+            rh_pct=50.0,
             actuators=shared_acts,
+            counters=PersistentCounters(last_tick_utc=now - timedelta(minutes=10)),
+            config=ControllerConfig(carbon_filter_installed=False),
         )
     )
     assert not any(ev.code == "grow_light_stuck_on" for ev in shared_res.safety_events)
@@ -973,12 +969,12 @@ def test_ppfd_ceiling_occlusion_shared_power_standby_stability_and_arbiter_setpo
 
     # 3) Standby mode reports drying_equilibrium_reached=True & integrates DLI from live PPFD!
     stby_dry = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
+        make_tick(
+            now,
             operating_mode=OperatingMode.STANDBY,
-            targets=resolve_effective_targets(GrowthPhase.DRYING),
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 60.0),
+            phase=GrowthPhase.DRYING,
+            temp_c=19.0,
+            rh_pct=60.0,
             counters=PersistentCounters(
                 drying_equilibrium_hours=23.95,
                 last_tick_utc=now - timedelta(minutes=6),
@@ -988,12 +984,13 @@ def test_ppfd_ceiling_occlusion_shared_power_standby_stability_and_arbiter_setpo
     assert stby_dry.drying_equilibrium_reached is True
 
     stby_dli = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
+        make_tick(
+            now,
             operating_mode=OperatingMode.STANDBY,
-            targets=resolve_effective_targets(GrowthPhase.EARLY_VEG),
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 62.0, ppfd_umol=500.0),
+            phase=GrowthPhase.EARLY_VEG,
+            temp_c=24.5,
+            rh_pct=62.0,
+            ppfd_umol=500.0,
             counters=PersistentCounters(last_tick_utc=now - timedelta(minutes=10)),
         )
     )
@@ -1001,12 +998,10 @@ def test_ppfd_ceiling_occlusion_shared_power_standby_stability_and_arbiter_setpo
 
     # 4) Stability score penalizes 38 °C / 78% RH (despite VPD ~1.35 kPa!) & Curing RH deviation
     hot_humid = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=resolve_effective_targets(GrowthPhase.EARLY_FLOWER),
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 38.0, 78.0),
+        make_tick(
+            now,
+            temp_c=38.0,
+            rh_pct=78.0,
             counters=PersistentCounters(last_tick_utc=now - timedelta(minutes=5)),
         )
     )
@@ -1014,12 +1009,12 @@ def test_ppfd_ceiling_occlusion_shared_power_standby_stability_and_arbiter_setpo
     assert hot_humid.counters.run_stability_hours > 0.0
 
     cure_off = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
+        make_tick(
+            now,
             operating_mode=OperatingMode.STANDBY,
-            targets=resolve_effective_targets(GrowthPhase.CURING),
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 75.0),
+            phase=GrowthPhase.CURING,
+            temp_c=19.0,
+            rh_pct=75.0,
             counters=PersistentCounters(last_tick_utc=now - timedelta(minutes=5)),
         )
     )
@@ -1069,14 +1064,14 @@ def test_inspection_light_never_interrupts_photoperiod_flower_dark_period(
     """Inspection light stays off in guarded flowering dark periods but works elsewhere."""
     now = datetime(2026, 6, 15, 23, 0, tzinfo=UTC)
     tick = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(23, 0),
+        make_tick(
+            now,
             operating_mode=operating_mode,
             targets=resolve_effective_targets(phase, genetics=genetics, autoflower_hours_on=18.0),
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 21.0, 50.0),
-            config=ControllerConfig(lights_on_time=time(1, 0)),
+            temp_c=21.0,
+            rh_pct=50.0,
             actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),),
+            config=ControllerConfig(lights_on_time=time(1, 0)),
             inspection_light_until=now + timedelta(minutes=10),
         )
     )
@@ -1096,12 +1091,12 @@ def test_advisor_power_faults_standby_photo_quiet_early_returns_and_dst() -> Non
 
     # 1) Advisor mode skips power-loss watchdog against un-dispatched advisory commands
     adv_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
+        make_tick(
+            now,
             operating_mode=OperatingMode.ADVISOR,
-            targets=resolve_effective_targets(GrowthPhase.EARLY_VEG),
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 17.0, 55.0),
+            phase=GrowthPhase.EARLY_VEG,
+            temp_c=17.0,
+            rh_pct=55.0,
             actuators=(
                 ActuatorStateSnapshot(
                     actuator_id="switch.heater",
@@ -1116,14 +1111,13 @@ def test_advisor_power_faults_standby_photo_quiet_early_returns_and_dst() -> Non
     assert not any(ev.code.startswith("heater_no_power") for ev in adv_res.safety_events)
 
     # 2) Standby dark-period inspection sets is_lights_on=True while photoperiod stays dark
-    stby_snap = TickSnapshot(
-        now_utc=now,
+    stby_snap = make_tick(
+        now,
         local_time=time(2, 0),
-        local_dt=datetime.combine(now.date(), time(2, 0), tzinfo=UTC),
         operating_mode=OperatingMode.STANDBY,
-        targets=resolve_effective_targets(GrowthPhase.EARLY_VEG),
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 55.0),
-        inspection_light_until=now + timedelta(minutes=5),
+        phase=GrowthPhase.EARLY_VEG,
+        temp_c=23.0,
+        rh_pct=55.0,
         actuators=(
             ActuatorStateSnapshot(
                 actuator_id="light.grow",
@@ -1131,6 +1125,8 @@ def test_advisor_power_faults_standby_photo_quiet_early_returns_and_dst() -> Non
                 is_on=False,
             ),
         ),
+        inspection_light_until=now + timedelta(minutes=5),
+        local_dt=datetime.combine(now.date(), time(2, 0), tzinfo=UTC),
     )
     stby_res = evaluate_tick(stby_snap)
     assert stby_res.is_lights_on is True
@@ -1217,12 +1213,12 @@ def test_standby_inspection_dark_transition_zero_dim_dli_and_dst_window() -> Non
     pre_dark = datetime(2026, 6, 15, 17, 59, 45, tzinfo=UTC)
     insp_until = datetime(2026, 6, 15, 18, 5, 0, tzinfo=UTC)
     t_before = evaluate_tick(
-        TickSnapshot(
-            now_utc=pre_dark,
-            local_time=time(17, 59, 45),
+        make_tick(
+            pre_dark,
             operating_mode=OperatingMode.STANDBY,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 50.0),
+            temp_c=24.0,
+            rh_pct=50.0,
             actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 15.0),),
             inspection_light_until=insp_until,
         )
@@ -1231,12 +1227,12 @@ def test_standby_inspection_dark_transition_zero_dim_dli_and_dst_window() -> Non
 
     at_dark = datetime(2026, 6, 15, 18, 0, 0, tzinfo=UTC)
     t_at_dark = evaluate_tick(
-        TickSnapshot(
-            now_utc=at_dark,
-            local_time=time(18, 0, 0),
+        make_tick(
+            at_dark,
             operating_mode=OperatingMode.STANDBY,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 50.0),
+            temp_c=24.0,
+            rh_pct=50.0,
             actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 15.0),),
             inspection_light_until=insp_until,
         )
@@ -1250,12 +1246,12 @@ def test_standby_inspection_dark_transition_zero_dim_dli_and_dst_window() -> Non
     # Opening tent door during daytime P0 thermal shutoff must NOT fire flowering dark alert
     day_now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     t_hot_door = evaluate_tick(
-        TickSnapshot(
-            now_utc=day_now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            day_now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 44.0, 45.0, contact_open=True),
+            temp_c=44.0,
+            rh_pct=45.0,
+            contact_open=True,
             actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),),
         )
     )
@@ -1263,36 +1259,36 @@ def test_standby_inspection_dark_transition_zero_dim_dli_and_dst_window() -> Non
 
     # Dimmer reporting is_on=True with level_pct=0.0 must NOT be coerced to 100.0%
     t_zero_dim_ppfd = evaluate_tick(
-        TickSnapshot(
-            now_utc=day_now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=resolve_effective_targets(GrowthPhase.SEEDLING),
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 66.0, ppfd_umol=250.0),
+        make_tick(
+            day_now,
+            phase=GrowthPhase.SEEDLING,
+            temp_c=24.5,
+            rh_pct=66.0,
+            ppfd_umol=250.0,
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 0.0),),
             config=ControllerConfig(
                 light_intensity_mode=LightIntensityMode.PPFD_TARGET,
                 sunrise_ramp_minutes=0.0,
                 sunset_ramp_minutes=0.0,
             ),
-            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 0.0),),
         )
     )
     assert t_zero_dim_ppfd.counters.ppfd_target_dim_pct is not None
     assert t_zero_dim_ppfd.counters.ppfd_target_dim_pct < 50.0
 
     t_zero_dim_adv = evaluate_tick(
-        TickSnapshot(
-            now_utc=day_now,
-            local_time=time(12, 0),
+        make_tick(
+            day_now,
             operating_mode=OperatingMode.ADVISOR,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 50.0),
-            config=ControllerConfig(nominal_ppfd_umol=1000.0),
+            temp_c=24.0,
+            rh_pct=50.0,
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 0.0),),
             counters=PersistentCounters(
                 accumulated_dli_mol_m2_d=0.0,
                 last_tick_utc=day_now - timedelta(minutes=10),
             ),
-            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 0.0),),
+            config=ControllerConfig(nominal_ppfd_umol=1000.0),
         )
     )
     assert t_zero_dim_adv.counters.accumulated_dli_mol_m2_d == 0.0
@@ -1300,30 +1296,31 @@ def test_standby_inspection_dark_transition_zero_dim_dli_and_dst_window() -> Non
     # Standby with OFF light crossing lights-off must not integrate phantom DLI,
     # and nighttime standby inspection light must evaluate stability against night temp band.
     t_standby_off_cross = evaluate_tick(
-        TickSnapshot(
-            now_utc=datetime(2026, 6, 15, 18, 0, 15, tzinfo=UTC),
-            local_time=time(18, 0, 15),
+        make_tick(
+            datetime(2026, 6, 15, 18, 0, 15, tzinfo=UTC),
             operating_mode=OperatingMode.STANDBY,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 50.0),
-            config=ControllerConfig(nominal_ppfd_umol=1000.0),
+            temp_c=24.0,
+            rh_pct=50.0,
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),),
             counters=PersistentCounters(
                 accumulated_dli_mol_m2_d=0.0,
                 last_tick_utc=datetime(2026, 6, 15, 17, 59, 45, tzinfo=UTC),
             ),
-            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),),
+            config=ControllerConfig(nominal_ppfd_umol=1000.0),
         )
     )
     assert t_standby_off_cross.counters.accumulated_dli_mol_m2_d == 0.0
 
     night_now = datetime(2026, 6, 15, 2, 0, tzinfo=UTC)
+    # Night temp 21.0-22.0 °C, day temp 24.5-25.5 °C
     t_standby_insp_night = evaluate_tick(
-        TickSnapshot(
-            now_utc=night_now,
-            local_time=time(2, 0),
+        make_tick(
+            night_now,
             operating_mode=OperatingMode.STANDBY,
-            targets=veg,  # night temp 21.0-22.0 °C, day temp 24.5-25.5 °C
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 21.5, 62.0),
+            targets=veg,
+            temp_c=21.5,
+            rh_pct=62.0,
             inspection_light_until=night_now + timedelta(minutes=5),
             actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),),
         )
@@ -1533,12 +1530,11 @@ def test_light_scheduler_dark_guard_defense_in_depth_and_multi_lamp_wattage_guar
     settled = now - timedelta(minutes=10)
     flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER, genetics=GeneticsType.PHOTOPERIOD)
     day_second_burnt = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 50.0),
+            temp_c=24.0,
+            rh_pct=50.0,
             actuators=(
                 ActuatorStateSnapshot(
                     "light.grow_1",
@@ -1562,12 +1558,11 @@ def test_light_scheduler_dark_guard_defense_in_depth_and_multi_lamp_wattage_guar
     assert any(ev.code == "grow_light_no_power" for ev in day_second_burnt.safety_events)
 
     both_burnt = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 50.0),
+            temp_c=24.0,
+            rh_pct=50.0,
             actuators=(
                 ActuatorStateSnapshot(
                     "light.grow_1",
@@ -1591,12 +1586,12 @@ def test_light_scheduler_dark_guard_defense_in_depth_and_multi_lamp_wattage_guar
     assert sum(1 for ev in both_burnt.safety_events if ev.code == "grow_light_no_power") == 1
 
     night_second_stuck = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(22, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 20.0, 50.0),
+            temp_c=20.0,
+            rh_pct=50.0,
             actuators=(
                 ActuatorStateSnapshot(
                     "light.grow_1",

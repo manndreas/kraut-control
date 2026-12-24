@@ -29,9 +29,6 @@ from custom_components.kraut_control.engine import (
     LightsOnShiftState,
     OperatingMode,
     PersistentCounters,
-    TickSnapshot,
-    ZoneEnvironment,
-    ZoneKind,
     advance_lights_on_shift,
     create_lights_on_shift,
     default_phase_plan_days,
@@ -55,7 +52,7 @@ from custom_components.kraut_control.logbook import format_activity_message
 from custom_components.kraut_control.persistence import StoredGrowboxState
 from custom_components.kraut_control.runs.lifecycle import apply_finish_run, apply_start_new_run
 
-from ._helpers import make_growbox_entry
+from ._helpers import make_growbox_entry, make_tick
 
 
 def test_shortest_delta_and_time_wrap_across_midnight() -> None:
@@ -118,13 +115,12 @@ def test_gradual_shift_later_extends_darkness_and_completes_in_flowering() -> No
     cursor_local = start_local
     for _ in range(5 * 24 * 4):
         cur_utc = cursor_local.astimezone(UTC)
-        snap = TickSnapshot(
-            now_utc=cur_utc,
+        snap = make_tick(
+            cur_utc,
             local_time=cursor_local.time(),
-            local_dt=cursor_local,
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 50.0),
+            temp_c=24.0,
+            rh_pct=50.0,
             actuators=(
                 ActuatorStateSnapshot(
                     actuator_id="light.grow",
@@ -134,6 +130,7 @@ def test_gradual_shift_later_extends_darkness_and_completes_in_flowering() -> No
             ),
             counters=counters,
             config=cfg,
+            local_dt=cursor_local,
         )
         res = evaluate_tick(snap)
         counters = res.counters
@@ -231,15 +228,15 @@ def test_gradual_shift_earlier_shortens_light_preserves_full_12h_dark_and_purge(
     cursor_local = start_local
     for _ in range(5 * 24 * 4):
         cur_utc = cursor_local.astimezone(UTC)
-        snap = TickSnapshot(
-            now_utc=cur_utc,
+        snap = make_tick(
+            cur_utc,
             local_time=cursor_local.time(),
-            local_dt=cursor_local,
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 50.0),
+            temp_c=24.0,
+            rh_pct=50.0,
             counters=counters,
             config=cfg,
+            local_dt=cursor_local,
         )
         res = evaluate_tick(snap)
         counters = res.counters
@@ -804,18 +801,18 @@ def test_gradual_shift_dst_spring_forward_and_earlier_shift_outage_preserve_dark
     # End-to-end tick at Day 2 05:35 confirms the flowering grow light stays OFF.
     wake_dark_local = datetime(2026, 6, 2, 5, 35, tzinfo=tz)
     res_wake = evaluate_tick(
-        TickSnapshot(
-            now_utc=wake_dark_local.astimezone(UTC),
+        make_tick(
+            wake_dark_local.astimezone(UTC),
             local_time=wake_dark_local.time(),
-            local_dt=wake_dark_local,
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=resolve_effective_targets(
                 GrowthPhase.EARLY_FLOWER, genetics=GeneticsType.PHOTOPERIOD
             ),
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 20.0, 50.0),
+            temp_c=20.0,
+            rh_pct=50.0,
             actuators=(ActuatorStateSnapshot("light.grow", ActuatorRole.GROW_LIGHT, False, 0.0),),
             counters=PersistentCounters(lights_on_shift=earlier_shift),
             config=ControllerConfig(lights_on_time=time(6, 0)),
+            local_dt=wake_dark_local,
         )
     )
     assert res_wake.is_lights_on is False

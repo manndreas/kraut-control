@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -54,12 +54,8 @@ from custom_components.kraut_control.engine import (
     ActuatorStateSnapshot,
     EnergyCounters,
     GrowthPhase,
-    OperatingMode,
     PersistentCounters,
     RoleLoadCounters,
-    TickSnapshot,
-    ZoneEnvironment,
-    ZoneKind,
     evaluate_tick,
     resolve_effective_targets,
 )
@@ -70,7 +66,7 @@ from custom_components.kraut_control.runs.export import (
     format_export_markdown,
 )
 
-from ._helpers import make_growbox_entry
+from ._helpers import make_growbox_entry, make_tick
 
 
 def test_engine_tracks_unmet_demand_hours_and_store_roundtrip() -> None:
@@ -81,15 +77,15 @@ def test_engine_tracks_unmet_demand_hours_and_store_roundtrip() -> None:
 
     # Warm & humid tent with hotter/wetter lung room -> both cooling & drying saturated
     res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 28.5, 68.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 29.0, 72.0),
-            counters=prev,
+            temp_c=28.5,
+            rh_pct=68.0,
+            lung_temp_c=29.0,
+            lung_rh_pct=72.0,
             actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),),
+            counters=prev,
         )
     )
     ud = res.counters.unmet_demand

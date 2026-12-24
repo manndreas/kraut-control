@@ -24,7 +24,6 @@ from custom_components.kraut_control.engine import (
     RangeBand,
     SubstrateType,
     TickResult,
-    TickSnapshot,
     ZoneEnvironment,
     ZoneKind,
     get_phase_profile,
@@ -33,6 +32,8 @@ from custom_components.kraut_control.engine import (
 )
 from custom_components.kraut_control.engine.models import SafetyEvent
 from custom_components.kraut_control.engine.profiles import ppfd_from_dli
+
+from ._helpers import make_tick
 
 
 def test_engine_and_const_are_pure_and_clock_free() -> None:
@@ -233,8 +234,8 @@ def test_immutable_tick_snapshot_and_result_contract() -> None:
     """Verify immutable snapshot-in / decision-out data structures for engine ticks."""
     now = datetime(2026, 12, 9, 20, 0, tzinfo=UTC)
     targets = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
-    snap = TickSnapshot(
-        now_utc=now,
+    snap = make_tick(
+        now,
         local_time=time(21, 0),
         operating_mode=OperatingMode.ADVISOR,
         targets=targets,

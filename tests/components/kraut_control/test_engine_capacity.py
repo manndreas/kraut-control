@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -26,9 +26,6 @@ from custom_components.kraut_control.engine import (
     PriorityTier,
     RoleLoadCounters,
     SharedLungRoomTargets,
-    TickSnapshot,
-    ZoneEnvironment,
-    ZoneKind,
     arbitrate_lung_room,
     evaluate_tick,
     reconcile_lung_room_assist,
@@ -42,6 +39,8 @@ from custom_components.kraut_control.engine.capacity import (
 )
 from custom_components.kraut_control.engine.models import UnmetDemandCounters
 from tools.simulate_climate import run_simulation
+
+from ._helpers import make_tick
 
 
 def test_binary_appliance_saturation_debounce_decay_and_suppression() -> None:
@@ -58,13 +57,14 @@ def test_binary_appliance_saturation_debounce_decay_and_suppression() -> None:
     res = None
     for idx in range(4):
         tick_now = now + timedelta(minutes=10 * idx)
-        snap = TickSnapshot(
-            now_utc=tick_now,
+        snap = make_tick(
+            tick_now,
             local_time=tick_now.time(),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=veg,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 82.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 24.0, 80.0),
+            temp_c=24.0,
+            rh_pct=82.0,
+            lung_temp_c=24.0,
+            lung_rh_pct=80.0,
             actuators=actuators,
             counters=counters,
         )
@@ -81,13 +81,14 @@ def test_binary_appliance_saturation_debounce_decay_and_suppression() -> None:
     # 2) Returning in-band decays the saturation timer at 2x speed and clears at_capacity
     calm_now = now + timedelta(minutes=45)
     calm_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=calm_now,
+        make_tick(
+            calm_now,
             local_time=calm_now.time(),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=veg,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 62.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 50.0),
+            temp_c=24.0,
+            rh_pct=62.0,
+            lung_temp_c=22.0,
+            lung_rh_pct=50.0,
             actuators=actuators,
             counters=counters,
         )
@@ -109,13 +110,13 @@ def test_binary_appliance_saturation_debounce_decay_and_suppression() -> None:
             saturation_active_seconds=((role.value, 1500.0),),
         )
         r = evaluate_tick(
-            TickSnapshot(
-                now_utc=now,
-                local_time=time(12, 0),
-                operating_mode=OperatingMode.AUTOPILOT,
+            make_tick(
+                now,
                 targets=veg,
-                growbox=ZoneEnvironment(ZoneKind.GROWBOX, tent_t, 60.0),
-                lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, room_t, 55.0),
+                temp_c=tent_t,
+                rh_pct=60.0,
+                lung_temp_c=room_t,
+                lung_rh_pct=55.0,
                 actuators=(ActuatorStateSnapshot(act_id, role, True),),
                 counters=c,
             )
@@ -131,13 +132,13 @@ def test_binary_appliance_saturation_debounce_decay_and_suppression() -> None:
         saturation_active_seconds=((ActuatorRole.HUMIDIFIER.value, 1500.0),),
     )
     r_hum = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=veg,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 35.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 23.0, 35.0),
+            temp_c=24.5,
+            rh_pct=35.0,
+            lung_temp_c=23.0,
+            lung_rh_pct=35.0,
             actuators=(ActuatorStateSnapshot("switch.hum", ActuatorRole.HUMIDIFIER, True),),
             counters=c_hum,
         )
@@ -147,12 +148,11 @@ def test_binary_appliance_saturation_debounce_decay_and_suppression() -> None:
 
     # 5) Tending & degraded sensors preserve role_load without advancing saturation
     degraded_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now + timedelta(minutes=10),
-            local_time=time(12, 10),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now + timedelta(minutes=10),
             targets=veg,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, None, None),
+            temp_c=None,
+            rh_pct=None,
             actuators=(ActuatorStateSnapshot("switch.hum", ActuatorRole.HUMIDIFIER, True),),
             counters=r_hum.counters,
         )
@@ -174,13 +174,13 @@ def test_exhaust_and_grow_light_capacity_and_user_cap_suppression() -> None:
         climate_loop=ClimateLoopState(exhaust_saturated_seconds=180.0),
     )
     r_exh_sat = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 30.0, 50.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 45.0),
+            temp_c=30.0,
+            rh_pct=50.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=45.0,
             actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),),
             counters=c_exh,
         )
@@ -190,13 +190,13 @@ def test_exhaust_and_grow_light_capacity_and_user_cap_suppression() -> None:
 
     # 2) Same warm tent with max_exhaust_pct=60 -> user_limited, NEVER exhaust saturated_hours!
     r_exh_cap = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 30.0, 50.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 45.0),
+            temp_c=30.0,
+            rh_pct=50.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=45.0,
             actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 60.0),),
             counters=PersistentCounters(
                 run_started_at=now,
@@ -214,12 +214,12 @@ def test_exhaust_and_grow_light_capacity_and_user_cap_suppression() -> None:
 
     # 3) Grow light PPFD_TARGET at 100% below target without cap -> light at_capacity
     r_light_weak = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.0, 50.0, ppfd_umol=400.0),
+            temp_c=25.0,
+            rh_pct=50.0,
+            ppfd_umol=400.0,
             actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 100.0),),
             counters=PersistentCounters(
                 run_started_at=now,
@@ -238,12 +238,12 @@ def test_exhaust_and_grow_light_capacity_and_user_cap_suppression() -> None:
 
     # 4) Same low PPFD with max_light_intensity_pct=70 -> user_limited, NOT light_too_weak
     r_light_capped = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.0, 50.0, ppfd_umol=400.0),
+            temp_c=25.0,
+            rh_pct=50.0,
+            ppfd_umol=400.0,
             actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 70.0),),
             counters=PersistentCounters(
                 run_started_at=now,
@@ -264,12 +264,11 @@ def test_exhaust_and_grow_light_capacity_and_user_cap_suppression() -> None:
 
     # 5) Grow light P1 thermal dimming tracks thermal_dimming_hours
     r_light_hot = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 35.0, 50.0),
+            temp_c=35.0,
+            rh_pct=50.0,
             actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 80.0),),
             counters=PersistentCounters(
                 run_started_at=now,
@@ -282,12 +281,11 @@ def test_exhaust_and_grow_light_capacity_and_user_cap_suppression() -> None:
 
     # 6) Circulation user_limited tracking
     r_circ_cap = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.0, 72.0),
+            temp_c=25.0,
+            rh_pct=72.0,
             actuators=(
                 ActuatorStateSnapshot("fan.circ", ActuatorRole.CIRCULATION_FAN, True, 50.0),
             ),
@@ -398,16 +396,16 @@ def test_lung_room_assist_reconciliation_stops_hiding_sustained_shortfall() -> N
 
     # 1) KWL cooling boost with residual 0.8 C warm tent (inside old 0.5-1.2 C blind spot!):
     #    after 30 min continuous assist, unmet_cooling_hours is preserved & room_ventilation at_capacity
-    snap_kwl = TickSnapshot(
-        now_utc=now,
-        local_time=time(12, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
+    snap_kwl = make_tick(
+        now,
         targets=flower,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.8, 51.0),
-        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 25.5, 50.0),
-        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 18.0, 45.0),
+        temp_c=25.8,
+        rh_pct=51.0,
+        lung_temp_c=25.5,
+        lung_rh_pct=50.0,
+        outdoor_temp_c=18.0,
+        outdoor_rh_pct=45.0,
         actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),),
-        config=ControllerConfig(max_room_ventilation_pct=100.0),
         counters=PersistentCounters(
             run_started_at=now - timedelta(hours=10),
             phase_started_at=now - timedelta(hours=10),
@@ -416,6 +414,7 @@ def test_lung_room_assist_reconciliation_stops_hiding_sustained_shortfall() -> N
             saturation_active_seconds=(("room_assist:cooler", 1500.0),),
             unmet_demand=UnmetDemandCounters(observed_hours=10.0, unmet_cooling_hours=1.0),
         ),
+        config=ControllerConfig(max_room_ventilation_pct=100.0),
     )
     raw_kwl = evaluate_tick(snap_kwl, growbox_id="tent_a")
     assert raw_kwl.lung_room_demand is not None
@@ -433,16 +432,16 @@ def test_lung_room_assist_reconciliation_stops_hiding_sustained_shortfall() -> N
     assert dict(rec_kwl.counters.role_load)["room_ventilation"].saturated_hours > 0.0
 
     # 1b) With default 75% KWL cap, user_limited takes precedence and suppresses at_capacity
-    snap_kwl_capped = TickSnapshot(
-        now_utc=now,
-        local_time=time(12, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
+    snap_kwl_capped = make_tick(
+        now,
         targets=flower,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.8, 51.0),
-        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 25.5, 50.0),
-        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 18.0, 45.0),
+        temp_c=25.8,
+        rh_pct=51.0,
+        lung_temp_c=25.5,
+        lung_rh_pct=50.0,
+        outdoor_temp_c=18.0,
+        outdoor_rh_pct=45.0,
         actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),),
-        config=ControllerConfig(max_room_ventilation_pct=75.0),
         counters=PersistentCounters(
             run_started_at=now - timedelta(hours=10),
             phase_started_at=now - timedelta(hours=10),
@@ -452,6 +451,7 @@ def test_lung_room_assist_reconciliation_stops_hiding_sustained_shortfall() -> N
             saturation_active_seconds=(("room_assist:cooler", 1500.0),),
             unmet_demand=UnmetDemandCounters(observed_hours=10.0, unmet_cooling_hours=1.0),
         ),
+        config=ControllerConfig(max_room_ventilation_pct=75.0),
     )
     raw_kwl_cap = evaluate_tick(snap_kwl_capped, growbox_id="tent_a")
     assert raw_kwl_cap.lung_room_demand is not None
@@ -466,13 +466,13 @@ def test_lung_room_assist_reconciliation_stops_hiding_sustained_shortfall() -> N
 
     # 2) Dedicated room dehumidifier running continuously for 30 min while tent stays humid:
     #    unmet_dehumidify rolls back (hardware IS installed), role_load['dehumidifier'].saturated_hours rises!
-    snap_room_dehum = TickSnapshot(
-        now_utc=now,
-        local_time=time(12, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
+    snap_room_dehum = make_tick(
+        now,
         targets=flower,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 68.0),
-        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 24.0, 66.0),
+        temp_c=24.0,
+        rh_pct=68.0,
+        lung_temp_c=24.0,
+        lung_rh_pct=66.0,
         actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),),
         counters=PersistentCounters(
             run_started_at=now - timedelta(hours=10),
@@ -544,13 +544,14 @@ def test_capacity_advisor_zero_cycles_dual_separation_and_realistic_lung_ratio()
     flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # RH 48-52%, max 58%
 
     # 1) Advisor mode: unsent dehumidifier ON plan must NOT count phantom cycles or demand hours
-    advisor_snap = TickSnapshot(
-        now_utc=now,
-        local_time=time(12, 0),
+    advisor_snap = make_tick(
+        now,
         operating_mode=OperatingMode.ADVISOR,
         targets=flower,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 68.0),
-        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 24.0, 66.0),
+        temp_c=24.0,
+        rh_pct=68.0,
+        lung_temp_c=24.0,
+        lung_rh_pct=66.0,
         actuators=(
             ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),
             ActuatorStateSnapshot("dehum.tent", ActuatorRole.DEHUMIDIFIER, False),
@@ -594,13 +595,13 @@ def test_capacity_advisor_zero_cycles_dual_separation_and_realistic_lung_ratio()
 
     # 2) Dual tent + lung-room dehumidifiers: tent credits "dehumidifier", room credits "lung_room:dehumidifier",
     #    and demand_hours accumulates BEFORE 30-min saturation so saturation ratio stays < 100%!
-    dual_snap_early = TickSnapshot(
-        now_utc=now,
-        local_time=time(12, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
+    dual_snap_early = make_tick(
+        now,
         targets=flower,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 68.0),
-        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 24.0, 66.0),
+        temp_c=24.0,
+        rh_pct=68.0,
+        lung_temp_c=24.0,
+        lung_rh_pct=66.0,
         actuators=(
             ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),
             ActuatorStateSnapshot("dehum.tent", ActuatorRole.DEHUMIDIFIER, True),
@@ -629,13 +630,13 @@ def test_capacity_advisor_zero_cycles_dual_separation_and_realistic_lung_ratio()
     assert loads_early["lung_room:dehumidifier"].saturated_hours == 0.0
 
     # Later tick after room dehumidifier hits 1800s -> saturated_hours < demand_hours (< 100% ratio)
-    dual_snap_sat = TickSnapshot(
-        now_utc=now + timedelta(minutes=5),
-        local_time=time(12, 5),
-        operating_mode=OperatingMode.AUTOPILOT,
+    dual_snap_sat = make_tick(
+        now + timedelta(minutes=5),
         targets=flower,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 68.0),
-        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 24.0, 66.0),
+        temp_c=24.0,
+        rh_pct=68.0,
+        lung_temp_c=24.0,
+        lung_rh_pct=66.0,
         actuators=(
             ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),
             ActuatorStateSnapshot("dehum.tent", ActuatorRole.DEHUMIDIFIER, True),
@@ -665,13 +666,13 @@ def test_capacity_advisor_zero_cycles_dual_separation_and_realistic_lung_ratio()
     assert dict(rec_sat.capacity_states)["lung_room:dehumidifier"] == "at_capacity"
 
     # 3) Tending pause preserves room_assist:* timer across both evaluate_tick and reconcile_lung_room_assist
-    tending_snap = TickSnapshot(
-        now_utc=now + timedelta(minutes=10),
-        local_time=time(12, 10),
-        operating_mode=OperatingMode.AUTOPILOT,
+    tending_snap = make_tick(
+        now + timedelta(minutes=10),
         targets=flower,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 68.0),
-        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 24.0, 66.0),
+        temp_c=24.0,
+        rh_pct=68.0,
+        lung_temp_c=24.0,
+        lung_rh_pct=66.0,
         actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),),
         counters=PersistentCounters(
             last_tick_utc=now + timedelta(minutes=5),

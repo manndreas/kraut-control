@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
 from homeassistant import config_entries
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
@@ -39,11 +40,11 @@ from custom_components.kraut_control.engine import (
 )
 from custom_components.kraut_control.identifiers import entity_unique_id
 
-from ._helpers import make_growbox_entry
+from ._helpers import FakeWsConnection, make_growbox_entry
 from ._widget_test_helpers import setup_widget_tent as _setup_widget_tent
 
 
-async def test_step1_mold_alert_detail_and_layout_edge_branches(hass: HomeAssistant) -> None:
+async def test_mold_alert_detail_and_layout_edge_branches(hass: HomeAssistant) -> None:
     """Cover mold alert detail attributes, lung-room status fallback, and fine-offset spans."""
     from dataclasses import replace
 
@@ -215,45 +216,37 @@ async def test_step1_mold_alert_detail_and_layout_edge_branches(hass: HomeAssist
     assert sec_span2 is not None and sec_span2["column_span"] == 2
 
 
-async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant) -> None:
-    """Verify run overview widget, energy/cost forecast, AKF wear bar, WS, and AKF reset."""
-    from dataclasses import replace
+@pytest.mark.parametrize(
+    ("score", "expected"),
+    [(90.0, "good"), (75.0, "warn"), (62.0, "poor")],
+)
+def test_run_overview_stability_level_classifier(score: float, expected: str) -> None:
+    """Verify stability level thresholds across good/warn/poor bands."""
+    from custom_components.kraut_control.coordinator.read_models import classify_stability_level
 
-    from homeassistant.helpers import entity_registry as er
+    assert days_since(None, dt_util.utcnow()) == 1
+    assert classify_stability_level(score) == expected
+
+
+@pytest.mark.parametrize(
+    ("wear_pct", "expected"),
+    [(40.0, "ok"), (85.0, "warning"), (97.0, "replace")],
+)
+def test_run_overview_akf_status_classifier(wear_pct: float, expected: str) -> None:
+    """Verify AKF wear status thresholds across ok/warning/replace bands."""
+    from custom_components.kraut_control.coordinator.read_models import _classify_akf_status
+
+    assert _classify_akf_status(wear_pct) == expected
+
+
+async def _setup_run_widget_tent(hass: HomeAssistant) -> Any:
+    """Set up an autoflower run-overview growbox with seeded energy, AKF, and stability counters."""
+    from dataclasses import replace
 
     from custom_components.kraut_control.const import (
         CONF_ELECTRICITY_PRICE_PER_KWH,
         CONF_POWER_SENSOR,
-        DOMAIN,
-        SERVICE_RESET_CARBON_FILTER_WEAR,
     )
-    from custom_components.kraut_control.coordinator.read_models import _classify_akf_status
-    from custom_components.kraut_control.coordinator.read_models import (
-        classify_stability_level as _classify_stability_level,
-    )
-    from custom_components.kraut_control.engine import (
-        GrowthPhase,
-    )
-    from custom_components.kraut_control.engine.models import StabilityBreakdown
-    from custom_components.kraut_control.frontend import build_run_overview_response
-    from custom_components.kraut_control.frontend.const import WS_TYPE_RUN_OVERVIEW
-    from custom_components.kraut_control.frontend.widgets.run_overview import (
-        _resolve_live_power,
-    )
-    from custom_components.kraut_control.persistence import RunMetadata
-
-    # Pure helper branch coverage
-    assert days_since(None, dt_util.utcnow()) == 1
-    assert _classify_stability_level(90.0) == "good"
-    assert _classify_stability_level(75.0) == "warn"
-    assert _classify_stability_level(62.0) == "poor"
-    assert _classify_akf_status(40.0) == "ok"
-    assert _classify_akf_status(85.0) == "warning"
-    assert _classify_akf_status(97.0) == "replace"
-
-    # Not-found response
-    missing = build_run_overview_response(hass, growbox="Ghost Run Tent", language="de")
-    assert missing["found"] is False
 
     hass.states.async_set("sensor.run_w_t", "24.5")
     hass.states.async_set("sensor.run_w_h", "65.0")
@@ -297,6 +290,29 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
         run_stability_hours=720.0,
     )
     await coord.async_refresh()
+    return entry
+
+
+async def test_run_overview_energy_units_akf_wear_reset_and_ws_handler(
+    hass: HomeAssistant,
+) -> None:
+    """Verify run overview energy/cost forecast, unit normalization, AKF reset service, and WS."""
+    from dataclasses import replace
+
+    from custom_components.kraut_control.const import (
+        CONF_ELECTRICITY_PRICE_PER_KWH,
+        CONF_POWER_SENSOR,
+        EVENT_KRAUT_CONTROL_ACTIVITY,
+        SERVICE_RESET_CARBON_FILTER_WEAR,
+    )
+    from custom_components.kraut_control.frontend import build_run_overview_response
+    from custom_components.kraut_control.frontend.const import WS_TYPE_RUN_OVERVIEW
+
+    missing = build_run_overview_response(hass, growbox="Ghost Run Tent", language="de")
+    assert missing["found"] is False
+
+    entry = await _setup_run_widget_tent(hass)
+    coord = entry.runtime_data.coordinator
 
     res = build_run_overview_response(hass, growbox="Run Widget Tent", language="en")
     assert res["found"] is True
@@ -326,11 +342,19 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
 
     # kW / mW unit normalization on CONF_POWER_SENSOR
     hass.states.async_set("sensor.run_w_power", "0.45", {"unit_of_measurement": "kW"})
-    kw_res = build_run_overview_response(hass, growbox="Run Widget Tent", language="en")
-    assert kw_res["energy"]["live_power_w"] == 450.0
+    assert (
+        build_run_overview_response(hass, growbox="Run Widget Tent", language="en")["energy"][
+            "live_power_w"
+        ]
+        == 450.0
+    )
     hass.states.async_set("sensor.run_w_power", "250000", {"unit_of_measurement": "mW"})
-    mw_res = build_run_overview_response(hass, growbox="Run Widget Tent", language="en")
-    assert mw_res["energy"]["live_power_w"] == 250.0
+    assert (
+        build_run_overview_response(hass, growbox="Run Widget Tent", language="en")["energy"][
+            "live_power_w"
+        ]
+        == 250.0
+    )
     hass.states.async_set("sensor.run_w_power", "310", {"unit_of_measurement": "W"})
 
     # Single offline power sensor reports honest unavailable status + clickable entity_id
@@ -352,7 +376,6 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
         options={CONF_POWER_SENSOR: "sensor.run_w_power", CONF_ELECTRICITY_PRICE_PER_KWH: 3.0},
     )
     await hass.async_block_till_done()
-    coord = entry.runtime_data.coordinator
     parity_res = build_run_overview_response(hass, growbox="Run Widget Tent", language="en")
     # 1.014 * 3.0 = 3.042 -> 3.04 (not pre-rounded 1.01 * 3.0 = 3.03)
     assert parity_res["energy"]["run_cost"] == 3.04
@@ -364,11 +387,70 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
     ent_reg = er.async_get(hass)
     akf_eid = "sensor.run_widget_tent_carbon_filter_weighted_wear"
     ent_reg.async_update_entity(akf_eid, disabled_by=None)
-    res_enabled = build_run_overview_response(hass, growbox="Run Widget Tent", language="en")
-    assert res_enabled["carbon_filter"]["entity_id"] == akf_eid
+    assert (
+        build_run_overview_response(hass, growbox="Run Widget Tent", language="en")[
+            "carbon_filter"
+        ]["entity_id"]
+        == akf_eid
+    )
+
+    # Service kraut_control.reset_carbon_filter_wear resets AKF counter to 0.0, persists, and logs
+    akf_events: list[dict[str, Any]] = []
+    unsub_ev = hass.bus.async_listen(
+        EVENT_KRAUT_CONTROL_ACTIVITY, lambda ev: akf_events.append(dict(ev.data))
+    )
+    try:
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_RESET_CARBON_FILTER_WEAR,
+            {"entity_id": "select.run_widget_tent_growth_phase"},
+            blocking=True,
+        )
+        await hass.async_block_till_done()
+    finally:
+        unsub_ev()
+    assert any(ev.get("kind") == "carbon_filter_replaced" for ev in akf_events)
+    after_reset = build_run_overview_response(hass, growbox="Run Widget Tent", language="en")
+    assert after_reset["carbon_filter"]["wear_hours"] == 0.0
+    assert after_reset["carbon_filter"]["status"] == "ok"
+
+    # Direct one-shot WS handler returns payload
+    handler, schema = hass.data["websocket_api"][WS_TYPE_RUN_OVERVIEW]
+    conn = FakeWsConnection()
+    validated = schema(
+        {
+            "id": 91,
+            "type": WS_TYPE_RUN_OVERVIEW,
+            "growbox": "Run Widget Tent",
+            "language": "en",
+        }
+    )
+    handler(hass, conn, validated)
+    assert len(conn.results) == 1
+    assert conn.results[0][0] == 91
+    assert conn.results[0][1]["found"] is True
+    assert conn.results[0][1]["carbon_filter"]["wear_hours"] == 0.0
+
+
+async def test_run_overview_live_power_dedup_offline_stability_bare_tent_and_cold_start(
+    hass: HomeAssistant,
+) -> None:
+    """Verify multi-sensor live power summation/dedup, offline stability, bare tent, & cold start."""
+    from dataclasses import replace
+
+    from custom_components.kraut_control.const import CONF_ELECTRICITY_PRICE_PER_KWH
+    from custom_components.kraut_control.engine.models import StabilityBreakdown
+    from custom_components.kraut_control.frontend import build_run_overview_response
+    from custom_components.kraut_control.frontend.widgets.run_overview import (
+        _resolve_live_power,
+    )
+    from custom_components.kraut_control.persistence import RunMetadata
+
+    entry = await _setup_run_widget_tent(hass)
+    coord = entry.runtime_data.coordinator
+    orig_data = coord.data
 
     # Multi-sensor live power sums CONF_POWER_SENSOR + separate actuator plugs & omits single entity_id
-    orig_data = coord.data
     act_ex_plug = ActuatorStateSnapshot(
         actuator_id="fan.run_w_ex",
         role=ActuatorRole.EXHAUST_FAN,
@@ -519,51 +601,6 @@ async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant)
     finally:
         coord.data = orig_data
 
-    # Service kraut_control.reset_carbon_filter_wear resets AKF counter to 0.0, persists, and logs activity
-    from custom_components.kraut_control.const import EVENT_KRAUT_CONTROL_ACTIVITY
-
-    akf_events: list[dict[str, Any]] = []
-    unsub_ev = hass.bus.async_listen(
-        EVENT_KRAUT_CONTROL_ACTIVITY, lambda ev: akf_events.append(dict(ev.data))
-    )
-    try:
-        await hass.services.async_call(
-            DOMAIN,
-            SERVICE_RESET_CARBON_FILTER_WEAR,
-            {"entity_id": "select.run_widget_tent_growth_phase"},
-            blocking=True,
-        )
-        await hass.async_block_till_done()
-    finally:
-        unsub_ev()
-    assert any(ev.get("kind") == "carbon_filter_replaced" for ev in akf_events)
-    after_reset = build_run_overview_response(hass, growbox="Run Widget Tent", language="en")
-    assert after_reset["carbon_filter"]["wear_hours"] == 0.0
-    assert after_reset["carbon_filter"]["status"] == "ok"
-
-    # Direct one-shot WS handler returns payload
-    ws_handlers = hass.data["websocket_api"]
-    handler, schema = ws_handlers[WS_TYPE_RUN_OVERVIEW]
-    sent: list[tuple[int, dict[str, Any]]] = []
-
-    class _RunConn:
-        def send_result(self, msg_id: int, payload: dict[str, Any]) -> None:
-            sent.append((msg_id, payload))
-
-    validated = schema(
-        {
-            "id": 91,
-            "type": WS_TYPE_RUN_OVERVIEW,
-            "growbox": "Run Widget Tent",
-            "language": "en",
-        }
-    )
-    handler(hass, _RunConn(), validated)
-    assert len(sent) == 1
-    assert sent[0][0] == 91
-    assert sent[0][1]["found"] is True
-    assert sent[0][1]["carbon_filter"]["wear_hours"] == 0.0
-
 
 async def test_run_overview_live_clock_fresh_targets_and_role_dust_filter(
     hass: HomeAssistant,
@@ -663,67 +700,51 @@ async def test_run_overview_live_clock_fresh_targets_and_role_dust_filter(
         coord.data = orig_data
 
 
-async def test_growbox_overview_widget_and_ws(
-    hass: HomeAssistant,
-    freezer: Any,
+@pytest.mark.parametrize(
+    ("value", "unavailable", "band", "hard_max", "expected"),
+    [
+        (None, False, (20.0, 26.0), None, "unavailable"),
+        (22.0, True, (20.0, 26.0), None, "unavailable"),
+        (18.0, False, (20.0, 26.0), None, "below"),
+        (28.0, False, (20.0, 26.0), None, "above"),
+        (23.0, False, (20.0, 26.0), None, "in_range"),
+        (65.0, False, (40.0, 50.0), 55.0, "above_ceiling"),
+        (0.8, False, None, None, "neutral"),
+    ],
+)
+def test_overview_metric_classifier(
+    value: float | None,
+    unavailable: bool,
+    band: tuple[float, float] | None,
+    hard_max: float | None,
+    expected: str,
 ) -> None:
-    """Verify build_growbox_overview_response covers alerts, KPIs, timers, drying, camera & WS."""
-    from dataclasses import replace
-    from datetime import datetime, timedelta
+    """Verify pure overview metric band/ceiling/availability classifier."""
+    from custom_components.kraut_control.frontend.widgets.overview import (
+        _classify_overview_metric,
+    )
 
-    from homeassistant.const import STATE_UNAVAILABLE
-    from homeassistant.util import dt as dt_util
+    assert (
+        _classify_overview_metric(
+            value=value, unavailable=unavailable, band=band, hard_max=hard_max
+        )
+        == expected
+    )
 
+
+async def _setup_overview_widget_tent(hass: HomeAssistant, freezer: Any) -> Any:
+    """Set up a lit growbox with camera, lung room, irrigation zone, and curing jar."""
     from custom_components.kraut_control.const import (
         CONF_BURP_ALERT_RH_PCT,
         CONF_CONTAINER_HUMIDITY_SENSOR,
         CONF_CONTAINER_NAME,
         CONF_DAILY_MAX_SECONDS,
-        CONF_ROOM_HUMIDITY_SENSORS,
-        CONF_ROOM_NAME,
-        CONF_ROOM_TEMP_SENSORS,
         CONF_TENT_CAMERAS,
         SUBENTRY_TYPE_CURING_CONTAINER,
-        SUBENTRY_TYPE_LUNG_ROOM,
-    )
-    from custom_components.kraut_control.engine import (
-        ActuatorRole,
-        ActuatorStateSnapshot,
-        ControllerStatus,
-        GrowthPhase,
-        IrrigationZoneStatus,
-    )
-    from custom_components.kraut_control.engine.models import SafetyEvent
-    from custom_components.kraut_control.frontend import build_growbox_overview_response
-    from custom_components.kraut_control.frontend.const import WS_TYPE_GROWBOX_OVERVIEW
-    from custom_components.kraut_control.frontend.widgets.overview import (
-        _classify_overview_metric,
     )
 
     freezer.move_to(datetime(2026, 6, 15, 12, 0, tzinfo=dt_util.get_default_time_zone()))
 
-    # Pure classifier edge cases
-    assert (
-        _classify_overview_metric(value=None, unavailable=False, band=(20.0, 26.0)) == "unavailable"
-    )
-    assert (
-        _classify_overview_metric(value=22.0, unavailable=True, band=(20.0, 26.0)) == "unavailable"
-    )
-    assert _classify_overview_metric(value=18.0, unavailable=False, band=(20.0, 26.0)) == "below"
-    assert _classify_overview_metric(value=28.0, unavailable=False, band=(20.0, 26.0)) == "above"
-    assert _classify_overview_metric(value=23.0, unavailable=False, band=(20.0, 26.0)) == "in_range"
-    assert (
-        _classify_overview_metric(value=65.0, unavailable=False, band=(40.0, 50.0), hard_max=55.0)
-        == "above_ceiling"
-    )
-    assert _classify_overview_metric(value=0.8, unavailable=False, band=None) == "neutral"
-
-    # Not-found response when zero growboxes are configured
-    missing = build_growbox_overview_response(hass, growbox="No Such Tent", language="de")
-    assert missing["found"] is False
-    assert "No Such Tent" in missing["empty_message"]
-
-    # Setup rich lit tent with camera, lung room, irrigation zones, and curing jars
     hass.states.async_set("sensor.ov_t", "25.4")
     hass.states.async_set("sensor.ov_h", "58.0")
     hass.states.async_set("sensor.ov_room_t", "20.5")
@@ -748,9 +769,7 @@ async def test_growbox_overview_widget_and_ws(
         exhaust_fan="fan.ov_ex",
         initial_phase=GrowthPhase.LATE_FLOWER.value,
         operating_mode="autopilot",
-        options={
-            CONF_TENT_CAMERAS: [{"entity_id": "camera.ov_cam"}],
-        },
+        options={CONF_TENT_CAMERAS: [{"entity_id": "camera.ov_cam"}]},
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -801,7 +820,26 @@ async def test_growbox_overview_widget_and_ws(
         },
     )
     await hass.async_block_till_done()
+    return entry
 
+
+async def test_growbox_overview_alerts_timers_dark_guard_and_ws(
+    hass: HomeAssistant,
+    freezer: Any,
+) -> None:
+    """Verify overview alerts, KPIs, timers, dark light-leak guard, missing light adapter, & WS."""
+    from dataclasses import replace
+
+    from custom_components.kraut_control.engine import IrrigationZoneStatus
+    from custom_components.kraut_control.engine.models import SafetyEvent
+    from custom_components.kraut_control.frontend import build_growbox_overview_response
+    from custom_components.kraut_control.frontend.const import WS_TYPE_GROWBOX_OVERVIEW
+
+    missing = build_growbox_overview_response(hass, growbox="No Such Tent", language="de")
+    assert missing["found"] is False
+    assert "No Such Tent" in missing["empty_message"]
+
+    entry = await _setup_overview_widget_tent(hass, freezer)
     coord = entry.runtime_data.coordinator
     now_utc = dt_util.utcnow()
 
@@ -945,9 +983,7 @@ async def test_growbox_overview_widget_and_ws(
         assert "Coco Drip" in drift_alerts[0]["title"]
         assert drift_alerts[0]["navigation_path"] == "/kraut-control/overview_tent"
 
-        # Engine flags a lamp ON during guarded flowering dark period (even without door sensor):
-        # overview shares that signal with binary_sensor.dark_period_light_leak (single source)
-        # and suppresses the inspection_light timer.
+        # Engine flags a lamp ON during guarded flowering dark period (single source with binary_sensor)
         freezer.move_to(datetime(2026, 6, 15, 2, 0, tzinfo=dt_util.get_default_time_zone()))
         dark_now = dt_util.utcnow()
         coord.stored_state.inspection_light_until = dark_now + timedelta(minutes=10)
@@ -958,7 +994,6 @@ async def test_growbox_overview_widget_and_ws(
         )
         coord.data = no_event_data
         quiet_res = build_growbox_overview_response(hass, growbox="Overview Tent", language="en")
-        # Without the engine event, a stale tick must not raise a light-leak alert on its own.
         assert all(a["kind"] != "dark_period_light_leak" for a in quiet_res["alerts"])
         coord.data = replace(
             no_event_data,
@@ -983,8 +1018,7 @@ async def test_growbox_overview_widget_and_ws(
         assert dark_leaks[0]["entity_id"] is not None
         assert all(t["kind"] != "inspection_light" for t in dark_leak_res["status"]["timers"])
 
-        # Fractional RH boundary (52.04% > 52.0%) keeps alert and rh.status="above_ceiling" in sync
-        # and formats fractional .5 ceilings cleanly without contradictory rounding
+        # Fractional RH boundary keeps alert and rh.status="above_ceiling" in sync
         frac_targets = replace(orig_data.snapshot.targets, effective_max_rh_pct=52.5)
         frac_metrics = replace(
             orig_data.result.growbox_metrics,
@@ -1020,16 +1054,50 @@ async def test_growbox_overview_widget_and_ws(
             assert no_adapter_res["light"]["is_on"] is False
         finally:
             coord.adapters.update(saved_adapters)
-
-        # Restore daytime clock for subsequent assertions
-        freezer.move_to(datetime(2026, 6, 15, 12, 0, tzinfo=dt_util.get_default_time_zone()))
     finally:
         coord.data = orig_data
         coord.stored_state.maintenance_pause_until = None
         coord.stored_state.inspection_light_until = None
 
-    # Add a second irrigation zone & second curing jar to verify multi-zone leak grouping
-    # and grouped multi-jar burp alerts
+    # Direct one-shot WS handler returns payload
+    handler, schema = hass.data["websocket_api"][WS_TYPE_GROWBOX_OVERVIEW]
+    conn = FakeWsConnection()
+    validated = schema(
+        {
+            "id": 92,
+            "type": WS_TYPE_GROWBOX_OVERVIEW,
+            "growbox": "Overview Tent",
+            "language": "en",
+        }
+    )
+    handler(hass, conn, validated)
+    assert len(conn.results) == 1
+    assert conn.results[0][0] == 92
+    assert conn.results[0][1]["found"] is True
+    assert conn.results[0][1]["growbox"] == "Overview Tent"
+
+
+async def test_growbox_overview_multi_zone_grouping_drying_curing_sidebar_and_cold_start(
+    hass: HomeAssistant,
+    freezer: Any,
+) -> None:
+    """Verify multi-zone/jar grouping, drying/curing phases, sidebar toggle, & cold start."""
+    from dataclasses import replace
+
+    from custom_components.kraut_control.const import (
+        CONF_BURP_ALERT_RH_PCT,
+        CONF_CONTAINER_HUMIDITY_SENSOR,
+        CONF_CONTAINER_NAME,
+        CONF_DAILY_MAX_SECONDS,
+        CONF_REGISTER_SIDEBAR_DASHBOARD,
+        SUBENTRY_TYPE_CURING_CONTAINER,
+    )
+    from custom_components.kraut_control.engine import ControllerStatus
+    from custom_components.kraut_control.frontend import build_growbox_overview_response
+
+    entry = await _setup_overview_widget_tent(hass, freezer)
+
+    # Add a second irrigation zone & second curing jar for multi-zone/multi-jar alert grouping
     iz2_flow = await hass.config_entries.subentries.async_init(
         (entry.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
         context={"source": config_entries.SOURCE_USER},
@@ -1100,11 +1168,11 @@ async def test_growbox_overview_widget_and_ws(
     finally:
         coord.data = multi_orig
 
-    # Dedicated drying tent (no grow light, drying equilibrium summary, neutral VPD)
+    # Dedicated drying tent (no grow light, drying equilibrium summary, reserved slug collision)
     hass.states.async_set("sensor.dry_ov_t", "18.5")
     hass.states.async_set("sensor.dry_ov_h", "59.0")
     dry_entry = make_growbox_entry(
-        name="Overview",  # Also exercises reserved slug collision ("overview")!
+        name="Overview",
         temp_sensors=("sensor.dry_ov_t",),
         humidity_sensors=("sensor.dry_ov_h",),
         initial_phase=GrowthPhase.DRYING.value,
@@ -1143,8 +1211,6 @@ async def test_growbox_overview_widget_and_ws(
     assert unavail_res["stability_level"] is None
 
     # Disabling built-in sidebar dashboard on all entries omits /kraut-control navigation paths
-    from custom_components.kraut_control.const import CONF_REGISTER_SIDEBAR_DASHBOARD
-
     orig_opts_1 = dict(entry.options)
     orig_opts_2 = dict(dry_entry.options)
     hass.config_entries.async_update_entry(
@@ -1179,29 +1245,6 @@ async def test_growbox_overview_widget_and_ws(
         assert cold["curing"]["container_count"] == 2
     finally:
         coord.data = cold_orig
-
-    # Direct one-shot WS handler returns payload
-    ws_handlers = hass.data["websocket_api"]
-    handler, schema = ws_handlers[WS_TYPE_GROWBOX_OVERVIEW]
-    sent: list[tuple[int, dict[str, Any]]] = []
-
-    class _OvConn:
-        def send_result(self, msg_id: int, payload: dict[str, Any]) -> None:
-            sent.append((msg_id, payload))
-
-    validated = schema(
-        {
-            "id": 92,
-            "type": WS_TYPE_GROWBOX_OVERVIEW,
-            "growbox": "Overview Tent",
-            "language": "en",
-        }
-    )
-    handler(hass, _OvConn(), validated)
-    assert len(sent) == 1
-    assert sent[0][0] == 92
-    assert sent[0][1]["found"] is True
-    assert sent[0][1]["growbox"] == "Overview Tent"
 
 
 async def test_overview_widget_exposes_primary_last_snapshot_url_excluding_ai_uploads(

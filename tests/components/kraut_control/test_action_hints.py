@@ -61,7 +61,7 @@ from custom_components.kraut_control.runs.lifecycle import (
 from custom_components.kraut_control.trigger import ActionHintActiveTrigger
 from tools.simulate_climate import run_simulation
 
-from ._helpers import make_growbox_entry
+from ._helpers import make_growbox_entry, make_tick, status_entity_id
 
 
 def _snap(
@@ -110,8 +110,8 @@ def _snap(
         if (outdoor_temp is not None or outdoor_rh is not None)
         else None
     )
-    return TickSnapshot(
-        now_utc=now,
+    return make_tick(
+        now,
         local_time=local_time,
         operating_mode=mode,
         targets=targets,
@@ -766,8 +766,7 @@ async def test_action_hint_entities_trigger_condition_logbook_and_ws_snooze(
     await hass.async_block_till_done()
 
     # Check status sensor attribute and overview widget payload
-    status_eid = ent_reg.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_status")
-    assert status_eid is not None
+    status_eid = status_entity_id(hass, entry.entry_id)
     st = hass.states.get(status_eid)
     assert st is not None
     hints_attr = st.attributes.get("action_hints")

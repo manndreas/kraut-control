@@ -23,7 +23,7 @@ from custom_components.kraut_control.flows.options_schemas import FORM_PRIMARY_C
 from custom_components.kraut_control.frontend import build_dashboard_config
 from custom_components.kraut_control.services import ai as ai_service_mod
 
-from ._helpers import make_growbox_entry
+from ._helpers import FakeWsConnection, make_growbox_entry, make_jpeg_bytes, make_tick
 
 
 @pytest.fixture(autouse=True)
@@ -495,18 +495,7 @@ async def test_ai_grow_check_ws_upload_context_sections_and_filtering(
 
     ws_upload_handler, ws_upload_schema = hass.data["websocket_api"][WS_TYPE_AI_UPLOAD_PHOTO]
 
-    class _FakeWSConn:
-        def __init__(self) -> None:
-            self.results: list[tuple[int, dict[str, Any]]] = []
-            self.errors: list[tuple[int, str, str]] = []
-
-        def send_result(self, msg_id: int, payload: dict[str, Any]) -> None:
-            self.results.append((msg_id, payload))
-
-        def send_error(self, msg_id: int, code: str, message: str) -> None:
-            self.errors.append((msg_id, code, message))
-
-    conn = _FakeWSConn()
+    conn = FakeWsConnection()
     ws_upload_handler(
         hass,
         conn,
@@ -793,7 +782,6 @@ async def test_ai_advisor_edge_branches_and_fallbacks(
         ControllerStatus,
         EnergyCounters,
         GrowthPhase,
-        OperatingMode,
         PersistentCounters,
         PriorityTier,
         PsychrometricMetrics,
@@ -801,7 +789,6 @@ async def test_ai_advisor_edge_branches_and_fallbacks(
         SafetyEvent,
         SubstrateType,
         TickResult,
-        TickSnapshot,
         ZoneEnvironment,
         ZoneKind,
     )
@@ -868,17 +855,13 @@ async def test_ai_advisor_edge_branches_and_fallbacks(
         carbon_filter_installed=False,
         propagation_dome_used=True,
     )
-    snap = TickSnapshot(
-        now_utc=now,
+    snap = make_tick(
+        now,
         local_time=now.time(),
-        operating_mode=OperatingMode.AUTOPILOT,
         targets=targets_seed,
-        growbox=ZoneEnvironment(
-            zone=ZoneKind.GROWBOX,
-            temperature_c=24.0,
-            relative_humidity_pct=70.0,
-            co2_ppm=950.0,
-        ),
+        temp_c=24.0,
+        rh_pct=70.0,
+        co2_ppm=950.0,
         lung_room=ZoneEnvironment(
             zone=ZoneKind.LUNG_ROOM,
             temperature_c=None,
@@ -1196,18 +1179,7 @@ async def test_ai_privacy_dark_attachment_guard_caps_and_prompt_hardening(
     # Oversized raw string rejected by WS handler before decode
     ws_upload_handler, ws_upload_schema = hass.data["websocket_api"][WS_TYPE_AI_UPLOAD_PHOTO]
 
-    class _CapConn:
-        def __init__(self) -> None:
-            self.errors: list[tuple[int, str, str]] = []
-            self.results: list[tuple[int, dict[str, Any]]] = []
-
-        def send_error(self, msg_id: int, code: str, message: str) -> None:
-            self.errors.append((msg_id, code, message))
-
-        def send_result(self, msg_id: int, payload: dict[str, Any]) -> None:
-            self.results.append((msg_id, payload))
-
-    cap_conn = _CapConn()
+    cap_conn = FakeWsConnection()
     ws_upload_handler(
         hass,
         cap_conn,
@@ -1535,9 +1507,6 @@ async def test_analyze_growbox_multi_camera_scope_budget_and_dark_guard(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Verify multi-camera AI scope ('primary' vs 'all'), 1.5 MB cap, image.* support, and dark guard."""
-    import io
-
-    from PIL import Image
 
     from custom_components.kraut_control.const import CONF_TENT_CAMERAS
     from custom_components.kraut_control.media_source import _photo_store
@@ -1580,15 +1549,8 @@ async def test_analyze_growbox_multi_camera_scope_budget_and_dark_guard(
         supports_response=SupportsResponse.ONLY,
     )
 
-    def _make_jpeg(
-        size: tuple[int, int] = (1200, 900), color: tuple[int, int, int] = (60, 140, 70)
-    ) -> bytes:
-        buf = io.BytesIO()
-        Image.new("RGB", size, color).save(buf, format="JPEG", quality=85)
-        return buf.getvalue()
-
-    img_top = _make_jpeg((1400, 900), (40, 120, 60))
-    img_side = _make_jpeg((400, 300), (70, 150, 90))
+    img_top = make_jpeg_bytes(size=(1400, 900), color=(40, 120, 60))
+    img_side = make_jpeg_bytes(size=(400, 300), color=(70, 150, 90))
 
     async def _fake_fetch(_hass: HomeAssistant, eid: str) -> bytes | None:
         if eid == "camera.ai_top":
@@ -2018,10 +1980,7 @@ async def test_save_ai_check_to_journal_feedback_loop_exclusion_cap_photos_and_e
 ) -> None:
     """Verify Save AI Grow Check to journal: persistence, feedback-loop exclusion, cap, photos & export."""
     import base64
-    import io
     import json
-
-    from PIL import Image
 
     monkeypatch.setattr(hass.config, "config_dir", str(tmp_path))
 
@@ -2045,22 +2004,8 @@ async def test_save_ai_check_to_journal_feedback_loop_exclusion_cap_photos_and_e
         format_export_markdown,
     )
 
-    class _FakeWsConn:
-        def __init__(self) -> None:
-            self.last: dict[str, Any] = {}
-
-        def send_result(self, msg_id: int, result: Any) -> None:
-            self.last = {"id": msg_id, "success": True, "result": result}
-
-        def send_error(self, msg_id: int, code: str, message: str) -> None:
-            self.last = {
-                "id": msg_id,
-                "success": False,
-                "error": {"code": code, "message": message},
-            }
-
     async def _call_save_ws(payload: dict[str, Any]) -> dict[str, Any]:
-        conn = _FakeWsConn()
+        conn = FakeWsConnection()
         msg = {"id": 1, "type": "kraut_control/save_ai_check_to_journal", **payload}
         handler: Any = getattr(
             _ws_handle_save_ai_check_to_journal,
@@ -2085,9 +2030,9 @@ async def test_save_ai_check_to_journal_feedback_loop_exclusion_cap_photos_and_e
     coord = entry.runtime_data.coordinator
 
     # Generate one valid tiny JPEG in base64 for opt-in photo save
-    buf = io.BytesIO()
-    Image.new("RGB", (16, 16), (40, 180, 60)).save(buf, format="JPEG")
-    valid_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    valid_b64 = base64.b64encode(make_jpeg_bytes(size=(16, 16), color=(40, 180, 60))).decode(
+        "ascii"
+    )
 
     # Error branches: unknown growbox, >3 uploads, invalid base64, invalid magic bytes
     err_gb = await _call_save_ws({"growbox": "no-such-tent", "text": "Check"})
@@ -2332,7 +2277,7 @@ async def test_save_ai_check_to_journal_feedback_loop_exclusion_cap_photos_and_e
     )
 
 
-async def test_phase7_ai_security_hardening(hass: HomeAssistant) -> None:
+async def test_ai_security_hardening_and_prompt_sanitization(hass: HomeAssistant) -> None:
     """Verify frozen_context XML wrapping, AI re-tagging guards, metadata bounds & owner_id."""
     from custom_components.kraut_control.advisors.ai import (
         AI_SECTION_JOURNAL,
@@ -2555,14 +2500,7 @@ async def test_phase7_ai_security_hardening(hass: HomeAssistant) -> None:
     assert updated_note.tags == (JOURNAL_TAG_AI_CHECK,)
 
     # 5. Orphaned uploaded JPEG is cleaned up on disk if tick_lock validation fails
-    import io
-    from pathlib import Path
-
-    from PIL import Image
-
-    img_buf = io.BytesIO()
-    Image.new("RGB", (16, 16), color=(10, 120, 40)).save(img_buf, format="JPEG")
-    real_jpeg = img_buf.getvalue()
+    real_jpeg = make_jpeg_bytes(size=(16, 16), color=(10, 120, 40))
     snaps_root = Path(hass.config.path("kraut_control_exports")) / "snapshots"
     before_files = set(snaps_root.rglob("*.jpg")) if snaps_root.exists() else set()
     with pytest.raises(ServiceValidationError):
