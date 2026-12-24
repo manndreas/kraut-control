@@ -46,9 +46,9 @@ from ..capabilities import (
     TIER_STEPPED,
     TIER_VARIABLE,
     has_configured_power_sensors,
+    resolve_entity_modes,
 )
 from ..capabilities import inspect_entity_control_tier as _entity_control_tier
-from ..capabilities import registry_capability as _registry_capability
 from .models import (
     IMPORTANCE_CORE,
     IMPORTANCE_HIGH,
@@ -75,16 +75,10 @@ def _climate_supports_mode(hass: HomeAssistant, entity_id: str | None, mode: str
     """Return True if ``climate.*`` entity supports ``mode`` (cold-boot-safe via registry)."""
     if not entity_id:
         return False
-    raw_modes: Any = None
-    state = hass.states.get(entity_id)
-    if state is not None and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-        raw_modes = state.attributes.get("hvac_modes")
-    if not (isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes):
-        raw_modes = _registry_capability(hass, entity_id, "hvac_modes")
-    if not isinstance(raw_modes, (list, tuple, set, frozenset)) or not raw_modes:
+    modes = resolve_entity_modes(hass, entity_id, "hvac_modes")
+    if modes is None:
         return True
-    normalized = {str(m).strip().lower() for m in raw_modes}
-    return mode in normalized or "heat_cool" in normalized
+    return mode in modes or "heat_cool" in modes
 
 
 def _location_details(tent_eid: str | None, room_eid: str | None) -> tuple[DetailSpec, ...]:

@@ -375,7 +375,7 @@ async def test_hourly_export_schema_csv_markdown_ai_and_warnings(
     with (
         patch("homeassistant.components.recorder.get_instance", return_value=fake_rec),
         patch(
-            "custom_components.kraut_control.runs.export.dt_util.get_default_time_zone",
+            "custom_components.kraut_control.runs.export.builder.dt_util.get_default_time_zone",
             return_value=UTC,
         ),
     ):
@@ -625,7 +625,9 @@ async def test_zip_endpoint_and_service_statistics_resolution(
     # 1) Service action defaults to "day", supports "hour".
     with (
         patch("homeassistant.components.recorder.get_instance", return_value=fake_rec),
-        patch("custom_components.kraut_control.runs.export.dt_util.utcnow", return_value=now),
+        patch(
+            "custom_components.kraut_control.runs.export.builder.dt_util.utcnow", return_value=now
+        ),
     ):
         day_resp: Any = await hass.services.async_call(
             DOMAIN,
@@ -800,10 +802,14 @@ async def test_zip_endpoint_and_service_statistics_resolution(
 async def test_export_helper_edge_branches(hass: HomeAssistant) -> None:
     """Cover defensive branches in phase-window parsing, hourly stats, and lights_on fallback."""
     from custom_components.kraut_control.const import SUBENTRY_TYPE_LUNG_ROOM
-    from custom_components.kraut_control.runs.export import (
+    from custom_components.kraut_control.runs.export.statistics import (
         _build_hourly_metric_statistics,
-        _build_run_phase_windows,
-        _resolve_entry_lights_on_time,
+    )
+    from custom_components.kraut_control.runs.export.statistics import (
+        build_run_phase_windows as _build_run_phase_windows,
+    )
+    from custom_components.kraut_control.runs.export.statistics import (
+        resolve_entry_lights_on_time as _resolve_entry_lights_on_time,
     )
 
     entry = await create_tent(hass, "Edge Helper Tent")
@@ -961,12 +967,12 @@ async def test_lts_empty_buckets_local_tz_sum_omission_atomic_write_and_start_pa
 
     import pytest
 
-    from custom_components.kraut_control.runs.export import (
+    from custom_components.kraut_control.runs.export.statistics import (
         _async_query_period_statistics,
         _build_daily_metric_statistics,
         _build_hourly_metric_statistics,
-        _write_unique_text_file,
     )
+    from custom_components.kraut_control.runs.export.writer import _write_unique_text_file
     from custom_components.kraut_control.runs.journal import parse_stat_start_utc
     from custom_components.kraut_control.runs.snapshots import build_timelapse_gif
 
@@ -1069,7 +1075,8 @@ async def test_lts_empty_buckets_local_tz_sum_omission_atomic_write_and_start_pa
 
     with (
         patch(
-            "custom_components.kraut_control.runs.export.os.replace", side_effect=OSError("boom")
+            "custom_components.kraut_control.runs.export.writer.os.replace",
+            side_effect=OSError("boom"),
         ),
         pytest.raises(OSError, match="boom"),
     ):

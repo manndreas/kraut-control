@@ -1003,7 +1003,7 @@ async def test_delete_snapshot_and_streaming_zip_export(
 
     # 1) Streaming ZIP endpoint for active run (never triggers PIL timelapse generation!)
     with patch(
-        "custom_components.kraut_control.runs.export.builder.async_generate_run_timelapse"
+        "custom_components.kraut_control.runs.snapshots.async_generate_run_timelapse"
     ) as mock_tl_gen:
         status, headers, zip_bytes = await _invoke_zip_view(
             hass, entry.entry_id, coord.stored_state.current_run_id
@@ -1158,7 +1158,7 @@ async def test_journal_recorder_backfill_edge_cases_and_lts_short_circuit(
     tmp_path: Path,
 ) -> None:
     """Cover journal parsing, Recorder fallbacks, LTS short-circuits, and solo metadata."""
-    from custom_components.kraut_control.runs.journal import _parse_numeric_state
+    from custom_components.kraut_control.coercion import opt_float
     from custom_components.kraut_control.runs.lifecycle import apply_update_run_metadata
 
     hass.config.config_dir = str(tmp_path)
@@ -1166,10 +1166,10 @@ async def test_journal_recorder_backfill_edge_cases_and_lts_short_circuit(
 
     aware_dt = datetime(2026, 6, 10, 12, 0, tzinfo=UTC)
     assert parse_journal_timestamp(aware_dt) == aware_dt
-    assert _parse_numeric_state(True) is None
-    assert _parse_numeric_state(None) is None
-    assert _parse_numeric_state(24.5) == 24.5
-    assert _parse_numeric_state("nan") is None
+    assert opt_float(True) is None
+    assert opt_float(None) is None
+    assert opt_float(24.5) == 24.5
+    assert opt_float("nan") is None
     assert (
         _pick_closest_history_value(
             [

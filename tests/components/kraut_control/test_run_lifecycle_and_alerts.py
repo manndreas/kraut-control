@@ -1584,12 +1584,14 @@ async def test_post_harvest_merge_yield_efficiency_and_export_hardening(
         optional_positive_int,
     )
     from custom_components.kraut_control.runs.export import (
-        _async_query_period_statistics,
-        _discover_metric_entities,
-        _write_unique_text_file,
         async_build_growbox_export,
         format_export_markdown,
     )
+    from custom_components.kraut_control.runs.export.statistics import (
+        _async_query_period_statistics,
+        _discover_metric_entities,
+    )
+    from custom_components.kraut_control.runs.export.writer import _write_unique_text_file
     from custom_components.kraut_control.runs.snapshots import unique_run_media
 
     hass.config.config_dir = str(tmp_path)
@@ -1775,7 +1777,7 @@ async def test_post_harvest_merge_yield_efficiency_and_export_hardening(
 
     # Timelapse failure during export_run_data is logged and non-fatal
     with patch(
-        "custom_components.kraut_control.runs.export.builder.async_generate_run_timelapse",
+        "custom_components.kraut_control.runs.snapshots.async_generate_run_timelapse",
         new=AsyncMock(side_effect=RuntimeError("pil boom")),
     ):
         tl_payload = await async_build_growbox_export(

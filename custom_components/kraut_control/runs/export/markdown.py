@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Final
 
 from ...engine.climate_series import render_unicode_sparkline
+from ..context import format_climate_triplet
 from ..export_schema import AiExportPayload, ExportPayload
 from ..metrics import run_display_name
 
@@ -43,14 +44,11 @@ def _fmt_opt(value: Any) -> str:
 
 
 def _format_climate_metric_triplet(item: Mapping[str, Any]) -> str | None:
-    metrics: list[str] = []
-    if item.get("canopy_temp_c") is not None:
-        metrics.append(f"{item['canopy_temp_c']} °C")
-    if item.get("canopy_rh_pct") is not None:
-        metrics.append(f"{item['canopy_rh_pct']}% RH")
-    if item.get("leaf_vpd_kpa") is not None:
-        metrics.append(f"{item['leaf_vpd_kpa']} kPa VPD")
-    return " / ".join(metrics) if metrics else None
+    return format_climate_triplet(
+        item.get("canopy_temp_c"),
+        item.get("canopy_rh_pct"),
+        item.get("leaf_vpd_kpa"),
+    )
 
 
 def _append_run_summary_table(lines: list[str], run: Mapping[str, Any]) -> None:

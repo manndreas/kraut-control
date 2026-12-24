@@ -1,4 +1,4 @@
-"""JSON dict codec for ``StoredGrowboxState`` with frozen run-history caching."""
+"""JSON dict codec for ``StoredGrowboxState``."""
 
 from __future__ import annotations
 
@@ -22,7 +22,6 @@ from .primitives import (
     optional_float,
 )
 from .runs import (
-    _build_cached_run_summary_dict,
     journal_entry_to_dict,
     needs_v1_2_journal_migration,
     parse_phase_plan,
@@ -38,7 +37,6 @@ if TYPE_CHECKING:
     from ..store import StoredGrowboxState
 
 __all__ = [
-    "_build_cached_run_summary_dict",
     "deserialize_stored_state",
     "needs_v1_2_journal_migration",
     "serialize_stored_state",

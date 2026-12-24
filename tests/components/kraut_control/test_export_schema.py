@@ -54,15 +54,17 @@ from custom_components.kraut_control.persistence import (
     RunJournalEntry,
 )
 from custom_components.kraut_control.runs.export import (
-    _AI_GROWBOX_KEYS,
-    _AI_RUN_BASE_KEYS,
-    _AI_RUN_ENERGY_KEYS,
     EXPORT_SCHEMA_VERSION,
     RUN_SELECTION_ALL,
     RUN_SELECTION_CURRENT,
     RUN_SELECTION_LATEST,
     async_build_growbox_export,
     build_ai_export_view,
+)
+from custom_components.kraut_control.runs.export.ai_view import (
+    _AI_GROWBOX_KEYS,
+    _AI_RUN_BASE_KEYS,
+    _AI_RUN_ENERGY_KEYS,
 )
 from custom_components.kraut_control.runs.export_schema import (
     AiExportGrowbox,
@@ -626,7 +628,7 @@ async def test_upload_media_excluded_from_export_timelapse_and_zip_multi_cam_spl
     multi-camera ZIP folder splitting on single-camera runs (M1).
     """
     from custom_components.kraut_control.frontend.export_zip_view import _build_media_archive_plan
-    from custom_components.kraut_control.runs.export import _group_export_snapshot_paths_by_camera
+    from custom_components.kraut_control.runs.snapshots import group_snapshot_paths_by_camera
 
     hass.config.config_dir = str(tmp_path)
     schema = json.loads(OUTPUT_PATH.read_text(encoding="utf-8"))
@@ -712,7 +714,7 @@ async def test_upload_media_excluded_from_export_timelapse_and_zip_multi_cam_spl
     assert by_path[up_1]["source"] == "upload"
 
     # Timelapse grouping must only contain camera frames, never the uploaded close-up.
-    groups = _group_export_snapshot_paths_by_camera(snaps)
+    groups = group_snapshot_paths_by_camera(snaps)
     assert len(groups) == 1
     assert groups[0][2] == [cam_1, cam_2]
 
@@ -732,7 +734,8 @@ async def test_upload_media_excluded_from_export_timelapse_and_zip_multi_cam_spl
 
 def test_markdown_code_span_backtick_escaping() -> None:
     """Verify L3 CommonMark inline-code escaping for custom journal tags containing backticks."""
-    from custom_components.kraut_control.runs.export import _md_code, format_export_markdown
+    from custom_components.kraut_control.runs.export import format_export_markdown
+    from custom_components.kraut_control.runs.export.markdown import _md_code
 
     assert _md_code("watering_feeding") == "`watering_feeding`"
     assert _md_code("a`b") == "``a`b``"

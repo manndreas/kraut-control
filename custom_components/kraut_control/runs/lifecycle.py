@@ -38,6 +38,7 @@ from ..engine import (
     OperatingMode,
     PersistentCounters,
 )
+from ..engine.models import UnmetDemandCounters
 from ..identifiers import entry_display_name
 from ..persistence import (
     LastRunSummary,
@@ -56,10 +57,9 @@ from .export import async_build_growbox_export, async_save_export_file
 from .metrics import FLOWER_PHASES, compute_run_summary_view, run_display_name
 from .repository import runs_of
 from .snapshots import (
-    async_generate_run_timelapse,
+    async_generate_run_timelapses_by_camera,
     filter_timelapse_media,
     group_media_by_camera,
-    timelapse_rel_path_for_run,
     unique_run_media,
 )
 
@@ -375,30 +375,17 @@ async def async_maybe_auto_export(
     if want_timelapse and len(unique_run_media(summary.journal, camera_only=True)) >= 2:
         configured_cams = resolve_configured_cameras(entry.options)
         buckets = group_media_by_camera(summary.journal, configured_cameras=configured_cams)
-        tl_map: dict[str, str] = dict(summary.timelapse_paths)
-        for bucket in buckets:
-            eligible_paths = filter_timelapse_media(bucket.media)
-            if len(eligible_paths) < 2:
-                continue
-            out_rel = timelapse_rel_path_for_run(
-                growbox_name,
-                summary.run_id,
-                camera_id=bucket.camera_id,
-                is_primary=bucket.is_primary,
-            )
-            try:
-                timelapse_rel = await async_generate_run_timelapse(
-                    hass,
-                    growbox_name=growbox_name,
-                    run_id=summary.run_id,
-                    snapshot_rel_paths=eligible_paths,
-                    output_rel_path=out_rel,
-                )
-            except Exception as err:  # noqa: BLE001
-                _LOGGER.warning("Timelapse GIF generation failed for %s: %s", summary.run_id, err)
-                timelapse_rel = None
-            if timelapse_rel is not None:
-                tl_map[bucket.camera_id or "primary"] = timelapse_rel
+        camera_groups = [
+            (bucket.camera_id, bucket.is_primary, filter_timelapse_media(bucket.media))
+            for bucket in buckets
+        ]
+        tl_map = await async_generate_run_timelapses_by_camera(
+            hass,
+            growbox_name=growbox_name,
+            run_id=summary.run_id,
+            camera_groups=camera_groups,
+            existing_map=dict(summary.timelapse_paths),
+        )
         next_tl_pairs = tuple(sorted(tl_map.items()))
         if next_tl_pairs != summary.timelapse_paths:
             active_summary = replace(
@@ -483,6 +470,134 @@ def _archive_unarchived_post_harvest_run(
     return summary
 
 
+def _archive_or_enrich_active_run(
+    hass: HomeAssistant,
+    entry: ConfigEntry[Any],
+    state: StoredGrowboxState,
+    *,
+    now: datetime,
+    skip_empty: bool,
+    notes: str | None = None,
+    dry_yield_grams: float | None = None,
+    primary_camera_id: str | None = None,
+    evicted_journal_entries: list[RunJournalEntry] | None = None,
+) -> LastRunSummary | None:
+    """Archive or post-harvest-enrich the active run across all 4 lifecycle branches."""
+    prev = state.counters
+    already_archived = runs_of(state).current_already_archived
+    resolved_primary = (
+        primary_camera_id
+        if primary_camera_id is not None
+        else primary_camera_entity_id(entry.options)
+    )
+
+    if state.active_phase is GrowthPhase.DRYING and already_archived:
+        return enrich_latest_run_with_drying(
+            state,
+            now=now,
+            notes=notes,
+            dry_yield_grams=dry_yield_grams,
+            primary_camera_id=resolved_primary,
+            evicted_journal_entries=evicted_journal_entries,
+        )
+    if state.active_phase is GrowthPhase.CURING and already_archived:
+        latest = runs_of(state).require_latest_archived()
+        cleaned = opt_str(notes)
+        cleaned_yield = (
+            optional_positive_float(dry_yield_grams)
+            if dry_yield_grams is not None
+            else latest.metadata.dry_yield_grams
+        )
+        if (
+            cleaned is not None
+            or state.current_run_journal
+            or cleaned_yield != latest.metadata.dry_yield_grams
+        ):
+            latest = replace(
+                latest,
+                notes=merge_notes(latest.notes, cleaned),
+                metadata=replace(latest.metadata, dry_yield_grams=cleaned_yield),
+                journal=_merge_run_journal(
+                    latest.journal,
+                    state.current_run_journal,
+                    primary_camera_id=resolved_primary,
+                    evicted_journal_entries=evicted_journal_entries,
+                ),
+            )
+            state.update_latest_archived_run(latest)
+        return latest
+
+    if skip_empty and not (
+        prev.run_started_at is not None
+        and (prev.energy.energy_kwh_current_run > 0.0 or prev.last_tick_utc is not None)
+    ):
+        return None
+    if state.active_phase in POST_HARVEST_PHASES:
+        return _archive_unarchived_post_harvest_run(
+            hass,
+            entry,
+            state,
+            now=now,
+            notes=notes,
+            dry_yield_grams=dry_yield_grams,
+        )
+    return archive_active_cultivation_run(
+        hass,
+        entry,
+        state,
+        now=now,
+        notes=notes,
+        dry_yield_grams=dry_yield_grams,
+    )
+
+
+def _reset_run_transient_state(
+    state: StoredGrowboxState,
+    *,
+    prev: PersistentCounters,
+    next_phase: GrowthPhase,
+    start_ts: datetime,
+    now: datetime,
+    preserve_diagnostics: bool,
+) -> None:
+    """Reset per-run phase, journal, harvest, and counter state for a new run or post-harvest."""
+    state.active_phase = next_phase
+    state.custom_recipe_subentry_id = None
+    state.maintenance_pause_until = None
+    state.inspection_light_until = None
+    state.flower_started_at = start_ts if next_phase in FLOWER_PHASES else None
+    state.completed_flower_days = 0
+    state.current_run_phase_history = [PhaseRecord(phase=next_phase.value, started_at=start_ts)]
+    state.harvest_ready_marked = False
+    state.harvest_slot_fired_at = None
+    state.harvest_slot_active_window_end = None
+    state.current_run_journal = []
+    state.counters = PersistentCounters(
+        run_started_at=start_ts,
+        phase_started_at=start_ts,
+        accumulated_dli_mol_m2_d=0.0,
+        daily_irrigation_seconds=prev.daily_irrigation_seconds,
+        carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
+        drying_equilibrium_hours=0.0,
+        last_door_open_utc=prev.last_door_open_utc if preserve_diagnostics else None,
+        last_tick_utc=now,
+        stability_score_ema=100.0,
+        role_load=prev.role_load if preserve_diagnostics else (),
+        lights_on_shift=prev.lights_on_shift,
+        climate_loop=ClimateLoopState(room_to_tent_gain=prev.climate_loop.room_to_tent_gain),
+        energy=EnergyCounters(
+            lifetime_energy_kwh=prev.energy.lifetime_energy_kwh,
+            light_dim_curve=prev.energy.light_dim_curve,
+        ),
+        action_hints=(
+            ActionHintState(counts=prev.action_hints.counts)
+            if preserve_diagnostics
+            else ActionHintState()
+        ),
+        unmet_demand=prev.unmet_demand if preserve_diagnostics else UnmetDemandCounters(),
+    )
+
+
 def apply_start_new_run(
     hass: HomeAssistant,
     entry: ConfigEntry[Any],
@@ -504,58 +619,19 @@ def apply_start_new_run(
 ) -> LastRunSummary | None:
     """Archive any active run without clobbering post-harvest archives and reset for a new run."""
     prev = state.counters
-    was_post_harvest = state.active_phase in POST_HARVEST_PHASES
-    already_archived = runs_of(state).current_already_archived
-    archived_summary: LastRunSummary | None = None
-    should_increment_counter = False
-    resolved_primary = (
-        primary_camera_id
-        if primary_camera_id is not None
-        else primary_camera_entity_id(entry.options)
+    # Only archive unarchived runs that actually ticked/drew energy (skip brand-new empty state).
+    archived_summary = _archive_or_enrich_active_run(
+        hass,
+        entry,
+        state,
+        now=now,
+        skip_empty=True,
+        primary_camera_id=primary_camera_id,
+        evicted_journal_entries=evicted_journal_entries,
     )
 
-    if state.active_phase is GrowthPhase.DRYING and already_archived:
-        archived_summary = enrich_latest_run_with_drying(
-            state,
-            now=now,
-            primary_camera_id=resolved_primary,
-            evicted_journal_entries=evicted_journal_entries,
-        )
-        should_increment_counter = True
-    elif state.active_phase is GrowthPhase.CURING and already_archived:
-        latest = runs_of(state).require_latest_archived()
-        if state.current_run_journal:
-            latest = replace(
-                latest,
-                journal=_merge_run_journal(
-                    latest.journal,
-                    state.current_run_journal,
-                    primary_camera_id=resolved_primary,
-                    evicted_journal_entries=evicted_journal_entries,
-                ),
-            )
-            state.update_latest_archived_run(latest)
-        archived_summary = latest
-        should_increment_counter = True
-    # Only archive unarchived runs that actually ticked/drew energy (skip brand-new empty state).
-    elif (
-        was_post_harvest
-        and not already_archived
-        and prev.run_started_at is not None
-        and (prev.energy.energy_kwh_current_run > 0.0 or prev.last_tick_utc is not None)
-    ):
-        archived_summary = _archive_unarchived_post_harvest_run(hass, entry, state, now=now)
-        should_increment_counter = True
-    elif (
-        not was_post_harvest
-        and prev.run_started_at is not None
-        and (prev.energy.energy_kwh_current_run > 0.0 or prev.last_tick_utc is not None)
-    ):
-        archived_summary = archive_active_cultivation_run(hass, entry, state, now=now)
-        should_increment_counter = True
-
     # Guard against run_id collisions if imported history exceeds run_counter.
-    if should_increment_counter:
+    if archived_summary is not None:
         highest_archived = max((r.run_number for r in state.run_history), default=0)
         state.run_counter = max(
             state.run_counter + 1,
@@ -564,14 +640,11 @@ def apply_start_new_run(
 
     clamped_day = max(1, min(365, int(phase_day)))
     start_ts = now - timedelta(days=clamped_day - 1)
-    cleaned_name = opt_str(run_name)
     resolved_genetics = clean_optional_genetics(genetics_type) or str(
         entry.data.get(CONF_GENETICS_TYPE, GeneticsType.PHOTOPERIOD.value)
     )
-    state.active_phase = initial_phase
-    state.custom_recipe_subentry_id = None
     state.current_run_metadata = RunMetadata(
-        run_name=cleaned_name,
+        run_name=opt_str(run_name),
         cultivar=opt_str(cultivar),
         breeder=opt_str(breeder),
         genetics_type=resolved_genetics,
@@ -579,17 +652,8 @@ def apply_start_new_run(
         substrate_note=opt_str(substrate_note),
         dry_yield_grams=None,
     )
-    state.maintenance_pause_until = None
-    state.inspection_light_until = None
-    state.flower_started_at = start_ts if initial_phase in FLOWER_PHASES else None
-    state.completed_flower_days = 0
-    state.current_run_phase_history = [PhaseRecord(phase=initial_phase.value, started_at=start_ts)]
     if not keep_phase_plan:
         state.current_run_phase_plan = {}
-    state.harvest_ready_marked = False
-    state.harvest_slot_fired_at = None
-    state.harvest_slot_active_window_end = None
-    state.current_run_journal = []
 
     if operating_mode is not None:
         state.operating_mode = operating_mode
@@ -597,22 +661,13 @@ def apply_start_new_run(
         # Wake Standby or reset Manual targets back to phase Autopilot; keep explicit Advisor.
         state.operating_mode = OperatingMode.AUTOPILOT
 
-    state.counters = PersistentCounters(
-        run_started_at=start_ts,
-        phase_started_at=start_ts,
-        accumulated_dli_mol_m2_d=0.0,
-        daily_irrigation_seconds=prev.daily_irrigation_seconds,
-        carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
-        drying_equilibrium_hours=0.0,
-        last_door_open_utc=None,
-        last_tick_utc=now,
-        stability_score_ema=100.0,
-        lights_on_shift=prev.lights_on_shift,
-        climate_loop=ClimateLoopState(room_to_tent_gain=prev.climate_loop.room_to_tent_gain),
-        energy=EnergyCounters(
-            lifetime_energy_kwh=prev.energy.lifetime_energy_kwh,
-            light_dim_curve=prev.energy.light_dim_curve,
-        ),
+    _reset_run_transient_state(
+        state,
+        prev=prev,
+        next_phase=initial_phase,
+        start_ts=start_ts,
+        now=now,
+        preserve_diagnostics=False,
     )
     return archived_summary
 
@@ -839,106 +894,33 @@ def apply_finish_run(
 ) -> LastRunSummary | None:
     """Finish the active run, archive/enrich telemetry, and enter Drying or Curing."""
     prev = state.counters
-    summary: LastRunSummary | None = None
-    already_archived = runs_of(state).current_already_archived
-    resolved_primary = (
-        primary_camera_id
-        if primary_camera_id is not None
-        else primary_camera_entity_id(entry.options)
+    summary = _archive_or_enrich_active_run(
+        hass,
+        entry,
+        state,
+        now=now,
+        skip_empty=False,
+        notes=notes,
+        dry_yield_grams=dry_yield_grams,
+        primary_camera_id=primary_camera_id,
+        evicted_journal_entries=evicted_journal_entries,
     )
-
-    if state.active_phase is GrowthPhase.DRYING and already_archived:
-        summary = enrich_latest_run_with_drying(
-            state,
-            now=now,
-            notes=notes,
-            dry_yield_grams=dry_yield_grams,
-            primary_camera_id=resolved_primary,
-            evicted_journal_entries=evicted_journal_entries,
-        )
-    elif state.active_phase is GrowthPhase.CURING and already_archived:
-        latest = runs_of(state).require_latest_archived()
-        cleaned = opt_str(notes)
-        cleaned_yield = (
-            optional_positive_float(dry_yield_grams)
-            if dry_yield_grams is not None
-            else latest.metadata.dry_yield_grams
-        )
-        if (
-            cleaned is not None
-            or state.current_run_journal
-            or cleaned_yield != latest.metadata.dry_yield_grams
-        ):
-            latest = replace(
-                latest,
-                notes=merge_notes(latest.notes, cleaned),
-                metadata=replace(latest.metadata, dry_yield_grams=cleaned_yield),
-                journal=_merge_run_journal(
-                    latest.journal,
-                    state.current_run_journal,
-                    primary_camera_id=resolved_primary,
-                    evicted_journal_entries=evicted_journal_entries,
-                ),
-            )
-            state.update_latest_archived_run(latest)
-        summary = latest
-    elif state.active_phase in POST_HARVEST_PHASES and not already_archived:
-        summary = _archive_unarchived_post_harvest_run(
-            hass,
-            entry,
-            state,
-            now=now,
-            notes=notes,
-            dry_yield_grams=dry_yield_grams,
-        )
-    else:
-        summary = archive_active_cultivation_run(
-            hass,
-            entry,
-            state,
-            now=now,
-            notes=notes,
-            dry_yield_grams=dry_yield_grams,
-        )
 
     # Intentionally keep state.run_counter unchanged so current_run_id still matches the
     # archived run during Drying/Curing, letting later finish/edit/start calls enrich it.
-    state.active_phase = next_phase
-    state.custom_recipe_subentry_id = None
-    state.maintenance_pause_until = None
-    state.inspection_light_until = None
-    state.flower_started_at = None
-    state.completed_flower_days = 0
-    state.current_run_phase_history = [PhaseRecord(phase=next_phase.value, started_at=now)]
-    state.harvest_ready_marked = False
-    state.harvest_slot_fired_at = None
-    state.harvest_slot_active_window_end = None
-    state.current_run_journal = []
     if next_phase is GrowthPhase.CURING:
         # Curing happens in jars outside active tent climate control; park tent in Standby.
         state.operating_mode = OperatingMode.STANDBY
     elif next_phase is GrowthPhase.DRYING and state.operating_mode is OperatingMode.MANUAL:
         # Never carry flower manual setpoints (e.g. 25 °C / 1.5 kPa) into fresh-harvest 60/60 drying.
         state.operating_mode = OperatingMode.AUTOPILOT
-    state.counters = PersistentCounters(
-        run_started_at=now,
-        phase_started_at=now,
-        accumulated_dli_mol_m2_d=0.0,
-        daily_irrigation_seconds=prev.daily_irrigation_seconds,
-        carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
-        drying_equilibrium_hours=0.0,
-        last_door_open_utc=prev.last_door_open_utc,
-        last_tick_utc=now,
-        stability_score_ema=100.0,
-        role_load=prev.role_load,
-        lights_on_shift=prev.lights_on_shift,
-        climate_loop=ClimateLoopState(room_to_tent_gain=prev.climate_loop.room_to_tent_gain),
-        energy=EnergyCounters(
-            lifetime_energy_kwh=prev.energy.lifetime_energy_kwh,
-            light_dim_curve=prev.energy.light_dim_curve,
-        ),
-        action_hints=ActionHintState(counts=prev.action_hints.counts),
-        unmet_demand=prev.unmet_demand,
+    _reset_run_transient_state(
+        state,
+        prev=prev,
+        next_phase=next_phase,
+        start_ts=now,
+        now=now,
+        preserve_diagnostics=True,
     )
     return summary
 

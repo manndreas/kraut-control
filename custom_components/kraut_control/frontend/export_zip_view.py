@@ -30,13 +30,16 @@ from ..const import (
 )
 from ..identifiers import entry_display_name
 from ..runs.export import (
-    _group_export_snapshot_paths_by_camera,
     async_build_growbox_export,
     format_climate_csv,
     format_export_markdown,
 )
 from ..runs.export_schema import ExportPayload, ExportRun, ExportStatisticsResolution
-from ..runs.snapshots import async_ensure_run_timelapse, timelapse_rel_path_for_run
+from ..runs.snapshots import (
+    async_ensure_run_timelapse,
+    group_snapshot_paths_by_camera,
+    timelapse_rel_path_for_run,
+)
 from .const import API_EXPORT_ZIP_BASE_URL
 from .snapshots_view import (
     _find_loaded_entry,
@@ -120,7 +123,7 @@ def _resolve_run_timelapse_archive_entries(
     multi_run: bool,
     configured_cameras: Sequence[ConfiguredCamera],
 ) -> list[tuple[str, str]]:
-    groups = _group_export_snapshot_paths_by_camera(snaps, configured_cameras=configured_cameras)
+    groups = group_snapshot_paths_by_camera(snaps, configured_cameras=configured_cameras)
     tl_paths_map = run.get("timelapse_paths")
     entries: list[tuple[str, str]] = []
     for cam_id, is_primary, rel_paths in groups:
@@ -385,9 +388,7 @@ async def _async_prepare_zip_timelapses(
     for run in runs_list:
         snaps = [s for s in (run.get("snapshots") or ()) if isinstance(s, Mapping)]
         run_id_str = str(run.get("run_id") or "run")
-        groups = _group_export_snapshot_paths_by_camera(
-            snaps, configured_cameras=configured_cameras
-        )
+        groups = group_snapshot_paths_by_camera(snaps, configured_cameras=configured_cameras)
         tl_map: dict[str, str] = {}
         for cam_id, is_primary, rel_paths in groups:
             if len(rel_paths) < 2:

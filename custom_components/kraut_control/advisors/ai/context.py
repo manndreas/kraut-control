@@ -32,6 +32,8 @@ from ...const import (
 from ...engine.models import ActuatorRole, GrowthPhase, UnmetDemandCounters, ZoneKind
 from ...engine.psychrometrics import evaluate_ventilation_feasibility
 from ...identifiers import custom_recipe_label, entry_display_name, friendly_entity_name
+from ...persistence import sort_dedup_journal
+from ...runs.context import format_climate_triplet
 from ...runs.repository import runs_of
 from ..capabilities import compute_live_growbox_power_watts, has_energy_data
 from ..setup import evaluate_setup_advisor
@@ -70,14 +72,9 @@ def _active_run_journal_entries(
     if state.active_phase in (GrowthPhase.DRYING, GrowthPhase.CURING):
         latest = runs_of(state).latest_archived
         if latest is not None and latest.run_id == state.current_run_id and latest.journal:
-            # Finishing a run archives cultivation notes to last_run_summary; overlay current_entries
+            # Finishing a run archives cultivation notes to run_history; overlay current_entries
             # on entry_id collisions so post-harvest edits take precedence over archived copies.
-            merged: dict[str, RunJournalEntry] = {item.entry_id: item for item in latest.journal}
-            for item in current_entries:
-                merged[item.entry_id] = item
-            current_entries = sorted(
-                merged.values(), key=lambda item: (item.timestamp_utc, item.entry_id)
-            )
+            current_entries = sort_dedup_journal([*latest.journal, *current_entries])
     if include_ai_checks:
         return current_entries
     # Exclude any entry carrying AI provenance (ADR-14 feedback-loop guard, independent of tags)
@@ -94,16 +91,6 @@ def _active_run_journal_entries(
     ]
 
 
-def has_energy_telemetry(coord: KrautControlCoordinator) -> bool:
-    """Return True when the growbox exposes power or accumulated energy telemetry."""
-    return has_energy_data(coord, coord.stored_state.counters)
-
-
-def has_tent_camera(entry: KrautControlConfigEntry) -> bool:
-    """Return True when the growbox has at least one configured tent camera or image entity."""
-    return bool(resolve_configured_cameras(entry.options))
-
-
 def available_ai_sections(entry: KrautControlConfigEntry) -> list[str]:
     """Return ordered list of AI context data sources available for ``entry``."""
     coord = entry.runtime_data.coordinator
@@ -116,9 +103,9 @@ def available_ai_sections(entry: KrautControlConfigEntry) -> list[str]:
         sections.append(AI_SECTION_LUNG_ROOM)
     if coord.irrigation_zone_subentries:
         sections.append(AI_SECTION_IRRIGATION)
-    if has_energy_telemetry(coord):
+    if has_energy_data(coord, coord.stored_state.counters):
         sections.append(AI_SECTION_ENERGY)
-    if has_tent_camera(entry):
+    if resolve_configured_cameras(entry.options):
         sections.append(AI_SECTION_CAMERA)
     if _active_run_journal_entries(coord):
         sections.append(AI_SECTION_JOURNAL)
@@ -523,7 +510,7 @@ def _render_energy_section(
     hass: HomeAssistant,
     coord: KrautControlCoordinator,
 ) -> list[str]:
-    if not has_energy_telemetry(coord):
+    if not has_energy_data(coord, coord.stored_state.counters):
         return []
     lines = ["### Energy & Power", ""]
     data = coord.data
@@ -572,20 +559,20 @@ def _render_journal_section(coord: KrautControlCoordinator) -> list[str]:
         meta = [f"Day {item.run_day}", f"`{item.phase}`"]
         if item.tags:
             meta.append(", ".join(f"`{sanitize_prompt_label(tag)}`" for tag in item.tags))
-        climate: list[str] = []
-        if item.canopy_temp_c is not None:
-            climate.append(f"{item.canopy_temp_c:.1f} °C")
-        if item.canopy_rh_pct is not None:
-            climate.append(f"{item.canopy_rh_pct:.0f}% RH")
-        if item.leaf_vpd_kpa is not None:
-            climate.append(f"{item.leaf_vpd_kpa:.2f} kPa VPD")
         if item.trichome_reading is not None:
             tr = item.trichome_reading
             meta.append(
                 f"Trichomes {tr.clear_pct}% clear / {tr.cloudy_pct}% cloudy / {tr.amber_pct}% amber"
             )
-        if climate:
-            meta.append(" / ".join(climate))
+        if (
+            climate := format_climate_triplet(
+                item.canopy_temp_c,
+                item.canopy_rh_pct,
+                item.leaf_vpd_kpa,
+                rounded=True,
+            )
+        ) is not None:
+            meta.append(climate)
         raw_content = item.text.strip() or (item.body.strip()[:240] if item.body else "")
         clean_text = sanitize_prompt_block(" ".join(raw_content.splitlines()).strip())
         if clean_text:

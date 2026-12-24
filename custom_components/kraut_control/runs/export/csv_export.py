@@ -8,8 +8,8 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, tzinfo
 from typing import Any, Final
 
+from ...coercion import iso_to_dt
 from ..export_schema import ExportRun
-from .statistics import parse_iso
 
 _CSV_FORMULA_PREFIXES: Final = ("=", "+", "-", "@")
 
@@ -44,7 +44,7 @@ def format_climate_csv(
             ts_str = str(row.get("t") or "")
             if not ts_str:
                 continue
-            parsed_ts = parse_iso(ts_str)
+            parsed_ts = iso_to_dt(ts_str)
             local_date = (
                 parsed_ts.astimezone(local_tz).date().isoformat()
                 if parsed_ts is not None

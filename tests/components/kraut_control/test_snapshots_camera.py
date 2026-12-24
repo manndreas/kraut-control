@@ -959,7 +959,7 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
     coord.stored_state.active_phase = GrowthPhase.EARLY_FLOWER
     coord.stored_state.current_run_journal = list(archived.journal)
     with patch(
-        "custom_components.kraut_control.runs.lifecycle.async_generate_run_timelapse",
+        "custom_components.kraut_control.runs.snapshots.async_generate_run_timelapse",
         new=AsyncMock(side_effect=OSError("gif failed")),
     ):
         await coord.async_finish_run(next_phase=GrowthPhase.DRYING, save_export=True)
@@ -1690,10 +1690,10 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_journal
         is not None
     )
 
-    # _group_export_snapshot_paths_by_camera skips excluded/empty entries and keeps historical cameras.
-    from custom_components.kraut_control.runs.export import _group_export_snapshot_paths_by_camera
+    # group_snapshot_paths_by_camera skips excluded/empty entries and keeps historical cameras.
+    from custom_components.kraut_control.runs.snapshots import group_snapshot_paths_by_camera
 
-    grouped = _group_export_snapshot_paths_by_camera(
+    grouped = group_snapshot_paths_by_camera(
         [
             {"file_path": "a.jpg", "camera_id": "camera.top", "exclude_from_timelapse": True},
             {"file_path": "", "camera_id": "camera.top"},

@@ -812,7 +812,7 @@ async def test_export_md_hardening_no_gif_reencode_and_diagnostics_redaction(
     from custom_components.kraut_control.const import SERVICE_EXPORT_RUN_DATA
     from custom_components.kraut_control.diagnostics import async_get_config_entry_diagnostics
     from custom_components.kraut_control.frontend.widgets.journal import _serialize_timeline_items
-    from custom_components.kraut_control.runs.export import _md_table_cell
+    from custom_components.kraut_control.runs.export.markdown import _md_table_cell
 
     # 1) Markdown table escaping and timeline chronological ordering
     assert _md_table_cell("Recipe | A\nLine 2") == "Recipe \\| A Line 2"
@@ -891,7 +891,7 @@ async def test_export_md_hardening_no_gif_reencode_and_diagnostics_redaction(
         ),
     ]
     with patch(
-        "custom_components.kraut_control.runs.export.builder.async_generate_run_timelapse",
+        "custom_components.kraut_control.runs.snapshots.async_generate_run_timelapse",
         return_value="snapshots/legacy_cam_tent/run_001/timelapse.gif",
     ) as mock_gen_tl:
         resp = await hass.services.async_call(

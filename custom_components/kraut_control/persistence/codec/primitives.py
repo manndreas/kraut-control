@@ -10,12 +10,15 @@ from homeassistant.util import dt as dt_util
 
 from ...coercion import dt_to_iso as dt_to_iso
 from ...coercion import iso_to_dt as iso_to_dt
+from ...coercion import strict_finite_float
 from ...const import (
     HARVEST_SLOT_ANY_TIME,
     HARVEST_SLOT_PREFERENCES,
     MAX_EXPECTED_HARVEST_DAY,
     MIN_EXPECTED_HARVEST_DAY,
 )
+
+optional_float = strict_finite_float
 
 
 def finite_round(value: float, ndigits: int, *, fallback: float = 0.0) -> float:
@@ -47,73 +50,52 @@ def parse_hhmm(raw: Any) -> time | None:
 
 def non_negative_int(value: Any) -> int:
     """Parse a finite numeric value as a non-negative int, defaulting to ``0``."""
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
-        return max(0, int(value))
-    return 0
+    return max(0, int(num)) if (num := optional_float(value)) is not None else 0
 
 
 def optional_non_negative_int(value: Any) -> int | None:
     """Parse a finite numeric value as an optional non-negative int."""
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
-        return max(0, int(value))
-    return None
+    return max(0, int(num)) if (num := optional_float(value)) is not None else None
 
 
 def optional_positive_int(value: Any) -> int | None:
     """Parse a finite numeric value as a strictly positive int."""
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
-        val = int(value)
-        return val if val > 0 else None
-    return None
-
-
-def optional_float(value: Any) -> float | None:
-    """Parse a finite numeric value as an optional float."""
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
-        return float(value)
+    if (num := optional_float(value)) is not None and (val := int(num)) > 0:
+        return val
     return None
 
 
 def non_negative_float(value: Any) -> float:
     """Parse a finite numeric value as a non-negative float, defaulting to ``0.0``."""
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
-        return max(0.0, float(value))
-    return 0.0
+    return max(0.0, num) if (num := optional_float(value)) is not None else 0.0
 
 
 def optional_non_negative_float(value: Any) -> float | None:
     """Parse a finite numeric value as an optional non-negative float."""
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
-        return max(0.0, float(value))
-    return None
+    return max(0.0, num) if (num := optional_float(value)) is not None else None
 
 
 def optional_positive_float(value: Any) -> float | None:
     """Parse a finite numeric value as a strictly positive float rounded to 2 decimals."""
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
-        val = float(value)
-        return round(val, 2) if val > 0.0 else None
+    if (num := optional_float(value)) is not None and num > 0.0:
+        return round(num, 2)
     return None
 
 
 def signed_float(value: Any) -> float:
     """Parse a finite numeric value as a signed float, defaulting to ``0.0``."""
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
-        return float(value)
-    return 0.0
+    return num if (num := optional_float(value)) is not None else 0.0
 
 
 def bounded_float(value: Any, default: float, low: float, high: float) -> float:
     """Parse a finite numeric value clamped to ``[low, high]``, defaulting to ``default``."""
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
-        return min(high, max(low, float(value)))
-    return default
+    return min(high, max(low, num)) if (num := optional_float(value)) is not None else default
 
 
 def optional_harvest_day(value: Any) -> int | None:
     """Parse an optional expected harvest day within allowed bounds."""
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
-        val = int(value)
+    if (num := optional_float(value)) is not None:
+        val = int(num)
         if MIN_EXPECTED_HARVEST_DAY <= val <= MAX_EXPECTED_HARVEST_DAY:
             return val
     return None
@@ -141,15 +123,8 @@ def parse_str_float_pairs(
         return ()
     pairs: list[tuple[str, float]] = []
     for k, v in sorted(raw.items()):
-        if (
-            not isinstance(k, str)
-            or not k
-            or not isinstance(v, (int, float))
-            or isinstance(v, bool)
-            or not math.isfinite(v)
-        ):
+        if not isinstance(k, str) or not k or (val := optional_float(v)) is None:
             continue
-        val = float(v)
         if positive_only and val <= 0.0:
             continue
         val = max(min_val, val)

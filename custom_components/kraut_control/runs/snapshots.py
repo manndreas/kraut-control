@@ -7,11 +7,12 @@ import io
 import logging
 import os
 import tempfile
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path, PurePosixPath
-from typing import Final
+from typing import Any, Final
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import slugify
@@ -190,6 +191,23 @@ def select_due_snapshot_slot(
 MAX_CAMERA_SNAPSHOT_BYTES: Final = 20 * 1024 * 1024
 
 
+@contextmanager
+def _open_rgb_image(src: io.BytesIO | Path) -> Iterator[Image.Image]:
+    """Open an image, apply EXIF orientation, convert to RGB, and safely close distinct handles."""
+    with Image.open(src) as opened:
+        oriented = ImageOps.exif_transpose(opened)
+        rgb: Image.Image | None = None
+        try:
+            rgb = _to_rgb_image(oriented)
+            yield rgb
+        finally:
+            # Close only distinct derived images; exif_transpose/_to_rgb_image may return self.
+            if rgb is not None and rgb is not oriented and rgb is not opened:
+                rgb.close()
+            if oriented is not opened:
+                oriented.close()
+
+
 def encode_snapshot_jpeg(
     raw_bytes: bytes,
     *,
@@ -200,12 +218,9 @@ def encode_snapshot_jpeg(
     if not raw_bytes or len(raw_bytes) > MAX_CAMERA_SNAPSHOT_BYTES:
         msg = "Camera snapshot payload exceeds maximum allowed size"
         raise ValueError(msg)
-    with Image.open(io.BytesIO(raw_bytes)) as opened:
-        oriented = ImageOps.exif_transpose(opened)
-        rgb: Image.Image | None = None
+    with _open_rgb_image(io.BytesIO(raw_bytes)) as rgb:
         resized: Image.Image | None = None
         try:
-            rgb = _to_rgb_image(oriented)
             if max_width is not None and rgb.size[0] > max_width:
                 w, h = rgb.size
                 scale = max_width / float(w)
@@ -220,13 +235,8 @@ def encode_snapshot_jpeg(
             target.save(out, format="JPEG", quality=quality, optimize=True)
             return out.getvalue()
         finally:
-            # Close only distinct derived images; exif_transpose/_to_rgb_image may return self.
-            if resized is not None and resized is not rgb and resized is not oriented:
+            if resized is not None:
                 resized.close()
-            if rgb is not None and rgb is not oriented and rgb is not opened:
-                rgb.close()
-            if oriented is not opened:
-                oriented.close()
 
 
 def _to_rgb_image(img: Image.Image) -> Image.Image:
@@ -282,34 +292,25 @@ def _load_timelapse_frame(
     target_size: tuple[int, int] | None,
     max_width: int,
 ) -> tuple[Image.Image, tuple[int, int]]:
-    with Image.open(src) as opened:
-        oriented = ImageOps.exif_transpose(opened)
-        rgb: Image.Image | None = None
-        fitted: Image.Image | None = None
+    with _open_rgb_image(src) as rgb:
+        resolved_size = target_size
+        if resolved_size is None:
+            w, h = rgb.size
+            if w > max_width:
+                scale = max_width / float(w)
+                resolved_size = (max_width, max(1, round(h * scale)))
+            else:
+                resolved_size = (w, h)
+        fitted = (
+            rgb
+            if rgb.size == resolved_size
+            else ImageOps.fit(rgb, resolved_size, method=Image.Resampling.LANCZOS)
+        )
         try:
-            rgb = _to_rgb_image(oriented)
-            resolved_size = target_size
-            if resolved_size is None:
-                w, h = rgb.size
-                if w > max_width:
-                    scale = max_width / float(w)
-                    resolved_size = (max_width, max(1, round(h * scale)))
-                else:
-                    resolved_size = (w, h)
-            fitted = (
-                rgb
-                if rgb.size == resolved_size
-                else ImageOps.fit(rgb, resolved_size, method=Image.Resampling.LANCZOS)
-            )
             return fitted.convert("P", palette=Image.Palette.ADAPTIVE), resolved_size
         finally:
-            # Guard against closing aliases when transpose/RGB/fit returns the input image.
-            if fitted is not None and fitted is not rgb and fitted is not oriented:
+            if fitted is not rgb:
                 fitted.close()
-            if rgb is not None and rgb is not oriented and rgb is not opened:
-                rgb.close()
-            if oriented is not opened:
-                oriented.close()
 
 
 def _save_gif_atomically(
@@ -424,6 +425,37 @@ async def async_fetch_camera_bytes(hass: HomeAssistant, entity_id: str) -> bytes
     return None
 
 
+async def _async_write_run_jpeg(
+    hass: HomeAssistant,
+    *,
+    raw_bytes: bytes,
+    growbox_name: str,
+    run_id: str,
+    run_day: int,
+    now_utc: datetime,
+    filename_suffix: str,
+    log_label: str,
+) -> str | None:
+    """Encode ``raw_bytes`` to JPEG and write it uniquely into the run's snapshot folder."""
+    gb_slug = slugify(growbox_name) or "growbox"
+    run_slug = slugify(run_id) or "run"
+    stamp = now_utc.strftime("%Y%m%d_%H%M%S")
+    base_name = f"day{max(1, run_day):03d}_{stamp}{filename_suffix}"
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    rel_dir = f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}"
+    try:
+        return await hass.async_add_executor_job(
+            _encode_and_write_unique_jpeg,
+            raw_bytes,
+            export_dir,
+            rel_dir,
+            base_name,
+        )
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Failed to encode/save %s: %s", log_label, err)
+        return None
+
+
 async def async_capture_run_snapshot(
     hass: HomeAssistant,
     *,
@@ -442,27 +474,19 @@ async def async_capture_run_snapshot(
     if not raw_bytes:
         return None
 
-    gb_slug = slugify(growbox_name) or "growbox"
-    run_slug = slugify(run_id) or "run"
-    stamp = now_utc.strftime("%Y%m%d_%H%M%S")
-    base_name = (
-        f"day{max(1, run_day):03d}_{stamp}_{camera_slug(camera_entity_id)}"
+    rel_path = await _async_write_run_jpeg(
+        hass,
+        raw_bytes=raw_bytes,
+        growbox_name=growbox_name,
+        run_id=run_id,
+        run_day=run_day,
+        now_utc=now_utc,
+        filename_suffix=f"_{camera_slug(camera_entity_id)}"
         if include_camera_slug_in_filename
-        else f"day{max(1, run_day):03d}_{stamp}"
+        else "",
+        log_label=f"JPEG snapshot from {camera_entity_id}",
     )
-    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
-    rel_dir = f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}"
-
-    try:
-        rel_path = await hass.async_add_executor_job(
-            _encode_and_write_unique_jpeg,
-            raw_bytes,
-            export_dir,
-            rel_dir,
-            base_name,
-        )
-    except Exception as err:  # noqa: BLE001
-        _LOGGER.warning("Failed to encode/save JPEG snapshot from %s: %s", camera_entity_id, err)
+    if rel_path is None:
         return None
 
     return JournalMedia(
@@ -488,23 +512,17 @@ async def async_save_uploaded_journal_photo(
     """Persist an opt-in user-uploaded photo as an EXIF-normalized JPEG in the run snapshot folder."""
     if not raw_bytes:
         return None
-    gb_slug = slugify(growbox_name) or "growbox"
-    run_slug = slugify(run_id) or "run"
-    stamp = now_utc.strftime("%Y%m%d_%H%M%S")
-    base_name = f"day{max(1, run_day):03d}_{stamp}_upload"
-    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
-    rel_dir = f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}"
-
-    try:
-        rel_path = await hass.async_add_executor_job(
-            _encode_and_write_unique_jpeg,
-            raw_bytes,
-            export_dir,
-            rel_dir,
-            base_name,
-        )
-    except Exception as err:  # noqa: BLE001
-        _LOGGER.warning("Failed to encode/save uploaded journal photo: %s", err)
+    rel_path = await _async_write_run_jpeg(
+        hass,
+        raw_bytes=raw_bytes,
+        growbox_name=growbox_name,
+        run_id=run_id,
+        run_day=run_day,
+        now_utc=now_utc,
+        filename_suffix="_upload",
+        log_label="uploaded journal photo",
+    )
+    if rel_path is None:
         return None
 
     return JournalMedia(
@@ -538,6 +556,41 @@ async def async_generate_run_timelapse(
         tuple(snapshot_rel_paths),
         output_rel,
     )
+
+
+async def async_generate_run_timelapses_by_camera(
+    hass: HomeAssistant,
+    *,
+    growbox_name: str,
+    run_id: str,
+    camera_groups: Sequence[tuple[str | None, bool, Sequence[str]]],
+    existing_map: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    """Generate per-camera timelapse GIFs for all camera groups with >= 2 eligible paths."""
+    tl_map: dict[str, str] = dict(existing_map or {})
+    for cam_id, is_primary, rel_paths in camera_groups:
+        if len(rel_paths) < 2:
+            continue
+        out_rel = timelapse_rel_path_for_run(
+            growbox_name,
+            run_id,
+            camera_id=cam_id,
+            is_primary=is_primary,
+        )
+        try:
+            timelapse_rel = await async_generate_run_timelapse(
+                hass,
+                growbox_name=growbox_name,
+                run_id=run_id,
+                snapshot_rel_paths=rel_paths,
+                output_rel_path=out_rel,
+            )
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Timelapse GIF generation failed for %s: %s", run_id, err)
+            timelapse_rel = None
+        if timelapse_rel is not None:
+            tl_map[cam_id or "primary"] = timelapse_rel
+    return tl_map
 
 
 def is_timelapse_fresh(
@@ -765,6 +818,28 @@ def filter_timelapse_media(
     return paths
 
 
+def _iter_ordered_camera_groups[ItemT](
+    grouped: dict[str | None, list[ItemT]],
+    *,
+    configured_cameras: Sequence[ConfiguredCamera],
+    include_empty_configured: bool,
+) -> Iterator[tuple[str | None, bool, str, list[ItemT]]]:
+    """Yield ``(camera_id, is_primary, slug, items)`` with configured cameras first."""
+    seen_primary = False
+    for cam in configured_cameras:
+        items = grouped.pop(cam.entity_id, [])
+        if include_empty_configured or items:
+            yield cam.entity_id, cam.is_primary, cam.slug, items
+        if cam.is_primary:
+            seen_primary = True
+    for key, items in grouped.items():
+        if not items:
+            continue
+        is_primary = not seen_primary
+        seen_primary = True
+        yield key, is_primary, (camera_slug(key) if key is not None else "primary"), items
+
+
 def group_media_by_camera(
     journal: Sequence[RunJournalEntry],
     *,
@@ -800,36 +875,51 @@ def group_media_by_camera(
             labels_by_id[key] = rec.camera_label
         grouped[key].append(rec)
 
-    buckets: list[CameraMediaBucket] = []
-    seen_primary = False
-    for cam in configured_cameras:
-        buckets.append(
-            CameraMediaBucket(
-                camera_id=cam.entity_id,
-                label=labels_by_id.get(cam.entity_id),
-                slug=cam.slug,
-                is_primary=cam.is_primary,
-                media=tuple(grouped.pop(cam.entity_id, ())),
-            )
+    return [
+        CameraMediaBucket(
+            camera_id=cam_id,
+            label=labels_by_id.get(cam_id),
+            slug=slug,
+            is_primary=is_primary,
+            media=tuple(recs),
         )
-        if cam.is_primary:
-            seen_primary = True
+        for cam_id, is_primary, slug, recs in _iter_ordered_camera_groups(
+            grouped,
+            configured_cameras=configured_cameras,
+            include_empty_configured=True,
+        )
+    ]
 
-    for key, recs in grouped.items():
-        if not recs:
+
+def group_snapshot_paths_by_camera(
+    snaps: Sequence[Mapping[str, Any]],
+    *,
+    configured_cameras: Sequence[ConfiguredCamera] = (),
+) -> list[tuple[str | None, bool, list[str]]]:
+    """Group non-excluded exported camera snapshot paths per camera (primary camera first)."""
+    primary_id = configured_cameras[0].entity_id if configured_cameras else None
+    grouped: dict[str | None, list[str]] = {cam.entity_id: [] for cam in configured_cameras}
+    for snap in snaps:
+        if snap.get("exclude_from_timelapse"):
             continue
-        is_primary = not seen_primary
-        seen_primary = True
-        buckets.append(
-            CameraMediaBucket(
-                camera_id=key,
-                label=labels_by_id.get(key),
-                slug=camera_slug(key) if key is not None else "primary",
-                is_primary=is_primary,
-                media=tuple(recs),
-            )
+        raw_source = snap.get("source")
+        if raw_source is not None and raw_source != "camera":
+            continue
+        fp = snap.get("file_path")
+        if not isinstance(fp, str) or not fp:
+            continue
+        raw_cam = snap.get("camera_id")
+        cam_key = raw_cam if isinstance(raw_cam, str) and raw_cam else primary_id
+        grouped.setdefault(cam_key, []).append(fp)
+
+    return [
+        (cam_id, is_primary, paths)
+        for cam_id, is_primary, _slug, paths in _iter_ordered_camera_groups(
+            grouped,
+            configured_cameras=configured_cameras,
+            include_empty_configured=False,
         )
-    return buckets
+    ]
 
 
 def timelapse_rel_path_for_run(

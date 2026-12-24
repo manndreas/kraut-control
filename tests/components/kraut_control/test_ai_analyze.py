@@ -2406,7 +2406,9 @@ async def test_phase7_ai_security_hardening(hass: HomeAssistant) -> None:
     assert is_ephemeral_ai_photo_owned_by(hass, "media-source://camera/cam.x", "user_b") is True
 
     # 2b. Markdown Day vs. Night table skips counter-only rows (day_mean=night_mean=None)
-    from custom_components.kraut_control.runs.export import _append_day_night_summary_table
+    from custom_components.kraut_control.runs.export.markdown import (
+        _append_day_night_summary_table,
+    )
 
     md_lines: list[str] = []
     _append_day_night_summary_table(

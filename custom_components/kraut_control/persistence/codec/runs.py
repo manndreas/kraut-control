@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import copy
 import hashlib
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from functools import lru_cache
 from typing import Any, Literal
 
 from ...coercion import days_since, opt_str
@@ -111,14 +109,8 @@ def parse_phase_plan(raw: Any) -> dict[str, int]:
     valid_keys = {phase.value for phase in PLAN_PHASES}
     plan: dict[str, int] = {}
     for key, val in raw.items():
-        if (
-            isinstance(key, str)
-            and key in valid_keys
-            and isinstance(val, (int, float))
-            and not isinstance(val, bool)
-            and math.isfinite(val)
-        ):
-            days = int(val)
+        if isinstance(key, str) and key in valid_keys and (num := optional_float(val)) is not None:
+            days = int(num)
             if 1 <= days <= 365:
                 plan[key] = days
     return plan
@@ -156,13 +148,17 @@ def phase_record_from_dict(raw: Any) -> PhaseRecord | None:
     )
 
 
-def journal_media_to_dict(media: JournalMedia) -> dict[str, Any]:
+def journal_media_to_dict(
+    media: JournalMedia,
+    *,
+    always_include_source: bool = False,
+) -> dict[str, Any]:
     """Serialize a ``JournalMedia`` attachment."""
     payload: dict[str, Any] = {
         "file_path": media.file_path,
         "captured_at": dt_to_iso(media.captured_at),
     }
-    if media.source != "camera":
+    if always_include_source or media.source != "camera":
         payload["source"] = media.source
     if media.camera_id is not None:
         payload["camera_id"] = media.camera_id
@@ -263,26 +259,49 @@ def ai_metadata_to_dict(meta: AiJournalMetadata) -> dict[str, Any]:
     return payload
 
 
-def ai_metadata_from_dict(raw: Any) -> AiJournalMetadata | None:
-    """Deserialize ``AiJournalMetadata``."""
-    if not isinstance(raw, dict):
+def ai_metadata_from_dict(
+    raw: Any,
+    *,
+    allowed_sections: frozenset[str] | None = None,
+    max_task_entity_length: int | None = None,
+    max_language_length: int | None = None,
+    max_user_photos: int | None = None,
+    max_turns: int | None = None,
+) -> AiJournalMetadata | None:
+    """Deserialize ``AiJournalMetadata`` with optional strict service bounds."""
+    if not isinstance(raw, Mapping):
         return None
     raw_sections = raw.get("included_sections")
     sections: tuple[str, ...] = (
-        tuple(dict.fromkeys(sec for item in raw_sections if (sec := opt_str(item)) is not None))
-        if isinstance(raw_sections, list)
+        tuple(
+            dict.fromkeys(
+                sec
+                for item in raw_sections
+                if (sec := opt_str(item)) is not None
+                and (allowed_sections is None or sec in allowed_sections)
+            )
+        )
+        if isinstance(raw_sections, (list, tuple))
         else ()
     )
+    raw_task = opt_str(raw.get("ai_task_entity"))
+    raw_lang = opt_str(raw.get("language"))
     raw_focus = opt_str(raw.get("focus"))
+    user_photos = non_negative_int(raw.get("user_photos_attached"))
+    if max_user_photos is not None:
+        user_photos = min(max_user_photos, user_photos)
+    turns = max(1, non_negative_int(raw.get("turn_count")) or 1)
+    if max_turns is not None:
+        turns = min(max_turns, turns)
     return AiJournalMetadata(
         source="ai",
-        ai_task_entity=opt_str(raw.get("ai_task_entity")),
-        language=opt_str(raw.get("language")),
+        ai_task_entity=raw_task[:max_task_entity_length] if raw_task is not None else None,
+        language=raw_lang[:max_language_length] if raw_lang is not None else None,
         focus=raw_focus[:MAX_JOURNAL_TEXT_LENGTH] if raw_focus is not None else None,
         included_sections=sections,
         camera_attached=bool(raw.get("camera_attached", False)),
-        user_photos_attached=non_negative_int(raw.get("user_photos_attached")),
-        turn_count=max(1, non_negative_int(raw.get("turn_count")) or 1),
+        user_photos_attached=user_photos,
+        turn_count=turns,
     )
 
 
@@ -295,22 +314,37 @@ def trichome_reading_to_dict(reading: TrichomeReading) -> dict[str, int]:
     }
 
 
-def trichome_reading_from_dict(raw: Any) -> TrichomeReading | None:
-    """Deserialize a ``TrichomeReading``, requiring percentages to sum to 100."""
-    if not isinstance(raw, dict):
-        return None
+def parse_trichome_values(
+    clear_pct: Any,
+    cloudy_pct: Any,
+    amber_pct: Any,
+    *,
+    require_exact_int: bool = False,
+) -> TrichomeReading | None:
+    """Validate three trichome percentages (0..100 summing to 100)."""
     vals: list[int] = []
-    for key in ("clear_pct", "cloudy_pct", "amber_pct"):
-        v = raw.get(key)
-        if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v):
+    for raw_v in (clear_pct, cloudy_pct, amber_pct):
+        num = optional_float(raw_v)
+        if num is None or (require_exact_int and num != int(num)):
             return None
-        iv = int(round(v))
+        iv = int(round(num))
         if iv < 0 or iv > 100:
             return None
         vals.append(iv)
     if sum(vals) != 100:
         return None
     return TrichomeReading(clear_pct=vals[0], cloudy_pct=vals[1], amber_pct=vals[2])
+
+
+def trichome_reading_from_dict(raw: Any) -> TrichomeReading | None:
+    """Deserialize a ``TrichomeReading``, requiring percentages to sum to 100."""
+    if not isinstance(raw, dict):
+        return None
+    return parse_trichome_values(
+        raw.get("clear_pct"),
+        raw.get("cloudy_pct"),
+        raw.get("amber_pct"),
+    )
 
 
 def journal_entry_to_dict(entry: RunJournalEntry) -> dict[str, Any]:
@@ -637,9 +671,8 @@ def run_metadata_from_dict(raw: Any) -> RunMetadata:
     )
 
 
-@lru_cache(maxsize=128)
-def _build_cached_run_summary_dict(summary: LastRunSummary) -> dict[str, Any]:
-    """Serialize an immutable archived run summary once for reuse across routine tick saves."""
+def run_summary_to_dict(summary: LastRunSummary) -> dict[str, Any]:
+    """Serialize an archived ``LastRunSummary`` into a fresh JSON-compatible dictionary."""
     return {
         "run_id": summary.run_id,
         "run_number": max(1, int(summary.run_number)),
@@ -683,11 +716,6 @@ def _build_cached_run_summary_dict(summary: LastRunSummary) -> dict[str, Any]:
         ),
         "journal": [journal_entry_to_dict(item) for item in sort_dedup_journal(summary.journal)],
     }
-
-
-def run_summary_to_dict(summary: LastRunSummary) -> dict[str, Any]:
-    """Return a deep mutable copy of the cached summary dict so callers cannot poison the cache."""
-    return copy.deepcopy(_build_cached_run_summary_dict(summary))
 
 
 def run_summary_from_dict(raw: Any, *, fallback_number: int) -> LastRunSummary | None:
@@ -788,10 +816,6 @@ def parse_run_collections(
 def parse_run_counter(raw_counter: Any, run_history: list[LastRunSummary]) -> int:
     """Deserialize the monotonic run counter, falling back above archived runs."""
     default_counter = max((r.run_number for r in run_history), default=0) + 1
-    if (
-        isinstance(raw_counter, (int, float))
-        and not isinstance(raw_counter, bool)
-        and math.isfinite(raw_counter)
-    ):
-        return max(1, int(raw_counter))
+    if (num := optional_float(raw_counter)) is not None:
+        return max(1, int(num))
     return max(1, default_counter if run_history else 1)

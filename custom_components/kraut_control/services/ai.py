@@ -192,6 +192,7 @@ async def _async_build_ai_statistics_markdown(
         include_statistics=True,
         include_timelapse=False,
         include_setup_advisor=False,
+        include_journal_and_media=False,
     )
     # Allowlist view keeps section opt-outs airtight: hardware, journal, snapshots, notes,
     # energy, lung room, and irrigation are only sent when explicitly enabled via their sections.
