@@ -33,9 +33,10 @@ auto-generated from
   Assistant's `hass.config.currency`, and statistics units copied from each
   sensor's `unit_of_measurement` attribute (or `null` if unavailable).
 - **Media paths:**
-  - Inside `report.json`, `snapshots[].file_path`, `journal[].snapshot_path`,
-    `journal[].snapshot_paths[]`, `timelapse_path`, and `timelapse_paths` are
-    relative POSIX paths rooted under `<config>/kraut_control_exports/` (e.g.
+  - Inside `report.json`, `snapshots[].file_path`,
+    `journal[].media[].file_path`, `journal[].snapshot_paths[]`, and
+    `timelapse_paths` are relative POSIX paths rooted under
+    `<config>/kraut_control_exports/` (e.g.
     `snapshots/<growbox>/<run_id>/<file>.jpg`).
   - Inside a ZIP archive, `report.md` automatically rewrites those links to the
     packed archive paths relative to the ZIP root (`photos/<file>.jpg`,
@@ -69,7 +70,7 @@ auto-generated from
 | `name` | `string` | Growbox display name. |
 | `genetics_type` | `"photoperiod" \| "autoflower"` | Configured genetics mode. |
 | `active_phase` | `ExportGrowthPhase` | Current lifecycle phase (`seedling`, `early_veg`, `late_veg`, `stretch`, `early_flower`, `late_flower`, `drying`, `curing`). |
-| `operating_mode` | `"autopilot" \| "advisor" \| "standby"` | Current controller mode. |
+| `operating_mode` | `"autopilot" \| "manual" \| "advisor" \| "standby"` | Current controller mode. |
 | `archived_runs_count` | `integer >= 0` | Number of archived runs currently stored on the growbox. |
 
 ## Run Object (`ExportRun`)
@@ -95,10 +96,9 @@ auto-generated from
 | `electricity_price_per_kwh`, `estimated_cost`, `currency` | `number/string \| null` | Tariff snapshot, estimated electricity cost, and currency code. |
 | `average_stability_score` | `number \| null` | Average climate stability (`0`–`100` %). |
 | `phase_history` | `ExportPhase[]` | Chronological phase segments (`phase`, `started_at`, `ended_at`, `duration_days`, `custom_recipe_name`, optional `energy_kwh`). |
-| `snapshots` | `ExportSnapshot[]` | Flattened `v1` projection of captured photos from the run's unified journal with run/phase day, optional `slot_key`, canopy `T`/`RH`/`VPD`, optional `camera_id` / `camera_label`, `note`, `starred`, and `exclude_from_timelapse`. |
-| `journal` | `ExportJournalEntry[]` | Unified timestamped journal entries with `entry_id`, `category` (primary preset tag alias), optional `tags` (preset + custom tags), `text`, optional `body`, `starred`, `media` (`ExportJournalMedia[]`), `ai_metadata`, `trichome_reading` (`clear_pct` / `cloudy_pct` / `amber_pct`), climate context, `snapshot_path`, and `snapshot_paths`. |
-| `timelapse_path` | `string \| null` | Relative path to the primary `timelapse.gif`, if available. |
-| `timelapse_paths` | `Record<string, string>` *(optional)* | Per-camera timelapse GIF paths keyed by camera entity ID when multi-camera timelapses exist. |
+| `snapshots` | `ExportSnapshot[]` | Flattened `v1` projection of captured photos from the run's unified journal with `captured_at`, `file_path`, run/phase day, optional `slot_key`, canopy `T`/`RH`/`VPD`, optional `camera_id` / `camera_label`, `source` (`"camera" \| "upload"`), `note`, `starred`, and `exclude_from_timelapse`. |
+| `journal` | `ExportJournalEntry[]` | Unified timestamped journal entries with `entry_id`, `category` (primary preset tag alias from `ExportJournalCategory`: `note`, `watering_feeding`, `training`, `defoliation`, `transplant`, `ipm`, `milestone`, `trichome_check`, `ai_check`, `snapshot`, `phase_change`), optional `tags` (preset + custom tags), `text`, optional `body`, `starred`, `media` (`ExportJournalMedia[]` with `file_path`, `captured_at`, optional `source` (`"camera" \| "upload"`), `camera_id`, `camera_label`, `slot_key`, and `exclude_from_timelapse`), `ai_metadata`, `trichome_reading` (`clear_pct` / `cloudy_pct` / `amber_pct`), climate context, and optional `snapshot_paths`. |
+| `timelapse_paths` | `Record<string, string>` *(optional)* | Per-camera timelapse GIF paths keyed by camera entity ID (or `"primary"` when no camera ID is recorded) when one or more timelapses exist. |
 | `notes` | `string \| null` | Optional closing harvest notes. |
 | `export_path` | `string \| null` | Last saved report path on disk for archived runs. |
 | `statistics` | `Record<string, ExportMetricStatistics>` | Per-metric Long-Term Statistics (`entity_id`, `unit`, `samples`, `min`, `mean`, `max`, `total_change`, optional `coverage_pct`, `daily[]`, plus optional `hourly[]`, `day_night_daily[]`, and `day_night_summary` when `statistics_resolution: "hour"`), or `{}` when omitted/unavailable. |
@@ -148,7 +148,7 @@ via `kraut_control.export_run_data` or the Journal export drawer checkbox):
   through the allowlist types (`AiExportGrowbox`, `AiExportRunBase`,
   `AiExportRunEnergy`) in `runs/export_schema.py` — excluding `entry_id`,
   `$schema`, `setup_advisor`, `electricity_price_per_kwh`, `export_path`,
-  `notes`, `journal`, `snapshots`, and `timelapse_path` unless explicitly
+  `notes`, `journal`, `snapshots`, and `timelapse_paths` unless explicitly
   opted in via their dedicated context sections. Saved `ai_check` journal
   entries (carrying additive `body` and `ai_metadata` provenance in
   `report.json` and clearly labeled `[AI-generated]` in Markdown reports) are

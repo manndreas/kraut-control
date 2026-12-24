@@ -778,5 +778,5 @@ def test_markdown_code_span_backtick_escaping() -> None:
             }
         ],
     }
-    md = format_export_markdown([payload])  # type: ignore[list-item]
+    md = format_export_markdown([payload])
     assert "`note`, ``a`b``, `` `edge` ``" in md

@@ -818,11 +818,27 @@ def _patch_tent_1_store(
 
     cursor = run_started
     history: list[dict[str, Any]] = []
+    phase_entries: list[dict[str, Any]] = []
+    phase_run_day = 1
     flower_started: datetime | None = None
     phase_started = run_started
     for idx, (phase, days, phase_kwh) in enumerate(phase_segments):
         if phase == "stretch" and flower_started is None:
             flower_started = cursor
+        phase_entries.append(
+            {
+                "entry_id": f"demo-phase-{idx + 1:02d}-{phase}",
+                "timestamp_utc": cursor.isoformat(),
+                "run_day": phase_run_day,
+                "phase": phase,
+                "phase_day": 1,
+                "tags": ["phase_change"],
+                "text": "",
+                "canopy_temp_c": None,
+                "canopy_rh_pct": None,
+                "leaf_vpd_kpa": None,
+            }
+        )
         if idx < len(phase_segments) - 1:
             end_dt = cursor + timedelta(days=days)
             history.append(
@@ -836,6 +852,7 @@ def _patch_tent_1_store(
                 }
             )
             cursor = end_dt
+            phase_run_day += days
         else:
             phase_started = cursor
             history.append(
@@ -863,8 +880,16 @@ def _patch_tent_1_store(
         "drying": 10,
     }
     existing_journal = data.get("current_run_journal")
-    seeded_journal = list(existing_journal) if isinstance(existing_journal, list) else []
+    seeded_journal = [
+        item
+        for item in (existing_journal if isinstance(existing_journal, list) else [])
+        if not (isinstance(item, dict) and "phase_change" in (item.get("tags") or []))
+    ]
+    seeded_journal.extend(phase_entries)
     seeded_journal.extend(_seed_snapshot_journal_entries(now_utc, camera_entity_id))
+    seeded_journal.sort(
+        key=lambda item: (str(item.get("timestamp_utc") or ""), str(item.get("entry_id") or ""))
+    )
     data["current_run_journal"] = seeded_journal
     data.pop("current_run_snapshots", None)
 
@@ -915,7 +940,7 @@ async def _wait_for_store_file(store_path: Path, timeout_s: float = 10.0) -> Non
 async def _seed_multi_phase_run_history(
     client: _DemoClient, entry_id: str, camera_entity_id: str
 ) -> None:
-    """Seed a cohesive 95-day (Flower Day 59) v1.1 run history, energy, telemetry & snapshots."""
+    """Seed a cohesive 95-day (Flower Day 59) v1.2 run history, energy, telemetry & snapshots."""
     steady_stability = 95.0
     try:
         stab_state = await client.http_json(
@@ -928,7 +953,7 @@ async def _seed_multi_phase_run_history(
     except RuntimeError:
         pass
 
-    # Disable the entry first so HA unloads & flushes cleanly before we patch v1.1 storage on disk.
+    # Disable the entry first so HA unloads & flushes cleanly before we patch v1.2 storage on disk.
     await client.ws_command(
         {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": "user"}
     )
@@ -941,14 +966,14 @@ async def _seed_multi_phase_run_history(
         camera_entity_id=camera_entity_id,
     )
 
-    # Re-enable so HA loads the patched v1.1 state cleanly into memory.
+    # Re-enable so HA loads the patched v1.2 state cleanly into memory.
     await client.ws_command(
         {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": None}
     )
 
 
 def _patch_drying_tent_store(store_path: Path) -> None:
-    """Patch Drying Tent 60/60's v1.1 store file on disk while the entry is disabled."""
+    """Patch Drying Tent 60/60's v1.2 store file on disk while the entry is disabled."""
     raw = json.loads(store_path.read_text(encoding="utf-8"))
     counters = raw["data"].setdefault("counters", {})
     counters["drying_equilibrium_hours"] = 14.5
@@ -959,7 +984,7 @@ def _patch_drying_tent_store(store_path: Path) -> None:
 
 
 async def _seed_drying_tent_state(client: _DemoClient, entry_id: str) -> None:
-    """Seed realistic 60/60 drying equilibrium progress into Drying Tent 60/60's v1.1 store."""
+    """Seed realistic 60/60 drying equilibrium progress into Drying Tent 60/60's v1.2 store."""
     await client.ws_command(
         {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": "user"}
     )
@@ -1457,6 +1482,32 @@ _VIEW_READY_JS = """({ scopeTags, requiredTags, requiredText, waitForImages }) =
                     busy = true;
                     return;
                 }
+            }
+            if (waitForImages && visible && node.hasAttribute('data-media-path')) {
+                const inObserverWindow = r.bottom >= -200 && r.top <= window.innerHeight + 200;
+                if (inObserverWindow) {
+                    const failed =
+                        node.getAttribute('data-media-failed') === 'true'
+                        || Boolean(
+                            node.querySelector(
+                                '[data-media-failed="true"], ha-icon[icon="mdi:image-broken-variant"]'
+                            )
+                        );
+                    const img = tag === 'img' ? node : node.querySelector('img');
+                    if (!failed && (!img || !img.complete || img.naturalWidth === 0)) {
+                        busy = true;
+                        return;
+                    }
+                }
+            }
+            if (
+                waitForImages
+                && visible
+                && node.classList.contains('cam-thumb-placeholder')
+                && node.getAttribute('data-media-failed') !== 'true'
+            ) {
+                busy = true;
+                return;
             }
             if (!textMatched && requiredText && node.textContent && node.textContent.includes(requiredText)) {
                 textMatched = true;

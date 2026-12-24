@@ -1547,9 +1547,9 @@ async def test_nav_card_journal_count_and_ws_journal_perf_caching(
     hits_after_warm = _archived_run_media_counts.cache_info().hits
 
     # Steady-state tick: archived counts hit cache and unique_run_media runs only ONCE (active run).
-    with patch.object(
-        journal_widget, "unique_run_media", wraps=journal_widget.unique_run_media
-    ) as spy_unique:
+    from custom_components.kraut_control.runs.snapshots import unique_run_media
+
+    with patch.object(journal_widget, "unique_run_media", wraps=unique_run_media) as spy_unique:
         res2 = build_journal_response(hass, growbox="Nav Perf Tent", language="en")
         assert res2["runs"][0]["snapshot_count"] == 8
         assert res2["runs"][1]["snapshot_count"] == 2
