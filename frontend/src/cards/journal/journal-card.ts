@@ -460,6 +460,7 @@ export class KrautControlJournalCard extends LitElement {
     const prevRunId = this._lastAppliedRunSelector;
     const nextRunId = payload.selected_run?.selector || null;
     if (prevRunId && nextRunId && prevRunId !== nextRunId) {
+      this._actionGen += 1;
       this._teardownMediaLoader();
       this._resetRunScopedState();
     }
@@ -880,14 +881,55 @@ export class KrautControlJournalCard extends LitElement {
         });
       },
       onEditFullEntry: (entryId) => {
+        const allItems = payload.timeline || [];
+        const targetItem = allItems.find((item) => item.entry_id === entryId);
+        if (!targetItem) {
+          this._lightboxCtrl.close(true);
+          return;
+        }
         this._lightboxCtrl.close(false);
         this._filter = "all";
-        // Ensure the targeted entry is visible in pagination before focusing its inline editor.
-        const idx = (payload.timeline || []).findIndex((item) => item.entry_id === entryId);
+        // Clear any active filters that would exclude the targeted entry from the timeline.
+        if (this._selectedPhaseFilter && targetItem.phase !== this._selectedPhaseFilter) {
+          this._selectedPhaseFilter = null;
+        }
+        if (
+          this._selectedDateKey &&
+          toLocalDateKey(targetItem.timestamp_utc) !== this._selectedDateKey
+        ) {
+          this._selectedDateKey = null;
+        }
+        if (
+          this._selectedTagFilter &&
+          !(targetItem.tags || []).some(
+            (t) => t.toLowerCase() === this._selectedTagFilter!.toLowerCase(),
+          )
+        ) {
+          this._selectedTagFilter = null;
+        }
+        if (this._photosOnly && !(targetItem.media && targetItem.media.length > 0)) {
+          this._photosOnly = false;
+        }
+        if (
+          this._selectedCameraId &&
+          !(targetItem.media || []).some((m) => m.camera_id === this._selectedCameraId)
+        ) {
+          this._selectedCameraId = null;
+        }
+        if (this._starredOnly && !targetItem.starred) {
+          this._starredOnly = false;
+        }
+        const queryLower = this._searchQuery.trim().toLowerCase();
+        if (queryLower && !this._matchesSearch(targetItem, queryLower)) {
+          this._searchQuery = "";
+        }
+        // Compute pagination index against the filtered & sorted order (respecting _newestFirst).
+        const orderedItems = this._getOrderedTimelineItems(allItems);
+        const idx = orderedItems.findIndex((item) => item.entry_id === entryId);
         if (idx >= this._visibleTimelineCount) {
           this._visibleTimelineCount = idx + TIMELINE_PAGE_SIZE;
         }
-        this._composerCtrl.startEditEntryById(entryId);
+        this._composerCtrl.startEditEntry(targetItem);
       },
       onToggleConfirmDelete: () => this._lightboxCtrl.toggleConfirmDelete(),
       onCancelDelete: () => this._lightboxCtrl.cancelConfirmDelete(),
@@ -898,6 +940,41 @@ export class KrautControlJournalCard extends LitElement {
       onImageError: (path) => this._onImageError(path),
       onRetryMedia: (path) => this._mediaLoader.retry(path),
     });
+  }
+
+  private _matchesTimelineFilters(
+    item: JournalTimelineItem,
+    queryLower: string,
+    selectedTagLower: string | null,
+  ): boolean {
+    if (this._selectedPhaseFilter && item.phase !== this._selectedPhaseFilter) return false;
+    if (this._selectedDateKey && toLocalDateKey(item.timestamp_utc) !== this._selectedDateKey) {
+      return false;
+    }
+    if (selectedTagLower && !(item.tags || []).some((t) => t.toLowerCase() === selectedTagLower)) {
+      return false;
+    }
+    if (this._photosOnly && !(item.media && item.media.length > 0)) return false;
+    if (
+      this._selectedCameraId &&
+      !(item.media || []).some((m) => m.camera_id === this._selectedCameraId)
+    ) {
+      return false;
+    }
+    if (this._starredOnly && !item.starred) return false;
+    if (queryLower && !this._matchesSearch(item, queryLower)) return false;
+    return true;
+  }
+
+  private _getOrderedTimelineItems(
+    allItems: readonly JournalTimelineItem[],
+  ): JournalTimelineItem[] {
+    const queryLower = this._searchQuery.trim().toLowerCase();
+    const selectedTagLower = this._selectedTagFilter?.toLowerCase() ?? null;
+    const filteredItems = allItems.filter((item) =>
+      this._matchesTimelineFilters(item, queryLower, selectedTagLower),
+    );
+    return this._newestFirst ? filteredItems : [...filteredItems].reverse();
   }
 
   private _matchesSearch(item: JournalTimelineItem, queryLower: string): boolean {
@@ -994,29 +1071,7 @@ export class KrautControlJournalCard extends LitElement {
     const filterTags = this._buildFilterTags(payload, allItems);
     const selectedTagLower = this._selectedTagFilter?.toLowerCase() ?? null;
 
-    const filteredItems = allItems.filter((item) => {
-      if (this._selectedPhaseFilter && item.phase !== this._selectedPhaseFilter) return false;
-      if (this._selectedDateKey && toLocalDateKey(item.timestamp_utc) !== this._selectedDateKey) {
-        return false;
-      }
-      if (
-        selectedTagLower &&
-        !(item.tags || []).some((t) => t.toLowerCase() === selectedTagLower)
-      ) {
-        return false;
-      }
-      if (this._photosOnly && !(item.media && item.media.length > 0)) return false;
-      if (
-        this._selectedCameraId &&
-        !(item.media || []).some((m) => m.camera_id === this._selectedCameraId)
-      ) {
-        return false;
-      }
-      if (this._starredOnly && !item.starred) return false;
-      if (queryLower && !this._matchesSearch(item, queryLower)) return false;
-      return true;
-    });
-    const orderedItems = this._newestFirst ? filteredItems : [...filteredItems].reverse();
+    const orderedItems = this._getOrderedTimelineItems(allItems);
     const visibleItems = orderedItems.slice(0, this._visibleTimelineCount);
 
     const indexedSnapshots = allSnapshots

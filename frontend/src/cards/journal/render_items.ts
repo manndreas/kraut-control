@@ -20,8 +20,8 @@ import {
   formatJournalTimestamp,
   MAX_JOURNAL_SNAPSHOT_PATHS,
   MAX_JOURNAL_TAGS,
+  PHOTO_PICKER_PAGE_SIZE,
   parseOptionalTrichomeDraft,
-  TAG_COLORS,
   tagColor,
   tagIcon,
 } from "./formatters.ts";
@@ -85,6 +85,7 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
   const editTsId = `jr-edit-ts-${entryId}`;
   const editBodyId = `jr-edit-body-${entryId}`;
   const editCustomTagId = `jr-edit-tag-in-${entryId}`;
+  const actionBusy = Boolean(props.submitting || props.updatingEntry);
 
   return html`
     <form
@@ -94,7 +95,7 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
     >
       <div class="jr-cat-pills" role="group" aria-label=${L.tags_label}>
         ${presetTags.map((tag) => {
-          const cColor = TAG_COLORS[tag.id] || "#607d8b";
+          const cColor = tagColor(tag.id);
           const cIcon = tagIcon(tag.id, tag.icon);
           const sel = draft.tags.some((t) => t.toLowerCase() === tag.id.toLowerCase());
           return html`
@@ -108,7 +109,7 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
               @click=${() => props.onToggleEditTag(tag.id)}
             >
               <ha-icon icon=${cIcon} aria-hidden="true"></ha-icon>
-              <span>${tag.label}</span>
+              <span class="kc-chip-truncate">${tag.label}</span>
             </button>
           `;
         })}
@@ -120,10 +121,12 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
               style="--cat-color: #607d8b"
               data-edit-tag=${tag}
               aria-pressed="true"
+              aria-label=${`${L.remove_tag_btn}: ${tag}`}
+              title=${`${L.remove_tag_btn}: ${tag}`}
               @click=${() => props.onToggleEditTag(tag)}
             >
               <ha-icon icon="mdi:tag-outline" aria-hidden="true"></ha-icon>
-              <span>${tag}</span>
+              <span class="kc-chip-truncate">${tag}</span>
               <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
             </button>
           `,
@@ -351,6 +354,7 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
               () => {
                 const reversed = [...snapshots].reverse();
                 const visible = reversed.slice(0, draft.photoPickerVisibleCount);
+                const hasMore = reversed.length > visible.length;
                 return html`
                 <div class="jr-photo-picker" data-edit-photo-picker=${entryId}>
                   <div class="jr-photo-picker-hint">
@@ -404,6 +408,31 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
                       `;
                     })}
                   </div>
+                  ${
+                    hasMore
+                      ? html`
+                        <div class="jr-picker-more">
+                          <span class="kc-tabular">
+                            ${L.showing_count
+                              .replace("{shown}", String(visible.length))
+                              .replace("{total}", String(reversed.length))}
+                          </span>
+                          <button
+                            type="button"
+                            class="kc-btn-secondary"
+                            data-edit-picker-load-more=${entryId}
+                            @click=${() =>
+                              props.onUpdateEditField(
+                                "photoPickerVisibleCount",
+                                draft.photoPickerVisibleCount + PHOTO_PICKER_PAGE_SIZE,
+                              )}
+                          >
+                            ${L.load_more}
+                          </button>
+                        </div>
+                      `
+                      : nothing
+                  }
                 </div>
               `;
               }
@@ -463,6 +492,7 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
                   type="button"
                   class="kc-btn-secondary ${draft.photoPickerOpen ? "is-active" : ""}"
                   data-edit-toggle-photos=${entryId}
+                  aria-expanded=${draft.photoPickerOpen ? "true" : "false"}
                   @click=${() => props.onUpdateEditField("photoPickerOpen", !draft.photoPickerOpen)}
                 >
                   <ha-icon icon="mdi:image-multiple-outline" aria-hidden="true"></ha-icon>
@@ -484,7 +514,7 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
             type="submit"
             class="kc-btn-tonal"
             data-save-entry-edit=${entryId}
-            ?disabled=${props.submitting || !hasContent || editTriInvalid}
+            ?disabled=${actionBusy || !hasContent || editTriInvalid}
           >
             <ha-icon
               class=${props.submitting ? "jr-spin" : ""}
@@ -549,7 +579,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                 <span class="jr-item-title">${tagLabels[0]}</span>
                 ${tags.slice(1).map((t, idx) => {
                   const lbl = tagLabels[idx + 1] || t;
-                  return html`<span class="kc-chip is-compact is-muted jr-extra-tag-pill" data-entry-tag=${t}>${lbl}</span>`;
+                  return html`<span class="kc-chip is-compact is-muted jr-extra-tag-pill" data-entry-tag=${t}><span class="kc-chip-truncate">${lbl}</span></span>`;
                 })}
               `
               : html`<span class="jr-item-title kc-tabular">${dayPrefix} ${item.run_day}</span>`
@@ -567,7 +597,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
           </span>
           ${cameraLabels.map(
             (camLabel) =>
-              html`<span class="kc-chip is-compact is-muted jr-cam-pill">${camLabel}</span>`,
+              html`<span class="kc-chip is-compact is-muted jr-cam-pill"><span class="kc-chip-truncate">${camLabel}</span></span>`,
           )}
           ${
             anyCameraExcluded
@@ -697,7 +727,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                     type="button"
                     class="kc-btn-secondary"
                     data-confirm-entry-cancel=${entryId}
-                    ?disabled=${props.submitting}
+                    ?disabled=${actionBusy}
                     @click=${props.onCancelDeleteEntry}
                   >
                     ${L.cancel_btn}
@@ -706,7 +736,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                     type="button"
                     class="kc-btn-secondary is-danger"
                     data-confirm-entry-yes=${entryId}
-                    ?disabled=${props.submitting}
+                    ?disabled=${actionBusy}
                     @click=${() => props.onConfirmDeleteEntry(entryId)}
                   >
                     ${L.confirm_yes}
@@ -803,6 +833,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
           type="button"
           class="kc-icon-btn jr-row-icon-btn"
           data-edit-entry=${entryId}
+          aria-expanded=${isEditing ? "true" : "false"}
           aria-label=${`${L.edit_entry_btn}${formatDashSep(lang)}${entryContext}`}
           title=${L.edit_entry_btn}
           @click=${() => props.onToggleEditEntry(item)}

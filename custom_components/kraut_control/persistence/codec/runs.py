@@ -17,12 +17,14 @@ from ...const import (
     JOURNAL_TAG_SNAPSHOT,
     MAX_CAMERA_LABEL_LENGTH,
     MAX_JOURNAL_BODY_LENGTH,
+    MAX_JOURNAL_ENTRIES_PER_RUN,
     MAX_JOURNAL_SNAPSHOT_PATHS,
     MAX_JOURNAL_TEXT_LENGTH,
     MAX_RUN_HISTORY,
 )
 from ...engine.profiles import PLAN_PHASES
 from ..store import (
+    MAX_PHASE_CHANGE_ENTRIES_PER_RUN,
     AiJournalMetadata,
     JournalMedia,
     LastRunSummary,
@@ -31,7 +33,9 @@ from ..store import (
     RunMetadata,
     TrichomeReading,
     bound_run_journal,
+    is_migrated_legacy_snapshot,
     normalize_journal_tags,
+    sort_dedup_journal,
 )
 from .counters import parse_role_energy_pairs
 from .primitives import (
@@ -354,6 +358,16 @@ def _parse_entry_tags(raw: Mapping[str, Any]) -> tuple[str, ...]:
     return normalize_journal_tags(raw_cat) if raw_cat is not None else ()
 
 
+_JOURNAL_OWNED_LEGACY_SLOT_KEYS: frozenset[str] = frozenset(
+    {"journal", "journal_upload", "ai_upload"}
+)
+
+
+def _is_journal_owned_legacy_snapshot(legacy: _LegacySnapshot) -> bool:
+    """Return True when a v1.1 snapshot was captured solely as a journal attachment."""
+    return legacy.source == "upload" or legacy.slot_key in _JOURNAL_OWNED_LEGACY_SLOT_KEYS
+
+
 def _parse_legacy_snapshot_paths(
     raw: Mapping[str, Any],
     *,
@@ -379,13 +393,20 @@ def _parse_legacy_snapshot_paths(
         legacy = legacy_snaps.get(clean_p) if legacy_snaps is not None else None
         if legacy is not None:
             media_items.append(legacy.to_journal_media())
-            inherited_starred = inherited_starred or legacy.starred
-            if legacy.note:
-                inherited_notes.append(legacy.note)
+            # Only absorb journal-owned attachments; independent scheduled/manual snapshots
+            # keep their own timeline entry with original timestamp, phase, climate, and note.
+            if _is_journal_owned_legacy_snapshot(legacy):
+                already_consumed = consumed_paths is not None and clean_p in consumed_paths
+                if not already_consumed:
+                    inherited_starred = inherited_starred or legacy.starred
+                    if legacy.note:
+                        inherited_notes.append(legacy.note)
+                if consumed_paths is not None:
+                    consumed_paths.add(clean_p)
         else:
             media_items.append(JournalMedia(file_path=clean_p, captured_at=entry_ts))
-        if consumed_paths is not None:
-            consumed_paths.add(clean_p)
+            if consumed_paths is not None:
+                consumed_paths.add(clean_p)
         if len(media_items) >= MAX_JOURNAL_SNAPSHOT_PATHS:
             break
     return tuple(media_items), inherited_starred, inherited_notes
@@ -408,7 +429,11 @@ def _parse_entry_media(
                 seen_paths.add(parsed_m.file_path)
                 media_items.append(parsed_m)
                 if consumed_paths is not None:
-                    consumed_paths.add(parsed_m.file_path)
+                    legacy = (
+                        legacy_snaps.get(parsed_m.file_path) if legacy_snaps is not None else None
+                    )
+                    if legacy is None or _is_journal_owned_legacy_snapshot(legacy):
+                        consumed_paths.add(parsed_m.file_path)
                 if len(media_items) >= MAX_JOURNAL_SNAPSHOT_PATHS:
                     break
         if media_items:
@@ -566,6 +591,20 @@ def _deserialize_and_migrate_run_journal(
                 )
             )
 
+    if has_legacy_snapshots_key:
+        migrated_user_count = sum(
+            1
+            for entry in entries
+            if not entry.is_bare_scheduled_snapshot()
+            and JOURNAL_TAG_PHASE_CHANGE not in entry.tags
+            and not is_migrated_legacy_snapshot(entry)
+        )
+        migrated_phase_count = sum(1 for entry in entries if JOURNAL_TAG_PHASE_CHANGE in entry.tags)
+        return bound_run_journal(
+            entries,
+            max_user_entries=max(MAX_JOURNAL_ENTRIES_PER_RUN, migrated_user_count),
+            max_phase_entries=max(MAX_PHASE_CHANGE_ENTRIES_PER_RUN, migrated_phase_count),
+        )
     return bound_run_journal(entries)
 
 
@@ -645,7 +684,7 @@ def _build_cached_run_summary_dict(summary: LastRunSummary) -> dict[str, Any]:
             if summary.timelapse_paths
             else {}
         ),
-        "journal": [journal_entry_to_dict(item) for item in bound_run_journal(summary.journal)],
+        "journal": [journal_entry_to_dict(item) for item in sort_dedup_journal(summary.journal)],
     }
 
 

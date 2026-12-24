@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from .migration import async_migrate_entry
 from .store import (
+    MAX_PHASE_CHANGE_ENTRIES_PER_RUN,
     AiJournalMetadata,
     JournalMedia,
     KrautControlStore,
@@ -19,9 +20,11 @@ from .store import (
     partition_bounded_journal,
     primary_journal_tag,
     seed_initial_run_state,
+    sort_dedup_journal,
 )
 
 __all__ = [
+    "MAX_PHASE_CHANGE_ENTRIES_PER_RUN",
     "AiJournalMetadata",
     "JournalMedia",
     "KrautControlStore",
@@ -38,4 +41,5 @@ __all__ = [
     "partition_bounded_journal",
     "primary_journal_tag",
     "seed_initial_run_state",
+    "sort_dedup_journal",
 ]

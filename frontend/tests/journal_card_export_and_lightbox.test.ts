@@ -1621,7 +1621,8 @@ test("Lit Journal Lightbox removes single photo from multi-photo/text entries vi
     assert.equal(serviceCalls.at(-1)?.service, "delete_journal_entry");
     assert.equal(serviceCalls.at(-1)?.data.entry_id, "e-missing-from-timeline");
 
-    // 6) Standalone uploaded photo (not in snapshots[]) opens without timelapse toggle and closes on push removal
+    // 6) Standalone uploaded photo (not in snapshots[]) opens without timelapse toggle,
+    //    reconciles live metadata updates, and closes on push removal
     root.querySelector<HTMLButtonElement>('button[data-filter="all"]')!.click();
     await settle(card);
     root.querySelector<HTMLButtonElement>('[data-entry-id="e-upload"] .jr-inline-photo')!.click();
@@ -1630,11 +1631,299 @@ test("Lit Journal Lightbox removes single photo from multi-photo/text entries vi
     assert.equal(root.querySelector('[data-lightbox-exclude="true"]'), null);
     pushCb!({
       ...payload,
+      timeline: payload.timeline.map((item) =>
+        item.entry_id === "e-upload" ? { ...item, run_day: 16, text: "Updated leaf check" } : item,
+      ),
+    });
+    await settle(card);
+    assert.ok((root.querySelector("#jr-lb-title")?.textContent || "").includes("Day 16"));
+    assert.equal(
+      root.querySelector<HTMLInputElement>('[data-lightbox-note-input="true"]')?.value,
+      "Updated leaf check",
+    );
+    pushCb!({
+      ...payload,
       timeline: payload.timeline.filter((item) => item.entry_id !== "e-upload"),
     });
     await settle(card);
     assert.equal(root.querySelector(".jr-lightbox-dialog"), null);
   } finally {
+    card.remove();
+    dismissFallbackToast();
+  }
+});
+
+test("M10/M12/H3: Lightbox edit-entry clears filters & handles Oldest-first pagination, Export reset guards stale downloads, Lightbox reconcile syncs entryId/metadata, and shared-photo UX distinguishes unlink vs permanent delete", async () => {
+  const pendingExports: Array<() => void> = [];
+  const toasts: string[] = [];
+  let pushCb: ((payload: unknown) => void) | undefined;
+  const origCreate = URL.createObjectURL;
+  const origRevoke = URL.revokeObjectURL;
+  URL.createObjectURL = () => "blob:m10-test";
+  URL.revokeObjectURL = () => {};
+  const onToast = (ev: Event): void => {
+    toasts.push((ev as CustomEvent<{ message: string }>).detail.message);
+  };
+  window.addEventListener("hass-notification", onToast);
+
+  // 18 entries: newest is e-18 (index 0 in newest-first, index 17 in oldest-first -> past page size 15!)
+  const longTimeline = Array.from({ length: 18 }, (_, i) => {
+    const num = 18 - i;
+    return makeTimelineItem({
+      id: `j-${num}`,
+      entry_id: `e-${num}`,
+      timestamp_utc: `2026-06-${String(num).padStart(2, "0")}T12:00:00+00:00`,
+      run_day: num,
+      phase: num >= 15 ? "early_flower" : "early_veg",
+      phase_label: num >= 15 ? "Early Flower" : "Early Veg",
+      tags: num === 18 ? ["training"] : ["note"],
+      tag_labels: num === 18 ? ["Training"] : ["Note"],
+      text: num === 18 ? "Newest canopy entry" : `Day ${num} note`,
+      media:
+        num === 18
+          ? [
+              makeMediaItem({
+                file_path: "snapshots/shared.jpg",
+                image_url: "/api/kraut_control/snapshots/entry-1/shared.jpg",
+                camera_id: "camera.top",
+                camera_label: "Top View",
+              }),
+            ]
+          : num === 17
+            ? [
+                makeMediaItem({
+                  file_path: "snapshots/shared.jpg",
+                  image_url: "/api/kraut_control/snapshots/entry-1/shared.jpg",
+                  camera_id: "camera.top",
+                  camera_label: "Top View",
+                }),
+              ]
+            : [],
+    });
+  });
+
+  const sharedSnap = {
+    entry_id: "e-18",
+    captured_at: "2026-06-18T12:00:00+00:00",
+    file_path: "snapshots/shared.jpg",
+    image_url: "/api/kraut_control/snapshots/entry-1/shared.jpg",
+    run_day: 18,
+    phase: "early_flower",
+    phase_label: "Early Flower",
+    phase_day: 4,
+    slot_key: "special_slot_only_on_snap",
+    source: "camera" as const,
+    camera_id: "camera.top",
+    camera_label: "Top View",
+    note: "Newest canopy entry",
+    canopy_temp_c: 24.5,
+    canopy_rh_pct: 58,
+    leaf_vpd_kpa: 1.15,
+  };
+
+  const basePayload = makeJournalPayload({
+    snapshots: [sharedSnap],
+    timeline: longTimeline,
+  });
+  const archivedPayload = makeJournalPayload({
+    selected_run: basePayload.runs[1],
+    snapshots: [],
+    timeline: [],
+  });
+
+  const hass: HomeAssistant = {
+    language: "en",
+    states: { "sensor.main_tent_controller_status": { state: "optimal" } },
+    connection: {
+      async subscribeMessage(cb) {
+        pushCb = cb as (payload: unknown) => void;
+        return () => {};
+      },
+    },
+    callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
+      if (msg.type === "kraut_control/journal") {
+        return Promise.resolve((msg.run_id === "run-001" ? archivedPayload : basePayload) as T);
+      }
+      if (msg.type === "call_service" && msg.service === "export_run_data") {
+        return new Promise<T>((resolve) => {
+          pendingExports.push(() =>
+            resolve({ response: { content: "# Report", run_id: "run-002" } } as T),
+          );
+        });
+      }
+      return Promise.resolve({} as T);
+    },
+    async fetchWithAuth(): Promise<Response> {
+      return new Response(new Blob(["IMG"], { type: "image/jpeg" }), { status: 200 });
+    },
+  };
+
+  const card = new KrautControlJournalCard();
+  card.setConfig({ growbox: "Main Tent", language: "en" });
+  document.body.appendChild(card);
+  card.hass = hass;
+  await settle(card);
+  pushCb!(basePayload);
+  await settle(card);
+  const root = card.shadowRoot!;
+
+  try {
+    // 1) H3: Shared photo in Lightbox shows non-destructive unlink UX ("Remove from entry", is-warn)
+    root.querySelector<HTMLButtonElement>('button[data-filter="photos"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-snap-idx="0"]')!.click();
+    await settle(card);
+    const unlinkBtn = root.querySelector<HTMLButtonElement>('[data-lightbox-delete="true"]')!;
+    assert.equal(unlinkBtn.getAttribute("data-removal-mode"), "unlink_shared");
+    assert.equal(unlinkBtn.getAttribute("aria-label"), "Remove from entry");
+    unlinkBtn.click();
+    await settle(card);
+    const confirmBar = root.querySelector<HTMLElement>('[data-confirm-lightbox-delete="true"]')!;
+    assert.ok(confirmBar.classList.contains("is-warn"));
+    assert.ok((confirmBar.textContent || "").includes("remains linked in other entries"));
+    assert.equal(
+      root.querySelector('[data-confirm-lightbox-yes="true"]')?.textContent?.trim(),
+      "Remove",
+    );
+    // Cancel confirm bar so we can test reconcile()
+    root.querySelector<HTMLButtonElement>('[data-confirm-lightbox-cancel="true"]')!.click();
+    await settle(card);
+
+    // 2) M12: Lightbox reconcile() syncs entryId, title, cameraLabel, and noteDraft when e-18 is deleted
+    //    while e-17 still references snapshots/shared.jpg
+    pushCb!({
+      ...basePayload,
+      snapshots: [
+        {
+          ...sharedSnap,
+          entry_id: "e-17",
+          run_day: 17,
+          phase: "early_flower",
+          phase_label: "Early Flower",
+          camera_label: "Updated Cam",
+          note: "Day 17 note",
+        },
+      ],
+      timeline: longTimeline
+        .filter((item) => item.entry_id !== "e-18")
+        .map((item) =>
+          item.entry_id === "e-17"
+            ? {
+                ...item,
+                media: item.media.map((m) => ({ ...m, camera_label: "Updated Cam" })),
+              }
+            : item,
+        ),
+    });
+    await settle(card);
+    assert.ok(root.querySelector(".jr-lightbox-dialog"));
+    assert.ok((root.querySelector("#jr-lb-title")?.textContent || "").includes("Day 17"));
+    assert.equal(
+      root.querySelector('[data-lightbox-camera="true"]')?.textContent?.trim(),
+      "Updated Cam",
+    );
+    assert.equal(
+      root.querySelector<HTMLInputElement>('[data-lightbox-note-input="true"]')?.value,
+      "Day 17 note",
+    );
+    // Now that only e-17 references shared.jpg (and e-17 has text), mode switches to delete_keep_entry
+    const delBtnAfter = root.querySelector<HTMLButtonElement>('[data-lightbox-delete="true"]')!;
+    assert.equal(delBtnAfter.getAttribute("data-removal-mode"), "delete_keep_entry");
+    delBtnAfter.click();
+    await settle(card);
+    assert.ok(
+      (root.querySelector('[data-confirm-lightbox-delete="true"]')?.textContent || "").includes(
+        "journal entry itself will be kept",
+      ),
+    );
+    root.querySelector<HTMLButtonElement>('[data-close-lightbox="true"]')!.click();
+    await settle(card);
+
+    // Restore full 18-entry payload for M10 test
+    pushCb!(basePayload);
+    await settle(card);
+
+    // 3) M10: Sort Oldest-first (e-18 is at index 17 > 15!) AND set a blocking search query
+    //    ("special_slot_only_on_snap" matches Photos tab slot_key, NOT Timeline!)
+    root.querySelector<HTMLButtonElement>('[data-toggle-sort="true"]')!.click();
+    root.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')!.click();
+    await settle(card);
+    const searchIn = root.querySelector<HTMLInputElement>('[data-journal-search="true"]')!;
+    searchIn.value = "special_slot_only_on_snap";
+    searchIn.dispatchEvent(new Event("input"));
+    await settle(card);
+
+    // Open Lightbox on Photos tab and click "Edit entry"
+    root.querySelector<HTMLButtonElement>('[data-snap-idx="0"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-lightbox-edit-entry="true"]')!.click();
+    await settle(card);
+
+    // Blocking filter cleared, pagination expanded past index 17, editor mounted & focused!
+    assert.equal(root.querySelector(".jr-lightbox-dialog"), null);
+    assert.ok(root.querySelector('[data-edit-entry-form="e-18"]'));
+    assert.equal(root.activeElement, root.querySelector('[data-edit-text="e-18"]'));
+
+    // 4) H3 toast verification: unlink shared photo toasts "Photo removed from entry."
+    root.querySelector<HTMLButtonElement>('button[data-filter="photos"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-snap-idx="0"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-lightbox-delete="true"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-confirm-lightbox-yes="true"]')!.click();
+    await settle(card);
+    assert.ok(toasts.includes("Photo removed from entry."));
+
+    // 5) M12: ExportController.reset() clears in-flight downloading on run switch and stale finally
+    //    does NOT clear a newly started download on the new run
+    root.querySelector<HTMLButtonElement>('[data-toggle-export="true"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-journal-export="markdown"]')!.click();
+    await settle(card);
+    assert.equal(
+      root.querySelector<HTMLButtonElement>('[data-journal-export="markdown"]')?.disabled,
+      true,
+    );
+
+    const runSelect = root.querySelector<HTMLSelectElement>("#jr-run-select")!;
+    runSelect.value = "run-001";
+    runSelect.dispatchEvent(new Event("change"));
+    await settle(card);
+    pushCb!(archivedPayload);
+    await settle(card);
+
+    // Open export drawer on archived run -> NOT stuck downloading
+    root.querySelector<HTMLButtonElement>('[data-toggle-export="true"]')!.click();
+    await settle(card);
+    const mdBtn2 = root.querySelector<HTMLButtonElement>('[data-journal-export="markdown"]')!;
+    assert.equal(mdBtn2.disabled, false);
+    mdBtn2.click();
+    await settle(card);
+    assert.equal(
+      root.querySelector<HTMLButtonElement>('[data-journal-export="markdown"]')?.disabled,
+      true,
+    );
+
+    // Settling stale export #1 must NOT clear export #2's downloading state
+    pendingExports.shift()!();
+    await settle(card);
+    assert.equal(
+      root.querySelector<HTMLButtonElement>('[data-journal-export="markdown"]')?.disabled,
+      true,
+    );
+    // Settling export #2 unlocks the buttons cleanly
+    pendingExports.shift()!();
+    await settle(card);
+    assert.equal(
+      root.querySelector<HTMLButtonElement>('[data-journal-export="markdown"]')?.disabled,
+      false,
+    );
+  } finally {
+    while (pendingExports.length) pendingExports.shift()!();
+    window.removeEventListener("hass-notification", onToast);
+    URL.createObjectURL = origCreate;
+    URL.revokeObjectURL = origRevoke;
     card.remove();
     dismissFallbackToast();
   }

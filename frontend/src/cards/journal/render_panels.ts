@@ -18,6 +18,7 @@ import type {
   ReportFormat,
 } from "../../types.ts";
 import {
+  classifyPhotoRemoval,
   type ExportScope,
   type LightboxMedia,
   MAX_JOURNAL_SNAPSHOT_PATHS,
@@ -26,7 +27,7 @@ import {
   parseOptionalTrichomeDraft,
   type RunMetadataDraft,
   runDisplayLabel,
-  TAG_COLORS,
+  tagColor,
   tagIcon,
 } from "./formatters.ts";
 
@@ -321,7 +322,7 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
 
       <div class="jr-cat-pills" role="group" aria-label=${L.tags_label}>
         ${presetTags.map((tag) => {
-          const color = TAG_COLORS[tag.id] || "#607d8b";
+          const color = tagColor(tag.id);
           const icon = tagIcon(tag.id, tag.icon);
           const selected = props.tags.some((t) => t.toLowerCase() === tag.id.toLowerCase());
           return html`
@@ -335,7 +336,7 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
               @click=${() => props.onToggleTag(tag.id)}
             >
               <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
-              <span>${tag.label}</span>
+              <span class="kc-chip-truncate">${tag.label}</span>
             </button>
           `;
         })}
@@ -347,10 +348,12 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
               style="--cat-color: #607d8b"
               data-journal-tag=${tag}
               aria-pressed="true"
+              aria-label=${`${L.remove_tag_btn}: ${tag}`}
+              title=${`${L.remove_tag_btn}: ${tag}`}
               @click=${() => props.onToggleTag(tag)}
             >
               <ha-icon icon="mdi:tag-outline" aria-hidden="true"></ha-icon>
-              <span>${tag}</span>
+              <span class="kc-chip-truncate">${tag}</span>
               <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
             </button>
           `,
@@ -992,6 +995,16 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
   const cameraLabel =
     entryMedia?.camera_label || activeSnap?.camera_label || lb.cameraLabel || null;
   const busy = props.submitting || props.updatingEntry;
+  const removalMode = classifyPhotoRemoval(props.timeline, entryId, fp);
+  const isUnlinkShared = removalMode === "unlink_shared";
+  const removeBtnLabel = isUnlinkShared ? L.unlink_snapshot_btn : L.delete_snapshot_btn;
+  const removeBtnIcon = isUnlinkShared ? "mdi:link-variant-off" : "mdi:trash-can-outline";
+  const confirmRemoveText = isUnlinkShared
+    ? L.confirm_unlink_shared_snapshot
+    : removalMode === "delete_keep_entry"
+      ? L.confirm_unlink_snapshot_keep_entry
+      : L.confirm_delete_snapshot;
+  const confirmRemoveYesLabel = isUnlinkShared ? L.confirm_unlink_yes : L.confirm_yes;
 
   return renderMediaLightbox({
     dialogClass: "jr-lightbox-backdrop jr-lightbox-dialog",
@@ -1055,14 +1068,15 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
           </button>
           <button
             type="button"
-            class="kc-icon-btn jr-lb-icon-btn is-danger"
+            class="kc-icon-btn jr-lb-icon-btn ${isUnlinkShared ? "" : "is-danger"}"
             data-lightbox-delete="true"
-            aria-label=${L.delete_snapshot_btn}
-            title=${L.delete_snapshot_btn}
+            data-removal-mode=${removalMode}
+            aria-label=${removeBtnLabel}
+            title=${removeBtnLabel}
             ?disabled=${busy}
             @click=${props.onToggleConfirmDelete}
           >
-            <ha-icon icon="mdi:trash-can-outline" aria-hidden="true"></ha-icon>
+            <ha-icon icon=${removeBtnIcon} aria-hidden="true"></ha-icon>
           </button>
         `
         : nothing,
@@ -1107,32 +1121,33 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
               ? html`
                 <div class="jr-lightbox-confirm">
                   <div
-                    class="kc-confirm-bar is-danger jr-confirm-bar"
+                    class="kc-confirm-bar ${isUnlinkShared ? "is-warn" : "is-danger"} jr-confirm-bar"
                     role="region"
-                    aria-label=${L.confirm_delete_snapshot}
+                    aria-label=${confirmRemoveText}
                     data-confirm-lightbox-delete="true"
+                    data-removal-mode=${removalMode}
                   >
-                    <span>${L.confirm_delete_snapshot}</span>
+                    <span>${confirmRemoveText}</span>
                     <span class="kc-confirm-actions jr-confirm-actions">
                       <button
                         type="button"
                         class="kc-btn-secondary"
                         data-confirm-lightbox-cancel="true"
-                        ?disabled=${props.submitting}
+                        ?disabled=${busy}
                         @click=${props.onCancelDelete}
                       >
                         ${L.cancel_btn}
                       </button>
                       <button
                         type="button"
-                        class="kc-btn-secondary is-danger"
+                        class="kc-btn-secondary ${isUnlinkShared ? "" : "is-danger"}"
                         data-confirm-lightbox-yes="true"
-                        ?disabled=${props.submitting}
+                        ?disabled=${busy}
                         @click=${() => {
                           if (entryId && fp) props.onConfirmDelete(entryId, fp);
                         }}
                       >
-                        ${L.confirm_yes}
+                        ${confirmRemoveYesLabel}
                       </button>
                     </span>
                   </div>

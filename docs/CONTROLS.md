@@ -435,9 +435,9 @@ field reference, JSON Schema (`v1`), and versioning policy.
 Captures an immediate JPEG snapshot from one of the growbox's linked cameras
 (defaults to the primary `tent_camera`) into
 `config/kraut_control_exports/snapshots/<growbox>/<run_id>/` and records it as
-a regular, editable journal entry (tagged `snapshot`) with camera ID/label, run
-day, growth phase, and live climate telemetry on the active grow run
-(`SupportsResponse.OPTIONAL`).
+a regular, editable journal entry (tagged `snapshot` by default) with camera
+ID/label, run day, growth phase, and live climate telemetry on the active grow
+run (`SupportsResponse.OPTIONAL`).
 
 - **Target:** Growbox entity, device, area, floor, or label
 - **`allow_dark`** *(optional, default `false`)*: Override the photoperiod
@@ -446,6 +446,11 @@ day, growth phase, and live climate telemetry on the active grow run
   **every** configured camera).
 - **`camera_entity_id`** *(optional entity ID)*: Specific configured `camera.*`
   or `image.*` entity to capture from (defaults to the primary camera).
+- **`text`** *(optional string, max 1000 chars)*: Optional caption or
+  observation saved on the captured snapshot's journal entry.
+- **`tags`** *(optional list of strings, max `8` tags, max `32` chars each)*:
+  Override the default `["snapshot"]` tag with any combination of preset or
+  custom tags.
 
 ### `kraut_control.analyze_growbox`
 
@@ -563,6 +568,10 @@ Assistant Logbook; `SupportsResponse.OPTIONAL`).
   recently captured photo of the targeted run instead of taking a new photo.
 - **`snapshot_paths`** *(optional list of strings, max `8`)*: Attach one or
   more existing photos from the targeted run to the entry.
+- **`exclude_from_timelapse`** *(optional boolean, default `false`)*: Exclude
+  camera photo(s) attached to this entry (via `attach_snapshot`,
+  `use_latest_snapshot`, or `snapshot_paths`) from compiled run timelapse GIFs
+  (synced across entries referencing the same photo).
 - **`camera_entity_id`** *(optional entity ID)*: Specific configured camera to
   capture from when `attach_snapshot: true` (defaults to the primary camera).
 - **`timestamp`** *(optional ISO string)*: Backdate an entry within the run's

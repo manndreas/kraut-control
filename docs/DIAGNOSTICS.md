@@ -116,8 +116,8 @@ hold)"*.
   Location-identifying and personal fields (`outdoor_weather_entity`,
   `outdoor_humidity_sensor`, `latitude`, `longitude`, `export_path`,
   `file_path`, `snapshot_paths`, `timelapse_paths`, `run_name`, `cultivar`,
-  `breeder`, `substrate_note`, and free-text journal/run `body`, `note`,
-  `notes`, and `text`) are automatically redacted (`**REDACTED**`) before
+  `breeder`, `substrate_note`, and free-text journal/AI/run `body`, `focus`,
+  `notes`, `tags`, and `text`) are automatically redacted (`**REDACTED**`) before
   download so the JSON file is safe to attach to GitHub issues.
 - **System Health:** Open **Settings → System → Repairs → ⋮ → System
   information** to view loaded growboxes, active Autopilot count, shared

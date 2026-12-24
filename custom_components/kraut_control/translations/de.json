@@ -2230,7 +2230,7 @@
       "message": "Das Gerät {actuator} wird nicht von Growbox {growbox} oder ihrem verknüpften Lung Room geregelt."
     },
     "journal_text_empty": {
-      "message": "Der Text eines Tagebuch-Eintrags darf nicht leer sein."
+      "message": "Ein Tagebuch-Eintrag benötigt mindestens eine Notiz, Markdown-Details, ein Foto, eine Trichom-Messung oder einen Lüftungs-Eintrag."
     },
     "invalid_trichome_reading": {
       "message": "Trichom-Anteile müssen ganze Zahlen zwischen 0 und 100 sein und zusammen genau 100 % ergeben."

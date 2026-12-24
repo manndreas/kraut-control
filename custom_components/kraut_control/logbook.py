@@ -178,11 +178,18 @@ def _format_lifecycle_message(
         category = t_or(
             lang, f"backend_widgets.journal.cat_{reason_key}", reason_key.replace("_", " ")
         )
+        detail = str(data.get("detail") or "").strip()
+        if not detail:
+            return t(
+                lang,
+                "logbook.templates.journal_entry_no_detail",
+                category=category,
+            )
         return t(
             lang,
             "logbook.templates.journal_entry",
             category=category,
-            detail=str(data.get("detail") or ""),
+            detail=detail,
         )
     if kind == "action_hint":
         return _format_action_hint_message(data, lang=lang, reason_key=reason_key)

@@ -1171,3 +1171,286 @@ test("kraut-control-journal-card enforces 0px tooltip halo clearance, >=24px hit
     cleanup();
   }
 });
+
+test("kraut-control-journal-card enforces 2-col mobile tabs, 32-char custom-tag containment, aria-expanded, remove_tag_btn, and RTL logical CSS at 360px/420px", async () => {
+  const longTagA = "supercalifragilisticexpialidocio";
+  const longTagB = "antidisestablishmentarianismxxxx";
+  const payload: JournalPayload = {
+    found: true,
+    language: "en",
+    entry_id: "e_browser_ap5",
+    growbox: "Responsive Tent",
+    status_entity_id: "sensor.ap5_status",
+    has_camera: true,
+    is_lights_on: true,
+    can_capture_snapshot_now: true,
+    has_latest_snapshot: true,
+    timelapse_enabled: false,
+    cameras: [
+      {
+        entity_id: "camera.cam_a",
+        label: "UltraLongPrimaryCanopyCameraName",
+        slug: "cam_a",
+        is_primary: true,
+        snapshot_count: 1,
+        has_timelapse: false,
+        timelapse_url: null,
+      },
+      {
+        entity_id: "camera.cam_b",
+        label: "Side Cam",
+        slug: "cam_b",
+        is_primary: false,
+        snapshot_count: 0,
+        has_timelapse: false,
+        timelapse_url: null,
+      },
+    ],
+    runs: [
+      {
+        run_id: "run-ap5",
+        selector: "current",
+        run_name: "AP5 Layout Run",
+        display_name: "AP5 Layout Run",
+        status: "active",
+        active_phase: "early_flower",
+        active_phase_label: "Early Flower",
+        genetics_type: "photoperiod",
+        started_at: "2026-06-01T08:00:00+00:00",
+        finished_at: null,
+        total_days: 15,
+        flower_days: 5,
+        total_energy_kwh: 15.0,
+        currency: "EUR",
+        average_stability_score: 96,
+        journal_count: 1,
+        snapshot_count: 1,
+        has_timelapse: false,
+        timelapse_url: null,
+        notes: null,
+      },
+    ],
+    selected_run: {
+      run_id: "run-ap5",
+      selector: "current",
+      run_name: "AP5 Layout Run",
+      display_name: "AP5 Layout Run",
+      status: "active",
+      active_phase: "early_flower",
+      active_phase_label: "Early Flower",
+      genetics_type: "photoperiod",
+      started_at: "2026-06-01T08:00:00+00:00",
+      finished_at: null,
+      total_days: 15,
+      flower_days: 5,
+      total_energy_kwh: 15.0,
+      currency: "EUR",
+      average_stability_score: 96,
+      journal_count: 1,
+      snapshot_count: 1,
+      has_timelapse: false,
+      timelapse_url: null,
+      notes: null,
+    },
+    phases: [
+      {
+        phase: "early_flower",
+        phase_label: "Early Flower",
+        started_at: "2026-06-10T08:00:00+00:00",
+        ended_at: null,
+        duration_days: 5,
+      },
+    ],
+    snapshots: [
+      {
+        entry_id: "long-tag-entry",
+        captured_at: "2026-06-15T12:00:00+00:00",
+        file_path: "snaps/lt1.jpg",
+        image_url: "/api/kraut_control/snapshots/e_browser_ap5/lt1.jpg",
+        run_day: 15,
+        phase: "early_flower",
+        phase_label: "Early Flower",
+        phase_day: 5,
+        slot_key: "noon",
+        source: "camera",
+        camera_id: "camera.cam_a",
+        camera_label: "UltraLongPrimaryCanopyCameraName",
+        canopy_temp_c: 24.4,
+        canopy_rh_pct: 52,
+        leaf_vpd_kpa: 1.24,
+      },
+    ],
+    timeline: [
+      {
+        id: "long-tag-entry",
+        entry_id: "long-tag-entry",
+        timestamp_utc: "2026-06-15T12:00:00+00:00",
+        run_day: 15,
+        phase: "early_flower",
+        phase_label: "Early Flower",
+        phase_day: 5,
+        tags: [longTagA, longTagB],
+        tag_labels: [longTagA, longTagB],
+        primary_tag: longTagA,
+        primary_icon: "mdi:tag-outline",
+        text: "Entry with two 32-character custom tags next to an inline photo.",
+        starred: false,
+        canopy_temp_c: 24.4,
+        canopy_rh_pct: 52,
+        leaf_vpd_kpa: 1.24,
+        media: [
+          {
+            file_path: "snaps/lt1.jpg",
+            image_url: "/api/kraut_control/snapshots/e_browser_ap5/lt1.jpg",
+            captured_at: "2026-06-15T12:00:00+00:00",
+            source: "camera",
+            camera_id: "camera.cam_a",
+            camera_label: "UltraLongPrimaryCanopyCameraName",
+            exclude_from_timelapse: false,
+          },
+        ],
+      },
+    ],
+    preset_tags: [{ id: "note", label: "Note", icon: "mdi:note-text-outline" }],
+  };
+
+  const card = new KrautControlJournalCard();
+  card.setConfig({ growbox: "Responsive Tent", language: "en" });
+  const { wrapper, cleanup } = mountInWrapper(360, card);
+  try {
+    card.hass = {
+      language: "en",
+      states: { "sensor.ap5_status": { state: "optimal" } },
+      callWS: async <T>() => payload as unknown as T,
+      fetchWithAuth: async () =>
+        new Response(new Blob(["fake-img"], { type: "image/png" }), { status: 200 }),
+    };
+
+    const row = await waitForShadow<HTMLElement>(card, '[data-entry-id="long-tag-entry"]');
+    await nextFrame(card);
+    const root = card.shadowRoot!;
+    const haCard = root.querySelector<HTMLElement>("ha-card")!;
+
+    // 1) H7: .jr-tabs uses 2 full-width columns at 360px and 420px (not 4 cols with blank right half)
+    for (const widthPx of [360, 420]) {
+      wrapper.style.width = `${widthPx}px`;
+      await nextFrame(card);
+      assertZeroOverflow(haCard);
+      const tabs = root.querySelector<HTMLElement>(".jr-tabs")!;
+      const cols = getComputedStyle(tabs).gridTemplateColumns.trim().split(/\s+/);
+      expect(cols.length).toBe(2);
+      const tabsRect = tabs.getBoundingClientRect();
+      const timelineTabRect = root
+        .querySelector<HTMLElement>('button[data-filter="all"]')!
+        .getBoundingClientRect();
+      const photosTabRect = root
+        .querySelector<HTMLElement>('button[data-filter="photos"]')!
+        .getBoundingClientRect();
+      expect(timelineTabRect.width).toBeGreaterThan(tabsRect.width * 0.42);
+      expect(photosTabRect.width).toBeGreaterThan(tabsRect.width * 0.42);
+      expect(photosTabRect.right).toBeGreaterThanOrEqual(tabsRect.right - 8);
+    }
+
+    // 2) M13: 32-char unbreakable primary & extra custom tags stay inside .jr-item-body at 360px
+    wrapper.style.width = "360px";
+    await nextFrame(card);
+    assertZeroOverflow(haCard);
+    const itemBody = row.querySelector<HTMLElement>(".jr-item-body")!;
+    const inlinePhoto = row.querySelector<HTMLElement>(".jr-inline-photo")!;
+    const extraPill = row.querySelector<HTMLElement>(".jr-extra-tag-pill")!;
+    const extraText = extraPill.querySelector<HTMLElement>(".kc-chip-truncate")!;
+    const bodyRect = itemBody.getBoundingClientRect();
+    const photoRect = inlinePhoto.getBoundingClientRect();
+    const pillRect = extraPill.getBoundingClientRect();
+    const textRect = extraText.getBoundingClientRect();
+    assertZeroOverflow(itemBody);
+    expect(bodyRect.right).toBeLessThanOrEqual(photoRect.left + 0.5);
+    expect(pillRect.right).toBeLessThanOrEqual(bodyRect.right + 0.5);
+    expect(textRect.right).toBeLessThanOrEqual(pillRect.right + 0.5);
+
+    // 3) M13 + L9: Search placeholder mentions tags & 32-char filter/active chips do not overflow
+    root.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')!.click();
+    const searchInput = await waitForShadow<HTMLInputElement>(card, '[data-journal-search="true"]');
+    expect(searchInput.placeholder.toLowerCase()).toContain("tags");
+    const filterTagBtn = root.querySelector<HTMLButtonElement>(`[data-filter-tag="${longTagA}"]`)!;
+    expect(filterTagBtn.querySelector(".kc-chip-truncate")).not.toBeNull();
+    expect(filterTagBtn.getBoundingClientRect().right).toBeLessThanOrEqual(
+      haCard.getBoundingClientRect().right + 0.5,
+    );
+    filterTagBtn.click();
+    const activeTagChip = await waitForShadow<HTMLElement>(card, '[data-clear-tag-filter="true"]');
+    expect(activeTagChip.getBoundingClientRect().right).toBeLessThanOrEqual(
+      haCard.getBoundingClientRect().right + 0.5,
+    );
+    assertZeroOverflow(haCard);
+    activeTagChip.click();
+    await nextFrame(card);
+
+    // 4) L8 + M13: Composer custom-tag removal chip exposes remove_tag_btn and truncates cleanly
+    root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
+    const customInput = await waitForShadow<HTMLInputElement>(
+      card,
+      '[data-composer-custom-tag="true"]',
+    );
+    customInput.value = longTagA;
+    customInput.dispatchEvent(new Event("input"));
+    await nextFrame(card);
+    root.querySelector<HTMLButtonElement>('[data-composer-add-tag="true"]')!.click();
+    const composerTagBtn = await waitForShadow<HTMLButtonElement>(
+      card,
+      `[data-journal-tag="${longTagA}"]`,
+    );
+    await nextFrame(card);
+    expect(composerTagBtn.getAttribute("aria-label")).toBe(`Remove tag: ${longTagA}`);
+    expect(composerTagBtn.getAttribute("title")).toBe(`Remove tag: ${longTagA}`);
+    expect(composerTagBtn.getBoundingClientRect().right).toBeLessThanOrEqual(
+      haCard.getBoundingClientRect().right + 0.5,
+    );
+    assertZeroOverflow(haCard);
+    root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
+    await nextFrame(card);
+
+    // 5) L7 + L8: aria-expanded on [data-edit-entry] and [data-edit-toggle-photos],
+    //    custom edit-tag aria-label/title, .jr-picked-chip optical block padding, and RTL check
+    const editBtn = root.querySelector<HTMLButtonElement>('[data-edit-entry="long-tag-entry"]')!;
+    expect(editBtn.getAttribute("aria-expanded")).toBe("false");
+    editBtn.click();
+    await waitForShadow(card, '[data-edit-entry-form="long-tag-entry"]');
+    await nextFrame(card);
+    expect(editBtn.getAttribute("aria-expanded")).toBe("true");
+
+    const editTagBtn = root.querySelector<HTMLButtonElement>(`[data-edit-tag="${longTagA}"]`)!;
+    expect(editTagBtn.getAttribute("aria-label")).toBe(`Remove tag: ${longTagA}`);
+    expect(editTagBtn.getAttribute("title")).toBe(`Remove tag: ${longTagA}`);
+    expect(editTagBtn.getBoundingClientRect().right).toBeLessThanOrEqual(
+      haCard.getBoundingClientRect().right + 0.5,
+    );
+
+    const togglePhotosBtn = root.querySelector<HTMLButtonElement>(
+      '[data-edit-toggle-photos="long-tag-entry"]',
+    )!;
+    expect(togglePhotosBtn.getAttribute("aria-expanded")).toBe("false");
+    togglePhotosBtn.click();
+    await waitForShadow(card, '[data-edit-photo-picker="long-tag-entry"]');
+    await nextFrame(card);
+    expect(togglePhotosBtn.getAttribute("aria-expanded")).toBe("true");
+
+    const pickedChip = root.querySelector<HTMLElement>(".jr-picked-chip")!;
+    const pickedStyleLtr = getComputedStyle(pickedChip);
+    expect(pickedStyleLtr.paddingTop).toBe("4px");
+    expect(pickedStyleLtr.paddingBottom).toBe("2px");
+    expect(pickedStyleLtr.paddingLeft).toBe("4px");
+    expect(pickedStyleLtr.paddingRight).toBe("6px");
+    assertZeroOverflow(haCard);
+
+    // Verify logical CSS properties flip cleanly in RTL without horizontal overflow
+    wrapper.dir = "rtl";
+    await nextFrame(card);
+    const pickedStyleRtl = getComputedStyle(pickedChip);
+    expect(pickedStyleRtl.paddingRight).toBe("4px");
+    expect(pickedStyleRtl.paddingLeft).toBe("6px");
+    assertZeroOverflow(haCard);
+  } finally {
+    cleanup();
+  }
+});

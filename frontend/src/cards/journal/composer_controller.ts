@@ -29,16 +29,16 @@ import {
 } from "./actions.ts";
 import {
   addTagsToList,
+  classifyPhotoRemoval,
   type EntryEditDraft,
   MAX_JOURNAL_SNAPSHOT_PATHS,
+  PHOTO_PICKER_PAGE_SIZE,
   type PhotoAttachMode,
   parseOptionalTrichomeDraft,
   type RunMetadataDraft,
   toggleTagInList,
 } from "./formatters.ts";
 import { isoToDatetimeLocal } from "./timeline.ts";
-
-const COMPOSER_PICKER_PAGE_SIZE = 24;
 
 export interface JournalComposerOptions {
   getHass: () => HomeAssistant | null;
@@ -66,6 +66,7 @@ export class JournalComposerController implements ReactiveController {
   private readonly _host: ReactiveControllerHost & HTMLElement;
   private readonly _options: JournalComposerOptions;
   private readonly _deleteConfirm: ConfirmActionController<string>;
+  private _resetGen = 0;
 
   public composerOpen = false;
   public backdateOpen = false;
@@ -82,7 +83,7 @@ export class JournalComposerController implements ReactiveController {
   public photoMode: PhotoAttachMode = "none";
   public selectedSnapshotPaths: string[] = [];
   public photoPickerOpen = false;
-  public photoPickerVisibleCount = COMPOSER_PICKER_PAGE_SIZE;
+  public photoPickerVisibleCount = PHOTO_PICKER_PAGE_SIZE;
 
   public editRunOpen = false;
   public runDraft: RunMetadataDraft | null = null;
@@ -100,9 +101,15 @@ export class JournalComposerController implements ReactiveController {
       isEqual: (a, b) => a === b,
       restoreFocusOnToggle: true,
       requireConnected: false,
-      isBusy: () => this.submitting,
+      isBusy: () => this.submitting || this.updatingEntry,
     });
     host.addController(this);
+  }
+
+  private _isCurrentGen(actionGen: number | undefined, resetGen: number): boolean {
+    if (resetGen !== this._resetGen) return false;
+    if (actionGen === undefined || this._options.getActionGen === undefined) return true;
+    return actionGen === this._options.getActionGen();
   }
 
   hostConnected(): void {}
@@ -137,6 +144,7 @@ export class JournalComposerController implements ReactiveController {
   }
 
   reset(): void {
+    this._resetGen += 1;
     this.composerOpen = false;
     this.backdateOpen = false;
     this.tags = ["note"];
@@ -152,10 +160,14 @@ export class JournalComposerController implements ReactiveController {
     this.photoMode = "none";
     this.selectedSnapshotPaths = [];
     this.photoPickerOpen = false;
-    this.photoPickerVisibleCount = COMPOSER_PICKER_PAGE_SIZE;
+    this.photoPickerVisibleCount = PHOTO_PICKER_PAGE_SIZE;
     this.editRunOpen = false;
     this.runDraft = null;
+    this.savingRun = false;
     this.editingEntry = null;
+    this.capturingSnapshot = false;
+    this.updatingEntry = false;
+    this.submitting = false;
     this._deleteConfirm.close(false);
     this._host.requestUpdate();
   }
@@ -208,7 +220,7 @@ export class JournalComposerController implements ReactiveController {
       this._options.onPanelOpen();
       this.backdateOpen = false;
       this.photoPickerOpen = false;
-      this.photoPickerVisibleCount = COMPOSER_PICKER_PAGE_SIZE;
+      this.photoPickerVisibleCount = PHOTO_PICKER_PAGE_SIZE;
       this.noteTimestamp =
         run.status === "completed" ? isoToDatetimeLocal(run.finished_at || run.started_at) : "";
       if (run.status === "completed") {
@@ -222,13 +234,13 @@ export class JournalComposerController implements ReactiveController {
   togglePhotoPicker(): void {
     this.photoPickerOpen = !this.photoPickerOpen;
     if (this.photoPickerOpen) {
-      this.photoPickerVisibleCount = COMPOSER_PICKER_PAGE_SIZE;
+      this.photoPickerVisibleCount = PHOTO_PICKER_PAGE_SIZE;
     }
     this._host.requestUpdate();
   }
 
   loadMorePickerPhotos(): void {
-    this.photoPickerVisibleCount += COMPOSER_PICKER_PAGE_SIZE;
+    this.photoPickerVisibleCount += PHOTO_PICKER_PAGE_SIZE;
     this._host.requestUpdate();
   }
 
@@ -379,6 +391,7 @@ export class JournalComposerController implements ReactiveController {
         mediaExcl[m.file_path] = Boolean(m.exclude_from_timelapse);
       }
     }
+    const timestampLocal = isoToDatetimeLocal(item.timestamp_utc);
     this.editingEntry = {
       entryId,
       tags: [...(item.tags || [])],
@@ -386,7 +399,8 @@ export class JournalComposerController implements ReactiveController {
       text: item.text || "",
       body: item.body || "",
       showBody: Boolean(item.body?.trim()),
-      timestampLocal: isoToDatetimeLocal(item.timestamp_utc),
+      timestampLocal,
+      initialTimestampLocal: timestampLocal,
       trichomeClear: item.trichome_reading != null ? String(item.trichome_reading.clear_pct) : "",
       trichomeCloudy: item.trichome_reading != null ? String(item.trichome_reading.cloudy_pct) : "",
       trichomeAmber: item.trichome_reading != null ? String(item.trichome_reading.amber_pct) : "",
@@ -396,7 +410,7 @@ export class JournalComposerController implements ReactiveController {
       snapshotPaths: snapPaths,
       mediaTimelapseExclusions: mediaExcl,
       photoPickerOpen: false,
-      photoPickerVisibleCount: COMPOSER_PICKER_PAGE_SIZE,
+      photoPickerVisibleCount: PHOTO_PICKER_PAGE_SIZE,
     };
     this._host.requestUpdate();
     const esc = _escapeAttr(entryId);
@@ -404,14 +418,6 @@ export class JournalComposerController implements ReactiveController {
       `[data-edit-text="${esc}"]`,
       () => this.editingEntry?.entryId === entryId,
     );
-  }
-
-  startEditEntryById(entryId: string): boolean {
-    const timeline = this._options.getPayload()?.timeline || [];
-    const matched = timeline.find((item) => item.entry_id === entryId);
-    if (!matched) return false;
-    this.startEditEntry(matched);
-    return true;
   }
 
   updateEditingEntry(patch: Partial<EntryEditDraft>): void {
@@ -511,11 +517,13 @@ export class JournalComposerController implements ReactiveController {
     if (!hass || !entityId || !run || !draft || this.savingRun) return;
 
     const actionGen = this._options.getActionGen?.();
+    const resetGen = this._resetGen;
     this.savingRun = true;
     this._options.setFeedback("", "");
     this._host.requestUpdate();
     try {
-      await saveRunMetadataService(hass, entityId, run.run_id, draft);
+      const targetRunId = run.status === "completed" ? run.run_id : "current";
+      await saveRunMetadataService(hass, entityId, targetRunId, draft);
       if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
       showToast(L.run_updated, { host: this._host, kind: "success" });
       this.editRunOpen = false;
@@ -527,9 +535,11 @@ export class JournalComposerController implements ReactiveController {
       const msg = extractHaErrorMessage(err);
       this._options.setFeedback(`${L.save_error} ${msg}`, "is-error");
     } finally {
-      this.savingRun = false;
-      if (this._host.isConnected) {
-        this._host.requestUpdate();
+      if (this._isCurrentGen(actionGen, resetGen)) {
+        this.savingRun = false;
+        if (this._host.isConnected) {
+          this._host.requestUpdate();
+        }
       }
     }
   }
@@ -556,6 +566,7 @@ export class JournalComposerController implements ReactiveController {
     if (!hass || !entityId || !run || !hasContent || !tri.valid || this.submitting) return;
 
     const actionGen = this._options.getActionGen?.();
+    const resetGen = this._resetGen;
     this.submitting = true;
     this._options.setFeedback("", "");
     this._host.requestUpdate();
@@ -581,6 +592,7 @@ export class JournalComposerController implements ReactiveController {
       if (!this._host.isConnected) return;
       const stillActiveRun = this._options.isActiveMutationTarget(run.selector, actionGen);
       if (stillActiveRun) {
+        this.tags = ["note"];
         this.noteText = "";
         this.bodyText = "";
         this.showBody = false;
@@ -594,6 +606,7 @@ export class JournalComposerController implements ReactiveController {
         this.photoMode = "none";
         this.selectedSnapshotPaths = [];
         this.photoPickerOpen = false;
+        this.photoPickerVisibleCount = PHOTO_PICKER_PAGE_SIZE;
         this.composerOpen = false;
         this._host.requestUpdate();
       }
@@ -628,9 +641,11 @@ export class JournalComposerController implements ReactiveController {
       const msg = extractHaErrorMessage(err);
       this._options.setFeedback(`${L.save_error} ${msg}`, "is-error");
     } finally {
-      this.submitting = false;
-      if (this._host.isConnected) {
-        this._host.requestUpdate();
+      if (this._isCurrentGen(actionGen, resetGen)) {
+        this.submitting = false;
+        if (this._host.isConnected) {
+          this._host.requestUpdate();
+        }
       }
     }
   }
@@ -643,7 +658,7 @@ export class JournalComposerController implements ReactiveController {
     const rawDraft = this.editingEntry;
     const entityId = payload?.status_entity_id || this._options.getFallbackEntity();
     const L = this._options.getLabels();
-    if (!hass || !entityId || !run || !rawDraft || this.submitting) return;
+    if (!hass || !entityId || !run || !rawDraft || this.submitting || this.updatingEntry) return;
     const draft: EntryEditDraft = rawDraft.customTagInput.trim()
       ? {
           ...rawDraft,
@@ -668,6 +683,7 @@ export class JournalComposerController implements ReactiveController {
     if (!hasContent || (showTrichomes && !tri.valid)) return;
 
     const actionGen = this._options.getActionGen?.();
+    const resetGen = this._resetGen;
     this.submitting = true;
     this._options.setFeedback("", "");
     this._host.requestUpdate();
@@ -683,22 +699,25 @@ export class JournalComposerController implements ReactiveController {
       const msg = extractHaErrorMessage(err);
       this._options.setFeedback(`${L.save_error} ${msg}`, "is-error");
     } finally {
-      this.submitting = false;
-      if (this._host.isConnected) {
-        this._host.requestUpdate();
+      if (this._isCurrentGen(actionGen, resetGen)) {
+        this.submitting = false;
+        if (this._host.isConnected) {
+          this._host.requestUpdate();
+        }
       }
     }
   }
 
-  async deleteEntry(entryId: string): Promise<boolean> {
+  async deleteEntry(entryId: string, toastMessage?: string): Promise<boolean> {
     const hass = this._options.getHass();
     const payload = this._options.getPayload();
     const run = payload?.selected_run;
     const entityId = payload?.status_entity_id || this._options.getFallbackEntity();
     const L = this._options.getLabels();
-    if (!hass || !entityId || !run || this.submitting) return false;
+    if (!hass || !entityId || !run || this.submitting || this.updatingEntry) return false;
 
     const actionGen = this._options.getActionGen?.();
+    const resetGen = this._resetGen;
     this.submitting = true;
     this._options.setFeedback("", "");
     this._options.setLightboxActionError?.("");
@@ -706,7 +725,7 @@ export class JournalComposerController implements ReactiveController {
     try {
       await deleteJournalEntryService(hass, entityId, run.run_id, entryId);
       if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return false;
-      showToast(L.entry_deleted, { host: this._host, kind: "success" });
+      showToast(toastMessage ?? L.entry_deleted, { host: this._host, kind: "success" });
       this._deleteConfirm.close(false);
       if (this.editingEntry?.entryId === entryId) {
         this.editingEntry = null;
@@ -725,9 +744,11 @@ export class JournalComposerController implements ReactiveController {
       }
       return false;
     } finally {
-      this.submitting = false;
-      if (this._host.isConnected) {
-        this._host.requestUpdate();
+      if (this._isCurrentGen(actionGen, resetGen)) {
+        this.submitting = false;
+        if (this._host.isConnected) {
+          this._host.requestUpdate();
+        }
       }
     }
   }
@@ -753,6 +774,7 @@ export class JournalComposerController implements ReactiveController {
     }
 
     const actionGen = this._options.getActionGen?.();
+    const resetGen = this._resetGen;
     this.updatingEntry = true;
     this._options.setFeedback("", "");
     this._options.setLightboxActionError?.("");
@@ -773,20 +795,26 @@ export class JournalComposerController implements ReactiveController {
         this._options.setFeedback(errText, "is-error");
       }
     } finally {
-      this.updatingEntry = false;
-      if (this._host.isConnected) {
-        this._host.requestUpdate();
+      if (this._isCurrentGen(actionGen, resetGen)) {
+        this.updatingEntry = false;
+        if (this._host.isConnected) {
+          this._host.requestUpdate();
+        }
       }
     }
   }
 
   /** Remove one photo from an entry (or delete the whole entry if it had no other content). */
   async removeMediaFromEntry(entryId: string, filePath: string): Promise<void> {
+    if (this.submitting || this.updatingEntry) return;
     const payload = this._options.getPayload();
-    const entry = (payload?.timeline || []).find((item) => item.entry_id === entryId);
+    const timeline = payload?.timeline || [];
+    const entry = timeline.find((item) => item.entry_id === entryId);
     const L = this._options.getLabels();
+    const removalMode = classifyPhotoRemoval(timeline, entryId, filePath);
+    const toastMessage = removalMode === "unlink_shared" ? L.snapshot_unlinked : L.snapshot_deleted;
     if (!entry) {
-      if (await this.deleteEntry(entryId)) {
+      if (await this.deleteEntry(entryId, toastMessage)) {
         this._options.onMediaRemoved(filePath);
       }
       return;
@@ -802,7 +830,7 @@ export class JournalComposerController implements ReactiveController {
         entry.tags?.includes("phase_change"),
     );
     if (!hasOtherContent) {
-      if (await this.deleteEntry(entryId)) {
+      if (await this.deleteEntry(entryId, toastMessage)) {
         this._options.onMediaRemoved(filePath);
       }
       return;
@@ -811,7 +839,7 @@ export class JournalComposerController implements ReactiveController {
       entryId,
       { snapshotPaths: remainingPaths },
       () => this._options.onMediaRemoved(filePath),
-      L.snapshot_deleted,
+      toastMessage,
     );
   }
 
@@ -832,6 +860,7 @@ export class JournalComposerController implements ReactiveController {
     }
 
     const actionGen = this._options.getActionGen?.();
+    const resetGen = this._resetGen;
     this.capturingSnapshot = true;
     this._options.setFeedback("", "");
     this._host.requestUpdate();
@@ -845,9 +874,11 @@ export class JournalComposerController implements ReactiveController {
       const msg = extractHaErrorMessage(err);
       this._options.setFeedback(`${L.snapshot_capture_error} ${msg}`, "is-error");
     } finally {
-      this.capturingSnapshot = false;
-      if (this._host.isConnected) {
-        this._host.requestUpdate();
+      if (this._isCurrentGen(actionGen, resetGen)) {
+        this.capturingSnapshot = false;
+        if (this._host.isConnected) {
+          this._host.requestUpdate();
+        }
       }
     }
   }

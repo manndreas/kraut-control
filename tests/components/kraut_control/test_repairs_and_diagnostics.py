@@ -1356,6 +1356,8 @@ async def test_ac_infinity_repair_guards_flowering_dark_light_and_diagnostics_re
         breeder="Secret Breeder",
         substrate_note="Custom living soil recipe",
     )
+    from custom_components.kraut_control.persistence import AiJournalMetadata
+
     coord.stored_state.current_run_journal.append(
         RunJournalEntry(
             entry_id="j_body",
@@ -1366,6 +1368,11 @@ async def test_ac_infinity_repair_guards_flowering_dark_light_and_diagnostics_re
             tags=("note", "custom-secret-tag"),
             text="Short summary",
             body="Long private grower diary and AI output",
+            ai_metadata=AiJournalMetadata(
+                ai_task_entity="ai_task.grow_advisor",
+                language="en",
+                focus="Private grower question about purple leaf petioles",
+            ),
             media=(
                 JournalMedia(
                     file_path="snapshots/tent/run_001/private.jpg",
@@ -1394,6 +1401,8 @@ async def test_ac_infinity_repair_guards_flowering_dark_light_and_diagnostics_re
     assert j_dump["text"] == REDACTED
     assert j_dump["body"] == REDACTED
     assert j_dump["tags"] == REDACTED
+    assert j_dump["ai_metadata"]["focus"] == REDACTED
+    assert j_dump["ai_metadata"]["source"] == "ai"
     assert j_dump["media"][0]["file_path"] == REDACTED
     assert "current_run_snapshots" not in rt_state
     arch_dump = rt_state["run_history"][0]

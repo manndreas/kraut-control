@@ -1,10 +1,12 @@
-"""Tests for immutable identifiers, v1.1 Store persistence, and config-entry migration guard."""
+"""Tests for immutable identifiers, v1.2 Store persistence, and config-entry migration guard."""
 
 from __future__ import annotations
 
 import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -21,6 +23,7 @@ from custom_components.kraut_control.const import (
     CONFIG_ENTRY_MINOR_VERSION,
     CONFIG_ENTRY_VERSION,
     DOMAIN,
+    EXPORT_DIR_NAME,
     MAX_CAMERA_LABEL_LENGTH,
     MAX_JOURNAL_ENTRIES_PER_RUN,
     MAX_RUN_HISTORY,
@@ -47,6 +50,7 @@ from custom_components.kraut_control.identifiers import (
     subentry_device_identifier,
 )
 from custom_components.kraut_control.persistence import (
+    MAX_PHASE_CHANGE_ENTRIES_PER_RUN,
     JournalMedia,
     KrautControlStore,
     LastRunSummary,
@@ -1035,3 +1039,525 @@ async def test_v1_1_to_v1_2_lossless_journal_migration_and_idempotence(
 
     # Ensure MAX_SNAPSHOTS_PER_RUN remains 500
     assert MAX_SNAPSHOTS_PER_RUN == 500
+
+
+async def test_v1_1_migration_preserves_linked_scheduled_manual_and_high_volume_runs(
+    hass: HomeAssistant,
+) -> None:
+    """Verify H4/H5/L1: linked scheduled/manual snaps survive, >500 v1.1 runs stay lossless."""
+    t0 = datetime(2026, 5, 1, 8, 0, tzinfo=UTC)
+    t_sched = t0 + timedelta(days=9, hours=4)
+    t_manual = t0 + timedelta(days=14, hours=4)
+    t_journal_owned = t0 + timedelta(days=19, hours=4)
+    t_note = t0 + timedelta(days=44, hours=6)
+
+    sched_path = "snapshots/t/run_001/d10_sched.jpg"
+    manual_path = "snapshots/t/run_001/d15_manual.jpg"
+    owned_path = "snapshots/t/run_001/d20_journal.jpg"
+
+    v1_1_linked: dict[str, object] = {
+        "active_phase": "late_flower",
+        "operating_mode": "autopilot",
+        "current_run_snapshots": [
+            {
+                "captured_at": t_sched.isoformat(),
+                "file_path": sched_path,
+                "run_day": 10,
+                "phase": "early_veg",
+                "phase_day": 10,
+                "slot_key": "2026-05-10:solar_noon",
+                "camera_id": "camera.top",
+                "canopy_temp_c": 23.5,
+                "canopy_rh_pct": 62.0,
+                "leaf_vpd_kpa": 0.98,
+                "note": "Day 10 scheduled caption",
+                "starred": True,
+            },
+            {
+                "captured_at": t_manual.isoformat(),
+                "file_path": manual_path,
+                "run_day": 15,
+                "phase": "late_veg",
+                "phase_day": 5,
+                "slot_key": "manual",
+                "camera_id": "camera.top",
+                "note": "Manual canopy check",
+                "starred": False,
+            },
+            {
+                "captured_at": t_journal_owned.isoformat(),
+                "file_path": owned_path,
+                "run_day": 20,
+                "phase": "stretch",
+                "phase_day": 2,
+                "slot_key": "journal",
+                "camera_id": "camera.top",
+                "note": "Attached photo caption",
+                "starred": True,
+            },
+        ],
+        "current_run_journal": [
+            {
+                "entry_id": "j-owner-1",
+                "timestamp_utc": t_journal_owned.isoformat(),
+                "run_day": 20,
+                "phase": "stretch",
+                "phase_day": 2,
+                "category": "note",
+                "text": "First note referencing journal capture",
+                "snapshot_paths": [owned_path],
+            },
+            {
+                "entry_id": "j-owner-2",
+                "timestamp_utc": (t_journal_owned + timedelta(minutes=5)).isoformat(),
+                "run_day": 20,
+                "phase": "stretch",
+                "phase_day": 2,
+                "category": "note",
+                "text": "Second note referencing same journal capture",
+                "snapshot_paths": [owned_path],
+            },
+            {
+                "entry_id": "j-linker",
+                "timestamp_utc": t_note.isoformat(),
+                "run_day": 45,
+                "phase": "late_flower",
+                "phase_day": 25,
+                "category": "training",
+                "text": "Comparing against Day 10 and Day 15",
+                "snapshot_paths": [sched_path, manual_path],
+            },
+        ],
+    }
+
+    migrated = StoredGrowboxState.from_dict(v1_1_linked)
+    by_id = {e.entry_id: e for e in migrated.current_run_journal}
+    standalone = [e for e in migrated.current_run_journal if e.entry_id.startswith("snap-")]
+    standalone_by_path = {e.media[0].file_path: e for e in standalone}
+
+    # Independent scheduled & manual snapshots keep their own Day 10 / Day 15 entries;
+    # journal-owned capture is folded into j-owner-1 without duplicating starred/body on j-owner-2.
+    assert set(standalone_by_path) == {sched_path, manual_path}
+    assert standalone_by_path[sched_path].run_day == 10
+    assert standalone_by_path[sched_path].phase == "early_veg"
+    assert standalone_by_path[sched_path].canopy_temp_c == pytest.approx(23.5)
+    assert standalone_by_path[sched_path].starred is True
+    assert standalone_by_path[sched_path].text == "Day 10 scheduled caption"
+    assert standalone_by_path[manual_path].run_day == 15
+    assert standalone_by_path[manual_path].text == "Manual canopy check"
+
+    linker = by_id["j-linker"]
+    assert linker.snapshot_paths == (sched_path, manual_path)
+    assert linker.starred is False
+    assert linker.body is None
+
+    assert by_id["j-owner-1"].snapshot_paths == (owned_path,)
+    assert by_id["j-owner-1"].starred is True
+    assert by_id["j-owner-1"].body == "Attached photo caption"
+    assert by_id["j-owner-2"].snapshot_paths == (owned_path,)
+    assert by_id["j-owner-2"].starred is False
+    assert by_id["j-owner-2"].body is None
+
+    # L1: explicitly clearing all tags (tags=()) graduates a scheduled snapshot out of bare auto
+    cleared_tags_snap = RunJournalEntry(
+        entry_id="cleared-tags-snap",
+        timestamp_utc=t0,
+        run_day=1,
+        phase="early_veg",
+        phase_day=1,
+        tags=(),
+        media=(
+            JournalMedia(
+                file_path="snapshots/t/run_001/cleared.jpg",
+                captured_at=t0,
+                slot_key="2026-05-01:solar_noon",
+                camera_id="camera.top",
+            ),
+        ),
+    )
+    assert cleared_tags_snap.is_bare_scheduled_snapshot() is False
+    newer_auto = [
+        RunJournalEntry(
+            entry_id=f"auto-{i}",
+            timestamp_utc=t0 + timedelta(hours=i + 1),
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            tags=("snapshot",),
+            media=(
+                JournalMedia(
+                    file_path=f"snapshots/t/run_001/auto_{i}.jpg",
+                    captured_at=t0 + timedelta(hours=i + 1),
+                    slot_key=f"2026-05-01:slot_{i}",
+                    camera_id="camera.top",
+                ),
+            ),
+        )
+        for i in range(3)
+    ]
+    kept_l1, evicted_l1 = partition_bounded_journal(
+        [cleared_tags_snap, *newer_auto],
+        max_user_entries=MAX_JOURNAL_ENTRIES_PER_RUN,
+        max_auto_per_camera=1,
+    )
+    assert [e.entry_id for e in kept_l1] == ["cleared-tags-snap", "auto-2"]
+    assert {e.entry_id for e in evicted_l1} == {"auto-0", "auto-1"}
+
+    # H5: phase_change milestones survive > MAX_JOURNAL_ENTRIES_PER_RUN user note churn
+    phase_milestone = RunJournalEntry(
+        entry_id="ph-day1",
+        timestamp_utc=t0,
+        run_day=1,
+        phase="seedling",
+        phase_day=1,
+        tags=("phase_change",),
+    )
+    flood_notes = [
+        RunJournalEntry(
+            entry_id=f"note-{i:04d}",
+            timestamp_utc=t0 + timedelta(minutes=i + 1),
+            run_day=2,
+            phase="early_veg",
+            phase_day=1,
+            tags=("note",),
+            text=f"Note {i}",
+        )
+        for i in range(MAX_JOURNAL_ENTRIES_PER_RUN + 15)
+    ]
+    kept_ph, evicted_ph = partition_bounded_journal([phase_milestone, *flood_notes])
+    assert any(e.entry_id == "ph-day1" for e in kept_ph)
+    assert len(kept_ph) == MAX_JOURNAL_ENTRIES_PER_RUN + 1
+    assert len(evicted_ph) == 15
+
+    # H5: high-volume v1.1 migration (>500 non-bare entries) survives auto-save & Boot 2 reload
+    legacy_notes = [
+        {
+            "entry_id": f"n-{i:03d}",
+            "timestamp_utc": (t0 + timedelta(minutes=i)).isoformat(),
+            "run_day": 1,
+            "phase": "early_veg",
+            "phase_day": 1,
+            "category": "note",
+            "text": f"Legacy note {i}",
+        }
+        for i in range(180)
+    ]
+    legacy_manual_snaps = [
+        {
+            "captured_at": (t0 + timedelta(hours=10, minutes=i)).isoformat(),
+            "file_path": f"snapshots/t/run_001/man_{i:03d}.jpg",
+            "run_day": 2,
+            "phase": "early_veg",
+            "phase_day": 2,
+            "slot_key": "manual",
+            "camera_id": "camera.top",
+        }
+        for i in range(400)
+    ]
+    legacy_phases = [
+        {"phase": phase_name, "started_at": (t0 + timedelta(days=idx * 10)).isoformat()}
+        for idx, phase_name in enumerate(
+            ("seedling", "early_veg", "late_veg", "stretch", "early_flower")
+        )
+    ]
+    high_vol_v1_1: dict[str, object] = {
+        "active_phase": "early_flower",
+        "operating_mode": "autopilot",
+        "current_run_phase_history": legacy_phases,
+        "current_run_snapshots": legacy_manual_snaps,
+        "current_run_journal": legacy_notes,
+        "run_history": [
+            {
+                "finished_at": (t0 + timedelta(days=60)).isoformat(),
+                "total_days": 60,
+                "flower_days": 40,
+                "total_energy_kwh": 90.0,
+                "run_id": "run-000",
+                "run_number": 0,
+                "phase_history": legacy_phases,
+                "snapshots": legacy_manual_snaps,
+                "journal": legacy_notes,
+            }
+        ],
+    }
+    store = KrautControlStore(hass, "entry_v1_1_high_vol")
+    await store._store.async_save(high_vol_v1_1)
+
+    boot1 = await store.async_load()
+    assert len(boot1.current_run_journal) == 585
+    assert len(boot1.run_history[0].journal) == 585
+
+    # Boot 2 from persisted v1.2 payload keeps every single entry without silent truncation
+    boot2 = await KrautControlStore(hass, "entry_v1_1_high_vol").async_load()
+    assert len(boot2.current_run_journal) == 585
+    assert len(boot2.run_history[0].journal) == 585
+
+    # Appending a new v1.2 note does not evict any migrated entries
+    evicted_after_new = boot2.append_journal_entry(
+        RunJournalEntry(
+            entry_id="v12-new-note",
+            timestamp_utc=t0 + timedelta(days=50),
+            run_day=50,
+            phase="early_flower",
+            phase_day=10,
+            tags=("note",),
+            text="Fresh v1.2 note",
+        )
+    )
+    assert evicted_after_new == []
+    assert len(boot2.current_run_journal) == 586
+
+
+async def test_store_migration_save_resilience_readonly_and_multicam_lifecycle_cleanup(
+    hass: HomeAssistant,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Verify M3/M4: async_load OSError guard, read-only load, multi-cam retention, & cleanup."""
+    from custom_components.kraut_control.runs.entry_runs import (
+        async_clear_irrigation_lockout,
+        async_load_live_entry_state,
+    )
+
+    t0 = datetime(2026, 7, 1, 8, 0, tzinfo=UTC)
+    v1_1_raw: dict[str, object] = {
+        "active_phase": "early_veg",
+        "operating_mode": "autopilot",
+        "current_run_snapshots": [
+            {
+                "captured_at": t0.isoformat(),
+                "file_path": "snapshots/t/run_001/s1.jpg",
+                "run_day": 1,
+                "phase": "early_veg",
+                "phase_day": 1,
+                "slot_key": "manual",
+            }
+        ],
+        "current_run_journal": [],
+    }
+
+    # M3: OSError during migration auto-save logs a warning without crashing async_load
+    err_store = KrautControlStore(hass, "entry_mig_oserr")
+    await err_store._store.async_save(v1_1_raw)
+    caplog.clear()
+    with patch.object(err_store, "async_save", new=AsyncMock(side_effect=OSError("read-only fs"))):
+        loaded = await err_store.async_load()
+    assert len(loaded.current_run_journal) == 1
+    assert "Failed to persist migrated v1.2 store" in caplog.text
+
+    # M3: async_load_live_entry_state on unloaded entry uses persist_migration=False
+    unloaded_entry = make_growbox_entry(
+        entry_id="01KRAUTUNLOADEDMIG000001",
+        unique_id="unloaded_mig_tent",
+        name="Unloaded Mig Tent",
+    )
+    unloaded_entry.add_to_hass(hass)
+    ro_store = KrautControlStore(hass, unloaded_entry.entry_id)
+    await ro_store._store.async_save(v1_1_raw)
+    live_state = await async_load_live_entry_state(hass, unloaded_entry)
+    assert len(live_state.current_run_journal) == 1
+    raw_still_v1_1 = await ro_store._store.async_load()
+    assert isinstance(raw_still_v1_1, dict) and "current_run_snapshots" in raw_still_v1_1
+
+    # M3: async_clear_irrigation_lockout reuses a single store instance (single write)
+    with patch.object(
+        KrautControlStore, "async_save", autospec=True, wraps=KrautControlStore.async_save
+    ) as save_spy:
+        assert await async_clear_irrigation_lockout(hass, unloaded_entry, "zone_a") is True
+        assert save_spy.call_count == 1
+
+    # M4: multi-camera to_dict() & from_dict() never drop frames when secondary captured first
+    sec_entries = [
+        RunJournalEntry(
+            entry_id=f"sec-{i:03d}",
+            timestamp_utc=t0 + timedelta(minutes=i),
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            tags=("snapshot",),
+            media=(
+                JournalMedia(
+                    file_path=f"snapshots/t/run_001/sec_{i:03d}.jpg",
+                    captured_at=t0 + timedelta(minutes=i),
+                    slot_key=f"2026-07-01:s_{i}",
+                    camera_id="camera.secondary",
+                ),
+            ),
+        )
+        for i in range(MAX_SNAPSHOTS_PER_RUN)
+    ]
+    legacy_none_entries = [
+        RunJournalEntry(
+            entry_id=f"leg-{i:03d}",
+            timestamp_utc=t0 + timedelta(minutes=i),
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            tags=("snapshot",),
+            media=(
+                JournalMedia(
+                    file_path=f"snapshots/t/run_001/leg_{i:03d}.jpg",
+                    captured_at=t0 + timedelta(minutes=i),
+                    slot_key=f"2026-07-01:l_{i}",
+                    camera_id=None,
+                ),
+            ),
+        )
+        for i in range(10)
+    ]
+    pri_entries = [
+        RunJournalEntry(
+            entry_id=f"pri-{i:03d}",
+            timestamp_utc=t0 + timedelta(hours=20, minutes=i),
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            tags=("snapshot",),
+            media=(
+                JournalMedia(
+                    file_path=f"snapshots/t/run_001/pri_{i:03d}.jpg",
+                    captured_at=t0 + timedelta(hours=20, minutes=i),
+                    slot_key=f"2026-07-01:p_{i}",
+                    camera_id="camera.primary",
+                ),
+            ),
+        )
+        for i in range(20)
+    ]
+    multicam_state = StoredGrowboxState(
+        current_run_journal=[*sec_entries, *legacy_none_entries, *pri_entries]
+    )
+    dumped_multi = multicam_state.to_dict()
+    assert len(dumped_multi["current_run_journal"]) == MAX_SNAPSHOTS_PER_RUN + 30
+    reloaded_multi = StoredGrowboxState.from_dict(dumped_multi)
+    assert len(reloaded_multi.current_run_journal) == MAX_SNAPSHOTS_PER_RUN + 30
+
+    # M4: lifecycle evictions in async_finish_run & async_select_phase_option unlink orphan JPEGs
+    hass.config.config_dir = str(tmp_path)
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    snaps_dir = export_dir / "snapshots" / "cleanup_tent" / "run_001"
+    snaps_dir.mkdir(parents=True, exist_ok=True)
+    evicted_dry_rel = "snapshots/cleanup_tent/run_001/evicted_dry.jpg"
+    shared_dry_rel = "snapshots/cleanup_tent/run_001/shared_dry.jpg"
+    evicted_phase_rel = "snapshots/cleanup_tent/run_001/evicted_phase.jpg"
+    for rel in (evicted_dry_rel, shared_dry_rel, evicted_phase_rel):
+        (export_dir / rel).write_bytes(b"\xff\xd8\xff\xd9")
+
+    hass.states.async_set("sensor.cl_t", "24.0")
+    hass.states.async_set("sensor.cl_h", "55.0")
+    cleanup_entry = make_growbox_entry(
+        entry_id="01KRAUTCLEANUP0000000001",
+        unique_id="cleanup_tent",
+        name="Cleanup Tent",
+        temp_sensors=("sensor.cl_t",),
+        humidity_sensors=("sensor.cl_h",),
+        initial_phase="drying",
+    )
+    cleanup_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(cleanup_entry.entry_id)
+    await hass.async_block_till_done()
+    coord = cleanup_entry.runtime_data.coordinator
+
+    archived_journal = [
+        RunJournalEntry(
+            entry_id="arch-000",
+            timestamp_utc=t0,
+            run_day=1,
+            phase="early_flower",
+            phase_day=1,
+            tags=("note",),
+            text="Oldest archived entry with unique photo",
+            media=(JournalMedia(file_path=evicted_dry_rel, captured_at=t0),),
+        ),
+        RunJournalEntry(
+            entry_id="arch-001",
+            timestamp_utc=t0 + timedelta(minutes=1),
+            run_day=1,
+            phase="early_flower",
+            phase_day=1,
+            tags=("note",),
+            text="Second oldest with shared photo",
+            media=(JournalMedia(file_path=shared_dry_rel, captured_at=t0 + timedelta(minutes=1)),),
+        ),
+        *(
+            RunJournalEntry(
+                entry_id=f"arch-{i:03d}",
+                timestamp_utc=t0 + timedelta(minutes=i),
+                run_day=2,
+                phase="early_flower",
+                phase_day=2,
+                tags=("note",),
+                text=f"Archived note {i}",
+                media=(
+                    (JournalMedia(file_path=shared_dry_rel, captured_at=t0 + timedelta(minutes=1)),)
+                    if i == MAX_JOURNAL_ENTRIES_PER_RUN - 1
+                    else ()
+                ),
+            )
+            for i in range(2, MAX_JOURNAL_ENTRIES_PER_RUN)
+        ),
+    ]
+    coord.stored_state.active_phase = GrowthPhase.DRYING
+    coord.stored_state.run_counter = 1
+    coord.stored_state.run_history = [
+        LastRunSummary(
+            finished_at=t0 + timedelta(days=50),
+            total_days=50,
+            flower_days=30,
+            total_energy_kwh=80.0,
+            run_id="run-001",
+            run_number=1,
+            journal=tuple(archived_journal),
+        )
+    ]
+    coord.stored_state.current_run_journal = [
+        RunJournalEntry(
+            entry_id="dry-note-1",
+            timestamp_utc=t0 + timedelta(days=52),
+            run_day=2,
+            phase="drying",
+            phase_day=2,
+            tags=("note",),
+            text="Drying check 1",
+        ),
+        RunJournalEntry(
+            entry_id="dry-note-2",
+            timestamp_utc=t0 + timedelta(days=53),
+            run_day=3,
+            phase="drying",
+            phase_day=3,
+            tags=("note",),
+            text="Drying check 2",
+        ),
+    ]
+
+    await coord.async_finish_run(next_phase=GrowthPhase.CURING, save_export=False)
+    assert not (export_dir / evicted_dry_rel).exists()
+    assert (export_dir / shared_dry_rel).exists()
+
+    # Phase-change bucket overflow unlinks unreferenced JPEG from evicted milestone after save
+    coord.stored_state.active_phase = GrowthPhase.EARLY_VEG
+    coord.stored_state.current_run_journal = [
+        RunJournalEntry(
+            entry_id="ph-oldest",
+            timestamp_utc=t0,
+            run_day=1,
+            phase="seedling",
+            phase_day=1,
+            tags=("phase_change",),
+            media=(JournalMedia(file_path=evicted_phase_rel, captured_at=t0),),
+        ),
+        *(
+            RunJournalEntry(
+                entry_id=f"ph-{i:03d}",
+                timestamp_utc=t0 + timedelta(hours=i + 1),
+                run_day=2,
+                phase="early_veg",
+                phase_day=1,
+                tags=("phase_change",),
+            )
+            for i in range(MAX_PHASE_CHANGE_ENTRIES_PER_RUN - 1)
+        ),
+    ]
+    await coord.async_select_phase_option(GrowthPhase.LATE_VEG.value)
+    assert not (export_dir / evicted_phase_rel).exists()

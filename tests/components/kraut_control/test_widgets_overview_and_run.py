@@ -1360,3 +1360,198 @@ async def test_overview_widget_drying_rounding_edge_and_live_server_clock(
     finally:
         coord.data = orig_data
         coord.stored_state.maintenance_pause_until = None
+
+
+async def test_nav_card_journal_count_and_ws_journal_perf_caching(
+    hass: HomeAssistant,
+) -> None:
+    """Verify M2 nav-card note count filtering and M8 WS journal caching & single-pass scan."""
+    from unittest.mock import patch
+
+    from custom_components.kraut_control.frontend.widgets import journal as journal_widget
+    from custom_components.kraut_control.frontend.widgets.journal import (
+        _archived_run_media_counts,
+        build_journal_response,
+    )
+    from custom_components.kraut_control.frontend.widgets.nav import build_nav_summary_response
+    from custom_components.kraut_control.persistence import (
+        AiJournalMetadata,
+        JournalMedia,
+        LastRunSummary,
+        RunJournalEntry,
+        TrichomeReading,
+    )
+
+    entry = await _setup_widget_tent(hass, name="Nav Perf Tent")
+    coord = entry.runtime_data.coordinator
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+
+    def _media(name: str, slot: str | None = "2026-06-15:noon") -> tuple[JournalMedia, ...]:
+        return (
+            JournalMedia(
+                file_path=f"snapshots/nav_perf_tent/run_001/{name}.jpg",
+                captured_at=now,
+                camera_id="camera.nav_top",
+                slot_key=slot,
+            ),
+        )
+
+    coord.stored_state.current_run_journal = [
+        # 3 bare captionless photo-only snapshots -> NOT counted as nav notes.
+        RunJournalEntry(
+            entry_id="bare-1",
+            timestamp_utc=now,
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            tags=("snapshot",),
+            media=_media("b1"),
+        ),
+        RunJournalEntry(
+            entry_id="bare-2",
+            timestamp_utc=now + timedelta(minutes=1),
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            tags=("snapshot",),
+            starred=True,
+            media=_media("b2", slot="manual"),
+        ),
+        RunJournalEntry(
+            entry_id="bare-3",
+            timestamp_utc=now + timedelta(minutes=2),
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            tags=("snapshot",),
+            media=_media("b3"),
+        ),
+        # 6 non-bare / note-bearing entries -> ALL counted in nav journal_count.
+        RunJournalEntry(
+            entry_id="note-caption",
+            timestamp_utc=now + timedelta(minutes=3),
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            tags=("snapshot",),
+            text="Healthy canopy",
+            media=_media("p4"),
+        ),
+        RunJournalEntry(
+            entry_id="note-body",
+            timestamp_utc=now + timedelta(minutes=4),
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            tags=("note",),
+            body="## Markdown only",
+            media=_media("p5"),
+        ),
+        RunJournalEntry(
+            entry_id="note-tri",
+            timestamp_utc=now + timedelta(minutes=5),
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            tags=("trichome_check",),
+            trichome_reading=TrichomeReading(clear_pct=20, cloudy_pct=70, amber_pct=10),
+            media=_media("p6"),
+        ),
+        RunJournalEntry(
+            entry_id="note-ai",
+            timestamp_utc=now + timedelta(minutes=6),
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            tags=("ai_check",),
+            ai_metadata=AiJournalMetadata(ai_task_entity="ai_task.grow"),
+            media=_media("p7"),
+        ),
+        RunJournalEntry(
+            entry_id="note-burp",
+            timestamp_utc=now + timedelta(minutes=7),
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            tags=("note",),
+            burped_container_ids=("jar-1",),
+            media=_media("p8"),
+        ),
+        RunJournalEntry(
+            entry_id="note-phase",
+            timestamp_utc=now + timedelta(minutes=8),
+            run_day=1,
+            phase="late_veg",
+            phase_day=1,
+            tags=("phase_change",),
+        ),
+    ]
+
+    # M2: nav_summary counts 8 unique photos and 6 notes (excluding 3 bare photo-only snapshots).
+    nav_res = build_nav_summary_response(hass, growbox="Nav Perf Tent", language="en")
+    assert nav_res["found"] is True
+    assert nav_res["snapshot_count"] == 8
+    assert nav_res["journal_count"] == 6
+
+    # M8: Add an archived run and verify LRU cache + single active-run unique_run_media scan.
+    arch_run = LastRunSummary(
+        finished_at=now - timedelta(days=10),
+        total_days=40,
+        flower_days=20,
+        total_energy_kwh=30.0,
+        run_id="run-000",
+        run_number=0,
+        journal=(
+            RunJournalEntry(
+                entry_id="arch-s1",
+                timestamp_utc=now - timedelta(days=20),
+                run_day=5,
+                phase="early_veg",
+                phase_day=5,
+                tags=("snapshot",),
+                media=(
+                    JournalMedia(
+                        file_path="snapshots/nav_perf_tent/run_000/a1.jpg",
+                        captured_at=now - timedelta(days=20),
+                        camera_id="camera.nav_top",
+                    ),
+                ),
+            ),
+            RunJournalEntry(
+                entry_id="arch-s2",
+                timestamp_utc=now - timedelta(days=15),
+                run_day=10,
+                phase="early_veg",
+                phase_day=10,
+                tags=("snapshot",),
+                media=(
+                    JournalMedia(
+                        file_path="snapshots/nav_perf_tent/run_000/a2.jpg",
+                        captured_at=now - timedelta(days=15),
+                        camera_id="camera.nav_top",
+                    ),
+                ),
+            ),
+        ),
+    )
+    coord.stored_state.run_history = [arch_run]
+    _archived_run_media_counts.cache_clear()
+
+    # Warm call populates archived run cache.
+    res1 = build_journal_response(hass, growbox="Nav Perf Tent", language="en")
+    assert res1["found"] is True
+    assert len(res1["timeline"]) == 9
+    assert res1["timeline"][0]["entry_id"] == "note-phase"
+    assert res1["timeline"][-1]["entry_id"] == "bare-1"
+    assert res1["runs"][1]["snapshot_count"] == 2
+    hits_after_warm = _archived_run_media_counts.cache_info().hits
+
+    # Steady-state tick: archived counts hit cache and unique_run_media runs only ONCE (active run).
+    from custom_components.kraut_control.runs.snapshots import unique_run_media
+
+    with patch.object(journal_widget, "unique_run_media", wraps=unique_run_media) as spy_unique:
+        res2 = build_journal_response(hass, growbox="Nav Perf Tent", language="en")
+        assert res2["runs"][0]["snapshot_count"] == 8
+        assert res2["runs"][1]["snapshot_count"] == 2
+        assert spy_unique.call_count == 1
+    assert _archived_run_media_counts.cache_info().hits == hits_after_warm + 1

@@ -126,6 +126,9 @@ def _group_export_snapshot_paths_by_camera(
     for snap in snaps:
         if snap.get("exclude_from_timelapse"):
             continue
+        raw_source = snap.get("source")
+        if raw_source is not None and raw_source != "camera":
+            continue
         fp = snap.get("file_path")
         if not isinstance(fp, str) or not fp:
             continue
@@ -276,6 +279,7 @@ def _projected_media_to_export_snapshot(rec: ProjectedRunMedia) -> ExportSnapsho
         "leaf_vpd_kpa": rec.leaf_vpd_kpa,
         "camera_id": rec.camera_id,
         "camera_label": rec.camera_label,
+        "source": "upload" if rec.source == "upload" else "camera",
         "note": rec.text or None,
         "starred": rec.starred,
         "exclude_from_timelapse": rec.exclude_from_timelapse,

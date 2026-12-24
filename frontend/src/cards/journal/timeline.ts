@@ -378,13 +378,17 @@ export function buildMacroTimeline(
 
   const recordClimate = (
     acc: DayAcc,
-    dedupKey: string,
+    dedupKeys: readonly string[],
     temp: number | null | undefined,
     rh: number | null | undefined,
     vpd: number | null | undefined,
   ): void => {
-    if (acc.seenClimateKeys.has(dedupKey)) return;
-    acc.seenClimateKeys.add(dedupKey);
+    for (const key of dedupKeys) {
+      if (acc.seenClimateKeys.has(key)) return;
+    }
+    for (const key of dedupKeys) {
+      acc.seenClimateKeys.add(key);
+    }
     if (typeof temp === "number" && Number.isFinite(temp)) acc.temps.push(temp);
     if (typeof rh === "number" && Number.isFinite(rh)) acc.rhs.push(rh);
     if (typeof vpd === "number" && Number.isFinite(vpd)) acc.vpds.push(vpd);
@@ -403,13 +407,10 @@ export function buildMacroTimeline(
     );
     acc.photoCount += 1;
     acc.snapshots.push(snap);
-    recordClimate(
-      acc,
-      `snap:${snap.file_path}`,
-      snap.canopy_temp_c,
-      snap.canopy_rh_pct,
-      snap.leaf_vpd_kpa,
-    );
+    const snapKeys = snap.entry_id
+      ? [`entry:${snap.entry_id}`, `snap:${snap.file_path}`]
+      : [`snap:${snap.file_path}`];
+    recordClimate(acc, snapKeys, snap.canopy_temp_c, snap.canopy_rh_pct, snap.leaf_vpd_kpa);
   }
 
   for (const item of safeTimeline) {
@@ -435,11 +436,12 @@ export function buildMacroTimeline(
     if (item.tags?.includes("phase_change")) {
       acc.hasPhaseChange = true;
     }
-    const dedupKey =
+    const entryKey = `entry:${item.entry_id || item.id}`;
+    const itemKeys =
       item.media?.length === 1 && !hasTextOrStructured
-        ? `snap:${item.media[0].file_path}`
-        : `journal:${item.entry_id || item.id}`;
-    recordClimate(acc, dedupKey, item.canopy_temp_c, item.canopy_rh_pct, item.leaf_vpd_kpa);
+        ? [entryKey, `snap:${item.media[0].file_path}`]
+        : [entryKey];
+    recordClimate(acc, itemKeys, item.canopy_temp_c, item.canopy_rh_pct, item.leaf_vpd_kpa);
   }
 
   const days: GrowDayBucket[] = [];

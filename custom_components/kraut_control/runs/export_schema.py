@@ -89,6 +89,7 @@ class ExportSnapshot(TypedDict):
     leaf_vpd_kpa: float | None
     camera_id: NotRequired[str | None]
     camera_label: NotRequired[str | None]
+    source: NotRequired[ExportMediaSource]
     note: NotRequired[str | None]
     starred: NotRequired[bool]
     exclude_from_timelapse: NotRequired[bool]

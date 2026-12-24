@@ -14,6 +14,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
 
+from ..cameras import primary_camera_entity_id
 from ..coercion import opt_str, safe_enum, safe_int
 from ..const import (
     CONF_INITIAL_PHASE,
@@ -25,9 +26,10 @@ from ..const import (
 )
 from ..engine import IrrigationZonePersistentState, IrrigationZoneStatus
 from ..engine.models import GrowthPhase, OperatingMode
-from ..persistence import KrautControlStore, StoredGrowboxState
+from ..persistence import KrautControlStore, RunJournalEntry, StoredGrowboxState
 from ..telemetry import read_binary
 from .lifecycle import apply_reconfigured_state
+from .snapshots import async_delete_snapshot_file, unreferenced_state_evicted_paths
 
 
 def _loaded_runtime(entry: ConfigEntry[Any]) -> Any | None:
@@ -45,12 +47,19 @@ def _entry_defaults(entry: ConfigEntry[Any]) -> tuple[GrowthPhase, OperatingMode
 
 
 async def async_load_entry_state(
-    entry: ConfigEntry[Any], hass: HomeAssistant
+    entry: ConfigEntry[Any],
+    hass: HomeAssistant,
+    *,
+    store: KrautControlStore | None = None,
+    persist_migration: bool = True,
 ) -> StoredGrowboxState:
     """Load the persisted state of an entry using the entry's configured defaults."""
     default_phase, default_mode = _entry_defaults(entry)
-    return await KrautControlStore(hass, entry.entry_id).async_load(
-        default_phase=default_phase, default_mode=default_mode
+    active_store = store or KrautControlStore(hass, entry.entry_id)
+    return await active_store.async_load(
+        default_phase=default_phase,
+        default_mode=default_mode,
+        persist_migration=persist_migration,
     )
 
 
@@ -87,7 +96,7 @@ async def async_clear_irrigation_lockout(
             return False
         return True
     store = KrautControlStore(hass, entry.entry_id)
-    state = await async_load_entry_state(entry, hass)
+    state = await async_load_entry_state(entry, hass, store=store, persist_migration=False)
     prev = state.irrigation_zones.get(zone_id, IrrigationZonePersistentState())
     if _is_unloaded_lockout_condition_active(hass, entry, zone_id, prev.locked_status):
         return False
@@ -108,7 +117,7 @@ async def async_load_live_entry_state(
     if runtime is not None:
         live: StoredGrowboxState = runtime.state
         return live
-    return await async_load_entry_state(entry, hass)
+    return await async_load_entry_state(entry, hass, persist_migration=False)
 
 
 async def async_sync_reconfigured_state_for_entry(
@@ -134,8 +143,9 @@ async def async_sync_reconfigured_state_for_entry(
             )
         )
     store = KrautControlStore(hass, entry.entry_id)
-    state = await async_load_entry_state(entry, hass)
+    state = await async_load_entry_state(entry, hass, store=store, persist_migration=False)
     fallback_day = max(1, min(365, safe_int(entry.data.get(CONF_PHASE_DAY), DEFAULT_PHASE_DAY)))
+    evicted_entries: list[RunJournalEntry] = []
     changed = apply_reconfigured_state(
         state,
         now=dt_util.utcnow(),
@@ -145,7 +155,11 @@ async def async_sync_reconfigured_state_for_entry(
         fallback_day=fallback_day,
         baseline=baseline,
         cancel_lights_on_shift=cancel_lights_on_shift,
+        primary_camera_id=primary_camera_entity_id(entry.options),
+        evicted_journal_entries=evicted_entries,
     )
     if changed:
         await store.async_save(state)
+        for rel_path in unreferenced_state_evicted_paths(evicted_entries, state):
+            await async_delete_snapshot_file(hass, rel_path)
     return changed

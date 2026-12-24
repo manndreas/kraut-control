@@ -2263,3 +2263,118 @@ async def test_disjoint_drying_accounting_finish_timer_cleanup_and_lts_drying_en
         )
     assert captured_end == [drying_end]
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_custom_recipe_phase_transitions_and_noop_selection(
+    hass: HomeAssistant,
+    freezer: Any,
+) -> None:
+    """Verify L2 custom-recipe phase_change logging and no-op phase selection guard."""
+    from custom_components.kraut_control.const import (
+        CONF_BASE_PHASE,
+        CONF_RECIPE_NAME,
+        EVENT_KRAUT_CONTROL_ACTIVITY,
+        JOURNAL_TAG_PHASE_CHANGE,
+        SUBENTRY_TYPE_PHASE_RECIPE,
+    )
+    from custom_components.kraut_control.engine.models import GrowthPhase
+
+    t0 = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    freezer.move_to(t0)
+    hass.states.async_set("sensor.rec_l2_t", "24.0")
+    hass.states.async_set("sensor.rec_l2_h", "55.0")
+
+    entry = make_growbox_entry(
+        entry_id="01KRAUTRECL2000000000001",
+        unique_id="rec_l2_tent",
+        name="Recipe L2 Tent",
+        temp_sensors=("sensor.rec_l2_t",),
+        humidity_sensors=("sensor.rec_l2_h",),
+        initial_phase=GrowthPhase.EARLY_FLOWER.value,
+        subentries_data=[
+            {
+                "subentry_id": "sub_rec_a",
+                "subentry_type": SUBENTRY_TYPE_PHASE_RECIPE,
+                "title": "Cool Finish",
+                "unique_id": "cool_finish",
+                "data": {
+                    CONF_RECIPE_NAME: "Cool Finish",
+                    CONF_BASE_PHASE: GrowthPhase.EARLY_FLOWER.value,
+                },
+            },
+            {
+                "subentry_id": "sub_rec_b",
+                "subentry_type": SUBENTRY_TYPE_PHASE_RECIPE,
+                "title": "Late Boost",
+                "unique_id": "late_boost",
+                "data": {
+                    CONF_RECIPE_NAME: "Late Boost",
+                    CONF_BASE_PHASE: GrowthPhase.EARLY_FLOWER.value,
+                },
+            },
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    phase_events: list[dict[str, Any]] = []
+    unsub = hass.bus.async_listen(
+        EVENT_KRAUT_CONTROL_ACTIVITY,
+        lambda ev: (
+            phase_events.append(dict(ev.data)) if ev.data.get("kind") == "phase_change" else None
+        ),
+    )
+    try:
+        # 1) Re-selecting the active built-in phase after 3 days is a clean no-op.
+        orig_phase_start = coord.stored_state.counters.phase_started_at
+        orig_hist_len = len(coord.stored_state.current_run_phase_history)
+        freezer.move_to(t0 + timedelta(days=3))
+        await coord.async_select_phase_option(GrowthPhase.EARLY_FLOWER.value)
+        await hass.async_block_till_done()
+        assert coord.stored_state.counters.phase_started_at == orig_phase_start
+        assert len(coord.stored_state.current_run_phase_history) == orig_hist_len
+        assert coord.stored_state.current_run_journal == []
+        assert phase_events == []
+
+        # 2) Switching built-in early_flower -> custom recipe A (same base phase) logs entry.
+        await coord.async_select_phase_option("recipe:sub_rec_a")
+        await hass.async_block_till_done()
+        rec_a_phase_start = coord.stored_state.counters.phase_started_at
+        phase_entries = [
+            e for e in coord.stored_state.current_run_journal if JOURNAL_TAG_PHASE_CHANGE in e.tags
+        ]
+        assert len(phase_entries) == 1
+        assert phase_entries[0].text == "Cool Finish"
+        assert len(phase_events) == 1
+
+        # 3) Re-selecting recipe:sub_rec_a after 2 days is a no-op (keeps phase_day & no dup).
+        hist_len_a = len(coord.stored_state.current_run_phase_history)
+        freezer.move_to(t0 + timedelta(days=5))
+        await coord.async_select_phase_option("recipe:sub_rec_a")
+        await hass.async_block_till_done()
+        assert coord.stored_state.counters.phase_started_at == rec_a_phase_start
+        assert len(coord.stored_state.current_run_phase_history) == hist_len_a
+        assert len(coord.stored_state.current_run_journal) == 1
+        assert len(phase_events) == 1
+
+        # 4) Switching recipe A -> recipe B (same base phase) logs a new phase_change entry.
+        await coord.async_select_phase_option("recipe:sub_rec_b")
+        await hass.async_block_till_done()
+        assert len(coord.stored_state.current_run_journal) == 2
+        assert coord.stored_state.current_run_journal[-1].text == "Late Boost"
+        assert len(phase_events) == 2
+
+        # 5) Switching recipe B -> built-in early_flower (same base phase!) logs phase_change.
+        freezer.move_to(t0 + timedelta(days=6))
+        await coord.async_select_phase_option(GrowthPhase.EARLY_FLOWER.value)
+        await hass.async_block_till_done()
+        assert coord.stored_state.custom_recipe_subentry_id is None
+        assert len(coord.stored_state.current_run_journal) == 3
+        assert coord.stored_state.current_run_journal[-1].tags == (JOURNAL_TAG_PHASE_CHANGE,)
+        assert coord.stored_state.current_run_journal[-1].text == ""
+        assert len(phase_events) == 3
+    finally:
+        unsub()
+    assert await hass.config_entries.async_unload(entry.entry_id)

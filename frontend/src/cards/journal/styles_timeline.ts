@@ -34,7 +34,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    margin-left: auto;
+    margin-inline-start: auto;
   }
 
   .jr-toggle-icon {
@@ -44,7 +44,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
   .jr-active-dot {
     position: absolute;
     top: 6px;
-    right: 6px;
+    inset-inline-end: 6px;
     width: 7px;
     height: 7px;
     border-radius: 50%;
@@ -199,8 +199,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-search-bar .kc-input {
     background-color: var(--kc-surface-card);
-    padding-left: 36px;
-    padding-right: 36px;
+    padding-inline: 36px;
   }
 
   .jr-search-input-wrap {
@@ -211,7 +210,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-search-icon {
     position: absolute;
-    left: 11px;
+    inset-inline-start: 11px;
     color: var(--secondary-text-color);
     pointer-events: none;
     --mdc-icon-size: 18px;
@@ -219,7 +218,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-search-clear {
     position: absolute;
-    right: 4px;
+    inset-inline-end: 4px;
     width: 32px;
     height: 32px;
     border: none;
@@ -238,6 +237,8 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-filter-chip {
     min-height: 30px;
+    max-width: 100%;
+    min-width: 0;
     padding: 5px 10px 3px;
     border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 45%, transparent);
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 11%, transparent);
@@ -255,7 +256,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     padding: 10px 12px;
     border-radius: var(--kc-radius-s);
     border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 36%, transparent);
-    border-left: 3px solid var(--primary-color, #03a9f4);
+    border-inline-start: 3px solid var(--primary-color, #03a9f4);
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 7%, var(--kc-surface-card));
     display: flex;
     flex-direction: column;
@@ -337,7 +338,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     background: var(--kc-surface-subtle);
     cursor: pointer;
     padding: 0;
-    text-align: left;
+    text-align: start;
     color: var(--primary-text-color);
     font-family: inherit;
     transition: border-color 0.15s ease, transform 0.15s ease;
@@ -419,6 +420,8 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-extra-tag-pill {
     margin-inline-start: 4px;
+    max-width: calc(100% - 4px);
+    min-width: 0;
   }
 
   .jr-star-row-btn.is-starred {
@@ -447,20 +450,6 @@ export const JOURNAL_TIMELINE_STYLES = css`
     --mdc-icon-size: 18px;
   }
 
-  .jr-phase-icon {
-    width: 28px;
-    height: 28px;
-    margin: 0 4px;
-    border-radius: 50%;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    background: color-mix(in srgb, var(--item-accent, #10b981) 14%, transparent);
-    color: color-mix(in srgb, var(--item-accent, #10b981) 60%, var(--primary-text-color));
-    --mdc-icon-size: 15px;
-  }
-
   .jr-item-body {
     flex: 1 1 auto;
     min-width: 0;
@@ -471,13 +460,16 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-item-meta {
     display: block;
+    min-width: 0;
     font-size: var(--kc-font-s);
     line-height: 1.38;
+    overflow-wrap: anywhere;
   }
 
   .jr-item-title {
     font-weight: 600;
     color: var(--primary-text-color);
+    overflow-wrap: anywhere;
   }
 
   .jr-item-sub {
@@ -631,7 +623,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
   .jr-photo-badges {
     position: absolute;
     top: 6px;
-    right: 6px;
+    inset-inline-end: 6px;
     display: inline-flex;
     align-items: center;
     gap: 4px;
@@ -677,19 +669,14 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-cam-pill {
     margin-inline-start: 6px;
-  }
-
-  .jr-inline-star {
-    color: var(--kc-warn-accent);
-    --mdc-icon-size: 15px;
-    margin-left: 4px;
-    vertical-align: -2px;
+    max-width: calc(100% - 6px);
+    min-width: 0;
   }
 
   .jr-inline-excluded {
     color: var(--secondary-text-color);
     --mdc-icon-size: 14px;
-    margin-left: 4px;
+    margin-inline-start: 4px;
     vertical-align: -2px;
     opacity: 0.8;
   }
@@ -718,7 +705,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-picked-chip {
     gap: 6px;
-    padding: 3px 6px 3px 4px;
+    padding-inline: 4px 6px;
     background: var(--kc-surface-card);
     font-weight: 500;
     --mdc-icon-size: 15px;
@@ -794,7 +781,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     background: var(--kc-surface-subtle);
     color: var(--primary-text-color);
     cursor: pointer;
-    text-align: left;
+    text-align: start;
     min-width: 0;
   }
 
@@ -830,7 +817,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
   .jr-picker-check {
     position: absolute;
     top: 3px;
-    right: 3px;
+    inset-inline-end: 3px;
     width: 18px;
     height: 18px;
     border-radius: 999px;

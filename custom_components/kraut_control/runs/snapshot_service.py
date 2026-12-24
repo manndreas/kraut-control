@@ -41,6 +41,7 @@ from ..persistence import (
 )
 from .context import live_climate_context, run_and_phase_days
 from .snapshots import (
+    ProjectedRunMedia,
     async_capture_run_snapshot,
     async_delete_snapshot_file,
     async_generate_run_timelapse,
@@ -50,7 +51,7 @@ from .snapshots import (
     select_due_snapshot_slot,
     timelapse_rel_path_for_run,
     unique_run_media,
-    unreferenced_evicted_entry_paths,
+    unreferenced_state_evicted_paths,
 )
 
 if TYPE_CHECKING:
@@ -83,6 +84,23 @@ def _resolve_target_camera(
     )
 
 
+def _resolve_archived_primary_camera_id(
+    existing_tl_paths: tuple[tuple[str, str], ...],
+    *,
+    fallback_primary_cam_id: str | None,
+) -> str | None:
+    """Infer an archived run's primary camera ID from its persisted ``timelapse_paths``."""
+    for key, path in existing_tl_paths:
+        if key != "primary" and path.endswith("/timelapse.gif"):
+            return key
+    if any(key == "primary" for key, _path in existing_tl_paths):
+        tl_map = dict(existing_tl_paths)
+        if fallback_primary_cam_id is not None and fallback_primary_cam_id not in tl_map:
+            return fallback_primary_cam_id
+        return None
+    return fallback_primary_cam_id
+
+
 def find_persisted_archived_timelapse(
     existing_tl_paths: tuple[tuple[str, str], ...],
     *,
@@ -91,16 +109,84 @@ def find_persisted_archived_timelapse(
 ) -> str | None:
     """Locate a persisted archived timelapse path for a primary or secondary camera."""
     tl_map = dict(existing_tl_paths)
+    if effective_cam_id is not None and effective_cam_id in tl_map:
+        return tl_map[effective_cam_id]
     if is_primary:
-        return (
-            (tl_map.get(effective_cam_id) if effective_cam_id is not None else None)
-            or tl_map.get("primary")
-            or next(
-                (path for path in tl_map.values() if path.endswith("/timelapse.gif")),
-                None,
-            )
+        return tl_map.get("primary") or (
+            next((path for path in tl_map.values() if path.endswith("/timelapse.gif")), None)
+            if effective_cam_id is None
+            else None
         )
-    return tl_map.get(effective_cam_id) if effective_cam_id is not None else None
+    return None
+
+
+def _resolve_archived_camera_role(
+    *,
+    snapshot_camera_id: str | None,
+    fallback_primary_cam_id: str | None,
+    existing_tl_paths: tuple[tuple[str, str], ...],
+) -> tuple[str | None, bool, str | None, str | None]:
+    """Resolve ``(effective_cam_id, is_primary, persisted_tl_path, filter_primary_cam_id)``
+    for an archived run without letting later Options camera reordering clobber persisted
+    archived timelapse ownership.
+    """
+    tl_map = dict(existing_tl_paths)
+    archived_primary_cam_id = _resolve_archived_primary_camera_id(
+        existing_tl_paths,
+        fallback_primary_cam_id=fallback_primary_cam_id,
+    )
+    if snapshot_camera_id is not None and snapshot_camera_id in tl_map:
+        persisted = tl_map[snapshot_camera_id]
+        return (
+            snapshot_camera_id,
+            persisted.endswith("/timelapse.gif"),
+            persisted,
+            archived_primary_cam_id,
+        )
+
+    if snapshot_camera_id is None:
+        eff_cam = archived_primary_cam_id
+        persisted_primary = find_persisted_archived_timelapse(
+            existing_tl_paths,
+            effective_cam_id=eff_cam,
+            is_primary=True,
+        )
+        return eff_cam, True, persisted_primary, archived_primary_cam_id
+
+    has_other_primary_gif = any(
+        key != snapshot_camera_id and path.endswith("/timelapse.gif")
+        for key, path in existing_tl_paths
+    )
+    if has_other_primary_gif:
+        if (
+            "primary" in tl_map
+            and archived_primary_cam_id == snapshot_camera_id
+            and not any(
+                key != "primary" and path.endswith("/timelapse.gif")
+                for key, path in existing_tl_paths
+            )
+        ):
+            return snapshot_camera_id, True, tl_map["primary"], archived_primary_cam_id
+        return snapshot_camera_id, False, None, archived_primary_cam_id
+
+    is_primary = archived_primary_cam_id is None or snapshot_camera_id == archived_primary_cam_id
+    return snapshot_camera_id, is_primary, None, archived_primary_cam_id
+
+
+def _remaining_timelapse_paths_for_camera(
+    all_media: Sequence[ProjectedRunMedia],
+    *,
+    effective_cam_id: str | None,
+    primary_cam_id: str | None,
+) -> list[str]:
+    """Return eligible timelapse paths for one camera (or unassigned legacy primary bucket)."""
+    if effective_cam_id is None:
+        return filter_timelapse_media([rec for rec in all_media if rec.camera_id is None])
+    return filter_timelapse_media(
+        all_media,
+        camera_id=effective_cam_id,
+        primary_camera_id=primary_cam_id,
+    )
 
 
 def resolve_camera_timelapse_target(
@@ -110,17 +196,23 @@ def resolve_camera_timelapse_target(
     snapshot_camera_id: str | None,
     primary_cam_id: str | None,
     existing_tl_paths: tuple[tuple[str, str], ...] = (),
+    is_archived: bool = False,
 ) -> tuple[str | None, bool, str]:
     """Return ``(effective_camera_id, is_primary, expected_tl_path)`` for a photo's camera."""
-    effective_cam_id = snapshot_camera_id or primary_cam_id
-    is_primary = (
-        snapshot_camera_id is None or primary_cam_id is None or snapshot_camera_id == primary_cam_id
-    )
-    existing = find_persisted_archived_timelapse(
-        existing_tl_paths,
-        effective_cam_id=effective_cam_id,
-        is_primary=is_primary,
-    )
+    if is_archived or existing_tl_paths:
+        effective_cam_id, is_primary, existing, _filter_primary = _resolve_archived_camera_role(
+            snapshot_camera_id=snapshot_camera_id,
+            fallback_primary_cam_id=primary_cam_id,
+            existing_tl_paths=existing_tl_paths,
+        )
+    else:
+        effective_cam_id = snapshot_camera_id or primary_cam_id
+        is_primary = (
+            snapshot_camera_id is None
+            or primary_cam_id is None
+            or snapshot_camera_id == primary_cam_id
+        )
+        existing = None
     expected = existing or timelapse_rel_path_for_run(
         gb_name, run_id, camera_id=effective_cam_id, is_primary=is_primary
     )
@@ -146,8 +238,6 @@ def update_archived_timelapse_fields(
             tl_map.pop(tl_key, None)
             if is_primary:
                 tl_map.pop("primary", None)
-                for k in [k for k, v in tl_map.items() if v.endswith("/timelapse.gif")]:
-                    tl_map.pop(k, None)
     return replace(arch, timelapse_paths=tuple(sorted(tl_map.items())))
 
 
@@ -162,16 +252,19 @@ def prune_archived_timelapses_below_threshold(
     updated = arch
     seen_targets: set[tuple[str | None, bool]] = set()
     for raw_cam_id in affected_camera_ids:
-        eff_cam = raw_cam_id or primary_cam_id
-        is_primary = raw_cam_id is None or primary_cam_id is None or raw_cam_id == primary_cam_id
+        eff_cam, is_primary, _existing_tl, filter_primary = _resolve_archived_camera_role(
+            snapshot_camera_id=raw_cam_id,
+            fallback_primary_cam_id=primary_cam_id,
+            existing_tl_paths=arch.timelapse_paths,
+        )
         key = (eff_cam, is_primary)
         if key in seen_targets:
             continue
         seen_targets.add(key)
-        remaining = filter_timelapse_media(
+        remaining = _remaining_timelapse_paths_for_camera(
             all_media,
-            camera_id=eff_cam,
-            primary_camera_id=primary_cam_id,
+            effective_cam_id=eff_cam,
+            primary_cam_id=filter_primary,
         )
         if len(remaining) < 2:
             updated = update_archived_timelapse_fields(
@@ -203,21 +296,25 @@ async def _async_sync_one_camera_timelapse(
         coordinator.hass, existing_tl_path
     ):
         return None
-    canonical_tl_path = timelapse_rel_path_for_run(
-        gb_name,
-        target_run_id,
-        camera_id=effective_cam_id,
-        is_primary=is_primary,
+    output_tl_path = (
+        existing_tl_path
+        if not target_is_active
+        else timelapse_rel_path_for_run(
+            gb_name,
+            target_run_id,
+            camera_id=effective_cam_id,
+            is_primary=is_primary,
+        )
     )
     final_tl_path = await async_generate_run_timelapse(
         coordinator.hass,
         growbox_name=gb_name,
         run_id=target_run_id,
         snapshot_rel_paths=remaining_paths,
-        output_rel_path=canonical_tl_path,
+        output_rel_path=output_tl_path,
     )
-    # Remove stale timelapse path if growbox rename changed its canonical slug.
-    if final_tl_path is not None and final_tl_path != existing_tl_path:
+    # Remove stale timelapse when rebuild fails (<2 decodable frames) or active slug changed.
+    if final_tl_path is None or final_tl_path != existing_tl_path:
         await async_delete_snapshot_file(coordinator.hass, existing_tl_path)
     if not target_is_active:
         async with coordinator.tick_lock:
@@ -251,21 +348,34 @@ async def async_sync_affected_camera_timelapses(
     results: dict[str, str | None] = {}
     seen: set[tuple[str | None, bool]] = set()
     for raw_cam_id in affected_camera_ids:
-        eff_cam, is_primary, existing_tl = resolve_camera_timelapse_target(
-            gb_name=gb_name,
-            run_id=target_run_id,
-            snapshot_camera_id=raw_cam_id,
-            primary_cam_id=primary_cam_id,
-            existing_tl_paths=existing_archived_tl_paths,
-        )
+        if target_is_active:
+            eff_cam, is_primary, existing_tl = resolve_camera_timelapse_target(
+                gb_name=gb_name,
+                run_id=target_run_id,
+                snapshot_camera_id=raw_cam_id,
+                primary_cam_id=primary_cam_id,
+            )
+            filter_primary = primary_cam_id
+        else:
+            eff_cam, is_primary, persisted_tl, filter_primary = _resolve_archived_camera_role(
+                snapshot_camera_id=raw_cam_id,
+                fallback_primary_cam_id=primary_cam_id,
+                existing_tl_paths=existing_archived_tl_paths,
+            )
+            existing_tl = persisted_tl or timelapse_rel_path_for_run(
+                gb_name,
+                target_run_id,
+                camera_id=eff_cam,
+                is_primary=is_primary,
+            )
         key = (eff_cam, is_primary)
         if key in seen:
             continue
         seen.add(key)
-        remaining = filter_timelapse_media(
+        remaining = _remaining_timelapse_paths_for_camera(
             all_media,
-            camera_id=eff_cam,
-            primary_camera_id=primary_cam_id,
+            effective_cam_id=eff_cam,
+            primary_cam_id=filter_primary,
         )
         final_tl = await _async_sync_one_camera_timelapse(
             coordinator,
@@ -343,9 +453,7 @@ async def async_capture_snapshot(
             evicted = coordinator.stored_state.append_journal_entry(
                 entry, primary_camera_id=primary_id
             )
-            evicted_paths = unreferenced_evicted_entry_paths(
-                evicted, coordinator.stored_state.current_run_journal
-            )
+            evicted_paths = unreferenced_state_evicted_paths(evicted, coordinator.stored_state)
             await coordinator.store.async_save(coordinator.stored_state)
     if orphan_path is not None:
         await async_delete_snapshot_file(coordinator.hass, orphan_path)
@@ -566,8 +674,8 @@ async def async_maybe_capture_scheduled_snapshot(
                     evicted = coordinator.stored_state.append_journal_entry(
                         entry, primary_camera_id=primary_id
                     )
-                    evicted_paths = unreferenced_evicted_entry_paths(
-                        evicted, coordinator.stored_state.current_run_journal
+                    evicted_paths = unreferenced_state_evicted_paths(
+                        evicted, coordinator.stored_state
                     )
                     await coordinator.store.async_save(coordinator.stored_state)
                     committed = True

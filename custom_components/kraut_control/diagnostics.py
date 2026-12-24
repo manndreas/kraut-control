@@ -22,6 +22,7 @@ TO_REDACT: set[str] = {
     "cultivar",
     "export_path",
     "file_path",
+    "focus",
     "latitude",
     "longitude",
     "notes",
