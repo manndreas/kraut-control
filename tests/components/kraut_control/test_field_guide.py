@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-import subprocess
 import unicodedata
 from datetime import datetime
 from pathlib import Path
@@ -696,20 +695,9 @@ def test_field_guide_card_fallback_data_matches_python_profiles() -> None:
     assert "https://github.com/sponsors/manndreas" in card_ts
     assert "https://ko-fi.com/manndreas" in card_ts
 
-    # Run Vitest TypeScript + Lit unit tests when node_modules is installed locally
-    # (the dedicated CI `Frontend JS` job installs dependencies via `npm ci` and enforces this).
-    vitest_bin = _REPO_ROOT / "node_modules" / ".bin" / "vitest"
-    if vitest_bin.is_file():
-        test_files = sorted(str(p) for p in (_REPO_ROOT / "frontend/tests").glob("*.test.ts"))
-        assert test_files, "Expected modular frontend/tests/*.test.ts files"
-        proc = subprocess.run(
-            [str(vitest_bin), "run", "--reporter=dot", "--maxWorkers=2"],
-            cwd=str(_REPO_ROOT),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert proc.returncode == 0, f"Frontend TS unit tests failed:\n{proc.stdout}\n{proc.stderr}"
+    # Verify modular frontend unit tests exist (executed with coverage by `make js-check` and CI `Frontend JS`).
+    test_files = sorted((_REPO_ROOT / "frontend/tests").glob("*.test.ts"))
+    assert test_files, "Expected modular frontend/tests/*.test.ts files"
 
 
 def test_tent_guide_deviations_and_cockpit_comparison() -> None:

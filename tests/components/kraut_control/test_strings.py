@@ -218,12 +218,17 @@ def test_icons_brand_assets_and_version_metadata_parity() -> None:
     )
 
     package_json = _load_json(_COMPONENT_DIR.parents[1] / "package.json")
+    hacs = _load_json(_COMPONENT_DIR.parents[1] / "hacs.json")
+    dev_deps: list[str] = pyproject["dependency-groups"]["dev"]
 
     # manifest.json is the single source of truth for the release version.
     assert re.fullmatch(r"\d+\.\d+\.\d+", manifest["version"])
     assert "version" not in pyproject["project"]
     assert "version" in pyproject["project"]["dynamic"]
     assert "version" not in package_json
+
+    ha_dep = next(dep for dep in dev_deps if dep.startswith("homeassistant=="))
+    assert hacs["homeassistant"] == ha_dep.removeprefix("homeassistant==")
 
     mdi_re = re.compile(r"^mdi:[a-z0-9-]+$")
     assert set(icons["entity"]) == set(strings["entity"])
