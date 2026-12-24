@@ -1319,8 +1319,7 @@ async def test_resolve_tent_bindings_and_repair_flows_on_canonical_v9_bindings(
 ) -> None:
     """Verify factory resolution & repair rebind/unbind on canonical v9 device_bindings."""
     from custom_components.kraut_control.repairs.flows import (
-        _remove_entity_in_mapping,
-        _replace_entity_in_mapping,
+        _mutate_entity_in_mapping,
         _resolve_allowed_domains,
     )
 
@@ -1381,9 +1380,9 @@ async def test_resolve_tent_bindings_and_repair_flows_on_canonical_v9_bindings(
 
     # Replace control and aux entities inside canonical device_bindings
     mut_data = dict(canonical_data)
-    assert _replace_entity_in_mapping(mut_data, "light.main", "light.new_bar") is True
-    assert _replace_entity_in_mapping(mut_data, "switch.led_plug", "switch.new_plug") is True
-    assert _replace_entity_in_mapping(mut_data, "sensor.nonexistent", "sensor.other") is False
+    assert _mutate_entity_in_mapping(mut_data, "light.main", "light.new_bar") is True
+    assert _mutate_entity_in_mapping(mut_data, "switch.led_plug", "switch.new_plug") is True
+    assert _mutate_entity_in_mapping(mut_data, "sensor.nonexistent", "sensor.other") is False
     light_after = get_role_binding(mut_data, ActuatorRole.GROW_LIGHT)
     assert light_after is not None
     assert light_after.control == "light.new_bar"
@@ -1391,15 +1390,15 @@ async def test_resolve_tent_bindings_and_repair_flows_on_canonical_v9_bindings(
     assert light_after.name == "Main Bar"
 
     # Remove auxiliary field keeps binding; removing control deletes that binding cleanly
-    assert _remove_entity_in_mapping(mut_data, "switch.new_plug") is True
+    assert _mutate_entity_in_mapping(mut_data, "switch.new_plug", None) is True
     light_no_sw = get_role_binding(mut_data, ActuatorRole.GROW_LIGHT)
     assert light_no_sw is not None and light_no_sw.power_switch is None
-    assert _remove_entity_in_mapping(mut_data, "light.new_bar") is True
+    assert _mutate_entity_in_mapping(mut_data, "light.new_bar", None) is True
     assert get_role_binding(mut_data, ActuatorRole.GROW_LIGHT) is None
-    assert _remove_entity_in_mapping(mut_data, "fan.circ_explicit") is True
-    assert _remove_entity_in_mapping(mut_data, "fan.circ_plain") is True
+    assert _mutate_entity_in_mapping(mut_data, "fan.circ_explicit", None) is True
+    assert _mutate_entity_in_mapping(mut_data, "fan.circ_plain", None) is True
     assert mut_data[CONF_DEVICE_BINDINGS] == []
-    assert _remove_entity_in_mapping(mut_data, "sensor.nonexistent") is False
+    assert _mutate_entity_in_mapping(mut_data, "sensor.nonexistent", None) is False
 
 
 async def test_config_flow_and_reconfigure_actuator_uniqueness(

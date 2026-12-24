@@ -15,7 +15,6 @@ from .advisors.capabilities import (
 )
 from .bindings import get_role_control
 from .const import (
-    CONF_CONTAINER_TEMP_SENSOR,
     CONF_EC_SENSOR,
     CONF_PH_SENSOR,
     CONF_WATER_TEMP_SENSOR,
@@ -72,7 +71,7 @@ def _cleanup_subentry_orphans(
     coordinator: KrautControlCoordinator,
 ) -> int:
     from .number import LUNG_ROOM_NUMBER_DESCRIPTIONS
-    from .sensor import IRRIGATION_SENSOR_DESCRIPTIONS
+    from .sensor import CURING_SENSOR_DESCRIPTIONS, IRRIGATION_SENSOR_DESCRIPTIONS
     from .switch import LUNG_ROOM_SWITCH_DESCRIPTIONS
 
     removed = 0
@@ -88,34 +87,32 @@ def _cleanup_subentry_orphans(
             subentry_id=lung_sub.subentry_id,
         )
 
+    subentry_sensor_groups: tuple[tuple[Iterable[Any], Iterable[Any]], ...] = (
+        (coordinator.irrigation_zone_subentries, IRRIGATION_SENSOR_DESCRIPTIONS),
+        (coordinator.curing_container_subentries, CURING_SENSOR_DESCRIPTIONS),
+    )
+    for subentries, descriptions in subentry_sensor_groups:
+        for sub in subentries:
+            for desc in descriptions:
+                if not desc.capability_fn(sub.data):
+                    removed += _remove_registered_entity(
+                        ent_reg,
+                        entry_id,
+                        "sensor",
+                        desc.key,
+                        subentry_id=sub.subentry_id,
+                    )
+
     for irr_sub in coordinator.irrigation_zone_subentries:
-        zd = irr_sub.data
-        for desc in IRRIGATION_SENSOR_DESCRIPTIONS:
-            if not desc.capability_fn(zd):
-                removed += _remove_registered_entity(
-                    ent_reg,
-                    entry_id,
-                    "sensor",
-                    desc.key,
-                    subentry_id=irr_sub.subentry_id,
-                )
-        if not any(zd.get(k) for k in (CONF_EC_SENSOR, CONF_PH_SENSOR, CONF_WATER_TEMP_SENSOR)):
+        if not any(
+            irr_sub.data.get(k) for k in (CONF_EC_SENSOR, CONF_PH_SENSOR, CONF_WATER_TEMP_SENSOR)
+        ):
             removed += _remove_registered_entity(
                 ent_reg,
                 entry_id,
                 "binary_sensor",
                 "reservoir_nutrient_drift",
                 subentry_id=irr_sub.subentry_id,
-            )
-
-    for jar_sub in coordinator.curing_container_subentries:
-        if not jar_sub.data.get(CONF_CONTAINER_TEMP_SENSOR):
-            removed += _remove_registered_entity(
-                ent_reg,
-                entry_id,
-                "sensor",
-                "curing_jar_temperature",
-                subentry_id=jar_sub.subentry_id,
             )
     return removed
 
@@ -126,10 +123,11 @@ def cleanup_orphaned_dimmable_light_entities(
 ) -> int:
     """Remove dimmable-light entities when the configured light is demonstrably non-dimmable.
 
-    Derived from the descriptions gated by ``has_dimmable_grow_light`` (plus the class-based
-    intensity-mode select). Unknown capability (``None``, cold boot) preserves entities.
+    Derived from the descriptions gated by ``has_dimmable_grow_light``. Unknown capability
+    (``None``, cold boot) preserves entities.
     """
     from .number import NUMBER_DESCRIPTIONS
+    from .select import SELECT_DESCRIPTIONS
     from .switch import SWITCH_DESCRIPTIONS
 
     if (
@@ -138,16 +136,16 @@ def cleanup_orphaned_dimmable_light_entities(
     ):
         return 0
     ent_reg = er.async_get(hass)
-    specs: list[tuple[str, str]] = [("select", "light_intensity_mode")]
-    specs += [
-        ("number", d.key) for d in NUMBER_DESCRIPTIONS if d.capability_fn is has_dimmable_grow_light
-    ]
-    specs += [
-        ("switch", d.key) for d in SWITCH_DESCRIPTIONS if d.capability_fn is has_dimmable_grow_light
-    ]
+    platform_groups: tuple[tuple[str, Iterable[Any]], ...] = (
+        ("select", SELECT_DESCRIPTIONS),
+        ("number", NUMBER_DESCRIPTIONS),
+        ("switch", SWITCH_DESCRIPTIONS),
+    )
     return sum(
-        _remove_registered_entity(ent_reg, entry.entry_id, domain_name, key)
-        for domain_name, key in specs
+        _remove_registered_entity(ent_reg, entry.entry_id, domain_name, desc.key)
+        for domain_name, descriptions in platform_groups
+        for desc in descriptions
+        if desc.capability_fn is has_dimmable_grow_light
     )
 
 
@@ -165,6 +163,7 @@ def cleanup_orphaned_capability_entities(
     from .binary_sensor import GROWBOX_BINARY_SENSOR_DESCRIPTIONS
     from .button import BUTTON_DESCRIPTIONS
     from .number import NUMBER_DESCRIPTIONS
+    from .select import SELECT_DESCRIPTIONS
     from .sensor import GROWBOX_SENSOR_DESCRIPTIONS
     from .switch import SWITCH_DESCRIPTIONS
 
@@ -178,6 +177,7 @@ def cleanup_orphaned_capability_entities(
         (
             ("sensor", GROWBOX_SENSOR_DESCRIPTIONS),
             ("binary_sensor", GROWBOX_BINARY_SENSOR_DESCRIPTIONS),
+            ("select", SELECT_DESCRIPTIONS),
             ("switch", SWITCH_DESCRIPTIONS),
             ("number", NUMBER_DESCRIPTIONS),
             ("button", BUTTON_DESCRIPTIONS),

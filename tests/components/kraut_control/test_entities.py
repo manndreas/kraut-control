@@ -1324,7 +1324,7 @@ async def test_button_safety_guards_recorder_hygiene_and_lts(
     assert require_state(hass, "sensor.r6_guard_tent_maintenance_pause_ends").state == "unknown"
 
     # _next_light_transition_attributes passes local_dt cleanly
-    nlt_attrs = _next_light_transition_attributes(coord.data)
+    nlt_attrs = _next_light_transition_attributes(coord)
     assert nlt_attrs["next_state"] in ("on", "off")
 
     # Offline sensors report "unknown" (None) on Problem binary sensors, not "off" ("OK")

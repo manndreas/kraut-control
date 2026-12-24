@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import math
-from typing import Any
+from typing import Any, Final
 
 from homeassistant.components.climate import (
     ATTR_TARGET_TEMP_HIGH,
@@ -19,6 +18,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coercion import safe_float as _safe_float
+from .coercion import strict_finite_float
 from .const import (
     DEFAULT_MANUAL_NIGHT_TEMP_DROP_C,
     DOMAIN,
@@ -29,11 +29,18 @@ from .const import (
 )
 from .coordinator import KrautControlCoordinator
 from .engine import ActuatorRole, ControllerStatus, OperatingMode
+from .engine.models import RangeBand
 from .entity import KrautControlEntity
 from .models import KrautControlConfigEntry
 from .settings_catalog import TUNING_BOUNDS
 
 PARALLEL_UPDATES = 0
+
+_INSPECTION_HVAC_ACTIONS: Final[tuple[tuple[ActuatorRole, HVACAction], ...]] = (
+    (ActuatorRole.DEHUMIDIFIER, HVACAction.DRYING),
+    (ActuatorRole.COOLER, HVACAction.COOLING),
+    (ActuatorRole.HEATER, HVACAction.HEATING),
+)
 
 
 async def async_setup_entry(
@@ -75,6 +82,13 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
             counters=d.result.counters,
         ).window.is_lights_on
 
+    def _active_temp_band(self) -> RangeBand | None:
+        """Return the active day/night temperature corridor, or None when temp axis is off."""
+        targets = self.coordinator.data.snapshot.targets
+        if not targets.control_temperature:
+            return None
+        return targets.day_temp_c if self._is_scheduled_day_period() else targets.night_temp_c
+
     @property
     def hvac_mode(self) -> HVACMode:
         """Return ``AUTO`` for active control (Autopilot/Manual), and ``OFF`` in Standby/Advisor."""
@@ -106,32 +120,15 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
         # Inspection light overrides the headline status while climate control keeps running;
         # infer active HVAC demand in priority order, including short-cycle-guarded compressors.
         if status is ControllerStatus.INSPECTION_LIGHT:
-            if any(
-                c.role is ActuatorRole.DEHUMIDIFIER
-                and (c.turn_on or c.reason_key == "min_off_cycle_guard")
-                for c in res.commands
-            ):
-                return HVACAction.DRYING
-            if any(
-                c.role is ActuatorRole.COOLER
-                and (c.turn_on or c.reason_key == "min_off_cycle_guard")
-                for c in res.commands
-            ):
-                return HVACAction.COOLING
-            if any(
-                c.role is ActuatorRole.HEATER
-                and (c.turn_on or c.reason_key == "min_off_cycle_guard")
-                for c in res.commands
-            ):
-                return HVACAction.HEATING
+            for role, action in _INSPECTION_HVAC_ACTIONS:
+                if any(
+                    c.role is role and (c.turn_on or c.reason_key == "min_off_cycle_guard")
+                    for c in res.commands
+                ):
+                    return action
             snap = self.coordinator.data.snapshot
-            band = (
-                snap.targets.day_temp_c
-                if self._is_scheduled_day_period()
-                else snap.targets.night_temp_c
-            )
             if (
-                snap.targets.control_temperature
+                (band := self._active_temp_band()) is not None
                 and snap.growbox.temperature_c is not None
                 and snap.growbox.temperature_c > band.high
                 and any(
@@ -157,28 +154,14 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
     @property
     def native_target_temperature_low(self) -> float | None:
         """Return lower bound of the active temperature corridor, or None when temp axis is off."""
-        d = self.coordinator.data
-        if not d.snapshot.targets.control_temperature:
-            return None
-        band = (
-            d.snapshot.targets.day_temp_c
-            if self._is_scheduled_day_period()
-            else d.snapshot.targets.night_temp_c
-        )
-        return band.low
+        band = self._active_temp_band()
+        return band.low if band is not None else None
 
     @property
     def native_target_temperature_high(self) -> float | None:
         """Return upper bound of the active temperature corridor, or None when temp axis is off."""
-        d = self.coordinator.data
-        if not d.snapshot.targets.control_temperature:
-            return None
-        band = (
-            d.snapshot.targets.day_temp_c
-            if self._is_scheduled_day_period()
-            else d.snapshot.targets.night_temp_c
-        )
-        return band.high
+        band = self._active_temp_band()
+        return band.high if band is not None else None
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         """Switch between Standby (``OFF``) and Autopilot (``AUTO``)."""
@@ -205,14 +188,8 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
         await self.async_set_hvac_mode(HVACMode.OFF)
 
     def _parse_finite_temp(self, raw: Any) -> float:
-        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="invalid_temperature_range",
-                translation_placeholders={"growbox": self.coordinator.growbox_display_name()},
-            )
-        val = float(raw)
-        if not math.isfinite(val):
+        val = strict_finite_float(raw)
+        if val is None:
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="invalid_temperature_range",

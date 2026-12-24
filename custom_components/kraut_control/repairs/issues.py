@@ -16,7 +16,7 @@ from ..const import (
     DOMAIN,
 )
 from ..engine import ActuatorRole, ControllerStatus
-from ..i18n import t
+from ..i18n import t, t_or
 from ..identifiers import (
     entry_display_name,
     friendly_entity_name,
@@ -217,7 +217,9 @@ def sync_coordinator_repairs(
             lock_issue_id = f"{ISSUE_IRRIGATION_LOCKOUT_PREFIX}{entry.entry_id}_{zone_id}"
             active_issue_ids.add(lock_issue_id)
             raw_reason = rt.result.state.locked_status.value
-            reason_label = _localize_lockout_reason(hass.config.language, raw_reason)
+            reason_label = t_or(
+                hass.config.language, f"repairs.lockout_reasons.{raw_reason}", raw_reason
+            )
             ir.async_create_issue(
                 hass,
                 DOMAIN,
@@ -265,10 +267,3 @@ def sync_coordinator_repairs(
             and issue_id not in active_issue_ids
         ):
             ir.async_delete_issue(hass, DOMAIN, issue_id)
-
-
-def _localize_lockout_reason(language: str | None, raw_reason: str) -> str:
-    try:
-        return t(language, f"repairs.lockout_reasons.{raw_reason}")
-    except KeyError:
-        return raw_reason

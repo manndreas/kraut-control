@@ -486,8 +486,8 @@ async def test_floor_label_targets_ulid_path_dedup_repairs_and_none_data_guards(
 
     from custom_components.kraut_control.engine import OperatingMode
     from custom_components.kraut_control.repairs.flows import (
-        _replace_entity_in_mapping,
-        _resolve_select_on_option,
+        _mutate_entity_in_mapping,
+        _resolve_select_option,
     )
 
     t1 = await create_tent(hass, "Floor Tent", with_uis=True)
@@ -581,11 +581,11 @@ async def test_floor_label_targets_ulid_path_dedup_repairs_and_none_data_guards(
     assert "sensor.missing_exh_w" in collect_referenced_sensor_entities(t1)
 
     dedup_map: dict[str, Any] = {"temp_sensors": ["sensor.old", "sensor.new"]}
-    assert _replace_entity_in_mapping(dedup_map, "sensor.old", "sensor.new") is True
+    assert _mutate_entity_in_mapping(dedup_map, "sensor.old", "sensor.new") is True
     assert dedup_map["temp_sensors"] == ["sensor.new"]
 
     hass.states.async_set("select.lc_uis", "auto", {"options": ["off", "on", "auto"]})
-    assert _resolve_select_on_option(hass, "select.lc_uis") == "on"
+    assert _resolve_select_option(hass, "select.lc_uis", "on", default="On") == "on"
 
     # Advisor mode with empty humidifier tank still creates empty_appliance_tank Repair issue!
     t1.runtime_data.startup_grace._started_monotonic = -1000.0
@@ -674,6 +674,7 @@ async def test_repairs_cross_domain_rebind_optional_unbind_errors_and_localizati
         IrrigationZonePersistentState,
         IrrigationZoneStatus,
     )
+    from custom_components.kraut_control.i18n import t_or
     from custom_components.kraut_control.persistence import KrautControlStore
     from custom_components.kraut_control.repairs import (
         CONF_REMOVE_ENTITY,
@@ -681,10 +682,11 @@ async def test_repairs_cross_domain_rebind_optional_unbind_errors_and_localizati
         AcInfinityConflictRepairFlow,
         IrrigationLockoutRepairFlow,
         RebindMissingEntityRepairFlow,
+    )
+    from custom_components.kraut_control.repairs.flows import (
         _can_unbind_entity,
         _resolve_allowed_domains,
     )
-    from custom_components.kraut_control.repairs.issues import _localize_lockout_reason
 
     entry = make_growbox_entry(
         name="Repair Tent",
@@ -851,7 +853,11 @@ async def test_repairs_cross_domain_rebind_optional_unbind_errors_and_localizati
             "entry_id": entry.entry_id,
             "zone_id": "sub_irr",
             "zone": "Bed 1",
-            "reason": _localize_lockout_reason("de", "locked_no_moisture_response"),
+            "reason": t_or(
+                "de",
+                "repairs.lockout_reasons.locked_no_moisture_response",
+                "locked_no_moisture_response",
+            ),
         }
     )
     f_lock.hass = hass
@@ -865,7 +871,9 @@ async def test_repairs_cross_domain_rebind_optional_unbind_errors_and_localizati
     reloaded = await store.async_load()
     assert reloaded.irrigation_zones["sub_irr"].locked_status is None
     assert reloaded.irrigation_zones["sub_irr"].daily_runtime_seconds == 90.0
-    assert _localize_lockout_reason("en", "unknown_reason") == "unknown_reason"
+    assert (
+        t_or("en", "repairs.lockout_reasons.unknown_reason", "unknown_reason") == "unknown_reason"
+    )
 
 
 async def test_repairs_diagnostics_health_and_drying_condition(
@@ -896,9 +904,11 @@ async def test_repairs_diagnostics_health_and_drying_condition(
     )
     from custom_components.kraut_control.repairs import (
         CONF_REMOVE_ENTITY,
+        sync_coordinator_repairs,
+    )
+    from custom_components.kraut_control.repairs.flows import (
         _can_unbind_entity,
         _resolve_allowed_domains,
-        sync_coordinator_repairs,
     )
 
     # 1) _resolve_allowed_domains ignores unknown keys without KeyError
@@ -1173,8 +1183,7 @@ async def test_repair_flow_rebinds_and_unbinds_multi_camera_entries(
     from custom_components.kraut_control.const import CONF_TENT_CAMERAS
     from custom_components.kraut_control.repairs.flows import (
         _matching_keys_in_mapping,
-        _remove_entity_in_mapping,
-        _replace_entity_in_mapping,
+        _mutate_entity_in_mapping,
         _resolve_allowed_domains,
     )
 
@@ -1196,7 +1205,7 @@ async def test_repair_flow_rebinds_and_unbinds_multi_camera_entries(
     assert _resolve_allowed_domains(tent, "image.sec") == ["camera", "image"]
 
     opts_copy = dict(tent.options)
-    assert _replace_entity_in_mapping(opts_copy, "image.sec", "camera.sec_new") is True
+    assert _mutate_entity_in_mapping(opts_copy, "image.sec", "camera.sec_new") is True
     assert opts_copy[CONF_TENT_CAMERAS] == [
         {"entity_id": "camera.prim", "label": "Primary"},
         {"entity_id": "camera.sec_new", "label": "Secondary"},
@@ -1210,13 +1219,13 @@ async def test_repair_flow_rebinds_and_unbinds_multi_camera_entries(
             {"entity_id": "image.sec", "label": "Secondary"},
         ],
     }
-    assert _replace_entity_in_mapping(dup_opts, "image.sec", "camera.prim") is True
+    assert _mutate_entity_in_mapping(dup_opts, "image.sec", "camera.prim") is True
     assert dup_opts[CONF_TENT_CAMERAS] == [{"entity_id": "camera.prim", "label": "Primary"}]
 
     # Removing primary camera leaves secondary; removing the last camera clears CONF_TENT_CAMERAS.
-    assert _remove_entity_in_mapping(opts_copy, "camera.prim") is True
+    assert _mutate_entity_in_mapping(opts_copy, "camera.prim", None) is True
     assert opts_copy[CONF_TENT_CAMERAS] == [{"entity_id": "camera.sec_new", "label": "Secondary"}]
-    assert _remove_entity_in_mapping(opts_copy, "camera.sec_new") is True
+    assert _mutate_entity_in_mapping(opts_copy, "camera.sec_new", None) is True
     assert CONF_TENT_CAMERAS not in opts_copy
 
 

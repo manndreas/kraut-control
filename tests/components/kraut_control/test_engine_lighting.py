@@ -1119,6 +1119,7 @@ def test_advisor_power_faults_standby_photo_quiet_early_returns_and_dst() -> Non
     stby_snap = TickSnapshot(
         now_utc=now,
         local_time=time(2, 0),
+        local_dt=datetime.combine(now.date(), time(2, 0), tzinfo=UTC),
         operating_mode=OperatingMode.STANDBY,
         targets=resolve_effective_targets(GrowthPhase.EARLY_VEG),
         growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 55.0),
@@ -1133,19 +1134,22 @@ def test_advisor_power_faults_standby_photo_quiet_early_returns_and_dst() -> Non
     )
     stby_res = evaluate_tick(stby_snap)
     assert stby_res.is_lights_on is True
-    from custom_components.kraut_control.coordinator import GrowboxCoordinatorData
+    from custom_components.kraut_control.coordinator import (
+        GrowboxCoordinatorData,
+        KrautControlCoordinator,
+    )
     from custom_components.kraut_control.sensor import _next_light_transition_attributes
 
-    trans_attrs = _next_light_transition_attributes(
-        GrowboxCoordinatorData(
-            snapshot=stby_snap,
-            result=stby_res,
-            room_arbitration=None,
-            irrigation_zones={},
-            sensor_degraded=False,
-            in_startup_grace=False,
-        )
+    coord_stub = object.__new__(KrautControlCoordinator)
+    coord_stub.data = GrowboxCoordinatorData(
+        snapshot=stby_snap,
+        result=stby_res,
+        room_arbitration=None,
+        irrigation_zones={},
+        sensor_degraded=False,
+        in_startup_grace=False,
     )
+    trans_attrs = _next_light_transition_attributes(coord_stub)
     assert trans_attrs["next_state"] == "on"
 
     # 3) Quiet hours preserved on all_standby & window_open returns; P1 run_hum overrides quiet

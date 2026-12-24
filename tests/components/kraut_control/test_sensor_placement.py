@@ -579,10 +579,7 @@ async def test_device_grouped_sensor_placement_options_advisor_faults_and_widget
 
 def test_repair_flow_migrates_and_prunes_sensor_placements() -> None:
     """Rebinding or unbinding a missing sensor carries over or prunes its placement map."""
-    from custom_components.kraut_control.repairs.flows import (
-        _remove_entity_in_mapping,
-        _replace_entity_in_mapping,
-    )
+    from custom_components.kraut_control.repairs.flows import _mutate_entity_in_mapping
 
     opts: dict[str, object] = {
         CONF_SENSOR_PLACEMENTS: {
@@ -590,16 +587,16 @@ def test_repair_flow_migrates_and_prunes_sensor_placements() -> None:
             "sensor.keep_temp": "canopy",
         }
     }
-    assert _replace_entity_in_mapping(opts, "sensor.old_temp", "sensor.new_temp") is True
+    assert _mutate_entity_in_mapping(opts, "sensor.old_temp", "sensor.new_temp") is True
     assert opts[CONF_SENSOR_PLACEMENTS] == {
         "sensor.keep_temp": "canopy",
         "sensor.new_temp": "upper",
     }
 
     # Unbinding prunes one key, and removing the last key drops the empty dict cleanly.
-    assert _remove_entity_in_mapping(opts, "sensor.new_temp") is True
+    assert _mutate_entity_in_mapping(opts, "sensor.new_temp", None) is True
     assert opts[CONF_SENSOR_PLACEMENTS] == {"sensor.keep_temp": "canopy"}
-    assert _remove_entity_in_mapping(opts, "sensor.keep_temp") is True
+    assert _mutate_entity_in_mapping(opts, "sensor.keep_temp", None) is True
     assert CONF_SENSOR_PLACEMENTS not in opts
 
 

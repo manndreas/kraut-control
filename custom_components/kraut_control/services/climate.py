@@ -24,7 +24,7 @@ from .const import (
     ATTR_MAX_MINUTES_PER_DAY,
     ATTR_TARGET_TIME,
 )
-from .targeting import _resolve_target_coordinators, _strict_float, _strict_int
+from .targeting import _opt_float, _resolve_target_coordinators, _strict_float, _strict_int
 
 _SET_ACTUATOR_EXCLUSION_FIELDS: VolDictType = {
     **cv.TARGET_SERVICE_FIELDS,
@@ -53,8 +53,7 @@ SHIFT_LIGHTS_ON_TIME_SCHEMA: Final = vol.Schema(_SHIFT_LIGHTS_ON_TIME_FIELDS)
 async def _handle_set_actuator_exclusion(hass: HomeAssistant, call: ServiceCall) -> None:
     actuator_id = str(call.data[ATTR_ACTUATOR_ENTITY_ID]).strip()
     excluded = bool(call.data.get(ATTR_EXCLUDED, True))
-    raw_duration = call.data.get(ATTR_DURATION_MINUTES)
-    duration_minutes = float(raw_duration) if raw_duration is not None else None
+    duration_minutes = _opt_float(call.data, ATTR_DURATION_MINUTES)
     extend = bool(call.data.get(ATTR_EXTEND, False))
     for coord in _resolve_target_coordinators(hass, call):
         await coord.async_set_actuator_exclusion(

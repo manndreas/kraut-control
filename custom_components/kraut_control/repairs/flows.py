@@ -179,20 +179,32 @@ def _can_unbind_entity(
     return True
 
 
-def _replace_entity_in_bindings(
+def _mutate_entity_in_bindings(
     raw_bindings: list[Any],
     old_entity_id: str,
-    new_entity_id: str,
+    new_entity_id: str | None,
 ) -> tuple[list[dict[str, str]], bool]:
+    """Replace (or when ``new_entity_id`` is ``None``, remove) ``old_entity_id`` in bindings."""
     updated_bindings: list[dict[str, Any]] = []
     changed = False
+    fields = (
+        ("control", "mode_select", "power_switch", "power_sensor")
+        if new_entity_id is not None
+        else ("mode_select", "power_switch", "power_sensor")
+    )
     for item in raw_bindings:
         if not isinstance(item, Mapping):
             continue
+        if new_entity_id is None and item.get("control") == old_entity_id:
+            changed = True
+            continue
         rec = dict(item)
-        for field in ("control", "mode_select", "power_switch", "power_sensor"):
+        for field in fields:
             if rec.get(field) == old_entity_id:
-                rec[field] = new_entity_id
+                if new_entity_id is None:
+                    rec.pop(field, None)
+                else:
+                    rec[field] = new_entity_id
                 changed = True
         updated_bindings.append(rec)
     if not changed:
@@ -200,34 +212,12 @@ def _replace_entity_in_bindings(
     return normalize_stored_device_bindings(updated_bindings), True
 
 
-def _remove_entity_in_bindings(
-    raw_bindings: list[Any],
-    old_entity_id: str,
-) -> tuple[list[dict[str, str]], bool]:
-    remaining_bindings: list[dict[str, Any]] = []
-    changed = False
-    for item in raw_bindings:
-        if not isinstance(item, Mapping):
-            continue
-        if item.get("control") == old_entity_id:
-            changed = True
-            continue
-        rec = dict(item)
-        for field in ("mode_select", "power_switch", "power_sensor"):
-            if rec.get(field) == old_entity_id:
-                rec.pop(field, None)
-                changed = True
-        remaining_bindings.append(rec)
-    if not changed:
-        return [], False
-    return normalize_stored_device_bindings(remaining_bindings), True
-
-
-def _replace_entity_in_cameras(
+def _mutate_entity_in_cameras(
     raw_cameras: list[Any],
     old_entity_id: str,
-    new_entity_id: str,
+    new_entity_id: str | None,
 ) -> tuple[list[dict[str, str]], bool]:
+    """Replace (or when ``new_entity_id`` is ``None``, remove) ``old_entity_id`` in cameras."""
     updated_cams: list[dict[str, str]] = []
     seen_cams: set[str] = set()
     changed = False
@@ -237,9 +227,13 @@ def _replace_entity_in_cameras(
         raw_eid = item.get("entity_id")
         if not isinstance(raw_eid, str) or not raw_eid:
             continue
-        target_eid = new_entity_id if raw_eid == old_entity_id else raw_eid
         if raw_eid == old_entity_id:
             changed = True
+            if new_entity_id is None:
+                continue
+            target_eid = new_entity_id
+        else:
+            target_eid = raw_eid
         if target_eid in seen_cams:
             continue
         seen_cams.add(target_eid)
@@ -250,81 +244,53 @@ def _replace_entity_in_cameras(
     return updated_cams, changed
 
 
-def _replace_entity_in_mapping(
+def _mutate_entity_in_mapping(
     mapping: dict[str, Any],
     old_entity_id: str,
-    new_entity_id: str,
+    new_entity_id: str | None,
 ) -> bool:
+    """Replace ``old_entity_id`` with ``new_entity_id``, or remove it when ``new_entity_id`` is None."""
     changed = False
     for key, val in list(mapping.items()):
         if val == old_entity_id:
-            mapping[key] = new_entity_id
+            if new_entity_id is None:
+                mapping.pop(key, None)
+            else:
+                mapping[key] = new_entity_id
             changed = True
         elif isinstance(val, list) and old_entity_id in val:
-            replaced = [new_entity_id if item == old_entity_id else item for item in val]
-            mapping[key] = list(dict.fromkeys(replaced))
+            if new_entity_id is None:
+                remaining = [item for item in val if item != old_entity_id]
+                if remaining:
+                    mapping[key] = remaining
+                else:
+                    mapping.pop(key, None)
+            else:
+                replaced = [new_entity_id if item == old_entity_id else item for item in val]
+                mapping[key] = list(dict.fromkeys(replaced))
             changed = True
         elif key == CONF_DEVICE_BINDINGS and isinstance(val, list):
-            updated_bindings, bindings_changed = _replace_entity_in_bindings(
+            updated_bindings, bindings_changed = _mutate_entity_in_bindings(
                 val, old_entity_id, new_entity_id
             )
             if bindings_changed:
                 mapping[CONF_DEVICE_BINDINGS] = updated_bindings
                 changed = True
         elif key == CONF_TENT_CAMERAS and isinstance(val, list):
-            updated_cams, cam_changed = _replace_entity_in_cameras(
-                val, old_entity_id, new_entity_id
-            )
+            updated_cams, cam_changed = _mutate_entity_in_cameras(val, old_entity_id, new_entity_id)
             if cam_changed:
-                mapping[CONF_TENT_CAMERAS] = updated_cams
-                changed = True
-        elif key == CONF_SENSOR_PLACEMENTS and isinstance(val, Mapping) and old_entity_id in val:
-            # Carry the old probe's placement onto the replacement unless already assigned.
-            updated = dict(val)
-            placement = updated.pop(old_entity_id)
-            updated.setdefault(new_entity_id, placement)
-            mapping[key] = updated
-            changed = True
-    return changed
-
-
-def _remove_entity_in_mapping(
-    mapping: dict[str, Any],
-    old_entity_id: str,
-) -> bool:
-    changed = False
-    for key, val in list(mapping.items()):
-        if val == old_entity_id:
-            mapping.pop(key, None)
-            changed = True
-        elif isinstance(val, list) and old_entity_id in val:
-            remaining = [item for item in val if item != old_entity_id]
-            if remaining:
-                mapping[key] = remaining
-            else:
-                mapping.pop(key, None)
-            changed = True
-        elif key == CONF_DEVICE_BINDINGS and isinstance(val, list):
-            remaining_bindings, bindings_changed = _remove_entity_in_bindings(val, old_entity_id)
-            if bindings_changed:
-                mapping[CONF_DEVICE_BINDINGS] = remaining_bindings
-                changed = True
-        elif key == CONF_TENT_CAMERAS and isinstance(val, list):
-            remaining_cams = [
-                dict(item)
-                for item in val
-                if isinstance(item, Mapping) and item.get("entity_id") != old_entity_id
-            ]
-            if len(remaining_cams) != len(val):
-                if remaining_cams:
-                    mapping[CONF_TENT_CAMERAS] = remaining_cams
+                if updated_cams:
+                    mapping[CONF_TENT_CAMERAS] = updated_cams
                 else:
                     mapping.pop(CONF_TENT_CAMERAS, None)
                     mapping[CONF_CAMERA_SNAPSHOTS_PER_DAY] = 0
                 changed = True
         elif key == CONF_SENSOR_PLACEMENTS and isinstance(val, Mapping) and old_entity_id in val:
             updated = dict(val)
-            updated.pop(old_entity_id, None)
+            placement = updated.pop(old_entity_id)
+            if new_entity_id is not None:
+                # Carry the old probe's placement onto the replacement unless already assigned.
+                updated.setdefault(new_entity_id, placement)
             if updated:
                 mapping[key] = updated
             else:
@@ -346,19 +312,13 @@ class RebindMissingEntityRepairFlow(RepairsFlow):
         room_key: str,
         *,
         old_entity_id: str,
-        new_entity_id: str,
-        remove_requested: bool,
+        target_entity_id: str | None,
     ) -> None:
         for other_entry, other_sub in iter_lung_room_siblings(
             self.hass, exclude_entry_id=entry.entry_id, room_keys={room_key}
         ):
             other_data = dict(other_sub.data)
-            other_changed = (
-                _remove_entity_in_mapping(other_data, old_entity_id)
-                if remove_requested
-                else _replace_entity_in_mapping(other_data, old_entity_id, new_entity_id)
-            )
-            if other_changed:
+            if _mutate_entity_in_mapping(other_data, old_entity_id, target_entity_id):
                 self.hass.config_entries.async_update_subentry(
                     other_entry,
                     other_sub,
@@ -379,17 +339,12 @@ class RebindMissingEntityRepairFlow(RepairsFlow):
         entry: ConfigEntry[Any],
         *,
         old_entity_id: str,
-        new_entity_id: str,
-        remove_requested: bool,
+        target_entity_id: str | None,
     ) -> None:
         new_data = dict(entry.data)
         new_opts = dict(entry.options)
-        if remove_requested:
-            data_changed = _remove_entity_in_mapping(new_data, old_entity_id)
-            opts_changed = _remove_entity_in_mapping(new_opts, old_entity_id)
-        else:
-            data_changed = _replace_entity_in_mapping(new_data, old_entity_id, new_entity_id)
-            opts_changed = _replace_entity_in_mapping(new_opts, old_entity_id, new_entity_id)
+        data_changed = _mutate_entity_in_mapping(new_data, old_entity_id, target_entity_id)
+        opts_changed = _mutate_entity_in_mapping(new_opts, old_entity_id, target_entity_id)
         if data_changed or opts_changed:
             self.hass.config_entries.async_update_entry(
                 entry,
@@ -398,13 +353,8 @@ class RebindMissingEntityRepairFlow(RepairsFlow):
             )
         for sub in list(entry.subentries.values()):
             sub_data = dict(sub.data)
-            sub_changed = (
-                _remove_entity_in_mapping(sub_data, old_entity_id)
-                if remove_requested
-                else _replace_entity_in_mapping(sub_data, old_entity_id, new_entity_id)
-            )
-            if sub_changed:
-                if remove_requested and sub.subentry_type == SUBENTRY_TYPE_DEVICE_BINDING:
+            if _mutate_entity_in_mapping(sub_data, old_entity_id, target_entity_id):
+                if target_entity_id is None and sub.subentry_type == SUBENTRY_TYPE_DEVICE_BINDING:
                     has_control = bool(str(sub_data.get(CONF_BINDING_CONTROL_ENTITY) or "").strip())
                     has_aux = any(
                         bool(str(sub_data.get(slot_key) or "").strip())
@@ -424,8 +374,7 @@ class RebindMissingEntityRepairFlow(RepairsFlow):
                         entry,
                         room_key,
                         old_entity_id=old_entity_id,
-                        new_entity_id=new_entity_id,
-                        remove_requested=remove_requested,
+                        target_entity_id=target_entity_id,
                     )
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
@@ -464,8 +413,7 @@ class RebindMissingEntityRepairFlow(RepairsFlow):
                 self._apply_entity_replacement_or_removal(
                     entry,
                     old_entity_id=old_entity_id,
-                    new_entity_id=new_entity_id,
-                    remove_requested=remove_requested,
+                    target_entity_id=None if remove_requested else new_entity_id,
                 )
                 return self.async_create_entry(data={})
 
@@ -514,7 +462,9 @@ class AcInfinityConflictRepairFlow(RepairsFlow):
             if not mode_entity_id or not self.hass.services.has_service("select", "select_option"):
                 errors["base"] = "mode_switch_failed"
             else:
-                target_option: str | None = _resolve_select_on_option(self.hass, mode_entity_id)
+                target_option = _resolve_select_option(
+                    self.hass, mode_entity_id, "on", default="On"
+                )
                 # Invariant #4: never switch a GROW_LIGHT UIS port to "On" during a guarded
                 # flowering dark period (or while unloaded when dark state cannot be verified);
                 # switch to manual "Off" when offered or refuse takeover.
@@ -525,7 +475,7 @@ class AcInfinityConflictRepairFlow(RepairsFlow):
                         and not runtime_data.coordinator.is_currently_lights_on()
                     )
                 ):
-                    target_option = _resolve_select_off_option(self.hass, mode_entity_id)
+                    target_option = _resolve_select_option(self.hass, mode_entity_id, "off")
                     if target_option is None:
                         errors["base"] = "dark_period_light_blocked"
 
@@ -624,28 +574,22 @@ def _is_grow_light_mode_entity(
     )
 
 
-def _resolve_select_on_option(hass: HomeAssistant, entity_id: str) -> str:
-    """Match the select entity's 'On' option case-insensitively across integrations."""
+def _resolve_select_option(
+    hass: HomeAssistant,
+    entity_id: str,
+    match: str,
+    *,
+    default: str | None = None,
+) -> str | None:
+    """Match ``match`` case-insensitively among ``entity_id``'s select options."""
     state = hass.states.get(entity_id)
     if state is not None:
         raw_opts = state.attributes.get("options")
         if isinstance(raw_opts, (list, tuple)):
             for opt in raw_opts:
-                if str(opt).strip().lower() == "on":
+                if str(opt).strip().lower() == match:
                     return str(opt)
-    return "On"
-
-
-def _resolve_select_off_option(hass: HomeAssistant, entity_id: str) -> str | None:
-    """Match an explicit 'Off' option on ``entity_id`` or return ``None`` if unavailable."""
-    state = hass.states.get(entity_id)
-    if state is not None:
-        raw_opts = state.attributes.get("options")
-        if isinstance(raw_opts, (list, tuple)):
-            for opt in raw_opts:
-                if str(opt).strip().lower() == "off":
-                    return str(opt)
-    return None
+    return default
 
 
 async def async_create_fix_flow(

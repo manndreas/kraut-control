@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
@@ -80,3 +82,41 @@ class KrautControlEntity(CoordinatorEntity[KrautControlCoordinator]):
             if subentry is not None
             else growbox_device_info(coordinator)
         )
+
+
+class KrautControlOptionEntity(KrautControlEntity):
+    """Base for CONFIG entities persisted to ``entry.options`` or the Lung-Room subentry."""
+
+    def __init__(
+        self,
+        coordinator: KrautControlCoordinator,
+        entity_key: str,
+        *,
+        option_key: str,
+        default_value: Any,
+        subentry: ConfigSubentry | None = None,
+        subentry_model: str = "Coupled Lung Room",
+    ) -> None:
+        super().__init__(
+            coordinator,
+            entity_key,
+            subentry=subentry,
+            subentry_model=subentry_model,
+        )
+        self._option_key = option_key
+        self._default_value = default_value
+        self._is_lung_room_setting = subentry is not None
+
+    def _read_raw_value(self) -> Any:
+        if self._is_lung_room_setting:
+            sub = self.coordinator.lung_room_subentry
+            if sub is None:
+                return self._default_value
+            return sub.data.get(self._option_key, self._default_value)
+        return self.coordinator.entry.options.get(self._option_key, self._default_value)
+
+    async def _async_write_value(self, value: Any) -> None:
+        if self._is_lung_room_setting:
+            await self.coordinator.async_update_lung_room_setting(self._option_key, value)
+            return
+        await self.coordinator.async_update_option_value(self._option_key, value)

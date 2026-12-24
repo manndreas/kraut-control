@@ -61,7 +61,6 @@ from ..runs.export import (
 )
 from ..runs.snapshots import async_fetch_camera_bytes, encode_snapshot_jpeg
 from .const import (
-    ATTR_AI_TASK_ENTITY,
     ATTR_ATTACHMENTS,
     ATTR_CAMERA_SCOPE,
     ATTR_FOCUS,
@@ -102,7 +101,7 @@ def _optional_ai_task_entity(value: Any) -> str | None:
 
 _ANALYZE_GROWBOX_FIELDS: VolDictType = {
     **cv.TARGET_SERVICE_FIELDS,
-    vol.Optional(ATTR_AI_TASK_ENTITY): _optional_ai_task_entity,
+    vol.Optional(CONF_AI_TASK_ENTITY): _optional_ai_task_entity,
     vol.Optional(ATTR_FOCUS): cv.string,
     vol.Optional(ATTR_CAMERA_SCOPE, default=AI_CAMERA_SCOPE_PRIMARY): vol.In(
         list(AI_CAMERA_SCOPES)
@@ -339,7 +338,7 @@ async def _async_resolve_ai_attachments(
 
 
 async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
-    override_ai = call.data.get(ATTR_AI_TASK_ENTITY)
+    override_ai = call.data.get(CONF_AI_TASK_ENTITY)
     raw_focus = call.data.get(ATTR_FOCUS)
     focus = str(raw_focus).strip()[:AI_FOCUS_MAX_LENGTH] if isinstance(raw_focus, str) else ""
     camera_scope = str(call.data.get(ATTR_CAMERA_SCOPE, AI_CAMERA_SCOPE_PRIMARY))

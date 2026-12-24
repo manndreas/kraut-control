@@ -1,21 +1,80 @@
-"""Select entities for KrautControl operating mode and lifecycle phase."""
+"""Select entities for KrautControl operating mode, lifecycle phase, and CONFIG enums."""
 
 from __future__ import annotations
 
-from homeassistant.components.select import SelectEntity
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from homeassistant.components.select import SelectEntity, SelectEntityDescription
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .advisors.capabilities import has_dimmable_grow_light
-from .const import CONF_PPFD_SENSOR, DOMAIN, OPT_LIGHT_INTENSITY_MODE, OPT_MANUAL_TARGET_MODE
+from .const import CONF_PPFD_SENSOR, DOMAIN
 from .coordinator import KrautControlCoordinator
-from .engine import LightIntensityMode, ManualTargetMode, OperatingMode
-from .entity import KrautControlEntity
+from .engine import LightIntensityMode, OperatingMode
+from .entity import KrautControlEntity, KrautControlOptionEntity
 from .models import KrautControlConfigEntry
+from .settings_catalog import get_setting_spec
 
 PARALLEL_UPDATES = 0
+
+
+@dataclass(frozen=True, kw_only=True)
+class KrautControlSelectDescription(SelectEntityDescription):
+    """Declarative ``EntityCategory.CONFIG`` enum selector backed by ``settings_catalog``."""
+
+    option_key: str
+    default_value: str
+    error_translation_key: str
+    options_fn: Callable[[KrautControlCoordinator], list[str]] | None = None
+    capability_fn: Callable[[KrautControlCoordinator], bool] = lambda _c: True
+
+
+def _light_intensity_options(coordinator: KrautControlCoordinator) -> list[str]:
+    """Return available light intensity modes (unlocks PPFD mode when sensor exists)."""
+    opts = list(get_setting_spec("light_intensity_mode").options)
+    if not coordinator.entry.options.get(CONF_PPFD_SENSOR):
+        return [opt for opt in opts if opt != LightIntensityMode.PPFD_TARGET.value]
+    return opts
+
+
+def _catalog_select(
+    key: str,
+    *,
+    error_translation_key: str,
+    options_fn: Callable[[KrautControlCoordinator], list[str]] | None = None,
+    capability_fn: Callable[[KrautControlCoordinator], bool] = lambda _c: True,
+) -> KrautControlSelectDescription:
+    """Build a select description deriving option key, options, and default from the catalog."""
+    spec = get_setting_spec(key)
+    return KrautControlSelectDescription(
+        key=key,
+        translation_key=key,
+        option_key=spec.option_key,
+        default_value=str(spec.default),
+        options=list(spec.options),
+        entity_category=EntityCategory.CONFIG,
+        error_translation_key=error_translation_key,
+        options_fn=options_fn,
+        capability_fn=capability_fn,
+    )
+
+
+SELECT_DESCRIPTIONS: tuple[KrautControlSelectDescription, ...] = (
+    _catalog_select(
+        "manual_target_mode",
+        error_translation_key="invalid_manual_target_mode",
+    ),
+    _catalog_select(
+        "light_intensity_mode",
+        error_translation_key="invalid_light_intensity_mode",
+        options_fn=_light_intensity_options,
+        capability_fn=has_dimmable_grow_light,
+    ),
+)
 
 
 async def async_setup_entry(
@@ -29,10 +88,12 @@ async def async_setup_entry(
     entities: list[SelectEntity] = [
         KrautControlOperatingModeSelect(coordinator),
         KrautControlGrowthPhaseSelect(coordinator),
-        KrautControlManualTargetModeSelect(coordinator),
+        *(
+            KrautControlConfigSelect(coordinator, desc)
+            for desc in SELECT_DESCRIPTIONS
+            if desc.capability_fn(coordinator)
+        ),
     ]
-    if has_dimmable_grow_light(coordinator):
-        entities.append(KrautControlLightIntensityModeSelect(coordinator))
     async_add_entities(entities)
 
 
@@ -89,86 +150,48 @@ class KrautControlGrowthPhaseSelect(KrautControlEntity, SelectEntity):
         await self.coordinator.async_select_phase_option(option)
 
 
-class KrautControlLightIntensityModeSelect(KrautControlEntity, SelectEntity):
-    """CONFIG selector choosing between fixed max %, phase-scaled %, and opt-in PPFD target."""
+class KrautControlConfigSelect(KrautControlOptionEntity, SelectEntity):
+    """Catalog-driven CONFIG enum selector persisted to ``entry.options``."""
 
-    _attr_translation_key = "light_intensity_mode"
-    _attr_entity_category = EntityCategory.CONFIG
+    entity_description: KrautControlSelectDescription
 
-    def __init__(self, coordinator: KrautControlCoordinator) -> None:
-        super().__init__(coordinator, "light_intensity_mode")
+    def __init__(
+        self,
+        coordinator: KrautControlCoordinator,
+        description: KrautControlSelectDescription,
+    ) -> None:
+        super().__init__(
+            coordinator,
+            description.key,
+            option_key=description.option_key,
+            default_value=description.default_value,
+        )
+        self.entity_description = description
 
     @property
     def options(self) -> list[str]:
-        """Return available light intensity modes (unlocks PPFD mode when sensor exists)."""
-        available = [
-            LightIntensityMode.MANUAL_PERCENT.value,
-            LightIntensityMode.PHASE_PRESET.value,
-        ]
-        if self.coordinator.entry.options.get(CONF_PPFD_SENSOR):
-            available.append(LightIntensityMode.PPFD_TARGET.value)
-        return available
+        """Return available options (honoring optional dynamic capability filters)."""
+        if self.entity_description.options_fn is not None:
+            return self.entity_description.options_fn(self.coordinator)
+        return list(self.entity_description.options or ())
 
     @property
     def current_option(self) -> str:
-        """Return the active light intensity control strategy."""
-        raw = str(
-            self.coordinator.entry.options.get(
-                OPT_LIGHT_INTENSITY_MODE,
-                LightIntensityMode.MANUAL_PERCENT.value,
-            )
-        )
-        # Fall back if a stored mode (e.g. ppfd_target) lost its backing sensor.
+        """Return the stored option, falling back to default if its backing sensor vanished."""
+        raw = str(self._read_raw_value())
         if raw in self.options:
             return raw
-        return LightIntensityMode.MANUAL_PERCENT.value
+        return self.entity_description.default_value
 
     async def async_select_option(self, option: str) -> None:
-        """Persist the selected light intensity strategy without reloading the entry."""
+        """Persist the selected option without reloading the entry."""
         if option not in self.options:
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
-                translation_key="invalid_light_intensity_mode",
+                translation_key=self.entity_description.error_translation_key,
                 translation_placeholders={
                     "growbox": self.coordinator.growbox_display_name(),
                     "option": str(option),
                 },
             )
-        await self.coordinator.async_update_option_value(OPT_LIGHT_INTENSITY_MODE, option)
-
-
-class KrautControlManualTargetModeSelect(KrautControlEntity, SelectEntity):
-    """CONFIG selector choosing which climate axes are regulated in Manual mode."""
-
-    _attr_translation_key = "manual_target_mode"
-    _attr_entity_category = EntityCategory.CONFIG
-
-    def __init__(self, coordinator: KrautControlCoordinator) -> None:
-        super().__init__(coordinator, "manual_target_mode")
-        self._attr_options = [m.value for m in ManualTargetMode]
-
-    @property
-    def current_option(self) -> str:
-        """Return the active manual target-axis combination."""
-        raw = str(
-            self.coordinator.entry.options.get(
-                OPT_MANUAL_TARGET_MODE,
-                ManualTargetMode.TEMP_VPD.value,
-            )
-        )
-        if raw in self._attr_options:
-            return raw
-        return ManualTargetMode.TEMP_VPD.value
-
-    async def async_select_option(self, option: str) -> None:
-        """Persist the selected manual target-axis combination without reloading."""
-        if option not in self._attr_options:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="invalid_manual_target_mode",
-                translation_placeholders={
-                    "growbox": self.coordinator.growbox_display_name(),
-                    "option": str(option),
-                },
-            )
-        await self.coordinator.async_update_option_value(OPT_MANUAL_TARGET_MODE, option)
+        await self._async_write_value(option)

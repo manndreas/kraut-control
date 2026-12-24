@@ -2,15 +2,47 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from typing import Any
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any, cast, overload
 
 import probatio as vol
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    ConfigSubentry,
+    ConfigSubentryFlow,
+    SubentryFlowResult,
+)
+from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
 from ..coercion import safe_float as _safe_float
 from ..coercion import safe_int as _safe_int
-from ..settings_catalog import get_numeric_bounds, get_setting_spec
+from ..settings_catalog import (
+    SETTING_DEFINITIONS_BY_KEY,
+    get_numeric_bounds,
+    get_setting_spec,
+    is_setting_equal,
+)
+
+
+def schema_from_fields(*entries: tuple[Any, Any]) -> vol.Schema:
+    """Build a Voluptuous/Probatio schema directly from ``(marker, selector)`` pairs."""
+    return vol.Schema(dict(entries))
+
+
+def section_entry(
+    key: str,
+    fields: Iterable[tuple[Any, Any]],
+    *,
+    collapsed: bool,
+) -> tuple[Any, Any]:
+    """Build a collapsible HA ``section(...)`` entry from ``(marker, selector)`` pairs."""
+    return (
+        vol.Optional(key),
+        section(vol.Schema(dict(fields)), {"collapsed": collapsed}),
+    )
 
 
 def section_defaults(defaults: Mapping[str, Any], section_key: str) -> Mapping[str, Any]:
@@ -30,6 +62,77 @@ def flatten_sections(
         if isinstance(sec_val, Mapping):
             flat.update(sec_val)
     return flat
+
+
+@overload
+def finish_reconfigure(
+    flow: ConfigFlow,
+    entry: ConfigEntry[Any],
+    *,
+    title: str,
+    data: Mapping[str, Any],
+    unique_id: str,
+) -> ConfigFlowResult: ...
+
+
+@overload
+def finish_reconfigure(
+    flow: ConfigSubentryFlow,
+    entry: ConfigEntry[Any],
+    subentry: ConfigSubentry,
+    *,
+    title: str,
+    data: Mapping[str, Any],
+    unique_id: str,
+) -> SubentryFlowResult: ...
+
+
+def finish_reconfigure(
+    flow: ConfigFlow | ConfigSubentryFlow,
+    entry: ConfigEntry[Any],
+    subentry: ConfigSubentry | None = None,
+    *,
+    title: str,
+    data: Mapping[str, Any],
+    unique_id: str,
+) -> ConfigFlowResult | SubentryFlowResult:
+    """Update an entry or subentry safely whether its parent entry is loaded or unloaded."""
+    targets: tuple[Any, ...] = (entry, subentry) if subentry is not None else (entry,)
+    flow_any: Any = flow
+    # Loaded entries already reload via _async_reload_entry; avoid double reload.
+    if entry.update_listeners:
+        return cast(
+            ConfigFlowResult | SubentryFlowResult,
+            flow_any.async_update_and_abort(*targets, title=title, data=data, unique_id=unique_id),
+        )
+    return cast(
+        ConfigFlowResult | SubentryFlowResult,
+        flow_any.async_update_reload_and_abort(
+            *targets,
+            title=title,
+            data=data,
+            unique_id=unique_id,
+            reload_even_if_entry_is_unchanged=False,
+        ),
+    )
+
+
+def has_custom_catalog_values(defaults: Mapping[str, Any], keys: Sequence[str]) -> bool:
+    """Return True when any catalog setting in ``keys`` differs from its catalog default."""
+    for key in keys:
+        spec = get_setting_spec(key)
+        raw = defaults.get(spec.option_key)
+        if raw is None:
+            continue
+        if spec.value_type == "bool":
+            val: Any = bool(raw)
+        elif spec.value_type in ("number", "int"):
+            val = _safe_float(raw, float(spec.default))
+        else:
+            val = str(raw)
+        if not is_setting_equal(spec, val, spec.default):
+            return True
+    return False
 
 
 def number_field(
@@ -78,10 +181,10 @@ def catalog_number_field(
     key: str,
     defaults: Mapping[str, Any],
     *,
-    unit: str | None = None,
     mode: selector.NumberSelectorMode = selector.NumberSelectorMode.BOX,
 ) -> tuple[Any, selector.NumberSelector]:
     """Build a required numeric selector field derived from ``settings_catalog``."""
+    defn = SETTING_DEFINITIONS_BY_KEY[key]
     spec = get_setting_spec(key)
     min_val, max_val, step = get_numeric_bounds(key)
     default: int | float = (
@@ -95,7 +198,7 @@ def catalog_number_field(
         min_value=min_val,
         max_value=max_val,
         step=step,
-        unit=unit,
+        unit=defn.unit,
         mode=mode,
     )
 
@@ -127,10 +230,9 @@ def catalog_time_field(
 def catalog_select_field(
     key: str,
     defaults: Mapping[str, Any],
-    *,
-    translation_key: str,
 ) -> tuple[Any, selector.SelectSelector]:
     """Build a required select field derived from ``settings_catalog``."""
+    defn = SETTING_DEFINITIONS_BY_KEY[key]
     spec = get_setting_spec(key)
     raw = defaults.get(spec.option_key)
     raw_str = str(raw if raw is not None else spec.default)
@@ -139,7 +241,7 @@ def catalog_select_field(
         spec.option_key,
         safe_val,
         spec.options,
-        translation_key=translation_key,
+        translation_key=defn.enum_section or key,
     )
 
 
