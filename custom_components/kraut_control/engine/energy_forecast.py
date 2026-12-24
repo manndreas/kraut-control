@@ -84,27 +84,6 @@ def is_phase_plan_due(
     return int(phase_day) > planned, planned
 
 
-def _cumulative_remaining_days(
-    phase_days: Mapping[GrowthPhase, int],
-) -> dict[GrowthPhase, int]:
-    """Compute cumulative remaining run days from each phase start through Drying."""
-    out: dict[GrowthPhase, int] = {GrowthPhase.CURING: 0}
-    running = 0
-    for phase in reversed(PLAN_PHASES):
-        running += phase_days[phase]
-        out[phase] = running
-    return out
-
-
-_PHOTOPERIOD_REMAINING_DAYS: Final[Mapping[GrowthPhase, int]] = MappingProxyType(
-    _cumulative_remaining_days(DEFAULT_PHOTOPERIOD_PHASE_DAYS)
-)
-
-_AUTOFLOWER_REMAINING_DAYS: Final[Mapping[GrowthPhase, int]] = MappingProxyType(
-    _cumulative_remaining_days(DEFAULT_AUTOFLOWER_PHASE_DAYS)
-)
-
-
 type ForecastMethod = Literal["light_index", "phase_history", "dim_curve", "actual_final"]
 type PhaseForecastSource = Literal["current_measured", "prior_history", "dim_curve", "light_index"]
 
@@ -137,20 +116,6 @@ class ProjectedRunCost:
     phase_breakdown: tuple[PhaseForecastSegment, ...] = ()
 
 
-_PHASE_REMAINING_FLOOR_NEXT: Final[Mapping[GrowthPhase, GrowthPhase | None]] = MappingProxyType(
-    {
-        GrowthPhase.SEEDLING: GrowthPhase.EARLY_VEG,
-        GrowthPhase.EARLY_VEG: GrowthPhase.LATE_VEG,
-        GrowthPhase.LATE_VEG: GrowthPhase.STRETCH,
-        GrowthPhase.STRETCH: GrowthPhase.EARLY_FLOWER,
-        GrowthPhase.EARLY_FLOWER: GrowthPhase.LATE_FLOWER,
-        GrowthPhase.LATE_FLOWER: GrowthPhase.DRYING,
-        GrowthPhase.DRYING: None,
-        GrowthPhase.CURING: None,
-    }
-)
-
-
 def estimate_remaining_run_days(
     phase: GrowthPhase,
     genetics: GeneticsType,
@@ -159,24 +124,12 @@ def estimate_remaining_run_days(
     phase_plan: Mapping[str, int] | None = None,
 ) -> int:
     """Return typical or planned remaining run days adjusted for elapsed days in ``phase``."""
-    table: Mapping[GrowthPhase, int] = (
-        _cumulative_remaining_days(resolve_phase_plan_days(genetics, phase_plan))
-        if phase_plan
-        else (
-            _AUTOFLOWER_REMAINING_DAYS
-            if genetics is GeneticsType.AUTOFLOWER
-            else _PHOTOPERIOD_REMAINING_DAYS
+    return sum(
+        days
+        for _, days in _remaining_days_by_phase(
+            phase, genetics, phase_day=phase_day, phase_plan=phase_plan
         )
     )
-    base = table.get(phase, 0)
-    if base <= 0:
-        return 0
-    elapsed_in_phase = max(0, int(phase_day) - 1)
-    next_phase = _PHASE_REMAINING_FLOOR_NEXT.get(phase)
-    # Clamp to the next phase's remaining-days baseline (or 1d in Drying) so overdue phases
-    # never under-project remaining downstream stages.
-    floor = table.get(next_phase, 1) if next_phase is not None else 1
-    return max(floor, base - elapsed_in_phase)
 
 
 _MIN_PHASE_HOURS_FOR_DIRECT_RATE: Final = 12.0
@@ -236,11 +189,7 @@ def interpolate_dim_curve_watts(
     clamped = min(100.0, max(0.0, float(intensity_pct)))
     if clamped <= 0.0:
         return 0.0
-    points = sorted(
-        (int(k), float(v))
-        for k, v in dim_curve.items()
-        if 1 <= int(k) <= 100 and math.isfinite(v) and v > 0.0
-    )
+    points = sorted(_normalize_dim_curve(dim_curve).items())
     if not points:
         return None
     # Anchor at (0%, 0 W) so piecewise-linear interpolation covers low dim levels cleanly.
@@ -349,8 +298,6 @@ def _resolve_uncertainty_sigma(
     has_completed_phases: bool,
 ) -> float:
     """Return half-width uncertainty fraction applied to remaining unspent kWh."""
-    if method == "actual_final":
-        return 0.0
     if method == "phase_history":
         return 0.10
     if method == "dim_curve":
@@ -428,7 +375,7 @@ def _build_phase_energy_model(
     )
 
     fit_points: list[tuple[float, float]] = []
-    valid_completed: dict[str, float] = {}
+    has_completed_phases = False
     for p_key, p_rate in (completed_phase_rates or {}).items():
         if not (math.isfinite(p_rate) and p_rate > 0.0):
             continue
@@ -436,7 +383,7 @@ def _build_phase_energy_model(
             p_enum = GrowthPhase(p_key)
         except ValueError:
             continue
-        valid_completed[p_key] = float(p_rate)
+        has_completed_phases = True
         fit_points.append(
             (
                 phase_light_index(
@@ -503,7 +450,7 @@ def _build_phase_energy_model(
         cur_daily_kwh=cur_daily_kwh,
         has_direct_phase_rate=has_direct_phase_rate,
         has_measured_role_split=has_measured_role_split,
-        has_completed_phases=bool(valid_completed),
+        has_completed_phases=has_completed_phases,
         baseline_kwh_day=baseline_kwh_day,
         k_per_l=k_per_l,
         dim_curve=dim_curve,
@@ -613,9 +560,10 @@ def project_run_electricity_cost(
         and math.isfinite(min_warmup_hours)
     ):
         return None
-    remaining_days = estimate_remaining_run_days(
+    remaining_segments = _remaining_days_by_phase(
         phase, genetics, phase_day=phase_day, phase_plan=phase_plan
     )
+    remaining_days = sum(days for _, days in remaining_segments)
     safe_kwh = max(0.0, float(current_energy_kwh))
     safe_price = max(0.0, float(price_per_kwh))
     safe_elapsed_hours = max(0.0, float(elapsed_hours))
@@ -659,9 +607,6 @@ def project_run_electricity_cost(
         completed_phase_rates=completed_phase_rates,
         prior_phase_rates=prior_phase_rates,
         light_dim_curve=light_dim_curve,
-    )
-    remaining_segments = _remaining_days_by_phase(
-        phase, genetics, phase_day=phase_day, phase_plan=phase_plan
     )
     breakdown = tuple(
         _project_phase_segment(

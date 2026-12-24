@@ -1011,3 +1011,62 @@ def test_lung_cool_no_benefit_latch_persists_across_ticks_clears_and_roundtrips(
     assert StoredGrowboxState.from_dict(raw).counters.climate_loop.lung_cool_no_benefit is True
     raw["counters"]["climate_loop"].pop("lung_cool_no_benefit")
     assert StoredGrowboxState.from_dict(raw).counters.climate_loop.lung_cool_no_benefit is False
+
+
+def test_energy_forecast_edge_cases_dim_curve_linear_fit_and_drying_fallback() -> None:
+    """Cover invalid dim buckets, steep/flat linear fits, bad completed rates, and Drying fallback."""
+    from custom_components.kraut_control.engine.energy_forecast import (
+        interpolate_dim_curve_watts,
+        project_run_electricity_cost,
+    )
+
+    # 1) Dim curve with only out-of-range / non-positive entries returns None
+    assert interpolate_dim_curve_watts({0: 50.0, 150: 100.0, 50: -10.0}, 50.0) is None
+
+    # 2) Steep completed phase rates trigger min_base intercept floor; invalid/unknown entries skipped
+    proj_steep = project_run_electricity_cost(
+        current_energy_kwh=100.0,
+        elapsed_hours=240.0,
+        price_per_kwh=0.35,
+        phase=GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_day=3,
+        phase_energy_kwh=20.0,
+        phase_energy_hours=48.0,  # direct_daily = 10.0 kWh/d at L=12.0
+        completed_phase_rates={
+            "seedling": 0.5,  # low rate at L=9.0 -> negative raw intercept -> clamped to min_base
+            "unknown_phase": 4.0,
+            "early_veg": -1.0,
+        },
+    )
+    assert proj_steep is not None
+    assert proj_steep.forecast_method == "phase_history"
+    assert proj_steep.projected_total_kwh >= 100.0
+
+    # 3) Flat light-index completed phases (var_x < 0.5) fall back cleanly to light_share split
+    proj_flat = project_run_electricity_cost(
+        current_energy_kwh=30.0,
+        elapsed_hours=120.0,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.EARLY_VEG,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_day=2,
+        completed_phase_rates={"early_veg": 6.0},
+    )
+    assert proj_flat is not None
+    assert proj_flat.projected_total_kwh >= 30.0
+
+    # 4) Drying without >= 12h direct rate and without role split uses run_avg * baseline factor
+    proj_dry = project_run_electricity_cost(
+        current_energy_kwh=120.0,
+        elapsed_hours=480.0,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.DRYING,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_day=1,
+        phase_energy_kwh=1.0,
+        phase_energy_hours=4.0,  # < 12h -> no direct rate; cur_light_index == 0.0
+    )
+    assert proj_dry is not None
+    assert proj_dry.assumed_remaining_days == 10
+    assert proj_dry.phase_breakdown[0].projected_daily_kwh > 0.0

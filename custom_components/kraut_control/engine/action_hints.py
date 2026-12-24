@@ -40,11 +40,14 @@ from .models import (
     ZoneKind,
     advance_hysteresis_timer,
     is_standby_tick,
-    is_vpd_control_active,
 )
 from .photoperiod import is_time_in_window
 from .psychrometrics import evaluate_ventilation_feasibility
-from .tick_status import compute_raw_dt_seconds
+from .tick_status import (
+    capped_tick_dt_seconds,
+    compute_climate_errors,
+    resolve_result_temp_band,
+)
 
 ACTION_HINT_CODES: Final[tuple[ActionHintCode, ...]] = (
     "refill_or_empty_appliance",
@@ -157,86 +160,54 @@ def _compute_outdoor_feasibility(
     )
 
 
-def _is_drying_unhandled(
+def _hint_sort_key(hint: ActionHint) -> tuple[int, int]:
+    """Order warning hints before info hints, then by canonical action-hint priority."""
+    return (0 if hint.severity == "warning" else 1, _PRIORITY_RANK.get(hint.code, 99))
+
+
+def _is_axis_unhandled(
     result: TickResult,
     *,
+    role: ActuatorRole,
+    vent_boost_axes: tuple[str, ...],
+    exhaust_reasons: frozenset[str],
+    p1_override: bool,
     min_exhaust_pct: float,
     capacity_map: Mapping[str, CapacityState],
     room_assist_active_roles: frozenset[ActuatorRole],
     room_vent_boost_axis: str | None,
-    mold_risk: bool,
 ) -> bool:
-    """Return True when automation is not actively holding drying without saturation."""
+    """Return True when automation is not actively holding an axis without saturation."""
     # Check dispatched commands only so Monitor-Only (Advisor) mode still gets manual hints.
     cmds = result.commands
-    tent_dehum_ok = (
-        any(c.role is ActuatorRole.DEHUMIDIFIER and c.turn_on for c in cmds)
-        and capacity_map.get(ActuatorRole.DEHUMIDIFIER.value) != "at_capacity"
+    tent_ok = (
+        any(c.role is role and c.turn_on for c in cmds)
+        and capacity_map.get(role.value) != "at_capacity"
     )
-    room_dehum_ok = (
-        ActuatorRole.DEHUMIDIFIER in room_assist_active_roles
-        and capacity_map.get(lung_room_role_load_key(ActuatorRole.DEHUMIDIFIER)) != "at_capacity"
+    room_ok = (
+        role in room_assist_active_roles
+        and capacity_map.get(lung_room_role_load_key(role)) != "at_capacity"
     )
-    room_vent_ok = room_vent_boost_axis in ("dehumidify", "mold") and capacity_map.get(
+    room_vent_ok = room_vent_boost_axis in vent_boost_axes and capacity_map.get(
         ActuatorRole.ROOM_VENTILATION.value
     ) not in ("at_capacity", "user_limited")
     # Inspect dispatched exhaust commands directly so concurrent cooling/heating/inspection
-    # headline statuses never mask active passive drying exhaust.
-    exhaust_cmd_drying = any(
+    # headline statuses never mask active passive exhaust on this axis.
+    exhaust_cmd_active = any(
         c.role is ActuatorRole.EXHAUST_FAN
         and c.turn_on
-        and c.reason_key in _EXHAUST_DRYING_REASONS
+        and c.reason_key in exhaust_reasons
         and (c.level_pct is None or c.level_pct > min_exhaust_pct + 0.5)
         for c in cmds
     )
     exhaust_ok = (
-        not mold_risk
-        and exhaust_cmd_drying
+        not p1_override
+        and exhaust_cmd_active
         and capacity_map.get(ActuatorRole.EXHAUST_FAN.value) not in ("at_capacity", "user_limited")
         and result.counters.climate_loop.exhaust_saturated_seconds
         < DEFAULT_EXHAUST_SATURATION_DEBOUNCE_SECONDS
     )
-    return not (tent_dehum_ok or room_dehum_ok or room_vent_ok or exhaust_ok)
-
-
-def _is_cooling_unhandled(
-    result: TickResult,
-    *,
-    min_exhaust_pct: float,
-    capacity_map: Mapping[str, CapacityState],
-    room_assist_active_roles: frozenset[ActuatorRole],
-    room_vent_boost_axis: str | None,
-    high_temp_override: bool,
-) -> bool:
-    """Return True when automation is not actively holding cooling without saturation."""
-    # Check dispatched commands only so Monitor-Only (Advisor) mode still gets manual hints.
-    cmds = result.commands
-    tent_cool_ok = (
-        any(c.role is ActuatorRole.COOLER and c.turn_on for c in cmds)
-        and capacity_map.get(ActuatorRole.COOLER.value) != "at_capacity"
-    )
-    room_cool_ok = (
-        ActuatorRole.COOLER in room_assist_active_roles
-        and capacity_map.get(lung_room_role_load_key(ActuatorRole.COOLER)) != "at_capacity"
-    )
-    room_vent_ok = room_vent_boost_axis == "cool" and capacity_map.get(
-        ActuatorRole.ROOM_VENTILATION.value
-    ) not in ("at_capacity", "user_limited")
-    exhaust_cmd_cooling = any(
-        c.role is ActuatorRole.EXHAUST_FAN
-        and c.turn_on
-        and c.reason_key in _EXHAUST_COOLING_REASONS
-        and (c.level_pct is None or c.level_pct > min_exhaust_pct + 0.5)
-        for c in cmds
-    )
-    exhaust_ok = (
-        not high_temp_override
-        and exhaust_cmd_cooling
-        and capacity_map.get(ActuatorRole.EXHAUST_FAN.value) not in ("at_capacity", "user_limited")
-        and result.counters.climate_loop.exhaust_saturated_seconds
-        < DEFAULT_EXHAUST_SATURATION_DEBOUNCE_SECONDS
-    )
-    return not (tent_cool_ok or room_cool_ok or room_vent_ok or exhaust_ok)
+    return not (tent_ok or room_ok or room_vent_ok or exhaust_ok)
 
 
 @dataclass(frozen=True, slots=True)
@@ -277,31 +248,12 @@ def _build_climate_hint_context(
 
     cfg = snapshot.config
     targets = snapshot.targets
-    high_temp_override = (
-        gm.air_temp_c > cfg.thermal_dim_start_c
-        and cfg.thermal_critical_shutoff_c > cfg.thermal_dim_start_c
-    )
-    temp_band = targets.day_temp_c if result.is_lights_on else targets.night_temp_c
-    temp_err = (
-        temp_band.signed_error(gm.air_temp_c)
-        if targets.control_temperature
-        else (max(0.0, gm.air_temp_c - cfg.thermal_dim_start_c) if high_temp_override else 0.0)
-    )
-    rh_excess = (
-        max(0.0, gm.relative_humidity_pct - targets.target_rh_pct.high)
-        if targets.control_rh
-        else max(0.0, gm.relative_humidity_pct - targets.effective_max_rh_pct)
-    )
-    vpd_active = is_vpd_control_active(
+    temp_band = resolve_result_temp_band(snapshot, result)
+    errors = compute_climate_errors(
+        snapshot,
+        gm,
         is_lights_on=result.is_lights_on,
-        phase=targets.phase,
-        target_vpd=targets.target_leaf_vpd_kpa,
-        vpd_control_24h=targets.vpd_control_24h,
-    )
-    vpd_err = (
-        targets.target_leaf_vpd_kpa.signed_error(gm.leaf_vpd_kpa)
-        if (vpd_active and targets.target_leaf_vpd_kpa is not None)
-        else 0.0
+        temp_band=temp_band,
     )
     mold_risk = gm.condensation_risk or gm.relative_humidity_pct > targets.effective_max_rh_pct
     room_mold_breach = bool(result.lung_room_demand and result.lung_room_demand.room_mold_breach)
@@ -341,31 +293,37 @@ def _build_climate_hint_context(
     )
 
     min_exhaust_pct = cfg.min_exhaust_pct if targets.enforce_odor_negative_pressure else 0.0
-    drying_unhandled = _is_drying_unhandled(
+    drying_unhandled = _is_axis_unhandled(
         result,
+        role=ActuatorRole.DEHUMIDIFIER,
+        vent_boost_axes=("dehumidify", "mold"),
+        exhaust_reasons=_EXHAUST_DRYING_REASONS,
+        p1_override=mold_risk or room_mold_breach,
         min_exhaust_pct=min_exhaust_pct,
         capacity_map=capacity_map,
         room_assist_active_roles=room_assist_active_roles,
         room_vent_boost_axis=room_vent_boost_axis,
-        mold_risk=mold_risk or room_mold_breach,
     )
-    cooling_unhandled = _is_cooling_unhandled(
+    cooling_unhandled = _is_axis_unhandled(
         result,
+        role=ActuatorRole.COOLER,
+        vent_boost_axes=("cool",),
+        exhaust_reasons=_EXHAUST_COOLING_REASONS,
+        p1_override=errors.high_temp_override,
         min_exhaust_pct=min_exhaust_pct,
         capacity_map=capacity_map,
         room_assist_active_roles=room_assist_active_roles,
         room_vent_boost_axis=room_vent_boost_axis,
-        high_temp_override=high_temp_override,
     )
     return _ClimateHintContext(
         air_temp_c=gm.air_temp_c,
-        temp_err=temp_err,
-        rh_excess=rh_excess,
-        vpd_active=vpd_active,
-        vpd_err=vpd_err,
+        temp_err=errors.temp_err,
+        rh_excess=errors.rh_excess,
+        vpd_active=errors.vpd_active,
+        vpd_err=errors.vpd_err,
         mold_risk=mold_risk,
         room_mold_breach=room_mold_breach,
-        high_temp_override=high_temp_override,
+        high_temp_override=errors.high_temp_override,
         window_open=window_open,
         window_contact_known=window_contact_known,
         room_quiet=room_quiet,
@@ -850,9 +808,7 @@ def compute_action_hints(
     room_vent_boost_axis: str | None = None,
 ) -> tuple[tuple[ActionHint, ...], PersistentCounters]:
     """Compute advisory live action hints and updated hint persistence counters."""
-    dt_seconds = min(
-        600.0, compute_raw_dt_seconds(snapshot.now_utc, snapshot.counters.last_tick_utc)
-    )
+    dt_seconds = capped_tick_dt_seconds(snapshot)
     if _is_mode_or_phase_suppressed(snapshot):
         _, updated_counters = _reconcile_hint_codes(
             managed_codes=ACTION_HINT_CODES,
@@ -889,9 +845,7 @@ def compute_action_hints(
         now_utc=snapshot.now_utc,
         dt_seconds=dt_seconds,
     )
-    emitted.sort(
-        key=lambda h: (0 if h.severity == "warning" else 1, _PRIORITY_RANK.get(h.code, 99))
-    )
+    emitted.sort(key=_hint_sort_key)
     return tuple(emitted), updated_counters
 
 
@@ -908,9 +862,7 @@ def apply_irrigation_action_hints(
             return result
         return replace(result, action_hints=stripped, counters=frozen_counters)
 
-    dt_seconds = min(
-        600.0, compute_raw_dt_seconds(snapshot.now_utc, snapshot.counters.last_tick_utc)
-    )
+    dt_seconds = capped_tick_dt_seconds(snapshot)
     candidates: dict[ActionHintCode, _CandidateHint] = {}
     if not _is_mode_or_phase_suppressed(snapshot):
         if (irr_cand := _evaluate_irrigation_candidate(snapshot, irrigation_zones)) is not None:
@@ -926,9 +878,7 @@ def apply_irrigation_action_hints(
     )
     merged_hints = [h for h in result.action_hints if h.code != "water_manually"]
     merged_hints.extend(emitted_irr)
-    merged_hints.sort(
-        key=lambda h: (0 if h.severity == "warning" else 1, _PRIORITY_RANK.get(h.code, 99))
-    )
+    merged_hints.sort(key=_hint_sort_key)
     merged_tuple = tuple(merged_hints)
     if merged_tuple == result.action_hints and updated_counters == result.counters:
         return result

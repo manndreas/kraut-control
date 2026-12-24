@@ -21,7 +21,6 @@ from .models import (
     RangeBand,
     SafetyEvent,
     ZoneKind,
-    is_vpd_control_active,
 )
 from .psychrometrics import (
     compute_psychrometrics,
@@ -30,7 +29,7 @@ from .psychrometrics import (
     evaluate_ventilation_feasibility,
     rh_pct_for_leaf_vpd,
 )
-from .tick_status import TickContext, resolve_transition_temp_band
+from .tick_status import TickContext, compute_climate_errors, resolve_transition_temp_band
 
 PRE_DARK_PURGE_FULL_RH_EXCESS_PCT: Final = 10.0
 VPD_HEADROOM_MARGIN_C: Final = 0.1
@@ -56,6 +55,7 @@ class ClimateNeeds:
     temp_err: float
     vpd_err: float
     vpd_control_active: bool
+    rh_excess: float
     rh_deficit: float
     mold_risk: bool
     akf_ceiling_hit: bool
@@ -240,7 +240,6 @@ def evaluate_climate_needs(
 ) -> ClimateNeeds:
     """Evaluate thermal/moisture errors, mold/AKF ceilings, and passive ventilation feasibility."""
     snapshot = ctx.snapshot
-    cfg = snapshot.config
     targets = snapshot.targets
     temp_band = resolve_transition_temp_band(
         targets,
@@ -317,60 +316,23 @@ def evaluate_climate_needs(
             )
         )
 
-    # Engage P1 thermal override even during lights-off or without grow lights, so quiet-hours
-    # fan caps are lifted whenever canopy thermal temperature exceeds the thermal dimming start.
-    thermal_temp_c = (
-        snapshot.growbox.thermal_temperature_c
-        if snapshot.growbox.thermal_temperature_c is not None
-        else t_tent
-    )
-    high_temp_override = ctx.light_decision.thermal_dimming_active or (
-        thermal_temp_c is not None
-        and not ctx.light_decision.thermal_shutoff_active
-        and thermal_temp_c > cfg.thermal_dim_start_c
-        and cfg.thermal_critical_shutoff_c > cfg.thermal_dim_start_c
-    )
-    thermal_emergency = high_temp_override or ctx.light_decision.thermal_shutoff_active
-
-    base_temp_err = (
-        temp_band.signed_error(t_tent)
-        if (t_tent is not None and targets.control_temperature)
-        else 0.0
-    )
-    if thermal_emergency:
-        # Under vertical stratification, canopy thermal_temp_c can breach P1/P0 while fused
-        # t_tent remains in band; drive cooling error from the hotter thermal channel so exhaust,
-        # cooler, and Lung-Room AC engage together with light dimming/shutoff.
-        thermal_ref_high = (
-            temp_band.high if targets.control_temperature else cfg.thermal_dim_start_c
-        )
-        thermal_over_band = (
-            max(0.0, thermal_temp_c - thermal_ref_high) if thermal_temp_c is not None else 0.0
-        )
-        temp_err = max(base_temp_err, thermal_over_band)
-    else:
-        temp_err = base_temp_err
-    vpd_active = is_vpd_control_active(
+    errors = compute_climate_errors(
+        snapshot,
+        ctx.grow_metrics,
         is_lights_on=ctx.photo_win.is_lights_on,
-        phase=targets.phase,
-        target_vpd=targets.target_leaf_vpd_kpa,
-        vpd_control_24h=targets.vpd_control_24h,
+        temp_band=temp_band,
+        thermal_dimming_active=ctx.light_decision.thermal_dimming_active,
+        thermal_shutoff_active=ctx.light_decision.thermal_shutoff_active,
+        use_raw_growbox_fallback=True,
     )
-    vpd_err = (
-        targets.target_leaf_vpd_kpa.signed_error(ctx.grow_metrics.leaf_vpd_kpa)
-        if (ctx.grow_metrics is not None and vpd_active and targets.target_leaf_vpd_kpa is not None)
-        else 0.0
-    )
-    rh_deficit = (
-        max(0.0, targets.target_rh_pct.low - rh_tent)
-        if (rh_tent is not None and targets.control_rh)
-        else 0.0
-    )
-    rh_excess = (
-        max(0.0, rh_tent - targets.target_rh_pct.high)
-        if (rh_tent is not None and targets.control_rh)
-        else 0.0
-    )
+    thermal_temp_c = errors.thermal_temp_c
+    high_temp_override = errors.high_temp_override
+    thermal_emergency = errors.thermal_emergency
+    temp_err = errors.temp_err
+    vpd_active = errors.vpd_active
+    vpd_err = errors.vpd_err
+    rh_deficit = errors.rh_deficit
+    rh_excess = errors.rh_excess
 
     need_cooling = temp_err > 0.0 or thermal_emergency
     need_heating = temp_err < 0.0 and not thermal_emergency
@@ -556,6 +518,7 @@ def evaluate_climate_needs(
         temp_err=temp_err,
         vpd_err=vpd_err,
         vpd_control_active=vpd_active,
+        rh_excess=rh_excess,
         rh_deficit=rh_deficit,
         mold_risk=mold_risk,
         akf_ceiling_hit=akf_ceiling_hit,

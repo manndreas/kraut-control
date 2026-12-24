@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, time, timedelta
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Final, Literal
 
+from ..coercion import opt_float
 from ..const import (
     DEFAULT_DAILY_MAX_SECONDS,
     DEFAULT_INTERVAL_HOURS,
@@ -33,6 +35,7 @@ from .models import (
     PriorityTier,
     RangeBand,
     SafetyEvent,
+    SubstrateProfile,
     SubstrateType,
     ZoneKind,
 )
@@ -55,12 +58,6 @@ _NO_IRRIGATION_PHASES: Final[frozenset[GrowthPhase]] = frozenset(
 )
 
 
-def _finite_or_none(value: float | None) -> float | None:
-    if value is None or not math.isfinite(value):
-        return None
-    return value
-
-
 def _non_negative_finite(value: float) -> float:
     return value if (math.isfinite(value) and value > 0.0) else 0.0
 
@@ -68,11 +65,11 @@ def _non_negative_finite(value: float) -> float:
 def _sanitize_telemetry(telemetry: IrrigationZoneTelemetry) -> IrrigationZoneTelemetry:
     return replace(
         telemetry,
-        soil_moisture_vwc_pct=_finite_or_none(telemetry.soil_moisture_vwc_pct),
-        pump_power_w=_finite_or_none(telemetry.pump_power_w),
-        ec_ms_cm=_finite_or_none(telemetry.ec_ms_cm),
-        ph=_finite_or_none(telemetry.ph),
-        water_temp_c=_finite_or_none(telemetry.water_temp_c),
+        soil_moisture_vwc_pct=opt_float(telemetry.soil_moisture_vwc_pct),
+        pump_power_w=opt_float(telemetry.pump_power_w),
+        ec_ms_cm=opt_float(telemetry.ec_ms_cm),
+        ph=opt_float(telemetry.ph),
+        water_temp_c=opt_float(telemetry.water_temp_c),
     )
 
 
@@ -197,11 +194,7 @@ class _ZoneEvalCtx:
     target_pulse_dur: float
     remaining_budget: float
     bounded_pulse_s: float
-    soak_minutes: float
-    min_delta_vwc_pct: float
-    max_unresponsive_pulses: int
-    post_lights_on_delay_minutes: float
-    pre_lights_off_cutoff_minutes: float
+    sub_profile: SubstrateProfile
 
 
 def has_custom_vwc_band(
@@ -209,8 +202,8 @@ def has_custom_vwc_band(
     custom_high_pct: float | None,
 ) -> bool:
     """Return True when both custom VWC bounds form a valid per-zone target corridor."""
-    low = _finite_or_none(custom_low_pct)
-    high = _finite_or_none(custom_high_pct)
+    low = opt_float(custom_low_pct)
+    high = opt_float(custom_high_pct)
     return (
         low is not None
         and high is not None
@@ -344,13 +337,51 @@ def _result(
     )
 
 
-def _locked_result(
+_LOCKOUT_SPECS: Final[Mapping[IrrigationZoneStatus, tuple[str, PriorityTier, str, str]]] = (
+    MappingProxyType(
+        {
+            IrrigationZoneStatus.LOCKED_LEAK: (
+                "irrigation_leak_lockout",
+                PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+                "irrigation_emergency_leak_cutoff",
+                "emergency_leak_lockout",
+            ),
+            IrrigationZoneStatus.LOCKED_PULSE_WATCHDOG: (
+                "irrigation_pulse_watchdog",
+                PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+                "irrigation_max_pulse_watchdog_tripped",
+                "max_pulse_watchdog_cutoff",
+            ),
+            IrrigationZoneStatus.LOCKED_DAILY_CAP: (
+                "irrigation_daily_cap",
+                PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                "irrigation_daily_runtime_cap_reached",
+                "daily_runtime_cap_cutoff",
+            ),
+            IrrigationZoneStatus.LOCKED_NO_MOISTURE_RESPONSE: (
+                "irrigation_no_vwc_response",
+                PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                "irrigation_no_soil_moisture_response",
+                "no_moisture_response_lockout",
+            ),
+            IrrigationZoneStatus.LOCKED_EMPTY_RESERVOIR: (
+                "irrigation_empty_reservoir",
+                PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+                "irrigation_reservoir_empty_or_dry_run",
+                "empty_reservoir_lockout",
+            ),
+        }
+    )
+)
+
+
+def _lockout_with_event(
     ctx: _ZoneEvalCtx,
-    *,
     status: IrrigationZoneStatus,
-    priority: PriorityTier,
-    reason_key: str,
 ) -> IrrigationZoneResult:
+    """Emit the canonical safety event and return a fail-safe locked result for ``status``."""
+    code, priority, message_key, reason_key = _LOCKOUT_SPECS[status]
+    _emit_event(ctx, code=code, priority=priority, message_key=message_key)
     return _result(
         ctx,
         status=status,
@@ -369,18 +400,7 @@ def _evaluate_safety_lockouts(ctx: _ZoneEvalCtx) -> IrrigationZoneResult | None:
 
     # Layer 1: Leak-Sensor Emergency Lockout (P0 — Non-Negotiable)
     if telemetry.leak_detected or state.locked_status is IrrigationZoneStatus.LOCKED_LEAK:
-        _emit_event(
-            ctx,
-            code="irrigation_leak_lockout",
-            priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
-            message_key="irrigation_emergency_leak_cutoff",
-        )
-        return _locked_result(
-            ctx,
-            status=IrrigationZoneStatus.LOCKED_LEAK,
-            priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
-            reason_key="emergency_leak_lockout",
-        )
+        return _lockout_with_event(ctx, IrrigationZoneStatus.LOCKED_LEAK)
 
     elapsed_pulse_s = (
         (ctx.now_utc - state.pulse_started_at).total_seconds()
@@ -399,18 +419,7 @@ def _evaluate_safety_lockouts(ctx: _ZoneEvalCtx) -> IrrigationZoneResult | None:
     if state.locked_status is IrrigationZoneStatus.LOCKED_PULSE_WATCHDOG or (
         elapsed_pulse_s is not None and elapsed_pulse_s >= effective_watchdog_s
     ):
-        _emit_event(
-            ctx,
-            code="irrigation_pulse_watchdog",
-            priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
-            message_key="irrigation_max_pulse_watchdog_tripped",
-        )
-        return _locked_result(
-            ctx,
-            status=IrrigationZoneStatus.LOCKED_PULSE_WATCHDOG,
-            priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
-            reason_key="max_pulse_watchdog_cutoff",
-        )
+        return _lockout_with_event(ctx, IrrigationZoneStatus.LOCKED_PULSE_WATCHDOG)
 
     # Layer 4: Persistent Daily Runtime Cap (P1)
     pulse_completing_now = (
@@ -432,33 +441,11 @@ def _evaluate_safety_lockouts(ctx: _ZoneEvalCtx) -> IrrigationZoneResult | None:
             )
         )
     ):
-        _emit_event(
-            ctx,
-            code="irrigation_daily_cap",
-            priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
-            message_key="irrigation_daily_runtime_cap_reached",
-        )
-        return _locked_result(
-            ctx,
-            status=IrrigationZoneStatus.LOCKED_DAILY_CAP,
-            priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
-            reason_key="daily_runtime_cap_cutoff",
-        )
+        return _lockout_with_event(ctx, IrrigationZoneStatus.LOCKED_DAILY_CAP)
 
     # Layer 5: Closed-Loop ΔVWC Response Watchdog (P1 — dislodged dripper/probe)
     if state.locked_status is IrrigationZoneStatus.LOCKED_NO_MOISTURE_RESPONSE:
-        _emit_event(
-            ctx,
-            code="irrigation_no_vwc_response",
-            priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
-            message_key="irrigation_no_soil_moisture_response",
-        )
-        return _locked_result(
-            ctx,
-            status=IrrigationZoneStatus.LOCKED_NO_MOISTURE_RESPONSE,
-            priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
-            reason_key="no_moisture_response_lockout",
-        )
+        return _lockout_with_event(ctx, IrrigationZoneStatus.LOCKED_NO_MOISTURE_RESPONSE)
 
     # Fail-safe (P1): configured leak sensor unavailable blocks automatic watering
     # (does not clear an already latched LOCKED_EMPTY_RESERVOIR state).
@@ -497,18 +484,7 @@ def _evaluate_safety_lockouts(ctx: _ZoneEvalCtx) -> IrrigationZoneResult | None:
         or low_pump_wattage_dry_run
         or state.locked_status is IrrigationZoneStatus.LOCKED_EMPTY_RESERVOIR
     ):
-        _emit_event(
-            ctx,
-            code="irrigation_empty_reservoir",
-            priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
-            message_key="irrigation_reservoir_empty_or_dry_run",
-        )
-        return _locked_result(
-            ctx,
-            status=IrrigationZoneStatus.LOCKED_EMPTY_RESERVOIR,
-            priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
-            reason_key="empty_reservoir_lockout",
-        )
+        return _lockout_with_event(ctx, IrrigationZoneStatus.LOCKED_EMPTY_RESERVOIR)
 
     return None
 
@@ -618,7 +594,7 @@ def _evaluate_active_pulse(ctx: _ZoneEvalCtx) -> IrrigationZoneResult | None:
             ),
         )
 
-    soak_end = ctx.now_utc + timedelta(minutes=ctx.soak_minutes)
+    soak_end = ctx.now_utc + timedelta(minutes=ctx.sub_profile.soak_minutes)
     return _result(
         ctx,
         status=IrrigationZoneStatus.SOAKING,
@@ -643,14 +619,14 @@ def _evaluate_soak_window(
 ) -> tuple[IrrigationZoneResult | None, float | None, int]:
     """Evaluate active soak timers, target-VWC completion, and ΔVWC fault watchdogs."""
     state = ctx.state
-    active_baseline = _finite_or_none(state.cycle_baseline_vwc_pct)
+    active_baseline = opt_float(state.cycle_baseline_vwc_pct)
     active_pulses = state.pulses_in_current_cycle
     if state.soak_until is None:
         return None, active_baseline, active_pulses
 
     if ctx.now_utc < state.soak_until:
         # Clamp soak_until against backward NTP jumps or shortened substrate soak profiles.
-        max_soak_s = max(0.0, ctx.soak_minutes) * 60.0
+        max_soak_s = max(0.0, ctx.sub_profile.soak_minutes) * 60.0
         effective_soak_until = (
             ctx.now_utc + timedelta(seconds=max_soak_s)
             if (state.soak_until - ctx.now_utc).total_seconds() > max_soak_s
@@ -689,23 +665,12 @@ def _evaluate_soak_window(
     # Soak finished: verify incremental ΔVWC response across unresponsive pulses.
     if vwc is not None and active_baseline is not None:
         delta_vwc = vwc - active_baseline
-        if delta_vwc >= ctx.min_delta_vwc_pct:
+        if delta_vwc >= ctx.sub_profile.min_delta_vwc_pct:
             active_baseline = vwc
             active_pulses = 0
-        elif active_pulses >= ctx.max_unresponsive_pulses:
-            _emit_event(
-                ctx,
-                code="irrigation_no_vwc_response",
-                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
-                message_key="irrigation_no_soil_moisture_response",
-            )
+        elif active_pulses >= ctx.sub_profile.max_unresponsive_pulses:
             return (
-                _locked_result(
-                    ctx,
-                    status=IrrigationZoneStatus.LOCKED_NO_MOISTURE_RESPONSE,
-                    priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
-                    reason_key="no_moisture_response_lockout",
-                ),
+                _lockout_with_event(ctx, IrrigationZoneStatus.LOCKED_NO_MOISTURE_RESPONSE),
                 active_baseline,
                 active_pulses,
             )
@@ -729,12 +694,11 @@ def effective_pulse_seconds(
     effective = min(safe_pulse, safe_watchdog, safe_budget)
     cap: Literal["budget", "watchdog"] | None = None
     if 0.0 < round(effective, 1) < round(safe_pulse, 1):
-        if safe_budget < min(safe_pulse, safe_watchdog):
-            cap = "budget"
-        elif safe_watchdog < safe_pulse:
-            cap = "watchdog"
-        else:
-            cap = "budget"
+        cap = (
+            "watchdog"
+            if (safe_watchdog < safe_pulse and safe_watchdog <= safe_budget)
+            else "budget"
+        )
     return effective, cap
 
 
@@ -834,7 +798,7 @@ def evaluate_irrigation_zone(
     safe_daily_max_s = _non_negative_finite(config.daily_max_seconds)
     safe_interval_h = _non_negative_finite(config.interval_hours)
     base_pulse_dur = min(safe_pulse_s, safe_watchdog_s)
-    safe_target_s = _finite_or_none(state.pulse_target_seconds)
+    safe_target_s = opt_float(state.pulse_target_seconds)
     target_pulse_dur = (
         min(base_pulse_dur, max(0.0, safe_target_s))
         if safe_target_s is not None
@@ -862,11 +826,7 @@ def evaluate_irrigation_zone(
         target_pulse_dur=target_pulse_dur,
         remaining_budget=remaining_budget,
         bounded_pulse_s=bounded_pulse_s,
-        soak_minutes=sub_profile.soak_minutes,
-        min_delta_vwc_pct=sub_profile.min_delta_vwc_pct,
-        max_unresponsive_pulses=sub_profile.max_unresponsive_pulses,
-        post_lights_on_delay_minutes=sub_profile.post_lights_on_delay_minutes,
-        pre_lights_off_cutoff_minutes=sub_profile.pre_lights_off_cutoff_minutes,
+        sub_profile=sub_profile,
     )
 
     if (lockout_res := _evaluate_safety_lockouts(ctx)) is not None:
@@ -916,8 +876,8 @@ def evaluate_irrigation_zone(
     # Crop-steering daytime window: enforce post-lights-on ramp & pre-lights-off dryback cutoff.
     in_steering_window = (
         photoperiod.is_lights_on
-        and photoperiod.minutes_into_period >= ctx.post_lights_on_delay_minutes
-        and photoperiod.minutes_until_transition >= ctx.pre_lights_off_cutoff_minutes
+        and photoperiod.minutes_into_period >= ctx.sub_profile.post_lights_on_delay_minutes
+        and photoperiod.minutes_until_transition >= ctx.sub_profile.pre_lights_off_cutoff_minutes
     )
 
     in_active_soak_cycle = active_pulses > 0 or active_baseline is not None
@@ -978,18 +938,7 @@ def _start_or_advise_pulse(
         )
 
     if ctx.remaining_budget <= 0.0:
-        _emit_event(
-            ctx,
-            code="irrigation_daily_cap",
-            priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
-            message_key="irrigation_daily_runtime_cap_reached",
-        )
-        return _locked_result(
-            ctx,
-            status=IrrigationZoneStatus.LOCKED_DAILY_CAP,
-            priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
-            reason_key="daily_runtime_cap_cutoff",
-        )
+        return _lockout_with_event(ctx, IrrigationZoneStatus.LOCKED_DAILY_CAP)
 
     if ctx.bounded_pulse_s <= 0.0:
         return _result(
@@ -1032,41 +981,41 @@ def _check_reservoir_telemetry(
     events: list[SafetyEvent],
 ) -> bool:
     """Emit advisory P2 drift events for out-of-range EC/pH/water temp without locking out."""
+    checks: tuple[tuple[float | None, float, float, str, str], ...] = (
+        (
+            telemetry.ec_ms_cm,
+            config.min_ec_ms_cm,
+            config.max_ec_ms_cm,
+            "reservoir_ec_drift",
+            "reservoir_ec_out_of_range",
+        ),
+        (
+            telemetry.ph,
+            config.min_ph,
+            config.max_ph,
+            "reservoir_ph_drift",
+            "reservoir_ph_out_of_range",
+        ),
+        (
+            telemetry.water_temp_c,
+            config.min_water_temp_c,
+            config.max_water_temp_c,
+            "reservoir_temp_drift",
+            "reservoir_water_temp_out_of_range",
+        ),
+    )
     drift = False
-    if telemetry.ec_ms_cm is not None and not (
-        config.min_ec_ms_cm <= telemetry.ec_ms_cm <= config.max_ec_ms_cm
-    ):
-        drift = True
-        events.append(
-            SafetyEvent(
-                code="reservoir_ec_drift",
-                priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
-                message_key="reservoir_ec_out_of_range",
-                target_id=config.zone_id,
+    for reading, lo, hi, code, message_key in checks:
+        if reading is not None and not (lo <= reading <= hi):
+            drift = True
+            events.append(
+                SafetyEvent(
+                    code=code,
+                    priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+                    message_key=message_key,
+                    target_id=config.zone_id,
+                )
             )
-        )
-    if telemetry.ph is not None and not (config.min_ph <= telemetry.ph <= config.max_ph):
-        drift = True
-        events.append(
-            SafetyEvent(
-                code="reservoir_ph_drift",
-                priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
-                message_key="reservoir_ph_out_of_range",
-                target_id=config.zone_id,
-            )
-        )
-    if telemetry.water_temp_c is not None and not (
-        config.min_water_temp_c <= telemetry.water_temp_c <= config.max_water_temp_c
-    ):
-        drift = True
-        events.append(
-            SafetyEvent(
-                code="reservoir_temp_drift",
-                priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
-                message_key="reservoir_water_temp_out_of_range",
-                target_id=config.zone_id,
-            )
-        )
     return drift
 
 

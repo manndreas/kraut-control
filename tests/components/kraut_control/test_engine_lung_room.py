@@ -2972,3 +2972,148 @@ def test_unified_deduplicate_commands_and_kwl_throttle_during_hum_min_off_guard(
     )
     arb_quiet = arbitrate_lung_room((quiet_hum_demand,), targets)
     assert arb_quiet.transient_ventilation_throttled is False
+
+
+def test_arbiter_tiebreaks_and_reconcile_edge_cases() -> None:
+    """Cover opposing-axis tiebreaks, legacy vent boost without axis, and missing room sensors."""
+    from dataclasses import replace as dc_replace
+
+    from custom_components.kraut_control.engine import (
+        ActuatorCommand,
+        LungRoomArbitrationResult,
+        LungRoomAssistContext,
+        LungRoomStatus,
+        reconcile_lung_room_assist,
+    )
+    from custom_components.kraut_control.engine.tick_status import resolve_result_temp_band
+
+    targets = SharedLungRoomTargets(
+        ventilation_id="fan.kwl",
+        dehumidifier_id="switch.room_dehum",
+        humidifier_id="switch.room_hum",
+        cooler_id="climate.room_ac",
+        heater_id="climate.room_heat",
+    )
+
+    # 1) Secondary (humidifier) outranks primary (dehumidifier) on higher moisture_priority
+    dehum_p3 = LungRoomDemand(
+        growbox_id="box_dehum",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.SEEDLING,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        moisture_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_dehumidify=True,
+    )
+    hum_p1 = LungRoomDemand(
+        growbox_id="box_hum",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        moisture_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        request_humidify=True,
+    )
+    arb_hum = arbitrate_lung_room((dehum_p3, hum_p1), targets)
+    assert arb_hum.status is LungRoomStatus.HUMIDIFYING
+    assert arb_hum.moisture_winner_id == "box_hum"
+
+    # 2) Same thermal tier + error diff < 0.5C -> more sensitive phase (DRYING heat vs SEEDLING cool) wins
+    cool_seedling = LungRoomDemand(
+        growbox_id="box_seed",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.SEEDLING,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        thermal_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_cool=True,
+        thermal_error_c=1.0,
+        target_room_temp_c=20.0,
+    )
+    heat_drying = LungRoomDemand(
+        growbox_id="box_dry",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.DRYING,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        thermal_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_heat=True,
+        thermal_error_c=1.1,
+        target_room_temp_c=22.0,
+    )
+    arb_heat = arbitrate_lung_room((cool_seedling, heat_drying), targets)
+    assert arb_heat.status is LungRoomStatus.HEATING
+    assert arb_heat.thermal_winner_id == "box_dry"
+
+    # 3) Legacy demand with ventilation_boost_axis=None + mismatched is_lights_on fallback + no room temp
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    snap = TickSnapshot(
+        now_utc=now,
+        local_time=time(12, 0),
+        local_dt=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        targets=resolve_effective_targets(GrowthPhase.EARLY_FLOWER),
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 29.0, 50.0),
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, None, None),
+        actuators=(),
+        counters=PersistentCounters(last_tick_utc=now - timedelta(seconds=300)),
+        config=ControllerConfig(lights_on_time=time(6, 0)),
+    )
+    raw = evaluate_tick(snap)
+    # Force is_lights_on mismatch to cover resolve_result_temp_band fallback branch
+    mismatched_res = dc_replace(raw, is_lights_on=not raw.is_lights_on)
+    assert resolve_result_temp_band(snap, mismatched_res) == snap.targets.night_temp_c
+
+    legacy_demand = LungRoomDemand(
+        growbox_id="tent_1",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_cool=True,
+        desired_ventilation_pct=80.0,
+        ventilation_boost_axis=None,
+    )
+    arb_vent = LungRoomArbitrationResult(
+        all_standby=False,
+        winning_growbox_id="tent_1",
+        winning_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        effective_max_room_rh_pct=65.0,
+        window_open_paused=False,
+        transient_ventilation_throttled=False,
+        commands=(
+            ActuatorCommand(
+                actuator_id="fan.kwl",
+                role=ActuatorRole.ROOM_VENTILATION,
+                turn_on=True,
+                level_pct=80.0,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                reason_key="arbiter_room_ventilation_boost",
+            ),
+        ),
+        status=LungRoomStatus.VENTILATION_BOOST,
+    )
+    rec_vent = reconcile_lung_room_assist(
+        dc_replace(raw, lung_room_demand=legacy_demand),
+        snapshot=snap,
+        assist=LungRoomAssistContext(targets=targets, arbitration=arb_vent),
+    )
+    assert rec_vent.status is ControllerStatus.COOLING_ACTIVE
+
+    # Window-open paused arbitration with missing room sensors keeps original out-of-range reason
+    arb_win = LungRoomArbitrationResult(
+        all_standby=False,
+        winning_growbox_id="tent_1",
+        winning_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        effective_max_room_rh_pct=65.0,
+        window_open_paused=True,
+        transient_ventilation_throttled=False,
+        commands=(),
+        status=LungRoomStatus.PAUSED_WINDOW_OPEN,
+    )
+    rec_win = reconcile_lung_room_assist(
+        dc_replace(
+            raw,
+            status=ControllerStatus.OUT_OF_RANGE,
+            reason_key="out_of_range_too_warm",
+            lung_room_metrics=None,
+        ),
+        snapshot=snap,
+        assist=LungRoomAssistContext(targets=targets, arbitration=arb_win),
+    )
+    assert rec_win.reason_key == "out_of_range_too_warm"

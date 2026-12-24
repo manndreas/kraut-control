@@ -10,7 +10,11 @@ from .appliances import (
     compute_heat_limited_light_cut,
     compute_tent_appliance_plan,
 )
-from .capacity import CapacityTickSignals, evaluate_capacity_diagnostics
+from .capacity import (
+    ROOM_ASSIST_SATURATION_PREFIX,
+    CapacityTickSignals,
+    evaluate_capacity_diagnostics,
+)
 from .climate_needs import ClimateNeeds, evaluate_climate_needs
 from .counters import evaluate_limited_actuators
 from .cycle_guards import guarded_binary_command
@@ -149,7 +153,7 @@ def _build_tending_plan(
             sorted(
                 (k, v)
                 for k, v in snapshot.counters.saturation_active_seconds
-                if k.startswith("room_assist:") and v > 0.0
+                if k.startswith(ROOM_ASSIST_SATURATION_PREFIX) and v > 0.0
             )
         ),
         role_load=snapshot.counters.role_load,
@@ -225,13 +229,6 @@ def _evaluate_plan_diagnostics(
         ),
     )
 
-    # Keep P1 ceiling excess visible for capacity diagnostics even when P3 RH targeting is off.
-    if needs.rh_tent is None:
-        rh_excess = 0.0
-    elif targets.control_rh:
-        rh_excess = max(0.0, needs.rh_tent - targets.target_rh_pct.high)
-    else:
-        rh_excess = max(0.0, needs.rh_tent - targets.effective_max_rh_pct)
     light_ppfd_saturated = (
         cfg.light_intensity_mode is LightIntensityMode.PPFD_TARGET
         and ctx.photo_win.is_lights_on
@@ -280,7 +277,7 @@ def _evaluate_plan_diagnostics(
             temp_err=needs.temp_err,
             vpd_err=needs.vpd_err,
             vpd_control_active=needs.vpd_control_active,
-            rh_excess=rh_excess,
+            rh_excess=needs.rh_excess,
             rh_deficit=needs.rh_deficit,
             can_vent_cool=needs.can_vent_cool,
             can_vent_dry=needs.can_vent_dry,

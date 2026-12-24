@@ -53,6 +53,7 @@ from .psychrometrics import compute_psychrometrics
 from .tick_status import (
     TickContext,
     by_role,
+    capped_tick_dt_seconds,
     compute_raw_dt_seconds,
     debounced_contact_open,
     evaluate_curing_containers,
@@ -88,7 +89,7 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
     raw_dt_seconds = compute_raw_dt_seconds(now, snapshot.counters.last_tick_utc)
     # Cap integration dt at 10 min so long restarts do not spike counters; keep raw_dt for
     # detecting photoperiod boundary crossings across outages.
-    dt_seconds = min(600.0, raw_dt_seconds)
+    dt_seconds = capped_tick_dt_seconds(snapshot)
     next_wakeup = now + timedelta(seconds=DEFAULT_TICK_INTERVAL_SECONDS)
 
     updated_shift, completed_lights_on_time = advance_lights_on_shift(
