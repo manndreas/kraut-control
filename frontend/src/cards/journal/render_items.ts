@@ -109,7 +109,7 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
               @click=${() => props.onToggleEditTag(tag.id)}
             >
               <ha-icon icon=${cIcon} aria-hidden="true"></ha-icon>
-              <span>${tag.label}</span>
+              <span class="kc-chip-truncate">${tag.label}</span>
             </button>
           `;
         })}
@@ -121,10 +121,12 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
               style="--cat-color: #607d8b"
               data-edit-tag=${tag}
               aria-pressed="true"
+              aria-label=${`${L.remove_tag_btn}: ${tag}`}
+              title=${`${L.remove_tag_btn}: ${tag}`}
               @click=${() => props.onToggleEditTag(tag)}
             >
               <ha-icon icon="mdi:tag-outline" aria-hidden="true"></ha-icon>
-              <span>${tag}</span>
+              <span class="kc-chip-truncate">${tag}</span>
               <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
             </button>
           `,
@@ -490,6 +492,7 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
                   type="button"
                   class="kc-btn-secondary ${draft.photoPickerOpen ? "is-active" : ""}"
                   data-edit-toggle-photos=${entryId}
+                  aria-expanded=${draft.photoPickerOpen ? "true" : "false"}
                   @click=${() => props.onUpdateEditField("photoPickerOpen", !draft.photoPickerOpen)}
                 >
                   <ha-icon icon="mdi:image-multiple-outline" aria-hidden="true"></ha-icon>
@@ -576,7 +579,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                 <span class="jr-item-title">${tagLabels[0]}</span>
                 ${tags.slice(1).map((t, idx) => {
                   const lbl = tagLabels[idx + 1] || t;
-                  return html`<span class="kc-chip is-compact is-muted jr-extra-tag-pill" data-entry-tag=${t}>${lbl}</span>`;
+                  return html`<span class="kc-chip is-compact is-muted jr-extra-tag-pill" data-entry-tag=${t}><span class="kc-chip-truncate">${lbl}</span></span>`;
                 })}
               `
               : html`<span class="jr-item-title kc-tabular">${dayPrefix} ${item.run_day}</span>`
@@ -594,7 +597,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
           </span>
           ${cameraLabels.map(
             (camLabel) =>
-              html`<span class="kc-chip is-compact is-muted jr-cam-pill">${camLabel}</span>`,
+              html`<span class="kc-chip is-compact is-muted jr-cam-pill"><span class="kc-chip-truncate">${camLabel}</span></span>`,
           )}
           ${
             anyCameraExcluded
@@ -830,6 +833,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
           type="button"
           class="kc-icon-btn jr-row-icon-btn"
           data-edit-entry=${entryId}
+          aria-expanded=${isEditing ? "true" : "false"}
           aria-label=${`${L.edit_entry_btn}${formatDashSep(lang)}${entryContext}`}
           title=${L.edit_entry_btn}
           @click=${() => props.onToggleEditEntry(item)}

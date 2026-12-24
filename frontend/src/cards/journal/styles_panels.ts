@@ -191,7 +191,7 @@ export const JOURNAL_PANELS_STYLES = css`
 
   .jr-ai-body-toggle {
     padding: 4px 8px;
-    margin-left: -8px;
+    margin-inline-start: -8px;
   }
 
   .jr-ai-body-md {
@@ -225,13 +225,13 @@ export const JOURNAL_PANELS_STYLES = css`
   .jr-ai-body-md ul,
   .jr-ai-body-md ol {
     margin: 4px 0;
-    padding-left: 18px;
+    padding-inline-start: 18px;
   }
 
   .jr-ai-body-md blockquote {
     margin: 6px 0;
     padding: 6px 10px;
-    border-left: 3px solid #7e57c2;
+    border-inline-start: 3px solid #7e57c2;
     background: var(--kc-surface-card);
     color: var(--secondary-text-color);
   }
@@ -281,7 +281,7 @@ export const JOURNAL_PANELS_STYLES = css`
   .jr-ai-body-md td {
     padding: 4px 8px;
     border-bottom: 1px solid var(--kc-divider);
-    text-align: left;
+    text-align: start;
   }
 
   .jr-ai-provenance {
@@ -326,10 +326,13 @@ export const JOURNAL_PANELS_STYLES = css`
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
+    min-width: 0;
   }
 
   .jr-cat-pill {
     min-height: 31px;
+    max-width: 100%;
+    min-width: 0;
     background: var(--kc-surface-card);
     color: var(--secondary-text-color);
     font-weight: 600;
@@ -405,7 +408,7 @@ export const JOURNAL_PANELS_STYLES = css`
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    margin-left: auto;
+    margin-inline-start: auto;
   }
 
   .jr-guard-note {
@@ -419,7 +422,7 @@ export const JOURNAL_PANELS_STYLES = css`
     border-radius: var(--kc-radius-s);
     background: color-mix(in srgb, var(--warning-color, #ff9800) 11%, transparent);
     border: 1px solid color-mix(in srgb, var(--warning-color, #ff9800) 38%, transparent);
-    border-left: 3px solid var(--warning-color, #ff9800);
+    border-inline-start: 3px solid var(--warning-color, #ff9800);
   }
 
   .jr-guard-note ha-icon {

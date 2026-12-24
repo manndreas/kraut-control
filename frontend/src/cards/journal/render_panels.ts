@@ -336,7 +336,7 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
               @click=${() => props.onToggleTag(tag.id)}
             >
               <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
-              <span>${tag.label}</span>
+              <span class="kc-chip-truncate">${tag.label}</span>
             </button>
           `;
         })}
@@ -348,10 +348,12 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
               style="--cat-color: #607d8b"
               data-journal-tag=${tag}
               aria-pressed="true"
+              aria-label=${`${L.remove_tag_btn}: ${tag}`}
+              title=${`${L.remove_tag_btn}: ${tag}`}
               @click=${() => props.onToggleTag(tag)}
             >
               <ha-icon icon="mdi:tag-outline" aria-hidden="true"></ha-icon>
-              <span>${tag}</span>
+              <span class="kc-chip-truncate">${tag}</span>
               <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
             </button>
           `,

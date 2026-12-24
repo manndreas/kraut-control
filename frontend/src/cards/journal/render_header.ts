@@ -201,7 +201,7 @@ export function renderSearchBar(props: JournalSearchBarProps): TemplateResult | 
                     @click=${() => props.onToggleTag(tag.id)}
                   >
                     <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
-                    <span>${tag.label}</span>
+                    <span class="kc-chip-truncate">${tag.label}</span>
                   </button>
                 `;
               })}
@@ -256,7 +256,7 @@ export function renderActiveFilters(props: ActiveFiltersProps): TemplateResult |
               data-clear-phase-filter="true"
               @click=${props.onClearPhase}
             >
-              <span>${props.selectedPhaseLabel}</span>
+              <span class="kc-chip-truncate">${props.selectedPhaseLabel}</span>
               <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
             </button>
           `
@@ -275,7 +275,7 @@ export function renderActiveFilters(props: ActiveFiltersProps): TemplateResult |
                 icon=${tagIcon(props.selectedTag.id, props.selectedTag.icon)}
                 aria-hidden="true"
               ></ha-icon>
-              <span>${props.selectedTag.label}</span>
+              <span class="kc-chip-truncate">${props.selectedTag.label}</span>
               <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
             </button>
           `
@@ -291,7 +291,7 @@ export function renderActiveFilters(props: ActiveFiltersProps): TemplateResult |
               @click=${props.onClearCamera}
             >
               <ha-icon icon="mdi:camera-outline" aria-hidden="true"></ha-icon>
-              <span>${props.selectedCameraLabel}</span>
+              <span class="kc-chip-truncate">${props.selectedCameraLabel}</span>
               <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
             </button>
           `
@@ -338,7 +338,7 @@ export function renderActiveFilters(props: ActiveFiltersProps): TemplateResult |
               data-clear-query-chip="true"
               @click=${props.onClearQuery}
             >
-              <span>${formatQuotes(props.searchQueryTrimmed, props.lang)}</span>
+              <span class="kc-chip-truncate">${formatQuotes(props.searchQueryTrimmed, props.lang)}</span>
               <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
             </button>
           `

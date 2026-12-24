@@ -1872,3 +1872,86 @@ test("M12: ComposerController resets busy flags on run switch, guards stale fina
     dismissFallbackToast();
   }
 });
+
+test("L7/L8/L9: aria-expanded on inline edit controls, remove_tag_btn on custom tags, and tags in search placeholder", async () => {
+  const payload = makeJournalPayload({
+    timeline: [
+      {
+        id: "e-a11y",
+        entry_id: "e-a11y",
+        timestamp_utc: "2026-06-14T10:00:00+00:00",
+        run_day: 14,
+        phase: "veg",
+        phase_label: "Vegetative",
+        phase_day: 14,
+        tags: ["note", "custom-pheno"],
+        tag_labels: ["Note", "custom-pheno"],
+        primary_tag: "note",
+        primary_icon: "mdi:note-text-outline",
+        text: "A11y check entry",
+        starred: false,
+        canopy_temp_c: null,
+        canopy_rh_pct: null,
+        leaf_vpd_kpa: null,
+        media: [],
+      },
+    ],
+  });
+  const hass: HomeAssistant = {
+    language: "de",
+    states: { "sensor.main_tent_controller_status": { state: "optimal" } },
+    callWS: async <T>() => payload as unknown as T,
+  };
+
+  const card = new KrautControlJournalCard();
+  card.setConfig({ growbox: "Main Tent" });
+  document.body.appendChild(card);
+  card.hass = hass;
+  await settle(card);
+  const root = card.shadowRoot!;
+
+  try {
+    // Search placeholder includes Tags in German
+    root.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')!.click();
+    await settle(card);
+    const searchInput = root.querySelector<HTMLInputElement>('[data-journal-search="true"]')!;
+    assert.ok(searchInput.placeholder.includes("Tags"));
+
+    // Custom tag pill in composer exposes remove_tag_btn as aria-label and title
+    root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
+    await settle(card);
+    const customIn = root.querySelector<HTMLInputElement>('[data-composer-custom-tag="true"]')!;
+    customIn.value = "eigener-tag";
+    customIn.dispatchEvent(new Event("input"));
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-composer-add-tag="true"]')!.click();
+    await settle(card);
+    const composerCustomBtn = root.querySelector<HTMLButtonElement>(
+      '[data-journal-tag="eigener-tag"]',
+    )!;
+    assert.equal(composerCustomBtn.getAttribute("aria-label"), "Tag entfernen: eigener-tag");
+    assert.equal(composerCustomBtn.getAttribute("title"), "Tag entfernen: eigener-tag");
+
+    // Inline editor toggle button & photo picker toggle expose aria-expanded
+    const editBtn = root.querySelector<HTMLButtonElement>('[data-edit-entry="e-a11y"]')!;
+    assert.equal(editBtn.getAttribute("aria-expanded"), "false");
+    editBtn.click();
+    await settle(card);
+    assert.equal(editBtn.getAttribute("aria-expanded"), "true");
+
+    const editCustomBtn = root.querySelector<HTMLButtonElement>('[data-edit-tag="custom-pheno"]')!;
+    assert.equal(editCustomBtn.getAttribute("aria-label"), "Tag entfernen: custom-pheno");
+    assert.equal(editCustomBtn.getAttribute("title"), "Tag entfernen: custom-pheno");
+
+    const editPhotosBtn = root.querySelector<HTMLButtonElement>(
+      '[data-edit-toggle-photos="e-a11y"]',
+    )!;
+    assert.equal(editPhotosBtn.getAttribute("aria-expanded"), "false");
+    editPhotosBtn.click();
+    await settle(card);
+    assert.equal(editPhotosBtn.getAttribute("aria-expanded"), "true");
+  } finally {
+    card.remove();
+    dismissFallbackToast();
+  }
+});

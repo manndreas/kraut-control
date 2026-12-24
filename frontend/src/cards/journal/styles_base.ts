@@ -64,7 +64,7 @@ export const JOURNAL_BASE_STYLES = css`
     align-items: center;
     gap: 8px;
     flex-wrap: nowrap;
-    margin-left: auto;
+    margin-inline-start: auto;
   }
 
   .jr-toolbar-actions .kc-btn-tonal {
@@ -247,7 +247,7 @@ export const JOURNAL_BASE_STYLES = css`
     align-items: center;
     gap: 2px 6px;
     margin-top: 7px;
-    margin-left: -6px;
+    margin-inline-start: -6px;
   }
 
   .jr-phase-legend-btn {
@@ -310,7 +310,7 @@ export const JOURNAL_BASE_STYLES = css`
     padding: 8px 12px;
     border-radius: var(--kc-radius-s);
     border: 1px solid var(--kc-divider);
-    border-left: 3px solid var(--primary-color, #03a9f4);
+    border-inline-start: 3px solid var(--primary-color, #03a9f4);
     background: var(--kc-surface-subtle);
     font-size: var(--kc-font-s);
     line-height: var(--kc-lh-normal);
@@ -378,7 +378,7 @@ export const JOURNAL_RESPONSIVE_STYLES = css`
     }
     .jr-toolbar-actions {
       width: 100%;
-      margin-left: 0;
+      margin-inline-start: 0;
     }
     .jr-new-entry-btn {
       flex: 1 1 auto;
@@ -386,7 +386,7 @@ export const JOURNAL_RESPONSIVE_STYLES = css`
     .jr-tabs {
       flex: 1 0 100%;
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .jr-tabs .kc-seg-btn {
       padding-inline: 5px;
@@ -394,7 +394,7 @@ export const JOURNAL_RESPONSIVE_STYLES = css`
     }
     .jr-view-controls {
       width: 100%;
-      margin-left: 0;
+      margin-inline-start: 0;
       justify-content: flex-end;
     }
     .jr-export-actions {
@@ -415,39 +415,39 @@ export const JOURNAL_RESPONSIVE_STYLES = css`
   }
 
   @container jr-card (max-width: 480px) {
-    .jr-item:not(.is-phase):not(.is-editing) {
+    .jr-item:not(.is-editing) {
       display: grid;
       grid-template-columns: 36px minmax(0, 1fr) auto;
       column-gap: 10px;
       row-gap: 2px;
       align-items: start;
     }
-    .jr-item:not(.is-phase):not(.is-editing) .jr-item-icon {
+    .jr-item:not(.is-editing) .jr-item-icon {
       grid-column: 1;
       grid-row: 1;
     }
-    .jr-item:not(.is-phase):not(.is-editing) .jr-item-body {
+    .jr-item:not(.is-editing) .jr-item-body {
       grid-column: 2;
       grid-row: 1;
     }
-    .jr-item:not(.is-phase):not(.is-editing):not(:has(> .jr-inline-photo)) .jr-item-body {
+    .jr-item:not(.is-editing):not(:has(> .jr-inline-photo)) .jr-item-body {
       grid-column: 2 / -1;
     }
-    .jr-item:not(.is-phase):not(.is-editing) > .jr-inline-photo {
+    .jr-item:not(.is-editing) > .jr-inline-photo {
       grid-column: 3;
       grid-row: 1;
       width: 72px;
       height: 54px;
       align-self: center;
     }
-    .jr-item:not(.is-phase):not(.is-editing) > .jr-inline-photos {
+    .jr-item:not(.is-editing) > .jr-inline-photos {
       grid-column: 2 / -1;
       grid-row: 2;
       max-width: none;
       justify-content: flex-start;
       margin-top: 4px;
     }
-    .jr-item:not(.is-phase):not(.is-editing) .jr-item-actions {
+    .jr-item:not(.is-editing) .jr-item-actions {
       grid-column: 2 / -1;
       grid-row: 2;
       flex-direction: row;
@@ -455,7 +455,7 @@ export const JOURNAL_RESPONSIVE_STYLES = css`
       width: auto;
       gap: 4px;
     }
-    .jr-item:not(.is-phase):not(.is-editing):has(> .jr-inline-photos) .jr-item-actions {
+    .jr-item:not(.is-editing):has(> .jr-inline-photos) .jr-item-actions {
       grid-row: 3;
     }
   }
