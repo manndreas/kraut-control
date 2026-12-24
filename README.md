@@ -72,7 +72,8 @@ Every tick, the pure deterministic engine fuses your sensors, resolves the activ
 
 | Mode | Actuator Control | Ideal For |
 | --- | --- | --- |
-| **Autopilot** | Actively controls all linked hardware | Hands-off daily climate, lighting, and irrigation control |
+| **Autopilot** | Actively controls all linked hardware from phase targets | Hands-off daily climate, lighting, and irrigation control |
+| **Manual** | Regulates direct live targets (**Temp**, **Leaf VPD**, and/or **RH**) with `P0`–`P1` safety guards armed | Dialing in custom climate targets mid-run while keeping photoperiods and run history |
 | **Advisor** *(shadow mode)* | Computes targets & recommendations without routine switching (`P0` cutoffs stay armed) | Safely onboarding a running tent mid-grow for 24 h |
 | **Standby** | Passive monitoring, alerts, and DLI / drying tracking only | Maintenance, between runs, or pure telemetry logging |
 
@@ -150,7 +151,7 @@ Inside Home Assistant, the **Field Guide** dashboard tab turns the handbook into
 
 1. **Tent & genetics** — name, temperature/humidity sensors, Photoperiod or Autoflower, current phase and phase day.
 2. **Core devices** — grow light, lights-on time, exhaust fan, carbon filter, and circulation fans.
-3. **Climate helpers & mode** — optional humidifier, dehumidifier, heater, or AC, and starting mode (*Autopilot*, *Advisor*, or *Standby*).
+3. **Climate helpers & mode** — optional humidifier, dehumidifier, heater, or AC, and starting mode (*Autopilot*, *Manual*, *Advisor*, or *Standby*).
 
 Expand anytime from the integration page: add a **Lung Room**, **Irrigation Zones**, **Custom Phase Recipes**, **Curing Jars**, or **Device Wiring**, plus cameras, door/leak, PPFD/CO₂, and power sensors. See the [Setup, Multi-Tent & Subentry Guide](./docs/SETUP.md).
 
