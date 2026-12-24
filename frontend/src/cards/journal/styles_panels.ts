@@ -363,6 +363,22 @@ export const JOURNAL_PANELS_STYLES = css`
     );
   }
 
+  .jr-more-tags-btn {
+    min-height: 31px;
+    border-style: dashed;
+    background: transparent;
+    color: var(--jr-muted-on-subtle);
+    font-weight: 600;
+    --mdc-icon-size: 14px;
+    transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+  }
+
+  .jr-more-tags-btn:hover {
+    color: var(--primary-text-color);
+    border-color: var(--primary-color, #03a9f4);
+    background: var(--kc-hover-bg);
+  }
+
   .jr-custom-tag-row {
     display: flex;
     align-items: center;

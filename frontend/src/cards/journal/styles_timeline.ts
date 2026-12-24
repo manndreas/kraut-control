@@ -52,10 +52,42 @@ export const JOURNAL_TIMELINE_STYLES = css`
     box-shadow: 0 0 0 1.5px var(--kc-surface-card);
   }
 
-  .jr-sort-btn {
+  .jr-filter-btn {
     min-height: 36px;
     height: 36px;
+    padding-inline: 11px;
+    gap: 6px;
     white-space: nowrap;
+  }
+
+  .jr-filter-btn.is-active {
+    border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 52%, transparent);
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, transparent);
+    color: var(--primary-text-color);
+  }
+
+  .jr-filter-btn.is-active ha-icon {
+    color: var(--jr-primary-icon);
+  }
+
+  .jr-filter-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: var(--kc-radius-pill);
+    background: var(--jr-primary-icon);
+    color: var(--kc-surface-card);
+    font-size: var(--kc-font-xs);
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  .jr-sort-icon-btn {
+    width: 36px;
+    height: 36px;
   }
 
   /* Collapsible Monthly Calendar Drawer */
@@ -404,18 +436,90 @@ export const JOURNAL_TIMELINE_STYLES = css`
     color: var(--jr-muted-on-subtle);
   }
 
-  /* Timeline Feed Rows (Flat HA-native Divider List, Consistent Left Date & Full-Height Photo) */
+  /* Phase-Grouped Timeline Feed (Calm Section Headers, 2-Line Rows, Overflow Action Menu) */
   .jr-timeline {
     display: flex;
     flex-direction: column;
   }
 
-  .jr-item {
+  .jr-phase-group {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .jr-phase-group + .jr-phase-group {
+    margin-top: 10px;
+  }
+
+  .jr-phase-head {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 5px 8px;
+    margin: 0 -8px 2px;
+    border-radius: var(--kc-radius-s);
+    background: color-mix(in srgb, var(--kc-surface-subtle) 78%, transparent);
+  }
+
+  .jr-phase-head.is-phase-header {
+    position: relative;
+  }
+
+  .jr-phase-head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 28px;
+  }
+
+  .jr-phase-head-info {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px 6px;
+    min-width: 0;
+    flex: 1 1 auto;
+    font-size: var(--kc-font-xs);
+    line-height: 1.35;
+  }
+
+  .jr-phase-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--phase-color, var(--primary-color, #03a9f4));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color) 18%, transparent);
+    flex-shrink: 0;
+  }
+
+  .jr-phase-title {
+    font-weight: 600;
+    color: var(--primary-text-color);
+  }
+
+  .jr-phase-meta,
+  .jr-phase-note {
+    color: var(--jr-muted-on-subtle);
+  }
+
+  .jr-phase-items {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .jr-item:not(.is-phase-header) {
     display: flex;
     align-items: flex-start;
-    gap: 12px;
-    padding: 10px 6px;
+    gap: 10px;
+    padding: 9px 6px;
     margin: 0 -6px;
+  }
+
+  .jr-item.is-menu-open,
+  .jr-phase-head.is-menu-open {
+    position: relative;
+    z-index: 15;
   }
 
   .jr-extra-tag-pill {
@@ -424,9 +528,11 @@ export const JOURNAL_TIMELINE_STYLES = css`
     min-width: 0;
   }
 
-  .jr-star-row-btn.is-starred {
+  .jr-starred-mark {
     color: var(--kc-warn-accent);
-    opacity: 1;
+    --mdc-icon-size: 14px;
+    margin-inline-start: 4px;
+    vertical-align: -2px;
   }
 
   .jr-picked-remove.is-excluded {
@@ -434,20 +540,21 @@ export const JOURNAL_TIMELINE_STYLES = css`
   }
 
   .jr-item-icon {
-    width: 36px;
-    height: 36px;
+    width: 32px;
+    height: 32px;
     border-radius: 50%;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    background: color-mix(in srgb, var(--item-accent, var(--primary-color, #03a9f4)) 14%, transparent);
+    margin-top: 1px;
+    background: color-mix(in srgb, var(--item-accent, var(--primary-color, #03a9f4)) 10%, transparent);
     color: color-mix(
       in srgb,
       var(--item-accent, var(--primary-color, #03a9f4)) 60%,
       var(--primary-text-color)
     );
-    --mdc-icon-size: 18px;
+    --mdc-icon-size: 16px;
   }
 
   .jr-item-body {
@@ -458,8 +565,19 @@ export const JOURNAL_TIMELINE_STYLES = css`
     gap: 3px;
   }
 
+  .jr-item-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2px 10px;
+    min-width: 0;
+  }
+
   .jr-item-meta {
-    display: block;
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
     min-width: 0;
     font-size: var(--kc-font-s);
     line-height: 1.38;
@@ -472,9 +590,12 @@ export const JOURNAL_TIMELINE_STYLES = css`
     overflow-wrap: anywhere;
   }
 
-  .jr-item-sub {
+  .jr-item-when {
     font-size: var(--kc-font-xs);
+    line-height: 1.38;
     color: var(--secondary-text-color);
+    white-space: nowrap;
+    margin-inline-start: auto;
   }
 
   .jr-item-text {
@@ -485,45 +606,103 @@ export const JOURNAL_TIMELINE_STYLES = css`
     word-break: break-word;
   }
 
-  .jr-item-footer {
+  .jr-item-climate {
     font-size: var(--kc-font-xs);
     line-height: 1.38;
     color: var(--secondary-text-color);
   }
 
-  .jr-item-actions {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 2px;
-    width: 30px;
+  .jr-item-menu-wrap {
+    position: relative;
     flex-shrink: 0;
-    align-self: center;
+    align-self: flex-start;
   }
 
-  .jr-row-icon-btn {
+  .jr-row-menu-btn {
     width: 30px;
     height: 30px;
     border-color: transparent;
     background: transparent;
     color: var(--secondary-text-color);
-    opacity: 0.85;
-    --mdc-icon-size: 16px;
+    opacity: 0.8;
+    --mdc-icon-size: 18px;
     transition: opacity 0.14s ease, border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
   }
 
-  .jr-item:hover .jr-row-icon-btn,
-  .jr-item:focus-within .jr-row-icon-btn,
-  .jr-row-icon-btn:hover,
-  .jr-row-icon-btn:focus-visible {
+  .jr-item:hover .jr-row-menu-btn,
+  .jr-item:focus-within .jr-row-menu-btn,
+  .jr-row-menu-btn:hover,
+  .jr-row-menu-btn:focus-visible,
+  .jr-row-menu-btn.is-active {
     opacity: 1;
   }
 
-  @media (hover: none) {
-    .jr-row-icon-btn {
-      opacity: 0.85;
-    }
+  .jr-row-menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    inset-inline-end: 0;
+    z-index: 30;
+    min-width: 176px;
+    max-width: calc(100cqi - 16px);
+    padding: 4px;
+    border-radius: var(--kc-radius-m);
+    border: 1px solid var(--kc-border-strong);
+    background: var(--kc-surface-card);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16), 0 1px 4px rgba(0, 0, 0, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .jr-row-menu-item {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 34px;
+    padding: 6px 10px;
+    border: none;
+    border-radius: var(--kc-radius-s);
+    background: transparent;
+    color: var(--primary-text-color);
+    font-family: inherit;
+    font-size: var(--kc-font-s);
+    font-weight: 500;
+    line-height: 1.25;
+    text-align: start;
+    cursor: pointer;
+    --mdc-icon-size: 16px;
+    transition: background-color 0.12s ease, color 0.12s ease;
+  }
+
+  .jr-row-menu-item ha-icon {
+    color: var(--secondary-text-color);
+  }
+
+  .jr-row-menu-item.is-starred ha-icon {
+    color: var(--kc-warn-accent);
+  }
+
+  .jr-row-menu-item:hover:not(:disabled),
+  .jr-row-menu-item:focus-visible:not(:disabled) {
+    background: var(--kc-hover-bg);
+  }
+
+  .jr-row-menu-item.is-danger:hover:not(:disabled),
+  .jr-row-menu-item.is-danger:focus-visible:not(:disabled) {
+    background: color-mix(in srgb, var(--error-color, #e53935) 12%, transparent);
+    color: var(--error-color, #e53935);
+  }
+
+  .jr-row-menu-item.is-danger:hover:not(:disabled) ha-icon,
+  .jr-row-menu-item.is-danger:focus-visible:not(:disabled) ha-icon {
+    color: var(--error-color, #e53935);
+  }
+
+  .jr-row-menu-item:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
   }
 
   .kc-confirm-bar.jr-confirm-bar {
@@ -538,17 +717,18 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-inline-photo {
     appearance: none;
-    flex: 0 0 84px;
-    width: 84px;
-    height: 62px;
+    flex: 0 0 78px;
+    width: 78px;
+    height: 58px;
     border-radius: 8px;
     overflow: hidden;
     border: 1px solid var(--kc-divider);
     padding: 0;
+    margin-top: 2px;
     cursor: pointer;
     background: rgba(127, 127, 127, 0.14);
     color: var(--secondary-text-color);
-    align-self: center;
+    align-self: flex-start;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -614,7 +794,6 @@ export const JOURNAL_TIMELINE_STYLES = css`
     min-width: 0;
   }
 
-  .jr-star-filter-btn.is-active ha-icon,
   .jr-toggle-icon.is-starred ha-icon,
   .jr-lb-icon-btn.is-starred ha-icon {
     color: var(--kc-warn-accent);
@@ -686,7 +865,8 @@ export const JOURNAL_TIMELINE_STYLES = css`
     flex-wrap: wrap;
     gap: 5px;
     max-width: 196px;
-    align-self: center;
+    align-self: flex-start;
+    margin-top: 2px;
     justify-content: flex-end;
     flex-shrink: 0;
   }

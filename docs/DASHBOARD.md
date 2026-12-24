@@ -60,18 +60,19 @@ hashed card chunks on demand):
     (or Drying & Curing / Irrigation when no camera is configured).
   - **Grow Journal & Timeline Subview (`<tent>-journal`):** Wide 2-column
     layout combining the main journal stream with a lifecycle sidebar:
-    - *Journal column:* Run switcher, inline run metadata editor (including
-      `dry_yield_grams`, `g/kWh`, `expected_harvest_day`, and
-      `harvest_slot_preference`), collapsed `+ New entry` composer with
-      flexible preset/custom tags, optional Markdown details, backdating, and
-      structured 3-segment trichome inputs (`clear / cloudy / amber %`), unified
-      inline edit, 1-click star, and delete across **every** entry (notes,
-      snapshots, trichome checks, AI checks, and phase changes),
-      dark-period-guarded `Snapshot now`, phase progress bar, collapsible
-      monthly calendar, focused `Timeline | Photos` tabs with **With photos** /
-      **Starred** quick toggles, photo gallery, lightbox & timelapse viewer,
-      collapsible search/tag filter, and contextual `MD` / `JSON` / `ZIP`
-      export drawer (see [docs/EXPORT_FORMAT.md](./EXPORT_FORMAT.md)).
+    - *Journal column:* Run switcher, 1-line run metadata strip with inline
+      editor (including `dry_yield_grams`, `g/kWh`, `expected_harvest_day`, and
+      `harvest_slot_preference`), collapsed text-first `+ New entry` composer
+      with progressive preset/custom tags, optional Markdown details,
+      backdating, and structured 3-segment trichome inputs (`clear / cloudy /
+      amber %`), phase-grouped timeline with folded phase-change headers and
+      unified overflow `⋮` actions (star, inline edit, and delete across
+      **every** entry), dark-period-guarded `Snapshot now`, sleek phase
+      progress bar, collapsible monthly calendar, focused `Timeline | Photos`
+      tabs with consistent **Starred** toggle, photo gallery, lightbox &
+      timelapse viewer, unified **Filter** drawer (search, tags, and **With
+      photos**), and contextual `MD` / `JSON` / `ZIP` export drawer (see
+      [docs/EXPORT_FORMAT.md](./EXPORT_FORMAT.md)).
     - *Sidebar:* Compact tabbed **Run & Maintenance** card
       (`custom:kraut-control-run-card` pinned at the top of the sidebar with
       Tier-1 alerts above **Overview**, **Plan & Harvest**, and **Energy** tabs,
@@ -359,17 +360,18 @@ automatically via WebSocket:
 
 - **KrautControl Grow Journal & Photo Timeline
   (`custom:kraut-control-journal-card`):** Run switcher across active and
-  archived runs, editable run metadata, unified backdatable journal entries
-  with flexible preset and custom tags, optional Markdown details, trichome
-  splits, 1-click starring, automatic climate context, and lights-on camera
-  snapshots (strictly honoring the flowering dark-period guard — every entry,
-  including snapshots and phase transitions, is equally editable and
-  deletable), sleek phase progress bar and calendar, focused
-  `Timeline | Photos` tabs with a responsive photo gallery grid, lightbox &
-  timelapse GIF viewer, collapsible search/tag filter, and a dedicated
-  Markdown/JSON/ZIP export drawer with an **Include hourly climate data &
-  `climate.csv`** toggle (on by default for rich ZIP archives and Markdown
-  day/night sparkline summaries):
+  archived runs, calm 1-line run metadata with inline editor, unified
+  backdatable journal entries with text-first composer, progressive preset and
+  custom tags, optional Markdown details, trichome splits, automatic climate
+  context, and lights-on camera snapshots (strictly honoring the flowering
+  dark-period guard — every entry, including snapshots and phase-change
+  headers, shares unified star, edit, and delete actions via a compact `⋮`
+  menu), sleek phase progress bar and calendar, phase-grouped `Timeline` and
+  responsive `Photos` gallery tabs with consistent **Starred** filtering,
+  lightbox & timelapse GIF viewer, collapsible **Filter** drawer (search,
+  tags, and **With photos**), and a dedicated Markdown/JSON/ZIP export drawer
+  with an **Include hourly climate data & `climate.csv`** toggle (on by
+  default for rich ZIP archives and Markdown day/night sparkline summaries):
 
   ```yaml
   type: custom:kraut-control-journal-card

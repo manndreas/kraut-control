@@ -23,24 +23,46 @@ export function formatGeneticsLabel(
   return genetics || null;
 }
 
-export function renderRunSummaryBlock(
-  run: JournalRunSummary,
-  L: Readonly<Record<JournalCardI18nKey, string>>,
-  phaseProgressTpl: TemplateResult | typeof nothing,
-  lang = "en",
-): TemplateResult {
+export interface RunSummaryProps {
+  run: JournalRunSummary;
+  labels: Readonly<Record<JournalCardI18nKey, string>>;
+  phaseProgressTpl: TemplateResult | typeof nothing;
+  lang?: string;
+  /** Show day/energy/stability facts (archived runs or standalone cards without Run sidebar). */
+  showFacts?: boolean;
+  editRunOpen?: boolean;
+  onToggleEditRun?: () => void;
+}
+
+function _joinWithMidDot(parts: readonly TemplateResult[]): TemplateResult[] {
+  const out: TemplateResult[] = [];
+  for (let i = 0; i < parts.length; i += 1) {
+    if (i > 0) {
+      out.push(html`<span class="jr-meta-sep" aria-hidden="true">·</span>`);
+    }
+    out.push(parts[i]);
+  }
+  return out;
+}
+
+export function renderRunSummaryBlock(props: RunSummaryProps): TemplateResult {
+  const { run, labels: L, phaseProgressTpl, lang = "en" } = props;
   const geneticsLabel = formatGeneticsLabel(run.genetics_type, L);
   const isAuto =
     String(run.genetics_type || "")
       .trim()
       .toLowerCase() === "autoflower";
 
-  const identityItems: TemplateResult[] = [
-    html`<span class="jr-status-inline">
-      <span class="jr-status-dot ${run.status === "active" ? "is-active" : ""}" aria-hidden="true"></span>
-      <span>${run.status === "active" ? run.active_phase_label || L.status_active : L.status_completed}</span>
-    </span>`,
-  ];
+  const identityItems: TemplateResult[] = [];
+  if (run.cultivar) {
+    identityItems.push(
+      html`<span class="jr-meta-inline">
+        <strong>${run.cultivar}</strong>${run.breeder ? html` (${run.breeder})` : nothing}
+      </span>`,
+    );
+  } else if (run.breeder) {
+    identityItems.push(html`<span class="jr-meta-inline">${run.breeder}</span>`);
+  }
   if (geneticsLabel) {
     identityItems.push(html`
       <span
@@ -48,90 +70,90 @@ export function renderRunSummaryBlock(
         data-genetics-badge="true"
         data-genetics-type=${String(run.genetics_type || "")}
       >
-        <ha-icon icon=${isAuto ? "mdi:sprout" : "mdi:sun-clock-outline"} aria-hidden="true"></ha-icon>
-        <span>${geneticsLabel}</span>
+        ${geneticsLabel}
       </span>
     `);
   }
-  if (run.cultivar) {
-    identityItems.push(
-      html`<span class="jr-meta-inline">
-        <ha-icon icon="mdi:seed-outline" aria-hidden="true"></ha-icon>
-        <span><strong>${run.cultivar}</strong>${run.breeder ? html` (${run.breeder})` : nothing}</span>
-      </span>`,
-    );
-  } else if (run.breeder) {
-    identityItems.push(
-      html`<span class="jr-meta-inline">
-        <ha-icon icon="mdi:seed-outline" aria-hidden="true"></ha-icon>
-        <span>${run.breeder}</span>
-      </span>`,
-    );
-  }
   if (typeof run.plant_count === "number" && run.plant_count > 0) {
     identityItems.push(
-      html`<span class="jr-meta-inline kc-tabular">
-        <ha-icon icon="mdi:sprout-outline" aria-hidden="true"></ha-icon>
-        <span>${run.plant_count} ${L.plants_unit}</span>
-      </span>`,
+      html`<span class="jr-meta-inline kc-tabular">${run.plant_count} ${L.plants_unit}</span>`,
     );
   }
   if (run.substrate_note) {
+    identityItems.push(html`<span class="jr-meta-inline">${run.substrate_note}</span>`);
+  }
+  if (identityItems.length === 0) {
     identityItems.push(
-      html`<span class="jr-meta-inline">
-        <ha-icon icon="mdi:pot-outline" aria-hidden="true"></ha-icon>
-        <span>${run.substrate_note}</span>
+      html`<span class="jr-status-inline">
+        <span class="jr-status-dot ${run.status === "active" ? "is-active" : ""}" aria-hidden="true"></span>
+        <span>${run.status === "active" ? run.active_phase_label || L.status_active : L.status_completed}</span>
       </span>`,
     );
   }
 
-  const dayFactLabel =
-    run.flower_days > 0
-      ? `${L.day_prefix} ${run.total_days} (${L.flower_days_short.replace("{count}", String(run.flower_days))})`
-      : `${L.day_prefix} ${run.total_days}`;
-  const factItems: TemplateResult[] = [
-    html`<span class="jr-fact">
-      <ha-icon icon="mdi:calendar-range" aria-hidden="true"></ha-icon>
-      <span>${dayFactLabel}</span>
-    </span>`,
-    html`<span class="jr-fact">
-      <ha-icon icon="mdi:flash-outline" aria-hidden="true"></ha-icon>
-      <span>${formatCompactDecimal(run.total_energy_kwh, 2, lang)}\u00a0kWh</span>
-    </span>`,
-  ];
-  if (run.average_stability_score != null) {
-    factItems.push(html`
-      <span class="jr-fact">
-        <ha-icon icon="mdi:shield-check-outline" aria-hidden="true"></ha-icon>
-        <span>${L.stability_short.replace("{score}", formatCompactDecimal(run.average_stability_score, 1, lang))}</span>
-      </span>
-    `);
+  const factItems: TemplateResult[] = [];
+  if (props.showFacts) {
+    const dayFactLabel =
+      run.flower_days > 0
+        ? `${L.day_prefix} ${run.total_days} (${L.flower_days_short.replace("{count}", String(run.flower_days))})`
+        : `${L.day_prefix} ${run.total_days}`;
+    factItems.push(
+      html`<span class="jr-fact">${dayFactLabel}</span>`,
+      html`<span class="jr-fact">${formatCompactDecimal(run.total_energy_kwh, 2, lang)}\u00a0kWh</span>`,
+    );
+    if (run.average_stability_score != null) {
+      factItems.push(html`
+        <span class="jr-fact">
+          ${L.stability_short.replace("{score}", formatCompactDecimal(run.average_stability_score, 1, lang))}
+        </span>
+      `);
+    }
   }
   if (typeof run.dry_yield_grams === "number" && run.dry_yield_grams > 0) {
     factItems.push(html`
       <span class="jr-fact" data-yield-badge="true">
-        <ha-icon icon="mdi:scale-balance" aria-hidden="true"></ha-icon>
-        <span>${formatCompactDecimal(run.dry_yield_grams, 1, lang)} ${L.yield_unit}</span>
+        ${formatCompactDecimal(run.dry_yield_grams, 1, lang)} ${L.yield_unit}
       </span>
     `);
   }
   if (typeof run.yield_grams_per_kwh === "number" && Number.isFinite(run.yield_grams_per_kwh)) {
     factItems.push(html`
       <span class="jr-fact is-efficiency" data-efficiency-badge="true">
-        <ha-icon icon="mdi:leaf" aria-hidden="true"></ha-icon>
-        <span>${formatDecimal(run.yield_grams_per_kwh, 2, lang)} g/kWh</span>
+        ${formatDecimal(run.yield_grams_per_kwh, 2, lang)} g/kWh
       </span>
     `);
   }
 
   return html`
     <div class="jr-run-summary">
-      <div class="jr-run-identity" data-run-meta-line="true">
-        ${identityItems}
+      <div class="jr-run-identity-row">
+        <div class="jr-run-identity" data-run-meta-line="true">
+          ${_joinWithMidDot(identityItems)}
+        </div>
+        ${
+          props.onToggleEditRun
+            ? html`
+              <button
+                type="button"
+                class="kc-icon-btn jr-meta-edit-btn ${props.editRunOpen ? "is-active" : ""}"
+                data-toggle-edit-run="true"
+                aria-label=${L.edit_run_btn}
+                title=${L.edit_run_btn}
+                aria-expanded=${props.editRunOpen ? "true" : "false"}
+                aria-controls=${props.editRunOpen ? "jr-edit-run-panel" : nothing}
+                @click=${props.onToggleEditRun}
+              >
+                <ha-icon icon="mdi:pencil-outline" aria-hidden="true"></ha-icon>
+              </button>
+            `
+            : nothing
+        }
       </div>
-      <div class="jr-run-facts kc-tabular">
-        ${factItems}
-      </div>
+      ${
+        factItems.length > 0
+          ? html`<div class="jr-run-facts kc-tabular">${_joinWithMidDot(factItems)}</div>`
+          : nothing
+      }
       ${phaseProgressTpl}
     </div>
   `;
@@ -143,15 +165,21 @@ export interface JournalSearchBarProps {
   showTagFilters: boolean;
   filterTags: readonly JournalTagMeta[];
   selectedTagFilter: string | null;
+  showPhotosOnlyToggle?: boolean;
+  photosOnly?: boolean;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
   onQueryChange: (value: string) => void;
   onClearQuery: () => void;
   onToggleTag: (tagId: string) => void;
+  onTogglePhotosOnly?: () => void;
 }
 
 export function renderSearchBar(props: JournalSearchBarProps): TemplateResult | typeof nothing {
   if (!props.open) return nothing;
   const L = props.labels;
+  const showPillRow =
+    (props.showTagFilters && props.filterTags.length > 0) ||
+    Boolean(props.showPhotosOnlyToggle && props.onTogglePhotosOnly);
   return html`
     <div id="jr-search-panel" class="jr-search-bar" data-search-panel="true">
       <div class="jr-search-input-wrap">
@@ -184,27 +212,49 @@ export function renderSearchBar(props: JournalSearchBarProps): TemplateResult | 
         }
       </div>
       ${
-        props.showTagFilters && props.filterTags.length > 0
+        showPillRow
           ? html`
             <div class="jr-cat-pills" role="group" aria-label=${L.tags_label}>
-              ${props.filterTags.map((tag) => {
-                const color = tagColor(tag.id);
-                const icon = tagIcon(tag.id, tag.icon);
-                const selected = props.selectedTagFilter?.toLowerCase() === tag.id.toLowerCase();
-                return html`
-                  <button
-                    type="button"
-                    class="kc-chip is-filter jr-cat-pill ${selected ? "is-selected" : ""}"
-                    style="--cat-color: ${color}"
-                    data-filter-tag=${tag.id}
-                    aria-pressed=${selected ? "true" : "false"}
-                    @click=${() => props.onToggleTag(tag.id)}
-                  >
-                    <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
-                    <span class="kc-chip-truncate">${tag.label}</span>
-                  </button>
-                `;
-              })}
+              ${
+                props.showPhotosOnlyToggle && props.onTogglePhotosOnly
+                  ? html`
+                    <button
+                      type="button"
+                      class="kc-chip is-filter jr-cat-pill ${props.photosOnly ? "is-selected" : ""}"
+                      style="--cat-color: #00acc1"
+                      data-toggle-photos-only="true"
+                      aria-pressed=${props.photosOnly ? "true" : "false"}
+                      @click=${props.onTogglePhotosOnly}
+                    >
+                      <ha-icon icon="mdi:image-outline" aria-hidden="true"></ha-icon>
+                      <span class="kc-chip-truncate">${L.filter_has_photos}</span>
+                    </button>
+                  `
+                  : nothing
+              }
+              ${
+                props.showTagFilters
+                  ? props.filterTags.map((tag) => {
+                      const color = tagColor(tag.id);
+                      const icon = tagIcon(tag.id, tag.icon);
+                      const selected =
+                        props.selectedTagFilter?.toLowerCase() === tag.id.toLowerCase();
+                      return html`
+                        <button
+                          type="button"
+                          class="kc-chip is-filter jr-cat-pill ${selected ? "is-selected" : ""}"
+                          style="--cat-color: ${color}"
+                          data-filter-tag=${tag.id}
+                          aria-pressed=${selected ? "true" : "false"}
+                          @click=${() => props.onToggleTag(tag.id)}
+                        >
+                          <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
+                          <span class="kc-chip-truncate">${tag.label}</span>
+                        </button>
+                      `;
+                    })
+                  : nothing
+              }
             </div>
           `
           : nothing

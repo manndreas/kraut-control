@@ -1,6 +1,6 @@
 /**
  * Pure Lit template renderers for Grow Journal timeline, calendar & photo gallery views:
- * - Sleek pill-segmented Phase Progress Bar & flat clickable legend (`renderPhaseProgress`)
+ * - Sleek pill-segmented Phase Progress Bar (`renderPhaseProgress`)
  * - Collapsible Monthly Calendar drawer with dot legend (`renderCalendarDrawer`)
  * - Selected Day Summary callout (`renderDaySummary`)
  * - Responsive Photo Grid Gallery with progressive pagination (`renderPhotoGallery`)
@@ -50,26 +50,6 @@ export function renderPhaseProgress(props: PhaseProgressProps): TemplateResult |
               title=${segTitle}
               @click=${() => props.onTogglePhase(seg.phase)}
             ></button>
-          `;
-        })}
-      </div>
-
-      <div class="jr-macro-legend">
-        ${model.segments.map((seg) => {
-          const selected = props.selectedPhaseFilter === seg.phase;
-          const dimmed = props.selectedPhaseFilter !== null && !selected;
-          return html`
-            <button
-              type="button"
-              class="jr-phase-legend-btn ${selected ? "is-selected" : ""} ${dimmed ? "is-dimmed" : ""}"
-              data-legend-phase=${seg.phase}
-              aria-pressed=${selected ? "true" : "false"}
-              @click=${() => props.onTogglePhase(seg.phase)}
-            >
-              <span class="jr-dot" style="--cat-color:${seg.color}" aria-hidden="true"></span>
-              <span>${seg.phaseLabel}</span>
-              <span class="jr-phase-legend-dur kc-tabular">${seg.durationDays} ${daysUnit}</span>
-            </button>
           `;
         })}
       </div>
@@ -306,8 +286,6 @@ export interface PhotoGalleryProps {
   run: JournalRunSummary;
   cameras: readonly JournalCameraMeta[];
   selectedCameraId: string | null;
-  starredOnly: boolean;
-  starredCount: number;
   timelapseEnabled?: boolean;
   snapshots: Array<{ snap: JournalSnapshotItem; globalIndex: number }>;
   totalMatchingCount: number;
@@ -318,7 +296,6 @@ export interface PhotoGalleryProps {
   lang?: string;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
   onSelectCamera: (cameraId: string | null) => void;
-  onToggleStarred: () => void;
   onOpenTimelapse: (run: JournalRunSummary) => void;
   onOpenCameraTimelapse: (run: JournalRunSummary, camera: JournalCameraMeta) => void;
   onOpenSnapshot: (globalIndex: number) => void;
@@ -343,8 +320,7 @@ export function renderPhotoGallery(props: PhotoGalleryProps): TemplateResult {
     : run.timelapse_url || (timelapseEnabled ? run.timelapse_generate_url : null);
   const activeSnapCount = activeCamera ? activeCamera.snapshot_count : run.snapshot_count;
   const showNeedsPhotos = !playUrl && timelapseEnabled && activeSnapCount >= 1;
-  const showStarFilter = props.totalSnapshotCount > 0 || props.starredOnly;
-  const showHeader = Boolean(playUrl) || showNeedsPhotos || isFiltered || showStarFilter;
+  const showHeader = Boolean(playUrl) || showNeedsPhotos || isFiltered;
 
   return html`
     <div class="jr-gallery-wrap" data-photo-gallery="true">
@@ -391,30 +367,6 @@ export function renderPhotoGallery(props: PhotoGalleryProps): TemplateResult {
           ? html`
             <div class="jr-gallery-head">
               <div class="jr-gallery-head-left">
-                ${
-                  showStarFilter
-                    ? html`
-                      <button
-                        type="button"
-                        class="kc-btn-secondary jr-star-filter-btn ${props.starredOnly ? "is-active" : ""}"
-                        data-filter-starred="true"
-                        aria-pressed=${props.starredOnly ? "true" : "false"}
-                        @click=${props.onToggleStarred}
-                      >
-                        <ha-icon
-                          icon=${props.starredOnly ? "mdi:star" : "mdi:star-outline"}
-                          aria-hidden="true"
-                        ></ha-icon>
-                        <span>${L.filter_starred}</span>
-                        ${
-                          props.starredCount > 0
-                            ? html`<span class="jr-tab-count">${props.starredCount}</span>`
-                            : nothing
-                        }
-                      </button>
-                    `
-                    : nothing
-                }
                 ${
                   isFiltered
                     ? html`

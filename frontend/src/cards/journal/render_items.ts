@@ -22,9 +22,11 @@ import {
   MAX_JOURNAL_TAGS,
   PHOTO_PICKER_PAGE_SIZE,
   parseOptionalTrichomeDraft,
+  partitionPresetTags,
   tagColor,
   tagIcon,
 } from "./formatters.ts";
+import type { TimelinePhaseGroup } from "./timeline.ts";
 
 export interface TimelineItemProps {
   item: JournalTimelineItem;
@@ -36,10 +38,14 @@ export interface TimelineItemProps {
   showCameraLabel: boolean;
   editingEntry: EntryEditDraft | null;
   confirmDeleteEntryId: string | null;
+  openMenuEntryId: string | null;
   expandedBodyIds?: ReadonlySet<string>;
   submitting: boolean;
   updatingEntry?: boolean;
   onToggleBody?: (entryId: string) => void;
+  onToggleEntryMenu: (entryId: string) => void;
+  onCloseEntryMenu: (restoreFocus?: boolean) => void;
+  onMenuKeyDown: (ev: KeyboardEvent, entryId: string) => void;
   onToggleStarEntry: (item: JournalTimelineItem) => void;
   onToggleEditEntry: (item: JournalTimelineItem) => void;
   onCancelEditEntry: () => void;
@@ -86,6 +92,12 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
   const editBodyId = `jr-edit-body-${entryId}`;
   const editCustomTagId = `jr-edit-tag-in-${entryId}`;
   const actionBusy = Boolean(props.submitting || props.updatingEntry);
+  const { visiblePresets, hiddenCount } = partitionPresetTags(
+    presetTags,
+    draft.tags,
+    draft.showMoreTags,
+  );
+  const showMoreToggle = hiddenCount > 0 || !maxTagsReached || draft.showMoreTags;
 
   return html`
     <form
@@ -93,8 +105,19 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
       data-edit-entry-form=${entryId}
       @submit=${props.onSubmitEditEntry}
     >
+      <textarea
+        class="kc-textarea"
+        data-edit-text=${entryId}
+        aria-label=${L.note_placeholder}
+        placeholder=${L.note_placeholder}
+        maxlength="1000"
+        .value=${draft.text}
+        @input=${(ev: Event) =>
+          props.onUpdateEditField("text", (ev.target as HTMLTextAreaElement).value)}
+      ></textarea>
+
       <div class="jr-cat-pills" role="group" aria-label=${L.tags_label}>
-        ${presetTags.map((tag) => {
+        ${visiblePresets.map((tag) => {
           const cColor = tagColor(tag.id);
           const cIcon = tagIcon(tag.id, tag.icon);
           const sel = draft.tags.some((t) => t.toLowerCase() === tag.id.toLowerCase());
@@ -131,10 +154,29 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
             </button>
           `,
         )}
+        ${
+          showMoreToggle
+            ? html`
+              <button
+                type="button"
+                class="kc-chip is-filter jr-more-tags-btn"
+                data-edit-more-tags=${entryId}
+                aria-expanded=${draft.showMoreTags ? "true" : "false"}
+                @click=${() => props.onUpdateEditField("showMoreTags", !draft.showMoreTags)}
+              >
+                <ha-icon
+                  icon=${draft.showMoreTags ? "mdi:chevron-up" : "mdi:plus"}
+                  aria-hidden="true"
+                ></ha-icon>
+                <span>${draft.showMoreTags ? L.fewer_tags_btn : L.more_tags_btn}</span>
+              </button>
+            `
+            : nothing
+        }
       </div>
 
       ${
-        !maxTagsReached
+        draft.showMoreTags && !maxTagsReached
           ? html`
             <div class="jr-custom-tag-row">
               <input
@@ -169,17 +211,6 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
           `
           : nothing
       }
-
-      <textarea
-        class="kc-textarea"
-        data-edit-text=${entryId}
-        aria-label=${L.note_placeholder}
-        placeholder=${L.note_placeholder}
-        maxlength="1000"
-        .value=${draft.text}
-        @input=${(ev: Event) =>
-          props.onUpdateEditField("text", (ev.target as HTMLTextAreaElement).value)}
-      ></textarea>
 
       ${
         draft.showBody
@@ -529,6 +560,230 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
   `;
 }
 
+function _renderDeleteConfirmBar(
+  props: TimelineItemProps,
+  entryId: string,
+  confirmDelText: string,
+  actionBusy: boolean,
+): TemplateResult {
+  const L = props.labels;
+  return html`
+    <div
+      class="kc-confirm-bar is-danger jr-confirm-bar"
+      role="region"
+      aria-label=${confirmDelText}
+      data-confirm-delete-entry=${entryId}
+    >
+      <span>${confirmDelText}</span>
+      <span class="kc-confirm-actions jr-confirm-actions">
+        <button
+          type="button"
+          class="kc-btn-secondary"
+          data-confirm-entry-cancel=${entryId}
+          ?disabled=${actionBusy}
+          @click=${props.onCancelDeleteEntry}
+        >
+          ${L.cancel_btn}
+        </button>
+        <button
+          type="button"
+          class="kc-btn-secondary is-danger"
+          data-confirm-entry-yes=${entryId}
+          ?disabled=${actionBusy}
+          @click=${() => props.onConfirmDeleteEntry(entryId)}
+        >
+          ${L.confirm_yes}
+        </button>
+      </span>
+    </div>
+  `;
+}
+
+function _renderRowActionMenu(
+  props: TimelineItemProps,
+  item: JournalTimelineItem,
+  entryContext: string,
+  isEditing: boolean,
+  actionBusy: boolean,
+): TemplateResult {
+  const { lang, labels: L } = props;
+  const entryId = item.entry_id;
+  const isMenuOpen = props.openMenuEntryId === entryId;
+  const menuLabel = `${L.entry_actions_btn}${formatDashSep(lang)}${entryContext}`;
+
+  return html`
+    <div class="jr-item-menu-wrap ${isMenuOpen ? "is-open" : ""}">
+      <button
+        type="button"
+        class="kc-icon-btn jr-row-menu-btn ${isMenuOpen ? "is-active" : ""}"
+        data-entry-menu-toggle=${entryId}
+        aria-haspopup="menu"
+        aria-expanded=${isMenuOpen ? "true" : "false"}
+        aria-label=${menuLabel}
+        title=${L.entry_actions_btn}
+        @click=${(ev: Event) => {
+          ev.stopPropagation();
+          props.onToggleEntryMenu(entryId);
+        }}
+      >
+        <ha-icon icon="mdi:dots-vertical" aria-hidden="true"></ha-icon>
+      </button>
+      ${
+        isMenuOpen
+          ? html`
+            <div
+              class="jr-row-menu"
+              role="menu"
+              data-entry-menu=${entryId}
+              aria-label=${menuLabel}
+              @click=${(ev: Event) => ev.stopPropagation()}
+              @keydown=${(ev: KeyboardEvent) => props.onMenuKeyDown(ev, entryId)}
+            >
+              <button
+                type="button"
+                class="jr-row-menu-item ${item.starred ? "is-starred" : ""}"
+                role="menuitemcheckbox"
+                aria-checked=${item.starred ? "true" : "false"}
+                data-star-entry=${entryId}
+                ?disabled=${actionBusy}
+                @click=${() => {
+                  props.onCloseEntryMenu(false);
+                  props.onToggleStarEntry(item);
+                }}
+              >
+                <ha-icon
+                  icon=${item.starred ? "mdi:star" : "mdi:star-outline"}
+                  aria-hidden="true"
+                ></ha-icon>
+                <span>${item.starred ? L.unstar_entry : L.star_entry}</span>
+              </button>
+              <button
+                type="button"
+                class="jr-row-menu-item"
+                role="menuitem"
+                data-edit-entry=${entryId}
+                aria-expanded=${isEditing ? "true" : "false"}
+                @click=${() => {
+                  props.onCloseEntryMenu(false);
+                  props.onToggleEditEntry(item);
+                }}
+              >
+                <ha-icon icon="mdi:pencil-outline" aria-hidden="true"></ha-icon>
+                <span>${L.edit_entry_btn}</span>
+              </button>
+              <button
+                type="button"
+                class="jr-row-menu-item is-danger"
+                role="menuitem"
+                data-delete-entry=${entryId}
+                @click=${() => {
+                  props.onCloseEntryMenu(false);
+                  props.onToggleConfirmDeleteEntry(entryId);
+                }}
+              >
+                <ha-icon icon="mdi:trash-can-outline" aria-hidden="true"></ha-icon>
+                <span>${L.delete_entry_btn}</span>
+              </button>
+            </div>
+          `
+          : nothing
+      }
+    </div>
+  `;
+}
+
+export interface PhaseGroupHeaderProps {
+  group: TimelinePhaseGroup;
+  labels: Readonly<Record<JournalCardI18nKey, string>>;
+  headerItemProps?: TimelineItemProps | null;
+}
+
+export function renderPhaseGroupHeader(
+  props: PhaseGroupHeaderProps,
+): TemplateResult | typeof nothing {
+  const { group, labels: L, headerItemProps } = props;
+  const headerEntry = group.headerEntry;
+  if (!group.phaseLabel && !headerEntry) return nothing;
+
+  const metaParts = [
+    group.durationDays != null ? `${group.durationDays} ${L.days_unit}` : "",
+    group.dateRange,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  if (headerEntry && headerItemProps) {
+    const entryId = headerEntry.entry_id;
+    const isEditing = headerItemProps.editingEntry?.entryId === entryId;
+    const isConfirmingDel = headerItemProps.confirmDeleteEntryId === entryId;
+    const isMenuOpen = headerItemProps.openMenuEntryId === entryId;
+    const actionBusy = Boolean(headerItemProps.submitting || headerItemProps.updatingEntry);
+    const title = group.phaseLabel || headerEntry.tag_labels?.[0] || L.tab_timeline;
+    const entryContext = [title, `${L.day_prefix} ${headerEntry.run_day}`]
+      .filter(Boolean)
+      .join(", ");
+
+    return html`
+      <div
+        class="jr-phase-head jr-item is-phase-header ${isEditing ? "is-editing" : ""} ${isMenuOpen ? "is-menu-open" : ""}"
+        data-phase-group=${group.phase || nothing}
+        data-entry-id=${entryId}
+      >
+        <div class="jr-phase-head-row">
+          <div class="jr-phase-head-info">
+            <span class="jr-phase-dot" style="--phase-color: ${group.color}" aria-hidden="true"></span>
+            <span class="jr-phase-title">${title}</span>
+            ${
+              headerEntry.starred
+                ? html`<ha-icon
+                  class="jr-starred-mark"
+                  icon="mdi:star"
+                  role="img"
+                  aria-label=${L.filter_starred}
+                  title=${L.filter_starred}
+                ></ha-icon>`
+                : nothing
+            }
+            ${
+              metaParts
+                ? html`<span class="jr-phase-meta kc-tabular">· ${metaParts}</span>`
+                : nothing
+            }
+            ${
+              headerEntry.text && !isEditing
+                ? html`<span class="jr-phase-note">· ${headerEntry.text}</span>`
+                : nothing
+            }
+          </div>
+          ${_renderRowActionMenu(headerItemProps, headerEntry, entryContext, isEditing, actionBusy)}
+        </div>
+        ${
+          isEditing && headerItemProps.editingEntry
+            ? _renderInlineEditForm(headerItemProps, headerItemProps.editingEntry)
+            : nothing
+        }
+        ${
+          isConfirmingDel
+            ? _renderDeleteConfirmBar(headerItemProps, entryId, L.confirm_delete_entry, actionBusy)
+            : nothing
+        }
+      </div>
+    `;
+  }
+
+  return html`
+    <div class="jr-phase-head" data-phase-group=${group.phase || nothing}>
+      <div class="jr-phase-head-row">
+        <div class="jr-phase-head-info">
+          <span class="jr-phase-dot" style="--phase-color: ${group.color}" aria-hidden="true"></span>
+          <span class="jr-phase-title">${group.phaseLabel}</span>
+          ${metaParts ? html`<span class="jr-phase-meta kc-tabular">· ${metaParts}</span>` : nothing}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
   const { item, lang, labels: L } = props;
   const ts = formatJournalTimestamp(item.timestamp_utc, lang);
@@ -540,6 +795,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
   const icon = item.primary_icon || tagIcon(item.primary_tag);
   const isEditing = props.editingEntry?.entryId === entryId;
   const isConfirmingDel = props.confirmDeleteEntryId === entryId;
+  const isMenuOpen = props.openMenuEntryId === entryId;
   const aiMeta = item.ai_metadata || null;
   const isAiEntry = Boolean(aiMeta);
   const hasBody = typeof item.body === "string" && item.body.trim().length > 0;
@@ -556,14 +812,16 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
   const entryContext = [primaryTitle, `${dayPrefix} ${item.run_day}`, item.phase_label]
     .filter(Boolean)
     .join(", ");
-  const footerParts = [ts, climate].filter(Boolean).join(" · ");
+  const whenParts = [tags.length > 0 ? `${dayPrefix} ${item.run_day}` : "", ts]
+    .filter(Boolean)
+    .join(" · ");
   const confirmDelText =
     mediaList.length > 0 ? L.confirm_delete_entry_with_photos : L.confirm_delete_entry;
   const actionBusy = Boolean(props.submitting || props.updatingEntry);
 
   return html`
     <div
-      class="kc-divider-item jr-item ${isAiEntry ? "is-ai-check" : ""} ${isEditing ? "is-editing" : ""}"
+      class="kc-divider-item jr-item ${isAiEntry ? "is-ai-check" : ""} ${isEditing ? "is-editing" : ""} ${isMenuOpen ? "is-menu-open" : ""}"
       style="--item-accent: ${accent}"
       data-entry-id=${entryId}
       data-ai-entry=${isAiEntry ? "true" : nothing}
@@ -572,44 +830,55 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
         <ha-icon icon=${icon}></ha-icon>
       </div>
       <div class="jr-item-body">
-        <div class="jr-item-meta">
-          ${
-            tags.length > 0
-              ? html`
-                <span class="jr-item-title">${tagLabels[0]}</span>
-                ${tags.slice(1).map((t, idx) => {
-                  const lbl = tagLabels[idx + 1] || t;
-                  return html`<span class="kc-chip is-compact is-muted jr-extra-tag-pill" data-entry-tag=${t}><span class="kc-chip-truncate">${lbl}</span></span>`;
-                })}
-              `
-              : html`<span class="jr-item-title kc-tabular">${dayPrefix} ${item.run_day}</span>`
-          }
-          ${
-            isAiEntry
-              ? html`<span class="kc-chip is-compact jr-ai-badge" data-ai-badge="true">
-                <ha-icon icon="mdi:creation" aria-hidden="true"></ha-icon>
-                <span>${L.ai_generated_badge}</span>
-              </span>`
-              : nothing
-          }
-          <span class="jr-item-sub kc-tabular">
-            ${tags.length > 0 ? ` · ${dayPrefix} ${item.run_day}` : ""} · ${item.phase_label}
-          </span>
-          ${cameraLabels.map(
-            (camLabel) =>
-              html`<span class="kc-chip is-compact is-muted jr-cam-pill"><span class="kc-chip-truncate">${camLabel}</span></span>`,
-          )}
-          ${
-            anyCameraExcluded
-              ? html`<ha-icon
-                class="jr-inline-excluded"
-                icon="mdi:movie-off-outline"
-                role="img"
-                title=${L.excluded_from_timelapse_badge}
-                aria-label=${L.excluded_from_timelapse_badge}
-              ></ha-icon>`
-              : nothing
-          }
+        <div class="jr-item-head">
+          <div class="jr-item-meta">
+            ${
+              tags.length > 0
+                ? html`
+                  <span class="jr-item-title">${tagLabels[0]}</span>
+                  ${tags.slice(1).map((t, idx) => {
+                    const lbl = tagLabels[idx + 1] || t;
+                    return html`<span class="kc-chip is-compact is-muted jr-extra-tag-pill" data-entry-tag=${t}><span class="kc-chip-truncate">${lbl}</span></span>`;
+                  })}
+                `
+                : html`<span class="jr-item-title kc-tabular">${dayPrefix} ${item.run_day}</span>`
+            }
+            ${
+              item.starred
+                ? html`<ha-icon
+                  class="jr-starred-mark"
+                  icon="mdi:star"
+                  role="img"
+                  aria-label=${L.filter_starred}
+                  title=${L.filter_starred}
+                ></ha-icon>`
+                : nothing
+            }
+            ${
+              isAiEntry
+                ? html`<span class="kc-chip is-compact jr-ai-badge" data-ai-badge="true">
+                  <ha-icon icon="mdi:creation" aria-hidden="true"></ha-icon>
+                  <span>${L.ai_generated_badge}</span>
+                </span>`
+                : nothing
+            }
+            ${cameraLabels.map(
+              (camLabel) =>
+                html`<span class="kc-chip is-compact is-muted jr-cam-pill"><span class="kc-chip-truncate">${camLabel}</span></span>`,
+            )}
+            ${
+              anyCameraExcluded
+                ? html`<ha-icon
+                  class="jr-inline-excluded"
+                  icon="mdi:movie-off-outline"
+                  role="img"
+                  title=${L.excluded_from_timelapse_badge}
+                  aria-label=${L.excluded_from_timelapse_badge}
+                ></ha-icon>`
+                : nothing
+            }
+          </div>
+          ${whenParts ? html`<span class="jr-item-when kc-tabular">${whenParts}</span>` : nothing}
         </div>
 
         ${
@@ -710,42 +979,9 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
             `
         }
 
-        ${footerParts ? html`<div class="jr-item-footer kc-tabular">${footerParts}</div>` : nothing}
+        ${climate ? html`<div class="jr-item-climate kc-tabular">${climate}</div>` : nothing}
 
-        ${
-          isConfirmingDel
-            ? html`
-              <div
-                class="kc-confirm-bar is-danger jr-confirm-bar"
-                role="region"
-                aria-label=${confirmDelText}
-                data-confirm-delete-entry=${entryId}
-              >
-                <span>${confirmDelText}</span>
-                <span class="kc-confirm-actions jr-confirm-actions">
-                  <button
-                    type="button"
-                    class="kc-btn-secondary"
-                    data-confirm-entry-cancel=${entryId}
-                    ?disabled=${actionBusy}
-                    @click=${props.onCancelDeleteEntry}
-                  >
-                    ${L.cancel_btn}
-                  </button>
-                  <button
-                    type="button"
-                    class="kc-btn-secondary is-danger"
-                    data-confirm-entry-yes=${entryId}
-                    ?disabled=${actionBusy}
-                    @click=${() => props.onConfirmDeleteEntry(entryId)}
-                  >
-                    ${L.confirm_yes}
-                  </button>
-                </span>
-              </div>
-            `
-            : nothing
-        }
+        ${isConfirmingDel ? _renderDeleteConfirmBar(props, entryId, confirmDelText, actionBusy) : nothing}
       </div>
 
       ${(() => {
@@ -813,44 +1049,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
         `;
       })()}
 
-      <div class="jr-item-actions">
-        <button
-          type="button"
-          class="kc-icon-btn jr-row-icon-btn jr-star-row-btn ${item.starred ? "is-starred" : ""}"
-          data-star-entry=${entryId}
-          aria-pressed=${item.starred ? "true" : "false"}
-          aria-label=${`${item.starred ? L.unstar_entry : L.star_entry}${formatDashSep(lang)}${entryContext}`}
-          title=${item.starred ? L.unstar_entry : L.star_entry}
-          ?disabled=${actionBusy}
-          @click=${() => props.onToggleStarEntry(item)}
-        >
-          <ha-icon
-            icon=${item.starred ? "mdi:star" : "mdi:star-outline"}
-            aria-hidden="true"
-          ></ha-icon>
-        </button>
-        <button
-          type="button"
-          class="kc-icon-btn jr-row-icon-btn"
-          data-edit-entry=${entryId}
-          aria-expanded=${isEditing ? "true" : "false"}
-          aria-label=${`${L.edit_entry_btn}${formatDashSep(lang)}${entryContext}`}
-          title=${L.edit_entry_btn}
-          @click=${() => props.onToggleEditEntry(item)}
-        >
-          <ha-icon icon="mdi:pencil-outline" aria-hidden="true"></ha-icon>
-        </button>
-        <button
-          type="button"
-          class="kc-icon-btn jr-row-icon-btn is-danger"
-          data-delete-entry=${entryId}
-          aria-label=${`${L.delete_entry_btn}${formatDashSep(lang)}${entryContext}`}
-          title=${L.delete_entry_btn}
-          @click=${() => props.onToggleConfirmDeleteEntry(entryId)}
-        >
-          <ha-icon icon="mdi:trash-can-outline" aria-hidden="true"></ha-icon>
-        </button>
-      </div>
+      ${_renderRowActionMenu(props, item, entryContext, isEditing, actionBusy)}
     </div>
   `;
 }

@@ -80,7 +80,8 @@ export const JOURNAL_BASE_STYLES = css`
   }
 
   .jr-toolbar-actions .kc-icon-btn.is-active,
-  .jr-view-controls .kc-icon-btn.is-active {
+  .jr-view-controls .kc-icon-btn.is-active,
+  .jr-meta-edit-btn.is-active {
     border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 52%, transparent);
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, transparent);
     color: var(--jr-primary-icon);
@@ -99,24 +100,48 @@ export const JOURNAL_BASE_STYLES = css`
     --kc-tip-offset-y: 0px;
   }
 
-  /* Layer 2: Unified Run Overview (Flat Info Strip + Sleek Phase Progress Bar) */
+  /* Layer 2: Calm Run Overview (1-Line Metadata + Conditional Facts + Sleek Phase Progress Bar) */
   .jr-run-summary {
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: 6px;
     padding-bottom: 11px;
     margin-bottom: 12px;
     border-bottom: 1px solid var(--kc-divider);
+  }
+
+  .jr-run-identity-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
   }
 
   .jr-run-identity {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px 12px;
+    gap: 2px 6px;
+    min-width: 0;
+    flex: 1 1 auto;
     font-size: var(--kc-font-s);
     line-height: 1.4;
     color: var(--secondary-text-color);
+  }
+
+  .jr-meta-sep {
+    color: var(--secondary-text-color);
+    opacity: 0.65;
+    user-select: none;
+  }
+
+  .jr-meta-edit-btn {
+    width: 30px;
+    height: 30px;
+    border-color: transparent;
+    background: transparent;
+    color: var(--secondary-text-color);
+    --mdc-icon-size: 16px;
   }
 
   .jr-status-inline {
@@ -150,26 +175,20 @@ export const JOURNAL_BASE_STYLES = css`
     font-weight: 600;
   }
 
-  .jr-meta-inline ha-icon {
-    --mdc-icon-size: 14px;
-    opacity: 0.78;
+  .jr-genetics-inline {
+    color: color-mix(in srgb, #10b981 50%, var(--primary-text-color));
+    font-weight: 500;
   }
 
-  .jr-genetics-inline ha-icon {
-    color: color-mix(in srgb, #10b981 62%, var(--primary-text-color));
-    opacity: 1;
-  }
-
-  .jr-genetics-inline.is-auto ha-icon {
-    color: #8b5cf6;
-    opacity: 1;
+  .jr-genetics-inline.is-auto {
+    color: color-mix(in srgb, #8b5cf6 62%, var(--primary-text-color));
   }
 
   .jr-run-facts {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px 14px;
+    gap: 2px 6px;
     font-size: var(--kc-font-xs);
     line-height: 1.4;
     color: var(--secondary-text-color);
@@ -178,34 +197,23 @@ export const JOURNAL_BASE_STYLES = css`
   .jr-fact {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-  }
-
-  .jr-fact ha-icon {
-    --mdc-icon-size: 14px;
-    opacity: 0.78;
   }
 
   .jr-fact.is-efficiency {
     font-weight: 600;
-    color: var(--primary-text-color);
-  }
-
-  .jr-fact.is-efficiency ha-icon {
-    color: var(--success-color, #43a047);
-    opacity: 1;
+    color: color-mix(in srgb, var(--success-color, #43a047) 52%, var(--primary-text-color));
   }
 
   /* Sleek Pill-Segmented Phase Progress Bar inside Run Overview */
   .jr-phase-progress {
-    margin-top: 6px;
+    margin-top: 2px;
   }
 
   .jr-macro-bar {
     display: flex;
     align-items: center;
     width: 100%;
-    height: 10px;
+    height: 8px;
     gap: 3px;
   }
 
@@ -213,7 +221,7 @@ export const JOURNAL_BASE_STYLES = css`
     position: relative;
     border: none;
     padding: 0;
-    height: 10px;
+    height: 8px;
     border-radius: var(--kc-radius-pill);
     cursor: pointer;
     transition: filter 0.14s ease, opacity 0.14s ease, transform 0.14s ease;
@@ -223,12 +231,12 @@ export const JOURNAL_BASE_STYLES = css`
   .jr-macro-seg::after {
     content: "";
     position: absolute;
-    inset: -8px 0;
+    inset: -9px 0;
   }
 
   .jr-macro-seg:hover {
     filter: brightness(1.08);
-    transform: scaleY(1.18);
+    transform: scaleY(1.22);
   }
 
   .jr-macro-seg.is-dimmed {
@@ -236,67 +244,9 @@ export const JOURNAL_BASE_STYLES = css`
   }
 
   .jr-macro-seg.is-selected {
-    transform: scaleY(1.25);
+    transform: scaleY(1.3);
     box-shadow: 0 0 0 2px var(--kc-surface-card), 0 0 0 3.5px var(--primary-color, #03a9f4);
     z-index: 1;
-  }
-
-  .jr-macro-legend {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 2px 6px;
-    margin-top: 7px;
-    margin-inline-start: -6px;
-  }
-
-  .jr-phase-legend-btn {
-    appearance: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--primary-text-color);
-    border-radius: var(--kc-radius-s);
-    padding: 3px 6px;
-    min-height: 28px;
-    font-family: inherit;
-    font-size: var(--kc-font-xs);
-    font-weight: 500;
-    cursor: pointer;
-    transition: background-color 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
-  }
-
-  .jr-phase-legend-btn:hover {
-    background: var(--kc-hover-bg);
-  }
-
-  .jr-phase-legend-btn.is-dimmed {
-    color: var(--secondary-text-color);
-  }
-
-  .jr-phase-legend-btn.is-dimmed .jr-dot {
-    opacity: 0.55;
-  }
-
-  .jr-phase-legend-btn.is-selected {
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 12%, transparent);
-    border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 45%, transparent);
-    font-weight: 600;
-  }
-
-  .jr-phase-legend-dur {
-    color: var(--secondary-text-color);
-  }
-
-  .jr-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--cat-color, var(--primary-color, #03a9f4));
-    display: inline-block;
-    flex-shrink: 0;
   }
 
 
@@ -415,48 +365,39 @@ export const JOURNAL_RESPONSIVE_STYLES = css`
   }
 
   @container jr-card (max-width: 480px) {
-    .jr-item:not(.is-editing) {
+    .jr-item:not(.is-editing):not(.is-phase-header) {
       display: grid;
-      grid-template-columns: 36px minmax(0, 1fr) auto;
+      grid-template-columns: 32px minmax(0, 1fr) auto;
       column-gap: 10px;
-      row-gap: 2px;
+      row-gap: 4px;
       align-items: start;
     }
-    .jr-item:not(.is-editing) .jr-item-icon {
+    .jr-item:not(.is-editing):not(.is-phase-header) .jr-item-icon {
       grid-column: 1;
       grid-row: 1;
     }
-    .jr-item:not(.is-editing) .jr-item-body {
+    .jr-item:not(.is-editing):not(.is-phase-header) .jr-item-body {
       grid-column: 2;
       grid-row: 1;
     }
-    .jr-item:not(.is-editing):not(:has(> .jr-inline-photo)) .jr-item-body {
-      grid-column: 2 / -1;
-    }
-    .jr-item:not(.is-editing) > .jr-inline-photo {
+    .jr-item:not(.is-editing):not(.is-phase-header) > .jr-item-menu-wrap {
       grid-column: 3;
       grid-row: 1;
-      width: 72px;
-      height: 54px;
-      align-self: center;
     }
-    .jr-item:not(.is-editing) > .jr-inline-photos {
+    .jr-item:not(.is-editing):not(.is-phase-header) > .jr-inline-photo {
+      grid-column: 2 / -1;
+      grid-row: 2;
+      width: 96px;
+      height: 68px;
+      align-self: start;
+      margin-top: 2px;
+    }
+    .jr-item:not(.is-editing):not(.is-phase-header) > .jr-inline-photos {
       grid-column: 2 / -1;
       grid-row: 2;
       max-width: none;
       justify-content: flex-start;
-      margin-top: 4px;
-    }
-    .jr-item:not(.is-editing) .jr-item-actions {
-      grid-column: 2 / -1;
-      grid-row: 2;
-      flex-direction: row;
-      justify-content: flex-end;
-      width: auto;
-      gap: 4px;
-    }
-    .jr-item:not(.is-editing):has(> .jr-inline-photos) .jr-item-actions {
-      grid-row: 3;
+      margin-top: 2px;
     }
   }
 
@@ -474,9 +415,9 @@ export const JOURNAL_RESPONSIVE_STYLES = css`
       grid-template-columns: repeat(4, minmax(0, 1fr));
     }
     .jr-inline-photo {
-      flex: 0 0 92px;
-      width: 92px;
-      height: 66px;
+      flex: 0 0 84px;
+      width: 84px;
+      height: 62px;
     }
   }
 
@@ -485,13 +426,14 @@ export const JOURNAL_RESPONSIVE_STYLES = css`
       animation: none;
     }
     .jr-cat-pill,
+    .jr-more-tags-btn,
     .jr-macro-seg,
-    .jr-phase-legend-btn,
     .jr-cal-cell,
     .jr-photo-card,
     .jr-photo-img,
     .jr-inline-photo,
-    .jr-row-icon-btn {
+    .jr-row-menu-btn,
+    .jr-row-menu-item {
       transition: none;
     }
   }

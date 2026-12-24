@@ -15,6 +15,7 @@ import {
   formatRangeStat,
   normalizeTagInput,
   parseOptionalTrichomeDraft,
+  partitionPresetTags,
   TAG_COLORS,
   tagColor,
   tagIcon,
@@ -26,6 +27,8 @@ import {
   datetimeLocalToIso,
   formatCalendarMonthLabel,
   formatShortDate,
+  groupTimelineByPhase,
+  isCompactPhaseChangeEntry,
   isoToDatetimeLocal,
   PHASE_COLORS,
   phaseColor,
@@ -416,6 +419,50 @@ describe("journal/formatters", () => {
     expect(parseOptionalTrichomeDraft("10.5", "79.5", "10").valid).toBe(false);
     expect(parseOptionalTrichomeDraft("-5", "95", "10").valid).toBe(false);
   });
+
+  it("partitions preset tags into primary quick tags vs. collapsed overflow tags", () => {
+    const presets = [
+      { id: "note", label: "Note", icon: "mdi:note-text-outline" },
+      { id: "watering_feeding", label: "Watering", icon: "mdi:watering-can-outline" },
+      { id: "training", label: "Training", icon: "mdi:content-cut" },
+      { id: "defoliation", label: "Defoliation", icon: "mdi:leaf-off" },
+      { id: "transplant", label: "Transplant", icon: "mdi:pot-outline" },
+      { id: "ipm", label: "IPM", icon: "mdi:shield-bug-outline" },
+      { id: "milestone", label: "Milestone", icon: "mdi:flag-variant-outline" },
+      { id: "trichome_check", label: "Trichomes", icon: "mdi:magnify" },
+    ];
+    // Collapsed: 5 primary quick tags shown, 3 hidden
+    const collapsed = partitionPresetTags(presets, ["note"], false);
+    expect(collapsed.visiblePresets.map((t) => t.id)).toEqual([
+      "note",
+      "watering_feeding",
+      "training",
+      "defoliation",
+      "trichome_check",
+    ]);
+    expect(collapsed.hiddenCount).toBe(3);
+
+    // Selected overflow tag stays visible even when collapsed
+    const withOverflowSelected = partitionPresetTags(presets, ["note", "ipm"], false);
+    expect(withOverflowSelected.visiblePresets.map((t) => t.id)).toContain("ipm");
+    expect(withOverflowSelected.hiddenCount).toBe(2);
+
+    // Expanded: all presets shown
+    const expanded = partitionPresetTags(presets, ["note"], true);
+    expect(expanded.visiblePresets).toHaveLength(8);
+    expect(expanded.hiddenCount).toBe(0);
+
+    // <= 5 presets or custom preset IDs fallback
+    expect(partitionPresetTags(presets.slice(0, 4), [], false).hiddenCount).toBe(0);
+    const customOnly = Array.from({ length: 7 }, (_, i) => ({
+      id: `custom_${i}`,
+      label: `Custom ${i}`,
+      icon: "mdi:tag",
+    }));
+    const fallback = partitionPresetTags(customOnly, [], false);
+    expect(fallback.visiblePresets).toHaveLength(5);
+    expect(fallback.hiddenCount).toBe(2);
+  });
 });
 
 describe("journal/timeline", () => {
@@ -735,6 +782,123 @@ describe("journal/timeline", () => {
     expect(feb2027[0].dayNum).toBe(1);
     expect(feb2027[27].dayNum).toBe(28);
   });
+
+  it("groups timeline entries into contiguous phase sections and folds bare phase_change entries", () => {
+    const run = makeRun({ status: "active", active_phase: "early_flower" });
+    const phases: JournalPhaseSegment[] = [
+      {
+        phase: "early_veg",
+        phase_label: "Early Veg",
+        started_at: "2026-06-01T08:00:00Z",
+        ended_at: "2026-06-08T08:00:00Z",
+        duration_days: 7,
+      },
+      {
+        phase: "early_flower",
+        phase_label: "Early Flower",
+        started_at: "2026-06-08T08:00:00Z",
+        ended_at: null,
+        duration_days: 6,
+      },
+      {
+        phase: "early_veg",
+        phase_label: "Early Veg",
+        started_at: "2026-06-15T08:00:00Z",
+        ended_at: "2026-06-15T18:00:00Z",
+        duration_days: 1,
+      },
+    ];
+    const items: JournalTimelineItem[] = [
+      makeTimelineItem({
+        entry_id: "ef-note",
+        phase: "early_flower",
+        phase_label: "Early Flower",
+        timestamp_utc: "2026-06-12T10:00:00Z",
+        tags: ["note"],
+        text: "Flower note",
+      }),
+      makeTimelineItem({
+        entry_id: "ef-phase-bare",
+        phase: "early_flower",
+        phase_label: "Early Flower",
+        timestamp_utc: "2026-06-08T08:00:00Z",
+        tags: ["phase_change"],
+        text: "",
+      }),
+      makeTimelineItem({
+        entry_id: "ef-phase-rich",
+        phase: "early_flower",
+        phase_label: "Early Flower",
+        timestamp_utc: "2026-06-08T09:00:00Z",
+        tags: ["phase_change"],
+        text: "With body",
+        body: "Extended markdown",
+      }),
+      makeTimelineItem({
+        entry_id: "ev-phase-bare",
+        phase: "early_veg",
+        phase_label: "",
+        timestamp_utc: "2026-06-01T08:00:00Z",
+        tags: ["phase_change"],
+        text: "",
+      }),
+      makeTimelineItem({
+        entry_id: "ev-note",
+        phase: "early_veg",
+        phase_label: "Early Veg",
+        timestamp_utc: "2026-06-03T10:00:00Z",
+        tags: ["note"],
+        text: "Veg note",
+      }),
+      makeTimelineItem({
+        entry_id: "orphan-phase",
+        phase: "unknown_phase",
+        phase_label: "Unknown",
+        timestamp_utc: "2026-06-16T10:00:00Z",
+        tags: ["phase_change"],
+        text: "",
+      }),
+    ];
+    const macro = buildMacroTimeline(run, phases, [], items, Date.parse("2026-06-14T12:00:00Z"));
+    expect(isCompactPhaseChangeEntry(items[1])).toBe(true);
+    expect(isCompactPhaseChangeEntry(items[2])).toBe(false);
+
+    const groups = groupTimelineByPhase(items, macro, run, "en", "ongoing");
+    expect(groups).toHaveLength(3);
+    // Group 0: early_flower -> ongoing, bare phase_change folded into headerEntry, rich phase_change stays in items
+    expect(groups[0].phase).toBe("early_flower");
+    expect(groups[0].isOngoing).toBe(true);
+    expect(groups[0].dateRange).toBe("ongoing");
+    expect(groups[0].headerEntry?.entry_id).toBe("ef-phase-bare");
+    expect(groups[0].items.map((i) => i.entry_id)).toEqual(["ef-note", "ef-phase-rich"]);
+    // Group 1: early_veg -> matched segment 1 (2026-06-01..08), backfilled phaseLabel from item 2
+    expect(groups[1].phaseLabel).toBe("Early Veg");
+    expect(groups[1].durationDays).toBe(7);
+    expect(groups[1].dateRange).toContain("–");
+    expect(groups[1].headerEntry?.entry_id).toBe("ev-phase-bare");
+    expect(groups[1].items.map((i) => i.entry_id)).toEqual(["ev-note"]);
+    // Group 2: no matching macro segment -> falls back to headerEntry date
+    expect(groups[2].durationDays).toBeNull();
+    expect(groups[2].dateRange.length).toBeGreaterThan(0);
+
+    // Same-day segment renders single date without range dash, and unmatched timestamp falls back to last segment
+    const sameDayGroup = groupTimelineByPhase(
+      [
+        makeTimelineItem({
+          entry_id: "late-ev",
+          phase: "early_veg",
+          phase_label: "Early Veg",
+          timestamp_utc: "2026-06-20T10:00:00Z",
+        }),
+      ],
+      macro,
+      run,
+      "en",
+      "ongoing",
+    );
+    expect(sameDayGroup[0].durationDays).toBe(1);
+    expect(sameDayGroup[0].dateRange).not.toContain("–");
+  });
 });
 
 describe("journal/actions", () => {
@@ -885,6 +1049,7 @@ describe("journal/actions", () => {
         entryId: "e-1",
         tags: ["training"],
         customTagInput: "",
+        showMoreTags: false,
         text: "ignored untrimmed",
         body: "",
         showBody: false,
@@ -920,6 +1085,7 @@ describe("journal/actions", () => {
         entryId: "e-2",
         tags: ["note"],
         customTagInput: "",
+        showMoreTags: false,
         text: "x",
         body: "",
         showBody: false,
@@ -1735,6 +1901,7 @@ describe("journal input validation & timeline edge cases", () => {
         entryId: "e-1",
         tags: ["trichome_check"],
         customTagInput: "",
+        showMoreTags: false,
         text: "Updated check",
         body: "",
         showBody: false,

@@ -602,7 +602,12 @@
     "photo_picker_hint": "Select up to {max} run photos to attach to this entry.",
     "photo_picker_max_reached": "Maximum {max} photos attached",
     "media_load_error": "Could not load media.",
-    "rh_unit": "RH"
+    "rh_unit": "RH",
+    "filter_btn": "Filter",
+    "entry_actions_btn": "Entry actions",
+    "more_tags_btn": "More tags",
+    "fewer_tags_btn": "Fewer tags",
+    "phase_ongoing": "ongoing"
   },
   "advisor": {
     "tiers": {
