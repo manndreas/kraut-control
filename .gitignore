@@ -31,6 +31,8 @@ node_modules/
 tools/demo_config/*
 !tools/demo_config/configuration.yaml
 !tools/demo_config/hops_tent*.jpg
+!tools/demo_config/fixtures/
+!tools/demo_config/fixtures/**
 
 # Type checkers & linters
 .mypy_cache/

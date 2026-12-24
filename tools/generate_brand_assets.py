@@ -1,7 +1,7 @@
 """Generate KrautControl brand SVGs and PNGs from parametric vector source.
 
 Writes editable SVG sources to ``docs/images/brand/``, Retina README/doc banners
-to ``docs/images/logo-banner*.png``, and Home Assistant local brand icons to
+to ``docs/images/logo-banner-flipped*.png``, and Home Assistant local brand icons to
 ``custom_components/kraut_control/brand/``.
 
 Requires ``rsvg-convert`` (librsvg) on ``PATH`` and Pillow.
@@ -330,15 +330,25 @@ def solve_tagline_spacing(
     return (lo_ls + hi_ls) / 2.0
 
 
-def build_banner_svg(
-    dark: bool,
-    flipped: bool,
-    crop_box: tuple[int, int, int, int] | None = None,
-) -> str:
-    """Build editable SVG for a KrautControl banner (optionally cropped to tight viewBox)."""
-    w_raw, h_raw = 1680, 280
+BANNER_RAW_W = 1680
+BANNER_RAW_H = 280
+
+
+def wrap_banner_svg(inner: str, *, vx: int, vy: int, vw: int, vh: int) -> str:
+    """Wrap banner SVG inner markup in an explicit ``<svg>`` viewBox header."""
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{vw}" height="{vh}" '
+        f'viewBox="{vx} {vy} {vw} {vh}" role="img" aria-label="KrautControl banner">\n'
+        f"{inner}"
+        "</svg>\n"
+    )
+
+
+def build_banner_inner(*, dark: bool) -> str:
+    """Build editable inner SVG markup for the KrautControl flipped banner."""
+    w_raw, h_raw = BANNER_RAW_W, BANNER_RAW_H
     palette = DARK_PALETTE if dark else LIGHT_PALETTE
-    pid = f"kc-{'d' if dark else 'l'}-{'f' if flipped else 'n'}"
+    pid = f"kc-{'d' if dark else 'l'}-f"
 
     shield_size = 240.0
     shield_y = (h_raw - shield_size) / 2.0
@@ -358,13 +368,8 @@ def build_banner_svg(
     icon_gap = 43.0
     total_w = shield_size + icon_gap + wordmark_w
     start_x = (w_raw - total_w) / 2.0
-
-    if not flipped:
-        shield_x = start_x
-        word_x = start_x + shield_size + icon_gap
-    else:
-        word_x = start_x
-        shield_x = start_x + wordmark_w + icon_gap
+    word_x = start_x
+    shield_x = start_x + wordmark_w + icon_gap
 
     k_markup, _ = build_leaf_k(
         word_x,
@@ -416,15 +421,7 @@ def build_banner_svg(
     scale = shield_size / 256.0
     shield_inner = build_shield_inner(f"{pid}-s")
 
-    if crop_box is None:
-        vx, vy, vw, vh = 0, 0, w_raw, h_raw
-    else:
-        vx, vy, x1, y1 = crop_box
-        vw, vh = x1 - vx, y1 - vy
-
     return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{vw}" height="{vh}" '
-        f'viewBox="{vx} {vy} {vw} {vh}" role="img" aria-label="KrautControl banner">\n'
         f'  <g transform="translate({shield_x:.2f}, {shield_y:.2f}) scale({scale:.6f})">\n'
         f"{shield_inner}\n"
         "  </g>\n"
@@ -432,7 +429,6 @@ def build_banner_svg(
         f'  <text x="{left_x:.2f}" y="{tagline_y:.1f}" font-family="Avenir Next, \'Segoe UI\', system-ui, sans-serif" font-weight="600" font-size="{tag_size:.1f}" letter-spacing="{opt_ls:.4f}" fill="{palette.tagline}">{left_str}</text>\n'
         f'  <circle cx="{dot_cx:.2f}" cy="{dot_cy:.2f}" r="{dot_r:.1f}" fill="{palette.dot}"/>\n'
         f'  <text x="{right_x:.2f}" y="{tagline_y:.1f}" font-family="Avenir Next, \'Segoe UI\', system-ui, sans-serif" font-weight="600" font-size="{tag_size:.1f}" letter-spacing="{opt_ls:.4f}" fill="{palette.tagline}">{right_str}</text>\n'
-        "</svg>\n"
     )
 
 
@@ -481,39 +477,33 @@ def generate_all(scale: float = 1.0) -> None:
         im.save(out_path, format="PNG", optimize=True)
         print(f"Wrote {out_path.relative_to(REPO_ROOT)} ({im.size[0]}x{im.size[1]}, RGBA)")
 
-    # 2. Banners (normal & flipped, Light & Dark) — tight SVG viewBox + PNGs
-    for flipped in (False, True):
-        svg_l_raw = build_banner_svg(dark=False, flipped=flipped)
-        svg_d_raw = build_banner_svg(dark=True, flipped=flipped)
-        raw_l = render_svg_to_image(svg_l_raw)
-        raw_d = render_svg_to_image(svg_d_raw)
-        crop = compute_shared_crop(raw_l, raw_d)
-        vx, vy, x1, y1 = crop
-        vw, vh = x1 - vx, y1 - vy
-        crop_w = int(round(vw * scale))
-        crop_h = int(round(vh * scale))
+    # 2. Flipped Light & Dark README banners — shared tight SVG viewBox + PNGs
+    inner_l = build_banner_inner(dark=False)
+    inner_d = build_banner_inner(dark=True)
+    raw_l = render_svg_to_image(
+        wrap_banner_svg(inner_l, vx=0, vy=0, vw=BANNER_RAW_W, vh=BANNER_RAW_H)
+    )
+    raw_d = render_svg_to_image(
+        wrap_banner_svg(inner_d, vx=0, vy=0, vw=BANNER_RAW_W, vh=BANNER_RAW_H)
+    )
+    vx, vy, x1, y1 = compute_shared_crop(raw_l, raw_d)
+    vw, vh = x1 - vx, y1 - vy
+    crop_w = int(round(vw * scale))
+    crop_h = int(round(vh * scale))
 
-        raw_header = '<svg xmlns="http://www.w3.org/2000/svg" width="1680" height="280" viewBox="0 0 1680 280"'
-        crop_header = f'<svg xmlns="http://www.w3.org/2000/svg" width="{vw}" height="{vh}" viewBox="{vx} {vy} {vw} {vh}"'
+    for stem, inner in (
+        ("logo-banner-flipped", inner_l),
+        ("logo-banner-flipped-dark", inner_d),
+    ):
+        cropped_svg = wrap_banner_svg(inner, vx=vx, vy=vy, vw=vw, vh=vh)
+        svg_path = BRAND_SVG_DIR / f"{stem}.svg"
+        svg_path.write_text(cropped_svg, encoding="utf-8")
+        print(f"Wrote {svg_path.relative_to(REPO_ROOT)}")
 
-        for dark, raw_svg in ((False, svg_l_raw), (True, svg_d_raw)):
-            stem = "logo-banner"
-            if flipped:
-                stem += "-flipped"
-            if dark:
-                stem += "-dark"
-
-            cropped_svg = raw_svg.replace(raw_header, crop_header, 1)
-            svg_path = BRAND_SVG_DIR / f"{stem}.svg"
-            svg_path.write_text(cropped_svg, encoding="utf-8")
-            print(f"Wrote {svg_path.relative_to(REPO_ROOT)}")
-
-            png_im = render_svg_to_image(cropped_svg, width=crop_w, height=crop_h)
-            png_path = DOCS_IMAGES_DIR / f"{stem}.png"
-            png_im.save(png_path, format="PNG", optimize=True)
-            print(
-                f"Wrote {png_path.relative_to(REPO_ROOT)} ({png_im.size[0]}x{png_im.size[1]}, RGBA)"
-            )
+        png_im = render_svg_to_image(cropped_svg, width=crop_w, height=crop_h)
+        png_path = DOCS_IMAGES_DIR / f"{stem}.png"
+        png_im.save(png_path, format="PNG", optimize=True)
+        print(f"Wrote {png_path.relative_to(REPO_ROOT)} ({png_im.size[0]}x{png_im.size[1]}, RGBA)")
 
 
 def main() -> None:

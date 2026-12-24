@@ -1,5 +1,12 @@
 import { defineConfig } from "vitest/config";
 
+const STRICT_THRESHOLDS = {
+  statements: 96,
+  branches: 92,
+  functions: 95,
+  lines: 98,
+} as const;
+
 export default defineConfig({
   test: {
     pool: "threads",
@@ -18,102 +25,15 @@ export default defineConfig({
         branches: 88,
         functions: 92,
         lines: 95,
-        "frontend/src/cards/field_guide/*.ts": {
-          statements: 96,
-          branches: 92,
-          functions: 95,
-          lines: 98,
-        },
-        "frontend/src/controllers/*.ts": {
-          statements: 96,
-          branches: 92,
-          functions: 95,
-          lines: 98,
-        },
-        "frontend/src/{errors,export_client,markdown,registry,strategy,toast}.ts": {
-          statements: 96,
-          branches: 92,
-          functions: 95,
-          lines: 98,
-        },
-        "frontend/src/shared/*.ts": {
-          statements: 96,
-          branches: 92,
-          functions: 95,
-          lines: 98,
-        },
-        "frontend/src/cards/climate_chart/{plot_model,series}.ts": {
-          statements: 96,
-          branches: 92,
-          functions: 95,
-          lines: 98,
-        },
-        "frontend/src/cards/actuators/helpers.ts": {
-          statements: 96,
-          branches: 92,
-          functions: 95,
-          lines: 98,
-        },
-        "frontend/src/cards/camera/helpers.ts": {
-          statements: 96,
-          branches: 92,
-          functions: 95,
-          lines: 98,
-        },
-        "frontend/src/cards/curing/helpers.ts": {
-          statements: 96,
-          branches: 92,
-          functions: 95,
-          lines: 98,
-        },
-        "frontend/src/cards/irrigation/helpers.ts": {
-          statements: 96,
-          branches: 92,
-          functions: 95,
-          lines: 98,
-        },
-        "frontend/src/cards/light_cycle/geometry.ts": {
-          statements: 96,
-          branches: 92,
-          functions: 95,
-          lines: 98,
-        },
-        "frontend/src/cards/phase_tip/helpers.ts": {
-          statements: 96,
-          branches: 92,
-          functions: 95,
-          lines: 98,
-        },
-        "frontend/src/cards/run/helpers.ts": {
-          statements: 96,
-          branches: 92,
-          functions: 95,
-          lines: 98,
-        },
-        "frontend/src/cards/settings/helpers.ts": {
-          statements: 96,
-          branches: 92,
-          functions: 95,
-          lines: 98,
-        },
-        "frontend/src/cards/status/helpers.ts": {
-          statements: 96,
-          branches: 92,
-          functions: 95,
-          lines: 98,
-        },
-        "frontend/src/cards/overview/helpers.ts": {
-          statements: 96,
-          branches: 92,
-          functions: 95,
-          lines: 98,
-        },
-        "frontend/src/cards/journal/{actions,formatters,timeline}.ts": {
-          statements: 96,
-          branches: 92,
-          functions: 95,
-          lines: 98,
-        },
+        "frontend/src/cards/field_guide/*.ts": STRICT_THRESHOLDS,
+        "frontend/src/controllers/*.ts": STRICT_THRESHOLDS,
+        "frontend/src/{errors,export_client,markdown,registry,strategy,toast}.ts":
+          STRICT_THRESHOLDS,
+        "frontend/src/shared/*.ts": STRICT_THRESHOLDS,
+        "frontend/src/cards/climate_chart/{plot_model,series}.ts": STRICT_THRESHOLDS,
+        "frontend/src/cards/*/helpers.ts": STRICT_THRESHOLDS,
+        "frontend/src/cards/light_cycle/geometry.ts": STRICT_THRESHOLDS,
+        "frontend/src/cards/journal/{actions,formatters,timeline}.ts": STRICT_THRESHOLDS,
         "frontend/src/cards/journal/*_controller.ts": {
           statements: 89,
           branches: 76,

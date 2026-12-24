@@ -38,26 +38,11 @@ Full local check (mirrors `.github/workflows/ci.yml`):
   bundle, SVGs); run `make install-hooks` once to wire it into
   `.git/hooks/pre-push`
 
-Or run individual checks directly:
+Individual `Makefile` targets (run `make help` for the full list):
 
 ```bash
-ruff format --check custom_components tests tools
-ruff check custom_components tests tools
-make hygiene
-mypy
-python tools/generate_ws_types.py --check
-python tools/generate_export_schema.py --check
-python tools/sync_translations.py --check
-npm run format:check
-npm run typecheck
-npm run build:check
-git ls-files -z -- '*.js' '*.mjs' | xargs -0 -P 4 -n 1 node --check
-node tools/generate_guide_svgs.mjs --check
-npm run test:cov
-npm run test:browser
-python -m tools.simulate_climate --hours 24
-pytest -n auto --dist worksteal --cov --cov-report=term
-git ls-files -z -- '*.md' | xargs -0 ./node_modules/.bin/markdownlint-cli2
+make lint hygiene mypy export-schema-check i18n-check ws-types-check svg-check
+make js-check docs-lint simulate test test-browser
 ```
 
 ## Repository Map

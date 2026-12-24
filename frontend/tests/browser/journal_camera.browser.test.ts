@@ -493,7 +493,7 @@ test("kraut-control-camera-card fits 360px/412px with zero overflow, fixed 16:9 
       states: {
         "camera.cam_top": {
           state: "idle",
-          attributes: { entity_picture: "/docs/images/logo-banner.png" },
+          attributes: { entity_picture: "/docs/images/logo-banner-flipped.png" },
         },
         "camera.cam_side": {
           state: "idle",
@@ -624,7 +624,7 @@ test("kraut-control-camera-card enforces >=24px overlay/toast-link targets and z
       states: {
         "camera.cam_top": {
           state: "idle",
-          attributes: { entity_picture: "/docs/images/logo-banner.png" },
+          attributes: { entity_picture: "/docs/images/logo-banner-flipped.png" },
         },
         "sensor.camera_tent_status": { state: "optimal" },
       },

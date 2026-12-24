@@ -1,4 +1,4 @@
-"""Run only the local CI checks affected by branch and working-tree changes."""
+"""Single source of truth for CI change classification, repo hygiene, and local selective checks."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -14,6 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 _GLOBAL_RE = re.compile(
     r"^(\.github/workflows/ci\.yml|pyproject\.toml|uv\.lock|package\.json|package-lock\.json|Makefile)$"
 )
+_HA_META_RE = re.compile(r"^(custom_components/|blueprints/|hacs\.json$|README\.md$)")
 _PYTHON_RE = re.compile(
     r"^(custom_components/|tests/|tools/|blueprints/|\.github/.*\.ya?ml$|hacs\.json$|CHANGELOG\.md$|docs/schemas/)"
 )
@@ -36,12 +38,20 @@ _BROWSER_RE = re.compile(
     r"custom_components/kraut_control/strings\.json$)"
 )
 _DOCS_RE = re.compile(r"(\.md$|^\.markdownlint-cli2\.jsonc$)")
+_SCREENSHOT_UI_RE = re.compile(
+    r"^(frontend/src/|"
+    r"custom_components/kraut_control/frontend/dashboard/|"
+    r"custom_components/kraut_control/frontend/widgets/|"
+    r"custom_components/kraut_control/locale/|"
+    r"custom_components/kraut_control/strings\.json$)"
+)
+_SCREENSHOT_DOCS_RE = re.compile(r"^docs/images/screenshots/")
 
 
-def _git_lines(*args: str) -> list[str]:
+def _git_lines(*args: str, repo_root: Path = REPO_ROOT) -> list[str]:
     proc = subprocess.run(
         ["git", *args],
-        cwd=REPO_ROOT,
+        cwd=repo_root,
         capture_output=True,
         text=True,
         check=False,
@@ -51,21 +61,97 @@ def _git_lines(*args: str) -> list[str]:
     return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
 
 
-def collect_changed_files(base: str) -> list[str]:
+def check_hygiene(repo_root: Path = REPO_ROOT) -> list[str]:
+    """Verify repository hygiene invariants (CodeQL workflow presence, tracked executable bits)."""
+    errors: list[str] = []
+    if not (repo_root / ".github" / "workflows" / "codeql.yml").is_file():
+        errors.append("CodeQL workflow is missing (.github/workflows/codeql.yml)")
+
+    proc = subprocess.run(
+        ["git", "ls-files", "-s"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        errors.append(f"git ls-files -s failed with exit code {proc.returncode}")
+        return errors
+
+    bad_exec: list[str] = []
+    for line in proc.stdout.splitlines():
+        mode, _oid, rest = line.split(" ", 2)
+        _stage, rel_path = rest.split("\t", 1)
+        if mode == "100755":
+            full_path = repo_root / rel_path
+            if full_path.is_file() and not full_path.read_bytes().startswith(b"#!"):
+                bad_exec.append(rel_path)
+    if bad_exec:
+        errors.append(f"Unexpected executable bit on tracked files: {bad_exec[:10]}")
+    return errors
+
+
+def collect_changed_files(base: str, *, repo_root: Path = REPO_ROOT) -> list[str]:
     """Return sorted unique changed paths across branch commits and working tree."""
     files: set[str] = set()
-    merge_base = _git_lines("merge-base", "HEAD", base)
+    merge_base = _git_lines("merge-base", "HEAD", base, repo_root=repo_root)
     if merge_base:
-        files.update(_git_lines("diff", "--name-only", f"{merge_base[0]}...HEAD"))
-    files.update(_git_lines("diff", "--name-only", "HEAD"))
-    files.update(_git_lines("ls-files", "--others", "--exclude-standard"))
+        files.update(
+            _git_lines("diff", "--name-only", f"{merge_base[0]}...HEAD", repo_root=repo_root)
+        )
+    files.update(_git_lines("diff", "--name-only", "HEAD", repo_root=repo_root))
+    files.update(_git_lines("ls-files", "--others", "--exclude-standard", repo_root=repo_root))
     return sorted(files)
+
+
+def collect_pr_changed_files(
+    base_sha: str, head_sha: str, *, repo_root: Path = REPO_ROOT
+) -> list[str]:
+    """Return sorted unique paths changed between ``base_sha`` and ``head_sha``."""
+    if not base_sha or not head_sha:
+        return []
+    return sorted(
+        set(_git_lines("diff", "--name-only", f"{base_sha}...{head_sha}", repo_root=repo_root))
+    )
+
+
+def classify_changes(
+    changed: Sequence[str], *, event_name: str = "pull_request"
+) -> dict[str, bool]:
+    """Classify changed paths into CI job trigger booleans."""
+    if event_name != "pull_request" or not changed or any(_GLOBAL_RE.search(p) for p in changed):
+        return {
+            "ha_meta": True,
+            "python": True,
+            "docs_only_py": False,
+            "frontend": True,
+            "frontend_browser": True,
+            "docs": True,
+        }
+
+    has_python = any(_PYTHON_RE.search(p) for p in changed)
+    docs_only_py = not has_python and any(_DOCS_ONLY_PY_RE.search(p) for p in changed)
+    return {
+        "ha_meta": any(_HA_META_RE.search(p) for p in changed),
+        "python": has_python,
+        "docs_only_py": docs_only_py,
+        "frontend": any(_FRONTEND_RE.search(p) for p in changed),
+        "frontend_browser": any(_BROWSER_RE.search(p) for p in changed),
+        "docs": any(_DOCS_RE.search(p) for p in changed),
+    }
+
+
+def find_stale_screenshot_triggers(changed: Sequence[str]) -> list[str]:
+    """Return changed UI/locale paths when README screenshots were not updated alongside them."""
+    if any(_SCREENSHOT_DOCS_RE.search(p) for p in changed):
+        return []
+    return [p for p in changed if _SCREENSHOT_UI_RE.search(p)]
 
 
 def select_targets(
     changed: list[str], *, include_browser: bool, quiet: bool
 ) -> tuple[list[str], bool]:
-    """Map changed file paths to (make_targets, run_docs_only_pytest)."""
+    """Map changed file paths to ``(make_targets, run_docs_only_pytest)``."""
     if not changed:
         return [], False
     if any(_GLOBAL_RE.search(path) for path in changed):
@@ -73,24 +159,68 @@ def select_targets(
             return ["check-full"], False
         return ["check-ai" if quiet else "check"], False
 
+    flags = classify_changes(changed, event_name="pull_request")
     targets: list[str] = ["hygiene"]
-    has_python = any(_PYTHON_RE.search(path) for path in changed)
-    docs_only_py = not has_python and any(_DOCS_ONLY_PY_RE.search(path) for path in changed)
-    has_frontend = any(_FRONTEND_RE.search(path) for path in changed)
-    has_browser = include_browser and any(_BROWSER_RE.search(path) for path in changed)
-    has_docs = any(_DOCS_RE.search(path) for path in changed)
-
-    if has_python:
+    if flags["python"]:
         targets.extend(["lint", "mypy"])
-    if has_frontend:
+    if flags["frontend"]:
         targets.extend(["export-schema-check", "i18n-check", "js-check"])
-    if has_docs:
+    if flags["docs"]:
         targets.append("docs-lint")
-    if has_python:
+    if flags["python"]:
         targets.extend(["simulate", "test"])
-    if has_browser:
+    if include_browser and flags["frontend_browser"]:
         targets.append("test-browser")
-    return targets, docs_only_py
+    return targets, flags["docs_only_py"]
+
+
+def emit_github_outputs(
+    *,
+    event_name: str,
+    base_sha: str,
+    head_sha: str,
+    github_output: Path | None,
+    step_summary: Path | None,
+    repo_root: Path = REPO_ROOT,
+) -> dict[str, bool]:
+    """Compute CI path flags + non-blocking screenshot staleness hint for GitHub Actions."""
+    changed = (
+        collect_pr_changed_files(base_sha, head_sha, repo_root=repo_root)
+        if event_name == "pull_request"
+        else []
+    )
+    flags = classify_changes(changed, event_name=event_name)
+    lines = [f"{k}={'true' if v else 'false'}" for k, v in flags.items()]
+    for line in lines:
+        print(line)
+    if github_output is not None:
+        with github_output.open("a", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+
+    if event_name == "pull_request":
+        ui_changed = find_stale_screenshot_triggers(changed)
+        if ui_changed:
+            print(
+                "::notice title=Screenshots may be stale::UI, dashboard, or locale files "
+                "changed without updating docs/images/screenshots/. Run `make screenshots` "
+                "if visible UI changed."
+            )
+            summary = (
+                "### Screenshots May Be Stale (Non-Blocking Hint)\n\n"
+                "This PR modifies frontend, dashboard, or locale files without touching "
+                "`docs/images/screenshots/`.\n"
+                "If the visible UI changed noticeably, refresh the light/dark screenshots "
+                "with `make screenshots`.\n\n"
+                "<details><summary>Changed UI / locale files</summary>\n\n"
+                "```text\n" + "\n".join(ui_changed) + "\n```\n</details>\n"
+            )
+        else:
+            summary = "Screenshot staleness check: no unreflected UI/locale changes detected.\n"
+        if step_summary is not None:
+            with step_summary.open("a", encoding="utf-8") as fh:
+                fh.write(summary)
+
+    return flags
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -98,7 +228,37 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", default="main", help="Base ref to diff against (default: main)")
     parser.add_argument("--quiet", action="store_true", help="Enable compact AI-friendly output")
     parser.add_argument("--browser", action="store_true", help="Include Chromium browser tests")
+    parser.add_argument(
+        "--hygiene",
+        action="store_true",
+        help="Run repository hygiene checks (CodeQL workflow and tracked executable bits).",
+    )
+    parser.add_argument(
+        "--github-output",
+        action="store_true",
+        help="Emit CI path-filter outputs to GITHUB_OUTPUT and screenshot-staleness summary.",
+    )
     args = parser.parse_args(argv)
+
+    if args.hygiene:
+        errors = check_hygiene()
+        if errors:
+            for err in errors:
+                print(f"HYGIENE ERROR: {err}", file=sys.stderr)
+            return 1
+        return 0
+
+    if args.github_output:
+        out_env = os.environ.get("GITHUB_OUTPUT", "").strip()
+        sum_env = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
+        emit_github_outputs(
+            event_name=os.environ.get("EVENT_NAME", ""),
+            base_sha=os.environ.get("BASE_SHA", ""),
+            head_sha=os.environ.get("HEAD_SHA", ""),
+            github_output=Path(out_env) if out_env else None,
+            step_summary=Path(sum_env) if sum_env else None,
+        )
+        return 0
 
     quiet = args.quiet or os.environ.get("QUIET") == "1"
     changed = collect_changed_files(args.base)

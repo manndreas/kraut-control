@@ -35,46 +35,9 @@ from custom_components.kraut_control.i18n import (
     t_or,
     t_section,
 )
+from tools.sync_translations import validate_json_tree_parity, validate_terminology
 
 _LOCALE_DIR = Path(__file__).resolve().parents[3] / "custom_components" / "kraut_control" / "locale"
-_PH_RE = re.compile(r"\{[a-zA-Z0-9_]+(?::[^}]+)?\}")
-
-
-def _flatten_locale(payload: Any, prefix: str = "") -> dict[str, Any]:
-    leaves: dict[str, Any] = {}
-    if isinstance(payload, dict):
-        for key, value in payload.items():
-            path = f"{prefix}.{key}" if prefix else key
-            if isinstance(value, dict):
-                leaves.update(_flatten_locale(value, path))
-            else:
-                leaves[path] = value
-    return leaves
-
-
-def _assert_locale_parity(
-    path: Path,
-    en_leaves: dict[str, Any],
-    disallowed: str,
-) -> None:
-    raw = path.read_text(encoding="utf-8")
-    assert disallowed not in raw.lower(), f"Disallowed genus term in {path.name}"
-    loc_data = json.loads(raw)
-    loc_leaves = _flatten_locale(loc_data)
-    assert set(loc_leaves) == set(en_leaves), f"Key mismatch in {path.name}"
-    for key, en_val in en_leaves.items():
-        loc_val = loc_leaves[key]
-        assert type(loc_val) is type(en_val), f"Type mismatch at {path.name}:{key}"
-        if isinstance(en_val, list):
-            assert len(loc_val) == len(en_val), f"List length mismatch at {path.name}:{key}"
-            for idx, (e_item, l_item) in enumerate(zip(en_val, loc_val, strict=True)):
-                assert set(_PH_RE.findall(l_item)) == set(_PH_RE.findall(e_item)), (
-                    f"Placeholder mismatch at {path.name}:{key}[{idx}]"
-                )
-        elif isinstance(en_val, str):
-            assert set(_PH_RE.findall(loc_val)) == set(_PH_RE.findall(en_val)), (
-                f"Placeholder mismatch at {path.name}:{key}"
-            )
 
 
 def _extract_safety_event_codes(node: ast.Call) -> set[str]:
@@ -151,12 +114,9 @@ def test_locale_files_parity_placeholders_enums_and_terminology() -> None:
     assert {p.stem for p in locale_files} == {"en", "de"}
     assert available_locales() == ("en", "de")
 
+    assert validate_json_tree_parity(_LOCALE_DIR / "en.json", locale_files) == []
+    assert validate_terminology(locale_files) == []
     en_data = json.loads((_LOCALE_DIR / "en.json").read_text(encoding="utf-8"))
-    en_leaves = _flatten_locale(en_data)
-    disallowed = "ca" + "nna" + "bi" + "s"
-
-    for path in locale_files:
-        _assert_locale_parity(path, en_leaves, disallowed)
 
     # Enum & chapter coverage in runtime locale catalogs
     assert set(en_data["phases"]) == {p.value for p in GrowthPhase}
@@ -244,38 +204,19 @@ def test_field_guide_locale_catalogs_parity_and_terminology() -> None:
     fg_dir = _LOCALE_DIR / "field_guide"
     fg_files = sorted(fg_dir.glob("*.json"))
     assert {p.stem for p in fg_files} == set(available_locales())
+    assert validate_json_tree_parity(fg_dir / "en.json", fg_files) == []
+    assert validate_terminology(fg_files) == []
 
     en_fg = json.loads((fg_dir / "en.json").read_text(encoding="utf-8"))
-    en_ui_leaves = _flatten_locale(en_fg["ui"])
     en_zone_ids = [z["id"] for z in en_fg["triage_zones"]]
     en_sym_ids = [[s["id"] for s in z["symptoms"]] for z in en_fg["triage_zones"]]
     en_chap_nums = [c["num"] for c in en_fg["chapters"]]
-    disallowed = "ca" + "nna" + "bi" + "s"
     guide_root = _LOCALE_DIR.parents[2] / "docs" / "guide"
 
     for path in fg_files:
-        raw = path.read_text(encoding="utf-8")
-        assert disallowed not in raw.lower(), f"Disallowed genus term in {path.name}"
-        data = json.loads(raw)
+        data = json.loads(path.read_text(encoding="utf-8"))
         docs_lang = data["docs_lang"]
         assert (guide_root / docs_lang / data["glossary_file"]).is_file()
-
-        # UI strings: exact key, type, list-length & placeholder parity
-        ui_leaves = _flatten_locale(data["ui"])
-        assert set(ui_leaves) == set(en_ui_leaves), f"UI key mismatch in {path.name}"
-        for key, en_val in en_ui_leaves.items():
-            loc_val = ui_leaves[key]
-            assert type(loc_val) is type(en_val), f"UI type mismatch at {path.name}:{key}"
-            if isinstance(en_val, list):
-                assert len(loc_val) == len(en_val), f"UI list length mismatch at {path.name}:{key}"
-                for idx, (e_item, l_item) in enumerate(zip(en_val, loc_val, strict=True)):
-                    assert set(_PH_RE.findall(l_item)) == set(_PH_RE.findall(e_item)), (
-                        f"Placeholder mismatch at {path.name}:{key}[{idx}]"
-                    )
-            elif isinstance(en_val, str):
-                assert set(_PH_RE.findall(loc_val)) == set(_PH_RE.findall(en_val)), (
-                    f"Placeholder mismatch at {path.name}:{key}"
-                )
 
         # Triage zones & symptoms parity + valid handbook links
         assert [z["id"] for z in data["triage_zones"]] == en_zone_ids
