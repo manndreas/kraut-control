@@ -1,6 +1,6 @@
 # Home Assistant Integration Quality Scale
 
-Repository review date: **December 23, 2026** (`v0.13.0+`).
+Repository review date: **December 24, 2026** (`v0.14.0`).
 
 This document records an internal assessment of **KrautControl** (`kraut_control`)
 against the official Home Assistant

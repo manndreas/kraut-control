@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-24
+
 ### Added
 
 - **Manual Target Operating Mode (`operating_mode: manual`):** Set direct live
@@ -1178,7 +1180,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `set_phase_day`, `finish_run`), energy and cost tracking, automation
   triggers/conditions, interactive Repair wizards, and 10 UI languages.
 
-[Unreleased]: https://github.com/manndreas/kraut-control/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/manndreas/kraut-control/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/manndreas/kraut-control/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/manndreas/kraut-control/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/manndreas/kraut-control/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/manndreas/kraut-control/compare/v0.10.1...v0.11.0

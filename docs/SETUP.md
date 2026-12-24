@@ -88,7 +88,11 @@ All hardware fields are optional:
 - Optionally link a tent **humidifier**, **dehumidifier**, **heater / heat
   mat**, or **cooler / AC**.
 - Choose the **Initial operating mode**:
-  - **Autopilot (Active control):** Immediately regulates connected hardware.
+  - **Autopilot (Active control):** Immediately regulates connected hardware from
+    phase targets.
+  - **Manual (Direct targets):** Regulates your own live Temperature, Leaf VPD,
+    and/or Relative Humidity targets while keeping photoperiods, irrigation,
+    and `P0`–`P1` safety guards active.
   - **Advisor / Shadow Mode:** Computes VPD, DLI, and control curves and shows
     recommendations without switching any devices — ideal for verifying
     behavior mid-grow before handing over live control.
