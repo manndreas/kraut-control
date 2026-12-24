@@ -378,7 +378,11 @@ def _group_same_device_entities(
         )
         if matched is not None:
             return matched
-        if len(number_controls) == 1 and len(mode_selects) == 1:
+        if (
+            len(number_controls) == 1
+            and len(mode_selects) == 1
+            and discover_uis_mode_select(hass, number_controls[0]) == ms
+        ):
             return number_controls[0]
         return None
 

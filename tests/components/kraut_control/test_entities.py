@@ -1900,13 +1900,11 @@ async def test_recorder_hygiene_switch_snapshot_reuse_and_default_diagnostic_bin
         LUNG_ROOM_SWITCH_DESCRIPTIONS,
         SWITCH_DESCRIPTIONS,
         KrautControlConfigSwitch,
-        KrautControlLungRoomSwitch,
     )
 
     assert KrautControlBinarySensor._unrecorded_attributes == frozenset({MATCH_ALL})
     assert KrautControlSubentryBinarySensor._unrecorded_attributes == frozenset({MATCH_ALL})
     assert KrautControlConfigSwitch._unrecorded_attributes == frozenset({MATCH_ALL})
-    assert KrautControlLungRoomSwitch._unrecorded_attributes == frozenset({MATCH_ALL})
 
     hass.states.async_set("sensor.rec_t", "24.0")
     hass.states.async_set("sensor.rec_h", "55.0")
@@ -1963,7 +1961,7 @@ async def test_recorder_hygiene_switch_snapshot_reuse_and_default_diagnostic_bin
     )
     tent_sw = KrautControlConfigSwitch(coord, quiet_desc)
     assert coord.lung_room_subentry is not None
-    lung_sw = KrautControlLungRoomSwitch(coord, room_desc, coord.lung_room_subentry)
+    lung_sw = KrautControlConfigSwitch(coord, room_desc, subentry=coord.lung_room_subentry)
 
     build_calls = 0
     orig_build = coord.build_controller_config

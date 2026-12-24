@@ -11,11 +11,7 @@ import { html, LitElement, nothing, type TemplateResult } from "lit";
 
 import "../../components/tooltip.ts";
 import { KC_MEDIA_LIGHTBOX_STYLES } from "../../components/media_lightbox.ts";
-import {
-  MAX_CACHED_OBJECT_URLS,
-  MAX_CONCURRENT_MEDIA_FETCHES,
-  MediaLoaderController,
-} from "../../controllers/media_loader.ts";
+import { MediaLoaderController } from "../../controllers/media_loader.ts";
 import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { JOURNAL_CARD_I18N, type JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
@@ -56,12 +52,8 @@ import {
 import { JournalComposerController } from "./composer_controller.ts";
 import { JournalExportController } from "./export_controller.ts";
 import {
-  type ExportScope,
-  formatClimateContext,
-  formatJournalTimestamp,
   formatZipContentsSummary,
   type JournalCardConfig,
-  type PhotoAttachMode,
   type TimelineFilter,
 } from "./formatters.ts";
 import { JournalLightboxController } from "./lightbox_controller.ts";
@@ -102,14 +94,6 @@ import {
   matchesSnapshotFilters,
   matchesTimelineFilters,
 } from "./timeline.ts";
-
-export type { ExportScope, JournalCardConfig, PhotoAttachMode, TimelineFilter };
-export {
-  formatClimateContext,
-  formatJournalTimestamp,
-  MAX_CACHED_OBJECT_URLS,
-  MAX_CONCURRENT_MEDIA_FETCHES,
-};
 
 const TIMELINE_PAGE_SIZE = 15;
 const PHOTOS_PAGE_SIZE = 16;

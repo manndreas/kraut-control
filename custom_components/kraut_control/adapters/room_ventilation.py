@@ -523,7 +523,11 @@ class RoomVentilationAdapter(HardwareAdapter):
     def adopt_transient_snapshot(self, previous: RoomVentilationAdapter) -> None:
         """Carry over ``previous``'s pre-override snapshot when the adapter is rebuilt."""
         snap = previous._transient_snapshot
-        if snap is not None and snap.primary_entity_id == self._primary_entity_id:
+        if (
+            snap is not None
+            and snap.primary_entity_id == self._primary_entity_id
+            and snap.extract_entity_id == self._extract_entity_id
+        ):
             self._transient_snapshot = snap
 
     def clear_transient_snapshot(self) -> None:
@@ -633,7 +637,11 @@ class RoomVentilationAdapter(HardwareAdapter):
                         ctx=ctx,
                         optimistic_fan=plan.optimistic_fan,
                     )
-                if self._extract_adapter is not None and snap.extract_state is not None:
+                if (
+                    self._extract_adapter is not None
+                    and snap.extract_entity_id == self._extract_entity_id
+                    and snap.extract_state is not None
+                ):
                     extract_cmd = _build_fan_restore_command(
                         actuator_id=self._actuator_id,
                         role=self._role,

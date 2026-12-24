@@ -59,8 +59,6 @@ import {
   formatRampDuration,
   formatRampWindows,
   formatRatio,
-  isMinuteInSegments,
-  isScheduleExpectingLight,
   type LightCycleAlert,
   type LightCycleCardConfig,
   type LightCycleGeometry,
@@ -69,40 +67,8 @@ import {
   MINUTES_PER_DAY,
   minToPct,
   snapCursorLeftCss,
-  splitIntervalSegments,
-  splitWindowSegments,
-  type TimelineInspection,
-  type TimelineSegment,
 } from "./geometry.ts";
 import { LIGHT_CYCLE_STYLES } from "./styles.ts";
-
-export type {
-  LightCycleAlert,
-  LightCycleCardConfig,
-  LightCycleGeometry,
-  LightLiveReadout,
-  TimelineInspection,
-  TimelineSegment,
-};
-export {
-  buildTimelineAriaLabel,
-  computeLightCycleAlerts,
-  computeLightCycleGeometry,
-  computeLiveLocalMinutes,
-  computeMinutesUntilTransition,
-  describeTimelineMinute,
-  formatCountdownMinutes,
-  formatGeneticsLabel,
-  formatLightLiveReadout,
-  formatRampDuration,
-  formatRampWindows,
-  isMinuteInSegments,
-  isScheduleExpectingLight,
-  minToPct,
-  snapCursorLeftCss,
-  splitIntervalSegments,
-  splitWindowSegments,
-};
 
 const _SVG_W = 600;
 const _SVG_H = 28;

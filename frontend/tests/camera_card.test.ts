@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 
+import { KrautControlCameraCard } from "../src/cards/camera/camera-card.ts";
 import {
   canLiveViewNow,
   formatSnapshotClimate,
-  KrautControlCameraCard,
+  isCameraStateAvailable,
   resolveActiveCamera,
   SNAPSHOT_COOLDOWN_SECONDS,
   shouldPollCameraCard,
-} from "../src/cards/camera/camera-card.ts";
-import { isCameraStateAvailable } from "../src/cards/camera/helpers.ts";
+} from "../src/cards/camera/helpers.ts";
 import type { CameraOverviewPayload, HomeAssistant } from "../src/types.ts";
 import { createMockHass, mountCard, settle, stubObjectUrls } from "./dom_helper.ts";
 import {

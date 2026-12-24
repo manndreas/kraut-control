@@ -6,7 +6,6 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 
 from ...adapters import discover_device_power_sensor, resolve_tent_bindings
@@ -39,6 +38,7 @@ from ...const import (
     SUBENTRY_TYPE_LUNG_ROOM,
 )
 from ...engine.models import ActuatorRole, GrowthPhase
+from ...entity_state import is_state_unavailable
 from ..capabilities import (
     TIER_NONE,
     TIER_ON_OFF,
@@ -308,8 +308,7 @@ def _build_safety_sensor_details(
         unavail_count = sum(
             1
             for cam in cameras
-            if (st := hass.states.get(cam.entity_id)) is not None
-            and st.state in (STATE_UNAVAILABLE, STATE_UNKNOWN)
+            if (st := hass.states.get(cam.entity_id)) is not None and is_state_unavailable(st)
         )
         if len(cameras) == 1:
             sec_details.append(DetailSpec("camera_unavailable" if unavail_count else "camera"))

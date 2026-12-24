@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 
+import { KrautControlCuringCard } from "../src/cards/curing/curing-card.ts";
 import {
   buildBurpJournalNote,
   computeCuringWeek,
@@ -18,8 +19,7 @@ import {
   jarStatusIcon,
   jarStatusLabelKey,
   jarStatusTone,
-  KrautControlCuringCard,
-} from "../src/cards/curing/curing-card.ts";
+} from "../src/cards/curing/helpers.ts";
 import { CURING_CARD_I18N } from "../src/generated/i18n/curing_card.ts";
 import type { CuringOverviewPayload, HomeAssistant } from "../src/types.ts";
 import { createMockHass, mountCard, settle } from "./dom_helper.ts";

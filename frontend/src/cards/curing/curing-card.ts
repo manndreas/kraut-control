@@ -65,7 +65,6 @@ import {
 import {
   buildBurpJournalNote,
   type CuringCardConfig,
-  type CuringTone,
   computeCuringWeek,
   computeJarGauge,
   computeSharedJarScale,
@@ -74,38 +73,16 @@ import {
   equilibriumIcon,
   equilibriumTone,
   formatCompactNum,
-  formatDecimal,
   formatPercent,
   formatRelativeBurpAge,
   formatTemp,
   hasRelativeBurpTimestamp,
-  type JarGaugeGeometry,
   type JarGaugeScale,
   jarStatusIcon,
   jarStatusLabelKey,
   jarStatusTone,
 } from "./helpers.ts";
 import { CURING_CARD_STYLES } from "./styles.ts";
-
-export type { CuringCardConfig, CuringTone, JarGaugeGeometry, JarGaugeScale };
-export {
-  buildBurpJournalNote,
-  computeCuringWeek,
-  computeJarGauge,
-  computeSharedJarScale,
-  defaultBurpSelectionIds,
-  equilibriumIcon,
-  equilibriumTone,
-  formatCompactNum,
-  formatDecimal,
-  formatPercent,
-  formatRelativeBurpAge,
-  formatTemp,
-  hasRelativeBurpTimestamp,
-  jarStatusIcon,
-  jarStatusLabelKey,
-  jarStatusTone,
-};
 
 const _AGE_TICK_MS = 60_000;
 const _OPTIMISTIC_SERVER_SYNC_GRACE_MS = 5_000;

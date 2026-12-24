@@ -13,7 +13,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 _GLOBAL_RE = re.compile(
-    r"^(\.github/workflows/ci\.yml|pyproject\.toml|uv\.lock|package\.json|package-lock\.json|Makefile)$"
+    r"^(\.github/workflows/ci\.yml|pyproject\.toml|uv\.lock|package\.json|package-lock\.json|Makefile|tools/check_changed\.py)$"
 )
 _HA_META_RE = re.compile(r"^(custom_components/|blueprints/|hacs\.json$|README\.md$)")
 _PYTHON_RE = re.compile(
@@ -27,12 +27,12 @@ _FRONTEND_RE = re.compile(
     r"custom_components/kraut_control/strings\.json$|"
     r"custom_components/kraut_control/translations/|"
     r"custom_components/kraut_control/locale/|"
-    r"tools/generate_ws_types\.py$|tools/generate_export_schema\.py$|"
+    r"tools/_codegen\.py$|tools/generate_ws_types\.py$|tools/generate_export_schema\.py$|"
     r"tools/sync_translations\.py$|tools/generate_guide_svgs\.mjs$|"
     r"docs/schemas/|docs/images/guide/|docs/images/how-it-works-.*\.svg$)"
 )
 _BROWSER_RE = re.compile(
-    r"^(frontend/src/|frontend/tests/browser/|vitest\.browser\.config\.ts$|"
+    r"^(frontend/src/|frontend/tests/browser/|frontend/tests/fixtures/|vitest\.browser\.config\.ts$|"
     r"custom_components/kraut_control/frontend/schemas/|"
     r"custom_components/kraut_control/locale/|"
     r"custom_components/kraut_control/strings\.json$)"

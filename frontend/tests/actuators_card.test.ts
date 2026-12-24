@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 
-import {
-  isFaultDevice,
-  KrautControlActuatorsCard,
-  quantizePowerState,
-} from "../src/cards/actuators/actuators-card.ts";
+import { KrautControlActuatorsCard } from "../src/cards/actuators/actuators-card.ts";
+import { isFaultDevice } from "../src/cards/actuators/helpers.ts";
+import { quantizePowerState } from "../src/cards/shared.ts";
 import type { ActuatorOverviewPayload, HomeAssistant } from "../src/types.ts";
 import { createMockHass, mountCard, settle } from "./dom_helper.ts";
 

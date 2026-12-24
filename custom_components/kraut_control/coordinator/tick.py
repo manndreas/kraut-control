@@ -408,11 +408,16 @@ def sync_stored_state(
         needs_immediate_save = True
 
     # One-shot advisory harvest_slot_open latch: fires at most once per harvest-ready mark.
+    latch_cfg = (
+        replace(inp.cfg, lights_on_time=result.completed_lights_on_time)
+        if result.completed_lights_on_time is not None
+        else inp.cfg
+    )
     if _sync_harvest_slot_latch(
         coord,
         now_utc=now_utc,
         local_dt=inp.local_dt,
-        cfg=inp.cfg,
+        cfg=latch_cfg,
         targets=targets,
         counters=result.counters,
         lung_env=lung_env,

@@ -7,7 +7,7 @@
  * Normalize text so hyphen/dash/slash/space variants match identically
  * (e.g., "Pre-Dark-Purge" == "Pre-Dark Purge", "60-60" == "60/60").
  */
-export function normalizeSearchText(raw: string): string {
+function normalizeSearchText(raw: string): string {
   return raw
     .toLowerCase()
     .replace(/[-–—_/\u00a0]+/g, " ")
@@ -29,7 +29,7 @@ function stripDiacriticsOnly(raw: string): string {
   return raw.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 }
 
-export function matchesSearchQuery(haystack: string, rawQuery: string): boolean {
+function matchesSearchQuery(haystack: string, rawQuery: string): boolean {
   const q = normalizeSearchText(rawQuery);
   if (!q) return true;
   const normHay = normalizeSearchText(haystack);

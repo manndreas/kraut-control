@@ -64,16 +64,6 @@ import { renderCameraCompareStage, renderCameraLiveStage } from "./render_stage.
 import { renderCameraLightbox, renderCameraRecentStrip } from "./render_strip.ts";
 import { CAMERA_CARD_STYLES } from "./styles.ts";
 
-export type { CameraCardConfig, CameraLightboxState };
-export {
-  canLiveViewNow,
-  formatSnapshotClimate,
-  isCameraAvailable,
-  resolveActiveCamera,
-  SNAPSHOT_COOLDOWN_SECONDS,
-  shouldPollCameraCard,
-};
-
 const _LIVE_POLL_MS = 15_000;
 const _COOLDOWN_TICK_MS = 1_000;
 

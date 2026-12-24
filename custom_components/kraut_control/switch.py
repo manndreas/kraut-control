@@ -147,7 +147,7 @@ async def async_setup_entry(
     if (lung_sub := coordinator.lung_room_subentry) is not None:
         async_add_entities(
             [
-                KrautControlLungRoomSwitch(coordinator, desc, lung_sub)
+                KrautControlConfigSwitch(coordinator, desc, subentry=lung_sub)
                 for desc in LUNG_ROOM_SWITCH_DESCRIPTIONS
                 if desc.capability_fn(coordinator)
             ],
@@ -208,15 +208,3 @@ class KrautControlConfigSwitch(KrautControlOptionEntity, SwitchEntity):
         """Disable the toggle."""
         del kwargs
         await self._async_write_value(False)
-
-
-class KrautControlLungRoomSwitch(KrautControlConfigSwitch):
-    """Switch entity persisting Lung-Room boolean toggles onto the shared Lung-Room subentry."""
-
-    def __init__(
-        self,
-        coordinator: KrautControlCoordinator,
-        description: KrautControlSwitchDescription,
-        subentry: ConfigSubentry,
-    ) -> None:
-        super().__init__(coordinator, description, subentry=subentry)

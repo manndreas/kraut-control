@@ -11,21 +11,16 @@ import {
 } from "../../shared/format.ts";
 import type { RunTone } from "../../shared/phases.ts";
 import {
-  escalateStatusTone,
   formatRemainingCountdown,
-  resolveAlertMeta,
   resolveStatusTimerMeta,
   type StatusLocaleStrings,
 } from "../../shared/status.ts";
 import type {
   NumberBand,
   OverviewAlertItem,
-  OverviewAlertKind,
   OverviewMetricStatus,
   OverviewTimerKind,
 } from "../../types.ts";
-
-export { escalateStatusTone as resolveOverviewCardTone };
 
 export interface OverviewCardConfig {
   type?: string;
@@ -48,11 +43,6 @@ export interface ResolvedOverviewTimer {
 export interface OverviewTargetBandParts {
   range: string;
   unit: string;
-}
-
-/** Return the semantic MDI icon for an overview alert kind. */
-export function resolveOverviewAlertIcon(kind: OverviewAlertKind): string {
-  return resolveAlertMeta(kind).icon;
 }
 
 /** Return the semantic MDI icon for a read-only operating mode pill. */

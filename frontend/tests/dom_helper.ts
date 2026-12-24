@@ -40,11 +40,12 @@ export function installLocaleFetchMock(): void {
   }) as typeof fetch;
 }
 
-// Capture Node's native scheduling primitives before any test installs vi.useFakeTimers(),
+// Capture Node's native scheduling and clock primitives before any test installs vi.useFakeTimers(),
 // so settle() and waitFor() never deadlock under fake timers.
 const nativeSetImmediate =
   typeof globalThis.setImmediate === "function" ? globalThis.setImmediate.bind(globalThis) : null;
 const nativeSetTimeout = globalThis.setTimeout.bind(globalThis);
+const nativeDateNow = Date.now.bind(Date);
 
 async function flushMicrotasks(el?: { updateComplete?: Promise<boolean> } | null): Promise<void> {
   for (let i = 0; i < 4; i += 1) {
@@ -76,8 +77,8 @@ export async function waitFor(
 ): Promise<void> {
   await settle(el);
   if (predicate()) return;
-  const deadline = Date.now() + timeoutMs;
-  while (!predicate() && Date.now() < deadline) {
+  const deadline = nativeDateNow() + timeoutMs;
+  while (!predicate() && nativeDateNow() < deadline) {
     await new Promise<void>((resolve) => {
       nativeSetTimeout(resolve, 4);
     });
@@ -94,16 +95,33 @@ const activeCleanups = new Set<() => void>();
 
 /** Remove all nodes mounted via `mountCard` and restore all active `stubObjectUrls` shims. */
 export function cleanupDom(): void {
-  for (const restore of Array.from(activeCleanups).reverse()) {
-    restore();
-  }
+  const nodes = Array.from(trackedNodes);
+  trackedNodes.clear();
+  const cleanups = Array.from(activeCleanups).reverse();
   activeCleanups.clear();
-  for (const node of trackedNodes) {
-    if (node.parentNode) {
-      node.parentNode.removeChild(node);
+
+  let firstErr: unknown;
+  // Unmount tracked nodes BEFORE restoring global stubs so disconnectedCallback() runs
+  // against the test's active URL/DOM shims (proper LIFO teardown).
+  for (const node of nodes) {
+    try {
+      if (node.parentNode) {
+        node.parentNode.removeChild(node);
+      }
+    } catch (err) {
+      firstErr ??= err;
     }
   }
-  trackedNodes.clear();
+  for (const restore of cleanups) {
+    try {
+      restore();
+    } catch (err) {
+      firstErr ??= err;
+    }
+  }
+  if (firstErr !== undefined) {
+    throw firstErr;
+  }
 }
 
 export interface MountCardOptions<TConfig = Record<string, unknown>> {

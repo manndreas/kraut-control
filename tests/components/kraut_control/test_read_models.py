@@ -440,6 +440,32 @@ def test_adopt_transient_snapshot_guards_primary_entity_id(hass: Any) -> None:
     different_adapter.adopt_transient_snapshot(old_adapter)
     assert different_adapter.has_transient_snapshot is False
 
+    # Swapping extract_fan_entity_id while keeping primary_entity_id must also reject adoption
+    old_with_extract = RoomVentilationAdapter(
+        hass,
+        actuator_id="fan.vent_a",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="fan.vent_a",
+        extract_fan_entity_id="fan.extract_a",
+    )
+    old_with_extract._transient_snapshot = RoomVentilationSnapshot(
+        primary_entity_id="fan.vent_a",
+        primary_state="on",
+        primary_percentage=50.0,
+        extract_entity_id="fan.extract_a",
+        extract_state="on",
+        extract_percentage=40.0,
+    )
+    swapped_extract = RoomVentilationAdapter(
+        hass,
+        actuator_id="fan.vent_a",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="fan.vent_a",
+        extract_fan_entity_id="fan.extract_b",
+    )
+    swapped_extract.adopt_transient_snapshot(old_with_extract)
+    assert swapped_extract.has_transient_snapshot is False
+
 
 def test_run_repository_selectors_and_search_order() -> None:
     """RunRepository is the single resolver for active/post-harvest/archived selectors."""
@@ -781,6 +807,26 @@ async def test_read_models_per_tick_memoization_and_invalidation(hass: Any) -> N
         h5 = evaluate_coordinator_harvest_readiness(coord, now_utc=t_later, local_dt=local_later)
         assert h5 is not h4
         assert spy_harvest.call_count == 3
+
+        # Explicit cfg override with a different lights_on_time must NOT collide with default cache
+        from dataclasses import replace as dc_replace
+        from datetime import time as dt_time
+
+        base_cfg = coord.build_controller_config()
+        alt_lights_on = (
+            dt_time(9, 0) if base_cfg.lights_on_time != dt_time(9, 0) else dt_time(10, 0)
+        )
+        h6 = evaluate_coordinator_harvest_readiness(
+            coord,
+            now_utc=t_later,
+            local_dt=local_later,
+            cfg=dc_replace(base_cfg, lights_on_time=alt_lights_on),
+        )
+        assert h6 is not h5
+        assert spy_harvest.call_count == 4
+        h7 = evaluate_coordinator_harvest_readiness(coord, now_utc=t_later, local_dt=local_later)
+        assert h7 is not h6
+        assert spy_harvest.call_count == 5
 
     # 3) Energy projection & prior_phase_rates memoization
     start = now - timedelta(hours=72)

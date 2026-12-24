@@ -18,18 +18,10 @@ import { html, LitElement, nothing, type TemplateResult } from "lit";
 
 import {
   type ActuatorsCardConfig,
-  type DeviceStatusDisplay,
-  formatDeviceStatusDisplay,
-  formatRemainingUntil,
-  type GroupedDeviceItem,
   groupActuatorDevices,
   isFaultDevice,
   quantizeSensorState,
-  type RoleGroupItem,
   resolveDeviceEntityId,
-  roleAccentColor,
-  type ScopeSection,
-  type SingleDeviceItem,
   stripActuatorRolePrefix,
 } from "./helpers.ts";
 import {
@@ -83,26 +75,6 @@ import {
   tCard,
   unrefTimer,
 } from "../shared.ts";
-
-export type {
-  ActuatorsCardConfig,
-  DeviceStatusDisplay,
-  GroupedDeviceItem,
-  RoleGroupItem,
-  ScopeSection,
-  SingleDeviceItem,
-};
-export {
-  formatDeviceStatusDisplay,
-  formatRemainingUntil,
-  groupActuatorDevices,
-  isFaultDevice,
-  quantizePowerState,
-  quantizeSensorState,
-  resolveDeviceEntityId,
-  roleAccentColor,
-  stripActuatorRolePrefix,
-};
 
 // Throttle power-only fallback refetches; core state changes still refresh immediately.
 const _POWER_REFRESH_THROTTLE_MS = 2500;

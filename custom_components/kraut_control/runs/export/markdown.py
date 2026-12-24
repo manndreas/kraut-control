@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import math
 import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Final
 
+from ...coercion import strict_finite_float
 from ...engine.climate_series import render_unicode_sparkline
 from ..context import format_climate_triplet
 from ..export_schema import AiExportPayload, ExportPayload
@@ -111,9 +111,9 @@ def _fmt_period_cell(
 
 
 def _fmt_signed_delta(value: Any) -> str:
-    if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
+    if (num := strict_finite_float(value)) is None:
         return "—"
-    return f"{value:+.2f}"
+    return f"{num:+.2f}"
 
 
 def _append_day_night_summary_table(

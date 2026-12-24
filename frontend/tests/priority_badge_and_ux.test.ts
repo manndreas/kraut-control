@@ -9,7 +9,7 @@ import {
   consumeFieldGuideDeepLink,
   requestFieldGuideDeepLink,
 } from "../src/shared/field_guide_links.ts";
-import { createMockHass, mountCard, settle } from "./dom_helper.ts";
+import { createMockHass, mountCard, settle, waitFor } from "./dom_helper.ts";
 import { makeLightCyclePayload } from "./fixtures/payloads.ts";
 
 describe("Priority badge, inline markdown, and quiet-hours UX components", () => {
@@ -178,10 +178,13 @@ describe("Priority badge, inline markdown, and quiet-hours UX components", () =>
     const fg = await mountCard(KrautControlFieldGuideCard, {
       config: { initial_tab: "diagnostics" },
     });
-    await new Promise((r) => setTimeout(r, 30));
-    await settle(fg);
+    await waitFor(
+      () => fg.shadowRoot?.querySelector<HTMLButtonElement>('[data-tab="chapters"]') != null,
+      fg,
+    );
     const chaptersTabBtn = fg.shadowRoot?.querySelector<HTMLButtonElement>('[data-tab="chapters"]');
-    expect(chaptersTabBtn?.getAttribute("aria-selected") ?? "true").toBe("true");
+    expect(chaptersTabBtn).not.toBeNull();
+    expect(chaptersTabBtn?.getAttribute("aria-selected")).toBe("true");
   });
 
   it("light-cycle card shows live active-until and next quiet-hours window status", async () => {

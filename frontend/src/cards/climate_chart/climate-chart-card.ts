@@ -49,69 +49,29 @@ import {
 } from "../shared.ts";
 import { renderBulletGauge, renderClimatePlotStage } from "./renderers.ts";
 import {
-  type BulletGaugeGeometry,
   type ClimateChartCardConfig,
   classifyMetricStatus,
-  computeBulletGauge,
-  computeControlSpreadBand,
   computeSeriesBounds,
-  computeYDomain,
   downsampleSeries,
   findNearestPointIndex,
   formatBandShort,
   formatMetricValue,
   HISTORY_REFRESH_MS,
   isRecorderUnavailableError,
-  isTimestampDark,
-  type LightDarkSegment,
   type LiveMetricReading,
   MAX_DOWNSAMPLE_BUCKETS,
   METRIC_COLORS,
   METRIC_ICONS,
   type MetricStatus,
-  type ProbeSpreadPoint,
   parseHistorySeries,
   parseStatisticsSeries,
   RANGE_HOURS,
-  resolveDarkIntervals,
   resolveLiveMetricReading,
   type SeriesBounds,
   STATUS_ICONS,
-  sampleSeriesAtTimestamp,
-  splitLightAndDarkSegments,
   toEpochMs,
-  type YDomain,
 } from "./series.ts";
 import { CLIMATE_CHART_STYLES } from "./styles.ts";
-
-export type {
-  BulletGaugeGeometry,
-  ClimateChartCardConfig,
-  LightDarkSegment,
-  LiveMetricReading,
-  MetricStatus,
-  ProbeSpreadPoint,
-  SeriesBounds,
-  YDomain,
-};
-export {
-  classifyMetricStatus,
-  computeBulletGauge,
-  computeControlSpreadBand,
-  computeSeriesBounds,
-  computeYDomain,
-  downsampleSeries,
-  findNearestPointIndex,
-  isRecorderUnavailableError,
-  isTimestampDark,
-  parseHistorySeries,
-  parseStatisticsSeries,
-  resolveDarkIntervals,
-  resolveLiveMetricReading,
-  sampleSeriesAtTimestamp,
-  splitLightAndDarkSegments,
-  toEpochMs,
-};
 
 export class KrautControlClimateChartCard extends LitElement {
   static override styles = [

@@ -2,13 +2,12 @@
  * Shared setup and payload factory helpers for the KrautControl Journal card Vitest suites.
  */
 
+import { formatClimateContext, formatJournalTimestamp } from "../src/cards/journal/formatters.ts";
+import { KrautControlJournalCard } from "../src/cards/journal/journal-card.ts";
 import {
-  formatClimateContext,
-  formatJournalTimestamp,
-  KrautControlJournalCard,
   MAX_CACHED_OBJECT_URLS,
   MAX_CONCURRENT_MEDIA_FETCHES,
-} from "../src/cards/journal/journal-card.ts";
+} from "../src/controllers/media_loader.ts";
 import { dismissFallbackToast } from "../src/toast.ts";
 import { settle } from "./dom_helper.ts";
 import {
