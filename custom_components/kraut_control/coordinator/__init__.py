@@ -87,9 +87,6 @@ from ..telemetry import read_binary
 from . import run_actions as _run_actions
 from .activity import emit_lifecycle_activity as _emit_lifecycle_activity_impl
 from .config import (
-    async_set_actuator_exclusion as _async_set_actuator_exclusion_impl,
-)
-from .config import (
     async_update_lung_room_setting as _async_update_lung_room_setting_impl,
 )
 from .config import (
@@ -101,6 +98,9 @@ from .config import (
 from .config import (
     compute_clamped_option_update,
     update_entry_in_place,
+)
+from .exclusions import (
+    async_set_actuator_exclusion as _async_set_actuator_exclusion_impl,
 )
 from .irrigation import (
     IrrigationZoneRuntime,
@@ -196,9 +196,12 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self._unloading: bool = False
         self._pending_immediate_refresh: bool = False
         self._immediate_refresh_task: asyncio.Task[None] | None = None
+        self._state_revision: int = 0
+        self._in_tick: bool = False
         # Seed from persisted holds so HA restarts do not re-emit duplicate Logbook alerts.
         self.activity = ActuatorActivityTracker(logged_manual_holds=state.manual_holds)
         self.read_model_cache = ReadModelCache()
+        self.store.set_on_save(self._on_store_saved)
 
         lung_sub = self.lung_room_subentry
         if lung_sub is not None:
@@ -251,6 +254,21 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
     def is_unloading(self) -> bool:
         """Return True once entry shutdown/unload has started."""
         return self._unloading
+
+    @property
+    def state_revision(self) -> int:
+        """Monotonic counter bumped on ticks, persisted saves, and in-place entry updates."""
+        return self._state_revision
+
+    def bump_state_revision(self) -> int:
+        """Invalidate revision-keyed read-model caches after a coordinator state mutation."""
+        self._state_revision += 1
+        return self._state_revision
+
+    def _on_store_saved(self) -> None:
+        # Tick execution bumps state_revision once up front so mid-tick cache entries stay valid.
+        if not self._in_tick:
+            self.bump_state_revision()
 
     def last_snapshot_failure_for_camera(self, camera_entity_id: str) -> datetime | None:
         """Return timestamp of the last failed scheduled snapshot attempt for one camera."""
@@ -725,7 +743,12 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                     return self.data
                 raise UpdateFailed("Coordinator is unloading")
             self._pending_snapshot_request = None
-            data = await self._async_execute_tick()
+            self.bump_state_revision()
+            self._in_tick = True
+            try:
+                data = await async_execute_tick(self)
+            finally:
+                self._in_tick = False
             pending_snap = self._pending_snapshot_request
             self._pending_snapshot_request = None
         # Start slow camera HTTP I/O only after _tick_lock is released so emergency interrupts,
@@ -733,10 +756,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         if pending_snap is not None and not self._unloading:
             self._start_scheduled_snapshot_task(pending_snap)
         return data
-
-    async def _async_execute_tick(self) -> GrowboxCoordinatorData:
-        """Run one serialized coordinator tick under ``self._tick_lock``."""
-        return await async_execute_tick(self)
 
     def growbox_display_name(self) -> str:
         """Return user-facing display name for this growbox."""

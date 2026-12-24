@@ -12,6 +12,7 @@ from ...const import (
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_CARBON_FILTER_INSTALLED,
     CONF_DAY_LEAF_TEMP_OFFSET_C,
+    CONF_GENETICS_TYPE,
     CONF_NIGHT_LEAF_TEMP_OFFSET_C,
     CONF_PROPAGATION_DOME_USED,
     DEFAULT_AUTOFLOWER_HOURS_ON,
@@ -19,6 +20,7 @@ from ...const import (
     DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
 )
+from ...coordinator.read_models import entry_genetics
 from ...i18n import normalize_language, t_section
 from ...identifiers import entry_display_name
 from ..dashboard.common import (
@@ -32,7 +34,6 @@ from ..dashboard.common import (
 from ..dashboard.guide_context import (
     _entry_curing_burps,
     _entry_custom_recipe_name,
-    _entry_genetics,
     _entry_irrigation_pulses,
     _entry_substrates,
 )
@@ -72,7 +73,7 @@ def build_phase_tip_response(
     eff_targets = coord.build_effective_targets()
     payload = build_phase_tip_payload(
         coord.stored_state.active_phase,
-        genetics=_entry_genetics(entry),
+        genetics=entry_genetics(entry.data.get(CONF_GENETICS_TYPE)),
         substrates=_entry_substrates(entry),
         language=resolved_lang,
         effective_targets=eff_targets,

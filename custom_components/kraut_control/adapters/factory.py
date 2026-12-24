@@ -226,6 +226,15 @@ def build_tent_adapters(
     return adapters
 
 
+def _register_reused(room_tracker: ManualOverrideTracker, adapter: HardwareAdapter) -> None:
+    """Re-register a reused adapter on ``room_tracker`` after a room-adapter rebuild."""
+    room_tracker.register_actuator(
+        adapter.actuator_id,
+        adapter.watched_entity_ids,
+        convergence_check=adapter.is_converged_with_last_command,
+    )
+
+
 def build_room_adapters(
     hass: HomeAssistant,
     *,
@@ -269,11 +278,7 @@ def build_room_adapters(
             and prev_vent.power_sensor_shared == vent_power_shared
         ):
             vent_adapter = prev_vent
-            room_tracker.register_actuator(
-                vent_adapter.actuator_id,
-                vent_adapter.watched_entity_ids,
-                convergence_check=vent_adapter.is_converged_with_last_command,
-            )
+            _register_reused(room_tracker, vent_adapter)
         else:
             vent_adapter = RoomVentilationAdapter(
                 hass,
@@ -320,11 +325,7 @@ def build_room_adapters(
                     )
                 )
             ):
-                room_tracker.register_actuator(
-                    reused.actuator_id,
-                    reused.watched_entity_ids,
-                    convergence_check=reused.is_converged_with_last_command,
-                )
+                _register_reused(room_tracker, reused)
                 adapters[entity_id] = reused
             elif is_room_climate:
                 adapters[entity_id] = ClimateActuatorAdapter(
@@ -351,11 +352,7 @@ def build_room_adapters(
         if cov_id not in adapters:
             reused_cov = existing_adapters.get(cov_id)
             if reused_cov is not None and reused_cov.role is ActuatorRole.SHADING_COVER:
-                room_tracker.register_actuator(
-                    reused_cov.actuator_id,
-                    reused_cov.watched_entity_ids,
-                    convergence_check=reused_cov.is_converged_with_last_command,
-                )
+                _register_reused(room_tracker, reused_cov)
                 adapters[cov_id] = reused_cov
             else:
                 adapters[cov_id] = create_entity_adapter(

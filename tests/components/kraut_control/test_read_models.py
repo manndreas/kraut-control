@@ -682,12 +682,12 @@ async def test_read_models_per_tick_memoization_and_invalidation(hass: Any) -> N
     from datetime import UTC, datetime, timedelta
     from unittest.mock import patch
 
-    from custom_components.kraut_control.coordinator import read_models
     from custom_components.kraut_control.coordinator.read_models import (
         compute_run_energy_projection,
         evaluate_coordinator_harvest_readiness,
         evaluate_growbox_alerts,
     )
+    from custom_components.kraut_control.coordinator.read_models import energy as read_models_energy
     from custom_components.kraut_control.engine import (
         GeneticsType,
         GrowthPhase,
@@ -726,23 +726,19 @@ async def test_read_models_per_tick_memoization_and_invalidation(hass: Any) -> N
     now = coord.data.snapshot.now_utc
     local_dt = coord.data.snapshot.local_dt or now
 
-    # 1) Alerts memoization: same tick hits cache; new GrowboxCoordinatorData invalidates
-    with patch.object(
-        read_models, "assess_growbox_mold", wraps=read_models.assess_growbox_mold
-    ) as spy_mold:
-        a1 = evaluate_growbox_alerts(coord, coord.data)
-        a2 = evaluate_growbox_alerts(coord, coord.data)
-        assert a1 is a2
-        assert spy_mold.call_count == 1
-        next_data = replace(coord.data, sensor_degraded=not coord.data.sensor_degraded)
-        a3 = evaluate_growbox_alerts(coord, next_data)
-        assert a3 is not a1
-        assert spy_mold.call_count == 2
+    # 1) Alerts read model: evaluates cleanly without stale single-caller memoization
+    a1 = evaluate_growbox_alerts(coord, coord.data)
+    a2 = evaluate_growbox_alerts(coord, coord.data)
+    assert a1 == a2
+    next_data = replace(coord.data, in_startup_grace=False, sensor_degraded=True)
+    a3 = evaluate_growbox_alerts(coord, next_data)
+    assert a3.sensor_degraded is True
+    assert a3 != a1
 
     # 2) Harvest readiness memoization: setup tick already warmed the cache; same tick hits
-    #    cache with 0 recomputations, while now_utc / journal / harvest_ready_marked invalidate.
+    #    cache with 0 recomputations, while now_utc / persisted store saves / revision bumps invalidate.
     with patch(
-        "custom_components.kraut_control.coordinator.read_models.evaluate_harvest_readiness",
+        "custom_components.kraut_control.coordinator.read_models.harvest.evaluate_harvest_readiness",
         wraps=evaluate_harvest_readiness,
     ) as spy_harvest:
         h1 = evaluate_coordinator_harvest_readiness(coord, now_utc=now, local_dt=local_dt)
@@ -761,7 +757,7 @@ async def test_read_models_per_tick_memoization_and_invalidation(hass: Any) -> N
         assert h3_cached is h3
         assert spy_harvest.call_count == 1
 
-        # Adding a trichome journal entry invalidates even for the same timestamp
+        # Persisting a new trichome journal entry bumps state_revision and invalidates cache
         coord.stored_state.current_run_journal.append(
             RunJournalEntry(
                 entry_id="j1",
@@ -774,12 +770,14 @@ async def test_read_models_per_tick_memoization_and_invalidation(hass: Any) -> N
                 trichome_reading=TrichomeReading(clear_pct=10, cloudy_pct=75, amber_pct=15),
             )
         )
+        await coord.store.async_save(coord.stored_state)
         h4 = evaluate_coordinator_harvest_readiness(coord, now_utc=t_later, local_dt=local_later)
         assert h4 is not h3
         assert spy_harvest.call_count == 2
 
-        # Toggling harvest_ready_marked invalidates
+        # Toggling harvest_ready_marked + bumping revision invalidates
         coord.stored_state.harvest_ready_marked = True
+        coord.bump_state_revision()
         h5 = evaluate_coordinator_harvest_readiness(coord, now_utc=t_later, local_dt=local_later)
         assert h5 is not h4
         assert spy_harvest.call_count == 3
@@ -813,13 +811,13 @@ async def test_read_models_per_tick_memoization_and_invalidation(hass: Any) -> N
     ]
     with (
         patch(
-            "custom_components.kraut_control.coordinator.read_models.project_run_electricity_cost",
+            "custom_components.kraut_control.coordinator.read_models.energy.project_run_electricity_cost",
             wraps=project_run_electricity_cost,
         ) as spy_proj,
         patch.object(
-            read_models,
+            read_models_energy,
             "collect_prior_phase_rates",
-            wraps=read_models.collect_prior_phase_rates,
+            wraps=read_models_energy.collect_prior_phase_rates,
         ) as spy_prior,
     ):
         e1 = compute_run_energy_projection(

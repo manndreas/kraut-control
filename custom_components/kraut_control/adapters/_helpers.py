@@ -2,26 +2,29 @@
 
 from __future__ import annotations
 
-import math
-from typing import Any, overload
+from typing import overload
 
 from homeassistant.core import State
 
+from ..coercion import strict_finite_float as finite_num
+from ..engine.models import ActuatorCommand
 from ..entity_state import supported_features
 
 __all__ = [
     "attr_float",
+    "command_wants_off",
     "finite_num",
     "match_option",
     "supported_features",
 ]
 
 
-def finite_num(value: Any) -> float | None:
-    """Return ``float(value)`` for finite non-bool numbers, else ``None``."""
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
-        return float(value)
-    return None
+def command_wants_off(command: ActuatorCommand) -> bool:
+    """Return True when ``command`` turns off or explicitly requests ``<= 0%``."""
+    if not command.turn_on:
+        return True
+    level = finite_num(command.level_pct)
+    return level is not None and level <= 0.0
 
 
 @overload

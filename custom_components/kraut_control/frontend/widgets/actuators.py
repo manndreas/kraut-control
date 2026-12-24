@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from ...activity_log import priority_code
+from ...activity_log import ROLE_ICONS, priority_code
 from ...adapters import (
     AcInfinityUisAdapter,
     ClimateActuatorAdapter,
@@ -63,19 +63,6 @@ from .common import (
     read_tent_climate_probes,
     resolve_limit_setting_key,
 )
-
-_ROLE_ICONS: Final[dict[ActuatorRole, str]] = {
-    ActuatorRole.GROW_LIGHT: "mdi:white-balance-sunny",
-    ActuatorRole.EXHAUST_FAN: "mdi:fan",
-    ActuatorRole.CIRCULATION_FAN: "mdi:weather-windy",
-    ActuatorRole.HUMIDIFIER: "mdi:air-humidifier",
-    ActuatorRole.DEHUMIDIFIER: "mdi:air-humidifier-off",
-    ActuatorRole.HEATER: "mdi:radiator",
-    ActuatorRole.COOLER: "mdi:snowflake",
-    ActuatorRole.ROOM_VENTILATION: "mdi:air-filter",
-    ActuatorRole.SHADING_COVER: "mdi:blinds-horizontal-closed",
-    ActuatorRole.IRRIGATION_VALVE: "mdi:watering-can-outline",
-}
 
 _VALID_SCOPES: Final[frozenset[str]] = frozenset({"all", "tent", "lung_room"})
 
@@ -325,7 +312,7 @@ def _resolve_display_role(
             return (
                 ActuatorRole.HEATER.value,
                 t_or(lang, "logbook.roles.heater", "Heater"),
-                _ROLE_ICONS[ActuatorRole.HEATER],
+                ROLE_ICONS[ActuatorRole.HEATER.value],
             )
         if (cmd is not None and cmd.turn_on and cmd.role is ActuatorRole.COOLER) or (
             live_mode == "cool"
@@ -333,7 +320,7 @@ def _resolve_display_role(
             return (
                 ActuatorRole.COOLER.value,
                 t_or(lang, "logbook.roles.cooler", "Cooler"),
-                _ROLE_ICONS[ActuatorRole.COOLER],
+                ROLE_ICONS[ActuatorRole.COOLER.value],
             )
         return (
             "room_climate",
@@ -343,7 +330,7 @@ def _resolve_display_role(
     return (
         adapter.role.value,
         t_or(lang, f"logbook.roles.{adapter.role.value}", adapter.role.value),
-        _ROLE_ICONS.get(adapter.role, "mdi:cog-outline"),
+        ROLE_ICONS.get(adapter.role.value, "mdi:cog-outline"),
     )
 
 

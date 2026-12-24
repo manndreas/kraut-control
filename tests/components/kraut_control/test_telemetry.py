@@ -12,9 +12,9 @@ from custom_components.kraut_control.const import (
     CONF_POWER_SENSOR,
 )
 from custom_components.kraut_control.engine import GrowthPhase
+from custom_components.kraut_control.entity_state import is_missing_or_unavailable
 from custom_components.kraut_control.telemetry import (
     convert_to_celsius,
-    is_binary_unavailable,
     read_binary,
     read_binary_with_since,
     read_numeric,
@@ -76,9 +76,8 @@ def test_numeric_binary_ppfd_power_and_outdoor_readers(hass: HomeAssistant) -> N
     assert read_binary(hass, None) is False
     assert read_binary(hass, "binary_sensor.door_on") is True
     assert read_binary(hass, "binary_sensor.door_off") is False
-    assert is_binary_unavailable(hass, None) is False
-    assert is_binary_unavailable(hass, "binary_sensor.door_unknown") is True
-    assert is_binary_unavailable(hass, "binary_sensor.door_off") is False
+    assert is_missing_or_unavailable(hass, "binary_sensor.door_unknown") is True
+    assert is_missing_or_unavailable(hass, "binary_sensor.door_off") is False
     assert read_binary_with_since(hass, None) == (False, None)
     assert read_binary_with_since(hass, "binary_sensor.door_off") == (False, None)
     is_on, since = read_binary_with_since(hass, "binary_sensor.door_on")

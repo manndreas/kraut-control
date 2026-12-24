@@ -990,6 +990,7 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
             phase_history=phase_history,
             run_history=run_history,
             cache=cache,
+            state_revision=getattr(self.coordinator, "state_revision", None),
         )
 
     @property

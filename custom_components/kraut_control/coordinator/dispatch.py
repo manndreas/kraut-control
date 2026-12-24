@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+from ..activity_log import is_manual_command_reason
 from ..engine import (
     ActuatorCommand,
     ActuatorStateSnapshot,
@@ -17,7 +18,6 @@ from ..engine import (
     command_rank,
     deduplicate_commands,
 )
-from .activity import build_command_before_dispatch
 from .irrigation import IrrigationZoneRuntime
 
 if TYPE_CHECKING:
@@ -74,6 +74,18 @@ def select_winning_irrigation_commands(
     return [(cmd, *eligible_meta[id(cmd)]) for cmd in deduplicate_commands(eligible_cmds)]
 
 
+def _is_manual_command(
+    coordinator: KrautControlCoordinator,
+    cmd: ActuatorCommand,
+    now_utc: datetime,
+) -> bool:
+    maint_until = coordinator.stored_state.maintenance_pause_until
+    return is_manual_command_reason(
+        cmd.reason_key,
+        maintenance_pause_active=maint_until is not None and maint_until > now_utc,
+    )
+
+
 async def async_dispatch_tent_command(
     coordinator: KrautControlCoordinator,
     cmd: ActuatorCommand,
@@ -89,23 +101,15 @@ async def async_dispatch_tent_command(
     # Skip if any watched entity of a multi-entity adapter was won by another role.
     if any(winning_by_entity.get(eid) is not cmd for eid in adapter.watched_entity_ids):
         return
-    log_full, before_dispatch = build_command_before_dispatch(
-        coordinator,
+    apply_res = await coordinator.activity.async_apply_tracked_command(
+        coordinator.hass,
+        adapter,
         cmd,
         prev_by_actuator.get(cmd.actuator_id),
         now_utc=now_utc,
-    )
-    apply_res = await adapter.async_apply(
-        cmd,
-        now_utc=now_utc,
-        before_dispatch=before_dispatch,
-    )
-    # Clear hold-release tag on coalesce too, but only advance debouncer on real dispatch.
-    coordinator.activity.note_dispatch(
-        cmd,
-        dispatched=apply_res.dispatched,
-        coalesced=apply_res.coalesced,
-        log_full=log_full,
+        name=coordinator.growbox_display_name(),
+        entry_id=coordinator.entry.entry_id,
+        manual=_is_manual_command(coordinator, cmd, now_utc),
     )
     # Keep _last_applied_command aligned on sibling adapters sharing an entity so their
     # convergence and fault checks do not treat the winning role's state as drift.
@@ -128,25 +132,18 @@ async def async_dispatch_irrigation_entry(
     adapter = coordinator.adapters.get(cmd.actuator_id)
     if adapter is None:
         return
-    log_full, before_dispatch = build_command_before_dispatch(
-        coordinator,
+    await coordinator.activity.async_apply_tracked_command(
+        coordinator.hass,
+        adapter,
         cmd,
         prev_by_actuator.get(cmd.actuator_id),
         now_utc=now_utc,
-        subentry_id=z_id,
+        name=coordinator.growbox_display_name(),
+        entry_id=coordinator.entry.entry_id,
         status_key="irrigation_status",
+        subentry_id=z_id,
         detail=z_name,
-    )
-    irr_res = await adapter.async_apply(
-        cmd,
-        now_utc=now_utc,
-        before_dispatch=before_dispatch,
-    )
-    coordinator.activity.note_dispatch(
-        cmd,
-        dispatched=irr_res.dispatched,
-        coalesced=irr_res.coalesced,
-        log_full=log_full,
+        manual=_is_manual_command(coordinator, cmd, now_utc),
     )
 
 

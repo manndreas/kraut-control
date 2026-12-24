@@ -6,7 +6,6 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
 
@@ -51,8 +50,8 @@ from ..engine import (
     SubstrateType,
     evaluate_irrigation_zone,
 )
+from ..entity_state import is_missing_or_unavailable
 from ..telemetry import (
-    is_binary_unavailable,
     read_binary,
     read_numeric,
     read_temperature_c,
@@ -139,6 +138,7 @@ def evaluate_all_irrigation_zones(
 
         adapter = coordinator.adapters.get(act_id)
         act_snap = adapter.read_snapshot(now_utc=now_utc) if adapter is not None else None
+        leak_eid = _opt_str(coordinator.entry.options.get(CONF_LEAK_SENSOR))
         telemetry = IrrigationZoneTelemetry(
             soil_moisture_vwc_pct=read_numeric(
                 coordinator.hass,
@@ -146,8 +146,8 @@ def evaluate_all_irrigation_zones(
                 now_utc=now_utc,
             ),
             leak_detected=tent_leak_detected,
-            leak_sensor_unavailable=is_binary_unavailable(
-                coordinator.hass, _opt_str(coordinator.entry.options.get(CONF_LEAK_SENSOR))
+            leak_sensor_unavailable=(
+                leak_eid is not None and is_missing_or_unavailable(coordinator.hass, leak_eid)
             ),
             reservoir_empty=read_binary(
                 coordinator.hass, _opt_str(d.get(CONF_RESERVOIR_EMPTY_SENSOR))
@@ -216,7 +216,9 @@ async def async_water_zone_now(coord: KrautControlCoordinator, subentry_id: str)
             block_reason = prev.locked_status.value
         elif coord.is_live_leak_detected():
             block_reason = IrrigationZoneStatus.LOCKED_LEAK.value
-        elif is_binary_unavailable(coord.hass, _opt_str(coord.entry.options.get(CONF_LEAK_SENSOR))):
+        elif (
+            leak_eid := _opt_str(coord.entry.options.get(CONF_LEAK_SENSOR))
+        ) is not None and is_missing_or_unavailable(coord.hass, leak_eid):
             block_reason = IrrigationZoneStatus.LEAK_SENSOR_UNAVAILABLE.value
         else:
             res_eid = _opt_str(sub.data.get(CONF_RESERVOIR_EMPTY_SENSOR))
@@ -238,8 +240,7 @@ async def async_water_zone_now(coord: KrautControlCoordinator, subentry_id: str)
             adapter = coord.adapters.get(act_id)
             watched_ids = adapter.watched_entity_ids if adapter is not None else (act_id,)
             for watched_eid in watched_ids:
-                act_state = coord.hass.states.get(watched_eid)
-                if act_state is None or act_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+                if is_missing_or_unavailable(coord.hass, watched_eid):
                     raise ServiceValidationError(
                         translation_domain=DOMAIN,
                         translation_key="irrigation_actuator_unavailable",

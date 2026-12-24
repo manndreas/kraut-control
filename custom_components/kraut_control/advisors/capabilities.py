@@ -24,8 +24,7 @@ from ..const import (
     CONF_PUMP_POWER_SENSOR,
 )
 from ..engine.models import ActuatorRole
-from ..entity_state import is_state_unavailable
-from ..telemetry import read_power_watts
+from ..entity_state import is_state_unavailable, power_watts_from_state
 
 TIER_NONE: Final = "none"
 TIER_PASSIVE: Final = "passive"
@@ -184,7 +183,7 @@ def compute_live_growbox_power_watts(
         adapter.power_sensor_entity_id == power_sensor_eid for adapter in coord.adapters.values()
     )
     if power_sensor_eid is not None and (not owned_by_adapter or data is None):
-        val = read_power_watts(hass, power_sensor_eid)
+        val = power_watts_from_state(hass.states.get(power_sensor_eid))
         if val is not None:
             total += val
             found_any = True

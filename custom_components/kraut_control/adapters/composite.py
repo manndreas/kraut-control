@@ -13,14 +13,13 @@ from homeassistant.const import (
     SERVICE_TURN_ON,
     STATE_OFF,
     STATE_ON,
-    STATE_UNAVAILABLE,
-    STATE_UNKNOWN,
 )
 from homeassistant.core import HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
 
 from ..engine.models import ActuatorCommand, PriorityTier
-from ._helpers import finite_num, match_option
+from ..entity_state import live_state
+from ._helpers import command_wants_off, match_option
 from .base import (
     DEFAULT_WRITE_GUARD,
     AdapterWriteResult,
@@ -110,8 +109,8 @@ class ModeGuardedAdapter(HardwareAdapter):
         """Return True when the controller port is locked in an autonomous internal mode."""
         if self._mode_entity_id is None:
             return False
-        mode_state = self._hass.states.get(self._mode_entity_id)
-        if mode_state is None or mode_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        mode_state = live_state(self._hass, self._mode_entity_id)
+        if mode_state is None:
             return False
         return mode_state.state.strip().lower() in UIS_CONFLICTING_MODES
 
@@ -136,12 +135,12 @@ class ModeGuardedAdapter(HardwareAdapter):
 
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
         if self._mode_entity_id is not None:
-            mode_state = self._hass.states.get(self._mode_entity_id)
-            if mode_state is None or mode_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            mode_state = live_state(self._hass, self._mode_entity_id)
+            if mode_state is None:
                 return False
-            level = finite_num(command.level_pct)
-            want_off = not command.turn_on or (level is not None and level <= 0.0)
-            expected_mode = self._off_mode_option if want_off else self._on_mode_option
+            expected_mode = (
+                self._off_mode_option if command_wants_off(command) else self._on_mode_option
+            )
             if mode_state.state.strip().lower() != expected_mode.lower():
                 return False
         return self._control_adapter._is_already_converged(command)
@@ -151,8 +150,7 @@ class ModeGuardedAdapter(HardwareAdapter):
         self._control_adapter.sync_sibling_command(command)
 
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
-        level = finite_num(command.level_pct)
-        want_off = not command.turn_on or (level is not None and level <= 0.0)
+        want_off = command_wants_off(command)
         is_p0_cutoff = command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and want_off
         # Refuse to fight an autonomous controller loop,
         # except for P0 life/flood safety cutoffs which always force shutdown.
@@ -317,8 +315,8 @@ class SwitchedPowerAdapter(HardwareAdapter):
         self._control_adapter.sync_sibling_command(command)
 
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
-        sw_state = self._hass.states.get(self._power_switch_entity_id)
-        if sw_state is None or sw_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        sw_state = live_state(self._hass, self._power_switch_entity_id)
+        if sw_state is None:
             return False, None, None
         if sw_state.state != STATE_ON:
             return False, 0.0, sw_state.last_changed
@@ -330,21 +328,18 @@ class SwitchedPowerAdapter(HardwareAdapter):
         return inner_on, inner_pct, inner_changed or sw_state.last_changed
 
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
-        sw_state = self._hass.states.get(self._power_switch_entity_id)
-        if sw_state is None or sw_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        sw_state = live_state(self._hass, self._power_switch_entity_id)
+        if sw_state is None:
             return False
-        level = finite_num(command.level_pct)
-        want_off = not command.turn_on or (level is not None and level <= 0.0)
         # When off, relay state is authoritative; the unpowered device may cache old levels.
-        if want_off:
+        if command_wants_off(command):
             return sw_state.state != STATE_ON
         if sw_state.state != STATE_ON:
             return False
         return self._control_adapter._is_already_converged(command)
 
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
-        level = finite_num(command.level_pct)
-        want_off = not command.turn_on or (level is not None and level <= 0.0)
+        want_off = command_wants_off(command)
         is_p0_cutoff = command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and want_off
         # Check inner controller mode conflict before toggling the mains relay (except P0 cutoffs).
         if self._control_adapter.has_controller_mode_conflict() and not is_p0_cutoff:

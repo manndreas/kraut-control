@@ -8,17 +8,12 @@ from datetime import datetime
 from typing import Any
 
 from homeassistant.config_entries import ConfigSubentry
-from homeassistant.const import (
-    STATE_ON,
-    STATE_UNAVAILABLE,
-    STATE_UNKNOWN,
-    UnitOfTemperature,
-)
+from homeassistant.const import STATE_ON, UnitOfTemperature
 from homeassistant.core import HomeAssistant, State
 from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .adapters import HardwareAdapter
-from .coercion import opt_str, safe_enum, safe_float
+from .coercion import opt_str, safe_enum, safe_float, strict_finite_float
 from .const import (
     CONF_BURP_ALERT_RH_PCT,
     CONF_CO2_SENSOR,
@@ -60,7 +55,7 @@ from .engine import (
     ZoneKind,
     fuse_zone_environment,
 )
-from .entity_state import power_watts_from_state
+from .entity_state import live_state, power_watts_from_state
 
 
 def convert_to_celsius(value: float, unit: Any) -> float:
@@ -82,6 +77,30 @@ def convert_to_celsius(value: float, unit: Any) -> float:
     return value
 
 
+def _read_numeric_with_state(
+    hass: HomeAssistant,
+    entity_id: str | None,
+    *,
+    now_utc: datetime | None = None,
+    max_staleness_seconds: float | None = DEFAULT_SENSOR_STALENESS_SECONDS,
+) -> tuple[float | None, State | None, bool]:
+    """Read ``(finite_value, live_state, is_stale)`` in a single ``hass.states.get`` lookup."""
+    if entity_id is None:
+        return None, None, False
+    state = live_state(hass, entity_id)
+    if state is None:
+        return None, None, False
+    try:
+        val = float(state.state)
+    except ValueError:
+        return None, state, False
+    if not math.isfinite(val):
+        return None, state, False
+    if is_state_stale(state, now_utc=now_utc, max_staleness_seconds=max_staleness_seconds):
+        return None, state, True
+    return val, state, False
+
+
 def read_numeric(
     hass: HomeAssistant,
     entity_id: str | None,
@@ -90,18 +109,13 @@ def read_numeric(
     max_staleness_seconds: float | None = DEFAULT_SENSOR_STALENESS_SECONDS,
 ) -> float | None:
     """Read a finite, non-stale float state from Home Assistant or return ``None``."""
-    if entity_id is None:
-        return None
-    state = hass.states.get(entity_id)
-    if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-        return None
-    if is_state_stale(state, now_utc=now_utc, max_staleness_seconds=max_staleness_seconds):
-        return None
-    try:
-        val = float(state.state)
-    except ValueError:
-        return None
-    return val if math.isfinite(val) else None
+    val, _, _ = _read_numeric_with_state(
+        hass,
+        entity_id,
+        now_utc=now_utc,
+        max_staleness_seconds=max_staleness_seconds,
+    )
+    return val
 
 
 def read_temperature_c(
@@ -112,17 +126,15 @@ def read_temperature_c(
     max_staleness_seconds: float | None = DEFAULT_SENSOR_STALENESS_SECONDS,
 ) -> float | None:
     """Read a temperature sensor and normalize it to degrees Celsius."""
-    val = read_numeric(
+    val, state, _ = _read_numeric_with_state(
         hass,
         entity_id,
         now_utc=now_utc,
         max_staleness_seconds=max_staleness_seconds,
     )
-    if val is None or entity_id is None:
+    if val is None or state is None:
         return None
-    state = hass.states.get(entity_id)
-    unit = state.attributes.get("unit_of_measurement") if state is not None else None
-    return convert_to_celsius(val, unit)
+    return convert_to_celsius(val, state.attributes.get("unit_of_measurement"))
 
 
 def read_ppfd_or_lux(
@@ -134,22 +146,20 @@ def read_ppfd_or_lux(
     max_staleness_seconds: float | None = DEFAULT_SENSOR_STALENESS_SECONDS,
 ) -> float | None:
     """Read a PPFD sensor directly or convert an illuminance (``lx``) sensor to PPFD."""
-    val = read_numeric(
+    val, state, _ = _read_numeric_with_state(
         hass,
         entity_id,
         now_utc=now_utc,
         max_staleness_seconds=max_staleness_seconds,
     )
-    if val is None or entity_id is None:
+    if val is None or state is None:
         return None
-    state = hass.states.get(entity_id)
-    if state is not None:
-        dev_class = str(state.attributes.get("device_class", "")).strip().lower()
-        unit = str(state.attributes.get("unit_of_measurement", "")).strip().lower()
-        # Match unit too; many Zigbee/ESPHome lux sensors omit device_class="illuminance".
-        if dev_class == "illuminance" or unit in ("lx", "lux"):
-            factor = safe_float(options.get(CONF_LUX_TO_PPFD_FACTOR), DEFAULT_LUX_TO_PPFD_FACTOR)
-            return round(max(0.0, val) * max(0.0001, factor), 2)
+    dev_class = str(state.attributes.get("device_class", "")).strip().lower()
+    unit = str(state.attributes.get("unit_of_measurement", "")).strip().lower()
+    # Match unit too; many Zigbee/ESPHome lux sensors omit device_class="illuminance".
+    if dev_class == "illuminance" or unit in ("lx", "lux"):
+        factor = safe_float(options.get(CONF_LUX_TO_PPFD_FACTOR), DEFAULT_LUX_TO_PPFD_FACTOR)
+        return round(max(0.0, val) * max(0.0001, factor), 2)
     return val
 
 
@@ -159,14 +169,6 @@ def read_binary(hass: HomeAssistant, entity_id: str | None) -> bool:
         return False
     state = hass.states.get(entity_id)
     return state is not None and state.state == STATE_ON
-
-
-def is_binary_unavailable(hass: HomeAssistant, entity_id: str | None) -> bool:
-    """Return ``True`` when a configured binary sensor is missing, unknown, or unavailable."""
-    if entity_id is None:
-        return False
-    state = hass.states.get(entity_id)
-    return state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE)
 
 
 def read_binary_with_since(
@@ -243,14 +245,13 @@ def read_sensor_list(
             index=len(samples),
             sensor_placements=sensor_placements,
         )
-        val = (
-            read_temperature_c(hass, entity_id) if is_temperature else read_numeric(hass, entity_id)
-        )
-        if val is not None and is_state_stale(
-            hass.states.get(entity_id),
+        val, state, stale = _read_numeric_with_state(
+            hass,
+            entity_id,
             now_utc=now_utc,
             max_staleness_seconds=max_staleness_seconds,
-        ):
+        )
+        if stale:
             samples.append(
                 SensorSample(
                     sensor_id=entity_id,
@@ -261,6 +262,8 @@ def read_sensor_list(
                 )
             )
             continue
+        if val is not None and is_temperature and state is not None:
+            val = convert_to_celsius(val, state.attributes.get("unit_of_measurement"))
         samples.append(
             SensorSample(
                 sensor_id=entity_id,
@@ -270,11 +273,6 @@ def read_sensor_list(
             )
         )
     return tuple(samples)
-
-
-def read_power_watts(hass: HomeAssistant, entity_id: str) -> float | None:
-    """Read a power sensor state normalized to non-negative Watts (supports W, kW, mW)."""
-    return power_watts_from_state(hass.states.get(entity_id))
 
 
 def read_standalone_power_watts_optional(
@@ -289,7 +287,7 @@ def read_standalone_power_watts_optional(
         adapter.power_sensor_entity_id == power_eid for adapter in adapters.values()
     ):
         return None
-    return read_power_watts(hass, power_eid)
+    return power_watts_from_state(hass.states.get(power_eid))
 
 
 def read_growbox_zone(
@@ -413,38 +411,26 @@ def read_outdoor_zone(
     t_val: float | None = None
     h_val: float | None = None
     if entity_id is not None:
-        state: State | None = hass.states.get(entity_id)
-        if (
-            state is not None
-            and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE)
-            and not is_state_stale(
-                state,
-                now_utc=now_utc,
-                max_staleness_seconds=DEFAULT_OUTDOOR_STALENESS_SECONDS,
-            )
+        state = live_state(hass, entity_id)
+        if state is not None and not is_state_stale(
+            state,
+            now_utc=now_utc,
+            max_staleness_seconds=DEFAULT_OUTDOOR_STALENESS_SECONDS,
         ):
             if entity_id.startswith("weather."):
-                raw_t = state.attributes.get("temperature")
-                raw_h = state.attributes.get("humidity")
+                raw_t = strict_finite_float(state.attributes.get("temperature"))
+                raw_h = strict_finite_float(state.attributes.get("humidity"))
                 # weather.* uses temperature_unit (or HA global unit), not unit_of_measurement.
                 t_val = (
                     convert_to_celsius(
-                        float(raw_t),
+                        raw_t,
                         state.attributes.get("temperature_unit")
                         or hass.config.units.temperature_unit,
                     )
-                    if isinstance(raw_t, (int, float))
-                    and not isinstance(raw_t, bool)
-                    and math.isfinite(raw_t)
+                    if raw_t is not None
                     else None
                 )
-                h_val = (
-                    float(raw_h)
-                    if isinstance(raw_h, (int, float))
-                    and not isinstance(raw_h, bool)
-                    and math.isfinite(raw_h)
-                    else None
-                )
+                h_val = raw_h
             elif entity_id.startswith("sensor."):
                 if state.attributes.get("device_class") == "humidity":
                     h_val = read_numeric(

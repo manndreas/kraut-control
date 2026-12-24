@@ -1710,14 +1710,17 @@ async def test_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     assert hasattr(room_rt, "lock") and isinstance(room_rt.lock, asyncio.Lock)
     gate = asyncio.Event()
     in_tick = asyncio.Event()
-    orig_exec = coord_a._async_execute_tick
+    from custom_components.kraut_control.coordinator.tick import async_execute_tick as orig_exec
 
-    async def _slow_tick():
+    async def _slow_tick(coord):
         in_tick.set()
         await gate.wait()
-        return await orig_exec()
+        return await orig_exec(coord)
 
-    with patch.object(coord_a, "_async_execute_tick", side_effect=_slow_tick):
+    with patch(
+        "custom_components.kraut_control.coordinator.async_execute_tick",
+        side_effect=_slow_tick,
+    ):
         tick_task = asyncio.create_task(coord_a._async_update_data())
         await in_tick.wait()
         water_task = asyncio.create_task(coord_a.async_water_zone_now(zone_sub.subentry_id))

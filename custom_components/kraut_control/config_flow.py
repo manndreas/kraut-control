@@ -14,13 +14,15 @@ from homeassistant.const import CONF_NAME
 from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
 
-from .bindings import (
-    TENT_FORM_ACTUATOR_KEYS,
+from .binding_uniqueness import (
     collect_entry_actuator_slots,
-    form_draft_to_stored_bindings,
-    stored_bindings_to_form_defaults,
     tent_form_actuator_slots,
     validate_actuator_uniqueness,
+)
+from .bindings import (
+    TENT_FORM_ACTUATOR_KEYS,
+    form_draft_to_stored_bindings,
+    stored_bindings_to_form_defaults,
 )
 from .coercion import safe_enum as _safe_enum
 from .coercion import safe_int as _safe_int

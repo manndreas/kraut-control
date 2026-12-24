@@ -5,20 +5,15 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 
 from homeassistant.components.fan import FanEntityFeature
-from homeassistant.const import (
-    ATTR_ENTITY_ID,
-    SERVICE_TURN_OFF,
-    SERVICE_TURN_ON,
-    STATE_OFF,
-    STATE_ON,
-)
-from homeassistant.core import Context, HomeAssistant, State
+from homeassistant.const import ATTR_ENTITY_ID, STATE_OFF, STATE_ON
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
 
 from ..const import (
@@ -27,8 +22,8 @@ from ..const import (
     DEFAULT_STANDBY_BASELINE_PRESET,
 )
 from ..engine.models import ActuatorCommand, StandbyReleasePolicy
-from ..entity_state import is_state_unavailable
-from ._helpers import attr_float, finite_num, match_option, supported_features
+from ..entity_state import is_state_unavailable, live_state
+from ._helpers import attr_float, command_wants_off, finite_num, match_option, supported_features
 from .base import (
     DEFAULT_WRITE_GUARD,
     AdapterWriteResult,
@@ -54,73 +49,387 @@ class RoomVentilationSnapshot:
     extract_percentage: float | None = None
 
 
-class _KwlSelectAdapter(SelectActuatorAdapter):
-    """KWL/HRV ``select.*`` adapter preserving Meltem ``inactive`` and ordered-preset rules."""
+@dataclass(frozen=True, slots=True)
+class _RestorePlan:
+    """Validated primary restore payload and resulting convergence command."""
 
-    def __init__(
+    restored_cmd: ActuatorCommand
+    dispatch_cmd: ActuatorCommand | None = None
+    raw_number_value: float | None = None
+    optimistic_fan: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class _StandbyPlan:
+    """Validated primary standby command plus extract-fan baseline level."""
+
+    primary_cmd: ActuatorCommand
+    extract_fan_pct: float | None
+    record_builder: Callable[[ActuatorCommand | None], ActuatorCommand]
+
+
+def _build_fan_standby_command(
+    hass: HomeAssistant,
+    fan_id: str,
+    *,
+    actuator_id: str,
+    role: Any,
+    baseline_preset: str,
+    baseline_fan_pct: float | None,
+) -> ActuatorCommand:
+    """Construct the standby ``ActuatorCommand`` matching a fan entity's live capabilities."""
+    fan_state = hass.states.get(fan_id)
+    features = supported_features(fan_state)
+    resolved_preset = (
+        match_option(fan_state, "preset_modes", baseline_preset)
+        if (features & FanEntityFeature.PRESET_MODE) and baseline_preset
+        else None
+    )
+    if resolved_preset is not None:
+        return ActuatorCommand(
+            actuator_id=actuator_id,
+            role=role,
+            turn_on=True,
+            preset_mode=resolved_preset,
+            reason_key="standby_baseline",
+        )
+    if baseline_fan_pct is not None and (features & FanEntityFeature.SET_SPEED):
+        if baseline_fan_pct <= 0.0:
+            return ActuatorCommand(
+                actuator_id=actuator_id,
+                role=role,
+                turn_on=False,
+                level_pct=0.0,
+                reason_key="standby_baseline",
+            )
+        clamped_pct = float(round(min(100.0, max(1.0, baseline_fan_pct))))
+        return ActuatorCommand(
+            actuator_id=actuator_id,
+            role=role,
+            turn_on=True,
+            level_pct=clamped_pct,
+            reason_key="standby_baseline",
+        )
+    return ActuatorCommand(
+        actuator_id=actuator_id,
+        role=role,
+        turn_on=True,
+        reason_key="standby_baseline",
+    )
+
+
+def _build_fan_restore_command(
+    *,
+    actuator_id: str,
+    role: Any,
+    prior_state: str,
+    prior_pct: float | None,
+    prior_preset: str | None,
+) -> ActuatorCommand:
+    """Construct the restore ``ActuatorCommand`` for a single captured fan channel."""
+    if prior_state == STATE_OFF:
+        return ActuatorCommand(
+            actuator_id=actuator_id,
+            role=role,
+            turn_on=False,
+            level_pct=0.0,
+            reason_key="restore_transient_snapshot",
+        )
+    safe_pct = (
+        prior_pct
+        if prior_pct is not None and math.isfinite(prior_pct) and prior_pct > 0.0
+        else None
+    )
+    return ActuatorCommand(
+        actuator_id=actuator_id,
+        role=role,
+        turn_on=True,
+        level_pct=safe_pct,
+        preset_mode=prior_preset,
+        reason_key="restore_transient_snapshot",
+    )
+
+
+class _PrimaryVentDriver(ABC):
+    """Domain-specific strategy for RoomVentilationAdapter's primary entity."""
+
+    adapter: HardwareAdapter
+
+    @abstractmethod
+    def prepare_restore(
         self,
-        hass: HomeAssistant,
+        owner: RoomVentilationAdapter,
+        snap: RoomVentilationSnapshot,
         *,
-        entity_id: str,
-        preset_options: tuple[str, ...],
-        **kwargs: Any,
-    ) -> None:
-        self._preset_options = preset_options
-        super().__init__(
-            hass,
-            entity_id=entity_id,
-            off_option=preset_options[0] if preset_options else "inactive",
-            active_options=preset_options[1:],
-            **kwargs,
+        extract_on: bool,
+        secondary_pct: float | None,
+    ) -> _RestorePlan | None:
+        """Validate ``snap`` and build the restore plan, or ``None`` if invalid."""
+
+    @abstractmethod
+    def prepare_standby(
+        self,
+        owner: RoomVentilationAdapter,
+        *,
+        baseline_preset: str,
+        baseline_fan_pct: float | None,
+    ) -> _StandbyPlan | None:
+        """Validate standby baseline and build the standby plan, or ``None`` if unsupported."""
+
+    @abstractmethod
+    def create_dispatch_context(
+        self,
+        owner: RoomVentilationAdapter,
+        command: ActuatorCommand,
+        *,
+        extract_off: bool,
+    ) -> Context:
+        """Allocate the tracked Home Assistant dispatch context for ``command``."""
+
+
+class _SelectVentDriver(_PrimaryVentDriver):
+    """KWL/HRV ``select.*`` strategy using Meltem ``inactive`` semantics."""
+
+    def __init__(self, adapter: SelectActuatorAdapter) -> None:
+        self.adapter: SelectActuatorAdapter = adapter
+
+    def prepare_restore(
+        self,
+        owner: RoomVentilationAdapter,
+        snap: RoomVentilationSnapshot,
+        *,
+        extract_on: bool,
+        secondary_pct: float | None,
+    ) -> _RestorePlan:
+        primary = owner._hass.states.get(snap.primary_entity_id)
+        off_opt, _ = self.adapter._resolve_options(primary)
+        is_on = snap.primary_state not in (off_opt, STATE_OFF)
+        restored_cmd = ActuatorCommand(
+            actuator_id=owner.actuator_id,
+            role=owner.role,
+            turn_on=is_on or extract_on,
+            secondary_level_pct=secondary_pct,
+            preset_mode=snap.primary_state if is_on else None,
+            reason_key="restore_transient_snapshot",
+        )
+        dispatch_cmd = ActuatorCommand(
+            actuator_id=owner.actuator_id,
+            role=owner.role,
+            turn_on=True,
+            preset_mode=snap.primary_state,
+            reason_key="restore_transient_snapshot",
+        )
+        return _RestorePlan(restored_cmd=restored_cmd, dispatch_cmd=dispatch_cmd)
+
+    def prepare_standby(
+        self,
+        owner: RoomVentilationAdapter,
+        *,
+        baseline_preset: str,
+        baseline_fan_pct: float | None,
+    ) -> _StandbyPlan | None:
+        primary = owner._hass.states.get(owner.primary_entity_id)
+        resolved = match_option(primary, "options", baseline_preset)
+        if resolved is None:
+            return None
+        off_opt, _ = self.adapter._resolve_options(primary)
+        is_on = resolved not in (off_opt, STATE_OFF)
+        primary_cmd = ActuatorCommand(
+            actuator_id=owner.actuator_id,
+            role=owner.role,
+            turn_on=True,
+            preset_mode=resolved,
+            reason_key="standby_baseline",
         )
 
-    def _resolve_options(self, state: State | None) -> tuple[str, tuple[str, ...]]:
-        default_off = self._preset_options[0] if self._preset_options else "inactive"
-        default_active = self._preset_options[1:]
-        if state is not None:
-            raw_opts = state.attributes.get("options")
-            if isinstance(raw_opts, (list, tuple)) and len(raw_opts) >= 2:
-                opts = [str(o) for o in raw_opts]
-                if default_off in opts:
-                    active = tuple(o for o in default_active if o in opts) or tuple(
-                        o for o in opts if o != default_off
-                    )
-                    return default_off, active
-                return opts[0], tuple(opts[1:])
-        return default_off, default_active
+        def _record(ext_cmd: ActuatorCommand | None) -> ActuatorCommand:
+            return ActuatorCommand(
+                actuator_id=owner.actuator_id,
+                role=owner.role,
+                turn_on=is_on or bool(ext_cmd and ext_cmd.turn_on),
+                secondary_level_pct=ext_cmd.level_pct if ext_cmd is not None else None,
+                preset_mode=resolved if is_on else None,
+                reason_key="standby_baseline",
+            )
 
-    def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
-        state = self._hass.states.get(self._entity_id)
-        if state is None or is_state_unavailable(state):
-            return False, None, None
-        off_opt, active = self._resolve_options(state)
-        if state.state in (off_opt, STATE_OFF):
-            # On Meltem KWL selects, "inactive" means Individual mode (not 0 m³/h);
-            # report level_pct=None so UI/logbook does not falsely display 0%.
-            if state.state == off_opt and off_opt.strip().lower() == "inactive":
-                return False, None, state.last_changed
-            return False, 0.0, state.last_changed
-        if state.state in active and active:
-            idx = active.index(state.state) + 1
-            return True, round((idx / len(active)) * 100.0, 1), state.last_changed
-        return True, 100.0, state.last_changed
+        return _StandbyPlan(
+            primary_cmd=primary_cmd,
+            extract_fan_pct=finite_num(baseline_fan_pct),
+            record_builder=_record,
+        )
 
-    def _target_option(self, state: State | None, command: ActuatorCommand) -> str:
-        off_opt, active = self._resolve_options(state)
-        level = finite_num(command.level_pct)
-        if not command.turn_on or (level is not None and level <= 0.0):
-            # Meltem "inactive" reverts to Individual mode instead of throttling airflow; when
-            # allow_full_off is False (humidification throttle), keep the lowest active step.
-            if not command.allow_full_off and off_opt.strip().lower() == "inactive" and active:
-                return active[0]
-            return off_opt
-        if command.preset_mode is not None:
-            return match_option(state, "options", command.preset_mode) or command.preset_mode
-        if level is not None and active:
-            scaled = min(1.0, max(0.01, level / 100.0))
-            idx = min(len(active) - 1, math.ceil(scaled * len(active)) - 1)
-            return active[idx]
-        return active[0] if active else STATE_ON
+    def create_dispatch_context(
+        self,
+        owner: RoomVentilationAdapter,
+        command: ActuatorCommand,
+        *,
+        extract_off: bool,
+    ) -> Context:
+        primary = owner._hass.states.get(owner.primary_entity_id)
+        option = self.adapter._target_option(primary, command)
+        if owner.extract_entity_id is not None:
+            ctx = owner._new_context(
+                expected_state=option,
+                entity_ids=(owner.primary_entity_id,),
+            )
+            if owner._override_tracker is not None:
+                owner._override_tracker.register_echo_window(
+                    (owner.extract_entity_id,),
+                    expected_state=STATE_OFF if extract_off else STATE_ON,
+                )
+            return ctx
+        return owner._new_context(expected_state=option)
+
+
+class _NumberVentDriver(_PrimaryVentDriver):
+    """Continuous ``number.*`` KWL/HRV airflow strategy."""
+
+    def __init__(self, adapter: NumberActuatorAdapter) -> None:
+        self.adapter: NumberActuatorAdapter = adapter
+
+    def prepare_restore(
+        self,
+        owner: RoomVentilationAdapter,
+        snap: RoomVentilationSnapshot,
+        *,
+        extract_on: bool,
+        secondary_pct: float | None,
+    ) -> _RestorePlan | None:
+        try:
+            restored_num_val = float(snap.primary_state)
+        except ValueError:
+            return None
+        if not math.isfinite(restored_num_val):
+            return None
+        primary = owner._hass.states.get(snap.primary_entity_id)
+        min_v, max_v, _ = self.adapter._bounds(primary)
+        pct = min(
+            100.0,
+            max(0.0, round(((restored_num_val - min_v) / (max_v - min_v)) * 100.0, 1)),
+        )
+        restored_cmd = ActuatorCommand(
+            actuator_id=owner.actuator_id,
+            role=owner.role,
+            turn_on=(pct > 0.0) or extract_on,
+            level_pct=pct,
+            secondary_level_pct=secondary_pct,
+            reason_key="restore_transient_snapshot",
+        )
+        return _RestorePlan(restored_cmd=restored_cmd, raw_number_value=restored_num_val)
+
+    def prepare_standby(
+        self,
+        owner: RoomVentilationAdapter,
+        *,
+        baseline_preset: str,
+        baseline_fan_pct: float | None,
+    ) -> _StandbyPlan:
+        del baseline_preset
+        safe_fan_pct = finite_num(baseline_fan_pct)
+        pct = (
+            DEFAULT_STANDBY_BASELINE_FAN_PCT
+            if safe_fan_pct is None
+            else min(100.0, max(0.0, safe_fan_pct))
+        )
+        standby_cmd = ActuatorCommand(
+            actuator_id=owner.actuator_id,
+            role=owner.role,
+            turn_on=pct > 0.0,
+            level_pct=pct,
+            reason_key="standby_baseline",
+        )
+        return _StandbyPlan(
+            primary_cmd=standby_cmd,
+            extract_fan_pct=pct,
+            record_builder=lambda _ext: standby_cmd,
+        )
+
+    def create_dispatch_context(
+        self,
+        owner: RoomVentilationAdapter,
+        command: ActuatorCommand,
+        *,
+        extract_off: bool,
+    ) -> Context:
+        del command, extract_off
+        return owner._new_context()
+
+
+class _FanVentDriver(_PrimaryVentDriver):
+    """Single or paired ``fan.*`` room ventilation strategy."""
+
+    def __init__(self, adapter: FanActuatorAdapter) -> None:
+        self.adapter: FanActuatorAdapter = adapter
+
+    def prepare_restore(
+        self,
+        owner: RoomVentilationAdapter,
+        snap: RoomVentilationSnapshot,
+        *,
+        extract_on: bool,
+        secondary_pct: float | None,
+    ) -> _RestorePlan:
+        primary_on = snap.primary_state == STATE_ON
+        restored_cmd = ActuatorCommand(
+            actuator_id=owner.actuator_id,
+            role=owner.role,
+            turn_on=primary_on or extract_on,
+            level_pct=snap.primary_percentage if primary_on else 0.0,
+            secondary_level_pct=secondary_pct,
+            preset_mode=snap.primary_preset if primary_on else None,
+            reason_key="restore_transient_snapshot",
+        )
+        dispatch_cmd = _build_fan_restore_command(
+            actuator_id=owner.actuator_id,
+            role=owner.role,
+            prior_state=snap.primary_state,
+            prior_pct=snap.primary_percentage,
+            prior_preset=snap.primary_preset,
+        )
+        return _RestorePlan(
+            restored_cmd=restored_cmd,
+            dispatch_cmd=dispatch_cmd,
+            optimistic_fan=True,
+        )
+
+    def prepare_standby(
+        self,
+        owner: RoomVentilationAdapter,
+        *,
+        baseline_preset: str,
+        baseline_fan_pct: float | None,
+    ) -> _StandbyPlan:
+        safe_pct = finite_num(baseline_fan_pct)
+        primary_cmd = _build_fan_standby_command(
+            owner._hass,
+            owner.primary_entity_id,
+            actuator_id=owner.actuator_id,
+            role=owner.role,
+            baseline_preset=baseline_preset,
+            baseline_fan_pct=safe_pct,
+        )
+        return _StandbyPlan(
+            primary_cmd=primary_cmd,
+            extract_fan_pct=safe_pct,
+            record_builder=lambda _ext: primary_cmd,
+        )
+
+    def create_dispatch_context(
+        self,
+        owner: RoomVentilationAdapter,
+        command: ActuatorCommand,
+        *,
+        extract_off: bool,
+    ) -> Context:
+        primary_off = command_wants_off(command)
+        # _new_context applies one expected_state across all watched entities; omit it when
+        # supply and extract target opposite on/off states to avoid false manual-override holds.
+        expected_state: str | None = (
+            None
+            if (owner.extract_entity_id is not None and primary_off != extract_off)
+            else (STATE_OFF if primary_off else STATE_ON)
+        )
+        return owner._new_context(expected_state=expected_state)
 
 
 class RoomVentilationAdapter(HardwareAdapter):
@@ -151,26 +460,27 @@ class RoomVentilationAdapter(HardwareAdapter):
             "override_tracker": None,
             "write_guard": kwargs.get("write_guard", DEFAULT_WRITE_GUARD),
         }
-        self._primary_adapter: _KwlSelectAdapter | NumberActuatorAdapter | FanActuatorAdapter
+        self._driver: _PrimaryVentDriver
         if primary_entity_id.startswith("select."):
-            self._primary_adapter = _KwlSelectAdapter(
-                hass,
-                entity_id=primary_entity_id,
-                preset_options=preset_options,
-                **inner_common,
+            self._driver = _SelectVentDriver(
+                SelectActuatorAdapter(
+                    hass,
+                    entity_id=primary_entity_id,
+                    off_option=preset_options[0] if preset_options else "inactive",
+                    active_options=preset_options[1:],
+                    meltem_inactive_semantics=True,
+                    **inner_common,
+                )
             )
         elif primary_entity_id.startswith("number."):
-            self._primary_adapter = NumberActuatorAdapter(
-                hass,
-                entity_id=primary_entity_id,
-                **inner_common,
+            self._driver = _NumberVentDriver(
+                NumberActuatorAdapter(hass, entity_id=primary_entity_id, **inner_common)
             )
         else:
-            self._primary_adapter = FanActuatorAdapter(
-                hass,
-                entity_id=primary_entity_id,
-                **inner_common,
+            self._driver = _FanVentDriver(
+                FanActuatorAdapter(hass, entity_id=primary_entity_id, **inner_common)
             )
+        self._primary_adapter: HardwareAdapter = self._driver.adapter
         self._extract_adapter: FanActuatorAdapter | None = (
             FanActuatorAdapter(hass, entity_id=extract_fan_entity_id, **inner_common)
             if extract_fan_entity_id is not None
@@ -222,8 +532,8 @@ class RoomVentilationAdapter(HardwareAdapter):
 
     def capture_transient_snapshot(self) -> RoomVentilationSnapshot | None:
         """Capture current room ventilation state before applying a temporary override."""
-        primary = self._hass.states.get(self._primary_entity_id)
-        if primary is None or is_state_unavailable(primary):
+        primary = live_state(self._hass, self._primary_entity_id)
+        if primary is None:
             return None
 
         extract = (
@@ -260,9 +570,12 @@ class RoomVentilationAdapter(HardwareAdapter):
         command: ActuatorCommand,
         *,
         ctx: Context,
+        optimistic_fan: bool = False,
     ) -> AdapterWriteResult:
         adapter._active_dispatch_context = ctx
         try:
+            if optimistic_fan and isinstance(adapter, FanActuatorAdapter):
+                return await adapter._async_dispatch_command(command, optimistic_features=True)
             return await adapter._async_dispatch_command(command)
         finally:
             adapter._active_dispatch_context = None
@@ -283,16 +596,17 @@ class RoomVentilationAdapter(HardwareAdapter):
         if snap is None:
             return False
 
-        # Validate numeric snapshot before registering context/hooks so corrupt state never
-        # opens a bogus echo window.
-        restored_num_val: float | None = None
-        if isinstance(self._primary_adapter, NumberActuatorAdapter):
-            try:
-                restored_num_val = float(snap.primary_state)
-            except ValueError:
-                return False
-            if not math.isfinite(restored_num_val):
-                return False
+        # Validate snapshot before registering context/hooks so corrupt state never opens a
+        # bogus echo window.
+        extract_on, secondary_pct = self._restored_extract_level(snap)
+        plan = self._driver.prepare_restore(
+            self,
+            snap,
+            extract_on=extract_on,
+            secondary_pct=secondary_pct,
+        )
+        if plan is None:
+            return False
 
         # Notify caller before dispatch so the override tracker sees ctx before HA state events.
         ctx = self._new_context()
@@ -301,80 +615,41 @@ class RoomVentilationAdapter(HardwareAdapter):
 
         try:
             async with asyncio.timeout(DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS):
-                # Sync _last_applied_command with restored state so ManualOverrideTracker
-                # convergence checks do not treat restored echoes as a manual takeover.
-                extract_on, secondary_pct = self._restored_extract_level(snap)
-                if isinstance(self._primary_adapter, _KwlSelectAdapter):
-                    await self._hass.services.async_call(
-                        "select",
-                        "select_option",
-                        {ATTR_ENTITY_ID: snap.primary_entity_id, "option": snap.primary_state},
-                        blocking=True,
-                        context=ctx,
-                    )
-                    primary = self._hass.states.get(snap.primary_entity_id)
-                    off_opt, _ = self._primary_adapter._resolve_options(primary)
-                    is_on = snap.primary_state not in (off_opt, STATE_OFF)
-                    restored_cmd = ActuatorCommand(
-                        actuator_id=self._actuator_id,
-                        role=self._role,
-                        turn_on=is_on or extract_on,
-                        secondary_level_pct=secondary_pct,
-                        preset_mode=snap.primary_state if is_on else None,
-                        reason_key="restore_transient_snapshot",
-                    )
-                elif (
-                    isinstance(self._primary_adapter, NumberActuatorAdapter)
-                    and restored_num_val is not None
-                ):
+                if plan.raw_number_value is not None:
                     await self._hass.services.async_call(
                         "number",
                         "set_value",
-                        {ATTR_ENTITY_ID: snap.primary_entity_id, "value": restored_num_val},
+                        {
+                            ATTR_ENTITY_ID: snap.primary_entity_id,
+                            "value": plan.raw_number_value,
+                        },
                         blocking=True,
                         context=ctx,
                     )
-                    primary = self._hass.states.get(snap.primary_entity_id)
-                    min_v, max_v, _ = self._primary_adapter._bounds(primary)
-                    pct = min(
-                        100.0,
-                        max(0.0, round(((restored_num_val - min_v) / (max_v - min_v)) * 100.0, 1)),
+                elif plan.dispatch_cmd is not None:
+                    await self._dispatch_inner(
+                        self._primary_adapter,
+                        plan.dispatch_cmd,
+                        ctx=ctx,
+                        optimistic_fan=plan.optimistic_fan,
                     )
-                    restored_cmd = ActuatorCommand(
+                if self._extract_adapter is not None and snap.extract_state is not None:
+                    extract_cmd = _build_fan_restore_command(
                         actuator_id=self._actuator_id,
                         role=self._role,
-                        turn_on=(pct > 0.0) or extract_on,
-                        level_pct=pct,
-                        secondary_level_pct=secondary_pct,
-                        reason_key="restore_transient_snapshot",
+                        prior_state=snap.extract_state,
+                        prior_pct=snap.extract_percentage,
+                        prior_preset=None,
                     )
-                else:
-                    await self._async_restore_single_fan(
-                        snap.primary_entity_id,
-                        snap.primary_state,
-                        snap.primary_percentage,
-                        snap.primary_preset,
+                    await self._dispatch_inner(
+                        self._extract_adapter,
+                        extract_cmd,
                         ctx=ctx,
+                        optimistic_fan=True,
                     )
-                    primary_on = snap.primary_state == STATE_ON
-                    restored_cmd = ActuatorCommand(
-                        actuator_id=self._actuator_id,
-                        role=self._role,
-                        turn_on=primary_on or extract_on,
-                        level_pct=snap.primary_percentage if primary_on else 0.0,
-                        secondary_level_pct=secondary_pct,
-                        preset_mode=snap.primary_preset if primary_on else None,
-                        reason_key="restore_transient_snapshot",
-                    )
-                if snap.extract_entity_id is not None and snap.extract_state is not None:
-                    await self._async_restore_single_fan(
-                        snap.extract_entity_id,
-                        snap.extract_state,
-                        snap.extract_percentage,
-                        None,
-                        ctx=ctx,
-                    )
-                self._last_applied_command = restored_cmd
+                # Sync _last_applied_command with restored state so ManualOverrideTracker
+                # convergence checks do not treat restored echoes as a manual takeover.
+                self._last_applied_command = plan.restored_cmd
         # Leave _transient_snapshot intact on failure for retry; ServiceNotFound during startup
         # is non-fatal and does not trip the dispatch-failure flag.
         except ServiceNotFound:
@@ -392,75 +667,6 @@ class RoomVentilationAdapter(HardwareAdapter):
         self._transient_snapshot = None
         return True
 
-    async def _async_apply_standby_select(
-        self,
-        *,
-        baseline_preset: str,
-        baseline_fan_pct: float | None,
-        ctx: Context,
-    ) -> bool:
-        assert isinstance(self._primary_adapter, _KwlSelectAdapter)
-        primary = self._hass.states.get(self._primary_entity_id)
-        resolved = match_option(primary, "options", baseline_preset)
-        if resolved is None:
-            return False
-        await self._hass.services.async_call(
-            "select",
-            "select_option",
-            {ATTR_ENTITY_ID: self._primary_entity_id, "option": resolved},
-            blocking=True,
-            context=ctx,
-        )
-        ext_cmd: ActuatorCommand | None = None
-        if self._extract_entity_id is not None:
-            ext_cmd = await self._async_apply_standby_fan(
-                self._extract_entity_id,
-                baseline_preset=baseline_preset,
-                baseline_fan_pct=finite_num(baseline_fan_pct),
-                ctx=ctx,
-            )
-        off_opt, _ = self._primary_adapter._resolve_options(primary)
-        is_on = resolved not in (off_opt, STATE_OFF)
-        self._last_applied_command = ActuatorCommand(
-            actuator_id=self._actuator_id,
-            role=self._role,
-            turn_on=is_on or bool(ext_cmd and ext_cmd.turn_on),
-            secondary_level_pct=ext_cmd.level_pct if ext_cmd is not None else None,
-            preset_mode=resolved if is_on else None,
-            reason_key="standby_baseline",
-        )
-        return True
-
-    async def _async_apply_standby_number(
-        self,
-        *,
-        baseline_preset: str,
-        baseline_fan_pct: float | None,
-        ctx: Context,
-    ) -> None:
-        safe_fan_pct = finite_num(baseline_fan_pct)
-        pct = (
-            DEFAULT_STANDBY_BASELINE_FAN_PCT
-            if safe_fan_pct is None
-            else min(100.0, max(0.0, safe_fan_pct))
-        )
-        standby_cmd = ActuatorCommand(
-            actuator_id=self._actuator_id,
-            role=self._role,
-            turn_on=pct > 0.0,
-            level_pct=pct,
-            reason_key="standby_baseline",
-        )
-        await self._dispatch_inner(self._primary_adapter, standby_cmd, ctx=ctx)
-        if self._extract_entity_id is not None:
-            await self._async_apply_standby_fan(
-                self._extract_entity_id,
-                baseline_preset=baseline_preset,
-                baseline_fan_pct=pct,
-                ctx=ctx,
-            )
-        self._last_applied_command = standby_cmd
-
     async def async_apply_standby(
         self,
         policy: StandbyReleasePolicy,
@@ -475,43 +681,34 @@ class RoomVentilationAdapter(HardwareAdapter):
                 return await self.async_restore_transient_snapshot(before_dispatch=before_dispatch)
             return False
 
-        # Pre-validate select options before allocating ctx/hooks so a missing baseline preset
-        # never opens an echo window; clear _transient_snapshot only after dispatch succeeds.
-        if isinstance(self._primary_adapter, _KwlSelectAdapter):
-            primary_check = self._hass.states.get(self._primary_entity_id)
-            if match_option(primary_check, "options", baseline_preset) is None:
-                return False
+        # Pre-validate baseline before allocating ctx/hooks so a missing preset never opens an
+        # echo window; clear _transient_snapshot only after dispatch succeeds.
+        plan = self._driver.prepare_standby(
+            self,
+            baseline_preset=baseline_preset,
+            baseline_fan_pct=baseline_fan_pct,
+        )
+        if plan is None:
+            return False
+
         ctx = self._new_context()
         if before_dispatch is not None:
             before_dispatch(ctx)
         try:
             async with asyncio.timeout(DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS):
-                if isinstance(self._primary_adapter, _KwlSelectAdapter):
-                    if not await self._async_apply_standby_select(
+                await self._dispatch_inner(self._primary_adapter, plan.primary_cmd, ctx=ctx)
+                ext_cmd: ActuatorCommand | None = None
+                if self._extract_adapter is not None and self._extract_entity_id is not None:
+                    ext_cmd = _build_fan_standby_command(
+                        self._hass,
+                        self._extract_entity_id,
+                        actuator_id=self._actuator_id,
+                        role=self._role,
                         baseline_preset=baseline_preset,
-                        baseline_fan_pct=baseline_fan_pct,
-                        ctx=ctx,
-                    ):
-                        return False
-                elif isinstance(self._primary_adapter, NumberActuatorAdapter):
-                    await self._async_apply_standby_number(
-                        baseline_preset=baseline_preset,
-                        baseline_fan_pct=baseline_fan_pct,
-                        ctx=ctx,
+                        baseline_fan_pct=plan.extract_fan_pct,
                     )
-                else:
-                    applied_cmd: ActuatorCommand | None = None
-                    for fan_id in self.watched_entity_ids:
-                        cmd = await self._async_apply_standby_fan(
-                            fan_id,
-                            baseline_preset=baseline_preset,
-                            baseline_fan_pct=finite_num(baseline_fan_pct),
-                            ctx=ctx,
-                        )
-                        if fan_id == self._primary_entity_id:
-                            applied_cmd = cmd
-                    if applied_cmd is not None:
-                        self._last_applied_command = applied_cmd
+                    await self._dispatch_inner(self._extract_adapter, ext_cmd, ctx=ctx)
+                self._last_applied_command = plan.record_builder(ext_cmd)
         except ServiceNotFound:
             return False
         except (HomeAssistantError, TimeoutError) as err:
@@ -526,84 +723,8 @@ class RoomVentilationAdapter(HardwareAdapter):
         self._transient_snapshot = None
         return True
 
-    async def _async_apply_standby_fan(
-        self,
-        fan_id: str,
-        *,
-        baseline_preset: str,
-        baseline_fan_pct: float | None,
-        ctx: Context,
-    ) -> ActuatorCommand:
-        fan_state = self._hass.states.get(fan_id)
-        features = supported_features(fan_state)
-        resolved_preset = (
-            match_option(fan_state, "preset_modes", baseline_preset)
-            if (features & FanEntityFeature.PRESET_MODE) and baseline_preset
-            else None
-        )
-        if resolved_preset is not None:
-            await self._hass.services.async_call(
-                "fan",
-                "set_preset_mode",
-                {ATTR_ENTITY_ID: fan_id, "preset_mode": resolved_preset},
-                blocking=True,
-                context=ctx,
-            )
-            return ActuatorCommand(
-                actuator_id=self._actuator_id,
-                role=self._role,
-                turn_on=True,
-                preset_mode=resolved_preset,
-                reason_key="standby_baseline",
-            )
-        if baseline_fan_pct is not None and (features & FanEntityFeature.SET_SPEED):
-            if baseline_fan_pct <= 0.0:
-                await self._hass.services.async_call(
-                    "fan",
-                    SERVICE_TURN_OFF,
-                    {ATTR_ENTITY_ID: fan_id},
-                    blocking=True,
-                    context=ctx,
-                )
-                return ActuatorCommand(
-                    actuator_id=self._actuator_id,
-                    role=self._role,
-                    turn_on=False,
-                    level_pct=0.0,
-                    reason_key="standby_baseline",
-                )
-            clamped_pct = float(round(min(100.0, max(1.0, baseline_fan_pct))))
-            await self._hass.services.async_call(
-                "fan",
-                "set_percentage",
-                {ATTR_ENTITY_ID: fan_id, "percentage": int(clamped_pct)},
-                blocking=True,
-                context=ctx,
-            )
-            return ActuatorCommand(
-                actuator_id=self._actuator_id,
-                role=self._role,
-                turn_on=True,
-                level_pct=clamped_pct,
-                reason_key="standby_baseline",
-            )
-        await self._hass.services.async_call(
-            "fan",
-            SERVICE_TURN_ON,
-            {ATTR_ENTITY_ID: fan_id},
-            blocking=True,
-            context=ctx,
-        )
-        return ActuatorCommand(
-            actuator_id=self._actuator_id,
-            role=self._role,
-            turn_on=True,
-            reason_key="standby_baseline",
-        )
-
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
-        primary = self._hass.states.get(self._primary_entity_id)
-        if primary is None or is_state_unavailable(primary):
+        if live_state(self._hass, self._primary_entity_id) is None:
             return False, None, None
         primary_on, primary_pct, primary_changed = self._primary_adapter._read_hardware_state()
         if primary_on:
@@ -629,96 +750,13 @@ class RoomVentilationAdapter(HardwareAdapter):
         return True
 
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
-        level = finite_num(command.level_pct)
-        sec_level = finite_num(command.secondary_level_pct)
-        extract_level = sec_level if sec_level is not None else level
-        extract_off = not command.turn_on or (extract_level is not None and extract_level <= 0.0)
-
-        if isinstance(self._primary_adapter, _KwlSelectAdapter):
-            primary = self._hass.states.get(self._primary_entity_id)
-            option = self._primary_adapter._target_option(primary, command)
-            if self._extract_entity_id is not None:
-                ctx = self._new_context(
-                    expected_state=option,
-                    entity_ids=(self._primary_entity_id,),
-                )
-                if self._override_tracker is not None:
-                    self._override_tracker.register_echo_window(
-                        (self._extract_entity_id,),
-                        expected_state=STATE_OFF if extract_off else STATE_ON,
-                    )
-            else:
-                ctx = self._new_context(expected_state=option)
-        elif isinstance(self._primary_adapter, NumberActuatorAdapter):
-            ctx = self._new_context()
-        else:
-            primary_off = not command.turn_on or (level is not None and level <= 0.0)
-            # _new_context applies one expected_state across all watched entities; omit it when
-            # supply and extract target opposite on/off states to avoid false manual-override holds.
-            expected_state: str | None = (
-                None
-                if (self._extract_entity_id is not None and primary_off != extract_off)
-                else (STATE_OFF if primary_off else STATE_ON)
-            )
-            ctx = self._new_context(expected_state=expected_state)
-
+        extract_cmd = self._extract_command(command)
+        ctx = self._driver.create_dispatch_context(
+            self,
+            command,
+            extract_off=command_wants_off(extract_cmd),
+        )
         await self._dispatch_inner(self._primary_adapter, command, ctx=ctx)
         if self._extract_adapter is not None:
-            await self._dispatch_inner(
-                self._extract_adapter,
-                self._extract_command(command),
-                ctx=ctx,
-            )
+            await self._dispatch_inner(self._extract_adapter, extract_cmd, ctx=ctx)
         return AdapterWriteResult(dispatched=True)
-
-    async def _async_restore_single_fan(
-        self,
-        fan_id: str,
-        prior_state: str,
-        prior_pct: float | None,
-        prior_preset: str | None,
-        *,
-        ctx: Context,
-    ) -> None:
-        if prior_state == STATE_OFF:
-            await self._hass.services.async_call(
-                "fan",
-                SERVICE_TURN_OFF,
-                {ATTR_ENTITY_ID: fan_id},
-                blocking=True,
-                context=ctx,
-            )
-            return
-
-        state = self._hass.states.get(fan_id)
-        features = supported_features(state)
-        # If supported_features is absent (e.g. briefly unavailable), optimistically attempt
-        # to restore the captured preset/speed instead of degrading to bare turn_on.
-        has_attrs = state is not None and "supported_features" in state.attributes
-        can_preset = not has_attrs or bool(features & FanEntityFeature.PRESET_MODE)
-        can_speed = not has_attrs or bool(features & FanEntityFeature.SET_SPEED)
-
-        if prior_preset is not None and can_preset:
-            await self._hass.services.async_call(
-                "fan",
-                "set_preset_mode",
-                {ATTR_ENTITY_ID: fan_id, "preset_mode": prior_preset},
-                blocking=True,
-                context=ctx,
-            )
-        elif prior_pct is not None and math.isfinite(prior_pct) and prior_pct > 0.0 and can_speed:
-            await self._hass.services.async_call(
-                "fan",
-                "set_percentage",
-                {ATTR_ENTITY_ID: fan_id, "percentage": round(min(100.0, max(1.0, prior_pct)))},
-                blocking=True,
-                context=ctx,
-            )
-        else:
-            await self._hass.services.async_call(
-                "fan",
-                SERVICE_TURN_ON,
-                {ATTR_ENTITY_ID: fan_id},
-                blocking=True,
-                context=ctx,
-            )

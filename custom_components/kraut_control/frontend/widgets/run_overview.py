@@ -170,6 +170,7 @@ def _build_energy_payload(
         phase_history=stored.current_run_phase_history,
         run_history=stored.run_history,
         cache=coord.read_model_cache,
+        state_revision=coord.state_revision,
     )
     projection = forecast.projection
     remaining_days = forecast.assumed_remaining_days

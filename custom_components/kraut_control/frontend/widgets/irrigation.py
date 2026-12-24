@@ -57,12 +57,10 @@ from ...engine import (
     resolve_zone_vwc_band,
 )
 from ...engine.irrigation import effective_pulse_seconds, next_eligible_interval_utc
+from ...entity_state import is_missing_or_unavailable
 from ...i18n import format_number, normalize_language, t_or, t_section
 from ...identifiers import entry_display_name
-from ...telemetry import (
-    is_binary_unavailable,
-    read_binary,
-)
+from ...telemetry import read_binary
 from ..schemas import (
     IrrigationMetricReading,
     IrrigationMetricStatus,
@@ -422,7 +420,7 @@ def _extract_zone_snapshot(
         nutrient_drift=False,
         reservoir_empty=read_binary(hass, _opt_str(d.get(CONF_RESERVOIR_EMPTY_SENSOR))),
         leak_detected=read_binary(hass, leak_eid),
-        leak_sensor_unavailable=is_binary_unavailable(hass, leak_eid),
+        leak_sensor_unavailable=leak_eid is not None and is_missing_or_unavailable(hass, leak_eid),
         advisor_rec=None,
         next_trans=None,
         ec_val=None,

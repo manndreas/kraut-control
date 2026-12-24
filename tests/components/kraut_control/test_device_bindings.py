@@ -1648,7 +1648,7 @@ async def test_subentry_and_repair_actuator_uniqueness_guards(
     hass: HomeAssistant,
 ) -> None:
     """Lung Room, Irrigation, Device Wiring, and Repair rebind enforce actuator uniqueness."""
-    from custom_components.kraut_control.bindings import (
+    from custom_components.kraut_control.binding_uniqueness import (
         check_rebind_actuator_uniqueness,
         collect_entry_actuator_slots,
     )

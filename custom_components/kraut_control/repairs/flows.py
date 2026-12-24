@@ -15,10 +15,10 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers import selector
 
 from ..activity_log import async_fire_command_event
+from ..binding_uniqueness import check_rebind_actuator_uniqueness
 from ..bindings import (
     BINDING_ROLE_CONTROL_DOMAINS,
     ENTITY_BINDING_DOMAINS,
-    check_rebind_actuator_uniqueness,
     collect_referenced_actuator_entities,
     collect_referenced_sensor_entities,
     iter_stored_device_bindings,

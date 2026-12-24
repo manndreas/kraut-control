@@ -16,7 +16,7 @@ from homeassistant.config_entries import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import selector, translation
 
-from ..bindings import (
+from ..binding_uniqueness import (
     ActuatorSlot,
     collect_entry_actuator_slots,
     lung_room_actuator_slots,

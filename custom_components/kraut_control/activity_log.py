@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.const import ATTR_DEVICE_ID, ATTR_ENTITY_ID, ATTR_NAME
 from homeassistant.core import Context, HomeAssistant, callback
@@ -25,6 +25,9 @@ from .identifiers import (
     growbox_device_identifier,
     subentry_device_identifier,
 )
+
+if TYPE_CHECKING:
+    from .adapters.base import AdapterWriteResult, HardwareAdapter
 
 # Continuous roles debounced by delta and reason change to avoid Recorder spam
 _CONTINUOUS_ROLES: Final[frozenset[ActuatorRole]] = frozenset(
@@ -63,14 +66,14 @@ _PRIORITY_LABELS: Final[dict[PriorityTier, str]] = {
 }
 
 ROLE_ICONS: Final[dict[str, str]] = {
-    ActuatorRole.GROW_LIGHT.value: "mdi:lightbulb-outline",
+    ActuatorRole.GROW_LIGHT.value: "mdi:white-balance-sunny",
     ActuatorRole.EXHAUST_FAN.value: "mdi:fan",
     ActuatorRole.CIRCULATION_FAN.value: "mdi:weather-windy",
     ActuatorRole.HUMIDIFIER.value: "mdi:air-humidifier",
     ActuatorRole.DEHUMIDIFIER.value: "mdi:air-humidifier-off",
     ActuatorRole.HEATER.value: "mdi:radiator",
     ActuatorRole.COOLER.value: "mdi:snowflake",
-    ActuatorRole.IRRIGATION_VALVE.value: "mdi:water",
+    ActuatorRole.IRRIGATION_VALVE.value: "mdi:watering-can-outline",
     ActuatorRole.ROOM_VENTILATION.value: "mdi:air-filter",
     ActuatorRole.SHADING_COVER.value: "mdi:blinds-horizontal-closed",
 }
@@ -223,6 +226,79 @@ class ActuatorActivityTracker:
             self.pending_hold_release_log.discard(cmd.actuator_id)
         if dispatched and log_full:
             self.debouncer.record_logged_command(cmd)
+
+    async def async_apply_tracked_command(
+        self,
+        hass: HomeAssistant,
+        adapter: HardwareAdapter,
+        cmd: ActuatorCommand,
+        prev_snap: ActuatorStateSnapshot | None,
+        *,
+        now_utc: datetime,
+        name: str | None,
+        entry_id: str | None,
+        status_key: str = "status",
+        subentry_id: str | None = None,
+        detail: str | None = None,
+        manual: bool = False,
+    ) -> AdapterWriteResult:
+        """Apply ``cmd`` to ``adapter`` with debounced Logbook attribution and bookkeeping."""
+        # Peek only; debouncer advances after async_apply confirms real hardware dispatch.
+        log_full = entry_id is not None and self.debouncer.will_log_command(cmd)
+
+        # Fire using the service call's Context so HA Logbook attributes the entity state change;
+        # debounced ticks still emit the lightweight command event without spamming activity cards.
+        def _before_dispatch(ctx: Context) -> None:
+            if log_full and entry_id is not None:
+                dev_id, status_eid = resolve_device_and_status_entity(
+                    hass,
+                    entry_id=entry_id,
+                    status_key=status_key,
+                    subentry_id=subentry_id,
+                )
+                from_st, to_st = command_state_transition(cmd, prev_snap)
+                async_fire_activity_event(
+                    hass,
+                    name=name or "",
+                    kind="actuator",
+                    reason_key=cmd.reason_key,
+                    entity_id=status_eid,
+                    device_id=dev_id,
+                    role=cmd.role.value,
+                    target_entity_id=cmd.actuator_id,
+                    from_state=from_st,
+                    to_state=to_st,
+                    priority=priority_code(cmd.priority),
+                    detail=detail,
+                    from_manual_hold=self.resumed_from_hold(cmd.actuator_id),
+                    manual=manual,
+                    context=ctx,
+                )
+            else:
+                async_fire_command_event(
+                    hass,
+                    name=name,
+                    role=cmd.role.value,
+                    reason_key=cmd.reason_key,
+                    target_entity_id=cmd.actuator_id,
+                    detail=detail,
+                    manual=manual,
+                    context=ctx,
+                )
+
+        result = await adapter.async_apply(
+            cmd,
+            now_utc=now_utc,
+            before_dispatch=_before_dispatch,
+        )
+        # Clear pending hold-release tag on coalesced commands too, but advance debouncer only on dispatch.
+        self.note_dispatch(
+            cmd,
+            dispatched=result.dispatched,
+            coalesced=result.coalesced,
+            log_full=log_full,
+        )
+        return result
 
     def retain_holds(self, active_holds: Iterable[str]) -> None:
         """Drop logged holds that a P0/P1 command cleared mid-tick."""

@@ -10,16 +10,12 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentry
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import Context, HomeAssistant
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from .activity_log import (
     ActuatorActivityTracker,
-    async_fire_activity_event,
     async_fire_command_event,
-    command_state_transition,
-    priority_code,
     resolve_device_and_status_entity,
 )
 from .adapters import (
@@ -67,6 +63,7 @@ from .engine import (
     arbitrate_lung_room,
     evaluate_actuator_power_faults,
 )
+from .entity_state import is_missing_or_unavailable, live_state
 from .lung_room_siblings import iter_lung_room_siblings, lung_room_key
 
 if TYPE_CHECKING:
@@ -78,8 +75,8 @@ _LOGGER = logging.getLogger(__name__)
 def resolve_climate_capabilities(hass: HomeAssistant, entity_id: str) -> tuple[bool, bool]:
     """Return ``(supports_heat, supports_cool)`` for a ``climate.*`` entity (cold-boot-safe)."""
     raw_modes: Any = None
-    state = hass.states.get(entity_id)
-    if state is not None and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+    state = live_state(hass, entity_id)
+    if state is not None:
         raw_modes = state.attributes.get("hvac_modes")
     # Fall back to entity registry capabilities while the entity is unavailable on cold boot.
     if not (isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes):
@@ -565,8 +562,7 @@ class LungRoomDomainCoordinator:
         """Yield ``(actuator_id, watched_entity_id)`` pairs whose HA state is unavailable."""
         for act_id, adapter in room.adapters.items():
             for eid in adapter.watched_entity_ids:
-                st = self._hass.states.get(eid)
-                if st is None or st.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+                if is_missing_or_unavailable(self._hass, eid):
                     yield act_id, eid
 
     def unavailable_room_actuator_ids(self, room_key: str | None) -> frozenset[str]:
@@ -743,56 +739,6 @@ class LungRoomDomainCoordinator:
                 )
                 room.activity.debouncer.forget(vent_id)
 
-    def _build_room_before_dispatch(
-        self,
-        room: _SharedRoomRuntime,
-        cmd: Any,
-        prev_snap: Any,
-        *,
-        primary_entry_id: str | None,
-    ) -> tuple[bool, Callable[[Context], None]]:
-        """Create a pre-dispatch attribution hook for a shared Lung-Room actuator command."""
-        log_full = primary_entry_id is not None and room.activity.debouncer.will_log_command(cmd)
-        room_title = self._room_display_name(room, primary_entry_id)
-
-        def _before_dispatch(ctx: Context) -> None:
-            if log_full and primary_entry_id is not None:
-                sub_id, entry_room_title = room.member_subentries[primary_entry_id]
-                dev_id, status_eid = resolve_device_and_status_entity(
-                    self._hass,
-                    entry_id=primary_entry_id,
-                    status_key="lung_room_status",
-                    subentry_id=sub_id,
-                )
-                from_st, to_st = command_state_transition(cmd, prev_snap)
-                resumed_from_hold = room.activity.resumed_from_hold(cmd.actuator_id)
-                async_fire_activity_event(
-                    self._hass,
-                    name=entry_room_title,
-                    kind="actuator",
-                    reason_key=cmd.reason_key,
-                    entity_id=status_eid,
-                    device_id=dev_id,
-                    role=cmd.role.value,
-                    target_entity_id=cmd.actuator_id,
-                    from_state=from_st,
-                    to_state=to_st,
-                    priority=priority_code(cmd.priority),
-                    from_manual_hold=resumed_from_hold,
-                    context=ctx,
-                )
-            else:
-                async_fire_command_event(
-                    self._hass,
-                    name=room_title,
-                    role=cmd.role.value,
-                    reason_key=cmd.reason_key,
-                    target_entity_id=cmd.actuator_id,
-                    context=ctx,
-                )
-
-        return log_full, _before_dispatch
-
     async def _async_dispatch_room_commands(
         self,
         room: _SharedRoomRuntime,
@@ -801,29 +747,24 @@ class LungRoomDomainCoordinator:
         primary_entry_id: str | None,
         now_utc: datetime,
     ) -> None:
+        sub_id = (
+            room.member_subentries[primary_entry_id][0] if primary_entry_id is not None else None
+        )
+        room_title = self._room_display_name(room, primary_entry_id)
         for cmd in sorted(result.commands, key=lambda c: int(c.priority)):
             adapter = room.adapters.get(cmd.actuator_id)
             if adapter is None:
                 continue
-            prev_snap = adapter.read_snapshot(now_utc=now_utc)
-            log_full, before_dispatch = self._build_room_before_dispatch(
-                room,
+            await room.activity.async_apply_tracked_command(
+                self._hass,
+                adapter,
                 cmd,
-                prev_snap,
-                primary_entry_id=primary_entry_id,
-            )
-            apply_res = await adapter.async_apply(
-                cmd,
+                adapter.read_snapshot(now_utc=now_utc),
                 now_utc=now_utc,
-                before_dispatch=before_dispatch,
-            )
-            # Clear pending hold-release flag on coalesced commands too so a later command isn't
-            # misattributed as resuming from manual hold.
-            room.activity.note_dispatch(
-                cmd,
-                dispatched=apply_res.dispatched,
-                coalesced=apply_res.coalesced,
-                log_full=log_full,
+                name=room_title,
+                entry_id=primary_entry_id,
+                status_key="lung_room_status",
+                subentry_id=sub_id,
             )
 
     def _log_new_room_manual_holds(

@@ -16,8 +16,8 @@ from ..bindings import (
     AmbiguousDeviceBinding,
     DeviceBinding,
     TentBindingsResolution,
-    get_role_power_sensor,
     iter_stored_device_bindings,
+    role_option_power_sensor,
     sanitize_aux_slots,
 )
 from ..coercion import opt_str, safe_float
@@ -370,9 +370,17 @@ def _group_same_device_entities(
     if not primary_controls or (not mode_selects and not power_switches):
         return [_GroupedEntitySlot(control=eid) for eid in group_ids], None
 
+    number_controls = [cid for cid in primary_controls if cid.startswith("number.")]
+
     def _match_uis_mode(ms: str) -> str | None:
-        owners = [cid for cid in primary_controls if discover_uis_mode_select(hass, cid) == ms]
-        return owners[0] if len(owners) == 1 else None
+        matched = _match_auxiliary_to_controls(
+            ent_reg, ms, number_controls, aux_suffixes=_MODE_SUFFIXES
+        )
+        if matched is not None:
+            return matched
+        if len(number_controls) == 1 and len(mode_selects) == 1:
+            return number_controls[0]
+        return None
 
     def _match_power_switch(sw: str) -> str | None:
         return _match_auxiliary_to_controls(
@@ -497,18 +505,29 @@ def _build_draft_binding(
     )
 
 
+def _collect_aux_ids(
+    items: Iterable[DeviceBinding | _SubentryWiring],
+    *,
+    exclude_self_control: bool = False,
+) -> set[str]:
+    """Collect non-empty ``mode_select`` and ``power_switch`` entity IDs from bindings/wiring."""
+    aux: set[str] = set()
+    for item in items:
+        ctrl = item.control if (exclude_self_control and isinstance(item, DeviceBinding)) else None
+        if item.mode_select is not None and item.mode_select != ctrl:
+            aux.add(item.mode_select)
+        if item.power_switch is not None and item.power_switch != ctrl:
+            aux.add(item.power_switch)
+    return aux
+
+
 def _finalize_tent_bindings(
     drafts: list[DeviceBinding],
     *,
     ambiguous_groups: list[AmbiguousDeviceBinding],
 ) -> TentBindingsResolution:
     """Apply duplicate-control guard, shared-power detection, and stable actuator IDs."""
-    consumed_aux: set[str] = set()
-    for binding in drafts:
-        if binding.mode_select is not None and binding.mode_select != binding.control:
-            consumed_aux.add(binding.mode_select)
-        if binding.power_switch is not None and binding.power_switch != binding.control:
-            consumed_aux.add(binding.power_switch)
+    consumed_aux = _collect_aux_ids(drafts, exclude_self_control=True)
 
     filtered: list[DeviceBinding] = []
     suppressed: list[str] = []
@@ -591,17 +610,7 @@ def resolve_tent_bindings(
     stored_bindings = iter_stored_device_bindings(data)
 
     # Entities explicitly claimed as mode_select or power_switch by stored bindings or subentries.
-    prebound_aux: set[str] = set()
-    for stored in stored_bindings:
-        if stored.mode_select is not None:
-            prebound_aux.add(stored.mode_select)
-        if stored.power_switch is not None:
-            prebound_aux.add(stored.power_switch)
-    for w in sub_wiring.values():
-        if w.mode_select is not None:
-            prebound_aux.add(w.mode_select)
-        if w.power_switch is not None:
-            prebound_aux.add(w.power_switch)
+    prebound_aux = _collect_aux_ids((*stored_bindings, *sub_wiring.values()))
 
     drafts: list[DeviceBinding] = []
     plain_circ_by_ctrl: dict[str, DeviceBinding] = {}
@@ -627,7 +636,7 @@ def resolve_tent_bindings(
             )
             continue
 
-        inline_power = stored.power_sensor or get_role_power_sensor(data, stored.role, options)
+        inline_power = stored.power_sensor or role_option_power_sensor(stored.role, options)
         drafts.append(
             _build_draft_binding(
                 hass,
