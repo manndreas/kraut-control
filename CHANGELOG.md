@@ -9,45 +9,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Manual Target Operating Mode (`operating_mode: manual`):** Specify direct
-  live climate setpoints (**Temperature**, **Leaf VPD**, and/or **Relative
-  Humidity**) via `Manual target axes` (`temp_vpd`, `temp_rh`, `vpd_only`,
-  `rh_only`, `temp_only`) and optional night temperature drop — with zero
-  reload, automatic first-switch seeding from the active phase, conditional
-  Cockpit tiles, direct `climate` entity editing, coupled Lung-Room
-  psychrometrics, and full `P0`–`P1` safety guards while keeping photoperiods,
+- **Manual Target Operating Mode (`operating_mode: manual`):** Set direct live
+  climate targets (**Temperature**, **Leaf VPD**, and/or **Relative Humidity**)
+  with selectable target axes and optional night temperature drop — switching
+  instantly without reload, editable directly via the `climate` entity, and
+  protected by full `P0`–`P1` safety guards while keeping photoperiods,
   phase/run history, and irrigation intact.
-- **Settings Hub (`Settings` dashboard tab):** Admin-only, searchable
-  Master-Detail hub with a sticky desktop category rail (collapsing to a
-  compact mobile switcher), unified scope selector (growboxes, deduplicated
-  shared Lung Rooms, Global), global cross-scope bilingual search, **Active
-  limits** Tier-1 banner & **Changed** Smart Views, opt-in **Expert** toggle,
-  collapsible inactive blocks (manual targets in Autopilot, leaf-temp offsets
-  when an IR sensor is active), paired Min/Max & Start/End range controls,
-  compact **Hardware & Integration** sections, inline editing (with
-  confirmation bars for risky mid-run changes), one-tap reset to defaults, and
-  JSON export/import — plus a searchable *"Where is each setting?"* finder in
-  the Field Guide and `docs/CONTROLS.md`.
+- **Settings Hub (`Settings` dashboard tab):** Admin-only searchable
+  Master-Detail workspace for growboxes, shared Lung Rooms, and Global
+  settings — featuring cross-scope EN/DE search, **Active limits** and
+  **Changed** quick filters, optional **Expert** view, inline editing with
+  confirmation for risky mid-run changes, 1-tap default resets, JSON
+  export/import, and a searchable *"Where is each setting?"* guide in the Field
+  Guide and `docs/CONTROLS.md`.
 - **Dedicated Camera Card & Multi-Camera Growboxes (up to 4 cameras):** New
   Cockpit Camera Card with live/periodic views, strict flowering dark-period
-  protection (protected overlay + latest snapshot), snapshot button, 6-photo
+  protection (protected overlay + latest snapshot), snapshot capture, 6-photo
   recent strip with Lightbox, 7-day side-by-side comparison, and timelapse
   playback. Growboxes now support up to 4 labeled cameras across snapshots,
   timelapses, Journal filters, and AI Grow Check.
-- **Unified Grow Journal Entries, Flexible Tags & Multi-Photo Notes:** Every
-  journal item — manual notes, camera snapshots, trichome checks, AI Grow
-  Checks, and phase changes — now lives in a single unified entry model
-  (`Store` `v1.2`, migrated losslessly on startup) where every entry shares
-  identical editing, starring, tagging, multi-photo (up to 8 photos),
-  timelapse-exclusion, and deletion controls. Categories are now editable
-  multi-select **tags** combining localized presets with custom freeform tags
-  (or none), the Journal simplifies to focused **Timeline** and **Photos**
-  views with **With photos**, **Starred**, and camera filters, and all
-  mutations flow through `add_journal_entry`, `update_journal_entry`, and
-  `delete_journal_entry` (removing the legacy `update_snapshot` and
-  `delete_snapshot` actions while keeping `capture_snapshot` as a convenience
-  trigger and partitioned retention so scheduled snapshots never evict manual
-  notes).
+- **Unified Grow Journal Entries, Flexible Tags & Multi-Photo Notes:** Manual
+  notes, camera snapshots, trichome checks, AI Grow Checks, and phase changes
+  now share a unified entry model with identical editing, starring, multi-tag
+  (preset + custom), multi-photo (up to 8 photos), timelapse-exclusion, and
+  deletion controls. All mutations flow through `add_journal_entry`,
+  `update_journal_entry`, and `delete_journal_entry` (replacing legacy
+  `update_snapshot` and `delete_snapshot`, while keeping `capture_snapshot` and
+  protecting manual notes from scheduled snapshot retention limits).
 - **AI Grow Check Follow-Up Chat & Save to Journal:** Ask up to 6 read-only
   follow-up questions with quick reply chips and optional live data refresh, and
   save responses directly to the Grow Journal with an **AI-generated** badge
@@ -106,130 +94,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Unified & faster CI/CD pipeline (CodeQL, hygiene, path filtering & caching):**
-  Added `.github/workflows/codeql.yml` Python security analysis and repository
-  hygiene checks (`make hygiene` + CI), hardened read-only `actions/checkout`
-  steps with `persist-credentials: false`, added semver tag validation in
-  `release.yml`, unified the `CI Gate` script with `meltem-ha`, added `hacs.json` vs. `pyproject.toml` Home
-  Assistant pin parity testing, removed a duplicate Vitest subprocess run inside
-  `test_field_guide.py` (~15 s faster local pytest), enabled GitHub auto-merge,
-  added fast local developer targets (`make sync`, parallel `make check`,
-  compact `make check-ai`, `make check-changed`, `make pre-push`,
-  `make install-hooks`, and `make ship`), and sped up CI via PR path filtering
-  (while still running docs/link/terminology tests on docs-only PRs),
-  `.mypy_cache` caching, version-pinned Playwright headless-shell caching,
-  `ubuntu-slim` glue runners, fast Ruff installation, and `habluetooth`
-  Dependabot pinning.
-- **Decluttered Grow Journal & Timeline card
-  (`custom:kraut-control-journal-card`):** Streamlined the header to a
-  1-line run metadata strip (with an inline **Edit run** button, suppressing
-  active-run energy/stability facts already shown in the adjacent **Run &
-  Maintenance** sidebar while keeping them on archived and standalone runs)
-  above a clean phase progress bar without the 2-row legend; grouped the
-  timeline by growth phase (folding bare phase-change milestones into calm
-  section headers so phase names no longer repeat on every row); replaced the
-  per-row 3-icon stack with a single keyboard-accessible overflow `⋮` menu
-  (showing gold star indicators only on starred entries); unified the
-  **Starred** toggle across **Timeline** and **Photos** tabs, moved **With
-  photos** into the **Filter** drawer with an active-filter count badge,
-  aligned dates with run days on a calmer 2-line row rhythm using grouped
-  semantic tag colors, and made the entry composer text-first with
-  progressive **More tags** disclosure and consolidated photo attachment
+- **Breaking — Minimum Home Assistant version:** Requires Home Assistant
+  `2026.12.3` or newer.
+- **Breaking — Pre-v1.0 Clean-Slate Schema & API Cleanup:** Reset config-entry
+  and runtime storage to a clean `v1.1` schema (dropping pre-v1.0 legacy
+  migration paths), consolidated report and service media fields to plural
+  lists (`snapshot_paths`, `image_urls`, `timelapse_paths`), unified Markdown
+  exports on `content`, simplified `kraut_control.analyze_growbox` to
+  `include_sections`, and streamlined Growbox Options to 4 steps.
+- **Cleaner Operational Dashboard & Balanced Layouts:** Removed rarely-changed
+  configuration tiles (**Airflow** / **Lighting** mode tiles, **Fine Offsets**,
+  and **Room Tuning**) from operational views now that they are editable inline
+  in the **Settings** tab (keeping active limit and quiet-hours shortcuts),
+  rebalanced 3-column growbox and Lung Room layouts (pairing **Irrigation**
+  under **Canopy & Leaf VPD** and **Lighting** + **Camera** in Column 3),
+  switched Overview camera previews to `16:9`, anchored Climate History curves
+  flush to the left window edge, added RTL layout support, and unified badge
+  and button styling across custom cards.
+- **Decluttered Grow Journal & Timeline Card:** Streamlined the header to a
+  1-line run summary with inline **Edit run**, grouped timeline entries by
+  growth phase, replaced per-row action stacks with an accessible `⋮` menu,
+  unified **Starred** and **Filter** controls across **Timeline** and
+  **Photos** views, and simplified the composer with progressive tag and photo
   controls.
-- **Redesigned Run & Maintenance card (`custom:kraut-control-run-card`) & Grow
-  Journal sidebar:** Replaced the tall all-in-one sidebar stack with a calm,
-  tabbed workspace (**Overview** | **Plan & Harvest** | **Energy**, with
-  optional `initial_tab` card option and capability-gated Energy tab) while
-  pinning Tier-1 alerts (overdue carbon filter, phase end reached, active
-  light shift, open harvest slot) and integrated phase-day progress
-  (`Phase day 10/14`) above the tabs; added clickable 1-line Harvest/Plan and
-  Energy teasers on Overview, replaced the 7 wrapped phase-plan pill boxes with
-  a proportional timeline bar and flat divider list, removed box-in-box nesting
-  and static/duplicate clutter from Harvest Readiness (unifying target-day
-  editing and upgrading the harvest-slot selector to `.kc-segmented`), paired
-  Energy run cost/kWh beside the forecast tile with a compact lifetime row, and
-  promoted **Run & Maintenance** to the top of the **Run & Journal** sidebar
-  above **Field Guide · Phase Tip**.
-- **Lossless WebP documentation screenshots & ~5× faster capture pipeline:**
-  Migrated all 38 light/dark documentation screenshots under
-  `docs/images/screenshots/` from PNG to lossless RGB WebP (−56% total size),
-  refactored `tools/capture_screenshots.py` to parallel `async_playwright` with
-  client-side SPA navigation, Shadow-DOM readiness checks, minimal demo HA
-  config, overlapped demo seeding, pipelined WebP encoding, and
-  `--workers`/`--theme`/`--only` CLI flags, and anchored 24h Recorder history
-  flush at `x = 0` on the Tent and Drying climate charts.
-- **Cleaner operational dashboard & balanced 3-column layouts (Settings Hub consolidation):**
-  - Removed rarely-changed `EntityCategory.CONFIG` tile blocks from the
-    operational dashboard views — **Airflow** and **Lighting** mode/max-dim
-    tiles on the growbox main tab, **Fine Offsets** on the **Devices &
-    Control** subview, and **Room Tuning** on the **Lung Room** tab — now that
-    every live config entity is directly editable inline (with descriptions,
-    defaults, reset buttons, and limit hints) on the admin **Settings** tab,
-    while active `"Limited"` and Quiet Hours chips keep 1-tap `more-info`
-    shortcuts intact.
-  - Rebalanced the 3-column desktop layouts and mobile reading order across
-    growbox and Lung Room tabs (pairing **Lighting** + **Tent Camera** with a
-    matching HA section heading in Column 3 on full tents, **Lighting** +
-    **Irrigation** when no camera is configured, rendering a compact DLI tile
-    on lightless tents with a PPFD/Lux sensor, and **Room Status + Regulated
-    Room Devices | Room Climate | Activity** on the Lung Room tab with room
-    actuators tracked via `watched_entity_ids`), kept monitor-only tents
-    populated in **Devices & Control** via **Climate Sensors** with proper
-    spacing and WCAG AA Light-mode contrast, forwarded `column_span` for custom
-    section strategies, and preserved opt-in `section: airflow`,
-    `section: offsets`, and new `section: camera` strategies.
-- **Home Assistant `2026.12.3`, toolchain upgrades, DIN 5008 typography, cleanup & 5-stage demo media:**
-  - **Breaking:** Requires Home Assistant `2026.12.3` or newer (migrated
-    `homeassistant.helpers.typing.UNDEFINED` to `Undefined`, migrated all raw
-    `hass.data` string keys to typed `HassKey[T]`, switched startup task
-    creation to `entry.async_create_task()`, and upgraded `habluetooth` to
-    `7.2.1`, TypeScript to `7.1.2`, Biome to `2.6.12`, Ruff to `0.17.8`, mypy
-    to `2.5.0`, Playwright to `1.66.1`, and `markdownlint-cli2` to `0.25.0`).
-  - **DIN 5008 & German typography compliance:** Consolidated card number/date
-    formatting onto cached `Intl` helpers in `shared/format.ts` (`formatNumberIntl`,
-    `formatInteger`, `formatDateTime`, `formatDashSep`, `formatQuotes`) with
-    typographic minus (`−`, zero `-0`), 24-hour times, non-breaking spaces
-    (`\u00a0`) before German `%` and duration/energy units (`Min.`, `Std.`,
-    `T.`, `s`, `kWh`, `W`), German spaced en-dashes (` – `) and quotation marks
-    (`„…“` / `‚…‘`), plus DIN 5008 cleanup across all German UI catalogs,
-    Home Assistant translations, and all 13 German Field Guide chapters.
-  - **Dead code & deprecated CSS cleanup:** Removed unused backend helpers
-    (`export_dashboard_yaml`, `const.__getattr__` shim, unused entry-run/guide/
-    binding/catalog helpers), tightened internal-only TypeScript exports,
-    removed obsolete `-webkit-overflow-scrolling: touch`, and replaced
-    deprecated `clip: rect(0, 0, 0, 0)` with `clip-path: inset(50%)`.
-  - **5-stage full-lifecycle demo photos & balanced Journal screenshot:**
-    Regenerated pixel-locked indoor growbox snapshots spanning Days `12`, `34`,
-    `58`, `80`, and `95` (young sprouts → SCROG trellis veg → post-stretch →
-    dense green flower colas → golden ripening with natural autumn leaf fade)
-    and expanded the demo Grow Journal timeline to align cleanly with the
-    right-hand Activity card.
-- **Tent/Lung-Room Layout, Camera Framing & Optical Pill Centering:** Placed
-  Irrigation & Substrate directly under Canopy & Leaf VPD in Column 2 of the
-  Growbox view for 3 height-balanced desktop columns, tightened the Lung Room
-  Activity logbook (`rows: 5`) while adding configured window and room-actuator
-  entities, switched Overview camera previews from a narrow `180px` letterbox to
-  `16:9` (`max-height: 260px`), prevented the Camera action bar from wrapping
-  onto a second row at `560px`, upgraded optical Roboto pill/button padding to
-  an exact `+1px / -1px` integer shift while cleaning up card-local symmetric
-  overrides, and replaced the demo camera snapshot with a 5-stage indoor growbox
-  canopy progression.
-- **Unified Pill Primitives, Optical Centering, RTL & Climate History Edges:**
-  Consolidated all custom card pills, badges, and filter chips across all 14
-  cards onto shared `KC_CHIP_STYLES` / `KC_BUTTON_STYLES` primitives with
-  optical Roboto vertical centering, aligned polymorphic `<button>`/`<div>` KPI
-  tiles, migrated shared tokens to CSS logical properties with `:dir(rtl)`
-  mirroring, anchored Climate History curves flush to the left window edge via
-  `include_start_time_state`, and added entry-bundle content-hash cache-busting
-  (`?v=<version>-<sha256>`).
-- **Pre-v1.0 Clean-Slate Schema & API Cleanup:** Reset config-entry and runtime
-  storage to a clean `v1.1` schema (dropping pre-v1.0 legacy migration paths),
-  consolidated report and service media fields to plural lists
-  (`snapshot_paths`, `image_urls`, `timelapse_paths`), unified Markdown exports
-  on `content`, simplified `kraut_control.analyze_growbox` to
-  `include_sections`, streamlined Growbox Options to 4 steps, and added
-  cross-flow duplicate-actuator validation (while allowing reversible split-AC
-  `climate.*` dual use).
+- **Redesigned Run & Maintenance Card:** Replaced the long sidebar stack with a
+  tabbed workspace (**Overview** | **Plan & Harvest** | **Energy**) pinned
+  below active alerts and phase progress, added 1-line teasers on Overview, and
+  placed **Run & Maintenance** above **Phase Tip** in the Journal sidebar.
 - **Smoother Climate, Exhaust & Multi-Tent Control:** Eliminated exhaust dead
   zones and oscillation near Lung-Room temperature, added short-cycle
   protection for tent and Lung-Room appliances, added dynamic Lung-Room
@@ -248,11 +139,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   held, or lagging).
 - **Upgraded Journal, Phase Tip & Card Config UX:** Added on-demand ZIP
   downloads and playable timelapses for active runs, live push updates for the
-  Phase Tip card, visual Card Picker configuration forms across all 14 custom
+  Phase Tip card, visual Card Picker configuration forms across all custom
   cards, and inline confirmation bars for destructive Journal and Run actions.
 - **Per-User Sidebar Dashboard Language & Live Entity Sync:** The built-in
   **KrautControl** sidebar dashboard now adapts tabs, headings, confirmation
-  dialogs, and all 14 custom cards automatically to each logged-in user's Home
+  dialogs, and custom cards automatically to each logged-in user's Home
   Assistant profile language, refreshes live when entities are enabled,
   disabled, or renamed, and supports an optional `language` parameter on
   `kraut_control.export_dashboard_config`.
@@ -260,16 +151,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Check blueprint with selectable `include_sections` and multi-camera
   `camera_scope`, upgraded Critical Safety Alerts to use human-readable fault
   summaries, mold-risk details, and multi-hint listings, and aligned EN/DE
-  status labels, `CO₂` formatting, and German DIN 5008 percent spacing across
-  entities, cards, Settings Hub, and the Kraut Field Guide.
+  status labels, `CO₂` formatting, and German DIN 5008 number, unit, and dash
+  typography across entities, cards, and the Kraut Field Guide.
 
 ### Fixed
 
-- **Sensor Loss & Vertical-Layer Safety:** Added a `P1` fail-safe when the
-  canopy temperature sensor drops out while lights are on (`70%` dim cap + safe
-  exhaust floor), isolated stale sensors (`> 60 min`), kept `P1` mold and
-  carbon-filter limits active without a temperature probe, and made multi-probe
-  outlier filtering placement-aware.
+- **Sensor Loss Safety:** Added a `P1` fail-safe when the canopy temperature
+  sensor drops out while lights are on (`70%` dim cap + safe exhaust floor),
+  isolated stale sensors (`> 60 min`), and kept `P1` mold and carbon-filter
+  limits active without a temperature probe.
 - **Flowering Dark-Period & Emergency Cutoff Guards:** Blocked live camera
   streams on the **All Growboxes** card during guarded flowering nights,
   protected AC Infinity UIS repairs, AI attachments, and manual actions against
@@ -277,51 +167,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lower-priority commands, hanging device calls, or scheduled snapshots.
 - **Nighttime VPD, Transitions & Advisor Accuracy:** Stopped enforcing daytime
   Leaf VPD at night (keeping `24/7` surface VPD for Drying), prevented Drying
-  heater deadlocks, gated HRV/ERV summer bypass (`>= 22 °C`), froze closed-loop
-  state and capacity counters in `Advisor` mode, isolated Lung-Room `P1`
-  overrides per axis, and smoothed drying timers and Action Hints across brief
+  heater deadlocks, froze closed-loop state in `Advisor` mode, isolated
+  Lung-Room `P1` overrides per axis, and smoothed drying timers across brief
   pauses.
 - **Irrigation & DST Scheduling:** Fixed ±1 hour DST drift in irrigation
-  intervals and gradual lights-on shifts, and hardened unavailable-sensor
-  handling, daily runtime caps, overnight dry-run (`ΔVWC`) tracking, and
-  empty-tank wattage detection.
+  intervals, and hardened unavailable-sensor handling, daily runtime caps,
+  overnight dry-run (`ΔVWC`) tracking, and empty-tank wattage detection.
 - **Dashboard Navigation, Live Sync & Multi-Tent Reliability:** Eliminated
   empty-dashboard flashes during config reloads, fixed cross-wired cards on
   growboxes with similar names (e.g. `Tent-1` vs. `Tent 1`), kept custom
   strategy dashboards and exported YAML links inside the active dashboard
-  (including Curing, Phase Tip, and `P0`–`P4` handbook links), showed the
-  Canopy dew-point spread badge during custom flowering/drying recipes, closed
-  24-column **Fine Offsets** grid gaps, omitted empty heading-only sections,
-  and fixed Lovelace Card Picker documentation links.
+  (including Curing and Phase Tip links), showed the Canopy dew-point spread
+  badge during custom flowering/drying recipes, omitted empty heading-only
+  sections, and fixed Lovelace Card Picker documentation links.
 - **Cockpit, Climate, Light & Control Cards:** Fixed dual-role device controls
   and override counters on **Regulated Devices** and **Subview Navigation**,
-  standalone Card Picker auto-hydration on **Controller Status** and
-  **Navigation**, unclipped **Climate History** target tooltips and
-  empty/offline refresh loops, shortened-day alignment and shift cancellation
-  on **24h Light Cycle**, fail-closed offline leak-sensor gating on
-  **Irrigation**, honest `60/60` drying equilibrium rounding and pause feedback
-  on **Drying & Curing**, and camera-error flicker on **All Growboxes**.
-- **Camera, Journal, Run, Field Guide & Settings Hub:** Fixed live
-  dark-period and target sync across **Camera**, **Journal**, **Run**, **Phase
-  Tip**, and **Field Guide** (including multi-tent live phase updates and
-  `0` PPFD handling in the DLI calculator), immediate timelapse refreshes,
-  post-harvest active-run ZIP downloads, Lightbox focus and error handling,
-  HTTP-LAN clipboard copy and tightened privacy in **AI Grow Check**,
-  multi-word handbook/glossary and Diagnostics search, `Living Soil` pH
-  (`6.2–6.8`), and **Settings Hub** numeric inputs, confirm-bar steppers,
-  validation, and *"Where is each setting?"* alignment.
+  standalone Card Picker defaults on **Controller Status** and **Navigation**,
+  unclipped **Climate History** target tooltips and offline refresh loops,
+  fail-closed offline leak-sensor gating on **Irrigation**, honest `60/60`
+  drying equilibrium rounding and pause feedback on **Drying & Curing**, and
+  camera-error flicker on **All Growboxes**.
+- **Journal, Run, Phase Tip & Field Guide:** Fixed live dark-period and target
+  sync across **Journal**, **Run**, **Phase Tip**, and **Field Guide**
+  (including multi-tent live phase updates and DLI calculator edge cases),
+  immediate timelapse refreshes, Lightbox focus and error handling, LAN
+  clipboard copy and tightened privacy in **AI Grow Check**, multi-word
+  handbook/glossary and Diagnostics search, and `Living Soil` pH (`6.2–6.8`).
 - **Accessibility, Light/Dark Contrast & Mobile Polish:** Completed a full
-  WCAG 2.1 AA contrast, keyboard navigation (tabs, Escape & focus return,
-  visible focus rings), screen-reader semantics, and `>= 24 px` touch-target
-  pass across all 14 cards, preserved card content during brief refresh errors,
-  fixed clock-skew countdown drift and tab-resume timer refreshes, and unified
-  EN/DE number and DIN 5008 percent formatting across cards and charts.
+  WCAG 2.1 AA contrast, keyboard navigation (tabs, `Escape` & focus return,
+  visible focus rings), screen-reader, and mobile touch-target pass across
+  dashboard cards, preserved card content during brief refresh errors, and
+  fixed countdown timer drift and tab-resume refreshes.
 - **Adapters, Services, Exports & Privacy:** Hardened shared Lung-Room reloads
   and dual-use `climate.*` / ventilation adapters, prevented offline optional
   sensors from raising growbox faults, removed unused `finish_run` fields and
   honored service `exclude` targets, separated cultivation vs. drying energy
-  totals, enabled automation diagnostic binary sensors by default, and redacted
-  journal bodies and snapshot paths in Diagnostics downloads.
+  totals, and redacted journal bodies and snapshot paths in Diagnostics
+  downloads.
 
 ## [0.13.0] - 2026-12-19
 
