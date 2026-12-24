@@ -23,105 +23,12 @@ import {
 } from "../src/cards/irrigation/irrigation-card.ts";
 import { IRRIGATION_CARD_I18N } from "../src/generated/i18n/irrigation_card.ts";
 import { dismissFallbackToast } from "../src/toast.ts";
-import type {
-  HomeAssistant,
-  IrrigationOverviewPayload,
-  IrrigationZonePayload,
-} from "../src/types.ts";
-import { settle, setupDom } from "./dom_helper.ts";
-
-setupDom();
-
-function makeZone(overrides: Partial<IrrigationZonePayload> = {}): IrrigationZonePayload {
-  return {
-    zone_id: "zone_1",
-    name: "Coco Drip Zone",
-    substrate: "coco_rockwool",
-    substrate_label: "Coco / Rockwool",
-    mode: "moisture_autopilot",
-    mode_label: "Pulse & Soak",
-    status: "idle",
-    status_label: "Idle",
-    severity: "ok",
-    is_locked: false,
-    lockout_reason: null,
-    is_pulsing: false,
-    is_soaking: false,
-    pulse_ends_at_iso: null,
-    soak_until_iso: null,
-    last_watered_iso: "2026-12-18T18:00:00Z",
-    pulses_in_cycle: 0,
-    advisor_recommendation: null,
-    has_vwc_sensor: true,
-    vwc_pct: 46.5,
-    vwc_unavailable: false,
-    target_vwc_band: [35, 62],
-    daily_runtime_s: 36,
-    daily_max_s: 180,
-    daily_budget_pct: 20,
-    pulse_seconds: 15,
-    effective_pulse_seconds: 15,
-    next_interval_at_iso: null,
-    nutrient_drift: false,
-    reservoir_empty: false,
-    leak_detected: false,
-    leak_sensor_unavailable: false,
-    ec: {
-      value: 1.85,
-      min: 0.4,
-      max: 3.2,
-      unit: "mS/cm",
-      status: "ok",
-      entity_id: "sensor.coco_ec",
-    },
-    ph: {
-      value: 5.95,
-      min: 5.4,
-      max: 6.8,
-      unit: "",
-      status: "ok",
-      entity_id: "sensor.coco_ph",
-    },
-    water_temp: {
-      value: 25.4,
-      min: 16.0,
-      max: 24.0,
-      unit: "°C",
-      status: "high",
-      entity_id: "sensor.coco_water_temp",
-    },
-    entities: {
-      status: "sensor.coco_drip_status",
-      soil_moisture: "sensor.coco_drip_vwc",
-      daily_runtime: "sensor.coco_drip_daily",
-      lockout: "binary_sensor.coco_drip_lockout",
-      nutrient_drift: "binary_sensor.coco_drip_drift",
-      water_now: "button.coco_drip_water_now",
-      reset_lockout: "button.coco_drip_reset_lockout",
-      actuator: "switch.irrigation_pump",
-    },
-    can_water_now: true,
-    can_reset_lockout: false,
-    ...overrides,
-  };
-}
-
-function makePayload(
-  overrides: Partial<IrrigationOverviewPayload> = {},
-): IrrigationOverviewPayload {
-  return {
-    found: true,
-    language: "en",
-    entry_id: "e1",
-    growbox: "Flower Tent 1",
-    phase: "late_flower",
-    phase_label: "Late Flower / Ripening",
-    operating_mode: "autopilot",
-    server_now_utc: "2026-12-18T20:15:00Z",
-    zones: [makeZone()],
-    ...overrides,
-  };
-}
+import type { HomeAssistant, IrrigationOverviewPayload } from "../src/types.ts";
+import { mountCard, settle } from "./dom_helper.ts";
+import {
+  makeIrrigationPayload as makePayload,
+  makeIrrigationZone as makeZone,
+} from "./fixtures/payloads.ts";
 
 test("pure irrigation helpers compute dynamic VWC gauge, timers, formatting, and tones", () => {
   // Dynamic ±20% padded window around [35, 62] -> [15, 82]
@@ -429,10 +336,9 @@ test("KrautControlIrrigationCard renders waiting, skeleton, error-retry, empty, 
   const stub = KrautControlIrrigationCard.getStubConfig();
   assert.equal(stub.type, "custom:kraut-control-irrigation-card");
 
-  const card = new KrautControlIrrigationCard();
-  card.setConfig({ growbox: "Flower Tent 1", show_header: true });
-  document.body.appendChild(card);
-  await settle(card);
+  const card = await mountCard(KrautControlIrrigationCard, {
+    config: { growbox: "Flower Tent 1", show_header: true },
+  });
 
   // Waiting state before hass is set
   assert.ok(card.shadowRoot?.querySelector(".kc-empty-state"));
@@ -524,8 +430,6 @@ test("KrautControlIrrigationCard renders waiting, skeleton, error-retry, empty, 
     "sensor.coco_drip_daily",
     "sensor.coco_ec",
   ]);
-
-  card.remove();
 });
 
 test("KrautControlIrrigationCard inline confirmation flows, Escape cancel, lockout reset, and push subscription", async () => {
@@ -550,11 +454,10 @@ test("KrautControlIrrigationCard inline confirmation flows, Escape cancel, locko
     },
   };
 
-  const card = new KrautControlIrrigationCard();
-  card.setConfig({ growbox: "Flower Tent 1", language: "de", show_header: false });
-  document.body.appendChild(card);
-  card.hass = hass;
-  await settle(card);
+  const card = await mountCard(KrautControlIrrigationCard, {
+    config: { growbox: "Flower Tent 1", language: "de", show_header: false },
+    hass: hass,
+  });
 
   assert.ok(pushRef.cb, "expected subscribeMessage callback");
   const emit = pushRef.cb;
@@ -674,7 +577,6 @@ test("KrautControlIrrigationCard inline confirmation flows, Escape cancel, locko
 
   clearSpy.mockRestore();
   dismissFallbackToast();
-  card.remove();
 });
 
 test("KrautControlIrrigationCard covers P1-P3 UX flows: active pulse drill-down, capped/standby confirm, scoped errors, disabled hints, interval next, and document Escape", async () => {
@@ -709,11 +611,10 @@ test("KrautControlIrrigationCard covers P1-P3 UX flows: active pulse drill-down,
       }),
   };
 
-  const card = new KrautControlIrrigationCard();
-  card.setConfig({ growbox: "Flower Tent 1", language: "en", show_header: true });
-  document.body.appendChild(card);
-  card.hass = hass;
-  await settle(card);
+  const card = await mountCard(KrautControlIrrigationCard, {
+    config: { growbox: "Flower Tent 1", language: "en", show_header: true },
+    hass: hass,
+  });
 
   // Retry resets WsSubscriptionController so subscribeMessage is re-attempted (not stuck in fallback)
   assert.ok(card.shadowRoot?.querySelector(".kc-error-box"));
@@ -985,7 +886,6 @@ test("KrautControlIrrigationCard covers P1-P3 UX flows: active pulse drill-down,
   // Keep resolveService referenced cleanly
   assert.equal(typeof resolveService, "function");
   dismissFallbackToast();
-  card.remove();
 });
 
 test("KrautControlIrrigationCard covers review fixes: actuator faults, active lockout hints, WS reconnect/lang reactivity, setConfig reset, clock skew, concurrent actions, and configForm", async () => {
@@ -1020,9 +920,10 @@ test("KrautControlIrrigationCard covers review fixes: actuator faults, active lo
   const conn1 = makeConn("c1");
   const conn2 = makeConn("c2");
 
-  const card = new KrautControlIrrigationCard();
-  card.setConfig({ growbox: "Tent A", show_header: true });
-  document.body.appendChild(card);
+  const card = await mountCard(KrautControlIrrigationCard, {
+    config: { growbox: "Tent A", show_header: true },
+    settle: false,
+  });
 
   const hass1: HomeAssistant = {
     language: "en",
@@ -1194,7 +1095,6 @@ test("KrautControlIrrigationCard covers review fixes: actuator faults, active lo
   assert.ok(unsubCount > prevUnsubs);
 
   dismissFallbackToast();
-  card.remove();
 });
 
 test("sensor_unavailable status uses warning tone, paused badge, and suppresses interval forecast", () => {
@@ -1246,11 +1146,10 @@ test("custom_vwc_override displays Custom target label and tooltips in EN and DE
     callService: async () => {},
   };
 
-  const card = new KrautControlIrrigationCard();
-  card.setConfig({ growbox: "Flower Tent 1" });
-  document.body.appendChild(card);
-  card.hass = hass;
-  await settle(card);
+  const card = await mountCard(KrautControlIrrigationCard, {
+    config: { growbox: "Flower Tent 1" },
+    hass: hass,
+  });
   assert.ok(pushRef.cb);
   pushRef.cb(initialPayload);
   await settle(card);
@@ -1292,8 +1191,6 @@ test("custom_vwc_override displays Custom target label and tooltips in EN and DE
       ?.textContent?.trim(),
     "Eigen 28,5–44,5\u00a0%",
   );
-
-  card.remove();
 });
 
 test("KrautControlIrrigationCard review hardening: leak fail-closed alert, sensor_unavailable label, semantic HTML & ARIA, display-only setConfig, stale in-flight guard, reconnect sync, and error dismiss focus", async () => {
@@ -1346,11 +1243,10 @@ test("KrautControlIrrigationCard review hardening: leak fail-closed alert, senso
       }),
   };
 
-  const card = new KrautControlIrrigationCard();
-  card.setConfig({ growbox: "Tent 1", show_header: true });
-  document.body.appendChild(card);
-  card.hass = hass;
-  await settle(card);
+  const card = await mountCard(KrautControlIrrigationCard, {
+    config: { growbox: "Tent 1", show_header: true },
+    hass: hass,
+  });
   assert.equal(wsCalls, 1);
 
   // 1) Offline leak banner uses role="alert", disables Water now, and avoids duplicate per-zone hint
@@ -1472,5 +1368,4 @@ test("KrautControlIrrigationCard review hardening: leak fail-closed alert, senso
   // Keep resolveService referenced cleanly
   assert.equal(typeof resolveService, "function");
   dismissFallbackToast();
-  card.remove();
 });

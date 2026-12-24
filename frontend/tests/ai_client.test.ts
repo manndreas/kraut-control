@@ -9,7 +9,7 @@ import type {
   FieldGuideLocale,
 } from "../src/cards/field_guide/types.ts";
 import type { HomeAssistant, TentContext } from "../src/types.ts";
-import { loadFieldGuideLocale } from "./dom_helper.ts";
+import { createMockHass, loadFieldGuideLocale } from "./dom_helper.ts";
 
 function makePhoto(overrides: Partial<AiPhotoDraft> = {}): AiPhotoDraft {
   return {
@@ -27,9 +27,9 @@ function makeHassWithWs(handler: (msg: Record<string, unknown>) => Promise<unkno
   callWS: ReturnType<typeof vi.fn<(msg: Record<string, unknown>) => Promise<unknown>>>;
 } {
   const callWS = vi.fn(handler);
-  const hass: HomeAssistant = {
+  const { hass } = createMockHass({
     callWS: <T = unknown>(msg: Record<string, unknown>) => callWS(msg) as Promise<T>,
-  };
+  });
   return { hass, callWS };
 }
 

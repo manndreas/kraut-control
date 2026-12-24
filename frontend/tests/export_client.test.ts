@@ -1,19 +1,16 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 
-import type { HomeAssistant } from "../src/types.ts";
-import { setupDom } from "./dom_helper.ts";
-
-setupDom();
-
-const {
+import {
   buildReportFilename,
   downloadGrowReport,
   downloadGrowZip,
   parseContentDispositionFilename,
   serializeExportResponse,
   triggerBrowserDownload,
-} = await import("../src/export_client.ts");
+} from "../src/export_client.ts";
+import type { HomeAssistant } from "../src/types.ts";
+import { createMockHass, stubObjectUrls } from "./dom_helper.ts";
 
 test("export client builds filenames, serializes formats, and triggers download", async () => {
   const fixedDate = new Date("2026-12-14T12:00:00Z");
@@ -36,13 +33,9 @@ test("export client builds filenames, serializes formats, and triggers download"
   const jsonSer = serializeExportResponse({ response: { format: "json", runs: [] } }, "json");
   assert.ok(jsonSer.content.includes('"format": "json"'));
 
-  const wsCalls: Array<Record<string, unknown>> = [];
   const clicked: Array<{ href: string; download: string }> = [];
-  const origCreateObj = URL.createObjectURL;
-  const origRevoke = URL.revokeObjectURL;
   const origCreateEl = document.createElement.bind(document);
-  URL.createObjectURL = () => "blob:mock-report";
-  URL.revokeObjectURL = () => {};
+  stubObjectUrls(() => "blob:mock-report");
   document.createElement = ((tag: string, opts?: ElementCreationOptions) => {
     const el = origCreateEl(tag, opts);
     if (String(tag).toLowerCase() === "a") {
@@ -55,12 +48,9 @@ test("export client builds filenames, serializes formats, and triggers download"
   }) as typeof document.createElement;
 
   try {
-    const mockHass: HomeAssistant = {
-      callWS: async <T = unknown>(msg: Record<string, unknown>): Promise<T> => {
-        wsCalls.push(msg);
-        return { response: { content: "# Interim Report" } } as T;
-      },
-    };
+    const { hass: mockHass, wsCalls } = createMockHass({
+      payload: { response: { content: "# Interim Report" } },
+    });
     const res = await downloadGrowReport(mockHass, {
       entityId: "sensor.flower_controller_status",
       growboxName: "Flower Tent",
@@ -81,8 +71,6 @@ test("export client builds filenames, serializes formats, and triggers download"
     assert.ok(res.filename.endsWith(".md"));
     assert.equal(res.bytes, "# Interim Report".length);
   } finally {
-    URL.createObjectURL = origCreateObj;
-    URL.revokeObjectURL = origRevoke;
     document.createElement = origCreateEl;
   }
 });
@@ -149,16 +137,9 @@ test("filename slugify, serializeExportResponse, and parseContentDispositionFile
 });
 
 test("triggerBrowserDownload, downloadGrowZip, and downloadGrowReport validate errors, cleanup timers, and headers", async () => {
-  const origCreateObj = URL.createObjectURL;
-  const origRevoke = URL.revokeObjectURL;
   const origCreateEl = document.createElement.bind(document);
   const clicked: Array<{ href: string; download: string }> = [];
-  const revoked: string[] = [];
-
-  URL.createObjectURL = () => "blob:test-zip";
-  URL.revokeObjectURL = (url: string) => {
-    revoked.push(url);
-  };
+  const { revoked } = stubObjectUrls(() => "blob:test-zip");
   document.createElement = ((tag: string, opts?: ElementCreationOptions) => {
     const el = origCreateEl(tag, opts);
     if (String(tag).toLowerCase() === "a") {
@@ -474,8 +455,6 @@ test("triggerBrowserDownload, downloadGrowZip, and downloadGrowReport validate e
     );
     assert.equal(document.body.querySelectorAll("a").length, beforeAnchors);
   } finally {
-    URL.createObjectURL = origCreateObj;
-    URL.revokeObjectURL = origRevoke;
     document.createElement = origCreateEl;
   }
 });

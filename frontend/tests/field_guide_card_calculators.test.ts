@@ -8,65 +8,61 @@ import { test } from "vitest";
 import { FALLBACK_PHASES, FALLBACK_SUBSTRATES } from "../src/cards/field_guide/fallbacks.ts";
 import type { HomeAssistant } from "../src/types.ts";
 import {
-  type KrautControlFieldGuideCard,
+  KrautControlFieldGuideCard,
   mustEl,
   waitForTabReady,
 } from "./_field_guide_test_helpers.ts";
-import { settle, waitFor } from "./dom_helper.ts";
+import { mountCard, settle, waitFor } from "./dom_helper.ts";
 
 test("Calculators tab handles DLI reverse mode, hour presets, all 13 sliders, edge ratios, and live telemetry sync", async () => {
   window.sessionStorage?.clear?.();
-  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
-    typeof KrautControlFieldGuideCard
-  >;
-  document.body.appendChild(card);
-
-  card.setConfig({
-    language: "en",
-    available_locales: ["en", "de"],
-    locale_base_url: "/kraut_control_static/field_guide_locale",
-    initial_tab: "calculators",
-    phases: [...FALLBACK_PHASES],
-    substrates: [...FALLBACK_SUBSTRATES],
-    live_telemetry: {
-      air_temp_c: 23.0,
-      rh_pct: 55,
-      leaf_offset_c: -1.0,
-      ppfd: 680,
-      hours_on: 18,
-      room_temp_c: 20.5,
-      room_rh_pct: 46,
-    },
-    tent_contexts: [
-      {
-        entry_id: "calc_t1",
-        name: "Calc Tent",
-        phase: "early_veg",
-        targets: { hours_on: 18 },
-        entities: {
-          status: "sensor.calc_status",
-          temp: "sensor.calc_temp",
-          rh: "sensor.calc_rh",
-          ppfd: "sensor.calc_ppfd",
-          room_temp: "sensor.calc_room_temp",
-          room_rh: "sensor.calc_room_rh",
-        },
+  const card = await mountCard(KrautControlFieldGuideCard, {
+    config: {
+      language: "en",
+      available_locales: ["en", "de"],
+      locale_base_url: "/kraut_control_static/field_guide_locale",
+      initial_tab: "calculators",
+      phases: [...FALLBACK_PHASES],
+      substrates: [...FALLBACK_SUBSTRATES],
+      live_telemetry: {
+        air_temp_c: 23.0,
+        rh_pct: 55,
+        leaf_offset_c: -1.0,
+        ppfd: 680,
+        hours_on: 18,
+        room_temp_c: 20.5,
+        room_rh_pct: 46,
       },
-    ],
-  });
-  card.hass = {
-    locale: { language: "en" },
-    states: {
-      "sensor.calc_status": { state: "optimal", attributes: { is_lights_on: true } },
-      "sensor.calc_temp": { state: "24.5", attributes: {} },
-      "sensor.calc_rh": { state: "58", attributes: {} },
-      "sensor.calc_ppfd": { state: "710", attributes: {} },
-      "sensor.calc_room_temp": { state: "21.5", attributes: {} },
-      "sensor.calc_room_rh": { state: "50", attributes: {} },
+      tent_contexts: [
+        {
+          entry_id: "calc_t1",
+          name: "Calc Tent",
+          phase: "early_veg",
+          targets: { hours_on: 18 },
+          entities: {
+            status: "sensor.calc_status",
+            temp: "sensor.calc_temp",
+            rh: "sensor.calc_rh",
+            ppfd: "sensor.calc_ppfd",
+            room_temp: "sensor.calc_room_temp",
+            room_rh: "sensor.calc_room_rh",
+          },
+        },
+      ],
     },
-    callWS: async <T = unknown>(): Promise<T> => ({}) as T,
-  };
-  await settle(card);
+    hass: {
+      locale: { language: "en" },
+      states: {
+        "sensor.calc_status": { state: "optimal", attributes: { is_lights_on: true } },
+        "sensor.calc_temp": { state: "24.5", attributes: {} },
+        "sensor.calc_rh": { state: "58", attributes: {} },
+        "sensor.calc_ppfd": { state: "710", attributes: {} },
+        "sensor.calc_room_temp": { state: "21.5", attributes: {} },
+        "sensor.calc_room_rh": { state: "50", attributes: {} },
+      },
+      callWS: async <T = unknown>(): Promise<T> => ({}) as T,
+    },
+  });
 
   const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
   const setSlider = async (id: string, value: string) => {
@@ -180,8 +176,6 @@ test("Calculators tab handles DLI reverse mode, hour presets, all 13 sliders, ed
   await setSlider("in-base-ec", "0.5");
   assert.ok(root.querySelector(".mix-seg-tap")?.textContent?.trim().endsWith("%"));
   assert.equal(root.querySelector(".mix-seg-ro")?.textContent?.trim(), "");
-
-  card.remove();
 });
 
 test("Field Guide covers diagnostics quick-search, live dark-guard save checkbox, live phase watch, Escape save close, multi-token search, 0h calc guard, and locale version query", async () => {
@@ -259,184 +253,174 @@ test("Field Guide covers diagnostics quick-search, live dark-guard save checkbox
 
     // 3) Field Guide card: Diagnostics quick-search, multi-token chapter search, live phase, live dark guard & AI save UX
     window.sessionStorage?.clear?.();
-    const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
-      typeof KrautControlFieldGuideCard
-    >;
-    document.body.appendChild(card);
-    try {
-      let turn = 0;
-      const baseHass: HomeAssistant = {
-        language: "en",
-        states: {
-          "sensor.live_status": { state: "optimal", attributes: { is_lights_on: true } },
-          "select.live_phase": { state: "early_veg" },
-        },
-        callWS: async <T>(msg: Record<string, unknown>) => {
-          if (msg.type === "call_service" && msg.service === "analyze_growbox") {
-            turn += 1;
-            return {
-              response: {
-                analysis: `Answer turn ${turn}`,
-                ai_task_entity: "ai_task.local_llm",
-                growbox: "Live Tent",
-                context_markdown: "## Context",
-                included_sections: ["live_climate"],
-                camera_attached: false,
-                user_photos_attached: 0,
-                generated_at: "2026-06-15T12:00:00+00:00",
-                turn_count: turn,
-                max_turns: 5,
-                conversation_id: "conv-live",
-              },
-            } as T;
-          }
-          return {} as T;
-        },
-      };
-      card.setConfig({
-        language: "en",
-        initial_tab: "diagnostics",
-        locale_base_url: "/kraut_control_static/field_guide_locale_version_test",
-        tent_contexts: [
-          {
-            entry_id: "tent_live_1",
-            name: "Live Tent",
-            phase: "early_veg",
-            ai_task_entity: "ai_task.local_llm",
-            ai_sections: ["live_climate", "camera"],
-            camera_count: 1,
-            can_capture_snapshot_now: true,
-            dark_period_light_leak_guard: true,
-            is_lights_on: true,
-            entities: {
-              status: "sensor.live_status",
-              phase: "select.live_phase",
+    const card = await mountCard(KrautControlFieldGuideCard, { settle: false });
+    let turn = 0;
+    const baseHass: HomeAssistant = {
+      language: "en",
+      states: {
+        "sensor.live_status": { state: "optimal", attributes: { is_lights_on: true } },
+        "select.live_phase": { state: "early_veg" },
+      },
+      callWS: async <T>(msg: Record<string, unknown>) => {
+        if (msg.type === "call_service" && msg.service === "analyze_growbox") {
+          turn += 1;
+          return {
+            response: {
+              analysis: `Answer turn ${turn}`,
+              ai_task_entity: "ai_task.local_llm",
+              growbox: "Live Tent",
+              context_markdown: "## Context",
+              included_sections: ["live_climate"],
+              camera_attached: false,
+              user_photos_attached: 0,
+              generated_at: "2026-06-15T12:00:00+00:00",
+              turn_count: turn,
+              max_turns: 5,
+              conversation_id: "conv-live",
             },
+          } as T;
+        }
+        return {} as T;
+      },
+    };
+    card.setConfig({
+      language: "en",
+      initial_tab: "diagnostics",
+      locale_base_url: "/kraut_control_static/field_guide_locale_version_test",
+      tent_contexts: [
+        {
+          entry_id: "tent_live_1",
+          name: "Live Tent",
+          phase: "early_veg",
+          ai_task_entity: "ai_task.local_llm",
+          ai_sections: ["live_climate", "camera"],
+          camera_count: 1,
+          can_capture_snapshot_now: true,
+          dark_period_light_leak_guard: true,
+          is_lights_on: true,
+          entities: {
+            status: "sensor.live_status",
+            phase: "select.live_phase",
           },
-        ],
-      });
-      card.hass = baseHass;
-      await waitForTabReady(card);
-      const root = card.shadowRoot!;
-
-      // Confirm locale fetch URL included ?v=1.2.3
-      assert.ok(fetchedUrls.some((u) => u.includes("/en.json?v=1.2.3")));
-
-      // Diagnostics quick-search filters across all 27 symptoms and clears cleanly
-      const diagSearch = mustEl<HTMLInputElement>(
-        root.getElementById("in-diag-search"),
-        "#in-diag-search",
-      );
-      diagSearch.value = "botrytis";
-      diagSearch.dispatchEvent(new Event("input"));
-      await card.updateComplete;
-      const matches = root.querySelectorAll<HTMLButtonElement>("[data-diag-search-hit]");
-      assert.ok(matches.length >= 1);
-      matches[0].click();
-      await card.updateComplete;
-      assert.ok(root.querySelector(".diag-detail"));
-
-      diagSearch.value = "zzzz-nonexistent-symptom";
-      diagSearch.dispatchEvent(new Event("input"));
-      await card.updateComplete;
-      assert.ok(root.querySelector("[data-diag-search-empty]"));
-      mustEl<HTMLButtonElement>(
-        root.querySelector("[data-diag-search-clear]"),
-        "diag search clear",
-      ).click();
-      await card.updateComplete;
-      assert.equal(diagSearch.value, "");
-
-      // Live phase entity update reflects in card state when select.live_phase changes
-      card.hass = {
-        ...baseHass,
-        states: {
-          ...baseHass.states,
-          "select.live_phase": { state: "late_flower" },
         },
-      };
-      await settle(card);
+      ],
+    });
+    card.hass = baseHass;
+    await waitForTabReady(card);
+    const root = card.shadowRoot!;
 
-      // Multi-token handbook search matches non-adjacent tokens across title/summary
-      mustEl<HTMLButtonElement>(
-        root.querySelector('[data-tab="chapters"]'),
-        "chapters tab",
-      ).click();
-      await waitForTabReady(card);
-      const searchIn = mustEl<HTMLInputElement>(root.getElementById("in-search"), "#in-search");
-      searchIn.value = "vpd light";
-      searchIn.dispatchEvent(new Event("input"));
-      await card.updateComplete;
-      assert.ok(root.querySelectorAll(".chapter-row").length >= 1);
+    // Confirm locale fetch URL included ?v=1.2.3
+    assert.ok(fetchedUrls.some((u) => u.includes("/en.json?v=1.2.3")));
 
-      // AI Check: multi-turn per-bubble Save shows "Selected answer", Escape closes Save panel,
-      // Sources drawer close button uses proper Close label, and live dark period disables camera checkbox
-      mustEl<HTMLButtonElement>(root.querySelector('[data-tab="ai_check"]'), "ai tab").click();
-      await waitForTabReady(card);
+    // Diagnostics quick-search filters across all 27 symptoms and clears cleanly
+    const diagSearch = mustEl<HTMLInputElement>(
+      root.getElementById("in-diag-search"),
+      "#in-diag-search",
+    );
+    diagSearch.value = "botrytis";
+    diagSearch.dispatchEvent(new Event("input"));
+    await card.updateComplete;
+    const matches = root.querySelectorAll<HTMLButtonElement>("[data-diag-search-hit]");
+    assert.ok(matches.length >= 1);
+    matches[0].click();
+    await card.updateComplete;
+    assert.ok(root.querySelector(".diag-detail"));
 
-      // Open Sources drawer (before chat runs) -> close button aria-label is "Close" (not "New chat")
-      mustEl<HTMLButtonElement>(root.getElementById("btn-ai-sources"), "#btn-ai-sources").click();
-      await card.updateComplete;
-      const closeSourcesBtn = mustEl<HTMLButtonElement>(
-        root.querySelector("#ai-sources-drawer .ai-sources-close"),
-        "sources close",
-      );
-      assert.equal(closeSourcesBtn.getAttribute("aria-label"), "Close");
-      closeSourcesBtn.click();
-      await card.updateComplete;
+    diagSearch.value = "zzzz-nonexistent-symptom";
+    diagSearch.dispatchEvent(new Event("input"));
+    await card.updateComplete;
+    assert.ok(root.querySelector("[data-diag-search-empty]"));
+    mustEl<HTMLButtonElement>(
+      root.querySelector("[data-diag-search-clear]"),
+      "diag search clear",
+    ).click();
+    await card.updateComplete;
+    assert.equal(diagSearch.value, "");
 
-      mustEl<HTMLButtonElement>(root.getElementById("btn-run-ai"), "#btn-run-ai").click();
-      await waitFor(() => Boolean(root.getElementById("in-ai-followup")), card);
-      const followIn = mustEl<HTMLTextAreaElement>(
-        root.getElementById("in-ai-followup"),
-        "#in-ai-followup",
-      );
-      followIn.value = "Second turn question";
-      followIn.dispatchEvent(new Event("input"));
-      await card.updateComplete;
-      mustEl<HTMLFormElement>(
-        root.querySelector('[data-ai-followup-form="true"]'),
-        "followup form",
-      ).dispatchEvent(new Event("submit", { cancelable: true }));
-      await settle(card);
+    // Live phase entity update reflects in card state when select.live_phase changes
+    card.hass = {
+      ...baseHass,
+      states: {
+        ...baseHass.states,
+        "select.live_phase": { state: "late_flower" },
+      },
+    };
+    await settle(card);
 
-      // Save first (older) assistant bubble -> scope radio displays "Selected answer"
-      const bubbleSaveBtns = root.querySelectorAll<HTMLButtonElement>("[data-ai-save-msg]");
-      assert.ok(bubbleSaveBtns.length >= 2);
-      bubbleSaveBtns[0].click();
-      await card.updateComplete;
-      const savePanel = mustEl<HTMLElement>(
-        root.querySelector('[data-ai-save-panel="true"]'),
-        "save panel",
-      );
-      assert.ok((savePanel.textContent || "").includes("Selected answer"));
+    // Multi-token handbook search matches non-adjacent tokens across title/summary
+    mustEl<HTMLButtonElement>(root.querySelector('[data-tab="chapters"]'), "chapters tab").click();
+    await waitForTabReady(card);
+    const searchIn = mustEl<HTMLInputElement>(root.getElementById("in-search"), "#in-search");
+    searchIn.value = "vpd light";
+    searchIn.dispatchEvent(new Event("input"));
+    await card.updateComplete;
+    assert.ok(root.querySelectorAll(".chapter-row").length >= 1);
 
-      // Live dark period turns lights OFF -> camera checkbox disables live while panel is open
-      assert.equal(
-        mustEl<HTMLInputElement>(root.querySelector("[data-ai-save-cam]"), "cam cb").disabled,
-        false,
-      );
-      card.hass = {
-        ...baseHass,
-        states: {
-          ...baseHass.states,
-          "select.live_phase": { state: "late_flower" },
-          "sensor.live_status": { state: "optimal", attributes: { is_lights_on: false } },
-        },
-      };
-      await settle(card);
-      assert.equal(
-        mustEl<HTMLInputElement>(root.querySelector("[data-ai-save-cam]"), "cam cb").disabled,
-        true,
-      );
+    // AI Check: multi-turn per-bubble Save shows "Selected answer", Escape closes Save panel,
+    // Sources drawer close button uses proper Close label, and live dark period disables camera checkbox
+    mustEl<HTMLButtonElement>(root.querySelector('[data-tab="ai_check"]'), "ai tab").click();
+    await waitForTabReady(card);
 
-      // Pressing Escape inside Save panel closes it
-      savePanel.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-      await card.updateComplete;
-      assert.equal(root.querySelector('[data-ai-save-panel="true"]'), null);
-    } finally {
-      card.remove();
-    }
+    // Open Sources drawer (before chat runs) -> close button aria-label is "Close" (not "New chat")
+    mustEl<HTMLButtonElement>(root.getElementById("btn-ai-sources"), "#btn-ai-sources").click();
+    await card.updateComplete;
+    const closeSourcesBtn = mustEl<HTMLButtonElement>(
+      root.querySelector("#ai-sources-drawer .ai-sources-close"),
+      "sources close",
+    );
+    assert.equal(closeSourcesBtn.getAttribute("aria-label"), "Close");
+    closeSourcesBtn.click();
+    await card.updateComplete;
+
+    mustEl<HTMLButtonElement>(root.getElementById("btn-run-ai"), "#btn-run-ai").click();
+    await waitFor(() => Boolean(root.getElementById("in-ai-followup")), card);
+    const followIn = mustEl<HTMLTextAreaElement>(
+      root.getElementById("in-ai-followup"),
+      "#in-ai-followup",
+    );
+    followIn.value = "Second turn question";
+    followIn.dispatchEvent(new Event("input"));
+    await card.updateComplete;
+    mustEl<HTMLFormElement>(
+      root.querySelector('[data-ai-followup-form="true"]'),
+      "followup form",
+    ).dispatchEvent(new Event("submit", { cancelable: true }));
+    await settle(card);
+
+    // Save first (older) assistant bubble -> scope radio displays "Selected answer"
+    const bubbleSaveBtns = root.querySelectorAll<HTMLButtonElement>("[data-ai-save-msg]");
+    assert.ok(bubbleSaveBtns.length >= 2);
+    bubbleSaveBtns[0].click();
+    await card.updateComplete;
+    const savePanel = mustEl<HTMLElement>(
+      root.querySelector('[data-ai-save-panel="true"]'),
+      "save panel",
+    );
+    assert.ok((savePanel.textContent || "").includes("Selected answer"));
+
+    // Live dark period turns lights OFF -> camera checkbox disables live while panel is open
+    assert.equal(
+      mustEl<HTMLInputElement>(root.querySelector("[data-ai-save-cam]"), "cam cb").disabled,
+      false,
+    );
+    card.hass = {
+      ...baseHass,
+      states: {
+        ...baseHass.states,
+        "select.live_phase": { state: "late_flower" },
+        "sensor.live_status": { state: "optimal", attributes: { is_lights_on: false } },
+      },
+    };
+    await settle(card);
+    assert.equal(
+      mustEl<HTMLInputElement>(root.querySelector("[data-ai-save-cam]"), "cam cb").disabled,
+      true,
+    );
+
+    // Pressing Escape inside Save panel closes it
+    savePanel.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await card.updateComplete;
+    assert.equal(root.querySelector('[data-ai-save-panel="true"]'), null);
 
     // 3) CalcController skips dark-period 0 PPFD instead of clamping to 100 µmol/m²/s
     const darkCalc = new FieldGuideCalcController(calcHost, {
@@ -464,40 +448,35 @@ test("Field Guide covers diagnostics quick-search, live dark-guard save checkbox
     assert.equal(darkCalc.ppfd, 750);
 
     // 4) German calculators format percentages with DIN 5008 spacing and AA-safe 70 % SVG label
-    const deCard = document.createElement("kraut-control-field-guide-card") as InstanceType<
-      typeof KrautControlFieldGuideCard
-    >;
-    document.body.appendChild(deCard);
-    try {
-      deCard.setConfig({
+    const deCard = await mountCard(KrautControlFieldGuideCard, {
+      config: {
         language: "de",
         initial_tab: "calculators",
         available_locales: ["en", "de"],
         locale_base_url: "/kraut_control_static/field_guide_locale",
         phases: [...FALLBACK_PHASES],
         substrates: [...FALLBACK_SUBSTRATES],
-      });
-      deCard.hass = {
+      },
+      hass: {
         locale: { language: "de" },
         states: {},
         callWS: async <T = unknown>(): Promise<T> => ({}) as T,
-      };
-      await waitForTabReady(deCard);
-      const deRoot = mustEl<ShadowRoot>(deCard.shadowRoot, "de shadowRoot");
-      mustEl<HTMLButtonElement>(deRoot.querySelector('[data-calc="vpd"]'), "de vpd").click();
-      await deCard.updateComplete;
-      assert.ok(deRoot.getElementById("out-rh")?.textContent?.includes("\u00a0%"));
-      assert.ok(deRoot.querySelector(".slider-row.has-tooltip"));
-      mustEl<HTMLButtonElement>(deRoot.querySelector('[data-calc="night"]'), "de night").click();
-      await deCard.updateComplete;
-      assert.ok(deRoot.getElementById("out-room-rh")?.textContent?.includes("\u00a0%"));
-      const nightSlot = deRoot.querySelector('[data-chart-slot="night"]');
-      const nightSvg = nightSlot?.innerHTML || "";
-      assert.ok(nightSlot?.textContent?.includes("70\u00a0%"));
-      assert.ok(nightSvg.includes("var(--fg-err-text"));
-    } finally {
-      deCard.remove();
-    }
+      },
+      settle: false,
+    });
+    await waitForTabReady(deCard);
+    const deRoot = mustEl<ShadowRoot>(deCard.shadowRoot, "de shadowRoot");
+    mustEl<HTMLButtonElement>(deRoot.querySelector('[data-calc="vpd"]'), "de vpd").click();
+    await deCard.updateComplete;
+    assert.ok(deRoot.getElementById("out-rh")?.textContent?.includes("\u00a0%"));
+    assert.ok(deRoot.querySelector(".slider-row.has-tooltip"));
+    mustEl<HTMLButtonElement>(deRoot.querySelector('[data-calc="night"]'), "de night").click();
+    await deCard.updateComplete;
+    assert.ok(deRoot.getElementById("out-room-rh")?.textContent?.includes("\u00a0%"));
+    const nightSlot = deRoot.querySelector('[data-chart-slot="night"]');
+    const nightSvg = nightSlot?.innerHTML || "";
+    assert.ok(nightSlot?.textContent?.includes("70\u00a0%"));
+    assert.ok(nightSvg.includes("var(--fg-err-text"));
   } finally {
     globalThis.fetch = origFetch;
     setLocaleVersionQuery(null);

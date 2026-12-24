@@ -1,19 +1,17 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 
-import type { NavCardConfig } from "../src/cards/nav/nav-card.ts";
-import type { HomeAssistant, NavSummaryPayload } from "../src/types.ts";
-import { settle, setupDom } from "./dom_helper.ts";
-
-setupDom();
-
-const {
-  KrautControlNavCard,
+import {
   formatDevicesNavSubtitle,
   formatFaultBadgeLabel,
   formatJournalNavSubtitle,
-} = await import("../src/cards/nav/nav-card.ts");
-const { resolveNavigationPath } = await import("../src/cards/shared.ts");
+  KrautControlNavCard,
+  type NavCardConfig,
+} from "../src/cards/nav/nav-card.ts";
+import { resolveNavigationPath } from "../src/cards/shared.ts";
+import type { HomeAssistant, NavSummaryPayload } from "../src/types.ts";
+import { createMockHass, mountCard, settle } from "./dom_helper.ts";
+import { makeNavSummaryPayload } from "./fixtures/payloads.ts";
 
 test("resolveNavigationPath resolves relative and absolute Lovelace subview paths", () => {
   assert.equal(
@@ -160,44 +158,40 @@ test("KrautControlNavCard renders live counters, WCAG AA icon badges, navigates 
   };
   window.addEventListener("location-changed", onLocationChanged);
 
-  const buildHass = (excluded: number): HomeAssistant => ({
-    language: "de",
-    states: {
-      "sensor.growbox_status": {
-        state: excluded > 0 ? "manual_override" : "optimal",
-        attributes: { excluded_actuators_count: excluded },
-        last_updated: `2026-12-17T12:0${excluded}:00Z`,
+  const buildHass = (excluded: number): HomeAssistant =>
+    createMockHass({
+      language: "de",
+      states: {
+        "sensor.growbox_status": {
+          state: excluded > 0 ? "manual_override" : "optimal",
+          attributes: { excluded_actuators_count: excluded },
+          last_updated: `2026-12-17T12:0${excluded}:00Z`,
+        },
+        "sensor.growbox_run_day": { state: "9" },
+        "fan.exhaust": { state: "on" },
       },
-      "sensor.growbox_run_day": { state: "9" },
-      "fan.exhaust": { state: "on" },
-    },
-    callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
-      wsCalls += 1;
-      assert.equal(msg.type, "kraut_control/nav_summary");
-      return {
-        found: true,
-        entry_id: "e1",
-        growbox: "Growbox Andi",
-        language: "de",
-        status_entity_id: "sensor.growbox_status",
-        run_day_entity_id: "sensor.growbox_run_day",
-        run_day: 9,
-        snapshot_count: 8,
-        journal_count: 2,
-        has_camera: true,
-        devices_total: 4,
-        devices_active: 3,
-        devices_paused: pausedCount,
-        devices_fault: 0,
-        actuator_entity_ids: ["fan.exhaust"],
-      } as T;
-    },
-  });
+      callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+        wsCalls += 1;
+        assert.equal(msg.type, "kraut_control/nav_summary");
+        return makeNavSummaryPayload({
+          growbox: "Growbox Andi",
+          language: "de",
+          status_entity_id: "sensor.growbox_status",
+          run_day_entity_id: "sensor.growbox_run_day",
+          run_day: 9,
+          snapshot_count: 8,
+          journal_count: 2,
+          has_camera: true,
+          devices_total: 4,
+          devices_active: 3,
+          devices_paused: pausedCount,
+          devices_fault: 0,
+          actuator_entity_ids: ["fan.exhaust"],
+        }) as unknown as T;
+      },
+    }).hass;
 
-  const el = document.createElement("kraut-control-nav-card") as InstanceType<
-    typeof KrautControlNavCard
-  >;
-  document.body.appendChild(el);
+  const el = await mountCard(KrautControlNavCard, { settle: false });
   try {
     el.setConfig({
       growbox: "Growbox Andi",
@@ -244,7 +238,6 @@ test("KrautControlNavCard renders live counters, WCAG AA icon badges, navigates 
   } finally {
     window.removeEventListener("location-changed", onLocationChanged);
     window.history.pushState = origPushState;
-    el.remove();
   }
 });
 
@@ -264,10 +257,7 @@ test("KrautControlNavCard handles inline loading skeletons, fault badges, empty/
   };
   window.addEventListener("location-changed", onLocationChanged);
 
-  const el = document.createElement("kraut-control-nav-card") as InstanceType<
-    typeof KrautControlNavCard
-  >;
-  document.body.appendChild(el);
+  const el = await mountCard(KrautControlNavCard, { settle: false });
 
   try {
     assert.equal(el.getCardSize(), 2);
@@ -307,24 +297,25 @@ test("KrautControlNavCard handles inline loading skeletons, fault badges, empty/
       devices_fault: 2,
       actuator_entity_ids: ["fan.exhaust"],
     };
-    const makeHass = (
+    const buildHass = (
       phaseState: string,
       fanState: string,
       statusState = "optimal",
-    ): HomeAssistant => ({
-      locale: { language: "en" },
-      states: {
-        "sensor.cfg_status": { state: statusState, attributes: {} },
-        "select.tent_phase": { state: phaseState },
-        "fan.exhaust": { state: fanState },
-      },
-      callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
-        wsMsgs.push(msg);
-        return currentPayload as T;
-      },
-    });
+    ): HomeAssistant =>
+      createMockHass({
+        locale: { language: "en" },
+        states: {
+          "sensor.cfg_status": { state: statusState, attributes: {} },
+          "select.tent_phase": { state: phaseState },
+          "fan.exhaust": { state: fanState },
+        },
+        callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+          wsMsgs.push(msg);
+          return currentPayload as T;
+        },
+      }).hass;
 
-    el.hass = makeHass("early_veg", "on");
+    el.hass = buildHass("early_veg", "on");
     el.setConfig({
       entity: "sensor.cfg_status",
       journal_path: "tent-journal",
@@ -354,12 +345,12 @@ test("KrautControlNavCard handles inline loading skeletons, fault badges, empty/
 
     // Unchanged watch key skips duplicate WS call
     const callsBeforeUnchanged = wsMsgs.length;
-    el.hass = makeHass("early_veg", "on");
+    el.hass = buildHass("early_veg", "on");
     await settle(el);
     assert.equal(wsMsgs.length, callsBeforeUnchanged);
 
     // Changing phase or actuator state triggers live refresh
-    el.hass = makeHass("early_flower", "off");
+    el.hass = buildHass("early_flower", "off");
     await settle(el);
     assert.equal(wsMsgs.length, callsBeforeUnchanged + 1);
 
@@ -398,10 +389,7 @@ test("KrautControlNavCard handles inline loading skeletons, fault badges, empty/
     );
 
     // 5. Error handling, cooldown, still-clickable rows, and explicit Retry button
-    const errEl = document.createElement("kraut-control-nav-card") as InstanceType<
-      typeof KrautControlNavCard
-    >;
-    document.body.appendChild(errEl);
+    const errEl = await mountCard(KrautControlNavCard, { settle: false });
     try {
       let errCalls = 0;
       let shouldFail = true;
@@ -471,10 +459,7 @@ test("KrautControlNavCard handles inline loading skeletons, fault badges, empty/
     }
 
     // 5b. Error state with undefined config (no rows configured) renders standalone error box
-    const bareErrEl = document.createElement("kraut-control-nav-card") as InstanceType<
-      typeof KrautControlNavCard
-    >;
-    document.body.appendChild(bareErrEl);
+    const bareErrEl = await mountCard(KrautControlNavCard, { settle: false });
     try {
       bareErrEl.setConfig(undefined as unknown as NavCardConfig);
       bareErrEl.hass = {
@@ -491,10 +476,7 @@ test("KrautControlNavCard handles inline loading skeletons, fault badges, empty/
     }
 
     // 6. Stale sequence guard on both resolve and reject (fresh element)
-    const staleEl = document.createElement("kraut-control-nav-card") as InstanceType<
-      typeof KrautControlNavCard
-    >;
-    document.body.appendChild(staleEl);
+    const staleEl = await mountCard(KrautControlNavCard, { settle: false });
     try {
       const pending: Array<{
         resolve: (v: NavSummaryPayload) => void;
@@ -545,188 +527,178 @@ test("KrautControlNavCard handles inline loading skeletons, fault badges, empty/
   } finally {
     window.removeEventListener("location-changed", onLocationChanged);
     window.history.pushState = origPushState;
-    el.remove();
   }
 });
 
 test("KrautControlNavCard subscribes via push updates and recovers cleanly on Retry after subscription error", async () => {
-  const el = document.createElement("kraut-control-nav-card") as InstanceType<
-    typeof KrautControlNavCard
-  >;
-  document.body.appendChild(el);
+  const el = await mountCard(KrautControlNavCard, { settle: false });
 
-  try {
-    const sub: {
-      pushCb?: (payload: NavSummaryPayload) => void;
-      msg?: Record<string, unknown>;
-    } = {};
-    let unsubCalled = 0;
-    let wsFallbackCalled = 0;
+  const sub: {
+    pushCb?: (payload: NavSummaryPayload) => void;
+    msg?: Record<string, unknown>;
+  } = {};
+  let unsubCalled = 0;
+  let wsFallbackCalled = 0;
 
-    el.setConfig({
-      growbox: "Push Tent",
-      entity: "sensor.push_status",
-      journal_path: "push-journal",
-      devices_path: "push-devices",
-    });
+  el.setConfig({
+    growbox: "Push Tent",
+    entity: "sensor.push_status",
+    journal_path: "push-journal",
+    devices_path: "push-devices",
+  });
 
-    el.hass = {
-      locale: { language: "en" },
-      states: {},
-      connection: {
-        subscribeMessage: async <T>(
-          cb: (ev: T) => void,
-          msg: Record<string, unknown>,
-        ): Promise<() => void> => {
-          sub.pushCb = cb as (payload: NavSummaryPayload) => void;
-          sub.msg = msg;
-          return () => {
-            unsubCalled += 1;
-          };
-        },
+  el.hass = {
+    locale: { language: "en" },
+    states: {},
+    connection: {
+      subscribeMessage: async <T>(
+        cb: (ev: T) => void,
+        msg: Record<string, unknown>,
+      ): Promise<() => void> => {
+        sub.pushCb = cb as (payload: NavSummaryPayload) => void;
+        sub.msg = msg;
+        return () => {
+          unsubCalled += 1;
+        };
       },
-      callWS: async <T>(): Promise<T> => {
-        wsFallbackCalled += 1;
-        return {} as T;
+    },
+    callWS: async <T>(): Promise<T> => {
+      wsFallbackCalled += 1;
+      return {} as T;
+    },
+  };
+  await settle(el);
+
+  assert.equal(wsFallbackCalled, 0);
+  assert.deepEqual(sub.msg, {
+    type: "kraut_control/subscribe_nav_summary",
+    language: "en",
+    growbox: "Push Tent",
+    entity_id: "sensor.push_status",
+  });
+  assert.ok(sub.pushCb);
+
+  sub.pushCb({
+    found: true,
+    language: "en",
+    run_day: 7,
+    snapshot_count: 2,
+    journal_count: 4,
+    has_camera: true,
+    devices_total: 3,
+    devices_active: 3,
+    devices_paused: 0,
+    devices_fault: 0,
+  });
+  await settle(el);
+  assert.ok(el.shadowRoot!.textContent!.includes("Day 7 · 2 photos · 4 notes"));
+  assert.ok(el.shadowRoot!.textContent!.includes("3 / 3 active"));
+
+  sub.pushCb({
+    found: true,
+    language: "en",
+    run_day: 7,
+    snapshot_count: 2,
+    journal_count: 4,
+    has_camera: true,
+    devices_total: 3,
+    devices_active: 1,
+    devices_paused: 2,
+    devices_fault: 0,
+  });
+  await settle(el);
+  assert.ok(el.shadowRoot!.querySelector(".nav-badge.is-warn")?.textContent?.includes("2 paused"));
+
+  // Carbon filter wear escalation surfaces right-hand badge on Run & Journal row
+  sub.pushCb({
+    found: true,
+    language: "en",
+    run_day: 7,
+    snapshot_count: 2,
+    journal_count: 4,
+    has_camera: true,
+    carbon_filter_status: "warning",
+    carbon_filter_wear_pct: 84.6,
+    carbon_filter_entity_id: "sensor.push_akf",
+    devices_total: 3,
+    devices_active: 3,
+    devices_paused: 0,
+    devices_fault: 0,
+  });
+  await settle(el);
+  const warnAkf = el.shadowRoot!.querySelector('[data-nav-akf="warning"]');
+  assert.ok(warnAkf);
+  assert.ok(warnAkf.textContent?.includes("Filter 84%"));
+  assert.ok(el.shadowRoot!.querySelector('button[data-nav="journal"] .nav-icon-wrap.is-journal'));
+
+  sub.pushCb({
+    found: true,
+    language: "de",
+    run_day: 7,
+    snapshot_count: 2,
+    journal_count: 4,
+    has_camera: true,
+    carbon_filter_status: "replace",
+    carbon_filter_wear_pct: 96.4,
+    carbon_filter_entity_id: "sensor.push_akf",
+    devices_total: 3,
+    devices_active: 3,
+    devices_paused: 0,
+    devices_fault: 0,
+  });
+  await settle(el);
+  const replaceAkf = el.shadowRoot!.querySelector('[data-nav-akf="replace"]');
+  assert.ok(replaceAkf);
+  assert.ok(replaceAkf.textContent?.includes("Filter due"));
+  assert.ok(el.shadowRoot!.querySelector('button[data-nav="journal"] .nav-icon-wrap.is-danger'));
+
+  // Subscription failure + callWS fallback failure triggers onError handler; Retry clears cooldown
+  let subAttempts = 0;
+  let shouldFail = true;
+  el.setConfig({ growbox: "Broken Tent", journal_path: "j" });
+  el.hass = {
+    locale: { language: "en" },
+    states: {},
+    connection: {
+      subscribeMessage: async <T>(cb: (ev: T) => void) => {
+        subAttempts += 1;
+        if (shouldFail) {
+          throw new Error("subscribe unsupported");
+        }
+        cb({
+          found: true,
+          language: "en",
+          run_day: 10,
+          journal_count: 1,
+          snapshot_count: 0,
+          has_camera: false,
+        } as T);
+        return () => {
+          unsubCalled += 1;
+        };
       },
-    };
-    await settle(el);
+    },
+    callWS: async () => {
+      throw { code: "not_found", message: "Push fallback failed" };
+    },
+  };
+  await settle(el);
+  assert.ok(unsubCalled >= 1);
+  assert.equal(subAttempts, 1);
+  const pushFooter = el.shadowRoot!.querySelector(".nav-counter-fallback");
+  assert.ok(pushFooter?.textContent?.includes("Live counters unavailable"));
+  assert.equal(
+    pushFooter?.querySelector(".nav-counter-msg")?.getAttribute("title"),
+    "Push fallback failed",
+  );
 
-    assert.equal(wsFallbackCalled, 0);
-    assert.deepEqual(sub.msg, {
-      type: "kraut_control/subscribe_nav_summary",
-      language: "en",
-      growbox: "Push Tent",
-      entity_id: "sensor.push_status",
-    });
-    assert.ok(sub.pushCb);
-
-    sub.pushCb({
-      found: true,
-      language: "en",
-      run_day: 7,
-      snapshot_count: 2,
-      journal_count: 4,
-      has_camera: true,
-      devices_total: 3,
-      devices_active: 3,
-      devices_paused: 0,
-      devices_fault: 0,
-    });
-    await settle(el);
-    assert.ok(el.shadowRoot!.textContent!.includes("Day 7 · 2 photos · 4 notes"));
-    assert.ok(el.shadowRoot!.textContent!.includes("3 / 3 active"));
-
-    sub.pushCb({
-      found: true,
-      language: "en",
-      run_day: 7,
-      snapshot_count: 2,
-      journal_count: 4,
-      has_camera: true,
-      devices_total: 3,
-      devices_active: 1,
-      devices_paused: 2,
-      devices_fault: 0,
-    });
-    await settle(el);
-    assert.ok(
-      el.shadowRoot!.querySelector(".nav-badge.is-warn")?.textContent?.includes("2 paused"),
-    );
-
-    // Carbon filter wear escalation surfaces right-hand badge on Run & Journal row
-    sub.pushCb({
-      found: true,
-      language: "en",
-      run_day: 7,
-      snapshot_count: 2,
-      journal_count: 4,
-      has_camera: true,
-      carbon_filter_status: "warning",
-      carbon_filter_wear_pct: 84.6,
-      carbon_filter_entity_id: "sensor.push_akf",
-      devices_total: 3,
-      devices_active: 3,
-      devices_paused: 0,
-      devices_fault: 0,
-    });
-    await settle(el);
-    const warnAkf = el.shadowRoot!.querySelector('[data-nav-akf="warning"]');
-    assert.ok(warnAkf);
-    assert.ok(warnAkf.textContent?.includes("Filter 84%"));
-    assert.ok(el.shadowRoot!.querySelector('button[data-nav="journal"] .nav-icon-wrap.is-journal'));
-
-    sub.pushCb({
-      found: true,
-      language: "de",
-      run_day: 7,
-      snapshot_count: 2,
-      journal_count: 4,
-      has_camera: true,
-      carbon_filter_status: "replace",
-      carbon_filter_wear_pct: 96.4,
-      carbon_filter_entity_id: "sensor.push_akf",
-      devices_total: 3,
-      devices_active: 3,
-      devices_paused: 0,
-      devices_fault: 0,
-    });
-    await settle(el);
-    const replaceAkf = el.shadowRoot!.querySelector('[data-nav-akf="replace"]');
-    assert.ok(replaceAkf);
-    assert.ok(replaceAkf.textContent?.includes("Filter due"));
-    assert.ok(el.shadowRoot!.querySelector('button[data-nav="journal"] .nav-icon-wrap.is-danger'));
-
-    // Subscription failure + callWS fallback failure triggers onError handler; Retry clears cooldown
-    let subAttempts = 0;
-    let shouldFail = true;
-    el.setConfig({ growbox: "Broken Tent", journal_path: "j" });
-    el.hass = {
-      locale: { language: "en" },
-      states: {},
-      connection: {
-        subscribeMessage: async <T>(cb: (ev: T) => void) => {
-          subAttempts += 1;
-          if (shouldFail) {
-            throw new Error("subscribe unsupported");
-          }
-          cb({
-            found: true,
-            language: "en",
-            run_day: 10,
-            journal_count: 1,
-            snapshot_count: 0,
-            has_camera: false,
-          } as T);
-          return () => {
-            unsubCalled += 1;
-          };
-        },
-      },
-      callWS: async () => {
-        throw { code: "not_found", message: "Push fallback failed" };
-      },
-    };
-    await settle(el);
-    assert.ok(unsubCalled >= 1);
-    assert.equal(subAttempts, 1);
-    const pushFooter = el.shadowRoot!.querySelector(".nav-counter-fallback");
-    assert.ok(pushFooter?.textContent?.includes("Live counters unavailable"));
-    assert.equal(
-      pushFooter?.querySelector(".nav-counter-msg")?.getAttribute("title"),
-      "Push fallback failed",
-    );
-
-    // Explicit Refresh resets WsSubscriptionController fallback cooldown and re-subscribes immediately
-    shouldFail = false;
-    (el.shadowRoot!.querySelector(".kc-retry-btn") as HTMLButtonElement).click();
-    await settle(el);
-    assert.equal(subAttempts, 2);
-    assert.equal(el.shadowRoot!.querySelector(".nav-counter-fallback"), null);
-    assert.ok(el.shadowRoot!.textContent!.includes("Day 10 · 1 note"));
-  } finally {
-    el.remove();
-  }
+  // Explicit Refresh resets WsSubscriptionController fallback cooldown and re-subscribes immediately
+  shouldFail = false;
+  (el.shadowRoot!.querySelector(".kc-retry-btn") as HTMLButtonElement).click();
+  await settle(el);
+  assert.equal(subAttempts, 2);
+  assert.equal(el.shadowRoot!.querySelector(".nav-counter-fallback"), null);
+  assert.ok(el.shadowRoot!.textContent!.includes("Day 10 · 1 note"));
 });
 
 test("KrautControlNavCard background refresh interval respects visibility, push state, and disconnect", async () => {
@@ -747,16 +719,18 @@ test("KrautControlNavCard background refresh interval respects visibility, push 
 
   try {
     let pollCalls = 0;
-    document.body.appendChild(el);
-    el.setConfig({ growbox: "Poll Tent", journal_path: "j" });
-    el.hass = {
-      locale: { language: "en" },
-      states: {},
-      callWS: async <T>(): Promise<T> => {
-        pollCalls += 1;
-        return { found: true, language: "en", run_day: pollCalls, journal_count: 0 } as T;
+    await mountCard(el, {
+      config: { growbox: "Poll Tent", journal_path: "j" },
+      hass: {
+        locale: { language: "en" },
+        states: {},
+        callWS: async <T>(): Promise<T> => {
+          pollCalls += 1;
+          return { found: true, language: "en", run_day: pollCalls, journal_count: 0 } as T;
+        },
       },
-    };
+      settle: false,
+    });
     await vi.advanceTimersByTimeAsync(20);
     assert.equal(pollCalls, 1);
 
@@ -778,29 +752,29 @@ test("KrautControlNavCard background refresh interval respects visibility, push 
     // Push-subscribed card skips background poll timer and tears down on hass = null
     let subFallbackCalls = 0;
     let subUnsubCalls = 0;
-    document.body.appendChild(subEl);
-    subEl.setConfig({ growbox: "Sub Tent", journal_path: "j" });
-    subEl.hass = {
-      locale: { language: "en" },
-      states: {},
-      connection: {
-        subscribeMessage: async () => () => {
-          subUnsubCalls += 1;
+    await mountCard(subEl, {
+      config: { growbox: "Sub Tent", journal_path: "j" },
+      hass: {
+        locale: { language: "en" },
+        states: {},
+        connection: {
+          subscribeMessage: async () => () => {
+            subUnsubCalls += 1;
+          },
+        },
+        callWS: async <T>(): Promise<T> => {
+          subFallbackCalls += 1;
+          return { found: true, language: "en" } as T;
         },
       },
-      callWS: async <T>(): Promise<T> => {
-        subFallbackCalls += 1;
-        return { found: true, language: "en" } as T;
-      },
-    };
+      settle: false,
+    });
     await vi.advanceTimersByTimeAsync(20);
     await vi.advanceTimersByTimeAsync(60_000);
     assert.equal(subFallbackCalls, 0);
     subEl.hass = null;
     assert.equal(subUnsubCalls, 1);
   } finally {
-    el.remove();
-    subEl.remove();
     if (origVisDesc) {
       Object.defineProperty(document, "visibilityState", origVisDesc);
     }
@@ -809,10 +783,7 @@ test("KrautControlNavCard background refresh interval respects visibility, push 
 });
 
 test("KrautControlNavCard auto-hydrates standalone paths, guards display-only setConfig, floors AKF %, and restores focus after retry", async () => {
-  const el = document.createElement("kraut-control-nav-card") as InstanceType<
-    typeof KrautControlNavCard
-  >;
-  document.body.appendChild(el);
+  const el = await mountCard(KrautControlNavCard, { settle: false });
 
   let pushedUrl = "";
   const origPushState = window.history.pushState;
@@ -971,15 +942,11 @@ test("KrautControlNavCard auto-hydrates standalone paths, guards display-only se
     }
   } finally {
     window.history.pushState = origPushState;
-    el.remove();
   }
 });
 
 test("KrautControlNavCard preserves error banner across display-only setConfig, obeys ARIA 1.2, refreshes on tab resume, and restores focus after retry", async () => {
-  const el = document.createElement("kraut-control-nav-card") as InstanceType<
-    typeof KrautControlNavCard
-  >;
-  document.body.appendChild(el);
+  const el = await mountCard(KrautControlNavCard, { settle: false });
   const origHiddenDesc = Object.getOwnPropertyDescriptor(document, "hidden");
   let isHidden = false;
   Object.defineProperty(document, "hidden", {
@@ -1066,7 +1033,6 @@ test("KrautControlNavCard preserves error banner across display-only setConfig, 
     await settle(el);
     assert.equal(calls, 3);
   } finally {
-    el.remove();
     if (origHiddenDesc) {
       Object.defineProperty(document, "hidden", origHiddenDesc);
     }

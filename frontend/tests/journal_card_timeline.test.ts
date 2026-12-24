@@ -5,43 +5,26 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
+import {
+  buildCalendarMonthGrid,
+  buildMacroTimeline,
+  datetimeLocalToIso,
+  isoToDatetimeLocal,
+  toLocalDateKey,
+} from "../src/cards/journal/timeline.ts";
+import { parseContentDispositionFilename } from "../src/export_client.ts";
 import type { HomeAssistant, JournalPayload } from "../src/types.ts";
 import {
   dismissFallbackToast,
-  formatClimateContext,
-  formatJournalTimestamp,
   KrautControlJournalCard,
   makeJournalPayload,
   makeMediaItem,
   makeTimelineItem,
   openEntryMenu,
 } from "./_journal_test_helpers.ts";
-import { settle } from "./dom_helper.ts";
+import { createMockHass, mountCard, settle, stubObjectUrls } from "./dom_helper.ts";
 
-test("journal formatting helpers handle climate context and timestamps", () => {
-  assert.equal(
-    formatClimateContext({
-      canopy_temp_c: 24.5,
-      canopy_rh_pct: 61.8,
-      leaf_vpd_kpa: 1.05,
-    }),
-    "24.5 °C · 62% RH · 1.05 kPa",
-  );
-  assert.equal(formatClimateContext({}), "");
-  assert.equal(formatJournalTimestamp(null, "en"), "");
-  assert.ok(formatJournalTimestamp("2026-06-14T12:30:00+00:00", "en").length > 0);
-});
-
-test("Pure timeline & calendar helpers compute macro segments, day climate stats, and month grid", async () => {
-  const {
-    buildMacroTimeline,
-    buildCalendarMonthGrid,
-    toLocalDateKey,
-    isoToDatetimeLocal,
-    datetimeLocalToIso,
-  } = await import("../src/cards/journal/timeline.ts");
-  const { parseContentDispositionFilename } = await import("../src/export_client.ts");
-
+test("Pure timeline & calendar helpers compute macro segments, day climate stats, and month grid", () => {
   assert.equal(toLocalDateKey(null), "");
   assert.equal(
     parseContentDispositionFilename('attachment; filename="kraut-run-001.zip"'),
@@ -198,10 +181,7 @@ test("Pure timeline & calendar helpers compute macro segments, day climate stats
 
 test("Lit Journal handles sparse payloads, default labels, empty macro timeline, milestone markers, and bare items", async () => {
   const wsCalls: Record<string, unknown>[] = [];
-  const origCreate = URL.createObjectURL;
-  const origRevoke = URL.revokeObjectURL;
-  URL.createObjectURL = () => "blob:sparse-test";
-  URL.revokeObjectURL = () => {};
+  stubObjectUrls(() => "blob:sparse-test");
 
   const sparseEmptyRun = {
     run_id: "run-empty",
@@ -258,11 +238,10 @@ test("Lit Journal handles sparse payloads, default labels, empty macro timeline,
       },
     };
 
-    const card = new KrautControlJournalCard();
-    card.setConfig({ entity: "sensor.fallback_tent" });
-    document.body.appendChild(card);
-    card.hass = hass;
-    await settle(card);
+    const card = await mountCard(KrautControlJournalCard, {
+      config: { entity: "sensor.fallback_tent" },
+      hass: hass,
+    });
     const root = card.shadowRoot!;
 
     // Empty macro timeline & no ZIP button when entry_id/urls missing
@@ -485,8 +464,6 @@ test("Lit Journal handles sparse payloads, default labels, empty macro timeline,
 
     card.remove();
   } finally {
-    URL.createObjectURL = origCreate;
-    URL.revokeObjectURL = origRevoke;
     dismissFallbackToast();
   }
 });
@@ -496,10 +473,7 @@ test("Lit Journal guards re-entrant in-flight actions and syncs push subscriptio
   const serviceCalls: string[] = [];
   const subMsgs: Record<string, unknown>[] = [];
   let pushCb: ((payload: unknown) => void) | undefined;
-  const origCreate = URL.createObjectURL;
-  const origRevoke = URL.revokeObjectURL;
-  URL.createObjectURL = () => "blob:guard-test";
-  URL.revokeObjectURL = () => {};
+  stubObjectUrls(() => "blob:guard-test");
 
   const payload = makeJournalPayload({
     timeline: [
@@ -566,11 +540,10 @@ test("Lit Journal guards re-entrant in-flight actions and syncs push subscriptio
       },
     };
 
-    const card = new KrautControlJournalCard();
-    card.setConfig({ growbox: "Main Tent" });
-    document.body.appendChild(card);
-    card.hass = hass;
-    await settle(card);
+    const card = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent" },
+      hass: hass,
+    });
     pushCb!(payload);
     await settle(card);
     const root = card.shadowRoot!;
@@ -645,8 +618,6 @@ test("Lit Journal guards re-entrant in-flight actions and syncs push subscriptio
 
     card.remove();
   } finally {
-    URL.createObjectURL = origCreate;
-    URL.revokeObjectURL = origRevoke;
     dismissFallbackToast();
   }
 });
@@ -661,9 +632,7 @@ test("Lit Journal card handles WS push subscriptions, card lifecycle/config, emp
 
   // Hass without callWS or subscribeMessage shows proportional skeleton loader
   const minimalHass = { language: "en", states: {} } as unknown as HomeAssistant;
-  card.setConfig({ growbox: "Main Tent" });
-  document.body.appendChild(card);
-  card.hass = minimalHass;
+  await mountCard(card, { config: { growbox: "Main Tent" }, hass: minimalHass, settle: false });
   assert.equal(card.hass, minimalHass);
   await settle(card);
   assert.ok(card.shadowRoot!.querySelector('.kc-skeleton[aria-busy="true"]'));
@@ -791,22 +760,21 @@ test("Lit Journal card handles WS push subscriptions, card lifecycle/config, emp
   assert.ok(unsubCount >= 1);
 
   // Push subscription + fallback both failing -> triggers onError callback and renders alert
-  const errPushCard = new KrautControlJournalCard();
-  errPushCard.setConfig({ growbox: "Main Tent" });
-  document.body.appendChild(errPushCard);
-  errPushCard.hass = {
-    language: "en",
-    states: {},
-    connection: {
-      async subscribeMessage() {
-        throw new Error("subscribe unsupported");
+  const errPushCard = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Main Tent" },
+    hass: {
+      language: "en",
+      states: {},
+      connection: {
+        async subscribeMessage() {
+          throw new Error("subscribe unsupported");
+        },
+      },
+      async callWS() {
+        throw { message: "Push fallback failed" };
       },
     },
-    async callWS() {
-      throw { message: "Push fallback failed" };
-    },
-  };
-  await settle(errPushCard);
+  });
   assert.ok(
     (errPushCard.shadowRoot!.querySelector('[role="alert"]')?.textContent || "").includes(
       "Push fallback failed",
@@ -818,9 +786,10 @@ test("Lit Journal card handles WS push subscriptions, card lifecycle/config, emp
   let resolveFirst!: (val: JournalPayload) => void;
   let rejectSecond!: (err: unknown) => void;
   let callNum = 0;
-  const raceCard = new KrautControlJournalCard();
-  raceCard.setConfig({ entity: "sensor.main_tent_controller_status" });
-  document.body.appendChild(raceCard);
+  const raceCard = await mountCard(KrautControlJournalCard, {
+    config: { entity: "sensor.main_tent_controller_status" },
+    settle: false,
+  });
   const raceHass: HomeAssistant = {
     language: "en",
     states: { "sensor.main_tent_controller_status": { state: "optimal" } },
@@ -868,7 +837,6 @@ test("Lit Journal card handles WS push subscriptions, card lifecycle/config, emp
       "Journal load failed",
     ),
   );
-  raceCard.remove();
 });
 
 test("Lit Journal macro timeline markers, legend pills, calendar month navigation/day click, and day summary photos", async () => {
@@ -903,11 +871,10 @@ test("Lit Journal macro timeline markers, legend pills, calendar month navigatio
     },
   };
 
-  const card = new KrautControlJournalCard();
-  card.setConfig({ growbox: "Main Tent" });
-  document.body.appendChild(card);
-  card.hass = hass;
-  await settle(card);
+  const card = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Main Tent" },
+    hass: hass,
+  });
   const root = card.shadowRoot!;
 
   // Sleek phase progress bar filters directly on segment click without redundant 2-row legend
@@ -952,17 +919,10 @@ test("Lit Journal macro timeline markers, legend pills, calendar month navigatio
   (root.querySelector('[data-cal-next="true"]') as HTMLButtonElement).click();
   await settle(card);
   assert.equal(root.querySelector(".jr-cal-month-title")?.textContent || "", calHeaderBefore);
-
-  card.remove();
 });
 
 test("Lit Journal reconciles day filter, lightbox index, inline edit, and run-switch state on push updates", async () => {
-  const origCreate = URL.createObjectURL;
-  const origRevoke = URL.revokeObjectURL;
-  const revoked: string[] = [];
-  let blobIdx = 0;
-  URL.createObjectURL = () => `blob:r13-${++blobIdx}`;
-  URL.revokeObjectURL = (u: string) => revoked.push(u);
+  const { revoked } = stubObjectUrls("blob:push-");
 
   let pushCb: ((payload: unknown) => void) | undefined;
   let unsubCount = 0;
@@ -1068,11 +1028,10 @@ test("Lit Journal reconciles day filter, lightbox index, inline edit, and run-sw
       },
     };
 
-    const card = new KrautControlJournalCard();
-    card.setConfig({ growbox: "Main Tent" });
-    document.body.appendChild(card);
-    card.hass = hass;
-    await settle(card);
+    const card = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent" },
+      hass: hass,
+    });
     pushCb!(basePayload);
     await settle(card);
     const root = card.shadowRoot!;
@@ -1233,8 +1192,6 @@ test("Lit Journal reconciles day filter, lightbox index, inline edit, and run-sw
 
     card.remove();
   } finally {
-    URL.createObjectURL = origCreate;
-    URL.revokeObjectURL = origRevoke;
     dismissFallbackToast();
   }
 });
@@ -1327,11 +1284,10 @@ test("Lit Journal search/category filters, Photos tab filtering, latest-month ca
     },
   };
 
-  const card = new KrautControlJournalCard();
-  card.setConfig({ growbox: "Main Tent", show_header: true });
-  document.body.appendChild(card);
-  card.hass = hass;
-  await settle(card);
+  const card = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Main Tent", show_header: true },
+    hass: hass,
+  });
 
   const root = card.shadowRoot!;
   // 1) Error state renders .kc-error-box with working Retry button
@@ -1488,8 +1444,6 @@ test("Lit Journal search/category filters, Photos tab filtering, latest-month ca
   (root.querySelector('[data-show-all="true"]') as HTMLButtonElement).click();
   await settle(card);
   assert.equal(root.querySelectorAll(".jr-item").length, 22);
-
-  card.remove();
 });
 
 test("Lit Journal run switcher separates the active and archived run sharing a run_id post-harvest", async () => {
@@ -1512,11 +1466,10 @@ test("Lit Journal run switcher separates the active and archived run sharing a r
     },
   };
 
-  const card = new KrautControlJournalCard();
-  card.setConfig({ growbox: "Main Tent" });
-  document.body.appendChild(card);
-  card.hass = hass;
-  await settle(card);
+  const card = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Main Tent" },
+    hass: hass,
+  });
 
   const root = card.shadowRoot!;
   const select = root.querySelector("#jr-run-select") as HTMLSelectElement;
@@ -1545,8 +1498,6 @@ test("Lit Journal run switcher separates the active and archived run sharing a r
   root.querySelector("#jr-run-select")!.dispatchEvent(new Event("change"));
   await settle(card);
   assert.equal(requested.at(-1), "current");
-
-  card.remove();
 });
 
 test("KrautControlJournalCard exposes HA getConfigForm() metadata with integration filter", () => {
@@ -1633,29 +1584,29 @@ test("Lit Journal supports WAI-ARIA tablist keyboard nav, fallback lights/mode w
       ],
     });
 
-  const makeHass = (isLightsOn: boolean, opMode = "autopilot"): HomeAssistant => ({
-    language: "de",
-    states: {
-      "sensor.main_tent_controller_status": {
-        state: "optimal",
-        attributes: { is_lights_on: isLightsOn, operating_mode: opMode },
+  const buildHass = (isLightsOn: boolean, opMode = "autopilot"): HomeAssistant =>
+    createMockHass({
+      language: "de",
+      states: {
+        "sensor.main_tent_controller_status": {
+          state: "optimal",
+          attributes: { is_lights_on: isLightsOn, operating_mode: opMode },
+        },
+        "select.main_tent_growth_phase": { state: "early_flower" },
       },
-      "select.main_tent_growth_phase": { state: "early_flower" },
-    },
-    async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
-      if (msg.type === "kraut_control/journal") {
-        wsFetchCount += 1;
-        return makePayload() as T;
-      }
-      return {} as T;
-    },
-  });
+      callWS: async <T = unknown>(msg: Record<string, unknown>): Promise<T> => {
+        if (msg.type === "kraut_control/journal") {
+          wsFetchCount += 1;
+          return makePayload() as T;
+        }
+        return {} as T;
+      },
+    }).hass;
 
-  const card = new KrautControlJournalCard();
-  card.setConfig({ growbox: "Main Tent", language: "de" });
-  document.body.appendChild(card);
-  card.hass = makeHass(true);
-  await settle(card);
+  const card = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Main Tent", language: "de" },
+    hass: buildHass(true),
+  });
   const root = card.shadowRoot!;
 
   // 1) German locale decimal commas in run summary
@@ -1668,14 +1619,14 @@ test("Lit Journal supports WAI-ARIA tablist keyboard nav, fallback lights/mode w
   // 2) Fallback watch key reacts to attributes.is_lights_on sunset & operating_mode change
   assert.equal(wsFetchCount, 1);
   lightsOn = false;
-  card.hass = makeHass(false);
+  card.hass = buildHass(false);
   await settle(card);
   assert.equal(wsFetchCount, 2);
   const snapBtn = root.querySelector<HTMLButtonElement>('[data-capture-snapshot="true"]')!;
   assert.equal(snapBtn.disabled, true);
   assert.ok((snapBtn.getAttribute("aria-label") || "").includes("Blüte-Dunkelphase"));
 
-  card.hass = makeHass(false, "standby");
+  card.hass = buildHass(false, "standby");
   await settle(card);
   assert.equal(wsFetchCount, 3);
 
@@ -1805,8 +1756,6 @@ test("Lit Journal supports WAI-ARIA tablist keyboard nav, fallback lights/mode w
   root.querySelector<HTMLButtonElement>('[data-clear-search="true"]')!.click();
   await settle(card);
   assert.equal(root.activeElement, root.querySelector('[data-journal-search="true"]'));
-
-  card.remove();
 });
 
 test("JournalCard search folds umlauts and matches multi-word queries across timeline and photos", async () => {
@@ -1887,11 +1836,10 @@ test("JournalCard search folds umlauts and matches multi-word queries across tim
     },
   };
 
-  const card = new KrautControlJournalCard();
-  card.setConfig({ growbox: "Main Tent", language: "de" });
-  document.body.appendChild(card);
-  card.hass = hass;
-  await settle(card);
+  const card = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Main Tent", language: "de" },
+    hass: hass,
+  });
 
   const root = card.shadowRoot!;
   root.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')!.click();
@@ -1914,6 +1862,4 @@ test("JournalCard search folds umlauts and matches multi-word queries across tim
   const photoItems = root.querySelectorAll(".jr-photo-card");
   assert.equal(photoItems.length, 1);
   assert.equal(photoItems[0].getAttribute("data-snap-idx"), "0");
-
-  card.remove();
 });

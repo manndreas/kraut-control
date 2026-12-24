@@ -33,8 +33,6 @@ from custom_components.kraut_control.engine import (
     resolve_effective_targets,
 )
 from custom_components.kraut_control.frontend import build_dashboard_config
-
-from ._helpers import make_tick
 from custom_components.kraut_control.frontend.widgets.actuators import (
     build_actuator_overview_response,
 )

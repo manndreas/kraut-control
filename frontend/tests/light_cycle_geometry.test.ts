@@ -23,22 +23,24 @@ import {
   splitWindowSegments,
 } from "../src/cards/light_cycle/geometry.ts";
 import type { LightCyclePayload } from "../src/types.ts";
+import { makeLightCyclePayload } from "./fixtures/payloads.ts";
 
 function makePayload(overrides: Partial<LightCyclePayload> = {}): LightCyclePayload {
-  return {
-    found: true,
-    language: "en",
-    mode: "normal",
-    lights_on_minutes: 6 * 60,
-    hours_on: 18,
-    hours_off: 6,
-    is_dimmable: true,
-    sunrise_ramp_minutes: 20,
-    sunset_ramp_minutes: 20,
+  return makeLightCyclePayload({
+    is_lights_on: undefined,
+    actual_light_is_on: undefined,
+    actual_light_unavailable: undefined,
+    current_light_pct: undefined,
+    current_light_power_w: undefined,
+    next_transition_local: undefined,
+    next_transition_action: undefined,
+    next_transition_utc: undefined,
+    minutes_until_transition: undefined,
+    lights_on_time: undefined,
+    lights_off_time: undefined,
     pre_dark_purge_minutes: 30,
-    quiet_hours_enabled: false,
     ...overrides,
-  };
+  });
 }
 
 describe("light_cycle/geometry interval and window splitting", () => {

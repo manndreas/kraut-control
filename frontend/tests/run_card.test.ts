@@ -36,83 +36,13 @@ import {
   trichomeStageLabelKey,
 } from "../src/cards/run/helpers.ts";
 import { KrautControlRunCard } from "../src/cards/run/run-card.ts";
-import type {
-  HassConnection,
-  HomeAssistant,
-  RunCarbonFilterPayload,
-  RunEnergyPayload,
-  RunOverviewPayload,
-} from "../src/types.ts";
-import { settle, setupDom } from "./dom_helper.ts";
-
-setupDom();
-
-function makeEnergy(overrides: Partial<RunEnergyPayload> = {}): RunEnergyPayload {
-  return {
-    live_power_w: 342,
-    live_power_entity_id: "sensor.tent_1_power",
-    run_energy_kwh: 184.6,
-    lifetime_energy_kwh: 612.4,
-    run_cost: 59.07,
-    projected_cost: 68.92,
-    projected_total_kwh: 215.4,
-    avg_daily_cost: 0.79,
-    assumed_remaining_days: 12,
-    warmup_complete: true,
-    warmup_remaining_hours: 0,
-    currency: "EUR",
-    tariff_per_kwh: 0.3245,
-    run_energy_entity_id: "sensor.flower_tent_1_grow_run_energy",
-    lifetime_energy_entity_id: "sensor.flower_tent_1_lifetime_energy",
-    run_cost_entity_id: "sensor.flower_tent_1_grow_run_electricity_cost",
-    projected_cost_entity_id: "sensor.flower_tent_1_projected_run_electricity_cost",
-    ...overrides,
-  };
-}
-
-function makeAkf(overrides: Partial<RunCarbonFilterPayload> = {}): RunCarbonFilterPayload {
-  return {
-    wear_hours: 1240,
-    max_hours: 8000,
-    wear_pct: 15.5,
-    status: "ok",
-    current_multiplier: 1.0,
-    canopy_rh_pct: 54.0,
-    entity_id: "sensor.flower_tent_1_carbon_filter_weighted_wear",
-    ...overrides,
-  };
-}
-
-function makePayload(overrides: Partial<RunOverviewPayload> = {}): RunOverviewPayload {
-  return {
-    found: true,
-    language: "en",
-    entry_id: "entry_1",
-    growbox: "Flower Tent 1",
-    run_id: "run-4",
-    run_name: "Winter Run #4",
-    phase: "late_flower",
-    phase_label: "Late Flower",
-    phase_day: 14,
-    run_day: 85,
-    genetics_type: "photoperiod",
-    stability_current_pct: 87.5,
-    stability_run_avg_pct: 88.9,
-    stability_level: "good",
-    limiting_factor: "optimal",
-    energy: makeEnergy(),
-    carbon_filter: makeAkf(),
-    entities: {
-      status: "sensor.flower_tent_1_controller_status",
-      growth_phase: "select.flower_tent_1_growth_phase",
-      phase_day: "sensor.flower_tent_1_phase_day",
-      run_day: "sensor.flower_tent_1_grow_run_day",
-      stability_score: "sensor.flower_tent_1_climate_stability_score",
-    },
-    server_now_utc: "2026-12-18T20:00:00+00:00",
-    ...overrides,
-  };
-}
+import type { HassConnection, HomeAssistant, RunOverviewPayload } from "../src/types.ts";
+import { createMockHass, mountCard, settle } from "./dom_helper.ts";
+import {
+  makeRunCarbonFilter as makeAkf,
+  makeRunEnergy as makeEnergy,
+  makeRunPayload as makePayload,
+} from "./fixtures/payloads.ts";
 
 test("pure run helpers format numbers, tariffs, phase icons, stability presentations, and action semantics", () => {
   assert.equal(phaseAccentColor("late_flower"), "#ec4899");
@@ -388,9 +318,8 @@ test("run-card renders styled standalone header, tooltips, contextual confirms, 
     if (detail?.entityId) moreInfoEvents.push(detail.entityId);
   });
 
-  document.body.appendChild(card);
-  try {
-    card.hass = {
+  await mountCard(card, {
+    hass: {
       language: "en",
       states: {
         "select.flower_tent_1_growth_phase": { state: "late_flower" },
@@ -402,303 +331,294 @@ test("run-card renders styled standalone header, tooltips, contextual confirms, 
       callService: async (domain, service, data, target) => {
         serviceCalls.push({ domain, service, data, target });
       },
-    };
-    await settle(card);
+    },
+  });
 
-    const root = card.shadowRoot!;
-    assert.equal(card.getCardSize(), 5);
-    // Standalone header uses KC_CARD_CHROME_STYLES primitives
-    assert.ok(root.querySelector(".kc-card-header .kc-card-title"));
-    assert.equal(
-      root.querySelector(".kc-card-header-badges .kc-badge")?.textContent,
-      "Flower Tent 1",
-    );
-    assert.ok((root.textContent || "").includes("Winter Run #4"));
-    assert.ok((root.textContent || "").includes("Day 85"));
-    assert.ok((root.textContent || "").includes("87.5%"));
-    assert.ok((root.textContent || "").includes("88.9%"));
-    // Overview tab surfaces live Energy teaser + AKF bar cleanly
-    assert.ok((root.textContent || "").includes("342\u00a0W"));
-    assert.ok((root.textContent || "").includes("184.6\u00a0kWh"));
-    assert.ok((root.textContent || "").includes("1,240/8,000 h"));
-    // EN heading omits German (AKF) acronym and exposes mobile-accessible <kc-tooltip> on AKF
-    assert.ok(!(root.textContent || "").includes("(AKF)"));
-    assert.equal(root.querySelectorAll("kc-tooltip").length, 1);
+  const root = card.shadowRoot!;
+  assert.equal(card.getCardSize(), 5);
+  // Standalone header uses KC_CARD_CHROME_STYLES primitives
+  assert.ok(root.querySelector(".kc-card-header .kc-card-title"));
+  assert.equal(
+    root.querySelector(".kc-card-header-badges .kc-badge")?.textContent,
+    "Flower Tent 1",
+  );
+  assert.ok((root.textContent || "").includes("Winter Run #4"));
+  assert.ok((root.textContent || "").includes("Day 85"));
+  assert.ok((root.textContent || "").includes("87.5%"));
+  assert.ok((root.textContent || "").includes("88.9%"));
+  // Overview tab surfaces live Energy teaser + AKF bar cleanly
+  assert.ok((root.textContent || "").includes("342\u00a0W"));
+  assert.ok((root.textContent || "").includes("184.6\u00a0kWh"));
+  assert.ok((root.textContent || "").includes("1,240/8,000 h"));
+  // EN heading omits German (AKF) acronym and exposes mobile-accessible <kc-tooltip> on AKF
+  assert.ok(!(root.textContent || "").includes("(AKF)"));
+  assert.equal(root.querySelectorAll("kc-tooltip").length, 1);
 
-    // Run name exposes run_id in title tooltip; clickable stability & AKF expose open-in-new
-    assert.equal(root.querySelector(".run-name")?.getAttribute("title"), "Winter Run #4 (run-4)");
-    assert.ok(root.querySelector('[data-kpi="stability_current"] .run-open-icon'));
-    assert.ok(root.querySelector(".run-akf-hours-btn .run-open-icon"));
+  // Run name exposes run_id in title tooltip; clickable stability & AKF expose open-in-new
+  assert.equal(root.querySelector(".run-name")?.getAttribute("title"), "Winter Run #4 (run-4)");
+  assert.ok(root.querySelector('[data-kpi="stability_current"] .run-open-icon'));
+  assert.ok(root.querySelector(".run-akf-hours-btn .run-open-icon"));
 
-    // Run average is an honest static tile (not a duplicate stability_score button)
-    assert.equal(root.querySelector('[data-kpi="stability_run_avg"]')?.tagName, "DIV");
+  // Run average is an honest static tile (not a duplicate stability_score button)
+  assert.equal(root.querySelector('[data-kpi="stability_run_avg"]')?.tagName, "DIV");
 
-    // In late_flower, Finish run (Drying) is primary (.kc-btn-tonal) while New run stays secondary
-    const finishBtn = root.querySelector<HTMLButtonElement>(
-      '[data-lifecycle-action="finish_drying"]',
-    )!;
-    const newRunBtn = root.querySelector<HTMLButtonElement>('[data-lifecycle-action="start_new"]')!;
-    assert.ok(finishBtn.classList.contains("kc-btn-tonal"));
-    assert.ok(newRunBtn.classList.contains("kc-btn-secondary"));
+  // In late_flower, Finish run (Drying) is primary (.kc-btn-tonal) while New run stays secondary
+  const finishBtn = root.querySelector<HTMLButtonElement>(
+    '[data-lifecycle-action="finish_drying"]',
+  )!;
+  const newRunBtn = root.querySelector<HTMLButtonElement>('[data-lifecycle-action="start_new"]')!;
+  assert.ok(finishBtn.classList.contains("kc-btn-tonal"));
+  assert.ok(newRunBtn.classList.contains("kc-btn-secondary"));
 
-    // Clickable drill-downs on Overview emit hass-more-info
-    (root.querySelector('[data-day-btn="run_day"]') as HTMLButtonElement).click();
-    (root.querySelector('[data-kpi="stability_current"]') as HTMLButtonElement).click();
+  // Clickable drill-downs on Overview emit hass-more-info
+  (root.querySelector('[data-day-btn="run_day"]') as HTMLButtonElement).click();
+  (root.querySelector('[data-kpi="stability_current"]') as HTMLButtonElement).click();
 
-    // Clicking the Energy teaser jumps straight to the Energy tab
-    (root.querySelector('[data-overview-teaser="energy"]') as HTMLButtonElement).click();
-    await settle(card);
-    assert.ok(root.querySelector('[data-run-panel="energy"]'));
-    const energyTooltip = root.querySelector('[data-energy-block="true"] kc-tooltip');
-    assert.ok((energyTooltip?.getAttribute("text") || "").includes("0.3245"));
-    assert.ok((energyTooltip?.getAttribute("text") || "").includes("Photoperiod"));
-    const forecastBtn = root.querySelector('[data-kpi="projected_cost"]') as HTMLButtonElement;
-    assert.ok((forecastBtn.getAttribute("title") || "").includes("215.4\u00a0kWh"));
-    assert.ok((forecastBtn.getAttribute("title") || "").includes("Open details"));
-    (root.querySelector('[data-live-power="true"]') as HTMLButtonElement).click();
-    (root.querySelector('[data-kpi="run_cost"]') as HTMLButtonElement).click();
-    (root.querySelector('[data-kpi="run_energy"]') as HTMLButtonElement).click();
-    (root.querySelector('[data-kpi="lifetime_energy"]') as HTMLButtonElement).click();
-    assert.deepEqual(moreInfoEvents, [
-      "sensor.flower_tent_1_grow_run_day",
-      "sensor.flower_tent_1_climate_stability_score",
-      "sensor.tent_1_power",
-      "sensor.flower_tent_1_grow_run_electricity_cost",
-      "sensor.flower_tent_1_grow_run_energy",
-      "sensor.flower_tent_1_lifetime_energy",
-    ]);
+  // Clicking the Energy teaser jumps straight to the Energy tab
+  (root.querySelector('[data-overview-teaser="energy"]') as HTMLButtonElement).click();
+  await settle(card);
+  assert.ok(root.querySelector('[data-run-panel="energy"]'));
+  const energyTooltip = root.querySelector('[data-energy-block="true"] kc-tooltip');
+  assert.ok((energyTooltip?.getAttribute("text") || "").includes("0.3245"));
+  assert.ok((energyTooltip?.getAttribute("text") || "").includes("Photoperiod"));
+  const forecastBtn = root.querySelector('[data-kpi="projected_cost"]') as HTMLButtonElement;
+  assert.ok((forecastBtn.getAttribute("title") || "").includes("215.4\u00a0kWh"));
+  assert.ok((forecastBtn.getAttribute("title") || "").includes("Open details"));
+  (root.querySelector('[data-live-power="true"]') as HTMLButtonElement).click();
+  (root.querySelector('[data-kpi="run_cost"]') as HTMLButtonElement).click();
+  (root.querySelector('[data-kpi="run_energy"]') as HTMLButtonElement).click();
+  (root.querySelector('[data-kpi="lifetime_energy"]') as HTMLButtonElement).click();
+  assert.deepEqual(moreInfoEvents, [
+    "sensor.flower_tent_1_grow_run_day",
+    "sensor.flower_tent_1_climate_stability_score",
+    "sensor.tent_1_power",
+    "sensor.flower_tent_1_grow_run_electricity_cost",
+    "sensor.flower_tent_1_grow_run_energy",
+    "sensor.flower_tent_1_lifetime_energy",
+  ]);
 
-    // Switch back to Overview via keyboard ArrowLeft on the active tab
-    const energyTab = root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!;
-    energyTab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
-    await settle(card);
-    assert.ok(root.querySelector('[data-run-panel="overview"]'));
+  // Switch back to Overview via keyboard ArrowLeft on the active tab
+  const energyTab = root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!;
+  energyTab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+  await settle(card);
+  assert.ok(root.querySelector('[data-run-panel="overview"]'));
 
-    const finishBtnAfter = root.querySelector<HTMLButtonElement>(
-      '[data-lifecycle-action="finish_drying"]',
-    )!;
-    const newRunBtnAfter = root.querySelector<HTMLButtonElement>(
-      '[data-lifecycle-action="start_new"]',
-    )!;
+  const finishBtnAfter = root.querySelector<HTMLButtonElement>(
+    '[data-lifecycle-action="finish_drying"]',
+  )!;
+  const newRunBtnAfter = root.querySelector<HTMLButtonElement>(
+    '[data-lifecycle-action="start_new"]',
+  )!;
 
-    // Lifecycle confirm renders inside lifecycle block as alertdialog + Escape cancels
-    finishBtnAfter.click();
-    await settle(card);
-    const lifecycleBlock = root.querySelector('[data-lifecycle-block="true"]')!;
-    const confirmBar = lifecycleBlock.querySelector('[data-confirm-action="finish_drying"]')!;
-    assert.ok(confirmBar);
-    assert.equal(confirmBar.getAttribute("role"), "alertdialog");
-    assert.ok(!confirmBar.classList.contains("is-danger"));
-    assert.equal(finishBtnAfter.getAttribute("aria-expanded"), "true");
+  // Lifecycle confirm renders inside lifecycle block as alertdialog + Escape cancels
+  finishBtnAfter.click();
+  await settle(card);
+  const lifecycleBlock = root.querySelector('[data-lifecycle-block="true"]')!;
+  const confirmBar = lifecycleBlock.querySelector('[data-confirm-action="finish_drying"]')!;
+  assert.ok(confirmBar);
+  assert.equal(confirmBar.getAttribute("role"), "alertdialog");
+  assert.ok(!confirmBar.classList.contains("is-danger"));
+  assert.equal(finishBtnAfter.getAttribute("aria-expanded"), "true");
 
-    root
-      .querySelector("ha-card")!
-      .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    await settle(card);
-    assert.equal(root.querySelector('[data-confirm-action="finish_drying"]'), null);
-    assert.equal(finishBtnAfter.getAttribute("aria-expanded"), "false");
+  root
+    .querySelector("ha-card")!
+    .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await settle(card);
+  assert.equal(root.querySelector('[data-confirm-action="finish_drying"]'), null);
+  assert.equal(finishBtnAfter.getAttribute("aria-expanded"), "false");
 
-    // Re-open and confirm Finish (Drying) -> calls kraut_control.finish_run + fallback refresh
-    const fetchesBefore = wsFetches;
-    finishBtnAfter.click();
-    await settle(card);
-    (root.querySelector('[data-confirm-yes="finish_drying"]') as HTMLButtonElement).click();
-    await settle(card);
-    assert.equal(serviceCalls.length, 1);
-    assert.equal(serviceCalls[0].service, "finish_run");
-    assert.deepEqual(serviceCalls[0].data, { next_phase: "drying" });
-    assert.deepEqual(serviceCalls[0].target, { entity_id: "select.flower_tent_1_growth_phase" });
-    assert.ok(wsFetches > fetchesBefore);
+  // Re-open and confirm Finish (Drying) -> calls kraut_control.finish_run + fallback refresh
+  const fetchesBefore = wsFetches;
+  finishBtnAfter.click();
+  await settle(card);
+  (root.querySelector('[data-confirm-yes="finish_drying"]') as HTMLButtonElement).click();
+  await settle(card);
+  assert.equal(serviceCalls.length, 1);
+  assert.equal(serviceCalls[0].service, "finish_run");
+  assert.deepEqual(serviceCalls[0].data, { next_phase: "drying" });
+  assert.deepEqual(serviceCalls[0].target, { entity_id: "select.flower_tent_1_growth_phase" });
+  assert.ok(wsFetches > fetchesBefore);
 
-    // Mid-grow Start new run renders a danger-styled confirm bar
-    newRunBtnAfter.click();
-    await settle(card);
-    assert.ok(
-      root.querySelector('[data-confirm-action="start_new"]')?.classList.contains("is-danger"),
-    );
-    (root.querySelector('[data-confirm-yes="start_new"]') as HTMLButtonElement).click();
-    await settle(card);
-    assert.equal(serviceCalls[1].service, "start_new_run");
-    assert.deepEqual(serviceCalls[1].data, { initial_phase: "seedling" });
+  // Mid-grow Start new run renders a danger-styled confirm bar
+  newRunBtnAfter.click();
+  await settle(card);
+  assert.ok(
+    root.querySelector('[data-confirm-action="start_new"]')?.classList.contains("is-danger"),
+  );
+  (root.querySelector('[data-confirm-yes="start_new"]') as HTMLButtonElement).click();
+  await settle(card);
+  assert.equal(serviceCalls[1].service, "start_new_run");
+  assert.deepEqual(serviceCalls[1].data, { initial_phase: "seedling" });
 
-    // AKF wear reset renders its confirmation bar contextually inside the AKF block
-    (root.querySelector('[data-lifecycle-action="reset_akf"]') as HTMLButtonElement).click();
-    await settle(card);
-    const akfBlock = root.querySelector('[data-akf-block="true"]')!;
-    assert.ok(
-      akfBlock.querySelector('[data-confirm-action="reset_akf"]')?.classList.contains("is-danger"),
-    );
-    assert.equal(lifecycleBlock.querySelector('[data-confirm-action="reset_akf"]'), null);
-    (root.querySelector('[data-confirm-yes="reset_akf"]') as HTMLButtonElement).click();
-    await settle(card);
-    assert.equal(serviceCalls[2].service, "reset_carbon_filter_wear");
-  } finally {
-    card.remove();
-  }
+  // AKF wear reset renders its confirmation bar contextually inside the AKF block
+  (root.querySelector('[data-lifecycle-action="reset_akf"]') as HTMLButtonElement).click();
+  await settle(card);
+  const akfBlock = root.querySelector('[data-akf-block="true"]')!;
+  assert.ok(
+    akfBlock.querySelector('[data-confirm-action="reset_akf"]')?.classList.contains("is-danger"),
+  );
+  assert.equal(lifecycleBlock.querySelector('[data-confirm-action="reset_akf"]'), null);
+  (root.querySelector('[data-confirm-yes="reset_akf"]') as HTMLButtonElement).click();
+  await settle(card);
+  assert.equal(serviceCalls[2].service, "reset_carbon_filter_wear");
 });
 
 test("run-card handles push updates, overdue AKF alert, warmup/singular DE copy, dismissible action error, and static fallbacks", async () => {
   const pushRef: { cb: ((payload: RunOverviewPayload) => void) | null } = { cb: null };
   let failNext = true;
 
-  const card = new KrautControlRunCard();
-  card.setConfig({ growbox: "Dry Box", show_header: false, language: "de" });
-  document.body.appendChild(card);
+  const card = await mountCard(KrautControlRunCard, {
+    config: { growbox: "Dry Box", show_header: false, language: "de" },
+    settle: false,
+  });
 
-  try {
-    const hass: HomeAssistant = {
-      language: "de",
-      states: {},
-      connection: {
-        subscribeMessage: async (cb) => {
-          if (failNext) {
-            failNext = false;
-            throw new Error("ws_offline");
-          }
-          pushRef.cb = cb as (p: RunOverviewPayload) => void;
-          pushRef.cb(
-            makePayload({
-              language: "de",
-              phase: "drying",
-              phase_label: "Trocknung (60/60)",
-              stability_current_pct: 64.0,
-              stability_run_avg_pct: null,
-              stability_level: "poor",
-              limiting_factor: "optimal",
-              energy: makeEnergy({
-                live_power_entity_id: null,
-                projected_cost: null,
-                warmup_complete: false,
-                warmup_remaining_hours: 15.2,
-              }),
-              carbon_filter: makeAkf({
-                wear_hours: 7700,
-                wear_pct: 96.3,
-                status: "replace",
-                current_multiplier: 1.64,
-                canopy_rh_pct: 68.0,
-                entity_id: null,
-              }),
-            }),
-          );
-          return () => {};
-        },
-      },
-      callWS: async (msg: Record<string, unknown>) => {
-        if (msg.type === "call_service") {
-          throw new Error("service_denied");
+  const hass: HomeAssistant = {
+    language: "de",
+    states: {},
+    connection: {
+      subscribeMessage: async (cb) => {
+        if (failNext) {
+          failNext = false;
+          throw new Error("ws_offline");
         }
-        throw new Error("ws_offline");
+        pushRef.cb = cb as (p: RunOverviewPayload) => void;
+        pushRef.cb(
+          makePayload({
+            language: "de",
+            phase: "drying",
+            phase_label: "Trocknung (60/60)",
+            stability_current_pct: 64.0,
+            stability_run_avg_pct: null,
+            stability_level: "poor",
+            limiting_factor: "optimal",
+            energy: makeEnergy({
+              live_power_entity_id: null,
+              projected_cost: null,
+              warmup_complete: false,
+              warmup_remaining_hours: 15.2,
+            }),
+            carbon_filter: makeAkf({
+              wear_hours: 7700,
+              wear_pct: 96.3,
+              status: "replace",
+              current_multiplier: 1.64,
+              canopy_rh_pct: 68.0,
+              entity_id: null,
+            }),
+          }),
+        );
+        return () => {};
       },
-    };
+    },
+    callWS: async (msg: Record<string, unknown>) => {
+      if (msg.type === "call_service") {
+        throw new Error("service_denied");
+      }
+      throw new Error("ws_offline");
+    },
+  };
 
-    card.hass = hass;
-    await settle(card);
-    // Error alert uses shared .kc-error-box + .kc-retry-btn
-    assert.ok(card.shadowRoot?.querySelector(".kc-error-box"));
-    const retryBtn = card.shadowRoot?.querySelector(
-      ".kc-retry-btn[data-retry='true']",
-    ) as HTMLButtonElement | null;
-    assert.ok(retryBtn);
-    retryBtn.click();
-    await settle(card);
+  card.hass = hass;
+  await settle(card);
+  // Error alert uses shared .kc-error-box + .kc-retry-btn
+  assert.ok(card.shadowRoot?.querySelector(".kc-error-box"));
+  const retryBtn = card.shadowRoot?.querySelector(
+    ".kc-retry-btn[data-retry='true']",
+  ) as HTMLButtonElement | null;
+  assert.ok(retryBtn);
+  retryBtn.click();
+  await settle(card);
 
-    const root = card.shadowRoot!;
-    assert.equal(root.querySelector(".kc-card-header"), null);
-    // Poor EMA + optimal tick displays honest "Erholt sich" instead of green "Im Zielband"
-    assert.ok((root.textContent || "").includes("Erholt sich"));
-    assert.ok(!(root.textContent || "").includes("Im Zielband"));
-    // Overview energy teaser displays German warmup copy
-    assert.ok((root.textContent || "").includes("In ~16 h"));
-    // Switch to Energy tab to verify 24-h-Datenbasis & summed static wattage pill
-    root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
-    await settle(card);
-    assert.ok((root.textContent || "").includes("In ~16 h"));
-    assert.ok((root.textContent || "").includes("24-h-Datenbasis"));
-    assert.equal(root.querySelector('[data-live-power="true"]')?.tagName, "SPAN");
-    // Overdue AKF alert stays pinned above the tabs even while on Energy tab
-    assert.ok(root.querySelector('[data-akf-alert="replace"]'));
+  const root = card.shadowRoot!;
+  assert.equal(root.querySelector(".kc-card-header"), null);
+  // Poor EMA + optimal tick displays honest "Erholt sich" instead of green "Im Zielband"
+  assert.ok((root.textContent || "").includes("Erholt sich"));
+  assert.ok(!(root.textContent || "").includes("Im Zielband"));
+  // Overview energy teaser displays German warmup copy
+  assert.ok((root.textContent || "").includes("In ~16 h"));
+  // Switch to Energy tab to verify 24-h-Datenbasis & summed static wattage pill
+  root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
+  await settle(card);
+  assert.ok((root.textContent || "").includes("In ~16 h"));
+  assert.ok((root.textContent || "").includes("24-h-Datenbasis"));
+  assert.equal(root.querySelector('[data-live-power="true"]')?.tagName, "SPAN");
+  // Overdue AKF alert stays pinned above the tabs even while on Energy tab
+  assert.ok(root.querySelector('[data-akf-alert="replace"]'));
 
-    // Return to Overview tab for AKF reset & lifecycle actions
-    root.querySelector<HTMLButtonElement>('[data-run-tab="overview"]')!.click();
-    await settle(card);
-    assert.ok(
-      root.querySelector('[data-lifecycle-action="reset_akf"]')?.classList.contains("kc-btn-tonal"),
-    );
-    assert.ok((root.textContent || "").includes("Filter wechseln"));
-    assert.ok((root.textContent || "").includes("1,6× Verschleiß"));
+  // Return to Overview tab for AKF reset & lifecycle actions
+  root.querySelector<HTMLButtonElement>('[data-run-tab="overview"]')!.click();
+  await settle(card);
+  assert.ok(
+    root.querySelector('[data-lifecycle-action="reset_akf"]')?.classList.contains("kc-btn-tonal"),
+  );
+  assert.ok((root.textContent || "").includes("Filter wechseln"));
+  assert.ok((root.textContent || "").includes("1,6× Verschleiß"));
 
-    // Drying phase exposes tonal Finish drying (Curing) and dismissible action error on failure
-    const curingBtn = root.querySelector<HTMLButtonElement>(
-      '[data-lifecycle-action="finish_curing"]',
-    )!;
-    assert.ok(curingBtn.classList.contains("kc-btn-tonal"));
-    curingBtn.click();
-    await settle(card);
-    (root.querySelector('[data-confirm-yes="finish_curing"]') as HTMLButtonElement).click();
-    await settle(card);
-    assert.ok((root.querySelector('[role="alert"]')?.textContent || "").includes("service_denied"));
-    const dismissBtn = root.querySelector<HTMLButtonElement>('[data-dismiss-action-error="true"]')!;
-    assert.ok(dismissBtn);
-    dismissBtn.click();
-    await settle(card);
-    assert.equal(root.querySelector('[data-dismiss-action-error="true"]'), null);
+  // Drying phase exposes tonal Finish drying (Curing) and dismissible action error on failure
+  const curingBtn = root.querySelector<HTMLButtonElement>(
+    '[data-lifecycle-action="finish_curing"]',
+  )!;
+  assert.ok(curingBtn.classList.contains("kc-btn-tonal"));
+  curingBtn.click();
+  await settle(card);
+  (root.querySelector('[data-confirm-yes="finish_curing"]') as HTMLButtonElement).click();
+  await settle(card);
+  assert.ok((root.querySelector('[role="alert"]')?.textContent || "").includes("service_denied"));
+  const dismissBtn = root.querySelector<HTMLButtonElement>('[data-dismiss-action-error="true"]')!;
+  assert.ok(dismissBtn);
+  dismissBtn.click();
+  await settle(card);
+  assert.equal(root.querySelector('[data-dismiss-action-error="true"]'), null);
 
-    // Push 1-day-left drying state -> singular DE hint "~1 Tag" on Energy tab
-    pushRef.cb?.(
-      makePayload({
-        language: "de",
-        phase: "drying",
-        phase_label: "Trocknung (60/60)",
-        energy: makeEnergy({ assumed_remaining_days: 1 }),
-      }),
-    );
-    await settle(card);
-    root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
-    await settle(card);
-    assert.ok((root.textContent || "").includes("~1 Tag"));
+  // Push 1-day-left drying state -> singular DE hint "~1 Tag" on Energy tab
+  pushRef.cb?.(
+    makePayload({
+      language: "de",
+      phase: "drying",
+      phase_label: "Trocknung (60/60)",
+      energy: makeEnergy({ assumed_remaining_days: 1 }),
+    }),
+  );
+  await settle(card);
+  root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
+  await settle(card);
+  assert.ok((root.textContent || "").includes("~1 Tag"));
 
-    // Push curing phase -> Endstand on Energy tab & overview hides finish/AKF and promotes New run
-    pushRef.cb?.(
-      makePayload({
-        language: "de",
-        phase: "curing",
-        phase_label: "Curing",
-        energy: makeEnergy({ assumed_remaining_days: 0 }),
-        carbon_filter: null,
-      }),
-    );
-    await settle(card);
-    assert.ok((root.textContent || "").includes("Endstand"));
-    root.querySelector<HTMLButtonElement>('[data-run-tab="overview"]')!.click();
-    await settle(card);
-    assert.equal(root.querySelector('[data-lifecycle-action="finish_curing"]'), null);
-    assert.equal(root.querySelector('[data-akf-block="true"]'), null);
-    assert.ok(
-      root.querySelector('[data-lifecycle-action="start_new"]')?.classList.contains("kc-btn-tonal"),
-    );
-    assert.ok((root.textContent || "").includes("Endstand"));
+  // Push curing phase -> Endstand on Energy tab & overview hides finish/AKF and promotes New run
+  pushRef.cb?.(
+    makePayload({
+      language: "de",
+      phase: "curing",
+      phase_label: "Curing",
+      energy: makeEnergy({ assumed_remaining_days: 0 }),
+      carbon_filter: null,
+    }),
+  );
+  await settle(card);
+  assert.ok((root.textContent || "").includes("Endstand"));
+  root.querySelector<HTMLButtonElement>('[data-run-tab="overview"]')!.click();
+  await settle(card);
+  assert.equal(root.querySelector('[data-lifecycle-action="finish_curing"]'), null);
+  assert.equal(root.querySelector('[data-akf-block="true"]'), null);
+  assert.ok(
+    root.querySelector('[data-lifecycle-action="start_new"]')?.classList.contains("kc-btn-tonal"),
+  );
+  assert.ok((root.textContent || "").includes("Endstand"));
 
-    // Not-found state uses shared .kc-empty-state
-    pushRef.cb?.({ found: false, language: "de", empty_message: "Box fehlt" });
-    await settle(card);
-    assert.ok(root.querySelector(".kc-empty-state"));
-    assert.ok((root.textContent || "").includes("Box fehlt"));
-  } finally {
-    card.remove();
-  }
+  // Not-found state uses shared .kc-empty-state
+  pushRef.cb?.({ found: false, language: "de", empty_message: "Box fehlt" });
+  await settle(card);
+  assert.ok(root.querySelector(".kc-empty-state"));
+  assert.ok((root.textContent || "").includes("Box fehlt"));
 });
 
 test("run-card covers skeleton loading, static entity fallbacks, toggle/cancel confirms, and busy label", async () => {
   let resolveWs!: (payload: RunOverviewPayload) => void;
   let resolveService!: () => void;
 
-  const card = new KrautControlRunCard();
-  card.setConfig({ growbox: "Minimal Tent", show_header: true });
-  document.body.appendChild(card);
-
-  try {
-    card.hass = {
+  const card = await mountCard(KrautControlRunCard, {
+    config: { growbox: "Minimal Tent", show_header: true },
+    hass: {
       language: "en",
       states: {},
       callWS: <T>() =>
@@ -709,83 +629,80 @@ test("run-card covers skeleton loading, static entity fallbacks, toggle/cancel c
         new Promise<void>((resolve) => {
           resolveService = resolve;
         }),
-    };
-    await settle(card);
-    // Loading state renders height-matched pulsing .kc-skeleton
-    assert.ok(card.shadowRoot?.querySelector(".kc-skeleton"));
+    },
+  });
+  // Loading state renders height-matched pulsing .kc-skeleton
+  assert.ok(card.shadowRoot?.querySelector(".kc-skeleton"));
 
-    // Resolve with sparse entities (static day, static stability, static energy, static AKF hours)
-    resolveWs(
-      makePayload({
-        phase: "early_veg",
-        phase_label: "Early Veg",
-        stability_level: "warn",
-        limiting_factor: "temperature",
-        energy: makeEnergy({
-          live_power_w: null,
-          avg_daily_cost: null,
-          run_energy_entity_id: null,
-          lifetime_energy_entity_id: null,
-          run_cost_entity_id: null,
-          projected_cost_entity_id: null,
-        }),
-        carbon_filter: makeAkf({ entity_id: null }),
-        entities: {
-          status: "sensor.min_status",
-          growth_phase: null,
-          phase_day: null,
-          run_day: null,
-          stability_score: null,
-        },
+  // Resolve with sparse entities (static day, static stability, static energy, static AKF hours)
+  resolveWs(
+    makePayload({
+      phase: "early_veg",
+      phase_label: "Early Veg",
+      stability_level: "warn",
+      limiting_factor: "temperature",
+      energy: makeEnergy({
+        live_power_w: null,
+        avg_daily_cost: null,
+        run_energy_entity_id: null,
+        lifetime_energy_entity_id: null,
+        run_cost_entity_id: null,
+        projected_cost_entity_id: null,
       }),
-    );
-    await settle(card);
+      carbon_filter: makeAkf({ entity_id: null }),
+      entities: {
+        status: "sensor.min_status",
+        growth_phase: null,
+        phase_day: null,
+        run_day: null,
+        stability_score: null,
+      },
+    }),
+  );
+  await settle(card);
 
-    const root = card.shadowRoot!;
-    assert.equal(root.querySelector('[data-day-btn="run_day"]')?.tagName, "SPAN");
-    assert.equal(root.querySelector('[data-kpi="stability_current"]')?.tagName, "DIV");
-    assert.ok(root.querySelector(".run-akf-hours-static"));
-    // Energy tab renders static tile/spans when entity IDs are null
-    root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
-    await settle(card);
-    assert.equal(root.querySelector('[data-kpi="run_cost"]')?.tagName, "DIV");
-    assert.equal(root.querySelector('[data-kpi="run_energy"]')?.tagName, "SPAN");
-    assert.equal(root.querySelector('[data-kpi="lifetime_energy"]')?.tagName, "SPAN");
-    root.querySelector<HTMLButtonElement>('[data-run-tab="overview"]')!.click();
-    await settle(card);
+  const root = card.shadowRoot!;
+  assert.equal(root.querySelector('[data-day-btn="run_day"]')?.tagName, "SPAN");
+  assert.equal(root.querySelector('[data-kpi="stability_current"]')?.tagName, "DIV");
+  assert.ok(root.querySelector(".run-akf-hours-static"));
+  // Energy tab renders static tile/spans when entity IDs are null
+  root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
+  await settle(card);
+  assert.equal(root.querySelector('[data-kpi="run_cost"]')?.tagName, "DIV");
+  assert.equal(root.querySelector('[data-kpi="run_energy"]')?.tagName, "SPAN");
+  assert.equal(root.querySelector('[data-kpi="lifetime_energy"]')?.tagName, "SPAN");
+  root.querySelector<HTMLButtonElement>('[data-run-tab="overview"]')!.click();
+  await settle(card);
 
-    // Clicking active lifecycle trigger twice toggles confirmation off
-    const finishBtn = root.querySelector<HTMLButtonElement>(
-      '[data-lifecycle-action="finish_drying"]',
-    )!;
-    finishBtn.click();
-    await settle(card);
-    assert.ok(root.querySelector('[data-confirm-action="finish_drying"]'));
-    finishBtn.click();
-    await settle(card);
-    assert.equal(root.querySelector('[data-confirm-action="finish_drying"]'), null);
+  // Clicking active lifecycle trigger twice toggles confirmation off
+  const finishBtn = root.querySelector<HTMLButtonElement>(
+    '[data-lifecycle-action="finish_drying"]',
+  )!;
+  finishBtn.click();
+  await settle(card);
+  assert.ok(root.querySelector('[data-confirm-action="finish_drying"]'));
+  finishBtn.click();
+  await settle(card);
+  assert.equal(root.querySelector('[data-confirm-action="finish_drying"]'), null);
 
-    // Clicking Cancel button closes confirm bar
-    finishBtn.click();
-    await settle(card);
-    (root.querySelector('[data-confirm-cancel="true"]') as HTMLButtonElement).click();
-    await settle(card);
-    assert.equal(root.querySelector('[data-confirm-action="finish_drying"]'), null);
+  // Clicking Cancel button closes confirm bar
+  finishBtn.click();
+  await settle(card);
+  (root.querySelector('[data-confirm-cancel="true"]') as HTMLButtonElement).click();
+  await settle(card);
+  assert.equal(root.querySelector('[data-confirm-action="finish_drying"]'), null);
 
-    // In-flight action displays "Working…" label while disabled
-    finishBtn.click();
-    await settle(card);
-    const yesBtn = root.querySelector<HTMLButtonElement>('[data-confirm-yes="finish_drying"]')!;
-    yesBtn.click();
-    await settle(card);
-    assert.ok((yesBtn.textContent || "").includes("Working…"));
-    assert.equal(yesBtn.disabled, true);
-    resolveService();
-    await settle(card);
-    assert.equal(root.querySelector('[data-confirm-action="finish_drying"]'), null);
-  } finally {
-    card.remove();
-  }
+  // In-flight action displays "Working…" label while disabled
+  finishBtn.click();
+  await settle(card);
+  const yesBtn = root.querySelector<HTMLButtonElement>('[data-confirm-yes="finish_drying"]')!;
+  yesBtn.click();
+  await settle(card);
+  assert.ok((yesBtn.textContent || "").includes("Working…"));
+  assert.equal(yesBtn.disabled, true);
+  resolveService();
+  await settle(card);
+  assert.equal(root.querySelector('[data-confirm-action="finish_drying"]'), null);
 });
 
 test("run-card handles reconnects, runtime language switches, setConfig target switches, offline power, no-usage forecast, and scoped errors", async () => {
@@ -812,221 +729,214 @@ test("run-card handles reconnects, runtime language switches, setConfig target s
     },
   });
 
-  const card = new KrautControlRunCard();
-  card.setConfig({ growbox: "Box A", show_header: true });
-  document.body.appendChild(card);
+  const card = await mountCard(KrautControlRunCard, {
+    config: { growbox: "Box A", show_header: true },
+    settle: false,
+  });
 
-  try {
-    const conn1 = makeConn();
-    card.hass = {
-      language: "en",
-      locale: { language: "en" },
-      states: {},
-      connection: conn1,
-      callWS: async () => {
-        throw new Error("akf_denied");
-      },
-    };
-    await settle(card);
-    assert.equal(subs.length, 1);
-    assert.equal(subs[0].params.language, "en");
+  const conn1 = makeConn();
+  card.hass = {
+    language: "en",
+    locale: { language: "en" },
+    states: {},
+    connection: conn1,
+    callWS: async () => {
+      throw new Error("akf_denied");
+    },
+  };
+  await settle(card);
+  assert.equal(subs.length, 1);
+  assert.equal(subs[0].params.language, "en");
 
-    // Push cold-start / no-usage / offline-power / >100% AKF payload
-    subs[0].cb(
-      makePayload({
-        growbox: "Box A",
-        run_id: "run-4",
-        genetics_type: "autoflower",
-        stability_current_pct: null,
-        stability_level: "unknown",
-        limiting_factor: "optimal",
-        energy: makeEnergy({
-          live_power_w: null,
-          live_power_entity_id: "sensor.box_a_power",
-          live_power_unavailable: true,
-          power_sensor_entity_ids: ["sensor.box_a_power"],
-          projected_cost: null,
-          warmup_complete: false,
-          warmup_remaining_hours: 0,
-        }),
-        carbon_filter: makeAkf({
-          wear_hours: 8800,
-          wear_pct: 110.0,
-          status: "replace",
-        }),
+  // Push cold-start / no-usage / offline-power / >100% AKF payload
+  subs[0].cb(
+    makePayload({
+      growbox: "Box A",
+      run_id: "run-4",
+      genetics_type: "autoflower",
+      stability_current_pct: null,
+      stability_level: "unknown",
+      limiting_factor: "optimal",
+      energy: makeEnergy({
+        live_power_w: null,
+        live_power_entity_id: "sensor.box_a_power",
+        live_power_unavailable: true,
+        power_sensor_entity_ids: ["sensor.box_a_power"],
+        projected_cost: null,
+        warmup_complete: false,
+        warmup_remaining_hours: 0,
       }),
-    );
-    await settle(card);
-
-    const root = card.shadowRoot!;
-    // Missing stability_current_pct renders honest "—" (never "0.0%") + waiting hint
-    assert.equal(
-      root.querySelector('[data-kpi="stability_current"] .run-kpi-val')?.textContent?.trim(),
-      "—",
-    );
-    assert.ok((root.textContent || "").includes("Awaiting sensor data"));
-    // Overview energy teaser shows Unavailable & No usage yet; energy tab badge has error dot
-    assert.ok((root.textContent || "").includes("No usage yet"));
-    assert.ok((root.textContent || "").includes("Unavailable"));
-    assert.equal(
-      root.querySelector('[data-run-tab="energy"] [data-tab-dot]')?.getAttribute("data-tab-dot"),
-      "error",
-    );
-    // >100% AKF wear renders 110% in alert and status while clamping progressbar aria-valuenow to 100
-    assert.ok(
-      (root.querySelector('[data-akf-alert="replace"]')?.textContent || "").includes("110%"),
-    );
-    assert.equal(root.querySelector(".run-akf-track")?.getAttribute("aria-valuenow"), "100");
-    // Open Energy tab to verify no-usage forecast, clickable Unavailable pill, and Autoflower tooltip
-    const moreInfoEvents: string[] = [];
-    card.addEventListener("hass-more-info", (ev) => {
-      const detail = (ev as CustomEvent<{ entityId?: string }>).detail;
-      if (detail?.entityId) moreInfoEvents.push(detail.entityId);
-    });
-    (root.querySelector(".run-akf-hours-btn") as HTMLButtonElement).click();
-    root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
-    await settle(card);
-    assert.ok((root.textContent || "").includes("No usage yet"));
-    assert.ok(!(root.textContent || "").includes("In ~1h"));
-    const unavailPill = root.querySelector<HTMLButtonElement>('[data-live-power="unavailable"]');
-    assert.ok(unavailPill);
-    assert.ok((unavailPill.textContent || "").includes("Unavailable"));
-    unavailPill.click();
-    assert.deepEqual(moreInfoEvents, [
-      "sensor.flower_tent_1_carbon_filter_weighted_wear",
-      "sensor.box_a_power",
-    ]);
-    assert.ok(
-      (
-        root.querySelector('[data-energy-block="true"] kc-tooltip')?.getAttribute("text") || ""
-      ).includes("Autoflower"),
-    );
-
-    // Multi-sensor offline power renders static Unavailable span
-    subs[0].cb(
-      makePayload({
-        growbox: "Box A",
-        run_id: "run-4",
-        energy: makeEnergy({
-          live_power_w: null,
-          live_power_entity_id: null,
-          live_power_unavailable: true,
-        }),
+      carbon_filter: makeAkf({
+        wear_hours: 8800,
+        wear_pct: 110.0,
+        status: "replace",
       }),
-    );
-    await settle(card);
-    assert.equal(root.querySelector('[data-live-power="unavailable"]')?.tagName, "SPAN");
+    }),
+  );
+  await settle(card);
 
-    // Return to Overview tab for AKF & lifecycle reconciliation tests
-    root.querySelector<HTMLButtonElement>('[data-run-tab="overview"]')!.click();
-    await settle(card);
+  const root = card.shadowRoot!;
+  // Missing stability_current_pct renders honest "—" (never "0.0%") + waiting hint
+  assert.equal(
+    root.querySelector('[data-kpi="stability_current"] .run-kpi-val')?.textContent?.trim(),
+    "—",
+  );
+  assert.ok((root.textContent || "").includes("Awaiting sensor data"));
+  // Overview energy teaser shows Unavailable & No usage yet; energy tab badge has error dot
+  assert.ok((root.textContent || "").includes("No usage yet"));
+  assert.ok((root.textContent || "").includes("Unavailable"));
+  assert.equal(
+    root.querySelector('[data-run-tab="energy"] [data-tab-dot]')?.getAttribute("data-tab-dot"),
+    "error",
+  );
+  // >100% AKF wear renders 110% in alert and status while clamping progressbar aria-valuenow to 100
+  assert.ok((root.querySelector('[data-akf-alert="replace"]')?.textContent || "").includes("110%"));
+  assert.equal(root.querySelector(".run-akf-track")?.getAttribute("aria-valuenow"), "100");
+  // Open Energy tab to verify no-usage forecast, clickable Unavailable pill, and Autoflower tooltip
+  const moreInfoEvents: string[] = [];
+  card.addEventListener("hass-more-info", (ev) => {
+    const detail = (ev as CustomEvent<{ entityId?: string }>).detail;
+    if (detail?.entityId) moreInfoEvents.push(detail.entityId);
+  });
+  (root.querySelector(".run-akf-hours-btn") as HTMLButtonElement).click();
+  root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
+  await settle(card);
+  assert.ok((root.textContent || "").includes("No usage yet"));
+  assert.ok(!(root.textContent || "").includes("In ~1h"));
+  const unavailPill = root.querySelector<HTMLButtonElement>('[data-live-power="unavailable"]');
+  assert.ok(unavailPill);
+  assert.ok((unavailPill.textContent || "").includes("Unavailable"));
+  unavailPill.click();
+  assert.deepEqual(moreInfoEvents, [
+    "sensor.flower_tent_1_carbon_filter_weighted_wear",
+    "sensor.box_a_power",
+  ]);
+  assert.ok(
+    (
+      root.querySelector('[data-energy-block="true"] kc-tooltip')?.getAttribute("text") || ""
+    ).includes("Autoflower"),
+  );
 
-    // Failed AKF reset renders scoped error inside [data-akf-block], cleared on Cancel
-    (root.querySelector('[data-lifecycle-action="reset_akf"]') as HTMLButtonElement).click();
-    await settle(card);
-    (root.querySelector('[data-confirm-yes="reset_akf"]') as HTMLButtonElement).click();
-    await settle(card);
-    assert.ok(root.querySelector('[data-akf-block="true"] [data-action-error-scope="akf"]'));
-    (root.querySelector('[data-confirm-cancel="true"]') as HTMLButtonElement).click();
-    await settle(card);
-    assert.equal(root.querySelector('[data-action-error-scope="akf"]'), null);
-
-    // Document-level Escape cancels confirmation even when focus is outside <ha-card>
-    (root.querySelector('[data-lifecycle-action="start_new"]') as HTMLButtonElement).click();
-    await settle(card);
-    assert.ok(root.querySelector('[data-confirm-action="start_new"]'));
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    await settle(card);
-    assert.equal(root.querySelector('[data-confirm-action="start_new"]'), null);
-
-    // Multi-client race: start_new confirmation auto-closes if run_id advances remotely
-    (root.querySelector('[data-lifecycle-action="start_new"]') as HTMLButtonElement).click();
-    await settle(card);
-    assert.ok(root.querySelector('[data-confirm-action="start_new"]'));
-    subs[0].cb(makePayload({ growbox: "Box A", run_id: "run-5" }));
-    await settle(card);
-    assert.equal(root.querySelector('[data-confirm-action="start_new"]'), null);
-
-    // Remote phase transitions, AKF reset, and not-found reconcile open confirm bars
-    (root.querySelector('[data-lifecycle-action="finish_drying"]') as HTMLButtonElement).click();
-    await settle(card);
-    subs[0].cb(makePayload({ growbox: "Box A", run_id: "run-5", phase: "drying" }));
-    await settle(card);
-    assert.equal(root.querySelector('[data-confirm-action="finish_drying"]'), null);
-
-    (root.querySelector('[data-lifecycle-action="finish_curing"]') as HTMLButtonElement).click();
-    await settle(card);
-    subs[0].cb(makePayload({ growbox: "Box A", run_id: "run-5", phase: "curing" }));
-    await settle(card);
-    assert.equal(root.querySelector('[data-confirm-action="finish_curing"]'), null);
-
-    (root.querySelector('[data-lifecycle-action="reset_akf"]') as HTMLButtonElement).click();
-    await settle(card);
-    subs[0].cb(
-      makePayload({
-        growbox: "Box A",
-        run_id: "run-5",
-        phase: "curing",
-        carbon_filter: makeAkf({ wear_hours: 0, wear_pct: 0 }),
+  // Multi-sensor offline power renders static Unavailable span
+  subs[0].cb(
+    makePayload({
+      growbox: "Box A",
+      run_id: "run-4",
+      energy: makeEnergy({
+        live_power_w: null,
+        live_power_entity_id: null,
+        live_power_unavailable: true,
       }),
-    );
-    await settle(card);
-    assert.equal(root.querySelector('[data-confirm-action="reset_akf"]'), null);
+    }),
+  );
+  await settle(card);
+  assert.equal(root.querySelector('[data-live-power="unavailable"]')?.tagName, "SPAN");
 
-    (root.querySelector('[data-lifecycle-action="start_new"]') as HTMLButtonElement).click();
-    await settle(card);
-    subs[0].cb({ found: false, language: "en" });
-    await settle(card);
-    subs[0].cb(makePayload({ growbox: "Box A", run_id: "run-5" }));
-    await settle(card);
-    assert.equal(root.querySelector('[data-confirm-action="start_new"]'), null);
+  // Return to Overview tab for AKF & lifecycle reconciliation tests
+  root.querySelector<HTMLButtonElement>('[data-run-tab="overview"]')!.click();
+  await settle(card);
 
-    // HA WebSocket reconnect (new connection instance) automatically re-subscribes
-    const conn2 = makeConn();
-    card.hass = {
-      language: "en",
-      locale: { language: "en" },
-      states: {},
-      connection: conn2,
-      callWS: async () => makePayload() as never,
-    };
-    await settle(card);
-    assert.equal(subs.length, 2);
-    assert.equal(subs[0].unsubbed, true);
+  // Failed AKF reset renders scoped error inside [data-akf-block], cleared on Cancel
+  (root.querySelector('[data-lifecycle-action="reset_akf"]') as HTMLButtonElement).click();
+  await settle(card);
+  (root.querySelector('[data-confirm-yes="reset_akf"]') as HTMLButtonElement).click();
+  await settle(card);
+  assert.ok(root.querySelector('[data-akf-block="true"] [data-action-error-scope="akf"]'));
+  (root.querySelector('[data-confirm-cancel="true"]') as HTMLButtonElement).click();
+  await settle(card);
+  assert.equal(root.querySelector('[data-action-error-scope="akf"]'), null);
 
-    // Runtime HA language change re-subscribes with new language when config.language is unset
-    card.hass = {
-      language: "de",
-      locale: { language: "de" },
-      states: {},
-      connection: conn2,
-      callWS: async () => makePayload({ language: "de" }) as never,
-    };
-    await settle(card);
-    assert.equal(subs.length, 3);
-    assert.equal(subs[2].params.language, "de");
+  // Document-level Escape cancels confirmation even when focus is outside <ha-card>
+  (root.querySelector('[data-lifecycle-action="start_new"]') as HTMLButtonElement).click();
+  await settle(card);
+  assert.ok(root.querySelector('[data-confirm-action="start_new"]'));
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await settle(card);
+  assert.equal(root.querySelector('[data-confirm-action="start_new"]'), null);
 
-    // Switching growbox via setConfig clears stale data so errors are shown honestly
-    card.hass = {
-      language: "en",
-      locale: { language: "en" },
-      states: {},
-      callWS: async () => {
-        throw new Error("box_b_unreachable");
-      },
-    };
-    card.setConfig({ growbox: "Box B", show_header: true });
-    await settle(card);
-    assert.ok(
-      (root.querySelector(".kc-error-box")?.textContent || "").includes("box_b_unreachable"),
-    );
+  // Multi-client race: start_new confirmation auto-closes if run_id advances remotely
+  (root.querySelector('[data-lifecycle-action="start_new"]') as HTMLButtonElement).click();
+  await settle(card);
+  assert.ok(root.querySelector('[data-confirm-action="start_new"]'));
+  subs[0].cb(makePayload({ growbox: "Box A", run_id: "run-5" }));
+  await settle(card);
+  assert.equal(root.querySelector('[data-confirm-action="start_new"]'), null);
 
-    // Clearing hass tears down subscription cleanly
-    card.hass = undefined;
-    assert.equal(card.hass, null);
-  } finally {
-    card.remove();
-  }
+  // Remote phase transitions, AKF reset, and not-found reconcile open confirm bars
+  (root.querySelector('[data-lifecycle-action="finish_drying"]') as HTMLButtonElement).click();
+  await settle(card);
+  subs[0].cb(makePayload({ growbox: "Box A", run_id: "run-5", phase: "drying" }));
+  await settle(card);
+  assert.equal(root.querySelector('[data-confirm-action="finish_drying"]'), null);
+
+  (root.querySelector('[data-lifecycle-action="finish_curing"]') as HTMLButtonElement).click();
+  await settle(card);
+  subs[0].cb(makePayload({ growbox: "Box A", run_id: "run-5", phase: "curing" }));
+  await settle(card);
+  assert.equal(root.querySelector('[data-confirm-action="finish_curing"]'), null);
+
+  (root.querySelector('[data-lifecycle-action="reset_akf"]') as HTMLButtonElement).click();
+  await settle(card);
+  subs[0].cb(
+    makePayload({
+      growbox: "Box A",
+      run_id: "run-5",
+      phase: "curing",
+      carbon_filter: makeAkf({ wear_hours: 0, wear_pct: 0 }),
+    }),
+  );
+  await settle(card);
+  assert.equal(root.querySelector('[data-confirm-action="reset_akf"]'), null);
+
+  (root.querySelector('[data-lifecycle-action="start_new"]') as HTMLButtonElement).click();
+  await settle(card);
+  subs[0].cb({ found: false, language: "en" });
+  await settle(card);
+  subs[0].cb(makePayload({ growbox: "Box A", run_id: "run-5" }));
+  await settle(card);
+  assert.equal(root.querySelector('[data-confirm-action="start_new"]'), null);
+
+  // HA WebSocket reconnect (new connection instance) automatically re-subscribes
+  const conn2 = makeConn();
+  card.hass = {
+    language: "en",
+    locale: { language: "en" },
+    states: {},
+    connection: conn2,
+    callWS: async () => makePayload() as never,
+  };
+  await settle(card);
+  assert.equal(subs.length, 2);
+  assert.equal(subs[0].unsubbed, true);
+
+  // Runtime HA language change re-subscribes with new language when config.language is unset
+  card.hass = {
+    language: "de",
+    locale: { language: "de" },
+    states: {},
+    connection: conn2,
+    callWS: async () => makePayload({ language: "de" }) as never,
+  };
+  await settle(card);
+  assert.equal(subs.length, 3);
+  assert.equal(subs[2].params.language, "de");
+
+  // Switching growbox via setConfig clears stale data so errors are shown honestly
+  card.hass = {
+    language: "en",
+    locale: { language: "en" },
+    states: {},
+    callWS: async () => {
+      throw new Error("box_b_unreachable");
+    },
+  };
+  card.setConfig({ growbox: "Box B", show_header: true });
+  await settle(card);
+  assert.ok((root.querySelector(".kc-error-box")?.textContent || "").includes("box_b_unreachable"));
+
+  // Clearing hass tears down subscription cleanly
+  card.hass = undefined;
+  assert.equal(card.hass, null);
 });
 
 test("run-card quantizes fallback power watch-key to avoid sub-watt WS churn", async () => {
@@ -1038,39 +948,36 @@ test("run-card quantizes fallback power watch-key to avoid sub-watt WS churn", a
     }),
   });
 
-  const card = new KrautControlRunCard();
-  card.setConfig({ growbox: "Flower Tent 1" });
-  document.body.appendChild(card);
+  const card = await mountCard(KrautControlRunCard, {
+    config: { growbox: "Flower Tent 1" },
+    settle: false,
+  });
 
-  try {
-    const makeHass = (p1: string, p2: string): HomeAssistant => ({
-      language: "en",
+  const buildPowerHass = (p1: string, p2: string): HomeAssistant =>
+    createMockHass({
       states: {
         "sensor.tent_1_power": { state: p1 },
         "sensor.exhaust_power": { state: p2 },
       },
-      callWS: async <T>() => {
+      payload: () => {
         fetches += 1;
-        return payload as unknown as T;
+        return payload;
       },
-    });
+    }).hass;
 
-    card.hass = makeHass("342.1", "35.0");
-    await settle(card);
-    const baseline = fetches;
+  card.hass = buildPowerHass("342.1", "35.0");
+  await settle(card);
+  const baseline = fetches;
 
-    // 0.1 W jitter within same 0.5 W bucket does NOT trigger another WS call
-    card.hass = makeHass("342.2", "35.1");
-    await settle(card);
-    assert.equal(fetches, baseline);
+  // 0.1 W jitter within same 0.5 W bucket does NOT trigger another WS call
+  card.hass = buildPowerHass("342.2", "35.1");
+  await settle(card);
+  assert.equal(fetches, baseline);
 
-    // Meaningful >= 1 W change triggers fallback refresh
-    card.hass = makeHass("342.2", "37.0");
-    await settle(card);
-    assert.equal(fetches, baseline + 1);
-  } finally {
-    card.remove();
-  }
+  // Meaningful >= 1 W change triggers fallback refresh
+  card.hass = buildPowerHass("342.2", "37.0");
+  await settle(card);
+  assert.equal(fetches, baseline + 1);
 });
 
 test("run-card renders phase plan timeline, due notice, inline editor, and gradual light shift controls", async () => {
@@ -1128,12 +1035,9 @@ test("run-card renders phase plan timeline, due notice, inline editor, and gradu
     },
   });
 
-  const card = new KrautControlRunCard();
-  card.setConfig({ growbox: "Flower Tent 1" });
-  document.body.appendChild(card);
-
-  try {
-    card.hass = {
+  const card = await mountCard(KrautControlRunCard, {
+    config: { growbox: "Flower Tent 1" },
+    hass: {
       language: "en",
       states: {},
       callWS: async <T>() => payload as unknown as T,
@@ -1141,97 +1045,92 @@ test("run-card renders phase plan timeline, due notice, inline editor, and gradu
         if (shouldFailService) throw new Error("service_failed");
         serviceCalls.push({ domain, service, data, target });
       },
-    };
-    await settle(card);
+    },
+  });
 
-    const root = card.shadowRoot!;
-    // Tier-1 due alert, active light shift, and Phase plan teaser are visible immediately on Overview
-    assert.ok(root.querySelector('[data-phase-plan-due="true"]')?.textContent?.includes("16 / 15"));
-    assert.ok(
-      root.querySelector('[data-run-lights-on-shift="true"]')?.textContent?.includes("08:00"),
-    );
-    assert.ok(
-      (root.querySelector('[data-day-btn="phase_day"]')?.textContent || "").includes("16/15"),
-    );
-    assert.ok(root.querySelector('[data-overview-teaser="plan"]'));
+  const root = card.shadowRoot!;
+  // Tier-1 due alert, active light shift, and Phase plan teaser are visible immediately on Overview
+  assert.ok(root.querySelector('[data-phase-plan-due="true"]')?.textContent?.includes("16 / 15"));
+  assert.ok(
+    root.querySelector('[data-run-lights-on-shift="true"]')?.textContent?.includes("08:00"),
+  );
+  assert.ok(
+    (root.querySelector('[data-day-btn="phase_day"]')?.textContent || "").includes("16/15"),
+  );
+  assert.ok(root.querySelector('[data-overview-teaser="plan"]'));
 
-    // Jump to Plan tab via the Tier-1 due alert Details button
-    root
-      .querySelector<HTMLButtonElement>('[data-phase-plan-due="true"] [data-jump-tab="plan"]')!
-      .click();
-    await settle(card);
-    assert.ok(root.querySelector('[data-phase-plan-block="true"]'));
-    assert.ok(root.querySelector(".run-plan-bar"));
-    assert.equal(root.querySelectorAll("[data-plan-phase]").length, 3);
+  // Jump to Plan tab via the Tier-1 due alert Details button
+  root
+    .querySelector<HTMLButtonElement>('[data-phase-plan-due="true"] [data-jump-tab="plan"]')!
+    .click();
+  await settle(card);
+  assert.ok(root.querySelector('[data-phase-plan-block="true"]'));
+  assert.ok(root.querySelector(".run-plan-bar"));
+  assert.equal(root.querySelectorAll("[data-plan-phase]").length, 3);
 
-    // Open inline phase plan editor, adjust early_veg, and save
-    const toggleBtn = root.querySelector<HTMLButtonElement>('[data-phase-plan-toggle="true"]');
-    assert.ok(toggleBtn);
-    toggleBtn.click();
-    await settle(card);
-    const earlyInput = root.querySelector<HTMLInputElement>('[data-plan-input="early_veg"]');
-    assert.ok(earlyInput);
-    earlyInput.value = "21";
-    earlyInput.dispatchEvent(new Event("change"));
-    await settle(card);
+  // Open inline phase plan editor, adjust early_veg, and save
+  const toggleBtn = root.querySelector<HTMLButtonElement>('[data-phase-plan-toggle="true"]');
+  assert.ok(toggleBtn);
+  toggleBtn.click();
+  await settle(card);
+  const earlyInput = root.querySelector<HTMLInputElement>('[data-plan-input="early_veg"]');
+  assert.ok(earlyInput);
+  earlyInput.value = "21";
+  earlyInput.dispatchEvent(new Event("change"));
+  await settle(card);
 
-    const saveBtn = root.querySelector<HTMLButtonElement>('[data-phase-plan-save="true"]');
-    assert.ok(saveBtn);
-    saveBtn.click();
-    await settle(card);
-    assert.equal(serviceCalls.length, 1);
-    assert.equal(serviceCalls[0].service, "set_phase_plan");
-    assert.equal((serviceCalls[0].data as Record<string, number>).early_veg, 21);
+  const saveBtn = root.querySelector<HTMLButtonElement>('[data-phase-plan-save="true"]');
+  assert.ok(saveBtn);
+  saveBtn.click();
+  await settle(card);
+  assert.equal(serviceCalls.length, 1);
+  assert.equal(serviceCalls[0].service, "set_phase_plan");
+  assert.equal((serviceCalls[0].data as Record<string, number>).early_veg, 21);
 
-    // Re-open editor and reset to defaults (requires inline confirmation)
-    toggleBtn.click();
-    await settle(card);
-    const resetBtn = root.querySelector<HTMLButtonElement>('[data-phase-plan-reset="true"]');
-    assert.ok(resetBtn);
-    resetBtn.click();
-    await settle(card);
-    assert.equal(serviceCalls.length, 1);
-    const confirmResetBtn = root.querySelector<HTMLButtonElement>(
-      '[data-confirm-yes="reset_plan"]',
-    );
-    assert.ok(confirmResetBtn);
-    confirmResetBtn.click();
-    await settle(card);
-    assert.equal(serviceCalls.length, 2);
-    assert.deepEqual(serviceCalls[1].data, { reset_to_defaults: true });
+  // Re-open editor and reset to defaults (requires inline confirmation)
+  toggleBtn.click();
+  await settle(card);
+  const resetBtn = root.querySelector<HTMLButtonElement>('[data-phase-plan-reset="true"]');
+  assert.ok(resetBtn);
+  resetBtn.click();
+  await settle(card);
+  assert.equal(serviceCalls.length, 1);
+  const confirmResetBtn = root.querySelector<HTMLButtonElement>('[data-confirm-yes="reset_plan"]');
+  assert.ok(confirmResetBtn);
+  confirmResetBtn.click();
+  await settle(card);
+  assert.equal(serviceCalls.length, 2);
+  assert.deepEqual(serviceCalls[1].data, { reset_to_defaults: true });
 
-    // Cancel active gradual shift (requires inline confirmation)
-    const cancelShiftBtn = root.querySelector<HTMLButtonElement>('[data-run-cancel-shift="true"]');
-    assert.ok(cancelShiftBtn);
-    cancelShiftBtn.click();
-    await settle(card);
-    assert.equal(serviceCalls.length, 2);
-    const confirmCancelBtn = root.querySelector<HTMLButtonElement>(
-      '[data-confirm-yes="cancel_shift"]',
-    );
-    assert.ok(confirmCancelBtn);
-    confirmCancelBtn.click();
-    await settle(card);
-    assert.equal(serviceCalls.length, 3);
-    assert.equal(serviceCalls[2].service, "shift_lights_on_time");
-    assert.deepEqual(serviceCalls[2].data, { cancel: true });
+  // Cancel active gradual shift (requires inline confirmation)
+  const cancelShiftBtn = root.querySelector<HTMLButtonElement>('[data-run-cancel-shift="true"]');
+  assert.ok(cancelShiftBtn);
+  cancelShiftBtn.click();
+  await settle(card);
+  assert.equal(serviceCalls.length, 2);
+  const confirmCancelBtn = root.querySelector<HTMLButtonElement>(
+    '[data-confirm-yes="cancel_shift"]',
+  );
+  assert.ok(confirmCancelBtn);
+  confirmCancelBtn.click();
+  await settle(card);
+  assert.equal(serviceCalls.length, 3);
+  assert.equal(serviceCalls[2].service, "shift_lights_on_time");
+  assert.deepEqual(serviceCalls[2].data, { cancel: true });
 
-    // Error paths surface scoped error alerts calmly
-    shouldFailService = true;
-    toggleBtn.click();
-    await settle(card);
-    root.querySelector<HTMLButtonElement>('[data-phase-plan-save="true"]')?.click();
-    await settle(card);
-    assert.ok(root.querySelector('[data-action-error-scope="plan"]'));
+  // Error paths surface scoped error alerts calmly
+  shouldFailService = true;
+  toggleBtn.click();
+  await settle(card);
+  root.querySelector<HTMLButtonElement>('[data-phase-plan-save="true"]')?.click();
+  await settle(card);
+  assert.ok(root.querySelector('[data-action-error-scope="plan"]'));
 
-    cancelShiftBtn.click();
-    await settle(card);
-    root.querySelector<HTMLButtonElement>('[data-confirm-yes="cancel_shift"]')?.click();
-    await settle(card);
-    assert.ok(root.querySelector('[data-action-error-scope="shift"]'));
-  } finally {
-    card.remove();
-  }
+  cancelShiftBtn.click();
+  await settle(card);
+  root.querySelector<HTMLButtonElement>('[data-confirm-yes="cancel_shift"]')?.click();
+  await settle(card);
+  assert.ok(root.querySelector('[data-action-error-scope="shift"]'));
 });
 
 test("run-card renders phase-aware forecast range, method tooltip, and role energy breakdown", async () => {
@@ -1255,38 +1154,32 @@ test("run-card renders phase-aware forecast range, method tooltip, and role ener
     },
   });
 
-  const card = new KrautControlRunCard();
-  card.setConfig({ growbox: "Flower Tent 1" });
-  document.body.appendChild(card);
-
-  try {
-    card.hass = {
+  const card = await mountCard(KrautControlRunCard, {
+    config: { growbox: "Flower Tent 1" },
+    hass: {
       language: "en",
       states: {},
       callWS: async <T>() => payload as unknown as T,
-    };
-    await settle(card);
+    },
+  });
 
-    const root = card.shadowRoot!;
-    // Switch to Energy tab to verify paired forecast range, method tooltip, and role energy breakdown
-    root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
-    await settle(card);
-    const forecastBtn = root.querySelector('[data-kpi="projected_cost"]') as HTMLButtonElement;
-    assert.ok(forecastBtn);
-    assert.ok((forecastBtn.textContent || "").includes("62.10"));
-    assert.ok((forecastBtn.textContent || "").includes("75.80"));
-    assert.ok((forecastBtn.getAttribute("title") || "").includes("Calibrated dim-curve model"));
+  const root = card.shadowRoot!;
+  // Switch to Energy tab to verify paired forecast range, method tooltip, and role energy breakdown
+  root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
+  await settle(card);
+  const forecastBtn = root.querySelector('[data-kpi="projected_cost"]') as HTMLButtonElement;
+  assert.ok(forecastBtn);
+  assert.ok((forecastBtn.textContent || "").includes("62.10"));
+  assert.ok((forecastBtn.textContent || "").includes("75.80"));
+  assert.ok((forecastBtn.getAttribute("title") || "").includes("Calibrated dim-curve model"));
 
-    const roleBlock = root.querySelector('[data-energy-roles="true"]');
-    assert.ok(roleBlock);
-    assert.ok((roleBlock.textContent || "").includes("Where does my power go?"));
-    assert.ok((roleBlock.textContent || "").includes("Grow light"));
-    assert.ok((roleBlock.textContent || "").includes("75%"));
-    assert.equal(roleBlock.querySelectorAll(".run-role-seg").length, 3);
-    assert.ok(roleBlock.querySelector('[data-energy-role="exhaust_fan"]'));
-  } finally {
-    card.remove();
-  }
+  const roleBlock = root.querySelector('[data-energy-roles="true"]');
+  assert.ok(roleBlock);
+  assert.ok((roleBlock.textContent || "").includes("Where does my power go?"));
+  assert.ok((roleBlock.textContent || "").includes("Grow light"));
+  assert.ok((roleBlock.textContent || "").includes("75%"));
+  assert.equal(roleBlock.querySelectorAll(".run-role-seg").length, 3);
+  assert.ok(roleBlock.querySelector('[data-energy-role="exhaust_fan"]'));
 });
 
 test("run-card harvest readiness helpers and interactive assistant", async () => {
@@ -1366,12 +1259,9 @@ test("run-card harvest readiness helpers and interactive assistant", async () =>
     },
   });
 
-  const card = new KrautControlRunCard();
-  card.setConfig({ growbox: "Flower Tent 1" });
-  document.body.appendChild(card);
-
-  try {
-    card.hass = {
+  const card = await mountCard(KrautControlRunCard, {
+    config: { growbox: "Flower Tent 1" },
+    hass: {
       language: "en",
       states: { "binary_sensor.flower_tent_1_harvest_slot_open": { state: "on" } },
       callWS: async <T>() => payload as unknown as T,
@@ -1379,125 +1269,120 @@ test("run-card harvest readiness helpers and interactive assistant", async () =>
         if (shouldFail) throw new Error("backend rejected");
         serviceCalls.push({ service, data });
       },
-    };
-    await settle(card);
+    },
+  });
 
-    const root = card.shadowRoot!;
-    assert.equal(card.getCardSize(), 5);
-    // Overview shows top-first open Harvest Slot alert and Harvest teaser
-    assert.ok(root.querySelector('[data-harvest-slot-alert="open"]'));
-    const harvestTeaser = root.querySelector<HTMLButtonElement>('[data-overview-teaser="harvest"]');
-    assert.ok(harvestTeaser);
-    assert.ok((harvestTeaser.textContent || "").includes("10/75/15%"));
+  const root = card.shadowRoot!;
+  assert.equal(card.getCardSize(), 5);
+  // Overview shows top-first open Harvest Slot alert and Harvest teaser
+  assert.ok(root.querySelector('[data-harvest-slot-alert="open"]'));
+  const harvestTeaser = root.querySelector<HTMLButtonElement>('[data-overview-teaser="harvest"]');
+  assert.ok(harvestTeaser);
+  assert.ok((harvestTeaser.textContent || "").includes("10/75/15%"));
 
-    // Jump to Plan & Harvest tab via the Harvest teaser (top slot banner hides to avoid duplication)
-    harvestTeaser.click();
-    await settle(card);
-    assert.equal(root.querySelector('[data-harvest-slot-alert="open"]'), null);
-    assert.ok(root.querySelector('[data-harvest-readiness="true"]'));
-    assert.equal(
-      root
-        .querySelector("[data-harvest-window-status]")
-        ?.getAttribute("data-harvest-window-status"),
-      "in_window",
-    );
-    assert.ok(root.querySelector('[data-harvest-slot-hint="open"]'));
-    assert.ok((root.textContent || "").includes("10% clear · 75% cloudy · 15% amber"));
-    assert.ok((root.textContent || "").includes("Inside peak window"));
-    // Static tool reminder & duplicate advisory prose are removed
-    assert.equal(root.querySelectorAll(".run-harvest-check-item").length, 2);
-    assert.ok(root.querySelector(".run-harvest-slot-seg.kc-segmented"));
+  // Jump to Plan & Harvest tab via the Harvest teaser (top slot banner hides to avoid duplication)
+  harvestTeaser.click();
+  await settle(card);
+  assert.equal(root.querySelector('[data-harvest-slot-alert="open"]'), null);
+  assert.ok(root.querySelector('[data-harvest-readiness="true"]'));
+  assert.equal(
+    root.querySelector("[data-harvest-window-status]")?.getAttribute("data-harvest-window-status"),
+    "in_window",
+  );
+  assert.ok(root.querySelector('[data-harvest-slot-hint="open"]'));
+  assert.ok((root.textContent || "").includes("10% clear · 75% cloudy · 15% amber"));
+  assert.ok((root.textContent || "").includes("Inside peak window"));
+  // Static tool reminder & duplicate advisory prose are removed
+  assert.equal(root.querySelectorAll(".run-harvest-check-item").length, 2);
+  assert.ok(root.querySelector(".run-harvest-slot-seg.kc-segmented"));
 
-    // Edit & clear expected_harvest_day
-    root.querySelector<HTMLButtonElement>('[data-harvest-target-toggle="true"]')!.click();
-    await settle(card);
-    const targetInput = root.querySelector<HTMLInputElement>('[data-harvest-target-input="true"]')!;
-    targetInput.value = "66";
-    targetInput.dispatchEvent(new Event("input"));
-    await settle(card);
-    root.querySelector<HTMLButtonElement>('[data-harvest-target-save="true"]')!.click();
-    await settle(card);
-    assert.deepEqual(serviceCalls.at(-1), {
-      service: "update_run_metadata",
-      data: { expected_harvest_day: 66 },
-    });
+  // Edit & clear expected_harvest_day
+  root.querySelector<HTMLButtonElement>('[data-harvest-target-toggle="true"]')!.click();
+  await settle(card);
+  const targetInput = root.querySelector<HTMLInputElement>('[data-harvest-target-input="true"]')!;
+  targetInput.value = "66";
+  targetInput.dispatchEvent(new Event("input"));
+  await settle(card);
+  root.querySelector<HTMLButtonElement>('[data-harvest-target-save="true"]')!.click();
+  await settle(card);
+  assert.deepEqual(serviceCalls.at(-1), {
+    service: "update_run_metadata",
+    data: { expected_harvest_day: 66 },
+  });
 
-    root.querySelector<HTMLButtonElement>('[data-harvest-target-toggle="true"]')!.click();
-    await settle(card);
-    root.querySelector<HTMLButtonElement>('[data-harvest-target-clear="true"]')!.click();
-    await settle(card);
-    assert.deepEqual(serviceCalls.at(-1), {
-      service: "update_run_metadata",
-      data: { expected_harvest_day: 0 },
-    });
+  root.querySelector<HTMLButtonElement>('[data-harvest-target-toggle="true"]')!.click();
+  await settle(card);
+  root.querySelector<HTMLButtonElement>('[data-harvest-target-clear="true"]')!.click();
+  await settle(card);
+  assert.deepEqual(serviceCalls.at(-1), {
+    service: "update_run_metadata",
+    data: { expected_harvest_day: 0 },
+  });
 
-    // Quick-log trichome check with validation + submit
-    root.querySelector<HTMLButtonElement>('[data-trichome-log-toggle="true"]')!.click();
-    await settle(card);
-    const amberIn = root.querySelector<HTMLInputElement>('[data-trichome-input="amber"]')!;
-    amberIn.value = "25";
-    amberIn.dispatchEvent(new Event("input"));
-    await settle(card);
-    assert.ok(root.querySelector('[data-trichome-sum-err="true"]'));
-    assert.equal(
-      root.querySelector<HTMLButtonElement>('[data-trichome-save="true"]')!.disabled,
-      true,
-    );
+  // Quick-log trichome check with validation + submit
+  root.querySelector<HTMLButtonElement>('[data-trichome-log-toggle="true"]')!.click();
+  await settle(card);
+  const amberIn = root.querySelector<HTMLInputElement>('[data-trichome-input="amber"]')!;
+  amberIn.value = "25";
+  amberIn.dispatchEvent(new Event("input"));
+  await settle(card);
+  assert.ok(root.querySelector('[data-trichome-sum-err="true"]'));
+  assert.equal(
+    root.querySelector<HTMLButtonElement>('[data-trichome-save="true"]')!.disabled,
+    true,
+  );
 
-    const clearIn = root.querySelector<HTMLInputElement>('[data-trichome-input="clear"]')!;
-    const cloudyIn = root.querySelector<HTMLInputElement>('[data-trichome-input="cloudy"]')!;
-    clearIn.value = "5";
-    clearIn.dispatchEvent(new Event("input"));
-    cloudyIn.value = "70";
-    cloudyIn.dispatchEvent(new Event("input"));
-    const noteIn = root.querySelector<HTMLInputElement>('[data-trichome-note="true"]')!;
-    noteIn.value = "Bracts milky with amber";
-    noteIn.dispatchEvent(new Event("input"));
-    await settle(card);
+  const clearIn = root.querySelector<HTMLInputElement>('[data-trichome-input="clear"]')!;
+  const cloudyIn = root.querySelector<HTMLInputElement>('[data-trichome-input="cloudy"]')!;
+  clearIn.value = "5";
+  clearIn.dispatchEvent(new Event("input"));
+  cloudyIn.value = "70";
+  cloudyIn.dispatchEvent(new Event("input"));
+  const noteIn = root.querySelector<HTMLInputElement>('[data-trichome-note="true"]')!;
+  noteIn.value = "Bracts milky with amber";
+  noteIn.dispatchEvent(new Event("input"));
+  await settle(card);
 
-    root
-      .querySelector<HTMLFormElement>('[data-trichome-log-form="true"]')!
-      .dispatchEvent(new Event("submit", { cancelable: true }));
-    await settle(card);
-    assert.deepEqual(serviceCalls.at(-1), {
-      service: "add_journal_entry",
-      data: {
-        tags: ["trichome_check"],
-        text: "Bracts milky with amber",
-        trichome_clear_pct: 5,
-        trichome_cloudy_pct: 70,
-        trichome_amber_pct: 25,
-      },
-    });
+  root
+    .querySelector<HTMLFormElement>('[data-trichome-log-form="true"]')!
+    .dispatchEvent(new Event("submit", { cancelable: true }));
+  await settle(card);
+  assert.deepEqual(serviceCalls.at(-1), {
+    service: "add_journal_entry",
+    data: {
+      tags: ["trichome_check"],
+      text: "Bracts milky with amber",
+      trichome_clear_pct: 5,
+      trichome_cloudy_pct: 70,
+      trichome_amber_pct: 25,
+    },
+  });
 
-    // Switch slot preference & toggle harvest-ready
-    root.querySelector<HTMLButtonElement>('[data-harvest-slot-pref="any_time"]')!.click();
-    await settle(card);
-    assert.deepEqual(serviceCalls.at(-1), {
-      service: "update_run_metadata",
-      data: { harvest_slot_preference: "any_time" },
-    });
+  // Switch slot preference & toggle harvest-ready
+  root.querySelector<HTMLButtonElement>('[data-harvest-slot-pref="any_time"]')!.click();
+  await settle(card);
+  assert.deepEqual(serviceCalls.at(-1), {
+    service: "update_run_metadata",
+    data: { harvest_slot_preference: "any_time" },
+  });
 
-    const readyToggle = root.querySelector<HTMLInputElement>('[data-harvest-ready-toggle="true"]')!;
-    readyToggle.checked = false;
-    readyToggle.dispatchEvent(new Event("change"));
-    await settle(card);
-    assert.deepEqual(serviceCalls.at(-1), {
-      service: "update_run_metadata",
-      data: { harvest_ready_marked: false },
-    });
+  const readyToggle = root.querySelector<HTMLInputElement>('[data-harvest-ready-toggle="true"]')!;
+  readyToggle.checked = false;
+  readyToggle.dispatchEvent(new Event("change"));
+  await settle(card);
+  assert.deepEqual(serviceCalls.at(-1), {
+    service: "update_run_metadata",
+    data: { harvest_ready_marked: false },
+  });
 
-    // Scoped error alert when service fails
-    shouldFail = true;
-    root.querySelector<HTMLButtonElement>('[data-harvest-slot-pref="any_time"]')!.click();
-    await settle(card);
-    assert.ok(root.querySelector('[data-action-error-scope="harvest"]'));
+  // Scoped error alert when service fails
+  shouldFail = true;
+  root.querySelector<HTMLButtonElement>('[data-harvest-slot-pref="any_time"]')!.click();
+  await settle(card);
+  assert.ok(root.querySelector('[data-action-error-scope="harvest"]'));
 
-    // Exactly one Harvest Readiness block rendered (no duplicate render)
-    assert.equal(root.querySelectorAll('[data-harvest-readiness="true"]').length, 1);
-  } finally {
-    card.remove();
-  }
+  // Exactly one Harvest Readiness block rendered (no duplicate render)
+  assert.equal(root.querySelectorAll('[data-harvest-readiness="true"]').length, 1);
 });
 
 test("run-card interpolates trichome default day, keeps string drafts across push, and labels role bar", async () => {
@@ -1565,11 +1450,9 @@ test("run-card interpolates trichome default day, keeps string drafts across pus
     },
   });
 
-  const card = new KrautControlRunCard();
-  document.body.appendChild(card);
-  try {
-    card.setConfig({ growbox: "Flower Tent", language: "en" });
-    card.hass = {
+  const card = await mountCard(KrautControlRunCard, {
+    config: { growbox: "Flower Tent", language: "en" },
+    hass: {
       language: "en",
       states: {},
       connection: {
@@ -1583,55 +1466,49 @@ test("run-card interpolates trichome default day, keeps string drafts across pus
       callService: async (_domain, service, data) => {
         serviceCalls.push({ service, data: (data || {}) as Record<string, unknown> });
       },
-    };
-    await settle(card);
-    const root = card.shadowRoot!;
+    },
+  });
+  const root = card.shadowRoot!;
 
-    // Dynamic data-summary aria-label on stacked role energy bar (on Energy tab)
-    root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
-    await settle(card);
-    const roleBar = root.querySelector<HTMLElement>(".run-role-bar");
-    assert.ok(roleBar);
-    const aria = roleBar.getAttribute("aria-label") || "";
-    assert.ok(aria.includes("Grow light 75%"));
-    assert.ok(aria.includes("Exhaust fan 25%"));
+  // Dynamic data-summary aria-label on stacked role energy bar (on Energy tab)
+  root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
+  await settle(card);
+  const roleBar = root.querySelector<HTMLElement>(".run-role-bar");
+  assert.ok(roleBar);
+  const aria = roleBar.getAttribute("aria-label") || "";
+  assert.ok(aria.includes("Grow light 75%"));
+  assert.ok(aria.includes("Exhaust fan 25%"));
 
-    // Switch to Plan & Harvest tab
-    root.querySelector<HTMLButtonElement>('[data-run-tab="plan"]')!.click();
-    await settle(card);
+  // Switch to Plan & Harvest tab
+  root.querySelector<HTMLButtonElement>('[data-run-tab="plan"]')!.click();
+  await settle(card);
 
-    // Submitting trichome check with empty note interpolates run_day (no literal "{day}")
-    root.querySelector<HTMLButtonElement>('[data-trichome-log-toggle="true"]')!.click();
-    await settle(card);
-    root
-      .querySelector<HTMLFormElement>('[data-trichome-log-form="true"]')!
-      .dispatchEvent(new Event("submit", { cancelable: true }));
-    await settle(card);
-    const triCall = serviceCalls.find((c) => c.service === "add_journal_entry");
-    assert.ok(triCall);
-    const triText = String(triCall.data.text || "");
-    assert.ok(triText.includes("62"));
-    assert.ok(!triText.includes("{day}"));
+  // Submitting trichome check with empty note interpolates run_day (no literal "{day}")
+  root.querySelector<HTMLButtonElement>('[data-trichome-log-toggle="true"]')!.click();
+  await settle(card);
+  root
+    .querySelector<HTMLFormElement>('[data-trichome-log-form="true"]')!
+    .dispatchEvent(new Event("submit", { cancelable: true }));
+  await settle(card);
+  const triCall = serviceCalls.find((c) => c.service === "add_journal_entry");
+  assert.ok(triCall);
+  const triText = String(triCall.data.text || "");
+  assert.ok(triText.includes("62"));
+  assert.ok(!triText.includes("{day}"));
 
-    // Clearing phase plan input keeps empty string draft across live push updates and clamps on blur
-    root.querySelector<HTMLButtonElement>('[data-phase-plan-toggle="true"]')!.click();
-    await settle(card);
-    const earlyInput = root.querySelector<HTMLInputElement>('[data-plan-input="early_veg"]')!;
-    earlyInput.value = "";
-    earlyInput.dispatchEvent(new Event("input"));
-    await settle(card);
-    pushRef.cb?.({ ...base, run_day: 63 });
-    await settle(card);
-    assert.equal(root.querySelector<HTMLInputElement>('[data-plan-input="early_veg"]')!.value, "");
-    earlyInput.dispatchEvent(new Event("blur"));
-    await settle(card);
-    assert.equal(
-      root.querySelector<HTMLInputElement>('[data-plan-input="early_veg"]')!.value,
-      "15",
-    );
-  } finally {
-    card.remove();
-  }
+  // Clearing phase plan input keeps empty string draft across live push updates and clamps on blur
+  root.querySelector<HTMLButtonElement>('[data-phase-plan-toggle="true"]')!.click();
+  await settle(card);
+  const earlyInput = root.querySelector<HTMLInputElement>('[data-plan-input="early_veg"]')!;
+  earlyInput.value = "";
+  earlyInput.dispatchEvent(new Event("input"));
+  await settle(card);
+  pushRef.cb?.({ ...base, run_day: 63 });
+  await settle(card);
+  assert.equal(root.querySelector<HTMLInputElement>('[data-plan-input="early_veg"]')!.value, "");
+  earlyInput.dispatchEvent(new Event("blur"));
+  await settle(card);
+  assert.equal(root.querySelector<HTMLInputElement>('[data-plan-input="early_veg"]')!.value, "15");
 });
 
 test("run-card hardens display-only setConfig, _actionGen races, cold-start sizing, <1% roles, muted bar, form ARIA, and focus", async () => {
@@ -1729,11 +1606,9 @@ test("run-card hardens display-only setConfig, _actionGen races, cold-start sizi
   const card = new KrautControlRunCard();
   // Cold-start getCardSize matches cardMeta("kraut-control-run-card").cardSize (4)
   assert.equal(card.getCardSize(), 4);
-  card.setConfig({ growbox: "Flower Tent 1", show_header: true });
-  document.body.appendChild(card);
-
-  try {
-    card.hass = {
+  await mountCard(card, {
+    config: { growbox: "Flower Tent 1", show_header: true },
+    hass: {
       language: "en",
       states: {},
       connection: {
@@ -1755,199 +1630,194 @@ test("run-card hardens display-only setConfig, _actionGen races, cold-start sizi
           rejectService = reject;
         });
       },
-    };
-    await settle(card);
+    },
+  });
 
-    const root = card.shadowRoot!;
-    // Empty title attributes are omitted (no title="")
-    assert.equal(root.querySelector(".run-phase-pill")?.hasAttribute("title"), false);
+  const root = card.shadowRoot!;
+  // Empty title attributes are omitted (no title="")
+  assert.equal(root.querySelector(".run-phase-pill")?.hasAttribute("title"), false);
 
-    // Check Energy tab: role breakdown hides 0% entries and displays <1% for 0.3% slice
-    root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
-    await settle(card);
-    assert.equal(root.querySelector('[data-kpi="run_energy"]')?.hasAttribute("title"), false);
-    assert.equal(root.querySelector('[data-energy-role="other"]'), null);
-    assert.ok(
-      (root.querySelector('[data-energy-role="circulation_fan"]')?.textContent || "").includes(
-        "<1%",
-      ),
-    );
-    assert.ok(
-      (root.querySelector(".run-role-bar")?.getAttribute("aria-label") || "").includes("<1%"),
-    );
+  // Check Energy tab: role breakdown hides 0% entries and displays <1% for 0.3% slice
+  root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
+  await settle(card);
+  assert.equal(root.querySelector('[data-kpi="run_energy"]')?.hasAttribute("title"), false);
+  assert.equal(root.querySelector('[data-energy-role="other"]'), null);
+  assert.ok(
+    (root.querySelector('[data-energy-role="circulation_fan"]')?.textContent || "").includes("<1%"),
+  );
+  assert.ok(
+    (root.querySelector(".run-role-bar")?.getAttribute("aria-label") || "").includes("<1%"),
+  );
 
-    // Switch to Plan & Harvest tab via initial_tab display-only setConfig (zero WS refetch)
-    const fetchesBeforeTabCfg = wsFetches;
-    card.setConfig({ growbox: "Flower Tent 1", show_header: true, initial_tab: "plan" });
-    await settle(card);
-    assert.equal(wsFetches, fetchesBeforeTabCfg);
-    assert.ok(root.querySelector('[data-run-panel="plan"]'));
+  // Switch to Plan & Harvest tab via initial_tab display-only setConfig (zero WS refetch)
+  const fetchesBeforeTabCfg = wsFetches;
+  card.setConfig({ growbox: "Flower Tent 1", show_header: true, initial_tab: "plan" });
+  await settle(card);
+  assert.equal(wsFetches, fetchesBeforeTabCfg);
+  assert.ok(root.querySelector('[data-run-panel="plan"]'));
 
-    // Pre-window harvest readiness bar carries .is-muted, singular "1 check", and safe {detail} fallback
-    assert.ok(root.querySelector('[data-harvest-readiness="true"] .run-akf-fill.is-muted'));
-    assert.ok((root.textContent || "").includes("Trichomes inspected (1 check)"));
-    assert.ok(!(root.textContent || "").includes("{detail}"));
-    assert.ok((root.textContent || "").includes("Lung Room warm for 60/60 (—)"));
+  // Pre-window harvest readiness bar carries .is-muted, singular "1 check", and safe {detail} fallback
+  assert.ok(root.querySelector('[data-harvest-readiness="true"] .run-akf-fill.is-muted'));
+  assert.ok((root.textContent || "").includes("Trichomes inspected (1 check)"));
+  assert.ok(!(root.textContent || "").includes("{detail}"));
+  assert.ok((root.textContent || "").includes("Lung Room warm for 60/60 (—)"));
 
-    // Active phase step exposes aria-current="step" and custom tag renders on customized phases
-    assert.equal(
-      root.querySelector('[data-plan-phase="late_flower"]')?.getAttribute("aria-current"),
-      "step",
-    );
-    assert.equal(
-      root.querySelector('[data-plan-phase="early_veg"]')?.hasAttribute("aria-current"),
-      false,
-    );
-    assert.ok(root.querySelector('[data-plan-phase="early_veg"] .run-plan-custom-tag'));
+  // Active phase step exposes aria-current="step" and custom tag renders on customized phases
+  assert.equal(
+    root.querySelector('[data-plan-phase="late_flower"]')?.getAttribute("aria-current"),
+    "step",
+  );
+  assert.equal(
+    root.querySelector('[data-plan-phase="early_veg"]')?.hasAttribute("aria-current"),
+    false,
+  );
+  assert.ok(root.querySelector('[data-plan-phase="early_veg"] .run-plan-custom-tag'));
 
-    // Clicking already-active harvest slot preference is a no-op (zero service calls)
-    root.querySelector<HTMLButtonElement>('[data-harvest-slot-pref="any_time"]')!.click();
-    await settle(card);
-    assert.equal(serviceCalls.length, 0);
+  // Clicking already-active harvest slot preference is a no-op (zero service calls)
+  root.querySelector<HTMLButtonElement>('[data-harvest-slot-pref="any_time"]')!.click();
+  await settle(card);
+  assert.equal(serviceCalls.length, 0);
 
-    // Harvest target editor: toggle label switches to Close, linked label + range validation + Escape focus
-    const targetToggle = root.querySelector<HTMLButtonElement>(
-      '[data-harvest-target-toggle="true"]',
-    )!;
-    targetToggle.click();
-    await settle(card);
-    assert.ok((targetToggle.textContent || "").includes("Close"));
-    const targetIn = root.querySelector<HTMLInputElement>('[data-harvest-target-input="true"]')!;
-    assert.ok(root.querySelector('label[for="run-harvest-target-input"]'));
-    targetIn.value = "15";
-    targetIn.dispatchEvent(new Event("input"));
-    await settle(card);
-    const targetErr = root.querySelector('[data-harvest-target-err="true"]');
-    assert.ok(targetErr);
-    assert.equal(targetErr?.getAttribute("role"), "alert");
-    assert.equal(targetIn.getAttribute("aria-invalid"), "true");
-    assert.equal(targetIn.getAttribute("aria-describedby"), "run-harvest-target-err");
+  // Harvest target editor: toggle label switches to Close, linked label + range validation + Escape focus
+  const targetToggle = root.querySelector<HTMLButtonElement>(
+    '[data-harvest-target-toggle="true"]',
+  )!;
+  targetToggle.click();
+  await settle(card);
+  assert.ok((targetToggle.textContent || "").includes("Close"));
+  const targetIn = root.querySelector<HTMLInputElement>('[data-harvest-target-input="true"]')!;
+  assert.ok(root.querySelector('label[for="run-harvest-target-input"]'));
+  targetIn.value = "15";
+  targetIn.dispatchEvent(new Event("input"));
+  await settle(card);
+  const targetErr = root.querySelector('[data-harvest-target-err="true"]');
+  assert.ok(targetErr);
+  assert.equal(targetErr?.getAttribute("role"), "alert");
+  assert.equal(targetIn.getAttribute("aria-invalid"), "true");
+  assert.equal(targetIn.getAttribute("aria-describedby"), "run-harvest-target-err");
 
-    // Display-only setConfig toggle keeps open target editor & draft intact and does NOT refetch
-    const fetchesBeforeToggle = wsFetches;
-    card.setConfig({ growbox: "Flower Tent 1", show_header: false, initial_tab: "plan" });
-    await settle(card);
-    assert.equal(wsFetches, fetchesBeforeToggle);
-    assert.ok(root.querySelector('[data-harvest-target-editor="true"]'));
-    assert.equal(
-      root.querySelector<HTMLInputElement>('[data-harvest-target-input="true"]')?.value,
-      "15",
-    );
+  // Display-only setConfig toggle keeps open target editor & draft intact and does NOT refetch
+  const fetchesBeforeToggle = wsFetches;
+  card.setConfig({ growbox: "Flower Tent 1", show_header: false, initial_tab: "plan" });
+  await settle(card);
+  assert.equal(wsFetches, fetchesBeforeToggle);
+  assert.ok(root.querySelector('[data-harvest-target-editor="true"]'));
+  assert.equal(
+    root.querySelector<HTMLInputElement>('[data-harvest-target-input="true"]')?.value,
+    "15",
+  );
 
-    // Escape closes harvest target editor and returns focus to toggle button
-    root
-      .querySelector("ha-card")!
-      .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    await settle(card);
-    assert.equal(root.querySelector('[data-harvest-target-editor="true"]'), null);
-    assert.equal(root.activeElement, targetToggle);
+  // Escape closes harvest target editor and returns focus to toggle button
+  root
+    .querySelector("ha-card")!
+    .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await settle(card);
+  assert.equal(root.querySelector('[data-harvest-target-editor="true"]'), null);
+  assert.equal(root.activeElement, targetToggle);
 
-    // Trichome form exposes linked labels, role="alert", aria-invalid/describedby, and Escape close
-    const triToggle = root.querySelector<HTMLButtonElement>('[data-trichome-log-toggle="true"]')!;
-    triToggle.click();
-    await settle(card);
-    assert.ok(root.querySelector('label[for="run-tri-clear"]'));
-    assert.ok(root.querySelector('label[for="run-tri-note"]'));
-    const triAmber = root.querySelector<HTMLInputElement>('[data-trichome-input="amber"]')!;
-    triAmber.value = "50";
-    triAmber.dispatchEvent(new Event("input"));
-    await settle(card);
-    const sumErr = root.querySelector('[data-trichome-sum-err="true"]');
-    assert.equal(sumErr?.getAttribute("role"), "alert");
-    assert.equal(triAmber.getAttribute("aria-invalid"), "true");
-    assert.equal(triAmber.getAttribute("aria-describedby"), "run-trichome-sum-err");
-    root
-      .querySelector("ha-card")!
-      .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    await settle(card);
-    assert.equal(root.querySelector('[data-trichome-log-form="true"]'), null);
-    assert.equal(root.activeElement, triToggle);
+  // Trichome form exposes linked labels, role="alert", aria-invalid/describedby, and Escape close
+  const triToggle = root.querySelector<HTMLButtonElement>('[data-trichome-log-toggle="true"]')!;
+  triToggle.click();
+  await settle(card);
+  assert.ok(root.querySelector('label[for="run-tri-clear"]'));
+  assert.ok(root.querySelector('label[for="run-tri-note"]'));
+  const triAmber = root.querySelector<HTMLInputElement>('[data-trichome-input="amber"]')!;
+  triAmber.value = "50";
+  triAmber.dispatchEvent(new Event("input"));
+  await settle(card);
+  const sumErr = root.querySelector('[data-trichome-sum-err="true"]');
+  assert.equal(sumErr?.getAttribute("role"), "alert");
+  assert.equal(triAmber.getAttribute("aria-invalid"), "true");
+  assert.equal(triAmber.getAttribute("aria-describedby"), "run-trichome-sum-err");
+  root
+    .querySelector("ha-card")!
+    .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await settle(card);
+  assert.equal(root.querySelector('[data-trichome-log-form="true"]'), null);
+  assert.equal(root.activeElement, triToggle);
 
-    // Phase plan editor submits via <form> Enter and closes on remote run_id change
-    const planToggle = root.querySelector<HTMLButtonElement>('[data-phase-plan-toggle="true"]')!;
-    planToggle.click();
-    await settle(card);
-    const planForm = root.querySelector<HTMLFormElement>('[data-phase-plan-editor="true"]')!;
-    assert.equal(planForm.tagName, "FORM");
-    planForm.dispatchEvent(new Event("submit", { cancelable: true }));
-    await settle(card);
-    assert.equal(serviceCalls.at(-1)?.service, "set_phase_plan");
+  // Phase plan editor submits via <form> Enter and closes on remote run_id change
+  const planToggle = root.querySelector<HTMLButtonElement>('[data-phase-plan-toggle="true"]')!;
+  planToggle.click();
+  await settle(card);
+  const planForm = root.querySelector<HTMLFormElement>('[data-phase-plan-editor="true"]')!;
+  assert.equal(planForm.tagName, "FORM");
+  planForm.dispatchEvent(new Event("submit", { cancelable: true }));
+  await settle(card);
+  assert.equal(serviceCalls.at(-1)?.service, "set_phase_plan");
 
-    // In-flight error from Box 1 is ignored after switching growbox via setConfig (_actionGen guard)
-    const staleReject = rejectService!;
-    card.setConfig({ growbox: "Other Tent", show_header: true, initial_tab: "plan" });
-    await settle(card);
-    staleReject(new Error("stale_box_error"));
-    await settle(card);
-    assert.equal(root.querySelector('[data-action-error-scope="plan"]'), null);
+  // In-flight error from Box 1 is ignored after switching growbox via setConfig (_actionGen guard)
+  const staleReject = rejectService!;
+  card.setConfig({ growbox: "Other Tent", show_header: true, initial_tab: "plan" });
+  await settle(card);
+  staleReject(new Error("stale_box_error"));
+  await settle(card);
+  assert.equal(root.querySelector('[data-action-error-scope="plan"]'), null);
 
-    // Re-open plan editor on Other Tent, then push remote run_id switch -> auto-closes editor
-    root.querySelector<HTMLButtonElement>('[data-phase-plan-toggle="true"]')!.click();
-    await settle(card);
-    assert.ok(root.querySelector('[data-phase-plan-editor="true"]'));
-    pushCb?.({ ...base, growbox: "Other Tent", run_id: "run-11" });
-    await settle(card);
-    assert.equal(root.querySelector('[data-phase-plan-editor="true"]'), null);
+  // Re-open plan editor on Other Tent, then push remote run_id switch -> auto-closes editor
+  root.querySelector<HTMLButtonElement>('[data-phase-plan-toggle="true"]')!.click();
+  await settle(card);
+  assert.ok(root.querySelector('[data-phase-plan-editor="true"]'));
+  pushCb?.({ ...base, growbox: "Other Tent", run_id: "run-11" });
+  await settle(card);
+  assert.equal(root.querySelector('[data-phase-plan-editor="true"]'), null);
 
-    // Dismissing action error restores focus to scoped trigger
-    root.querySelector<HTMLButtonElement>('[data-harvest-slot-pref="end_of_dark_period"]')!.click();
-    await settle(card);
-    rejectService!(new Error("slot_denied"));
-    await settle(card);
-    assert.ok(root.querySelector('[data-action-error-scope="harvest"]'));
-    root.querySelector<HTMLButtonElement>('[data-dismiss-action-error="true"]')!.click();
-    await settle(card);
-    assert.equal(
-      root.activeElement,
-      root.querySelector<HTMLButtonElement>('[data-harvest-target-toggle="true"]'),
-    );
+  // Dismissing action error restores focus to scoped trigger
+  root.querySelector<HTMLButtonElement>('[data-harvest-slot-pref="end_of_dark_period"]')!.click();
+  await settle(card);
+  rejectService!(new Error("slot_denied"));
+  await settle(card);
+  assert.ok(root.querySelector('[data-action-error-scope="harvest"]'));
+  root.querySelector<HTMLButtonElement>('[data-dismiss-action-error="true"]')!.click();
+  await settle(card);
+  assert.equal(
+    root.activeElement,
+    root.querySelector<HTMLButtonElement>('[data-harvest-target-toggle="true"]'),
+  );
 
-    // Tab keyboard navigation (ArrowRight/Home/End/modified ignore) and auto-fallback when energy disappears
-    const planTabBtn = root.querySelector<HTMLButtonElement>('[data-run-tab="plan"]')!;
-    planTabBtn.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "ArrowRight", ctrlKey: true, bubbles: true }),
-    );
-    await settle(card);
-    assert.ok(root.querySelector('[data-run-panel="plan"]'));
-    planTabBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
-    await settle(card);
-    assert.ok(root.querySelector('[data-run-panel="energy"]'));
-    root
-      .querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!
-      .dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
-    await settle(card);
-    assert.ok(root.querySelector('[data-run-panel="overview"]'));
+  // Tab keyboard navigation (ArrowRight/Home/End/modified ignore) and auto-fallback when energy disappears
+  const planTabBtn = root.querySelector<HTMLButtonElement>('[data-run-tab="plan"]')!;
+  planTabBtn.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "ArrowRight", ctrlKey: true, bubbles: true }),
+  );
+  await settle(card);
+  assert.ok(root.querySelector('[data-run-panel="plan"]'));
+  planTabBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+  await settle(card);
+  assert.ok(root.querySelector('[data-run-panel="energy"]'));
+  root
+    .querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!
+    .dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+  await settle(card);
+  assert.ok(root.querySelector('[data-run-panel="overview"]'));
 
-    // Opening a tab-scoped confirm bar closes cleanly when switching tabs
-    root.querySelector<HTMLButtonElement>('[data-lifecycle-action="start_new"]')!.click();
-    await settle(card);
-    assert.ok(root.querySelector('[data-confirm-action="start_new"]'));
-    root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
-    await settle(card);
-    assert.equal(root.querySelector('[data-confirm-action="start_new"]'), null);
+  // Opening a tab-scoped confirm bar closes cleanly when switching tabs
+  root.querySelector<HTMLButtonElement>('[data-lifecycle-action="start_new"]')!.click();
+  await settle(card);
+  assert.ok(root.querySelector('[data-confirm-action="start_new"]'));
+  root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
+  await settle(card);
+  assert.equal(root.querySelector('[data-confirm-action="start_new"]'), null);
 
-    // If energy disappears while on Energy tab, card falls back cleanly to Overview and hides tablist when only 1 tab remains
-    pushCb?.({
-      ...base,
-      growbox: "Other Tent",
-      run_id: "run-11",
-      energy: null,
-      phase_plan: null,
-      harvest_readiness: null,
-      carbon_filter: null,
-    });
-    await settle(card);
-    assert.ok(root.querySelector('[data-run-panel="overview"]'));
-    assert.equal(root.querySelector('[role="tablist"]'), null);
-    assert.equal(root.querySelector('[data-run-panel="overview"]')?.hasAttribute("role"), false);
-    assert.equal(card.getCardSize(), 3);
+  // If energy disappears while on Energy tab, card falls back cleanly to Overview and hides tablist when only 1 tab remains
+  pushCb?.({
+    ...base,
+    growbox: "Other Tent",
+    run_id: "run-11",
+    energy: null,
+    phase_plan: null,
+    harvest_readiness: null,
+    carbon_filter: null,
+  });
+  await settle(card);
+  assert.ok(root.querySelector('[data-run-panel="overview"]'));
+  assert.equal(root.querySelector('[role="tablist"]'), null);
+  assert.equal(root.querySelector('[data-run-panel="overview"]')?.hasAttribute("role"), false);
+  assert.equal(card.getCardSize(), 3);
 
-    // Not-found getCardSize returns compact 2
-    pushCb?.({ found: false, language: "en" });
-    await settle(card);
-    assert.equal(card.getCardSize(), 2);
-    void resolveService;
-  } finally {
-    card.remove();
-  }
+  // Not-found getCardSize returns compact 2
+  pushCb?.({ found: false, language: "en" });
+  await settle(card);
+  assert.equal(card.getCardSize(), 2);
+  void resolveService;
 });

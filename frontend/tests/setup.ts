@@ -7,7 +7,9 @@
  * locale JSON files.
  */
 
-import { installLocaleFetchMock } from "./dom_helper.ts";
+import { afterEach } from "vitest";
+
+import { cleanupDom, installLocaleFetchMock } from "./dom_helper.ts";
 
 // happy-dom exposes a stub IntersectionObserver that never computes viewport
 // geometry. Remove it by default so components fall back to eager hydration;
@@ -15,3 +17,6 @@ import { installLocaleFetchMock } from "./dom_helper.ts";
 Reflect.deleteProperty(globalThis, "IntersectionObserver");
 
 installLocaleFetchMock();
+afterEach(() => {
+  cleanupDom();
+});

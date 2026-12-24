@@ -8,7 +8,7 @@ import { KrautControlLightCycleCard } from "../src/cards/light_cycle/light-cycle
 import { KrautControlNavCard } from "../src/cards/nav/nav-card.ts";
 import { WidgetDataController } from "../src/controllers/widget_data.ts";
 import type { HomeAssistant } from "../src/types.ts";
-import { settle } from "./dom_helper.ts";
+import { createMockHass, mountCard } from "./dom_helper.ts";
 
 class FakeHost implements ReactiveControllerHost {
   public controllers: ReactiveController[] = [];
@@ -197,27 +197,28 @@ test("Reactive cards activate push subscriptions when hass.connection.subscribeM
     callWS: async () => ({ found: false, language: "en" }) as never,
   };
 
-  const nav = new KrautControlNavCard();
-  nav.setConfig({ growbox: "Tent 1" });
-  document.body.appendChild(nav);
-  nav.hass = hass;
+  const nav = await mountCard(KrautControlNavCard, {
+    config: { growbox: "Tent 1" },
+    hass: hass,
+    settle: false,
+  });
 
-  const act = new KrautControlActuatorsCard();
-  act.setConfig({ growbox: "Tent 1" });
-  document.body.appendChild(act);
-  act.hass = hass;
+  const act = await mountCard(KrautControlActuatorsCard, {
+    config: { growbox: "Tent 1" },
+    hass: hass,
+    settle: false,
+  });
 
-  const lc = new KrautControlLightCycleCard();
-  lc.setConfig({ growbox: "Tent 1" });
-  document.body.appendChild(lc);
-  lc.hass = hass;
+  const lc = await mountCard(KrautControlLightCycleCard, {
+    config: { growbox: "Tent 1" },
+    hass: hass,
+    settle: false,
+  });
 
-  const jr = new KrautControlJournalCard();
-  jr.setConfig({ growbox: "Tent 1" });
-  document.body.appendChild(jr);
-  jr.hass = hass;
-
-  await settle(jr);
+  const jr = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Tent 1" },
+    hass: hass,
+  });
 
   assert.ok(subscribedTypes.includes("kraut_control/subscribe_nav_summary"));
   assert.ok(subscribedTypes.includes("kraut_control/subscribe_actuator_overview"));
@@ -597,15 +598,16 @@ test("WidgetDataController resubscribes on connection change, avoids in-flight l
         throw new Error("subscribe temporarily unavailable");
       },
     };
-    const makeFlakyHass = (): HomeAssistant => ({
-      connection: flakyConn,
-      callWS: async () => {
-        fallbackWsCalls += 1;
-        return { v: fallbackWsCalls } as never;
-      },
-    });
+    const buildFlakyHass = () =>
+      createMockHass({
+        subscribe: flakyConn,
+        payload: () => {
+          fallbackWsCalls += 1;
+          return { v: fallbackWsCalls };
+        },
+      }).hass;
 
-    widget.setHass(makeFlakyHass());
+    widget.setHass(buildFlakyHass());
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
@@ -614,8 +616,8 @@ test("WidgetDataController resubscribes on connection change, avoids in-flight l
     assert.equal(widget.isSubscribed, false);
 
     // Rapid hass ticks within 15s cooldown must NOT storm subscribeMessage or callWS
-    widget.setHass(makeFlakyHass());
-    widget.setHass(makeFlakyHass());
+    widget.setHass(buildFlakyHass());
+    widget.setHass(buildFlakyHass());
     await Promise.resolve();
     await Promise.resolve();
     assert.equal(rejectedSubCalls, 1);
@@ -623,7 +625,7 @@ test("WidgetDataController resubscribes on connection change, avoids in-flight l
 
     // After 15s cooldown expires, sync retries cleanly
     fakeNow += 16_000;
-    widget.setHass(makeFlakyHass());
+    widget.setHass(buildFlakyHass());
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
