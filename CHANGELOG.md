@@ -112,10 +112,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   steps with `persist-credentials: false`, added semver tag validation in
   `release.yml`, aligned the HACS job naming (`HACS Validation`) and `CI Gate`
   script with `meltem-ha`, added `hacs.json` vs. `pyproject.toml` Home
-  Assistant pin parity testing, and sped up CI via PR path filtering (while
-  still running docs/link/terminology tests on docs-only PRs), `.mypy_cache`
-  caching, version-pinned Playwright headless-shell caching, `ubuntu-slim` glue
-  runners, fast Ruff installation, and `habluetooth` Dependabot pinning.
+  Assistant pin parity testing, removed a duplicate Vitest subprocess run inside
+  `test_field_guide.py` (~15 s faster local pytest), enabled GitHub auto-merge,
+  added fast local developer targets (`make sync`, parallel `make check`,
+  compact `make check-ai`, `make check-changed`, `make pre-push`,
+  `make install-hooks`, and `make ship`), and sped up CI via PR path filtering
+  (while still running docs/link/terminology tests on docs-only PRs),
+  `.mypy_cache` caching, version-pinned Playwright headless-shell caching,
+  `ubuntu-slim` glue runners, fast Ruff installation, and `habluetooth`
+  Dependabot pinning.
 - **Redesigned Run & Maintenance card (`custom:kraut-control-run-card`) & Grow
   Journal sidebar:** Replaced the tall all-in-one sidebar stack with a calm,
   tabbed workspace (**Overview** | **Plan & Harvest** | **Energy**, with

@@ -64,8 +64,13 @@ The root [Makefile](../../Makefile) wraps the full CI mirror and standalone
 helper scripts:
 
 ```bash
-make check           # lint, hygiene, mypy, export-schema-check, i18n-check, js-check, docs-lint, simulate, pytest (>= 98% branch cov)
+make sync            # regenerate all derived artifacts (ws-types, export-schema, i18n, svgs, bundle) and auto-format
+make check           # parallel local CI mirror (lint/hygiene/mypy/schema/i18n/simulate || js-check/docs-lint, then pytest)
+make check-ai        # compact low-noise make check (QUIET=1) for AI agents
+make check-changed   # run only checks affected by branch and working-tree changes
 make check-full      # make check plus real-Chromium Vitest Browser Mode tests
+make pre-push        # fast 2-3s sanity gate before pushing (install hook with `make install-hooks`)
+make ship            # validate, push, open PR, and arm GitHub auto-merge (tools/ship_pr.py)
 make hygiene         # verify CodeQL workflow presence and tracked executable bits
 make frontend-build  # compile frontend/src/ (TypeScript + Lit) into code-split ESM chunks via esbuild
 make js-check        # verify ws_types sync, Biome lint/format, tsc --noEmit, build:check, parallel node --check, svg-check, and Vitest V8 coverage

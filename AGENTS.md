@@ -24,7 +24,21 @@ uv sync --frozen --group dev && npm ci  # one-time
 source .venv/bin/activate
 ```
 
-Full local check (mirrors `.github/workflows/ci.yml`; or simply run `make check` / `make check-full`):
+Full local check (mirrors `.github/workflows/ci.yml`):
+
+- `make sync`: regenerate all derived artifacts (`ws-types`, `export-schema`,
+  `i18n-sync`, `svg-gen`, `frontend-build`) and auto-format Python + TypeScript
+  in one command
+- `make check-changed` (or `QUIET=1 make check-changed`): run only checks
+  affected by branch and working-tree changes
+- `make check-ai`: parallel full local CI mirror with compact, low-noise output
+  (`QUIET=1`) ideal for AI agents (`make check` for full output;
+  `make check-full` to include real-Chromium browser tests)
+- `make pre-push`: 2–3 s sanity gate (Ruff, hygiene, schemas, i18n, Biome,
+  bundle, SVGs); run `make install-hooks` once to wire it into
+  `.git/hooks/pre-push`
+
+Or run individual checks directly:
 
 ```bash
 ruff format --check custom_components tests tools
@@ -174,16 +188,19 @@ Fence*), not narration:
 - **Standard PR flow (end-to-end):**
   1. Ensure `main` is up to date (`git checkout main && git pull --ff-only`)
      and create a topic branch (`git checkout -b <type>/<topic>`).
-  2. Implement the change, update `CHANGELOG.md` and affected docs, and pass
-     the full local validation suite (`make check`).
+  2. Implement the change, update `CHANGELOG.md` and affected docs, run
+     `make sync` to regenerate derived artifacts and format code, and pass
+     validation (`make check-ai`, or `make check-full` when UI/browser layout
+     changed).
   3. Commit using Conventional Commits (`feat(scope): …`, `fix(scope): …`,
-     `docs: …`, `chore(scope): …`) and push the branch (`git push -u origin <branch>`).
-  4. Open a pull request (`gh pr create`) with a clear summary and validation
-     checklist.
-  5. Wait for all required GitHub Actions checks (including `CI Gate`) to pass
-     (`gh pr checks --watch`) — never merge with red or pending checks.
-  6. Merge cleanly via squash-merge and delete the remote/local branch
-     (`gh pr merge --squash --delete-branch`), then return to `main` and fast-forward
+     `docs: …`, `chore(scope): …`), push (`git push -u origin <branch>`), open
+     a PR (`gh pr create`), and arm GitHub auto-merge
+     (`gh pr merge --auto --squash`) — or run `python -m tools.ship_pr`
+     (`make ship`) to validate, push, open the PR, and arm auto-merge in one
+     step. GitHub squash-merges and deletes the branch automatically once
+     `CI Gate` turns green (use `gh pr checks --watch` only when actively
+     babysitting a run).
+  4. After merge, return to `main` and fast-forward
      (`git checkout main && git pull --ff-only`).
 - **Pre-release screenshots:** Before cutting a release (especially when UI,
   dashboard, or Field Guide changes shipped), regenerate all light/dark
