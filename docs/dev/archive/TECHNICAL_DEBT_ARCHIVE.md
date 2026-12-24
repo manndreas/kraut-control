@@ -5,10 +5,10 @@ Archive of resolved architectural cleanups moved out of
 on open debt, UX defects, and control-logic gaps. Original `TD-xx` IDs are
 preserved for traceability across git history and [CHANGELOG.md](../../../CHANGELOG.md).
 
-All items below (`TD-01`–`TD-35`) originated from the `v0.12.0+` architecture
-review (Dec 2026) and were completed and post-review hardened across Phases 1–6.
-Intentionally scoped or parked boundaries are explicitly noted so future
-contributors do not re-litigate them without new evidence.
+All items below (`TD-01`–`TD-38`, `UX-01`–`UX-09`, and `CG-01`–`CG-27`) were
+completed and hardened across `v0.12.0`–`v0.14.0`. Intentionally scoped or
+parked boundaries are explicitly noted so future contributors do not
+re-litigate them without new evidence.
 
 ---
 

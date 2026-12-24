@@ -320,3 +320,57 @@ describe("URL safety and native dialog lightbox helpers", () => {
     }
   });
 });
+
+describe("writeTextToClipboard", () => {
+  it("uses navigator.clipboard when available and covers execCommand fallback and failure guards", async () => {
+    const { writeTextToClipboard } = await import("../src/shared/clipboard.ts");
+    const origClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const origExec = (document as unknown as Record<string, unknown>).execCommand;
+    const origBody = Object.getOwnPropertyDescriptor(Document.prototype, "body");
+    try {
+      // 1. Primary Async Clipboard API path
+      const written: string[] = [];
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: async (text: string) => {
+            written.push(text);
+          },
+        },
+      });
+      expect(await writeTextToClipboard("hello")).toBe(true);
+      expect(written).toEqual(["hello"]);
+
+      // 2. Missing clipboard falls back to execCommand; missing execCommand returns false
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+      (document as unknown as Record<string, unknown>).execCommand = undefined;
+      expect(await writeTextToClipboard("no-exec")).toBe(false);
+
+      // 3. Throwing execCommand returns false and cleans up the temporary textarea
+      (document as unknown as Record<string, unknown>).execCommand = () => {
+        throw new Error("copy blocked");
+      };
+      expect(await writeTextToClipboard("throws")).toBe(false);
+      expect(document.querySelectorAll("textarea").length).toBe(0);
+
+      // 4. Null document.body returns false safely
+      (document as unknown as Record<string, unknown>).execCommand = () => true;
+      Object.defineProperty(document, "body", { configurable: true, value: null });
+      expect(await writeTextToClipboard("no-body")).toBe(false);
+    } finally {
+      if (origBody) {
+        delete (document as unknown as Record<string, unknown>).body;
+      }
+      if (origClipboard) {
+        Object.defineProperty(navigator, "clipboard", origClipboard);
+      } else {
+        delete (navigator as unknown as Record<string, unknown>).clipboard;
+      }
+      if (origExec !== undefined) {
+        (document as unknown as Record<string, unknown>).execCommand = origExec;
+      } else {
+        delete (document as unknown as Record<string, unknown>).execCommand;
+      }
+    }
+  });
+});

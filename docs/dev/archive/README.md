@@ -14,5 +14,5 @@ as standalone files in the repository once shipped:
 
 | File | Scope | Description |
 | --- | --- | --- |
-| [IDEAS_ARCHIVE.md](./IDEAS_ARCHIVE.md) | `v0.8.0`–`v0.10.0` | Implemented feature ideas (`#1`, `#4`, `#6`, `#9–#19`) moved out of [IDEAS.md](../IDEAS.md) |
-| [TECHNICAL_DEBT_ARCHIVE.md](./TECHNICAL_DEBT_ARCHIVE.md) | `v0.12.0`–`v0.13.0+` | Resolved & intentionally scoped/parked technical debt items (`TD-01`–`TD-35`) moved out of [TECHNICAL_DEBT.md](../TECHNICAL_DEBT.md) |
+| [IDEAS_ARCHIVE.md](./IDEAS_ARCHIVE.md) | `v0.8.0`–`v0.14.0` | Implemented feature ideas (`#1`, `#4`, `#6`, `#9–#19`, `#21–#35`, `#37–#39`) moved out of [IDEAS.md](../IDEAS.md) |
+| [TECHNICAL_DEBT_ARCHIVE.md](./TECHNICAL_DEBT_ARCHIVE.md) | `v0.12.0`–`v0.14.0` | Resolved & intentionally scoped/parked technical debt, UX, and control-gap items (`TD-01`–`TD-38`, `UX-01`–`UX-09`, `CG-01`–`CG-27`) moved out of [TECHNICAL_DEBT.md](../TECHNICAL_DEBT.md) |

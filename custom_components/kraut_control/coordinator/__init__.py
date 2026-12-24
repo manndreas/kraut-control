@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from typing import Any
 
@@ -28,25 +28,16 @@ from ..adapters import (
 )
 from ..coercion import opt_str as _opt_str
 from ..const import (
-    CONF_DAY_LEAF_TEMP_OFFSET_C,
     CONF_GENETICS_TYPE,
     CONF_LEAK_SENSOR,
     CONF_LIGHTS_ON_TIME,
-    CONF_NIGHT_LEAF_TEMP_OFFSET_C,
     CONF_RECIPE_NAME,
     CONF_RESERVOIR_EMPTY_SENSOR,
     CONF_TENT_DOOR_SENSOR,
     CONF_WINDOW_SENSORS,
     DEFAULT_TICK_INTERVAL_SECONDS,
     DOMAIN,
-    OPT_DAY_TEMP_OFFSET_C,
-    OPT_MANUAL_NIGHT_TEMP_DROP_C,
     OPT_MANUAL_TARGET_MODE,
-    OPT_MANUAL_TARGET_RH_PCT,
-    OPT_MANUAL_TARGET_TEMP_C,
-    OPT_MANUAL_TARGET_VPD_KPA,
-    OPT_NIGHT_TEMP_OFFSET_C,
-    OPT_VPD_OFFSET_KPA,
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_DEVICE_BINDING,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
@@ -54,7 +45,6 @@ from ..const import (
     SUBENTRY_TYPE_PHASE_RECIPE,
 )
 from ..engine import (
-    ClimateLoopState,
     ControllerConfig,
     ControllerStatus,
     EffectivePhaseTargets,
@@ -93,6 +83,7 @@ from ..runs.snapshot_service import (
 from ..runs.snapshot_service import (
     async_maybe_capture_scheduled_snapshot as _async_maybe_capture_scheduled_snapshot_impl,
 )
+from ..settings_catalog import SETTING_DEFINITIONS_BY_OPTION_KEY
 from ..telemetry import read_binary
 from . import run_actions as _run_actions
 from .activity import emit_lifecycle_activity as _emit_lifecycle_activity_impl
@@ -608,10 +599,20 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             coordinator=self,
         )
 
-    async def async_update_option_value(self, key: str, value: Any) -> None:
+    async def async_update_option_value(
+        self,
+        key: str,
+        value: Any,
+        *,
+        unset: bool = False,
+    ) -> None:
         """Persist a ``CONFIG`` number/switch adjustment into ``entry.options`` without reload."""
         prev_val = self.entry.options.get(key)
-        new_opts = compute_clamped_option_update(self.entry.options, key, value)
+        if unset:
+            new_opts = dict(self.entry.options)
+            new_opts.pop(key, None)
+        else:
+            new_opts = compute_clamped_option_update(self.entry.options, key, value)
         update_entry_in_place(
             self.hass,
             self.entry,
@@ -625,30 +626,12 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         ):
             # Switching regulated axes inside Manual mode invalidates prior thermal/moisture PI integral.
             async with self.tick_lock:
-                prev_loop = self.stored_state.counters.climate_loop
-                self.stored_state.counters = replace(
-                    self.stored_state.counters,
-                    climate_loop=ClimateLoopState(
-                        room_to_tent_gain=prev_loop.room_to_tent_gain,
-                        lung_cool_no_benefit=prev_loop.lung_cool_no_benefit,
-                    ),
-                )
+                _run_actions._reset_climate_loop_for_target_switch(self)
                 await self.store.async_save(self.stored_state)
         await self.async_refresh()
         async_notify_frontend_update(self.hass, entry_id=self.entry.entry_id, topic="config")
-        # Sidebar dashboard embeds VPD, temp target bands, manual targets, and leaf offsets.
-        if key in (
-            OPT_VPD_OFFSET_KPA,
-            OPT_DAY_TEMP_OFFSET_C,
-            OPT_NIGHT_TEMP_OFFSET_C,
-            OPT_MANUAL_TARGET_MODE,
-            OPT_MANUAL_TARGET_TEMP_C,
-            OPT_MANUAL_TARGET_RH_PCT,
-            OPT_MANUAL_TARGET_VPD_KPA,
-            OPT_MANUAL_NIGHT_TEMP_DROP_C,
-            CONF_DAY_LEAF_TEMP_OFFSET_C,
-            CONF_NIGHT_LEAF_TEMP_OFFSET_C,
-        ):
+        defn = SETTING_DEFINITIONS_BY_OPTION_KEY.get(key)
+        if defn is not None and defn.value_spec is not None and defn.value_spec.sync_sidebar:
             await async_sync_sidebar_dashboard(self.hass)
 
     def find_archived_run(self, run_id: str) -> LastRunSummary | None:

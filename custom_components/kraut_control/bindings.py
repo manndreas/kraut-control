@@ -875,6 +875,26 @@ def collect_entry_actuator_slots(
     return slots
 
 
+def collect_entry_power_sensors(entry: ConfigEntry[Any]) -> list[str]:
+    """Collect deduplicated power sensor entity IDs across options, bindings, and subentries."""
+    power_eids: list[str] = []
+
+    def _add(raw_eid: Any) -> None:
+        if (eid := opt_str(raw_eid)) is not None and eid not in power_eids:
+            power_eids.append(eid)
+
+    _add(entry.options.get(CONF_POWER_SENSOR))
+    for binding in iter_stored_device_bindings(entry.data):
+        _add(binding.power_sensor)
+    for sub in entry.subentries.values():
+        if sub.subentry_type == SUBENTRY_TYPE_IRRIGATION_ZONE:
+            _add(sub.data.get(CONF_PUMP_POWER_SENSOR))
+    for sub in entry.subentries.values():
+        if sub.subentry_type == SUBENTRY_TYPE_DEVICE_BINDING:
+            _add(sub.data.get(CONF_BINDING_POWER_SENSOR))
+    return power_eids
+
+
 def check_rebind_actuator_uniqueness(
     hass: HomeAssistant,
     entry: ConfigEntry[Any],

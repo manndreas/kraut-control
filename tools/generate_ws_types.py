@@ -33,7 +33,7 @@ SCHEMA_MODULES: tuple[str, ...] = (
 )
 
 _HEADER = """/**
- * AUTO-GENERATED from `custom_components/kraut_control/frontend/schemas.py`.
+ * AUTO-GENERATED from `custom_components/kraut_control/frontend/schemas/`.
  *
  * Do NOT edit by hand — run `python3 tools/generate_ws_types.py` (or `make ws-types`).
  */

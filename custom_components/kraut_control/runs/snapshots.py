@@ -190,7 +190,12 @@ def select_due_snapshot_slot(
 MAX_CAMERA_SNAPSHOT_BYTES: Final = 20 * 1024 * 1024
 
 
-def encode_snapshot_jpeg(raw_bytes: bytes, *, quality: int = SNAPSHOT_JPEG_QUALITY) -> bytes:
+def encode_snapshot_jpeg(
+    raw_bytes: bytes,
+    *,
+    quality: int = SNAPSHOT_JPEG_QUALITY,
+    max_width: int | None = None,
+) -> bytes:
     """Normalize arbitrary camera/image bytes into an EXIF-oriented RGB JPEG."""
     if not raw_bytes or len(raw_bytes) > MAX_CAMERA_SNAPSHOT_BYTES:
         msg = "Camera snapshot payload exceeds maximum allowed size"
@@ -198,13 +203,26 @@ def encode_snapshot_jpeg(raw_bytes: bytes, *, quality: int = SNAPSHOT_JPEG_QUALI
     with Image.open(io.BytesIO(raw_bytes)) as opened:
         oriented = ImageOps.exif_transpose(opened)
         rgb: Image.Image | None = None
+        resized: Image.Image | None = None
         try:
             rgb = _to_rgb_image(oriented)
+            if max_width is not None and rgb.size[0] > max_width:
+                w, h = rgb.size
+                scale = max_width / float(w)
+                resized = rgb.resize(
+                    (max_width, max(1, round(h * scale))),
+                    Image.Resampling.LANCZOS,
+                )
+                target = resized
+            else:
+                target = rgb
             out = io.BytesIO()
-            rgb.save(out, format="JPEG", quality=quality, optimize=True)
+            target.save(out, format="JPEG", quality=quality, optimize=True)
             return out.getvalue()
         finally:
             # Close only distinct derived images; exif_transpose/_to_rgb_image may return self.
+            if resized is not None and resized is not rgb and resized is not oriented:
+                resized.close()
             if rgb is not None and rgb is not oriented and rgb is not opened:
                 rgb.close()
             if oriented is not opened:

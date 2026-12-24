@@ -1824,3 +1824,112 @@ test("Lit Journal supports WAI-ARIA tablist keyboard nav, fallback lights/mode w
 
   card.remove();
 });
+
+test("JournalCard search folds umlauts and matches multi-word queries across timeline and photos", async () => {
+  const payload = makeJournalPayload({
+    language: "de",
+    timeline: [
+      makeTimelineItem({
+        entry_id: "u1",
+        timestamp_utc: "2026-06-15T10:00:00Z",
+        run_day: 20,
+        phase: "mid_flower",
+        phase_label: "Blüte Mitte",
+        text: "Kräftige Blütenbildung am Haupttrieb",
+        tags: ["blüte"],
+        tag_labels: ["Blüte"],
+      }),
+      makeTimelineItem({
+        entry_id: "u2",
+        timestamp_utc: "2026-06-15T11:00:00Z",
+        run_day: 20,
+        phase: "mid_flower",
+        phase_label: "Blüte Mitte",
+        text: "Gegossen mit klarem Wasser",
+        tags: ["water"],
+        tag_labels: ["Gießen"],
+      }),
+    ],
+    snapshots: [
+      {
+        entry_id: "s1",
+        source: "camera",
+        file_path: "snapshots/tent/run-001/day20.jpg",
+        image_url: "/api/kraut_control/snapshots/entry-1/day20.jpg",
+        captured_at: "2026-06-15T12:00:00Z",
+        phase: "mid_flower",
+        phase_label: "Blüte Mitte",
+        phase_day: 6,
+        run_day: 20,
+        slot_key: "2026-06-15:morning",
+        canopy_temp_c: 24.0,
+        canopy_rh_pct: 55.0,
+        leaf_vpd_kpa: 1.1,
+        note: "Dichte Blüten unter LED",
+        tags: ["blüte"],
+        camera_id: "camera.canopy",
+        camera_label: "Krone",
+      },
+      {
+        entry_id: "s2",
+        source: "camera",
+        file_path: "snapshots/tent/run-001/day21.jpg",
+        image_url: "/api/kraut_control/snapshots/entry-1/day21.jpg",
+        captured_at: "2026-06-16T12:00:00Z",
+        phase: "mid_flower",
+        phase_label: "Blüte Mitte",
+        phase_day: 7,
+        run_day: 21,
+        slot_key: "2026-06-16:morning",
+        canopy_temp_c: 24.0,
+        canopy_rh_pct: 55.0,
+        leaf_vpd_kpa: 1.1,
+        note: "Substrat kontrolliert",
+        tags: ["check"],
+        camera_id: "camera.canopy",
+        camera_label: "Krone",
+      },
+    ],
+  });
+
+  const hass: HomeAssistant = {
+    language: "de",
+    states: {},
+    async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
+      if (msg.type === "kraut_control/journal") {
+        return payload as T;
+      }
+      return {} as T;
+    },
+  };
+
+  const card = new KrautControlJournalCard();
+  card.setConfig({ growbox: "Main Tent", language: "de" });
+  document.body.appendChild(card);
+  card.hass = hass;
+  await settle(card);
+
+  const root = card.shadowRoot!;
+  root.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')!.click();
+  await settle(card);
+  const input = root.querySelector<HTMLInputElement>('[data-journal-search="true"]')!;
+
+  // Multi-word out-of-order + German umlaut digraph ("blueten" -> "Blüten") matches timeline entry u1 only
+  input.value = "haupttrieb blueten";
+  input.dispatchEvent(new Event("input"));
+  await settle(card);
+  assert.ok(root.querySelector('[data-entry-id="u1"]'));
+  assert.equal(root.querySelector('[data-entry-id="u2"]'), null);
+
+  // Photo gallery uses the same umlaut-folded multi-word search
+  root.querySelector<HTMLButtonElement>("#jr-tab-photos")!.click();
+  await settle(card);
+  input.value = "led bluten";
+  input.dispatchEvent(new Event("input"));
+  await settle(card);
+  const photoItems = root.querySelectorAll(".jr-photo-card");
+  assert.equal(photoItems.length, 1);
+  assert.equal(photoItems[0].getAttribute("data-snap-idx"), "0");
+
+  card.remove();
+});

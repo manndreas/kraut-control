@@ -14,7 +14,8 @@ from ...const import (
     CONF_SENSOR_PLACEMENTS,
     CONF_TEMP_SENSORS,
 )
-from ...engine import SensorSample
+from ...engine import ActuatorRole, LimitInfo, SensorSample
+from ...engine.models import LimitedActuatorSummary
 from ...identifiers import entity_unique_id, friendly_entity_name
 from ...models import KrautControlConfigEntry
 from ...telemetry import read_sensor_list
@@ -101,6 +102,47 @@ def _friendly_name(hass: HomeAssistant, entity_id: str) -> str:
 def _format_hhmm(minutes_value: float) -> str:
     total = int(round(minutes_value)) % 1440
     return f"{total // 60:02d}:{total % 60:02d}"
+
+
+_LIMIT_SETTING_KEYS: Mapping[tuple[ActuatorRole, str], str] = {
+    (ActuatorRole.EXHAUST_FAN, "user_max"): "max_exhaust_speed",
+    (ActuatorRole.EXHAUST_FAN, "user_min"): "min_exhaust_speed",
+    (ActuatorRole.EXHAUST_FAN, "quiet_hours"): "quiet_max_fan_pct",
+    (ActuatorRole.CIRCULATION_FAN, "user_max"): "max_circulation_speed",
+    (ActuatorRole.CIRCULATION_FAN, "user_min"): "min_circulation_speed",
+    (ActuatorRole.CIRCULATION_FAN, "quiet_hours"): "quiet_max_circulation_pct",
+    (ActuatorRole.GROW_LIGHT, "light_max"): "max_light_intensity",
+    (ActuatorRole.GROW_LIGHT, "light_min_dim"): "min_dim_percent",
+    (ActuatorRole.ROOM_VENTILATION, "quiet_hours"): "lung_room_quiet_max_ventilation",
+}
+
+_LIMIT_ENTITY_KEY_FALLBACK: Mapping[str, str] = {
+    # Tent quiet-hour caps have no standalone HA number entity; fall back to the schedule switch.
+    "quiet_max_fan_pct": "quiet_hours_enabled",
+    "quiet_max_circulation_pct": "quiet_hours_enabled",
+}
+
+
+def resolve_limit_setting_key(
+    role: ActuatorRole,
+    limit: LimitInfo | LimitedActuatorSummary,
+    *,
+    for_entity: bool = False,
+) -> str | None:
+    """Resolve the governing Settings Hub (or HA entity) key for an active ``LimitInfo``."""
+    if role is ActuatorRole.ROOM_VENTILATION and limit.kind == "lung_room_cap":
+        key: str | None = (
+            "lung_room_min_ventilation"
+            if limit.unconstrained_pct < limit.applied_pct
+            else "lung_room_max_ventilation"
+        )
+    else:
+        key = _LIMIT_SETTING_KEYS.get((role, limit.kind))
+    if key is None:
+        return None
+    if for_entity:
+        return _LIMIT_ENTITY_KEY_FALLBACK.get(key, key)
+    return key
 
 
 def _not_found_empty_message(

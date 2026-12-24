@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from .actions import (
-    _apply_options_in_place,
     async_import_settings_action,
     async_update_setting_action,
     build_export_settings_response,
@@ -15,7 +14,6 @@ from .hub import build_settings_catalog_response
 from .rows_live import fmt_num_unit, format_entity_list, read_entity_id_list
 
 __all__ = [
-    "_apply_options_in_place",
     "async_import_settings_action",
     "async_update_setting_action",
     "build_export_settings_response",

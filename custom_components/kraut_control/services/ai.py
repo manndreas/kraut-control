@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import io
 import logging
 import time
+from functools import partial
 from typing import Any, Final
 
 import probatio as vol
@@ -14,7 +14,6 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import VolDictType
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
-from PIL import Image, ImageOps
 
 from ..advisors.ai import (
     AI_CAMERA_MAX_TOTAL_BYTES,
@@ -60,7 +59,7 @@ from ..runs.export import (
     build_ai_export_view,
     format_export_markdown,
 )
-from ..runs.snapshots import MAX_CAMERA_SNAPSHOT_BYTES, async_fetch_camera_bytes
+from ..runs.snapshots import async_fetch_camera_bytes, encode_snapshot_jpeg
 from .const import (
     ATTR_AI_TASK_ENTITY,
     ATTR_ATTACHMENTS,
@@ -91,9 +90,19 @@ _AI_HISTORY_ITEM_SCHEMA: Final = vol.Schema(
     extra=vol.ALLOW_EXTRA,
 )
 
+
+def _optional_ai_task_entity(value: Any) -> str | None:
+    """Treat blank/None blueprint values as unset; validate non-empty values as ``ai_task.*``."""
+    if value is None:
+        return None
+    if isinstance(value, str) and not value.strip():
+        return None
+    return str(cv.entity_domain("ai_task")(value))
+
+
 _ANALYZE_GROWBOX_FIELDS: VolDictType = {
     **cv.TARGET_SERVICE_FIELDS,
-    vol.Optional(ATTR_AI_TASK_ENTITY): cv.entity_domain("ai_task"),
+    vol.Optional(ATTR_AI_TASK_ENTITY): _optional_ai_task_entity,
     vol.Optional(ATTR_FOCUS): cv.string,
     vol.Optional(ATTR_CAMERA_SCOPE, default=AI_CAMERA_SCOPE_PRIMARY): vol.In(
         list(AI_CAMERA_SCOPES)
@@ -196,37 +205,6 @@ async def _async_build_ai_statistics_markdown(
     return sanitize_prompt_block(format_export_markdown([ai_view]))
 
 
-def _encode_ai_camera_frame(raw_bytes: bytes, max_width: int, quality: int) -> bytes:
-    """EXIF-orient and downscale a camera frame to RGB JPEG for Vision LLM attachment."""
-    if not raw_bytes or len(raw_bytes) > MAX_CAMERA_SNAPSHOT_BYTES:
-        msg = "Camera snapshot payload exceeds maximum allowed size"
-        raise ValueError(msg)
-    with Image.open(io.BytesIO(raw_bytes)) as opened:
-        oriented = ImageOps.exif_transpose(opened)
-        rgb: Image.Image | None = None
-        resized: Image.Image | None = None
-        try:
-            rgb = oriented if oriented.mode == "RGB" else oriented.convert("RGB")
-            w, h = rgb.size
-            if w > max_width:
-                scale = max_width / float(w)
-                resized = rgb.resize(
-                    (max_width, max(1, round(h * scale))), Image.Resampling.LANCZOS
-                )
-            else:
-                resized = rgb
-            out = io.BytesIO()
-            resized.save(out, format="JPEG", quality=quality, optimize=True)
-            return out.getvalue()
-        finally:
-            if resized is not None and resized is not rgb and resized is not oriented:
-                resized.close()
-            if rgb is not None and rgb is not oriented and rgb is not opened:
-                rgb.close()
-            if oriented is not opened:
-                oriented.close()
-
-
 async def _async_encode_within_budget(
     hass: HomeAssistant,
     raw_bytes: bytes,
@@ -237,18 +215,22 @@ async def _async_encode_within_budget(
     if remaining_bytes <= 0:
         return None
     jpeg = await hass.async_add_executor_job(
-        _encode_ai_camera_frame,
-        raw_bytes,
-        _AI_CAMERA_MAX_WIDTH,
-        _AI_CAMERA_JPEG_QUALITY,
+        partial(
+            encode_snapshot_jpeg,
+            raw_bytes,
+            max_width=_AI_CAMERA_MAX_WIDTH,
+            quality=_AI_CAMERA_JPEG_QUALITY,
+        )
     )
     if len(jpeg) <= remaining_bytes:
         return jpeg
     compact = await hass.async_add_executor_job(
-        _encode_ai_camera_frame,
-        raw_bytes,
-        _AI_CAMERA_COMPACT_MAX_WIDTH,
-        _AI_CAMERA_COMPACT_JPEG_QUALITY,
+        partial(
+            encode_snapshot_jpeg,
+            raw_bytes,
+            max_width=_AI_CAMERA_COMPACT_MAX_WIDTH,
+            quality=_AI_CAMERA_COMPACT_JPEG_QUALITY,
+        )
     )
     return compact if len(compact) <= remaining_bytes else None
 

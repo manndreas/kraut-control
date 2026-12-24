@@ -163,6 +163,7 @@ class _DemoClient:
 def _cleanup_demo_dir() -> None:
     """Remove generated HA runtime artifacts while preserving tracked demo_config files."""
     for name in (
+        ".cache",
         ".storage",
         ".HA_VERSION",
         ".ha_run.lock",

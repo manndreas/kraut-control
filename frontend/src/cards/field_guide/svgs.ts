@@ -145,7 +145,7 @@ function _buildLeaflet(spec: LeafletSpec, isBasal: boolean): LeafletGeometry {
   };
 }
 
-/** 7-leaflet botanical palmate cannabis leaf precomputed once at module load. */
+/** 7-leaflet botanical palmate kraut leaf precomputed once at module load. */
 const _BOTANICAL_LEAFLETS: readonly LeafletGeometry[] = (
   [
     // Basal pair (behind)
@@ -261,7 +261,7 @@ function _colaDefs(g: string): string {
 }
 
 /**
- * Calm, closed 6-bract nested botanical cannabis cola (Variant 1: Nested Bract Cone).
+ * Calm, closed 6-bract nested botanical kraut cola (Variant 1: Nested Bract Cone).
  */
 function _nestedBractColaSvg(
   g: string,
@@ -315,7 +315,7 @@ function _nestedBractColaSvg(
 }
 
 /**
- * Render the 7-leaflet serrated botanical cannabis leaf as a reusable SVG group
+ * Render the 7-leaflet serrated botanical kraut leaf as a reusable SVG group
  * (viewBox coordinate center roughly x=60, y=50; bounding box x=14..106, y=8..90)
  * for README diagrams and emblem badges.
  */

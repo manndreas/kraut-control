@@ -27,19 +27,10 @@ env/
 venv/
 node_modules/
 
-# Demo / screenshot runtime artifacts
-tools/demo_config/.storage/
-tools/demo_config/.HA_VERSION
-tools/demo_config/.ha_run.lock
-tools/demo_config/.cloud/
-tools/demo_config/automations.yaml
-tools/demo_config/blueprints/
-tools/demo_config/custom_components/
-tools/demo_config/deps/
-tools/demo_config/tts/
-tools/demo_config/www/
-tools/demo_config/home-assistant_v2.db*
-tools/demo_config/home-assistant.log*
+# Demo / screenshot runtime artifacts (allowlist only tracked fixture files)
+tools/demo_config/*
+!tools/demo_config/configuration.yaml
+!tools/demo_config/hops_tent*.jpg
 
 # Type checkers & linters
 .mypy_cache/

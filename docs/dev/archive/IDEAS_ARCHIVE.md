@@ -23,24 +23,24 @@ Original idea numbers are preserved so references from
 | **17** | Schematic SVG Symptom Illustrations for Field Guide Diagnostics | `M` | `v0.10.0` |
 | **18** | Setup Capabilities Overview & Data-Driven Hardware Recommendations | `M` | `v0.10.0` |
 | **19** | Declutter OptionsFlow (Dedicated Camera Menu Item & Collapsible Sections) | `S` | `v0.10.0` |
-| **21** | Self-Explanatory `P0`–`P4` Badge (Full-Stack Tooltip + Field Guide Ch. 10 Link) | `S` | `Unreleased` |
-| **22** | Unified Device Bindings (Model, Auto-Grouping, Cross-Device Wiring & Canonical `device_bindings` Storage) | `M`–`L` | `Unreleased` |
-| **23** | Sensor Placement, Per-Channel Safety Fusion & Vertical Stratification | `M`–`L` | `Unreleased` |
-| **24** | Multiple Cameras per Growbox (Named Views, Per-Camera Snapshots, Timelapse, Journal & AI) | `M`–`L` | `Unreleased` |
-| **25** | "Limited by Your Settings" Transparency (`LimitInfo`, UI Chips & Setup Advisor) | `M` | `Unreleased` |
-| **26** | Settings Hub — All Configuration in One Searchable, Tiered Place | `M`–`L` | `Unreleased` |
-| **27** | Editable Photos in the Journal (Caption, Star, Timelapse Exclusion & Multi-Photo Linking) | `S`–`M` | `Unreleased` |
-| **28** | Capacity Diagnostics for All Actuators (Undersized & Oversized) | `M`–`L` | `Unreleased` |
-| **29** | Harvest Readiness Assistant (Trichomes, Flower-Day Window, One-Shot Harvest Slot) | `S`–`M` | `Unreleased` |
-| **30** | Live Action Hints for Manual Interventions ("Open the Window", …) | `M` | `Unreleased` |
-| **31** | Climate Time Series in the Export (Hourly LTS, Day/Night Split, `climate.csv`, Sparklines) | `S`–`M` | `Unreleased` |
-| **32** | Save AI Grow Check Results to the Journal | `S`–`M` | `Unreleased` |
-| **33** | AI Grow Check as a Conversation (Echoed Question + Follow-Ups) | `M` | `Unreleased` |
-| **34** | Phase-Aware Electricity Forecast (Light-Index Scaling, Role Breakdown & Dim-Curve Calibration) | `M` | `Unreleased` |
-| **35** | Dedicated Camera Card (Live View, Dark-Period Guard, Snapshot Button, Recent Strip & Compare) | `M` | `Unreleased` |
-| **37** | Light-Schedule Flexibility (Gradual Night Shift & Phase-Duration Plan) | `M` | `Unreleased` |
-| **38** | Circulation Fan: Wind-Effect Variation & Stratification-Aware Control | `S`–`M` | `Unreleased` |
-| **39** | Demand-Derived & Gain-Aware Lung-Room Cooling Setpoint | `M` | `Unreleased` |
+| **21** | Self-Explanatory `P0`–`P4` Badge (Full-Stack Tooltip + Field Guide Ch. 10 Link) | `S` | `v0.14.0` |
+| **22** | Unified Device Bindings (Model, Auto-Grouping, Cross-Device Wiring & Canonical `device_bindings` Storage) | `M`–`L` | `v0.14.0` |
+| **23** | Sensor Placement, Per-Channel Safety Fusion & Vertical Stratification | `M`–`L` | `v0.14.0` |
+| **24** | Multiple Cameras per Growbox (Named Views, Per-Camera Snapshots, Timelapse, Journal & AI) | `M`–`L` | `v0.14.0` |
+| **25** | "Limited by Your Settings" Transparency (`LimitInfo`, UI Chips & Setup Advisor) | `M` | `v0.14.0` |
+| **26** | Settings Hub — All Configuration in One Searchable, Tiered Place | `M`–`L` | `v0.14.0` |
+| **27** | Editable Photos in the Journal (Caption, Star, Timelapse Exclusion & Multi-Photo Linking) | `S`–`M` | `v0.14.0` |
+| **28** | Capacity Diagnostics for All Actuators (Undersized & Oversized) | `M`–`L` | `v0.14.0` |
+| **29** | Harvest Readiness Assistant (Trichomes, Flower-Day Window, One-Shot Harvest Slot) | `S`–`M` | `v0.14.0` |
+| **30** | Live Action Hints for Manual Interventions ("Open the Window", …) | `M` | `v0.14.0` |
+| **31** | Climate Time Series in the Export (Hourly LTS, Day/Night Split, `climate.csv`, Sparklines) | `S`–`M` | `v0.14.0` |
+| **32** | Save AI Grow Check Results to the Journal | `S`–`M` | `v0.14.0` |
+| **33** | AI Grow Check as a Conversation (Echoed Question + Follow-Ups) | `M` | `v0.14.0` |
+| **34** | Phase-Aware Electricity Forecast (Light-Index Scaling, Role Breakdown & Dim-Curve Calibration) | `M` | `v0.14.0` |
+| **35** | Dedicated Camera Card (Live View, Dark-Period Guard, Snapshot Button, Recent Strip & Compare) | `M` | `v0.14.0` |
+| **37** | Light-Schedule Flexibility (Gradual Night Shift & Phase-Duration Plan) | `M` | `v0.14.0` |
+| **38** | Circulation Fan: Wind-Effect Variation & Stratification-Aware Control | `S`–`M` | `v0.14.0` |
+| **39** | Demand-Derived & Gain-Aware Lung-Room Cooling Setpoint | `M` | `v0.14.0` |
 
 ---
 
@@ -199,7 +199,7 @@ Original idea numbers are preserved so references from
 
 ### 21. Self-Explanatory `P0`–`P4` Badge (Full-Stack Tooltip + Field Guide Ch. 10 Link)
 
-- **Status:** `Implemented` (`Unreleased`)
+- **Status:** `Implemented` (`v0.14.0`)
 - **Effort:** `S`
 - **Summary:** Extended `<kc-tooltip>` with a rich `content` slot and
   introduced `<kc-priority-badge>` across Status, Overview, and Regulated
@@ -209,7 +209,7 @@ Original idea numbers are preserved so references from
 
 ### 25. "Limited by Your Settings" Transparency (`LimitInfo`, UI Chips & Setup Advisor)
 
-- **Status:** `Implemented` (`Unreleased`)
+- **Status:** `Implemented` (`v0.14.0`)
 - **Effort:** `M`
 - **Summary:** Added additive `LimitInfo` metadata (`user_max`, `user_min`,
   `quiet_hours`, `drying_cap`, `lung_room_cap`, `light_max`, `light_min_dim`)
@@ -225,7 +225,7 @@ Original idea numbers are preserved so references from
 
 ### 28. Capacity Diagnostics for All Actuators (Undersized & Oversized)
 
-- **Status:** `Implemented` (`Unreleased`, Stages 1–3 + `CG-25`)
+- **Status:** `Implemented` (`v0.14.0`, Stages 1–3 + `CG-25`)
 - **Effort:** `M`–`L`
 - **Summary:** Added pure per-role `RoleLoadCounters`, continuous saturation
   timers (`30 min` for binary appliances, `180 s` at `>= 95%` for feasible
@@ -242,7 +242,7 @@ Original idea numbers are preserved so references from
 
 ### 30. Live Action Hints for Manual Interventions ("Open the Window", …)
 
-- **Status:** `Implemented` (`Unreleased`, Stages 1–3)
+- **Status:** `Implemented` (`v0.14.0`, Stages 1–3)
 - **Effort:** `M`
 - **Summary:** Added pure, strictly advisory `engine/action_hints.py`
   (`compute_action_hints`, `apply_irrigation_action_hints`,
@@ -265,7 +265,7 @@ Original idea numbers are preserved so references from
 
 ### 37. Light-Schedule Flexibility (Gradual Night Shift & Phase-Duration Plan)
 
-- **Status:** `Implemented` (`Unreleased`, Stages 1–3)
+- **Status:** `Implemented` (`v0.14.0`, Stages 1–3)
 - **Effort:** `M`
 - **Summary:** Added bilingual EN/DE Field Guide guidance in Chapter 02 and
   immediate-effect form hints in Reconfigure and Phase Recipe flows; added
@@ -286,7 +286,7 @@ Original idea numbers are preserved so references from
 
 ### 34. Phase-Aware Electricity Forecast (Light-Index Scaling, Role Breakdown & Dim-Curve Calibration)
 
-- **Status:** `Implemented` (`Unreleased`, Stages 1–4)
+- **Status:** `Implemented` (`v0.14.0`, Stages 1–4)
 - **Effort:** `M`
 - **Summary:** Replaced the flat run-average projection in `engine/profiles.py`
   with phase-aware light-index scaling (`L = intensity% × hours_on / 100`,
@@ -306,7 +306,7 @@ Original idea numbers are preserved so references from
 
 ### 39. Demand-Derived & Gain-Aware Lung-Room Cooling Setpoint
 
-- **Status:** `Implemented` (`Unreleased`, Stage 1 in `v12`, Stage 2 in `v19`)
+- **Status:** `Implemented` (`v0.14.0`, Stage 1 in `v12`, Stage 2 in `v19`)
 - **Effort:** `M`
 - **Summary:** Added dynamic exhaust-saturation-driven Lung-Room cooling
   setpoint stepping (`engine/lung_demand.py::_compute_dynamic_cool_setpoint`,
@@ -321,7 +321,7 @@ Original idea numbers are preserved so references from
 
 ### 23. Sensor Placement for Temperature / Humidity Probes
 
-- **Status:** `Implemented` (`Unreleased`, Stages 1–3)
+- **Status:** `Implemented` (`v0.14.0`, Stages 1–3)
 - **Effort:** `M`–`L`
 - **Summary:** Added a dynamic **Sensor Placement** options step grouped per
   physical Home Assistant device (`sensor_placements: {entity_id: placement}`
@@ -343,7 +343,7 @@ Original idea numbers are preserved so references from
 
 ### 38. Circulation Fan: Wind-Effect Variation & Stratification-Aware Control
 
-- **Status:** `Implemented` (`Unreleased`, Stages 1–3; optional per-phase
+- **Status:** `Implemented` (`v0.14.0`, Stages 1–3; optional per-phase
   baselines intentionally omitted to avoid entity bloat)
 - **Effort:** `S`–`M`
 - **Summary:** Added the opt-in, capability-gated `EntityCategory.CONFIG`
@@ -364,7 +364,7 @@ Original idea numbers are preserved so references from
 
 ### 26. Settings Hub — All Configuration in One Searchable, Tiered Place
 
-- **Status:** `Implemented` (`Unreleased`, Stages 0–3)
+- **Status:** `Implemented` (`v0.14.0`, Stages 0–3)
 - **Effort:** `M`–`L`
 - **Summary:** Shipped the complete Settings Hub across four layers: (Stage 0)
   15-topic Settings Map in `docs/CONTROLS.md`, aligned EN/DE Options-menu
@@ -387,7 +387,7 @@ Original idea numbers are preserved so references from
 
 ### 24. Multiple Cameras per Growbox
 
-- **Status:** `Implemented` (`Unreleased`, Slices 7.1a–7.1b)
+- **Status:** `Implemented` (`v0.14.0`, Slices 7.1a–7.1b)
 - **Effort:** `M`–`L`
 - **Summary:** Extended growboxes from a single `tent_camera` to up to `4`
   ordered, labeled `camera.*` / `image.*` views (`tent_cameras`, with index 0
@@ -406,7 +406,7 @@ Original idea numbers are preserved so references from
 
 ### 27. Editable Photos in the Journal (Note, Star, Timelapse Control)
 
-- **Status:** `Implemented` (`Unreleased`, Slices 7.1a–7.1b)
+- **Status:** `Implemented` (`v0.14.0`, Slices 7.1a–7.1b)
 - **Effort:** `S`–`M`
 - **Summary:** Extended `RunSnapshotRecord` (`STORAGE_MINOR_VERSION = 21`) with
   `note` (max `500` chars), `starred`, and `exclude_from_timelapse` (skipped
@@ -423,7 +423,7 @@ Original idea numbers are preserved so references from
 
 ### 35. Dedicated Camera Card (Live View, Snapshot Button, Photo Strip)
 
-- **Status:** `Implemented` (`Unreleased`, Slice 7.2)
+- **Status:** `Implemented` (`v0.14.0`, Slice 7.2)
 - **Effort:** `M`
 - **Summary:** Replaced Cockpit's plain `picture-entity` card with a dedicated,
   code-split, capability-gated `custom:kraut-control-camera-card` powered by
@@ -446,7 +446,7 @@ Original idea numbers are preserved so references from
 
 ### 31. Climate Time Series in the Export (Hourly, Day/Night, CSV)
 
-- **Status:** `Implemented` (`Unreleased`, Slice 7.3)
+- **Status:** `Implemented` (`v0.14.0`, Slice 7.3)
 - **Effort:** `S`–`M`
 - **Summary:** Added a pure, DST-safe `engine/climate_series.py` module for
   photoperiod-aware hourly bucket classification (`day` vs. `night` across
@@ -468,7 +468,7 @@ Original idea numbers are preserved so references from
 
 ### 32. Save AI Grow Check Results to the Journal
 
-- **Status:** `Implemented` (`Unreleased`, Slice 7.4, Stages 1–3)
+- **Status:** `Implemented` (`v0.14.0`, Slice 7.4, Stages 1–3)
 - **Effort:** `S`–`M`
 - **Summary:** Added the `ai_check` journal category (`JOURNAL_CATEGORIES`,
   `mdi:creation` icon, purple accent, category filter chip), extended
@@ -490,7 +490,7 @@ Original idea numbers are preserved so references from
 
 ### 33. AI Grow Check as a Conversation (Echoed Question + Follow-Ups)
 
-- **Status:** `Implemented` (`Unreleased`, Slice 7.4, Stages 1–3)
+- **Status:** `Implemented` (`v0.14.0`, Slice 7.4, Stages 1–3)
 - **Effort:** `M`
 - **Summary:** Extended `kraut_control.analyze_growbox` and the Field Guide AI
   tab with stateless multi-turn conversations strictly over
@@ -510,7 +510,7 @@ Original idea numbers are preserved so references from
 
 ### 29. Harvest Readiness Assistant (Trichomes, Flower-Day Window, Harvest Slot)
 
-- **Status:** `Implemented` (`Unreleased`, Slice 7.5, Stages 0–2)
+- **Status:** `Implemented` (`v0.14.0`, Slice 7.5, Stages 0–2)
 - **Effort:** `S`–`M`
 - **Summary:** Shipped a strictly advisory harvest-readiness workflow (zero
   light control, zero automatic phase switches, strict Invariant #4 dark-period
@@ -534,7 +534,7 @@ Original idea numbers are preserved so references from
 
 ### 22. Unified Device Bindings (One Physical Device = One Actuator, Many Entities)
 
-- **Status:** `Implemented` (`Unreleased`, Stages 1–3; optional `energy_sensor`
+- **Status:** `Implemented` (`v0.14.0`, Stages 1–3; optional `energy_sensor`
   `kWh` field parked alongside `#2`)
 - **Effort:** `M`–`L`
 - **Summary:** Unified all tent actuators under the declarative `DeviceBinding`

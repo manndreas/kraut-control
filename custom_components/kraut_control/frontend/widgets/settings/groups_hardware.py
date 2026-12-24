@@ -11,11 +11,11 @@ from ....advisors.capabilities import (
     has_variable_exhaust_fan,
 )
 from ....bindings import (
+    collect_entry_power_sensors,
     get_role_binding,
     get_role_controls,
     get_role_power_sensor,
     has_role_binding,
-    iter_stored_device_bindings,
 )
 from ....cameras import camera_display_label, resolve_configured_cameras
 from ....coercion import opt_float, opt_str, safe_float
@@ -23,7 +23,6 @@ from ....const import (
     CONF_AI_TASK_ENTITY,
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_BASE_PHASE,
-    CONF_BINDING_POWER_SENSOR,
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CO2_SENSOR,
     CONF_DAY_TEMP_HIGH_C,
@@ -38,7 +37,6 @@ from ....const import (
     CONF_NOMINAL_PPFD_UMOL,
     CONF_OUTDOOR_HUMIDITY_SENSOR,
     CONF_OUTDOOR_WEATHER_ENTITY,
-    CONF_POWER_SENSOR,
     CONF_PPFD_SENSOR,
     CONF_RECIPE_NAME,
     CONF_SENSOR_PLACEMENTS,
@@ -812,18 +810,7 @@ def build_auxiliary_safety_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             )
         )
 
-    # Collect main tent power meter plus per-device binding power sensors (stored & subentries).
-    power_eids: list[str] = []
-    if main_pw := opt_str(opts.get(CONF_POWER_SENSOR)):
-        power_eids.append(main_pw)
-    for binding in iter_stored_device_bindings(ctx.entry.data):
-        if binding.power_sensor and binding.power_sensor not in power_eids:
-            power_eids.append(binding.power_sensor)
-    for sub in ctx.entry.runtime_data.coordinator.device_binding_subentries:
-        if (
-            sub_pw := opt_str(sub.data.get(CONF_BINDING_POWER_SENSOR))
-        ) is not None and sub_pw not in power_eids:
-            power_eids.append(sub_pw)
+    power_eids = collect_entry_power_sensors(ctx.entry)
     if power_eids:
         rows.append(
             make_row(

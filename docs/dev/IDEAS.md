@@ -174,7 +174,7 @@ and post-`v1.0` subsystems.
 
 - **Priority:** `P4` · **Effort:** Stage 1 `S` · Stage 2 `M` · Stage 3 `L` ·
   **Risk:** Stage 1 `Low` · Stage 2–3 `Medium` (public hosting & upkeep)
-- **Current state:** `tools/capture_screenshots.py` (~1,500 lines) already
+- **Current state:** `tools/capture_screenshots.py` (~2,800 lines) already
   boots real pinned HA (`tools/demo_config/`), completes onboarding, creates
   two growboxes, Lung Room, irrigation zone, and curing jars, and seeds journal
   and 24 h Recorder history — ~70% of a demo exists, wired only for fixed-clock

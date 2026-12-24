@@ -9,6 +9,7 @@ import type { ReactiveController, ReactiveControllerHost } from "lit";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { triggerBlobDownload } from "../../export_client.ts";
 import type { SettingsCardI18nKey } from "../../generated/i18n/settings_card.ts";
+import { writeTextToClipboard } from "../../shared/clipboard.ts";
 import { showToast } from "../../toast.ts";
 import type {
   HomeAssistant,
@@ -215,15 +216,12 @@ export class SettingsPortabilityController implements ReactiveController {
     const data = this.exportData;
     if (!data) return;
     const json = JSON.stringify(data, null, 2);
-    try {
-      await navigator.clipboard.writeText(json);
-      if (this._host.isConnected) {
-        showToast(this._opts.t("export_copied_toast"));
-      }
-    } catch (err) {
-      if (this._host.isConnected) {
-        this._opts.onError(`${this._opts.t("copy_error")} ${extractHaErrorMessage(err)}`);
-      }
+    const ok = await writeTextToClipboard(json);
+    if (!this._host.isConnected) return;
+    if (ok) {
+      showToast(this._opts.t("export_copied_toast"));
+    } else {
+      this._opts.onError(this._opts.t("copy_error"));
     }
   }
 

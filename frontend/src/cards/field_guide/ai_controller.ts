@@ -8,6 +8,7 @@
 import type { ReactiveController, ReactiveControllerHost } from "lit";
 
 import { extractHaErrorMessage } from "../../errors.ts";
+import { writeTextToClipboard } from "../../shared/clipboard.ts";
 import type { HomeAssistant, JournalAiMetadata, TentContext } from "../../types.ts";
 import { AI_MAX_PHOTOS, AI_MAX_TURNS } from "./constants.ts";
 import { canCaptureAiSnapshotNow, readLiveTent } from "./live.ts";
@@ -167,44 +168,6 @@ function createEmptyTentAiState(): TentAiState {
     savedEntry: null,
     savedCurrentThread: false,
   };
-}
-
-function copyViaExecCommand(text: string): boolean {
-  if (typeof document === "undefined" || typeof document.execCommand !== "function") {
-    return false;
-  }
-  const body = document.body;
-  if (!body) return false;
-  const textarea = document.createElement("textarea");
-  textarea.value = text;
-  textarea.setAttribute("readonly", "");
-  textarea.style.position = "fixed";
-  textarea.style.top = "-9999px";
-  textarea.style.left = "-9999px";
-  textarea.style.opacity = "0";
-  body.appendChild(textarea);
-  try {
-    textarea.select();
-    textarea.setSelectionRange(0, text.length);
-    return Boolean(document.execCommand("copy"));
-  } catch {
-    return false;
-  } finally {
-    textarea.remove();
-  }
-}
-
-async function writeTextToClipboard(text: string): Promise<boolean> {
-  const clipboard = typeof navigator !== "undefined" ? navigator.clipboard : null;
-  if (clipboard && typeof clipboard.writeText === "function") {
-    try {
-      await clipboard.writeText(text);
-      return true;
-    } catch {
-      // Fall through to execCommand fallback on HTTP / restricted clipboard permissions.
-    }
-  }
-  return copyViaExecCommand(text);
 }
 
 export class FieldGuideAiController implements ReactiveController {
@@ -648,7 +611,6 @@ export class FieldGuideAiController implements ReactiveController {
     ai.photoError = null;
     ai.saveOpen = false;
     ai.saveError = null;
-    ai.savedCurrentThread = false;
     this._host.requestUpdate();
     try {
       const { isAbortError, runGrowboxAiAnalysis } = await import("./ai_client.ts");
@@ -680,6 +642,7 @@ export class FieldGuideAiController implements ReactiveController {
         ai.turnCount = Number(result?.turn_number ?? 1);
         ai.maxTurns = Number(result?.max_turns ?? AI_MAX_TURNS);
         ai.followupText = "";
+        ai.savedCurrentThread = false;
         // Retain turn-1 resized photos in memory only for optional user opt-in on Save to journal.
         ai.lastRunPhotos = photosToUpload;
         // Remove submitted drafts from the composer strip; retain on error for easy retry.

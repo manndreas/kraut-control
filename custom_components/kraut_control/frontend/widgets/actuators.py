@@ -61,6 +61,7 @@ from .common import (
     _not_found_empty_message,
     _resolve_entry_for_widget,
     read_tent_climate_probes,
+    resolve_limit_setting_key,
 )
 
 _ROLE_ICONS: Final[dict[ActuatorRole, str]] = {
@@ -420,34 +421,10 @@ def _resolve_limit_setting_entity_id(
     entity_map: dict[str, str],
 ) -> str | None:
     """Resolve the CONFIG number/switch entity ID governing ``limit`` for one-tap more-info."""
-    key: str | None = None
-    subentry_id: str | None = None
-    if role is ActuatorRole.EXHAUST_FAN:
-        key = {
-            "user_max": "max_exhaust_speed",
-            "user_min": "min_exhaust_speed",
-            "quiet_hours": "quiet_hours_enabled",
-        }.get(limit.kind)
-    elif role is ActuatorRole.CIRCULATION_FAN:
-        key = {
-            "user_max": "max_circulation_speed",
-            "user_min": "min_circulation_speed",
-            "quiet_hours": "quiet_hours_enabled",
-        }.get(limit.kind)
-    elif role is ActuatorRole.GROW_LIGHT:
-        key = "max_light_intensity" if limit.kind == "light_max" else None
-    elif role is ActuatorRole.ROOM_VENTILATION and lung_subentry_id is not None:
-        subentry_id = lung_subentry_id
-        if limit.kind == "quiet_hours":
-            key = "lung_room_quiet_max_ventilation"
-        elif limit.kind == "lung_room_cap":
-            key = (
-                "lung_room_min_ventilation"
-                if limit.unconstrained_pct < limit.applied_pct
-                else "lung_room_max_ventilation"
-            )
-    if key is None:
+    key = resolve_limit_setting_key(role, limit, for_entity=True)
+    if key is None or (role is ActuatorRole.ROOM_VENTILATION and lung_subentry_id is None):
         return None
+    subentry_id = lung_subentry_id if role is ActuatorRole.ROOM_VENTILATION else None
     return _lookup_entity_id(
         entity_reg,
         entry_id,

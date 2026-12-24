@@ -140,7 +140,7 @@ function miniSugarLeaf(cx, cy, len, w, rot, fill, stroke) {
 }
 
 /**
- * Calm, closed 6-bract nested botanical cannabis cola (Variant 1: Nested Bract Cone)
+ * Calm, closed 6-bract nested botanical kraut cola (Variant 1: Nested Bract Cone)
  * for chapter diagrams (Ch. 00, Ch. 01 & Ch. 06).
  */
 function miniColaCluster(cx, cy, scale = 1, tone = "green") {

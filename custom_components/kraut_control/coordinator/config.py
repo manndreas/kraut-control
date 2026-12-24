@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime, time, timedelta
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -139,6 +139,28 @@ def _should_suppress_reload(entry: ConfigEntry[Any]) -> bool:
     return entry.state is ConfigEntryState.LOADED and bool(entry.update_listeners)
 
 
+def _run_in_place_update(
+    entry: ConfigEntry[Any],
+    coordinator: _ReloadSuppressible | None,
+    mutate: Callable[[], bool],
+) -> bool:
+    """Run ``mutate`` with rollback-safe reload suppression for loaded entries."""
+    # Arm only for LOADED entries with active update listeners and roll back on no-op or
+    # exception so a leftover suppression token can never swallow a subsequent real reload.
+    armed = coordinator is not None and _should_suppress_reload(entry)
+    if armed and coordinator is not None:
+        coordinator.suppress_next_reload()
+    try:
+        changed = mutate()
+    except Exception:
+        if armed and coordinator is not None:
+            coordinator.consume_reload_suppression()
+        raise
+    if armed and coordinator is not None and not changed:
+        coordinator.consume_reload_suppression()
+    return changed
+
+
 def update_entry_in_place(
     hass: HomeAssistant,
     entry: ConfigEntry[Any],
@@ -148,24 +170,15 @@ def update_entry_in_place(
     coordinator: _ReloadSuppressible | None = None,
 ) -> bool:
     """Update ``entry`` data/options in place without triggering a spurious entry reload."""
-    # Arm only for LOADED entries with active update listeners and roll back on no-op or
-    # exception so a leftover suppression token can never swallow a subsequent real reload.
-    armed = coordinator is not None and _should_suppress_reload(entry)
-    if armed and coordinator is not None:
-        coordinator.suppress_next_reload()
-    try:
-        changed = hass.config_entries.async_update_entry(
+    return _run_in_place_update(
+        entry,
+        coordinator,
+        lambda: hass.config_entries.async_update_entry(
             entry,
             data=Undefined if data is None else data,
             options=Undefined if options is None else options,
-        )
-    except Exception:
-        if armed and coordinator is not None:
-            coordinator.consume_reload_suppression()
-        raise
-    if armed and coordinator is not None and not changed:
-        coordinator.consume_reload_suppression()
-    return changed
+        ),
+    )
 
 
 def update_subentry_in_place(
@@ -177,18 +190,11 @@ def update_subentry_in_place(
     coordinator: _ReloadSuppressible | None = None,
 ) -> bool:
     """Update ``subentry`` data in place without triggering a spurious entry reload."""
-    armed = coordinator is not None and _should_suppress_reload(entry)
-    if armed and coordinator is not None:
-        coordinator.suppress_next_reload()
-    try:
-        updated = hass.config_entries.async_update_subentry(entry, subentry, data=dict(data))
-    except Exception:
-        if armed and coordinator is not None:
-            coordinator.consume_reload_suppression()
-        raise
-    if armed and coordinator is not None and not updated:
-        coordinator.consume_reload_suppression()
-    return updated
+    return _run_in_place_update(
+        entry,
+        coordinator,
+        lambda: hass.config_entries.async_update_subentry(entry, subentry, data=dict(data)),
+    )
 
 
 def sanitize_duration_minutes(

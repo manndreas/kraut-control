@@ -11,6 +11,7 @@ from homeassistant.util import dt as dt_util
 from ....cameras import resolve_configured_cameras
 from ....coercion import safe_float
 from ....const import CONF_PPFD_SENSOR
+from ....coordinator.config import update_entry_in_place
 from ....engine import LightIntensityMode
 from ....i18n import format_number, normalize_language, t, t_section
 from ....identifiers import entry_display_name
@@ -147,27 +148,6 @@ def _check_entry_preconditions(
         )
 
 
-def _apply_options_in_place(
-    hass: HomeAssistant,
-    entry: KrautControlConfigEntry,
-    new_opts: dict[str, Any],
-) -> bool:
-    """Persist ``entry.options`` without triggering a full config-entry reload."""
-    coord = entry.runtime_data.coordinator
-    armed = bool(entry.update_listeners)
-    if armed:
-        coord.suppress_next_reload()
-    try:
-        changed = hass.config_entries.async_update_entry(entry, options=new_opts)
-    except Exception:
-        if armed:
-            coord.consume_reload_suppression()
-        raise
-    if armed and not changed:
-        coord.consume_reload_suppression()
-    return changed
-
-
 def _serialize_export_value(
     spec: SettingValueSpec, value: SettingScalarValue
 ) -> SettingScalarValue:
@@ -204,7 +184,12 @@ async def async_update_setting_action(
         if not loaded:
             raise SettingValidationError("growbox_not_found", "No loaded KrautControl growbox.")
         for item in loaded:
-            _apply_options_in_place(hass, item, {**item.options, spec.option_key: validated})
+            update_entry_in_place(
+                hass,
+                item,
+                options={**item.options, spec.option_key: validated},
+                coordinator=item.runtime_data.coordinator,
+            )
         if spec.sync_sidebar:
             await async_sync_sidebar_dashboard(hass)
         async_notify_frontend_update(hass, topic="config")
@@ -256,16 +241,7 @@ async def async_update_setting_action(
             "reloaded": bool(changed and entry.update_listeners),
         }
 
-    if unset_key:
-        new_opts = dict(entry.options)
-        new_opts.pop(spec.option_key, None)
-        _apply_options_in_place(hass, entry, new_opts)
-        await coord.async_refresh()
-    else:
-        await coord.async_update_option_value(spec.option_key, validated)
-    if spec.sync_sidebar:
-        await async_sync_sidebar_dashboard(hass)
-    async_notify_frontend_update(hass, entry_id=entry.entry_id, topic="config")
+    await coord.async_update_option_value(spec.option_key, validated, unset=unset_key)
     return {
         "ok": True,
         "entry_id": entry.entry_id,
@@ -469,7 +445,12 @@ async def async_import_settings_action(
     if requires_reload:
         hass.config_entries.async_update_entry(entry, options=new_opts)
     else:
-        _apply_options_in_place(hass, entry, new_opts)
+        update_entry_in_place(
+            hass,
+            entry,
+            options=new_opts,
+            coordinator=entry.runtime_data.coordinator,
+        )
         await entry.runtime_data.coordinator.async_refresh()
         if needs_sidebar_sync:
             await async_sync_sidebar_dashboard(hass)

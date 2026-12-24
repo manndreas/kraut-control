@@ -1867,19 +1867,37 @@ async def test_settings_import_coupled_min_max_validation_and_reload_unset_on_de
     assert res["reloaded"] is True
     assert CONF_NOMINAL_PPFD_UMOL not in entry.options
 
-    # 5. _apply_options_in_place consumes reload suppression cleanly on no-op or error.
-    from custom_components.kraut_control.frontend.widgets.settings import (
-        _apply_options_in_place,
-    )
+    # 5. update_entry_in_place consumes reload suppression cleanly on no-op or error.
+    from custom_components.kraut_control.coordinator.config import update_entry_in_place
 
-    assert _apply_options_in_place(hass, entry, dict(entry.options)) is False
+    coord = entry.runtime_data.coordinator
+    assert (
+        update_entry_in_place(hass, entry, options=dict(entry.options), coordinator=coord) is False
+    )
     with (
         patch.object(
             hass.config_entries, "async_update_entry", side_effect=RuntimeError("write fail")
         ),
         pytest.raises(RuntimeError, match="write fail"),
     ):
-        _apply_options_in_place(hass, entry, {**entry.options, CONF_FUSION_STRATEGY: "worst_case"})
+        update_entry_in_place(
+            hass,
+            entry,
+            options={**entry.options, CONF_FUSION_STRATEGY: "worst_case"},
+            coordinator=coord,
+        )
+    with (
+        patch.object(
+            hass.config_entries, "async_update_entry", side_effect=RuntimeError("unarmed fail")
+        ),
+        pytest.raises(RuntimeError, match="unarmed fail"),
+    ):
+        update_entry_in_place(
+            hass,
+            entry,
+            options={**entry.options, CONF_FUSION_STRATEGY: "worst_case"},
+            coordinator=None,
+        )
 
 
 async def test_settings_hub_per_device_power_sensors_camera_export_and_substrate_pulse_defaults(
@@ -1892,6 +1910,7 @@ async def test_settings_hub_per_device_power_sensors_camera_export_and_substrate
         CONF_BINDING_POWER_SENSOR,
         CONF_DEVICE_BINDINGS,
         CONF_PULSE_SECONDS,
+        CONF_PUMP_POWER_SENSOR,
         SUBENTRY_TYPE_DEVICE_BINDING,
     )
     from custom_components.kraut_control.engine import SubstrateType, get_substrate_profile
@@ -1903,6 +1922,7 @@ async def test_settings_hub_per_device_power_sensors_camera_export_and_substrate
     hass.states.async_set("fan.drift_circ", "on")
     hass.states.async_set("sensor.drift_circ_power", "24.0", {"friendly_name": "Circ Power"})
     hass.states.async_set("valve.drift_coco", "closed", {"supported_features": 0})
+    hass.states.async_set("sensor.drift_pump_power", "18.0", {"friendly_name": "Pump Power"})
 
     coco_default_pulse = get_substrate_profile(SubstrateType.COCO_ROCKWOOL).pulse_seconds
     entry = make_growbox_entry(
@@ -1947,6 +1967,7 @@ async def test_settings_hub_per_device_power_sensors_camera_export_and_substrate
                         CONF_SUBSTRATE_TYPE: SubstrateType.COCO_ROCKWOOL.value,
                         CONF_IRRIGATION_MODE: "interval",
                         CONF_PULSE_SECONDS: coco_default_pulse,
+                        CONF_PUMP_POWER_SENSOR: "sensor.drift_pump_power",
                     }
                 ),
             },
@@ -1969,8 +1990,10 @@ async def test_settings_hub_per_device_power_sensors_camera_export_and_substrate
     assert "power_sensors" in aux_rows
     assert "LED Power" in aux_rows["power_sensors"]["value_display"]
     assert "Circ Power" in aux_rows["power_sensors"]["value_display"]
+    assert "Pump Power" in aux_rows["power_sensors"]["value_display"]
     assert "sensor.drift_led_power" in aux_rows["power_sensors"]["keywords"]
     assert "sensor.drift_circ_power" in aux_rows["power_sensors"]["keywords"]
+    assert "sensor.drift_pump_power" in aux_rows["power_sensors"]["keywords"]
 
     # 2. Camera & Export group remains configured and inline-editable even without cameras/auto-export.
     cam_group = groups["camera_export"]
@@ -2220,3 +2243,98 @@ async def test_settings_hub_ux_redesign_metadata_active_limits_inactive_groups_a
         lr_grp = by_name[tent_name]["lung_room"]
         assert lr_grp.get("room_key") == "grow_room"
         assert set(lr_grp.get("shared_tents") or []) == {"UX Tent 1", "UX Tent 2"}
+
+
+async def test_sidebar_sync_driven_by_catalog_without_duplicate_notifications(
+    hass: HomeAssistant,
+) -> None:
+    """Verify catalog-driven sidebar sync, single notify/sync per update, and limit key SSOT."""
+    from unittest.mock import AsyncMock, patch
+
+    from custom_components.kraut_control.const import CONF_AUTOFLOWER_HOURS_ON
+    from custom_components.kraut_control.engine import ActuatorRole, LimitInfo
+    from custom_components.kraut_control.frontend.widgets.common import (
+        resolve_limit_setting_key,
+    )
+    from custom_components.kraut_control.frontend.widgets.settings import (
+        async_update_setting_action,
+    )
+
+    hass.states.async_set("sensor.sync_t", "24.0")
+    hass.states.async_set("sensor.sync_h", "55.0")
+    entry = make_growbox_entry(
+        name="Sync Tent",
+        temp_sensors=("sensor.sync_t",),
+        humidity_sensors=("sensor.sync_h",),
+        initial_phase="early_veg",
+        operating_mode="autopilot",
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coord = entry.runtime_data.coordinator
+
+    # 1. Option with sync_sidebar=True in catalog (previously omitted from coordinator list) syncs sidebar.
+    with patch(
+        "custom_components.kraut_control.coordinator.async_sync_sidebar_dashboard",
+        new_callable=AsyncMock,
+    ) as coord_sync:
+        await coord.async_update_option_value(CONF_AUTOFLOWER_HOURS_ON, 20)
+        assert coord_sync.await_count == 1
+
+    # 2. Settings Hub write delegates to coordinator without duplicating sidebar sync or WS notify.
+    with (
+        patch(
+            "custom_components.kraut_control.coordinator.async_sync_sidebar_dashboard",
+            new_callable=AsyncMock,
+        ) as coord_sync,
+        patch(
+            "custom_components.kraut_control.frontend.widgets.settings.actions.async_sync_sidebar_dashboard",
+            new_callable=AsyncMock,
+        ) as action_sync,
+        patch(
+            "custom_components.kraut_control.coordinator.async_notify_frontend_update",
+        ) as coord_notify,
+        patch(
+            "custom_components.kraut_control.frontend.widgets.settings.actions.async_notify_frontend_update",
+        ) as action_notify,
+    ):
+        res = await async_update_setting_action(
+            hass,
+            entry_id=entry.entry_id,
+            key="vpd_offset",
+            value=0.1,
+        )
+        assert res["ok"] is True
+        assert coord_sync.await_count == 1
+        assert action_sync.await_count == 0
+        config_notifies = [
+            call for call in coord_notify.call_args_list if call.kwargs.get("topic") == "config"
+        ]
+        assert len(config_notifies) == 1
+        assert action_notify.call_count == 0
+
+    # 3. Shared resolve_limit_setting_key covers Hub vs entity-key fallback and unknown limits.
+    quiet_lim = LimitInfo(kind="quiet_hours", unconstrained_pct=80.0, applied_pct=50.0)
+    assert resolve_limit_setting_key(ActuatorRole.EXHAUST_FAN, quiet_lim) == "quiet_max_fan_pct"
+    assert (
+        resolve_limit_setting_key(ActuatorRole.EXHAUST_FAN, quiet_lim, for_entity=True)
+        == "quiet_hours_enabled"
+    )
+    min_dim = LimitInfo(kind="light_min_dim", unconstrained_pct=5.0, applied_pct=15.0)
+    assert resolve_limit_setting_key(ActuatorRole.GROW_LIGHT, min_dim) == "min_dim_percent"
+    assert (
+        resolve_limit_setting_key(ActuatorRole.GROW_LIGHT, min_dim, for_entity=True)
+        == "min_dim_percent"
+    )
+    room_min = LimitInfo(kind="lung_room_cap", unconstrained_pct=10.0, applied_pct=25.0)
+    room_max = LimitInfo(kind="lung_room_cap", unconstrained_pct=90.0, applied_pct=70.0)
+    assert (
+        resolve_limit_setting_key(ActuatorRole.ROOM_VENTILATION, room_min)
+        == "lung_room_min_ventilation"
+    )
+    assert (
+        resolve_limit_setting_key(ActuatorRole.ROOM_VENTILATION, room_max)
+        == "lung_room_max_ventilation"
+    )
+    assert resolve_limit_setting_key(ActuatorRole.HEATER, quiet_lim) is None

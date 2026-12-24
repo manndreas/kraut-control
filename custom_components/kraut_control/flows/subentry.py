@@ -50,11 +50,15 @@ from ..const import (
     CONF_ODOR_NEGATIVE_PRESSURE_ENABLED,
     CONF_PULSE_SECONDS,
     CONF_RECIPE_NAME,
+    CONF_ROOM_CLIMATE,
+    CONF_ROOM_DEHUMIDIFIER,
     CONF_ROOM_EXTRACT_FAN,
+    CONF_ROOM_HUMIDIFIER,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_NAME,
     CONF_ROOM_TEMP_SENSORS,
     CONF_ROOM_VENTILATION_ENTITY,
+    CONF_SHADING_COVERS,
     CONF_SHARED_LUNG_ROOM_SOURCE,
     CONF_SOIL_MOISTURE_SENSOR,
     CONF_STANDBY_BASELINE_FAN_PCT,
@@ -64,6 +68,7 @@ from ..const import (
     CONF_TARGET_RH_LOW_PCT,
     CONF_TARGET_VPD_HIGH_KPA,
     CONF_TARGET_VPD_LOW_KPA,
+    CONF_WINDOW_SENSORS,
     CONF_ZONE_NAME,
     DEFAULT_LUNG_ROOM_MAX_TEMP_C,
     DEFAULT_LUNG_ROOM_MIN_TEMP_C,
@@ -92,7 +97,11 @@ from ..const import (
 )
 from ..engine.models import StandbyReleasePolicy
 from ..identifiers import config_entry_unique_id, friendly_entity_name
-from ..lung_room_siblings import iter_lung_room_siblings
+from ..lung_room_siblings import (
+    iter_lung_room_siblings,
+    lung_room_key,
+    normalize_lung_room_name,
+)
 from .helpers import (
     build_curing_container_schema,
     build_device_binding_schema,
@@ -128,13 +137,13 @@ def _discover_shareable_lung_rooms(
 
 
 _LUNG_ROOM_OPTIONAL_ENTITIES = (
-    "window_sensors",
-    "room_ventilation_entity",
-    "room_extract_fan",
-    "room_dehumidifier",
-    "room_humidifier",
-    "room_climate",
-    "shading_covers",
+    CONF_WINDOW_SENSORS,
+    CONF_ROOM_VENTILATION_ENTITY,
+    CONF_ROOM_EXTRACT_FAN,
+    CONF_ROOM_DEHUMIDIFIER,
+    CONF_ROOM_HUMIDIFIER,
+    CONF_ROOM_CLIMATE,
+    CONF_SHADING_COVERS,
 )
 
 _LUNG_ROOM_SECTIONS = (
@@ -278,9 +287,7 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
             flat_input = flatten_sections(user_input, _LUNG_ROOM_SECTIONS)
             raw_room_name = str(flat_input.get(CONF_ROOM_NAME, "")).strip()
             candidate = self._merge_lung_room_input(subentry.data, flat_input, raw_room_name)
-            old_room_key = config_entry_unique_id(
-                str(subentry.data.get(CONF_ROOM_NAME, subentry.title))
-            )
+            old_room_key = lung_room_key(subentry)
             room_name, errors = _validate_lung_room_input(
                 self.hass,
                 entry,
@@ -348,9 +355,7 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
                 if self._is_reconfigure:
                     entry = self._get_entry()
                     subentry = self._get_reconfigure_subentry()
-                    old_room_key = config_entry_unique_id(
-                        str(subentry.data.get(CONF_ROOM_NAME, subentry.title))
-                    )
+                    old_room_key = lung_room_key(subentry)
                     _sync_shared_lung_room_siblings(
                         self.hass,
                         source_entry_id=entry.entry_id,
@@ -858,21 +863,16 @@ def _has_conflicting_lung_room_name(
     ignore_room_key: str | None = None,
 ) -> bool:
     """Return True if another growbox owns a distinct Lung Room with the same normalized key."""
-    new_key = config_entry_unique_id(room_name)
-    for other_entry in hass.config_entries.async_entries(DOMAIN):
-        if other_entry.entry_id == exclude_entry_id:
+    new_key = normalize_lung_room_name(room_name)
+    if new_key is None:
+        return False
+    for _, other_sub in iter_lung_room_siblings(hass, exclude_entry_id=exclude_entry_id):
+        other_key = lung_room_key(other_sub)
+        # Ignore sibling tents that already share the Lung Room being reconfigured.
+        if ignore_room_key is not None and other_key == ignore_room_key:
             continue
-        for other_sub in other_entry.subentries.values():
-            if other_sub.subentry_type != SUBENTRY_TYPE_LUNG_ROOM:
-                continue
-            other_key = config_entry_unique_id(
-                str(other_sub.data.get(CONF_ROOM_NAME, other_sub.title))
-            )
-            # Ignore sibling tents that already share the Lung Room being reconfigured.
-            if ignore_room_key is not None and other_key == ignore_room_key:
-                continue
-            if other_key == new_key:
-                return True
+        if other_key == new_key:
+            return True
     return False
 
 

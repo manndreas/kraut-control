@@ -20,6 +20,7 @@ import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { JOURNAL_CARD_I18N, type JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import { formatDashSep } from "../../shared/format.ts";
+import { matchesSearchTokens } from "../../shared/search.ts";
 import { KC_TRICHOME_STYLES } from "../../shared/trichome.ts";
 import {
   KC_ALERT_STYLES,
@@ -1065,7 +1066,7 @@ export class KrautControlJournalCard extends LitElement {
 
   private _matchesTimelineFilters(
     item: JournalTimelineItem,
-    queryLower: string,
+    searchQuery: string,
     selectedTagLower: string | null,
   ): boolean {
     if (this._selectedPhaseFilter && item.phase !== this._selectedPhaseFilter) return false;
@@ -1083,23 +1084,23 @@ export class KrautControlJournalCard extends LitElement {
       return false;
     }
     if (this._starredOnly && !item.starred) return false;
-    if (queryLower && !this._matchesSearch(item, queryLower)) return false;
+    if (searchQuery && !this._matchesSearch(item, searchQuery)) return false;
     return true;
   }
 
   private _getOrderedTimelineItems(
     allItems: readonly JournalTimelineItem[],
   ): JournalTimelineItem[] {
-    const queryLower = this._searchQuery.trim().toLowerCase();
+    const searchQuery = this._searchQuery.trim();
     const selectedTagLower = this._selectedTagFilter?.toLowerCase() ?? null;
     const filteredItems = allItems.filter((item) =>
-      this._matchesTimelineFilters(item, queryLower, selectedTagLower),
+      this._matchesTimelineFilters(item, searchQuery, selectedTagLower),
     );
     return this._newestFirst ? filteredItems : [...filteredItems].reverse();
   }
 
-  private _matchesSearch(item: JournalTimelineItem, queryLower: string): boolean {
-    if (!queryLower) return true;
+  private _matchesSearch(item: JournalTimelineItem, searchQuery: string): boolean {
+    if (!searchQuery) return true;
     const camLabels = (item.media || []).map((m) => m.camera_label).filter(Boolean);
     const hay = [
       item.text,
@@ -1111,13 +1112,12 @@ export class KrautControlJournalCard extends LitElement {
       item.phase,
     ]
       .filter(Boolean)
-      .join(" ")
-      .toLowerCase();
-    return hay.includes(queryLower);
+      .join(" ");
+    return matchesSearchTokens(hay, searchQuery);
   }
 
-  private _matchesSnapshotSearch(snap: JournalSnapshotItem, queryLower: string): boolean {
-    if (!queryLower) return true;
+  private _matchesSnapshotSearch(snap: JournalSnapshotItem, searchQuery: string): boolean {
+    if (!searchQuery) return true;
     const hay = [
       snap.phase_label,
       snap.phase,
@@ -1128,9 +1128,8 @@ export class KrautControlJournalCard extends LitElement {
       ...(snap.tags || []),
     ]
       .filter(Boolean)
-      .join(" ")
-      .toLowerCase();
-    return hay.includes(queryLower);
+      .join(" ");
+    return matchesSearchTokens(hay, searchQuery);
   }
 
   protected override render(): TemplateResult {
@@ -1188,7 +1187,7 @@ export class KrautControlJournalCard extends LitElement {
     const multiCamera = cameras.length >= 2;
     const starredEntryCount = allItems.filter((item) => Boolean(item.starred)).length;
     const starredSnapCount = allSnapshots.filter((s) => Boolean(s.starred)).length;
-    const queryLower = this._searchQuery.trim().toLowerCase();
+    const searchQuery = this._searchQuery.trim();
     const filterTags = this._buildFilterTags(payload, allItems);
     const selectedTagLower = this._selectedTagFilter?.toLowerCase() ?? null;
 
@@ -1210,7 +1209,7 @@ export class KrautControlJournalCard extends LitElement {
         }
         if (this._selectedCameraId && snap.camera_id !== this._selectedCameraId) return false;
         if (this._starredOnly && !snap.starred) return false;
-        if (queryLower && !this._matchesSnapshotSearch(snap, queryLower)) return false;
+        if (searchQuery && !this._matchesSnapshotSearch(snap, searchQuery)) return false;
         return true;
       });
     const orderedSnapshots = this._newestFirst ? [...indexedSnapshots].reverse() : indexedSnapshots;
@@ -1258,7 +1257,7 @@ export class KrautControlJournalCard extends LitElement {
       ? cameras.find((c) => c.entity_id === this._selectedCameraId)?.label || this._selectedCameraId
       : null;
     const drawerFilterCount =
-      (queryLower ? 1 : 0) +
+      (searchQuery ? 1 : 0) +
       (this._selectedTagFilter ? 1 : 0) +
       (this._filter === "all" && this._photosOnly ? 1 : 0);
     const activeFilterCount =
@@ -1268,7 +1267,7 @@ export class KrautControlJournalCard extends LitElement {
       (selectedCameraLabel ? 1 : 0) +
       (this._starredOnly ? 1 : 0) +
       (this._photosOnly ? 1 : 0) +
-      (queryLower ? 1 : 0);
+      (searchQuery ? 1 : 0);
     const showStarToggle = starredEntryCount > 0 || starredSnapCount > 0 || this._starredOnly;
     const showPhotosOnlyInDrawer =
       this._filter === "all" && (allSnapshots.length > 0 || this._photosOnly);
@@ -1653,8 +1652,8 @@ export class KrautControlJournalCard extends LitElement {
           selectedCameraLabel,
           starredOnly: this._starredOnly,
           photosOnly: this._photosOnly,
-          queryLower,
-          searchQueryTrimmed: this._searchQuery.trim(),
+          queryLower: searchQuery.toLowerCase(),
+          searchQueryTrimmed: searchQuery,
           activeFilterCount,
           labels: L,
           onClearPhase: () => {

@@ -168,28 +168,15 @@ variables:
     {{ camera_scope if camera_scope in ['primary', 'all'] else 'primary' }}
 
 actions:
-  - if:
-      - condition: template
-        value_template: "{{ (ai_task_entity | default('', true) | trim) != '' }}"
-    then:
-      - action: kraut_control.analyze_growbox
-        target:
-          entity_id: "{{ growbox_entity }}"
-        data:
-          ai_task_entity: "{{ ai_task_entity | default('', true) | trim }}"
-          focus: "{{ custom_focus | default('', true) | trim }}"
-          camera_scope: "{{ resolved_camera_scope }}"
-          include_sections: "{{ ai_sections }}"
-        response_variable: ai_response
-    else:
-      - action: kraut_control.analyze_growbox
-        target:
-          entity_id: "{{ growbox_entity }}"
-        data:
-          focus: "{{ custom_focus | default('', true) | trim }}"
-          camera_scope: "{{ resolved_camera_scope }}"
-          include_sections: "{{ ai_sections }}"
-        response_variable: ai_response
+  - action: kraut_control.analyze_growbox
+    target:
+      entity_id: "{{ growbox_entity }}"
+    data:
+      ai_task_entity: "{{ ai_task_entity | default('', true) | trim }}"
+      focus: "{{ custom_focus | default('', true) | trim }}"
+      camera_scope: "{{ resolved_camera_scope }}"
+      include_sections: "{{ ai_sections }}"
+    response_variable: ai_response
 
   - variables:
       ai_report: "{{ ai_response.analysis | default('No AI response returned.', true) }}"

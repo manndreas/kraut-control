@@ -3,6 +3,7 @@
  * sub-block helpers for `custom:kraut-control-settings-card`.
  */
 
+import { slugifyFilename } from "../../export_client.ts";
 import {
   SETTINGS_CARD_I18N,
   type SettingsCardI18nKey,
@@ -832,11 +833,7 @@ export function formatImportValidationCode(
 
 /** Build a clean filename for downloading per-growbox settings JSON. */
 export function buildExportFilename(growboxName: string): string {
-  const slug = growboxName
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  return `kraut-control-settings-${slug || "growbox"}.json`;
+  return `kraut-control-settings-${slugifyFilename(growboxName)}.json`;
 }
 
 export type ParsedImportJson =

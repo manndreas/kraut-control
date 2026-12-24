@@ -707,6 +707,7 @@ test("kraut-control-settings-card supports master-detail rail, scope selector, s
 
 test("settings export/import helpers cover confirmation rules, display formatting, filenames, and JSON parsing", () => {
   assert.equal(buildExportFilename("Flower Tent #1!"), "kraut-control-settings-flower-tent-1.json");
+  assert.equal(buildExportFilename("Blüte Zelt #1"), "kraut-control-settings-blute-zelt-1.json");
   assert.equal(buildExportFilename("!!!"), "kraut-control-settings-growbox.json");
 
   assert.deepEqual(parseImportJson('{"a": 1}'), { ok: true, data: { a: 1 } });
@@ -3006,4 +3007,71 @@ test("settings helpers cover rail bucketing, pairing edge cases, active limits, 
   );
   assert.equal(globalSearch.length, 1);
   assert.equal(globalSearch[0].scopeId, "global");
+});
+
+test("SettingsPortabilityController copyExportJson uses HTTP execCommand fallback and reports failure cleanly", async () => {
+  const { SettingsPortabilityController } = await import(
+    "../src/cards/settings/portability_controller.ts"
+  );
+  const errors: Array<string | null> = [];
+  const host = {
+    isConnected: true,
+    shadowRoot: null,
+    addController: () => {},
+    removeController: () => {},
+    requestUpdate: () => {},
+    updateComplete: Promise.resolve(true),
+  };
+  const ctrl = new SettingsPortabilityController(host, {
+    getHass: () => null,
+    getLang: () => "en",
+    t: (key) => String(key),
+    onError: (msg) => errors.push(msg),
+    onAfterImportApplied: () => {},
+  });
+  ctrl.exportData = {
+    schema_version: 1,
+    exported_at_utc: "2026-06-15T12:00:00Z",
+    growbox: "Blüte Zelt",
+    entry_id: "e1",
+    diff_count: 1,
+    diff: { vpd_offset: 0.1 },
+    all_settings: { vpd_offset: 0.1 },
+  };
+
+  const origClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const origExec = (document as unknown as Record<string, unknown>).execCommand;
+  try {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async () => {
+          throw new Error("HTTP insecure context");
+        },
+      },
+    });
+    let execCalled = false;
+    (document as unknown as Record<string, unknown>).execCommand = (cmd: string) => {
+      execCalled = cmd === "copy";
+      return true;
+    };
+    await ctrl.copyExportJson();
+    assert.equal(execCalled, true);
+    assert.deepEqual(errors, []);
+
+    (document as unknown as Record<string, unknown>).execCommand = () => false;
+    await ctrl.copyExportJson();
+    assert.deepEqual(errors, ["copy_error"]);
+  } finally {
+    if (origClipboard) {
+      Object.defineProperty(navigator, "clipboard", origClipboard);
+    } else {
+      delete (navigator as unknown as Record<string, unknown>).clipboard;
+    }
+    if (origExec !== undefined) {
+      (document as unknown as Record<string, unknown>).execCommand = origExec;
+    } else {
+      delete (document as unknown as Record<string, unknown>).execCommand;
+    }
+  }
 });

@@ -39,7 +39,7 @@ help:
 	@echo "  make svg-gen         Regenerate docs/images/guide/*.svg and README architecture SVGs"
 	@echo "  make svg-check       Verify generated handbook and README SVGs are in sync without writing"
 	@echo "  make brand-assets    Regenerate brand SVGs (docs/images/brand/) and banner/HA brand PNGs"
-	@echo "  make ws-types        Regenerate frontend/src/generated/ws_types.ts from frontend/schemas.py"
+	@echo "  make ws-types        Regenerate frontend/src/generated/ws_types.ts from frontend/schemas/"
 	@echo "  make export-schema   Regenerate docs/schemas/grow-report.v1.schema.json from runs/export_schema.py"
 	@echo "  make i18n-sync       Sync translations/en.json & generated/i18n/*.ts and validate locale parity"
 	@echo "  make i18n-check      Verify translations, Hassfest rules, locale parity, and generated/i18n/*.ts without writing"

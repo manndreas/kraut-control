@@ -7,14 +7,8 @@ from typing import Any
 
 from homeassistant.helpers import entity_registry as er
 
-from ...bindings import iter_stored_device_bindings
-from ...coercion import opt_str
-from ...const import (
-    CONF_BINDING_POWER_SENSOR,
-    CONF_POWER_SENSOR,
-    CONF_PUMP_POWER_SENSOR,
-    CONF_ROOM_NAME,
-)
+from ...bindings import collect_entry_power_sensors
+from ...const import CONF_ROOM_NAME
 from ...identifiers import config_entry_unique_id, entry_display_name
 from ...models import KrautControlConfigEntry
 from ..field_guide import cockpit_guide_heading
@@ -174,20 +168,7 @@ def _build_energy_section(
         "heading_style": "title",
         "icon": "mdi:lightning-bolt-outline",
     }
-    power_sensors: list[str] = []
-
-    def _add_power(raw_eid: Any) -> None:
-        if (eid := opt_str(raw_eid)) is not None and eid not in power_sensors:
-            power_sensors.append(eid)
-
-    _add_power(entry.options.get(CONF_POWER_SENSOR))
-    for binding in iter_stored_device_bindings(entry.data):
-        _add_power(binding.power_sensor)
-    coord = entry.runtime_data.coordinator
-    for irr_sub in coord.irrigation_zone_subentries:
-        _add_power(irr_sub.data.get(CONF_PUMP_POWER_SENSOR))
-    for bind_sub in coord.device_binding_subentries:
-        _add_power(bind_sub.data.get(CONF_BINDING_POWER_SENSOR))
+    power_sensors = collect_entry_power_sensors(entry)
     if power_sensors:
         heading["badges"] = [{"type": "entity", "entity": eid} for eid in power_sensors]
     return {
