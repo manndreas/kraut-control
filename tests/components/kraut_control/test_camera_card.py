@@ -466,3 +466,75 @@ async def test_camera_overview_dark_guard_uses_live_targets_after_phase_switch(
     assert payload["capture_block_reason"] == "dark_period_flowering"
     assert payload["dark_period_light_leak_guard"] is True
     assert payload["can_capture_snapshot_now"] is False
+
+
+async def test_camera_card_shared_photo_star_unstar_consistency(
+    hass: HomeAssistant,
+) -> None:
+    """Shared photo starred on a linked note reports that note's entry_id so Unstar works (H3)."""
+    hass.states.async_set("sensor.st_temp", "24.0")
+    hass.states.async_set("sensor.st_rh", "54.0")
+    hass.states.async_set("light.st_lamp", "on")
+    hass.states.async_set("camera.st_top", "idle")
+
+    entry = make_growbox_entry(
+        name="Star Shared Tent",
+        temp_sensors=("sensor.st_temp",),
+        humidity_sensors=("sensor.st_rh",),
+        grow_light="light.st_lamp",
+        initial_phase=GrowthPhase.EARLY_FLOWER.value,
+        operating_mode=OperatingMode.AUTOPILOT.value,
+        options={CONF_TENT_CAMERAS: [{"entity_id": "camera.st_top", "label": "Top"}]},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    now = datetime(2026, 8, 12, 12, 0, tzinfo=UTC)
+    shared_path = "snapshots/star_shared_tent/run_001/day010.jpg"
+    shared_media = JournalMedia(
+        file_path=shared_path,
+        captured_at=now - timedelta(days=2),
+        camera_id="camera.st_top",
+        camera_label="Top",
+        slot_key="2026-08-10:slot_1",
+    )
+    coord.stored_state.current_run_journal = [
+        RunJournalEntry(
+            entry_id="snap-0",
+            timestamp_utc=now - timedelta(days=2),
+            run_day=10,
+            phase=GrowthPhase.EARLY_FLOWER.value,
+            phase_day=2,
+            tags=("snapshot",),
+            text="",
+            starred=False,
+            media=(shared_media,),
+        ),
+        RunJournalEntry(
+            entry_id="note-1",
+            timestamp_utc=now - timedelta(days=1),
+            run_day=11,
+            phase=GrowthPhase.EARLY_FLOWER.value,
+            phase_day=3,
+            tags=("training",),
+            text="Mainline cola",
+            starred=True,
+            media=(shared_media,),
+        ),
+    ]
+
+    before = build_camera_overview_response(hass, growbox="Star Shared Tent")
+    snap_item = before["cameras"][0]["recent_snapshots"][0]
+    assert snap_item["entry_id"] == "note-1"
+    assert snap_item["starred"] is True
+    assert snap_item["note"] == "Mainline cola"
+
+    # Clicking Unstar on the Camera Card targets snap_item["entry_id"] and actually clears the star.
+    await coord.async_update_journal_entry(entry_id=snap_item["entry_id"], starred=False)
+    after = build_camera_overview_response(hass, growbox="Star Shared Tent")
+    snap_after = after["cameras"][0]["recent_snapshots"][0]
+    assert snap_after["entry_id"] == "note-1"
+    assert snap_after["starred"] is False
+    assert snap_after["note"] == "Mainline cola"

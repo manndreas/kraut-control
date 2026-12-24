@@ -617,3 +617,115 @@ async def test_real_exports_validate_against_schema_and_key_snapshot(
     bad_payload: dict[str, Any] = {**active_payload, "schema_version": 2}
     with pytest.raises(AssertionError, match="expected const 1"):
         _validate_against_schema(bad_payload, schema, root=schema)
+
+
+async def test_upload_media_excluded_from_export_timelapse_and_zip_multi_cam_split(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Uploaded photos carry source='upload', never enter export timelapses, and never trigger
+    multi-camera ZIP folder splitting on single-camera runs (M1).
+    """
+    from custom_components.kraut_control.frontend.export_zip_view import _build_media_archive_plan
+    from custom_components.kraut_control.runs.export import _group_export_snapshot_paths_by_camera
+
+    hass.config.config_dir = str(tmp_path)
+    schema = json.loads(OUTPUT_PATH.read_text(encoding="utf-8"))
+    entry = await create_tent(hass, "Upload Export Tent")
+    coord = entry.runtime_data.coordinator
+    now = datetime(2026, 8, 5, 12, 0, tzinfo=UTC)
+
+    cam_1 = "snapshots/upload_export_tent/run_001/cam1.jpg"
+    cam_2 = "snapshots/upload_export_tent/run_001/cam2.jpg"
+    up_1 = "snapshots/upload_export_tent/run_001/closeup_upload.jpg"
+    coord.stored_state.current_run_journal = [
+        RunJournalEntry(
+            entry_id="e-cam1",
+            timestamp_utc=now - timedelta(hours=2),
+            run_day=5,
+            phase=GrowthPhase.EARLY_VEG.value,
+            phase_day=5,
+            tags=("snapshot",),
+            media=(
+                JournalMedia(
+                    file_path=cam_1,
+                    captured_at=now - timedelta(hours=2),
+                    source="camera",
+                    camera_id="camera.tent_top",
+                    camera_label="Top",
+                ),
+            ),
+        ),
+        RunJournalEntry(
+            entry_id="e-cam2",
+            timestamp_utc=now - timedelta(hours=1),
+            run_day=5,
+            phase=GrowthPhase.EARLY_VEG.value,
+            phase_day=5,
+            tags=("snapshot",),
+            media=(
+                JournalMedia(
+                    file_path=cam_2,
+                    captured_at=now - timedelta(hours=1),
+                    source="camera",
+                    camera_id="camera.tent_top",
+                    camera_label="Top",
+                ),
+            ),
+        ),
+        RunJournalEntry(
+            entry_id="e-upload",
+            timestamp_utc=now,
+            run_day=5,
+            phase=GrowthPhase.EARLY_VEG.value,
+            phase_day=5,
+            tags=("note",),
+            text="Close-up leaf inspection",
+            media=(
+                JournalMedia(
+                    file_path=up_1,
+                    captured_at=now,
+                    source="upload",
+                    camera_id=None,
+                    # Even if exclude_from_timelapse were False, source="upload" must never enter GIFs.
+                    exclude_from_timelapse=False,
+                ),
+            ),
+        ),
+    ]
+
+    payload = await async_build_growbox_export(
+        hass,
+        entry,
+        coord.stored_state,
+        run_selection=RUN_SELECTION_CURRENT,
+        include_statistics=False,
+        include_timelapse=False,
+        now_utc=now,
+    )
+    _validate_against_schema(payload, schema, root=schema)
+    _assert_payload_matches_typeddicts(payload)
+
+    snaps = payload["runs"][0]["snapshots"]
+    by_path = {s["file_path"]: s for s in snaps}
+    assert by_path[cam_1]["source"] == "camera"
+    assert by_path[cam_2]["source"] == "camera"
+    assert by_path[up_1]["source"] == "upload"
+
+    # Timelapse grouping must only contain camera frames, never the uploaded close-up.
+    groups = _group_export_snapshot_paths_by_camera(snaps)
+    assert len(groups) == 1
+    assert groups[0][2] == [cam_1, cam_2]
+
+    # Single-camera ZIP archive plan must NOT split into photos/camera_tent_top/ + photos/primary/.
+    photo_map, _entries = _build_media_archive_plan(
+        growbox_name="Upload Export Tent",
+        runs=payload["runs"],
+        allowed_paths={cam_1, cam_2, up_1},
+        include_timelapse=False,
+    )
+    assert photo_map == {
+        cam_1: "photos/cam1.jpg",
+        cam_2: "photos/cam2.jpg",
+        up_1: "photos/closeup_upload.jpg",
+    }

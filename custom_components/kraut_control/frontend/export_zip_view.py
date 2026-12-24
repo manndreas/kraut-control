@@ -205,18 +205,21 @@ def _build_media_archive_plan(
         distinct_cams = {
             str(s.get("camera_id") or "")
             for s in snaps
-            if isinstance(s.get("file_path"), str) and s.get("file_path")
+            if isinstance(s.get("file_path"), str)
+            and s.get("file_path")
+            and s.get("source") in (None, "camera")
         }
         multi_cam_run = len(distinct_cams) > 1
         for snap in snaps:
             rel = snap.get("file_path")
             if isinstance(rel, str) and rel:
+                is_upload = snap.get("source") == "upload"
                 pref = _snapshot_zip_arcname(
                     rel=rel,
                     raw_cam=snap.get("camera_id"),
                     run_slug=run_slug,
                     multi_run=multi_run,
-                    multi_cam_run=multi_cam_run,
+                    multi_cam_run=multi_cam_run and not is_upload,
                 )
                 _register(rel, pref)
         for j_item in run.get("journal") or ():

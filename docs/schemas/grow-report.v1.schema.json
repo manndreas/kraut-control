@@ -330,6 +330,9 @@
             "null"
           ]
         },
+        "source": {
+          "$ref": "#/$defs/ExportMediaSource"
+        },
         "note": {
           "type": [
             "string",

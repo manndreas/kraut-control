@@ -1223,7 +1223,7 @@ async def test_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
     assert not old_tl_file.exists()
 
 
-async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_snapshot(
+async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_journal_entry(
     hass: HomeAssistant,
     tmp_path: Path,
     freezer: FrozenDateTimeFactory,
@@ -1901,7 +1901,7 @@ def test_update_archived_timelapse_fields_plural_map_transitions() -> None:
         "image.side": "snapshots/t/run_001/timelapse_image_side.gif",
     }
 
-    # Removing primary timelapse clears both named/primary keys and any legacy /timelapse.gif path.
+    # Removing primary timelapse clears only the matching camera/primary key, never unrelated cameras.
     with_legacy = LastRunSummary(
         finished_at=now,
         total_days=30,
@@ -1913,9 +1913,19 @@ def test_update_archived_timelapse_fields_plural_map_transitions() -> None:
             ("image.side", "snapshots/t/run_001/timelapse_image_side.gif"),
         ),
     )
-    cleared_primary = update_archived_timelapse_fields(
+    unrelated_clear = update_archived_timelapse_fields(
         with_legacy,
         effective_cam_id="camera.top",
+        is_primary=True,
+        final_tl_path=None,
+    )
+    assert dict(unrelated_clear.timelapse_paths) == {
+        "camera.old": "snapshots/t/run_001/timelapse.gif",
+        "image.side": "snapshots/t/run_001/timelapse_image_side.gif",
+    }
+    cleared_primary = update_archived_timelapse_fields(
+        with_legacy,
+        effective_cam_id="camera.old",
         is_primary=True,
         final_tl_path=None,
     )
@@ -2249,5 +2259,270 @@ async def test_snapshot_source_separation_eviction_cleanup_and_note_preserves_ti
     arch_run = coord.find_archived_run("run-000")
     assert arch_run is not None
     assert dict(arch_run.timelapse_paths).get("camera.evict_cam") == arch_tl_rel
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_reordered_cameras_preserve_archived_timelapses_and_corrupt_rebuild_cleanup(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Reordering cameras in Options must not overwrite/delete another camera's archived GIF,
+    and failed rebuilds (<2 decodable frames) must remove stale GIFs from disk & archive (H6, M6).
+    """
+    from custom_components.kraut_control.const import CONF_TENT_CAMERAS, EXPORT_DIR_NAME
+    from custom_components.kraut_control.persistence import (
+        JournalMedia,
+        LastRunSummary,
+        RunJournalEntry,
+    )
+
+    from ._helpers import make_growbox_entry
+
+    hass.config.config_dir = str(tmp_path)
+    hass.states.async_set("sensor.reorder_t", "24.0")
+    hass.states.async_set("sensor.reorder_h", "55.0")
+    hass.states.async_set("camera.side", "idle")
+    hass.states.async_set("camera.top", "idle")
+    # Current Options now have camera.side promoted to primary ahead of camera.top.
+    entry = make_growbox_entry(
+        entry_id="01KRAUTREORD000000000001",
+        unique_id="reorder_tent",
+        name="Reorder Tent",
+        temp_sensors=("sensor.reorder_t",),
+        humidity_sensors=("sensor.reorder_h",),
+        options={
+            CONF_TENT_CAMERAS: [
+                {"entity_id": "camera.side", "label": "Side"},
+                {"entity_id": "camera.top", "label": "Top"},
+            ],
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coord = entry.runtime_data.coordinator
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    now = datetime(2026, 7, 20, 12, 0, tzinfo=UTC)
+
+    # Seed valid JPEGs for archived run-001 where camera.top was originally primary.
+    top_paths: list[str] = []
+    side_paths: list[str] = []
+    arch_entries: list[RunJournalEntry] = []
+    for idx in range(3):
+        ts = now - timedelta(days=10 - idx)
+        top_rel = f"snapshots/reorder_tent/run_001/top_{idx}.jpg"
+        side_rel = f"snapshots/reorder_tent/run_001/side_{idx}.jpg"
+        for rel in (top_rel, side_rel):
+            p = export_dir / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(_make_image_bytes(fmt="JPEG", color=(40 + idx * 30, 100, 60)))
+        top_paths.append(top_rel)
+        side_paths.append(side_rel)
+        arch_entries.append(
+            RunJournalEntry(
+                entry_id=f"top-{idx}",
+                timestamp_utc=ts,
+                run_day=idx + 1,
+                phase="early_veg",
+                phase_day=idx + 1,
+                tags=("snapshot",),
+                media=(
+                    JournalMedia(
+                        file_path=top_rel,
+                        captured_at=ts,
+                        camera_id="camera.top",
+                        camera_label="Top",
+                    ),
+                ),
+            )
+        )
+        arch_entries.append(
+            RunJournalEntry(
+                entry_id=f"side-{idx}",
+                timestamp_utc=ts + timedelta(minutes=5),
+                run_day=idx + 1,
+                phase="early_veg",
+                phase_day=idx + 1,
+                tags=("snapshot",),
+                media=(
+                    JournalMedia(
+                        file_path=side_rel,
+                        captured_at=ts + timedelta(minutes=5),
+                        camera_id="camera.side",
+                        camera_label="Side",
+                    ),
+                ),
+            )
+        )
+
+    top_tl_rel = "snapshots/reorder_tent/run_001/timelapse.gif"
+    side_tl_rel = "snapshots/reorder_tent/run_001/timelapse_camera_side.gif"
+    top_sentinel = b"GIF89aTOP_ORIGINAL_SENTINEL"
+    (export_dir / top_tl_rel).write_bytes(top_sentinel)
+    (export_dir / side_tl_rel).write_bytes(b"GIF89aSIDE_OLD")
+
+    coord.stored_state.run_history.append(
+        LastRunSummary(
+            started_at=now - timedelta(days=12),
+            finished_at=now - timedelta(days=1),
+            total_days=11,
+            flower_days=0,
+            total_energy_kwh=12.0,
+            run_id="run-001",
+            run_number=1,
+            journal=tuple(arch_entries),
+            timelapse_paths=(
+                ("camera.side", side_tl_rel),
+                ("camera.top", top_tl_rel),
+            ),
+        )
+    )
+    coord.stored_state.run_counter = 2
+
+    # 1) Excluding 1 of 3 camera.side frames rebuilds camera.side IN PLACE without touching camera.top.
+    await coord.async_update_journal_entry(
+        entry_id="side-0",
+        run_id="run-001",
+        exclude_from_timelapse=True,
+    )
+    assert (export_dir / top_tl_rel).read_bytes() == top_sentinel
+    assert (export_dir / side_tl_rel).is_file()
+    assert (export_dir / side_tl_rel).read_bytes() != b"GIF89aSIDE_OLD"
+    arch_after_1 = coord.find_archived_run("run-001")
+    assert arch_after_1 is not None
+    assert dict(arch_after_1.timelapse_paths) == {
+        "camera.top": top_tl_rel,
+        "camera.side": side_tl_rel,
+    }
+
+    # 2) Deleting a second camera.side frame (<2 eligible left) removes ONLY camera.side's GIF & key.
+    await coord.async_delete_journal_entry(entry_id="side-1", run_id="run-001")
+    assert not (export_dir / side_tl_rel).exists()
+    assert (export_dir / top_tl_rel).read_bytes() == top_sentinel
+    arch_after_2 = coord.find_archived_run("run-001")
+    assert arch_after_2 is not None
+    assert dict(arch_after_2.timelapse_paths) == {"camera.top": top_tl_rel}
+
+    # 3) Corrupting one of 2 remaining camera.top JPEGs on delete removes the stale timelapse.gif (M6).
+    (export_dir / top_paths[1]).write_bytes(b"not-a-valid-jpeg")
+    await coord.async_delete_journal_entry(entry_id="top-0", run_id="run-001")
+    assert not (export_dir / top_tl_rel).exists()
+    arch_after_3 = coord.find_archived_run("run-001")
+    assert arch_after_3 is not None
+    assert dict(arch_after_3.timelapse_paths) == {}
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_eviction_cleanup_preserves_jpeg_still_referenced_in_archived_run(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Active-run ring-buffer eviction must not delete JPEGs still referenced in run_history (M7)."""
+    from custom_components.kraut_control.const import (
+        CONF_TENT_CAMERAS,
+        EXPORT_DIR_NAME,
+        MAX_SNAPSHOTS_PER_RUN,
+    )
+    from custom_components.kraut_control.persistence import (
+        JournalMedia,
+        LastRunSummary,
+        RunJournalEntry,
+    )
+
+    from ._helpers import make_growbox_entry
+
+    hass.config.config_dir = str(tmp_path)
+    hass.states.async_set("sensor.xref_t", "24.0")
+    hass.states.async_set("sensor.xref_h", "55.0")
+    hass.states.async_set("light.xref_lamp", "on")
+    hass.states.async_set("camera.xref_cam", "idle")
+    entry = make_growbox_entry(
+        entry_id="01KRAUTXREF0000000000001",
+        unique_id="crossrun_evict_tent",
+        name="CrossRun Evict Tent",
+        temp_sensors=("sensor.xref_t",),
+        humidity_sensors=("sensor.xref_h",),
+        grow_light="light.xref_lamp",
+        options={CONF_TENT_CAMERAS: [{"entity_id": "camera.xref_cam", "label": "Cam"}]},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coord = entry.runtime_data.coordinator
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    now = datetime(2026, 7, 22, 12, 0, tzinfo=UTC)
+
+    shared_rel = "snapshots/crossrun_evict_tent/run_001/shared_oldest.jpg"
+    shared_file = export_dir / shared_rel
+    shared_file.parent.mkdir(parents=True, exist_ok=True)
+    shared_file.write_bytes(_make_image_bytes(fmt="JPEG"))
+
+    # Fill active bare snapshot bucket to capacity with shared_rel as the oldest frame.
+    base_ts = now - timedelta(days=30)
+    coord.stored_state.current_run_journal = [
+        RunJournalEntry(
+            entry_id=f"bare-{idx:04d}",
+            timestamp_utc=base_ts + timedelta(minutes=idx),
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            tags=("snapshot",),
+            media=(
+                JournalMedia(
+                    file_path=shared_rel
+                    if idx == 0
+                    else f"snapshots/crossrun_evict_tent/run_001/s_{idx:04d}.jpg",
+                    captured_at=base_ts + timedelta(minutes=idx),
+                    camera_id="camera.xref_cam",
+                    slot_key=f"2026-06-22:slot_{idx}",
+                ),
+            ),
+        )
+        for idx in range(MAX_SNAPSHOTS_PER_RUN)
+    ]
+    # An archived run also references shared_rel.
+    coord.stored_state.run_history.append(
+        LastRunSummary(
+            finished_at=now - timedelta(days=2),
+            total_days=20,
+            flower_days=0,
+            total_energy_kwh=10.0,
+            run_id="run-000",
+            run_number=1,
+            journal=(
+                RunJournalEntry(
+                    entry_id="arch-ref",
+                    timestamp_utc=base_ts,
+                    run_day=1,
+                    phase="early_veg",
+                    phase_day=1,
+                    tags=("snapshot",),
+                    media=(
+                        JournalMedia(
+                            file_path=shared_rel,
+                            captured_at=base_ts,
+                            camera_id="camera.xref_cam",
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+
+    with (
+        patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=now),
+        patch("custom_components.kraut_control.coordinator.dt_util.as_local", return_value=now),
+        patch(
+            "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes",
+            return_value=_make_image_bytes(fmt="JPEG"),
+        ),
+    ):
+        rec = await coord.async_capture_snapshot(slot_key="2026-07-22:slot_new")
+    assert rec is not None
+    # bare-0000 was evicted from active run, yet shared_file stays on disk because run-000 uses it.
+    assert all(e.entry_id != "bare-0000" for e in coord.stored_state.current_run_journal)
+    assert shared_file.is_file()
 
     assert await hass.config_entries.async_unload(entry.entry_id)

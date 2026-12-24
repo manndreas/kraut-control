@@ -8,7 +8,7 @@ import logging
 import os
 import tempfile
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Final
@@ -20,6 +20,7 @@ from PIL import Image, ImageOps
 from ..cameras import ConfiguredCamera, camera_slug
 from ..const import (
     EXPORT_DIR_NAME,
+    JOURNAL_TAG_SNAPSHOT,
     SNAPSHOT_JPEG_QUALITY,
     SNAPSHOTS_SUBDIR_NAME,
     TIMELAPSE_FRAME_DURATION_MS,
@@ -679,46 +680,46 @@ def iter_run_media(
     return items
 
 
+def _canonical_media_rank(item: ProjectedRunMedia) -> tuple[bool, bool, bool]:
+    """Preference key for choosing one canonical owning entry for a shared ``file_path``.
+
+    Prefer a starred entry, then an entry with caption text, then an entry with
+    custom/non-bare-snapshot tags. Ties keep the earliest entry in journal order.
+    """
+    has_custom_tags = bool(item.tags) and item.tags != (JOURNAL_TAG_SNAPSHOT,)
+    return (item.starred, bool(item.text), has_custom_tags)
+
+
 def unique_run_media(
     journal: Sequence[RunJournalEntry],
     *,
     camera_only: bool = False,
 ) -> list[ProjectedRunMedia]:
-    """Return deduplicated (by ``file_path``) chronological media projected from ``journal``."""
+    """Return deduplicated (by ``file_path``) chronological media projected from ``journal``.
+
+    When multiple journal entries reference the same ``file_path``, all entry-scoped
+    fields (``entry_id``, ``starred``, ``text``, ``tags``, ``run_day``, ``phase``,
+    ``phase_day``, climate) are sourced consistently from a single canonical entry.
+    ``exclude_from_timelapse`` is OR-ed across references as defense-in-depth.
+    """
     by_path: dict[str, ProjectedRunMedia] = {}
+    excluded_paths: set[str] = set()
     for item in iter_run_media(journal):
         if camera_only and item.source != "camera":
             continue
+        if item.exclude_from_timelapse:
+            excluded_paths.add(item.file_path)
         existing = by_path.get(item.file_path)
-        if existing is None:
+        if existing is None or _canonical_media_rank(item) > _canonical_media_rank(existing):
             by_path[item.file_path] = item
+
+    resolved: list[ProjectedRunMedia] = []
+    for path, item in by_path.items():
+        if path in excluded_paths and not item.exclude_from_timelapse:
+            resolved.append(replace(item, exclude_from_timelapse=True))
         else:
-            # Keep earliest/owning entry_id while honoring starred/excluded state across refs.
-            if (item.starred and not existing.starred) or (
-                item.exclude_from_timelapse and not existing.exclude_from_timelapse
-            ):
-                by_path[item.file_path] = ProjectedRunMedia(
-                    entry_id=existing.entry_id,
-                    file_path=existing.file_path,
-                    captured_at=existing.captured_at,
-                    run_day=existing.run_day,
-                    phase=existing.phase,
-                    phase_day=existing.phase_day,
-                    source=existing.source,
-                    camera_id=existing.camera_id,
-                    camera_label=existing.camera_label,
-                    slot_key=existing.slot_key,
-                    exclude_from_timelapse=(
-                        existing.exclude_from_timelapse or item.exclude_from_timelapse
-                    ),
-                    starred=existing.starred or item.starred,
-                    text=existing.text or item.text,
-                    tags=existing.tags or item.tags,
-                    canopy_temp_c=existing.canopy_temp_c,
-                    canopy_rh_pct=existing.canopy_rh_pct,
-                    leaf_vpd_kpa=existing.leaf_vpd_kpa,
-                )
-    return sorted(by_path.values(), key=lambda m: (m.captured_at, m.file_path))
+            resolved.append(item)
+    return sorted(resolved, key=lambda m: (m.captured_at, m.file_path))
 
 
 def filter_timelapse_media(
@@ -891,6 +892,19 @@ def unreferenced_evicted_entry_paths(
     return unreferenced_media_paths(candidates, remaining_journal)
 
 
+def unreferenced_state_media_paths(
+    candidate_paths: Sequence[str],
+    state: StoredGrowboxState,
+) -> list[str]:
+    """Return paths from ``candidate_paths`` unreferenced across active and all archived runs."""
+    if not candidate_paths:
+        return []
+    remaining: list[RunJournalEntry] = list(state.current_run_journal)
+    for archived in state.run_history:
+        remaining.extend(archived.journal)
+    return unreferenced_media_paths(candidate_paths, remaining)
+
+
 def unreferenced_state_evicted_paths(
     evicted: Sequence[RunJournalEntry],
     state: StoredGrowboxState,
@@ -898,10 +912,8 @@ def unreferenced_state_evicted_paths(
     """Return paths from ``evicted`` unreferenced across the active run and all archived runs."""
     if not evicted:
         return []
-    remaining: list[RunJournalEntry] = list(state.current_run_journal)
-    for archived in state.run_history:
-        remaining.extend(archived.journal)
-    return unreferenced_evicted_entry_paths(evicted, remaining)
+    candidates = [m.file_path for entry in evicted for m in entry.media]
+    return unreferenced_state_media_paths(candidates, state)
 
 
 async def async_delete_snapshot_file(hass: HomeAssistant, rel_path: str) -> bool:

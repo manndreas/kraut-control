@@ -143,6 +143,7 @@
       'phase_day',
       'run_day',
       'slot_key',
+      'source',
       'starred',
     ]),
     'statistic_daily_row': list([
