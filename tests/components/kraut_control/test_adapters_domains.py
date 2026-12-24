@@ -775,25 +775,25 @@ async def test_adapter_unavailable_fallbacks_presets_and_edge_branches(
     hass.states.async_set("number.uis_simple", "nan")
     assert uis_speed_only.read_snapshot(now_utc=now).is_on is False
 
-    # UIS with auto_takeover_mode=True overrides VPD mode to On
+    # UIS reports conflict in VPD mode and clears conflict when mode entity is unavailable
     hass.states.async_set("number.uis_takeover", "0", {"max": 10})
     hass.states.async_set("select.uis_takeover_mode", "VPD")
-    uis_takeover = AcInfinityUisAdapter(
+    uis_conflict = AcInfinityUisAdapter(
         hass,
         actuator_id="uis_takeover",
         role=ActuatorRole.EXHAUST_FAN,
         speed_number_entity_id="number.uis_takeover",
         mode_select_entity_id="select.uis_takeover_mode",
-        auto_takeover_mode=True,
         write_guard=no_guard,
     )
-    res_take = await uis_takeover.async_apply(
+    res_conflict = await uis_conflict.async_apply(
         ActuatorCommand("uis_takeover", ActuatorRole.EXHAUST_FAN, True, level_pct=30.0),
         now_utc=now,
     )
-    assert res_take.dispatched is True
+    assert res_conflict.dispatched is False
+    assert res_conflict.mode_conflict is True
     hass.states.async_set("select.uis_takeover_mode", "unavailable")
-    assert uis_takeover.has_controller_mode_conflict() is False
+    assert uis_conflict.has_controller_mode_conflict() is False
 
     # RoomVentilationAdapter: offline, select preset/level/default/custom, and fan preset/off/on
     rv_offline = RoomVentilationAdapter(

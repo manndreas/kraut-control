@@ -34,7 +34,6 @@ from custom_components.kraut_control.engine import (
     SensorPlacement,
     SensorSample,
     TickSnapshot,
-    UnmetDemandCounters,
     ZoneKind,
     evaluate_tick,
     fuse_sensor_samples,
@@ -42,6 +41,7 @@ from custom_components.kraut_control.engine import (
     resolve_effective_targets,
 )
 from custom_components.kraut_control.engine.fusion import is_zone_stratified
+from custom_components.kraut_control.engine.models import UnmetDemandCounters
 from custom_components.kraut_control.frontend.widgets.actuators import (
     build_actuator_overview_response,
 )

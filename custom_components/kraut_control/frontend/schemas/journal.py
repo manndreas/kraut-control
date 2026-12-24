@@ -70,7 +70,6 @@ class JournalCameraMeta(TypedDict):
     entity_id: str
     label: str
     slug: str
-    is_primary: bool
     snapshot_count: int
     has_timelapse: bool
     timelapse_url: str | None

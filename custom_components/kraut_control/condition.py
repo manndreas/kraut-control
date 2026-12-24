@@ -47,8 +47,6 @@ CuringBurpNeededCondition = _CONDITION_CLASSES["curing_burp_needed"]
 DryingEquilibriumCondition = _CONDITION_CLASSES["drying_equilibrium_ready"]
 DeviceAtCapacityCondition = _CONDITION_CLASSES["device_at_capacity"]
 ActionHintActiveCondition = _CONDITION_CLASSES["action_hint_active"]
-PhasePlanDueCondition = _CONDITION_CLASSES["phase_plan_due"]
-HarvestSlotOpenCondition = _CONDITION_CLASSES["harvest_slot_open"]
 
 
 async def async_get_conditions(hass: HomeAssistant) -> dict[str, type[Condition]]:

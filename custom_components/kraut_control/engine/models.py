@@ -257,10 +257,6 @@ class RangeBand:
         """Return the center of the target band."""
         return (self.low + self.high) / 2.0
 
-    def contains(self, value: float, *, tolerance: float = 0.0) -> bool:
-        """Return True if ``value`` lies inside ``[low - tolerance, high + tolerance]``."""
-        return (self.low - tolerance) <= value <= (self.high + tolerance)
-
     def signed_error(self, value: float) -> float:
         """Return ``0.0`` inside band, negative below ``low``, positive above ``high``."""
         if value < self.low:
@@ -455,6 +451,14 @@ class ActuatorStateSnapshot:
     power_sensor_shared: bool = False
     preset_mode: str | None = None
     is_binary: bool = False
+
+    def is_manual_hold_active(self, now_utc: datetime) -> bool:
+        """Return True when a manual user hold is active at ``now_utc``."""
+        return self.manual_hold_until is not None and self.manual_hold_until > now_utc
+
+    def is_held_or_excluded(self, now_utc: datetime) -> bool:
+        """Return True when this actuator is excluded or under an active manual hold."""
+        return self.excluded or self.is_manual_hold_active(now_utc)
 
 
 type LimitKind = Literal[

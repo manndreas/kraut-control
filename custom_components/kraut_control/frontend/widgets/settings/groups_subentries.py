@@ -411,7 +411,7 @@ def _build_irrigation_zone_rows(
         or abs(daily_s - DEFAULT_DAILY_MAX_SECONDS) > 1e-6
         or abs(interval_h - DEFAULT_INTERVAL_HOURS) > 1e-6
     )
-    max_prefix = "max.\u00a0" if ctx.lang == "de" else "max "
+    max_prefix = t(ctx.lang, "format.max_prefix")
     rows.append(
         make_row(
             ctx,

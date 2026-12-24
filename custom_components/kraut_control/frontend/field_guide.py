@@ -39,6 +39,7 @@ from ..i18n import (
     available_locales,
     format_band,
     format_number,
+    format_percent,
     normalize_language,
     t,
     t_list,
@@ -221,15 +222,6 @@ def _fmt_seconds(value: float, loc: str) -> str:
     return f"{format_number(value, loc)} s"
 
 
-def _pct_suffix(loc: str) -> str:
-    """Return locale-appropriate percent suffix (DIN 5008 non-breaking space in German)."""
-    return "\u00a0%" if normalize_language(loc) == "de" else "%"
-
-
-def _fmt_pct(value: float, loc: str) -> str:
-    return f"{format_number(value, loc)}{_pct_suffix(loc)}"
-
-
 def _fmt_named_deviation(key: str, name: str, loc: str) -> str:
     return t(loc, key, name=name)
 
@@ -298,7 +290,7 @@ def _fmt_temp_band(band: RangeBand, loc: str) -> str:
 
 
 def _fmt_rh_band(band: RangeBand, loc: str) -> str:
-    return f"{format_band(band.low, band.high, loc)}{_pct_suffix(loc)}"
+    return f"{format_band(band.low, band.high, loc)}{t(loc, 'format.percent_space')}%"
 
 
 def compute_tent_guide_deviations(
@@ -456,8 +448,8 @@ def compute_tent_guide_deviations(
                     label_fn=partial(
                         _fmt_named_deviation, "guide.deviations.curing_burp", safe_jar
                     ),
-                    recommended_fn=partial(_fmt_pct, DEFAULT_CURING_JAR_BURP_RH_PCT),
-                    configured_fn=partial(_fmt_pct, burp_rh),
+                    recommended_fn=partial(format_percent, DEFAULT_CURING_JAR_BURP_RH_PCT),
+                    configured_fn=partial(format_percent, burp_rh),
                     source_fn=lambda loc: t(loc, "guide.deviations.source_jar"),
                 )
             )
@@ -466,7 +458,7 @@ def compute_tent_guide_deviations(
 
 
 class PhaseTipContent(TypedDict):
-    """Structured + Markdown phase-tip body shared by cockpit and WS responses."""
+    """Structured phase-tip body shared by cockpit and WS responses."""
 
     language: str
     heading: str
@@ -482,7 +474,6 @@ class PhaseTipContent(TypedDict):
     chapter_label: str
     chapter_url: str
     field_guide_path: str
-    markdown: str
 
 
 def build_phase_tip_payload(
@@ -501,7 +492,7 @@ def build_phase_tip_payload(
     irrigation_pulses: Sequence[tuple[str, SubstrateType, float]] = (),
     curing_burp_thresholds: Sequence[tuple[str, float]] = (),
 ) -> PhaseTipContent:
-    """Build structured + Markdown phase & substrate tips for cockpit and live cards."""
+    """Build structured phase & substrate tips for cockpit and live cards."""
     lang = normalize_language(language)
     targets = effective_targets or resolve_effective_targets(
         phase,
@@ -515,12 +506,10 @@ def build_phase_tip_payload(
     phase_title = f"{base_title} ({clean_recipe})" if clean_recipe else base_title
 
     rh_unit = t(lang, "format.rh_unit")
-    pct = _pct_suffix(lang)
-    target_parts: list[str] = []
+    pct = f"{t(lang, 'format.percent_space')}%"
     structured_targets: list[PhaseTipTarget] = []
     if targets.control_temperature:
         day_temp_str = f"{format_band(targets.day_temp_c.low, targets.day_temp_c.high, lang)} °C"
-        target_parts.append(day_temp_str)
         temp_target: PhaseTipTarget = {
             "key": "temp",
             "label": t(lang, "guide.ui.target_temp"),
@@ -540,7 +529,6 @@ def build_phase_tip_payload(
             f"{format_band(targets.target_rh_pct.low, targets.target_rh_pct.high, lang)}"
             f"{pct} {rh_unit}"
         )
-        target_parts.append(rh_str)
         structured_targets.append(
             {
                 "key": "rh",
@@ -548,16 +536,15 @@ def build_phase_tip_payload(
                 "value": rh_str,
                 "detail": (
                     f"{t(lang, 'guide.ui.max_prefix')} "
-                    f"{format_number(targets.effective_max_rh_pct, lang)}{pct} {rh_unit}"
+                    f"{format_percent(targets.effective_max_rh_pct, lang)} {rh_unit}"
                 ),
             }
         )
     else:
         max_rh_str = (
             f"{t(lang, 'guide.ui.max_prefix')} "
-            f"{format_number(targets.effective_max_rh_pct, lang)}{pct} {rh_unit}"
+            f"{format_percent(targets.effective_max_rh_pct, lang)} {rh_unit}"
         )
-        target_parts.append(max_rh_str)
         structured_targets.append(
             {
                 "key": "rh",
@@ -572,7 +559,6 @@ def build_phase_tip_payload(
             lang,
             decimals=2,
         )
-        target_parts.append(f"VPD {vpd_band} kPa")
         structured_targets.append(
             {
                 "key": "vpd",
@@ -588,7 +574,6 @@ def build_phase_tip_payload(
         )
         ppfd_lo = round(targets.target_ppfd_umol.low)
         ppfd_hi = round(targets.target_ppfd_umol.high)
-        target_parts.append(f"DLI {dli_band} ({ppfd_lo}–{ppfd_hi} µmol/m²/s)")
         structured_targets.append(
             {
                 "key": "dli",
@@ -626,22 +611,10 @@ def build_phase_tip_payload(
     ch_title = chapter_title(ch_key, lang)
     ch_url = chapter_url(ch_key, lang)
     targets_label = t(lang, "guide.ui.targets_label")
-    targets_summary = " · ".join(target_parts)
     deviates_label = t(lang, "guide.ui.deviates_label")
     rec_short = t(lang, "guide.ui.rec_short")
-    chapter_sep = " – " if lang == "de" else " — "
+    chapter_sep = t(lang, "format.chapter_sep")
     chapter_label = f"{t(lang, 'guide.ui.read_full')}: {ch_meta.number}{chapter_sep}{ch_title}"
-
-    lines: list[str] = [
-        f"**{phase_title}** · {targets_label}: `{targets_summary}`",
-    ]
-    if deviations:
-        dev_summary = " · ".join(
-            f"{d['label']} `{d['configured']}` ({rec_short} `{d['recommended']}`, {d['source']})"
-            for d in deviations
-        )
-        lines.append(f"*{deviates_label}:* {dev_summary}")
-    lines.extend(["", *(f"- {tip}" for tip in tips)])
 
     # Post-harvest drying/curing have no active root-zone irrigation or VWC target band.
     substrate_tips: list[PhaseTipSubstrateNote] = []
@@ -670,9 +643,7 @@ def build_phase_tip_payload(
                     "tip": sub_tip,
                 }
             )
-            lines.append(f"- **{substrate_label} ({sub_name}, VWC `{vwc_band}{pct}`):** {sub_tip}")
 
-    lines.extend(["", f"[{chapter_label}]({ch_url})"])
     return {
         "language": lang,
         "heading": cockpit_guide_heading(lang),
@@ -688,7 +659,6 @@ def build_phase_tip_payload(
         "chapter_label": chapter_label,
         "chapter_url": ch_url,
         "field_guide_path": FIELD_GUIDE_VIEW_PATH,
-        "markdown": "\n".join(lines),
     }
 
 

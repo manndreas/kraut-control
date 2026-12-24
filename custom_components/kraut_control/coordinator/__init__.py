@@ -31,7 +31,6 @@ from ..const import (
     CONF_GENETICS_TYPE,
     CONF_LEAK_SENSOR,
     CONF_LIGHTS_ON_TIME,
-    CONF_RECIPE_NAME,
     CONF_RESERVOIR_EMPTY_SENSOR,
     CONF_TENT_DOOR_SENSOR,
     CONF_WINDOW_SENSORS,
@@ -122,7 +121,6 @@ __all__ = [
     "KrautControlCoordinator",
     "LungRoomDomainCoordinator",
     "ResolvedPhotoperiod",
-    "custom_recipe_label",
 ]
 
 _LOGGER = logging.getLogger(__name__)
@@ -795,8 +793,3 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             self.custom_recipe_subentries,
             ignore_manual=ignore_manual,
         )
-
-
-def custom_recipe_label(subentry: ConfigSubentry) -> str:
-    """Return display name of a custom phase recipe."""
-    return str(subentry.data.get(CONF_RECIPE_NAME, subentry.title))

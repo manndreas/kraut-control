@@ -139,9 +139,9 @@ def test_entry_display_name_handles_empty_whitespace_and_none() -> None:
 
 def test_compute_clamped_lung_room_update_respects_tuning_bounds() -> None:
     """Lung room clamping matches TUNING_BOUNDS instead of wider hardcoded limits."""
-    from custom_components.kraut_control.bindings import TUNING_BOUNDS
     from custom_components.kraut_control.const import CONF_MAX_ROOM_TEMP_C, CONF_MIN_ROOM_TEMP_C
     from custom_components.kraut_control.coordinator.config import compute_clamped_lung_room_update
+    from custom_components.kraut_control.settings_catalog import TUNING_BOUNDS
 
     new_min, changed_min = compute_clamped_lung_room_update(
         {CONF_MIN_ROOM_TEMP_C: 18.0, CONF_MAX_ROOM_TEMP_C: 24.0},
@@ -507,7 +507,6 @@ def test_run_repository_selectors_and_search_order() -> None:
 
 def test_evaluate_growbox_alerts_carbon_filter_and_tuning_bounds() -> None:
     """evaluate_growbox_alerts, carbon filter wear, and TUNING_BOUNDS parity."""
-    from custom_components.kraut_control.bindings import TUNING_BOUNDS
     from custom_components.kraut_control.const import (
         CARBON_FILTER_WEAR_RECOMMENDED_HOURS,
         CONF_CARBON_FILTER_INSTALLED,
@@ -518,6 +517,7 @@ def test_evaluate_growbox_alerts_carbon_filter_and_tuning_bounds() -> None:
         evaluate_growbox_alerts,
     )
     from custom_components.kraut_control.number import NUMBER_DESCRIPTIONS
+    from custom_components.kraut_control.settings_catalog import TUNING_BOUNDS
 
     coord_stub = SimpleNamespace(
         entry=SimpleNamespace(

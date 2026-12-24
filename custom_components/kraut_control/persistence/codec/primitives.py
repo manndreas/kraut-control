@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import math
-from datetime import UTC, datetime, time
-from enum import Enum
+from datetime import datetime, time
 from typing import Any
 
 from homeassistant.util import dt as dt_util
 
-from ...coercion import opt_str, safe_enum
+from ...coercion import dt_to_iso as dt_to_iso
+from ...coercion import iso_to_dt as iso_to_dt
 from ...const import (
     HARVEST_SLOT_ANY_TIME,
     HARVEST_SLOT_PREFERENCES,
@@ -28,22 +28,6 @@ def finite_optional_round(value: float | None, ndigits: int) -> float | None:
     if value is None or not math.isfinite(value):
         return None
     return round(value, ndigits)
-
-
-def dt_to_iso(value: datetime | None) -> str | None:
-    """Serialize an optional datetime as an ISO-8601 string."""
-    return value.isoformat() if value is not None else None
-
-
-def iso_to_dt(value: Any) -> datetime | None:
-    """Parse an ISO-8601 string into a UTC-aware datetime."""
-    if not isinstance(value, str) or not value:
-        return None
-    parsed = dt_util.parse_datetime(value)
-    if parsed is None:
-        return None
-    # Treat legacy naive timestamps as UTC so all in-memory datetimes stay tz-aware.
-    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
 
 
 def time_to_hhmm(value: time) -> str:
@@ -124,16 +108,6 @@ def bounded_float(value: Any, default: float, low: float, high: float) -> float:
     if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
         return min(high, max(low, float(value)))
     return default
-
-
-def parse_enum[EnumT: Enum](enum_cls: type[EnumT], raw_value: Any, fallback: EnumT) -> EnumT:
-    """Parse ``raw_value`` into ``enum_cls`` or return ``fallback``."""
-    return safe_enum(enum_cls, raw_value, fallback)
-
-
-def optional_str(value: Any) -> str | None:
-    """Return a stripped non-empty string or ``None``."""
-    return opt_str(value)
 
 
 def optional_harvest_day(value: Any) -> int | None:

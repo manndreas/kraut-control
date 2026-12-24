@@ -28,7 +28,10 @@ from custom_components.kraut_control.i18n import (
     DEFAULT_LOCALE,
     available_locales,
     format_band,
+    format_int,
     format_number,
+    format_percent,
+    format_unit,
     normalize_language,
     t,
     t_list,
@@ -197,6 +200,52 @@ def test_i18n_helpers_normalization_fallbacks_and_formatting() -> None:
     assert format_number(24.5, "de") == "24,5"
     assert format_number(24.0, "de") == "24"
     assert format_band(0.8, 1.0, "de", decimals=2) == "0,80–1,00"
+    assert format_percent(65.0, "en") == "65%"
+    assert format_percent(65.5, "de", decimals=1) == "65,5\u00a0%"
+    assert format_unit(24.5, None, "en") == "24.5"
+    assert format_unit(60.0, "%", "de") == "60\u00a0%"
+    assert format_unit(24.5, "°C", "de", decimals=1) == "24,5 °C"
+    assert format_int(7680, "en") == "7,680"
+    assert format_int(7680, "de") == "7.680"
+
+    # JS-only card sections are excluded from the Python runtime catalog; status_card stays loaded.
+    with pytest.raises(KeyError):
+        t_section("en", "settings_card")
+    assert "state_optimal" in t_section("en", "status_card")
+
+    # Shared coercion primitives (strict_finite_float, clamp_finite_float, UTC-ISO helpers)
+    from datetime import UTC, datetime, timedelta, timezone
+
+    from custom_components.kraut_control.coercion import (
+        clamp_finite_float,
+        dt_to_iso,
+        ensure_utc,
+        iso_to_dt,
+        strict_finite_float,
+    )
+
+    assert strict_finite_float(3) == 3.0
+    assert strict_finite_float(2.5) == 2.5
+    assert strict_finite_float(True) is None
+    assert strict_finite_float("2.5") is None
+    assert strict_finite_float(float("nan")) is None
+    assert strict_finite_float(float("inf")) is None
+    assert clamp_finite_float(-5.0, minimum=0.0, maximum=10.0) == 0.0
+    assert clamp_finite_float(15.0, minimum=0.0, maximum=10.0) == 10.0
+    assert clamp_finite_float(5.0, minimum=0.0) == 5.0
+    assert clamp_finite_float(float("nan"), minimum=1.0, maximum=10.0) == 1.0
+    assert clamp_finite_float(True, minimum=2.0) == 2.0
+    naive_dt = datetime(2026, 6, 1, 12, 0)
+    assert ensure_utc(naive_dt) == datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
+    tz2 = datetime(2026, 6, 1, 14, 0, tzinfo=timezone(timedelta(hours=2)))
+    assert ensure_utc(tz2) == datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
+    assert dt_to_iso(None) is None
+    assert dt_to_iso(ensure_utc(naive_dt)) == "2026-06-01T12:00:00+00:00"
+    assert iso_to_dt(None) is None
+    assert iso_to_dt("") is None
+    assert iso_to_dt("not-a-date") is None
+    assert iso_to_dt("2026-06-01T12:00:00Z") == datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
+    assert iso_to_dt("2026-06-01T12:00:00") == datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
 
 
 def test_field_guide_locale_catalogs_parity_and_terminology() -> None:

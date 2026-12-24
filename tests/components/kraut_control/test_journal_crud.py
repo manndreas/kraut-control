@@ -64,6 +64,7 @@ from custom_components.kraut_control.persistence import (
     RunJournalEntry,
     RunMetadata,
     StoredGrowboxState,
+    bound_run_journal,
     compute_yield_grams_per_kwh,
 )
 from custom_components.kraut_control.runs.export import (
@@ -75,7 +76,6 @@ from custom_components.kraut_control.runs.journal import (
     _pick_closest_stat_mean,
     async_backfill_climate_context,
     parse_journal_timestamp,
-    sort_and_bound_journal,
 )
 from custom_components.kraut_control.runs.lifecycle import (
     async_maybe_auto_export,
@@ -680,7 +680,7 @@ async def test_journal_timestamp_parsing_history_pickers_and_bounds(
         )
         for i in range(510)
     ]
-    assert len(sort_and_bound_journal(many)) == 500
+    assert len(bound_run_journal(many)) == 500
 
 
 async def test_journal_backdating_recorder_backfill_and_active_crud(

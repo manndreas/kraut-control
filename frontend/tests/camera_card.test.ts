@@ -48,7 +48,6 @@ function makeCam(overrides: Partial<CameraCardCameraItem> = {}): CameraCardCamer
     entity_id: "camera.tent_top",
     label: "Top View",
     slug: "top_view",
-    is_primary: true,
     is_available: true,
     snapshot_count: 14,
     last_captured_at: "2026-05-20T12:00:00+00:00",
@@ -170,7 +169,7 @@ test("camera card pure helpers enforce flowering dark guard and polling rules", 
   assert.equal(shouldPollCameraCard(null, true, false, false), false);
 
   const cam1 = makeCam({ entity_id: "camera.a" });
-  const cam2 = makeCam({ entity_id: "camera.b", is_primary: false });
+  const cam2 = makeCam({ entity_id: "camera.b" });
   assert.equal(resolveActiveCamera([], null), null);
   assert.equal(resolveActiveCamera([cam1, cam2], null)?.entity_id, "camera.a");
   assert.equal(resolveActiveCamera([cam1, cam2], "camera.b")?.entity_id, "camera.b");
@@ -389,7 +388,6 @@ test("camera card handles multi-camera tabs, compare view, lightbox starring, ti
       entity_id: "camera.tent_side",
       label: "Side View",
       slug: "side_view",
-      is_primary: false,
       snapshot_count: 1,
       has_timelapse: false,
       timelapse_url: null,
@@ -1047,7 +1045,6 @@ test("camera card enforces semantic strip list, lightbox focus preservation, in-
     const camSide = makeCam({
       entity_id: "camera.tent_side",
       label: "Side View",
-      is_primary: false,
       is_available: false,
       snapshot_count: 1,
       recent_snapshots: [makeSnap({ file_path: "snaps/s1.jpg", image_url: "/api/snaps/s1.jpg" })],

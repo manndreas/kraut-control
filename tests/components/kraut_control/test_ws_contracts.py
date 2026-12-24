@@ -55,10 +55,13 @@ from custom_components.kraut_control.engine import (
     LimitInfo,
     PriorityTier,
     SensorPlacement,
-    UnmetDemandCounters,
     create_lights_on_shift,
 )
-from custom_components.kraut_control.engine.models import ActionHint, LimitedActuatorSummary
+from custom_components.kraut_control.engine.models import (
+    ActionHint,
+    LimitedActuatorSummary,
+    UnmetDemandCounters,
+)
 from custom_components.kraut_control.frontend import (
     build_actuator_overview_response,
     build_climate_targets_response,

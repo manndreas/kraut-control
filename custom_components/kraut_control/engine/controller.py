@@ -25,7 +25,6 @@ from .lighting import (
     evaluate_light_schedule,
 )
 from .lung_demand import standby_lung_demand
-from .lung_reconcile import LungRoomAssistContext, reconcile_lung_room_assist
 from .models import (
     ActuatorCommand,
     ActuatorRole,
@@ -62,10 +61,7 @@ from .tick_status import (
 )
 
 __all__ = [
-    "LungRoomAssistContext",
-    "evaluate_actuator_power_faults",
     "evaluate_tick",
-    "reconcile_lung_room_assist",
 ]
 
 

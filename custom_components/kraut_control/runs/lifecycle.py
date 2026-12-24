@@ -75,11 +75,6 @@ POST_HARVEST_PHASES = frozenset(
 )
 
 
-def clean_optional_text(raw: str | None) -> str | None:
-    """Normalize optional user text, returning ``None`` for empty strings."""
-    return opt_str(raw)
-
-
 def merge_notes(existing: str | None, extra: str | None) -> str | None:
     """Combine existing and newly supplied run notes."""
     if existing and extra:
@@ -129,16 +124,6 @@ def close_open_phase_record(
     return updated
 
 
-def clean_optional_positive_int(raw: Any) -> int | None:
-    """Normalize an optional positive integer count (returns ``None`` for ``<= 0`` or empty)."""
-    return optional_positive_int(raw)
-
-
-def clean_optional_positive_float(raw: Any) -> float | None:
-    """Normalize an optional positive float (returns ``None`` for ``<= 0`` or empty)."""
-    return optional_positive_float(raw)
-
-
 def _merge_run_journal(
     existing: tuple[RunJournalEntry, ...],
     extra: list[RunJournalEntry],
@@ -164,11 +149,6 @@ def clean_optional_genetics(raw: Any) -> str | None:
     cleaned = raw.strip().lower()
     valid = {g.value for g in GeneticsType}
     return cleaned if cleaned in valid else None
-
-
-def clean_optional_harvest_day(raw: Any) -> int | None:
-    """Normalize an optional expected harvest day (``21..240``; ``<= 0`` or ``None`` clears)."""
-    return optional_harvest_day(raw)
 
 
 def clean_harvest_slot_preference(raw: Any) -> str | None:
@@ -281,7 +261,7 @@ def archive_active_cultivation_run(
     )
     meta = state.current_run_metadata
     resolved_yield = (
-        clean_optional_positive_float(dry_yield_grams)
+        optional_positive_float(dry_yield_grams)
         if dry_yield_grams is not None
         else meta.dry_yield_grams
     )
@@ -306,7 +286,7 @@ def archive_active_cultivation_run(
         currency=hass.config.currency,
         phase_history=tuple(closed_phases),
         role_energy_kwh=prev.energy.role_energy_kwh,
-        notes=clean_optional_text(notes),
+        notes=opt_str(notes),
         journal=tuple(state.current_run_journal),
     )
     state.append_archived_run(summary)
@@ -330,7 +310,7 @@ def enrich_latest_run_with_drying(
     anchor = counters.phase_started_at or counters.run_started_at or now
     drying_days = days_since(anchor, now)
     drying_kwh = round(counters.energy.energy_kwh_current_run, 4)
-    merged_notes = merge_notes(latest.notes, clean_optional_text(notes))
+    merged_notes = merge_notes(latest.notes, opt_str(notes))
     merged_journal = _merge_run_journal(
         latest.journal,
         state.current_run_journal,
@@ -338,7 +318,7 @@ def enrich_latest_run_with_drying(
         evicted_journal_entries=evicted_journal_entries,
     )
     resolved_yield = (
-        clean_optional_positive_float(dry_yield_grams)
+        optional_positive_float(dry_yield_grams)
         if dry_yield_grams is not None
         else latest.metadata.dry_yield_grams
     )
@@ -456,11 +436,6 @@ async def async_maybe_auto_export(
     return saved_path
 
 
-def _current_run_already_archived(state: StoredGrowboxState) -> bool:
-    """Return True when ``state.current_run_id`` already exists as the latest archived run."""
-    return runs_of(state).current_already_archived
-
-
 def _archive_unarchived_post_harvest_run(
     hass: HomeAssistant,
     entry: ConfigEntry[Any],
@@ -530,7 +505,7 @@ def apply_start_new_run(
     """Archive any active run without clobbering post-harvest archives and reset for a new run."""
     prev = state.counters
     was_post_harvest = state.active_phase in POST_HARVEST_PHASES
-    already_archived = _current_run_already_archived(state)
+    already_archived = runs_of(state).current_already_archived
     archived_summary: LastRunSummary | None = None
     should_increment_counter = False
     resolved_primary = (
@@ -589,7 +564,7 @@ def apply_start_new_run(
 
     clamped_day = max(1, min(365, int(phase_day)))
     start_ts = now - timedelta(days=clamped_day - 1)
-    cleaned_name = clean_optional_text(run_name)
+    cleaned_name = opt_str(run_name)
     resolved_genetics = clean_optional_genetics(genetics_type) or str(
         entry.data.get(CONF_GENETICS_TYPE, GeneticsType.PHOTOPERIOD.value)
     )
@@ -597,11 +572,11 @@ def apply_start_new_run(
     state.custom_recipe_subentry_id = None
     state.current_run_metadata = RunMetadata(
         run_name=cleaned_name,
-        cultivar=clean_optional_text(cultivar),
-        breeder=clean_optional_text(breeder),
+        cultivar=opt_str(cultivar),
+        breeder=opt_str(breeder),
         genetics_type=resolved_genetics,
-        plant_count=clean_optional_positive_int(plant_count),
-        substrate_note=clean_optional_text(substrate_note),
+        plant_count=optional_positive_int(plant_count),
+        substrate_note=opt_str(substrate_note),
         dry_yield_grams=None,
     )
     state.maintenance_pause_until = None
@@ -865,7 +840,7 @@ def apply_finish_run(
     """Finish the active run, archive/enrich telemetry, and enter Drying or Curing."""
     prev = state.counters
     summary: LastRunSummary | None = None
-    already_archived = _current_run_already_archived(state)
+    already_archived = runs_of(state).current_already_archived
     resolved_primary = (
         primary_camera_id
         if primary_camera_id is not None
@@ -883,9 +858,9 @@ def apply_finish_run(
         )
     elif state.active_phase is GrowthPhase.CURING and already_archived:
         latest = runs_of(state).require_latest_archived()
-        cleaned = clean_optional_text(notes)
+        cleaned = opt_str(notes)
         cleaned_yield = (
-            clean_optional_positive_float(dry_yield_grams)
+            optional_positive_float(dry_yield_grams)
             if dry_yield_grams is not None
             else latest.metadata.dry_yield_grams
         )
@@ -996,31 +971,27 @@ def apply_update_run_metadata(
     is_active = resolved.is_active
 
     def _merge_meta(base: RunMetadata) -> RunMetadata:
-        next_name = clean_optional_text(run_name) if run_name is not UNSET else base.run_name
-        next_cultivar = clean_optional_text(cultivar) if cultivar is not UNSET else base.cultivar
-        next_breeder = clean_optional_text(breeder) if breeder is not UNSET else base.breeder
+        next_name = opt_str(run_name) if run_name is not UNSET else base.run_name
+        next_cultivar = opt_str(cultivar) if cultivar is not UNSET else base.cultivar
+        next_breeder = opt_str(breeder) if breeder is not UNSET else base.breeder
         next_genetics = base.genetics_type
         if genetics_type is not UNSET:
             parsed_gen = clean_optional_genetics(genetics_type)
             if parsed_gen is not None:
                 next_genetics = parsed_gen
         next_plants = (
-            clean_optional_positive_int(plant_count)
-            if plant_count is not UNSET
-            else base.plant_count
+            optional_positive_int(plant_count) if plant_count is not UNSET else base.plant_count
         )
         next_substrate = (
-            clean_optional_text(substrate_note)
-            if substrate_note is not UNSET
-            else base.substrate_note
+            opt_str(substrate_note) if substrate_note is not UNSET else base.substrate_note
         )
         next_yield = (
-            clean_optional_positive_float(dry_yield_grams)
+            optional_positive_float(dry_yield_grams)
             if dry_yield_grams is not UNSET
             else base.dry_yield_grams
         )
         next_harvest_day = (
-            clean_optional_harvest_day(expected_harvest_day)
+            optional_harvest_day(expected_harvest_day)
             if expected_harvest_day is not UNSET
             else base.expected_harvest_day
         )
@@ -1061,7 +1032,7 @@ def apply_update_run_metadata(
                 state.harvest_slot_fired_at = None
                 state.harvest_slot_active_window_end = None
         # During Drying/Curing the active run_id is already archived; mirror edits there too.
-        if _current_run_already_archived(state):
+        if runs_of(state).current_already_archived:
             latest = runs_of(state).require_latest_archived()
             state.update_latest_archived_run(replace(latest, metadata=updated_meta))
         new_entry_genetics = (

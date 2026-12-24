@@ -110,7 +110,6 @@ INTEGRATION_SETTINGS_URL: Final = "/config/integrations/integration/kraut_contro
 SETTINGS_EXPORT_SCHEMA_VERSION: Final = 1
 
 type CatalogSourceKind = Literal["live_control", "options", "reconfigure", "subentry"]
-type CatalogControlDomain = Literal["number", "switch", "select"]
 type SettingValueType = Literal["number", "int", "bool", "select", "time"]
 type SettingScopeKind = Literal["growbox", "global", "lung_room"]
 type SettingScalarValue = float | int | bool | str
@@ -148,7 +147,6 @@ class SettingValueSpec:
     scope: SettingScopeKind = "growbox"
     sync_sidebar: bool = False
     unset_on_default: bool = False
-    exportable: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,8 +160,6 @@ class SettingDefinition:
     keywords: str
     is_expert: bool = False
     requires_reload: bool = False
-    entity_domain: CatalogControlDomain | None = None
-    entity_key: str | None = None
     unit: str | None = None
     decimals: int | None = None
     enum_section: str | None = None
@@ -309,8 +305,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         source="live_control",
         menu_key="live_device_config",
         keywords="max light intensity dim helligkeit lichtleistung max_light_intensity",
-        entity_domain="number",
-        entity_key="max_light_intensity",
         unit="%",
         value_spec=SettingValueSpec(
             option_key=OPT_MAX_LIGHT_INTENSITY_PCT,
@@ -327,8 +321,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         source="live_control",
         menu_key="live_device_config",
         keywords="light mode manual preset ppfd dli helligkeitsmodus light_intensity_mode",
-        entity_domain="select",
-        entity_key="light_intensity_mode",
         enum_section="light_intensity_mode",
         value_spec=SettingValueSpec(
             option_key=OPT_LIGHT_INTENSITY_MODE,
@@ -344,8 +336,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         menu_key="live_device_config",
         keywords="sunrise sunset ramp sonnenaufgang sonnenuntergang dimmrampe sunrise_ramp_minutes",
         is_expert=True,
-        entity_domain="number",
-        entity_key="sunrise_ramp_duration",
         unit="min",
         value_spec=SettingValueSpec(
             option_key=OPT_SUNRISE_RAMP_MINUTES,
@@ -362,8 +352,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         source="live_control",
         menu_key="live_device_config",
         keywords="inspection dim tending pflege licht dimmen inspection_dim_enabled",
-        entity_domain="switch",
-        entity_key="inspection_dim_enabled",
         value_spec=SettingValueSpec(
             option_key=OPT_INSPECTION_DIM_ENABLED,
             value_type="bool",
@@ -448,8 +436,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         source="live_control",
         menu_key="live_device_config",
         keywords="min exhaust abluft minimum unterdruck geruch min_exhaust_pct",
-        entity_domain="number",
-        entity_key="min_exhaust_speed",
         unit="%",
         value_spec=SettingValueSpec(
             option_key=OPT_MIN_EXHAUST_PCT,
@@ -466,8 +452,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         source="live_control",
         menu_key="live_device_config",
         keywords="max exhaust abluft maximum lautstärke limit max_exhaust_pct",
-        entity_domain="number",
-        entity_key="max_exhaust_speed",
         unit="%",
         value_spec=SettingValueSpec(
             option_key=OPT_MAX_EXHAUST_PCT,
@@ -493,8 +477,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         source="live_control",
         menu_key="live_device_config",
         keywords="min circulation umluft minimum min_circulation_pct",
-        entity_domain="number",
-        entity_key="min_circulation_speed",
         unit="%",
         value_spec=SettingValueSpec(
             option_key=OPT_MIN_CIRCULATION_PCT,
@@ -511,8 +493,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         source="live_control",
         menu_key="live_device_config",
         keywords="max circulation umluft maximum windburn max_circulation_pct",
-        entity_domain="number",
-        entity_key="max_circulation_speed",
         unit="%",
         value_spec=SettingValueSpec(
             option_key=OPT_MAX_CIRCULATION_PCT,
@@ -529,8 +509,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         source="live_control",
         menu_key="live_device_config",
         keywords="breeze variation windböen naturwind umluft circulation_breeze_variation",
-        entity_domain="switch",
-        entity_key="circulation_breeze_variation",
         value_spec=SettingValueSpec(
             option_key=OPT_CIRCULATION_BREEZE_VARIATION,
             value_type="bool",
@@ -544,8 +522,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         source="live_control",
         menu_key="live_device_config",
         keywords="day temperature offset tag temperatur korrektur day_temp_offset_c",
-        entity_domain="number",
-        entity_key="day_temp_offset",
         unit="°C",
         decimals=1,
         value_spec=SettingValueSpec(
@@ -564,8 +540,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         source="live_control",
         menu_key="live_device_config",
         keywords="night temperature offset nacht temperatur korrektur night_temp_offset_c",
-        entity_domain="number",
-        entity_key="night_temp_offset",
         unit="°C",
         decimals=1,
         value_spec=SettingValueSpec(
@@ -584,8 +558,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         source="live_control",
         menu_key="live_device_config",
         keywords="vpd offset leaf dampfdruckdefizit kpa vpd_offset_kpa",
-        entity_domain="number",
-        entity_key="vpd_offset",
         unit="kPa",
         decimals=2,
         value_spec=SettingValueSpec(
@@ -604,8 +576,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         source="live_control",
         menu_key="live_device_config",
         keywords="manual target mode manuell zielwerte vpd temp rlf rh manual_target_mode",
-        entity_domain="select",
-        entity_key="manual_target_mode",
         enum_section="manual_target_mode",
         value_spec=SettingValueSpec(
             option_key=OPT_MANUAL_TARGET_MODE,
@@ -621,8 +591,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         source="live_control",
         menu_key="live_device_config",
         keywords="manual target temperature manuell ziel temperatur sollwert manual_target_temp_c",
-        entity_domain="number",
-        entity_key="manual_target_temp",
         unit="°C",
         decimals=1,
         value_spec=SettingValueSpec(
@@ -641,8 +609,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         source="live_control",
         menu_key="live_device_config",
         keywords="manual target rh humidity manuell ziel rlf luftfeuchte sollwert manual_target_rh_pct",
-        entity_domain="number",
-        entity_key="manual_target_rh",
         unit="%",
         decimals=0,
         value_spec=SettingValueSpec(
@@ -661,8 +627,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         source="live_control",
         menu_key="live_device_config",
         keywords="manual target vpd leaf manuell ziel dampfdruckdefizit kpa manual_target_vpd_kpa",
-        entity_domain="number",
-        entity_key="manual_target_vpd",
         unit="kPa",
         decimals=2,
         value_spec=SettingValueSpec(
@@ -682,8 +646,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         menu_key="live_device_config",
         keywords="manual night temp drop absenkung nacht temperatur manual_night_temp_drop_c",
         is_expert=True,
-        entity_domain="number",
-        entity_key="manual_night_temp_drop",
         unit="°C",
         decimals=1,
         value_spec=SettingValueSpec(
@@ -703,8 +665,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         menu_key="live_device_config",
         keywords="day leaf temperature offset blatt temperatur vpd day_leaf_temp_offset_c",
         is_expert=True,
-        entity_domain="number",
-        entity_key="day_leaf_temp_offset",
         unit="°C",
         decimals=1,
         value_spec=SettingValueSpec(
@@ -724,8 +684,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         menu_key="live_device_config",
         keywords="night leaf temperature offset blatt temperatur nacht night_leaf_temp_offset_c",
         is_expert=True,
-        entity_domain="number",
-        entity_key="night_leaf_temp_offset",
         unit="°C",
         decimals=1,
         value_spec=SettingValueSpec(
@@ -798,8 +756,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         source="live_control",
         menu_key="live_device_config",
         keywords="quiet hours nachtruhe leise lautstärke schalter quiet_hours_enabled",
-        entity_domain="switch",
-        entity_key="quiet_hours_enabled",
         value_spec=SettingValueSpec(
             option_key=CONF_QUIET_HOURS_ENABLED,
             value_type="bool",
@@ -876,8 +832,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         source="live_control",
         menu_key="live_lung_room_config",
         keywords="lung room max rh mold ceiling schimmelgrenze max_room_rh_pct",
-        entity_domain="number",
-        entity_key="lung_room_max_rh",
         unit="%",
         value_spec=SettingValueSpec(
             option_key=CONF_MAX_ROOM_RH_PCT,
@@ -887,7 +841,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
             max_value=75.0,
             step=1.0,
             scope="lung_room",
-            exportable=False,
         ),
     ),
     SettingDefinition(
@@ -896,8 +849,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         source="live_control",
         menu_key="live_lung_room_config",
         keywords="lung room min temp komfort temperatur min_room_temp_c",
-        entity_domain="number",
-        entity_key="lung_room_min_temp",
         unit="°C",
         decimals=1,
         value_spec=SettingValueSpec(
@@ -908,7 +859,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
             max_value=26.0,
             step=0.5,
             scope="lung_room",
-            exportable=False,
         ),
     ),
     SettingDefinition(
@@ -917,8 +867,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         source="live_control",
         menu_key="live_lung_room_config",
         keywords="lung room max temp komfort temperatur max_room_temp_c",
-        entity_domain="number",
-        entity_key="lung_room_max_temp",
         unit="°C",
         decimals=1,
         value_spec=SettingValueSpec(
@@ -929,7 +877,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
             max_value=32.0,
             step=0.5,
             scope="lung_room",
-            exportable=False,
         ),
     ),
     SettingDefinition(
@@ -938,8 +885,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         source="live_control",
         menu_key="live_lung_room_config",
         keywords="lung room min ventilation kwl hrv wohnraumlüftung min_room_ventilation_pct",
-        entity_domain="number",
-        entity_key="lung_room_min_ventilation",
         unit="%",
         value_spec=SettingValueSpec(
             option_key=CONF_MIN_ROOM_VENTILATION_PCT,
@@ -949,7 +894,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
             max_value=100.0,
             step=5.0,
             scope="lung_room",
-            exportable=False,
         ),
     ),
     SettingDefinition(
@@ -958,8 +902,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         source="live_control",
         menu_key="live_lung_room_config",
         keywords="lung room max ventilation kwl hrv wohnraumlüftung max_room_ventilation_pct",
-        entity_domain="number",
-        entity_key="lung_room_max_ventilation",
         unit="%",
         value_spec=SettingValueSpec(
             option_key=CONF_MAX_ROOM_VENTILATION_PCT,
@@ -969,7 +911,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
             max_value=100.0,
             step=5.0,
             scope="lung_room",
-            exportable=False,
         ),
     ),
     SettingDefinition(
@@ -978,14 +919,11 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         source="live_control",
         menu_key="live_lung_room_config",
         keywords="lung room quiet hours nachtruhe raum lung_room_quiet_hours_enabled",
-        entity_domain="switch",
-        entity_key="lung_room_quiet_hours_enabled",
         value_spec=SettingValueSpec(
             option_key=CONF_LUNG_ROOM_QUIET_HOURS_ENABLED,
             value_type="bool",
             default=False,
             scope="lung_room",
-            exportable=False,
         ),
     ),
     SettingDefinition(
@@ -994,8 +932,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         source="live_control",
         menu_key="live_lung_room_config",
         keywords="lung room quiet max ventilation kwl nachtruhe lung_room_quiet_max_ventilation_pct",
-        entity_domain="number",
-        entity_key="lung_room_quiet_max_ventilation",
         unit="%",
         value_spec=SettingValueSpec(
             option_key=CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
@@ -1005,7 +941,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
             max_value=100.0,
             step=5.0,
             scope="lung_room",
-            exportable=False,
         ),
     ),
     SettingDefinition(
@@ -1112,8 +1047,6 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         source="live_control",
         menu_key="live_device_config",
         keywords="auto tending tür automatik pause pflege auto_tending_enabled",
-        entity_domain="switch",
-        entity_key="auto_tending_enabled",
         value_spec=SettingValueSpec(
             option_key=OPT_AUTO_TENDING_ENABLED,
             value_type="bool",
@@ -1336,7 +1269,7 @@ SETTING_DEFINITIONS_BY_OPTION_KEY: Final[dict[str, SettingDefinition]] = {
 EXPORTABLE_SETTING_KEYS: Final[tuple[str, ...]] = tuple(
     defn.key
     for defn in SETTING_DEFINITIONS
-    if defn.value_spec is not None and defn.value_spec.exportable
+    if defn.value_spec is not None and defn.value_spec.scope == "growbox"
 )
 
 # Derived directly from SETTING_DEFINITIONS so clamping, entities, and flows never drift.

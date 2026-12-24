@@ -88,7 +88,7 @@ from custom_components.kraut_control.const import (
     SUBENTRY_TYPE_LUNG_ROOM,
     SUBENTRY_TYPE_PHASE_RECIPE,
 )
-from custom_components.kraut_control.coordinator import custom_recipe_label
+from custom_components.kraut_control.identifiers import custom_recipe_label
 
 from ._helpers import (
     make_growbox_entry,

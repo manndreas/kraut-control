@@ -227,10 +227,6 @@ def _merge_post_harvest_export_media(
         archived_dict["journal"] = existing_journal
 
 
-def _archived_runs_for_state(state: StoredGrowboxState) -> list[LastRunSummary]:
-    return runs_of(state).archived
-
-
 def _phase_record_to_export_dict(
     rec: PhaseRecord,
     *,
@@ -467,7 +463,7 @@ async def async_build_growbox_export(
     )
     currency = hass.config.currency
 
-    archived_runs = _archived_runs_for_state(state)
+    archived_runs = runs_of(state).archived
     current_run_dict = _build_current_run_dict(
         entry=entry,
         state=state,

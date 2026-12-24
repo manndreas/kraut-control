@@ -61,7 +61,6 @@ function makeZone(overrides: Partial<IrrigationZonePayload> = {}): IrrigationZon
     daily_budget_pct: 20,
     pulse_seconds: 15,
     effective_pulse_seconds: 15,
-    interval_hours: 24,
     next_interval_at_iso: null,
     nutrient_drift: false,
     reservoir_empty: false,

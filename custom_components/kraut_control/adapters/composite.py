@@ -66,14 +66,12 @@ class ModeGuardedAdapter(HardwareAdapter):
         mode_select_entity_id: str | None,
         on_mode_option: str = "On",
         off_mode_option: str = "Off",
-        auto_takeover_mode: bool = False,
         **kwargs: Any,
     ) -> None:
         self._control_adapter = control_adapter
         self._mode_entity_id = mode_select_entity_id
         self._on_mode_option = on_mode_option
         self._off_mode_option = off_mode_option
-        self._auto_takeover_mode = auto_takeover_mode
         super().__init__(hass, **kwargs)
         # Share tracker after super().__init__() so inner writes emit echo windows cleanly.
         self._propagate_override_tracker(self._override_tracker)
@@ -95,11 +93,6 @@ class ModeGuardedAdapter(HardwareAdapter):
     def mode_entity_id(self) -> str | None:
         """Return the optional external controller mode select entity ID."""
         return self._mode_entity_id
-
-    @property
-    def auto_takeover_mode(self) -> bool:
-        """Return True when autonomous external mode takeover is enabled."""
-        return self._auto_takeover_mode
 
     @property
     def watched_entity_ids(self) -> tuple[str, ...]:
@@ -161,13 +154,9 @@ class ModeGuardedAdapter(HardwareAdapter):
         level = finite_num(command.level_pct)
         want_off = not command.turn_on or (level is not None and level <= 0.0)
         is_p0_cutoff = command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and want_off
-        # Refuse to fight an autonomous controller loop unless takeover is enabled,
+        # Refuse to fight an autonomous controller loop,
         # except for P0 life/flood safety cutoffs which always force shutdown.
-        if (
-            self.has_controller_mode_conflict()
-            and not self._auto_takeover_mode
-            and not is_p0_cutoff
-        ):
+        if self.has_controller_mode_conflict() and not is_p0_cutoff:
             return AdapterWriteResult(
                 dispatched=False,
                 mode_conflict=True,
@@ -241,13 +230,10 @@ class AcInfinityUisAdapter(ModeGuardedAdapter):
         mode_select_entity_id: str | None = None,
         on_mode_option: str = "On",
         off_mode_option: str = "Off",
-        auto_takeover_mode: bool = False,
         min_dim_percent: float = 0.0,
         **kwargs: Any,
     ) -> None:
         clamped_dim = max(0.0, min(95.0, float(min_dim_percent)))
-        self._speed_entity_id = speed_number_entity_id
-        self._min_dim_percent = clamped_dim
         speed_adapter = NumberActuatorAdapter(
             hass,
             entity_id=speed_number_entity_id,
@@ -265,7 +251,6 @@ class AcInfinityUisAdapter(ModeGuardedAdapter):
             mode_select_entity_id=mode_select_entity_id,
             on_mode_option=on_mode_option,
             off_mode_option=off_mode_option,
-            auto_takeover_mode=auto_takeover_mode,
             **kwargs,
         )
 
@@ -316,11 +301,6 @@ class SwitchedPowerAdapter(HardwareAdapter):
         """Return the inner controller mode select entity ID when present."""
         return self._control_adapter.mode_entity_id
 
-    @property
-    def auto_takeover_mode(self) -> bool:
-        """Delegate autonomous mode takeover status to the inner control adapter."""
-        return self._control_adapter.auto_takeover_mode
-
     def ui_capability_kind(self) -> UiCapabilityKind:
         """Delegate UI capability classification to the inner control adapter."""
         return self._control_adapter.ui_capability_kind()
@@ -367,11 +347,7 @@ class SwitchedPowerAdapter(HardwareAdapter):
         want_off = not command.turn_on or (level is not None and level <= 0.0)
         is_p0_cutoff = command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and want_off
         # Check inner controller mode conflict before toggling the mains relay (except P0 cutoffs).
-        if (
-            self._control_adapter.has_controller_mode_conflict()
-            and not self._control_adapter.auto_takeover_mode
-            and not is_p0_cutoff
-        ):
+        if self._control_adapter.has_controller_mode_conflict() and not is_p0_cutoff:
             return AdapterWriteResult(
                 dispatched=False,
                 mode_conflict=True,

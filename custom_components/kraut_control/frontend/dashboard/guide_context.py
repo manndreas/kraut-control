@@ -23,7 +23,6 @@ from ...const import (
     CONF_PPFD_SENSOR,
     CONF_PROPAGATION_DOME_USED,
     CONF_PULSE_SECONDS,
-    CONF_RECIPE_NAME,
     CONF_SHOW_FIELD_GUIDE,
     CONF_SUBSTRATE_TYPE,
     CONF_ZONE_NAME,
@@ -37,7 +36,7 @@ from ...const import (
 )
 from ...engine.models import EffectivePhaseTargets, GeneticsType, SubstrateType
 from ...i18n import available_locales, normalize_language
-from ...identifiers import entry_display_name
+from ...identifiers import custom_recipe_label, entry_display_name
 from ...models import KrautControlConfigEntry
 from ..const import SETTINGS_VIEW_PATH
 from ..field_guide import (
@@ -104,7 +103,7 @@ def _entry_custom_recipe_name(entry: KrautControlConfigEntry) -> str | None:
     coord = entry.runtime_data.coordinator
     recipe_id = coord.stored_state.custom_recipe_subentry_id
     if recipe_id is not None and (sub := coord.custom_recipe_subentries.get(recipe_id)):
-        return str(sub.data.get(CONF_RECIPE_NAME, sub.title))
+        return custom_recipe_label(sub)
     return None
 
 

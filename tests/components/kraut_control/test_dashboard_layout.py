@@ -1272,7 +1272,7 @@ async def test_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
     tip_payload = build_phase_tip_response(hass, growbox="Flower Box", language="en")
     assert tip_payload["found"] is True
     assert tip_payload["targets"]
-    assert tip_payload["markdown"]
+    assert tip_payload["tips"]
 
     # EntityRegistry cache stays clean outside build_view_config/build_section_config
     assert _ENTITY_REG_CACHE.get() is None

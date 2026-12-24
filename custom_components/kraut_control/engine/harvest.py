@@ -95,8 +95,6 @@ class DryingReadinessAssessment:
     status: DryingReadinessStatus
     temp_c: float | None
     rh_pct: float | None
-    target_temp_band: tuple[float, float] = (DRYING_READY_TEMP_MIN_C, DRYING_READY_TEMP_MAX_C)
-    target_rh_band: tuple[float, float] = (DRYING_READY_RH_MIN_PCT, DRYING_READY_RH_MAX_PCT)
 
 
 @dataclass(frozen=True, slots=True)

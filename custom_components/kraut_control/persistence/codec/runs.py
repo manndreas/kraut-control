@@ -11,7 +11,7 @@ from datetime import datetime
 from functools import lru_cache
 from typing import Any, Literal
 
-from ...coercion import days_since
+from ...coercion import days_since, opt_str
 from ...const import (
     JOURNAL_TAG_PHASE_CHANGE,
     JOURNAL_TAG_SNAPSHOT,
@@ -52,7 +52,6 @@ from .primitives import (
     optional_non_negative_int,
     optional_positive_float,
     optional_positive_int,
-    optional_str,
 )
 
 
@@ -143,7 +142,7 @@ def phase_record_from_dict(raw: Any) -> PhaseRecord | None:
     """Deserialize a ``PhaseRecord``."""
     if not isinstance(raw, dict):
         return None
-    phase = optional_str(raw.get("phase"))
+    phase = opt_str(raw.get("phase"))
     started_at = iso_to_dt(raw.get("started_at"))
     if phase is None or started_at is None:
         return None
@@ -152,7 +151,7 @@ def phase_record_from_dict(raw: Any) -> PhaseRecord | None:
         started_at=started_at,
         ended_at=iso_to_dt(raw.get("ended_at")),
         duration_days=optional_non_negative_int(raw.get("duration_days")),
-        custom_recipe_name=optional_str(raw.get("custom_recipe_name")),
+        custom_recipe_name=opt_str(raw.get("custom_recipe_name")),
         energy_kwh=optional_non_negative_float(raw.get("energy_kwh")),
     )
 
@@ -184,13 +183,13 @@ def journal_media_from_dict(
     """Deserialize a ``JournalMedia`` attachment."""
     if not isinstance(raw, dict):
         return None
-    file_path = optional_str(raw.get("file_path"))
+    file_path = opt_str(raw.get("file_path"))
     captured_at = iso_to_dt(raw.get("captured_at")) or fallback_captured_at
     if file_path is None or captured_at is None:
         return None
-    raw_label = optional_str(raw.get("camera_label"))
-    raw_slot_key = optional_str(raw.get("slot_key"))
-    raw_source = optional_str(raw.get("source"))
+    raw_label = opt_str(raw.get("camera_label"))
+    raw_slot_key = opt_str(raw.get("slot_key"))
+    raw_source = opt_str(raw.get("source"))
     source: Literal["camera", "upload"] = (
         "upload"
         if raw_source == "upload"
@@ -201,7 +200,7 @@ def journal_media_from_dict(
         file_path=file_path,
         captured_at=captured_at,
         source=source,
-        camera_id=optional_str(raw.get("camera_id")),
+        camera_id=opt_str(raw.get("camera_id")),
         camera_label=raw_label[:MAX_CAMERA_LABEL_LENGTH] if raw_label is not None else None,
         slot_key=raw_slot_key,
         exclude_from_timelapse=bool(raw.get("exclude_from_timelapse", False)),
@@ -212,14 +211,14 @@ def _legacy_snapshot_from_dict(raw: Any) -> _LegacySnapshot | None:
     if not isinstance(raw, dict):
         return None
     captured_at = iso_to_dt(raw.get("captured_at"))
-    file_path = optional_str(raw.get("file_path"))
-    phase = optional_str(raw.get("phase"))
+    file_path = opt_str(raw.get("file_path"))
+    phase = opt_str(raw.get("phase"))
     if captured_at is None or file_path is None or phase is None:
         return None
-    raw_label = optional_str(raw.get("camera_label"))
-    raw_note = optional_str(raw.get("note"))
-    raw_slot_key = optional_str(raw.get("slot_key"))
-    raw_source = optional_str(raw.get("source"))
+    raw_label = opt_str(raw.get("camera_label"))
+    raw_note = opt_str(raw.get("note"))
+    raw_slot_key = opt_str(raw.get("slot_key"))
+    raw_source = opt_str(raw.get("source"))
     source: Literal["camera", "upload"] = (
         "upload"
         if raw_source == "upload"
@@ -236,7 +235,7 @@ def _legacy_snapshot_from_dict(raw: Any) -> _LegacySnapshot | None:
         canopy_temp_c=optional_float(raw.get("canopy_temp_c")),
         canopy_rh_pct=optional_float(raw.get("canopy_rh_pct")),
         leaf_vpd_kpa=optional_float(raw.get("leaf_vpd_kpa")),
-        camera_id=optional_str(raw.get("camera_id")),
+        camera_id=opt_str(raw.get("camera_id")),
         camera_label=raw_label[:MAX_CAMERA_LABEL_LENGTH] if raw_label is not None else None,
         note=raw_note[:MAX_JOURNAL_TEXT_LENGTH] if raw_note is not None else None,
         starred=bool(raw.get("starred", False)),
@@ -270,17 +269,15 @@ def ai_metadata_from_dict(raw: Any) -> AiJournalMetadata | None:
         return None
     raw_sections = raw.get("included_sections")
     sections: tuple[str, ...] = (
-        tuple(
-            dict.fromkeys(sec for item in raw_sections if (sec := optional_str(item)) is not None)
-        )
+        tuple(dict.fromkeys(sec for item in raw_sections if (sec := opt_str(item)) is not None))
         if isinstance(raw_sections, list)
         else ()
     )
-    raw_focus = optional_str(raw.get("focus"))
+    raw_focus = opt_str(raw.get("focus"))
     return AiJournalMetadata(
         source="ai",
-        ai_task_entity=optional_str(raw.get("ai_task_entity")),
-        language=optional_str(raw.get("language")),
+        ai_task_entity=opt_str(raw.get("ai_task_entity")),
+        language=opt_str(raw.get("language")),
         focus=raw_focus[:MAX_JOURNAL_TEXT_LENGTH] if raw_focus is not None else None,
         included_sections=sections,
         camera_attached=bool(raw.get("camera_attached", False)),
@@ -354,7 +351,7 @@ def _parse_entry_tags(raw: Mapping[str, Any]) -> tuple[str, ...]:
             return normalize_journal_tags(raw_tags)
         return ()
     # Legacy v1.1 payloads carried a single `category` field.
-    raw_cat = optional_str(raw.get("category"))
+    raw_cat = opt_str(raw.get("category"))
     return normalize_journal_tags(raw_cat) if raw_cat is not None else ()
 
 
@@ -386,7 +383,7 @@ def _parse_legacy_snapshot_paths(
     inherited_starred = False
     inherited_notes: list[str] = []
     for raw_p in raw_paths:
-        clean_p = optional_str(raw_p)
+        clean_p = opt_str(raw_p)
         if clean_p is None or clean_p in seen_paths:
             continue
         seen_paths.add(clean_p)
@@ -457,19 +454,19 @@ def journal_entry_from_dict(
     if not isinstance(raw, dict):
         return None
     ts = iso_to_dt(raw.get("timestamp_utc"))
-    phase = optional_str(raw.get("phase"))
+    phase = opt_str(raw.get("phase"))
     if ts is None or phase is None:
         return None
     tags = _parse_entry_tags(raw)
-    raw_text = optional_str(raw.get("text"))
+    raw_text = opt_str(raw.get("text"))
     text = raw_text[:MAX_JOURNAL_TEXT_LENGTH] if raw_text is not None else ""
-    raw_body = optional_str(raw.get("body"))
+    raw_body = opt_str(raw.get("body"))
     body = raw_body[:MAX_JOURNAL_BODY_LENGTH] if raw_body is not None else None
     ai_metadata = ai_metadata_from_dict(raw.get("ai_metadata"))
     trichome_reading = trichome_reading_from_dict(raw.get("trichome_reading"))
     raw_cids = raw.get("burped_container_ids")
     burped_ids: tuple[str, ...] = (
-        tuple(dict.fromkeys(cid for item in raw_cids if (cid := optional_str(item)) is not None))
+        tuple(dict.fromkeys(cid for item in raw_cids if (cid := opt_str(item)) is not None))
         if isinstance(raw_cids, list)
         else ()
     )
@@ -498,7 +495,7 @@ def journal_entry_from_dict(
     if not has_content:
         return None
 
-    entry_id = optional_str(raw.get("entry_id")) or f"j-{int(ts.timestamp())}-{fallback_idx}"
+    entry_id = opt_str(raw.get("entry_id")) or f"j-{int(ts.timestamp())}-{fallback_idx}"
     return RunJournalEntry(
         entry_id=entry_id,
         timestamp_utc=ts,
@@ -628,12 +625,12 @@ def run_metadata_from_dict(raw: Any) -> RunMetadata:
     if not isinstance(raw, dict):
         return RunMetadata()
     return RunMetadata(
-        run_name=optional_str(raw.get("run_name")),
-        cultivar=optional_str(raw.get("cultivar")),
-        breeder=optional_str(raw.get("breeder")),
-        genetics_type=optional_str(raw.get("genetics_type")),
+        run_name=opt_str(raw.get("run_name")),
+        cultivar=opt_str(raw.get("cultivar")),
+        breeder=opt_str(raw.get("breeder")),
+        genetics_type=opt_str(raw.get("genetics_type")),
         plant_count=optional_positive_int(raw.get("plant_count")),
-        substrate_note=optional_str(raw.get("substrate_note")),
+        substrate_note=opt_str(raw.get("substrate_note")),
         dry_yield_grams=optional_positive_float(raw.get("dry_yield_grams")),
         expected_harvest_day=optional_harvest_day(raw.get("expected_harvest_day")),
         harvest_slot_preference=harvest_slot_pref(raw.get("harvest_slot_preference")),
@@ -702,7 +699,7 @@ def run_summary_from_dict(raw: Any, *, fallback_number: int) -> LastRunSummary |
         return None
     raw_num = optional_non_negative_int(raw.get("run_number"))
     run_number = max(1, raw_num) if raw_num is not None and raw_num > 0 else max(1, fallback_number)
-    run_id = optional_str(raw.get("run_id")) or f"run-{run_number:03d}"
+    run_id = opt_str(raw.get("run_id")) or f"run-{run_number:03d}"
     started_at = iso_to_dt(raw.get("started_at"))
     phases: list[PhaseRecord] = []
     raw_phases = raw.get("phase_history")
@@ -717,7 +714,7 @@ def run_summary_from_dict(raw: Any, *, fallback_number: int) -> LastRunSummary |
         tl_pairs = tuple(
             (k_clean, v_clean)
             for k, v in sorted(raw_tl_paths.items())
-            if (k_clean := optional_str(k)) is not None and (v_clean := optional_str(v)) is not None
+            if (k_clean := opt_str(k)) is not None and (v_clean := opt_str(v)) is not None
         )
     journal_entries = _deserialize_and_migrate_run_journal(
         raw_journal=raw.get("journal"),
@@ -738,14 +735,14 @@ def run_summary_from_dict(raw: Any, *, fallback_number: int) -> LastRunSummary |
         started_at=started_at,
         electricity_price_per_kwh=optional_non_negative_float(raw.get("electricity_price_per_kwh")),
         estimated_cost=optional_non_negative_float(raw.get("estimated_cost")),
-        currency=optional_str(raw.get("currency")),
+        currency=opt_str(raw.get("currency")),
         phase_history=tuple(phases),
         role_energy_kwh=parse_role_energy_pairs(raw.get("role_energy_kwh")),
         drying_days=optional_non_negative_int(raw.get("drying_days")),
         drying_energy_kwh=optional_non_negative_float(raw.get("drying_energy_kwh")),
         drying_finished_at=iso_to_dt(raw.get("drying_finished_at")),
-        notes=optional_str(raw.get("notes")),
-        export_path=optional_str(raw.get("export_path")),
+        notes=opt_str(raw.get("notes")),
+        export_path=opt_str(raw.get("export_path")),
         timelapse_paths=tl_pairs,
         journal=tuple(journal_entries),
     )

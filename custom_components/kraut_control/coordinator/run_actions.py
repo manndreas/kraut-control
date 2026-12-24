@@ -15,7 +15,6 @@ from ..coercion import safe_enum
 from ..const import (
     CONF_BASE_PHASE,
     CONF_GENETICS_TYPE,
-    CONF_RECIPE_NAME,
     DEFAULT_ACTION_HINT_SNOOZE_MINUTES,
     DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES,
     DEFAULT_MAINTENANCE_PAUSE_MINUTES,
@@ -39,7 +38,7 @@ from ..engine import (
 )
 from ..engine.psychrometrics import air_vpd_kpa
 from ..frontend import async_notify_frontend_update, async_sync_sidebar_dashboard
-from ..identifiers import entry_display_name
+from ..identifiers import custom_recipe_label, entry_display_name
 from ..persistence import LastRunSummary, RunJournalEntry, RunMetadata, compute_yield_grams_per_kwh
 from ..runs.lifecycle import (
     UNSET,
@@ -149,7 +148,7 @@ async def async_select_phase_option(coord: KrautControlCoordinator, option: str)
             msg = f"Unknown custom phase recipe '{option}'"
             raise ValueError(msg)
         recipe_id = sub_id
-        recipe_name = str(sub.data.get(CONF_RECIPE_NAME, sub.title))
+        recipe_name = custom_recipe_label(sub)
         next_phase = safe_enum(
             GrowthPhase,
             sub.data.get(CONF_BASE_PHASE),

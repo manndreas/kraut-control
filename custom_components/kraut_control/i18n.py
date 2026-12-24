@@ -19,6 +19,23 @@ from typing import Any, Final
 DEFAULT_LOCALE: Final = "en"
 _LOCALE_DIR: Final = Path(__file__).resolve().parent / "locale"
 _MISSING: Final = object()
+# Frontend-only card i18n sections compiled to TS modules by tools/sync_translations.py
+# and never read at Python runtime (status_card & light_cycle stay loaded for backend widgets).
+_JS_ONLY_CARD_SECTIONS: Final[frozenset[str]] = frozenset(
+    {
+        "nav_card",
+        "actuators_card",
+        "journal_card",
+        "climate_chart",
+        "phase_tip_card",
+        "irrigation_card",
+        "curing_card",
+        "run_card",
+        "overview_card",
+        "camera_card",
+        "settings_card",
+    }
+)
 
 
 def _freeze_value(value: Any) -> Any:
@@ -35,7 +52,8 @@ def _load_catalogs() -> Mapping[str, Mapping[str, Any]]:
     for path in sorted(_LOCALE_DIR.glob("*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(data, dict):
-            catalogs[path.stem.lower()] = _freeze_value(data)
+            filtered = {k: v for k, v in data.items() if k not in _JS_ONLY_CARD_SECTIONS}
+            catalogs[path.stem.lower()] = _freeze_value(filtered)
     return MappingProxyType(catalogs)
 
 
@@ -135,3 +153,37 @@ def format_band(
         f"{format_number(low, language, decimals=decimals)}–"
         f"{format_number(high, language, decimals=decimals)}"
     )
+
+
+def format_percent(
+    value: float,
+    language: str | None,
+    *,
+    decimals: int | None = None,
+) -> str:
+    """Format ``value`` as a localized percentage (``65%`` EN / ``65 %`` DE)."""
+    return (
+        f"{format_number(value, language, decimals=decimals)}{t(language, 'format.percent_space')}%"
+    )
+
+
+def format_unit(
+    value: float,
+    unit: str | None,
+    language: str | None,
+    *,
+    decimals: int | None = None,
+) -> str:
+    """Format ``value`` with an optional localized unit suffix."""
+    if not unit:
+        return format_number(value, language, decimals=decimals)
+    if unit == "%":
+        return format_percent(value, language, decimals=decimals)
+    return f"{format_number(value, language, decimals=decimals)} {unit}"
+
+
+def format_int(value: float | int, language: str | None) -> str:
+    """Format a rounded integer with locale thousands separator (``7,680`` EN / ``7.680`` DE)."""
+    grouped = f"{round(value):,}"
+    sep = t(language, "format.thousands_sep")
+    return grouped.replace(",", sep) if sep != "," else grouped

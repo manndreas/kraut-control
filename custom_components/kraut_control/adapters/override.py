@@ -141,11 +141,6 @@ class ManualOverrideTracker:
         """Return the post-start stabilization duration for uncontextualized updates."""
         return self._settle_seconds
 
-    @property
-    def startup_grace(self) -> StartupGraceTracker | None:
-        """Return the optional StartupGraceTracker bound to this override tracker."""
-        return self._startup_grace
-
     def set_hold_minutes(self, hold_minutes: float) -> None:
         """Update the manual hold duration for subsequent overrides."""
         self._hold_minutes = _sanitize_duration(hold_minutes, maximum=_MAX_HOLD_MINUTES)

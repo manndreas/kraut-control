@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
@@ -23,6 +23,47 @@ def safe_enum[EnumT: Enum](cls: type[EnumT], raw: Any, fallback: EnumT) -> EnumT
         except ValueError:
             return fallback
     return fallback
+
+
+def strict_finite_float(raw: Any) -> float | None:
+    """Return ``float(raw)`` only for finite ``int``/``float`` values (rejecting ``bool``/``str``)."""
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool) and math.isfinite(raw):
+        return float(raw)
+    return None
+
+
+def clamp_finite_float(
+    value: float,
+    *,
+    minimum: float = 0.0,
+    maximum: float | None = None,
+) -> float:
+    """Clamp finite ``value`` to ``[minimum, maximum]``, returning ``minimum`` when non-finite."""
+    if isinstance(value, bool) or not math.isfinite(value):
+        return float(minimum)
+    clamped = max(float(minimum), float(value))
+    return min(clamped, float(maximum)) if maximum is not None else clamped
+
+
+def ensure_utc(value: datetime) -> datetime:
+    """Return ``value`` as a UTC-aware ``datetime`` (treating naive timestamps as UTC)."""
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+def dt_to_iso(value: datetime | None) -> str | None:
+    """Serialize an optional ``datetime`` as an ISO-8601 string."""
+    return value.isoformat() if value is not None else None
+
+
+def iso_to_dt(value: Any) -> datetime | None:
+    """Parse an ISO-8601 string into a UTC-aware ``datetime``, or ``None`` on invalid input."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return ensure_utc(parsed)
 
 
 def safe_float(raw: Any, default: float) -> float:

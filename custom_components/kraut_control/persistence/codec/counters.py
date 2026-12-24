@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from ...coercion import opt_str
 from ...const import (
     DEFAULT_ACTION_HINT_PERSISTENCE_SECONDS,
     DEFAULT_APPLIANCE_SATURATION_SECONDS,
@@ -40,7 +41,6 @@ from .primitives import (
     non_negative_float,
     non_negative_int,
     optional_float,
-    optional_str,
     parse_hhmm,
     parse_str_dt_pairs,
     parse_str_float_pairs,
@@ -216,7 +216,7 @@ def parse_action_hint_state(raw: Any) -> ActionHintState:
         return ActionHintState()
     raw_hint_dismissed = raw.get("dismissed_codes")
     hint_dismissed: tuple[str, ...] = (
-        tuple(sorted({c for item in raw_hint_dismissed if (c := optional_str(item)) is not None}))
+        tuple(sorted({c for item in raw_hint_dismissed if (c := opt_str(item)) is not None}))
         if isinstance(raw_hint_dismissed, list)
         else ()
     )

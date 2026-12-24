@@ -44,7 +44,6 @@ class CameraCardCameraItem(TypedDict):
     entity_id: str
     label: str
     slug: str
-    is_primary: bool
     is_available: bool
     snapshot_count: int
     last_captured_at: str | None

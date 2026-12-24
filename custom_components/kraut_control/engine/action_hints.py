@@ -850,7 +850,6 @@ def compute_action_hints(
     *,
     room_assist_active_roles: frozenset[ActuatorRole] = frozenset(),
     room_vent_boost_axis: str | None = None,
-    irrigation_zones: Sequence[IrrigationHintZone] | None = None,
 ) -> tuple[tuple[ActionHint, ...], PersistentCounters]:
     """Compute advisory live action hints and updated hint persistence counters."""
     dt_seconds = min(
@@ -883,11 +882,6 @@ def compute_action_hints(
         )
     )
     candidates.update(_evaluate_equipment_candidates(snapshot, result))
-    if (
-        irrigation_zones
-        and (irr_cand := _evaluate_irrigation_candidate(snapshot, irrigation_zones)) is not None
-    ):
-        candidates["water_manually"] = irr_cand
 
     emitted, updated_counters = _reconcile_hint_codes(
         managed_codes=ACTION_HINT_CODES,

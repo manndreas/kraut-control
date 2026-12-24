@@ -37,7 +37,6 @@ from custom_components.kraut_control.engine import (
     RoleLoadCounters,
     SharedLungRoomTargets,
     TickSnapshot,
-    UnmetDemandCounters,
     ZoneEnvironment,
     ZoneKind,
     apply_action_hint_snooze,
@@ -48,6 +47,7 @@ from custom_components.kraut_control.engine import (
     resolve_effective_targets,
 )
 from custom_components.kraut_control.engine.action_hints import count_climate_action_hints
+from custom_components.kraut_control.engine.models import UnmetDemandCounters
 from custom_components.kraut_control.frontend.const import WS_TYPE_SNOOZE_ACTION_HINT
 from custom_components.kraut_control.frontend.widgets import build_growbox_overview_response
 from custom_components.kraut_control.frontend.ws_api import _ws_handle_snooze_action_hint

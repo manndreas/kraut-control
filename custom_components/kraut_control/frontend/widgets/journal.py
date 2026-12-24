@@ -485,7 +485,6 @@ def _build_camera_meta_list(
                 "entity_id": bucket.camera_id,
                 "label": label,
                 "slug": bucket.slug,
-                "is_primary": bucket.is_primary,
                 "snapshot_count": len(bucket.media),
                 "has_timelapse": has_tl,
                 "timelapse_url": _snapshot_api_url(entry_id, tl_rel) if has_tl else None,

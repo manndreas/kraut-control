@@ -21,7 +21,6 @@ from .composite import (
 from .discovery import (
     discover_device_power_sensor,
     discover_shared_power_ids,
-    discover_uis_mode_select,
     resolve_tent_bindings,
 )
 from .entities import (
@@ -45,9 +44,6 @@ __all__ = [
     "build_room_adapters",
     "build_tent_adapters",
     "create_entity_adapter",
-    "discover_device_power_sensor",
-    "discover_uis_mode_select",
-    "resolve_tent_bindings",
 ]
 
 

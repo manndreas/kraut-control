@@ -312,7 +312,6 @@ async def test_camera_overview_multi_cam_dark_guard_and_ws_subscription(
     top_cam, side_cam = res["cameras"]
     assert top_cam["entity_id"] == "camera.mc_top"
     assert top_cam["label"] == "Canopy Top"
-    assert top_cam["is_primary"] is True
     assert top_cam["is_available"] is True
     assert top_cam["snapshot_count"] == 8
     assert len(top_cam["recent_snapshots"]) == 6

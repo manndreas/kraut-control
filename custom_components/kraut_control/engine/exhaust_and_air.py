@@ -52,7 +52,6 @@ class ExhaustPlan:
     effective_fan_cap: float
     pi_integral: float
     exhaust_reason: str
-    exhaust_priority: PriorityTier
     dry_cooling_constrained: bool
     hot_intake_drying_constrained: bool
     hold_constrained: bool
@@ -482,7 +481,6 @@ def compute_exhaust_plan(
         effective_fan_cap=effective_fan_cap,
         pi_integral=pi_integral,
         exhaust_reason=exhaust_reason,
-        exhaust_priority=exhaust_prio,
         dry_cooling_constrained=dry_cooling_balance,
         hot_intake_drying_constrained=hot_intake_drying_balance,
         hold_constrained=hold_constrained,

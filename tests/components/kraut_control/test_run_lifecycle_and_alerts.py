@@ -1579,16 +1579,16 @@ async def test_post_harvest_merge_yield_efficiency_and_export_hardening(
     )
     from custom_components.kraut_control.engine import GrowthPhase
     from custom_components.kraut_control.persistence import JournalMedia, RunJournalEntry
+    from custom_components.kraut_control.persistence.codec.primitives import (
+        optional_positive_float,
+        optional_positive_int,
+    )
     from custom_components.kraut_control.runs.export import (
         _async_query_period_statistics,
         _discover_metric_entities,
         _write_unique_text_file,
         async_build_growbox_export,
         format_export_markdown,
-    )
-    from custom_components.kraut_control.runs.lifecycle import (
-        clean_optional_positive_float,
-        clean_optional_positive_int,
     )
     from custom_components.kraut_control.runs.snapshots import unique_run_media
 
@@ -1638,10 +1638,10 @@ async def test_post_harvest_merge_yield_efficiency_and_export_hardening(
     await hass.async_block_till_done()
     coord = entry.runtime_data.coordinator
 
-    # clean_optional_positive_int/float safely reject NaN, Inf, and bool
+    # optional_positive_int/float safely reject NaN, Inf, and bool
     for bad_num in (float("nan"), float("inf"), float("-inf"), True, False, 0, -5):
-        assert clean_optional_positive_int(bad_num) is None
-        assert clean_optional_positive_float(bad_num) is None
+        assert optional_positive_int(bad_num) is None
+        assert optional_positive_float(bad_num) is None
 
     # Finish run -> DRYING with 200 kWh archived, then update dry_yield_grams during DRYING
     now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)

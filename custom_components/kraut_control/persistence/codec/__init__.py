@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from ...coercion import safe_enum
 from ...const import MAX_RUN_HISTORY
 from ...engine.irrigation import IrrigationZonePersistentState, IrrigationZoneStatus
 from ...engine.models import GrowthPhase, OperatingMode
@@ -19,7 +20,6 @@ from .primitives import (
     non_negative_float,
     non_negative_int,
     optional_float,
-    parse_enum,
 )
 from .runs import (
     _build_cached_run_summary_dict,
@@ -114,8 +114,8 @@ def deserialize_stored_state(
     if not isinstance(raw, dict):
         return state_cls(active_phase=default_phase, operating_mode=default_mode)
 
-    phase = parse_enum(GrowthPhase, raw.get("active_phase"), default_phase)
-    mode = parse_enum(OperatingMode, raw.get("operating_mode"), default_mode)
+    phase = safe_enum(GrowthPhase, raw.get("active_phase"), default_phase)
+    mode = safe_enum(OperatingMode, raw.get("operating_mode"), default_mode)
     counters = parse_persistent_counters(raw.get("counters"))
     run_history, phase_history, current_journal = parse_run_collections(
         raw,

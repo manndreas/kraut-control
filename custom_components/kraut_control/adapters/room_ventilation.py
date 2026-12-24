@@ -144,7 +144,6 @@ class RoomVentilationAdapter(HardwareAdapter):
     ) -> None:
         self._primary_entity_id = primary_entity_id
         self._extract_entity_id = extract_fan_entity_id
-        self._preset_options = preset_options
         self._transient_snapshot: RoomVentilationSnapshot | None = None
         inner_common: dict[str, Any] = {
             "actuator_id": kwargs.get("actuator_id", primary_entity_id),

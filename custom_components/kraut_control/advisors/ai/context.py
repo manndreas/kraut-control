@@ -22,7 +22,6 @@ from ...const import (
     CONF_POWER_SENSOR,
     CONF_PPFD_SENSOR,
     CONF_PROPAGATION_DOME_USED,
-    CONF_RECIPE_NAME,
     CONF_ROOM_NAME,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
@@ -32,7 +31,7 @@ from ...const import (
 )
 from ...engine.models import ActuatorRole, GrowthPhase, UnmetDemandCounters, ZoneKind
 from ...engine.psychrometrics import evaluate_ventilation_feasibility
-from ...identifiers import entry_display_name, friendly_entity_name
+from ...identifiers import custom_recipe_label, entry_display_name, friendly_entity_name
 from ...runs.repository import runs_of
 from ..capabilities import compute_live_growbox_power_watts, has_energy_data
 from ..setup import evaluate_setup_advisor
@@ -272,7 +271,7 @@ def _collect_active_target_modifiers(
     else:
         recipe_id = coord.stored_state.custom_recipe_subentry_id
         if recipe_id is not None and (sub := coord.custom_recipe_subentries.get(recipe_id)):
-            recipe_label = sanitize_prompt_label(sub.data.get(CONF_RECIPE_NAME, sub.title))
+            recipe_label = sanitize_prompt_label(custom_recipe_label(sub))
             modifiers.append(f"custom recipe `{recipe_label}`")
     if targets.akf_rh_cap_active:
         modifiers.append(f"carbon filter RH cap <= {targets.effective_max_rh_pct:.0f}%")

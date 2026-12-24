@@ -61,9 +61,8 @@ from custom_components.kraut_control.engine import (
     reconcile_lung_room_assist,
     resolve_effective_targets,
     resolve_manual_targets,
-    rh_pct_for_leaf_vpd,
 )
-from custom_components.kraut_control.engine.psychrometrics import leaf_vpd_kpa
+from custom_components.kraut_control.engine.psychrometrics import leaf_vpd_kpa, rh_pct_for_leaf_vpd
 from custom_components.kraut_control.frontend.dashboard.guide_context import (
     _build_tent_guide_targets,
 )

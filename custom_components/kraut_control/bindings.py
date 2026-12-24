@@ -66,8 +66,6 @@ from .const import (
     SUBENTRY_TYPE_LUNG_ROOM,
 )
 from .engine.models import ActuatorRole
-from .settings_catalog import TUNING_BOUNDS as TUNING_BOUNDS
-from .settings_catalog import TuningBound as TuningBound
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant

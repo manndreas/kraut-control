@@ -74,11 +74,32 @@ def test_range_band_invariants_and_priority_hierarchy() -> None:
 
     band = RangeBand(1.2, 1.4)
     assert band.midpoint == pytest.approx(1.3)
-    assert band.contains(1.3) is True
-    assert band.contains(1.45, tolerance=0.06) is True
     assert band.signed_error(1.0) == pytest.approx(-0.2)
     assert band.signed_error(1.3) == 0.0
     assert band.signed_error(1.7) == pytest.approx(0.3)
+
+    # ActuatorStateSnapshot hold/exclusion helpers
+    from datetime import UTC, datetime, timedelta
+
+    from custom_components.kraut_control.engine.models import ActuatorRole, ActuatorStateSnapshot
+
+    now = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
+    free_act = ActuatorStateSnapshot("fan.a", ActuatorRole.EXHAUST_FAN, True)
+    assert free_act.is_manual_hold_active(now) is False
+    assert free_act.is_held_or_excluded(now) is False
+    held_act = ActuatorStateSnapshot(
+        "fan.b", ActuatorRole.EXHAUST_FAN, True, manual_hold_until=now + timedelta(minutes=5)
+    )
+    assert held_act.is_manual_hold_active(now) is True
+    assert held_act.is_held_or_excluded(now) is True
+    expired_act = ActuatorStateSnapshot(
+        "fan.c", ActuatorRole.EXHAUST_FAN, True, manual_hold_until=now
+    )
+    assert expired_act.is_manual_hold_active(now) is False
+    assert expired_act.is_held_or_excluded(now) is False
+    excl_act = ActuatorStateSnapshot("fan.d", ActuatorRole.EXHAUST_FAN, True, excluded=True)
+    assert excl_act.is_manual_hold_active(now) is False
+    assert excl_act.is_held_or_excluded(now) is True
 
     clamped = band.shifted(-2.0, floor=0.4, ceiling=2.0)
     assert clamped == RangeBand(0.4, 0.4)

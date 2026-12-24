@@ -5,7 +5,9 @@
     "language_name_en": "German",
     "language_name_native": "Deutsch",
     "thousands_sep": ".",
-    "percent_space": " "
+    "percent_space": " ",
+    "chapter_sep": " – ",
+    "max_prefix": "max. "
   },
   "phases": {
     "seedling": "Sämling / Steckling",
@@ -1552,7 +1554,6 @@
   },
   "settings_card": {
     "heading": "Einstellungs-Hub",
-    "subtitle": "Alle KrautControl-Einstellungen durchsuchbar an einem Ort",
     "loading": "Lade Einstellungskatalog…",
     "waiting": "Warte auf KrautControl…",
     "load_error": "Einstellungskatalog konnte nicht geladen werden.",
@@ -1563,12 +1564,7 @@
     "search_placeholder": "Einstellungen, Synonyme oder Entitäts-IDs suchen…",
     "search_clear": "Suche löschen",
     "search_results": "{shown} / {total} Einstellungen",
-    "scope_all": "Alle",
     "scope_global": "Global",
-    "filter_all": "Alle",
-    "filter_modified": "Geändert ({count})",
-    "filter_live": "Live-Regler ({count})",
-    "filter_expert": "Experte ({count})",
     "reset_filters": "Filter zurücksetzen",
     "no_matches": "Keine Einstellungen passen zur aktuellen Suche oder dem Filter.",
     "badge_modified": "Geändert",
@@ -1576,11 +1572,9 @@
     "badge_reload": "Lädt neu",
     "default_prefix": "Standard: {value}",
     "open_integration_short": "Integration",
-    "open_entity_details": "Entitätsdetails öffnen",
     "unconfigured_heading": "Optionale Module noch nicht eingerichtet ({count})",
     "add_in_integration": "In Integration hinzufügen",
     "disabled_entity_cta": "In HA aktivieren",
-    "saving": "Speichert…",
     "saved_toast": "{label} aktualisiert.",
     "save_error": "Einstellung konnte nicht gespeichert werden:",
     "dismiss": "Schließen",
@@ -1590,7 +1584,6 @@
     "toggle_label": "{label} umschalten",
     "select_label": "{label} auswählen",
     "time_label": "Uhrzeit für {label} setzen",
-    "growbox_switcher_label": "Growbox auswählen",
     "reset_to_default": "{label} auf Standard zurücksetzen",
     "reset_done_toast": "{label} auf Standard zurückgesetzt.",
     "saved_reload_toast": "{label} aktualisiert – Integration lädt kurz neu.",
@@ -1638,7 +1631,6 @@
     "open_integration_for": "Integration: {label}",
     "disabled_entity_cta_for": "In HA aktivieren: {label}",
     "reset_to_default_value": "{label} auf Standard ({value}) zurücksetzen",
-    "tier_modified_aria": "{name} ({count} geändert)",
     "export_import_for": "Export / Import – {growbox}",
     "export_import_close_for": "Schließen: Export / Import – {growbox}",
     "export_error": "Einstellungen konnten nicht exportiert werden:",
@@ -1672,7 +1664,6 @@
     "scope_lung_room_prefix": "Lung Room: {name}",
     "shared_lung_room_note": "Geteilt zwischen {tents}",
     "open_shared_lung_room": "{name} öffnen",
-    "shared_lung_room_jump_hint": "Wird im gemeinsamen Lung-Room-Bereich verwaltet ({tents}).",
     "nav_categories_label": "Einstellungskategorien",
     "nav_section_overview": "Übersicht",
     "nav_section_control": "Regelung & Klima",
@@ -1680,8 +1671,6 @@
     "nav_section_system": "Sensoren & System",
     "nav_active_limits": "Aktiv begrenzt",
     "nav_changed": "Geändert",
-    "nav_all_settings": "Alle Einstellungen",
-    "nav_search_results": "Suchergebnisse",
     "nav_no_changed": "Alle Einstellungen in diesem Bereich stehen auf Standard.",
     "nav_no_active_limits": "Aktuell begrenzt keine Einstellung einen Aktor.",
     "pair_exhaust_speed": "Abluft-Drehzahlbereich",
@@ -1950,19 +1939,19 @@
       },
       "manual_target_temp": {
         "label": "Manuelle Zieltemperatur",
-        "desc": "Direkter Temperatur-Sollwert (±0,5\u00a0°C Band) im Modus Manuell bei aktiver Temperaturregelung."
+        "desc": "Direkter Temperatur-Sollwert (±0,5 °C Band) im Modus Manuell bei aktiver Temperaturregelung."
       },
       "manual_target_rh": {
         "label": "Manuelle Ziel-Luftfeuchte",
-        "desc": "Direkter rF-Sollwert (±2\u00a0% Band, begrenzt durch P1-AKF-/Schimmelgrenze) im Modus Manuell bei aktiver rF-Regelung."
+        "desc": "Direkter rF-Sollwert (±2 % Band, begrenzt durch P1-AKF-/Schimmelgrenze) im Modus Manuell bei aktiver rF-Regelung."
       },
       "manual_target_vpd": {
         "label": "Manueller Ziel-Blatt-VPD",
-        "desc": "Direkter Blatt-VPD-Sollwert (±0,10\u00a0kPa Band, 24/7 mit Stomata-Nachtrampe) im Modus Manuell bei aktiver VPD-Regelung."
+        "desc": "Direkter Blatt-VPD-Sollwert (±0,10 kPa Band, 24/7 mit Stomata-Nachtrampe) im Modus Manuell bei aktiver VPD-Regelung."
       },
       "manual_night_temp_drop": {
         "label": "Manuelle Nachtabsenkung",
-        "desc": "Optionale Temperaturabsenkung in der Dunkelphase gegenüber der manuellen Zieltemperatur (0\u00a0°C hält 24/7 konstante Temperatur)."
+        "desc": "Optionale Temperaturabsenkung in der Dunkelphase gegenüber der manuellen Zieltemperatur (0 °C hält 24/7 konstante Temperatur)."
       },
       "day_leaf_temp_offset": {
         "label": "Tag-Blatttemperatur-Offset",
@@ -2300,14 +2289,10 @@
       "mode_manual": "Manuell",
       "mode_advisor": "Advisor",
       "mode_standby": "Standby",
-      "alert_curing_burp_needed": "Lüften nötig",
       "alert_curing_burp_plural": "{count} Gläser",
       "alert_detail_curing_burp": "{rh} % rF ≥ {threshold} %",
-      "alert_leak_sensor_unavailable": "Lecksensor offline",
       "alert_detail_leak_sensor_unavailable": "Automatisches Gießen pausiert (Fail-Safe)",
-      "alert_reservoir_nutrient_drift": "Tank-EC/pH/Temp-Abweichung",
       "alert_detail_reservoir_nutrient_drift": "EC, pH oder Wassertemperatur außerhalb des Zielbereichs",
-      "alert_carbon_filter_replace": "Aktivkohlefilter wechseln",
       "alert_detail_carbon_filter_replace": "{used} / {max} h ({pct} %)"
     }
   }

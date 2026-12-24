@@ -58,12 +58,12 @@ from custom_components.kraut_control.engine import (
     PersistentCounters,
     RoleLoadCounters,
     TickSnapshot,
-    UnmetDemandCounters,
     ZoneEnvironment,
     ZoneKind,
     evaluate_tick,
     resolve_effective_targets,
 )
+from custom_components.kraut_control.engine.models import UnmetDemandCounters
 from custom_components.kraut_control.persistence import StoredGrowboxState
 from custom_components.kraut_control.runs.export import (
     async_build_growbox_export,

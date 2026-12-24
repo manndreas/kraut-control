@@ -31,7 +31,7 @@ from custom_components.kraut_control.const import (
     STORAGE_MINOR_VERSION,
     STORAGE_VERSION,
 )
-from custom_components.kraut_control.engine import RoleLoadCounters, UnmetDemandCounters
+from custom_components.kraut_control.engine import RoleLoadCounters
 from custom_components.kraut_control.engine.irrigation import (
     IrrigationZonePersistentState,
     IrrigationZoneStatus,
@@ -42,6 +42,7 @@ from custom_components.kraut_control.engine.models import (
     GrowthPhase,
     OperatingMode,
     PersistentCounters,
+    UnmetDemandCounters,
 )
 from custom_components.kraut_control.identifiers import (
     config_entry_unique_id,

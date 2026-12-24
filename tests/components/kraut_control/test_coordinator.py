@@ -2523,7 +2523,7 @@ def test_safe_numeric_option_coercion_across_config_irrigation_telemetry_and_fac
     import pytest
     from homeassistant.config_entries import ConfigSubentry
 
-    from custom_components.kraut_control.adapters.factory import resolve_tent_bindings
+    from custom_components.kraut_control.adapters.discovery import resolve_tent_bindings
     from custom_components.kraut_control.const import (
         CONF_BASE_PHASE,
         CONF_DAILY_MAX_SECONDS,

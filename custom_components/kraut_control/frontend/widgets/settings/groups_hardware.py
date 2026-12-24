@@ -38,7 +38,6 @@ from ....const import (
     CONF_OUTDOOR_HUMIDITY_SENSOR,
     CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_PPFD_SENSOR,
-    CONF_RECIPE_NAME,
     CONF_SENSOR_PLACEMENTS,
     CONF_TARGET_RH_HIGH_PCT,
     CONF_TARGET_RH_LOW_PCT,
@@ -59,7 +58,7 @@ from ....engine import (
     SensorPlacement,
 )
 from ....i18n import format_number, t, t_or, t_section
-from ....identifiers import entity_unique_id
+from ....identifiers import custom_recipe_label, entity_unique_id
 from ....settings_catalog import GROWBOX_GROUP_SPECS, SettingGroupSpec
 from ...schemas import (
     SettingsEntityControl,
@@ -583,7 +582,7 @@ def build_climate_vpd_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
     active_recipe_id = coord.stored_state.custom_recipe_subentry_id
     for rec_id, sub in coord.custom_recipe_subentries.items():
         d = sub.data
-        rec_name = str(d.get(CONF_RECIPE_NAME, sub.title))
+        rec_name = custom_recipe_label(sub)
         base_phase = str(d.get(CONF_BASE_PHASE, "early_flower"))
         base_label = t_or(ctx.lang, f"phases.{base_phase}", base_phase)
         day_lo = safe_float(d.get(CONF_DAY_TEMP_LOW_C), 22.0)

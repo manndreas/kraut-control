@@ -18,7 +18,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .bindings import TUNING_BOUNDS
 from .coercion import safe_float as _safe_float
 from .const import (
     DEFAULT_MANUAL_NIGHT_TEMP_DROP_C,
@@ -32,6 +31,7 @@ from .coordinator import KrautControlCoordinator
 from .engine import ActuatorRole, ControllerStatus, OperatingMode
 from .entity import KrautControlEntity
 from .models import KrautControlConfigEntry
+from .settings_catalog import TUNING_BOUNDS
 
 PARALLEL_UPDATES = 0
 

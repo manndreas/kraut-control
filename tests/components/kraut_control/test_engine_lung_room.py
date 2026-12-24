@@ -757,9 +757,9 @@ def test_reconcile_lung_room_assist_status_reasons_and_unmet_demand() -> None:
         LungRoomArbitrationResult,
         LungRoomAssistContext,
         LungRoomStatus,
-        UnmetDemandCounters,
         reconcile_lung_room_assist,
     )
+    from custom_components.kraut_control.engine.models import UnmetDemandCounters
 
     now = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
     prev_tick = now - timedelta(minutes=30)
@@ -993,10 +993,10 @@ def test_arbiter_priority_safety_thermal_p1_quiet_isolation_and_vent_assist() ->
         LungRoomArbitrationResult,
         LungRoomAssistContext,
         LungRoomStatus,
-        UnmetDemandCounters,
         deduplicate_commands,
         reconcile_lung_room_assist,
     )
+    from custom_components.kraut_control.engine.models import UnmetDemandCounters
 
     now = datetime(2026, 7, 15, 23, 30, tzinfo=UTC)
     prev_tick = now - timedelta(minutes=30)

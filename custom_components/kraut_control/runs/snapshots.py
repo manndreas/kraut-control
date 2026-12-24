@@ -905,17 +905,6 @@ def unreferenced_media_paths(
     return result
 
 
-def unreferenced_evicted_entry_paths(
-    evicted: Sequence[RunJournalEntry],
-    remaining_journal: Sequence[RunJournalEntry],
-) -> list[str]:
-    """Return file paths of evicted journal entries not referenced by any kept entry."""
-    if not evicted:
-        return []
-    candidates = [m.file_path for entry in evicted for m in entry.media]
-    return unreferenced_media_paths(candidates, remaining_journal)
-
-
 def unreferenced_state_media_paths(
     candidate_paths: Sequence[str],
     state: StoredGrowboxState,

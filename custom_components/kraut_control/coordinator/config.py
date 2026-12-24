@@ -14,7 +14,6 @@ from homeassistant.helpers.typing import Undefined
 from homeassistant.util import dt as dt_util
 
 from ..activity_log import async_fire_activity_event, resolve_device_and_status_entity
-from ..bindings import TUNING_BOUNDS
 from ..coercion import opt_float as _opt_float
 from ..coercion import safe_enum as _safe_enum
 from ..coercion import safe_float as _safe_float
@@ -125,6 +124,7 @@ from ..engine import (
 from ..frontend.subscriptions import async_notify_frontend_update
 from ..identifiers import strip_actuator_role_prefix
 from ..persistence import StoredGrowboxState
+from ..settings_catalog import TUNING_BOUNDS
 
 if TYPE_CHECKING:
     from . import KrautControlCoordinator

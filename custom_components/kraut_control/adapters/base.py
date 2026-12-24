@@ -188,11 +188,6 @@ class HardwareAdapter(ABC):
         """Return optional external controller mode select entity ID (e.g. AC Infinity UIS)."""
         return None
 
-    @property
-    def auto_takeover_mode(self) -> bool:
-        """Return True when this adapter automatically takes over conflicting external modes."""
-        return False
-
     def has_controller_mode_conflict(self) -> bool:
         """Return True when an external controller mode blocks KrautControl speed writes."""
         return False

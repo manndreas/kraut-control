@@ -669,7 +669,6 @@ def _serialize_zone(
         "pulse_seconds": round(snap.pulse_seconds, 1),
         "effective_pulse_seconds": tb.effective_pulse_s,
         "pulse_cap_reason": tb.pulse_cap_reason,
-        "interval_hours": round(snap.interval_hours, 1),
         "nutrient_drift": snap.nutrient_drift,
         "reservoir_empty": snap.reservoir_empty,
         "leak_detected": snap.leak_detected,

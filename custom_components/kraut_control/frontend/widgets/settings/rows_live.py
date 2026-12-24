@@ -14,7 +14,7 @@ from homeassistant.helpers import entity_registry as er
 from ....coercion import safe_float
 from ....coordinator.config import parse_time_value
 from ....engine import is_time_in_window
-from ....i18n import format_number, t
+from ....i18n import format_unit
 from ....identifiers import entity_unique_id
 from ....models import KrautControlConfigEntry
 from ....settings_catalog import (
@@ -100,12 +100,7 @@ def fmt_bool(value: bool, hub: Mapping[str, Any]) -> str:
 
 def fmt_num_unit(value: float, unit: str | None, lang: str, decimals: int = 1) -> str:
     """Format a numeric value with an optional unit suffix."""
-    num_str = format_number(value, lang, decimals=decimals)
-    if not unit:
-        return num_str
-    if unit == "%":
-        return f"{num_str}{t(lang, 'format.percent_space')}%"
-    return f"{num_str} {unit}"
+    return format_unit(value, unit, lang, decimals=decimals)
 
 
 def format_entity_list(hass: HomeAssistant, entity_ids: list[str], hub: Mapping[str, Any]) -> str:

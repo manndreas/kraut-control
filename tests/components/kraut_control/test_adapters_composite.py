@@ -174,7 +174,6 @@ async def test_override_startup_settle_convergence_and_room_vent_number_and_melt
         monotonic_fn=lambda: clock[0],
     )
     assert tracker.settle_seconds == 15.0
-    assert tracker.startup_grace is grace
 
     hass.states.async_set(
         "fan.conv_test",
@@ -1394,10 +1393,10 @@ async def test_room_vent_standby_snapshot_safety_select_extract_and_allow_full_o
     assert calls[-1].data["option"] == "low"
 
 
-async def test_switched_power_booting_state_and_auto_takeover_property(
+async def test_switched_power_booting_state_and_mode_conflict(
     hass: HomeAssistant,
 ) -> None:
-    """Verify public auto_takeover_mode property and booting-inner SwitchedPowerAdapter state."""
+    """Verify booting-inner SwitchedPowerAdapter state and UIS autonomous mode conflict guard."""
     from homeassistant.const import STATE_UNAVAILABLE
 
     from custom_components.kraut_control.adapters import ModeGuardedAdapter, SwitchedPowerAdapter
@@ -1421,7 +1420,6 @@ async def test_switched_power_booting_state_and_auto_takeover_property(
         entity_id="fan.boot_ctrl",
         write_guard=no_guard,
     )
-    assert inner_fan.auto_takeover_mode is False
 
     switched = SwitchedPowerAdapter(
         hass,
@@ -1431,7 +1429,6 @@ async def test_switched_power_booting_state_and_auto_takeover_property(
         control_adapter=inner_fan,
         write_guard=no_guard,
     )
-    assert switched.auto_takeover_mode is False
 
     # Mains switch ON while inner controller is still booting/unavailable -> is_on=True, level_pct=None
     hass.states.async_set("switch.boot_mains", "on")
@@ -1440,40 +1437,37 @@ async def test_switched_power_booting_state_and_auto_takeover_property(
     assert snap_boot.is_on is True
     assert snap_boot.level_pct is None
 
-    # Auto-takeover property delegates cleanly through SwitchedPowerAdapter without private access
-    uis_takeover = AcInfinityUisAdapter(
+    # Autonomous external controller mode blocks normal writes through SwitchedPowerAdapter
+    uis_ctrl = AcInfinityUisAdapter(
         hass,
         actuator_id="number.uis_tk",
         role=ActuatorRole.EXHAUST_FAN,
         speed_number_entity_id="number.uis_tk",
         mode_select_entity_id="select.uis_tk_mode",
-        auto_takeover_mode=True,
         write_guard=no_guard,
     )
-    assert uis_takeover.auto_takeover_mode is True
-    guarded_tk = ModeGuardedAdapter(
+    guarded = ModeGuardedAdapter(
         hass,
         actuator_id="fan.boot_ctrl",
         role=ActuatorRole.EXHAUST_FAN,
         control_adapter=inner_fan,
         mode_select_entity_id="select.uis_tk_mode",
-        auto_takeover_mode=True,
         write_guard=no_guard,
     )
-    assert guarded_tk.auto_takeover_mode is True
     switched_uis = SwitchedPowerAdapter(
         hass,
         actuator_id="number.uis_tk",
         role=ActuatorRole.EXHAUST_FAN,
         power_switch_entity_id="switch.boot_mains",
-        control_adapter=uis_takeover,
+        control_adapter=uis_ctrl,
         write_guard=no_guard,
     )
-    assert switched_uis.auto_takeover_mode is True
     hass.states.async_set("select.uis_tk_mode", "Auto")
     hass.states.async_set("number.uis_tk", "0", {"min": 0, "max": 10})
+    assert guarded.has_controller_mode_conflict() is True
     res = await switched_uis.async_apply(
         ActuatorCommand("number.uis_tk", ActuatorRole.EXHAUST_FAN, True, level_pct=50.0),
         now_utc=now,
     )
-    assert res.dispatched is True
+    assert res.dispatched is False
+    assert res.mode_conflict is True

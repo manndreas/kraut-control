@@ -27,7 +27,6 @@ from custom_components.kraut_control.engine import (
     RoleLoadCounters,
     SharedLungRoomTargets,
     TickSnapshot,
-    UnmetDemandCounters,
     ZoneEnvironment,
     ZoneKind,
     arbitrate_lung_room,
@@ -41,6 +40,7 @@ from custom_components.kraut_control.engine.capacity import (
     is_appliance_oversized,
     is_exhaust_oversized,
 )
+from custom_components.kraut_control.engine.models import UnmetDemandCounters
 from tools.simulate_climate import run_simulation
 
 

@@ -903,16 +903,12 @@ def test_settings_catalog_single_source_of_truth_parity_and_validators() -> None
     from custom_components.kraut_control.bindings import (
         ENTITY_BINDING_DOMAINS,
     )
-    from custom_components.kraut_control.bindings import (
-        TUNING_BOUNDS as BINDINGS_TUNING_BOUNDS,
-    )
     from custom_components.kraut_control.number import (
         LUNG_ROOM_NUMBER_DESCRIPTIONS,
         NUMBER_DESCRIPTIONS,
     )
     from custom_components.kraut_control.settings_catalog import (
         SETTING_DEFINITIONS_BY_KEY,
-        TUNING_BOUNDS,
         normalize_options_mapping,
     )
     from custom_components.kraut_control.switch import (
@@ -920,7 +916,6 @@ def test_settings_catalog_single_source_of_truth_parity_and_validators() -> None
         SWITCH_DESCRIPTIONS,
     )
 
-    assert BINDINGS_TUNING_BOUNDS is TUNING_BOUNDS
     assert SETTING_DEFINITIONS_BY_KEY["day_temp_offset"].decimals == 1
     assert SETTING_DEFINITIONS_BY_KEY["fusion_strategy"].enum_section == "fusion_strategy"
     assert SETTING_DEFINITIONS_BY_KEY["auto_export_format"].enum_section == "export_format"

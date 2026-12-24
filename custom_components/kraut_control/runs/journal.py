@@ -15,7 +15,7 @@ from homeassistant.util import dt as dt_util
 
 from ..const import DOMAIN
 from ..identifiers import entity_unique_id
-from ..persistence import RunJournalEntry, bound_run_journal
+from ..persistence import RunJournalEntry
 from .export_schema import (
     ExportAiJournalMetadata,
     ExportGrowthPhase,
@@ -68,15 +68,6 @@ def validate_timestamp_in_run_bounds(
             translation_domain=DOMAIN,
             translation_key="journal_timestamp_out_of_range",
         )
-
-
-def sort_and_bound_journal(
-    entries: list[RunJournalEntry],
-    *,
-    primary_camera_id: str | None = None,
-) -> list[RunJournalEntry]:
-    """Return journal entries sorted chronologically ascending with partitioned retention."""
-    return bound_run_journal(entries, primary_camera_id=primary_camera_id)
 
 
 def _parse_numeric_state(raw: Any) -> float | None:
@@ -274,9 +265,6 @@ async def async_backfill_climate_context(
     rh_pct = round(found["canopy_humidity"], 1) if "canopy_humidity" in found else None
     vpd_kpa = round(found["leaf_vpd"], 2) if "leaf_vpd" in found else None
     return temp_c, rh_pct, vpd_kpa
-
-
-type JournalEntryDict = ExportJournalEntry
 
 
 def journal_entry_to_dict(entry: RunJournalEntry) -> ExportJournalEntry:

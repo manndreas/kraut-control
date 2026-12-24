@@ -13,7 +13,7 @@ from ....coercion import safe_float
 from ....const import CONF_PPFD_SENSOR
 from ....coordinator.config import update_entry_in_place
 from ....engine import LightIntensityMode
-from ....i18n import format_number, normalize_language, t, t_section
+from ....i18n import format_number, format_unit, normalize_language, t_section
 from ....identifiers import entry_display_name
 from ....models import KrautControlConfigEntry
 from ....settings_catalog import (
@@ -114,12 +114,7 @@ def format_scalar_value_display(
     decimals = defn.decimals or 0
     if key == "electricity_price_per_kwh":
         return f"{format_number(float(value), lang, decimals=decimals)} {currency}/kWh"
-    num_str = format_number(float(value), lang, decimals=decimals)
-    if not defn.unit:
-        return num_str
-    if defn.unit == "%":
-        return f"{num_str}{t(lang, 'format.percent_space')}%"
-    return f"{num_str} {defn.unit}"
+    return format_unit(float(value), defn.unit, lang, decimals=decimals)
 
 
 def _check_entry_preconditions(
@@ -267,8 +262,7 @@ def build_export_settings_response(
     for key in EXPORTABLE_SETTING_KEYS:
         defn = SETTING_DEFINITIONS_BY_KEY[key]
         spec = defn.value_spec
-        if spec is None or spec.scope != "growbox":
-            continue
+        assert spec is not None
         cur = read_current_option_scalar(entry.options, spec)
         serialized = _serialize_export_value(spec, cur)
         all_settings[key] = serialized
@@ -326,9 +320,7 @@ def _plan_import_changes(
             continue
         defn = SETTING_DEFINITIONS_BY_KEY[key]
         spec = defn.value_spec
-        if spec is None or spec.scope != "growbox":
-            skipped_keys.append(key)
-            continue
+        assert spec is not None
         try:
             validated = validate_setting_value(key, raw_val)
             _check_entry_preconditions(entry, key, validated)

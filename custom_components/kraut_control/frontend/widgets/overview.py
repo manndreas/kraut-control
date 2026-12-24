@@ -36,9 +36,10 @@ from ...engine import (
 )
 from ...entity_state import is_present_but_unavailable
 from ...i18n import (
+    format_int,
     format_number,
+    format_percent,
     normalize_language,
-    t,
     t_or,
     t_section,
 )
@@ -136,16 +137,10 @@ def _build_grouped_zone_alert(
     return alert
 
 
-def _fmt_int(value: float, lang: str) -> str:
-    """Format a rounded integer with locale thousands separator (`7,680` EN / `7.680` DE)."""
-    grouped = f"{round(value):,}"
-    sep = t(lang, "format.thousands_sep")
-    return grouped.replace(",", sep) if sep != "," else grouped
-
-
 def _format_curing_burp_alert(
     *,
     resolved_lang: str,
+    status_labels: Mapping[str, str],
     overview_labels: Mapping[str, str],
     snapshot: GrowboxAlertSnapshot,
     entry_id: str,
@@ -156,7 +151,7 @@ def _format_curing_burp_alert(
     """Format a single or grouped curing-jar burp warning alert from the domain snapshot."""
     if not snapshot.curing_burp_jars:
         return None
-    base_title = overview_labels["alert_curing_burp_needed"]
+    base_title = status_labels["alert_curing_burp_needed"]
     if len(snapshot.curing_burp_jars) == 1:
         jar = snapshot.curing_burp_jars[0]
         detail = (
@@ -170,12 +165,11 @@ def _format_curing_burp_alert(
         title = f"{base_title} · {jar.jar_name}" if jar.jar_name else base_title
         burp_sid = jar.subentry_id
     else:
-        pct_suffix = f"{t(resolved_lang, 'format.percent_space')}%"
         jar_parts = [
-            f"{jar.jar_name} ({format_number(jar.rh_pct, resolved_lang, decimals=1)}{pct_suffix})"
+            f"{jar.jar_name} ({format_percent(jar.rh_pct, resolved_lang, decimals=1)})"
             if jar.jar_name and jar.rh_pct is not None
             else (
-                f"{format_number(jar.rh_pct, resolved_lang, decimals=1)}{pct_suffix}"
+                format_percent(jar.rh_pct, resolved_lang, decimals=1)
                 if jar.rh_pct is not None
                 else jar.jar_name
             )
@@ -339,7 +333,7 @@ def _build_active_alerts(
         alerts.append(
             _build_grouped_zone_alert(
                 kind="leak_sensor_unavailable",
-                base_title=overview_labels["alert_leak_sensor_unavailable"],
+                base_title=status_labels["alert_leak_sensor_unavailable"],
                 base_detail=overview_labels["alert_detail_leak_sensor_unavailable"],
                 zones=[
                     (
@@ -362,7 +356,7 @@ def _build_active_alerts(
         alerts.append(
             _build_grouped_zone_alert(
                 kind="reservoir_nutrient_drift",
-                base_title=overview_labels["alert_reservoir_nutrient_drift"],
+                base_title=status_labels["alert_reservoir_nutrient_drift"],
                 base_detail=overview_labels["alert_detail_reservoir_nutrient_drift"],
                 zones=[
                     (
@@ -397,6 +391,7 @@ def _build_active_alerts(
     if (
         burp_alert := _format_curing_burp_alert(
             resolved_lang=resolved_lang,
+            status_labels=status_labels,
             overview_labels=overview_labels,
             snapshot=snapshot,
             entry_id=entry_id,
@@ -411,10 +406,10 @@ def _build_active_alerts(
         akf_alert: OverviewAlertItem = {
             "kind": "carbon_filter_replace",
             "severity": "warning",
-            "title": overview_labels["alert_carbon_filter_replace"],
+            "title": status_labels["alert_carbon_filter_replace"],
             "detail": overview_labels["alert_detail_carbon_filter_replace"].format(
-                used=_fmt_int(wear.wear_hours, resolved_lang),
-                max=_fmt_int(wear.max_hours, resolved_lang),
+                used=format_int(wear.wear_hours, resolved_lang),
+                max=format_int(wear.max_hours, resolved_lang),
                 pct=round(wear.wear_pct),
             ),
             "entity_id": _lookup_entity_id(

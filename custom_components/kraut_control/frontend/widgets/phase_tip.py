@@ -53,7 +53,7 @@ def build_phase_tip_response(
     growbox: str | None = None,
     entity_id: str | None = None,
 ) -> PhaseTipPayload:
-    """Build structured + Markdown live phase tip response for ``kraut_control/phase_tip``."""
+    """Build structured live phase tip response for ``kraut_control/phase_tip``."""
     resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
     labels = t_section(resolved_lang, "dashboard")
     entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
@@ -150,5 +150,4 @@ def build_phase_tip_response(
         "chapter_label": payload["chapter_label"],
         "chapter_url": payload["chapter_url"],
         "field_guide_path": field_guide_path,
-        "markdown": payload["markdown"],
     }
