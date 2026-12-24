@@ -13,10 +13,16 @@ import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import { renderSafeMarkdownHtml } from "../../../markdown.ts";
 import { formatDashSep, formatDateTime } from "../../../shared/format.ts";
 import type { LastAiCheckInfo, TentContext } from "../../../types.ts";
-import { AI_MAX_PHOTOS, AI_MAX_TURNS, buildSymptomPromptText } from "../constants.ts";
+import { escapeAttrValue } from "../../shared.ts";
+import type { FieldGuideAiController } from "../ai_controller.ts";
+import {
+  AI_MAX_PHOTOS,
+  AI_MAX_TURNS,
+  buildSymptomPromptText,
+  resolveAvailableAiSections,
+} from "../constants.ts";
 import { canCaptureAiSnapshotNow } from "../live.ts";
 import type {
-  AiCameraScope,
   AiChatMessage,
   AiSaveMode,
   FieldGuideLocale,
@@ -27,49 +33,21 @@ import type {
 } from "../types.ts";
 
 export { AI_CHECK_TAB_STYLES as TAB_STYLES } from "./styles_ai_check.ts";
-export { buildSymptomPromptText };
 
-const DEFAULT_AI_SECTIONS = ["live_climate", "statistics", "hardware"] as const;
-
-export interface AiCheckTabCallbacks {
-  onAiFocusInput: (value: string) => void;
-  onSelectAiPrompt: (promptText: string) => void;
-  onClearAiFocus: () => void;
-  onToggleAiSourcesOpen: () => void;
-  onCloseAiSources: () => void;
-  onToggleAiSection: (sectionKey: string) => void;
-  onResetAiSections: () => void;
-  onSelectAiCameraScope?: (scope: AiCameraScope) => void;
-  onAddAiPhotos: (files: FileList | File[]) => void;
-  onRemoveAiPhoto: (photoId: string) => void;
-  onDismissPhotoError?: () => void;
+export interface AiCheckTabActions {
   onRunAiCheck: () => void;
-  onCancelAiRequest?: () => void;
-  onFollowupInput?: (value: string) => void;
-  onSendFollowup?: (explicitPrompt?: string) => void;
-  onToggleRefreshContext?: (refresh: boolean) => void;
-  onCopyAiResult: (messageId?: string) => void;
-  onClearAiResult: () => void;
-  onOpenSavePanel?: (mode?: AiSaveMode, targetMessageId?: string | null) => void;
-  onCloseSavePanel?: () => void;
-  onSelectSaveMode?: (mode: AiSaveMode) => void;
-  onSaveTitleInput?: (value: string) => void;
-  onToggleSaveCameraPhoto?: (checked: boolean) => void;
-  onToggleSaveUploadedPhotos?: (checked: boolean) => void;
-  onConfirmSaveToJournal?: () => void;
-  onOpenJournalView?: (path: string) => void;
+  onFocusId: (id: string) => void;
+  onFocusSelectors: (selectors: readonly string[]) => void;
+  onOpenJournalView: (path: string) => void;
 }
 
 export interface AiCheckTabArgs {
   loc: FieldGuideLocale;
   activeCtx: TentContext | null;
-  live?: LiveTentReading | null;
-  aiState: TentAiState | null;
+  live: LiveTentReading | null;
+  aiCtrl: FieldGuideAiController;
   activeSymptom: TriageSymptom | null;
-  sourcesOpen: boolean;
-  copied: boolean;
-  copiedMessageId?: string | null;
-  callbacks: AiCheckTabCallbacks;
+  actions: AiCheckTabActions;
 }
 
 interface PromptChip {
@@ -79,10 +57,23 @@ interface PromptChip {
   isSymptom?: boolean;
 }
 
-function resolveAvailableSections(ctx: TentContext): string[] {
-  return Array.isArray(ctx.ai_sections) && ctx.ai_sections.length > 0
-    ? ctx.ai_sections
-    : [...DEFAULT_AI_SECTIONS];
+function onEnterSubmit(submit: () => void): (ev: KeyboardEvent) => void {
+  return (ev: KeyboardEvent) => {
+    if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
+      ev.preventDefault();
+      submit();
+    }
+  };
+}
+
+function renderPrivacyNote(text: string, inline = false): TemplateResult {
+  const inner = html`
+    <ha-icon icon="mdi:cloud-lock-outline" aria-hidden="true"></ha-icon>
+    <span>${text}</span>
+  `;
+  return inline
+    ? html`<span class="ai-privacy-note">${inner}</span>`
+    : html`<p class="ai-privacy-note">${inner}</p>`;
 }
 
 function resolveSelectedSections(available: readonly string[], ai: TentAiState): string[] {
@@ -219,21 +210,51 @@ function resolveCameraMeta(
   return { label, icon, tone };
 }
 
+function closeSavePanelAndRestoreFocus(
+  ctx: TentContext,
+  aiCtrl: FieldGuideAiController,
+  actions: AiCheckTabActions,
+): void {
+  const targetId = aiCtrl.stateFor(ctx).saveTargetMessageId;
+  aiCtrl.closeSavePanel(ctx);
+  if (targetId) {
+    actions.onFocusSelectors([
+      `[data-ai-save-msg="${escapeAttrValue(targetId)}"]`,
+      "[data-ai-save-open]",
+    ]);
+  } else {
+    actions.onFocusSelectors(["[data-ai-save-open]"]);
+  }
+}
+
+function openSavePanelWithFocus(
+  ctx: TentContext,
+  aiCtrl: FieldGuideAiController,
+  actions: AiCheckTabActions,
+  mode?: AiSaveMode,
+  msgId?: string | null,
+): void {
+  aiCtrl.openSavePanel(ctx, mode, msgId);
+  actions.onFocusId("in-ai-save-title");
+}
+
 function renderSavePanel(
   ctx: TentContext,
-  live: LiveTentReading | null | undefined,
+  live: LiveTentReading | null,
   ai: TentAiState,
   t: FieldGuideUiStrings,
-  callbacks: AiCheckTabCallbacks,
+  aiCtrl: FieldGuideAiController,
+  actions: AiCheckTabActions,
 ): TemplateResult | typeof nothing {
   if (!ai.saveOpen) return nothing;
   const assistantCount = ai.messages.filter((m) => m.role === "assistant").length;
   const hasCamera = (ctx.camera_count ?? 0) > 0;
-  const canCaptureNow = canCaptureAiSnapshotNow(ctx, live ?? null);
+  const canCaptureNow = canCaptureAiSnapshotNow(ctx, live);
   const uploadCount = ai.lastRunPhotos.length;
   const singleScopeLabel = ai.saveTargetMessageId
     ? t.ai_save_scope_selected
     : t.ai_save_scope_latest;
+  const onClose = () => closeSavePanelAndRestoreFocus(ctx, aiCtrl, actions);
 
   return html`
     <div
@@ -244,7 +265,7 @@ function renderSavePanel(
       @keydown=${(ev: KeyboardEvent) => {
         if (ev.key === "Escape" && !ai.saving) {
           ev.preventDefault();
-          callbacks.onCloseSavePanel?.();
+          onClose();
         }
       }}
     >
@@ -259,7 +280,7 @@ function renderSavePanel(
           data-ai-save-close
           aria-label=${t.ai_close_btn}
           ?disabled=${ai.saving}
-          @click=${() => callbacks.onCloseSavePanel?.()}
+          @click=${onClose}
         >
           <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
         </button>
@@ -275,7 +296,7 @@ function renderSavePanel(
                 data-ai-save-mode="latest"
                 aria-pressed=${ai.saveMode === "latest" ? "true" : "false"}
                 ?disabled=${ai.saving}
-                @click=${() => callbacks.onSelectSaveMode?.("latest")}
+                @click=${() => aiCtrl.setSaveMode(ctx, "latest")}
               >
                 ${singleScopeLabel}
               </button>
@@ -285,7 +306,7 @@ function renderSavePanel(
                 data-ai-save-mode="thread"
                 aria-pressed=${ai.saveMode === "thread" ? "true" : "false"}
                 ?disabled=${ai.saving}
-                @click=${() => callbacks.onSelectSaveMode?.("thread")}
+                @click=${() => aiCtrl.setSaveMode(ctx, "thread")}
               >
                 ${t.ai_save_scope_thread.replace("{count}", String(assistantCount))}
               </button>
@@ -307,7 +328,7 @@ function renderSavePanel(
           ?disabled=${ai.saving}
           @input=${(ev: Event) => {
             const input = ev.target as HTMLInputElement | null;
-            if (input) callbacks.onSaveTitleInput?.(input.value);
+            if (input) aiCtrl.setSaveTitle(ctx, input.value);
           }}
         />
       </div>
@@ -323,7 +344,7 @@ function renderSavePanel(
                 ?disabled=${ai.saving || !canCaptureNow}
                 @change=${(ev: Event) => {
                   const input = ev.target as HTMLInputElement | null;
-                  if (input) callbacks.onToggleSaveCameraPhoto?.(input.checked);
+                  if (input) aiCtrl.setSaveCameraPhoto(ctx, input.checked);
                 }}
               />
               <span>
@@ -351,7 +372,7 @@ function renderSavePanel(
                   ?disabled=${ai.saving}
                   @change=${(ev: Event) => {
                     const input = ev.target as HTMLInputElement | null;
-                    if (input) callbacks.onToggleSaveUploadedPhotos?.(input.checked);
+                    if (input) aiCtrl.setSaveUploadedPhotos(ctx, input.checked);
                   }}
                 />
                 <span>${t.ai_save_uploads_label.replace("{count}", String(uploadCount))}</span>
@@ -381,7 +402,7 @@ function renderSavePanel(
           class="kc-btn-secondary"
           data-ai-save-cancel
           ?disabled=${ai.saving}
-          @click=${() => callbacks.onCloseSavePanel?.()}
+          @click=${onClose}
         >
           ${t.ai_cancel_btn}
         </button>
@@ -390,7 +411,7 @@ function renderSavePanel(
           class="kc-btn-tonal"
           data-ai-save-confirm
           ?disabled=${ai.saving || !ai.saveTitle.trim()}
-          @click=${() => callbacks.onConfirmSaveToJournal?.()}
+          @click=${() => void aiCtrl.saveToJournal(ctx)}
         >
           <ha-icon
             class=${ai.saving ? "ai-save-spin" : ""}
@@ -405,13 +426,13 @@ function renderSavePanel(
 }
 
 function renderMessageBubble(
+  ctx: TentContext,
   msg: AiChatMessage,
   idx: number,
   totalMessages: number,
   loc: FieldGuideLocale,
-  copied: boolean,
-  copiedMessageId: string | null | undefined,
-  callbacks: AiCheckTabCallbacks,
+  aiCtrl: FieldGuideAiController,
+  actions: AiCheckTabActions,
 ): TemplateResult {
   const t = loc.ui;
   const timeLabel = formatShortTime(msg.timestamp, loc.number_locale);
@@ -492,7 +513,8 @@ function renderMessageBubble(
 
   const mdHtml = renderSafeMarkdownHtml(msg.content);
   const isThisCopied =
-    copied && (copiedMessageId === msg.id || (!copiedMessageId && idx === totalMessages - 1));
+    aiCtrl.copied &&
+    (aiCtrl.copiedMessageId === msg.id || (!aiCtrl.copiedMessageId && idx === totalMessages - 1));
   const hasMultipleTurns = totalMessages > 2;
   const turnNum = Math.floor(idx / 2) + 1;
   const copyBase = isThisCopied ? t.ai_copied : t.ai_copy_btn;
@@ -511,7 +533,7 @@ function renderMessageBubble(
         </div>
         <div class="ai-result-actions">
           ${
-            hasMultipleTurns && callbacks.onOpenSavePanel
+            hasMultipleTurns
               ? html`
                 <button
                   type="button"
@@ -519,7 +541,7 @@ function renderMessageBubble(
                   data-ai-save-msg=${msg.id}
                   title=${saveSingleLabel}
                   aria-label=${saveSingleLabel}
-                  @click=${() => callbacks.onOpenSavePanel?.("latest", msg.id)}
+                  @click=${() => openSavePanelWithFocus(ctx, aiCtrl, actions, "latest", msg.id)}
                 >
                   <ha-icon icon="mdi:notebook-plus-outline" aria-hidden="true"></ha-icon>
                 </button>
@@ -533,7 +555,7 @@ function renderMessageBubble(
             ?disabled=${!msg.content.trim()}
             title=${copyLabel}
             aria-label=${copyLabel}
-            @click=${() => callbacks.onCopyAiResult(msg.id)}
+            @click=${() => void aiCtrl.copyResult(ctx, msg.id)}
           >
             <ha-icon
               icon=${isThisCopied ? "mdi:check" : "mdi:content-copy"}
@@ -542,8 +564,432 @@ function renderMessageBubble(
           </button>
         </div>
       </div>
-      <div class="ai-md">${unsafeHTML(mdHtml)}</div>
+      <div class="kc-md ai-md">${unsafeHTML(mdHtml)}</div>
     </div>
+  `;
+}
+
+function renderSourcesDrawer(
+  ctx: TentContext,
+  available: readonly string[],
+  selectedSet: ReadonlySet<string>,
+  allSelected: boolean,
+  t: FieldGuideUiStrings,
+  aiCtrl: FieldGuideAiController,
+  actions: AiCheckTabActions,
+): TemplateResult {
+  const sourceLabels: Record<string, string> = t.ai_sources;
+  const closeDrawer = () => {
+    aiCtrl.setSourcesOpen(false);
+    actions.onFocusId("btn-ai-sources");
+  };
+  return html`
+    <div
+      id="ai-sources-drawer"
+      class="ai-sources-drawer"
+      role="region"
+      aria-label=${t.ai_sources_title}
+      @keydown=${(ev: KeyboardEvent) => {
+        if (ev.key === "Escape") {
+          ev.preventDefault();
+          closeDrawer();
+        }
+      }}
+    >
+      <div class="ai-sources-drawer-head">
+        <span class="ai-sources-drawer-title">${t.ai_sources_title}</span>
+        <div class="ai-sources-drawer-actions">
+          ${
+            !allSelected
+              ? html`
+                <button
+                  type="button"
+                  class="ai-sources-reset"
+                  data-ai-sources-reset
+                  @click=${() => aiCtrl.resetSections(ctx)}
+                >
+                  ${t.ai_sources_reset_all}
+                </button>
+              `
+              : nothing
+          }
+          <button
+            type="button"
+            class="ai-sources-close"
+            aria-label=${t.ai_close_btn}
+            @click=${closeDrawer}
+          >
+            <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+          </button>
+        </div>
+      </div>
+      <div class="ai-sources-grid">
+        ${available.map((sec) => {
+          const label = sourceLabels[sec] || sec;
+          return html`
+            <label class="ai-source-option">
+              <input
+                type="checkbox"
+                data-ai-section=${sec}
+                .checked=${selectedSet.has(sec)}
+                @change=${() => aiCtrl.toggleSection(ctx, sec)}
+              />
+              <span>${label}</span>
+            </label>
+          `;
+        })}
+      </div>
+    </div>
+  `;
+}
+
+function renderInitialComposer(args: {
+  ctx: TentContext;
+  ai: TentAiState;
+  loc: FieldGuideLocale;
+  available: readonly string[];
+  selectedSet: ReadonlySet<string>;
+  allSelected: boolean;
+  chips: readonly PromptChip[];
+  sourcesSummary: string;
+  aiCtrl: FieldGuideAiController;
+  actions: AiCheckTabActions;
+}): TemplateResult {
+  const {
+    ctx,
+    ai,
+    loc,
+    available,
+    selectedSet,
+    allSelected,
+    chips,
+    sourcesSummary,
+    aiCtrl,
+    actions,
+  } = args;
+  const t = loc.ui;
+  const photoLimitReached = ai.photos.length >= AI_MAX_PHOTOS;
+  const hasFocusText = ai.focus.length > 0;
+  const sourcesOpen = aiCtrl.sourcesOpen;
+
+  return html`
+    ${
+      chips.length > 0
+        ? html`
+          <div class="ai-chips-row">
+            ${chips.map((chip) => {
+              const pressed = ai.focus.trim() === chip.text.trim();
+              return html`
+                <button
+                  type="button"
+                  class="kc-chip is-filter ai-chip ${pressed ? "active" : ""} ${chip.isSymptom ? "is-symptom" : ""}"
+                  aria-pressed=${pressed ? "true" : "false"}
+                  data-ai-chip=${chip.id}
+                  ?disabled=${ai.busy}
+                  @click=${() => {
+                    if (ai.busy) return;
+                    const isSame = ai.focus.trim() === chip.text.trim();
+                    aiCtrl.setFocus(ctx, isSame ? "" : chip.text);
+                    if (!isSame) actions.onFocusId("in-ai-focus");
+                  }}
+                >
+                  ${
+                    chip.isSymptom
+                      ? html`<ha-icon icon="mdi:stethoscope" aria-hidden="true"></ha-icon>`
+                      : nothing
+                  }
+                  <span>${chip.label}</span>
+                </button>
+              `;
+            })}
+          </div>
+        `
+        : nothing
+    }
+    <form
+      class="ai-composer"
+      id="form-ai-check"
+      @submit=${(ev: Event) => {
+        ev.preventDefault();
+        actions.onRunAiCheck();
+      }}
+    >
+      <div class="ai-textarea-wrap">
+        <textarea
+          id="in-ai-focus"
+          class="kc-textarea ai-focus-input ${hasFocusText ? "has-clear" : ""}"
+          rows="2"
+          aria-label=${t.ai_focus_placeholder}
+          placeholder=${t.ai_focus_placeholder}
+          .value=${ai.focus}
+          ?disabled=${ai.busy}
+          @input=${(ev: Event) => {
+            const input = ev.target as HTMLTextAreaElement | null;
+            if (input) aiCtrl.setFocus(ctx, input.value);
+          }}
+          @keydown=${onEnterSubmit(actions.onRunAiCheck)}
+        ></textarea>
+        ${
+          hasFocusText && !ai.busy
+            ? html`
+              <button
+                type="button"
+                class="ai-focus-clear"
+                data-ai-clear-focus
+                title=${t.ai_focus_clear}
+                aria-label=${t.ai_focus_clear}
+                @click=${() => {
+                  if (ai.busy) return;
+                  aiCtrl.setFocus(ctx, "");
+                  actions.onFocusId("in-ai-focus");
+                }}
+              >
+                <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+              </button>
+            `
+            : nothing
+        }
+      </div>
+      <div class="ai-action-bar">
+        <div class="ai-tools-group">
+          <button
+            type="button"
+            id="btn-ai-sources"
+            class="kc-btn-secondary ai-tool-btn ${sourcesOpen ? "is-open" : ""}"
+            aria-expanded=${sourcesOpen ? "true" : "false"}
+            aria-controls=${sourcesOpen ? "ai-sources-drawer" : nothing}
+            aria-label=${`${sourcesSummary}${formatDashSep(loc.number_locale)}${t.ai_sources_title}`}
+            ?disabled=${ai.busy}
+            @click=${() => aiCtrl.setSourcesOpen(!sourcesOpen)}
+          >
+            <ha-icon icon="mdi:database-outline" aria-hidden="true"></ha-icon>
+            <span>${sourcesSummary}</span>
+            <ha-icon class="ai-chevron" icon="mdi:chevron-down" aria-hidden="true"></ha-icon>
+          </button>
+          <input
+            id="in-ai-photos"
+            class="ai-file-input"
+            type="file"
+            accept="image/*"
+            multiple
+            @change=${(ev: Event) => {
+              const input = ev.target as HTMLInputElement | null;
+              if (input?.files && input.files.length > 0) {
+                void aiCtrl.addPhotos(ctx, input.files);
+                // Reset so re-picking the same file after removal still fires change.
+                input.value = "";
+              }
+            }}
+          />
+          <button
+            type="button"
+            class="kc-btn-secondary ai-tool-btn"
+            id="btn-ai-photo"
+            title=${t.ai_photo_btn_title}
+            ?disabled=${photoLimitReached || ai.busy}
+            @click=${(ev: Event) => {
+              const btn = ev.currentTarget as HTMLElement | null;
+              // Resolve via getRootNode() because #in-ai-photos lives inside Lit's Shadow DOM.
+              const root = btn?.getRootNode() as ShadowRoot | Document | null;
+              const fileInput = root?.getElementById("in-ai-photos") as HTMLInputElement | null;
+              fileInput?.click();
+            }}
+          >
+            <ha-icon icon="mdi:image-plus-outline" aria-hidden="true"></ha-icon>
+            <span>
+              ${t.ai_photo_btn}${ai.photos.length > 0 ? ` (${ai.photos.length}/${AI_MAX_PHOTOS})` : ""}
+            </span>
+          </button>
+        </div>
+        ${
+          sourcesOpen
+            ? renderSourcesDrawer(ctx, available, selectedSet, allSelected, t, aiCtrl, actions)
+            : nothing
+        }
+        <button
+          type="submit"
+          class="kc-btn-tonal ai-run-btn"
+          id="btn-run-ai"
+          ?disabled=${ai.busy}
+        >
+          <ha-icon icon="mdi:creation" aria-hidden="true"></ha-icon>
+          <span>${ai.busy ? t.ai_running : t.ai_run_btn}</span>
+        </button>
+      </div>
+      ${
+        (ctx.camera_count ?? 0) >= 2 && selectedSet.has("camera")
+          ? html`
+            <div class="ai-camera-scope-row" data-ai-camera-scope="true">
+              <span class="ai-camera-scope-label">
+                <ha-icon icon="mdi:camera-burst" aria-hidden="true"></ha-icon>
+                <span>${t.ai_camera_scope_label}</span>
+              </span>
+              <div
+                class="kc-segmented ai-camera-scope-seg"
+                role="group"
+                aria-label=${t.ai_camera_scope_label}
+              >
+                <button
+                  type="button"
+                  class="kc-seg-btn"
+                  data-ai-cam-scope="primary"
+                  aria-pressed=${ai.cameraScope !== "all" ? "true" : "false"}
+                  ?disabled=${ai.busy}
+                  @click=${() => aiCtrl.setCameraScope(ctx, "primary")}
+                >
+                  ${t.ai_camera_scope_primary}
+                </button>
+                <button
+                  type="button"
+                  class="kc-seg-btn"
+                  data-ai-cam-scope="all"
+                  aria-pressed=${ai.cameraScope === "all" ? "true" : "false"}
+                  ?disabled=${ai.busy}
+                  @click=${() => aiCtrl.setCameraScope(ctx, "all")}
+                >
+                  ${t.ai_camera_scope_all.replace("{count}", String(ctx.camera_count))}
+                </button>
+              </div>
+            </div>
+          `
+          : nothing
+      }
+      ${
+        ai.photos.length > 0
+          ? html`
+            <div class="ai-photo-area">
+              <div class="ai-photo-strip">
+                ${ai.photos.map(
+                  (photo) => html`
+                    <div class="ai-photo-thumb" data-photo-id=${photo.id} title=${photo.name}>
+                      <img src=${photo.previewUrl} alt=${photo.name} />
+                      <button
+                        type="button"
+                        class="ai-photo-remove"
+                        ?disabled=${ai.busy}
+                        title=${`${t.ai_photo_remove}: ${photo.name}`}
+                        aria-label=${`${t.ai_photo_remove}: ${photo.name}`}
+                        @click=${() => aiCtrl.removePhoto(ctx, photo.id)}
+                      >
+                        <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+                      </button>
+                    </div>
+                  `,
+                )}
+              </div>
+              <div class="ai-photo-privacy">
+                <ha-icon icon="mdi:shield-check-outline" aria-hidden="true"></ha-icon>
+                <span>${t.ai_photo_ephemeral}</span>
+              </div>
+            </div>
+          `
+          : nothing
+      }
+      ${renderPrivacyNote(t.ai_cloud_privacy_note)}
+    </form>
+  `;
+}
+
+function renderFollowupComposer(args: {
+  ctx: TentContext;
+  ai: TentAiState;
+  t: FieldGuideUiStrings;
+  followupChips: readonly PromptChip[];
+  limitReached: boolean;
+  maxTurns: number;
+  aiCtrl: FieldGuideAiController;
+}): TemplateResult {
+  const { ctx, ai, t, followupChips, limitReached, maxTurns, aiCtrl } = args;
+  if (limitReached) {
+    return html`
+      <div class="ai-limit-banner" data-ai-limit-reached="true">
+        <span>${t.ai_turn_limit_reached.replace("{max}", String(maxTurns))}</span>
+        <button
+          type="button"
+          class="kc-btn-tonal"
+          data-ai-new-chat-limit
+          ?disabled=${ai.busy || ai.saving}
+          @click=${() => aiCtrl.clearResult(ctx)}
+        >
+          <ha-icon icon="mdi:chat-plus-outline" aria-hidden="true"></ha-icon>
+          <span>${t.ai_new_chat_btn}</span>
+        </button>
+      </div>
+    `;
+  }
+  const sendFollowup = () => void aiCtrl.sendFollowup(ctx);
+  return html`
+    <form
+      class="ai-followup-composer"
+      data-ai-followup-form="true"
+      @submit=${(ev: Event) => {
+        ev.preventDefault();
+        sendFollowup();
+      }}
+    >
+      ${
+        followupChips.length > 0
+          ? html`
+            <div class="ai-chips-row">
+              ${followupChips.map(
+                (chip) => html`
+                  <button
+                    type="button"
+                    class="kc-chip is-filter ai-chip"
+                    data-ai-followup-chip=${chip.id}
+                    ?disabled=${ai.busy || ai.saving}
+                    @click=${() => void aiCtrl.sendFollowup(ctx, chip.text)}
+                  >
+                    <span>${chip.label}</span>
+                  </button>
+                `,
+              )}
+            </div>
+          `
+          : nothing
+      }
+      <div class="ai-followup-row">
+        <textarea
+          id="in-ai-followup"
+          class="kc-textarea ai-followup-input"
+          rows="2"
+          aria-label=${t.ai_followup_placeholder}
+          placeholder=${t.ai_followup_placeholder}
+          .value=${ai.followupText}
+          ?disabled=${ai.busy || ai.saving}
+          @input=${(ev: Event) => {
+            const input = ev.target as HTMLTextAreaElement | null;
+            if (input) aiCtrl.setFollowupText(ctx, input.value);
+          }}
+          @keydown=${onEnterSubmit(sendFollowup)}
+        ></textarea>
+        <button
+          type="submit"
+          class="kc-btn-tonal ai-followup-send"
+          data-ai-followup-send
+          ?disabled=${ai.busy || ai.saving || !ai.followupText.trim()}
+        >
+          <ha-icon icon="mdi:send" aria-hidden="true"></ha-icon>
+          <span>${t.ai_followup_send_btn}</span>
+        </button>
+      </div>
+      <div class="ai-followup-foot">
+        <label class="ai-refresh-toggle" title=${t.ai_refresh_context_hint}>
+          <input
+            type="checkbox"
+            data-ai-refresh-context
+            .checked=${ai.refreshContext}
+            ?disabled=${ai.busy || ai.saving}
+            @change=${(ev: Event) => {
+              const input = ev.target as HTMLInputElement | null;
+              if (input) aiCtrl.setRefreshContext(ctx, input.checked);
+            }}
+          />
+          <span>${t.ai_refresh_context_label}</span>
+        </label>
+        ${renderPrivacyNote(t.ai_cloud_privacy_note, true)}
+      </div>
+    </form>
   `;
 }
 
@@ -551,18 +997,15 @@ export function renderAiCheckTab({
   loc,
   activeCtx,
   live,
-  aiState,
+  aiCtrl,
   activeSymptom,
-  sourcesOpen,
-  copied,
-  copiedMessageId,
-  callbacks,
+  actions,
 }: AiCheckTabArgs): TemplateResult {
   const t = loc.ui;
   const readonlyBadge = t.ai_readonly_badge;
   const readonlyTip = t.ai_readonly_tip;
 
-  if (!activeCtx?.ai_task_entity || !activeCtx.entities?.status || !aiState) {
+  if (!activeCtx?.ai_task_entity || !activeCtx.entities?.status) {
     const tentLabel = activeCtx?.name || "Growbox";
     const setupHint = t.ai_setup_hint.replace("{tent}", tentLabel);
     return html`
@@ -585,7 +1028,8 @@ export function renderAiCheckTab({
     `;
   }
 
-  const available = resolveAvailableSections(activeCtx);
+  const aiState = aiCtrl.stateFor(activeCtx);
+  const available = resolveAvailableAiSections(activeCtx);
   const selected = resolveSelectedSections(available, aiState);
   const selectedSet = new Set(selected);
   const allSelected = selected.length === available.length;
@@ -598,8 +1042,6 @@ export function renderAiCheckTab({
         .replace("{selected}", String(selected.length))
         .replace("{total}", String(available.length));
 
-  const photoLimitReached = aiState.photos.length >= AI_MAX_PHOTOS;
-  const hasFocusText = aiState.focus.length > 0;
   const hasThread = aiState.messages.length > 0;
   const maxTurns = aiState.maxTurns || AI_MAX_TURNS;
   const turnCount = aiState.turnCount || (hasThread ? 1 : 0);
@@ -618,21 +1060,15 @@ export function renderAiCheckTab({
         <div class="ai-loading-head">
           <ha-icon class="ai-loading-icon" icon="mdi:creation" aria-hidden="true"></ha-icon>
           <span>${t.ai_running}</span>
-          ${
-            callbacks.onCancelAiRequest
-              ? html`
-                <button
-                  type="button"
-                  class="kc-btn-secondary ai-cancel-btn"
-                  data-ai-cancel
-                  @click=${() => callbacks.onCancelAiRequest?.()}
-                >
-                  <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-                  <span>${t.ai_cancel_btn}</span>
-                </button>
-              `
-              : nothing
-          }
+          <button
+            type="button"
+            class="kc-btn-secondary ai-cancel-btn"
+            data-ai-cancel
+            @click=${() => aiCtrl.cancelRequest(activeCtx)}
+          >
+            <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+            <span>${t.ai_cancel_btn}</span>
+          </button>
         </div>
         <div class="kc-skeleton ai-loading-skel" aria-hidden="true">
           <div class="kc-skel-box" style="width: 44%; height: 15px;"></div>
@@ -652,21 +1088,15 @@ export function renderAiCheckTab({
           <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
           <span>${aiState.photoError}</span>
         </span>
-        ${
-          callbacks.onDismissPhotoError
-            ? html`
-              <button
-                type="button"
-                class="kc-alert-dismiss"
-                data-ai-dismiss-photo-error
-                aria-label=${t.ai_close_btn}
-                @click=${() => callbacks.onDismissPhotoError?.()}
-              >
-                <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-              </button>
-            `
-            : nothing
-        }
+        <button
+          type="button"
+          class="kc-alert-dismiss"
+          data-ai-dismiss-photo-error
+          aria-label=${t.ai_close_btn}
+          @click=${() => aiCtrl.clearPhotoError(activeCtx)}
+        >
+          <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+        </button>
       </div>
     `
     : nothing;
@@ -683,7 +1113,8 @@ export function renderAiCheckTab({
             type="button"
             class="kc-retry-btn"
             data-ai-retry
-            @click=${() => (hasThread ? callbacks.onSendFollowup?.() : callbacks.onRunAiCheck())}
+            @click=${() =>
+              hasThread ? void aiCtrl.sendFollowup(activeCtx) : actions.onRunAiCheck()}
           >
             <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
             <span>${t.ai_retry_btn}</span>
@@ -715,7 +1146,7 @@ export function renderAiCheckTab({
                   class="kc-btn-secondary ai-hdr-btn"
                   data-ai-save-open
                   ?disabled=${aiState.busy || aiState.saving}
-                  @click=${() => callbacks.onOpenSavePanel?.()}
+                  @click=${() => openSavePanelWithFocus(activeCtx, aiCtrl, actions)}
                 >
                   <ha-icon icon="mdi:notebook-plus-outline" aria-hidden="true"></ha-icon>
                   <span>${t.ai_save_btn}</span>
@@ -725,7 +1156,7 @@ export function renderAiCheckTab({
                   class="kc-btn-secondary ai-hdr-btn"
                   data-ai-clear
                   ?disabled=${aiState.busy || aiState.saving}
-                  @click=${() => callbacks.onClearAiResult()}
+                  @click=${() => aiCtrl.clearResult(activeCtx)}
                 >
                   <ha-icon icon="mdi:chat-plus-outline" aria-hidden="true"></ha-icon>
                   <span>${t.ai_new_chat_btn}</span>
@@ -756,13 +1187,13 @@ export function renderAiCheckTab({
                 </span>
               </span>
               ${
-                journalPath && callbacks.onOpenJournalView
+                journalPath
                   ? html`
                     <button
                       type="button"
                       class="ai-link-btn"
                       data-ai-open-journal
-                      @click=${() => callbacks.onOpenJournalView?.(journalPath)}
+                      @click=${() => actions.onOpenJournalView(journalPath)}
                     >
                       <span>${t.ai_saved_open_journal}</span>
                       <ha-icon icon="mdi:arrow-right" aria-hidden="true"></ha-icon>
@@ -778,282 +1209,18 @@ export function renderAiCheckTab({
       ${
         !hasThread
           ? html`
-            ${
-              chips.length > 0
-                ? html`
-                  <div class="ai-chips-row">
-                    ${chips.map((chip) => {
-                      const pressed = aiState.focus.trim() === chip.text.trim();
-                      return html`
-                        <button
-                          type="button"
-                          class="kc-chip is-filter ai-chip ${pressed ? "active" : ""} ${chip.isSymptom ? "is-symptom" : ""}"
-                          aria-pressed=${pressed ? "true" : "false"}
-                          data-ai-chip=${chip.id}
-                          ?disabled=${aiState.busy}
-                          @click=${() => callbacks.onSelectAiPrompt(chip.text)}
-                        >
-                          ${
-                            chip.isSymptom
-                              ? html`<ha-icon icon="mdi:stethoscope" aria-hidden="true"></ha-icon>`
-                              : nothing
-                          }
-                          <span>${chip.label}</span>
-                        </button>
-                      `;
-                    })}
-                  </div>
-                `
-                : nothing
-            }
-            <form
-              class="ai-composer"
-              id="form-ai-check"
-              @submit=${(ev: Event) => {
-                ev.preventDefault();
-                callbacks.onRunAiCheck();
-              }}
-            >
-              <div class="ai-textarea-wrap">
-                <textarea
-                  id="in-ai-focus"
-                  class="kc-textarea ai-focus-input ${hasFocusText ? "has-clear" : ""}"
-                  rows="2"
-                  aria-label=${t.ai_focus_placeholder}
-                  placeholder=${t.ai_focus_placeholder}
-                  .value=${aiState.focus}
-                  ?disabled=${aiState.busy}
-                  @input=${(ev: Event) => {
-                    const input = ev.target as HTMLTextAreaElement | null;
-                    if (input) callbacks.onAiFocusInput(input.value);
-                  }}
-                  @keydown=${(ev: KeyboardEvent) => {
-                    if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
-                      ev.preventDefault();
-                      callbacks.onRunAiCheck();
-                    }
-                  }}
-                ></textarea>
-                ${
-                  hasFocusText && !aiState.busy
-                    ? html`
-                      <button
-                        type="button"
-                        class="ai-focus-clear"
-                        data-ai-clear-focus
-                        title=${t.ai_focus_clear}
-                        aria-label=${t.ai_focus_clear}
-                        @click=${() => callbacks.onClearAiFocus()}
-                      >
-                        <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-                      </button>
-                    `
-                    : nothing
-                }
-              </div>
-              <div class="ai-action-bar">
-                <div class="ai-tools-group">
-                  <button
-                    type="button"
-                    id="btn-ai-sources"
-                    class="kc-btn-secondary ai-tool-btn ${sourcesOpen ? "is-open" : ""}"
-                    aria-expanded=${sourcesOpen ? "true" : "false"}
-                    aria-controls=${sourcesOpen ? "ai-sources-drawer" : nothing}
-                    aria-label=${`${sourcesSummary}${formatDashSep(loc.number_locale)}${t.ai_sources_title}`}
-                    ?disabled=${aiState.busy}
-                    @click=${() => callbacks.onToggleAiSourcesOpen()}
-                  >
-                    <ha-icon icon="mdi:database-outline" aria-hidden="true"></ha-icon>
-                    <span>${sourcesSummary}</span>
-                    <ha-icon class="ai-chevron" icon="mdi:chevron-down" aria-hidden="true"></ha-icon>
-                  </button>
-                  <input
-                    id="in-ai-photos"
-                    class="ai-file-input"
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    @change=${(ev: Event) => {
-                      const input = ev.target as HTMLInputElement | null;
-                      if (input?.files && input.files.length > 0) {
-                        callbacks.onAddAiPhotos(input.files);
-                        // Reset so re-picking the same file after removal still fires change.
-                        input.value = "";
-                      }
-                    }}
-                  />
-                  <button
-                    type="button"
-                    class="kc-btn-secondary ai-tool-btn"
-                    id="btn-ai-photo"
-                    title=${t.ai_photo_btn_title}
-                    ?disabled=${photoLimitReached || aiState.busy}
-                    @click=${(ev: Event) => {
-                      const btn = ev.currentTarget as HTMLElement | null;
-                      // Resolve via getRootNode() because #in-ai-photos lives inside Lit's Shadow DOM.
-                      const root = btn?.getRootNode() as ShadowRoot | Document | null;
-                      const fileInput = root?.getElementById(
-                        "in-ai-photos",
-                      ) as HTMLInputElement | null;
-                      fileInput?.click();
-                    }}
-                  >
-                    <ha-icon icon="mdi:image-plus-outline" aria-hidden="true"></ha-icon>
-                    <span>
-                      ${t.ai_photo_btn}${
-                        aiState.photos.length > 0
-                          ? ` (${aiState.photos.length}/${AI_MAX_PHOTOS})`
-                          : ""
-                      }
-                    </span>
-                  </button>
-                </div>
-                ${
-                  sourcesOpen
-                    ? html`
-                      <div
-                        id="ai-sources-drawer"
-                        class="ai-sources-drawer"
-                        role="region"
-                        aria-label=${t.ai_sources_title}
-                        @keydown=${(ev: KeyboardEvent) => {
-                          if (ev.key === "Escape") {
-                            ev.preventDefault();
-                            callbacks.onCloseAiSources();
-                          }
-                        }}
-                      >
-                        <div class="ai-sources-drawer-head">
-                          <span class="ai-sources-drawer-title">${t.ai_sources_title}</span>
-                          <div class="ai-sources-drawer-actions">
-                            ${
-                              !allSelected
-                                ? html`
-                                  <button
-                                    type="button"
-                                    class="ai-sources-reset"
-                                    data-ai-sources-reset
-                                    @click=${() => callbacks.onResetAiSections()}
-                                  >
-                                    ${t.ai_sources_reset_all}
-                                  </button>
-                                `
-                                : nothing
-                            }
-                            <button
-                              type="button"
-                              class="ai-sources-close"
-                              aria-label=${t.ai_close_btn}
-                              @click=${() => callbacks.onCloseAiSources()}
-                            >
-                              <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-                            </button>
-                          </div>
-                        </div>
-                        <div class="ai-sources-grid">
-                          ${available.map((sec) => {
-                            const label = t.ai_sources[sec] || sec;
-                            return html`
-                              <label class="ai-source-option">
-                                <input
-                                  type="checkbox"
-                                  data-ai-section=${sec}
-                                  .checked=${selectedSet.has(sec)}
-                                  @change=${() => callbacks.onToggleAiSection(sec)}
-                                />
-                                <span>${label}</span>
-                              </label>
-                            `;
-                          })}
-                        </div>
-                      </div>
-                    `
-                    : nothing
-                }
-                <button
-                  type="submit"
-                  class="kc-btn-tonal ai-run-btn"
-                  id="btn-run-ai"
-                  ?disabled=${aiState.busy}
-                >
-                  <ha-icon icon="mdi:creation" aria-hidden="true"></ha-icon>
-                  <span>${aiState.busy ? t.ai_running : t.ai_run_btn}</span>
-                </button>
-              </div>
-              ${
-                (activeCtx.camera_count ?? 0) >= 2 && selectedSet.has("camera")
-                  ? html`
-                    <div class="ai-camera-scope-row" data-ai-camera-scope="true">
-                      <span class="ai-camera-scope-label">
-                        <ha-icon icon="mdi:camera-burst" aria-hidden="true"></ha-icon>
-                        <span>${t.ai_camera_scope_label}</span>
-                      </span>
-                      <div
-                        class="kc-segmented ai-camera-scope-seg"
-                        role="group"
-                        aria-label=${t.ai_camera_scope_label}
-                      >
-                        <button
-                          type="button"
-                          class="kc-seg-btn"
-                          data-ai-cam-scope="primary"
-                          aria-pressed=${aiState.cameraScope !== "all" ? "true" : "false"}
-                          ?disabled=${aiState.busy}
-                          @click=${() => callbacks.onSelectAiCameraScope?.("primary")}
-                        >
-                          ${t.ai_camera_scope_primary}
-                        </button>
-                        <button
-                          type="button"
-                          class="kc-seg-btn"
-                          data-ai-cam-scope="all"
-                          aria-pressed=${aiState.cameraScope === "all" ? "true" : "false"}
-                          ?disabled=${aiState.busy}
-                          @click=${() => callbacks.onSelectAiCameraScope?.("all")}
-                        >
-                          ${t.ai_camera_scope_all.replace("{count}", String(activeCtx.camera_count))}
-                        </button>
-                      </div>
-                    </div>
-                  `
-                  : nothing
-              }
-              ${
-                aiState.photos.length > 0
-                  ? html`
-                    <div class="ai-photo-area">
-                      <div class="ai-photo-strip">
-                        ${aiState.photos.map(
-                          (photo) => html`
-                            <div class="ai-photo-thumb" data-photo-id=${photo.id} title=${photo.name}>
-                              <img src=${photo.previewUrl} alt=${photo.name} />
-                              <button
-                                type="button"
-                                class="ai-photo-remove"
-                                ?disabled=${aiState.busy}
-                                title=${`${t.ai_photo_remove}: ${photo.name}`}
-                                aria-label=${`${t.ai_photo_remove}: ${photo.name}`}
-                                @click=${() => callbacks.onRemoveAiPhoto(photo.id)}
-                              >
-                                <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-                              </button>
-                            </div>
-                          `,
-                        )}
-                      </div>
-                      <div class="ai-photo-privacy">
-                        <ha-icon icon="mdi:shield-check-outline" aria-hidden="true"></ha-icon>
-                        <span>${t.ai_photo_ephemeral}</span>
-                      </div>
-                    </div>
-                  `
-                  : nothing
-              }
-              <p class="ai-privacy-note">
-                <ha-icon icon="mdi:cloud-lock-outline" aria-hidden="true"></ha-icon>
-                <span>${t.ai_cloud_privacy_note}</span>
-              </p>
-            </form>
+            ${renderInitialComposer({
+              ctx: activeCtx,
+              ai: aiState,
+              loc,
+              available,
+              selectedSet,
+              allSelected,
+              chips,
+              sourcesSummary,
+              aiCtrl,
+              actions,
+            })}
             ${photoErrorTpl}
             ${loadingTpl}
             ${errorTpl}
@@ -1062,120 +1229,29 @@ export function renderAiCheckTab({
             <div class="ai-thread ai-result-box" data-ai-thread="true">
               ${aiState.messages.map((msg, idx) =>
                 renderMessageBubble(
+                  activeCtx,
                   msg,
                   idx,
                   aiState.messages.length,
                   loc,
-                  copied,
-                  copiedMessageId,
-                  callbacks,
+                  aiCtrl,
+                  actions,
                 ),
               )}
             </div>
 
-            ${renderSavePanel(activeCtx, live, aiState, t, callbacks)}
+            ${renderSavePanel(activeCtx, live, aiState, t, aiCtrl, actions)}
             ${loadingTpl}
             ${errorTpl}
-
-            ${
-              limitReached
-                ? html`
-                  <div class="ai-limit-banner" data-ai-limit-reached="true">
-                    <span>${t.ai_turn_limit_reached.replace("{max}", String(maxTurns))}</span>
-                    <button
-                      type="button"
-                      class="kc-btn-tonal"
-                      data-ai-new-chat-limit
-                      ?disabled=${aiState.busy || aiState.saving}
-                      @click=${() => callbacks.onClearAiResult()}
-                    >
-                      <ha-icon icon="mdi:chat-plus-outline" aria-hidden="true"></ha-icon>
-                      <span>${t.ai_new_chat_btn}</span>
-                    </button>
-                  </div>
-                `
-                : html`
-                  <form
-                    class="ai-followup-composer"
-                    data-ai-followup-form="true"
-                    @submit=${(ev: Event) => {
-                      ev.preventDefault();
-                      callbacks.onSendFollowup?.();
-                    }}
-                  >
-                    ${
-                      followupChips.length > 0
-                        ? html`
-                          <div class="ai-chips-row">
-                            ${followupChips.map(
-                              (chip) => html`
-                                <button
-                                  type="button"
-                                  class="kc-chip is-filter ai-chip"
-                                  data-ai-followup-chip=${chip.id}
-                                  ?disabled=${aiState.busy || aiState.saving}
-                                  @click=${() => callbacks.onSendFollowup?.(chip.text)}
-                                >
-                                  <span>${chip.label}</span>
-                                </button>
-                              `,
-                            )}
-                          </div>
-                        `
-                        : nothing
-                    }
-                    <div class="ai-followup-row">
-                      <textarea
-                        id="in-ai-followup"
-                        class="kc-textarea ai-followup-input"
-                        rows="2"
-                        aria-label=${t.ai_followup_placeholder}
-                        placeholder=${t.ai_followup_placeholder}
-                        .value=${aiState.followupText}
-                        ?disabled=${aiState.busy || aiState.saving}
-                        @input=${(ev: Event) => {
-                          const input = ev.target as HTMLTextAreaElement | null;
-                          if (input) callbacks.onFollowupInput?.(input.value);
-                        }}
-                        @keydown=${(ev: KeyboardEvent) => {
-                          if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
-                            ev.preventDefault();
-                            callbacks.onSendFollowup?.();
-                          }
-                        }}
-                      ></textarea>
-                      <button
-                        type="submit"
-                        class="kc-btn-tonal ai-followup-send"
-                        data-ai-followup-send
-                        ?disabled=${aiState.busy || aiState.saving || !aiState.followupText.trim()}
-                      >
-                        <ha-icon icon="mdi:send" aria-hidden="true"></ha-icon>
-                        <span>${t.ai_followup_send_btn}</span>
-                      </button>
-                    </div>
-                    <div class="ai-followup-foot">
-                      <label class="ai-refresh-toggle" title=${t.ai_refresh_context_hint}>
-                        <input
-                          type="checkbox"
-                          data-ai-refresh-context
-                          .checked=${aiState.refreshContext}
-                          ?disabled=${aiState.busy || aiState.saving}
-                          @change=${(ev: Event) => {
-                            const input = ev.target as HTMLInputElement | null;
-                            if (input) callbacks.onToggleRefreshContext?.(input.checked);
-                          }}
-                        />
-                        <span>${t.ai_refresh_context_label}</span>
-                      </label>
-                      <span class="ai-privacy-note">
-                        <ha-icon icon="mdi:cloud-lock-outline" aria-hidden="true"></ha-icon>
-                        <span>${t.ai_cloud_privacy_note}</span>
-                      </span>
-                    </div>
-                  </form>
-                `
-            }
+            ${renderFollowupComposer({
+              ctx: activeCtx,
+              ai: aiState,
+              t,
+              followupChips,
+              limitReached,
+              maxTurns,
+              aiCtrl,
+            })}
           `
       }
     </div>

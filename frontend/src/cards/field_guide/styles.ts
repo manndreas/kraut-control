@@ -130,6 +130,7 @@ export const FIELD_GUIDE_STYLES = css`
     height: 180px;
     border-radius: var(--kc-radius-l, 12px);
   }
+  /* Unified semantic status pill tones (Calculators status pills, Setup badges & priority tags) */
   .badge {
     box-sizing: border-box;
     display: inline-flex;
@@ -143,30 +144,45 @@ export const FIELD_GUIDE_STYLES = css`
     flex-shrink: 0;
     line-height: 1.2;
   }
-  .badge-soft {
-    background: var(--secondary-background-color, rgba(127, 127, 127, 0.14));
-    color: var(--fg-muted);
-    border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.28));
+  .fg-tone-pill.badge-ok {
+    --fg-badge-accent: var(--success-color, #43a047);
+    --fg-badge-icon: var(--fg-ok-accent);
   }
-  .badge-ok {
-    background: rgba(76, 175, 80, 0.18);
-    color: color-mix(in srgb, var(--success-color, #2e7d32) 45%, var(--primary-text-color));
-    border: 1px solid rgba(76, 175, 80, 0.36);
+  .fg-tone-pill.badge-info {
+    --fg-badge-accent: var(--info-color, #039be5);
+    --fg-badge-icon: var(--fg-info-accent);
   }
-  .badge-info {
-    background: rgba(33, 150, 243, 0.18);
-    color: color-mix(in srgb, var(--info-color, #1565c0) 45%, var(--primary-text-color));
-    border: 1px solid rgba(33, 150, 243, 0.36);
+  .fg-tone-pill.badge-warn {
+    --fg-badge-accent: var(--warning-color, #ffa600);
+    --fg-badge-icon: var(--kc-warn-accent);
   }
-  .badge-warn {
-    background: rgba(255, 152, 0, 0.2);
-    color: color-mix(in srgb, var(--warning-color, #e65100) 45%, var(--primary-text-color));
-    border: 1px solid rgba(255, 152, 0, 0.42);
+  .fg-tone-pill.badge-danger {
+    --fg-badge-accent: var(--error-color, #db4437);
+    --fg-badge-icon: var(--error-color, #db4437);
   }
-  .badge-danger {
-    background: rgba(244, 67, 54, 0.18);
-    color: color-mix(in srgb, var(--error-color, #c62828) 45%, var(--primary-text-color));
-    border: 1px solid rgba(244, 67, 54, 0.38);
+  .fg-tone-pill.badge-ok,
+  .fg-tone-pill.badge-info,
+  .fg-tone-pill.badge-warn,
+  .fg-tone-pill.badge-danger {
+    background: color-mix(in srgb, var(--fg-badge-accent) 12%, var(--kc-surface-card));
+    border: 1px solid color-mix(in srgb, var(--fg-badge-accent) 42%, var(--kc-divider));
+    color: var(--primary-text-color);
+  }
+  .fg-tone-pill.badge-ok ha-icon,
+  .fg-tone-pill.badge-info ha-icon,
+  .fg-tone-pill.badge-warn ha-icon,
+  .fg-tone-pill.badge-danger ha-icon {
+    color: var(--fg-badge-icon, var(--fg-badge-accent));
+    flex-shrink: 0;
+  }
+  .fg-tone-pill.badge-soft {
+    background: var(--kc-surface-subtle);
+    border: 1px solid var(--kc-divider);
+    color: var(--primary-text-color);
+  }
+  .fg-tone-pill.badge-soft ha-icon {
+    color: var(--secondary-text-color);
+    flex-shrink: 0;
   }
   .table-wrap {
     overflow-x: auto;

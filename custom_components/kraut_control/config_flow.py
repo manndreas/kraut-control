@@ -14,14 +14,17 @@ from homeassistant.const import CONF_NAME
 from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
 
-from .bindings import (
-    TENT_FORM_ACTUATOR_KEYS,
+from .binding_uniqueness import (
     collect_entry_actuator_slots,
-    form_draft_to_stored_bindings,
-    stored_bindings_to_form_defaults,
     tent_form_actuator_slots,
     validate_actuator_uniqueness,
 )
+from .bindings import (
+    TENT_FORM_ACTUATOR_KEYS,
+    form_draft_to_stored_bindings,
+    stored_bindings_to_form_defaults,
+)
+from .coercion import days_since
 from .coercion import safe_enum as _safe_enum
 from .coercion import safe_int as _safe_int
 from .const import (
@@ -68,7 +71,7 @@ from .flows import (
     build_step_climate_schema,
     build_step_user_schema,
 )
-from .flows.selectors import flatten_sections
+from .flows.selectors import finish_reconfigure, flatten_sections
 from .identifiers import config_entry_unique_id
 from .persistence import StoredGrowboxState
 from .runs.entry_runs import async_load_live_entry_state, async_sync_reconfigured_state_for_entry
@@ -173,16 +176,8 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
         entry = self._get_reconfigure_entry()
         if not self._draft:
             live_state = await self._async_load_live_state(entry)
-            now = dt_util.utcnow()
             live_day = (
-                max(
-                    1,
-                    min(
-                        365,
-                        int((now - live_state.counters.phase_started_at).total_seconds() // 86400)
-                        + 1,
-                    ),
-                )
+                min(365, days_since(live_state.counters.phase_started_at, dt_util.utcnow()))
                 if live_state.counters.phase_started_at is not None
                 else max(
                     1,
@@ -302,20 +297,12 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
                         runtime = getattr(entry, "runtime_data", None)
                         if runtime is not None:
                             await runtime.coordinator.async_refresh()
-                    # Loaded entries already reload via _async_reload_entry; avoid double reload.
-                    if entry.update_listeners:
-                        return self.async_update_and_abort(
-                            entry,
-                            unique_id=new_uid,
-                            title=name,
-                            data=new_data,
-                        )
-                    return self.async_update_reload_and_abort(
+                    return finish_reconfigure(
+                        self,
                         entry,
                         unique_id=new_uid,
                         title=name,
                         data=new_data,
-                        reload_even_if_entry_is_unchanged=False,
                     )
 
                 return self.async_create_entry(title=name, data=new_data)

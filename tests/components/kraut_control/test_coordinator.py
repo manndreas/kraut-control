@@ -44,7 +44,14 @@ from custom_components.kraut_control.const import (
     SUBENTRY_TYPE_LUNG_ROOM,
 )
 
-from ._helpers import make_growbox_entry, require_state, track_service_calls
+from ._helpers import (
+    expire_startup_grace,
+    get_shared_room,
+    has_shared_room,
+    make_growbox_entry,
+    require_state,
+    track_service_calls,
+)
 
 
 async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hold(
@@ -204,7 +211,7 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
     coord = entry.runtime_data.coordinator
     hass.states.async_set("sensor.adv_h", "35.0")
     await coord.async_set_operating_mode(OperatingMode.AUTOPILOT)
-    room_rt = coord._domain_arbiter._rooms[coord._room_key]
+    room_rt = get_shared_room(coord)
     assert room_rt.ventilation_adapter is not None
     assert room_rt.ventilation_adapter.has_transient_snapshot is True
 
@@ -336,7 +343,7 @@ async def test_appliance_and_pump_power_sensors_end_to_end(
     assert hass.states.get("sensor.power_tent_lifetime_energy") is not None
 
     coord = entry.runtime_data.coordinator
-    coord.startup_grace._started_monotonic = -1000.0
+    expire_startup_grace(coord)
 
     # Simulate humidifier running > 60s at 0.8 W and pump pulsing > 5s at 1.2 W
     hum_state = hass.states.get("switch.pwr_hum")
@@ -500,7 +507,7 @@ async def test_service_failure_isolation_priority_order_delayed_save_and_lung_ro
     loaded_a = hass.config_entries.async_get_entry(entry_a.entry_id)
     assert loaded_a is not None
     coord_a = loaded_a.runtime_data.coordinator
-    coord_a.startup_grace._started_monotonic = -1000.0
+    expire_startup_grace(coord_a)
     sub_id = next(iter(coord_a.irrigation_zone_subentries)).subentry_id
 
     # P0 watchdog valve close must run before a failing P3 light command; the tick stays healthy
@@ -624,14 +631,14 @@ async def test_service_failure_isolation_priority_order_delayed_save_and_lung_ro
     )
     await hass.async_block_till_done()
 
-    room_rt = coord_a._domain_arbiter._rooms[coord_a._room_key]
+    room_rt = get_shared_room(coord_a)
     assert room_rt.targets.dehumidifier_id == "switch.room_bad_dehum"
-    assert coord_a._domain_arbiter.has_config_mismatch(coord_a._room_key) is True
+    assert coord_a.domain_arbiter.has_config_mismatch(coord_a.room_key) is True
     await coord_a.async_refresh()
     assert "lung_room_config_mismatch" in coord_a.data.device_fault_reasons
 
     await hass.config_entries.async_unload(entry_b.entry_id)
-    assert coord_a._domain_arbiter.has_config_mismatch(coord_a._room_key) is False
+    assert coord_a.domain_arbiter.has_config_mismatch(coord_a.room_key) is False
 
 
 async def _setup_uis_and_quiet_room_tents(
@@ -854,8 +861,7 @@ async def _setup_uis_and_quiet_room_tents(
 
     coord_a = entry_a.runtime_data.coordinator
     coord_b = entry_b.runtime_data.coordinator
-    coord_a.startup_grace._started_monotonic = -1000.0
-    coord_b.startup_grace._started_monotonic = -1000.0
+    expire_startup_grace(coord_a, coord_b)
 
     # Advance past 90 s settle window and refresh
     freezer.tick(timedelta(seconds=120))
@@ -1134,8 +1140,7 @@ async def test_dual_role_exclusion_and_shared_room_standby_guards(
 
     coord_a = entry_a.runtime_data.coordinator
     coord_b = entry_b.runtime_data.coordinator
-    coord_a.startup_grace._started_monotonic = -9999.0
-    coord_b.startup_grace._started_monotonic = -9999.0
+    expire_startup_grace(coord_a, coord_b)
 
     # Dual-role cooler power fault strips the internal "cooler:" prefix in faults and Repairs.
     freezer.tick(timedelta(seconds=120))
@@ -1169,7 +1174,7 @@ async def test_dual_role_exclusion_and_shared_room_standby_guards(
     hass.states.async_set("sensor.r1_room_h", "78.0")
     await coord_a.async_refresh()
     await hass.async_block_till_done()
-    room_rt = coord_a._domain_arbiter._rooms[coord_a.room_key]
+    room_rt = get_shared_room(coord_a)
     assert room_rt.ventilation_adapter is not None
     assert room_rt.ventilation_adapter.has_transient_snapshot is False
 
@@ -1342,15 +1347,11 @@ async def test_cold_boot_dimmable_cleanup_and_lung_room_assist_end_to_end(
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
-async def test_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
+async def _setup_hardening_tents(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
-) -> None:
-    """Verify tick locking, dark guard, irrigation cap, cold-boot reconciliation, and hardening."""
-    import asyncio
-    from unittest.mock import patch
-
-    from homeassistant.core import Context
+) -> tuple[Any, Any, Any, list[str], dict[str, bool]]:
+    """Set up dual-tent shared-room + UIS light + irrigation fixture for coordinator hardening tests."""
     from homeassistant.exceptions import HomeAssistantError
     from homeassistant.helpers import device_registry as dr
     from pytest_homeassistant.common import MockConfigEntry
@@ -1364,8 +1365,6 @@ async def test_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
         CONF_IRRIGATION_ACTUATOR,
         CONF_IRRIGATION_MODE,
         CONF_MAX_PULSE_WATCHDOG_SECONDS,
-        CONF_MAX_ROOM_TEMP_C,
-        CONF_MIN_ROOM_TEMP_C,
         CONF_PULSE_SECONDS,
         CONF_RECIPE_NAME,
         CONF_SUBSTRATE_TYPE,
@@ -1373,19 +1372,6 @@ async def test_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
         IRRIGATION_MODE_INTERVAL,
         SUBENTRY_TYPE_IRRIGATION_ZONE,
         SUBENTRY_TYPE_PHASE_RECIPE,
-    )
-    from custom_components.kraut_control.coordinator.config import (
-        compute_clamped_lung_room_update,
-        profile_from_recipe_subentry,
-    )
-    from custom_components.kraut_control.coordinator.irrigation import (
-        rollover_daily_budget_if_needed,
-    )
-    from custom_components.kraut_control.engine import (
-        GrowthPhase,
-        IrrigationZonePersistentState,
-        IrrigationZoneStatus,
-        OperatingMode,
     )
     from custom_components.kraut_control.lung_room import LungRoomDomainCoordinator
 
@@ -1406,21 +1392,21 @@ async def test_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
             raise HomeAssistantError("kwl offline")
         room_call_order.append(f"{call.domain}.{call.service}:{call.data.get('entity_id')}")
 
-    async def _srv_number(_call: ServiceCall) -> None:
+    async def _srv_noop(_call: ServiceCall) -> None:
         return None
 
-    async def _srv_fan(_call: ServiceCall) -> None:
-        return None
+    def _register_stubs() -> None:
+        hass.services.async_register("switch", "turn_on", _srv_switch)
+        hass.services.async_register("switch", "turn_off", _srv_switch)
+        hass.services.async_register("climate", "set_hvac_mode", _srv_climate)
+        hass.services.async_register("climate", "set_temperature", _srv_climate)
+        hass.services.async_register("select", "select_option", _srv_select)
+        hass.services.async_register("number", "set_value", _srv_noop)
+        hass.services.async_register("fan", "turn_on", _srv_noop)
+        hass.services.async_register("fan", "turn_off", _srv_noop)
+        hass.services.async_register("fan", "set_percentage", _srv_noop)
 
-    hass.services.async_register("switch", "turn_on", _srv_switch)
-    hass.services.async_register("switch", "turn_off", _srv_switch)
-    hass.services.async_register("climate", "set_hvac_mode", _srv_climate)
-    hass.services.async_register("climate", "set_temperature", _srv_climate)
-    hass.services.async_register("select", "select_option", _srv_select)
-    hass.services.async_register("number", "set_value", _srv_number)
-    hass.services.async_register("fan", "turn_on", _srv_fan)
-    hass.services.async_register("fan", "turn_off", _srv_fan)
-    hass.services.async_register("fan", "set_percentage", _srv_fan)
+    _register_stubs()
 
     # Set up UIS grow light behind a power switch
     ext_entry = MockConfigEntry(domain="ac_infinity", title="UIS R4")
@@ -1467,6 +1453,20 @@ async def test_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     # Climate starts UNAVAILABLE for Tent A cold-boot test
     hass.states.async_set("climate.r4_trv", "unavailable")
 
+    shared_room_data = MappingProxyType(
+        {
+            CONF_ROOM_NAME: "R4 Shared Room",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.r4_rt"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.r4_rh"],
+            CONF_ROOM_CLIMATE: "climate.r4_trv",
+            CONF_ROOM_DEHUMIDIFIER: "switch.r4_dehum",
+            CONF_ROOM_VENTILATION_ENTITY: "select.r4_hrv",
+            CONF_MAX_ROOM_RH_PCT: 62.0,
+            CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
+            CONF_STANDBY_BASELINE_PRESET: "low",
+        }
+    )
+
     entry_a = make_growbox_entry(
         name="R4 Tent A",
         unique_id="r4_tent_a",
@@ -1502,19 +1502,7 @@ async def test_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
                 "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
                 "title": "R4 Shared Room",
                 "unique_id": "r4_shared_room_a",
-                "data": MappingProxyType(
-                    {
-                        CONF_ROOM_NAME: "R4 Shared Room",
-                        CONF_ROOM_TEMP_SENSORS: ["sensor.r4_rt"],
-                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.r4_rh"],
-                        CONF_ROOM_CLIMATE: "climate.r4_trv",
-                        CONF_ROOM_DEHUMIDIFIER: "switch.r4_dehum",
-                        CONF_ROOM_VENTILATION_ENTITY: "select.r4_hrv",
-                        CONF_MAX_ROOM_RH_PCT: 62.0,
-                        CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
-                        CONF_STANDBY_BASELINE_PRESET: "low",
-                    }
-                ),
+                "data": shared_room_data,
             },
             {
                 "subentry_type": SUBENTRY_TYPE_PHASE_RECIPE,
@@ -1536,7 +1524,7 @@ async def test_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     await hass.async_block_till_done()
 
     coord_a = entry_a.runtime_data.coordinator
-    coord_a.startup_grace._started_monotonic = -1000.0
+    expire_startup_grace(coord_a)
     domain_arbiter = LungRoomDomainCoordinator.async_get(hass)
 
     # Now climate.r4_trv boots as heat-only BEFORE Tent B registers with identical config.
@@ -1560,37 +1548,34 @@ async def test_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
                 "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
                 "title": "R4 Shared Room",
                 "unique_id": "r4_shared_room_b",
-                "data": MappingProxyType(
-                    {
-                        CONF_ROOM_NAME: "R4 Shared Room",
-                        CONF_ROOM_TEMP_SENSORS: ["sensor.r4_rt"],
-                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.r4_rh"],
-                        CONF_ROOM_CLIMATE: "climate.r4_trv",
-                        CONF_ROOM_DEHUMIDIFIER: "switch.r4_dehum",
-                        CONF_ROOM_VENTILATION_ENTITY: "select.r4_hrv",
-                        CONF_MAX_ROOM_RH_PCT: 62.0,
-                        CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
-                        CONF_STANDBY_BASELINE_PRESET: "low",
-                    }
-                ),
+                "data": shared_room_data,
             }
         ],
     )
     entry_b.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry_b.entry_id) is True
     await hass.async_block_till_done()
-    assert domain_arbiter.has_config_mismatch(coord_a.room_key) is False
-
     # Re-register mock service handlers after platform setups load built-in HA domains
-    hass.services.async_register("switch", "turn_on", _srv_switch)
-    hass.services.async_register("switch", "turn_off", _srv_switch)
-    hass.services.async_register("climate", "set_hvac_mode", _srv_climate)
-    hass.services.async_register("climate", "set_temperature", _srv_climate)
-    hass.services.async_register("select", "select_option", _srv_select)
-    hass.services.async_register("number", "set_value", _srv_number)
-    hass.services.async_register("fan", "turn_on", _srv_fan)
-    hass.services.async_register("fan", "turn_off", _srv_fan)
-    hass.services.async_register("fan", "set_percentage", _srv_fan)
+    _register_stubs()
+    return entry_a, entry_b, domain_arbiter, room_call_order, fail_standby
+
+
+async def test_cold_boot_climate_uis_conflict_dark_guard_and_irrigation_budget_lockout(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify cold-boot climate parity, UIS mode conflict, dark guard, and daily cap lockout."""
+    from custom_components.kraut_control.coordinator.irrigation import (
+        rollover_daily_budget_if_needed,
+    )
+    from custom_components.kraut_control.engine import (
+        IrrigationZonePersistentState,
+        IrrigationZoneStatus,
+    )
+
+    entry_a, entry_b, domain_arbiter, _calls, _fail = await _setup_hardening_tents(hass, freezer)
+    coord_a = entry_a.runtime_data.coordinator
+    assert domain_arbiter.has_config_mismatch(coord_a.room_key) is False
 
     # SwitchedDimmerAdapter wrapping UIS light reports controller_mode_conflict.
     await coord_a.async_refresh()
@@ -1642,9 +1627,33 @@ async def test_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     await coord_a.async_clear_zone_lockout(zone_sub.subentry_id)
     assert coord_a.stored_state.irrigation_zones[zone_sub.subentry_id].daily_runtime_seconds == 60.0
 
+    assert await hass.config_entries.async_unload(entry_b.entry_id) is True
+    assert await hass.config_entries.async_unload(entry_a.entry_id) is True
+
+
+async def test_p1_hold_clear_room_priority_standby_retry_and_room_override_refresh(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify P1 hold clear, P1-before-P3 room dispatch, standby retry, and room override refresh."""
+    from unittest.mock import patch
+
+    from homeassistant.core import Context
+
+    from custom_components.kraut_control.engine import (
+        IrrigationZonePersistentState,
+        OperatingMode,
+    )
+
+    entry_a, entry_b, domain_arbiter, room_call_order, fail_standby = await _setup_hardening_tents(
+        hass, freezer
+    )
+    coord_a = entry_a.runtime_data.coordinator
+    zone_sub = coord_a.irrigation_zone_subentries[0]
+
     # P1 emergency clears manual hold and immediately syncs stored_state.manual_holds.
     future_hold = dt_util.utcnow() + timedelta(minutes=25)
-    coord_a.override_tracker._holds_until_utc["fan.r4_exh"] = future_hold
+    coord_a.override_tracker.restore_holds({"fan.r4_exh": future_hold})
     coord_a.stored_state.manual_holds["fan.r4_exh"] = future_hold
     hass.states.async_set("sensor.r4_t", "34.0")  # P1 high_temp_override on exhaust
     await coord_a.async_refresh()
@@ -1666,7 +1675,7 @@ async def test_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     # Transient KWL standby failure leaves was_standby=False so next tick retries.
     fail_standby["flag"] = True
     await coord_a.async_set_operating_mode(OperatingMode.STANDBY)
-    room_rt = domain_arbiter._rooms[coord_a.room_key]
+    room_rt = get_shared_room(domain_arbiter, coord_a.room_key)
     assert room_rt.was_standby is False
     fail_standby["flag"] = False
     room_call_order.clear()
@@ -1681,7 +1690,7 @@ async def test_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     assert "switch.r4_pump" not in coord_a.activity.pending_hold_release_log
 
     # Manual override on Lung-Room actuator triggers immediate member refresh callback
-    room_rt.override_tracker._started_monotonic = -1000.0
+    expire_startup_grace(room_rt.override_tracker)
     refresh_hits = 0
     orig_req_refresh = coord_a.async_request_refresh
 
@@ -1706,18 +1715,48 @@ async def test_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     await coord_a.async_refresh()
     assert coord_a._unsub_pulse_timer is None
 
+    assert await hass.config_entries.async_unload(entry_b.entry_id) is True
+    assert await hass.config_entries.async_unload(entry_a.entry_id) is True
+
+
+async def test_tick_lock_serializes_concurrent_watering_and_non_finite_recipe_hardening(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify _tick_lock concurrency guard, non-finite durations, inverted recipes, and clamping."""
+    import asyncio
+    from unittest.mock import patch
+
+    from custom_components.kraut_control.const import (
+        CONF_MAX_ROOM_TEMP_C,
+        CONF_MIN_ROOM_TEMP_C,
+    )
+    from custom_components.kraut_control.coordinator.config import (
+        compute_clamped_lung_room_update,
+        profile_from_recipe_subentry,
+    )
+    from custom_components.kraut_control.coordinator.tick import async_execute_tick as orig_exec
+    from custom_components.kraut_control.engine import GrowthPhase, IrrigationZoneStatus
+
+    entry_a, entry_b, domain_arbiter, _calls, _fail = await _setup_hardening_tents(hass, freezer)
+    coord_a = entry_a.runtime_data.coordinator
+    zone_sub = coord_a.irrigation_zone_subentries[0]
+    room_rt = get_shared_room(domain_arbiter, coord_a.room_key)
+
     # Concurrent async_water_zone_now during an in-flight tick waits for _tick_lock
     assert hasattr(room_rt, "lock") and isinstance(room_rt.lock, asyncio.Lock)
     gate = asyncio.Event()
     in_tick = asyncio.Event()
-    orig_exec = coord_a._async_execute_tick
 
-    async def _slow_tick():
+    async def _slow_tick(coord: Any) -> Any:
         in_tick.set()
         await gate.wait()
-        return await orig_exec()
+        return await orig_exec(coord)
 
-    with patch.object(coord_a, "_async_execute_tick", side_effect=_slow_tick):
+    with patch(
+        "custom_components.kraut_control.coordinator.async_execute_tick",
+        side_effect=_slow_tick,
+    ):
         tick_task = asyncio.create_task(coord_a._async_update_data())
         await in_tick.wait()
         water_task = asyncio.create_task(coord_a.async_water_zone_now(zone_sub.subentry_id))
@@ -1764,11 +1803,17 @@ async def test_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
     assert await hass.config_entries.async_unload(entry_b.entry_id) is True
     assert await hass.config_entries.async_unload(entry_a.entry_id) is True
 
-    # Unloading conflicting Tent 1 reconciles room hardware to surviving Tent 2's config
+
+async def test_unloading_conflicting_tent_reconciles_surviving_room_config(
+    hass: HomeAssistant,
+) -> None:
+    """Unloading conflicting Tent 1 reconciles room hardware to surviving Tent 2's config."""
     from homeassistant.config_entries import ConfigSubentry
 
     from custom_components.kraut_control.adapters import ManualOverrideTracker
+    from custom_components.kraut_control.lung_room import LungRoomDomainCoordinator
 
+    domain_arbiter = LungRoomDomainCoordinator.async_get(hass)
     sub_conflict_1 = ConfigSubentry(
         data=MappingProxyType(
             {
@@ -1878,17 +1923,14 @@ async def test_multi_tent_shared_lung_room_override_survives_reload(
     assert coord_a.room_key == coord_b.room_key
     room_key = coord_a.room_key
     assert room_key is not None
-    domain_arbiter = coord_a._domain_arbiter
-    room_rt = domain_arbiter._rooms[room_key]
+    domain_arbiter = coord_a.domain_arbiter
+    room_rt = get_shared_room(domain_arbiter, room_key)
     assert room_rt.registered_entries == {entry_a.entry_id, entry_b.entry_id}
     assert set(room_rt.member_refresh_callbacks) == {entry_a.entry_id, entry_b.entry_id}
 
     # Advance past 90s startup grace & echo windows, then apply real user manual overrides
     freezer.tick(timedelta(minutes=2))
-    coord_a.override_tracker._started_monotonic = -1000.0
-    coord_a.override_tracker._pending_echo_by_entity.clear()
-    room_rt.override_tracker._started_monotonic = -1000.0
-    room_rt.override_tracker._pending_echo_by_entity.clear()
+    expire_startup_grace(coord_a, room_rt, include_override_settle=True, clear_pending_echoes=True)
     hass.states.async_set(
         "fan.rl_exh_a",
         "off",
@@ -1911,7 +1953,7 @@ async def test_multi_tent_shared_lung_room_override_survives_reload(
     coord_a_reloaded = entry_a.runtime_data.coordinator
     assert coord_a_reloaded is not coord_a
     assert coord_a_reloaded.override_tracker.is_on_hold("fan.rl_exh_a") is True
-    room_rt_after = domain_arbiter._rooms[room_key]
+    room_rt_after = get_shared_room(domain_arbiter, room_key)
     assert room_rt_after.registered_entries == {entry_a.entry_id, entry_b.entry_id}
     assert set(room_rt_after.member_refresh_callbacks) == {entry_a.entry_id, entry_b.entry_id}
     assert room_rt_after.override_tracker.is_on_hold("switch.rl_room_dehum") is True
@@ -1925,10 +1967,10 @@ async def test_multi_tent_shared_lung_room_override_survives_reload(
     assert "Tent Reload B" in view_titles
 
     assert await hass.config_entries.async_unload(entry_a.entry_id) is True
-    assert room_key in domain_arbiter._rooms
-    assert domain_arbiter._rooms[room_key].registered_entries == {entry_b.entry_id}
+    assert has_shared_room(domain_arbiter, room_key)
+    assert get_shared_room(domain_arbiter, room_key).registered_entries == {entry_b.entry_id}
     assert await hass.config_entries.async_unload(entry_b.entry_id) is True
-    assert room_key not in domain_arbiter._rooms
+    assert not has_shared_room(domain_arbiter, room_key)
 
 
 async def test_live_leak_toctou_locks_priority_dispatch_and_stale_vwc_faults(
@@ -2055,7 +2097,7 @@ async def test_live_leak_toctou_locks_priority_dispatch_and_stale_vwc_faults(
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     coord = entry.runtime_data.coordinator
-    entry.runtime_data.startup_grace._started_monotonic = -1000.0
+    expire_startup_grace(entry.runtime_data)
     irr_sid = coord.irrigation_zone_subentries[0].subentry_id
 
     # 1) Live leak immediately blocks camera_capture_block_key before the next tick refreshes status.
@@ -2464,7 +2506,7 @@ async def test_lung_room_inplace_mutation_and_concurrent_register_unregister(
     now = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
 
     room_key = arbiter.register_growbox_room("box_a", sub_a, tracker_a)
-    room_obj = arbiter._rooms[room_key]
+    room_obj = get_shared_room(arbiter, room_key)
     room_lock = room_obj.lock
 
     await arbiter.async_update_demand(
@@ -2483,8 +2525,8 @@ async def test_lung_room_inplace_mutation_and_concurrent_register_unregister(
 
     # Registering a second box mutates _SharedRoomRuntime in-place (identity, lock, demands preserved)
     arbiter.register_growbox_room("box_b", sub_b, tracker_b)
-    assert arbiter._rooms[room_key] is room_obj
-    assert arbiter._rooms[room_key].lock is room_lock
+    assert get_shared_room(arbiter, room_key) is room_obj
+    assert get_shared_room(arbiter, room_key).lock is room_lock
     assert "box_a" in room_obj.demands
     assert room_obj.last_result is not None
 
@@ -2503,14 +2545,14 @@ async def test_lung_room_inplace_mutation_and_concurrent_register_unregister(
     await unreg_task
 
     # Room stays alive for box_b, and box_a left zero zombie entries or demands behind
-    assert room_key in arbiter._rooms
-    assert arbiter._rooms[room_key] is room_obj
+    assert has_shared_room(arbiter, room_key)
+    assert get_shared_room(arbiter, room_key) is room_obj
     assert room_obj.registered_entries == {"box_b"}
     assert "box_a" not in room_obj.demands
 
     # Clean up box_b
     await arbiter.async_unregister_growbox(room_key, "box_b", now_utc=now)
-    assert room_key not in arbiter._rooms
+    assert not has_shared_room(arbiter, room_key)
 
 
 def test_safe_numeric_option_coercion_across_config_irrigation_telemetry_and_factory(
@@ -2523,7 +2565,7 @@ def test_safe_numeric_option_coercion_across_config_irrigation_telemetry_and_fac
     import pytest
     from homeassistant.config_entries import ConfigSubentry
 
-    from custom_components.kraut_control.adapters.factory import resolve_tent_bindings
+    from custom_components.kraut_control.adapters.discovery import resolve_tent_bindings
     from custom_components.kraut_control.const import (
         CONF_BASE_PHASE,
         CONF_DAILY_MAX_SECONDS,

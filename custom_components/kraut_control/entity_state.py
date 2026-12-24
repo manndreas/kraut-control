@@ -21,6 +21,12 @@ def is_state_unavailable(state: State | None) -> bool:
     return state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE)
 
 
+def live_state(hass: HomeAssistant, entity_id: str) -> State | None:
+    """Return the entity's ``State`` when present and available, else ``None``."""
+    state = hass.states.get(entity_id)
+    return None if state is None or is_state_unavailable(state) else state
+
+
 def is_missing_or_unavailable(hass: HomeAssistant, entity_id: str) -> bool:
     """Return True when the entity is absent or reports ``unavailable``/``unknown``."""
     return is_state_unavailable(hass.states.get(entity_id))

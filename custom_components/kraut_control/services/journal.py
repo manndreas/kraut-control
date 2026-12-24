@@ -32,7 +32,13 @@ from .const import (
     ATTR_TRICHOME_CLOUDY_PCT,
     ATTR_USE_LATEST_SNAPSHOT,
 )
-from .targeting import _resolve_target_coordinators, _strict_int
+from .targeting import (
+    _opt_int,
+    _opt_str,
+    _opt_str_list,
+    _resolve_target_coordinators,
+    _strict_int,
+)
 
 _MEDIA_TIMELAPSE_MAP_SCHEMA: Final = vol.Schema({cv.string: cv.boolean})
 
@@ -91,31 +97,23 @@ DELETE_JOURNAL_ENTRY_SCHEMA: Final = vol.Schema(_DELETE_JOURNAL_ENTRY_FIELDS)
 
 
 async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
-    text = str(call.data.get(ATTR_JOURNAL_TEXT, ""))
-    raw_body = call.data.get(ATTR_JOURNAL_BODY)
-    body = str(raw_body) if raw_body is not None else None
-    tags = call.data[ATTR_JOURNAL_TAGS] if ATTR_JOURNAL_TAGS in call.data else UNSET
-    category = call.data[ATTR_JOURNAL_CATEGORY] if ATTR_JOURNAL_CATEGORY in call.data else UNSET
-    starred = bool(call.data.get(ATTR_STARRED, False))
-    raw_clear = call.data.get(ATTR_TRICHOME_CLEAR_PCT)
-    raw_cloudy = call.data.get(ATTR_TRICHOME_CLOUDY_PCT)
-    raw_amber = call.data.get(ATTR_TRICHOME_AMBER_PCT)
-    trichome_clear = int(raw_clear) if raw_clear is not None else None
-    trichome_cloudy = int(raw_cloudy) if raw_cloudy is not None else None
-    trichome_amber = int(raw_amber) if raw_amber is not None else None
-    attach_snapshot = bool(call.data.get(ATTR_ATTACH_SNAPSHOT, False))
-    use_latest_snapshot = bool(call.data.get(ATTR_USE_LATEST_SNAPSHOT, False))
-    raw_snap_paths = call.data.get(ATTR_SNAPSHOT_PATHS)
-    snapshot_paths = [str(p) for p in raw_snap_paths] if isinstance(raw_snap_paths, list) else None
-    exclude_from_timelapse = bool(call.data.get(ATTR_EXCLUDE_FROM_TIMELAPSE, False))
-    raw_cam = call.data.get(ATTR_CAMERA_ENTITY_ID)
-    camera_entity_id = str(raw_cam).strip() if raw_cam is not None else None
-    raw_ts = call.data.get(ATTR_TIMESTAMP)
-    timestamp = str(raw_ts) if raw_ts is not None else None
-    raw_run_id = call.data.get(ATTR_RUN_ID)
-    run_id = str(raw_run_id) if raw_run_id is not None else None
-    raw_cids = call.data.get(ATTR_CURING_CONTAINER_IDS)
-    curing_container_ids = [str(cid) for cid in raw_cids] if isinstance(raw_cids, list) else None
+    data = call.data
+    text = str(data.get(ATTR_JOURNAL_TEXT, ""))
+    body = _opt_str(data, ATTR_JOURNAL_BODY)
+    tags = data.get(ATTR_JOURNAL_TAGS, UNSET)
+    category = data.get(ATTR_JOURNAL_CATEGORY, UNSET)
+    starred = bool(data.get(ATTR_STARRED, False))
+    trichome_clear = _opt_int(data, ATTR_TRICHOME_CLEAR_PCT)
+    trichome_cloudy = _opt_int(data, ATTR_TRICHOME_CLOUDY_PCT)
+    trichome_amber = _opt_int(data, ATTR_TRICHOME_AMBER_PCT)
+    attach_snapshot = bool(data.get(ATTR_ATTACH_SNAPSHOT, False))
+    use_latest_snapshot = bool(data.get(ATTR_USE_LATEST_SNAPSHOT, False))
+    snapshot_paths = _opt_str_list(data, ATTR_SNAPSHOT_PATHS)
+    exclude_from_timelapse = bool(data.get(ATTR_EXCLUDE_FROM_TIMELAPSE, False))
+    camera_entity_id = _opt_str(data, ATTR_CAMERA_ENTITY_ID, strip=True)
+    timestamp = _opt_str(data, ATTR_TIMESTAMP)
+    run_id = _opt_str(data, ATTR_RUN_ID)
+    curing_container_ids = _opt_str_list(data, ATTR_CURING_CONTAINER_IDS)
 
     created: list[dict[str, Any]] = []
     for coord in _resolve_target_coordinators(hass, call):
@@ -153,54 +151,28 @@ async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> S
 
 
 async def _handle_update_journal_entry(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
-    entry_id = str(call.data[ATTR_ENTRY_ID]).strip()
-    raw_run_id = call.data.get(ATTR_RUN_ID)
-    run_id = str(raw_run_id) if raw_run_id is not None else None
-    # UNSET preserves existing fields; explicit None on snapshot_paths/tags/body clears them.
-    text = call.data[ATTR_JOURNAL_TEXT] if ATTR_JOURNAL_TEXT in call.data else UNSET
-    body = call.data[ATTR_JOURNAL_BODY] if ATTR_JOURNAL_BODY in call.data else UNSET
-    tags = call.data[ATTR_JOURNAL_TAGS] if ATTR_JOURNAL_TAGS in call.data else UNSET
-    category = call.data[ATTR_JOURNAL_CATEGORY] if ATTR_JOURNAL_CATEGORY in call.data else UNSET
-    starred = call.data[ATTR_STARRED] if ATTR_STARRED in call.data else UNSET
-    trichome_clear = (
-        call.data[ATTR_TRICHOME_CLEAR_PCT] if ATTR_TRICHOME_CLEAR_PCT in call.data else UNSET
-    )
-    trichome_cloudy = (
-        call.data[ATTR_TRICHOME_CLOUDY_PCT] if ATTR_TRICHOME_CLOUDY_PCT in call.data else UNSET
-    )
-    trichome_amber = (
-        call.data[ATTR_TRICHOME_AMBER_PCT] if ATTR_TRICHOME_AMBER_PCT in call.data else UNSET
-    )
-    timestamp = call.data[ATTR_TIMESTAMP] if ATTR_TIMESTAMP in call.data else UNSET
-    snapshot_paths = call.data[ATTR_SNAPSHOT_PATHS] if ATTR_SNAPSHOT_PATHS in call.data else UNSET
-    exclude_from_timelapse = (
-        call.data[ATTR_EXCLUDE_FROM_TIMELAPSE]
-        if ATTR_EXCLUDE_FROM_TIMELAPSE in call.data
-        else UNSET
-    )
-    media_exclude_from_timelapse = (
-        call.data[ATTR_MEDIA_EXCLUDE_FROM_TIMELAPSE]
-        if ATTR_MEDIA_EXCLUDE_FROM_TIMELAPSE in call.data
-        else UNSET
-    )
+    data = call.data
+    entry_id = str(data[ATTR_ENTRY_ID]).strip()
+    run_id = _opt_str(data, ATTR_RUN_ID)
 
+    # UNSET preserves existing fields; explicit None on snapshot_paths/tags/body clears them.
     updated: list[dict[str, Any]] = []
     for coord in _resolve_target_coordinators(hass, call):
         gb_name = entry_display_name(coord.entry)
         entry, resolved_run_id = await coord.async_update_journal_entry(
             entry_id=entry_id,
-            text=text,
-            body=body,
-            tags=tags,
-            category=category,
-            starred=starred,
-            trichome_clear_pct=trichome_clear,
-            trichome_cloudy_pct=trichome_cloudy,
-            trichome_amber_pct=trichome_amber,
-            timestamp=timestamp,
-            snapshot_paths=snapshot_paths,
-            exclude_from_timelapse=exclude_from_timelapse,
-            media_exclude_from_timelapse=media_exclude_from_timelapse,
+            text=data.get(ATTR_JOURNAL_TEXT, UNSET),
+            body=data.get(ATTR_JOURNAL_BODY, UNSET),
+            tags=data.get(ATTR_JOURNAL_TAGS, UNSET),
+            category=data.get(ATTR_JOURNAL_CATEGORY, UNSET),
+            starred=data.get(ATTR_STARRED, UNSET),
+            trichome_clear_pct=data.get(ATTR_TRICHOME_CLEAR_PCT, UNSET),
+            trichome_cloudy_pct=data.get(ATTR_TRICHOME_CLOUDY_PCT, UNSET),
+            trichome_amber_pct=data.get(ATTR_TRICHOME_AMBER_PCT, UNSET),
+            timestamp=data.get(ATTR_TIMESTAMP, UNSET),
+            snapshot_paths=data.get(ATTR_SNAPSHOT_PATHS, UNSET),
+            exclude_from_timelapse=data.get(ATTR_EXCLUDE_FROM_TIMELAPSE, UNSET),
+            media_exclude_from_timelapse=data.get(ATTR_MEDIA_EXCLUDE_FROM_TIMELAPSE, UNSET),
             run_id=run_id,
         )
         updated.append(
@@ -218,8 +190,7 @@ async def _handle_update_journal_entry(hass: HomeAssistant, call: ServiceCall) -
 
 async def _handle_delete_journal_entry(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     entry_id = str(call.data[ATTR_ENTRY_ID]).strip()
-    raw_run_id = call.data.get(ATTR_RUN_ID)
-    run_id = str(raw_run_id) if raw_run_id is not None else None
+    run_id = _opt_str(call.data, ATTR_RUN_ID)
 
     deleted: list[dict[str, Any]] = []
     for coord in _resolve_target_coordinators(hass, call):

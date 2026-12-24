@@ -12,7 +12,6 @@ from collections.abc import Mapping
 from typing import Any, Final, NamedTuple
 
 from homeassistant.components.fan import FanEntityFeature
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
@@ -24,8 +23,7 @@ from ..const import (
     CONF_PUMP_POWER_SENSOR,
 )
 from ..engine.models import ActuatorRole
-from ..entity_state import is_state_unavailable
-from ..telemetry import read_power_watts
+from ..entity_state import is_state_unavailable, power_watts_from_state
 
 TIER_NONE: Final = "none"
 TIER_PASSIVE: Final = "passive"
@@ -34,11 +32,52 @@ TIER_STEPPED: Final = "stepped"
 TIER_VARIABLE: Final = "variable"
 
 
+def _optional_int(raw: Any) -> int | None:
+    """Parse an integer bitmask safely, returning ``None`` on ``None``/bool/invalid."""
+    if isinstance(raw, bool) or raw is None:
+        return None
+    try:
+        return int(raw)
+    except TypeError, ValueError:
+        return None
+
+
 def registry_capability(hass: HomeAssistant, entity_id: str, key: str) -> Any:
     reg_entry = er.async_get(hass).async_get(entity_id)
     if reg_entry is not None and isinstance(reg_entry.capabilities, Mapping):
         return reg_entry.capabilities.get(key)
     return None
+
+
+def _normalize_mode_list(raw: Any) -> tuple[str, ...] | None:
+    if isinstance(raw, (list, tuple, set, frozenset)) and raw:
+        return tuple(str(mode).strip().lower() for mode in raw)
+    return None
+
+
+def resolve_entity_features(hass: HomeAssistant, entity_id: str) -> int | None:
+    """Resolve ``supported_features`` bitmask from live state with entity-registry fallback."""
+    state = hass.states.get(entity_id)
+    if state is not None and not is_state_unavailable(state):
+        if (live := _optional_int(state.attributes.get("supported_features"))) is not None:
+            return live
+    reg_entry = er.async_get(hass).async_get(entity_id)
+    if reg_entry is not None:
+        return _optional_int(reg_entry.supported_features)
+    return None
+
+
+def resolve_entity_modes(
+    hass: HomeAssistant,
+    entity_id: str,
+    attr: str,
+) -> tuple[str, ...] | None:
+    """Resolve a mode-list attribute from live state with entity-registry fallback."""
+    state = hass.states.get(entity_id)
+    if state is not None and not is_state_unavailable(state):
+        if (live := _normalize_mode_list(state.attributes.get(attr))) is not None:
+            return live
+    return _normalize_mode_list(registry_capability(hass, entity_id, attr))
 
 
 def _number_control_tier(hass: HomeAssistant, entity_id: str) -> str:
@@ -68,26 +107,14 @@ def _light_control_tier(hass: HomeAssistant, entity_id: str) -> str:
 
 
 def _fan_control_tier(hass: HomeAssistant, entity_id: str) -> str:
-    raw_feats: Any = None
-    state = hass.states.get(entity_id)
-    if state is not None and not is_state_unavailable(state):
-        raw_feats = state.attributes.get("supported_features")
-    # Fall back to entity-registry features on cold boot before the state loads.
-    if raw_feats is None:
-        reg_entry = er.async_get(hass).async_get(entity_id)
-        if reg_entry is not None:
-            raw_feats = reg_entry.supported_features
-    if raw_feats is not None and not isinstance(raw_feats, bool):
-        try:
-            feats = int(raw_feats)
-        except TypeError, ValueError:
-            return TIER_VARIABLE
-        if feats & FanEntityFeature.SET_SPEED:
-            return TIER_VARIABLE
-        if feats & FanEntityFeature.PRESET_MODE:
-            return TIER_STEPPED
-        return TIER_ON_OFF
-    return TIER_VARIABLE
+    feats = resolve_entity_features(hass, entity_id)
+    if feats is None:
+        return TIER_VARIABLE
+    if feats & FanEntityFeature.SET_SPEED:
+        return TIER_VARIABLE
+    if feats & FanEntityFeature.PRESET_MODE:
+        return TIER_STEPPED
+    return TIER_ON_OFF
 
 
 def inspect_entity_control_tier(hass: HomeAssistant, entity_id: str | None) -> str:
@@ -184,7 +211,7 @@ def compute_live_growbox_power_watts(
         adapter.power_sensor_entity_id == power_sensor_eid for adapter in coord.adapters.values()
     )
     if power_sensor_eid is not None and (not owned_by_adapter or data is None):
-        val = read_power_watts(hass, power_sensor_eid)
+        val = power_watts_from_state(hass.states.get(power_sensor_eid))
         if val is not None:
             total += val
             found_any = True
@@ -220,16 +247,6 @@ def compute_live_growbox_power_watts(
     )
 
 
-def _optional_int(raw: Any) -> int | None:
-    """Parse an integer bitmask safely, returning ``None`` on ``None``/bool/invalid."""
-    if isinstance(raw, bool) or raw is None:
-        return None
-    try:
-        return int(raw)
-    except TypeError, ValueError:
-        return None
-
-
 def grow_light_dimmable_status(hass: HomeAssistant, raw_entity_id: Any) -> bool | None:
     """Return ``True`` if dimmable, ``False`` if demonstrably non-dimmable, or ``None`` if unknown.
 
@@ -245,22 +262,12 @@ def grow_light_dimmable_status(hass: HomeAssistant, raw_entity_id: Any) -> bool 
         return True
     if entity_id.startswith("light."):
         state = hass.states.get(entity_id)
-        if state is not None and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-            raw_modes = state.attributes.get("supported_color_modes")
-            if isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes:
-                return any(str(mode).lower() not in ("onoff", "unknown") for mode in raw_modes)
-            if state.attributes.get("brightness") is not None:
-                return True
-        reg_entry = er.async_get(hass).async_get(entity_id)
-        if reg_entry is not None and isinstance(reg_entry.capabilities, Mapping):
-            cap_modes = reg_entry.capabilities.get("supported_color_modes")
-            if isinstance(cap_modes, (list, tuple, set, frozenset)) and cap_modes:
-                return any(str(mode).lower() not in ("onoff", "unknown") for mode in cap_modes)
+        online = state is not None and not is_state_unavailable(state)
+        if (modes := resolve_entity_modes(hass, entity_id, "supported_color_modes")) is not None:
+            return any(mode not in ("onoff", "unknown") for mode in modes)
         # Return None while offline so orphan cleanup will not delete entities on cold boot;
-        # online lights lacking color-mode metadata default to dimmable.
-        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-            return None
-        return True
+        # online lights lacking color-mode metadata (e.g. legacy brightness-only) default dimmable.
+        return True if online else None
     return False
 
 
@@ -287,24 +294,16 @@ def fan_variable_speed_status(hass: HomeAssistant, raw_entity_id: Any) -> bool |
         return True
     if entity_id.startswith("fan."):
         speed_flags = FanEntityFeature.SET_SPEED | FanEntityFeature.PRESET_MODE
+        if (features := resolve_entity_features(hass, entity_id)) is not None:
+            return bool(features & speed_flags)
         state = hass.states.get(entity_id)
-        if state is not None and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-            if "supported_features" not in state.attributes:
-                reg_entry = er.async_get(hass).async_get(entity_id)
-                if reg_entry is not None:
-                    reg_features = _optional_int(reg_entry.supported_features)
-                    if reg_features is not None:
-                        return bool(reg_features & speed_flags)
-                # Treat minimal/legacy online fan entities omitting supported_features as variable.
-                return True
-            features = _optional_int(state.attributes.get("supported_features"))
-            if features is not None:
-                return bool(features & speed_flags)
-        reg_entry = er.async_get(hass).async_get(entity_id)
-        if reg_entry is not None:
-            reg_features = _optional_int(reg_entry.supported_features)
-            if reg_features is not None:
-                return bool(reg_features & speed_flags)
+        if (
+            state is not None
+            and not is_state_unavailable(state)
+            and "supported_features" not in state.attributes
+        ):
+            # Treat minimal/legacy online fan entities omitting supported_features as variable.
+            return True
         return None
     return False
 

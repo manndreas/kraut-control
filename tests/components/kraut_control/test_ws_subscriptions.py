@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -27,44 +26,15 @@ from custom_components.kraut_control.frontend.const import (
     WS_TYPE_SUBSCRIBE_PHASE_TIP,
     WS_TYPE_SUBSCRIBE_RUN_OVERVIEW,
 )
-from custom_components.kraut_control.frontend.subscriptions import _subscribe_widget_payload
+from custom_components.kraut_control.frontend.subscriptions import subscribe_widget_payload
 
-from ._helpers import create_tent, make_growbox_entry
+from ._helpers import FakeWsConnection, create_tent, make_growbox_entry
 
 
 @pytest.fixture(autouse=True)
 def _zero_coalesce_delay(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make coalescing timers fire on the next event-loop turn for deterministic tests."""
     monkeypatch.setattr(ws_subscriptions, "_COALESCE_DELAY_SECONDS", 0.0)
-
-
-class _FakeWsConnection:
-    """In-memory stand-in for ``websocket_api.ActiveConnection`` (no TCP socket required)."""
-
-    def __init__(self) -> None:
-        self.events: list[str] = []
-        self.messages: list[dict[str, Any]] = []
-        self.results: list[tuple[int, Any]] = []
-        self.subscriptions: dict[int, Callable[[], None]] = {}
-        self.message_event = asyncio.Event()
-
-    def send_message(self, msg: dict[str, Any]) -> None:
-        self.events.append(f"message:{msg.get('id')}")
-        self.messages.append(msg)
-        self.message_event.set()
-
-    def send_result(self, msg_id: int, result: Any = None) -> None:
-        self.events.append(f"result:{msg_id}")
-        self.results.append((msg_id, result))
-
-    async def wait_for_messages(self, count: int) -> None:
-        """Await until at least ``count`` event messages have been delivered."""
-        async with asyncio.timeout(2.0):
-            while len(self.messages) < count:
-                self.message_event.clear()
-                if len(self.messages) >= count:
-                    return
-                await self.message_event.wait()
 
 
 async def _drain_loop(hass: HomeAssistant) -> None:
@@ -82,7 +52,7 @@ async def test_ws_push_subscriptions_deliver_initial_coalesced_and_filtered_upda
     entry2 = await create_tent(hass, "Push Tent B")
 
     ws_handlers = hass.data["websocket_api"]
-    conn = _FakeWsConnection()
+    conn = FakeWsConnection()
 
     # 1) Subscribe to all 9 reactive widget streams for Tent A (validating schemas too)
     streams: tuple[tuple[int, str, dict[str, Any]], ...] = (
@@ -163,7 +133,7 @@ async def test_ws_subscription_not_found_and_global_broadcast(
     await create_tent(hass, "Existing Tent")
     ws_handlers = hass.data["websocket_api"]
     handler, schema = ws_handlers[WS_TYPE_SUBSCRIBE_NAV_SUMMARY]
-    conn = _FakeWsConnection()
+    conn = FakeWsConnection()
 
     msg = schema(
         {
@@ -223,7 +193,7 @@ async def test_ws_subscribe_journal_detects_active_timelapse_and_protocol_order(
 
     ws_handlers = hass.data["websocket_api"]
     handler, schema = ws_handlers[WS_TYPE_SUBSCRIBE_JOURNAL]
-    conn = _FakeWsConnection()
+    conn = FakeWsConnection()
 
     msg = schema(
         {
@@ -281,7 +251,7 @@ async def test_ws_subscription_unload_recreate_clears_pin_and_guards_flush_error
 
     ws_handlers = hass.data["websocket_api"]
     handler, schema = ws_handlers[WS_TYPE_SUBSCRIBE_NAV_SUMMARY]
-    conn = _FakeWsConnection()
+    conn = FakeWsConnection()
     handler(
         hass,
         conn,
@@ -335,8 +305,8 @@ async def test_ws_subscription_unload_recreate_clears_pin_and_guards_flush_error
             raise RuntimeError("transient error")
         return {"found": True, "entry_id": entry2.entry_id, "language": "en", "seq": calls}
 
-    err_conn = _FakeWsConnection()
-    _subscribe_widget_payload(hass, err_conn, 99, build_payload=_flaky_builder)
+    err_conn = FakeWsConnection()
+    subscribe_widget_payload(hass, err_conn, 99, build_payload=_flaky_builder)
     err_conn.messages.clear()
     async_notify_frontend_update(hass, entry_id=entry2.entry_id)
     await asyncio.wait_for(second_call_event.wait(), timeout=2.0)
@@ -353,11 +323,8 @@ async def test_ws_subscription_async_edge_paths_rerun_errors_and_cancel(
     hass: HomeAssistant,
 ) -> None:
     """Cover sync send_message error and async build/send error, rerun coalescing, & cancel."""
-    from custom_components.kraut_control.frontend.subscriptions import (
-        _subscribe_async_widget_payload,
-    )
 
-    class _FailingSendConn(_FakeWsConnection):
+    class _FailingSendConn(FakeWsConnection):
         def __init__(self, *, fail_after: int = 0) -> None:
             super().__init__()
             self._fail_after = fail_after
@@ -380,7 +347,7 @@ async def test_ws_subscription_async_edge_paths_rerun_errors_and_cancel(
         sync_seq += 1
         return {"found": True, "entry_id": "e1", "language": "en", "seq": sync_seq}
 
-    _subscribe_widget_payload(
+    subscribe_widget_payload(
         hass,
         sync_conn,  # type: ignore[arg-type]
         101,
@@ -410,11 +377,11 @@ async def test_ws_subscription_async_edge_paths_rerun_errors_and_cancel(
         return {"found": True, "entry_id": "e2", "seq": calls}
 
     async_conn = _FailingSendConn(fail_after=1)
-    _subscribe_async_widget_payload(
+    subscribe_widget_payload(
         hass,
         async_conn,  # type: ignore[arg-type]
         102,
-        build_payload=_async_builder,
+        async_build_payload=_async_builder,
     )
     await asyncio.wait_for(first_started.wait(), timeout=2.0)
     # Signal arrives while first push is awaiting gate -> sets rerun_requested
@@ -440,12 +407,12 @@ async def test_ws_subscription_async_edge_paths_rerun_errors_and_cancel(
         await never.wait()
         return {"found": True, "entry_id": "e3"}
 
-    cancel_conn = _FakeWsConnection()
-    _subscribe_async_widget_payload(
+    cancel_conn = FakeWsConnection()
+    subscribe_widget_payload(
         hass,
         cancel_conn,  # type: ignore[arg-type]
         103,
-        build_payload=_blocking_builder,
+        async_build_payload=_blocking_builder,
     )
     await asyncio.sleep(0)
     cancel_conn.subscriptions[103]()
@@ -478,15 +445,15 @@ async def test_ws_journal_subscription_caches_timelapse_stat_across_ticks(
 
     ws_handlers = hass.data["websocket_api"]
     handler, schema = ws_handlers[WS_TYPE_SUBSCRIBE_JOURNAL]
-    conn = _FakeWsConnection()
+    conn = FakeWsConnection()
 
     stat_calls = 0
-    real_file_exists = ws_api._file_exists
+    real_existing_files = ws_api._existing_files
 
-    def _counting_file_exists(path: Path) -> bool:
+    def _counting_existing_files(export_root: Path, rel_paths: tuple[str, ...]) -> set[str]:
         nonlocal stat_calls
-        stat_calls += 1
-        return real_file_exists(path)
+        stat_calls += len(rel_paths)
+        return real_existing_files(export_root, rel_paths)
 
     def _cleanup_tl() -> None:
         if tl_file.exists():
@@ -494,7 +461,7 @@ async def test_ws_journal_subscription_caches_timelapse_stat_across_ticks(
 
     await hass.async_add_executor_job(_cleanup_tl)
 
-    with patch.object(ws_api, "_file_exists", side_effect=_counting_file_exists):
+    with patch.object(ws_api, "_existing_files", side_effect=_counting_existing_files):
         try:
             # 1) Initial subscribe probes once
             handler(
@@ -538,7 +505,7 @@ async def test_ws_journal_subscription_caches_timelapse_stat_across_ticks(
             conn.subscriptions[201]()
 
             # 4) Subscribing to a missing growbox does not stat and cleans up cleanly
-            missing_conn = _FakeWsConnection()
+            missing_conn = FakeWsConnection()
             handler(
                 hass,
                 missing_conn,
@@ -562,10 +529,7 @@ async def test_ws_journal_subscription_caches_timelapse_stat_across_ticks(
 
 async def test_ws_async_subscription_filters_topics(hass: HomeAssistant) -> None:
     """Async subscriptions ignore signals outside their subscribed topic set."""
-    from custom_components.kraut_control.frontend.subscriptions import (
-        FRONTEND_TOPIC_TICK,
-        _subscribe_async_widget_payload,
-    )
+    from custom_components.kraut_control.frontend.subscriptions import FRONTEND_TOPIC_TICK
 
     calls = 0
 
@@ -574,12 +538,12 @@ async def test_ws_async_subscription_filters_topics(hass: HomeAssistant) -> None
         calls += 1
         return {"found": True, "entry_id": "topic-e1", "seq": calls}
 
-    conn = _FakeWsConnection()
-    _subscribe_async_widget_payload(
+    conn = FakeWsConnection()
+    subscribe_widget_payload(
         hass,
         conn,  # type: ignore[arg-type]
         205,
-        build_payload=_builder,
+        async_build_payload=_builder,
         topics=frozenset({FRONTEND_TOPIC_TICK}),
     )
     await conn.wait_for_messages(1)
@@ -603,30 +567,29 @@ async def test_build_journal_async_tl_cache_epoch_prevents_toctou_race(hass: Hom
     from pathlib import Path
     from unittest.mock import patch
 
-    from custom_components.kraut_control.frontend.ws_api import _build_journal_async
+    from custom_components.kraut_control.frontend.widgets import build_journal_response
+    from custom_components.kraut_control.frontend.ws_api import _build_with_active_timelapses
 
     entry = await create_tent(hass, "Epoch Tent")
     tl_cache: dict[str, Any] = {"epoch": 0, "cached_epoch": -1}
     stat_calls = 0
 
-    def _racing_file_exists(path: Path) -> bool:
+    def _racing_existing_files(export_root: Path, rel_paths: tuple[str, ...]) -> set[str]:
         nonlocal stat_calls
         stat_calls += 1
         if stat_calls == 1:
             # Simulate a concurrent journal/config signal bumping epoch while stat() runs
             tl_cache["epoch"] += 1
-            return False
-        return True
+            return set()
+        return set(rel_paths)
 
+    kwargs = {"language": "en", "growbox": entry.title}
     with patch(
-        "custom_components.kraut_control.frontend.ws_api._file_exists",
-        side_effect=_racing_file_exists,
+        "custom_components.kraut_control.frontend.ws_api._existing_files",
+        side_effect=_racing_existing_files,
     ):
-        first = await _build_journal_async(
-            hass,
-            language="en",
-            growbox=entry.title,
-            timelapse_cache=tl_cache,
+        first = await _build_with_active_timelapses(
+            hass, build_journal_response, kwargs, timelapse_cache=tl_cache
         )
         assert stat_calls == 1
         assert first["runs"][0]["has_timelapse"] is False
@@ -634,22 +597,16 @@ async def test_build_journal_async_tl_cache_epoch_prevents_toctou_race(hass: Hom
         assert tl_cache["cached_epoch"] != tl_cache["epoch"]
 
         # Next call re-stats and observes True, then caches cleanly at the settled epoch
-        second = await _build_journal_async(
-            hass,
-            language="en",
-            growbox=entry.title,
-            timelapse_cache=tl_cache,
+        second = await _build_with_active_timelapses(
+            hass, build_journal_response, kwargs, timelapse_cache=tl_cache
         )
         assert stat_calls == 2
         assert second["runs"][0]["has_timelapse"] is True
         assert tl_cache["cached_epoch"] == tl_cache["epoch"]
 
         # Subsequent call at same epoch reuses cache without calling stat()
-        third = await _build_journal_async(
-            hass,
-            language="en",
-            growbox=entry.title,
-            timelapse_cache=tl_cache,
+        third = await _build_with_active_timelapses(
+            hass, build_journal_response, kwargs, timelapse_cache=tl_cache
         )
         assert stat_calls == 2
         assert third["runs"][0]["has_timelapse"] is True
@@ -661,7 +618,7 @@ async def test_ws_subscribe_phase_tip_pushes_on_phase_change(hass: HomeAssistant
     ws_handlers = hass.data["websocket_api"]
     assert WS_TYPE_SUBSCRIBE_PHASE_TIP in ws_handlers
 
-    conn = _FakeWsConnection()
+    conn = FakeWsConnection()
     handler, schema = ws_handlers[WS_TYPE_SUBSCRIBE_PHASE_TIP]
     validated = schema(
         {
@@ -708,7 +665,7 @@ async def test_ws_subscribe_growbox_overview_pushes_on_journal_snapshot_change(
 
     ws_handlers = hass.data["websocket_api"]
     handler, schema = ws_handlers[WS_TYPE_SUBSCRIBE_GROWBOX_OVERVIEW]
-    conn = _FakeWsConnection()
+    conn = FakeWsConnection()
     handler(
         hass,
         conn,

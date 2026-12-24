@@ -5,13 +5,10 @@
 
 import assert from "node:assert/strict";
 
-import { settle, setupDom, waitFor } from "./dom_helper.ts";
+import { KrautControlFieldGuideCard } from "../src/cards/field_guide/field-guide-card.ts";
+import { settle, waitFor } from "./dom_helper.ts";
 
-setupDom();
-
-export const { KrautControlFieldGuideCard } = await import(
-  "../src/cards/field_guide/field-guide-card.ts"
-);
+export { KrautControlFieldGuideCard };
 
 // Pre-warm Vite's ESM module graph for lazy tab chunks without populating the card's
 // own `_TAB_MODULE_CACHE`, so dynamic `import("./tabs/*")` resolves deterministically
@@ -25,7 +22,7 @@ await Promise.all([
   import("../src/cards/field_guide/tabs/chapters.ts"),
 ]);
 
-export type FieldGuideCardInstance = InstanceType<typeof KrautControlFieldGuideCard>;
+type FieldGuideCardInstance = InstanceType<typeof KrautControlFieldGuideCard>;
 
 export function mustEl<T extends Node>(el: Node | null | undefined, desc: string): T {
   assert.ok(el, `Expected node: ${desc}`);

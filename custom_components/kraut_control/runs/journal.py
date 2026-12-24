@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import math
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
@@ -13,9 +12,15 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
+from ..coercion import ensure_utc, opt_float, strict_finite_float
 from ..const import DOMAIN
 from ..identifiers import entity_unique_id
-from ..persistence import RunJournalEntry, bound_run_journal
+from ..persistence import RunJournalEntry
+from ..persistence.codec.runs import (
+    ai_metadata_to_dict,
+    journal_media_to_dict,
+    trichome_reading_to_dict,
+)
 from .export_schema import (
     ExportAiJournalMetadata,
     ExportGrowthPhase,
@@ -70,28 +75,6 @@ def validate_timestamp_in_run_bounds(
         )
 
 
-def sort_and_bound_journal(
-    entries: list[RunJournalEntry],
-    *,
-    primary_camera_id: str | None = None,
-) -> list[RunJournalEntry]:
-    """Return journal entries sorted chronologically ascending with partitioned retention."""
-    return bound_run_journal(entries, primary_camera_id=primary_camera_id)
-
-
-def _parse_numeric_state(raw: Any) -> float | None:
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-        fval = float(raw)
-        return fval if math.isfinite(fval) else None
-    if isinstance(raw, str):
-        try:
-            fval = float(raw)
-        except ValueError:
-            return None
-        return fval if math.isfinite(fval) else None
-    return None
-
-
 def _pick_closest_history_value(states: list[Any], target_utc: datetime) -> float | None:
     """Select the numeric state closest to ``target_utc`` (preferring samples at or before target)."""
     best_before: tuple[float, float] | None = None
@@ -99,7 +82,7 @@ def _pick_closest_history_value(states: list[Any], target_utc: datetime) -> floa
     # Recorder returns State objects or dicts with datetime/epoch/ISO timestamps by HA version.
     for st in states:
         raw_val = getattr(st, "state", None) if not isinstance(st, dict) else st.get("state")
-        num = _parse_numeric_state(raw_val)
+        num = opt_float(raw_val)
         if num is None:
             continue
         raw_ts = (
@@ -108,22 +91,14 @@ def _pick_closest_history_value(states: list[Any], target_utc: datetime) -> floa
             else st.get("last_updated")
         )
         if isinstance(raw_ts, datetime):
-            st_ts = (
-                dt_util.as_utc(raw_ts) if raw_ts.tzinfo is not None else raw_ts.replace(tzinfo=UTC)
-            )
-        elif (
-            isinstance(raw_ts, (int, float))
-            and not isinstance(raw_ts, bool)
-            and math.isfinite(raw_ts)
-        ):
-            st_ts = datetime.fromtimestamp(float(raw_ts), tz=UTC)
+            st_ts = ensure_utc(raw_ts)
+        elif (epoch := strict_finite_float(raw_ts)) is not None:
+            st_ts = datetime.fromtimestamp(epoch, tz=UTC)
         elif isinstance(raw_ts, str):
             parsed = dt_util.parse_datetime(raw_ts)
             if parsed is None:
                 continue
-            st_ts = (
-                dt_util.as_utc(parsed) if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
-            )
+            st_ts = ensure_utc(parsed)
         else:
             continue
         delta = (st_ts - target_utc).total_seconds()
@@ -141,16 +116,10 @@ def _pick_closest_history_value(states: list[Any], target_utc: datetime) -> floa
 
 def parse_stat_start_utc(raw_start: Any) -> datetime | None:
     """Parse a Recorder Long-Term Statistics ``start`` timestamp (epoch or datetime) to UTC."""
-    if (
-        isinstance(raw_start, (int, float))
-        and not isinstance(raw_start, bool)
-        and math.isfinite(raw_start)
-    ):
-        return datetime.fromtimestamp(float(raw_start), tz=UTC)
+    if (epoch := strict_finite_float(raw_start)) is not None:
+        return datetime.fromtimestamp(epoch, tz=UTC)
     if isinstance(raw_start, datetime):
-        return (
-            raw_start.replace(tzinfo=UTC) if raw_start.tzinfo is None else raw_start.astimezone(UTC)
-        )
+        return ensure_utc(raw_start)
     return None
 
 
@@ -161,7 +130,7 @@ def _pick_closest_stat_mean(
     best: tuple[float, float] | None = None
     target_epoch = target_utc.timestamp()
     for row in rows:
-        num = _parse_numeric_state(row.get("mean"))
+        num = opt_float(row.get("mean"))
         if num is None:
             continue
         start_utc = parse_stat_start_utc(row.get("start"))
@@ -276,9 +245,6 @@ async def async_backfill_climate_context(
     return temp_c, rh_pct, vpd_kpa
 
 
-type JournalEntryDict = ExportJournalEntry
-
-
 def journal_entry_to_dict(entry: RunJournalEntry) -> ExportJournalEntry:
     """Return the canonical public dict of one unified journal entry (export, services, widgets)."""
     result: ExportJournalEntry = {
@@ -298,48 +264,18 @@ def journal_entry_to_dict(entry: RunJournalEntry) -> ExportJournalEntry:
     if entry.starred:
         result["starred"] = True
     if entry.media:
-        media_list: list[ExportJournalMedia] = []
-        for m in entry.media:
-            m_dict: ExportJournalMedia = {
-                "file_path": m.file_path,
-                "captured_at": m.captured_at.isoformat(),
-                "source": m.source,
-            }
-            if m.camera_id is not None:
-                m_dict["camera_id"] = m.camera_id
-            if m.camera_label is not None:
-                m_dict["camera_label"] = m.camera_label
-            if m.slot_key is not None:
-                m_dict["slot_key"] = m.slot_key
-            if m.exclude_from_timelapse:
-                m_dict["exclude_from_timelapse"] = True
-            media_list.append(m_dict)
-        result["media"] = media_list
+        result["media"] = [
+            cast(ExportJournalMedia, journal_media_to_dict(m, always_include_source=True))
+            for m in entry.media
+        ]
     if entry.body is not None and entry.body.strip():
         result["body"] = entry.body
     if entry.ai_metadata is not None:
-        meta = entry.ai_metadata
-        ai_meta: ExportAiJournalMetadata = {
-            "source": "ai",
-            "camera_attached": meta.camera_attached,
-            "user_photos_attached": meta.user_photos_attached,
-            "turn_count": meta.turn_count,
-        }
-        if meta.ai_task_entity is not None:
-            ai_meta["ai_task_entity"] = meta.ai_task_entity
-        if meta.language is not None:
-            ai_meta["language"] = meta.language
-        if meta.focus is not None:
-            ai_meta["focus"] = meta.focus
-        if meta.included_sections:
-            ai_meta["included_sections"] = list(meta.included_sections)
-        result["ai_metadata"] = ai_meta
+        result["ai_metadata"] = cast(
+            ExportAiJournalMetadata, ai_metadata_to_dict(entry.ai_metadata)
+        )
     if entry.trichome_reading is not None:
-        tr = entry.trichome_reading
-        trichome_dict: ExportTrichomeReading = {
-            "clear_pct": tr.clear_pct,
-            "cloudy_pct": tr.cloudy_pct,
-            "amber_pct": tr.amber_pct,
-        }
-        result["trichome_reading"] = trichome_dict
+        result["trichome_reading"] = cast(
+            ExportTrichomeReading, trichome_reading_to_dict(entry.trichome_reading)
+        )
     return result

@@ -12,17 +12,17 @@ import type {
   SetupRecommendationItem,
 } from "../../../types.ts";
 import { fmtNum, pctSuffix } from "../physics.ts";
-import { renderExternalLink, renderSearchBox } from "../primitives.ts";
+import { findMatchingTent, renderExternalLink, renderSearchBox } from "../primitives.ts";
 import type { FieldGuideLocale, SettingsFinderItem, SettingsFinderSource } from "../types.ts";
 
 export { SETUP_TAB_STYLES as TAB_STYLES } from "./styles_setup.ts";
 
 export interface SetupTabCallbacks {
   onScrollToRecommendation: (elementId: string) => void;
-  onToggleSettingsFinder?: (open: boolean) => void;
-  onSettingsQueryInput?: (value: string) => void;
-  onClearSettingsQuery?: () => void;
-  onSelectSettingsSource?: (source: SettingsFinderSource | null) => void;
+  onToggleSettingsFinder: (open: boolean) => void;
+  onSettingsQueryInput: (value: string) => void;
+  onClearSettingsQuery: () => void;
+  onSelectSettingsSource: (source: SettingsFinderSource | null) => void;
   onOpenSettingsHub?: () => void;
 }
 
@@ -81,37 +81,12 @@ function resolveVisibleSetupReports(
   activeEntryId: string | null | undefined,
   activeTentName: string | null | undefined,
 ): readonly SetupAdvisorReport[] {
-  if (reports.length <= 1) {
-    return reports;
-  }
-  const cleanEntryId = activeEntryId?.trim();
-  if (cleanEntryId) {
-    const byId = reports.find((rep) => rep.entry_id === cleanEntryId);
-    if (byId) {
-      return [byId];
-    }
-  }
-  const needle = activeTentName?.trim().toLowerCase();
-  if (!needle) {
-    return reports;
-  }
-  const match = reports.find(
-    (rep) =>
-      !rep.entry_id &&
-      String(rep.growbox || "")
-        .trim()
-        .toLowerCase() === needle,
-  );
-  if (match) {
-    return [match];
-  }
-  const fallbackByName = reports.find(
-    (rep) =>
-      String(rep.growbox || "")
-        .trim()
-        .toLowerCase() === needle,
-  );
-  return fallbackByName ? [fallbackByName] : reports;
+  if (reports.length <= 1) return reports;
+  const match = findMatchingTent(reports, {
+    entry_id: activeEntryId,
+    name: activeTentName,
+  });
+  return match ? [match] : reports;
 }
 
 function renderImportanceIcon(importance: string | undefined): TemplateResult {
@@ -263,7 +238,7 @@ export function renderSetupTab({
                     ? t.setup_status_rec_one
                     : t.setup_status_recs.replace("{count}", String(recs.length));
                 statusBadge = html`
-                  <span class="kc-chip setup-pill ${hasP0 ? "badge-danger" : "badge-warn"}">
+                  <span class="kc-chip fg-tone-pill setup-pill ${hasP0 ? "badge-danger" : "badge-warn"}">
                     <ha-icon
                       icon=${hasP0 ? "mdi:alert-circle-outline" : "mdi:alert-outline"}
                       aria-hidden="true"
@@ -273,7 +248,7 @@ export function renderSetupTab({
                 `;
               } else if (!rep.warmup_complete) {
                 statusBadge = html`
-                  <span class="kc-chip setup-pill badge-soft">
+                  <span class="kc-chip fg-tone-pill setup-pill badge-soft">
                     <ha-icon icon="mdi:progress-clock" aria-hidden="true"></ha-icon>
                     <span>
                       ${t.setup_status_warmup
@@ -284,7 +259,7 @@ export function renderSetupTab({
                 `;
               } else {
                 statusBadge = html`
-                  <span class="kc-chip setup-pill badge-ok">
+                  <span class="kc-chip fg-tone-pill setup-pill badge-ok">
                     <ha-icon icon="mdi:check-circle-outline" aria-hidden="true"></ha-icon>
                     <span>${t.setup_status_ok}</span>
                   </span>
@@ -335,7 +310,7 @@ export function renderSetupTab({
                                   id=${recId}
                                 >
                                   <span
-                                    class="kc-chip is-compact setup-prio-badge ${setupPriorityBadgeClass(r.priority)}"
+                                    class="kc-chip is-compact fg-tone-pill setup-prio-badge ${setupPriorityBadgeClass(r.priority)}"
                                   >
                                     ${r.priority || ""}
                                   </span>
@@ -571,31 +546,30 @@ export function renderSetupTab({
         const resetLabel = t.setup_where_reset;
 
         return html`
-          <details class="setup-where-box" ?open=${settingsFinderOpen}>
+          <details class="fg-disclosure setup-where-box" ?open=${settingsFinderOpen}>
             <summary
-              class="setup-where-summary"
+              class="fg-disclosure-summary setup-where-summary"
               @click=${(ev: Event) => {
-                if (!callbacks.onToggleSettingsFinder) return;
                 ev.preventDefault();
                 callbacks.onToggleSettingsFinder(!settingsFinderOpen);
               }}
             >
-              <span class="setup-where-head">
+              <span class="fg-disclosure-head setup-where-head">
                 <ha-icon
-                  class="setup-where-icon"
+                  class="fg-disclosure-icon setup-where-icon"
                   icon="mdi:compass-outline"
                   aria-hidden="true"
                 ></ha-icon>
-                <span class="setup-where-title">${title}</span>
+                <span class="fg-disclosure-title setup-where-title">${title}</span>
                 <span class="kc-chip is-compact setup-where-badge">${settingsMap.length}</span>
               </span>
               <ha-icon
-                class="setup-where-chevron"
+                class="fg-disclosure-chevron setup-where-chevron"
                 icon="mdi:chevron-down"
                 aria-hidden="true"
               ></ha-icon>
             </summary>
-            <div class="setup-where-body">
+            <div class="fg-disclosure-body setup-where-body">
               ${
                 intro || callbacks.onOpenSettingsHub
                   ? html`
@@ -629,11 +603,11 @@ export function renderSetupTab({
                 clearDataAttr: "where",
                 countDataAttr: "where",
                 countText: `${filtered.length} / ${settingsMap.length}`,
-                onInput: (val) => callbacks.onSettingsQueryInput?.(val),
-                onClear: () => callbacks.onClearSettingsQuery?.(),
+                onInput: callbacks.onSettingsQueryInput,
+                onClear: callbacks.onClearSettingsQuery,
               })}
               ${
-                callbacks.onSelectSettingsSource && presentSources.length > 1
+                presentSources.length > 1
                   ? html`
                     <div class="setup-where-filters" role="group" aria-label=${title}>
                       <button
@@ -641,7 +615,7 @@ export function renderSetupTab({
                         class="kc-chip is-filter setup-where-filter-chip ${activeSource === null ? "is-active" : ""}"
                         aria-pressed=${activeSource === null ? "true" : "false"}
                         data-where-source-filter="all"
-                        @click=${() => callbacks.onSelectSettingsSource?.(null)}
+                        @click=${() => callbacks.onSelectSettingsSource(null)}
                       >
                         ${t.glossary_cat_all}
                       </button>
@@ -655,7 +629,7 @@ export function renderSetupTab({
                             class="kc-chip is-filter setup-where-filter-chip ${meta.cls} ${active ? "is-active" : ""}"
                             aria-pressed=${active ? "true" : "false"}
                             data-where-source-filter=${src}
-                            @click=${() => callbacks.onSelectSettingsSource?.(active ? null : src)}
+                            @click=${() => callbacks.onSelectSettingsSource(active ? null : src)}
                           >
                             <ha-icon icon=${meta.icon} aria-hidden="true"></ha-icon>
                             <span>${label}</span>
@@ -713,8 +687,8 @@ export function renderSetupTab({
                               class="kc-btn-secondary setup-where-reset-btn"
                               data-where-reset
                               @click=${() => {
-                                callbacks.onSelectSettingsSource?.(null);
-                                callbacks.onClearSettingsQuery?.();
+                                callbacks.onSelectSettingsSource(null);
+                                callbacks.onClearSettingsQuery();
                               }}
                             >
                               <ha-icon icon="mdi:filter-remove-outline" aria-hidden="true"></ha-icon>

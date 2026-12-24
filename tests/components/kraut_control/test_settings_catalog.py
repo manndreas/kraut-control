@@ -148,27 +148,7 @@ from custom_components.kraut_control.settings_catalog import (
     validate_setting_value,
 )
 
-from ._helpers import create_tent, make_growbox_entry
-
-
-class _FakeWsConn:
-    """Minimal WS connection stub with configurable user admin flag."""
-
-    def __init__(self, *, is_admin: bool | None) -> None:
-        self.user = None if is_admin is None else SimpleNamespace(id="u1", is_admin=is_admin)
-        self.results: list[tuple[int, Any]] = []
-        self.errors: list[tuple[int, str, str]] = []
-        self.messages: list[dict[str, Any]] = []
-        self.subscriptions: dict[int, Any] = {}
-
-    def send_result(self, msg_id: int, result: Any = None) -> None:
-        self.results.append((msg_id, result))
-
-    def send_error(self, msg_id: int, code: str, message: str) -> None:
-        self.errors.append((msg_id, code, message))
-
-    def send_message(self, msg: dict[str, Any]) -> None:
-        self.messages.append(msg)
+from ._helpers import FakeWsConnection, create_tent, make_growbox_entry
 
 
 def test_settings_catalog_locale_coverage() -> None:
@@ -471,7 +451,7 @@ async def test_settings_catalog_full_setup_live_hints_and_multi_tent_global(
                 "data": MappingProxyType(
                     {
                         CONF_RECIPE_NAME: "Hot Veg",
-                        CONF_BASE_PHASE: "early_veg",
+                        CONF_BASE_PHASE: "seedling",
                         CONF_DAY_TEMP_LOW_C: 24.0,
                         CONF_DAY_TEMP_HIGH_C: 28.0,
                         CONF_NIGHT_TEMP_LOW_C: 20.0,
@@ -679,12 +659,12 @@ async def test_settings_catalog_ws_enforces_require_admin(hass: HomeAssistant) -
 
         # Anonymous & non-admin connections are rejected with Unauthorized
         with pytest.raises(Unauthorized):
-            handler(hass, _FakeWsConn(is_admin=None), msg)
+            handler(hass, FakeWsConnection(is_admin=None), msg)
         with pytest.raises(Unauthorized):
-            handler(hass, _FakeWsConn(is_admin=False), msg)
+            handler(hass, FakeWsConnection(is_admin=False), msg)
 
         # Admin connection succeeds
-        admin_conn = _FakeWsConn(is_admin=True)
+        admin_conn = FakeWsConnection(is_admin=True)
         handler(hass, admin_conn, msg)
         assert len(admin_conn.results) == 1
         if ws_type == WS_TYPE_SETTINGS_CATALOG:
@@ -721,21 +701,19 @@ async def test_settings_catalog_edge_branches_binary_hardware_and_fallbacks(
 ) -> None:
     """Cover binary hardware, multi-tent all-off global, non-relevant limits, and helper edges."""
     from custom_components.kraut_control.frontend.widgets.settings import (
-        fmt_num_unit as _fmt_num_unit,
-    )
-    from custom_components.kraut_control.frontend.widgets.settings import (
         format_entity_list as _format_entity_list,
     )
     from custom_components.kraut_control.frontend.widgets.settings import (
         read_entity_id_list as _read_entity_id_list,
     )
+    from custom_components.kraut_control.i18n import format_unit
 
     en_hub = t_section("en", "settings_hub")
     assert _read_entity_id_list("sensor.one") == ["sensor.one"]
     assert _read_entity_id_list(None) == []
-    assert _fmt_num_unit(12.5, None, "en", decimals=1) == "12.5"
-    assert _fmt_num_unit(55.0, "%", "en", decimals=0) == "55%"
-    assert _fmt_num_unit(55.0, "%", "de", decimals=0) == "55\u00a0%"
+    assert format_unit(12.5, None, "en", decimals=1) == "12.5"
+    assert format_unit(55.0, "%", "en", decimals=0) == "55%"
+    assert format_unit(55.0, "%", "de", decimals=0) == "55\u00a0%"
     assert _format_entity_list(hass, [], en_hub) == en_hub["values"]["not_set"]
 
     hass.states.async_set("sensor.bin_t", "23.0")
@@ -903,16 +881,12 @@ def test_settings_catalog_single_source_of_truth_parity_and_validators() -> None
     from custom_components.kraut_control.bindings import (
         ENTITY_BINDING_DOMAINS,
     )
-    from custom_components.kraut_control.bindings import (
-        TUNING_BOUNDS as BINDINGS_TUNING_BOUNDS,
-    )
     from custom_components.kraut_control.number import (
         LUNG_ROOM_NUMBER_DESCRIPTIONS,
         NUMBER_DESCRIPTIONS,
     )
     from custom_components.kraut_control.settings_catalog import (
         SETTING_DEFINITIONS_BY_KEY,
-        TUNING_BOUNDS,
         normalize_options_mapping,
     )
     from custom_components.kraut_control.switch import (
@@ -920,7 +894,6 @@ def test_settings_catalog_single_source_of_truth_parity_and_validators() -> None
         SWITCH_DESCRIPTIONS,
     )
 
-    assert BINDINGS_TUNING_BOUNDS is TUNING_BOUNDS
     assert SETTING_DEFINITIONS_BY_KEY["day_temp_offset"].decimals == 1
     assert SETTING_DEFINITIONS_BY_KEY["fusion_strategy"].enum_section == "fusion_strategy"
     assert SETTING_DEFINITIONS_BY_KEY["auto_export_format"].enum_section == "export_format"
@@ -1014,7 +987,7 @@ async def test_settings_hub_admin_ws_update_setting_and_permissions(
 
     # Non-admin & anonymous users rejected on all 3 new commands
     for is_admin in (False, None):
-        conn = _FakeWsConn(is_admin=is_admin)
+        conn = FakeWsConnection(is_admin=is_admin)
         with pytest.raises(Unauthorized):
             upd_handler(
                 hass,
@@ -1030,7 +1003,7 @@ async def test_settings_hub_admin_ws_update_setting_and_permissions(
                 imp_schema({"id": 3, "type": WS_TYPE_IMPORT_SETTINGS, "settings": {}}),
             )
 
-    admin = _FakeWsConn(is_admin=True)
+    admin = FakeWsConnection(is_admin=True)
 
     # 1. Global setting updates all loaded growboxes in-place without reload
     upd_handler(
@@ -1224,7 +1197,7 @@ async def test_settings_hub_export_and_import_ws_preview_and_apply(
 
     exp_handler, exp_schema = hass.data["websocket_api"][WS_TYPE_EXPORT_SETTINGS]
     imp_handler, imp_schema = hass.data["websocket_api"][WS_TYPE_IMPORT_SETTINGS]
-    admin = _FakeWsConn(is_admin=True)
+    admin = FakeWsConnection(is_admin=True)
 
     # 1. Export pure scalar settings (strictly zero entity IDs)
     exp_handler(
@@ -1567,7 +1540,7 @@ async def test_subscription_scoping_startup_entry_id_and_exception_rerun_recover
         FRONTEND_TOPIC_CONFIG,
         FRONTEND_TOPIC_JOURNAL,
         FRONTEND_TOPIC_TICK,
-        _AsyncWidgetSubscription,
+        _WidgetSubscription,
         async_notify_frontend_update,
     )
 
@@ -1580,7 +1553,7 @@ async def test_subscription_scoping_startup_entry_id_and_exception_rerun_recover
     ):
         # 1. Settings catalog WS subscription ignores tick/journal and scopes growbox config updates.
         handler, schema = hass.data["websocket_api"][WS_TYPE_SUBSCRIBE_SETTINGS_CATALOG]
-        conn_a = _FakeWsConn(is_admin=True)
+        conn_a = FakeWsConnection(is_admin=True)
         handler(
             hass,
             conn_a,
@@ -1615,7 +1588,7 @@ async def test_subscription_scoping_startup_entry_id_and_exception_rerun_recover
         assert len(conn_a.messages) == 2
 
         # Global scope="all" ignores tick/journal and reacts to any box config change.
-        conn_all = _FakeWsConn(is_admin=True)
+        conn_all = FakeWsConnection(is_admin=True)
         handler(
             hass,
             conn_all,
@@ -1644,7 +1617,7 @@ async def test_subscription_scoping_startup_entry_id_and_exception_rerun_recover
         assert len(conn_all.messages) == 2
 
         # Implicit scope="growbox" (without growbox name) scopes to first loaded growbox.
-        conn_implicit = _FakeWsConn(is_admin=True)
+        conn_implicit = FakeWsConnection(is_admin=True)
         handler(
             hass,
             conn_implicit,
@@ -1662,7 +1635,7 @@ async def test_subscription_scoping_startup_entry_id_and_exception_rerun_recover
         conn_all.subscriptions[102]()
         conn_implicit.subscriptions[103]()
 
-        # 2. _AsyncWidgetSubscription pre-populates target_entry_id before startup and recovers
+        # 2. _WidgetSubscription pre-populates target_entry_id before startup and recovers
         # after an exception when a rerun was requested mid-flight.
         first_started = asyncio.Event()
         release_first = asyncio.Event()
@@ -1677,12 +1650,12 @@ async def test_subscription_scoping_startup_entry_id_and_exception_rerun_recover
                 raise RuntimeError("transient build failure")
             return {"found": True, "entry_id": box_a.entry_id, "step": call_count}
 
-        async_conn = _FakeWsConn(is_admin=True)
-        sub = _AsyncWidgetSubscription(
+        async_conn = FakeWsConnection(is_admin=True)
+        sub = _WidgetSubscription(
             hass,
             async_conn,  # type: ignore[arg-type]
             msg_id=201,
-            build_payload=_flaky_builder,
+            async_build_payload=_flaky_builder,
             topics=frozenset({FRONTEND_TOPIC_CONFIG}),
             resolve_target_entry_id=lambda: box_a.entry_id,
         )
@@ -1737,7 +1710,7 @@ async def test_settings_import_coupled_min_max_validation_and_reload_unset_on_de
     await hass.async_block_till_done()
 
     imp_handler, imp_schema = hass.data["websocket_api"][WS_TYPE_IMPORT_SETTINGS]
-    admin = _FakeWsConn(is_admin=True)
+    admin = FakeWsConnection(is_admin=True)
 
     # 1. Paired contradictory min > max (exhaust & circulation) rejected in dry-run and apply.
     imp_handler(
@@ -1867,19 +1840,37 @@ async def test_settings_import_coupled_min_max_validation_and_reload_unset_on_de
     assert res["reloaded"] is True
     assert CONF_NOMINAL_PPFD_UMOL not in entry.options
 
-    # 5. _apply_options_in_place consumes reload suppression cleanly on no-op or error.
-    from custom_components.kraut_control.frontend.widgets.settings import (
-        _apply_options_in_place,
-    )
+    # 5. update_entry_in_place consumes reload suppression cleanly on no-op or error.
+    from custom_components.kraut_control.coordinator.config import update_entry_in_place
 
-    assert _apply_options_in_place(hass, entry, dict(entry.options)) is False
+    coord = entry.runtime_data.coordinator
+    assert (
+        update_entry_in_place(hass, entry, options=dict(entry.options), coordinator=coord) is False
+    )
     with (
         patch.object(
             hass.config_entries, "async_update_entry", side_effect=RuntimeError("write fail")
         ),
         pytest.raises(RuntimeError, match="write fail"),
     ):
-        _apply_options_in_place(hass, entry, {**entry.options, CONF_FUSION_STRATEGY: "worst_case"})
+        update_entry_in_place(
+            hass,
+            entry,
+            options={**entry.options, CONF_FUSION_STRATEGY: "worst_case"},
+            coordinator=coord,
+        )
+    with (
+        patch.object(
+            hass.config_entries, "async_update_entry", side_effect=RuntimeError("unarmed fail")
+        ),
+        pytest.raises(RuntimeError, match="unarmed fail"),
+    ):
+        update_entry_in_place(
+            hass,
+            entry,
+            options={**entry.options, CONF_FUSION_STRATEGY: "worst_case"},
+            coordinator=None,
+        )
 
 
 async def test_settings_hub_per_device_power_sensors_camera_export_and_substrate_pulse_defaults(
@@ -1892,6 +1883,7 @@ async def test_settings_hub_per_device_power_sensors_camera_export_and_substrate
         CONF_BINDING_POWER_SENSOR,
         CONF_DEVICE_BINDINGS,
         CONF_PULSE_SECONDS,
+        CONF_PUMP_POWER_SENSOR,
         SUBENTRY_TYPE_DEVICE_BINDING,
     )
     from custom_components.kraut_control.engine import SubstrateType, get_substrate_profile
@@ -1903,6 +1895,7 @@ async def test_settings_hub_per_device_power_sensors_camera_export_and_substrate
     hass.states.async_set("fan.drift_circ", "on")
     hass.states.async_set("sensor.drift_circ_power", "24.0", {"friendly_name": "Circ Power"})
     hass.states.async_set("valve.drift_coco", "closed", {"supported_features": 0})
+    hass.states.async_set("sensor.drift_pump_power", "18.0", {"friendly_name": "Pump Power"})
 
     coco_default_pulse = get_substrate_profile(SubstrateType.COCO_ROCKWOOL).pulse_seconds
     entry = make_growbox_entry(
@@ -1947,6 +1940,7 @@ async def test_settings_hub_per_device_power_sensors_camera_export_and_substrate
                         CONF_SUBSTRATE_TYPE: SubstrateType.COCO_ROCKWOOL.value,
                         CONF_IRRIGATION_MODE: "interval",
                         CONF_PULSE_SECONDS: coco_default_pulse,
+                        CONF_PUMP_POWER_SENSOR: "sensor.drift_pump_power",
                     }
                 ),
             },
@@ -1969,8 +1963,10 @@ async def test_settings_hub_per_device_power_sensors_camera_export_and_substrate
     assert "power_sensors" in aux_rows
     assert "LED Power" in aux_rows["power_sensors"]["value_display"]
     assert "Circ Power" in aux_rows["power_sensors"]["value_display"]
+    assert "Pump Power" in aux_rows["power_sensors"]["value_display"]
     assert "sensor.drift_led_power" in aux_rows["power_sensors"]["keywords"]
     assert "sensor.drift_circ_power" in aux_rows["power_sensors"]["keywords"]
+    assert "sensor.drift_pump_power" in aux_rows["power_sensors"]["keywords"]
 
     # 2. Camera & Export group remains configured and inline-editable even without cameras/auto-export.
     cam_group = groups["camera_export"]
@@ -2220,3 +2216,98 @@ async def test_settings_hub_ux_redesign_metadata_active_limits_inactive_groups_a
         lr_grp = by_name[tent_name]["lung_room"]
         assert lr_grp.get("room_key") == "grow_room"
         assert set(lr_grp.get("shared_tents") or []) == {"UX Tent 1", "UX Tent 2"}
+
+
+async def test_sidebar_sync_driven_by_catalog_without_duplicate_notifications(
+    hass: HomeAssistant,
+) -> None:
+    """Verify catalog-driven sidebar sync, single notify/sync per update, and limit key SSOT."""
+    from unittest.mock import AsyncMock, patch
+
+    from custom_components.kraut_control.const import CONF_AUTOFLOWER_HOURS_ON
+    from custom_components.kraut_control.engine import ActuatorRole, LimitInfo
+    from custom_components.kraut_control.frontend.widgets.common import (
+        resolve_limit_setting_key,
+    )
+    from custom_components.kraut_control.frontend.widgets.settings import (
+        async_update_setting_action,
+    )
+
+    hass.states.async_set("sensor.sync_t", "24.0")
+    hass.states.async_set("sensor.sync_h", "55.0")
+    entry = make_growbox_entry(
+        name="Sync Tent",
+        temp_sensors=("sensor.sync_t",),
+        humidity_sensors=("sensor.sync_h",),
+        initial_phase="early_veg",
+        operating_mode="autopilot",
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coord = entry.runtime_data.coordinator
+
+    # 1. Option with sync_sidebar=True in catalog (previously omitted from coordinator list) syncs sidebar.
+    with patch(
+        "custom_components.kraut_control.coordinator.async_sync_sidebar_dashboard",
+        new_callable=AsyncMock,
+    ) as coord_sync:
+        await coord.async_update_option_value(CONF_AUTOFLOWER_HOURS_ON, 20)
+        assert coord_sync.await_count == 1
+
+    # 2. Settings Hub write delegates to coordinator without duplicating sidebar sync or WS notify.
+    with (
+        patch(
+            "custom_components.kraut_control.coordinator.async_sync_sidebar_dashboard",
+            new_callable=AsyncMock,
+        ) as coord_sync,
+        patch(
+            "custom_components.kraut_control.frontend.widgets.settings.actions.async_sync_sidebar_dashboard",
+            new_callable=AsyncMock,
+        ) as action_sync,
+        patch(
+            "custom_components.kraut_control.coordinator.async_notify_frontend_update",
+        ) as coord_notify,
+        patch(
+            "custom_components.kraut_control.frontend.widgets.settings.actions.async_notify_frontend_update",
+        ) as action_notify,
+    ):
+        res = await async_update_setting_action(
+            hass,
+            entry_id=entry.entry_id,
+            key="vpd_offset",
+            value=0.1,
+        )
+        assert res["ok"] is True
+        assert coord_sync.await_count == 1
+        assert action_sync.await_count == 0
+        config_notifies = [
+            call for call in coord_notify.call_args_list if call.kwargs.get("topic") == "config"
+        ]
+        assert len(config_notifies) == 1
+        assert action_notify.call_count == 0
+
+    # 3. Shared resolve_limit_setting_key covers Hub vs entity-key fallback and unknown limits.
+    quiet_lim = LimitInfo(kind="quiet_hours", unconstrained_pct=80.0, applied_pct=50.0)
+    assert resolve_limit_setting_key(ActuatorRole.EXHAUST_FAN, quiet_lim) == "quiet_max_fan_pct"
+    assert (
+        resolve_limit_setting_key(ActuatorRole.EXHAUST_FAN, quiet_lim, for_entity=True)
+        == "quiet_hours_enabled"
+    )
+    min_dim = LimitInfo(kind="light_min_dim", unconstrained_pct=5.0, applied_pct=15.0)
+    assert resolve_limit_setting_key(ActuatorRole.GROW_LIGHT, min_dim) == "min_dim_percent"
+    assert (
+        resolve_limit_setting_key(ActuatorRole.GROW_LIGHT, min_dim, for_entity=True)
+        == "min_dim_percent"
+    )
+    room_min = LimitInfo(kind="lung_room_cap", unconstrained_pct=10.0, applied_pct=25.0)
+    room_max = LimitInfo(kind="lung_room_cap", unconstrained_pct=90.0, applied_pct=70.0)
+    assert (
+        resolve_limit_setting_key(ActuatorRole.ROOM_VENTILATION, room_min)
+        == "lung_room_min_ventilation"
+    )
+    assert (
+        resolve_limit_setting_key(ActuatorRole.ROOM_VENTILATION, room_max)
+        == "lung_room_max_ventilation"
+    )
+    assert resolve_limit_setting_key(ActuatorRole.HEATER, quiet_lim) is None

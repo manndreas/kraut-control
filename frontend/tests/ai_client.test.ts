@@ -9,7 +9,7 @@ import type {
   FieldGuideLocale,
 } from "../src/cards/field_guide/types.ts";
 import type { HomeAssistant, TentContext } from "../src/types.ts";
-import { loadFieldGuideLocale } from "./dom_helper.ts";
+import { createMockHass, loadFieldGuideLocale } from "./dom_helper.ts";
 
 function makePhoto(overrides: Partial<AiPhotoDraft> = {}): AiPhotoDraft {
   return {
@@ -27,9 +27,9 @@ function makeHassWithWs(handler: (msg: Record<string, unknown>) => Promise<unkno
   callWS: ReturnType<typeof vi.fn<(msg: Record<string, unknown>) => Promise<unknown>>>;
 } {
   const callWS = vi.fn(handler);
-  const hass: HomeAssistant = {
+  const { hass } = createMockHass({
     callWS: <T = unknown>(msg: Record<string, unknown>) => callWS(msg) as Promise<T>,
-  };
+  });
   return { hass, callWS };
 }
 
@@ -729,6 +729,40 @@ describe("FieldGuideAiController conversation and save flows", () => {
     // 3) Starting a new chat clears savedCurrentThread so unsaved chats never show saved banner
     ctrl2.clearResult(ctx);
     assert.equal(ctrl2.stateFor(ctx).savedCurrentThread, false);
+
+    // 4) A failed re-run keeps savedCurrentThread=true on the preserved thread; a succeeded re-run clears it
+    let shouldFail = true;
+    const retryHass: HomeAssistant = {
+      language: "en",
+      callWS: async <T>(msg: Record<string, unknown>) => {
+        if (msg.type === "call_service") {
+          if (shouldFail) {
+            throw new Error("Transient AI timeout");
+          }
+          return {
+            response: {
+              results: [{ analysis: "Fresh AI report", turn_number: 1, max_turns: 6 }],
+            },
+          } as T;
+        }
+        return {} as T;
+      },
+    };
+    const ctrl3 = new FieldGuideAiController(host, {
+      getHass: () => retryHass,
+      getLocale: () => enLocale,
+      persistSession: () => {},
+    });
+    const st3 = ctrl3.stateFor(ctx);
+    st3.savedCurrentThread = true;
+    await ctrl3.runCheck(ctx);
+    assert.equal(st3.savedCurrentThread, true);
+    assert.ok(st3.error?.includes("Transient AI timeout"));
+
+    shouldFail = false;
+    await ctrl3.runCheck(ctx);
+    assert.equal(st3.savedCurrentThread, false);
+    assert.equal(st3.error, null);
   });
 
   it("localizes timeout errors using FieldGuideUiStrings", async () => {

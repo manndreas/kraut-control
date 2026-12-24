@@ -10,6 +10,8 @@
  * `document.body` that automatically dismisses after `durationMs`.
  */
 
+import { unrefTimer } from "./shared/runtime.ts";
+
 export type ToastKind = "info" | "success" | "warning" | "error";
 
 export interface ToastOptions {
@@ -90,8 +92,7 @@ function _renderFallbackToast(message: string, kind: ToastKind, durationMs: numb
       el.remove();
     }, durationMs);
     // Avoid keeping Node.js test processes alive for pending UI timers
-    const timerHandle = _fallbackTimer as unknown as { unref?: () => void };
-    timerHandle.unref?.();
+    unrefTimer(_fallbackTimer);
   }
 }
 

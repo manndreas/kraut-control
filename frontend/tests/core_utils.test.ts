@@ -1,26 +1,47 @@
+import { render } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  buildStandardWsParams,
   dispatchMoreInfo,
+  focusAfterUpdate,
+  focusFirstAvailable,
+  handleRovingTabKeydown,
   isGermanLang,
   normalizeCardLocale,
   quantizePowerState,
+  renderCardHeader,
+  renderDismissibleAlert,
   resolveCardLabels,
   resolveCardLang,
+  resolveFieldGuidePath,
+  resolveNextTabIndex,
   tCard,
   unrefTimer,
 } from "../src/cards/shared.ts";
+import { renderBulletGauge } from "../src/components/bullet_gauge.ts";
 import { syncNativeDialogModal, trapDialogFocus } from "../src/components/media_lightbox.ts";
+import { renderHorizontalAxis } from "../src/components/x_axis.ts";
 import { CLIMATE_CHART_I18N } from "../src/generated/i18n/climate_chart.ts";
 import { NAV_CARD_I18N } from "../src/generated/i18n/nav_card.ts";
-import { isSafeHttpUrl } from "../src/markdown.ts";
+import { STATUS_CARD_I18N } from "../src/generated/i18n/status_card.ts";
+import { escapeHtml, isSafeHttpUrl } from "../src/markdown.ts";
 import { defineElementOnce, registerCustomCard } from "../src/registry.ts";
 import {
+  formatClimateContext,
   formatCompactDecimal,
   formatDecimal,
   formatDuration,
   formatPercent,
+  formatRemainingFromIso,
   resolveIntlLocale,
+  splitTrailingWordForWrap,
 } from "../src/shared/format.ts";
+import {
+  escalateStatusTone,
+  resolveAlertMeta,
+  resolveStatusSubtitle,
+  resolveStatusTimerMeta,
+} from "../src/shared/status.ts";
 import type { CustomCardRegistration, HomeAssistant } from "../src/types.ts";
 
 describe("registry helpers", () => {
@@ -318,5 +339,366 @@ describe("URL safety and native dialog lightbox helpers", () => {
     } finally {
       host.remove();
     }
+  });
+});
+
+describe("writeTextToClipboard", () => {
+  it("uses navigator.clipboard when available and covers execCommand fallback and failure guards", async () => {
+    const { writeTextToClipboard } = await import("../src/shared/clipboard.ts");
+    const origClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const origExec = (document as unknown as Record<string, unknown>).execCommand;
+    const origBody = Object.getOwnPropertyDescriptor(Document.prototype, "body");
+    try {
+      // 1. Primary Async Clipboard API path
+      const written: string[] = [];
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: async (text: string) => {
+            written.push(text);
+          },
+        },
+      });
+      expect(await writeTextToClipboard("hello")).toBe(true);
+      expect(written).toEqual(["hello"]);
+
+      // 2. Missing clipboard falls back to execCommand; missing execCommand returns false
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+      (document as unknown as Record<string, unknown>).execCommand = undefined;
+      expect(await writeTextToClipboard("no-exec")).toBe(false);
+
+      // 3. Throwing execCommand returns false and cleans up the temporary textarea
+      (document as unknown as Record<string, unknown>).execCommand = () => {
+        throw new Error("copy blocked");
+      };
+      expect(await writeTextToClipboard("throws")).toBe(false);
+      expect(document.querySelectorAll("textarea").length).toBe(0);
+
+      // 4. Null document.body returns false safely
+      (document as unknown as Record<string, unknown>).execCommand = () => true;
+      Object.defineProperty(document, "body", { configurable: true, value: null });
+      expect(await writeTextToClipboard("no-body")).toBe(false);
+    } finally {
+      if (origBody) {
+        delete (document as unknown as Record<string, unknown>).body;
+      }
+      if (origClipboard) {
+        Object.defineProperty(navigator, "clipboard", origClipboard);
+      } else {
+        delete (navigator as unknown as Record<string, unknown>).clipboard;
+      }
+      if (origExec !== undefined) {
+        (document as unknown as Record<string, unknown>).execCommand = origExec;
+      } else {
+        delete (document as unknown as Record<string, unknown>).execCommand;
+      }
+    }
+  });
+});
+
+describe("shared P10 primitives (format, status, cards/shared, markdown, bullet_gauge)", () => {
+  it("formats remaining ISO durations, climate context, and wrap-safe trailing words", () => {
+    const baseMs = Date.parse("2026-06-01T12:00:00Z");
+    expect(formatRemainingFromIso(null, baseMs, "en")).toBeNull();
+    expect(formatRemainingFromIso("not-a-date", baseMs, "en")).toBeNull();
+    expect(formatRemainingFromIso("2026-06-01T11:59:00Z", baseMs, "en")).toBeNull();
+    expect(
+      formatRemainingFromIso("2026-06-01T12:00:30Z", baseMs, "en", {
+        lessThanMinuteLabel: "< 1 min",
+      }),
+    ).toBe("< 1 min");
+    expect(
+      formatRemainingFromIso("2026-06-01T12:05:30Z", baseMs, "en", {
+        style: "compact",
+        includeSeconds: true,
+      }),
+    ).toBe("5m 30s");
+    expect(
+      formatRemainingFromIso("2026-06-01T13:15:00Z", baseMs, "de", {
+        style: "spaced",
+        includeDays: true,
+      }),
+    ).toBe("1\u00a0Std. 15\u00a0Min.");
+
+    expect(
+      formatClimateContext({ canopy_temp_c: 24.5, canopy_rh_pct: 61.6, leaf_vpd_kpa: 1.05 }, "en"),
+    ).toBe("24.5 °C · 62% RH · 1.05 kPa");
+    expect(
+      formatClimateContext({ canopy_temp_c: 24.5, canopy_rh_pct: 61.6, leaf_vpd_kpa: 1.05 }, "de"),
+    ).toBe("24,5 °C · 62\u00a0% rF · 1,05 kPa");
+    expect(formatClimateContext({ canopy_rh_pct: 55 }, "en", "RH%")).toBe("55% RH%");
+    expect(formatClimateContext({}, "en")).toBe("");
+
+    expect(splitTrailingWordForWrap("  ")).toEqual({ prefix: "", tail: "" });
+    expect(splitTrailingWordForWrap("Optimal")).toEqual({ prefix: "", tail: "Optimal" });
+    expect(splitTrailingWordForWrap("Cooling active")).toEqual({
+      prefix: "Cooling ",
+      tail: "active",
+    });
+
+    expect(escapeHtml(`<a href="x">&'test'</a>`)).toBe(
+      "&lt;a href=&quot;x&quot;&gt;&amp;&#39;test&#39;&lt;/a&gt;",
+    );
+    expect(escapeHtml(null)).toBe("");
+  });
+
+  it("resolves shared status alert metadata, tone escalation, timer metadata, and subtitles", () => {
+    expect(resolveAlertMeta("dark_period_light_leak")).toEqual({
+      severity: "error",
+      icon: "mdi:lightbulb-alert-outline",
+    });
+    expect(resolveAlertMeta(undefined)).toEqual({
+      severity: "warning",
+      icon: "mdi:alert-outline",
+    });
+
+    expect(escalateStatusTone("green", [])).toBe("green");
+    expect(escalateStatusTone("blue", [{ severity: "error" }])).toBe("red");
+    expect(escalateStatusTone("green", [{ severity: "warning" }])).toBe("amber");
+    expect(escalateStatusTone("orange", [{ severity: "warning" }])).toBe("orange");
+
+    const en = STATUS_CARD_I18N.en;
+    expect(resolveStatusTimerMeta("maintenance_pause", en)).toEqual({
+      icon: "mdi:pause-circle-outline",
+      label: en.timer_maintenance_pause,
+    });
+    expect(resolveStatusTimerMeta("manual_hold", en).icon).toBe("mdi:hand-back-left-outline");
+    expect(resolveStatusTimerMeta("inspection_light", en).icon).toBe("mdi:flashlight");
+
+    expect(
+      resolveStatusSubtitle({
+        state: "advisor_observing",
+        title: "Advisor Mode",
+        advisorRecommendation: "Increase exhaust",
+        reason: "ignored",
+        labels: en,
+      }),
+    ).toBe("Increase exhaust");
+    expect(
+      resolveStatusSubtitle({
+        state: "manual_override",
+        title: "Manual Override",
+        manualOverrideNames: ["Exhaust", ""],
+        labels: en,
+      }),
+    ).toBe(`${en.held_prefix} Exhaust`);
+    expect(
+      resolveStatusSubtitle({
+        state: "optimal",
+        title: "Optimal",
+        reason: "Optimal",
+        labels: en,
+      }),
+    ).toBe("");
+    expect(
+      resolveStatusSubtitle({
+        state: "unavailable",
+        title: "Unavailable",
+        labels: en,
+        fallbackUnavailable: true,
+      }),
+    ).toBe(en.unavailable_detail);
+  });
+
+  it("handles buildStandardWsParams, resolveFieldGuidePath, focus helpers, and roving tab navigation", async () => {
+    expect(buildStandardWsParams("de", {})).toEqual({ language: "de" });
+    expect(buildStandardWsParams("en", { growbox: "Tent 1", entity: "sensor.s" })).toEqual({
+      language: "en",
+      growbox: "Tent 1",
+      entity_id: "sensor.s",
+    });
+
+    expect(resolveFieldGuidePath({ field_guide_path: " /custom/guide " }, "fallback")).toBe(
+      "/custom/guide",
+    );
+    expect(resolveFieldGuidePath({ field_guide_path: null }, "fallback")).toBeNull();
+    expect(resolveFieldGuidePath({ field_guide_path: "   " }, "fallback")).toBeNull();
+    expect(resolveFieldGuidePath({}, { field_guide_path: "  field-guide  " })).toBe("field-guide");
+    expect(resolveFieldGuidePath({}, { field_guide_path: null })).toBeNull();
+    expect(resolveFieldGuidePath({}, {})).toBeUndefined();
+    expect(resolveFieldGuidePath({}, "hydrated-guide")).toBe("hydrated-guide");
+
+    expect(resolveNextTabIndex("ArrowRight", 0, 3)).toBe(1);
+    expect(resolveNextTabIndex("ArrowLeft", 0, 3)).toBe(2);
+    expect(resolveNextTabIndex("ArrowDown", 1, 3, "vertical")).toBe(2);
+    expect(resolveNextTabIndex("ArrowUp", 0, 3, "both")).toBe(2);
+    expect(resolveNextTabIndex("Home", 2, 3)).toBe(0);
+    expect(resolveNextTabIndex("End", 0, 3)).toBe(2);
+    expect(resolveNextTabIndex("Enter", 0, 3)).toBeNull();
+    expect(resolveNextTabIndex("ArrowRight", 0, 0)).toBeNull();
+    expect(resolveNextTabIndex("ArrowRight", -1, 3)).toBe(0);
+    expect(resolveNextTabIndex("ArrowLeft", -1, 3)).toBe(2);
+
+    const selected: string[] = [];
+    const ev = new KeyboardEvent("keydown", { key: "ArrowRight", cancelable: true });
+    expect(handleRovingTabKeydown(ev, ["a", "b", "c"], "a", (next) => selected.push(next))).toBe(
+      true,
+    );
+    expect(ev.defaultPrevented).toBe(true);
+    expect(selected).toEqual(["b"]);
+    expect(
+      handleRovingTabKeydown(
+        new KeyboardEvent("keydown", { key: "ArrowRight", ctrlKey: true }),
+        ["a", "b"],
+        "a",
+        (next) => selected.push(next),
+      ),
+    ).toBe(false);
+    expect(
+      handleRovingTabKeydown(
+        new KeyboardEvent("keydown", { key: "ArrowRight" }),
+        ["a", "b"],
+        "z" as "a",
+        (next) => selected.push(next),
+      ),
+    ).toBe(false);
+    expect(
+      handleRovingTabKeydown(
+        new KeyboardEvent("keydown", { key: "Tab" }),
+        ["a", "b"],
+        "a",
+        (next) => selected.push(next),
+      ),
+    ).toBe(false);
+
+    const container = document.createElement("div");
+    const shadow = container.attachShadow({ mode: "open" });
+    const btn1 = document.createElement("button");
+    btn1.className = "first";
+    btn1.disabled = true;
+    const btn2 = document.createElement("button");
+    btn2.className = "second";
+    shadow.append(btn1, btn2);
+    const focused: string[] = [];
+    btn1.focus = () => focused.push("first");
+    btn2.focus = () => focused.push("second");
+    const host = {
+      isConnected: true,
+      shadowRoot: shadow,
+      addController() {},
+      removeController() {},
+      requestUpdate() {},
+      updateComplete: Promise.resolve(true),
+    };
+    focusAfterUpdate(host, ".second");
+    focusAfterUpdate(host, ".second", () => false);
+    focusFirstAvailable(host, [".first", ".second"]);
+    focusFirstAvailable(host, [".second"], () => false);
+    await Promise.resolve();
+    expect(focused).toEqual(["second", "second"]);
+  });
+
+  it("renders renderCardHeader, renderDismissibleAlert, and renderBulletGauge templates", () => {
+    const host = document.createElement("div");
+
+    render(
+      renderCardHeader({
+        icon: "mdi:sprout",
+        title: "Phase Tip",
+        growboxBadge: "Tent 1",
+        extraClass: "custom-head",
+      }),
+      host,
+    );
+    expect(host.querySelector(".kc-card-header.custom-head")).not.toBeNull();
+    expect(host.querySelector(".kc-badge")?.textContent).toBe("Tent 1");
+
+    render(renderCardHeader({ icon: "mdi:sprout", title: "Plain Header" }), host);
+    expect(host.querySelector(".kc-card-header-badges")).toBeNull();
+
+    let dismissed = 0;
+    render(
+      renderDismissibleAlert({
+        message: "Saved",
+        dismissLabel: "Close",
+        tone: "ok",
+        onDismiss: () => {
+          dismissed += 1;
+        },
+        dismissAction: "dismiss-toast",
+      }),
+      host,
+    );
+    expect(host.querySelector(".kc-alert")?.getAttribute("role")).toBe("status");
+    host.querySelector<HTMLButtonElement>(".kc-alert-dismiss")?.click();
+    expect(dismissed).toBe(1);
+
+    render(
+      renderDismissibleAlert({
+        message: "Warning",
+        dismissLabel: "Close",
+        tone: "warn",
+        onDismiss: () => {},
+      }),
+      host,
+    );
+    expect(host.querySelector(".kc-alert.is-warn")).not.toBeNull();
+
+    render(
+      renderDismissibleAlert({
+        message: "Info",
+        dismissLabel: "Close",
+        tone: "info",
+        onDismiss: () => {},
+      }),
+      host,
+    );
+    expect(host.querySelector(".kc-alert.is-info")).not.toBeNull();
+
+    let gaugeClicked = 0;
+    render(
+      renderBulletGauge({
+        wrapperClass: "test-gauge is-clickable",
+        ariaLabel: "RH 60%",
+        title: "Open RH",
+        onClick: () => {
+          gaugeClicked += 1;
+        },
+        trackClass: "test-track",
+        zones: [
+          { leftPct: 0, widthPct: 30, className: "z-low" },
+          { leftPct: 70, className: "z-high" },
+        ],
+        band: { leftPct: 30, widthPct: 40, className: "z-band" },
+        ticks: [
+          { leftPct: 80, className: "t-inner", insideTrack: true },
+          { leftPct: 85, className: "t-outer" },
+        ],
+        needlePct: 50,
+        needleClass: "is-ok",
+        decimals: 1,
+      }),
+      host,
+    );
+    const gaugeBtn = host.querySelector<HTMLButtonElement>("button.test-gauge");
+    expect(gaugeBtn).not.toBeNull();
+    expect(host.querySelector(".kc-gauge-track.test-track .t-inner")).not.toBeNull();
+    expect(host.querySelector("button.test-gauge > .t-outer")).not.toBeNull();
+    expect(host.querySelector(".kc-gauge-needle.is-ok")).not.toBeNull();
+    gaugeBtn?.click();
+    expect(gaugeClicked).toBe(1);
+
+    render(
+      renderBulletGauge({
+        wrapperClass: "test-gauge-ro",
+        ariaLabel: "Read only",
+        needlePct: null,
+      }),
+      host,
+    );
+    expect(host.querySelector('div.test-gauge-ro[role="img"]')).not.toBeNull();
+    expect(host.querySelector(".kc-gauge-needle")).toBeNull();
+
+    render(
+      renderHorizontalAxis([
+        { pct: 0, label: "00:00", align: "start" },
+        { pct: 50, label: "12:00", align: "mid" },
+        { pct: 100, label: "24:00", align: "end" },
+      ]),
+      host,
+    );
+    expect(host.querySelectorAll(".kc-x-tick").length).toBe(3);
+    expect(host.querySelector(".kc-x-tick.is-end")).not.toBeNull();
+    expect(host.querySelectorAll(".kc-x-lbl").length).toBe(3);
   });
 });

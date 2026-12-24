@@ -9,8 +9,6 @@ from .context import (
     _render_lung_room_section,
     available_ai_sections,
     build_live_context_markdown,
-    has_energy_telemetry,
-    has_tent_camera,
     resolve_selected_ai_sections,
 )
 from .history import (
@@ -74,8 +72,6 @@ __all__ = [
     "available_ai_sections",
     "build_ai_grow_check_instructions",
     "build_live_context_markdown",
-    "has_energy_telemetry",
-    "has_tent_camera",
     "is_ai_max_tokens_error",
     "resolve_selected_ai_sections",
     "sanitize_prompt_block",

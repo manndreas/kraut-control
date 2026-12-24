@@ -15,17 +15,10 @@ import {
   makeMediaItem,
   makeTimelineItem,
 } from "./_journal_test_helpers.ts";
-import { settle, waitFor } from "./dom_helper.ts";
+import { mountCard, settle, stubObjectUrls, waitFor } from "./dom_helper.ts";
 
 test("Lit Journal card handles fetchWithAuth disconnect/reconnect, config.language, and Escape lightbox", async () => {
-  const revoked: string[] = [];
-  let blobSeq = 0;
-  const origCreate = URL.createObjectURL;
-  const origRevoke = URL.revokeObjectURL;
-  URL.createObjectURL = () => `blob:journal-${++blobSeq}`;
-  URL.revokeObjectURL = (u: string) => {
-    revoked.push(u);
-  };
+  const { revoked } = stubObjectUrls("blob:journal-");
 
   try {
     const requestedLangs: string[] = [];
@@ -50,11 +43,10 @@ test("Lit Journal card handles fetchWithAuth disconnect/reconnect, config.langua
         }) as unknown as Response,
     };
 
-    const card = new KrautControlJournalCard();
-    card.setConfig({ growbox: "Main Tent", language: "en" });
-    document.body.appendChild(card);
-    card.hass = hass;
-    await settle(card);
+    const card = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent", language: "en" },
+      hass: hass,
+    });
 
     // Explicit config.language wins over hass.locale.language
     assert.equal(requestedLangs[0], "en");
@@ -93,22 +85,13 @@ test("Lit Journal card handles fetchWithAuth disconnect/reconnect, config.langua
 
     card.remove();
   } finally {
-    URL.createObjectURL = origCreate;
-    URL.revokeObjectURL = origRevoke;
+    // URL stubs are auto-restored afterEach
   }
 });
 
 test("Lit Journal card prefers fetchWithAuth over auth/sign_path, uses IntersectionObserver, caps concurrency & LRU blobs", async () => {
-  const revoked: string[] = [];
-  let blobSeq = 0;
-  const origCreate = URL.createObjectURL;
-  const origRevoke = URL.revokeObjectURL;
+  const { revoked } = stubObjectUrls("blob:lru-");
   const origIO = globalThis.IntersectionObserver;
-
-  URL.createObjectURL = () => `blob:lru-${++blobSeq}`;
-  URL.revokeObjectURL = (u: string) => {
-    revoked.push(u);
-  };
 
   const observed = new Set<Element>();
   let ioCallback: IntersectionObserverCallback | null = null;
@@ -193,11 +176,10 @@ test("Lit Journal card prefers fetchWithAuth over auth/sign_path, uses Intersect
       },
     };
 
-    const card = new KrautControlJournalCard();
-    card.setConfig({ growbox: "Main Tent" });
-    document.body.appendChild(card);
-    card.hass = hass;
-    await settle(card);
+    const card = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent" },
+      hass: hass,
+    });
 
     // Switch to the dedicated Photos tab: progressive pagination renders first 16,
     // Load more expands to 32, and Show all mounts all 70 thumbnails lazily
@@ -284,8 +266,6 @@ test("Lit Journal card prefers fetchWithAuth over auth/sign_path, uses Intersect
 
     card.remove();
   } finally {
-    URL.createObjectURL = origCreate;
-    URL.revokeObjectURL = origRevoke;
     globalThis.IntersectionObserver = origIO;
   }
 });
@@ -370,11 +350,10 @@ test("Lit Journal lightbox supports Prev/Next buttons, ArrowLeft/ArrowRight, bac
     },
   };
 
-  const card = new KrautControlJournalCard();
-  card.setConfig({ growbox: "Main Tent" });
-  document.body.appendChild(card);
-  card.hass = hass;
-  await settle(card);
+  const card = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Main Tent" },
+    hass: hass,
+  });
   const root = card.shadowRoot!;
 
   // Trigger image error on snapshot entry photo, note entry photo, and Photos gallery grid
@@ -459,17 +438,12 @@ test("Lit Journal lightbox supports Prev/Next buttons, ArrowLeft/ArrowRight, bac
   snapInlineBtn.click();
   await settle(card);
   assert.ok(root.querySelector(".jr-lightbox-dialog"));
-
-  card.remove();
 });
 
 test("Lit Journal exports Markdown, JSON, fallback ZIP URLs, scope toggling, and handles download errors", async () => {
   const wsCalls: Record<string, unknown>[] = [];
   const fetchedUrls: string[] = [];
-  const origCreate = URL.createObjectURL;
-  const origRevoke = URL.revokeObjectURL;
-  URL.createObjectURL = () => "blob:export-test";
-  URL.revokeObjectURL = () => {};
+  stubObjectUrls(() => "blob:export-test");
 
   let failExport = false;
   const basePayload = makeJournalPayload();
@@ -514,11 +488,10 @@ test("Lit Journal exports Markdown, JSON, fallback ZIP URLs, scope toggling, and
       },
     };
 
-    const card = new KrautControlJournalCard();
-    card.setConfig({ growbox: "Main Tent" });
-    document.body.appendChild(card);
-    card.hass = hass;
-    await settle(card);
+    const card = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent" },
+      hass: hass,
+    });
     const root = card.shadowRoot!;
 
     // Open dedicated Export drawer
@@ -604,8 +577,6 @@ test("Lit Journal exports Markdown, JSON, fallback ZIP URLs, scope toggling, and
 
     card.remove();
   } finally {
-    URL.createObjectURL = origCreate;
-    URL.revokeObjectURL = origRevoke;
     dismissFallbackToast();
   }
 });
@@ -658,11 +629,10 @@ test("Lit Journal uses display_name everywhere and shows dynamic ZIP tooltip & a
     },
   };
 
-  const card = new KrautControlJournalCard();
-  card.setConfig({ growbox: "Main Tent" });
-  document.body.appendChild(card);
-  card.hass = hass;
-  await settle(card);
+  const card = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Main Tent" },
+    hass: hass,
+  });
 
   const root = card.shadowRoot!;
   // Run switcher shows display_name (never raw run-002), while title tooltip preserves run_id
@@ -728,8 +698,6 @@ test("Lit Journal uses display_name everywhere and shows dynamic ZIP tooltip & a
   await settle(card);
   const tipDisabled = root.querySelector<HTMLElement>('[data-zip-info-tooltip="true"]');
   assert.ok((tipDisabled?.getAttribute("text") || "").includes("disabled in options"));
-
-  card.remove();
 });
 
 test("Lit Journal multi-camera tabs, star filter, unified lightbox editing, edit-entry jump, and multi-photo composer", async () => {
@@ -742,7 +710,6 @@ test("Lit Journal multi-camera tabs, star filter, unified lightbox editing, edit
         entity_id: "camera.top",
         label: "Top View",
         slug: "camera_top",
-        is_primary: true,
         snapshot_count: 2,
         has_timelapse: true,
         timelapse_url:
@@ -753,7 +720,6 @@ test("Lit Journal multi-camera tabs, star filter, unified lightbox editing, edit
         entity_id: "image.side",
         label: "Side Canopy",
         slug: "image_side",
-        is_primary: false,
         snapshot_count: 2,
         has_timelapse: false,
         timelapse_url: null,
@@ -884,11 +850,10 @@ test("Lit Journal multi-camera tabs, star filter, unified lightbox editing, edit
     },
   };
 
-  const card = new KrautControlJournalCard();
-  card.setConfig({ growbox: "Main Tent" });
-  document.body.appendChild(card);
-  card.hass = hass;
-  await settle(card);
+  const card = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Main Tent" },
+    hass: hass,
+  });
   const root = card.shadowRoot!;
 
   // Multi-photo journal timeline row renders horizontal strip with 2 buttons
@@ -1008,15 +973,10 @@ test("Lit Journal multi-camera tabs, star filter, unified lightbox editing, edit
     "snapshots/main_tent/run_002/day014_top.jpg",
     "snapshots/main_tent/run_002/day014_side.jpg",
   ]);
-
-  card.remove();
 });
 
 test("Lit Journal resets on target change, preserves data on transient error, paginates picker, filters lightbox, guards caption save, and retries failed media", async () => {
-  const origCreateUrl = URL.createObjectURL;
-  const origRevokeUrl = URL.revokeObjectURL;
-  URL.createObjectURL = () => "blob:journal-media-ok";
-  URL.revokeObjectURL = () => {};
+  stubObjectUrls(() => "blob:journal-media-ok");
   try {
     const manySnaps = Array.from({ length: 30 }, (_, idx) => ({
       entry_id: `snap-e-${idx}`,
@@ -1045,7 +1005,6 @@ test("Lit Journal resets on target change, preserves data on transient error, pa
           entity_id: "camera.top",
           label: "Top",
           slug: "camera_top",
-          is_primary: true,
           snapshot_count: 15,
           has_timelapse: false,
           timelapse_url: null,
@@ -1055,7 +1014,6 @@ test("Lit Journal resets on target change, preserves data on transient error, pa
           entity_id: "camera.side",
           label: "Side",
           slug: "camera_side",
-          is_primary: false,
           snapshot_count: 15,
           has_timelapse: false,
           timelapse_url: null,
@@ -1111,11 +1069,10 @@ test("Lit Journal resets on target change, preserves data on transient error, pa
       },
     };
 
-    const card = new KrautControlJournalCard();
-    card.setConfig({ growbox: "Main Tent" });
-    document.body.appendChild(card);
-    card.hass = hass;
-    await settle(card);
+    const card = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent" },
+      hass: hass,
+    });
     const root = card.shadowRoot!;
 
     // 1) Transient reload error preserves loaded journal and shows inline error alert + retry
@@ -1210,8 +1167,7 @@ test("Lit Journal resets on target change, preserves data on transient error, pa
 
     card.remove();
   } finally {
-    URL.createObjectURL = origCreateUrl;
-    URL.revokeObjectURL = origRevokeUrl;
+    // URL stubs are auto-restored afterEach
   }
 });
 
@@ -1245,7 +1201,6 @@ test("Lit Journal Lightbox preserves focus on step, surfaces in-modal action err
         entity_id: "camera.top",
         label: "Top View",
         slug: "top",
-        is_primary: true,
         snapshot_count: 2,
         has_timelapse: false,
         timelapse_url: null,
@@ -1309,11 +1264,10 @@ test("Lit Journal Lightbox preserves focus on step, surfaces in-modal action err
     },
   };
 
-  const card = new KrautControlJournalCard();
-  card.setConfig({ growbox: "Tent A" });
-  document.body.appendChild(card);
-  card.hass = hass;
-  await settle(card);
+  const card = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Tent A" },
+    hass: hass,
+  });
   const root = card.shadowRoot!;
 
   // 1) Scope-aware ZIP availability hides ZIP button when scope="all" lacks export_zip_all_url
@@ -1383,8 +1337,6 @@ test("Lit Journal Lightbox preserves focus on step, surfaces in-modal action err
   rejectStaleMeta?.(new Error("Stale Tent A failure"));
   await settle(card);
   assert.equal(root.querySelector(".jr-feedback"), null);
-
-  card.remove();
 });
 
 test("Lit Journal Lightbox removes single photo from multi-photo/text entries via update_journal_entry, deletes photo-only/orphan entries via delete_journal_entry, surfaces delete errors in-modal, and reconciles standalone media", async () => {
@@ -1441,7 +1393,6 @@ test("Lit Journal Lightbox removes single photo from multi-photo/text entries vi
         entity_id: "camera.top",
         label: "Top View",
         slug: "top",
-        is_primary: true,
         snapshot_count: 3,
         has_timelapse: false,
         timelapse_url: null,
@@ -1451,7 +1402,6 @@ test("Lit Journal Lightbox removes single photo from multi-photo/text entries vi
         entity_id: "camera.side",
         label: "Side View",
         slug: "side",
-        is_primary: false,
         snapshot_count: 1,
         has_timelapse: false,
         timelapse_url: null,
@@ -1537,11 +1487,10 @@ test("Lit Journal Lightbox removes single photo from multi-photo/text entries vi
     },
   };
 
-  const card = new KrautControlJournalCard();
-  card.setConfig({ growbox: "Main Tent" });
-  document.body.appendChild(card);
-  card.hass = hass;
-  await settle(card);
+  const card = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Main Tent" },
+    hass: hass,
+  });
   pushCb!(payload);
   await settle(card);
   const root = card.shadowRoot!;
@@ -1648,19 +1597,15 @@ test("Lit Journal Lightbox removes single photo from multi-photo/text entries vi
     await settle(card);
     assert.equal(root.querySelector(".jr-lightbox-dialog"), null);
   } finally {
-    card.remove();
     dismissFallbackToast();
   }
 });
 
-test("M10/M12/H3: Lightbox edit-entry clears filters & handles Oldest-first pagination, Export reset guards stale downloads, Lightbox reconcile syncs entryId/metadata, and shared-photo UX distinguishes unlink vs permanent delete", async () => {
+test("Lightbox edit-entry clears filters & handles Oldest-first pagination, Export reset guards stale downloads, Lightbox reconcile syncs metadata, and shared-photo UX distinguishes unlink vs permanent delete", async () => {
   const pendingExports: Array<() => void> = [];
   const toasts: string[] = [];
   let pushCb: ((payload: unknown) => void) | undefined;
-  const origCreate = URL.createObjectURL;
-  const origRevoke = URL.revokeObjectURL;
-  URL.createObjectURL = () => "blob:m10-test";
-  URL.revokeObjectURL = () => {};
+  stubObjectUrls(() => "blob:lightbox-test");
   const onToast = (ev: Event): void => {
     toasts.push((ev as CustomEvent<{ message: string }>).detail.message);
   };
@@ -1758,11 +1703,10 @@ test("M10/M12/H3: Lightbox edit-entry clears filters & handles Oldest-first pagi
     },
   };
 
-  const card = new KrautControlJournalCard();
-  card.setConfig({ growbox: "Main Tent", language: "en" });
-  document.body.appendChild(card);
-  card.hass = hass;
-  await settle(card);
+  const card = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Main Tent", language: "en" },
+    hass: hass,
+  });
   pushCb!(basePayload);
   await settle(card);
   const root = card.shadowRoot!;
@@ -1922,9 +1866,6 @@ test("M10/M12/H3: Lightbox edit-entry clears filters & handles Oldest-first pagi
   } finally {
     while (pendingExports.length) pendingExports.shift()!();
     window.removeEventListener("hass-notification", onToast);
-    URL.createObjectURL = origCreate;
-    URL.revokeObjectURL = origRevoke;
-    card.remove();
     dismissFallbackToast();
   }
 });

@@ -3,6 +3,7 @@
  * sub-block helpers for `custom:kraut-control-settings-card`.
  */
 
+import { slugifyFilename } from "../../export_client.ts";
 import {
   SETTINGS_CARD_I18N,
   type SettingsCardI18nKey,
@@ -21,8 +22,6 @@ import type {
 } from "../../types.ts";
 import { tCard } from "../shared.ts";
 
-export type SettingsFilterMode = "all" | "modified" | "live" | "expert";
-
 export interface SettingsCardConfig {
   type?: string;
   scope?: string;
@@ -37,11 +36,11 @@ export interface SettingsSubBlock {
   rows: SettingsRowItem[];
 }
 
-export interface SettingsCounts {
-  total: number;
-  modified: number;
-  live: number;
-  expert: number;
+export interface ScopedGroupEntry {
+  scopeId: string;
+  scopeLabel: string;
+  searchContext: string;
+  group: SettingsGroupPayload;
 }
 
 export interface SharedLungRoomScope {
@@ -481,6 +480,74 @@ export function partitionGroupRows(
   };
 }
 
+/**
+ * Enumerate configured settings groups across the active scope (or across the
+ * full catalog when `activeScopeId === null`), deduplicating shared Lung Rooms
+ * when `data.scope === "all"`.
+ */
+export function iterScopeGroups(
+  data: SettingsCatalogPayload,
+  sharedLungRooms: readonly SharedLungRoomScope[],
+  activeScopeId: string | null,
+  globalLabel: string,
+  lungRoomLabel: (name: string) => string,
+): ScopedGroupEntry[] {
+  const entries: ScopedGroupEntry[] = [];
+  const includeAll = activeScopeId === null;
+
+  if (data.global_group && (includeAll || activeScopeId === "global")) {
+    entries.push({
+      scopeId: "global",
+      scopeLabel: globalLabel,
+      searchContext: globalLabel,
+      group: data.global_group,
+    });
+    if (!includeAll) return entries;
+  }
+
+  for (const box of data.growboxes) {
+    if (!includeAll && box.entry_id !== activeScopeId) continue;
+    for (const grp of box.groups) {
+      if (!grp.configured) continue;
+      if (data.scope === "all" && findSharedLungRoomForGroup(grp, sharedLungRooms)) continue;
+      entries.push({
+        scopeId: box.entry_id,
+        scopeLabel: box.name,
+        searchContext: box.name,
+        group: grp,
+      });
+    }
+    if (!includeAll) return entries;
+  }
+
+  for (const lr of sharedLungRooms) {
+    if (!includeAll && lr.scopeId !== activeScopeId) continue;
+    const label = lungRoomLabel(lr.name);
+    entries.push({
+      scopeId: lr.scopeId,
+      scopeLabel: label,
+      searchContext: `${label} ${lr.sharedTents.join(" ")}`,
+      group: lr.group,
+    });
+    if (!includeAll) return entries;
+  }
+
+  return entries;
+}
+
+/** Find a row by its unique catalog ID across global and growbox groups. */
+export function findCatalogRow(
+  data: SettingsCatalogPayload | null,
+  rowId: string,
+): SettingsRowItem | null {
+  if (!data?.found) return null;
+  for (const { group } of iterScopeGroups(data, [], null, "", (n) => n)) {
+    const match = group.rows.find((row) => row.id === rowId);
+    if (match) return match;
+  }
+  return null;
+}
+
 /** Collect all rows actively limiting actuators across the current catalog scope. */
 export function collectActiveLimitRows(
   data: SettingsCatalogPayload,
@@ -489,87 +556,21 @@ export function collectActiveLimitRows(
   globalLabel: string,
   lungRoomLabel: (name: string) => string,
 ): ActiveLimitJumpItem[] {
+  const scopeFilter = data.scope === "all" ? activeScopeId : null;
   const items: ActiveLimitJumpItem[] = [];
-  const scanGrowbox = (box: SettingsGrowboxPayload) => {
-    for (const grp of box.groups) {
-      if (!grp.configured) continue;
-      if (data.scope === "all" && findSharedLungRoomForGroup(grp, sharedLungRooms)) continue;
-      for (const row of grp.rows) {
-        if (isRowActiveLimit(row)) {
-          items.push({
-            scopeId: box.entry_id,
-            scopeLabel: box.name,
-            groupKey: grp.key,
-            row,
-          });
-        }
-      }
-    }
-  };
-
-  if (data.scope !== "all" || activeScopeId === null) {
-    for (const box of data.growboxes) scanGrowbox(box);
-    for (const lr of sharedLungRooms) {
-      for (const row of lr.group.rows) {
-        if (isRowActiveLimit(row)) {
-          items.push({
-            scopeId: lr.scopeId,
-            scopeLabel: lungRoomLabel(lr.name),
-            groupKey: lr.group.key,
-            row,
-          });
-        }
-      }
-    }
-    if (data.global_group) {
-      for (const row of data.global_group.rows) {
-        if (isRowActiveLimit(row)) {
-          items.push({
-            scopeId: "global",
-            scopeLabel: globalLabel,
-            groupKey: data.global_group.key,
-            row,
-          });
-        }
-      }
-    }
-    return items;
-  }
-
-  // Scope-local active limits for the selected scope.
-  if (activeScopeId === "global") {
-    if (data.global_group) {
-      for (const row of data.global_group.rows) {
-        if (isRowActiveLimit(row)) {
-          items.push({
-            scopeId: "global",
-            scopeLabel: globalLabel,
-            groupKey: data.global_group.key,
-            row,
-          });
-        }
-      }
-    }
-    return items;
-  }
-
-  const sharedLr = sharedLungRooms.find((r) => r.scopeId === activeScopeId);
-  if (sharedLr) {
-    for (const row of sharedLr.group.rows) {
+  for (const { scopeId, scopeLabel, group } of iterScopeGroups(
+    data,
+    sharedLungRooms,
+    scopeFilter,
+    globalLabel,
+    lungRoomLabel,
+  )) {
+    for (const row of group.rows) {
       if (isRowActiveLimit(row)) {
-        items.push({
-          scopeId: sharedLr.scopeId,
-          scopeLabel: lungRoomLabel(sharedLr.name),
-          groupKey: sharedLr.group.key,
-          row,
-        });
+        items.push({ scopeId, scopeLabel, groupKey: group.key, row });
       }
     }
-    return items;
   }
-
-  const box = data.growboxes.find((b) => b.entry_id === activeScopeId);
-  if (box) scanGrowbox(box);
   return items;
 }
 
@@ -582,59 +583,24 @@ export function searchCatalogAcrossScopes(
   lungRoomLabel: (name: string) => string,
 ): SearchGroupMatch[] {
   const matches: SearchGroupMatch[] = [];
-  if (data.global_group) {
-    const rows = filterGroupRows(data.global_group, "all", query, globalLabel);
+  const effectiveShared = data.scope === "all" ? sharedLungRooms : [];
+  for (const { scopeId, scopeLabel, searchContext, group } of iterScopeGroups(
+    data,
+    effectiveShared,
+    null,
+    globalLabel,
+    lungRoomLabel,
+  )) {
+    const rows = filterGroupRows(group, query, searchContext);
     if (rows.length > 0) {
-      matches.push({
-        scopeId: "global",
-        breadcrumb: globalLabel,
-        group: data.global_group,
-        rows,
-      });
-    }
-  }
-  for (const box of data.growboxes) {
-    for (const grp of box.groups) {
-      if (!grp.configured) continue;
-      if (data.scope === "all" && findSharedLungRoomForGroup(grp, sharedLungRooms)) continue;
-      const rows = filterGroupRows(grp, "all", query, box.name);
-      if (rows.length > 0) {
-        matches.push({
-          scopeId: box.entry_id,
-          breadcrumb: box.name,
-          group: grp,
-          rows,
-        });
-      }
-    }
-  }
-  if (data.scope === "all") {
-    for (const lr of sharedLungRooms) {
-      const ctxLabel = `${lungRoomLabel(lr.name)} ${lr.sharedTents.join(" ")}`;
-      const rows = filterGroupRows(lr.group, "all", query, ctxLabel);
-      if (rows.length > 0) {
-        matches.push({
-          scopeId: lr.scopeId,
-          breadcrumb: lungRoomLabel(lr.name),
-          group: lr.group,
-          rows,
-        });
-      }
+      matches.push({ scopeId, breadcrumb: scopeLabel, group, rows });
     }
   }
   return matches;
 }
 
-/** Return true when `row` matches the selected filter chip and multi-token search query. */
-function rowMatchesFilterAndSearch(
-  row: SettingsRowItem,
-  filterMode: SettingsFilterMode,
-  query: string,
-  tierContext = "",
-): boolean {
-  if (filterMode === "modified" && !row.is_modified) return false;
-  if (filterMode === "live" && row.source !== "live_control") return false;
-  if (filterMode === "expert" && !row.is_expert) return false;
+/** Return true when `row` matches the multi-token search query. */
+function rowMatchesSearch(row: SettingsRowItem, query: string, tierContext = ""): boolean {
   if (!query.trim()) return true;
 
   const haystack = [
@@ -651,28 +617,14 @@ function rowMatchesFilterAndSearch(
   return matchesSearchTokens(haystack, query);
 }
 
-/** Filter a single group's rows while preserving group metadata. */
+/** Filter a single group's rows by search query while preserving group metadata. */
 export function filterGroupRows(
   group: SettingsGroupPayload,
-  filterMode: SettingsFilterMode,
   query: string,
   tierContext = "",
 ): SettingsRowItem[] {
   const ctx = `${tierContext} ${group.title}`.trim();
-  return group.rows.filter((row) => rowMatchesFilterAndSearch(row, filterMode, query, ctx));
-}
-
-/** Aggregate total/modified/live/expert counts across a set of rows. */
-export function countSettingsRows(rows: readonly SettingsRowItem[]): SettingsCounts {
-  let modified = 0;
-  let live = 0;
-  let expert = 0;
-  for (const row of rows) {
-    if (row.is_modified) modified += 1;
-    if (row.source === "live_control") live += 1;
-    if (row.is_expert) expert += 1;
-  }
-  return { total: rows.length, modified, live, expert };
+  return group.rows.filter((row) => rowMatchesSearch(row, query, ctx));
 }
 
 /** Group rows into contiguous sub-blocks (e.g. per irrigation zone, curing jar, or recipe). */
@@ -832,11 +784,7 @@ export function formatImportValidationCode(
 
 /** Build a clean filename for downloading per-growbox settings JSON. */
 export function buildExportFilename(growboxName: string): string {
-  const slug = growboxName
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  return `kraut-control-settings-${slug || "growbox"}.json`;
+  return `kraut-control-settings-${slugifyFilename(growboxName)}.json`;
 }
 
 export type ParsedImportJson =

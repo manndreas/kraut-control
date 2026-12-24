@@ -65,6 +65,18 @@ const C = {
   purpleSoft: "#efe8f8",
 };
 
+const SUBSTRATE_BY_KEY = Object.fromEntries(FALLBACK_SUBSTRATES.map((s) => [s.substrate, s]));
+
+function parseNumericRange(rangeStr) {
+  const parts = String(rangeStr)
+    .split(/[–-]/)
+    .map((v) => Number.parseFloat(v.trim()));
+  if (parts.length !== 2 || parts.some((v) => !Number.isFinite(v))) {
+    throw new Error(`Invalid numeric range: ${rangeStr}`);
+  }
+  return parts;
+}
+
 function escXml(str) {
   return String(str)
     .replace(/&/g, "&amp;")
@@ -73,11 +85,40 @@ function escXml(str) {
     .replace(/"/g, "&quot;");
 }
 
-function wrapDiagram({ width, contentBottom, height, title, subtitle, footer, body, defs = "" }) {
-  const totalHeight =
-    contentBottom !== undefined
-      ? contentBottom + LAYOUT.footerGap + LAYOUT.footerPadBottom
-      : height;
+function arrowMarker(id, fill, { size = 6.5, refX = 8, tipX = 9, reverse = false } = {}) {
+  const path = reverse ? `M10 1 L${10 - tipX} 5 L10 9 Z` : `M0 1 L${tipX} 5 L0 9 Z`;
+  return `<marker id="${id}" viewBox="0 0 10 10" refX="${refX}" refY="5" markerWidth="${size}" markerHeight="${size}" orient="auto"><path d="${path}" fill="${fill}"/></marker>`;
+}
+
+function panelCard({
+  x,
+  y,
+  width,
+  height,
+  fill = C.card,
+  stroke = C.borderSoft,
+  title = "",
+  titleX,
+  titleY,
+  titleAnchor = "middle",
+}) {
+  const rect = `<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="10" fill="${fill}" stroke="${stroke}" stroke-width="1.2"/>`;
+  if (!title) return rect;
+  const tx = titleX ?? x + width / 2;
+  const ty = titleY ?? y + 22;
+  const anchorAttr = titleAnchor ? ` text-anchor="${titleAnchor}"` : "";
+  return `${rect}\n  <text x="${tx}" y="${ty}"${anchorAttr} font-size="${TYPE.panelTitle}" font-weight="700" fill="${C.ink}">${title}</text>`;
+}
+
+function drawAxes({ x, yTop, yBottom, width, strokeWidth = 1.3 }) {
+  return (
+    `<line x1="${x}" y1="${yTop}" x2="${x}" y2="${yBottom}" stroke="${C.ink}" stroke-width="${strokeWidth}"/>\n` +
+    `  <line x1="${x}" y1="${yBottom}" x2="${x + width}" y2="${yBottom}" stroke="${C.ink}" stroke-width="${strokeWidth}"/>`
+  );
+}
+
+function wrapDiagram({ width, contentBottom, title, subtitle, footer, body, defs = "" }) {
+  const totalHeight = contentBottom + LAYOUT.footerGap + LAYOUT.footerPadBottom;
   const footerY = totalHeight - LAYOUT.footerPadBottom;
   const foot =
     footer ||
@@ -140,7 +181,7 @@ function miniSugarLeaf(cx, cy, len, w, rot, fill, stroke) {
 }
 
 /**
- * Calm, closed 6-bract nested botanical cannabis cola (Variant 1: Nested Bract Cone)
+ * Calm, closed 6-bract nested botanical kraut cola (Variant 1: Nested Bract Cone)
  * for chapter diagrams (Ch. 00, Ch. 01 & Ch. 06).
  */
 function miniColaCluster(cx, cy, scale = 1, tone = "green") {
@@ -304,9 +345,9 @@ function buildSymptomSheet({ title, subtitle, cols, items }) {
 
 function buildCh00TentAirflow() {
   const defs = `
-    <marker id="arr-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1 L9 5 L0 9 Z" fill="${C.blue}"/></marker>
-    <marker id="arr-t" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1 L9 5 L0 9 Z" fill="${C.teal}"/></marker>
-    <marker id="arr-o" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1 L9 5 L0 9 Z" fill="${C.orange}"/></marker>
+    ${arrowMarker("arr-b", C.blue)}
+    ${arrowMarker("arr-t", C.teal, { size: 6 })}
+    ${arrowMarker("arr-o", C.orange)}
     <linearGradient id="led-beam" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#f7d154" stop-opacity="0.34"/>
       <stop offset="100%" stop-color="#f7d154" stop-opacity="0.02"/>
@@ -419,8 +460,7 @@ function buildCh00TentAirflow() {
   <text x="522" y="235" text-anchor="middle" font-size="${TYPE.small}" fill="${C.muted}">Shaded · Leaf VPD</text>
 
   <!-- Right Side Safety & Sensor Legend Card -->
-  <rect x="624" y="166" width="196" height="228" rx="10" fill="${C.card}" stroke="${C.border}" stroke-width="1.2"/>
-  <text x="638" y="191" font-size="${TYPE.panelTitle}" font-weight="700" fill="${C.ink}">Key Setup Principles</text>
+  ${panelCard({ x: 624, y: 166, width: 196, height: 228, stroke: C.border, title: "Key Setup Principles", titleX: 638, titleY: 191, titleAnchor: "" })}
   ${principles}
   `;
 
@@ -624,8 +664,7 @@ function buildCh02PpfdDli() {
 
   const body = `
   <!-- Left Panel: LED Height & Canopy PPFD Map -->
-  <rect x="20" y="76" width="324" height="300" rx="10" fill="${C.card}" stroke="${C.borderSoft}" stroke-width="1.2"/>
-  <text x="182" y="98" text-anchor="middle" font-size="${TYPE.panelTitle}" font-weight="700" fill="${C.ink}">LED Hanging Height &amp; PPFD Map</text>
+  ${panelCard({ x: 20, y: 76, width: 324, height: 300, title: "LED Hanging Height &amp; PPFD Map" })}
   <text x="182" y="114" text-anchor="middle" font-size="${TYPE.body}" fill="${C.muted}">µmol/m²/s at canopy · center hotspot vs. edges</text>
 
   <polygon points="84,144 280,144 312,194 52,194" fill="url(#c2-glow)"/>
@@ -641,8 +680,7 @@ function buildCh02PpfdDli() {
   <text x="182" y="363" text-anchor="middle" font-size="${TYPE.body}" font-weight="600" fill="${C.green}">KrautControl auto-dims at ≥ 31 °C (P1 thermal guard)</text>
 
   <!-- Right Panel: DLI vs PPFD Chart -->
-  <rect x="360" y="76" width="460" height="300" rx="10" fill="#ffffff" stroke="${C.borderSoft}" stroke-width="1.2"/>
-  <text x="590" y="98" text-anchor="middle" font-size="${TYPE.panelTitle}" font-weight="700" fill="${C.ink}">DLI = PPFD × Hours × 0.0036</text>
+  ${panelCard({ x: 360, y: 76, width: 460, height: 300, fill: "#ffffff", title: "DLI = PPFD × Hours × 0.0036" })}
 
   <!-- Shaded Target Bands -->
   <rect x="${px0}" y="${yOf(18).toFixed(1)}" width="${pw}" height="${(yOf(12) - yOf(18)).toFixed(1)}" fill="#e3f3e6"/>
@@ -657,8 +695,7 @@ function buildCh02PpfdDli() {
   <text x="${px0 + 8}" y="${yOf(56.5).toFixed(1)}" text-anchor="start" font-size="${TYPE.small}" font-weight="600" fill="${C.red}">&gt; 50 (CO₂ / stress)</text>
 
   <!-- Axes -->
-  <line x1="${px0}" y1="${py0 - ph}" x2="${px0}" y2="${py0}" stroke="${C.ink}" stroke-width="1.3"/>
-  <line x1="${px0}" y1="${py0}" x2="${px0 + pw}" y2="${py0}" stroke="${C.ink}" stroke-width="1.3"/>
+  ${drawAxes({ x: px0, yTop: py0 - ph, yBottom: py0, width: pw })}
 
   <!-- X ticks -->
   ${[0, 200, 400, 600, 800, 1000]
@@ -759,13 +796,12 @@ function buildCh03VpdCoupled() {
     .join("");
 
   const defs = `
-    <marker id="v3-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1 L9 5 L0 9 Z" fill="${C.green}"/></marker>
+    ${arrowMarker("v3-arr", C.green)}
   `;
 
   const body = `
   <!-- Left Panel: Leaf VPD Heatmap -->
-  <rect x="20" y="76" width="392" height="306" rx="10" fill="${C.card}" stroke="${C.borderSoft}" stroke-width="1.2"/>
-  <text x="216" y="98" text-anchor="middle" font-size="${TYPE.panelTitle}" font-weight="700" fill="${C.ink}">Leaf VPD Map (kPa · T_leaf = T_air − 1.5 °C)</text>
+  ${panelCard({ x: 20, y: 76, width: 392, height: 306, title: "Leaf VPD Map (kPa · T_leaf = T_air − 1.5 °C)" })}
   ${tempLabels}
   ${rhLabels}
   ${cells}
@@ -782,8 +818,7 @@ function buildCh03VpdCoupled() {
   <text x="216" y="370" text-anchor="middle" font-size="${TYPE.body}" fill="${C.subtle}">(IR leaf probe or dynamic day/night offset)</text>
 
   <!-- Right Panel: Coupled 3-Zone g/m3 Exchange -->
-  <rect x="428" y="76" width="392" height="306" rx="10" fill="#ffffff" stroke="${C.borderSoft}" stroke-width="1.2"/>
-  <text x="624" y="98" text-anchor="middle" font-size="${TYPE.panelTitle}" font-weight="700" fill="${C.ink}">Coupled 3-Zone Air Exchange (g/m³ Check)</text>
+  ${panelCard({ x: 428, y: 76, width: 392, height: 306, fill: "#ffffff", title: "Coupled 3-Zone Air Exchange (g/m³ Check)" })}
 
   <!-- Outdoor -->
   <rect x="446" y="114" width="356" height="60" rx="9" fill="${C.blueSoft}" stroke="#9ec5e3" stroke-width="1.2"/>
@@ -832,12 +867,11 @@ function buildCh04Dryback() {
   const xOf = (hr) => x0 + (hr / 48) * w;
   const yOf = (vwc) => y0 - ((vwc - 20) / 55) * h; // 20%..75%
 
-  const subByKey = Object.fromEntries(FALLBACK_SUBSTRATES.map((s) => [s.substrate, s]));
   const fmtVwc = (s) =>
     `${s.veg_vwc_pct[0]}–${s.veg_vwc_pct[1]}% veg / ${s.flower_vwc_pct[0]}–${s.flower_vwc_pct[1]}% flw`;
-  const cocoLabel = fmtVwc(subByKey.coco_rockwool);
-  const livingLabel = fmtVwc(subByKey.living_soil);
-  const soilLabel = fmtVwc(subByKey.standard_soil);
+  const cocoLabel = fmtVwc(SUBSTRATE_BY_KEY.coco_rockwool);
+  const livingLabel = fmtVwc(SUBSTRATE_BY_KEY.living_soil);
+  const soilLabel = fmtVwc(SUBSTRATE_BY_KEY.standard_soil);
 
   const p = (hr, vwc) => `${xOf(hr).toFixed(1)} ${yOf(vwc).toFixed(1)}`;
 
@@ -908,8 +942,7 @@ function buildCh04Dryback() {
          <text x="${x0 - 8}" y="${(yOf(v) + 3.5).toFixed(1)}" text-anchor="end" font-size="${TYPE.body}" fill="${C.muted}">${v}%</text>`,
     )
     .join("")}
-  <line x1="${x0}" y1="${yTop}" x2="${x0}" y2="${y0}" stroke="${C.ink}" stroke-width="1.3"/>
-  <line x1="${x0}" y1="${y0}" x2="${x0 + w}" y2="${y0}" stroke="${C.ink}" stroke-width="1.3"/>
+  ${drawAxes({ x: x0, yTop, yBottom: y0, width: w })}
 
   ${[0, 6, 12, 18, 24, 30, 36, 42, 48]
     .map(
@@ -1018,13 +1051,18 @@ function buildCh05PhChart() {
     )
     .join("");
 
+  const cocoPhRange = SUBSTRATE_BY_KEY.coco_rockwool.i18n.en.ph_range;
+  const soilPhRange = SUBSTRATE_BY_KEY.standard_soil.i18n.en.ph_range;
+  const [cocoPhLo, cocoPhHi] = parseNumericRange(cocoPhRange);
+  const [soilPhLo, soilPhHi] = parseNumericRange(soilPhRange);
+
   const body = `
   <!-- Target Corridors (matching SUBSTRATE_PROFILES / FALLBACK_SUBSTRATES) -->
-  <rect x="${xOf(5.6).toFixed(1)}" y="${topY - 12}" width="${(xOf(6.2) - xOf(5.6)).toFixed(1)}" height="${chartBottom - topY + 14}" rx="5" fill="${C.blueSoft}" opacity="0.72" stroke="${C.blue}" stroke-width="1.2"/>
-  <rect x="${xOf(6.0).toFixed(1)}" y="${topY - 12}" width="${(xOf(6.8) - xOf(6.0)).toFixed(1)}" height="${chartBottom - topY + 14}" rx="5" fill="${C.greenSoft}" opacity="0.62" stroke="${C.green}" stroke-width="1.2"/>
+  <rect x="${xOf(cocoPhLo).toFixed(1)}" y="${topY - 12}" width="${(xOf(cocoPhHi) - xOf(cocoPhLo)).toFixed(1)}" height="${chartBottom - topY + 14}" rx="5" fill="${C.blueSoft}" opacity="0.72" stroke="${C.blue}" stroke-width="1.2"/>
+  <rect x="${xOf(soilPhLo).toFixed(1)}" y="${topY - 12}" width="${(xOf(soilPhHi) - xOf(soilPhLo)).toFixed(1)}" height="${chartBottom - topY + 14}" rx="5" fill="${C.greenSoft}" opacity="0.62" stroke="${C.green}" stroke-width="1.2"/>
 
-  <text x="${xOf(5.65).toFixed(1)}" y="84" text-anchor="middle" font-size="10.5" font-weight="700" fill="${C.blue}">Coco / Hydro (5.6–6.2)</text>
-  <text x="${xOf(6.55).toFixed(1)}" y="84" text-anchor="middle" font-size="10.5" font-weight="700" fill="${C.green}">Soil (6.0–6.8)</text>
+  <text x="${xOf(5.65).toFixed(1)}" y="84" text-anchor="middle" font-size="10.5" font-weight="700" fill="${C.blue}">Coco / Hydro (${cocoPhRange})</text>
+  <text x="${xOf(6.55).toFixed(1)}" y="84" text-anchor="middle" font-size="10.5" font-weight="700" fill="${C.green}">Soil (${soilPhRange})</text>
 
   ${phTicks}
   ${bars}
@@ -1283,8 +1321,7 @@ function buildCh08TrichomesDrying() {
 
   const body = `
   <!-- Left Panel: Trichome Maturity -->
-  <rect x="20" y="76" width="392" height="302" rx="10" fill="${C.card}" stroke="${C.borderSoft}" stroke-width="1.2"/>
-  <text x="216" y="98" text-anchor="middle" font-size="${TYPE.panelTitle}" font-weight="700" fill="${C.ink}">Trichome Maturity (60× Loupe on Calyx/Bract)</text>
+  ${panelCard({ x: 20, y: 76, width: 392, height: 302, title: "Trichome Maturity (60× Loupe on Calyx/Bract)" })}
   ${trichSvg}
   <rect x="35" y="298" width="362" height="64" rx="8" fill="${C.amberSoft}" stroke="#e3bc68" stroke-width="1.1"/>
   ${iconWarn(72, 315, C.amber)}
@@ -1293,8 +1330,7 @@ function buildCh08TrichomesDrying() {
   <text x="216" y="351" text-anchor="middle" font-size="${TYPE.body}" fill="${C.muted}">and mislead growers into harvesting prematurely.</text>
 
   <!-- Right Panel: 60/60 Drying & Curing Target Zone -->
-  <rect x="428" y="76" width="392" height="302" rx="10" fill="#ffffff" stroke="${C.borderSoft}" stroke-width="1.2"/>
-  <text x="624" y="98" text-anchor="middle" font-size="${TYPE.panelTitle}" font-weight="700" fill="${C.ink}">60/60 Drying &amp; Jar Curing Target Zone</text>
+  ${panelCard({ x: 428, y: 76, width: 392, height: 302, fill: "#ffffff", title: "60/60 Drying &amp; Jar Curing Target Zone" })}
 
   <!-- RH Scale Bar 45% -> 75% -->
   <text x="446" y="128" font-size="${TYPE.cardTitle}" font-weight="700" fill="${C.ink}">Relative Humidity Corridor (% RH @ 16–20 °C · Dark 0/24)</text>
@@ -1429,8 +1465,7 @@ function buildCh09Evidence() {
 
   const body = `
   <!-- Left Panel: Mathematically Flush Collinear Evidence Pyramid -->
-  <rect x="20" y="76" width="322" height="294" rx="10" fill="${C.card}" stroke="${C.borderSoft}" stroke-width="1.2"/>
-  <text x="${pyrCx}" y="98" text-anchor="middle" font-size="${TYPE.panelTitle}" font-weight="700" fill="${C.ink}">Horticultural Evidence Hierarchy</text>
+  ${panelCard({ x: 20, y: 76, width: 322, height: 294, title: "Horticultural Evidence Hierarchy", titleX: pyrCx })}
 
   <!-- Tier 1: Scientific / Peer-Reviewed -->
   <polygon points="${tierPoly(114, 196)}" fill="${C.green}"/>
@@ -1451,8 +1486,7 @@ function buildCh09Evidence() {
   <text x="${pyrCx}" y="334" text-anchor="middle" font-size="${TYPE.body}" font-weight="700" fill="#ffffff">Forum Lore &amp; Single Anecdotes</text>
 
   <!-- Right Panel: Myth Verdicts (top/bottom flush with Left Panel) -->
-  <rect x="358" y="76" width="462" height="294" rx="10" fill="#ffffff" stroke="${C.borderSoft}" stroke-width="1.2"/>
-  <text x="589" y="98" text-anchor="middle" font-size="${TYPE.panelTitle}" font-weight="700" fill="${C.ink}">Common Growing Claims — Evidence Check</text>
+  ${panelCard({ x: 358, y: 76, width: 462, height: 294, fill: "#ffffff", title: "Common Growing Claims — Evidence Check" })}
   ${mythCards}
   `;
 
@@ -1530,13 +1564,11 @@ function buildCh10ControlTheory() {
 
   const body = `
   <!-- Left Panel: P0-P4 Stack -->
-  <rect x="20" y="76" width="392" height="300" rx="10" fill="${C.card}" stroke="${C.borderSoft}" stroke-width="1.2"/>
-  <text x="216" y="98" text-anchor="middle" font-size="${TYPE.panelTitle}" font-weight="700" fill="${C.ink}">Deterministic Priority Preemption (P0 &gt; P4)</text>
+  ${panelCard({ x: 20, y: 76, width: 392, height: 300, title: "Deterministic Priority Preemption (P0 &gt; P4)" })}
   ${stackSvg}
 
   <!-- Right Panel: Pre-Dark Purge & Dew-Point Margin -->
-  <rect x="428" y="76" width="392" height="300" rx="10" fill="#ffffff" stroke="${C.borderSoft}" stroke-width="1.2"/>
-  <text x="624" y="98" text-anchor="middle" font-size="${TYPE.panelTitle}" font-weight="700" fill="${C.ink}">Lights-Off Dew-Point Margin &amp; Pre-Dark Purge</text>
+  ${panelCard({ x: 428, y: 76, width: 392, height: 300, fill: "#ffffff", title: "Lights-Off Dew-Point Margin &amp; Pre-Dark Purge" })}
 
   <!-- Lights-On, Purge Ribbon & Dark Region -->
   <rect x="${tx(0).toFixed(1)}" y="${gy - gh}" width="${(tx(0.32) - tx(0)).toFixed(1)}" height="${gh}" fill="#fffcf0"/>
@@ -1552,8 +1584,7 @@ function buildCh10ControlTheory() {
   <path d="M${tx(0.46).toFixed(1)} ${ty(23.5).toFixed(1)} Q${tx(0.58).toFixed(1)} ${ty(20.0).toFixed(1)} ${tx(1).toFixed(1)} ${ty(19.2).toFixed(1)} L${tx(1).toFixed(1)} ${ty(13.8).toFixed(1)} H${tx(0.5).toFixed(1)} L${tx(0.46).toFixed(1)} ${ty(13.9).toFixed(1)} Z" fill="#dff0e4" opacity="0.52"/>
 
   <!-- Axes & Y Ticks -->
-  <line x1="${gx}" y1="${gy - gh}" x2="${gx}" y2="${gy}" stroke="${C.ink}" stroke-width="1.2"/>
-  <line x1="${gx}" y1="${gy}" x2="${gx + gw}" y2="${gy}" stroke="${C.ink}" stroke-width="1.2"/>
+  ${drawAxes({ x: gx, yTop: gy - gh, yBottom: gy, width: gw, strokeWidth: 1.2 })}
   ${[12, 16, 20, 24, 28]
     .map(
       (deg) =>
@@ -1686,12 +1717,8 @@ function buildHowItWorks(theme) {
       <stop offset="0%" stop-color="${T.engineBg1}"/>
       <stop offset="100%" stop-color="${T.engineBg2}"/>
     </linearGradient>
-    <marker id="${pfx}-head" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M0 1 L9.5 5 L0 9 Z" fill="${T.accent}"/>
-    </marker>
-    <marker id="${pfx}-head-rev" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M10 1 L0.5 5 L10 9 Z" fill="${T.accent}"/>
-    </marker>
+    ${arrowMarker(`${pfx}-head`, T.accent, { size: 7, refX: 8.5, tipX: 9.5 })}
+    ${arrowMarker(`${pfx}-head-rev`, T.accent, { size: 7, refX: 1.5, tipX: 9.5, reverse: true })}
   </defs>
 
   <!-- Left Column: Inputs (3 uniform aligned cards, y=18, 140, 262 -> 18..370) -->

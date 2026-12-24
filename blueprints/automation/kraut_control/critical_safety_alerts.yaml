@@ -111,8 +111,6 @@ blueprint:
       description: >-
         Optional advisory notification when KrautControl suggests a manual
         intervention (such as opening a window or checking an appliance tank).
-        Requires enabling the Action hint active diagnostic binary sensor on
-        the growbox device.
       default: false
       selector:
         boolean: {}

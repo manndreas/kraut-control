@@ -17,7 +17,7 @@ import {
 } from "./helpers.ts";
 import type { RunTranslate } from "./render_energy.ts";
 
-export interface RenderCarbonFilterContext {
+interface RenderCarbonFilterContext {
   data: RunOverviewPayload;
   akf: RunCarbonFilterPayload;
   lang: string;
@@ -27,8 +27,8 @@ export interface RenderCarbonFilterContext {
   t: RunTranslate;
   onRequestReset: () => void;
   onOpenMoreInfo: (entityId: string | null | undefined) => void;
-  renderActionError: () => TemplateResult | typeof nothing;
-  renderConfirmBar: () => TemplateResult | typeof nothing;
+  actionErrorTpl: TemplateResult | typeof nothing;
+  confirmBarTpl: TemplateResult | typeof nothing;
 }
 
 export function renderCarbonFilterBlock(ctx: RenderCarbonFilterContext): TemplateResult {
@@ -41,8 +41,8 @@ export function renderCarbonFilterBlock(ctx: RenderCarbonFilterContext): Templat
     t,
     onRequestReset,
     onOpenMoreInfo,
-    renderActionError,
-    renderConfirmBar,
+    actionErrorTpl,
+    confirmBarTpl,
   } = ctx;
 
   const tone = akfTone(akf.status);
@@ -157,8 +157,8 @@ export function renderCarbonFilterBlock(ctx: RenderCarbonFilterContext): Templat
         }
       </div>
 
-      ${renderActionError()}
-      ${renderConfirmBar()}
+      ${actionErrorTpl}
+      ${confirmBarTpl}
     </div>
   `;
 }

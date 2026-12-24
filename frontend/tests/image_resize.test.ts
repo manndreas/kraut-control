@@ -1,13 +1,10 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it, test, vi } from "vitest";
 
-import { setupDom } from "./dom_helper.ts";
-
-setupDom();
-
-const { computeScaledDimensions, resizeImageFileToJpegBase64 } = await import(
-  "../src/cards/field_guide/image_resize.ts"
-);
+import {
+  computeScaledDimensions,
+  resizeImageFileToJpegBase64,
+} from "../src/cards/field_guide/image_resize.ts";
 
 const origFileReader = globalThis.FileReader;
 const origImage = globalThis.Image;

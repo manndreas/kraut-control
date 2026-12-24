@@ -68,7 +68,6 @@ class IrrigationZonePayload(TypedDict):
     pulse_seconds: float
     effective_pulse_seconds: float
     pulse_cap_reason: NotRequired[IrrigationPulseCapReason | None]
-    interval_hours: float
     nutrient_drift: bool
     reservoir_empty: bool
     leak_detected: bool

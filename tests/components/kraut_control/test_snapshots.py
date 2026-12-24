@@ -40,9 +40,9 @@ from custom_components.kraut_control.const import (
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
-    docs_git_ref,
 )
 from custom_components.kraut_control.diagnostics import async_get_config_entry_diagnostics
+from custom_components.kraut_control.docs_links import docs_git_ref
 from custom_components.kraut_control.frontend import build_dashboard_config
 
 from ._helpers import make_growbox_entry

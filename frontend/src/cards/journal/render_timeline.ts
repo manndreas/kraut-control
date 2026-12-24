@@ -20,7 +20,7 @@ import {
   type MacroTimelineModel,
 } from "./timeline.ts";
 
-export interface PhaseProgressProps {
+interface PhaseProgressProps {
   model: MacroTimelineModel;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
   selectedPhaseFilter: string | null;
@@ -57,7 +57,7 @@ export function renderPhaseProgress(props: PhaseProgressProps): TemplateResult |
   `;
 }
 
-export interface CalendarDrawerProps {
+interface CalendarDrawerProps {
   open: boolean;
   model: MacroTimelineModel;
   lang: string;
@@ -184,7 +184,7 @@ export function renderCalendarDrawer(props: CalendarDrawerProps): TemplateResult
   `;
 }
 
-export interface DaySummaryProps {
+interface DaySummaryProps {
   bucket: GrowDayBucket | undefined;
   lang: string;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
@@ -243,7 +243,7 @@ export function renderDaySummary(props: DaySummaryProps): TemplateResult | typeo
   `;
 }
 
-export interface PaginationProps {
+interface PaginationProps {
   shown: number;
   total: number;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
@@ -282,7 +282,7 @@ export function renderPaginationFooter(props: PaginationProps): TemplateResult |
   `;
 }
 
-export interface PhotoGalleryProps {
+interface PhotoGalleryProps {
   run: JournalRunSummary;
   cameras: readonly JournalCameraMeta[];
   selectedCameraId: string | null;
@@ -491,12 +491,12 @@ export function renderPhotoGallery(props: PhotoGalleryProps): TemplateResult {
                       </span>
                       ${
                         snap.starred
-                          ? html`<span class="jr-sr-only"> · ${L.filter_starred}</span>`
+                          ? html`<span class="kc-sr-only"> · ${L.filter_starred}</span>`
                           : nothing
                       }
                       ${
                         snap.exclude_from_timelapse
-                          ? html`<span class="jr-sr-only"> · ${L.excluded_from_timelapse_badge}</span>`
+                          ? html`<span class="kc-sr-only"> · ${L.excluded_from_timelapse_badge}</span>`
                           : nothing
                       }
                       ${

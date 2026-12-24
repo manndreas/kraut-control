@@ -1,22 +1,20 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 
-import type { HomeAssistant, LightCyclePayload } from "../src/types.ts";
-import { settle, setupDom } from "./dom_helper.ts";
-
-setupDom();
-
-const {
-  KrautControlLightCycleCard,
-  splitIntervalSegments,
-  splitWindowSegments,
+import {
   computeLightCycleGeometry,
+  computeLiveLocalMinutes,
+  computeMinutesUntilTransition,
   formatCountdownMinutes,
   formatLightLiveReadout,
   formatRampWindows,
-  computeLiveLocalMinutes,
-  computeMinutesUntilTransition,
-} = await import("../src/cards/light_cycle/light-cycle-card.ts");
+  KrautControlLightCycleCard,
+  splitIntervalSegments,
+  splitWindowSegments,
+} from "../src/cards/light_cycle/light-cycle-card.ts";
+import type { HomeAssistant, LightCyclePayload } from "../src/types.ts";
+import { createMockHass, mountCard, settle } from "./dom_helper.ts";
+import { makeLightCyclePayload } from "./fixtures/payloads.ts";
 
 test("light cycle pure geometry handles normal, overnight wrap, 0/24, 24/0, and countdowns", () => {
   assert.deepEqual(splitIntervalSegments(600, 720), [{ startMin: 600, endMin: 1320 }]);
@@ -170,20 +168,17 @@ test("Lit Light Cycle card hydrates via WS and renders 24h SVG, flowering guard,
       payloads[Math.min(callIdx++, payloads.length - 1)] as T,
   };
 
-  const el = document.createElement("kraut-control-light-cycle-card") as InstanceType<
-    typeof KrautControlLightCycleCard
-  >;
-  document.body.appendChild(el);
-  el.setConfig({ growbox: "Blütezelt", show_header: true });
-  el.hass = hass;
-  await settle(el);
+  const el = await mountCard(KrautControlLightCycleCard, {
+    config: { growbox: "Blütezelt", show_header: true },
+    hass: hass,
+  });
 
   const root = el.shadowRoot!;
   const svgEl = root.querySelector("svg.lc-svg");
   assert.ok(svgEl);
   // Hour labels and live clock render as crisp HTML (not shrunken SVG <text>)
   assert.equal(svgEl.querySelectorAll("text").length, 0);
-  const axisRow = root.querySelector(".lc-axis-row");
+  const axisRow = root.querySelector(".kc-x-axis");
   assert.ok(axisRow);
   assert.ok(axisRow.textContent!.includes("00:00"));
   assert.ok(axisRow.textContent!.includes("12:00"));
@@ -223,8 +218,6 @@ test("Lit Light Cycle card hydrates via WS and renders 24h SVG, flowering guard,
   };
   await settle(el);
   assert.ok(root.textContent!.includes("Dauerhaft dunkel (0/24)"));
-
-  el.remove();
 });
 
 test("Lit Light Cycle card avoids hass churn re-renders, handles asymmetric ramps and WS error backoff", async () => {
@@ -260,45 +253,38 @@ test("Lit Light Cycle card avoids hass churn re-renders, handles asymmetric ramp
     },
   };
 
-  const el = document.createElement("kraut-control-light-cycle-card") as InstanceType<
-    typeof KrautControlLightCycleCard
-  >;
-  document.body.appendChild(el);
-  try {
-    el.setConfig({ growbox: "Ramp Tent" });
-    el.hass = hass;
-    await settle(el);
-    assert.equal(wsCalls, 1);
+  const el = await mountCard(KrautControlLightCycleCard, {
+    config: { growbox: "Ramp Tent" },
+    hass: hass,
+  });
+  assert.equal(wsCalls, 1);
 
-    // Rapid unrelated hass updates during error backoff must NOT storm WS
-    el.hass = { ...hass, states: { ...hass.states, "sensor.unrelated": { state: "1" } } };
-    el.hass = { ...hass, states: { ...hass.states, "sensor.unrelated": { state: "2" } } };
-    await settle(el);
-    assert.equal(wsCalls, 1);
+  // Rapid unrelated hass updates during error backoff must NOT storm WS
+  el.hass = { ...hass, states: { ...hass.states, "sensor.unrelated": { state: "1" } } };
+  el.hass = { ...hass, states: { ...hass.states, "sensor.unrelated": { state: "2" } } };
+  await settle(el);
+  assert.equal(wsCalls, 1);
 
-    // Explicit config change resets backoff & renders sunset-only 30 min ramp (not 0 min!)
-    shouldFail = false;
-    el.setConfig({ growbox: "Ramp Tent", show_header: false });
-    await settle(el);
-    assert.equal(wsCalls, 2);
-    const txt = el.shadowRoot!.textContent || "";
-    assert.match(txt, /Ramp:\s*30 min/);
-    assert.doesNotMatch(txt, /Ramp:\s*0 min/);
+  // Explicit config change resets backoff & renders sunset-only 30 min ramp (not 0 min!)
+  shouldFail = false;
+  el.setConfig({ growbox: "Ramp Tent", show_header: false });
+  await settle(el);
+  assert.equal(wsCalls, 2);
+  const txt = el.shadowRoot!.textContent || "";
+  assert.match(txt, /Ramp:\s*30 min/);
+  assert.doesNotMatch(txt, /Ramp:\s*0 min/);
 
-    // Unrelated hass update after load must NOT trigger WS or re-render
-    let updates = 0;
-    const origUpdate = el.requestUpdate.bind(el);
-    el.requestUpdate = (...args: Parameters<typeof origUpdate>) => {
-      updates += 1;
-      return origUpdate(...args);
-    };
-    el.hass = { ...hass, states: { ...hass.states, "sensor.unrelated": { state: "3" } } };
-    await settle(el);
-    assert.equal(wsCalls, 2);
-    assert.equal(updates, 0);
-  } finally {
-    el.remove();
-  }
+  // Unrelated hass update after load must NOT trigger WS or re-render
+  let updates = 0;
+  const origUpdate = el.requestUpdate.bind(el);
+  el.requestUpdate = (...args: Parameters<typeof origUpdate>) => {
+    updates += 1;
+    return origUpdate(...args);
+  };
+  el.hass = { ...hass, states: { ...hass.states, "sensor.unrelated": { state: "3" } } };
+  await settle(el);
+  assert.equal(wsCalls, 2);
+  assert.equal(updates, 0);
 });
 
 test("formatLightLiveReadout formats read-only grow-light state & live wattage", async () => {
@@ -341,65 +327,53 @@ test("formatLightLiveReadout formats read-only grow-light state & live wattage",
   // Card renders read-only lamp chip and refreshes when quantized power sensor changes
   let wsCalls = 0;
   let watt = 75.0;
-  const makeHass = (powerStr: string): HomeAssistant => ({
-    language: "de",
-    states: {
-      "sensor.t_status": { state: "optimal", attributes: { is_lights_on: true } },
-      "sensor.light_w": { state: powerStr },
-    },
-    callWS: async <T>(): Promise<T> => {
-      wsCalls += 1;
-      return {
-        found: true,
-        entry_id: "e1",
-        growbox: "Tent",
-        language: "de",
-        has_grow_light: true,
-        is_dimmable: false,
-        status_entity_id: "sensor.t_status",
-        light_power_sensor_entity_id: "sensor.light_w",
-        mode: "normal",
-        is_lights_on: true,
-        actual_light_is_on: true,
-        current_light_power_w: watt,
-        lights_on_time: "10:00",
-        lights_off_time: "04:00",
-        lights_on_minutes: 600,
-        hours_on: 18,
-        hours_off: 6,
-        server_now_utc: "2026-12-17T12:00:00+00:00",
-        server_local_minutes: 720,
-        labels: { lamp_label: "Lampe", state_on: "An", state_off: "Aus" },
-      } as T;
-    },
+  const buildHass = (powerStr: string): HomeAssistant =>
+    createMockHass({
+      language: "de",
+      states: {
+        "sensor.t_status": { state: "optimal", attributes: { is_lights_on: true } },
+        "sensor.light_w": { state: powerStr },
+      },
+      payload: () => {
+        wsCalls += 1;
+        return makeLightCyclePayload({
+          growbox: "Tent",
+          language: "de",
+          is_dimmable: false,
+          status_entity_id: "sensor.t_status",
+          light_power_sensor_entity_id: "sensor.light_w",
+          current_light_pct: undefined,
+          current_light_power_w: watt,
+          lights_on_time: "10:00",
+          lights_off_time: "04:00",
+          lights_on_minutes: 600,
+          sunrise_ramp_minutes: undefined,
+          sunset_ramp_minutes: undefined,
+          pre_dark_purge_minutes: undefined,
+          server_now_utc: "2026-12-17T12:00:00+00:00",
+        });
+      },
+    }).hass;
+
+  const el = await mountCard(KrautControlLightCycleCard, {
+    config: { growbox: "Tent", show_header: false },
+    hass: buildHass("75.0"),
   });
+  assert.equal(wsCalls, 1);
+  const chip = el.shadowRoot!.querySelector(".lc-chip.is-lamp.is-on");
+  assert.ok(chip, "expected read-only lamp chip");
+  assert.match(chip.textContent || "", /Lampe:\s*An · 75 W/);
 
-  const el = document.createElement("kraut-control-light-cycle-card") as InstanceType<
-    typeof KrautControlLightCycleCard
-  >;
-  document.body.appendChild(el);
-  try {
-    el.setConfig({ growbox: "Tent", show_header: false });
-    el.hass = makeHass("75.0");
-    await settle(el);
-    assert.equal(wsCalls, 1);
-    const chip = el.shadowRoot!.querySelector(".lc-chip.is-lamp.is-on");
-    assert.ok(chip, "expected read-only lamp chip");
-    assert.match(chip.textContent || "", /Lampe:\s*An · 75 W/);
+  // Tiny sub-0.25 W noise does NOT refetch
+  el.hass = buildHass("75.1");
+  await settle(el);
+  assert.equal(wsCalls, 1);
 
-    // Tiny sub-0.25 W noise does NOT refetch
-    el.hass = makeHass("75.1");
-    await settle(el);
-    assert.equal(wsCalls, 1);
-
-    watt = 112.0;
-    el.hass = makeHass("112.0");
-    await settle(el);
-    assert.equal(wsCalls, 2);
-    assert.match(el.shadowRoot!.textContent || "", /Lampe:\s*An · 112 W/);
-  } finally {
-    el.remove();
-  }
+  watt = 112.0;
+  el.hass = buildHass("112.0");
+  await settle(el);
+  assert.equal(wsCalls, 2);
+  assert.match(el.shadowRoot!.textContent || "", /Lampe:\s*An · 112 W/);
 });
 
 test("Lit Light Cycle card renders visible Genetics badge in header and dashboard modes", async () => {
@@ -430,29 +404,22 @@ test("Lit Light Cycle card renders visible Genetics badge in header and dashboar
       }) as T,
   };
 
-  const el = document.createElement("kraut-control-light-cycle-card") as InstanceType<
-    typeof KrautControlLightCycleCard
-  >;
-  document.body.appendChild(el);
-  try {
-    // Header mode: single genetics badge (no duplicate in chip row)
-    el.setConfig({ growbox: "Auto Tent", show_header: true });
-    el.hass = hass;
-    await settle(el);
-    const headerBadges = el.shadowRoot!.querySelectorAll('[data-genetics-badge="true"]');
-    assert.equal(headerBadges.length, 1);
-    assert.ok(headerBadges[0].textContent?.includes("Autoflower"));
-    assert.ok(headerBadges[0].classList.contains("is-auto"));
+  const el = await mountCard(KrautControlLightCycleCard, { settle: false });
+  // Header mode: single genetics badge (no duplicate in chip row)
+  el.setConfig({ growbox: "Auto Tent", show_header: true });
+  el.hass = hass;
+  await settle(el);
+  const headerBadges = el.shadowRoot!.querySelectorAll('[data-genetics-badge="true"]');
+  assert.equal(headerBadges.length, 1);
+  assert.ok(headerBadges[0].textContent?.includes("Autoflower"));
+  assert.ok(headerBadges[0].classList.contains("is-auto"));
 
-    // Dashboard mode (show_header: false): single genetics badge in chips
-    el.setConfig({ growbox: "Auto Tent", show_header: false });
-    await settle(el);
-    const chipBadges = el.shadowRoot!.querySelectorAll('[data-genetics-badge="true"]');
-    assert.equal(chipBadges.length, 1);
-    assert.ok(chipBadges[0].textContent?.includes("Autoflower"));
-  } finally {
-    el.remove();
-  }
+  // Dashboard mode (show_header: false): single genetics badge in chips
+  el.setConfig({ growbox: "Auto Tent", show_header: false });
+  await settle(el);
+  const chipBadges = el.shadowRoot!.querySelectorAll('[data-genetics-badge="true"]');
+  assert.equal(chipBadges.length, 1);
+  assert.ok(chipBadges[0].textContent?.includes("Autoflower"));
 });
 
 test("Lit Light Cycle card handles push subscriptions, error fallback, layout APIs, and not-found states", async () => {
@@ -470,90 +437,82 @@ test("Lit Light Cycle card handles push subscriptions, error fallback, layout AP
     server_local_minutes: 30, // < 8% -> is-start alignment
   };
 
-  const el = document.createElement("kraut-control-light-cycle-card") as InstanceType<
-    typeof KrautControlLightCycleCard
-  >;
-  document.body.appendChild(el);
-  try {
-    await settle(el);
-    assert.ok(el.shadowRoot!.textContent!.includes("Waiting for KrautControl"));
-    assert.equal(el.hass, null);
-    assert.equal(el.getCardSize(), 2);
-    assert.deepEqual(el.getGridOptions(), { columns: "full", rows: "auto" });
+  const el = await mountCard(KrautControlLightCycleCard);
+  assert.ok(el.shadowRoot!.textContent!.includes("Waiting for KrautControl"));
+  assert.equal(el.hass, null);
+  assert.equal(el.getCardSize(), 2);
+  assert.deepEqual(el.getGridOptions(), { columns: "full", rows: "auto" });
 
-    // Null hass and callWS-less hass do not crash
-    el.hass = { language: "en", states: {} } as unknown as HomeAssistant;
-    el.hass = null;
+  // Null hass and callWS-less hass do not crash
+  el.hass = { language: "en", states: {} } as unknown as HomeAssistant;
+  el.hass = null;
 
-    const hass: HomeAssistant = {
-      language: "en",
-      states: {},
-      connection: {
-        subscribeMessage: async (cb, msg) => {
-          subMsgs.push(msg);
-          pushCb = cb as (payload: unknown) => void;
-          pushCb(basePayload);
-          return () => {
-            unsubCount += 1;
-          };
-        },
+  const hass: HomeAssistant = {
+    language: "en",
+    states: {},
+    connection: {
+      subscribeMessage: async (cb, msg) => {
+        subMsgs.push(msg);
+        pushCb = cb as (payload: unknown) => void;
+        pushCb(basePayload);
+        return () => {
+          unsubCount += 1;
+        };
       },
-      callWS: async <T>(): Promise<T> => basePayload as T,
-    };
+    },
+    callWS: async <T>(): Promise<T> => basePayload as T,
+  };
 
-    el.setConfig({ growbox: "Veg Tent", entity: "sensor.veg_status", show_header: true });
-    el.hass = hass;
-    await settle(el);
+  el.setConfig({ growbox: "Veg Tent", entity: "sensor.veg_status", show_header: true });
+  el.hass = hass;
+  await settle(el);
 
-    assert.equal(el.hass, hass);
-    assert.equal(subMsgs.length, 1);
-    assert.equal(subMsgs[0].type, "kraut_control/subscribe_light_cycle");
-    assert.equal(subMsgs[0].growbox, "Veg Tent");
-    assert.equal(subMsgs[0].entity_id, "sensor.veg_status");
-    assert.ok(el.shadowRoot!.textContent!.includes("Continuous light (24/0)"));
-    assert.ok(el.shadowRoot!.textContent!.includes("No scheduled switch"));
-    assert.ok(el.shadowRoot!.querySelector(".lc-phase-pill.is-day"));
-    // Live label uses smooth CSS clamp() without abrupt edge classes; missing growbox hides tent badge
-    assert.ok(
-      (el.shadowRoot!.querySelector(".lc-now-lbl")?.getAttribute("style") || "").includes("clamp("),
-    );
-    assert.equal(el.shadowRoot!.querySelector(".lc-tent-badge"), null);
+  assert.equal(el.hass, hass);
+  assert.equal(subMsgs.length, 1);
+  assert.equal(subMsgs[0].type, "kraut_control/subscribe_light_cycle");
+  assert.equal(subMsgs[0].growbox, "Veg Tent");
+  assert.equal(subMsgs[0].entity_id, "sensor.veg_status");
+  assert.ok(el.shadowRoot!.textContent!.includes("Continuous light (24/0)"));
+  assert.ok(el.shadowRoot!.textContent!.includes("No scheduled switch"));
+  assert.ok(el.shadowRoot!.querySelector(".lc-phase-pill.is-day"));
+  // Live label uses smooth CSS clamp() without abrupt edge classes; missing growbox hides tent badge
+  assert.ok(
+    (el.shadowRoot!.querySelector(".lc-now-lbl")?.getAttribute("style") || "").includes("clamp("),
+  );
+  assert.equal(el.shadowRoot!.querySelector(".lc-tent-badge"), null);
 
-    // Near end of day keeps smooth clamped style, then not-found fallback states
-    pushCb!({ ...basePayload, server_local_minutes: 1410 });
-    await settle(el);
-    assert.ok(
-      (el.shadowRoot!.querySelector(".lc-now-lbl")?.getAttribute("style") || "").includes("clamp("),
-    );
+  // Near end of day keeps smooth clamped style, then not-found fallback states
+  pushCb!({ ...basePayload, server_local_minutes: 1410 });
+  await settle(el);
+  assert.ok(
+    (el.shadowRoot!.querySelector(".lc-now-lbl")?.getAttribute("style") || "").includes("clamp("),
+  );
 
-    pushCb!({ found: false, language: "en", empty_message: "Custom no growbox." });
-    await settle(el);
-    assert.ok(el.shadowRoot!.textContent!.includes("Custom no growbox."));
+  pushCb!({ found: false, language: "en", empty_message: "Custom no growbox." });
+  await settle(el);
+  assert.ok(el.shadowRoot!.textContent!.includes("Custom no growbox."));
 
-    pushCb!({ found: false, language: "en" });
-    await settle(el);
-    assert.ok(el.shadowRoot!.textContent!.includes("No active KrautControl growbox found."));
+  pushCb!({ found: false, language: "en" });
+  await settle(el);
+  assert.ok(el.shadowRoot!.textContent!.includes("No active KrautControl growbox found."));
 
-    el.setConfig(undefined as unknown as Record<string, never>);
-    el.hass = {
-      language: "en",
-      states: {},
-      connection: {
-        subscribeMessage: async () => {
-          throw new Error("no subscribe");
-        },
+  el.setConfig(undefined as unknown as Record<string, never>);
+  el.hass = {
+    language: "en",
+    states: {},
+    connection: {
+      subscribeMessage: async () => {
+        throw new Error("no subscribe");
       },
-      callWS: async () => {
-        throw { code: "unknown_error", message: "Light cycle push failed" };
-      },
-    };
-    await settle(el);
-    assert.ok(
-      el.shadowRoot!.querySelector(".lc-error")?.textContent?.includes("Light cycle push failed"),
-    );
-  } finally {
-    el.remove();
-  }
+    },
+    callWS: async () => {
+      throw { code: "unknown_error", message: "Light cycle push failed" };
+    },
+  };
+  await settle(el);
+  assert.ok(
+    el.shadowRoot!.querySelector(".lc-error")?.textContent?.includes("Light cycle push failed"),
+  );
   assert.ok(unsubCount >= 1);
 });
 
@@ -618,80 +577,73 @@ test("Lit Light Cycle card renders all status badges, asymmetric ramps, dim suff
     "light.main_grow": { state: "on" },
   };
 
-  const makeHass = (states: HomeAssistant["states"]): HomeAssistant => ({
-    language: "en",
-    states,
-    callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
-      wsMsgs.push(msg);
-      return makePayload() as T;
-    },
+  const buildHass = (states: HomeAssistant["states"]): HomeAssistant =>
+    createMockHass({
+      states,
+      callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+        wsMsgs.push(msg);
+        return makePayload() as T;
+      },
+    }).hass;
+
+  const el = await mountCard(KrautControlLightCycleCard, {
+    config: { entity: "sensor.custom_status", show_header: true },
+    hass: buildHass(baseStates),
   });
 
-  const el = document.createElement("kraut-control-light-cycle-card") as InstanceType<
-    typeof KrautControlLightCycleCard
-  >;
-  document.body.appendChild(el);
-  try {
-    el.setConfig({ entity: "sensor.custom_status", show_header: true });
-    el.hass = makeHass(baseStates);
-    await settle(el);
+  assert.equal(wsMsgs[0].entity_id, "sensor.custom_status");
+  const root = el.shadowRoot!;
+  const txt = root.textContent || "";
+  assert.ok(txt.includes("Day period (0/24)"));
+  assert.ok(!txt.includes("Day period (0/24) · 75%"));
+  assert.ok(txt.includes("Lights off at 18:00"));
+  assert.ok(txt.includes("15 / 30 min"));
+  assert.ok(root.querySelector('[data-alert-id="pre_dark_purge"]'));
+  assert.ok(root.querySelector('[data-alert-id="inspection"]'));
+  assert.ok(root.querySelector('[data-alert-id="thermal_shutoff"]'));
+  assert.ok(root.querySelector(".lc-chip.is-lamp:not(.is-on)"));
+  assert.ok(txt.includes("Inspection light active"));
+  assert.ok(txt.includes("Thermal shutoff (P0)"));
+  assert.ok(!txt.includes("Thermal dimming"));
+  assert.ok(
+    root.querySelector('[data-genetics-badge="true"] ha-icon')?.getAttribute("icon") ===
+      "mdi:sun-clock-outline",
+  );
 
-    assert.equal(wsMsgs[0].entity_id, "sensor.custom_status");
-    const root = el.shadowRoot!;
-    const txt = root.textContent || "";
-    assert.ok(txt.includes("Day period (0/24)"));
-    assert.ok(!txt.includes("Day period (0/24) · 75%"));
-    assert.ok(txt.includes("Lights off at 18:00"));
-    assert.ok(txt.includes("15 / 30 min"));
-    assert.ok(root.querySelector('[data-alert-id="pre_dark_purge"]'));
-    assert.ok(root.querySelector('[data-alert-id="inspection"]'));
-    assert.ok(root.querySelector('[data-alert-id="thermal_shutoff"]'));
-    assert.ok(root.querySelector(".lc-chip.is-lamp:not(.is-on)"));
-    assert.ok(txt.includes("Inspection light active"));
-    assert.ok(txt.includes("Thermal shutoff (P0)"));
-    assert.ok(!txt.includes("Thermal dimming"));
-    assert.ok(
-      root.querySelector('[data-genetics-badge="true"] ha-icon')?.getAttribute("icon") ===
-        "mdi:sun-clock-outline",
-    );
+  el.setConfig({ entity: "sensor.custom_status", show_header: false });
+  await settle(el);
+  assert.ok(
+    root.querySelector(".lc-chip.is-genetics ha-icon")?.getAttribute("icon") ===
+      "mdi:sun-clock-outline",
+  );
 
-    el.setConfig({ entity: "sensor.custom_status", show_header: false });
-    await settle(el);
-    assert.ok(
-      root.querySelector(".lc-chip.is-genetics ha-icon")?.getAttribute("icon") ===
-        "mdi:sun-clock-outline",
-    );
+  // Changing watched entities (next_transition, quiet_hours, grow_light) triggers refresh
+  payloadVariant = "dark_unprotected_thermal_dim";
+  const beforeTrans = wsMsgs.length;
+  el.hass = buildHass({ ...baseStates, "sensor.next_trans": { state: "06:00" } });
+  await settle(el);
+  assert.equal(wsMsgs.length, beforeTrans + 1);
+  const txt2 = root.textContent || "";
+  assert.ok(txt2.includes("Dark period (12/12)"));
+  assert.ok(txt2.includes("Thermal dimming"));
+  assert.equal(root.querySelector(".lc-countdown"), null);
 
-    // Changing watched entities (next_transition, quiet_hours, grow_light) triggers refresh
-    payloadVariant = "dark_unprotected_thermal_dim";
-    const beforeTrans = wsMsgs.length;
-    el.hass = makeHass({ ...baseStates, "sensor.next_trans": { state: "06:00" } });
-    await settle(el);
-    assert.equal(wsMsgs.length, beforeTrans + 1);
-    const txt2 = root.textContent || "";
-    assert.ok(txt2.includes("Dark period (12/12)"));
-    assert.ok(txt2.includes("Thermal dimming"));
-    assert.equal(root.querySelector(".lc-countdown"), null);
+  el.hass = buildHass({
+    ...baseStates,
+    "sensor.next_trans": { state: "06:00" },
+    "binary_sensor.quiet": { state: "on" },
+  });
+  await settle(el);
+  assert.equal(wsMsgs.length, beforeTrans + 2);
 
-    el.hass = makeHass({
-      ...baseStates,
-      "sensor.next_trans": { state: "06:00" },
-      "binary_sensor.quiet": { state: "on" },
-    });
-    await settle(el);
-    assert.equal(wsMsgs.length, beforeTrans + 2);
-
-    el.hass = makeHass({
-      ...baseStates,
-      "sensor.next_trans": { state: "06:00" },
-      "binary_sensor.quiet": { state: "on" },
-      "light.main_grow": { state: "off" },
-    });
-    await settle(el);
-    assert.equal(wsMsgs.length, beforeTrans + 3);
-  } finally {
-    el.remove();
-  }
+  el.hass = buildHass({
+    ...baseStates,
+    "sensor.next_trans": { state: "06:00" },
+    "binary_sensor.quiet": { state: "on" },
+    "light.main_grow": { state: "off" },
+  });
+  await settle(el);
+  assert.equal(wsMsgs.length, beforeTrans + 3);
 });
 
 test("Lit Light Cycle card periodic timer refetches after transition boundary and guards stale fetches", async () => {
@@ -701,33 +653,31 @@ test("Lit Light Cycle card periodic timer refetches after transition boundary an
     vi.setSystemTime(startMs);
 
     let wsCalls = 0;
-    const el = document.createElement("kraut-control-light-cycle-card") as InstanceType<
-      typeof KrautControlLightCycleCard
-    >;
-    document.body.appendChild(el);
-
-    el.hass = {
-      language: "en",
-      states: {},
-      callWS: async <T>(): Promise<T> => {
-        wsCalls += 1;
-        return {
-          found: true,
-          language: "en",
-          mode: "normal",
-          is_lights_on: true,
-          hours_on: 12,
-          hours_off: 12,
-          lights_on_time: "06:00",
-          lights_off_time: "18:00",
-          lights_on_minutes: 360,
-          next_transition_utc: new Date(startMs + 45_000).toISOString(),
-          next_transition_local: "18:00",
-          next_transition_action: "off",
-          server_local_minutes: 720,
-        } as T;
+    const el = await mountCard(KrautControlLightCycleCard, {
+      hass: {
+        language: "en",
+        states: {},
+        callWS: async <T>(): Promise<T> => {
+          wsCalls += 1;
+          return {
+            found: true,
+            language: "en",
+            mode: "normal",
+            is_lights_on: true,
+            hours_on: 12,
+            hours_off: 12,
+            lights_on_time: "06:00",
+            lights_off_time: "18:00",
+            lights_on_minutes: 360,
+            next_transition_utc: new Date(startMs + 45_000).toISOString(),
+            next_transition_local: "18:00",
+            next_transition_action: "off",
+            server_local_minutes: 720,
+          } as T;
+        },
       },
-    };
+      settle: false,
+    });
     await vi.advanceTimersByTimeAsync(10);
     assert.equal(wsCalls, 1);
 
@@ -744,33 +694,32 @@ test("Lit Light Cycle card periodic timer refetches after transition boundary an
     let resolve1!: (v: unknown) => void;
     let reject2!: (e: unknown) => void;
     let n = 0;
-    const el2 = document.createElement("kraut-control-light-cycle-card") as InstanceType<
-      typeof KrautControlLightCycleCard
-    >;
-    document.body.appendChild(el2);
-    el2.hass = {
-      language: "en",
-      states: {},
-      callWS: <T>(): Promise<T> => {
-        n += 1;
-        if (n === 1) {
-          return new Promise<T>((r) => {
-            resolve1 = r as (v: unknown) => void;
-          });
-        }
-        if (n === 2) {
-          return new Promise<T>((_r, rej) => {
-            reject2 = rej;
-          });
-        }
-        return Promise.resolve({
-          found: true,
-          language: "en",
-          mode: "continuous_dark",
-          server_local_minutes: 720,
-        } as T);
+    const el2 = await mountCard(KrautControlLightCycleCard, {
+      hass: {
+        language: "en",
+        states: {},
+        callWS: <T>(): Promise<T> => {
+          n += 1;
+          if (n === 1) {
+            return new Promise<T>((r) => {
+              resolve1 = r as (v: unknown) => void;
+            });
+          }
+          if (n === 2) {
+            return new Promise<T>((_r, rej) => {
+              reject2 = rej;
+            });
+          }
+          return Promise.resolve({
+            found: true,
+            language: "en",
+            mode: "continuous_dark",
+            server_local_minutes: 720,
+          } as T);
+        },
       },
-    };
+      settle: false,
+    });
     el2.setConfig({ growbox: "G2" });
     el2.setConfig({ growbox: "G3" });
     resolve1({ found: false, language: "en", empty_message: "STALE" });
@@ -795,12 +744,10 @@ test("Lit Light Cycle card refreshes transition boundary in push mode, tears dow
     let unsubCalls = 0;
     let refreshCalls = 0;
 
-    const el = document.createElement("kraut-control-light-cycle-card") as InstanceType<
-      typeof KrautControlLightCycleCard
-    >;
-    document.body.appendChild(el);
-
-    el.setConfig({ language: "de" });
+    const el = await mountCard(KrautControlLightCycleCard, {
+      config: { language: "de" },
+      settle: false,
+    });
     await vi.advanceTimersByTimeAsync(10);
     await el.updateComplete;
     assert.ok(el.shadowRoot!.textContent!.includes("Warte auf KrautControl"));
@@ -862,22 +809,19 @@ test("Lit Light Cycle card refreshes transition boundary in push mode, tears dow
 
     // Fallback mode watches grow_light brightness changes
     let fallbackCalls = 0;
-    const elFallback = document.createElement("kraut-control-light-cycle-card") as InstanceType<
-      typeof KrautControlLightCycleCard
-    >;
-    document.body.appendChild(elFallback);
-    const makeFallbackHass = (brightness: number): HomeAssistant => ({
-      language: "en",
-      states: { "light.grow": { state: "on", attributes: { brightness } } },
-      callWS: async <T>(): Promise<T> => {
-        fallbackCalls += 1;
-        return { ...payload, grow_light_entity_id: "light.grow" } as T;
-      },
-    });
-    elFallback.hass = makeFallbackHass(255);
+    const elFallback = await mountCard(KrautControlLightCycleCard, { settle: false });
+    const buildFallbackHass = (brightness: number): HomeAssistant =>
+      createMockHass({
+        states: { "light.grow": { state: "on", attributes: { brightness } } },
+        payload: () => {
+          fallbackCalls += 1;
+          return { ...payload, grow_light_entity_id: "light.grow" };
+        },
+      }).hass;
+    elFallback.hass = buildFallbackHass(255);
     await vi.advanceTimersByTimeAsync(10);
     assert.equal(fallbackCalls, 1);
-    elFallback.hass = makeFallbackHass(128);
+    elFallback.hass = buildFallbackHass(128);
     await vi.advanceTimersByTimeAsync(10);
     assert.equal(fallbackCalls, 2);
     elFallback.remove();
@@ -933,11 +877,9 @@ test("Lit Light Cycle card supports more-info drilldown, interactive scrubbing, 
     const detail = (ev as CustomEvent<{ entityId?: string }>).detail;
     if (detail?.entityId) moreInfoIds.push(detail.entityId);
   });
-  document.body.appendChild(el);
-
-  try {
-    el.setConfig({ growbox: "Blütezelt", show_header: true });
-    el.hass = {
+  await mountCard(el, {
+    config: { growbox: "Blütezelt", show_header: true },
+    hass: {
       language: "de",
       states: {},
       callWS: async <T>(): Promise<T> => {
@@ -948,109 +890,104 @@ test("Lit Light Cycle card supports more-info drilldown, interactive scrubbing, 
         }
         return payload as T;
       },
-    };
-    await settle(el);
+    },
+  });
 
-    // Error state renders Retry button that recovers immediately
-    const retryBtn = el.shadowRoot!.querySelector<HTMLButtonElement>(".kc-retry-btn");
-    assert.ok(retryBtn);
-    retryBtn.click();
-    await settle(el);
-    assert.equal(calls, 2);
+  // Error state renders Retry button that recovers immediately
+  const retryBtn = el.shadowRoot!.querySelector<HTMLButtonElement>(".kc-retry-btn");
+  assert.ok(retryBtn);
+  retryBtn.click();
+  await settle(el);
+  assert.equal(calls, 2);
 
-    const root = el.shadowRoot!;
-    // Standalone header shows phase_label badge
-    assert.ok(root.querySelector(".lc-phase-badge")?.textContent?.includes("Frühe Blüte"));
-    // Light-leak danger alert appears at top + danger styling on lamp chip
-    assert.ok(root.querySelector('[data-alert-id="light_leak"].is-danger'));
-    const lampBtn = root.querySelector<HTMLButtonElement>("button.lc-chip.is-lamp.is-danger");
-    assert.ok(lampBtn);
-    lampBtn.click();
+  const root = el.shadowRoot!;
+  // Standalone header shows phase_label badge
+  assert.ok(root.querySelector(".lc-phase-badge")?.textContent?.includes("Frühe Blüte"));
+  // Light-leak danger alert appears at top + danger styling on lamp chip
+  assert.ok(root.querySelector('[data-alert-id="light_leak"].is-danger'));
+  const lampBtn = root.querySelector<HTMLButtonElement>("button.lc-chip.is-lamp.is-danger");
+  assert.ok(lampBtn);
+  lampBtn.click();
 
-    // Quiet hours legend button opens more-info for quiet_hours_entity_id
-    const quietBtn = root.querySelector<HTMLButtonElement>("button.lc-legend-btn");
-    assert.ok(quietBtn);
-    quietBtn.click();
-    assert.deepEqual(moreInfoIds, ["light.blute_led", "switch.blute_quiet"]);
+  // Quiet hours legend button opens more-info for quiet_hours_entity_id
+  const quietBtn = root.querySelector<HTMLButtonElement>("button.lc-legend-btn");
+  assert.ok(quietBtn);
+  quietBtn.click();
+  assert.deepEqual(moreInfoIds, ["light.blute_led", "switch.blute_quiet"]);
 
-    // Keyboard scrubbing on timeline opens floating inspection pill & Escape dismisses it
-    const barStage = root.querySelector<HTMLElement>(".lc-bar-stage")!;
-    barStage.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-    await settle(el);
-    assert.ok(root.querySelector(".lc-scrub-tip")?.textContent?.includes("12:15"));
-    assert.ok(root.querySelector(".lc-scrub-cursor"));
+  // Keyboard scrubbing on timeline opens floating inspection pill & Escape dismisses it
+  const barStage = root.querySelector<HTMLElement>(".lc-bar-stage")!;
+  barStage.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  await settle(el);
+  assert.ok(root.querySelector(".lc-scrub-tip")?.textContent?.includes("12:15"));
+  assert.ok(root.querySelector(".lc-scrub-cursor"));
 
-    barStage.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "ArrowLeft", shiftKey: true, bubbles: true }),
-    );
-    await settle(el);
-    assert.ok(root.querySelector(".lc-scrub-tip")?.textContent?.includes("11:15"));
+  barStage.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "ArrowLeft", shiftKey: true, bubbles: true }),
+  );
+  await settle(el);
+  assert.ok(root.querySelector(".lc-scrub-tip")?.textContent?.includes("11:15"));
 
-    barStage.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
-    await settle(el);
-    assert.ok(root.querySelector(".lc-scrub-tip")?.textContent?.includes("00:00"));
+  barStage.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+  await settle(el);
+  assert.ok(root.querySelector(".lc-scrub-tip")?.textContent?.includes("00:00"));
 
-    barStage.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
-    await settle(el);
-    assert.ok(root.querySelector(".lc-scrub-tip")?.textContent?.includes("23:59"));
+  barStage.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+  await settle(el);
+  assert.ok(root.querySelector(".lc-scrub-tip")?.textContent?.includes("23:59"));
 
-    barStage.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    await settle(el);
-    assert.equal(root.querySelector(".lc-scrub-tip"), null);
+  barStage.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await settle(el);
+  assert.equal(root.querySelector(".lc-scrub-tip"), null);
 
-    // Pointer scrubbing on timeline updates and clears on mouse leave
-    barStage.getBoundingClientRect = () =>
+  // Pointer scrubbing on timeline updates and clears on mouse leave
+  barStage.getBoundingClientRect = () =>
+    ({
+      left: 0,
+      top: 0,
+      width: 240,
+      height: 28,
+      right: 240,
+      bottom: 28,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    }) as DOMRect;
+  barStage.dispatchEvent(
+    new PointerEvent("pointerdown", { clientX: 60, pointerType: "touch", bubbles: true }),
+  );
+  await settle(el);
+  assert.ok(root.querySelector(".lc-scrub-tip")?.textContent?.includes("06:00"));
+
+  barStage.dispatchEvent(
+    new PointerEvent("pointermove", { clientX: 180, pointerType: "mouse", bubbles: true }),
+  );
+  await settle(el);
+  assert.ok(root.querySelector(".lc-scrub-tip")?.textContent?.includes("18:00"));
+
+  barStage.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse", bubbles: true }));
+  await settle(el);
+  assert.equal(root.querySelector(".lc-scrub-tip"), null);
+
+  // Day phase with armed flowering guard shows guard chip without duplication; unavailable lamp shows warn
+  el.hass = {
+    language: "de",
+    states: { "light.blute_led": { state: "unavailable" } },
+    callWS: async <T>(): Promise<T> =>
       ({
-        left: 0,
-        top: 0,
-        width: 240,
-        height: 28,
-        right: 240,
-        bottom: 28,
-        x: 0,
-        y: 0,
-        toJSON: () => ({}),
-      }) as DOMRect;
-    barStage.dispatchEvent(
-      new PointerEvent("pointerdown", { clientX: 60, pointerType: "touch", bubbles: true }),
-    );
-    await settle(el);
-    assert.ok(root.querySelector(".lc-scrub-tip")?.textContent?.includes("06:00"));
-
-    barStage.dispatchEvent(
-      new PointerEvent("pointermove", { clientX: 180, pointerType: "mouse", bubbles: true }),
-    );
-    await settle(el);
-    assert.ok(root.querySelector(".lc-scrub-tip")?.textContent?.includes("18:00"));
-
-    barStage.dispatchEvent(
-      new PointerEvent("pointerleave", { pointerType: "mouse", bubbles: true }),
-    );
-    await settle(el);
-    assert.equal(root.querySelector(".lc-scrub-tip"), null);
-
-    // Day phase with armed flowering guard shows guard chip without duplication; unavailable lamp shows warn
-    el.hass = {
-      language: "de",
-      states: { "light.blute_led": { state: "unavailable" } },
-      callWS: async <T>(): Promise<T> =>
-        ({
-          ...payload,
-          is_lights_on: true,
-          actual_light_is_on: null,
-          actual_light_unavailable: true,
-        }) as T,
-    };
-    el.setConfig({ growbox: "Blütezelt", show_header: false });
-    await settle(el);
-    assert.ok(root.querySelector(".lc-chip.is-guard"));
-    assert.ok(root.querySelector('[data-alert-id="lamp_unavailable"].is-warn'));
-    assert.ok(
-      root.querySelector(".lc-chip.is-lamp.is-warn")?.textContent?.includes("Nicht verfügbar"),
-    );
-  } finally {
-    el.remove();
-  }
+        ...payload,
+        is_lights_on: true,
+        actual_light_is_on: null,
+        actual_light_unavailable: true,
+      }) as T,
+  };
+  el.setConfig({ growbox: "Blütezelt", show_header: false });
+  await settle(el);
+  assert.ok(root.querySelector(".lc-chip.is-guard"));
+  assert.ok(root.querySelector('[data-alert-id="lamp_unavailable"].is-warn'));
+  assert.ok(
+    root.querySelector(".lc-chip.is-lamp.is-warn")?.textContent?.includes("Nicht verfügbar"),
+  );
 });
 
 test("Lit Light Cycle card renders gradual shift banner and supports cancelling shift", async () => {
@@ -1083,13 +1020,9 @@ test("Lit Light Cycle card renders gradual shift banner and supports cancelling 
     },
   };
 
-  const el = document.createElement("kraut-control-light-cycle-card") as InstanceType<
-    typeof KrautControlLightCycleCard
-  >;
-  document.body.appendChild(el);
-  try {
-    el.setConfig({ growbox: "Flower Tent", show_header: true });
-    el.hass = {
+  const el = await mountCard(KrautControlLightCycleCard, {
+    config: { growbox: "Flower Tent", show_header: true },
+    hass: {
       language: "en",
       states: {},
       callWS: async <T>() => shiftPayload as unknown as T,
@@ -1097,31 +1030,28 @@ test("Lit Light Cycle card renders gradual shift banner and supports cancelling 
         if (shouldFail) throw new Error("cancel_failed");
         serviceCalls.push({ domain, service, data, target });
       },
-    };
-    await settle(el);
+    },
+  });
 
-    const root = el.shadowRoot!;
-    const banner = root.querySelector('[data-lights-on-shift="true"]');
-    assert.ok(banner);
-    assert.ok(banner.textContent?.includes("06:30 → 08:00"));
-    assert.ok(banner.textContent?.includes("1/4"));
+  const root = el.shadowRoot!;
+  const banner = root.querySelector('[data-lights-on-shift="true"]');
+  assert.ok(banner);
+  assert.ok(banner.textContent?.includes("06:30 → 08:00"));
+  assert.ok(banner.textContent?.includes("1/4"));
 
-    const cancelBtn = root.querySelector<HTMLButtonElement>('[data-cancel-shift="true"]');
-    assert.ok(cancelBtn);
-    assert.equal(cancelBtn.classList.contains("kc-btn-sm"), false);
-    cancelBtn.click();
-    await settle(el);
-    assert.equal(serviceCalls.length, 1);
-    assert.equal(serviceCalls[0].service, "shift_lights_on_time");
-    assert.deepEqual(serviceCalls[0].data, { cancel: true });
+  const cancelBtn = root.querySelector<HTMLButtonElement>('[data-cancel-shift="true"]');
+  assert.ok(cancelBtn);
+  assert.equal(cancelBtn.classList.contains("kc-btn-sm"), false);
+  cancelBtn.click();
+  await settle(el);
+  assert.equal(serviceCalls.length, 1);
+  assert.equal(serviceCalls[0].service, "shift_lights_on_time");
+  assert.deepEqual(serviceCalls[0].data, { cancel: true });
 
-    shouldFail = true;
-    cancelBtn.click();
-    await settle(el);
-    assert.ok(root.querySelector(".lc-shift-error")?.textContent?.includes("cancel_failed"));
-  } finally {
-    el.remove();
-  }
+  shouldFail = true;
+  cancelBtn.click();
+  await settle(el);
+  assert.ok(root.querySelector(".lc-shift-error")?.textContent?.includes("cancel_failed"));
 });
 
 test("Lit Light Cycle card adjusts countdown for clock skew, preserves loaded data on refresh error, and honors suppress_redundant_alerts", async () => {
@@ -1155,10 +1085,7 @@ test("Lit Light Cycle card adjusts countdown for clock skew, preserves loaded da
     in_pre_dark_purge: true,
   };
 
-  const el = document.createElement("kraut-control-light-cycle-card") as InstanceType<
-    typeof KrautControlLightCycleCard
-  >;
-  document.body.appendChild(el);
+  const el = await mountCard(KrautControlLightCycleCard, { settle: false });
   try {
     el.setConfig({ growbox: "Skew Tent", show_header: true, suppress_redundant_alerts: true });
     el.hass = {
@@ -1202,7 +1129,6 @@ test("Lit Light Cycle card adjusts countdown for clock skew, preserves loaded da
     await el.updateComplete;
     assert.equal(root.querySelector(".lc-refresh-error"), null);
   } finally {
-    el.remove();
     vi.useRealTimers();
   }
 });
@@ -1251,13 +1177,9 @@ test("Lit Light Cycle card handles shift targeting/dismiss, a11y live region & a
     },
   };
 
-  const el = document.createElement("kraut-control-light-cycle-card") as InstanceType<
-    typeof KrautControlLightCycleCard
-  >;
-  document.body.appendChild(el);
-  try {
-    el.setConfig({ growbox: "Blüte 1", show_header: true });
-    el.hass = {
+  const el = await mountCard(KrautControlLightCycleCard, {
+    config: { growbox: "Blüte 1", show_header: true },
+    hass: {
       language: "de",
       states: {},
       connection: {
@@ -1275,143 +1197,126 @@ test("Lit Light Cycle card handles shift targeting/dismiss, a11y live region & a
         if (shouldFailCancel) throw new Error("shift_denied");
         serviceCalls.push({ domain, service, data, target });
       },
-    };
-    await settle(el);
+    },
+  });
 
-    const root = el.shadowRoot!;
-    // Dynamic card size accounts for header + active danger alert + shift banner
-    assert.equal(el.getCardSize(), 8);
-    // Danger alert uses assertive role="alert"
-    const leakBanner = root.querySelector('[data-alert-id="light_leak"]');
-    assert.equal(leakBanner?.getAttribute("role"), "alert");
-    assert.equal(leakBanner?.getAttribute("aria-live"), "assertive");
-    // Short 30-min day clamps ramp overlays inside lit segment (<= 6.25 SVG units each)
-    const sunriseW = Number(
-      root.querySelector('rect[fill="url(#lc-sunrise-grad)"]')?.getAttribute("width"),
-    );
-    const sunsetW = Number(
-      root.querySelector('rect[fill="url(#lc-sunset-grad)"]')?.getAttribute("width"),
-    );
-    assert.ok(sunriseW > 0 && sunriseW <= 6.3, `expected sunrise clamped <= 6.25, got ${sunriseW}`);
-    assert.ok(sunsetW > 0 && sunsetW <= 6.3, `expected sunset clamped <= 6.25, got ${sunsetW}`);
-    // Missing quiet_hours_start/end falls back cleanly via minutes (never "undefined")
-    assert.ok(!(root.textContent || "").includes("undefined"));
-    assert.ok((root.textContent || "").includes("22:00–07:00"));
-    // German decimal ratio uses comma
-    assert.ok((root.textContent || "").includes("(0,5/23,5)"));
+  const root = el.shadowRoot!;
+  // Dynamic card size accounts for header + active danger alert + shift banner
+  assert.equal(el.getCardSize(), 8);
+  // Danger alert uses assertive role="alert"
+  const leakBanner = root.querySelector('[data-alert-id="light_leak"]');
+  assert.equal(leakBanner?.getAttribute("role"), "alert");
+  assert.equal(leakBanner?.getAttribute("aria-live"), "assertive");
+  // Short 30-min day clamps ramp overlays inside lit segment (<= 6.25 SVG units each)
+  const sunriseW = Number(
+    root.querySelector('rect[fill="url(#lc-sunrise-grad)"]')?.getAttribute("width"),
+  );
+  const sunsetW = Number(
+    root.querySelector('rect[fill="url(#lc-sunset-grad)"]')?.getAttribute("width"),
+  );
+  assert.ok(sunriseW > 0 && sunriseW <= 6.3, `expected sunrise clamped <= 6.25, got ${sunriseW}`);
+  assert.ok(sunsetW > 0 && sunsetW <= 6.3, `expected sunset clamped <= 6.25, got ${sunsetW}`);
+  // Missing quiet_hours_start/end falls back cleanly via minutes (never "undefined")
+  assert.ok(!(root.textContent || "").includes("undefined"));
+  assert.ok((root.textContent || "").includes("22:00–07:00"));
+  // German decimal ratio uses comma
+  assert.ok((root.textContent || "").includes("(0,5/23,5)"));
 
-    // Keyboard scrubbing updates persistent screen-reader live region outside role="img"
-    const barStage = root.querySelector<HTMLElement>(".lc-bar-stage")!;
-    const srLive = root.querySelector<HTMLElement>(".lc-sr-live")!;
-    assert.equal(srLive.getAttribute("role"), "status");
-    assert.equal(srLive.textContent?.trim(), "");
-    barStage.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-    await settle(el);
-    assert.ok(srLive.textContent?.includes("08:30"));
+  // Keyboard scrubbing updates persistent screen-reader live region outside role="img"
+  const barStage = root.querySelector<HTMLElement>(".lc-bar-stage")!;
+  const srLive = root.querySelector<HTMLElement>('[data-sr-live="true"]')!;
+  assert.equal(srLive.getAttribute("role"), "status");
+  assert.equal(srLive.textContent?.trim(), "");
+  barStage.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  await settle(el);
+  assert.ok(srLive.textContent?.includes("08:30"));
 
-    // Outside pointerdown dismisses touch scrub pill & clears sr-live
-    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
-    await settle(el);
-    assert.equal(root.querySelector(".lc-scrub-tip"), null);
-    assert.equal(srLive.textContent?.trim(), "");
+  // Outside pointerdown dismisses touch scrub pill & clears sr-live
+  document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  await settle(el);
+  assert.equal(root.querySelector(".lc-scrub-tip"), null);
+  assert.equal(srLive.textContent?.trim(), "");
 
-    // Shift cancel uses KrautControl-owned next_transition_entity_id (never external grow_light_entity_id)
-    const cancelBtn = root.querySelector<HTMLButtonElement>('[data-cancel-shift="true"]')!;
-    cancelBtn.click();
-    await settle(el);
-    const shiftErr = root.querySelector(".lc-shift-error");
-    assert.ok(shiftErr?.textContent?.includes("shift_denied"));
-    // Dismiss button clears shift error
-    shiftErr!.querySelector<HTMLButtonElement>(".kc-alert-dismiss")!.click();
-    await settle(el);
-    assert.equal(root.querySelector(".lc-shift-error"), null);
+  // Shift cancel uses KrautControl-owned next_transition_entity_id (never external grow_light_entity_id)
+  const cancelBtn = root.querySelector<HTMLButtonElement>('[data-cancel-shift="true"]')!;
+  cancelBtn.click();
+  await settle(el);
+  const shiftErr = root.querySelector(".lc-shift-error");
+  assert.ok(shiftErr?.textContent?.includes("shift_denied"));
+  // Dismiss button clears shift error
+  shiftErr!.querySelector<HTMLButtonElement>(".kc-alert-dismiss")!.click();
+  await settle(el);
+  assert.equal(root.querySelector(".lc-shift-error"), null);
 
-    // Retry cancel succeeds targeting next_transition_entity_id
-    shouldFailCancel = false;
-    cancelBtn.click();
-    await settle(el);
-    assert.deepEqual(serviceCalls[0].target, {
-      entity_id: "sensor.blute_1_next_light_transition",
-    });
+  // Retry cancel succeeds targeting next_transition_entity_id
+  shouldFailCancel = false;
+  cancelBtn.click();
+  await settle(el);
+  assert.deepEqual(serviceCalls[0].target, {
+    entity_id: "sensor.blute_1_next_light_transition",
+  });
 
-    // If ONLY external grow_light_entity_id exists (no KC-owned entities), Cancel button is hidden
-    pushCb!({
-      ...basePayload,
-      next_transition_entity_id: null,
-      status_entity_id: null,
-      phase_entity_id: null,
-      quiet_hours_entity_id: null,
-    });
-    await settle(el);
-    assert.equal(root.querySelector('[data-cancel-shift="true"]'), null);
+  // If ONLY external grow_light_entity_id exists (no KC-owned entities), Cancel button is hidden
+  pushCb!({
+    ...basePayload,
+    next_transition_entity_id: null,
+    status_entity_id: null,
+    phase_entity_id: null,
+    quiet_hours_entity_id: null,
+  });
+  await settle(el);
+  assert.equal(root.querySelector('[data-cancel-shift="true"]'), null);
 
-    // Push clearing lights_on_shift also auto-clears any stale _shiftError
-    pushCb!({ ...basePayload, lights_on_shift: null });
-    await settle(el);
-    assert.equal(root.querySelector(".lc-shift-error"), null);
+  // Push clearing lights_on_shift also auto-clears any stale _shiftError
+  pushCb!({ ...basePayload, lights_on_shift: null });
+  await settle(el);
+  assert.equal(root.querySelector(".lc-shift-error"), null);
 
-    // Display-only setConfig toggle updates card size without firing a fallback WS call
-    el.setConfig({ growbox: "Blüte 1", show_header: false });
-    await settle(el);
-    assert.equal(wsCalls, 0);
-    assert.equal(el.getCardSize(), 6); // 5 (no header) + 1 (light_leak)
-  } finally {
-    el.remove();
-  }
+  // Display-only setConfig toggle updates card size without firing a fallback WS call
+  el.setConfig({ growbox: "Blüte 1", show_header: false });
+  await settle(el);
+  assert.equal(wsCalls, 0);
+  assert.equal(el.getCardSize(), 6); // 5 (no header) + 1 (light_leak)
 
   // Fallback mode: display-only setConfig does not refetch, while status lights_on_shift attr does
   let fallbackCalls = 0;
-  const elFb = document.createElement("kraut-control-light-cycle-card") as InstanceType<
-    typeof KrautControlLightCycleCard
-  >;
-  document.body.appendChild(elFb);
-  try {
-    const makeFbHass = (shiftAttr: unknown): HomeAssistant => ({
-      language: "en",
+  const elFb = await mountCard(KrautControlLightCycleCard, { settle: false });
+  const buildFbHass = (shiftAttr: unknown): HomeAssistant =>
+    createMockHass({
       states: {
         "sensor.fb_status": {
           state: "optimal",
           attributes: { is_lights_on: true, lights_on_shift: shiftAttr },
         },
       },
-      callWS: async <T>() => {
+      payload: () => {
         fallbackCalls += 1;
-        return {
-          found: true,
-          language: "en",
+        return makeLightCyclePayload({
           entry_id: "fb1",
           growbox: "FB Tent",
           status_entity_id: "sensor.fb_status",
-          mode: "normal",
-          is_lights_on: true,
           hours_on: 12,
           hours_off: 12,
-          lights_on_time: "06:00",
           lights_off_time: "18:00",
-          lights_on_minutes: 360,
-          server_local_minutes: 720,
-        } as T;
+        });
       },
-    });
-    elFb.setConfig({ growbox: "FB Tent", show_header: true });
-    elFb.hass = makeFbHass(null);
-    await settle(elFb);
-    assert.equal(fallbackCalls, 1);
+    }).hass;
+  elFb.setConfig({ growbox: "FB Tent", show_header: true });
+  elFb.hass = buildFbHass(null);
+  await settle(elFb);
+  assert.equal(fallbackCalls, 1);
 
-    // Toggling show_header / suppress_redundant_alerts does not refetch
-    elFb.setConfig({ growbox: "FB Tent", show_header: false, suppress_redundant_alerts: true });
-    await settle(elFb);
-    assert.equal(fallbackCalls, 1);
+  // Toggling show_header / suppress_redundant_alerts does not refetch
+  elFb.setConfig({ growbox: "FB Tent", show_header: false, suppress_redundant_alerts: true });
+  await settle(elFb);
+  assert.equal(fallbackCalls, 1);
 
-    // Changing lights_on_shift attribute on status entity triggers fallback refresh
-    elFb.hass = makeFbHass({
-      current_time: "06:30",
-      target_time: "08:00",
-      completed_steps: 1,
-    });
-    await settle(elFb);
-    assert.equal(fallbackCalls, 2);
-  } finally {
-    elFb.remove();
-  }
+  // Changing lights_on_shift attribute on status entity triggers fallback refresh
+  elFb.hass = buildFbHass({
+    current_time: "06:30",
+    target_time: "08:00",
+    completed_steps: 1,
+  });
+  await settle(elFb);
+  assert.equal(fallbackCalls, 2);
 });

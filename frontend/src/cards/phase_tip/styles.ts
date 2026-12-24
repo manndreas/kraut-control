@@ -15,25 +15,6 @@
 import { css } from "lit";
 
 export const PHASE_TIP_STYLES = css`
-  :host {
-    /* WCAG 2.1 AA contrast-safe mixes across HA Light (#fff/#f0f0f0) and Dark (#1c1c1c/#282828). */
-    --pt-muted-on-subtle: color-mix(
-      in srgb,
-      var(--secondary-text-color) 70%,
-      var(--primary-text-color)
-    );
-    --pt-primary-icon: color-mix(
-      in srgb,
-      var(--primary-color, #03a9f4) 68%,
-      var(--primary-text-color)
-    );
-    --pt-primary-link: color-mix(
-      in srgb,
-      var(--primary-color, #03a9f4) 56%,
-      var(--primary-text-color)
-    );
-  }
-
   ha-card {
     padding: 14px 16px 13px;
   }
@@ -113,7 +94,7 @@ export const PHASE_TIP_STYLES = css`
 
   .pt-phase-btn:hover .pt-phase-drill {
     opacity: 1;
-    color: var(--pt-primary-icon);
+    color: var(--kc-primary-icon);
   }
 
   .pt-recipe-badge {
@@ -193,7 +174,7 @@ export const PHASE_TIP_STYLES = css`
   }
 
   .pt-dev-meta {
-    color: var(--pt-muted-on-subtle);
+    color: var(--kc-text-muted);
   }
 
   @container (max-width: 440px) {
@@ -234,7 +215,7 @@ export const PHASE_TIP_STYLES = css`
     font-size: var(--kc-font-xs);
     font-weight: 600;
     line-height: 1.25;
-    color: var(--pt-muted-on-subtle);
+    color: var(--kc-text-muted);
   }
 
   .pt-target-head ha-icon {
@@ -266,7 +247,7 @@ export const PHASE_TIP_STYLES = css`
   .pt-target-detail {
     font-size: var(--kc-font-xs);
     line-height: 1.3;
-    color: var(--pt-muted-on-subtle);
+    color: var(--kc-text-muted);
     font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
   }
@@ -302,7 +283,7 @@ export const PHASE_TIP_STYLES = css`
     height: 5px;
     margin-top: 7px;
     border-radius: 50%;
-    background: var(--pt-primary-icon);
+    background: var(--kc-primary-icon);
     flex-shrink: 0;
   }
 
@@ -339,7 +320,7 @@ export const PHASE_TIP_STYLES = css`
 
   .pt-advance ha-icon {
     --mdc-icon-size: 17px;
-    color: var(--pt-primary-icon);
+    color: var(--kc-primary-icon);
     margin-top: 1px;
     flex-shrink: 0;
   }
@@ -414,7 +395,7 @@ export const PHASE_TIP_STYLES = css`
 
   .pt-guide-btn ha-icon:first-child {
     --mdc-icon-size: 15px;
-    color: var(--pt-primary-icon);
+    color: var(--kc-primary-icon);
   }
 
   .pt-guide-btn .pt-guide-chev {
@@ -433,7 +414,7 @@ export const PHASE_TIP_STYLES = css`
   }
 
   .pt-chapter-link:hover {
-    color: var(--pt-primary-link);
+    color: var(--kc-primary-text);
     text-decoration: underline;
   }
 

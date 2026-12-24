@@ -61,9 +61,8 @@ from custom_components.kraut_control.engine import (
     reconcile_lung_room_assist,
     resolve_effective_targets,
     resolve_manual_targets,
-    rh_pct_for_leaf_vpd,
 )
-from custom_components.kraut_control.engine.psychrometrics import leaf_vpd_kpa
+from custom_components.kraut_control.engine.psychrometrics import leaf_vpd_kpa, rh_pct_for_leaf_vpd
 from custom_components.kraut_control.frontend.dashboard.guide_context import (
     _build_tent_guide_targets,
 )
@@ -90,7 +89,7 @@ from custom_components.kraut_control.runs.export.markdown import format_export_m
 from custom_components.kraut_control.system_health import system_health_info
 from tools.simulate_climate import run_simulation
 
-from ._helpers import make_growbox_entry
+from ._helpers import make_growbox_entry, make_tick
 
 
 def _manual_snapshot(
@@ -136,18 +135,19 @@ def _manual_snapshot(
         ActuatorStateSnapshot("heat.tent", ActuatorRole.HEATER, False),
         ActuatorStateSnapshot("cool.tent", ActuatorRole.COOLER, False),
     )
-    return TickSnapshot(
-        now_utc=now,
+    return make_tick(
+        now,
         local_time=local_time,
-        local_dt=now,
         operating_mode=OperatingMode.MANUAL,
         targets=targets,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, temp_c, rh_pct),
+        temp_c=temp_c,
+        rh_pct=rh_pct,
         lung_room=lung_room,
         outdoor=outdoor,
         actuators=default_acts if actuators is None else actuators,
         counters=counters or PersistentCounters(run_started_at=now, phase_started_at=now),
         config=ControllerConfig(lights_on_time=time(6, 0)),
+        local_dt=now,
     )
 
 
@@ -869,16 +869,14 @@ def test_manual_p1_capacity_action_hints_pre_dark_vpd_and_two_tent_arbitration()
     assert res_p1_heat.lung_room_demand is not None
     # Two-tent arbitration: Manual VPD-only tent + Autopilot tent competing in the same Lung Room
     auto_base = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
-    snap_auto = TickSnapshot(
-        now_utc=now_t,
-        local_time=time(12, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
+    snap_auto = make_tick(
+        now_t,
         targets=auto_base,
-        config=ControllerConfig(),
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.5, 62.0),
-        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 29.0, 50.0),
+        temp_c=27.5,
+        rh_pct=62.0,
+        lung_temp_c=29.0,
+        lung_rh_pct=50.0,
         actuators=snap_p1_heat.actuators,
-        counters=PersistentCounters(),
     )
     res_auto = evaluate_tick(snap_auto, growbox_id="auto_tent")
     assert res_auto.lung_room_demand is not None

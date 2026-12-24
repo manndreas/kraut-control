@@ -31,104 +31,75 @@ import {
   isCompactPhaseChangeEntry,
   isoToDatetimeLocal,
   PHASE_COLORS,
-  phaseColor,
   toLocalDateKey,
 } from "../src/cards/journal/timeline.ts";
 import {
-  type JournalMediaHost,
-  JournalMediaLoader,
   MAX_CACHED_OBJECT_URLS,
   MAX_CONCURRENT_MEDIA_FETCHES,
+  MediaLoaderController,
+  type MediaLoaderHost,
+  type MediaLoaderOptions,
 } from "../src/controllers/media_loader.ts";
+import { phaseAccentColor } from "../src/shared/phases.ts";
 import type {
   HomeAssistant,
-  JournalPayload,
   JournalPhaseSegment,
   JournalRunSummary,
   JournalSnapshotItem,
   JournalTimelineItem,
 } from "../src/types.ts";
+import { settle, stubObjectUrls } from "./dom_helper.ts";
+import {
+  makeJournalRunSummary,
+  makeJournalSnapshotItem,
+  makeJournalTimelineItem,
+} from "./fixtures/payloads.ts";
 
 function makeRun(overrides: Partial<JournalRunSummary> = {}): JournalRunSummary {
-  const run: Omit<JournalRunSummary, "selector"> = {
-    run_id: "run-1",
+  const status = overrides.status ?? "active";
+  const runId = overrides.run_id ?? "run-1";
+  return makeJournalRunSummary({
+    run_id: runId,
     run_name: "Summer Kraut",
-    status: "active",
-    active_phase: "early_veg",
-    active_phase_label: "Early Veg",
-    genetics_type: "photoperiod",
     started_at: "2026-06-01T08:00:00.000Z",
-    finished_at: null,
     total_days: 10,
-    flower_days: 0,
     total_energy_kwh: 12.5,
-    currency: "EUR",
     average_stability_score: 91,
     journal_count: 2,
-    snapshot_count: 2,
-    has_timelapse: false,
-    timelapse_url: null,
-    notes: null,
+    export_zip_url: undefined,
     ...overrides,
-  };
-  // Active runs use the unambiguous "current" selector, archived runs their run_id.
-  return {
-    ...run,
-    selector: overrides.selector ?? (run.status === "active" ? "current" : run.run_id),
-  };
+    selector: overrides.selector ?? (status === "active" ? "current" : runId),
+  });
 }
 
 function makeSnapshot(overrides: Partial<JournalSnapshotItem> = {}): JournalSnapshotItem {
-  return {
+  return makeJournalSnapshotItem({
     entry_id: "tl-1",
     captured_at: "2026-06-03T12:00:00.000Z",
     file_path: "run-1/snap-1.jpg",
     image_url: "/api/kraut_control/media/snap-1.jpg",
     run_day: 3,
-    phase: "early_veg",
-    phase_label: "Early Veg",
     phase_day: 3,
     slot_key: "noon",
-    source: "camera",
-    canopy_temp_c: 24.5,
-    canopy_rh_pct: 62,
-    leaf_vpd_kpa: 1.05,
+    starred: undefined,
+    exclude_from_timelapse: undefined,
     ...overrides,
-  };
+  });
 }
 
 function makeTimelineItem(overrides: Partial<JournalTimelineItem> = {}): JournalTimelineItem {
-  return {
+  return makeJournalTimelineItem({
     id: "tl-1",
     entry_id: "tl-1",
     timestamp_utc: "2026-06-03T14:00:00.000Z",
     run_day: 3,
-    phase: "early_veg",
-    phase_label: "Early Veg",
     phase_day: 3,
-    tags: ["note"],
-    tag_labels: ["Note"],
-    primary_tag: "note",
-    primary_icon: "mdi:note-text-outline",
     text: "Healthy canopy",
-    starred: false,
-    media: [],
     canopy_temp_c: 25.0,
     canopy_rh_pct: 60,
     leaf_vpd_kpa: 1.15,
     ...overrides,
-  };
-}
-
-function makePayload(overrides: Partial<JournalPayload> = {}): JournalPayload {
-  return {
-    found: true,
-    language: "en",
-    runs: [makeRun()],
-    snapshots: [makeSnapshot()],
-    timeline: [makeTimelineItem()],
-    ...overrides,
-  };
+  });
 }
 
 interface MockMediaHostState {
@@ -137,7 +108,9 @@ interface MockMediaHostState {
   shadowRoot: ShadowRoot | null;
   protectedPath: string | null;
   mediaUrls: Record<string, string>;
-  host: JournalMediaHost;
+  updates: number;
+  host: MediaLoaderHost;
+  options: MediaLoaderOptions;
 }
 
 function createMediaHost(hass: HomeAssistant | null): MockMediaHostState {
@@ -147,10 +120,23 @@ function createMediaHost(hass: HomeAssistant | null): MockMediaHostState {
     shadowRoot: null,
     protectedPath: null,
     mediaUrls: {},
+    updates: 0,
     host: {
+      get isConnected() {
+        return state.connected;
+      },
+      get shadowRoot() {
+        return state.shadowRoot;
+      },
+      addController() {},
+      removeController() {},
+      requestUpdate() {
+        state.updates += 1;
+      },
+      updateComplete: Promise.resolve(true),
+    },
+    options: {
       getHass: () => state.hass,
-      isConnected: () => state.connected,
-      getShadowRoot: () => state.shadowRoot,
       getProtectedPath: () => state.protectedPath,
       getMediaUrls: () => state.mediaUrls,
       setMediaUrls: (urls) => {
@@ -207,12 +193,6 @@ class FakeIntersectionObserver implements IntersectionObserver {
       isIntersecting: e.isIntersecting,
     })) as IntersectionObserverEntry[];
     this._cb(fakeEntries, this);
-  }
-}
-
-async function flushMicrotasks(ticks = 6): Promise<void> {
-  for (let i = 0; i < ticks; i += 1) {
-    await Promise.resolve();
   }
 }
 
@@ -468,11 +448,11 @@ describe("journal/formatters", () => {
 describe("journal/timeline", () => {
   it("resolves phase colors with fallback", () => {
     for (const [phase, color] of Object.entries(PHASE_COLORS)) {
-      expect(phaseColor(phase)).toBe(color);
+      expect(phaseAccentColor(phase)).toBe(color);
     }
-    expect(phaseColor("unknown_phase")).toBe("#64748b");
-    expect(phaseColor(null)).toBe("#64748b");
-    expect(phaseColor(undefined)).toBe("#64748b");
+    expect(phaseAccentColor("unknown_phase")).toBe("#64748b");
+    expect(phaseAccentColor(null)).toBe("#64748b");
+    expect(phaseAccentColor(undefined)).toBe("#64748b");
   });
 
   it("converts timestamps to local date keys and datetime-local strings", () => {
@@ -977,23 +957,23 @@ describe("journal/actions", () => {
       text: "Fed nutrients",
       tags: ["watering_feeding"],
       attach_snapshot: true,
-      use_latest_snapshot: false,
     });
 
-    // Live active run with latest photo mode and flat response
-    callWS.mockResolvedValueOnce({ entry: { snapshot_status: "attached_latest" } });
-    const liveLatest = await addJournalEntryService(hass, "sensor.tent", {
+    // Live active run without live capture and flat response
+    callWS.mockResolvedValueOnce({ entry: { snapshot_status: "none" } });
+    const liveNoPhoto = await addJournalEntryService(hass, "sensor.tent", {
       runId: "run-1",
       isArchivedRun: false,
       text: "Defoliated lowers",
       tags: ["defoliation"],
       noteTimestamp: "",
-      photoMode: "latest",
+      photoMode: "none",
     });
-    expect(liveLatest.snapshotStatus).toBe("attached_latest");
-    expect(callWS.mock.calls[1][0].service_data).toMatchObject({
+    expect(liveNoPhoto.snapshotStatus).toBe("none");
+    expect(callWS.mock.calls[1][0].service_data).toEqual({
+      text: "Defoliated lowers",
+      tags: ["defoliation"],
       attach_snapshot: false,
-      use_latest_snapshot: true,
     });
 
     // Backdated entry disables photo attachment and includes ISO timestamp
@@ -1012,7 +992,6 @@ describe("journal/actions", () => {
       text: "Backdated note",
       tags: ["note"],
       attach_snapshot: false,
-      use_latest_snapshot: false,
       timestamp: backdated.isoTimestamp,
     });
 
@@ -1024,14 +1003,13 @@ describe("journal/actions", () => {
       text: "Post-harvest note",
       tags: ["milestone"],
       noteTimestamp: "",
-      photoMode: "latest",
+      photoMode: "capture",
     });
     expect(archived).toEqual({ snapshotStatus: "", isoTimestamp: null });
     expect(callWS.mock.calls[3][0].service_data).toEqual({
       text: "Post-harvest note",
       tags: ["milestone"],
       attach_snapshot: false,
-      use_latest_snapshot: false,
       run_id: "run-old",
     });
   });
@@ -1165,24 +1143,15 @@ describe("journal/actions", () => {
 });
 
 describe("journal/media_loader", () => {
-  const origCreateObjectURL = URL.createObjectURL;
-  const origRevokeObjectURL = URL.revokeObjectURL;
-
   afterEach(() => {
     vi.restoreAllMocks();
     vi.useRealTimers();
     Reflect.deleteProperty(globalThis, "IntersectionObserver");
     FakeIntersectionObserver.instances = [];
-    URL.createObjectURL = origCreateObjectURL;
-    URL.revokeObjectURL = origRevokeObjectURL;
   });
 
   it("falls back to eager hydration without IntersectionObserver and fetches authenticated blobs", async () => {
-    let blobSeq = 0;
-    const createMock = vi.fn(() => `blob:mock-${++blobSeq}`);
-    const revokeMock = vi.fn();
-    URL.createObjectURL = createMock;
-    URL.revokeObjectURL = revokeMock;
+    const urls = stubObjectUrls("blob:mock-");
 
     const fetchWithAuth = vi.fn(async () => ({
       ok: true,
@@ -1193,60 +1162,20 @@ describe("journal/media_loader", () => {
       fetchWithAuth,
     };
     const state = createMediaHost(hass);
-    const loader = new JournalMediaLoader(state.host);
+    const loader = new MediaLoaderController(state.host, state.options);
 
-    // Guards when disconnected or payload missing/not found
+    // Guards when disconnected or fallback omitted
     state.connected = false;
-    loader.observeOrHydrate(makePayload());
+    loader.observeElements(() => ["/media/skip.jpg"]);
     expect(fetchWithAuth).not.toHaveBeenCalled();
 
     state.connected = true;
-    loader.observeOrHydrate(null);
-    loader.observeOrHydrate(makePayload({ found: false }));
+    loader.observeElements();
     expect(fetchWithAuth).not.toHaveBeenCalled();
 
-    // Eager hydration deduplicates snapshot + timeline URLs and skips null URLs
-    loader.observeOrHydrate(
-      makePayload({
-        snapshots: [makeSnapshot({ image_url: "/media/a.jpg" }), makeSnapshot({ image_url: null })],
-        timeline: [
-          makeTimelineItem({
-            media: [
-              {
-                file_path: "a.jpg",
-                image_url: "/media/a.jpg",
-                captured_at: "2026-06-03T12:00:00Z",
-                source: "camera",
-                exclude_from_timelapse: false,
-              },
-            ],
-          }),
-          makeTimelineItem({
-            media: [
-              {
-                file_path: "b.jpg",
-                image_url: "/media/b.jpg",
-                captured_at: "2026-06-03T12:00:00Z",
-                source: "camera",
-                exclude_from_timelapse: false,
-              },
-            ],
-          }),
-          makeTimelineItem({
-            media: [
-              {
-                file_path: "c.jpg",
-                image_url: null,
-                captured_at: "2026-06-03T12:00:00Z",
-                source: "camera",
-                exclude_from_timelapse: false,
-              },
-            ],
-          }),
-        ],
-      }),
-    );
-    await flushMicrotasks();
+    // Eager hydration deduplicates URLs and skips null/empty URLs
+    loader.observeElements(() => ["/media/a.jpg", "", "/media/a.jpg", "/media/b.jpg"]);
+    await settle();
 
     expect(fetchWithAuth).toHaveBeenCalledTimes(2);
     expect(state.mediaUrls["/media/a.jpg"]).toBe("blob:mock-1");
@@ -1254,20 +1183,20 @@ describe("journal/media_loader", () => {
 
     // Fresh cache hit skips refetch and touches LRU entry
     loader.enqueue("/media/a.jpg");
-    await flushMicrotasks();
+    await settle();
     expect(fetchWithAuth).toHaveBeenCalledTimes(2);
 
     // Force refresh replaces existing blob URL and revokes previous blob URL
     loader.enqueue("/media/a.jpg", { forceRefresh: true });
-    await flushMicrotasks();
-    expect(revokeMock).toHaveBeenCalledWith("blob:mock-1");
+    await settle();
+    expect(urls.revoked).toContain("blob:mock-1");
     expect(state.mediaUrls["/media/a.jpg"]).toBe("blob:mock-3");
 
     // Teardown revokes remaining URLs; if host already swapped one URL, don't delete swapped value
     state.mediaUrls["/media/b.jpg"] = "/external/override.jpg";
     loader.teardown();
-    expect(revokeMock).toHaveBeenCalledWith("blob:mock-3");
-    expect(revokeMock).toHaveBeenCalledWith("blob:mock-2");
+    expect(urls.revoked).toContain("blob:mock-3");
+    expect(urls.revoked).toContain("blob:mock-2");
     expect(state.mediaUrls["/media/a.jpg"]).toBeUndefined();
     expect(state.mediaUrls["/media/b.jpg"]).toBe("/external/override.jpg");
 
@@ -1277,9 +1206,7 @@ describe("journal/media_loader", () => {
 
   it("uses IntersectionObserver for lazy observation, re-observation, visibility tracking, and disconnect", async () => {
     (globalThis as Record<string, unknown>).IntersectionObserver = FakeIntersectionObserver;
-    let blobSeq = 0;
-    URL.createObjectURL = vi.fn(() => `blob:io-${++blobSeq}`);
-    URL.revokeObjectURL = vi.fn();
+    stubObjectUrls("blob:io-");
 
     const fetchWithAuth = vi.fn(async () => ({
       ok: true,
@@ -1287,10 +1214,10 @@ describe("journal/media_loader", () => {
     })) as unknown as NonNullable<HomeAssistant["fetchWithAuth"]>;
     const hass: HomeAssistant = { callWS: vi.fn(), fetchWithAuth };
     const state = createMediaHost(hass);
-    const loader = new JournalMediaLoader(state.host);
+    const loader = new MediaLoaderController(state.host, state.options);
 
     // Null shadowRoot returns cleanly after constructing observer
-    loader.observeOrHydrate(makePayload());
+    loader.observeElements();
     expect(FakeIntersectionObserver.instances).toHaveLength(1);
     const io = FakeIntersectionObserver.instances[0];
     expect(io.observedCalls).toHaveLength(0);
@@ -1304,16 +1231,16 @@ describe("journal/media_loader", () => {
     shadow.append(img1, imgEmpty);
     state.shadowRoot = shadow;
 
-    loader.observeOrHydrate(makePayload());
+    loader.observeElements();
     expect(io.observedCalls).toEqual([img1]);
 
     // Calling again with unchanged path does not re-observe
-    loader.observeOrHydrate(makePayload());
+    loader.observeElements();
     expect(io.observedCalls).toEqual([img1]);
 
     // Changing attribute unobserves then re-observes
     img1.setAttribute("data-media-path", "/media/2.jpg");
-    loader.observeOrHydrate(makePayload());
+    loader.observeElements();
     expect(io.unobservedCalls).toEqual([img1]);
     expect(io.observedCalls).toEqual([img1, img1]);
 
@@ -1322,7 +1249,7 @@ describe("journal/media_loader", () => {
       { target: imgEmpty, isIntersecting: true },
       { target: img1, isIntersecting: true },
     ]);
-    await flushMicrotasks();
+    await settle();
     expect(fetchWithAuth).toHaveBeenCalledWith(
       "/media/2.jpg",
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
@@ -1331,14 +1258,13 @@ describe("journal/media_loader", () => {
 
     io.trigger([{ target: img1, isIntersecting: false }]);
 
-    loader.teardown();
+    // ReactiveController hostDisconnected automatically tears down observer & URLs
+    loader.hostDisconnected();
     expect(io.disconnected).toBe(true);
   });
 
   it("enforces bounded concurrency, priority queue promotion, and single retry on image error", async () => {
-    let blobSeq = 0;
-    URL.createObjectURL = vi.fn(() => `blob:q-${++blobSeq}`);
-    URL.revokeObjectURL = vi.fn();
+    stubObjectUrls("blob:q-");
 
     const pending = new Map<string, () => void>();
     const started: string[] = [];
@@ -1356,7 +1282,7 @@ describe("journal/media_loader", () => {
 
     const hass: HomeAssistant = { callWS: vi.fn(), fetchWithAuth };
     const state = createMediaHost(hass);
-    const loader = new JournalMediaLoader(state.host);
+    const loader = new MediaLoaderController(state.host, state.options);
 
     loader.enqueue("");
     state.hass = null;
@@ -1382,20 +1308,20 @@ describe("journal/media_loader", () => {
 
     // Complete p1 -> urgent should start next
     pending.get("/media/p1.jpg")!();
-    await flushMicrotasks();
+    await settle();
     expect(started[4]).toBe("/media/urgent.jpg");
 
     // Complete p2 -> p6 should start before p5
     pending.get("/media/p2.jpg")!();
-    await flushMicrotasks();
+    await settle();
     expect(started[5]).toBe("/media/p6.jpg");
 
     for (const key of ["/media/p3.jpg", "/media/p4.jpg", "/media/urgent.jpg", "/media/p6.jpg"]) {
       pending.get(key)!();
     }
-    await flushMicrotasks();
+    await settle();
     pending.get("/media/p5.jpg")!();
-    await flushMicrotasks();
+    await settle();
 
     // onImageError guards and single-retry semantics
     loader.onImageError(null);
@@ -1411,19 +1337,16 @@ describe("journal/media_loader", () => {
 
     // Once fetch succeeds, _retriedPaths clears so a future error can retry again
     pending.get("/media/p1.jpg")!();
-    await flushMicrotasks();
+    await settle();
     loader.onImageError("/media/p1.jpg");
     expect(started.length).toBe(countBeforeError + 2);
     pending.get("/media/p1.jpg")!();
-    await flushMicrotasks();
+    await settle();
   });
 
   it("evicts LRU cached blob URLs respecting protected and visible paths", async () => {
     (globalThis as Record<string, unknown>).IntersectionObserver = FakeIntersectionObserver;
-    let blobSeq = 0;
-    URL.createObjectURL = vi.fn(() => `blob:lru-${++blobSeq}`);
-    const revokeMock = vi.fn();
-    URL.revokeObjectURL = revokeMock;
+    const urls = stubObjectUrls("blob:lru-");
 
     const fetchWithAuth = vi.fn(async () => ({
       ok: true,
@@ -1432,7 +1355,7 @@ describe("journal/media_loader", () => {
     const hass: HomeAssistant = { callWS: vi.fn(), fetchWithAuth };
     const state = createMediaHost(hass);
     state.protectedPath = "/media/0.jpg";
-    const loader = new JournalMediaLoader(state.host);
+    const loader = new MediaLoaderController(state.host, state.options);
 
     // Mark /media/1.jpg as visible via IntersectionObserver
     const hostEl = document.createElement("div");
@@ -1445,39 +1368,39 @@ describe("journal/media_loader", () => {
       visNodes.push(el);
     }
     state.shadowRoot = shadow;
-    loader.observeOrHydrate(makePayload());
+    loader.observeElements();
     const io = FakeIntersectionObserver.instances[0];
     io.trigger([{ target: visNodes[1], isIntersecting: true }]);
-    await flushMicrotasks();
+    await settle();
 
     // Fill remaining up to MAX_CACHED_OBJECT_URLS (64)
     for (let i = 0; i < MAX_CACHED_OBJECT_URLS; i += 1) {
       loader.enqueue(`/media/${i}.jpg`);
-      await flushMicrotasks();
+      await settle();
     }
 
     // Touch /media/2.jpg so /media/3.jpg becomes oldest non-protected, non-visible
     loader.enqueue("/media/2.jpg");
-    await flushMicrotasks();
+    await settle();
 
     // Adding 65th item should evict /media/3.jpg (skipping protected /media/0 and visible /media/1)
     loader.enqueue("/media/64.jpg");
-    await flushMicrotasks();
+    await settle();
     expect(state.mediaUrls["/media/0.jpg"]).toBeDefined();
     expect(state.mediaUrls["/media/1.jpg"]).toBeDefined();
     expect(state.mediaUrls["/media/2.jpg"]).toBeDefined();
     expect(state.mediaUrls["/media/3.jpg"]).toBeUndefined();
-    expect(revokeMock).toHaveBeenCalled();
+    expect(urls.revoked.length).toBeGreaterThan(0);
 
     // Now mark ALL remaining cached paths as visible to force the second eviction fallback loop
     io.trigger(visNodes.map((el) => ({ target: el, isIntersecting: true })));
     const extraEl = document.createElement("img");
     extraEl.setAttribute("data-media-path", "/media/64.jpg");
     io.trigger([{ target: extraEl, isIntersecting: true }]);
-    await flushMicrotasks();
+    await settle();
 
     loader.enqueue("/media/65.jpg");
-    await flushMicrotasks();
+    await settle();
     // Fallback loop evicts oldest non-protected visible entry (/media/1.jpg)
     expect(state.mediaUrls["/media/1.jpg"]).toBeUndefined();
     expect(state.mediaUrls["/media/0.jpg"]).toBeDefined();
@@ -1487,79 +1410,80 @@ describe("journal/media_loader", () => {
   it("supports signed URL fallback via callWS with TTL expiration and handles error/abort branches", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-06-14T12:00:00.000Z"));
+    const urls = stubObjectUrls(() => "blob:late");
 
     const callWS = vi.fn();
     const hassSigned: HomeAssistant = { callWS };
     const state = createMediaHost(hassSigned);
-    const loader = new JournalMediaLoader(state.host);
+    const loader = new MediaLoaderController(state.host, state.options);
 
     callWS.mockResolvedValueOnce({ path: "/api/media/s1.jpg?authSig=abc" });
     loader.enqueue("/api/media/s1.jpg");
-    await flushMicrotasks();
+    await settle();
     expect(state.mediaUrls["/api/media/s1.jpg"]).toBe("/api/media/s1.jpg?authSig=abc");
 
     // Still fresh -> no second callWS (and _touchObjectUrl safely no-ops for non-blob URLs)
     loader.enqueue("/api/media/s1.jpg");
-    await flushMicrotasks();
+    await settle();
     expect(callWS).toHaveBeenCalledTimes(1);
 
     // Advance past TTL - 20s refresh buffer -> refetches signed URL
     vi.advanceTimersByTime(285_000);
     callWS.mockResolvedValueOnce({ path: "/api/media/s1.jpg?authSig=def" });
     loader.enqueue("/api/media/s1.jpg");
-    await flushMicrotasks();
+    await settle();
     expect(callWS).toHaveBeenCalledTimes(2);
     expect(state.mediaUrls["/api/media/s1.jpg"]).toBe("/api/media/s1.jpg?authSig=def");
 
     // Invalid signed URL response (empty path) and rejected callWS are handled safely
     callWS.mockResolvedValueOnce({ path: "" });
     loader.enqueue("/api/media/empty.jpg");
-    await flushMicrotasks();
+    await settle();
     expect(state.mediaUrls["/api/media/empty.jpg"]).toBeUndefined();
 
     callWS.mockRejectedValueOnce(new Error("ws error"));
     loader.enqueue("/api/media/err.jpg");
-    await flushMicrotasks();
+    await settle();
     expect(state.mediaUrls["/api/media/err.jpg"]).toBeUndefined();
 
     // Hass with neither fetchWithAuth nor callWS returns null gracefully
     state.hass = {} as HomeAssistant;
     loader.enqueue("/api/media/none.jpg");
-    await flushMicrotasks();
+    await settle();
     expect(state.mediaUrls["/api/media/none.jpg"]).toBeUndefined();
 
     const fetchWithAuth = vi.fn();
     state.hass = { callWS, fetchWithAuth };
     fetchWithAuth.mockResolvedValueOnce({ ok: false, blob: async () => new Blob() });
     loader.enqueue("/api/media/404.jpg");
-    await flushMicrotasks();
+    await settle();
     expect(state.mediaUrls["/api/media/404.jpg"]).toBeUndefined();
 
     // Missing URL.createObjectURL returns null
     (URL as unknown as { createObjectURL?: unknown }).createObjectURL = undefined;
     fetchWithAuth.mockResolvedValueOnce({ ok: true, blob: async () => new Blob(["a"]) });
     loader.enqueue("/api/media/no-create.jpg");
-    await flushMicrotasks();
+    await settle();
     expect(state.mediaUrls["/api/media/no-create.jpg"]).toBeUndefined();
 
     // Teardown while resp.blob() is in-flight aborts cleanly
-    URL.createObjectURL = vi.fn(() => "blob:late");
-    const revokeMock = vi.fn();
-    URL.revokeObjectURL = revokeMock;
+    urls.restore();
+    const lateUrls = stubObjectUrls(() => "blob:late");
     let resolveBlob!: (b: Blob) => void;
     fetchWithAuth.mockResolvedValueOnce({
       ok: true,
       blob: () => new Promise<Blob>((r) => (resolveBlob = r)),
     });
     loader.enqueue("/api/media/abort-blob.jpg");
-    await flushMicrotasks();
+    await settle();
     loader.teardown();
     resolveBlob(new Blob(["late"]));
-    await flushMicrotasks();
+    await settle();
     expect(state.mediaUrls["/api/media/abort-blob.jpg"]).toBeUndefined();
 
     // Teardown right as URL.createObjectURL runs -> revokes freshly created blob URL
-    URL.createObjectURL = vi.fn(() => {
+    lateUrls.restore();
+    const abortCreateUrls = stubObjectUrls(() => {
       loader.teardown();
       return "blob:aborted-after-create";
     });
@@ -1568,8 +1492,8 @@ describe("journal/media_loader", () => {
       blob: async () => new Blob(["x"]),
     });
     loader.enqueue("/api/media/abort-create.jpg");
-    await flushMicrotasks();
-    expect(revokeMock).toHaveBeenCalledWith("blob:aborted-after-create");
+    await settle();
+    expect(abortCreateUrls.revoked).toContain("blob:aborted-after-create");
     expect(state.mediaUrls["/api/media/abort-create.jpg"]).toBeUndefined();
 
     // Teardown while fetchWithAuth itself is pending aborts before reading blob
@@ -1582,7 +1506,7 @@ describe("journal/media_loader", () => {
     loader.enqueue("/api/media/abort-fetch.jpg");
     loader.teardown();
     resolveFetch({ ok: true, blob: async () => new Blob(["late"]) } as Response);
-    await flushMicrotasks();
+    await settle();
     expect(state.mediaUrls["/api/media/abort-fetch.jpg"]).toBeUndefined();
 
     // Teardown while signed URL callWS is pending ignores stale response
@@ -1597,43 +1521,33 @@ describe("journal/media_loader", () => {
     loader.enqueue("/api/media/abort-signed.jpg");
     loader.teardown();
     resolveSigned({ path: "/api/media/abort-signed.jpg?authSig=stale" });
-    await flushMicrotasks();
+    await settle();
     expect(state.mediaUrls["/api/media/abort-signed.jpg"]).toBeUndefined();
 
     // Hass disappearing between drain check and fetch returns null cleanly and stops draining
     let hassReads = 0;
-    const volatileHost: JournalMediaHost = {
+    const volatileLoader = new MediaLoaderController(state.host, {
       getHass: () => {
         hassReads += 1;
         // 1: enqueue(), 2: _drainFetchQueue(), 3: _fetchMediaPath() -> null
         return hassReads <= 2 ? hassSigned : null;
       },
-      isConnected: () => true,
-      getShadowRoot: () => null,
-      getProtectedPath: () => null,
       getMediaUrls: () => state.mediaUrls,
-      setMediaUrls: (urls) => {
-        state.mediaUrls = urls;
+      setMediaUrls: (u) => {
+        state.mediaUrls = u;
       },
-    };
-    const volatileLoader = new JournalMediaLoader(volatileHost);
+    });
     volatileLoader.enqueue("/api/media/vanished-hass.jpg");
-    await flushMicrotasks();
+    await settle();
     expect(state.mediaUrls["/api/media/vanished-hass.jpg"]).toBeUndefined();
 
-    // hydratePayload gracefully handles missing snapshots/timeline arrays
-    loader.hydratePayload({
-      found: true,
-      language: "en",
-      runs: [],
-    } as unknown as JournalPayload);
+    // hydratePaths skips nullish/empty entries cleanly
+    loader.hydratePaths([null, undefined, ""]);
   });
 
   it("aborts in-flight fetches, guards generation race on _inFlightPaths, cleans signed URLs & prunes removed visible paths", async () => {
     (globalThis as Record<string, unknown>).IntersectionObserver = FakeIntersectionObserver;
-    let blobSeq = 0;
-    URL.createObjectURL = vi.fn(() => `blob:race-${++blobSeq}`);
-    URL.revokeObjectURL = vi.fn();
+    stubObjectUrls("blob:race-");
 
     const signals: AbortSignal[] = [];
     const resolvers: Array<() => void> = [];
@@ -1650,7 +1564,7 @@ describe("journal/media_loader", () => {
     });
 
     const state = createMediaHost({ callWS: vi.fn(), fetchWithAuth });
-    const loader = new JournalMediaLoader(state.host);
+    const loader = new MediaLoaderController(state.host, state.options);
 
     // Start gen 0 fetch for /media/same.jpg
     loader.enqueue("/media/same.jpg");
@@ -1667,12 +1581,12 @@ describe("journal/media_loader", () => {
 
     // Resolving stale gen 0 fetch must NOT clear gen 1's _inFlightPaths entry
     resolvers[0]();
-    await flushMicrotasks();
+    await settle();
     loader.enqueue("/media/same.jpg");
     expect(fetchWithAuth).toHaveBeenCalledTimes(2);
 
     resolvers[1]();
-    await flushMicrotasks();
+    await settle();
     expect(state.mediaUrls["/media/same.jpg"]).toBe("blob:race-1");
 
     // Signed URL LRU cap + teardown cleanup (preserving external overrides)
@@ -1684,7 +1598,7 @@ describe("journal/media_loader", () => {
     state.mediaUrls = { "/external/keep.jpg": "/external/keep.jpg" };
     for (let i = 0; i < MAX_CACHED_OBJECT_URLS + 3; i += 1) {
       loader.enqueue(`/signed/${i}.jpg`);
-      await flushMicrotasks();
+      await settle();
     }
     expect(Object.keys(state.mediaUrls).filter((k) => k.startsWith("/signed/")).length).toBe(
       MAX_CACHED_OBJECT_URLS,
@@ -1706,13 +1620,13 @@ describe("journal/media_loader", () => {
     imgA.setAttribute("data-media-path", "/media/a.jpg");
     shadow.append(imgA);
     state.shadowRoot = shadow;
-    loader.observeOrHydrate(makePayload());
+    loader.observeElements();
     const io = FakeIntersectionObserver.instances.at(-1)!;
     io.trigger([{ target: imgA, isIntersecting: true }]);
-    await flushMicrotasks();
-    // Remove imgA from DOM without firing isIntersecting: false -> observeOrHydrate prunes it
+    await settle();
+    // Remove imgA from DOM without firing isIntersecting: false -> observeElements prunes it
     imgA.remove();
-    loader.observeOrHydrate(makePayload());
+    loader.observeElements();
     loader.teardown();
   });
 });

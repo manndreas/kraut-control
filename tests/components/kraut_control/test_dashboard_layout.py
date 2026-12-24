@@ -46,7 +46,7 @@ from custom_components.kraut_control.frontend import (
     build_section_config,
 )
 
-from ._helpers import create_tent, make_growbox_entry
+from ._helpers import create_tent, get_shared_room, has_shared_room, make_growbox_entry
 
 
 async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_select(
@@ -442,7 +442,7 @@ async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
 
     # Standby honors standby_baseline_fan_pct=40% on fan.standby_hrv instead of preset "low"
     arbiter = LungRoomDomainCoordinator.async_get(hass)
-    room_rt = arbiter._rooms["shared_standby_room"]
+    room_rt = get_shared_room(arbiter, "shared_standby_room")
     room_rt.was_standby = False
     calls.clear()
     await t1.runtime_data.coordinator.async_set_operating_mode(OperatingMode.STANDBY)
@@ -501,13 +501,13 @@ async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
     t2.add_to_hass(hass)
     assert await hass.config_entries.async_setup(t2.entry_id)
     await hass.async_block_till_done()
-    assert arbiter._rooms["shared_standby_room"].ventilation_adapter is orig_vent_adapter
+    assert get_shared_room(arbiter, "shared_standby_room").ventilation_adapter is orig_vent_adapter
 
     # Shared room stays registered until the last participating tent unloads
     assert await hass.config_entries.async_unload(t1.entry_id)
-    assert "shared_standby_room" in arbiter._rooms
+    assert has_shared_room(arbiter, "shared_standby_room")
     assert await hass.config_entries.async_unload(t2.entry_id)
-    assert "shared_standby_room" not in arbiter._rooms
+    assert not has_shared_room(arbiter, "shared_standby_room")
 
 
 async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
@@ -1272,7 +1272,7 @@ async def test_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
     tip_payload = build_phase_tip_response(hass, growbox="Flower Box", language="en")
     assert tip_payload["found"] is True
     assert tip_payload["targets"]
-    assert tip_payload["markdown"]
+    assert tip_payload["tips"]
 
     # EntityRegistry cache stays clean outside build_view_config/build_section_config
     assert _ENTITY_REG_CACHE.get() is None

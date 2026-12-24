@@ -236,3 +236,77 @@ export function formatJournalTimestamp(iso: string | null | undefined, lang: str
     lang,
   );
 }
+
+export interface FormatRemainingFromIsoOptions extends FormatDurationOptions {
+  /** Optional label returned when `0 < remaining < 60 s` (e.g. `< 1 min` or `"soon"`). */
+  lessThanMinuteLabel?: string;
+}
+
+/**
+ * Format remaining duration until a future ISO UTC timestamp using localized
+ * units, or `null` when the timestamp is missing, invalid, or already elapsed.
+ */
+export function formatRemainingFromIso(
+  isoUntil: string | null | undefined,
+  nowMs: number,
+  lang?: string | null,
+  options?: FormatRemainingFromIsoOptions,
+): string | null {
+  if (!isoUntil) return null;
+  const targetMs = Date.parse(isoUntil);
+  if (!Number.isFinite(targetMs)) return null;
+  const diffMs = targetMs - nowMs;
+  if (diffMs <= 0) return null;
+  if (options?.lessThanMinuteLabel && diffMs < 60_000) {
+    return options.lessThanMinuteLabel;
+  }
+  const remSec = Math.ceil(diffMs / 1000);
+  return formatDuration(remSec, lang, options);
+}
+
+/** Build a compact localized climate-context summary (`24.5 °C · 62% RH · 1.05 kPa`). */
+export function formatClimateContext(
+  item: {
+    canopy_temp_c?: number | null;
+    canopy_rh_pct?: number | null;
+    leaf_vpd_kpa?: number | null;
+  },
+  lang = "en",
+  rhUnit?: string,
+): string {
+  const parts: string[] = [];
+  if (typeof item.canopy_temp_c === "number" && Number.isFinite(item.canopy_temp_c)) {
+    parts.push(`${formatDecimal(item.canopy_temp_c, 1, lang)} °C`);
+  }
+  if (typeof item.canopy_rh_pct === "number" && Number.isFinite(item.canopy_rh_pct)) {
+    const unit = rhUnit !== undefined ? rhUnit : isGermanLang(lang) ? "rF" : "RH";
+    const pct = formatPercent(Math.round(item.canopy_rh_pct), 0, lang);
+    parts.push(unit ? `${pct} ${unit}` : pct);
+  }
+  if (typeof item.leaf_vpd_kpa === "number" && Number.isFinite(item.leaf_vpd_kpa)) {
+    parts.push(`${formatDecimal(item.leaf_vpd_kpa, 2, lang)} kPa`);
+  }
+  return parts.join(" · ");
+}
+
+/** Split a multi-word title so its trailing word stays bound to an inline drill-down icon. */
+export function splitTrailingWordForWrap(text: string): { prefix: string; tail: string } {
+  const trimmed = String(text || "").trim();
+  if (!trimmed) return { prefix: "", tail: "" };
+  const match = /^(.*\s)(\S+)$/s.exec(trimmed);
+  return match ? { prefix: match[1], tail: match[2] } : { prefix: "", tail: trimmed };
+}
+
+/** Format a normalized genetics identifier (`autoflower` / `photoperiod`) with localized labels. */
+export function formatGeneticsLabel(
+  geneticsType: string | null | undefined,
+  labels: { readonly genetics_autoflower: string; readonly genetics_photoperiod: string },
+): string | null {
+  const norm = String(geneticsType || "")
+    .trim()
+    .toLowerCase();
+  if (!norm) return null;
+  if (norm === "autoflower") return labels.genetics_autoflower;
+  if (norm === "photoperiod") return labels.genetics_photoperiod;
+  return geneticsType ? String(geneticsType) : null;
+}

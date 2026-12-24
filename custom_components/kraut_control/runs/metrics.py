@@ -123,10 +123,6 @@ class RunSummaryView:
     average_stability_score: float
 
 
-def _elapsed_days(start: datetime, now: datetime) -> int:
-    return days_since(start, now)
-
-
 def compute_run_summary_view(
     *,
     now: datetime,
@@ -136,12 +132,12 @@ def compute_run_summary_view(
     completed_flower_days: int,
 ) -> RunSummaryView:
     """Compute run days, flower days, energy and average stability at ``now``."""
-    total_days = _elapsed_days(counters.run_started_at, now) if counters.run_started_at else 1
+    total_days = days_since(counters.run_started_at, now) if counters.run_started_at else 1
     active_flower_days = 0
     if active_phase in FLOWER_PHASES:
         anchor = flower_started_at or counters.phase_started_at
         if anchor is not None:
-            active_flower_days = _elapsed_days(anchor, now)
+            active_flower_days = days_since(anchor, now)
     avg_stability = (
         counters.run_stability_sum_hours / counters.run_stability_hours
         if counters.run_stability_hours > 0.0

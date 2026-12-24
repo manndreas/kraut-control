@@ -223,6 +223,39 @@ def ppfd_from_dli(dli_mol_m2_d: float, hours_on: float) -> float:
     return round((dli_mol_m2_d * _UMOL_PER_MOL) / (clamped_hours * _SECONDS_PER_HOUR), 1)
 
 
+def _apply_akf_rh_cap(
+    *,
+    phase: GrowthPhase,
+    rh_low: float,
+    rh_high: float,
+    raw_max_rh: float,
+    carbon_filter_installed: bool,
+    propagation_dome_used: bool,
+    akf_max_rh_pct: float,
+    clamp_target_band: bool = True,
+    fallback_akf_cap_active: bool = False,
+) -> tuple[RangeBand, float, bool]:
+    """Apply AKF RH ceiling (relaxed only for Seedling domes) and clamp into valid bounds."""
+    # Propagation dome only relaxes AKF RH ceilings during Seedling, never Veg/Flower/Drying.
+    dome_active = propagation_dome_used and phase is GrowthPhase.SEEDLING
+    hard_max_rh = raw_max_rh
+    akf_cap_active = False
+    if carbon_filter_installed and not dome_active:
+        if raw_max_rh > akf_max_rh_pct:
+            hard_max_rh = akf_max_rh_pct
+            akf_cap_active = True
+            if clamp_target_band:
+                rh_high = min(rh_high, akf_max_rh_pct)
+                rh_low = min(rh_low, rh_high)
+        else:
+            akf_cap_active = fallback_akf_cap_active
+
+    clamped_low = min(MAX_VALID_RH_PCT, max(MIN_VALID_RH_PCT, round(rh_low, 2)))
+    clamped_high = min(MAX_VALID_RH_PCT, max(clamped_low, round(rh_high, 2)))
+    effective_max_rh = min(MAX_VALID_RH_PCT, max(MIN_VALID_RH_PCT, round(hard_max_rh, 2)))
+    return RangeBand(low=clamped_low, high=clamped_high), effective_max_rh, akf_cap_active
+
+
 def resolve_effective_targets(
     phase: GrowthPhase | PhaseProfile,
     *,
@@ -255,23 +288,14 @@ def resolve_effective_targets(
 
     hours_off = round(24.0 - hours_on, 4)
 
-    effective_max_rh = profile.hard_max_rh_pct
-    rh_low = profile.target_rh_pct.low
-    rh_high = profile.target_rh_pct.high
-    akf_cap_active = False
-
-    # Cap tent RH to protect activated carbon unless a propagation dome isolates high humidity.
-    if carbon_filter_installed and not propagation_dome_used and effective_max_rh > akf_max_rh_pct:
-        effective_max_rh = akf_max_rh_pct
-        akf_cap_active = True
-        rh_high = min(rh_high, akf_max_rh_pct)
-        rh_low = min(rh_low, rh_high)
-
-    clamped_low = min(MAX_VALID_RH_PCT, max(MIN_VALID_RH_PCT, round(rh_low, 2)))
-    clamped_high = min(MAX_VALID_RH_PCT, max(clamped_low, round(rh_high, 2)))
-    target_rh = RangeBand(
-        low=clamped_low,
-        high=clamped_high,
+    target_rh, effective_max_rh, akf_cap_active = _apply_akf_rh_cap(
+        phase=profile.phase,
+        rh_low=profile.target_rh_pct.low,
+        rh_high=profile.target_rh_pct.high,
+        raw_max_rh=profile.hard_max_rh_pct,
+        carbon_filter_installed=carbon_filter_installed,
+        propagation_dome_used=propagation_dome_used,
+        akf_max_rh_pct=akf_max_rh_pct,
     )
 
     day_temp = profile.day_temp_c.shifted(day_temp_offset_c)
@@ -299,9 +323,7 @@ def resolve_effective_targets(
         day_temp_c=day_temp,
         night_temp_c=night_temp,
         target_rh_pct=target_rh,
-        effective_max_rh_pct=min(
-            MAX_VALID_RH_PCT, max(MIN_VALID_RH_PCT, round(effective_max_rh, 2))
-        ),
+        effective_max_rh_pct=effective_max_rh,
         akf_rh_cap_active=akf_cap_active,
         target_leaf_vpd_kpa=target_vpd,
         target_dli_mol_m2_d=profile.target_dli_mol_m2_d,
@@ -375,24 +397,19 @@ def resolve_manual_targets(
         rh_high = base_targets.target_rh_pct.high
         raw_max_rh = base_targets.effective_max_rh_pct
 
-    # Propagation dome only relaxes AKF RH ceilings during Seedling, never Veg/Flower/Drying.
-    dome_active = propagation_dome_used and base_targets.phase is GrowthPhase.SEEDLING
-    hard_max_rh = raw_max_rh
-    akf_cap_active = False
-    if carbon_filter_installed and not dome_active:
-        if raw_max_rh > akf_max_rh_pct:
-            hard_max_rh = akf_max_rh_pct
-            akf_cap_active = True
-            if controls_rh and rh_high > akf_max_rh_pct:
-                rh_high = akf_max_rh_pct
-                rh_low = min(rh_low, rh_high)
-        elif not controls_rh and not controls_vpd:
-            akf_cap_active = base_targets.akf_rh_cap_active
-
-    clamped_rh_low = min(MAX_VALID_RH_PCT, max(MIN_VALID_RH_PCT, round(rh_low, 2)))
-    clamped_rh_high = min(MAX_VALID_RH_PCT, max(clamped_rh_low, round(rh_high, 2)))
-    target_rh = RangeBand(low=clamped_rh_low, high=clamped_rh_high)
-    effective_max_rh = min(MAX_VALID_RH_PCT, max(MIN_VALID_RH_PCT, round(hard_max_rh, 2)))
+    target_rh, effective_max_rh, akf_cap_active = _apply_akf_rh_cap(
+        phase=base_targets.phase,
+        rh_low=rh_low,
+        rh_high=rh_high,
+        raw_max_rh=raw_max_rh,
+        carbon_filter_installed=carbon_filter_installed,
+        propagation_dome_used=propagation_dome_used,
+        akf_max_rh_pct=akf_max_rh_pct,
+        clamp_target_band=controls_rh,
+        fallback_akf_cap_active=(
+            base_targets.akf_rh_cap_active if (not controls_rh and not controls_vpd) else False
+        ),
+    )
 
     if controls_vpd:
         safe_vpd = (

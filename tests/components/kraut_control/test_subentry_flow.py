@@ -1699,3 +1699,123 @@ async def test_irrigation_duplicate_actuator_guard_and_custom_vwc_band(
     assert z1_rec_ok.get("reason") == "reconfigure_successful"
     assert CONF_CUSTOM_VWC_LOW_PCT not in z1.data
     assert CONF_CUSTOM_VWC_HIGH_PCT not in z1.data
+
+
+async def test_lung_room_key_normalization_syncs_unknown_room_and_avoids_punctuation_collision(
+    hass: HomeAssistant,
+) -> None:
+    """Verify Lung-Room reconfigure sibling sync and name-conflict checks use lung_room_key."""
+    from types import MappingProxyType
+
+    for eid, val in (
+        ("sensor.lrk_t1", "23.0"),
+        ("sensor.lrk_h1", "55.0"),
+        ("sensor.lrk_t2", "23.0"),
+        ("sensor.lrk_h2", "55.0"),
+        ("sensor.lrk_rt", "21.0"),
+        ("sensor.lrk_rh", "48.0"),
+    ):
+        hass.states.async_set(eid, val)
+
+    # 1. Two tents sharing a Lung Room literally named "Unknown" stay linked on reconfigure.
+    room_data = {
+        CONF_ROOM_NAME: "Unknown",
+        CONF_ROOM_TEMP_SENSORS: ["sensor.lrk_rt"],
+        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.lrk_rh"],
+        CONF_MAX_ROOM_RH_PCT: 62.0,
+    }
+    tent_a = make_growbox_entry(
+        name="LRK Tent A",
+        temp_sensors=("sensor.lrk_t1",),
+        humidity_sensors=("sensor.lrk_h1",),
+        subentries_data=[
+            {
+                "subentry_id": "sub_lr_a",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Unknown",
+                "unique_id": "lung_room:growbox",
+                "data": MappingProxyType(room_data),
+            }
+        ],
+    )
+    tent_b = make_growbox_entry(
+        name="LRK Tent B",
+        temp_sensors=("sensor.lrk_t2",),
+        humidity_sensors=("sensor.lrk_h2",),
+        subentries_data=[
+            {
+                "subentry_id": "sub_lr_b",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Unknown",
+                "unique_id": "lung_room:growbox",
+                "data": MappingProxyType(room_data),
+            }
+        ],
+    )
+    tent_a.add_to_hass(hass)
+    tent_b.add_to_hass(hass)
+
+    rec_init = await hass.config_entries.subentries.async_init(
+        (tent_a.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_RECONFIGURE, "subentry_id": "sub_lr_a"},
+    )
+    rec_done = await hass.config_entries.subentries.async_configure(
+        str(rec_init["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Basement",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.lrk_rt"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.lrk_rh"],
+            SECTION_LUNG_ROOM_LIMITS: {CONF_MAX_ROOM_RH_PCT: 58.0},
+        },
+    )
+    assert rec_done.get("reason") == "reconfigure_successful"
+    sib_sub = tent_b.subentries["sub_lr_b"]
+    assert sib_sub.title == "Basement"
+    assert sib_sub.data[CONF_MAX_ROOM_RH_PCT] == 58.0
+
+    # 2. Punctuation-only Lung Room names do not falsely collide on a shared fallback key.
+    tent_c = make_growbox_entry(
+        name="LRK Tent C",
+        temp_sensors=("sensor.lrk_t1",),
+        humidity_sensors=("sensor.lrk_h1",),
+        subentries_data=[
+            {
+                "subentry_id": "sub_lr_c",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "!!!",
+                "unique_id": "lung_room:growbox",
+                "data": MappingProxyType(
+                    {
+                        CONF_ROOM_NAME: "!!!",
+                        CONF_ROOM_TEMP_SENSORS: ["sensor.lrk_rt"],
+                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.lrk_rh"],
+                    }
+                ),
+            }
+        ],
+    )
+    tent_d = make_growbox_entry(
+        name="LRK Tent D",
+        temp_sensors=("sensor.lrk_t2",),
+        humidity_sensors=("sensor.lrk_h2",),
+    )
+    tent_c.add_to_hass(hass)
+    tent_d.add_to_hass(hass)
+
+    d_init = await hass.config_entries.subentries.async_init(
+        (tent_d.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    d_details = await hass.config_entries.subentries.async_configure(
+        str(d_init["flow_id"]),
+        {CONF_SHARED_LUNG_ROOM_SOURCE: SHARED_LUNG_ROOM_NEW},
+    )
+    d_created = await hass.config_entries.subentries.async_configure(
+        str(d_details["flow_id"]),
+        {
+            CONF_ROOM_NAME: "???",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.lrk_rt"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.lrk_rh"],
+        },
+    )
+    assert d_created.get("type") is FlowResultType.CREATE_ENTRY

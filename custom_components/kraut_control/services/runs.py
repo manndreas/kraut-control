@@ -13,6 +13,22 @@ from homeassistant.util.yaml import dump as yaml_dump
 
 from ..coercion import opt_str
 from ..const import (
+    CONF_BREEDER,
+    CONF_CULTIVAR,
+    CONF_DRY_YIELD_GRAMS,
+    CONF_EXPECTED_HARVEST_DAY,
+    CONF_GENETICS_TYPE,
+    CONF_HARVEST_READY_MARKED,
+    CONF_HARVEST_SLOT_PREFERENCE,
+    CONF_INITIAL_PHASE,
+    CONF_NEXT_PHASE,
+    CONF_OPERATING_MODE,
+    CONF_PHASE_DAY,
+    CONF_PLANT_COUNT,
+    CONF_RUN_NAME,
+    CONF_RUN_NOTES,
+    CONF_SAVE_EXPORT,
+    CONF_SUBSTRATE_NOTE,
     DOMAIN,
     EXPORT_FORMAT_JSON,
     EXPORT_FORMAT_MARKDOWN,
@@ -35,82 +51,73 @@ from ..runs.export import (
 from ..runs.export_schema import ExportPayload, ExportStatisticsResolution
 from ..runs.lifecycle import UNSET
 from .const import (
-    ATTR_BREEDER,
-    ATTR_CULTIVAR,
-    ATTR_DRY_YIELD_GRAMS,
-    ATTR_EXPECTED_HARVEST_DAY,
     ATTR_FORMAT,
-    ATTR_GENETICS_TYPE,
-    ATTR_HARVEST_READY_MARKED,
-    ATTR_HARVEST_SLOT_PREFERENCE,
     ATTR_INCLUDE_STATISTICS,
     ATTR_INCLUDE_TIMELAPSE,
-    ATTR_INITIAL_PHASE,
     ATTR_KEEP_PHASE_PLAN,
     ATTR_LANGUAGE,
-    ATTR_NEXT_PHASE,
-    ATTR_NOTES,
-    ATTR_OPERATING_MODE,
-    ATTR_PHASE_DAY,
-    ATTR_PLANT_COUNT,
     ATTR_RESET_TO_DEFAULTS,
     ATTR_RUN_ID,
-    ATTR_RUN_NAME,
     ATTR_RUN_SELECTION,
-    ATTR_SAVE_EXPORT,
     ATTR_SAVE_TO_FILE,
     ATTR_STATISTICS_RESOLUTION,
-    ATTR_SUBSTRATE_NOTE,
 )
-from .targeting import _resolve_target_coordinators, _strict_float, _strict_int
+from .targeting import (
+    _opt_float,
+    _opt_int,
+    _opt_str,
+    _resolve_target_coordinators,
+    _strict_float,
+    _strict_int,
+)
 
 _START_NEW_RUN_FIELDS: VolDictType = {
     **cv.TARGET_SERVICE_FIELDS,
-    vol.Optional(ATTR_INITIAL_PHASE, default=GrowthPhase.SEEDLING.value): vol.In(
+    vol.Optional(CONF_INITIAL_PHASE, default=GrowthPhase.SEEDLING.value): vol.In(
         [p.value for p in GrowthPhase]
     ),
-    vol.Optional(ATTR_RUN_NAME): cv.string,
-    vol.Optional(ATTR_GENETICS_TYPE): vol.In([g.value for g in GeneticsType]),
-    vol.Optional(ATTR_CULTIVAR): cv.string,
-    vol.Optional(ATTR_BREEDER): cv.string,
-    vol.Optional(ATTR_PLANT_COUNT): vol.All(_strict_int, vol.Range(min=1, max=500)),
-    vol.Optional(ATTR_SUBSTRATE_NOTE): cv.string,
-    vol.Optional(ATTR_PHASE_DAY, default=1): vol.All(_strict_int, vol.Range(min=1, max=365)),
-    vol.Optional(ATTR_OPERATING_MODE): vol.In([m.value for m in OperatingMode]),
+    vol.Optional(CONF_RUN_NAME): cv.string,
+    vol.Optional(CONF_GENETICS_TYPE): vol.In([g.value for g in GeneticsType]),
+    vol.Optional(CONF_CULTIVAR): cv.string,
+    vol.Optional(CONF_BREEDER): cv.string,
+    vol.Optional(CONF_PLANT_COUNT): vol.All(_strict_int, vol.Range(min=1, max=500)),
+    vol.Optional(CONF_SUBSTRATE_NOTE): cv.string,
+    vol.Optional(CONF_PHASE_DAY, default=1): vol.All(_strict_int, vol.Range(min=1, max=365)),
+    vol.Optional(CONF_OPERATING_MODE): vol.In([m.value for m in OperatingMode]),
     vol.Optional(ATTR_KEEP_PHASE_PLAN, default=False): cv.boolean,
 }
 START_NEW_RUN_SCHEMA: Final = vol.Schema(_START_NEW_RUN_FIELDS)
 
 _SET_PHASE_DAY_FIELDS: VolDictType = {
     **cv.TARGET_SERVICE_FIELDS,
-    vol.Required(ATTR_PHASE_DAY): vol.All(_strict_int, vol.Range(min=1, max=365)),
+    vol.Required(CONF_PHASE_DAY): vol.All(_strict_int, vol.Range(min=1, max=365)),
 }
 SET_PHASE_DAY_SCHEMA: Final = vol.Schema(_SET_PHASE_DAY_FIELDS)
 
 _FINISH_RUN_FIELDS: VolDictType = {
     **cv.TARGET_SERVICE_FIELDS,
-    vol.Optional(ATTR_NEXT_PHASE, default=GrowthPhase.DRYING.value): vol.In(
+    vol.Optional(CONF_NEXT_PHASE, default=GrowthPhase.DRYING.value): vol.In(
         [GrowthPhase.DRYING.value, GrowthPhase.CURING.value]
     ),
-    vol.Optional(ATTR_DRY_YIELD_GRAMS): vol.All(_strict_float, vol.Range(min=0.0, max=10000.0)),
-    vol.Optional(ATTR_NOTES): cv.string,
-    vol.Optional(ATTR_SAVE_EXPORT): cv.boolean,
+    vol.Optional(CONF_DRY_YIELD_GRAMS): vol.All(_strict_float, vol.Range(min=0.0, max=10000.0)),
+    vol.Optional(CONF_RUN_NOTES): cv.string,
+    vol.Optional(CONF_SAVE_EXPORT): cv.boolean,
 }
 FINISH_RUN_SCHEMA: Final = vol.Schema(_FINISH_RUN_FIELDS)
 
 _UPDATE_RUN_METADATA_FIELDS: VolDictType = {
     **cv.TARGET_SERVICE_FIELDS,
     vol.Optional(ATTR_RUN_ID): cv.string,
-    vol.Optional(ATTR_RUN_NAME): vol.Any(None, cv.string),
-    vol.Optional(ATTR_CULTIVAR): vol.Any(None, cv.string),
-    vol.Optional(ATTR_BREEDER): vol.Any(None, cv.string),
-    vol.Optional(ATTR_GENETICS_TYPE): vol.In([g.value for g in GeneticsType]),
-    vol.Optional(ATTR_PLANT_COUNT): vol.Any(None, vol.All(_strict_int, vol.Range(min=0, max=500))),
-    vol.Optional(ATTR_SUBSTRATE_NOTE): vol.Any(None, cv.string),
-    vol.Optional(ATTR_DRY_YIELD_GRAMS): vol.Any(
+    vol.Optional(CONF_RUN_NAME): vol.Any(None, cv.string),
+    vol.Optional(CONF_CULTIVAR): vol.Any(None, cv.string),
+    vol.Optional(CONF_BREEDER): vol.Any(None, cv.string),
+    vol.Optional(CONF_GENETICS_TYPE): vol.In([g.value for g in GeneticsType]),
+    vol.Optional(CONF_PLANT_COUNT): vol.Any(None, vol.All(_strict_int, vol.Range(min=0, max=500))),
+    vol.Optional(CONF_SUBSTRATE_NOTE): vol.Any(None, cv.string),
+    vol.Optional(CONF_DRY_YIELD_GRAMS): vol.Any(
         None, vol.All(_strict_float, vol.Range(min=0.0, max=10000.0))
     ),
-    vol.Optional(ATTR_EXPECTED_HARVEST_DAY): vol.Any(
+    vol.Optional(CONF_EXPECTED_HARVEST_DAY): vol.Any(
         None,
         0,
         vol.All(
@@ -118,8 +125,8 @@ _UPDATE_RUN_METADATA_FIELDS: VolDictType = {
             vol.Range(min=MIN_EXPECTED_HARVEST_DAY, max=MAX_EXPECTED_HARVEST_DAY),
         ),
     ),
-    vol.Optional(ATTR_HARVEST_SLOT_PREFERENCE): vol.In(list(HARVEST_SLOT_PREFERENCES)),
-    vol.Optional(ATTR_HARVEST_READY_MARKED): cv.boolean,
+    vol.Optional(CONF_HARVEST_SLOT_PREFERENCE): vol.In(list(HARVEST_SLOT_PREFERENCES)),
+    vol.Optional(CONF_HARVEST_READY_MARKED): cv.boolean,
 }
 UPDATE_RUN_METADATA_SCHEMA: Final = vol.Schema(_UPDATE_RUN_METADATA_FIELDS)
 
@@ -157,23 +164,18 @@ SET_PHASE_PLAN_SCHEMA: Final = vol.Schema(_SET_PHASE_PLAN_FIELDS)
 
 
 async def _handle_start_new_run(hass: HomeAssistant, call: ServiceCall) -> None:
-    phase = GrowthPhase(str(call.data[ATTR_INITIAL_PHASE]))
-    run_name_raw = call.data.get(ATTR_RUN_NAME)
-    run_name = str(run_name_raw) if run_name_raw is not None else None
-    phase_day = int(call.data.get(ATTR_PHASE_DAY, 1))
-    raw_mode = call.data.get(ATTR_OPERATING_MODE)
+    data = call.data
+    phase = GrowthPhase(str(data[CONF_INITIAL_PHASE]))
+    raw_mode = data.get(CONF_OPERATING_MODE)
     op_mode = OperatingMode(str(raw_mode)) if raw_mode is not None else None
-    raw_genetics = call.data.get(ATTR_GENETICS_TYPE)
-    genetics_type = str(raw_genetics) if raw_genetics is not None else None
-    raw_cultivar = call.data.get(ATTR_CULTIVAR)
-    cultivar = str(raw_cultivar) if raw_cultivar is not None else None
-    raw_breeder = call.data.get(ATTR_BREEDER)
-    breeder = str(raw_breeder) if raw_breeder is not None else None
-    raw_plants = call.data.get(ATTR_PLANT_COUNT)
-    plant_count = int(raw_plants) if raw_plants is not None else None
-    raw_sub = call.data.get(ATTR_SUBSTRATE_NOTE)
-    substrate_note = str(raw_sub) if raw_sub is not None else None
-    keep_phase_plan = bool(call.data.get(ATTR_KEEP_PHASE_PLAN, False))
+    run_name = _opt_str(data, CONF_RUN_NAME)
+    phase_day = int(data.get(CONF_PHASE_DAY, 1))
+    genetics_type = _opt_str(data, CONF_GENETICS_TYPE)
+    cultivar = _opt_str(data, CONF_CULTIVAR)
+    breeder = _opt_str(data, CONF_BREEDER)
+    plant_count = _opt_int(data, CONF_PLANT_COUNT)
+    substrate_note = _opt_str(data, CONF_SUBSTRATE_NOTE)
+    keep_phase_plan = bool(data.get(ATTR_KEEP_PHASE_PLAN, False))
     for coord in _resolve_target_coordinators(hass, call):
         await coord.async_start_new_run(
             initial_phase=phase,
@@ -190,20 +192,17 @@ async def _handle_start_new_run(hass: HomeAssistant, call: ServiceCall) -> None:
 
 
 async def _handle_set_phase_day(hass: HomeAssistant, call: ServiceCall) -> None:
-    day = int(call.data[ATTR_PHASE_DAY])
+    day = int(call.data[CONF_PHASE_DAY])
     for coord in _resolve_target_coordinators(hass, call):
         await coord.async_set_phase_day(day)
 
 
 async def _handle_finish_run(hass: HomeAssistant, call: ServiceCall) -> None:
-    next_phase = GrowthPhase(str(call.data[ATTR_NEXT_PHASE]))
-    raw_notes = call.data.get(ATTR_NOTES)
-    notes = str(raw_notes) if raw_notes is not None else None
-    raw_yield = call.data.get(ATTR_DRY_YIELD_GRAMS)
-    dry_yield_grams = float(raw_yield) if raw_yield is not None else None
-    save_export: bool | None = (
-        bool(call.data[ATTR_SAVE_EXPORT]) if ATTR_SAVE_EXPORT in call.data else None
-    )
+    data = call.data
+    next_phase = GrowthPhase(str(data[CONF_NEXT_PHASE]))
+    notes = _opt_str(data, CONF_RUN_NOTES)
+    dry_yield_grams = _opt_float(data, CONF_DRY_YIELD_GRAMS)
+    save_export: bool | None = bool(data[CONF_SAVE_EXPORT]) if CONF_SAVE_EXPORT in data else None
     for coord in _resolve_target_coordinators(hass, call):
         await coord.async_finish_run(
             next_phase=next_phase,
@@ -214,44 +213,24 @@ async def _handle_finish_run(hass: HomeAssistant, call: ServiceCall) -> None:
 
 
 async def _handle_update_run_metadata(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
-    raw_run_id = call.data.get(ATTR_RUN_ID)
-    run_id = str(raw_run_id) if raw_run_id is not None else None
+    data = call.data
+    run_id = _opt_str(data, ATTR_RUN_ID)
     # Distinguish omitted keys (UNSET = keep existing) from explicit None (= clear field).
-    run_name = call.data[ATTR_RUN_NAME] if ATTR_RUN_NAME in call.data else UNSET
-    cultivar = call.data[ATTR_CULTIVAR] if ATTR_CULTIVAR in call.data else UNSET
-    breeder = call.data[ATTR_BREEDER] if ATTR_BREEDER in call.data else UNSET
-    genetics_type = call.data[ATTR_GENETICS_TYPE] if ATTR_GENETICS_TYPE in call.data else UNSET
-    plant_count = call.data[ATTR_PLANT_COUNT] if ATTR_PLANT_COUNT in call.data else UNSET
-    substrate_note = call.data[ATTR_SUBSTRATE_NOTE] if ATTR_SUBSTRATE_NOTE in call.data else UNSET
-    dry_yield_grams = (
-        call.data[ATTR_DRY_YIELD_GRAMS] if ATTR_DRY_YIELD_GRAMS in call.data else UNSET
-    )
-    expected_harvest_day = (
-        call.data[ATTR_EXPECTED_HARVEST_DAY] if ATTR_EXPECTED_HARVEST_DAY in call.data else UNSET
-    )
-    harvest_slot_preference = (
-        call.data[ATTR_HARVEST_SLOT_PREFERENCE]
-        if ATTR_HARVEST_SLOT_PREFERENCE in call.data
-        else UNSET
-    )
-    harvest_ready_marked = (
-        call.data[ATTR_HARVEST_READY_MARKED] if ATTR_HARVEST_READY_MARKED in call.data else UNSET
-    )
     updated: list[dict[str, Any]] = []
     for coord in _resolve_target_coordinators(hass, call):
         gb_name = entry_display_name(coord.entry)
         target_run_id, meta, g_per_kwh = await coord.async_update_run_metadata(
             run_id=run_id,
-            run_name=run_name,
-            cultivar=cultivar,
-            breeder=breeder,
-            genetics_type=genetics_type,
-            plant_count=plant_count,
-            substrate_note=substrate_note,
-            dry_yield_grams=dry_yield_grams,
-            expected_harvest_day=expected_harvest_day,
-            harvest_slot_preference=harvest_slot_preference,
-            harvest_ready_marked=harvest_ready_marked,
+            run_name=data.get(CONF_RUN_NAME, UNSET),
+            cultivar=data.get(CONF_CULTIVAR, UNSET),
+            breeder=data.get(CONF_BREEDER, UNSET),
+            genetics_type=data.get(CONF_GENETICS_TYPE, UNSET),
+            plant_count=data.get(CONF_PLANT_COUNT, UNSET),
+            substrate_note=data.get(CONF_SUBSTRATE_NOTE, UNSET),
+            dry_yield_grams=data.get(CONF_DRY_YIELD_GRAMS, UNSET),
+            expected_harvest_day=data.get(CONF_EXPECTED_HARVEST_DAY, UNSET),
+            harvest_slot_preference=data.get(CONF_HARVEST_SLOT_PREFERENCE, UNSET),
+            harvest_ready_marked=data.get(CONF_HARVEST_READY_MARKED, UNSET),
         )
         updated.append(
             {

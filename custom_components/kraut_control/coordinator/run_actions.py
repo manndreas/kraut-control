@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import time, timedelta
 from typing import TYPE_CHECKING, Any
@@ -15,7 +15,6 @@ from ..coercion import safe_enum
 from ..const import (
     CONF_BASE_PHASE,
     CONF_GENETICS_TYPE,
-    CONF_RECIPE_NAME,
     DEFAULT_ACTION_HINT_SNOOZE_MINUTES,
     DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES,
     DEFAULT_MAINTENANCE_PAUSE_MINUTES,
@@ -39,7 +38,7 @@ from ..engine import (
 )
 from ..engine.psychrometrics import air_vpd_kpa
 from ..frontend import async_notify_frontend_update, async_sync_sidebar_dashboard
-from ..identifiers import entry_display_name
+from ..identifiers import custom_recipe_label, entry_display_name
 from ..persistence import LastRunSummary, RunJournalEntry, RunMetadata, compute_yield_grams_per_kwh
 from ..runs.lifecycle import (
     UNSET,
@@ -55,16 +54,33 @@ from ..runs.repository import runs_of
 from ..runs.snapshots import async_delete_snapshot_file, unreferenced_state_evicted_paths
 from ..settings_catalog import TUNING_BOUNDS
 from .config import (
-    async_sync_room_exclusions_to_siblings,
     sanitize_duration_minutes,
     update_entry_in_place,
 )
+from .exclusions import async_sync_room_exclusions_to_siblings
 from .read_models import entry_genetics
 
 if TYPE_CHECKING:
     from . import KrautControlCoordinator
 
 CUSTOM_PHASE_PREFIX = "recipe:"
+
+
+async def _async_finalize_run_mutation(
+    coord: KrautControlCoordinator,
+    evicted_paths: Sequence[str],
+    *,
+    refresh_and_notify: bool = True,
+) -> None:
+    """Delete evicted snapshot files and optionally refresh coordinator/frontend/sidebar."""
+    for rel_path in evicted_paths:
+        await async_delete_snapshot_file(coord.hass, rel_path)
+    if not refresh_and_notify:
+        return
+    coord.async_notify_journal_updated()
+    await coord.async_refresh()
+    async_notify_frontend_update(coord.hass, entry_id=coord.entry.entry_id, topic="config")
+    await async_sync_sidebar_dashboard(coord.hass)
 
 
 def _reset_climate_loop_for_target_switch(coord: KrautControlCoordinator) -> None:
@@ -149,7 +165,7 @@ async def async_select_phase_option(coord: KrautControlCoordinator, option: str)
             msg = f"Unknown custom phase recipe '{option}'"
             raise ValueError(msg)
         recipe_id = sub_id
-        recipe_name = str(sub.data.get(CONF_RECIPE_NAME, sub.title))
+        recipe_name = custom_recipe_label(sub)
         next_phase = safe_enum(
             GrowthPhase,
             sub.data.get(CONF_BASE_PHASE),
@@ -186,12 +202,7 @@ async def async_select_phase_option(coord: KrautControlCoordinator, option: str)
             )
         await coord.store.async_save(coord.stored_state)
         evicted_paths = unreferenced_state_evicted_paths(evicted_entries, coord.stored_state)
-    for rel_path in evicted_paths:
-        await async_delete_snapshot_file(coord.hass, rel_path)
-    coord.async_notify_journal_updated()
-    await coord.async_refresh()
-    async_notify_frontend_update(coord.hass, entry_id=coord.entry.entry_id, topic="config")
-    await async_sync_sidebar_dashboard(coord.hass)
+    await _async_finalize_run_mutation(coord, evicted_paths)
 
 
 async def async_start_maintenance_pause(
@@ -509,12 +520,7 @@ async def async_start_new_run(
         )
         await coord.store.async_save(coord.stored_state)
         evicted_paths = unreferenced_state_evicted_paths(evicted_entries, coord.stored_state)
-    for rel_path in evicted_paths:
-        await async_delete_snapshot_file(coord.hass, rel_path)
-    coord.async_notify_journal_updated()
-    await coord.async_refresh()
-    async_notify_frontend_update(coord.hass, entry_id=coord.entry.entry_id, topic="config")
-    await async_sync_sidebar_dashboard(coord.hass)
+    await _async_finalize_run_mutation(coord, evicted_paths)
 
 
 async def async_set_phase_day(coord: KrautControlCoordinator, phase_day: int) -> None:
@@ -583,8 +589,7 @@ async def async_sync_reconfigured_state(
                 _reset_climate_loop_for_target_switch(coord)
             await coord.store.async_save(coord.stored_state)
             evicted_paths = unreferenced_state_evicted_paths(evicted_entries, coord.stored_state)
-    for rel_path in evicted_paths:
-        await async_delete_snapshot_file(coord.hass, rel_path)
+    await _async_finalize_run_mutation(coord, evicted_paths, refresh_and_notify=False)
     return changed
 
 
@@ -634,12 +639,7 @@ async def async_finish_run(
         )
         await coord.store.async_save(coord.stored_state)
         evicted_paths = unreferenced_state_evicted_paths(evicted_entries, coord.stored_state)
-    for rel_path in evicted_paths:
-        await async_delete_snapshot_file(coord.hass, rel_path)
-    coord.async_notify_journal_updated()
-    await coord.async_refresh()
-    async_notify_frontend_update(coord.hass, entry_id=coord.entry.entry_id, topic="config")
-    await async_sync_sidebar_dashboard(coord.hass)
+    await _async_finalize_run_mutation(coord, evicted_paths)
     return runs_of(coord.stored_state).latest_archived
 
 

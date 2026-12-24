@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import math
 from typing import Any
 
 from homeassistant.config_entries import ConfigFlowResult, OptionsFlow
 
 from ..cameras import normalize_tent_cameras
 from ..coercion import safe_enum as _safe_enum
+from ..coercion import strict_finite_float
 from ..const import (
     CONF_AI_TASK_ENTITY,
     CONF_CAMERA_SNAPSHOTS_PER_DAY,
@@ -43,14 +43,14 @@ from ..const import (
 )
 from ..engine.models import SensorPlacement
 from ..settings_catalog import normalize_options_mapping, validate_setting_value
-from .helpers import (
+from .options_schemas import (
+    FORM_PRIMARY_CAMERA,
     build_options_auxiliary_sensors_schema,
     build_options_camera_schema,
     build_options_sensor_placements_schema,
     build_options_tuning_schema,
     build_sensor_placement_groups,
 )
-from .options_schemas import FORM_PRIMARY_CAMERA
 from .selectors import flatten_sections
 
 _TUNING_SECTIONS = (
@@ -183,16 +183,11 @@ class KrautControlOptionsFlow(OptionsFlow):
                     flat[CONF_LUX_TO_PPFD_FACTOR],
                 )
             # Drop empty, zero, or non-finite values so unset nominal PPFD falls back.
-            raw_nominal = flat.get(CONF_NOMINAL_PPFD_UMOL)
-            if (
-                isinstance(raw_nominal, (int, float))
-                and not isinstance(raw_nominal, bool)
-                and math.isfinite(raw_nominal)
-                and float(raw_nominal) > 0.0
-            ):
+            nominal_val = strict_finite_float(flat.get(CONF_NOMINAL_PPFD_UMOL))
+            if nominal_val is not None and nominal_val > 0.0:
                 cleaned[CONF_NOMINAL_PPFD_UMOL] = validate_setting_value(
                     "nominal_ppfd_umol",
-                    raw_nominal,
+                    nominal_val,
                 )
             else:
                 cleaned.pop(CONF_NOMINAL_PPFD_UMOL, None)

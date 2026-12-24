@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Final
 
 from homeassistant.components.number import (
     NumberDeviceClass,
@@ -31,11 +30,12 @@ from .advisors.capabilities import (
     has_variable_exhaust_fan,
 )
 from .coercion import safe_float as _safe_float
+from .coercion import strict_finite_float
 from .const import CONF_ROOM_VENTILATION_ENTITY, DOMAIN
 from .coordinator import KrautControlCoordinator
-from .entity import KrautControlEntity
+from .entity import KrautControlOptionEntity
 from .models import KrautControlConfigEntry
-from .settings_catalog import get_numeric_bounds, get_setting_spec
+from .settings_catalog import SETTING_DEFINITIONS_BY_KEY, get_numeric_bounds, get_setting_spec
 
 PARALLEL_UPDATES = 0
 
@@ -48,14 +48,8 @@ def _validate_and_clamp_number(
     max_value: float | None,
 ) -> float:
     """Reject non-finite inputs and clamp numeric writes to entity bounds."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ServiceValidationError(
-            translation_domain=DOMAIN,
-            translation_key="invalid_numeric_value",
-            translation_placeholders={"entity": entity_key},
-        )
-    val = float(value)
-    if not math.isfinite(val):
+    val = strict_finite_float(value)
+    if val is None:
         raise ServiceValidationError(
             translation_domain=DOMAIN,
             translation_key="invalid_numeric_value",
@@ -84,16 +78,24 @@ def _has_lung_room_ventilation(coordinator: KrautControlCoordinator) -> bool:
     )
 
 
+_CATALOG_UNIT_TO_HA: Final[dict[str | None, str | None]] = {
+    "°C": UnitOfTemperature.CELSIUS,
+    "kPa": UnitOfPressure.KPA,
+    "min": UnitOfTime.MINUTES,
+    "%": PERCENTAGE,
+}
+
+
 def _catalog_number(
     key: str,
     *,
-    native_unit_of_measurement: str | None,
     mode: NumberMode,
     device_class: NumberDeviceClass | None = None,
     entity_registry_enabled_default: bool = True,
     capability_fn: Callable[[KrautControlCoordinator], bool] = lambda _c: True,
 ) -> KrautControlNumberDescription:
-    """Build a number description deriving option key, default, bounds, and step from the catalog."""
+    """Build a number description deriving option key, unit, default, and bounds from catalog."""
+    defn = SETTING_DEFINITIONS_BY_KEY[key]
     spec = get_setting_spec(key)
     min_val, max_val, step = get_numeric_bounds(key)
     return KrautControlNumberDescription(
@@ -102,7 +104,7 @@ def _catalog_number(
         option_key=spec.option_key,
         default_value=float(spec.default),
         device_class=device_class,
-        native_unit_of_measurement=native_unit_of_measurement,
+        native_unit_of_measurement=_CATALOG_UNIT_TO_HA.get(defn.unit, defn.unit),
         native_min_value=min_val,
         native_max_value=max_val,
         native_step=step,
@@ -117,91 +119,70 @@ NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
     _catalog_number(
         "day_temp_offset",
         device_class=NumberDeviceClass.TEMPERATURE_DELTA,
-        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         mode=NumberMode.BOX,
     ),
     _catalog_number(
         "night_temp_offset",
         device_class=NumberDeviceClass.TEMPERATURE_DELTA,
-        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         mode=NumberMode.BOX,
     ),
-    _catalog_number(
-        "vpd_offset",
-        native_unit_of_measurement=UnitOfPressure.KPA,
-        mode=NumberMode.BOX,
-    ),
+    _catalog_number("vpd_offset", mode=NumberMode.BOX),
     _catalog_number(
         "manual_target_temp",
         device_class=NumberDeviceClass.TEMPERATURE,
-        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         mode=NumberMode.BOX,
     ),
     _catalog_number(
         "manual_target_rh",
         device_class=NumberDeviceClass.HUMIDITY,
-        native_unit_of_measurement=PERCENTAGE,
         mode=NumberMode.BOX,
     ),
-    _catalog_number(
-        "manual_target_vpd",
-        native_unit_of_measurement=UnitOfPressure.KPA,
-        mode=NumberMode.BOX,
-    ),
+    _catalog_number("manual_target_vpd", mode=NumberMode.BOX),
     _catalog_number(
         "manual_night_temp_drop",
         device_class=NumberDeviceClass.TEMPERATURE_DELTA,
-        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         mode=NumberMode.BOX,
         entity_registry_enabled_default=False,
     ),
     _catalog_number(
         "day_leaf_temp_offset",
         device_class=NumberDeviceClass.TEMPERATURE_DELTA,
-        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         mode=NumberMode.BOX,
         entity_registry_enabled_default=False,
     ),
     _catalog_number(
         "night_leaf_temp_offset",
         device_class=NumberDeviceClass.TEMPERATURE_DELTA,
-        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         mode=NumberMode.BOX,
         entity_registry_enabled_default=False,
     ),
     _catalog_number(
         "min_exhaust_speed",
-        native_unit_of_measurement=PERCENTAGE,
         mode=NumberMode.SLIDER,
         capability_fn=has_variable_exhaust_fan,
     ),
     _catalog_number(
         "max_exhaust_speed",
-        native_unit_of_measurement=PERCENTAGE,
         mode=NumberMode.SLIDER,
         capability_fn=has_variable_exhaust_fan,
     ),
     _catalog_number(
         "min_circulation_speed",
-        native_unit_of_measurement=PERCENTAGE,
         mode=NumberMode.SLIDER,
         capability_fn=has_variable_circulation_fan,
     ),
     _catalog_number(
         "max_circulation_speed",
-        native_unit_of_measurement=PERCENTAGE,
         mode=NumberMode.SLIDER,
         capability_fn=has_variable_circulation_fan,
     ),
     _catalog_number(
         "max_light_intensity",
-        native_unit_of_measurement=PERCENTAGE,
         mode=NumberMode.SLIDER,
         capability_fn=has_dimmable_grow_light,
     ),
     _catalog_number(
         "sunrise_ramp_duration",
-        native_unit_of_measurement=UnitOfTime.MINUTES,
         mode=NumberMode.BOX,
         entity_registry_enabled_default=False,
         capability_fn=has_dimmable_grow_light,
@@ -210,38 +191,29 @@ NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
 
 
 LUNG_ROOM_NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
-    _catalog_number(
-        "lung_room_max_rh",
-        native_unit_of_measurement=PERCENTAGE,
-        mode=NumberMode.SLIDER,
-    ),
+    _catalog_number("lung_room_max_rh", mode=NumberMode.SLIDER),
     _catalog_number(
         "lung_room_min_temp",
         device_class=NumberDeviceClass.TEMPERATURE,
-        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         mode=NumberMode.BOX,
     ),
     _catalog_number(
         "lung_room_max_temp",
         device_class=NumberDeviceClass.TEMPERATURE,
-        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         mode=NumberMode.BOX,
     ),
     _catalog_number(
         "lung_room_min_ventilation",
-        native_unit_of_measurement=PERCENTAGE,
         mode=NumberMode.SLIDER,
         capability_fn=_has_lung_room_ventilation,
     ),
     _catalog_number(
         "lung_room_max_ventilation",
-        native_unit_of_measurement=PERCENTAGE,
         mode=NumberMode.SLIDER,
         capability_fn=_has_lung_room_ventilation,
     ),
     _catalog_number(
         "lung_room_quiet_max_ventilation",
-        native_unit_of_measurement=PERCENTAGE,
         mode=NumberMode.SLIDER,
         capability_fn=_has_lung_room_ventilation,
     ),
@@ -266,7 +238,7 @@ async def async_setup_entry(
     if (lung_sub := coordinator.lung_room_subentry) is not None:
         async_add_entities(
             [
-                KrautControlLungRoomNumber(coordinator, desc, lung_sub)
+                KrautControlConfigNumber(coordinator, desc, subentry=lung_sub)
                 for desc in LUNG_ROOM_NUMBER_DESCRIPTIONS
                 if desc.capability_fn(coordinator)
             ],
@@ -274,8 +246,8 @@ async def async_setup_entry(
         )
 
 
-class KrautControlConfigNumber(KrautControlEntity, NumberEntity):
-    """Number entity persisting fine-tuning offsets into ``entry.options``."""
+class KrautControlConfigNumber(KrautControlOptionEntity, NumberEntity):
+    """Number entity persisting fine-tuning limits into ``entry.options`` or the Lung Room."""
 
     entity_description: KrautControlNumberDescription
 
@@ -285,27 +257,15 @@ class KrautControlConfigNumber(KrautControlEntity, NumberEntity):
         description: KrautControlNumberDescription,
         *,
         subentry: ConfigSubentry | None = None,
-        subentry_model: str = "Modular Subsystem",
     ) -> None:
         super().__init__(
             coordinator,
             description.key,
+            option_key=description.option_key,
+            default_value=description.default_value,
             subentry=subentry,
-            subentry_model=subentry_model,
         )
         self.entity_description = description
-
-    def _read_raw_value(self) -> Any:
-        return self.coordinator.entry.options.get(
-            self.entity_description.option_key,
-            self.entity_description.default_value,
-        )
-
-    async def _async_write_value(self, clamped: float) -> None:
-        await self.coordinator.async_update_option_value(
-            self.entity_description.option_key,
-            clamped,
-        )
 
     @property
     def native_value(self) -> float:
@@ -321,35 +281,3 @@ class KrautControlConfigNumber(KrautControlEntity, NumberEntity):
             max_value=self.entity_description.native_max_value,
         )
         await self._async_write_value(clamped)
-
-
-class KrautControlLungRoomNumber(KrautControlConfigNumber):
-    """Number entity persisting Lung-Room limits onto the shared Lung-Room subentry."""
-
-    def __init__(
-        self,
-        coordinator: KrautControlCoordinator,
-        description: KrautControlNumberDescription,
-        subentry: ConfigSubentry,
-    ) -> None:
-        super().__init__(
-            coordinator,
-            description,
-            subentry=subentry,
-            subentry_model="Coupled Lung Room",
-        )
-
-    def _read_raw_value(self) -> Any:
-        sub = self.coordinator.lung_room_subentry
-        if sub is None:
-            return self.entity_description.default_value
-        return sub.data.get(
-            self.entity_description.option_key,
-            self.entity_description.default_value,
-        )
-
-    async def _async_write_value(self, clamped: float) -> None:
-        await self.coordinator.async_update_lung_room_setting(
-            self.entity_description.option_key,
-            clamped,
-        )

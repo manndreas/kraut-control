@@ -8,9 +8,7 @@ import {
 } from "../src/cards/lazy_wrappers.ts";
 import { cardMeta } from "../src/cards/meta.ts";
 import type { HomeAssistant } from "../src/types.ts";
-import { settle, setupDom, waitFor } from "./dom_helper.ts";
-
-setupDom();
+import { settle, waitFor } from "./dom_helper.ts";
 
 class FakeInnerCard extends HTMLElement {
   public receivedConfig: Record<string, unknown> | null = null;

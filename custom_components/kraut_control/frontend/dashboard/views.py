@@ -25,8 +25,8 @@ from .common import (
     _language_for_hass,
     _loaded_entries,
     _resolve_dashboard_nav_path,
-    _resolve_entry,
     _resolve_entry_dashboard_paths,
+    _resolve_entry_in_list,
     _resolve_field_guide_nav_path,
     _scoped_entity_registry_cache,
     _subview_paths_for,
@@ -622,7 +622,7 @@ def _build_standalone_field_guide_view(
         return build_field_guide_view(language=language)
     ordered = list(loaded_entries)
     if growbox and growbox.strip():
-        matched = _resolve_entry(ordered, growbox)
+        matched = _resolve_entry_in_list(ordered, growbox=growbox)
         if matched is None:
             return _fallback_view(
                 labels["strategy_growbox_not_found"].format(growbox=growbox.strip()),
@@ -701,7 +701,7 @@ def build_view_config(
         if view_key == "settings":
             resolved_box: str | None = None
             if growbox and growbox.strip():
-                matched = _resolve_entry(loaded_entries, growbox)
+                matched = _resolve_entry_in_list(loaded_entries, growbox=growbox)
                 if matched is None:
                     return _fallback_view(
                         labels["strategy_growbox_not_found"].format(growbox=growbox.strip()),
@@ -732,7 +732,7 @@ def build_view_config(
             )
 
         if view_key in ("growbox", "journal", "devices"):
-            entry = _resolve_entry(loaded_entries, growbox)
+            entry = _resolve_entry_in_list(loaded_entries, growbox=growbox)
             if entry is None:
                 return _fallback_view(
                     labels["strategy_growbox_not_found"].format(growbox=(growbox or "").strip())
@@ -793,7 +793,7 @@ def build_section_config(
         # Handle field_guide before the empty-entries check: it works standalone with 0 growboxes.
         if section_key == "field_guide":
             if loaded_entries and growbox and growbox.strip():
-                if _resolve_entry(loaded_entries, growbox) is None:
+                if _resolve_entry_in_list(loaded_entries, growbox=growbox) is None:
                     return _fallback_grid_section(
                         labels["strategy_growbox_not_found"].format(growbox=growbox.strip())
                     )
@@ -842,7 +842,7 @@ def build_section_config(
                 "grid_options": {"columns": "full", "rows": "auto"},
             }
             if growbox and growbox.strip():
-                matched = _resolve_entry(loaded_entries, growbox)
+                matched = _resolve_entry_in_list(loaded_entries, growbox=growbox)
                 if matched is None:
                     return _fallback_grid_section(
                         labels["strategy_growbox_not_found"].format(growbox=growbox.strip())
@@ -854,7 +854,7 @@ def build_section_config(
                 "cards": [card],
             }
 
-        entry = _resolve_entry(loaded_entries, growbox)
+        entry = _resolve_entry_in_list(loaded_entries, growbox=growbox)
         if entry is None:
             return _fallback_grid_section(
                 labels["strategy_growbox_not_found"].format(growbox=(growbox or "").strip())

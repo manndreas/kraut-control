@@ -3,6 +3,7 @@
  * `custom:kraut-control-climate-chart-card`.
  */
 
+import type { HorizontalAxisTick } from "../../components/x_axis.ts";
 import type {
   ClimateChartMetric,
   ClimateChartPoint,
@@ -48,11 +49,7 @@ export interface PlotProbeLinePath {
   d: string;
 }
 
-export interface PlotXTick {
-  pct: number;
-  label: string;
-  align: "start" | "mid" | "end";
-}
+export type PlotXTick = HorizontalAxisTick;
 
 export interface PlotHoverModel {
   pt: ClimateChartPoint;
@@ -101,6 +98,32 @@ export interface BuildClimatePlotModelArgs {
   showSensors: boolean;
   isStale: boolean;
   hoverIdx: number | null;
+}
+
+function buildPolylinePath(
+  pts: readonly { t: number; v: number }[],
+  xOf: (t: number) => number,
+  yOf: (v: number) => number,
+): string {
+  return pts
+    .map((pt, idx) => `${idx === 0 ? "M" : "L"}${xOf(pt.t).toFixed(1)},${yOf(pt.v).toFixed(1)}`)
+    .join(" ");
+}
+
+function buildEnvelopePath<T extends { t: number }>(
+  pts: readonly T[],
+  xOf: (t: number) => number,
+  yOf: (v: number) => number,
+  getMin: (pt: T) => number,
+  getMax: (pt: T) => number,
+): string {
+  const upper = pts.map(
+    (pt, idx) => `${idx === 0 ? "M" : "L"}${xOf(pt.t).toFixed(1)},${yOf(getMax(pt)).toFixed(1)}`,
+  );
+  const lower = [...pts]
+    .reverse()
+    .map((pt) => `L${xOf(pt.t).toFixed(1)},${yOf(getMin(pt)).toFixed(1)}`);
+  return `${upper.join(" ")} ${lower.join(" ")} Z`;
 }
 
 /** Compute the complete SVG path, tick, band, and hover model for the climate plot. */
@@ -202,9 +225,7 @@ export function buildClimatePlotModel(args: BuildClimatePlotModelArgs): ClimateP
     }
   }
 
-  const linePath = points
-    .map((pt, idx) => `${idx === 0 ? "M" : "L"}${xOf(pt.t).toFixed(1)},${yOf(pt.v).toFixed(1)}`)
-    .join(" ");
+  const linePath = buildPolylinePath(points, xOf, yOf);
   const firstX = xOf(points[0].t).toFixed(1);
   const lastPt = points[points.length - 1];
   const lastXNum = xOf(lastPt.t);
@@ -214,30 +235,28 @@ export function buildClimatePlotModel(args: BuildClimatePlotModelArgs): ClimateP
 
   const hasMinMax =
     plotRange === "7d" && points.some((pt) => pt.min !== undefined && pt.max !== undefined);
-  let minMaxPath = "";
-  if (hasMinMax) {
-    const upper = points.map(
-      (pt, idx) =>
-        `${idx === 0 ? "M" : "L"}${xOf(pt.t).toFixed(1)},${yOf(pt.max ?? pt.v).toFixed(1)}`,
-    );
-    const lower = [...points]
-      .reverse()
-      .map((pt) => `L${xOf(pt.t).toFixed(1)},${yOf(pt.min ?? pt.v).toFixed(1)}`);
-    minMaxPath = `${upper.join(" ")} ${lower.join(" ")} Z`;
-  }
+  const minMaxPath = hasMinMax
+    ? buildEnvelopePath(
+        points,
+        xOf,
+        yOf,
+        (pt) => pt.min ?? pt.v,
+        (pt) => pt.max ?? pt.v,
+      )
+    : "";
 
   const spreadBandPts =
     controlProbeSeries.length >= 2 ? computeControlSpreadBand(points, controlProbeSeries) : [];
-  let controlSpreadPath = "";
-  if (spreadBandPts.length >= 2) {
-    const upper = spreadBandPts.map(
-      (pt, idx) => `${idx === 0 ? "M" : "L"}${xOf(pt.t).toFixed(1)},${yOf(pt.max).toFixed(1)}`,
-    );
-    const lower = [...spreadBandPts]
-      .reverse()
-      .map((pt) => `L${xOf(pt.t).toFixed(1)},${yOf(pt.min).toFixed(1)}`);
-    controlSpreadPath = `${upper.join(" ")} ${lower.join(" ")} Z`;
-  }
+  const controlSpreadPath =
+    spreadBandPts.length >= 2
+      ? buildEnvelopePath(
+          spreadBandPts,
+          xOf,
+          yOf,
+          (pt) => pt.min,
+          (pt) => pt.max,
+        )
+      : "";
 
   const probeLinePaths: PlotProbeLinePath[] =
     showSensors && probeEntries.length > 0
@@ -245,12 +264,7 @@ export function buildClimatePlotModel(args: BuildClimatePlotModelArgs): ClimateP
           probe: entry.probe,
           color: PLACEMENT_COLORS[entry.probe.placement] ?? "#9ca3af",
           dash: PLACEMENT_DASH[entry.probe.placement] ?? "",
-          d: entry.pts
-            .map(
-              (pt, idx) =>
-                `${idx === 0 ? "M" : "L"}${xOf(pt.t).toFixed(1)},${yOf(pt.v).toFixed(1)}`,
-            )
-            .join(" "),
+          d: buildPolylinePath(entry.pts, xOf, yOf),
         }))
       : [];
 

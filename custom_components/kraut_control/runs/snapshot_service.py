@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import secrets
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
-from typing import TYPE_CHECKING
+from functools import partial
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
@@ -58,7 +59,7 @@ if TYPE_CHECKING:
     from ..coordinator import KrautControlCoordinator
 
 
-def _resolve_target_camera(
+def resolve_target_camera(
     coordinator: KrautControlCoordinator,
     *,
     camera_entity_id: str | None = None,
@@ -102,20 +103,25 @@ def _resolve_archived_primary_camera_id(
 
 
 def find_persisted_archived_timelapse(
-    existing_tl_paths: tuple[tuple[str, str], ...],
+    existing_tl_paths: Mapping[str, Any] | Sequence[tuple[str, str]],
     *,
     effective_cam_id: str | None,
     is_primary: bool,
 ) -> str | None:
     """Locate a persisted archived timelapse path for a primary or secondary camera."""
     tl_map = dict(existing_tl_paths)
-    if effective_cam_id is not None and effective_cam_id in tl_map:
-        return tl_map[effective_cam_id]
+    if effective_cam_id is not None and isinstance(matched := tl_map.get(effective_cam_id), str):
+        return matched
     if is_primary:
-        return tl_map.get("primary") or (
-            next((path for path in tl_map.values() if path.endswith("/timelapse.gif")), None)
-            if effective_cam_id is None
-            else None
+        if isinstance(primary := tl_map.get("primary"), str):
+            return primary
+        return next(
+            (
+                path
+                for path in tl_map.values()
+                if isinstance(path, str) and path.endswith("/timelapse.gif")
+            ),
+            None,
         )
     return None
 
@@ -197,10 +203,10 @@ def resolve_camera_timelapse_target(
     primary_cam_id: str | None,
     existing_tl_paths: tuple[tuple[str, str], ...] = (),
     is_archived: bool = False,
-) -> tuple[str | None, bool, str]:
-    """Return ``(effective_camera_id, is_primary, expected_tl_path)`` for a photo's camera."""
-    if is_archived or existing_tl_paths:
-        effective_cam_id, is_primary, existing, _filter_primary = _resolve_archived_camera_role(
+) -> tuple[str | None, bool, str, str | None]:
+    """Return ``(effective_cam_id, is_primary, expected_tl_path, filter_primary_cam_id)``."""
+    if is_archived:
+        effective_cam_id, is_primary, existing, filter_primary = _resolve_archived_camera_role(
             snapshot_camera_id=snapshot_camera_id,
             fallback_primary_cam_id=primary_cam_id,
             existing_tl_paths=existing_tl_paths,
@@ -213,10 +219,11 @@ def resolve_camera_timelapse_target(
             or snapshot_camera_id == primary_cam_id
         )
         existing = None
+        filter_primary = primary_cam_id
     expected = existing or timelapse_rel_path_for_run(
         gb_name, run_id, camera_id=effective_cam_id, is_primary=is_primary
     )
-    return effective_cam_id, is_primary, expected
+    return effective_cam_id, is_primary, expected, filter_primary
 
 
 def update_archived_timelapse_fields(
@@ -348,26 +355,14 @@ async def async_sync_affected_camera_timelapses(
     results: dict[str, str | None] = {}
     seen: set[tuple[str | None, bool]] = set()
     for raw_cam_id in affected_camera_ids:
-        if target_is_active:
-            eff_cam, is_primary, existing_tl = resolve_camera_timelapse_target(
-                gb_name=gb_name,
-                run_id=target_run_id,
-                snapshot_camera_id=raw_cam_id,
-                primary_cam_id=primary_cam_id,
-            )
-            filter_primary = primary_cam_id
-        else:
-            eff_cam, is_primary, persisted_tl, filter_primary = _resolve_archived_camera_role(
-                snapshot_camera_id=raw_cam_id,
-                fallback_primary_cam_id=primary_cam_id,
-                existing_tl_paths=existing_archived_tl_paths,
-            )
-            existing_tl = persisted_tl or timelapse_rel_path_for_run(
-                gb_name,
-                target_run_id,
-                camera_id=eff_cam,
-                is_primary=is_primary,
-            )
+        eff_cam, is_primary, existing_tl, filter_primary = resolve_camera_timelapse_target(
+            gb_name=gb_name,
+            run_id=target_run_id,
+            snapshot_camera_id=raw_cam_id,
+            primary_cam_id=primary_cam_id,
+            existing_tl_paths=existing_archived_tl_paths,
+            is_archived=not target_is_active,
+        )
         key = (eff_cam, is_primary)
         if key in seen:
             continue
@@ -391,6 +386,42 @@ async def async_sync_affected_camera_timelapses(
     return results
 
 
+async def async_commit_journal_entry_with_cleanup(
+    coordinator: KrautControlCoordinator,
+    *,
+    entry: RunJournalEntry,
+    media_path: str,
+    expected_run_id: str,
+    primary_id: str | None,
+    is_duplicate: Callable[[], bool] | None = None,
+    on_commit: Callable[[], None] | None = None,
+) -> bool:
+    """Commit a newly captured snapshot entry under ``tick_lock`` or delete the orphan file."""
+    orphan_path: str | None = None
+    evicted_paths: list[str] = []
+    committed = False
+    async with coordinator.tick_lock:
+        if coordinator.stored_state.current_run_id != expected_run_id or (
+            is_duplicate is not None and is_duplicate()
+        ):
+            orphan_path = media_path
+        else:
+            if on_commit is not None:
+                on_commit()
+            evicted = coordinator.stored_state.append_journal_entry(
+                entry, primary_camera_id=primary_id
+            )
+            evicted_paths = unreferenced_state_evicted_paths(evicted, coordinator.stored_state)
+            await coordinator.store.async_save(coordinator.stored_state)
+            committed = True
+    if orphan_path is not None:
+        await async_delete_snapshot_file(coordinator.hass, orphan_path)
+        return False
+    for evicted_path in evicted_paths:
+        await async_delete_snapshot_file(coordinator.hass, evicted_path)
+    return committed
+
+
 async def async_capture_snapshot(
     coordinator: KrautControlCoordinator,
     *,
@@ -401,7 +432,7 @@ async def async_capture_snapshot(
     tags: Sequence[str] | str | None = None,
 ) -> RunJournalEntry | None:
     """Capture an on-demand JPEG snapshot and store it as a unified ``RunJournalEntry``."""
-    target_cam, primary_id = _resolve_target_camera(coordinator, camera_entity_id=camera_entity_id)
+    target_cam, primary_id = resolve_target_camera(coordinator, camera_entity_id=camera_entity_id)
     if target_cam is None:
         return None
 
@@ -444,22 +475,15 @@ async def async_capture_snapshot(
     )
 
     # Camera I/O runs unlocked; discard the file if the active run rolled over mid-capture.
-    orphan_path: str | None = None
-    evicted_paths: list[str] = []
-    async with coordinator.tick_lock:
-        if coordinator.stored_state.current_run_id != expected_run_id:
-            orphan_path = media.file_path
-        else:
-            evicted = coordinator.stored_state.append_journal_entry(
-                entry, primary_camera_id=primary_id
-            )
-            evicted_paths = unreferenced_state_evicted_paths(evicted, coordinator.stored_state)
-            await coordinator.store.async_save(coordinator.stored_state)
-    if orphan_path is not None:
-        await async_delete_snapshot_file(coordinator.hass, orphan_path)
+    committed = await async_commit_journal_entry_with_cleanup(
+        coordinator,
+        entry=entry,
+        media_path=media.file_path,
+        expected_run_id=expected_run_id,
+        primary_id=primary_id,
+    )
+    if not committed:
         return None
-    for evicted_path in evicted_paths:
-        await async_delete_snapshot_file(coordinator.hass, evicted_path)
     coordinator.async_notify_journal_updated()
     return entry
 
@@ -521,24 +545,37 @@ def _captured_slot_keys_for_camera(
     )
 
 
-def has_due_scheduled_snapshot(
+def _is_slot_captured(
+    coordinator: KrautControlCoordinator,
+    cam: ConfiguredCamera,
+    slot_key: str,
+) -> bool:
+    return slot_key in _captured_slot_keys_for_camera(
+        coordinator.stored_state.current_run_journal, cam
+    )
+
+
+def _iter_due_scheduled_cameras(
     coordinator: KrautControlCoordinator,
     *,
+    cameras: Sequence[ConfiguredCamera],
+    per_day: int,
     now_utc: datetime,
     local_dt: datetime,
     photo_win: PhotoperiodWindow,
     targets: EffectivePhaseTargets,
     cfg: ControllerConfig,
     result: TickResult,
-) -> bool:
-    """Fast pure-memory check whether any configured camera has a due scheduled snapshot slot."""
-    eligible = _scheduled_snapshot_cameras_and_cadence(
-        coordinator, photo_win=photo_win, result=result
-    )
-    if eligible is None:
-        return False
-    cameras, per_day = eligible
+    recheck_blocked: bool = False,
+) -> Iterator[tuple[ConfiguredCamera, str]]:
+    """Yield ``(camera, due_slot)`` for each camera with a due non-cooled-down scheduled slot."""
     for cam in cameras:
+        # Re-check live dark-period, standby, P0, and leak guards before each camera fetch so
+        # crossing sunset or a mid-capture leak/thermal fault aborts remaining cameras immediately.
+        if recheck_blocked and _scheduled_snapshot_blocked_by_state(
+            coordinator, photo_win=photo_win, result=result
+        ):
+            break
         cam_slot_keys = _captured_slot_keys_for_camera(
             coordinator.stored_state.current_run_journal, cam
         )
@@ -561,8 +598,39 @@ def has_due_scheduled_snapshot(
             and (now_utc - last_fail).total_seconds() < SNAPSHOT_FAILURE_COOLDOWN_SECONDS
         ):
             continue
-        return True
-    return False
+        yield cam, due_slot
+
+
+def has_due_scheduled_snapshot(
+    coordinator: KrautControlCoordinator,
+    *,
+    now_utc: datetime,
+    local_dt: datetime,
+    photo_win: PhotoperiodWindow,
+    targets: EffectivePhaseTargets,
+    cfg: ControllerConfig,
+    result: TickResult,
+) -> bool:
+    """Fast pure-memory check whether any configured camera has a due scheduled snapshot slot."""
+    eligible = _scheduled_snapshot_cameras_and_cadence(
+        coordinator, photo_win=photo_win, result=result
+    )
+    if eligible is None:
+        return False
+    cameras, per_day = eligible
+    return any(
+        _iter_due_scheduled_cameras(
+            coordinator,
+            cameras=cameras,
+            per_day=per_day,
+            now_utc=now_utc,
+            local_dt=local_dt,
+            photo_win=photo_win,
+            targets=targets,
+            cfg=cfg,
+            result=result,
+        )
+    )
 
 
 async def async_maybe_capture_scheduled_snapshot(
@@ -589,36 +657,20 @@ async def async_maybe_capture_scheduled_snapshot(
     vpd_kpa = result.growbox_metrics.leaf_vpd_kpa if result.growbox_metrics is not None else None
     captured_any = False
 
-    for cam in cameras:
-        # Re-check live dark-period, standby, P0, and leak guards before each camera fetch so
-        # crossing sunset or a mid-capture leak/thermal fault aborts remaining cameras immediately.
-        if _scheduled_snapshot_blocked_by_state(coordinator, photo_win=photo_win, result=result):
-            break
+    for cam, due_slot in _iter_due_scheduled_cameras(
+        coordinator,
+        cameras=cameras,
+        per_day=per_day,
+        now_utc=now_utc,
+        local_dt=local_dt,
+        photo_win=photo_win,
+        targets=targets,
+        cfg=cfg,
+        result=result,
+        recheck_blocked=True,
+    ):
         expected_run_id = coordinator.stored_state.current_run_id
         run_day, phase_day = run_and_phase_days(coordinator.stored_state, now_utc)
-        cam_slot_keys = _captured_slot_keys_for_camera(
-            coordinator.stored_state.current_run_journal, cam
-        )
-        due_slot = select_due_snapshot_slot(
-            snapshots_per_day=per_day,
-            active_phase=coordinator.stored_state.active_phase,
-            photoperiod=photo_win,
-            local_time=local_dt.time(),
-            local_date=local_dt.date().isoformat(),
-            sunrise_ramp_minutes=cfg.sunrise_ramp_minutes,
-            captured_slot_keys=cam_slot_keys,
-            hours_on=targets.hours_on,
-            local_dt=local_dt,
-        )
-        if due_slot is None:
-            continue
-        last_fail = coordinator.last_snapshot_failure_for_camera(cam.entity_id)
-        if (
-            last_fail is not None
-            and (now_utc - last_fail).total_seconds() < SNAPSHOT_FAILURE_COOLDOWN_SECONDS
-        ):
-            continue
-
         media = await async_capture_run_snapshot(
             coordinator.hass,
             camera_entity_id=cam.entity_id,
@@ -657,33 +709,15 @@ async def async_maybe_capture_scheduled_snapshot(
         )
 
         # Camera HTTP/JPEG I/O ran unlocked; briefly acquire tick_lock only to commit or discard.
-        orphan_path: str | None = None
-        evicted_paths: list[str] = []
-        committed = False
-        async with coordinator.tick_lock:
-            if coordinator.stored_state.current_run_id != expected_run_id:
-                orphan_path = media.file_path
-            else:
-                already_present = due_slot in _captured_slot_keys_for_camera(
-                    coordinator.stored_state.current_run_journal, cam
-                )
-                if already_present:
-                    orphan_path = media.file_path
-                else:
-                    coordinator.set_snapshot_failure_for_camera(cam.entity_id, None)
-                    evicted = coordinator.stored_state.append_journal_entry(
-                        entry, primary_camera_id=primary_id
-                    )
-                    evicted_paths = unreferenced_state_evicted_paths(
-                        evicted, coordinator.stored_state
-                    )
-                    await coordinator.store.async_save(coordinator.stored_state)
-                    committed = True
-        if orphan_path is not None:
-            await async_delete_snapshot_file(coordinator.hass, orphan_path)
-            continue
-        for evicted_path in evicted_paths:
-            await async_delete_snapshot_file(coordinator.hass, evicted_path)
+        committed = await async_commit_journal_entry_with_cleanup(
+            coordinator,
+            entry=entry,
+            media_path=media.file_path,
+            expected_run_id=expected_run_id,
+            primary_id=primary_id,
+            is_duplicate=partial(_is_slot_captured, coordinator, cam, due_slot),
+            on_commit=partial(coordinator.set_snapshot_failure_for_camera, cam.entity_id, None),
+        )
         if committed:
             captured_any = True
 

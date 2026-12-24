@@ -9,10 +9,11 @@
 
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 
-import { KC_MEDIA_LIGHTBOX_STYLES, trapDialogFocus } from "../../components/media_lightbox.ts";
+import { KC_MEDIA_LIGHTBOX_STYLES } from "../../components/media_lightbox.ts";
 import "../../components/tooltip.ts";
 import { IntervalController } from "../../controllers/interval.ts";
-import { JournalMediaLoader } from "../../controllers/media_loader.ts";
+import { MediaLightboxController } from "../../controllers/media_lightbox.ts";
+import { MediaLoaderController } from "../../controllers/media_loader.ts";
 import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { CAMERA_CARD_I18N, type CameraCardI18nKey } from "../../generated/i18n/camera_card.ts";
@@ -34,13 +35,19 @@ import type {
 } from "../../types.ts";
 import { cardConfigForm, cardMeta } from "../meta.ts";
 import {
+  buildStandardWsParams,
   callHaService,
   dispatchMoreInfo,
+  escapeAttrValue,
+  focusAfterUpdate,
+  focusFirstAvailable,
   navigateToLovelacePath,
   renderCardEmptyState,
   renderCardErrorBox,
-  resolveCardLabels,
+  renderDismissibleAlert,
   resolveCardLang,
+  resolveNextTabIndex,
+  tCard,
 } from "../shared.ts";
 import {
   type CameraCardConfig,
@@ -98,7 +105,6 @@ export class KrautControlCameraCard extends LitElement {
     _updatingStar: { state: true },
     _toast: { state: true },
     _mediaUrls: { state: true },
-    _lightbox: { state: true },
     _lightboxError: { state: true },
   };
 
@@ -125,11 +131,11 @@ export class KrautControlCameraCard extends LitElement {
   declare private _updatingStar: boolean;
   declare private _toast: { kind: "ok" | "error"; text: string; showJournalLink?: boolean } | null;
   declare private _mediaUrls: Record<string, string>;
-  declare private _lightbox: CameraLightboxState | null;
   declare private _lightboxError: string | null;
 
   private readonly _widget: WidgetDataController<CameraOverviewPayload>;
-  private readonly _media: JournalMediaLoader;
+  private readonly _media: MediaLoaderController;
+  private readonly _lightbox: MediaLightboxController<CameraLightboxState>;
   private readonly _pollInterval = new IntervalController(this);
   private readonly _cooldownInterval = new IntervalController(this);
   private _cooldownUntilMs = 0;
@@ -137,9 +143,6 @@ export class KrautControlCameraCard extends LitElement {
   private _lastCamWatchKey = "";
   private _actionGen = 0;
   private _visibilityAttached = false;
-  private _keydownAttached = false;
-  private _lightboxTrigger: HTMLElement | null = null;
-  private _lightboxFocusSeq = 0;
 
   private readonly _onVisibilityChange = (): void => {
     if (typeof document === "undefined") return;
@@ -149,32 +152,6 @@ export class KrautControlCameraCard extends LitElement {
       this._syncCooldownTimer();
     }
     this._syncPollTimer();
-  };
-
-  private readonly _onKeyDown = (ev: KeyboardEvent): void => {
-    if (!this._lightbox) return;
-    if (ev.key === "Escape") {
-      ev.preventDefault();
-      // Capture-phase handler keeps Escape from dismissing enclosing HA dialogs or sibling bars.
-      ev.stopPropagation();
-      this._closeLightbox();
-      return;
-    }
-    if (ev.key === "Tab") {
-      const dialog = this.shadowRoot?.querySelector<HTMLElement>(".cam-lightbox") ?? null;
-      trapDialogFocus(this.shadowRoot, dialog, ev);
-      return;
-    }
-    if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
-    if (ev.key === "ArrowLeft" && this._lightbox.kind === "snapshot") {
-      ev.preventDefault();
-      this._stepLightbox(-1);
-      return;
-    }
-    if (ev.key === "ArrowRight" && this._lightbox.kind === "snapshot") {
-      ev.preventDefault();
-      this._stepLightbox(1);
-    }
   };
 
   constructor() {
@@ -194,20 +171,25 @@ export class KrautControlCameraCard extends LitElement {
     this._updatingStar = false;
     this._toast = null;
     this._mediaUrls = {};
-    this._lightbox = null;
     this._lightboxError = null;
 
-    this._media = new JournalMediaLoader({
+    this._lightbox = new MediaLightboxController<CameraLightboxState>(this, {
+      dialogSelector: ".cam-lightbox",
+      returnFallbackSelector:
+        '[data-strip-index="0"], [data-action="capture-snapshot"]:not([disabled]), [data-action="open-more-info"]:not([disabled])',
+      canStep: (lb) => lb.kind === "snapshot",
+      onStep: (delta) => this._stepLightbox(delta),
+      onClose: () => {
+        this._lightboxError = null;
+      },
+    });
+
+    this._media = new MediaLoaderController(this, {
       getHass: () => this._widget.hass,
-      isConnected: () => this.isConnected,
-      getShadowRoot: () => this.shadowRoot,
-      getProtectedPath: () => this._lightbox?.path || null,
+      getProtectedPath: () => this._lightbox.media?.path || null,
       getMediaUrls: () => this._mediaUrls,
       setMediaUrls: (urls) => {
         this._mediaUrls = urls;
-      },
-      onMediaFailedChange: () => {
-        this.requestUpdate();
       },
     });
 
@@ -285,9 +267,8 @@ export class KrautControlCameraCard extends LitElement {
       this._camStale = false;
       this._capturing = false;
       this._updatingStar = false;
-      this._lightbox = null;
+      this._lightbox.reset();
       this._lightboxError = null;
-      this._lightboxTrigger = null;
       this._toast = null;
       this._cooldownUntilMs = 0;
       this._cooldownSec = 0;
@@ -332,10 +313,6 @@ export class KrautControlCameraCard extends LitElement {
         this._visibilityAttached = true;
       }
     }
-    if (typeof window !== "undefined" && !this._keydownAttached) {
-      window.addEventListener("keydown", this._onKeyDown, true);
-      this._keydownAttached = true;
-    }
     this._syncPollTimer();
     this._syncCooldownTimer();
     const activeCam = this._activeCamera();
@@ -346,17 +323,10 @@ export class KrautControlCameraCard extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
-    this._pollInterval.stop();
-    this._cooldownInterval.stop();
     if (typeof document !== "undefined" && this._visibilityAttached) {
       document.removeEventListener("visibilitychange", this._onVisibilityChange);
       this._visibilityAttached = false;
     }
-    if (typeof window !== "undefined" && this._keydownAttached) {
-      window.removeEventListener("keydown", this._onKeyDown, true);
-      this._keydownAttached = false;
-    }
-    this._media.teardown();
   }
 
   private _lang(): string {
@@ -367,28 +337,13 @@ export class KrautControlCameraCard extends LitElement {
     return this._widget.data?.language || "en";
   }
 
-  private _labels(): Readonly<Record<CameraCardI18nKey, string>> {
-    return resolveCardLabels(CAMERA_CARD_I18N, this._lang());
-  }
-
   private _t = (
     key: CameraCardI18nKey,
     params?: Readonly<Record<string, string | number>>,
-  ): string => {
-    let text = this._labels()[key];
-    if (params) {
-      for (const [k, v] of Object.entries(params)) {
-        text = text.replaceAll(`{${k}}`, String(v));
-      }
-    }
-    return text;
-  };
+  ): string => tCard(CAMERA_CARD_I18N, this._lang(), key, params);
 
   private _wsParams(): Record<string, unknown> {
-    const params: Record<string, unknown> = { language: this._lang() };
-    if (this._config.growbox) params.growbox = this._config.growbox;
-    if (this._config.entity) params.entity_id = this._config.entity;
-    return params;
+    return buildStandardWsParams(this._lang(), this._config);
   }
 
   private _activeCamera(): CameraCardCameraItem | null {
@@ -499,19 +454,19 @@ export class KrautControlCameraCard extends LitElement {
   }
 
   private _syncLightbox(cam: CameraCardCameraItem | null, payload: CameraOverviewPayload): void {
-    const lb = this._lightbox;
+    const lb = this._lightbox.media;
     if (!lb) return;
     if (!payload.found || !cam) {
-      this._closeLightbox();
+      this._lightbox.close();
       return;
     }
     if (lb.kind === "timelapse") {
       const url = cam.timelapse_url || cam.timelapse_generate_url;
       if (!url) {
-        this._closeLightbox();
+        this._lightbox.close();
         return;
       }
-      this._lightbox = {
+      this._lightbox.update({
         ...lb,
         path: url,
         title: `${this._t("timelapse_title")} · ${cam.label}`,
@@ -520,17 +475,17 @@ export class KrautControlCameraCard extends LitElement {
           max: payload.max_snapshots_per_camera ?? 500,
         }),
         cameraLabel: cam.label,
-      };
+      });
       return;
     }
     if (!lb.filePath) return;
     const idx = cam.recent_snapshots.findIndex((s) => s.file_path === lb.filePath);
     if (idx === -1) {
-      this._closeLightbox();
+      this._lightbox.close();
       return;
     }
     const snap = cam.recent_snapshots[idx];
-    this._lightbox = {
+    this._lightbox.update({
       ...lb,
       entryId: snap.entry_id || null,
       title: this._formatSnapshotTitle(snap),
@@ -538,7 +493,7 @@ export class KrautControlCameraCard extends LitElement {
       snapshotIndex: idx,
       starred: Boolean(snap.starred),
       note: snap.note ?? null,
-    };
+    });
   }
 
   private _selectCamera(entityId: string): void {
@@ -566,25 +521,12 @@ export class KrautControlCameraCard extends LitElement {
     index: number,
   ): void {
     if (cameras.length < 2) return;
-    let nextIdx: number | null = null;
-    if (ev.key === "ArrowRight") {
-      nextIdx = (index + 1) % cameras.length;
-    } else if (ev.key === "ArrowLeft") {
-      nextIdx = (index - 1 + cameras.length) % cameras.length;
-    } else if (ev.key === "Home") {
-      nextIdx = 0;
-    } else if (ev.key === "End") {
-      nextIdx = cameras.length - 1;
-    }
+    const nextIdx = resolveNextTabIndex(ev.key, index, cameras.length);
     if (nextIdx === null) return;
     ev.preventDefault();
     const targetCam = cameras[nextIdx];
     this._selectCamera(targetCam.entity_id);
-    void this.updateComplete.then(() => {
-      if (!this.isConnected) return;
-      const tabs = this.shadowRoot?.querySelectorAll<HTMLElement>("[data-camera-tab]");
-      tabs?.[nextIdx!]?.focus?.();
-    });
+    focusAfterUpdate(this, `[data-camera-tab="${escapeAttrValue(targetCam.entity_id)}"]`);
   }
 
   private _startCooldown(): void {
@@ -680,7 +622,7 @@ export class KrautControlCameraCard extends LitElement {
   private _handleToggleStar = async (): Promise<void> => {
     const hass = this._widget.hass;
     const data = this._widget.data;
-    const lb = this._lightbox;
+    const lb = this._lightbox.media;
     const target = this._serviceTarget();
     const canInvoke = typeof hass?.callService === "function" || typeof hass?.callWS === "function";
     if (
@@ -709,14 +651,15 @@ export class KrautControlCameraCard extends LitElement {
       await callHaService(hass, "kraut_control", "update_journal_entry", serviceData, target);
       if (!this.isConnected || gen !== this._actionGen) return;
       // Only update the open lightbox when it still points to the same entry.
-      if (this._lightbox?.kind === "snapshot" && this._lightbox.entryId === lb.entryId) {
-        this._lightbox = { ...this._lightbox, starred: nextStar };
+      const current = this._lightbox.media;
+      if (current?.kind === "snapshot" && current.entryId === lb.entryId) {
+        this._lightbox.update({ ...current, starred: nextStar });
       }
       void this._widget.refresh();
     } catch (err) {
       if (!this.isConnected || gen !== this._actionGen) return;
       const errMsg = `${this._t("star_error")} ${extractHaErrorMessage(err)}`;
-      if (this._lightbox) {
+      if (this._lightbox.isOpen) {
         this._lightboxError = errMsg;
       } else {
         this._toast = {
@@ -733,53 +676,28 @@ export class KrautControlCameraCard extends LitElement {
 
   private _dismissToast = (): void => {
     this._toast = null;
-    void this.updateComplete.then(() => {
-      if (!this.isConnected) return;
-      const fallback = this.shadowRoot?.querySelector<HTMLElement>(
-        '[data-action="capture-snapshot"]:not([disabled]), [data-action="toggle-compare"], [data-action="play-timelapse"]:not([disabled]), [data-action="open-journal"], [data-action="open-more-info"]:not([disabled])',
-      );
-      fallback?.focus?.();
-    });
+    focusFirstAvailable(this, [
+      '[data-action="capture-snapshot"]',
+      '[data-action="toggle-compare"]',
+      '[data-action="play-timelapse"]',
+      '[data-action="open-journal"]',
+      '[data-action="open-more-info"]',
+    ]);
   };
 
   private _dismissLightboxError = (): void => {
     this._lightboxError = null;
-    void this.updateComplete.then(() => {
-      if (!this.isConnected || !this._lightbox) return;
-      const fallback = this.shadowRoot?.querySelector<HTMLElement>(
-        '[data-lightbox-star="true"]:not([disabled]), [data-close-lightbox="true"]',
-      );
-      fallback?.focus?.();
-    });
+    focusFirstAvailable(
+      this,
+      ['[data-lightbox-star="true"]', '[data-close-lightbox="true"]'],
+      () => this._lightbox.isOpen,
+    );
   };
-
-  private _captureLightboxTrigger(): void {
-    if (this._lightbox) return;
-    let active: HTMLElement | null = null;
-    try {
-      active = (this.shadowRoot?.activeElement as HTMLElement | null) ?? null;
-    } catch {
-      active = null;
-    }
-    this._lightboxTrigger =
-      active ||
-      (typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null);
-  }
-
-  private _focusLightboxClose(): void {
-    const seq = ++this._lightboxFocusSeq;
-    void this.updateComplete.then(() => {
-      if (!this.isConnected || seq !== this._lightboxFocusSeq || !this._lightbox) return;
-      this.shadowRoot?.querySelector<HTMLElement>("[data-close-lightbox='true']")?.focus?.();
-    });
-  }
 
   private _openSnapshotLightbox = (snap: CameraCardSnapshotItem, index: number): void => {
     if (!snap.image_url) return;
-    const wasClosed = !this._lightbox;
-    this._captureLightboxTrigger();
     this._lightboxError = null;
-    this._lightbox = {
+    this._lightbox.open({
       kind: "snapshot",
       path: snap.image_url,
       entryId: snap.entry_id || null,
@@ -790,21 +708,15 @@ export class KrautControlCameraCard extends LitElement {
       starred: Boolean(snap.starred),
       note: snap.note ?? null,
       cameraLabel: snap.camera_label ?? null,
-    };
+    });
     this._media.enqueue(snap.image_url, { priority: true });
-    // Move focus to Close only on initial open so stepping via Next/Prev keeps focus on the control.
-    if (wasClosed) {
-      this._focusLightboxClose();
-    }
   };
 
   private _openTimelapseLightbox(cam: CameraCardCameraItem): void {
     const url = cam.timelapse_url || cam.timelapse_generate_url;
     if (!url) return;
-    const wasClosed = !this._lightbox;
-    this._captureLightboxTrigger();
     this._lightboxError = null;
-    this._lightbox = {
+    this._lightbox.open({
       kind: "timelapse",
       path: url,
       entryId: null,
@@ -818,16 +730,13 @@ export class KrautControlCameraCard extends LitElement {
       starred: false,
       note: null,
       cameraLabel: cam.label,
-    };
+    });
     // Always revalidate timelapse so newly captured snapshots trigger on-demand GIF refresh.
     this._media.enqueue(url, { priority: true, forceRefresh: true });
-    if (wasClosed) {
-      this._focusLightboxClose();
-    }
   }
 
   private _stepLightbox = (delta: -1 | 1): void => {
-    const lb = this._lightbox;
+    const lb = this._lightbox.media;
     const cam = this._activeCamera();
     if (lb?.kind !== "snapshot" || lb.snapshotIndex === null || !cam) return;
     const list = cam.recent_snapshots;
@@ -837,30 +746,13 @@ export class KrautControlCameraCard extends LitElement {
   };
 
   private _closeLightbox = (): void => {
-    this._lightbox = null;
-    this._lightboxError = null;
-    const trigger = this._lightboxTrigger;
-    this._lightboxTrigger = null;
-    const seq = ++this._lightboxFocusSeq;
-    void this.updateComplete.then(() => {
-      if (!this.isConnected || seq !== this._lightboxFocusSeq || this._lightbox) return;
-      if (trigger?.isConnected && typeof trigger.focus === "function") {
-        trigger.focus();
-        return;
-      }
-      const fallback = this.shadowRoot?.querySelector<HTMLElement>(
-        '[data-strip-index="0"], [data-action="capture-snapshot"]:not([disabled]), [data-action="open-more-info"]:not([disabled])',
-      );
-      fallback?.focus?.();
-    });
+    this._lightbox.close();
   };
 
   private _handleOpenJournal = (): void => {
     const path = this._config.journal_path?.trim();
     if (!path) return;
-    this._lightbox = null;
-    this._lightboxError = null;
-    this._lightboxTrigger = null;
+    this._lightbox.reset();
     navigateToLovelacePath(path);
   };
 
@@ -908,6 +800,261 @@ export class KrautControlCameraCard extends LitElement {
         </span>
       </div>
     `;
+  }
+
+  private _renderHeader(
+    data: CameraOverviewPayload,
+    activeCam: CameraCardCameraItem,
+    lastPhotoLabel: string,
+    maxPhotos: number,
+  ): TemplateResult {
+    const phaseText = data.phase_label || data.phase || "";
+    return html`
+      <div class="cam-header">
+        <div class="cam-head-left">
+          <div class="cam-title-row">
+            <ha-icon
+              class="cam-title-icon"
+              icon="mdi:camera-outline"
+              aria-hidden="true"
+            ></ha-icon>
+            <h2 class="cam-title">${activeCam.label || this._t("heading")}</h2>
+            ${
+              data.run_day !== undefined
+                ? html`<span
+                    class="kc-chip is-compact kc-chip-truncate cam-phase-chip kc-tabular"
+                    data-camera-phase-chip="true"
+                  >
+                    ${
+                      phaseText
+                        ? this._t("day_phase", { day: data.run_day, phase: phaseText })
+                        : this._t("day_short", { day: data.run_day })
+                    }
+                  </span>`
+                : nothing
+            }
+          </div>
+          ${this._renderMetaRow(lastPhotoLabel, activeCam.snapshot_count, maxPhotos)}
+        </div>
+      </div>
+    `;
+  }
+
+  private _renderCameraTabs(
+    cameras: readonly CameraCardCameraItem[],
+    activeCam: CameraCardCameraItem,
+  ): TemplateResult | typeof nothing {
+    if (cameras.length < 2) return nothing;
+    return html`
+      <div
+        class="kc-segmented cam-tabs"
+        role="tablist"
+        aria-label=${this._t("camera_tabs_label")}
+        data-camera-tabs="true"
+      >
+        ${cameras.map((cam, idx) => {
+          const active = cam.entity_id === activeCam.entity_id;
+          const tabAvailable = isCameraAvailable(cam, this._widget.hass);
+          return html`<button
+            type="button"
+            role="tab"
+            tabindex=${active ? "0" : "-1"}
+            class="kc-seg-btn cam-tab ${active ? "is-active" : ""} ${tabAvailable ? "" : "is-unavail"}"
+            aria-selected=${active ? "true" : "false"}
+            aria-label=${
+              tabAvailable
+                ? nothing
+                : `${cam.label} (${cam.snapshot_count})${formatDashSep(this._lang())}${this._t("camera_unavailable")}`
+            }
+            data-camera-tab=${cam.entity_id}
+            @click=${() => this._selectCamera(cam.entity_id)}
+            @keydown=${(ev: KeyboardEvent) => this._handleTabKeyDown(ev, cameras, idx)}
+          >
+            <ha-icon
+              icon=${tabAvailable ? "mdi:video-outline" : "mdi:camera-off-outline"}
+              aria-hidden="true"
+            ></ha-icon>
+            <span class="cam-tab-label">${cam.label}</span>
+            <span class="cam-tab-count kc-tabular">${cam.snapshot_count}</span>
+          </button>`;
+        })}
+      </div>
+    `;
+  }
+
+  private _renderActions(
+    data: CameraOverviewPayload,
+    activeCam: CameraCardCameraItem,
+    hasServiceTarget: boolean,
+    hasCompare: boolean,
+    hasJournal: boolean,
+  ): TemplateResult {
+    const camAvailable = isCameraAvailable(activeCam, this._widget.hass);
+    const canCapture = Boolean(data.can_capture_snapshot_now);
+    const captureBlockedTip = !canCapture
+      ? data.capture_block_reason === "dark_period_flowering"
+        ? this._t("snapshot_blocked_flowering")
+        : this._t("snapshot_blocked_dark")
+      : !camAvailable
+        ? this._t("camera_unavailable")
+        : null;
+    const snapshotLabel = this._capturing
+      ? this._t("snapshot_capturing")
+      : this._cooldownSec > 0
+        ? this._t("snapshot_cooldown", { sec: this._cooldownSec })
+        : this._t("snapshot_btn");
+    const hasTimelapseAction = Boolean(activeCam.timelapse_url || activeCam.timelapse_generate_url);
+    const showTimelapseHint =
+      !hasTimelapseAction && Boolean(data.timelapse_enabled) && activeCam.snapshot_count >= 1;
+    const isFloweringDark = data.capture_block_reason === "dark_period_flowering";
+
+    return html`
+      <div class="cam-actions">
+        <span class="cam-action-group">
+          <button
+            type="button"
+            class="kc-btn-tonal"
+            data-action="capture-snapshot"
+            ?disabled=${
+              !canCapture ||
+              !camAvailable ||
+              !hasServiceTarget ||
+              this._capturing ||
+              this._cooldownSec > 0
+            }
+            @click=${this._handleCaptureSnapshot}
+          >
+            <ha-icon
+              class=${this._capturing ? "cam-spin" : ""}
+              icon=${this._capturing ? "mdi:loading" : "mdi:camera-plus-outline"}
+              aria-hidden="true"
+            ></ha-icon>
+            <span>${snapshotLabel}</span>
+          </button>
+          ${
+            captureBlockedTip
+              ? html`<kc-tooltip
+                  label=${this._t("snapshot_btn")}
+                  text=${captureBlockedTip}
+                ></kc-tooltip>`
+              : nothing
+          }
+        </span>
+
+        ${
+          hasCompare
+            ? html`<button
+                type="button"
+                class="kc-btn-secondary"
+                data-action="toggle-compare"
+                aria-pressed=${this._compareMode ? "true" : "false"}
+                @click=${this._handleToggleCompare}
+              >
+                <ha-icon
+                  icon=${this._compareMode ? "mdi:video-outline" : "mdi:compare-horizontal"}
+                  aria-hidden="true"
+                ></ha-icon>
+                <span>
+                  ${
+                    this._compareMode
+                      ? this._t("compare_exit_btn")
+                      : this._t("compare_btn", { days: activeCam.compare_days_apart ?? 7 })
+                  }
+                </span>
+              </button>`
+            : nothing
+        }
+
+        ${
+          hasTimelapseAction
+            ? html`<button
+                type="button"
+                class="kc-btn-secondary"
+                data-action="play-timelapse"
+                @click=${() => this._openTimelapseLightbox(activeCam)}
+              >
+                <ha-icon icon="mdi:movie-play-outline" aria-hidden="true"></ha-icon>
+                <span>${this._t("timelapse_btn")}</span>
+              </button>`
+            : showTimelapseHint
+              ? html`<span class="cam-action-group">
+                  <button
+                    type="button"
+                    class="kc-btn-secondary"
+                    data-action="play-timelapse"
+                    disabled
+                  >
+                    <ha-icon icon="mdi:movie-play-outline" aria-hidden="true"></ha-icon>
+                    <span>${this._t("timelapse_btn")}</span>
+                  </button>
+                  <kc-tooltip
+                    label=${this._t("timelapse_btn")}
+                    text=${this._t("timelapse_min_photos")}
+                  ></kc-tooltip>
+                </span>`
+              : nothing
+        }
+
+        ${
+          hasJournal
+            ? html`<button
+                type="button"
+                class="kc-btn-secondary"
+                data-action="open-journal"
+                @click=${this._handleOpenJournal}
+              >
+                <ha-icon icon="mdi:notebook-outline" aria-hidden="true"></ha-icon>
+                <span>${this._t("journal_btn")}</span>
+              </button>`
+            : nothing
+        }
+
+        <button
+          type="button"
+          class="kc-icon-btn cam-fullscreen-btn"
+          data-action="open-more-info"
+          aria-label=${
+            isFloweringDark
+              ? `${this._t("fullscreen_btn")}${formatDashSep(this._lang())}${this._t("dark_period_title")}`
+              : this._t("fullscreen_btn")
+          }
+          title=${isFloweringDark ? this._t("dark_period_title") : this._t("fullscreen_btn")}
+          ?disabled=${isFloweringDark}
+          @click=${() => {
+            // Invariant #4: never open native live camera dialog during guarded flowering nights.
+            if (isFloweringDark) return;
+            dispatchMoreInfo(this, activeCam.entity_id);
+          }}
+        >
+          <ha-icon icon="mdi:fullscreen" aria-hidden="true"></ha-icon>
+        </button>
+      </div>
+    `;
+  }
+
+  private _renderToast(hasJournal: boolean): TemplateResult | typeof nothing {
+    if (!this._toast) return nothing;
+    return renderDismissibleAlert({
+      message: this._toast.text,
+      dismissLabel: this._t("dismiss"),
+      onDismiss: this._dismissToast,
+      tone: this._toast.kind,
+      icon: this._toast.kind === "ok" ? "mdi:check-circle-outline" : "mdi:alert-outline",
+      extraClass: "cam-toast",
+      dataCameraToast: this._toast.kind,
+      actionsClass: "cam-toast-actions",
+      extraActions:
+        this._toast.showJournalLink && hasJournal
+          ? html`<button
+              type="button"
+              class="cam-toast-link"
+              data-toast-open-journal="true"
+              @click=${this._handleOpenJournal}
+            >
+              ${this._t("open_journal")}
+            </button>`
+          : nothing,
+    });
   }
 
   protected override render(): TemplateResult {
@@ -970,31 +1117,11 @@ export class KrautControlCameraCard extends LitElement {
     const lastPhotoLabel = activeCam.last_captured_at
       ? this._t("last_photo", { time: formatJournalTimestamp(activeCam.last_captured_at, lang) })
       : this._t("no_photos_yet");
-
-    const camAvailable = isCameraAvailable(activeCam, this._widget.hass);
     const hasServiceTarget = Boolean(this._serviceTarget());
-    const canCapture = Boolean(data.can_capture_snapshot_now);
-    const captureBlockedTip = !canCapture
-      ? data.capture_block_reason === "dark_period_flowering"
-        ? this._t("snapshot_blocked_flowering")
-        : this._t("snapshot_blocked_dark")
-      : !camAvailable
-        ? this._t("camera_unavailable")
-        : null;
-    const snapshotLabel = this._capturing
-      ? this._t("snapshot_capturing")
-      : this._cooldownSec > 0
-        ? this._t("snapshot_cooldown", { sec: this._cooldownSec })
-        : this._t("snapshot_btn");
-
-    const hasTimelapseAction = Boolean(activeCam.timelapse_url || activeCam.timelapse_generate_url);
-    const showTimelapseHint =
-      !hasTimelapseAction && Boolean(data.timelapse_enabled) && activeCam.snapshot_count >= 1;
     const hasCompare = Boolean(activeCam.compare_snapshot);
     const hasJournal = Boolean(this._config.journal_path?.trim());
-    const phaseText = data.phase_label || data.phase || "";
-    const isFloweringDark = data.capture_block_reason === "dark_period_flowering";
     const isMediaFailed = (p: string | null | undefined) => this._media.hasFailed(p);
+    const lbMedia = this._lightbox.media;
 
     return html`
       <ha-card>
@@ -1009,75 +1136,8 @@ export class KrautControlCameraCard extends LitElement {
                 })
               : nothing
           }
-          ${
-            showHeader
-              ? html`<div class="cam-header">
-                  <div class="cam-head-left">
-                    <div class="cam-title-row">
-                      <ha-icon
-                        class="cam-title-icon"
-                        icon="mdi:camera-outline"
-                        aria-hidden="true"
-                      ></ha-icon>
-                      <h2 class="cam-title">${activeCam.label || this._t("heading")}</h2>
-                      ${
-                        data.run_day !== undefined
-                          ? html`<span class="kc-chip is-compact kc-chip-truncate cam-phase-chip kc-tabular" data-camera-phase-chip="true">
-                              ${
-                                phaseText
-                                  ? this._t("day_phase", {
-                                      day: data.run_day,
-                                      phase: phaseText,
-                                    })
-                                  : this._t("day_short", { day: data.run_day })
-                              }
-                            </span>`
-                          : nothing
-                      }
-                    </div>
-                    ${this._renderMetaRow(lastPhotoLabel, activeCam.snapshot_count, maxPhotos)}
-                  </div>
-                </div>`
-              : nothing
-          }
-
-          ${
-            cameras.length >= 2
-              ? html`<div
-                  class="kc-segmented cam-tabs"
-                  role="tablist"
-                  aria-label=${this._t("camera_tabs_label")}
-                  data-camera-tabs="true"
-                >
-                  ${cameras.map((cam, idx) => {
-                    const active = cam.entity_id === activeCam.entity_id;
-                    const tabAvailable = isCameraAvailable(cam, this._widget.hass);
-                    return html`<button
-                      type="button"
-                      role="tab"
-                      tabindex=${active ? "0" : "-1"}
-                      class="kc-seg-btn cam-tab ${active ? "is-active" : ""} ${tabAvailable ? "" : "is-unavail"}"
-                      aria-selected=${active ? "true" : "false"}
-                      aria-label=${
-                        tabAvailable
-                          ? nothing
-                          : `${cam.label} (${cam.snapshot_count})${formatDashSep(this._lang())}${this._t("camera_unavailable")}`
-                      }
-                      data-camera-tab=${cam.entity_id}
-                      @click=${() => this._selectCamera(cam.entity_id)}
-                      @keydown=${(ev: KeyboardEvent) => this._handleTabKeyDown(ev, cameras, idx)}
-                    >
-                      <ha-icon
-                        icon=${tabAvailable ? "mdi:video-outline" : "mdi:camera-off-outline"}
-                        aria-hidden="true"
-                      ></ha-icon>
-                      <span class="cam-tab-label">${cam.label}</span>
-                      <span class="cam-tab-count kc-tabular">${cam.snapshot_count}</span>
-                    </button>`;
-                  })}
-                </div>`
-              : nothing
-          }
+          ${showHeader ? this._renderHeader(data, activeCam, lastPhotoLabel, maxPhotos) : nothing}
+          ${this._renderCameraTabs(cameras, activeCam)}
 
           ${
             this._compareMode && hasCompare
@@ -1135,166 +1195,8 @@ export class KrautControlCameraCard extends LitElement {
               : nothing
           }
 
-          <div class="cam-actions">
-            <span class="cam-action-group">
-              <button
-                type="button"
-                class="kc-btn-tonal"
-                data-action="capture-snapshot"
-                ?disabled=${
-                  !canCapture ||
-                  !camAvailable ||
-                  !hasServiceTarget ||
-                  this._capturing ||
-                  this._cooldownSec > 0
-                }
-                @click=${this._handleCaptureSnapshot}
-              >
-                <ha-icon
-                  class=${this._capturing ? "cam-spin" : ""}
-                  icon=${this._capturing ? "mdi:loading" : "mdi:camera-plus-outline"}
-                  aria-hidden="true"
-                ></ha-icon>
-                <span>${snapshotLabel}</span>
-              </button>
-              ${
-                captureBlockedTip
-                  ? html`<kc-tooltip
-                      label=${this._t("snapshot_btn")}
-                      text=${captureBlockedTip}
-                    ></kc-tooltip>`
-                  : nothing
-              }
-            </span>
-
-            ${
-              hasCompare
-                ? html`<button
-                    type="button"
-                    class="kc-btn-secondary"
-                    data-action="toggle-compare"
-                    aria-pressed=${this._compareMode ? "true" : "false"}
-                    @click=${this._handleToggleCompare}
-                  >
-                    <ha-icon
-                      icon=${this._compareMode ? "mdi:video-outline" : "mdi:compare-horizontal"}
-                      aria-hidden="true"
-                    ></ha-icon>
-                    <span>
-                      ${
-                        this._compareMode
-                          ? this._t("compare_exit_btn")
-                          : this._t("compare_btn", { days: activeCam.compare_days_apart ?? 7 })
-                      }
-                    </span>
-                  </button>`
-                : nothing
-            }
-
-            ${
-              hasTimelapseAction
-                ? html`<button
-                    type="button"
-                    class="kc-btn-secondary"
-                    data-action="play-timelapse"
-                    @click=${() => this._openTimelapseLightbox(activeCam)}
-                  >
-                    <ha-icon icon="mdi:movie-play-outline" aria-hidden="true"></ha-icon>
-                    <span>${this._t("timelapse_btn")}</span>
-                  </button>`
-                : showTimelapseHint
-                  ? html`<span class="cam-action-group">
-                      <button
-                        type="button"
-                        class="kc-btn-secondary"
-                        data-action="play-timelapse"
-                        disabled
-                      >
-                        <ha-icon icon="mdi:movie-play-outline" aria-hidden="true"></ha-icon>
-                        <span>${this._t("timelapse_btn")}</span>
-                      </button>
-                      <kc-tooltip
-                        label=${this._t("timelapse_btn")}
-                        text=${this._t("timelapse_min_photos")}
-                      ></kc-tooltip>
-                    </span>`
-                  : nothing
-            }
-
-            ${
-              hasJournal
-                ? html`<button
-                    type="button"
-                    class="kc-btn-secondary"
-                    data-action="open-journal"
-                    @click=${this._handleOpenJournal}
-                  >
-                    <ha-icon icon="mdi:notebook-outline" aria-hidden="true"></ha-icon>
-                    <span>${this._t("journal_btn")}</span>
-                  </button>`
-                : nothing
-            }
-
-            <button
-              type="button"
-              class="kc-icon-btn cam-fullscreen-btn"
-              data-action="open-more-info"
-              aria-label=${
-                isFloweringDark
-                  ? `${this._t("fullscreen_btn")}${formatDashSep(this._lang())}${this._t("dark_period_title")}`
-                  : this._t("fullscreen_btn")
-              }
-              title=${isFloweringDark ? this._t("dark_period_title") : this._t("fullscreen_btn")}
-              ?disabled=${isFloweringDark}
-              @click=${() => {
-                // Invariant #4: never open native live camera dialog during guarded flowering nights.
-                if (isFloweringDark) return;
-                dispatchMoreInfo(this, activeCam.entity_id);
-              }}
-            >
-              <ha-icon icon="mdi:fullscreen" aria-hidden="true"></ha-icon>
-            </button>
-          </div>
-
-          ${
-            this._toast
-              ? html`<div
-                  class="kc-alert cam-toast ${this._toast.kind === "ok" ? "is-ok" : "is-error"}"
-                  role=${this._toast.kind === "error" ? "alert" : "status"}
-                  data-camera-toast=${this._toast.kind}
-                >
-                  <span class="kc-alert-body">
-                    <ha-icon
-                      icon=${this._toast.kind === "ok" ? "mdi:check-circle-outline" : "mdi:alert-outline"}
-                      aria-hidden="true"
-                    ></ha-icon>
-                    <span>${this._toast.text}</span>
-                  </span>
-                  <span class="cam-toast-actions">
-                    ${
-                      this._toast.showJournalLink && hasJournal
-                        ? html`<button
-                            type="button"
-                            class="cam-toast-link"
-                            data-toast-open-journal="true"
-                            @click=${this._handleOpenJournal}
-                          >
-                            ${this._t("open_journal")}
-                          </button>`
-                        : nothing
-                    }
-                    <button
-                      type="button"
-                      class="kc-alert-dismiss"
-                      aria-label=${this._t("dismiss")}
-                      @click=${this._dismissToast}
-                    >
-                      <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-                    </button>
-                  </span>
-                </div>`
-              : nothing
-          }
+          ${this._renderActions(data, activeCam, hasServiceTarget, hasCompare, hasJournal)}
+          ${this._renderToast(hasJournal)}
 
           ${renderCameraRecentStrip({
             cam: activeCam,
@@ -1309,9 +1211,9 @@ export class KrautControlCameraCard extends LitElement {
 
         ${renderCameraLightbox({
           cam: activeCam,
-          lightbox: this._lightbox,
+          lightbox: lbMedia,
           mediaUrls: this._mediaUrls,
-          mediaFailed: Boolean(this._lightbox && this._media.hasFailed(this._lightbox.path)),
+          mediaFailed: Boolean(lbMedia && this._media.hasFailed(lbMedia.path)),
           updatingStar: this._updatingStar,
           starDisabled: !hasServiceTarget,
           errorText: this._lightboxError,

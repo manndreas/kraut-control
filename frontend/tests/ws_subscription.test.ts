@@ -7,9 +7,8 @@ import { KrautControlJournalCard } from "../src/cards/journal/journal-card.ts";
 import { KrautControlLightCycleCard } from "../src/cards/light_cycle/light-cycle-card.ts";
 import { KrautControlNavCard } from "../src/cards/nav/nav-card.ts";
 import { WidgetDataController } from "../src/controllers/widget_data.ts";
-import { WsSubscriptionController } from "../src/controllers/ws_subscription.ts";
 import type { HomeAssistant } from "../src/types.ts";
-import { settle } from "./dom_helper.ts";
+import { createMockHass, mountCard } from "./dom_helper.ts";
 
 class FakeHost implements ReactiveControllerHost {
   public controllers: ReactiveController[] = [];
@@ -29,14 +28,18 @@ class FakeHost implements ReactiveControllerHost {
   }
 }
 
-test("WsSubscriptionController subscribes via subscribeMessage, pushes updates, and cleans up on disconnect", async () => {
+test("WidgetDataController subscribes via subscribeMessage, pushes with a single requestUpdate, and cleans up on disconnect", async () => {
   const host = new FakeHost();
   const received: Array<{ count: number }> = [];
-  const sub = new WsSubscriptionController<{ count: number }>(host, {
+  let params: Record<string, unknown> = { growbox: "Tent 1", language: "en" };
+  const widget = new WidgetDataController<{ count: number }>(host, {
     subscribeType: "kraut_control/subscribe_nav_summary",
     fallbackType: "kraut_control/nav_summary",
+    getParams: () => params,
+    getWatchKey: () => "w",
     onData: (p) => received.push(p),
   });
+  assert.equal(host.controllers.length, 1, "single consolidated ReactiveController");
 
   let pushCb: ((ev: { count: number }) => void) | null = null;
   let subscribeCalls = 0;
@@ -60,53 +63,58 @@ test("WsSubscriptionController subscribes via subscribeMessage, pushes updates, 
     },
   };
 
-  sub.sync(hass, "tent-1|en", { growbox: "Tent 1", language: "en" });
+  widget.setHass(hass);
   await Promise.resolve();
   await Promise.resolve();
 
   assert.equal(subscribeCalls, 1);
   assert.equal(fallbackCalls, 0);
-  assert.equal(sub.isSubscribed, true);
+  assert.equal(widget.isSubscribed, true);
   assert.deepEqual(received, [{ count: 1 }]);
 
   // Identical key + new hass reference does NOT re-subscribe
-  sub.sync({ ...hass }, "tent-1|en", { growbox: "Tent 1", language: "en" });
+  widget.setHass({ ...hass });
   await Promise.resolve();
   assert.equal(subscribeCalls, 1);
 
+  // Live push triggers exactly ONE requestUpdate() (no double-update from nested controllers)
+  const updatesBeforePush = host.updateCount;
   pushCb!({ count: 2 });
   assert.deepEqual(received, [{ count: 1 }, { count: 2 }]);
+  assert.equal(host.updateCount, updatesBeforePush + 1);
 
-  // Key change re-subscribes and unsubscribes previous stream
-  sub.sync(hass, "tent-1|de", { growbox: "Tent 1", language: "de" });
+  // Param change re-subscribes and unsubscribes previous stream
+  params = { growbox: "Tent 1", language: "de" };
+  widget.setHass(hass);
   await Promise.resolve();
   await Promise.resolve();
   assert.equal(subscribeCalls, 2);
   assert.equal(unsubCalls, 1);
 
   // Disconnect tears down cleanly and ignores late pushes
-  sub.hostDisconnected();
-  assert.equal(sub.isSubscribed, false);
+  widget.hostDisconnected();
+  assert.equal(widget.isSubscribed, false);
   assert.equal(unsubCalls, 2);
   pushCb!({ count: 999 });
   assert.equal(received.length, 3);
 
-  sub.hostConnected();
+  widget.hostConnected();
   await Promise.resolve();
   await Promise.resolve();
   assert.equal(subscribeCalls, 3);
-  assert.equal(sub.isSubscribed, true);
+  assert.equal(widget.isSubscribed, true);
 });
 
-test("WsSubscriptionController falls back to callWS when subscribeMessage is missing or rejects", async () => {
+test("WidgetDataController falls back to callWS when subscribeMessage is missing or rejects", async () => {
   const host = new FakeHost();
   const received: Array<{ v: string }> = [];
-  const errors: unknown[] = [];
-  const sub = new WsSubscriptionController<{ v: string }>(host, {
+  let key = "k1";
+  const widget = new WidgetDataController<{ v: string }>(host, {
     subscribeType: "kraut_control/subscribe_journal",
     fallbackType: "kraut_control/journal",
+    getParams: () => ({ growbox: key }),
+    getWatchKey: () => key,
     onData: (p) => received.push(p),
-    onError: (e) => errors.push(e),
   });
 
   // 1) subscribeMessage rejects -> transparent fallback to callWS
@@ -121,22 +129,24 @@ test("WsSubscriptionController falls back to callWS when subscribeMessage is mis
       return { v: "fallback-ok" } as never;
     },
   };
-  sub.sync(hassReject, "k1", { growbox: "Main" });
+  widget.setHass(hassReject);
   await new Promise((r) => setTimeout(r, 10));
-  assert.equal(sub.isSubscribed, false);
+  assert.equal(widget.isSubscribed, false);
   assert.deepEqual(received, [{ v: "fallback-ok" }]);
+  assert.equal(widget.error, null);
 
-  // 2) Explicit refresh() triggers onError if callWS rejects
+  // 2) Explicit refresh() sets error when callWS rejects
+  key = "k2";
   const hassFail: HomeAssistant = {
     callWS: async () => {
       throw new Error("ws-down");
     },
   };
-  sub.sync(hassFail, "k2", { growbox: "Main" });
+  widget.setHass(hassFail);
   await new Promise((r) => setTimeout(r, 10));
-  assert.equal(errors.length, 1);
-  await sub.refresh();
-  assert.equal(errors.length, 2);
+  assert.equal(widget.error, "ws-down");
+  await widget.refresh();
+  assert.equal(widget.error, "ws-down");
 });
 
 test("Reactive cards activate push subscriptions when hass.connection.subscribeMessage is present", async () => {
@@ -187,27 +197,28 @@ test("Reactive cards activate push subscriptions when hass.connection.subscribeM
     callWS: async () => ({ found: false, language: "en" }) as never,
   };
 
-  const nav = new KrautControlNavCard();
-  nav.setConfig({ growbox: "Tent 1" });
-  document.body.appendChild(nav);
-  nav.hass = hass;
+  const nav = await mountCard(KrautControlNavCard, {
+    config: { growbox: "Tent 1" },
+    hass: hass,
+    settle: false,
+  });
 
-  const act = new KrautControlActuatorsCard();
-  act.setConfig({ growbox: "Tent 1" });
-  document.body.appendChild(act);
-  act.hass = hass;
+  const act = await mountCard(KrautControlActuatorsCard, {
+    config: { growbox: "Tent 1" },
+    hass: hass,
+    settle: false,
+  });
 
-  const lc = new KrautControlLightCycleCard();
-  lc.setConfig({ growbox: "Tent 1" });
-  document.body.appendChild(lc);
-  lc.hass = hass;
+  const lc = await mountCard(KrautControlLightCycleCard, {
+    config: { growbox: "Tent 1" },
+    hass: hass,
+    settle: false,
+  });
 
-  const jr = new KrautControlJournalCard();
-  jr.setConfig({ growbox: "Tent 1" });
-  document.body.appendChild(jr);
-  jr.hass = hass;
-
-  await settle(jr);
+  const jr = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Tent 1" },
+    hass: hass,
+  });
 
   assert.ok(subscribedTypes.includes("kraut_control/subscribe_nav_summary"));
   assert.ok(subscribedTypes.includes("kraut_control/subscribe_actuator_overview"));
@@ -221,20 +232,21 @@ test("Reactive cards activate push subscriptions when hass.connection.subscribeM
   assert.equal(unsubCount.value, 4);
 });
 
-test("WsSubscriptionController handles null hass, same-ref sync, disconnected sync, refresh, throwing unsub, and stale async races", async () => {
+test("WidgetDataController handles null hass, same-ref sync, disconnected sync, refresh, throwing unsub, and stale async races", async () => {
   const host = new FakeHost();
   const received: Array<{ n: number }> = [];
-  const errors: unknown[] = [];
-  const sub = new WsSubscriptionController<{ n: number }>(host, {
+  let growbox = "Tent 1";
+  const widget = new WidgetDataController<{ n: number }>(host, {
     subscribeType: "kraut_control/sub_test",
     fallbackType: "kraut_control/get_test",
+    getParams: () => ({ growbox }),
+    getWatchKey: () => growbox,
     onData: (p) => received.push(p),
-    onError: (e) => errors.push(e),
   });
 
-  // refresh() and hostConnected() no-op before any hass/params are configured
-  await sub.refresh();
-  sub.hostConnected();
+  // refresh() and hostConnected() no-op before any hass is configured
+  await widget.refresh();
+  widget.hostConnected();
   assert.equal(received.length, 0);
 
   // Sync with live subscription whose unsub throws on teardown
@@ -250,23 +262,23 @@ test("WsSubscriptionController handles null hass, same-ref sync, disconnected sy
     },
     callWS: async () => ({ n: 42 }) as never,
   };
-  sub.sync(liveHass, "k1", { growbox: "Tent 1" });
+  widget.setHass(liveHass);
   await Promise.resolve();
   await Promise.resolve();
-  assert.equal(sub.isSubscribed, true);
+  assert.equal(widget.isSubscribed, true);
   assert.equal(subscribeCalls, 1);
 
   // Exact same hass ref + key is a no-op
-  sub.sync(liveHass, "k1", { growbox: "Tent 1" });
+  widget.sync(false);
   await Promise.resolve();
   assert.equal(subscribeCalls, 1);
 
   // hostConnected() while already subscribed is a no-op
-  sub.hostConnected();
+  widget.hostConnected();
   assert.equal(subscribeCalls, 1);
 
   const updatesBefore = host.updateCount;
-  await sub.refresh();
+  await widget.refresh();
   assert.deepEqual(received, [{ n: 42 }]);
   assert.equal(host.updateCount, updatesBefore + 1);
 
@@ -278,23 +290,24 @@ test("WsSubscriptionController handles null hass, same-ref sync, disconnected sy
       return { n: 7 } as never;
     },
   };
-  sub.sync(fallbackOnlyHass, "k1", { growbox: "Tent 1" });
+  widget.setHass(fallbackOnlyHass);
   await Promise.resolve();
   await Promise.resolve();
-  assert.equal(sub.isSubscribed, false);
+  assert.equal(widget.isSubscribed, false);
   assert.equal(fallbackCalls, 1);
   assert.deepEqual(received, [{ n: 42 }, { n: 7 }]);
 
   // Passing null hass tears down cleanly (ignoring throwing unsub)
-  sub.sync(liveHass, "k2", { growbox: "Tent 2" });
+  growbox = "Tent 2";
+  widget.setHass(liveHass);
   await Promise.resolve();
   await Promise.resolve();
-  assert.equal(sub.isSubscribed, true);
-  sub.sync(null, "k2", { growbox: "Tent 2" });
-  assert.equal(sub.isSubscribed, false);
+  assert.equal(widget.isSubscribed, true);
+  widget.setHass(null);
+  assert.equal(widget.isSubscribed, false);
 
   // Sync while disconnected defers start until hostConnected()
-  sub.hostDisconnected();
+  widget.hostDisconnected();
   let deferredCalls = 0;
   const deferredHass: HomeAssistant = {
     callWS: async () => {
@@ -302,20 +315,22 @@ test("WsSubscriptionController handles null hass, same-ref sync, disconnected sy
       return { n: 100 } as never;
     },
   };
-  sub.sync(deferredHass, "k3", { growbox: "Tent 3" });
+  growbox = "Tent 3";
+  widget.setHass(deferredHass);
   await Promise.resolve();
   assert.equal(deferredCalls, 0);
-  sub.hostConnected();
+  widget.hostConnected();
   await Promise.resolve();
   await Promise.resolve();
   assert.equal(deferredCalls, 1);
   assert.deepEqual(received[received.length - 1], { n: 100 });
 
   // Hass without subscribeMessage and without callWS returns cleanly
+  growbox = "Tent 4";
   const bareHass = {} as unknown as HomeAssistant;
-  sub.sync(bareHass, "k4", { growbox: "Tent 4" });
+  widget.setHass(bareHass);
   await Promise.resolve();
-  await sub.refresh();
+  await widget.refresh();
 
   // Stale subscribeMessage resolving after disconnect immediately unsubscribes (tolerates throw)
   let resolveStaleSub!: (unsub: () => void) => void;
@@ -329,8 +344,9 @@ test("WsSubscriptionController handles null hass, same-ref sync, disconnected sy
     },
     callWS: async () => ({ n: -1 }) as never,
   };
-  sub.sync(staleSubHass, "k5", { growbox: "Tent 5" });
-  sub.hostDisconnected();
+  growbox = "Tent 5";
+  widget.setHass(staleSubHass);
+  widget.hostDisconnected();
   resolveStaleSub(() => {
     staleUnsubCalled += 1;
     throw new Error("late unsub failure");
@@ -338,10 +354,10 @@ test("WsSubscriptionController handles null hass, same-ref sync, disconnected sy
   await Promise.resolve();
   await Promise.resolve();
   assert.equal(staleUnsubCalled, 1);
-  assert.equal(sub.isSubscribed, false);
+  assert.equal(widget.isSubscribed, false);
 
   // Stale subscribeMessage rejecting AFTER disconnect skips callWS fallback
-  sub.hostConnected();
+  widget.hostConnected();
   let rejectStaleSub!: (err: Error) => void;
   let skippedFallbackCalls = 0;
   const staleRejectSubHass: HomeAssistant = {
@@ -356,15 +372,16 @@ test("WsSubscriptionController handles null hass, same-ref sync, disconnected sy
       return { n: -2 } as never;
     },
   };
-  sub.sync(staleRejectSubHass, "k6", { growbox: "Tent 6" });
-  sub.hostDisconnected();
+  growbox = "Tent 6";
+  widget.setHass(staleRejectSubHass);
+  widget.hostDisconnected();
   rejectStaleSub(new Error("aborted"));
   await Promise.resolve();
   await Promise.resolve();
   assert.equal(skippedFallbackCalls, 0);
 
   // Stale fallback callWS resolving/rejecting AFTER disconnect is ignored
-  sub.hostConnected();
+  widget.hostConnected();
   let resolveStaleWs!: (val: { n: number }) => void;
   const staleWsHass: HomeAssistant = {
     callWS: () =>
@@ -373,15 +390,16 @@ test("WsSubscriptionController handles null hass, same-ref sync, disconnected sy
       }),
   };
   const countBeforeStale = received.length;
-  sub.sync(staleWsHass, "k7", { growbox: "Tent 7" });
-  sub.hostDisconnected();
+  growbox = "Tent 7";
+  widget.setHass(staleWsHass);
+  widget.hostDisconnected();
   resolveStaleWs({ n: 999 });
   await Promise.resolve();
   await Promise.resolve();
   assert.equal(received.length, countBeforeStale);
 
-  // Stale fallback callWS rejecting AFTER disconnect does not call onError
-  sub.hostConnected();
+  // Stale fallback callWS rejecting AFTER disconnect does not set error
+  widget.hostConnected();
   let rejectStaleWs!: (err: Error) => void;
   const staleWsErrHass: HomeAssistant = {
     callWS: () =>
@@ -389,16 +407,16 @@ test("WsSubscriptionController handles null hass, same-ref sync, disconnected sy
         rejectStaleWs = reject;
       }),
   };
-  const errCountBefore = errors.length;
-  sub.sync(staleWsErrHass, "k8", { growbox: "Tent 8" });
-  sub.hostDisconnected();
+  growbox = "Tent 8";
+  widget.setHass(staleWsErrHass);
+  widget.hostDisconnected();
   rejectStaleWs(new Error("late fail"));
   await Promise.resolve();
   await Promise.resolve();
-  assert.equal(errors.length, errCountBefore);
+  assert.equal(widget.error, null);
 
   // Stale refresh() resolving/rejecting AFTER disconnect is ignored
-  sub.hostConnected();
+  widget.hostConnected();
   let resolveRefresh!: (val: { n: number }) => void;
   const slowRefreshHass: HomeAssistant = {
     callWS: () =>
@@ -406,14 +424,15 @@ test("WsSubscriptionController handles null hass, same-ref sync, disconnected sy
         resolveRefresh = resolve as (val: { n: number }) => void;
       }),
   };
-  sub.sync(slowRefreshHass, "k9", { growbox: "Tent 9" });
-  const refreshPromise = sub.refresh();
-  sub.hostDisconnected();
+  growbox = "Tent 9";
+  widget.setHass(slowRefreshHass);
+  const refreshPromise = widget.refresh();
+  widget.hostDisconnected();
   resolveRefresh({ n: 555 });
   await refreshPromise;
   assert.equal(received.length, countBeforeStale);
 
-  sub.hostConnected();
+  widget.hostConnected();
   let rejectRefresh!: (err: Error) => void;
   const failRefreshHass: HomeAssistant = {
     callWS: () =>
@@ -421,37 +440,34 @@ test("WsSubscriptionController handles null hass, same-ref sync, disconnected sy
         rejectRefresh = reject;
       }),
   };
-  sub.sync(failRefreshHass, "k10", { growbox: "Tent 10" });
-  const failRefreshPromise = sub.refresh();
-  sub.hostDisconnected();
+  growbox = "Tent 10";
+  widget.setHass(failRefreshHass);
+  const failRefreshPromise = widget.refresh();
+  widget.hostDisconnected();
   rejectRefresh(new Error("stale refresh fail"));
   await failRefreshPromise;
-  assert.equal(errors.length, errCountBefore);
+  assert.equal(widget.error, null);
 
-  // Controller without onError handles fallback and refresh errors silently
-  const noErrSub = new WsSubscriptionController<{ n: number }>(host, {
-    subscribeType: "kraut_control/sub_noerr",
-    fallbackType: "kraut_control/get_noerr",
-    onData: () => {},
-  });
-  noErrSub.sync(
-    {
-      callWS: async () => {
-        throw new Error("ignored error");
+  // subscribeMessage-only hass without callWS enters fallback cooldown cleanly on rejection
+  widget.hostConnected();
+  growbox = "Tent 11";
+  widget.setHass({
+    connection: {
+      subscribeMessage: async () => {
+        throw new Error("no sub");
       },
     },
-    "k11",
-    {},
-  );
+  } as unknown as HomeAssistant);
   await Promise.resolve();
   await Promise.resolve();
-  await noErrSub.refresh();
+  assert.equal(widget.isSubscribed, false);
 });
 
-test("WsSubscriptionController reattaches initial static labels when subsequent push frames omit them", async () => {
+test("WidgetDataController reattaches initial static labels when subsequent push frames omit them", async () => {
   const host = new FakeHost();
   const received: Array<{ count: number; labels?: Record<string, string> }> = [];
   const callbacks: Array<(msg: unknown) => void> = [];
+  let params: Record<string, unknown> = { growbox: "Tent 1" };
 
   const hass: HomeAssistant = {
     connection: {
@@ -472,15 +488,17 @@ test("WsSubscriptionController reattaches initial static labels when subsequent 
     callWS: async () => ({ count: 0 }) as never,
   };
 
-  const sub = new WsSubscriptionController<{ count: number; labels?: Record<string, string> }>(
+  const widget = new WidgetDataController<{ count: number; labels?: Record<string, string> }>(
     host,
     {
       subscribeType: "kraut_control/subscribe_nav_summary",
       fallbackType: "kraut_control/nav_summary",
+      getParams: () => params,
+      getWatchKey: () => "k",
       onData: (p) => received.push(p),
     },
   );
-  sub.sync(hass, "labels-k1", { growbox: "Tent 1" });
+  widget.setHass(hass);
   await Promise.resolve();
   await Promise.resolve();
 
@@ -491,7 +509,8 @@ test("WsSubscriptionController reattaches initial static labels when subsequent 
   assert.deepEqual(received[1], { count: 2, labels: { title: "Growbox" } });
 
   // Re-subscribing with new params clears cached labels so a new language starts fresh
-  sub.sync(hass, "labels-k2", { growbox: "Tent 1", language: "de" });
+  params = { growbox: "Tent 1", language: "de" };
+  widget.setHass(hass);
   await Promise.resolve();
   await Promise.resolve();
   assert.deepEqual(received[2], { count: 10, labels: { title: "Growbox DE" } });
@@ -499,18 +518,22 @@ test("WsSubscriptionController reattaches initial static labels when subsequent 
   assert.deepEqual(received[3], { count: 11, labels: { title: "Growbox DE" } });
 
   // Resubscribing into a stream without labels must NOT leak previous language's cached labels
-  sub.sync(hass, "labels-k3", { growbox: "Tent 1", language: "nolabels" });
+  params = { growbox: "Tent 1", language: "nolabels" };
+  widget.setHass(hass);
   await Promise.resolve();
   await Promise.resolve();
   assert.deepEqual(received[4], { count: 20 });
 });
 
-test("WsSubscriptionController resubscribes on connection change, avoids in-flight livelock, and throttles fallback retries", async () => {
+test("WidgetDataController resubscribes on connection change, avoids in-flight livelock, and throttles fallback retries", async () => {
   const host = new FakeHost();
   const received: Array<{ v: number }> = [];
-  const sub = new WsSubscriptionController<{ v: number }>(host, {
+  const widget = new WidgetDataController<{ v: number }>(host, {
     subscribeType: "kraut_control/sub_r11",
     fallbackType: "kraut_control/get_r11",
+    retryCooldownMs: 15_000,
+    getParams: () => ({ growbox: "Tent" }),
+    getWatchKey: () => "w",
     onData: (p) => received.push(p),
   });
 
@@ -529,9 +552,9 @@ test("WsSubscriptionController resubscribes on connection change, avoids in-flig
   const hassA1: HomeAssistant = { connection: connA, callWS: async () => ({ v: 0 }) as never };
   const hassA2: HomeAssistant = { connection: connA, callWS: async () => ({ v: 0 }) as never };
 
-  sub.sync(hassA1, "tent|en", { growbox: "Tent" });
-  sub.sync(hassA2, "tent|en", { growbox: "Tent" });
-  sub.sync({ ...hassA1 }, "tent|en", { growbox: "Tent" });
+  widget.setHass(hassA1);
+  widget.setHass(hassA2);
+  widget.setHass({ ...hassA1 });
   assert.equal(subCalls, 1, "in-flight subscribe must not be cancelled by same-connection syncs");
 
   resolveSub(() => {
@@ -539,7 +562,7 @@ test("WsSubscriptionController resubscribes on connection change, avoids in-flig
   });
   await Promise.resolve();
   await Promise.resolve();
-  assert.equal(sub.isSubscribed, true);
+  assert.equal(widget.isSubscribed, true);
   assert.equal(unsubCalls, 0);
 
   // 2) Reconnect with a NEW hass.connection object MUST tear down old stream and resubscribe
@@ -554,14 +577,12 @@ test("WsSubscriptionController resubscribes on connection change, avoids in-flig
       };
     },
   };
-  sub.sync({ connection: connB, callWS: async () => ({ v: 0 }) as never }, "tent|en", {
-    growbox: "Tent",
-  });
+  widget.setHass({ connection: connB, callWS: async () => ({ v: 0 }) as never });
   await Promise.resolve();
   await Promise.resolve();
   assert.equal(unsubCalls, 1, "old connection must be unsubscribed on reconnect");
   assert.equal(connBCalls, 1, "new connection must establish a fresh subscription");
-  assert.equal(sub.isSubscribed, true);
+  assert.equal(widget.isSubscribed, true);
   pushB!({ v: 77 });
   assert.deepEqual(received, [{ v: 77 }]);
 
@@ -577,25 +598,26 @@ test("WsSubscriptionController resubscribes on connection change, avoids in-flig
         throw new Error("subscribe temporarily unavailable");
       },
     };
-    const makeFlakyHass = (): HomeAssistant => ({
-      connection: flakyConn,
-      callWS: async () => {
-        fallbackWsCalls += 1;
-        return { v: fallbackWsCalls } as never;
-      },
-    });
+    const buildFlakyHass = () =>
+      createMockHass({
+        subscribe: flakyConn,
+        payload: () => {
+          fallbackWsCalls += 1;
+          return { v: fallbackWsCalls };
+        },
+      }).hass;
 
-    sub.sync(makeFlakyHass(), "tent|en", { growbox: "Tent" });
+    widget.setHass(buildFlakyHass());
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
     assert.equal(rejectedSubCalls, 1);
     assert.equal(fallbackWsCalls, 1);
-    assert.equal(sub.isSubscribed, false);
+    assert.equal(widget.isSubscribed, false);
 
     // Rapid hass ticks within 15s cooldown must NOT storm subscribeMessage or callWS
-    sub.sync(makeFlakyHass(), "tent|en", { growbox: "Tent" });
-    sub.sync(makeFlakyHass(), "tent|en", { growbox: "Tent" });
+    widget.setHass(buildFlakyHass());
+    widget.setHass(buildFlakyHass());
     await Promise.resolve();
     await Promise.resolve();
     assert.equal(rejectedSubCalls, 1);
@@ -603,7 +625,7 @@ test("WsSubscriptionController resubscribes on connection change, avoids in-flig
 
     // After 15s cooldown expires, sync retries cleanly
     fakeNow += 16_000;
-    sub.sync(makeFlakyHass(), "tent|en", { growbox: "Tent" });
+    widget.setHass(buildFlakyHass());
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
@@ -614,12 +636,15 @@ test("WsSubscriptionController resubscribes on connection change, avoids in-flig
   }
 });
 
-test("WsSubscriptionController clears _fallbackInFlight even when refresh() overlaps _start() fallback", async () => {
+test("WidgetDataController clears _fallbackInFlight even when refresh() overlaps _start() fallback", async () => {
   const host = new FakeHost();
   const received: Array<{ v: number }> = [];
-  const sub = new WsSubscriptionController<{ v: number }>(host, {
+  const widget = new WidgetDataController<{ v: number }>(host, {
     subscribeType: "kraut_control/sub_overlap",
     fallbackType: "kraut_control/get_overlap",
+    retryCooldownMs: 15_000,
+    getParams: () => ({ growbox: "Tent" }),
+    getWatchKey: () => "w",
     onData: (p) => received.push(p),
   });
 
@@ -652,13 +677,13 @@ test("WsSubscriptionController clears _fallbackInFlight even when refresh() over
     };
 
     // Start enters fallback mode with an in-flight callWS
-    sub.sync(hass, "k1", { growbox: "Tent" });
+    widget.setHass(hass);
     await Promise.resolve();
     await Promise.resolve();
     assert.equal(callCount, 1);
 
     // Manual refresh() overlaps the in-flight fallback and finishes first
-    await sub.refresh();
+    await widget.refresh();
     assert.deepEqual(received, [{ v: 2 }]);
 
     // Now the older _start() fallback settles: it must NOT deliver stale data AND must clear _fallbackInFlight
@@ -669,28 +694,30 @@ test("WsSubscriptionController clears _fallbackInFlight even when refresh() over
 
     // After fallback cooldown expires, sync() MUST retry subscribeMessage instead of staying stuck
     fakeNow += 20_000;
-    const retried = sub.sync(hass, "k1", { growbox: "Tent" });
+    const retried = widget.sync(false);
     assert.equal(retried, true);
     await Promise.resolve();
     await Promise.resolve();
     assert.equal(subAttempts, 2);
-    assert.equal(sub.isSubscribed, true);
+    assert.equal(widget.isSubscribed, true);
   } finally {
     nowSpy.mockRestore();
   }
 });
 
-test("WsSubscriptionController promotes to subscribed on first push before subscribeMessage resolves and clears key/params on null sync", async () => {
+test("WidgetDataController promotes to subscribed on first push before subscribeMessage resolves and clears state on null hass", async () => {
   const host = new FakeHost();
   const observedSubscribedInOnData: boolean[] = [];
   let resolveSub!: (unsub: () => void) => void;
   let subscribeCalls = 0;
 
-  const sub = new WsSubscriptionController<{ v: number }>(host, {
+  const widget = new WidgetDataController<{ v: number }>(host, {
     subscribeType: "kraut_control/sub_early",
     fallbackType: "kraut_control/get_early",
+    getParams: () => ({ growbox: "Tent A" }),
+    getWatchKey: () => "w",
     onData: () => {
-      observedSubscribedInOnData.push(sub.isSubscribed);
+      observedSubscribedInOnData.push(widget.isSubscribed);
     },
   });
 
@@ -709,28 +736,27 @@ test("WsSubscriptionController promotes to subscribed on first push before subsc
     callWS: async () => ({ v: 0 }) as never,
   };
 
-  sub.sync(hass, "tent-a|en", { growbox: "Tent A" });
+  widget.setHass(hass);
   assert.deepEqual(observedSubscribedInOnData, [true]);
-  assert.equal(sub.isSubscribed, true);
+  assert.equal(widget.isSubscribed, true);
   resolveSub(() => {});
   await Promise.resolve();
   await Promise.resolve();
 
-  // sync(null, ...) clears stored key and params so reconnecting does not resurrect old params.
-  sub.sync(null, "", {});
-  assert.equal(sub.isSubscribed, false);
-  sub.hostConnected();
+  // setHass(null) clears stored key/params so reconnecting does not resurrect old params.
+  widget.setHass(null);
+  assert.equal(widget.isSubscribed, false);
+  widget.hostConnected();
   assert.equal(subscribeCalls, 1);
 
-  // Syncing again with the same key starts fresh rather than treating it as unchanged.
-  const restarted = sub.sync(hass, "tent-a|en", { growbox: "Tent A" });
-  assert.equal(restarted, true);
+  // Setting hass again starts fresh rather than treating it as unchanged.
+  widget.setHass(hass);
   assert.equal(subscribeCalls, 2);
   resolveSub(() => {});
   await Promise.resolve();
 });
 
-test("WidgetDataController avoids infinite loading on disconnect/cooldown and tears down stream on resetForConfig(true, ..., { resync: false })", async () => {
+test("WidgetDataController avoids infinite loading on disconnect/cooldown, handles boundary refreshes, and tears down on resetForConfig", async () => {
   const host = new FakeHost();
   let growbox = "Tent A";
   let fakeNow = 1_000_000;
@@ -744,6 +770,9 @@ test("WidgetDataController avoids infinite loading on disconnect/cooldown and te
       getParams: () => ({ growbox }),
       getWatchKey: () => growbox,
     });
+
+    // Boundary refresh returns false before data is loaded
+    assert.equal(widget.refreshIfBoundaryExpired("exp-1", 60_000, fakeNow), false);
 
     // 1) Disconnected host must not enter infinite loading skeleton
     for (const c of host.controllers) c.hostDisconnected?.();
@@ -781,9 +810,10 @@ test("WidgetDataController avoids infinite loading on disconnect/cooldown and te
     assert.equal(callCount, 2);
     assert.equal(widget.loading, false);
 
-    // 3) resetForConfig(true, false, { resync: false }) tears down previous growbox stream so late pushes cannot leak
+    // 3) Live stream + refreshIfBoundaryExpired deduplication & cooldown
     let pushOld: ((payload: { growbox: string }) => void) | null = null;
     let unsubCount = 0;
+    let boundaryRefreshes = 0;
     const liveHass: HomeAssistant = {
       connection: {
         subscribeMessage: async (cb) => {
@@ -794,13 +824,40 @@ test("WidgetDataController avoids infinite loading on disconnect/cooldown and te
           };
         },
       },
-      callWS: async () => ({ growbox: "Tent A" }) as never,
+      callWS: async () => {
+        boundaryRefreshes += 1;
+        return { growbox: "Tent A" } as never;
+      },
     };
     widget.setHass(liveHass);
     await Promise.resolve();
     await Promise.resolve();
     assert.deepEqual(widget.data, { growbox: "Tent A" });
 
+    // Null expiredKey is ignored
+    assert.equal(widget.refreshIfBoundaryExpired(null, 60_000, fakeNow), false);
+    // First expired key triggers refresh; repeat within cooldown is suppressed
+    assert.equal(
+      widget.refreshIfBoundaryExpired("dev-1@2026-01-01T00:00:00Z", 60_000, fakeNow),
+      true,
+    );
+    assert.equal(
+      widget.refreshIfBoundaryExpired("dev-1@2026-01-01T00:00:00Z", 60_000, fakeNow + 10_000),
+      false,
+    );
+    // After cooldown expires (or on a new key), refresh fires again
+    assert.equal(
+      widget.refreshIfBoundaryExpired("dev-1@2026-01-01T00:00:00Z", 60_000, fakeNow + 65_000),
+      true,
+    );
+    assert.equal(
+      widget.refreshIfBoundaryExpired("dev-2@2026-01-01T00:05:00Z", 60_000, fakeNow + 65_000),
+      true,
+    );
+    await Promise.resolve();
+    assert.equal(boundaryRefreshes, 3);
+
+    // 4) resetForConfig(true, false, { resync: false }) tears down previous growbox stream so late pushes cannot leak
     growbox = "Tent B";
     widget.resetForConfig(true, false, { resync: false });
     assert.equal(unsubCount, 1);

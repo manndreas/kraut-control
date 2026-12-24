@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -65,15 +65,13 @@ from .dashboard import (
     build_section_config,
     build_view_config,
 )
-from .schemas import CameraOverviewPayload, JournalPayload
 from .subscriptions import (
     ALL_SUBSCRIPTION_TOPICS,
     FRONTEND_TOPIC_CONFIG,
     FRONTEND_TOPIC_JOURNAL,
     FRONTEND_TOPIC_TICK,
     FrontendUpdateTopic,
-    _subscribe_async_widget_payload,
-    _subscribe_widget_payload,
+    subscribe_widget_payload,
 )
 from .widgets import (
     async_import_settings_action,
@@ -131,12 +129,8 @@ def _resolve_settings_catalog_entry_id(
     return None
 
 
-def _file_exists(path: Path) -> bool:
-    return path.is_file()
-
-
 def _existing_files(export_root: Path, rel_paths: tuple[str, ...]) -> set[str]:
-    return {rel for rel in rel_paths if _file_exists(export_root / rel)}
+    return {rel for rel in rel_paths if (export_root / rel).is_file()}
 
 
 def _active_timelapse_cache_key(
@@ -197,64 +191,13 @@ async def _resolve_existing_active_timelapses(
     return active_tl_paths
 
 
-async def _build_journal_async(
-    hass: HomeAssistant,
-    *,
-    language: str | None = None,
-    growbox: str | None = None,
-    entity_id: str | None = None,
-    run_id: str | None = None,
-    timelapse_cache: dict[str, Any] | None = None,
-) -> JournalPayload:
-    """Build a journal response while probing active timelapse existence off the event loop."""
-    active_tl_paths = await _resolve_existing_active_timelapses(
-        hass,
-        growbox=growbox,
-        entity_id=entity_id,
-        timelapse_cache=timelapse_cache,
-    )
-    return build_journal_response(
-        hass,
-        language=language,
-        growbox=growbox,
-        entity_id=entity_id,
-        run_id=run_id,
-        active_timelapse_rel_paths=active_tl_paths,
-    )
-
-
-async def _build_camera_overview_async(
-    hass: HomeAssistant,
-    *,
-    language: str | None = None,
-    growbox: str | None = None,
-    entity_id: str | None = None,
-    timelapse_cache: dict[str, Any] | None = None,
-) -> CameraOverviewPayload:
-    """Build a camera-card payload while probing active timelapse existence off the event loop."""
-    active_tl_paths = await _resolve_existing_active_timelapses(
-        hass,
-        growbox=growbox,
-        entity_id=entity_id,
-        timelapse_cache=timelapse_cache,
-    )
-    return build_camera_overview_response(
-        hass,
-        language=language,
-        growbox=growbox,
-        entity_id=entity_id,
-        active_timelapse_rel_paths=active_tl_paths,
-    )
-
-
 @dataclass(frozen=True, slots=True)
 class WidgetCommandSpec:
     """Declarative specification generating both one-shot and push-subscription WS commands."""
 
     ws_type: str
+    builder: Callable[..., Mapping[str, Any]]
     subscribe_type: str | None = None
-    builder: Callable[..., Mapping[str, Any]] | None = None
-    async_builder: Callable[..., Awaitable[Mapping[str, Any]]] | None = None
     include_entity_id: bool = True
     extra_fields: tuple[tuple[str, str | None], ...] = ()
     topics: frozenset[FrontendUpdateTopic] = ALL_SUBSCRIPTION_TOPICS
@@ -291,7 +234,7 @@ WIDGET_COMMAND_SPECS: tuple[WidgetCommandSpec, ...] = (
     WidgetCommandSpec(
         ws_type=WS_TYPE_JOURNAL,
         subscribe_type=WS_TYPE_SUBSCRIBE_JOURNAL,
-        async_builder=_build_journal_async,
+        builder=build_journal_response,
         extra_fields=(("run_id", None),),
         topics=_TICK_AND_JOURNAL_TOPICS,
         cache_timelapse=True,
@@ -335,7 +278,7 @@ WIDGET_COMMAND_SPECS: tuple[WidgetCommandSpec, ...] = (
     WidgetCommandSpec(
         ws_type=WS_TYPE_CAMERA_OVERVIEW,
         subscribe_type=WS_TYPE_SUBSCRIBE_CAMERA_OVERVIEW,
-        async_builder=_build_camera_overview_async,
+        builder=build_camera_overview_response,
         topics=_TICK_AND_JOURNAL_TOPICS,
         cache_timelapse=True,
     ),
@@ -378,11 +321,28 @@ def _extract_widget_kwargs(spec: WidgetCommandSpec, msg: Mapping[str, Any]) -> d
     return kwargs
 
 
+async def _build_with_active_timelapses(
+    hass: HomeAssistant,
+    builder: Callable[..., Mapping[str, Any]],
+    kwargs: Mapping[str, Any],
+    *,
+    timelapse_cache: dict[str, Any] | None = None,
+) -> Mapping[str, Any]:
+    """Probe active timelapse files off the event loop and pass them to ``builder``."""
+    active_tl_paths = await _resolve_existing_active_timelapses(
+        hass,
+        growbox=kwargs.get("growbox"),
+        entity_id=kwargs.get("entity_id"),
+        timelapse_cache=timelapse_cache,
+    )
+    return builder(hass, **kwargs, active_timelapse_rel_paths=active_tl_paths)
+
+
 def _make_oneshot_handler(
     spec: WidgetCommandSpec,
 ) -> websocket_api.WebSocketCommandHandler:
-    if spec.async_builder is not None:
-        async_builder = spec.async_builder
+    builder = spec.builder
+    if spec.cache_timelapse:
 
         @websocket_api.async_response
         async def _async_handler(
@@ -391,12 +351,12 @@ def _make_oneshot_handler(
             msg: dict[str, Any],
         ) -> None:
             kwargs = _extract_widget_kwargs(spec, msg)
-            connection.send_result(msg["id"], await async_builder(hass, **kwargs))
+            connection.send_result(
+                msg["id"],
+                await _build_with_active_timelapses(hass, builder, kwargs),
+            )
 
         return _async_handler
-
-    assert spec.builder is not None
-    sync_builder = spec.builder
 
     @callback
     def _sync_handler(
@@ -405,7 +365,7 @@ def _make_oneshot_handler(
         msg: dict[str, Any],
     ) -> None:
         kwargs = _extract_widget_kwargs(spec, msg)
-        connection.send_result(msg["id"], sync_builder(hass, **kwargs))
+        connection.send_result(msg["id"], builder(hass, **kwargs))
 
     return _sync_handler
 
@@ -414,58 +374,44 @@ def _make_subscribe_handler(
     spec: WidgetCommandSpec,
 ) -> websocket_api.WebSocketCommandHandler:
     resolver = spec.entry_id_resolver or _resolve_default_widget_entry_id
-
-    if spec.async_builder is not None:
-        async_builder = spec.async_builder
-
-        @callback
-        def _async_sub_handler(
-            hass: HomeAssistant,
-            connection: websocket_api.ActiveConnection,
-            msg: dict[str, Any],
-        ) -> None:
-            kwargs = _extract_widget_kwargs(spec, msg)
-            on_non_tick: Callable[[], None] | None = None
-            if spec.cache_timelapse:
-                tl_cache: dict[str, Any] = {"epoch": 0, "cached_epoch": -1}
-                kwargs["timelapse_cache"] = tl_cache
-
-                def _mark_dirty() -> None:
-                    tl_cache["epoch"] = int(tl_cache.get("epoch", 0)) + 1
-
-                on_non_tick = _mark_dirty
-            _subscribe_async_widget_payload(
-                hass,
-                connection,
-                msg["id"],
-                build_payload=lambda: async_builder(hass, **kwargs),
-                topics=spec.topics,
-                on_non_tick_signal=on_non_tick,
-                resolve_target_entry_id=lambda: resolver(hass, kwargs),
-            )
-
-        return _async_sub_handler
-
-    assert spec.builder is not None
-    sync_builder = spec.builder
+    builder = spec.builder
 
     @callback
-    def _sync_sub_handler(
+    def _sub_handler(
         hass: HomeAssistant,
         connection: websocket_api.ActiveConnection,
         msg: dict[str, Any],
     ) -> None:
         kwargs = _extract_widget_kwargs(spec, msg)
-        _subscribe_widget_payload(
+        if spec.cache_timelapse:
+            tl_cache: dict[str, Any] = {"epoch": 0, "cached_epoch": -1}
+
+            def _mark_dirty() -> None:
+                tl_cache["epoch"] = int(tl_cache.get("epoch", 0)) + 1
+
+            subscribe_widget_payload(
+                hass,
+                connection,
+                msg["id"],
+                async_build_payload=lambda: _build_with_active_timelapses(
+                    hass, builder, kwargs, timelapse_cache=tl_cache
+                ),
+                topics=spec.topics,
+                on_non_tick_signal=_mark_dirty,
+                resolve_target_entry_id=lambda: resolver(hass, kwargs),
+            )
+            return
+
+        subscribe_widget_payload(
             hass,
             connection,
             msg["id"],
-            build_payload=lambda: sync_builder(hass, **kwargs),
+            build_payload=lambda: builder(hass, **kwargs),
             topics=spec.topics,
             resolve_target_entry_id=lambda: resolver(hass, kwargs),
         )
 
-    return _sync_sub_handler
+    return _sub_handler
 
 
 @callback

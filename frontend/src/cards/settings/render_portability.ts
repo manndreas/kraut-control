@@ -75,7 +75,7 @@ export function renderPortabilityDrawer(
           <span>${t("import_heading")}</span>
         </div>
         <div class="sh-drawer-hint">${t("import_hint")}</div>
-        <label class="kc-field-label sh-sr-only" for=${textareaId}>
+        <label class="kc-field-label kc-sr-only" for=${textareaId}>
           ${t("import_textarea_label")}
         </label>
         <textarea
@@ -97,7 +97,7 @@ export function renderPortabilityDrawer(
             <input
               type="file"
               accept=".json,application/json"
-              class="sh-file-input"
+              class="kc-sr-only"
               data-import-file
               @change=${(ev: Event) => void portability.handleImportFileChange(ev)}
             />

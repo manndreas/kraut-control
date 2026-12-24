@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from typing import Literal
 
+from ..coercion import ensure_utc
 from ..const import (
     AUTOFLOWER_HARVEST_TOTAL_DAY_WINDOW,
     DEFAULT_HARVEST_SLOT_WINDOW_MINUTES,
@@ -95,8 +96,6 @@ class DryingReadinessAssessment:
     status: DryingReadinessStatus
     temp_c: float | None
     rh_pct: float | None
-    target_temp_band: tuple[float, float] = (DRYING_READY_TEMP_MIN_C, DRYING_READY_TEMP_MAX_C)
-    target_rh_band: tuple[float, float] = (DRYING_READY_RH_MIN_PCT, DRYING_READY_RH_MAX_PCT)
 
 
 @dataclass(frozen=True, slots=True)
@@ -230,6 +229,18 @@ def evaluate_trichome_trend(samples: Sequence[TrichomeSample]) -> TrichomeTrend:
     )
 
 
+def _unavailable_slot(preference: str) -> HarvestSlotWindow:
+    return HarvestSlotWindow(
+        preference=preference,
+        is_available=False,
+        is_open_now=False,
+        window_start_utc=None,
+        window_end_utc=None,
+        minutes_until_open=None,
+        minutes_until_close=None,
+    )
+
+
 def evaluate_harvest_slot_window(
     *,
     preference: str,
@@ -257,15 +268,7 @@ def evaluate_harvest_slot_window(
         or hours_on >= 24.0
         or window_minutes <= 0
     ):
-        return HarvestSlotWindow(
-            preference=pref,
-            is_available=False,
-            is_open_now=False,
-            window_start_utc=None,
-            window_end_utc=None,
-            minutes_until_open=None,
-            minutes_until_close=None,
-        )
+        return _unavailable_slot(pref)
 
     ref_local = (
         local_dt
@@ -274,20 +277,14 @@ def evaluate_harvest_slot_window(
             and local_dt.tzinfo is not None
             and local_dt.utcoffset() is not None
         )
-        else (
-            now_utc.astimezone(UTC) if now_utc.tzinfo is not None else now_utc.replace(tzinfo=UTC)
-        )
+        else ensure_utc(now_utc)
     )
     cur_utc, anchor_utc, next_on_utc, _ = resolve_local_cycle_anchors(ref_local, lights_on_time)
     on_duration = timedelta(minutes=hours_on * 60.0)
     off_utc = anchor_utc + on_duration
 
     if next_lights_on_utc is not None:
-        projected_on_utc = (
-            next_lights_on_utc.astimezone(UTC)
-            if next_lights_on_utc.tzinfo is not None
-            else next_lights_on_utc.replace(tzinfo=UTC)
-        )
+        projected_on_utc = ensure_utc(next_lights_on_utc)
         # Only adopt a projected lights-on boundary while currently dark (never mistake a
         # daytime lights-off transition for lights-on).
         if cur_utc >= off_utc and projected_on_utc > off_utc and projected_on_utc > cur_utc:
@@ -304,15 +301,7 @@ def evaluate_harvest_slot_window(
         off_utc = next_on_utc + on_duration
         next_on_utc = following_on_utc
         if off_utc >= next_on_utc:
-            return HarvestSlotWindow(
-                preference=pref,
-                is_available=False,
-                is_open_now=False,
-                window_start_utc=None,
-                window_end_utc=None,
-                minutes_until_open=None,
-                minutes_until_close=None,
-            )
+            return _unavailable_slot(pref)
 
     dark_duration = next_on_utc - off_utc
     slot_duration = min(timedelta(minutes=window_minutes), dark_duration)

@@ -38,65 +38,15 @@ jobs:
           persist-credentials: false
 
       - name: Check repository hygiene
-        run: |
-          python3 - <<'PY'
-          import subprocess
-          from pathlib import Path
+        run: python3 tools/check_changed.py --hygiene
 
-          assert Path(".github/workflows/codeql.yml").is_file(), "CodeQL workflow is missing"
-
-          ls_files = subprocess.check_output(["git", "ls-files", "-s"], text=True)
-          bad_exec = []
-          for line in ls_files.splitlines():
-              mode, _oid, rest = line.split(" ", 2)
-              _stage, path = rest.split("\t", 1)
-              if mode == "100755" and not Path(path).read_bytes().startswith(b"#!"):
-                  bad_exec.append(path)
-          assert not bad_exec, f"Unexpected executable bit on tracked files: {bad_exec[:10]}"
-          PY
-
-      - name: Classify changed paths
+      - name: Classify changed paths & screenshot staleness
         id: filter
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          emit() {
-            printf '%s=%s\n' "$1" "$2" >> "${GITHUB_OUTPUT}"
-            printf '%s=%s\n' "$1" "$2"
-          }
-
-          if [[ "${EVENT_NAME}" != "pull_request" ]]; then
-            for k in ha_meta python frontend frontend_browser docs; do emit "$k" true; done
-            emit docs_only_py false
-            exit 0
-          fi
-
-          changed="$(git diff --name-only "${BASE_SHA}...${HEAD_SHA}")"
-          if [[ -z "${changed}" ]] || printf '%s\n' "${changed}" | grep -Eq '^(\.github/workflows/ci\.yml|pyproject\.toml|uv\.lock|package\.json|package-lock\.json)$'; then
-            for k in ha_meta python frontend frontend_browser docs; do emit "$k" true; done
-            emit docs_only_py false
-            exit 0
-          fi
-
-          match() {
-            printf '%s\n' "${changed}" | grep -Eq "$1" && echo true || echo false
-          }
-
-          py="$(match '^(custom_components/|tests/|tools/|blueprints/|\.github/.*\.ya?ml$|hacs\.json$|CHANGELOG\.md$|docs/schemas/)')"
-          docs_py="false"
-          if [[ "${py}" == "false" ]] && printf '%s\n' "${changed}" | grep -Eq '^(README\.md$|docs/)'; then
-            docs_py="true"
-          fi
-
-          emit ha_meta "$(match '^(custom_components/|blueprints/|hacs\.json$|README\.md$)')"
-          emit python "${py}"
-          emit docs_only_py "${docs_py}"
-          emit frontend "$(match '^(frontend/|vitest\.config\.ts$|biome\.json$|tsconfig\.json$|custom_components/kraut_control/frontend/|custom_components/kraut_control/runs/export_schema\.py$|custom_components/kraut_control/strings\.json$|custom_components/kraut_control/translations/|custom_components/kraut_control/locale/|tools/generate_ws_types\.py$|tools/generate_export_schema\.py$|tools/sync_translations\.py$|tools/generate_guide_svgs\.mjs$|docs/schemas/|docs/images/guide/|docs/images/how-it-works-.*\.svg$)')"
-          emit frontend_browser "$(match '^(frontend/src/|frontend/tests/browser/|vitest\.browser\.config\.ts$|custom_components/kraut_control/frontend/schemas/|custom_components/kraut_control/locale/|custom_components/kraut_control/strings\.json$)')"
-          emit docs "$(match '(\.md$|^\.markdownlint-cli2\.jsonc$)')"
+        run: python3 tools/check_changed.py --github-output
 
   hassfest:
     name: Hassfest
@@ -309,45 +259,6 @@ jobs:
       - name: Run docs and terminology checks (docs-only PR)
         if: ${{ needs.changes.outputs.python != 'true' && needs.changes.outputs.docs_only_py == 'true' }}
         run: uv run --no-sync pytest tests/components/kraut_control/test_field_guide.py tests/components/kraut_control/test_strings.py
-
-  screenshot-staleness:
-    name: Screenshot Staleness Hint
-    if: ${{ github.event_name == 'pull_request' }}
-    runs-on: ubuntu-slim
-
-    steps:
-      - name: Check out PR head with base commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Check whether UI/locale changes may have made README screenshots stale
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          changed="$(git diff --name-only "${BASE_SHA}...${HEAD_SHA}")"
-          ui_changed="$(printf '%s\n' "${changed}" | grep -E '^(frontend/src/|custom_components/kraut_control/frontend/dashboard/|custom_components/kraut_control/frontend/widgets/|custom_components/kraut_control/locale/|custom_components/kraut_control/strings\.json$)' || true)"
-          shots_changed="$(printf '%s\n' "${changed}" | grep -E '^docs/images/screenshots/' || true)"
-          if [[ -n "${ui_changed}" && -z "${shots_changed}" ]]; then
-            echo "::notice title=Screenshots may be stale::UI, dashboard, or locale files changed without updating docs/images/screenshots/. Run \`make screenshots\` if visible UI changed."
-            {
-              echo "### Screenshots May Be Stale (Non-Blocking Hint)"
-              echo ""
-              echo "This PR modifies frontend, dashboard, or locale files without touching \`docs/images/screenshots/\`."
-              echo "If the visible UI changed noticeably, refresh the light/dark screenshots with \`make screenshots\`."
-              echo ""
-              echo "<details><summary>Changed UI / locale files</summary>"
-              echo ""
-              echo '```text'
-              printf '%s\n' "${ui_changed}"
-              echo '```'
-              echo "</details>"
-            } >> "${GITHUB_STEP_SUMMARY}"
-          else
-            echo "Screenshot staleness check: no unreflected UI/locale changes detected." >> "${GITHUB_STEP_SUMMARY}"
-          fi
 
   ci-gate:
     name: CI Gate

@@ -1,0 +1,10 @@
+{
+  "domain": "demo_ai_task",
+  "name": "Demo AI Task (Offline)",
+  "version": "1.0.0",
+  "config_flow": true,
+  "dependencies": [
+    "ai_task"
+  ],
+  "iot_class": "calculated"
+}

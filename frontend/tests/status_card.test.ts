@@ -1,20 +1,13 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 
-import type { StatusCardConfig } from "../src/cards/status/status-card.ts";
+import { shouldShowResumeAction } from "../src/cards/status/helpers.ts";
+import { KrautControlStatusCard, type StatusCardConfig } from "../src/cards/status/status-card.ts";
+import { STATUS_CARD_I18N } from "../src/generated/i18n/status_card.ts";
+import { formatPriorityBadge, resolveStatusPresentation } from "../src/shared/status.ts";
+import { dismissFallbackToast } from "../src/toast.ts";
 import type { HomeAssistant, PhaseTipPayload } from "../src/types.ts";
-import { settle, setupDom } from "./dom_helper.ts";
-
-setupDom();
-
-const {
-  KrautControlStatusCard,
-  resolveStatusPresentation,
-  formatPriorityBadge,
-  shouldShowResumeAction,
-} = await import("../src/cards/status/status-card.ts");
-const { STATUS_CARD_I18N } = await import("../src/generated/i18n/status_card.ts");
-const { dismissFallbackToast } = await import("../src/toast.ts");
+import { createMockHass, mountCard, settle } from "./dom_helper.ts";
 
 test("status card helpers map every ControllerStatus tone/icon, priority badge, and resume visibility", () => {
   const expectedTones: Record<string, string> = {
@@ -135,10 +128,7 @@ test("Lit Status card renders multi-line reason, priority tooltip, Resume Autopi
   window.addEventListener("hass-notification", onNotif);
   window.addEventListener("hass-more-info", onMoreInfo);
 
-  const el = document.createElement("kraut-control-status-card") as InstanceType<
-    typeof KrautControlStatusCard
-  >;
-  document.body.appendChild(el);
+  const el = await mountCard(KrautControlStatusCard, { settle: false });
 
   try {
     el.setConfig({
@@ -262,7 +252,6 @@ test("Lit Status card renders multi-line reason, priority tooltip, Resume Autopi
   } finally {
     window.removeEventListener("hass-notification", onNotif);
     window.removeEventListener("hass-more-info", onMoreInfo);
-    el.remove();
     dismissFallbackToast();
   }
 });
@@ -274,10 +263,7 @@ test("Status card waiting state, sizing, hass getter/setter, keyboard & icon mor
   };
   window.addEventListener("hass-more-info", onMoreInfo);
 
-  const el = document.createElement("kraut-control-status-card") as InstanceType<
-    typeof KrautControlStatusCard
-  >;
-  document.body.appendChild(el);
+  const el = await mountCard(KrautControlStatusCard, { settle: false });
 
   try {
     assert.equal(el.getCardSize(), 2);
@@ -342,128 +328,118 @@ test("Status card waiting state, sizing, hass getter/setter, keyboard & icon mor
     assert.ok(root.querySelector(".kc-empty-state"));
   } finally {
     window.removeEventListener("hass-more-info", onMoreInfo);
-    el.remove();
   }
 });
 
 test("Status card handles advisor_observing, manual_override, unavailable/unknown, optimal, and formatEntityState", async () => {
-  const el = document.createElement("kraut-control-status-card") as InstanceType<
-    typeof KrautControlStatusCard
-  >;
-  document.body.appendChild(el);
-
-  try {
-    el.setConfig({ entity: "sensor.tent_status", language: "en" });
-    const makeHass = (
-      stateObj: { state: string; attributes?: Record<string, unknown> },
-      formatEntityState?: HomeAssistant["formatEntityState"],
-    ): HomeAssistant => ({
-      locale: { language: "en" },
+  const el = await mountCard(KrautControlStatusCard, {
+    config: { entity: "sensor.tent_status", language: "en" },
+    settle: false,
+  });
+  const buildHass = (
+    stateObj: { state: string; attributes?: Record<string, unknown> },
+    formatEntityState?: HomeAssistant["formatEntityState"],
+  ): HomeAssistant =>
+    createMockHass({
       states: { "sensor.tent_status": stateObj },
-      callWS: async <T>(): Promise<T> => ({}) as T,
+      payload: {},
       formatEntityState,
-    });
+    }).hass;
 
-    // advisor_recommendation takes precedence over status_reason
-    el.hass = makeHass({
-      state: "advisor_observing",
-      attributes: {
-        advisor_recommendation: "Consider increasing exhaust minimum to 25%",
-        status_reason: "Ignored while recommendation present",
-      },
-    });
-    await settle(el);
-    const root = el.shadowRoot!;
-    assert.ok(root.querySelector("ha-card.tone-cyan"));
-    assert.ok(root.textContent!.includes("Advisor observing"));
-    assert.ok(root.textContent!.includes("Consider increasing exhaust minimum to 25%"));
+  // advisor_recommendation takes precedence over status_reason
+  el.hass = buildHass({
+    state: "advisor_observing",
+    attributes: {
+      advisor_recommendation: "Consider increasing exhaust minimum to 25%",
+      status_reason: "Ignored while recommendation present",
+    },
+  });
+  await settle(el);
+  const root = el.shadowRoot!;
+  assert.ok(root.querySelector("ha-card.tone-cyan"));
+  assert.ok(root.textContent!.includes("Advisor observing"));
+  assert.ok(root.textContent!.includes("Consider increasing exhaust minimum to 25%"));
 
-    // advisor_observing with blank recommendation falls through to status_reason
-    el.hass = makeHass({
-      state: "advisor_observing",
-      attributes: {
-        advisor_recommendation: "   ",
-        status_reason: "Monitoring room baseline",
-      },
-    });
-    await settle(el);
-    assert.ok(root.textContent!.includes("Monitoring room baseline"));
+  // advisor_observing with blank recommendation falls through to status_reason
+  el.hass = buildHass({
+    state: "advisor_observing",
+    attributes: {
+      advisor_recommendation: "   ",
+      status_reason: "Monitoring room baseline",
+    },
+  });
+  await settle(el);
+  assert.ok(root.textContent!.includes("Monitoring room baseline"));
 
-    el.hass = makeHass({
-      state: "manual_override",
-      attributes: { manual_override_names: ["Exhaust Fan", "Humidifier"] },
-    });
-    await settle(el);
-    assert.ok(root.textContent!.includes("Manual hold: Exhaust Fan, Humidifier"));
+  el.hass = buildHass({
+    state: "manual_override",
+    attributes: { manual_override_names: ["Exhaust Fan", "Humidifier"] },
+  });
+  await settle(el);
+  assert.ok(root.textContent!.includes("Manual hold: Exhaust Fan, Humidifier"));
 
-    // manual_override without override names falls back to status_reason
-    el.hass = makeHass({
-      state: "manual_override",
-      attributes: { manual_override_names: [], status_reason: "Manual switch toggle" },
-    });
-    await settle(el);
-    assert.ok(root.textContent!.includes("Manual switch toggle"));
+  // manual_override without override names falls back to status_reason
+  el.hass = buildHass({
+    state: "manual_override",
+    attributes: { manual_override_names: [], status_reason: "Manual switch toggle" },
+  });
+  await settle(el);
+  assert.ok(root.textContent!.includes("Manual switch toggle"));
 
-    // unavailable & unknown without status_reason show honest detail subtitle (no duplicate title)
-    el.hass = makeHass({ state: "unavailable" });
-    await settle(el);
-    assert.ok(root.querySelector("ha-card.tone-grey"));
-    assert.ok(root.textContent!.includes("Unavailable"));
-    assert.ok(root.textContent!.includes("Waiting for KrautControl integration data."));
+  // unavailable & unknown without status_reason show honest detail subtitle (no duplicate title)
+  el.hass = buildHass({ state: "unavailable" });
+  await settle(el);
+  assert.ok(root.querySelector("ha-card.tone-grey"));
+  assert.ok(root.textContent!.includes("Unavailable"));
+  assert.ok(root.textContent!.includes("Waiting for KrautControl integration data."));
 
-    el.hass = makeHass({ state: "unknown", attributes: {} });
-    await settle(el);
-    assert.ok(root.textContent!.includes("Unknown"));
-    assert.ok(root.textContent!.includes("Waiting for KrautControl integration data."));
+  el.hass = buildHass({ state: "unknown", attributes: {} });
+  await settle(el);
+  assert.ok(root.textContent!.includes("Unknown"));
+  assert.ok(root.textContent!.includes("Waiting for KrautControl integration data."));
 
-    // optimal without attributes omits subtitle, priority badge, chip, and resume button
-    el.hass = makeHass({ state: "optimal" });
-    await settle(el);
-    assert.ok(root.querySelector("ha-card.tone-green"));
-    assert.equal(root.querySelector(".st-reason"), null);
-    assert.equal(root.querySelector(".st-prio"), null);
-    assert.equal(root.querySelector(".st-paused-chip"), null);
-    assert.equal(root.querySelector(".st-resume-btn"), null);
+  // optimal without attributes omits subtitle, priority badge, chip, and resume button
+  el.hass = buildHass({ state: "optimal" });
+  await settle(el);
+  assert.ok(root.querySelector("ha-card.tone-green"));
+  assert.equal(root.querySelector(".st-reason"), null);
+  assert.equal(root.querySelector(".st-prio"), null);
+  assert.equal(root.querySelector("[data-paused-count]"), null);
+  assert.equal(root.querySelector(".st-resume-btn"), null);
 
-    // formatEntityState returning distinct formatted label is used
-    el.hass = makeHass(
-      { state: "heating", attributes: { status_reason: "Warming up" } },
-      () => "Actively Heating Tent",
-    );
-    await settle(el);
-    assert.equal(
-      root.querySelector(".st-state-title")?.textContent?.trim(),
-      "Actively Heating Tent",
-    );
+  // formatEntityState returning distinct formatted label is used
+  el.hass = buildHass(
+    { state: "heating", attributes: { status_reason: "Warming up" } },
+    () => "Actively Heating Tent",
+  );
+  await settle(el);
+  assert.equal(root.querySelector(".st-state-title")?.textContent?.trim(), "Actively Heating Tent");
 
-    // formatEntityState returning raw state falls back to bilingual map
-    el.hass = makeHass({ state: "cooling_passive" }, (st) => st.state);
-    await settle(el);
-    assert.equal(
-      root.querySelector(".st-state-title")?.textContent?.trim(),
-      "Cooling (passive exhaust)",
-    );
+  // formatEntityState returning raw state falls back to bilingual map
+  el.hass = buildHass({ state: "cooling_passive" }, (st) => st.state);
+  await settle(el);
+  assert.equal(
+    root.querySelector(".st-state-title")?.textContent?.trim(),
+    "Cooling (passive exhaust)",
+  );
 
-    // formatEntityState throwing falls back to bilingual map
-    el.hass = makeHass({ state: "dehumidifying" }, () => {
-      throw new Error("formatter unavailable");
-    });
-    await settle(el);
-    assert.equal(root.querySelector(".st-state-title")?.textContent?.trim(), "Dehumidifying");
+  // formatEntityState throwing falls back to bilingual map
+  el.hass = buildHass({ state: "dehumidifying" }, () => {
+    throw new Error("formatter unavailable");
+  });
+  await settle(el);
+  assert.equal(root.querySelector(".st-state-title")?.textContent?.trim(), "Dehumidifying");
 
-    // Unknown custom state not in locale map falls back to raw state string
-    el.hass = makeHass({
-      state: "custom_future_state",
-      attributes: { excluded_actuators_count: 1, excluded_actuator_names: "not-an-array" },
-    });
-    await settle(el);
-    assert.equal(root.querySelector(".st-state-title")?.textContent?.trim(), "custom_future_state");
-    // Non-array excluded_actuator_names renders paused chip without tooltip
-    assert.ok(root.querySelector(".st-paused-chip"));
-    assert.equal(root.querySelector(".st-paused-chip kc-tooltip"), null);
-  } finally {
-    el.remove();
-  }
+  // Unknown custom state not in locale map falls back to raw state string
+  el.hass = buildHass({
+    state: "custom_future_state",
+    attributes: { excluded_actuators_count: 1, excluded_actuator_names: "not-an-array" },
+  });
+  await settle(el);
+  assert.equal(root.querySelector(".st-state-title")?.textContent?.trim(), "custom_future_state");
+  // Non-array excluded_actuator_names renders paused chip without tooltip
+  assert.ok(root.querySelector("[data-paused-count]"));
+  assert.equal(root.querySelector("[data-paused-count] kc-tooltip"), null);
 });
 
 test("Status card Resume button supports callWS fallback, busy-guard, and missing service transport", async () => {
@@ -473,10 +449,7 @@ test("Status card Resume button supports callWS fallback, busy-guard, and missin
   };
   window.addEventListener("hass-notification", onNotif);
 
-  const el = document.createElement("kraut-control-status-card") as InstanceType<
-    typeof KrautControlStatusCard
-  >;
-  document.body.appendChild(el);
+  const el = await mountCard(KrautControlStatusCard, { settle: false });
 
   try {
     el.setConfig({
@@ -561,16 +534,12 @@ test("Status card Resume button supports callWS fallback, busy-guard, and missin
     assert.equal(el.shadowRoot!.querySelector(".kc-alert.is-error"), null);
   } finally {
     window.removeEventListener("hass-notification", onNotif);
-    el.remove();
     dismissFallbackToast();
   }
 });
 
 test("Status card auto-hydrates entity via WS with retry cooldown, error recovery, and stale-seq guard", async () => {
-  const el = document.createElement("kraut-control-status-card") as InstanceType<
-    typeof KrautControlStatusCard
-  >;
-  document.body.appendChild(el);
+  const el = await mountCard(KrautControlStatusCard, { settle: false });
 
   const nowSpy = vi.spyOn(Date, "now");
   let fakeNow = 1_000_000;
@@ -606,74 +575,73 @@ test("Status card auto-hydrates entity via WS with retry cooldown, error recover
 
     // 3. Not-found sets 15s cooldown; same key skips retry until expiry or language change
     let notFoundCalls = 0;
-    const makeNotFoundHass = (lang: string): HomeAssistant => ({
-      locale: { language: lang },
-      states: {
-        "sensor.hydrated_after_retry": {
-          state: "standby",
-          attributes: { status_reason: "Idle" },
+    const buildNotFoundHass = (lang: string): HomeAssistant =>
+      createMockHass({
+        locale: { language: lang },
+        states: {
+          "sensor.hydrated_after_retry": {
+            state: "standby",
+            attributes: { status_reason: "Idle" },
+          },
         },
-      },
-      callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
-        notFoundCalls += 1;
-        assert.equal(msg.growbox, undefined);
-        if (notFoundCalls <= 2) {
-          return { found: false } as PhaseTipPayload as T;
-        }
-        return {
-          found: true,
-          status_entity_id: "sensor.hydrated_after_retry",
-        } as PhaseTipPayload as T;
-      },
-    });
+        callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+          notFoundCalls += 1;
+          assert.equal(msg.growbox, undefined);
+          if (notFoundCalls <= 2) {
+            return { found: false } as PhaseTipPayload as T;
+          }
+          return {
+            found: true,
+            status_entity_id: "sensor.hydrated_after_retry",
+          } as PhaseTipPayload as T;
+        },
+      }).hass;
 
     el.hass = null;
     el.setConfig({});
-    el.hass = makeNotFoundHass("en");
+    el.hass = buildNotFoundHass("en");
     await settle(el);
     assert.equal(notFoundCalls, 1);
 
     // Same key during cooldown -> skipped
-    el.hass = makeNotFoundHass("en");
+    el.hass = buildNotFoundHass("en");
     await settle(el);
     assert.equal(notFoundCalls, 1);
 
     // Language changes -> attemptKey changes -> re-fetches immediately
-    el.hass = makeNotFoundHass("de");
+    el.hass = buildNotFoundHass("de");
     await settle(el);
     assert.equal(notFoundCalls, 2);
 
     // Advance clock past 15s cooldown -> retries and resolves entity
     fakeNow += 16_000;
-    el.hass = makeNotFoundHass("de");
+    el.hass = buildNotFoundHass("de");
     await settle(el);
     assert.equal(notFoundCalls, 3);
     assert.ok(el.shadowRoot!.textContent!.includes("Standby"));
 
     // 4. Error in _hydrateEntity sets cooldown and recovers after 15s
     let errCalls = 0;
-    const makeErrHass = (): HomeAssistant => ({
-      locale: { language: "en" },
-      states: {
-        "sensor.recovered": { state: "heating", attributes: {} },
-      },
-      callWS: async <T>(): Promise<T> => {
-        errCalls += 1;
-        if (errCalls === 1) {
-          throw new Error("ws disconnected");
-        }
-        return { found: true, status_entity_id: "sensor.recovered" } as PhaseTipPayload as T;
-      },
-    });
+    const buildErrHass = (): HomeAssistant =>
+      createMockHass({
+        states: { "sensor.recovered": { state: "heating", attributes: {} } },
+        callWS: async <T>(): Promise<T> => {
+          errCalls += 1;
+          if (errCalls === 1) {
+            throw new Error("ws disconnected");
+          }
+          return { found: true, status_entity_id: "sensor.recovered" } as PhaseTipPayload as T;
+        },
+      }).hass;
     el.hass = null;
     el.setConfig({ growbox: "Retry Tent" });
-    el.hass = makeErrHass();
+    el.hass = buildErrHass();
     await settle(el);
     assert.equal(errCalls, 1);
     assert.ok(el.shadowRoot!.querySelector("ha-card.is-chrome-state"));
     assert.ok(el.shadowRoot!.querySelector(".kc-error-box"));
     assert.ok(el.shadowRoot!.textContent!.includes("ws disconnected"));
-    el.hass = makeErrHass();
+    el.hass = buildErrHass();
     await settle(el);
     assert.equal(errCalls, 1);
     // Explicit Retry button resets cooldown immediately and recovers
@@ -745,7 +713,6 @@ test("Status card auto-hydrates entity via WS with retry cooldown, error recover
     assert.ok(el.shadowRoot!.textContent!.includes("Fresh tent"));
   } finally {
     nowSpy.mockRestore();
-    el.remove();
   }
 });
 
@@ -756,10 +723,7 @@ test("Status card keeps tooltip outside role=button, updates excluded_actuator_n
   };
   window.addEventListener("hass-more-info", onMoreInfo);
 
-  const el = document.createElement("kraut-control-status-card") as InstanceType<
-    typeof KrautControlStatusCard
-  >;
-  document.body.appendChild(el);
+  const el = await mountCard(KrautControlStatusCard, { settle: false });
 
   try {
     el.setConfig({
@@ -767,26 +731,27 @@ test("Status card keeps tooltip outside role=button, updates excluded_actuator_n
       resume_entity: "button.tent_resume",
       language: "de",
     });
-    const makeHass = (excludedNames: string[]): HomeAssistant => ({
-      locale: { language: "de" },
-      states: {
-        "sensor.tent_status": {
-          state: "paused_maintenance",
-          attributes: {
-            status_reason: "Wartungspause aktiv",
-            active_priority: "P2_CLIMATE",
-            excluded_actuators_count: 1,
-            excluded_actuator_names: excludedNames,
+    const buildHass = (excludedNames: string[]): HomeAssistant =>
+      createMockHass({
+        language: "de",
+        states: {
+          "sensor.tent_status": {
+            state: "paused_maintenance",
+            attributes: {
+              status_reason: "Wartungspause aktiv",
+              active_priority: "P2_CLIMATE",
+              excluded_actuators_count: 1,
+              excluded_actuator_names: excludedNames,
+            },
           },
         },
-      },
-      callWS: async <T>(): Promise<T> => ({}) as T,
-      callService: async () => {
-        throw new Error("Resume blocked");
-      },
-    });
+        payload: {},
+        callService: async () => {
+          throw new Error("Resume blocked");
+        },
+      }).hass;
 
-    el.hass = makeHass(["Umluft 1"]);
+    el.hass = buildHass(["Umluft 1"]);
     await settle(el);
 
     const root = el.shadowRoot!;
@@ -815,13 +780,13 @@ test("Status card keeps tooltip outside role=button, updates excluded_actuator_n
 
     // Changing excluded_actuator_names with same count updates paused-devices tooltip text
     const getPausedTipText = (): string => {
-      const pTip = root.querySelector(".st-paused-chip kc-tooltip") as
+      const pTip = root.querySelector("[data-paused-count] kc-tooltip") as
         | (HTMLElement & { text?: string })
         | null;
       return String(pTip?.getAttribute("text") || pTip?.text || "");
     };
     assert.equal(getPausedTipText(), "Umluft 1");
-    el.hass = makeHass(["Abluft 2"]);
+    el.hass = buildHass(["Abluft 2"]);
     await settle(el);
     assert.equal(getPausedTipText(), "Abluft 2");
 
@@ -831,19 +796,18 @@ test("Status card keeps tooltip outside role=button, updates excluded_actuator_n
 
     // Disconnecting mid-hydration invalidates pending WS response
     let resolveHydrate!: (v: PhaseTipPayload) => void;
-    const discEl = document.createElement("kraut-control-status-card") as InstanceType<
-      typeof KrautControlStatusCard
-    >;
-    document.body.appendChild(discEl);
-    discEl.setConfig({ growbox: "Disc Tent" });
-    discEl.hass = {
-      locale: { language: "en" },
-      states: { "sensor.disc_status": { state: "optimal", attributes: {} } },
-      callWS: <T>(): Promise<T> =>
-        new Promise<T>((resolve) => {
-          resolveHydrate = (v) => resolve(v as T);
-        }),
-    };
+    const discEl = await mountCard(KrautControlStatusCard, {
+      config: { growbox: "Disc Tent" },
+      hass: {
+        locale: { language: "en" },
+        states: { "sensor.disc_status": { state: "optimal", attributes: {} } },
+        callWS: <T>(): Promise<T> =>
+          new Promise<T>((resolve) => {
+            resolveHydrate = (v) => resolve(v as T);
+          }),
+      },
+      settle: false,
+    });
     discEl.remove();
     resolveHydrate({
       found: true,
@@ -855,7 +819,6 @@ test("Status card keeps tooltip outside role=button, updates excluded_actuator_n
     assert.ok(discEl.shadowRoot!.querySelector(".kc-empty-state"));
   } finally {
     window.removeEventListener("hass-more-info", onMoreInfo);
-    el.remove();
   }
 });
 
@@ -874,10 +837,7 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
   window.addEventListener("hass-more-info", onMoreInfo);
   window.addEventListener("location-changed", onNav);
 
-  const el = document.createElement("kraut-control-status-card") as InstanceType<
-    typeof KrautControlStatusCard
-  >;
-  document.body.appendChild(el);
+  const el = await mountCard(KrautControlStatusCard, { settle: false });
 
   try {
     el.setConfig({
@@ -1030,9 +990,7 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
       callWS: async <T>(): Promise<T> => ({}) as T,
     };
     await settle(el);
-    const conflictChip = root.querySelector(
-      '.st-conflict-chip[data-climate-conflict="cooling_vs_humidifying"]',
-    );
+    const conflictChip = root.querySelector('[data-climate-conflict="cooling_vs_humidifying"]');
     assert.ok(conflictChip);
     assert.ok(conflictChip.textContent?.includes("Kompromiss"));
     assert.ok(conflictChip.querySelector("kc-tooltip"));
@@ -1052,7 +1010,7 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
     };
     await settle(el);
     assert.ok(root.querySelector('[data-climate-conflict="custom_conflict_no_detail"]'));
-    assert.equal(root.querySelector(".st-conflict-chip kc-tooltip"), null);
+    assert.equal(root.querySelector("[data-climate-conflict] kc-tooltip"), null);
 
     el.hass = {
       locale: { language: "de" },
@@ -1065,7 +1023,7 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
       callWS: async <T>(): Promise<T> => ({}) as T,
     };
     await settle(el);
-    assert.equal(root.querySelector(".st-conflict-chip"), null);
+    assert.equal(root.querySelector("[data-climate-conflict]"), null);
     assert.equal(root.querySelector(".st-footer"), null);
 
     // Limited by your settings chip: info tone -> warning tone on safety purge cap -> hidden when irrelevant
@@ -1094,7 +1052,7 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
     };
     el.setConfig({ entity: "sensor.tent_status", language: "en" });
     await settle(el);
-    const limInfo = root.querySelector('.st-limit-chip[data-limited-settings="info"]');
+    const limInfo = root.querySelector('[data-limited-settings="info"]');
     assert.ok(limInfo);
     assert.ok(limInfo.textContent?.includes("Limited by your settings"));
     assert.ok(limInfo.querySelector("kc-tooltip"));
@@ -1122,9 +1080,7 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
       callWS: async <T>(): Promise<T> => ({}) as T,
     };
     await settle(el);
-    const limWarn = root.querySelector(
-      '.st-limit-chip.is-warning[data-limited-settings="warning"]',
-    );
+    const limWarn = root.querySelector('.is-warning[data-limited-settings="warning"]');
     assert.ok(limWarn);
     assert.ok(limWarn.textContent?.includes("Safety purge limited by max cap"));
 
@@ -1163,9 +1119,7 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
     };
     el.setConfig({ entity: "sensor.tent_status", growbox: "Tent A", language: "en" });
     await settle(el);
-    const hintChip = root.querySelector(
-      '.st-hint-chip.is-warning[data-action-hint="open_window_dry"]',
-    );
+    const hintChip = root.querySelector('.is-warning[data-action-hint="open_window_dry"]');
     assert.ok(hintChip);
     assert.ok(hintChip.textContent?.includes("Open window to dry"));
     assert.ok(hintChip.textContent?.includes("+1"));
@@ -1193,7 +1147,6 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
   } finally {
     window.removeEventListener("hass-more-info", onMoreInfo);
     window.removeEventListener("location-changed", onNav);
-    el.remove();
     vi.useRealTimers();
   }
 });
@@ -1254,12 +1207,8 @@ test("Status card collects active_state, numeric above, and binary parity alerts
   assert.equal(active[3].navigationPath, "tent-1-journal");
 
   // Rendered alert tooltips honestly reflect navigationPath vs. more-info action
-  const el = document.createElement("kraut-control-status-card") as InstanceType<
-    typeof KrautControlStatusCard
-  >;
-  document.body.appendChild(el);
-  try {
-    el.setConfig({
+  const el = await mountCard(KrautControlStatusCard, {
+    config: {
       entity: "sensor.tent_status",
       language: "en",
       alerts: [
@@ -1284,8 +1233,8 @@ test("Status card collects active_state, numeric above, and binary parity alerts
           navigation_path: "tent-1-devices",
         },
       ],
-    });
-    el.hass = {
+    },
+    hass: {
       locale: { language: "en" },
       states: {
         "sensor.tent_status": { state: "optimal", attributes: {} },
@@ -1295,29 +1244,26 @@ test("Status card collects active_state, numeric above, and binary parity alerts
         "binary_sensor.tent_fault": { state: "on", attributes: {} },
       },
       callWS: async <T>(): Promise<T> => ({}) as T,
-    };
-    await settle(el);
+    },
+  });
 
-    const root = el.shadowRoot!;
-    const roomBtn = root.querySelector<HTMLButtonElement>(
-      '.st-alert-item[data-alert-entity="binary_sensor.room_mold"]',
-    )!;
-    const roomInlineBtn = root.querySelector<HTMLButtonElement>(
-      '.st-alert-item[data-alert-entity="binary_sensor.room_mold_inline"]',
-    )!;
-    const filterBtn = root.querySelector<HTMLButtonElement>(
-      '.st-alert-item[data-alert-entity="sensor.tent_carbon_filter_wear_hours"]',
-    )!;
-    const faultNavBtn = root.querySelector<HTMLButtonElement>(
-      '.st-alert-item[data-alert-entity="binary_sensor.tent_fault"]',
-    )!;
-    assert.equal(roomBtn.title, STATUS_CARD_I18N.en.open_lung_rooms);
-    assert.equal(roomInlineBtn.title, STATUS_CARD_I18N.en.open_details);
-    assert.equal(filterBtn.title, STATUS_CARD_I18N.en.open_journal);
-    assert.equal(faultNavBtn.title, STATUS_CARD_I18N.en.open_view);
-  } finally {
-    el.remove();
-  }
+  const root = el.shadowRoot!;
+  const roomBtn = root.querySelector<HTMLButtonElement>(
+    '.st-alert-item[data-alert-entity="binary_sensor.room_mold"]',
+  )!;
+  const roomInlineBtn = root.querySelector<HTMLButtonElement>(
+    '.st-alert-item[data-alert-entity="binary_sensor.room_mold_inline"]',
+  )!;
+  const filterBtn = root.querySelector<HTMLButtonElement>(
+    '.st-alert-item[data-alert-entity="sensor.tent_carbon_filter_wear_hours"]',
+  )!;
+  const faultNavBtn = root.querySelector<HTMLButtonElement>(
+    '.st-alert-item[data-alert-entity="binary_sensor.tent_fault"]',
+  )!;
+  assert.equal(roomBtn.title, STATUS_CARD_I18N.en.open_lung_rooms);
+  assert.equal(roomInlineBtn.title, STATUS_CARD_I18N.en.open_details);
+  assert.equal(filterBtn.title, STATUS_CARD_I18N.en.open_journal);
+  assert.equal(faultNavBtn.title, STATUS_CARD_I18N.en.open_view);
 });
 
 test("Status card self-hydrates alerts, timers, resume button, dynamic cardSize, and reconnect hydration", async () => {
@@ -1325,10 +1271,7 @@ test("Status card self-hydrates alerts, timers, resume button, dynamic cardSize,
   const serviceCalls: Array<{ domain: string; service: string; data: unknown }> = [];
   let wsCount = 0;
 
-  const el = document.createElement("kraut-control-status-card") as InstanceType<
-    typeof KrautControlStatusCard
-  >;
-  document.body.appendChild(el);
+  const el = await mountCard(KrautControlStatusCard, { settle: false });
 
   try {
     el.setConfig({ growbox: "Flower Tent", language: "en" });
@@ -1396,29 +1339,28 @@ test("Status card self-hydrates alerts, timers, resume button, dynamic cardSize,
     // Reconnect after mid-flight disconnect restarts hydration immediately without waiting for hass tick
     let resolveFirst!: (v: PhaseTipPayload) => void;
     let reconnectCalls = 0;
-    const reconEl = document.createElement("kraut-control-status-card") as InstanceType<
-      typeof KrautControlStatusCard
-    >;
-    document.body.appendChild(reconEl);
-    reconEl.setConfig({ growbox: "Reconnect Tent" });
-    reconEl.hass = {
-      locale: { language: "en" },
-      states: { "sensor.recon_status": { state: "optimal", attributes: {} } },
-      callWS: <T>(): Promise<T> => {
-        reconnectCalls += 1;
-        if (reconnectCalls === 1) {
-          return new Promise<T>((resolve) => {
-            resolveFirst = (v) => resolve(v as T);
-          });
-        }
-        return Promise.resolve({
-          found: true,
-          language: "en",
-          heading: "",
-          status_entity_id: "sensor.recon_status",
-        } as PhaseTipPayload as T);
+    const reconEl = await mountCard(KrautControlStatusCard, {
+      config: { growbox: "Reconnect Tent" },
+      hass: {
+        locale: { language: "en" },
+        states: { "sensor.recon_status": { state: "optimal", attributes: {} } },
+        callWS: <T>(): Promise<T> => {
+          reconnectCalls += 1;
+          if (reconnectCalls === 1) {
+            return new Promise<T>((resolve) => {
+              resolveFirst = (v) => resolve(v as T);
+            });
+          }
+          return Promise.resolve({
+            found: true,
+            language: "en",
+            heading: "",
+            status_entity_id: "sensor.recon_status",
+          } as PhaseTipPayload as T);
+        },
       },
-    };
+      settle: false,
+    });
     assert.equal(reconnectCalls, 1);
     reconEl.remove();
     resolveFirst({
@@ -1433,16 +1375,12 @@ test("Status card self-hydrates alerts, timers, resume button, dynamic cardSize,
     assert.ok(reconEl.shadowRoot!.querySelector("ha-card.tone-green"));
     reconEl.remove();
   } finally {
-    el.remove();
     dismissFallbackToast();
   }
 });
 
 test("Status card watches limited_actuators/conflict details, disables unavailable resume, respects language override, and fixes A11y/in-flight guards", async () => {
-  const el = document.createElement("kraut-control-status-card") as InstanceType<
-    typeof KrautControlStatusCard
-  >;
-  document.body.appendChild(el);
+  const el = await mountCard(KrautControlStatusCard, { settle: false });
 
   try {
     // 1. Config form exposes growbox, name, and entity with EN/DE labels
@@ -1464,57 +1402,57 @@ test("Status card watches limited_actuators/conflict details, disables unavailab
 
     // 2. Reactive signature tracks unconstrained_pct, role_label, conflict_label/detail, and resume availability
     let resumePressed = 0;
-    const makeHass = (overrides: {
+    const buildHass = (overrides: {
       unconstrained: number;
       roleLabel: string;
       conflictLabel: string;
       conflictDetail: string;
       resumeState: string;
-    }): HomeAssistant => ({
-      locale: { language: "en" },
-      states: {
-        "sensor.tent_status": {
-          state: "paused_maintenance",
-          attributes: {
-            status_reason: "Paused",
-            climate_conflict: "future_custom_conflict",
-            climate_conflict_label: overrides.conflictLabel,
-            climate_conflict_detail: overrides.conflictDetail,
-            limited_actuators: [
-              {
-                role: "exhaust_fan",
-                role_label: overrides.roleLabel,
-                kind: "user_max",
-                unconstrained_pct: overrides.unconstrained,
-                applied_pct: 60,
-                relevant: true,
-                safety_purge_capped: false,
-              },
-            ],
-            action_hints: [
-              {
-                code: "open_window_cool",
-                severity: "info",
-                title: "Open window to cool",
-                detail: "Outdoors 6 °C cooler",
-              },
-            ],
+    }): HomeAssistant =>
+      createMockHass({
+        states: {
+          "sensor.tent_status": {
+            state: "paused_maintenance",
+            attributes: {
+              status_reason: "Paused",
+              climate_conflict: "future_custom_conflict",
+              climate_conflict_label: overrides.conflictLabel,
+              climate_conflict_detail: overrides.conflictDetail,
+              limited_actuators: [
+                {
+                  role: "exhaust_fan",
+                  role_label: overrides.roleLabel,
+                  kind: "user_max",
+                  unconstrained_pct: overrides.unconstrained,
+                  applied_pct: 60,
+                  relevant: true,
+                  safety_purge_capped: false,
+                },
+              ],
+              action_hints: [
+                {
+                  code: "open_window_cool",
+                  severity: "info",
+                  title: "Open window to cool",
+                  detail: "Outdoors 6 °C cooler",
+                },
+              ],
+            },
           },
+          "button.tent_resume": { state: overrides.resumeState },
         },
-        "button.tent_resume": { state: overrides.resumeState },
-      },
-      callWS: async <T>(): Promise<T> => ({}) as T,
-      callService: async () => {
-        resumePressed += 1;
-      },
-    });
+        payload: {},
+        callService: async () => {
+          resumePressed += 1;
+        },
+      }).hass;
 
     el.setConfig({
       entity: "sensor.tent_status",
       resume_entity: "button.tent_resume",
       language: "en",
     });
-    el.hass = makeHass({
+    el.hass = buildHass({
       unconstrained: 75,
       roleLabel: "Exhaust fan",
       conflictLabel: "Custom A",
@@ -1525,12 +1463,12 @@ test("Status card watches limited_actuators/conflict details, disables unavailab
 
     const root = el.shadowRoot!;
     const limitTip = (): string =>
-      String(root.querySelector(".st-limit-chip kc-tooltip")?.getAttribute("text") || "");
+      String(root.querySelector("[data-limited-settings] kc-tooltip")?.getAttribute("text") || "");
     const conflictTip = (): string =>
-      String(root.querySelector(".st-conflict-chip kc-tooltip")?.getAttribute("text") || "");
+      String(root.querySelector("[data-climate-conflict] kc-tooltip")?.getAttribute("text") || "");
 
     assert.ok(limitTip().includes("Exhaust fan: 60% (target 75%)"));
-    assert.ok(root.querySelector(".st-conflict-chip")?.textContent?.includes("Custom A"));
+    assert.ok(root.querySelector("[data-climate-conflict]")?.textContent?.includes("Custom A"));
     assert.equal(conflictTip(), "Detail A");
 
     // Unavailable resume button is disabled and blocks clicks
@@ -1550,7 +1488,7 @@ test("Status card watches limited_actuators/conflict details, disables unavailab
     );
 
     // Updating only unconstrained_pct, role_label, conflict_label/detail, and resumeState re-renders
-    el.hass = makeHass({
+    el.hass = buildHass({
       unconstrained: 95,
       roleLabel: "Main Exhaust",
       conflictLabel: "Custom B",
@@ -1559,7 +1497,7 @@ test("Status card watches limited_actuators/conflict details, disables unavailab
     });
     await settle(el);
     assert.ok(limitTip().includes("Main Exhaust: 60% (target 95%)"));
-    assert.ok(root.querySelector(".st-conflict-chip")?.textContent?.includes("Custom B"));
+    assert.ok(root.querySelector("[data-climate-conflict]")?.textContent?.includes("Custom B"));
     assert.equal(conflictTip(), "Detail B");
     assert.equal(resumeBtn.disabled, false);
 
@@ -1690,7 +1628,6 @@ test("Status card watches limited_actuators/conflict details, disables unavailab
     await settle(el);
     assert.equal(root.querySelector(".kc-alert.is-error"), null);
   } finally {
-    el.remove();
     dismissFallbackToast();
   }
 });

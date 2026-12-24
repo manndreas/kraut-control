@@ -12,14 +12,13 @@ import { html, LitElement, nothing, type TemplateResult } from "lit";
 import "../../components/tooltip.ts";
 import { KC_MEDIA_LIGHTBOX_STYLES } from "../../components/media_lightbox.ts";
 import {
-  JournalMediaLoader,
   MAX_CACHED_OBJECT_URLS,
   MAX_CONCURRENT_MEDIA_FETCHES,
+  MediaLoaderController,
 } from "../../controllers/media_loader.ts";
 import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { JOURNAL_CARD_I18N, type JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
-import { formatDashSep } from "../../shared/format.ts";
 import { KC_TRICHOME_STYLES } from "../../shared/trichome.ts";
 import {
   KC_ALERT_STYLES,
@@ -29,6 +28,7 @@ import {
   KC_CONFIRM_BAR_STYLES,
   KC_DIVIDER_LIST_STYLES,
   KC_INPUT_STYLES,
+  KC_MARKDOWN_STYLES,
   KC_SEGMENTED_STYLES,
   KC_SELECT_STYLES,
   KC_TOKENS,
@@ -37,12 +37,22 @@ import type {
   HomeAssistant,
   JournalPayload,
   JournalRunSummary,
-  JournalSnapshotItem,
   JournalTagMeta,
   JournalTimelineItem,
 } from "../../types.ts";
 import { cardConfigForm, cardMeta } from "../meta.ts";
-import { renderCardEmptyState, resolveCardLabels, resolveCardLang } from "../shared.ts";
+import {
+  buildStandardWsParams,
+  escapeAttrValue,
+  focusAfterUpdate,
+  handleRovingTabKeydown,
+  renderCardEmptyState,
+  renderCardErrorBox,
+  renderCardHeader,
+  renderDismissibleAlert,
+  resolveCardLabels,
+  resolveCardLang,
+} from "../shared.ts";
 import { JournalComposerController } from "./composer_controller.ts";
 import { JournalExportController } from "./export_controller.ts";
 import {
@@ -52,15 +62,20 @@ import {
   formatZipContentsSummary,
   type JournalCardConfig,
   type PhotoAttachMode,
-  runDisplayLabel,
   type TimelineFilter,
 } from "./formatters.ts";
 import { JournalLightboxController } from "./lightbox_controller.ts";
-import { renderActiveFilters, renderRunSummaryBlock, renderSearchBar } from "./render_header.ts";
+import {
+  renderActiveFilters,
+  renderJournalToolbar,
+  renderJournalViewBar,
+  renderRunSummaryBlock,
+  renderSearchBar,
+} from "./render_header.ts";
 import {
   renderPhaseGroupHeader,
   renderTimelineItem,
-  type TimelineItemProps,
+  type TimelineRowContext,
 } from "./render_items.ts";
 import {
   renderComposer,
@@ -78,10 +93,14 @@ import {
 import { JOURNAL_CARD_STYLES } from "./styles.ts";
 import {
   buildMacroTimeline,
-  type GrowDayBucket,
+  clearFiltersBlockingItem,
+  countActiveFilters,
+  DEFAULT_JOURNAL_FILTERS,
   groupTimelineByPhase,
+  type JournalFilterState,
   type MacroTimelineModel,
-  toLocalDateKey,
+  matchesSnapshotFilters,
+  matchesTimelineFilters,
 } from "./timeline.ts";
 
 export type { ExportScope, JournalCardConfig, PhotoAttachMode, TimelineFilter };
@@ -94,6 +113,7 @@ export {
 
 const TIMELINE_PAGE_SIZE = 15;
 const PHOTOS_PAGE_SIZE = 16;
+const TAB_ORDER: readonly TimelineFilter[] = ["all", "photos"];
 
 export class KrautControlJournalCard extends LitElement {
   static override styles = [
@@ -107,6 +127,7 @@ export class KrautControlJournalCard extends LitElement {
     KC_DIVIDER_LIST_STYLES,
     KC_ALERT_STYLES,
     KC_CONFIRM_BAR_STYLES,
+    KC_MARKDOWN_STYLES,
     KC_MEDIA_LIGHTBOX_STYLES,
     KC_TRICHOME_STYLES,
     ...JOURNAL_CARD_STYLES,
@@ -117,14 +138,8 @@ export class KrautControlJournalCard extends LitElement {
     _selectedRunId: { state: true },
     _filter: { state: true },
     _newestFirst: { state: true },
-    _selectedDateKey: { state: true },
-    _selectedPhaseFilter: { state: true },
-    _selectedTagFilter: { state: true },
-    _selectedCameraId: { state: true },
-    _starredOnly: { state: true },
-    _photosOnly: { state: true },
+    _filters: { state: true },
     _searchOpen: { state: true },
-    _searchQuery: { state: true },
     _calendarOpen: { state: true },
     _calendarYear: { state: true },
     _calendarMonth0: { state: true },
@@ -153,17 +168,12 @@ export class KrautControlJournalCard extends LitElement {
   private readonly _lightboxCtrl: JournalLightboxController;
   private readonly _exportCtrl: JournalExportController;
   private readonly _composerCtrl: JournalComposerController;
-  private readonly _mediaLoader: JournalMediaLoader = new JournalMediaLoader({
+  private readonly _mediaLoader: MediaLoaderController = new MediaLoaderController(this, {
     getHass: () => this._widget.hass,
-    isConnected: () => this.isConnected,
-    getShadowRoot: () => this.shadowRoot,
     getProtectedPath: () => this._lightboxCtrl.media?.path ?? null,
     getMediaUrls: () => this._mediaUrls,
     setMediaUrls: (urls) => {
       this._mediaUrls = urls;
-    },
-    onMediaFailedChange: () => {
-      this.requestUpdate();
     },
   });
 
@@ -171,14 +181,8 @@ export class KrautControlJournalCard extends LitElement {
   declare private _selectedRunId: string | null;
   declare private _filter: TimelineFilter;
   declare private _newestFirst: boolean;
-  declare private _selectedDateKey: string | null;
-  declare private _selectedPhaseFilter: string | null;
-  declare private _selectedTagFilter: string | null;
-  declare private _selectedCameraId: string | null;
-  declare private _starredOnly: boolean;
-  declare private _photosOnly: boolean;
+  declare private _filters: JournalFilterState;
   declare private _searchOpen: boolean;
-  declare private _searchQuery: string;
   declare private _calendarOpen: boolean;
   declare private _calendarYear: number;
   declare private _calendarMonth0: number;
@@ -198,14 +202,8 @@ export class KrautControlJournalCard extends LitElement {
     this._selectedRunId = null;
     this._filter = "all";
     this._newestFirst = true;
-    this._selectedDateKey = null;
-    this._selectedPhaseFilter = null;
-    this._selectedTagFilter = null;
-    this._selectedCameraId = null;
-    this._starredOnly = false;
-    this._photosOnly = false;
+    this._filters = DEFAULT_JOURNAL_FILTERS;
     this._searchOpen = false;
-    this._searchQuery = "";
     this._calendarOpen = false;
     this._calendarYear = now.getFullYear();
     this._calendarMonth0 = now.getMonth();
@@ -230,7 +228,7 @@ export class KrautControlJournalCard extends LitElement {
       getPayload: () => this._widget.data,
       getLang: () => this._resolvedLang(),
       getLabels: () => this._labels(),
-      enqueueMediaFetch: (path, opts) => this._enqueueMediaFetch(path, opts),
+      enqueueMediaFetch: (path, opts) => this._mediaLoader.enqueue(path, opts),
     });
     this._exportCtrl = new JournalExportController(this, {
       getHass: () => this._widget.hass,
@@ -293,7 +291,6 @@ export class KrautControlJournalCard extends LitElement {
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this._detachMenuDocListener();
-    this._teardownMediaLoader();
   }
 
   private _attachMenuDocListener(): void {
@@ -321,13 +318,6 @@ export class KrautControlJournalCard extends LitElement {
     }
   };
 
-  private _escapeSelector(value: string): string {
-    if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
-      return CSS.escape(value);
-    }
-    return value.replace(/["\\]/g, "\\$&");
-  }
-
   private _toggleEntryMenu(entryId: string): void {
     if (this._openMenuEntryId === entryId) {
       this._closeEntryMenu(false);
@@ -335,8 +325,7 @@ export class KrautControlJournalCard extends LitElement {
     }
     this._openMenuEntryId = entryId;
     this._attachMenuDocListener();
-    const esc = this._escapeSelector(entryId);
-    this._focusSelectorAfterUpdate(`[data-entry-menu="${esc}"] button:not(:disabled)`);
+    focusAfterUpdate(this, `[data-entry-menu="${escapeAttrValue(entryId)}"] button:not(:disabled)`);
   }
 
   private _closeEntryMenu(restoreFocus = false): void {
@@ -345,8 +334,7 @@ export class KrautControlJournalCard extends LitElement {
     this._openMenuEntryId = null;
     this._detachMenuDocListener();
     if (restoreFocus) {
-      const esc = this._escapeSelector(prevId);
-      this._focusSelectorAfterUpdate(`[data-entry-menu-toggle="${esc}"]`);
+      focusAfterUpdate(this, `[data-entry-menu-toggle="${escapeAttrValue(prevId)}"]`);
     }
   }
 
@@ -361,25 +349,20 @@ export class KrautControlJournalCard extends LitElement {
       this._closeEntryMenu(false);
       return;
     }
-    if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp" && ev.key !== "Home" && ev.key !== "End") {
-      return;
-    }
-    const esc = this._escapeSelector(entryId);
     const items = Array.from(
       this.shadowRoot?.querySelectorAll<HTMLButtonElement>(
-        `[data-entry-menu="${esc}"] button:not(:disabled)`,
+        `[data-entry-menu="${escapeAttrValue(entryId)}"] button:not(:disabled)`,
       ) ?? [],
     );
     if (items.length === 0) return;
-    ev.preventDefault();
-    const curIdx = items.indexOf(this.shadowRoot?.activeElement as HTMLButtonElement);
-    let nextIdx = 0;
-    if (ev.key === "ArrowDown") nextIdx = curIdx >= 0 ? (curIdx + 1) % items.length : 0;
-    else if (ev.key === "ArrowUp")
-      nextIdx = curIdx >= 0 ? (curIdx - 1 + items.length) % items.length : items.length - 1;
-    else if (ev.key === "Home") nextIdx = 0;
-    else if (ev.key === "End") nextIdx = items.length - 1;
-    items[nextIdx]?.focus();
+    const active = this.shadowRoot?.activeElement as HTMLButtonElement | null;
+    handleRovingTabKeydown(
+      ev,
+      items,
+      active && items.includes(active) ? active : items[0],
+      (nextBtn) => nextBtn.focus(),
+      "vertical",
+    );
   }
 
   private _onCardKeydown = (ev: KeyboardEvent): void => {
@@ -391,10 +374,6 @@ export class KrautControlJournalCard extends LitElement {
     }
     this._composerCtrl.handleConfirmKeydown(ev);
   };
-
-  private _teardownMediaLoader(): void {
-    this._mediaLoader.teardown();
-  }
 
   setConfig(config: JournalCardConfig): void {
     const nextConfig: JournalCardConfig = { ...(config || {}) };
@@ -412,14 +391,14 @@ export class KrautControlJournalCard extends LitElement {
       this._feedbackText = "";
       this._feedbackKind = "";
       this._resetRunScopedState();
-      this._teardownMediaLoader();
+      this._mediaLoader.teardown();
     }
     this._widget.resetForConfig(targetChanged, false, { resync: targetChanged || langChanged });
   }
 
   set hass(hass: HomeAssistant | null | undefined) {
     if (!hass) {
-      this._teardownMediaLoader();
+      this._mediaLoader.teardown();
     }
     this._widget.setHass(hass);
   }
@@ -448,7 +427,6 @@ export class KrautControlJournalCard extends LitElement {
   }
 
   private _wsParams(): Record<string, unknown> {
-    const lang = this._resolvedLang();
     const payload = this._widget.data;
     const rawRunId = this._selectedRunId;
     const activeRunId =
@@ -458,9 +436,7 @@ export class KrautControlJournalCard extends LitElement {
       rawRunId && activeRunId && rawRunId === activeRunId && this._widget.isSubscribed
         ? null
         : rawRunId;
-    const params: Record<string, unknown> = { language: lang };
-    if (this._config.growbox) params.growbox = this._config.growbox;
-    if (this._config.entity) params.entity_id = this._config.entity;
+    const params = buildStandardWsParams(this._resolvedLang(), this._config);
     if (targetRunId) params.run_id = targetRunId;
     return params;
   }
@@ -468,7 +444,6 @@ export class KrautControlJournalCard extends LitElement {
   private _computeWatchKey(): string {
     const hass = this._widget.hass;
     const payload = this._widget.data;
-    const lang = this._resolvedLang();
     const statusEid = payload?.status_entity_id || this._config.entity || "";
     const phaseEid = payload?.phase_entity_id || "";
     const statusState = statusEid ? hass?.states?.[statusEid] : undefined;
@@ -476,7 +451,7 @@ export class KrautControlJournalCard extends LitElement {
     const lightsOn = statusState?.attributes?.is_lights_on;
     const opMode = statusState?.attributes?.operating_mode;
     const ph = phaseEid ? hass?.states?.[phaseEid]?.state || "" : "";
-    return `${lang}|${this._selectedRunId || ""}|${st}|${String(lightsOn ?? "")}|${String(opMode ?? "")}|${ph}`;
+    return `${this._resolvedLang()}|${this._selectedRunId || ""}|${st}|${String(lightsOn ?? "")}|${String(opMode ?? "")}|${ph}`;
   }
 
   private _syncCalendarAnchor(run: JournalRunSummary, macro: MacroTimelineModel): void {
@@ -519,20 +494,18 @@ export class KrautControlJournalCard extends LitElement {
     return model;
   }
 
+  private _patchFilters(patch: Partial<JournalFilterState>, resetPages = true): void {
+    this._filters = { ...this._filters, ...patch };
+    if (resetPages) this._resetPagination();
+  }
+
   private _resetRunScopedState(): void {
     this._composerCtrl.reset();
     this._exportCtrl.reset();
     this._lightboxCtrl.reset();
-    this._selectedDateKey = null;
-    this._selectedPhaseFilter = null;
-    this._selectedTagFilter = null;
-    this._selectedCameraId = null;
-    this._starredOnly = false;
-    this._photosOnly = false;
+    this._filters = DEFAULT_JOURNAL_FILTERS;
     this._searchOpen = false;
-    this._searchQuery = "";
-    this._visibleTimelineCount = TIMELINE_PAGE_SIZE;
-    this._visiblePhotosCount = PHOTOS_PAGE_SIZE;
+    this._resetPagination();
     this._expandedBodyIds = new Set();
     this._closeEntryMenu(false);
   }
@@ -549,22 +522,26 @@ export class KrautControlJournalCard extends LitElement {
       this._closeEntryMenu(false);
     }
 
-    if (this._selectedDateKey && !macro.daysByDate.has(this._selectedDateKey)) {
-      this._selectedDateKey = null;
+    const filterPatch: Partial<JournalFilterState> = {};
+    if (this._filters.dateKey && !macro.daysByDate.has(this._filters.dateKey)) {
+      filterPatch.dateKey = null;
     }
     if (
-      this._selectedPhaseFilter &&
-      !macro.segments.some((seg) => seg.phase === this._selectedPhaseFilter) &&
-      !timeline.some((item) => item.phase === this._selectedPhaseFilter)
+      this._filters.phase &&
+      !macro.segments.some((seg) => seg.phase === this._filters.phase) &&
+      !timeline.some((item) => item.phase === this._filters.phase)
     ) {
-      this._selectedPhaseFilter = null;
+      filterPatch.phase = null;
     }
     const cameras = payload.cameras || [];
     if (
-      this._selectedCameraId &&
-      !cameras.some((cam) => cam.entity_id === this._selectedCameraId)
+      this._filters.cameraId &&
+      !cameras.some((cam) => cam.entity_id === this._filters.cameraId)
     ) {
-      this._selectedCameraId = null;
+      filterPatch.cameraId = null;
+    }
+    if (Object.keys(filterPatch).length > 0) {
+      this._filters = { ...this._filters, ...filterPatch };
     }
     this._composerCtrl.reconcile(snapshots, timeline);
     this._lightboxCtrl.reconcile(snapshots, timeline);
@@ -575,7 +552,7 @@ export class KrautControlJournalCard extends LitElement {
     const nextRunId = payload.selected_run?.selector || null;
     if (prevRunId && nextRunId && prevRunId !== nextRunId) {
       this._actionGen += 1;
-      this._teardownMediaLoader();
+      this._mediaLoader.teardown();
       this._resetRunScopedState();
     }
     this._lastAppliedRunSelector = nextRunId;
@@ -592,7 +569,7 @@ export class KrautControlJournalCard extends LitElement {
       this._composerCtrl.reconcilePhotoMode(payload);
       this._reconcileUiState(payload, payload.selected_run);
       if (typeof IntersectionObserver !== "function") {
-        this._hydrateMediaUrls(payload);
+        this._mediaLoader.hydratePaths(this._collectPayloadMediaPaths(payload));
       }
     }
   }
@@ -611,23 +588,23 @@ export class KrautControlJournalCard extends LitElement {
     this._widget.retry();
   };
 
+  private _collectPayloadMediaPaths(payload: JournalPayload): string[] {
+    const paths: string[] = [];
+    for (const snap of payload.snapshots || []) {
+      if (snap.image_url) paths.push(snap.image_url);
+    }
+    for (const item of payload.timeline || []) {
+      for (const m of item.media || []) {
+        if (m.image_url) paths.push(m.image_url);
+      }
+    }
+    return paths;
+  }
+
   private _observeOrHydrateMedia(): void {
-    this._mediaLoader.observeOrHydrate(this._widget.data);
-  }
-
-  private _hydrateMediaUrls(payload: JournalPayload): void {
-    this._mediaLoader.hydratePayload(payload);
-  }
-
-  private _enqueueMediaFetch(
-    path: string,
-    opts?: { priority?: boolean; forceRefresh?: boolean },
-  ): void {
-    this._mediaLoader.enqueue(path, opts);
-  }
-
-  private _onImageError(path: string | null | undefined): void {
-    this._mediaLoader.onImageError(path);
+    const payload = this._widget.data;
+    if (!payload?.found) return;
+    this._mediaLoader.observeElements(() => this._collectPayloadMediaPaths(payload));
   }
 
   private _isActiveMutationTarget(runId: string, actionGen?: number): boolean {
@@ -636,7 +613,7 @@ export class KrautControlJournalCard extends LitElement {
     return this._selectedRunId === null || this._selectedRunId === runId;
   }
 
-  private _onRunSwitch(ev: Event): void {
+  private _onRunSwitch = (ev: Event): void => {
     const sel = ev.target as HTMLSelectElement | null;
     const nextRun = sel?.value || null;
     this._actionGen += 1;
@@ -644,42 +621,16 @@ export class KrautControlJournalCard extends LitElement {
     this._feedbackText = "";
     this._feedbackKind = "";
     this._resetRunScopedState();
-    this._teardownMediaLoader();
+    this._mediaLoader.teardown();
     void this._loadJournal(nextRun, true);
-  }
-
-  private _focusSelectorAfterUpdate(selector: string): void {
-    void this.updateComplete.then(() => {
-      if (!this.isConnected) return;
-      this.shadowRoot?.querySelector<HTMLElement>(selector)?.focus?.();
-    });
-  }
+  };
 
   private _onTabKeyDown(ev: KeyboardEvent, currentKey: TimelineFilter): void {
-    if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
-    const order: readonly TimelineFilter[] = ["all", "photos"];
-    const idx = order.indexOf(currentKey);
-    if (idx < 0) return;
-    let nextIdx = -1;
-    if (ev.key === "ArrowRight") nextIdx = (idx + 1) % order.length;
-    else if (ev.key === "ArrowLeft") nextIdx = (idx - 1 + order.length) % order.length;
-    else if (ev.key === "Home") nextIdx = 0;
-    else if (ev.key === "End") nextIdx = order.length - 1;
-    if (nextIdx < 0) return;
-    ev.preventDefault();
-    const nextKey = order[nextIdx];
-    this._filter = nextKey;
-    this._resetPagination();
-    this._focusSelectorAfterUpdate(`#jr-tab-${nextKey}`);
-  }
-
-  private _runOptionLabel(
-    run: JournalRunSummary,
-    L: Readonly<Record<JournalCardI18nKey, string>>,
-  ): string {
-    const statusText = run.status === "active" ? L.status_active : L.status_completed;
-    const primary = runDisplayLabel(run);
-    return `${primary} · ${statusText} (${run.total_days} ${L.days_unit})`;
+    handleRovingTabKeydown(ev, TAB_ORDER, currentKey, (nextKey) => {
+      this._filter = nextKey;
+      this._resetPagination();
+      focusAfterUpdate(this, `#jr-tab-${nextKey}`);
+    });
   }
 
   private _shiftCalendarMonth(delta: number): void {
@@ -693,24 +644,8 @@ export class KrautControlJournalCard extends LitElement {
     this._visiblePhotosCount = PHOTOS_PAGE_SIZE;
   }
 
-  private _toggleDaySelection(dateKey: string): void {
-    this._selectedDateKey = this._selectedDateKey === dateKey ? null : dateKey;
-    this._resetPagination();
-  }
-
-  private _togglePhaseSelection(phase: string): void {
-    this._selectedPhaseFilter = this._selectedPhaseFilter === phase ? null : phase;
-    this._resetPagination();
-  }
-
   private _clearAllFilters(): void {
-    this._selectedPhaseFilter = null;
-    this._selectedDateKey = null;
-    this._selectedTagFilter = null;
-    this._selectedCameraId = null;
-    this._starredOnly = false;
-    this._photosOnly = false;
-    this._searchQuery = "";
+    this._filters = DEFAULT_JOURNAL_FILTERS;
     this._resetPagination();
   }
 
@@ -733,7 +668,38 @@ export class KrautControlJournalCard extends LitElement {
     return merged;
   }
 
+  private _getOrderedTimelineItems(
+    allItems: readonly JournalTimelineItem[],
+  ): JournalTimelineItem[] {
+    const filteredItems = allItems.filter((item) => matchesTimelineFilters(item, this._filters));
+    return this._newestFirst ? filteredItems : [...filteredItems].reverse();
+  }
+
+  private _editFullEntryFromLightbox(payload: JournalPayload, entryId: string): void {
+    const allItems = payload.timeline || [];
+    const targetItem = allItems.find((item) => item.entry_id === entryId);
+    if (!targetItem) {
+      this._lightboxCtrl.close(true);
+      return;
+    }
+    this._lightboxCtrl.close(false);
+    this._closeEntryMenu(false);
+    this._filter = "all";
+    this._filters = clearFiltersBlockingItem(this._filters, targetItem);
+    const orderedItems = this._getOrderedTimelineItems(allItems);
+    const idx = orderedItems.findIndex((item) => item.entry_id === entryId);
+    if (idx >= this._visibleTimelineCount) {
+      this._visibleTimelineCount = idx + TIMELINE_PAGE_SIZE;
+    }
+    this._composerCtrl.startEditEntry(targetItem);
+  }
+
   private _renderSkeleton(L: Readonly<Record<JournalCardI18nKey, string>>): TemplateResult {
+    const skelWidths = [
+      ["48%", "86%"],
+      ["40%", "74%"],
+      ["44%", "80%"],
+    ];
     return html`
       <ha-card>
         <div class="kc-skeleton" aria-busy="true" aria-label=${L.loading}>
@@ -746,391 +712,21 @@ export class KrautControlJournalCard extends LitElement {
           <div class="kc-skel-box" style="width:52%;height:12px;"></div>
           <div class="kc-skel-box" style="width:100%;height:10px;border-radius:999px;margin-top:4px;"></div>
           <div class="jr-skel-rows">
-            <div class="jr-skel-entry">
-              <div class="kc-skel-box kc-skel-circle"></div>
-              <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
-                <div class="kc-skel-box" style="width:48%;height:13px;"></div>
-                <div class="kc-skel-box" style="width:86%;height:14px;"></div>
-              </div>
-            </div>
-            <div class="jr-skel-entry">
-              <div class="kc-skel-box kc-skel-circle"></div>
-              <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
-                <div class="kc-skel-box" style="width:40%;height:13px;"></div>
-                <div class="kc-skel-box" style="width:74%;height:14px;"></div>
-              </div>
-            </div>
-            <div class="jr-skel-entry">
-              <div class="kc-skel-box kc-skel-circle"></div>
-              <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
-                <div class="kc-skel-box" style="width:44%;height:13px;"></div>
-                <div class="kc-skel-box" style="width:80%;height:14px;"></div>
-              </div>
-            </div>
+            ${skelWidths.map(
+              ([w1, w2]) => html`
+                <div class="jr-skel-entry">
+                  <div class="kc-skel-box kc-skel-circle"></div>
+                  <div class="kc-skel-lines">
+                    <div class="kc-skel-box" style=${`width:${w1};height:13px;`}></div>
+                    <div class="kc-skel-box" style=${`width:${w2};height:14px;`}></div>
+                  </div>
+                </div>
+              `,
+            )}
           </div>
         </div>
       </ha-card>
     `;
-  }
-
-  private _renderEditRunPanel(
-    run: JournalRunSummary,
-    L: Readonly<Record<JournalCardI18nKey, string>>,
-  ): TemplateResult | typeof nothing {
-    const c = this._composerCtrl;
-    return renderEditRunPanel({
-      open: c.editRunOpen,
-      draft: c.runDraft,
-      saving: c.savingRun,
-      run,
-      labels: L,
-      onClose: () => {
-        c.cancelEditRun(true);
-      },
-      onUpdateField: (key, value) => {
-        c.updateRunDraft({ [key]: value });
-      },
-      onSubmit: (ev) => {
-        void c.saveRunMetadata(ev);
-      },
-    });
-  }
-
-  private _renderComposer(
-    payload: JournalPayload,
-    run: JournalRunSummary,
-    L: Readonly<Record<JournalCardI18nKey, string>>,
-  ): TemplateResult | typeof nothing {
-    const c = this._composerCtrl;
-    return renderComposer({
-      open: c.composerOpen,
-      payload,
-      run,
-      entityId: payload.status_entity_id || this._config.entity,
-      tags: c.tags,
-      customTagInput: c.customTagInput,
-      moreTagsOpen: c.moreTagsOpen,
-      noteText: c.noteText,
-      bodyText: c.bodyText,
-      showBody: c.showBody,
-      noteTimestamp: c.noteTimestamp,
-      trichomeClear: c.trichomeClear,
-      trichomeCloudy: c.trichomeCloudy,
-      trichomeAmber: c.trichomeAmber,
-      showTrichomes: c.showTrichomes,
-      backdateOpen: c.backdateOpen,
-      photoMode: c.photoMode,
-      selectedSnapshotPaths: c.selectedSnapshotPaths,
-      photoPickerOpen: c.photoPickerOpen,
-      photoPickerVisibleCount: c.photoPickerVisibleCount,
-      mediaUrls: this._mediaUrls,
-      isMediaFailed: (path) => this._mediaLoader.hasFailed(path),
-      submitting: c.submitting,
-      labels: L,
-      onClose: () => {
-        c.closePanels('[data-toggle-composer="true"]');
-      },
-      onToggleTag: (tagId) => c.toggleComposerTag(tagId),
-      onToggleMoreTags: () => c.toggleComposerMoreTags(),
-      onCustomTagInputChange: (val) => c.setComposerCustomTagInput(val),
-      onCommitCustomTag: () => c.commitComposerCustomTag(),
-      onNoteTextChange: (text) => c.setNoteText(text),
-      onToggleBody: () => c.toggleComposerBody(),
-      onBodyTextChange: (body) => c.setBodyText(body),
-      onToggleTrichomes: () => c.toggleComposerTrichomes(),
-      onTrichomeChange: (field, val) => c.setTrichomeField(field, val),
-      onToggleBackdate: () => c.toggleBackdate(false),
-      onNoteTimestampChange: (ts) => {
-        c.setNoteTimestamp(ts);
-        if (ts.trim()) {
-          c.setPhotoMode("none");
-        }
-      },
-      onPhotoModeToggle: (mode) => {
-        c.setPhotoMode(c.photoMode === mode ? "none" : mode);
-      },
-      onTogglePhotoPicker: () => c.togglePhotoPicker(),
-      onLoadMorePickerPhotos: () => c.loadMorePickerPhotos(),
-      onToggleSnapshotPath: (fp) => c.toggleSnapshotSelection(fp),
-      onRemoveSnapshotPath: (fp) => c.removeSelectedSnapshot(fp),
-      onSubmit: (ev) => {
-        void c.submitEntry(ev);
-      },
-    });
-  }
-
-  private _renderPhaseProgress(
-    model: MacroTimelineModel,
-    L: Readonly<Record<JournalCardI18nKey, string>>,
-  ): TemplateResult | typeof nothing {
-    return renderPhaseProgress({
-      model,
-      labels: L,
-      selectedPhaseFilter: this._selectedPhaseFilter,
-      onTogglePhase: (phase) => this._togglePhaseSelection(phase),
-    });
-  }
-
-  private _renderCalendarDrawer(
-    model: MacroTimelineModel,
-    L: Readonly<Record<JournalCardI18nKey, string>>,
-  ): TemplateResult | typeof nothing {
-    return renderCalendarDrawer({
-      open: this._calendarOpen,
-      model,
-      lang: this._resolvedLang(),
-      labels: L,
-      calendarYear: this._calendarYear,
-      calendarMonth0: this._calendarMonth0,
-      selectedDateKey: this._selectedDateKey,
-      onToggleDay: (dateKey) => this._toggleDaySelection(dateKey),
-      onShiftCalendarMonth: (delta) => this._shiftCalendarMonth(delta),
-    });
-  }
-
-  private _renderDaySummary(
-    bucket: GrowDayBucket | undefined,
-    L: Readonly<Record<JournalCardI18nKey, string>>,
-  ): TemplateResult | typeof nothing {
-    return renderDaySummary({
-      bucket,
-      lang: this._resolvedLang(),
-      labels: L,
-      onClearDayFilter: () => {
-        this._selectedDateKey = null;
-      },
-    });
-  }
-
-  private _buildTimelineItemProps(
-    item: JournalTimelineItem,
-    payload: JournalPayload,
-    showCameraLabel: boolean,
-    L: Readonly<Record<JournalCardI18nKey, string>>,
-  ): TimelineItemProps {
-    const c = this._composerCtrl;
-    return {
-      item,
-      payload,
-      lang: this._resolvedLang(),
-      labels: L,
-      mediaUrls: this._mediaUrls,
-      isMediaFailed: (path) => this._mediaLoader.hasFailed(path),
-      showCameraLabel,
-      editingEntry: c.editingEntry,
-      confirmDeleteEntryId: c.confirmDeleteEntryId,
-      openMenuEntryId: this._openMenuEntryId,
-      expandedBodyIds: this._expandedBodyIds,
-      submitting: c.submitting,
-      updatingEntry: c.updatingEntry,
-      onToggleBody: (entryId) => {
-        const next = new Set(this._expandedBodyIds);
-        if (next.has(entryId)) {
-          next.delete(entryId);
-        } else {
-          next.add(entryId);
-        }
-        this._expandedBodyIds = next;
-      },
-      onToggleEntryMenu: (entryId) => this._toggleEntryMenu(entryId),
-      onCloseEntryMenu: (restoreFocus) => this._closeEntryMenu(restoreFocus),
-      onMenuKeyDown: (ev, entryId) => this._onMenuKeyDown(ev, entryId),
-      onToggleStarEntry: (targetItem) => {
-        void c.patchEntry(targetItem.entry_id, { starred: !targetItem.starred });
-      },
-      onToggleEditEntry: (targetItem) => {
-        const entryId = targetItem.entry_id;
-        if (c.editingEntry?.entryId === entryId) {
-          c.cancelEditEntry(true);
-        } else {
-          c.startEditEntry(targetItem);
-        }
-      },
-      onCancelEditEntry: () => c.cancelEditEntry(true),
-      onUpdateEditField: (key, value) => c.updateEditingEntry({ [key]: value }),
-      onToggleEditTag: (tagId) => c.toggleEditTag(tagId),
-      onCommitEditCustomTag: () => c.commitEditCustomTag(),
-      onToggleEditPhoto: (fp) => c.toggleEditPhoto(fp),
-      onToggleEditMediaTimelapse: (fp) => c.toggleEditMediaTimelapse(fp),
-      onSubmitEditEntry: (ev) => {
-        void c.saveEntryEdit(ev);
-      },
-      onToggleConfirmDeleteEntry: (entryId) => c.toggleConfirmDeleteEntry(entryId),
-      onCancelDeleteEntry: () => c.cancelConfirmDeleteEntry(),
-      onConfirmDeleteEntry: (entryId) => {
-        void c.deleteEntry(entryId);
-      },
-      onOpenPhotoLightbox: (targetItem, specificUrl) =>
-        this._lightboxCtrl.openPhotoUrl(targetItem, specificUrl),
-      onImageError: (path) => this._onImageError(path),
-    };
-  }
-
-  private _renderLightbox(
-    payload: JournalPayload,
-    L: Readonly<Record<JournalCardI18nKey, string>>,
-  ): TemplateResult | typeof nothing {
-    const lb = this._lightboxCtrl.media;
-    return renderLightbox({
-      lightbox: lb,
-      snapshots: this._lightboxCtrl.activeSnapshots,
-      timeline: payload.timeline || [],
-      mediaUrls: this._mediaUrls,
-      mediaFailed: this._mediaLoader.hasFailed(lb?.path),
-      actionError: this._lightboxCtrl.actionError,
-      confirmDelete: this._lightboxCtrl.confirmDelete,
-      noteDraft: this._lightboxCtrl.noteDraft,
-      updatingEntry: this._composerCtrl.updatingEntry,
-      submitting: this._composerCtrl.submitting,
-      labels: L,
-      onClose: () => this._lightboxCtrl.close(),
-      onDismissActionError: () => this._lightboxCtrl.dismissActionError(),
-      onToggleStar: (entryId, nextStarred) => {
-        void this._composerCtrl.patchEntry(entryId, { starred: nextStarred });
-      },
-      onToggleExcludeTimelapse: (entryId, filePath, nextExcluded) => {
-        void this._composerCtrl.patchEntry(entryId, {
-          mediaExcludeFromTimelapse: { [filePath]: nextExcluded },
-        });
-      },
-      onNoteInput: (value) => this._lightboxCtrl.setNoteDraft(value),
-      onSaveNote: (entryId) => {
-        const nextText = this._lightboxCtrl.noteDraft.trim();
-        void this._composerCtrl.patchEntry(entryId, { text: nextText }, () => {
-          this._lightboxCtrl.markNoteSaved(entryId, nextText);
-        });
-      },
-      onEditFullEntry: (entryId) => {
-        const allItems = payload.timeline || [];
-        const targetItem = allItems.find((item) => item.entry_id === entryId);
-        if (!targetItem) {
-          this._lightboxCtrl.close(true);
-          return;
-        }
-        this._lightboxCtrl.close(false);
-        this._closeEntryMenu(false);
-        this._filter = "all";
-        // Clear any active filters that would exclude the targeted entry from the timeline.
-        if (this._selectedPhaseFilter && targetItem.phase !== this._selectedPhaseFilter) {
-          this._selectedPhaseFilter = null;
-        }
-        if (
-          this._selectedDateKey &&
-          toLocalDateKey(targetItem.timestamp_utc) !== this._selectedDateKey
-        ) {
-          this._selectedDateKey = null;
-        }
-        if (
-          this._selectedTagFilter &&
-          !(targetItem.tags || []).some(
-            (t) => t.toLowerCase() === this._selectedTagFilter!.toLowerCase(),
-          )
-        ) {
-          this._selectedTagFilter = null;
-        }
-        if (this._photosOnly && !(targetItem.media && targetItem.media.length > 0)) {
-          this._photosOnly = false;
-        }
-        if (
-          this._selectedCameraId &&
-          !(targetItem.media || []).some((m) => m.camera_id === this._selectedCameraId)
-        ) {
-          this._selectedCameraId = null;
-        }
-        if (this._starredOnly && !targetItem.starred) {
-          this._starredOnly = false;
-        }
-        const queryLower = this._searchQuery.trim().toLowerCase();
-        if (queryLower && !this._matchesSearch(targetItem, queryLower)) {
-          this._searchQuery = "";
-        }
-        // Compute pagination index against the filtered & sorted order (respecting _newestFirst).
-        const orderedItems = this._getOrderedTimelineItems(allItems);
-        const idx = orderedItems.findIndex((item) => item.entry_id === entryId);
-        if (idx >= this._visibleTimelineCount) {
-          this._visibleTimelineCount = idx + TIMELINE_PAGE_SIZE;
-        }
-        this._composerCtrl.startEditEntry(targetItem);
-      },
-      onToggleConfirmDelete: () => this._lightboxCtrl.toggleConfirmDelete(),
-      onCancelDelete: () => this._lightboxCtrl.cancelConfirmDelete(),
-      onConfirmDelete: (entryId, filePath) => {
-        void this._composerCtrl.removeMediaFromEntry(entryId, filePath);
-      },
-      onStep: (delta) => this._lightboxCtrl.step(delta),
-      onImageError: (path) => this._onImageError(path),
-      onRetryMedia: (path) => this._mediaLoader.retry(path),
-    });
-  }
-
-  private _matchesTimelineFilters(
-    item: JournalTimelineItem,
-    queryLower: string,
-    selectedTagLower: string | null,
-  ): boolean {
-    if (this._selectedPhaseFilter && item.phase !== this._selectedPhaseFilter) return false;
-    if (this._selectedDateKey && toLocalDateKey(item.timestamp_utc) !== this._selectedDateKey) {
-      return false;
-    }
-    if (selectedTagLower && !(item.tags || []).some((t) => t.toLowerCase() === selectedTagLower)) {
-      return false;
-    }
-    if (this._photosOnly && !(item.media && item.media.length > 0)) return false;
-    if (
-      this._selectedCameraId &&
-      !(item.media || []).some((m) => m.camera_id === this._selectedCameraId)
-    ) {
-      return false;
-    }
-    if (this._starredOnly && !item.starred) return false;
-    if (queryLower && !this._matchesSearch(item, queryLower)) return false;
-    return true;
-  }
-
-  private _getOrderedTimelineItems(
-    allItems: readonly JournalTimelineItem[],
-  ): JournalTimelineItem[] {
-    const queryLower = this._searchQuery.trim().toLowerCase();
-    const selectedTagLower = this._selectedTagFilter?.toLowerCase() ?? null;
-    const filteredItems = allItems.filter((item) =>
-      this._matchesTimelineFilters(item, queryLower, selectedTagLower),
-    );
-    return this._newestFirst ? filteredItems : [...filteredItems].reverse();
-  }
-
-  private _matchesSearch(item: JournalTimelineItem, queryLower: string): boolean {
-    if (!queryLower) return true;
-    const camLabels = (item.media || []).map((m) => m.camera_label).filter(Boolean);
-    const hay = [
-      item.text,
-      item.body,
-      ...(item.tags || []),
-      ...(item.tag_labels || []),
-      ...camLabels,
-      item.phase_label,
-      item.phase,
-    ]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase();
-    return hay.includes(queryLower);
-  }
-
-  private _matchesSnapshotSearch(snap: JournalSnapshotItem, queryLower: string): boolean {
-    if (!queryLower) return true;
-    const hay = [
-      snap.phase_label,
-      snap.phase,
-      `${snap.run_day}`,
-      snap.slot_key,
-      snap.note,
-      snap.camera_label,
-      ...(snap.tags || []),
-    ]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase();
-    return hay.includes(queryLower);
   }
 
   protected override render(): TemplateResult {
@@ -1142,21 +738,7 @@ export class KrautControlJournalCard extends LitElement {
     if (error && !payload) {
       return html`
         <ha-card>
-          <div class="kc-error-box" role="alert">
-            <span class="kc-error-msg">
-              <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
-              <span>${error}</span>
-            </span>
-            <button
-              type="button"
-              class="kc-retry-btn"
-              data-journal-retry="true"
-              @click=${this._onRetry}
-            >
-              <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
-              <span>${L.retry}</span>
-            </button>
-          </div>
+          ${renderCardErrorBox({ message: error, retryLabel: L.retry, onRetry: this._onRetry })}
         </ha-card>
       `;
     }
@@ -1175,44 +757,26 @@ export class KrautControlJournalCard extends LitElement {
       `;
     }
 
+    const lang = this._resolvedLang();
     const run = payload.selected_run;
     const runs = payload.runs || [run];
     const macro = this._getMacroTimeline(payload, run);
-    const activeDayBucket = this._selectedDateKey
-      ? macro.daysByDate.get(this._selectedDateKey)
-      : undefined;
-
+    const f = this._filters;
+    const activeDayBucket = f.dateKey ? macro.daysByDate.get(f.dateKey) : undefined;
     const allItems = payload.timeline || [];
     const allSnapshots = payload.snapshots || [];
     const cameras = payload.cameras || [];
     const multiCamera = cameras.length >= 2;
-    const starredEntryCount = allItems.filter((item) => Boolean(item.starred)).length;
-    const starredSnapCount = allSnapshots.filter((s) => Boolean(s.starred)).length;
-    const queryLower = this._searchQuery.trim().toLowerCase();
+    const searchQuery = f.searchQuery.trim();
     const filterTags = this._buildFilterTags(payload, allItems);
-    const selectedTagLower = this._selectedTagFilter?.toLowerCase() ?? null;
+    const selectedTagLower = f.tag?.toLowerCase() ?? null;
 
     const orderedItems = this._getOrderedTimelineItems(allItems);
     const visibleItems = orderedItems.slice(0, this._visibleTimelineCount);
 
     const indexedSnapshots = allSnapshots
       .map((snap, globalIndex) => ({ snap, globalIndex }))
-      .filter(({ snap }) => {
-        if (this._selectedPhaseFilter && snap.phase !== this._selectedPhaseFilter) return false;
-        if (this._selectedDateKey && toLocalDateKey(snap.captured_at) !== this._selectedDateKey) {
-          return false;
-        }
-        if (
-          selectedTagLower &&
-          !(snap.tags || []).some((t) => t.toLowerCase() === selectedTagLower)
-        ) {
-          return false;
-        }
-        if (this._selectedCameraId && snap.camera_id !== this._selectedCameraId) return false;
-        if (this._starredOnly && !snap.starred) return false;
-        if (queryLower && !this._matchesSnapshotSearch(snap, queryLower)) return false;
-        return true;
-      });
+      .filter(({ snap }) => matchesSnapshotFilters(snap, f));
     const orderedSnapshots = this._newestFirst ? [...indexedSnapshots].reverse() : indexedSnapshots;
     const visibleSnapshots = orderedSnapshots.slice(0, this._visiblePhotosCount);
 
@@ -1232,73 +796,73 @@ export class KrautControlJournalCard extends LitElement {
       includeHourly: this._exportCtrl.includeHourly,
       labels: L,
     });
-    const showCaptureBtn = run.status === "active" && Boolean(payload.has_camera);
-    const canCaptureNow = Boolean(payload.can_capture_snapshot_now);
-    const guardTip = payload.dark_period_light_leak_guard
-      ? L.dark_guard_flowering
-      : L.dark_guard_night;
-    const captureBtnLabel = this._composerCtrl.capturingSnapshot
-      ? L.snapshot_capturing
-      : !canCaptureNow
-        ? `${L.snapshot_now_btn}${formatDashSep(this._resolvedLang())}${guardTip}`
-        : L.snapshot_now_btn;
 
-    const selectedPhaseLabel = this._selectedPhaseFilter
-      ? macro.segments.find((s) => s.phase === this._selectedPhaseFilter)?.phaseLabel ||
-        this._selectedPhaseFilter
+    const selectedPhaseLabel = f.phase
+      ? macro.segments.find((s) => s.phase === f.phase)?.phaseLabel || f.phase
       : null;
     const selectedTagObj = selectedTagLower
       ? filterTags.find((t) => t.id.toLowerCase() === selectedTagLower) || {
-          id: this._selectedTagFilter!,
-          label: this._selectedTagFilter!,
+          id: f.tag!,
+          label: f.tag!,
           icon: "mdi:tag-outline",
         }
       : null;
-    const selectedCameraLabel = this._selectedCameraId
-      ? cameras.find((c) => c.entity_id === this._selectedCameraId)?.label || this._selectedCameraId
+    const selectedCameraLabel = f.cameraId
+      ? cameras.find((c) => c.entity_id === f.cameraId)?.label || f.cameraId
       : null;
     const drawerFilterCount =
-      (queryLower ? 1 : 0) +
-      (this._selectedTagFilter ? 1 : 0) +
-      (this._filter === "all" && this._photosOnly ? 1 : 0);
-    const activeFilterCount =
-      (selectedPhaseLabel ? 1 : 0) +
-      (this._selectedDateKey ? 1 : 0) +
-      (this._selectedTagFilter ? 1 : 0) +
-      (selectedCameraLabel ? 1 : 0) +
-      (this._starredOnly ? 1 : 0) +
-      (this._photosOnly ? 1 : 0) +
-      (queryLower ? 1 : 0);
-    const showStarToggle = starredEntryCount > 0 || starredSnapCount > 0 || this._starredOnly;
+      (searchQuery ? 1 : 0) + (f.tag ? 1 : 0) + (this._filter === "all" && f.photosOnly ? 1 : 0);
+    const activeFilterCount = countActiveFilters(f);
+    const showStarToggle =
+      allItems.some((item) => Boolean(item.starred)) ||
+      allSnapshots.some((s) => Boolean(s.starred)) ||
+      f.starredOnly;
     const showPhotosOnlyInDrawer =
-      this._filter === "all" && (allSnapshots.length > 0 || this._photosOnly);
-    const sortLabel = `${L.sort_order_label}: ${this._newestFirst ? L.sort_newest : L.sort_oldest}`;
+      this._filter === "all" && (allSnapshots.length > 0 || f.photosOnly);
     const phaseGroups =
       this._filter === "all" && orderedItems.length
-        ? groupTimelineByPhase(visibleItems, macro, run, this._resolvedLang(), L.phase_ongoing)
+        ? groupTimelineByPhase(visibleItems, macro, run, lang, L.phase_ongoing)
         : [];
+
+    const rowCtx: TimelineRowContext = {
+      payload,
+      lang,
+      labels: L,
+      mediaUrls: this._mediaUrls,
+      isMediaFailed: (path) => this._mediaLoader.hasFailed(path),
+      showCameraLabel: multiCamera,
+      composer: this._composerCtrl,
+      lightbox: this._lightboxCtrl,
+      openMenuEntryId: this._openMenuEntryId,
+      expandedBodyIds: this._expandedBodyIds,
+      onToggleBody: (entryId) => {
+        const next = new Set(this._expandedBodyIds);
+        if (next.has(entryId)) next.delete(entryId);
+        else next.add(entryId);
+        this._expandedBodyIds = next;
+      },
+      onToggleEntryMenu: (entryId) => this._toggleEntryMenu(entryId),
+      onCloseEntryMenu: (restoreFocus) => this._closeEntryMenu(restoreFocus),
+      onMenuKeyDown: (ev, entryId) => this._onMenuKeyDown(ev, entryId),
+      onImageError: (path) => this._mediaLoader.onImageError(path),
+    };
+
+    const feedbackTone =
+      this._feedbackKind === "is-error"
+        ? "error"
+        : this._feedbackKind === "is-warn"
+          ? "warn"
+          : "ok";
 
     return html`
       <ha-card @keydown=${this._onCardKeydown}>
         ${
           showHeader
-            ? html`
-              <div class="kc-card-header">
-                <div class="kc-card-title">
-                  <ha-icon icon="mdi:notebook-edit-outline" aria-hidden="true"></ha-icon>
-                  <span>${L.title}</span>
-                </div>
-                ${
-                  payload.growbox
-                    ? html`
-                      <div class="kc-card-header-badges">
-                        <span class="kc-badge">${payload.growbox}</span>
-                      </div>
-                    `
-                    : nothing
-                }
-              </div>
-            `
+            ? renderCardHeader({
+                icon: "mdi:notebook-edit-outline",
+                title: L.title,
+                growboxBadge: payload.growbox,
+              })
             : nothing
         }
 
@@ -1324,94 +888,33 @@ export class KrautControlJournalCard extends LitElement {
             : nothing
         }
 
-        <div class="jr-toolbar">
-          <select
-            class="jr-select kc-select"
-            id="jr-run-select"
-            aria-label=${L.run_switcher_label}
-            title=${`${runDisplayLabel(run)} (${run.run_id})`}
-            .value=${run.selector}
-            @change=${this._onRunSwitch}
-          >
-            ${runs.map(
-              (item) => html`
-                <option value=${item.selector} ?selected=${item.selector === run.selector}>
-                  ${this._runOptionLabel(item, L)}
-                </option>
-              `,
-            )}
-          </select>
-
-          <div class="jr-toolbar-actions">
-            <button
-              type="button"
-              class="kc-btn-tonal jr-new-entry-btn"
-              data-toggle-composer="true"
-              aria-expanded=${this._composerCtrl.composerOpen ? "true" : "false"}
-              aria-controls=${this._composerCtrl.composerOpen ? "jr-composer-panel" : nothing}
-              @click=${() => this._composerCtrl.toggleComposer(run)}
-            >
-              <ha-icon icon=${this._composerCtrl.composerOpen ? "mdi:minus" : "mdi:plus"} aria-hidden="true"></ha-icon>
-              <span>${L.new_entry_btn}</span>
-            </button>
-
-            ${
-              showCaptureBtn
-                ? html`
-                  <span class="jr-snap-wrap">
-                    <button
-                      type="button"
-                      class="kc-icon-btn"
-                      data-capture-snapshot="true"
-                      aria-label=${captureBtnLabel}
-                      title=${captureBtnLabel}
-                      ?disabled=${!canCaptureNow || this._composerCtrl.capturingSnapshot}
-                      @click=${() => void this._composerCtrl.captureSnapshotNow(this._selectedCameraId)}
-                    >
-                      <ha-icon
-                        class=${this._composerCtrl.capturingSnapshot ? "jr-spin" : ""}
-                        icon=${this._composerCtrl.capturingSnapshot ? "mdi:loading" : "mdi:camera-outline"}
-                        aria-hidden="true"
-                      ></ha-icon>
-                    </button>
-                    ${
-                      !canCaptureNow
-                        ? html`
-                          <kc-tooltip
-                            label=${L.snapshot_now_btn}
-                            text=${guardTip}
-                          ></kc-tooltip>
-                        `
-                        : nothing
-                    }
-                  </span>
-                `
-                : nothing
-            }
-
-            <button
-              type="button"
-              class="kc-icon-btn ${this._exportCtrl.open ? "is-active" : ""}"
-              data-toggle-export="true"
-              aria-label=${L.export_btn}
-              title=${L.export_btn}
-              aria-expanded=${this._exportCtrl.open ? "true" : "false"}
-              aria-controls=${this._exportCtrl.open ? "jr-export-panel" : nothing}
-              @click=${() => {
-                this._closeEntryMenu(false);
-                this._exportCtrl.toggle();
-              }}
-            >
-              <ha-icon icon="mdi:download-outline" aria-hidden="true"></ha-icon>
-            </button>
-          </div>
-        </div>
+        ${renderJournalToolbar({
+          payload,
+          run,
+          runs,
+          lang,
+          selectedCameraId: f.cameraId,
+          composer: this._composerCtrl,
+          exportCtrl: this._exportCtrl,
+          labels: L,
+          onRunSwitch: this._onRunSwitch,
+          onToggleExport: () => {
+            this._closeEntryMenu(false);
+            this._exportCtrl.toggle();
+          },
+        })}
 
         ${renderRunSummaryBlock({
           run,
           labels: L,
-          phaseProgressTpl: this._renderPhaseProgress(macro, L),
-          lang: this._resolvedLang(),
+          phaseProgressTpl: renderPhaseProgress({
+            model: macro,
+            labels: L,
+            selectedPhaseFilter: f.phase,
+            onTogglePhase: (phase) =>
+              this._patchFilters({ phase: f.phase === phase ? null : phase }),
+          }),
+          lang,
           showFacts: run.status === "completed" || showHeader,
           editRunOpen: this._composerCtrl.editRunOpen,
           onToggleEditRun: () => {
@@ -1420,62 +923,38 @@ export class KrautControlJournalCard extends LitElement {
           },
         })}
 
-        ${this._renderEditRunPanel(run, L)}
-        ${this._renderComposer(payload, run, L)}
+        ${renderEditRunPanel(this._composerCtrl, run, L)}
+        ${renderComposer({
+          composer: this._composerCtrl,
+          payload,
+          run,
+          entityId: payload.status_entity_id || this._config.entity,
+          mediaUrls: this._mediaUrls,
+          isMediaFailed: (path) => this._mediaLoader.hasFailed(path),
+          labels: L,
+        })}
         ${renderExportPanel({
-          open: this._exportCtrl.open,
+          exportCtrl: this._exportCtrl,
           runsCount: runs.length,
-          exportScope: this._exportCtrl.scope,
-          includeHourly: this._exportCtrl.includeHourly,
           exportDisabled,
           zipAvailable,
           zipContentsText,
-          downloading: this._exportCtrl.downloading,
-          downloadingFormat: this._exportCtrl.downloadingFormat,
           labels: L,
-          onClose: () => this._exportCtrl.close(true),
-          onScopeChange: (scope) => this._exportCtrl.setScope(scope),
-          onIncludeHourlyChange: (includeHourly) =>
-            this._exportCtrl.setIncludeHourly(includeHourly),
-          onDownload: (fmt) => {
-            void this._exportCtrl.download(fmt);
-          },
         })}
 
         ${
           this._feedbackText
-            ? html`<div
-              class="jr-feedback kc-alert ${this._feedbackKind}"
-              role=${this._feedbackKind === "is-error" ? "alert" : "status"}
-            >
-              <span class="kc-alert-body">
-                ${
-                  this._feedbackKind === "is-error" || this._feedbackKind === "is-warn"
-                    ? html`<ha-icon
-                      icon=${
-                        this._feedbackKind === "is-error"
-                          ? "mdi:alert-circle-outline"
-                          : "mdi:alert-outline"
-                      }
-                      aria-hidden="true"
-                    ></ha-icon>`
-                    : nothing
-                }
-                <span>${this._feedbackText}</span>
-              </span>
-              <button
-                type="button"
-                class="kc-alert-dismiss"
-                aria-label=${L.close}
-                @click=${() => {
+            ? renderDismissibleAlert({
+                message: this._feedbackText,
+                tone: feedbackTone,
+                extraClass: "jr-feedback",
+                dismissLabel: L.close,
+                onDismiss: () => {
                   this._feedbackText = "";
                   this._feedbackKind = "";
-                  this._focusSelectorAfterUpdate('#jr-run-select, [data-toggle-composer="true"]');
-                }}
-              >
-                <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-              </button>
-            </div>`
+                  focusAfterUpdate(this, '#jr-run-select, [data-toggle-composer="true"]');
+                },
+              })
             : nothing
         }
 
@@ -1487,200 +966,99 @@ export class KrautControlJournalCard extends LitElement {
             : nothing
         }
 
-        <div class="jr-view-bar">
-          <div class="kc-segmented jr-tabs" role="tablist" aria-label=${L.timeline_bar_heading}>
-            ${(
-              [
-                ["all", L.tab_timeline, allItems.length],
-                ["photos", L.filter_photos, allSnapshots.length],
-              ] as const
-            ).map(([key, label, count]) => {
-              const selected = this._filter === key;
-              return html`
-                <button
-                  type="button"
-                  id=${`jr-tab-${key}`}
-                  role="tab"
-                  class="kc-seg-btn"
-                  data-filter=${key}
-                  aria-selected=${selected ? "true" : "false"}
-                  aria-controls="jr-tabpanel"
-                  tabindex=${selected ? "0" : "-1"}
-                  @click=${() => {
-                    this._closeEntryMenu(false);
-                    this._filter = key;
-                    this._resetPagination();
-                  }}
-                  @keydown=${(ev: KeyboardEvent) => this._onTabKeyDown(ev, key)}
-                >
-                  <span>${label}</span>
-                  ${count > 0 ? html`<span class="jr-tab-count">${count}</span>` : nothing}
-                </button>
-              `;
-            })}
-          </div>
-
-          <div class="jr-view-controls">
-            ${
-              showStarToggle
-                ? html`
-                  <button
-                    type="button"
-                    class="kc-icon-btn jr-toggle-icon ${this._starredOnly ? "is-active is-starred" : ""}"
-                    data-toggle-starred="true"
-                    aria-label=${L.filter_starred}
-                    title=${L.filter_starred}
-                    aria-pressed=${this._starredOnly ? "true" : "false"}
-                    @click=${() => {
-                      this._starredOnly = !this._starredOnly;
-                      this._resetPagination();
-                    }}
-                  >
-                    <ha-icon
-                      icon=${this._starredOnly ? "mdi:star" : "mdi:star-outline"}
-                      aria-hidden="true"
-                    ></ha-icon>
-                  </button>
-                `
-                : nothing
-            }
-            ${
-              macro.segments.length || macro.days.length
-                ? html`
-                  <button
-                    type="button"
-                    class="kc-icon-btn jr-toggle-icon ${this._calendarOpen || this._selectedDateKey ? "is-active" : ""}"
-                    data-toggle-calendar="true"
-                    aria-label=${L.calendar_toggle}
-                    title=${L.calendar_toggle}
-                    aria-expanded=${this._calendarOpen ? "true" : "false"}
-                    aria-controls=${this._calendarOpen ? "jr-calendar-drawer" : nothing}
-                    @click=${() => {
-                      this._calendarOpen = !this._calendarOpen;
-                    }}
-                  >
-                    <ha-icon icon="mdi:calendar-month-outline" aria-hidden="true"></ha-icon>
-                    ${
-                      !this._calendarOpen && this._selectedDateKey
-                        ? html`<span class="jr-active-dot" aria-hidden="true"></span>`
-                        : nothing
-                    }
-                  </button>
-                `
-                : nothing
-            }
-
-            <button
-              type="button"
-              class="kc-btn-secondary jr-filter-btn jr-search-toggle ${this._searchOpen || drawerFilterCount > 0 ? "is-active" : ""}"
-              data-toggle-search="true"
-              aria-label=${L.search_toggle}
-              title=${L.search_toggle}
-              aria-expanded=${this._searchOpen ? "true" : "false"}
-              aria-controls=${this._searchOpen ? "jr-search-panel" : nothing}
-              @click=${() => {
-                this._searchOpen = !this._searchOpen;
-                if (this._searchOpen) {
-                  this._focusSelectorAfterUpdate('[data-journal-search="true"]');
-                }
-              }}
-            >
-              <ha-icon icon="mdi:tune-variant" aria-hidden="true"></ha-icon>
-              <span>${L.filter_btn}</span>
-              ${
-                drawerFilterCount > 0
-                  ? html`<span class="jr-filter-badge kc-tabular" data-filter-badge="true">${drawerFilterCount}</span>`
-                  : nothing
-              }
-            </button>
-
-            <button
-              type="button"
-              class="kc-icon-btn jr-sort-icon-btn"
-              data-toggle-sort="true"
-              aria-label=${sortLabel}
-              title=${sortLabel}
-              @click=${() => {
-                this._newestFirst = !this._newestFirst;
-                this._resetPagination();
-              }}
-            >
-              <ha-icon
-                icon=${this._newestFirst ? "mdi:sort-descending" : "mdi:sort-ascending"}
-                aria-hidden="true"
-              ></ha-icon>
-            </button>
-          </div>
-        </div>
-
-        ${this._renderCalendarDrawer(macro, L)}
-
-        ${renderSearchBar({
-          open: this._searchOpen,
-          searchQuery: this._searchQuery,
-          showTagFilters: true,
-          filterTags,
-          selectedTagFilter: this._selectedTagFilter,
-          showPhotosOnlyToggle: showPhotosOnlyInDrawer,
-          photosOnly: this._photosOnly,
+        ${renderJournalViewBar({
+          activeTab: this._filter,
+          timelineCount: allItems.length,
+          snapshotCount: allSnapshots.length,
+          showStarToggle,
+          starredOnly: f.starredOnly,
+          showCalendarToggle: Boolean(macro.segments.length || macro.days.length),
+          calendarOpen: this._calendarOpen,
+          selectedDateKey: f.dateKey,
+          searchOpen: this._searchOpen,
+          drawerFilterCount,
+          newestFirst: this._newestFirst,
           labels: L,
-          onQueryChange: (val) => {
-            this._searchQuery = val;
+          onSelectTab: (key) => {
+            this._closeEntryMenu(false);
+            this._filter = key;
             this._resetPagination();
           },
-          onClearQuery: () => {
-            this._searchQuery = "";
-            this._resetPagination();
-            this._focusSelectorAfterUpdate('[data-journal-search="true"]');
+          onTabKeyDown: (ev, key) => this._onTabKeyDown(ev, key),
+          onToggleStarred: () => this._patchFilters({ starredOnly: !f.starredOnly }),
+          onToggleCalendar: () => {
+            this._calendarOpen = !this._calendarOpen;
           },
-          onToggleTag: (tagId) => {
-            this._selectedTagFilter =
-              this._selectedTagFilter?.toLowerCase() === tagId.toLowerCase() ? null : tagId;
-            this._resetPagination();
+          onToggleSearch: () => {
+            this._searchOpen = !this._searchOpen;
+            if (this._searchOpen) {
+              focusAfterUpdate(this, '[data-journal-search="true"]');
+            }
           },
-          onTogglePhotosOnly: () => {
-            this._photosOnly = !this._photosOnly;
+          onToggleSort: () => {
+            this._newestFirst = !this._newestFirst;
             this._resetPagination();
           },
         })}
 
-        ${this._renderDaySummary(activeDayBucket, L)}
+        ${renderCalendarDrawer({
+          open: this._calendarOpen,
+          model: macro,
+          lang,
+          labels: L,
+          calendarYear: this._calendarYear,
+          calendarMonth0: this._calendarMonth0,
+          selectedDateKey: f.dateKey,
+          onToggleDay: (dateKey) =>
+            this._patchFilters({ dateKey: f.dateKey === dateKey ? null : dateKey }),
+          onShiftCalendarMonth: (delta) => this._shiftCalendarMonth(delta),
+        })}
+
+        ${renderSearchBar({
+          open: this._searchOpen,
+          searchQuery: f.searchQuery,
+          showTagFilters: true,
+          filterTags,
+          selectedTagFilter: f.tag,
+          showPhotosOnlyToggle: showPhotosOnlyInDrawer,
+          photosOnly: f.photosOnly,
+          labels: L,
+          onQueryChange: (val) => this._patchFilters({ searchQuery: val }),
+          onClearQuery: () => {
+            this._patchFilters({ searchQuery: "" });
+            focusAfterUpdate(this, '[data-journal-search="true"]');
+          },
+          onToggleTag: (tagId) =>
+            this._patchFilters({
+              tag: f.tag?.toLowerCase() === tagId.toLowerCase() ? null : tagId,
+            }),
+          onTogglePhotosOnly: () => this._patchFilters({ photosOnly: !f.photosOnly }),
+        })}
+
+        ${renderDaySummary({
+          bucket: activeDayBucket,
+          lang,
+          labels: L,
+          onClearDayFilter: () => this._patchFilters({ dateKey: null }, false),
+        })}
 
         ${renderActiveFilters({
-          lang: this._resolvedLang(),
+          lang,
           selectedPhaseLabel,
           selectedTag: selectedTagObj,
           selectedCameraLabel,
-          starredOnly: this._starredOnly,
-          photosOnly: this._photosOnly,
-          queryLower,
-          searchQueryTrimmed: this._searchQuery.trim(),
+          starredOnly: f.starredOnly,
+          photosOnly: f.photosOnly,
+          queryLower: searchQuery.toLowerCase(),
+          searchQueryTrimmed: searchQuery,
           activeFilterCount,
           labels: L,
-          onClearPhase: () => {
-            this._selectedPhaseFilter = null;
-            this._resetPagination();
-          },
-          onClearTag: () => {
-            this._selectedTagFilter = null;
-            this._resetPagination();
-          },
-          onClearCamera: () => {
-            this._selectedCameraId = null;
-            this._resetPagination();
-          },
-          onClearStarred: () => {
-            this._starredOnly = false;
-            this._resetPagination();
-          },
-          onClearPhotosOnly: () => {
-            this._photosOnly = false;
-            this._resetPagination();
-          },
-          onClearQuery: () => {
-            this._searchQuery = "";
-            this._resetPagination();
-          },
+          onClearPhase: () => this._patchFilters({ phase: null }),
+          onClearTag: () => this._patchFilters({ tag: null }),
+          onClearCamera: () => this._patchFilters({ cameraId: null }),
+          onClearStarred: () => this._patchFilters({ starredOnly: false }),
+          onClearPhotosOnly: () => this._patchFilters({ photosOnly: false }),
+          onClearQuery: () => this._patchFilters({ searchQuery: "" }),
           onClearAll: () => this._clearAllFilters(),
         })}
 
@@ -1689,9 +1067,9 @@ export class KrautControlJournalCard extends LitElement {
           this._filter === "photos"
             ? renderPhotoGallery({
                 run,
-                lang: this._resolvedLang(),
+                lang,
                 cameras,
-                selectedCameraId: this._selectedCameraId,
+                selectedCameraId: f.cameraId,
                 timelapseEnabled,
                 snapshots: visibleSnapshots,
                 totalMatchingCount: orderedSnapshots.length,
@@ -1700,10 +1078,7 @@ export class KrautControlJournalCard extends LitElement {
                 mediaUrls: this._mediaUrls,
                 isMediaFailed: (path) => this._mediaLoader.hasFailed(path),
                 labels: L,
-                onSelectCamera: (camId) => {
-                  this._selectedCameraId = camId;
-                  this._resetPagination();
-                },
+                onSelectCamera: (camId) => this._patchFilters({ cameraId: camId }),
                 onOpenTimelapse: (r) => this._lightboxCtrl.openTimelapse(r),
                 onOpenCameraTimelapse: (r, cam) => this._lightboxCtrl.openCameraTimelapse(r, cam),
                 onOpenSnapshot: (globalIndex) => {
@@ -1724,7 +1099,7 @@ export class KrautControlJournalCard extends LitElement {
                 onShowAll: () => {
                   this._visiblePhotosCount = orderedSnapshots.length;
                 },
-                onImageError: (path) => this._onImageError(path),
+                onImageError: (path) => this._mediaLoader.onImageError(path),
               })
             : orderedItems.length
               ? html`
@@ -1732,27 +1107,12 @@ export class KrautControlJournalCard extends LitElement {
                   ${phaseGroups.map(
                     (group) => html`
                       <div class="jr-phase-group">
-                        ${renderPhaseGroupHeader({
-                          group,
-                          labels: L,
-                          headerItemProps: group.headerEntry
-                            ? this._buildTimelineItemProps(
-                                group.headerEntry,
-                                payload,
-                                multiCamera,
-                                L,
-                              )
-                            : null,
-                        })}
+                        ${renderPhaseGroupHeader(group, rowCtx)}
                         ${
                           group.items.length
                             ? html`
                               <div class="kc-divider-list jr-phase-items">
-                                ${group.items.map((item) =>
-                                  renderTimelineItem(
-                                    this._buildTimelineItemProps(item, payload, multiCamera, L),
-                                  ),
-                                )}
+                                ${group.items.map((item) => renderTimelineItem(item, rowCtx))}
                               </div>
                             `
                             : nothing
@@ -1805,7 +1165,17 @@ export class KrautControlJournalCard extends LitElement {
         }
         </div>
       </ha-card>
-      ${this._renderLightbox(payload, L)}
+      ${renderLightbox({
+        lightboxCtrl: this._lightboxCtrl,
+        composerCtrl: this._composerCtrl,
+        timeline: allItems,
+        mediaUrls: this._mediaUrls,
+        mediaFailed: this._mediaLoader.hasFailed(this._lightboxCtrl.media?.path),
+        labels: L,
+        onEditFullEntry: (entryId) => this._editFullEntryFromLightbox(payload, entryId),
+        onImageError: (path) => this._mediaLoader.onImageError(path),
+        onRetryMedia: (path) => this._mediaLoader.retry(path),
+      })}
     `;
   }
 }

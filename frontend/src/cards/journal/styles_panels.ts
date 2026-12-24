@@ -48,13 +48,13 @@ export const JOURNAL_PANELS_STYLES = css`
 
   .jr-panel-title ha-icon {
     --mdc-icon-size: 18px;
-    color: var(--jr-primary-icon);
+    color: var(--kc-primary-icon);
   }
 
   .jr-panel-sub {
     font-size: var(--kc-font-xs);
     font-weight: 500;
-    color: var(--jr-muted-on-subtle);
+    color: var(--kc-text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -87,7 +87,7 @@ export const JOURNAL_PANELS_STYLES = css`
     margin-top: 4px;
     font-size: var(--kc-font-xs);
     line-height: 1.35;
-    color: var(--jr-muted-on-subtle);
+    color: var(--kc-text-muted);
   }
 
   .jr-backdate-box {
@@ -117,7 +117,7 @@ export const JOURNAL_PANELS_STYLES = css`
     border: none;
     border-radius: var(--kc-radius-s);
     background: transparent;
-    color: var(--jr-primary-text);
+    color: var(--kc-primary-text);
     font-family: inherit;
     font-size: var(--kc-font-xs);
     font-weight: 600;
@@ -201,87 +201,7 @@ export const JOURNAL_PANELS_STYLES = css`
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-subtle);
-    font-size: var(--kc-font-s);
-    line-height: 1.5;
-    color: var(--primary-text-color);
-    overflow-wrap: break-word;
-  }
-
-  .jr-ai-body-md > :first-child {
-    margin-top: 0;
-  }
-
-  .jr-ai-body-md > :last-child {
-    margin-bottom: 0;
-  }
-
-  .jr-ai-body-md h3,
-  .jr-ai-body-md h4 {
-    margin: 10px 0 4px;
-    font-size: var(--kc-font-m);
-    font-weight: 600;
-  }
-
-  .jr-ai-body-md ul,
-  .jr-ai-body-md ol {
-    margin: 4px 0;
-    padding-inline-start: 18px;
-  }
-
-  .jr-ai-body-md blockquote {
-    margin: 6px 0;
-    padding: 6px 10px;
-    border-inline-start: 3px solid #7e57c2;
-    background: var(--kc-surface-card);
-    color: var(--secondary-text-color);
-  }
-
-  .jr-ai-body-md a {
-    color: var(--jr-primary-text);
-    text-decoration: underline;
-    overflow-wrap: anywhere;
-  }
-
-  .jr-ai-body-md code {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 0.875em;
-    padding: 1px 4px;
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--primary-text-color) 7%, transparent);
-  }
-
-  .jr-ai-body-md .ai-md-code {
-    margin: 6px 0;
-    padding: 8px 10px;
-    border-radius: var(--kc-radius-s);
-    background: color-mix(in srgb, var(--primary-text-color) 6%, transparent);
-    overflow-x: auto;
-    max-width: 100%;
-    font-size: var(--kc-font-xs);
-    line-height: 1.45;
-  }
-
-  .jr-ai-body-md .ai-md-code code {
-    padding: 0;
-    background: none;
-  }
-
-  .jr-ai-body-md .ai-md-table-wrap {
-    overflow-x: auto;
-    margin: 6px 0;
-  }
-
-  .jr-ai-body-md table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: var(--kc-font-xs);
-  }
-
-  .jr-ai-body-md th,
-  .jr-ai-body-md td {
-    padding: 4px 8px;
-    border-bottom: 1px solid var(--kc-divider);
-    text-align: start;
+    --kc-md-quote-accent: #7e57c2;
   }
 
   .jr-ai-provenance {
@@ -313,7 +233,7 @@ export const JOURNAL_PANELS_STYLES = css`
 
   .jr-ai-prov-list dt {
     font-weight: 600;
-    color: var(--jr-muted-on-subtle);
+    color: var(--kc-text-muted);
   }
 
   .jr-ai-prov-list dd {
@@ -367,7 +287,7 @@ export const JOURNAL_PANELS_STYLES = css`
     min-height: 31px;
     border-style: dashed;
     background: transparent;
-    color: var(--jr-muted-on-subtle);
+    color: var(--kc-text-muted);
     font-weight: 600;
     --mdc-icon-size: 14px;
     transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
@@ -417,7 +337,7 @@ export const JOURNAL_PANELS_STYLES = css`
   }
 
   .jr-photo-opts .kc-btn-secondary.is-active ha-icon {
-    color: var(--jr-primary-icon);
+    color: var(--kc-primary-icon);
   }
 
   .jr-form-btns {
@@ -486,7 +406,7 @@ export const JOURNAL_PANELS_STYLES = css`
   .jr-export-scope-label {
     font-size: var(--kc-font-xs);
     font-weight: 600;
-    color: var(--jr-muted-on-subtle);
+    color: var(--kc-text-muted);
   }
 
   .jr-export-actions {
@@ -536,10 +456,6 @@ export const JOURNAL_PANELS_STYLES = css`
   .jr-lb-icon-btn {
     width: 34px;
     height: 34px;
-  }
-
-  .jr-lb-icon-btn.is-starred ha-icon {
-    color: var(--kc-warn-accent);
   }
 
   .jr-lb-note-btn {

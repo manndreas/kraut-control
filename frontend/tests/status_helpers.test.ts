@@ -3,20 +3,22 @@ import { test } from "vitest";
 import {
   collectActiveAlerts,
   collectActiveTimers,
+  resolveAlertMeta,
+  resolveAlertTooltip,
+  resolveEffectiveCardTone,
+  shouldShowResumeAction,
+} from "../src/cards/status/helpers.ts";
+import { STATUS_CARD_I18N } from "../src/generated/i18n/status_card.ts";
+import { splitTrailingWordForWrap } from "../src/shared/format.ts";
+import {
   formatPriorityBadge,
   formatRemainingCountdown,
   isRedundantSubtitle,
   resolveActionHintChip,
-  resolveAlertMeta,
-  resolveAlertTooltip,
   resolveClimateConflictChip,
-  resolveEffectiveCardTone,
   resolveLimitedSettingsChip,
   resolveStatusPresentation,
-  shouldShowResumeAction,
-  splitTrailingWordForWrap,
-} from "../src/cards/status/helpers.ts";
-import { STATUS_CARD_I18N } from "../src/generated/i18n/status_card.ts";
+} from "../src/shared/status.ts";
 
 const EN = STATUS_CARD_I18N.en;
 const DE = STATUS_CARD_I18N.de;

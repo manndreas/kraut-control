@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from custom_components.kraut_control.adapters import (
     AcInfinityUisAdapter,
     ManualOverrideTracker,
+    NumberActuatorAdapter,
     SwitchActuatorAdapter,
     WriteGuardConfig,
     build_tent_adapters,
@@ -431,7 +432,7 @@ async def test_uis_p0_cutoff_min_dim_and_discovery_guards(hass: HomeAssistant) -
     from homeassistant.helpers import entity_registry as er
     from pytest_homeassistant.common import MockConfigEntry
 
-    from custom_components.kraut_control.adapters.factory import discover_uis_mode_select
+    from custom_components.kraut_control.adapters.discovery import discover_uis_mode_select
     from custom_components.kraut_control.const import CONF_MIN_DIM_PERCENT
 
     calls = register_recording_services(
@@ -596,7 +597,8 @@ async def test_uis_p0_cutoff_min_dim_and_discovery_guards(hass: HomeAssistant) -
     )
     built_light = built["number.grow_bar_dimmer"]
     assert isinstance(built_light, AcInfinityUisAdapter)
-    assert built_light._min_dim_percent == 25.0
+    assert isinstance(built_light.control_adapter, NumberActuatorAdapter)
+    assert built_light.control_adapter._min_dim_percent == 25.0
 
 
 async def test_uis_german_suffixes_port_matching_and_exponential_backoff(

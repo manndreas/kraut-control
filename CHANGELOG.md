@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Sidebar sync on setting updates:** Changing `autoflower_hours_on`,
+  `propagation_dome_used`, or `camera_view` now refreshes the managed sidebar
+  dashboard automatically via the Settings Catalog `sync_sidebar` flag (and
+  avoids duplicate sidebar sync / frontend refresh calls when editing via the
+  Settings Hub).
+- **Shared Lung-Room rename & sibling sync:** Reconfiguring or validating a
+  shared Lung Room now uses the same normalized `lung_room_key` helper across
+  flows and sibling sync, preventing missed sibling updates or false name
+  collisions on edge-case room names.
+- **Settings Hub pump power sensors:** Configured irrigation-zone pump power
+  sensors (`pump_power_sensor`) are now included in the Settings Hub power
+  sensors summary alongside tent and device-binding power meters.
+- **AI Grow Check RGBA camera frames:** Multi-view / `image.*` camera frames
+  with an alpha channel (RGBA) now composite cleanly onto RGB during JPEG
+  encoding via the shared `encode_snapshot_jpeg` pipeline.
+- **Grow Journal search & Settings Hub portability UX:** Grow Journal timeline
+  and photo search now supports German umlaut folding (`ue`/`u` ↔ `ü`) and
+  multi-word token matching; Settings Hub export filenames normalize umlauts
+  cleanly (`NFKD`); and *Copy JSON* now includes an HTTP LAN clipboard
+  fallback.
+- **Blueprints:** Removed the stale note claiming `action_hint_active` must be
+  manually enabled in `critical_safety_alerts.yaml`, and simplified
+  `ai_grow_check.yaml` now that `kraut_control.analyze_growbox` accepts blank
+  or `None` optional `ai_task_entity` values.
+
 ## [0.14.0] - 2026-12-24
 
 ### Added

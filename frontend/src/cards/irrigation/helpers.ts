@@ -8,6 +8,7 @@ import {
   formatDecimal,
   formatDuration,
   formatRelativeAge,
+  formatRemainingFromIso,
   isGermanLang,
 } from "../../shared/format.ts";
 import type { IrrigationSeverity, IrrigationZonePayload, NumberBand } from "../../types.ts";
@@ -172,12 +173,10 @@ export function formatRemainingCountdown(
   nowMs: number,
   lang = "en",
 ): string | null {
-  if (!targetIso) return null;
-  const endMs = Date.parse(targetIso);
-  if (!Number.isFinite(endMs)) return null;
-  const remSec = Math.ceil((endMs - nowMs) / 1000);
-  if (remSec <= 0) return null;
-  return formatDuration(remSec, lang, { style: "compact", includeSeconds: true });
+  return formatRemainingFromIso(targetIso, nowMs, lang, {
+    style: "compact",
+    includeSeconds: true,
+  });
 }
 
 /**
@@ -189,13 +188,10 @@ export function formatIntervalRemaining(
   nowMs: number,
   lang = "en",
 ): "soon" | string | null {
-  if (!targetIso) return null;
-  const endMs = Date.parse(targetIso);
-  if (!Number.isFinite(endMs)) return null;
-  const remSec = Math.ceil((endMs - nowMs) / 1000);
-  if (remSec <= 0) return null;
-  if (remSec < 60) return "soon";
-  return formatDuration(Math.ceil(remSec / 60) * 60, lang, { style: "compact" });
+  return formatRemainingFromIso(targetIso, nowMs, lang, {
+    style: "compact",
+    lessThanMinuteLabel: "soon",
+  });
 }
 
 /** Format an ISO past timestamp as a concise localized relative age string. */

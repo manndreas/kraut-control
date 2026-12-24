@@ -8,8 +8,6 @@ from typing import Any
 from homeassistant.components.climate import ClimateEntityFeature, HVACMode
 from homeassistant.const import (
     ATTR_ENTITY_ID,
-    STATE_UNAVAILABLE,
-    STATE_UNKNOWN,
     UnitOfTemperature,
 )
 from homeassistant.core import HomeAssistant, State
@@ -17,10 +15,10 @@ from homeassistant.util.unit_conversion import TemperatureConverter
 
 from ..engine.models import ActuatorCommand, ActuatorRole
 from ._helpers import attr_float, finite_num, supported_features
-from .base import AdapterWriteResult, HardwareAdapter, UiCapabilityKind
+from .base import AdapterWriteResult, SingleEntityAdapter, UiCapabilityKind
 
 
-class ClimateActuatorAdapter(HardwareAdapter):
+class ClimateActuatorAdapter(SingleEntityAdapter):
     """Native ``climate.*`` entity adapter (split ACs, heaters, TRVs, dry-mode units)."""
 
     def __init__(
@@ -32,9 +30,8 @@ class ClimateActuatorAdapter(HardwareAdapter):
         supports_dry: bool = False,
         **kwargs: Any,
     ) -> None:
-        self._entity_id = entity_id
         self._dual_mode = dual_mode
-        super().__init__(hass, **kwargs)
+        super().__init__(hass, entity_id=entity_id, **kwargs)
         self._supports_dry = supports_dry or (self._role is ActuatorRole.DEHUMIDIFIER)
 
     @property
@@ -54,10 +51,6 @@ class ClimateActuatorAdapter(HardwareAdapter):
         """Update resolved climate role & dual-mode flag once live capabilities arrive."""
         self._role = role
         self._dual_mode = dual_mode
-
-    @property
-    def watched_entity_ids(self) -> tuple[str, ...]:
-        return (self._entity_id,)
 
     def _target_hvac_mode(self, role: ActuatorRole | None = None) -> HVACMode:
         effective_role = self._role if role is None else role
@@ -190,8 +183,8 @@ class ClimateActuatorAdapter(HardwareAdapter):
         return None
 
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
-        state = self._hass.states.get(self._entity_id)
-        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        state = self._live_state()
+        if state is None:
             return False, None, None
         if self._dual_mode:
             is_on = state.state in (
@@ -229,8 +222,8 @@ class ClimateActuatorAdapter(HardwareAdapter):
         return is_on, temp, state.last_changed
 
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
-        state = self._hass.states.get(self._entity_id)
-        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        state = self._live_state()
+        if state is None:
             return False
         deadband = self._temp_deadband(state)
         if not command.turn_on:

@@ -1,13 +1,14 @@
 /**
  * Lit `ReactiveController` managing the unified Grow Journal Lightbox dialog:
- * photo/timelapse opening, keyboard navigation (Escape, Tab focus trap,
- * ArrowLeft/ArrowRight), delete-confirmation sub-state, trigger focus
- * restoration, and live push reconciliation when entries/media change.
+ * photo/timelapse opening, delete-confirmation sub-state, quick-caption draft,
+ * and live push reconciliation when entries/media change. Delegates modal
+ * keyboard handling (`Escape`, `Tab` focus trap, `ArrowLeft`/`ArrowRight`) and
+ * focus restoration to the shared `MediaLightboxController`.
  */
 
 import type { ReactiveController, ReactiveControllerHost } from "lit";
 
-import { trapDialogFocus } from "../../components/media_lightbox.ts";
+import { MediaLightboxController } from "../../controllers/media_lightbox.ts";
 import type { JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
 import type {
   JournalCameraMeta,
@@ -38,53 +39,41 @@ export interface JournalLightboxOptions {
 export class JournalLightboxController implements ReactiveController {
   private readonly _host: JournalLightboxHost;
   private readonly _options: JournalLightboxOptions;
-  private _media: LightboxMedia | null = null;
+  private readonly _dialog: MediaLightboxController<LightboxMedia>;
   private _snapshotList: JournalSnapshotItem[] | null = null;
   private _confirmDelete = false;
   private _actionError = "";
   private _noteDraft = "";
   private _noteDirty = false;
-  private _trigger: HTMLElement | null = null;
-  private _focusSeq = 0;
-
-  private readonly _onKeyDown = (ev: KeyboardEvent): void => {
-    if (!this._media) return;
-    if (ev.key === "Escape") {
-      ev.preventDefault();
-      ev.stopPropagation();
-      if (this._confirmDelete) {
-        this.cancelConfirmDelete(true);
-        return;
-      }
-      this.close();
-      return;
-    }
-    if (ev.key === "Tab") {
-      this._trapFocus(ev);
-      return;
-    }
-    if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
-    const active = this._safeShadowActiveElement();
-    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
-      return;
-    }
-    if (ev.key === "ArrowLeft" && this._media.snapshotIndex != null) {
-      ev.preventDefault();
-      this.step(-1);
-    } else if (ev.key === "ArrowRight" && this._media.snapshotIndex != null) {
-      ev.preventDefault();
-      this.step(1);
-    }
-  };
 
   constructor(host: JournalLightboxHost, options: JournalLightboxOptions) {
     this._host = host;
     this._options = options;
+    this._dialog = new MediaLightboxController<LightboxMedia>(host, {
+      dialogSelector: ".jr-lightbox-dialog",
+      closeSelector: '[data-close-lightbox="true"]',
+      returnFallbackSelector:
+        '[data-capture-snapshot="true"], #jr-run-select, [data-toggle-composer="true"]',
+      canStep: (m) => m.snapshotIndex != null,
+      onStep: (delta) => this.step(delta),
+      onEscape: () => {
+        if (this._confirmDelete) {
+          this.cancelConfirmDelete(true);
+          return true;
+        }
+        return false;
+      },
+      onClose: () => {
+        this._snapshotList = null;
+        this._confirmDelete = false;
+        this._actionError = "";
+      },
+    });
     host.addController(this);
   }
 
   get media(): LightboxMedia | null {
-    return this._media;
+    return this._dialog.media;
   }
 
   get activeSnapshots(): readonly JournalSnapshotItem[] {
@@ -111,17 +100,8 @@ export class JournalLightboxController implements ReactiveController {
   dismissActionError(): void {
     if (!this._actionError) return;
     this._actionError = "";
-    const focusSeq = ++this._focusSeq;
     this._host.requestUpdate();
-    void this._host.updateComplete.then(() => {
-      if (!this._host.isConnected || focusSeq !== this._focusSeq || this._media === null) {
-        return;
-      }
-      const closeBtn = this._host.shadowRoot?.querySelector<HTMLElement>(
-        '[data-close-lightbox="true"]',
-      );
-      closeBtn?.focus?.();
-    });
+    this._dialog.focusWhileOpen('[data-close-lightbox="true"]');
   }
 
   setNoteDraft(value: string): void {
@@ -131,63 +111,43 @@ export class JournalLightboxController implements ReactiveController {
   }
 
   markNoteSaved(entryId: string, value: string): void {
-    if (this._media?.entryId !== entryId) return;
+    if (this._dialog.media?.entryId !== entryId) return;
     this._noteDraft = value;
     this._noteDirty = false;
     this._host.requestUpdate();
   }
 
   hostConnected(): void {
-    if (typeof window !== "undefined") {
-      window.addEventListener("keydown", this._onKeyDown, true);
-    }
+    this._dialog.hostConnected();
   }
 
   hostDisconnected(): void {
-    if (typeof window !== "undefined") {
-      window.removeEventListener("keydown", this._onKeyDown, true);
-    }
+    this._dialog.hostDisconnected();
   }
 
   toggleConfirmDelete(): void {
     this._confirmDelete = !this._confirmDelete;
-    const focusSeq = ++this._focusSeq;
     const targetSelector = this._confirmDelete
       ? '[data-confirm-lightbox-cancel="true"]'
       : '[data-lightbox-delete="true"]';
     this._host.requestUpdate();
-    void this._host.updateComplete.then(() => {
-      if (!this._host.isConnected || focusSeq !== this._focusSeq || this._media === null) {
-        return;
-      }
-      this._host.shadowRoot?.querySelector<HTMLElement>(targetSelector)?.focus?.();
-    });
+    this._dialog.focusWhileOpen(targetSelector);
   }
 
   cancelConfirmDelete(restoreFocus = true): void {
     if (!this._confirmDelete) return;
     this._confirmDelete = false;
-    const focusSeq = ++this._focusSeq;
     this._host.requestUpdate();
-    if (!restoreFocus) return;
-    void this._host.updateComplete.then(() => {
-      if (!this._host.isConnected || focusSeq !== this._focusSeq || this._media === null) {
-        return;
-      }
-      this._host.shadowRoot?.querySelector<HTMLElement>('[data-lightbox-delete="true"]')?.focus?.();
-    });
+    if (restoreFocus) {
+      this._dialog.focusWhileOpen('[data-lightbox-delete="true"]');
+    }
   }
 
   /** Reset state silently without focus restoration (e.g. on run switch). */
   reset(): void {
-    this._media = null;
-    this._snapshotList = null;
-    this._confirmDelete = false;
-    this._actionError = "";
     this._noteDraft = "";
     this._noteDirty = false;
-    this._trigger = null;
-    this._host.requestUpdate();
+    this._dialog.reset();
   }
 
   openSnapshot(index: number): void {
@@ -214,7 +174,7 @@ export class JournalLightboxController implements ReactiveController {
     );
     this._noteDraft = owningEntry?.text ?? snap.note ?? "";
     this._noteDirty = false;
-    this._setMedia({
+    this._openMedia({
       path: snap.image_url,
       entryId: snap.entry_id || null,
       filePath: snap.file_path || null,
@@ -247,7 +207,7 @@ export class JournalLightboxController implements ReactiveController {
     const ts = formatJournalTimestamp(matchedMedia?.captured_at || item.timestamp_utc, lang);
     this._noteDraft = item.text || "";
     this._noteDirty = false;
-    this._setMedia({
+    this._openMedia({
       path: targetUrl,
       entryId: item.entry_id || null,
       filePath: matchedMedia?.file_path || null,
@@ -267,7 +227,7 @@ export class JournalLightboxController implements ReactiveController {
     const L = this._options.getLabels();
     this._noteDraft = "";
     this._noteDirty = false;
-    this._setMedia({
+    this._openMedia({
       path: tlUrl,
       entryId: null,
       filePath: null,
@@ -284,7 +244,7 @@ export class JournalLightboxController implements ReactiveController {
     const L = this._options.getLabels();
     this._noteDraft = "";
     this._noteDirty = false;
-    this._setMedia({
+    this._openMedia({
       path: tlUrl,
       entryId: null,
       filePath: null,
@@ -295,7 +255,7 @@ export class JournalLightboxController implements ReactiveController {
   }
 
   step(delta: number): void {
-    const cur = this._media;
+    const cur = this._dialog.media;
     const snaps = this.activeSnapshots;
     if (!cur || cur.snapshotIndex == null || snaps.length < 2) return;
     const nextIdx = (cur.snapshotIndex + delta + snaps.length) % snaps.length;
@@ -303,28 +263,7 @@ export class JournalLightboxController implements ReactiveController {
   }
 
   close(restoreFocus = true): void {
-    this._media = null;
-    this._snapshotList = null;
-    this._confirmDelete = false;
-    this._actionError = "";
-    const prev = this._trigger;
-    this._trigger = null;
-    const focusSeq = ++this._focusSeq;
-    this._host.requestUpdate();
-    if (!restoreFocus) return;
-    void this._host.updateComplete.then(() => {
-      if (!this._host.isConnected || focusSeq !== this._focusSeq || this._media !== null) {
-        return;
-      }
-      if (prev?.isConnected && typeof prev.focus === "function") {
-        prev.focus();
-        return;
-      }
-      const fallback = this._host.shadowRoot?.querySelector<HTMLElement>(
-        '[data-capture-snapshot="true"], #jr-run-select, [data-toggle-composer="true"]',
-      );
-      fallback?.focus?.();
-    });
+    this._dialog.close(restoreFocus);
   }
 
   /** Re-index or close open Lightbox after a live payload update shifts/removes entries or photos. */
@@ -332,7 +271,8 @@ export class JournalLightboxController implements ReactiveController {
     snapshots: readonly JournalSnapshotItem[],
     timeline: readonly JournalTimelineItem[],
   ): void {
-    if (!this._media) return;
+    const lb = this._dialog.media;
+    if (!lb) return;
     if (this._snapshotList) {
       const byFilePath = new Map(snapshots.map((s) => [s.file_path, s]));
       const byUrl = new Map(
@@ -342,7 +282,6 @@ export class JournalLightboxController implements ReactiveController {
         .map((item) => byFilePath.get(item.file_path) ?? byUrl.get(item.image_url))
         .filter((item): item is JournalSnapshotItem => Boolean(item));
     }
-    const lb = this._media;
     const activeList = this._snapshotList ?? snapshots;
 
     if (lb.snapshotIndex != null) {
@@ -430,7 +369,7 @@ export class JournalLightboxController implements ReactiveController {
     };
 
     const entryChanged = nextEntryId !== lb.entryId;
-    let changed =
+    const mediaChanged =
       nextMedia.snapshotIndex !== lb.snapshotIndex ||
       entryChanged ||
       nextMedia.title !== lb.title ||
@@ -440,56 +379,25 @@ export class JournalLightboxController implements ReactiveController {
       nextMedia.source !== lb.source ||
       nextMedia.path !== lb.path ||
       nextMedia.filePath !== lb.filePath;
-    if (changed) {
-      this._media = nextMedia;
-    }
     if (entryChanged) {
       this._noteDirty = false;
       this._confirmDelete = false;
     }
     const serverText = entry?.text ?? snap?.note ?? "";
-    if (!this._noteDirty && serverText !== this._noteDraft) {
+    const noteChanged = !this._noteDirty && serverText !== this._noteDraft;
+    if (noteChanged) {
       this._noteDraft = serverText;
-      changed = true;
     }
-    if (changed) this._host.requestUpdate();
-  }
-
-  private _safeShadowActiveElement(): HTMLElement | null {
-    try {
-      return (this._host.shadowRoot?.activeElement as HTMLElement | null) ?? null;
-    } catch {
-      return null;
+    if (mediaChanged) {
+      this._dialog.update(nextMedia);
+    } else if (noteChanged) {
+      this._host.requestUpdate();
     }
   }
 
-  private _setMedia(media: LightboxMedia): void {
-    const wasClosed = !this._media;
-    if (wasClosed) {
-      const active =
-        this._safeShadowActiveElement() ||
-        (typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null);
-      this._trigger = active;
-    }
+  private _openMedia(media: LightboxMedia): void {
     this._confirmDelete = false;
     this._actionError = "";
-    this._media = media;
-    this._host.requestUpdate();
-    if (!wasClosed) return;
-    const focusSeq = ++this._focusSeq;
-    void this._host.updateComplete.then(() => {
-      if (!this._host.isConnected || focusSeq !== this._focusSeq || this._media === null) {
-        return;
-      }
-      const closeBtn = this._host.shadowRoot?.querySelector<HTMLElement>(
-        '[data-close-lightbox="true"]',
-      );
-      closeBtn?.focus?.();
-    });
-  }
-
-  private _trapFocus(ev: KeyboardEvent): void {
-    const dialog = this._host.shadowRoot?.querySelector<HTMLElement>(".jr-lightbox-dialog") ?? null;
-    trapDialogFocus(this._host.shadowRoot, dialog, ev);
+    this._dialog.open(media);
   }
 }

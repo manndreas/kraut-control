@@ -8,7 +8,6 @@ from functools import lru_cache
 from typing import Final
 
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from ...cameras import (
@@ -33,7 +32,7 @@ from ...const import (
     JOURNAL_TAG_TRICHOME_CHECK,
     JOURNAL_TAG_WATERING_FEEDING,
 )
-from ...i18n import normalize_language, t_or, t_section
+from ...i18n import t_or, t_section
 from ...identifiers import entry_display_name, friendly_entity_name
 from ...models import KrautControlConfigEntry
 from ...persistence import (
@@ -46,6 +45,7 @@ from ...persistence import (
 from ...runs.journal import journal_entry_to_dict
 from ...runs.metrics import compute_run_summary_view, resolve_run_display_name
 from ...runs.repository import ACTIVE_RUN_SELECTOR, runs_of
+from ...runs.snapshot_service import find_persisted_archived_timelapse
 from ...runs.snapshots import (
     ProjectedRunMedia,
     filter_timelapse_media,
@@ -64,12 +64,7 @@ from ..schemas import (
     JournalTagMeta,
     JournalTimelineItem,
 )
-from .common import (
-    _build_entry_entity_map,
-    _lookup_entity_id,
-    _not_found_empty_message,
-    _resolve_entry_for_widget,
-)
+from .common import _resolve_entry_for_widget, resolve_widget_context
 
 _JOURNAL_TAG_ICONS: Final[dict[str, str]] = {
     JOURNAL_TAG_NOTE: "mdi:note-text-outline",
@@ -221,19 +216,6 @@ def resolve_active_timelapse_rel_paths(
     return tuple(paths)
 
 
-def _primary_archived_timelapse(
-    run: LastRunSummary,
-    *,
-    primary_camera_id: str | None = None,
-) -> str | None:
-    tl_map = dict(run.timelapse_paths)
-    if primary_camera_id is not None and primary_camera_id in tl_map:
-        return tl_map[primary_camera_id]
-    if "primary" in tl_map:
-        return tl_map["primary"]
-    return next((p for p in tl_map.values() if p.endswith("/timelapse.gif")), None)
-
-
 def _primary_timelapse_eligible_count(
     journal: Sequence[RunJournalEntry],
     *,
@@ -372,7 +354,11 @@ def _build_archived_run_summary(
     primary_camera_id: str | None = None,
     configured_cameras: tuple[ConfiguredCamera, ...] = (),
 ) -> JournalRunSummary:
-    tl_rel = _primary_archived_timelapse(run, primary_camera_id=primary_camera_id)
+    tl_rel = find_persisted_archived_timelapse(
+        run.timelapse_paths,
+        effective_cam_id=primary_camera_id,
+        is_primary=True,
+    )
     has_tl = bool(tl_rel)
     default_tl_rel = tl_rel or timelapse_rel_path_for_run(gb_name, run.run_id)
     snap_count, eligible_tl_count = _archived_run_media_counts(run, configured_cameras)
@@ -443,9 +429,6 @@ def _build_camera_meta_list(
 ) -> list[JournalCameraMeta]:
     """Build ordered camera metadata with per-camera snapshot counts and timelapse URLs."""
     configured_by_id = {cam.entity_id: cam for cam in configured_cameras}
-    archived_tl_map = (
-        dict(selected_archived.timelapse_paths) if selected_archived is not None else {}
-    )
     buckets = group_media_by_camera(
         selected_journal,
         configured_cameras=configured_cameras,
@@ -472,12 +455,15 @@ def _build_camera_meta_list(
             has_tl = canonical_tl in existing_active_tl_paths
             tl_rel: str | None = canonical_tl if has_tl else None
         else:
-            persisted = archived_tl_map.get(bucket.camera_id)
-            if persisted is None and bucket.is_primary and selected_archived is not None:
-                persisted = _primary_archived_timelapse(
-                    selected_archived,
-                    primary_camera_id=bucket.camera_id,
+            persisted = (
+                find_persisted_archived_timelapse(
+                    selected_archived.timelapse_paths,
+                    effective_cam_id=bucket.camera_id,
+                    is_primary=bucket.is_primary,
                 )
+                if selected_archived is not None
+                else None
+            )
             has_tl = bool(persisted)
             tl_rel = persisted
         cameras_meta.append(
@@ -485,7 +471,6 @@ def _build_camera_meta_list(
                 "entity_id": bucket.camera_id,
                 "label": label,
                 "slug": bucket.slug,
-                "is_primary": bucket.is_primary,
                 "snapshot_count": len(bucket.media),
                 "has_timelapse": has_tl,
                 "timelapse_url": _snapshot_api_url(entry_id, tl_rel) if has_tl else None,
@@ -509,26 +494,25 @@ def build_journal_response(
     active_timelapse_rel_paths: set[str] | None = None,
 ) -> JournalPayload:
     """Build unified grow-journal, photo-gallery, and run-history payload for ``kraut_control/journal``."""
-    resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
-    dash_labels = t_section(resolved_lang, "dashboard")
-    card_labels = t_section(resolved_lang, "backend_widgets.journal")
-
-    entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
-    if entry is None:
+    ctx, resolved_lang, empty_msg = resolve_widget_context(
+        hass, language=language, growbox=growbox, entity_id=entity_id
+    )
+    if ctx is None:
         return {
             "found": False,
             "language": resolved_lang,
-            "empty_message": _not_found_empty_message(growbox, dash_labels),
+            "empty_message": empty_msg,
             "runs": [],
             "timeline": [],
             "snapshots": [],
         }
 
-    coord = entry.runtime_data.coordinator
+    card_labels = t_section(resolved_lang, "backend_widgets.journal")
+    entry = ctx.entry
+    coord = ctx.coordinator
     state = coord.stored_state
-    entity_reg = er.async_get(hass)
     now_utc = dt_util.utcnow()
-    gb_name = entry_display_name(entry)
+    gb_name = ctx.growbox
     currency = str(getattr(hass.config, "currency", None) or "EUR")
 
     timelapse_enabled = bool(
@@ -628,18 +612,13 @@ def build_journal_response(
         for ph in selected_phases
     ]
 
-    entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
     return {
         "found": True,
         "entry_id": entry.entry_id,
         "growbox": gb_name,
         "language": resolved_lang,
-        "status_entity_id": _lookup_entity_id(
-            entity_reg, entry.entry_id, "status", entity_map=entity_map
-        ),
-        "phase_entity_id": _lookup_entity_id(
-            entity_reg, entry.entry_id, "growth_phase", entity_map=entity_map
-        ),
+        "status_entity_id": ctx.entity_id("status"),
+        "phase_entity_id": ctx.entity_id("growth_phase"),
         "has_camera": has_camera,
         "cameras": cameras_meta,
         "is_lights_on": coord.is_currently_lights_on(),

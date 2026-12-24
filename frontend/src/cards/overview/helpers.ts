@@ -1,27 +1,21 @@
 /**
- * Pure formatting, tone, icon, and camera-URL helpers for
+ * Pure formatting, icon, timer, and alert-routing helpers for
  * `custom:kraut-control-overview-card`.
  */
 
-import { resolveCameraPreviewUrl } from "../../shared/camera.ts";
 import {
   formatCompactDecimal,
   formatDecimal,
   formatPercent,
   isGermanLang,
 } from "../../shared/format.ts";
-import { phaseAccentColor, type RunTone, stabilityTone } from "../../shared/phases.ts";
+import type { RunTone } from "../../shared/phases.ts";
 import {
-  formatPriorityBadge,
+  escalateStatusTone,
   formatRemainingCountdown,
-  isRedundantSubtitle,
-  resolveActionHintChip,
-  resolveClimateConflictChip,
-  resolveLimitedSettingsChip,
-  resolveStatusPresentation,
+  resolveAlertMeta,
+  resolveStatusTimerMeta,
   type StatusLocaleStrings,
-  type StatusTone,
-  splitTrailingWordForWrap,
 } from "../../shared/status.ts";
 import type {
   NumberBand,
@@ -31,19 +25,7 @@ import type {
   OverviewTimerKind,
 } from "../../types.ts";
 
-export {
-  formatPriorityBadge,
-  formatRemainingCountdown,
-  isRedundantSubtitle,
-  phaseAccentColor,
-  resolveActionHintChip,
-  resolveCameraPreviewUrl,
-  resolveClimateConflictChip,
-  resolveLimitedSettingsChip,
-  resolveStatusPresentation,
-  splitTrailingWordForWrap,
-  stabilityTone,
-};
+export { escalateStatusTone as resolveOverviewCardTone };
 
 export interface OverviewCardConfig {
   type?: string;
@@ -68,45 +50,9 @@ export interface OverviewTargetBandParts {
   unit: string;
 }
 
-const _CALM_TONES = new Set<StatusTone>(["green", "blue", "cyan", "grey"]);
-
-/** Escalate the outer overview card accent strip when active alerts have higher severity. */
-export function resolveOverviewCardTone(
-  baseTone: StatusTone,
-  alerts: readonly OverviewAlertItem[] | undefined,
-): StatusTone {
-  if (!alerts || alerts.length === 0) return baseTone;
-  if (alerts.some((a) => a.severity === "error")) return "red";
-  if (alerts.some((a) => a.severity === "warning") && _CALM_TONES.has(baseTone)) {
-    return "amber";
-  }
-  return baseTone;
-}
-
 /** Return the semantic MDI icon for an overview alert kind. */
 export function resolveOverviewAlertIcon(kind: OverviewAlertKind): string {
-  switch (kind) {
-    case "dark_period_light_leak":
-      return "mdi:lightbulb-alert-outline";
-    case "device_fault":
-      return "mdi:alert-circle-outline";
-    case "condensation_risk":
-      return "mdi:water-alert-outline";
-    case "lung_room_mold_risk":
-      return "mdi:home-alert-outline";
-    case "irrigation_lockout":
-      return "mdi:water-off-outline";
-    case "leak_sensor_unavailable":
-      return "mdi:pipe-disconnected";
-    case "reservoir_nutrient_drift":
-      return "mdi:flask-outline";
-    case "sensor_degraded":
-      return "mdi:thermometer-alert";
-    case "curing_burp_needed":
-      return "mdi:bottle-tonic-outline";
-    case "carbon_filter_replace":
-      return "mdi:air-filter";
-  }
+  return resolveAlertMeta(kind).icon;
 }
 
 /** Return the semantic MDI icon for a read-only operating mode pill. */
@@ -155,11 +101,6 @@ export function overviewStabilityIcon(tone: RunTone): string {
   }
 }
 
-/** Trim trailing `.0` / `,0` when a target-band bound is an integer so mobile tiles stay crisp. */
-export function formatCompactBound(value: number, maxDecimals: number, lang: string): string {
-  return formatCompactDecimal(value, maxDecimals, lang);
-}
-
 /** Format a live climate KPI reading (`25.4 °C`, `54.0%`, `1.25 kPa`). */
 export function formatOverviewMetricValue(
   metric: "temp" | "rh" | "vpd",
@@ -185,18 +126,18 @@ export function formatOverviewTargetBandParts(
   if (!band || !Number.isFinite(band[0]) || !Number.isFinite(band[1])) return null;
   if (metric === "temp") {
     return {
-      range: `${formatCompactBound(band[0], 1, lang)}–${formatCompactBound(band[1], 1, lang)}`,
+      range: `${formatCompactDecimal(band[0], 1, lang)}–${formatCompactDecimal(band[1], 1, lang)}`,
       unit: " °C",
     };
   }
   if (metric === "rh") {
     return {
-      range: `${formatCompactBound(band[0], 1, lang)}–${formatCompactBound(band[1], 1, lang)}`,
+      range: `${formatCompactDecimal(band[0], 1, lang)}–${formatCompactDecimal(band[1], 1, lang)}`,
       unit: isGermanLang(lang) ? "\u00a0%" : "%",
     };
   }
   return {
-    range: `${formatCompactBound(band[0], 2, lang)}–${formatCompactBound(band[1], 2, lang)}`,
+    range: `${formatCompactDecimal(band[0], 2, lang)}–${formatCompactDecimal(band[1], 2, lang)}`,
     unit: " kPa",
   };
 }
@@ -224,7 +165,7 @@ export function formatOverviewWholePct(value: number | null | undefined, lang: s
 /** Format drying equilibrium hours compactly (`14` or `14.5`). */
 export function formatOverviewHours(hours: number, lang: string): string {
   if (!Number.isFinite(hours)) return "0";
-  return formatCompactBound(hours, 1, lang);
+  return formatCompactDecimal(hours, 1, lang);
 }
 
 /** Resolve active countdown timer chips from WS payload timestamps. */
@@ -239,31 +180,14 @@ export function resolveOverviewTimers(
     if (!Number.isFinite(endsAtMs) || endsAtMs <= nowMs) continue;
     const remainingLabel = formatRemainingCountdown(endsAtMs, nowMs, statusLabels);
     if (!remainingLabel) continue;
-    if (timer.kind === "maintenance_pause") {
-      out.push({
-        kind: timer.kind,
-        icon: "mdi:pause-circle-outline",
-        label: statusLabels.timer_maintenance_pause,
-        remainingLabel,
-        entityId: timer.entity_id,
-      });
-    } else if (timer.kind === "manual_hold") {
-      out.push({
-        kind: timer.kind,
-        icon: "mdi:hand-back-left-outline",
-        label: statusLabels.timer_manual_hold,
-        remainingLabel,
-        entityId: timer.entity_id,
-      });
-    } else {
-      out.push({
-        kind: timer.kind,
-        icon: "mdi:flashlight",
-        label: statusLabels.timer_inspection_light,
-        remainingLabel,
-        entityId: timer.entity_id,
-      });
-    }
+    const meta = resolveStatusTimerMeta(timer.kind, statusLabels);
+    out.push({
+      kind: timer.kind,
+      icon: meta.icon,
+      label: meta.label,
+      remainingLabel,
+      entityId: timer.entity_id,
+    });
   }
   return out;
 }

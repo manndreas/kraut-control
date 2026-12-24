@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import math
 import re
 from collections.abc import Mapping
 from typing import Any, Final
 
+from ..coercion import strict_finite_float
 from .specs import (
     SETTING_DEFINITIONS_BY_KEY,
     SETTING_DEFINITIONS_BY_OPTION_KEY,
@@ -61,8 +61,8 @@ def _validate_select_value(key: str, spec: SettingValueSpec, raw_value: Any) -> 
             )
         if isinstance(raw_value, int):
             candidate = str(raw_value)
-        elif isinstance(raw_value, float) and math.isfinite(raw_value) and raw_value.is_integer():
-            candidate = str(int(raw_value))
+        elif (val_f := strict_finite_float(raw_value)) is not None and val_f.is_integer():
+            candidate = str(int(val_f))
         elif isinstance(raw_value, str) and raw_value.strip().isdigit():
             candidate = str(int(raw_value.strip()))
         else:
@@ -82,11 +82,11 @@ def _validate_select_value(key: str, spec: SettingValueSpec, raw_value: Any) -> 
 
 
 def _validate_numeric_value(key: str, spec: SettingValueSpec, raw_value: Any) -> float | int:
-    if isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)):
-        raise SettingValidationError("invalid_type", f"Setting '{key}' expects a numeric value.")
-    val_f = float(raw_value)
-    if not math.isfinite(val_f):
-        raise SettingValidationError("invalid_type", f"Setting '{key}' must be finite.")
+    val_f = strict_finite_float(raw_value)
+    if val_f is None:
+        raise SettingValidationError(
+            "invalid_type", f"Setting '{key}' expects a finite numeric value."
+        )
     if spec.min_value is not None and val_f < spec.min_value - 1e-9:
         raise SettingValidationError(
             "out_of_range",
@@ -149,11 +149,8 @@ def is_setting_equal(
         return normalize_time_str(str(current)) == normalize_time_str(str(other))
     if spec.value_type == "select":
         return str(current) == str(other)
-    if (
-        isinstance(current, (int, float))
-        and not isinstance(current, bool)
-        and isinstance(other, (int, float))
-        and not isinstance(other, bool)
-    ):
-        return abs(float(current) - float(other)) <= 1e-6
+    cur_f = strict_finite_float(current)
+    oth_f = strict_finite_float(other)
+    if cur_f is not None and oth_f is not None:
+        return abs(cur_f - oth_f) <= 1e-6
     return current == other

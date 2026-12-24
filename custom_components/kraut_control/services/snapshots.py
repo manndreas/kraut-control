@@ -19,7 +19,7 @@ from .const import (
     ATTR_JOURNAL_TAGS,
     ATTR_JOURNAL_TEXT,
 )
-from .targeting import _resolve_target_coordinators
+from .targeting import _opt_str, _opt_str_list, _resolve_target_coordinators
 
 _CAPTURE_SNAPSHOT_FIELDS: VolDictType = {
     **cv.TARGET_SERVICE_FIELDS,
@@ -33,11 +33,9 @@ CAPTURE_SNAPSHOT_SCHEMA: Final = vol.Schema(_CAPTURE_SNAPSHOT_FIELDS)
 
 async def _handle_capture_snapshot(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     allow_dark = bool(call.data.get(ATTR_ALLOW_DARK, False))
-    raw_cam = call.data.get(ATTR_CAMERA_ENTITY_ID)
-    camera_entity_id = str(raw_cam).strip() if raw_cam is not None else None
+    camera_entity_id = _opt_str(call.data, ATTR_CAMERA_ENTITY_ID, strip=True)
     text = str(call.data.get(ATTR_JOURNAL_TEXT, ""))
-    raw_tags = call.data.get(ATTR_JOURNAL_TAGS)
-    tags = [str(t) for t in raw_tags] if isinstance(raw_tags, list) else None
+    tags = _opt_str_list(call.data, ATTR_JOURNAL_TAGS)
     captured: list[dict[str, Any]] = []
     for coord in _resolve_target_coordinators(hass, call):
         gb_name = entry_display_name(coord.entry)

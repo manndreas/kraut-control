@@ -6,7 +6,6 @@ from collections.abc import Sequence
 from typing import Final
 
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from ...cameras import camera_display_label, resolve_configured_cameras
@@ -19,8 +18,8 @@ from ...const import (
     DEFAULT_CAMERA_VIEW,
     MAX_SNAPSHOTS_PER_RUN,
 )
-from ...i18n import normalize_language, t_or, t_section
-from ...identifiers import entry_display_name
+from ...entity_state import is_state_unavailable
+from ...i18n import t_or
 from ...runs.metrics import compute_run_summary_view
 from ...runs.snapshots import (
     ProjectedRunMedia,
@@ -35,12 +34,7 @@ from ..schemas import (
     CameraOverviewPayload,
     CameraViewMode,
 )
-from .common import (
-    _build_entry_entity_map,
-    _lookup_entity_id,
-    _not_found_empty_message,
-    _resolve_entry_for_widget,
-)
+from .common import resolve_widget_context
 from .journal import _snapshot_api_url
 
 RECENT_SNAPSHOTS_LIMIT: Final = 6
@@ -108,11 +102,6 @@ def _find_compare_snapshot(
     return best[2], best[3]
 
 
-def _camera_is_available(hass: HomeAssistant, entity_id: str) -> bool:
-    state_obj = hass.states.get(entity_id)
-    return state_obj is not None and state_obj.state not in ("unavailable", "unknown")
-
-
 def build_camera_overview_response(
     hass: HomeAssistant,
     *,
@@ -122,23 +111,21 @@ def build_camera_overview_response(
     active_timelapse_rel_paths: set[str] | None = None,
 ) -> CameraOverviewPayload:
     """Build lightweight Tent Camera Card payload for ``kraut_control/camera_overview``."""
-    resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
-    dash_labels = t_section(resolved_lang, "dashboard")
-
-    entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
-    if entry is None:
+    ctx, resolved_lang, empty_msg = resolve_widget_context(
+        hass, language=language, growbox=growbox, entity_id=entity_id
+    )
+    if ctx is None:
         return {
             "found": False,
             "language": resolved_lang,
-            "empty_message": _not_found_empty_message(growbox, dash_labels),
+            "empty_message": empty_msg,
             "cameras": [],
         }
 
-    coord = entry.runtime_data.coordinator
+    entry = ctx.entry
+    coord = ctx.coordinator
     state = coord.stored_state
-    entity_reg = er.async_get(hass)
-    entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
-    gb_name = entry_display_name(entry)
+    gb_name = ctx.growbox
     now_utc = dt_util.utcnow()
 
     configured_cameras = resolve_configured_cameras(entry.options)
@@ -189,8 +176,7 @@ def build_camera_overview_response(
                 "entity_id": cfg_cam.entity_id,
                 "label": camera_display_label(hass, cfg_cam),
                 "slug": cfg_cam.slug,
-                "is_primary": cfg_cam.is_primary,
-                "is_available": _camera_is_available(hass, cfg_cam.entity_id),
+                "is_available": not is_state_unavailable(hass.states.get(cfg_cam.entity_id)),
                 "snapshot_count": len(snaps),
                 "last_captured_at": (
                     newest_first[0].captured_at.isoformat() if newest_first else None
@@ -226,12 +212,8 @@ def build_camera_overview_response(
         "language": resolved_lang,
         "entry_id": entry.entry_id,
         "growbox": gb_name,
-        "status_entity_id": _lookup_entity_id(
-            entity_reg, entry.entry_id, "status", entity_map=entity_map
-        ),
-        "phase_entity_id": _lookup_entity_id(
-            entity_reg, entry.entry_id, "growth_phase", entity_map=entity_map
-        ),
+        "status_entity_id": ctx.entity_id("status"),
+        "phase_entity_id": ctx.entity_id("growth_phase"),
         "run_id": state.current_run_id,
         "run_day": max(1, run_view.total_days),
         "phase": state.active_phase.value,

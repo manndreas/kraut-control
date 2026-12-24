@@ -1,59 +1,24 @@
 /**
  * Alert-collection and timer-collection helpers for
- * `custom:kraut-control-status-card`. Shared presentation and context-chip
- * resolvers live in `shared/status.ts` and are re-exported here for callers.
+ * `custom:kraut-control-status-card`. Shared presentation, alert metadata,
+ * tone escalation, and context-chip resolvers live in `shared/status.ts`.
  */
 
 import {
-  formatPriorityBadge,
+  escalateStatusTone,
   formatRemainingCountdown,
-  isRedundantSubtitle,
-  type ResolvedActionHintChip,
-  type ResolvedClimateConflict,
-  type ResolvedLimitedSettingsChip,
-  resolveActionHintChip,
-  resolveClimateConflictChip,
-  resolveLimitedSettingsChip,
-  resolveStatusPresentation,
+  resolveAlertMeta,
+  resolveStatusTimerMeta,
   type StatusLocaleStrings,
-  type StatusPresentation,
   type StatusTimerKind,
   type StatusTone,
-  splitTrailingWordForWrap,
 } from "../../shared/status.ts";
-import type { HassEntityState } from "../../types.ts";
+import type { HassEntityState, OverviewAlertKind, OverviewAlertSeverity } from "../../types.ts";
 
-export {
-  formatPriorityBadge,
-  formatRemainingCountdown,
-  isRedundantSubtitle,
-  type ResolvedActionHintChip,
-  type ResolvedClimateConflict,
-  type ResolvedLimitedSettingsChip,
-  resolveActionHintChip,
-  resolveClimateConflictChip,
-  resolveLimitedSettingsChip,
-  resolveStatusPresentation,
-  type StatusLocaleStrings,
-  type StatusPresentation,
-  type StatusTimerKind,
-  type StatusTone,
-  splitTrailingWordForWrap,
-};
+export { escalateStatusTone as resolveEffectiveCardTone, resolveAlertMeta };
 
-export type StatusAlertSeverity = "error" | "warning" | "info";
-
-export type StatusAlertKind =
-  | "dark_period_light_leak"
-  | "device_fault"
-  | "sensor_degraded"
-  | "condensation_risk"
-  | "lung_room_mold_risk"
-  | "irrigation_lockout"
-  | "leak_sensor_unavailable"
-  | "reservoir_nutrient_drift"
-  | "curing_burp_needed"
-  | "carbon_filter_replace";
+export type StatusAlertSeverity = OverviewAlertSeverity;
+export type StatusAlertKind = OverviewAlertKind;
 
 export interface StatusAlertConfig {
   entity: string;
@@ -106,8 +71,6 @@ const _SEVERITY_ORDER: Readonly<Record<StatusAlertSeverity, number>> = {
   info: 2,
 };
 
-const _CALM_TONES = new Set<StatusTone>(["green", "blue", "cyan", "grey"]);
-
 /** Return true when the status card should offer a direct "Resume Autopilot" action. */
 export function shouldShowResumeAction(
   stateObj: HassEntityState | undefined,
@@ -127,37 +90,6 @@ export function shouldShowResumeAction(
   }
   const excludedCount = Number(attrs.excluded_actuators_count ?? 0);
   return Number.isFinite(excludedCount) && excludedCount > 0;
-}
-
-/** Return default severity and MDI icon for a known KrautControl problem alert kind. */
-export function resolveAlertMeta(kind: StatusAlertKind | undefined): {
-  severity: StatusAlertSeverity;
-  icon: string;
-} {
-  switch (kind) {
-    case "dark_period_light_leak":
-      return { severity: "error", icon: "mdi:lightbulb-alert-outline" };
-    case "device_fault":
-      return { severity: "error", icon: "mdi:alert-circle-outline" };
-    case "condensation_risk":
-      return { severity: "error", icon: "mdi:water-alert-outline" };
-    case "lung_room_mold_risk":
-      return { severity: "error", icon: "mdi:home-alert-outline" };
-    case "irrigation_lockout":
-      return { severity: "error", icon: "mdi:water-off-outline" };
-    case "leak_sensor_unavailable":
-      return { severity: "warning", icon: "mdi:pipe-disconnected" };
-    case "reservoir_nutrient_drift":
-      return { severity: "warning", icon: "mdi:flask-outline" };
-    case "curing_burp_needed":
-      return { severity: "warning", icon: "mdi:bottle-tonic-outline" };
-    case "carbon_filter_replace":
-      return { severity: "warning", icon: "mdi:air-filter" };
-    case "sensor_degraded":
-      return { severity: "warning", icon: "mdi:thermometer-alert" };
-    default:
-      return { severity: "warning", icon: "mdi:alert-outline" };
-  }
 }
 
 function _isAlertStateActive(state: string, cfg: StatusAlertConfig): boolean {
@@ -220,20 +152,6 @@ export function collectActiveAlerts(
   return active.sort((a, b) => _SEVERITY_ORDER[a.severity] - _SEVERITY_ORDER[b.severity]);
 }
 
-/** Escalate the outer status-card accent bar when higher-severity problems are active. */
-export function resolveEffectiveCardTone(
-  baseTone: StatusTone,
-  activeAlerts: readonly ResolvedStatusAlert[],
-): StatusTone {
-  if (activeAlerts.some((a) => a.severity === "error")) {
-    return "red";
-  }
-  if (activeAlerts.some((a) => a.severity === "warning") && _CALM_TONES.has(baseTone)) {
-    return "amber";
-  }
-  return baseTone;
-}
-
 function _parseFutureTimestampMs(raw: unknown, nowMs: number): number | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
@@ -241,6 +159,29 @@ function _parseFutureTimestampMs(raw: unknown, nowMs: number): number | null {
   const parsed = Date.parse(trimmed);
   if (!Number.isFinite(parsed) || parsed <= nowMs) return null;
   return parsed;
+}
+
+function _appendTimerIfFuture(
+  out: ResolvedStatusTimer[],
+  kind: StatusTimerKind,
+  rawTimestamp: unknown,
+  nowMs: number,
+  labels: StatusLocaleStrings,
+  entity?: string,
+): void {
+  const ms = _parseFutureTimestampMs(rawTimestamp, nowMs);
+  if (ms === null) return;
+  const remainingLabel = formatRemainingCountdown(ms, nowMs, labels);
+  if (!remainingLabel) return;
+  const meta = resolveStatusTimerMeta(kind, labels);
+  out.push({
+    kind,
+    icon: meta.icon,
+    label: meta.label,
+    endsAtMs: ms,
+    remainingLabel,
+    ...(entity ? { entity } : {}),
+  });
 }
 
 /** Collect active countdown timers from configured timer entities and status attributes. */
@@ -255,57 +196,18 @@ export function collectActiveTimers(
 
   if (config.maintenance_pause_ends_entity && states) {
     const eid = config.maintenance_pause_ends_entity;
-    const ms = _parseFutureTimestampMs(states[eid]?.state, nowMs);
-    if (ms !== null) {
-      const rem = formatRemainingCountdown(ms, nowMs, labels);
-      if (rem) {
-        timers.push({
-          kind: "maintenance_pause",
-          icon: "mdi:pause-circle-outline",
-          label: labels.timer_maintenance_pause,
-          endsAtMs: ms,
-          remainingLabel: rem,
-          entity: eid,
-        });
-      }
-    }
+    _appendTimerIfFuture(timers, "maintenance_pause", states[eid]?.state, nowMs, labels, eid);
   }
-
   if (config.manual_hold_ends_entity && states) {
     const eid = config.manual_hold_ends_entity;
-    const ms = _parseFutureTimestampMs(states[eid]?.state, nowMs);
-    if (ms !== null) {
-      const rem = formatRemainingCountdown(ms, nowMs, labels);
-      if (rem) {
-        timers.push({
-          kind: "manual_hold",
-          icon: "mdi:hand-back-left-outline",
-          label: labels.timer_manual_hold,
-          endsAtMs: ms,
-          remainingLabel: rem,
-          entity: eid,
-        });
-      }
-    }
+    _appendTimerIfFuture(timers, "manual_hold", states[eid]?.state, nowMs, labels, eid);
   }
 
   const attrs = statusStateObj?.attributes ?? {};
   const inspActive =
     attrs.inspection_light_active === true || statusStateObj?.state === "inspection_light";
   if (inspActive) {
-    const ms = _parseFutureTimestampMs(attrs.inspection_light_ends_at, nowMs);
-    if (ms !== null) {
-      const rem = formatRemainingCountdown(ms, nowMs, labels);
-      if (rem) {
-        timers.push({
-          kind: "inspection_light",
-          icon: "mdi:flashlight",
-          label: labels.timer_inspection_light,
-          endsAtMs: ms,
-          remainingLabel: rem,
-        });
-      }
-    }
+    _appendTimerIfFuture(timers, "inspection_light", attrs.inspection_light_ends_at, nowMs, labels);
   }
 
   return timers;
@@ -327,3 +229,5 @@ export function resolveAlertTooltip(
   }
   return labels.open_view;
 }
+
+export type { StatusTone };

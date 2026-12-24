@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
-from .base import AdapterWriteResult, HardwareAdapter, UiCapabilityKind, WriteGuardConfig
+from .base import (
+    AdapterWriteResult,
+    HardwareAdapter,
+    SingleEntityAdapter,
+    UiCapabilityKind,
+    WriteGuardConfig,
+)
 from .climate import ClimateActuatorAdapter
 from .composite import (
     AcInfinityUisAdapter,
@@ -50,6 +56,7 @@ __all__ = [
     "RoomVentilationAdapter",
     "RoomVentilationSnapshot",
     "SelectActuatorAdapter",
+    "SingleEntityAdapter",
     "StartupGraceTracker",
     "SwitchActuatorAdapter",
     "SwitchedPowerAdapter",

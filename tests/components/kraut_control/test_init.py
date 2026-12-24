@@ -23,7 +23,7 @@ from custom_components.kraut_control.const import (
 )
 from custom_components.kraut_control.engine.models import GrowthPhase, OperatingMode
 
-from ._helpers import make_growbox_entry
+from ._helpers import has_shared_room, make_growbox_entry
 
 
 async def test_three_step_setup_multi_tent_and_entry_lifecycle(hass: HomeAssistant) -> None:
@@ -216,7 +216,7 @@ async def test_setup_failure_cleans_up_lung_room_and_filters_stale_holds(
         assert await hass.config_entries.async_setup(bad_entry.entry_id) is False
 
     assert domain_arbiter.shared_room_count == before_rooms
-    assert "leak_check_room" not in domain_arbiter._rooms
+    assert not has_shared_room(domain_arbiter, "leak_check_room")
 
     # Persisted manual_holds for removed actuators are not restored on setup
     entry_holds = make_growbox_entry(

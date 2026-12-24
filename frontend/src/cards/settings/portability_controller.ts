@@ -1,14 +1,17 @@
 /**
  * Lit `ReactiveController` managing per-growbox settings JSON export,
- * dry-run import preview, risky-import confirmation, and stale-request
- * cancellation for `custom:kraut-control-settings-card`.
+ * dry-run import preview, risky-import confirmation (via shared
+ * `ConfirmActionController`), and stale-request cancellation for
+ * `custom:kraut-control-settings-card`.
  */
 
 import type { ReactiveController, ReactiveControllerHost } from "lit";
 
+import { ConfirmActionController } from "../../controllers/confirm_action.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { triggerBlobDownload } from "../../export_client.ts";
 import type { SettingsCardI18nKey } from "../../generated/i18n/settings_card.ts";
+import { writeTextToClipboard } from "../../shared/clipboard.ts";
 import { showToast } from "../../toast.ts";
 import type {
   HomeAssistant,
@@ -41,9 +44,9 @@ export interface PortabilityControllerOptions {
 export class SettingsPortabilityController implements ReactiveController {
   private readonly _host: PortabilityHost;
   private readonly _opts: PortabilityControllerOptions;
+  private readonly _confirm: ConfirmActionController<"apply">;
   private _exportReqSeq = 0;
   private _importReqSeq = 0;
-  private _focusSeq = 0;
 
   openDrawerEntryId: string | null = null;
   exportData: SettingsExportPayload | null = null;
@@ -52,12 +55,19 @@ export class SettingsPortabilityController implements ReactiveController {
   importParseError: string | null = null;
   importPreview: SettingsImportResultPayload | null = null;
   importBusy = false;
-  importConfirmPending = false;
 
   constructor(host: PortabilityHost, options: PortabilityControllerOptions) {
     this._host = host;
     this._opts = options;
+    this._confirm = new ConfirmActionController<"apply">(host, {
+      requireConnected: false,
+      isBusy: () => this.importBusy,
+    });
     host.addController(this);
+  }
+
+  get importConfirmPending(): boolean {
+    return this._confirm.isOpen;
   }
 
   hostConnected(): void {
@@ -67,7 +77,6 @@ export class SettingsPortabilityController implements ReactiveController {
   hostDisconnected(): void {
     this._exportReqSeq += 1;
     this._importReqSeq += 1;
-    this._focusSeq += 1;
   }
 
   reset(): void {
@@ -78,10 +87,9 @@ export class SettingsPortabilityController implements ReactiveController {
     this.importParseError = null;
     this.importPreview = null;
     this.importBusy = false;
-    this.importConfirmPending = false;
+    this._confirm.close(false);
     this._exportReqSeq += 1;
     this._importReqSeq += 1;
-    this._focusSeq += 1;
     this._host.requestUpdate();
   }
 
@@ -102,35 +110,19 @@ export class SettingsPortabilityController implements ReactiveController {
     this.importText = text;
     this.importParseError = null;
     this.importPreview = null;
-    this.importConfirmPending = false;
+    this._confirm.close(false);
     this._importReqSeq += 1;
     this._host.requestUpdate();
   }
 
   cancelImportConfirm(restoreFocus = true): void {
-    if (!this.importConfirmPending) return;
-    this.importConfirmPending = false;
-    this._host.requestUpdate();
-    if (!restoreFocus) return;
-    const seq = ++this._focusSeq;
-    void this._host.updateComplete.then(() => {
-      if (!this._host.isConnected || seq !== this._focusSeq || this.importConfirmPending) return;
-      const root = this._host.shadowRoot;
-      const primary = root?.querySelector<HTMLButtonElement>("[data-import-apply-btn]");
-      if (primary && !primary.disabled) {
-        primary.focus();
-        return;
-      }
-      root?.querySelector<HTMLButtonElement>("[data-import-preview-btn]")?.focus();
-    });
+    this._confirm.close(restoreFocus);
   }
 
   /** Dismiss open risky-import confirmation bar on Escape and restore focus. */
   handleKeydown(ev: KeyboardEvent): boolean {
-    if (ev.key === "Escape" && this.importConfirmPending && !this.importBusy) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      this.cancelImportConfirm(true);
+    if (ev.key === "Escape" && this._confirm.isOpen && !this.importBusy) {
+      this._confirm.handleKeydown(ev);
       return true;
     }
     return false;
@@ -141,7 +133,7 @@ export class SettingsPortabilityController implements ReactiveController {
     this._importReqSeq += 1;
     this.exportBusy = false;
     this.importBusy = false;
-    this.importConfirmPending = false;
+    this._confirm.close(false);
     if (this.openDrawerEntryId === box.entry_id) {
       this.openDrawerEntryId = null;
       this.exportData = null;
@@ -215,15 +207,12 @@ export class SettingsPortabilityController implements ReactiveController {
     const data = this.exportData;
     if (!data) return;
     const json = JSON.stringify(data, null, 2);
-    try {
-      await navigator.clipboard.writeText(json);
-      if (this._host.isConnected) {
-        showToast(this._opts.t("export_copied_toast"));
-      }
-    } catch (err) {
-      if (this._host.isConnected) {
-        this._opts.onError(`${this._opts.t("copy_error")} ${extractHaErrorMessage(err)}`);
-      }
+    const ok = await writeTextToClipboard(json);
+    if (!this._host.isConnected) return;
+    if (ok) {
+      showToast(this._opts.t("export_copied_toast"));
+    } else {
+      this._opts.onError(this._opts.t("copy_error"));
     }
   }
 
@@ -235,7 +224,7 @@ export class SettingsPortabilityController implements ReactiveController {
       input.value = "";
       this.importParseError = this._opts.t("import_file_too_large");
       this.importPreview = null;
-      this.importConfirmPending = false;
+      this._confirm.close(false);
       this._host.requestUpdate();
       return;
     }
@@ -247,21 +236,17 @@ export class SettingsPortabilityController implements ReactiveController {
       input.value = "";
       this.importParseError = `${this._opts.t("import_file_error")} ${extractHaErrorMessage(err)}`;
       this.importPreview = null;
-      this.importConfirmPending = false;
+      this._confirm.close(false);
       this._host.requestUpdate();
     }
   }
 
   requestImportApply(entryId: string, preview: SettingsImportResultPayload): void {
     if (preview.has_mid_run_risky || preview.requires_reload) {
-      this.importConfirmPending = true;
-      this._host.requestUpdate();
-      const seq = ++this._focusSeq;
-      void this._host.updateComplete.then(() => {
-        if (!this._host.isConnected || seq !== this._focusSeq || !this.importConfirmPending) return;
-        this._host.shadowRoot
-          ?.querySelector<HTMLButtonElement>("[data-import-confirm-cancel]")
-          ?.focus();
+      this._confirm.open("apply", {
+        open: "[data-import-confirm-cancel]",
+        returnPrimary: "[data-import-apply-btn]",
+        returnFallback: "[data-import-preview-btn]",
       });
       return;
     }
@@ -277,13 +262,13 @@ export class SettingsPortabilityController implements ReactiveController {
     if (!parsed.ok) {
       this.importParseError = `${this._opts.t("import_invalid_json")} ${parsed.error}`;
       this.importPreview = null;
-      this.importConfirmPending = false;
+      this._confirm.close(false);
       this._host.requestUpdate();
       return;
     }
     const seq = ++this._importReqSeq;
     this.importParseError = null;
-    this.importConfirmPending = false;
+    this._confirm.close(false);
     this.importBusy = true;
     this._opts.onError(null);
     this._host.requestUpdate();
@@ -312,7 +297,7 @@ export class SettingsPortabilityController implements ReactiveController {
         );
         this.importText = "";
         this.importPreview = null;
-        this.importConfirmPending = false;
+        this._confirm.close(false);
         void this.loadExportData(entryId);
         this._opts.onAfterImportApplied();
       }

@@ -10,20 +10,18 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from homeassistant.const import (
-    EVENT_HOMEASSISTANT_STARTED,
-    STATE_UNAVAILABLE,
-    STATE_UNKNOWN,
-)
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import CALLBACK_TYPE, Context, Event, HomeAssistant, State, callback
 from homeassistant.helpers.event import EventStateChangedData, async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
+from ..coercion import clamp_finite_float
 from ..const import (
     DEFAULT_ECHO_SUPPRESSION_SECONDS,
     DEFAULT_MANUAL_HOLD_MINUTES,
     DEFAULT_STARTUP_GRACE_SECONDS,
 )
+from ..entity_state import is_state_unavailable
 
 _MAX_TRACKED_CONTEXT_IDS = 256
 # Cap hold duration at 1 year (365d) to prevent timedelta overflow from extreme config values.
@@ -61,7 +59,7 @@ class StartupGraceTracker:
         monotonic_fn: Callable[[], float] = time.monotonic,
     ) -> None:
         self._hass = hass
-        self._grace_seconds = _sanitize_duration(grace_seconds)
+        self._grace_seconds = clamp_finite_float(grace_seconds)
         self._monotonic = monotonic_fn
         self._started_monotonic: float | None = None
         self._unsub_started: CALLBACK_TYPE | None = None
@@ -114,9 +112,9 @@ class ManualOverrideTracker:
         monotonic_fn: Callable[[], float] = time.monotonic,
     ) -> None:
         self._hass = hass
-        self._hold_minutes = _sanitize_duration(hold_minutes, maximum=_MAX_HOLD_MINUTES)
-        self._echo_suppression_s = _sanitize_duration(echo_suppression_seconds)
-        self._settle_seconds = _sanitize_duration(settle_seconds)
+        self._hold_minutes = clamp_finite_float(hold_minutes, maximum=_MAX_HOLD_MINUTES)
+        self._echo_suppression_s = clamp_finite_float(echo_suppression_seconds)
+        self._settle_seconds = clamp_finite_float(settle_seconds)
         self._startup_grace = startup_grace
         self._on_hold_changed = on_hold_changed
         self._monotonic = monotonic_fn
@@ -141,14 +139,9 @@ class ManualOverrideTracker:
         """Return the post-start stabilization duration for uncontextualized updates."""
         return self._settle_seconds
 
-    @property
-    def startup_grace(self) -> StartupGraceTracker | None:
-        """Return the optional StartupGraceTracker bound to this override tracker."""
-        return self._startup_grace
-
     def set_hold_minutes(self, hold_minutes: float) -> None:
         """Update the manual hold duration for subsequent overrides."""
-        self._hold_minutes = _sanitize_duration(hold_minutes, maximum=_MAX_HOLD_MINUTES)
+        self._hold_minutes = clamp_finite_float(hold_minutes, maximum=_MAX_HOLD_MINUTES)
 
     def register_actuator(
         self,
@@ -379,10 +372,7 @@ class ManualOverrideTracker:
         if old_state is None or new_state is None:
             return
         # Ignore offline/recovery flaps (unknown/unavailable) so radio dropouts don't latch holds.
-        if old_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE) or new_state.state in (
-            STATE_UNKNOWN,
-            STATE_UNAVAILABLE,
-        ):
+        if is_state_unavailable(old_state) or is_state_unavailable(new_state):
             return
         if not _control_state_changed(old_state, new_state):
             return
@@ -411,13 +401,6 @@ class ManualOverrideTracker:
             recorded = True
         if recorded and self._on_hold_changed is not None:
             self._on_hold_changed()
-
-
-def _sanitize_duration(value: float, *, maximum: float | None = None) -> float:
-    if not math.isfinite(value):
-        return 0.0
-    clamped = max(0.0, float(value))
-    return min(clamped, maximum) if maximum is not None else clamped
 
 
 def _attr_equal(old_val: Any, new_val: Any) -> bool:

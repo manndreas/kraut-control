@@ -5,6 +5,7 @@
  */
 
 import type { StatusCardI18nKey } from "../generated/i18n/status_card.ts";
+import type { OverviewAlertKind, OverviewAlertSeverity } from "../types.ts";
 
 export type StatusTone = "green" | "blue" | "amber" | "orange" | "red" | "cyan" | "grey";
 
@@ -257,6 +258,102 @@ export function formatPriorityBadge(raw: unknown): string | null {
   return match ? `P${match[1]}` : null;
 }
 
+const _CALM_TONES = new Set<StatusTone>(["green", "blue", "cyan", "grey"]);
+
+const _ALERT_META: Readonly<
+  Record<OverviewAlertKind, { severity: OverviewAlertSeverity; icon: string }>
+> = {
+  dark_period_light_leak: { severity: "error", icon: "mdi:lightbulb-alert-outline" },
+  device_fault: { severity: "error", icon: "mdi:alert-circle-outline" },
+  condensation_risk: { severity: "error", icon: "mdi:water-alert-outline" },
+  lung_room_mold_risk: { severity: "error", icon: "mdi:home-alert-outline" },
+  irrigation_lockout: { severity: "error", icon: "mdi:water-off-outline" },
+  leak_sensor_unavailable: { severity: "warning", icon: "mdi:pipe-disconnected" },
+  reservoir_nutrient_drift: { severity: "warning", icon: "mdi:flask-outline" },
+  curing_burp_needed: { severity: "warning", icon: "mdi:bottle-tonic-outline" },
+  carbon_filter_replace: { severity: "warning", icon: "mdi:air-filter" },
+  sensor_degraded: { severity: "warning", icon: "mdi:thermometer-alert" },
+};
+
+const _TIMER_META: Readonly<
+  Record<StatusTimerKind, { icon: string; labelKey: StatusCardI18nKey }>
+> = {
+  maintenance_pause: { icon: "mdi:pause-circle-outline", labelKey: "timer_maintenance_pause" },
+  manual_hold: { icon: "mdi:hand-back-left-outline", labelKey: "timer_manual_hold" },
+  inspection_light: { icon: "mdi:flashlight", labelKey: "timer_inspection_light" },
+};
+
+/** Return default severity and MDI icon for a known KrautControl problem alert kind. */
+export function resolveAlertMeta(kind: OverviewAlertKind | undefined): {
+  severity: OverviewAlertSeverity;
+  icon: string;
+} {
+  return (kind && _ALERT_META[kind]) || { severity: "warning", icon: "mdi:alert-outline" };
+}
+
+/** Escalate the outer status/overview card accent bar when higher-severity alerts are active. */
+export function escalateStatusTone<T extends { severity: OverviewAlertSeverity }>(
+  baseTone: StatusTone,
+  alerts: readonly T[] | undefined,
+): StatusTone {
+  if (!alerts || alerts.length === 0) return baseTone;
+  if (alerts.some((a) => a.severity === "error")) {
+    return "red";
+  }
+  if (alerts.some((a) => a.severity === "warning") && _CALM_TONES.has(baseTone)) {
+    return "amber";
+  }
+  return baseTone;
+}
+
+/** Resolve icon and localized label for an active pause/hold/inspection timer kind. */
+export function resolveStatusTimerMeta(
+  kind: StatusTimerKind,
+  labels: StatusLocaleStrings,
+): { icon: string; label: string } {
+  const spec = _TIMER_META[kind];
+  return { icon: spec.icon, label: labels[spec.labelKey] };
+}
+
+export interface ResolveStatusSubtitleOptions {
+  state: string;
+  title: string;
+  reason?: string | null;
+  advisorRecommendation?: string | null;
+  manualOverrideNames?: readonly string[] | null;
+  labels: StatusLocaleStrings;
+  fallbackUnavailable?: boolean;
+}
+
+/**
+ * Resolve the primary status subtitle line with priority:
+ * `advisor_observing` recommendation -> `manual_override` held device names ->
+ * non-redundant `status_reason` -> optional unavailable detail.
+ */
+export function resolveStatusSubtitle(opts: ResolveStatusSubtitleOptions): string {
+  const { state, title, labels } = opts;
+  let primary = "";
+  if (state === "advisor_observing") {
+    primary = String(opts.advisorRecommendation ?? "").trim();
+  }
+  if (!primary && state === "manual_override") {
+    const names = (opts.manualOverrideNames ?? []).map((v) => String(v)).filter(Boolean);
+    if (names.length > 0) {
+      primary = `${labels.held_prefix} ${names.join(", ")}`;
+    }
+  }
+  if (!primary) {
+    primary = String(opts.reason ?? "").trim();
+  }
+  if (primary && isRedundantSubtitle(title, primary)) {
+    primary = "";
+  }
+  if (!primary && opts.fallbackUnavailable && (state === "unavailable" || state === "unknown")) {
+    primary = labels.unavailable_detail;
+  }
+  return primary;
+}
+
 /** Format a future timestamp delta into concise localized remaining time (`< 1 min`, `14 min left`, `1 h 15 min left`). */
 export function formatRemainingCountdown(
   endsAtMs: number,
@@ -277,12 +374,4 @@ export function formatRemainingCountdown(
     return labels.remaining_hr.replace("{hr}", String(hours));
   }
   return labels.remaining_hr_min.replace("{hr}", String(hours)).replace("{min}", String(mins));
-}
-
-/** Split a multi-word title so its trailing word stays bound to an inline drill-down icon. */
-export function splitTrailingWordForWrap(text: string): { prefix: string; tail: string } {
-  const trimmed = text.trim();
-  if (!trimmed) return { prefix: "", tail: "" };
-  const match = /^(.*\s)(\S+)$/s.exec(trimmed);
-  return match ? { prefix: match[1], tail: match[2] } : { prefix: "", tail: trimmed };
 }

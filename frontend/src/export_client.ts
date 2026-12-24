@@ -4,6 +4,7 @@
  * `return_response: true`) and authenticated streaming ZIP endpoint.
  */
 
+import { unrefTimer } from "./shared/runtime.ts";
 import type {
   HomeAssistant,
   ReportFormat,
@@ -16,7 +17,7 @@ const _FORMAT_META: Readonly<Record<ReportFormat, { ext: string; mimeType: strin
   json: { ext: "json", mimeType: "application/json;charset=utf-8" },
 };
 
-function _slugify(value: string): string {
+export function slugifyFilename(value: string): string {
   return (
     String(value || "growbox")
       .toLowerCase()
@@ -36,8 +37,8 @@ export function buildReportFilename(
   const safeFmt: ReportFormat = format === "json" ? "json" : "markdown";
   const meta = _FORMAT_META[safeFmt];
   const dateStr = now.toISOString().slice(0, 10);
-  const boxSlug = _slugify(growboxName);
-  const selSlug = _slugify(runSelection);
+  const boxSlug = slugifyFilename(growboxName);
+  const selSlug = slugifyFilename(runSelection);
   return `kraut-control-${boxSlug}-${selSlug}-${dateStr}.${meta.ext}`;
 }
 
@@ -98,7 +99,7 @@ export function triggerBlobDownload(
     link?.remove?.();
     if (typeof setTimeout === "function") {
       const tid = setTimeout(() => URL.revokeObjectURL?.(objectUrl), revokeDelayMs);
-      (tid as unknown as { unref?: () => void })?.unref?.();
+      unrefTimer(tid);
     } else {
       URL.revokeObjectURL?.(objectUrl);
     }
@@ -198,7 +199,7 @@ export async function downloadGrowZip(
   }
   const blob = await resp.blob();
   const dateStr = now.toISOString().slice(0, 10);
-  const fallback = `kraut-control-${_slugify(growboxName)}-${_slugify(filenameLabel || runSelection)}-${dateStr}.zip`;
+  const fallback = `kraut-control-${slugifyFilename(growboxName)}-${slugifyFilename(filenameLabel || runSelection)}-${dateStr}.zip`;
   const cdHeader =
     typeof resp.headers?.get === "function" ? resp.headers.get("content-disposition") : null;
   const filename = parseContentDispositionFilename(cdHeader) || fallback;

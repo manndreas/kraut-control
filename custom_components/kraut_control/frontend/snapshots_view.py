@@ -22,6 +22,7 @@ from ..const import (
 from ..identifiers import entry_display_name
 from ..models import KrautControlConfigEntry
 from ..runs.repository import runs_of
+from ..runs.snapshot_service import find_persisted_archived_timelapse
 from ..runs.snapshots import (
     async_ensure_run_timelapse,
     filter_timelapse_media,
@@ -29,7 +30,7 @@ from ..runs.snapshots import (
     timelapse_rel_path_for_run,
 )
 from .const import API_SNAPSHOTS_BASE_URL
-from .dashboard.common import _loaded_entries
+from .dashboard.common import _resolve_entry_for_widget
 
 # Cap concurrent ZIP/timelapse builds to bound executor threads and temp disk usage.
 _MAX_CONCURRENT_MEDIA_BUILDS: Final = 2
@@ -120,10 +121,6 @@ def collect_entry_allowed_snapshot_paths(entry: KrautControlConfigEntry) -> set[
     return allowed
 
 
-def _find_loaded_entry(hass: HomeAssistant, entry_id: str) -> KrautControlConfigEntry | None:
-    return next((entry for entry in _loaded_entries(hass) if entry.entry_id == entry_id), None)
-
-
 def _etag_matches(if_none_match: str | None, etag: str) -> bool:
     """Return True if an RFC 9110 ``If-None-Match`` header matches ``etag``."""
     if not if_none_match:
@@ -201,7 +198,6 @@ def _find_run_snapshots_for_timelapse(
                 return state.current_run_id, paths
 
     for run in runs_of(state).archived:
-        archived_tl_map = dict(run.timelapse_paths)
         for bucket in group_media_by_camera(run.journal, configured_cameras=configured_cams):
             expected = timelapse_rel_path_for_run(
                 gb_name,
@@ -209,16 +205,11 @@ def _find_run_snapshots_for_timelapse(
                 camera_id=bucket.camera_id,
                 is_primary=bucket.is_primary,
             )
-            persisted = (
-                archived_tl_map.get(bucket.camera_id)
-                if bucket.camera_id
-                else archived_tl_map.get("primary")
+            persisted = find_persisted_archived_timelapse(
+                run.timelapse_paths,
+                effective_cam_id=bucket.camera_id,
+                is_primary=bucket.is_primary,
             )
-            if persisted is None and bucket.is_primary:
-                persisted = archived_tl_map.get("primary") or next(
-                    (p for p in archived_tl_map.values() if p.endswith("/timelapse.gif")),
-                    None,
-                )
             if expected == clean_rel or (
                 persisted is not None and _normalize_relative_path(persisted) == clean_rel
             ):
@@ -249,7 +240,7 @@ class KrautControlSnapshotView(HomeAssistantView):
         if clean_rel is None:
             return web.Response(status=404, text="Not found")
 
-        entry = _find_loaded_entry(hass, entry_id)
+        entry = _resolve_entry_for_widget(hass, entry_id=entry_id)
         if entry is None:
             return web.Response(status=404, text="Not found")
 

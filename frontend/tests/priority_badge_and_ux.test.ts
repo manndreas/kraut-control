@@ -1,18 +1,16 @@
-import assert from "node:assert/strict";
 import type { LitElement } from "lit";
 import { describe, expect, it } from "vitest";
 
-import { settle, setupDom } from "./dom_helper.ts";
-
-setupDom();
-
-const { renderSafeInlineMarkdownHtml } = await import("../src/markdown.ts");
-const { consumeFieldGuideDeepLink, requestFieldGuideDeepLink } = await import(
-  "../src/shared/field_guide_links.ts"
-);
-await import("../src/components/priority_badge.ts");
-const { KrautControlFieldGuideCard } = await import("../src/cards/field_guide/field-guide-card.ts");
-const { KrautControlLightCycleCard } = await import("../src/cards/light_cycle/light-cycle-card.ts");
+import { KrautControlFieldGuideCard } from "../src/cards/field_guide/field-guide-card.ts";
+import { KrautControlLightCycleCard } from "../src/cards/light_cycle/light-cycle-card.ts";
+import "../src/components/priority_badge.ts";
+import { renderSafeInlineMarkdownHtml } from "../src/markdown.ts";
+import {
+  consumeFieldGuideDeepLink,
+  requestFieldGuideDeepLink,
+} from "../src/shared/field_guide_links.ts";
+import { createMockHass, mountCard, settle } from "./dom_helper.ts";
+import { makeLightCyclePayload } from "./fixtures/payloads.ts";
 
 describe("Priority badge, inline markdown, and quiet-hours UX components", () => {
   it("renderSafeInlineMarkdownHtml renders bold cleanly and escapes raw HTML", () => {
@@ -35,8 +33,7 @@ describe("Priority badge, inline markdown, and quiet-hours UX components", () =>
     badge.priority = "P1";
     badge.lang = "en";
     badge.position = "bottom";
-    document.body.appendChild(badge);
-    await settle(badge);
+    await mountCard(badge);
 
     const root = badge.shadowRoot!;
     const rows = Array.from(root.querySelectorAll<HTMLElement>(".kc-prio-stack-row"));
@@ -157,8 +154,6 @@ describe("Priority badge, inline markdown, and quiet-hours UX components", () =>
     badge.priority = "";
     await settle(badge);
     expect(root.querySelector(".kc-prio")).toBeNull();
-
-    badge.remove();
   });
 
   it("field-guide deep-link storage validates inputs and hydrates Field Guide Ch. 10", async () => {
@@ -180,87 +175,32 @@ describe("Priority badge, inline markdown, and quiet-hours UX components", () =>
 
     // End-to-end: mounting Field Guide after deep-link lands on Handbook -> Chapter 10
     requestFieldGuideDeepLink({ tab: "chapters", handbookMode: "chapters", chapterNum: "10" });
-    const fg = new KrautControlFieldGuideCard();
-    fg.setConfig({ initial_tab: "diagnostics" });
-    document.body.appendChild(fg);
-    await settle(fg);
+    const fg = await mountCard(KrautControlFieldGuideCard, {
+      config: { initial_tab: "diagnostics" },
+    });
     await new Promise((r) => setTimeout(r, 30));
     await settle(fg);
     const chaptersTabBtn = fg.shadowRoot?.querySelector<HTMLButtonElement>('[data-tab="chapters"]');
     expect(chaptersTabBtn?.getAttribute("aria-selected") ?? "true").toBe("true");
-    fg.remove();
   });
 
   it("light-cycle card shows live active-until and next quiet-hours window status", async () => {
-    const makePayload = (activeNow: boolean) => ({
-      found: true,
-      entry_id: "e1",
-      growbox: "Tent 1",
-      language: "en",
-      phase: "early_veg",
-      phase_label: "Early Veg",
-      genetics_type: "photoperiod",
-      has_grow_light: true,
-      grow_light_entity_id: "light.lamp",
-      is_dimmable: true,
-      status_entity_id: "sensor.tent_1_controller_status",
-      phase_entity_id: "select.tent_1_growth_phase",
-      next_transition_entity_id: "sensor.tent_1_next_light_transition",
-      quiet_hours_entity_id: "switch.tent_1_quiet_hours_enabled",
-      mode: "normal" as const,
-      is_lights_on: true,
-      actual_light_is_on: true,
-      actual_light_unavailable: false,
-      current_light_pct: 60,
-      current_light_power_w: 120,
-      light_power_sensor_entity_id: null,
-      lights_on_time: "06:00",
-      lights_off_time: "00:00",
-      lights_on_minutes: 360,
-      hours_on: 18,
-      hours_off: 6,
-      next_transition_utc: "2026-06-15T22:00:00+00:00",
-      next_transition_local: "00:00",
-      next_transition_action: "off" as const,
-      minutes_until_transition: 300,
-      sunrise_ramp_minutes: 20,
-      sunset_ramp_minutes: 20,
-      pre_dark_purge_minutes: 20,
-      in_pre_dark_purge: false,
-      quiet_hours_enabled: true,
-      quiet_hours_active_now: activeNow,
-      quiet_hours_start: "22:00",
-      quiet_hours_end: "07:00",
-      quiet_hours_start_minutes: 1320,
-      quiet_hours_end_minutes: 420,
-      dark_period_light_leak_guard: false,
-      inspection_light_active: false,
-      thermal_dimming_active: false,
-      thermal_shutoff_active: false,
-      server_now_utc: "2026-06-15T12:00:00+00:00",
-      server_local_minutes: 720,
+    const el = await mountCard(KrautControlLightCycleCard, {
+      config: { growbox: "Tent 1" },
+      hass: createMockHass({
+        payload: makeLightCyclePayload({
+          quiet_hours_enabled: true,
+          quiet_hours_active_now: false,
+        }),
+      }).hass,
     });
+    expect(el.shadowRoot!.textContent).toContain("22:00–07:00 (next 22:00)");
 
-    const el = new KrautControlLightCycleCard();
-    document.body.appendChild(el);
-    el.setConfig({ growbox: "Tent 1" });
-    el.hass = {
-      language: "en",
-      states: {},
-      callWS: async <T>() => makePayload(false) as unknown as T,
-      callService: async () => undefined,
-    };
-    await settle(el);
-    assert.ok((el.shadowRoot!.textContent || "").includes("22:00–07:00 (next 22:00)"));
-
-    el.hass = {
-      language: "en",
+    el.hass = createMockHass({
       states: { "switch.tent_1_quiet_hours_enabled": { state: "on" } },
-      callWS: async <T>() => makePayload(true) as unknown as T,
-      callService: async () => undefined,
-    };
+      payload: makeLightCyclePayload({ quiet_hours_enabled: true, quiet_hours_active_now: true }),
+    }).hass;
     await settle(el);
-    assert.ok((el.shadowRoot!.textContent || "").includes("22:00–07:00 (active until 07:00)"));
-    el.remove();
+    expect(el.shadowRoot!.textContent).toContain("22:00–07:00 (active until 07:00)");
   });
 });

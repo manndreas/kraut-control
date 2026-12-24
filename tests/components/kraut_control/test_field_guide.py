@@ -175,7 +175,11 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
     for en_sym, de_sym in zip(en_symptoms, de_symptoms, strict=True):
         assert en_sym["id"] == de_sym["id"]
         assert en_sym["confused"] and de_sym["confused"]
-        assert f'case "{en_sym["id"]}":' in ts_svgs, f"Missing SVG case for {en_sym['id']}"
+        assert re.search(
+            rf"^\s*{re.escape(en_sym['id'])}:\s*\(g\)\s*=>",
+            ts_svgs,
+            re.MULTILINE,
+        ), f"Missing SVG renderer for {en_sym['id']}"
 
     assert (
         _REPO_ROOT / "docs" / "images" / "guide" / "nutrient-deficiencies-overview.svg"
@@ -306,47 +310,43 @@ def test_field_guide_metadata_and_markdown_bilingual_coverage() -> None:
     assert living_sub["i18n"]["de"]["ec_veg"] == "Wasser / Organisch"
 
     # Regression: .5 rounding, DE commas, AKF capping, 60/60 note, and advance cues
-    veg_en = str(
-        build_phase_tip_payload(
-            GrowthPhase.EARLY_VEG,
-            genetics=GeneticsType.PHOTOPERIOD,
-            substrates=[],
-            language="en",
-        )["markdown"]
+    veg_en = build_phase_tip_payload(
+        GrowthPhase.EARLY_VEG,
+        genetics=GeneticsType.PHOTOPERIOD,
+        substrates=[],
+        language="en",
     )
-    veg_de = str(
-        build_phase_tip_payload(
-            GrowthPhase.EARLY_VEG,
-            genetics=GeneticsType.PHOTOPERIOD,
-            substrates=[],
-            language="de",
-        )["markdown"]
+    veg_de = build_phase_tip_payload(
+        GrowthPhase.EARLY_VEG,
+        genetics=GeneticsType.PHOTOPERIOD,
+        substrates=[],
+        language="de",
     )
-    assert "24.5–25.5 °C" in veg_en
-    assert "0.80–1.00 kPa" in veg_en
-    assert "24,5–25,5 °C" in veg_de
-    assert "0,80–1,00 kPa" in veg_de
+    veg_en_by_key = {item["key"]: item for item in veg_en["targets"]}
+    veg_de_by_key = {item["key"]: item for item in veg_de["targets"]}
+    assert veg_en_by_key["temp"]["value"] == "24.5–25.5 °C"
+    assert veg_en_by_key["vpd"]["value"] == "0.80–1.00 kPa"
+    assert veg_de_by_key["temp"]["value"] == "24,5–25,5 °C"
+    assert veg_de_by_key["vpd"]["value"] == "0,80–1,00 kPa"
 
-    seedling_akf = str(
-        build_phase_tip_payload(
-            GrowthPhase.SEEDLING,
-            genetics=GeneticsType.PHOTOPERIOD,
-            substrates=[],
-            language="en",
-            carbon_filter_installed=True,
-        )["markdown"]
+    seedling_akf = build_phase_tip_payload(
+        GrowthPhase.SEEDLING,
+        genetics=GeneticsType.PHOTOPERIOD,
+        substrates=[],
+        language="en",
+        carbon_filter_installed=True,
     )
-    seedling_unclipped = str(
-        build_phase_tip_payload(
-            GrowthPhase.SEEDLING,
-            genetics=GeneticsType.PHOTOPERIOD,
-            substrates=[],
-            language="en",
-            carbon_filter_installed=False,
-        )["markdown"]
+    seedling_unclipped = build_phase_tip_payload(
+        GrowthPhase.SEEDLING,
+        genetics=GeneticsType.PHOTOPERIOD,
+        substrates=[],
+        language="en",
+        carbon_filter_installed=False,
     )
-    assert "65–68% RH" in seedling_akf
-    assert "65–72% RH" in seedling_unclipped
+    assert next(t for t in seedling_akf["targets"] if t["key"] == "rh")["value"] == "65–68% RH"
+    assert (
+        next(t for t in seedling_unclipped["targets"] if t["key"] == "rh")["value"] == "65–72% RH"
+    )
 
     for lang in ("en", "de"):
         advance_marker = "**When to advance:**" if lang == "en" else "**Wann weiter:**"
@@ -366,26 +366,23 @@ def test_field_guide_metadata_and_markdown_bilingual_coverage() -> None:
                 custom_recipe_name="Custom Kush",
                 propagation_dome_used=True,
             )
-            tip_photo = str(tip_photo_payload["markdown"])
-            tip_auto = str(tip_auto_payload["markdown"])
             if phase in (GrowthPhase.DRYING, GrowthPhase.CURING):
                 assert tip_photo_payload["substrate_tips"] == []
                 assert tip_auto_payload["substrate_tips"] == []
-                assert "Coco" not in tip_photo
-                assert "Living Soil" not in tip_auto
             else:
                 assert len(tip_photo_payload["substrate_tips"]) == 1
                 assert len(tip_auto_payload["substrate_tips"]) == 2
-                assert "Coco" in tip_photo
-                assert "Living Soil" in tip_auto
+                assert "Coco" in tip_photo_payload["substrate_tips"][0]["name"]
+                assert "Living Soil" in tip_auto_payload["substrate_tips"][0]["name"]
+                rh_target = next(t for t in tip_photo_payload["targets"] if t["key"] == "rh")
                 if lang == "de":
-                    assert "\u00a0%`)" in tip_photo
+                    assert "\u00a0%" in rh_target["value"]
                 else:
-                    assert "%`)" in tip_photo
-            assert "(Custom Kush)" in tip_auto
-            assert advance_marker in tip_photo
+                    assert "% RH" in rh_target["value"]
+            assert "(Custom Kush)" in tip_auto_payload["phase_title"]
+            assert any(advance_marker in tip for tip in tip_photo_payload["tips"])
             if phase is GrowthPhase.DRYING:
-                assert "60 °F" in tip_photo
+                assert any("60 °F" in tip for tip in tip_photo_payload["tips"])
 
     card_minimal = build_field_guide_card_config(language="en")
     assert card_minimal["type"] == "custom:kraut-control-field-guide-card"
@@ -514,8 +511,7 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     assert live_tip["found"] is True
     assert live_tip["custom_recipe_name"] == "Clone Boost"
     assert live_tip["field_guide_path"] == "/kraut-control/field-guide"
-    assert "65–68\u00a0% rF" in live_tip["markdown"]
-    assert "(Clone Boost)" in live_tip["markdown"]
+    assert "(Clone Boost)" in live_tip["phase_title"]
     target_keys = [item["key"] for item in live_tip["targets"]]
     assert target_keys == ["temp", "rh", "vpd", "dli"]
     assert "65–68\u00a0% rF" in live_tip["targets"][1]["value"]
@@ -742,26 +738,24 @@ def test_tent_guide_deviations_and_cockpit_comparison() -> None:
         "Curing burp (Jar A)",
     }
 
-    tip_en = str(
-        build_phase_tip_payload(
-            GrowthPhase.EARLY_FLOWER,
-            genetics=GeneticsType.AUTOFLOWER,
-            substrates=[],
-            language="en",
-            effective_targets=custom_targets,
-        )["markdown"]
+    tip_en = build_phase_tip_payload(
+        GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.AUTOFLOWER,
+        substrates=[],
+        language="en",
+        effective_targets=custom_targets,
     )
-    tip_de = str(
-        build_phase_tip_payload(
-            GrowthPhase.EARLY_FLOWER,
-            genetics=GeneticsType.AUTOFLOWER,
-            substrates=[],
-            language="de",
-            effective_targets=custom_targets,
-        )["markdown"]
+    tip_de = build_phase_tip_payload(
+        GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.AUTOFLOWER,
+        substrates=[],
+        language="de",
+        effective_targets=custom_targets,
     )
-    assert "Customized vs. recommendation" in tip_en
-    assert "Abweichend von der Empfehlung" in tip_de
+    assert tip_en["deviates_label"] == "Customized vs. recommendation"
+    assert tip_de["deviates_label"] == "Abweichend von der Empfehlung"
+    assert tip_en["deviations"]
+    assert tip_de["deviations"]
 
 
 async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssistant) -> None:
@@ -1246,21 +1240,19 @@ async def test_field_guide_phase_tip_effective_targets_safe_floats_and_vpd_none_
     )
     assert any(d["key"] == "leaf_vpd" for d in vpd_devs)
 
-    # Multiline recipe / zone / jar names stay single-line in phase tip Markdown
-    md_safe = str(
-        build_phase_tip_payload(
-            GrowthPhase.CURING,
-            genetics=GeneticsType.PHOTOPERIOD,
-            substrates=[],
-            language="en",
-            effective_targets=curing_custom_vpd,
-            custom_recipe_name="Custom\nCure",
-            curing_burp_thresholds=[("Jar\n1", 60.0)],
-        )["markdown"]
+    # Multiline recipe / zone / jar names stay single-line in structured phase tip payload
+    safe_tip = build_phase_tip_payload(
+        GrowthPhase.CURING,
+        genetics=GeneticsType.PHOTOPERIOD,
+        substrates=[],
+        language="en",
+        effective_targets=curing_custom_vpd,
+        custom_recipe_name="Custom\nCure",
+        curing_burp_thresholds=[("Jar\n1", 60.0)],
     )
-    first_line = md_safe.splitlines()[0]
-    assert "Custom Cure" in first_line
-    assert "Jar 1" in md_safe
+    assert "Custom Cure" in safe_tip["phase_title"]
+    assert "\n" not in safe_tip["phase_title"]
+    assert any("Jar 1" in d["label"] for d in safe_tip["deviations"])
 
     # Lit phase where day_temp == night_temp omits redundant night/dark detail on temp target
 
@@ -1501,7 +1493,7 @@ async def test_phase_tip_live_targets_nav_paths_de_spacing_and_post_harvest(
 
 def test_docs_urls_pinned_to_manifest_release_tag(tmp_path: Path) -> None:
     """Verify GitHub docs URLs pin to the manifest release tag with safe main fallback."""
-    from custom_components.kraut_control.const import (
+    from custom_components.kraut_control.docs_links import (
         _read_manifest_version,
         docs_git_ref,
         docs_guide_base_url,

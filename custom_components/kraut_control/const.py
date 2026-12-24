@@ -2,10 +2,6 @@
 
 from __future__ import annotations
 
-import json
-import re
-from functools import lru_cache
-from pathlib import Path
 from typing import Final
 
 DOMAIN: Final = "kraut_control"
@@ -74,6 +70,14 @@ DEFAULT_ACTION_HINT_MAX_SNOOZE_MINUTES: Final = 1440
 DEFAULT_ACTION_HINT_EFFECTIVENESS_WINDOW_SECONDS: Final = 1800.0
 DEFAULT_ACTION_HINT_INEFFECTIVE_COOLDOWN_SECONDS: Final = 21600.0
 DEFAULT_ACTION_HINT_FILTER_WEAR_RATIO: Final = 0.85
+# Shared climate-error trigger thresholds for live action hints and capacity saturation.
+CLIMATE_TEMP_ERR_TRIGGER_C: Final = 0.8
+CLIMATE_RH_EXCESS_TRIGGER_PCT: Final = 4.0
+CLIMATE_VPD_ERR_DRY_TRIGGER_KPA: Final = 0.15
+# Shared stability penalty weights (also used as P3 trade-off urgency weights).
+STABILITY_TEMP_PENALTY_PER_C: Final = 18.0
+STABILITY_VPD_PENALTY_PER_KPA: Final = 120.0
+STABILITY_MOLD_PENALTY_PER_RH: Final = 4.0
 DEFAULT_LUNG_COOL_MAX_OFFSET_C: Final = 4.0
 DEFAULT_LUNG_COOL_STEP_C_PER_10MIN: Final = 0.5
 DEFAULT_LUNG_COOL_GAIN_C_PER_C: Final = 1.5
@@ -242,55 +246,6 @@ DRYING_READY_TEMP_MAX_C: Final = 20.5
 DRYING_READY_RH_MIN_PCT: Final = 50.0
 DRYING_READY_RH_MAX_PCT: Final = 62.0
 SETUP_ADVISOR_WARMUP_HOURS: Final = 72.0
-_REPO_BLOB_BASE_URL: Final = "https://github.com/manndreas/kraut-control/blob"
-_REPO_RAW_BASE_URL: Final = "https://raw.githubusercontent.com/manndreas/kraut-control"
-_SEMVER_RELEASE_RE: Final = re.compile(r"^\d+\.\d+\.\d+(?:[-.][0-9A-Za-z]+)*$")
-
-
-def resolve_docs_ref(version: str | None) -> str:
-    """Return the GitHub ref (``v<version>`` or ``main``) used for docs links."""
-    cleaned = (version or "").strip()
-    if (
-        not cleaned
-        or cleaned.startswith("0.0.0")
-        or "dev" in cleaned.lower()
-        or not _SEMVER_RELEASE_RE.fullmatch(cleaned)
-    ):
-        return "main"
-    return f"v{cleaned}"
-
-
-def _read_manifest_version(manifest_path: Path | None = None) -> str | None:
-    """Read integration ``version`` from ``manifest.json`` on demand."""
-    path = manifest_path or (Path(__file__).resolve().parent / "manifest.json")
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        return None
-    version = data.get("version") if isinstance(data, dict) else None
-    return version if isinstance(version, str) else None
-
-
-@lru_cache(maxsize=1)
-def docs_git_ref() -> str:
-    """Return the GitHub ref pinning docs links to the installed release tag lazily."""
-    # Lazy so importing const.py (incl. the pure engine) never reads manifest.json from disk.
-    return resolve_docs_ref(_read_manifest_version())
-
-
-def docs_guide_base_url() -> str:
-    """Return the release-pinned GitHub base URL for the Kraut Field Guide."""
-    return f"{_REPO_BLOB_BASE_URL}/{docs_git_ref()}/docs/guide"
-
-
-def docs_hardware_recipes_url() -> str:
-    """Return the release-pinned GitHub URL for ``docs/HARDWARE_RECIPES.md``."""
-    return f"{_REPO_BLOB_BASE_URL}/{docs_git_ref()}/docs/HARDWARE_RECIPES.md"
-
-
-def export_schema_url(schema_version: int = 1) -> str:
-    """Return the release-pinned raw GitHub URL for the grow-report JSON Schema."""
-    return f"{_REPO_RAW_BASE_URL}/{docs_git_ref()}/docs/schemas/grow-report.v{schema_version}.schema.json"
 
 
 # Main ConfigEntry data keys (3-step setup)

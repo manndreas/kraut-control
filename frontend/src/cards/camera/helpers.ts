@@ -3,7 +3,7 @@
  */
 
 import { resolveCameraPreviewUrl } from "../../shared/camera.ts";
-import { formatDecimal, formatJournalTimestamp, formatPercent } from "../../shared/format.ts";
+import { formatClimateContext, formatJournalTimestamp } from "../../shared/format.ts";
 import type {
   CameraCaptureBlockReason,
   CameraCardCameraItem,
@@ -82,17 +82,7 @@ export function formatSnapshotClimate(
   snap: Pick<CameraCardSnapshotItem, "canopy_temp_c" | "canopy_rh_pct" | "leaf_vpd_kpa">,
   lang: string,
 ): string {
-  const parts: string[] = [];
-  if (typeof snap.canopy_temp_c === "number" && Number.isFinite(snap.canopy_temp_c)) {
-    parts.push(`${formatDecimal(snap.canopy_temp_c, 1, lang)} °C`);
-  }
-  if (typeof snap.canopy_rh_pct === "number" && Number.isFinite(snap.canopy_rh_pct)) {
-    parts.push(formatPercent(Math.round(snap.canopy_rh_pct), 0, lang));
-  }
-  if (typeof snap.leaf_vpd_kpa === "number" && Number.isFinite(snap.leaf_vpd_kpa)) {
-    parts.push(`${formatDecimal(snap.leaf_vpd_kpa, 2, lang)} kPa`);
-  }
-  return parts.join(" · ");
+  return formatClimateContext(snap, lang, "");
 }
 
 /** Check whether an entity state object represents an available camera/image entity. */

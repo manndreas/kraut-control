@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import slugify
 
 from .coercion import opt_str
-from .const import DEFAULT_NAME, DOMAIN
+from .const import CONF_RECIPE_NAME, DEFAULT_NAME, DOMAIN
 
 
 def strip_actuator_role_prefix(actuator_id: str) -> str:
@@ -72,3 +72,8 @@ def entity_unique_id(
 def entry_display_name(entry: ConfigEntry) -> str:
     """Return the growbox display name (``CONF_NAME`` > entry title > default)."""
     return opt_str(entry.data.get(CONF_NAME)) or opt_str(entry.title) or DEFAULT_NAME
+
+
+def custom_recipe_label(subentry: ConfigSubentry) -> str:
+    """Return display name of a custom phase recipe."""
+    return str(subentry.data.get(CONF_RECIPE_NAME, subentry.title))

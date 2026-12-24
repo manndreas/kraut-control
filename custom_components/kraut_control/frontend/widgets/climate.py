@@ -7,7 +7,6 @@ from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from ...const import (
@@ -28,8 +27,8 @@ from ...engine import (
     time_to_minutes,
 )
 from ...entity_state import is_present_but_unavailable
-from ...i18n import normalize_language, t_or, t_section
-from ...identifiers import entry_display_name
+from ...i18n import t_or
+from ...identifiers import friendly_entity_name
 from ..schemas import (
     ClimateProbeInfo,
     ClimateProbeMetric,
@@ -41,14 +40,7 @@ from ..schemas import (
     NumberBand,
     SensorPlacementKind,
 )
-from .common import (
-    _build_entry_entity_map,
-    _friendly_name,
-    _lookup_entity_id,
-    _not_found_empty_message,
-    _resolve_entry_for_widget,
-    read_tent_climate_probes,
-)
+from .common import read_tent_climate_probes, resolve_widget_context
 
 
 def _compute_dark_intervals_utc(
@@ -172,7 +164,7 @@ def _build_probes_and_stratification(
             probes.append(
                 {
                     "entity_id": sample.sensor_id,
-                    "name": _friendly_name(hass, sample.sensor_id),
+                    "name": friendly_entity_name(hass, sample.sensor_id),
                     "metric": metric,
                     "placement": p_val,
                     "placement_label": t_or(lang, f"sensor_placements.{p_val}", p_val),
@@ -227,20 +219,18 @@ def build_climate_targets_response(
     entity_id: str | None = None,
 ) -> ClimateTargetsPayload:
     """Build target bands, entity IDs, and photoperiod shading for ``climate-chart-card``."""
-    resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
-    dash_labels = t_section(resolved_lang, "dashboard")
-
-    entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
-    if entry is None:
+    ctx, resolved_lang, empty_msg = resolve_widget_context(
+        hass, language=language, growbox=growbox, entity_id=entity_id
+    )
+    if ctx is None:
         return {
             "found": False,
             "language": resolved_lang,
-            "empty_message": _not_found_empty_message(growbox, dash_labels),
+            "empty_message": empty_msg,
         }
 
-    coord = entry.runtime_data.coordinator
-    entity_reg = er.async_get(hass)
-    entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
+    entry = ctx.entry
+    coord = ctx.coordinator
 
     now_utc = dt_util.utcnow()
     local_dt = dt_util.as_local(now_utc)
@@ -277,11 +267,9 @@ def build_climate_targets_response(
     phase_val = coord.stored_state.active_phase.value
     phase_label = t_or(resolved_lang, f"phases.{phase_val}", phase_val)
 
-    vpd_eid = _lookup_entity_id(entity_reg, entry.entry_id, "leaf_vpd", entity_map=entity_map)
-    temp_eid = _lookup_entity_id(
-        entity_reg, entry.entry_id, "canopy_temperature", entity_map=entity_map
-    )
-    rh_eid = _lookup_entity_id(entity_reg, entry.entry_id, "canopy_humidity", entity_map=entity_map)
+    vpd_eid = ctx.entity_id("leaf_vpd")
+    temp_eid = ctx.entity_id("canopy_temperature")
+    rh_eid = ctx.entity_id("canopy_humidity")
     unavailable: ClimateTargetsUnavailable = {
         "vpd": is_present_but_unavailable(hass, vpd_eid),
         "temp": is_present_but_unavailable(hass, temp_eid),
@@ -332,7 +320,7 @@ def build_climate_targets_response(
     payload: ClimateTargetsPayload = {
         "found": True,
         "entry_id": entry.entry_id,
-        "growbox": entry_display_name(entry),
+        "growbox": ctx.growbox,
         "language": resolved_lang,
         "phase": phase_val,
         "phase_label": phase_label,
@@ -340,12 +328,8 @@ def build_climate_targets_response(
             "vpd": vpd_eid,
             "temp": temp_eid,
             "rh": rh_eid,
-            "status": _lookup_entity_id(
-                entity_reg, entry.entry_id, "status", entity_map=entity_map
-            ),
-            "phase": _lookup_entity_id(
-                entity_reg, entry.entry_id, "growth_phase", entity_map=entity_map
-            ),
+            "status": ctx.entity_id("status"),
+            "phase": ctx.entity_id("growth_phase"),
         },
         "live": live,
         "unavailable": unavailable,

@@ -30,16 +30,20 @@ from ..const import (
 )
 from ..identifiers import entry_display_name
 from ..runs.export import (
-    _group_export_snapshot_paths_by_camera,
+    async_attach_export_timelapses,
     async_build_growbox_export,
     format_climate_csv,
     format_export_markdown,
 )
-from ..runs.export_schema import ExportPayload, ExportRun, ExportStatisticsResolution
-from ..runs.snapshots import async_ensure_run_timelapse, timelapse_rel_path_for_run
+from ..runs.export_schema import ExportPayload, ExportStatisticsResolution
+from ..runs.snapshot_service import find_persisted_archived_timelapse
+from ..runs.snapshots import (
+    group_snapshot_paths_by_camera,
+    timelapse_rel_path_for_run,
+)
 from .const import API_EXPORT_ZIP_BASE_URL
+from .dashboard.common import _resolve_entry_for_widget
 from .snapshots_view import (
-    _find_loaded_entry,
     _normalize_relative_path,
     collect_entry_allowed_snapshot_paths,
     media_build_semaphore,
@@ -80,10 +84,6 @@ async def async_cleanup_stale_export_temp_files(hass: HomeAssistant) -> int:
     return await hass.async_add_executor_job(cleanup_stale_export_temp_files, export_dir)
 
 
-def _zip_build_semaphore(hass: HomeAssistant) -> asyncio.Semaphore:
-    return media_build_semaphore(hass)
-
-
 def _journal_item_snapshot_paths(j_item: Mapping[str, Any]) -> list[str]:
     raw_list = j_item.get("snapshot_paths")
     if isinstance(raw_list, list):
@@ -120,41 +120,27 @@ def _resolve_run_timelapse_archive_entries(
     multi_run: bool,
     configured_cameras: Sequence[ConfiguredCamera],
 ) -> list[tuple[str, str]]:
-    groups = _group_export_snapshot_paths_by_camera(snaps, configured_cameras=configured_cameras)
+    groups = group_snapshot_paths_by_camera(snaps, configured_cameras=configured_cameras)
     tl_paths_map = run.get("timelapse_paths")
     entries: list[tuple[str, str]] = []
     for cam_id, is_primary, rel_paths in groups:
         if len(rel_paths) < 2:
             continue
         mapped = (
-            tl_paths_map.get(cam_id)
-            if isinstance(tl_paths_map, Mapping) and cam_id is not None
+            find_persisted_archived_timelapse(
+                tl_paths_map,
+                effective_cam_id=cam_id,
+                is_primary=is_primary,
+            )
+            if isinstance(tl_paths_map, Mapping)
             else None
         )
+        tl_rel = mapped or timelapse_rel_path_for_run(
+            growbox_name, run_id, camera_id=cam_id, is_primary=is_primary
+        )
         if is_primary:
-            if mapped is None and isinstance(tl_paths_map, Mapping):
-                mapped = tl_paths_map.get("primary") or next(
-                    (
-                        p
-                        for p in tl_paths_map.values()
-                        if isinstance(p, str) and p.endswith("/timelapse.gif")
-                    ),
-                    None,
-                )
-            tl_rel = str(
-                mapped
-                or timelapse_rel_path_for_run(
-                    growbox_name, run_id, camera_id=cam_id, is_primary=True
-                )
-            )
             tl_arc = f"{run_slug}/timelapse.gif" if multi_run else "timelapse.gif"
         else:
-            tl_rel = str(
-                mapped
-                or timelapse_rel_path_for_run(
-                    growbox_name, run_id, camera_id=cam_id, is_primary=False
-                )
-            )
             cslug = camera_slug(cam_id) if cam_id is not None else "camera"
             tl_arc = f"{run_slug}/timelapse_{cslug}.gif" if multi_run else f"timelapse_{cslug}.gif"
         entries.append((tl_rel, tl_arc))
@@ -168,20 +154,16 @@ def _build_media_archive_plan(
     allowed_paths: set[str],
     include_timelapse: bool = True,
     configured_cameras: Sequence[ConfiguredCamera] = (),
-) -> tuple[dict[str, str], list[tuple[str, str]]]:
-    """Map allowed relative snapshot & timelapse paths to clean archive member names.
-
-    Returns ``(photo_path_map, file_entries)`` where ``file_entries`` is a list of
-    ``(clean_rel_path, zip_arcname)`` pairs.
-    """
+) -> list[tuple[str, str]]:
+    """Map allowed relative snapshot & timelapse paths to ``(clean_rel_path, zip_arcname)`` pairs."""
     multi_run = len(runs) > 1
-    photo_path_map: dict[str, str] = {}
+    seen_rel: set[str] = set()
     file_entries: list[tuple[str, str]] = []
     used_arcnames: set[str] = set()
 
     def _register(rel_path: str, preferred_arcname: str) -> None:
         norm = _normalize_relative_path(rel_path)
-        if norm is None or norm not in allowed_paths or norm in photo_path_map:
+        if norm is None or norm not in allowed_paths or norm in seen_rel:
             return
         arc = preferred_arcname
         if arc in used_arcnames:
@@ -195,7 +177,7 @@ def _build_media_archive_plan(
             parent_prefix = "" if pure.parent.as_posix() == "." else f"{pure.parent.as_posix()}/"
             arc = f"{parent_prefix}{pure.stem}_{suffix}{pure.suffix}"
         used_arcnames.add(arc)
-        photo_path_map[norm] = arc
+        seen_rel.add(norm)
         file_entries.append((norm, arc))
 
     for run in runs:
@@ -242,7 +224,7 @@ def _build_media_archive_plan(
             ):
                 _register(tl_rel, tl_arc)
 
-    return photo_path_map, file_entries
+    return file_entries
 
 
 def _write_export_zip_to_tempfile(
@@ -293,23 +275,18 @@ def _write_export_zip_to_tempfile(
             for run in payload.get("runs") or ():
                 run_copy = dict(run)
                 raw_tls = run_copy.get("timelapse_paths")
-                kept_tls: dict[str, str] = {}
                 if isinstance(raw_tls, Mapping):
                     kept_tls = {
-                        str(cam_id): norm_p
+                        str(cam_id): raw_p
                         for cam_id, raw_p in raw_tls.items()
-                        if (norm_p := _normalize_relative_path(str(raw_p))) is not None
-                        and norm_p in existing_map
+                        if isinstance(raw_p, str) and raw_p in existing_map
                     }
                 else:
-                    default_tl = _normalize_relative_path(
-                        timelapse_rel_path_for_run(
-                            growbox_name,
-                            str(run_copy.get("run_id") or "run"),
-                        )
+                    default_tl = timelapse_rel_path_for_run(
+                        growbox_name,
+                        str(run_copy.get("run_id") or "run"),
                     )
-                    if default_tl is not None and default_tl in existing_map:
-                        kept_tls = {"primary": default_tl}
+                    kept_tls = {"primary": default_tl} if default_tl in existing_map else {}
                 if kept_tls:
                     run_copy["timelapse_paths"] = kept_tls
                 else:
@@ -348,71 +325,12 @@ def _write_export_zip_to_tempfile(
         raise
 
 
-def _open_binary_file(path: Path) -> BinaryIO:
-    return path.open("rb")
-
-
-def _read_handle_chunk(fh: BinaryIO, size: int) -> bytes:
-    return fh.read(size)
-
-
 def _close_and_unlink(fh: BinaryIO | None, path: Path) -> None:
     try:
         if fh is not None:
             fh.close()
     finally:
         path.unlink(missing_ok=True)
-
-
-def _unlink_file(path: Path) -> None:
-    path.unlink(missing_ok=True)
-
-
-async def _async_prepare_zip_timelapses(
-    hass: HomeAssistant,
-    *,
-    growbox_name: str,
-    runs_list: Sequence[ExportRun],
-    timelapse_enabled: bool,
-    configured_cameras: Sequence[ConfiguredCamera] = (),
-) -> bool:
-    """Ensure fresh per-camera timelapses for eligible runs (or strip links when disabled)."""
-    if not timelapse_enabled:
-        for run in runs_list:
-            run.pop("timelapse_paths", None)
-        return False
-    rebuilt_any = False
-    for run in runs_list:
-        snaps = [s for s in (run.get("snapshots") or ()) if isinstance(s, Mapping)]
-        run_id_str = str(run.get("run_id") or "run")
-        groups = _group_export_snapshot_paths_by_camera(
-            snaps, configured_cameras=configured_cameras
-        )
-        tl_map: dict[str, str] = {}
-        for cam_id, is_primary, rel_paths in groups:
-            if len(rel_paths) < 2:
-                continue
-            out_rel = timelapse_rel_path_for_run(
-                growbox_name,
-                run_id_str,
-                camera_id=cam_id,
-                is_primary=is_primary,
-            )
-            tl_rel, rebuilt = await async_ensure_run_timelapse(
-                hass,
-                growbox_name=growbox_name,
-                run_id=run_id_str,
-                snapshot_rel_paths=rel_paths,
-                output_rel_path=out_rel,
-            )
-            if tl_rel is not None:
-                tl_map[cam_id or "primary"] = tl_rel
-            rebuilt_any = rebuilt_any or rebuilt
-        if tl_map:
-            run["timelapse_paths"] = tl_map
-        else:
-            run.pop("timelapse_paths", None)
-    return rebuilt_any
 
 
 def _build_zip_filename(
@@ -447,7 +365,7 @@ class KrautControlExportZipView(HomeAssistantView):
     ) -> web.StreamResponse:
         """Build and stream a ZIP export archive from a temporary file on disk."""
         hass: HomeAssistant = request.app[KEY_HASS]
-        entry = _find_loaded_entry(hass, entry_id)
+        entry = _resolve_entry_for_widget(hass, entry_id=entry_id)
         if entry is None:
             return web.Response(status=404, text="Not found")
 
@@ -486,23 +404,24 @@ class KrautControlExportZipView(HomeAssistantView):
         )
         runs_list = [r for r in (payload.get("runs") or ()) if isinstance(r, dict)]
         export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
-        sem = _zip_build_semaphore(hass)
+        sem = media_build_semaphore(hass)
         rebuilt_any = False
 
         configured_cams = resolve_configured_cameras(entry.options)
         async with sem:
             # Generate or refresh stale timelapses inside the build semaphore,
             # keeping include_timelapse=False above to avoid duplicate work.
-            rebuilt_any = await _async_prepare_zip_timelapses(
+            rebuilt_any = await async_attach_export_timelapses(
                 hass,
                 growbox_name=gb_name,
-                runs_list=runs_list,
-                timelapse_enabled=timelapse_enabled,
+                selected_runs=runs_list,
                 configured_cameras=configured_cams,
+                ensure_fresh=True,
+                timelapse_enabled=timelapse_enabled,
             )
 
             allowed_paths = collect_entry_allowed_snapshot_paths(entry)
-            _photo_path_map, file_entries = _build_media_archive_plan(
+            file_entries = _build_media_archive_plan(
                 growbox_name=gb_name,
                 runs=runs_list,
                 allowed_paths=allowed_paths,
@@ -529,7 +448,9 @@ class KrautControlExportZipView(HomeAssistantView):
                 def _cleanup_orphaned_zip(fut: asyncio.Future[tuple[Path, int]]) -> None:
                     if not fut.cancelled() and fut.exception() is None:
                         orphan_path, _ = fut.result()
-                        hass.async_add_executor_job(_unlink_file, orphan_path)
+                        hass.async_add_executor_job(
+                            functools.partial(orphan_path.unlink, missing_ok=True)
+                        )
 
                 build_future.add_done_callback(_cleanup_orphaned_zip)
                 raise
@@ -552,13 +473,10 @@ class KrautControlExportZipView(HomeAssistantView):
         fh: BinaryIO | None = None
         try:
             await response.prepare(request)
-            fh = await hass.async_add_executor_job(_open_binary_file, tmp_path)
+            opened = await hass.async_add_executor_job(lambda: tmp_path.open("rb"))
+            fh = opened
             while True:
-                chunk = await hass.async_add_executor_job(
-                    _read_handle_chunk,
-                    fh,
-                    _STREAM_CHUNK_BYTES,
-                )
+                chunk = await hass.async_add_executor_job(opened.read, _STREAM_CHUNK_BYTES)
                 if not chunk:
                     break
                 await response.write(chunk)

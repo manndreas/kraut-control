@@ -252,8 +252,305 @@ async def test_write_coalescing_rate_limiting_and_safety_override(hass: HomeAssi
     tracker.async_stop()
 
 
-async def test_all_nine_standard_entity_domain_adapters(hass: HomeAssistant) -> None:
-    """Exercise switch, fan, light, number, select, humidifier, climate, valve, and cover."""
+@pytest.mark.parametrize(
+    ("requested_pct", "min_dim", "expected_pct"),
+    [
+        (None, 12.0, 100.0),
+        (0.0, 12.0, 0.0),
+        (4.0, 12.0, 12.0),
+    ],
+)
+def test_apply_min_dim_floor_bounds(
+    requested_pct: float | None, min_dim: float, expected_pct: float
+) -> None:
+    """Verify minimum dimming floor clamps low non-zero requests while preserving 0% and None."""
+    assert apply_min_dim_floor(requested_pct, min_dim_percent=min_dim) == expected_pct
+
+
+@pytest.mark.parametrize(
+    (
+        "adapter_cls",
+        "entity_id",
+        "role",
+        "init_kwargs",
+        "steps",
+    ),
+    [
+        pytest.param(
+            SwitchActuatorAdapter,
+            "switch.plug",
+            ActuatorRole.HEATER,
+            {},
+            [
+                ("off", {}, True, None, None, "turn_on", {}, None, None),
+            ],
+            id="switch",
+        ),
+        pytest.param(
+            FanActuatorAdapter,
+            "fan.clip",
+            ActuatorRole.CIRCULATION_FAN,
+            {},
+            [
+                (
+                    "off",
+                    {"supported_features": int(FanEntityFeature.PRESET_MODE)},
+                    True,
+                    None,
+                    "breeze",
+                    "set_preset_mode",
+                    {},
+                    None,
+                    None,
+                ),
+                ("off", {"supported_features": 0}, True, None, None, "turn_on", {}, None, None),
+                ("on", {"supported_features": 0}, False, None, None, "turn_off", {}, None, None),
+            ],
+            id="fan",
+        ),
+        pytest.param(
+            LightActuatorAdapter,
+            "light.led",
+            ActuatorRole.GROW_LIGHT,
+            {"min_dim_percent": 12.0},
+            [
+                (
+                    "off",
+                    {"supported_color_modes": ["brightness"]},
+                    True,
+                    4.0,
+                    None,
+                    "turn_on",
+                    {"brightness_pct": 12},
+                    None,
+                    None,
+                ),
+                (
+                    "on",
+                    {"brightness": 128, "supported_color_modes": ["brightness"]},
+                    False,
+                    None,
+                    None,
+                    "turn_off",
+                    {},
+                    50.2,
+                    None,
+                ),
+            ],
+            id="light",
+        ),
+        pytest.param(
+            NumberActuatorAdapter,
+            "number.pwm",
+            ActuatorRole.GROW_LIGHT,
+            {"min_dim_percent": 10.0},
+            [
+                (
+                    "0.0",
+                    {"min": 0.0, "max": 10.0, "step": 0.5},
+                    True,
+                    5.0,
+                    None,
+                    "set_value",
+                    {"value": 1.0},
+                    None,
+                    None,
+                ),
+                (
+                    "5.0",
+                    {"min": 0.0, "max": 10.0, "step": 0.5},
+                    False,
+                    None,
+                    None,
+                    "set_value",
+                    {"value": 0.0},
+                    50.0,
+                    None,
+                ),
+            ],
+            id="number",
+        ),
+        pytest.param(
+            SelectActuatorAdapter,
+            "select.vent",
+            ActuatorRole.ROOM_VENTILATION,
+            {},
+            [
+                (
+                    "inactive",
+                    {},
+                    True,
+                    60.0,
+                    None,
+                    "select_option",
+                    {"option": "medium"},
+                    None,
+                    None,
+                ),
+                (
+                    "medium",
+                    {},
+                    False,
+                    None,
+                    None,
+                    "select_option",
+                    {"option": "inactive"},
+                    None,
+                    True,
+                ),
+            ],
+            id="select",
+        ),
+        pytest.param(
+            HumidifierActuatorAdapter,
+            "humidifier.mist",
+            ActuatorRole.HUMIDIFIER,
+            {},
+            [
+                (
+                    "off",
+                    {"supported_features": int(HumidifierEntityFeature.MODES)},
+                    True,
+                    58.0,
+                    "normal",
+                    "set_mode",
+                    {},
+                    None,
+                    None,
+                ),
+                ("on", {"humidity": 58}, False, None, None, "turn_off", {}, None, None),
+            ],
+            id="humidifier",
+        ),
+        pytest.param(
+            ClimateActuatorAdapter,
+            "climate.ac",
+            ActuatorRole.COOLER,
+            {},
+            [
+                (
+                    HVACMode.OFF,
+                    {},
+                    True,
+                    21.5,
+                    None,
+                    "set_temperature",
+                    {"temperature": 21.5},
+                    None,
+                    None,
+                ),
+                (
+                    HVACMode.COOL,
+                    {"temperature": 21.5},
+                    False,
+                    None,
+                    None,
+                    "set_hvac_mode",
+                    {"hvac_mode": HVACMode.OFF},
+                    None,
+                    None,
+                ),
+            ],
+            id="climate",
+        ),
+        pytest.param(
+            ValveActuatorAdapter,
+            "valve.zone1",
+            ActuatorRole.IRRIGATION_VALVE,
+            {},
+            [
+                (
+                    "closed",
+                    {"supported_features": int(ValveEntityFeature.SET_POSITION)},
+                    True,
+                    80.0,
+                    None,
+                    "set_valve_position",
+                    {},
+                    None,
+                    None,
+                ),
+                (
+                    "closed",
+                    {"supported_features": 0},
+                    True,
+                    None,
+                    None,
+                    "open_valve",
+                    {},
+                    None,
+                    None,
+                ),
+                (
+                    "open",
+                    {"supported_features": 0},
+                    False,
+                    None,
+                    None,
+                    "close_valve",
+                    {},
+                    None,
+                    None,
+                ),
+            ],
+            id="valve",
+        ),
+        pytest.param(
+            CoverActuatorAdapter,
+            "cover.blinds",
+            ActuatorRole.SHADING_COVER,
+            {},
+            [
+                (
+                    "open",
+                    {
+                        "current_position": 100,
+                        "supported_features": int(CoverEntityFeature.SET_POSITION),
+                    },
+                    True,
+                    75.0,
+                    None,
+                    "set_cover_position",
+                    {"position": 25},
+                    None,
+                    None,
+                ),
+                (
+                    "open",
+                    {"supported_features": 0},
+                    True,
+                    None,
+                    None,
+                    "close_cover",
+                    {},
+                    None,
+                    None,
+                ),
+                (
+                    "closed",
+                    {"supported_features": 0},
+                    False,
+                    None,
+                    None,
+                    "open_cover",
+                    {},
+                    None,
+                    None,
+                ),
+            ],
+            id="cover",
+        ),
+    ],
+)
+async def test_standard_domain_adapter_dispatch_and_readback(
+    hass: HomeAssistant,
+    adapter_cls: type[Any],
+    entity_id: str,
+    role: ActuatorRole,
+    init_kwargs: dict[str, Any],
+    steps: list[tuple[Any, ...]],
+) -> None:
+    """Exercise all nine standard entity domain adapters across turn-on, dimming/mode, readback, & off."""
     calls = register_recording_services(
         hass,
         {
@@ -269,248 +566,49 @@ async def test_all_nine_standard_entity_domain_adapters(hass: HomeAssistant) -> 
         },
     )
     now = datetime(2026, 12, 9, 21, 0, tzinfo=UTC)
-    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
-
-    # 1) Switch
-    hass.states.async_set("switch.plug", "off")
-    sw = SwitchActuatorAdapter(
+    adapter = adapter_cls(
         hass,
-        actuator_id="switch.plug",
-        role=ActuatorRole.HEATER,
-        entity_id="switch.plug",
-        write_guard=no_guard,
+        actuator_id=entity_id,
+        role=role,
+        entity_id=entity_id,
+        write_guard=WriteGuardConfig(min_command_interval_s=0.0),
+        **init_kwargs,
     )
-    await sw.async_apply(ActuatorCommand("switch.plug", ActuatorRole.HEATER, True), now_utc=now)
-    assert calls[-1].service == "turn_on"
 
-    # 2) Fan (preset mode & simple binary fan & off)
-    hass.states.async_set(
-        "fan.clip",
-        "off",
-        {"supported_features": int(FanEntityFeature.PRESET_MODE)},
-    )
-    fan = FanActuatorAdapter(
-        hass,
-        actuator_id="fan.clip",
-        role=ActuatorRole.CIRCULATION_FAN,
-        entity_id="fan.clip",
-        write_guard=no_guard,
-    )
-    await fan.async_apply(
-        ActuatorCommand("fan.clip", ActuatorRole.CIRCULATION_FAN, True, preset_mode="breeze"),
-        now_utc=now,
-    )
-    assert calls[-1].service == "set_preset_mode"
-    hass.states.async_set("fan.clip", "off", {"supported_features": 0})
-    await fan.async_apply(
-        ActuatorCommand("fan.clip", ActuatorRole.CIRCULATION_FAN, True),
-        now_utc=now,
-    )
-    assert calls[-1].service == "turn_on"
-    hass.states.async_set("fan.clip", "on", {"supported_features": 0})
-    await fan.async_apply(
-        ActuatorCommand("fan.clip", ActuatorRole.CIRCULATION_FAN, False),
-        now_utc=now,
-    )
-    assert calls[-1].service == "turn_off"
-
-    # 3) Light (min_dim_percent floor 12% clamps 4% ramp request -> 12%)
-    assert apply_min_dim_floor(None, min_dim_percent=12.0) == 100.0
-    assert apply_min_dim_floor(0.0, min_dim_percent=12.0) == 0.0
-    assert apply_min_dim_floor(4.0, min_dim_percent=12.0) == 12.0
-
-    hass.states.async_set(
-        "light.led",
-        "off",
-        {"supported_color_modes": ["brightness"]},
-    )
-    light = LightActuatorAdapter(
-        hass,
-        actuator_id="light.led",
-        role=ActuatorRole.GROW_LIGHT,
-        entity_id="light.led",
-        min_dim_percent=12.0,
-        write_guard=no_guard,
-    )
-    await light.async_apply(
-        ActuatorCommand("light.led", ActuatorRole.GROW_LIGHT, True, level_pct=4.0),
-        now_utc=now,
-    )
-    assert calls[-1].data["brightness_pct"] == 12
-    hass.states.async_set(
-        "light.led", "on", {"brightness": 128, "supported_color_modes": ["brightness"]}
-    )
-    assert light.read_snapshot(now_utc=now).level_pct == pytest.approx(50.2)
-    await light.async_apply(
-        ActuatorCommand("light.led", ActuatorRole.GROW_LIGHT, False),
-        now_utc=now,
-    )
-    assert calls[-1].service == "turn_off"
-
-    # 4) Number (0-10 V dimmer with step 0.5 and min_dim_percent 10%)
-    hass.states.async_set("number.pwm", "0.0", {"min": 0.0, "max": 10.0, "step": 0.5})
-    num = NumberActuatorAdapter(
-        hass,
-        actuator_id="number.pwm",
-        role=ActuatorRole.GROW_LIGHT,
-        entity_id="number.pwm",
-        min_dim_percent=10.0,
-        write_guard=no_guard,
-    )
-    await num.async_apply(
-        ActuatorCommand("number.pwm", ActuatorRole.GROW_LIGHT, True, level_pct=5.0),
-        now_utc=now,
-    )
-    assert calls[-1].data["value"] == pytest.approx(1.0)
-    hass.states.async_set("number.pwm", "5.0", {"min": 0.0, "max": 10.0, "step": 0.5})
-    assert num.read_snapshot(now_utc=now).level_pct == pytest.approx(50.0)
-    await num.async_apply(
-        ActuatorCommand("number.pwm", ActuatorRole.GROW_LIGHT, False),
-        now_utc=now,
-    )
-    assert calls[-1].data["value"] == 0.0
-
-    # 5) Select
-    hass.states.async_set("select.vent", "inactive")
-    sel = SelectActuatorAdapter(
-        hass,
-        actuator_id="select.vent",
-        role=ActuatorRole.ROOM_VENTILATION,
-        entity_id="select.vent",
-        write_guard=no_guard,
-    )
-    await sel.async_apply(
-        ActuatorCommand("select.vent", ActuatorRole.ROOM_VENTILATION, True, level_pct=60.0),
-        now_utc=now,
-    )
-    assert calls[-1].data["option"] == "medium"
-    hass.states.async_set("select.vent", "medium")
-    assert sel.read_snapshot(now_utc=now).is_on is True
-    await sel.async_apply(
-        ActuatorCommand("select.vent", ActuatorRole.ROOM_VENTILATION, False),
-        now_utc=now,
-    )
-    assert calls[-1].data["option"] == "inactive"
-
-    # 6) Humidifier
-    hass.states.async_set(
-        "humidifier.mist",
-        "off",
-        {"supported_features": int(HumidifierEntityFeature.MODES)},
-    )
-    hum = HumidifierActuatorAdapter(
-        hass,
-        actuator_id="humidifier.mist",
-        role=ActuatorRole.HUMIDIFIER,
-        entity_id="humidifier.mist",
-        write_guard=no_guard,
-    )
-    await hum.async_apply(
-        ActuatorCommand(
-            "humidifier.mist",
-            ActuatorRole.HUMIDIFIER,
-            True,
-            level_pct=58.0,
-            preset_mode="normal",
-        ),
-        now_utc=now,
-    )
-    assert calls[-1].service == "set_mode"
-    hass.states.async_set("humidifier.mist", "on", {"humidity": 58})
-    await hum.async_apply(
-        ActuatorCommand("humidifier.mist", ActuatorRole.HUMIDIFIER, False),
-        now_utc=now,
-    )
-    assert calls[-1].service == "turn_off"
-
-    # 7) Climate (cooler and off)
-    hass.states.async_set("climate.ac", HVACMode.OFF)
-    clim = ClimateActuatorAdapter(
-        hass,
-        actuator_id="climate.ac",
-        role=ActuatorRole.COOLER,
-        entity_id="climate.ac",
-        write_guard=no_guard,
-    )
-    await clim.async_apply(
-        ActuatorCommand("climate.ac", ActuatorRole.COOLER, True, level_pct=21.5),
-        now_utc=now,
-    )
-    assert calls[-2].data["hvac_mode"] == "cool"
-    assert calls[-1].data["temperature"] == 21.5
-    hass.states.async_set("climate.ac", HVACMode.COOL, {"temperature": 21.5})
-    await clim.async_apply(
-        ActuatorCommand("climate.ac", ActuatorRole.COOLER, False),
-        now_utc=now,
-    )
-    assert calls[-1].data["hvac_mode"] == HVACMode.OFF
-
-    # 8) Valve (positioned & binary)
-    hass.states.async_set(
-        "valve.zone1",
-        "closed",
-        {"supported_features": int(ValveEntityFeature.SET_POSITION)},
-    )
-    valve = ValveActuatorAdapter(
-        hass,
-        actuator_id="valve.zone1",
-        role=ActuatorRole.IRRIGATION_VALVE,
-        entity_id="valve.zone1",
-        write_guard=no_guard,
-    )
-    await valve.async_apply(
-        ActuatorCommand("valve.zone1", ActuatorRole.IRRIGATION_VALVE, True, level_pct=80.0),
-        now_utc=now,
-    )
-    assert calls[-1].service == "set_valve_position"
-    hass.states.async_set("valve.zone1", "closed", {"supported_features": 0})
-    await valve.async_apply(
-        ActuatorCommand("valve.zone1", ActuatorRole.IRRIGATION_VALVE, True),
-        now_utc=now,
-    )
-    assert calls[-1].service == "open_valve"
-    hass.states.async_set("valve.zone1", "open", {"supported_features": 0})
-    await valve.async_apply(
-        ActuatorCommand("valve.zone1", ActuatorRole.IRRIGATION_VALVE, False),
-        now_utc=now,
-    )
-    assert calls[-1].service == "close_valve"
-
-    # 9) Cover (solar shading: 75% shading -> HA cover position 25)
-    hass.states.async_set(
-        "cover.blinds",
-        "open",
-        {"current_position": 100, "supported_features": int(CoverEntityFeature.SET_POSITION)},
-    )
-    cover = CoverActuatorAdapter(
-        hass,
-        actuator_id="cover.blinds",
-        role=ActuatorRole.SHADING_COVER,
-        entity_id="cover.blinds",
-        write_guard=no_guard,
-    )
-    await cover.async_apply(
-        ActuatorCommand("cover.blinds", ActuatorRole.SHADING_COVER, True, level_pct=75.0),
-        now_utc=now,
-    )
-    assert calls[-1].data["position"] == 25
-    hass.states.async_set("cover.blinds", "open", {"supported_features": 0})
-    await cover.async_apply(
-        ActuatorCommand("cover.blinds", ActuatorRole.SHADING_COVER, True),
-        now_utc=now,
-    )
-    assert calls[-1].service == "close_cover"
-    hass.states.async_set("cover.blinds", "closed", {"supported_features": 0})
-    await cover.async_apply(
-        ActuatorCommand("cover.blinds", ActuatorRole.SHADING_COVER, False),
-        now_utc=now,
-    )
-    assert calls[-1].service == "open_cover"
+    for (
+        state_val,
+        attrs,
+        turn_on,
+        level_pct,
+        preset_mode,
+        expected_service,
+        expected_data,
+        expected_read_level,
+        expected_read_on,
+    ) in steps:
+        hass.states.async_set(entity_id, state_val, attrs)
+        snap = adapter.read_snapshot(now_utc=now)
+        if expected_read_level is not None:
+            assert snap.level_pct == pytest.approx(expected_read_level)
+        if expected_read_on is not None:
+            assert snap.is_on is expected_read_on
+        await adapter.async_apply(
+            ActuatorCommand(entity_id, role, turn_on, level_pct=level_pct, preset_mode=preset_mode),
+            now_utc=now,
+        )
+        assert calls[-1].service == expected_service
+        for key, expected_val in expected_data.items():
+            if isinstance(expected_val, float):
+                assert calls[-1].data[key] == pytest.approx(expected_val)
+            else:
+                assert calls[-1].data[key] == expected_val
+        if adapter_cls is ClimateActuatorAdapter and turn_on:
+            assert calls[-2].data["hvac_mode"] == "cool"
 
 
-def test_adapter_factory_all_domains_and_tent_builder(hass: HomeAssistant) -> None:
-    """Verify domain factory routing, unsupported domain guard, and tent builder."""
-    for entity_id, expected_cls in (
+@pytest.mark.parametrize(
+    ("entity_id", "expected_cls"),
+    [
         ("light.l", LightActuatorAdapter),
         ("fan.f", FanActuatorAdapter),
         ("switch.s", SwitchActuatorAdapter),
@@ -520,9 +618,18 @@ def test_adapter_factory_all_domains_and_tent_builder(hass: HomeAssistant) -> No
         ("climate.c", ClimateActuatorAdapter),
         ("valve.v", ValveActuatorAdapter),
         ("cover.cov", CoverActuatorAdapter),
-    ):
-        inst = create_entity_adapter(hass, entity_id=entity_id, role=ActuatorRole.HEATER)
-        assert isinstance(inst, expected_cls)
+    ],
+)
+def test_adapter_factory_routes_every_supported_domain(
+    hass: HomeAssistant, entity_id: str, expected_cls: type[Any]
+) -> None:
+    """Verify domain factory routes every supported entity domain to its concrete adapter."""
+    inst = create_entity_adapter(hass, entity_id=entity_id, role=ActuatorRole.HEATER)
+    assert isinstance(inst, expected_cls)
+
+
+def test_adapter_factory_all_domains_and_tent_builder(hass: HomeAssistant) -> None:
+    """Verify unsupported domain guard and tent adapter builder."""
 
     with pytest.raises(ValueError, match="Unsupported entity domain"):
         create_entity_adapter(hass, entity_id="media_player.tv", role=ActuatorRole.HEATER)
@@ -775,25 +882,25 @@ async def test_adapter_unavailable_fallbacks_presets_and_edge_branches(
     hass.states.async_set("number.uis_simple", "nan")
     assert uis_speed_only.read_snapshot(now_utc=now).is_on is False
 
-    # UIS with auto_takeover_mode=True overrides VPD mode to On
+    # UIS reports conflict in VPD mode and clears conflict when mode entity is unavailable
     hass.states.async_set("number.uis_takeover", "0", {"max": 10})
     hass.states.async_set("select.uis_takeover_mode", "VPD")
-    uis_takeover = AcInfinityUisAdapter(
+    uis_conflict = AcInfinityUisAdapter(
         hass,
         actuator_id="uis_takeover",
         role=ActuatorRole.EXHAUST_FAN,
         speed_number_entity_id="number.uis_takeover",
         mode_select_entity_id="select.uis_takeover_mode",
-        auto_takeover_mode=True,
         write_guard=no_guard,
     )
-    res_take = await uis_takeover.async_apply(
+    res_conflict = await uis_conflict.async_apply(
         ActuatorCommand("uis_takeover", ActuatorRole.EXHAUST_FAN, True, level_pct=30.0),
         now_utc=now,
     )
-    assert res_take.dispatched is True
+    assert res_conflict.dispatched is False
+    assert res_conflict.mode_conflict is True
     hass.states.async_set("select.uis_takeover_mode", "unavailable")
-    assert uis_takeover.has_controller_mode_conflict() is False
+    assert uis_conflict.has_controller_mode_conflict() is False
 
     # RoomVentilationAdapter: offline, select preset/level/default/custom, and fan preset/off/on
     rv_offline = RoomVentilationAdapter(

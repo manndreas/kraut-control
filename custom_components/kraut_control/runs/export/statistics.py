@@ -3,17 +3,16 @@
 from __future__ import annotations
 
 import logging
-import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from datetime import UTC, datetime, time, tzinfo
-from typing import Any, Final
+from typing import Any, Final, cast
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
-from ...coercion import safe_float
+from ...coercion import iso_to_dt, safe_float, strict_finite_float
 from ...const import (
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_GENETICS_TYPE,
@@ -70,16 +69,6 @@ LUNG_STAT_KEYS: Final[tuple[str, ...]] = (
 )
 
 _LOW_COVERAGE_WARNING_THRESHOLD_PCT: Final = 50.0
-
-
-def parse_iso(raw: Any) -> datetime | None:
-    """Parse an ISO-8601 datetime string into a timezone-aware datetime (UTC if naive)."""
-    if not isinstance(raw, str) or not raw:
-        return None
-    parsed = dt_util.parse_datetime(raw)
-    if parsed is None:
-        return None
-    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed
 
 
 def _discover_metric_entities(
@@ -146,17 +135,16 @@ def build_run_phase_windows(
     for sub in entry.subentries.values():
         if sub.subentry_type != SUBENTRY_TYPE_PHASE_RECIPE:
             continue
-        raw_h = sub.data.get(CONF_PHOTOPERIOD_HOURS_ON)
-        if isinstance(raw_h, (int, float)) and not isinstance(raw_h, bool) and math.isfinite(raw_h):
+        if (hours_val := strict_finite_float(sub.data.get(CONF_PHOTOPERIOD_HOURS_ON))) is not None:
             name = str(sub.data.get(CONF_RECIPE_NAME) or sub.title or "").strip()
             if name:
-                recipe_hours[name] = float(raw_h)
+                recipe_hours[name] = hours_val
 
     windows: list[PhasePhotoperiodWindow] = []
     for ph in run_dict.get("phase_history") or ():
         if not isinstance(ph, Mapping):
             continue
-        started = parse_iso(ph.get("started_at"))
+        started = iso_to_dt(ph.get("started_at"))
         if started is None:
             continue
         try:
@@ -175,7 +163,7 @@ def build_run_phase_windows(
             PhasePhotoperiodWindow(
                 phase=phase_enum,
                 started_at_utc=started,
-                ended_at_utc=parse_iso(ph.get("ended_at")),
+                ended_at_utc=iso_to_dt(ph.get("ended_at")),
                 hours_on=hours_on,
                 lock_light_off=lock_off,
             )
@@ -237,11 +225,83 @@ def build_statistics_warning(
     return None
 
 
-def _extract_stat_float(row: Mapping[str, Any], col: str) -> float | None:
-    val = row.get(col)
-    if isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val):
-        return float(val)
-    return None
+def _iter_lts_rows(
+    rows: Sequence[Mapping[str, Any]],
+) -> Iterator[tuple[datetime, float | None, float | None, float | None, float | None]]:
+    """Yield non-empty Recorder LTS buckets as ``(start_utc, min, mean, max, change)``."""
+    for row in rows:
+        start_utc = parse_stat_start_utc(row.get("start"))
+        if start_utc is None:
+            continue
+        min_v = strict_finite_float(row.get("min"))
+        mean_v = strict_finite_float(row.get("mean"))
+        max_v = strict_finite_float(row.get("max"))
+        chg_v = strict_finite_float(row.get("change"))
+        # Skip empty LTS buckets so gaps without observations never inflate samples or coverage.
+        if min_v is None and mean_v is None and max_v is None and chg_v is None:
+            continue
+        yield start_utc, min_v, mean_v, max_v, chg_v
+
+
+class _StatAccumulator:
+    """Shared bucket accumulator and summary builder for daily and hourly LTS series."""
+
+    __slots__ = ("changes", "maxs", "means", "mins")
+
+    def __init__(self) -> None:
+        self.mins: list[float] = []
+        self.means: list[float] = []
+        self.maxs: list[float] = []
+        self.changes: list[float] = []
+
+    def record(
+        self,
+        row: dict[str, Any],
+        min_v: float | None,
+        mean_v: float | None,
+        max_v: float | None,
+        chg_v: float | None,
+    ) -> None:
+        if min_v is not None:
+            self.mins.append(min_v)
+            row["min"] = round(min_v, 3)
+        if mean_v is not None:
+            self.means.append(mean_v)
+            row["mean"] = round(mean_v, 3)
+        if max_v is not None:
+            self.maxs.append(max_v)
+            row["max"] = round(max_v, 3)
+        if chg_v is not None:
+            self.changes.append(chg_v)
+            row["change"] = round(chg_v, 3)
+
+    def summarize(
+        self,
+        *,
+        entity_id: str,
+        unit: str | None,
+        samples: int,
+        start_time: datetime,
+        end_time: datetime,
+        resolution: ExportStatisticsResolution,
+        daily_rows: list[ExportDailyStatRow],
+    ) -> ExportMetricStatistics:
+        return {
+            "entity_id": entity_id,
+            "unit": unit,
+            "samples": samples,
+            "min": round(min(self.mins), 2) if self.mins else None,
+            "mean": round(sum(self.means) / len(self.means), 2) if self.means else None,
+            "max": round(max(self.maxs), 2) if self.maxs else None,
+            "total_change": round(sum(self.changes), 3) if self.changes else None,
+            "coverage_pct": compute_series_coverage_pct(
+                observed_samples=samples,
+                start_utc=start_time,
+                end_utc=end_time,
+                resolution=resolution,
+            ),
+            "daily": daily_rows,
+        }
 
 
 def _period_agg_to_export_dict(agg: PeriodAggregate | None) -> ExportPeriodAggregate | None:
@@ -290,52 +350,21 @@ def _build_daily_metric_statistics(
     end_time: datetime,
     local_tz: tzinfo = UTC,
 ) -> ExportMetricStatistics:
-    mins: list[float] = []
-    maxs: list[float] = []
-    means: list[float] = []
-    changes: list[float] = []
+    acc = _StatAccumulator()
     daily_rows: list[ExportDailyStatRow] = []
-    for row in rows:
-        start_utc = parse_stat_start_utc(row.get("start"))
-        if start_utc is None:
-            continue
-        min_v = _extract_stat_float(row, "min")
-        mean_v = _extract_stat_float(row, "mean")
-        max_v = _extract_stat_float(row, "max")
-        chg_v = _extract_stat_float(row, "change")
-        # Skip empty LTS buckets so gaps without observations never inflate samples or coverage.
-        if min_v is None and mean_v is None and max_v is None and chg_v is None:
-            continue
+    for start_utc, min_v, mean_v, max_v, chg_v in _iter_lts_rows(rows):
         entry_row: ExportDailyStatRow = {"date": start_utc.astimezone(local_tz).date().isoformat()}
-        if min_v is not None:
-            mins.append(min_v)
-            entry_row["min"] = round(min_v, 3)
-        if mean_v is not None:
-            means.append(mean_v)
-            entry_row["mean"] = round(mean_v, 3)
-        if max_v is not None:
-            maxs.append(max_v)
-            entry_row["max"] = round(max_v, 3)
-        if chg_v is not None:
-            changes.append(chg_v)
-            entry_row["change"] = round(chg_v, 3)
+        acc.record(cast(dict[str, Any], entry_row), min_v, mean_v, max_v, chg_v)
         daily_rows.append(entry_row)
-    return {
-        "entity_id": entity_id,
-        "unit": unit,
-        "samples": len(daily_rows),
-        "min": round(min(mins), 2) if mins else None,
-        "mean": round(sum(means) / len(means), 2) if means else None,
-        "max": round(max(maxs), 2) if maxs else None,
-        "total_change": round(sum(changes), 3) if changes else None,
-        "coverage_pct": compute_series_coverage_pct(
-            observed_samples=len(daily_rows),
-            start_utc=start_time,
-            end_utc=end_time,
-            resolution=STATISTICS_RESOLUTION_DAY,
-        ),
-        "daily": daily_rows,
-    }
+    return acc.summarize(
+        entity_id=entity_id,
+        unit=unit,
+        samples=len(daily_rows),
+        start_time=start_time,
+        end_time=end_time,
+        resolution=STATISTICS_RESOLUTION_DAY,
+        daily_rows=daily_rows,
+    )
 
 
 def _build_hourly_metric_statistics(
@@ -351,24 +380,11 @@ def _build_hourly_metric_statistics(
     fallback_hours_on: float,
     fallback_lock_light_off: bool,
 ) -> ExportMetricStatistics:
-    mins: list[float] = []
-    maxs: list[float] = []
-    means: list[float] = []
-    changes: list[float] = []
+    acc = _StatAccumulator()
     hourly_rows: list[ExportHourlyStatRow] = []
     samples: list[HourlyMetricSample] = []
 
-    for row in rows:
-        start_utc = parse_stat_start_utc(row.get("start"))
-        if start_utc is None:
-            continue
-        min_v = _extract_stat_float(row, "min")
-        mean_v = _extract_stat_float(row, "mean")
-        max_v = _extract_stat_float(row, "max")
-        chg_v = _extract_stat_float(row, "change")
-        # Skip empty LTS buckets so gaps without observations never inflate samples or coverage.
-        if min_v is None and mean_v is None and max_v is None and chg_v is None:
-            continue
+    for start_utc, min_v, mean_v, max_v, chg_v in _iter_lts_rows(rows):
         period = classify_bucket_light_period(
             start_utc,
             lights_on_time=lights_on_time,
@@ -379,18 +395,7 @@ def _build_hourly_metric_statistics(
         )
         local_date = start_utc.astimezone(local_tz).date().isoformat()
         h_row: ExportHourlyStatRow = {"t": start_utc.isoformat(), "period": period}
-        if min_v is not None:
-            mins.append(min_v)
-            h_row["min"] = round(min_v, 3)
-        if mean_v is not None:
-            means.append(mean_v)
-            h_row["mean"] = round(mean_v, 3)
-        if max_v is not None:
-            maxs.append(max_v)
-            h_row["max"] = round(max_v, 3)
-        if chg_v is not None:
-            changes.append(chg_v)
-            h_row["change"] = round(chg_v, 3)
+        acc.record(cast(dict[str, Any], h_row), min_v, mean_v, max_v, chg_v)
         hourly_rows.append(h_row)
         samples.append(
             HourlyMetricSample(
@@ -426,23 +431,16 @@ def _build_hourly_metric_statistics(
         "day_night_delta": dn_summary.day_night_delta,
     }
 
-    metric: ExportMetricStatistics = {
-        "entity_id": entity_id,
-        "unit": unit,
-        "samples": len(hourly_rows),
-        "min": round(min(mins), 2) if mins else None,
-        "mean": round(sum(means) / len(means), 2) if means else None,
-        "max": round(max(maxs), 2) if maxs else None,
-        "total_change": round(sum(changes), 3) if changes else None,
-        "coverage_pct": compute_series_coverage_pct(
-            observed_samples=len(hourly_rows),
-            start_utc=start_time,
-            end_utc=end_time,
-            resolution=STATISTICS_RESOLUTION_HOUR,
-        ),
-        "daily": daily_rows,
-        "hourly": hourly_rows,
-    }
+    metric = acc.summarize(
+        entity_id=entity_id,
+        unit=unit,
+        samples=len(hourly_rows),
+        start_time=start_time,
+        end_time=end_time,
+        resolution=STATISTICS_RESOLUTION_HOUR,
+        daily_rows=daily_rows,
+    )
+    metric["hourly"] = hourly_rows
     if dn_daily_dicts:
         metric["day_night_daily"] = dn_daily_dicts
         metric["day_night_summary"] = dn_summary_dict

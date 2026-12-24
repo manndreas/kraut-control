@@ -26,8 +26,6 @@ from homeassistant.const import (
     STATE_CLOSING,
     STATE_OFF,
     STATE_ON,
-    STATE_UNAVAILABLE,
-    STATE_UNKNOWN,
 )
 from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
@@ -35,8 +33,8 @@ from homeassistant.helpers import entity_registry as er
 from ..advisors.capabilities import is_grow_light_dimmable
 from ..const import DEFAULT_MIN_DIM_PERCENT
 from ..engine.models import ActuatorCommand
-from ._helpers import attr_float, finite_num, supported_features
-from .base import AdapterWriteResult, HardwareAdapter, UiCapabilityKind, variable_if_feature
+from ._helpers import attr_float, command_wants_off, finite_num, match_option, supported_features
+from .base import AdapterWriteResult, SingleEntityAdapter, UiCapabilityKind, variable_if_feature
 
 
 def apply_min_dim_floor(level_pct: float | None, *, min_dim_percent: float) -> float:
@@ -50,23 +48,15 @@ def apply_min_dim_floor(level_pct: float | None, *, min_dim_percent: float) -> f
     return max(floor, clamped)
 
 
-class SwitchActuatorAdapter(HardwareAdapter):
+class SwitchActuatorAdapter(SingleEntityAdapter):
     """Binary ``switch.*`` adapter (smart plugs, heaters, humidifiers, pumps)."""
-
-    def __init__(self, hass: HomeAssistant, *, entity_id: str, **kwargs: Any) -> None:
-        self._entity_id = entity_id
-        super().__init__(hass, **kwargs)
-
-    @property
-    def watched_entity_ids(self) -> tuple[str, ...]:
-        return (self._entity_id,)
 
     def ui_capability_kind(self) -> UiCapabilityKind:
         return "binary"
 
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
-        state = self._hass.states.get(self._entity_id)
-        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        state = self._live_state()
+        if state is None:
             return False, None, None
         is_on = state.state == STATE_ON
         return is_on, (100.0 if is_on else 0.0), state.last_changed
@@ -84,16 +74,8 @@ class SwitchActuatorAdapter(HardwareAdapter):
         return AdapterWriteResult(dispatched=True)
 
 
-class FanActuatorAdapter(HardwareAdapter):
+class FanActuatorAdapter(SingleEntityAdapter):
     """Standard ``fan.*`` adapter supporting percentage speed, presets, or binary on/off."""
-
-    def __init__(self, hass: HomeAssistant, *, entity_id: str, **kwargs: Any) -> None:
-        self._entity_id = entity_id
-        super().__init__(hass, **kwargs)
-
-    @property
-    def watched_entity_ids(self) -> tuple[str, ...]:
-        return (self._entity_id,)
 
     def ui_capability_kind(self) -> UiCapabilityKind:
         return variable_if_feature(
@@ -103,35 +85,23 @@ class FanActuatorAdapter(HardwareAdapter):
         )
 
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
-        state = self._hass.states.get(self._entity_id)
-        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        state = self._live_state()
+        if state is None:
             return False, None, None
         is_on = state.state == STATE_ON
         raw_pct = attr_float(state, "percentage")
         pct = raw_pct if raw_pct is not None else (100.0 if is_on else 0.0)
         return is_on, pct, state.last_changed
 
-    def _resolve_features(self, state: State | None) -> int:
-        if state is not None:
-            return supported_features(state)
-        reg_entry = er.async_get(self._hass).async_get(self._entity_id)
-        if (
-            reg_entry is not None
-            and isinstance(reg_entry.supported_features, int)
-            and not isinstance(reg_entry.supported_features, bool)
-        ):
-            return reg_entry.supported_features
-        return 0
-
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
-        state = self._hass.states.get(self._entity_id)
-        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        state = self._live_state()
+        if state is None:
             return False
-        level = finite_num(command.level_pct)
-        if not command.turn_on or (level is not None and level <= 0.0):
+        if command_wants_off(command):
             return state.state != STATE_ON
         if state.state != STATE_ON:
             return False
+        level = finite_num(command.level_pct)
         features = supported_features(state)
         if command.preset_mode is not None and (features & FanEntityFeature.PRESET_MODE):
             return str(state.attributes.get("preset_mode")) == command.preset_mode
@@ -147,12 +117,13 @@ class FanActuatorAdapter(HardwareAdapter):
             return raw_pct is not None and abs(raw_pct - target_pct) <= deadband
         return True
 
-    async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
-        state = self._hass.states.get(self._entity_id)
-        features = self._resolve_features(state)
-        level = finite_num(command.level_pct)
-
-        if not command.turn_on or (level is not None and level <= 0.0):
+    async def _async_dispatch_command(
+        self,
+        command: ActuatorCommand,
+        *,
+        optimistic_features: bool = False,
+    ) -> AdapterWriteResult:
+        if command_wants_off(command):
             await self._hass.services.async_call(
                 "fan",
                 SERVICE_TURN_OFF,
@@ -162,8 +133,18 @@ class FanActuatorAdapter(HardwareAdapter):
             )
             return AdapterWriteResult(dispatched=True)
 
+        state = self._hass.states.get(self._entity_id)
+        if optimistic_features and (state is None or "supported_features" not in state.attributes):
+            can_preset = True
+            can_speed = True
+        else:
+            features = self._entity_features(state)
+            can_preset = bool(features & FanEntityFeature.PRESET_MODE)
+            can_speed = bool(features & FanEntityFeature.SET_SPEED)
+
+        level = finite_num(command.level_pct)
         ctx = self._new_context(expected_state=STATE_ON)
-        if command.preset_mode is not None and (features & FanEntityFeature.PRESET_MODE):
+        if command.preset_mode is not None and can_preset:
             await self._hass.services.async_call(
                 "fan",
                 "set_preset_mode",
@@ -173,7 +154,7 @@ class FanActuatorAdapter(HardwareAdapter):
             )
             return AdapterWriteResult(dispatched=True)
 
-        if level is not None and (features & FanEntityFeature.SET_SPEED):
+        if level is not None and can_speed:
             # HA fan.set_percentage treats 0% as turn_off, so active commands floor at 1%.
             pct = round(min(100.0, max(1.0, level)))
             await self._hass.services.async_call(
@@ -195,7 +176,7 @@ class FanActuatorAdapter(HardwareAdapter):
         return AdapterWriteResult(dispatched=True)
 
 
-class LightActuatorAdapter(HardwareAdapter):
+class LightActuatorAdapter(SingleEntityAdapter):
     """Dimmable or binary ``light.*`` adapter with ``min_dim_percent`` driver protection."""
 
     def __init__(
@@ -206,20 +187,15 @@ class LightActuatorAdapter(HardwareAdapter):
         min_dim_percent: float = DEFAULT_MIN_DIM_PERCENT,
         **kwargs: Any,
     ) -> None:
-        self._entity_id = entity_id
         self._min_dim_percent = min_dim_percent
-        super().__init__(hass, **kwargs)
-
-    @property
-    def watched_entity_ids(self) -> tuple[str, ...]:
-        return (self._entity_id,)
+        super().__init__(hass, entity_id=entity_id, **kwargs)
 
     def ui_capability_kind(self) -> UiCapabilityKind:
         return "variable" if is_grow_light_dimmable(self._hass, self._entity_id) else "binary"
 
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
-        state = self._hass.states.get(self._entity_id)
-        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        state = self._live_state()
+        if state is None:
             return False, None, None
         is_on = state.state == STATE_ON
         raw_brightness = attr_float(state, "brightness")
@@ -243,14 +219,14 @@ class LightActuatorAdapter(HardwareAdapter):
         return any(mode not in ("onoff", "unknown") for mode in color_modes)
 
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
-        state = self._hass.states.get(self._entity_id)
-        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        state = self._live_state()
+        if state is None:
             return False
-        level = finite_num(command.level_pct)
-        if not command.turn_on or (level is not None and level <= 0.0):
+        if command_wants_off(command):
             return state.state != STATE_ON
         if state.state != STATE_ON:
             return False
+        level = finite_num(command.level_pct)
         if level is not None and self._supports_dimming(state):
             raw_brightness = attr_float(state, "brightness")
             if raw_brightness is None:
@@ -262,8 +238,7 @@ class LightActuatorAdapter(HardwareAdapter):
         return True
 
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
-        level = finite_num(command.level_pct)
-        if not command.turn_on or (level is not None and level <= 0.0):
+        if command_wants_off(command):
             await self._hass.services.async_call(
                 "light",
                 SERVICE_TURN_OFF,
@@ -275,6 +250,7 @@ class LightActuatorAdapter(HardwareAdapter):
 
         state = self._hass.states.get(self._entity_id)
         payload: dict[str, Any] = {ATTR_ENTITY_ID: self._entity_id}
+        level = finite_num(command.level_pct)
         if level is not None and self._supports_dimming(state):
             effective_pct = apply_min_dim_floor(
                 level,
@@ -292,7 +268,7 @@ class LightActuatorAdapter(HardwareAdapter):
         return AdapterWriteResult(dispatched=True)
 
 
-class NumberActuatorAdapter(HardwareAdapter):
+class NumberActuatorAdapter(SingleEntityAdapter):
     """Continuous ``number.*`` adapter (0-10V / PWM LED dimmers, EC fans, UIS 0-10 ports)."""
 
     def __init__(
@@ -305,15 +281,10 @@ class NumberActuatorAdapter(HardwareAdapter):
         integer_steps: bool = False,
         **kwargs: Any,
     ) -> None:
-        self._entity_id = entity_id
         self._min_dim_percent = min_dim_percent
         self._default_max = default_max
         self._integer_steps = integer_steps
-        super().__init__(hass, **kwargs)
-
-    @property
-    def watched_entity_ids(self) -> tuple[str, ...]:
-        return (self._entity_id,)
+        super().__init__(hass, entity_id=entity_id, **kwargs)
 
     def _bounds(self, state: State | None) -> tuple[float, float, float]:
         if self._integer_steps:
@@ -329,8 +300,8 @@ class NumberActuatorAdapter(HardwareAdapter):
         return min_v, max(min_v + 1e-6, max_v), max(1e-6, step)
 
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
-        state = self._hass.states.get(self._entity_id)
-        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        state = self._live_state()
+        if state is None:
             return False, None, None
         try:
             raw_val = float(state.state)
@@ -345,9 +316,9 @@ class NumberActuatorAdapter(HardwareAdapter):
 
     def _compute_target_value(self, state: State | None, command: ActuatorCommand) -> float | int:
         min_v, max_v, step = self._bounds(state)
-        level = finite_num(command.level_pct)
-        if not command.turn_on or (level is not None and level <= 0.0):
+        if command_wants_off(command):
             return round(min_v) if self._integer_steps else min_v
+        level = finite_num(command.level_pct)
         if self._integer_steps:
             raw_pct = 100.0 if level is None else min(100.0, max(1.0, level))
             pct = max(self._min_dim_percent, raw_pct)
@@ -369,8 +340,8 @@ class NumberActuatorAdapter(HardwareAdapter):
         return min(max_v, max(min_v, round(min_v + steps * step, 4)))
 
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
-        state = self._hass.states.get(self._entity_id)
-        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        state = self._live_state()
+        if state is None:
             return False
         try:
             raw_val = float(state.state)
@@ -427,7 +398,7 @@ def _numeric_option_value(option: str) -> float | None:
     return val if math.isfinite(val) else None
 
 
-class SelectActuatorAdapter(HardwareAdapter):
+class SelectActuatorAdapter(SingleEntityAdapter):
     """Discrete ``select.*`` adapter mapping ``off`` and ordered speed/preset options."""
 
     def __init__(
@@ -437,30 +408,32 @@ class SelectActuatorAdapter(HardwareAdapter):
         entity_id: str,
         off_option: str = "inactive",
         active_options: tuple[str, ...] = ("low", "medium", "high"),
+        meltem_inactive_semantics: bool = False,
         **kwargs: Any,
     ) -> None:
-        self._entity_id = entity_id
         self._off_option = off_option
         self._active_options = active_options
-        super().__init__(hass, **kwargs)
-
-    @property
-    def watched_entity_ids(self) -> tuple[str, ...]:
-        return (self._entity_id,)
+        self._meltem_inactive_semantics = meltem_inactive_semantics
+        super().__init__(hass, entity_id=entity_id, **kwargs)
 
     def _resolve_options(self, state: State | None) -> tuple[str | None, tuple[str, ...]]:
         if state is not None:
             raw_opts = state.attributes.get("options")
             if isinstance(raw_opts, (list, tuple)) and len(raw_opts) >= 2:
                 opts = [str(o) for o in raw_opts]
+                if self._meltem_inactive_semantics:
+                    if self._off_option in opts:
+                        active = tuple(o for o in self._active_options if o in opts) or tuple(
+                            o for o in opts if o != self._off_option
+                        )
+                        return self._off_option, active
+                    return opts[0], tuple(opts[1:])
                 off_opt = self._find_off_option(opts)
                 candidates = [o for o in opts if o != off_opt]
                 active = self._order_active_options(
                     candidates, matched_default=(off_opt == self._off_option)
                 )
-                if off_opt is not None:
-                    return off_opt, active
-                return None, active
+                return off_opt, active
         return self._off_option, self._active_options
 
     def _find_off_option(self, opts: list[str]) -> str | None:
@@ -500,21 +473,24 @@ class SelectActuatorAdapter(HardwareAdapter):
 
     def _target_option(self, state: State | None, command: ActuatorCommand) -> str | None:
         # Without live state options, avoid guessing defaults that HA select_option would reject.
-        if state is None and command.preset_mode is None:
+        if not self._meltem_inactive_semantics and state is None and command.preset_mode is None:
             return None
         off_opt, active_opts = self._resolve_options(state)
-        level = finite_num(command.level_pct)
-        if not command.turn_on or (level is not None and level <= 0.0):
+        if command_wants_off(command):
+            # Meltem "inactive" reverts to Individual mode instead of throttling airflow; when
+            # allow_full_off is False (humidification throttle), keep the lowest active step.
+            if (
+                self._meltem_inactive_semantics
+                and not command.allow_full_off
+                and off_opt is not None
+                and off_opt.strip().lower() == "inactive"
+                and active_opts
+            ):
+                return active_opts[0]
             return off_opt
         if command.preset_mode is not None:
-            if state is not None:
-                raw_opts = state.attributes.get("options")
-                if isinstance(raw_opts, (list, tuple)):
-                    wanted = command.preset_mode.strip().lower()
-                    for opt in raw_opts:
-                        if str(opt).strip().lower() == wanted:
-                            return str(opt)
-            return command.preset_mode
+            return match_option(state, "options", command.preset_mode) or command.preset_mode
+        level = finite_num(command.level_pct)
         if level is not None and active_opts:
             # Map (0%, 100%] into ceiling buckets; 0.01 floor keeps tiny levels at index 0.
             scaled = min(1.0, max(0.01, level / 100.0))
@@ -523,12 +499,26 @@ class SelectActuatorAdapter(HardwareAdapter):
         return active_opts[0] if active_opts else STATE_ON
 
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
-        state = self._hass.states.get(self._entity_id)
-        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        state = self._live_state()
+        if state is None:
             return False, None, None
         off_opt, active_opts = self._resolve_options(state)
         current = state.state
-        if current == off_opt or current.strip().lower() in _OFF_OPTION_TOKENS:
+        is_off = (
+            current in (off_opt, STATE_OFF)
+            if self._meltem_inactive_semantics
+            else (current == off_opt or current.strip().lower() in _OFF_OPTION_TOKENS)
+        )
+        if is_off:
+            # On Meltem KWL selects, "inactive" means Individual mode (not 0 m³/h);
+            # report level_pct=None so UI/logbook does not falsely display 0%.
+            if (
+                self._meltem_inactive_semantics
+                and current == off_opt
+                and off_opt is not None
+                and off_opt.strip().lower() == "inactive"
+            ):
+                return False, None, state.last_changed
             return False, 0.0, state.last_changed
         if current in active_opts and active_opts:
             idx = active_opts.index(current) + 1
@@ -537,8 +527,8 @@ class SelectActuatorAdapter(HardwareAdapter):
         return True, 100.0, state.last_changed
 
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
-        state = self._hass.states.get(self._entity_id)
-        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        state = self._live_state()
+        if state is None:
             return False
         target = self._target_option(state, command)
         return target is not None and state.state == target
@@ -562,23 +552,15 @@ class SelectActuatorAdapter(HardwareAdapter):
         return AdapterWriteResult(dispatched=True)
 
 
-class HumidifierActuatorAdapter(HardwareAdapter):
+class HumidifierActuatorAdapter(SingleEntityAdapter):
     """Native ``humidifier.*`` entity adapter (humidifiers and hygrostats/dehumidifiers)."""
-
-    def __init__(self, hass: HomeAssistant, *, entity_id: str, **kwargs: Any) -> None:
-        self._entity_id = entity_id
-        super().__init__(hass, **kwargs)
-
-    @property
-    def watched_entity_ids(self) -> tuple[str, ...]:
-        return (self._entity_id,)
 
     def ui_capability_kind(self) -> UiCapabilityKind:
         return "humidity"
 
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
-        state = self._hass.states.get(self._entity_id)
-        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        state = self._live_state()
+        if state is None:
             return False, None, None
         is_on = state.state == STATE_ON
         target_hum = attr_float(state, "humidity")
@@ -592,8 +574,8 @@ class HumidifierActuatorAdapter(HardwareAdapter):
         return round(min(max_h, max(min_h, level_pct)))
 
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
-        state = self._hass.states.get(self._entity_id)
-        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        state = self._live_state()
+        if state is None:
             return False
         if not command.turn_on:
             return state.state != STATE_ON
@@ -658,23 +640,15 @@ class HumidifierActuatorAdapter(HardwareAdapter):
         return AdapterWriteResult(dispatched=True)
 
 
-class ValveActuatorAdapter(HardwareAdapter):
+class ValveActuatorAdapter(SingleEntityAdapter):
     """Solenoid or motorized ``valve.*`` adapter for modular irrigation zones."""
-
-    def __init__(self, hass: HomeAssistant, *, entity_id: str, **kwargs: Any) -> None:
-        self._entity_id = entity_id
-        super().__init__(hass, **kwargs)
-
-    @property
-    def watched_entity_ids(self) -> tuple[str, ...]:
-        return (self._entity_id,)
 
     def ui_capability_kind(self) -> UiCapabilityKind:
         return variable_if_feature(self._hass, self._entity_id, ValveEntityFeature.SET_POSITION)
 
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
-        state = self._hass.states.get(self._entity_id)
-        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        state = self._live_state()
+        if state is None:
             return False, None, None
         is_open = state.state not in (STATE_CLOSED, STATE_CLOSING)
         raw_pos = attr_float(state, "current_position")
@@ -682,15 +656,15 @@ class ValveActuatorAdapter(HardwareAdapter):
         return is_open, pos, state.last_changed
 
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
-        state = self._hass.states.get(self._entity_id)
-        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        state = self._live_state()
+        if state is None:
             return False
         is_open, current_pos, _ = self._read_hardware_state()
-        level = finite_num(command.level_pct)
-        if not command.turn_on or (level is not None and level <= 0.0):
+        if command_wants_off(command):
             return not is_open
         if not is_open:
             return False
+        level = finite_num(command.level_pct)
         features = supported_features(state)
         if (
             level is not None
@@ -704,11 +678,10 @@ class ValveActuatorAdapter(HardwareAdapter):
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
         state = self._hass.states.get(self._entity_id)
         features = supported_features(state)
-        level = finite_num(command.level_pct)
 
         # Accept transitional opening/closing states in expected_state so slow motorized valves
         # do not trigger false manual-override holds while moving.
-        if not command.turn_on or (level is not None and level <= 0.0):
+        if command_wants_off(command):
             await self._hass.services.async_call(
                 "valve",
                 SERVICE_CLOSE_VALVE,
@@ -718,6 +691,7 @@ class ValveActuatorAdapter(HardwareAdapter):
             )
             return AdapterWriteResult(dispatched=True)
 
+        level = finite_num(command.level_pct)
         if level is not None and (features & ValveEntityFeature.SET_POSITION):
             await self._hass.services.async_call(
                 "valve",
@@ -741,16 +715,8 @@ class ValveActuatorAdapter(HardwareAdapter):
         return AdapterWriteResult(dispatched=True)
 
 
-class CoverActuatorAdapter(HardwareAdapter):
+class CoverActuatorAdapter(SingleEntityAdapter):
     """Lung-room window shutter ``cover.*`` adapter for solar heat-gain protection."""
-
-    def __init__(self, hass: HomeAssistant, *, entity_id: str, **kwargs: Any) -> None:
-        self._entity_id = entity_id
-        super().__init__(hass, **kwargs)
-
-    @property
-    def watched_entity_ids(self) -> tuple[str, ...]:
-        return (self._entity_id,)
 
     def ui_capability_kind(self) -> UiCapabilityKind:
         return variable_if_feature(
@@ -761,8 +727,8 @@ class CoverActuatorAdapter(HardwareAdapter):
         )
 
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
-        state = self._hass.states.get(self._entity_id)
-        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        state = self._live_state()
+        if state is None:
             return False, None, None
         raw_pos = attr_float(state, "current_position")
         # For solar shading, "active shading" means shutter closed/lowered (< 100% open)
@@ -773,15 +739,15 @@ class CoverActuatorAdapter(HardwareAdapter):
         return is_shading, (100.0 if is_shading else 0.0), state.last_changed
 
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
-        state = self._hass.states.get(self._entity_id)
-        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        state = self._live_state()
+        if state is None:
             return False
         is_shading, current_shading, _ = self._read_hardware_state()
-        level = finite_num(command.level_pct)
-        if not command.turn_on or (level is not None and level <= 0.0):
+        if command_wants_off(command):
             return not is_shading
         if not is_shading:
             return False
+        level = finite_num(command.level_pct)
         features = supported_features(state)
         if (
             level is not None
@@ -795,9 +761,8 @@ class CoverActuatorAdapter(HardwareAdapter):
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
         state = self._hass.states.get(self._entity_id)
         features = supported_features(state)
-        level = finite_num(command.level_pct)
 
-        if not command.turn_on or (level is not None and level <= 0.0):
+        if command_wants_off(command):
             await self._hass.services.async_call(
                 "cover",
                 SERVICE_OPEN_COVER,
@@ -807,6 +772,7 @@ class CoverActuatorAdapter(HardwareAdapter):
             )
             return AdapterWriteResult(dispatched=True)
 
+        level = finite_num(command.level_pct)
         if level is not None and (features & CoverEntityFeature.SET_POSITION):
             # Invert shading % to HA open position (0=closed, 100=open) and omit expected_state
             # because partial moves stay "open" or transition in either direction.

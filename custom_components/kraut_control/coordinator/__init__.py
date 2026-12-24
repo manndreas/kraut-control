@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from typing import Any
 
@@ -28,25 +28,15 @@ from ..adapters import (
 )
 from ..coercion import opt_str as _opt_str
 from ..const import (
-    CONF_DAY_LEAF_TEMP_OFFSET_C,
     CONF_GENETICS_TYPE,
     CONF_LEAK_SENSOR,
     CONF_LIGHTS_ON_TIME,
-    CONF_NIGHT_LEAF_TEMP_OFFSET_C,
-    CONF_RECIPE_NAME,
     CONF_RESERVOIR_EMPTY_SENSOR,
     CONF_TENT_DOOR_SENSOR,
     CONF_WINDOW_SENSORS,
     DEFAULT_TICK_INTERVAL_SECONDS,
     DOMAIN,
-    OPT_DAY_TEMP_OFFSET_C,
-    OPT_MANUAL_NIGHT_TEMP_DROP_C,
     OPT_MANUAL_TARGET_MODE,
-    OPT_MANUAL_TARGET_RH_PCT,
-    OPT_MANUAL_TARGET_TEMP_C,
-    OPT_MANUAL_TARGET_VPD_KPA,
-    OPT_NIGHT_TEMP_OFFSET_C,
-    OPT_VPD_OFFSET_KPA,
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_DEVICE_BINDING,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
@@ -54,7 +44,6 @@ from ..const import (
     SUBENTRY_TYPE_PHASE_RECIPE,
 )
 from ..engine import (
-    ClimateLoopState,
     ControllerConfig,
     ControllerStatus,
     EffectivePhaseTargets,
@@ -93,12 +82,10 @@ from ..runs.snapshot_service import (
 from ..runs.snapshot_service import (
     async_maybe_capture_scheduled_snapshot as _async_maybe_capture_scheduled_snapshot_impl,
 )
+from ..settings_catalog import SETTING_DEFINITIONS_BY_OPTION_KEY
 from ..telemetry import read_binary
 from . import run_actions as _run_actions
 from .activity import emit_lifecycle_activity as _emit_lifecycle_activity_impl
-from .config import (
-    async_set_actuator_exclusion as _async_set_actuator_exclusion_impl,
-)
 from .config import (
     async_update_lung_room_setting as _async_update_lung_room_setting_impl,
 )
@@ -111,6 +98,9 @@ from .config import (
 from .config import (
     compute_clamped_option_update,
     update_entry_in_place,
+)
+from .exclusions import (
+    async_set_actuator_exclusion as _async_set_actuator_exclusion_impl,
 )
 from .irrigation import (
     IrrigationZoneRuntime,
@@ -131,7 +121,6 @@ __all__ = [
     "KrautControlCoordinator",
     "LungRoomDomainCoordinator",
     "ResolvedPhotoperiod",
-    "custom_recipe_label",
 ]
 
 _LOGGER = logging.getLogger(__name__)
@@ -207,9 +196,12 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self._unloading: bool = False
         self._pending_immediate_refresh: bool = False
         self._immediate_refresh_task: asyncio.Task[None] | None = None
+        self._state_revision: int = 0
+        self._in_tick: bool = False
         # Seed from persisted holds so HA restarts do not re-emit duplicate Logbook alerts.
         self.activity = ActuatorActivityTracker(logged_manual_holds=state.manual_holds)
         self.read_model_cache = ReadModelCache()
+        self.store.set_on_save(self._on_store_saved)
 
         lung_sub = self.lung_room_subentry
         if lung_sub is not None:
@@ -262,6 +254,21 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
     def is_unloading(self) -> bool:
         """Return True once entry shutdown/unload has started."""
         return self._unloading
+
+    @property
+    def state_revision(self) -> int:
+        """Monotonic counter bumped on ticks, persisted saves, and in-place entry updates."""
+        return self._state_revision
+
+    def bump_state_revision(self) -> int:
+        """Invalidate revision-keyed read-model caches after a coordinator state mutation."""
+        self._state_revision += 1
+        return self._state_revision
+
+    def _on_store_saved(self) -> None:
+        # Tick execution bumps state_revision once up front so mid-tick cache entries stay valid.
+        if not self._in_tick:
+            self.bump_state_revision()
 
     def last_snapshot_failure_for_camera(self, camera_entity_id: str) -> datetime | None:
         """Return timestamp of the last failed scheduled snapshot attempt for one camera."""
@@ -608,10 +615,20 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             coordinator=self,
         )
 
-    async def async_update_option_value(self, key: str, value: Any) -> None:
+    async def async_update_option_value(
+        self,
+        key: str,
+        value: Any,
+        *,
+        unset: bool = False,
+    ) -> None:
         """Persist a ``CONFIG`` number/switch adjustment into ``entry.options`` without reload."""
         prev_val = self.entry.options.get(key)
-        new_opts = compute_clamped_option_update(self.entry.options, key, value)
+        if unset:
+            new_opts = dict(self.entry.options)
+            new_opts.pop(key, None)
+        else:
+            new_opts = compute_clamped_option_update(self.entry.options, key, value)
         update_entry_in_place(
             self.hass,
             self.entry,
@@ -625,30 +642,12 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         ):
             # Switching regulated axes inside Manual mode invalidates prior thermal/moisture PI integral.
             async with self.tick_lock:
-                prev_loop = self.stored_state.counters.climate_loop
-                self.stored_state.counters = replace(
-                    self.stored_state.counters,
-                    climate_loop=ClimateLoopState(
-                        room_to_tent_gain=prev_loop.room_to_tent_gain,
-                        lung_cool_no_benefit=prev_loop.lung_cool_no_benefit,
-                    ),
-                )
+                _run_actions._reset_climate_loop_for_target_switch(self)
                 await self.store.async_save(self.stored_state)
         await self.async_refresh()
         async_notify_frontend_update(self.hass, entry_id=self.entry.entry_id, topic="config")
-        # Sidebar dashboard embeds VPD, temp target bands, manual targets, and leaf offsets.
-        if key in (
-            OPT_VPD_OFFSET_KPA,
-            OPT_DAY_TEMP_OFFSET_C,
-            OPT_NIGHT_TEMP_OFFSET_C,
-            OPT_MANUAL_TARGET_MODE,
-            OPT_MANUAL_TARGET_TEMP_C,
-            OPT_MANUAL_TARGET_RH_PCT,
-            OPT_MANUAL_TARGET_VPD_KPA,
-            OPT_MANUAL_NIGHT_TEMP_DROP_C,
-            CONF_DAY_LEAF_TEMP_OFFSET_C,
-            CONF_NIGHT_LEAF_TEMP_OFFSET_C,
-        ):
+        defn = SETTING_DEFINITIONS_BY_OPTION_KEY.get(key)
+        if defn is not None and defn.value_spec is not None and defn.value_spec.sync_sidebar:
             await async_sync_sidebar_dashboard(self.hass)
 
     def find_archived_run(self, run_id: str) -> LastRunSummary | None:
@@ -744,7 +743,12 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                     return self.data
                 raise UpdateFailed("Coordinator is unloading")
             self._pending_snapshot_request = None
-            data = await self._async_execute_tick()
+            self.bump_state_revision()
+            self._in_tick = True
+            try:
+                data = await async_execute_tick(self)
+            finally:
+                self._in_tick = False
             pending_snap = self._pending_snapshot_request
             self._pending_snapshot_request = None
         # Start slow camera HTTP I/O only after _tick_lock is released so emergency interrupts,
@@ -752,10 +756,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         if pending_snap is not None and not self._unloading:
             self._start_scheduled_snapshot_task(pending_snap)
         return data
-
-    async def _async_execute_tick(self) -> GrowboxCoordinatorData:
-        """Run one serialized coordinator tick under ``self._tick_lock``."""
-        return await async_execute_tick(self)
 
     def growbox_display_name(self) -> str:
         """Return user-facing display name for this growbox."""
@@ -812,8 +812,3 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             self.custom_recipe_subentries,
             ignore_manual=ignore_manual,
         )
-
-
-def custom_recipe_label(subentry: ConfigSubentry) -> str:
-    """Return display name of a custom phase recipe."""
-    return str(subentry.data.get(CONF_RECIPE_NAME, subentry.title))

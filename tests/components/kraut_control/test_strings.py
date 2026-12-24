@@ -42,25 +42,19 @@ from custom_components.kraut_control.switch import (
     SWITCH_DESCRIPTIONS,
 )
 from custom_components.kraut_control.trigger import TRIGGERS
+from tools.sync_translations import (
+    validate_hassfest_strings,
+    validate_json_tree_parity,
+    validate_terminology,
+)
 
 _COMPONENT_DIR = Path(__file__).resolve().parents[3] / "custom_components" / "kraut_control"
 _STRINGS_PATH = _COMPONENT_DIR / "strings.json"
 _EN_PATH = _COMPONENT_DIR / "translations" / "en.json"
-_DE_PATH = _COMPONENT_DIR / "translations" / "de.json"
 
 
 def _load_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))  # type: ignore[no-any-return]
-
-
-def _flatten_keys(payload: object, prefix: str = "") -> set[str]:
-    keys: set[str] = set()
-    if isinstance(payload, dict):
-        for key, value in payload.items():
-            path = f"{prefix}/{key}"
-            keys.add(path)
-            keys |= _flatten_keys(value, path)
-    return keys
 
 
 def test_every_flow_field_has_a_data_description() -> None:
@@ -93,39 +87,17 @@ def test_every_flow_field_has_a_data_description() -> None:
                 )
 
 
-def _flatten_leaves(payload: object, prefix: str = "") -> dict[str, str]:
-    leaves: dict[str, str] = {}
-    if isinstance(payload, dict):
-        for key, value in payload.items():
-            path = f"{prefix}/{key}"
-            if isinstance(value, dict):
-                leaves.update(_flatten_leaves(value, path))
-            else:
-                leaves[path] = str(value)
-    return leaves
-
-
 def test_translations_match_strings_and_enum_options() -> None:
     """Verify en.json equals strings.json, EN/DE locales match keys/placeholders, and enums."""
     strings = _load_json(_STRINGS_PATH)
     en = _load_json(_EN_PATH)
-    de = _load_json(_DE_PATH)
 
     assert en == strings
-    assert _flatten_keys(de) == _flatten_keys(strings)
-
-    string_leaves = _flatten_leaves(strings)
-    ph_re = re.compile(r"\{[a-zA-Z0-9_]+\}")
     translation_files = sorted((_COMPONENT_DIR / "translations").glob("*.json"))
     assert {p.stem for p in translation_files} == {"en", "de"}
-    for tr_path in translation_files:
-        tr_data = _load_json(tr_path)
-        tr_leaves = _flatten_leaves(tr_data)
-        assert set(tr_leaves) == set(string_leaves), f"Key mismatch in {tr_path.name}"
-        for key_path, en_val in string_leaves.items():
-            assert set(ph_re.findall(tr_leaves[key_path])) == set(ph_re.findall(en_val)), (
-                f"Placeholder mismatch in {tr_path.name}:{key_path}"
-            )
+    assert validate_json_tree_parity(_STRINGS_PATH, translation_files) == []
+    assert validate_hassfest_strings([_STRINGS_PATH, *translation_files]) == []
+    assert validate_terminology([_STRINGS_PATH, *translation_files]) == []
 
     selectors = strings["selector"]
     assert set(selectors["genetics_type"]["options"]) == {e.value for e in GeneticsType}

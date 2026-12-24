@@ -7,7 +7,7 @@ import { expect } from "vitest";
 
 import enFieldGuideLocale from "../../../custom_components/kraut_control/locale/field_guide/en.json";
 
-export type LitHost = HTMLElement & { updateComplete?: Promise<boolean> };
+type LitHost = HTMLElement & { updateComplete?: Promise<boolean> };
 
 /** Wait for Lit's `updateComplete` and a real browser animation frame. */
 export async function nextFrame(el?: { updateComplete?: Promise<boolean> } | null): Promise<void> {
@@ -39,6 +39,24 @@ export async function waitForShadow<T extends Element>(
 export function assertZeroOverflow(el: HTMLElement | null): void {
   expect(el).not.toBeNull();
   expect(el!.scrollWidth).toBeLessThanOrEqual(el!.clientWidth + 1);
+}
+
+export interface RectBounds {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+/** Return true if two axis-aligned bounding boxes overlap strictly. */
+export function rectsOverlap(a: RectBounds, b: RectBounds): boolean {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+/** Return a `<kc-tooltip>` button hitbox including its 7px expanded touch halo. */
+export function tipHitbox(tipHost: HTMLElement): RectBounds {
+  const r = tipHost.shadowRoot!.querySelector<HTMLElement>(".kc-tip-btn")!.getBoundingClientRect();
+  return { left: r.left - 7, right: r.right + 7, top: r.top - 7, bottom: r.bottom + 7 };
 }
 
 /** Mount a card inside a fixed-width wrapper div appended to `document.body`. */

@@ -77,7 +77,7 @@ from custom_components.kraut_control.runs.lifecycle import (
     archive_active_cultivation_run,
 )
 
-from ._helpers import make_growbox_entry
+from ._helpers import make_growbox_entry, make_tick
 
 
 def _simulate_true_run_kwh_per_day(
@@ -219,16 +219,15 @@ def test_per_role_energy_accounting_shared_sensor_unavailable_and_dim_curve() ->
 
     # Tick 1 (+60 s): registers bucket 80% with 0 s stable so far (bucket transition)
     res1 = evaluate_tick(
-        TickSnapshot(
-            now_utc=t0 + timedelta(seconds=60),
-            local_time=time(10, 1),
-            local_dt=t0 + timedelta(seconds=60),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            t0 + timedelta(seconds=60),
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
+            temp_c=24.5,
+            rh_pct=50.0,
             actuators=actuators,
             counters=counters,
             config=cfg,
+            local_dt=t0 + timedelta(seconds=60),
         )
     )
     c1 = res1.counters
@@ -248,16 +247,15 @@ def test_per_role_energy_accounting_shared_sensor_unavailable_and_dim_curve() ->
 
     # Tick 2 (+300 s): stable >= 5 min at bucket 80% -> records 200.0 W
     res2 = evaluate_tick(
-        TickSnapshot(
-            now_utc=t0 + timedelta(seconds=360),
-            local_time=time(10, 6),
-            local_dt=t0 + timedelta(seconds=360),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            t0 + timedelta(seconds=360),
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
+            temp_c=24.5,
+            rh_pct=50.0,
             actuators=actuators,
             counters=c1,
             config=cfg,
+            local_dt=t0 + timedelta(seconds=360),
         )
     )
     c2 = res2.counters
@@ -276,34 +274,32 @@ def test_per_role_energy_accounting_shared_sensor_unavailable_and_dim_curve() ->
         ),
     )
     res3 = evaluate_tick(
-        TickSnapshot(
-            now_utc=t0 + timedelta(seconds=420),
-            local_time=time(10, 7),
-            local_dt=t0 + timedelta(seconds=420),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            t0 + timedelta(seconds=420),
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
+            temp_c=24.5,
+            rh_pct=50.0,
             actuators=actuators_warm,
             counters=c2,
             config=cfg,
+            local_dt=t0 + timedelta(seconds=420),
         )
     )
     assert dict(res3.counters.energy.light_dim_curve) == {80: 205.0}
 
     # Tick 4 (+60 s with all power sensors unavailable): must NOT advance phase_energy_hours or kWh
     res4 = evaluate_tick(
-        TickSnapshot(
-            now_utc=t0 + timedelta(seconds=480),
-            local_time=time(10, 8),
-            local_dt=t0 + timedelta(seconds=480),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            t0 + timedelta(seconds=480),
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
+            temp_c=24.5,
+            rh_pct=50.0,
             actuators=(
                 ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 80.0, None),
             ),
             counters=res3.counters,
             config=cfg,
+            local_dt=t0 + timedelta(seconds=480),
         )
     )
     assert res4.counters.energy.phase_energy_hours == res3.counters.energy.phase_energy_hours
@@ -581,16 +577,16 @@ def test_gain_aware_lung_room_precooling_capacity_freeze_and_floors() -> None:
         ),
     )
     res_learn = evaluate_tick(
-        TickSnapshot(
-            now_utc=t0 + timedelta(minutes=10),
-            local_time=time(12, 10),
-            local_dt=t0 + timedelta(minutes=10),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            t0 + timedelta(minutes=10),
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 26.6, 50.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 21.0, 48.0),
+            temp_c=26.6,
+            rh_pct=50.0,
+            lung_temp_c=21.0,
+            lung_rh_pct=48.0,
             actuators=exh,
             counters=c_start,
+            local_dt=t0 + timedelta(minutes=10),
         )
     )
     # observed gain = 0.9 / 1.0 = 0.90 -> EMA = 0.8 * 0.75 + 0.2 * 0.90 = 0.78
@@ -603,16 +599,16 @@ def test_gain_aware_lung_room_precooling_capacity_freeze_and_floors() -> None:
 
     # 2) Poor coupling (room drops 1.0 °C with 0 tent drop): gain drops & deeper stepping freezes
     res_no_benefit = evaluate_tick(
-        TickSnapshot(
-            now_utc=t0 + timedelta(minutes=10),
-            local_time=time(12, 10),
-            local_dt=t0 + timedelta(minutes=10),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            t0 + timedelta(minutes=10),
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.6, 50.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 21.0, 48.0),
+            temp_c=27.6,
+            rh_pct=50.0,
+            lung_temp_c=21.0,
+            lung_rh_pct=48.0,
             actuators=exh,
             counters=c_start,
+            local_dt=t0 + timedelta(minutes=10),
         )
     )
     assert res_no_benefit.counters.climate_loop.room_to_tent_gain < 0.75
@@ -630,16 +626,16 @@ def test_gain_aware_lung_room_precooling_capacity_freeze_and_floors() -> None:
         saturation_active_seconds=(("room_assist:cooler", DEFAULT_APPLIANCE_SATURATION_SECONDS),),
     )
     res_cap = evaluate_tick(
-        TickSnapshot(
-            now_utc=t0 + timedelta(minutes=10),
-            local_time=time(12, 10),
-            local_dt=t0 + timedelta(minutes=10),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            t0 + timedelta(minutes=10),
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 28.0, 50.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 21.0, 48.0),
+            temp_c=28.0,
+            rh_pct=50.0,
+            lung_temp_c=21.0,
+            lung_rh_pct=48.0,
             actuators=exh,
             counters=c_at_cap,
+            local_dt=t0 + timedelta(minutes=10),
         )
     )
     assert res_cap.counters.climate_loop.lung_cool_setpoint_offset_c == pytest.approx(1.5)
@@ -939,16 +935,16 @@ def test_lung_cool_no_benefit_latch_persists_across_ticks_clears_and_roundtrips(
         ),
     )
     r1 = evaluate_tick(
-        TickSnapshot(
-            now_utc=t0 + timedelta(minutes=10),
-            local_time=time(12, 10),
-            local_dt=t0 + timedelta(minutes=10),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            t0 + timedelta(minutes=10),
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.6, 50.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 21.0, 48.0),
+            temp_c=27.6,
+            rh_pct=50.0,
+            lung_temp_c=21.0,
+            lung_rh_pct=48.0,
             actuators=exh,
             counters=c0,
+            local_dt=t0 + timedelta(minutes=10),
         )
     )
     assert r1.counters.climate_loop.lung_cool_no_benefit is True
@@ -956,16 +952,16 @@ def test_lung_cool_no_benefit_latch_persists_across_ticks_clears_and_roundtrips(
 
     # Tick 2: Room holds steady (room_drop=0.0 < 0.5) and tent still hasn't cooled -> stays latched!
     r2 = evaluate_tick(
-        TickSnapshot(
-            now_utc=t0 + timedelta(minutes=20),
-            local_time=time(12, 20),
-            local_dt=t0 + timedelta(minutes=20),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            t0 + timedelta(minutes=20),
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.6, 50.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 21.0, 48.0),
+            temp_c=27.6,
+            rh_pct=50.0,
+            lung_temp_c=21.0,
+            lung_rh_pct=48.0,
             actuators=exh,
             counters=r1.counters,
+            local_dt=t0 + timedelta(minutes=20),
         )
     )
     assert r2.counters.climate_loop.lung_cool_no_benefit is True
@@ -973,16 +969,16 @@ def test_lung_cool_no_benefit_latch_persists_across_ticks_clears_and_roundtrips(
 
     # Tick 3: Tent finally starts dropping (27.6 -> 27.2, tent_drop > 0) -> clears latch & resumes!
     r3 = evaluate_tick(
-        TickSnapshot(
-            now_utc=t0 + timedelta(minutes=30),
-            local_time=time(12, 30),
-            local_dt=t0 + timedelta(minutes=30),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            t0 + timedelta(minutes=30),
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.2, 50.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 21.0, 48.0),
+            temp_c=27.2,
+            rh_pct=50.0,
+            lung_temp_c=21.0,
+            lung_rh_pct=48.0,
             actuators=exh,
             counters=r2.counters,
+            local_dt=t0 + timedelta(minutes=30),
         )
     )
     assert r3.counters.climate_loop.lung_cool_no_benefit is False
@@ -990,16 +986,16 @@ def test_lung_cool_no_benefit_latch_persists_across_ticks_clears_and_roundtrips(
 
     # Assist ending clears latch cleanly
     r_end = evaluate_tick(
-        TickSnapshot(
-            now_utc=t0 + timedelta(minutes=30),
-            local_time=time(12, 30),
-            local_dt=t0 + timedelta(minutes=30),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            t0 + timedelta(minutes=30),
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 21.0, 48.0),
+            temp_c=24.5,
+            rh_pct=50.0,
+            lung_temp_c=21.0,
+            lung_rh_pct=48.0,
             actuators=exh,
             counters=r2.counters,
+            local_dt=t0 + timedelta(minutes=30),
         )
     )
     assert r_end.counters.climate_loop.lung_cool_no_benefit is False
@@ -1011,3 +1007,62 @@ def test_lung_cool_no_benefit_latch_persists_across_ticks_clears_and_roundtrips(
     assert StoredGrowboxState.from_dict(raw).counters.climate_loop.lung_cool_no_benefit is True
     raw["counters"]["climate_loop"].pop("lung_cool_no_benefit")
     assert StoredGrowboxState.from_dict(raw).counters.climate_loop.lung_cool_no_benefit is False
+
+
+def test_energy_forecast_edge_cases_dim_curve_linear_fit_and_drying_fallback() -> None:
+    """Cover invalid dim buckets, steep/flat linear fits, bad completed rates, and Drying fallback."""
+    from custom_components.kraut_control.engine.energy_forecast import (
+        interpolate_dim_curve_watts,
+        project_run_electricity_cost,
+    )
+
+    # 1) Dim curve with only out-of-range / non-positive entries returns None
+    assert interpolate_dim_curve_watts({0: 50.0, 150: 100.0, 50: -10.0}, 50.0) is None
+
+    # 2) Steep completed phase rates trigger min_base intercept floor; invalid/unknown entries skipped
+    proj_steep = project_run_electricity_cost(
+        current_energy_kwh=100.0,
+        elapsed_hours=240.0,
+        price_per_kwh=0.35,
+        phase=GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_day=3,
+        phase_energy_kwh=20.0,
+        phase_energy_hours=48.0,  # direct_daily = 10.0 kWh/d at L=12.0
+        completed_phase_rates={
+            "seedling": 0.5,  # low rate at L=9.0 -> negative raw intercept -> clamped to min_base
+            "unknown_phase": 4.0,
+            "early_veg": -1.0,
+        },
+    )
+    assert proj_steep is not None
+    assert proj_steep.forecast_method == "phase_history"
+    assert proj_steep.projected_total_kwh >= 100.0
+
+    # 3) Flat light-index completed phases (var_x < 0.5) fall back cleanly to light_share split
+    proj_flat = project_run_electricity_cost(
+        current_energy_kwh=30.0,
+        elapsed_hours=120.0,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.EARLY_VEG,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_day=2,
+        completed_phase_rates={"early_veg": 6.0},
+    )
+    assert proj_flat is not None
+    assert proj_flat.projected_total_kwh >= 30.0
+
+    # 4) Drying without >= 12h direct rate and without role split uses run_avg * baseline factor
+    proj_dry = project_run_electricity_cost(
+        current_energy_kwh=120.0,
+        elapsed_hours=480.0,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.DRYING,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_day=1,
+        phase_energy_kwh=1.0,
+        phase_energy_hours=4.0,  # < 12h -> no direct rate; cur_light_index == 0.0
+    )
+    assert proj_dry is not None
+    assert proj_dry.assumed_remaining_days == 10
+    assert proj_dry.phase_breakdown[0].projected_daily_kwh > 0.0

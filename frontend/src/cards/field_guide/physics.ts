@@ -177,7 +177,42 @@ export function tentBandCompare(
   };
 }
 
-// Zone thresholds below mirror the SVG band/heatmap colors in charts.ts.
+export type VpdZoneKey = keyof FieldGuideUiStrings["vpd_bands"];
+export type StatusTone = "badge-ok" | "badge-info" | "badge-warn" | "badge-danger" | "badge-soft";
+
+const _VPD_ZONE_TONES: Readonly<Record<VpdZoneKey, StatusTone>> = {
+  low: "badge-danger",
+  seedling: "badge-info",
+  veg: "badge-ok",
+  flower: "badge-ok",
+  high: "badge-warn",
+};
+
+/** Classify Leaf VPD (and optional dew-point spread) into its canonical zone key (SSOT for status pills and heatmap). */
+export function classifyVpdZone(vpd: number, spreadC?: number): VpdZoneKey {
+  if ((spreadC !== undefined && spreadC < 2.0) || vpd < 0.4) return "low";
+  if (vpd <= 0.8) return "seedling";
+  if (vpd <= 1.2) return "veg";
+  if (vpd <= 1.6) return "flower";
+  return "high";
+}
+
+/** Classify predicted lights-off night RH into its semantic status tone (SSOT for status pill and chart bar). */
+export function nightSpikeTone(nightRh: number): StatusTone {
+  if (!Number.isFinite(nightRh)) return "badge-soft";
+  if (nightRh >= 75) return "badge-danger";
+  if (nightRh >= 62) return "badge-warn";
+  return "badge-ok";
+}
+
+/** Classify Tent − Room absolute humidity delta (g/m³) into its semantic status tone (SSOT for status pill and chart bar). */
+export function intakeTone(deltaAh: number): StatusTone {
+  if (!Number.isFinite(deltaAh)) return "badge-soft";
+  if (deltaAh >= 1.0) return "badge-ok";
+  if (deltaAh > 0.2) return "badge-warn";
+  return "badge-danger";
+}
+
 export function dliStatus(dli: number, t: FieldGuideUiStrings): BadgeState {
   if (!Number.isFinite(dli)) return { cls: "badge-soft", text: "—" };
   if (dli < 12) return { cls: "badge-info", text: t.dli_bands.low };
@@ -189,11 +224,8 @@ export function dliStatus(dli: number, t: FieldGuideUiStrings): BadgeState {
 
 export function vpdStatus(vpd: number, t: FieldGuideUiStrings): BadgeState {
   if (!Number.isFinite(vpd)) return { cls: "badge-soft", text: "—" };
-  if (vpd < 0.4) return { cls: "badge-danger", text: t.vpd_bands.low };
-  if (vpd <= 0.8) return { cls: "badge-info", text: t.vpd_bands.seedling };
-  if (vpd <= 1.2) return { cls: "badge-ok", text: t.vpd_bands.veg };
-  if (vpd <= 1.6) return { cls: "badge-ok", text: t.vpd_bands.flower };
-  return { cls: "badge-warn", text: t.vpd_bands.high };
+  const zone = classifyVpdZone(vpd);
+  return { cls: _VPD_ZONE_TONES[zone], text: t.vpd_bands[zone] };
 }
 
 export function moldStatus(spread: number, t: FieldGuideUiStrings): BadgeState {
@@ -204,17 +236,19 @@ export function moldStatus(spread: number, t: FieldGuideUiStrings): BadgeState {
 }
 
 export function nightSpikeStatus(nightRh: number, t: FieldGuideUiStrings): BadgeState {
-  if (!Number.isFinite(nightRh)) return { cls: "badge-soft", text: "—" };
-  if (nightRh >= 75) return { text: t.calc_night_risk, cls: "badge-danger" };
-  if (nightRh >= 62) return { text: t.calc_night_watch, cls: "badge-warn" };
-  return { text: t.calc_night_safe, cls: "badge-ok" };
+  const cls = nightSpikeTone(nightRh);
+  if (cls === "badge-danger") return { text: t.calc_night_risk, cls };
+  if (cls === "badge-warn") return { text: t.calc_night_watch, cls };
+  if (cls === "badge-ok") return { text: t.calc_night_safe, cls };
+  return { cls, text: "—" };
 }
 
 export function intakeStatus(deltaAh: number, t: FieldGuideUiStrings): BadgeState {
-  if (!Number.isFinite(deltaAh)) return { cls: "badge-soft", text: "—" };
-  if (deltaAh >= 1.0) return { text: t.calc_intake_dry, cls: "badge-ok" };
-  if (deltaAh > 0.2) return { text: t.calc_intake_marginal, cls: "badge-warn" };
-  return { text: t.calc_intake_wet, cls: "badge-danger" };
+  const cls = intakeTone(deltaAh);
+  if (cls === "badge-ok") return { text: t.calc_intake_dry, cls };
+  if (cls === "badge-warn") return { text: t.calc_intake_marginal, cls };
+  if (cls === "badge-danger") return { text: t.calc_intake_wet, cls };
+  return { cls, text: "—" };
 }
 
 /**

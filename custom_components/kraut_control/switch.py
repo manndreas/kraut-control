@@ -17,8 +17,6 @@ from homeassistant.util import dt as dt_util
 from .advisors.capabilities import has_dimmable_grow_light, has_variable_circulation_fan
 from .bindings import has_role_binding
 from .const import (
-    CONF_LUNG_ROOM_QUIET_HOURS_ENABLED,
-    CONF_QUIET_HOURS_ENABLED,
     CONF_ROOM_CLIMATE,
     CONF_ROOM_DEHUMIDIFIER,
     CONF_ROOM_HUMIDIFIER,
@@ -29,11 +27,25 @@ from .const import (
 from .coordinator import KrautControlCoordinator
 from .engine.models import ActuatorRole, ControllerConfig
 from .engine.photoperiod import is_time_in_window
-from .entity import KrautControlEntity
+from .entity import KrautControlOptionEntity
 from .models import KrautControlConfigEntry
 from .settings_catalog import get_setting_spec
 
 PARALLEL_UPDATES = 0
+
+
+def _quiet_hours_attributes(
+    is_on: bool,
+    start: time,
+    end: time,
+    local_now: time,
+) -> dict[str, Any]:
+    """Build quiet-hours schedule bounds and active-now state attributes."""
+    return {
+        "quiet_hours_start": start.strftime("%H:%M"),
+        "quiet_hours_end": end.strftime("%H:%M"),
+        "quiet_hours_active_now": bool(is_on and is_time_in_window(local_now, start, end)),
+    }
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -43,12 +55,14 @@ class KrautControlSwitchDescription(SwitchEntityDescription):
     option_key: str
     default_value: bool
     capability_fn: Callable[[KrautControlCoordinator], bool] = lambda _c: True
+    extra_attrs_fn: Callable[[bool, ControllerConfig, time], dict[str, Any]] | None = None
 
 
 def _catalog_switch(
     key: str,
     *,
     capability_fn: Callable[[KrautControlCoordinator], bool] = lambda _c: True,
+    extra_attrs_fn: Callable[[bool, ControllerConfig, time], dict[str, Any]] | None = None,
 ) -> KrautControlSwitchDescription:
     """Build a switch description deriving option key and default from the catalog."""
     spec = get_setting_spec(key)
@@ -59,6 +73,7 @@ def _catalog_switch(
         default_value=bool(spec.default),
         entity_category=EntityCategory.CONFIG,
         capability_fn=capability_fn,
+        extra_attrs_fn=extra_attrs_fn,
     )
 
 
@@ -68,6 +83,9 @@ SWITCH_DESCRIPTIONS: tuple[KrautControlSwitchDescription, ...] = (
         capability_fn=lambda c: (
             has_role_binding(c.entry.data, ActuatorRole.EXHAUST_FAN)
             or has_role_binding(c.entry.data, ActuatorRole.CIRCULATION_FAN)
+        ),
+        extra_attrs_fn=lambda on, cfg, now: _quiet_hours_attributes(
+            on, cfg.quiet_hours_start, cfg.quiet_hours_end, now
         ),
     ),
     _catalog_switch(
@@ -104,6 +122,9 @@ LUNG_ROOM_SWITCH_DESCRIPTIONS: tuple[KrautControlSwitchDescription, ...] = (
     _catalog_switch(
         "lung_room_quiet_hours_enabled",
         capability_fn=_has_lung_room_quiet_actuators,
+        extra_attrs_fn=lambda on, cfg, now: _quiet_hours_attributes(
+            on, cfg.lung_room_quiet_hours_start, cfg.lung_room_quiet_hours_end, now
+        ),
     ),
 )
 
@@ -134,8 +155,8 @@ async def async_setup_entry(
         )
 
 
-class KrautControlConfigSwitch(KrautControlEntity, SwitchEntity):
-    """Switch entity persisting boolean toggles into ``entry.options``."""
+class KrautControlConfigSwitch(KrautControlOptionEntity, SwitchEntity):
+    """Switch entity persisting boolean toggles into ``entry.options`` or the Lung Room."""
 
     entity_description: KrautControlSwitchDescription
     # Keep volatile schedule attributes (e.g. quiet_hours_active_now) out of HA Recorder DB.
@@ -147,27 +168,15 @@ class KrautControlConfigSwitch(KrautControlEntity, SwitchEntity):
         description: KrautControlSwitchDescription,
         *,
         subentry: ConfigSubentry | None = None,
-        subentry_model: str = "Modular Subsystem",
     ) -> None:
         super().__init__(
             coordinator,
             description.key,
+            option_key=description.option_key,
+            default_value=description.default_value,
             subentry=subentry,
-            subentry_model=subentry_model,
         )
         self.entity_description = description
-
-    def _read_raw_value(self) -> Any:
-        return self.coordinator.entry.options.get(
-            self.entity_description.option_key,
-            self.entity_description.default_value,
-        )
-
-    async def _async_write_value(self, enabled: bool) -> None:
-        await self.coordinator.async_update_option_value(
-            self.entity_description.option_key,
-            enabled,
-        )
 
     @property
     def is_on(self) -> bool:
@@ -185,17 +194,10 @@ class KrautControlConfigSwitch(KrautControlEntity, SwitchEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         """Expose configured window bounds and active-now state for quiet-hours schedules."""
-        if self.entity_description.option_key != CONF_QUIET_HOURS_ENABLED:
+        if self.entity_description.extra_attrs_fn is None:
             return None
         cfg, local_now = self._config_and_local_time()
-        return {
-            "quiet_hours_start": cfg.quiet_hours_start.strftime("%H:%M"),
-            "quiet_hours_end": cfg.quiet_hours_end.strftime("%H:%M"),
-            "quiet_hours_active_now": bool(
-                self.is_on
-                and is_time_in_window(local_now, cfg.quiet_hours_start, cfg.quiet_hours_end)
-            ),
-        }
+        return self.entity_description.extra_attrs_fn(self.is_on, cfg, local_now)
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Enable the toggle."""
@@ -217,43 +219,4 @@ class KrautControlLungRoomSwitch(KrautControlConfigSwitch):
         description: KrautControlSwitchDescription,
         subentry: ConfigSubentry,
     ) -> None:
-        super().__init__(
-            coordinator,
-            description,
-            subentry=subentry,
-            subentry_model="Coupled Lung Room",
-        )
-
-    def _read_raw_value(self) -> Any:
-        sub = self.coordinator.lung_room_subentry
-        if sub is None:
-            return self.entity_description.default_value
-        return sub.data.get(
-            self.entity_description.option_key,
-            self.entity_description.default_value,
-        )
-
-    async def _async_write_value(self, enabled: bool) -> None:
-        await self.coordinator.async_update_lung_room_setting(
-            self.entity_description.option_key,
-            enabled,
-        )
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any] | None:
-        """Expose configured window bounds and active-now state for Lung-Room quiet hours."""
-        if self.entity_description.option_key != CONF_LUNG_ROOM_QUIET_HOURS_ENABLED:
-            return None
-        cfg, local_now = self._config_and_local_time()
-        return {
-            "quiet_hours_start": cfg.lung_room_quiet_hours_start.strftime("%H:%M"),
-            "quiet_hours_end": cfg.lung_room_quiet_hours_end.strftime("%H:%M"),
-            "quiet_hours_active_now": bool(
-                self.is_on
-                and is_time_in_window(
-                    local_now,
-                    cfg.lung_room_quiet_hours_start,
-                    cfg.lung_room_quiet_hours_end,
-                )
-            ),
-        }
+        super().__init__(coordinator, description, subentry=subentry)

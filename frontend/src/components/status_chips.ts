@@ -213,16 +213,15 @@ export function renderStatusContextChips(
   }
 
   const isStatus = variant === "status";
-  const wrapClass = isStatus ? "kc-ctx-chips st-chips" : "kc-ctx-chips ov-override-chips";
-  const baseChip = isStatus ? "kc-chip kc-ctx-chip st-chip" : "kc-chip kc-ctx-chip ov-chip";
+  const baseChip = isStatus ? "kc-chip kc-ctx-chip" : "kc-chip kc-ctx-chip ov-chip";
 
   return html`
-    <div class=${wrapClass}>
+    <div class="kc-ctx-chips">
       ${
         conflictChip
           ? html`
             <span
-              class="${baseChip} ${isStatus ? "st-conflict-chip" : ""} kind-climate_conflict"
+              class="${baseChip} kind-climate_conflict"
               data-climate-conflict=${conflictChip.kind}
             >
               <ha-icon icon=${conflictChip.icon} aria-hidden="true"></ha-icon>
@@ -243,7 +242,7 @@ export function renderStatusContextChips(
         limitedChip
           ? html`
             <span
-              class="${baseChip} ${isStatus ? "st-limit-chip" : ""} ${limitedChip.isWarning ? "is-warning kind-limited_warning" : "kind-limited_info"}"
+              class="${baseChip} ${limitedChip.isWarning ? "is-warning kind-limited_warning" : "kind-limited_info"}"
               data-limited-settings=${limitedChip.isWarning ? "warning" : "info"}
             >
               <ha-icon icon=${limitedChip.icon} aria-hidden="true"></ha-icon>
@@ -264,7 +263,7 @@ export function renderStatusContextChips(
         actionHintChip
           ? html`
             <span
-              class="${baseChip} ${isStatus ? "st-hint-chip" : ""} ${actionHintChip.isWarning ? "is-warning kind-action_hint_warning" : "kind-action_hint_info"}"
+              class="${baseChip} ${actionHintChip.isWarning ? "is-warning kind-action_hint_warning" : "kind-action_hint_info"}"
               data-action-hint=${actionHintChip.code}
             >
               <ha-icon icon=${actionHintChip.icon} aria-hidden="true"></ha-icon>
@@ -317,14 +316,12 @@ export function renderStatusContextChips(
           : nothing
       }
       ${timers.map((timer) => {
-        const timerCls = `${baseChip} ${isStatus ? "st-timer-chip" : ""} kind-${timer.kind}`;
-        const labelHtml = isStatus
-          ? html`
-              <span>${timer.label}</span>
-              <span class="kc-ctx-chip-sep" aria-hidden="true">·</span>
-              <span>${timer.remainingLabel}</span>
-            `
-          : html`<span>${timer.label} · ${timer.remainingLabel}</span>`;
+        const timerCls = `${baseChip} kind-${timer.kind}`;
+        const labelHtml = html`
+          <span>${timer.label}</span>
+          <span class="kc-ctx-chip-sep" aria-hidden="true">·</span>
+          <span>${timer.remainingLabel}</span>
+        `;
         if (timer.entityId) {
           const eid = timer.entityId;
           return html`
@@ -356,7 +353,7 @@ export function renderStatusContextChips(
         hasExcluded
           ? html`
             <span
-              class="${baseChip} ${isStatus ? "st-paused-chip" : ""} kind-paused"
+              class="${baseChip} kind-paused"
               data-paused-count=${String(excludedCount)}
             >
               <ha-icon icon="mdi:pause-circle-outline" aria-hidden="true"></ha-icon>

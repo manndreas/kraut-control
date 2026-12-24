@@ -12,7 +12,7 @@ import {
   mustEl,
   waitForTabReady,
 } from "./_field_guide_test_helpers.ts";
-import { settle } from "./dom_helper.ts";
+import { mountCard, settle } from "./dom_helper.ts";
 
 test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculators, and escapes XSS", async () => {
   window.sessionStorage?.clear?.();
@@ -23,10 +23,7 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
     "custom:kraut-control-field-guide-card",
   );
 
-  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
-    typeof KrautControlFieldGuideCard
-  >;
-  document.body.appendChild(card);
+  const card = await mountCard(KrautControlFieldGuideCard, { settle: false });
 
   const tentA: TentContext = {
     entry_id: "tent_a",
@@ -274,12 +271,7 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   ppfdInput.value = "920";
   ppfdInput.dispatchEvent(new Event("input"));
   await card.updateComplete;
-  const recreated = document.createElement("kraut-control-field-guide-card") as InstanceType<
-    typeof KrautControlFieldGuideCard
-  >;
-  document.body.appendChild(recreated);
-  recreated.setConfig(baseConfig);
-  await settle(recreated);
+  const recreated = await mountCard(KrautControlFieldGuideCard, { config: baseConfig });
   assert.equal(
     mustEl<HTMLInputElement>(
       recreated.shadowRoot?.getElementById("in-ppfd") ?? null,
@@ -443,41 +435,37 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   await card.updateComplete;
   assert.ok(root.innerHTML.includes("Day °C"));
   assert.ok(root.innerHTML.includes("Night °C"));
-
-  card.remove();
 });
 
 test("Field Guide card supports zero-config WebSocket hydration with initial_tab and growbox", async () => {
   window.sessionStorage?.clear?.();
   const wsCalls: Array<Record<string, unknown>> = [];
-  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
-    typeof KrautControlFieldGuideCard
-  >;
-  document.body.appendChild(card);
-
-  card.setConfig({
-    type: "custom:kraut-control-field-guide-card",
-    initial_tab: "calculators",
-    growbox: "Auto Tent",
-  });
-  card.hass = {
-    locale: { language: "en" },
-    states: {},
-    callWS: async <T = unknown>(msg: Record<string, unknown>): Promise<T> => {
-      wsCalls.push(msg);
-      return {
-        language: "en",
-        available_locales: ["en", "de"],
-        locale_base_url: "/kraut_control_static/field_guide_locale",
-        phases: [...FALLBACK_PHASES],
-        substrates: [...FALLBACK_SUBSTRATES],
-        tent_contexts: [
-          { entry_id: "e1", name: "Flower Tent", phase: "early_flower", genetics: "photoperiod" },
-          { entry_id: "e2", name: "Auto Tent", phase: "early_veg", genetics: "autoflower" },
-        ],
-      } as T;
+  const card = await mountCard(KrautControlFieldGuideCard, {
+    config: {
+      type: "custom:kraut-control-field-guide-card",
+      initial_tab: "calculators",
+      growbox: "Auto Tent",
     },
-  };
+    hass: {
+      locale: { language: "en" },
+      states: {},
+      callWS: async <T = unknown>(msg: Record<string, unknown>): Promise<T> => {
+        wsCalls.push(msg);
+        return {
+          language: "en",
+          available_locales: ["en", "de"],
+          locale_base_url: "/kraut_control_static/field_guide_locale",
+          phases: [...FALLBACK_PHASES],
+          substrates: [...FALLBACK_SUBSTRATES],
+          tent_contexts: [
+            { entry_id: "e1", name: "Flower Tent", phase: "early_flower", genetics: "photoperiod" },
+            { entry_id: "e2", name: "Auto Tent", phase: "early_veg", genetics: "autoflower" },
+          ],
+        } as T;
+      },
+    },
+    settle: false,
+  });
   await waitForTabReady(card);
 
   assert.equal(wsCalls.length, 1);
@@ -493,7 +481,6 @@ test("Field Guide card supports zero-config WebSocket hydration with initial_tab
   );
   assert.equal(mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent").value, "1");
   assert.ok(root.querySelector('[data-chart-slot="dli"]'));
-  card.remove();
 });
 
 test("Field Guide card stops locale fetch loop on 404 and allows explicit retry", async () => {
@@ -509,14 +496,15 @@ test("Field Guide card stops locale fetch loop on 404 and allows explicit retry"
   }) as unknown as typeof fetch;
 
   try {
-    const card = new KrautControlFieldGuideCard();
-    card.setConfig({
-      language: "en",
-      locale_base_url: "/kraut_control_missing_locale_test",
-      tent_contexts: [],
-      phases: [],
+    const card = await mountCard(KrautControlFieldGuideCard, {
+      config: {
+        language: "en",
+        locale_base_url: "/kraut_control_missing_locale_test",
+        tent_contexts: [],
+        phases: [],
+      },
+      settle: false,
     });
-    document.body.appendChild(card);
     await card.updateComplete;
     await settle();
     await card.updateComplete;
@@ -578,31 +566,30 @@ test("Field Guide card handles keyboard navigation, sizing APIs, session restore
     }),
   );
 
-  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
-    typeof KrautControlFieldGuideCard
-  >;
-  document.body.appendChild(card);
-  card.setConfig({
-    language: "en",
-    docs_base_url: "javascript:evil()",
-    locale_base_url: "/kraut_control_static/field_guide_locale",
-    phases: [...FALLBACK_PHASES],
-    substrates: [...FALLBACK_SUBSTRATES],
-    tent_contexts: [
-      {
-        entry_id: "k1",
-        name: "Tent One",
-        phase: "early_veg",
-        ai_task_entity: "ai_task.local",
-        entities: { status: "sensor.t1_status" },
-      },
-      {
-        entry_id: "k2",
-        name: "Tent Two",
-        phase: "early_flower",
-        entities: { status: "sensor.t2_status" },
-      },
-    ],
+  const card = await mountCard(KrautControlFieldGuideCard, {
+    config: {
+      language: "en",
+      docs_base_url: "javascript:evil()",
+      locale_base_url: "/kraut_control_static/field_guide_locale",
+      phases: [...FALLBACK_PHASES],
+      substrates: [...FALLBACK_SUBSTRATES],
+      tent_contexts: [
+        {
+          entry_id: "k1",
+          name: "Tent One",
+          phase: "early_veg",
+          ai_task_entity: "ai_task.local",
+          entities: { status: "sensor.t1_status" },
+        },
+        {
+          entry_id: "k2",
+          name: "Tent Two",
+          phase: "early_flower",
+          entities: { status: "sensor.t2_status" },
+        },
+      ],
+    },
+    settle: false,
   });
   // Setting hass to null exercises _computeLiveSignature(null)
   card.hass = null;
@@ -716,18 +703,15 @@ test("Field Guide card handles keyboard navigation, sizing APIs, session restore
       return origFetch(input);
     }) as typeof fetch;
 
-    const fbCard = document.createElement("kraut-control-field-guide-card") as InstanceType<
-      typeof KrautControlFieldGuideCard
-    >;
-    document.body.appendChild(fbCard);
-    fbCard.setConfig({
-      language: "es",
-      available_locales: ["es", "en"],
-      locale_base_url: "/locale_fallback_test",
-      phases: [...FALLBACK_PHASES],
-      tent_contexts: [],
+    const fbCard = await mountCard(KrautControlFieldGuideCard, {
+      config: {
+        language: "es",
+        available_locales: ["es", "en"],
+        locale_base_url: "/locale_fallback_test",
+        phases: [...FALLBACK_PHASES],
+        tent_contexts: [],
+      },
     });
-    await settle(fbCard);
     assert.ok(fetchedUrls.some((u) => u.endsWith("/es.json")));
     assert.ok(fetchedUrls.some((u) => u.endsWith("/en.json")));
     assert.ok(fbCard.shadowRoot?.textContent?.includes("Kraut Field Guide"));
@@ -738,10 +722,7 @@ test("Field Guide card handles keyboard navigation, sizing APIs, session restore
 
   // 4. WS hydration: setConfig after hass, stale resolve/reject guards, and WS error fallback
   window.sessionStorage?.clear?.();
-  const hydCard = document.createElement("kraut-control-field-guide-card") as InstanceType<
-    typeof KrautControlFieldGuideCard
-  >;
-  document.body.appendChild(hydCard);
+  const hydCard = await mountCard(KrautControlFieldGuideCard, { settle: false });
 
   const pendingResolvers: Array<{
     resolve: (v: unknown) => void;
@@ -787,8 +768,6 @@ test("Field Guide card handles keyboard navigation, sizing APIs, session restore
   hydCard.hass = { language: "en", states: {} } as unknown as HomeAssistant;
   hydCard.setConfig({ type: "custom:kraut-control-field-guide-card" });
   await settle(hydCard);
-
-  hydCard.remove();
 });
 
 test("Field Guide handles disconnect cleanup, reconnect recovery, clamped sessionStorage, offline auto PPFD, and A11y", async () => {
@@ -817,45 +796,42 @@ test("Field Guide handles disconnect cleanup, reconnect recovery, clamped sessio
 
   let wsAttempt = 0;
   const pending: { resolve: ((val: FieldGuideConfig) => void) | null } = { resolve: null };
-  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
-    typeof KrautControlFieldGuideCard
-  >;
-  document.body.appendChild(card);
-  card.setConfig({
-    type: "custom:kraut-control-field-guide-card",
-    growbox: "r14_box",
-    locale_base_url: "/kraut_control_static/field_guide_locale",
-  });
-  card.hass = {
-    language: "en",
-    states: {},
-    callWS: async <T = unknown>(): Promise<T> => {
-      wsAttempt += 1;
-      if (wsAttempt === 1) {
-        throw new Error("temporary ws failure");
-      }
-      if (wsAttempt === 2) {
-        return (await new Promise<FieldGuideConfig>((resolve) => {
-          pending.resolve = resolve;
-        })) as T;
-      }
-      return {
-        language: "en",
-        autoflower_hours_on: 20,
-        tent_contexts: [
-          {
-            entry_id: "r14_entry",
-            name: "Retry Box",
-            phase: "early_flower",
-            genetics: "autoflower",
-            ai_task_entity: "ai_task.local",
-            entities: { status: "sensor.r14_status" },
-          },
-        ],
-      } as T;
+  const card = await mountCard(KrautControlFieldGuideCard, {
+    config: {
+      type: "custom:kraut-control-field-guide-card",
+      growbox: "r14_box",
+      locale_base_url: "/kraut_control_static/field_guide_locale",
     },
-  };
-  await settle(card);
+    hass: {
+      language: "en",
+      states: {},
+      callWS: async <T = unknown>(): Promise<T> => {
+        wsAttempt += 1;
+        if (wsAttempt === 1) {
+          throw new Error("temporary ws failure");
+        }
+        if (wsAttempt === 2) {
+          return (await new Promise<FieldGuideConfig>((resolve) => {
+            pending.resolve = resolve;
+          })) as T;
+        }
+        return {
+          language: "en",
+          autoflower_hours_on: 20,
+          tent_contexts: [
+            {
+              entry_id: "r14_entry",
+              name: "Retry Box",
+              phase: "early_flower",
+              genetics: "autoflower",
+              ai_task_entity: "ai_task.local",
+              entities: { status: "sensor.r14_status" },
+            },
+          ],
+        } as T;
+      },
+    },
+  });
   assert.equal(wsAttempt, 1);
 
   // Additional hass ticks do not spam retries until reconnect
@@ -916,8 +892,6 @@ test("Field Guide handles disconnect cleanup, reconnect recovery, clamped sessio
   // Setting hass = null cleans up without throwing
   card.hass = null;
   assert.equal(card.hass, null);
-
-  card.remove();
 });
 
 test("Field Guide shell renders HA-native header, MDI underline tabs, scroll chevrons, skeleton, and localized error box", async () => {
@@ -948,14 +922,15 @@ test("Field Guide shell renders HA-native header, MDI underline tabs, scroll che
         fetchHolder.resolve = resolve;
       })) as typeof fetch;
 
-    const loadCard = new KrautControlFieldGuideCard();
-    loadCard.setConfig({
-      language: "de",
-      locale_base_url: "/__shell_test_loading",
-      phases: [...FALLBACK_PHASES],
-      substrates: [...FALLBACK_SUBSTRATES],
+    const loadCard = await mountCard(KrautControlFieldGuideCard, {
+      config: {
+        language: "de",
+        locale_base_url: "/__shell_test_loading",
+        phases: [...FALLBACK_PHASES],
+        substrates: [...FALLBACK_SUBSTRATES],
+      },
+      settle: false,
     });
-    document.body.appendChild(loadCard);
     await loadCard.updateComplete;
     const skel = loadCard.shadowRoot?.querySelector<HTMLElement>(".kc-skeleton");
     assert.ok(skel, "expected .kc-skeleton while locale is loading");
@@ -971,14 +946,15 @@ test("Field Guide shell renders HA-native header, MDI underline tabs, scroll che
       json: async () => ({}),
     })) as unknown as typeof fetch;
 
-    const errCard = new KrautControlFieldGuideCard();
-    errCard.setConfig({
-      language: "de",
-      locale_base_url: "/__shell_test_error_de",
-      phases: [...FALLBACK_PHASES],
-      substrates: [...FALLBACK_SUBSTRATES],
+    const errCard = await mountCard(KrautControlFieldGuideCard, {
+      config: {
+        language: "de",
+        locale_base_url: "/__shell_test_error_de",
+        phases: [...FALLBACK_PHASES],
+        substrates: [...FALLBACK_SUBSTRATES],
+      },
+      settle: false,
     });
-    document.body.appendChild(errCard);
     await settle();
     await errCard.updateComplete;
     const errBox = errCard.shadowRoot?.querySelector<HTMLElement>('.kc-error-box[role="alert"]');
@@ -1023,8 +999,7 @@ test("Field Guide shell renders HA-native header, MDI underline tabs, scroll che
         },
       ],
     });
-    document.body.appendChild(card);
-    await settle(card);
+    await mountCard(card);
 
     const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
     assert.ok(root.querySelector('.fg-title ha-icon[icon="mdi:book-open-variant"]'));
@@ -1179,10 +1154,7 @@ test("Field Guide lazy-loads tab chunks with skeleton, isolates chunk errors wit
     ai_check: () => aiDeferred.promise,
   };
 
-  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
-    typeof KrautControlFieldGuideCard
-  >;
-  document.body.appendChild(card);
+  const card = await mountCard(KrautControlFieldGuideCard, { settle: false });
 
   try {
     card.setConfig({
@@ -1289,7 +1261,6 @@ test("Field Guide lazy-loads tab chunks with skeleton, isolates chunk errors wit
     );
     assert.ok(aiInputCached.value.length > 0 || focused);
   } finally {
-    card.remove();
     KrautControlFieldGuideCard._tabLoaders = origLoaders;
     KrautControlFieldGuideCard._resetTabModuleCache();
   }
@@ -1298,17 +1269,13 @@ test("Field Guide lazy-loads tab chunks with skeleton, isolates chunk errors wit
 test("Field Guide preserves hydrated payload on display-only setConfig, gates aria-controls on active tab, and localizes configForm", async () => {
   window.sessionStorage?.clear?.();
   let wsCount = 0;
-  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
-    typeof KrautControlFieldGuideCard
-  >;
-  document.body.appendChild(card);
-  try {
-    card.setConfig({
+  const card = await mountCard(KrautControlFieldGuideCard, {
+    config: {
       type: "custom:kraut-control-field-guide-card",
       initial_tab: "calculators",
       growbox: "Hydrate Tent",
-    });
-    card.hass = {
+    },
+    hass: {
       locale: { language: "en" },
       states: {},
       callWS: async <T = unknown>() => {
@@ -1331,66 +1298,62 @@ test("Field Guide preserves hydrated payload on display-only setConfig, gates ar
           setup_advisor: [{ growbox: "Hydrate Tent", setup_stage: "full", capabilities: [] }],
         } as T;
       },
+    },
+    settle: false,
+  });
+  await waitForTabReady(card);
+  assert.equal(wsCount, 1);
+  const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+  assert.ok(root.getElementById("tab-ai_check"));
+  assert.ok(root.getElementById("tab-setup"));
+
+  // Only the active tab sets aria-controls (no dangling IDREFs on inactive tabs)
+  assert.equal(
+    root.getElementById("tab-calculators")?.getAttribute("aria-controls"),
+    "panel-calculators",
+  );
+  assert.equal(root.getElementById("tab-diagnostics")?.getAttribute("aria-controls"), null);
+
+  // Changing only initial_tab preserves hydrated tents/setup with zero extra WS roundtrips
+  card.setConfig({
+    type: "custom:kraut-control-field-guide-card",
+    initial_tab: "targets",
+    growbox: "Hydrate Tent",
+  });
+  await waitForTabReady(card);
+  assert.equal(wsCount, 1);
+  assert.ok(root.getElementById("tab-ai_check"));
+  assert.ok(root.getElementById("tab-setup"));
+  assert.equal(root.getElementById("tab-targets")?.getAttribute("aria-selected"), "true");
+  assert.equal(root.getElementById("tab-targets")?.getAttribute("aria-controls"), "panel-targets");
+  assert.equal(root.getElementById("tab-calculators")?.getAttribute("aria-controls"), null);
+
+  // Localized EN & DE configForm dropdown labels
+  const prevLang = document.documentElement.lang;
+  try {
+    document.documentElement.lang = "de";
+    const deForm = KrautControlFieldGuideCard.getConfigForm() as {
+      schema: Array<{
+        name: string;
+        selector?: { select?: { options?: Array<{ value: string; label: string }> } };
+      }>;
     };
-    await waitForTabReady(card);
-    assert.equal(wsCount, 1);
-    const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
-    assert.ok(root.getElementById("tab-ai_check"));
-    assert.ok(root.getElementById("tab-setup"));
+    const deOpts = deForm.schema.find((f) => f.name === "initial_tab")?.selector?.select?.options;
+    assert.equal(deOpts?.find((o) => o.value === "diagnostics")?.label, "Diagnose");
+    assert.equal(deOpts?.find((o) => o.value === "ai_check")?.label, "KI-Check");
+    assert.equal(deOpts?.find((o) => o.value === "calculators")?.label, "Rechner");
 
-    // Only the active tab sets aria-controls (no dangling IDREFs on inactive tabs)
-    assert.equal(
-      root.getElementById("tab-calculators")?.getAttribute("aria-controls"),
-      "panel-calculators",
-    );
-    assert.equal(root.getElementById("tab-diagnostics")?.getAttribute("aria-controls"), null);
-
-    // Changing only initial_tab preserves hydrated tents/setup with zero extra WS roundtrips
-    card.setConfig({
-      type: "custom:kraut-control-field-guide-card",
-      initial_tab: "targets",
-      growbox: "Hydrate Tent",
-    });
-    await waitForTabReady(card);
-    assert.equal(wsCount, 1);
-    assert.ok(root.getElementById("tab-ai_check"));
-    assert.ok(root.getElementById("tab-setup"));
-    assert.equal(root.getElementById("tab-targets")?.getAttribute("aria-selected"), "true");
-    assert.equal(
-      root.getElementById("tab-targets")?.getAttribute("aria-controls"),
-      "panel-targets",
-    );
-    assert.equal(root.getElementById("tab-calculators")?.getAttribute("aria-controls"), null);
-
-    // Localized EN & DE configForm dropdown labels
-    const prevLang = document.documentElement.lang;
-    try {
-      document.documentElement.lang = "de";
-      const deForm = KrautControlFieldGuideCard.getConfigForm() as {
-        schema: Array<{
-          name: string;
-          selector?: { select?: { options?: Array<{ value: string; label: string }> } };
-        }>;
-      };
-      const deOpts = deForm.schema.find((f) => f.name === "initial_tab")?.selector?.select?.options;
-      assert.equal(deOpts?.find((o) => o.value === "diagnostics")?.label, "Diagnose");
-      assert.equal(deOpts?.find((o) => o.value === "ai_check")?.label, "KI-Check");
-      assert.equal(deOpts?.find((o) => o.value === "calculators")?.label, "Rechner");
-
-      document.documentElement.lang = "en";
-      const enForm = KrautControlFieldGuideCard.getConfigForm() as {
-        schema: Array<{
-          name: string;
-          selector?: { select?: { options?: Array<{ value: string; label: string }> } };
-        }>;
-      };
-      const enOpts = enForm.schema.find((f) => f.name === "initial_tab")?.selector?.select?.options;
-      assert.equal(enOpts?.find((o) => o.value === "diagnostics")?.label, "Diagnostics");
-      assert.equal(enOpts?.find((o) => o.value === "ai_check")?.label, "AI Grow Check");
-    } finally {
-      document.documentElement.lang = prevLang;
-    }
+    document.documentElement.lang = "en";
+    const enForm = KrautControlFieldGuideCard.getConfigForm() as {
+      schema: Array<{
+        name: string;
+        selector?: { select?: { options?: Array<{ value: string; label: string }> } };
+      }>;
+    };
+    const enOpts = enForm.schema.find((f) => f.name === "initial_tab")?.selector?.select?.options;
+    assert.equal(enOpts?.find((o) => o.value === "diagnostics")?.label, "Diagnostics");
+    assert.equal(enOpts?.find((o) => o.value === "ai_check")?.label, "AI Grow Check");
   } finally {
-    card.remove();
+    document.documentElement.lang = prevLang;
   }
 });

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -35,6 +34,7 @@ from .advisors.capabilities import has_configured_power_telemetry as _has_power_
 from .bindings import has_role_binding
 from .coercion import days_since as _days_since
 from .coercion import safe_float as _safe_float
+from .coercion import strict_finite_float
 from .const import (
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_CARBON_FILTER_INSTALLED,
@@ -70,11 +70,12 @@ from .coordinator.read_models import (
 from .engine import (
     ActuatorRole,
     ControllerStatus,
+    CuringContainerSnapshot,
+    GeneticsType,
     IrrigationZoneStatus,
     LightsOnShiftState,
     LungRoomStatus,
     ZoneKind,
-    evaluate_effective_photoperiod,
     evaluate_ventilation_feasibility,
     is_manual_inspection_light_active,
 )
@@ -82,6 +83,7 @@ from .entity import KrautControlEntity
 from .i18n import format_number, normalize_language, t, t_or
 from .identifiers import friendly_entity_name, strip_actuator_role_prefix
 from .models import KrautControlConfigEntry
+from .persistence import LastRunSummary
 from .runs.repository import runs_of
 
 PARALLEL_UPDATES = 0
@@ -109,15 +111,34 @@ def _manual_hold_max_until(data: GrowboxCoordinatorData) -> datetime | None:
 
 
 def _calibrated_nominal_ppfd(coord: KrautControlCoordinator) -> float | None:
-    raw = coord.entry.options.get(CONF_NOMINAL_PPFD_UMOL)
-    if (
-        isinstance(raw, (int, float))
-        and not isinstance(raw, bool)
-        and math.isfinite(float(raw))
-        and float(raw) > 0.0
-    ):
-        return float(raw)
-    return None
+    val = strict_finite_float(coord.entry.options.get(CONF_NOMINAL_PPFD_UMOL))
+    return val if val is not None and val > 0.0 else None
+
+
+def _electricity_price(coord: KrautControlCoordinator) -> float:
+    return max(
+        0.0,
+        _safe_float(
+            coord.entry.options.get(
+                CONF_ELECTRICITY_PRICE_PER_KWH,
+                DEFAULT_ELECTRICITY_PRICE_PER_KWH,
+            ),
+            DEFAULT_ELECTRICITY_PRICE_PER_KWH,
+        ),
+    )
+
+
+def _last_run_summary_attrs(summary: LastRunSummary) -> dict[str, Any]:
+    return {
+        "last_run_id": summary.run_id,
+        "last_run_name": summary.metadata.run_name,
+        "last_run_finished_at": summary.finished_at.isoformat(),
+        "last_run_total_days": summary.total_days,
+        "last_run_flower_days": summary.flower_days,
+        "last_run_drying_days": summary.drying_days,
+        "last_run_energy_kwh": summary.total_energy_kwh,
+        "last_run_stability_score": summary.average_stability_score,
+    }
 
 
 def _has_grow_light(coord: KrautControlCoordinator) -> bool:
@@ -141,7 +162,8 @@ def _format_lights_on_shift_attr(shift: LightsOnShiftState | None) -> dict[str, 
     }
 
 
-def _next_light_transition_attributes(data: GrowboxCoordinatorData) -> Mapping[str, Any]:
+def _next_light_transition_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
+    data = coord.data
     targets = data.snapshot.targets
     shift = data.result.counters.lights_on_shift
     if targets.lock_light_off or targets.hours_on <= 0.0:
@@ -151,19 +173,14 @@ def _next_light_transition_attributes(data: GrowboxCoordinatorData) -> Mapping[s
     else:
         # Evaluate the scheduled photoperiod window (not result.is_lights_on, which is True
         # during dark-period standby inspection light) while honoring any active shift.
-        photo_win, _, _, _ = evaluate_effective_photoperiod(
-            local_time=data.snapshot.local_time,
-            base_lights_on_time=(
-                data.result.completed_lights_on_time or data.snapshot.config.lights_on_time
-            ),
-            shift=shift,
-            hours_on=targets.hours_on,
-            lock_light_off=targets.lock_light_off,
-            pre_dark_purge_minutes=data.snapshot.config.pre_dark_purge_minutes,
-            local_dt=data.snapshot.local_dt,
-            now_utc=data.snapshot.now_utc,
+        photo = coord.resolve_effective_photoperiod(
+            data.snapshot.now_utc,
+            data.snapshot.local_dt,
+            cfg=data.snapshot.config,
+            targets=targets,
+            counters=data.result.counters,
         )
-        next_state = "off" if photo_win.is_lights_on else "on"
+        next_state = "off" if photo.window.is_lights_on else "on"
     return {
         "next_state": next_state,
         "hours_on": targets.hours_on,
@@ -387,19 +404,8 @@ def _run_day_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, An
     }
     summary = runs_of(state).latest_archived
     if summary is not None:
-        attrs.update(
-            {
-                "last_run_id": summary.run_id,
-                "last_run_name": summary.metadata.run_name,
-                "last_run_finished_at": summary.finished_at.isoformat(),
-                "last_run_total_days": summary.total_days,
-                "last_run_flower_days": summary.flower_days,
-                "last_run_drying_days": summary.drying_days,
-                "last_run_energy_kwh": summary.total_energy_kwh,
-                "last_run_stability_score": summary.average_stability_score,
-                "last_run_export_path": summary.export_path,
-            }
-        )
+        attrs.update(_last_run_summary_attrs(summary))
+        attrs["last_run_export_path"] = summary.export_path
     return attrs
 
 
@@ -495,7 +501,7 @@ GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         capability_fn=_has_grow_light,
         value_fn=lambda d: d.result.next_light_transition_utc,
-        extra_attrs_fn=_next_light_transition_attributes,
+        coord_attrs_fn=_next_light_transition_attributes,
     ),
     KrautControlSensorDescription(
         key="phase_day",
@@ -600,21 +606,6 @@ GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
     ),
 )
 
-LUNG_ROOM_ABSOLUTE_HUMIDITY_DESCRIPTION = KrautControlSensorDescription(
-    key="lung_room_absolute_humidity",
-    translation_key="lung_room_absolute_humidity",
-    device_class=SensorDeviceClass.ABSOLUTE_HUMIDITY,
-    native_unit_of_measurement="g/m³",
-    state_class=SensorStateClass.MEASUREMENT,
-    entity_category=EntityCategory.DIAGNOSTIC,
-    suggested_display_precision=2,
-    value_fn=lambda d: (
-        d.result.lung_room_metrics.absolute_humidity_g_m3
-        if d.result.lung_room_metrics is not None
-        else None
-    ),
-)
-
 LUNG_ROOM_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
     KrautControlSensorDescription(
         key="lung_room_status",
@@ -678,7 +669,20 @@ LUNG_ROOM_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
             else None
         ),
     ),
-    LUNG_ROOM_ABSOLUTE_HUMIDITY_DESCRIPTION,
+    KrautControlSensorDescription(
+        key="lung_room_absolute_humidity",
+        translation_key="lung_room_absolute_humidity",
+        device_class=SensorDeviceClass.ABSOLUTE_HUMIDITY,
+        native_unit_of_measurement="g/m³",
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        suggested_display_precision=2,
+        value_fn=lambda d: (
+            d.result.lung_room_metrics.absolute_humidity_g_m3
+            if d.result.lung_room_metrics is not None
+            else None
+        ),
+    ),
     KrautControlSensorDescription(
         key="lung_room_moisture_delta",
         translation_key="lung_room_moisture_delta",
@@ -730,17 +734,31 @@ async def async_setup_entry(
         )
 
     for jar_sub in coordinator.curing_container_subentries:
-        jar_sensors: list[SensorEntity] = [
-            KrautControlCuringJarHumiditySensor(coordinator, jar_sub)
-        ]
-        if jar_sub.data.get(CONF_CONTAINER_TEMP_SENSOR):
-            jar_sensors.append(KrautControlCuringJarTemperatureSensor(coordinator, jar_sub))
-        async_add_entities(jar_sensors, config_subentry_id=jar_sub.subentry_id)
+        async_add_entities(
+            [
+                KrautControlSubentrySensor(
+                    coordinator,
+                    jar_sub,
+                    desc,
+                    subentry_model="Curing Container Monitor",
+                    lookup_fn=_lookup_curing_container,
+                )
+                for desc in CURING_SENSOR_DESCRIPTIONS
+                if desc.capability_fn(jar_sub.data)
+            ],
+            config_subentry_id=jar_sub.subentry_id,
+        )
 
     for irr_sub in coordinator.irrigation_zone_subentries:
         async_add_entities(
             [
-                KrautControlIrrigationZoneSensor(coordinator, irr_sub, desc)
+                KrautControlSubentrySensor(
+                    coordinator,
+                    irr_sub,
+                    desc,
+                    subentry_model="Modular Irrigation Zone",
+                    lookup_fn=lambda data, sid: data.irrigation_zones.get(sid),
+                )
                 for desc in IRRIGATION_SENSOR_DESCRIPTIONS
                 if desc.capability_fn(irr_sub.data)
             ],
@@ -831,16 +849,10 @@ class KrautControlLifetimeEnergySensor(KrautControlEntity, RestoreSensor):
         energy = self.coordinator.data.result.counters.energy
         current_run = energy.energy_kwh_current_run
         base_total = max(energy.lifetime_energy_kwh, current_run)
-        if (
-            last_data is not None
-            and isinstance(last_data.native_value, (int, float))
-            and not isinstance(last_data.native_value, bool)
-            and math.isfinite(float(last_data.native_value))
-            and float(last_data.native_value) >= 0.0
-        ):
-            self._restored_total_kwh = max(float(last_data.native_value), base_total)
-        else:
-            self._restored_total_kwh = base_total
+        restored = strict_finite_float(last_data.native_value) if last_data is not None else None
+        self._restored_total_kwh = (
+            max(restored, base_total) if restored is not None and restored >= 0.0 else base_total
+        )
         self._last_seen_run_kwh = current_run
 
     @callback
@@ -887,15 +899,8 @@ class KrautControlRunCostSensor(KrautControlEntity, SensorEntity):
     @property
     def native_value(self) -> float:
         """Return current-run electricity cost."""
-        price = _safe_float(
-            self.coordinator.entry.options.get(
-                CONF_ELECTRICITY_PRICE_PER_KWH,
-                DEFAULT_ELECTRICITY_PRICE_PER_KWH,
-            ),
-            DEFAULT_ELECTRICITY_PRICE_PER_KWH,
-        )
         kwh = self.coordinator.data.result.counters.energy.energy_kwh_current_run
-        return round(kwh * max(0.0, price), 2)
+        return round(kwh * _electricity_price(self.coordinator), 2)
 
     @property
     def extra_state_attributes(self) -> Mapping[str, Any] | None:
@@ -904,28 +909,14 @@ class KrautControlRunCostSensor(KrautControlEntity, SensorEntity):
         summary = runs_of(state).latest_archived
         if summary is None:
             return None
-        price = _safe_float(
-            self.coordinator.entry.options.get(
-                CONF_ELECTRICITY_PRICE_PER_KWH,
-                DEFAULT_ELECTRICITY_PRICE_PER_KWH,
-            ),
-            DEFAULT_ELECTRICITY_PRICE_PER_KWH,
-        )
         archived_cost = (
             summary.estimated_cost
             if summary.estimated_cost is not None
-            else round(summary.total_energy_kwh * max(0.0, price), 2)
+            else round(summary.total_energy_kwh * _electricity_price(self.coordinator), 2)
         )
         return {
-            "last_run_id": summary.run_id,
-            "last_run_name": summary.metadata.run_name,
-            "last_run_finished_at": summary.finished_at.isoformat(),
-            "last_run_total_days": summary.total_days,
-            "last_run_flower_days": summary.flower_days,
-            "last_run_drying_days": summary.drying_days,
-            "last_run_energy_kwh": summary.total_energy_kwh,
+            **_last_run_summary_attrs(summary),
             "last_run_cost": archived_cost,
-            "last_run_stability_score": summary.average_stability_score,
             "archived_runs_count": runs_of(state).archived_count,
         }
 
@@ -945,17 +936,15 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
         super().__init__(coordinator, "projected_run_electricity_cost")
         self._fallback_cache = ReadModelCache()
 
-    def _compute_projection(self) -> RunEnergyProjection:
-        data = self.coordinator.data
-        price = max(
-            0.0,
-            _safe_float(
-                self.coordinator.entry.options.get(
-                    CONF_ELECTRICITY_PRICE_PER_KWH, DEFAULT_ELECTRICITY_PRICE_PER_KWH
-                ),
-                DEFAULT_ELECTRICITY_PRICE_PER_KWH,
-            ),
+    def _resolve_genetics(self) -> GeneticsType:
+        meta = getattr(self.coordinator.stored_state, "current_run_metadata", None)
+        return entry_genetics(
+            (meta.genetics_type if meta is not None else None)
+            or self.coordinator.entry.data.get(CONF_GENETICS_TYPE)
         )
+
+    def _compute_projection(self, *, genetics: GeneticsType | None = None) -> RunEnergyProjection:
+        data = self.coordinator.data
         autoflower_h = _safe_float(
             self.coordinator.entry.options.get(
                 CONF_AUTOFLOWER_HOURS_ON, DEFAULT_AUTOFLOWER_HOURS_ON
@@ -963,33 +952,22 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
             DEFAULT_AUTOFLOWER_HOURS_ON,
         )
         stored = self.coordinator.stored_state
-        active_phase = stored.active_phase
-        meta = getattr(stored, "current_run_metadata", None)
-        genetics = entry_genetics(
-            (meta.genetics_type if meta is not None else None)
-            or self.coordinator.entry.data.get(CONF_GENETICS_TYPE)
-        )
-        counters = data.result.counters
-        phase_plan = getattr(stored, "current_run_phase_plan", None) or {}
-        phase_history = getattr(stored, "current_run_phase_history", None) or ()
-        run_history = getattr(stored, "run_history", None) or ()
         targets = getattr(data.snapshot, "targets", None)
-        active_hours_on = getattr(targets, "hours_on", None)
-        active_light_pct = getattr(targets, "default_light_intensity_pct", None)
         cache: ReadModelCache = getattr(self.coordinator, "read_model_cache", self._fallback_cache)
         return compute_run_energy_projection(
-            counters=counters,
+            counters=data.result.counters,
             now_utc=data.snapshot.now_utc,
-            active_phase=active_phase,
-            genetics=genetics,
-            price_per_kwh=price,
-            phase_plan=phase_plan,
+            active_phase=stored.active_phase,
+            genetics=genetics or self._resolve_genetics(),
+            price_per_kwh=_electricity_price(self.coordinator),
+            phase_plan=getattr(stored, "current_run_phase_plan", None) or {},
             autoflower_hours_on=autoflower_h,
-            active_hours_on=active_hours_on,
-            active_light_intensity_pct=active_light_pct,
-            phase_history=phase_history,
-            run_history=run_history,
+            active_hours_on=getattr(targets, "hours_on", None),
+            active_light_intensity_pct=getattr(targets, "default_light_intensity_pct", None),
+            phase_history=getattr(stored, "current_run_phase_history", None) or (),
+            run_history=getattr(stored, "run_history", None) or (),
             cache=cache,
+            state_revision=getattr(self.coordinator, "state_revision", None),
         )
 
     @property
@@ -1006,14 +984,9 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> Mapping[str, Any]:
         """Expose transparent phase-aware forecast assumptions, range, and role energy split."""
-        stored = self.coordinator.stored_state
-        phase = stored.active_phase
-        forecast = self._compute_projection()
-        meta = getattr(stored, "current_run_metadata", None)
-        genetics = entry_genetics(
-            (meta.genetics_type if meta is not None else None)
-            or self.coordinator.entry.data.get(CONF_GENETICS_TYPE)
-        )
+        phase = self.coordinator.stored_state.active_phase
+        genetics = self._resolve_genetics()
+        forecast = self._compute_projection(genetics=genetics)
         counters = self.coordinator.data.result.counters
         role_energy = {
             role: round(kwh, 4) for role, kwh in counters.energy.role_energy_kwh if kwh > 0.0
@@ -1055,164 +1028,138 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
         }
 
 
-class KrautControlCuringJarHumiditySensor(KrautControlEntity, SensorEntity):
-    """Live relative-humidity telemetry for a BLE curing jar / Grove Bag subentry."""
-
-    _attr_translation_key = "curing_jar_humidity"
-    _attr_device_class = SensorDeviceClass.HUMIDITY
-    _attr_native_unit_of_measurement = PERCENTAGE
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_suggested_display_precision = 1
-
-    def __init__(self, coordinator: KrautControlCoordinator, subentry: ConfigSubentry) -> None:
-        super().__init__(
-            coordinator,
-            "curing_jar_humidity",
-            subentry=subentry,
-            subentry_model="Curing Container Monitor",
-        )
-        self._subentry_id = subentry.subentry_id
-
-    @property
-    def native_value(self) -> float | None:
-        """Return the observed curing container humidity."""
-        for jar in self.coordinator.data.snapshot.curing_containers:
-            if jar.container_id == self._subentry_id:
-                return jar.humidity_pct
-        return None
-
-
-class KrautControlCuringJarTemperatureSensor(KrautControlEntity, SensorEntity):
-    """Live temperature telemetry for a curing jar / Grove Bag subentry."""
-
-    _attr_translation_key = "curing_jar_temperature"
-    _attr_device_class = SensorDeviceClass.TEMPERATURE
-    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_suggested_display_precision = 1
-
-    def __init__(self, coordinator: KrautControlCoordinator, subentry: ConfigSubentry) -> None:
-        super().__init__(
-            coordinator,
-            "curing_jar_temperature",
-            subentry=subentry,
-            subentry_model="Curing Container Monitor",
-        )
-        self._subentry_id = subentry.subentry_id
-
-    @property
-    def native_value(self) -> float | None:
-        """Return the observed curing container temperature in degrees Celsius."""
-        for jar in self.coordinator.data.snapshot.curing_containers:
-            if jar.container_id == self._subentry_id:
-                return jar.temperature_c
-        return None
-
-
 @dataclass(frozen=True, kw_only=True)
-class KrautControlIrrigationSensorDescription(SensorEntityDescription):
-    """Declarative sensor description scoped to an ``IrrigationZoneRuntime``."""
+class KrautControlSubentrySensorDescription[ItemT](SensorEntityDescription):
+    """Declarative sensor description scoped to a subentry runtime item."""
 
-    value_fn: Callable[[IrrigationZoneRuntime], float | int | str | None]
+    value_fn: Callable[[ItemT], float | int | str | None]
     capability_fn: Callable[[Mapping[str, Any]], bool] = lambda _d: True
 
 
-IRRIGATION_STATUS_DESCRIPTION = KrautControlIrrigationSensorDescription(
-    key="irrigation_status",
-    translation_key="irrigation_status",
-    device_class=SensorDeviceClass.ENUM,
-    options=[s.value for s in IrrigationZoneStatus],
-    value_fn=lambda rt: rt.result.status.value,
+def _lookup_curing_container(
+    data: GrowboxCoordinatorData,
+    subentry_id: str,
+) -> CuringContainerSnapshot | None:
+    return next(
+        (jar for jar in data.snapshot.curing_containers if jar.container_id == subentry_id),
+        None,
+    )
+
+
+CURING_SENSOR_DESCRIPTIONS: tuple[
+    KrautControlSubentrySensorDescription[CuringContainerSnapshot], ...
+] = (
+    KrautControlSubentrySensorDescription(
+        key="curing_jar_humidity",
+        translation_key="curing_jar_humidity",
+        device_class=SensorDeviceClass.HUMIDITY,
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        value_fn=lambda jar: jar.humidity_pct,
+    ),
+    KrautControlSubentrySensorDescription(
+        key="curing_jar_temperature",
+        translation_key="curing_jar_temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        value_fn=lambda jar: jar.temperature_c,
+        capability_fn=lambda d: bool(d.get(CONF_CONTAINER_TEMP_SENSOR)),
+    ),
 )
 
-IRRIGATION_DAILY_RUNTIME_DESCRIPTION = KrautControlIrrigationSensorDescription(
-    key="irrigation_daily_runtime",
-    translation_key="irrigation_daily_runtime",
-    device_class=SensorDeviceClass.DURATION,
-    native_unit_of_measurement=UnitOfTime.SECONDS,
-    state_class=SensorStateClass.TOTAL_INCREASING,
-    entity_category=EntityCategory.DIAGNOSTIC,
-    suggested_display_precision=0,
-    value_fn=lambda rt: rt.result.state.daily_runtime_seconds,
+IRRIGATION_SENSOR_DESCRIPTIONS: tuple[
+    KrautControlSubentrySensorDescription[IrrigationZoneRuntime], ...
+] = (
+    KrautControlSubentrySensorDescription(
+        key="irrigation_status",
+        translation_key="irrigation_status",
+        device_class=SensorDeviceClass.ENUM,
+        options=[s.value for s in IrrigationZoneStatus],
+        value_fn=lambda rt: rt.result.status.value,
+    ),
+    KrautControlSubentrySensorDescription(
+        key="irrigation_daily_runtime",
+        translation_key="irrigation_daily_runtime",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.SECONDS,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        suggested_display_precision=0,
+        value_fn=lambda rt: rt.result.state.daily_runtime_seconds,
+    ),
+    KrautControlSubentrySensorDescription(
+        key="soil_moisture",
+        translation_key="soil_moisture",
+        device_class=SensorDeviceClass.MOISTURE,
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        value_fn=lambda rt: rt.telemetry.soil_moisture_vwc_pct,
+        capability_fn=lambda d: bool(d.get(CONF_SOIL_MOISTURE_SENSOR)),
+    ),
+    KrautControlSubentrySensorDescription(
+        key="reservoir_ec",
+        translation_key="reservoir_ec",
+        device_class=SensorDeviceClass.CONDUCTIVITY,
+        native_unit_of_measurement=UnitOfConductivity.MILLISIEMENS_PER_CM,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=2,
+        value_fn=lambda rt: rt.telemetry.ec_ms_cm,
+        capability_fn=lambda d: bool(d.get(CONF_EC_SENSOR)),
+    ),
+    KrautControlSubentrySensorDescription(
+        key="reservoir_ph",
+        translation_key="reservoir_ph",
+        device_class=SensorDeviceClass.PH,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=2,
+        value_fn=lambda rt: rt.telemetry.ph,
+        capability_fn=lambda d: bool(d.get(CONF_PH_SENSOR)),
+    ),
+    KrautControlSubentrySensorDescription(
+        key="reservoir_water_temperature",
+        translation_key="reservoir_water_temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        value_fn=lambda rt: rt.telemetry.water_temp_c,
+        capability_fn=lambda d: bool(d.get(CONF_WATER_TEMP_SENSOR)),
+    ),
 )
 
-IRRIGATION_SOIL_MOISTURE_DESCRIPTION = KrautControlIrrigationSensorDescription(
-    key="soil_moisture",
-    translation_key="soil_moisture",
-    device_class=SensorDeviceClass.MOISTURE,
-    native_unit_of_measurement=PERCENTAGE,
-    state_class=SensorStateClass.MEASUREMENT,
-    suggested_display_precision=1,
-    value_fn=lambda rt: rt.telemetry.soil_moisture_vwc_pct,
-    capability_fn=lambda d: bool(d.get(CONF_SOIL_MOISTURE_SENSOR)),
-)
 
-IRRIGATION_EC_DESCRIPTION = KrautControlIrrigationSensorDescription(
-    key="reservoir_ec",
-    translation_key="reservoir_ec",
-    device_class=SensorDeviceClass.CONDUCTIVITY,
-    native_unit_of_measurement=UnitOfConductivity.MILLISIEMENS_PER_CM,
-    state_class=SensorStateClass.MEASUREMENT,
-    suggested_display_precision=2,
-    value_fn=lambda rt: rt.telemetry.ec_ms_cm,
-    capability_fn=lambda d: bool(d.get(CONF_EC_SENSOR)),
-)
+class KrautControlSubentrySensor[ItemT](KrautControlEntity, SensorEntity):
+    """Declarative sensor backed by a per-subentry runtime item (curing jar or irrigation zone)."""
 
-IRRIGATION_PH_DESCRIPTION = KrautControlIrrigationSensorDescription(
-    key="reservoir_ph",
-    translation_key="reservoir_ph",
-    device_class=SensorDeviceClass.PH,
-    state_class=SensorStateClass.MEASUREMENT,
-    suggested_display_precision=2,
-    value_fn=lambda rt: rt.telemetry.ph,
-    capability_fn=lambda d: bool(d.get(CONF_PH_SENSOR)),
-)
-
-IRRIGATION_WATER_TEMP_DESCRIPTION = KrautControlIrrigationSensorDescription(
-    key="reservoir_water_temperature",
-    translation_key="reservoir_water_temperature",
-    device_class=SensorDeviceClass.TEMPERATURE,
-    native_unit_of_measurement=UnitOfTemperature.CELSIUS,
-    state_class=SensorStateClass.MEASUREMENT,
-    suggested_display_precision=1,
-    value_fn=lambda rt: rt.telemetry.water_temp_c,
-    capability_fn=lambda d: bool(d.get(CONF_WATER_TEMP_SENSOR)),
-)
-
-IRRIGATION_SENSOR_DESCRIPTIONS: tuple[KrautControlIrrigationSensorDescription, ...] = (
-    IRRIGATION_STATUS_DESCRIPTION,
-    IRRIGATION_DAILY_RUNTIME_DESCRIPTION,
-    IRRIGATION_SOIL_MOISTURE_DESCRIPTION,
-    IRRIGATION_EC_DESCRIPTION,
-    IRRIGATION_PH_DESCRIPTION,
-    IRRIGATION_WATER_TEMP_DESCRIPTION,
-)
-
-
-class KrautControlIrrigationZoneSensor(KrautControlEntity, SensorEntity):
-    """Per-zone irrigation status and substrate/reservoir telemetry sensor."""
-
-    entity_description: KrautControlIrrigationSensorDescription
+    entity_description: KrautControlSubentrySensorDescription[ItemT]
 
     def __init__(
         self,
         coordinator: KrautControlCoordinator,
         subentry: ConfigSubentry,
-        description: KrautControlIrrigationSensorDescription,
+        description: KrautControlSubentrySensorDescription[ItemT],
+        *,
+        subentry_model: str,
+        lookup_fn: Callable[[GrowboxCoordinatorData, str], ItemT | None],
     ) -> None:
         super().__init__(
             coordinator,
             description.key,
             subentry=subentry,
-            subentry_model="Modular Irrigation Zone",
+            subentry_model=subentry_model,
         )
         self.entity_description = description
         self._subentry_id = subentry.subentry_id
+        self._lookup_fn = lookup_fn
 
     @property
     def native_value(self) -> float | int | str | None:
-        """Return the evaluated zone value."""
-        rt = self.coordinator.data.irrigation_zones.get(self._subentry_id)
-        if rt is None:
+        """Return the evaluated subentry sensor value."""
+        item = self._lookup_fn(self.coordinator.data, self._subentry_id)
+        if item is None:
             return None
-        return self.entity_description.value_fn(rt)
+        return self.entity_description.value_fn(item)

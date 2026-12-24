@@ -38,26 +38,11 @@ Full local check (mirrors `.github/workflows/ci.yml`):
   bundle, SVGs); run `make install-hooks` once to wire it into
   `.git/hooks/pre-push`
 
-Or run individual checks directly:
+Individual `Makefile` targets (run `make help` for the full list):
 
 ```bash
-ruff format --check custom_components tests tools
-ruff check custom_components tests tools
-make hygiene
-mypy
-python tools/generate_ws_types.py --check
-python tools/generate_export_schema.py --check
-python tools/sync_translations.py --check
-npm run format:check
-npm run typecheck
-npm run build:check
-git ls-files -z -- '*.js' '*.mjs' | xargs -0 -P 4 -n 1 node --check
-node tools/generate_guide_svgs.mjs --check
-npm run test:cov
-npm run test:browser
-python -m tools.simulate_climate --hours 24
-pytest -n auto --dist worksteal --cov --cov-report=term
-git ls-files -z -- '*.md' | xargs -0 ./node_modules/.bin/markdownlint-cli2
+make lint hygiene mypy export-schema-check i18n-check ws-types-check svg-check
+make js-check docs-lint simulate test test-browser
 ```
 
 ## Repository Map
@@ -66,20 +51,20 @@ git ls-files -z -- '*.md' | xargs -0 ./node_modules/.bin/markdownlint-cli2
 | --- | --- |
 | `custom_components/kraut_control/engine/` | Pure, clock-free physics: psychrometrics, sensor fusion, phase/substrate profiles (`profiles.py`), 5-tier controller (`controller.py`, `climate_needs.py`, `climate_plan.py`, `exhaust_and_air.py`, `appliances.py`, `cycle_guards.py`, `lighting.py`, `counters.py`, `power_faults.py`, `energy_forecast.py`), lung-room demand/arbiter/reconciliation, capacity/action hints, irrigation state machine |
 | `custom_components/kraut_control/adapters/` | Entity-domain and composite hardware adapters, `event.context` manual-override tracking |
-| `coordinator/`, `telemetry.py`, `lung_room.py`, `bindings.py`, `cameras.py`, `activity_log.py` | Home Assistant runtime glue (`coordinator/{__init__,activity,config,dispatch,faults,irrigation,read_models,tick}.py`), state/zone telemetry readers, shared Lung Room arbiter, unified device bindings & tuning bounds, multi-camera config resolver, runtime activity/command event debouncing |
+| `coordinator/`, `telemetry.py`, `lung_room.py`, `bindings.py`, `cameras.py`, `activity_log.py` | Home Assistant runtime glue (`coordinator/`), state/zone telemetry readers, shared Lung Room arbiter, unified device bindings & tuning bounds, multi-camera config resolver, runtime activity/command event debouncing |
 | `settings_catalog/` | Declarative Settings Hub catalog (`specs.py`) and scalar option validator (`validation.py`) shared by `number.py`, `options`, and admin WebSocket APIs |
 | `persistence/` | Versioned runtime `Store` (`store.py`), JSON dict codec with frozen run-history cache (`codec/`), and config-entry migrations (`migration.py`) |
 | `runs/` | Run lifecycle (`lifecycle.py`, `entry_runs.py`, `metrics.py`, `repository.py`), grow journal (`journal.py`, `journal_service.py`), camera snapshots & timelapse (`snapshots.py`, `snapshot_service.py`), report export (`export/`, `export_schema.py`) |
-| `advisors/` | Hardware capability inspection (`capabilities.py`), Setup Advisor (`setup.py`), and read-only AI Grow Check (`ai.py`) |
+| `advisors/` | Hardware capability inspection (`capabilities.py`), Setup Advisor (`setup/`), and read-only AI Grow Check (`ai/`) |
 | `config_flow.py`, `flows/` | Setup wizard (`<= 3` steps), options, subentries (`lung_room`, `irrigation_zone`, `phase_recipe`, `curing_container`, `device_binding`), and selector schemas |
-| `services/` + `services.yaml`, `repairs/`, `automation.py`, `trigger.py` + `triggers.yaml`, `condition.py` + `conditions.yaml` | Service actions (`services/{__init__,targeting,ai}.py`), interactive repair flows (`repairs/{__init__,issues,flows}.py`), table-driven automation triggers and conditions |
+| `services/` + `services.yaml`, `repairs/`, `automation.py`, `trigger.py` + `triggers.yaml`, `condition.py` + `conditions.yaml` | Service actions (`services/`), interactive repair flows (`repairs/`), table-driven automation triggers and conditions |
 | `strings.json`, `translations/{en,de}.json`, `icons.json` | Native HA UI strings (English & German) and entity/service icons |
 | `i18n.py`, `locale/{en,de}.json`, `locale/field_guide/{en,de}.json` | Zero-dependency runtime localization for Logbook, dashboard labels, Setup Advisor, Field Guide metadata, and the interactive Field Guide JS card |
 | `frontend/` (repo root) & `custom_components/kraut_control/frontend/` | TypeScript + Lit source cards/strategies (`frontend/src/`) code-split via `esbuild` into `bundle/kraut-control-strategy.js` + immutable `bundle/chunks/`, plus Python Lovelace builders (`dashboard/`), widget payloads (`widgets/`, `widgets/settings/`), `schemas/` WS contracts, and `subscriptions.py` push handlers |
 | `docs/` | User docs; `docs/guide/{en,de}/` is the bilingual Kraut Field Guide; `docs/dev/` holds developer docs and plans |
 | `blueprints/automation/kraut_control/` | Importable blueprints (`critical_safety_alerts.yaml` and opt-in read-only `ai_grow_check.yaml`) |
 | `tests/components/kraut_control/` | pytest suite with Syrupy snapshots (`snapshots/`) and Windows POSIX shims |
-| `tools/` | Climate simulator (`simulate_climate.py`), codegen/sync scripts (`generate_ws_types.py`, `generate_export_schema.py`, `sync_translations.py`, `generate_guide_svgs.mjs`, `generate_brand_assets.py`), and screenshot generator (`capture_screenshots.py`, uses `.venv-screenshots`) |
+| `tools/` | Climate simulator (`simulate_climate.py`), codegen/sync scripts (`generate_ws_types.py`, `generate_export_schema.py`, `sync_translations.py`, `generate_guide_svgs.mjs`, `generate_brand_assets.py`), dev workflow helpers (`check_changed.py`, `ship_pr.py`), and screenshot generator (`capture_screenshots.py`, uses `.venv-screenshots`) |
 
 ## Invariants
 

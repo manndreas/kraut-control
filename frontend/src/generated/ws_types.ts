@@ -1,5 +1,5 @@
 /**
- * AUTO-GENERATED from `custom_components/kraut_control/frontend/schemas.py`.
+ * AUTO-GENERATED from `custom_components/kraut_control/frontend/schemas/`.
  *
  * Do NOT edit by hand — run `python3 tools/generate_ws_types.py` (or `make ws-types`).
  */
@@ -342,7 +342,6 @@ export interface PhaseTipPayload {
   chapter_label?: string;
   chapter_url?: string;
   field_guide_path?: string | null;
-  markdown?: string;
   empty_message?: string;
 }
 
@@ -530,7 +529,6 @@ export interface JournalCameraMeta {
   entity_id: string;
   label: string;
   slug: string;
-  is_primary: boolean;
   snapshot_count: number;
   has_timelapse: boolean;
   timelapse_url: string | null;
@@ -796,7 +794,6 @@ export interface IrrigationZonePayload {
   pulse_seconds: number;
   effective_pulse_seconds: number;
   pulse_cap_reason?: IrrigationPulseCapReason | null;
-  interval_hours: number;
   nutrient_drift: boolean;
   reservoir_empty: boolean;
   leak_detected: boolean;
@@ -1325,7 +1322,6 @@ export interface CameraCardCameraItem {
   entity_id: string;
   label: string;
   slug: string;
-  is_primary: boolean;
   is_available: boolean;
   snapshot_count: number;
   last_captured_at: string | null;

@@ -10,15 +10,15 @@ import type { LightsOnShiftPayload, RunPhasePlanPayload } from "../../types.ts";
 import { phaseAccentColor } from "./helpers.ts";
 import type { RunTranslate } from "./render_energy.ts";
 
-export interface RenderShiftRowContext {
+interface RenderShiftRowContext {
   shift: LightsOnShiftPayload;
   hasTargetEntity: boolean;
   isConfirmingCancel: boolean;
   busy: boolean;
   t: RunTranslate;
   onRequestCancel: () => void;
-  renderConfirmBar: () => TemplateResult | typeof nothing;
-  renderActionError: () => TemplateResult | typeof nothing;
+  confirmBarTpl: TemplateResult | typeof nothing;
+  actionErrorTpl: TemplateResult | typeof nothing;
 }
 
 export function renderShiftRow(ctx: RenderShiftRowContext): TemplateResult {
@@ -29,8 +29,8 @@ export function renderShiftRow(ctx: RenderShiftRowContext): TemplateResult {
     busy,
     t,
     onRequestCancel,
-    renderConfirmBar,
-    renderActionError,
+    confirmBarTpl,
+    actionErrorTpl,
   } = ctx;
 
   return html`
@@ -63,12 +63,12 @@ export function renderShiftRow(ctx: RenderShiftRowContext): TemplateResult {
           : nothing
       }
     </div>
-    ${renderConfirmBar()}
-    ${renderActionError()}
+    ${confirmBarTpl}
+    ${actionErrorTpl}
   `;
 }
 
-export interface RenderPhasePlanContext {
+interface RenderPhasePlanContext {
   plan: RunPhasePlanPayload;
   isFirstInTab: boolean;
   hasTargetEntity: boolean;
@@ -83,8 +83,8 @@ export interface RenderPhasePlanContext {
   onPlanBlur: (phase: string, fallbackDays: number) => void;
   onSavePlan: () => void;
   onRequestReset: () => void;
-  renderActionError: () => TemplateResult | typeof nothing;
-  renderConfirmBar: () => TemplateResult | typeof nothing;
+  actionErrorTpl: TemplateResult | typeof nothing;
+  confirmBarTpl: TemplateResult | typeof nothing;
 }
 
 export function renderPhasePlanBlock(ctx: RenderPhasePlanContext): TemplateResult {
@@ -103,8 +103,8 @@ export function renderPhasePlanBlock(ctx: RenderPhasePlanContext): TemplateResul
     onPlanBlur,
     onSavePlan,
     onRequestReset,
-    renderActionError,
-    renderConfirmBar,
+    actionErrorTpl,
+    confirmBarTpl,
   } = ctx;
 
   return html`
@@ -215,7 +215,7 @@ export function renderPhasePlanBlock(ctx: RenderPhasePlanContext): TemplateResul
         })}
       </div>
 
-      ${renderActionError()}
+      ${actionErrorTpl}
 
       ${
         editingPlan
@@ -235,7 +235,7 @@ export function renderPhasePlanBlock(ctx: RenderPhasePlanContext): TemplateResul
                         <span class="run-plan-field-lbl">${item.label}</span>
                         <input
                           type="number"
-                          class="run-plan-input kc-tabular"
+                          class="kc-input run-plan-input kc-tabular"
                           min="1"
                           max="365"
                           step="1"
@@ -269,7 +269,7 @@ export function renderPhasePlanBlock(ctx: RenderPhasePlanContext): TemplateResul
                     ${t("phase_plan_reset_btn")}
                   </button>
                 </div>
-                ${renderConfirmBar()}
+                ${confirmBarTpl}
               </form>
             `
           : nothing

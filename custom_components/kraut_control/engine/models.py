@@ -257,10 +257,6 @@ class RangeBand:
         """Return the center of the target band."""
         return (self.low + self.high) / 2.0
 
-    def contains(self, value: float, *, tolerance: float = 0.0) -> bool:
-        """Return True if ``value`` lies inside ``[low - tolerance, high + tolerance]``."""
-        return (self.low - tolerance) <= value <= (self.high + tolerance)
-
     def signed_error(self, value: float) -> float:
         """Return ``0.0`` inside band, negative below ``low``, positive above ``high``."""
         if value < self.low:
@@ -422,6 +418,11 @@ class EffectivePhaseTargets:
     is_manual_targets: bool = False
     manual_target_mode: ManualTargetMode | None = None
 
+    @property
+    def is_split_photoperiod(self) -> bool:
+        """Return True when targets alternate between lit and dark windows."""
+        return not self.lock_light_off and 0.0 < self.hours_on < 24.0
+
 
 @dataclass(frozen=True, slots=True)
 class SubstrateProfile:
@@ -455,6 +456,14 @@ class ActuatorStateSnapshot:
     power_sensor_shared: bool = False
     preset_mode: str | None = None
     is_binary: bool = False
+
+    def is_manual_hold_active(self, now_utc: datetime) -> bool:
+        """Return True when a manual user hold is active at ``now_utc``."""
+        return self.manual_hold_until is not None and self.manual_hold_until > now_utc
+
+    def is_held_or_excluded(self, now_utc: datetime) -> bool:
+        """Return True when this actuator is excluded or under an active manual hold."""
+        return self.excluded or self.is_manual_hold_active(now_utc)
 
 
 type LimitKind = Literal[
@@ -622,6 +631,34 @@ def is_standby_tick(operating_mode: OperatingMode, phase: GrowthPhase) -> bool:
     return operating_mode is OperatingMode.STANDBY or (
         phase is GrowthPhase.CURING and operating_mode is not OperatingMode.MANUAL
     )
+
+
+def advance_hysteresis_timer(
+    prev_seconds: float,
+    *,
+    active: bool,
+    dt_seconds: float,
+    threshold_seconds: float,
+    decay_rate: float = 2.0,
+    cap_seconds: float | None = None,
+) -> tuple[float, bool]:
+    """Advance an asymmetric hysteresis timer with configurable decay and optional cap.
+
+    Non-positive or non-finite ``dt_seconds`` holds the clamped previous value.
+    """
+    safe_prev = prev_seconds if (math.isfinite(prev_seconds) and prev_seconds > 0.0) else 0.0
+    if not math.isfinite(dt_seconds) or dt_seconds <= 0.0:
+        held = round(safe_prev, 2)
+        return held, held >= threshold_seconds
+    if active:
+        next_s = safe_prev + dt_seconds
+        if cap_seconds is not None and math.isfinite(cap_seconds):
+            next_s = min(max(0.0, cap_seconds), next_s)
+    else:
+        safe_decay = decay_rate if (math.isfinite(decay_rate) and decay_rate >= 0.0) else 0.0
+        next_s = max(0.0, safe_prev - safe_decay * dt_seconds)
+    rounded = round(next_s, 2)
+    return rounded, rounded >= threshold_seconds
 
 
 @dataclass(frozen=True, slots=True)

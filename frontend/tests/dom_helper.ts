@@ -6,12 +6,17 @@ import fs from "node:fs";
 import path from "node:path";
 
 import type { FieldGuideLocale } from "../src/cards/field_guide/types.ts";
+import type { HomeAssistant } from "../src/types.ts";
+
+export {
+  createMockHass,
+  type MockHassOptions,
+  type MockHassResult,
+  type RecordedServiceCall,
+} from "./fixtures/payloads.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
-export const LOCALE_DIR = path.join(
-  REPO_ROOT,
-  "custom_components/kraut_control/locale/field_guide",
-);
+const LOCALE_DIR = path.join(REPO_ROOT, "custom_components/kraut_control/locale/field_guide");
 
 export function loadFieldGuideLocale(lang: "en" | "de"): FieldGuideLocale {
   return JSON.parse(
@@ -33,11 +38,6 @@ export function installLocaleFetchMock(): void {
       json: async () => JSON.parse(fs.readFileSync(p, "utf8")) as unknown,
     } as Response;
   }) as typeof fetch;
-}
-
-/** Ensure the local Field Guide fetch mock is active under Vitest's happy-dom env. */
-export function setupDom(): void {
-  installLocaleFetchMock();
 }
 
 // Capture Node's native scheduling primitives before any test installs vi.useFakeTimers(),
@@ -83,4 +83,112 @@ export async function waitFor(
     });
     await flushMicrotasks(el);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Auto-cleaned DOM mounting & URL.createObjectURL stubbing helpers
+// ---------------------------------------------------------------------------
+
+const trackedNodes = new Set<Node>();
+const activeCleanups = new Set<() => void>();
+
+/** Remove all nodes mounted via `mountCard` and restore all active `stubObjectUrls` shims. */
+export function cleanupDom(): void {
+  for (const restore of Array.from(activeCleanups).reverse()) {
+    restore();
+  }
+  activeCleanups.clear();
+  for (const node of trackedNodes) {
+    if (node.parentNode) {
+      node.parentNode.removeChild(node);
+    }
+  }
+  trackedNodes.clear();
+}
+
+export interface MountCardOptions<TConfig = Record<string, unknown>> {
+  config?: TConfig;
+  hass?: HomeAssistant | null;
+  /** Set `false` to skip the initial `settle(card)` wait. Defaults to `true`. */
+  settle?: boolean;
+}
+
+type CardCtor<T extends HTMLElement> = new () => T;
+
+/**
+ * Instantiate (or reuse) a card/custom element, optionally apply `setConfig`,
+ * append it to `document.body` with automatic `afterEach` cleanup, optionally
+ * assign `hass`, and await `settle(card)`.
+ */
+export async function mountCard<
+  T extends HTMLElement & {
+    updateComplete?: Promise<boolean>;
+    setConfig?: (config: never) => void;
+    hass?: HomeAssistant | null;
+  },
+  TConfig = T extends { setConfig: (config: infer C) => void } ? C : Record<string, unknown>,
+>(target: T | CardCtor<T> | string, options: MountCardOptions<TConfig> = {}): Promise<T> {
+  const el: T =
+    typeof target === "string"
+      ? (document.createElement(target) as T)
+      : typeof target === "function"
+        ? new target()
+        : target;
+  if (options.config !== undefined && typeof el.setConfig === "function") {
+    (el.setConfig as (cfg: TConfig) => void)(options.config);
+  }
+  document.body.appendChild(el);
+  trackedNodes.add(el);
+  if ("hass" in options) {
+    el.hass = options.hass;
+  }
+  if (options.settle !== false) {
+    await settle(el);
+  }
+  return el;
+}
+
+export interface ObjectUrlStub {
+  created: string[];
+  revoked: string[];
+  restore: () => void;
+}
+
+/**
+ * Stub `URL.createObjectURL` and `URL.revokeObjectURL` with deterministic tracking
+ * and automatic `afterEach` restoration (idempotent `restore()` may also be called early).
+ */
+export function stubObjectUrls(
+  prefixOrFactory: string | ((obj: Blob | MediaSource, seq: number) => string) = "blob:test-",
+): ObjectUrlStub {
+  const origCreate = URL.createObjectURL;
+  const origRevoke = URL.revokeObjectURL;
+  const created: string[] = [];
+  const revoked: string[] = [];
+  let seq = 0;
+  let restored = false;
+
+  URL.createObjectURL = (obj: Blob | MediaSource): string => {
+    seq += 1;
+    const url =
+      typeof prefixOrFactory === "function"
+        ? prefixOrFactory(obj, seq)
+        : `${prefixOrFactory}${seq}`;
+    created.push(url);
+    return url;
+  };
+  URL.revokeObjectURL = (url: string): void => {
+    revoked.push(url);
+  };
+
+  const restore = (): void => {
+    if (restored) return;
+    restored = true;
+    URL.createObjectURL = origCreate;
+    URL.revokeObjectURL = origRevoke;
+    activeCleanups.delete(restore);
+  };
+  activeCleanups.add(restore);
+
+  return { created, revoked, restore };
 }

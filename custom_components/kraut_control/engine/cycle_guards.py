@@ -151,11 +151,7 @@ def opposing_blocks_start(
     # P3 avoids fighting manually held/excluded opposing appliances; P0/P1 safety still engages.
     if requester_prio.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
         return False
-    return any(
-        act.is_on
-        and (act.excluded or (act.manual_hold_until is not None and act.manual_hold_until > now))
-        for act in actuators
-    )
+    return any(act.is_on and act.is_held_or_excluded(now) for act in actuators)
 
 
 def compute_mutually_exclusive_pair(
@@ -168,142 +164,76 @@ def compute_mutually_exclusive_pair(
     primaries = by_role(snapshot.actuators, spec.primary_role)
     secondaries = by_role(snapshot.actuators, spec.secondary_role)
 
-    if spec.want_primary:
-        secondary_cmds = [
+    def _eval_side(
+        actuators: tuple[ActuatorStateSnapshot, ...],
+        *,
+        desired_on: bool,
+        prio: PriorityTier,
+        reason_key: str,
+        empty_reason: str | None,
+    ) -> list[ActuatorCommand]:
+        return [
             guarded_appliance_command(
                 act,
-                desired_on=False,
+                desired_on=desired_on,
                 now_utc=now,
                 min_on_s=cfg.min_cycle_on_seconds,
                 min_off_s=cfg.min_cycle_off_seconds,
-                priority=spec.secondary_prio,
-                reason_key=spec.secondary_blocked_reason or "idle",
+                priority=prio,
+                reason_key=reason_key,
                 target_level=spec.target_level,
                 empty_tank_ids=spec.empty_tank_ids,
-                empty_tank_reason=spec.secondary_empty_reason,
+                empty_tank_reason=empty_reason,
             )
-            for act in secondaries
+            for act in actuators
         ]
+
+    if spec.want_primary:
+        secondary_cmds = _eval_side(
+            secondaries,
+            desired_on=False,
+            prio=spec.secondary_prio,
+            reason_key=spec.secondary_blocked_reason or "idle",
+            empty_reason=spec.secondary_empty_reason,
+        )
         eff_primary = not opposing_blocks_start(
             secondaries, secondary_cmds, now=now, requester_prio=spec.primary_prio
         )
-        primary_cmds = [
-            guarded_appliance_command(
-                act,
-                desired_on=eff_primary,
-                now_utc=now,
-                min_on_s=cfg.min_cycle_on_seconds,
-                min_off_s=cfg.min_cycle_off_seconds,
-                priority=spec.primary_prio,
-                reason_key=spec.primary_active_reason if eff_primary else "mutual_exclusion_guard",
-                target_level=spec.target_level,
-                empty_tank_ids=spec.empty_tank_ids,
-                empty_tank_reason=spec.primary_empty_reason,
-            )
-            for act in primaries
-        ]
+        primary_cmds = _eval_side(
+            primaries,
+            desired_on=eff_primary,
+            prio=spec.primary_prio,
+            reason_key=spec.primary_active_reason if eff_primary else "mutual_exclusion_guard",
+            empty_reason=spec.primary_empty_reason,
+        )
         return primary_cmds, secondary_cmds
 
-    primary_cmds = [
-        guarded_appliance_command(
-            act,
-            desired_on=False,
-            now_utc=now,
-            min_on_s=cfg.min_cycle_on_seconds,
-            min_off_s=cfg.min_cycle_off_seconds,
-            priority=spec.primary_prio,
-            reason_key=spec.primary_blocked_reason or "idle",
-            target_level=spec.target_level,
-            empty_tank_ids=spec.empty_tank_ids,
-            empty_tank_reason=spec.primary_empty_reason,
-        )
-        for act in primaries
-    ]
+    primary_cmds = _eval_side(
+        primaries,
+        desired_on=False,
+        prio=spec.primary_prio,
+        reason_key=spec.primary_blocked_reason or "idle",
+        empty_reason=spec.primary_empty_reason,
+    )
     eff_secondary = spec.want_secondary and not opposing_blocks_start(
         primaries, primary_cmds, now=now, requester_prio=spec.secondary_prio
     )
-    secondary_cmds = [
-        guarded_appliance_command(
-            act,
-            desired_on=eff_secondary,
-            now_utc=now,
-            min_on_s=cfg.min_cycle_on_seconds,
-            min_off_s=cfg.min_cycle_off_seconds,
-            priority=spec.secondary_prio,
-            reason_key=(
-                spec.secondary_active_reason
-                if eff_secondary
-                else (
-                    "mutual_exclusion_guard"
-                    if spec.want_secondary
-                    else (spec.secondary_blocked_reason or "idle")
-                )
-            ),
-            target_level=spec.target_level,
-            empty_tank_ids=spec.empty_tank_ids,
-            empty_tank_reason=spec.secondary_empty_reason,
-        )
-        for act in secondaries
-    ]
+    secondary_cmds = _eval_side(
+        secondaries,
+        desired_on=eff_secondary,
+        prio=spec.secondary_prio,
+        reason_key=(
+            spec.secondary_active_reason
+            if eff_secondary
+            else (
+                "mutual_exclusion_guard"
+                if spec.want_secondary
+                else (spec.secondary_blocked_reason or "idle")
+            )
+        ),
+        empty_reason=spec.secondary_empty_reason,
+    )
     return primary_cmds, secondary_cmds
-
-
-def _guard_room_cmd(
-    cmd: ActuatorCommand,
-    *,
-    actuator_states: Mapping[str, ActuatorStateSnapshot] | None,
-    now_utc: datetime | None,
-    min_on_s: float,
-    min_off_s: float,
-) -> ActuatorCommand:
-    if actuator_states is None or now_utc is None:
-        return cmd
-    snap = actuator_states.get(cmd.actuator_id)
-    return apply_cycle_guard(
-        cmd,
-        state=snap,
-        now_utc=now_utc,
-        min_on_s=min_on_s,
-        min_off_s=min_off_s,
-        fallback_level_pct=snap.level_pct if snap is not None else None,
-    )
-
-
-def _guard_active_against_inactive(
-    active_cmd: ActuatorCommand,
-    inactive_cmd: ActuatorCommand,
-    *,
-    actuator_states: Mapping[str, ActuatorStateSnapshot] | None,
-    now_utc: datetime | None,
-    min_on_s: float,
-    min_off_s: float,
-) -> tuple[ActuatorCommand, ActuatorCommand]:
-    """Guard the OFF side first so a min-on tail blocks a P3 opposing start."""
-    guarded_inactive = _guard_room_cmd(
-        inactive_cmd,
-        actuator_states=actuator_states,
-        now_utc=now_utc,
-        min_on_s=min_on_s,
-        min_off_s=min_off_s,
-    )
-    if guarded_inactive.turn_on and not active_cmd.priority.outranks_or_equals(
-        PriorityTier.P1_CROP_AND_MOLD_GUARD
-    ):
-        guarded_active = replace(
-            active_cmd,
-            turn_on=False,
-            level_pct=None,
-            reason_key="mutual_exclusion_guard",
-        )
-    else:
-        guarded_active = _guard_room_cmd(
-            active_cmd,
-            actuator_states=actuator_states,
-            now_utc=now_utc,
-            min_on_s=min_on_s,
-            min_off_s=min_off_s,
-        )
-    return guarded_active, guarded_inactive
 
 
 def guard_opposing_room_commands(
@@ -316,69 +246,49 @@ def guard_opposing_room_commands(
     min_off_s: float,
 ) -> list[ActuatorCommand]:
     """Apply cycle guards to an opposing room pair while preserving strict mutual exclusion."""
-    if first_cmd is None:
-        return (
-            []
-            if second_cmd is None
-            else [
-                _guard_room_cmd(
-                    second_cmd,
-                    actuator_states=actuator_states,
-                    now_utc=now_utc,
-                    min_on_s=min_on_s,
-                    min_off_s=min_off_s,
-                )
-            ]
+
+    def _guard(cmd: ActuatorCommand) -> ActuatorCommand:
+        if actuator_states is None or now_utc is None:
+            return cmd
+        snap = actuator_states.get(cmd.actuator_id)
+        return apply_cycle_guard(
+            cmd,
+            state=snap,
+            now_utc=now_utc,
+            min_on_s=min_on_s,
+            min_off_s=min_off_s,
+            fallback_level_pct=snap.level_pct if snap is not None else None,
         )
-    if second_cmd is None:
-        return [
-            _guard_room_cmd(
-                first_cmd,
-                actuator_states=actuator_states,
-                now_utc=now_utc,
-                min_on_s=min_on_s,
-                min_off_s=min_off_s,
+
+    def _guard_active_against_inactive(
+        active_cmd: ActuatorCommand,
+        inactive_cmd: ActuatorCommand,
+    ) -> tuple[ActuatorCommand, ActuatorCommand]:
+        """Guard the OFF side first so a min-on tail blocks a P3 opposing start."""
+        guarded_inactive = _guard(inactive_cmd)
+        if guarded_inactive.turn_on and not active_cmd.priority.outranks_or_equals(
+            PriorityTier.P1_CROP_AND_MOLD_GUARD
+        ):
+            guarded_active = replace(
+                active_cmd,
+                turn_on=False,
+                level_pct=None,
+                reason_key="mutual_exclusion_guard",
             )
-        ]
+        else:
+            guarded_active = _guard(active_cmd)
+        return guarded_active, guarded_inactive
 
+    if first_cmd is None:
+        return [] if second_cmd is None else [_guard(second_cmd)]
+    if second_cmd is None:
+        return [_guard(first_cmd)]
     if first_cmd.turn_on and not second_cmd.turn_on:
-        guarded_first, guarded_second = _guard_active_against_inactive(
-            first_cmd,
-            second_cmd,
-            actuator_states=actuator_states,
-            now_utc=now_utc,
-            min_on_s=min_on_s,
-            min_off_s=min_off_s,
-        )
-        return [guarded_first, guarded_second]
-
+        return list(_guard_active_against_inactive(first_cmd, second_cmd))
     if second_cmd.turn_on and not first_cmd.turn_on:
-        guarded_second, guarded_first = _guard_active_against_inactive(
-            second_cmd,
-            first_cmd,
-            actuator_states=actuator_states,
-            now_utc=now_utc,
-            min_on_s=min_on_s,
-            min_off_s=min_off_s,
-        )
+        guarded_second, guarded_first = _guard_active_against_inactive(second_cmd, first_cmd)
         return [guarded_first, guarded_second]
-
-    return [
-        _guard_room_cmd(
-            first_cmd,
-            actuator_states=actuator_states,
-            now_utc=now_utc,
-            min_on_s=min_on_s,
-            min_off_s=min_off_s,
-        ),
-        _guard_room_cmd(
-            second_cmd,
-            actuator_states=actuator_states,
-            now_utc=now_utc,
-            min_on_s=min_on_s,
-            min_off_s=min_off_s,
-        ),
-    ]
+    return [_guard(first_cmd), _guard(second_cmd)]
 
 
 def guard_shared_climate_command(

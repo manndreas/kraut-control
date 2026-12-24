@@ -23,7 +23,6 @@ from ...const import (
     CONF_PPFD_SENSOR,
     CONF_PROPAGATION_DOME_USED,
     CONF_PULSE_SECONDS,
-    CONF_RECIPE_NAME,
     CONF_SHOW_FIELD_GUIDE,
     CONF_SUBSTRATE_TYPE,
     CONF_ZONE_NAME,
@@ -35,9 +34,10 @@ from ...const import (
     DEFAULT_PULSE_SECONDS,
     DEFAULT_SHOW_FIELD_GUIDE,
 )
-from ...engine.models import EffectivePhaseTargets, GeneticsType, SubstrateType
+from ...coordinator.read_models import entry_genetics
+from ...engine.models import EffectivePhaseTargets, SubstrateType
 from ...i18n import available_locales, normalize_language
-from ...identifiers import entry_display_name
+from ...identifiers import custom_recipe_label, entry_display_name
 from ...models import KrautControlConfigEntry
 from ..const import SETTINGS_VIEW_PATH
 from ..field_guide import (
@@ -50,13 +50,12 @@ from .common import (
     _loaded_entries,
     _lookup_entity_id,
     _resolve_dashboard_nav_path,
-    _resolve_entry,
     _resolve_entry_dashboard_paths,
+    _resolve_entry_in_list,
     _scoped_entity_registry_cache,
     _subview_paths_for,
 )
 
-_VALID_GENETICS: Final[dict[str, GeneticsType]] = {g.value: g for g in GeneticsType}
 _VALID_SUBSTRATES: Final[dict[str, SubstrateType]] = {s.value: s for s in SubstrateType}
 
 # Slot names are an implicit contract with the frontend field-guide card JS.
@@ -80,13 +79,6 @@ _ZONE_GUIDE_ENTITY_SLOTS: Final[tuple[tuple[str, str], ...]] = (
 )
 
 
-def _entry_genetics(entry: KrautControlConfigEntry) -> GeneticsType:
-    raw = entry.data.get(CONF_GENETICS_TYPE)
-    if isinstance(raw, str):
-        return _VALID_GENETICS.get(raw, GeneticsType.PHOTOPERIOD)
-    return GeneticsType.PHOTOPERIOD
-
-
 def _entry_substrates(entry: KrautControlConfigEntry) -> list[SubstrateType]:
     substrates: list[SubstrateType] = []
     for irr_sub in entry.runtime_data.coordinator.irrigation_zone_subentries:
@@ -104,7 +96,7 @@ def _entry_custom_recipe_name(entry: KrautControlConfigEntry) -> str | None:
     coord = entry.runtime_data.coordinator
     recipe_id = coord.stored_state.custom_recipe_subentry_id
     if recipe_id is not None and (sub := coord.custom_recipe_subentries.get(recipe_id)):
-        return str(sub.data.get(CONF_RECIPE_NAME, sub.title))
+        return custom_recipe_label(sub)
     return None
 
 
@@ -138,7 +130,7 @@ def _entry_effective_targets(entry: KrautControlConfigEntry) -> EffectivePhaseTa
 def _entry_guide_deviations(entry: KrautControlConfigEntry) -> list[dict[str, Any]]:
     coord = entry.runtime_data.coordinator
     phase = coord.stored_state.active_phase
-    genetics = _entry_genetics(entry)
+    genetics = entry_genetics(entry.data.get(CONF_GENETICS_TYPE))
     akf_installed = bool(
         entry.data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)
     )
@@ -330,7 +322,7 @@ def _build_tent_guide_context(
         "entry_id": entry.entry_id,
         "name": entry_display_name(entry),
         "phase": coord.stored_state.active_phase.value,
-        "genetics": _entry_genetics(entry).value,
+        "genetics": entry_genetics(entry.data.get(CONF_GENETICS_TYPE)).value,
         "autoflower_hours_on": round(
             safe_float(entry.options.get(CONF_AUTOFLOWER_HOURS_ON), DEFAULT_AUTOFLOWER_HOURS_ON),
             1,
@@ -451,7 +443,7 @@ def _build_field_guide_kwargs(
         "language": language,
         "active_phase": first_entry.runtime_data.coordinator.stored_state.active_phase,
         "active_substrate": first_subs[0] if first_subs else None,
-        "active_genetics": _entry_genetics(first_entry),
+        "active_genetics": entry_genetics(first_entry.data.get(CONF_GENETICS_TYPE)),
         "autoflower_hours_on": safe_float(
             first_entry.options.get(CONF_AUTOFLOWER_HOURS_ON), DEFAULT_AUTOFLOWER_HOURS_ON
         ),
@@ -490,7 +482,7 @@ def build_field_guide_payload(
         return build_field_guide_card_config(language=resolved_lang)
     # Promote the requested growbox to index 0 (default focus) while keeping other tents switchable.
     ordered = list(loaded_entries)
-    if growbox and (matched := _resolve_entry(ordered, growbox)) is not None:
+    if growbox and (matched := _resolve_entry_in_list(ordered, growbox=growbox)) is not None:
         ordered.remove(matched)
         ordered.insert(0, matched)
     entity_reg = er.async_get(hass)

@@ -8,12 +8,17 @@ job without installing Python test dependencies.
 
 from __future__ import annotations
 
-import argparse
 import ast
 import json
+import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from tools._codegen import is_not_required, run_codegen_cli  # noqa: E402
+
 SCHEMAS_PATH = REPO_ROOT / "custom_components" / "kraut_control" / "frontend" / "schemas"
 OUTPUT_PATH = REPO_ROOT / "frontend" / "src" / "generated" / "ws_types.ts"
 
@@ -33,7 +38,7 @@ SCHEMA_MODULES: tuple[str, ...] = (
 )
 
 _HEADER = """/**
- * AUTO-GENERATED from `custom_components/kraut_control/frontend/schemas.py`.
+ * AUTO-GENERATED from `custom_components/kraut_control/frontend/schemas/`.
  *
  * Do NOT edit by hand — run `python3 tools/generate_ws_types.py` (or `make ws-types`).
  */
@@ -88,17 +93,7 @@ def _convert_annotation(node: ast.expr) -> str:
     raise ValueError(f"Unsupported schema annotation AST: {ast.dump(node)}")
 
 
-def _is_not_required(node: ast.expr) -> bool:
-    return (
-        isinstance(node, ast.Subscript)
-        and isinstance(node.value, ast.Name)
-        and node.value.id == "NotRequired"
-    )
-
-
 def _iter_schema_files(schemas_path: Path) -> list[Path]:
-    if schemas_path.is_file():
-        return [schemas_path]
     ordered = [schemas_path / name for name in SCHEMA_MODULES if (schemas_path / name).is_file()]
     known = set(ordered)
     extras = sorted(
@@ -125,7 +120,7 @@ def generate_ts_source(schemas_path: Path = SCHEMAS_PATH) -> str:
                 for item in stmt.body:
                     if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name):
                         field_name = item.target.id
-                        optional = "?" if _is_not_required(item.annotation) else ""
+                        optional = "?" if is_not_required(item.annotation) else ""
                         ts_type = _convert_annotation(item.annotation)
                         lines.append(f"  {field_name}{optional}: {ts_type};")
                 lines.append("}")
@@ -136,31 +131,16 @@ def generate_ts_source(schemas_path: Path = SCHEMAS_PATH) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     """Regenerate ``frontend/src/generated/ws_types.ts`` or verify sync with ``--check``."""
-    parser = argparse.ArgumentParser(
-        description="Generate TypeScript WebSocket payload types from frontend/schemas/."
+    return run_codegen_cli(
+        argv=argv,
+        description="Generate TypeScript WebSocket payload types from frontend/schemas/.",
+        check_help="Check whether frontend/src/generated/ws_types.ts is in sync without writing.",
+        output_path=OUTPUT_PATH,
+        repo_root=REPO_ROOT,
+        source_label="custom_components/kraut_control/frontend/schemas/",
+        sync_command="make ws-types",
+        render=generate_ts_source,
     )
-    parser.add_argument(
-        "--check",
-        action="store_true",
-        help="Check whether frontend/src/generated/ws_types.ts is in sync without writing.",
-    )
-    args = parser.parse_args(argv)
-    rendered = generate_ts_source()
-    rel_out = OUTPUT_PATH.relative_to(REPO_ROOT)
-    if args.check:
-        current = OUTPUT_PATH.read_text(encoding="utf-8") if OUTPUT_PATH.exists() else ""
-        if current != rendered:
-            print(
-                f"ERROR: {rel_out} is out of sync with "
-                "custom_components/kraut_control/frontend/schemas/ — run `make ws-types`."
-            )
-            return 1
-        print(f"OK: {rel_out} is in sync ({len(rendered.splitlines())} lines).")
-        return 0
-    OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT_PATH.write_text(rendered, encoding="utf-8")
-    print(f"Generated {rel_out} ({len(rendered.splitlines())} lines)")
-    return 0
 
 
 if __name__ == "__main__":

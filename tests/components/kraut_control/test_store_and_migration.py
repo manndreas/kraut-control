@@ -31,7 +31,7 @@ from custom_components.kraut_control.const import (
     STORAGE_MINOR_VERSION,
     STORAGE_VERSION,
 )
-from custom_components.kraut_control.engine import RoleLoadCounters, UnmetDemandCounters
+from custom_components.kraut_control.engine import RoleLoadCounters
 from custom_components.kraut_control.engine.irrigation import (
     IrrigationZonePersistentState,
     IrrigationZoneStatus,
@@ -42,6 +42,7 @@ from custom_components.kraut_control.engine.models import (
     GrowthPhase,
     OperatingMode,
     PersistentCounters,
+    UnmetDemandCounters,
 )
 from custom_components.kraut_control.identifiers import (
     config_entry_unique_id,
@@ -63,7 +64,6 @@ from custom_components.kraut_control.persistence import (
     partition_bounded_journal,
     seed_initial_run_state,
 )
-from custom_components.kraut_control.persistence import codec as store_codec
 from custom_components.kraut_control.runs.lifecycle import apply_phase_change
 
 from ._helpers import make_growbox_entry
@@ -508,17 +508,14 @@ async def test_store_multi_run_history_phase_records_and_cache_safety(
     assert seed_initial_run_state(cache_state, phase_day=5, now_utc=now) is True
     assert len(cache_state.current_run_phase_history) == 1
 
-    store_codec._build_cached_run_summary_dict.cache_clear()
     d1 = cache_state.to_dict()
-    hits_after_first = store_codec._build_cached_run_summary_dict.cache_info().hits
     d2 = cache_state.to_dict()
     assert d2["run_history"][0] == d1["run_history"][0]
     assert d2["run_history"][0] is not d1["run_history"][0]
     assert d2["run_history"][0]["metadata"] is not d1["run_history"][0]["metadata"]
     assert "last_run_summary" not in d2
-    assert store_codec._build_cached_run_summary_dict.cache_info().hits > hits_after_first
 
-    # Mutating a returned dict (including nested metadata/journal) must NOT poison the cache
+    # Mutating a returned dict (including nested metadata/journal) must NOT alias subsequent calls
     d1["run_history"][0]["notes"] = "MUTATED"
     d1["run_history"][0]["metadata"]["run_name"] = "POISONED"
     d1["run_history"][0]["journal"].append({"entry_id": "poison"})

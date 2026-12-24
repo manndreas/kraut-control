@@ -14,9 +14,11 @@ import sqlite3
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from concurrent.futures import Future, ProcessPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -27,6 +29,7 @@ from playwright.async_api import Browser, BrowserContext, Page, async_playwright
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEMO_CONFIG_DIR = REPO_ROOT / "tools" / "demo_config"
+DEMO_AI_TASK_FIXTURE_DIR = DEMO_CONFIG_DIR / "fixtures" / "demo_ai_task"
 OUTPUT_DIR = REPO_ROOT / "docs" / "images" / "screenshots"
 BASE_URL = "http://127.0.0.1:18123"
 CLIENT_ID = f"{BASE_URL}/"
@@ -163,6 +166,7 @@ class _DemoClient:
 def _cleanup_demo_dir() -> None:
     """Remove generated HA runtime artifacts while preserving tracked demo_config files."""
     for name in (
+        ".cache",
         ".storage",
         ".HA_VERSION",
         ".ha_run.lock",
@@ -207,115 +211,7 @@ def _prepare_demo_dir() -> None:
     cc_dir.mkdir(exist_ok=True)
     link_path = cc_dir / "kraut_control"
     link_path.symlink_to(REPO_ROOT / "custom_components" / "kraut_control")
-    _write_demo_ai_task_component(cc_dir / "demo_ai_task")
-
-
-def _write_demo_ai_task_component(target_dir: Path) -> None:
-    """Create a deterministic offline mock ai_task integration synced with demo telemetry."""
-    if target_dir.exists():
-        shutil.rmtree(target_dir)
-    target_dir.mkdir(parents=True, exist_ok=True)
-    (target_dir / "manifest.json").write_text(
-        json.dumps(
-            {
-                "domain": "demo_ai_task",
-                "name": "Demo AI Task (Offline)",
-                "version": "1.0.0",
-                "config_flow": True,
-                "dependencies": ["ai_task"],
-                "iot_class": "calculated",
-            },
-            indent=2,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-    (target_dir / "__init__.py").write_text(
-        '"""Deterministic offline AI Task integration for KrautControl demo screenshots."""\n\n'
-        "from __future__ import annotations\n\n"
-        "from homeassistant.config_entries import ConfigEntry\n"
-        "from homeassistant.core import HomeAssistant\n\n"
-        "DOMAIN = 'demo_ai_task'\n\n"
-        "async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:\n"
-        "    await hass.config_entries.async_forward_entry_setups(entry, ['ai_task'])\n"
-        "    return True\n\n"
-        "async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:\n"
-        "    return await hass.config_entries.async_unload_platforms(entry, ['ai_task'])\n",
-        encoding="utf-8",
-    )
-    (target_dir / "config_flow.py").write_text(
-        '"""Single-click config flow for offline Demo AI Task."""\n\n'
-        "from __future__ import annotations\n\n"
-        "from typing import Any\n\n"
-        "from homeassistant.config_entries import ConfigFlow, ConfigFlowResult\n\n"
-        "class DemoAITaskConfigFlow(ConfigFlow, domain='demo_ai_task'):\n"
-        "    VERSION = 1\n\n"
-        "    async def async_step_user(\n"
-        "        self, user_input: dict[str, Any] | None = None\n"
-        "    ) -> ConfigFlowResult:\n"
-        "        del user_input\n"
-        "        return self.async_create_entry(title='Demo Advisor', data={})\n",
-        encoding="utf-8",
-    )
-    (target_dir / "ai_task.py").write_text(
-        '"""Offline mock AITaskEntity returning structured Markdown synced with Late Flower targets."""\n\n'
-        "from __future__ import annotations\n\n"
-        "from homeassistant.components.ai_task import (\n"
-        "    AITaskEntity,\n"
-        "    AITaskEntityFeature,\n"
-        "    GenDataTask,\n"
-        "    GenDataTaskResult,\n"
-        ")\n"
-        "from homeassistant.components.conversation import ChatLog\n"
-        "from homeassistant.config_entries import ConfigEntry\n"
-        "from homeassistant.core import HomeAssistant\n"
-        "from homeassistant.helpers.entity_platform import AddEntitiesCallback\n\n"
-        "_DEMO_RESPONSE = '''### Climate & Ripening Assessment\n\n"
-        "- **Canopy climate dialed in:** **22.6 °C** fused air (**23.4 °C** canopy / **21.8 °C** lower), "
-        "**22.0 °C** leaf (IR), **47.0% RH**, and **1.35 kPa Leaf VPD** sit cleanly inside your "
-        "Late Flower targets (**22–24 °C**, **42–48% RH** / **52% max**, **1.30–1.60 kPa VPD**).\n"
-        "- **Botrytis margin is wide:** Dew-point spread (**11.3 °C**) stays well above the **3.5 °C** Late Flower "
-        "floor, vertical stratification (`ΔT 1.6 °C`) is well mixed, and **Grow Room** intake "
-        "(**20.8 °C / 46.5% RH**) keeps passive exhaust drying effective.\n"
-        "- **Harvest window open (Flower Day 59):** Your latest trichome log (**80% cloudy / 15% amber**) "
-        "and **Drying Tent 60/60** readiness (**19.2 °C / 59.5% RH**) point toward harvest within 3–4 days.\n\n"
-        "### Telemetry Snapshot\n\n"
-        "| Metric | Live | Late Flower Target | Status |\n"
-        "| --- | --- | --- | --- |\n"
-        "| Leaf VPD | **1.35 kPa** | 1.30–1.60 kPa | Optimal |\n"
-        "| Canopy Temp / RH | **22.6 °C / 47.0%** | 22–24 °C / 42–48% (max 52%) | Optimal |\n"
-        "| Canopy PPFD / CO₂ | **900 µmol/m²/s · 620 ppm** | 810–1042 µmol/m²/s | Optimal |\n"
-        "| Coco Drip VWC | **46.5%** | 35–62% | Optimal |\n\n"
-        "### Practical Next Checks\n\n"
-        "1. Keep **Pre-Dark Purge** enabled so night-time RH remains safely below **52%** during final ripening.\n"
-        "2. Recheck upper-bract trichomes in 48 hours to confirm your **Day 63** target harvest slot.\n"
-        "3. Burp **Jar #2 · Lower Buds** (**65.2% RH**) in **Drying Tent 60/60** before clearing space for the new harvest.\n"
-        "'''\n\n"
-        "class DemoAdvisorAITaskEntity(AITaskEntity):\n"
-        "    _attr_name = 'Demo Advisor'\n"
-        "    _attr_unique_id = 'demo_ai_task_advisor'\n"
-        "    _attr_supported_features = (\n"
-        "        AITaskEntityFeature.GENERATE_DATA | AITaskEntityFeature.SUPPORT_ATTACHMENTS\n"
-        "    )\n\n"
-        "    async def _async_generate_data(\n"
-        "        self,\n"
-        "        task: GenDataTask,\n"
-        "        chat_log: ChatLog,\n"
-        "    ) -> GenDataTaskResult:\n"
-        "        del task\n"
-        "        return GenDataTaskResult(\n"
-        "            conversation_id=chat_log.conversation_id,\n"
-        "            data=_DEMO_RESPONSE,\n"
-        "        )\n\n"
-        "async def async_setup_entry(\n"
-        "    hass: HomeAssistant,\n"
-        "    entry: ConfigEntry,\n"
-        "    async_add_entities: AddEntitiesCallback,\n"
-        ") -> None:\n"
-        "    del hass, entry\n"
-        "    async_add_entities([DemoAdvisorAITaskEntity()])\n",
-        encoding="utf-8",
-    )
+    shutil.copytree(DEMO_AI_TASK_FIXTURE_DIR, cc_dir / "demo_ai_task", dirs_exist_ok=True)
 
 
 async def _wait_for_ha(client: _DemoClient, timeout_s: float = 90.0) -> None:
@@ -674,11 +570,6 @@ async def _create_demo_ai_task(client: _DemoClient) -> str:
     return "ai_task.demo_advisor"
 
 
-def _demo_lights_on_time() -> str:
-    """Return Flower Tent 1's fixed 12/12 lights-on time (DEMO_FIXED_NOW is 10:00 CET)."""
-    return "06:00:00"
-
-
 def _seed_snapshot_journal_entries(
     now_utc: datetime, camera_entity_id: str
 ) -> list[dict[str, Any]]:
@@ -937,6 +828,24 @@ async def _wait_for_store_file(store_path: Path, timeout_s: float = 10.0) -> Non
     await asyncio.to_thread(_wait_for_store_file_sync, store_path, timeout_s)
 
 
+async def _patch_entry_store(
+    client: _DemoClient,
+    entry_id: str,
+    patch_fn: Callable[[Path], None],
+) -> None:
+    """Disable ``entry_id``, patch its v1.2 store file on disk, and re-enable it."""
+    # Disable the entry first so HA unloads & flushes cleanly before we patch storage on disk.
+    await client.ws_command(
+        {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": "user"}
+    )
+    store_path = DEMO_CONFIG_DIR / ".storage" / f"kraut_control.{entry_id}"
+    await _wait_for_store_file(store_path)
+    await asyncio.to_thread(patch_fn, store_path)
+    await client.ws_command(
+        {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": None}
+    )
+
+
 async def _seed_multi_phase_run_history(
     client: _DemoClient, entry_id: str, camera_entity_id: str
 ) -> None:
@@ -953,22 +862,14 @@ async def _seed_multi_phase_run_history(
     except RuntimeError:
         pass
 
-    # Disable the entry first so HA unloads & flushes cleanly before we patch v1.2 storage on disk.
-    await client.ws_command(
-        {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": "user"}
-    )
-    store_path = DEMO_CONFIG_DIR / ".storage" / f"kraut_control.{entry_id}"
-    await _wait_for_store_file(store_path)
-    await asyncio.to_thread(
-        _patch_tent_1_store,
-        store_path,
-        steady_stability=steady_stability,
-        camera_entity_id=camera_entity_id,
-    )
-
-    # Re-enable so HA loads the patched v1.2 state cleanly into memory.
-    await client.ws_command(
-        {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": None}
+    await _patch_entry_store(
+        client,
+        entry_id,
+        partial(
+            _patch_tent_1_store,
+            steady_stability=steady_stability,
+            camera_entity_id=camera_entity_id,
+        ),
     )
 
 
@@ -985,16 +886,7 @@ def _patch_drying_tent_store(store_path: Path) -> None:
 
 async def _seed_drying_tent_state(client: _DemoClient, entry_id: str) -> None:
     """Seed realistic 60/60 drying equilibrium progress into Drying Tent 60/60's v1.2 store."""
-    await client.ws_command(
-        {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": "user"}
-    )
-    store_path = DEMO_CONFIG_DIR / ".storage" / f"kraut_control.{entry_id}"
-    await _wait_for_store_file(store_path)
-    await asyncio.to_thread(_patch_drying_tent_store, store_path)
-
-    await client.ws_command(
-        {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": None}
-    )
+    await _patch_entry_store(client, entry_id, _patch_drying_tent_store)
 
 
 async def _create_tent_1_entry(client: _DemoClient, *, camera_entity_id: str) -> str:
@@ -1022,7 +914,7 @@ async def _create_tent_1_entry(client: _DemoClient, *, camera_entity_id: str) ->
         f"/api/config/config_entries/flow/{flow1['flow_id']}",
         {
             "grow_light": "light.grow_light",
-            "lights_on_time": _demo_lights_on_time(),
+            "lights_on_time": "06:00:00",
             "exhaust_fan": "fan.exhaust_fan",
             "carbon_filter_installed": True,
             "circulation_fans": ["fan.circulation_fan"],
@@ -1405,7 +1297,7 @@ async def _dismiss_http_confirm_if_present(page: Page) -> None:
         pass
 
 
-_VIEW_READY_JS = """({ scopeTags, requiredTags, requiredText, waitForImages }) => {
+_SHADOW_DOM_FIND_FIRST_JS = """
     function findFirst(root, tags) {
         const queue = [root];
         while (queue.length) {
@@ -1424,7 +1316,12 @@ _VIEW_READY_JS = """({ scopeTags, requiredTags, requiredText, waitForImages }) =
         }
         return null;
     }
+"""
 
+_VIEW_READY_JS = (
+    "({ scopeTags, requiredTags, requiredText, waitForImages }) => {\n"
+    + _SHADOW_DOM_FIND_FIRST_JS
+    + """
     const scope = findFirst(document, scopeTags);
     if (!scope) return false;
 
@@ -1522,6 +1419,7 @@ _VIEW_READY_JS = """({ scopeTags, requiredTags, requiredText, waitForImages }) =
     if (busy || !textMatched) return false;
     return requiredTags.every((t) => foundRequired.has(t));
 }"""
+)
 
 
 async def _wait_for_paint(page: Page) -> None:
@@ -1554,6 +1452,55 @@ async def _wait_for_view_ready(
     await _wait_for_paint(page)
 
 
+_MEASURE_CONTENT_BOTTOM_JS = (
+    "({ scopeTags, leafSelectors }) => {\n"
+    "    const vw = window.innerWidth;\n"
+    "    const vh = window.innerHeight;\n"
+    + _SHADOW_DOM_FIND_FIRST_JS
+    + """
+    const scope = findFirst(document, scopeTags) || document.body;
+    let maxBottom = 0;
+
+    function walk(node) {
+        if (!node) return;
+        if (node.nodeType === 1) {
+            const style = window.getComputedStyle(node);
+            if (style.display === 'none' || style.visibility === 'hidden') return;
+            const tag = node.tagName.toLowerCase();
+            const matchesLeaf = leafSelectors.some((sel) => {
+                if (sel.startsWith('.')) return node.classList.contains(sel.slice(1));
+                return tag === sel;
+            });
+            if (matchesLeaf) {
+                const r = node.getBoundingClientRect();
+                // Ignore empty elements or full-viewport backdrop wrappers.
+                if (
+                    r.width > 20 &&
+                    r.height > 12 &&
+                    r.bottom > 0 &&
+                    r.right > 0 &&
+                    r.left < vw &&
+                    !(r.top <= 4 && r.height >= vh - 8)
+                ) {
+                    if (r.bottom > maxBottom) maxBottom = r.bottom;
+                }
+            }
+            if (node.shadowRoot) walk(node.shadowRoot);
+        }
+        const children = node.children || [];
+        for (const child of children) walk(child);
+    }
+
+    walk(scope);
+    if (maxBottom <= 0) {
+        const r = scope.getBoundingClientRect();
+        maxBottom = r.bottom;
+    }
+    return maxBottom;
+}"""
+)
+
+
 async def _measure_content_bottom(
     page: Page,
     *,
@@ -1562,69 +1509,7 @@ async def _measure_content_bottom(
 ) -> float:
     """Measure the exact rendered bottom pixel across open Shadow DOM roots inside ``scope_tags``."""
     result: float = await page.evaluate(
-        """({ scopeTags, leafSelectors }) => {
-            const vw = window.innerWidth;
-            const vh = window.innerHeight;
-
-            function findFirst(root, tags) {
-                const queue = [root];
-                while (queue.length) {
-                    const node = queue.shift();
-                    if (!node) continue;
-                    if (node.nodeType === 1) {
-                        const tag = node.tagName.toLowerCase();
-                        if (tags.includes(tag)) {
-                            const r = node.getBoundingClientRect();
-                            if (r.width > 0 && r.height > 0) return node;
-                        }
-                        if (node.shadowRoot) queue.push(node.shadowRoot);
-                    }
-                    const children = node.children || [];
-                    for (const child of children) queue.push(child);
-                }
-                return null;
-            }
-
-            const scope = findFirst(document, scopeTags) || document.body;
-            let maxBottom = 0;
-
-            function walk(node) {
-                if (!node) return;
-                if (node.nodeType === 1) {
-                    const style = window.getComputedStyle(node);
-                    if (style.display === 'none' || style.visibility === 'hidden') return;
-                    const tag = node.tagName.toLowerCase();
-                    const matchesLeaf = leafSelectors.some((sel) => {
-                        if (sel.startsWith('.')) return node.classList.contains(sel.slice(1));
-                        return tag === sel;
-                    });
-                    if (matchesLeaf) {
-                        const r = node.getBoundingClientRect();
-                        // Ignore empty elements or full-viewport backdrop wrappers.
-                        if (
-                            r.width > 20 &&
-                            r.height > 12 &&
-                            r.bottom > 0 &&
-                            r.right > 0 &&
-                            r.left < vw &&
-                            !(r.top <= 4 && r.height >= vh - 8)
-                        ) {
-                            if (r.bottom > maxBottom) maxBottom = r.bottom;
-                        }
-                    }
-                    if (node.shadowRoot) walk(node.shadowRoot);
-                }
-                const children = node.children || [];
-                for (const child of children) walk(child);
-            }
-
-            walk(scope);
-            if (maxBottom <= 0) {
-                const r = scope.getBoundingClientRect();
-                maxBottom = r.bottom;
-            }
-            return maxBottom;
-        }""",
+        _MEASURE_CONTENT_BOTTOM_JS,
         {"scopeTags": list(scope_tags), "leafSelectors": list(leaf_selectors)},
     )
     return float(result)
@@ -2134,23 +2019,29 @@ def _audit_dark_rgb(name: str, rgb: Image.Image) -> tuple[str, int, int, int] | 
     return (name, w, h, empty_bottom)
 
 
+def _encode_rgb_webp_and_audit(
+    img: Image.Image, name: str
+) -> tuple[bytes, tuple[str, int, int, int] | None]:
+    """Encode an open Pillow image to lossless RGB WebP bytes and run the dark framing audit."""
+    rgb = img.convert("RGB")
+    buf = io.BytesIO()
+    rgb.save(
+        buf,
+        format="WEBP",
+        lossless=True,
+        quality=WEBP_LOSSLESS_QUALITY,
+        method=WEBP_LOSSLESS_METHOD,
+    )
+    return buf.getvalue(), _audit_dark_rgb(name, rgb)
+
+
 def _encode_webp_and_audit_worker(
     png_bytes: bytes, path_str: str
 ) -> tuple[int, int, tuple[str, int, int, int] | None]:
     """Top-level picklable worker: encode raw PNG bytes to lossless RGB WebP and audit framing."""
     path = Path(path_str)
     with Image.open(io.BytesIO(png_bytes)) as img:
-        rgb = img.convert("RGB")
-        buf = io.BytesIO()
-        rgb.save(
-            buf,
-            format="WEBP",
-            lossless=True,
-            quality=WEBP_LOSSLESS_QUALITY,
-            method=WEBP_LOSSLESS_METHOD,
-        )
-        data = buf.getvalue()
-        audit = _audit_dark_rgb(path.name, rgb)
+        data, audit = _encode_rgb_webp_and_audit(img, path.name)
     path.write_bytes(data)
     return len(png_bytes), len(data), audit
 
@@ -2162,17 +2053,7 @@ def _reoptimize_webp_and_audit_worker(
     path = Path(path_str)
     before = path.stat().st_size
     with Image.open(path) as img:
-        rgb = img.convert("RGB")
-        buf = io.BytesIO()
-        rgb.save(
-            buf,
-            format="WEBP",
-            lossless=True,
-            quality=WEBP_LOSSLESS_QUALITY,
-            method=WEBP_LOSSLESS_METHOD,
-        )
-        data = buf.getvalue()
-        audit = _audit_dark_rgb(path.name, rgb)
+        data, audit = _encode_rgb_webp_and_audit(img, path.name)
     if len(data) < before:
         path.write_bytes(data)
     return before, path.stat().st_size, audit
@@ -2755,11 +2636,6 @@ def main() -> int:
         else ((args.theme, args.theme == "dark"),)
     )
     workers_per_theme = max(1, min(6, int(args.workers)))
-
-    hass_bin = Path(sys.executable).parent / "hass"
-    if not hass_bin.exists():
-        print(f"ERROR: hass binary not found at {hass_bin}", file=sys.stderr)
-        return 1
 
     t_total_start = time.perf_counter()
     _prepare_demo_dir()

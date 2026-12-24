@@ -12,10 +12,7 @@ from .arbiter import (
     SharedLungRoomTargets,
     arbitrate_lung_room,
 )
-from .controller import (
-    evaluate_actuator_power_faults,
-    evaluate_tick,
-)
+from .controller import evaluate_tick
 from .energy_forecast import (
     ProjectedRunCost,
     default_phase_plan_days,
@@ -77,7 +74,6 @@ from .models import (
     SubstrateType,
     TickResult,
     TickSnapshot,
-    UnmetDemandCounters,
     VentilationRecoveryType,
     ZoneEnvironment,
     ZoneKind,
@@ -93,6 +89,7 @@ from .photoperiod import (
     is_time_in_window,
     time_to_minutes,
 )
+from .power_faults import evaluate_actuator_power_faults
 from .profiles import (
     PLAN_PHASES,
     get_phase_profile,
@@ -105,7 +102,6 @@ from .psychrometrics import (
     carbon_filter_wear_multiplier,
     compute_psychrometrics,
     evaluate_ventilation_feasibility,
-    rh_pct_for_leaf_vpd,
     saturation_vapor_pressure_kpa,
 )
 
@@ -159,7 +155,6 @@ __all__ = [
     "TickResult",
     "TickSnapshot",
     "TrichomeSample",
-    "UnmetDemandCounters",
     "VentilationRecoveryType",
     "ZoneEnvironment",
     "ZoneKind",
@@ -195,7 +190,6 @@ __all__ = [
     "resolve_manual_targets",
     "resolve_phase_plan_days",
     "resolve_zone_vwc_band",
-    "rh_pct_for_leaf_vpd",
     "saturation_vapor_pressure_kpa",
     "time_to_minutes",
 ]

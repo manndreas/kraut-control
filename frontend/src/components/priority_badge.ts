@@ -9,7 +9,7 @@ import { isGermanLang, navigateToLovelacePath, tCard } from "../cards/shared.ts"
 import { STATUS_CARD_I18N, type StatusCardI18nKey } from "../generated/i18n/status_card.ts";
 import { defineElementOnce } from "../registry.ts";
 import { requestFieldGuideDeepLink } from "../shared/field_guide_links.ts";
-import { KC_PRIO_BADGE_STYLES, KC_TOKENS } from "../styles/tokens.ts";
+import { KC_TOKENS } from "../styles/tokens.ts";
 import type { KrautControlTooltip } from "./tooltip.ts";
 
 import "./tooltip.ts";
@@ -33,18 +33,86 @@ const _PRIORITY_TIERS: readonly PriorityTierSpec[] = [
 class KrautControlPriorityBadge extends LitElement {
   static override styles = [
     KC_TOKENS,
-    KC_PRIO_BADGE_STYLES,
     css`
       :host {
         display: inline-flex;
         align-items: center;
         vertical-align: middle;
+        --kc-prio-p0: var(--error-color, #e53935);
+        --kc-prio-p1: #f4511e;
+        --kc-prio-p2: var(--warning-color, #f59e0b);
+        --kc-prio-p3: #10b981;
+        --kc-prio-p4: #5c6bc0;
+      }
+
+      .kc-prio {
+        box-sizing: border-box;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        min-height: 22px;
+        margin: 0;
+        padding: 3px 8px 1px;
+        border-radius: var(--kc-radius-pill);
+        font-size: var(--kc-font-xs);
+        font-weight: 600;
+        line-height: 1.2;
+        letter-spacing: 0.02em;
+        font-variant-numeric: tabular-nums;
+        vertical-align: middle;
+        color: var(--primary-text-color);
+        background: var(--kc-surface-subtle);
+        border: 1px solid var(--kc-divider);
+        white-space: nowrap;
+      }
+
+      .kc-prio-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        flex-shrink: 0;
+        transform: translateY(-1px);
+        background: var(--kc-prio-accent, var(--secondary-text-color));
+      }
+
+      .kc-prio.prio-p0 {
+        --kc-prio-accent: var(--kc-prio-p0);
+        font-weight: 700;
+        background: color-mix(in srgb, var(--kc-prio-accent) 12%, transparent);
+        border-color: color-mix(in srgb, var(--kc-prio-accent) 42%, transparent);
+      }
+
+      .kc-prio.prio-p1 {
+        --kc-prio-accent: var(--kc-prio-p1);
+        font-weight: 700;
+        background: color-mix(in srgb, var(--kc-prio-accent) 12%, transparent);
+        border-color: color-mix(in srgb, var(--kc-prio-accent) 42%, transparent);
+      }
+
+      .kc-prio.prio-p2 {
+        --kc-prio-accent: var(--kc-prio-p2);
+        background: color-mix(in srgb, var(--kc-prio-accent) 11%, transparent);
+        border-color: color-mix(in srgb, var(--kc-prio-accent) 38%, transparent);
+      }
+
+      .kc-prio.prio-p3 {
+        --kc-prio-accent: var(--kc-prio-p3);
+      }
+
+      .kc-prio.prio-p4 {
+        --kc-prio-accent: var(--kc-prio-p4);
+      }
+
+      .kc-prio.prio-none {
+        --kc-prio-accent: var(--secondary-text-color);
       }
 
       .kc-prio kc-tooltip {
         --kc-tip-size: 14px;
         --kc-tip-font-size: 9.5px;
         --kc-tip-gap: 2px;
+        --kc-tip-offset-y: -1px;
       }
 
       .kc-prio-tip-wrap {

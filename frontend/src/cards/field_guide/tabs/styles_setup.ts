@@ -119,55 +119,6 @@ export const SETUP_TAB_STYLES = css`
   .setup-tier-badge.is-not-needed {
     opacity: 0.8;
   }
-  .setup-pill.badge-ok,
-  .setup-prio-badge.badge-ok {
-    --pill-accent: var(--success-color, #43a047);
-    --pill-icon: var(--fg-ok-accent);
-  }
-  .setup-pill.badge-info,
-  .setup-prio-badge.badge-info {
-    --pill-accent: var(--info-color, #039be5);
-    --pill-icon: var(--fg-info-accent);
-  }
-  .setup-pill.badge-warn,
-  .setup-prio-badge.badge-warn {
-    --pill-accent: var(--warning-color, #ffa600);
-    --pill-icon: var(--kc-warn-accent);
-  }
-  .setup-pill.badge-danger,
-  .setup-prio-badge.badge-danger {
-    --pill-accent: var(--error-color, #db4437);
-    --pill-icon: var(--error-color, #db4437);
-  }
-  .setup-pill.badge-ok,
-  .setup-pill.badge-info,
-  .setup-pill.badge-warn,
-  .setup-pill.badge-danger,
-  .setup-prio-badge.badge-ok,
-  .setup-prio-badge.badge-info,
-  .setup-prio-badge.badge-warn,
-  .setup-prio-badge.badge-danger {
-    background: color-mix(in srgb, var(--pill-accent) 12%, var(--kc-surface-card));
-    border: 1px solid color-mix(in srgb, var(--pill-accent) 42%, var(--kc-divider));
-    color: var(--primary-text-color);
-  }
-  .setup-pill.badge-ok ha-icon,
-  .setup-pill.badge-info ha-icon,
-  .setup-pill.badge-warn ha-icon,
-  .setup-pill.badge-danger ha-icon {
-    color: var(--pill-icon, var(--pill-accent));
-    flex-shrink: 0;
-  }
-  .setup-pill.badge-soft,
-  .setup-prio-badge.badge-soft {
-    background: var(--kc-surface-subtle);
-    border: 1px solid var(--kc-divider);
-    color: var(--primary-text-color);
-  }
-  .setup-pill.badge-soft ha-icon {
-    color: var(--secondary-text-color);
-    flex-shrink: 0;
-  }
   .setup-callout {
     --callout-accent: var(--primary-color, #03a9f4);
     --callout-icon: var(--fg-accent);
@@ -572,17 +523,11 @@ export const SETUP_TAB_STYLES = css`
     font-variant-numeric: tabular-nums;
     color: var(--primary-text-color);
   }
-  .result-footer {
+  .setup-footer {
     display: flex;
     justify-content: space-between;
     align-items: center;
     flex-wrap: wrap;
-    gap: 10px;
-    margin-top: 12px;
-    padding-top: 10px;
-    border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.22));
-  }
-  .setup-footer {
     margin-top: 10px;
     padding-top: 10px;
     border-top: 1px solid var(--kc-divider);
@@ -590,68 +535,13 @@ export const SETUP_TAB_STYLES = css`
   }
   .setup-where-box {
     margin-top: 12px;
-    padding: 0;
-    border-radius: var(--kc-radius-m);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
-    overflow: hidden;
-  }
-  .setup-where-summary {
-    list-style: none;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 10px 12px;
-    cursor: pointer;
-    user-select: none;
-    color: var(--primary-text-color);
-    transition: background-color 0.15s ease;
-  }
-  .setup-where-summary::-webkit-details-marker {
-    display: none;
-  }
-  .setup-where-summary:hover {
-    background: var(--kc-hover-bg);
-  }
-  .setup-where-summary:focus-visible {
-    outline-offset: -2px;
-  }
-  .setup-where-head {
-    display: inline-flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 7px;
-    min-width: 0;
-    --mdc-icon-size: 18px;
-  }
-  .setup-where-icon {
-    color: var(--fg-accent);
-    flex-shrink: 0;
-  }
-  .setup-where-title {
-    font-size: var(--kc-font-s);
-    font-weight: 600;
-    line-height: var(--kc-lh-tight);
-    color: var(--primary-text-color);
   }
   .setup-where-badge {
     min-width: 22px;
     background: var(--kc-surface-card);
     color: var(--secondary-text-color);
   }
-  .setup-where-chevron {
-    color: var(--secondary-text-color);
-    flex-shrink: 0;
-    --mdc-icon-size: 20px;
-    transition: transform 0.15s ease;
-  }
-  .setup-where-box[open] .setup-where-chevron {
-    transform: rotate(180deg);
-  }
   .setup-where-body {
-    padding: 10px 12px 12px;
-    border-top: 1px solid var(--kc-divider);
     background: var(--kc-surface-card);
   }
   .setup-where-intro {

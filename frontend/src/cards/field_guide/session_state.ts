@@ -7,7 +7,7 @@
 import { VALID_FIELD_GUIDE_TABS } from "../../shared/field_guide_links.ts";
 import type { FieldGuideTabKey } from "../../types.ts";
 import type { SerializedTentAiState } from "./ai_controller.ts";
-import { VALID_CALC_KINDS } from "./constants.ts";
+import { CALC_SLIDER_LIST, type CalcSliderKey, VALID_CALC_KINDS } from "./constants.ts";
 import type {
   AiAnalysisResult,
   AiChatMessage,
@@ -20,7 +20,11 @@ import type {
 
 const _SESSION_STATE_KEY = "kraut_control_field_guide_state_v1";
 
-export interface FieldGuideSessionSnapshot {
+export type CalcSessionFields = {
+  [K in CalcSliderKey as `_${K}`]: number;
+};
+
+export interface FieldGuideSessionSnapshot extends CalcSessionFields {
   tab: FieldGuideTabKey;
   calcKind: CalculatorKey;
   handbookMode: HandbookMode;
@@ -35,19 +39,6 @@ export interface FieldGuideSessionSnapshot {
   dliMode: DliCalcMode;
   calcDirty: boolean;
   aiStateByTent: Record<string, SerializedTentAiState>;
-  _ppfd: number;
-  _targetDli: number;
-  _hours: number;
-  _airTemp: number;
-  _rh: number;
-  _leafOffset: number;
-  _nightTemp: number;
-  _roomTemp: number;
-  _roomRh: number;
-  _ecVal: number;
-  _tapEc: number;
-  _baseEc: number;
-  _mixLiters: number;
 }
 
 export interface RestoredFieldGuideSession {
@@ -145,25 +136,13 @@ export function readFieldGuideSession(
       patch.calcDirty = saved.calcDirty;
     }
     if (calcDirty) {
-      const clampedNum = (k: string, lo: number, hi: number, fallback: number): number => {
-        const v = saved[k];
-        return typeof v === "number" && Number.isFinite(v)
-          ? Math.min(hi, Math.max(lo, v))
-          : fallback;
-      };
-      patch._ppfd = clampedNum("_ppfd", 100, 1400, defaults._ppfd);
-      patch._targetDli = clampedNum("_targetDli", 10, 60, defaults._targetDli);
-      patch._hours = clampedNum("_hours", 6, 24, defaults._hours);
-      patch._airTemp = clampedNum("_airTemp", 14, 34, defaults._airTemp);
-      patch._rh = clampedNum("_rh", 30, 85, defaults._rh);
-      patch._leafOffset = clampedNum("_leafOffset", -3, 1, defaults._leafOffset);
-      patch._nightTemp = clampedNum("_nightTemp", 14, 26, defaults._nightTemp);
-      patch._roomTemp = clampedNum("_roomTemp", 12, 30, defaults._roomTemp);
-      patch._roomRh = clampedNum("_roomRh", 25, 85, defaults._roomRh);
-      patch._ecVal = clampedNum("_ecVal", 0, 3.2, defaults._ecVal);
-      patch._tapEc = clampedNum("_tapEc", 0.1, 1.5, defaults._tapEc);
-      patch._baseEc = clampedNum("_baseEc", 0.05, 0.8, defaults._baseEc);
-      patch._mixLiters = clampedNum("_mixLiters", 1, 100, defaults._mixLiters);
+      for (const spec of CALC_SLIDER_LIST) {
+        const rawVal = saved[spec.sessionKey];
+        patch[spec.sessionKey] =
+          typeof rawVal === "number" && Number.isFinite(rawVal)
+            ? Math.min(spec.max, Math.max(spec.min, rawVal))
+            : defaults[spec.sessionKey];
+      }
     }
 
     let aiStateByTent: Record<string, SerializedTentAiState> | null = null;

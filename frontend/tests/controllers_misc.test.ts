@@ -8,8 +8,8 @@ import { JournalComposerController } from "../src/cards/journal/composer_control
 import { JournalLightboxController } from "../src/cards/journal/lightbox_controller.ts";
 import { callHaService } from "../src/cards/shared.ts";
 import { ConfirmActionController } from "../src/controllers/confirm_action.ts";
-import { EscapeKeyController } from "../src/controllers/escape_key.ts";
 import { IntervalController } from "../src/controllers/interval.ts";
+import { MediaLightboxController } from "../src/controllers/media_lightbox.ts";
 import { WidgetDataController } from "../src/controllers/widget_data.ts";
 import type { HomeAssistant } from "../src/types.ts";
 
@@ -117,59 +117,216 @@ test("IntervalController pauses ticks while hidden, invokes onVisible on tab res
   }
 });
 
-test("EscapeKeyController attaches only while active and connected and stops propagation", () => {
+test("ConfirmActionController document Escape listener attaches only while open and connected", () => {
   const host = new FakeHost();
-  let active = false;
-  let escapes = 0;
-  const esc = new EscapeKeyController(host, {
-    isActive: () => active,
-    onEscape: () => {
-      escapes += 1;
+  let cancels = 0;
+  const ctrl = new ConfirmActionController<string>(host, {
+    onCancel: () => {
+      cancels += 1;
     },
   });
   const press = (key: string): void => {
     document.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
   };
-  esc.sync();
-  press("Escape");
-  assert.equal(escapes, 0);
 
-  active = true;
-  esc.sync();
-  esc.sync();
+  // Closed -> Escape is ignored
+  press("Escape");
+  assert.equal(cancels, 0);
+
+  // Open while connected -> ignores Enter, cancels on Escape
+  ctrl.open("a");
   press("Enter");
-  assert.equal(escapes, 0);
+  assert.equal(cancels, 0);
   press("Escape");
-  assert.equal(escapes, 1);
+  assert.equal(cancels, 1);
+  assert.equal(ctrl.isOpen, false);
 
-  active = false;
-  esc.sync();
+  // Closed again -> subsequent Escape is ignored
   press("Escape");
-  assert.equal(escapes, 1);
+  assert.equal(cancels, 1);
 
-  active = true;
+  // Disconnected host does not attach document listener when requireConnected defaults to true
   host.isConnected = false;
-  esc.sync();
+  ctrl.open("b");
   press("Escape");
-  assert.equal(escapes, 1);
+  assert.equal(cancels, 1);
+  ctrl.close(false);
 
-  const loose = new EscapeKeyController(host, {
-    isActive: () => true,
-    onEscape: () => {
-      escapes += 1;
-    },
+  // requireConnected: false attaches even when host.isConnected is false and respects host lifecycle
+  const loose = new ConfirmActionController<string>(host, {
     requireConnected: false,
+    onCancel: () => {
+      cancels += 1;
+    },
   });
-  loose.sync();
+  loose.open("c");
   press("Escape");
-  assert.equal(escapes, 2);
+  assert.equal(cancels, 2);
+  loose.open("d");
   loose.hostDisconnected();
   press("Escape");
-  assert.equal(escapes, 2);
+  assert.equal(cancels, 2);
   loose.hostConnected();
   press("Escape");
-  assert.equal(escapes, 3);
+  assert.equal(cancels, 3);
   loose.hostDisconnected();
+});
+
+test("MediaLightboxController manages keyboard navigation, Escape interception, focus trap, and focus restore", async () => {
+  const container = document.createElement("div");
+  const shadow = container.attachShadow({ mode: "open" });
+  const triggerBtn = document.createElement("button");
+  const fallbackBtn = document.createElement("button");
+  fallbackBtn.setAttribute("data-lb-fallback", "1");
+  const dialog = document.createElement("dialog");
+  dialog.className = "kc-lightbox-dialog";
+  const closeBtn = document.createElement("button");
+  closeBtn.setAttribute("data-close-lightbox", "true");
+  const extraBtn = document.createElement("button");
+  extraBtn.setAttribute("data-lb-extra", "true");
+  const noteInput = document.createElement("input");
+  dialog.append(closeBtn, extraBtn, noteInput);
+  shadow.append(triggerBtn, fallbackBtn, dialog);
+  document.body.appendChild(container);
+
+  try {
+    const host = new FakeHost();
+    host.shadowRoot = shadow;
+    const focused: string[] = [];
+    triggerBtn.focus = () => {
+      focused.push("trigger");
+    };
+    fallbackBtn.focus = () => {
+      focused.push("fallback");
+    };
+    closeBtn.focus = () => {
+      focused.push("close");
+    };
+    extraBtn.focus = () => {
+      focused.push("extra");
+    };
+
+    const steps: number[] = [];
+    let closedCount = 0;
+    let interceptEscape = true;
+    const lb = new MediaLightboxController<{ id: number; canStep: boolean }>(host, {
+      returnFallbackSelector: '[data-lb-fallback="1"]',
+      canStep: (m) => m.canStep,
+      onStep: (delta) => steps.push(delta),
+      onEscape: () => {
+        if (interceptEscape) {
+          interceptEscape = false;
+          return true;
+        }
+        return false;
+      },
+      onClose: () => {
+        closedCount += 1;
+      },
+    });
+    lb.hostConnected();
+
+    // Closed state ignores keyboard events
+    assert.equal(lb.isOpen, false);
+    assert.equal(lb.media, null);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    assert.equal(closedCount, 0);
+
+    // Open captures trigger and focuses close button after updateComplete
+    triggerBtn.focus();
+    focused.length = 0;
+    Object.defineProperty(shadow, "activeElement", {
+      configurable: true,
+      get: () => triggerBtn,
+    });
+    lb.open({ id: 1, canStep: true });
+    assert.equal(lb.isOpen, true);
+    assert.deepEqual(lb.media, { id: 1, canStep: true });
+    await Promise.resolve();
+    assert.deepEqual(focused, ["close"]);
+
+    // Opening while already open updates media without moving focus
+    lb.open({ id: 2, canStep: true });
+    await Promise.resolve();
+    assert.deepEqual(lb.media, { id: 2, canStep: true });
+    assert.deepEqual(focused, ["close"]);
+
+    // In-place update and focusWhileOpen
+    lb.update({ id: 3, canStep: true });
+    lb.focusWhileOpen('[data-lb-extra="true"]');
+    await Promise.resolve();
+    assert.deepEqual(focused, ["close", "extra"]);
+
+    // Arrow navigation works when not in input/modifier and canStep is true
+    Object.defineProperty(shadow, "activeElement", {
+      configurable: true,
+      get: () => closeBtn,
+    });
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowRight", ctrlKey: true, bubbles: true }),
+    );
+    assert.deepEqual(steps, [-1, 1]);
+
+    // Typing inside an input suppresses Arrow stepping
+    Object.defineProperty(shadow, "activeElement", {
+      configurable: true,
+      get: () => noteInput,
+    });
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    assert.deepEqual(steps, [-1, 1]);
+
+    // Tab traps focus inside dialog
+    Object.defineProperty(shadow, "activeElement", {
+      configurable: true,
+      get: () => noteInput,
+    });
+    const tabEv = new KeyboardEvent("keydown", { key: "Tab", cancelable: true, bubbles: true });
+    window.dispatchEvent(tabEv);
+    assert.equal(tabEv.defaultPrevented, true);
+
+    // canStep false ignores arrows
+    Object.defineProperty(shadow, "activeElement", {
+      configurable: true,
+      get: () => closeBtn,
+    });
+    lb.update({ id: 4, canStep: false });
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    assert.deepEqual(steps, [-1, 1]);
+
+    // First Escape is intercepted by onEscape -> stays open; second Escape closes & restores trigger
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    assert.equal(lb.isOpen, true);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    assert.equal(lb.isOpen, false);
+    assert.equal(closedCount, 1);
+    await Promise.resolve();
+    assert.equal(focused.at(-1), "trigger");
+
+    // Detached trigger falls back to returnFallbackSelector on close
+    Object.defineProperty(shadow, "activeElement", {
+      configurable: true,
+      get: () => triggerBtn,
+    });
+    lb.open({ id: 5, canStep: false });
+    triggerBtn.remove();
+    lb.close(true);
+    await Promise.resolve();
+    assert.equal(focused.at(-1), "fallback");
+
+    // reset() closes without restoring focus
+    const focusCountBeforeReset = focused.length;
+    lb.open({ id: 6, canStep: false });
+    lb.reset();
+    await Promise.resolve();
+    assert.equal(lb.isOpen, false);
+    assert.equal(focused.length, focusCountBeforeReset);
+
+    lb.hostDisconnected();
+  } finally {
+    container.remove();
+  }
 });
 
 test("ConfirmActionController manages toggle, Escape, reconcile, and primary/fallback focus return", async () => {

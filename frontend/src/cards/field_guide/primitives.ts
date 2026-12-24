@@ -3,14 +3,103 @@
  */
 
 import { html, nothing, type TemplateResult } from "lit";
+import { escapeHtml } from "../../markdown.ts";
 
-export function esc(val: unknown): string {
-  return String(val ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+/** Clamp `val` into `[lo, hi]`. */
+export function clamp(val: number, lo: number, hi: number): number {
+  return Math.min(hi, Math.max(lo, val));
+}
+
+export interface TentIdentity {
+  entry_id?: string | null;
+  name?: string | null;
+  growbox?: string | null;
+}
+
+/**
+ * Match a tent-scoped entry/report against a target tent (`entry_id` first when
+ * both carry an ID, falling back to case-insensitive name/growbox equality).
+ */
+export function matchesTent(candidate: TentIdentity, target: TentIdentity | null): boolean {
+  if (!target) return false;
+  const candId = candidate.entry_id?.trim();
+  const targetId = target.entry_id?.trim();
+  if (candId && targetId) return candId === targetId;
+  const targetName = String(target.name ?? target.growbox ?? "")
+    .trim()
+    .toLowerCase();
+  if (!targetName) return false;
+  return (
+    String(candidate.name ?? candidate.growbox ?? "")
+      .trim()
+      .toLowerCase() === targetName
+  );
+}
+
+/**
+ * Find the best matching tent item from `candidates` for `target`:
+ * exact `entry_id` match first, then case-insensitive name/growbox fallback
+ * (preferring items without a conflicting `entry_id`).
+ */
+export function findMatchingTent<T extends TentIdentity>(
+  candidates: readonly T[],
+  target: TentIdentity | null,
+): T | undefined {
+  if (!target) return undefined;
+  const targetId = target.entry_id?.trim();
+  if (targetId) {
+    const byId = candidates.find((c) => c.entry_id?.trim() === targetId);
+    if (byId) return byId;
+  }
+  const targetName = String(target.name ?? target.growbox ?? "")
+    .trim()
+    .toLowerCase();
+  if (!targetName) return undefined;
+  const nameMatches = (c: T): boolean =>
+    String(c.name ?? c.growbox ?? "")
+      .trim()
+      .toLowerCase() === targetName;
+  return (
+    candidates.find((c) => !c.entry_id?.trim() && nameMatches(c)) ?? candidates.find(nameMatches)
+  );
+}
+
+/** Render a dashed dual-ring live-telemetry SVG marker with tooltip `<title>`. */
+export function svgLiveRing(cx: number, cy: number, r: number, title: string): string {
+  const x = cx.toFixed(1);
+  const y = cy.toFixed(1);
+  return `
+      <g>
+        <title>${escapeHtml(title)}</title>
+        <circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="var(--ha-card-background, var(--card-background-color, #fff))" stroke-width="3.6" />
+        <circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="var(--primary-text-color, #222)" stroke-width="1.9" stroke-dasharray="2 1.5" />
+      </g>
+    `;
+}
+
+/** Render an opaque card-background pill `<rect>` + centered `<text>` SVG value tag. */
+export function svgValueTag(opts: {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  textY: number;
+  label: string;
+  rx?: number;
+  fontSize?: number;
+  fillOpacity?: number;
+  stroke?: boolean;
+}): string {
+  const rx = opts.rx ?? 3.5;
+  const fontSize = opts.fontSize ?? 10;
+  const fillOpacity = opts.fillOpacity ?? 0.93;
+  const strokeAttr = opts.stroke
+    ? ' stroke="var(--divider-color, rgba(127,127,127,0.4))" stroke-width="0.9"'
+    : "";
+  return `
+    <rect x="${opts.x.toFixed(1)}" y="${opts.y.toFixed(1)}" width="${opts.width.toFixed(1)}" height="${opts.height}" rx="${rx}" fill="var(--ha-card-background, var(--card-background-color, #fff))" fill-opacity="${fillOpacity}"${strokeAttr} />
+    <text x="${(opts.x + opts.width / 2).toFixed(1)}" y="${opts.textY.toFixed(1)}" text-anchor="middle" font-size="${fontSize}" font-weight="700" fill="var(--primary-text-color, #222)">${escapeHtml(opts.label)}</text>
+  `;
 }
 
 /** Return true when the user prefers reduced motion in the current browser environment. */
@@ -237,7 +326,7 @@ export interface ChartLegendItem {
   outline?: boolean;
 }
 
-/** Render a unified HTML legend bar for inline SVG charts (all labels escaped via `esc()`). */
+/** Render a unified HTML legend bar for inline SVG charts (all labels escaped via `escapeHtml()`). */
 export function renderChartLegendHtml(items: readonly ChartLegendItem[]): string {
   if (items.length === 0) return "";
   const body = items
@@ -251,7 +340,7 @@ export function renderChartLegendHtml(items: readonly ChartLegendItem[]): string
             : item.dot
               ? "chart-swatch chart-swatch-dot"
               : "chart-swatch";
-      return `<span class="chart-legend-item"><span class="${swatchCls}" style="--swatch: ${item.color};"></span>${esc(item.label)}</span>`;
+      return `<span class="chart-legend-item"><span class="${swatchCls}" style="--swatch: ${item.color};"></span>${escapeHtml(item.label)}</span>`;
     })
     .join("");
   return `<div class="chart-legend">${body}</div>`;

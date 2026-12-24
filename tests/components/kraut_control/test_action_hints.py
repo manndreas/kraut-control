@@ -37,7 +37,6 @@ from custom_components.kraut_control.engine import (
     RoleLoadCounters,
     SharedLungRoomTargets,
     TickSnapshot,
-    UnmetDemandCounters,
     ZoneEnvironment,
     ZoneKind,
     apply_action_hint_snooze,
@@ -48,6 +47,7 @@ from custom_components.kraut_control.engine import (
     resolve_effective_targets,
 )
 from custom_components.kraut_control.engine.action_hints import count_climate_action_hints
+from custom_components.kraut_control.engine.models import UnmetDemandCounters
 from custom_components.kraut_control.frontend.const import WS_TYPE_SNOOZE_ACTION_HINT
 from custom_components.kraut_control.frontend.widgets import build_growbox_overview_response
 from custom_components.kraut_control.frontend.ws_api import _ws_handle_snooze_action_hint
@@ -61,7 +61,7 @@ from custom_components.kraut_control.runs.lifecycle import (
 from custom_components.kraut_control.trigger import ActionHintActiveTrigger
 from tools.simulate_climate import run_simulation
 
-from ._helpers import make_growbox_entry
+from ._helpers import make_growbox_entry, make_tick, status_entity_id
 
 
 def _snap(
@@ -71,6 +71,7 @@ def _snap(
     phase: GrowthPhase = GrowthPhase.LATE_FLOWER,
     mode: OperatingMode = OperatingMode.AUTOPILOT,
     tent_temp: float | None = 25.0,
+    thermal_temp: float | None = None,
     tent_rh: float | None = 50.0,
     tent_door_open: bool = False,
     lung_temp: float | None = 25.0,
@@ -109,14 +110,15 @@ def _snap(
         if (outdoor_temp is not None or outdoor_rh is not None)
         else None
     )
-    return TickSnapshot(
-        now_utc=now,
+    return make_tick(
+        now,
         local_time=local_time,
         operating_mode=mode,
         targets=targets,
         growbox=ZoneEnvironment(
             zone=ZoneKind.GROWBOX,
             temperature_c=tent_temp,
+            thermal_temperature_c=thermal_temp,
             relative_humidity_pct=tent_rh,
             contact_open=tent_door_open,
             contact_open_since_utc=(now - timedelta(minutes=2)) if tent_door_open else None,
@@ -764,8 +766,7 @@ async def test_action_hint_entities_trigger_condition_logbook_and_ws_snooze(
     await hass.async_block_till_done()
 
     # Check status sensor attribute and overview widget payload
-    status_eid = ent_reg.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_status")
-    assert status_eid is not None
+    status_eid = status_entity_id(hass, entry.entry_id)
     st = hass.states.get(status_eid)
     assert st is not None
     hints_attr = st.attributes.get("action_hints")
@@ -1126,3 +1127,63 @@ def test_action_hints_exhaust_coverage_cold_dry_guard_monitor_raise_light_and_pr
         step_seconds=300,
     )
     assert all(h.code != "open_tent_door_brief" for h in res_pre_dark.action_hints)
+
+
+def test_action_hints_transition_ramp_and_stratification_ssot() -> None:
+    """Action hints honor the 45-min transition ramp and vertical canopy stratification (B4)."""
+    # 1) 10 min after lights-off on 12/12 LATE_FLOWER (day 20-24C -> night 16-20C),
+    # ramped ceiling is ~23.1C, so 22.5C is in-band and must NOT falsely suggest open_window_cool.
+    res_ramp, _ = _run_ticks(
+        lambda *, now, counters: _snap(
+            now=now,
+            local_time=time(18, 10),
+            phase=GrowthPhase.LATE_FLOWER,
+            tent_temp=22.5,
+            tent_rh=45.0,
+            lung_temp=22.5,
+            lung_rh=45.0,
+            outdoor_temp=14.0,
+            outdoor_rh=45.0,
+            counters=counters,
+            config=ControllerConfig(lights_on_time=time(6, 0), carbon_filter_installed=False),
+        ),
+        start=datetime(2026, 7, 1, 18, 5, tzinfo=UTC),
+        ticks=3,
+        step_seconds=300,
+    )
+    assert all(h.code != "open_window_cool" for h in res_ramp.action_hints)
+
+    # 2) Under vertical stratification (fused tent 23.0C in-band, canopy thermal 33.0C > dim start),
+    # P1 thermal override propagates to both open_window_cool (warning) and raise_light.
+    res_strat, _ = _run_ticks(
+        lambda *, now, counters: _snap(
+            now=now,
+            local_time=time(12, 0),
+            phase=GrowthPhase.LATE_FLOWER,
+            tent_temp=23.0,
+            thermal_temp=33.0,
+            tent_rh=45.0,
+            lung_temp=23.0,
+            lung_rh=45.0,
+            outdoor_temp=15.0,
+            outdoor_rh=45.0,
+            counters=counters,
+            config=ControllerConfig(lights_on_time=time(6, 0), carbon_filter_installed=False),
+        ),
+        start=datetime(2026, 7, 1, 12, 0, tzinfo=UTC),
+        ticks=3,
+        step_seconds=300,
+    )
+    hints_by_code = {h.code: h for h in res_strat.action_hints}
+    assert "open_window_cool" in hints_by_code
+    assert hints_by_code["open_window_cool"].severity == "warning"
+    assert "raise_light" in hints_by_code
+
+    # 3) Idempotent temporary-suppression fast path in apply_irrigation_action_hints
+    paused_snap = _snap(
+        now=datetime(2026, 7, 1, 12, 5, tzinfo=UTC),
+        tent_door_open=True,
+        config=ControllerConfig(lights_on_time=time(6, 0), auto_tending_enabled=True),
+    )
+    paused_res = evaluate_tick(paused_snap)
+    assert apply_irrigation_action_hints(paused_snap, paused_res, ()) is paused_res

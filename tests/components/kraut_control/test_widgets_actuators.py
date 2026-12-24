@@ -31,9 +31,6 @@ from custom_components.kraut_control.engine import (
     GrowthPhase,
     OperatingMode,
     PriorityTier,
-    TickSnapshot,
-    ZoneEnvironment,
-    ZoneKind,
     evaluate_actuator_power_faults,
     evaluate_tick,
     resolve_effective_targets,
@@ -45,10 +42,10 @@ from custom_components.kraut_control.frontend import (
 from custom_components.kraut_control.frontend.const import (
     WS_TYPE_ACTUATOR_OVERVIEW,
 )
-from custom_components.kraut_control.identifiers import entity_unique_id
 from custom_components.kraut_control.logbook import format_activity_message
 from custom_components.kraut_control.persistence import StoredGrowboxState
 
+from ._helpers import make_growbox_entry, make_tick, status_entity_id
 from ._widget_test_helpers import setup_widget_tent as _setup_widget_tent
 
 
@@ -110,12 +107,11 @@ def test_excluded_actuators_skip_false_power_and_empty_tank_faults() -> None:
     assert evaluate_actuator_power_faults((exh,), (cmd,), now) == ()
 
     targets = resolve_effective_targets(GrowthPhase.EARLY_FLOWER, genetics=GeneticsType.PHOTOPERIOD)
-    snap = TickSnapshot(
-        now_utc=now,
-        local_time=time(12, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
+    snap = make_tick(
+        now,
         targets=targets,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, temperature_c=24.0, relative_humidity_pct=55.0),
+        temp_c=24.0,
+        rh_pct=55.0,
         actuators=(
             ActuatorStateSnapshot(
                 actuator_id="light.grow",
@@ -280,11 +276,7 @@ async def test_actuator_overview_ws_exclusion_service_reload_and_shared_room(
         share_lung_room_from=entry,
         with_irrigation=False,
     )
-    ent_reg = er.async_get(hass)
-    status_eid = ent_reg.async_get_entity_id(
-        "sensor", DOMAIN, entity_unique_id(entry.entry_id, "status")
-    )
-    assert status_eid is not None
+    status_eid = status_entity_id(hass, entry.entry_id)
 
     await hass.services.async_call(
         DOMAIN,
@@ -444,10 +436,10 @@ async def test_widget_formatting_and_lung_room_exclusion_edge_cases(hass: HomeAs
         is_grow_light_dimmable as _is_grow_light_dimmable,
     )
     from custom_components.kraut_control.frontend.widgets.actuators import _format_target_state
-    from custom_components.kraut_control.frontend.widgets.common import _friendly_name
+    from custom_components.kraut_control.identifiers import friendly_entity_name
     from custom_components.kraut_control.lung_room import LungRoomDomainCoordinator
 
-    assert _friendly_name(hass, "sensor.missing_entity") == "sensor.missing_entity"
+    assert friendly_entity_name(hass, "sensor.missing_entity") == "sensor.missing_entity"
     assert _is_grow_light_dimmable(hass, None) is False
     assert _is_grow_light_dimmable(hass, "switch.plug_led") is False
     assert _is_grow_light_dimmable(hass, "number.dim_0_10v") is True
@@ -662,7 +654,6 @@ async def test_capability_honest_actuator_formatting(
         ValveActuatorAdapter,
     )
     from custom_components.kraut_control.frontend.widgets.actuators import (
-        _adapter_capability_kind,
         _format_actual_state,
         _format_composite_vent_target,
         _format_target_state,
@@ -682,7 +673,7 @@ async def test_capability_honest_actuator_formatting(
         entity_id="fan.plug_circ",
         role=ActuatorRole.CIRCULATION_FAN,
     )
-    assert _adapter_capability_kind(hass, plug_fan) == "binary"
+    assert plug_fan.ui_capability_kind() == "binary"
     row_plug = _serialize_device_row(
         hass,
         plug_fan,
@@ -704,7 +695,7 @@ async def test_capability_honest_actuator_formatting(
         entity_id="fan.missing_circ",
         role=ActuatorRole.CIRCULATION_FAN,
     )
-    assert _adapter_capability_kind(hass, missing_fan) == "binary"
+    assert missing_fan.ui_capability_kind() == "binary"
     hass.states.async_set(
         "fan.var_exh",
         "on",
@@ -713,7 +704,7 @@ async def test_capability_honest_actuator_formatting(
     var_fan = FanActuatorAdapter(
         hass, actuator_id="fan.var_exh", entity_id="fan.var_exh", role=ActuatorRole.EXHAUST_FAN
     )
-    assert _adapter_capability_kind(hass, var_fan) == "variable"
+    assert var_fan.ui_capability_kind() == "variable"
     row_var = _serialize_device_row(
         hass,
         var_fan,
@@ -760,7 +751,7 @@ async def test_capability_honest_actuator_formatting(
         entity_id="humidifier.tent_hum",
         role=ActuatorRole.HUMIDIFIER,
     )
-    assert _adapter_capability_kind(hass, hum_native) == "humidity"
+    assert hum_native.ui_capability_kind() == "humidity"
     assert (
         _format_actual_state(
             hass, hum_native, is_on=True, level_pct=55.0, is_unavailable=False, labels=labels_en
@@ -796,7 +787,7 @@ async def test_capability_honest_actuator_formatting(
     clim_native = ClimateActuatorAdapter(
         hass, actuator_id="climate.room_ac", entity_id="climate.room_ac", role=ActuatorRole.HEATER
     )
-    assert _adapter_capability_kind(hass, clim_native) == "temperature"
+    assert clim_native.ui_capability_kind() == "temperature"
     assert (
         _format_actual_state(
             hass, clim_native, is_on=True, level_pct=22.5, is_unavailable=False, labels=labels_en
@@ -834,14 +825,14 @@ async def test_capability_honest_actuator_formatting(
         entity_id="valve.missing",
         role=ActuatorRole.IRRIGATION_VALVE,
     )
-    assert _adapter_capability_kind(hass, valve_missing) == "binary"
+    assert valve_missing.ui_capability_kind() == "binary"
     hass.states.async_set(
         "valve.pos", "open", {"supported_features": int(ValveEntityFeature.SET_POSITION)}
     )
     valve_pos = ValveActuatorAdapter(
         hass, actuator_id="valve.pos", entity_id="valve.pos", role=ActuatorRole.IRRIGATION_VALVE
     )
-    assert _adapter_capability_kind(hass, valve_pos) == "variable"
+    assert valve_pos.ui_capability_kind() == "variable"
 
     cover_missing = CoverActuatorAdapter(
         hass,
@@ -849,7 +840,7 @@ async def test_capability_honest_actuator_formatting(
         entity_id="cover.missing",
         role=ActuatorRole.SHADING_COVER,
     )
-    assert _adapter_capability_kind(hass, cover_missing) == "binary"
+    assert cover_missing.ui_capability_kind() == "binary"
     hass.states.async_set(
         "cover.pos",
         "closed",
@@ -858,7 +849,7 @@ async def test_capability_honest_actuator_formatting(
     cover_pos = CoverActuatorAdapter(
         hass, actuator_id="cover.pos", entity_id="cover.pos", role=ActuatorRole.SHADING_COVER
     )
-    assert _adapter_capability_kind(hass, cover_pos) == "variable"
+    assert cover_pos.ui_capability_kind() == "variable"
     assert (
         _format_actual_state(
             hass, cover_pos, is_on=True, level_pct=80.0, is_unavailable=False, labels=labels_en
@@ -925,7 +916,7 @@ async def test_capability_honest_actuator_formatting(
         entity_id="light.onoff_tent",
         role=ActuatorRole.GROW_LIGHT,
     )
-    assert _adapter_capability_kind(hass, light_bin) == "binary"
+    assert light_bin.ui_capability_kind() == "binary"
 
 
 async def test_composite_kwl_ventilation_row_and_channel_helpers(hass: HomeAssistant) -> None:
@@ -934,7 +925,6 @@ async def test_composite_kwl_ventilation_row_and_channel_helpers(hass: HomeAssis
 
     from custom_components.kraut_control.adapters import RoomVentilationAdapter
     from custom_components.kraut_control.frontend.widgets.actuators import (
-        _adapter_capability_kind,
         _read_vent_channel_pct,
         _serialize_device_row,
     )
@@ -961,7 +951,7 @@ async def test_composite_kwl_ventilation_row_and_channel_helpers(hass: HomeAssis
         primary_entity_id="fan.kwl_supply",
         extract_fan_entity_id="fan.kwl_extract",
     )
-    assert _adapter_capability_kind(hass, kwl_comp) == "variable"
+    assert kwl_comp.ui_capability_kind() == "variable"
     row_kwl = _serialize_device_row(
         hass,
         kwl_comp,
@@ -1010,14 +1000,14 @@ async def test_composite_kwl_ventilation_row_and_channel_helpers(hass: HomeAssis
         role=ActuatorRole.ROOM_VENTILATION,
         primary_entity_id="select.kwl",
     )
-    assert _adapter_capability_kind(hass, kwl_select) == "variable"
+    assert kwl_select.ui_capability_kind() == "variable"
     kwl_missing = RoomVentilationAdapter(
         hass,
         actuator_id="fan.kwl_missing",
         role=ActuatorRole.ROOM_VENTILATION,
         primary_entity_id="fan.kwl_missing",
     )
-    assert _adapter_capability_kind(hass, kwl_missing) == "variable"
+    assert kwl_missing.ui_capability_kind() == "variable"
     hass.states.async_set("number.kwl_spd", "5", {"min": 0, "max": 10})
     assert _read_vent_channel_pct(hass, "number.kwl_spd") == (True, 50.0)
     hass.states.async_set("number.kwl_bad", "not_a_num", {"min": 0, "max": 10})
@@ -1044,11 +1034,7 @@ async def test_extend_pause_and_manual_hold_on_tent_and_shared_lung_room(
         share_lung_room_from=entry,
         with_irrigation=False,
     )
-    ent_reg = er.async_get(hass)
-    status_eid = ent_reg.async_get_entity_id(
-        "sensor", DOMAIN, entity_unique_id(entry.entry_id, "status")
-    )
-    assert status_eid is not None
+    status_eid = status_entity_id(hass, entry.entry_id)
     coord = entry.runtime_data.coordinator
 
     await hass.services.async_call(
@@ -1375,7 +1361,6 @@ async def test_dual_role_actuator_entity_id_dedup_and_locale_sensor_rh(
     hass: HomeAssistant,
 ) -> None:
     """Dual-role bindings emit stripped entity_id, deduplicate override counts, and localize sensor %."""
-    from ._helpers import make_growbox_entry
 
     hass.states.async_set("sensor.dr_t", "24.0", {"unit_of_measurement": "°C"})
     hass.states.async_set("sensor.dr_rh", "46.0", {"unit_of_measurement": "%"})

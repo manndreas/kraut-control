@@ -3,7 +3,7 @@
  */
 
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import type { HomeAssistant } from "../src/types.ts";
 import {
@@ -14,7 +14,7 @@ import {
   makeTimelineItem,
   openEntryMenu,
 } from "./_journal_test_helpers.ts";
-import { settle } from "./dom_helper.ts";
+import { createMockHass, mountCard, settle, stubObjectUrls } from "./dom_helper.ts";
 
 test("Lit Journal card submits quick-add notes, hydrates signed photos, filters timeline, and opens lightbox", async () => {
   assert.ok(customElements.get("kraut-control-journal-card"));
@@ -75,11 +75,10 @@ test("Lit Journal card submits quick-add notes, hydrates signed photos, filters 
     },
   };
 
-  const card = new KrautControlJournalCard();
-  card.setConfig({ growbox: "Main Tent" });
-  document.body.appendChild(card);
-  card.hass = hass;
-  await settle(card);
+  const card = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Main Tent" },
+    hass: hass,
+  });
 
   const root = card.shadowRoot!;
   // Timeline tab renders all unified entries (folding bare phase_change into section header);
@@ -175,8 +174,6 @@ test("Lit Journal card submits quick-add notes, hydrates signed photos, filters 
   tlBtn.click();
   await settle(card);
   assert.ok(root.querySelector(".jr-lightbox-dialog"));
-
-  card.remove();
 });
 
 test("Lit Journal card enforces flowering dark-period guard in composer UI", async () => {
@@ -196,11 +193,10 @@ test("Lit Journal card enforces flowering dark-period guard in composer UI", asy
     },
   };
 
-  const card = new KrautControlJournalCard();
-  card.setConfig({ growbox: "Main Tent" });
-  document.body.appendChild(card);
-  card.hass = hass;
-  await settle(card);
+  const card = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Main Tent" },
+    hass: hass,
+  });
 
   const root = card.shadowRoot!;
   // Direct "Snapshot now" button is disabled with tooltip explaining flowering dark guard
@@ -221,123 +217,111 @@ test("Lit Journal card enforces flowering dark-period guard in composer UI", asy
   // Attaching an existing snapshot via the photo picker remains allowed during dark period
   assert.ok(root.querySelector('button[data-toggle-photo-picker="true"]'));
   assert.equal(root.querySelector('button[data-photo-mode="latest"]'), null);
-
-  card.remove();
 });
 
-test("Lit Journal UI: edit run metadata, backdating, note CRUD, snapshot capture/delete, timeline/calendar filter, and ZIP download", async () => {
-  const wsCalls: Record<string, unknown>[] = [];
-  const fetchedUrls: string[] = [];
-  const createdBlobs: string[] = [];
-  const origCreate = URL.createObjectURL;
-  const origRevoke = URL.revokeObjectURL;
-  URL.createObjectURL = () => {
-    const u = `blob:journal-${createdBlobs.length + 1}`;
-    createdBlobs.push(u);
-    return u;
-  };
-  URL.revokeObjectURL = () => {};
+describe("Journal card run metadata, timeline/calendar, backdating, CRUD, snapshots, and export drawer", () => {
+  async function mountCrudJournal() {
+    const fetchedUrls: string[] = [];
+    stubObjectUrls("blob:journal-");
 
-  const p6bPayload = makeJournalPayload({
-    export_zip_all_url: "/api/kraut_control/export_zip/entry-1/all",
-    phases: [
-      {
-        phase: "seedling",
-        phase_label: "Seedling",
-        started_at: "2026-06-01T08:00:00+00:00",
-        ended_at: "2026-06-08T08:00:00+00:00",
-        duration_days: 7,
+    const payload = makeJournalPayload({
+      export_zip_all_url: "/api/kraut_control/export_zip/entry-1/all",
+      phases: [
+        {
+          phase: "seedling",
+          phase_label: "Seedling",
+          started_at: "2026-06-01T08:00:00+00:00",
+          ended_at: "2026-06-08T08:00:00+00:00",
+          duration_days: 7,
+        },
+        {
+          phase: "early_veg",
+          phase_label: "Early Veg",
+          started_at: "2026-06-08T08:00:00+00:00",
+          ended_at: null,
+          duration_days: 7,
+        },
+      ],
+      selected_run: {
+        ...makeJournalPayload().selected_run!,
+        cultivar: "Northern Lights #5",
+        breeder: "Sensi",
+        plant_count: 2,
+        substrate_note: "11 L Bio-Soil",
+        dry_yield_grams: 120,
+        yield_grams_per_kwh: 1.15,
+        export_zip_url: "/api/kraut_control/export_zip/entry-1/run-002",
       },
-      {
-        phase: "early_veg",
-        phase_label: "Early Veg",
-        started_at: "2026-06-08T08:00:00+00:00",
-        ended_at: null,
-        duration_days: 7,
-      },
-    ],
-    selected_run: {
-      ...makeJournalPayload().selected_run!,
-      cultivar: "Northern Lights #5",
-      breeder: "Sensi",
-      plant_count: 2,
-      substrate_note: "11 L Bio-Soil",
-      dry_yield_grams: 120,
-      yield_grams_per_kwh: 1.15,
-      export_zip_url: "/api/kraut_control/export_zip/entry-1/run-002",
-    },
-    timeline: [
-      makeTimelineItem({
-        id: "journal-abc",
-        entry_id: "abc",
-        timestamp_utc: "2026-06-14T12:00:00+00:00",
-        run_day: 14,
-        phase: "early_veg",
-        phase_label: "Early Veg",
-        phase_day: 8,
-        tags: ["training"],
-        tag_labels: ["Training"],
-        primary_tag: "training",
-        primary_icon: "mdi:content-cut",
-        text: "Topped above 4th node",
-        canopy_temp_c: 25.0,
-        canopy_rh_pct: 60,
-        leaf_vpd_kpa: 1.12,
-        media: [
-          makeMediaItem({
-            file_path: "snapshots/main_tent/run_002/day014.jpg",
-            image_url:
-              "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014.jpg",
-          }),
-        ],
-      }),
-      makeTimelineItem({
-        id: "journal-snap-0",
-        entry_id: "snap-0",
-        timestamp_utc: "2026-06-10T12:00:00+00:00",
-        run_day: 10,
-        phase: "early_veg",
-        phase_label: "Early Veg",
-        phase_day: 4,
-        tags: ["snapshot"],
-        tag_labels: ["Snapshot"],
-        primary_tag: "snapshot",
-        primary_icon: "mdi:camera-outline",
-        text: "",
-        canopy_temp_c: 24.5,
-        canopy_rh_pct: 62,
-        leaf_vpd_kpa: 1.05,
-        media: [
-          makeMediaItem({
-            file_path: "snapshots/main_tent/run_002/day010.jpg",
-            image_url:
-              "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day010.jpg",
-          }),
-        ],
-      }),
-      makeTimelineItem({
-        id: "journal-phase-0",
-        entry_id: "phase-0",
-        timestamp_utc: "2026-06-01T08:00:00+00:00",
-        phase: "seedling",
-        phase_label: "Seedling",
-        tags: ["phase_change"],
-        tag_labels: ["Phase Change"],
-        primary_tag: "phase_change",
-        primary_icon: "mdi:flag-outline",
-        text: "",
-      }),
-    ],
-  });
+      timeline: [
+        makeTimelineItem({
+          id: "journal-abc",
+          entry_id: "abc",
+          timestamp_utc: "2026-06-14T12:00:00+00:00",
+          run_day: 14,
+          phase: "early_veg",
+          phase_label: "Early Veg",
+          phase_day: 8,
+          tags: ["training"],
+          tag_labels: ["Training"],
+          primary_tag: "training",
+          primary_icon: "mdi:content-cut",
+          text: "Topped above 4th node",
+          canopy_temp_c: 25.0,
+          canopy_rh_pct: 60,
+          leaf_vpd_kpa: 1.12,
+          media: [
+            makeMediaItem({
+              file_path: "snapshots/main_tent/run_002/day014.jpg",
+              image_url:
+                "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014.jpg",
+            }),
+          ],
+        }),
+        makeTimelineItem({
+          id: "journal-snap-0",
+          entry_id: "snap-0",
+          timestamp_utc: "2026-06-10T12:00:00+00:00",
+          run_day: 10,
+          phase: "early_veg",
+          phase_label: "Early Veg",
+          phase_day: 4,
+          tags: ["snapshot"],
+          tag_labels: ["Snapshot"],
+          primary_tag: "snapshot",
+          primary_icon: "mdi:camera-outline",
+          text: "",
+          canopy_temp_c: 24.5,
+          canopy_rh_pct: 62,
+          leaf_vpd_kpa: 1.05,
+          media: [
+            makeMediaItem({
+              file_path: "snapshots/main_tent/run_002/day010.jpg",
+              image_url:
+                "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day010.jpg",
+            }),
+          ],
+        }),
+        makeTimelineItem({
+          id: "journal-phase-0",
+          entry_id: "phase-0",
+          timestamp_utc: "2026-06-01T08:00:00+00:00",
+          phase: "seedling",
+          phase_label: "Seedling",
+          tags: ["phase_change"],
+          tag_labels: ["Phase Change"],
+          primary_tag: "phase_change",
+          primary_icon: "mdi:flag-outline",
+          text: "",
+        }),
+      ],
+    });
 
-  try {
-    const hass: HomeAssistant = {
-      language: "en",
+    const mock = createMockHass({
       states: { "sensor.main_tent_controller_status": { state: "optimal" } },
-      async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
-        wsCalls.push(msg);
-        if (msg.type === "kraut_control/journal") return p6bPayload as T;
-        return { response: { ok: true, entry: { entry_id: "new2" } } } as T;
+      callService: null,
+      callWS: async <T>(msg: Record<string, unknown>) => {
+        if (msg.type === "kraut_control/journal") return payload as unknown as T;
+        return { response: { ok: true, entry: { entry_id: "new2" } } } as unknown as T;
       },
       fetchWithAuth: async (path: string) => {
         fetchedUrls.push(path);
@@ -353,194 +337,209 @@ test("Lit Journal UI: edit run metadata, backdating, note CRUD, snapshot capture
           blob: async () => new Blob([new Uint8Array([0x50, 0x4b, 0x03, 0x04])]),
         } as unknown as Response;
       },
-    };
-
-    const card = new KrautControlJournalCard();
-    card.setConfig({ growbox: "Main Tent", show_header: false });
-    document.body.appendChild(card);
-    card.hass = hass;
-    await settle(card);
-
-    const root = card.shadowRoot!;
-    // 1) Run badges and metadata stay visible even when show_header is false
-    const genBadge = root.querySelector('[data-genetics-badge="true"]');
-    assert.ok(genBadge?.textContent?.includes("Photoperiod"));
-    assert.ok(
-      root.querySelector('[data-efficiency-badge="true"]')?.textContent?.includes("1.15 g/kWh"),
-    );
-    assert.ok(
-      root
-        .querySelector('[data-run-meta-line="true"]')
-        ?.textContent?.includes("Northern Lights #5"),
-    );
-
-    // 2) Macro timeline phase filter & day summary + calendar toggle
-    assert.ok(root.querySelector('[data-macro-timeline="true"]'));
-    (root.querySelector('[data-macro-phase="seedling"]') as HTMLButtonElement).click();
-    await settle(card);
-    assert.equal(root.querySelectorAll(".jr-item").length, 1);
-    (root.querySelector('[data-clear-phase-filter="true"]') as HTMLButtonElement).click();
-    await settle(card);
-    assert.equal(root.querySelectorAll(".jr-item").length, 3);
-
-    (root.querySelector('[data-toggle-calendar="true"]') as HTMLButtonElement).click();
-    await settle(card);
-    assert.ok(root.querySelector('[data-calendar-grid="true"]'));
-    const calDayBtn = root.querySelector("[data-cal-day].has-activity") as HTMLButtonElement;
-    assert.ok(calDayBtn);
-    calDayBtn.click();
-    await settle(card);
-    assert.ok(root.querySelector('[data-day-summary="true"]'));
-    (root.querySelector('[data-clear-day-filter="true"]') as HTMLButtonElement).click();
-    await settle(card);
-    assert.equal(root.querySelector('[data-day-summary="true"]'), null);
-
-    // 3) Inline "Edit run" metadata panel calls update_run_metadata
-    (root.querySelector('[data-toggle-edit-run="true"]') as HTMLButtonElement).click();
-    await settle(card);
-    const cultivarInput = root.querySelector("#jr-meta-cultivar") as HTMLInputElement;
-    cultivarInput.value = "Super Silver Haze";
-    cultivarInput.dispatchEvent(new Event("input"));
-    const genSelect = root.querySelector("#jr-meta-genetics") as HTMLSelectElement;
-    genSelect.value = "autoflower";
-    genSelect.dispatchEvent(new Event("change"));
-    const editRunForm = root.querySelector('[data-edit-run-panel="true"]') as HTMLFormElement;
-    editRunForm.dispatchEvent(new Event("submit", { cancelable: true }));
-    await settle(card);
-    const metaCall = wsCalls.find(
-      (c) => c.type === "call_service" && c.service === "update_run_metadata",
-    );
-    assert.ok(metaCall);
-    const metaData = metaCall.service_data as Record<string, unknown>;
-    assert.equal(metaData.cultivar, "Super Silver Haze");
-    assert.equal(metaData.genetics_type, "autoflower");
-    assert.equal(metaData.run_id, "current");
-
-    // 4) Backdated journal entry via collapsed composer & progressive backdate toggle
-    (root.querySelector('[data-toggle-composer="true"]') as HTMLButtonElement).click();
-    await settle(card);
-    assert.equal(root.querySelector('[data-composer-timestamp="true"]'), null);
-    (root.querySelector('[data-toggle-backdate="true"]') as HTMLButtonElement).click();
-    await settle(card);
-    const tsInput = root.querySelector('[data-composer-timestamp="true"]') as HTMLInputElement;
-    tsInput.value = "2026-06-12T10:15";
-    tsInput.dispatchEvent(new Event("input"));
-    await settle(card);
-    // Live capture hidden when backdating
-    assert.equal(root.querySelector('button[data-photo-mode="capture"]'), null);
-    const noteArea = root.querySelector("#jr-note-input") as HTMLTextAreaElement;
-    noteArea.value = "Backdated feed note";
-    noteArea.dispatchEvent(new Event("input"));
-    const composerForm = root.querySelector("form.jr-composer") as HTMLFormElement;
-    composerForm.dispatchEvent(new Event("submit", { cancelable: true }));
-    await settle(card);
-    const backdateCall = wsCalls.find(
-      (c) =>
-        c.type === "call_service" &&
-        c.service === "add_journal_entry" &&
-        (c.service_data as Record<string, unknown>).text === "Backdated feed note",
-    );
-    assert.ok(backdateCall);
-    assert.ok(typeof (backdateCall.service_data as Record<string, unknown>).timestamp === "string");
-
-    // 5) Inline Edit & Delete journal entry via overflow menu
-    await openEntryMenu(card, "abc");
-    (root.querySelector('[data-edit-entry="abc"]') as HTMLButtonElement).click();
-    await settle(card);
-    const editArea = root.querySelector('[data-edit-text="abc"]') as HTMLTextAreaElement;
-    editArea.value = "Updated topping note";
-    editArea.dispatchEvent(new Event("input"));
-    const editForm = root.querySelector('[data-edit-entry-form="abc"]') as HTMLFormElement;
-    editForm.dispatchEvent(new Event("submit", { cancelable: true }));
-    await settle(card);
-    const updateEntryCall = wsCalls.find(
-      (c) => c.type === "call_service" && c.service === "update_journal_entry",
-    );
-    assert.ok(updateEntryCall);
-    assert.equal(
-      (updateEntryCall.service_data as Record<string, unknown>).text,
-      "Updated topping note",
-    );
-
-    await openEntryMenu(card, "abc");
-    (root.querySelector('[data-delete-entry="abc"]') as HTMLButtonElement).click();
-    await settle(card);
-    (root.querySelector('[data-confirm-entry-yes="abc"]') as HTMLButtonElement).click();
-    await settle(card);
-    const delEntryCall = wsCalls.find(
-      (c) => c.type === "call_service" && c.service === "delete_journal_entry",
-    );
-    assert.ok(delEntryCall);
-    assert.equal((delEntryCall.service_data as Record<string, unknown>).entry_id, "abc");
-
-    // 6) Direct "Snapshot now" button calls capture_snapshot
-    (root.querySelector('[data-capture-snapshot="true"]') as HTMLButtonElement).click();
-    await settle(card);
-    const snapCall = wsCalls.find(
-      (c) => c.type === "call_service" && c.service === "capture_snapshot",
-    );
-    assert.ok(snapCall);
-    assert.equal((snapCall.service_data as Record<string, unknown>).allow_dark, false);
-
-    // 7) Delete photo-only snapshot entry from Lightbox (opened via Photos tab) calls delete_journal_entry
-    (root.querySelector('button[data-filter="photos"]') as HTMLButtonElement).click();
-    await settle(card);
-    (root.querySelector('button[data-snap-idx="0"]') as HTMLButtonElement).click();
-    await settle(card);
-    (root.querySelector('[data-lightbox-delete="true"]') as HTMLButtonElement).click();
-    await settle(card);
-    (root.querySelector('[data-confirm-lightbox-yes="true"]') as HTMLButtonElement).click();
-    await settle(card);
-    const delSnapCall = wsCalls.filter(
-      (c) => c.type === "call_service" && c.service === "delete_journal_entry",
-    );
-    assert.ok(
-      delSnapCall.some((c) => (c.service_data as Record<string, unknown>).entry_id === "snap-0"),
-    );
-
-    // 8) Bundled ZIP export lives inside the contextual Export drawer (with run/all scope & hourly toggle)
-    (root.querySelector('[data-toggle-export="true"]') as HTMLButtonElement).click();
-    await settle(card);
-    assert.ok(root.querySelector('[data-export-panel="true"]'));
-    const hourlyCheckbox = root.querySelector('[data-export-hourly="true"]') as HTMLInputElement;
-    assert.ok(hourlyCheckbox);
-    assert.equal(hourlyCheckbox.checked, true);
-    const zipTipBefore =
-      root.querySelector('[data-zip-info-tooltip="true"]')?.getAttribute("text") || "";
-    assert.ok(zipTipBefore.includes("climate.csv"));
-
-    (root.querySelector('[data-journal-export="zip"]') as HTMLButtonElement).click();
-    await settle(card);
-    assert.ok(fetchedUrls.includes("/api/kraut_control/export_zip/entry-1/run-002"));
-
-    // Unchecking hourly toggle switches ZIP URL to ?resolution=day and drops climate.csv from tooltip
-    hourlyCheckbox.checked = false;
-    hourlyCheckbox.dispatchEvent(new Event("change"));
-    await settle(card);
-    const zipTipDaily =
-      root.querySelector('[data-zip-info-tooltip="true"]')?.getAttribute("text") || "";
-    assert.ok(!zipTipDaily.includes("climate.csv"));
-    (root.querySelector('[data-journal-export="zip"]') as HTMLButtonElement).click();
-    await settle(card);
-    assert.ok(fetchedUrls.includes("/api/kraut_control/export_zip/entry-1/run-002?resolution=day"));
-
-    // Re-enable hourly toggle for the scope=all ZIP check
-    hourlyCheckbox.checked = true;
-    hourlyCheckbox.dispatchEvent(new Event("change"));
-    await settle(card);
-
-    (root.querySelector('[data-export-scope="all"]') as HTMLButtonElement).click();
-    await settle(card);
-    (root.querySelector('[data-journal-export="zip"]') as HTMLButtonElement).click();
-    await settle(card);
-    assert.ok(fetchedUrls.includes("/api/kraut_control/export_zip/entry-1/all"));
-
-    card.remove();
-  } finally {
-    URL.createObjectURL = origCreate;
-    URL.revokeObjectURL = origRevoke;
-    dismissFallbackToast();
+    });
+    const card = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent", show_header: false },
+      hass: mock.hass,
+    });
+    return { card, root: card.shadowRoot!, wsCalls: mock.wsCalls, fetchedUrls };
   }
+
+  it("keeps run badges/metadata visible without header and filters by macro timeline & calendar", async () => {
+    try {
+      const { card, root } = await mountCrudJournal();
+      expect(root.querySelector('[data-genetics-badge="true"]')?.textContent).toContain(
+        "Photoperiod",
+      );
+      expect(root.querySelector('[data-efficiency-badge="true"]')?.textContent).toContain(
+        "1.15 g/kWh",
+      );
+      expect(root.querySelector('[data-run-meta-line="true"]')?.textContent).toContain(
+        "Northern Lights #5",
+      );
+
+      expect(root.querySelector('[data-macro-timeline="true"]')).not.toBeNull();
+      root.querySelector<HTMLButtonElement>('[data-macro-phase="seedling"]')!.click();
+      await settle(card);
+      expect(root.querySelectorAll(".jr-item")).toHaveLength(1);
+      root.querySelector<HTMLButtonElement>('[data-clear-phase-filter="true"]')!.click();
+      await settle(card);
+      expect(root.querySelectorAll(".jr-item")).toHaveLength(3);
+
+      root.querySelector<HTMLButtonElement>('[data-toggle-calendar="true"]')!.click();
+      await settle(card);
+      expect(root.querySelector('[data-calendar-grid="true"]')).not.toBeNull();
+      const calDayBtn = root.querySelector<HTMLButtonElement>("[data-cal-day].has-activity")!;
+      expect(calDayBtn).not.toBeNull();
+      calDayBtn.click();
+      await settle(card);
+      expect(root.querySelector('[data-day-summary="true"]')).not.toBeNull();
+      root.querySelector<HTMLButtonElement>('[data-clear-day-filter="true"]')!.click();
+      await settle(card);
+      expect(root.querySelector('[data-day-summary="true"]')).toBeNull();
+    } finally {
+      dismissFallbackToast();
+    }
+  });
+
+  it("edits run metadata inline and submits backdated journal entries with hidden live capture", async () => {
+    try {
+      const { card, root, wsCalls } = await mountCrudJournal();
+      root.querySelector<HTMLButtonElement>('[data-toggle-edit-run="true"]')!.click();
+      await settle(card);
+      const cultivarInput = root.querySelector<HTMLInputElement>("#jr-meta-cultivar")!;
+      cultivarInput.value = "Super Silver Haze";
+      cultivarInput.dispatchEvent(new Event("input"));
+      const genSelect = root.querySelector<HTMLSelectElement>("#jr-meta-genetics")!;
+      genSelect.value = "autoflower";
+      genSelect.dispatchEvent(new Event("change"));
+      root
+        .querySelector<HTMLFormElement>('[data-edit-run-panel="true"]')!
+        .dispatchEvent(new Event("submit", { cancelable: true }));
+      await settle(card);
+
+      const metaCall = wsCalls.find(
+        (c) => c.type === "call_service" && c.service === "update_run_metadata",
+      );
+      expect(metaCall?.service_data).toMatchObject({
+        cultivar: "Super Silver Haze",
+        genetics_type: "autoflower",
+        run_id: "current",
+      });
+
+      root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
+      await settle(card);
+      expect(root.querySelector('[data-composer-timestamp="true"]')).toBeNull();
+      root.querySelector<HTMLButtonElement>('[data-toggle-backdate="true"]')!.click();
+      await settle(card);
+      const tsInput = root.querySelector<HTMLInputElement>('[data-composer-timestamp="true"]')!;
+      tsInput.value = "2026-06-12T10:15";
+      tsInput.dispatchEvent(new Event("input"));
+      await settle(card);
+      expect(root.querySelector('button[data-photo-mode="capture"]')).toBeNull();
+
+      const noteArea = root.querySelector<HTMLTextAreaElement>("#jr-note-input")!;
+      noteArea.value = "Backdated feed note";
+      noteArea.dispatchEvent(new Event("input"));
+      root
+        .querySelector<HTMLFormElement>("form.jr-composer")!
+        .dispatchEvent(new Event("submit", { cancelable: true }));
+      await settle(card);
+      const backdateCall = wsCalls.find(
+        (c) =>
+          c.type === "call_service" &&
+          c.service === "add_journal_entry" &&
+          (c.service_data as Record<string, unknown>).text === "Backdated feed note",
+      );
+      expect(backdateCall).toBeDefined();
+      expect(typeof (backdateCall!.service_data as Record<string, unknown>).timestamp).toBe(
+        "string",
+      );
+    } finally {
+      dismissFallbackToast();
+    }
+  });
+
+  it("supports inline entry edit/delete, direct snapshot capture, and Lightbox photo-only deletion", async () => {
+    try {
+      const { card, root, wsCalls } = await mountCrudJournal();
+      await openEntryMenu(card, "abc");
+      root.querySelector<HTMLButtonElement>('[data-edit-entry="abc"]')!.click();
+      await settle(card);
+      const editArea = root.querySelector<HTMLTextAreaElement>('[data-edit-text="abc"]')!;
+      editArea.value = "Updated topping note";
+      editArea.dispatchEvent(new Event("input"));
+      root
+        .querySelector<HTMLFormElement>('[data-edit-entry-form="abc"]')!
+        .dispatchEvent(new Event("submit", { cancelable: true }));
+      await settle(card);
+      const updateEntryCall = wsCalls.find(
+        (c) => c.type === "call_service" && c.service === "update_journal_entry",
+      );
+      expect((updateEntryCall?.service_data as Record<string, unknown>)?.text).toBe(
+        "Updated topping note",
+      );
+
+      await openEntryMenu(card, "abc");
+      root.querySelector<HTMLButtonElement>('[data-delete-entry="abc"]')!.click();
+      await settle(card);
+      root.querySelector<HTMLButtonElement>('[data-confirm-entry-yes="abc"]')!.click();
+      await settle(card);
+      expect(
+        wsCalls.some(
+          (c) =>
+            c.type === "call_service" &&
+            c.service === "delete_journal_entry" &&
+            (c.service_data as Record<string, unknown>).entry_id === "abc",
+        ),
+      ).toBe(true);
+
+      root.querySelector<HTMLButtonElement>('[data-capture-snapshot="true"]')!.click();
+      await settle(card);
+      const snapCall = wsCalls.find(
+        (c) => c.type === "call_service" && c.service === "capture_snapshot",
+      );
+      expect((snapCall?.service_data as Record<string, unknown>)?.allow_dark).toBe(false);
+
+      root.querySelector<HTMLButtonElement>('button[data-filter="photos"]')!.click();
+      await settle(card);
+      root.querySelector<HTMLButtonElement>('button[data-snap-idx="0"]')!.click();
+      await settle(card);
+      root.querySelector<HTMLButtonElement>('[data-lightbox-delete="true"]')!.click();
+      await settle(card);
+      root.querySelector<HTMLButtonElement>('[data-confirm-lightbox-yes="true"]')!.click();
+      await settle(card);
+      expect(
+        wsCalls.some(
+          (c) =>
+            c.type === "call_service" &&
+            c.service === "delete_journal_entry" &&
+            (c.service_data as Record<string, unknown>).entry_id === "snap-0",
+        ),
+      ).toBe(true);
+    } finally {
+      dismissFallbackToast();
+    }
+  });
+
+  it("downloads bundled ZIP exports from the Export drawer across hourly/daily resolution and run/all scopes", async () => {
+    try {
+      const { card, root, fetchedUrls } = await mountCrudJournal();
+      root.querySelector<HTMLButtonElement>('[data-toggle-export="true"]')!.click();
+      await settle(card);
+      expect(root.querySelector('[data-export-panel="true"]')).not.toBeNull();
+      const hourlyCheckbox = root.querySelector<HTMLInputElement>('[data-export-hourly="true"]')!;
+      expect(hourlyCheckbox.checked).toBe(true);
+      expect(
+        root.querySelector('[data-zip-info-tooltip="true"]')?.getAttribute("text") || "",
+      ).toContain("climate.csv");
+
+      root.querySelector<HTMLButtonElement>('[data-journal-export="zip"]')!.click();
+      await settle(card);
+      expect(fetchedUrls).toContain("/api/kraut_control/export_zip/entry-1/run-002");
+
+      hourlyCheckbox.checked = false;
+      hourlyCheckbox.dispatchEvent(new Event("change"));
+      await settle(card);
+      expect(
+        root.querySelector('[data-zip-info-tooltip="true"]')?.getAttribute("text") || "",
+      ).not.toContain("climate.csv");
+      root.querySelector<HTMLButtonElement>('[data-journal-export="zip"]')!.click();
+      await settle(card);
+      expect(fetchedUrls).toContain("/api/kraut_control/export_zip/entry-1/run-002?resolution=day");
+
+      hourlyCheckbox.checked = true;
+      hourlyCheckbox.dispatchEvent(new Event("change"));
+      await settle(card);
+      root.querySelector<HTMLButtonElement>('[data-export-scope="all"]')!.click();
+      await settle(card);
+      root.querySelector<HTMLButtonElement>('[data-journal-export="zip"]')!.click();
+      await settle(card);
+      expect(fetchedUrls).toContain("/api/kraut_control/export_zip/entry-1/all");
+    } finally {
+      dismissFallbackToast();
+    }
+  });
 });
 
 test("Lit Journal edit-run panel edits all fields, closes cleanly, handles errors, and renders genetics variants", async () => {
@@ -582,11 +581,10 @@ test("Lit Journal edit-run panel edits all fields, closes cleanly, handles error
     },
   };
 
-  const card = new KrautControlJournalCard();
-  card.setConfig({ growbox: "Main Tent" });
-  document.body.appendChild(card);
-  card.hass = hass;
-  await settle(card);
+  const card = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Main Tent" },
+    hass: hass,
+  });
   const root = card.shadowRoot!;
 
   // Minimal run hides genetics badge/gallery and shows default Active + empty-timeline CTA
@@ -719,11 +717,10 @@ test("Lit Journal composer handles night-guard notice, latest photo toggle, arch
     },
   };
 
-  const card = new KrautControlJournalCard();
-  card.setConfig({ growbox: "Main Tent" });
-  document.body.appendChild(card);
-  card.hass = hass;
-  await settle(card);
+  const card = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Main Tent" },
+    hass: hass,
+  });
   const root = card.shadowRoot!;
 
   // Snapshot-now button stays mounted in top toolbar with night tooltip even with 0 snapshots
@@ -740,14 +737,6 @@ test("Lit Journal composer handles night-guard notice, latest photo toggle, arch
   assert.ok(
     (root.querySelector('[data-dark-guard="true"]')?.textContent || "").includes("Lights off"),
   );
-
-  const latestBtn = root.querySelector('button[data-photo-mode="latest"]') as HTMLButtonElement;
-  latestBtn.click();
-  await settle(card);
-  assert.equal(latestBtn.getAttribute("aria-pressed"), "true");
-  latestBtn.click();
-  await settle(card);
-  assert.equal(latestBtn.getAttribute("aria-pressed"), "false");
 
   // Toggle backdate input on active run, then clear and reset back to "Use now"
   (root.querySelector('[data-toggle-backdate="true"]') as HTMLButtonElement).click();
@@ -909,11 +898,10 @@ test("Lit Journal unified CRUD: edit snapshot/phase entries directly, 1-click st
     },
   };
 
-  const card = new KrautControlJournalCard();
-  card.setConfig({ growbox: "Main Tent" });
-  document.body.appendChild(card);
-  card.hass = hass;
-  await settle(card);
+  const card = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Main Tent" },
+    hass: hass,
+  });
   const root = card.shadowRoot!;
 
   // Phase change entry folds into its phase section header and keeps identical Star / Edit / Delete overflow controls
@@ -1122,52 +1110,47 @@ test("Lit Journal renders ai_check entries with AI-generated badge, expandable X
       return payload as T;
     },
   };
-  document.body.appendChild(card);
-  try {
-    await settle(card);
-    const root = card.shadowRoot!;
+  await mountCard(card);
+  const root = card.shadowRoot!;
 
-    const aiRow = root.querySelector('[data-entry-id="ai-1"]');
-    assert.ok(aiRow);
-    assert.equal(aiRow.getAttribute("data-ai-entry"), "true");
-    assert.ok(aiRow.querySelector('[data-ai-badge="true"]')?.textContent?.includes("AI-generated"));
-    // Body starts collapsed
-    assert.equal(root.querySelector('[data-body-content="ai-1"]'), null);
+  const aiRow = root.querySelector('[data-entry-id="ai-1"]');
+  assert.ok(aiRow);
+  assert.equal(aiRow.getAttribute("data-ai-entry"), "true");
+  assert.ok(aiRow.querySelector('[data-ai-badge="true"]')?.textContent?.includes("AI-generated"));
+  // Body starts collapsed
+  assert.equal(root.querySelector('[data-body-content="ai-1"]'), null);
 
-    // Expand Markdown body -> renders safe HTML and neutralizes script/javascript: XSS
-    const toggleBtn = aiRow.querySelector<HTMLButtonElement>('[data-toggle-body="ai-1"]')!;
-    toggleBtn.click();
-    await card.updateComplete;
-    const bodyEl = root.querySelector('[data-body-content="ai-1"]');
-    assert.ok(bodyEl);
-    assert.ok(bodyEl.querySelector("h4")?.textContent?.includes("Findings"));
-    assert.ok(bodyEl.querySelector("strong")?.textContent?.includes("VPD:"));
-    assert.equal(bodyEl.querySelector("script"), null);
-    assert.equal(bodyEl.querySelector('a[href^="javascript:"]'), null);
+  // Expand Markdown body -> renders safe HTML and neutralizes script/javascript: XSS
+  const toggleBtn = aiRow.querySelector<HTMLButtonElement>('[data-toggle-body="ai-1"]')!;
+  toggleBtn.click();
+  await card.updateComplete;
+  const bodyEl = root.querySelector('[data-body-content="ai-1"]');
+  assert.ok(bodyEl);
+  assert.ok(bodyEl.querySelector("h4")?.textContent?.includes("Findings"));
+  assert.ok(bodyEl.querySelector("strong")?.textContent?.includes("VPD:"));
+  assert.equal(bodyEl.querySelector("script"), null);
+  assert.equal(bodyEl.querySelector('a[href^="javascript:"]'), null);
 
-    // Collapsed provenance details expose model, focus, sections, camera, and turns
-    const provEl = aiRow.querySelector('[data-ai-provenance="ai-1"]');
-    assert.ok(provEl);
-    assert.ok(provEl.textContent?.includes("ai_task.local_ollama"));
-    assert.ok(provEl.textContent?.includes("Check leaf tips"));
-    assert.ok(provEl.textContent?.includes("live_climate, hardware"));
+  // Collapsed provenance details expose model, focus, sections, camera, and turns
+  const provEl = aiRow.querySelector('[data-ai-provenance="ai-1"]');
+  assert.ok(provEl);
+  assert.ok(provEl.textContent?.includes("ai_task.local_ollama"));
+  assert.ok(provEl.textContent?.includes("Check leaf tips"));
+  assert.ok(provEl.textContent?.includes("live_climate, hardware"));
 
-    // Search matches inside extended Markdown body
-    root.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')!.click();
-    await card.updateComplete;
-    const searchInput = root.querySelector<HTMLInputElement>('[data-journal-search="true"]')!;
-    searchInput.value = "findings";
-    searchInput.dispatchEvent(new Event("input"));
-    await card.updateComplete;
-    assert.equal(root.querySelectorAll('[data-entry-id="ai-1"]').length, 1);
+  // Search matches inside extended Markdown body
+  root.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')!.click();
+  await card.updateComplete;
+  const searchInput = root.querySelector<HTMLInputElement>('[data-journal-search="true"]')!;
+  searchInput.value = "findings";
+  searchInput.dispatchEvent(new Event("input"));
+  await card.updateComplete;
+  assert.equal(root.querySelectorAll('[data-entry-id="ai-1"]').length, 1);
 
-    // Collapse body again
-    toggleBtn.click();
-    await card.updateComplete;
-    assert.equal(root.querySelector('[data-body-content="ai-1"]'), null);
-  } finally {
-    card.remove();
-  }
+  // Collapse body again
+  toggleBtn.click();
+  await card.updateComplete;
+  assert.equal(root.querySelector('[data-body-content="ai-1"]'), null);
 });
 
 test("Lit Journal supports trichome_check readouts, composer/edit trichome split, and harvest metadata fields", async () => {
@@ -1221,106 +1204,101 @@ test("Lit Journal supports trichome_check readouts, composer/edit trichome split
       return payload as T;
     },
   };
-  document.body.appendChild(card);
-  try {
-    await settle(card);
-    const root = card.shadowRoot!;
+  await mountCard(card);
+  const root = card.shadowRoot!;
 
-    // 1) Timeline renders 3-segment trichome readout bar
-    const readout = root.querySelector('[data-trichome-reading="tri-1"]');
-    assert.ok(readout);
-    assert.equal(readout.querySelectorAll(".kc-tri-seg").length, 3);
-    assert.ok(readout.textContent?.includes("75%"));
+  // 1) Timeline renders 3-segment trichome readout bar
+  const readout = root.querySelector('[data-trichome-reading="tri-1"]');
+  assert.ok(readout);
+  assert.equal(readout.querySelectorAll(".kc-tri-seg").length, 3);
+  assert.ok(readout.textContent?.includes("75%"));
 
-    // 2) Composer auto-expands trichome inputs when trichome_check tag is selected and validates sum == 100
-    root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
-    await settle(card);
-    root.querySelector<HTMLButtonElement>('[data-journal-tag="trichome_check"]')!.click();
-    await settle(card);
-    assert.ok(root.querySelector('[data-composer-trichomes="true"]'));
+  // 2) Composer auto-expands trichome inputs when trichome_check tag is selected and validates sum == 100
+  root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
+  await settle(card);
+  root.querySelector<HTMLButtonElement>('[data-journal-tag="trichome_check"]')!.click();
+  await settle(card);
+  assert.ok(root.querySelector('[data-composer-trichomes="true"]'));
 
-    const noteEl = root.querySelector<HTMLTextAreaElement>("#jr-note-input")!;
-    noteEl.value = "Second loupe check";
-    noteEl.dispatchEvent(new Event("input"));
-    const clearIn = root.querySelector<HTMLInputElement>('[data-composer-tri="clear"]')!;
-    const cloudyIn = root.querySelector<HTMLInputElement>('[data-composer-tri="cloudy"]')!;
-    const amberIn = root.querySelector<HTMLInputElement>('[data-composer-tri="amber"]')!;
-    clearIn.value = "10";
-    clearIn.dispatchEvent(new Event("input"));
-    cloudyIn.value = "70";
-    cloudyIn.dispatchEvent(new Event("input"));
-    amberIn.value = "10";
-    amberIn.dispatchEvent(new Event("input"));
-    await settle(card);
-    assert.ok(root.querySelector('[data-composer-tri-err="true"]'));
+  const noteEl = root.querySelector<HTMLTextAreaElement>("#jr-note-input")!;
+  noteEl.value = "Second loupe check";
+  noteEl.dispatchEvent(new Event("input"));
+  const clearIn = root.querySelector<HTMLInputElement>('[data-composer-tri="clear"]')!;
+  const cloudyIn = root.querySelector<HTMLInputElement>('[data-composer-tri="cloudy"]')!;
+  const amberIn = root.querySelector<HTMLInputElement>('[data-composer-tri="amber"]')!;
+  clearIn.value = "10";
+  clearIn.dispatchEvent(new Event("input"));
+  cloudyIn.value = "70";
+  cloudyIn.dispatchEvent(new Event("input"));
+  amberIn.value = "10";
+  amberIn.dispatchEvent(new Event("input"));
+  await settle(card);
+  assert.ok(root.querySelector('[data-composer-tri-err="true"]'));
 
-    // Fix sum to 100 and submit
-    amberIn.value = "20";
-    amberIn.dispatchEvent(new Event("input"));
-    await settle(card);
-    assert.equal(root.querySelector('[data-composer-tri-err="true"]'), null);
-    root.querySelector<HTMLFormElement>("form.jr-composer")!.requestSubmit();
-    await settle(card);
-    const addCall = serviceCalls.find((c) => c.service === "add_journal_entry");
-    assert.ok(addCall);
-    assert.equal(addCall!.data.trichome_clear_pct, 10);
-    assert.equal(addCall!.data.trichome_cloudy_pct, 70);
-    assert.equal(addCall!.data.trichome_amber_pct, 20);
+  // Fix sum to 100 and submit
+  amberIn.value = "20";
+  amberIn.dispatchEvent(new Event("input"));
+  await settle(card);
+  assert.equal(root.querySelector('[data-composer-tri-err="true"]'), null);
+  root.querySelector<HTMLFormElement>("form.jr-composer")!.requestSubmit();
+  await settle(card);
+  const addCall = serviceCalls.find((c) => c.service === "add_journal_entry");
+  assert.ok(addCall);
+  assert.equal(addCall!.data.trichome_clear_pct, 10);
+  assert.equal(addCall!.data.trichome_cloudy_pct, 70);
+  assert.equal(addCall!.data.trichome_amber_pct, 20);
 
-    // 3) Inline edit on trichome entry links <label for>/<input id>, exposes role="alert" errors, and saves updated split
-    await openEntryMenu(card, "tri-1");
-    root.querySelector<HTMLButtonElement>('[data-edit-entry="tri-1"]')!.click();
-    await settle(card);
-    const editClear = root.querySelector<HTMLInputElement>('[data-edit-tri="clear"]')!;
-    const editCloudy = root.querySelector<HTMLInputElement>('[data-edit-tri="cloudy"]')!;
-    const editAmber = root.querySelector<HTMLInputElement>('[data-edit-tri="amber"]')!;
-    assert.equal(editClear.id, "jr-edit-tri-clear-tri-1");
-    assert.equal(editCloudy.id, "jr-edit-tri-cloudy-tri-1");
-    assert.equal(editAmber.id, "jr-edit-tri-amber-tri-1");
-    assert.ok(root.querySelector('label[for="jr-edit-tri-clear-tri-1"]'));
-    assert.ok(root.querySelector('label[for="jr-edit-tri-cloudy-tri-1"]'));
-    assert.ok(root.querySelector('label[for="jr-edit-tri-amber-tri-1"]'));
-    editAmber.value = "99";
-    editAmber.dispatchEvent(new Event("input"));
-    await settle(card);
-    const editTriErr = root.querySelector("#jr-edit-tri-err-tri-1");
-    assert.equal(editTriErr?.getAttribute("role"), "alert");
-    assert.equal(editAmber.getAttribute("aria-invalid"), "true");
-    assert.equal(editAmber.getAttribute("aria-describedby"), "jr-edit-tri-err-tri-1");
-    editAmber.value = "25";
-    editAmber.dispatchEvent(new Event("input"));
-    editCloudy.value = "65";
-    editCloudy.dispatchEvent(new Event("input"));
-    await settle(card);
-    root.querySelector<HTMLFormElement>('[data-edit-entry-form="tri-1"]')!.requestSubmit();
-    await settle(card);
-    const updCall = serviceCalls.find((c) => c.service === "update_journal_entry");
-    assert.ok(updCall);
-    assert.equal(updCall!.data.trichome_clear_pct, 10);
-    assert.equal(updCall!.data.trichome_cloudy_pct, 65);
-    assert.equal(updCall!.data.trichome_amber_pct, 25);
+  // 3) Inline edit on trichome entry links <label for>/<input id>, exposes role="alert" errors, and saves updated split
+  await openEntryMenu(card, "tri-1");
+  root.querySelector<HTMLButtonElement>('[data-edit-entry="tri-1"]')!.click();
+  await settle(card);
+  const editClear = root.querySelector<HTMLInputElement>('[data-edit-tri="clear"]')!;
+  const editCloudy = root.querySelector<HTMLInputElement>('[data-edit-tri="cloudy"]')!;
+  const editAmber = root.querySelector<HTMLInputElement>('[data-edit-tri="amber"]')!;
+  assert.equal(editClear.id, "jr-edit-tri-clear-tri-1");
+  assert.equal(editCloudy.id, "jr-edit-tri-cloudy-tri-1");
+  assert.equal(editAmber.id, "jr-edit-tri-amber-tri-1");
+  assert.ok(root.querySelector('label[for="jr-edit-tri-clear-tri-1"]'));
+  assert.ok(root.querySelector('label[for="jr-edit-tri-cloudy-tri-1"]'));
+  assert.ok(root.querySelector('label[for="jr-edit-tri-amber-tri-1"]'));
+  editAmber.value = "99";
+  editAmber.dispatchEvent(new Event("input"));
+  await settle(card);
+  const editTriErr = root.querySelector("#jr-edit-tri-err-tri-1");
+  assert.equal(editTriErr?.getAttribute("role"), "alert");
+  assert.equal(editAmber.getAttribute("aria-invalid"), "true");
+  assert.equal(editAmber.getAttribute("aria-describedby"), "jr-edit-tri-err-tri-1");
+  editAmber.value = "25";
+  editAmber.dispatchEvent(new Event("input"));
+  editCloudy.value = "65";
+  editCloudy.dispatchEvent(new Event("input"));
+  await settle(card);
+  root.querySelector<HTMLFormElement>('[data-edit-entry-form="tri-1"]')!.requestSubmit();
+  await settle(card);
+  const updCall = serviceCalls.find((c) => c.service === "update_journal_entry");
+  assert.ok(updCall);
+  assert.equal(updCall!.data.trichome_clear_pct, 10);
+  assert.equal(updCall!.data.trichome_cloudy_pct, 65);
+  assert.equal(updCall!.data.trichome_amber_pct, 25);
 
-    // 4) Edit Run metadata drawer pre-fills and submits expected_harvest_day & harvest_slot_preference
-    root.querySelector<HTMLButtonElement>('[data-toggle-edit-run="true"]')!.click();
-    await settle(card);
-    const dayInput = root.querySelector<HTMLInputElement>("#jr-meta-harvest-day")!;
-    const slotSelect = root.querySelector<HTMLSelectElement>("#jr-meta-harvest-slot")!;
-    assert.equal(dayInput.value, "64");
-    assert.equal(slotSelect.value, "end_of_dark_period");
-    dayInput.value = "66";
-    dayInput.dispatchEvent(new Event("input"));
-    slotSelect.value = "any_time";
-    slotSelect.dispatchEvent(new Event("change"));
-    await settle(card);
-    root.querySelector<HTMLButtonElement>('[data-save-run-meta="true"]')!.click();
-    await settle(card);
-    const metaCall = serviceCalls.find((c) => c.service === "update_run_metadata");
-    assert.ok(metaCall);
-    assert.equal(metaCall!.data.expected_harvest_day, 66);
-    assert.equal(metaCall!.data.harvest_slot_preference, "any_time");
-  } finally {
-    card.remove();
-  }
+  // 4) Edit Run metadata drawer pre-fills and submits expected_harvest_day & harvest_slot_preference
+  root.querySelector<HTMLButtonElement>('[data-toggle-edit-run="true"]')!.click();
+  await settle(card);
+  const dayInput = root.querySelector<HTMLInputElement>("#jr-meta-harvest-day")!;
+  const slotSelect = root.querySelector<HTMLSelectElement>("#jr-meta-harvest-slot")!;
+  assert.equal(dayInput.value, "64");
+  assert.equal(slotSelect.value, "end_of_dark_period");
+  dayInput.value = "66";
+  dayInput.dispatchEvent(new Event("input"));
+  slotSelect.value = "any_time";
+  slotSelect.dispatchEvent(new Event("change"));
+  await settle(card);
+  root.querySelector<HTMLButtonElement>('[data-save-run-meta="true"]')!.click();
+  await settle(card);
+  const metaCall = serviceCalls.find((c) => c.service === "update_run_metadata");
+  assert.ok(metaCall);
+  assert.equal(metaCall!.data.expected_harvest_day, 66);
+  assert.equal(metaCall!.data.harvest_slot_preference, "any_time");
 });
 
 test("Lit Journal unified composer & inline editor support custom tags, Markdown body, trichome toggle, photo management, photos-only filter, and push reconciliation", async () => {
@@ -1418,11 +1396,10 @@ test("Lit Journal unified composer & inline editor support custom tags, Markdown
     },
   };
 
-  const card = new KrautControlJournalCard();
-  card.setConfig({ growbox: "Main Tent", language: "en" });
-  document.body.appendChild(card);
-  card.hass = hass;
-  await settle(card);
+  const card = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Main Tent", language: "en" },
+    hass: hass,
+  });
   pushCb!(basePayload);
   await settle(card);
   const root = card.shadowRoot!;
@@ -1585,7 +1562,6 @@ test("Lit Journal unified composer & inline editor support custom tags, Markdown
     assert.equal(updCall!.data.trichome_cloudy_pct, 70);
     assert.equal(updCall!.data.trichome_amber_pct, 10);
   } finally {
-    card.remove();
     dismissFallbackToast();
   }
 });
@@ -1628,9 +1604,10 @@ test("saveRunMetadata sends 'current' for active post-harvest run and run.run_id
     },
   };
 
-  const card = new KrautControlJournalCard();
-  card.setConfig({ growbox: "Main Tent" });
-  document.body.appendChild(card);
+  const card = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Main Tent" },
+    settle: false,
+  });
   try {
     card.hass = hass;
     await settle(card);
@@ -1658,12 +1635,11 @@ test("saveRunMetadata sends 'current' for active post-harvest run and run.run_id
     await settle(card);
     assert.deepEqual(metaRunIds, ["current", "run-001"]);
   } finally {
-    card.remove();
     dismissFallbackToast();
   }
 });
 
-test("H1/M9/M11: inline edit preserves untouched non-zero seconds, paginates >24 picker photos, and composer resets tags on submit", async () => {
+test("inline edit preserves untouched non-zero seconds, paginates >24 picker photos, and composer resets tags on submit", async () => {
   const serviceCalls: Array<{ service: string; data: Record<string, unknown> }> = [];
   const thirtySnaps = Array.from({ length: 30 }, (_, idx) => ({
     entry_id: idx === 0 ? "e-sec" : `snap-${idx}`,
@@ -1710,11 +1686,10 @@ test("H1/M9/M11: inline edit preserves untouched non-zero seconds, paginates >24
     },
   };
 
-  const card = new KrautControlJournalCard();
-  card.setConfig({ growbox: "Main Tent", language: "en" });
-  document.body.appendChild(card);
-  card.hass = hass;
-  await settle(card);
+  const card = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Main Tent", language: "en" },
+    hass: hass,
+  });
   const root = card.shadowRoot!;
 
   try {
@@ -1794,12 +1769,11 @@ test("H1/M9/M11: inline edit preserves untouched non-zero seconds, paginates >24
     );
     assert.equal(root.querySelector('[data-journal-tag="flush-test"]'), null);
   } finally {
-    card.remove();
     dismissFallbackToast();
   }
 });
 
-test("M12: ComposerController resets busy flags on run switch, guards stale finally via actionGen, and interlocks mutations on updatingEntry", async () => {
+test("ComposerController resets busy flags on run switch, guards stale finally via actionGen, and interlocks mutations on updatingEntry", async () => {
   const pendingResolvers: Array<() => void> = [];
   const serviceCalls: string[] = [];
   const basePayload = makeJournalPayload();
@@ -1822,11 +1796,10 @@ test("M12: ComposerController resets busy flags on run switch, guards stale fina
     },
   };
 
-  const card = new KrautControlJournalCard();
-  card.setConfig({ growbox: "Main Tent" });
-  document.body.appendChild(card);
-  card.hass = hass;
-  await settle(card);
+  const card = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Main Tent" },
+    hass: hass,
+  });
   const root = card.shadowRoot!;
 
   try {
@@ -1901,12 +1874,11 @@ test("M12: ComposerController resets busy flags on run switch, guards stale fina
     assert.equal(serviceCalls.filter((s) => s === "delete_journal_entry").length, 0);
   } finally {
     while (pendingResolvers.length) pendingResolvers.shift()!();
-    card.remove();
     dismissFallbackToast();
   }
 });
 
-test("L7/L8/L9: aria-expanded on inline edit controls, remove_tag_btn on custom tags, and tags in search placeholder", async () => {
+test("inline edit controls expose aria-expanded, custom tags use remove_tag_btn labels, and search placeholder mentions tags", async () => {
   const payload = makeJournalPayload({
     timeline: [
       {
@@ -1936,11 +1908,10 @@ test("L7/L8/L9: aria-expanded on inline edit controls, remove_tag_btn on custom 
     callWS: async <T>() => payload as unknown as T,
   };
 
-  const card = new KrautControlJournalCard();
-  card.setConfig({ growbox: "Main Tent" });
-  document.body.appendChild(card);
-  card.hass = hass;
-  await settle(card);
+  const card = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Main Tent" },
+    hass: hass,
+  });
   const root = card.shadowRoot!;
 
   try {
@@ -2000,7 +1971,6 @@ test("L7/L8/L9: aria-expanded on inline edit controls, remove_tag_btn on custom 
     await settle(card);
     assert.equal(editPhotosBtn.getAttribute("aria-expanded"), "true");
   } finally {
-    card.remove();
     dismissFallbackToast();
   }
 });

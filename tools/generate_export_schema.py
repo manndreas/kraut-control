@@ -8,13 +8,18 @@ integration dependencies.
 
 from __future__ import annotations
 
-import argparse
 import ast
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from tools._codegen import is_not_required, run_codegen_cli  # noqa: E402
+
 SCHEMA_SOURCE_PATH = REPO_ROOT / "custom_components" / "kraut_control" / "runs" / "export_schema.py"
 OUTPUT_PATH = REPO_ROOT / "docs" / "schemas" / "grow-report.v1.schema.json"
 
@@ -74,16 +79,8 @@ _BOUNDED_INT_FIELDS: dict[str, tuple[int, int]] = {
 }
 
 
-def _is_not_required(node: ast.expr) -> bool:
-    return (
-        isinstance(node, ast.Subscript)
-        and isinstance(node.value, ast.Name)
-        and node.value.id == "NotRequired"
-    )
-
-
 def _unwrap_not_required(node: ast.expr) -> ast.expr:
-    if _is_not_required(node) and isinstance(node, ast.Subscript):
+    if is_not_required(node) and isinstance(node, ast.Subscript):
         return node.slice
     return node
 
@@ -249,7 +246,7 @@ def _build_object_schema(
     properties: dict[str, Any] = {}
     required: list[str] = []
     for field_name, ann in fields:
-        if not _is_not_required(ann):
+        if not is_not_required(ann):
             required.append(field_name)
         properties[field_name] = _annotation_to_schema(
             ann,
@@ -333,31 +330,16 @@ def generate_schema_json(source_path: Path = SCHEMA_SOURCE_PATH) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     """Regenerate ``docs/schemas/grow-report.v1.schema.json`` or check sync with ``--check``."""
-    parser = argparse.ArgumentParser(
-        description="Generate grow-report JSON Schema from runs/export_schema.py."
+    return run_codegen_cli(
+        argv=argv,
+        description="Generate grow-report JSON Schema from runs/export_schema.py.",
+        check_help="Verify docs/schemas/grow-report.v1.schema.json is in sync without writing.",
+        output_path=OUTPUT_PATH,
+        repo_root=REPO_ROOT,
+        source_label="custom_components/kraut_control/runs/export_schema.py",
+        sync_command="make export-schema",
+        render=generate_schema_json,
     )
-    parser.add_argument(
-        "--check",
-        action="store_true",
-        help="Verify docs/schemas/grow-report.v1.schema.json is in sync without writing.",
-    )
-    args = parser.parse_args(argv)
-    rendered = generate_schema_json()
-    rel_out = OUTPUT_PATH.relative_to(REPO_ROOT)
-    if args.check:
-        current = OUTPUT_PATH.read_text(encoding="utf-8") if OUTPUT_PATH.exists() else ""
-        if current != rendered:
-            print(
-                f"ERROR: {rel_out} is out of sync with "
-                "custom_components/kraut_control/runs/export_schema.py — run `make export-schema`."
-            )
-            return 1
-        print(f"OK: {rel_out} is in sync ({len(rendered.splitlines())} lines).")
-        return 0
-    OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT_PATH.write_text(rendered, encoding="utf-8")
-    print(f"Generated {rel_out} ({len(rendered.splitlines())} lines)")
-    return 0
 
 
 if __name__ == "__main__":

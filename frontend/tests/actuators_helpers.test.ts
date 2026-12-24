@@ -10,180 +10,165 @@ import {
   stripActuatorRolePrefix,
 } from "../src/cards/actuators/helpers.ts";
 import type { ActuatorOverviewDevice } from "../src/types.ts";
+import { makeActuatorDevice } from "./fixtures/payloads.ts";
 
 function makeDevice(overrides: Partial<ActuatorOverviewDevice> = {}): ActuatorOverviewDevice {
-  return {
+  return makeActuatorDevice({
     actuator_id: "fan.exhaust_1",
     name: "Exhaust Fan",
-    scope: "tent",
     scope_label: "Tent",
-    role: "exhaust_fan",
     role_label: "Exhaust Fan",
-    icon: "mdi:fan",
-    actual_is_on: true,
-    actual_label: "60%",
-    is_unavailable: false,
-    has_command: true,
-    is_converged: true,
-    target_turn_on: true,
-    target_label: "60%",
     target_hint: null,
-    priority: "P2",
     reason_key: "vpd_high",
     reason_label: "High VPD",
-    control_state: "active",
     control_state_label: "Active",
-    excluded: false,
-    excluded_until: null,
-    manual_hold_until: null,
     power_w: 18,
     ...overrides,
-  };
+  });
 }
 
 describe("actuators/helpers", () => {
-  it("formats remaining durations across minutes, hours, days, and invalid inputs", () => {
-    const now = Date.parse("2026-06-14T12:00:00.000Z");
-    expect(formatRemainingUntil(null, now)).toBeNull();
-    expect(formatRemainingUntil("not-an-iso", now)).toBeNull();
+  const remainingNow = Date.parse("2026-06-14T12:00:00.000Z");
 
-    // Expired or zero remaining duration returns null instead of a ghost "1 min"
-    expect(formatRemainingUntil("2026-06-14T11:55:00.000Z", now)).toBeNull();
-    expect(formatRemainingUntil("2026-06-14T12:00:00.000Z", now)).toBeNull();
-    // Positive sub-minute duration renders 1 min (or localized < 1 min when provided)
-    expect(formatRemainingUntil("2026-06-14T12:00:30.000Z", now)).toBe("1 min");
-    expect(formatRemainingUntil("2026-06-14T12:00:30.000Z", now, "en", "< 1 min")).toBe("< 1 min");
-    expect(formatRemainingUntil("2026-06-14T12:18:00.000Z", now)).toBe("18 min");
+  it.each([
+    [null, "en", undefined, null],
+    ["not-an-iso", "en", undefined, null],
+    ["2026-06-14T11:55:00.000Z", "en", undefined, null],
+    ["2026-06-14T12:00:00.000Z", "en", undefined, null],
+    ["2026-06-14T12:00:30.000Z", "en", undefined, "1 min"],
+    ["2026-06-14T12:00:30.000Z", "en", "< 1 min", "< 1 min"],
+    ["2026-06-14T12:18:00.000Z", "en", undefined, "18 min"],
+    ["2026-06-14T14:00:00.000Z", "en", undefined, "2 h"],
+    ["2026-06-14T13:42:00.000Z", "en", undefined, "1 h 42 min"],
+    ["2026-06-16T12:00:00.000Z", "en", undefined, "2 d"],
+    ["2026-06-15T14:00:00.000Z", "en", undefined, "1 d 2 h"],
+    ["2026-06-14T12:25:00.000Z", "de", undefined, "25\u00a0Min."],
+    ["2026-06-14T14:00:00.000Z", "de", undefined, "2\u00a0Std."],
+    ["2026-06-14T13:42:00.000Z", "de", undefined, "1\u00a0Std. 42\u00a0Min."],
+    ["2026-06-15T15:00:00.000Z", "de", undefined, "1\u00a0T. 3\u00a0Std."],
+    ["2026-06-15T12:00:00.000Z", "de", undefined, "1\u00a0T."],
+    ["2026-06-14T12:00:30.000Z", "de", "< 1\u00a0Min.", "< 1\u00a0Min."],
+  ] as const)(
+    "formats remaining duration (%s, lang=%s, subMin=%s) -> %s",
+    (iso, lang, subMin, expected) => {
+      expect(formatRemainingUntil(iso, remainingNow, lang, subMin)).toBe(expected);
+    },
+  );
 
-    expect(formatRemainingUntil("2026-06-14T14:00:00.000Z", now)).toBe("2 h");
-    expect(formatRemainingUntil("2026-06-14T13:42:00.000Z", now)).toBe("1 h 42 min");
-
-    expect(formatRemainingUntil("2026-06-16T12:00:00.000Z", now)).toBe("2 d");
-    expect(formatRemainingUntil("2026-06-15T14:00:00.000Z", now)).toBe("1 d 2 h");
+  it.each([
+    ["grow_light", "#f59e0b"],
+    ["exhaust_fan", "#06b6d4"],
+    ["circulation_fan", "#06b6d4"],
+    ["room_ventilation", "#06b6d4"],
+    ["humidifier", "#3b82f6"],
+    ["dehumidifier", "#3b82f6"],
+    ["irrigation_valve", "#3b82f6"],
+    ["heater", "#f97316"],
+    ["cooler", "#38bdf8"],
+    ["shading_cover", "#6366f1"],
+    ["custom_other", "var(--primary-color, #03a9f4)"],
+  ] as const)("maps actuator role %s to accent color %s", (role, expected) => {
+    expect(roleAccentColor(role)).toBe(expected);
   });
 
-  it("maps every actuator role to its semantic accent color", () => {
-    expect(roleAccentColor("grow_light")).toBe("#f59e0b");
-    expect(roleAccentColor("exhaust_fan")).toBe("#06b6d4");
-    expect(roleAccentColor("circulation_fan")).toBe("#06b6d4");
-    expect(roleAccentColor("room_ventilation")).toBe("#06b6d4");
-    expect(roleAccentColor("humidifier")).toBe("#3b82f6");
-    expect(roleAccentColor("dehumidifier")).toBe("#3b82f6");
-    expect(roleAccentColor("irrigation_valve")).toBe("#3b82f6");
-    expect(roleAccentColor("heater")).toBe("#f97316");
-    expect(roleAccentColor("cooler")).toBe("#38bdf8");
-    expect(roleAccentColor("shading_cover")).toBe("#6366f1");
-    expect(roleAccentColor("custom_other")).toBe("var(--primary-color, #03a9f4)");
-  });
-
-  it("formats device status display for unavailable, diverging, and converged states", () => {
-    expect(
-      formatDeviceStatusDisplay(
-        makeDevice({
-          is_unavailable: true,
-          actual_label: "Unavailable",
-          target_label: "80%",
-          target_hint: "Ramp",
-        }),
-      ),
-    ).toEqual({
-      primary: "Unavailable",
-      target: null,
-      hint: null,
-      diverging: false,
-      divergenceKind: "none",
-    });
-
-    expect(
-      formatDeviceStatusDisplay(
-        makeDevice({
-          actual_label: "40%",
-          target_label: "80%",
-          is_converged: false,
-          target_hint: "Cooling",
-        }),
-      ),
-    ).toEqual({
-      primary: "40%",
-      target: "80%",
-      hint: "Cooling",
-      diverging: true,
-      divergenceKind: "ramping",
-    });
-
-    // Implicit divergence when is_converged is omitted
-    expect(
-      formatDeviceStatusDisplay(
-        makeDevice({
-          actual_label: "Off",
-          target_label: "On",
-          is_converged: undefined,
-          target_hint: undefined,
-        }),
-      ),
-    ).toEqual({
-      primary: "Off",
-      target: "On",
-      hint: null,
-      diverging: true,
-      divergenceKind: "ramping",
-    });
-
-    // Implicit convergence when labels match or target is placeholder dash
-    expect(
-      formatDeviceStatusDisplay(
-        makeDevice({
-          actual_is_on: true,
-          actual_label: "60%",
-          target_label: "60%",
-          is_converged: undefined,
-          target_hint: "Steady",
-        }),
-      ),
-    ).toEqual({
-      primary: "60%",
-      target: null,
-      hint: "Steady",
-      diverging: false,
-      divergenceKind: "none",
-    });
-
-    expect(
-      formatDeviceStatusDisplay(
-        makeDevice({
-          actual_is_on: true,
-          actual_label: "On",
-          target_label: "—",
-          is_converged: undefined,
-          target_hint: undefined,
-        }),
-      ),
-    ).toEqual({
-      primary: "On",
-      target: null,
-      hint: null,
-      diverging: false,
-      divergenceKind: "none",
-    });
-
-    // Off & converged suppresses target_hint
-    expect(
-      formatDeviceStatusDisplay(
-        makeDevice({
-          actual_is_on: false,
-          has_command: false,
-          actual_label: "Off",
-          target_label: "Off",
-          target_hint: "Should hide when off",
-        }),
-      ),
-    ).toEqual({
-      primary: "Off",
-      target: null,
-      hint: null,
-      diverging: false,
-      divergenceKind: "none",
-    });
+  it.each([
+    [
+      "unavailable suppresses target and hint",
+      {
+        is_unavailable: true,
+        actual_label: "Unavailable",
+        target_label: "80%",
+        target_hint: "Ramp",
+      },
+      {
+        primary: "Unavailable",
+        target: null,
+        hint: null,
+        diverging: false,
+        divergenceKind: "none",
+      },
+    ],
+    [
+      "ramping divergence when active and unconverged",
+      {
+        actual_label: "40%",
+        target_label: "80%",
+        is_converged: false,
+        target_hint: "Cooling",
+      },
+      {
+        primary: "40%",
+        target: "80%",
+        hint: "Cooling",
+        diverging: true,
+        divergenceKind: "ramping",
+      },
+    ],
+    [
+      "held divergence on manual_hold",
+      {
+        actual_label: "20%",
+        target_label: "50%",
+        is_converged: false,
+        control_state: "manual_hold" as const,
+      },
+      { primary: "20%", target: "50%", hint: null, diverging: true, divergenceKind: "held" },
+    ],
+    [
+      "fault divergence on mode_conflict",
+      {
+        actual_label: "20%",
+        target_label: "50%",
+        is_converged: false,
+        control_state: "mode_conflict" as const,
+      },
+      { primary: "20%", target: "50%", hint: null, diverging: true, divergenceKind: "fault" },
+    ],
+    [
+      "implicit divergence when is_converged is omitted",
+      {
+        actual_label: "Off",
+        target_label: "On",
+        is_converged: undefined,
+        target_hint: undefined,
+      },
+      { primary: "Off", target: "On", hint: null, diverging: true, divergenceKind: "ramping" },
+    ],
+    [
+      "implicit convergence when labels match",
+      {
+        actual_is_on: true,
+        actual_label: "60%",
+        target_label: "60%",
+        is_converged: undefined,
+        target_hint: "Steady",
+      },
+      { primary: "60%", target: null, hint: "Steady", diverging: false, divergenceKind: "none" },
+    ],
+    [
+      "implicit convergence when target is placeholder dash",
+      {
+        actual_is_on: true,
+        actual_label: "On",
+        target_label: "—",
+        is_converged: undefined,
+        target_hint: undefined,
+      },
+      { primary: "On", target: null, hint: null, diverging: false, divergenceKind: "none" },
+    ],
+    [
+      "off & converged suppresses target_hint",
+      {
+        actual_is_on: false,
+        has_command: false,
+        actual_label: "Off",
+        target_label: "Off",
+        target_hint: "Should hide when off",
+      },
+      { primary: "Off", target: null, hint: null, diverging: false, divergenceKind: "none" },
+    ],
+  ])("formatDeviceStatusDisplay: %s", (_label, overrides, expected) => {
+    expect(formatDeviceStatusDisplay(makeDevice(overrides))).toEqual(expected);
   });
 
   it("groups devices by scope and role with shared reason/priority detection", () => {

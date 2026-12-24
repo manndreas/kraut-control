@@ -19,7 +19,6 @@ from custom_components.kraut_control.engine import (
     OperatingMode,
     PersistentCounters,
     PriorityTier,
-    TickSnapshot,
     ZoneEnvironment,
     ZoneKind,
     evaluate_tick,
@@ -27,7 +26,7 @@ from custom_components.kraut_control.engine import (
 )
 from tools.simulate_climate import run_simulation
 
-from ._helpers import full_actuators
+from ._helpers import full_actuators, make_tick
 
 
 def test_controller_p0_p1_emergencies_tending_drying_and_cycle_guards() -> None:
@@ -36,12 +35,12 @@ def test_controller_p0_p1_emergencies_tending_drying_and_cycle_guards() -> None:
     targets = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
 
     # 1) P0 Water leak + P0 Thermal shutoff simultaneously
-    leak_snap = TickSnapshot(
-        now_utc=now,
-        local_time=time(12, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
+    leak_snap = make_tick(
+        now,
         targets=targets,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 44.0, 50.0, leak_detected=True),
+        temp_c=44.0,
+        rh_pct=50.0,
+        leak_detected=True,
         actuators=full_actuators(now),
     )
     leak_res = evaluate_tick(leak_snap)
@@ -53,25 +52,17 @@ def test_controller_p0_p1_emergencies_tending_drying_and_cycle_guards() -> None:
 
     # Thermal cutoff headline status when no leak is present
     therm_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 44.0, 50.0),
-            actuators=full_actuators(now),
-        )
+        make_tick(now, targets=targets, temp_c=44.0, rh_pct=50.0, actuators=full_actuators(now))
     )
     assert therm_res.status is ControllerStatus.EMERGENCY_THERMAL_CUTOFF
 
     # 2) Timed Maintenance Pause dims light to 15% inspection level & holds gentle exhaust
     maint_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 50.0),
+            temp_c=24.0,
+            rh_pct=50.0,
             actuators=full_actuators(now),
             maintenance_pause_until=now + timedelta(minutes=25),
         )
@@ -82,12 +73,12 @@ def test_controller_p0_p1_emergencies_tending_drying_and_cycle_guards() -> None:
 
     # Door-triggered auto-tending during lights-on
     door_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 50.0, contact_open=True),
+            temp_c=24.0,
+            rh_pct=50.0,
+            contact_open=True,
             actuators=full_actuators(now),
             config=ControllerConfig(auto_tending_enabled=True),
         )
@@ -103,14 +94,7 @@ def test_controller_p0_p1_emergencies_tending_drying_and_cycle_guards() -> None:
         last_changed_at=now - timedelta(seconds=30),
     )
     guard_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.5, 45.0),
-            actuators=(just_switched_on,),
-        )
+        make_tick(now, targets=targets, temp_c=23.5, rh_pct=45.0, actuators=(just_switched_on,))
     )
     assert guard_res.commands[0].turn_on is True
     assert guard_res.commands[0].reason_key == "min_on_cycle_guard"
@@ -123,27 +107,20 @@ def test_controller_p0_p1_emergencies_tending_drying_and_cycle_guards() -> None:
         last_changed_at=now - timedelta(minutes=5),
     )
     empty_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.5, 30.0),
-            actuators=(empty_tank_act,),
-        )
+        make_tick(now, targets=targets, temp_c=23.5, rh_pct=30.0, actuators=(empty_tank_act,))
     )
     assert empty_res.status is ControllerStatus.FAULT_EMPTY_TANK
 
     # 4) 60/60 Drying: anti-case-hardening circ cap, dehum heat-trap block, & 24h equilibrium
     drying_targets = resolve_effective_targets(GrowthPhase.DRYING)
     dry_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=drying_targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.6, 59.5),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 19.5, 58.0),
+            temp_c=19.6,
+            rh_pct=59.5,
+            lung_temp_c=19.5,
+            lung_rh_pct=58.0,
             actuators=full_actuators(now),
             counters=PersistentCounters(
                 drying_equilibrium_hours=23.95,
@@ -163,14 +140,15 @@ def test_controller_p0_p1_emergencies_tending_drying_and_cycle_guards() -> None:
 
     # 5) Advisor mode emits zero live commands while populating recommendation; Standby stays idle
     adv_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
+        make_tick(
+            now,
             operating_mode=OperatingMode.ADVISOR,
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.5, 62.0),
+            temp_c=27.5,
+            rh_pct=62.0,
             lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 21.0, 45.0, contact_open=True),
-            outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 28.0, 40.0),
+            outdoor_temp_c=28.0,
+            outdoor_rh_pct=40.0,
             actuators=full_actuators(now),
         )
     )
@@ -179,12 +157,8 @@ def test_controller_p0_p1_emergencies_tending_drying_and_cycle_guards() -> None:
     assert adv_res.advisor_recommendation is not None
 
     stby_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.STANDBY,
-            targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 22.0, 55.0),
+        make_tick(
+            now, operating_mode=OperatingMode.STANDBY, targets=targets, temp_c=22.0, rh_pct=55.0
         )
     )
     assert stby_res.status is ControllerStatus.STANDBY
@@ -209,14 +183,7 @@ def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety()
         ),
     )
     p0_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 44.0, 62.0),
-            actuators=p0_acts,
-        )
+        make_tick(now, targets=targets, temp_c=44.0, rh_pct=62.0, actuators=p0_acts)
     )
     p0_cmds = {c.role: c for c in p0_res.commands}
     assert p0_cmds[ActuatorRole.COOLER].turn_on is True
@@ -233,14 +200,7 @@ def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety()
         ),
     )
     mold_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 22.0, 60.0),
-            actuators=mold_acts,
-        )
+        make_tick(now, targets=targets, temp_c=22.0, rh_pct=60.0, actuators=mold_acts)
     )
     mold_cmds = {c.role: c for c in mold_res.commands}
     assert mold_cmds[ActuatorRole.HUMIDIFIER].turn_on is False
@@ -250,13 +210,13 @@ def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety()
     # 3) Normal P3 mutual exclusion under min_on_cycle_guard: opposite appliance must wait!
     # Humidifier held ON -> dehumidifier must wait; Dehumidifier held ON -> humidifier must wait
     p3_hum_held = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=resolve_effective_targets(GrowthPhase.EARLY_VEG),
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 66.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 24.5, 66.0),
+        make_tick(
+            now,
+            phase=GrowthPhase.EARLY_VEG,
+            temp_c=24.5,
+            rh_pct=66.0,
+            lung_temp_c=24.5,
+            lung_rh_pct=66.0,
             actuators=mold_acts,
         )
     )
@@ -274,13 +234,8 @@ def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety()
         ),
     )
     p3_dehum_held = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=resolve_effective_targets(GrowthPhase.EARLY_VEG),
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.0, 35.0),
-            actuators=dehum_held_acts,
+        make_tick(
+            now, phase=GrowthPhase.EARLY_VEG, temp_c=25.0, rh_pct=35.0, actuators=dehum_held_acts
         )
     )
     p3_dehum_cmds = {c.role: c for c in p3_dehum_held.commands}
@@ -296,13 +251,13 @@ def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety()
         ),
     )
     p3_heat_held = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.0, 45.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 27.0, 45.0),
+            temp_c=27.0,
+            rh_pct=45.0,
+            lung_temp_c=27.0,
+            lung_rh_pct=45.0,
             actuators=heat_held_acts,
         )
     )
@@ -318,14 +273,7 @@ def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety()
         ActuatorStateSnapshot("cooler.tent", ActuatorRole.COOLER, True, last_changed_at=recent),
     )
     p3_cool_held = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.0, 45.0),
-            actuators=cool_held_acts,
-        )
+        make_tick(now, targets=targets, temp_c=18.0, rh_pct=45.0, actuators=cool_held_acts)
     )
     p3_ch = {c.role: c for c in p3_cool_held.commands}
     assert p3_ch[ActuatorRole.COOLER].turn_on is True
@@ -338,12 +286,13 @@ def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety()
         ActuatorStateSnapshot("valve.z1", ActuatorRole.IRRIGATION_VALVE, True, 100.0),
     )
     stby_clean = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
+        make_tick(
+            now,
             operating_mode=OperatingMode.STANDBY,
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 22.0, 50.0, contact_open=True),
+            temp_c=22.0,
+            rh_pct=50.0,
+            contact_open=True,
             actuators=stby_acts,
         )
     )
@@ -351,12 +300,13 @@ def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety()
     assert stby_clean.safety_events == ()
 
     stby_leak = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
+        make_tick(
+            now,
             operating_mode=OperatingMode.STANDBY,
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 22.0, 50.0, leak_detected=True),
+            temp_c=22.0,
+            rh_pct=50.0,
+            leak_detected=True,
             actuators=stby_acts,
         )
     )
@@ -367,12 +317,14 @@ def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety()
 
     # 5) Transition-boundary light tick (10s after lights-on) does not raise false wattage alarms.
     boundary_res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(6, 0, 10),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 45.0, co2_ppm=450.0, contact_open=True),
+            temp_c=23.0,
+            rh_pct=45.0,
+            co2_ppm=450.0,
+            contact_open=True,
             actuators=(
                 ActuatorStateSnapshot(
                     "light.led", ActuatorRole.GROW_LIGHT, False, 0.0, power_w=0.0
@@ -385,12 +337,11 @@ def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety()
     # 6) Drying equilibrium survives a transient sensor blip without resetting to 0h,
     # and Advisor mode tracks observed OFF light without integrating fake DLI
     dry_blip = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=resolve_effective_targets(GrowthPhase.DRYING),
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, None, None),
+        make_tick(
+            now,
+            phase=GrowthPhase.DRYING,
+            temp_c=None,
+            rh_pct=None,
             counters=PersistentCounters(
                 drying_equilibrium_hours=18.5,
                 last_tick_utc=now - timedelta(seconds=30),
@@ -400,12 +351,12 @@ def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety()
     assert dry_blip.counters.drying_equilibrium_hours == pytest.approx(18.5)
 
     adv_off_light = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
+        make_tick(
+            now,
             operating_mode=OperatingMode.ADVISOR,
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 46.0),
+            temp_c=23.0,
+            rh_pct=46.0,
             actuators=(
                 ActuatorStateSnapshot(
                     "light.led",
@@ -427,12 +378,12 @@ def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety()
     # and respects excluded/manual-hold running appliances in Autopilot
     dry_targets = resolve_effective_targets(GrowthPhase.DRYING)
     adv_dehum_off = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
+        make_tick(
+            now,
             operating_mode=OperatingMode.ADVISOR,
             targets=dry_targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.5, 61.0),
+            temp_c=18.5,
+            rh_pct=61.0,
             actuators=(
                 ActuatorStateSnapshot("switch.dehum", ActuatorRole.DEHUMIDIFIER, is_on=False),
             ),
@@ -448,12 +399,12 @@ def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety()
     # Brief active moisture intervention (< 15 min) soft-pauses equilibrium accrual instead of
     # zeroing immediately; sustained intervention (>= 15 min) resets to 0.0 h.
     adv_dehum_on = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
+        make_tick(
+            now,
             operating_mode=OperatingMode.ADVISOR,
             targets=dry_targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.5, 60.0),
+            temp_c=18.5,
+            rh_pct=60.0,
             actuators=(
                 ActuatorStateSnapshot("switch.dehum", ActuatorRole.DEHUMIDIFIER, is_on=True),
             ),
@@ -468,12 +419,12 @@ def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety()
     assert adv_dehum_on.counters.drying_intervention_seconds == pytest.approx(360.0)
 
     adv_dehum_sustained = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
+        make_tick(
+            now,
             operating_mode=OperatingMode.ADVISOR,
             targets=dry_targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.5, 60.0),
+            temp_c=18.5,
+            rh_pct=60.0,
             actuators=(
                 ActuatorStateSnapshot("switch.dehum", ActuatorRole.DEHUMIDIFIER, is_on=True),
             ),
@@ -487,12 +438,12 @@ def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety()
     assert adv_dehum_sustained.counters.drying_equilibrium_hours == pytest.approx(0.0)
 
     stby_hum_on = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
+        make_tick(
+            now,
             operating_mode=OperatingMode.STANDBY,
             targets=dry_targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 60.0),
+            temp_c=19.0,
+            rh_pct=60.0,
             actuators=(ActuatorStateSnapshot("switch.hum", ActuatorRole.HUMIDIFIER, is_on=True),),
             counters=PersistentCounters(
                 drying_equilibrium_hours=8.0,
@@ -505,12 +456,11 @@ def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety()
     assert stby_hum_on.counters.drying_equilibrium_hours == pytest.approx(0.0)
 
     excl_dehum_on = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=dry_targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 60.0),
+            temp_c=19.0,
+            rh_pct=60.0,
             actuators=(
                 ActuatorStateSnapshot(
                     "switch.dehum",
@@ -543,12 +493,12 @@ def test_advisor_mode_still_emits_p0_emergency_cutoffs() -> None:
 
     # 1) Critical over-temp (>= 43 °C): P0 light & heater cutoffs fire; cooler stays untouched
     hot_adv = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
+        make_tick(
+            now,
             operating_mode=OperatingMode.ADVISOR,
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 44.0, 45.0),
+            temp_c=44.0,
+            rh_pct=45.0,
             actuators=acts,
         )
     )
@@ -562,12 +512,13 @@ def test_advisor_mode_still_emits_p0_emergency_cutoffs() -> None:
 
     # 2) Water leak detected -> P0 irrigation valve lockout emitted in Advisor mode
     leak_adv = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
+        make_tick(
+            now,
             operating_mode=OperatingMode.ADVISOR,
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 52.0, leak_detected=True),
+            temp_c=24.5,
+            rh_pct=52.0,
+            leak_detected=True,
             actuators=acts,
         )
     )
@@ -589,12 +540,11 @@ def test_actuator_power_loss_watchdogs() -> None:
 
     # 1) Low-speed EC circulation fan drawing 1.2 W must NOT false-alarm; 0.1 W exhaust DOES fault
     res_fans = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=veg,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 62.0),
+            temp_c=24.5,
+            rh_pct=62.0,
             actuators=(
                 ActuatorStateSnapshot(
                     "fan.exh",
@@ -665,12 +615,11 @@ def test_actuator_power_loss_watchdogs() -> None:
 
     # 2) Thermostatic heater/cooler: 1.5 W standby does NOT fault; 0.1 W after 90 s DOES fault
     res_heat = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=veg,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.0, 62.0),
+            temp_c=18.0,
+            rh_pct=62.0,
             actuators=(
                 ActuatorStateSnapshot(
                     "switch.heater_standby",
@@ -774,20 +723,13 @@ def test_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion() ->
 
     # Nighttime overheating (38 °C < 43 °C P0) must override P4 quiet hours & cycle guards!
     night_hot = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(2, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 38.0, 45.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 45.0),
-            config=ControllerConfig(
-                lights_on_time=time(6, 0),
-                quiet_hours_enabled=True,
-                quiet_hours_start=time(22, 0),
-                quiet_hours_end=time(7, 0),
-                quiet_max_fan_pct=40.0,
-            ),
+            temp_c=38.0,
+            rh_pct=45.0,
+            lung_temp_c=22.0,
+            lung_rh_pct=45.0,
             actuators=(
                 ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 40.0),
                 ActuatorStateSnapshot(
@@ -796,6 +738,13 @@ def test_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion() ->
                 ActuatorStateSnapshot(
                     "cooler.tent", ActuatorRole.COOLER, False, last_changed_at=recent
                 ),
+            ),
+            config=ControllerConfig(
+                lights_on_time=time(6, 0),
+                quiet_hours_enabled=True,
+                quiet_hours_start=time(22, 0),
+                quiet_hours_end=time(7, 0),
+                quiet_max_fan_pct=40.0,
             ),
         )
     )
@@ -809,12 +758,12 @@ def test_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion() ->
 
     # P1 mold_risk outranks P2 manual_hold on an unrelated actuator
     mold_vs_hold = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 72.0),
+            temp_c=23.0,
+            rh_pct=72.0,
             actuators=(
                 ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 30.0),
                 ActuatorStateSnapshot(
@@ -832,13 +781,14 @@ def test_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion() ->
 
     # mold_risk with saturated lung room and no dehumidifier must report OUT_OF_RANGE (P1)
     mold_no_hw = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 72.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 23.0, 72.0),
+            temp_c=23.0,
+            rh_pct=72.0,
+            lung_temp_c=23.0,
+            lung_rh_pct=72.0,
             actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 30.0),),
         )
     )
@@ -848,12 +798,12 @@ def test_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion() ->
 
     # Total sensor outage must never report OPTIMAL
     no_sensors = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, None, None),
+            temp_c=None,
+            rh_pct=None,
             actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 30.0),),
         )
     )
@@ -863,39 +813,40 @@ def test_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion() ->
     # Cold+humid tent holding exhaust to retain heat (cooler lung room + room heater
     # configured, no tent heater/dehum) must not falsely report passive DEHUMIDIFYING.
     cold_humid_retaining = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=veg,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 66.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 17.5, 45.0),
-            config=ControllerConfig(lung_room_has_heater=True),
+            temp_c=19.0,
+            rh_pct=66.0,
+            lung_temp_c=17.5,
+            lung_rh_pct=45.0,
             actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
+            config=ControllerConfig(lung_room_has_heater=True),
         )
     )
     assert cold_humid_retaining.status is ControllerStatus.OUT_OF_RANGE
 
     # Missing or excluded exhaust engages dehumidifier and cooler immediately
     no_exh_dehum = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=resolve_effective_targets(GrowthPhase.LATE_VEG),
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 63.0),
+            phase=GrowthPhase.LATE_VEG,
+            temp_c=24.5,
+            rh_pct=63.0,
             actuators=(ActuatorStateSnapshot("dehum.tent", ActuatorRole.DEHUMIDIFIER, False),),
         )
     )
     assert next(c for c in no_exh_dehum.commands if c.role is ActuatorRole.DEHUMIDIFIER).turn_on
 
     excl_exh_cool = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=veg,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.0, 58.0),
+            temp_c=27.0,
+            rh_pct=58.0,
             actuators=(
                 ActuatorStateSnapshot(
                     "fan.exh", ActuatorRole.EXHAUST_FAN, True, 30.0, excluded=True
@@ -907,14 +858,15 @@ def test_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion() ->
     assert next(c for c in excl_exh_cool.commands if c.role is ActuatorRole.COOLER).turn_on
 
     # Exhaust PI integrates rh_excess in DRYING even when VPD is in band, and scales with dt
+    # RH 55-60%, VPD 0.75-1.05; 20 °C/61.5% -> VPD ~0.90 (in band)
     dry_rh_pi = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=drying,  # RH 55-60%, VPD 0.75-1.05; 20 °C/61.5% -> VPD ~0.90 (in band)
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 20.0, 61.5),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 18.0, 45.0),
+        make_tick(
+            now,
+            targets=drying,
+            temp_c=20.0,
+            rh_pct=61.5,
+            lung_temp_c=18.0,
+            lung_rh_pct=45.0,
             counters=PersistentCounters(
                 last_tick_utc=now - timedelta(seconds=30),
                 climate_loop=ClimateLoopState(pi_integral_error=0.0),
@@ -925,18 +877,19 @@ def test_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion() ->
     assert dry_rh_pi.counters.climate_loop.pi_integral_error > 0.0
 
     fast_tick_pi = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=drying,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 20.0, 61.5),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 18.0, 45.0),
+            temp_c=20.0,
+            rh_pct=61.5,
+            lung_temp_c=18.0,
+            lung_rh_pct=45.0,
+            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
             counters=PersistentCounters(
                 last_tick_utc=now - timedelta(seconds=3),
                 climate_loop=ClimateLoopState(pi_integral_error=0.0),
             ),
-            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
         )
     )
     assert (
@@ -946,12 +899,12 @@ def test_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion() ->
 
     # DRYING mold_risk circulation floor uses P1; P3 cooler yields to manually held ON heater
     dry_mold_p1 = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=drying,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 72.0),
+            temp_c=19.0,
+            rh_pct=72.0,
             actuators=(
                 ActuatorStateSnapshot("fan.clip", ActuatorRole.CIRCULATION_FAN, False, 0.0),
             ),
@@ -962,13 +915,14 @@ def test_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion() ->
     assert clip_cmd.level_pct == pytest.approx(25.0)
 
     held_heater_fight = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.0, 45.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 27.0, 45.0),
+            temp_c=27.0,
+            rh_pct=45.0,
+            lung_temp_c=27.0,
+            lung_rh_pct=45.0,
             actuators=(
                 ActuatorStateSnapshot(
                     "heater.tent",
@@ -993,31 +947,33 @@ def test_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion() ->
     # Active tent dehumidifier/cooler prevents unmet_dehumidify/unmet_cooling accrual,
     # and STANDBY suppresses empty-tank wattage false alarms.
     active_hw_unmet = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=veg,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.0, 70.0),
-            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 28.0, 72.0),
-            counters=PersistentCounters(last_tick_utc=now - timedelta(minutes=10)),
+            temp_c=27.0,
+            rh_pct=70.0,
+            lung_temp_c=28.0,
+            lung_rh_pct=72.0,
             actuators=(
                 ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),
                 ActuatorStateSnapshot("dehum.tent", ActuatorRole.DEHUMIDIFIER, True),
                 ActuatorStateSnapshot("cooler.tent", ActuatorRole.COOLER, True),
             ),
+            counters=PersistentCounters(last_tick_utc=now - timedelta(minutes=10)),
         )
     )
     assert active_hw_unmet.counters.unmet_demand.unmet_dehumidify_hours == 0.0
     assert active_hw_unmet.counters.unmet_demand.unmet_cooling_hours == 0.0
 
     stby_tank = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(12, 0),
             operating_mode=OperatingMode.STANDBY,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 22.0, 50.0),
+            temp_c=22.0,
+            rh_pct=50.0,
             actuators=(
                 ActuatorStateSnapshot(
                     "hum.tent",
@@ -1034,18 +990,18 @@ def test_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion() ->
     # Non-finite power_w must not poison energy counters; clock jump backwards must not
     # stick auto-tending; pre_dark_purge stays capped by quiet_max_fan_pct.
     inf_power = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 45.0),
+            temp_c=23.0,
+            rh_pct=45.0,
+            actuators=(
+                ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 100.0, math.inf),
+            ),
             counters=PersistentCounters(
                 last_tick_utc=now - timedelta(minutes=5),
                 energy=EnergyCounters(energy_kwh_current_run=1.0, lifetime_energy_kwh=2.0),
-            ),
-            actuators=(
-                ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 100.0, math.inf),
             ),
         )
     )
@@ -1053,26 +1009,27 @@ def test_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion() ->
     assert inf_power.counters.energy.lifetime_energy_kwh == 2.0
 
     clock_back = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 45.0, contact_open=False),
-            config=ControllerConfig(auto_tending_enabled=True),
-            counters=PersistentCounters(last_door_open_utc=now + timedelta(seconds=10)),
+            temp_c=23.0,
+            rh_pct=45.0,
             actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
+            counters=PersistentCounters(last_door_open_utc=now + timedelta(seconds=10)),
+            config=ControllerConfig(auto_tending_enabled=True),
         )
     )
     assert clock_back.status is not ControllerStatus.PAUSED_DOOR_OPEN
 
     quiet_purge = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(22, 50),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 46.0),
+            temp_c=23.0,
+            rh_pct=46.0,
+            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
             config=ControllerConfig(
                 lights_on_time=time(11, 0),
                 pre_dark_purge_minutes=20.0,
@@ -1081,7 +1038,6 @@ def test_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion() ->
                 quiet_hours_end=time(7, 0),
                 quiet_max_fan_pct=40.0,
             ),
-            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
         )
     )
     exh_purge = next(c for c in quiet_purge.commands if c.role is ActuatorRole.EXHAUST_FAN)
@@ -1098,12 +1054,11 @@ def test_canopy_temp_loss_failsafe_during_lights_on() -> None:
     # 1) Full lights-on + quiet hours active: P1 caps light to 70%, holds exhaust >= 60%,
     # overrides quiet-hours cap, and emits canopy_temp_sensor_missing P1 safety event.
     res = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, None, 50.0),
+            temp_c=None,
+            rh_pct=50.0,
             actuators=(
                 ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 100.0),
                 ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
@@ -1139,12 +1094,11 @@ def test_canopy_temp_loss_failsafe_during_lights_on() -> None:
 
     # 2) Already below 70% (phase preset 55% in Early Veg): never raises light, still flags P1
     low_preset = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=veg,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, None, 55.0),
+            temp_c=None,
+            rh_pct=55.0,
             actuators=(
                 ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 55.0),
                 ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
@@ -1161,12 +1115,12 @@ def test_canopy_temp_loss_failsafe_during_lights_on() -> None:
 
     # 3) PPFD closed loop freezes target instead of winding up while temp sensor is lost
     ppfd_frozen = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, None, 50.0, ppfd_umol=250.0),
+            temp_c=None,
+            rh_pct=50.0,
+            ppfd_umol=250.0,
             actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 80.0),),
             counters=PersistentCounters(ppfd_target_dim_pct=80.0),
             config=ControllerConfig(light_intensity_mode=LightIntensityMode.PPFD_TARGET),
@@ -1179,12 +1133,12 @@ def test_canopy_temp_loss_failsafe_during_lights_on() -> None:
 
     # 4) Dark period & Standby: no missing-temp derating event or 60% exhaust floor
     dark = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
+        make_tick(
+            now,
             local_time=time(22, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, None, 50.0),
+            temp_c=None,
+            rh_pct=50.0,
             actuators=(
                 ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),
                 ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
@@ -1197,12 +1151,12 @@ def test_canopy_temp_loss_failsafe_during_lights_on() -> None:
     assert not any(ev.code == "canopy_temp_sensor_missing" for ev in dark.safety_events)
 
     standby = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
+        make_tick(
+            now,
             operating_mode=OperatingMode.STANDBY,
             targets=flower,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, None, 50.0),
+            temp_c=None,
+            rh_pct=50.0,
             actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),),
         )
     )
@@ -1243,10 +1197,8 @@ def test_temp_sensor_dropout_still_enforces_rh_mold_and_akf_ceilings() -> None:
     # 1) Growbox temperature probe dropped (grow_metrics is None) while RH is 82% > ceiling:
     #    P1 botrytis_mold_ceiling, max exhaust purge, P1 dehumidifier, and P1 room demand must fire.
     res_tent = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=late_flower,
             growbox=ZoneEnvironment(
                 ZoneKind.GROWBOX,
@@ -1276,10 +1228,8 @@ def test_temp_sensor_dropout_still_enforces_rh_mold_and_akf_ceilings() -> None:
 
     # 2) Fused tent RH is in band (48%) while lower mold_relative_humidity_pct hits 82% with temp=None.
     res_lower = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=late_flower,
             growbox=ZoneEnvironment(
                 ZoneKind.GROWBOX,
@@ -1295,14 +1245,11 @@ def test_temp_sensor_dropout_still_enforces_rh_mold_and_akf_ceilings() -> None:
     # 3) Lung-Room temperature sensor dropped while room RH is 85% > 65% ceiling:
     #    P1 lung_room_mold_ceiling, 100% KWL emergency purge, and P1 room dehumidifier must fire.
     res_room = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=late_flower,
-            growbox=ZoneEnvironment(
-                ZoneKind.GROWBOX, temperature_c=23.5, relative_humidity_pct=48.0
-            ),
+            temp_c=23.5,
+            rh_pct=48.0,
             lung_room=ZoneEnvironment(
                 ZoneKind.LUNG_ROOM, temperature_c=None, relative_humidity_pct=85.0
             ),
@@ -1339,10 +1286,8 @@ def test_stratified_thermal_override_and_shutoff_engage_exhaust_cooler_and_lung_
     # 1) Fused t_tent = 24.5 °C (in band) while canopy thermal_temperature_c = 31.5 °C (> 30 °C dim start):
     #    Exhaust ramps at P1, tent cooler engages at P1, and Lung-Room AC is requested at P1.
     res_p1 = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
             growbox=ZoneEnvironment(
                 ZoneKind.GROWBOX,
@@ -1375,10 +1320,8 @@ def test_stratified_thermal_override_and_shutoff_engage_exhaust_cooler_and_lung_
     # 2) Stratified P0 thermal_shutoff_active (t_tent = 24.5 °C in band, canopy = 36.0 °C >= 35.0 °C):
     #    Light OFF (P0), exhaust max purge (P0), tent cooler ON (P0), Lung-Room AC ON (P1).
     res_p0 = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
             growbox=ZoneEnvironment(
                 ZoneKind.GROWBOX,
@@ -1414,10 +1357,8 @@ def test_stratified_thermal_override_and_shutoff_engage_exhaust_cooler_and_lung_
     # 3) Edge case: high_temp_override with thermal_dim_start_c <= temp_band.high so
     #    proportional == 0 while can_vent_cool is True still engages P1 max exhaust.
     res_edge = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
+        make_tick(
+            now,
             targets=flower,
             growbox=ZoneEnvironment(
                 ZoneKind.GROWBOX,
@@ -1451,12 +1392,11 @@ def test_headline_status_strict_priority_order_failsafe_and_pre_dark_purge() -> 
 
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
-    held_snap = TickSnapshot(
-        now_utc=now,
-        local_time=time(12, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
+    held_snap = make_tick(
+        now,
         targets=flower,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, None, 50.0),
+        temp_c=None,
+        rh_pct=50.0,
         actuators=(
             ActuatorStateSnapshot(
                 "fan.circ",
@@ -1529,13 +1469,7 @@ def test_headline_status_strict_priority_order_failsafe_and_pre_dark_purge() -> 
     assert prio_hold is PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
 
     # 2) P2 pre_dark_purge outranks P3 active dehumidification/cooling actions.
-    plain_snap = TickSnapshot(
-        now_utc=now,
-        local_time=time(17, 45),
-        operating_mode=OperatingMode.AUTOPILOT,
-        targets=flower,
-        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 56.0),
-    )
+    plain_snap = make_tick(now, local_time=time(17, 45), targets=flower, temp_c=24.5, rh_pct=56.0)
     status_purge, reason_purge, prio_purge = resolve_headline_status(
         HeadlineSignals(
             snapshot=plain_snap,

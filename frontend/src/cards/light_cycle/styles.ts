@@ -21,26 +21,8 @@ export const LIGHT_CYCLE_STYLES = css`
   .lc-phase-badge {
     color: var(--primary-text-color);
   }
-  .lc-genetics-badge {
-    background: color-mix(in srgb, #10b981 12%, transparent);
-    border-color: color-mix(in srgb, #10b981 36%, transparent);
-    --mdc-icon-size: 14px;
-  }
-  .lc-genetics-badge.is-auto {
-    background: color-mix(in srgb, #8b5cf6 12%, transparent);
-    border-color: color-mix(in srgb, #8b5cf6 38%, transparent);
-  }
-  .lc-genetics-badge ha-icon,
-  .lc-chip.is-genetics ha-icon {
-    --mdc-icon-size: 14px;
-    color: color-mix(in srgb, #10b981 70%, var(--primary-text-color));
-  }
-  .lc-genetics-badge.is-auto ha-icon,
-  .lc-chip.is-genetics.is-auto ha-icon {
-    color: color-mix(in srgb, #8b5cf6 74%, var(--primary-text-color));
-  }
 
-  /* ── Tier 1: Top Active Alerts / Overrides Stack (builds on KC_ALERT_STYLES .kc-alerts / .kc-alert-banner) ── */
+  /* ── Tier 1: Top Active Alerts / Overrides Stack (builds on KC_ALERT_BANNER_STYLES) ── */
 
   /* ── Tier 2: Primary Status & Countdown Row ─────────────────────────────── */
   .lc-status-row {
@@ -90,22 +72,16 @@ export const LIGHT_CYCLE_STYLES = css`
   .lc-timeline {
     width: 100%;
     user-select: none;
+    --kc-x-tick-h: 5px;
+    --kc-x-axis-gap: 2px;
+  }
+  .lc-timeline .kc-x-ticks {
+    margin-top: 3px;
   }
   .lc-now-track {
     position: relative;
     height: 22px;
     margin-bottom: 9px;
-  }
-  .lc-sr-live {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-    border: 0;
   }
   .lc-now-lbl {
     position: absolute;
@@ -266,48 +242,6 @@ export const LIGHT_CYCLE_STYLES = css`
     background: #9575cd;
   }
 
-  /* Pixel-Aligned Hour Ticks & Axis Labels */
-  .lc-ticks-row {
-    position: relative;
-    width: 100%;
-    height: 5px;
-    margin-top: 3px;
-  }
-  .lc-tick {
-    position: absolute;
-    top: 0;
-    width: 1px;
-    height: 5px;
-    background: var(--divider-color, rgba(127, 127, 127, 0.55));
-  }
-  .lc-tick.is-end {
-    transform: translateX(-1px);
-  }
-  .lc-axis-row {
-    position: relative;
-    width: 100%;
-    height: 16px;
-    margin-top: 2px;
-    font-size: var(--kc-font-xs);
-    line-height: 1.25;
-    color: var(--secondary-text-color);
-    font-variant-numeric: tabular-nums;
-  }
-  .lc-axis-lbl {
-    position: absolute;
-    top: 0;
-    white-space: nowrap;
-  }
-  .lc-axis-lbl.is-start {
-    left: 0;
-  }
-  .lc-axis-lbl.is-mid {
-    transform: translateX(-50%);
-  }
-  .lc-axis-lbl.is-end {
-    right: 0;
-  }
-
   /* ── Tier 4a: Live Telemetry & Identity Row ─────────────────────────────── */
   .lc-live-row {
     display: flex;
@@ -317,22 +251,27 @@ export const LIGHT_CYCLE_STYLES = css`
     margin-top: 10px;
   }
   .lc-chip {
-    min-height: 26px;
-    padding: 4px 10px 2px;
-    line-height: 1.2;
+    padding-inline: 10px;
     color: var(--secondary-text-color);
     font-family: inherit;
+  }
+  .lc-chip.is-compact {
+    padding-inline: 8px;
   }
   .lc-chip ha-icon {
     --mdc-icon-size: 15px;
     color: var(--secondary-text-color);
   }
-  .lc-chip .lc-open-hint {
+  .lc-chip.is-compact ha-icon {
+    --mdc-icon-size: 14px;
+  }
+  .lc-chip ha-icon.kc-drill-icon {
     --mdc-icon-size: 12px;
+    color: var(--secondary-text-color);
     opacity: 0.55;
     margin-left: 1px;
   }
-  button.lc-chip:hover .lc-open-hint {
+  button.lc-chip:hover ha-icon.kc-drill-icon {
     opacity: 0.95;
     color: var(--primary-color, #03a9f4);
   }
@@ -341,9 +280,16 @@ export const LIGHT_CYCLE_STYLES = css`
     border-color: color-mix(in srgb, #10b981 36%, transparent);
     color: var(--primary-text-color);
   }
+  .lc-chip.is-genetics ha-icon {
+    --mdc-icon-size: 14px;
+    color: color-mix(in srgb, #10b981 70%, var(--primary-text-color));
+  }
   .lc-chip.is-genetics.is-auto {
     background: color-mix(in srgb, #8b5cf6 12%, transparent);
     border-color: color-mix(in srgb, #8b5cf6 38%, transparent);
+  }
+  .lc-chip.is-genetics.is-auto ha-icon {
+    color: color-mix(in srgb, #8b5cf6 74%, var(--primary-text-color));
   }
   .lc-chip.is-guard {
     background: color-mix(in srgb, #5c6bc0 12%, transparent);
@@ -362,20 +308,6 @@ export const LIGHT_CYCLE_STYLES = css`
   }
   .lc-chip.is-lamp.is-on ha-icon:first-child {
     color: var(--kc-warn-accent);
-  }
-  .lc-chip.is-lamp.is-warn {
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 14%, transparent);
-    border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 48%, transparent);
-  }
-  .lc-chip.is-lamp.is-warn ha-icon:first-child {
-    color: var(--kc-warn-accent);
-  }
-  .lc-chip.is-lamp.is-danger {
-    background: color-mix(in srgb, var(--error-color, #e53935) 14%, transparent);
-    border-color: color-mix(in srgb, var(--error-color, #e53935) 50%, transparent);
-  }
-  .lc-chip.is-lamp.is-danger ha-icon:first-child {
-    color: var(--error-color, #e53935);
   }
 
   /* ── Tier 4b: Lightweight Timeline Legend ───────────────────────────────── */
@@ -434,11 +366,11 @@ export const LIGHT_CYCLE_STYLES = css`
     color: var(--primary-text-color);
     background: var(--kc-hover-bg);
   }
-  .lc-legend-btn .lc-open-hint {
+  .lc-legend-btn .kc-drill-icon {
     --mdc-icon-size: 11px;
     opacity: 0.5;
   }
-  .lc-legend-btn:hover .lc-open-hint {
+  .lc-legend-btn:hover .kc-drill-icon {
     opacity: 0.95;
     color: var(--primary-color, #03a9f4);
   }
@@ -494,7 +426,6 @@ export const LIGHT_CYCLE_STYLES = css`
 
   @media (prefers-reduced-motion: reduce) {
     .lc-now-lbl,
-    button.lc-chip,
     .lc-legend-btn {
       transition: none;
     }

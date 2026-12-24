@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-
-import { esc } from "../src/cards/field_guide/live.ts";
 import {
   absHumidityGm3,
   bandClass,
@@ -19,6 +17,7 @@ import {
   tentBandCompare,
   vpdStatus,
 } from "../src/cards/field_guide/physics.ts";
+import { escapeHtml } from "../src/markdown.ts";
 import type { TentContext } from "../src/types.ts";
 import { loadFieldGuideLocale } from "./dom_helper.ts";
 
@@ -109,10 +108,10 @@ test("physics helpers match psychrometric, RO-mix, and calculator expectations",
 
 test("esc escapes all five HTML metacharacters including single quotes", () => {
   assert.equal(
-    esc(`<tag attr="a" single='b'>&`),
+    escapeHtml(`<tag attr="a" single='b'>&`),
     "&lt;tag attr=&quot;a&quot; single=&#39;b&#39;&gt;&amp;",
   );
-  assert.equal(esc(null), "");
+  assert.equal(escapeHtml(null), "");
 });
 
 test("calcMetrics clamps non-positive RH cleanly without NaN or Infinity", () => {

@@ -24,6 +24,13 @@ from .models import (
     ZoneKind,
 )
 
+_LUNG_ROOM_APPLIANCE_POLICY: Final[tuple[float, float, str, str]] = (
+    DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
+    DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS,
+    "lung_room_actuator_no_power",
+    "lung_room_actuator_zero_wattage_while_active",
+)
+
 # (zone, role) -> (min_watts, settle_s, code_base, message_key). Growbox lights and
 # humidifier/dehumidifier are excluded here because dedicated guards handle them.
 _ACTUATOR_POWER_FAULT_POLICIES: Final[
@@ -60,32 +67,34 @@ _ACTUATOR_POWER_FAULT_POLICIES: Final[
             "lung_room_actuator_no_power",
             "lung_room_actuator_zero_wattage_while_active",
         ),
-        (ZoneKind.LUNG_ROOM, ActuatorRole.DEHUMIDIFIER): (
-            DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
-            DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS,
-            "lung_room_actuator_no_power",
-            "lung_room_actuator_zero_wattage_while_active",
-        ),
-        (ZoneKind.LUNG_ROOM, ActuatorRole.HUMIDIFIER): (
-            DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
-            DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS,
-            "lung_room_actuator_no_power",
-            "lung_room_actuator_zero_wattage_while_active",
-        ),
-        (ZoneKind.LUNG_ROOM, ActuatorRole.COOLER): (
-            DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
-            DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS,
-            "lung_room_actuator_no_power",
-            "lung_room_actuator_zero_wattage_while_active",
-        ),
-        (ZoneKind.LUNG_ROOM, ActuatorRole.HEATER): (
-            DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
-            DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS,
-            "lung_room_actuator_no_power",
-            "lung_room_actuator_zero_wattage_while_active",
-        ),
+        (ZoneKind.LUNG_ROOM, ActuatorRole.DEHUMIDIFIER): _LUNG_ROOM_APPLIANCE_POLICY,
+        (ZoneKind.LUNG_ROOM, ActuatorRole.HUMIDIFIER): _LUNG_ROOM_APPLIANCE_POLICY,
+        (ZoneKind.LUNG_ROOM, ActuatorRole.COOLER): _LUNG_ROOM_APPLIANCE_POLICY,
+        (ZoneKind.LUNG_ROOM, ActuatorRole.HEATER): _LUNG_ROOM_APPLIANCE_POLICY,
     }
 )
+
+
+def _eligible_power_w(
+    act: ActuatorStateSnapshot,
+    now_utc: datetime,
+    settle_seconds: float,
+) -> float | None:
+    """Return finite wattage when actuator is on, unheld, unshared, and past settle delay."""
+    if (
+        not act.is_on
+        or act.power_sensor_shared
+        or act.is_held_or_excluded(now_utc)
+        or act.power_w is None
+        or not math.isfinite(act.power_w)
+    ):
+        return None
+    if (
+        act.last_changed_at is not None
+        and (now_utc - act.last_changed_at).total_seconds() < settle_seconds
+    ):
+        return None
+    return act.power_w
 
 
 def evaluate_actuator_power_faults(
@@ -102,25 +111,12 @@ def evaluate_actuator_power_faults(
         policy = _ACTUATOR_POWER_FAULT_POLICIES.get((zone, act.role))
         if policy is None:
             continue
-        if (
-            not act.is_on
-            or act.power_sensor_shared
-            or act.power_w is None
-            or not math.isfinite(act.power_w)
-            or act.excluded
-        ):
-            continue
-        if act.manual_hold_until is not None and act.manual_hold_until > now_utc:
-            continue
         cmd = cmd_by_id.get(act.actuator_id)
         if cmd is None or not cmd.turn_on or (cmd.level_pct is not None and cmd.level_pct <= 0.0):
             continue
         min_watts, settle_seconds, code_base, message_key = policy
-        if act.last_changed_at is not None and (
-            (now_utc - act.last_changed_at).total_seconds() < settle_seconds
-        ):
-            continue
-        if act.power_w < min_watts:
+        power_w = _eligible_power_w(act, now_utc, settle_seconds)
+        if power_w is not None and power_w < min_watts:
             events.append(
                 SafetyEvent(
                     code=code_base,
@@ -141,21 +137,10 @@ def check_empty_tank_wattage(
     """Detect humidifier/dehumidifier empty-tank faults via smart-plug wattage."""
     fault_ids: set[str] = set()
     for act in actuators:
-        if (
-            act.role in (ActuatorRole.HUMIDIFIER, ActuatorRole.DEHUMIDIFIER)
-            and act.is_on
-            and not act.power_sensor_shared
-            and not act.excluded
-            and not (act.manual_hold_until is not None and act.manual_hold_until > now_utc)
-            and act.power_w is not None
-            and math.isfinite(act.power_w)
-            and act.power_w < DEFAULT_EMPTY_TANK_MIN_WATTS
-            and (
-                act.last_changed_at is None
-                or (now_utc - act.last_changed_at).total_seconds()
-                >= DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS
-            )
-        ):
+        if act.role not in (ActuatorRole.HUMIDIFIER, ActuatorRole.DEHUMIDIFIER):
+            continue
+        power_w = _eligible_power_w(act, now_utc, DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS)
+        if power_w is not None and power_w < DEFAULT_EMPTY_TANK_MIN_WATTS:
             fault_ids.add(act.actuator_id)
             safety_events.append(
                 SafetyEvent(

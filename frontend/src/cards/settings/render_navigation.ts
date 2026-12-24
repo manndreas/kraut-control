@@ -7,6 +7,7 @@
 import { html, nothing, type TemplateResult } from "lit";
 
 import type { SettingsGroupPayload, SettingsGrowboxPayload } from "../../types.ts";
+import { handleRovingTabKeydown } from "../shared.ts";
 import {
   type ActiveLimitJumpItem,
   findSharedLungRoomForGroup,
@@ -18,7 +19,7 @@ import {
 import type { SettingsTranslate } from "./portability_controller.ts";
 import { renderUnconfiguredGroups } from "./render_sections.ts";
 
-export interface TopChromeContext {
+interface TopChromeContext {
   showHeader: boolean;
   integrationUrl?: string;
   scopeOptions: readonly SettingsScopeOption[];
@@ -31,7 +32,7 @@ export interface TopChromeContext {
   onDeepLinkClick: (ev: MouseEvent, path: string) => void;
 }
 
-export interface SearchToolbarContext {
+interface SearchToolbarContext {
   query: string;
   showExpert: boolean;
   hiddenExpertCount: number;
@@ -43,9 +44,17 @@ export interface SearchToolbarContext {
   onToggleExpert: () => void;
 }
 
-export interface CategoryRailContext {
-  growbox: SettingsGrowboxPayload;
-  sharedLungRooms: readonly SharedLungRoomScope[];
+export interface RailData {
+  navBuckets: {
+    bucket: ReturnType<typeof orderGroupsIntoBuckets>[number]["bucket"];
+    groups: SettingsGroupPayload[];
+  }[];
+  sharedLungRoomJump: SharedLungRoomScope | null;
+  tabIds: string[];
+}
+
+interface CategoryRailContext {
+  railData: RailData;
   activeNavId: string;
   scopeModifiedCount: number;
   scopeActiveLimitCount: number;
@@ -62,27 +71,19 @@ function handleRailKeydown(
   activeNavId: string,
   onSelectNav: (navId: string) => void,
 ): void {
-  if (ev.altKey || ev.ctrlKey || ev.metaKey || navIds.length === 0) return;
-  const idx = navIds.indexOf(activeNavId);
-  const current = Math.max(idx, 0);
-  let nextIdx = -1;
-  if (ev.key === "ArrowDown" || ev.key === "ArrowRight") {
-    nextIdx = (current + 1) % navIds.length;
-  } else if (ev.key === "ArrowUp" || ev.key === "ArrowLeft") {
-    nextIdx = (current - 1 + navIds.length) % navIds.length;
-  } else if (ev.key === "Home") {
-    nextIdx = 0;
-  } else if (ev.key === "End") {
-    nextIdx = navIds.length - 1;
-  } else {
-    return;
-  }
-  ev.preventDefault();
-  const nextId = navIds[nextIdx];
-  onSelectNav(nextId);
+  const currentKey = navIds.includes(activeNavId) ? activeNavId : navIds[0];
+  if (!currentKey) return;
   const tablist = ev.currentTarget as HTMLElement | null;
-  const targetBtn = tablist?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[nextIdx];
-  targetBtn?.focus();
+  handleRovingTabKeydown(
+    ev,
+    navIds,
+    currentKey,
+    (nextId, nextIdx) => {
+      onSelectNav(nextId);
+      tablist?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[nextIdx]?.focus();
+    },
+    "both",
+  );
 }
 
 function renderScopeActions(ctx: TopChromeContext): TemplateResult {
@@ -125,7 +126,7 @@ function renderScopeActions(ctx: TopChromeContext): TemplateResult {
           ? html`
               <button
                 type="button"
-                class="sh-link-btn ${drawerOpen ? "is-active" : ""}"
+                class="kc-btn-secondary sh-link-btn ${drawerOpen ? "is-active" : ""}"
                 aria-expanded=${drawerOpen ? "true" : "false"}
                 aria-controls=${drawerOpen ? `sh-drawer-${activeGrowbox.entry_id}` : nothing}
                 aria-label=${
@@ -146,7 +147,7 @@ function renderScopeActions(ctx: TopChromeContext): TemplateResult {
         integrationUrl
           ? html`
               <a
-                class="sh-link-btn"
+                class="kc-btn-secondary sh-link-btn"
                 href=${integrationUrl}
                 @click=${(ev: MouseEvent) => onDeepLinkClick(ev, integrationUrl)}
               >
@@ -291,24 +292,18 @@ export function renderActiveLimitsBanner(
   `;
 }
 
-function collectRailData(ctx: CategoryRailContext): {
-  navBuckets: {
-    bucket: ReturnType<typeof orderGroupsIntoBuckets>[number]["bucket"];
-    groups: SettingsGroupPayload[];
-  }[];
-  sharedLungRoomJump: SharedLungRoomScope | null;
-  tabIds: string[];
-} {
-  const buckets = orderGroupsIntoBuckets(ctx.growbox.groups);
+export function collectRailData(
+  growbox: SettingsGrowboxPayload,
+  sharedLungRooms: readonly SharedLungRoomScope[],
+  scopeActiveLimitCount: number,
+): RailData {
+  const buckets = orderGroupsIntoBuckets(growbox.groups);
   let sharedLungRoomJump: SharedLungRoomScope | null = null;
-  const navBuckets: {
-    bucket: ReturnType<typeof orderGroupsIntoBuckets>[number]["bucket"];
-    groups: SettingsGroupPayload[];
-  }[] = [];
+  const navBuckets: RailData["navBuckets"] = [];
   for (const { bucket, groups } of buckets) {
     const ownGroups: SettingsGroupPayload[] = [];
     for (const grp of groups) {
-      const sharedLr = findSharedLungRoomForGroup(grp, ctx.sharedLungRooms);
+      const sharedLr = findSharedLungRoomForGroup(grp, sharedLungRooms);
       if (sharedLr) {
         sharedLungRoomJump = sharedLr;
       } else {
@@ -321,7 +316,7 @@ function collectRailData(ctx: CategoryRailContext): {
   }
 
   const tabIds: string[] = [];
-  if (ctx.scopeActiveLimitCount > 0) tabIds.push("limits");
+  if (scopeActiveLimitCount > 0) tabIds.push("limits");
   tabIds.push("changed");
   for (const { groups } of navBuckets) {
     for (const grp of groups) {
@@ -332,9 +327,16 @@ function collectRailData(ctx: CategoryRailContext): {
 }
 
 export function renderCategoryRail(ctx: CategoryRailContext): TemplateResult {
-  const { t, activeNavId, scopeModifiedCount, scopeActiveLimitCount, onSelectNav, onSelectScope } =
-    ctx;
-  const { navBuckets, sharedLungRoomJump, tabIds } = collectRailData(ctx);
+  const {
+    t,
+    railData,
+    activeNavId,
+    scopeModifiedCount,
+    scopeActiveLimitCount,
+    onSelectNav,
+    onSelectScope,
+  } = ctx;
+  const { navBuckets, sharedLungRoomJump, tabIds } = railData;
 
   return html`
     <aside class="sh-rail" aria-label=${t("nav_categories_label")}>
@@ -448,9 +450,16 @@ export function renderCategoryRail(ctx: CategoryRailContext): TemplateResult {
 }
 
 export function renderMobileCategoryBar(ctx: CategoryRailContext): TemplateResult {
-  const { t, activeNavId, scopeModifiedCount, scopeActiveLimitCount, onSelectNav, onSelectScope } =
-    ctx;
-  const { navBuckets, sharedLungRoomJump } = collectRailData(ctx);
+  const {
+    t,
+    railData,
+    activeNavId,
+    scopeModifiedCount,
+    scopeActiveLimitCount,
+    onSelectNav,
+    onSelectScope,
+  } = ctx;
+  const { navBuckets, sharedLungRoomJump } = railData;
 
   return html`
     <div class="sh-mobile-nav">
@@ -502,7 +511,7 @@ export function renderMobileCategoryBar(ctx: CategoryRailContext): TemplateResul
             ? html`
                 <button
                   type="button"
-                  class="sh-link-btn"
+                  class="kc-btn-secondary sh-link-btn"
                   data-jump-scope=${sharedLungRoomJump.scopeId}
                   @click=${() => onSelectScope(sharedLungRoomJump.scopeId)}
                 >

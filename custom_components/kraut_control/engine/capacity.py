@@ -7,6 +7,9 @@ from dataclasses import dataclass, replace
 from typing import Final
 
 from ..const import (
+    CLIMATE_RH_EXCESS_TRIGGER_PCT,
+    CLIMATE_TEMP_ERR_TRIGGER_C,
+    CLIMATE_VPD_ERR_DRY_TRIGGER_KPA,
     DEFAULT_APPLIANCE_SATURATION_SECONDS,
     DEFAULT_OVERSIZING_EXHAUST_MIN_LIT_HOURS,
     DEFAULT_OVERSIZING_EXHAUST_MIN_RATIO,
@@ -24,11 +27,6 @@ from .models import (
     LimitedActuatorSummary,
     PersistentCounters,
     RoleLoadCounters,
-)
-from .timers import (
-    CLIMATE_RH_EXCESS_TRIGGER_PCT,
-    CLIMATE_TEMP_ERR_TRIGGER_C,
-    CLIMATE_VPD_ERR_DRY_TRIGGER_KPA,
     advance_hysteresis_timer,
 )
 
@@ -47,11 +45,18 @@ _BINARY_APPLIANCE_ROLE_KEYS: Final[frozenset[str]] = frozenset(
     r.value for r in _BINARY_APPLIANCE_ROLES
 )
 LUNG_ROOM_ROLE_LOAD_PREFIX: Final = "lung_room:"
+ROOM_ASSIST_SATURATION_PREFIX: Final = "room_assist:"
+_EMPTY_ROLE_LOAD: Final = RoleLoadCounters()
 
 
 def lung_room_role_load_key(role: ActuatorRole) -> str:
     """Return the dedicated Lung-Room key for ``role_load`` and ``capacity_states``."""
     return f"{LUNG_ROOM_ROLE_LOAD_PREFIX}{role.value}"
+
+
+def room_assist_saturation_key(role: ActuatorRole) -> str:
+    """Return the saturation timer key for Lung-Room assist on ``role``."""
+    return f"{ROOM_ASSIST_SATURATION_PREFIX}{role.value}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,10 +132,7 @@ class LungAssistCapacityOutcome:
     role_load: tuple[tuple[str, RoleLoadCounters], ...]
     saturation_active_seconds: tuple[tuple[str, float], ...]
     capacity_states: tuple[tuple[str, CapacityState], ...]
-    suppress_unmet_cool_rollback: bool = False
-    suppress_unmet_heat_rollback: bool = False
-    suppress_unmet_dehum_rollback: bool = False
-    suppress_unmet_hum_rollback: bool = False
+    suppress_unmet_rollback_roles: frozenset[ActuatorRole] = frozenset()
 
 
 def is_appliance_oversized(rl: RoleLoadCounters, *, observed_hours: float) -> bool:
@@ -202,11 +204,9 @@ def _appliance_error_persists(
         return rh_excess >= CLIMATE_RH_EXCESS_TRIGGER_PCT or (
             vpd_control_active and vpd_err <= -CLIMATE_VPD_ERR_DRY_TRIGGER_KPA
         )
-    if role is ActuatorRole.HUMIDIFIER:
-        return rh_deficit >= CLIMATE_RH_EXCESS_TRIGGER_PCT or (
-            vpd_control_active and vpd_err >= CLIMATE_VPD_ERR_DRY_TRIGGER_KPA
-        )
-    return False
+    return rh_deficit >= CLIMATE_RH_EXCESS_TRIGGER_PCT or (
+        vpd_control_active and vpd_err >= CLIMATE_VPD_ERR_DRY_TRIGGER_KPA
+    )
 
 
 def _appliance_overshot_opposite(role: ActuatorRole, signals: CapacityTickSignals) -> bool:
@@ -216,23 +216,7 @@ def _appliance_overshot_opposite(role: ActuatorRole, signals: CapacityTickSignal
         return signals.temp_err < 0.0
     if role is ActuatorRole.HUMIDIFIER:
         return signals.need_drying
-    if role is ActuatorRole.DEHUMIDIFIER:
-        return signals.need_humidifying
-    return False
-
-
-def _is_nonempty_role_load(rl: RoleLoadCounters) -> bool:
-    return (
-        rl.demand_hours > 0.0
-        or rl.saturated_hours > 0.0
-        or rl.user_capped_hours > 0.0
-        or rl.idle_overshoot_hours > 0.0
-        or rl.thermal_dimming_hours > 0.0
-        or rl.cycles > 0
-        or rl.cycle_guard_hits > 0
-        or rl.lights_on_min_hours > 0.0
-        or rl.lights_on_hours > 0.0
-    )
+    return signals.need_humidifying
 
 
 def _update_binary_appliance_role(
@@ -282,18 +266,15 @@ def _update_binary_appliance_role(
         active=sat_eligible,
         dt_seconds=signals.dt_seconds,
     )
-    updated = RoleLoadCounters(
+    updated = replace(
+        rl,
         demand_hours=round(rl.demand_hours + (dt_hours if active_demand else 0.0), 4),
         saturated_hours=round(rl.saturated_hours + (dt_hours if is_saturated else 0.0), 4),
-        user_capped_hours=rl.user_capped_hours,
         idle_overshoot_hours=round(
             rl.idle_overshoot_hours + (dt_hours if in_guard_overshoot else 0.0), 4
         ),
-        thermal_dimming_hours=rl.thermal_dimming_hours,
         cycles=rl.cycles + new_cycles,
         cycle_guard_hits=rl.cycle_guard_hits + new_guard_hits,
-        lights_on_min_hours=rl.lights_on_min_hours,
-        lights_on_hours=rl.lights_on_hours,
     )
     if is_saturated:
         state: CapacityState = "at_capacity"
@@ -333,7 +314,8 @@ def _evaluate_exhaust_capacity(
         and signals.climate_conflict is None
         and exh_role not in any_limited_roles
     )
-    updated = RoleLoadCounters(
+    updated = replace(
+        rl,
         demand_hours=round(
             rl.demand_hours + (dt_hours if signals.exhaust_above_baseline else 0.0), 4
         ),
@@ -341,10 +323,6 @@ def _evaluate_exhaust_capacity(
         user_capped_hours=round(
             rl.user_capped_hours + (dt_hours if signals.exhaust_user_capped else 0.0), 4
         ),
-        idle_overshoot_hours=rl.idle_overshoot_hours,
-        thermal_dimming_hours=rl.thermal_dimming_hours,
-        cycles=rl.cycles,
-        cycle_guard_hits=rl.cycle_guard_hits,
         lights_on_min_hours=round(
             rl.lights_on_min_hours
             + (dt_hours if (signals.is_lights_on and signals.exhaust_at_min_in_band) else 0.0),
@@ -392,7 +370,7 @@ def _evaluate_light_and_circulation_capacity(
                 4,
             ),
         )
-        if _is_nonempty_role_load(updated_light):
+        if updated_light != _EMPTY_ROLE_LOAD:
             next_load[light_key] = updated_light
         if light_key in relevant_limited:
             states[light_key] = "user_limited"
@@ -408,7 +386,7 @@ def _evaluate_light_and_circulation_capacity(
                 rl.user_capped_hours + (dt_hours if signals.circ_user_capped else 0.0), 4
             ),
         )
-        if _is_nonempty_role_load(updated_circ):
+        if updated_circ != _EMPTY_ROLE_LOAD:
             next_load[circ_key] = updated_circ
         if circ_key in relevant_limited:
             states[circ_key] = "user_limited"
@@ -466,7 +444,7 @@ def evaluate_capacity_diagnostics(
             any_limited_roles=any_limited,
             observed_hours=observed_hours,
         )
-        if _is_nonempty_role_load(updated_rl):
+        if updated_rl != _EMPTY_ROLE_LOAD:
             next_load[role.value] = updated_rl
         if sat_sec > 0.0:
             next_sat[role.value] = sat_sec
@@ -483,7 +461,7 @@ def evaluate_capacity_diagnostics(
             relevant_limited_roles=relevant_limited,
             observed_hours=observed_hours,
         )
-        if _is_nonempty_role_load(updated_exh):
+        if updated_exh != _EMPTY_ROLE_LOAD:
             next_load[exh_key] = updated_exh
         if exh_state != "ok":
             states[exh_key] = exh_state
@@ -533,12 +511,12 @@ def reconcile_lung_assist_capacity(
         (ActuatorRole.DEHUMIDIFIER, inp.dehum_assisted, inp.req_dehum),
         (ActuatorRole.HUMIDIFIER, inp.hum_assisted, inp.req_hum),
     )
-    suppress_rollback: dict[ActuatorRole, bool] = {}
+    suppress_rollback: set[ActuatorRole] = set()
     vent_demand_credited = False
     vent_sat_credited = False
 
     for role, assisted, requested in axes:
-        timer_key = f"room_assist:{role.value}"
+        timer_key = room_assist_saturation_key(role)
         has_dedicated_appliance = role in inp.active_roles
         err_persists = _appliance_error_persists(
             role,
@@ -606,14 +584,11 @@ def reconcile_lung_assist_capacity(
                     vent_sat_credited = True
                 if state_map.get(vent_key) != "user_limited":
                     state_map[vent_key] = "at_capacity"
-                suppress_rollback[role] = True
+                suppress_rollback.add(role)
 
     return LungAssistCapacityOutcome(
-        role_load=tuple(sorted((k, v) for k, v in load_map.items() if _is_nonempty_role_load(v))),
+        role_load=tuple(sorted((k, v) for k, v in load_map.items() if v != _EMPTY_ROLE_LOAD)),
         saturation_active_seconds=tuple(sorted((k, v) for k, v in sat_map.items() if v > 0.0)),
         capacity_states=tuple(sorted(state_map.items())),
-        suppress_unmet_cool_rollback=suppress_rollback.get(ActuatorRole.COOLER, False),
-        suppress_unmet_heat_rollback=suppress_rollback.get(ActuatorRole.HEATER, False),
-        suppress_unmet_dehum_rollback=suppress_rollback.get(ActuatorRole.DEHUMIDIFIER, False),
-        suppress_unmet_hum_rollback=suppress_rollback.get(ActuatorRole.HUMIDIFIER, False),
+        suppress_unmet_rollback_roles=frozenset(suppress_rollback),
     )

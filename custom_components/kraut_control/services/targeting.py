@@ -32,6 +32,33 @@ def _strict_float(value: Any) -> float:
     return float(vol.Coerce(float)(value))
 
 
+def _opt_str(data: Mapping[str, Any], key: str, *, strip: bool = False) -> str | None:
+    """Return stringified optional field value (optionally stripped) or ``None``."""
+    raw = data.get(key)
+    if raw is None:
+        return None
+    text = str(raw)
+    return text.strip() if strip else text
+
+
+def _opt_int(data: Mapping[str, Any], key: str) -> int | None:
+    """Return ``int`` optional field value or ``None``."""
+    raw = data.get(key)
+    return int(raw) if raw is not None else None
+
+
+def _opt_float(data: Mapping[str, Any], key: str) -> float | None:
+    """Return ``float`` optional field value or ``None``."""
+    raw = data.get(key)
+    return float(raw) if raw is not None else None
+
+
+def _opt_str_list(data: Mapping[str, Any], key: str) -> list[str] | None:
+    """Return ``list[str]`` optional field value when provided as a list, else ``None``."""
+    raw = data.get(key)
+    return [str(item) for item in raw] if isinstance(raw, list) else None
+
+
 def _loaded_coordinators(hass: HomeAssistant) -> dict[str, KrautControlCoordinator]:
     loaded: dict[str, KrautControlCoordinator] = {}
     for entry in hass.config_entries.async_entries(DOMAIN):

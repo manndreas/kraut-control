@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 
 from homeassistant.config_entries import ConfigSubentry
 
-from ....coercion import safe_enum, safe_float
+from ....coercion import opt_float, safe_enum, safe_float
 from ....const import (
     CONF_BINDING_CONTROL_ENTITY,
     CONF_BINDING_MODE_SELECT,
@@ -64,18 +63,17 @@ from ....const import (
     IRRIGATION_MODE_INTERVAL,
 )
 from ....engine import SubstrateType, get_substrate_profile
-from ....i18n import format_number, t, t_or
-from ....identifiers import config_entry_unique_id, entry_display_name
+from ....i18n import format_band, format_number, format_unit, t, t_or
+from ....identifiers import config_entry_unique_id, entry_display_name, friendly_entity_name
 from ...schemas import SettingsGroupPayload, SettingsRowItem
-from ..common import _friendly_name
 from .groups_hardware import GROUP_SPEC_BY_KEY
 from .rows_live import (
     EntryHubCtx,
+    build_entity_ref_row,
     build_live_number_row,
     build_live_switch_row,
     finalize_group,
     fmt_hhmm_str,
-    fmt_num_unit,
     format_entity_list,
     make_row,
     quiet_window_hint,
@@ -271,7 +269,7 @@ def build_lung_room_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
     if policy_raw == "apply_baseline_preset":
         preset = str(d.get(CONF_STANDBY_BASELINE_PRESET, DEFAULT_STANDBY_BASELINE_PRESET))
         fan_pct = safe_float(d.get(CONF_STANDBY_BASELINE_FAN_PCT), DEFAULT_STANDBY_BASELINE_FAN_PCT)
-        pol_val = f"{pol_val} ({preset} / {fmt_num_unit(fan_pct, '%', ctx.lang, decimals=0)})"
+        pol_val = f"{pol_val} ({preset} / {format_unit(fan_pct, '%', ctx.lang, decimals=0)})"
     rows.append(
         make_row(
             ctx,
@@ -341,7 +339,7 @@ def _build_irrigation_zone_rows(
             key="irrigation_zone_mode",
             row_id=f"{ctx.entry.entry_id}:irr:{sid}:mode",
             value_display=(
-                f"{_friendly_name(ctx.hass, act_eid) if act_eid else ctx.hub['values']['not_set']}"
+                f"{friendly_entity_name(ctx.hass, act_eid) if act_eid else ctx.hub['values']['not_set']}"
                 f" · {sub_label} · {mode_label}"
             ),
             is_modified=False,
@@ -352,27 +350,17 @@ def _build_irrigation_zone_rows(
     ]
 
     vwc_eid = str(d.get(CONF_SOIL_MOISTURE_SENSOR) or "").strip()
-    custom_lo = d.get(CONF_CUSTOM_VWC_LOW_PCT)
-    custom_hi = d.get(CONF_CUSTOM_VWC_HIGH_PCT)
-    custom_band: tuple[float, float] | None = None
-    if (
-        isinstance(custom_lo, (int, float))
-        and not isinstance(custom_lo, bool)
-        and isinstance(custom_hi, (int, float))
-        and not isinstance(custom_hi, bool)
-        and math.isfinite(float(custom_lo))
-        and math.isfinite(float(custom_hi))
-    ):
-        custom_band = (float(custom_lo), float(custom_hi))
+    custom_lo = opt_float(d.get(CONF_CUSTOM_VWC_LOW_PCT))
+    custom_hi = opt_float(d.get(CONF_CUSTOM_VWC_HIGH_PCT))
+    custom_band = (
+        (custom_lo, custom_hi) if (custom_lo is not None and custom_hi is not None) else None
+    )
     if vwc_eid or custom_band is not None:
         pct_suffix = f"{t(ctx.lang, 'format.percent_space')}%"
         band_lo = custom_band[0] if custom_band is not None else sub_prof.veg_vwc_pct.low
         band_hi = custom_band[1] if custom_band is not None else sub_prof.veg_vwc_pct.high
-        band_str = (
-            f"{format_number(band_lo, ctx.lang, decimals=0)}–"
-            f"{format_number(band_hi, ctx.lang, decimals=0)}{pct_suffix}"
-        )
-        vwc_val = f"{_friendly_name(ctx.hass, vwc_eid)} · {band_str}" if vwc_eid else band_str
+        band_str = f"{format_band(band_lo, band_hi, ctx.lang, decimals=0)}{pct_suffix}"
+        vwc_val = f"{friendly_entity_name(ctx.hass, vwc_eid)} · {band_str}" if vwc_eid else band_str
         rows.append(
             make_row(
                 ctx,
@@ -382,14 +370,13 @@ def _build_irrigation_zone_rows(
                 row_id=f"{ctx.entry.entry_id}:irr:{sid}:vwc",
                 value_display=vwc_val,
                 default_display=(
-                    f"{format_number(sub_prof.veg_vwc_pct.low, ctx.lang, decimals=0)}–"
-                    f"{format_number(sub_prof.veg_vwc_pct.high, ctx.lang, decimals=0)}{pct_suffix}"
+                    f"{format_band(sub_prof.veg_vwc_pct.low, sub_prof.veg_vwc_pct.high, ctx.lang, decimals=0)}"
+                    f"{pct_suffix}"
                 ),
                 is_modified=custom_band is not None,
                 effective_hint=(
                     str(ctx.hub["hints"]["custom_vwc_active"]) if custom_band is not None else None
                 ),
-                effective_tone="info" if custom_band is not None else None,
                 extra_keywords=vwc_eid,
                 sub_block_id=sid,
                 sub_block_label=zone_name,
@@ -411,7 +398,7 @@ def _build_irrigation_zone_rows(
         or abs(daily_s - DEFAULT_DAILY_MAX_SECONDS) > 1e-6
         or abs(interval_h - DEFAULT_INTERVAL_HOURS) > 1e-6
     )
-    max_prefix = "max.\u00a0" if ctx.lang == "de" else "max "
+    max_prefix = t(ctx.lang, "format.max_prefix")
     rows.append(
         make_row(
             ctx,
@@ -449,15 +436,12 @@ def _build_irrigation_zone_rows(
     ]
     if res_eids:
         rows.append(
-            make_row(
+            build_entity_ref_row(
                 ctx,
-                hub=ctx.hub,
-                en_hub=ctx.en_hub,
-                key="irrigation_zone_reservoir",
-                row_id=f"{ctx.entry.entry_id}:irr:{sid}:reservoir",
-                value_display=format_entity_list(ctx.hass, res_eids, ctx.hub),
+                "irrigation_zone_reservoir",
+                res_eids,
                 is_modified=False,
-                extra_keywords=" ".join(res_eids),
+                row_id=f"{ctx.entry.entry_id}:irr:{sid}:reservoir",
                 sub_block_id=sid,
                 sub_block_label=zone_name,
             )
@@ -505,15 +489,12 @@ def build_curing_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
         ]
         burp_rh = safe_float(d.get(CONF_BURP_ALERT_RH_PCT), DEFAULT_CURING_JAR_BURP_RH_PCT)
         rows.append(
-            make_row(
+            build_entity_ref_row(
                 ctx,
-                hub=ctx.hub,
-                en_hub=ctx.en_hub,
-                key="curing_container_sensor",
-                row_id=f"{ctx.entry.entry_id}:jar:{sid}:sensor",
-                value_display=format_entity_list(ctx.hass, eids, ctx.hub),
+                "curing_container_sensor",
+                eids,
                 is_modified=False,
-                extra_keywords=" ".join(eids),
+                row_id=f"{ctx.entry.entry_id}:jar:{sid}:sensor",
                 sub_block_id=sid,
                 sub_block_label=name,
             )
@@ -525,8 +506,8 @@ def build_curing_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
                 en_hub=ctx.en_hub,
                 key="curing_container_burp",
                 row_id=f"{ctx.entry.entry_id}:jar:{sid}:burp",
-                value_display=fmt_num_unit(burp_rh, "%", ctx.lang, decimals=0),
-                default_display=fmt_num_unit(
+                value_display=format_unit(burp_rh, "%", ctx.lang, decimals=0),
+                default_display=format_unit(
                     DEFAULT_CURING_JAR_BURP_RH_PCT, "%", ctx.lang, decimals=0
                 ),
                 is_modified=abs(burp_rh - DEFAULT_CURING_JAR_BURP_RH_PCT) > 1e-6,
@@ -564,16 +545,13 @@ def build_device_wiring_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             if str(d.get(k) or "").strip()
         ]
         rows.append(
-            make_row(
+            build_entity_ref_row(
                 ctx,
-                hub=ctx.hub,
-                en_hub=ctx.en_hub,
-                key="device_binding_row",
+                "device_binding_row",
+                linked,
+                is_modified=True,
                 row_id=f"{ctx.entry.entry_id}:binding:{sid}",
                 label_override=name,
-                value_display=format_entity_list(ctx.hass, linked, ctx.hub),
-                is_modified=True,
-                extra_keywords=" ".join(linked),
                 sub_block_id=sid,
                 sub_block_label=name,
             )

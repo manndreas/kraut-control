@@ -41,7 +41,13 @@ STALE_ID_RULES: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
     ("hash_stage_ref", re.compile(r"#\d+\s+(?:Stage[s]?|S\d+)\b")),
     (
         "stale_test_name",
-        re.compile(r"\bdef\s+test_(?:r\d+|cg\d+|td\d+|ux\d+|xb\d+|idea\d+|stage\d+)_"),
+        re.compile(
+            r"\bdef\s+test_(?:r\d+|cg\d+|td\d+|ux\d+|xb\d+|idea\d+|stage\d+|phase\d+|step\d+)_"
+        ),
+    ),
+    (
+        "stale_ts_test_title",
+        re.compile(r"""\b(?:test|it)\(\s*["'`](?:[HML]\d+(?:/[HML]\d+)*)\s*:"""),
     ),
 )
 
@@ -138,6 +144,10 @@ def test_stale_id_scanner_rejects_tracking_tags_and_allows_valid_strings() -> No
         "def test_cg01_foo() -> None:",
         "async def test_r10_bar() -> None:",
         "def test_idea25_baz() -> None:",
+        "async def test_phase7_security() -> None:",
+        "def test_step1_alerts() -> None:",
+        'test("H1/M9/M11: inline edit preserves seconds", () => {});',
+        'it("M12: resets busy flags on switch", () => {});',
     ]
     for sample in synthetic_bad_lines:
         assert _scan_text_for_stale_ids(sample), f"Scanner failed to catch stale ID in: {sample!r}"

@@ -14,65 +14,51 @@ import { renderSafeMarkdownHtml } from "../../markdown.ts";
 import { formatDashSep } from "../../shared/format.ts";
 import { renderTrichomeBar } from "../../shared/trichome.ts";
 import type { JournalPayload, JournalTimelineItem } from "../../types.ts";
+import type { JournalComposerController } from "./composer_controller.ts";
 import {
   type EntryEditDraft,
+  entryDraftHasContent,
   formatClimateContext,
   formatJournalTimestamp,
-  MAX_JOURNAL_SNAPSHOT_PATHS,
-  MAX_JOURNAL_TAGS,
   PHOTO_PICKER_PAGE_SIZE,
   parseOptionalTrichomeDraft,
-  partitionPresetTags,
   tagColor,
   tagIcon,
 } from "./formatters.ts";
+import type { JournalLightboxController } from "./lightbox_controller.ts";
+import {
+  renderBodyField,
+  renderPhotoPicker,
+  renderPickedPhotos,
+  renderTagPicker,
+  renderTrichomeFields,
+} from "./render_form_parts.ts";
 import type { TimelinePhaseGroup } from "./timeline.ts";
 
-export interface TimelineItemProps {
-  item: JournalTimelineItem;
+/** Shared per-render context constructed once in `journal-card.ts` and reused for every row. */
+export interface TimelineRowContext {
   payload: JournalPayload;
   lang: string;
   labels: Readonly<Record<JournalCardI18nKey, string>>;
   mediaUrls: Record<string, string>;
   isMediaFailed?: (path: string | null | undefined) => boolean;
   showCameraLabel: boolean;
-  editingEntry: EntryEditDraft | null;
-  confirmDeleteEntryId: string | null;
+  composer: JournalComposerController;
+  lightbox: JournalLightboxController;
   openMenuEntryId: string | null;
-  expandedBodyIds?: ReadonlySet<string>;
-  submitting: boolean;
-  updatingEntry?: boolean;
-  onToggleBody?: (entryId: string) => void;
+  expandedBodyIds: ReadonlySet<string>;
+  onToggleBody: (entryId: string) => void;
   onToggleEntryMenu: (entryId: string) => void;
   onCloseEntryMenu: (restoreFocus?: boolean) => void;
   onMenuKeyDown: (ev: KeyboardEvent, entryId: string) => void;
-  onToggleStarEntry: (item: JournalTimelineItem) => void;
-  onToggleEditEntry: (item: JournalTimelineItem) => void;
-  onCancelEditEntry: () => void;
-  onUpdateEditField: <K extends keyof EntryEditDraft>(key: K, value: EntryEditDraft[K]) => void;
-  onToggleEditTag: (tagId: string) => void;
-  onCommitEditCustomTag: () => void;
-  onToggleEditPhoto: (filePath: string) => void;
-  onToggleEditMediaTimelapse: (filePath: string) => void;
-  onSubmitEditEntry: (ev: Event) => void;
-  onToggleConfirmDeleteEntry: (entryId: string) => void;
-  onCancelDeleteEntry: () => void;
-  onConfirmDeleteEntry: (entryId: string) => void;
-  onOpenPhotoLightbox: (item: JournalTimelineItem, specificUrl?: string | null) => void;
   onImageError: (path: string | null | undefined) => void;
 }
 
-function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft): TemplateResult {
-  const { payload, labels: L } = props;
+function _renderInlineEditForm(ctx: TimelineRowContext, draft: EntryEditDraft): TemplateResult {
+  const { payload, composer, labels: L } = ctx;
   const entryId = draft.entryId;
   const presetTags = payload.preset_tags || [];
-  const presetLowerSet = new Set(presetTags.map((t) => t.id.toLowerCase()));
-  const customTags = draft.tags.filter((t) => !presetLowerSet.has(t.toLowerCase()));
   const snapshots = payload.snapshots || [];
-  const snapByPath = new Map(snapshots.map((s) => [s.file_path, s]));
-  const selectedPhotoSet = new Set(draft.snapshotPaths);
-  const maxPhotosReached = draft.snapshotPaths.length >= MAX_JOURNAL_SNAPSHOT_PATHS;
-  const maxTagsReached = draft.tags.length >= MAX_JOURNAL_TAGS;
 
   const showTrichomes = draft.showTrichomes || draft.hadTrichomeReading;
   const editTri = parseOptionalTrichomeDraft(
@@ -81,29 +67,23 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
     draft.trichomeAmber,
   );
   const editTriInvalid = showTrichomes && editTri.provided && !editTri.valid;
-  const hasContent = Boolean(
-    draft.text.trim() ||
-      draft.body.trim() ||
-      draft.snapshotPaths.length > 0 ||
-      (showTrichomes && editTri.provided) ||
-      draft.tags.includes("phase_change"),
-  );
+  const hasContent = entryDraftHasContent({
+    text: draft.text,
+    body: draft.body,
+    snapshotCount: draft.snapshotPaths.length,
+    trichomesProvided: showTrichomes && editTri.provided,
+    tags: draft.tags,
+  });
   const editTsId = `jr-edit-ts-${entryId}`;
-  const editBodyId = `jr-edit-body-${entryId}`;
-  const editCustomTagId = `jr-edit-tag-in-${entryId}`;
-  const actionBusy = Boolean(props.submitting || props.updatingEntry);
-  const { visiblePresets, hiddenCount } = partitionPresetTags(
-    presetTags,
-    draft.tags,
-    draft.showMoreTags,
-  );
-  const showMoreToggle = hiddenCount > 0 || !maxTagsReached || draft.showMoreTags;
+  const actionBusy = Boolean(composer.submitting || composer.updatingEntry);
 
   return html`
     <form
       class="jr-panel jr-inline-edit"
       data-edit-entry-form=${entryId}
-      @submit=${props.onSubmitEditEntry}
+      @submit=${(ev: Event) => {
+        void composer.saveEntryEdit(ev);
+      }}
     >
       <textarea
         class="kc-textarea"
@@ -113,363 +93,70 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
         maxlength="1000"
         .value=${draft.text}
         @input=${(ev: Event) =>
-          props.onUpdateEditField("text", (ev.target as HTMLTextAreaElement).value)}
+          composer.updateEditingEntry({ text: (ev.target as HTMLTextAreaElement).value })}
       ></textarea>
 
-      <div class="jr-cat-pills" role="group" aria-label=${L.tags_label}>
-        ${visiblePresets.map((tag) => {
-          const cColor = tagColor(tag.id);
-          const cIcon = tagIcon(tag.id, tag.icon);
-          const sel = draft.tags.some((t) => t.toLowerCase() === tag.id.toLowerCase());
-          return html`
-            <button
-              type="button"
-              class="kc-chip is-filter jr-cat-pill ${sel ? "is-selected" : ""}"
-              style="--cat-color: ${cColor}"
-              data-edit-tag=${tag.id}
-              aria-pressed=${sel ? "true" : "false"}
-              ?disabled=${!sel && maxTagsReached}
-              @click=${() => props.onToggleEditTag(tag.id)}
-            >
-              <ha-icon icon=${cIcon} aria-hidden="true"></ha-icon>
-              <span class="kc-chip-truncate">${tag.label}</span>
-            </button>
-          `;
-        })}
-        ${customTags.map(
-          (tag) => html`
-            <button
-              type="button"
-              class="kc-chip is-filter jr-cat-pill is-selected"
-              style="--cat-color: #607d8b"
-              data-edit-tag=${tag}
-              aria-pressed="true"
-              aria-label=${`${L.remove_tag_btn}: ${tag}`}
-              title=${`${L.remove_tag_btn}: ${tag}`}
-              @click=${() => props.onToggleEditTag(tag)}
-            >
-              <ha-icon icon="mdi:tag-outline" aria-hidden="true"></ha-icon>
-              <span class="kc-chip-truncate">${tag}</span>
-              <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-            </button>
-          `,
-        )}
-        ${
-          showMoreToggle
-            ? html`
-              <button
-                type="button"
-                class="kc-chip is-filter jr-more-tags-btn"
-                data-edit-more-tags=${entryId}
-                aria-expanded=${draft.showMoreTags ? "true" : "false"}
-                @click=${() => props.onUpdateEditField("showMoreTags", !draft.showMoreTags)}
-              >
-                <ha-icon
-                  icon=${draft.showMoreTags ? "mdi:chevron-up" : "mdi:plus"}
-                  aria-hidden="true"
-                ></ha-icon>
-                <span>${draft.showMoreTags ? L.fewer_tags_btn : L.more_tags_btn}</span>
-              </button>
-            `
-            : nothing
-        }
-      </div>
-
-      ${
-        draft.showMoreTags && !maxTagsReached
-          ? html`
-            <div class="jr-custom-tag-row">
-              <input
-                id=${editCustomTagId}
-                class="kc-input jr-custom-tag-input"
-                type="text"
-                maxlength="32"
-                data-edit-custom-tag=${entryId}
-                aria-label=${L.custom_tag_placeholder}
-                placeholder=${L.custom_tag_placeholder}
-                .value=${draft.customTagInput}
-                @input=${(ev: Event) =>
-                  props.onUpdateEditField("customTagInput", (ev.target as HTMLInputElement).value)}
-                @keydown=${(ev: KeyboardEvent) => {
-                  if (ev.key === "Enter" || ev.key === ",") {
-                    ev.preventDefault();
-                    props.onCommitEditCustomTag();
-                  }
-                }}
-              />
-              <button
-                type="button"
-                class="kc-btn-secondary"
-                data-edit-add-tag=${entryId}
-                ?disabled=${!draft.customTagInput.trim()}
-                @click=${props.onCommitEditCustomTag}
-              >
-                <ha-icon icon="mdi:plus" aria-hidden="true"></ha-icon>
-                <span>${L.add_tag_btn}</span>
-              </button>
-            </div>
-          `
-          : nothing
-      }
+      ${renderTagPicker({
+        entryId,
+        draft,
+        presetTags,
+        labels: L,
+        onToggleTag: (tagId) => composer.toggleDraftTag("edit", tagId),
+        onToggleMoreTags: () => composer.updateEditingEntry({ showMoreTags: !draft.showMoreTags }),
+        onCustomTagInput: (val) => composer.updateEditingEntry({ customTagInput: val }),
+        onCommitCustomTag: () => composer.commitDraftCustomTag("edit"),
+      })}
 
       ${
         draft.showBody
-          ? html`
-            <div class="jr-field">
-              <label class="kc-field-label" for=${editBodyId}>${L.body_label}</label>
-              <textarea
-                id=${editBodyId}
-                class="kc-textarea jr-body-textarea"
-                data-edit-body=${entryId}
-                maxlength="8000"
-                placeholder=${L.body_placeholder}
-                .value=${draft.body}
-                @input=${(ev: Event) =>
-                  props.onUpdateEditField("body", (ev.target as HTMLTextAreaElement).value)}
-              ></textarea>
-            </div>
-          `
+          ? renderBodyField({
+              entryId,
+              value: draft.body,
+              labels: L,
+              onInput: (body) => composer.updateEditingEntry({ body }),
+            })
           : nothing
       }
 
       ${
         showTrichomes
-          ? (
-              () => {
-                const clearId = `jr-edit-tri-clear-${entryId}`;
-                const cloudyId = `jr-edit-tri-cloudy-${entryId}`;
-                const amberId = `jr-edit-tri-amber-${entryId}`;
-                const errId = `jr-edit-tri-err-${entryId}`;
-                return html`
-                <div class="jr-trichome-box" data-edit-trichomes=${entryId}>
-                  <div class="jr-trichome-grid">
-                    <div class="jr-field">
-                      <label class="kc-field-label" for=${clearId}>${L.trichome_clear} (%)</label>
-                      <input
-                        id=${clearId}
-                        class="kc-input kc-tabular"
-                        type="number"
-                        min="0"
-                        max="100"
-                        step="1"
-                        data-edit-tri="clear"
-                        aria-invalid=${editTriInvalid ? "true" : nothing}
-                        aria-describedby=${editTriInvalid ? errId : nothing}
-                        .value=${draft.trichomeClear}
-                        @input=${(ev: Event) =>
-                          props.onUpdateEditField(
-                            "trichomeClear",
-                            (ev.target as HTMLInputElement).value,
-                          )}
-                      />
-                    </div>
-                    <div class="jr-field">
-                      <label class="kc-field-label" for=${cloudyId}>${L.trichome_cloudy} (%)</label>
-                      <input
-                        id=${cloudyId}
-                        class="kc-input kc-tabular"
-                        type="number"
-                        min="0"
-                        max="100"
-                        step="1"
-                        data-edit-tri="cloudy"
-                        aria-invalid=${editTriInvalid ? "true" : nothing}
-                        aria-describedby=${editTriInvalid ? errId : nothing}
-                        .value=${draft.trichomeCloudy}
-                        @input=${(ev: Event) =>
-                          props.onUpdateEditField(
-                            "trichomeCloudy",
-                            (ev.target as HTMLInputElement).value,
-                          )}
-                      />
-                    </div>
-                    <div class="jr-field">
-                      <label class="kc-field-label" for=${amberId}>${L.trichome_amber} (%)</label>
-                      <input
-                        id=${amberId}
-                        class="kc-input kc-tabular"
-                        type="number"
-                        min="0"
-                        max="100"
-                        step="1"
-                        data-edit-tri="amber"
-                        aria-invalid=${editTriInvalid ? "true" : nothing}
-                        aria-describedby=${editTriInvalid ? errId : nothing}
-                        .value=${draft.trichomeAmber}
-                        @input=${(ev: Event) =>
-                          props.onUpdateEditField(
-                            "trichomeAmber",
-                            (ev.target as HTMLInputElement).value,
-                          )}
-                      />
-                    </div>
-                  </div>
-                  ${
-                    editTriInvalid
-                      ? html`<span id=${errId} class="jr-trichome-err" role="alert">${L.trichome_sum_hint}</span>`
-                      : nothing
-                  }
-                </div>
-              `;
-              }
-            )()
+          ? renderTrichomeFields({
+              entryId,
+              draft,
+              triState: editTri,
+              invalid: editTriInvalid,
+              labels: L,
+              onChange: (field, val) => composer.updateEditingEntry({ [field]: val }),
+            })
           : nothing
       }
 
-      ${
-        draft.snapshotPaths.length > 0
-          ? html`
-            <div class="jr-picked-strip" data-edit-media-strip=${entryId}>
-              ${draft.snapshotPaths.map((fp) => {
-                const snap = snapByPath.get(fp);
-                const thumbUrl = snap?.image_url ? props.mediaUrls[snap.image_url] : null;
-                const label = snap
-                  ? `${L.day_prefix} ${snap.run_day}${snap.camera_label ? ` · ${snap.camera_label}` : ""}`
-                  : fp.split("/").pop() || fp;
-                const isCamera = snap
-                  ? snap.source === "camera"
-                  : fp in draft.mediaTimelapseExclusions;
-                const isExcluded = Boolean(draft.mediaTimelapseExclusions[fp]);
-                return html`
-                  <span
-                    class="kc-chip jr-picked-chip"
-                    data-edit-media-path=${fp}
-                    data-media-path=${snap?.image_url || nothing}
-                  >
-                    ${
-                      thumbUrl
-                        ? html`<img class="jr-picked-thumb" src=${thumbUrl} alt=${label} />`
-                        : html`<ha-icon icon="mdi:image-outline" aria-hidden="true"></ha-icon>`
-                    }
-                    <span class="jr-picked-label">${label}</span>
-                    ${
-                      isCamera
-                        ? html`
-                          <button
-                            type="button"
-                            class="jr-picked-remove ${isExcluded ? "is-excluded" : ""}"
-                            data-edit-toggle-timelapse=${fp}
-                            aria-pressed=${isExcluded ? "true" : "false"}
-                            aria-label=${isExcluded ? L.include_timelapse : L.exclude_timelapse}
-                            title=${isExcluded ? L.include_timelapse : L.exclude_timelapse}
-                            @click=${() => props.onToggleEditMediaTimelapse(fp)}
-                          >
-                            <ha-icon
-                              icon=${isExcluded ? "mdi:movie-off-outline" : "mdi:movie-open-outline"}
-                              aria-hidden="true"
-                            ></ha-icon>
-                          </button>
-                        `
-                        : nothing
-                    }
-                    <button
-                      type="button"
-                      class="jr-picked-remove"
-                      data-edit-remove-photo=${fp}
-                      aria-label=${L.remove_photo_link}
-                      @click=${() => props.onToggleEditPhoto(fp)}
-                    >
-                      <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-                    </button>
-                  </span>
-                `;
-              })}
-            </div>
-          `
-          : nothing
-      }
+      ${renderPickedPhotos({
+        entryId,
+        snapshotPaths: draft.snapshotPaths,
+        snapshots,
+        mediaUrls: ctx.mediaUrls,
+        labels: L,
+        mediaTimelapseExclusions: draft.mediaTimelapseExclusions,
+        onToggleTimelapse: (fp) => composer.toggleEditMediaTimelapse(fp),
+        onRemove: (fp) => composer.toggleDraftPhoto("edit", fp),
+      })}
 
-      ${
-        draft.photoPickerOpen && snapshots.length > 0
-          ? (
-              () => {
-                const reversed = [...snapshots].reverse();
-                const visible = reversed.slice(0, draft.photoPickerVisibleCount);
-                const hasMore = reversed.length > visible.length;
-                return html`
-                <div class="jr-photo-picker" data-edit-photo-picker=${entryId}>
-                  <div class="jr-photo-picker-hint">
-                    ${
-                      maxPhotosReached
-                        ? L.photo_picker_max_reached.replace(
-                            "{max}",
-                            String(MAX_JOURNAL_SNAPSHOT_PATHS),
-                          )
-                        : L.photo_picker_hint.replace("{max}", String(MAX_JOURNAL_SNAPSHOT_PATHS))
-                    }
-                  </div>
-                  <div class="jr-photo-picker-grid">
-                    ${visible.map((snap) => {
-                      const isSel = selectedPhotoSet.has(snap.file_path);
-                      const thumb = snap.image_url ? props.mediaUrls[snap.image_url] : null;
-                      const lbl = `${L.day_prefix} ${snap.run_day}${snap.camera_label ? ` · ${snap.camera_label}` : ""}`;
-                      return html`
-                        <button
-                          type="button"
-                          class="jr-picker-tile ${isSel ? "is-selected" : ""}"
-                          data-edit-pick-snapshot=${snap.file_path}
-                          data-media-path=${snap.image_url || nothing}
-                          aria-pressed=${isSel ? "true" : "false"}
-                          ?disabled=${!isSel && maxPhotosReached}
-                          @click=${() => props.onToggleEditPhoto(snap.file_path)}
-                        >
-                          <span class="jr-picker-media">
-                            ${
-                              thumb
-                                ? html`<img src=${thumb} alt=${lbl} />`
-                                : html`<ha-icon
-                                  icon=${
-                                    props.isMediaFailed?.(snap.image_url)
-                                      ? "mdi:image-broken-variant"
-                                      : "mdi:camera-outline"
-                                  }
-                                  aria-hidden="true"
-                                ></ha-icon>`
-                            }
-                            ${
-                              isSel
-                                ? html`<span class="jr-picker-check" aria-hidden="true">
-                                  <ha-icon icon="mdi:check"></ha-icon>
-                                </span>`
-                                : nothing
-                            }
-                          </span>
-                          <span class="jr-picker-caption kc-tabular">${lbl}</span>
-                        </button>
-                      `;
-                    })}
-                  </div>
-                  ${
-                    hasMore
-                      ? html`
-                        <div class="jr-picker-more">
-                          <span class="kc-tabular">
-                            ${L.showing_count
-                              .replace("{shown}", String(visible.length))
-                              .replace("{total}", String(reversed.length))}
-                          </span>
-                          <button
-                            type="button"
-                            class="kc-btn-secondary"
-                            data-edit-picker-load-more=${entryId}
-                            @click=${() =>
-                              props.onUpdateEditField(
-                                "photoPickerVisibleCount",
-                                draft.photoPickerVisibleCount + PHOTO_PICKER_PAGE_SIZE,
-                              )}
-                          >
-                            ${L.load_more}
-                          </button>
-                        </div>
-                      `
-                      : nothing
-                  }
-                </div>
-              `;
-              }
-            )()
-          : nothing
-      }
+      ${renderPhotoPicker({
+        entryId,
+        open: draft.photoPickerOpen,
+        snapshots,
+        selectedPaths: draft.snapshotPaths,
+        visibleCount: draft.photoPickerVisibleCount,
+        mediaUrls: ctx.mediaUrls,
+        isMediaFailed: ctx.isMediaFailed,
+        labels: L,
+        onTogglePhoto: (fp) => composer.toggleDraftPhoto("edit", fp),
+        onLoadMore: () =>
+          composer.updateEditingEntry({
+            photoPickerVisibleCount: draft.photoPickerVisibleCount + PHOTO_PICKER_PAGE_SIZE,
+          }),
+      })}
 
       <div class="jr-field">
         <label class="kc-field-label" for=${editTsId}>${L.date_time_label}</label>
@@ -480,7 +167,9 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
           data-edit-ts=${entryId}
           .value=${draft.timestampLocal}
           @input=${(ev: Event) =>
-            props.onUpdateEditField("timestampLocal", (ev.target as HTMLInputElement).value)}
+            composer.updateEditingEntry({
+              timestampLocal: (ev.target as HTMLInputElement).value,
+            })}
         />
       </div>
 
@@ -493,7 +182,7 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
                   type="button"
                   class="kc-btn-secondary"
                   data-edit-toggle-body=${entryId}
-                  @click=${() => props.onUpdateEditField("showBody", true)}
+                  @click=${() => composer.updateEditingEntry({ showBody: true })}
                 >
                   <ha-icon icon="mdi:text-long" aria-hidden="true"></ha-icon>
                   <span>${L.body_toggle_add}</span>
@@ -508,7 +197,7 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
                   type="button"
                   class="kc-btn-secondary"
                   data-edit-toggle-trichomes=${entryId}
-                  @click=${() => props.onUpdateEditField("showTrichomes", true)}
+                  @click=${() => composer.updateEditingEntry({ showTrichomes: true })}
                 >
                   <ha-icon icon="mdi:magnify" aria-hidden="true"></ha-icon>
                   <span>${L.trichome_toggle_add}</span>
@@ -524,7 +213,8 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
                   class="kc-btn-secondary ${draft.photoPickerOpen ? "is-active" : ""}"
                   data-edit-toggle-photos=${entryId}
                   aria-expanded=${draft.photoPickerOpen ? "true" : "false"}
-                  @click=${() => props.onUpdateEditField("photoPickerOpen", !draft.photoPickerOpen)}
+                  @click=${() =>
+                    composer.updateEditingEntry({ photoPickerOpen: !draft.photoPickerOpen })}
                 >
                   <ha-icon icon="mdi:image-multiple-outline" aria-hidden="true"></ha-icon>
                   <span>${L.pick_photos_btn}</span>
@@ -537,7 +227,7 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
           <button
             type="button"
             class="kc-btn-secondary"
-            @click=${props.onCancelEditEntry}
+            @click=${() => composer.cancelEditEntry(true)}
           >
             ${L.cancel_btn}
           </button>
@@ -548,11 +238,11 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
             ?disabled=${actionBusy || !hasContent || editTriInvalid}
           >
             <ha-icon
-              class=${props.submitting ? "jr-spin" : ""}
-              icon=${props.submitting ? "mdi:loading" : "mdi:check"}
+              class=${composer.submitting ? "jr-spin" : ""}
+              icon=${composer.submitting ? "mdi:loading" : "mdi:check"}
               aria-hidden="true"
             ></ha-icon>
-            ${props.submitting ? L.saving : L.save_changes_btn}
+            ${composer.submitting ? L.saving : L.save_changes_btn}
           </button>
         </div>
       </div>
@@ -561,12 +251,12 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
 }
 
 function _renderDeleteConfirmBar(
-  props: TimelineItemProps,
+  ctx: TimelineRowContext,
   entryId: string,
   confirmDelText: string,
   actionBusy: boolean,
 ): TemplateResult {
-  const L = props.labels;
+  const { composer, labels: L } = ctx;
   return html`
     <div
       class="kc-confirm-bar is-danger jr-confirm-bar"
@@ -581,7 +271,7 @@ function _renderDeleteConfirmBar(
           class="kc-btn-secondary"
           data-confirm-entry-cancel=${entryId}
           ?disabled=${actionBusy}
-          @click=${props.onCancelDeleteEntry}
+          @click=${() => composer.cancelConfirmDeleteEntry()}
         >
           ${L.cancel_btn}
         </button>
@@ -590,7 +280,7 @@ function _renderDeleteConfirmBar(
           class="kc-btn-secondary is-danger"
           data-confirm-entry-yes=${entryId}
           ?disabled=${actionBusy}
-          @click=${() => props.onConfirmDeleteEntry(entryId)}
+          @click=${() => void composer.deleteEntry(entryId)}
         >
           ${L.confirm_yes}
         </button>
@@ -600,15 +290,15 @@ function _renderDeleteConfirmBar(
 }
 
 function _renderRowActionMenu(
-  props: TimelineItemProps,
+  ctx: TimelineRowContext,
   item: JournalTimelineItem,
   entryContext: string,
   isEditing: boolean,
   actionBusy: boolean,
 ): TemplateResult {
-  const { lang, labels: L } = props;
+  const { lang, composer, labels: L } = ctx;
   const entryId = item.entry_id;
-  const isMenuOpen = props.openMenuEntryId === entryId;
+  const isMenuOpen = ctx.openMenuEntryId === entryId;
   const menuLabel = `${L.entry_actions_btn}${formatDashSep(lang)}${entryContext}`;
 
   return html`
@@ -623,7 +313,7 @@ function _renderRowActionMenu(
         title=${L.entry_actions_btn}
         @click=${(ev: Event) => {
           ev.stopPropagation();
-          props.onToggleEntryMenu(entryId);
+          ctx.onToggleEntryMenu(entryId);
         }}
       >
         <ha-icon icon="mdi:dots-vertical" aria-hidden="true"></ha-icon>
@@ -637,7 +327,7 @@ function _renderRowActionMenu(
               data-entry-menu=${entryId}
               aria-label=${menuLabel}
               @click=${(ev: Event) => ev.stopPropagation()}
-              @keydown=${(ev: KeyboardEvent) => props.onMenuKeyDown(ev, entryId)}
+              @keydown=${(ev: KeyboardEvent) => ctx.onMenuKeyDown(ev, entryId)}
             >
               <button
                 type="button"
@@ -647,8 +337,8 @@ function _renderRowActionMenu(
                 data-star-entry=${entryId}
                 ?disabled=${actionBusy}
                 @click=${() => {
-                  props.onCloseEntryMenu(false);
-                  props.onToggleStarEntry(item);
+                  ctx.onCloseEntryMenu(false);
+                  void composer.patchEntry(item.entry_id, { starred: !item.starred });
                 }}
               >
                 <ha-icon
@@ -664,8 +354,12 @@ function _renderRowActionMenu(
                 data-edit-entry=${entryId}
                 aria-expanded=${isEditing ? "true" : "false"}
                 @click=${() => {
-                  props.onCloseEntryMenu(false);
-                  props.onToggleEditEntry(item);
+                  ctx.onCloseEntryMenu(false);
+                  if (composer.editingEntry?.entryId === entryId) {
+                    composer.cancelEditEntry(true);
+                  } else {
+                    composer.startEditEntry(item);
+                  }
                 }}
               >
                 <ha-icon icon="mdi:pencil-outline" aria-hidden="true"></ha-icon>
@@ -677,8 +371,8 @@ function _renderRowActionMenu(
                 role="menuitem"
                 data-delete-entry=${entryId}
                 @click=${() => {
-                  props.onCloseEntryMenu(false);
-                  props.onToggleConfirmDeleteEntry(entryId);
+                  ctx.onCloseEntryMenu(false);
+                  composer.toggleConfirmDeleteEntry(entryId);
                 }}
               >
                 <ha-icon icon="mdi:trash-can-outline" aria-hidden="true"></ha-icon>
@@ -692,16 +386,11 @@ function _renderRowActionMenu(
   `;
 }
 
-export interface PhaseGroupHeaderProps {
-  group: TimelinePhaseGroup;
-  labels: Readonly<Record<JournalCardI18nKey, string>>;
-  headerItemProps?: TimelineItemProps | null;
-}
-
 export function renderPhaseGroupHeader(
-  props: PhaseGroupHeaderProps,
+  group: TimelinePhaseGroup,
+  ctx: TimelineRowContext,
 ): TemplateResult | typeof nothing {
-  const { group, labels: L, headerItemProps } = props;
+  const { composer, labels: L } = ctx;
   const headerEntry = group.headerEntry;
   if (!group.phaseLabel && !headerEntry) return nothing;
 
@@ -712,12 +401,12 @@ export function renderPhaseGroupHeader(
     .filter(Boolean)
     .join(" · ");
 
-  if (headerEntry && headerItemProps) {
+  if (headerEntry) {
     const entryId = headerEntry.entry_id;
-    const isEditing = headerItemProps.editingEntry?.entryId === entryId;
-    const isConfirmingDel = headerItemProps.confirmDeleteEntryId === entryId;
-    const isMenuOpen = headerItemProps.openMenuEntryId === entryId;
-    const actionBusy = Boolean(headerItemProps.submitting || headerItemProps.updatingEntry);
+    const isEditing = composer.editingEntry?.entryId === entryId;
+    const isConfirmingDel = composer.confirmDeleteEntryId === entryId;
+    const isMenuOpen = ctx.openMenuEntryId === entryId;
+    const actionBusy = Boolean(composer.submitting || composer.updatingEntry);
     const title = group.phaseLabel || headerEntry.tag_labels?.[0] || L.tab_timeline;
     const entryContext = [title, `${L.day_prefix} ${headerEntry.run_day}`]
       .filter(Boolean)
@@ -755,16 +444,16 @@ export function renderPhaseGroupHeader(
                 : nothing
             }
           </div>
-          ${_renderRowActionMenu(headerItemProps, headerEntry, entryContext, isEditing, actionBusy)}
+          ${_renderRowActionMenu(ctx, headerEntry, entryContext, isEditing, actionBusy)}
         </div>
         ${
-          isEditing && headerItemProps.editingEntry
-            ? _renderInlineEditForm(headerItemProps, headerItemProps.editingEntry)
+          isEditing && composer.editingEntry
+            ? _renderInlineEditForm(ctx, composer.editingEntry)
             : nothing
         }
         ${
           isConfirmingDel
-            ? _renderDeleteConfirmBar(headerItemProps, entryId, L.confirm_delete_entry, actionBusy)
+            ? _renderDeleteConfirmBar(ctx, entryId, L.confirm_delete_entry, actionBusy)
             : nothing
         }
       </div>
@@ -784,8 +473,11 @@ export function renderPhaseGroupHeader(
   `;
 }
 
-export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
-  const { item, lang, labels: L } = props;
+export function renderTimelineItem(
+  item: JournalTimelineItem,
+  ctx: TimelineRowContext,
+): TemplateResult {
+  const { lang, composer, lightbox, labels: L } = ctx;
   const ts = formatJournalTimestamp(item.timestamp_utc, lang);
   const dayPrefix = L.day_prefix;
   const climate = formatClimateContext(item, lang, L.rh_unit);
@@ -793,19 +485,19 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
   const mediaList = item.media || [];
   const accent = tagColor(item.primary_tag, mediaList.length > 0);
   const icon = item.primary_icon || tagIcon(item.primary_tag);
-  const isEditing = props.editingEntry?.entryId === entryId;
-  const isConfirmingDel = props.confirmDeleteEntryId === entryId;
-  const isMenuOpen = props.openMenuEntryId === entryId;
+  const isEditing = composer.editingEntry?.entryId === entryId;
+  const isConfirmingDel = composer.confirmDeleteEntryId === entryId;
+  const isMenuOpen = ctx.openMenuEntryId === entryId;
   const aiMeta = item.ai_metadata || null;
   const isAiEntry = Boolean(aiMeta);
   const hasBody = typeof item.body === "string" && item.body.trim().length > 0;
-  const isBodyExpanded = Boolean(props.expandedBodyIds?.has(entryId));
+  const isBodyExpanded = ctx.expandedBodyIds.has(entryId);
   const tags = item.tags || [];
   const tagLabels = item.tag_labels || tags;
   const anyCameraExcluded = mediaList.some(
     (m) => m.source === "camera" && Boolean(m.exclude_from_timelapse),
   );
-  const cameraLabels = props.showCameraLabel
+  const cameraLabels = ctx.showCameraLabel
     ? [...new Set(mediaList.map((m) => m.camera_label).filter(Boolean) as string[])]
     : [];
   const primaryTitle = tagLabels[0] || `${dayPrefix} ${item.run_day}`;
@@ -817,7 +509,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
     .join(" · ");
   const confirmDelText =
     mediaList.length > 0 ? L.confirm_delete_entry_with_photos : L.confirm_delete_entry;
-  const actionBusy = Boolean(props.submitting || props.updatingEntry);
+  const actionBusy = Boolean(composer.submitting || composer.updatingEntry);
 
   return html`
     <div
@@ -882,8 +574,8 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
         </div>
 
         ${
-          isEditing && props.editingEntry
-            ? _renderInlineEditForm(props, props.editingEntry)
+          isEditing && composer.editingEntry
+            ? _renderInlineEditForm(ctx, composer.editingEntry)
             : html`
               ${
                 item.trichome_reading
@@ -915,7 +607,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                         class="jr-link-btn jr-ai-body-toggle"
                         data-toggle-body=${entryId}
                         aria-expanded=${isBodyExpanded ? "true" : "false"}
-                        @click=${() => props.onToggleBody?.(entryId)}
+                        @click=${() => ctx.onToggleBody(entryId)}
                       >
                         <ha-icon
                           icon=${isBodyExpanded ? "mdi:chevron-up" : "mdi:chevron-down"}
@@ -925,7 +617,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                       </button>
                       ${
                         isBodyExpanded
-                          ? html`<div class="jr-ai-body-md" data-body-content=${entryId}>
+                          ? html`<div class="kc-md jr-ai-body-md" data-body-content=${entryId}>
                             ${unsafeHTML(renderSafeMarkdownHtml(item.body || ""))}
                           </div>`
                           : nothing
@@ -981,7 +673,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
 
         ${climate ? html`<div class="jr-item-climate kc-tabular">${climate}</div>` : nothing}
 
-        ${isConfirmingDel ? _renderDeleteConfirmBar(props, entryId, confirmDelText, actionBusy) : nothing}
+        ${isConfirmingDel ? _renderDeleteConfirmBar(ctx, entryId, confirmDelText, actionBusy) : nothing}
       </div>
 
       ${(() => {
@@ -990,24 +682,23 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
           .map((m) => m.image_url)
           .filter((u): u is string => typeof u === "string" && u.length > 0);
         if (urls.length === 0) return nothing;
-        if (urls.length === 1) {
-          const u = urls[0];
-          const src = props.mediaUrls[u];
-          const failed = Boolean(props.isMediaFailed?.(u));
+        const renderThumb = (u: string, label: string, extraCls = "") => {
+          const src = ctx.mediaUrls[u];
+          const failed = Boolean(ctx.isMediaFailed?.(u));
           return html`
             <button
               type="button"
-              class="jr-inline-photo"
+              class="jr-inline-photo ${extraCls}"
               data-media-path=${u}
-              aria-label=${`${L.open_photo}${formatDashSep(lang)}${entryContext}`}
-              @click=${() => props.onOpenPhotoLightbox(item, u)}
+              aria-label=${label}
+              @click=${() => lightbox.openPhotoUrl(item, u)}
             >
               ${
                 src
                   ? html`<img
                     src=${src}
                     alt=${item.phase_label}
-                    @error=${() => props.onImageError(u)}
+                    @error=${() => ctx.onImageError(u)}
                   />`
                   : html`<ha-icon
                     icon=${failed ? "mdi:image-broken-variant" : "mdi:camera-outline"}
@@ -1016,40 +707,24 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
               }
             </button>
           `;
+        };
+        if (urls.length === 1) {
+          return renderThumb(urls[0], `${L.open_photo}${formatDashSep(lang)}${entryContext}`);
         }
         return html`
           <div class="jr-inline-photos" data-multi-photo-strip="true">
-            ${urls.map((u, idx) => {
-              const src = props.mediaUrls[u];
-              const failed = Boolean(props.isMediaFailed?.(u));
-              return html`
-                <button
-                  type="button"
-                  class="jr-inline-photo is-multi"
-                  data-media-path=${u}
-                  aria-label=${`${L.open_photo} ${idx + 1}/${urls.length}${formatDashSep(lang)}${entryContext}`}
-                  @click=${() => props.onOpenPhotoLightbox(item, u)}
-                >
-                  ${
-                    src
-                      ? html`<img
-                        src=${src}
-                        alt=${item.phase_label}
-                        @error=${() => props.onImageError(u)}
-                      />`
-                      : html`<ha-icon
-                        icon=${failed ? "mdi:image-broken-variant" : "mdi:camera-outline"}
-                        aria-hidden="true"
-                      ></ha-icon>`
-                  }
-                </button>
-              `;
-            })}
+            ${urls.map((u, idx) =>
+              renderThumb(
+                u,
+                `${L.open_photo} ${idx + 1}/${urls.length}${formatDashSep(lang)}${entryContext}`,
+                "is-multi",
+              ),
+            )}
           </div>
         `;
       })()}
 
-      ${_renderRowActionMenu(props, item, entryContext, isEditing, actionBusy)}
+      ${_renderRowActionMenu(ctx, item, entryContext, isEditing, actionBusy)}
     </div>
   `;
 }

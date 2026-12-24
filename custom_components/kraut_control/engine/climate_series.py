@@ -5,9 +5,10 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, time, timedelta, tzinfo
+from datetime import datetime, time, timedelta, tzinfo
 from typing import Final, Literal
 
+from ..coercion import ensure_utc
 from ..const import DEFAULT_AUTOFLOWER_HOURS_ON
 from .energy_forecast import phase_light_schedule
 from .models import GeneticsType, GrowthPhase
@@ -82,12 +83,6 @@ class RunDayNightSummary:
     day_night_delta: float | None
 
 
-def _ensure_utc(dt: datetime) -> datetime:
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=UTC)
-    return dt.astimezone(UTC)
-
-
 def resolve_phase_photoperiod_hours(
     phase: GrowthPhase,
     *,
@@ -119,8 +114,8 @@ def _select_phase_window(
     last_started: tuple[datetime, PhasePhotoperiodWindow] | None = None
     earliest: tuple[datetime, PhasePhotoperiodWindow] | None = None
     for win in phase_windows:
-        start_u = _ensure_utc(win.started_at_utc)
-        end_u = _ensure_utc(win.ended_at_utc) if win.ended_at_utc is not None else None
+        start_u = ensure_utc(win.started_at_utc)
+        end_u = ensure_utc(win.ended_at_utc) if win.ended_at_utc is not None else None
         if earliest is None or start_u < earliest[0]:
             earliest = (start_u, win)
         if start_u <= probe_utc:
@@ -145,7 +140,7 @@ def classify_bucket_light_period(
     fallback_lock_light_off: bool = False,
 ) -> LightPeriod:
     """Classify a 1-hour UTC LTS bucket as ``'day'`` (lights-on) or ``'night'`` (DST-safe)."""
-    probe_utc = _ensure_utc(bucket_start_utc) + timedelta(minutes=_HOUR_BUCKET_MIDPOINT_MINUTES)
+    probe_utc = ensure_utc(bucket_start_utc) + timedelta(minutes=_HOUR_BUCKET_MIDPOINT_MINUTES)
     local_dt = probe_utc.astimezone(tz)
     win = _select_phase_window(probe_utc, phase_windows)
     hours_on = win.hours_on if win is not None else fallback_hours_on
@@ -256,7 +251,7 @@ def compute_series_coverage_pct(
     """Return honest Recorder coverage percentage clamped to ``[0.0, 100.0]``."""
     if observed_samples <= 0:
         return 0.0
-    elapsed_s = (_ensure_utc(end_utc) - _ensure_utc(start_utc)).total_seconds()
+    elapsed_s = (ensure_utc(end_utc) - ensure_utc(start_utc)).total_seconds()
     if elapsed_s <= 0.0:
         return 0.0
     bucket_s = 3600.0 if resolution == "hour" else 86400.0

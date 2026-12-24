@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import base64
 import inspect
-import types
 import typing
 from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Literal, NotRequired, ReadOnly, Required, TypedDict
+from typing import Any, Literal, NotRequired, ReadOnly, TypedDict
 from unittest.mock import MagicMock
 
 import pytest
@@ -55,10 +54,13 @@ from custom_components.kraut_control.engine import (
     LimitInfo,
     PriorityTier,
     SensorPlacement,
-    UnmetDemandCounters,
     create_lights_on_shift,
 )
-from custom_components.kraut_control.engine.models import ActionHint, LimitedActuatorSummary
+from custom_components.kraut_control.engine.models import (
+    ActionHint,
+    LimitedActuatorSummary,
+    UnmetDemandCounters,
+)
 from custom_components.kraut_control.frontend import (
     build_actuator_overview_response,
     build_climate_targets_response,
@@ -110,184 +112,9 @@ from custom_components.kraut_control.persistence import JournalMedia, RunJournal
 from tools import generate_ws_types as ws_gen
 from tools.generate_ws_types import OUTPUT_PATH, generate_ts_source
 
-from ._helpers import create_tent, make_growbox_entry
+from ._helpers import assert_matches_typeddict, create_tent, make_growbox_entry
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-
-
-def _unwrap_annotation(annotation: Any) -> Any:
-    """Strip ``TypeAliasType``, ``NotRequired``, ``Required``, ``ReadOnly``, and ``Annotated``."""
-    tp = annotation
-    while True:
-        if isinstance(tp, typing.TypeAliasType):
-            tp = tp.__value__
-            continue
-        origin = typing.get_origin(tp)
-        if origin in (NotRequired, Required, ReadOnly, typing.Annotated):
-            tp = typing.get_args(tp)[0]
-            continue
-        return tp
-
-
-def _validate_union(
-    value: Any,
-    args: tuple[Any, ...],
-    tp: Any,
-    *,
-    label: str,
-    visited: set[type[Any]],
-) -> None:
-    """Validate ``value`` against any branch of a Union type, recording only matched TypedDicts."""
-    errors: list[str] = []
-    # Try non-None branches first when value is not None so errors stay informative.
-    ordered = sorted(args, key=lambda a: (a is types.NoneType) if value is not None else False)
-    for branch in ordered:
-        branch_visited: set[type[Any]] = set()
-        try:
-            _validate_value(value, branch, label=label, visited=branch_visited)
-        except AssertionError as err:
-            errors.append(str(err))
-        else:
-            visited.update(branch_visited)
-            return
-    raise AssertionError(f"{label}: value {value!r} matched no branch of {tp!r}: {errors}")
-
-
-def _validate_tuple(
-    value: Any,
-    args: tuple[Any, ...],
-    *,
-    label: str,
-    visited: set[type[Any]],
-) -> None:
-    """Validate fixed-length or variadic tuple annotations (accepting JSON list serialization)."""
-    assert isinstance(value, (tuple, list)), (
-        f"{label}: expected tuple/list, got {type(value).__name__}"
-    )
-    if len(args) == 2 and args[1] is Ellipsis:
-        for idx, item in enumerate(value):
-            _validate_value(item, args[0], label=f"{label}[{idx}]", visited=visited)
-        return
-    assert len(value) == len(args), (
-        f"{label}: expected tuple of length {len(args)}, got {len(value)}"
-    )
-    for idx, (item, item_tp) in enumerate(zip(value, args, strict=True)):
-        _validate_value(item, item_tp, label=f"{label}[{idx}]", visited=visited)
-
-
-def _validate_primitive(value: Any, tp: Any, *, label: str) -> None:
-    """Validate scalar primitive types with strict bool vs int/float separation."""
-    if tp is bool:
-        assert isinstance(value, bool), (
-            f"{label}: expected bool, got {value!r} ({type(value).__name__})"
-        )
-        return
-    if tp is int:
-        assert isinstance(value, int) and not isinstance(value, bool), (
-            f"{label}: expected int (not bool), got {value!r} ({type(value).__name__})"
-        )
-        return
-    if tp is float:
-        assert isinstance(value, (int, float)) and not isinstance(value, bool), (
-            f"{label}: expected float|int (not bool), got {value!r} ({type(value).__name__})"
-        )
-        return
-    if tp is str:
-        assert isinstance(value, str), (
-            f"{label}: expected str, got {value!r} ({type(value).__name__})"
-        )
-        return
-    assert isinstance(value, tp), (
-        f"{label}: expected {tp!r}, got {value!r} ({type(value).__name__})"
-    )
-
-
-def _validate_value(
-    value: Any,
-    annotation: Any,
-    *,
-    label: str,
-    visited: set[type[Any]],
-) -> None:
-    """Recursively validate ``value`` against a runtime Python type annotation."""
-    tp = _unwrap_annotation(annotation)
-
-    if tp is Any or tp is object:
-        return
-    if tp is None or tp is types.NoneType:
-        assert value is None, f"{label}: expected None, got {value!r} ({type(value).__name__})"
-        return
-    if typing.is_typeddict(tp):
-        _assert_matches_typeddict(value, tp, label=label, visited=visited)
-        return
-
-    origin = typing.get_origin(tp)
-    args = typing.get_args(tp)
-
-    if origin is Literal:
-        assert any(type(value) is type(lit) and value == lit for lit in args), (
-            f"{label}: value {value!r} not in Literal{args!r}"
-        )
-        return
-    if origin in (typing.Union, types.UnionType):
-        _validate_union(value, args, tp, label=label, visited=visited)
-        return
-    if origin is list:
-        assert isinstance(value, list), f"{label}: expected list, got {type(value).__name__}"
-        item_tp = args[0] if args else Any
-        for idx, item in enumerate(value):
-            _validate_value(item, item_tp, label=f"{label}[{idx}]", visited=visited)
-        return
-    if origin is tuple:
-        _validate_tuple(value, args, label=label, visited=visited)
-        return
-    if origin in (dict, Mapping):
-        assert isinstance(value, Mapping), f"{label}: expected dict, got {type(value).__name__}"
-        key_tp = args[0] if len(args) >= 1 else Any
-        val_tp = args[1] if len(args) >= 2 else Any
-        for k, v in value.items():
-            _validate_value(k, key_tp, label=f"{label}.key({k!r})", visited=visited)
-            _validate_value(v, val_tp, label=f"{label}[{k!r}]", visited=visited)
-        return
-    _validate_primitive(value, tp, label=label)
-
-
-def _assert_matches_typeddict(
-    payload: Mapping[str, Any],
-    schema: type[Any],
-    *,
-    label: str,
-    visited: set[type[Any]] | None = None,
-) -> None:
-    """Recursively assert that ``payload`` conforms to ``schema`` and every nested annotation."""
-    assert isinstance(payload, Mapping), (
-        f"{label}: expected Mapping for {schema.__name__}, got {type(payload).__name__}"
-    )
-    hints = typing.get_type_hints(schema, include_extras=True)
-    base_optional = set(getattr(schema, "__optional_keys__", ()))
-    required: set[str] = set()
-    optional: set[str] = set()
-    for key, hint in hints.items():
-        origin = typing.get_origin(hint)
-        if origin is NotRequired:
-            optional.add(key)
-        elif origin is Required:
-            required.add(key)
-        elif key in base_optional:
-            optional.add(key)
-        else:
-            required.add(key)
-    allowed = required | optional
-    keys = set(payload.keys())
-    missing = required - keys
-    extra = keys - allowed
-    assert not missing, f"{label}: missing required keys {sorted(missing)}"
-    assert not extra, f"{label}: undeclared extra keys {sorted(extra)}"
-
-    local_visited = visited if visited is not None else set()
-    local_visited.add(schema)
-    for key, val in payload.items():
-        _validate_value(val, hints[key], label=f"{label}.{key}", visited=local_visited)
 
 
 class _SampleNested(TypedDict):
@@ -307,7 +134,7 @@ class _SampleOuter(TypedDict):
 def test_recursive_typeddict_validator_rejects_type_violations() -> None:
     """Ensure the recursive validator enforces bool/int/float/Literal/nested TypedDict rules."""
     visited: set[type[Any]] = set()
-    _assert_matches_typeddict(
+    assert_matches_typeddict(
         {
             "items": [{"flag": True, "count": 2, "ratio": 1, "kind": "a", "opt": None}],
             "pair": [1.0, 2.5],
@@ -321,7 +148,7 @@ def test_recursive_typeddict_validator_rejects_type_violations() -> None:
 
     # Reject int where bool is required
     with pytest.raises(AssertionError, match="expected bool"):
-        _assert_matches_typeddict(
+        assert_matches_typeddict(
             {
                 "items": [{"flag": 1, "count": 2, "ratio": 1.0, "kind": "a"}],
                 "pair": [1, 2],
@@ -332,7 +159,7 @@ def test_recursive_typeddict_validator_rejects_type_violations() -> None:
         )
     # Reject bool where int is required
     with pytest.raises(AssertionError, match="expected int"):
-        _assert_matches_typeddict(
+        assert_matches_typeddict(
             {
                 "items": [{"flag": True, "count": True, "ratio": 1.0, "kind": "a"}],
                 "pair": [1, 2],
@@ -343,7 +170,7 @@ def test_recursive_typeddict_validator_rejects_type_violations() -> None:
         )
     # Reject bool where float is required
     with pytest.raises(AssertionError, match="expected float"):
-        _assert_matches_typeddict(
+        assert_matches_typeddict(
             {
                 "items": [{"flag": True, "count": 1, "ratio": False, "kind": "a"}],
                 "pair": [1, 2],
@@ -354,7 +181,7 @@ def test_recursive_typeddict_validator_rejects_type_violations() -> None:
         )
     # Reject invalid Literal value
     with pytest.raises(AssertionError, match="Literal"):
-        _assert_matches_typeddict(
+        assert_matches_typeddict(
             {
                 "items": [{"flag": True, "count": 1, "ratio": 1.5, "kind": "c"}],
                 "pair": [1, 2],
@@ -693,7 +520,7 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
     )
     save_ai_conn.send_result.assert_called_once()
     save_ai_payload = save_ai_conn.send_result.call_args[0][1]
-    _assert_matches_typeddict(
+    assert_matches_typeddict(
         save_ai_payload,
         SaveAiCheckJournalPayload,
         label="save_ai_check_to_journal",
@@ -716,10 +543,10 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
         (build_settings_catalog_response, SettingsCatalogPayload, "settings_catalog"),
     ):
         payload = builder(hass, growbox=name, language="en")
-        _assert_matches_typeddict(payload, schema, label=label, visited=visited)
+        assert_matches_typeddict(payload, schema, label=label, visited=visited)
 
     guide = build_field_guide_payload(hass, language="en")
-    _assert_matches_typeddict(guide, FieldGuideConfig, label="field_guide_config", visited=visited)
+    assert_matches_typeddict(guide, FieldGuideConfig, label="field_guide_config", visited=visited)
 
     # 2. Second tent in DRYING phase (with unavailable probe variant) to exercise drying/curing & unavailable schemas.
     hass.states.async_set("sensor.dry_t", "19.0")
@@ -738,7 +565,7 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
         (build_growbox_overview_response, GrowboxOverviewPayload, "drying.growbox_overview"),
         (build_curing_overview_response, CuringOverviewPayload, "drying.curing_overview"),
     ):
-        _assert_matches_typeddict(
+        assert_matches_typeddict(
             builder(hass, growbox="Drying Tent", language="en"),
             schema,
             label=label,
@@ -749,7 +576,7 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
     hass.states.async_set("sensor.dry_t", "unavailable")
     await dry_entry.runtime_data.coordinator.async_request_refresh()
     await hass.async_block_till_done()
-    _assert_matches_typeddict(
+    assert_matches_typeddict(
         build_climate_targets_response(hass, growbox="Drying Tent", language="en"),
         ClimateTargetsPayload,
         label="drying.climate_targets_unavailable",
@@ -760,11 +587,11 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
     upd_res = await async_update_setting_action(
         hass, growbox=name, key="electricity_price_per_kwh", value=0.38
     )
-    _assert_matches_typeddict(
+    assert_matches_typeddict(
         upd_res, SettingsUpdateResultPayload, label="update_setting", visited=visited
     )
     exp_res = build_export_settings_response(hass, growbox=name)
-    _assert_matches_typeddict(
+    assert_matches_typeddict(
         exp_res, SettingsExportPayload, label="export_settings", visited=visited
     )
     imp_res = await async_import_settings_action(
@@ -774,7 +601,7 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
         dry_run=True,
         language="en",
     )
-    _assert_matches_typeddict(
+    assert_matches_typeddict(
         imp_res, SettingsImportResultPayload, label="import_settings", visited=visited
     )
 
@@ -801,7 +628,7 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
     await hass.async_block_till_done(wait_background_tasks=True)
     upload_conn.send_result.assert_called_once()
     upload_payload = upload_conn.send_result.call_args[0][1]
-    _assert_matches_typeddict(
+    assert_matches_typeddict(
         upload_payload, AiUploadPhotoPayload, label="ai_upload_photo", visited=visited
     )
 
@@ -860,7 +687,7 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
     ):
         nf = fn(hass, growbox="Nonexistent Box", language="en")
         assert nf["found"] is False
-        _assert_matches_typeddict(nf, td, label=label, visited=visited)
+        assert_matches_typeddict(nf, td, label=label, visited=visited)
 
     # 7. Meta-assertion: 100% of all TypedDicts exported by frontend.schemas must be validated!
     all_schemas = _all_schema_typeddicts()

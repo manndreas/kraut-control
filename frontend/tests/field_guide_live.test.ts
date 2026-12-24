@@ -4,14 +4,14 @@ import { describe, it } from "vitest";
 
 import {
   dliLiveBadgeClass,
-  esc,
   readLiveTent,
   renderDiagLiveTemplate,
   renderTargetsExtraLiveBar,
 } from "../src/cards/field_guide/live.ts";
 import type { LiveTentReading } from "../src/cards/field_guide/types.ts";
+import { escapeHtml } from "../src/markdown.ts";
 import type { HomeAssistant, TentContext } from "../src/types.ts";
-import { loadFieldGuideLocale } from "./dom_helper.ts";
+import { createMockHass, loadFieldGuideLocale } from "./dom_helper.ts";
 
 const enLocale = loadFieldGuideLocale("en");
 const ui = enLocale.ui;
@@ -19,10 +19,7 @@ const ui = enLocale.ui;
 function makeHass(
   states?: Record<string, { state: string; attributes?: Record<string, unknown> }>,
 ): HomeAssistant {
-  return {
-    states,
-    callWS: async <T = unknown>() => null as T,
-  };
+  return createMockHass({ states, payload: null }).hass;
 }
 
 function makeLive(overrides: Partial<LiveTentReading> = {}): LiveTentReading {
@@ -53,12 +50,12 @@ function renderToDiv(tpl: TemplateResult | typeof nothing): HTMLDivElement {
   return container;
 }
 
-describe("esc", () => {
+describe("escapeHtml", () => {
   it("escapes HTML special characters and handles nullish/numeric inputs", () => {
-    assert.equal(esc(`& < > " '`), "&amp; &lt; &gt; &quot; &#39;");
-    assert.equal(esc(null), "");
-    assert.equal(esc(undefined), "");
-    assert.equal(esc(42), "42");
+    assert.equal(escapeHtml(`& < > " '`), "&amp; &lt; &gt; &quot; &#39;");
+    assert.equal(escapeHtml(null), "");
+    assert.equal(escapeHtml(undefined), "");
+    assert.equal(escapeHtml(42), "42");
   });
 });
 

@@ -1,26 +1,23 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 
-import { buildClimatePlotModel } from "../src/cards/climate_chart/plot_model.ts";
-import type { ClimateChartPoint, ClimateTargetsPayload, HomeAssistant } from "../src/types.ts";
-import { settle, setupDom } from "./dom_helper.ts";
-
-setupDom();
-
-const {
+import {
+  classifyMetricStatus,
+  computeYDomain,
+  downsampleSeries,
+  findNearestPointIndex,
+  isRecorderUnavailableError,
+  isTimestampDark,
   KrautControlClimateChartCard,
-  toEpochMs,
   parseHistorySeries,
   parseStatisticsSeries,
-  downsampleSeries,
   resolveDarkIntervals,
   splitLightAndDarkSegments,
-  isTimestampDark,
-  computeYDomain,
-  findNearestPointIndex,
-  classifyMetricStatus,
-  isRecorderUnavailableError,
-} = await import("../src/cards/climate_chart/climate-chart-card.ts");
+  toEpochMs,
+} from "../src/cards/climate_chart/climate-chart-card.ts";
+import { buildClimatePlotModel } from "../src/cards/climate_chart/plot_model.ts";
+import type { ClimateChartPoint, ClimateTargetsPayload, HomeAssistant } from "../src/types.ts";
+import { createMockHass, mountCard, settle } from "./dom_helper.ts";
 
 test("climate chart parsers handle compressed/uncompressed history, statistics, and downsampling", () => {
   assert.equal(toEpochMs(1_700_000_000), 1_700_000_000_000);
@@ -314,13 +311,10 @@ test("Lit Climate Chart card renders tabs with live values, day/night temp bands
     },
   };
 
-  const el = document.createElement("kraut-control-climate-chart-card") as InstanceType<
-    typeof KrautControlClimateChartCard
-  >;
-  document.body.appendChild(el);
-  el.setConfig({ growbox: "Blütezelt", show_header: true });
-  el.hass = hass;
-  await settle(el);
+  const el = await mountCard(KrautControlClimateChartCard, {
+    config: { growbox: "Blütezelt", show_header: true },
+    hass: hass,
+  });
 
   const root = el.shadowRoot!;
   const tabs = root.querySelectorAll("button.cc-tab");
@@ -394,8 +388,6 @@ test("Lit Climate Chart card renders tabs with live values, day/night temp bands
     wsCalls.filter((c) => c.type === "history/history_during_period").length,
     histCallsBefore + 1,
   );
-
-  el.remove();
 });
 
 test("Lit Climate Chart card degrades cleanly when recorder is unavailable, empty, or drying phase", async () => {
@@ -442,13 +434,10 @@ test("Lit Climate Chart card degrades cleanly when recorder is unavailable, empt
     },
   };
 
-  const el = document.createElement("kraut-control-climate-chart-card") as InstanceType<
-    typeof KrautControlClimateChartCard
-  >;
-  document.body.appendChild(el);
-  el.setConfig({ growbox: "Dry Tent", show_header: false });
-  el.hass = hass;
-  await settle(el);
+  const el = await mountCard(KrautControlClimateChartCard, {
+    config: { growbox: "Dry Tent", show_header: false },
+    hass: hass,
+  });
 
   const root = el.shadowRoot!;
   // Drying has no VPD band -> automatically selects Temp tab
@@ -462,8 +451,6 @@ test("Lit Climate Chart card degrades cleanly when recorder is unavailable, empt
   await settle(el);
   assert.ok(root.querySelector('[data-state="empty"]'));
   assert.ok(root.textContent!.includes("No history data"));
-
-  el.remove();
 });
 
 test("Lit Climate Chart card supports pointer scrubbing, keyboard bounds, 7d range tooltip, and config/layout APIs", async () => {
@@ -533,119 +520,112 @@ test("Lit Climate Chart card supports pointer scrubbing, keyboard bounds, 7d ran
     },
   };
 
-  const el = document.createElement("kraut-control-climate-chart-card") as InstanceType<
-    typeof KrautControlClimateChartCard
-  >;
-  document.body.appendChild(el);
-  try {
-    assert.equal(el.hass, null);
-    assert.equal(el.getCardSize(), 7);
-    assert.deepEqual(el.getGridOptions(), { columns: "full", rows: "auto" });
+  const el = await mountCard(KrautControlClimateChartCard, { settle: false });
+  assert.equal(el.hass, null);
+  assert.equal(el.getCardSize(), 7);
+  assert.deepEqual(el.getGridOptions(), { columns: "full", rows: "auto" });
 
-    el.hass = { language: "en", states: {} } as unknown as HomeAssistant;
-    el.hass = null;
+  el.hass = { language: "en", states: {} } as unknown as HomeAssistant;
+  el.hass = null;
 
-    el.setConfig({
-      entity: "sensor.scrub_status",
-      default_metric: "rh",
-      default_range: "7d",
-      show_header: true,
-    });
-    el.hass = hass;
-    await settle(el);
+  el.setConfig({
+    entity: "sensor.scrub_status",
+    default_metric: "rh",
+    default_range: "7d",
+    show_header: true,
+  });
+  el.hass = hass;
+  await settle(el);
 
-    assert.equal(el.hass, hass);
-    const metaCall = wsMsgs.find((m) => m.type === "kraut_control/climate_targets")!;
-    assert.equal(metaCall.entity_id, "sensor.scrub_status");
+  assert.equal(el.hass, hass);
+  const metaCall = wsMsgs.find((m) => m.type === "kraut_control/climate_targets")!;
+  assert.equal(metaCall.entity_id, "sensor.scrub_status");
 
-    const root = el.shadowRoot!;
-    // Unavailable live VPD sensor honestly renders "Unavailable" instead of stale meta.live (1.15)
-    assert.ok(root.textContent!.includes("Unavailable"));
-    assert.ok(!root.textContent!.includes("1.15 kPa"));
-    assert.ok(root.querySelector(".cc-bullet"));
-    assert.ok(root.querySelector(".cc-legend")?.textContent?.includes("Mold ceiling"));
+  const root = el.shadowRoot!;
+  // Unavailable live VPD sensor honestly renders "Unavailable" instead of stale meta.live (1.15)
+  assert.ok(root.textContent!.includes("Unavailable"));
+  assert.ok(!root.textContent!.includes("1.15 kPa"));
+  assert.ok(root.querySelector(".cc-bullet"));
+  assert.ok(root.querySelector(".cc-legend")?.textContent?.includes("Mold ceiling"));
 
-    const wsCountBeforeNoop = wsMsgs.length;
-    root.querySelector<HTMLButtonElement>('button.cc-tab[data-metric="rh"]')!.click();
-    root.querySelector<HTMLButtonElement>('button.cc-range-btn[data-range="7d"]')!.click();
-    await settle(el);
-    assert.equal(wsMsgs.length, wsCountBeforeNoop);
+  const wsCountBeforeNoop = wsMsgs.length;
+  root.querySelector<HTMLButtonElement>('button.cc-tab[data-metric="rh"]')!.click();
+  root.querySelector<HTMLButtonElement>('button.cc-range-btn[data-range="7d"]')!.click();
+  await settle(el);
+  assert.equal(wsMsgs.length, wsCountBeforeNoop);
 
-    const plotWrap = root.querySelector<HTMLElement>(".cc-plot-wrap")!;
-    let rectWidth = 400;
-    plotWrap.getBoundingClientRect = () =>
-      ({
-        left: 0,
-        top: 0,
-        width: rectWidth,
-        height: 180,
-        right: rectWidth,
-        bottom: 180,
-        x: 0,
-        y: 0,
-        toJSON: () => ({}),
-      }) as DOMRect;
+  const plotWrap = root.querySelector<HTMLElement>(".cc-plot-wrap")!;
+  let rectWidth = 400;
+  plotWrap.getBoundingClientRect = () =>
+    ({
+      left: 0,
+      top: 0,
+      width: rectWidth,
+      height: 180,
+      right: rectWidth,
+      bottom: 180,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    }) as DOMRect;
 
-    rectWidth = 0;
-    plotWrap.dispatchEvent(new MouseEvent("pointermove", { clientX: 50, bubbles: true }));
-    await settle(el);
-    assert.equal(root.querySelector(".cc-tooltip"), null);
+  rectWidth = 0;
+  plotWrap.dispatchEvent(new MouseEvent("pointermove", { clientX: 50, bubbles: true }));
+  await settle(el);
+  assert.equal(root.querySelector(".cc-tooltip"), null);
 
-    // Hovering on the right half (clientX=300/400) flips tooltip to the left edge (left: 8px)
-    rectWidth = 400;
-    plotWrap.dispatchEvent(new MouseEvent("pointermove", { clientX: 300, bubbles: true }));
-    await settle(el);
-    const tt1 = root.querySelector<HTMLElement>(".cc-tooltip")!;
-    assert.ok(tt1);
-    assert.ok(tt1.getAttribute("style")?.includes("left: 8px"));
-    assert.ok(tt1.textContent!.includes("Range:"));
+  // Hovering on the right half (clientX=300/400) flips tooltip to the left edge (left: 8px)
+  rectWidth = 400;
+  plotWrap.dispatchEvent(new MouseEvent("pointermove", { clientX: 300, bubbles: true }));
+  await settle(el);
+  const tt1 = root.querySelector<HTMLElement>(".cc-tooltip")!;
+  assert.ok(tt1);
+  assert.ok(tt1.getAttribute("style")?.includes("left: 8px"));
+  assert.ok(tt1.textContent!.includes("Range:"));
 
-    plotWrap.dispatchEvent(new MouseEvent("pointerdown", { clientX: 50, bubbles: true }));
-    await settle(el);
-    assert.ok(root.querySelector(".cc-tooltip"));
+  plotWrap.dispatchEvent(new MouseEvent("pointerdown", { clientX: 50, bubbles: true }));
+  await settle(el);
+  assert.ok(root.querySelector(".cc-tooltip"));
 
-    plotWrap.dispatchEvent(new Event("pointerleave", { bubbles: true }));
-    await settle(el);
-    assert.equal(root.querySelector(".cc-tooltip"), null);
+  plotWrap.dispatchEvent(new Event("pointerleave", { bubbles: true }));
+  await settle(el);
+  assert.equal(root.querySelector(".cc-tooltip"), null);
 
-    plotWrap.dispatchEvent(new MouseEvent("pointerdown", { clientX: 380, bubbles: true }));
-    await settle(el);
-    assert.ok(root.querySelector(".cc-tooltip"));
-    plotWrap.dispatchEvent(new Event("pointercancel", { bubbles: true }));
-    await settle(el);
-    assert.equal(root.querySelector(".cc-tooltip"), null);
+  plotWrap.dispatchEvent(new MouseEvent("pointerdown", { clientX: 380, bubbles: true }));
+  await settle(el);
+  assert.ok(root.querySelector(".cc-tooltip"));
+  plotWrap.dispatchEvent(new Event("pointercancel", { bubbles: true }));
+  await settle(el);
+  assert.equal(root.querySelector(".cc-tooltip"), null);
 
-    // ArrowLeft, Shift+ArrowLeft/Right, Home, and End scrub smoothly; unrelated keys keep tooltip open
-    plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
-    await settle(el);
-    assert.ok(root.querySelector(".cc-tooltip"));
-    plotWrap.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "ArrowLeft", shiftKey: true, bubbles: true }),
-    );
-    await settle(el);
-    plotWrap.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "ArrowRight", shiftKey: true, bubbles: true }),
-    );
-    await settle(el);
-    plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
-    await settle(el);
-    assert.ok(root.querySelector(".cc-tooltip"));
-    plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
-    await settle(el);
-    assert.ok(root.querySelector(".cc-tooltip"));
-    plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
-    await settle(el);
-    assert.ok(root.querySelector(".cc-tooltip"));
+  // ArrowLeft, Shift+ArrowLeft/Right, Home, and End scrub smoothly; unrelated keys keep tooltip open
+  plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+  await settle(el);
+  assert.ok(root.querySelector(".cc-tooltip"));
+  plotWrap.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "ArrowLeft", shiftKey: true, bubbles: true }),
+  );
+  await settle(el);
+  plotWrap.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "ArrowRight", shiftKey: true, bubbles: true }),
+  );
+  await settle(el);
+  plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+  await settle(el);
+  assert.ok(root.querySelector(".cc-tooltip"));
+  plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+  await settle(el);
+  assert.ok(root.querySelector(".cc-tooltip"));
+  plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+  await settle(el);
+  assert.ok(root.querySelector(".cc-tooltip"));
 
-    el.setConfig({ default_metric: "temp", default_range: "6h", show_header: false });
-    await settle(el);
-    assert.equal(
-      root.querySelector('button.cc-tab[data-metric="temp"]')?.getAttribute("aria-selected"),
-      "true",
-    );
-  } finally {
-    el.remove();
-  }
+  el.setConfig({ default_metric: "temp", default_range: "6h", show_header: false });
+  await settle(el);
+  assert.equal(
+    root.querySelector('button.cc-tab[data-metric="temp"]')?.getAttribute("aria-selected"),
+    "true",
+  );
 });
 
 test("Lit Climate Chart card handles errors, not-found, no-sensors, partial entities, null targets, stale fetches, and periodic refresh", async () => {
@@ -660,70 +640,66 @@ test("Lit Climate Chart card handles errors, not-found, no-sensors, partial enti
       | "series_error" = "meta_error";
     let seriesCalls = 0;
 
-    const el = document.createElement("kraut-control-climate-chart-card") as InstanceType<
-      typeof KrautControlClimateChartCard
-    >;
-    document.body.appendChild(el);
+    const el = await mountCard(KrautControlClimateChartCard, { settle: false });
 
-    const makeHass = (): HomeAssistant => ({
-      language: "en",
-      states: {},
-      callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
-        if (msg.type === "kraut_control/climate_targets") {
-          if (mode === "meta_error") {
-            throw { code: "home_assistant_error", message: "Targets unavailable" };
-          }
-          if (mode === "not_found_custom") {
-            return { found: false, language: "en", empty_message: "No tent configured." } as T;
-          }
-          if (mode === "not_found_default") {
-            return { found: false, language: "en" } as T;
-          }
-          if (mode === "no_sensors") {
-            return { found: true, language: "en", entities: {} } as T;
-          }
-          if (mode === "rh_only_no_targets") {
+    const buildHass = (): HomeAssistant =>
+      createMockHass({
+        callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+          if (msg.type === "kraut_control/climate_targets") {
+            if (mode === "meta_error") {
+              throw { code: "home_assistant_error", message: "Targets unavailable" };
+            }
+            if (mode === "not_found_custom") {
+              return { found: false, language: "en", empty_message: "No tent configured." } as T;
+            }
+            if (mode === "not_found_default") {
+              return { found: false, language: "en" } as T;
+            }
+            if (mode === "no_sensors") {
+              return { found: true, language: "en", entities: {} } as T;
+            }
+            if (mode === "rh_only_no_targets") {
+              return {
+                found: true,
+                language: "en",
+                entities: { rh: "sensor.only_rh" },
+                targets: null,
+              } as T;
+            }
             return {
               found: true,
               language: "en",
-              entities: { rh: "sensor.only_rh" },
-              targets: null,
+              entities: { vpd: "sensor.vpd" },
+              targets: {
+                vpd_kpa: null,
+                day_temp_c: [24, 24],
+                night_temp_c: [24, 24],
+                rh_pct: [50, 50],
+                hard_max_rh_pct: 65,
+                akf_cap_active: false,
+              },
             } as T;
           }
+          seriesCalls += 1;
+          if (mode === "series_error") {
+            throw { code: "home_assistant_error", message: "Database timeout" };
+          }
+          const now = Date.now();
           return {
-            found: true,
-            language: "en",
-            entities: { vpd: "sensor.vpd" },
-            targets: {
-              vpd_kpa: null,
-              day_temp_c: [24, 24],
-              night_temp_c: [24, 24],
-              rh_pct: [50, 50],
-              hard_max_rh_pct: 65,
-              akf_cap_active: false,
-            },
+            "sensor.only_rh": [
+              { s: "50", lu: (now - 3600_000) / 1000 },
+              { s: "51", lu: (now - 60_000) / 1000 },
+            ],
           } as T;
-        }
-        seriesCalls += 1;
-        if (mode === "series_error") {
-          throw { code: "home_assistant_error", message: "Database timeout" };
-        }
-        const now = Date.now();
-        return {
-          "sensor.only_rh": [
-            { s: "50", lu: (now - 3600_000) / 1000 },
-            { s: "51", lu: (now - 60_000) / 1000 },
-          ],
-        } as T;
-      },
-    });
+        },
+      }).hass;
 
     await vi.advanceTimersByTimeAsync(10);
     await el.updateComplete;
     assert.ok(el.shadowRoot!.textContent!.includes("Loading climate history"));
 
     el.setConfig(undefined as unknown as Record<string, never>);
-    el.hass = makeHass();
+    el.hass = buildHass();
     await vi.advanceTimersByTimeAsync(20);
     await el.updateComplete;
     assert.ok(
@@ -779,7 +755,7 @@ test("Lit Climate Chart card handles errors, not-found, no-sensors, partial enti
 
     // Language change refreshes meta only, reusing cached series for the same entity & range
     const callsBeforeMetaOnly = seriesCalls;
-    el.hass = { ...makeHass(), language: "de" };
+    el.hass = { ...buildHass(), language: "de" };
     await vi.advanceTimersByTimeAsync(20);
     await el.updateComplete;
     assert.equal(seriesCalls, callsBeforeMetaOnly);
@@ -797,10 +773,7 @@ test("Lit Climate Chart card handles errors, not-found, no-sensors, partial enti
     let rejectSeries2!: (e: unknown) => void;
     let metaN = 0;
     let seriesN = 0;
-    const el2 = document.createElement("kraut-control-climate-chart-card") as InstanceType<
-      typeof KrautControlClimateChartCard
-    >;
-    document.body.appendChild(el2);
+    const el2 = await mountCard(KrautControlClimateChartCard, { settle: false });
     el2.hass = {
       language: "en",
       states: {},
@@ -886,12 +859,10 @@ test("Lit Climate Chart card prevents cross-metric flash, clears tooltip on blur
     let metaCalls = 0;
     let resolveTempSeries!: (val: unknown) => void;
 
-    const el = document.createElement("kraut-control-climate-chart-card") as InstanceType<
-      typeof KrautControlClimateChartCard
-    >;
-    document.body.appendChild(el);
-
-    el.setConfig({ language: "de" });
+    const el = await mountCard(KrautControlClimateChartCard, {
+      config: { language: "de" },
+      settle: false,
+    });
     await vi.advanceTimersByTimeAsync(10);
     await el.updateComplete;
     assert.ok(el.shadowRoot!.textContent!.includes("Lade Klimaverlauf"));
@@ -953,7 +924,7 @@ test("Lit Climate Chart card prevents cross-metric flash, clears tooltip on blur
     const plotWrap = root.querySelector<HTMLElement>(".cc-plot-wrap")!;
     plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     await el.updateComplete;
-    const srLive = root.querySelector<HTMLElement>(".cc-sr-live")!;
+    const srLive = root.querySelector<HTMLElement>('[data-sr-live="true"]')!;
     assert.equal(srLive.getAttribute("role"), "status");
     assert.equal(srLive.getAttribute("aria-live"), "polite");
     assert.ok(srLive.textContent!.includes("kPa"));
@@ -1056,63 +1027,63 @@ test("Lit Climate Chart card supports WS push subscriptions, Retry recovery, mor
       server_now_utc: new Date(nowMs).toISOString(),
     };
 
-    const el = document.createElement("kraut-control-climate-chart-card") as InstanceType<
-      typeof KrautControlClimateChartCard
-    >;
-    document.body.appendChild(el);
-    el.setConfig({ growbox: "Blütezelt", show_header: true });
+    const el = await mountCard(KrautControlClimateChartCard, {
+      config: { growbox: "Blütezelt", show_header: true },
+      settle: false,
+    });
 
     const moreInfoEvents: string[] = [];
     el.addEventListener("hass-more-info", (ev) => {
       moreInfoEvents.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
     });
 
-    const makePushHass = (): HomeAssistant => ({
-      language: "de",
-      states: {
-        "sensor.push_vpd": { state: "unavailable" },
-        "sensor.push_temp": { state: "25.0" },
-        "sensor.push_rh": { state: "64.0" },
-      },
-      connection: {
-        subscribeMessage: async <T>(
-          cb: (event: T) => void,
-          msg: Record<string, unknown>,
-        ): Promise<() => void> => {
-          assert.equal(msg.type, "kraut_control/subscribe_climate_targets");
-          if (shouldFailSubscribe) {
-            throw new Error("subscribe unavailable");
-          }
-          pushCb = cb as unknown as (payload: ClimateTargetsPayload) => void;
-          return () => {
-            pushCb = null;
-          };
+    const buildPushHass = (): HomeAssistant =>
+      createMockHass({
+        language: "de",
+        states: {
+          "sensor.push_vpd": { state: "unavailable" },
+          "sensor.push_temp": { state: "25.0" },
+          "sensor.push_rh": { state: "64.0" },
         },
-      },
-      callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
-        if (msg.type === "kraut_control/climate_targets") {
-          fallbackMetaCalls += 1;
-          if (shouldFailSubscribe) {
-            throw new Error("Meta WS failed");
+        subscribe: {
+          subscribeMessage: async <T>(
+            cb: (event: T) => void,
+            msg: Record<string, unknown>,
+          ): Promise<() => void> => {
+            assert.equal(msg.type, "kraut_control/subscribe_climate_targets");
+            if (shouldFailSubscribe) {
+              throw new Error("subscribe unavailable");
+            }
+            pushCb = cb as unknown as (payload: ClimateTargetsPayload) => void;
+            return () => {
+              pushCb = null;
+            };
+          },
+        },
+        callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+          if (msg.type === "kraut_control/climate_targets") {
+            fallbackMetaCalls += 1;
+            if (shouldFailSubscribe) {
+              throw new Error("Meta WS failed");
+            }
+            return basePayload as T;
           }
-          return basePayload as T;
-        }
-        if (shouldFailSeries) {
-          throw new Error("Database busy");
-        }
-        seriesCalls += 1;
-        const eid = (msg.entity_ids as string[])[0];
-        return {
-          [eid]: [
-            { s: "1.10", lu: (nowMs - 3_600_000) / 1000 },
-            { s: "1.22", lu: (nowMs - 60_000) / 1000 },
-          ],
-        } as T;
-      },
-    });
+          if (shouldFailSeries) {
+            throw new Error("Database busy");
+          }
+          seriesCalls += 1;
+          const eid = (msg.entity_ids as string[])[0];
+          return {
+            [eid]: [
+              { s: "1.10", lu: (nowMs - 3_600_000) / 1000 },
+              { s: "1.22", lu: (nowMs - 60_000) / 1000 },
+            ],
+          } as T;
+        },
+      }).hass;
 
     // 1) Initial subscription + fallback both fail -> renders Retry error box
-    el.hass = makePushHass();
+    el.hass = buildPushHass();
     await vi.advanceTimersByTimeAsync(20);
     await el.updateComplete;
     const root = el.shadowRoot!;
@@ -1198,195 +1169,188 @@ test("Lit Climate Chart card supports WS push subscriptions, Retry recovery, mor
 });
 
 test("Lit Climate Chart card renders control-probe spread band, Sensors toggle overlay, and stratification chip", async () => {
-  const el = document.createElement("kraut-control-climate-chart-card") as InstanceType<
-    typeof KrautControlClimateChartCard
-  >;
-  document.body.appendChild(el);
-  try {
-    const nowSec = Math.floor(Date.now() / 1000);
-    const payload: ClimateTargetsPayload = {
-      found: true,
-      language: "en",
-      entry_id: "e1",
-      growbox: "Multi-Probe Tent",
-      phase: "early_flower",
-      phase_label: "Early Flower",
-      entities: {
-        vpd: "sensor.tent_vpd",
-        temp: "sensor.tent_temp",
-        rh: "sensor.tent_rh",
+  const el = await mountCard(KrautControlClimateChartCard, { settle: false });
+  const nowSec = Math.floor(Date.now() / 1000);
+  const payload: ClimateTargetsPayload = {
+    found: true,
+    language: "en",
+    entry_id: "e1",
+    growbox: "Multi-Probe Tent",
+    phase: "early_flower",
+    phase_label: "Early Flower",
+    entities: {
+      vpd: "sensor.tent_vpd",
+      temp: "sensor.tent_temp",
+      rh: "sensor.tent_rh",
+    },
+    live: { vpd_kpa: 1.1, temp_c: 24.5, rh_pct: 55.0 },
+    targets: {
+      vpd_kpa: [1.0, 1.3],
+      day_temp_c: [23.0, 26.0],
+      night_temp_c: [19.0, 22.0],
+      rh_pct: [45.0, 55.0],
+      hard_max_rh_pct: 65.0,
+    },
+    photoperiod: {
+      mode: "normal",
+      is_lights_on: true,
+      lights_on_minutes: 360,
+      hours_on: 12,
+    },
+    dark_intervals: [],
+    probes: [
+      {
+        entity_id: "sensor.probe_canopy_t",
+        name: "Canopy Probe",
+        metric: "temp",
+        placement: "canopy",
+        placement_label: "Canopy",
+        is_control: true,
+        value: 26.5,
       },
-      live: { vpd_kpa: 1.1, temp_c: 24.5, rh_pct: 55.0 },
-      targets: {
-        vpd_kpa: [1.0, 1.3],
-        day_temp_c: [23.0, 26.0],
-        night_temp_c: [19.0, 22.0],
-        rh_pct: [45.0, 55.0],
-        hard_max_rh_pct: 65.0,
+      {
+        entity_id: "sensor.probe_lower_t",
+        name: "Lower Probe",
+        metric: "temp",
+        placement: "lower",
+        placement_label: "Lower",
+        is_control: true,
+        value: 22.8,
       },
-      photoperiod: {
-        mode: "normal",
-        is_lights_on: true,
-        lights_on_minutes: 360,
-        hours_on: 12,
+      {
+        entity_id: "sensor.probe_mon_t",
+        name: "Shelf Monitor",
+        metric: "temp",
+        placement: "monitor_only",
+        placement_label: "Monitor only",
+        is_control: false,
+        value: 29.0,
       },
-      dark_intervals: [],
-      probes: [
-        {
-          entity_id: "sensor.probe_canopy_t",
-          name: "Canopy Probe",
-          metric: "temp",
-          placement: "canopy",
-          placement_label: "Canopy",
-          is_control: true,
-          value: 26.5,
-        },
-        {
-          entity_id: "sensor.probe_lower_t",
-          name: "Lower Probe",
-          metric: "temp",
-          placement: "lower",
-          placement_label: "Lower",
-          is_control: true,
-          value: 22.8,
-        },
-        {
-          entity_id: "sensor.probe_mon_t",
-          name: "Shelf Monitor",
-          metric: "temp",
-          placement: "monitor_only",
-          placement_label: "Monitor only",
-          is_control: false,
-          value: 29.0,
-        },
-      ],
-      stratification: {
-        temp_delta_c: 3.7,
-        temp_top_c: 26.5,
-        temp_bottom_c: 22.8,
-        rh_delta_pct: -8.0,
-        rh_top_pct: 50.0,
-        rh_bottom_pct: 58.0,
-        is_stratified: true,
-      },
-      server_now_utc: new Date(nowSec * 1000).toISOString(),
-    };
+    ],
+    stratification: {
+      temp_delta_c: 3.7,
+      temp_top_c: 26.5,
+      temp_bottom_c: 22.8,
+      rh_delta_pct: -8.0,
+      rh_top_pct: 50.0,
+      rh_bottom_pct: 58.0,
+      is_stratified: true,
+    },
+    server_now_utc: new Date(nowSec * 1000).toISOString(),
+  };
 
-    const fetchedBatches: string[][] = [];
-    el.setConfig({ growbox: "Multi-Probe Tent", default_metric: "temp", default_range: "24h" });
-    el.hass = {
-      language: "en",
-      states: {
-        "sensor.tent_vpd": { state: "1.1" },
-        "sensor.tent_temp": { state: "24.5" },
-        "sensor.tent_rh": { state: "55.0" },
-      },
-      callWS: async <T>(msg: Record<string, unknown>) => {
-        if (msg.type === "kraut_control/climate_targets") {
-          return payload as unknown as T;
-        }
-        if (msg.type === "history/history_during_period") {
-          fetchedBatches.push(msg.entity_ids as string[]);
-          return {
-            "sensor.tent_temp": [
-              { s: "24.2", lu: nowSec - 7200 },
-              { s: "24.5", lu: nowSec - 3600 },
-              { s: "24.6", lu: nowSec - 60 },
-            ],
-            "sensor.tent_rh": [
-              { s: "52.0", lu: nowSec - 7200 },
-              { s: "55.0", lu: nowSec - 60 },
-            ],
-            "sensor.probe_canopy_t": [
-              { s: "26.2", lu: nowSec - 7200 },
-              { s: "26.5", lu: nowSec - 60 },
-            ],
-            "sensor.probe_lower_t": [
-              { s: "22.5", lu: nowSec - 7200 },
-              { s: "22.8", lu: nowSec - 60 },
-            ],
-            "sensor.probe_mon_t": [
-              { s: "28.8", lu: nowSec - 7200 },
-              { s: "29.0", lu: nowSec - 60 },
-            ],
-          } as unknown as T;
-        }
-        return {} as unknown as T;
-      },
-    };
-    await new Promise((r) => setTimeout(r, 20));
-    await el.updateComplete;
+  const fetchedBatches: string[][] = [];
+  el.setConfig({ growbox: "Multi-Probe Tent", default_metric: "temp", default_range: "24h" });
+  el.hass = {
+    language: "en",
+    states: {
+      "sensor.tent_vpd": { state: "1.1" },
+      "sensor.tent_temp": { state: "24.5" },
+      "sensor.tent_rh": { state: "55.0" },
+    },
+    callWS: async <T>(msg: Record<string, unknown>) => {
+      if (msg.type === "kraut_control/climate_targets") {
+        return payload as unknown as T;
+      }
+      if (msg.type === "history/history_during_period") {
+        fetchedBatches.push(msg.entity_ids as string[]);
+        return {
+          "sensor.tent_temp": [
+            { s: "24.2", lu: nowSec - 7200 },
+            { s: "24.5", lu: nowSec - 3600 },
+            { s: "24.6", lu: nowSec - 60 },
+          ],
+          "sensor.tent_rh": [
+            { s: "52.0", lu: nowSec - 7200 },
+            { s: "55.0", lu: nowSec - 60 },
+          ],
+          "sensor.probe_canopy_t": [
+            { s: "26.2", lu: nowSec - 7200 },
+            { s: "26.5", lu: nowSec - 60 },
+          ],
+          "sensor.probe_lower_t": [
+            { s: "22.5", lu: nowSec - 7200 },
+            { s: "22.8", lu: nowSec - 60 },
+          ],
+          "sensor.probe_mon_t": [
+            { s: "28.8", lu: nowSec - 7200 },
+            { s: "29.0", lu: nowSec - 60 },
+          ],
+        } as unknown as T;
+      }
+      return {} as unknown as T;
+    },
+  };
+  await new Promise((r) => setTimeout(r, 20));
+  await el.updateComplete;
 
-    const root = el.shadowRoot!;
-    // Single batch history fetch included fused + all 3 probes
-    assert.deepEqual(fetchedBatches[0], [
-      "sensor.tent_temp",
-      "sensor.probe_canopy_t",
-      "sensor.probe_lower_t",
-      "sensor.probe_mon_t",
-    ]);
+  const root = el.shadowRoot!;
+  // Single batch history fetch included fused + all 3 probes
+  assert.deepEqual(fetchedBatches[0], [
+    "sensor.tent_temp",
+    "sensor.probe_canopy_t",
+    "sensor.probe_lower_t",
+    "sensor.probe_mon_t",
+  ]);
 
-    // Subtle control-probe spread band rendered; probe lines stay hidden until toggled
-    assert.ok(root.querySelector("path.cc-spread-band"));
-    assert.equal(root.querySelectorAll("path.cc-probe-line").length, 0);
+  // Subtle control-probe spread band rendered; probe lines stay hidden until toggled
+  assert.ok(root.querySelector("path.cc-spread-band"));
+  assert.equal(root.querySelectorAll("path.cc-probe-line").length, 0);
 
-    // Stratification chip highlighted as warning
-    const stratChip = root.querySelector('.cc-strat-chip.is-warn[data-stratified="true"]');
-    assert.ok(stratChip);
-    assert.ok(stratChip.textContent?.includes("3.7"));
+  // Stratification chip highlighted as warning
+  const stratChip = root.querySelector('.cc-strat-chip.is-warn[data-stratified="true"]');
+  assert.ok(stratChip);
+  assert.ok(stratChip.textContent?.includes("3.7"));
 
-    // Toggle "Sensors" ON -> renders all 3 probe lines + probe key + hover probe readings
-    const toggleBtn = root.querySelector<HTMLButtonElement>('[data-action="toggle-sensors"]')!;
-    assert.equal(toggleBtn.getAttribute("aria-pressed"), "false");
-    toggleBtn.click();
-    await el.updateComplete;
+  // Toggle "Sensors" ON -> renders all 3 probe lines + probe key + hover probe readings
+  const toggleBtn = root.querySelector<HTMLButtonElement>('[data-action="toggle-sensors"]')!;
+  assert.equal(toggleBtn.getAttribute("aria-pressed"), "false");
+  toggleBtn.click();
+  await el.updateComplete;
 
-    assert.equal(toggleBtn.getAttribute("aria-pressed"), "true");
-    assert.equal(root.querySelectorAll("path.cc-probe-line").length, 3);
-    assert.equal(root.querySelectorAll(".cc-probe-key-item").length, 3);
+  assert.equal(toggleBtn.getAttribute("aria-pressed"), "true");
+  assert.equal(root.querySelectorAll("path.cc-probe-line").length, 3);
+  assert.equal(root.querySelectorAll(".cc-probe-key-item").length, 3);
 
-    // Keyboard hover renders per-probe breakdown inside tooltip and announces via external live region
-    const plotWrap = root.querySelector<HTMLElement>(".cc-plot-wrap")!;
-    plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
-    await el.updateComplete;
-    assert.equal(root.querySelectorAll(".cc-tt-probe-row").length, 3);
-    const srLive = root.querySelector<HTMLElement>(".cc-sr-live")!;
-    assert.equal(srLive.getAttribute("role"), "status");
-    assert.equal(srLive.getAttribute("aria-live"), "polite");
-    assert.ok(srLive.textContent!.includes("°C"));
-    assert.equal(plotWrap.contains(srLive), false);
+  // Keyboard hover renders per-probe breakdown inside tooltip and announces via external live region
+  const plotWrap = root.querySelector<HTMLElement>(".cc-plot-wrap")!;
+  plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+  await el.updateComplete;
+  assert.equal(root.querySelectorAll(".cc-tt-probe-row").length, 3);
+  const srLive = root.querySelector<HTMLElement>('[data-sr-live="true"]')!;
+  assert.equal(srLive.getAttribute("role"), "status");
+  assert.equal(srLive.getAttribute("aria-live"), "polite");
+  assert.ok(srLive.textContent!.includes("°C"));
+  assert.equal(plotWrap.contains(srLive), false);
 
-    // Pointer scrubbing must NOT populate the screen-reader live region to avoid flooding SR users
-    plotWrap.getBoundingClientRect = () =>
-      ({
-        left: 0,
-        right: 400,
-        width: 400,
-        height: 160,
-        top: 0,
-        bottom: 160,
-        x: 0,
-        y: 0,
-        toJSON: () => ({}),
-      }) as DOMRect;
-    plotWrap.dispatchEvent(new PointerEvent("pointermove", { clientX: 200, bubbles: true }));
-    await el.updateComplete;
-    const ptrTooltip = root.querySelector<HTMLElement>(".cc-tooltip")!;
-    assert.equal(ptrTooltip.getAttribute("aria-live"), null);
-    assert.equal(ptrTooltip.getAttribute("role"), null);
-    assert.equal(srLive.textContent?.trim(), "");
+  // Pointer scrubbing must NOT populate the screen-reader live region to avoid flooding SR users
+  plotWrap.getBoundingClientRect = () =>
+    ({
+      left: 0,
+      right: 400,
+      width: 400,
+      height: 160,
+      top: 0,
+      bottom: 160,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    }) as DOMRect;
+  plotWrap.dispatchEvent(new PointerEvent("pointermove", { clientX: 200, bubbles: true }));
+  await el.updateComplete;
+  const ptrTooltip = root.querySelector<HTMLElement>(".cc-tooltip")!;
+  assert.equal(ptrTooltip.getAttribute("aria-live"), null);
+  assert.equal(ptrTooltip.getAttribute("role"), null);
+  assert.equal(srLive.textContent?.trim(), "");
 
-    // Switching to the RH tab updates the stratification chip primary label to ΔRH
-    const rhTab = root.querySelector<HTMLButtonElement>('button.cc-tab[data-metric="rh"]')!;
-    rhTab.click();
-    await new Promise((r) => setTimeout(r, 20));
-    await el.updateComplete;
-    const rhStratChip = root.querySelector('.cc-strat-chip.is-warn[data-stratified="true"]');
-    assert.ok(rhStratChip);
-    assert.ok(rhStratChip.textContent?.includes("8%"));
-  } finally {
-    el.remove();
-  }
+  // Switching to the RH tab updates the stratification chip primary label to ΔRH
+  const rhTab = root.querySelector<HTMLButtonElement>('button.cc-tab[data-metric="rh"]')!;
+  rhTab.click();
+  await new Promise((r) => setTimeout(r, 20));
+  await el.updateComplete;
+  const rhStratChip = root.querySelector('.cc-strat-chip.is-warn[data-stratified="true"]');
+  assert.ok(rhStratChip);
+  assert.ok(rhStratChip.textContent?.includes("8%"));
 });
 
 test("buildClimatePlotModel computes paths, ticks, spread band, and hover cleanly", () => {
@@ -1473,111 +1437,106 @@ test("buildClimatePlotModel computes paths, ticks, spread band, and hover cleanl
 
 test("Lit Climate Chart retains primary entity when it is also a probe and resets state on growbox switch", async () => {
   const nowSec = Math.floor(Date.now() / 1000);
-  const el = document.createElement("kraut-control-climate-chart-card") as InstanceType<
-    typeof KrautControlClimateChartCard
-  >;
-  document.body.appendChild(el);
-  try {
-    el.setConfig({ growbox: "Tent A", default_metric: "temp", default_range: "24h" });
-    el.hass = {
-      language: "en",
-      states: { "sensor.tent_a_temp": { state: "25.0" } },
-      callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
-        if (msg.type === "kraut_control/climate_targets") {
-          const box = String(msg.growbox || "Tent A");
-          if (box === "Tent B") {
-            return {
-              found: true,
-              language: "en",
-              entry_id: "e_b",
-              growbox: "Tent B",
-              phase: "late_veg",
-              phase_label: "Late Veg",
-              entities: { temp: "sensor.tent_b_temp" },
-              live: { vpd_kpa: null, temp_c: 23.0, rh_pct: null },
-              targets: {
-                vpd_kpa: null,
-                day_temp_c: [22.0, 25.0],
-                night_temp_c: [19.0, 21.0],
-                rh_pct: [50.0, 60.0],
-                hard_max_rh_pct: 70.0,
-              },
-              server_now_utc: new Date(nowSec * 1000).toISOString(),
-            } as T;
-          }
+  const el = await mountCard(KrautControlClimateChartCard, {
+    config: { growbox: "Tent A", default_metric: "temp", default_range: "24h" },
+    settle: false,
+  });
+  el.hass = {
+    language: "en",
+    states: { "sensor.tent_a_temp": { state: "25.0" } },
+    callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+      if (msg.type === "kraut_control/climate_targets") {
+        const box = String(msg.growbox || "Tent A");
+        if (box === "Tent B") {
           return {
             found: true,
             language: "en",
-            entry_id: "e_a",
-            growbox: "Tent A",
-            phase: "early_flower",
-            phase_label: "Early Flower",
-            entities: { temp: "sensor.tent_a_temp" },
-            live: { vpd_kpa: null, temp_c: 25.0, rh_pct: null },
+            entry_id: "e_b",
+            growbox: "Tent B",
+            phase: "late_veg",
+            phase_label: "Late Veg",
+            entities: { temp: "sensor.tent_b_temp" },
+            live: { vpd_kpa: null, temp_c: 23.0, rh_pct: null },
             targets: {
               vpd_kpa: null,
-              day_temp_c: [23.0, 26.0],
+              day_temp_c: [22.0, 25.0],
               night_temp_c: [19.0, 21.0],
-              rh_pct: [45.0, 55.0],
-              hard_max_rh_pct: 65.0,
+              rh_pct: [50.0, 60.0],
+              hard_max_rh_pct: 70.0,
             },
-            probes: [
-              {
-                entity_id: "sensor.tent_a_temp",
-                name: "Primary Canopy",
-                metric: "temp",
-                placement: "canopy",
-                placement_label: "Canopy",
-                is_control: true,
-                value: 25.0,
-              },
-              {
-                entity_id: "sensor.tent_a_lower",
-                name: "Lower",
-                metric: "temp",
-                placement: "lower",
-                placement_label: "Lower",
-                is_control: true,
-                value: 22.0,
-              },
-            ],
             server_now_utc: new Date(nowSec * 1000).toISOString(),
           } as T;
         }
         return {
-          "sensor.tent_a_temp": [
-            { s: "24.8", lu: nowSec - 3600 },
-            { s: "25.0", lu: nowSec - 60 },
+          found: true,
+          language: "en",
+          entry_id: "e_a",
+          growbox: "Tent A",
+          phase: "early_flower",
+          phase_label: "Early Flower",
+          entities: { temp: "sensor.tent_a_temp" },
+          live: { vpd_kpa: null, temp_c: 25.0, rh_pct: null },
+          targets: {
+            vpd_kpa: null,
+            day_temp_c: [23.0, 26.0],
+            night_temp_c: [19.0, 21.0],
+            rh_pct: [45.0, 55.0],
+            hard_max_rh_pct: 65.0,
+          },
+          probes: [
+            {
+              entity_id: "sensor.tent_a_temp",
+              name: "Primary Canopy",
+              metric: "temp",
+              placement: "canopy",
+              placement_label: "Canopy",
+              is_control: true,
+              value: 25.0,
+            },
+            {
+              entity_id: "sensor.tent_a_lower",
+              name: "Lower",
+              metric: "temp",
+              placement: "lower",
+              placement_label: "Lower",
+              is_control: true,
+              value: 22.0,
+            },
           ],
-          "sensor.tent_a_lower": [
-            { s: "21.8", lu: nowSec - 3600 },
-            { s: "22.0", lu: nowSec - 60 },
-          ],
-          "sensor.tent_b_temp": [
-            { s: "23.0", lu: nowSec - 3600 },
-            { s: "23.2", lu: nowSec - 60 },
-          ],
+          server_now_utc: new Date(nowSec * 1000).toISOString(),
         } as T;
-      },
-    };
-    await new Promise((r) => setTimeout(r, 30));
-    await el.updateComplete;
-    const root = el.shadowRoot!;
-    // Primary entity is included in control spread band and probe overlays when toggled on
-    assert.ok(root.querySelector("path.cc-spread-band"));
-    root.querySelector<HTMLButtonElement>('[data-action="toggle-sensors"]')!.click();
-    await el.updateComplete;
-    assert.equal(root.querySelectorAll("path.cc-probe-line").length, 2);
+      }
+      return {
+        "sensor.tent_a_temp": [
+          { s: "24.8", lu: nowSec - 3600 },
+          { s: "25.0", lu: nowSec - 60 },
+        ],
+        "sensor.tent_a_lower": [
+          { s: "21.8", lu: nowSec - 3600 },
+          { s: "22.0", lu: nowSec - 60 },
+        ],
+        "sensor.tent_b_temp": [
+          { s: "23.0", lu: nowSec - 3600 },
+          { s: "23.2", lu: nowSec - 60 },
+        ],
+      } as T;
+    },
+  };
+  await new Promise((r) => setTimeout(r, 30));
+  await el.updateComplete;
+  const root = el.shadowRoot!;
+  // Primary entity is included in control spread band and probe overlays when toggled on
+  assert.ok(root.querySelector("path.cc-spread-band"));
+  root.querySelector<HTMLButtonElement>('[data-action="toggle-sensors"]')!.click();
+  await el.updateComplete;
+  assert.equal(root.querySelectorAll("path.cc-probe-line").length, 2);
 
-    // Switching growbox resets _showSensors and clears prior probe overlays
-    el.setConfig({ growbox: "Tent B", default_metric: "temp", default_range: "24h" });
-    await new Promise((r) => setTimeout(r, 30));
-    await el.updateComplete;
-    assert.equal(root.querySelector('[data-action="toggle-sensors"]'), null);
-    assert.equal(root.querySelectorAll("path.cc-probe-line").length, 0);
-  } finally {
-    el.remove();
-  }
+  // Switching growbox resets _showSensors and clears prior probe overlays
+  el.setConfig({ growbox: "Tent B", default_metric: "temp", default_range: "24h" });
+  await new Promise((r) => setTimeout(r, 30));
+  await el.updateComplete;
+  assert.equal(root.querySelector('[data-action="toggle-sensors"]'), null);
+  assert.equal(root.querySelectorAll("path.cc-probe-line").length, 0);
 });
 
 test("Lit Climate Chart guards push-refetch loops, metaError retry, disconnect/reconnect, setConfig display toggles, and WAI-ARIA tabs", async () => {
@@ -1628,61 +1587,61 @@ test("Lit Climate Chart guards push-refetch loops, metaError retry, disconnect/r
     });
 
     let failNextMeta = false;
-    const el = document.createElement("kraut-control-climate-chart-card") as InstanceType<
-      typeof KrautControlClimateChartCard
-    >;
-    document.body.appendChild(el);
-    el.setConfig({ growbox: "Loop Tent", show_header: true });
-
-    const makeHass = (lang = "en"): HomeAssistant => ({
-      language: lang,
-      states: {
-        "sensor.loop_vpd": { state: "1.15" },
-        "sensor.loop_temp": { state: "24.5" },
-        "sensor.loop_rh": { state: "66.0" },
-      },
-      connection: {
-        subscribeMessage: async <T>(cb: (event: T) => void): Promise<() => void> => {
-          subscribeCalls += 1;
-          if (failNextMeta) {
-            throw new Error("Subscribe lost");
-          }
-          pushCb = cb as unknown as (payload: ClimateTargetsPayload) => void;
-          return () => {
-            pushCb = null;
-          };
-        },
-      },
-      callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
-        if (msg.type === "kraut_control/climate_targets") {
-          if (failNextMeta) {
-            throw new Error("Meta offline");
-          }
-          return makePayload() as T;
-        }
-        historyCalls += 1;
-        if (historyMode === "empty") {
-          return {} as T;
-        }
-        if (historyMode === "recorder_missing") {
-          throw { code: "unknown_command", message: "Unknown command." };
-        }
-        if (historyMode === "deferred") {
-          return new Promise<T>((r) => {
-            resolveDeferredHistory = r as (v: unknown) => void;
-          });
-        }
-        const eid = (msg.entity_ids as string[])[0];
-        return {
-          [eid]: [
-            { s: "1.10", lu: (nowMs - 3_600_000) / 1000 },
-            { s: "1.15", lu: (nowMs - 60_000) / 1000 },
-          ],
-        } as T;
-      },
+    const el = await mountCard(KrautControlClimateChartCard, {
+      config: { growbox: "Loop Tent", show_header: true },
+      settle: false,
     });
 
-    el.hass = makeHass();
+    const buildHass = (lang = "en"): HomeAssistant =>
+      createMockHass({
+        language: lang,
+        states: {
+          "sensor.loop_vpd": { state: "1.15" },
+          "sensor.loop_temp": { state: "24.5" },
+          "sensor.loop_rh": { state: "66.0" },
+        },
+        subscribe: {
+          subscribeMessage: async <T>(cb: (event: T) => void): Promise<() => void> => {
+            subscribeCalls += 1;
+            if (failNextMeta) {
+              throw new Error("Subscribe lost");
+            }
+            pushCb = cb as unknown as (payload: ClimateTargetsPayload) => void;
+            return () => {
+              pushCb = null;
+            };
+          },
+        },
+        callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+          if (msg.type === "kraut_control/climate_targets") {
+            if (failNextMeta) {
+              throw new Error("Meta offline");
+            }
+            return makePayload() as T;
+          }
+          historyCalls += 1;
+          if (historyMode === "empty") {
+            return {} as T;
+          }
+          if (historyMode === "recorder_missing") {
+            throw { code: "unknown_command", message: "Unknown command." };
+          }
+          if (historyMode === "deferred") {
+            return new Promise<T>((r) => {
+              resolveDeferredHistory = r as (v: unknown) => void;
+            });
+          }
+          const eid = (msg.entity_ids as string[])[0];
+          return {
+            [eid]: [
+              { s: "1.10", lu: (nowMs - 3_600_000) / 1000 },
+              { s: "1.15", lu: (nowMs - 60_000) / 1000 },
+            ],
+          } as T;
+        },
+      }).hass;
+
+    el.hass = buildHass();
     await vi.advanceTimersByTimeAsync(20);
     await el.updateComplete;
     pushCb!(makePayload());
@@ -1741,8 +1700,8 @@ test("Lit Climate Chart guards push-refetch loops, metaError retry, disconnect/r
     assert.equal(rhTab.getAttribute("aria-controls"), "cc-panel");
     // No nested role="img" inside role="tab"; status uses sr-only text with non-AKF mold wording
     assert.equal(rhTab.querySelector('[role="img"]'), null);
-    assert.ok(rhTab.querySelector(".cc-sr-only")?.textContent?.includes("Above mold ceiling"));
-    assert.ok(!rhTab.querySelector(".cc-sr-only")?.textContent?.includes("carbon"));
+    assert.ok(rhTab.querySelector(".kc-sr-only")?.textContent?.includes("Above mold ceiling"));
+    assert.ok(!rhTab.querySelector(".kc-sr-only")?.textContent?.includes("carbon"));
 
     historyMode = "ok";
     tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
@@ -1790,7 +1749,7 @@ test("Lit Climate Chart guards push-refetch loops, metaError retry, disconnect/r
 
     // 6) metaError occurring AFTER data is already loaded recovers when clicking Retry
     failNextMeta = true;
-    el.hass = makeHass("de");
+    el.hass = buildHass("de");
     await vi.advanceTimersByTimeAsync(20);
     await el.updateComplete;
     assert.ok(root.querySelector(".cc-series-error")?.textContent?.includes("Meta offline"));
@@ -1922,13 +1881,9 @@ test("buildClimatePlotModel extends available probe lines to endMs and disambigu
   assert.ok(!model.probeLinePaths[1].d.includes("L400.0,"));
 
   // Duplicate placement in tooltip renders distinct probe names instead of repeating "Canopy"
-  const el = document.createElement("kraut-control-climate-chart-card") as InstanceType<
-    typeof KrautControlClimateChartCard
-  >;
-  document.body.appendChild(el);
-  try {
-    el.setConfig({ growbox: "Dup Tent", default_metric: "temp" });
-    el.hass = {
+  const el = await mountCard(KrautControlClimateChartCard, {
+    config: { growbox: "Dup Tent", default_metric: "temp" },
+    hass: {
       language: "en",
       states: { "sensor.dup_temp": { state: "24.5" } },
       callWS: async <T>(msg: Record<string, unknown>) => {
@@ -1942,22 +1897,19 @@ test("buildClimatePlotModel extends available probe lines to endMs and disambigu
           "sensor.canopy_right": [{ s: "24.0", lu: (nowMs - 2 * h) / 1000 }],
         } as T;
       },
-    };
-    await settle(el);
-    const root = el.shadowRoot!;
-    root.querySelector<HTMLButtonElement>('[data-action="toggle-sensors"]')!.click();
-    await settle(el);
-    root
-      .querySelector<HTMLElement>(".cc-plot-wrap")!
-      .dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
-    await settle(el);
-    const labels = Array.from(root.querySelectorAll(".cc-tt-probe-lbl")).map((n) =>
-      (n.textContent || "").trim(),
-    );
-    assert.deepEqual(labels, ["Canopy Left", "Canopy Right"]);
-  } finally {
-    el.remove();
-  }
+    },
+  });
+  const root = el.shadowRoot!;
+  root.querySelector<HTMLButtonElement>('[data-action="toggle-sensors"]')!.click();
+  await settle(el);
+  root
+    .querySelector<HTMLElement>(".cc-plot-wrap")!
+    .dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+  await settle(el);
+  const labels = Array.from(root.querySelectorAll(".cc-tt-probe-lbl")).map((n) =>
+    (n.textContent || "").trim(),
+  );
+  assert.deepEqual(labels, ["Canopy Left", "Canopy Right"]);
 });
 
 test("Climate Chart card selects RH in manual rh_only mode and omits target bands for disabled axes", async () => {
@@ -1988,13 +1940,9 @@ test("Climate Chart card selects RH in manual rh_only mode and omits target band
     server_now_utc: new Date(nowMs).toISOString(),
   };
 
-  const el = document.createElement("kraut-control-climate-chart-card") as InstanceType<
-    typeof KrautControlClimateChartCard
-  >;
-  document.body.appendChild(el);
-  try {
-    el.setConfig({ growbox: "RH Tent" });
-    el.hass = {
+  const el = await mountCard(KrautControlClimateChartCard, {
+    config: { growbox: "RH Tent" },
+    hass: {
       language: "en",
       states: {
         "sensor.rh_vpd": { state: "1.0" },
@@ -2015,56 +1963,53 @@ test("Climate Chart card selects RH in manual rh_only mode and omits target band
           ],
         } as T;
       },
-    };
-    await settle(el);
-    const root = el.shadowRoot!;
-    // Auto-selects active RH metric instead of disabled VPD/Temp
-    assert.ok(root.querySelector('.cc-tab[data-metric="rh"]')?.classList.contains("is-active"));
-    assert.ok((root.querySelector(".cc-target-summary")?.textContent || "").includes("53"));
+    },
+  });
+  const root = el.shadowRoot!;
+  // Auto-selects active RH metric instead of disabled VPD/Temp
+  assert.ok(root.querySelector('.cc-tab[data-metric="rh"]')?.classList.contains("is-active"));
+  assert.ok((root.querySelector(".cc-target-summary")?.textContent || "").includes("53"));
 
-    // Switching axes live from rh_only -> vpd_only (without manual tab choice) auto-switches back to VPD
-    const vpdOnlyMeta: ClimateTargetsPayload = {
-      ...rhOnlyMeta,
-      targets: {
-        vpd_kpa: [1.0, 1.2],
-        day_temp_c: null,
-        night_temp_c: null,
-        rh_pct: null,
-        hard_max_rh_pct: 68,
+  // Switching axes live from rh_only -> vpd_only (without manual tab choice) auto-switches back to VPD
+  const vpdOnlyMeta: ClimateTargetsPayload = {
+    ...rhOnlyMeta,
+    targets: {
+      vpd_kpa: [1.0, 1.2],
+      day_temp_c: null,
+      night_temp_c: null,
+      rh_pct: null,
+      hard_max_rh_pct: 68,
+    },
+  };
+  el.hass = {
+    ...el.hass!,
+    states: {
+      ...el.hass!.states,
+      "sensor.rh_status": {
+        state: "optimal",
+        attributes: { operating_mode: "manual", is_lights_on: false },
       },
-    };
-    el.hass = {
-      ...el.hass,
-      states: {
-        ...el.hass.states,
-        "sensor.rh_status": {
-          state: "optimal",
-          attributes: { operating_mode: "manual", is_lights_on: false },
-        },
-      },
-      callWS: async <T>(msg: Record<string, unknown>) => {
-        if (msg.type === "kraut_control/climate_targets") return vpdOnlyMeta as T;
-        return {
-          "sensor.rh_vpd": [
-            { s: "1.05", lu: (nowMs - 2 * h) / 1000 },
-            { s: "1.10", lu: (nowMs - 60_000) / 1000 },
-          ],
-          "sensor.rh_temp": [
-            { s: "23.0", lu: (nowMs - 2 * h) / 1000 },
-            { s: "23.5", lu: (nowMs - 60_000) / 1000 },
-          ],
-        } as T;
-      },
-    };
-    await settle(el);
-    assert.ok(root.querySelector('.cc-tab[data-metric="vpd"]')?.classList.contains("is-active"));
+    },
+    callWS: async <T>(msg: Record<string, unknown>) => {
+      if (msg.type === "kraut_control/climate_targets") return vpdOnlyMeta as T;
+      return {
+        "sensor.rh_vpd": [
+          { s: "1.05", lu: (nowMs - 2 * h) / 1000 },
+          { s: "1.10", lu: (nowMs - 60_000) / 1000 },
+        ],
+        "sensor.rh_temp": [
+          { s: "23.0", lu: (nowMs - 2 * h) / 1000 },
+          { s: "23.5", lu: (nowMs - 60_000) / 1000 },
+        ],
+      } as T;
+    },
+  };
+  await settle(el);
+  assert.ok(root.querySelector('.cc-tab[data-metric="vpd"]')?.classList.contains("is-active"));
 
-    // Switching to disabled Temp tab omits target rects and target summary cleanly
-    root.querySelector<HTMLButtonElement>('.cc-tab[data-metric="temp"]')!.click();
-    await settle(el);
-    assert.equal(root.querySelectorAll(".cc-target-band").length, 0);
-    assert.equal((root.querySelector(".cc-target-summary")?.textContent || "").trim(), "");
-  } finally {
-    el.remove();
-  }
+  // Switching to disabled Temp tab omits target rects and target summary cleanly
+  root.querySelector<HTMLButtonElement>('.cc-tab[data-metric="temp"]')!.click();
+  await settle(el);
+  assert.equal(root.querySelectorAll(".cc-target-band").length, 0);
+  assert.equal((root.querySelector(".cc-target-summary")?.textContent || "").trim(), "");
 });

@@ -59,7 +59,7 @@ from custom_components.kraut_control.persistence import (
 )
 from custom_components.kraut_control.runs.export import format_export_markdown
 
-from ._helpers import make_growbox_entry
+from ._helpers import make_growbox_entry, status_entity_id
 
 
 def test_harvest_reference_windows_and_trichome_trends() -> None:
@@ -503,10 +503,7 @@ async def test_harvest_services_one_shot_trigger_export_and_widgets(
     assert slot_entry is not None
 
     coord = entry.runtime_data.coordinator
-    status_eid = ent_reg.async_get_entity_id(
-        "sensor", DOMAIN, entity_unique_id(entry.entry_id, "status")
-    )
-    assert status_eid is not None
+    status_eid = status_entity_id(hass, entry.entry_id)
 
     # 1. Invalid trichome splits (sum != 100, partial fields, out of range) rejected cleanly
     for bad_payload in (
@@ -777,11 +774,7 @@ async def test_update_run_metadata_rejects_out_of_range_harvest_day(
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    ent_reg = er.async_get(hass)
-    status_eid = ent_reg.async_get_entity_id(
-        "sensor", DOMAIN, entity_unique_id(entry.entry_id, "status")
-    )
-    assert status_eid is not None
+    status_eid = status_entity_id(hass, entry.entry_id)
     with pytest.raises(vol.Invalid):
         await hass.services.async_call(
             DOMAIN,

@@ -1,17 +1,15 @@
 /**
- * HTML escaping, Home Assistant live-telemetry readers, and Lit live-chip
- * renderers for the KrautControl Field Guide card.
+ * Home Assistant live-telemetry readers and Lit live-chip renderers
+ * for the KrautControl Field Guide card.
  */
 
 import { html, nothing, type TemplateResult } from "lit";
 
-import type { HomeAssistant, NumberBand, TentContext } from "../../types.ts";
+import type { HomeAssistant, NumberBand, TentContext, TentEntities } from "../../types.ts";
 import { SYMPTOM_LIVE_GROUPS } from "./fallbacks.ts";
 import { bandClass, calcMetrics, fmtNum, pctSuffix } from "./physics.ts";
-import { esc, renderLiveChip } from "./primitives.ts";
+import { renderLiveChip } from "./primitives.ts";
 import type { FieldGuideUiStrings, LiveTentReading } from "./types.ts";
-
-export { esc };
 
 function readNumEntity(
   hass: HomeAssistant | null | undefined,
@@ -22,6 +20,19 @@ function readNumEntity(
   if (!st || st.state === "unavailable" || st.state === "unknown") return null;
   const n = Number(st.state);
   return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * Fall back to hydration-time `ctx.snapshot` only when no entity ID is configured;
+ * configured sensors that are unavailable/unknown return `null` honestly.
+ */
+function readNumOrSnapshot(
+  hass: HomeAssistant | null | undefined,
+  entityId: string | null | undefined,
+  snapVal: number | null | undefined,
+): number | null {
+  if (entityId) return readNumEntity(hass, entityId);
+  return typeof snapVal === "number" && Number.isFinite(snapVal) ? snapVal : null;
 }
 
 function readBoolEntity(
@@ -70,38 +81,16 @@ export function readLiveTent(
   if (!ctx) return null;
   const e = ctx.entities || {};
   const snap = ctx.snapshot || {};
-  // Fall back to hydration-time ctx.snapshot only when no entity ID is configured;
-  // configured sensors that are unavailable/unknown return null honestly.
-  const temp = e.temp
-    ? readNumEntity(hass, e.temp)
-    : Number.isFinite(snap.air_temp_c)
-      ? Number(snap.air_temp_c)
-      : null;
-  const rh = e.rh
-    ? readNumEntity(hass, e.rh)
-    : Number.isFinite(snap.rh_pct)
-      ? Number(snap.rh_pct)
-      : null;
+  const temp = readNumOrSnapshot(hass, e.temp, snap.air_temp_c);
+  const rh = readNumOrSnapshot(hass, e.rh, snap.rh_pct);
   const vpd = readNumEntity(hass, e.vpd);
   const dpSpread = readNumEntity(hass, e.dp_spread);
   const condRisk = readBoolEntity(hass, e.condensation_risk);
   const dli = readNumEntity(hass, e.dli);
-  const ppfd = e.ppfd
-    ? readNumEntity(hass, e.ppfd)
-    : Number.isFinite(snap.ppfd)
-      ? Number(snap.ppfd)
-      : null;
+  const ppfd = readNumOrSnapshot(hass, e.ppfd, snap.ppfd);
   const dryingEq = readBoolEntity(hass, e.drying_eq);
-  const roomTemp = e.room_temp
-    ? readNumEntity(hass, e.room_temp)
-    : Number.isFinite(snap.room_temp_c)
-      ? Number(snap.room_temp_c)
-      : null;
-  const roomRh = e.room_rh
-    ? readNumEntity(hass, e.room_rh)
-    : Number.isFinite(snap.room_rh_pct)
-      ? Number(snap.room_rh_pct)
-      : null;
+  const roomTemp = readNumOrSnapshot(hass, e.room_temp, snap.room_temp_c);
+  const roomRh = readNumOrSnapshot(hass, e.room_rh, snap.room_rh_pct);
   const statusSt = e.status && hass?.states ? hass.states[e.status] : undefined;
   const statusState =
     statusSt && statusSt.state !== "unavailable" && statusSt.state !== "unknown"
@@ -181,6 +170,8 @@ interface LiveChipData {
   extraClass?: string;
 }
 
+type ZoneChipField = "vwc" | "ph" | "ec" | "waterTemp";
+
 function fmtBandTarget(
   band: NumberBand | null | undefined,
   unit: string,
@@ -192,23 +183,164 @@ function fmtBandTarget(
   return `${prefix}: ${fmtNum(band[0], sep, decimals)}–${fmtNum(band[1], sep, decimals)}${unit}`;
 }
 
-function renderDiagChip(
-  chip: LiveChipData,
-  openDetailsLabel: string,
-  onOpenEntity?: (entityId: string) => void,
-): TemplateResult {
-  const className = chip.extraClass ? `diag-live-chip ${chip.extraClass}` : "diag-live-chip";
-  return renderLiveChip({
-    label: chip.label,
-    value: chip.valStr,
-    badgeCls: chip.cls,
-    title: chip.targetStr,
-    entityId: chip.entityId,
-    openDetailsLabel,
-    onOpenEntity,
-    okIcon: chip.okIcon,
-    className,
+function buildAirTempChip(
+  live: LiveTentReading,
+  tempBand: NumberBand | null | undefined,
+  entityId: string | null | undefined,
+  t: FieldGuideUiStrings,
+  sep: string,
+): LiveChipData | null {
+  if (live.temp === null) return null;
+  return {
+    label: t.calc_air_temp.replace(" (°C)", ""),
+    valStr: `${fmtNum(live.temp, sep, 1)} °C`,
+    targetStr: fmtBandTarget(tempBand, " °C", 1, sep, t.live_target_prefix),
+    cls: bandClass(live.temp, tempBand, 1.5),
+    entityId,
+  };
+}
+
+function buildRhChip(
+  live: LiveTentReading,
+  tgt: NonNullable<TentContext["targets"]>,
+  entityId: string | null | undefined,
+  t: FieldGuideUiStrings,
+  sep: string,
+  pct: string,
+  checkHardMax: boolean,
+): LiveChipData | null {
+  if (live.rh === null) return null;
+  const cls =
+    checkHardMax && Number.isFinite(tgt.max_rh_pct) && live.rh > Number(tgt.max_rh_pct)
+      ? "badge-danger"
+      : bandClass(live.rh, tgt.rh_pct, 5);
+  return {
+    label: t.col_rh,
+    valStr: `${fmtNum(live.rh, sep, 0)}${pct}`,
+    targetStr: fmtBandTarget(tgt.rh_pct, pct, 0, sep, t.live_target_prefix),
+    cls,
+    entityId,
+  };
+}
+
+function buildDpSpreadChip(
+  live: LiveTentReading,
+  minSp: number,
+  entityId: string | null | undefined,
+  t: FieldGuideUiStrings,
+  sep: string,
+  opts?: { warnMargin?: number; extraClass?: string },
+): LiveChipData | null {
+  if (live.dpSpread === null) return null;
+  const cls =
+    live.dpSpread >= minSp
+      ? "badge-ok"
+      : opts?.warnMargin !== undefined && live.dpSpread >= minSp - opts.warnMargin
+        ? "badge-warn"
+        : "badge-danger";
+  return {
+    label: t.calc_dp_spread,
+    valStr: `${fmtNum(live.dpSpread, sep, 1)} °C`,
+    cls,
+    targetStr: `${t.live_target_prefix}: ≥ ${fmtNum(minSp, sep, 1)} °C`,
+    entityId,
+    extraClass: opts?.extraClass,
+  };
+}
+
+function buildZoneChips(
+  live: LiveTentReading,
+  entZones: readonly NonNullable<TentEntities["zones"]>[number][],
+  fields: readonly ZoneChipField[],
+  t: FieldGuideUiStrings,
+  sep: string,
+  pct: string,
+  extraClass?: string,
+): LiveChipData[] {
+  const chips: LiveChipData[] = [];
+  live.zones.forEach((z, idx) => {
+    const ez = entZones[idx];
+    for (const field of fields) {
+      if (field === "vwc" && z.vwc !== null) {
+        chips.push({
+          label: `${z.name} · VWC`,
+          valStr: `${fmtNum(z.vwc, sep, 1)}${pct}`,
+          cls: "badge-soft",
+          targetStr: "",
+          entityId: ez?.vwc,
+          extraClass,
+        });
+      } else if (field === "ph" && z.ph !== null) {
+        const phBand = substratePhBand(z.substrate);
+        chips.push({
+          label: `${z.name} · pH`,
+          valStr: fmtNum(z.ph, sep, 2),
+          cls: bandClass(z.ph, phBand, 0.3),
+          targetStr: fmtBandTarget(phBand, "", 1, sep, t.live_target_prefix),
+          entityId: ez?.ph,
+          extraClass,
+        });
+      } else if (field === "ec" && z.ec !== null) {
+        chips.push({
+          label: `${z.name} · EC`,
+          valStr: `${fmtNum(z.ec, sep, 2)} mS/cm`,
+          cls: "badge-soft",
+          targetStr: "",
+          entityId: ez?.ec,
+          extraClass,
+        });
+      } else if (field === "waterTemp" && z.waterTemp !== null) {
+        // Root-zone water >22 °C lowers dissolved O₂ (Pythium risk); <18 °C slows nutrient uptake.
+        chips.push({
+          label: `${z.name} · H₂O`,
+          valStr: `${fmtNum(z.waterTemp, sep, 1)} °C`,
+          cls: bandClass(z.waterTemp, [18, 22], 2),
+          targetStr: `${t.live_target_prefix}: 18–22 °C`,
+          entityId: ez?.water_temp,
+          extraClass,
+        });
+      }
+    }
   });
+  return chips;
+}
+
+function renderLiveStrip(opts: {
+  wrapperClass: string;
+  headClass: string;
+  headLabel: TemplateResult;
+  chips: readonly LiveChipData[];
+  openDetailsLabel: string;
+  onOpenEntity?: (entityId: string) => void;
+  dataLiveSlot?: string;
+}): TemplateResult | typeof nothing {
+  if (!opts.chips.length) return nothing;
+  return html`
+    <div
+      class="fg-live-strip ${opts.wrapperClass}"
+      data-live-slot=${opts.dataLiveSlot ?? nothing}
+    >
+      <div class="fg-live-strip-head ${opts.headClass}">
+        <ha-icon icon="mdi:pulse" aria-hidden="true"></ha-icon>
+        ${opts.headLabel}
+      </div>
+      <div class="diag-live-chips">
+        ${opts.chips.map((chip) =>
+          renderLiveChip({
+            label: chip.label,
+            value: chip.valStr,
+            badgeCls: chip.cls,
+            title: chip.targetStr,
+            entityId: chip.entityId,
+            openDetailsLabel: opts.openDetailsLabel,
+            onOpenEntity: opts.onOpenEntity,
+            okIcon: chip.okIcon,
+            className: chip.extraClass ? `diag-live-chip ${chip.extraClass}` : "diag-live-chip",
+          }),
+        )}
+      </div>
+    </div>
+  `;
 }
 
 export function dliLiveBadgeClass(val: number, band: NumberBand | null | undefined): string {
@@ -238,73 +370,26 @@ export function renderTargetsExtraLiveBar(
   const ent = ctx.entities || {};
   const entZones = Array.isArray(ent.zones) ? ent.zones : [];
   const entJars = Array.isArray(ent.jars) ? ent.jars : [];
-  const openDetailsLabel = t.live_open_details;
   const pct = pctSuffix(sep);
   const chips: LiveChipData[] = [];
 
-  if (live.dpSpread !== null) {
-    const minSp = tgt.dp_spread_c ?? 2.5;
-    const cls =
-      live.dpSpread >= minSp
-        ? "badge-ok"
-        : live.dpSpread >= minSp - 0.8
-          ? "badge-warn"
-          : "badge-danger";
-    chips.push({
-      label: t.calc_dp_spread,
-      valStr: `${fmtNum(live.dpSpread, sep, 1)} °C`,
-      cls,
-      targetStr: `${t.live_target_prefix}: ≥ ${fmtNum(minSp, sep, 1)} °C`,
-      entityId: ent.dp_spread,
-      extraClass: "targets-extra-item",
-    });
-  }
-
-  live.zones.forEach((z, idx) => {
-    const ez = entZones[idx];
-    if (z.vwc !== null) {
-      chips.push({
-        label: `${z.name} · VWC`,
-        valStr: `${fmtNum(z.vwc, sep, 1)}${pct}`,
-        cls: "badge-soft",
-        targetStr: "",
-        entityId: ez?.vwc,
-        extraClass: "targets-extra-item",
-      });
-    }
-    if (z.ph !== null) {
-      const phBand = substratePhBand(z.substrate);
-      chips.push({
-        label: `${z.name} · pH`,
-        valStr: fmtNum(z.ph, sep, 2),
-        cls: bandClass(z.ph, phBand, 0.3),
-        targetStr: `${t.live_target_prefix}: ${fmtNum(phBand[0], sep, 1)}–${fmtNum(phBand[1], sep, 1)}`,
-        entityId: ez?.ph,
-        extraClass: "targets-extra-item",
-      });
-    }
-    if (z.ec !== null) {
-      chips.push({
-        label: `${z.name} · EC`,
-        valStr: `${fmtNum(z.ec, sep, 2)} mS/cm`,
-        cls: "badge-soft",
-        targetStr: "",
-        entityId: ez?.ec,
-        extraClass: "targets-extra-item",
-      });
-    }
-    // Root-zone water >22 °C lowers dissolved O₂ (Pythium risk); <18 °C slows nutrient uptake.
-    if (z.waterTemp !== null) {
-      chips.push({
-        label: `${z.name} · H₂O`,
-        valStr: `${fmtNum(z.waterTemp, sep, 1)} °C`,
-        cls: bandClass(z.waterTemp, [18, 22], 2),
-        targetStr: `${t.live_target_prefix}: 18–22 °C`,
-        entityId: ez?.water_temp,
-        extraClass: "targets-extra-item",
-      });
-    }
+  const dpChip = buildDpSpreadChip(live, tgt.dp_spread_c ?? 2.5, ent.dp_spread, t, sep, {
+    warnMargin: 0.8,
+    extraClass: "targets-extra-item",
   });
+  if (dpChip) chips.push(dpChip);
+
+  chips.push(
+    ...buildZoneChips(
+      live,
+      entZones,
+      ["vwc", "ph", "ec", "waterTemp"],
+      t,
+      sep,
+      pct,
+      "targets-extra-item",
+    ),
+  );
 
   if (ctx.phase === "drying" && live.dryingEq !== null) {
     chips.push({
@@ -333,18 +418,15 @@ export function renderTargetsExtraLiveBar(
     }
   });
 
-  if (!chips.length) return nothing;
-  return html`
-    <div class="targets-extra-live" data-live-slot="targets-extra">
-      <div class="targets-extra-head">
-        <ha-icon icon="mdi:pulse" aria-hidden="true"></ha-icon>
-        <span class="targets-extra-tent">${ctx.name}:</span>
-      </div>
-      <div class="diag-live-chips">
-        ${chips.map((chip) => renderDiagChip(chip, openDetailsLabel, onOpenEntity))}
-      </div>
-    </div>
-  `;
+  return renderLiveStrip({
+    wrapperClass: "targets-extra-live",
+    headClass: "targets-extra-head",
+    headLabel: html`<span class="targets-extra-tent">${ctx.name}:</span>`,
+    chips,
+    openDetailsLabel: t.live_open_details,
+    onOpenEntity,
+    dataLiveSlot: "targets-extra",
+  });
 }
 
 export function renderDiagLiveTemplate(
@@ -363,20 +445,14 @@ export function renderDiagLiveTemplate(
   const tempBand =
     live.isLightsOn === false && tgt.night_temp_c ? tgt.night_temp_c : tgt.day_temp_c;
   const targetPrefix = t.live_target_prefix;
-  const openDetailsLabel = t.live_open_details;
   const pct = pctSuffix(sep);
   const chips: LiveChipData[] = [];
+  const pushIf = (chip: LiveChipData | null): void => {
+    if (chip) chips.push(chip);
+  };
 
   if (grp === "light_heat") {
-    if (live.temp !== null) {
-      chips.push({
-        label: t.calc_air_temp.replace(" (°C)", ""),
-        valStr: `${fmtNum(live.temp, sep, 1)} °C`,
-        targetStr: fmtBandTarget(tempBand, " °C", 1, sep, targetPrefix),
-        cls: bandClass(live.temp, tempBand, 1.5),
-        entityId: ent.temp,
-      });
-    }
+    pushIf(buildAirTempChip(live, tempBand, ent.temp, t, sep));
     if (live.vpd !== null) {
       chips.push({
         label: t.col_vpd,
@@ -413,52 +489,10 @@ export function renderDiagLiveTemplate(
         entityId: ent.vpd,
       });
     }
-    live.zones.forEach((z, idx) => {
-      const ez = entZones[idx];
-      if (z.ph !== null) {
-        const phBand = substratePhBand(z.substrate);
-        chips.push({
-          label: `${z.name} · pH`,
-          valStr: fmtNum(z.ph, sep, 2),
-          targetStr: fmtBandTarget(phBand, "", 1, sep, targetPrefix),
-          cls: bandClass(z.ph, phBand, 0.3),
-          entityId: ez?.ph,
-        });
-      }
-      if (z.ec !== null) {
-        chips.push({
-          label: `${z.name} · EC`,
-          valStr: `${fmtNum(z.ec, sep, 2)} mS/cm`,
-          targetStr: "",
-          cls: "badge-soft",
-          entityId: ez?.ec,
-        });
-      }
-    });
+    chips.push(...buildZoneChips(live, entZones, ["ph", "ec"], t, sep, pct));
   } else if (grp === "mold") {
-    if (live.rh !== null) {
-      const cls =
-        Number.isFinite(tgt.max_rh_pct) && live.rh > Number(tgt.max_rh_pct)
-          ? "badge-danger"
-          : bandClass(live.rh, tgt.rh_pct, 5);
-      chips.push({
-        label: t.col_rh,
-        valStr: `${fmtNum(live.rh, sep, 0)}${pct}`,
-        targetStr: fmtBandTarget(tgt.rh_pct, pct, 0, sep, targetPrefix),
-        cls,
-        entityId: ent.rh,
-      });
-    }
-    if (live.dpSpread !== null) {
-      const minSp = tgt.dp_spread_c ?? 2.5;
-      chips.push({
-        label: t.calc_dp_spread,
-        valStr: `${fmtNum(live.dpSpread, sep, 1)} °C`,
-        targetStr: `${targetPrefix}: ≥ ${fmtNum(minSp, sep, 1)} °C`,
-        cls: live.dpSpread >= minSp ? "badge-ok" : "badge-danger",
-        entityId: ent.dp_spread,
-      });
-    }
+    pushIf(buildRhChip(live, tgt, ent.rh, t, sep, pct, true));
+    pushIf(buildDpSpreadChip(live, tgt.dp_spread_c ?? 2.5, ent.dp_spread, t, sep));
     if (live.condRisk !== null) {
       chips.push({
         label: t.live_dew_mold,
@@ -469,67 +503,21 @@ export function renderDiagLiveTemplate(
       });
     }
   } else if (grp === "roots") {
-    live.zones.forEach((z, idx) => {
-      const ez = entZones[idx];
-      if (z.vwc !== null) {
-        chips.push({
-          label: `${z.name} · VWC`,
-          valStr: `${fmtNum(z.vwc, sep, 1)}${pct}`,
-          targetStr: "",
-          cls: "badge-soft",
-          entityId: ez?.vwc,
-        });
-      }
-      if (z.waterTemp !== null) {
-        chips.push({
-          label: `${z.name} · H₂O`,
-          valStr: `${fmtNum(z.waterTemp, sep, 1)} °C`,
-          targetStr: `${targetPrefix}: 18–22 °C`,
-          cls: bandClass(z.waterTemp, [18, 22], 2),
-          entityId: ez?.water_temp,
-        });
-      }
-    });
-    if (!chips.length && live.temp !== null) {
-      chips.push({
-        label: t.calc_air_temp.replace(" (°C)", ""),
-        valStr: `${fmtNum(live.temp, sep, 1)} °C`,
-        targetStr: fmtBandTarget(tempBand, " °C", 1, sep, targetPrefix),
-        cls: bandClass(live.temp, tempBand, 1.5),
-        entityId: ent.temp,
-      });
+    chips.push(...buildZoneChips(live, entZones, ["vwc", "waterTemp"], t, sep, pct));
+    if (!chips.length) {
+      pushIf(buildAirTempChip(live, tempBand, ent.temp, t, sep));
     }
   } else if (grp === "pests") {
-    if (live.temp !== null) {
-      chips.push({
-        label: t.calc_air_temp.replace(" (°C)", ""),
-        valStr: `${fmtNum(live.temp, sep, 1)} °C`,
-        targetStr: fmtBandTarget(tempBand, " °C", 1, sep, targetPrefix),
-        cls: bandClass(live.temp, tempBand, 1.5),
-        entityId: ent.temp,
-      });
-    }
-    if (live.rh !== null) {
-      chips.push({
-        label: t.col_rh,
-        valStr: `${fmtNum(live.rh, sep, 0)}${pct}`,
-        targetStr: fmtBandTarget(tgt.rh_pct, pct, 0, sep, targetPrefix),
-        cls: bandClass(live.rh, tgt.rh_pct, 5),
-        entityId: ent.rh,
-      });
-    }
+    pushIf(buildAirTempChip(live, tempBand, ent.temp, t, sep));
+    pushIf(buildRhChip(live, tgt, ent.rh, t, sep, pct, false));
   }
 
-  if (!chips.length) return nothing;
-  return html`
-    <div class="diag-live-strip">
-      <div class="diag-live-head">
-        <ha-icon icon="mdi:pulse" aria-hidden="true"></ha-icon>
-        <span>${t.live_diag_title.replace("{tent}", ctx.name)}</span>
-      </div>
-      <div class="diag-live-chips">
-        ${chips.map((chip) => renderDiagChip(chip, openDetailsLabel, onOpenEntity))}
-      </div>
-    </div>
-  `;
+  return renderLiveStrip({
+    wrapperClass: "diag-live-strip",
+    headClass: "diag-live-head",
+    headLabel: html`<span>${t.live_diag_title.replace("{tent}", ctx.name)}</span>`,
+    chips,
+    openDetailsLabel: t.live_open_details,
+    onOpenEntity,
+  });
 }

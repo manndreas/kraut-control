@@ -51,7 +51,7 @@ export interface SettingsRowRenderContext {
     service: string,
     serviceData: Record<string, unknown>,
   ) => void;
-  onCommitNumber: (row: SettingsRowItem, ctrl: SettingsEntityControl, value: number) => void;
+  onCommitNumber: (row: SettingsRowItem, value: number) => void;
   onResetEntityRow: (row: SettingsRowItem) => void;
   onRequestOptionChange: (
     row: SettingsRowItem,
@@ -64,7 +64,7 @@ export interface SettingsRowRenderContext {
   onDeepLinkClick: (ev: MouseEvent, path: string) => void;
 }
 
-export interface RenderRowOptions {
+interface RenderRowOptions {
   /** Suppress repeated passive info hints inside collapsed inactive blocks. */
   suppressInactiveInfoHint?: boolean;
   /** Compact read-only layout inside a Hardware & Integration block. */
@@ -109,7 +109,7 @@ function renderResetButton(
   return html`
     <button
       type="button"
-      class="sh-icon-btn"
+      class="kc-icon-btn sh-icon-btn"
       aria-label=${resetLabel}
       title=${resetLabel}
       aria-busy=${busy ? "true" : nothing}
@@ -131,7 +131,7 @@ function renderMoreInfoButton(
   return html`
     <button
       type="button"
-      class="sh-icon-btn"
+      class="kc-icon-btn sh-icon-btn"
       aria-label=${detailsLabel}
       title=${detailsLabel}
       data-more-info=${entityId}
@@ -154,6 +154,206 @@ function renderModifiedDefaultCaption(
   `;
 }
 
+function renderHardwareLink(ctx: SettingsRowRenderContext, row: SettingsRowItem): TemplateResult {
+  return html`
+    <a
+      class="sh-hw-link"
+      href=${row.deep_link}
+      aria-label=${ctx.t("open_integration_for", { label: row.label })}
+      data-deep-link=${row.key}
+      @click=${(ev: MouseEvent) => ctx.onDeepLinkClick(ev, row.deep_link)}
+    >
+      <span class="sh-hw-val-wrap">
+        <span class="sh-value-text">${row.value_display}</span>
+        ${renderModifiedDefaultCaption(ctx, row)}
+      </span>
+      <ha-icon class="kc-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
+    </a>
+  `;
+}
+
+function renderSwitchControl(opts: {
+  ctx: SettingsRowRenderContext;
+  row: SettingsRowItem;
+  mode: "inline" | "option";
+  dataKey: string;
+  isOn: boolean;
+  busy: boolean;
+  leading?: TemplateResult | typeof nothing;
+  trailing: TemplateResult | typeof nothing;
+  onToggle: () => void;
+}): TemplateResult {
+  const { ctx, row, mode, dataKey, isOn, busy } = opts;
+  return html`
+    <div class="sh-ctrl-col">
+      <div class="sh-ctrl-line">
+        ${opts.leading ?? nothing}
+        <button
+          type="button"
+          role="switch"
+          class="sh-switch-btn ${isOn ? "is-on" : ""}"
+          aria-checked=${isOn ? "true" : "false"}
+          aria-label=${ctx.t("toggle_label", { label: row.label })}
+          aria-busy=${busy ? "true" : nothing}
+          ?disabled=${busy}
+          data-inline-switch=${mode === "inline" ? dataKey : nothing}
+          data-option-switch=${mode === "option" ? dataKey : nothing}
+          @click=${opts.onToggle}
+        >
+          <span class="sh-switch-thumb" aria-hidden="true"></span>
+        </button>
+        ${opts.trailing}
+      </div>
+      ${renderModifiedDefaultCaption(ctx, row)}
+    </div>
+  `;
+}
+
+function renderSelectControl(opts: {
+  ctx: SettingsRowRenderContext;
+  row: SettingsRowItem;
+  mode: "inline" | "option";
+  dataKey: string;
+  displayVal: string;
+  options: readonly { value: string; label: string }[];
+  busy: boolean;
+  trailing: TemplateResult | typeof nothing;
+  onChange: (nextVal: string) => void;
+}): TemplateResult {
+  const { ctx, row, mode, dataKey, displayVal, options, busy } = opts;
+  return html`
+    <div class="sh-ctrl-col">
+      <div class="sh-ctrl-line">
+        <select
+          class="kc-select sh-select"
+          aria-label=${ctx.t("select_label", { label: row.label })}
+          aria-busy=${busy ? "true" : nothing}
+          ?disabled=${busy}
+          data-inline-select=${mode === "inline" ? dataKey : nothing}
+          data-option-select=${mode === "option" ? dataKey : nothing}
+          .value=${live(displayVal)}
+          @change=${(ev: Event) => opts.onChange((ev.target as HTMLSelectElement).value)}
+        >
+          ${options.map(
+            (opt) => html`
+              <option value=${opt.value} ?selected=${opt.value === displayVal}>
+                ${opt.label}
+              </option>
+            `,
+          )}
+        </select>
+        ${opts.trailing}
+      </div>
+      ${renderModifiedDefaultCaption(ctx, row)}
+    </div>
+  `;
+}
+
+function renderNumberStepperControl(opts: {
+  ctx: SettingsRowRenderContext;
+  row: SettingsRowItem;
+  mode: "inline" | "option";
+  dataKey: string;
+  currentNum: number | null;
+  displayNum: number | null;
+  min?: number;
+  max?: number;
+  step: number;
+  unit?: string | null;
+  busy: boolean;
+  allowCommitSameAsCurrent?: boolean;
+  trailing: TemplateResult | typeof nothing;
+  onCommit: (clamped: number) => void;
+}): TemplateResult {
+  const { ctx, row, mode, dataKey, currentNum, displayNum, min, max, step, unit, busy } = opts;
+  const baseNum = displayNum ?? currentNum;
+  const atMin = baseNum !== null && min !== undefined && baseNum <= min;
+  const atMax = baseNum !== null && max !== undefined && baseNum >= max;
+
+  return html`
+    <div class="sh-ctrl-col">
+      <div class="sh-ctrl-line">
+        <div class="sh-num-ctrl">
+          <button
+            type="button"
+            class="sh-step-btn"
+            aria-label=${ctx.t("decrease_value", { label: row.label })}
+            aria-busy=${busy ? "true" : nothing}
+            ?disabled=${busy || baseNum === null || atMin}
+            data-step-dec=${mode === "inline" ? dataKey : nothing}
+            data-option-dec=${mode === "option" ? dataKey : nothing}
+            @click=${() => {
+              if (baseNum !== null) {
+                opts.onCommit(clampAndRoundNumber(baseNum - step, min, max, step));
+              }
+            }}
+          >
+            −
+          </button>
+          <input
+            type="number"
+            class="kc-input sh-num-input"
+            aria-label=${row.label}
+            aria-busy=${busy ? "true" : nothing}
+            min=${min ?? nothing}
+            max=${max ?? nothing}
+            step=${step}
+            ?disabled=${busy}
+            data-inline-number=${mode === "inline" ? dataKey : nothing}
+            data-option-number=${mode === "option" ? dataKey : nothing}
+            .value=${live(displayNum !== null ? String(displayNum) : "")}
+            @change=${(ev: Event) => {
+              const input = ev.target as HTMLInputElement;
+              const raw = input.value.trim();
+              const snapStr = displayNum !== null ? String(displayNum) : "";
+              // Guard empty strings: Number("") === 0 would silently clobber live/option controls.
+              if (!raw) {
+                input.value = snapStr;
+                return;
+              }
+              const parsed = Number(raw);
+              if (!Number.isFinite(parsed)) {
+                input.value = snapStr;
+                return;
+              }
+              const clamped = clampAndRoundNumber(parsed, min, max, step);
+              if (
+                !opts.allowCommitSameAsCurrent &&
+                currentNum !== null &&
+                Math.abs(clamped - currentNum) <= 1e-9
+              ) {
+                input.value = String(currentNum);
+                return;
+              }
+              input.value = String(clamped);
+              opts.onCommit(clamped);
+            }}
+          />
+          <button
+            type="button"
+            class="sh-step-btn"
+            aria-label=${ctx.t("increase_value", { label: row.label })}
+            aria-busy=${busy ? "true" : nothing}
+            ?disabled=${busy || baseNum === null || atMax}
+            data-step-inc=${mode === "inline" ? dataKey : nothing}
+            data-option-inc=${mode === "option" ? dataKey : nothing}
+            @click=${() => {
+              if (baseNum !== null) {
+                opts.onCommit(clampAndRoundNumber(baseNum + step, min, max, step));
+              }
+            }}
+          >
+            +
+          </button>
+          ${unit ? html`<span class="sh-unit-label">${unit}</span>` : nothing}
+        </div>
+        ${opts.trailing}
+      </div>
+      ${renderModifiedDefaultCaption(ctx, row)}
+    </div>
+  `;
+}
+
 function renderInlineControl(
   ctx: SettingsRowRenderContext,
   row: SettingsRowItem,
@@ -169,7 +369,7 @@ function renderInlineControl(
       </div>
       <button
         type="button"
-        class="sh-link-btn"
+        class="kc-btn-secondary sh-link-btn"
         aria-label=${t("disabled_entity_cta_for", { label: row.label })}
         data-open-entity=${ctrl.entity_id}
         @click=${() => ctx.onOpenMoreInfo(ctrl.entity_id)}
@@ -180,151 +380,60 @@ function renderInlineControl(
     `;
   }
 
+  const trailing = html`
+    ${renderResetButton(ctx, row, () => ctx.onResetEntityRow(row))}
+    ${renderMoreInfoButton(ctx, row, ctrl.entity_id)}
+  `;
+
   if (ctrl.domain === "switch") {
     const isOn = readLiveSwitchState(ctx.hass, ctrl, row.value_display);
-    return html`
-      <div class="sh-ctrl-col">
-        <div class="sh-ctrl-line">
-          <button
-            type="button"
-            role="switch"
-            class="sh-switch-btn ${isOn ? "is-on" : ""}"
-            aria-checked=${isOn ? "true" : "false"}
-            aria-label=${t("toggle_label", { label: row.label })}
-            aria-busy=${busy ? "true" : nothing}
-            ?disabled=${busy}
-            data-inline-switch=${ctrl.entity_id}
-            @click=${() =>
-              ctx.onCallEntityControl(row, "switch", isOn ? "turn_off" : "turn_on", {})}
-          >
-            <span class="sh-switch-thumb" aria-hidden="true"></span>
-          </button>
-          ${renderResetButton(ctx, row, () => ctx.onResetEntityRow(row))}
-          ${renderMoreInfoButton(ctx, row, ctrl.entity_id)}
-        </div>
-        ${renderModifiedDefaultCaption(ctx, row)}
-      </div>
-    `;
+    return renderSwitchControl({
+      ctx,
+      row,
+      mode: "inline",
+      dataKey: ctrl.entity_id,
+      isOn,
+      busy,
+      trailing,
+      onToggle: () => ctx.onCallEntityControl(row, "switch", isOn ? "turn_off" : "turn_on", {}),
+    });
   }
 
   if (ctrl.domain === "select") {
     const currentVal = readLiveSelectValue(ctx.hass, ctrl, row.value_display);
-    const options = ctrl.options ?? [];
-    return html`
-      <div class="sh-ctrl-col">
-        <div class="sh-ctrl-line">
-          <select
-            class="kc-select sh-select"
-            aria-label=${t("select_label", { label: row.label })}
-            aria-busy=${busy ? "true" : nothing}
-            ?disabled=${busy}
-            data-inline-select=${ctrl.entity_id}
-            .value=${live(currentVal)}
-            @change=${(ev: Event) => {
-              const val = (ev.target as HTMLSelectElement).value;
-              if (val === currentVal) return;
-              ctx.onCallEntityControl(row, "select", "select_option", { option: val });
-            }}
-          >
-            ${options.map(
-              (opt) => html`
-                <option value=${opt.value} ?selected=${opt.value === currentVal}>
-                  ${opt.label}
-                </option>
-              `,
-            )}
-          </select>
-          ${renderResetButton(ctx, row, () => ctx.onResetEntityRow(row))}
-          ${renderMoreInfoButton(ctx, row, ctrl.entity_id)}
-        </div>
-        ${renderModifiedDefaultCaption(ctx, row)}
-      </div>
-    `;
+    return renderSelectControl({
+      ctx,
+      row,
+      mode: "inline",
+      dataKey: ctrl.entity_id,
+      displayVal: currentVal,
+      options: ctrl.options ?? [],
+      busy,
+      trailing,
+      onChange: (val) => {
+        if (val !== currentVal) {
+          ctx.onCallEntityControl(row, "select", "select_option", { option: val });
+        }
+      },
+    });
   }
 
   const currentNum = readLiveNumberValue(ctx.hass, ctrl, row.value_display);
-  const step = typeof ctrl.step === "number" && ctrl.step > 0 ? ctrl.step : 1;
-  const minVal = typeof ctrl.min === "number" ? ctrl.min : undefined;
-  const maxVal = typeof ctrl.max === "number" ? ctrl.max : undefined;
-  const atMin = currentNum !== null && minVal !== undefined && currentNum <= minVal;
-  const atMax = currentNum !== null && maxVal !== undefined && currentNum >= maxVal;
-
-  return html`
-    <div class="sh-ctrl-col">
-      <div class="sh-ctrl-line">
-        <div class="sh-num-ctrl">
-          <button
-            type="button"
-            class="sh-step-btn"
-            aria-label=${t("decrease_value", { label: row.label })}
-            aria-busy=${busy ? "true" : nothing}
-            ?disabled=${busy || currentNum === null || atMin}
-            data-step-dec=${ctrl.entity_id}
-            @click=${() => {
-              if (currentNum !== null) {
-                ctx.onCommitNumber(row, ctrl, currentNum - step);
-              }
-            }}
-          >
-            −
-          </button>
-          <input
-            type="number"
-            class="kc-input sh-num-input"
-            aria-label=${row.label}
-            aria-busy=${busy ? "true" : nothing}
-            min=${minVal ?? nothing}
-            max=${maxVal ?? nothing}
-            step=${step}
-            ?disabled=${busy}
-            data-inline-number=${ctrl.entity_id}
-            .value=${live(currentNum !== null ? String(currentNum) : "")}
-            @change=${(ev: Event) => {
-              const input = ev.target as HTMLInputElement;
-              const raw = input.value.trim();
-              const snapStr = currentNum !== null ? String(currentNum) : "";
-              // Guard empty strings: Number("") === 0 would silently clobber live controls.
-              if (!raw) {
-                input.value = snapStr;
-                return;
-              }
-              const parsed = Number(raw);
-              if (!Number.isFinite(parsed)) {
-                input.value = snapStr;
-                return;
-              }
-              const clamped = clampAndRoundNumber(parsed, minVal, maxVal, step);
-              if (currentNum !== null && Math.abs(clamped - currentNum) <= 1e-9) {
-                input.value = String(currentNum);
-                return;
-              }
-              input.value = String(clamped);
-              ctx.onCommitNumber(row, ctrl, clamped);
-            }}
-          />
-          <button
-            type="button"
-            class="sh-step-btn"
-            aria-label=${t("increase_value", { label: row.label })}
-            aria-busy=${busy ? "true" : nothing}
-            ?disabled=${busy || currentNum === null || atMax}
-            data-step-inc=${ctrl.entity_id}
-            @click=${() => {
-              if (currentNum !== null) {
-                ctx.onCommitNumber(row, ctrl, currentNum + step);
-              }
-            }}
-          >
-            +
-          </button>
-          ${ctrl.unit ? html`<span class="sh-unit-label">${ctrl.unit}</span>` : nothing}
-        </div>
-        ${renderResetButton(ctx, row, () => ctx.onResetEntityRow(row))}
-        ${renderMoreInfoButton(ctx, row, ctrl.entity_id)}
-      </div>
-      ${renderModifiedDefaultCaption(ctx, row)}
-    </div>
-  `;
+  return renderNumberStepperControl({
+    ctx,
+    row,
+    mode: "inline",
+    dataKey: ctrl.entity_id,
+    currentNum,
+    displayNum: currentNum,
+    min: typeof ctrl.min === "number" ? ctrl.min : undefined,
+    max: typeof ctrl.max === "number" ? ctrl.max : undefined,
+    step: typeof ctrl.step === "number" && ctrl.step > 0 ? ctrl.step : 1,
+    unit: ctrl.unit,
+    busy,
+    trailing,
+    onCommit: (clamped) => ctx.onCommitNumber(row, clamped),
+  });
 }
 
 function renderOptionControl(
@@ -350,63 +459,38 @@ function renderOptionControl(
       Boolean(row.value_display) &&
       row.value_display !== t("state_on") &&
       row.value_display !== t("state_off");
-    return html`
-      <div class="sh-ctrl-col">
-        <div class="sh-ctrl-line">
-          ${showMixedRatio ? html`<span class="sh-mixed-value" data-mixed-value>${row.value_display}</span>` : nothing}
-          <button
-            type="button"
-            role="switch"
-            class="sh-switch-btn ${isOn ? "is-on" : ""}"
-            aria-checked=${isOn ? "true" : "false"}
-            aria-label=${t("toggle_label", { label: row.label })}
-            aria-busy=${busy ? "true" : nothing}
-            ?disabled=${busy}
-            data-option-switch=${row.key}
-            @click=${() => ctx.onRequestOptionChange(row, ctrl, !isOn, false)}
-          >
-            <span class="sh-switch-thumb" aria-hidden="true"></span>
-          </button>
-          ${resetBtn}
-        </div>
-        ${renderModifiedDefaultCaption(ctx, row)}
-      </div>
-    `;
+    return renderSwitchControl({
+      ctx,
+      row,
+      mode: "option",
+      dataKey: row.key,
+      isOn,
+      busy,
+      leading: showMixedRatio
+        ? html`<span class="sh-mixed-value" data-mixed-value>${row.value_display}</span>`
+        : nothing,
+      trailing: resetBtn,
+      onToggle: () => ctx.onRequestOptionChange(row, ctrl, !isOn, false),
+    });
   }
 
   if (ctrl.value_type === "select") {
     const currentVal = String(ctrl.raw_value);
     const displayVal = pendingEdit ? String(pendingEdit.nextValue) : currentVal;
-    const options = ctrl.options ?? [];
-    return html`
-      <div class="sh-ctrl-col">
-        <div class="sh-ctrl-line">
-          <select
-            class="kc-select sh-select"
-            aria-label=${t("select_label", { label: row.label })}
-            aria-busy=${busy ? "true" : nothing}
-            ?disabled=${busy}
-            data-option-select=${row.key}
-            .value=${live(displayVal)}
-            @change=${(ev: Event) => {
-              const val = (ev.target as HTMLSelectElement).value;
-              if (!pendingEdit && val === currentVal) return;
-              ctx.onRequestOptionChange(row, ctrl, val, false);
-            }}
-          >
-            ${options.map(
-              (opt) => html`
-                <option value=${opt.value} ?selected=${opt.value === displayVal}>
-                  ${opt.label}
-                </option>
-              `,
-            )}
-          </select>
-          ${resetBtn}
-        </div>
-        ${renderModifiedDefaultCaption(ctx, row)}
-      </div>
-    `;
+    return renderSelectControl({
+      ctx,
+      row,
+      mode: "option",
+      dataKey: row.key,
+      displayVal,
+      options: ctrl.options ?? [],
+      busy,
+      trailing: resetBtn,
+      onChange: (val) => {
+        if (!pendingEdit && val === currentVal) return;
+        ctx.onRequestOptionChange(row, ctrl, val, false);
+      },
+    });
   }
 
   if (ctrl.value_type === "time") {
@@ -444,95 +528,26 @@ function renderOptionControl(
     `;
   }
 
-  const currentNum = Number(ctrl.raw_value);
-  const validNum = Number.isFinite(currentNum);
-  const displayNum = pendingEdit ? Number(pendingEdit.nextValue) : currentNum;
-  const validDisplayNum = Number.isFinite(displayNum);
-  const baseNum = validDisplayNum ? displayNum : currentNum;
-  const validBase = Number.isFinite(baseNum);
-  const step = typeof ctrl.step === "number" && ctrl.step > 0 ? ctrl.step : 1;
-  const minVal = typeof ctrl.min === "number" ? ctrl.min : undefined;
-  const maxVal = typeof ctrl.max === "number" ? ctrl.max : undefined;
-  const atMin = validBase && minVal !== undefined && baseNum <= minVal;
-  const atMax = validBase && maxVal !== undefined && baseNum >= maxVal;
-
-  return html`
-    <div class="sh-ctrl-col">
-      <div class="sh-ctrl-line">
-        <div class="sh-num-ctrl">
-          <button
-            type="button"
-            class="sh-step-btn"
-            aria-label=${t("decrease_value", { label: row.label })}
-            aria-busy=${busy ? "true" : nothing}
-            ?disabled=${busy || !validBase || atMin}
-            data-option-dec=${row.key}
-            @click=${() => {
-              if (validBase) {
-                const clamped = clampAndRoundNumber(baseNum - step, minVal, maxVal, step);
-                ctx.onRequestOptionChange(row, ctrl, clamped, false);
-              }
-            }}
-          >
-            −
-          </button>
-          <input
-            type="number"
-            class="kc-input sh-num-input"
-            aria-label=${row.label}
-            aria-busy=${busy ? "true" : nothing}
-            min=${minVal ?? nothing}
-            max=${maxVal ?? nothing}
-            step=${step}
-            ?disabled=${busy}
-            data-option-number=${row.key}
-            .value=${live(validDisplayNum ? String(displayNum) : "")}
-            @change=${(ev: Event) => {
-              const input = ev.target as HTMLInputElement;
-              const raw = input.value.trim();
-              const snapStr = validDisplayNum ? String(displayNum) : "";
-              // Guard empty strings: Number("") === 0 would silently clobber scalar options.
-              if (!raw) {
-                input.value = snapStr;
-                return;
-              }
-              const parsed = Number(raw);
-              if (!Number.isFinite(parsed)) {
-                input.value = snapStr;
-                return;
-              }
-              const clamped = clampAndRoundNumber(parsed, minVal, maxVal, step);
-              if (!pendingEdit && validNum && Math.abs(clamped - currentNum) <= 1e-9) {
-                input.value = String(currentNum);
-                return;
-              }
-              input.value = String(clamped);
-              ctx.onRequestOptionChange(row, ctrl, clamped, false);
-            }}
-          />
-          <button
-            type="button"
-            class="sh-step-btn"
-            aria-label=${t("increase_value", { label: row.label })}
-            aria-busy=${busy ? "true" : nothing}
-            ?disabled=${busy || !validBase || atMax}
-            data-option-inc=${row.key}
-            @click=${() => {
-              if (validBase) {
-                const clamped = clampAndRoundNumber(baseNum + step, minVal, maxVal, step);
-                ctx.onRequestOptionChange(row, ctrl, clamped, false);
-              }
-            }}
-          >
-            +
-          </button>
-          ${ctrl.unit ? html`<span class="sh-unit-label">${ctrl.unit}</span>` : nothing}
-        </div>
-        ${resetBtn}
-      </div>
-      ${renderModifiedDefaultCaption(ctx, row)}
-    </div>
-  `;
+  const rawNum = Number(ctrl.raw_value);
+  const currentNum = Number.isFinite(rawNum) ? rawNum : null;
+  const rawDisplay = pendingEdit ? Number(pendingEdit.nextValue) : rawNum;
+  const displayNum = Number.isFinite(rawDisplay) ? rawDisplay : null;
+  return renderNumberStepperControl({
+    ctx,
+    row,
+    mode: "option",
+    dataKey: row.key,
+    currentNum,
+    displayNum,
+    min: typeof ctrl.min === "number" ? ctrl.min : undefined,
+    max: typeof ctrl.max === "number" ? ctrl.max : undefined,
+    step: typeof ctrl.step === "number" && ctrl.step > 0 ? ctrl.step : 1,
+    unit: ctrl.unit,
+    busy,
+    allowCommitSameAsCurrent: Boolean(pendingEdit),
+    trailing: resetBtn,
+    onCommit: (clamped) => ctx.onRequestOptionChange(row, ctrl, clamped, false),
+  });
 }
 
 function renderOptionConfirmBar(
@@ -688,19 +703,7 @@ export function renderSettingsRow(
           ${renderRowHint(row, opts.suppressInactiveInfoHint)}
         </div>
         <div class="sh-row-control">
-          <a
-            class="sh-hw-link"
-            href=${row.deep_link}
-            aria-label=${t("open_integration_for", { label: row.label })}
-            data-deep-link=${row.key}
-            @click=${(ev: MouseEvent) => ctx.onDeepLinkClick(ev, row.deep_link)}
-          >
-            <span class="sh-hw-val-wrap">
-              <span class="sh-value-text">${row.value_display}</span>
-              ${renderModifiedDefaultCaption(ctx, row)}
-            </span>
-            <ha-icon class="kc-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
-          </a>
+          ${renderHardwareLink(ctx, row)}
         </div>
       </div>
     `;
@@ -726,21 +729,7 @@ export function renderSettingsRow(
             ? renderInlineControl(ctx, row, row.entity_control)
             : row.option_control
               ? renderOptionControl(ctx, row, row.option_control)
-              : html`
-                  <a
-                    class="sh-hw-link"
-                    href=${row.deep_link}
-                    aria-label=${t("open_integration_for", { label: row.label })}
-                    data-deep-link=${row.key}
-                    @click=${(ev: MouseEvent) => ctx.onDeepLinkClick(ev, row.deep_link)}
-                  >
-                    <span class="sh-hw-val-wrap">
-                      <span class="sh-value-text">${row.value_display}</span>
-                      ${renderModifiedDefaultCaption(ctx, row)}
-                    </span>
-                    <ha-icon class="kc-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
-                  </a>
-                `
+              : renderHardwareLink(ctx, row)
         }
       </div>
       ${pendingForRow ? renderOptionConfirmBar(ctx, pendingForRow) : nothing}
@@ -798,7 +787,9 @@ export function renderPairedSettingsRow(
     >
       <div class="sh-pair-head">
         <span class="sh-row-label">${t(spec.titleKey)}</span>
-        <span class="sh-pair-summary kc-tabular">${first.value_display} – ${second.value_display}</span>
+        <span class="sh-pair-summary kc-tabular">
+          ${first.value_display} – ${second.value_display}
+        </span>
       </div>
       <div class="sh-pair-grid">
         ${renderPairedBoundSlot(ctx, first, t(spec.firstLabelKey))}

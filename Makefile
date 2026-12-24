@@ -16,7 +16,7 @@ VITEST_CMD := ./node_modules/.bin/vitest run --coverage
 VITEST_BROWSER_CMD := ./node_modules/.bin/vitest run --config vitest.browser.config.ts
 endif
 
-.PHONY: help sync check check-ai check-changed check-full pre-push install-hooks ship lint hygiene format mypy test frontend-build js-check test-browser docs-lint svg-gen svg-check brand-assets ws-types export-schema export-schema-check i18n-sync i18n-check simulate screenshots
+.PHONY: help sync check check-ai check-changed check-full pre-push install-hooks ship lint hygiene format mypy test frontend-build js-check test-browser docs-lint svg-gen svg-check brand-assets ws-types ws-types-check export-schema export-schema-check i18n-sync i18n-check simulate screenshots
 
 help:
 	@echo "KrautControl developer targets:"
@@ -39,7 +39,8 @@ help:
 	@echo "  make svg-gen         Regenerate docs/images/guide/*.svg and README architecture SVGs"
 	@echo "  make svg-check       Verify generated handbook and README SVGs are in sync without writing"
 	@echo "  make brand-assets    Regenerate brand SVGs (docs/images/brand/) and banner/HA brand PNGs"
-	@echo "  make ws-types        Regenerate frontend/src/generated/ws_types.ts from frontend/schemas.py"
+	@echo "  make ws-types        Regenerate frontend/src/generated/ws_types.ts from frontend/schemas/"
+	@echo "  make ws-types-check  Verify frontend/src/generated/ws_types.ts is in sync without writing"
 	@echo "  make export-schema   Regenerate docs/schemas/grow-report.v1.schema.json from runs/export_schema.py"
 	@echo "  make i18n-sync       Sync translations/en.json & generated/i18n/*.ts and validate locale parity"
 	@echo "  make i18n-check      Verify translations, Hassfest rules, locale parity, and generated/i18n/*.ts without writing"
@@ -75,8 +76,7 @@ check-changed:
 
 check-full: check test-browser
 
-pre-push: lint hygiene export-schema-check i18n-check svg-check
-	$(PYTHON) tools/generate_ws_types.py --check
+pre-push: lint hygiene export-schema-check i18n-check ws-types-check svg-check
 	./node_modules/.bin/biome check
 	node frontend/build.mjs --check
 
@@ -94,7 +94,7 @@ lint:
 	$(RUFF) check custom_components tests tools
 
 hygiene:
-	$(PYTHON) -c 'import subprocess; from pathlib import Path; assert Path(".github/workflows/codeql.yml").is_file(), "CodeQL workflow is missing"; bad = [p for line in subprocess.check_output(["git", "ls-files", "-s"], text=True).splitlines() for m, _, r in [line.split(" ", 2)] for _, p in [r.split("\t", 1)] if m == "100755" and not Path(p).read_bytes().startswith(b"#!")]; assert not bad, f"Unexpected executable bit on tracked files: {bad[:10]}"'
+	$(PYTHON) -m tools.check_changed --hygiene
 
 format:
 	$(RUFF) format custom_components tests tools
@@ -110,13 +110,12 @@ test:
 frontend-build:
 	node frontend/build.mjs
 
-js-check:
-	$(PYTHON) tools/generate_ws_types.py --check
+js-check: ws-types-check
 	./node_modules/.bin/biome check
 	./node_modules/.bin/tsc --noEmit
 	node frontend/build.mjs --check
 	@git ls-files -z -- '*.js' '*.mjs' | xargs -0 -P 4 -n 1 node --check
-	node tools/generate_guide_svgs.mjs --check
+	@$(MAKE) --no-print-directory svg-check
 	$(VITEST_CMD)
 
 docs-lint:
@@ -133,6 +132,9 @@ brand-assets:
 
 ws-types:
 	$(PYTHON) tools/generate_ws_types.py
+
+ws-types-check:
+	$(PYTHON) tools/generate_ws_types.py --check
 
 export-schema:
 	$(PYTHON) tools/generate_export_schema.py

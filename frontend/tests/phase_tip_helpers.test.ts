@@ -4,12 +4,12 @@ import { test } from "vitest";
 import {
   getPhaseVisualMeta,
   getTargetMetricIcon,
-  isSafeExternalUrl,
   parseInlineMarkdown,
   splitAdvanceTip,
-  splitTrailingWord,
   stripRecipeFromPhaseTitle,
 } from "../src/cards/phase_tip/helpers.ts";
+import { isSafeHttpUrl } from "../src/markdown.ts";
+import { splitTrailingWordForWrap } from "../src/shared/format.ts";
 
 test("parseInlineMarkdown handles empty, plain text, code, bold, italic, and preserves backtick literals", () => {
   assert.deepEqual(parseInlineMarkdown(""), []);
@@ -109,23 +109,23 @@ test("getPhaseVisualMeta maps all growth phases and fallback to MDI icons and to
   assert.deepEqual(getPhaseVisualMeta(undefined), { icon: "mdi:sprout", tone: "veg" });
 });
 
-test("getTargetMetricIcon and isSafeExternalUrl validate keys and protocols", () => {
+test("getTargetMetricIcon and isSafeHttpUrl validate keys and protocols", () => {
   assert.equal(getTargetMetricIcon("temp"), "mdi:thermometer");
   assert.equal(getTargetMetricIcon("rh"), "mdi:water-percent");
   assert.equal(getTargetMetricIcon("vpd"), "mdi:gauge");
   assert.equal(getTargetMetricIcon("dli"), "mdi:white-balance-sunny");
 
-  assert.equal(isSafeExternalUrl("https://example.invalid/ch05.md"), true);
-  assert.equal(isSafeExternalUrl("  HTTP://example.invalid/doc  "), true);
-  assert.equal(isSafeExternalUrl("javascript:alert(1)"), false);
-  assert.equal(isSafeExternalUrl("data:text/html,hi"), false);
-  assert.equal(isSafeExternalUrl(undefined), false);
+  assert.equal(isSafeHttpUrl("https://example.invalid/ch05.md"), true);
+  assert.equal(isSafeHttpUrl("  HTTP://example.invalid/doc  "), true);
+  assert.equal(isSafeHttpUrl("javascript:alert(1)"), false);
+  assert.equal(isSafeHttpUrl("data:text/html,hi"), false);
+  assert.equal(isSafeHttpUrl(undefined), false);
 
-  assert.deepEqual(splitTrailingWord(""), { prefix: "", tail: "" });
-  assert.deepEqual(splitTrailingWord("   "), { prefix: "", tail: "" });
-  assert.deepEqual(splitTrailingWord("Kapitel"), { prefix: "", tail: "Kapitel" });
+  assert.deepEqual(splitTrailingWordForWrap(""), { prefix: "", tail: "" });
+  assert.deepEqual(splitTrailingWordForWrap("   "), { prefix: "", tail: "" });
+  assert.deepEqual(splitTrailingWordForWrap("Kapitel"), { prefix: "", tail: "Kapitel" });
   assert.deepEqual(
-    splitTrailingWord("Vollständiges Kapitel lesen: 08 — Ernte, Trocknung & Curing"),
+    splitTrailingWordForWrap("Vollständiges Kapitel lesen: 08 — Ernte, Trocknung & Curing"),
     {
       prefix: "Vollständiges Kapitel lesen: 08 — Ernte, Trocknung & ",
       tail: "Curing",

@@ -20,7 +20,7 @@ Excluding the Core-only central `home-assistant/brands` pull request (`brands`),
 a pure clock-free `engine/`, unified `mypy --strict` typing across code, tests,
 and tools, TypeScript `strict` + Biome `noExplicitAny` frontend checks, `>= 98%`
 Python statement and branch coverage, Vitest V8 + real-Chromium Playwright
-Browser Mode tests, and `131+` Syrupy snapshots.
+Browser Mode tests, and `140+` Syrupy snapshots.
 
 ## Status Legend
 

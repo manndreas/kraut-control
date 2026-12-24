@@ -33,8 +33,6 @@ from custom_components.kraut_control.engine import (
     PriorityTier,
     SensorPlacement,
     SensorSample,
-    TickSnapshot,
-    UnmetDemandCounters,
     ZoneKind,
     evaluate_tick,
     fuse_sensor_samples,
@@ -42,6 +40,7 @@ from custom_components.kraut_control.engine import (
     resolve_effective_targets,
 )
 from custom_components.kraut_control.engine.fusion import is_zone_stratified
+from custom_components.kraut_control.engine.models import UnmetDemandCounters
 from custom_components.kraut_control.frontend.widgets.actuators import (
     build_actuator_overview_response,
 )
@@ -56,7 +55,7 @@ from custom_components.kraut_control.persistence.codec import (
 from custom_components.kraut_control.persistence.store import StoredGrowboxState
 from custom_components.kraut_control.telemetry import read_growbox_zone, resolve_sensor_placement
 
-from ._helpers import make_growbox_entry
+from ._helpers import make_growbox_entry, make_tick
 
 
 def test_sensor_placement_enum_and_monitor_only_isolation() -> None:
@@ -220,17 +219,14 @@ def test_engine_per_channel_safety_and_stratification_circulation_boost() -> Non
     )
     assert env_mold.relative_humidity_pct == pytest.approx(54.0)
     assert env_mold.mold_relative_humidity_pct == pytest.approx(65.0)
-    snap_mold = TickSnapshot(
-        now_utc=now,
-        local_time=time(12, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
+    snap_mold = make_tick(
+        now,
         targets=targets,
         growbox=env_mold,
         actuators=(
             ActuatorStateSnapshot("fan.exhaust", ActuatorRole.EXHAUST_FAN, True, 30.0),
             ActuatorStateSnapshot("fan.circ", ActuatorRole.CIRCULATION_FAN, True, 30.0),
         ),
-        config=ControllerConfig(),
     )
     res_mold = evaluate_tick(snap_mold)
     assert any(ev.code == "botrytis_mold_ceiling" for ev in res_mold.safety_events)
@@ -266,17 +262,14 @@ def test_engine_per_channel_safety_and_stratification_circulation_boost() -> Non
         strategy=FusionStrategy.AVERAGE,
         is_lights_on=True,
     )
-    snap_hot_upper = TickSnapshot(
-        now_utc=now,
-        local_time=time(12, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
+    snap_hot_upper = make_tick(
+        now,
         targets=resolve_effective_targets(GrowthPhase.EARLY_VEG, genetics=GeneticsType.PHOTOPERIOD),
         growbox=env_hot_upper,
         actuators=(
             ActuatorStateSnapshot("light.grow", ActuatorRole.GROW_LIGHT, True, 100.0),
             ActuatorStateSnapshot("fan.circ", ActuatorRole.CIRCULATION_FAN, True, 30.0),
         ),
-        config=ControllerConfig(),
     )
     res_hot_upper = evaluate_tick(snap_hot_upper)
     assert not any(ev.code == "high_temperature_dimming" for ev in res_hot_upper.safety_events)
@@ -302,10 +295,8 @@ def test_engine_per_channel_safety_and_stratification_circulation_boost() -> Non
     veg_targets = resolve_effective_targets(
         GrowthPhase.EARLY_VEG, genetics=GeneticsType.PHOTOPERIOD
     )
-    snap_strat = TickSnapshot(
-        now_utc=now,
-        local_time=time(12, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
+    snap_strat = make_tick(
+        now,
         targets=veg_targets,
         growbox=env_strat,
         actuators=(ActuatorStateSnapshot("fan.circ", ActuatorRole.CIRCULATION_FAN, True, 30.0),),
@@ -320,10 +311,9 @@ def test_engine_per_channel_safety_and_stratification_circulation_boost() -> Non
     assert res_strat.counters.unmet_demand.stratification_hours > 0.0
 
     # Quiet hours cap bounds the gentle P3 stratification boost
-    snap_quiet = TickSnapshot(
-        now_utc=now,
+    snap_quiet = make_tick(
+        now,
         local_time=time(23, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
         targets=veg_targets,
         growbox=env_strat,
         actuators=(ActuatorStateSnapshot("fan.circ", ActuatorRole.CIRCULATION_FAN, True, 30.0),),
@@ -345,10 +335,8 @@ def test_engine_per_channel_safety_and_stratification_circulation_boost() -> Non
     drying_targets = resolve_effective_targets(
         GrowthPhase.DRYING, genetics=GeneticsType.PHOTOPERIOD
     )
-    snap_dry = TickSnapshot(
-        now_utc=now,
-        local_time=time(12, 0),
-        operating_mode=OperatingMode.AUTOPILOT,
+    snap_dry = make_tick(
+        now,
         targets=drying_targets,
         growbox=env_strat,
         actuators=(ActuatorStateSnapshot("fan.circ", ActuatorRole.CIRCULATION_FAN, True, 25.0),),
@@ -579,10 +567,7 @@ async def test_device_grouped_sensor_placement_options_advisor_faults_and_widget
 
 def test_repair_flow_migrates_and_prunes_sensor_placements() -> None:
     """Rebinding or unbinding a missing sensor carries over or prunes its placement map."""
-    from custom_components.kraut_control.repairs.flows import (
-        _remove_entity_in_mapping,
-        _replace_entity_in_mapping,
-    )
+    from custom_components.kraut_control.repairs.flows import _mutate_entity_in_mapping
 
     opts: dict[str, object] = {
         CONF_SENSOR_PLACEMENTS: {
@@ -590,16 +575,16 @@ def test_repair_flow_migrates_and_prunes_sensor_placements() -> None:
             "sensor.keep_temp": "canopy",
         }
     }
-    assert _replace_entity_in_mapping(opts, "sensor.old_temp", "sensor.new_temp") is True
+    assert _mutate_entity_in_mapping(opts, "sensor.old_temp", "sensor.new_temp") is True
     assert opts[CONF_SENSOR_PLACEMENTS] == {
         "sensor.keep_temp": "canopy",
         "sensor.new_temp": "upper",
     }
 
     # Unbinding prunes one key, and removing the last key drops the empty dict cleanly.
-    assert _remove_entity_in_mapping(opts, "sensor.new_temp") is True
+    assert _mutate_entity_in_mapping(opts, "sensor.new_temp", None) is True
     assert opts[CONF_SENSOR_PLACEMENTS] == {"sensor.keep_temp": "canopy"}
-    assert _remove_entity_in_mapping(opts, "sensor.keep_temp") is True
+    assert _mutate_entity_in_mapping(opts, "sensor.keep_temp", None) is True
     assert CONF_SENSOR_PLACEMENTS not in opts
 
 

@@ -106,6 +106,13 @@ def absolute_humidity_g_m3(temp_c: float, rh_pct: float) -> float:
     return (ea_kpa * _WATER_VAPOR_DENSITY_FACTOR) / (temp_c + _KELVIN_OFFSET)
 
 
+def _rh_pct_from_ah(ah_g_m3: float, temp_c: float) -> float:
+    """Convert absolute humidity (``g/m³``) at ``temp_c`` back to clamped ``RH%``."""
+    ea_kpa = (ah_g_m3 * (temp_c + _KELVIN_OFFSET)) / _WATER_VAPOR_DENSITY_FACTOR
+    es_kpa = saturation_vapor_pressure_kpa(temp_c)
+    return clamp_rh_pct((ea_kpa / es_kpa) * 100.0)
+
+
 def estimate_rh_at_temperature_pct(
     current_temp_c: float,
     current_rh_pct: float,
@@ -116,11 +123,7 @@ def estimate_rh_at_temperature_pct(
     Used both for predicting pre-lights-off cooling RH spikes and for evaluating
     resistive-heating / compressor-dehumidifier thermal side effects.
     """
-    ah_g_m3 = absolute_humidity_g_m3(current_temp_c, current_rh_pct)
-    ea_at_target_kpa = (ah_g_m3 * (target_temp_c + _KELVIN_OFFSET)) / _WATER_VAPOR_DENSITY_FACTOR
-    es_at_target_kpa = saturation_vapor_pressure_kpa(target_temp_c)
-    raw_rh = (ea_at_target_kpa / es_at_target_kpa) * 100.0
-    return clamp_rh_pct(raw_rh)
+    return _rh_pct_from_ah(absolute_humidity_g_m3(current_temp_c, current_rh_pct), target_temp_c)
 
 
 def effective_leaf_temperature_c(
@@ -174,7 +177,7 @@ def compute_psychrometrics(
     es_air = saturation_vapor_pressure_kpa(air_temp_c)
     ea = es_air * (clamped_rh / 100.0)
     vpd_air = max(0.0, es_air - ea)
-    vpd_leaf = leaf_vpd_kpa(air_temp_c, clamped_rh, resolved_leaf_temp)
+    vpd_leaf = max(0.0, saturation_vapor_pressure_kpa(resolved_leaf_temp) - ea)
     t_dew = dew_point_c(air_temp_c, clamped_rh)
     air_spread = air_temp_c - t_dew
     leaf_spread = resolved_leaf_temp - t_dew
@@ -233,36 +236,37 @@ def evaluate_ventilation_feasibility(
     cooler than a warm target ``>= bypass_min_target_temp_c``) as unrecovered, while
     without bypass cooling/heating requires an effective post-exchanger delta ``>= 1.5 °C``.
     """
-    temp_known = (
+    temp_known = False
+    humidity_known = False
+    bypass_active = False
+    temp_delta = 0.0
+    can_cool = False
+    can_heat = False
+    cooling_exhausted = True
+    ah_delta = 0.0
+    can_dehumidify = False
+    can_humidify = False
+    drying_exhausted = True
+
+    if (
         source_temp_c is not None
         and target_temp_c is not None
         and math.isfinite(source_temp_c)
         and math.isfinite(target_temp_c)
-    )
-    humidity_known = (
-        temp_known
-        and source_rh_pct is not None
-        and target_rh_pct is not None
-        and math.isfinite(source_rh_pct)
-        and math.isfinite(target_rh_pct)
-    )
-    # Real KWL summer bypass dampers only open when the room is warm (>= comfort threshold)
-    # and outdoor air is cooler than the room yet above the winter cutoff (>= 10 °C),
-    # preserving winter heat and enthalpy recovery automatically.
-    bypass_active = (
-        summer_bypass
-        and recovery_type is not VentilationRecoveryType.NONE
-        and temp_known
-        and source_temp_c is not None
-        and target_temp_c is not None
-        and target_temp_c >= bypass_min_target_temp_c
-        and source_temp_c < target_temp_c
-        and source_temp_c >= DEFAULT_SUMMER_BYPASS_MIN_OUTDOOR_TEMP_C
-    )
-    eff_recovery = VentilationRecoveryType.NONE if bypass_active else recovery_type
-    eta_t, eta_h = recovery_efficiencies(eff_recovery)
-
-    if temp_known and source_temp_c is not None and target_temp_c is not None:
+    ):
+        temp_known = True
+        # Real KWL summer bypass dampers only open when the room is warm (>= comfort threshold)
+        # and outdoor air is cooler than the room yet above the winter cutoff (>= 10 °C),
+        # preserving winter heat and enthalpy recovery automatically.
+        bypass_active = (
+            summer_bypass
+            and recovery_type is not VentilationRecoveryType.NONE
+            and target_temp_c >= bypass_min_target_temp_c
+            and source_temp_c < target_temp_c
+            and source_temp_c >= DEFAULT_SUMMER_BYPASS_MIN_OUTDOOR_TEMP_C
+        )
+        eff_recovery = VentilationRecoveryType.NONE if bypass_active else recovery_type
+        eta_t, eta_h = recovery_efficiencies(eff_recovery)
         eff_source_temp_c = source_temp_c + eta_t * (target_temp_c - source_temp_c)
         temp_delta = round(eff_source_temp_c - target_temp_c, 3)
         if eff_recovery is VentilationRecoveryType.NONE:
@@ -275,31 +279,21 @@ def evaluate_ventilation_feasibility(
             can_cool = (target_temp_c - eff_source_temp_c) >= RECOVERY_MIN_COOLING_DELTA_C
             can_heat = (eff_source_temp_c - target_temp_c) >= RECOVERY_MIN_COOLING_DELTA_C
             cooling_exhausted = not can_cool
-    else:
-        temp_delta = 0.0
-        can_cool = False
-        can_heat = False
-        cooling_exhausted = True
 
-    if (
-        humidity_known
-        and source_temp_c is not None
-        and source_rh_pct is not None
-        and target_temp_c is not None
-        and target_rh_pct is not None
-    ):
-        source_ah = absolute_humidity_g_m3(source_temp_c, source_rh_pct)
-        target_ah = absolute_humidity_g_m3(target_temp_c, target_rh_pct)
-        eff_source_ah = source_ah + eta_h * (target_ah - source_ah)
-        ah_delta = round(eff_source_ah - target_ah, 3)
-        can_dehumidify = eff_source_ah + ah_deadband_g_m3 < target_ah
-        can_humidify = eff_source_ah - ah_deadband_g_m3 > target_ah
-        drying_exhausted = target_ah <= (eff_source_ah + drying_authority_floor_g_m3)
-    else:
-        ah_delta = 0.0
-        can_dehumidify = False
-        can_humidify = False
-        drying_exhausted = True
+        if (
+            source_rh_pct is not None
+            and target_rh_pct is not None
+            and math.isfinite(source_rh_pct)
+            and math.isfinite(target_rh_pct)
+        ):
+            humidity_known = True
+            source_ah = absolute_humidity_g_m3(source_temp_c, source_rh_pct)
+            target_ah = absolute_humidity_g_m3(target_temp_c, target_rh_pct)
+            eff_source_ah = source_ah + eta_h * (target_ah - source_ah)
+            ah_delta = round(eff_source_ah - target_ah, 3)
+            can_dehumidify = eff_source_ah + ah_deadband_g_m3 < target_ah
+            can_humidify = eff_source_ah - ah_deadband_g_m3 > target_ah
+            drying_exhausted = target_ah <= (eff_source_ah + drying_authority_floor_g_m3)
 
     return VentilationFeasibility(
         source_zone=source_zone,
@@ -352,9 +346,7 @@ def does_intake_worsen_dryness(
     frac = min(1.0, max(0.05, mix_fraction))
     mix_temp = tent_temp_c + frac * (source_temp_c - tent_temp_c)
     mix_ah = tent_ah + frac * (source_ah - tent_ah)
-    mix_ea = (mix_ah * (mix_temp + _KELVIN_OFFSET)) / _WATER_VAPOR_DENSITY_FACTOR
-    mix_es = saturation_vapor_pressure_kpa(mix_temp)
-    mix_rh = clamp_rh_pct((mix_ea / mix_es) * 100.0)
+    mix_rh = _rh_pct_from_ah(mix_ah, mix_temp)
 
     if not vpd_active:
         return mix_rh < tent_rh_pct - 0.5

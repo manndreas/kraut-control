@@ -5,6 +5,7 @@
 
 import { formatDateTime } from "../../shared/format.ts";
 import { PHASE_COLORS, phaseAccentColor } from "../../shared/phases.ts";
+import { matchesSearchTokens } from "../../shared/search.ts";
 import type {
   JournalPhaseSegment,
   JournalRunSummary,
@@ -13,10 +14,6 @@ import type {
 } from "../../types.ts";
 
 export { PHASE_COLORS };
-
-export function phaseColor(phase: string | null | undefined): string {
-  return phaseAccentColor(phase);
-}
 
 /** Convert an ISO timestamp string to a local calendar key ``YYYY-MM-DD``. */
 export function toLocalDateKey(iso: string | null | undefined): string {
@@ -299,7 +296,7 @@ export function buildMacroTimeline(
     segments.push({
       phase: item.ph.phase,
       phaseLabel: item.ph.phase_label || item.ph.phase,
-      color: phaseColor(item.ph.phase),
+      color: phaseAccentColor(item.ph.phase),
       startedAt: item.ph.started_at,
       endedAt: item.ph.ended_at,
       durationDays: item.durDays,
@@ -662,7 +659,7 @@ export function groupTimelineByPhase(
       key: `${raw.phase || "none"}-${idx}`,
       phase: raw.phase,
       phaseLabel,
-      color: phaseColor(raw.phase),
+      color: phaseAccentColor(raw.phase),
       durationDays: seg ? seg.durationDays : null,
       isOngoing,
       dateRange,
@@ -670,4 +667,135 @@ export function groupTimelineByPhase(
       items: bodyItems,
     };
   });
+}
+
+export interface JournalFilterState {
+  dateKey: string | null;
+  phase: string | null;
+  tag: string | null;
+  cameraId: string | null;
+  starredOnly: boolean;
+  photosOnly: boolean;
+  searchQuery: string;
+}
+
+export const DEFAULT_JOURNAL_FILTERS: Readonly<JournalFilterState> = {
+  dateKey: null,
+  phase: null,
+  tag: null,
+  cameraId: null,
+  starredOnly: false,
+  photosOnly: false,
+  searchQuery: "",
+};
+
+/** True when `item` matches `searchQuery` across text, body, tags, cameras, and phase. */
+export function matchesTimelineSearch(item: JournalTimelineItem, searchQuery: string): boolean {
+  if (!searchQuery) return true;
+  const camLabels = (item.media || []).map((m) => m.camera_label).filter(Boolean);
+  const hay = [
+    item.text,
+    item.body,
+    ...(item.tags || []),
+    ...(item.tag_labels || []),
+    ...camLabels,
+    item.phase_label,
+    item.phase,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return matchesSearchTokens(hay, searchQuery);
+}
+
+/** True when `snap` matches `searchQuery` across phase, day, slot, note, camera, and tags. */
+export function matchesSnapshotSearch(snap: JournalSnapshotItem, searchQuery: string): boolean {
+  if (!searchQuery) return true;
+  const hay = [
+    snap.phase_label,
+    snap.phase,
+    `${snap.run_day}`,
+    snap.slot_key,
+    snap.note,
+    snap.camera_label,
+    ...(snap.tags || []),
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return matchesSearchTokens(hay, searchQuery);
+}
+
+/** True when `item` passes all active timeline filters. */
+export function matchesTimelineFilters(
+  item: JournalTimelineItem,
+  filters: JournalFilterState,
+): boolean {
+  if (filters.phase && item.phase !== filters.phase) return false;
+  if (filters.dateKey && toLocalDateKey(item.timestamp_utc) !== filters.dateKey) return false;
+  const tagLower = filters.tag?.toLowerCase() ?? null;
+  if (tagLower && !(item.tags || []).some((t) => t.toLowerCase() === tagLower)) return false;
+  if (filters.photosOnly && !(item.media && item.media.length > 0)) return false;
+  if (filters.cameraId && !(item.media || []).some((m) => m.camera_id === filters.cameraId)) {
+    return false;
+  }
+  if (filters.starredOnly && !item.starred) return false;
+  const q = filters.searchQuery.trim();
+  if (q && !matchesTimelineSearch(item, q)) return false;
+  return true;
+}
+
+/** True when `snap` passes all active gallery filters. */
+export function matchesSnapshotFilters(
+  snap: JournalSnapshotItem,
+  filters: JournalFilterState,
+): boolean {
+  if (filters.phase && snap.phase !== filters.phase) return false;
+  if (filters.dateKey && toLocalDateKey(snap.captured_at) !== filters.dateKey) return false;
+  const tagLower = filters.tag?.toLowerCase() ?? null;
+  if (tagLower && !(snap.tags || []).some((t) => t.toLowerCase() === tagLower)) return false;
+  if (filters.cameraId && snap.camera_id !== filters.cameraId) return false;
+  if (filters.starredOnly && !snap.starred) return false;
+  const q = filters.searchQuery.trim();
+  if (q && !matchesSnapshotSearch(snap, q)) return false;
+  return true;
+}
+
+/** Count currently active filters (for active-chips reset button & empty-state wording). */
+export function countActiveFilters(filters: JournalFilterState): number {
+  return (
+    (filters.phase ? 1 : 0) +
+    (filters.dateKey ? 1 : 0) +
+    (filters.tag ? 1 : 0) +
+    (filters.cameraId ? 1 : 0) +
+    (filters.starredOnly ? 1 : 0) +
+    (filters.photosOnly ? 1 : 0) +
+    (filters.searchQuery.trim() ? 1 : 0)
+  );
+}
+
+/** Return a copy of `filters` with any criterion that would hide `target` cleared. */
+export function clearFiltersBlockingItem(
+  filters: JournalFilterState,
+  target: JournalTimelineItem,
+): JournalFilterState {
+  const tagLower = filters.tag?.toLowerCase() ?? null;
+  const q = filters.searchQuery.trim();
+  return {
+    phase: filters.phase && target.phase !== filters.phase ? null : filters.phase,
+    dateKey:
+      filters.dateKey && toLocalDateKey(target.timestamp_utc) !== filters.dateKey
+        ? null
+        : filters.dateKey,
+    tag:
+      tagLower && !(target.tags || []).some((t) => t.toLowerCase() === tagLower)
+        ? null
+        : filters.tag,
+    cameraId:
+      filters.cameraId && !(target.media || []).some((m) => m.camera_id === filters.cameraId)
+        ? null
+        : filters.cameraId,
+    starredOnly: filters.starredOnly && !target.starred ? false : filters.starredOnly,
+    photosOnly:
+      filters.photosOnly && !(target.media && target.media.length > 0) ? false : filters.photosOnly,
+    searchQuery: q && !matchesTimelineSearch(target, q) ? "" : filters.searchQuery,
+  };
 }

@@ -4,8 +4,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
+from typing import Final
 
-from ..const import DEFAULT_TRANSITION_WINDOW_MINUTES
+from ..const import (
+    DEFAULT_TRANSITION_WINDOW_MINUTES,
+    STABILITY_MOLD_PENALTY_PER_RH,
+    STABILITY_TEMP_PENALTY_PER_C,
+    STABILITY_VPD_PENALTY_PER_KPA,
+)
 from .lighting import LightScheduleDecision
 from .models import (
     ActuatorCommand,
@@ -20,17 +26,15 @@ from .models import (
     RangeBand,
     SafetyEvent,
     StabilityBreakdown,
+    TickResult,
     TickSnapshot,
     ZoneEnvironment,
     is_vpd_control_active,
 )
-from .photoperiod import PhotoperiodWindow
+from .photoperiod import PhotoperiodWindow, evaluate_effective_photoperiod
 from .psychrometrics import compute_psychrometrics, effective_leaf_temperature_c
-from .timers import (
-    STABILITY_MOLD_PENALTY_PER_RH,
-    STABILITY_TEMP_PENALTY_PER_C,
-    STABILITY_VPD_PENALTY_PER_KPA,
-)
+
+_MAX_INTEGRATION_DT_SECONDS: Final = 600.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,7 +61,6 @@ class TickContext:
     inspection_just_expired: bool
     inspection_dark_cancelled: bool
     leak_detected: bool
-    empty_tank_detected: bool
     empty_tank_actuator_ids: frozenset[str]
     burp_ids: tuple[str, ...]
     next_wakeup: datetime
@@ -65,6 +68,11 @@ class TickContext:
     safety_events: tuple[SafetyEvent, ...]
     updated_lights_on_shift: LightsOnShiftState | None = None
     completed_lights_on_time: time | None = None
+
+    @property
+    def empty_tank_detected(self) -> bool:
+        """Return True when any appliance has an active empty-tank wattage fault."""
+        return bool(self.empty_tank_actuator_ids)
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,11 +102,153 @@ class HeadlineSignals:
     missing_temp_failsafe: bool = False
 
 
+@dataclass(frozen=True, slots=True)
+class ClimateErrorSummary:
+    """Single-source-of-truth thermal, moisture, and Leaf-VPD errors for one tick."""
+
+    temp_band: RangeBand
+    thermal_temp_c: float | None
+    high_temp_override: bool
+    thermal_emergency: bool
+    temp_err: float
+    rh_excess: float
+    rh_deficit: float
+    vpd_active: bool
+    vpd_err: float
+
+
 def compute_raw_dt_seconds(now_utc: datetime, last_tick_utc: datetime | None) -> float:
     """Return non-negative elapsed seconds since ``last_tick_utc``."""
     if last_tick_utc is None:
         return 0.0
     return max(0.0, (now_utc - last_tick_utc).total_seconds())
+
+
+def capped_tick_dt_seconds(snapshot: TickSnapshot) -> float:
+    """Return elapsed tick duration capped at 600s so restarts do not spike counters."""
+    return min(
+        _MAX_INTEGRATION_DT_SECONDS,
+        compute_raw_dt_seconds(snapshot.now_utc, snapshot.counters.last_tick_utc),
+    )
+
+
+def resolve_result_temp_band(snapshot: TickSnapshot, result: TickResult) -> RangeBand:
+    """Resolve the active (possibly transition-ramped) temperature band for ``result``."""
+    cfg = snapshot.config
+    targets = snapshot.targets
+    base_lights_on = result.completed_lights_on_time or cfg.lights_on_time
+    photo_win, _, _, effective_hours_on = evaluate_effective_photoperiod(
+        local_time=snapshot.local_time,
+        base_lights_on_time=base_lights_on,
+        shift=result.counters.lights_on_shift,
+        hours_on=targets.hours_on,
+        lock_light_off=targets.lock_light_off,
+        pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
+        local_dt=snapshot.local_dt,
+        now_utc=snapshot.now_utc,
+    )
+    if photo_win.is_lights_on == result.is_lights_on:
+        return resolve_transition_temp_band(
+            targets,
+            is_lights_on=photo_win.is_lights_on,
+            minutes_into_period=photo_win.minutes_into_period,
+            effective_hours_on=effective_hours_on,
+        )
+    return targets.day_temp_c if result.is_lights_on else targets.night_temp_c
+
+
+def compute_climate_errors(
+    snapshot: TickSnapshot,
+    grow_metrics: PsychrometricMetrics | None,
+    *,
+    is_lights_on: bool,
+    temp_band: RangeBand,
+    thermal_dimming_active: bool = False,
+    thermal_shutoff_active: bool = False,
+    use_raw_growbox_fallback: bool = False,
+) -> ClimateErrorSummary:
+    """Compute canonical thermal, RH, and Leaf-VPD errors with P1 stratification parity.
+
+    Keeps P1 thermal-dimming and mold/AKF ceiling overshoots visible even when P3
+    ``control_temperature`` or ``control_rh`` is disabled.
+    """
+    cfg = snapshot.config
+    targets = snapshot.targets
+    air_temp_c = (
+        grow_metrics.air_temp_c
+        if grow_metrics is not None
+        else (snapshot.growbox.temperature_c if use_raw_growbox_fallback else None)
+    )
+    rh_pct = (
+        grow_metrics.relative_humidity_pct
+        if grow_metrics is not None
+        else (snapshot.growbox.relative_humidity_pct if use_raw_growbox_fallback else None)
+    )
+    # Under vertical stratification, canopy thermal_temperature_c can breach P1/P0 while fused
+    # air_temp_c remains in band; evaluate P1 thermal override from the canopy thermal channel.
+    thermal_temp_c = (
+        snapshot.growbox.thermal_temperature_c
+        if (
+            (use_raw_growbox_fallback or grow_metrics is not None)
+            and snapshot.growbox.thermal_temperature_c is not None
+        )
+        else air_temp_c
+    )
+    high_temp_override = thermal_dimming_active or (
+        thermal_temp_c is not None
+        and not thermal_shutoff_active
+        and thermal_temp_c > cfg.thermal_dim_start_c
+        and cfg.thermal_critical_shutoff_c > cfg.thermal_dim_start_c
+    )
+    thermal_emergency = high_temp_override or thermal_shutoff_active
+
+    base_temp_err = (
+        temp_band.signed_error(air_temp_c)
+        if (air_temp_c is not None and targets.control_temperature)
+        else 0.0
+    )
+    if thermal_emergency:
+        thermal_ref_high = (
+            temp_band.high if targets.control_temperature else cfg.thermal_dim_start_c
+        )
+        thermal_over_band = (
+            max(0.0, thermal_temp_c - thermal_ref_high) if thermal_temp_c is not None else 0.0
+        )
+        temp_err = max(base_temp_err, thermal_over_band)
+    else:
+        temp_err = base_temp_err
+
+    rh_upper_ref = (
+        targets.target_rh_pct.high if targets.control_rh else targets.effective_max_rh_pct
+    )
+    rh_excess = max(0.0, rh_pct - rh_upper_ref) if rh_pct is not None else 0.0
+    rh_deficit = (
+        max(0.0, targets.target_rh_pct.low - rh_pct)
+        if (rh_pct is not None and targets.control_rh)
+        else 0.0
+    )
+    vpd_active = is_vpd_control_active(
+        is_lights_on=is_lights_on,
+        phase=targets.phase,
+        target_vpd=targets.target_leaf_vpd_kpa,
+        vpd_control_24h=targets.vpd_control_24h,
+    )
+    vpd_err = (
+        targets.target_leaf_vpd_kpa.signed_error(grow_metrics.leaf_vpd_kpa)
+        if (grow_metrics is not None and vpd_active and targets.target_leaf_vpd_kpa is not None)
+        else 0.0
+    )
+    return ClimateErrorSummary(
+        temp_band=temp_band,
+        thermal_temp_c=thermal_temp_c,
+        high_temp_override=high_temp_override,
+        thermal_emergency=thermal_emergency,
+        temp_err=temp_err,
+        rh_excess=rh_excess,
+        rh_deficit=rh_deficit,
+        vpd_active=vpd_active,
+        vpd_err=vpd_err,
+    )
 
 
 def resolve_transition_temp_band(
@@ -110,8 +260,11 @@ def resolve_transition_temp_band(
 ) -> RangeBand:
     """Interpolate day/night temperature bands smoothly over the 45-min transition window."""
     steady_band = targets.day_temp_c if is_lights_on else targets.night_temp_c
-    hours_on = targets.hours_on if effective_hours_on is None else effective_hours_on
-    has_split = not targets.lock_light_off and 0.0 < hours_on < 24.0
+    has_split = (
+        targets.is_split_photoperiod
+        if effective_hours_on is None
+        else (not targets.lock_light_off and 0.0 < effective_hours_on < 24.0)
+    )
     if not has_split or minutes_into_period >= DEFAULT_TRANSITION_WINDOW_MINUTES:
         return steady_band
     alpha = max(0.0, min(1.0, minutes_into_period / DEFAULT_TRANSITION_WINDOW_MINUTES))
@@ -208,10 +361,7 @@ def resolve_headline_status(
     s: HeadlineSignals,
 ) -> tuple[ControllerStatus, str, PriorityTier]:
     """Resolve the single highest-priority headline status, reason key, and tier."""
-    has_manual_hold = any(
-        a.manual_hold_until is not None and a.manual_hold_until > s.snapshot.now_utc
-        for a in s.snapshot.actuators
-    )
+    has_manual_hold = any(a.is_manual_hold_active(s.snapshot.now_utc) for a in s.snapshot.actuators)
     # Strict first-match precedence: P0 emergencies -> P1 mold/failsafe -> P2 faults/holds/
     # inspection/pre-dark purge -> P3 active/passive climate actions -> window pause -> optimal.
     rules: tuple[tuple[bool, ControllerStatus, str, PriorityTier], ...] = (

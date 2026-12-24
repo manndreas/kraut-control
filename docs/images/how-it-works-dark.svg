@@ -8,12 +8,8 @@
       <stop offset="0%" stop-color="#183823"/>
       <stop offset="100%" stop-color="#102718"/>
     </linearGradient>
-    <marker id="hiw-dark-head" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M0 1 L9.5 5 L0 9 Z" fill="#5ac46b"/>
-    </marker>
-    <marker id="hiw-dark-head-rev" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M10 1 L0.5 5 L10 9 Z" fill="#5ac46b"/>
-    </marker>
+    <marker id="hiw-dark-head" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 1 L9.5 5 L0 9 Z" fill="#5ac46b"/></marker>
+    <marker id="hiw-dark-head-rev" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10 1 L0.5 5 L10 9 Z" fill="#5ac46b"/></marker>
   </defs>
 
   <!-- Left Column: Inputs (3 uniform aligned cards, y=18, 140, 262 -> 18..370) -->

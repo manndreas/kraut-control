@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import math
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, Literal
@@ -545,6 +545,11 @@ class KrautControlStore:
             f"{DOMAIN}.{entry_id}",
             minor_version=STORAGE_MINOR_VERSION,
         )
+        self._on_save: Callable[[], None] | None = None
+
+    def set_on_save(self, callback: Callable[[], None] | None) -> None:
+        """Register an optional hook invoked whenever ``async_save`` persists state."""
+        self._on_save = callback
 
     @property
     def key(self) -> str:
@@ -582,6 +587,8 @@ class KrautControlStore:
     async def async_save(self, state: StoredGrowboxState) -> None:
         """Persist growbox runtime state atomically."""
         await self._store.async_save(state.to_dict())
+        if self._on_save is not None:
+            self._on_save()
 
     def async_delay_save(
         self,

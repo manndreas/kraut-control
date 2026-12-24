@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import math
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Final, Literal
+from typing import Any, Final, Literal
 
 from homeassistant.core import Context, HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
@@ -26,7 +25,13 @@ from ..engine.models import (
     ActuatorStateSnapshot,
     PriorityTier,
 )
-from ..entity_state import is_state_unavailable, power_watts_from_state, supported_features
+from ..entity_state import (
+    is_state_unavailable,
+    live_state,
+    power_watts_from_state,
+    supported_features,
+)
+from ._helpers import command_wants_off
 from .override import ManualOverrideTracker
 
 _LOGGER = logging.getLogger(__name__)
@@ -50,6 +55,20 @@ def best_effort_step_timeout_seconds() -> float:
 type UiCapabilityKind = Literal["binary", "variable", "humidity", "temperature"]
 
 
+def _registry_supported_features(hass: HomeAssistant, entity_id: str) -> int | None:
+    """Read integer ``supported_features`` from the entity registry when available."""
+    from homeassistant.helpers import entity_registry as er
+
+    reg_entry = er.async_get(hass).async_get(entity_id)
+    if (
+        reg_entry is not None
+        and isinstance(reg_entry.supported_features, int)
+        and not isinstance(reg_entry.supported_features, bool)
+    ):
+        return reg_entry.supported_features
+    return None
+
+
 def variable_if_feature(
     hass: HomeAssistant,
     entity_id: str,
@@ -61,15 +80,9 @@ def variable_if_feature(
     """Classify an entity as ``variable`` when ``feature_flag`` or ``attr_fallback`` is present."""
     state: State | None = hass.states.get(entity_id)
     if state is None:
-        from homeassistant.helpers import entity_registry as er
-
-        reg_entry = er.async_get(hass).async_get(entity_id)
-        if (
-            reg_entry is not None
-            and isinstance(reg_entry.supported_features, int)
-            and not isinstance(reg_entry.supported_features, bool)
-        ):
-            return "variable" if bool(reg_entry.supported_features & feature_flag) else "binary"
+        reg_features = _registry_supported_features(hass, entity_id)
+        if reg_features is not None:
+            return "variable" if bool(reg_features & feature_flag) else "binary"
         return missing_default
     features = supported_features(state)
     has_feature = bool(features & feature_flag)
@@ -188,11 +201,6 @@ class HardwareAdapter(ABC):
         """Return optional external controller mode select entity ID (e.g. AC Infinity UIS)."""
         return None
 
-    @property
-    def auto_takeover_mode(self) -> bool:
-        """Return True when this adapter automatically takes over conflicting external modes."""
-        return False
-
     def has_controller_mode_conflict(self) -> bool:
         """Return True when an external controller mode blocks KrautControl speed writes."""
         return False
@@ -255,7 +263,7 @@ class HardwareAdapter(ABC):
         before_dispatch: Callable[[Context], None] | None = None,
     ) -> AdapterWriteResult:
         """Apply ``command`` while enforcing exclusions, manual holds, safety overrides, and coalescing."""
-        effective_on = _command_is_effective_on(command)
+        effective_on = not command_wants_off(command)
         # Only P0 safety cutoffs (OFF) may bypass actuator exclusions; P1+ emergencies still
         # bypass manual holds below and clear the hold once dispatched.
         is_p0_cutoff = (
@@ -308,8 +316,8 @@ class HardwareAdapter(ABC):
                 self._write_guard.failure_backoff_max_s,
                 base_backoff_s * (2**shift),
             )
-            bypass_backoff = effective_on != _command_is_effective_on(
-                self._last_failed_command
+            bypass_backoff = effective_on != (
+                not command_wants_off(self._last_failed_command)
             ) or command.priority.outranks_or_equals(PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD)
             if not bypass_backoff and (now_mono - self._last_failed_monotonic) < backoff_s:
                 return AdapterWriteResult(
@@ -333,7 +341,7 @@ class HardwareAdapter(ABC):
             and not is_mode_or_priority_shift
             and self._last_write_monotonic is not None
             and self._last_applied_command is not None
-            and _command_is_effective_on(self._last_applied_command) == effective_on
+            and (not command_wants_off(self._last_applied_command)) == effective_on
             and (now_mono - self._last_write_monotonic) < self._write_guard.min_command_interval_s
         ):
             return AdapterWriteResult(
@@ -473,12 +481,24 @@ class HardwareAdapter(ABC):
         return power_watts_from_state(self._hass.states.get(self._power_sensor_entity_id))
 
 
-def _command_is_effective_on(command: ActuatorCommand) -> bool:
-    """Return False when ``command`` turns off or explicitly requests ``<= 0%``."""
-    if not command.turn_on:
-        return False
-    return not (
-        command.level_pct is not None
-        and math.isfinite(command.level_pct)
-        and command.level_pct <= 0.0
-    )
+class SingleEntityAdapter(HardwareAdapter):
+    """Base adapter binding one logical actuator to a single Home Assistant entity."""
+
+    def __init__(self, hass: HomeAssistant, *, entity_id: str, **kwargs: Any) -> None:
+        self._entity_id = entity_id
+        super().__init__(hass, **kwargs)
+
+    @property
+    def watched_entity_ids(self) -> tuple[str, ...]:
+        return (self._entity_id,)
+
+    def _live_state(self) -> State | None:
+        """Return the entity's ``State`` when present and available, else ``None``."""
+        return live_state(self._hass, self._entity_id)
+
+    def _entity_features(self, state: State | None) -> int:
+        """Return ``supported_features`` from ``state`` or fall back to entity registry."""
+        if state is not None:
+            return supported_features(state)
+        reg_features = _registry_supported_features(self._hass, self._entity_id)
+        return reg_features if reg_features is not None else 0

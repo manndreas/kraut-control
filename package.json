@@ -4,7 +4,6 @@
   "type": "module",
   "description": "TypeScript + Lit Lovelace strategies and custom cards for KrautControl",
   "scripts": {
-    "lint": "biome lint",
     "format": "biome check --write",
     "format:check": "biome check",
     "typecheck": "tsc --noEmit",

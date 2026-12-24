@@ -25,7 +25,6 @@ from custom_components.kraut_control.engine import (
     ControllerConfig,
     GeneticsType,
     GrowthPhase,
-    OperatingMode,
     PriorityTier,
     TickSnapshot,
     ZoneEnvironment,
@@ -39,7 +38,7 @@ from custom_components.kraut_control.frontend.widgets.actuators import (
 )
 from custom_components.kraut_control.identifiers import entity_unique_id
 
-from ._helpers import make_growbox_entry
+from ._helpers import make_growbox_entry, make_tick
 
 
 def _veg_snapshot(
@@ -61,10 +60,9 @@ def _veg_snapshot(
         genetics=GeneticsType.PHOTOPERIOD,
         carbon_filter_installed=True,
     )
-    return TickSnapshot(
-        now_utc=now,
+    return make_tick(
+        now,
         local_time=local_time,
-        operating_mode=OperatingMode.AUTOPILOT,
         targets=targets,
         growbox=ZoneEnvironment(
             zone=ZoneKind.GROWBOX,

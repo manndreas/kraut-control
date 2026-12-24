@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 
-import { setupDom } from "./dom_helper.ts";
-
-setupDom();
-
-const { showToast, dismissFallbackToast } = await import("../src/toast.ts");
+import { dismissFallbackToast, showToast } from "../src/toast.ts";
 
 test("showToast dispatches native HA hass-notification event and uses non-HA fallback toast", async () => {
   dismissFallbackToast();

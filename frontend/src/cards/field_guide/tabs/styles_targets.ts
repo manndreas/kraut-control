@@ -288,28 +288,7 @@ export const TARGETS_TAB_STYLES = css`
     opacity: 0.85;
   }
   .targets-extra-live {
-    display: flex;
-    flex-direction: column;
-    gap: 7px;
     margin-top: 10px;
-    padding: 8px 10px;
-    border-radius: var(--kc-radius-m);
-    border: 1px solid var(--kc-divider);
-    background: color-mix(in srgb, var(--primary-text-color) 3%, var(--kc-surface-card));
-  }
-  .targets-extra-head {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    font-size: var(--kc-font-xs);
-    font-weight: 600;
-    line-height: 1.3;
-    color: var(--fg-muted);
-    --mdc-icon-size: 15px;
-  }
-  .targets-extra-head ha-icon {
-    color: var(--fg-accent);
-    flex-shrink: 0;
   }
   .targets-extra-tent {
     font-weight: 600;
@@ -443,68 +422,14 @@ export const TARGETS_TAB_STYLES = css`
   }
   .targets-checklist {
     margin-top: 16px;
-    padding: 0;
-    border-radius: var(--kc-radius-m);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
-    overflow: hidden;
   }
   .targets-checklist.is-active {
     border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 36%, var(--kc-divider));
     border-left: 3px solid var(--primary-color, #03a9f4);
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 6%, var(--kc-surface-card));
   }
-  .targets-check-summary {
-    list-style: none;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 10px 12px;
-    cursor: pointer;
-    user-select: none;
-    color: var(--primary-text-color);
-    transition: background-color 0.15s ease;
-  }
-  .targets-check-summary::-webkit-details-marker {
-    display: none;
-  }
-  .targets-check-summary:hover {
-    background: var(--kc-hover-bg);
-  }
-  .targets-check-summary:focus-visible {
-    outline-offset: -2px;
-  }
-  .targets-check-head {
-    display: inline-flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 7px;
-    min-width: 0;
-    --mdc-icon-size: 18px;
-  }
-  .targets-check-icon {
-    color: var(--fg-accent);
-    flex-shrink: 0;
-  }
-  .targets-check-title {
-    font-size: var(--kc-font-s);
-    font-weight: 600;
-    line-height: var(--kc-lh-tight);
-    color: var(--primary-text-color);
-  }
-  .targets-check-chevron {
-    color: var(--secondary-text-color);
-    flex-shrink: 0;
-    --mdc-icon-size: 20px;
-    transition: transform 0.15s ease;
-  }
-  .targets-checklist[open] .targets-check-chevron {
-    transform: rotate(180deg);
-  }
   .targets-check-body {
-    padding: 0 12px 12px;
-    border-top: 1px solid var(--kc-divider);
+    padding-top: 0;
   }
   .targets-check-note {
     margin: 10px 0 8px;

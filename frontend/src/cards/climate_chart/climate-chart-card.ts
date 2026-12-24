@@ -19,13 +19,14 @@ import {
 } from "../../generated/i18n/climate_chart.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import {
-  KC_ALERT_STYLES,
+  KC_ALERT_BANNER_STYLES,
   KC_BULLET_GAUGE_STYLES,
   KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
   KC_CHIP_STYLES,
   KC_SEGMENTED_STYLES,
   KC_TOKENS,
+  KC_X_AXIS_STYLES,
 } from "../../styles/tokens.ts";
 import type {
   ClimateChartMetric,
@@ -37,9 +38,12 @@ import type {
 } from "../../types.ts";
 import { cardConfigForm, cardMeta } from "../meta.ts";
 import {
+  buildStandardWsParams,
   dispatchMoreInfo,
+  handleRovingTabKeydown,
   renderCardEmptyState,
   renderCardErrorBox,
+  renderCardHeader,
   resolveCardLang,
   tCard,
 } from "../shared.ts";
@@ -113,11 +117,12 @@ export class KrautControlClimateChartCard extends LitElement {
   static override styles = [
     KC_TOKENS,
     KC_CARD_CHROME_STYLES,
-    KC_ALERT_STYLES,
+    KC_ALERT_BANNER_STYLES,
     KC_BUTTON_STYLES,
     KC_BULLET_GAUGE_STYLES,
     KC_CHIP_STYLES,
     KC_SEGMENTED_STYLES,
+    KC_X_AXIS_STYLES,
     CLIMATE_CHART_STYLES,
   ];
 
@@ -197,12 +202,7 @@ export class KrautControlClimateChartCard extends LitElement {
       subscribeType: "kraut_control/subscribe_climate_targets",
       fallbackType: "kraut_control/climate_targets",
       retryCooldownMs: 15_000,
-      getParams: () => {
-        const params: Record<string, unknown> = { language: this._resolvedLang() };
-        if (this._config.growbox) params.growbox = this._config.growbox;
-        if (this._config.entity) params.entity_id = this._config.entity;
-        return params;
-      },
+      getParams: () => buildStandardWsParams(this._resolvedLang(), this._config),
       getWatchKey: () => this._computeMetaWatchKey(),
       onData: (payload) => {
         const forceSeries = this._forceNextSeriesRefresh;
@@ -222,17 +222,20 @@ export class KrautControlClimateChartCard extends LitElement {
   override connectedCallback(): void {
     super.connectedCallback();
     if (!this._poll.running) {
-      this._poll.ensure(() => {
-        if (!this._widget.data?.found) return;
-        if (typeof document !== "undefined" && document.hidden) return;
-        // When live push is active, targets stay fresh over WS; only re-query Recorder history.
-        if (this._widget.isSubscribed) {
-          void this._fetchSeries(true);
-        } else {
-          this._forceNextSeriesRefresh = true;
-          void this._widget.refresh();
-        }
-      }, HISTORY_REFRESH_MS);
+      this._poll.ensure(
+        () => {
+          if (!this._widget.data?.found) return;
+          // When live push is active, targets stay fresh over WS; only re-query Recorder history.
+          if (this._widget.isSubscribed) {
+            void this._fetchSeries(true);
+          } else {
+            this._forceNextSeriesRefresh = true;
+            void this._widget.refresh();
+          }
+        },
+        HISTORY_REFRESH_MS,
+        { pauseWhenHidden: true },
+      );
     }
     // Resume any history fetch that was cancelled while detached (no-ops when already settled).
     if (this._widget.data?.found) {
@@ -246,7 +249,6 @@ export class KrautControlClimateChartCard extends LitElement {
     this._seriesSeq += 1;
     this._inFlightSeriesKey = "";
     this._loadingSeries = false;
-    this._poll.stop();
   }
 
   setConfig(config: ClimateChartCardConfig): void {
@@ -316,9 +318,6 @@ export class KrautControlClimateChartCard extends LitElement {
 
   set hass(hass: HomeAssistant | null) {
     this._widget.setHass(hass);
-    if (hass) {
-      this._syncLiveTick();
-    }
   }
 
   get hass(): HomeAssistant | null {
@@ -557,12 +556,6 @@ export class KrautControlClimateChartCard extends LitElement {
     }
   };
 
-  private _openMoreInfo(entityId: string | null | undefined): void {
-    if (entityId) {
-      dispatchMoreInfo(this, entityId);
-    }
-  }
-
   private _probesForMetric(metric: ClimateChartMetric): ClimateProbeInfo[] {
     if (metric === "vpd") return [];
     const raw = this._widget.data?.probes;
@@ -585,21 +578,13 @@ export class KrautControlClimateChartCard extends LitElement {
 
   private _handleTabsKeydown(ev: KeyboardEvent, avail: readonly ClimateChartMetric[]): void {
     if (avail.length < 2) return;
-    const curIdx = avail.indexOf(this._metric);
-    if (curIdx === -1) return;
-    let nextIdx: number | null = null;
-    if (ev.key === "ArrowRight") nextIdx = (curIdx + 1) % avail.length;
-    else if (ev.key === "ArrowLeft") nextIdx = (curIdx - 1 + avail.length) % avail.length;
-    else if (ev.key === "Home") nextIdx = 0;
-    else if (ev.key === "End") nextIdx = avail.length - 1;
-    if (nextIdx === null) return;
-    ev.preventDefault();
-    const nextMetric = avail[nextIdx];
-    this._selectMetric(nextMetric);
-    const nextBtn = this.shadowRoot?.querySelector<HTMLButtonElement>(
-      `button.cc-tab[data-metric="${nextMetric}"]`,
-    );
-    nextBtn?.focus();
+    handleRovingTabKeydown(ev, avail, this._metric, (nextMetric) => {
+      this._selectMetric(nextMetric);
+      const nextBtn = this.shadowRoot?.querySelector<HTMLButtonElement>(
+        `button.cc-tab[data-metric="${nextMetric}"]`,
+      );
+      nextBtn?.focus();
+    });
   }
 
   private _selectRange(range: ClimateChartRange): void {
@@ -900,46 +885,29 @@ export class KrautControlClimateChartCard extends LitElement {
       <ha-card>
         ${
           showHeader
-            ? html`
-              <div class="kc-card-header">
-                <span class="kc-card-title">
-                  <ha-icon
-                    icon="mdi:chart-bell-curve-cumulative"
-                    aria-hidden="true"
-                  ></ha-icon>
-                  <span>${this._lbl("heading")}</span>
-                </span>
-                ${
-                  meta.phase_label
+            ? renderCardHeader({
+                icon: "mdi:chart-bell-curve-cumulative",
+                title: this._lbl("heading"),
+                badges: meta.phase_label
+                  ? phaseEntityId
                     ? html`
-                      <div class="kc-card-header-badges">
-                        ${
-                          phaseEntityId
-                            ? html`
-                              <button
-                                type="button"
-                                class="kc-badge cc-phase-btn"
-                                title=${this._lbl("open_phase_details")}
-                                @click=${() => this._openMoreInfo(phaseEntityId)}
-                              >
-                                <span>${meta.phase_label}</span>
-                                <ha-icon
-                                  class="cc-open-hint"
-                                  icon="mdi:open-in-new"
-                                  aria-hidden="true"
-                                ></ha-icon>
-                              </button>
-                            `
-                            : html`
-                              <span class="kc-badge cc-phase-badge">${meta.phase_label}</span>
-                            `
-                        }
-                      </div>
+                      <button
+                        type="button"
+                        class="kc-badge cc-phase-btn"
+                        title=${this._lbl("open_phase_details")}
+                        @click=${() => dispatchMoreInfo(this, phaseEntityId)}
+                      >
+                        <span>${meta.phase_label}</span>
+                        <ha-icon
+                          class="kc-drill-icon"
+                          icon="mdi:open-in-new"
+                          aria-hidden="true"
+                        ></ha-icon>
+                      </button>
                     `
-                    : nothing
-                }
-              </div>
-            `
+                    : html`<span class="kc-badge cc-phase-badge">${meta.phase_label}</span>`
+                  : nothing,
+              })
             : nothing
         }
 
@@ -1006,7 +974,7 @@ export class KrautControlClimateChartCard extends LitElement {
                       : formatMetricValue(reading.value, m, lang)
                   }
                 </span>
-                ${statusTitle ? html`<span class="cc-sr-only">${statusTitle}</span>` : nothing}
+                ${statusTitle ? html`<span class="kc-sr-only">${statusTitle}</span>` : nothing}
               </button>
             `;
           })}
@@ -1064,7 +1032,7 @@ export class KrautControlClimateChartCard extends LitElement {
                     class="kc-icon-btn cc-more-info-btn"
                     title=${this._lbl("open_details")}
                     aria-label=${this._lbl("open_details")}
-                    @click=${() => this._openMoreInfo(activeEntityId)}
+                    @click=${() => dispatchMoreInfo(this, activeEntityId)}
                   >
                     <ha-icon icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
                   </button>

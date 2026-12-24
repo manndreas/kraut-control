@@ -3,7 +3,7 @@
  * `custom:kraut-control-actuators-card`.
  */
 
-import { formatDuration } from "../../shared/format.ts";
+import { formatRemainingFromIso } from "../../shared/format.ts";
 import type { ActuatorOverviewDevice } from "../../types.ts";
 
 export interface ActuatorsCardConfig {
@@ -129,16 +129,11 @@ export function formatRemainingUntil(
   lang?: string,
   lessThanMinuteLabel?: string,
 ): string | null {
-  if (!isoUntil) return null;
-  const targetMs = Date.parse(isoUntil);
-  if (!Number.isFinite(targetMs)) return null;
-  const diffMs = targetMs - nowMs;
-  if (diffMs <= 0) return null;
-  if (lessThanMinuteLabel && diffMs < 60_000) {
-    return lessThanMinuteLabel;
-  }
-  const diffMin = Math.max(1, Math.ceil(diffMs / 60_000));
-  return formatDuration(diffMin * 60, lang, { style: "spaced", includeDays: true });
+  return formatRemainingFromIso(isoUntil, nowMs, lang, {
+    style: "spaced",
+    includeDays: true,
+    lessThanMinuteLabel,
+  });
 }
 
 /** Return semantic CSS accent color for an active actuator role. */

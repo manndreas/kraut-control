@@ -9,47 +9,43 @@ import { FALLBACK_PHASES, FALLBACK_SUBSTRATES } from "../src/cards/field_guide/f
 import type { FieldGuideLocale } from "../src/cards/field_guide/types.ts";
 import type { TentContext } from "../src/types.ts";
 import {
-  type KrautControlFieldGuideCard,
+  KrautControlFieldGuideCard,
   mustEl,
   waitForTabReady,
 } from "./_field_guide_test_helpers.ts";
-import { settle, waitFor } from "./dom_helper.ts";
+import { mountCard, settle, waitFor } from "./dom_helper.ts";
 
 test("Kraut-Guide: glossary alphabetical sort, category pills, hyphen/umlaut search, and EC/Night calculator pills", async () => {
   window.sessionStorage?.clear?.();
-  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
-    typeof KrautControlFieldGuideCard
-  >;
-  document.body.appendChild(card);
-
-  card.setConfig({
-    language: "de",
-    available_locales: ["en", "de"],
-    locale_base_url: "/kraut_control_static/field_guide_locale",
-    phases: [...FALLBACK_PHASES],
-    substrates: [...FALLBACK_SUBSTRATES],
-    tent_contexts: [
-      {
-        entry_id: "t1",
-        name: "Box 1",
-        phase: "early_flower",
-        ai_task_entity: "ai_task.local",
-        entities: { status: "sensor.box1_status" },
-      },
-      {
-        entry_id: "t2",
-        name: "Box Ohne KI",
-        phase: "early_veg",
-        entities: { status: "sensor.box2_status" },
-      },
-    ],
+  const card = await mountCard(KrautControlFieldGuideCard, {
+    config: {
+      language: "de",
+      available_locales: ["en", "de"],
+      locale_base_url: "/kraut_control_static/field_guide_locale",
+      phases: [...FALLBACK_PHASES],
+      substrates: [...FALLBACK_SUBSTRATES],
+      tent_contexts: [
+        {
+          entry_id: "t1",
+          name: "Box 1",
+          phase: "early_flower",
+          ai_task_entity: "ai_task.local",
+          entities: { status: "sensor.box1_status" },
+        },
+        {
+          entry_id: "t2",
+          name: "Box Ohne KI",
+          phase: "early_veg",
+          entities: { status: "sensor.box2_status" },
+        },
+      ],
+    },
+    hass: {
+      locale: { language: "de" },
+      states: {},
+      callWS: async <T = unknown>(): Promise<T> => ({}) as T,
+    },
   });
-  card.hass = {
-    locale: { language: "de" },
-    states: {},
-    callWS: async <T = unknown>(): Promise<T> => ({}) as T,
-  };
-  await settle(card);
 
   const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
 
@@ -122,16 +118,11 @@ test("Kraut-Guide: glossary alphabetical sort, category pills, hyphen/umlaut sea
   await settle(card);
   assert.equal(root.querySelectorAll("[data-glossary-term]").length, 11);
   assert.ok(root.querySelector('[data-glossary-term="Control Tiers (T0–T4)"]'));
-
-  card.remove();
 });
 
 test("Setup Advisor tab renders all tiers, priorities, importance icons, stages, warmup/all-good states, multi-tent, and scroll-to-rec", async () => {
   window.sessionStorage?.clear?.();
-  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
-    typeof KrautControlFieldGuideCard
-  >;
-  document.body.appendChild(card);
+  const card = await mountCard(KrautControlFieldGuideCard, { settle: false });
 
   card.setConfig({
     language: "en",
@@ -427,16 +418,11 @@ test("Setup Advisor tab renders all tiers, priorities, importance icons, stages,
   await settle(card);
   assert.equal(root.querySelectorAll(".setup-report").length, 2);
   assert.ok(root.querySelector(".setup-rec-box.is-info"));
-
-  card.remove();
 });
 
 test("Targets tab renders multi-tent deviations, live inline chips, substrate zones, and genetics/metric switches", async () => {
   window.sessionStorage?.clear?.();
-  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
-    typeof KrautControlFieldGuideCard
-  >;
-  document.body.appendChild(card);
+  const card = await mountCard(KrautControlFieldGuideCard, { settle: false });
 
   const tent1: TentContext = {
     entry_id: "t_main",
@@ -720,51 +706,45 @@ test("Targets tab renders multi-tent deviations, live inline chips, substrate zo
   );
   assert.equal(dryingChecklist.open, true);
   assert.ok(dryingChecklist.classList.contains("is-active"));
-
-  card.remove();
 });
 
 test("Diagnostics tab switches zones and symptoms, renders live overlays, hides AI button when unconfigured, and handles empty locale zones", async () => {
   window.sessionStorage?.clear?.();
-  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
-    typeof KrautControlFieldGuideCard
-  >;
-  document.body.appendChild(card);
-
-  card.setConfig({
-    language: "en",
-    available_locales: ["en", "de"],
-    locale_base_url: "/kraut_control_static/field_guide_locale",
-    initial_tab: "diagnostics",
-    phases: [...FALLBACK_PHASES],
-    tent_contexts: [
-      {
-        entry_id: "diag_t1",
-        name: "No-AI Tent",
-        phase: "late_flower",
-        targets: { day_temp_c: [22, 24], rh_pct: [45, 50], max_rh_pct: 55, vpd_kpa: [1.2, 1.4] },
-        entities: {
-          status: "sensor.diag_status",
-          temp: "sensor.diag_temp",
-          rh: "sensor.diag_rh",
-          vpd: "sensor.diag_vpd",
-          condensation_risk: "binary_sensor.diag_cond",
+  const card = await mountCard(KrautControlFieldGuideCard, {
+    config: {
+      language: "en",
+      available_locales: ["en", "de"],
+      locale_base_url: "/kraut_control_static/field_guide_locale",
+      initial_tab: "diagnostics",
+      phases: [...FALLBACK_PHASES],
+      tent_contexts: [
+        {
+          entry_id: "diag_t1",
+          name: "No-AI Tent",
+          phase: "late_flower",
+          targets: { day_temp_c: [22, 24], rh_pct: [45, 50], max_rh_pct: 55, vpd_kpa: [1.2, 1.4] },
+          entities: {
+            status: "sensor.diag_status",
+            temp: "sensor.diag_temp",
+            rh: "sensor.diag_rh",
+            vpd: "sensor.diag_vpd",
+            condensation_risk: "binary_sensor.diag_cond",
+          },
         },
-      },
-    ],
-  });
-  card.hass = {
-    locale: { language: "en" },
-    states: {
-      "sensor.diag_status": { state: "optimal", attributes: { is_lights_on: true } },
-      "sensor.diag_temp": { state: "23.5", attributes: {} },
-      "sensor.diag_rh": { state: "58", attributes: {} },
-      "sensor.diag_vpd": { state: "1.25", attributes: {} },
-      "binary_sensor.diag_cond": { state: "on", attributes: {} },
+      ],
     },
-    callWS: async <T = unknown>(): Promise<T> => ({}) as T,
-  };
-  await settle(card);
+    hass: {
+      locale: { language: "en" },
+      states: {
+        "sensor.diag_status": { state: "optimal", attributes: { is_lights_on: true } },
+        "sensor.diag_temp": { state: "23.5", attributes: {} },
+        "sensor.diag_rh": { state: "58", attributes: {} },
+        "sensor.diag_vpd": { state: "1.25", attributes: {} },
+        "binary_sensor.diag_cond": { state: "on", attributes: {} },
+      },
+      callWS: async <T = unknown>(): Promise<T> => ({}) as T,
+    },
+  });
 
   const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
   // Without ai_task_entity, "Check with AI" button is hidden
@@ -871,52 +851,49 @@ test("Diagnostics tab switches zones and symptoms, renders live overlays, hides 
       return origFetch(input);
     }) as typeof fetch;
 
-    const c1 = document.createElement("kraut-control-field-guide-card") as InstanceType<
-      typeof KrautControlFieldGuideCard
-    >;
-    document.body.appendChild(c1);
-    c1.setConfig({
-      language: "en",
-      locale_base_url: "/custom_empty_zones",
-      phases: [...FALLBACK_PHASES],
-      tent_contexts: [
-        {
-          entry_id: "m1",
-          name: "Min Tent",
-          phase: "early_veg",
-          ai_task_entity: "ai_task.local",
-          entities: { status: "sensor.m1_status" },
-        },
-        {
-          entry_id: "m_no_ai",
-          name: "",
-          phase: "early_veg",
-        },
-      ],
-      setup_advisor: [{ growbox: "Min Tent", observed_hours: 0, warmup_complete: false }],
-    });
-    c1.hass = {
-      locale: { language: "en" },
-      states: { "sensor.m1_status": { state: "optimal", attributes: {} } },
-      callWS: async <T = unknown>(msg: Record<string, unknown>): Promise<T> => {
-        if (msg.type === "kraut_control/ai_upload_photo") {
-          return {
-            media_content_id: "media-source://kraut_control/ai_upload/min_1",
-            media_content_type: "image/jpeg",
-            bytes: 10,
-          } as T;
-        }
-        return {
-          response: {
-            camera_attached: false,
-            camera_skipped_reason: "disabled",
-            user_photos_attached: 1,
-            analysis: "Minimal check OK",
+    const c1 = await mountCard(KrautControlFieldGuideCard, {
+      config: {
+        language: "en",
+        locale_base_url: "/custom_empty_zones",
+        phases: [...FALLBACK_PHASES],
+        tent_contexts: [
+          {
+            entry_id: "m1",
+            name: "Min Tent",
+            phase: "early_veg",
+            ai_task_entity: "ai_task.local",
+            entities: { status: "sensor.m1_status" },
           },
-        } as T;
+          {
+            entry_id: "m_no_ai",
+            name: "",
+            phase: "early_veg",
+          },
+        ],
+        setup_advisor: [{ growbox: "Min Tent", observed_hours: 0, warmup_complete: false }],
       },
-    };
-    await settle(c1);
+      hass: {
+        locale: { language: "en" },
+        states: { "sensor.m1_status": { state: "optimal", attributes: {} } },
+        callWS: async <T = unknown>(msg: Record<string, unknown>): Promise<T> => {
+          if (msg.type === "kraut_control/ai_upload_photo") {
+            return {
+              media_content_id: "media-source://kraut_control/ai_upload/min_1",
+              media_content_type: "image/jpeg",
+              bytes: 10,
+            } as T;
+          }
+          return {
+            response: {
+              camera_attached: false,
+              camera_skipped_reason: "disabled",
+              user_photos_attached: 1,
+              analysis: "Minimal check OK",
+            },
+          } as T;
+        },
+      },
+    });
     const r1 = mustEl<ShadowRoot>(c1.shadowRoot, "c1 shadowRoot");
     assert.equal(r1.querySelector(".result-box"), null);
 
@@ -961,25 +938,22 @@ test("Diagnostics tab switches zones and symptoms, renders live overlays, hides 
     c1.remove();
 
     window.sessionStorage?.clear?.();
-    const c2 = document.createElement("kraut-control-field-guide-card") as InstanceType<
-      typeof KrautControlFieldGuideCard
-    >;
-    document.body.appendChild(c2);
-    c2.setConfig({
-      language: "en",
-      locale_base_url: "/custom_empty_syms",
-      phases: [...FALLBACK_PHASES],
-      tent_contexts: [
-        {
-          entry_id: "m2",
-          name: "Plain Tent",
-          phase: "early_veg",
-          ai_task_entity: "ai_task.local",
-          entities: { status: "sensor.m2_status" },
-        },
-      ],
+    const c2 = await mountCard(KrautControlFieldGuideCard, {
+      config: {
+        language: "en",
+        locale_base_url: "/custom_empty_syms",
+        phases: [...FALLBACK_PHASES],
+        tent_contexts: [
+          {
+            entry_id: "m2",
+            name: "Plain Tent",
+            phase: "early_veg",
+            ai_task_entity: "ai_task.local",
+            entities: { status: "sensor.m2_status" },
+          },
+        ],
+      },
     });
-    await settle(c2);
     const r2 = mustEl<ShadowRoot>(c2.shadowRoot, "c2 shadowRoot");
     // First zone has empty symptoms -> renders nothing
     assert.equal(r2.querySelector(".result-box"), null);
@@ -989,25 +963,22 @@ test("Diagnostics tab switches zones and symptoms, renders live overlays, hides 
       "kraut_control_field_guide_state_v1",
       JSON.stringify({ zoneId: "plain_zone", symptomId: "plain_sym" }),
     );
-    const c3 = document.createElement("kraut-control-field-guide-card") as InstanceType<
-      typeof KrautControlFieldGuideCard
-    >;
-    document.body.appendChild(c3);
-    c3.setConfig({
-      language: "en",
-      locale_base_url: "/custom_empty_syms",
-      phases: [...FALLBACK_PHASES],
-      tent_contexts: [
-        {
-          entry_id: "m3",
-          name: "Plain Tent",
-          phase: "early_veg",
-          ai_task_entity: "ai_task.local",
-          entities: { status: "sensor.m3_status" },
-        },
-      ],
+    const c3 = await mountCard(KrautControlFieldGuideCard, {
+      config: {
+        language: "en",
+        locale_base_url: "/custom_empty_syms",
+        phases: [...FALLBACK_PHASES],
+        tent_contexts: [
+          {
+            entry_id: "m3",
+            name: "Plain Tent",
+            phase: "early_veg",
+            ai_task_entity: "ai_task.local",
+            entities: { status: "sensor.m3_status" },
+          },
+        ],
+      },
     });
-    await settle(c3);
     const r3 = mustEl<ShadowRoot>(c3.shadowRoot, "c3 shadowRoot");
     assert.ok(r3.querySelector(".result-title")?.textContent?.includes("Plain Cause"));
     // Clicking empty_zone pill triggers onSelectZone with empty firstSymptomId fallback
@@ -1025,25 +996,22 @@ test("Diagnostics tab switches zones and symptoms, renders live overlays, hides 
       "kraut_control_field_guide_state_v1",
       JSON.stringify({ zoneId: "plain_zone", symptomId: "plain_sym" }),
     );
-    const c4 = document.createElement("kraut-control-field-guide-card") as InstanceType<
-      typeof KrautControlFieldGuideCard
-    >;
-    document.body.appendChild(c4);
-    c4.setConfig({
-      language: "en",
-      locale_base_url: "/custom_empty_syms",
-      phases: [...FALLBACK_PHASES],
-      tent_contexts: [
-        {
-          entry_id: "m4",
-          name: "Plain Tent",
-          phase: "early_veg",
-          ai_task_entity: "ai_task.local",
-          entities: { status: "sensor.m4_status" },
-        },
-      ],
+    const c4 = await mountCard(KrautControlFieldGuideCard, {
+      config: {
+        language: "en",
+        locale_base_url: "/custom_empty_syms",
+        phases: [...FALLBACK_PHASES],
+        tent_contexts: [
+          {
+            entry_id: "m4",
+            name: "Plain Tent",
+            phase: "early_veg",
+            ai_task_entity: "ai_task.local",
+            entities: { status: "sensor.m4_status" },
+          },
+        ],
+      },
     });
-    await settle(c4);
     const r4 = mustEl<ShadowRoot>(c4.shadowRoot, "c4 shadowRoot");
     mustEl<HTMLButtonElement>(r4.querySelector("[data-ask-ai-symptom]"), "ask ai btn").click();
     await c4.updateComplete;
@@ -1066,20 +1034,16 @@ test("Diagnostics tab switches zones and symptoms, renders live overlays, hides 
 
 test("Chapters & Glossary tab switches modes, resets category pills, and handles empty search results", async () => {
   window.sessionStorage?.clear?.();
-  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
-    typeof KrautControlFieldGuideCard
-  >;
-  document.body.appendChild(card);
-
-  card.setConfig({
-    language: "en",
-    available_locales: ["en", "de"],
-    locale_base_url: "/kraut_control_static/field_guide_locale",
-    initial_tab: "chapters",
-    phases: [...FALLBACK_PHASES],
-    tent_contexts: [],
+  const card = await mountCard(KrautControlFieldGuideCard, {
+    config: {
+      language: "en",
+      available_locales: ["en", "de"],
+      locale_base_url: "/kraut_control_static/field_guide_locale",
+      initial_tab: "chapters",
+      phases: [...FALLBACK_PHASES],
+      tent_contexts: [],
+    },
   });
-  await settle(card);
 
   const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
   const searchInput = mustEl<HTMLInputElement>(root.getElementById("in-search"), "#in-search");
@@ -1194,19 +1158,12 @@ test("Chapters & Glossary tab switches modes, resets category pills, and handles
   mustEl<HTMLButtonElement>(root.querySelector('[data-hbmode="chapters"]'), "chapters btn").click();
   await card.updateComplete;
   assert.equal(root.querySelectorAll(".chapter-row").length, 11);
-
-  card.remove();
 });
 
 test("My Setup Settings Finder starts collapsed, filters bilingual/multi-token queries, and resets cleanly", async () => {
   window.sessionStorage?.clear?.();
-  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
-    typeof KrautControlFieldGuideCard
-  >;
-  document.body.appendChild(card);
-
-  try {
-    card.setConfig({
+  const card = await mountCard(KrautControlFieldGuideCard, {
+    config: {
       language: "de",
       initial_tab: "setup",
       settings_view_path: "/kraut-control/settings",
@@ -1245,409 +1202,390 @@ test("My Setup Settings Finder starts collapsed, filters bilingual/multi-token q
           recommendations: [],
         },
       ],
-    });
-    card.hass = {
+    },
+    hass: {
       language: "de",
       states: {},
       callWS: async <T = unknown>(): Promise<T> => ({}) as T,
-    };
-    await waitForTabReady(card);
-    const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+    },
+    settle: false,
+  });
+  await waitForTabReady(card);
+  const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
 
-    // Collapsed by default so My Setup remains compact
-    const details = mustEl<HTMLDetailsElement>(root.querySelector(".setup-where-box"), "where box");
-    assert.equal(details.open, false);
-    assert.ok(
-      mustEl(root.querySelector(".setup-where-title"), "where title").textContent?.includes(
-        "Wo finde ich welche Einstellung?",
-      ),
-    );
+  // Collapsed by default so My Setup remains compact
+  const details = mustEl<HTMLDetailsElement>(root.querySelector(".setup-where-box"), "where box");
+  assert.equal(details.open, false);
+  assert.ok(
+    mustEl(root.querySelector(".setup-where-title"), "where title").textContent?.includes(
+      "Wo finde ich welche Einstellung?",
+    ),
+  );
 
-    // Expanding opens the full 15-entry map with semantic source badges
-    mustEl<HTMLElement>(root.querySelector(".setup-where-summary"), "where summary").click();
-    await card.updateComplete;
-    assert.equal(details.open, true);
-    assert.equal(root.querySelectorAll(".setup-where-item").length, 15);
-    assert.equal(
-      mustEl(root.querySelector("[data-where-count]"), "where count").textContent?.trim(),
-      "15 / 15",
-    );
-    assert.ok(root.querySelector(".setup-where-source.src-hub"));
-    assert.ok(root.querySelector(".setup-where-source.src-live"));
-    assert.ok(root.querySelector(".setup-where-source.src-options"));
-    assert.ok(root.querySelector(".setup-where-source.src-reconfigure"));
-    assert.ok(root.querySelector(".setup-where-source.src-subentry"));
-    assert.ok(root.querySelector(".setup-where-source.src-dashboard"));
+  // Expanding opens the full 15-entry map with semantic source badges
+  mustEl<HTMLElement>(root.querySelector(".setup-where-summary"), "where summary").click();
+  await card.updateComplete;
+  assert.equal(details.open, true);
+  assert.equal(root.querySelectorAll(".setup-where-item").length, 15);
+  assert.equal(
+    mustEl(root.querySelector("[data-where-count]"), "where count").textContent?.trim(),
+    "15 / 15",
+  );
+  assert.ok(root.querySelector(".setup-where-source.src-hub"));
+  assert.ok(root.querySelector(".setup-where-source.src-live"));
+  assert.ok(root.querySelector(".setup-where-source.src-options"));
+  assert.ok(root.querySelector(".setup-where-source.src-reconfigure"));
+  assert.ok(root.querySelector(".setup-where-source.src-subentry"));
+  assert.ok(root.querySelector(".setup-where-source.src-dashboard"));
 
-    // Source filter chip filters to Settings Hub items and toggles back cleanly
-    const hubChip = mustEl<HTMLButtonElement>(
-      root.querySelector('[data-where-source-filter="settings_hub"]'),
-      "settings_hub filter chip",
-    );
-    hubChip.click();
-    await card.updateComplete;
-    assert.equal(hubChip.getAttribute("aria-pressed"), "true");
-    const hubOnlyCount = root.querySelectorAll(".setup-where-item").length;
-    assert.ok(hubOnlyCount >= 3 && hubOnlyCount < 15);
-    assert.equal(root.querySelectorAll(".setup-where-source.src-hub").length, hubOnlyCount);
-    hubChip.click();
-    await card.updateComplete;
-    assert.equal(root.querySelectorAll(".setup-where-item").length, 15);
+  // Source filter chip filters to Settings Hub items and toggles back cleanly
+  const hubChip = mustEl<HTMLButtonElement>(
+    root.querySelector('[data-where-source-filter="settings_hub"]'),
+    "settings_hub filter chip",
+  );
+  hubChip.click();
+  await card.updateComplete;
+  assert.equal(hubChip.getAttribute("aria-pressed"), "true");
+  const hubOnlyCount = root.querySelectorAll(".setup-where-item").length;
+  assert.ok(hubOnlyCount >= 3 && hubOnlyCount < 15);
+  assert.equal(root.querySelectorAll(".setup-where-source.src-hub").length, hubOnlyCount);
+  hubChip.click();
+  await card.updateComplete;
+  assert.equal(root.querySelectorAll(".setup-where-item").length, 15);
 
-    // Multi-token + English synonym + umlaut-folded lookup
-    const searchInput = mustEl<HTMLInputElement>(
-      root.getElementById("in-where-search"),
-      "#in-where-search",
-    );
-    searchInput.value = "quiet hours";
-    searchInput.dispatchEvent(new Event("input"));
-    await card.updateComplete;
-    const quietIds = Array.from(root.querySelectorAll<HTMLElement>(".setup-where-item")).map(
-      (el) => el.dataset.whereId,
-    );
-    assert.ok(quietIds.includes("quiet_hours"));
-    assert.ok(quietIds.length < 15);
-    assert.ok(root.querySelector("[data-where-clear]"));
+  // Multi-token + English synonym + umlaut-folded lookup
+  const searchInput = mustEl<HTMLInputElement>(
+    root.getElementById("in-where-search"),
+    "#in-where-search",
+  );
+  searchInput.value = "quiet hours";
+  searchInput.dispatchEvent(new Event("input"));
+  await card.updateComplete;
+  const quietIds = Array.from(root.querySelectorAll<HTMLElement>(".setup-where-item")).map(
+    (el) => el.dataset.whereId,
+  );
+  assert.ok(quietIds.includes("quiet_hours"));
+  assert.ok(quietIds.length < 15);
+  assert.ok(root.querySelector("[data-where-clear]"));
 
-    // Umlaut folding ("blueten" / "blaetterdach" -> "Blätterdach")
-    searchInput.value = "blaetterdach position";
-    searchInput.dispatchEvent(new Event("input"));
-    await card.updateComplete;
-    const placementIds = Array.from(root.querySelectorAll<HTMLElement>(".setup-where-item")).map(
-      (el) => el.dataset.whereId,
-    );
-    assert.deepEqual(placementIds, ["sensors_placement"]);
+  // Umlaut folding ("blueten" / "blaetterdach" -> "Blätterdach")
+  searchInput.value = "blaetterdach position";
+  searchInput.dispatchEvent(new Event("input"));
+  await card.updateComplete;
+  const placementIds = Array.from(root.querySelectorAll<HTMLElement>(".setup-where-item")).map(
+    (el) => el.dataset.whereId,
+  );
+  assert.deepEqual(placementIds, ["sensors_placement"]);
 
-    // Unmatched query renders empty state + Reset button that restores all items & focus
-    searchInput.value = "zzzunmatchedsettingxyz";
-    searchInput.dispatchEvent(new Event("input"));
-    await card.updateComplete;
-    assert.equal(root.querySelectorAll(".setup-where-item").length, 0);
-    assert.equal(
-      mustEl(root.querySelector("[data-where-count]"), "where count").textContent?.trim(),
-      "0 / 15",
-    );
-    let focused = false;
-    searchInput.focus = () => {
-      focused = true;
-    };
-    mustEl<HTMLButtonElement>(root.querySelector("[data-where-reset]"), "where reset").click();
-    await settle(card);
-    assert.equal(root.querySelectorAll(".setup-where-item").length, 15);
-    assert.equal(searchInput.value, "");
-    assert.equal(focused, true);
+  // Unmatched query renders empty state + Reset button that restores all items & focus
+  searchInput.value = "zzzunmatchedsettingxyz";
+  searchInput.dispatchEvent(new Event("input"));
+  await card.updateComplete;
+  assert.equal(root.querySelectorAll(".setup-where-item").length, 0);
+  assert.equal(
+    mustEl(root.querySelector("[data-where-count]"), "where count").textContent?.trim(),
+    "0 / 15",
+  );
+  let focused = false;
+  searchInput.focus = () => {
+    focused = true;
+  };
+  mustEl<HTMLButtonElement>(root.querySelector("[data-where-reset]"), "where reset").click();
+  await settle(card);
+  assert.equal(root.querySelectorAll(".setup-where-item").length, 15);
+  assert.equal(searchInput.value, "");
+  assert.equal(focused, true);
 
-    // Clear button also resets query
-    searchInput.value = "bewaesserung";
-    searchInput.dispatchEvent(new Event("input"));
-    await card.updateComplete;
-    assert.equal(root.querySelectorAll(".setup-where-item").length, 1);
-    mustEl<HTMLButtonElement>(root.querySelector("[data-where-clear]"), "where clear").click();
-    await settle(card);
-    assert.equal(root.querySelectorAll(".setup-where-item").length, 15);
+  // Clear button also resets query
+  searchInput.value = "bewaesserung";
+  searchInput.dispatchEvent(new Event("input"));
+  await card.updateComplete;
+  assert.equal(root.querySelectorAll(".setup-where-item").length, 1);
+  mustEl<HTMLButtonElement>(root.querySelector("[data-where-clear]"), "where clear").click();
+  await settle(card);
+  assert.equal(root.querySelectorAll(".setup-where-item").length, 15);
 
-    // "Open Settings Hub" button inside Settings Finder navigates to the Settings tab
-    let navigatedToSettings = false;
-    const onLoc = () => {
-      navigatedToSettings = window.location.pathname.endsWith("/settings");
-    };
-    window.addEventListener("location-changed", onLoc);
-    try {
-      mustEl<HTMLButtonElement>(
-        root.querySelector("[data-where-open-hub]"),
-        "open settings hub button",
-      ).click();
-      assert.equal(navigatedToSettings, true);
-    } finally {
-      window.removeEventListener("location-changed", onLoc);
-    }
-
-    // Clicking summary collapses cleanly again
-    mustEl<HTMLElement>(root.querySelector(".setup-where-summary"), "where summary").click();
-    await card.updateComplete;
-    assert.equal(details.open, false);
+  // "Open Settings Hub" button inside Settings Finder navigates to the Settings tab
+  let navigatedToSettings = false;
+  const onLoc = () => {
+    navigatedToSettings = window.location.pathname.endsWith("/settings");
+  };
+  window.addEventListener("location-changed", onLoc);
+  try {
+    mustEl<HTMLButtonElement>(
+      root.querySelector("[data-where-open-hub]"),
+      "open settings hub button",
+    ).click();
+    assert.equal(navigatedToSettings, true);
   } finally {
-    card.remove();
+    window.removeEventListener("location-changed", onLoc);
   }
+
+  // Clicking summary collapses cleanly again
+  mustEl<HTMLElement>(root.querySelector(".setup-where-summary"), "where summary").click();
+  await card.updateComplete;
+  assert.equal(details.open, false);
 });
 
 test("Setup Advisor scopes identically named growboxes by entry_id and gates Settings Hub button on admin and path", async () => {
   window.sessionStorage?.clear?.();
-  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
-    typeof KrautControlFieldGuideCard
-  >;
-  document.body.appendChild(card);
+  const card = await mountCard(KrautControlFieldGuideCard, { settle: false });
+  const baseCfg = {
+    language: "en",
+    initial_tab: "setup" as const,
+    available_locales: ["en", "de"],
+    locale_base_url: "/kraut_control_static/field_guide_locale",
+    tent_contexts: [
+      {
+        entry_id: "entry_alpha",
+        name: "Growbox",
+        phase: "early_veg",
+        genetics: "photoperiod",
+        is_lights_on: true,
+      },
+      {
+        entry_id: "entry_beta",
+        name: "Growbox",
+        phase: "early_flower",
+        genetics: "photoperiod",
+        is_lights_on: true,
+      },
+    ],
+    setup_advisor: [
+      {
+        entry_id: "entry_alpha",
+        growbox: "Growbox",
+        setup_stage: "starter",
+        observed_hours: 10,
+        warmup_hours: 72,
+        warmup_complete: false,
+        i18n: {
+          en: {
+            setup_stage_label: "Starter Alpha",
+            capabilities: [
+              {
+                subsystem: "exhaust",
+                label: "Exhaust",
+                tier: "on_off",
+                tier_code: "T2",
+                tier_label: "On/Off",
+                importance: "core",
+                importance_label: "Core",
+                detail: "switch.alpha_fan",
+              },
+            ],
+            recommendations: [],
+          },
+        },
+      },
+      {
+        entry_id: "entry_beta",
+        growbox: "Growbox",
+        setup_stage: "full",
+        observed_hours: 120,
+        warmup_hours: 72,
+        warmup_complete: true,
+        i18n: {
+          en: {
+            setup_stage_label: "Full Beta",
+            capabilities: [
+              {
+                subsystem: "exhaust",
+                label: "Exhaust",
+                tier: "variable",
+                tier_code: "T4",
+                tier_label: "Variable",
+                importance: "core",
+                importance_label: "Core",
+                detail: "fan.beta_ec",
+              },
+            ],
+            recommendations: [],
+          },
+        },
+      },
+    ],
+  };
+
+  // 1) Admin without settings_view_path -> no Open Settings Hub button
+  card.setConfig(baseCfg);
+  card.hass = {
+    language: "en",
+    user: { is_admin: true },
+    states: {},
+    callWS: async <T = unknown>(): Promise<T> => ({}) as T,
+  };
+  await waitForTabReady(card);
+  const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+  assert.equal(root.querySelectorAll(".setup-report").length, 1);
+  assert.ok(root.textContent?.includes("Starter Alpha"));
+  assert.ok(!root.textContent?.includes("Full Beta"));
+  mustEl<HTMLElement>(root.querySelector(".setup-where-summary"), "where summary").click();
+  await card.updateComplete;
+  assert.equal(root.querySelector("[data-where-open-hub]"), null);
+
+  // Switch #sel-tent to second identically-named Growbox -> entry_beta report renders
+  const selTent = mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent");
+  selTent.value = "1";
+  selTent.dispatchEvent(new Event("change"));
+  await card.updateComplete;
+  assert.ok(root.textContent?.includes("Full Beta"));
+  assert.ok(!root.textContent?.includes("Starter Alpha"));
+
+  // 2) Non-admin WITH settings_view_path -> button still hidden
+  card.setConfig({ ...baseCfg, settings_view_path: "/kraut-control/settings" });
+  card.hass = {
+    language: "en",
+    user: { is_admin: false },
+    states: {},
+    callWS: async <T = unknown>(): Promise<T> => ({}) as T,
+  };
+  await card.updateComplete;
+  assert.equal(root.querySelector("[data-where-open-hub]"), null);
+
+  // 3) Admin WITH settings_view_path -> button renders and navigates to configured path
+  card.hass = {
+    language: "en",
+    user: { is_admin: true },
+    states: {},
+    callWS: async <T = unknown>(): Promise<T> => ({}) as T,
+  };
+  await card.updateComplete;
+  const hubBtn = mustEl<HTMLButtonElement>(
+    root.querySelector("[data-where-open-hub]"),
+    "open settings hub button",
+  );
+  let targetPathname = "";
+  const onLoc = () => {
+    targetPathname = window.location.pathname;
+  };
+  window.addEventListener("location-changed", onLoc);
   try {
-    const baseCfg = {
-      language: "en",
-      initial_tab: "setup" as const,
-      available_locales: ["en", "de"],
-      locale_base_url: "/kraut_control_static/field_guide_locale",
-      tent_contexts: [
-        {
-          entry_id: "entry_alpha",
-          name: "Growbox",
-          phase: "early_veg",
-          genetics: "photoperiod",
-          is_lights_on: true,
-        },
-        {
-          entry_id: "entry_beta",
-          name: "Growbox",
-          phase: "early_flower",
-          genetics: "photoperiod",
-          is_lights_on: true,
-        },
-      ],
-      setup_advisor: [
-        {
-          entry_id: "entry_alpha",
-          growbox: "Growbox",
-          setup_stage: "starter",
-          observed_hours: 10,
-          warmup_hours: 72,
-          warmup_complete: false,
-          i18n: {
-            en: {
-              setup_stage_label: "Starter Alpha",
-              capabilities: [
-                {
-                  subsystem: "exhaust",
-                  label: "Exhaust",
-                  tier: "on_off",
-                  tier_code: "T2",
-                  tier_label: "On/Off",
-                  importance: "core",
-                  importance_label: "Core",
-                  detail: "switch.alpha_fan",
-                },
-              ],
-              recommendations: [],
-            },
-          },
-        },
-        {
-          entry_id: "entry_beta",
-          growbox: "Growbox",
-          setup_stage: "full",
-          observed_hours: 120,
-          warmup_hours: 72,
-          warmup_complete: true,
-          i18n: {
-            en: {
-              setup_stage_label: "Full Beta",
-              capabilities: [
-                {
-                  subsystem: "exhaust",
-                  label: "Exhaust",
-                  tier: "variable",
-                  tier_code: "T4",
-                  tier_label: "Variable",
-                  importance: "core",
-                  importance_label: "Core",
-                  detail: "fan.beta_ec",
-                },
-              ],
-              recommendations: [],
-            },
-          },
-        },
-      ],
-    };
-
-    // 1) Admin without settings_view_path -> no Open Settings Hub button
-    card.setConfig(baseCfg);
-    card.hass = {
-      language: "en",
-      user: { is_admin: true },
-      states: {},
-      callWS: async <T = unknown>(): Promise<T> => ({}) as T,
-    };
-    await waitForTabReady(card);
-    const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
-    assert.equal(root.querySelectorAll(".setup-report").length, 1);
-    assert.ok(root.textContent?.includes("Starter Alpha"));
-    assert.ok(!root.textContent?.includes("Full Beta"));
-    mustEl<HTMLElement>(root.querySelector(".setup-where-summary"), "where summary").click();
-    await card.updateComplete;
-    assert.equal(root.querySelector("[data-where-open-hub]"), null);
-
-    // Switch #sel-tent to second identically-named Growbox -> entry_beta report renders
-    const selTent = mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent");
-    selTent.value = "1";
-    selTent.dispatchEvent(new Event("change"));
-    await card.updateComplete;
-    assert.ok(root.textContent?.includes("Full Beta"));
-    assert.ok(!root.textContent?.includes("Starter Alpha"));
-
-    // 2) Non-admin WITH settings_view_path -> button still hidden
-    card.setConfig({ ...baseCfg, settings_view_path: "/kraut-control/settings" });
-    card.hass = {
-      language: "en",
-      user: { is_admin: false },
-      states: {},
-      callWS: async <T = unknown>(): Promise<T> => ({}) as T,
-    };
-    await card.updateComplete;
-    assert.equal(root.querySelector("[data-where-open-hub]"), null);
-
-    // 3) Admin WITH settings_view_path -> button renders and navigates to configured path
-    card.hass = {
-      language: "en",
-      user: { is_admin: true },
-      states: {},
-      callWS: async <T = unknown>(): Promise<T> => ({}) as T,
-    };
-    await card.updateComplete;
-    const hubBtn = mustEl<HTMLButtonElement>(
-      root.querySelector("[data-where-open-hub]"),
-      "open settings hub button",
-    );
-    let targetPathname = "";
-    const onLoc = () => {
-      targetPathname = window.location.pathname;
-    };
-    window.addEventListener("location-changed", onLoc);
-    try {
-      hubBtn.click();
-      assert.equal(targetPathname, "/kraut-control/settings");
-    } finally {
-      window.removeEventListener("location-changed", onLoc);
-    }
+    hubBtn.click();
+    assert.equal(targetPathname, "/kraut-control/settings");
   } finally {
-    card.remove();
+    window.removeEventListener("location-changed", onLoc);
   }
 });
 
 test("Targets tab switches autoflower hours, AKF RH cap, and deviations per focused tent", async () => {
   window.sessionStorage?.clear?.();
-  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
-    typeof KrautControlFieldGuideCard
-  >;
-  document.body.appendChild(card);
-  try {
-    card.setConfig({
-      language: "en",
-      initial_tab: "targets",
-      available_locales: ["en", "de"],
-      locale_base_url: "/kraut_control_static/field_guide_locale",
-      phases: FALLBACK_PHASES.map((p) => ({ ...p })),
-      substrates: FALLBACK_SUBSTRATES.map((s) => ({ ...s })),
-      tent_contexts: [
-        {
-          entry_id: "tent_akf_20h",
-          name: "Auto Tent",
-          phase: "seedling",
-          genetics: "autoflower",
-          autoflower_hours_on: 20,
-          carbon_filter_installed: true,
-          propagation_dome_used: false,
-          substrates: ["coco_rockwool"],
-          is_lights_on: true,
-        },
-        {
-          entry_id: "tent_dome_18h",
-          name: "Clone Dome Tent",
-          phase: "seedling",
-          genetics: "autoflower",
-          autoflower_hours_on: 18,
-          carbon_filter_installed: false,
-          propagation_dome_used: true,
-          substrates: ["standard_soil"],
-          is_lights_on: true,
-        },
-      ],
-      active_entries: [
-        {
-          entry_id: "tent_akf_20h",
-          name: "Auto Tent",
-          phase: "seedling",
-          substrates: ["coco_rockwool"],
-          deviations: [
-            {
-              key: "photoperiod",
-              i18n: {
-                en: {
-                  label: "Photoperiod",
-                  configured: "20/4",
-                  recommended: "18/6",
-                  source: "Autoflower option",
-                },
+  const card = await mountCard(KrautControlFieldGuideCard, { settle: false });
+  card.setConfig({
+    language: "en",
+    initial_tab: "targets",
+    available_locales: ["en", "de"],
+    locale_base_url: "/kraut_control_static/field_guide_locale",
+    phases: FALLBACK_PHASES.map((p) => ({ ...p })),
+    substrates: FALLBACK_SUBSTRATES.map((s) => ({ ...s })),
+    tent_contexts: [
+      {
+        entry_id: "tent_akf_20h",
+        name: "Auto Tent",
+        phase: "seedling",
+        genetics: "autoflower",
+        autoflower_hours_on: 20,
+        carbon_filter_installed: true,
+        propagation_dome_used: false,
+        substrates: ["coco_rockwool"],
+        is_lights_on: true,
+      },
+      {
+        entry_id: "tent_dome_18h",
+        name: "Clone Dome Tent",
+        phase: "seedling",
+        genetics: "autoflower",
+        autoflower_hours_on: 18,
+        carbon_filter_installed: false,
+        propagation_dome_used: true,
+        substrates: ["standard_soil"],
+        is_lights_on: true,
+      },
+    ],
+    active_entries: [
+      {
+        entry_id: "tent_akf_20h",
+        name: "Auto Tent",
+        phase: "seedling",
+        substrates: ["coco_rockwool"],
+        deviations: [
+          {
+            key: "photoperiod",
+            i18n: {
+              en: {
+                label: "Photoperiod",
+                configured: "20/4",
+                recommended: "18/6",
+                source: "Autoflower option",
               },
             },
-          ],
-        },
-        {
-          entry_id: "tent_dome_18h",
-          name: "Clone Dome Tent",
-          phase: "seedling",
-          substrates: ["standard_soil"],
-          deviations: [
-            {
-              key: "day_temp",
-              i18n: {
-                en: {
-                  label: "Day Temp",
-                  configured: "26–27 °C",
-                  recommended: "24–25 °C",
-                  source: "Custom recipe",
-                },
+          },
+        ],
+      },
+      {
+        entry_id: "tent_dome_18h",
+        name: "Clone Dome Tent",
+        phase: "seedling",
+        substrates: ["standard_soil"],
+        deviations: [
+          {
+            key: "day_temp",
+            i18n: {
+              en: {
+                label: "Day Temp",
+                configured: "26–27 °C",
+                recommended: "24–25 °C",
+                source: "Custom recipe",
               },
             },
-          ],
-        },
-      ],
-    });
-    card.hass = {
-      language: "en",
-      states: {},
-      callWS: async <T = unknown>(): Promise<T> => ({}) as T,
-    };
-    await waitForTabReady(card);
-    const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+          },
+        ],
+      },
+    ],
+  });
+  card.hass = {
+    language: "en",
+    states: {},
+    callWS: async <T = unknown>(): Promise<T> => ({}) as T,
+  };
+  await waitForTabReady(card);
+  const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
 
-    // Tent 1: 20/4 autoflower schedule, AKF RH cap active (65–68%*), and Auto Tent deviation only
-    const autoBtn = mustEl<HTMLButtonElement>(
-      root.querySelector('[data-genetics="autoflower"]'),
-      "autoflower button",
-    );
-    assert.ok(autoBtn.textContent?.includes("20/4"));
-    assert.ok(root.querySelector(".targets-akf-note"));
-    assert.ok(root.textContent?.includes("65–68%*"));
-    const devBox1 = mustEl<HTMLElement>(root.querySelector(".deviations-box"), "deviations tent 1");
-    assert.ok(devBox1.textContent?.includes("Auto Tent"));
-    assert.ok(devBox1.textContent?.includes("20/4"));
-    assert.ok(!devBox1.textContent?.includes("Clone Dome Tent"));
+  // Tent 1: 20/4 autoflower schedule, AKF RH cap active (65–68%*), and Auto Tent deviation only
+  const autoBtn = mustEl<HTMLButtonElement>(
+    root.querySelector('[data-genetics="autoflower"]'),
+    "autoflower button",
+  );
+  assert.ok(autoBtn.textContent?.includes("20/4"));
+  assert.ok(root.querySelector(".targets-akf-note"));
+  assert.ok(root.textContent?.includes("65–68%*"));
+  const devBox1 = mustEl<HTMLElement>(root.querySelector(".deviations-box"), "deviations tent 1");
+  assert.ok(devBox1.textContent?.includes("Auto Tent"));
+  assert.ok(devBox1.textContent?.includes("20/4"));
+  assert.ok(!devBox1.textContent?.includes("Clone Dome Tent"));
 
-    // Switch #sel-tent to Tent 2 -> 18/6 schedule, uncapped 65–72% (no AKF note), Clone Dome deviation only
-    const selTent = mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent");
-    selTent.value = "1";
-    selTent.dispatchEvent(new Event("change"));
-    await card.updateComplete;
-    const autoBtn2 = mustEl<HTMLButtonElement>(
-      root.querySelector('[data-genetics="autoflower"]'),
-      "autoflower button tent 2",
-    );
-    assert.ok(autoBtn2.textContent?.includes("18/6"));
-    assert.equal(root.querySelector(".targets-akf-note"), null);
-    assert.ok(root.textContent?.includes("65–72%"));
-    const devBox2 = mustEl<HTMLElement>(root.querySelector(".deviations-box"), "deviations tent 2");
-    assert.ok(devBox2.textContent?.includes("Clone Dome Tent"));
-    assert.ok(devBox2.textContent?.includes("26–27 °C"));
-    assert.ok(!devBox2.textContent?.includes("Auto Tent"));
-  } finally {
-    card.remove();
-  }
+  // Switch #sel-tent to Tent 2 -> 18/6 schedule, uncapped 65–72% (no AKF note), Clone Dome deviation only
+  const selTent = mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent");
+  selTent.value = "1";
+  selTent.dispatchEvent(new Event("change"));
+  await card.updateComplete;
+  const autoBtn2 = mustEl<HTMLButtonElement>(
+    root.querySelector('[data-genetics="autoflower"]'),
+    "autoflower button tent 2",
+  );
+  assert.ok(autoBtn2.textContent?.includes("18/6"));
+  assert.equal(root.querySelector(".targets-akf-note"), null);
+  assert.ok(root.textContent?.includes("65–72%"));
+  const devBox2 = mustEl<HTMLElement>(root.querySelector(".deviations-box"), "deviations tent 2");
+  assert.ok(devBox2.textContent?.includes("Clone Dome Tent"));
+  assert.ok(devBox2.textContent?.includes("26–27 °C"));
+  assert.ok(!devBox2.textContent?.includes("Auto Tent"));
 });
 
 test("Targets syncs live phase switches into multi-tent active_entries, Diagnostics wraps search listitems with Escape/focus return, and Setup names progressbar cleanly", async () => {
   window.sessionStorage?.clear?.();
-  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
-    typeof KrautControlFieldGuideCard
-  >;
-  document.body.appendChild(card);
-  try {
-    card.setConfig({
+  const card = await mountCard(KrautControlFieldGuideCard, {
+    config: {
       language: "en",
       initial_tab: "targets",
       available_locales: ["en", "de"],
@@ -1683,8 +1621,8 @@ test("Targets syncs live phase switches into multi-tent active_entries, Diagnost
           i18n: { en: { setup_stage_label: "Starter", capabilities: [], recommendations: [] } },
         },
       ],
-    });
-    card.hass = {
+    },
+    hass: {
       language: "en",
       states: {
         "select.alpha_phase": { state: "late_flower" },
@@ -1692,70 +1630,59 @@ test("Targets syncs live phase switches into multi-tent active_entries, Diagnost
         "select.beta_phase": { state: "drying" },
       },
       callWS: async <T = unknown>(): Promise<T> => ({}) as T,
-    };
-    await waitForTabReady(card);
-    const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+    },
+    settle: false,
+  });
+  await waitForTabReady(card);
+  const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
 
-    // Tent Alpha switched live from early_flower -> late_flower: Active badge & live chip share Late Flower row
-    const activeRows = Array.from(
-      root.querySelectorAll(".targets-phase-table tbody tr.row-active"),
-    );
-    const alphaRow = activeRows.find((r) => r.textContent?.includes("Tent Alpha"));
-    assert.ok(alphaRow?.textContent?.includes("Late Flower"));
-    assert.ok(alphaRow?.textContent?.includes("23.0 °C"));
-    assert.equal(
-      activeRows.some((r) => r.textContent?.includes("Early / Mid Flower")),
-      false,
-    );
+  // Tent Alpha switched live from early_flower -> late_flower: Active badge & live chip share Late Flower row
+  const activeRows = Array.from(root.querySelectorAll(".targets-phase-table tbody tr.row-active"));
+  const alphaRow = activeRows.find((r) => r.textContent?.includes("Tent Alpha"));
+  assert.ok(alphaRow?.textContent?.includes("Late Flower"));
+  assert.ok(alphaRow?.textContent?.includes("23.0 °C"));
+  assert.equal(
+    activeRows.some((r) => r.textContent?.includes("Early / Mid Flower")),
+    false,
+  );
 
-    // Diagnostics search wraps <button> inside [role="listitem"], clears on Escape, and returns focus on Clear
-    mustEl<HTMLButtonElement>(root.getElementById("tab-diagnostics"), "#tab-diagnostics").click();
-    await waitForTabReady(card);
-    const diagInput = mustEl<HTMLInputElement>(
-      root.getElementById("in-diag-search"),
-      "#in-diag-search",
-    );
-    diagInput.value = "yellow";
-    diagInput.dispatchEvent(new Event("input"));
-    await card.updateComplete;
-    assert.equal(root.querySelector('button[role="listitem"]'), null);
-    assert.ok(root.querySelector('[role="listitem"] > button.diag-search-hit'));
+  // Diagnostics search wraps <button> inside [role="listitem"], clears on Escape, and returns focus on Clear
+  mustEl<HTMLButtonElement>(root.getElementById("tab-diagnostics"), "#tab-diagnostics").click();
+  await waitForTabReady(card);
+  const diagInput = mustEl<HTMLInputElement>(
+    root.getElementById("in-diag-search"),
+    "#in-diag-search",
+  );
+  diagInput.value = "yellow";
+  diagInput.dispatchEvent(new Event("input"));
+  await card.updateComplete;
+  assert.equal(root.querySelector('button[role="listitem"]'), null);
+  assert.ok(root.querySelector('[role="listitem"] > button.diag-search-hit'));
 
-    let diagFocused = false;
-    diagInput.focus = () => {
-      diagFocused = true;
-    };
-    mustEl<HTMLElement>(
-      root.querySelector(".diag-search-block"),
-      ".diag-search-block",
-    ).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    await settle(card);
-    assert.equal(diagInput.value, "");
-    assert.equal(diagFocused, true);
+  let diagFocused = false;
+  diagInput.focus = () => {
+    diagFocused = true;
+  };
+  mustEl<HTMLElement>(root.querySelector(".diag-search-block"), ".diag-search-block").dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+  );
+  await settle(card);
+  assert.equal(diagInput.value, "");
+  assert.equal(diagFocused, true);
 
-    // Setup progressbar has accessible name & valuetext; generic .tier-legend div has no aria-label
-    mustEl<HTMLButtonElement>(root.getElementById("tab-setup"), "#tab-setup").click();
-    await waitForTabReady(card);
-    const pb = mustEl<HTMLElement>(
-      root.querySelector('[role="progressbar"]'),
-      "warmup progressbar",
-    );
-    assert.ok(pb.getAttribute("aria-label"));
-    assert.ok(pb.getAttribute("aria-valuetext")?.includes("25%"));
-    assert.equal(root.querySelector(".tier-legend")?.getAttribute("aria-label"), null);
-  } finally {
-    card.remove();
-  }
+  // Setup progressbar has accessible name & valuetext; generic .tier-legend div has no aria-label
+  mustEl<HTMLButtonElement>(root.getElementById("tab-setup"), "#tab-setup").click();
+  await waitForTabReady(card);
+  const pb = mustEl<HTMLElement>(root.querySelector('[role="progressbar"]'), "warmup progressbar");
+  assert.ok(pb.getAttribute("aria-label"));
+  assert.ok(pb.getAttribute("aria-valuetext")?.includes("25%"));
+  assert.equal(root.querySelector(".tier-legend")?.getAttribute("aria-label"), null);
 });
 
 test("Targets tab keeps disabled manual axes neutral (badge-soft) while P1 max_rh_pct still flags danger", async () => {
   window.sessionStorage?.clear?.();
-  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
-    typeof KrautControlFieldGuideCard
-  >;
-  document.body.appendChild(card);
-  try {
-    card.setConfig({
+  const card = await mountCard(KrautControlFieldGuideCard, {
+    config: {
       language: "en",
       locale_base_url: "/kraut_control_static/field_guide_locale",
       initial_tab: "targets",
@@ -1783,8 +1710,8 @@ test("Targets tab keeps disabled manual axes neutral (badge-soft) while P1 max_r
           },
         },
       ],
-    });
-    card.hass = {
+    },
+    hass: {
       locale: { language: "en" },
       states: {
         "sensor.mv_status": { state: "optimal", attributes: { is_lights_on: true } },
@@ -1795,25 +1722,22 @@ test("Targets tab keeps disabled manual axes neutral (badge-soft) while P1 max_r
         "sensor.mv_vpd": { state: "1.10", attributes: {} },
       },
       callWS: async <T = unknown>(): Promise<T> => ({}) as T,
-    };
-    await settle(card);
-    const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
-    const tempChip = mustEl<HTMLElement>(
-      root.querySelector('tr.row-active button.live-inline[data-entity-id="sensor.mv_temp"]'),
-      "temp chip",
-    );
-    const rhChip = mustEl<HTMLElement>(
-      root.querySelector('tr.row-active button.live-inline[data-entity-id="sensor.mv_rh"]'),
-      "rh chip",
-    );
-    const vpdChip = mustEl<HTMLElement>(
-      root.querySelector('tr.row-active button.live-inline[data-entity-id="sensor.mv_vpd"]'),
-      "vpd chip",
-    );
-    assert.ok(tempChip.classList.contains("badge-soft"));
-    assert.ok(rhChip.classList.contains("badge-danger"));
-    assert.ok(vpdChip.classList.contains("badge-ok"));
-  } finally {
-    card.remove();
-  }
+    },
+  });
+  const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+  const tempChip = mustEl<HTMLElement>(
+    root.querySelector('tr.row-active button.live-inline[data-entity-id="sensor.mv_temp"]'),
+    "temp chip",
+  );
+  const rhChip = mustEl<HTMLElement>(
+    root.querySelector('tr.row-active button.live-inline[data-entity-id="sensor.mv_rh"]'),
+    "rh chip",
+  );
+  const vpdChip = mustEl<HTMLElement>(
+    root.querySelector('tr.row-active button.live-inline[data-entity-id="sensor.mv_vpd"]'),
+    "vpd chip",
+  );
+  assert.ok(tempChip.classList.contains("badge-soft"));
+  assert.ok(rhChip.classList.contains("badge-danger"));
+  assert.ok(vpdChip.classList.contains("badge-ok"));
 });

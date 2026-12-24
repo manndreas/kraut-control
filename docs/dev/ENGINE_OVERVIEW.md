@@ -17,12 +17,12 @@ All constants and thresholds below were verified directly against `const.py`,
 | Module | Responsibility |
 | --- | --- |
 | `controller.py` | Pure `evaluate_tick` entry point, immutable `TickContext` builder, Standby/Advisor/Autopilot/Manual routing |
-| `models.py`, `profiles.py`, `timers.py` | Immutable snapshot/result dataclasses, `PriorityTier`, `command_rank`, phase & substrate profiles, hysteresis timer primitive (`advance_hysteresis_timer`) |
+| `models.py`, `profiles.py` | Immutable snapshot/result dataclasses, `PriorityTier`, `command_rank`, hysteresis timer primitive (`advance_hysteresis_timer`), phase & substrate profiles |
 | `psychrometrics.py`, `fusion.py` | Leaf VPD, Magnus dew point, `g/m³` absolute humidity, single-axis intake feasibility, placement-aware multi-probe fusion & outlier rejection |
 | `photoperiod.py`, `lighting.py` | DST-safe photoperiod windows, gradual lights-on shifts, `is_manual_inspection_light_active`, `evaluate_light_schedule`, thermal dimming/shutoff, PPFD loop, dark-period lamp guards |
-| `climate_needs.py`, `climate_plan.py` | `evaluate_climate_needs` (45 min transitions, sunrise/sunset holds, pre-dark purge, VPD headroom, conflict shares) and `compute_climate_and_fan_plan` orchestration |
+| `climate_needs.py`, `climate_plan.py` | `evaluate_climate_needs` (45 min transitions, sunrise/sunset holds, pre-dark purge, VPD headroom, conflict shares), tending pause plan, and `compute_climate_and_fan_plan` orchestration |
 | `exhaust_and_air.py` | `compute_exhaust_plan` (`P` + dynamic-headroom `PI`, `_select_exhaust_setpoint` cascade, saturation debounce) and `compute_circulation_commands` (stratification mixing, breeze variation, drying lock) |
-| `appliances.py`, `cycle_guards.py` | `build_tending_plan`, `compute_heat_limited_light_cut`, `compute_tent_appliance_plan`, midpoint latches, heat-trap guards, and `180 s` min-on/min-off `cycle_guards` |
+| `appliances.py`, `cycle_guards.py` | `compute_heat_limited_light_cut`, `compute_tent_appliance_plan`, midpoint latches, heat-trap guards, and `180 s` min-on/min-off `cycle_guards` |
 | `lung_demand.py`, `arbiter.py`, `lung_reconcile.py` | Per-tent Lung-Room demand (dynamic pre-cooling, AH-projected RH targets, CO₂ fresh-air boost), multi-tent `LungRoomArbiter`, and same-tick `reconcile_lung_room_assist` |
 | `counters.py`, `power_faults.py`, `tick_status.py` | `update_counters` (DLI, carbon-filter wear, drying `60/60`, lamp warmup EMA, role energy), `evaluate_actuator_power_faults` & `check_empty_tank_wattage`, `resolve_headline_status` |
 | `capacity.py`, `action_hints.py`, `irrigation.py` | Actuator saturation/oversizing diagnostics, live advisory action hints, and 5-layer crop-steering irrigation state machine |

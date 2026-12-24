@@ -3,31 +3,18 @@
 from __future__ import annotations
 
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from ...cameras import resolve_configured_cameras
 from ...coercion import days_since
 from ...const import CONF_HUMIDITY_SENSORS, CONF_TEMP_SENSORS
 from ...coordinator.read_models import compute_carbon_filter_wear
-from ...i18n import normalize_language, t_section
-from ...identifiers import entry_display_name, strip_actuator_role_prefix
+from ...identifiers import strip_actuator_role_prefix
 from ...persistence import RunJournalEntry
 from ...runs.snapshots import unique_run_media
-from ..dashboard.common import (
-    _resolve_dashboard_nav_path,
-    _resolve_entry_dashboard_paths,
-    _subview_paths_for,
-)
 from ..schemas import NavSummaryPayload
 from .actuators import _is_adapter_unavailable
-from .common import (
-    _build_entry_entity_map,
-    _loaded_entries,
-    _lookup_entity_id,
-    _not_found_empty_message,
-    _resolve_entry_for_widget,
-)
+from .common import resolve_widget_context
 
 
 def _is_note_journal_entry(entry: RunJournalEntry) -> bool:
@@ -54,18 +41,18 @@ def build_nav_summary_response(
     entity_id: str | None = None,
 ) -> NavSummaryPayload:
     """Build compact live summary counters for ``custom:kraut-control-nav-card``."""
-    resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
-    dash_labels = t_section(resolved_lang, "dashboard")
-
-    entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
-    if entry is None:
+    ctx, resolved_lang, empty_msg = resolve_widget_context(
+        hass, language=language, growbox=growbox, entity_id=entity_id
+    )
+    if ctx is None:
         return {
             "found": False,
             "language": resolved_lang,
-            "empty_message": _not_found_empty_message(growbox, dash_labels),
+            "empty_message": empty_msg,
         }
 
-    coord = entry.runtime_data.coordinator
+    entry = ctx.entry
+    coord = ctx.coordinator
     state = coord.stored_state
     counters = coord.data.result.counters if coord.data is not None else state.counters
     now_utc = dt_util.utcnow()
@@ -89,10 +76,9 @@ def build_nav_summary_response(
         snap = adapter.read_snapshot(now_utc=now_utc)
         is_unavail = _is_adapter_unavailable(hass, adapter)
         mode_conflict = adapter.has_controller_mode_conflict()
-        hold_active = snap.manual_hold_until is not None and snap.manual_hold_until > now_utc
         # Paused counts independently of fault/active (a held device can still be on or faulted);
         # faults suppress devices_active so unavailable devices are not counted as running.
-        if snap.excluded or hold_active:
+        if snap.is_held_or_excluded(now_utc):
             paused_ids.add(phys_id)
         if is_unavail or mode_conflict:
             fault_ids.add(phys_id)
@@ -101,19 +87,7 @@ def build_nav_summary_response(
 
     active_ids -= fault_ids
 
-    loaded_entries = _loaded_entries(hass)
-    sidebar_enabled, _show_guide_tab, entry_paths = _resolve_entry_dashboard_paths(loaded_entries)
-    raw_journal_path, raw_devices_path = _subview_paths_for(entry_paths[entry.entry_id])
-    journal_path = _resolve_dashboard_nav_path(
-        raw_journal_path,
-        standalone=True,
-        sidebar_enabled=sidebar_enabled,
-    )
-    devices_path = _resolve_dashboard_nav_path(
-        raw_devices_path,
-        standalone=True,
-        sidebar_enabled=sidebar_enabled,
-    )
+    nav = ctx.nav_paths()
 
     sensor_ids: set[str] = set()
     for key in (CONF_TEMP_SENSORS, CONF_HUMIDITY_SENSORS):
@@ -123,25 +97,17 @@ def build_nav_summary_response(
             if isinstance(raw_eid, str) and raw_eid.strip():
                 sensor_ids.add(raw_eid.strip())
 
-    entity_reg = er.async_get(hass)
-    entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
     akf_wear = compute_carbon_filter_wear(entry, counters)
     return {
         "found": True,
         "entry_id": entry.entry_id,
-        "growbox": entry_display_name(entry),
+        "growbox": ctx.growbox,
         "language": resolved_lang,
-        "journal_path": journal_path,
-        "devices_path": devices_path,
-        "status_entity_id": _lookup_entity_id(
-            entity_reg, entry.entry_id, "status", entity_map=entity_map
-        ),
-        "run_day_entity_id": _lookup_entity_id(
-            entity_reg, entry.entry_id, "run_day", entity_map=entity_map
-        ),
-        "phase_entity_id": _lookup_entity_id(
-            entity_reg, entry.entry_id, "growth_phase", entity_map=entity_map
-        ),
+        "journal_path": nav.journal_path,
+        "devices_path": nav.devices_path,
+        "status_entity_id": ctx.entity_id("status"),
+        "run_day_entity_id": ctx.entity_id("run_day"),
+        "phase_entity_id": ctx.entity_id("growth_phase"),
         "run_day": run_day,
         "snapshot_count": len(unique_run_media(state.current_run_journal)),
         "journal_count": sum(
@@ -151,11 +117,7 @@ def build_nav_summary_response(
         "carbon_filter_status": akf_wear.status if akf_wear is not None else None,
         "carbon_filter_wear_pct": akf_wear.wear_pct if akf_wear is not None else None,
         "carbon_filter_entity_id": (
-            _lookup_entity_id(
-                entity_reg, entry.entry_id, "carbon_filter_wear_hours", entity_map=entity_map
-            )
-            if akf_wear is not None
-            else None
+            ctx.entity_id("carbon_filter_wear_hours") if akf_wear is not None else None
         ),
         "devices_total": len(total_ids),
         "devices_active": len(active_ids),

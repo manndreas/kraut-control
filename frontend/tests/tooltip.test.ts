@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { settle, setupDom } from "./dom_helper.ts";
-
-setupDom();
-
-const { KrautControlTooltip } = await import("../src/components/tooltip.ts");
+import "../src/components/tooltip.ts";
+import type { KrautControlTooltip } from "../src/components/tooltip.ts";
+import { mountCard, settle } from "./dom_helper.ts";
 
 test("kc-tooltip links aria-describedby locally and supports hover, tap toggle, Escape, and outside dismiss", async () => {
   assert.ok(customElements.get("kc-tooltip"));
@@ -13,8 +11,7 @@ test("kc-tooltip links aria-describedby locally and supports hover, tap toggle, 
   const tip = document.createElement("kc-tooltip") as InstanceType<typeof KrautControlTooltip>;
   tip.label = "Pre-Dark Purge";
   tip.text = "Boosts exhaust before lights-off to reduce humidity spikes.";
-  document.body.appendChild(tip);
-  await settle(tip);
+  await mountCard(tip);
 
   const root = tip.shadowRoot!;
   const btn = root.querySelector("button.kc-tip-btn") as HTMLButtonElement | null;
@@ -60,12 +57,10 @@ test("kc-tooltip links aria-describedby locally and supports hover, tap toggle, 
   assert.equal(btn.getAttribute("aria-expanded"), "false");
 
   outside.remove();
-  tip.remove();
 });
 
 test("kc-tooltip supports keyboard focus/blur, second-click unpin, bottom position, empty text, inside pointerdown, and disconnect cleanup", async () => {
-  const emptyTip = document.createElement("kc-tooltip") as InstanceType<typeof KrautControlTooltip>;
-  document.body.appendChild(emptyTip);
+  const emptyTip = await mountCard<KrautControlTooltip>("kc-tooltip", { settle: false });
   await settle(emptyTip);
   assert.equal(emptyTip.shadowRoot?.querySelector("button.kc-tip-btn"), null);
   emptyTip.remove();
@@ -73,8 +68,7 @@ test("kc-tooltip supports keyboard focus/blur, second-click unpin, bottom positi
   const tip = document.createElement("kc-tooltip") as InstanceType<typeof KrautControlTooltip>;
   tip.text = "Bottom tooltip copy";
   tip.position = "bottom";
-  document.body.appendChild(tip);
-  await settle(tip);
+  await mountCard(tip);
 
   const root = tip.shadowRoot!;
   const btn = root.querySelector("button.kc-tip-btn") as HTMLButtonElement;
