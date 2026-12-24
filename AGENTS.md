@@ -170,7 +170,7 @@ Fence*), not narration:
   `markdownlint-cli2`, `esbuild`, `typescript`) are pinned in `package-lock.json`.
 - **Hassfest:** Run locally only when Docker is available
   (`docker run --rm -v "$PWD":/github/workspace ghcr.io/home-assistant/hassfest`);
-  otherwise rely on the CI `Hassfest` and `HACS Validation` jobs.
+  otherwise rely on the CI `Hassfest` and `Marketplace Validation` jobs.
 
 ## Git, PR & Release Workflow
 

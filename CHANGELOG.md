@@ -110,8 +110,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Added `.github/workflows/codeql.yml` Python security analysis and repository
   hygiene checks (`make hygiene` + CI), hardened read-only `actions/checkout`
   steps with `persist-credentials: false`, added semver tag validation in
-  `release.yml`, aligned the HACS job naming (`HACS Validation`) and `CI Gate`
-  script with `meltem-ha`, added `hacs.json` vs. `pyproject.toml` Home
+  `release.yml`, unified the `CI Gate` script with `meltem-ha`, added `hacs.json` vs. `pyproject.toml` Home
   Assistant pin parity testing, removed a duplicate Vitest subprocess run inside
   `test_field_guide.py` (~15 s faster local pytest), enabled GitHub auto-merge,
   added fast local developer targets (`make sync`, parallel `make check`,
