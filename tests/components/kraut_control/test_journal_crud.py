@@ -2083,8 +2083,8 @@ def test_plural_timelapse_and_zip_archive_edge_helpers(tmp_path: Path) -> None:
     )
     from custom_components.kraut_control.frontend.widgets.journal import (
         _primary_archived_timelapse,
+        _serialize_timeline_items,
         _snapshot_api_url,
-        _timeline_sort_key,
     )
     from custom_components.kraut_control.persistence import LastRunSummary
     from custom_components.kraut_control.runs.snapshot_service import (
@@ -2093,8 +2093,42 @@ def test_plural_timelapse_and_zip_archive_edge_helpers(tmp_path: Path) -> None:
 
     assert _snapshot_api_url("e1", "") is None
     assert _snapshot_api_url("e1", "  ") is None
-    assert _timeline_sort_key({}) == (0.0, "")
-    assert _timeline_sort_key({"timestamp_utc": "not-a-timestamp"}) == (0.0, "")
+    t_same = datetime(2026, 6, 15, 10, 0, tzinfo=UTC)
+    ordered_tl = _serialize_timeline_items(
+        entry_id="e1",
+        journal=[
+            RunJournalEntry(
+                entry_id="a1",
+                timestamp_utc=t_same,
+                run_day=1,
+                phase="early_veg",
+                phase_day=1,
+                tags=("note",),
+                text="Older tie",
+            ),
+            RunJournalEntry(
+                entry_id="b2",
+                timestamp_utc=t_same,
+                run_day=1,
+                phase="early_veg",
+                phase_day=1,
+                tags=("note",),
+                text="Newer tie",
+            ),
+            RunJournalEntry(
+                entry_id="c3",
+                timestamp_utc=t_same + timedelta(seconds=1),
+                run_day=1,
+                phase="early_veg",
+                phase_day=1,
+                tags=("note",),
+                text="Newest",
+            ),
+        ],
+        lang="en",
+        labels={},
+    )
+    assert [item["entry_id"] for item in ordered_tl] == ["c3", "b2", "a1"]
 
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     arch = LastRunSummary(
@@ -2713,3 +2747,173 @@ async def test_shared_media_ownership_upload_exclusion_timelapse_sync_and_cross_
     _, deleted_arch = await coord.async_delete_journal_entry(entry_id="arch-p2", run_id="run-000")
     assert deleted_arch == [p2]
     assert not (export_dir / p2).exists()
+
+
+async def test_post_harvest_archived_routing_toctou_and_activity_detail(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify H2 post-harvest archived routing, L3 TOCTOU revalidation, and L4 activity details."""
+    from custom_components.kraut_control.const import EVENT_KRAUT_CONTROL_ACTIVITY
+
+    hass.config.config_dir = str(tmp_path)
+    entry = await _setup_journal_tent(
+        hass, name="Post Harvest Tent", genetics=GeneticsType.PHOTOPERIOD.value
+    )
+    coord = entry.runtime_data.coordinator
+    export_dir = tmp_path / "kraut_control_exports"
+
+    activity_events: list[dict[str, Any]] = []
+    unsub = hass.bus.async_listen(
+        EVENT_KRAUT_CONTROL_ACTIVITY,
+        lambda ev: activity_events.append(dict(ev.data)),
+    )
+    try:
+        run_start = datetime(2026, 6, 1, 8, 0, 0, tzinfo=UTC)
+        # Non-zero seconds reproduce UI minute-truncation (0..59.999s before finished_at).
+        finished_at = datetime(2026, 6, 20, 14, 30, 45, tzinfo=UTC)
+        arch_snap_rel = "snapshots/post_harvest_tent/run_001/day010.jpg"
+        arch_snap_disk = export_dir / arch_snap_rel
+        arch_snap_disk.parent.mkdir(parents=True, exist_ok=True)
+        arch_snap_disk.write_bytes(_jpeg_bytes())
+
+        coord.stored_state.counters = replace(
+            coord.stored_state.counters,
+            run_started_at=run_start,
+            phase_started_at=run_start,
+        )
+        coord.stored_state.current_run_phase_history = [
+            PhaseRecord(phase="early_flower", started_at=run_start)
+        ]
+        coord.stored_state.current_run_journal = [
+            RunJournalEntry(
+                entry_id="arch-snap-1",
+                timestamp_utc=run_start + timedelta(days=10),
+                run_day=10,
+                phase="early_flower",
+                phase_day=10,
+                tags=("snapshot",),
+                media=(
+                    JournalMedia(
+                        file_path=arch_snap_rel,
+                        captured_at=run_start + timedelta(days=10),
+                        camera_id="camera.journal_cam",
+                    ),
+                ),
+            ),
+        ]
+
+        with patch(
+            "custom_components.kraut_control.coordinator.run_actions.dt_util.utcnow",
+            return_value=finished_at,
+        ):
+            await coord.async_finish_run(next_phase=GrowthPhase.DRYING, save_export=False)
+        assert coord.stored_state.current_run_id == "run-001"
+        assert coord.stored_state.last_run_summary is not None
+        assert coord.stored_state.last_run_summary.run_id == "run-001"
+        assert coord.stored_state.current_run_journal == []
+
+        # H2-a: Default minute-truncated UI timestamp (45s before finished_at) + archived photo
+        # must route to the archived run, NOT active Drying (which would raise snapshot_not_found).
+        ui_default_ts = datetime(2026, 6, 20, 14, 30, 0, tzinfo=UTC)
+        with (
+            patch(
+                "custom_components.kraut_control.runs.journal_service.dt_util.utcnow",
+                return_value=finished_at + timedelta(hours=4),
+            ),
+            patch(
+                "custom_components.kraut_control.runs.journal_service.async_backfill_climate_context",
+                new=AsyncMock(return_value=(22.0, 50.0, 1.1)),
+            ),
+        ):
+            arch_entry, _, arch_rid = await coord.async_add_journal_entry(
+                text="",
+                body="\n  ## Harvest check  \nAll milky",
+                snapshot_paths=[arch_snap_rel],
+                timestamp=ui_default_ts.isoformat(),
+                run_id="run-001",
+            )
+            # H2-b: Explicit run_id="run-001" with omitted timestamp also routes to archive.
+            arch_no_ts, _, arch_no_ts_rid = await coord.async_add_journal_entry(
+                text="",
+                snapshot_paths=[arch_snap_rel],
+                run_id="run-001",
+            )
+            # H2-c: Explicit run_id="run-001" with timestamp strictly after finished_at + 60s
+            # routes to active Drying, as does run_id="current".
+            dry_ts_entry, _, dry_ts_rid = await coord.async_add_journal_entry(
+                text="Drying room 60/60",
+                timestamp=(finished_at + timedelta(hours=2)).isoformat(),
+                run_id="run-001",
+            )
+            dry_cur_entry, _, dry_cur_rid = await coord.async_add_journal_entry(
+                text="Current drying note",
+                run_id="current",
+            )
+
+        assert arch_rid == "run-001"
+        assert arch_no_ts_rid == "run-001"
+        assert dry_ts_rid == "run-001"
+        assert dry_cur_rid == "run-001"
+        arch_now = coord.find_archived_run("run-001")
+        assert arch_now is not None
+        arch_ids = {e.entry_id for e in arch_now.journal}
+        active_ids = {e.entry_id for e in coord.stored_state.current_run_journal}
+        assert {arch_entry.entry_id, arch_no_ts.entry_id} <= arch_ids
+        assert {dry_ts_entry.entry_id, dry_cur_entry.entry_id} == active_ids
+
+        # L4: Body-only entry falls back to first trimmed body line; photo-only emits empty detail.
+        await hass.async_block_till_done()
+        journal_evs = [ev for ev in activity_events if ev.get("kind") == "journal_entry"]
+        assert any(ev.get("detail") == "## Harvest check" for ev in journal_evs)
+        assert any(ev.get("detail") == "" for ev in journal_evs)
+
+        # H2-d: update_run_metadata(run_id="run-001") during Drying edits ONLY archived run-001
+        # and NEVER overwrites active entry.data[CONF_GENETICS_TYPE] or current_run_metadata!
+        await coord.async_update_run_metadata(
+            run_id="run-001",
+            genetics_type=GeneticsType.AUTOFLOWER.value,
+            cultivar="Archived Cultivar",
+        )
+        assert entry.data[CONF_GENETICS_TYPE] == GeneticsType.PHOTOPERIOD.value
+        assert coord.stored_state.current_run_metadata.cultivar != "Archived Cultivar"
+        arch_meta_run = coord.find_archived_run("run-001")
+        assert arch_meta_run is not None
+        assert arch_meta_run.metadata.cultivar == "Archived Cultivar"
+        assert arch_meta_run.metadata.genetics_type == GeneticsType.AUTOFLOWER.value
+
+        # Active Drying metadata update via run_id="current" updates active (and mirrors archive).
+        await coord.async_update_run_metadata(run_id="current", cultivar="Drying Mirror")
+        assert coord.stored_state.current_run_metadata.cultivar == "Drying Mirror"
+
+        # L3: TOCTOU timestamp revalidation inside tick_lock rejects out-of-bounds rollover.
+        # Move entry into an active run, then shrink run_started_at during unlocked backfill.
+        rollover_now = finished_at + timedelta(days=5)
+        with patch(
+            "custom_components.kraut_control.runs.journal_service.dt_util.utcnow",
+            return_value=rollover_now,
+        ):
+
+            async def _advance_run_start_during_backfill(*_args: Any, **_kwargs: Any) -> Any:
+                # Simulate start_new_run / phase_day shift moving run_started_at past target_ts.
+                coord.stored_state.counters = replace(
+                    coord.stored_state.counters,
+                    run_started_at=finished_at + timedelta(days=3),
+                )
+                return (21.5, 58.0, 1.0)
+
+            with (
+                patch(
+                    "custom_components.kraut_control.runs.journal_service.async_backfill_climate_context",
+                    side_effect=_advance_run_start_during_backfill,
+                ),
+                pytest.raises(ServiceValidationError) as toctou_err,
+            ):
+                await coord.async_update_journal_entry(
+                    entry_id=dry_cur_entry.entry_id,
+                    timestamp=(finished_at + timedelta(hours=3)).isoformat(),
+                    run_id="current",
+                )
+            assert toctou_err.value.translation_key == "journal_timestamp_out_of_range"
+    finally:
+        unsub()

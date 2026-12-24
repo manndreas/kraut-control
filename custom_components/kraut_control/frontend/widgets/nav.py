@@ -12,6 +12,7 @@ from ...const import CONF_HUMIDITY_SENSORS, CONF_TEMP_SENSORS
 from ...coordinator.read_models import compute_carbon_filter_wear
 from ...i18n import normalize_language, t_section
 from ...identifiers import entry_display_name, strip_actuator_role_prefix
+from ...persistence import RunJournalEntry
 from ...runs.snapshots import unique_run_media
 from ..dashboard.common import (
     _resolve_dashboard_nav_path,
@@ -27,6 +28,22 @@ from .common import (
     _not_found_empty_message,
     _resolve_entry_for_widget,
 )
+
+
+def _is_note_journal_entry(entry: RunJournalEntry) -> bool:
+    """Return True for entries that should count toward the nav-card 'notes' summary.
+
+    Excludes bare captionless photo-only snapshots so automated camera frames are not
+    double-counted as both photos and notes (matching ``timeline.ts`` ``noteCount``).
+    """
+    return bool(
+        entry.text.strip()
+        or (entry.body is not None and entry.body.strip())
+        or entry.trichome_reading is not None
+        or entry.ai_metadata is not None
+        or entry.burped_container_ids
+        or not entry.media
+    )
 
 
 def build_nav_summary_response(
@@ -127,7 +144,9 @@ def build_nav_summary_response(
         ),
         "run_day": run_day,
         "snapshot_count": len(unique_run_media(state.current_run_journal)),
-        "journal_count": len(state.current_run_journal),
+        "journal_count": sum(
+            1 for item in state.current_run_journal if _is_note_journal_entry(item)
+        ),
         "has_camera": has_camera,
         "carbon_filter_status": akf_wear.status if akf_wear is not None else None,
         "carbon_filter_wear_pct": akf_wear.wear_pct if akf_wear is not None else None,

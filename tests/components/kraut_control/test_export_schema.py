@@ -729,3 +729,54 @@ async def test_upload_media_excluded_from_export_timelapse_and_zip_multi_cam_spl
         cam_2: "photos/cam2.jpg",
         up_1: "photos/closeup_upload.jpg",
     }
+
+
+def test_markdown_code_span_backtick_escaping() -> None:
+    """Verify L3 CommonMark inline-code escaping for custom journal tags containing backticks."""
+    from custom_components.kraut_control.runs.export import _md_code, format_export_markdown
+
+    assert _md_code("watering_feeding") == "`watering_feeding`"
+    assert _md_code("a`b") == "``a`b``"
+    assert _md_code("`quoted`") == "`` `quoted` ``"
+    assert _md_code("x``y") == "```x``y```"
+    assert _md_code("`") == "`` ` ``"
+
+    payload: dict[str, Any] = {
+        "schema_version": "1.0",
+        "exported_at": "2026-06-15T12:00:00+00:00",
+        "integration_version": "1.0.0",
+        "growbox": {
+            "entry_id": "e1",
+            "name": "Backtick Tent",
+            "genetics_type": "photoperiod",
+            "active_phase": "early_veg",
+            "operating_mode": "autopilot",
+        },
+        "runs": [
+            {
+                "run_id": "run-001",
+                "run_number": 1,
+                "display_name": "Run #1",
+                "status": "active",
+                "started_at": "2026-06-01T00:00:00+00:00",
+                "finished_at": None,
+                "total_days": 15,
+                "flower_days": 0,
+                "total_energy_kwh": 5.0,
+                "journal": [
+                    {
+                        "entry_id": "j1",
+                        "timestamp_utc": "2026-06-15T10:00:00+00:00",
+                        "run_day": 15,
+                        "phase": "early_veg",
+                        "phase_day": 15,
+                        "tags": ["note", "a`b", "`edge`"],
+                        "text": "Checked canopy",
+                    }
+                ],
+                "snapshots": [],
+            }
+        ],
+    }
+    md = format_export_markdown([payload])  # type: ignore[list-item]
+    assert "`note`, ``a`b``, `` `edge` ``" in md

@@ -408,7 +408,7 @@ test("Lit Journal UI: edit run metadata, backdating, note CRUD, snapshot capture
     const metaData = metaCall.service_data as Record<string, unknown>;
     assert.equal(metaData.cultivar, "Super Silver Haze");
     assert.equal(metaData.genetics_type, "autoflower");
-    assert.equal(metaData.run_id, "run-002");
+    assert.equal(metaData.run_id, "current");
 
     // 4) Backdated journal entry via collapsed composer & progressive backdate toggle
     (root.querySelector('[data-toggle-composer="true"]') as HTMLButtonElement).click();
@@ -1557,6 +1557,79 @@ test("Lit Journal unified composer & inline editor support custom tags, Markdown
     assert.equal(updCall!.data.trichome_clear_pct, 20);
     assert.equal(updCall!.data.trichome_cloudy_pct, 70);
     assert.equal(updCall!.data.trichome_amber_pct, 10);
+  } finally {
+    card.remove();
+    dismissFallbackToast();
+  }
+});
+
+test("saveRunMetadata sends 'current' for active post-harvest run and run.run_id for archived run", async () => {
+  const metaRunIds: string[] = [];
+  const activeDryRun = {
+    ...makeJournalPayload().selected_run!,
+    run_id: "run-001",
+    selector: "current",
+    status: "active" as const,
+    active_phase: "drying",
+  };
+  const archivedRun = {
+    ...makeJournalPayload().selected_run!,
+    run_id: "run-001",
+    selector: "run-001",
+    status: "completed" as const,
+    active_phase: null,
+    finished_at: "2026-06-20T14:30:45+00:00",
+  };
+
+  let activeSelected: typeof activeDryRun | typeof archivedRun = activeDryRun;
+  const hass: HomeAssistant = {
+    language: "en",
+    states: { "sensor.main_tent_controller_status": { state: "optimal" } },
+    async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
+      if (msg.type === "kraut_control/journal") {
+        activeSelected = msg.run_id === "run-001" ? archivedRun : activeDryRun;
+        return {
+          ...makeJournalPayload(),
+          runs: [activeDryRun, archivedRun],
+          selected_run: activeSelected,
+        } as T;
+      }
+      if (msg.type === "call_service" && msg.service === "update_run_metadata") {
+        metaRunIds.push(String((msg.service_data as Record<string, unknown>).run_id));
+      }
+      return {} as T;
+    },
+  };
+
+  const card = new KrautControlJournalCard();
+  card.setConfig({ growbox: "Main Tent" });
+  document.body.appendChild(card);
+  try {
+    card.hass = hass;
+    await settle(card);
+    const root = card.shadowRoot!;
+
+    // 1) Save metadata while active Drying run (sharing run_id="run-001") is selected -> "current"
+    root.querySelector<HTMLButtonElement>('[data-toggle-edit-run="true"]')!.click();
+    await settle(card);
+    root
+      .querySelector<HTMLFormElement>('[data-edit-run-panel="true"]')!
+      .dispatchEvent(new Event("submit", { cancelable: true }));
+    await settle(card);
+    assert.deepEqual(metaRunIds, ["current"]);
+
+    // 2) Switch to archived run-001 and save metadata -> "run-001"
+    const runSelect = root.querySelector<HTMLSelectElement>("#jr-run-select")!;
+    runSelect.value = "run-001";
+    runSelect.dispatchEvent(new Event("change"));
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-toggle-edit-run="true"]')!.click();
+    await settle(card);
+    root
+      .querySelector<HTMLFormElement>('[data-edit-run-panel="true"]')!
+      .dispatchEvent(new Event("submit", { cancelable: true }));
+    await settle(card);
+    assert.deepEqual(metaRunIds, ["current", "run-001"]);
   } finally {
     card.remove();
     dismissFallbackToast();

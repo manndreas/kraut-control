@@ -217,6 +217,7 @@
       "run_finished": "Grow-Durchgang abgeschlossen → {to_state}",
       "carbon_filter_replaced": "Aktivkohlefilter gewechselt (von {detail} h zurückgesetzt)",
       "journal_entry": "Tagebuch ({category}): {detail}",
+      "journal_entry_no_detail": "Tagebuch ({category})",
       "action_hint": "Handlungshinweis: {hint}",
       "lights_on_shift_started": "Sanfte Licht-Verschiebung gestartet: {from_state} → {to_state} ({detail})",
       "lights_on_shift_completed": "Sanfte Licht-Verschiebung abgeschlossen ({to_state})",

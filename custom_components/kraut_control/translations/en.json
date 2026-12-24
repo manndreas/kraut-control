@@ -2230,7 +2230,7 @@
       "message": "Actuator {actuator} is not managed by growbox {growbox} or its linked Lung Room."
     },
     "journal_text_empty": {
-      "message": "Journal entry text must not be empty."
+      "message": "Journal entry requires at least a note, Markdown details, a photo, a trichome reading, or a burping record."
     },
     "invalid_trichome_reading": {
       "message": "Trichome percentages must be whole numbers between 0 and 100 that sum to exactly 100%."

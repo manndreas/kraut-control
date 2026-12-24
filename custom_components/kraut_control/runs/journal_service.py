@@ -212,6 +212,18 @@ def _resolve_initial_tags(
     return (JOURNAL_TAG_NOTE,)
 
 
+def _journal_activity_detail(clean_text: str, clean_body: str | None) -> str:
+    """Return a concise single-line activity summary from note text or Markdown body."""
+    if clean_text:
+        return " ".join(clean_text.splitlines()).strip()[:120]
+    if clean_body:
+        for line in clean_body.splitlines():
+            trimmed = line.strip()
+            if trimmed:
+                return trimmed[:120]
+    return ""
+
+
 def _ensure_entry_has_content(
     *,
     text: str,
@@ -737,10 +749,39 @@ async def _async_add_archived_journal_entry(
     coordinator.emit_lifecycle_activity(
         kind="journal_entry",
         reason_key=entry.category,
-        detail=clean_text[:120],
+        detail=_journal_activity_detail(clean_text, clean_body),
     )
     coordinator.async_notify_journal_updated()
     return entry, snapshot_status, resolved_run_id
+
+
+def _should_route_add_to_archived(
+    coordinator: KrautControlCoordinator,
+    *,
+    req_run_id: str | None,
+    parsed_ts: datetime | None,
+) -> bool:
+    """Decide whether ``add_journal_entry`` should write to an archived run.
+
+    Aligns with ``RunRepository.resolve_selector(..., prefer_archived_on_id=True)``:
+    during post-harvest Drying/Curing, an explicit ``req_run_id`` matching both
+    ``current_run_id`` and an archived run routes to the archive when ``parsed_ts`` is
+    omitted or within the archive window (+60s grace), while later timestamps route to
+    the active Drying/Curing run.
+    """
+    if req_run_id is None:
+        return False
+    req_lower = req_run_id.lower()
+    if req_lower == "current":
+        return False
+    cur_run_lower = coordinator.stored_state.current_run_id.lower()
+    if req_lower != cur_run_lower:
+        return True
+    arch = coordinator.find_archived_run(req_run_id)
+    if arch is None:
+        return False
+    arch_upper = arch.drying_finished_at or arch.finished_at
+    return parsed_ts is None or parsed_ts <= arch_upper + timedelta(seconds=60)
 
 
 async def async_add_journal_entry(
@@ -797,24 +838,8 @@ async def async_add_journal_entry(
     now_utc = dt_util.utcnow()
     parsed_ts = parse_journal_timestamp(timestamp)
     req_run_id = run_id.strip() if isinstance(run_id, str) and run_id.strip() else None
-    cur_run_lower = coordinator.stored_state.current_run_id.lower()
     counters = coordinator.stored_state.counters
-    route_to_archived = req_run_id is not None and req_run_id.lower() not in (
-        "current",
-        cur_run_lower,
-    )
-    # Post-harvest entries may share current_run_id with the archive; route by timestamp.
-    if (
-        not route_to_archived
-        and req_run_id is not None
-        and req_run_id.lower() == cur_run_lower
-        and parsed_ts is not None
-        and counters.run_started_at is not None
-        and parsed_ts < counters.run_started_at - timedelta(seconds=60)
-        and coordinator.find_archived_run(req_run_id) is not None
-    ):
-        route_to_archived = True
-    if route_to_archived:
+    if _should_route_add_to_archived(coordinator, req_run_id=req_run_id, parsed_ts=parsed_ts):
         assert req_run_id is not None
         return await _async_add_archived_journal_entry(
             coordinator,
@@ -1008,10 +1033,48 @@ async def async_add_journal_entry(
     coordinator.emit_lifecycle_activity(
         kind="journal_entry",
         reason_key=entry.category,
-        detail=clean_text[:120],
+        detail=_journal_activity_detail(clean_text, clean_body),
     )
     coordinator.async_notify_journal_updated()
     return entry, snapshot_status, resolved_run_id
+
+
+def _resolve_locked_timestamp_context(
+    coordinator: KrautControlCoordinator,
+    *,
+    is_active: bool,
+    arch_run: LastRunSummary | None,
+    existing: RunJournalEntry,
+    parsed_ts: datetime,
+) -> tuple[int, str, int]:
+    """Validate ``parsed_ts`` against current run bounds and resolve ``(run_day, phase, phase_day)``."""
+    if is_active:
+        counters = coordinator.stored_state.counters
+        validate_timestamp_in_run_bounds(
+            target_utc=parsed_ts,
+            lower_utc=counters.run_started_at,
+            upper_utc=dt_util.utcnow(),
+        )
+        return resolve_run_context_for_timestamp(
+            timestamp_utc=parsed_ts,
+            run_started_at=counters.run_started_at,
+            phase_history=coordinator.stored_state.current_run_phase_history,
+            fallback_phase=coordinator.stored_state.active_phase.value,
+            fallback_phase_started_at=counters.phase_started_at,
+        )
+    assert arch_run is not None
+    validate_timestamp_in_run_bounds(
+        target_utc=parsed_ts,
+        lower_utc=arch_run.started_at,
+        upper_utc=arch_run.drying_finished_at or arch_run.finished_at,
+    )
+    return resolve_run_context_for_timestamp(
+        timestamp_utc=parsed_ts,
+        run_started_at=arch_run.started_at,
+        phase_history=arch_run.phase_history,
+        fallback_phase=existing.phase,
+        fallback_phase_started_at=arch_run.started_at,
+    )
 
 
 async def _async_resolve_updated_timestamp(
@@ -1022,34 +1085,13 @@ async def _async_resolve_updated_timestamp(
     existing: RunJournalEntry,
     parsed_ts: datetime,
 ) -> tuple[int, str, int, float | None, float | None, float | None]:
-    if is_active:
-        counters = coordinator.stored_state.counters
-        validate_timestamp_in_run_bounds(
-            target_utc=parsed_ts,
-            lower_utc=counters.run_started_at,
-            upper_utc=dt_util.utcnow(),
-        )
-        run_day, phase, phase_day = resolve_run_context_for_timestamp(
-            timestamp_utc=parsed_ts,
-            run_started_at=counters.run_started_at,
-            phase_history=coordinator.stored_state.current_run_phase_history,
-            fallback_phase=coordinator.stored_state.active_phase.value,
-            fallback_phase_started_at=counters.phase_started_at,
-        )
-    else:
-        assert arch_run is not None
-        validate_timestamp_in_run_bounds(
-            target_utc=parsed_ts,
-            lower_utc=arch_run.started_at,
-            upper_utc=arch_run.drying_finished_at or arch_run.finished_at,
-        )
-        run_day, phase, phase_day = resolve_run_context_for_timestamp(
-            timestamp_utc=parsed_ts,
-            run_started_at=arch_run.started_at,
-            phase_history=arch_run.phase_history,
-            fallback_phase=existing.phase,
-            fallback_phase_started_at=arch_run.started_at,
-        )
+    run_day, phase, phase_day = _resolve_locked_timestamp_context(
+        coordinator,
+        is_active=is_active,
+        arch_run=arch_run,
+        existing=existing,
+        parsed_ts=parsed_ts,
+    )
     temp_c, rh_pct, vpd_kpa = await async_backfill_climate_context(
         coordinator.hass,
         coordinator.entry.entry_id,
@@ -1290,6 +1332,25 @@ async def async_update_journal_entry(
             entry_id,
             run_id=run_id,
         )
+        if ts_update is not None:
+            # Re-validate bounds and derive run/phase context under tick_lock in case
+            # finish_run, start_new_run, or phase edits overlapped the unlocked backfill.
+            cur_run_day, cur_phase, cur_phase_day = _resolve_locked_timestamp_context(
+                coordinator,
+                is_active=cur_is_active,
+                arch_run=cur_arch,
+                existing=cur_existing,
+                parsed_ts=ts_update[0],
+            )
+            ts_update = (
+                ts_update[0],
+                cur_run_day,
+                cur_phase,
+                cur_phase_day,
+                ts_update[4],
+                ts_update[5],
+                ts_update[6],
+            )
         run_entries: Sequence[RunJournalEntry] = (
             coordinator.stored_state.current_run_journal
             if cur_is_active

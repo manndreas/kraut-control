@@ -162,6 +162,12 @@ async def async_select_phase_option(coord: KrautControlCoordinator, option: str)
     evicted_paths: list[str] = []
     primary_cam = primary_camera_entity_id(coord.entry.options)
     async with coord.tick_lock:
+        if (
+            option == coord.active_phase_option()
+            and coord.stored_state.custom_recipe_subentry_id == recipe_id
+        ):
+            return
+        prev_recipe_id = coord.stored_state.custom_recipe_subentry_id
         prev_phase = apply_phase_change(
             coord.stored_state,
             now=now,
@@ -171,7 +177,7 @@ async def async_select_phase_option(coord: KrautControlCoordinator, option: str)
             primary_camera_id=primary_cam,
             evicted_journal_entries=evicted_entries,
         )
-        if prev_phase is not next_phase:
+        if prev_phase is not next_phase or prev_recipe_id != recipe_id:
             coord.emit_lifecycle_activity(
                 kind="phase_change",
                 reason_key="phase_change",

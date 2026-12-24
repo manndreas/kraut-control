@@ -811,16 +811,39 @@ async def test_export_md_hardening_no_gif_reencode_and_diagnostics_redaction(
     """Verify MD table escaping, read-only export, & legacy URL redaction."""
     from custom_components.kraut_control.const import SERVICE_EXPORT_RUN_DATA
     from custom_components.kraut_control.diagnostics import async_get_config_entry_diagnostics
-    from custom_components.kraut_control.frontend.widgets.journal import _timeline_sort_key
+    from custom_components.kraut_control.frontend.widgets.journal import _serialize_timeline_items
     from custom_components.kraut_control.runs.export import _md_table_cell
 
-    # 1) Markdown table escaping and timeline sort safety
+    # 1) Markdown table escaping and timeline chronological ordering
     assert _md_table_cell("Recipe | A\nLine 2") == "Recipe \\| A Line 2"
     assert _md_table_cell(None) == ""
-    assert _timeline_sort_key({"timestamp_utc": "invalid"}) == (0.0, "")
-    assert _timeline_sort_key({"timestamp_utc": "2026-06-15T10:00:00Z"}) < _timeline_sort_key(
-        {"timestamp_utc": "2026-06-15T10:00:01+00:00"}
+    t_base = datetime(2026, 6, 15, 10, 0, tzinfo=UTC)
+    tl_sorted = _serialize_timeline_items(
+        entry_id="e1",
+        journal=[
+            RunJournalEntry(
+                entry_id="e-old",
+                timestamp_utc=t_base,
+                run_day=1,
+                phase="early_veg",
+                phase_day=1,
+                tags=("note",),
+                text="First",
+            ),
+            RunJournalEntry(
+                entry_id="e-new",
+                timestamp_utc=t_base + timedelta(seconds=1),
+                run_day=1,
+                phase="early_veg",
+                phase_day=1,
+                tags=("note",),
+                text="Second",
+            ),
+        ],
+        lang="en",
+        labels={},
     )
+    assert [row["entry_id"] for row in tl_sorted] == ["e-new", "e-old"]
 
     # 2) Sensitive journal/snapshot fields stay redacted in Diagnostics export
     hass.config.config_dir = str(tmp_path)
@@ -1229,14 +1252,13 @@ def test_journal_widget_helper_edge_cases() -> None:
     """Verify journal widget URL, timestamp sort, and archived primary timelapse helpers."""
     from custom_components.kraut_control.frontend.widgets.journal import (
         _primary_archived_timelapse,
+        _serialize_timeline_items,
         _snapshot_api_url,
-        _timeline_sort_key,
     )
 
     assert _snapshot_api_url("e1", None) is None
     assert _snapshot_api_url("e1", "   ") is None
-    assert _timeline_sort_key({}) == (0.0, "")
-    assert _timeline_sort_key({"timestamp_utc": "not-a-timestamp"}) == (0.0, "")
+    assert _serialize_timeline_items(entry_id="e1", journal=(), lang="en", labels={}) == []
 
     now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
     run_named = LastRunSummary(
@@ -1394,3 +1416,37 @@ async def test_journal_widget_post_harvest_zip_live_dark_guard_and_multicam_time
     assert archived_run["export_zip_url"].endswith(f"/{entry.entry_id}/run-001")
     # Archived run also respects primary-bucket timelapse gating (1 primary, 2 secondary -> None).
     assert archived_run["timelapse_generate_url"] is None
+
+
+def test_logbook_journal_entry_formatting_with_and_without_detail() -> None:
+    """Verify L4 Logbook journal formatting omits dangling colon when detail is empty."""
+    from custom_components.kraut_control.logbook import format_activity_message
+
+    assert (
+        format_activity_message(
+            {"kind": "journal_entry", "reason_key": "training", "detail": "LST tie-down"},
+            language="en",
+        )
+        == "Journal (Training): LST tie-down"
+    )
+    assert (
+        format_activity_message(
+            {"kind": "journal_entry", "reason_key": "training", "detail": "LST tie-down"},
+            language="de",
+        )
+        == "Tagebuch (Training): LST tie-down"
+    )
+    assert (
+        format_activity_message(
+            {"kind": "journal_entry", "reason_key": "snapshot", "detail": ""},
+            language="en",
+        )
+        == "Journal (Snapshot)"
+    )
+    assert (
+        format_activity_message(
+            {"kind": "journal_entry", "reason_key": "snapshot", "detail": "   "},
+            language="de",
+        )
+        == "Tagebuch (Snapshot)"
+    )

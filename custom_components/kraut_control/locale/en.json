@@ -217,6 +217,7 @@
       "run_finished": "Grow run finished → {to_state}",
       "carbon_filter_replaced": "Carbon filter replaced (reset from {detail} h)",
       "journal_entry": "Journal ({category}): {detail}",
+      "journal_entry_no_detail": "Journal ({category})",
       "action_hint": "Action hint: {hint}",
       "lights_on_shift_started": "Gradual lights-on shift started: {from_state} → {to_state} ({detail})",
       "lights_on_shift_completed": "Gradual lights-on shift completed ({to_state})",

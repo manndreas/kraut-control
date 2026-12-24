@@ -751,6 +751,7 @@ def group_media_by_camera(
     journal: Sequence[RunJournalEntry],
     *,
     configured_cameras: Sequence[ConfiguredCamera] = (),
+    precomputed_media: Sequence[ProjectedRunMedia] | None = None,
 ) -> list[CameraMediaBucket]:
     """Group camera-sourced media deterministically by camera, keeping primary first.
 
@@ -765,7 +766,12 @@ def group_media_by_camera(
         grouped[cam.entity_id] = []
         labels_by_id[cam.entity_id] = cam.label
 
-    for rec in unique_run_media(journal, camera_only=True):
+    camera_media = (
+        (rec for rec in precomputed_media if rec.source == "camera")
+        if precomputed_media is not None
+        else unique_run_media(journal, camera_only=True)
+    )
+    for rec in camera_media:
         key = rec.camera_id
         if key is None and primary_cam is not None:
             key = primary_cam.entity_id

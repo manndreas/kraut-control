@@ -515,7 +515,8 @@ export class JournalComposerController implements ReactiveController {
     this._options.setFeedback("", "");
     this._host.requestUpdate();
     try {
-      await saveRunMetadataService(hass, entityId, run.run_id, draft);
+      const targetRunId = run.status === "completed" ? run.run_id : "current";
+      await saveRunMetadataService(hass, entityId, targetRunId, draft);
       if (!this._options.isActiveMutationTarget(run.selector, actionGen)) return;
       showToast(L.run_updated, { host: this._host, kind: "success" });
       this.editRunOpen = false;

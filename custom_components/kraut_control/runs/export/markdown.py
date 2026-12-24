@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Final
 
@@ -18,6 +19,16 @@ def _md_inline(value: Any) -> str:
     if not value:
         return ""
     return " ".join(str(value).splitlines()).strip()
+
+
+def _md_code(value: Any) -> str:
+    """Format ``value`` as a CommonMark-safe inline code span (escaping embedded backticks)."""
+    text = _md_inline(value)
+    longest_run = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    fence = "`" * (longest_run + 1)
+    if text.startswith("`") or text.endswith("`"):
+        return f"{fence} {text} {fence}"
+    return f"{fence}{text}{fence}"
 
 
 def _md_table_cell(value: Any) -> str:
@@ -272,9 +283,9 @@ def _append_run_photos_markdown(
 def _format_ai_provenance_parts(ai_meta: Mapping[str, Any]) -> list[str]:
     prov: list[str] = []
     if ai_meta.get("ai_task_entity"):
-        prov.append(f"model `{_md_inline(ai_meta['ai_task_entity'])}`")
+        prov.append(f"model {_md_code(ai_meta['ai_task_entity'])}")
     if ai_meta.get("language"):
-        prov.append(f"lang `{_md_inline(ai_meta['language'])}`")
+        prov.append(f"lang {_md_code(ai_meta['language'])}")
     if isinstance(ai_meta.get("turn_count"), int) and ai_meta["turn_count"] > 1:
         prov.append(f"{ai_meta['turn_count']} turns")
     if ai_meta.get("camera_attached"):
@@ -295,9 +306,9 @@ def _append_journal_entry_markdown(
     ]
     raw_tags = j_item.get("tags")
     if isinstance(raw_tags, list) and raw_tags:
-        meta_parts.append(", ".join(f"`{_md_inline(tag)}`" for tag in raw_tags if tag))
+        meta_parts.append(", ".join(_md_code(tag) for tag in raw_tags if tag))
     elif j_item.get("category"):
-        meta_parts.append(f"`{j_item['category']}`")
+        meta_parts.append(_md_code(j_item["category"]))
     if j_item.get("starred"):
         meta_parts.append("★")
     ai_meta = j_item.get("ai_metadata")

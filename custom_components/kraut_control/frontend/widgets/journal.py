@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from datetime import datetime
-from typing import Any, Final
+from functools import lru_cache
+from typing import Final
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -121,16 +122,6 @@ def _serialize_snapshot_item(
     }
 
 
-def _timeline_sort_key(item: Mapping[str, Any]) -> tuple[float, str]:
-    raw_ts = item.get("timestamp_utc")
-    ts = 0.0
-    if isinstance(raw_ts, str) and raw_ts:
-        parsed = dt_util.parse_datetime(raw_ts)
-        if parsed is not None:
-            ts = parsed.timestamp()
-    return (ts, str(item.get("entry_id") or ""))
-
-
 def _resolve_primary_tag_and_icon(entry: RunJournalEntry) -> tuple[str, str]:
     for tag in entry.tags:
         if tag in _JOURNAL_TAG_ICONS:
@@ -150,7 +141,12 @@ def _serialize_timeline_items(
     """Serialize unified grow-journal entries newest-first."""
     items: list[JournalTimelineItem] = []
 
-    for j_entry in journal:
+    ordered_journal = sorted(
+        journal,
+        key=lambda item: (item.timestamp_utc, item.entry_id),
+        reverse=True,
+    )
+    for j_entry in ordered_journal:
         j_dict = journal_entry_to_dict(j_entry)
         primary_tag, primary_icon = _resolve_primary_tag_and_icon(j_entry)
         tag_labels = [labels.get(f"cat_{tag}", tag) for tag in j_entry.tags]
@@ -194,7 +190,6 @@ def _serialize_timeline_items(
             timeline_entry["trichome_reading"] = j_dict["trichome_reading"]
         items.append(timeline_entry)
 
-    items.sort(key=_timeline_sort_key, reverse=True)
     return items
 
 
@@ -243,12 +238,32 @@ def _primary_timelapse_eligible_count(
     journal: Sequence[RunJournalEntry],
     *,
     configured_cameras: tuple[ConfiguredCamera, ...],
+    precomputed_media: Sequence[ProjectedRunMedia] | None = None,
 ) -> int:
     """Count non-excluded camera media frames in the primary timelapse bucket."""
-    for bucket in group_media_by_camera(journal, configured_cameras=configured_cameras):
+    for bucket in group_media_by_camera(
+        journal,
+        configured_cameras=configured_cameras,
+        precomputed_media=precomputed_media,
+    ):
         if bucket.is_primary:
             return len(filter_timelapse_media(bucket.media))
     return 0
+
+
+@lru_cache(maxsize=128)
+def _archived_run_media_counts(
+    run: LastRunSummary,
+    configured_cameras: tuple[ConfiguredCamera, ...],
+) -> tuple[int, int]:
+    """Cache ``(snapshot_count, primary_eligible_timelapse_count)`` for frozen archived runs."""
+    media = unique_run_media(run.journal)
+    eligible = _primary_timelapse_eligible_count(
+        run.journal,
+        configured_cameras=configured_cameras,
+        precomputed_media=media,
+    )
+    return len(media), eligible
 
 
 def _build_active_run_summary(
@@ -262,6 +277,7 @@ def _build_active_run_summary(
     existing_active_tl_paths: set[str],
     timelapse_enabled: bool,
     configured_cameras: tuple[ConfiguredCamera, ...] = (),
+    current_media: Sequence[ProjectedRunMedia] | None = None,
 ) -> JournalRunSummary:
     counters = state.counters
     view = compute_run_summary_view(
@@ -274,10 +290,14 @@ def _build_active_run_summary(
     active_kwh = round(view.energy_kwh, 2)
     cur_tl_rel = timelapse_rel_path_for_run(gb_name, state.current_run_id)
     cur_has_tl = cur_tl_rel in existing_active_tl_paths
-    snap_count = len(unique_run_media(state.current_run_journal))
+    resolved_media = (
+        current_media if current_media is not None else unique_run_media(state.current_run_journal)
+    )
+    snap_count = len(resolved_media)
     eligible_tl_count = _primary_timelapse_eligible_count(
         state.current_run_journal,
         configured_cameras=configured_cameras,
+        precomputed_media=resolved_media,
     )
     cur_meta = state.current_run_metadata
     raw_run_name = cur_meta.run_name
@@ -355,11 +375,7 @@ def _build_archived_run_summary(
     tl_rel = _primary_archived_timelapse(run, primary_camera_id=primary_camera_id)
     has_tl = bool(tl_rel)
     default_tl_rel = tl_rel or timelapse_rel_path_for_run(gb_name, run.run_id)
-    snap_count = len(unique_run_media(run.journal))
-    eligible_tl_count = _primary_timelapse_eligible_count(
-        run.journal,
-        configured_cameras=configured_cameras,
-    )
+    snap_count, eligible_tl_count = _archived_run_media_counts(run, configured_cameras)
     meta = run.metadata
     display_name = resolve_run_display_name(
         run_name=meta.run_name,
@@ -423,13 +439,18 @@ def _build_camera_meta_list(
     configured_cameras: tuple[ConfiguredCamera, ...],
     timelapse_enabled: bool,
     existing_active_tl_paths: set[str],
+    precomputed_media: Sequence[ProjectedRunMedia] | None = None,
 ) -> list[JournalCameraMeta]:
     """Build ordered camera metadata with per-camera snapshot counts and timelapse URLs."""
     configured_by_id = {cam.entity_id: cam for cam in configured_cameras}
     archived_tl_map = (
         dict(selected_archived.timelapse_paths) if selected_archived is not None else {}
     )
-    buckets = group_media_by_camera(selected_journal, configured_cameras=configured_cameras)
+    buckets = group_media_by_camera(
+        selected_journal,
+        configured_cameras=configured_cameras,
+        precomputed_media=precomputed_media,
+    )
     cameras_meta: list[JournalCameraMeta] = []
     for bucket in buckets:
         if bucket.camera_id is None:
@@ -517,6 +538,8 @@ def build_journal_response(
     configured_cameras = resolve_configured_cameras(entry.options)
     primary_camera_id = configured_cameras[0].entity_id if configured_cameras else None
 
+    current_media = unique_run_media(state.current_run_journal)
+
     active_summary = _build_active_run_summary(
         entry,
         state,
@@ -527,6 +550,7 @@ def build_journal_response(
         existing_active_tl_paths=existing_active_tls,
         timelapse_enabled=timelapse_enabled,
         configured_cameras=configured_cameras,
+        current_media=current_media,
     )
 
     repo = runs_of(state)
@@ -564,7 +588,9 @@ def build_journal_response(
         selected_phases = state.current_run_phase_history
         selected_journal = state.current_run_journal
 
-    selected_media = unique_run_media(selected_journal)
+    selected_media = (
+        current_media if selected_archived is None else unique_run_media(selected_journal)
+    )
     has_camera = bool(configured_cameras)
     cameras_meta = _build_camera_meta_list(
         hass,
@@ -577,6 +603,7 @@ def build_journal_response(
         configured_cameras=configured_cameras,
         timelapse_enabled=timelapse_enabled,
         existing_active_tl_paths=existing_active_tls,
+        precomputed_media=selected_media,
     )
     targets = coord.build_effective_targets()
 
@@ -618,7 +645,7 @@ def build_journal_response(
         "is_lights_on": coord.is_currently_lights_on(),
         "dark_period_light_leak_guard": targets.dark_period_light_leak_guard,
         "can_capture_snapshot_now": has_camera and coord.camera_capture_block_key() is None,
-        "has_latest_snapshot": bool(unique_run_media(state.current_run_journal)),
+        "has_latest_snapshot": bool(current_media),
         "timelapse_enabled": timelapse_enabled,
         "runs": runs,
         "selected_run": selected_summary,

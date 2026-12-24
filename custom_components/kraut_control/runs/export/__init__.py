@@ -24,6 +24,7 @@ from .builder import (
 from .csv_export import format_climate_csv
 from .markdown import (
     _append_day_night_summary_table,
+    _md_code,
     _md_inline,
     _md_table_cell,
     format_export_markdown,
@@ -57,6 +58,7 @@ __all__ = [
     "_build_run_phase_windows",
     "_discover_metric_entities",
     "_group_export_snapshot_paths_by_camera",
+    "_md_code",
     "_md_inline",
     "_md_table_cell",
     "_resolve_entry_lights_on_time",

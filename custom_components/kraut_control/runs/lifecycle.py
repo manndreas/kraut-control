@@ -655,6 +655,7 @@ def apply_phase_change(
 ) -> GrowthPhase:
     """Transition ``state`` to ``next_phase`` while preserving flower-day & phase history."""
     prev_phase = state.active_phase
+    prev_recipe_id = state.custom_recipe_subentry_id
     was_flowering = prev_phase in FLOWER_PHASES
     now_flowering = next_phase in FLOWER_PHASES
     clamped_day = max(1, min(365, int(phase_day)))
@@ -698,8 +699,14 @@ def apply_phase_change(
         if prev.run_started_at is not None
         else new_phase_start
     )
-    # Automatically log phase transitions as normal editable/deletable journal entries.
-    if prev_phase is not next_phase or custom_recipe_name is not None:
+    # Automatically log phase transitions (including switching to/from custom recipes) as
+    # normal editable/deletable journal entries.
+    phase_or_recipe_changed = (
+        prev_phase is not next_phase
+        or prev_recipe_id != custom_recipe_subentry_id
+        or (custom_recipe_subentry_id is None and bool(custom_recipe_name))
+    )
+    if phase_or_recipe_changed:
         evicted = state.append_journal_entry(
             RunJournalEntry(
                 entry_id=secrets.token_hex(6),
@@ -983,7 +990,7 @@ def apply_update_run_metadata(
     ``new_entry_genetics`` is only populated when editing the active run's genetics;
     editing an archived run NEVER alters ``entry.data[CONF_GENETICS_TYPE]``.
     """
-    resolved = runs_of(state).resolve_selector(run_id, prefer_archived_on_id=False)
+    resolved = runs_of(state).resolve_selector(run_id, prefer_archived_on_id=True)
     if resolved is None:
         raise KeyError(run_id or "")
     is_active = resolved.is_active
