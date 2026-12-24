@@ -5,7 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 
-from ..const import DEFAULT_TRANSITION_WINDOW_MINUTES
+from ..const import (
+    DEFAULT_TRANSITION_WINDOW_MINUTES,
+    STABILITY_MOLD_PENALTY_PER_RH,
+    STABILITY_TEMP_PENALTY_PER_C,
+    STABILITY_VPD_PENALTY_PER_KPA,
+)
 from .lighting import LightScheduleDecision
 from .models import (
     ActuatorCommand,
@@ -26,11 +31,6 @@ from .models import (
 )
 from .photoperiod import PhotoperiodWindow
 from .psychrometrics import compute_psychrometrics, effective_leaf_temperature_c
-from .timers import (
-    STABILITY_MOLD_PENALTY_PER_RH,
-    STABILITY_TEMP_PENALTY_PER_C,
-    STABILITY_VPD_PENALTY_PER_KPA,
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,7 +57,6 @@ class TickContext:
     inspection_just_expired: bool
     inspection_dark_cancelled: bool
     leak_detected: bool
-    empty_tank_detected: bool
     empty_tank_actuator_ids: frozenset[str]
     burp_ids: tuple[str, ...]
     next_wakeup: datetime
@@ -65,6 +64,11 @@ class TickContext:
     safety_events: tuple[SafetyEvent, ...]
     updated_lights_on_shift: LightsOnShiftState | None = None
     completed_lights_on_time: time | None = None
+
+    @property
+    def empty_tank_detected(self) -> bool:
+        """Return True when any appliance has an active empty-tank wattage fault."""
+        return bool(self.empty_tank_actuator_ids)
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,8 +114,11 @@ def resolve_transition_temp_band(
 ) -> RangeBand:
     """Interpolate day/night temperature bands smoothly over the 45-min transition window."""
     steady_band = targets.day_temp_c if is_lights_on else targets.night_temp_c
-    hours_on = targets.hours_on if effective_hours_on is None else effective_hours_on
-    has_split = not targets.lock_light_off and 0.0 < hours_on < 24.0
+    has_split = (
+        targets.is_split_photoperiod
+        if effective_hours_on is None
+        else (not targets.lock_light_off and 0.0 < effective_hours_on < 24.0)
+    )
     if not has_split or minutes_into_period >= DEFAULT_TRANSITION_WINDOW_MINUTES:
         return steady_band
     alpha = max(0.0, min(1.0, minutes_into_period / DEFAULT_TRANSITION_WINDOW_MINUTES))
@@ -208,10 +215,7 @@ def resolve_headline_status(
     s: HeadlineSignals,
 ) -> tuple[ControllerStatus, str, PriorityTier]:
     """Resolve the single highest-priority headline status, reason key, and tier."""
-    has_manual_hold = any(
-        a.manual_hold_until is not None and a.manual_hold_until > s.snapshot.now_utc
-        for a in s.snapshot.actuators
-    )
+    has_manual_hold = any(a.is_manual_hold_active(s.snapshot.now_utc) for a in s.snapshot.actuators)
     # Strict first-match precedence: P0 emergencies -> P1 mold/failsafe -> P2 faults/holds/
     # inspection/pre-dark purge -> P3 active/passive climate actions -> window pause -> optimal.
     rules: tuple[tuple[bool, ControllerStatus, str, PriorityTier], ...] = (

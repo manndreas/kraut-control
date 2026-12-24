@@ -65,6 +65,12 @@ __all__ = [
 ]
 
 
+def _finalize_tick_result(snapshot: TickSnapshot, result: TickResult) -> TickResult:
+    """Attach read-only action hints and updated hint counters to a completed tick result."""
+    hints, hinted_counters = compute_action_hints(snapshot, result)
+    return replace(result, action_hints=hints, counters=hinted_counters)
+
+
 def _observed_light_level_pct(
     light_actuators: tuple[ActuatorStateSnapshot, ...],
 ) -> float | None:
@@ -115,11 +121,8 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
 
     # Prefer DST-aware minutes_into_period when a split day/night schedule has local_dt;
     # fall back to wall-clock modulo for 0h/24h/locked schedules.
-    if (
-        not targets.lock_light_off
-        and 0.0 < effective_hours_on < 24.0
-        and snapshot.local_dt is not None
-    ):
+    has_effective_split = not targets.lock_light_off and 0.0 < effective_hours_on < 24.0
+    if has_effective_split and snapshot.local_dt is not None:
         elapsed_since_lights_on_s = (
             photo_win.minutes_into_period * 60.0
             if photo_win.is_lights_on
@@ -133,11 +136,7 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
     crossed_lights_on = raw_dt_seconds > 0.0 and elapsed_since_lights_on_s < raw_dt_seconds
     elapsed_into_dark_s = (
         photo_win.minutes_into_period * 60.0
-        if (
-            not photo_win.is_lights_on
-            and not targets.lock_light_off
-            and 0.0 < effective_hours_on < 24.0
-        )
+        if (not photo_win.is_lights_on and has_effective_split)
         else None
     )
 
@@ -364,7 +363,6 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
         inspection_just_expired=inspection_just_expired,
         inspection_dark_cancelled=inspection_dark_cancelled,
         leak_detected=leak_detected,
-        empty_tank_detected=bool(empty_tank_actuator_ids),
         empty_tank_actuator_ids=empty_tank_actuator_ids,
         burp_ids=burp_ids,
         next_wakeup=next_wakeup,
@@ -453,33 +451,19 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
         for a in snapshot.actuators
     )
     updated_counters, stability_breakdown = update_counters(
-        snapshot,
+        ctx,
         CounterUpdateInput(
-            dt_seconds=ctx.dt_seconds,
-            crossed_lights_on=ctx.crossed_lights_on,
-            elapsed_since_lights_on_s=ctx.elapsed_since_lights_on_s,
-            elapsed_into_dark_s=ctx.elapsed_into_dark_s,
-            prev_light_level_pct=ctx.current_light_pct,
             is_lights_on=standby_live_light_on,
-            photo_is_day=ctx.photo_win.is_lights_on,
             light_level_pct=standby_light_pct,
-            grow_metrics=ctx.grow_metrics,
             exhaust_on=standby_exhaust_on,
             climate_loop=ClimateLoopState(
                 room_to_tent_gain=snapshot.counters.climate_loop.room_to_tent_gain
             ),
-            minutes_into_period=ctx.photo_win.minutes_into_period,
             active_moisture_intervention=standby_moisture_on,
             # Suppress run-stability and unmet-demand accumulation while actuators are released.
             tending_active=True,
-            last_door_open=ctx.last_door_open,
             ppfd_target_dim_pct=snapshot.counters.ppfd_target_dim_pct,
-            thermal_shutoff_latched=ctx.light_decision.thermal_shutoff_active,
         ),
-    )
-    updated_counters = replace(
-        updated_counters,
-        lights_on_shift=ctx.updated_lights_on_shift,
     )
     standby_drying_eq = (
         targets.phase is GrowthPhase.DRYING
@@ -536,8 +520,7 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
         stability_breakdown=stability_breakdown,
         completed_lights_on_time=ctx.completed_lights_on_time,
     )
-    hints, hinted_counters = compute_action_hints(snapshot, standby_result)
-    return replace(standby_result, action_hints=hints, counters=hinted_counters)
+    return _finalize_tick_result(snapshot, standby_result)
 
 
 def _resolve_observed_operating_state(
@@ -575,10 +558,7 @@ def _resolve_observed_operating_state(
     observed_moisture_on = plan.active_moisture_intervention or any(
         a.role in (ActuatorRole.HUMIDIFIER, ActuatorRole.DEHUMIDIFIER)
         and a.is_on
-        and (
-            a.excluded
-            or (a.manual_hold_until is not None and a.manual_hold_until > snapshot.now_utc)
-        )
+        and a.is_held_or_excluded(snapshot.now_utc)
         for a in snapshot.actuators
     )
     return (
@@ -623,21 +603,13 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
     is_advisor = snapshot.operating_mode is OperatingMode.ADVISOR
     prev_c = snapshot.counters
     updated_counters, stability_breakdown = update_counters(
-        snapshot,
+        ctx,
         CounterUpdateInput(
-            dt_seconds=ctx.dt_seconds,
-            crossed_lights_on=ctx.crossed_lights_on,
-            elapsed_since_lights_on_s=ctx.elapsed_since_lights_on_s,
-            elapsed_into_dark_s=ctx.elapsed_into_dark_s,
-            prev_light_level_pct=ctx.current_light_pct,
             is_lights_on=observed_light_on,
-            photo_is_day=ctx.photo_win.is_lights_on,
             light_level_pct=observed_light_level,
-            grow_metrics=ctx.grow_metrics,
             exhaust_on=observed_exhaust_on,
             # Keep all closed-loop controller state frozen in Advisor mode (commands are not sent).
             climate_loop=prev_c.climate_loop if is_advisor else plan.climate_loop,
-            minutes_into_period=ctx.photo_win.minutes_into_period,
             new_limit_binding_seconds=plan.limit_binding_seconds,
             new_saturation_active_seconds=(
                 prev_c.saturation_active_seconds if is_advisor else plan.saturation_active_seconds
@@ -645,73 +617,48 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             new_role_load=prev_c.role_load if is_advisor else plan.role_load,
             active_moisture_intervention=observed_moisture_on,
             tending_active=ctx.tending_active,
-            last_door_open=ctx.last_door_open,
             ppfd_target_dim_pct=(
                 prev_c.ppfd_target_dim_pct if is_advisor else ctx.light_decision.ppfd_target_dim_pct
             ),
-            thermal_shutoff_latched=ctx.light_decision.thermal_shutoff_active,
             unmet_flags=plan.unmet_flags,
         ),
-    )
-    updated_counters = replace(
-        updated_counters,
-        lights_on_shift=ctx.updated_lights_on_shift,
     )
     drying_eq = (
         snapshot.targets.phase is GrowthPhase.DRYING
         and updated_counters.drying_equilibrium_hours >= DEFAULT_DRYING_EQUILIBRIUM_HOURS
     )
 
-    if snapshot.operating_mode is OperatingMode.ADVISOR:
-        recommendation = format_advisor_summary(plan.status, plan.headline_reason, plan.commands)
+    if is_advisor:
+        recommendation: str | None = format_advisor_summary(
+            plan.status, plan.headline_reason, plan.commands
+        )
         # Safety invariant: Advisor still dispatches P0 shutoffs (cutoffs only, never turn-on).
-        p0_cutoffs = tuple(
+        dispatched_commands = tuple(
             c
             for c in plan.commands
             if c.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and not c.turn_on
         )
-        advisor_status = (
+        result_status = (
             ControllerStatus.EMERGENCY_LEAK_LOCKOUT
             if ctx.leak_detected
             else ControllerStatus.EMERGENCY_THERMAL_CUTOFF
             if ctx.light_decision.thermal_shutoff_active
             else ControllerStatus.ADVISOR_OBSERVING
         )
-        advisor_result = TickResult(
-            status=advisor_status,
-            reason_key=plan.headline_reason,
-            active_priority=plan.active_priority,
-            commands=p0_cutoffs,
-            safety_events=all_safety_events,
-            next_wakeup_utc=ctx.next_wakeup,
-            counters=updated_counters,
-            advisor_recommendation=recommendation,
-            growbox_metrics=ctx.grow_metrics,
-            lung_room_metrics=ctx.lung_metrics,
-            lung_room_demand=plan.lung_demand,
-            is_lights_on=ctx.photo_win.is_lights_on,
-            next_light_transition_utc=ctx.next_light_transition_utc,
-            planned_commands=plan.commands,
-            drying_equilibrium_reached=drying_eq,
-            active_moisture_intervention=observed_moisture_on,
-            curing_burp_container_ids=ctx.burp_ids,
-            stability_breakdown=stability_breakdown,
-            climate_conflict=plan.climate_conflict,
-            limited_actuators=plan.limited_actuators,
-            capacity_states=plan.capacity_states,
-            completed_lights_on_time=ctx.completed_lights_on_time,
-        )
-        hints, hinted_counters = compute_action_hints(snapshot, advisor_result)
-        return replace(advisor_result, action_hints=hints, counters=hinted_counters)
+    else:
+        recommendation = None
+        dispatched_commands = plan.commands
+        result_status = plan.status
 
-    autopilot_result = TickResult(
-        status=plan.status,
+    tick_result = TickResult(
+        status=result_status,
         reason_key=plan.headline_reason,
         active_priority=plan.active_priority,
-        commands=plan.commands,
+        commands=dispatched_commands,
         safety_events=all_safety_events,
         next_wakeup_utc=ctx.next_wakeup,
         counters=updated_counters,
+        advisor_recommendation=recommendation,
         growbox_metrics=ctx.grow_metrics,
         lung_room_metrics=ctx.lung_metrics,
         lung_room_demand=plan.lung_demand,
@@ -727,5 +674,4 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         capacity_states=plan.capacity_states,
         completed_lights_on_time=ctx.completed_lights_on_time,
     )
-    hints, hinted_counters = compute_action_hints(snapshot, autopilot_result)
-    return replace(autopilot_result, action_hints=hints, counters=hinted_counters)
+    return _finalize_tick_result(snapshot, tick_result)

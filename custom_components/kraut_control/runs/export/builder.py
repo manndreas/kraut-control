@@ -23,8 +23,8 @@ from ...const import (
     STATISTICS_RESOLUTION_DAY,
     STATISTICS_RESOLUTION_HOUR,
     STATISTICS_SOURCE_RECORDER_LTS,
-    export_schema_url,
 )
+from ...docs_links import export_schema_url
 from ...engine.models import GrowthPhase, PersistentCounters
 from ...identifiers import entry_display_name
 from ...models import KrautControlConfigEntry

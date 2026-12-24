@@ -471,7 +471,7 @@ async def test_settings_catalog_full_setup_live_hints_and_multi_tent_global(
                 "data": MappingProxyType(
                     {
                         CONF_RECIPE_NAME: "Hot Veg",
-                        CONF_BASE_PHASE: "early_veg",
+                        CONF_BASE_PHASE: "seedling",
                         CONF_DAY_TEMP_LOW_C: 24.0,
                         CONF_DAY_TEMP_HIGH_C: 28.0,
                         CONF_NIGHT_TEMP_LOW_C: 20.0,

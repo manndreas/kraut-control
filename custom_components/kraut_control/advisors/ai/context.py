@@ -235,7 +235,7 @@ def _format_active_warnings_line(hass: HomeAssistant, data: Any) -> str:
     held = [
         sanitize_prompt_label(friendly_entity_name(hass, a.actuator_id))
         for a in snap.actuators
-        if a.manual_hold_until is not None and a.manual_hold_until > snap.now_utc
+        if a.is_manual_hold_active(snap.now_utc)
     ]
     if held:
         warnings.append(f"manual_override({', '.join(held)})")

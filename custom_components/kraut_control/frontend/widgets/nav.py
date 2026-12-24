@@ -89,10 +89,9 @@ def build_nav_summary_response(
         snap = adapter.read_snapshot(now_utc=now_utc)
         is_unavail = _is_adapter_unavailable(hass, adapter)
         mode_conflict = adapter.has_controller_mode_conflict()
-        hold_active = snap.manual_hold_until is not None and snap.manual_hold_until > now_utc
         # Paused counts independently of fault/active (a held device can still be on or faulted);
         # faults suppress devices_active so unavailable devices are not counted as running.
-        if snap.excluded or hold_active:
+        if snap.is_held_or_excluded(now_utc):
             paused_ids.add(phys_id)
         if is_unavail or mode_conflict:
             fault_ids.add(phys_id)

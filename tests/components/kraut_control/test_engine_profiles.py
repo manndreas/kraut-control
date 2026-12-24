@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import replace
 from datetime import UTC, datetime, time
 from pathlib import Path
 
@@ -187,6 +188,22 @@ def test_seedling_carbon_filter_moisture_protection_cap() -> None:
     assert with_dome.akf_rh_cap_active is False
     assert with_dome.target_rh_pct == RangeBand(65.0, 72.0)
     assert with_dome.effective_max_rh_pct == 75.0
+
+    # Stale propagation_dome_used=True outside SEEDLING must never bypass the AKF RH cap,
+    # even when a custom phase recipe sets hard_max_rh_pct above 68%.
+    high_rh_flower = replace(
+        get_phase_profile(GrowthPhase.EARLY_FLOWER),
+        target_rh_pct=RangeBand(55.0, 72.0),
+        hard_max_rh_pct=75.0,
+    )
+    flower_with_stale_dome = resolve_effective_targets(
+        high_rh_flower,
+        carbon_filter_installed=True,
+        propagation_dome_used=True,
+    )
+    assert flower_with_stale_dome.akf_rh_cap_active is True
+    assert flower_with_stale_dome.effective_max_rh_pct == 68.0
+    assert flower_with_stale_dome.target_rh_pct == RangeBand(55.0, 68.0)
 
 
 def test_connoisseur_drying_and_curing_invariants_and_substrate_profiles() -> None:

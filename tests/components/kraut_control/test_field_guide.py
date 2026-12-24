@@ -1489,7 +1489,7 @@ async def test_phase_tip_live_targets_nav_paths_de_spacing_and_post_harvest(
 
 def test_docs_urls_pinned_to_manifest_release_tag(tmp_path: Path) -> None:
     """Verify GitHub docs URLs pin to the manifest release tag with safe main fallback."""
-    from custom_components.kraut_control.const import (
+    from custom_components.kraut_control.docs_links import (
         _read_manifest_version,
         docs_git_ref,
         docs_guide_base_url,

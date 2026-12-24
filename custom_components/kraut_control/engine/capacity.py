@@ -7,6 +7,9 @@ from dataclasses import dataclass, replace
 from typing import Final
 
 from ..const import (
+    CLIMATE_RH_EXCESS_TRIGGER_PCT,
+    CLIMATE_TEMP_ERR_TRIGGER_C,
+    CLIMATE_VPD_ERR_DRY_TRIGGER_KPA,
     DEFAULT_APPLIANCE_SATURATION_SECONDS,
     DEFAULT_OVERSIZING_EXHAUST_MIN_LIT_HOURS,
     DEFAULT_OVERSIZING_EXHAUST_MIN_RATIO,
@@ -24,11 +27,6 @@ from .models import (
     LimitedActuatorSummary,
     PersistentCounters,
     RoleLoadCounters,
-)
-from .timers import (
-    CLIMATE_RH_EXCESS_TRIGGER_PCT,
-    CLIMATE_TEMP_ERR_TRIGGER_C,
-    CLIMATE_VPD_ERR_DRY_TRIGGER_KPA,
     advance_hysteresis_timer,
 )
 

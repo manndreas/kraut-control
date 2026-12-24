@@ -11,6 +11,9 @@ from ..const import (
     DEFAULT_SUNSET_COOL_SUPPRESS_MINUTES,
     DEFAULT_TRANSITION_WINDOW_MINUTES,
     DEFAULT_VENT_TEMP_DEADBAND_C,
+    STABILITY_MOLD_PENALTY_PER_RH,
+    STABILITY_TEMP_PENALTY_PER_C,
+    STABILITY_VPD_PENALTY_PER_KPA,
 )
 from .models import (
     GrowthPhase,
@@ -28,11 +31,6 @@ from .psychrometrics import (
     rh_pct_for_leaf_vpd,
 )
 from .tick_status import TickContext, resolve_transition_temp_band
-from .timers import (
-    STABILITY_MOLD_PENALTY_PER_RH,
-    STABILITY_TEMP_PENALTY_PER_C,
-    STABILITY_VPD_PENALTY_PER_KPA,
-)
 
 PRE_DARK_PURGE_FULL_RH_EXCESS_PCT: Final = 10.0
 VPD_HEADROOM_MARGIN_C: Final = 0.1
@@ -88,12 +86,6 @@ class ClimateNeeds:
     vpd_headroom_cool_err: float = 0.0
 
 
-def has_split_photoperiod(ctx: TickContext) -> bool:
-    """Return True when the active targets alternate between lit and dark windows."""
-    targets = ctx.snapshot.targets
-    return not targets.lock_light_off and 0.0 < targets.hours_on < 24.0
-
-
 def transition_feedforward_suppression(
     ctx: TickContext,
     *,
@@ -103,7 +95,7 @@ def transition_feedforward_suppression(
 ) -> tuple[bool, bool]:
     """Suppress post-lights-on heating and post-lights-off active cooling while lamp heat shifts."""
     if (
-        not has_split_photoperiod(ctx)
+        not ctx.snapshot.targets.is_split_photoperiod
         or t_tent is None
         or not ctx.snapshot.targets.control_temperature
     ):
@@ -470,10 +462,21 @@ def evaluate_climate_needs(
             )
         )
     )
-    intake_worsens_dryness = False
-    if need_cooling and need_humidifying:
-        if ctx.grow_metrics is not None and ctx.lung_metrics is not None:
-            intake_worsens_dryness = does_intake_worsen_dryness(
+    headroom_blocked = (
+        not targets.control_temperature
+        or mold_risk
+        or akf_ceiling_hit
+        or pre_dark_purge_active
+        or high_temp_override
+        or ctx.light_decision.thermal_shutoff_active
+    )
+    need_cool_dry_check = need_cooling and need_humidifying
+    need_headroom_cool_check = (
+        not headroom_blocked and vpd_active and temp_err == 0.0 and vpd_err > 0.0 and can_vent_cool
+    )
+    if need_cool_dry_check or need_headroom_cool_check:
+        intake_dry_result = (
+            does_intake_worsen_dryness(
                 tent_temp_c=ctx.grow_metrics.air_temp_c,
                 tent_rh_pct=ctx.grow_metrics.relative_humidity_pct,
                 tent_leaf_temp_c=ctx.grow_metrics.leaf_temp_c,
@@ -486,8 +489,12 @@ def evaluate_climate_needs(
                     else None
                 ),
             )
-        else:
-            intake_worsens_dryness = True
+            if (ctx.grow_metrics is not None and ctx.lung_metrics is not None)
+            else True
+        )
+    else:
+        intake_dry_result = True
+    intake_worsens_dryness = intake_dry_result if need_cool_dry_check else False
 
     cooling_vs_humidity_share: float | None = None
     if (
@@ -524,23 +531,6 @@ def evaluate_climate_needs(
         and lung_temp_c >= temp_band.low + _PASSIVE_HEAT_AUTHORITY_MARGIN_C
     )
     # Use in-band temperature headroom to nudge Leaf VPD before moving moisture.
-    vpd_headroom_intake_dry = (
-        does_intake_worsen_dryness(
-            tent_temp_c=ctx.grow_metrics.air_temp_c,
-            tent_rh_pct=ctx.grow_metrics.relative_humidity_pct,
-            tent_leaf_temp_c=ctx.grow_metrics.leaf_temp_c,
-            source_temp_c=ctx.lung_metrics.air_temp_c,
-            source_rh_pct=ctx.lung_metrics.relative_humidity_pct,
-            vpd_active=vpd_active,
-            target_vpd_high_kpa=(
-                targets.target_leaf_vpd_kpa.high
-                if targets.target_leaf_vpd_kpa is not None
-                else None
-            ),
-        )
-        if (ctx.grow_metrics is not None and ctx.lung_metrics is not None)
-        else True
-    )
     vpd_headroom_warm, vpd_headroom_cool, vpd_headroom_cool_err = evaluate_vpd_temp_headroom(
         vpd_active=vpd_active,
         t_tent=t_tent,
@@ -551,19 +541,12 @@ def evaluate_climate_needs(
         target_rh_low=targets.target_rh_pct.low if targets.control_rh else 0.0,
         target_rh_high=rh_upper_ref,
         can_vent_cool=can_vent_cool,
-        intake_worsens_dryness=vpd_headroom_intake_dry,
+        intake_worsens_dryness=intake_dry_result,
         has_heat_source=has_heater or can_vent_heat or ctx.photo_win.is_lights_on,
         heater_headroom_latched=has_heater
         and snapshot.counters.climate_loop.heater_latched
         and not can_vent_heat,
-        blocked=(
-            not targets.control_temperature
-            or mold_risk
-            or akf_ceiling_hit
-            or pre_dark_purge_active
-            or high_temp_override
-            or ctx.light_decision.thermal_shutoff_active
-        ),
+        blocked=headroom_blocked,
     )
 
     return ClimateNeeds(

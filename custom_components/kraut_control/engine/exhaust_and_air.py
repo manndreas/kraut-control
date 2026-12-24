@@ -112,8 +112,6 @@ def _resolve_upper_cap_limit(
 
 
 def _compute_exhaust_limit(
-    ctx: TickContext,
-    needs: ClimateNeeds,
     *,
     desired_exhaust: float,
     exhaust_reason: str,
@@ -121,8 +119,9 @@ def _compute_exhaust_limit(
     max_exhaust: float,
     comfort_max_exhaust: float,
     is_safety_override: bool,
+    raw_pi_demand: float,
+    unconstrained_floor: float | None,
     scaled_proportional: float,
-    pi_integral: float,
     balance_share: float | None,
     balance_cap: float,
     clamped_at_cap: bool,
@@ -148,26 +147,12 @@ def _compute_exhaust_limit(
         return None
 
     quiet_tighter = not is_safety_override and comfort_max_exhaust < max_exhaust
-    raw_pi_demand = min_exhaust + scaled_proportional + pi_integral * _KI_EXHAUST
 
-    if exhaust_reason == "pre_dark_purge":
-        excess_scale = min(
-            1.0, max(0.0, needs.pre_dark_purge_rh_excess) / PRE_DARK_PURGE_FULL_RH_EXCESS_PCT
-        )
-        raw_purge = min_exhaust + max(0.0, 70.0 - min_exhaust) * excess_scale
+    if unconstrained_floor is not None:
         return _resolve_upper_cap_limit(
-            unconstrained=min(100.0, max(raw_purge, raw_pi_demand)),
+            unconstrained=min(100.0, max(unconstrained_floor, raw_pi_demand)),
             applied=desired_exhaust,
             quiet_tighter=quiet_tighter,
-            max_cap=max_exhaust,
-        )
-
-    if exhaust_reason == "missing_temp_failsafe_exhaust":
-        raw_failsafe = max(min_exhaust, ctx.snapshot.config.missing_temp_exhaust_floor_pct)
-        return _resolve_upper_cap_limit(
-            unconstrained=min(100.0, max(raw_failsafe, raw_pi_demand)),
-            applied=desired_exhaust,
-            quiet_tighter=False,
             max_cap=max_exhaust,
         )
 
@@ -211,28 +196,28 @@ def _select_exhaust_setpoint(
     proportional_exhaust: float,
     retain_heat_or_moisture: bool,
     balance_reason: str | None,
-) -> tuple[float, PriorityTier, str]:
+) -> tuple[float, PriorityTier, str, float | None]:
     if ctx.light_decision.thermal_shutoff_active:
-        return max_exhaust, PriorityTier.P0_LIFE_AND_FLOOD_SAFETY, "emergency_thermal_purge"
+        return max_exhaust, PriorityTier.P0_LIFE_AND_FLOOD_SAFETY, "emergency_thermal_purge", None
     if needs.mold_risk and needs.can_vent_dry:
-        return max_exhaust, PriorityTier.P1_CROP_AND_MOLD_GUARD, "mold_guard_purge"
+        return max_exhaust, PriorityTier.P1_CROP_AND_MOLD_GUARD, "mold_guard_purge", None
     if needs.high_temp_override and (proportional > 0.0 or needs.can_vent_cool):
         override_exhaust = proportional_exhaust if proportional > 0.0 else max_exhaust
         return (
             override_exhaust,
             PriorityTier.P1_CROP_AND_MOLD_GUARD,
             _passive_exhaust_reason(needs),
+            None,
         )
     if needs.missing_temp_failsafe:
         # P1 fail-safe floor prevents exhaust from dropping to odor baseline while temp is blind.
-        failsafe_floor = min(
-            max_exhaust,
-            max(min_exhaust, ctx.snapshot.config.missing_temp_exhaust_floor_pct),
-        )
+        raw_failsafe = max(min_exhaust, ctx.snapshot.config.missing_temp_exhaust_floor_pct)
+        failsafe_floor = min(max_exhaust, raw_failsafe)
         return (
             max(failsafe_floor, proportional_exhaust),
             PriorityTier.P1_CROP_AND_MOLD_GUARD,
             "missing_temp_failsafe_exhaust",
+            raw_failsafe,
         )
     if needs.pre_dark_purge_active:
         # Scale preventive purge floor proportionally to predicted night RH excess,
@@ -240,22 +225,24 @@ def _select_exhaust_setpoint(
         excess_scale = min(
             1.0, max(0.0, needs.pre_dark_purge_rh_excess) / PRE_DARK_PURGE_FULL_RH_EXCESS_PCT
         )
-        scaled_purge = min_exhaust + max(0.0, 70.0 - min_exhaust) * excess_scale
-        purge_floor = min(effective_fan_cap, max(min_exhaust, round(scaled_purge, 1)))
+        raw_purge = min_exhaust + max(0.0, 70.0 - min_exhaust) * excess_scale
+        purge_floor = min(effective_fan_cap, max(min_exhaust, round(raw_purge, 1)))
         return (
             max(purge_floor, proportional_exhaust),
             PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
             "pre_dark_purge",
+            raw_purge,
         )
     if retain_heat_or_moisture:
-        return min_exhaust, PriorityTier.P3_AGRONOMIC_TARGET, "retain_heat_or_moisture"
+        return min_exhaust, PriorityTier.P3_AGRONOMIC_TARGET, "retain_heat_or_moisture", None
     if proportional > 0.0:
         return (
             proportional_exhaust,
             PriorityTier.P3_AGRONOMIC_TARGET,
             balance_reason or _passive_exhaust_reason(needs),
+            None,
         )
-    return min_exhaust, PriorityTier.P3_AGRONOMIC_TARGET, "odor_baseline"
+    return min_exhaust, PriorityTier.P3_AGRONOMIC_TARGET, "odor_baseline", None
 
 
 def compute_exhaust_plan(
@@ -370,10 +357,7 @@ def compute_exhaust_plan(
         and not retain_for_humidifying
     )
     exhaust_actuators = by_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN)
-    exhaust_held = any(
-        a.excluded or (a.manual_hold_until is not None and a.manual_hold_until > now)
-        for a in exhaust_actuators
-    )
+    exhaust_held = any(a.is_held_or_excluded(now) for a in exhaust_actuators)
     dt_scale = (
         min(4.0, max(0.1, ctx.dt_seconds / DEFAULT_TICK_INTERVAL_SECONDS))
         if ctx.dt_seconds > 0.0
@@ -409,16 +393,12 @@ def compute_exhaust_plan(
     elif not needs.need_cooling and not needs.need_drying and not needs.passive_heat_allowed:
         pi_integral = max(0.0, pi_integral * (0.6**dt_scale) - 0.5 * dt_scale)
 
+    raw_pi_demand = min_exhaust + scaled_proportional + pi_integral * _KI_EXHAUST
     proportional_exhaust = (
-        min(
-            balance_cap,
-            max(min_exhaust, min_exhaust + scaled_proportional + pi_integral * _KI_EXHAUST),
-        )
-        if proportional > 0.0
-        else min_exhaust
+        min(balance_cap, max(min_exhaust, raw_pi_demand)) if proportional > 0.0 else min_exhaust
     )
 
-    desired_exhaust, exhaust_prio, exhaust_reason = _select_exhaust_setpoint(
+    desired_exhaust, exhaust_prio, exhaust_reason, unconstrained_floor = _select_exhaust_setpoint(
         ctx,
         needs,
         min_exhaust=min_exhaust,
@@ -431,16 +411,15 @@ def compute_exhaust_plan(
     )
     desired_exhaust = round(desired_exhaust, 1)
     exhaust_limit = _compute_exhaust_limit(
-        ctx,
-        needs,
         desired_exhaust=desired_exhaust,
         exhaust_reason=exhaust_reason,
         min_exhaust=min_exhaust,
         max_exhaust=max_exhaust,
         comfort_max_exhaust=comfort_max_exhaust,
         is_safety_override=is_safety_override,
+        raw_pi_demand=raw_pi_demand,
+        unconstrained_floor=unconstrained_floor,
         scaled_proportional=scaled_proportional,
-        pi_integral=pi_integral,
         balance_share=balance_share,
         balance_cap=balance_cap,
         clamped_at_cap=clamped_at_cap,
@@ -453,7 +432,7 @@ def compute_exhaust_plan(
         for exh in exhaust_actuators:
             if exh.excluded:
                 continue
-            if exh.manual_hold_until is not None and exh.manual_hold_until > now:
+            if exh.is_manual_hold_active(now):
                 held_pct = (
                     (100.0 if exh.level_pct is None else max(0.0, exh.level_pct))
                     if exh.is_on
@@ -533,6 +512,11 @@ def update_exhaust_saturation(
     return saturated_seconds, fan_saturated
 
 
+def _quantize_step(value: float, step: float = DEFAULT_BREEZE_VARIATION_STEP_PCT) -> float:
+    """Round ``value`` to the nearest multiple of ``step`` (half-up)."""
+    return math.floor((value / step) + 0.5) * step
+
+
 def _compute_stratification_boost_step_pct(env: ZoneEnvironment) -> float:
     """Scale P3 stratification circulation boost (+15..+30 pp, 5% steps) with ΔT/ΔRH severity."""
     t_sev = (
@@ -563,8 +547,7 @@ def _compute_stratification_boost_step_pct(env: ZoneEnvironment) -> float:
     span = DEFAULT_STRATIFICATION_BOOST_MAX_STEP_PCT - DEFAULT_STRATIFICATION_BOOST_STEP_PCT
     raw_step = DEFAULT_STRATIFICATION_BOOST_STEP_PCT + severity * span
     # Quantize to 5% steps so minor sensor noise does not trigger continuous bus writes.
-    step = DEFAULT_BREEZE_VARIATION_STEP_PCT
-    return round(math.floor((raw_step / step) + 0.5) * step, 1)
+    return round(_quantize_step(raw_step), 1)
 
 
 def _compute_breeze_variation_pct(
@@ -581,8 +564,7 @@ def _compute_breeze_variation_pct(
     # equal to min_pct varies smoothly across the entire period instead of flat-clipping 50%.
     span = min(DEFAULT_BREEZE_VARIATION_AMPLITUDE_PCT, max(0.0, max_pct - base_pct))
     raw = base_pct + span * 0.5 * (1.0 + math.sin(phase))
-    step = DEFAULT_BREEZE_VARIATION_STEP_PCT
-    quantized = math.floor((raw / step) + 0.5) * step
+    quantized = _quantize_step(raw)
     return round(min(max_pct, max(min_pct, quantized)), 1)
 
 
@@ -637,8 +619,8 @@ def compute_circulation_commands(
     heat_boost: bool = False,
     high_temp_override: bool = False,
     stratification_boost: bool = False,
-) -> list[ActuatorCommand]:
-    """Compute canopy circulation breeze commands with Drying anti-case-hardening lock."""
+) -> tuple[list[ActuatorCommand], bool]:
+    """Compute canopy circulation breeze commands and climate-OOB limit relevance flag."""
     cfg = snapshot.config
     targets = snapshot.targets
     raw_min_circ = min(100.0, max(0.0, cfg.min_circulation_pct))
@@ -756,4 +738,9 @@ def compute_circulation_commands(
                 limit=circ_limit,
             )
         )
-    return commands
+    circ_limit_oob = (
+        bool(commands)
+        and circ_limit is not None
+        and (mold_risk or high_temp_override or heat_boost or rh_boost)
+    )
+    return commands, circ_limit_oob

@@ -142,6 +142,22 @@ def _compute_fused_value(
 _CROSS_STRATUM_DEVIATION_FACTOR: Final = 2.5
 
 
+def _filter_outlier_group(
+    items: Sequence[tuple[int, SensorSample, float]],
+    max_dev: float,
+) -> tuple[list[tuple[int, SensorSample, float]], list[str], bool]:
+    """Reject median outliers for N >= 3 or flag wide spread for N == 2."""
+    if len(items) >= 3:
+        med = median(val for _, _, val in items)
+        inliers = [item for item in items if abs(item[2] - med) <= max_dev]
+        if inliers:
+            rejected = [item[1].sensor_id for item in items if abs(item[2] - med) > max_dev]
+            return inliers, rejected, False
+        return list(items), [], False
+    spread = len(items) == 2 and abs(items[0][2] - items[1][2]) > max_dev
+    return list(items), [], spread
+
+
 def _reject_placement_aware_outliers(
     plausible: Sequence[tuple[SensorSample, float]],
     *,
@@ -159,28 +175,15 @@ def _reject_placement_aware_outliers(
 
     # Tight co-located rejection/spread checks preserve genuine vertical canopy/lower gradients.
     for group in by_placement.values():
-        if len(group) >= 3:
-            med = median(val for _, _, val in group)
-            inliers = [item for item in group if abs(item[2] - med) <= max_outlier_deviation]
-            if inliers:
-                rejected_ids.extend(
-                    item[1].sensor_id
-                    for item in group
-                    if abs(item[2] - med) > max_outlier_deviation
-                )
-                stage1_indexed.extend(inliers)
-            else:
-                stage1_indexed.extend(group)
-        else:
-            if len(group) == 2 and abs(group[0][2] - group[1][2]) > max_outlier_deviation:
-                probe_spread_detected = True
-            stage1_indexed.extend(group)
+        kept, rej, spread = _filter_outlier_group(group, max_outlier_deviation)
+        stage1_indexed.extend(kept)
+        rejected_ids.extend(rej)
+        probe_spread_detected = probe_spread_detected or spread
 
     stage1_indexed.sort(key=lambda item: item[0])
-    surviving = [(sample, val) for _, sample, val in stage1_indexed]
 
     # Across distinct vertical strata, reject only gross plausibility outliers (e.g. probe on LED).
-    distinct_placements = {sample.placement for sample, _ in surviving}
+    distinct_placements = {sample.placement for _, sample, _ in stage1_indexed}
     if len(distinct_placements) >= 2:
         cross_dev = (
             cross_placement_max_outlier_deviation
@@ -190,18 +193,11 @@ def _reject_placement_aware_outliers(
             )
             else max_outlier_deviation * _CROSS_STRATUM_DEVIATION_FACTOR
         )
-        if len(surviving) >= 3:
-            med = median(val for _, val in surviving)
-            inliers_cross = [(s, val) for s, val in surviving if abs(val - med) <= cross_dev]
-            if inliers_cross:
-                rejected_ids.extend(
-                    s.sensor_id for s, val in surviving if abs(val - med) > cross_dev
-                )
-                surviving = inliers_cross
-        elif len(surviving) == 2 and abs(surviving[0][1] - surviving[1][1]) > cross_dev:
-            probe_spread_detected = True
+        stage1_indexed, rej_cross, spread_cross = _filter_outlier_group(stage1_indexed, cross_dev)
+        rejected_ids.extend(rej_cross)
+        probe_spread_detected = probe_spread_detected or spread_cross
 
-    return surviving, rejected_ids, probe_spread_detected
+    return [(sample, val) for _, sample, val in stage1_indexed], rejected_ids, probe_spread_detected
 
 
 def fuse_sensor_samples(

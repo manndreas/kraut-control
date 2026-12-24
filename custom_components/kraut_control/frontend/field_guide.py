@@ -19,9 +19,8 @@ from ..const import (
     DEFAULT_CURING_JAR_BURP_RH_PCT,
     DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
-    docs_guide_base_url,
-    docs_hardware_recipes_url,
 )
+from ..docs_links import docs_guide_base_url, docs_hardware_recipes_url
 from ..engine.models import (
     EffectivePhaseTargets,
     GeneticsType,

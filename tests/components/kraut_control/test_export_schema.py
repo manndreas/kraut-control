@@ -36,9 +36,8 @@ from custom_components.kraut_control.const import (
     EXPORT_DIR_NAME,
     JOURNAL_PRESET_TAGS,
     SNAPSHOTS_SUBDIR_NAME,
-    docs_git_ref,
-    export_schema_url,
 )
+from custom_components.kraut_control.docs_links import docs_git_ref, export_schema_url
 from custom_components.kraut_control.engine.models import (
     EnergyCounters,
     GeneticsType,

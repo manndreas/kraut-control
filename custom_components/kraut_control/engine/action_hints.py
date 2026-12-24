@@ -9,6 +9,9 @@ from typing import Final
 
 from ..const import (
     CARBON_FILTER_WEAR_RECOMMENDED_HOURS,
+    CLIMATE_RH_EXCESS_TRIGGER_PCT,
+    CLIMATE_TEMP_ERR_TRIGGER_C,
+    CLIMATE_VPD_ERR_DRY_TRIGGER_KPA,
     DEFAULT_ACTION_HINT_EFFECTIVENESS_WINDOW_SECONDS,
     DEFAULT_ACTION_HINT_FILTER_WEAR_RATIO,
     DEFAULT_ACTION_HINT_INEFFECTIVE_COOLDOWN_SECONDS,
@@ -35,18 +38,13 @@ from .models import (
     TickSnapshot,
     VentilationFeasibility,
     ZoneKind,
+    advance_hysteresis_timer,
     is_standby_tick,
     is_vpd_control_active,
 )
 from .photoperiod import is_time_in_window
 from .psychrometrics import evaluate_ventilation_feasibility
 from .tick_status import compute_raw_dt_seconds
-from .timers import (
-    CLIMATE_RH_EXCESS_TRIGGER_PCT,
-    CLIMATE_TEMP_ERR_TRIGGER_C,
-    CLIMATE_VPD_ERR_DRY_TRIGGER_KPA,
-    advance_hysteresis_timer,
-)
 
 ACTION_HINT_CODES: Final[tuple[ActionHintCode, ...]] = (
     "refill_or_empty_appliance",

@@ -695,7 +695,7 @@ def test_advance_hysteresis_timer_accumulate_cap_decay_and_non_finite_dt() -> No
     """Verify shared hysteresis timer accumulation, capping, decay rates, and non-finite guards."""
     import math
 
-    from custom_components.kraut_control.engine.timers import advance_hysteresis_timer
+    from custom_components.kraut_control.engine.models import advance_hysteresis_timer
 
     # Accumulate without cap vs with cap
     assert advance_hysteresis_timer(0.0, active=True, dt_seconds=30.0, threshold_seconds=60.0) == (

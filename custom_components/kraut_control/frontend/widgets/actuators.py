@@ -455,7 +455,7 @@ def _serialize_device_row(
     snap = adapter.read_snapshot(now_utc=now_utc)
     is_unavail = _is_adapter_unavailable(hass, adapter)
     mode_conflict = adapter.has_controller_mode_conflict()
-    hold_active = snap.manual_hold_until is not None and snap.manual_hold_until > now_utc
+    hold_active = snap.is_manual_hold_active(now_utc)
 
     control_state = _resolve_control_state(
         excluded=snap.excluded,

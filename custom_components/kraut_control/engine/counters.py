@@ -5,7 +5,6 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime
 from typing import Final, Literal
 
 from ..const import (
@@ -31,15 +30,13 @@ from .models import (
     PsychrometricMetrics,
     RoleLoadCounters,
     StabilityBreakdown,
-    TickSnapshot,
     UnmetDemandCounters,
     UnmetDemandFlags,
-    is_standby_tick,
+    advance_hysteresis_timer,
 )
 from .photoperiod import integrate_dli_step
 from .psychrometrics import carbon_filter_wear_multiplier
-from .tick_status import by_role, compute_stability_breakdown
-from .timers import advance_hysteresis_timer
+from .tick_status import TickContext, by_role, compute_stability_breakdown
 
 _SECONDS_PER_HOUR: Final = 3600.0
 # Continuous-time smoothing constant calibrated so alpha == 0.1 at the 30s default tick interval.
@@ -66,73 +63,63 @@ _TRACKED_ENERGY_ROLES: Final[frozenset[ActuatorRole]] = frozenset(
 
 @dataclass(frozen=True, slots=True)
 class CounterUpdateInput:
-    """Inputs for advancing deterministic ``PersistentCounters`` over one tick."""
+    """Non-context inputs for advancing deterministic ``PersistentCounters`` over one tick."""
 
-    dt_seconds: float
-    crossed_lights_on: bool
-    elapsed_since_lights_on_s: float
-    elapsed_into_dark_s: float | None
-    prev_light_level_pct: float | None
     is_lights_on: bool
-    photo_is_day: bool
     light_level_pct: float
-    grow_metrics: PsychrometricMetrics | None
     exhaust_on: bool
     active_moisture_intervention: bool
     tending_active: bool
-    last_door_open: datetime | None
     ppfd_target_dim_pct: float | None
-    thermal_shutoff_latched: bool
     climate_loop: ClimateLoopState = field(default_factory=ClimateLoopState)
-    minutes_into_period: float = 0.0
     new_limit_binding_seconds: tuple[tuple[str, float], ...] = ()
     new_saturation_active_seconds: tuple[tuple[str, float], ...] = ()
     new_role_load: tuple[tuple[str, RoleLoadCounters], ...] | None = None
     unmet_flags: UnmetDemandFlags = field(default_factory=UnmetDemandFlags)
 
 
-def _integrate_tick_dli(snapshot: TickSnapshot, inp: CounterUpdateInput) -> float:
+def _integrate_tick_dli(ctx: TickContext, inp: CounterUpdateInput) -> float:
     """Integrate DLI for one tick, splitting partial ticks across lights-on and lights-off."""
+    snapshot = ctx.snapshot
+    prev_light_pct = ctx.current_light_pct
     base_dli = (
         0.0
         if (
-            inp.crossed_lights_on
+            ctx.crossed_lights_on
             or snapshot.targets.lock_light_off
             or snapshot.targets.hours_on <= 0.0
         )
         else snapshot.counters.accumulated_dli_mol_m2_d
     )
-    was_lit_before_dark = (
-        inp.prev_light_level_pct is not None and inp.prev_light_level_pct > 0.0
-    ) or (
+    was_lit_before_dark = (prev_light_pct is not None and prev_light_pct > 0.0) or (
         not by_role(snapshot.actuators, ActuatorRole.GROW_LIGHT)
         and snapshot.operating_mode.is_active_control
         and not snapshot.counters.thermal_shutoff_latched
     )
     if inp.is_lights_on:
         dli_dt_seconds = (
-            min(inp.dt_seconds, inp.elapsed_since_lights_on_s)
-            if inp.crossed_lights_on
-            else inp.dt_seconds
+            min(ctx.dt_seconds, ctx.elapsed_since_lights_on_s)
+            if ctx.crossed_lights_on
+            else ctx.dt_seconds
         )
         dli_is_lit = True
         dli_level_pct = inp.light_level_pct
     elif (
-        not inp.crossed_lights_on
+        not ctx.crossed_lights_on
         and was_lit_before_dark
-        and inp.elapsed_into_dark_s is not None
-        and 0.0 < inp.elapsed_into_dark_s < inp.dt_seconds
+        and ctx.elapsed_into_dark_s is not None
+        and 0.0 < ctx.elapsed_into_dark_s < ctx.dt_seconds
     ):
         # Credit the lit fraction of a tick that straddled the lights-off boundary.
-        dli_dt_seconds = inp.dt_seconds - inp.elapsed_into_dark_s
+        dli_dt_seconds = ctx.dt_seconds - ctx.elapsed_into_dark_s
         dli_is_lit = True
         dli_level_pct = (
-            inp.prev_light_level_pct
-            if inp.prev_light_level_pct is not None
+            prev_light_pct
+            if prev_light_pct is not None
             else snapshot.targets.default_light_intensity_pct
         )
     else:
-        dli_dt_seconds = inp.dt_seconds
+        dli_dt_seconds = ctx.dt_seconds
         dli_is_lit = False
         dli_level_pct = inp.light_level_pct
 
@@ -195,16 +182,17 @@ def _merge_role_energy(
 
 
 def _update_light_dim_curve(
-    snapshot: TickSnapshot,
+    ctx: TickContext,
     inp: CounterUpdateInput,
 ) -> tuple[tuple[tuple[int, float], ...], int | None, float]:
     """Learn (10% dim bucket -> EMA watts) after >= 5 min stable dedicated grow-light operation."""
+    snapshot = ctx.snapshot
     prev_energy = snapshot.counters.energy
-    if not inp.is_lights_on or inp.thermal_shutoff_latched or inp.dt_seconds <= 0.0:
+    if not inp.is_lights_on or ctx.light_decision.thermal_shutoff_active or ctx.dt_seconds <= 0.0:
         return prev_energy.light_dim_curve, None, 0.0
 
     dedicated_lights = [
-        act
+        (act.level_pct, act.power_w)
         for act in snapshot.actuators
         if act.role is ActuatorRole.GROW_LIGHT
         and act.is_on
@@ -219,19 +207,17 @@ def _update_light_dim_curve(
     if not dedicated_lights:
         return prev_energy.light_dim_curve, None, 0.0
 
-    avg_level = sum(float(a.level_pct) for a in dedicated_lights if a.level_pct is not None) / len(
-        dedicated_lights
-    )
+    avg_level = sum(level for level, _ in dedicated_lights) / len(dedicated_lights)
     step = DEFAULT_LIGHT_DIM_CURVE_BUCKET_STEP_PCT
     bucket = max(step, min(100, int(round(avg_level / step) * step)))
-    observed_watts = sum(float(a.power_w) for a in dedicated_lights if a.power_w is not None)
+    observed_watts = sum(power for _, power in dedicated_lights)
 
     if prev_energy.light_dim_stable_bucket != bucket:
         return prev_energy.light_dim_curve, bucket, 0.0
 
     stable_s = min(
         DEFAULT_LIGHT_DIM_CURVE_STABLE_SECONDS,
-        max(0.0, prev_energy.light_dim_stable_seconds) + inp.dt_seconds,
+        max(0.0, prev_energy.light_dim_stable_seconds) + ctx.dt_seconds,
     )
     if stable_s < DEFAULT_LIGHT_DIM_CURVE_STABLE_SECONDS:
         return prev_energy.light_dim_curve, bucket, round(stable_s, 2)
@@ -318,25 +304,25 @@ def _update_drying_equilibrium(
 
 
 def _update_lamp_warmup_learning(
-    snapshot: TickSnapshot,
+    ctx: TickContext,
     inp: CounterUpdateInput,
 ) -> tuple[float | None, float | None]:
     """Learn 30-min post-lights-on lamp warming rate via EMA for feed-forward hold."""
+    snapshot = ctx.snapshot
     prev = snapshot.counters
-    targets = snapshot.targets
-    has_split = not targets.lock_light_off and 0.0 < targets.hours_on < 24.0
-    if not has_split or not inp.photo_is_day:
+    if not snapshot.targets.is_split_photoperiod or not ctx.photo_win.is_lights_on:
         return prev.lamp_warmup_rise_c, None
     t_tent = snapshot.growbox.temperature_c
     if t_tent is None or not math.isfinite(t_tent):
         return prev.lamp_warmup_rise_c, prev.lights_on_start_temp_c
-    mins = inp.minutes_into_period
-    if mins < 5.0 and (inp.crossed_lights_on or prev.lights_on_start_temp_c is None):
-        if inp.is_lights_on and inp.light_level_pct > 0.0 and not inp.thermal_shutoff_latched:
+    mins = ctx.photo_win.minutes_into_period
+    thermal_shutoff = ctx.light_decision.thermal_shutoff_active
+    if mins < 5.0 and (ctx.crossed_lights_on or prev.lights_on_start_temp_c is None):
+        if inp.is_lights_on and inp.light_level_pct > 0.0 and not thermal_shutoff:
             return prev.lamp_warmup_rise_c, round(t_tent, 2)
         return prev.lamp_warmup_rise_c, prev.lights_on_start_temp_c
     if 25.0 <= mins <= 35.0 and prev.lights_on_start_temp_c is not None:
-        if inp.is_lights_on and not inp.thermal_shutoff_latched:
+        if inp.is_lights_on and not thermal_shutoff:
             observed = max(
                 0.0,
                 min(DEFAULT_LAMP_WARMUP_MAX_RISE_C, t_tent - prev.lights_on_start_temp_c),
@@ -434,18 +420,19 @@ def evaluate_limited_actuators(
 
 
 def update_counters(
-    snapshot: TickSnapshot,
+    ctx: TickContext,
     inp: CounterUpdateInput,
 ) -> tuple[PersistentCounters, StabilityBreakdown]:
     """Advance DLI, AKF wear, energy, drying equilibrium, stability EMA, and unmet demand."""
+    snapshot = ctx.snapshot
     prev = snapshot.counters
-    dt_hours = inp.dt_seconds / _SECONDS_PER_HOUR
+    dt_hours = ctx.dt_seconds / _SECONDS_PER_HOUR
 
-    dli = _integrate_tick_dli(snapshot, inp)
+    dli = _integrate_tick_dli(ctx, inp)
 
     akf_wear = prev.carbon_filter_wear_hours
     if snapshot.config.carbon_filter_installed and inp.exhaust_on and dt_hours > 0.0:
-        rh = inp.grow_metrics.relative_humidity_pct if inp.grow_metrics is not None else 55.0
+        rh = ctx.grow_metrics.relative_humidity_pct if ctx.grow_metrics is not None else 55.0
         akf_wear = round(akf_wear + dt_hours * carbon_filter_wear_multiplier(rh), 4)
 
     prev_energy = prev.energy
@@ -463,7 +450,7 @@ def update_counters(
         else prev_energy.phase_energy_hours
     )
     role_energy_kwh = _merge_role_energy(prev_energy.role_energy_kwh, role_delta_kwh)
-    light_dim_curve, light_dim_bucket, light_dim_stable_s = _update_light_dim_curve(snapshot, inp)
+    light_dim_curve, light_dim_bucket, light_dim_stable_s = _update_light_dim_curve(ctx, inp)
     updated_energy = EnergyCounters(
         energy_kwh_current_run=energy_kwh,
         lifetime_energy_kwh=lifetime_kwh,
@@ -479,26 +466,26 @@ def update_counters(
         prev.drying_equilibrium_hours,
         prev.drying_intervention_seconds,
         phase=snapshot.targets.phase,
-        grow_metrics=inp.grow_metrics,
+        grow_metrics=ctx.grow_metrics,
         active_moisture_intervention=inp.active_moisture_intervention,
-        dt_seconds=inp.dt_seconds,
+        dt_seconds=ctx.dt_seconds,
     )
-    lamp_warmup_rise_c, lights_on_start_temp_c = _update_lamp_warmup_learning(snapshot, inp)
+    lamp_warmup_rise_c, lights_on_start_temp_c = _update_lamp_warmup_learning(ctx, inp)
 
     breakdown = compute_stability_breakdown(
         snapshot,
-        photo_is_day=inp.photo_is_day,
-        grow_metrics=inp.grow_metrics,
+        photo_is_day=ctx.photo_win.is_lights_on,
+        grow_metrics=ctx.grow_metrics,
     )
     # Continuous-time EMA so fast event-driven wakeups do not over-weight instantaneous readings.
     if (
         breakdown.instant_score is None
-        or not math.isfinite(inp.dt_seconds)
-        or inp.dt_seconds <= 0.0
+        or not math.isfinite(ctx.dt_seconds)
+        or ctx.dt_seconds <= 0.0
     ):
         stability = prev.stability_score_ema
     else:
-        alpha = 1.0 - math.exp(-inp.dt_seconds / _STABILITY_EMA_TAU_SECONDS)
+        alpha = 1.0 - math.exp(-ctx.dt_seconds / _STABILITY_EMA_TAU_SECONDS)
         stability = round(
             prev.stability_score_ema * (1.0 - alpha) + breakdown.instant_score * alpha,
             2,
@@ -511,47 +498,30 @@ def update_counters(
     if not inp.tending_active and dt_hours > 0.0 and breakdown.instant_score is not None:
         run_stab_sum = round(run_stab_sum + breakdown.instant_score * dt_hours, 4)
         run_stab_hours = round(run_stab_hours + dt_hours, 4)
-        if not is_standby_tick(snapshot.operating_mode, snapshot.targets.phase):
-            flags = inp.unmet_flags
-            unmet = UnmetDemandCounters(
-                observed_hours=round(unmet.observed_hours + dt_hours, 4),
-                unmet_dehumidify_hours=round(
-                    unmet.unmet_dehumidify_hours + (dt_hours if flags.dehum else 0.0), 4
-                ),
-                unmet_humidify_hours=round(
-                    unmet.unmet_humidify_hours + (dt_hours if flags.hum else 0.0), 4
-                ),
-                unmet_heating_hours=round(
-                    unmet.unmet_heating_hours + (dt_hours if flags.heat else 0.0), 4
-                ),
-                unmet_cooling_hours=round(
-                    unmet.unmet_cooling_hours + (dt_hours if flags.cool else 0.0), 4
-                ),
-                heat_humidity_conflict_hours=round(
-                    unmet.heat_humidity_conflict_hours
-                    + (dt_hours if flags.heat_humidity_conflict else 0.0),
-                    4,
-                ),
-                user_capped_exhaust_hours=round(
-                    unmet.user_capped_exhaust_hours
-                    + (dt_hours if flags.user_capped_exhaust else 0.0),
-                    4,
-                ),
-                user_capped_circulation_hours=round(
-                    unmet.user_capped_circulation_hours
-                    + (dt_hours if flags.user_capped_circulation else 0.0),
-                    4,
-                ),
-                user_capped_light_hours=round(
-                    unmet.user_capped_light_hours + (dt_hours if flags.user_capped_light else 0.0),
-                    4,
-                ),
-                user_capped_lung_ventilation_hours=unmet.user_capped_lung_ventilation_hours,
-                stratification_hours=round(
-                    unmet.stratification_hours + (dt_hours if flags.stratified else 0.0),
-                    4,
-                ),
-            )
+        flags = inp.unmet_flags
+
+        def _inc(cur: float, active: bool) -> float:
+            return round(cur + (dt_hours if active else 0.0), 4)
+
+        unmet = UnmetDemandCounters(
+            observed_hours=round(unmet.observed_hours + dt_hours, 4),
+            unmet_dehumidify_hours=_inc(unmet.unmet_dehumidify_hours, flags.dehum),
+            unmet_humidify_hours=_inc(unmet.unmet_humidify_hours, flags.hum),
+            unmet_heating_hours=_inc(unmet.unmet_heating_hours, flags.heat),
+            unmet_cooling_hours=_inc(unmet.unmet_cooling_hours, flags.cool),
+            heat_humidity_conflict_hours=_inc(
+                unmet.heat_humidity_conflict_hours, flags.heat_humidity_conflict
+            ),
+            user_capped_exhaust_hours=_inc(
+                unmet.user_capped_exhaust_hours, flags.user_capped_exhaust
+            ),
+            user_capped_circulation_hours=_inc(
+                unmet.user_capped_circulation_hours, flags.user_capped_circulation
+            ),
+            user_capped_light_hours=_inc(unmet.user_capped_light_hours, flags.user_capped_light),
+            user_capped_lung_ventilation_hours=unmet.user_capped_lung_ventilation_hours,
+            stratification_hours=_inc(unmet.stratification_hours, flags.stratified),
+        )
 
     return (
         replace(
@@ -562,19 +532,20 @@ def update_counters(
             drying_intervention_seconds=eq_int_seconds,
             lamp_warmup_rise_c=lamp_warmup_rise_c,
             lights_on_start_temp_c=lights_on_start_temp_c,
-            last_door_open_utc=inp.last_door_open,
+            last_door_open_utc=ctx.last_door_open,
             last_tick_utc=snapshot.now_utc,
             stability_score_ema=stability,
             run_stability_sum_hours=run_stab_sum,
             run_stability_hours=run_stab_hours,
             ppfd_target_dim_pct=inp.ppfd_target_dim_pct,
-            thermal_shutoff_latched=inp.thermal_shutoff_latched,
+            thermal_shutoff_latched=ctx.light_decision.thermal_shutoff_active,
             limit_binding_seconds=inp.new_limit_binding_seconds,
             saturation_active_seconds=inp.new_saturation_active_seconds,
             role_load=prev.role_load if inp.new_role_load is None else inp.new_role_load,
             climate_loop=inp.climate_loop,
             energy=updated_energy,
             unmet_demand=unmet,
+            lights_on_shift=ctx.updated_lights_on_shift,
         ),
         breakdown,
     )
