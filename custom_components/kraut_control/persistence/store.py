@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 import math
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 
 from ..const import (
@@ -17,6 +20,7 @@ from ..const import (
     HARVEST_SLOT_ANY_TIME,
     JOURNAL_PRESET_TAGS,
     JOURNAL_TAG_NOTE,
+    JOURNAL_TAG_PHASE_CHANGE,
     JOURNAL_TAG_SNAPSHOT,
     MAX_JOURNAL_ENTRIES_PER_RUN,
     MAX_JOURNAL_SNAPSHOT_PATHS,
@@ -34,10 +38,13 @@ from ..engine.models import (
     PersistentCounters,
 )
 
+_LOGGER = logging.getLogger(__name__)
 _PRESET_TAG_MAP: dict[str, str] = {tag.lower(): tag for tag in JOURNAL_PRESET_TAGS}
 _NON_SCHEDULED_SLOT_KEYS: frozenset[str] = frozenset(
     {"manual", "journal", "journal_upload", "ai_upload"}
 )
+_MIGRATED_LEGACY_SNAPSHOT_ID_RE = re.compile(r"^snap-[0-9a-f]{8}$")
+MAX_PHASE_CHANGE_ENTRIES_PER_RUN = 100
 
 
 def normalize_journal_tags(raw: str | Sequence[str] | None) -> tuple[str, ...]:
@@ -161,8 +168,8 @@ class RunJournalEntry:
     def is_bare_scheduled_snapshot(self) -> bool:
         """Return True for untouched scheduled camera frames eligible for per-camera eviction.
 
-        As soon as a grower adds text/body/trichomes, stars, re-tags, or attaches extra photos,
-        the entry graduates into the protected user-entry retention bucket.
+        As soon as a grower adds text/body/trichomes, stars, re-tags (including clearing tags),
+        or attaches extra photos, the entry graduates into the protected user-entry bucket.
         """
         if (
             self.text.strip()
@@ -174,7 +181,7 @@ class RunJournalEntry:
             or len(self.media) != 1
         ):
             return False
-        if self.tags and self.tags != (JOURNAL_TAG_SNAPSHOT,):
+        if self.tags != (JOURNAL_TAG_SNAPSHOT,):
             return False
         m = self.media[0]
         return (
@@ -188,38 +195,59 @@ class RunJournalEntry:
         return replace(self, media=tuple(media))
 
 
+def sort_dedup_journal(entries: Sequence[RunJournalEntry]) -> list[RunJournalEntry]:
+    """Deduplicate journal entries by ``entry_id`` (last write wins) and sort chronologically."""
+    deduped: dict[str, RunJournalEntry] = {}
+    for entry in entries:
+        deduped[entry.entry_id] = entry
+    return sorted(deduped.values(), key=lambda item: (item.timestamp_utc, item.entry_id))
+
+
+def is_migrated_legacy_snapshot(entry: RunJournalEntry) -> bool:
+    """Return True for standalone media entries created by the v1.1 -> v1.2 snapshot migration."""
+    return bool(entry.media) and bool(_MIGRATED_LEGACY_SNAPSHOT_ID_RE.match(entry.entry_id))
+
+
 def partition_bounded_journal(
     entries: Sequence[RunJournalEntry],
     *,
     max_user_entries: int = MAX_JOURNAL_ENTRIES_PER_RUN,
     max_auto_per_camera: int = MAX_SNAPSHOTS_PER_RUN,
+    max_phase_entries: int | None = None,
     primary_camera_id: str | None = None,
 ) -> tuple[list[RunJournalEntry], list[RunJournalEntry]]:
     """Sort chronologically and partition into ``(kept, evicted)`` with partitioned retention.
 
-    Scheduled camera frames are bounded per camera (``max_auto_per_camera``) independently from
-    user-authored, edited, starred, or structured entries (``max_user_entries``) so automated
-    snapshots can never evict manual notes.
+    Retention buckets are kept independent so automated snapshots cannot evict user notes,
+    note/photo churn cannot evict ``phase_change`` milestones, and legacy v1.1 non-bare
+    snapshots retain their per-camera/upload allowance across reloads.
     """
-    deduped: dict[str, RunJournalEntry] = {}
-    for entry in entries:
-        deduped[entry.entry_id] = entry
-    ordered = sorted(deduped.values(), key=lambda item: (item.timestamp_utc, item.entry_id))
+    ordered = sort_dedup_journal(entries)
 
     resolved_primary = primary_camera_id
     if resolved_primary is None:
-        resolved_primary = next(
-            (
-                m.camera_id
-                for entry in ordered
-                for m in entry.media
-                if m.source == "camera" and m.camera_id
-            ),
-            None,
-        )
+        # Infer a primary camera only when a single non-empty camera ID exists; guessing across
+        # multiple cameras would risk merging legacy camera_id=None frames into a secondary cam.
+        distinct_cams = {
+            m.camera_id
+            for entry in ordered
+            for m in entry.media
+            if m.source == "camera" and m.camera_id
+        }
+        if len(distinct_cams) == 1:
+            resolved_primary = next(iter(distinct_cams))
+
+    effective_max_phase = (
+        max_phase_entries
+        if max_phase_entries is not None
+        else (0 if max_user_entries <= 0 else MAX_PHASE_CHANGE_ENTRIES_PER_RUN)
+    )
+    effective_max_legacy_snap = max_auto_per_camera if max_user_entries > 0 else 0
 
     user_count = 0
+    phase_count = 0
     auto_counts: dict[str, int] = {}
+    legacy_snap_counts: dict[str, int] = {}
     kept_reversed: list[RunJournalEntry] = []
     evicted_reversed: list[RunJournalEntry] = []
 
@@ -232,6 +260,31 @@ def partition_bounded_journal(
             cur = auto_counts.get(bucket, 0)
             if cur < max_auto_per_camera:
                 auto_counts[bucket] = cur + 1
+                kept_reversed.append(entry)
+            else:
+                evicted_reversed.append(entry)
+        elif JOURNAL_TAG_PHASE_CHANGE in entry.tags:
+            if effective_max_phase <= 0:
+                evicted_reversed.append(entry)
+                continue
+            if phase_count < effective_max_phase:
+                phase_count += 1
+                kept_reversed.append(entry)
+            else:
+                evicted_reversed.append(entry)
+        elif is_migrated_legacy_snapshot(entry):
+            if effective_max_legacy_snap <= 0:
+                evicted_reversed.append(entry)
+                continue
+            lead = entry.media[0]
+            bucket = (
+                "__upload__"
+                if lead.source == "upload"
+                else (lead.camera_id or resolved_primary or "")
+            )
+            cur = legacy_snap_counts.get(bucket, 0)
+            if cur < effective_max_legacy_snap:
+                legacy_snap_counts[bucket] = cur + 1
                 kept_reversed.append(entry)
             else:
                 evicted_reversed.append(entry)
@@ -255,6 +308,7 @@ def bound_run_journal(
     *,
     max_user_entries: int = MAX_JOURNAL_ENTRIES_PER_RUN,
     max_auto_per_camera: int = MAX_SNAPSHOTS_PER_RUN,
+    max_phase_entries: int | None = None,
     primary_camera_id: str | None = None,
 ) -> list[RunJournalEntry]:
     """Return chronologically sorted and retention-bounded journal entries."""
@@ -262,6 +316,7 @@ def bound_run_journal(
         entries,
         max_user_entries=max_user_entries,
         max_auto_per_camera=max_auto_per_camera,
+        max_phase_entries=max_phase_entries,
         primary_camera_id=primary_camera_id,
     )
     return kept
@@ -501,6 +556,7 @@ class KrautControlStore:
         *,
         default_phase: GrowthPhase = GrowthPhase.EARLY_VEG,
         default_mode: OperatingMode = OperatingMode.AUTOPILOT,
+        persist_migration: bool = True,
     ) -> StoredGrowboxState:
         """Load persisted growbox runtime state, auto-upgrading v1.1 journal/snapshot stores."""
         from .codec import needs_v1_2_journal_migration
@@ -512,8 +568,15 @@ class KrautControlStore:
             default_mode=default_mode,
         )
         # Persist once after migrating legacy v1.1 snapshots/phases so deletions stay durable.
-        if isinstance(raw, dict) and needs_v1_2_journal_migration(raw):
-            await self.async_save(state)
+        if persist_migration and isinstance(raw, dict) and needs_v1_2_journal_migration(raw):
+            try:
+                await self.async_save(state)
+            except (OSError, HomeAssistantError) as err:
+                _LOGGER.warning(
+                    "Failed to persist migrated v1.2 store for %s; continuing with in-memory state: %s",
+                    self._store.key,
+                    err,
+                )
         return state
 
     async def async_save(self, state: StoredGrowboxState) -> None:

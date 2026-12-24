@@ -12,7 +12,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from ..cameras import resolve_configured_cameras
+from ..cameras import primary_camera_entity_id, resolve_configured_cameras
 from ..coercion import days_since, opt_str, safe_float
 from ..const import (
     CONF_AUTO_EXPORT_FORMAT,
@@ -45,7 +45,7 @@ from ..persistence import (
     RunJournalEntry,
     RunMetadata,
     StoredGrowboxState,
-    bound_run_journal,
+    partition_bounded_journal,
 )
 from ..persistence.codec.primitives import (
     optional_harvest_day,
@@ -142,10 +142,19 @@ def clean_optional_positive_float(raw: Any) -> float | None:
 def _merge_run_journal(
     existing: tuple[RunJournalEntry, ...],
     extra: list[RunJournalEntry],
+    *,
+    primary_camera_id: str | None = None,
+    evicted_journal_entries: list[RunJournalEntry] | None = None,
 ) -> tuple[RunJournalEntry, ...]:
     if not extra:
         return existing
-    return tuple(bound_run_journal([*existing, *extra]))
+    kept, evicted = partition_bounded_journal(
+        [*existing, *extra],
+        primary_camera_id=primary_camera_id,
+    )
+    if evicted_journal_entries is not None and evicted:
+        evicted_journal_entries.extend(evicted)
+    return tuple(kept)
 
 
 def clean_optional_genetics(raw: Any) -> str | None:
@@ -310,6 +319,8 @@ def enrich_latest_run_with_drying(
     now: datetime,
     notes: str | None = None,
     dry_yield_grams: float | None = None,
+    primary_camera_id: str | None = None,
+    evicted_journal_entries: list[RunJournalEntry] | None = None,
 ) -> LastRunSummary | None:
     """Attach drying duration, energy, yield, and notes to the most recently archived run."""
     latest = runs_of(state).latest_archived
@@ -320,7 +331,12 @@ def enrich_latest_run_with_drying(
     drying_days = days_since(anchor, now)
     drying_kwh = round(counters.energy.energy_kwh_current_run, 4)
     merged_notes = merge_notes(latest.notes, clean_optional_text(notes))
-    merged_journal = _merge_run_journal(latest.journal, state.current_run_journal)
+    merged_journal = _merge_run_journal(
+        latest.journal,
+        state.current_run_journal,
+        primary_camera_id=primary_camera_id,
+        evicted_journal_entries=evicted_journal_entries,
+    )
     resolved_yield = (
         clean_optional_positive_float(dry_yield_grams)
         if dry_yield_grams is not None
@@ -508,6 +524,8 @@ def apply_start_new_run(
     plant_count: int | None = None,
     substrate_note: str | None = None,
     keep_phase_plan: bool = False,
+    primary_camera_id: str | None = None,
+    evicted_journal_entries: list[RunJournalEntry] | None = None,
 ) -> LastRunSummary | None:
     """Archive any active run without clobbering post-harvest archives and reset for a new run."""
     prev = state.counters
@@ -515,16 +533,31 @@ def apply_start_new_run(
     already_archived = _current_run_already_archived(state)
     archived_summary: LastRunSummary | None = None
     should_increment_counter = False
+    resolved_primary = (
+        primary_camera_id
+        if primary_camera_id is not None
+        else primary_camera_entity_id(entry.options)
+    )
 
     if state.active_phase is GrowthPhase.DRYING and already_archived:
-        archived_summary = enrich_latest_run_with_drying(state, now=now)
+        archived_summary = enrich_latest_run_with_drying(
+            state,
+            now=now,
+            primary_camera_id=resolved_primary,
+            evicted_journal_entries=evicted_journal_entries,
+        )
         should_increment_counter = True
     elif state.active_phase is GrowthPhase.CURING and already_archived:
         latest = runs_of(state).require_latest_archived()
         if state.current_run_journal:
             latest = replace(
                 latest,
-                journal=_merge_run_journal(latest.journal, state.current_run_journal),
+                journal=_merge_run_journal(
+                    latest.journal,
+                    state.current_run_journal,
+                    primary_camera_id=resolved_primary,
+                    evicted_journal_entries=evicted_journal_entries,
+                ),
             )
             state.update_latest_archived_run(latest)
         archived_summary = latest
@@ -617,6 +650,8 @@ def apply_phase_change(
     phase_day: int = 1,
     custom_recipe_subentry_id: str | None = None,
     custom_recipe_name: str | None = None,
+    primary_camera_id: str | None = None,
+    evicted_journal_entries: list[RunJournalEntry] | None = None,
 ) -> GrowthPhase:
     """Transition ``state`` to ``next_phase`` while preserving flower-day & phase history."""
     prev_phase = state.active_phase
@@ -665,7 +700,7 @@ def apply_phase_change(
     )
     # Automatically log phase transitions as normal editable/deletable journal entries.
     if prev_phase is not next_phase or custom_recipe_name is not None:
-        state.append_journal_entry(
+        evicted = state.append_journal_entry(
             RunJournalEntry(
                 entry_id=secrets.token_hex(6),
                 timestamp_utc=now,
@@ -674,8 +709,11 @@ def apply_phase_change(
                 phase_day=clamped_day,
                 tags=(JOURNAL_TAG_PHASE_CHANGE,),
                 text=custom_recipe_name.strip() if custom_recipe_name else "",
-            )
+            ),
+            primary_camera_id=primary_camera_id,
         )
+        if evicted_journal_entries is not None and evicted:
+            evicted_journal_entries.extend(evicted)
     # Reset phase-specific control accumulators so PI/PPFD loops re-converge to new targets.
     state.counters = replace(
         prev,
@@ -765,6 +803,8 @@ def apply_reconfigured_state(
     fallback_day: int = 1,
     baseline: tuple[str, str, int] | None = None,
     cancel_lights_on_shift: bool = False,
+    primary_camera_id: str | None = None,
+    evicted_journal_entries: list[RunJournalEntry] | None = None,
 ) -> bool:
     """Apply reconfigured mode, phase, or phase_day edits to ``state``; return True if changed."""
     current_day = (
@@ -789,6 +829,8 @@ def apply_reconfigured_state(
             now=now,
             next_phase=new_phase,
             phase_day=clamped_day,
+            primary_camera_id=primary_camera_id,
+            evicted_journal_entries=evicted_journal_entries,
         )
         state.inspection_light_until = None
         changed = True
@@ -810,11 +852,18 @@ def apply_finish_run(
     next_phase: GrowthPhase = GrowthPhase.DRYING,
     notes: str | None = None,
     dry_yield_grams: float | None = None,
+    primary_camera_id: str | None = None,
+    evicted_journal_entries: list[RunJournalEntry] | None = None,
 ) -> LastRunSummary | None:
     """Finish the active run, archive/enrich telemetry, and enter Drying or Curing."""
     prev = state.counters
     summary: LastRunSummary | None = None
     already_archived = _current_run_already_archived(state)
+    resolved_primary = (
+        primary_camera_id
+        if primary_camera_id is not None
+        else primary_camera_entity_id(entry.options)
+    )
 
     if state.active_phase is GrowthPhase.DRYING and already_archived:
         summary = enrich_latest_run_with_drying(
@@ -822,6 +871,8 @@ def apply_finish_run(
             now=now,
             notes=notes,
             dry_yield_grams=dry_yield_grams,
+            primary_camera_id=resolved_primary,
+            evicted_journal_entries=evicted_journal_entries,
         )
     elif state.active_phase is GrowthPhase.CURING and already_archived:
         latest = runs_of(state).require_latest_archived()
@@ -840,7 +891,12 @@ def apply_finish_run(
                 latest,
                 notes=merge_notes(latest.notes, cleaned),
                 metadata=replace(latest.metadata, dry_yield_grams=cleaned_yield),
-                journal=_merge_run_journal(latest.journal, state.current_run_journal),
+                journal=_merge_run_journal(
+                    latest.journal,
+                    state.current_run_journal,
+                    primary_camera_id=resolved_primary,
+                    evicted_journal_entries=evicted_journal_entries,
+                ),
             )
             state.update_latest_archived_run(latest)
         summary = latest

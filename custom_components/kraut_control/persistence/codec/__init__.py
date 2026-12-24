@@ -9,7 +9,7 @@ from ...const import MAX_RUN_HISTORY
 from ...engine.irrigation import IrrigationZonePersistentState, IrrigationZoneStatus
 from ...engine.models import GrowthPhase, OperatingMode
 from ...engine.profiles import PLAN_PHASES
-from ..store import bound_run_journal
+from ..store import sort_dedup_journal
 from .counters import parse_persistent_counters, persistent_counters_to_dict
 from .primitives import (
     dt_to_iso,
@@ -97,7 +97,7 @@ def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
         "harvest_slot_fired_at": dt_to_iso(state.harvest_slot_fired_at),
         "harvest_slot_active_window_end": dt_to_iso(state.harvest_slot_active_window_end),
         "current_run_journal": [
-            journal_entry_to_dict(item) for item in bound_run_journal(state.current_run_journal)
+            journal_entry_to_dict(item) for item in sort_dedup_journal(state.current_run_journal)
         ],
         "run_history": [run_summary_to_dict(item) for item in state.run_history[-MAX_RUN_HISTORY:]],
     }

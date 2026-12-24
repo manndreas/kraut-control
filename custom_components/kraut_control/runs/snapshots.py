@@ -27,7 +27,7 @@ from ..const import (
 )
 from ..engine.models import GrowthPhase
 from ..engine.photoperiod import PhotoperiodWindow, time_to_minutes
-from ..persistence import JournalMedia, RunJournalEntry
+from ..persistence import JournalMedia, RunJournalEntry, StoredGrowboxState
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -889,6 +889,19 @@ def unreferenced_evicted_entry_paths(
         return []
     candidates = [m.file_path for entry in evicted for m in entry.media]
     return unreferenced_media_paths(candidates, remaining_journal)
+
+
+def unreferenced_state_evicted_paths(
+    evicted: Sequence[RunJournalEntry],
+    state: StoredGrowboxState,
+) -> list[str]:
+    """Return paths from ``evicted`` unreferenced across the active run and all archived runs."""
+    if not evicted:
+        return []
+    remaining: list[RunJournalEntry] = list(state.current_run_journal)
+    for archived in state.run_history:
+        remaining.extend(archived.journal)
+    return unreferenced_evicted_entry_paths(evicted, remaining)
 
 
 async def async_delete_snapshot_file(hass: HomeAssistant, rel_path: str) -> bool:

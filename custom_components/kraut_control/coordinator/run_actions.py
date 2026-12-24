@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
 
+from ..cameras import primary_camera_entity_id
 from ..coercion import safe_enum
 from ..const import (
     CONF_BASE_PHASE,
@@ -39,7 +40,7 @@ from ..engine import (
 from ..engine.psychrometrics import air_vpd_kpa
 from ..frontend import async_notify_frontend_update, async_sync_sidebar_dashboard
 from ..identifiers import entry_display_name
-from ..persistence import LastRunSummary, RunMetadata, compute_yield_grams_per_kwh
+from ..persistence import LastRunSummary, RunJournalEntry, RunMetadata, compute_yield_grams_per_kwh
 from ..runs.lifecycle import (
     UNSET,
     apply_finish_run,
@@ -51,6 +52,7 @@ from ..runs.lifecycle import (
     async_maybe_auto_export,
 )
 from ..runs.repository import runs_of
+from ..runs.snapshots import async_delete_snapshot_file, unreferenced_state_evicted_paths
 from ..settings_catalog import TUNING_BOUNDS
 from .config import (
     async_sync_room_exclusions_to_siblings,
@@ -156,6 +158,9 @@ async def async_select_phase_option(coord: KrautControlCoordinator, option: str)
     else:
         next_phase = GrowthPhase(option)
 
+    evicted_entries: list[RunJournalEntry] = []
+    evicted_paths: list[str] = []
+    primary_cam = primary_camera_entity_id(coord.entry.options)
     async with coord.tick_lock:
         prev_phase = apply_phase_change(
             coord.stored_state,
@@ -163,6 +168,8 @@ async def async_select_phase_option(coord: KrautControlCoordinator, option: str)
             next_phase=next_phase,
             custom_recipe_subentry_id=recipe_id,
             custom_recipe_name=recipe_name,
+            primary_camera_id=primary_cam,
+            evicted_journal_entries=evicted_entries,
         )
         if prev_phase is not next_phase:
             coord.emit_lifecycle_activity(
@@ -172,6 +179,9 @@ async def async_select_phase_option(coord: KrautControlCoordinator, option: str)
                 to_state=next_phase.value,
             )
         await coord.store.async_save(coord.stored_state)
+        evicted_paths = unreferenced_state_evicted_paths(evicted_entries, coord.stored_state)
+    for rel_path in evicted_paths:
+        await async_delete_snapshot_file(coord.hass, rel_path)
     coord.async_notify_journal_updated()
     await coord.async_refresh()
     async_notify_frontend_update(coord.hass, entry_id=coord.entry.entry_id, topic="config")
@@ -446,6 +456,9 @@ async def async_start_new_run(
 ) -> None:
     """Archive any active run (without clobbering post-harvest archives) and start a fresh run."""
     now = dt_util.utcnow()
+    evicted_entries: list[RunJournalEntry] = []
+    evicted_paths: list[str] = []
+    primary_cam = primary_camera_entity_id(coord.entry.options)
     async with coord.tick_lock:
         # Capture pre-reset counters/phase before apply_start_new_run clears them for export.
         prev_counters = coord.stored_state.counters
@@ -465,6 +478,8 @@ async def async_start_new_run(
             plant_count=plant_count,
             substrate_note=substrate_note,
             keep_phase_plan=keep_phase_plan,
+            primary_camera_id=primary_cam,
+            evicted_journal_entries=evicted_entries,
         )
         if coord.stored_state.operating_mode is OperatingMode.MANUAL:
             seed_missing_manual_targets(coord)
@@ -487,6 +502,9 @@ async def async_start_new_run(
             to_state=initial_phase.value,
         )
         await coord.store.async_save(coord.stored_state)
+        evicted_paths = unreferenced_state_evicted_paths(evicted_entries, coord.stored_state)
+    for rel_path in evicted_paths:
+        await async_delete_snapshot_file(coord.hass, rel_path)
     coord.async_notify_journal_updated()
     await coord.async_refresh()
     async_notify_frontend_update(coord.hass, entry_id=coord.entry.entry_id, topic="config")
@@ -533,6 +551,9 @@ async def async_sync_reconfigured_state(
 ) -> bool:
     """Apply reconfigured mode/phase/phase_day under ``tick_lock`` and persist."""
     now = dt_util.utcnow()
+    evicted_entries: list[RunJournalEntry] = []
+    evicted_paths: list[str] = []
+    primary_cam = primary_camera_entity_id(coord.entry.options)
     async with coord.tick_lock:
         prev_mode = coord.stored_state.operating_mode
         changed = apply_reconfigured_state(
@@ -543,6 +564,8 @@ async def async_sync_reconfigured_state(
             phase_day=phase_day,
             baseline=baseline,
             cancel_lights_on_shift=cancel_lights_on_shift,
+            primary_camera_id=primary_cam,
+            evicted_journal_entries=evicted_entries,
         )
         if changed:
             if coord.stored_state.operating_mode is OperatingMode.MANUAL:
@@ -553,7 +576,10 @@ async def async_sync_reconfigured_state(
             ):
                 _reset_climate_loop_for_target_switch(coord)
             await coord.store.async_save(coord.stored_state)
-        return changed
+            evicted_paths = unreferenced_state_evicted_paths(evicted_entries, coord.stored_state)
+    for rel_path in evicted_paths:
+        await async_delete_snapshot_file(coord.hass, rel_path)
+    return changed
 
 
 async def async_finish_run(
@@ -566,6 +592,9 @@ async def async_finish_run(
 ) -> LastRunSummary | None:
     """Finish the active cultivation run, archive telemetry, and enter Drying or Curing."""
     now = dt_util.utcnow()
+    evicted_entries: list[RunJournalEntry] = []
+    evicted_paths: list[str] = []
+    primary_cam = primary_camera_entity_id(coord.entry.options)
     async with coord.tick_lock:
         # Capture pre-reset counters/phase before apply_finish_run switches to post-harvest.
         prev_counters = coord.stored_state.counters
@@ -578,6 +607,8 @@ async def async_finish_run(
             next_phase=next_phase,
             notes=notes,
             dry_yield_grams=dry_yield_grams,
+            primary_camera_id=primary_cam,
+            evicted_journal_entries=evicted_entries,
         )
         if summary is not None:
             await async_maybe_auto_export(
@@ -596,6 +627,9 @@ async def async_finish_run(
             to_state=next_phase.value,
         )
         await coord.store.async_save(coord.stored_state)
+        evicted_paths = unreferenced_state_evicted_paths(evicted_entries, coord.stored_state)
+    for rel_path in evicted_paths:
+        await async_delete_snapshot_file(coord.hass, rel_path)
     coord.async_notify_journal_updated()
     await coord.async_refresh()
     async_notify_frontend_update(coord.hass, entry_id=coord.entry.entry_id, topic="config")
