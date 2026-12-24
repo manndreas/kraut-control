@@ -200,7 +200,7 @@ def collect_override_summary(
     latest_hold: datetime | None = None
     held_ids: list[str] = []
     for act in data.snapshot.actuators:
-        if act.manual_hold_until is not None and act.manual_hold_until > now_utc:
+        if act.is_manual_hold_active(now_utc) and act.manual_hold_until is not None:
             if latest_hold is None or act.manual_hold_until > latest_hold:
                 latest_hold = act.manual_hold_until
             eid = strip_actuator_role_prefix(act.actuator_id)

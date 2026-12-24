@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, time, timedelta
 from typing import Final, TypeIs
 
+from ..coercion import ensure_utc
 from ..const import (
     DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES,
     DEFAULT_PRE_DARK_PURGE_MINUTES,
@@ -342,7 +343,7 @@ def _cycle_anchors_for_shift(
     if _is_tz_aware(local_dt):
         cur_utc, anchor_utc, next_on_utc, _ = resolve_local_cycle_anchors(local_dt, current_time)
         return cur_utc, anchor_utc, next_on_utc
-    utc_ref = now_utc.astimezone(UTC) if now_utc.tzinfo is not None else now_utc.replace(tzinfo=UTC)
+    utc_ref = ensure_utc(now_utc)
     cur_utc, anchor_utc, next_on_utc, _ = resolve_local_cycle_anchors(utc_ref, current_time)
     return cur_utc, anchor_utc, next_on_utc
 

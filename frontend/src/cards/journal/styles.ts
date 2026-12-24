@@ -12,13 +12,6 @@ import { JOURNAL_BASE_STYLES, JOURNAL_RESPONSIVE_STYLES } from "./styles_base.ts
 import { JOURNAL_PANELS_STYLES } from "./styles_panels.ts";
 import { JOURNAL_TIMELINE_STYLES } from "./styles_timeline.ts";
 
-export {
-  JOURNAL_BASE_STYLES,
-  JOURNAL_PANELS_STYLES,
-  JOURNAL_RESPONSIVE_STYLES,
-  JOURNAL_TIMELINE_STYLES,
-};
-
 // Keep JOURNAL_RESPONSIVE_STYLES last so @container breakpoints and
 // prefers-reduced-motion override panels and timeline base rules.
 export const JOURNAL_CARD_STYLES: readonly CSSResult[] = [

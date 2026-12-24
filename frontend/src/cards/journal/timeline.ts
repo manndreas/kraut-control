@@ -690,7 +690,7 @@ export const DEFAULT_JOURNAL_FILTERS: Readonly<JournalFilterState> = {
 };
 
 /** True when `item` matches `searchQuery` across text, body, tags, cameras, and phase. */
-export function matchesTimelineSearch(item: JournalTimelineItem, searchQuery: string): boolean {
+function matchesTimelineSearch(item: JournalTimelineItem, searchQuery: string): boolean {
   if (!searchQuery) return true;
   const camLabels = (item.media || []).map((m) => m.camera_label).filter(Boolean);
   const hay = [
@@ -708,7 +708,7 @@ export function matchesTimelineSearch(item: JournalTimelineItem, searchQuery: st
 }
 
 /** True when `snap` matches `searchQuery` across phase, day, slot, note, camera, and tags. */
-export function matchesSnapshotSearch(snap: JournalSnapshotItem, searchQuery: string): boolean {
+function matchesSnapshotSearch(snap: JournalSnapshotItem, searchQuery: string): boolean {
   if (!searchQuery) return true;
   const hay = [
     snap.phase_label,

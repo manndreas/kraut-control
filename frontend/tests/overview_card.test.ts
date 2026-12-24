@@ -10,9 +10,7 @@ import {
   operatingModeIcon,
   overviewMetricStatusIcon,
   overviewStabilityIcon,
-  resolveOverviewAlertIcon,
   resolveOverviewAlertNavPath,
-  resolveOverviewCardTone,
   resolveOverviewTimers,
   shouldPollCameraPreview,
 } from "../src/cards/overview/helpers.ts";
@@ -20,6 +18,7 @@ import { KrautControlOverviewCard } from "../src/cards/overview/overview-card.ts
 import { STATUS_CARD_I18N } from "../src/generated/i18n/status_card.ts";
 import { resolveCameraPreviewUrl } from "../src/shared/camera.ts";
 import { formatCompactDecimal } from "../src/shared/format.ts";
+import { escalateStatusTone, resolveAlertMeta } from "../src/shared/status.ts";
 import type { GrowboxOverviewPayload } from "../src/types.ts";
 import { createMockHass, mountCard, settle } from "./dom_helper.ts";
 import { makeOverviewPayload } from "./fixtures/payloads.ts";
@@ -43,7 +42,7 @@ describe("overview pure helpers", () => {
       "orange",
     ],
   ] as const)("resolves card tone (%s + %j -> %s)", (baseTone, alerts, expected) => {
-    expect(resolveOverviewCardTone(baseTone, [...alerts])).toBe(expected);
+    expect(escalateStatusTone(baseTone, [...alerts])).toBe(expected);
   });
 
   it.each([
@@ -58,7 +57,7 @@ describe("overview pure helpers", () => {
     ["curing_burp_needed", "mdi:bottle-tonic-outline"],
     ["carbon_filter_replace", "mdi:air-filter"],
   ] as const)("maps alert kind %s -> %s", (kind, icon) => {
-    expect(resolveOverviewAlertIcon(kind)).toBe(icon);
+    expect(resolveAlertMeta(kind).icon).toBe(icon);
   });
 
   it.each([

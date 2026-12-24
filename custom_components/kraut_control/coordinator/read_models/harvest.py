@@ -71,26 +71,35 @@ def evaluate_coordinator_harvest_readiness(
         else (resolved_lung_env.relative_humidity_pct if resolved_lung_env is not None else None)
     )
 
-    harvest_key: tuple[object, ...] = (
-        coord.state_revision,
-        now_utc,
-        local_dt,
-        room_temp,
-        room_rh,
-    )
-    if cache.harvest_key == harvest_key and cache.harvest_value is not None:
-        return cache.harvest_value
-
     stored = coord.stored_state
     resolved_counters = (
         counters
         if counters is not None
         else (data.result.counters if data is not None else stored.counters)
     )
-    meta = stored.current_run_metadata
-    genetics = entry_genetics(meta.genetics_type or coord.entry.data.get(CONF_GENETICS_TYPE))
     resolved_cfg = cfg if cfg is not None else coord.build_controller_config()
     resolved_targets = targets if targets is not None else coord.build_effective_targets()
+    tick_completed_on = data.result.completed_lights_on_time if data is not None else None
+    harvest_key: tuple[object, ...] = (
+        coord.state_revision,
+        now_utc,
+        local_dt,
+        room_temp,
+        room_rh,
+        resolved_cfg.lights_on_time,
+        resolved_cfg.pre_dark_purge_minutes,
+        resolved_targets.hours_on,
+        resolved_targets.lock_light_off,
+        resolved_counters.run_started_at,
+        resolved_counters.phase_started_at,
+        resolved_counters.lights_on_shift,
+        tick_completed_on,
+    )
+    if cache.harvest_key == harvest_key and cache.harvest_value is not None:
+        return cache.harvest_value
+
+    meta = stored.current_run_metadata
+    genetics = entry_genetics(meta.genetics_type or coord.entry.data.get(CONF_GENETICS_TYPE))
     lung_sub = coord.lung_room_subentry
 
     view = compute_run_summary_view(

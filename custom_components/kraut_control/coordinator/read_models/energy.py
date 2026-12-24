@@ -153,7 +153,7 @@ def compute_run_energy_projection(
 ) -> RunEnergyProjection:
     """Compute the phase-aware run-cost forecast used by sensors and the run card."""
     energy = counters.energy
-    prior_key = _prior_rates_cache_key(genetics, run_history) if cache is not None else None
+    prior_key: tuple[object, ...] | None = None
     energy_key: tuple[object, ...] | None = None
     if cache is not None:
         if state_revision is not None:
@@ -171,6 +171,7 @@ def compute_run_energy_projection(
             ):
                 return cache.energy_value
         else:
+            prior_key = _prior_rates_cache_key(genetics, run_history)
             energy_key = (
                 now_utc,
                 active_phase.value,
@@ -198,7 +199,9 @@ def compute_run_energy_projection(
     phase_day = days_since(counters.phase_started_at, now_utc)
     completed_rates = collect_completed_phase_rates(phase_history)
 
-    if cache is not None and prior_key is not None:
+    if cache is not None:
+        if prior_key is None:
+            prior_key = _prior_rates_cache_key(genetics, run_history)
         if cache.prior_rates_key == prior_key and cache.prior_rates_value is not None:
             prior_rates = cache.prior_rates_value
         else:

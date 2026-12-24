@@ -5,7 +5,6 @@ from __future__ import annotations
 from .base import (
     AdapterWriteResult,
     HardwareAdapter,
-    SingleEntityAdapter,
     UiCapabilityKind,
     WriteGuardConfig,
 )
@@ -56,7 +55,6 @@ __all__ = [
     "RoomVentilationAdapter",
     "RoomVentilationSnapshot",
     "SelectActuatorAdapter",
-    "SingleEntityAdapter",
     "StartupGraceTracker",
     "SwitchActuatorAdapter",
     "SwitchedPowerAdapter",

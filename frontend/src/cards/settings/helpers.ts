@@ -70,7 +70,7 @@ export interface RailBucketSpec {
   readonly groupKeys: readonly string[];
 }
 
-export const RAIL_BUCKETS: readonly RailBucketSpec[] = [
+const RAIL_BUCKETS: readonly RailBucketSpec[] = [
   {
     id: "control",
     labelKey: "nav_section_control",
@@ -97,7 +97,7 @@ export interface SettingPairSpec {
   readonly secondLabelKey: SettingsCardI18nKey;
 }
 
-export const SETTING_PAIR_SPECS: readonly SettingPairSpec[] = [
+const SETTING_PAIR_SPECS: readonly SettingPairSpec[] = [
   {
     id: "exhaust_speed",
     firstKey: "min_exhaust_speed",
@@ -268,7 +268,7 @@ export function findSharedLungRoomForGroup(
 }
 
 /** Return all rows belonging to a growbox, excluding deduplicated shared Lung Room groups. */
-export function growboxOwnRows(
+function growboxOwnRows(
   box: SettingsGrowboxPayload,
   sharedLungRooms: readonly SharedLungRoomScope[],
 ): SettingsRowItem[] {

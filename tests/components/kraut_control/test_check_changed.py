@@ -63,6 +63,34 @@ def test_classify_changes_covers_global_python_docs_frontend_and_non_pr_events()
         "docs": False,
     }
 
+    # Shared browser-safe TS test fixtures trigger frontend + frontend_browser
+    assert check_changed.classify_changes(["frontend/tests/fixtures/payloads.ts"]) == {
+        "ha_meta": False,
+        "python": False,
+        "docs_only_py": False,
+        "frontend": True,
+        "frontend_browser": True,
+        "docs": False,
+    }
+
+    # Shared codegen helper triggers python + frontend; check_changed.py itself is global
+    assert check_changed.classify_changes(["tools/_codegen.py"]) == {
+        "ha_meta": False,
+        "python": True,
+        "docs_only_py": False,
+        "frontend": True,
+        "frontend_browser": False,
+        "docs": False,
+    }
+    assert check_changed.classify_changes(["tools/check_changed.py"]) == {
+        "ha_meta": True,
+        "python": True,
+        "docs_only_py": False,
+        "frontend": True,
+        "frontend_browser": True,
+        "docs": True,
+    }
+
     # Backend engine module triggers ha_meta + python only
     assert check_changed.classify_changes(
         ["custom_components/kraut_control/engine/controller.py"]

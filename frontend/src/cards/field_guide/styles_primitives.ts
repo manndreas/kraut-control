@@ -298,7 +298,8 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 8%, var(--kc-surface-card));
   }
   .fg-live-chip.is-ok {
-    border-color: color-mix(in srgb, var(--success-color, #43a047) 38%, var(--kc-divider));
+    border-color: color-mix(in srgb, var(--success-color, #43a047) 42%, var(--kc-divider));
+    background: color-mix(in srgb, var(--success-color, #43a047) 12%, var(--kc-surface-card));
   }
   .fg-live-chip.is-warn {
     border-color: color-mix(in srgb, var(--warning-color, #ffa600) 48%, transparent);

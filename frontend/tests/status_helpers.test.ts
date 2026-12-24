@@ -3,9 +3,7 @@ import { test } from "vitest";
 import {
   collectActiveAlerts,
   collectActiveTimers,
-  resolveAlertMeta,
   resolveAlertTooltip,
-  resolveEffectiveCardTone,
   shouldShowResumeAction,
 } from "../src/cards/status/helpers.ts";
 import { STATUS_CARD_I18N } from "../src/generated/i18n/status_card.ts";
@@ -15,7 +13,9 @@ import {
   formatRemainingCountdown,
   isRedundantSubtitle,
   resolveActionHintChip,
+  resolveAlertMeta,
   resolveClimateConflictChip,
+  escalateStatusTone as resolveEffectiveCardTone,
   resolveLimitedSettingsChip,
   resolveStatusPresentation,
 } from "../src/shared/status.ts";

@@ -15,12 +15,12 @@ import {
   formatSecondsShort,
   hasActiveIrrigationTimer,
   hasRelativeWateringTimestamp,
-  KrautControlIrrigationCard,
   nextIntervalTargetIso,
   waterNowDisabledReason,
   zoneStatusIcon,
   zoneStatusTone,
-} from "../src/cards/irrigation/irrigation-card.ts";
+} from "../src/cards/irrigation/helpers.ts";
+import { KrautControlIrrigationCard } from "../src/cards/irrigation/irrigation-card.ts";
 import { IRRIGATION_CARD_I18N } from "../src/generated/i18n/irrigation_card.ts";
 import { dismissFallbackToast } from "../src/toast.ts";
 import type { HomeAssistant, IrrigationOverviewPayload } from "../src/types.ts";

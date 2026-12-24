@@ -93,7 +93,7 @@ export const CALC_SLIDER_LIST: readonly CalcSliderSpec[] = Object.values(CALC_SL
 
 export const VALID_CALC_KINDS: readonly CalculatorKey[] = ["dli", "vpd", "night", "ec"];
 
-export const DEFAULT_AI_SECTIONS = ["live_climate", "statistics", "hardware"] as const;
+const DEFAULT_AI_SECTIONS = ["live_climate", "statistics", "hardware"] as const;
 
 export const AI_MAX_PHOTOS = 3;
 export const AI_MAX_TURNS = 6;

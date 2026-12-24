@@ -5,17 +5,13 @@
  */
 
 import {
-  escalateStatusTone,
   formatRemainingCountdown,
   resolveAlertMeta,
   resolveStatusTimerMeta,
   type StatusLocaleStrings,
   type StatusTimerKind,
-  type StatusTone,
 } from "../../shared/status.ts";
 import type { HassEntityState, OverviewAlertKind, OverviewAlertSeverity } from "../../types.ts";
-
-export { escalateStatusTone as resolveEffectiveCardTone, resolveAlertMeta };
 
 export type StatusAlertSeverity = OverviewAlertSeverity;
 export type StatusAlertKind = OverviewAlertKind;
@@ -229,5 +225,3 @@ export function resolveAlertTooltip(
   }
   return labels.open_view;
 }
-
-export type { StatusTone };

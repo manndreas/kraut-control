@@ -59,50 +59,13 @@ import {
   tCard,
 } from "../shared.ts";
 import {
-  activeZoneDeadlineIso,
-  computeVwcGauge,
-  dailyBudgetTone,
-  effectivePulseSeconds,
   expiredActiveTimerKey,
-  formatDecimal,
-  formatIntervalRemaining,
-  formatLockoutReason,
-  formatRelativePast,
-  formatRemainingCountdown,
-  formatSecondsShort,
   hasActiveIrrigationTimer,
   hasRelativeWateringTimestamp,
   type IrrigationCardConfig,
-  nextIntervalTargetIso,
-  type VwcGaugeGeometry,
-  waterNowDisabledReason,
-  type ZoneTone,
-  zoneStatusIcon,
-  zoneStatusTone,
 } from "./helpers.ts";
 import { type IrrigationConfirmAction, renderIrrigationZone } from "./render_zone.ts";
 import { IRRIGATION_CARD_STYLES } from "./styles.ts";
-
-export type { IrrigationCardConfig, VwcGaugeGeometry, ZoneTone };
-export {
-  activeZoneDeadlineIso,
-  computeVwcGauge,
-  dailyBudgetTone,
-  effectivePulseSeconds,
-  expiredActiveTimerKey,
-  formatDecimal,
-  formatIntervalRemaining,
-  formatLockoutReason,
-  formatRelativePast,
-  formatRemainingCountdown,
-  formatSecondsShort,
-  hasActiveIrrigationTimer,
-  hasRelativeWateringTimestamp,
-  nextIntervalTargetIso,
-  waterNowDisabledReason,
-  zoneStatusIcon,
-  zoneStatusTone,
-};
 
 interface PendingConfirm {
   zoneId: string;

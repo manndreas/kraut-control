@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 
+import { KrautControlClimateChartCard } from "../src/cards/climate_chart/climate-chart-card.ts";
+import { buildClimatePlotModel } from "../src/cards/climate_chart/plot_model.ts";
 import {
   classifyMetricStatus,
   computeYDomain,
@@ -8,14 +10,12 @@ import {
   findNearestPointIndex,
   isRecorderUnavailableError,
   isTimestampDark,
-  KrautControlClimateChartCard,
   parseHistorySeries,
   parseStatisticsSeries,
   resolveDarkIntervals,
   splitLightAndDarkSegments,
   toEpochMs,
-} from "../src/cards/climate_chart/climate-chart-card.ts";
-import { buildClimatePlotModel } from "../src/cards/climate_chart/plot_model.ts";
+} from "../src/cards/climate_chart/series.ts";
 import type { ClimateChartPoint, ClimateTargetsPayload, HomeAssistant } from "../src/types.ts";
 import { createMockHass, mountCard, settle } from "./dom_helper.ts";
 

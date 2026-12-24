@@ -8,10 +8,10 @@ import {
   formatCountdownMinutes,
   formatLightLiveReadout,
   formatRampWindows,
-  KrautControlLightCycleCard,
   splitIntervalSegments,
   splitWindowSegments,
-} from "../src/cards/light_cycle/light-cycle-card.ts";
+} from "../src/cards/light_cycle/geometry.ts";
+import { KrautControlLightCycleCard } from "../src/cards/light_cycle/light-cycle-card.ts";
 import type { HomeAssistant, LightCyclePayload } from "../src/types.ts";
 import { createMockHass, mountCard, settle } from "./dom_helper.ts";
 import { makeLightCyclePayload } from "./fixtures/payloads.ts";

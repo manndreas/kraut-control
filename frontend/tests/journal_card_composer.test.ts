@@ -216,7 +216,6 @@ test("Lit Journal card enforces flowering dark-period guard in composer UI", asy
   assert.ok((guard.textContent || "").includes("Flowering dark period"));
   // Attaching an existing snapshot via the photo picker remains allowed during dark period
   assert.ok(root.querySelector('button[data-toggle-photo-picker="true"]'));
-  assert.equal(root.querySelector('button[data-photo-mode="latest"]'), null);
 });
 
 describe("Journal card run metadata, timeline/calendar, backdating, CRUD, snapshots, and export drawer", () => {
@@ -676,7 +675,7 @@ test("Lit Journal edit-run panel edits all fields, closes cleanly, handles error
   dismissFallbackToast();
 });
 
-test("Lit Journal composer handles night-guard notice, latest photo toggle, archived backdating, and all snapshot_status outcomes", async () => {
+test("Lit Journal composer handles night-guard notice, archived backdating, and all snapshot_status outcomes", async () => {
   const statusQueue: (string | undefined)[] = [
     "dark_period_flowering_guard",
     "dark_period_guard",
