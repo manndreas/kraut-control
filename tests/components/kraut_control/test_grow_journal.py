@@ -1251,9 +1251,11 @@ async def test_active_run_zip_and_snapshot_view_timelapse_generation(
 def test_journal_widget_helper_edge_cases() -> None:
     """Verify journal widget URL, timestamp sort, and archived primary timelapse helpers."""
     from custom_components.kraut_control.frontend.widgets.journal import (
-        _primary_archived_timelapse,
         _serialize_timeline_items,
         _snapshot_api_url,
+    )
+    from custom_components.kraut_control.runs.snapshot_service import (
+        find_persisted_archived_timelapse,
     )
 
     assert _snapshot_api_url("e1", None) is None
@@ -1273,10 +1275,17 @@ def test_journal_widget_helper_edge_cases() -> None:
         ),
     )
     assert (
-        _primary_archived_timelapse(run_named, primary_camera_id="camera.top")
+        find_persisted_archived_timelapse(
+            run_named.timelapse_paths, effective_cam_id="camera.top", is_primary=True
+        )
         == "snapshots/t/run_001/timelapse.gif"
     )
-    assert _primary_archived_timelapse(run_named) == "snapshots/t/run_001/timelapse.gif"
+    assert (
+        find_persisted_archived_timelapse(
+            run_named.timelapse_paths, effective_cam_id=None, is_primary=True
+        )
+        == "snapshots/t/run_001/timelapse.gif"
+    )
     run_primary_key = LastRunSummary(
         finished_at=now,
         total_days=20,
@@ -1285,7 +1294,12 @@ def test_journal_widget_helper_edge_cases() -> None:
         run_id="run-002",
         timelapse_paths=(("primary", "snapshots/t/run_002/timelapse.gif"),),
     )
-    assert _primary_archived_timelapse(run_primary_key) == "snapshots/t/run_002/timelapse.gif"
+    assert (
+        find_persisted_archived_timelapse(
+            run_primary_key.timelapse_paths, effective_cam_id=None, is_primary=True
+        )
+        == "snapshots/t/run_002/timelapse.gif"
+    )
 
 
 async def test_journal_widget_post_harvest_zip_live_dark_guard_and_multicam_timelapse(

@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
 
@@ -96,6 +97,34 @@ def rollover_daily_budget_if_needed(
     return True
 
 
+def irrigation_zone_config_from_subentry(sub: ConfigSubentry) -> IrrigationZoneConfig:
+    """Build an :class:`IrrigationZoneConfig` from a persisted irrigation-zone subentry."""
+    d = sub.data
+    return IrrigationZoneConfig(
+        zone_id=sub.subentry_id,
+        name=str(d.get(CONF_ZONE_NAME, sub.title)),
+        actuator_id=str(d.get(CONF_IRRIGATION_ACTUATOR, "")),
+        substrate=_safe_enum(
+            SubstrateType,
+            d.get(CONF_SUBSTRATE_TYPE),
+            SubstrateType.STANDARD_SOIL,
+        ),
+        mode=_safe_enum(
+            IrrigationMode,
+            d.get(CONF_IRRIGATION_MODE),
+            IrrigationMode.INTERVAL,
+        ),
+        interval_hours=_safe_float(d.get(CONF_INTERVAL_HOURS), DEFAULT_INTERVAL_HOURS),
+        pulse_seconds=_safe_float(d.get(CONF_PULSE_SECONDS), DEFAULT_PULSE_SECONDS),
+        max_pulse_watchdog_seconds=_safe_float(
+            d.get(CONF_MAX_PULSE_WATCHDOG_SECONDS), DEFAULT_MAX_PULSE_WATCHDOG_SECONDS
+        ),
+        daily_max_seconds=_safe_float(d.get(CONF_DAILY_MAX_SECONDS), DEFAULT_DAILY_MAX_SECONDS),
+        custom_vwc_low_pct=_opt_float(d.get(CONF_CUSTOM_VWC_LOW_PCT)),
+        custom_vwc_high_pct=_opt_float(d.get(CONF_CUSTOM_VWC_HIGH_PCT)),
+    )
+
+
 def evaluate_all_irrigation_zones(
     coordinator: KrautControlCoordinator,
     *,
@@ -111,30 +140,8 @@ def evaluate_all_irrigation_zones(
 
     for sub in coordinator.irrigation_zone_subentries:
         d = sub.data
-        act_id = str(d.get(CONF_IRRIGATION_ACTUATOR, ""))
-        cfg = IrrigationZoneConfig(
-            zone_id=sub.subentry_id,
-            name=str(d.get(CONF_ZONE_NAME, sub.title)),
-            actuator_id=act_id,
-            substrate=_safe_enum(
-                SubstrateType,
-                d.get(CONF_SUBSTRATE_TYPE),
-                SubstrateType.STANDARD_SOIL,
-            ),
-            mode=_safe_enum(
-                IrrigationMode,
-                d.get(CONF_IRRIGATION_MODE),
-                IrrigationMode.INTERVAL,
-            ),
-            interval_hours=_safe_float(d.get(CONF_INTERVAL_HOURS), DEFAULT_INTERVAL_HOURS),
-            pulse_seconds=_safe_float(d.get(CONF_PULSE_SECONDS), DEFAULT_PULSE_SECONDS),
-            max_pulse_watchdog_seconds=_safe_float(
-                d.get(CONF_MAX_PULSE_WATCHDOG_SECONDS), DEFAULT_MAX_PULSE_WATCHDOG_SECONDS
-            ),
-            daily_max_seconds=_safe_float(d.get(CONF_DAILY_MAX_SECONDS), DEFAULT_DAILY_MAX_SECONDS),
-            custom_vwc_low_pct=_opt_float(d.get(CONF_CUSTOM_VWC_LOW_PCT)),
-            custom_vwc_high_pct=_opt_float(d.get(CONF_CUSTOM_VWC_HIGH_PCT)),
-        )
+        cfg = irrigation_zone_config_from_subentry(sub)
+        act_id = cfg.actuator_id
 
         adapter = coordinator.adapters.get(act_id)
         act_snap = adapter.read_snapshot(now_utc=now_utc) if adapter is not None else None

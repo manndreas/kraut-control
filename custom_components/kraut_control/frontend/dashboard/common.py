@@ -63,6 +63,7 @@ def _loaded_entries(hass: HomeAssistant) -> list[KrautControlConfigEntry]:
 def _resolve_entry_in_list(
     loaded: list[KrautControlConfigEntry],
     *,
+    entry_id: str | None = None,
     growbox: str | None = None,
     entity_id: str | None = None,
     entity_reg: er.EntityRegistry | None = None,
@@ -70,6 +71,8 @@ def _resolve_entry_in_list(
     """Resolve one growbox entry from a pre-fetched ``loaded`` list."""
     if not loaded:
         return None
+    if entry_id is not None:
+        return next((item for item in loaded if item.entry_id == entry_id), None)
     if (
         entity_id
         and entity_reg is not None
@@ -102,12 +105,24 @@ def _resolve_entry_in_list(
     return None
 
 
-def _resolve_entry(
-    entries: list[KrautControlConfigEntry],
-    growbox: str | None,
+def _resolve_entry_for_widget(
+    hass: HomeAssistant,
+    *,
+    entry_id: str | None = None,
+    growbox: str | None = None,
+    entity_id: str | None = None,
 ) -> KrautControlConfigEntry | None:
-    """Resolve a growbox ConfigEntry by entry_id, case-insensitive name, or slug."""
-    return _resolve_entry_in_list(entries, growbox=growbox)
+    loaded = _loaded_entries(hass)
+    if not loaded:
+        return None
+    entity_reg = er.async_get(hass) if entity_id else None
+    return _resolve_entry_in_list(
+        loaded,
+        entry_id=entry_id,
+        growbox=growbox,
+        entity_id=entity_id,
+        entity_reg=entity_reg,
+    )
 
 
 def _build_shared_room_status_eids(
@@ -461,10 +476,6 @@ def _heading_badges(
     return badges
 
 
-def _camera_entity_id(entry: KrautControlConfigEntry) -> str | None:
-    return primary_camera_entity_id(entry.options)
-
-
 def _build_camera_card(
     entry: KrautControlConfigEntry,
     *,
@@ -474,7 +485,7 @@ def _build_camera_card(
     show_header: bool = True,
 ) -> dict[str, Any] | None:
     """Build the dedicated KrautControl Tent Camera card when a camera is configured."""
-    if _camera_entity_id(entry) is None:
+    if primary_camera_entity_id(entry.options) is None:
         return None
     card: dict[str, Any] = {
         "type": "custom:kraut-control-camera-card",

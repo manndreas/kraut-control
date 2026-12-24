@@ -6,10 +6,14 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+from homeassistant.config_entries import ConfigSubentry
+from homeassistant.core import HomeAssistant
+
 from ...coercion import days_since
-from ...const import CONF_GENETICS_TYPE
+from ...const import CONF_GENETICS_TYPE, DEFAULT_DRYING_EQUILIBRIUM_HOURS
 from ...engine import (
     PLAN_PHASES,
+    CuringContainerSnapshot,
     HarvestReadinessEvaluation,
     PersistentCounters,
     TrichomeSample,
@@ -17,6 +21,7 @@ from ...engine import (
     is_phase_plan_due,
     resolve_phase_plan_days,
 )
+from ...telemetry import read_curing_containers
 from .energy import entry_genetics
 
 if TYPE_CHECKING:
@@ -26,7 +31,7 @@ if TYPE_CHECKING:
         ZoneEnvironment,
     )
     from ...engine.models import PsychrometricMetrics
-    from .. import KrautControlCoordinator
+    from .. import GrowboxCoordinatorData, KrautControlCoordinator
 
 
 def evaluate_coordinator_harvest_readiness(
@@ -198,3 +203,54 @@ def evaluate_phase_plan_status(coord: KrautControlCoordinator) -> PhasePlanStatu
         overdue_days=overdue_days,
         phase_plan_days={phase.value: resolved[phase] for phase in PLAN_PHASES},
     )
+
+
+@dataclass(frozen=True, slots=True)
+class DryingEquilibriumDisplay:
+    """Clamped display progress for the Drying 60/60 equilibrium readiness counter."""
+
+    hours: float
+    target_hours: float
+    pct: float
+    ready: bool
+
+
+def resolve_drying_equilibrium_display(
+    *,
+    raw_hours: float,
+    reached: bool | None,
+) -> DryingEquilibriumDisplay:
+    """Compute clamped display progress so 24.0 / 24 h (100%) only shows once ready."""
+    safe_hours = max(0.0, raw_hours)
+    target = float(DEFAULT_DRYING_EQUILIBRIUM_HOURS)
+    ready = bool(reached) if reached is not None else (safe_hours >= target)
+    hours = round(safe_hours, 1)
+    if not ready and hours >= target:
+        hours = round(max(0.0, target - 0.1), 1)
+    pct = 100.0 if ready else min(99.9, round((safe_hours / target) * 100.0, 1))
+    return DryingEquilibriumDisplay(hours=hours, target_hours=target, pct=pct, ready=ready)
+
+
+def collect_curing_container_states(
+    hass: HomeAssistant,
+    coord: KrautControlCoordinator,
+    data: GrowboxCoordinatorData | None,
+    now_utc: datetime,
+) -> list[tuple[ConfigSubentry, CuringContainerSnapshot, bool]]:
+    """Resolve live snapshots and burp-needed flags for all configured curing containers."""
+    snap_by_id: dict[str, CuringContainerSnapshot] = (
+        {c.container_id: c for c in data.snapshot.curing_containers} if data is not None else {}
+    )
+    burp_ids = set(data.result.curing_burp_container_ids) if data is not None else set()
+    rows: list[tuple[ConfigSubentry, CuringContainerSnapshot, bool]] = []
+    for sub in coord.curing_container_subentries:
+        snap = snap_by_id.get(sub.subentry_id)
+        if snap is None:
+            snap = read_curing_containers(hass, (sub,), now_utc=now_utc)[0]
+            burp_needed = (
+                snap.humidity_pct is not None and snap.humidity_pct >= snap.burp_alert_rh_pct
+            )
+        else:
+            burp_needed = sub.subentry_id in burp_ids
+        rows.append((sub, snap, burp_needed))
+    return rows

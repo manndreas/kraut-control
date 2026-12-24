@@ -1064,11 +1064,7 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
         CuringDryingPayload,
         CuringOverviewPayload,
     )
-    from custom_components.kraut_control.frontend.widgets.curing import _resolve_journal_path
     from custom_components.kraut_control.runs.journal_service import _recompute_curing_last_burped
-
-    # Unknown entry_id falls back to root dashboard path -> _resolve_journal_path returns None
-    assert _resolve_journal_path(hass, "nonexistent_entry_id") is None
 
     # Empty affected_ids is a safe no-op
     _recompute_curing_last_burped(coord.stored_state, ())

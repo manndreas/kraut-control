@@ -23,7 +23,7 @@ from .common import (
     _lookup_entity_id,
     _pack_tile_pair,
     _pack_variable_tiles,
-    _resolve_entry,
+    _resolve_entry_in_list,
     _scoped_entity_registry_cache,
     _short_entity_name,
     _tile_if_present,
@@ -348,7 +348,7 @@ def _build_lung_room_section(
                 labels["strategy_room_not_found"].format(room=room.strip())
             )
     elif growbox and growbox.strip():
-        gb_entry = _resolve_entry(lung_entries, growbox)
+        gb_entry = _resolve_entry_in_list(lung_entries, growbox=growbox)
         if gb_entry is None:
             return _fallback_grid_section(
                 labels["strategy_growbox_not_found"].format(growbox=growbox.strip())

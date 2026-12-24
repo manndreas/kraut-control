@@ -13,7 +13,7 @@ from ....coercion import safe_float
 from ....const import CONF_PPFD_SENSOR
 from ....coordinator.config import update_entry_in_place
 from ....engine import LightIntensityMode
-from ....i18n import format_number, format_unit, normalize_language, t_section
+from ....i18n import format_unit, t_section
 from ....identifiers import entry_display_name
 from ....models import KrautControlConfigEntry
 from ....settings_catalog import (
@@ -36,7 +36,7 @@ from ...schemas import (
     SettingsUpdateResultPayload,
 )
 from ...subscriptions import async_notify_frontend_update
-from ..common import _loaded_entries, _resolve_entry_for_widget
+from ..common import _loaded_entries, _resolve_entry_for_widget, resolve_widget_language
 
 _COUPLED_MIN_MAX_PAIRS: tuple[tuple[str, str], ...] = (
     ("min_exhaust_speed", "max_exhaust_speed"),
@@ -51,15 +51,7 @@ def resolve_target_entry(
     growbox: str | None = None,
 ) -> KrautControlConfigEntry | None:
     """Resolve a loaded growbox ConfigEntry by explicit ``entry_id`` or growbox name."""
-    loaded = _loaded_entries(hass)
-    if entry_id:
-        for entry in loaded:
-            if entry.entry_id == entry_id:
-                return entry
-        return None
-    if growbox:
-        return _resolve_entry_for_widget(hass, growbox=growbox)
-    return loaded[0] if loaded else None
+    return _resolve_entry_for_widget(hass, entry_id=entry_id or None, growbox=growbox)
 
 
 def read_current_option_scalar(
@@ -112,9 +104,8 @@ def format_scalar_value_display(
         enum_map: Mapping[str, str] = hub["enums"][enum_section]
         return enum_map.get(str(value), str(value))
     decimals = defn.decimals or 0
-    if key == "electricity_price_per_kwh":
-        return f"{format_number(float(value), lang, decimals=decimals)} {currency}/kWh"
-    return format_unit(float(value), defn.unit, lang, decimals=decimals)
+    unit = f"{currency}/kWh" if key == "electricity_price_per_kwh" else defn.unit
+    return format_unit(float(value), unit, lang, decimals=decimals)
 
 
 def _check_entry_preconditions(
@@ -397,7 +388,7 @@ async def async_import_settings_action(
     if entry is None:
         raise SettingValidationError("growbox_not_found", "Growbox not found.")
 
-    resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
+    resolved_lang = resolve_widget_language(hass, language)
     hub = t_section(resolved_lang, "settings_hub")
     currency = str(getattr(hass.config, "currency", None) or "EUR")
 

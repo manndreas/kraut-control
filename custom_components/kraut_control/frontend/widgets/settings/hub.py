@@ -18,7 +18,7 @@ from ....const import (
     DEFAULT_SHOW_FIELD_GUIDE,
 )
 from ....engine import ActuatorRole
-from ....i18n import format_number, normalize_language, t_or, t_section
+from ....i18n import format_number, t_or, t_section
 from ....identifiers import config_entry_unique_id, entity_unique_id, entry_display_name
 from ....models import KrautControlConfigEntry
 from ....settings_catalog import (
@@ -33,7 +33,13 @@ from ...schemas import (
     SettingsHintTone,
     SettingsRowItem,
 )
-from ..common import _loaded_entries, _resolve_entry_for_widget, resolve_limit_setting_key
+from ..common import (
+    _loaded_entries,
+    _not_found_empty_message,
+    _resolve_entry_in_list,
+    resolve_limit_setting_key,
+    resolve_widget_language,
+)
 from .groups_hardware import (
     build_appliances_group,
     build_auxiliary_safety_group,
@@ -280,7 +286,7 @@ def build_settings_catalog_response(
     scope: str | None = None,
 ) -> SettingsCatalogPayload:
     """Build the admin-only Settings Hub catalog payload across global & growbox tiers."""
-    resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
+    resolved_lang = resolve_widget_language(hass, language)
     hub = t_section(resolved_lang, "settings_hub")
     en_hub = t_section("en", "settings_hub")
     dash_labels = t_section(resolved_lang, "dashboard")
@@ -302,7 +308,7 @@ def build_settings_catalog_response(
 
     selected_entry: KrautControlConfigEntry | None = None
     if growbox and growbox.strip():
-        selected_entry = _resolve_entry_for_widget(hass, growbox=growbox)
+        selected_entry = _resolve_entry_in_list(loaded, growbox=growbox)
         if selected_entry is None:
             return {
                 "found": False,
@@ -310,9 +316,7 @@ def build_settings_catalog_response(
                 "scope": raw_scope,
                 "integration_url": INTEGRATION_SETTINGS_URL,
                 "growboxes": [],
-                "empty_message": dash_labels["strategy_growbox_not_found"].format(
-                    growbox=growbox.strip()
-                ),
+                "empty_message": _not_found_empty_message(growbox, dash_labels),
             }
 
     shared_room_tents: dict[str, list[str]] = {}

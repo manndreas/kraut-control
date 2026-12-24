@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from typing import Final, Literal, cast
 
@@ -51,8 +51,10 @@ from ..metrics import compute_run_summary_view, resolve_run_display_name
 from ..repository import runs_of
 from ..snapshots import (
     ProjectedRunMedia,
+    async_ensure_run_timelapse,
     async_generate_run_timelapses_by_camera,
     group_snapshot_paths_by_camera,
+    timelapse_rel_path_for_run,
     unique_run_media,
 )
 from .statistics import (
@@ -132,28 +134,61 @@ def _select_runs_for_export(
     ]
 
 
-async def _async_attach_export_timelapses(
+async def async_attach_export_timelapses(
     hass: HomeAssistant,
     *,
     growbox_name: str,
-    selected_runs: list[ExportRun],
+    selected_runs: Sequence[ExportRun],
     configured_cameras: Sequence[ConfiguredCamera] = (),
-) -> None:
+    ensure_fresh: bool = False,
+    timelapse_enabled: bool = True,
+) -> bool:
+    """Generate or refresh per-camera timelapses on export run dicts; return whether any rebuilt."""
+    if not timelapse_enabled:
+        for run_dict in selected_runs:
+            run_dict.pop("timelapse_paths", None)
+        return False
+    rebuilt_any = False
     for run_dict in selected_runs:
-        snaps = run_dict.get("snapshots") or []
-        if len(snaps) < 2:
-            continue
+        snaps = [s for s in (run_dict.get("snapshots") or ()) if isinstance(s, Mapping)]
         run_id_str = str(run_dict.get("run_id") or "run")
         groups = group_snapshot_paths_by_camera(snaps, configured_cameras=configured_cameras)
-        tl_map = await async_generate_run_timelapses_by_camera(
-            hass,
-            growbox_name=growbox_name,
-            run_id=run_id_str,
-            camera_groups=groups,
-            existing_map=run_dict.get("timelapse_paths"),
-        )
-        if tl_map:
-            run_dict["timelapse_paths"] = tl_map
+        if ensure_fresh:
+            tl_map: dict[str, str] = {}
+            for cam_id, is_primary, rel_paths in groups:
+                if len(rel_paths) < 2:
+                    continue
+                out_rel = timelapse_rel_path_for_run(
+                    growbox_name,
+                    run_id_str,
+                    camera_id=cam_id,
+                    is_primary=is_primary,
+                )
+                tl_rel, rebuilt = await async_ensure_run_timelapse(
+                    hass,
+                    growbox_name=growbox_name,
+                    run_id=run_id_str,
+                    snapshot_rel_paths=rel_paths,
+                    output_rel_path=out_rel,
+                )
+                if tl_rel is not None:
+                    tl_map[cam_id or "primary"] = tl_rel
+                rebuilt_any = rebuilt_any or rebuilt
+            if tl_map:
+                run_dict["timelapse_paths"] = tl_map
+            else:
+                run_dict.pop("timelapse_paths", None)
+        elif len(snaps) >= 2:
+            tl_map = await async_generate_run_timelapses_by_camera(
+                hass,
+                growbox_name=growbox_name,
+                run_id=run_id_str,
+                camera_groups=groups,
+                existing_map=run_dict.get("timelapse_paths"),
+            )
+            if tl_map:
+                run_dict["timelapse_paths"] = tl_map
+    return rebuilt_any
 
 
 def _merge_post_harvest_export_media(
@@ -545,7 +580,7 @@ async def async_build_growbox_export(
         else bool(entry.options.get(CONF_CAMERA_TIMELAPSE_GIF, DEFAULT_CAMERA_TIMELAPSE_GIF))
     )
     if want_timelapse:
-        await _async_attach_export_timelapses(
+        await async_attach_export_timelapses(
             hass,
             growbox_name=growbox_name,
             selected_runs=selected_runs,

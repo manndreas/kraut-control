@@ -1117,7 +1117,7 @@ async def test_delete_snapshot_and_streaming_zip_export(
         )
 
     # Archive plan duplicate basename disambiguation
-    dup_plan, dup_files = _build_media_archive_plan(
+    dup_files = _build_media_archive_plan(
         growbox_name="Tent",
         runs=[
             {
@@ -1132,6 +1132,7 @@ async def test_delete_snapshot_and_streaming_zip_export(
         ],
         allowed_paths={"snapshots/a/same.jpg", "snapshots/b/same.jpg"},
     )
+    dup_plan = dict(dup_files)
     assert dup_plan["snapshots/a/same.jpg"] == "photos/same.jpg"
     assert dup_plan["snapshots/b/same.jpg"] == "photos/same_2.jpg"
     assert len(dup_files) == 2
@@ -1394,7 +1395,7 @@ async def test_archived_snapshot_deletion_timelapse_regen_and_zip_plan(
         await coord.async_delete_journal_entry(entry_id="missing")
 
     # Duplicate 3x basenames disambiguate and journal-linked snapshots are included
-    plan3, files3 = _build_media_archive_plan(
+    files3 = _build_media_archive_plan(
         growbox_name="Edge Tent",
         runs=[
             {
@@ -1415,6 +1416,7 @@ async def test_archived_snapshot_deletion_timelapse_regen_and_zip_plan(
             "snapshots/d/j.jpg",
         },
     )
+    plan3 = dict(files3)
     assert plan3["snapshots/c/p.jpg"] == "photos/p_3.jpg"
     assert plan3["snapshots/d/j.jpg"] == "photos/j.jpg"
     assert len(files3) == 4
@@ -2082,12 +2084,12 @@ def test_plural_timelapse_and_zip_archive_edge_helpers(tmp_path: Path) -> None:
         _write_export_zip_to_tempfile,
     )
     from custom_components.kraut_control.frontend.widgets.journal import (
-        _primary_archived_timelapse,
         _serialize_timeline_items,
         _snapshot_api_url,
     )
     from custom_components.kraut_control.persistence import LastRunSummary
     from custom_components.kraut_control.runs.snapshot_service import (
+        find_persisted_archived_timelapse,
         update_archived_timelapse_fields,
     )
 
@@ -2142,10 +2144,17 @@ def test_plural_timelapse_and_zip_archive_edge_helpers(tmp_path: Path) -> None:
         ),
     )
     assert (
-        _primary_archived_timelapse(arch, primary_camera_id="camera.top")
+        find_persisted_archived_timelapse(
+            arch.timelapse_paths, effective_cam_id="camera.top", is_primary=True
+        )
         == "snapshots/t/run_001/timelapse.gif"
     )
-    assert _primary_archived_timelapse(arch) == "snapshots/t/run_001/timelapse.gif"
+    assert (
+        find_persisted_archived_timelapse(
+            arch.timelapse_paths, effective_cam_id=None, is_primary=True
+        )
+        == "snapshots/t/run_001/timelapse.gif"
+    )
 
     arch_prim = LastRunSummary(
         finished_at=now,
@@ -2154,7 +2163,12 @@ def test_plural_timelapse_and_zip_archive_edge_helpers(tmp_path: Path) -> None:
         total_energy_kwh=5.0,
         timelapse_paths=(("primary", "snapshots/t/run_001/timelapse.gif"),),
     )
-    assert _primary_archived_timelapse(arch_prim) == "snapshots/t/run_001/timelapse.gif"
+    assert (
+        find_persisted_archived_timelapse(
+            arch_prim.timelapse_paths, effective_cam_id=None, is_primary=True
+        )
+        == "snapshots/t/run_001/timelapse.gif"
+    )
 
     # Replacing "primary" key with explicit primary camera_id drops legacy "primary" key
     promoted = update_archived_timelapse_fields(
@@ -2198,7 +2212,7 @@ def test_plural_timelapse_and_zip_archive_edge_helpers(tmp_path: Path) -> None:
     assert untouched.timelapse_paths == arch.timelapse_paths
 
     # _build_media_archive_plan ignores non-mapping journal entries
-    plan, _entries = _build_media_archive_plan(
+    entries = _build_media_archive_plan(
         growbox_name="Helper Tent",
         runs=[
             {
@@ -2209,7 +2223,7 @@ def test_plural_timelapse_and_zip_archive_edge_helpers(tmp_path: Path) -> None:
         ],
         allowed_paths=set(),
     )
-    assert plan == {}
+    assert entries == []
 
     # _write_export_zip_to_tempfile skips symlinks & missing files, keeps default timelapse if packed
     export_dir = tmp_path / "exports"

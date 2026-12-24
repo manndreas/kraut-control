@@ -50,8 +50,8 @@ from .common import (
     _loaded_entries,
     _lookup_entity_id,
     _resolve_dashboard_nav_path,
-    _resolve_entry,
     _resolve_entry_dashboard_paths,
+    _resolve_entry_in_list,
     _scoped_entity_registry_cache,
     _subview_paths_for,
 )
@@ -482,7 +482,7 @@ def build_field_guide_payload(
         return build_field_guide_card_config(language=resolved_lang)
     # Promote the requested growbox to index 0 (default focus) while keeping other tents switchable.
     ordered = list(loaded_entries)
-    if growbox and (matched := _resolve_entry(ordered, growbox)) is not None:
+    if growbox and (matched := _resolve_entry_in_list(ordered, growbox=growbox)) is not None:
         ordered.remove(matched)
         ordered.insert(0, matched)
     entity_reg = er.async_get(hass)

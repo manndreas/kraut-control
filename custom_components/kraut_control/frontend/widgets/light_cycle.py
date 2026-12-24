@@ -5,7 +5,6 @@ from __future__ import annotations
 from datetime import datetime
 
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from ...adapters import HardwareAdapter
@@ -20,21 +19,14 @@ from ...engine import (
 )
 from ...engine.photoperiod import is_time_in_window
 from ...entity_state import is_state_unavailable
-from ...i18n import normalize_language, t_or, t_section
-from ...identifiers import entry_display_name
+from ...i18n import t_or
 from ..schemas import (
     LightCycleMode,
     LightCyclePayload,
     LightsOnShiftPayload,
     TransitionAction,
 )
-from .common import (
-    _build_entry_entity_map,
-    _format_hhmm,
-    _lookup_entity_id,
-    _not_found_empty_message,
-    _resolve_entry_for_widget,
-)
+from .common import _format_hhmm, resolve_widget_context
 
 
 def _serialize_lights_on_shift(
@@ -111,19 +103,18 @@ def build_light_cycle_response(
     entity_id: str | None = None,
 ) -> LightCyclePayload:
     """Build structured 24-hour light-cycle payload for ``kraut_control/light_cycle``."""
-    resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
-    dash_labels = t_section(resolved_lang, "dashboard")
-
-    entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
-    if entry is None:
+    ctx, resolved_lang, empty_msg = resolve_widget_context(
+        hass, language=language, growbox=growbox, entity_id=entity_id
+    )
+    if ctx is None:
         return {
             "found": False,
             "language": resolved_lang,
-            "empty_message": _not_found_empty_message(growbox, dash_labels),
+            "empty_message": empty_msg,
         }
 
-    coord = entry.runtime_data.coordinator
-    entity_reg = er.async_get(hass)
+    entry = ctx.entry
+    coord = ctx.coordinator
     now_utc = dt_util.utcnow()
     local_dt = dt_util.as_local(now_utc)
 
@@ -197,11 +188,10 @@ def build_light_cycle_response(
     cur_meta = coord.stored_state.current_run_metadata
     genetics_type = str(cur_meta.genetics_type or entry.data.get(CONF_GENETICS_TYPE, "photoperiod"))
 
-    entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
     return {
         "found": True,
         "entry_id": entry.entry_id,
-        "growbox": entry_display_name(entry),
+        "growbox": ctx.growbox,
         "language": resolved_lang,
         "phase": phase_val,
         "phase_label": phase_label,
@@ -209,18 +199,10 @@ def build_light_cycle_response(
         "has_grow_light": grow_light_eid is not None,
         "grow_light_entity_id": grow_light_eid,
         "is_dimmable": is_dimmable,
-        "status_entity_id": _lookup_entity_id(
-            entity_reg, entry.entry_id, "status", entity_map=entity_map
-        ),
-        "phase_entity_id": _lookup_entity_id(
-            entity_reg, entry.entry_id, "growth_phase", entity_map=entity_map
-        ),
-        "next_transition_entity_id": _lookup_entity_id(
-            entity_reg, entry.entry_id, "next_light_transition", entity_map=entity_map
-        ),
-        "quiet_hours_entity_id": _lookup_entity_id(
-            entity_reg, entry.entry_id, "quiet_hours_enabled", entity_map=entity_map
-        ),
+        "status_entity_id": ctx.entity_id("status"),
+        "phase_entity_id": ctx.entity_id("growth_phase"),
+        "next_transition_entity_id": ctx.entity_id("next_light_transition"),
+        "quiet_hours_entity_id": ctx.entity_id("quiet_hours_enabled"),
         "mode": mode,
         "is_lights_on": photo_win.is_lights_on,
         "actual_light_is_on": actual_light_is_on,

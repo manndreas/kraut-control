@@ -721,21 +721,19 @@ async def test_settings_catalog_edge_branches_binary_hardware_and_fallbacks(
 ) -> None:
     """Cover binary hardware, multi-tent all-off global, non-relevant limits, and helper edges."""
     from custom_components.kraut_control.frontend.widgets.settings import (
-        fmt_num_unit as _fmt_num_unit,
-    )
-    from custom_components.kraut_control.frontend.widgets.settings import (
         format_entity_list as _format_entity_list,
     )
     from custom_components.kraut_control.frontend.widgets.settings import (
         read_entity_id_list as _read_entity_id_list,
     )
+    from custom_components.kraut_control.i18n import format_unit
 
     en_hub = t_section("en", "settings_hub")
     assert _read_entity_id_list("sensor.one") == ["sensor.one"]
     assert _read_entity_id_list(None) == []
-    assert _fmt_num_unit(12.5, None, "en", decimals=1) == "12.5"
-    assert _fmt_num_unit(55.0, "%", "en", decimals=0) == "55%"
-    assert _fmt_num_unit(55.0, "%", "de", decimals=0) == "55\u00a0%"
+    assert format_unit(12.5, None, "en", decimals=1) == "12.5"
+    assert format_unit(55.0, "%", "en", decimals=0) == "55%"
+    assert format_unit(55.0, "%", "de", decimals=0) == "55\u00a0%"
     assert _format_entity_list(hass, [], en_hub) == en_hub["values"]["not_set"]
 
     hass.states.async_set("sensor.bin_t", "23.0")
@@ -1562,7 +1560,7 @@ async def test_subscription_scoping_startup_entry_id_and_exception_rerun_recover
         FRONTEND_TOPIC_CONFIG,
         FRONTEND_TOPIC_JOURNAL,
         FRONTEND_TOPIC_TICK,
-        _AsyncWidgetSubscription,
+        _WidgetSubscription,
         async_notify_frontend_update,
     )
 
@@ -1657,7 +1655,7 @@ async def test_subscription_scoping_startup_entry_id_and_exception_rerun_recover
         conn_all.subscriptions[102]()
         conn_implicit.subscriptions[103]()
 
-        # 2. _AsyncWidgetSubscription pre-populates target_entry_id before startup and recovers
+        # 2. _WidgetSubscription pre-populates target_entry_id before startup and recovers
         # after an exception when a rerun was requested mid-flight.
         first_started = asyncio.Event()
         release_first = asyncio.Event()
@@ -1673,11 +1671,11 @@ async def test_subscription_scoping_startup_entry_id_and_exception_rerun_recover
             return {"found": True, "entry_id": box_a.entry_id, "step": call_count}
 
         async_conn = _FakeWsConn(is_admin=True)
-        sub = _AsyncWidgetSubscription(
+        sub = _WidgetSubscription(
             hass,
             async_conn,  # type: ignore[arg-type]
             msg_id=201,
-            build_payload=_flaky_builder,
+            async_build_payload=_flaky_builder,
             topics=frozenset({FRONTEND_TOPIC_CONFIG}),
             resolve_target_entry_id=lambda: box_a.entry_id,
         )

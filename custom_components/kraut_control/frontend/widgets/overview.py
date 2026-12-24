@@ -7,7 +7,6 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from ...advisors.capabilities import is_grow_light_dimmable
@@ -15,21 +14,19 @@ from ...bindings import get_role_control
 from ...cameras import primary_camera_entity_id, resolve_configured_cameras
 from ...coercion import days_since as _days_since
 from ...coercion import opt_str as _opt_str
-from ...const import (
-    CONF_CONTAINER_HUMIDITY_SENSOR,
-    DEFAULT_DRYING_EQUILIBRIUM_HOURS,
-)
+from ...const import CONF_CONTAINER_HUMIDITY_SENSOR
 from ...coordinator.formatting import format_action_hint, format_mold_alert_detail
 from ...coordinator.read_models import (
     GrowboxAlertSnapshot,
+    collect_curing_container_states,
     collect_override_summary,
     evaluate_growbox_alerts,
+    resolve_drying_equilibrium_display,
     resolve_stability_summary,
 )
 from ...engine import (
     ActuatorRole,
     ControllerStatus,
-    CuringContainerSnapshot,
     EffectivePhaseTargets,
     GrowthPhase,
     is_manual_inspection_light_active,
@@ -39,19 +36,12 @@ from ...i18n import (
     format_int,
     format_number,
     format_percent,
-    normalize_language,
     t_or,
     t_section,
 )
-from ...identifiers import entry_display_name, friendly_entity_name, strip_actuator_role_prefix
-from ...models import KrautControlConfigEntry
+from ...identifiers import friendly_entity_name, strip_actuator_role_prefix
 from ...runs.snapshots import group_media_by_camera
-from ...telemetry import read_curing_containers
 from ..const import DASHBOARD_URL_PATH, LUNG_ROOMS_VIEW_PATH
-from ..dashboard.common import (
-    _resolve_entry_dashboard_paths,
-    _resolve_field_guide_nav_path,
-)
 from ..schemas import (
     GrowboxOverviewPayload,
     OverviewActionHintItem,
@@ -67,18 +57,12 @@ from ..schemas import (
     OverviewTimerItem,
     RunStabilityLevel,
 )
-from .common import (
-    _build_entry_entity_map,
-    _loaded_entries,
-    _lookup_entity_id,
-    _not_found_empty_message,
-    _resolve_entry_in_list,
-)
+from .common import WidgetContext, resolve_widget_context
 from .journal import _snapshot_api_url
 from .light_cycle import _read_light_telemetry
 
 if TYPE_CHECKING:
-    from ...coordinator import GrowboxCoordinatorData, KrautControlCoordinator
+    from ...coordinator import GrowboxCoordinatorData
 
 _SEVERITY_ORDER: dict[str, int] = {"error": 0, "warning": 1, "info": 2}
 
@@ -138,19 +122,17 @@ def _build_grouped_zone_alert(
 
 
 def _format_curing_burp_alert(
+    ctx: WidgetContext,
     *,
-    resolved_lang: str,
     status_labels: Mapping[str, str],
     overview_labels: Mapping[str, str],
     snapshot: GrowboxAlertSnapshot,
-    entry_id: str,
-    entity_reg: er.EntityRegistry,
-    entity_map: dict[str, str],
     navigation_path: str | None,
 ) -> OverviewAlertItem | None:
     """Format a single or grouped curing-jar burp warning alert from the domain snapshot."""
     if not snapshot.curing_burp_jars:
         return None
+    resolved_lang = ctx.language
     base_title = status_labels["alert_curing_burp_needed"]
     if len(snapshot.curing_burp_jars) == 1:
         jar = snapshot.curing_burp_jars[0]
@@ -186,13 +168,7 @@ def _format_curing_burp_alert(
         "severity": "warning",
         "title": title,
         "detail": detail,
-        "entity_id": _lookup_entity_id(
-            entity_reg,
-            entry_id,
-            "curing_burp_needed",
-            subentry_id=burp_sid,
-            entity_map=entity_map,
-        ),
+        "entity_id": ctx.entity_id("curing_burp_needed", subentry_id=burp_sid),
     }
     if navigation_path is not None:
         # Route to the tent view where the Curing card & 1-tap Log burp live.
@@ -201,20 +177,17 @@ def _format_curing_burp_alert(
 
 
 def _build_active_alerts(
+    ctx: WidgetContext,
     *,
-    resolved_lang: str,
     status_labels: Mapping[str, str],
     overview_labels: Mapping[str, str],
-    coord: KrautControlCoordinator,
-    entry_id: str,
-    entity_reg: er.EntityRegistry,
-    entity_map: dict[str, str],
     navigation_path: str | None,
     light_payload: OverviewLightPayload | None,
     data: GrowboxCoordinatorData | None,
 ) -> list[OverviewAlertItem]:
     """Format active P0/P1 growbox alerts from :func:`evaluate_growbox_alerts`."""
-    snapshot = evaluate_growbox_alerts(coord, data)
+    resolved_lang = ctx.language
+    snapshot = evaluate_growbox_alerts(ctx.coordinator, data)
     alerts: list[OverviewAlertItem] = []
 
     if snapshot.light_leak_codes:
@@ -227,9 +200,7 @@ def _build_active_alerts(
             if snapshot.lamp_on_in_guarded_dark
             else ""
         )
-        leak_eid = _lookup_entity_id(
-            entity_reg, entry_id, "dark_period_light_leak", entity_map=entity_map
-        )
+        leak_eid = ctx.entity_id("dark_period_light_leak")
         if leak_eid is None and snapshot.lamp_on_in_guarded_dark and light_payload is not None:
             leak_eid = light_payload.get("entity_id")
         alerts.append(
@@ -253,9 +224,7 @@ def _build_active_alerts(
                 "severity": "error",
                 "title": status_labels["alert_device_fault"],
                 "detail": summary,
-                "entity_id": _lookup_entity_id(
-                    entity_reg, entry_id, "device_fault", entity_map=entity_map
-                ),
+                "entity_id": ctx.entity_id("device_fault"),
             }
         )
 
@@ -273,9 +242,7 @@ def _build_active_alerts(
                     dew_point_spread_c=mold.dew_point_spread_c,
                     min_dew_point_spread_c=mold.min_dew_point_spread_c,
                 ),
-                "entity_id": _lookup_entity_id(
-                    entity_reg, entry_id, "condensation_risk", entity_map=entity_map
-                ),
+                "entity_id": ctx.entity_id("condensation_risk"),
             }
         )
 
@@ -294,13 +261,7 @@ def _build_active_alerts(
                 dew_point_spread_c=room_mold.dew_point_spread_c,
                 min_dew_point_spread_c=room_mold.min_dew_point_spread_c,
             ),
-            "entity_id": _lookup_entity_id(
-                entity_reg,
-                entry_id,
-                "lung_room_mold_risk",
-                subentry_id=lung_sid,
-                entity_map=entity_map,
-            ),
+            "entity_id": ctx.entity_id("lung_room_mold_risk", subentry_id=lung_sid),
         }
         if navigation_path is not None:
             # Absolute dashboard URL so standalone overview cards navigate cleanly.
@@ -316,13 +277,7 @@ def _build_active_alerts(
             "detail": t_or(
                 resolved_lang, f"repairs.lockout_reasons.{lock.lockout_key}", lock.lockout_key
             ),
-            "entity_id": _lookup_entity_id(
-                entity_reg,
-                entry_id,
-                "irrigation_lockout",
-                subentry_id=lock.subentry_id,
-                entity_map=entity_map,
-            ),
+            "entity_id": ctx.entity_id("irrigation_lockout", subentry_id=lock.subentry_id),
         }
         if navigation_path is not None:
             # Route to the tent view where the guarded Reset lockout action lives.
@@ -338,13 +293,7 @@ def _build_active_alerts(
                 zones=[
                     (
                         z.zone_name,
-                        _lookup_entity_id(
-                            entity_reg,
-                            entry_id,
-                            "irrigation_status",
-                            subentry_id=z.subentry_id,
-                            entity_map=entity_map,
-                        ),
+                        ctx.entity_id("irrigation_status", subentry_id=z.subentry_id),
                     )
                     for z in snapshot.leak_sensor_unavailable_zones
                 ],
@@ -361,13 +310,7 @@ def _build_active_alerts(
                 zones=[
                     (
                         z.zone_name,
-                        _lookup_entity_id(
-                            entity_reg,
-                            entry_id,
-                            "reservoir_nutrient_drift",
-                            subentry_id=z.subentry_id,
-                            entity_map=entity_map,
-                        ),
+                        ctx.entity_id("reservoir_nutrient_drift", subentry_id=z.subentry_id),
                     )
                     for z in snapshot.reservoir_drift_zones
                 ],
@@ -382,21 +325,16 @@ def _build_active_alerts(
                 "severity": "warning",
                 "title": status_labels["alert_sensor_degraded"],
                 "detail": "",
-                "entity_id": _lookup_entity_id(
-                    entity_reg, entry_id, "sensor_degraded", entity_map=entity_map
-                ),
+                "entity_id": ctx.entity_id("sensor_degraded"),
             }
         )
 
     if (
         burp_alert := _format_curing_burp_alert(
-            resolved_lang=resolved_lang,
+            ctx,
             status_labels=status_labels,
             overview_labels=overview_labels,
             snapshot=snapshot,
-            entry_id=entry_id,
-            entity_reg=entity_reg,
-            entity_map=entity_map,
             navigation_path=navigation_path,
         )
     ) is not None:
@@ -412,9 +350,7 @@ def _build_active_alerts(
                 max=format_int(wear.max_hours, resolved_lang),
                 pct=round(wear.wear_pct),
             ),
-            "entity_id": _lookup_entity_id(
-                entity_reg, entry_id, "carbon_filter_wear_hours", entity_map=entity_map
-            ),
+            "entity_id": ctx.entity_id("carbon_filter_wear_hours"),
         }
         if navigation_path is not None:
             # Route directly to Run & Journal where the Run & Maintenance reset control lives.
@@ -430,21 +366,18 @@ def _build_active_alerts(
 
 
 def _build_status_payload(
-    hass: HomeAssistant,
+    ctx: WidgetContext,
     *,
-    resolved_lang: str,
     status_labels: Mapping[str, str],
-    coord: KrautControlCoordinator,
-    entry_id: str,
-    entity_reg: er.EntityRegistry,
-    entity_map: dict[str, str],
     now_utc: datetime,
     targets: EffectivePhaseTargets,
     photo_is_lights_on: bool,
     data: GrowboxCoordinatorData | None,
 ) -> OverviewStatusPayload:
     """Serialize controller status, P0-P4 priority, active overrides, and countdown timers."""
-    stored = coord.stored_state
+    hass = ctx.hass
+    resolved_lang = ctx.language
+    stored = ctx.coordinator.stored_state
     timers: list[OverviewTimerItem] = []
 
     maint_until = stored.maintenance_pause_until
@@ -453,9 +386,7 @@ def _build_status_payload(
             {
                 "kind": "maintenance_pause",
                 "ends_at_utc": maint_until.isoformat(),
-                "entity_id": _lookup_entity_id(
-                    entity_reg, entry_id, "maintenance_pause_ends_at", entity_map=entity_map
-                ),
+                "entity_id": ctx.entity_id("maintenance_pause_ends_at"),
             }
         )
 
@@ -488,9 +419,7 @@ def _build_status_payload(
             {
                 "kind": "manual_hold",
                 "ends_at_utc": latest_hold.isoformat(),
-                "entity_id": _lookup_entity_id(
-                    entity_reg, entry_id, "manual_hold_ends_at", entity_map=entity_map
-                ),
+                "entity_id": ctx.entity_id("manual_hold_ends_at"),
             }
         )
 
@@ -558,26 +487,25 @@ def _build_status_payload(
 
 
 def _build_light_summary(
-    hass: HomeAssistant,
+    ctx: WidgetContext,
     *,
-    entry: KrautControlConfigEntry,
-    coord: KrautControlCoordinator,
     photo_is_lights_on: bool,
     now_utc: datetime,
 ) -> OverviewLightPayload | None:
     """Serialize compact grow-light photoperiod summary when a grow light is configured."""
-    grow_light_eid = get_role_control(entry.data, ActuatorRole.GROW_LIGHT)
+    grow_light_eid = get_role_control(ctx.entry.data, ActuatorRole.GROW_LIGHT)
     if grow_light_eid is None:
         return None
 
+    coord = ctx.coordinator
     light_adapter = coord.adapters.get(grow_light_eid)
     is_dimmable = (
         light_adapter.ui_capability_kind() == "variable"
         if light_adapter is not None
-        else is_grow_light_dimmable(hass, grow_light_eid)
+        else is_grow_light_dimmable(ctx.hass, grow_light_eid)
     )
     actual_is_on, is_unavailable, level_pct, _, _ = _read_light_telemetry(
-        hass, coord.adapters, grow_light_eid, now_utc
+        ctx.hass, coord.adapters, grow_light_eid, now_utc
     )
     # Never silently substitute scheduled state when actual hardware state could not be read.
     if actual_is_on is None:
@@ -593,42 +521,27 @@ def _build_light_summary(
 
 
 def _build_curing_summary(
-    hass: HomeAssistant,
+    ctx: WidgetContext,
     *,
-    coord: KrautControlCoordinator,
-    entry_id: str,
-    entity_reg: er.EntityRegistry,
-    entity_map: dict[str, str],
     data: GrowboxCoordinatorData | None,
     now_utc: datetime,
 ) -> OverviewCuringPayload | None:
     """Serialize compact curing jar humidity range for the meta footer when jars exist."""
-    jar_subentries = coord.curing_container_subentries
-    if not jar_subentries:
+    container_rows = collect_curing_container_states(ctx.hass, ctx.coordinator, data, now_utc)
+    if not container_rows:
         return None
-
-    snap_by_id: dict[str, CuringContainerSnapshot] = {}
-    if data is not None:
-        snap_by_id = {c.container_id: c for c in data.snapshot.curing_containers}
-    burp_ids = set(data.result.curing_burp_container_ids) if data is not None else set()
 
     humidities: list[float] = []
     burp_count = 0
     first_eid: str | None = None
     first_burp_eid: str | None = None
-    for sub in jar_subentries:
+    for sub, snap, jar_burp in container_rows:
         sid = sub.subentry_id
-        snap = snap_by_id.get(sid)
-        if snap is None:
-            snap = read_curing_containers(hass, (sub,), now_utc=now_utc)[0]
-            jar_burp = snap.humidity_pct is not None and snap.humidity_pct >= snap.burp_alert_rh_pct
-        else:
-            jar_burp = sid in burp_ids
         if snap.humidity_pct is not None:
             humidities.append(round(snap.humidity_pct, 1))
-        jar_eid = _lookup_entity_id(
-            entity_reg, entry_id, "curing_jar_humidity", subentry_id=sid, entity_map=entity_map
-        ) or _opt_str(sub.data.get(CONF_CONTAINER_HUMIDITY_SENSOR))
+        jar_eid = ctx.entity_id("curing_jar_humidity", subentry_id=sid) or _opt_str(
+            sub.data.get(CONF_CONTAINER_HUMIDITY_SENSOR)
+        )
         if first_eid is None and jar_eid is not None:
             first_eid = jar_eid
         if jar_burp:
@@ -637,7 +550,7 @@ def _build_curing_summary(
                 first_burp_eid = jar_eid
 
     return {
-        "container_count": len(jar_subentries),
+        "container_count": len(container_rows),
         "burp_needed_count": burp_count,
         "min_rh_pct": min(humidities) if humidities else None,
         "max_rh_pct": max(humidities) if humidities else None,
@@ -653,30 +566,20 @@ def build_growbox_overview_response(
     entity_id: str | None = None,
 ) -> GrowboxOverviewPayload:
     """Build compact Mission-Control overview payload for ``overview-card``."""
-    resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
-    dash_labels = t_section(resolved_lang, "dashboard")
-    status_labels = t_section(resolved_lang, "status_card")
-    overview_labels = t_section(resolved_lang, "backend_widgets.overview")
-
-    loaded = _loaded_entries(hass)
-    entity_reg = er.async_get(hass)
-    entry = _resolve_entry_in_list(
-        loaded,
-        growbox=growbox,
-        entity_id=entity_id,
-        entity_reg=entity_reg,
+    ctx, resolved_lang, empty_msg = resolve_widget_context(
+        hass, language=language, growbox=growbox, entity_id=entity_id
     )
-    if entry is None:
+    if ctx is None:
         return {
             "found": False,
             "language": resolved_lang,
-            "empty_message": _not_found_empty_message(growbox, dash_labels),
+            "empty_message": empty_msg,
         }
 
-    coord = entry.runtime_data.coordinator
-    entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
-    name = entry_display_name(entry)
-
+    status_labels = t_section(resolved_lang, "status_card")
+    overview_labels = t_section(resolved_lang, "backend_widgets.overview")
+    entry = ctx.entry
+    coord = ctx.coordinator
     stored = coord.stored_state
     data = coord.data
     active_phase = stored.active_phase
@@ -695,11 +598,9 @@ def build_growbox_overview_response(
         counters=counters,
     ).window
 
-    temp_eid = _lookup_entity_id(
-        entity_reg, entry.entry_id, "canopy_temperature", entity_map=entity_map
-    )
-    rh_eid = _lookup_entity_id(entity_reg, entry.entry_id, "canopy_humidity", entity_map=entity_map)
-    vpd_eid = _lookup_entity_id(entity_reg, entry.entry_id, "leaf_vpd", entity_map=entity_map)
+    temp_eid = ctx.entity_id("canopy_temperature")
+    rh_eid = ctx.entity_id("canopy_humidity")
+    vpd_eid = ctx.entity_id("leaf_vpd")
 
     temp_unavail = is_present_but_unavailable(hass, temp_eid)
     rh_unavail = is_present_but_unavailable(hass, rh_eid)
@@ -774,57 +675,26 @@ def build_growbox_overview_response(
     }
 
     light_payload = _build_light_summary(
-        hass,
-        entry=entry,
-        coord=coord,
+        ctx,
         photo_is_lights_on=photo_win.is_lights_on,
         now_utc=now_utc,
     )
 
     drying_payload: OverviewDryingPayload | None = None
     if active_phase is GrowthPhase.DRYING:
-        raw_eq_hours = max(0.0, counters.drying_equilibrium_hours)
-        eq_target = float(DEFAULT_DRYING_EQUILIBRIUM_HOURS)
-        eq_ready = (
-            bool(data.result.drying_equilibrium_reached)
-            if data is not None
-            else (raw_eq_hours >= eq_target)
+        eq = resolve_drying_equilibrium_display(
+            raw_hours=counters.drying_equilibrium_hours,
+            reached=data.result.drying_equilibrium_reached if data is not None else None,
         )
-        eq_hours = round(raw_eq_hours, 1)
-        # Never display 24/24 h while the unrounded engine counter has not reached readiness.
-        if not eq_ready and eq_hours >= eq_target:
-            eq_hours = round(max(0.0, eq_target - 0.1), 1)
         drying_payload = {
-            "equilibrium_hours": eq_hours,
-            "equilibrium_target_hours": eq_target,
-            "equilibrium_ready": eq_ready,
-            "entity_id": _lookup_entity_id(
-                entity_reg, entry.entry_id, "drying_equilibrium_ready", entity_map=entity_map
-            ),
+            "equilibrium_hours": eq.hours,
+            "equilibrium_target_hours": eq.target_hours,
+            "equilibrium_ready": eq.ready,
+            "entity_id": ctx.entity_id("drying_equilibrium_ready"),
         }
 
-    curing_payload = _build_curing_summary(
-        hass,
-        coord=coord,
-        entry_id=entry.entry_id,
-        entity_reg=entity_reg,
-        entity_map=entity_map,
-        data=data,
-        now_utc=now_utc,
-    )
-
-    sidebar_enabled, show_guide_tab, entry_paths = _resolve_entry_dashboard_paths(loaded)
-    view_path = entry_paths.get(entry.entry_id)
-    navigation_path = (
-        f"/{DASHBOARD_URL_PATH}/{view_path}"
-        if (sidebar_enabled and view_path is not None)
-        else None
-    )
-    field_guide_path = _resolve_field_guide_nav_path(
-        show_guide_tab=show_guide_tab,
-        standalone=True,
-        sidebar_enabled=sidebar_enabled,
-    )
+    curing_payload = _build_curing_summary(ctx, data=data, now_utc=now_utc)
+    nav = ctx.nav_paths()
 
     stability = resolve_stability_summary(
         data.result if data is not None else None,
@@ -856,36 +726,27 @@ def build_growbox_overview_response(
         "found": True,
         "language": resolved_lang,
         "entry_id": entry.entry_id,
-        "growbox": name,
-        "navigation_path": navigation_path,
-        "field_guide_path": field_guide_path,
+        "growbox": ctx.growbox,
+        "navigation_path": nav.view_path,
+        "field_guide_path": nav.field_guide_path,
         "phase": active_phase.value,
         "phase_label": t_or(resolved_lang, f"phases.{active_phase.value}", active_phase.value),
         "phase_day": _days_since(counters.phase_started_at, now_utc),
         "operating_mode": mode_val,
         "operating_mode_label": mode_label,
         "status": _build_status_payload(
-            hass,
-            resolved_lang=resolved_lang,
+            ctx,
             status_labels=status_labels,
-            coord=coord,
-            entry_id=entry.entry_id,
-            entity_reg=entity_reg,
-            entity_map=entity_map,
             now_utc=now_utc,
             targets=targets,
             photo_is_lights_on=photo_win.is_lights_on,
             data=data,
         ),
         "alerts": _build_active_alerts(
-            resolved_lang=resolved_lang,
+            ctx,
             status_labels=status_labels,
             overview_labels=overview_labels,
-            coord=coord,
-            entry_id=entry.entry_id,
-            entity_reg=entity_reg,
-            entity_map=entity_map,
-            navigation_path=navigation_path,
+            navigation_path=nav.view_path,
             light_payload=light_payload,
             data=data,
         ),
@@ -900,21 +761,13 @@ def build_growbox_overview_response(
         "camera_entity_id": camera_eid,
         "last_snapshot_url": last_snapshot_url,
         "entities": {
-            "status": _lookup_entity_id(
-                entity_reg, entry.entry_id, "status", entity_map=entity_map
-            ),
+            "status": ctx.entity_id("status"),
             "temp": temp_eid,
             "rh": rh_eid,
             "vpd": vpd_eid,
-            "operating_mode": _lookup_entity_id(
-                entity_reg, entry.entry_id, "operating_mode", entity_map=entity_map
-            ),
-            "growth_phase": _lookup_entity_id(
-                entity_reg, entry.entry_id, "growth_phase", entity_map=entity_map
-            ),
-            "stability_score": _lookup_entity_id(
-                entity_reg, entry.entry_id, "stability_score", entity_map=entity_map
-            ),
+            "operating_mode": ctx.entity_id("operating_mode"),
+            "growth_phase": ctx.entity_id("growth_phase"),
+            "stability_score": ctx.entity_id("stability_score"),
         },
         "server_now_utc": now_utc.isoformat(),
     }

@@ -8,6 +8,7 @@ from .builder import (
     RUN_SELECTION_ALL,
     RUN_SELECTION_CURRENT,
     RUN_SELECTION_LATEST,
+    async_attach_export_timelapses,
     async_build_growbox_export,
 )
 from .csv_export import format_climate_csv
@@ -19,6 +20,7 @@ __all__ = [
     "RUN_SELECTION_ALL",
     "RUN_SELECTION_CURRENT",
     "RUN_SELECTION_LATEST",
+    "async_attach_export_timelapses",
     "async_build_growbox_export",
     "async_save_export_file",
     "build_ai_export_view",

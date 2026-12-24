@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import time
 from functools import lru_cache
@@ -15,7 +15,7 @@ from ....coercion import safe_float
 from ....coordinator.config import parse_time_value
 from ....engine import is_time_in_window
 from ....i18n import format_unit
-from ....identifiers import entity_unique_id
+from ....identifiers import entity_unique_id, friendly_entity_name
 from ....models import KrautControlConfigEntry
 from ....settings_catalog import (
     INTEGRATION_SETTINGS_URL,
@@ -34,7 +34,6 @@ from ...schemas import (
     SettingsRowItem,
     SettingsSelectOption,
 )
-from ..common import _friendly_name
 from .actions import format_scalar_value_display, read_current_option_scalar
 
 if TYPE_CHECKING:
@@ -98,17 +97,13 @@ def fmt_bool(value: bool, hub: Mapping[str, Any]) -> str:
     return vals["on"] if value else vals["off"]
 
 
-def fmt_num_unit(value: float, unit: str | None, lang: str, decimals: int = 1) -> str:
-    """Format a numeric value with an optional unit suffix."""
-    return format_unit(value, unit, lang, decimals=decimals)
-
-
-def format_entity_list(hass: HomeAssistant, entity_ids: list[str], hub: Mapping[str, Any]) -> str:
+def format_entity_list(
+    hass: HomeAssistant, entity_ids: Sequence[str], hub: Mapping[str, Any]
+) -> str:
     """Format entity IDs as comma-separated friendly names or a localized unset marker."""
     if not entity_ids:
         return str(hub["values"]["not_set"])
-    names = [_friendly_name(hass, eid) for eid in entity_ids]
-    return ", ".join(names)
+    return ", ".join(friendly_entity_name(hass, eid) for eid in entity_ids)
 
 
 def quiet_window_hint(
@@ -412,7 +407,7 @@ def build_live_number_row(
     ctx: EntryHubCtx,
     key: str,
     *,
-    source_mapping: Mapping[str, Any],
+    source_mapping: Mapping[str, Any] | None = None,
     subentry_id: str | None = None,
     decimals: int = 1,
     effective_hint: str | None = None,
@@ -424,7 +419,8 @@ def build_live_number_row(
     """Build a Settings Hub row backed by a live HA ``number`` entity."""
     desc = num_by_key()[key]
     defn = SETTING_DEFINITIONS_BY_KEY[key]
-    val = safe_float(source_mapping.get(desc.option_key), desc.default_value)
+    opts = source_mapping if source_mapping is not None else ctx.entry.options
+    val = safe_float(opts.get(desc.option_key), desc.default_value)
     is_mod = abs(val - desc.default_value) > 1e-6
     ctrl, disabled_hint = resolve_number_control(ctx, key, subentry_id=subentry_id)
     hint = effective_hint if effective_hint is not None else disabled_hint
@@ -436,8 +432,8 @@ def build_live_number_row(
         hub=ctx.hub,
         en_hub=ctx.en_hub,
         key=key,
-        value_display=fmt_num_unit(val, defn.unit, ctx.lang, decimals=decimals),
-        default_display=fmt_num_unit(desc.default_value, defn.unit, ctx.lang, decimals=decimals),
+        value_display=format_unit(val, defn.unit, ctx.lang, decimals=decimals),
+        default_display=format_unit(desc.default_value, defn.unit, ctx.lang, decimals=decimals),
         is_modified=is_mod,
         effective_hint=hint,
         effective_tone=tone,
@@ -452,7 +448,7 @@ def build_live_switch_row(
     ctx: EntryHubCtx,
     key: str,
     *,
-    source_mapping: Mapping[str, Any],
+    source_mapping: Mapping[str, Any] | None = None,
     subentry_id: str | None = None,
     effective_hint: str | None = None,
     effective_tone: SettingsHintTone | None = None,
@@ -461,7 +457,8 @@ def build_live_switch_row(
 ) -> SettingsRowItem:
     """Build a Settings Hub row backed by a live HA ``switch`` entity."""
     desc = switch_by_key()[key]
-    val = bool(source_mapping.get(desc.option_key, desc.default_value))
+    opts = source_mapping if source_mapping is not None else ctx.entry.options
+    val = bool(opts.get(desc.option_key, desc.default_value))
     is_mod = val != desc.default_value
     ctrl, disabled_hint = resolve_switch_control(ctx, key, subentry_id=subentry_id)
     hint = effective_hint if effective_hint is not None else disabled_hint
@@ -479,6 +476,89 @@ def build_live_switch_row(
         effective_hint=hint,
         effective_tone=tone,
         entity_control=ctrl,
+        sub_block_id=sub_block_id,
+        sub_block_label=sub_block_label,
+    )
+
+
+def build_live_select_row(
+    ctx: EntryHubCtx,
+    key: str,
+    *,
+    option_key: str,
+    default_value: str,
+    available_options: Sequence[str],
+    enum_section: str | None = None,
+    effective_hint: str | None = None,
+    effective_tone: SettingsHintTone | None = None,
+    inactive_group: SettingsInactiveGroup | None = None,
+) -> tuple[SettingsRowItem, str]:
+    """Build a Settings Hub row backed by a live HA ``select`` entity and return ``(row, value)``."""
+    labels: Mapping[str, str] = ctx.hub["enums"][enum_section or key]
+    raw_val = str(ctx.entry.options.get(option_key, default_value))
+    val = raw_val if raw_val in available_options else default_value
+
+    reg_item = ctx.reg_by_uid.get(entity_unique_id(ctx.entry.entry_id, key))
+    ctrl: SettingsEntityControl | None = None
+    disabled_hint: str | None = None
+    if reg_item is not None:
+        disabled = reg_item.disabled_by is not None
+        ctrl = {
+            "entity_id": reg_item.entity_id,
+            "domain": "select",
+            "options": [{"value": opt, "label": labels.get(opt, opt)} for opt in available_options],
+            "disabled_in_registry": disabled,
+            "default_value": default_value,
+        }
+        if disabled:
+            disabled_hint = str(ctx.hub["hints"]["entity_disabled_default"])
+
+    hint = disabled_hint or effective_hint
+    row = make_row(
+        ctx,
+        hub=ctx.hub,
+        en_hub=ctx.en_hub,
+        key=key,
+        value_display=labels.get(val, val),
+        default_display=labels.get(default_value, default_value),
+        is_modified=val != default_value,
+        effective_hint=hint,
+        effective_tone=effective_tone if disabled_hint is None else "info",
+        inactive_group=inactive_group,
+        entity_control=ctrl,
+    )
+    return row, val
+
+
+def build_entity_ref_row(
+    ctx: EntryHubCtx,
+    key: str,
+    entity_ids: str | Sequence[str],
+    *,
+    is_modified: bool = True,
+    row_id: str | None = None,
+    label_override: str | None = None,
+    sub_block_id: str | None = None,
+    sub_block_label: str | None = None,
+) -> SettingsRowItem:
+    """Build a read-only Settings Hub row summarizing one or more bound HA entity IDs."""
+    if isinstance(entity_ids, str):
+        value_display = friendly_entity_name(ctx.hass, entity_ids)
+        extra_kw = entity_ids
+    else:
+        eids = list(entity_ids)
+        value_display = format_entity_list(ctx.hass, eids, ctx.hub)
+        extra_kw = " ".join(eids)
+    return make_row(
+        ctx,
+        hub=ctx.hub,
+        en_hub=ctx.en_hub,
+        key=key,
+        row_id=row_id,
+        label_override=label_override,
+        value_display=value_display,
+        is_modified=is_modified,
+        extra_keywords=extra_kw,
         sub_block_id=sub_block_id,
         sub_block_label=sub_block_label,
     )

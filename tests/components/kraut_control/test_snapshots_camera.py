@@ -1247,7 +1247,6 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_journal
         ZoneKind,
     )
     from custom_components.kraut_control.frontend.export_zip_view import (
-        _async_prepare_zip_timelapses,
         _build_media_archive_plan,
         _write_export_zip_to_tempfile,
     )
@@ -1257,6 +1256,7 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_journal
     )
     from custom_components.kraut_control.runs.export import (
         RUN_SELECTION_CURRENT,
+        async_attach_export_timelapses,
         async_build_growbox_export,
         format_export_markdown,
     )
@@ -1574,15 +1574,16 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_journal
     )
     configured_cams = resolve_configured_cameras(entry.options)
     both_runs = list(export_both["runs"])
-    await _async_prepare_zip_timelapses(
+    await async_attach_export_timelapses(
         hass,
         growbox_name="MultiCam Tent",
-        runs_list=both_runs,
-        timelapse_enabled=True,
+        selected_runs=both_runs,
         configured_cameras=configured_cams,
+        ensure_fresh=True,
+        timelapse_enabled=True,
     )
     allowed_both = collect_entry_allowed_snapshot_paths(entry)
-    _pmap_both, file_entries_both = _build_media_archive_plan(
+    file_entries_both = _build_media_archive_plan(
         growbox_name="MultiCam Tent",
         runs=both_runs,
         allowed_paths=allowed_both,
@@ -1609,15 +1610,16 @@ async def test_multi_camera_scheduled_capture_guard_cooldowns_and_update_journal
         exclude_from_timelapse=True,
     )
     runs_list = list(export_after_excl["runs"])
-    await _async_prepare_zip_timelapses(
+    await async_attach_export_timelapses(
         hass,
         growbox_name="MultiCam Tent",
-        runs_list=runs_list,
-        timelapse_enabled=True,
+        selected_runs=runs_list,
         configured_cameras=configured_cams,
+        ensure_fresh=True,
+        timelapse_enabled=True,
     )
     allowed = collect_entry_allowed_snapshot_paths(entry)
-    _pmap, file_entries = _build_media_archive_plan(
+    file_entries = _build_media_archive_plan(
         growbox_name="MultiCam Tent",
         runs=runs_list,
         allowed_paths=allowed,

@@ -719,13 +719,13 @@ async def test_upload_media_excluded_from_export_timelapse_and_zip_multi_cam_spl
     assert groups[0][2] == [cam_1, cam_2]
 
     # Single-camera ZIP archive plan must NOT split into photos/camera_tent_top/ + photos/primary/.
-    photo_map, _entries = _build_media_archive_plan(
+    entries = _build_media_archive_plan(
         growbox_name="Upload Export Tent",
         runs=payload["runs"],
         allowed_paths={cam_1, cam_2, up_1},
         include_timelapse=False,
     )
-    assert photo_map == {
+    assert dict(entries) == {
         cam_1: "photos/cam1.jpg",
         cam_2: "photos/cam2.jpg",
         up_1: "photos/closeup_upload.jpg",

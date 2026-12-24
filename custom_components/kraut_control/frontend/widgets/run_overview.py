@@ -6,7 +6,6 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from ...advisors.capabilities import compute_live_growbox_power_watts, has_energy_data
@@ -24,6 +23,7 @@ from ...const import (
 from ...coordinator.read_models import (
     compute_carbon_filter_wear,
     compute_run_energy_projection,
+    entry_genetics,
     evaluate_coordinator_harvest_readiness,
     resolve_stability_summary,
 )
@@ -38,9 +38,7 @@ from ...engine import (
     is_phase_plan_due,
     resolve_phase_plan_days,
 )
-from ...i18n import normalize_language, t_or, t_section
-from ...identifiers import entry_display_name
-from ...models import KrautControlConfigEntry
+from ...i18n import t_or
 from ...persistence import StoredGrowboxState
 from ...runs.metrics import resolve_run_display_name
 from ..schemas import (
@@ -56,12 +54,7 @@ from ..schemas import (
     RunPhasePlanPayload,
     RunPhasePlanStatus,
 )
-from .common import (
-    _build_entry_entity_map,
-    _lookup_entity_id,
-    _not_found_empty_message,
-    _resolve_entry_for_widget,
-)
+from .common import WidgetContext, resolve_widget_context
 from .light_cycle import _serialize_lights_on_shift
 
 if TYPE_CHECKING:
@@ -124,20 +117,19 @@ def _build_role_energy_breakdown(
 
 
 def _build_energy_payload(
-    hass: HomeAssistant,
+    ctx: WidgetContext,
     *,
-    coord: KrautControlCoordinator,
-    entry: KrautControlConfigEntry,
-    entity_reg: er.EntityRegistry,
-    entity_map: dict[str, str],
     counters: PersistentCounters,
     now_utc: datetime,
     active_phase: GrowthPhase,
     genetics: GeneticsType,
     data: GrowboxCoordinatorData | None,
-    lang: str,
 ) -> RunEnergyPayload:
     """Serialize run/lifetime energy, costs, live wattage, and transparent forecast."""
+    hass = ctx.hass
+    coord = ctx.coordinator
+    entry = ctx.entry
+    lang = ctx.language
     price = max(
         0.0,
         safe_float(
@@ -211,18 +203,10 @@ def _build_energy_payload(
         "warmup_remaining_hours": warmup_remaining_h,
         "currency": currency,
         "tariff_per_kwh": round(price, 4),
-        "run_energy_entity_id": _lookup_entity_id(
-            entity_reg, entry.entry_id, "run_energy", entity_map=entity_map
-        ),
-        "lifetime_energy_entity_id": _lookup_entity_id(
-            entity_reg, entry.entry_id, "lifetime_energy", entity_map=entity_map
-        ),
-        "run_cost_entity_id": _lookup_entity_id(
-            entity_reg, entry.entry_id, "run_electricity_cost", entity_map=entity_map
-        ),
-        "projected_cost_entity_id": _lookup_entity_id(
-            entity_reg, entry.entry_id, "projected_run_electricity_cost", entity_map=entity_map
-        ),
+        "run_energy_entity_id": ctx.entity_id("run_energy"),
+        "lifetime_energy_entity_id": ctx.entity_id("lifetime_energy"),
+        "run_cost_entity_id": ctx.entity_id("run_electricity_cost"),
+        "projected_cost_entity_id": ctx.entity_id("projected_run_electricity_cost"),
     }
     if role_breakdown:
         payload["role_breakdown"] = role_breakdown
@@ -230,17 +214,15 @@ def _build_energy_payload(
 
 
 def _build_phase_plan_payload(
+    ctx: WidgetContext,
     *,
-    entry_id: str,
-    entity_reg: er.EntityRegistry,
-    entity_map: dict[str, str],
     stored: StoredGrowboxState,
     active_phase: GrowthPhase,
     phase_day: int,
     genetics: GeneticsType,
-    lang: str,
 ) -> RunPhasePlanPayload:
     """Serialize editable per-run phase-duration timeline and advisory due indicator."""
+    lang = ctx.language
     defaults = default_phase_plan_days(genetics)
     custom_map = stored.current_run_phase_plan
     resolved = resolve_phase_plan_days(genetics, custom_map)
@@ -294,22 +276,18 @@ def _build_phase_plan_payload(
         "is_custom": any(item["is_custom"] for item in items),
         "active_phase_due": active_due,
         "active_planned_days": active_planned,
-        "phase_plan_due_entity_id": _lookup_entity_id(
-            entity_reg, entry_id, "phase_plan_due", entity_map=entity_map
-        ),
+        "phase_plan_due_entity_id": ctx.entity_id("phase_plan_due"),
     }
 
 
 def _build_harvest_readiness_payload(
+    ctx: WidgetContext,
     *,
-    coord: KrautControlCoordinator,
-    entry_id: str,
-    entity_reg: er.EntityRegistry,
-    entity_map: dict[str, str],
     counters: PersistentCounters,
     now_utc: datetime,
 ) -> RunHarvestReadinessPayload | None:
     """Serialize advisory harvest readiness section during flowering (or when checks exist)."""
+    coord = ctx.coordinator
     local_dt = dt_util.as_local(now_utc)
     ev = evaluate_coordinator_harvest_readiness(
         coord,
@@ -369,22 +347,18 @@ def _build_harvest_readiness_payload(
         "drying_readiness_status": ev.drying_readiness.status,
         "drying_room_temp_c": ev.drying_readiness.temp_c,
         "drying_room_rh_pct": ev.drying_readiness.rh_pct,
-        "harvest_slot_entity_id": _lookup_entity_id(
-            entity_reg, entry_id, "harvest_slot_open", entity_map=entity_map
-        ),
+        "harvest_slot_entity_id": ctx.entity_id("harvest_slot_open"),
     }
 
 
 def _build_carbon_filter_payload(
+    ctx: WidgetContext,
     *,
-    entry: KrautControlConfigEntry,
-    entity_reg: er.EntityRegistry,
-    entity_map: dict[str, str],
     counters: PersistentCounters,
     data: GrowboxCoordinatorData | None,
 ) -> RunCarbonFilterPayload | None:
     """Serialize humidity-weighted carbon filter wear bar when exhaust + AKF are enabled."""
-    wear = compute_carbon_filter_wear(entry, counters)
+    wear = compute_carbon_filter_wear(ctx.entry, counters)
     if wear is None:
         return None
 
@@ -413,9 +387,7 @@ def _build_carbon_filter_payload(
         "status": status,
         "current_multiplier": multiplier,
         "canopy_rh_pct": canopy_rh,
-        "entity_id": _lookup_entity_id(
-            entity_reg, entry.entry_id, "carbon_filter_wear_hours", entity_map=entity_map
-        ),
+        "entity_id": ctx.entity_id("carbon_filter_wear_hours"),
     }
 
 
@@ -427,22 +399,18 @@ def build_run_overview_response(
     entity_id: str | None = None,
 ) -> RunOverviewPayload:
     """Build live run, stability, energy/cost, and carbon-filter payload for ``run-card``."""
-    resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
-    dash_labels = t_section(resolved_lang, "dashboard")
-
-    entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
-    if entry is None:
+    ctx, resolved_lang, empty_msg = resolve_widget_context(
+        hass, language=language, growbox=growbox, entity_id=entity_id
+    )
+    if ctx is None:
         return {
             "found": False,
             "language": resolved_lang,
-            "empty_message": _not_found_empty_message(growbox, dash_labels),
+            "empty_message": empty_msg,
         }
 
-    coord = entry.runtime_data.coordinator
-    entity_reg = er.async_get(hass)
-    entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
-    name = entry_display_name(entry)
-
+    entry = ctx.entry
+    coord = ctx.coordinator
     stored = coord.stored_state
     data = coord.data
     active_phase = stored.active_phase
@@ -463,11 +431,8 @@ def build_run_overview_response(
     phase_day = _days_since(counters.phase_started_at, now_utc)
     run_day = _days_since(counters.run_started_at, now_utc)
 
-    raw_gen = stored.current_run_metadata.genetics_type or entry.data.get(CONF_GENETICS_TYPE)
-    genetics = (
-        GeneticsType.AUTOFLOWER
-        if raw_gen == GeneticsType.AUTOFLOWER.value
-        else GeneticsType.PHOTOPERIOD
+    genetics = entry_genetics(
+        stored.current_run_metadata.genetics_type or entry.data.get(CONF_GENETICS_TYPE)
     )
 
     breakdown = data.result.stability_breakdown if data is not None else None
@@ -481,44 +446,31 @@ def build_run_overview_response(
 
     energy_payload = (
         _build_energy_payload(
-            hass,
-            coord=coord,
-            entry=entry,
-            entity_reg=entity_reg,
-            entity_map=entity_map,
+            ctx,
             counters=counters,
             now_utc=now_utc,
             active_phase=active_phase,
             genetics=genetics,
             data=data,
-            lang=resolved_lang,
         )
         if has_energy_data(coord, counters)
         else None
     )
 
     carbon_filter_payload = _build_carbon_filter_payload(
-        entry=entry,
-        entity_reg=entity_reg,
-        entity_map=entity_map,
+        ctx,
         counters=counters,
         data=data,
     )
     phase_plan_payload = _build_phase_plan_payload(
-        entry_id=entry.entry_id,
-        entity_reg=entity_reg,
-        entity_map=entity_map,
+        ctx,
         stored=stored,
         active_phase=active_phase,
         phase_day=phase_day,
         genetics=genetics,
-        lang=resolved_lang,
     )
     harvest_readiness_payload = _build_harvest_readiness_payload(
-        coord=coord,
-        entry_id=entry.entry_id,
-        entity_reg=entity_reg,
-        entity_map=entity_map,
+        ctx,
         counters=counters,
         now_utc=now_utc,
     )
@@ -531,7 +483,7 @@ def build_run_overview_response(
         "found": True,
         "language": resolved_lang,
         "entry_id": entry.entry_id,
-        "growbox": name,
+        "growbox": ctx.growbox,
         "run_id": stored.current_run_id,
         "run_name": raw_run_name,
         "display_name": display_name,
@@ -550,21 +502,11 @@ def build_run_overview_response(
         "harvest_readiness": harvest_readiness_payload,
         "lights_on_shift": lights_on_shift_payload,
         "entities": {
-            "status": _lookup_entity_id(
-                entity_reg, entry.entry_id, "status", entity_map=entity_map
-            ),
-            "growth_phase": _lookup_entity_id(
-                entity_reg, entry.entry_id, "growth_phase", entity_map=entity_map
-            ),
-            "phase_day": _lookup_entity_id(
-                entity_reg, entry.entry_id, "phase_day", entity_map=entity_map
-            ),
-            "run_day": _lookup_entity_id(
-                entity_reg, entry.entry_id, "run_day", entity_map=entity_map
-            ),
-            "stability_score": _lookup_entity_id(
-                entity_reg, entry.entry_id, "stability_score", entity_map=entity_map
-            ),
+            "status": ctx.entity_id("status"),
+            "growth_phase": ctx.entity_id("growth_phase"),
+            "phase_day": ctx.entity_id("phase_day"),
+            "run_day": ctx.entity_id("run_day"),
+            "stability_score": ctx.entity_id("stability_score"),
         },
         "server_now_utc": now_utc.isoformat(),
     }

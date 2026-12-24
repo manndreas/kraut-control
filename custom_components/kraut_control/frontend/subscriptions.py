@@ -66,106 +66,17 @@ def async_notify_frontend_update(
     async_dispatcher_send(hass, SIGNAL_FRONTEND_UPDATE, entry_id, topic)
 
 
-def _subscribe_widget_payload(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg_id: int,
-    *,
-    build_payload: Callable[[], Mapping[str, Any]],
-    topics: frozenset[FrontendUpdateTopic] = ALL_SUBSCRIPTION_TOPICS,
-    resolve_target_entry_id: Callable[[], str | None] | None = None,
-) -> None:
-    """Send initial payload and push coalesced changed updates until client unsubscribes."""
-    initial = build_payload()
-    target_entry_id = (
-        initial["entry_id"]
-        if isinstance(initial.get("entry_id"), str)
-        else (resolve_target_entry_id() if resolve_target_entry_id is not None else None)
-    )
-    last_digest: bytes | None = _payload_digest(initial)
-
-    pending_handle: asyncio.TimerHandle | None = None
-    active = True
-
-    @callback
-    def _flush() -> None:
-        nonlocal pending_handle, target_entry_id, last_digest
-        pending_handle = None
-        if not active:
-            return
-        try:
-            payload = build_payload()
-        except Exception:
-            _LOGGER.debug(
-                "Failed building WS push payload for subscription %s",
-                msg_id,
-                exc_info=True,
-            )
-            return
-        target_entry_id = (
-            payload["entry_id"]
-            if isinstance(payload.get("entry_id"), str)
-            else (resolve_target_entry_id() if resolve_target_entry_id is not None else None)
-        )
-        digest = _payload_digest(payload)
-        if digest == last_digest:
-            return
-        try:
-            connection.send_message(websocket_api.event_message(msg_id, payload))
-        except Exception:
-            _LOGGER.debug(
-                "Failed sending WS push payload for subscription %s",
-                msg_id,
-                exc_info=True,
-            )
-            return
-        last_digest = digest
-
-    @callback
-    def _on_signal(
-        updated_entry_id: str | None,
-        topic: str = FRONTEND_TOPIC_ALL,
-    ) -> None:
-        nonlocal pending_handle
-        if not _topic_matches(topic, topics):
-            return
-        # None on either side acts as a wildcard (global broadcast or unresolved growbox).
-        if (
-            target_entry_id is not None
-            and updated_entry_id is not None
-            and updated_entry_id != target_entry_id
-        ):
-            return
-        if pending_handle is None:
-            pending_handle = hass.loop.call_later(_COALESCE_DELAY_SECONDS, _flush)
-
-    unsub_dispatcher = async_dispatcher_connect(hass, SIGNAL_FRONTEND_UPDATE, _on_signal)
-
-    @callback
-    def _unsubscribe() -> None:
-        nonlocal active, pending_handle
-        active = False
-        if pending_handle is not None:
-            pending_handle.cancel()
-            pending_handle = None
-        unsub_dispatcher()
-
-    # HA WS protocol requires registering unsubscribe and sending result before any event.
-    connection.subscriptions[msg_id] = _unsubscribe
-    connection.send_result(msg_id)
-    connection.send_message(websocket_api.event_message(msg_id, initial))
-
-
-class _AsyncWidgetSubscription:
-    """Coalesced async push subscription with deduplication and safe disconnect teardown."""
+class _WidgetSubscription:
+    """Coalesced sync/async push subscription with deduplication and safe disconnect teardown."""
 
     def __init__(
         self,
         hass: HomeAssistant,
         connection: websocket_api.ActiveConnection,
         msg_id: int,
-        build_payload: Callable[[], Awaitable[Mapping[str, Any]]],
         *,
+        build_payload: Callable[[], Mapping[str, Any]] | None = None,
+        async_build_payload: Callable[[], Awaitable[Mapping[str, Any]]] | None = None,
         topics: frozenset[FrontendUpdateTopic] = ALL_SUBSCRIPTION_TOPICS,
         on_non_tick_signal: Callable[[], None] | None = None,
         resolve_target_entry_id: Callable[[], str | None] | None = None,
@@ -174,10 +85,11 @@ class _AsyncWidgetSubscription:
         self._connection = connection
         self._msg_id = msg_id
         self._build_payload = build_payload
+        self._async_build_payload = async_build_payload
         self._topics = topics
         self._on_non_tick_signal = on_non_tick_signal
         self._resolve_target_entry_id = resolve_target_entry_id
-        # Populate _target_entry_id before connecting so signals arriving during initial build
+        # Populate _target_entry_id upfront so signals arriving during initial build
         # are already scoped to the target growbox instead of acting as a wildcard.
         self._target_entry_id: str | None = (
             resolve_target_entry_id() if resolve_target_entry_id is not None else None
@@ -187,43 +99,62 @@ class _AsyncWidgetSubscription:
         self._inflight_task: asyncio.Task[None] | None = None
         self._rerun_requested = False
         self._active = True
-        self._unsub_dispatcher = async_dispatcher_connect(
-            hass, SIGNAL_FRONTEND_UPDATE, self._on_signal
-        )
+        self._unsub_dispatcher: Callable[[], None] | None = None
+
+    def _update_target_entry_id(self, payload: Mapping[str, Any]) -> None:
+        entry_id = payload.get("entry_id")
+        if isinstance(entry_id, str):
+            self._target_entry_id = entry_id
+        elif self._resolve_target_entry_id is not None:
+            self._target_entry_id = self._resolve_target_entry_id()
+        else:
+            self._target_entry_id = None
+
+    def _deliver_payload(self, payload: Mapping[str, Any]) -> None:
+        self._update_target_entry_id(payload)
+        digest = _payload_digest(payload)
+        if digest == self._last_digest:
+            return
+        try:
+            self._connection.send_message(websocket_api.event_message(self._msg_id, payload))
+        except Exception:
+            _LOGGER.debug(
+                "Failed sending WS push payload for subscription %s",
+                self._msg_id,
+                exc_info=True,
+            )
+            return
+        self._last_digest = digest
 
     def start(self) -> None:
         """Register unsubscribe hook, confirm subscription, and push initial payload."""
-        # Register unsubscribe and ack result before scheduling the initial event push.
+        # HA WS protocol requires registering unsubscribe and sending result before any event.
+        if self._build_payload is not None:
+            initial = self._build_payload()
+            self._update_target_entry_id(initial)
+            self._last_digest = _payload_digest(initial)
+            self._unsub_dispatcher = async_dispatcher_connect(
+                self._hass, SIGNAL_FRONTEND_UPDATE, self._on_signal
+            )
+            self._connection.subscriptions[self._msg_id] = self.unsubscribe
+            self._connection.send_result(self._msg_id)
+            self._connection.send_message(websocket_api.event_message(self._msg_id, initial))
+            return
+
+        self._unsub_dispatcher = async_dispatcher_connect(
+            self._hass, SIGNAL_FRONTEND_UPDATE, self._on_signal
+        )
         self._connection.subscriptions[self._msg_id] = self.unsubscribe
         self._connection.send_result(self._msg_id)
-        self._inflight_task = self._hass.async_create_task(self._run_push())
+        self._inflight_task = self._hass.async_create_task(self._run_async_push())
 
-    async def _run_push(self) -> None:
+    async def _run_async_push(self) -> None:
+        assert self._async_build_payload is not None
         try:
-            payload = await self._build_payload()
+            payload = await self._async_build_payload()
             if not self._active:
                 return
-            entry_id = payload.get("entry_id")
-            if isinstance(entry_id, str):
-                self._target_entry_id = entry_id
-            elif self._resolve_target_entry_id is not None:
-                self._target_entry_id = self._resolve_target_entry_id()
-            else:
-                self._target_entry_id = None
-            digest = _payload_digest(payload)
-            if digest != self._last_digest:
-                try:
-                    self._connection.send_message(
-                        websocket_api.event_message(self._msg_id, payload)
-                    )
-                except Exception:
-                    _LOGGER.debug(
-                        "Failed sending async WS push payload for subscription %s",
-                        self._msg_id,
-                        exc_info=True,
-                    )
-                    return
-                self._last_digest = digest
+            self._deliver_payload(payload)
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -240,22 +171,32 @@ class _AsyncWidgetSubscription:
                 self._schedule_coalesced()
 
     @callback
-    def _start_push(self) -> None:
+    def _flush(self) -> None:
         self._pending_handle = None
         if not self._active:
+            return
+        if self._build_payload is not None:
+            try:
+                payload = self._build_payload()
+            except Exception:
+                _LOGGER.debug(
+                    "Failed building WS push payload for subscription %s",
+                    self._msg_id,
+                    exc_info=True,
+                )
+                return
+            self._deliver_payload(payload)
             return
         if self._inflight_task is not None and not self._inflight_task.done():
             # Serialize async builds to avoid out-of-order pushes; rerun once current finishes.
             self._rerun_requested = True
             return
-        self._inflight_task = self._hass.async_create_task(self._run_push())
+        self._inflight_task = self._hass.async_create_task(self._run_async_push())
 
     @callback
     def _schedule_coalesced(self) -> None:
         if self._pending_handle is None and self._active:
-            self._pending_handle = self._hass.loop.call_later(
-                _COALESCE_DELAY_SECONDS, self._start_push
-            )
+            self._pending_handle = self._hass.loop.call_later(_COALESCE_DELAY_SECONDS, self._flush)
 
     @callback
     def _on_signal(
@@ -287,25 +228,29 @@ class _AsyncWidgetSubscription:
         if self._inflight_task is not None and not self._inflight_task.done():
             self._inflight_task.cancel()
         self._inflight_task = None
-        self._unsub_dispatcher()
+        if self._unsub_dispatcher is not None:
+            self._unsub_dispatcher()
+            self._unsub_dispatcher = None
 
 
-def _subscribe_async_widget_payload(
+def subscribe_widget_payload(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
     msg_id: int,
     *,
-    build_payload: Callable[[], Awaitable[Mapping[str, Any]]],
+    build_payload: Callable[[], Mapping[str, Any]] | None = None,
+    async_build_payload: Callable[[], Awaitable[Mapping[str, Any]]] | None = None,
     topics: frozenset[FrontendUpdateTopic] = ALL_SUBSCRIPTION_TOPICS,
     on_non_tick_signal: Callable[[], None] | None = None,
     resolve_target_entry_id: Callable[[], str | None] | None = None,
 ) -> None:
-    """Subscribe an async payload builder with coalesced updates and safe teardown."""
-    _AsyncWidgetSubscription(
+    """Subscribe a sync or async widget payload builder with coalescing and safe teardown."""
+    _WidgetSubscription(
         hass,
         connection,
         msg_id,
-        build_payload,
+        build_payload=build_payload,
+        async_build_payload=async_build_payload,
         topics=topics,
         on_non_tick_signal=on_non_tick_signal,
         resolve_target_entry_id=resolve_target_entry_id,

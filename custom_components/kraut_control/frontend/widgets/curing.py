@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING
 
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from ...coercion import days_since as _days_since
@@ -15,9 +14,12 @@ from ...const import (
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_TEMP_SENSOR,
     DEFAULT_CURING_JAR_MIN_RH_PCT,
-    DEFAULT_DRYING_EQUILIBRIUM_HOURS,
     DEFAULT_DRYING_EQUILIBRIUM_MAX_RH_PCT,
     DEFAULT_DRYING_EQUILIBRIUM_MIN_RH_PCT,
+)
+from ...coordinator.read_models import (
+    collect_curing_container_states,
+    resolve_drying_equilibrium_display,
 )
 from ...engine import (
     CuringContainerSnapshot,
@@ -26,30 +28,16 @@ from ...engine import (
     get_phase_profile,
 )
 from ...engine.counters import drying_equilibrium_state
-from ...i18n import normalize_language, t_or, t_section
-from ...identifiers import entry_display_name
-from ...telemetry import read_curing_containers
-from ..dashboard.common import (
-    _resolve_dashboard_nav_path,
-    _resolve_entry_dashboard_paths,
-    _subview_paths_for,
-)
+from ...i18n import t_or
 from ..schemas import (
     CuringClimateCheck,
     CuringContainerPayload,
     CuringDryingPayload,
     CuringEquilibriumState,
     CuringJarRhStatus,
-    CuringMetricCheckStatus,
     CuringOverviewPayload,
 )
-from .common import (
-    _build_entry_entity_map,
-    _loaded_entries,
-    _lookup_entity_id,
-    _not_found_empty_message,
-    _resolve_entry_for_widget,
-)
+from .common import WidgetContext, classify_band_value, resolve_widget_context
 
 if TYPE_CHECKING:
     from ...coordinator import GrowboxCoordinatorData
@@ -67,20 +55,7 @@ def _classify_climate_check(
     entity_id: str | None,
 ) -> CuringClimateCheck:
     """Serialize one compact drying 60/60 target-band climate check chip."""
-    low_r = round(low, 1)
-    high_r = round(high, 1)
-    status: CuringMetricCheckStatus
-    if value is None:
-        status = "unavailable"
-        rounded: float | None = None
-    else:
-        rounded = round(value, 1)
-        if rounded < low_r:
-            status = "low"
-        elif rounded > high_r:
-            status = "high"
-        else:
-            status = "ok"
+    rounded, low_r, high_r, status = classify_band_value(value, low=low, high=high, decimals=1)
     return {
         "value": rounded,
         "band": (low_r, high_r),
@@ -115,31 +90,20 @@ def _classify_jar_rh_status(
 
 
 def _build_drying_payload(
+    ctx: WidgetContext,
     *,
-    entity_reg: er.EntityRegistry,
-    entry_id: str,
-    entity_map: dict[str, str],
     phase_day: int,
     data: GrowboxCoordinatorData | None,
     stored_eq_hours: float,
     eff_targets: EffectivePhaseTargets,
 ) -> CuringDryingPayload:
     """Serialize Drying 60/60 equilibrium readiness and live target checks."""
-    raw_eq_hours = max(
-        0.0,
-        data.result.counters.drying_equilibrium_hours if data is not None else stored_eq_hours,
-    )
-    eq_target = float(DEFAULT_DRYING_EQUILIBRIUM_HOURS)
-    eq_ready = (
-        bool(data.result.drying_equilibrium_reached)
+    eq = resolve_drying_equilibrium_display(
+        raw_hours=data.result.counters.drying_equilibrium_hours
         if data is not None
-        else (raw_eq_hours >= eq_target)
+        else stored_eq_hours,
+        reached=data.result.drying_equilibrium_reached if data is not None else None,
     )
-    eq_hours = round(raw_eq_hours, 1)
-    # Never display 24.0 / 24 h (100%) while the unrounded engine counter has not reached readiness.
-    if not eq_ready and eq_hours >= eq_target:
-        eq_hours = round(max(0.0, eq_target - 0.1), 1)
-    eq_pct = 100.0 if eq_ready else min(99.9, round((raw_eq_hours / eq_target) * 100.0, 1))
 
     # Consume the engine's canonical flag so UI status never contradicts equilibrium resets.
     active_moisture_intervention = (
@@ -157,18 +121,8 @@ def _build_drying_payload(
     # Classify equilibrium against unrounded raw_rh_pct to match engine/tick_status.py exactly.
     eq_state: CuringEquilibriumState = drying_equilibrium_state(
         raw_rh_pct,
-        ready=eq_ready,
+        ready=eq.ready,
         active_moisture_intervention=active_moisture_intervention,
-    )
-
-    canopy_temp_eid = _lookup_entity_id(
-        entity_reg, entry_id, "canopy_temperature", entity_map=entity_map
-    )
-    canopy_rh_eid = _lookup_entity_id(
-        entity_reg, entry_id, "canopy_humidity", entity_map=entity_map
-    )
-    eq_eid = _lookup_entity_id(
-        entity_reg, entry_id, "drying_equilibrium_ready", entity_map=entity_map
     )
 
     # Drying runs 0/24 dark (is_lights_on=False), so the controller regulates against night_temp_c.
@@ -181,10 +135,10 @@ def _build_drying_payload(
     return {
         "drying_day": phase_day,
         "typical_days_band": _TYPICAL_DRYING_DAYS_BAND,
-        "equilibrium_hours": eq_hours,
-        "equilibrium_target_hours": eq_target,
-        "equilibrium_pct": eq_pct,
-        "equilibrium_ready": eq_ready,
+        "equilibrium_hours": eq.hours,
+        "equilibrium_target_hours": eq.target_hours,
+        "equilibrium_pct": eq.pct,
+        "equilibrium_ready": eq.ready,
         "equilibrium_state": eq_state,
         "equilibrium_rh_band": (eq_min_rh, eq_max_rh),
         "canopy_rh_pct": canopy_rh_pct,
@@ -193,24 +147,22 @@ def _build_drying_payload(
             low=temp_band.low,
             high=temp_band.high,
             unit="°C",
-            entity_id=canopy_temp_eid,
+            entity_id=ctx.entity_id("canopy_temperature"),
         ),
         "rh_check": _classify_climate_check(
             value=raw_rh_pct,
             low=rh_band.low,
             high=rh_band.high,
             unit="%",
-            entity_id=canopy_rh_eid,
+            entity_id=ctx.entity_id("canopy_humidity"),
         ),
-        "equilibrium_entity_id": eq_eid,
+        "equilibrium_entity_id": ctx.entity_id("drying_equilibrium_ready"),
     }
 
 
 def _serialize_container(
+    ctx: WidgetContext,
     *,
-    entity_reg: er.EntityRegistry,
-    entry_id: str,
-    entity_map: dict[str, str],
     sub: ConfigSubentry,
     snap: CuringContainerSnapshot,
     burp_needed: bool,
@@ -224,7 +176,7 @@ def _serialize_container(
     hum = round(raw_hum, 1) if raw_hum is not None else None
     temp = round(snap.temperature_c, 1) if snap.temperature_c is not None else None
     burp_threshold = round(snap.burp_alert_rh_pct, 1)
-    has_temp_sensor = _opt_str(sub.data.get(CONF_CONTAINER_TEMP_SENSOR)) is not None
+    temp_eid = _opt_str(sub.data.get(CONF_CONTAINER_TEMP_SENSOR))
 
     # Classify from raw_hum and canonical burp_needed so pill status never contradicts burp_needed.
     rh_status = _classify_jar_rh_status(
@@ -234,20 +186,15 @@ def _serialize_container(
         burp_needed=burp_needed,
     )
 
-    hum_eid = _lookup_entity_id(
-        entity_reg, entry_id, "curing_jar_humidity", subentry_id=sid, entity_map=entity_map
-    ) or _opt_str(sub.data.get(CONF_CONTAINER_HUMIDITY_SENSOR))
-    burp_eid = _lookup_entity_id(
-        entity_reg, entry_id, "curing_burp_needed", subentry_id=sid, entity_map=entity_map
+    hum_eid = ctx.entity_id("curing_jar_humidity", subentry_id=sid) or _opt_str(
+        sub.data.get(CONF_CONTAINER_HUMIDITY_SENSOR)
     )
-    temp_eid = _opt_str(sub.data.get(CONF_CONTAINER_TEMP_SENSOR))
-
     return {
         "container_id": sid,
         "name": snap.name,
         "humidity_pct": hum,
         "temperature_c": temp,
-        "has_temp_sensor": has_temp_sensor,
+        "has_temp_sensor": temp_eid is not None,
         "target_rh_band": (round(target_low, 1), round(target_high, 1)),
         "burp_alert_rh_pct": burp_threshold,
         "burp_needed": burp_needed,
@@ -255,24 +202,10 @@ def _serialize_container(
         "last_burped_at": last_burped_at,
         "entities": {
             "humidity": hum_eid,
-            "burp_needed": burp_eid,
+            "burp_needed": ctx.entity_id("curing_burp_needed", subentry_id=sid),
             "temperature": temp_eid,
         },
     }
-
-
-def _resolve_journal_path(hass: HomeAssistant, entry_id: str) -> str | None:
-    """Return the built-in KrautControl Grow Journal subview URL when sidebar dashboard is active."""
-    loaded = _loaded_entries(hass)
-    sidebar_enabled, _show_guide_tab, entry_paths = _resolve_entry_dashboard_paths(loaded)
-    if not sidebar_enabled or (view_path := entry_paths.get(entry_id)) is None:
-        return None
-    raw_journal_path, _ = _subview_paths_for(view_path)
-    return _resolve_dashboard_nav_path(
-        raw_journal_path,
-        standalone=True,
-        sidebar_enabled=sidebar_enabled,
-    )
 
 
 def build_curing_overview_response(
@@ -283,22 +216,18 @@ def build_curing_overview_response(
     entity_id: str | None = None,
 ) -> CuringOverviewPayload:
     """Build live drying 60/60 & curing containers payload for ``curing-card``."""
-    resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
-    dash_labels = t_section(resolved_lang, "dashboard")
-    entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
-    if entry is None:
+    ctx, resolved_lang, empty_msg = resolve_widget_context(
+        hass, language=language, growbox=growbox, entity_id=entity_id
+    )
+    if ctx is None:
         return {
             "found": False,
             "language": resolved_lang,
-            "empty_message": _not_found_empty_message(growbox, dash_labels),
+            "empty_message": empty_msg,
             "containers": [],
         }
 
-    coord = entry.runtime_data.coordinator
-    entity_reg = er.async_get(hass)
-    entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
-    name = entry_display_name(entry)
-
+    coord = ctx.coordinator
     stored = coord.stored_state
     data = coord.data
     active_phase = stored.active_phase
@@ -311,9 +240,7 @@ def build_curing_overview_response(
     drying_payload: CuringDryingPayload | None = None
     if active_phase is GrowthPhase.DRYING:
         drying_payload = _build_drying_payload(
-            entity_reg=entity_reg,
-            entry_id=entry.entry_id,
-            entity_map=entity_map,
+            ctx,
             phase_day=phase_day,
             data=data,
             stored_eq_hours=stored.counters.drying_equilibrium_hours,
@@ -327,63 +254,35 @@ def build_curing_overview_response(
         if (active_phase is GrowthPhase.CURING and not eff_targets.is_manual_targets)
         else get_phase_profile(GrowthPhase.CURING).target_rh_pct
     )
-    jar_subentries = coord.curing_container_subentries
-    snap_by_id: dict[str, CuringContainerSnapshot] = {}
-    if data is not None:
-        snap_by_id = {c.container_id: c for c in data.snapshot.curing_containers}
-    burp_ids = set(data.result.curing_burp_container_ids) if data is not None else set()
-
-    container_rows: list[tuple[ConfigSubentry, CuringContainerSnapshot, bool]] = []
-    for sub in jar_subentries:
-        snap = snap_by_id.get(sub.subentry_id)
-        if snap is None:
-            snap = read_curing_containers(hass, (sub,), now_utc=now_utc)[0]
-            burp_needed = (
-                snap.humidity_pct is not None and snap.humidity_pct >= snap.burp_alert_rh_pct
-            )
-        else:
-            burp_needed = (
-                sub.subentry_id in burp_ids
-                if data is not None
-                else (snap.humidity_pct is not None and snap.humidity_pct >= snap.burp_alert_rh_pct)
-            )
-        container_rows.append((sub, snap, burp_needed))
-
-    last_burped_by_id: dict[str, str] = {
-        sub.subentry_id: stored_ts.isoformat()
-        for sub, _, _ in container_rows
-        if (stored_ts := stored.curing_last_burped.get(sub.subentry_id)) is not None
-    }
-
+    container_rows = collect_curing_container_states(hass, coord, data, now_utc)
     containers: list[CuringContainerPayload] = [
         _serialize_container(
-            entity_reg=entity_reg,
-            entry_id=entry.entry_id,
-            entity_map=entity_map,
+            ctx,
             sub=sub,
             snap=snap,
             burp_needed=burp_needed,
             target_low=curing_target_band.low,
             target_high=curing_target_band.high,
-            last_burped_at=last_burped_by_id.get(sub.subentry_id),
+            last_burped_at=(
+                stored_ts.isoformat()
+                if (stored_ts := stored.curing_last_burped.get(sub.subentry_id)) is not None
+                else None
+            ),
         )
         for sub, snap, burp_needed in container_rows
     ]
 
-    status_eid = _lookup_entity_id(entity_reg, entry.entry_id, "status", entity_map=entity_map)
-    journal_path = _resolve_journal_path(hass, entry.entry_id)
-
     return {
         "found": True,
         "language": resolved_lang,
-        "entry_id": entry.entry_id,
-        "growbox": name,
+        "entry_id": ctx.entry.entry_id,
+        "growbox": ctx.growbox,
         "phase": active_phase.value,
         "phase_label": t_or(resolved_lang, f"phases.{active_phase.value}", active_phase.value),
         "phase_day": phase_day,
         "operating_mode": operating_mode.value,
-        "status_entity_id": status_eid,
-        "journal_path": journal_path,
+        "status_entity_id": ctx.entity_id("status"),
+        "journal_path": ctx.nav_paths().journal_path,
         "server_now_utc": now_utc.isoformat(),
         "drying": drying_payload,
         "containers": containers,

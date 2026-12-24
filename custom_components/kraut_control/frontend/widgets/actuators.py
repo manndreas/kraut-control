@@ -36,12 +36,8 @@ from ...engine import (
 )
 from ...engine.capacity import lung_room_role_load_key
 from ...entity_state import is_state_unavailable
-from ...i18n import format_number, normalize_language, t, t_or, t_section
-from ...identifiers import entry_display_name, strip_actuator_role_prefix
-from ..dashboard.common import (
-    _resolve_entry_dashboard_paths,
-    _resolve_field_guide_nav_path,
-)
+from ...i18n import format_percent, format_unit, t_or, t_section
+from ...identifiers import entity_unique_id, friendly_entity_name, strip_actuator_role_prefix
 from ..schemas import (
     ActuatorCapacityState,
     ActuatorControlState,
@@ -54,14 +50,9 @@ from ..schemas import (
     SensorPlacementKind,
 )
 from .common import (
-    _build_entry_entity_map,
-    _friendly_name,
-    _loaded_entries,
-    _lookup_entity_id,
-    _not_found_empty_message,
-    _resolve_entry_for_widget,
     read_tent_climate_probes,
     resolve_limit_setting_key,
+    resolve_widget_context,
 )
 
 _VALID_SCOPES: Final[frozenset[str]] = frozenset({"all", "tent", "lung_room"})
@@ -85,12 +76,6 @@ def _uis_speed_entity_id(adapter: HardwareAdapter) -> str | None:
     ):
         return adapter.control_adapter.actuator_id
     return None
-
-
-def _adapter_capability_kind(hass: HomeAssistant, adapter: HardwareAdapter) -> str:
-    """Classify an adapter's honest UI readout capability (``binary``, ``variable``, ``humidity``, ``temperature``)."""
-    del hass
-    return adapter.ui_capability_kind()
 
 
 def _read_vent_channel_pct(hass: HomeAssistant, entity_id: str) -> tuple[bool, float | None]:
@@ -137,16 +122,6 @@ def _read_vent_channel_pct(hass: HomeAssistant, entity_id: str) -> tuple[bool, f
     return True, None
 
 
-def _format_pct(value: float, lang: str) -> str:
-    """Format an integer percentage honoring locale spacing (``60%`` EN, ``60 %`` DE)."""
-    return f"{round(value)}{t(lang, 'format.percent_space')}%"
-
-
-def _format_temp(value: float, lang: str) -> str:
-    """Format a temperature setpoint with locale decimal separator (``24.5 °C`` / ``24,5 °C``)."""
-    return f"{format_number(value, lang)} °C"
-
-
 def _format_actual_state(
     hass: HomeAssistant,
     adapter: HardwareAdapter,
@@ -160,12 +135,12 @@ def _format_actual_state(
 ) -> str:
     if is_unavailable:
         return labels["state_unavailable"]
-    cap = capability if capability is not None else _adapter_capability_kind(hass, adapter)
+    cap = capability if capability is not None else adapter.ui_capability_kind()
     # Engine models shading engagement as on=closed / off=open.
     if adapter.role is ActuatorRole.SHADING_COVER:
         base = labels["state_closed"] if is_on else labels["state_open"]
         if cap == "variable" and is_on and level_pct is not None:
-            return f"{base} ({_format_pct(level_pct, lang)})"
+            return f"{base} ({format_percent(round(level_pct), lang, decimals=0)})"
         return base
     if not is_on:
         return labels["state_off"]
@@ -177,7 +152,7 @@ def _format_actual_state(
         return labels["state_on"]
     if cap == "temperature":
         if level_pct is not None:
-            return _format_temp(level_pct, lang)
+            return format_unit(level_pct, "°C", lang)
         return labels["state_on"]
     # AC Infinity UIS uses 0-10 discrete steps; prefer the raw entity step over pct / 10.
     if (uis_speed_eid := _uis_speed_entity_id(adapter)) is not None and level_pct is not None:
@@ -190,7 +165,7 @@ def _format_actual_state(
             raw_step = round(parsed_step) if math.isfinite(parsed_step) else round(level_pct / 10.0)
             return labels["state_step"].format(step=raw_step, pct=round(level_pct))
     if level_pct is not None:
-        return _format_pct(level_pct, lang)
+        return format_percent(round(level_pct), lang, decimals=0)
     return labels["state_on"]
 
 
@@ -206,7 +181,7 @@ def _format_target_state(
         return "—"
     if role is ActuatorRole.SHADING_COVER:
         if cmd.turn_on and capability == "variable" and cmd.level_pct is not None:
-            return f"{labels['state_closed']} ({_format_pct(cmd.level_pct, lang)})"
+            return f"{labels['state_closed']} ({format_percent(round(cmd.level_pct), lang, decimals=0)})"
         return labels["state_closed"] if cmd.turn_on else labels["state_open"]
     if cmd.preset_mode and capability != "binary":
         return cmd.preset_mode
@@ -220,10 +195,10 @@ def _format_target_state(
         return labels["state_on"]
     if capability == "temperature":
         if cmd.level_pct is not None:
-            return _format_temp(cmd.level_pct, lang)
+            return format_unit(cmd.level_pct, "°C", lang)
         return labels["state_on"]
     if cmd.level_pct is not None:
-        return _format_pct(cmd.level_pct, lang)
+        return format_percent(round(cmd.level_pct), lang, decimals=0)
     return labels["state_on"]
 
 
@@ -248,7 +223,7 @@ def _format_composite_vent_target(
             supply=round(target_supply_pct),
             extract=round(target_extract_pct),
         )
-    return _format_pct(target_supply_pct, lang)
+    return format_percent(round(target_supply_pct), lang, decimals=0)
 
 
 def _resolve_control_state(
@@ -405,20 +380,15 @@ def _resolve_limit_setting_entity_id(
     role: ActuatorRole,
     limit: LimitInfo,
     lung_subentry_id: str | None,
-    entity_map: dict[str, str],
+    entity_map: Mapping[str, str],
 ) -> str | None:
     """Resolve the CONFIG number/switch entity ID governing ``limit`` for one-tap more-info."""
+    del entity_reg
     key = resolve_limit_setting_key(role, limit, for_entity=True)
     if key is None or (role is ActuatorRole.ROOM_VENTILATION and lung_subentry_id is None):
         return None
     subentry_id = lung_subentry_id if role is ActuatorRole.ROOM_VENTILATION else None
-    return _lookup_entity_id(
-        entity_reg,
-        entry_id,
-        key,
-        subentry_id=subentry_id,
-        entity_map=entity_map,
-    )
+    return entity_map.get(entity_unique_id(entry_id, key, subentry_id=subentry_id))
 
 
 def _serialize_device_row(
@@ -463,8 +433,8 @@ def _serialize_device_row(
         hass, adapter, cmd=cmd, lang=lang
     )
 
-    capability = _adapter_capability_kind(hass, adapter)
-    display_name = adapter.display_name or _friendly_name(hass, adapter.actuator_id)
+    capability = adapter.ui_capability_kind()
+    display_name = adapter.display_name or friendly_entity_name(hass, adapter.actuator_id)
     actual_is_on = snap.is_on
     actual_label = _format_actual_state(
         hass,
@@ -651,16 +621,13 @@ def _build_tent_sensor_rows(
             elif not sample.is_available or sample.value is None:
                 val_label = labels["state_unavailable"]
             elif metric == "temp":
-                val_label = f"{format_number(sample.value, lang, decimals=1)} °C"
+                val_label = format_unit(sample.value, "°C", lang, decimals=1)
             else:
-                val_label = (
-                    f"{format_number(sample.value, lang, decimals=0)}"
-                    f"{t(lang, 'format.percent_space')}%"
-                )
+                val_label = format_percent(sample.value, lang, decimals=0)
             rows.append(
                 {
                     "entity_id": sample.sensor_id,
-                    "name": _friendly_name(hass, sample.sensor_id),
+                    "name": friendly_entity_name(hass, sample.sensor_id),
                     "metric": metric,
                     "placement": p_val,
                     "placement_label": t_or(lang, f"sensor_placements.{p_val}", p_val),
@@ -682,24 +649,26 @@ def build_actuator_overview_response(
     scope: str = "all",
 ) -> ActuatorOverviewPayload:
     """Build live regulated-device overview & exclusion state for ``kraut_control/actuator_overview``."""
-    resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
-    dash_labels = t_section(resolved_lang, "dashboard")
+    ctx, resolved_lang, empty_msg = resolve_widget_context(
+        hass, language=language, growbox=growbox, entity_id=entity_id
+    )
+    if ctx is None:
+        return {
+            "found": False,
+            "language": resolved_lang,
+            "empty_message": empty_msg,
+            "devices": [],
+        }
+
     card_labels = t_section(resolved_lang, "backend_widgets.actuators")
     clean_scope = scope.strip().lower() if isinstance(scope, str) else "all"
     if clean_scope not in _VALID_SCOPES:
         clean_scope = "all"
 
-    entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
-    if entry is None:
-        return {
-            "found": False,
-            "language": resolved_lang,
-            "empty_message": _not_found_empty_message(growbox, dash_labels),
-            "devices": [],
-        }
-
-    coord = entry.runtime_data.coordinator
-    entity_reg = er.async_get(hass)
+    entry = ctx.entry
+    coord = ctx.coordinator
+    entity_reg = ctx.entity_reg
+    entity_map = ctx.entity_map
     now_utc = dt_util.utcnow()
     data = coord.data
     operating_mode = coord.stored_state.operating_mode.value
@@ -722,7 +691,6 @@ def build_actuator_overview_response(
         if act_id:
             irr_zone_names[act_id] = str(irr_sub.data.get(CONF_ZONE_NAME, irr_sub.title))
 
-    entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
     lung_sub = coord.lung_room_subentry
     lung_subentry_id = lung_sub.subentry_id if lung_sub is not None else None
     relevant_limit_ids = (
@@ -770,13 +738,7 @@ def build_actuator_overview_response(
         str(lung_sub.data.get(CONF_ROOM_NAME, lung_sub.title)) if lung_sub is not None else None
     )
     lung_room_status_eid = (
-        _lookup_entity_id(
-            entity_reg,
-            entry.entry_id,
-            "lung_room_status",
-            subentry_id=lung_sub.subentry_id,
-            entity_map=entity_map,
-        )
+        ctx.entity_id("lung_room_status", subentry_id=lung_sub.subentry_id)
         if lung_sub is not None
         else None
     )
@@ -845,25 +807,16 @@ def build_actuator_overview_response(
         else []
     )
 
-    loaded_entries = _loaded_entries(hass)
-    sidebar_enabled, show_guide_tab, _entry_paths = _resolve_entry_dashboard_paths(loaded_entries)
-    field_guide_path = _resolve_field_guide_nav_path(
-        show_guide_tab=show_guide_tab,
-        standalone=True,
-        sidebar_enabled=sidebar_enabled,
-    )
-
+    nav = ctx.nav_paths()
     payload: ActuatorOverviewPayload = {
         "found": True,
         "entry_id": entry.entry_id,
-        "growbox": entry_display_name(entry),
+        "growbox": ctx.growbox,
         "language": resolved_lang,
         "operating_mode": operating_mode,
-        "status_entity_id": _lookup_entity_id(
-            entity_reg, entry.entry_id, "status", entity_map=entity_map
-        ),
+        "status_entity_id": ctx.entity_id("status"),
         "lung_room_status_entity_id": lung_room_status_eid,
-        "field_guide_path": field_guide_path,
+        "field_guide_path": nav.field_guide_path,
         "excluded_count": excluded_count,
         "manual_hold_count": manual_hold_count,
         "server_now_utc": now_utc.isoformat(),

@@ -11,6 +11,7 @@ from ....advisors.capabilities import (
     has_variable_exhaust_fan,
 )
 from ....bindings import (
+    DeviceBinding,
     collect_entry_power_sensors,
     get_role_binding,
     get_role_controls,
@@ -57,26 +58,24 @@ from ....engine import (
     OperatingMode,
     SensorPlacement,
 )
-from ....i18n import format_number, t, t_or, t_section
-from ....identifiers import custom_recipe_label, entity_unique_id
+from ....i18n import format_band, t, t_or, t_section
+from ....identifiers import custom_recipe_label, entity_unique_id, friendly_entity_name
 from ....settings_catalog import GROWBOX_GROUP_SPECS, SettingGroupSpec
 from ...schemas import (
-    SettingsEntityControl,
     SettingsGroupPayload,
     SettingsInactiveGroup,
     SettingsRowItem,
-    SettingsSelectOption,
 )
-from ..common import _friendly_name
 from .rows_live import (
     EntryHubCtx,
     build_catalog_scalar_row,
+    build_entity_ref_row,
     build_live_number_row,
+    build_live_select_row,
     build_live_switch_row,
     finalize_group,
     fmt_bool,
     fmt_hhmm_str,
-    format_entity_list,
     make_row,
     quiet_window_hint,
     read_entity_id_list,
@@ -85,6 +84,19 @@ from .rows_live import (
 GROUP_SPEC_BY_KEY: Final[dict[str, SettingGroupSpec]] = {
     spec.key: spec for spec in GROWBOX_GROUP_SPECS
 }
+
+
+def _binding_entity_ids(binding: DeviceBinding) -> list[str]:
+    return [
+        eid
+        for eid in (
+            binding.control,
+            binding.mode_select,
+            binding.power_switch,
+            binding.power_sensor,
+        )
+        if eid
+    ]
 
 
 def build_sensors_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
@@ -100,27 +112,11 @@ def build_sensors_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
     for eid, raw_p in placements.items():
         if isinstance(raw_p, str) and raw_p != SensorPlacement.CANOPY.value:
             p_label = placement_labels.get(raw_p, raw_p)
-            non_canopy.append(f"{_friendly_name(ctx.hass, str(eid))}: {p_label}")
+            non_canopy.append(f"{friendly_entity_name(ctx.hass, str(eid))}: {p_label}")
 
     rows = [
-        make_row(
-            ctx,
-            hub=ctx.hub,
-            en_hub=ctx.en_hub,
-            key="temp_sensors",
-            value_display=format_entity_list(ctx.hass, temp_ids, ctx.hub),
-            is_modified=False,
-            extra_keywords=" ".join(temp_ids),
-        ),
-        make_row(
-            ctx,
-            hub=ctx.hub,
-            en_hub=ctx.en_hub,
-            key="humidity_sensors",
-            value_display=format_entity_list(ctx.hass, rh_ids, ctx.hub),
-            is_modified=False,
-            extra_keywords=" ".join(rh_ids),
-        ),
+        build_entity_ref_row(ctx, "temp_sensors", temp_ids, is_modified=False),
+        build_entity_ref_row(ctx, "humidity_sensors", rh_ids, is_modified=False),
         make_row(
             ctx,
             hub=ctx.hub,
@@ -154,38 +150,24 @@ def build_light_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             add_hint_key="light_photoperiod",
         )
 
-    linked_eids = [
-        e
-        for e in (
-            light_binding.control,
-            light_binding.mode_select,
-            light_binding.power_switch,
-            light_binding.power_sensor,
-        )
-        if e
-    ]
     genetics_raw = str(entry.data.get(CONF_GENETICS_TYPE, GeneticsType.PHOTOPERIOD.value))
     gen_labels: Mapping[str, str] = ctx.hub["enums"]["genetics_type"]
 
     lights_on = fmt_hhmm_str(entry.data.get(CONF_LIGHTS_ON_TIME), DEFAULT_LIGHTS_ON_TIME)
     default_lights_on = fmt_hhmm_str(DEFAULT_LIGHTS_ON_TIME, DEFAULT_LIGHTS_ON_TIME)
     shift = coord.resolve_effective_photoperiod().active_shift
-    shift_hint: str | None = None
-    if shift is not None:
-        shift_hint = str(ctx.hub["hints"]["lights_on_shift_active"]).format(
+    shift_hint = (
+        str(ctx.hub["hints"]["lights_on_shift_active"]).format(
             current=shift.current_time.strftime("%H:%M"),
             target=shift.target_time.strftime("%H:%M"),
         )
+        if shift is not None
+        else None
+    )
 
     rows: list[SettingsRowItem] = [
-        make_row(
-            ctx,
-            hub=ctx.hub,
-            en_hub=ctx.en_hub,
-            key="grow_light",
-            value_display=format_entity_list(ctx.hass, linked_eids, ctx.hub),
-            is_modified=False,
-            extra_keywords=" ".join(linked_eids),
+        build_entity_ref_row(
+            ctx, "grow_light", _binding_entity_ids(light_binding), is_modified=False
         ),
         make_row(
             ctx,
@@ -205,71 +187,31 @@ def build_light_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             default_display=default_lights_on,
             is_modified=lights_on != default_lights_on,
             effective_hint=shift_hint,
-            effective_tone="info" if shift_hint else None,
         ),
     ]
 
     dimmable = has_dimmable_grow_light(coord)
     if dimmable:
-        rows.append(
-            build_live_number_row(
-                ctx, "max_light_intensity", source_mapping=entry.options, decimals=0
-            )
-        )
-        mode_labels: Mapping[str, str] = ctx.hub["enums"]["light_intensity_mode"]
-        mode_val = str(
-            entry.options.get(OPT_LIGHT_INTENSITY_MODE, LightIntensityMode.MANUAL_PERCENT.value)
-        )
         avail_modes = [
             LightIntensityMode.MANUAL_PERCENT.value,
             LightIntensityMode.PHASE_PRESET.value,
         ]
         if entry.options.get(CONF_PPFD_SENSOR):
             avail_modes.append(LightIntensityMode.PPFD_TARGET.value)
-        if mode_val not in avail_modes:
-            mode_val = LightIntensityMode.MANUAL_PERCENT.value
-
-        mode_uid = entity_unique_id(entry.entry_id, "light_intensity_mode")
-        mode_reg = ctx.reg_by_uid.get(mode_uid)
-        mode_ctrl: SettingsEntityControl | None = None
-        mode_disabled_hint: str | None = None
-        if mode_reg is not None:
-            mode_disabled = mode_reg.disabled_by is not None
-            opts: list[SettingsSelectOption] = [
-                {"value": m, "label": mode_labels.get(m, m)} for m in avail_modes
-            ]
-            mode_ctrl = {
-                "entity_id": mode_reg.entity_id,
-                "domain": "select",
-                "options": opts,
-                "disabled_in_registry": mode_disabled,
-                "default_value": LightIntensityMode.MANUAL_PERCENT.value,
-            }
-            if mode_disabled:
-                mode_disabled_hint = str(ctx.hub["hints"]["entity_disabled_default"])
-        rows.append(
-            make_row(
-                ctx,
-                hub=ctx.hub,
-                en_hub=ctx.en_hub,
-                key="light_intensity_mode",
-                value_display=mode_labels.get(mode_val, mode_val),
-                default_display=mode_labels.get(
-                    LightIntensityMode.MANUAL_PERCENT.value, "Manual %"
-                ),
-                is_modified=mode_val != LightIntensityMode.MANUAL_PERCENT.value,
-                effective_hint=mode_disabled_hint,
-                effective_tone="info" if mode_disabled_hint else None,
-                entity_control=mode_ctrl,
-            )
+        mode_row, _ = build_live_select_row(
+            ctx,
+            "light_intensity_mode",
+            option_key=OPT_LIGHT_INTENSITY_MODE,
+            default_value=LightIntensityMode.MANUAL_PERCENT.value,
+            available_options=avail_modes,
         )
-        rows.append(
-            build_live_number_row(
-                ctx, "sunrise_ramp_duration", source_mapping=entry.options, decimals=0
+        rows.extend(
+            (
+                build_live_number_row(ctx, "max_light_intensity", decimals=0),
+                mode_row,
+                build_live_number_row(ctx, "sunrise_ramp_duration", decimals=0),
+                build_live_switch_row(ctx, "inspection_dim_enabled"),
             )
-        )
-        rows.append(
-            build_live_switch_row(ctx, "inspection_dim_enabled", source_mapping=entry.options)
         )
 
     auto_h = safe_float(entry.options.get(CONF_AUTOFLOWER_HOURS_ON), DEFAULT_AUTOFLOWER_HOURS_ON)
@@ -302,29 +244,13 @@ def build_exhaust_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             add_hint_key="exhaust",
         )
 
-    linked = [
-        e
-        for e in (
-            exh_binding.control,
-            exh_binding.mode_select,
-            exh_binding.power_switch,
-            exh_binding.power_sensor,
-        )
-        if e
-    ]
     akf = bool(entry.data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED))
     eff_targets = coord.build_effective_targets()
     akf_hint = str(ctx.hub["hints"]["akf_cap_active"]) if eff_targets.akf_rh_cap_active else None
 
     rows: list[SettingsRowItem] = [
-        make_row(
-            ctx,
-            hub=ctx.hub,
-            en_hub=ctx.en_hub,
-            key="exhaust_fan",
-            value_display=format_entity_list(ctx.hass, linked, ctx.hub),
-            is_modified=False,
-            extra_keywords=" ".join(linked),
+        build_entity_ref_row(
+            ctx, "exhaust_fan", _binding_entity_ids(exh_binding), is_modified=False
         ),
         make_row(
             ctx,
@@ -335,20 +261,11 @@ def build_exhaust_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             default_display=fmt_bool(DEFAULT_CARBON_FILTER_INSTALLED, ctx.hub),
             is_modified=akf != DEFAULT_CARBON_FILTER_INSTALLED,
             effective_hint=akf_hint,
-            effective_tone="info" if akf_hint else None,
         ),
     ]
     if has_variable_exhaust_fan(coord):
-        rows.append(
-            build_live_number_row(
-                ctx, "min_exhaust_speed", source_mapping=entry.options, decimals=0
-            )
-        )
-        rows.append(
-            build_live_number_row(
-                ctx, "max_exhaust_speed", source_mapping=entry.options, decimals=0
-            )
-        )
+        rows.append(build_live_number_row(ctx, "min_exhaust_speed", decimals=0))
+        rows.append(build_live_number_row(ctx, "max_exhaust_speed", decimals=0))
     return finalize_group(GROUP_SPEC_BY_KEY["exhaust"], hub=ctx.hub, configured=True, rows=rows)
 
 
@@ -366,84 +283,17 @@ def build_circulation_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             add_hint_key="circulation",
         )
     rows: list[SettingsRowItem] = [
-        make_row(
-            ctx,
-            hub=ctx.hub,
-            en_hub=ctx.en_hub,
-            key="circulation_fans",
-            value_display=format_entity_list(ctx.hass, circ_ids, ctx.hub),
-            is_modified=False,
-            extra_keywords=" ".join(circ_ids),
-        )
+        build_entity_ref_row(ctx, "circulation_fans", circ_ids, is_modified=False)
     ]
     if has_variable_circulation_fan(coord):
-        rows.append(
-            build_live_number_row(
-                ctx, "min_circulation_speed", source_mapping=entry.options, decimals=0
+        rows.extend(
+            (
+                build_live_number_row(ctx, "min_circulation_speed", decimals=0),
+                build_live_number_row(ctx, "max_circulation_speed", decimals=0),
+                build_live_switch_row(ctx, "circulation_breeze_variation"),
             )
-        )
-        rows.append(
-            build_live_number_row(
-                ctx, "max_circulation_speed", source_mapping=entry.options, decimals=0
-            )
-        )
-        rows.append(
-            build_live_switch_row(ctx, "circulation_breeze_variation", source_mapping=entry.options)
         )
     return finalize_group(GROUP_SPEC_BY_KEY["circulation"], hub=ctx.hub, configured=True, rows=rows)
-
-
-def _build_manual_target_mode_row(
-    ctx: EntryHubCtx,
-    *,
-    inactive_hint: str | None = None,
-    inactive_group: SettingsInactiveGroup | None = None,
-) -> tuple[SettingsRowItem, ManualTargetMode]:
-    """Build the live ``select`` Settings Hub row for ``manual_target_mode``."""
-    entry = ctx.entry
-    mode_labels: Mapping[str, str] = ctx.hub["enums"]["manual_target_mode"]
-    avail_modes = [m.value for m in ManualTargetMode]
-    default_mode = ManualTargetMode.TEMP_VPD.value
-    mode_val = str(entry.options.get(OPT_MANUAL_TARGET_MODE, default_mode))
-    if mode_val not in avail_modes:
-        mode_val = default_mode
-    active_mode = ManualTargetMode(mode_val)
-
-    mode_uid = entity_unique_id(entry.entry_id, "manual_target_mode")
-    mode_reg = ctx.reg_by_uid.get(mode_uid)
-    mode_ctrl: SettingsEntityControl | None = None
-    mode_disabled_hint: str | None = None
-    if mode_reg is not None:
-        mode_disabled = mode_reg.disabled_by is not None
-        opts: list[SettingsSelectOption] = [
-            {"value": m, "label": mode_labels.get(m, m)} for m in avail_modes
-        ]
-        mode_ctrl = {
-            "entity_id": mode_reg.entity_id,
-            "domain": "select",
-            "options": opts,
-            "disabled_in_registry": mode_disabled,
-            "default_value": default_mode,
-        }
-        if mode_disabled:
-            mode_disabled_hint = str(ctx.hub["hints"]["entity_disabled_default"])
-    hint = mode_disabled_hint or inactive_hint
-    return (
-        make_row(
-            ctx,
-            hub=ctx.hub,
-            en_hub=ctx.en_hub,
-            key="manual_target_mode",
-            value_display=mode_labels.get(mode_val, mode_val),
-            default_display=mode_labels.get(default_mode, default_mode),
-            is_modified=mode_val != default_mode,
-            effective_hint=hint,
-            effective_tone="info" if hint else None,
-            inactive_group=inactive_group,
-            entity_control=mode_ctrl,
-        ),
-        active_mode,
-    )
 
 
 def build_climate_vpd_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
@@ -464,11 +314,16 @@ def build_climate_vpd_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
     phase_inactive_group: SettingsInactiveGroup | None = "phase_offsets" if is_manual else None
     leaf_inactive_group: SettingsInactiveGroup | None = "leaf_temp_offsets" if has_ir else None
 
-    mode_row, active_manual_mode = _build_manual_target_mode_row(
+    mode_row, mode_val = build_live_select_row(
         ctx,
-        inactive_hint=manual_inactive_hint,
+        "manual_target_mode",
+        option_key=OPT_MANUAL_TARGET_MODE,
+        default_value=ManualTargetMode.TEMP_VPD.value,
+        available_options=[m.value for m in ManualTargetMode],
+        effective_hint=manual_inactive_hint,
         inactive_group=manual_inactive_group,
     )
+    active_manual_mode = ManualTargetMode(mode_val)
     temp_manual_hint = (
         manual_inactive_hint
         if not is_manual
@@ -497,108 +352,94 @@ def build_climate_vpd_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
         build_live_number_row(
             ctx,
             "day_temp_offset",
-            source_mapping=entry.options,
             decimals=1,
             effective_hint=phase_offsets_overridden_hint,
-            effective_tone="info" if phase_offsets_overridden_hint else None,
             inactive_group=phase_inactive_group,
         ),
         build_live_number_row(
             ctx,
             "night_temp_offset",
-            source_mapping=entry.options,
             decimals=1,
             effective_hint=phase_offsets_overridden_hint,
-            effective_tone="info" if phase_offsets_overridden_hint else None,
             inactive_group=phase_inactive_group,
         ),
         build_live_number_row(
             ctx,
             "vpd_offset",
-            source_mapping=entry.options,
             decimals=2,
             effective_hint=phase_offsets_overridden_hint,
-            effective_tone="info" if phase_offsets_overridden_hint else None,
             inactive_group=phase_inactive_group,
         ),
         mode_row,
         build_live_number_row(
             ctx,
             "manual_target_temp",
-            source_mapping=entry.options,
             decimals=1,
             effective_hint=temp_manual_hint,
-            effective_tone="info" if temp_manual_hint else None,
             inactive_group=manual_inactive_group,
         ),
         build_live_number_row(
             ctx,
             "manual_target_rh",
-            source_mapping=entry.options,
             decimals=0,
             effective_hint=rh_manual_hint,
-            effective_tone="info" if rh_manual_hint else None,
             inactive_group=manual_inactive_group,
         ),
         build_live_number_row(
             ctx,
             "manual_target_vpd",
-            source_mapping=entry.options,
             decimals=2,
             effective_hint=vpd_manual_hint,
-            effective_tone="info" if vpd_manual_hint else None,
             inactive_group=manual_inactive_group,
         ),
         build_live_number_row(
             ctx,
             "manual_night_temp_drop",
-            source_mapping=entry.options,
             decimals=1,
             effective_hint=night_drop_hint,
-            effective_tone="info" if night_drop_hint else None,
             inactive_group=manual_inactive_group,
         ),
         build_live_number_row(
             ctx,
             "day_leaf_temp_offset",
-            source_mapping=entry.options,
             decimals=1,
             effective_hint=ir_hint,
-            effective_tone="info" if ir_hint else None,
             inactive_group=leaf_inactive_group,
         ),
         build_live_number_row(
             ctx,
             "night_leaf_temp_offset",
-            source_mapping=entry.options,
             decimals=1,
             effective_hint=ir_hint,
-            effective_tone="info" if ir_hint else None,
             inactive_group=leaf_inactive_group,
         ),
         build_catalog_scalar_row(ctx, "propagation_dome_used"),
     ]
 
     active_recipe_id = coord.stored_state.custom_recipe_subentry_id
+    pct_suffix = f"{t(ctx.lang, 'format.percent_space')}%"
     for rec_id, sub in coord.custom_recipe_subentries.items():
         d = sub.data
         rec_name = custom_recipe_label(sub)
         base_phase = str(d.get(CONF_BASE_PHASE, "early_flower"))
         base_label = t_or(ctx.lang, f"phases.{base_phase}", base_phase)
-        day_lo = safe_float(d.get(CONF_DAY_TEMP_LOW_C), 22.0)
-        day_hi = safe_float(d.get(CONF_DAY_TEMP_HIGH_C), 26.0)
-        night_lo = safe_float(d.get(CONF_NIGHT_TEMP_LOW_C), 18.0)
-        night_hi = safe_float(d.get(CONF_NIGHT_TEMP_HIGH_C), 21.0)
-        rh_lo = safe_float(d.get(CONF_TARGET_RH_LOW_PCT), 45.0)
-        rh_hi = safe_float(d.get(CONF_TARGET_RH_HIGH_PCT), 55.0)
-        pct_suffix = f"{t(ctx.lang, 'format.percent_space')}%"
-        summary = (
-            f"{base_label} · {format_number(day_lo, ctx.lang, decimals=1)}–"
-            f"{format_number(day_hi, ctx.lang, decimals=1)} °C / "
-            f"{format_number(night_lo, ctx.lang, decimals=1)}–"
-            f"{format_number(night_hi, ctx.lang, decimals=1)} °C · "
-            f"{format_number(rh_lo, ctx.lang, decimals=0)}–"
-            f"{format_number(rh_hi, ctx.lang, decimals=0)}{pct_suffix}"
+        day_band = format_band(
+            safe_float(d.get(CONF_DAY_TEMP_LOW_C), 22.0),
+            safe_float(d.get(CONF_DAY_TEMP_HIGH_C), 26.0),
+            ctx.lang,
+            decimals=1,
+        )
+        night_band = format_band(
+            safe_float(d.get(CONF_NIGHT_TEMP_LOW_C), 18.0),
+            safe_float(d.get(CONF_NIGHT_TEMP_HIGH_C), 21.0),
+            ctx.lang,
+            decimals=1,
+        )
+        rh_band = format_band(
+            safe_float(d.get(CONF_TARGET_RH_LOW_PCT), 45.0),
+            safe_float(d.get(CONF_TARGET_RH_HIGH_PCT), 55.0),
+            ctx.lang,
+            decimals=0,
         )
         rows.append(
             make_row(
@@ -608,7 +449,7 @@ def build_climate_vpd_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
                 key="phase_recipe",
                 row_id=f"{entry.entry_id}:phase_recipe:{rec_id}",
                 label_override=rec_name,
-                value_display=summary,
+                value_display=f"{base_label} · {day_band} °C / {night_band} °C · {rh_band}{pct_suffix}",
                 is_modified=True,
                 effective_hint=(
                     str(ctx.hub["hints"]["recipe_active"]) if rec_id == active_recipe_id else None
@@ -638,17 +479,7 @@ def build_appliances_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
         linked = [binding.control]
         if (pw := get_role_power_sensor(entry.data, role, entry.options)) is not None:
             linked.append(pw)
-        rows.append(
-            make_row(
-                ctx,
-                hub=ctx.hub,
-                en_hub=ctx.en_hub,
-                key=row_key,
-                value_display=format_entity_list(ctx.hass, linked, ctx.hub),
-                is_modified=False,
-                extra_keywords=" ".join(linked),
-            )
-        )
+        rows.append(build_entity_ref_row(ctx, row_key, linked, is_modified=False))
     if not rows:
         return finalize_group(
             GROUP_SPEC_BY_KEY["appliances"],
@@ -687,7 +518,6 @@ def build_quiet_hours_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
         build_live_switch_row(
             ctx,
             "quiet_hours_enabled",
-            source_mapping=entry.options,
             effective_hint=q_hint,
             effective_tone=q_tone,
         ),
@@ -707,76 +537,34 @@ def build_auxiliary_safety_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
     rows: list[SettingsRowItem] = []
 
     if ir_eid := opt_str(opts.get(CONF_IR_LEAF_TEMP_SENSOR)):
-        rows.append(
-            make_row(
-                ctx,
-                hub=ctx.hub,
-                en_hub=ctx.en_hub,
-                key="ir_leaf_temp_sensor",
-                value_display=_friendly_name(ctx.hass, ir_eid),
-                is_modified=True,
-                extra_keywords=ir_eid,
-            )
-        )
+        rows.append(build_entity_ref_row(ctx, "ir_leaf_temp_sensor", ir_eid))
 
     if door_eid := opt_str(opts.get(CONF_TENT_DOOR_SENSOR)):
-        rows.append(
-            make_row(
-                ctx,
-                hub=ctx.hub,
-                en_hub=ctx.en_hub,
-                key="tent_door_sensor",
-                value_display=_friendly_name(ctx.hass, door_eid),
-                is_modified=True,
-                extra_keywords=door_eid,
+        rows.extend(
+            (
+                build_entity_ref_row(ctx, "tent_door_sensor", door_eid),
+                build_live_switch_row(ctx, "auto_tending_enabled"),
+                build_catalog_scalar_row(ctx, "tent_door_open_delay_seconds"),
             )
         )
-        rows.append(build_live_switch_row(ctx, "auto_tending_enabled", source_mapping=opts))
-        rows.append(build_catalog_scalar_row(ctx, "tent_door_open_delay_seconds"))
 
     if leak_eid := opt_str(opts.get(CONF_LEAK_SENSOR)):
-        rows.append(
-            make_row(
-                ctx,
-                hub=ctx.hub,
-                en_hub=ctx.en_hub,
-                key="leak_sensor",
-                value_display=_friendly_name(ctx.hass, leak_eid),
-                is_modified=True,
-                extra_keywords=leak_eid,
-            )
-        )
+        rows.append(build_entity_ref_row(ctx, "leak_sensor", leak_eid))
 
     if ppfd_eid := opt_str(opts.get(CONF_PPFD_SENSOR)):
-        rows.append(
-            make_row(
-                ctx,
-                hub=ctx.hub,
-                en_hub=ctx.en_hub,
-                key="ppfd_sensor",
-                value_display=_friendly_name(ctx.hass, ppfd_eid),
-                is_modified=True,
-                extra_keywords=ppfd_eid,
+        rows.extend(
+            (
+                build_entity_ref_row(ctx, "ppfd_sensor", ppfd_eid),
+                build_catalog_scalar_row(ctx, "lux_to_ppfd_factor"),
             )
         )
-        rows.append(build_catalog_scalar_row(ctx, "lux_to_ppfd_factor"))
 
     # Show nominal_ppfd_umol both alongside a PPFD sensor and when calibrated standalone without one.
     if ppfd_eid is not None or opt_float(opts.get(CONF_NOMINAL_PPFD_UMOL)) is not None:
         rows.append(build_catalog_scalar_row(ctx, "nominal_ppfd_umol"))
 
     if co2_eid := opt_str(opts.get(CONF_CO2_SENSOR)):
-        rows.append(
-            make_row(
-                ctx,
-                hub=ctx.hub,
-                en_hub=ctx.en_hub,
-                key="co2_sensor",
-                value_display=_friendly_name(ctx.hass, co2_eid),
-                is_modified=True,
-                extra_keywords=co2_eid,
-            )
-        )
+        rows.append(build_entity_ref_row(ctx, "co2_sensor", co2_eid))
 
     outdoor_eids = [
         eid
@@ -784,44 +572,13 @@ def build_auxiliary_safety_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
         if (eid := opt_str(opts.get(k))) is not None
     ]
     if outdoor_eids:
-        rows.append(
-            make_row(
-                ctx,
-                hub=ctx.hub,
-                en_hub=ctx.en_hub,
-                key="outdoor_sensors",
-                value_display=format_entity_list(ctx.hass, outdoor_eids, ctx.hub),
-                is_modified=True,
-                extra_keywords=" ".join(outdoor_eids),
-            )
-        )
+        rows.append(build_entity_ref_row(ctx, "outdoor_sensors", outdoor_eids))
 
     if ai_eid := opt_str(opts.get(CONF_AI_TASK_ENTITY)):
-        rows.append(
-            make_row(
-                ctx,
-                hub=ctx.hub,
-                en_hub=ctx.en_hub,
-                key="ai_task_entity",
-                value_display=_friendly_name(ctx.hass, ai_eid),
-                is_modified=True,
-                extra_keywords=ai_eid,
-            )
-        )
+        rows.append(build_entity_ref_row(ctx, "ai_task_entity", ai_eid))
 
-    power_eids = collect_entry_power_sensors(ctx.entry)
-    if power_eids:
-        rows.append(
-            make_row(
-                ctx,
-                hub=ctx.hub,
-                en_hub=ctx.en_hub,
-                key="power_sensors",
-                value_display=format_entity_list(ctx.hass, power_eids, ctx.hub),
-                is_modified=True,
-                extra_keywords=" ".join(power_eids),
-            )
-        )
+    if power_eids := collect_entry_power_sensors(ctx.entry):
+        rows.append(build_entity_ref_row(ctx, "power_sensors", power_eids))
 
     rows.append(build_catalog_scalar_row(ctx, "electricity_price_per_kwh"))
     rows.append(build_catalog_scalar_row(ctx, "manual_hold_minutes"))

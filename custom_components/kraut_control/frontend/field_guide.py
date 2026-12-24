@@ -39,6 +39,7 @@ from ..i18n import (
     format_band,
     format_number,
     format_percent,
+    format_unit,
     normalize_language,
     t,
     t_list,
@@ -218,7 +219,7 @@ def _fmt_schedule(hours_on: float, lang: str) -> str:
 
 
 def _fmt_seconds(value: float, loc: str) -> str:
-    return f"{format_number(value, loc)} s"
+    return format_unit(value, "s", loc)
 
 
 def _fmt_named_deviation(key: str, name: str, loc: str) -> str:

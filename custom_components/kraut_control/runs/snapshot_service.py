@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import secrets
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
 from functools import partial
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
@@ -103,20 +103,25 @@ def _resolve_archived_primary_camera_id(
 
 
 def find_persisted_archived_timelapse(
-    existing_tl_paths: tuple[tuple[str, str], ...],
+    existing_tl_paths: Mapping[str, Any] | Sequence[tuple[str, str]],
     *,
     effective_cam_id: str | None,
     is_primary: bool,
 ) -> str | None:
     """Locate a persisted archived timelapse path for a primary or secondary camera."""
     tl_map = dict(existing_tl_paths)
-    if effective_cam_id is not None and effective_cam_id in tl_map:
-        return tl_map[effective_cam_id]
+    if effective_cam_id is not None and isinstance(matched := tl_map.get(effective_cam_id), str):
+        return matched
     if is_primary:
-        return tl_map.get("primary") or (
-            next((path for path in tl_map.values() if path.endswith("/timelapse.gif")), None)
-            if effective_cam_id is None
-            else None
+        if isinstance(primary := tl_map.get("primary"), str):
+            return primary
+        return next(
+            (
+                path
+                for path in tl_map.values()
+                if isinstance(path, str) and path.endswith("/timelapse.gif")
+            ),
+            None,
         )
     return None
 
