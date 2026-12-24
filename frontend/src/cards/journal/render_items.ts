@@ -20,8 +20,8 @@ import {
   formatJournalTimestamp,
   MAX_JOURNAL_SNAPSHOT_PATHS,
   MAX_JOURNAL_TAGS,
+  PHOTO_PICKER_PAGE_SIZE,
   parseOptionalTrichomeDraft,
-  TAG_COLORS,
   tagColor,
   tagIcon,
 } from "./formatters.ts";
@@ -85,6 +85,7 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
   const editTsId = `jr-edit-ts-${entryId}`;
   const editBodyId = `jr-edit-body-${entryId}`;
   const editCustomTagId = `jr-edit-tag-in-${entryId}`;
+  const actionBusy = Boolean(props.submitting || props.updatingEntry);
 
   return html`
     <form
@@ -94,7 +95,7 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
     >
       <div class="jr-cat-pills" role="group" aria-label=${L.tags_label}>
         ${presetTags.map((tag) => {
-          const cColor = TAG_COLORS[tag.id] || "#607d8b";
+          const cColor = tagColor(tag.id);
           const cIcon = tagIcon(tag.id, tag.icon);
           const sel = draft.tags.some((t) => t.toLowerCase() === tag.id.toLowerCase());
           return html`
@@ -351,6 +352,7 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
               () => {
                 const reversed = [...snapshots].reverse();
                 const visible = reversed.slice(0, draft.photoPickerVisibleCount);
+                const hasMore = reversed.length > visible.length;
                 return html`
                 <div class="jr-photo-picker" data-edit-photo-picker=${entryId}>
                   <div class="jr-photo-picker-hint">
@@ -404,6 +406,31 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
                       `;
                     })}
                   </div>
+                  ${
+                    hasMore
+                      ? html`
+                        <div class="jr-picker-more">
+                          <span class="kc-tabular">
+                            ${L.showing_count
+                              .replace("{shown}", String(visible.length))
+                              .replace("{total}", String(reversed.length))}
+                          </span>
+                          <button
+                            type="button"
+                            class="kc-btn-secondary"
+                            data-edit-picker-load-more=${entryId}
+                            @click=${() =>
+                              props.onUpdateEditField(
+                                "photoPickerVisibleCount",
+                                draft.photoPickerVisibleCount + PHOTO_PICKER_PAGE_SIZE,
+                              )}
+                          >
+                            ${L.load_more}
+                          </button>
+                        </div>
+                      `
+                      : nothing
+                  }
                 </div>
               `;
               }
@@ -484,7 +511,7 @@ function _renderInlineEditForm(props: TimelineItemProps, draft: EntryEditDraft):
             type="submit"
             class="kc-btn-tonal"
             data-save-entry-edit=${entryId}
-            ?disabled=${props.submitting || !hasContent || editTriInvalid}
+            ?disabled=${actionBusy || !hasContent || editTriInvalid}
           >
             <ha-icon
               class=${props.submitting ? "jr-spin" : ""}
@@ -697,7 +724,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                     type="button"
                     class="kc-btn-secondary"
                     data-confirm-entry-cancel=${entryId}
-                    ?disabled=${props.submitting}
+                    ?disabled=${actionBusy}
                     @click=${props.onCancelDeleteEntry}
                   >
                     ${L.cancel_btn}
@@ -706,7 +733,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
                     type="button"
                     class="kc-btn-secondary is-danger"
                     data-confirm-entry-yes=${entryId}
-                    ?disabled=${props.submitting}
+                    ?disabled=${actionBusy}
                     @click=${() => props.onConfirmDeleteEntry(entryId)}
                   >
                     ${L.confirm_yes}

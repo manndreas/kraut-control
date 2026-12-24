@@ -9,6 +9,7 @@ import {
 } from "../src/cards/journal/actions.ts";
 import {
   addTagsToList,
+  classifyPhotoRemoval,
   formatClimateContext,
   formatJournalTimestamp,
   formatRangeStat,
@@ -224,6 +225,11 @@ describe("journal/formatters", () => {
     expect(tagColor("custom", true)).toBe("#00acc1");
     expect(tagColor("custom", false)).toBe("#607d8b");
     expect(tagColor(null, true)).toBe("#00acc1");
+    // L6: Prototype keys must never resolve to inherited Object.prototype functions
+    expect(tagIcon("constructor")).toBe("mdi:tag-outline");
+    expect(tagIcon("toString")).toBe("mdi:tag-outline");
+    expect(tagColor("constructor")).toBe("#607d8b");
+    expect(tagColor("toString", true)).toBe("#00acc1");
   });
 
   it("normalizes, toggles, and appends tags with dedup, preset canonicalization, and 8-tag cap", () => {
@@ -236,13 +242,89 @@ describe("journal/formatters", () => {
     const eight = ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8"];
     expect(toggleTagInList(eight, "t9")).toEqual(eight);
 
-    const presets = [{ id: "watering_feeding", label: "Watering", icon: "mdi:water" }];
+    const presets = [
+      { id: "note", label: "Notiz", icon: "mdi:note-text-outline" },
+      { id: "watering_feeding", label: "Gießen / Düngen", icon: "mdi:water" },
+    ];
     expect(addTagsToList(["note"], " , WATERING_FEEDING , note, Pheno-A ", presets)).toEqual([
       "note",
       "watering_feeding",
       "Pheno-A",
     ]);
+    // L6: Localized preset labels canonicalize to preset.id instead of creating duplicate chips
+    expect(addTagsToList([], "  Notiz , gießen / düngen , Notiz ", presets)).toEqual([
+      "note",
+      "watering_feeding",
+    ]);
     expect(addTagsToList(eight.slice(0, 7), "a, b, c")).toEqual([...eight.slice(0, 7), "a"]);
+  });
+
+  it("classifies Lightbox photo removal modes for shared, keep-entry, and permanent deletion", () => {
+    const sharedTimeline: JournalTimelineItem[] = [
+      makeTimelineItem({
+        entry_id: "snap-1",
+        text: "",
+        media: [
+          {
+            file_path: "run-1/shared.jpg",
+            image_url: "/media/shared.jpg",
+            captured_at: "2026-06-03T12:00:00Z",
+            source: "camera",
+            exclude_from_timelapse: false,
+          },
+        ],
+      }),
+      makeTimelineItem({
+        entry_id: "note-1",
+        text: "Linked note",
+        media: [
+          {
+            file_path: "run-1/shared.jpg",
+            image_url: "/media/shared.jpg",
+            captured_at: "2026-06-03T12:00:00Z",
+            source: "camera",
+            exclude_from_timelapse: false,
+          },
+          {
+            file_path: "run-1/only-on-note.jpg",
+            image_url: "/media/only-on-note.jpg",
+            captured_at: "2026-06-03T13:00:00Z",
+            source: "camera",
+            exclude_from_timelapse: false,
+          },
+        ],
+      }),
+      makeTimelineItem({
+        entry_id: "bare-1",
+        tags: ["snapshot"],
+        text: "",
+        media: [
+          {
+            file_path: "run-1/bare.jpg",
+            image_url: "/media/bare.jpg",
+            captured_at: "2026-06-03T14:00:00Z",
+            source: "camera",
+            exclude_from_timelapse: false,
+          },
+        ],
+      }),
+    ];
+    expect(classifyPhotoRemoval(sharedTimeline, "snap-1", "run-1/shared.jpg")).toBe(
+      "unlink_shared",
+    );
+    expect(classifyPhotoRemoval(sharedTimeline, "note-1", "run-1/shared.jpg")).toBe(
+      "unlink_shared",
+    );
+    expect(classifyPhotoRemoval(sharedTimeline, "note-1", "run-1/only-on-note.jpg")).toBe(
+      "delete_keep_entry",
+    );
+    expect(classifyPhotoRemoval(sharedTimeline, "bare-1", "run-1/bare.jpg")).toBe(
+      "delete_permanent",
+    );
+    expect(classifyPhotoRemoval(sharedTimeline, "missing", "run-1/other.jpg")).toBe(
+      "delete_permanent",
+    );
+    expect(classifyPhotoRemoval(sharedTimeline, null, null)).toBe("delete_permanent");
   });
 
   it("formats journal timestamps across locales and invalid inputs", () => {
@@ -406,6 +488,7 @@ describe("journal/timeline", () => {
     ];
     const snapshots: JournalSnapshotItem[] = [
       makeSnapshot({
+        entry_id: "snap-a",
         captured_at: "2026-06-03T18:00:00.000Z",
         file_path: "snap-a.jpg",
         run_day: 0, // derives runDay from startMs
@@ -417,6 +500,7 @@ describe("journal/timeline", () => {
       }),
       makeSnapshot({
         // Earlier timestamp on same day updates firstTsMs and backfills empty phase
+        entry_id: "snap-b",
         captured_at: "2026-06-03T08:00:00.000Z",
         file_path: "snap-b.jpg",
         run_day: 3,
@@ -427,10 +511,12 @@ describe("journal/timeline", () => {
         leaf_vpd_kpa: 0.9,
       }),
       makeSnapshot({
+        entry_id: "snap-bad",
         captured_at: "not-valid-at-all",
         file_path: "snap-bad.jpg",
       }),
       makeSnapshot({
+        entry_id: "snap-fallback",
         captured_at: "2026-99-99 invalid", // regex dateKey fallback with NaN tsMs
         file_path: "snap-fallback.jpg",
         canopy_temp_c: null,
@@ -790,6 +876,7 @@ describe("journal/actions", () => {
     const callWS = vi.fn().mockResolvedValue({});
     const hass = { callWS } as unknown as HomeAssistant;
 
+    // Edited timestamp (differs from initialTimestampLocal) is sent
     await updateJournalEntryService(
       hass,
       "sensor.tent",
@@ -802,6 +889,7 @@ describe("journal/actions", () => {
         body: "",
         showBody: false,
         timestampLocal: "2026-06-14T09:15",
+        initialTimestampLocal: "2026-06-14T09:00",
         snapshotPaths: [],
         mediaTimelapseExclusions: {},
         photoPickerOpen: false,
@@ -823,6 +911,7 @@ describe("journal/actions", () => {
     });
     expect(callWS.mock.calls[0][0].service_data.timestamp).toBeTruthy();
 
+    // H1: Untouched timestamp (matches initialTimestampLocal) is omitted to preserve seconds & climate
     await updateJournalEntryService(
       hass,
       "sensor.tent",
@@ -834,7 +923,8 @@ describe("journal/actions", () => {
         text: "x",
         body: "",
         showBody: false,
-        timestampLocal: "",
+        timestampLocal: "2026-06-14T09:15",
+        initialTimestampLocal: "2026-06-14T09:15",
         snapshotPaths: [],
         mediaTimelapseExclusions: {},
         photoPickerOpen: false,
@@ -1649,6 +1739,7 @@ describe("journal input validation & timeline edge cases", () => {
         body: "",
         showBody: false,
         timestampLocal: "",
+        initialTimestampLocal: "",
         snapshotPaths: [],
         mediaTimelapseExclusions: {},
         photoPickerOpen: false,

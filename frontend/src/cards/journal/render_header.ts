@@ -8,7 +8,7 @@ import { html, nothing, type TemplateResult } from "lit";
 import type { JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
 import { formatCompactDecimal, formatDecimal, formatQuotes } from "../../shared/format.ts";
 import type { JournalRunSummary, JournalTagMeta } from "../../types.ts";
-import { TAG_COLORS, tagIcon } from "./formatters.ts";
+import { tagColor, tagIcon } from "./formatters.ts";
 
 export function formatGeneticsLabel(
   genetics: string | null | undefined,
@@ -188,7 +188,7 @@ export function renderSearchBar(props: JournalSearchBarProps): TemplateResult | 
           ? html`
             <div class="jr-cat-pills" role="group" aria-label=${L.tags_label}>
               ${props.filterTags.map((tag) => {
-                const color = TAG_COLORS[tag.id] || "#607d8b";
+                const color = tagColor(tag.id);
                 const icon = tagIcon(tag.id, tag.icon);
                 const selected = props.selectedTagFilter?.toLowerCase() === tag.id.toLowerCase();
                 return html`

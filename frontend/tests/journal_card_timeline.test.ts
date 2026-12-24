@@ -93,7 +93,94 @@ test("Pure timeline & calendar helpers compute macro segments, day climate stats
   assert.equal(day14.photoCount, 1);
   assert.equal(day14.noteCount, 1);
   assert.ok(day14.climateSummary);
+  assert.equal(day14.climateSummary.sampleCount, 1);
   assert.equal(day14.climateSummary.tempAvg, 25.0);
+
+  // L5: One entry with text + 3 attached photos contributes its climate sample exactly once,
+  // while a separate entry on the same day contributes a 2nd independent sample.
+  const multiPhotoModel = buildMacroTimeline(
+    payload.selected_run!,
+    payload.phases,
+    [
+      {
+        entry_id: "e-multi",
+        captured_at: "2026-06-14T10:00:00+00:00",
+        file_path: "snaps/p1.jpg",
+        image_url: "/media/p1.jpg",
+        run_day: 14,
+        phase: "early_veg",
+        phase_label: "Early Veg",
+        phase_day: 8,
+        slot_key: "journal",
+        source: "camera",
+        canopy_temp_c: 20.0,
+        canopy_rh_pct: 60,
+        leaf_vpd_kpa: 1.0,
+      },
+      {
+        entry_id: "e-multi",
+        captured_at: "2026-06-14T10:00:00+00:00",
+        file_path: "snaps/p2.jpg",
+        image_url: "/media/p2.jpg",
+        run_day: 14,
+        phase: "early_veg",
+        phase_label: "Early Veg",
+        phase_day: 8,
+        slot_key: "journal",
+        source: "camera",
+        canopy_temp_c: 20.0,
+        canopy_rh_pct: 60,
+        leaf_vpd_kpa: 1.0,
+      },
+      {
+        entry_id: "e-multi",
+        captured_at: "2026-06-14T10:00:00+00:00",
+        file_path: "snaps/p3.jpg",
+        image_url: "/media/p3.jpg",
+        run_day: 14,
+        phase: "early_veg",
+        phase_label: "Early Veg",
+        phase_day: 8,
+        slot_key: "journal",
+        source: "camera",
+        canopy_temp_c: 20.0,
+        canopy_rh_pct: 60,
+        leaf_vpd_kpa: 1.0,
+      },
+    ],
+    [
+      makeTimelineItem({
+        id: "j-multi",
+        entry_id: "e-multi",
+        timestamp_utc: "2026-06-14T10:00:00+00:00",
+        text: "Multi-photo entry",
+        canopy_temp_c: 20.0,
+        canopy_rh_pct: 60,
+        leaf_vpd_kpa: 1.0,
+        media: [
+          makeMediaItem({ file_path: "snaps/p1.jpg" }),
+          makeMediaItem({ file_path: "snaps/p2.jpg" }),
+          makeMediaItem({ file_path: "snaps/p3.jpg" }),
+        ],
+      }),
+      makeTimelineItem({
+        id: "j-second",
+        entry_id: "e-second",
+        timestamp_utc: "2026-06-14T18:00:00+00:00",
+        text: "Evening check",
+        canopy_temp_c: 30.0,
+        canopy_rh_pct: 50,
+        leaf_vpd_kpa: 1.4,
+      }),
+    ],
+    Date.parse("2026-06-15T08:00:00+00:00"),
+  );
+  const multiDay = multiPhotoModel.daysByDate.get(day14Key);
+  assert.ok(multiDay?.climateSummary);
+  assert.equal(multiDay.photoCount, 3);
+  assert.equal(multiDay.climateSummary.sampleCount, 2);
+  // Equal weighting: (20 + 30) / 2 = 25 (NOT (20+20+20+20+30)/5 = 22)
+  assert.equal(multiDay.climateSummary.tempAvg, 25);
 
   const grid = buildCalendarMonthGrid(
     2026,

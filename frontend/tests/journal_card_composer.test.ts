@@ -1635,3 +1635,240 @@ test("saveRunMetadata sends 'current' for active post-harvest run and run.run_id
     dismissFallbackToast();
   }
 });
+
+test("H1/M9/M11: inline edit preserves untouched non-zero seconds, paginates >24 picker photos, and composer resets tags on submit", async () => {
+  const serviceCalls: Array<{ service: string; data: Record<string, unknown> }> = [];
+  const thirtySnaps = Array.from({ length: 30 }, (_, idx) => ({
+    entry_id: idx === 0 ? "e-sec" : `snap-${idx}`,
+    captured_at: `2026-06-${String(1 + (idx % 28)).padStart(2, "0")}T12:00:42+00:00`,
+    file_path: `snapshots/main_tent/run_002/p${String(idx + 1).padStart(2, "0")}.jpg`,
+    image_url: `/api/kraut_control/snapshots/entry-1/p${String(idx + 1).padStart(2, "0")}.jpg`,
+    run_day: idx + 1,
+    phase: "early_veg",
+    phase_label: "Early Veg",
+    phase_day: idx + 1,
+    slot_key: "noon",
+    source: "camera" as const,
+    canopy_temp_c: 24.5,
+    canopy_rh_pct: 60,
+    leaf_vpd_kpa: 1.05,
+  }));
+  const payload = makeJournalPayload({
+    snapshots: thirtySnaps,
+    timeline: [
+      makeTimelineItem({
+        id: "j-sec",
+        entry_id: "e-sec",
+        timestamp_utc: "2026-06-14T12:00:42+00:00",
+        text: "Original note with seconds",
+        tags: ["note"],
+        tag_labels: ["Note"],
+      }),
+    ],
+  });
+
+  const hass: HomeAssistant = {
+    language: "en",
+    states: { "sensor.main_tent_controller_status": { state: "optimal" } },
+    async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
+      if (msg.type === "kraut_control/journal") return payload as T;
+      if (msg.type === "call_service") {
+        serviceCalls.push({
+          service: String(msg.service),
+          data: (msg.service_data || {}) as Record<string, unknown>,
+        });
+        return { response: { entry: { entry_id: "new-1", snapshot_status: "none" } } } as T;
+      }
+      return {} as T;
+    },
+  };
+
+  const card = new KrautControlJournalCard();
+  card.setConfig({ growbox: "Main Tent", language: "en" });
+  document.body.appendChild(card);
+  card.hass = hass;
+  await settle(card);
+  const root = card.shadowRoot!;
+
+  try {
+    // 1) H1: Inline edit text-only save omits timestamp (preserving :42s and live climate)
+    root.querySelector<HTMLButtonElement>('[data-edit-entry="e-sec"]')!.click();
+    await settle(card);
+    const editText = root.querySelector<HTMLTextAreaElement>('[data-edit-text="e-sec"]')!;
+    editText.value = "Fixed typo only";
+    editText.dispatchEvent(new Event("input"));
+
+    // 2) M9: Inline edit photo picker initially slices 24 and expands via .jr-picker-more
+    root.querySelector<HTMLButtonElement>('[data-edit-toggle-photos="e-sec"]')!.click();
+    await settle(card);
+    assert.equal(root.querySelectorAll("[data-edit-pick-snapshot]").length, 24);
+    const loadMoreBtn = root.querySelector<HTMLButtonElement>(
+      '[data-edit-picker-load-more="e-sec"]',
+    );
+    assert.ok(loadMoreBtn);
+    assert.ok((root.querySelector(".jr-picker-more")?.textContent || "").includes("24"));
+    assert.ok((root.querySelector(".jr-picker-more")?.textContent || "").includes("30"));
+    loadMoreBtn!.click();
+    await settle(card);
+    assert.equal(root.querySelectorAll("[data-edit-pick-snapshot]").length, 30);
+    assert.equal(root.querySelector('[data-edit-picker-load-more="e-sec"]'), null);
+
+    root.querySelector<HTMLFormElement>('[data-edit-entry-form="e-sec"]')!.requestSubmit();
+    await settle(card);
+    const editNoTs = serviceCalls.at(-1);
+    assert.equal(editNoTs?.service, "update_journal_entry");
+    assert.equal(editNoTs?.data.text, "Fixed typo only");
+    assert.equal("timestamp" in (editNoTs?.data || {}), false);
+
+    // 3) H1: Explicitly editing the datetime-local input DOES send timestamp
+    root.querySelector<HTMLButtonElement>('[data-edit-entry="e-sec"]')!.click();
+    await settle(card);
+    const editTs = root.querySelector<HTMLInputElement>('[data-edit-ts="e-sec"]')!;
+    editTs.value = "2026-06-14T15:30";
+    editTs.dispatchEvent(new Event("input"));
+    await settle(card);
+    root.querySelector<HTMLFormElement>('[data-edit-entry-form="e-sec"]')!.requestSubmit();
+    await settle(card);
+    const editWithTs = serviceCalls.at(-1);
+    assert.equal(editWithTs?.service, "update_journal_entry");
+    assert.equal(typeof editWithTs?.data.timestamp, "string");
+
+    // 4) M11: Composer resets tags back to ["note"] after submitEntry()
+    root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-journal-tag="note"]')!.click();
+    root.querySelector<HTMLButtonElement>('[data-journal-tag="training"]')!.click();
+    const customTagIn = root.querySelector<HTMLInputElement>('[data-composer-custom-tag="true"]')!;
+    customTagIn.value = "flush-test";
+    customTagIn.dispatchEvent(new Event("input"));
+    const noteIn = root.querySelector<HTMLTextAreaElement>("#jr-note-input")!;
+    noteIn.value = "Entry with custom tags";
+    noteIn.dispatchEvent(new Event("input"));
+    await settle(card);
+    root.querySelector<HTMLFormElement>("form.jr-composer")!.requestSubmit();
+    await settle(card);
+    const addCall = serviceCalls.find((c) => c.service === "add_journal_entry");
+    assert.deepEqual(addCall?.data.tags, ["training", "flush-test"]);
+
+    // Re-opening composer shows only default "note" selected, no stale "training" or "flush-test"
+    root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
+    await settle(card);
+    assert.equal(
+      root.querySelector('[data-journal-tag="note"]')?.getAttribute("aria-pressed"),
+      "true",
+    );
+    assert.equal(
+      root.querySelector('[data-journal-tag="training"]')?.getAttribute("aria-pressed"),
+      "false",
+    );
+    assert.equal(root.querySelector('[data-journal-tag="flush-test"]'), null);
+  } finally {
+    card.remove();
+    dismissFallbackToast();
+  }
+});
+
+test("M12: ComposerController resets busy flags on run switch, guards stale finally via actionGen, and interlocks mutations on updatingEntry", async () => {
+  const pendingResolvers: Array<() => void> = [];
+  const serviceCalls: string[] = [];
+  const basePayload = makeJournalPayload();
+  const archivedPayload = makeJournalPayload({ selected_run: basePayload.runs[1] });
+
+  const hass: HomeAssistant = {
+    language: "en",
+    states: { "sensor.main_tent_controller_status": { state: "optimal" } },
+    callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
+      if (msg.type === "kraut_control/journal") {
+        return Promise.resolve((msg.run_id === "run-001" ? archivedPayload : basePayload) as T);
+      }
+      if (msg.type === "call_service") {
+        serviceCalls.push(String(msg.service));
+        return new Promise<T>((resolve) => {
+          pendingResolvers.push(() => resolve({ response: { entry: { entry_id: "x" } } } as T));
+        });
+      }
+      return Promise.resolve({} as T);
+    },
+  };
+
+  const card = new KrautControlJournalCard();
+  card.setConfig({ growbox: "Main Tent" });
+  document.body.appendChild(card);
+  card.hass = hass;
+  await settle(card);
+  const root = card.shadowRoot!;
+
+  try {
+    // 1) Start savingRun on active run, then switch run mid-flight -> busy flag resets immediately
+    root.querySelector<HTMLButtonElement>('[data-toggle-edit-run="true"]')!.click();
+    await settle(card);
+    root
+      .querySelector<HTMLFormElement>('[data-edit-run-panel="true"]')!
+      .dispatchEvent(new Event("submit", { cancelable: true }));
+    await settle(card);
+    assert.equal(
+      root.querySelector<HTMLButtonElement>('[data-save-run-meta="true"]')?.disabled,
+      true,
+    );
+
+    const runSelect = root.querySelector<HTMLSelectElement>("#jr-run-select")!;
+    runSelect.value = "run-001";
+    runSelect.dispatchEvent(new Event("change"));
+    await settle(card);
+
+    // On archived run, Edit Run save button is NOT stuck disabled; start a 2nd save
+    root.querySelector<HTMLButtonElement>('[data-toggle-edit-run="true"]')!.click();
+    await settle(card);
+    const saveMetaBtn2 = root.querySelector<HTMLButtonElement>('[data-save-run-meta="true"]')!;
+    assert.equal(saveMetaBtn2.disabled, false);
+    root
+      .querySelector<HTMLFormElement>('[data-edit-run-panel="true"]')!
+      .dispatchEvent(new Event("submit", { cancelable: true }));
+    await settle(card);
+    assert.equal(
+      root.querySelector<HTMLButtonElement>('[data-save-run-meta="true"]')?.disabled,
+      true,
+    );
+
+    // Resolving stale request #1 must NOT clear request #2's savingRun busy flag!
+    pendingResolvers.shift()!();
+    await settle(card);
+    assert.equal(
+      root.querySelector<HTMLButtonElement>('[data-save-run-meta="true"]')?.disabled,
+      true,
+    );
+    // Resolving request #2 clears savingRun cleanly
+    pendingResolvers.shift()!();
+    await settle(card);
+    assert.equal(root.querySelector('[data-edit-run-panel="true"]'), null);
+
+    // 2) Interlock: while star toggle (updatingEntry) is in flight, confirm-delete buttons are disabled
+    //    and deleteEntry / Escape cancel are blocked
+    root.querySelector<HTMLButtonElement>('[data-delete-entry="abc"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-star-entry="abc"]')!.click();
+    await settle(card);
+    const confirmYes = root.querySelector<HTMLButtonElement>('[data-confirm-entry-yes="abc"]')!;
+    const confirmCancel = root.querySelector<HTMLButtonElement>(
+      '[data-confirm-entry-cancel="abc"]',
+    )!;
+    assert.equal(confirmYes.disabled, true);
+    assert.equal(confirmCancel.disabled, true);
+    // Escape is ignored while updatingEntry is busy
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+    await settle(card);
+    assert.ok(root.querySelector('[data-confirm-delete-entry="abc"]'));
+    // Resolve star toggle -> buttons unlock cleanly
+    pendingResolvers.shift()!();
+    await settle(card);
+    assert.equal(
+      root.querySelector<HTMLButtonElement>('[data-confirm-entry-yes="abc"]')?.disabled,
+      false,
+    );
+    assert.equal(serviceCalls.filter((s) => s === "delete_journal_entry").length, 0);
+  } finally {
+    while (pendingResolvers.length) pendingResolvers.shift()!();
+    card.remove();
+    dismissFallbackToast();
+  }
+});

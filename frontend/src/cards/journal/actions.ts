@@ -171,9 +171,11 @@ export async function updateJournalEntryService(
       serviceData.trichome_amber_pct = null;
     }
   }
-  const isoTs = datetimeLocalToIso(draft.timestampLocal);
-  if (isoTs) {
-    serviceData.timestamp = isoTs;
+  if (draft.timestampLocal !== draft.initialTimestampLocal) {
+    const isoTs = datetimeLocalToIso(draft.timestampLocal);
+    if (isoTs) {
+      serviceData.timestamp = isoTs;
+    }
   }
   await callHaService(hass, "kraut_control", "update_journal_entry", serviceData, {
     entity_id: entityId,

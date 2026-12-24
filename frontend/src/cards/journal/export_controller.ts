@@ -39,11 +39,18 @@ export class JournalExportController implements ReactiveController {
   private _includeHourly = true;
   private _downloading = false;
   private _downloadingFormat: ReportFormat | "zip" | null = null;
+  private _resetGen = 0;
 
   constructor(host: ReactiveControllerHost & HTMLElement, options: JournalExportOptions) {
     this._host = host;
     this._options = options;
     host.addController(this);
+  }
+
+  private _isCurrentGen(actionGen: number | undefined, resetGen: number): boolean {
+    if (resetGen !== this._resetGen) return false;
+    if (actionGen === undefined || this._options.getActionGen === undefined) return true;
+    return actionGen === this._options.getActionGen();
   }
 
   hostConnected(): void {}
@@ -101,7 +108,10 @@ export class JournalExportController implements ReactiveController {
   }
 
   reset(): void {
+    this._resetGen += 1;
     this._open = false;
+    this._downloading = false;
+    this._downloadingFormat = null;
     this._host.requestUpdate();
   }
 
@@ -114,6 +124,7 @@ export class JournalExportController implements ReactiveController {
     if (!hass || !run || this._downloading) return;
 
     const actionGen = this._options.getActionGen?.();
+    const resetGen = this._resetGen;
     this._downloading = true;
     this._downloadingFormat = format;
     this._options.setFeedback("", "");
@@ -167,10 +178,12 @@ export class JournalExportController implements ReactiveController {
       const msg = extractHaErrorMessage(err);
       this._options.setFeedback(`${L.download_error} ${msg}`, "is-error");
     } finally {
-      this._downloading = false;
-      this._downloadingFormat = null;
-      if (this._host.isConnected) {
-        this._host.requestUpdate();
+      if (this._isCurrentGen(actionGen, resetGen)) {
+        this._downloading = false;
+        this._downloadingFormat = null;
+        if (this._host.isConnected) {
+          this._host.requestUpdate();
+        }
       }
     }
   }

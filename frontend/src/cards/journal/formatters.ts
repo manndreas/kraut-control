@@ -14,7 +14,12 @@ import {
   type OptionalTrichomeDraftState,
   parseOptionalTrichomeDraft,
 } from "../../shared/trichome.ts";
-import type { JournalCameraMeta, JournalRunSummary, JournalTagMeta } from "../../types.ts";
+import type {
+  JournalCameraMeta,
+  JournalRunSummary,
+  JournalTagMeta,
+  JournalTimelineItem,
+} from "../../types.ts";
 
 export { formatJournalTimestamp, type OptionalTrichomeDraftState, parseOptionalTrichomeDraft };
 
@@ -32,6 +37,9 @@ export type ExportScope = "run" | "all";
 export const MAX_JOURNAL_SNAPSHOT_PATHS = 8;
 export const MAX_JOURNAL_TAGS = 8;
 export const MAX_JOURNAL_TAG_LENGTH = 32;
+export const PHOTO_PICKER_PAGE_SIZE = 24;
+
+export type LightboxPhotoRemovalMode = "unlink_shared" | "delete_keep_entry" | "delete_permanent";
 
 export interface LightboxMedia {
   path: string;
@@ -65,6 +73,7 @@ export interface EntryEditDraft {
   body: string;
   showBody: boolean;
   timestampLocal: string;
+  initialTimestampLocal: string;
   trichomeClear: string;
   trichomeCloudy: string;
   trichomeAmber: string;
@@ -109,13 +118,39 @@ export function tagIcon(tag: string | null | undefined, explicit?: string | null
   const trimmed = explicit?.trim();
   if (trimmed) return trimmed;
   if (!tag) return "mdi:tag-outline";
-  return TAG_ICONS[tag] || "mdi:tag-outline";
+  return Object.hasOwn(TAG_ICONS, tag) ? TAG_ICONS[tag] : "mdi:tag-outline";
 }
 
 /** Resolve the accent color for a preset or custom journal tag. */
 export function tagColor(tag: string | null | undefined, hasMedia = false): string {
-  if (tag && TAG_COLORS[tag]) return TAG_COLORS[tag];
+  if (tag && Object.hasOwn(TAG_COLORS, tag)) return TAG_COLORS[tag];
   return hasMedia ? "#00acc1" : "#607d8b";
+}
+
+/** Classify whether removing `filePath` from `entryId` unlinks a shared reference or deletes the file. */
+export function classifyPhotoRemoval(
+  timeline: readonly JournalTimelineItem[],
+  entryId: string | null | undefined,
+  filePath: string | null | undefined,
+): LightboxPhotoRemovalMode {
+  if (!entryId || !filePath) return "delete_permanent";
+  const otherRefs = timeline.some(
+    (e) => e.entry_id !== entryId && e.media?.some((m) => m.file_path === filePath),
+  );
+  if (otherRefs) return "unlink_shared";
+  const entry = timeline.find((e) => e.entry_id === entryId);
+  if (!entry) return "delete_permanent";
+  const remainingPaths = (entry.media || [])
+    .map((m) => m.file_path)
+    .filter((fp) => fp !== filePath);
+  const hasOtherContent = Boolean(
+    remainingPaths.length > 0 ||
+      entry.text?.trim() ||
+      entry.body?.trim() ||
+      entry.trichome_reading ||
+      entry.tags?.includes("phase_change"),
+  );
+  return hasOtherContent ? "delete_keep_entry" : "delete_permanent";
 }
 
 /** Normalize one user-entered tag string, collapsing whitespace and bounding length. */
@@ -141,7 +176,16 @@ export function addTagsToList(
   rawInput: string,
   presetTags?: readonly JournalTagMeta[],
 ): string[] {
-  const presetByLower = new Map((presetTags || []).map((p) => [p.id.toLowerCase(), p.id]));
+  const presetByLower = new Map<string, string>();
+  for (const p of presetTags || []) {
+    presetByLower.set(p.id.toLowerCase(), p.id);
+  }
+  for (const p of presetTags || []) {
+    const labelKey = normalizeTagInput(p.label || "").toLowerCase();
+    if (labelKey && !presetByLower.has(labelKey)) {
+      presetByLower.set(labelKey, p.id);
+    }
+  }
   const next = [...tags];
   const seen = new Set(next.map((t) => t.toLowerCase()));
   for (const part of rawInput.split(",")) {

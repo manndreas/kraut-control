@@ -344,6 +344,7 @@ export class JournalLightboxController implements ReactiveController {
     }
     const lb = this._media;
     const activeList = this._snapshotList ?? snapshots;
+
     if (lb.snapshotIndex != null) {
       const nextIdx = activeList.findIndex(
         (snap) =>
@@ -352,29 +353,106 @@ export class JournalLightboxController implements ReactiveController {
       );
       if (nextIdx < 0) {
         this.close();
-      } else {
-        const matched = activeList[nextIdx];
-        const matchedEntry = timeline.find((e) => e.entry_id === (lb.entryId || matched.entry_id));
-        let changed = false;
-        if (nextIdx !== lb.snapshotIndex) {
-          this._media = { ...lb, snapshotIndex: nextIdx };
-          changed = true;
-        }
-        const serverText = matchedEntry?.text ?? matched.note ?? "";
-        if (!this._noteDirty && serverText !== this._noteDraft) {
-          this._noteDraft = serverText;
-          changed = true;
-        }
-        if (changed) this._host.requestUpdate();
+        return;
       }
+      const matchedSnap = activeList[nextIdx];
+      const matchedEntry = this._findReconciledEntry(
+        timeline,
+        lb.entryId,
+        matchedSnap.file_path,
+        matchedSnap.entry_id,
+      );
+      this._syncReconciledMedia(lb, nextIdx, matchedSnap, matchedEntry);
     } else if (lb.filePath) {
-      const stillExists =
-        snapshots.some((snap) => snap.file_path === lb.filePath) ||
-        timeline.some((item) => item.media?.some((m) => m.file_path === lb.filePath));
-      if (!stillExists) {
+      const matchedSnap = snapshots.find((snap) => snap.file_path === lb.filePath);
+      const matchedEntry = this._findReconciledEntry(
+        timeline,
+        lb.entryId,
+        lb.filePath,
+        matchedSnap?.entry_id,
+      );
+      if (!matchedEntry && !matchedSnap) {
         this.close();
+        return;
       }
+      this._syncReconciledMedia(lb, null, matchedSnap, matchedEntry);
     }
+  }
+
+  private _findReconciledEntry(
+    timeline: readonly JournalTimelineItem[],
+    currentEntryId: string | null,
+    filePath: string | null,
+    canonicalEntryId?: string | null,
+  ): JournalTimelineItem | undefined {
+    const ownsFile = (entry: JournalTimelineItem): boolean =>
+      !filePath || Boolean(entry.media?.some((m) => m.file_path === filePath));
+    if (currentEntryId) {
+      const current = timeline.find((e) => e.entry_id === currentEntryId);
+      if (current && ownsFile(current)) return current;
+    }
+    if (canonicalEntryId) {
+      const canonical = timeline.find((e) => e.entry_id === canonicalEntryId);
+      if (canonical) return canonical;
+    }
+    return filePath ? timeline.find((e) => ownsFile(e)) : undefined;
+  }
+
+  private _syncReconciledMedia(
+    lb: LightboxMedia,
+    nextIndex: number | null,
+    snap: JournalSnapshotItem | undefined,
+    entry: JournalTimelineItem | undefined,
+  ): void {
+    const fp = snap?.file_path || lb.filePath || null;
+    const preferEntry = Boolean(entry && (!snap || entry.entry_id !== snap.entry_id));
+    const entryMedia = fp ? entry?.media?.find((m) => m.file_path === fp) : undefined;
+    const nextEntryId = entry?.entry_id ?? snap?.entry_id ?? null;
+    const metaSource = preferEntry ? entry! : snap!;
+    const capturedAt = preferEntry
+      ? entryMedia?.captured_at || entry!.timestamp_utc || null
+      : snap!.captured_at || null;
+    const L = this._options.getLabels();
+    const lang = this._options.getLang();
+    const climate = formatClimateContext(metaSource, lang, L.rh_unit);
+    const ts = formatJournalTimestamp(capturedAt, lang);
+    const nextMedia: LightboxMedia = {
+      path: (preferEntry ? entryMedia?.image_url : snap?.image_url) || snap?.image_url || lb.path,
+      entryId: nextEntryId,
+      filePath: fp,
+      source: (preferEntry ? entryMedia?.source : snap?.source) ?? lb.source,
+      title: `${L.day_prefix} ${metaSource.run_day} · ${metaSource.phase_label}`,
+      subtitle: [ts, climate].filter(Boolean).join(" · "),
+      snapshotIndex: nextIndex,
+      cameraLabel:
+        (preferEntry ? entryMedia?.camera_label : snap?.camera_label) || snap?.camera_label || null,
+      capturedAt,
+    };
+
+    const entryChanged = nextEntryId !== lb.entryId;
+    let changed =
+      nextMedia.snapshotIndex !== lb.snapshotIndex ||
+      entryChanged ||
+      nextMedia.title !== lb.title ||
+      nextMedia.subtitle !== lb.subtitle ||
+      nextMedia.cameraLabel !== (lb.cameraLabel ?? null) ||
+      nextMedia.capturedAt !== (lb.capturedAt ?? null) ||
+      nextMedia.source !== lb.source ||
+      nextMedia.path !== lb.path ||
+      nextMedia.filePath !== lb.filePath;
+    if (changed) {
+      this._media = nextMedia;
+    }
+    if (entryChanged) {
+      this._noteDirty = false;
+      this._confirmDelete = false;
+    }
+    const serverText = entry?.text ?? snap?.note ?? "";
+    if (!this._noteDirty && serverText !== this._noteDraft) {
+      this._noteDraft = serverText;
+      changed = true;
+    }
+    if (changed) this._host.requestUpdate();
   }
 
   private _safeShadowActiveElement(): HTMLElement | null {
