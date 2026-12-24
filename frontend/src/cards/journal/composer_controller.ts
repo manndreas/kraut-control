@@ -70,6 +70,7 @@ export class JournalComposerController implements ReactiveController {
 
   public composerOpen = false;
   public backdateOpen = false;
+  public moreTagsOpen = false;
   public tags: string[] = ["note"];
   public customTagInput = "";
   public noteText = "";
@@ -147,6 +148,7 @@ export class JournalComposerController implements ReactiveController {
     this._resetGen += 1;
     this.composerOpen = false;
     this.backdateOpen = false;
+    this.moreTagsOpen = false;
     this.tags = ["note"];
     this.customTagInput = "";
     this.noteText = "";
@@ -219,6 +221,7 @@ export class JournalComposerController implements ReactiveController {
       this.editRunOpen = false;
       this._options.onPanelOpen();
       this.backdateOpen = false;
+      this.moreTagsOpen = false;
       this.photoPickerOpen = false;
       this.photoPickerVisibleCount = PHOTO_PICKER_PAGE_SIZE;
       this.noteTimestamp =
@@ -296,6 +299,11 @@ export class JournalComposerController implements ReactiveController {
     if (restoreFocus) {
       this._focusSelectorAfterUpdate('[data-toggle-edit-run="true"]');
     }
+  }
+
+  toggleComposerMoreTags(): void {
+    this.moreTagsOpen = !this.moreTagsOpen;
+    this._host.requestUpdate();
   }
 
   toggleComposerTag(tagId: string): void {
@@ -396,6 +404,7 @@ export class JournalComposerController implements ReactiveController {
       entryId,
       tags: [...(item.tags || [])],
       customTagInput: "",
+      showMoreTags: false,
       text: item.text || "",
       body: item.body || "",
       showBody: Boolean(item.body?.trim()),
@@ -486,7 +495,10 @@ export class JournalComposerController implements ReactiveController {
     this.editingEntry = null;
     this._host.requestUpdate();
     if (restoreFocus && prevId) {
-      this._focusSelectorAfterUpdate(`[data-edit-entry="${_escapeAttr(prevId)}"]`);
+      const esc = _escapeAttr(prevId);
+      this._focusSelectorAfterUpdate(
+        `[data-entry-menu-toggle="${esc}"], [data-edit-entry="${esc}"]`,
+      );
     }
   }
 
@@ -495,7 +507,7 @@ export class JournalComposerController implements ReactiveController {
     const esc = _escapeAttr(entryId);
     this._deleteConfirm.open(entryId, {
       open: `[data-confirm-entry-cancel="${esc}"]`,
-      returnPrimary: `[data-delete-entry="${esc}"]`,
+      returnPrimary: `[data-entry-menu-toggle="${esc}"]`,
       returnFallback: "#jr-run-select",
     });
   }
@@ -593,6 +605,7 @@ export class JournalComposerController implements ReactiveController {
       const stillActiveRun = this._options.isActiveMutationTarget(run.selector, actionGen);
       if (stillActiveRun) {
         this.tags = ["note"];
+        this.moreTagsOpen = false;
         this.noteText = "";
         this.bodyText = "";
         this.showBody = false;

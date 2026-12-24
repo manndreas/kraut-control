@@ -1352,21 +1352,40 @@ test("kraut-control-journal-card enforces 2-col mobile tabs, 32-char custom-tag 
     }
 
     // 2) M13: 32-char unbreakable primary & extra custom tags stay inside .jr-item-body at 360px
+    //    (single inline photo wraps onto row 2 below the body so body text keeps full width next to ⋮ menu)
     wrapper.style.width = "360px";
     await nextFrame(card);
     assertZeroOverflow(haCard);
     const itemBody = row.querySelector<HTMLElement>(".jr-item-body")!;
     const inlinePhoto = row.querySelector<HTMLElement>(".jr-inline-photo")!;
+    const menuToggle = row.querySelector<HTMLButtonElement>(
+      '[data-entry-menu-toggle="long-tag-entry"]',
+    )!;
     const extraPill = row.querySelector<HTMLElement>(".jr-extra-tag-pill")!;
     const extraText = extraPill.querySelector<HTMLElement>(".kc-chip-truncate")!;
     const bodyRect = itemBody.getBoundingClientRect();
     const photoRect = inlinePhoto.getBoundingClientRect();
+    const menuRect = menuToggle.getBoundingClientRect();
     const pillRect = extraPill.getBoundingClientRect();
     const textRect = extraText.getBoundingClientRect();
     assertZeroOverflow(itemBody);
-    expect(bodyRect.right).toBeLessThanOrEqual(photoRect.left + 0.5);
+    expect(bodyRect.right).toBeLessThanOrEqual(menuRect.left + 0.5);
+    expect(photoRect.top).toBeGreaterThanOrEqual(bodyRect.bottom - 1);
+    expect(menuRect.width).toBeGreaterThanOrEqual(28);
+    expect(menuRect.height).toBeGreaterThanOrEqual(28);
     expect(pillRect.right).toBeLessThanOrEqual(bodyRect.right + 0.5);
     expect(textRect.right).toBeLessThanOrEqual(pillRect.right + 0.5);
+
+    // 2b) Overflow `⋮` action menu stays inside card bounds at 360px (LTR & RTL)
+    menuToggle.click();
+    const openMenu = await waitForShadow<HTMLElement>(card, '[data-entry-menu="long-tag-entry"]');
+    await nextFrame(card);
+    const openMenuRect = openMenu.getBoundingClientRect();
+    expect(openMenuRect.left).toBeGreaterThanOrEqual(haCard.getBoundingClientRect().left - 0.5);
+    expect(openMenuRect.right).toBeLessThanOrEqual(haCard.getBoundingClientRect().right + 0.5);
+    assertZeroOverflow(haCard);
+    menuToggle.click();
+    await nextFrame(card);
 
     // 3) M13 + L9: Search placeholder mentions tags & 32-char filter/active chips do not overflow
     root.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')!.click();
@@ -1386,8 +1405,13 @@ test("kraut-control-journal-card enforces 2-col mobile tabs, 32-char custom-tag 
     activeTagChip.click();
     await nextFrame(card);
 
-    // 4) L8 + M13: Composer custom-tag removal chip exposes remove_tag_btn and truncates cleanly
+    // 4) L8 + M13: Composer custom-tag removal chip (behind "+ More tags") exposes remove_tag_btn and truncates cleanly
     root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
+    const moreTagsBtn = await waitForShadow<HTMLButtonElement>(
+      card,
+      '[data-toggle-composer-more-tags="true"]',
+    );
+    moreTagsBtn.click();
     const customInput = await waitForShadow<HTMLInputElement>(
       card,
       '[data-composer-custom-tag="true"]',
@@ -1410,14 +1434,25 @@ test("kraut-control-journal-card enforces 2-col mobile tabs, 32-char custom-tag 
     root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
     await nextFrame(card);
 
-    // 5) L7 + L8: aria-expanded on [data-edit-entry] and [data-edit-toggle-photos],
+    // 5) L7 + L8: aria-expanded on [data-edit-entry] (in overflow menu) and [data-edit-toggle-photos],
     //    custom edit-tag aria-label/title, .jr-picked-chip optical block padding, and RTL check
-    const editBtn = root.querySelector<HTMLButtonElement>('[data-edit-entry="long-tag-entry"]')!;
+    menuToggle.click();
+    const editBtn = await waitForShadow<HTMLButtonElement>(
+      card,
+      '[data-edit-entry="long-tag-entry"]',
+    );
     expect(editBtn.getAttribute("aria-expanded")).toBe("false");
     editBtn.click();
     await waitForShadow(card, '[data-edit-entry-form="long-tag-entry"]');
     await nextFrame(card);
-    expect(editBtn.getAttribute("aria-expanded")).toBe("true");
+    menuToggle.click();
+    const editBtnOpen = await waitForShadow<HTMLButtonElement>(
+      card,
+      '[data-edit-entry="long-tag-entry"]',
+    );
+    expect(editBtnOpen.getAttribute("aria-expanded")).toBe("true");
+    menuToggle.click();
+    await nextFrame(card);
 
     const editTagBtn = root.querySelector<HTMLButtonElement>(`[data-edit-tag="${longTagA}"]`)!;
     expect(editTagBtn.getAttribute("aria-label")).toBe(`Remove tag: ${longTagA}`);

@@ -12,6 +12,7 @@ import {
   makeJournalPayload,
   makeMediaItem,
   makeTimelineItem,
+  openEntryMenu,
 } from "./_journal_test_helpers.ts";
 import { settle } from "./dom_helper.ts";
 
@@ -81,8 +82,11 @@ test("Lit Journal card submits quick-add notes, hydrates signed photos, filters 
   await settle(card);
 
   const root = card.shadowRoot!;
-  // Timeline tab renders all unified entries; "With photos" toggle filters to media entries
+  // Timeline tab renders all unified entries (folding bare phase_change into section header);
+  // "With photos" toggle inside Filter drawer filters to media entries
   assert.equal(root.querySelectorAll(".jr-item").length, 3);
+  (root.querySelector('[data-toggle-search="true"]') as HTMLButtonElement).click();
+  await settle(card);
   const photosOnlyToggle = root.querySelector(
     'button[data-toggle-photos-only="true"]',
   ) as HTMLButtonElement;
@@ -90,6 +94,7 @@ test("Lit Journal card submits quick-add notes, hydrates signed photos, filters 
   await settle(card);
   assert.equal(root.querySelectorAll(".jr-item").length, 2);
   photosOnlyToggle.click();
+  (root.querySelector('[data-toggle-search="true"]') as HTMLButtonElement).click();
   await settle(card);
 
   // Dedicated Photos tab shows the responsive photo grid and hydrates signed photo URLs
@@ -213,8 +218,9 @@ test("Lit Journal card enforces flowering dark-period guard in composer UI", asy
   const guard = root.querySelector('[data-dark-guard="true"]');
   assert.ok(guard);
   assert.ok((guard.textContent || "").includes("Flowering dark period"));
-  // Attaching an existing snapshot remains allowed during dark period
-  assert.ok(root.querySelector('button[data-photo-mode="latest"]'));
+  // Attaching an existing snapshot via the photo picker remains allowed during dark period
+  assert.ok(root.querySelector('button[data-toggle-photo-picker="true"]'));
+  assert.equal(root.querySelector('button[data-photo-mode="latest"]'), null);
 
   card.remove();
 });
@@ -437,7 +443,8 @@ test("Lit Journal UI: edit run metadata, backdating, note CRUD, snapshot capture
     assert.ok(backdateCall);
     assert.ok(typeof (backdateCall.service_data as Record<string, unknown>).timestamp === "string");
 
-    // 5) Inline Edit & Delete journal entry
+    // 5) Inline Edit & Delete journal entry via overflow menu
+    await openEntryMenu(card, "abc");
     (root.querySelector('[data-edit-entry="abc"]') as HTMLButtonElement).click();
     await settle(card);
     const editArea = root.querySelector('[data-edit-text="abc"]') as HTMLTextAreaElement;
@@ -455,6 +462,7 @@ test("Lit Journal UI: edit run metadata, backdating, note CRUD, snapshot capture
       "Updated topping note",
     );
 
+    await openEntryMenu(card, "abc");
     (root.querySelector('[data-delete-entry="abc"]') as HTMLButtonElement).click();
     await settle(card);
     (root.querySelector('[data-confirm-entry-yes="abc"]') as HTMLButtonElement).click();
@@ -908,30 +916,31 @@ test("Lit Journal unified CRUD: edit snapshot/phase entries directly, 1-click st
   await settle(card);
   const root = card.shadowRoot!;
 
-  // Phase change entry renders and has the same Edit / Delete / Star controls as every other entry
-  assert.ok(
-    (root.querySelector('[data-entry-id="phase-recipe"]')?.textContent || "").includes(
-      "Coco Heavy Veg",
-    ),
-  );
+  // Phase change entry folds into its phase section header and keeps identical Star / Edit / Delete overflow controls
+  const phaseHeaderEl = root.querySelector('[data-entry-id="phase-recipe"]');
+  assert.ok(phaseHeaderEl?.classList.contains("is-phase-header"));
+  assert.ok((phaseHeaderEl?.textContent || "").includes("Coco Heavy Veg"));
+  await openEntryMenu(card, "phase-recipe");
   assert.ok(root.querySelector('[data-edit-entry="phase-recipe"]'));
   assert.ok(root.querySelector('[data-delete-entry="phase-recipe"]'));
   assert.ok(root.querySelector('[data-star-entry="phase-recipe"]'));
 
-  // Inline entry edit: toggle tag, add custom tag, change timestamp, toggle off via pencil button
-  const editBtn = root.querySelector('[data-edit-entry="abc"]') as HTMLButtonElement;
-  editBtn.click();
+  // Inline entry edit: toggle tag, change timestamp, toggle off via overflow menu edit item
+  await openEntryMenu(card, "abc");
+  (root.querySelector('[data-edit-entry="abc"]') as HTMLButtonElement).click();
   await settle(card);
   (root.querySelector('[data-edit-tag="watering_feeding"]') as HTMLButtonElement).click();
   const editTs = root.querySelector('[data-edit-ts="abc"]') as HTMLInputElement;
   editTs.value = "2026-06-14T15:30";
   editTs.dispatchEvent(new Event("input"));
   await settle(card);
-  editBtn.click();
+  await openEntryMenu(card, "abc");
+  (root.querySelector('[data-edit-entry="abc"]') as HTMLButtonElement).click();
   await settle(card);
   assert.equal(root.querySelector('[data-edit-entry-form="abc"]'), null);
 
-  editBtn.click();
+  await openEntryMenu(card, "abc");
+  (root.querySelector('[data-edit-entry="abc"]') as HTMLButtonElement).click();
   await settle(card);
   (
     root.querySelector(
@@ -942,7 +951,8 @@ test("Lit Journal unified CRUD: edit snapshot/phase entries directly, 1-click st
   assert.equal(root.querySelector('[data-edit-entry-form="abc"]'), null);
 
   // Whitespace-only edit submit on text-only entry is ignored; valid submit surfaces WS error
-  editBtn.click();
+  await openEntryMenu(card, "abc");
+  (root.querySelector('[data-edit-entry="abc"]') as HTMLButtonElement).click();
   await settle(card);
   const editArea = root.querySelector('[data-edit-text="abc"]') as HTMLTextAreaElement;
   editArea.value = "   ";
@@ -963,9 +973,12 @@ test("Lit Journal unified CRUD: edit snapshot/phase entries directly, 1-click st
     (root.querySelector(".jr-feedback.is-error")?.textContent || "").includes("Update failed"),
   );
 
-  // Editing a snapshot entry directly works identically (add text, custom tag, toggle timelapse, save)
+  // Editing a snapshot entry directly works identically (expand custom tag, toggle timelapse, save)
   failUpdate = false;
+  await openEntryMenu(card, "snap-row-1");
   (root.querySelector('[data-edit-entry="snap-row-1"]') as HTMLButtonElement).click();
+  await settle(card);
+  (root.querySelector('[data-edit-more-tags="snap-row-1"]') as HTMLButtonElement).click();
   await settle(card);
   const snapCustomTag = root.querySelector(
     '[data-edit-custom-tag="snap-row-1"]',
@@ -1005,7 +1018,8 @@ test("Lit Journal unified CRUD: edit snapshot/phase entries directly, 1-click st
     },
   );
 
-  // 1-click star toggle on any row calls update_journal_entry
+  // Star toggle on any row via overflow menu calls update_journal_entry
+  await openEntryMenu(card, "abc");
   (root.querySelector('[data-star-entry="abc"]') as HTMLButtonElement).click();
   await settle(card);
   const starCall = wsCalls.filter((c) => c.service === "update_journal_entry").at(-1);
@@ -1014,8 +1028,8 @@ test("Lit Journal unified CRUD: edit snapshot/phase entries directly, 1-click st
   assert.equal((starCall.service_data as Record<string, unknown>).starred, true);
 
   // Inline entry delete: open -> cancel -> open -> toggle off -> open -> confirm error -> confirm success
-  const delEntryBtn = root.querySelector('[data-delete-entry="abc"]') as HTMLButtonElement;
-  delEntryBtn.click();
+  await openEntryMenu(card, "abc");
+  (root.querySelector('[data-delete-entry="abc"]') as HTMLButtonElement).click();
   await settle(card);
   (
     root.querySelector(
@@ -1025,13 +1039,16 @@ test("Lit Journal unified CRUD: edit snapshot/phase entries directly, 1-click st
   await settle(card);
   assert.equal(root.querySelector('[data-confirm-delete-entry="abc"]'), null);
 
-  delEntryBtn.click();
+  await openEntryMenu(card, "abc");
+  (root.querySelector('[data-delete-entry="abc"]') as HTMLButtonElement).click();
   await settle(card);
-  delEntryBtn.click();
+  await openEntryMenu(card, "abc");
+  (root.querySelector('[data-delete-entry="abc"]') as HTMLButtonElement).click();
   await settle(card);
   assert.equal(root.querySelector('[data-confirm-delete-entry="abc"]'), null);
 
-  delEntryBtn.click();
+  await openEntryMenu(card, "abc");
+  (root.querySelector('[data-delete-entry="abc"]') as HTMLButtonElement).click();
   await settle(card);
   (root.querySelector('[data-confirm-entry-yes="abc"]') as HTMLButtonElement).click();
   await settle(card);
@@ -1251,6 +1268,7 @@ test("Lit Journal supports trichome_check readouts, composer/edit trichome split
     assert.equal(addCall!.data.trichome_amber_pct, 20);
 
     // 3) Inline edit on trichome entry links <label for>/<input id>, exposes role="alert" errors, and saves updated split
+    await openEntryMenu(card, "tri-1");
     root.querySelector<HTMLButtonElement>('[data-edit-entry="tri-1"]')!.click();
     await settle(card);
     const editClear = root.querySelector<HTMLInputElement>('[data-edit-tri="clear"]')!;
@@ -1410,7 +1428,9 @@ test("Lit Journal unified composer & inline editor support custom tags, Markdown
   const root = card.shadowRoot!;
 
   try {
-    // 1) Timeline "With photos" quick toggle filters to items with media & clears via chip
+    // 1) Timeline "With photos" toggle inside Filter drawer filters to items with media & clears via chip
+    root.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')!.click();
+    await settle(card);
     const photosOnlyBtn = root.querySelector<HTMLButtonElement>('[data-toggle-photos-only="true"]');
     assert.ok(photosOnlyBtn);
     photosOnlyBtn!.click();
@@ -1418,12 +1438,16 @@ test("Lit Journal unified composer & inline editor support custom tags, Markdown
     assert.equal(root.querySelectorAll(".jr-item").length, 1);
     assert.ok(root.querySelector('[data-entry-id="e-snap-b"]'));
     root.querySelector<HTMLButtonElement>('[data-clear-photos-filter="true"]')!.click();
+    root.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')!.click();
     await settle(card);
     assert.equal(root.querySelectorAll(".jr-item").length, 2);
 
-    // 2) Composer: custom tag via Enter key, remove custom tag pill, toggle Markdown body & trichomes,
+    // 2) Composer: expand "+ More tags", custom tag via Enter key, remove custom tag pill, toggle Markdown body & trichomes,
     //    pick & remove a snapshot, plus flush uncommitted customTagInput on submit
     root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
+    await settle(card);
+    assert.equal(root.querySelector('[data-composer-custom-tag="true"]'), null);
+    root.querySelector<HTMLButtonElement>('[data-toggle-composer-more-tags="true"]')!.click();
     await settle(card);
 
     const compCustomTag = root.querySelector<HTMLInputElement>(
@@ -1487,6 +1511,7 @@ test("Lit Journal unified composer & inline editor support custom tags, Markdown
 
     // 3) Inline editor: custom tag Enter/remove, add body, add trichomes, attach & remove photos,
     //    reconcile deleted attached photo, and flush uncommitted custom tag on save
+    await openEntryMenu(card, "e-plain");
     root.querySelector<HTMLButtonElement>('[data-edit-entry="e-plain"]')!.click();
     await settle(card);
 
@@ -1494,7 +1519,9 @@ test("Lit Journal unified composer & inline editor support custom tags, Markdown
     root.querySelector<HTMLButtonElement>('[data-edit-tag="pheno-old"]')!.click();
     await settle(card);
 
-    // Add custom tag via Enter key + leave another uncommitted in input
+    // Expand "+ More tags" in inline editor, add custom tag via comma + leave another uncommitted
+    root.querySelector<HTMLButtonElement>('[data-edit-more-tags="e-plain"]')!.click();
+    await settle(card);
     const editCustomTag = root.querySelector<HTMLInputElement>('[data-edit-custom-tag="e-plain"]')!;
     editCustomTag.value = "top-bud";
     editCustomTag.dispatchEvent(new Event("input"));
@@ -1692,6 +1719,7 @@ test("H1/M9/M11: inline edit preserves untouched non-zero seconds, paginates >24
 
   try {
     // 1) H1: Inline edit text-only save omits timestamp (preserving :42s and live climate)
+    await openEntryMenu(card, "e-sec");
     root.querySelector<HTMLButtonElement>('[data-edit-entry="e-sec"]')!.click();
     await settle(card);
     const editText = root.querySelector<HTMLTextAreaElement>('[data-edit-text="e-sec"]')!;
@@ -1721,6 +1749,7 @@ test("H1/M9/M11: inline edit preserves untouched non-zero seconds, paginates >24
     assert.equal("timestamp" in (editNoTs?.data || {}), false);
 
     // 3) H1: Explicitly editing the datetime-local input DOES send timestamp
+    await openEntryMenu(card, "e-sec");
     root.querySelector<HTMLButtonElement>('[data-edit-entry="e-sec"]')!.click();
     await settle(card);
     const editTs = root.querySelector<HTMLInputElement>('[data-edit-ts="e-sec"]')!;
@@ -1738,6 +1767,8 @@ test("H1/M9/M11: inline edit preserves untouched non-zero seconds, paginates >24
     await settle(card);
     root.querySelector<HTMLButtonElement>('[data-journal-tag="note"]')!.click();
     root.querySelector<HTMLButtonElement>('[data-journal-tag="training"]')!.click();
+    root.querySelector<HTMLButtonElement>('[data-toggle-composer-more-tags="true"]')!.click();
+    await settle(card);
     const customTagIn = root.querySelector<HTMLInputElement>('[data-composer-custom-tag="true"]')!;
     customTagIn.value = "flush-test";
     customTagIn.dispatchEvent(new Event("input"));
@@ -1844,8 +1875,10 @@ test("M12: ComposerController resets busy flags on run switch, guards stale fina
 
     // 2) Interlock: while star toggle (updatingEntry) is in flight, confirm-delete buttons are disabled
     //    and deleteEntry / Escape cancel are blocked
+    await openEntryMenu(card, "abc");
     root.querySelector<HTMLButtonElement>('[data-delete-entry="abc"]')!.click();
     await settle(card);
+    await openEntryMenu(card, "abc");
     root.querySelector<HTMLButtonElement>('[data-star-entry="abc"]')!.click();
     await settle(card);
     const confirmYes = root.querySelector<HTMLButtonElement>('[data-confirm-entry-yes="abc"]')!;
@@ -1920,6 +1953,13 @@ test("L7/L8/L9: aria-expanded on inline edit controls, remove_tag_btn on custom 
     // Custom tag pill in composer exposes remove_tag_btn as aria-label and title
     root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
     await settle(card);
+    const moreTagsBtn = root.querySelector<HTMLButtonElement>(
+      '[data-toggle-composer-more-tags="true"]',
+    )!;
+    assert.equal(moreTagsBtn.getAttribute("aria-expanded"), "false");
+    moreTagsBtn.click();
+    await settle(card);
+    assert.equal(moreTagsBtn.getAttribute("aria-expanded"), "true");
     const customIn = root.querySelector<HTMLInputElement>('[data-composer-custom-tag="true"]')!;
     customIn.value = "eigener-tag";
     customIn.dispatchEvent(new Event("input"));
@@ -1932,12 +1972,21 @@ test("L7/L8/L9: aria-expanded on inline edit controls, remove_tag_btn on custom 
     assert.equal(composerCustomBtn.getAttribute("aria-label"), "Tag entfernen: eigener-tag");
     assert.equal(composerCustomBtn.getAttribute("title"), "Tag entfernen: eigener-tag");
 
-    // Inline editor toggle button & photo picker toggle expose aria-expanded
+    // Inline editor toggle item inside overflow menu & photo picker toggle expose aria-expanded
+    await openEntryMenu(card, "e-a11y");
     const editBtn = root.querySelector<HTMLButtonElement>('[data-edit-entry="e-a11y"]')!;
     assert.equal(editBtn.getAttribute("aria-expanded"), "false");
     editBtn.click();
     await settle(card);
-    assert.equal(editBtn.getAttribute("aria-expanded"), "true");
+    await openEntryMenu(card, "e-a11y");
+    assert.equal(
+      root
+        .querySelector<HTMLButtonElement>('[data-edit-entry="e-a11y"]')
+        ?.getAttribute("aria-expanded"),
+      "true",
+    );
+    document.body.click();
+    await settle(card);
 
     const editCustomBtn = root.querySelector<HTMLButtonElement>('[data-edit-tag="custom-pheno"]')!;
     assert.equal(editCustomBtn.getAttribute("aria-label"), "Tag entfernen: custom-pheno");

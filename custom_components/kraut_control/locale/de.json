@@ -602,7 +602,12 @@
     "photo_picker_hint": "Bis zu {max} Fotos dieses Durchgangs an diesen Eintrag anhängen.",
     "photo_picker_max_reached": "Maximal {max} Fotos angehängt",
     "media_load_error": "Medium konnte nicht geladen werden.",
-    "rh_unit": "rF"
+    "rh_unit": "rF",
+    "filter_btn": "Filter",
+    "entry_actions_btn": "Eintrags-Aktionen",
+    "more_tags_btn": "Weitere Tags",
+    "fewer_tags_btn": "Weniger Tags",
+    "phase_ongoing": "laufend"
   },
   "advisor": {
     "tiers": {

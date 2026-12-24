@@ -14,6 +14,7 @@ import {
   makeJournalPayload,
   makeMediaItem,
   makeTimelineItem,
+  openEntryMenu,
 } from "./_journal_test_helpers.ts";
 import { settle } from "./dom_helper.ts";
 
@@ -466,17 +467,19 @@ test("Lit Journal handles sparse payloads, default labels, empty macro timeline,
     (root.querySelector('[data-close-lightbox="true"]') as HTMLButtonElement).click();
     await settle(card);
 
-    // Click edit on bare journal entry (empty tags & text)
+    // Click edit on bare journal entry via overflow menu (empty tags & text)
+    await openEntryMenu(card, "e-bare");
     (root.querySelector('[data-edit-entry="e-bare"]') as HTMLButtonElement).click();
     await settle(card);
     assert.ok(root.querySelector('[data-edit-entry-form="e-bare"]'));
 
-    // Toggle snapshot entry delete confirm ON then OFF via unified trash button
-    const delSnap = root.querySelector('[data-delete-entry="bare-snap"]') as HTMLButtonElement;
-    delSnap.click();
+    // Toggle snapshot entry delete confirm ON then OFF via unified overflow menu delete action
+    await openEntryMenu(card, "bare-snap");
+    (root.querySelector('[data-delete-entry="bare-snap"]') as HTMLButtonElement).click();
     await settle(card);
     assert.ok(root.querySelector('[data-confirm-delete-entry="bare-snap"]'));
-    delSnap.click();
+    await openEntryMenu(card, "bare-snap");
+    (root.querySelector('[data-delete-entry="bare-snap"]') as HTMLButtonElement).click();
     await settle(card);
     assert.equal(root.querySelector('[data-confirm-delete-entry="bare-snap"]'), null);
 
@@ -606,6 +609,7 @@ test("Lit Journal guards re-entrant in-flight actions and syncs push subscriptio
     await flushPending();
 
     // 3) In-flight Entry edit submit blocks duplicate submit
+    await openEntryMenu(card, "abc");
     (root.querySelector('[data-edit-entry="abc"]') as HTMLButtonElement).click();
     await settle(card);
     const editForm = root.querySelector('[data-edit-entry-form="abc"]') as HTMLFormElement;
@@ -730,10 +734,11 @@ test("Lit Journal card handles WS push subscriptions, card lifecycle/config, emp
     makeJournalPayload({
       can_capture_snapshot_now: false,
       has_latest_snapshot: true,
+      snapshots: [],
     }),
   );
   await settle(card);
-  // Push disabling has_latest_snapshot resets active photoMode="latest"
+  // Push disabling has_latest_snapshot resets active photoMode="latest" (fallback button when snapshots=[])
   (card.shadowRoot!.querySelector('button[data-photo-mode="latest"]') as HTMLButtonElement).click();
   await settle(card);
   assert.equal(
@@ -746,6 +751,7 @@ test("Lit Journal card handles WS push subscriptions, card lifecycle/config, emp
     makeJournalPayload({
       can_capture_snapshot_now: false,
       has_latest_snapshot: false,
+      snapshots: [],
     }),
   );
   await settle(card);
@@ -920,14 +926,16 @@ test("Lit Journal macro timeline markers, legend pills, calendar month navigatio
   await settle(card);
   const root = card.shadowRoot!;
 
-  const legendPill = root.querySelector('[data-legend-phase="seedling"]') as HTMLButtonElement;
-  assert.ok(legendPill);
-  legendPill.click();
+  // Sleek phase progress bar filters directly on segment click without redundant 2-row legend
+  assert.equal(root.querySelector(".jr-macro-legend"), null);
+  const segBtn = root.querySelector('[data-macro-phase="seedling"]') as HTMLButtonElement;
+  assert.ok(segBtn);
+  segBtn.click();
   await settle(card);
-  assert.equal(legendPill.getAttribute("aria-pressed"), "true");
-  legendPill.click();
+  assert.equal(segBtn.getAttribute("aria-pressed"), "true");
+  segBtn.click();
   await settle(card);
-  assert.equal(legendPill.getAttribute("aria-pressed"), "false");
+  assert.equal(segBtn.getAttribute("aria-pressed"), "false");
 
   // Open calendar (anchored to June 2026 — latest active month) and click Day 14
   (root.querySelector('[data-toggle-calendar="true"]') as HTMLButtonElement).click();
@@ -1103,7 +1111,8 @@ test("Lit Journal reconciles day filter, lightbox index, inline edit, and run-sw
     await settle(card);
     assert.equal(root.querySelectorAll(".jr-item").length, 1);
 
-    // Open inline edit on e1 (verify A11y attributes too)
+    // Open inline edit on e1 via overflow menu (verify A11y attributes too)
+    await openEntryMenu(card, "e1");
     (root.querySelector('[data-edit-entry="e1"]') as HTMLButtonElement).click();
     await settle(card);
     const editForm = root.querySelector('[data-edit-entry-form="e1"]') as HTMLFormElement;
@@ -1187,6 +1196,7 @@ test("Lit Journal reconciles day filter, lightbox index, inline edit, and run-sw
     (root.querySelector('button[data-filter="all"]') as HTMLButtonElement).click();
     await settle(card);
     holdRefresh = true;
+    await openEntryMenu(card, "e1");
     (root.querySelector('[data-edit-entry="e1"]') as HTMLButtonElement).click();
     await settle(card);
     const saveForm = root.querySelector('[data-edit-entry-form="e1"]') as HTMLFormElement;
@@ -1378,10 +1388,13 @@ test("Lit Journal search/category filters, Photos tab filtering, latest-month ca
   );
   assert.ok(root.querySelector('[data-clear-all-filters="true"]'));
 
-  // Collapse search bar while filters are active -> active dot badge appears on search icon
+  // Collapse filter drawer while filters are active -> count badge appears on Filter button
   (root.querySelector('[data-toggle-search="true"]') as HTMLButtonElement).click();
   await settle(card);
-  assert.ok(root.querySelector(".jr-search-toggle .jr-active-dot"));
+  assert.equal(
+    root.querySelector(".jr-search-toggle [data-filter-badge]")?.textContent?.trim(),
+    "2",
+  );
 
   // Clear individual tag & query chips
   (root.querySelector('[data-clear-tag-filter="true"]') as HTMLButtonElement).click();
@@ -1702,27 +1715,104 @@ test("Lit Journal supports WAI-ARIA tablist keyboard nav, fallback lights/mode w
   assert.equal(tabPhotos.getAttribute("aria-selected"), "true");
   assert.equal(root.activeElement, tabPhotos);
 
-  // Home returns to Timeline tab; Starred & Photos-only toggles are mounted
+  // Home returns to Timeline tab; Starred stays consistently in view bar across both tabs,
+  // and "With photos" lives cleanly inside the Filter drawer
   tabPhotos.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", cancelable: true }));
   await settle(card);
   assert.equal(tabTimeline.getAttribute("aria-selected"), "true");
   assert.ok(root.querySelector('[data-toggle-starred="true"]'));
-  assert.ok(root.querySelector('[data-toggle-photos-only="true"]'));
+  assert.equal(root.querySelector('[data-toggle-photos-only="true"]'), null);
 
-  // 4) Sort button omits misleading aria-pressed, excluded badge uses role="img", row buttons are scoped
+  // 4) Sort button omits misleading aria-pressed, excluded badge uses role="img", overflow menu is scoped & keyboard-navigable
   const sortBtn = root.querySelector<HTMLButtonElement>('[data-toggle-sort="true"]')!;
   assert.equal(sortBtn.getAttribute("aria-pressed"), null);
+  assert.ok((sortBtn.getAttribute("aria-label") || "").includes("Neueste"));
+  assert.equal(root.querySelector(".jr-inline-excluded")?.getAttribute("role"), "img");
+
+  const snap1MenuToggle = root.querySelector<HTMLButtonElement>(
+    '[data-entry-menu-toggle="snap-1"]',
+  )!;
+  assert.ok((snap1MenuToggle.getAttribute("aria-label") || "").includes("Tag 15"));
+  await openEntryMenu(card, "snap-1");
   assert.equal(
-    root.querySelector('[data-star-entry="snap-1"]')?.getAttribute("aria-pressed"),
+    root.querySelector('[data-star-entry="snap-1"]')?.getAttribute("aria-checked"),
     "true",
   );
-  assert.equal(root.querySelector(".jr-inline-excluded")?.getAttribute("role"), "img");
-  const editEntryBtn = root.querySelector<HTMLButtonElement>('[data-edit-entry="abc"]')!;
-  assert.ok((editEntryBtn.getAttribute("aria-label") || "").includes("Tag 14"));
+  // Keyboard navigation inside open overflow menu (ArrowDown, ArrowUp, End, Home, Escape)
+  const snap1Menu = root.querySelector<HTMLElement>('[data-entry-menu="snap-1"]')!;
+  snap1Menu.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", cancelable: true }));
+  assert.equal(root.activeElement, root.querySelector('[data-edit-entry="snap-1"]'));
+  snap1Menu.dispatchEvent(new KeyboardEvent("keydown", { key: "End", cancelable: true }));
+  assert.equal(root.activeElement, root.querySelector('[data-delete-entry="snap-1"]'));
+  snap1Menu.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", cancelable: true }));
+  assert.equal(root.activeElement, root.querySelector('[data-edit-entry="snap-1"]'));
+  snap1Menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", cancelable: true }));
+  assert.equal(root.activeElement, root.querySelector('[data-star-entry="snap-1"]'));
+  snap1Menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+  await settle(card);
+  assert.equal(root.querySelector('[data-entry-menu="snap-1"]'), null);
+  assert.equal(root.activeElement, snap1MenuToggle);
 
-  // 5) Opening Search focuses search input; clearing query returns focus to search input
+  // Outside click, toggle-click, Tab, and card-level Escape all close open row menu cleanly
+  await openEntryMenu(card, "abc");
+  assert.ok(root.querySelector('[data-entry-menu="abc"]'));
+  document.body.click();
+  await settle(card);
+  assert.equal(root.querySelector('[data-entry-menu="abc"]'), null);
+
+  await openEntryMenu(card, "abc");
+  root.querySelector<HTMLButtonElement>('[data-entry-menu-toggle="abc"]')!.click();
+  await settle(card);
+  assert.equal(root.querySelector('[data-entry-menu="abc"]'), null);
+
+  await openEntryMenu(card, "abc");
+  root
+    .querySelector<HTMLElement>('[data-entry-menu="abc"]')!
+    .dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", cancelable: true }));
+  await settle(card);
+  assert.equal(root.querySelector('[data-entry-menu="abc"]'), null);
+
+  await openEntryMenu(card, "abc");
+  root
+    .querySelector<HTMLElement>("ha-card")!
+    .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+  await settle(card);
+  assert.equal(root.querySelector('[data-entry-menu="abc"]'), null);
+
+  // Folded phase_change section header supports inline edit and delete confirmation
+  await openEntryMenu(card, "phase-0");
+  root.querySelector<HTMLButtonElement>('[data-edit-entry="phase-0"]')!.click();
+  await settle(card);
+  assert.ok(root.querySelector('[data-edit-entry-form="phase-0"]'));
+  root
+    .querySelector<HTMLButtonElement>(
+      '[data-edit-entry-form="phase-0"] .jr-form-btns button[type="button"]',
+    )!
+    .click();
+  await settle(card);
+  assert.equal(root.querySelector('[data-edit-entry-form="phase-0"]'), null);
+
+  await openEntryMenu(card, "phase-0");
+  root.querySelector<HTMLButtonElement>('[data-delete-entry="phase-0"]')!.click();
+  await settle(card);
+  assert.ok(root.querySelector('[data-confirm-delete-entry="phase-0"]'));
+  root.querySelector<HTMLButtonElement>('[data-confirm-entry-cancel="phase-0"]')!.click();
+  await settle(card);
+  assert.equal(root.querySelector('[data-confirm-delete-entry="phase-0"]'), null);
+
+  // Active subview (show_header: false) omits redundant energy/stability facts (shown in Run & Maintenance),
+  // while keeping yield/efficiency and showing full facts on archived runs
+  card.setConfig({ growbox: "Main Tent", language: "de", show_header: false });
+  await settle(card);
+  const subviewFacts = root.querySelector(".jr-run-facts")?.textContent || "";
+  assert.ok(!subviewFacts.includes("248,41"));
+  assert.ok(subviewFacts.includes("120,5 g"));
+  assert.ok(subviewFacts.includes("1,15 g/kWh"));
+
+  // 5) Opening Filter focuses search input and exposes With-photos toggle; clearing query returns focus
   root.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')!.click();
   await settle(card);
+  assert.ok(root.querySelector('[data-toggle-photos-only="true"]'));
   const searchInput = root.querySelector<HTMLInputElement>('[data-journal-search="true"]')!;
   assert.equal(root.activeElement, searchInput);
   searchInput.value = "water";

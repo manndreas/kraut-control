@@ -25,6 +25,7 @@ import {
   MAX_JOURNAL_TAGS,
   type PhotoAttachMode,
   parseOptionalTrichomeDraft,
+  partitionPresetTags,
   type RunMetadataDraft,
   runDisplayLabel,
   tagColor,
@@ -235,6 +236,7 @@ export interface ComposerProps {
   entityId: string | undefined;
   tags: readonly string[];
   customTagInput: string;
+  moreTagsOpen: boolean;
   noteText: string;
   bodyText: string;
   showBody: boolean;
@@ -254,6 +256,7 @@ export interface ComposerProps {
   labels: Readonly<Record<JournalCardI18nKey, string>>;
   onClose: () => void;
   onToggleTag: (tagId: string) => void;
+  onToggleMoreTags: () => void;
   onCustomTagInputChange: (val: string) => void;
   onCommitCustomTag: () => void;
   onNoteTextChange: (text: string) => void;
@@ -302,6 +305,12 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
       props.tags.includes("phase_change"),
   );
   const submitDisabled = props.submitting || !hasContent || !props.entityId || !triState.valid;
+  const { visiblePresets, hiddenCount } = partitionPresetTags(
+    presetTags,
+    props.tags,
+    props.moreTagsOpen,
+  );
+  const showMoreToggle = hiddenCount > 0 || !maxTagsReached || props.moreTagsOpen;
 
   return html`
     <form id="jr-composer-panel" class="jr-panel jr-composer" @submit=${props.onSubmit}>
@@ -320,8 +329,19 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
         </button>
       </div>
 
+      <textarea
+        class="kc-textarea"
+        id="jr-note-input"
+        aria-label=${L.note_placeholder}
+        maxlength="1000"
+        placeholder=${L.note_placeholder}
+        .value=${props.noteText}
+        @input=${(ev: Event) =>
+          props.onNoteTextChange((ev.target as HTMLTextAreaElement)?.value || "")}
+      ></textarea>
+
       <div class="jr-cat-pills" role="group" aria-label=${L.tags_label}>
-        ${presetTags.map((tag) => {
+        ${visiblePresets.map((tag) => {
           const color = tagColor(tag.id);
           const icon = tagIcon(tag.id, tag.icon);
           const selected = props.tags.some((t) => t.toLowerCase() === tag.id.toLowerCase());
@@ -358,10 +378,29 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
             </button>
           `,
         )}
+        ${
+          showMoreToggle
+            ? html`
+              <button
+                type="button"
+                class="kc-chip is-filter jr-more-tags-btn"
+                data-toggle-composer-more-tags="true"
+                aria-expanded=${props.moreTagsOpen ? "true" : "false"}
+                @click=${props.onToggleMoreTags}
+              >
+                <ha-icon
+                  icon=${props.moreTagsOpen ? "mdi:chevron-up" : "mdi:plus"}
+                  aria-hidden="true"
+                ></ha-icon>
+                <span>${props.moreTagsOpen ? L.fewer_tags_btn : L.more_tags_btn}</span>
+              </button>
+            `
+            : nothing
+        }
       </div>
 
       ${
-        !maxTagsReached
+        props.moreTagsOpen && !maxTagsReached
           ? html`
             <div class="jr-custom-tag-row">
               <input
@@ -396,17 +435,6 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
           `
           : nothing
       }
-
-      <textarea
-        class="kc-textarea"
-        id="jr-note-input"
-        aria-label=${L.note_placeholder}
-        maxlength="1000"
-        placeholder=${L.note_placeholder}
-        .value=${props.noteText}
-        @input=${(ev: Event) =>
-          props.onNoteTextChange((ev.target as HTMLTextAreaElement)?.value || "")}
-      ></textarea>
 
       ${
         props.showBody
@@ -756,7 +784,7 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
                 : nothing
           }
           ${
-            hasLatest
+            hasLatest && snapshots.length === 0
               ? html`
                 <button
                   type="button"

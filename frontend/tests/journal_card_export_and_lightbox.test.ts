@@ -931,10 +931,10 @@ test("Lit Journal multi-camera tabs, star filter, unified lightbox editing, edit
   root.querySelector<HTMLButtonElement>('[data-close-lightbox="true"]')!.click();
   await settle(card);
 
-  // Reset camera tab to All and toggle Starred filter chip -> 1 starred photo
+  // Reset camera tab to All and toggle unified Starred button in view bar -> 1 starred photo
   root.querySelector<HTMLButtonElement>('[data-camera-tab="all"]')!.click();
   await settle(card);
-  root.querySelector<HTMLButtonElement>('[data-filter-starred="true"]')!.click();
+  root.querySelector<HTMLButtonElement>('[data-toggle-starred="true"]')!.click();
   await settle(card);
   assert.equal(root.querySelectorAll(".jr-photo-card").length, 1);
 
@@ -1157,10 +1157,10 @@ test("Lit Journal resets on target change, preserves data on transient error, pa
       "/api/kraut_control/snapshots/entry-1/snap_1.jpg",
     );
 
-    // 3) Filtered Photos tab lightbox respects starred filter (2 starred items), shows retry on 503, and guards caption save on navigation
+    // 3) Filtered Photos tab lightbox respects unified Starred toggle (2 starred items), shows retry on 503, and guards caption save on navigation
     root.querySelector<HTMLButtonElement>('button[data-filter="photos"]')!.click();
     await settle(card);
-    root.querySelector<HTMLButtonElement>('[data-filter-starred="true"]')!.click();
+    root.querySelector<HTMLButtonElement>('[data-toggle-starred="true"]')!.click();
     await settle(card);
     assert.equal(root.querySelectorAll(".jr-photo-card").length, 2);
     // Open snap_0 (global index 0) -> failed with 503 -> shows error + retry
@@ -1198,7 +1198,7 @@ test("Lit Journal resets on target change, preserves data on transient error, pa
     await settle(card);
 
     // 4) Expand Markdown body, then change growbox target via setConfig() -> resets expanded body & run state
-    root.querySelector<HTMLButtonElement>('[data-filter-starred="true"]')!.click();
+    root.querySelector<HTMLButtonElement>('[data-toggle-starred="true"]')!.click();
     root.querySelector<HTMLButtonElement>('button[data-filter="all"]')!.click();
     await settle(card);
     root.querySelector<HTMLButtonElement>('[data-toggle-body="ai-expand-1"]')!.click();

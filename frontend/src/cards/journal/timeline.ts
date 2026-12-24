@@ -546,3 +546,128 @@ export function buildCalendarMonthGrid(
   }
   return cells;
 }
+
+export interface TimelinePhaseGroup {
+  key: string;
+  phase: string;
+  phaseLabel: string;
+  color: string;
+  durationDays: number | null;
+  isOngoing: boolean;
+  dateRange: string;
+  /** Bare `phase_change` entry folded into this section's header (keeps unified edit/star/delete). */
+  headerEntry: JournalTimelineItem | null;
+  /** Standard timeline entries rendered beneath the phase header. */
+  items: JournalTimelineItem[];
+}
+
+/** True when a `phase_change` entry has no media, extended body, trichomes, or extra tags. */
+export function isCompactPhaseChangeEntry(item: JournalTimelineItem): boolean {
+  const tags = item.tags || [];
+  return (
+    tags.length === 1 &&
+    tags[0] === "phase_change" &&
+    !(item.media && item.media.length > 0) &&
+    !(item.body && item.body.trim().length > 0) &&
+    !item.trichome_reading
+  );
+}
+
+function _matchSegmentForGroup(
+  phase: string,
+  items: readonly JournalTimelineItem[],
+  segments: readonly MacroPhaseBarSegment[],
+): MacroPhaseBarSegment | null {
+  if (!phase) return null;
+  const candidates = segments.filter((seg) => seg.phase === phase);
+  if (candidates.length === 0) return null;
+  if (candidates.length === 1) return candidates[0];
+  const sampleMs = items
+    .map((it) => Date.parse(it.timestamp_utc))
+    .find((ms) => Number.isFinite(ms));
+  if (sampleMs !== undefined) {
+    for (const seg of candidates) {
+      const startMs = Date.parse(seg.startedAt);
+      const endMs = seg.endedAt ? Date.parse(seg.endedAt) : Number.POSITIVE_INFINITY;
+      if (Number.isFinite(startMs) && sampleMs >= startMs && sampleMs <= endMs) {
+        return seg;
+      }
+    }
+  }
+  return candidates[candidates.length - 1];
+}
+
+/**
+ * Group chronologically ordered timeline items into contiguous phase sections,
+ * folding a single bare `phase_change` entry per section into the section header
+ * so phase names never repeat on every row while keeping every entry editable.
+ */
+export function groupTimelineByPhase(
+  items: readonly JournalTimelineItem[],
+  macro: MacroTimelineModel,
+  run: JournalRunSummary,
+  lang: string,
+  ongoingLabel: string,
+): TimelinePhaseGroup[] {
+  const rawGroups: Array<{ phase: string; phaseLabel: string; items: JournalTimelineItem[] }> = [];
+  for (const item of items) {
+    const phase = item.phase || "";
+    const prev = rawGroups[rawGroups.length - 1];
+    if (prev && prev.phase === phase) {
+      prev.items.push(item);
+      if (!prev.phaseLabel && item.phase_label) {
+        prev.phaseLabel = item.phase_label;
+      }
+    } else {
+      rawGroups.push({
+        phase,
+        phaseLabel: item.phase_label || "",
+        items: [item],
+      });
+    }
+  }
+
+  return rawGroups.map((raw, idx) => {
+    const seg = _matchSegmentForGroup(raw.phase, raw.items, macro.segments);
+    const phaseLabel = raw.phaseLabel || seg?.phaseLabel || raw.phase;
+    const isOngoing = Boolean(seg && seg.endedAt === null && run.status === "active");
+
+    let headerEntry: JournalTimelineItem | null = null;
+    const bodyItems: JournalTimelineItem[] = [];
+    for (const item of raw.items) {
+      if (!headerEntry && isCompactPhaseChangeEntry(item)) {
+        headerEntry = item;
+      } else {
+        bodyItems.push(item);
+      }
+    }
+
+    let dateRange = "";
+    if (seg) {
+      const startKey = toLocalDateKey(seg.startedAt);
+      const endKey = toLocalDateKey(seg.endedAt);
+      if (isOngoing) {
+        dateRange = ongoingLabel;
+      } else if (startKey && endKey && startKey !== endKey) {
+        dateRange = `${formatShortDate(startKey, lang)} – ${formatShortDate(endKey, lang)}`;
+      } else if (startKey) {
+        dateRange = formatShortDate(startKey, lang);
+      }
+    } else if (headerEntry?.timestamp_utc) {
+      const dk = toLocalDateKey(headerEntry.timestamp_utc);
+      if (dk) dateRange = formatShortDate(dk, lang);
+    }
+
+    return {
+      key: `${raw.phase || "none"}-${idx}`,
+      phase: raw.phase,
+      phaseLabel,
+      color: phaseColor(raw.phase),
+      durationDays: seg ? seg.durationDays : null,
+      isOngoing,
+      dateRange,
+      headerEntry,
+      items: bodyItems,
+    };
+  });
+}

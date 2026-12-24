@@ -173,7 +173,12 @@ export const JOURNAL_CARD_I18N = {
     "photo_picker_hint": "Select up to {max} run photos to attach to this entry.",
     "photo_picker_max_reached": "Maximum {max} photos attached",
     "media_load_error": "Could not load media.",
-    "rh_unit": "RH"
+    "rh_unit": "RH",
+    "filter_btn": "Filter",
+    "entry_actions_btn": "Entry actions",
+    "more_tags_btn": "More tags",
+    "fewer_tags_btn": "Fewer tags",
+    "phase_ongoing": "ongoing"
   },
   "de": {
     "title": "Grow-Tagebuch & Timeline",
@@ -343,7 +348,12 @@ export const JOURNAL_CARD_I18N = {
     "photo_picker_hint": "Bis zu {max} Fotos dieses Durchgangs an diesen Eintrag anhängen.",
     "photo_picker_max_reached": "Maximal {max} Fotos angehängt",
     "media_load_error": "Medium konnte nicht geladen werden.",
-    "rh_unit": "rF"
+    "rh_unit": "rF",
+    "filter_btn": "Filter",
+    "entry_actions_btn": "Eintrags-Aktionen",
+    "more_tags_btn": "Weitere Tags",
+    "fewer_tags_btn": "Weniger Tags",
+    "phase_ongoing": "laufend"
   }
 } as const;
 export type JournalCardI18nKey = keyof typeof JOURNAL_CARD_I18N.en;

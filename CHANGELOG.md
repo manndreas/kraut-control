@@ -120,6 +120,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `.mypy_cache` caching, version-pinned Playwright headless-shell caching,
   `ubuntu-slim` glue runners, fast Ruff installation, and `habluetooth`
   Dependabot pinning.
+- **Decluttered Grow Journal & Timeline card
+  (`custom:kraut-control-journal-card`):** Streamlined the header to a
+  1-line run metadata strip (with an inline **Edit run** button, suppressing
+  active-run energy/stability facts already shown in the adjacent **Run &
+  Maintenance** sidebar while keeping them on archived and standalone runs)
+  above a clean phase progress bar without the 2-row legend; grouped the
+  timeline by growth phase (folding bare phase-change milestones into calm
+  section headers so phase names no longer repeat on every row); replaced the
+  per-row 3-icon stack with a single keyboard-accessible overflow `⋮` menu
+  (showing gold star indicators only on starred entries); unified the
+  **Starred** toggle across **Timeline** and **Photos** tabs, moved **With
+  photos** into the **Filter** drawer with an active-filter count badge,
+  aligned dates with run days on a calmer 2-line row rhythm using grouped
+  semantic tag colors, and made the entry composer text-first with
+  progressive **More tags** disclosure and consolidated photo attachment
+  controls.
 - **Redesigned Run & Maintenance card (`custom:kraut-control-run-card`) & Grow
   Journal sidebar:** Replaced the tall all-in-one sidebar stack with a calm,
   tabbed workspace (**Overview** | **Plan & Harvest** | **Energy**, with

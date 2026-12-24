@@ -3,7 +3,7 @@
  */
 
 import type { JournalMediaItem, JournalPayload, JournalTimelineItem } from "../src/types.ts";
-import { setupDom } from "./dom_helper.ts";
+import { settle, setupDom } from "./dom_helper.ts";
 
 setupDom();
 
@@ -16,6 +16,25 @@ export const {
 } = await import("../src/cards/journal/journal-card.ts");
 
 export const { dismissFallbackToast } = await import("../src/toast.ts");
+
+/** Open the per-entry `⋮` overflow action menu for `entryId` and settle Lit updates. */
+export async function openEntryMenu(
+  card: InstanceType<typeof KrautControlJournalCard>,
+  entryId: string,
+): Promise<HTMLElement> {
+  const root = card.shadowRoot!;
+  const toggle = root.querySelector<HTMLButtonElement>(`[data-entry-menu-toggle="${entryId}"]`);
+  if (!toggle) {
+    throw new Error(`Missing [data-entry-menu-toggle="${entryId}"]`);
+  }
+  toggle.click();
+  await settle(card);
+  const menu = root.querySelector<HTMLElement>(`[data-entry-menu="${entryId}"]`);
+  if (!menu) {
+    throw new Error(`Menu [data-entry-menu="${entryId}"] did not open`);
+  }
+  return menu;
+}
 
 export function makeMediaItem(overrides: Partial<JournalMediaItem> = {}): JournalMediaItem {
   return {

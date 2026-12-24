@@ -69,6 +69,7 @@ export interface EntryEditDraft {
   entryId: string;
   tags: string[];
   customTagInput: string;
+  showMoreTags: boolean;
   text: string;
   body: string;
   showBody: boolean;
@@ -85,19 +86,62 @@ export interface EntryEditDraft {
   photoPickerVisibleCount: number;
 }
 
+/**
+ * Calm semantic tag color families aligned with UI Style Guide Appendix A:
+ * neutral (note), botanical green (plant care / phase), water blue (feeding),
+ * warm amber (milestones / checks / IPM), cyan (media), and violet (AI).
+ */
 export const TAG_COLORS: Readonly<Record<string, string>> = {
   note: "#607d8b",
   watering_feeding: "#039be5",
-  training: "#8e24aa",
+  training: "#43a047",
   defoliation: "#43a047",
-  transplant: "#8d6e63",
-  ipm: "#fb8c00",
+  transplant: "#43a047",
+  ipm: "#d97706",
   milestone: "#d97706",
-  trichome_check: "#eab308",
+  trichome_check: "#d97706",
   ai_check: "#7e57c2",
   snapshot: "#00acc1",
   phase_change: "#10b981",
 };
+
+const PRIMARY_QUICK_TAG_IDS: ReadonlySet<string> = new Set([
+  "note",
+  "watering_feeding",
+  "training",
+  "defoliation",
+  "trichome_check",
+]);
+
+/** Partition preset tags into always-visible quick tags vs. collapsed overflow tags. */
+export function partitionPresetTags(
+  presetTags: readonly JournalTagMeta[],
+  selectedTags: readonly string[],
+  expanded: boolean,
+): { visiblePresets: JournalTagMeta[]; hiddenCount: number } {
+  if (expanded || presetTags.length <= 5) {
+    return { visiblePresets: [...presetTags], hiddenCount: 0 };
+  }
+  const selectedLower = new Set(selectedTags.map((t) => t.toLowerCase()));
+  const visiblePresets: JournalTagMeta[] = [];
+  let hiddenCount = 0;
+  for (const tag of presetTags) {
+    const idLower = tag.id.toLowerCase();
+    if (PRIMARY_QUICK_TAG_IDS.has(idLower) || selectedLower.has(idLower)) {
+      visiblePresets.push(tag);
+    } else {
+      hiddenCount += 1;
+    }
+  }
+  // Fallback when custom/sparse preset lists contain none of the default quick tag IDs.
+  if (visiblePresets.length === 0) {
+    return {
+      visiblePresets: presetTags.slice(0, 5),
+      hiddenCount: Math.max(0, presetTags.length - 5),
+    };
+  }
+  return { visiblePresets, hiddenCount };
+}
 
 const TAG_ICONS: Readonly<Record<string, string>> = {
   note: "mdi:note-text-outline",
