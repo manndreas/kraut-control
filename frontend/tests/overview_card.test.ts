@@ -982,8 +982,9 @@ describe("kraut-control-overview-card WS subscriptions, camera polling & status 
       expect(pushedPaths.at(-1)?.startsWith("/kraut-control/")).toBe(false);
 
       // hass = undefined tears down subscription cleanly
-      card.hass = undefined;
-      expect(card.hass).toBeNull();
+      const clearableCard: KrautControlOverviewCard = card;
+      clearableCard.hass = undefined;
+      expect(clearableCard.hass).toBeNull();
       expect(mock.unsubscribed()).toBe(true);
     } finally {
       pushSpy.mockRestore();

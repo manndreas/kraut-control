@@ -44,6 +44,7 @@ export const KC_TOKENS = css`
     --kc-focus-ring: 2px solid var(--primary-color, #03a9f4);
     /* WCAG 2.1 AA contrast-safe mixes across HA Light & Dark themes. */
     --kc-warn-accent: color-mix(in srgb, var(--warning-color, #ffa600) 64%, var(--primary-text-color));
+    --kc-info-accent: color-mix(in srgb, var(--info-color, #039be5) 72%, var(--primary-text-color));
     --kc-text-muted: color-mix(in srgb, var(--secondary-text-color) 70%, var(--primary-text-color));
     --kc-primary-icon: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
     --kc-primary-text: color-mix(in srgb, var(--primary-color, #03a9f4) 60%, var(--primary-text-color));
@@ -259,7 +260,7 @@ export const KC_ALERT_STYLES = css`
   }
 
   .kc-alert.is-info .kc-alert-body ha-icon {
-    color: var(--info-color, #00acc1);
+    color: var(--kc-info-accent);
   }
 
   .kc-alert-dismiss {
@@ -388,6 +389,7 @@ export const KC_ALERT_ROW_STYLES = css`
 
   .kc-alert-row.sev-info {
     --kc-alert-color: var(--info-color, #039be5);
+    --kc-alert-icon-color: var(--kc-info-accent);
   }
 
   .kc-alert-row-icon {
@@ -416,7 +418,7 @@ export const KC_ALERT_ROW_STYLES = css`
   .kc-alert-row-detail {
     font-size: var(--kc-font-xs);
     line-height: var(--kc-lh-normal);
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     overflow-wrap: anywhere;
   }
 
@@ -654,7 +656,7 @@ export const KC_CARD_CHROME_STYLES = css`
     background: var(--kc-surface-subtle, rgba(127, 127, 127, 0.08));
     border: 1px dashed var(--kc-divider, rgba(127, 127, 127, 0.3));
     font-size: var(--kc-font-s, 0.8125rem);
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     line-height: var(--kc-lh-normal, 1.45);
   }
 

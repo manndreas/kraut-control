@@ -337,12 +337,34 @@ async function resolveElementLoadedCssClasses(elementFile: string): Promise<Set<
   return classes;
 }
 
+/** Extract local `const foo = <rhs>;` declarations so `class=${foo}` bindings can be resolved. */
+function extractLocalBindings(src: string): Map<string, string[]> {
+  const bindings = new Map<string, string[]>();
+  const declRe = /\bconst\s+([a-zA-Z_$][a-zA-Z0-9_$]*)(?:\s*:[^=]+)?\s*=\s*/g;
+  for (const m of src.matchAll(declRe)) {
+    const name = m[1];
+    const start = (m.index ?? 0) + m[0].length;
+    const end = walkCode(src, start, (_i, ch, d) => ch === ";" && isTopLevel(d));
+    const rhs = src.slice(start, end).trim();
+    if (!rhs) continue;
+    const list = bindings.get(name) ?? [];
+    list.push(rhs);
+    bindings.set(name, list);
+  }
+  return bindings;
+}
+
 /**
  * Extract static string-literal class names from a single `${...}` expression
- * embedded inside a `class="..."` attribute (handling ternaries, logical `&&`/`||`,
+ * embedded inside a `class="..."` or unquoted `class=${...}` attribute (handling
+ * ternaries, logical `&&`/`||`/`??`, template literals, local `const` bindings,
  * and parenthesized groups without pulling string literals from comparison conditions).
  */
-function extractClassTokensFromExpr(rawExpr: string): string[] {
+function extractClassTokensFromExpr(
+  rawExpr: string,
+  localBindings?: ReadonlyMap<string, readonly string[]>,
+  visitedBindings = new Set<string>(),
+): string[] {
   const expr = rawExpr.trim();
   if (!expr) return [];
 
@@ -356,7 +378,9 @@ function extractClassTokensFromExpr(rawExpr: string): string[] {
       }
       return false;
     });
-    if (wrapsAll) return extractClassTokensFromExpr(expr.slice(1, -1));
+    if (wrapsAll) {
+      return extractClassTokensFromExpr(expr.slice(1, -1), localBindings, visitedBindings);
+    }
   }
 
   // Exact single/double-quoted string literal.
@@ -368,6 +392,89 @@ function extractClassTokensFromExpr(rawExpr: string): string[] {
       .slice(1, -1)
       .split(/\s+/)
       .filter((tok) => tok.length > 0);
+  }
+
+  // Template literal expression: extract static class tokens and nested `${...}` expressions,
+  // skipping partial dynamic prefixes/suffixes joined with `-` (e.g. `tone-${tone}`).
+  if (expr.startsWith("`") && expr.endsWith("`") && skipTemplateLiteral(expr, 0) === expr.length) {
+    const out: string[] = [];
+    let i = 1;
+    let staticSeg = "";
+    let precededByExpr = false;
+    const flushStatic = (followedByExpr: boolean): { endsWithPartial: boolean } => {
+      const endsWithPartial = followedByExpr && /-$/.test(staticSeg);
+      const parts = staticSeg.split(/\s+/).filter((tok) => tok.length > 0);
+      parts.forEach((tok, idx) => {
+        const isPartialPrefix = followedByExpr && idx === parts.length - 1 && tok.endsWith("-");
+        const isPartialSuffix = precededByExpr && idx === 0 && tok.startsWith("-");
+        if (!isPartialPrefix && !isPartialSuffix && /^[a-zA-Z_-][a-zA-Z0-9_-]*$/.test(tok)) {
+          out.push(tok);
+        }
+      });
+      staticSeg = "";
+      return { endsWithPartial };
+    };
+    while (i < expr.length - 1) {
+      const ch = expr[i];
+      if (ch === "\\") {
+        staticSeg += expr.slice(i, i + 2);
+        i += 2;
+        continue;
+      }
+      if (ch === "$" && expr[i + 1] === "{") {
+        const { endsWithPartial } = flushStatic(true);
+        const exprStart = i + 2;
+        const afterBrace = skipBalancedBraces(expr, exprStart);
+        const followedByDash = expr[afterBrace] === "-";
+        if (!endsWithPartial && !followedByDash) {
+          out.push(
+            ...extractClassTokensFromExpr(
+              expr.slice(exprStart, afterBrace - 1),
+              localBindings,
+              visitedBindings,
+            ),
+          );
+        }
+        precededByExpr = true;
+        i = afterBrace;
+        continue;
+      }
+      staticSeg += ch;
+      i++;
+    }
+    flushStatic(false);
+    return out;
+  }
+
+  // Array literal joined into a class list: `["kc-input", cond ? "is-a" : ""].filter(Boolean).join(" ")`.
+  if (expr.startsWith("[")) {
+    let closeBracket = -1;
+    walkCode(expr, 1, (idx, ch, d) => {
+      if (ch === "]" && isTopLevel(d)) {
+        closeBracket = idx;
+        return true;
+      }
+      return false;
+    });
+    if (closeBracket !== -1) {
+      const tail = expr.slice(closeBracket + 1).trim();
+      if (/^(?:\s*\.filter\([^)]*\))?\s*\.join\(\s*["']\s+["']\s*\)$/.test(tail)) {
+        const inner = expr.slice(1, closeBracket);
+        const items: string[] = [];
+        let segStart = 0;
+        walkCode(inner, 0, (idx, ch, d) => {
+          if (ch === "," && isTopLevel(d)) {
+            items.push(inner.slice(segStart, idx));
+            segStart = idx + 1;
+          }
+          return false;
+        });
+        items.push(inner.slice(segStart));
+        return items.flatMap((item) =>
+          extractClassTokensFromExpr(item, localBindings, visitedBindings),
+        );
+      }
+    }
   }
 
   // Top-level ternary `cond ? a : b` — ignore `cond`, inspect `a` and `b`.
@@ -389,8 +496,12 @@ function extractClassTokensFromExpr(rawExpr: string): string[] {
   });
   if (questionIdx !== -1 && colonIdx !== -1) {
     return [
-      ...extractClassTokensFromExpr(expr.slice(questionIdx + 1, colonIdx)),
-      ...extractClassTokensFromExpr(expr.slice(colonIdx + 1)),
+      ...extractClassTokensFromExpr(
+        expr.slice(questionIdx + 1, colonIdx),
+        localBindings,
+        visitedBindings,
+      ),
+      ...extractClassTokensFromExpr(expr.slice(colonIdx + 1), localBindings, visitedBindings),
     ];
   }
 
@@ -406,44 +517,85 @@ function extractClassTokensFromExpr(rawExpr: string): string[] {
   });
   if (logicalOp !== null) {
     const { op, idx } = logicalOp as { op: string; idx: number };
-    if (op === "&&") return extractClassTokensFromExpr(expr.slice(idx + 2));
+    if (op === "&&") {
+      return extractClassTokensFromExpr(expr.slice(idx + 2), localBindings, visitedBindings);
+    }
     return [
-      ...extractClassTokensFromExpr(expr.slice(0, idx)),
-      ...extractClassTokensFromExpr(expr.slice(idx + 2)),
+      ...extractClassTokensFromExpr(expr.slice(0, idx), localBindings, visitedBindings),
+      ...extractClassTokensFromExpr(expr.slice(idx + 2), localBindings, visitedBindings),
     ];
   }
 
-  // Pure dynamic expressions (identifiers, calls, template strings) are ignored.
+  // Resolve local `const` bindings (e.g. `const cls = ...; html`<div class=${cls}>``).
+  if (localBindings && /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(expr) && !visitedBindings.has(expr)) {
+    const rhsList = localBindings.get(expr);
+    if (rhsList) {
+      const nextVisited = new Set(visitedBindings);
+      nextVisited.add(expr);
+      return rhsList.flatMap((rhs) => extractClassTokensFromExpr(rhs, localBindings, nextVisited));
+    }
+  }
+
+  // Pure dynamic expressions (function calls, member lookups, etc.) are ignored.
   return [];
 }
 
-/** Extract static and ternary-literal class names from all `html`/`svg` templates in a file. */
-function extractTemplateClassRefs(filePath: string): ParsedClassRef[] {
-  const src = fs.readFileSync(filePath, "utf8");
+/** Extract static, dynamic-literal, and local-const class names from `html`/`svg` templates. */
+function extractTemplateClassRefsFromSource(src: string, filePath: string): ParsedClassRef[] {
   const templates = extractTaggedTemplates(src, new Set(["html", "svg"]));
+  const localBindings = extractLocalBindings(src);
   const refs: ParsedClassRef[] = [];
-  const classAttrRe = /(?<![a-zA-Z0-9_-])class\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+  const classAttrRe = /(?<![a-zA-Z0-9_-])class\s*=\s*(?:"([^"]*)"|'([^']*)'|(\0EXPR_\d+\0))/g;
 
   for (const tpl of templates) {
     for (const match of tpl.pattern.matchAll(classAttrRe)) {
-      const attrVal = match[1] ?? match[2] ?? "";
+      const attrVal = match[1] ?? match[2] ?? match[3] ?? "";
       for (const rawTok of attrVal.split(/\s+/)) {
         if (!rawTok) continue;
         const singleExprMatch = /^\0EXPR_(\d+)\0$/.exec(rawTok);
         if (singleExprMatch) {
           const expr = tpl.expressions[Number(singleExprMatch[1])] ?? "";
-          for (const cls of extractClassTokensFromExpr(expr)) {
+          for (const cls of extractClassTokensFromExpr(expr, localBindings)) {
             refs.push({ className: cls, file: filePath });
           }
           continue;
         }
-        // Skip partial dynamic tokens like `tone-\0EXPR_0\0` or `kind-\0EXPR_1\0`.
-        if (rawTok.includes("\0EXPR_")) continue;
+        if (rawTok.includes("\0EXPR_")) {
+          // Extract static class prefix glued before a leading-space expression (e.g. `kc-val-main${toneCls}`),
+          // while skipping partial dynamic prefixes/suffixes joined with `-` (e.g. `tone-${tone}`).
+          const parts = rawTok.split(/\0EXPR_(\d+)\0/);
+          for (let idx = 0; idx < parts.length; idx++) {
+            const part = parts[idx];
+            if (!part) continue;
+            if (idx % 2 === 1) {
+              const prevPart = parts[idx - 1] ?? "";
+              const nextPart = parts[idx + 1] ?? "";
+              if (!prevPart.endsWith("-") && !nextPart.startsWith("-")) {
+                const expr = tpl.expressions[Number(part)] ?? "";
+                for (const cls of extractClassTokensFromExpr(expr, localBindings)) {
+                  refs.push({ className: cls, file: filePath });
+                }
+              }
+            } else if (
+              !part.endsWith("-") &&
+              !part.startsWith("-") &&
+              /^[a-zA-Z_-][a-zA-Z0-9_-]*$/.test(part)
+            ) {
+              refs.push({ className: part, file: filePath });
+            }
+          }
+          continue;
+        }
         refs.push({ className: rawTok, file: filePath });
       }
     }
   }
   return refs;
+}
+
+/** Extract static and dynamic-literal class names from all `html`/`svg` templates in a file. */
+function extractTemplateClassRefs(filePath: string): ParsedClassRef[] {
+  return extractTemplateClassRefsFromSource(fs.readFileSync(filePath, "utf8"), filePath);
 }
 
 /** Extract class names referenced as JS DOM query/classList hooks in a file. */
@@ -548,8 +700,12 @@ describe("Static CSS-class parity across cards and components", () => {
     });
   }
 
-  it("shared Lit components under frontend/src/components/ define CSS for all prefixed classes", async () => {
-    const componentFiles = listTsFiles(COMPONENTS_DIR);
+  it("shared Lit components and template helpers define CSS for all prefixed classes", async () => {
+    const componentFiles = [
+      ...listTsFiles(COMPONENTS_DIR),
+      path.join(CARDS_DIR, "shared.ts"),
+      path.join(SRC_ROOT, "shared/trichome.ts"),
+    ];
     const allTokenCss = extractCssClasses(
       Object.values(tokenStyles)
         .map((v) => flattenCssText(v))
@@ -602,6 +758,36 @@ describe("Static CSS-class parity across cards and components", () => {
     expect(missing).toEqual([]);
   });
 
+  it("extracts class tokens from unquoted Lit bindings, template literals, glued prefixes, array joins, and local const bindings", () => {
+    const sample = `
+      const toneCls = isWarn ? " is-warn" : "";
+      const chipCls = \`kc-chip st-status-pill\${toneCls} tone-\${kind}\`;
+      const inputCls = ["kc-input", "fg-search-input", hasValue ? "has-clear" : ""]
+        .filter(Boolean)
+        .join(" ");
+      const tpl = html\`
+        <button class=\${cond ? "kc-btn-secondary" : "kc-btn-tonal"}></button>
+        <span class=\${chipCls}></span>
+        <input class=\${inputCls} />
+        <span class="ov-kpi-main\${toneCls} kind-\${kind}"></span>
+      \`;
+    `;
+    const classes = extractTemplateClassRefsFromSource(sample, "virtual.ts").map(
+      (r) => r.className,
+    );
+    expect(classes).toContain("kc-btn-secondary");
+    expect(classes).toContain("kc-btn-tonal");
+    expect(classes).toContain("kc-chip");
+    expect(classes).toContain("st-status-pill");
+    expect(classes).toContain("is-warn");
+    expect(classes).toContain("kc-input");
+    expect(classes).toContain("fg-search-input");
+    expect(classes).toContain("has-clear");
+    expect(classes).toContain("ov-kpi-main");
+    expect(classes).not.toContain("tone-");
+    expect(classes).not.toContain("kind-");
+  });
+
   it("keeps DOM_TEST_HOOK_ALLOWLIST minimal and free of stale entries", () => {
     const testsDir = path.join(REPO_ROOT, "frontend/tests");
     const testFiles = listTsFiles(testsDir).filter(
@@ -625,6 +811,8 @@ describe("Static CSS-class parity across cards and components", () => {
       { helperImport: "renderStatusContextChips", requiredStyle: "KC_STATUS_CHIPS_STYLES" },
       { helperImport: "renderMediaLightbox", requiredStyle: "KC_MEDIA_LIGHTBOX_STYLES" },
       { helperImport: "renderHorizontalAxis", requiredStyle: "KC_X_AXIS_STYLES" },
+      { helperImport: "renderBulletGauge", requiredStyle: "KC_BULLET_GAUGE_STYLES" },
+      { helperImport: "renderTrichomeBar", requiredStyle: "KC_TRICHOME_STYLES" },
     ];
     const violations: string[] = [];
     for (const target of cardTargets) {

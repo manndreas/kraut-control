@@ -58,6 +58,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   harden `<kc-tooltip>` hover and cleanup behavior, keep live status
   announcement regions mounted for assistive technologies, and guard in-flight
   async card requests when cards detach.
+- **Light-mode WCAG 2.1 AA contrast:** Darkened info alert icons, muted alert
+  details, empty-state boxes, Climate Chart tab/sensor captions, Irrigation
+  dry-zone gauge needles, and Priority Badge (`P1`–`P3`) dots so all text and
+  non-text UI indicators meet WCAG 2.1 AA contrast ratios in both Light and
+  Dark Home Assistant themes.
 
 ## [0.14.0] - 2026-12-24
 

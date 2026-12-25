@@ -22,7 +22,6 @@ import {
 } from "../src/cards/irrigation/helpers.ts";
 import { KrautControlIrrigationCard } from "../src/cards/irrigation/irrigation-card.ts";
 import { IRRIGATION_CARD_I18N } from "../src/generated/i18n/irrigation_card.ts";
-import { dismissFallbackToast } from "../src/toast.ts";
 import type { IrrigationOverviewPayload } from "../src/types.ts";
 import { createMockHass, mountCard, settle } from "./dom_helper.ts";
 import {
@@ -569,7 +568,6 @@ test("KrautControlIrrigationCard inline confirmation flows, Escape cancel, locko
   assert.ok((card.shadowRoot?.textContent || "").includes("Nicht gefunden"));
 
   clearSpy.mockRestore();
-  dismissFallbackToast();
 });
 
 test("KrautControlIrrigationCard covers P1-P3 UX flows: active pulse drill-down, capped/standby confirm, scoped errors, disabled hints, interval next, and document Escape", async () => {
@@ -876,7 +874,6 @@ test("KrautControlIrrigationCard covers P1-P3 UX flows: active pulse drill-down,
 
   // Keep resolveService referenced cleanly
   assert.equal(typeof resolveService, "function");
-  dismissFallbackToast();
 });
 
 test("KrautControlIrrigationCard covers review fixes: actuator faults, active lockout hints, WS reconnect/lang reactivity, setConfig reset, clock skew, and concurrent actions", async () => {
@@ -1072,8 +1069,6 @@ test("KrautControlIrrigationCard covers review fixes: actuator faults, active lo
   const prevUnsubs = unsubCount;
   card.hass = undefined;
   assert.ok(unsubCount > prevUnsubs);
-
-  dismissFallbackToast();
 });
 
 test("sensor_unavailable status uses warning tone, paused badge, and suppresses interval forecast", () => {
@@ -1341,7 +1336,6 @@ test("KrautControlIrrigationCard review hardening: leak fail-closed alert, senso
 
   // Keep resolveService referenced cleanly
   assert.equal(typeof resolveService, "function");
-  dismissFallbackToast();
 });
 
 test("KrautControlIrrigationCard suppresses detached action state mutations, toasts, and fallback refreshes", async () => {
@@ -1400,6 +1394,5 @@ test("KrautControlIrrigationCard suppresses detached action state mutations, toa
     assert.equal(root.querySelector(".irr-orphan-error"), null);
   } finally {
     window.removeEventListener("hass-notification", onNotif);
-    dismissFallbackToast();
   }
 });

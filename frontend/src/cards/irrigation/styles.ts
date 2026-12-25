@@ -365,7 +365,7 @@ export const IRRIGATION_CARD_STYLES = css`
   }
 
   .irr-gauge-needle.is-dry {
-    background: #d97706;
+    background: var(--kc-warn-accent);
   }
 
   .irr-gauge-needle.is-wet {

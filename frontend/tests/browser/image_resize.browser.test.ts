@@ -8,6 +8,9 @@
 import { expect, test } from "vitest";
 
 import { resizeImageFileToJpegBase64 } from "../../src/cards/field_guide/image_resize.ts";
+import { setupBrowserSuite } from "./_helpers.ts";
+
+setupBrowserSuite();
 
 async function createPngBlob(width: number, height: number): Promise<Blob> {
   const canvas = document.createElement("canvas");

@@ -13,8 +13,11 @@ import {
   installFieldGuideLocaleFetchMock,
   mountInWrapper,
   nextFrame,
+  setupBrowserSuite,
   waitForShadow,
 } from "./_helpers.ts";
+
+setupBrowserSuite();
 
 test("kraut-control-field-guide-card responds to @container width, renders SVGs, and blocks Markdown XSS in Chromium", async () => {
   window.sessionStorage?.clear?.();
