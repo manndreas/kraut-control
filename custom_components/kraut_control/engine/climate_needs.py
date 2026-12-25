@@ -20,6 +20,7 @@ from .models import (
     PriorityTier,
     RangeBand,
     SafetyEvent,
+    VentilationFeasibility,
     ZoneKind,
 )
 from .psychrometrics import (
@@ -86,6 +87,165 @@ class ClimateNeeds:
     vpd_headroom_cool_err: float = 0.0
 
 
+@dataclass(frozen=True, slots=True)
+class _VentAuthority:
+    """Physical air-exchange feasibility separate from asymptotic PI authority floors."""
+
+    can_vent_cool: bool
+    can_vent_heat: bool
+    can_vent_dry: bool
+    cooling_gradient_exhausted: bool
+    drying_gradient_exhausted: bool
+
+
+def _finite_or_none(value: float | None) -> float | None:
+    """Return ``value`` when finite, otherwise ``None``."""
+    return value if (value is not None and math.isfinite(value)) else None
+
+
+def _finite_or_zero(value: float) -> float:
+    """Return ``value`` when finite, otherwise ``0.0``."""
+    return value if math.isfinite(value) else 0.0
+
+
+def _urgency_share(primary: float, secondary: float) -> float | None:
+    """Return ``primary / (primary + secondary)`` rounded to 4 decimals when finite and > 0."""
+    total = primary + secondary
+    if not math.isfinite(total) or total <= 0.0:
+        return None
+    return round(primary / total, 4)
+
+
+def _evaluate_mold_risk(
+    ctx: TickContext,
+    *,
+    rh_tent: float | None,
+    safety_events: list[SafetyEvent],
+) -> tuple[bool, bool]:
+    """Evaluate P1 mold/condensation risk and AKF RH ceiling across canopy and lower probes."""
+    targets = ctx.snapshot.targets
+    gb = ctx.snapshot.growbox
+    grow_metrics = ctx.grow_metrics
+    grow_rh = (
+        _finite_or_none(grow_metrics.relative_humidity_pct) if grow_metrics is not None else None
+    )
+    # Decouple pure RH mold/AKF ceilings from grow_metrics so a temperature-sensor dropout
+    # never blinds P1 mold protection; dew-point condensation still requires full psychrometrics.
+    rh_candidates = [
+        v
+        for v in (
+            grow_rh if grow_rh is not None else rh_tent,
+            _finite_or_none(gb.mold_relative_humidity_pct),
+        )
+        if v is not None
+    ]
+    mold_rh = max(rh_candidates) if rh_candidates else None
+    mold_condensation = False
+    if grow_metrics is not None:
+        # P1 mold/dew-point always evaluates worst-case across canopy + lower (never less
+        # conservative than fused grow_metrics regardless of P3 fusion_strategy).
+        mold_condensation = grow_metrics.condensation_risk
+        air_temp = _finite_or_none(grow_metrics.air_temp_c)
+        leaf_temp = _finite_or_none(grow_metrics.leaf_temp_c)
+        if (
+            not mold_condensation
+            and mold_rh is not None
+            and air_temp is not None
+            and leaf_temp is not None
+        ):
+            gb_mold_temp = _finite_or_none(gb.mold_temperature_c)
+            mold_temp = min(air_temp, gb_mold_temp) if gb_mold_temp is not None else air_temp
+            if grow_rh is None or mold_rh > grow_rh or mold_temp < air_temp:
+                leaf_delta = leaf_temp - air_temp
+                mold_psych = compute_psychrometrics(
+                    mold_temp,
+                    mold_rh,
+                    leaf_temp_c=min(mold_temp, mold_temp + leaf_delta),
+                    min_dew_point_spread_c=targets.min_dew_point_spread_c,
+                )
+                mold_condensation = mold_psych.condensation_risk
+
+    rh_breach = mold_rh is not None and mold_rh > targets.effective_max_rh_pct
+    mold_risk = mold_condensation or rh_breach
+    akf_ceiling_hit = targets.akf_rh_cap_active and rh_breach
+    if mold_risk and targets.phase in (GrowthPhase.LATE_FLOWER, GrowthPhase.DRYING):
+        safety_events.append(
+            SafetyEvent(
+                code="botrytis_mold_ceiling",
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                message_key="high_humidity_or_dew_point_mold_guard",
+            )
+        )
+    return mold_risk, akf_ceiling_hit
+
+
+def _evaluate_vent_authority(
+    feasibility: VentilationFeasibility | None,
+    *,
+    has_exhaust: bool,
+    thermal_emergency: bool,
+    thermal_temp_c: float | None,
+    lung_temp_c: float | None,
+) -> _VentAuthority:
+    """Resolve passive exhaust feasibility separate from asymptotic PI authority floors."""
+    # Without lung-room sensors on an axis, assume exhaust can help rather than stall.
+    # Keep physical feasibility (can_vent_*) separate from the asymptotic authority floor
+    # (*_gradient_exhausted) so the P-term holds steady airflow instead of dropping to
+    # min_exhaust, while freezing PI windup and triggering appliance/room assist.
+    if not has_exhaust:
+        return _VentAuthority(
+            can_vent_cool=False,
+            can_vent_heat=False,
+            can_vent_dry=False,
+            cooling_gradient_exhausted=True,
+            drying_gradient_exhausted=True,
+        )
+    if feasibility is None or not feasibility.temp_axis_known:
+        can_vent_cool = True
+        can_vent_heat = False
+        cooling_gradient_exhausted = False
+    else:
+        can_vent_cool = feasibility.can_cool_target or (
+            thermal_emergency
+            and thermal_temp_c is not None
+            and lung_temp_c is not None
+            and lung_temp_c < thermal_temp_c - DEFAULT_VENT_TEMP_DEADBAND_C
+        )
+        can_vent_heat = feasibility.can_heat_target
+        cooling_gradient_exhausted = not can_vent_cool or feasibility.cooling_authority_exhausted
+
+    if feasibility is None or not feasibility.humidity_axis_known:
+        can_vent_dry = True
+        drying_gradient_exhausted = False
+    else:
+        can_vent_dry = feasibility.can_dehumidify_target
+        drying_gradient_exhausted = not can_vent_dry or feasibility.drying_authority_exhausted
+
+    return _VentAuthority(
+        can_vent_cool=can_vent_cool,
+        can_vent_heat=can_vent_heat,
+        can_vent_dry=can_vent_dry,
+        cooling_gradient_exhausted=cooling_gradient_exhausted,
+        drying_gradient_exhausted=drying_gradient_exhausted,
+    )
+
+
+def _intake_worsens_dryness(ctx: TickContext, *, vpd_active: bool) -> bool:
+    """Return True when pulling Lung-Room air worsens tent dryness (fails closed if unknown)."""
+    if ctx.grow_metrics is None or ctx.lung_metrics is None:
+        return True
+    target_vpd = ctx.snapshot.targets.target_leaf_vpd_kpa
+    return does_intake_worsen_dryness(
+        tent_temp_c=ctx.grow_metrics.air_temp_c,
+        tent_rh_pct=ctx.grow_metrics.relative_humidity_pct,
+        tent_leaf_temp_c=ctx.grow_metrics.leaf_temp_c,
+        source_temp_c=ctx.lung_metrics.air_temp_c,
+        source_rh_pct=ctx.lung_metrics.relative_humidity_pct,
+        vpd_active=vpd_active,
+        target_vpd_high_kpa=target_vpd.high if target_vpd is not None else None,
+    )
+
+
 def transition_feedforward_suppression(
     ctx: TickContext,
     *,
@@ -94,37 +254,40 @@ def transition_feedforward_suppression(
     high_temp_override: bool,
 ) -> tuple[bool, bool]:
     """Suppress post-lights-on heating and post-lights-off active cooling while lamp heat shifts."""
+    safe_temp = _finite_or_none(t_tent)
+    mins = ctx.photo_win.minutes_into_period
     if (
         not ctx.snapshot.targets.is_split_photoperiod
-        or t_tent is None
+        or safe_temp is None
         or not ctx.snapshot.targets.control_temperature
+        or not math.isfinite(temp_err)
+        or not math.isfinite(mins)
+        or mins < 0.0
     ):
         return False, False
     snapshot = ctx.snapshot
     targets = snapshot.targets
     cfg = snapshot.config
-    mins = ctx.photo_win.minutes_into_period
 
     if ctx.photo_win.is_lights_on:
         # Bypass hold if error vs. interpolated band is large or tent falls below night hard floor.
         hard_cold_bypass = temp_err < _SUNRISE_HEATER_BYPASS_DEFICIT_C or (
-            t_tent < targets.night_temp_c.low - _SUNRISE_HEATER_HARD_FLOOR_MARGIN_C
+            safe_temp < targets.night_temp_c.low - _SUNRISE_HEATER_HARD_FLOOR_MARGIN_C
         )
         if hard_cold_bypass:
             return False, False
-        hold_minutes = (
-            max(0.0, cfg.sunrise_ramp_minutes) + DEFAULT_SUNRISE_HEATER_HOLD_EXTRA_MINUTES
-        )
+        ramp_minutes = cfg.sunrise_ramp_minutes if math.isfinite(cfg.sunrise_ramp_minutes) else 0.0
+        hold_minutes = max(0.0, ramp_minutes) + DEFAULT_SUNRISE_HEATER_HOLD_EXTRA_MINUTES
         if mins < hold_minutes:
             return True, False
-        learned_rise = snapshot.counters.lamp_warmup_rise_c
+        learned_rise = _finite_or_none(snapshot.counters.lamp_warmup_rise_c)
         warmup_horizon = max(
             DEFAULT_TRANSITION_WINDOW_MINUTES,
             hold_minutes + _LAMP_WARMUP_EXTRA_HORIZON_MINUTES,
         )
         if learned_rise is not None and learned_rise > 0.0 and mins < warmup_horizon:
             remaining_rise = learned_rise * max(0.0, 1.0 - mins / warmup_horizon)
-            if t_tent + remaining_rise >= targets.day_temp_c.low:
+            if safe_temp + remaining_rise >= targets.day_temp_c.low:
                 return True, False
         return False, False
 
@@ -149,21 +312,26 @@ def evaluate_pre_dark_purge_need(
     targets = ctx.snapshot.targets
     if not targets.control_temperature:
         return False, False, 0.0
+    safe_temp = _finite_or_none(t_tent)
     cold_abort = (
-        t_tent is not None and t_tent < targets.day_temp_c.low - _PRE_DARK_PURGE_COLD_ABORT_MARGIN_C
+        safe_temp is not None
+        and safe_temp < targets.day_temp_c.low - _PRE_DARK_PURGE_COLD_ABORT_MARGIN_C
     )
     if not ctx.photo_win.in_pre_dark_purge or cold_abort:
         return False, False, 0.0
-    if ctx.grow_metrics is None:
+    grow_metrics = ctx.grow_metrics
+    if grow_metrics is None or not (
+        math.isfinite(grow_metrics.air_temp_c) and math.isfinite(grow_metrics.relative_humidity_pct)
+    ):
         return True, can_vent_dry, PRE_DARK_PURGE_FULL_RH_EXCESS_PCT
     night_t = targets.night_temp_c.midpoint
     predicted_night_rh = estimate_rh_at_temperature_pct(
-        ctx.grow_metrics.air_temp_c,
-        ctx.grow_metrics.relative_humidity_pct,
+        grow_metrics.air_temp_c,
+        grow_metrics.relative_humidity_pct,
         night_t,
     )
     if targets.control_rh:
-        rh_ceiling = targets.target_rh_pct.high
+        rh_ceiling = min(targets.target_rh_pct.high, targets.effective_max_rh_pct)
     elif targets.vpd_control_24h and targets.target_leaf_vpd_kpa is not None:
         # At night T_leaf converges to T_air; purge if cooldown would breach the low VPD bound.
         rh_ceiling = rh_pct_for_leaf_vpd(
@@ -197,11 +365,17 @@ def evaluate_vpd_temp_headroom(
     blocked: bool,
 ) -> tuple[bool, bool, float]:
     """Use in-band temperature headroom to steer Leaf VPD before moving moisture."""
+    safe_temp = _finite_or_none(t_tent)
+    safe_rh = _finite_or_none(rh_tent)
     if (
         blocked
         or not vpd_active
-        or t_tent is None
+        or safe_temp is None
+        or safe_rh is None
         or temp_err != 0.0
+        or not math.isfinite(vpd_err)
+        or not math.isfinite(target_rh_low)
+        or not math.isfinite(target_rh_high)
         or (temp_band.high - temp_band.low) < _VPD_HEADROOM_MIN_BAND_WIDTH_C
     ):
         return False, False, 0.0
@@ -213,20 +387,18 @@ def evaluate_vpd_temp_headroom(
     if (
         has_heat_source
         and vpd_err < 0.0
-        and rh_tent is not None
-        and rh_tent <= target_rh_high
-        and t_tent < temp_band.high - warm_cutoff_offset
+        and safe_rh <= target_rh_high
+        and safe_temp < temp_band.high - warm_cutoff_offset
     ):
         return True, False, 0.0
     if (
         vpd_err > 0.0
-        and rh_tent is not None
-        and rh_tent >= target_rh_low
+        and target_rh_low <= safe_rh <= target_rh_high
         and can_vent_cool
         and not intake_worsens_dryness
-        and t_tent > temp_band.low + _VPD_HEADROOM_ACTIVE_OFFSET_C
+        and safe_temp > temp_band.low + _VPD_HEADROOM_ACTIVE_OFFSET_C
     ):
-        cool_err = max(0.0, t_tent - (temp_band.low + VPD_HEADROOM_MARGIN_C))
+        cool_err = max(0.0, safe_temp - (temp_band.low + VPD_HEADROOM_MARGIN_C))
         return False, True, round(cool_err, 3)
     return False, False, 0.0
 
@@ -246,12 +418,18 @@ def evaluate_climate_needs(
         is_lights_on=ctx.photo_win.is_lights_on,
         minutes_into_period=ctx.photo_win.minutes_into_period,
     )
-    t_tent = snapshot.growbox.temperature_c
-    rh_tent = snapshot.growbox.relative_humidity_pct
+    t_tent = _finite_or_none(snapshot.growbox.temperature_c)
+    rh_tent = _finite_or_none(snapshot.growbox.relative_humidity_pct)
 
-    lung_temp_c = snapshot.lung_room.temperature_c if snapshot.lung_room is not None else None
+    lung_temp_c = (
+        _finite_or_none(snapshot.lung_room.temperature_c)
+        if snapshot.lung_room is not None
+        else None
+    )
     lung_rh_pct = (
-        snapshot.lung_room.relative_humidity_pct if snapshot.lung_room is not None else None
+        _finite_or_none(snapshot.lung_room.relative_humidity_pct)
+        if snapshot.lung_room is not None
+        else None
     )
     lung_temp_unknown = snapshot.lung_room is not None and lung_temp_c is None
     feasibility = (
@@ -267,54 +445,11 @@ def evaluate_climate_needs(
         else None
     )
 
-    mold_risk = False
-    akf_ceiling_hit = False
-    gb = snapshot.growbox
-    # Decouple pure RH mold/AKF ceilings from grow_metrics so a temperature-sensor dropout
-    # never blinds P1 mold protection; dew-point condensation still requires full psychrometrics.
-    rh_candidates = [
-        v
-        for v in (
-            ctx.grow_metrics.relative_humidity_pct if ctx.grow_metrics is not None else rh_tent,
-            gb.mold_relative_humidity_pct,
-        )
-        if v is not None and math.isfinite(v)
-    ]
-    mold_rh = max(rh_candidates) if rh_candidates else None
-    mold_condensation = False
-    if ctx.grow_metrics is not None and mold_rh is not None:
-        # P1 mold/dew-point always evaluates worst-case across canopy + lower (never less
-        # conservative than fused grow_metrics regardless of P3 fusion_strategy).
-        mold_temp = (
-            min(ctx.grow_metrics.air_temp_c, gb.mold_temperature_c)
-            if gb.mold_temperature_c is not None
-            else ctx.grow_metrics.air_temp_c
-        )
-        mold_condensation = ctx.grow_metrics.condensation_risk
-        if not mold_condensation and (
-            mold_rh > ctx.grow_metrics.relative_humidity_pct
-            or mold_temp < ctx.grow_metrics.air_temp_c
-        ):
-            leaf_delta = ctx.grow_metrics.leaf_temp_c - ctx.grow_metrics.air_temp_c
-            mold_psych = compute_psychrometrics(
-                mold_temp,
-                mold_rh,
-                leaf_temp_c=min(mold_temp, mold_temp + leaf_delta),
-                min_dew_point_spread_c=targets.min_dew_point_spread_c,
-            )
-            mold_condensation = mold_psych.condensation_risk
-    if mold_rh is not None:
-        rh_breach = mold_rh > targets.effective_max_rh_pct
-        mold_risk = mold_condensation or rh_breach
-        akf_ceiling_hit = targets.akf_rh_cap_active and rh_breach
-    if mold_risk and targets.phase in (GrowthPhase.LATE_FLOWER, GrowthPhase.DRYING):
-        safety_events.append(
-            SafetyEvent(
-                code="botrytis_mold_ceiling",
-                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
-                message_key="high_humidity_or_dew_point_mold_guard",
-            )
-        )
+    mold_risk, akf_ceiling_hit = _evaluate_mold_risk(
+        ctx,
+        rh_tent=rh_tent,
+        safety_events=safety_events,
+    )
 
     errors = compute_climate_errors(
         snapshot,
@@ -325,14 +460,14 @@ def evaluate_climate_needs(
         thermal_shutoff_active=ctx.light_decision.thermal_shutoff_active,
         use_raw_growbox_fallback=True,
     )
-    thermal_temp_c = errors.thermal_temp_c
+    thermal_temp_c = _finite_or_none(errors.thermal_temp_c)
     high_temp_override = errors.high_temp_override
     thermal_emergency = errors.thermal_emergency
-    temp_err = errors.temp_err
+    temp_err = _finite_or_zero(errors.temp_err)
     vpd_active = errors.vpd_active
-    vpd_err = errors.vpd_err
-    rh_deficit = errors.rh_deficit
-    rh_excess = errors.rh_excess
+    vpd_err = _finite_or_zero(errors.vpd_err)
+    rh_deficit = _finite_or_zero(errors.rh_deficit)
+    rh_excess = _finite_or_zero(errors.rh_excess)
 
     need_cooling = temp_err > 0.0 or thermal_emergency
     need_heating = temp_err < 0.0 and not thermal_emergency
@@ -341,65 +476,24 @@ def evaluate_climate_needs(
     rh_upper_ref = (
         targets.target_rh_pct.high if targets.control_rh else targets.effective_max_rh_pct
     )
-    cold_low_vpd_only = (
-        need_heating and not mold_risk and rh_tent is not None and rh_tent <= rh_upper_ref
-    )
+    cold_low_vpd_only = need_heating and not mold_risk and rh_tent is not None and rh_excess == 0.0
     need_drying = (
         mold_risk
         or (vpd_active and vpd_err < 0.0 and not cold_low_vpd_only)
-        or (targets.control_rh and rh_tent is not None and rh_tent > targets.target_rh_pct.high)
+        or (targets.control_rh and rh_excess > 0.0)
     )
 
-    # Without lung-room sensors on an axis, assume exhaust can help rather than stall.
-    # Keep physical feasibility (can_vent_*) separate from the asymptotic authority floor
-    # (*_gradient_exhausted) so the P-term holds steady airflow instead of dropping to
-    # min_exhaust, while freezing PI windup and triggering appliance/room assist.
-    can_vent_cool = (
-        False
-        if not has_exhaust
-        else (
-            True
-            if (feasibility is None or not feasibility.temp_axis_known)
-            else (
-                feasibility.can_cool_target
-                or (
-                    thermal_emergency
-                    and thermal_temp_c is not None
-                    and lung_temp_c is not None
-                    and lung_temp_c < thermal_temp_c - DEFAULT_VENT_TEMP_DEADBAND_C
-                )
-            )
-        )
-    )
-    cooling_gradient_exhausted = not can_vent_cool or (
-        feasibility is not None
-        and feasibility.temp_axis_known
-        and feasibility.cooling_authority_exhausted
-    )
-    can_vent_heat = (
-        has_exhaust
-        and feasibility is not None
-        and feasibility.temp_axis_known
-        and feasibility.can_heat_target
-    )
-    can_vent_dry = (
-        False
-        if not has_exhaust
-        else (
-            True
-            if (feasibility is None or not feasibility.humidity_axis_known)
-            else feasibility.can_dehumidify_target
-        )
-    )
-    drying_gradient_exhausted = not can_vent_dry or (
-        feasibility is not None
-        and feasibility.humidity_axis_known
-        and feasibility.drying_authority_exhausted
+    vent = _evaluate_vent_authority(
+        feasibility,
+        has_exhaust=has_exhaust,
+        thermal_emergency=thermal_emergency,
+        thermal_temp_c=thermal_temp_c,
+        lung_temp_c=lung_temp_c,
     )
     pre_dark_humidity_risk, pre_dark_purge_active, pre_dark_purge_rh_excess = (
         evaluate_pre_dark_purge_need(
             ctx,
-            can_vent_dry=can_vent_dry,
+            can_vent_dry=vent.can_vent_dry,
             t_tent=t_tent,
         )
     )
@@ -414,48 +508,32 @@ def evaluate_climate_needs(
         and not akf_ceiling_hit
         and not pre_dark_humidity_risk
         and not need_drying
-        and (
-            (vpd_active and vpd_err > 0.0)
-            or (
-                not vpd_active
-                and targets.control_rh
-                and rh_tent is not None
-                and rh_tent < targets.target_rh_pct.low
-            )
-        )
+        and ((vpd_active and vpd_err > 0.0) or (not vpd_active and rh_deficit > 0.0))
     )
+    # Block VPD headroom whenever pre-dark night-RH risk is active (even if intake cannot dry),
+    # so moist cooling intake or heater-over-dehum deferral never worsens the dark-period RH spike.
     headroom_blocked = (
         not targets.control_temperature
         or mold_risk
         or akf_ceiling_hit
-        or pre_dark_purge_active
+        or pre_dark_humidity_risk
         or high_temp_override
         or ctx.light_decision.thermal_shutoff_active
     )
     need_cool_dry_check = need_cooling and need_humidifying
     need_headroom_cool_check = (
-        not headroom_blocked and vpd_active and temp_err == 0.0 and vpd_err > 0.0 and can_vent_cool
+        not headroom_blocked
+        and not need_drying
+        and vpd_active
+        and temp_err == 0.0
+        and vpd_err > 0.0
+        and vent.can_vent_cool
     )
-    if need_cool_dry_check or need_headroom_cool_check:
-        intake_dry_result = (
-            does_intake_worsen_dryness(
-                tent_temp_c=ctx.grow_metrics.air_temp_c,
-                tent_rh_pct=ctx.grow_metrics.relative_humidity_pct,
-                tent_leaf_temp_c=ctx.grow_metrics.leaf_temp_c,
-                source_temp_c=ctx.lung_metrics.air_temp_c,
-                source_rh_pct=ctx.lung_metrics.relative_humidity_pct,
-                vpd_active=vpd_active,
-                target_vpd_high_kpa=(
-                    targets.target_leaf_vpd_kpa.high
-                    if targets.target_leaf_vpd_kpa is not None
-                    else None
-                ),
-            )
-            if (ctx.grow_metrics is not None and ctx.lung_metrics is not None)
-            else True
-        )
-    else:
-        intake_dry_result = True
+    intake_dry_result = (
+        _intake_worsens_dryness(ctx, vpd_active=vpd_active)
+        if (need_cool_dry_check or need_headroom_cool_check)
+        else True
+    )
     intake_worsens_dryness = intake_dry_result if need_cool_dry_check else False
 
     cooling_vs_humidity_share: float | None = None
@@ -470,22 +548,23 @@ def evaluate_climate_needs(
             vpd_err * STABILITY_VPD_PENALTY_PER_KPA if vpd_active else 0.0,
             rh_deficit * STABILITY_MOLD_PENALTY_PER_RH,
         )
-        if cool_urgency + dry_urgency > 0.0:
-            cooling_vs_humidity_share = round(cool_urgency / (cool_urgency + dry_urgency), 4)
+        cooling_vs_humidity_share = _urgency_share(cool_urgency, dry_urgency)
 
     drying_vs_thermal_share: float | None = None
-    if need_drying and not mold_risk and (need_heating or (need_cooling and can_vent_heat)):
+    if need_drying and not mold_risk and (need_heating or (need_cooling and vent.can_vent_heat)):
         humid_urgency = max(
             abs(min(0.0, vpd_err)) * STABILITY_VPD_PENALTY_PER_KPA if vpd_active else 0.0,
             rh_excess * STABILITY_MOLD_PENALTY_PER_RH,
         )
         thermal_urgency = abs(temp_err) * STABILITY_TEMP_PENALTY_PER_C
-        if humid_urgency + thermal_urgency > 0.0:
-            drying_vs_thermal_share = round(humid_urgency / (humid_urgency + thermal_urgency), 4)
+        drying_vs_thermal_share = _urgency_share(humid_urgency, thermal_urgency)
 
     # Use warm Lung-Room intake to passively heat a cold tent unless intake worsens high RH.
     passive_heat_allowed = (
-        need_heating and can_vent_heat and not mold_risk and not (need_drying and not can_vent_dry)
+        need_heating
+        and vent.can_vent_heat
+        and not mold_risk
+        and not (need_drying and not vent.can_vent_dry)
     )
     passive_heat_sufficient = (
         passive_heat_allowed
@@ -502,12 +581,12 @@ def evaluate_climate_needs(
         vpd_err=vpd_err,
         target_rh_low=targets.target_rh_pct.low if targets.control_rh else 0.0,
         target_rh_high=rh_upper_ref,
-        can_vent_cool=can_vent_cool,
+        can_vent_cool=vent.can_vent_cool,
         intake_worsens_dryness=intake_dry_result,
-        has_heat_source=has_heater or can_vent_heat or ctx.photo_win.is_lights_on,
+        has_heat_source=has_heater or vent.can_vent_heat or ctx.photo_win.is_lights_on,
         heater_headroom_latched=has_heater
         and snapshot.counters.climate_loop.heater_latched
-        and not can_vent_heat,
+        and not vent.can_vent_heat,
         blocked=headroom_blocked,
     )
 
@@ -529,11 +608,11 @@ def evaluate_climate_needs(
         need_heating=need_heating,
         need_drying=need_drying,
         need_humidifying=need_humidifying,
-        can_vent_cool=can_vent_cool,
-        can_vent_heat=can_vent_heat,
-        can_vent_dry=can_vent_dry,
-        cooling_gradient_exhausted=cooling_gradient_exhausted,
-        drying_gradient_exhausted=drying_gradient_exhausted,
+        can_vent_cool=vent.can_vent_cool,
+        can_vent_heat=vent.can_vent_heat,
+        can_vent_dry=vent.can_vent_dry,
+        cooling_gradient_exhausted=vent.cooling_gradient_exhausted,
+        drying_gradient_exhausted=vent.drying_gradient_exhausted,
         intake_worsens_dryness=intake_worsens_dryness,
         cooling_vs_humidity_share=cooling_vs_humidity_share,
         drying_vs_thermal_share=drying_vs_thermal_share,

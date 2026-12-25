@@ -1311,3 +1311,288 @@ def test_advisor_mode_freezes_all_closed_loop_controller_state() -> None:
     assert c.accumulated_dli_mol_m2_d > 0.0
     assert c.energy.energy_kwh_current_run > 0.0
     assert c.unmet_demand.observed_hours > 0.0
+
+
+def test_exhaust_pi_zero_dt_non_finite_cap_inversion_and_multi_fan_exclusion() -> None:
+    """Verify PI dt<=0 hold, non-finite sanitization, cap inversion, and multi-fan exclusions."""
+    import math
+    from dataclasses import replace
+
+    from custom_components.kraut_control.engine.climate_needs import ClimateNeeds
+    from custom_components.kraut_control.engine.exhaust_and_air import compute_exhaust_plan
+    from custom_components.kraut_control.engine.lighting import LightScheduleDecision
+    from custom_components.kraut_control.engine.photoperiod import evaluate_photoperiod_window
+    from custom_components.kraut_control.engine.tick_status import TickContext
+
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # day 24-25 °C
+    exh = ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 30.0)
+
+    # 1) Zero-dt and backwards-clock ticks hold PI integral unchanged (both warm and in-band).
+    for temp_c in (27.0, 24.5):
+        zero_dt = evaluate_tick(
+            make_tick(
+                now,
+                targets=flower,
+                temp_c=temp_c,
+                rh_pct=50.0,
+                lung_temp_c=20.0,
+                lung_rh_pct=48.0,
+                actuators=(exh,),
+                counters=PersistentCounters(
+                    last_tick_utc=now,
+                    climate_loop=ClimateLoopState(pi_integral_error=6.0),
+                ),
+            )
+        )
+        assert zero_dt.counters.climate_loop.pi_integral_error == pytest.approx(6.0)
+
+    backwards = evaluate_tick(
+        make_tick(
+            now,
+            targets=flower,
+            temp_c=27.0,
+            rh_pct=50.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=48.0,
+            actuators=(exh,),
+            counters=PersistentCounters(
+                last_tick_utc=now + timedelta(seconds=15),
+                climate_loop=ClimateLoopState(pi_integral_error=6.0),
+            ),
+        )
+    )
+    assert backwards.counters.climate_loop.pi_integral_error == pytest.approx(6.0)
+
+    # 2) Rapid sub-3s event tick scales proportionally instead of clamping up to 0.1 (3s).
+    sub_3s = evaluate_tick(
+        make_tick(
+            now,
+            targets=flower,
+            temp_c=26.0,
+            rh_pct=50.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=48.0,
+            actuators=(exh,),
+            counters=PersistentCounters(
+                last_tick_utc=now - timedelta(milliseconds=600),
+                climate_loop=ClimateLoopState(pi_integral_error=0.0),
+            ),
+        )
+    )
+    # 1.0 °C * 0.25 * (0.6 / 30.0) = 0.005 (not 0.025 from a 3s floor).
+    assert sub_3s.counters.climate_loop.pi_integral_error == pytest.approx(0.005)
+
+    # 3) Negative or non-finite persisted pi_integral_error sanitizes cleanly without poisoning.
+    for corrupt_i in (-12.0, math.nan, math.inf):
+        res_sanitized = evaluate_tick(
+            make_tick(
+                now,
+                targets=flower,
+                temp_c=24.5,
+                rh_pct=50.0,
+                lung_temp_c=20.0,
+                lung_rh_pct=48.0,
+                actuators=(exh,),
+                counters=PersistentCounters(
+                    last_tick_utc=now - timedelta(seconds=30),
+                    climate_loop=ClimateLoopState(pi_integral_error=corrupt_i),
+                ),
+            )
+        )
+        assert res_sanitized.counters.climate_loop.pi_integral_error == pytest.approx(0.0)
+
+    # 4) Excluded spare exhaust fan must NOT freeze PI on the active exhaust fan.
+    res_two_fans = evaluate_tick(
+        make_tick(
+            now,
+            targets=flower,
+            temp_c=26.0,
+            rh_pct=50.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=48.0,
+            actuators=(
+                ActuatorStateSnapshot(
+                    "fan.exh_spare", ActuatorRole.EXHAUST_FAN, False, 0.0, excluded=True
+                ),
+                exh,
+            ),
+            counters=PersistentCounters(
+                last_tick_utc=now - timedelta(seconds=30),
+                climate_loop=ClimateLoopState(pi_integral_error=2.0),
+            ),
+        )
+    )
+    assert res_two_fans.counters.climate_loop.pi_integral_error > 2.0
+
+    # 5) Expired timed exclusion with low manual hold still flags hold_constrained (cooler runs).
+    expired_excl_held = ActuatorStateSnapshot(
+        "fan.exh",
+        ActuatorRole.EXHAUST_FAN,
+        True,
+        25.0,
+        excluded=True,
+        excluded_until=now - timedelta(minutes=1),
+        manual_hold_until=now + timedelta(minutes=10),
+    )
+    res_exp_excl = evaluate_tick(
+        make_tick(
+            now,
+            targets=flower,
+            temp_c=26.5,
+            rh_pct=50.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=48.0,
+            actuators=(
+                expired_excl_held,
+                ActuatorStateSnapshot("cooler.tent", ActuatorRole.COOLER, False),
+            ),
+            counters=PersistentCounters(last_tick_utc=now - timedelta(seconds=30)),
+        )
+    )
+    assert next(c for c in res_exp_excl.commands if c.role is ActuatorRole.COOLER).turn_on is True
+
+    # 6) Direct compute_exhaust_plan guards cap inversions (min > max) and NaN bounds/errors.
+    snap = make_tick(
+        now,
+        targets=flower,
+        temp_c=26.0,
+        rh_pct=50.0,
+        lung_temp_c=20.0,
+        lung_rh_pct=48.0,
+        actuators=(exh,),
+        counters=PersistentCounters(last_tick_utc=now - timedelta(seconds=30)),
+    )
+    photo = evaluate_photoperiod_window(snap.local_time, lights_on_time=time(6, 0), hours_on=12.0)
+    ctx = TickContext(
+        snapshot=snap,
+        growbox_id="gb1",
+        photo_win=photo,
+        light_actuators=(),
+        light_decision=LightScheduleDecision(
+            turn_on=True,
+            level_pct=100.0,
+            priority=PriorityTier.P3_AGRONOMIC_TARGET,
+            reason_key="lights_on",
+        ),
+        current_light_pct=100.0,
+        grow_metrics=None,
+        lung_metrics=None,
+        dt_seconds=30.0,
+        crossed_lights_on=False,
+        elapsed_since_lights_on_s=3600.0,
+        elapsed_into_dark_s=None,
+        last_door_open=None,
+        debounced_lung_window_open=False,
+        tending_active=False,
+        manual_maint_active=False,
+        manual_inspection_active=False,
+        inspection_just_expired=False,
+        inspection_dark_cancelled=False,
+        leak_detected=False,
+        empty_tank_actuator_ids=frozenset(),
+        burp_ids=(),
+        next_wakeup=now + timedelta(seconds=30),
+        next_light_transition_utc=None,
+        safety_events=(),
+    )
+    needs = ClimateNeeds(
+        temp_band=flower.day_temp_c,
+        t_tent=26.0,
+        rh_tent=50.0,
+        temp_err=1.0,
+        vpd_err=0.0,
+        vpd_control_active=True,
+        rh_excess=0.0,
+        rh_deficit=0.0,
+        mold_risk=False,
+        akf_ceiling_hit=False,
+        high_temp_override=False,
+        missing_temp_failsafe=False,
+        lung_temp_unknown=False,
+        need_cooling=True,
+        need_heating=False,
+        need_drying=False,
+        need_humidifying=False,
+        can_vent_cool=True,
+        can_vent_heat=False,
+        can_vent_dry=False,
+        cooling_gradient_exhausted=False,
+        drying_gradient_exhausted=True,
+        intake_worsens_dryness=False,
+        cooling_vs_humidity_share=None,
+        drying_vs_thermal_share=None,
+    )
+    inv_plan = compute_exhaust_plan(
+        ctx,
+        needs,
+        min_exhaust=60.0,
+        max_exhaust=40.0,
+        comfort_max_exhaust=30.0,
+        has_heating_or_dehum=False,
+    )
+    assert inv_plan.desired_exhaust == pytest.approx(60.0)
+    assert inv_plan.effective_fan_cap == pytest.approx(60.0)
+
+    nan_plan = compute_exhaust_plan(
+        replace(ctx, dt_seconds=math.nan),
+        replace(needs, temp_err=math.nan, cooling_vs_humidity_share=math.nan),
+        min_exhaust=math.nan,
+        max_exhaust=math.nan,
+        comfort_max_exhaust=math.nan,
+        has_heating_or_dehum=False,
+    )
+    assert math.isfinite(nan_plan.desired_exhaust)
+    assert nan_plan.desired_exhaust == pytest.approx(0.0)
+    assert nan_plan.effective_fan_cap == pytest.approx(100.0)
+
+
+def test_update_exhaust_saturation_non_finite_and_negative_inputs() -> None:
+    """Exhaust saturation debounce ignores non-positive/non-finite dt and clamps corrupt prev."""
+    import math
+
+    from custom_components.kraut_control.engine.exhaust_and_air import update_exhaust_saturation
+
+    # NaN / negative dt must NEVER spike saturation to 180s or drive it negative.
+    for bad_dt in (math.nan, -30.0, 0.0, math.inf):
+        sec, sat = update_exhaust_saturation(
+            60.0,
+            has_exhaust=True,
+            needs_cooling_or_drying=True,
+            exhaust_retaining=False,
+            hold_constrained=False,
+            desired_exhaust=100.0,
+            effective_fan_cap=100.0,
+            dt_seconds=bad_dt,
+        )
+        assert sec == pytest.approx(60.0)
+        assert sat is False
+
+    # Corrupt prev_saturated_seconds (NaN / negative / +inf) sanitizes cleanly.
+    for bad_prev in (math.nan, -20.0, math.inf):
+        sec, sat = update_exhaust_saturation(
+            bad_prev,
+            has_exhaust=True,
+            needs_cooling_or_drying=True,
+            exhaust_retaining=False,
+            hold_constrained=False,
+            desired_exhaust=50.0,
+            effective_fan_cap=100.0,
+            dt_seconds=30.0,
+        )
+        assert sec == pytest.approx(0.0)
+        assert sat is False
+
+    # Non-finite desired_exhaust or cap never falsely saturates.
+    sec_nan, sat_nan = update_exhaust_saturation(
+        180.0,
+        has_exhaust=True,
+        needs_cooling_or_drying=True,
+        exhaust_retaining=False,
+        hold_constrained=False,
+        desired_exhaust=math.nan,
+        effective_fan_cap=100.0,
+        dt_seconds=30.0,
+    )
+    assert sec_nan == pytest.approx(150.0)
+    assert sat_nan is False

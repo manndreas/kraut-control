@@ -56,6 +56,8 @@ DEFAULT_EXHAUST_SATURATION_DEBOUNCE_SECONDS: Final = 180.0
 DEFAULT_LIMIT_MIN_DELTA_PCT: Final = 5.0
 DEFAULT_LIMIT_RELEVANCE_SECONDS: Final = 600.0
 DEFAULT_APPLIANCE_SATURATION_SECONDS: Final = 1800.0
+
+# Oversizing diagnostics & live action hint defaults
 DEFAULT_OVERSIZING_WARMUP_HOURS: Final = 168.0
 DEFAULT_OVERSIZING_MIN_CYCLES_PER_HOUR: Final = 4.0
 DEFAULT_OVERSIZING_MIN_GUARD_HITS: Final = 10
@@ -78,6 +80,8 @@ CLIMATE_VPD_ERR_DRY_TRIGGER_KPA: Final = 0.15
 STABILITY_TEMP_PENALTY_PER_C: Final = 18.0
 STABILITY_VPD_PENALTY_PER_KPA: Final = 120.0
 STABILITY_MOLD_PENALTY_PER_RH: Final = 4.0
+
+# Lung-room pre-cooling, energy forecast & photoperiod transition defaults
 DEFAULT_LUNG_COOL_MAX_OFFSET_C: Final = 4.0
 DEFAULT_LUNG_COOL_STEP_C_PER_10MIN: Final = 0.5
 DEFAULT_LUNG_COOL_GAIN_C_PER_C: Final = 1.5
@@ -182,7 +186,7 @@ DEFAULT_SETUP_OVERRIDE_SETTLE_SECONDS: Final = 15.0
 DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS: Final = 15.0
 DEFAULT_STORAGE_SAVE_DELAY_SECONDS: Final = 300.0
 
-# ConfigEntry schema version & persistent storage version
+# ConfigEntry/storage versions & run/journal retention bounds
 CONFIG_ENTRY_VERSION: Final = 1
 CONFIG_ENTRY_MINOR_VERSION: Final = 1
 STORAGE_VERSION: Final = 1
@@ -245,8 +249,9 @@ DRYING_READY_TEMP_MIN_C: Final = 16.0
 DRYING_READY_TEMP_MAX_C: Final = 20.5
 DRYING_READY_RH_MIN_PCT: Final = 50.0
 DRYING_READY_RH_MAX_PCT: Final = 62.0
-SETUP_ADVISOR_WARMUP_HOURS: Final = 72.0
 
+# Setup Advisor defaults
+SETUP_ADVISOR_WARMUP_HOURS: Final = 72.0
 
 # Main ConfigEntry data keys (3-step setup)
 CONF_TEMP_SENSORS: Final = "temp_sensors"
@@ -490,6 +495,8 @@ OPT_LIGHT_INTENSITY_MODE: Final = "light_intensity_mode"
 OPT_SUNRISE_RAMP_MINUTES: Final = "sunrise_ramp_minutes"
 OPT_AUTO_TENDING_ENABLED: Final = "auto_tending_enabled"
 OPT_INSPECTION_DIM_ENABLED: Final = "inspection_dim_enabled"
+
+# Energy tariff, run export & statistics options
 CONF_ELECTRICITY_PRICE_PER_KWH: Final = "electricity_price_per_kwh"
 DEFAULT_ELECTRICITY_PRICE_PER_KWH: Final = 0.32
 CONF_AUTO_EXPORT_ON_FINISH: Final = "auto_export_on_finish"
@@ -519,7 +526,7 @@ CONF_RUN_NOTES: Final = "notes"
 CONF_SAVE_EXPORT: Final = "save_export"
 CONF_NEXT_PHASE: Final = "next_phase"
 
-# Service action names & fields
+# Service action names (service field keys live in services/const.py)
 SERVICE_START_NEW_RUN: Final = "start_new_run"
 SERVICE_SET_PHASE_DAY: Final = "set_phase_day"
 SERVICE_FINISH_RUN: Final = "finish_run"

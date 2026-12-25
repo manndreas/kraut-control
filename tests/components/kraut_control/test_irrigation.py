@@ -1920,3 +1920,369 @@ def test_next_eligible_interval_utc_overdue_and_non_finite_interval() -> None:
         )
         assert eval_res.status is IrrigationZoneStatus.PULSING
         assert eval_res.command.turn_on is True
+
+
+def test_advisor_and_leak_unavailable_enforce_strict_fail_closed_manual_guards() -> None:
+    """Advisor stays strictly read-only and offline leak sensors block manual pulses fail-closed."""
+    from custom_components.kraut_control.engine import PriorityTier
+
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    cfg = IrrigationZoneConfig(
+        zone_id="z_guard",
+        name="Guard Bed",
+        actuator_id="valve.guard",
+        substrate=SubstrateType.COCO_ROCKWOOL,
+        mode=IrrigationMode.MOISTURE_AUTOPILOT,
+        pulse_seconds=12.0,
+        max_pulse_watchdog_seconds=30.0,
+        daily_max_seconds=60.0,
+    )
+
+    # 1) Advisor ignores queued manual_pulse_requested even at daily cap (no valve open, no lock).
+    adv_req_cap = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.ADVISOR,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=30.0),
+        state=IrrigationZonePersistentState(
+            daily_runtime_seconds=60.0,
+            manual_pulse_requested=True,
+        ),
+    )
+    assert adv_req_cap.status is IrrigationZoneStatus.IDLE
+    assert adv_req_cap.command.turn_on is False
+    assert adv_req_cap.state.locked_status is None
+    assert adv_req_cap.state.manual_pulse_requested is False
+
+    # Advisor during Drying ignores manual_pulse_requested and stays STANDBY without advice.
+    adv_drying = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.ADVISOR,
+        phase=GrowthPhase.DRYING,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=25.0),
+        state=IrrigationZonePersistentState(manual_pulse_requested=True),
+    )
+    assert adv_drying.status is IrrigationZoneStatus.STANDBY
+    assert adv_drying.command.turn_on is False
+    assert adv_drying.advisor_recommendation is None
+
+    # Switching to Advisor mid-manual-pulse immediately closes the valve at P2.
+    adv_stop_manual = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.ADVISOR,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=30.0, actuator_is_on=True),
+        state=IrrigationZonePersistentState(
+            pulse_started_at=now - timedelta(seconds=4),
+            pulse_target_seconds=12.0,
+            pulse_is_manual=True,
+        ),
+    )
+    assert adv_stop_manual.status is IrrigationZoneStatus.IDLE
+    assert adv_stop_manual.command.turn_on is False
+    assert adv_stop_manual.command.priority is PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
+    assert adv_stop_manual.state.pulse_started_at is None
+    assert adv_stop_manual.state.pulse_is_manual is False
+
+    # Sub-0.05s remaining budget does not emit a contradictory "0s" Advisor recommendation.
+    adv_tiny_budget = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.ADVISOR,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=30.0),
+        state=IrrigationZonePersistentState(daily_runtime_seconds=59.96),
+    )
+    assert adv_tiny_budget.advisor_recommendation is None
+    assert adv_tiny_budget.advisor_reason_key is None
+    assert adv_tiny_budget.advisor_pulse_seconds is None
+
+    # 2) Offline leak sensor fails closed on both queued and active manual pulses.
+    queued_leak_off = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(leak_sensor_unavailable=True),
+        state=IrrigationZonePersistentState(manual_pulse_requested=True),
+    )
+    assert queued_leak_off.status is IrrigationZoneStatus.LEAK_SENSOR_UNAVAILABLE
+    assert queued_leak_off.command.turn_on is False
+    assert queued_leak_off.state.manual_pulse_requested is False
+
+    running_leak_off = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(leak_sensor_unavailable=True, actuator_is_on=True),
+        state=IrrigationZonePersistentState(
+            pulse_started_at=now - timedelta(seconds=5),
+            pulse_target_seconds=12.0,
+            pulse_is_manual=True,
+        ),
+    )
+    assert running_leak_off.status is IrrigationZoneStatus.LEAK_SENSOR_UNAVAILABLE
+    assert running_leak_off.command.turn_on is False
+    assert running_leak_off.state.pulse_started_at is None
+
+
+def test_completion_jitter_cap_clamped_on_mode_switch_and_leak_sensor_blip() -> None:
+    """Exiting a completing pulse via Standby, Advisor, or leak-sensor blip clamps daily cap."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    cfg = IrrigationZoneConfig(
+        zone_id="z_jitter",
+        name="Jitter Bed",
+        actuator_id="switch.jitter",
+        substrate=SubstrateType.STANDARD_SOIL,
+        mode=IrrigationMode.INTERVAL,
+        interval_hours=24.0,
+        pulse_seconds=30.0,
+        max_pulse_watchdog_seconds=45.0,
+        daily_max_seconds=60.0,
+    )
+    completing_state = IrrigationZonePersistentState(
+        daily_runtime_seconds=30.0,
+        pulse_started_at=now - timedelta(seconds=32),
+        pulse_target_seconds=30.0,
+        last_completed_watering_at=now - timedelta(hours=1),
+    )
+
+    for mode, leak_unavail, expected_status in (
+        (OperatingMode.STANDBY, False, IrrigationZoneStatus.STANDBY),
+        (OperatingMode.ADVISOR, False, IrrigationZoneStatus.IDLE),
+        (OperatingMode.AUTOPILOT, True, IrrigationZoneStatus.LEAK_SENSOR_UNAVAILABLE),
+    ):
+        exit_tick = evaluate_irrigation_zone(
+            now_utc=now,
+            operating_mode=mode,
+            phase=GrowthPhase.EARLY_VEG,
+            photoperiod=_midday_window(),
+            config=cfg,
+            telemetry=IrrigationZoneTelemetry(
+                actuator_is_on=True,
+                leak_sensor_unavailable=leak_unavail,
+            ),
+            state=completing_state,
+            dt_seconds=32.0,
+        )
+        assert exit_tick.status is expected_status
+        assert exit_tick.state.locked_status is None
+        assert exit_tick.state.daily_runtime_seconds == pytest.approx(60.0)
+
+        # Next tick outside completion (0.5s idle tolerance) must not falsely lock daily cap.
+        follow_up = evaluate_irrigation_zone(
+            now_utc=now + timedelta(seconds=30),
+            operating_mode=mode,
+            phase=GrowthPhase.EARLY_VEG,
+            photoperiod=_midday_window(),
+            config=cfg,
+            telemetry=IrrigationZoneTelemetry(actuator_is_on=False),
+            state=exit_tick.state,
+            dt_seconds=30.0,
+        )
+        assert follow_up.state.locked_status is None
+
+
+def test_corrupt_state_out_of_range_telemetry_and_naive_timestamps_fail_safe() -> None:
+    """Corrupt state flags, out-of-range VWC/reservoir bounds, and naive timestamps stay safe."""
+    import math
+
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    cfg = IrrigationZoneConfig(
+        zone_id="z_clean",
+        name="Sanitized Bed",
+        actuator_id="valve.clean",
+        substrate=SubstrateType.COCO_ROCKWOOL,
+        mode=IrrigationMode.MOISTURE_AUTOPILOT,
+        pulse_seconds=12.0,
+        max_pulse_watchdog_seconds=30.0,
+        daily_max_seconds=120.0,
+        min_ec_ms_cm=math.nan,
+        max_ec_ms_cm=3.2,
+        min_ph=6.8,
+        max_ph=5.4,
+        min_water_temp_c=16.0,
+        max_water_temp_c=math.inf,
+    )
+
+    # Stray pulse_is_manual=True without pulse_started_at cannot bypass Standby or Drying.
+    stray_manual = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.STANDBY,
+        phase=GrowthPhase.EARLY_VEG,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=25.0),
+        state=IrrigationZonePersistentState(
+            pulse_is_manual=True,
+            pulses_in_current_cycle=-5,
+            locked_status=IrrigationZoneStatus.IDLE,
+        ),
+    )
+    assert stray_manual.status is IrrigationZoneStatus.STANDBY
+    assert stray_manual.command.turn_on is False
+    assert stray_manual.state.pulse_is_manual is False
+    assert stray_manual.state.pulses_in_current_cycle == 0
+    assert stray_manual.state.locked_status is None
+
+    # Out-of-range VWC (< 0 or > 100) surfaces SENSOR_UNAVAILABLE and preserves ΔVWC watchdog.
+    expired_soak = now - timedelta(seconds=5)
+    for bad_vwc in (-5.0, 150.0):
+        bad_vwc_res = evaluate_irrigation_zone(
+            now_utc=now,
+            operating_mode=OperatingMode.AUTOPILOT,
+            phase=GrowthPhase.EARLY_FLOWER,
+            photoperiod=_midday_window(),
+            config=cfg,
+            telemetry=IrrigationZoneTelemetry(
+                soil_moisture_vwc_pct=bad_vwc,
+                ec_ms_cm=1.8,
+                ph=6.0,
+                water_temp_c=20.0,
+            ),
+            state=IrrigationZonePersistentState(
+                soak_until=expired_soak,
+                cycle_baseline_vwc_pct=34.0,
+                pulses_in_current_cycle=2,
+            ),
+        )
+        assert bad_vwc_res.status is IrrigationZoneStatus.SENSOR_UNAVAILABLE
+        assert bad_vwc_res.command.turn_on is False
+        assert bad_vwc_res.nutrient_drift_detected is False
+        assert bad_vwc_res.state.soak_until == expired_soak
+        assert bad_vwc_res.state.pulses_in_current_cycle == 2
+
+    # Mixed naive now_utc and UTC-aware pulse_started_at evaluate cleanly without TypeError.
+    naive_now = datetime(2026, 6, 15, 12, 0)
+    mixed_tz = evaluate_irrigation_zone(
+        now_utc=naive_now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=45.0, actuator_is_on=True),
+        state=IrrigationZonePersistentState(
+            pulse_started_at=now - timedelta(seconds=5),
+            pulse_target_seconds=12.0,
+        ),
+        dt_seconds=5.0,
+    )
+    assert mixed_tz.status is IrrigationZoneStatus.PULSING
+    assert mixed_tz.next_transition_utc == now + timedelta(seconds=7)
+
+
+def test_next_eligible_interval_utc_naive_local_non_finite_hours_and_overflow() -> None:
+    """Verify non-finite hours_on, overflow guards, tz-aware subsecond precision, & naive local."""
+    import math
+
+    from custom_components.kraut_control.engine.irrigation import next_eligible_interval_utc
+
+    base_utc = datetime(2026, 6, 15, 0, 0, tzinfo=UTC)
+
+    # Non-finite hours_on returns None consistently with evaluate_photoperiod_window.
+    for bad_hours in (math.nan, math.inf, -math.inf):
+        assert (
+            next_eligible_interval_utc(
+                now_utc=base_utc.replace(hour=12),
+                last_watered_utc=base_utc.replace(hour=8),
+                interval_hours=4.0,
+                substrate=SubstrateType.STANDARD_SOIL,
+                lights_on_time=time(6, 0),
+                hours_on=bad_hours,
+                lock_light_off=False,
+                to_local=lambda dt: dt,
+            )
+            is None
+        )
+
+    # Overflowing finite interval_hours returns None instead of raising OverflowError.
+    assert (
+        next_eligible_interval_utc(
+            now_utc=base_utc.replace(hour=12),
+            last_watered_utc=base_utc.replace(hour=8),
+            interval_hours=1e12,
+            substrate=SubstrateType.STANDARD_SOIL,
+            lights_on_time=time(6, 0),
+            hours_on=12.0,
+            lock_light_off=False,
+            to_local=lambda dt: dt,
+        )
+        is None
+    )
+
+    # Naive to_local across post-lights-on delay, pre-lights-off cutoff, and dark window
+    # (Standard Soil: 30m post-on delay, 120m pre-off cutoff; lights 06:00-18:00 local = UTC+2).
+    def _naive_plus2(dt: datetime) -> datetime:
+        return (dt + timedelta(hours=2)).replace(tzinfo=None)
+
+    # 04:10 UTC == 06:10 local (post-on delay) -> shifts +20m to 04:30 UTC (06:30 local).
+    assert next_eligible_interval_utc(
+        now_utc=base_utc.replace(hour=4, minute=10),
+        last_watered_utc=base_utc.replace(hour=0, minute=10),
+        interval_hours=4.0,
+        substrate=SubstrateType.STANDARD_SOIL,
+        lights_on_time=time(6, 0),
+        hours_on=12.0,
+        lock_light_off=False,
+        to_local=_naive_plus2,
+    ) == base_utc.replace(hour=4, minute=30)
+
+    # 15:00 UTC == 17:00 local (pre-off cutoff) -> shifts to next morning 04:30 UTC (06:30 local).
+    assert next_eligible_interval_utc(
+        now_utc=base_utc.replace(hour=15, minute=0),
+        last_watered_utc=base_utc.replace(hour=11, minute=0),
+        interval_hours=4.0,
+        substrate=SubstrateType.STANDARD_SOIL,
+        lights_on_time=time(6, 0),
+        hours_on=12.0,
+        lock_light_off=False,
+        to_local=_naive_plus2,
+    ) == (base_utc + timedelta(days=1)).replace(hour=4, minute=30)
+
+    # 20:00 UTC == 22:00 local (dark window) -> shifts to next morning 04:30 UTC (06:30 local).
+    assert next_eligible_interval_utc(
+        now_utc=base_utc.replace(hour=20, minute=0),
+        last_watered_utc=base_utc.replace(hour=16, minute=0),
+        interval_hours=4.0,
+        substrate=SubstrateType.STANDARD_SOIL,
+        lights_on_time=time(6, 0),
+        hours_on=12.0,
+        lock_light_off=False,
+        to_local=_naive_plus2,
+    ) == (base_utc + timedelta(days=1)).replace(hour=4, minute=30)
+
+    # Tz-aware subsecond eval_utc lands on exact wall-clock anchor without rounding jitter,
+    # and mixed naive now_utc / aware last_watered_utc evaluates cleanly.
+    exact_post_on = next_eligible_interval_utc(
+        now_utc=datetime(2026, 6, 15, 6, 10, 0, 500_000),
+        last_watered_utc=base_utc.replace(hour=2, minute=10),
+        interval_hours=4.0,
+        substrate=SubstrateType.STANDARD_SOIL,
+        lights_on_time=time(6, 0),
+        hours_on=12.0,
+        lock_light_off=False,
+        to_local=lambda dt: dt,
+    )
+    assert exact_post_on == base_utc.replace(hour=6, minute=30)
+
+    exact_dark = next_eligible_interval_utc(
+        now_utc=base_utc.replace(hour=22, minute=0, second=0, microsecond=500_000),
+        last_watered_utc=base_utc.replace(hour=18, minute=0),
+        interval_hours=4.0,
+        substrate=SubstrateType.STANDARD_SOIL,
+        lights_on_time=time(6, 0),
+        hours_on=12.0,
+        lock_light_off=False,
+        to_local=lambda dt: dt,
+    )
+    assert exact_dark == (base_utc + timedelta(days=1)).replace(hour=6, minute=30)

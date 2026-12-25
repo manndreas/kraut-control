@@ -446,3 +446,58 @@ async def test_frontend_setup_retries_static_and_extra_js_and_skips_missing_chun
     await async_register_static_assets(hass)
     assert mock_http.async_register_static_paths.await_count == 1
     assert len(url_mgr.urls) == 1
+
+
+async def test_domain_and_runtime_data_invariants(hass: HomeAssistant) -> None:
+    """Verify domain data singleton, failure cleanup, and frozen runtime containers."""
+    from dataclasses import FrozenInstanceError
+    from typing import Any, cast
+    from unittest.mock import patch
+
+    import pytest
+
+    from custom_components.kraut_control.adapters import StartupGraceTracker
+    from custom_components.kraut_control.models import (
+        DATA_DOMAIN,
+        KrautControlDomainData,
+        KrautControlRuntimeData,
+        async_get_domain_data,
+    )
+
+    # A failed LungRoomDomainCoordinator init must not start startup_grace or pollute hass.data.
+    with (
+        patch(
+            "custom_components.kraut_control.lung_room.LungRoomDomainCoordinator",
+            side_effect=RuntimeError("arbiter init failed"),
+        ),
+        patch.object(StartupGraceTracker, "async_start") as start_spy,
+        pytest.raises(RuntimeError, match="arbiter init failed"),
+    ):
+        async_get_domain_data(hass)
+    start_spy.assert_not_called()
+    assert DATA_DOMAIN not in hass.data
+
+    # Unexpected pre-existing value under DATA_DOMAIN is replaced with a valid singleton.
+    cast(dict[Any, Any], hass.data)[DATA_DOMAIN] = {}
+    domain_data = async_get_domain_data(hass)
+    assert isinstance(domain_data, KrautControlDomainData)
+    assert async_get_domain_data(hass) is domain_data
+    assert hass.data[DATA_DOMAIN] is domain_data
+
+    # Domain and entry runtime containers reject accidental attribute rebinding.
+    with pytest.raises(FrozenInstanceError):
+        domain_data.startup_grace = domain_data.startup_grace  # type: ignore[misc]
+
+    entry = make_growbox_entry(
+        name="Frozen Runtime Tent",
+        unique_id="frozen_runtime_tent",
+        temp_sensors=("sensor.t",),
+        humidity_sensors=("sensor.h",),
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id) is True
+    runtime_data = entry.runtime_data
+    assert isinstance(runtime_data, KrautControlRuntimeData)
+    with pytest.raises(FrozenInstanceError):
+        runtime_data.state = runtime_data.state  # type: ignore[misc]
+    assert await hass.config_entries.async_unload(entry.entry_id) is True

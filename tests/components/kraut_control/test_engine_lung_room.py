@@ -3150,3 +3150,1547 @@ def test_arbiter_tiebreaks_and_reconcile_edge_cases() -> None:
         assist=LungRoomAssistContext(targets=targets, arbitration=arb_win),
     )
     assert rec_win.reason_key == "out_of_range_too_warm"
+
+
+def test_lung_demand_sanitizes_non_finite_and_invalid_inputs() -> None:
+    """Non-finite telemetry/config values, zero/negative CO2, and open windows fail safely."""
+    import math
+
+    from custom_components.kraut_control.const import (
+        DEFAULT_LUNG_ROOM_MAX_RH_PCT,
+        DEFAULT_ROOM_TO_TENT_GAIN,
+    )
+    from custom_components.kraut_control.engine.lung_demand import (
+        LungDemandSignals,
+        build_lung_room_demand,
+        standby_lung_demand,
+    )
+    from custom_components.kraut_control.engine.models import SafetyEvent
+
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+
+    # 1) Missing lung_room clamps corrupt persisted gain; standby_lung_demand sanitizes NaN RH
+    no_room_snap = make_tick(
+        now,
+        targets=flower,
+        temp_c=25.0,
+        rh_pct=50.0,
+        counters=PersistentCounters(
+            climate_loop=ClimateLoopState(room_to_tent_gain=math.nan),
+        ),
+    )
+    no_room_out = build_lung_room_demand(
+        no_room_snap,
+        LungDemandSignals(
+            growbox_id="box_a",
+            is_lights_on=True,
+            lung_metrics=None,
+            window_open=False,
+            need_cooling=False,
+            need_heating=False,
+            need_drying=False,
+            need_humidifying=False,
+            mold_risk=False,
+            dehum_heat_blocked=False,
+            cooling_saturated=False,
+            drying_saturated=False,
+        ),
+        [],
+    )
+    assert no_room_out.demand is None
+    assert no_room_out.room_to_tent_gain == pytest.approx(DEFAULT_ROOM_TO_TENT_GAIN)
+
+    stby_nan = standby_lung_demand("box_a", GrowthPhase.EARLY_FLOWER, math.nan)
+    assert stby_nan.max_room_rh_pct == pytest.approx(DEFAULT_LUNG_ROOM_MAX_RH_PCT)
+
+    # 2) Non-finite offset, dt, baselines, errors, outdoor temp, and config bounds never explode
+    corrupt_cfg = ControllerConfig(
+        lung_room_max_rh_pct=math.nan,
+        lung_room_min_temp_c=math.nan,
+        lung_room_max_temp_c=math.nan,
+        min_room_ventilation_pct=math.nan,
+        max_room_ventilation_pct=math.inf,
+        lung_room_quiet_max_ventilation_pct=math.nan,
+        thermal_dim_start_c=math.nan,
+    )
+    corrupt_snap = make_tick(
+        now,
+        targets=flower,
+        temp_c=27.0,
+        rh_pct=50.0,
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 50.0),
+        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, math.inf, 50.0),
+        counters=PersistentCounters(
+            climate_loop=ClimateLoopState(
+                lung_cool_assist_latched=True,
+                lung_cool_setpoint_offset_c=math.nan,
+                room_to_tent_gain=math.nan,
+                lung_cool_baseline_room_temp_c=math.nan,
+                lung_cool_baseline_tent_temp_c=math.inf,
+            ),
+        ),
+        config=corrupt_cfg,
+    )
+    events: list[SafetyEvent] = []
+    out = build_lung_room_demand(
+        corrupt_snap,
+        LungDemandSignals(
+            growbox_id="box_a",
+            is_lights_on=True,
+            lung_metrics=None,
+            window_open=False,
+            need_cooling=True,
+            need_heating=False,
+            need_drying=False,
+            need_humidifying=True,
+            mold_risk=False,
+            dehum_heat_blocked=False,
+            cooling_saturated=True,
+            drying_saturated=False,
+            cooling_vs_humidity_share=math.nan,
+            temp_err=math.nan,
+            dt_seconds=math.inf,
+            has_tent_humidifier=True,
+            vpd_err=math.inf,
+            rh_deficit=math.inf,
+            co2_ppm=0.0,
+        ),
+        events,
+    )
+    assert out.demand is not None
+    assert out.cool_setpoint_offset_c == 0.0
+    assert out.room_to_tent_gain == pytest.approx(DEFAULT_ROOM_TO_TENT_GAIN)
+    assert out.cool_no_benefit is False
+    assert out.cool_baseline_room_temp_c == pytest.approx(22.0)
+    assert out.cool_baseline_tent_temp_c == pytest.approx(27.0)
+    assert out.demand.thermal_error_c == 0.0
+    assert out.demand.cooling_vs_humidity_share is None
+    assert out.demand.close_shading is False
+    assert out.demand.request_humidify is False
+    assert out.demand.request_co2_ventilation is False
+    assert out.demand.max_room_rh_pct == pytest.approx(DEFAULT_LUNG_ROOM_MAX_RH_PCT)
+    assert out.demand.min_room_ventilation_pct == 0.0
+    assert out.demand.max_room_ventilation_pct == 75.0
+
+    # 3) Non-finite room sensors fail safe like None; negative CO2 ignored; window_open clears shading
+    nan_room_snap = make_tick(
+        now,
+        targets=flower,
+        temp_c=27.0,
+        rh_pct=65.0,
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, math.nan, math.nan),
+        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 28.0, 45.0),
+        config=ControllerConfig(lung_room_min_temp_c=24.0, lung_room_max_temp_c=20.0),
+    )
+    out_nan_room = build_lung_room_demand(
+        nan_room_snap,
+        LungDemandSignals(
+            growbox_id="box_a",
+            is_lights_on=True,
+            lung_metrics=None,
+            window_open=False,
+            need_cooling=True,
+            need_heating=False,
+            need_drying=True,
+            need_humidifying=False,
+            mold_risk=False,
+            dehum_heat_blocked=True,
+            cooling_saturated=False,
+            drying_saturated=False,
+            dry_cooling_constrained=True,
+            co2_ppm=-15.0,
+        ),
+        [],
+    )
+    assert out_nan_room.demand is not None
+    assert out_nan_room.demand.request_dehumidify is True
+    assert out_nan_room.demand.request_cool is True
+    assert out_nan_room.demand.close_shading is True
+    assert out_nan_room.demand.request_co2_ventilation is False
+    assert out_nan_room.demand.min_room_temp_c == pytest.approx(24.0)
+    assert out_nan_room.demand.max_room_temp_c == pytest.approx(24.0)
+
+    out_win_open = build_lung_room_demand(
+        nan_room_snap,
+        LungDemandSignals(
+            growbox_id="box_a",
+            is_lights_on=True,
+            lung_metrics=None,
+            window_open=True,
+            need_cooling=True,
+            need_heating=False,
+            need_drying=False,
+            need_humidifying=False,
+            mold_risk=False,
+            dehum_heat_blocked=False,
+            cooling_saturated=True,
+            drying_saturated=False,
+        ),
+        [],
+    )
+    assert out_win_open.demand is not None
+    assert out_win_open.demand.request_cool is False
+    assert out_win_open.demand.close_shading is False
+
+
+def test_lung_demand_outdoor_moisture_and_thermal_safety_guards() -> None:
+    """KWL never pulls wetter air into mold/near-ceiling rooms or hot air above max_room_temp."""
+    from custom_components.kraut_control.engine.lung_demand import (
+        LungDemandSignals,
+        build_lung_room_demand,
+    )
+
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+    cfg = ControllerConfig(
+        lung_room_max_rh_pct=62.0,
+        lung_room_max_temp_c=26.0,
+        min_room_ventilation_pct=15.0,
+        max_room_ventilation_pct=75.0,
+    )
+
+    # 1) Mold-breaching room (24 °C / 66% RH -> ~14.4 g/m3) with cool wetter outdoor
+    #    (20 °C / 95% RH -> ~16.4 g/m3): KWL cooling must stay blocked!
+    mold_wet_snap = make_tick(
+        now,
+        targets=flower,
+        temp_c=27.5,
+        rh_pct=55.0,
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 24.0, 66.0),
+        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 20.0, 95.0),
+        config=cfg,
+    )
+    mold_wet_out = build_lung_room_demand(
+        mold_wet_snap,
+        LungDemandSignals(
+            growbox_id="box_a",
+            is_lights_on=True,
+            lung_metrics=None,
+            window_open=False,
+            need_cooling=True,
+            need_heating=False,
+            need_drying=False,
+            need_humidifying=False,
+            mold_risk=False,
+            dehum_heat_blocked=False,
+            cooling_saturated=True,
+            drying_saturated=False,
+            temp_err=2.5,
+        ),
+        [],
+    )
+    assert mold_wet_out.demand is not None
+    assert mold_wet_out.demand.room_mold_breach is True
+    assert mold_wet_out.demand.desired_ventilation_pct is None
+    assert mold_wet_out.demand.ventilation_boost_axis is None
+
+    # 2) Near-ceiling room (26 °C / 59% RH -> ~14.3 g/m3) with cool wetter outdoor
+    #    (22 °C / 90% RH -> ~17.5 g/m3): P3 cool blocked, P1 high_temp_override still cools
+    near_ceil_snap = make_tick(
+        now,
+        targets=flower,
+        temp_c=27.5,
+        rh_pct=55.0,
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 26.0, 59.0),
+        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 22.0, 90.0),
+        config=cfg,
+    )
+    p3_near = build_lung_room_demand(
+        near_ceil_snap,
+        LungDemandSignals(
+            growbox_id="box_a",
+            is_lights_on=True,
+            lung_metrics=None,
+            window_open=False,
+            need_cooling=True,
+            need_heating=False,
+            need_drying=False,
+            need_humidifying=False,
+            mold_risk=False,
+            dehum_heat_blocked=False,
+            cooling_saturated=True,
+            drying_saturated=False,
+            high_temp_override=False,
+            temp_err=2.5,
+        ),
+        [],
+    )
+    assert p3_near.demand is not None
+    assert p3_near.demand.desired_ventilation_pct is None
+
+    p1_near = build_lung_room_demand(
+        near_ceil_snap,
+        LungDemandSignals(
+            growbox_id="box_a",
+            is_lights_on=True,
+            lung_metrics=None,
+            window_open=False,
+            need_cooling=True,
+            need_heating=False,
+            need_drying=False,
+            need_humidifying=False,
+            mold_risk=False,
+            dehum_heat_blocked=False,
+            cooling_saturated=True,
+            drying_saturated=False,
+            high_temp_override=True,
+            temp_err=6.5,
+        ),
+        [],
+    )
+    assert p1_near.demand is not None
+    assert p1_near.demand.desired_ventilation_pct == pytest.approx(75.0)
+    assert p1_near.demand.ventilation_boost_axis == "cool"
+
+    # 3) Room already above max_room_temp (26.5 >= 26.0 °C): hot humid outdoor (32 °C / 65% RH)
+    #    must NOT trigger KWL humidification boost
+    hot_hum_snap = make_tick(
+        now,
+        targets=resolve_effective_targets(GrowthPhase.EARLY_VEG),
+        temp_c=25.0,
+        rh_pct=35.0,
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 26.5, 35.0),
+        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 32.0, 65.0),
+        config=cfg,
+    )
+    hot_hum_out = build_lung_room_demand(
+        hot_hum_snap,
+        LungDemandSignals(
+            growbox_id="box_a",
+            is_lights_on=True,
+            lung_metrics=None,
+            window_open=False,
+            need_cooling=False,
+            need_heating=False,
+            need_drying=False,
+            need_humidifying=True,
+            mold_risk=False,
+            dehum_heat_blocked=False,
+            cooling_saturated=False,
+            drying_saturated=False,
+        ),
+        [],
+    )
+    assert hot_hum_out.demand is not None
+    assert hot_hum_out.demand.request_humidify is True
+    assert hot_hum_out.demand.desired_ventilation_pct is None
+
+
+def test_lung_demand_dehum_target_leaf_vpd_clamp_and_baseline_sync() -> None:
+    """Verify combined mold+tent dehum target, IR leaf delta clamping, and synchronized baselines."""
+    from custom_components.kraut_control.engine import ManualTargetMode, resolve_manual_targets
+    from custom_components.kraut_control.engine.lung_demand import (
+        LungDemandSignals,
+        build_lung_room_demand,
+    )
+
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    late_flower = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
+
+    # 1) Combined room_mold_breach + tent drying keeps stricter AH-projected tent target (< 57%),
+    #    while wall-only room_mold_breach targets max_room_rh_pct - 5% (57.0%).
+    breach_snap = make_tick(
+        now,
+        targets=late_flower,
+        temp_c=23.0,
+        rh_pct=55.0,
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 23.0, 65.0),
+        config=ControllerConfig(lung_room_max_rh_pct=62.0),
+    )
+    wall_only = build_lung_room_demand(
+        breach_snap,
+        LungDemandSignals(
+            growbox_id="box_a",
+            is_lights_on=True,
+            lung_metrics=None,
+            window_open=False,
+            need_cooling=False,
+            need_heating=False,
+            need_drying=False,
+            need_humidifying=False,
+            mold_risk=False,
+            dehum_heat_blocked=False,
+            cooling_saturated=False,
+            drying_saturated=False,
+        ),
+        [],
+    )
+    assert wall_only.demand is not None
+    assert wall_only.demand.target_room_dehum_rh_pct == pytest.approx(57.0)
+
+    combined = build_lung_room_demand(
+        breach_snap,
+        LungDemandSignals(
+            growbox_id="box_a",
+            is_lights_on=True,
+            lung_metrics=None,
+            window_open=False,
+            need_cooling=False,
+            need_heating=False,
+            need_drying=True,
+            need_humidifying=False,
+            mold_risk=False,
+            dehum_heat_blocked=False,
+            cooling_saturated=False,
+            drying_saturated=True,
+        ),
+        [],
+    )
+    assert combined.demand is not None
+    assert combined.demand.target_room_dehum_rh_pct is not None
+    assert combined.demand.target_room_dehum_rh_pct < 57.0
+
+    # 2) VPD-only manual targets with explicit leaf_temperature_c clamp extreme IR offsets to +/-5C
+    vpd_targets = resolve_manual_targets(
+        late_flower,
+        target_mode=ManualTargetMode.VPD_ONLY,
+        target_temp_c=25.0,
+        target_rh_pct=50.0,
+        target_vpd_kpa=1.2,
+    )
+    clamped_snap = make_tick(
+        now,
+        targets=vpd_targets,
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.0, 62.0, leaf_temperature_c=30.0),
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 58.0),
+    )
+    extreme_snap = make_tick(
+        now,
+        targets=vpd_targets,
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.0, 62.0, leaf_temperature_c=55.0),
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 58.0),
+    )
+    vpd_signals = LungDemandSignals(
+        growbox_id="box_a",
+        is_lights_on=True,
+        lung_metrics=None,
+        window_open=False,
+        need_cooling=False,
+        need_heating=False,
+        need_drying=True,
+        need_humidifying=False,
+        mold_risk=False,
+        dehum_heat_blocked=False,
+        cooling_saturated=False,
+        drying_saturated=True,
+    )
+    out_clamped = build_lung_room_demand(clamped_snap, vpd_signals, [])
+    out_extreme = build_lung_room_demand(extreme_snap, vpd_signals, [])
+    assert out_clamped.demand is not None
+    assert out_extreme.demand is not None
+    assert (
+        out_extreme.demand.target_room_dehum_rh_pct == out_clamped.demand.target_room_dehum_rh_pct
+    )
+
+    # 3) Missing tent temp during latched cooling keeps both cooling baselines synchronized as None
+    #    and high_temp_override=True with need_cooling=False preserves active pre-cool offset.
+    missing_tent_snap = make_tick(
+        now,
+        targets=late_flower,
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, None, 55.0),
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 50.0),
+        counters=PersistentCounters(
+            climate_loop=ClimateLoopState(
+                lung_cool_assist_latched=True,
+                lung_cool_setpoint_offset_c=1.5,
+                lung_cool_no_benefit=True,
+            ),
+        ),
+    )
+    out_missing_tent = build_lung_room_demand(
+        missing_tent_snap,
+        LungDemandSignals(
+            growbox_id="box_a",
+            is_lights_on=True,
+            lung_metrics=None,
+            window_open=False,
+            need_cooling=False,
+            need_heating=False,
+            need_drying=False,
+            need_humidifying=False,
+            mold_risk=False,
+            dehum_heat_blocked=False,
+            cooling_saturated=False,
+            drying_saturated=False,
+            high_temp_override=True,
+            dt_seconds=600.0,
+        ),
+        [],
+    )
+    assert out_missing_tent.cool_assist_latched is True
+    assert out_missing_tent.cool_baseline_room_temp_c is None
+    assert out_missing_tent.cool_baseline_tent_temp_c is None
+    assert out_missing_tent.cool_setpoint_offset_c == pytest.approx(1.5)
+    assert out_missing_tent.cool_no_benefit is True
+
+
+def test_arbiter_sanitizes_non_finite_inputs_and_preserves_determinism() -> None:
+    """Non-finite demands, bounds, setpoints, and odor offsets fail safely and deterministically."""
+    import math
+
+    from custom_components.kraut_control.const import (
+        DEFAULT_LUNG_ROOM_MAX_RH_PCT,
+        DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
+        DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
+    )
+
+    targets = SharedLungRoomTargets(
+        ventilation_id="fan.kwl",
+        dehumidifier_id="switch.room_dehum",
+        humidifier_id="switch.room_hum",
+        cooler_id="climate.room_ac",
+        heater_id="climate.room_heat",
+        has_separate_extract_fan=True,
+        odor_negative_pressure_enabled=True,
+        odor_negative_pressure_offset_pct=math.nan,
+    )
+
+    # 1) NaN/inf max_room_rh_pct, setpoints, thermal errors, vent bounds, and pre-cool metadata
+    #    produce identical finite outputs regardless of input ordering.
+    corrupt = LungRoomDemand(
+        growbox_id="box_a",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_dehumidify=True,
+        request_cool=True,
+        max_room_rh_pct=math.nan,
+        min_room_temp_c=math.nan,
+        max_room_temp_c=math.inf,
+        min_room_ventilation_pct=math.nan,
+        max_room_ventilation_pct=math.inf,
+        quiet_hours_active=True,
+        quiet_max_room_ventilation_pct=math.nan,
+        desired_ventilation_pct=math.inf,
+        target_room_temp_c=math.nan,
+        target_room_dehum_rh_pct=math.nan,
+        pre_cooling_offset_c=math.inf,
+        base_cool_room_temp_c=math.nan,
+        thermal_error_c=math.nan,
+    )
+    clean = LungRoomDemand(
+        growbox_id="box_b",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_dehumidify=True,
+        request_cool=True,
+        max_room_rh_pct=58.0,
+        min_room_temp_c=18.0,
+        max_room_temp_c=24.0,
+        min_room_ventilation_pct=15.0,
+        max_room_ventilation_pct=70.0,
+        quiet_hours_active=True,
+        quiet_max_room_ventilation_pct=30.0,
+        desired_ventilation_pct=150.0,
+        target_room_temp_c=19.5,
+        target_room_dehum_rh_pct=46.0,
+        pre_cooling_offset_c=1.5,
+        base_cool_room_temp_c=21.0,
+        thermal_error_c=1.2,
+    )
+    arb_fwd = arbitrate_lung_room((corrupt, clean), targets)
+    arb_rev = arbitrate_lung_room((clean, corrupt), targets)
+    assert arb_fwd == arb_rev
+    assert arb_fwd.effective_max_room_rh_pct == pytest.approx(58.0)
+    assert arb_fwd.thermal_winner_id == "box_b"
+    assert arb_fwd.pre_cooling_active is True
+    assert arb_fwd.pre_cooling_offset_c == pytest.approx(1.5)
+    assert arb_fwd.pre_cooling_base_temp_c == pytest.approx(21.0)
+    by_id = {c.actuator_id: c for c in arb_fwd.commands}
+    assert by_id["switch.room_dehum"].level_pct == pytest.approx(46.0)
+    assert by_id["climate.room_ac"].level_pct == pytest.approx(19.5)
+    # Non-finite quiet cap falls back to default 25% (stricter than 30%), and non-finite odor
+    # offset falls back to default 10% capped cleanly at that 25% quiet ceiling.
+    assert by_id["fan.kwl"].secondary_level_pct == pytest.approx(
+        DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT
+    )
+    assert by_id["fan.kwl"].level_pct == pytest.approx(
+        DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT - DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT
+    )
+
+    # All-standby with non-finite max_room_rh_pct falls back safely to default RH ceiling.
+    arb_stby = arbitrate_lung_room(
+        (
+            LungRoomDemand(
+                growbox_id="box_s",
+                operating_mode=OperatingMode.STANDBY,
+                phase=GrowthPhase.CURING,
+                priority=PriorityTier.P4_COMFORT_AND_EFFICIENCY,
+                max_room_rh_pct=math.nan,
+            ),
+        ),
+        targets,
+    )
+    assert arb_stby.all_standby is True
+    assert arb_stby.effective_max_room_rh_pct == pytest.approx(DEFAULT_LUNG_ROOM_MAX_RH_PCT)
+
+    # 2) Disjoint multi-tent room temp limits ([22, 26] vs [16, 20]) keep the safer side for
+    #    both cooling (clamped >= 22) and heating (clamped <= 20).
+    disjoint_cool = arbitrate_lung_room(
+        (
+            LungRoomDemand(
+                growbox_id="t1",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_FLOWER,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                request_cool=True,
+                target_room_temp_c=18.0,
+                min_room_temp_c=22.0,
+                max_room_temp_c=26.0,
+            ),
+            LungRoomDemand(
+                growbox_id="t2",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_VEG,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                min_room_temp_c=16.0,
+                max_room_temp_c=20.0,
+            ),
+        ),
+        SharedLungRoomTargets(cooler_id="climate.room_ac"),
+    )
+    assert disjoint_cool.commands[0].level_pct == pytest.approx(22.0)
+
+    disjoint_heat = arbitrate_lung_room(
+        (
+            LungRoomDemand(
+                growbox_id="t1",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_FLOWER,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                request_heat=True,
+                target_room_temp_c=24.0,
+                min_room_temp_c=22.0,
+                max_room_temp_c=26.0,
+            ),
+            LungRoomDemand(
+                growbox_id="t2",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_VEG,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                min_room_temp_c=16.0,
+                max_room_temp_c=20.0,
+            ),
+        ),
+        SharedLungRoomTargets(heater_id="climate.room_heat"),
+    )
+    assert disjoint_heat.commands[0].level_pct == pytest.approx(20.0)
+
+    # 3) Multi-tent humidification picks the mold-conservative finite target regardless of order,
+    #    and ignores non-finite cooling_vs_humidity_share while clamping share > 1.0 safely.
+    hum_a = LungRoomDemand(
+        growbox_id="tent_a",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_humidify=True,
+        throttle_ventilation=True,
+        target_room_rh_pct=58.0,
+        cooling_vs_humidity_share=math.inf,
+        min_room_ventilation_pct=20.0,
+        max_room_ventilation_pct=80.0,
+    )
+    hum_b = LungRoomDemand(
+        growbox_id="tent_b",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_humidify=True,
+        throttle_ventilation=True,
+        target_room_rh_pct=52.0,
+        cooling_vs_humidity_share=1.5,
+        min_room_ventilation_pct=20.0,
+        max_room_ventilation_pct=80.0,
+    )
+    hum_targets = SharedLungRoomTargets(humidifier_id="hum.room", ventilation_id="fan.kwl")
+    arb_hum_ab = arbitrate_lung_room((hum_a, hum_b), hum_targets)
+    arb_hum_ba = arbitrate_lung_room((hum_b, hum_a), hum_targets)
+    assert arb_hum_ab == arb_hum_ba
+    hum_by_id = {c.actuator_id: c for c in arb_hum_ab.commands}
+    assert hum_by_id["hum.room"].level_pct == pytest.approx(52.0)
+    # inf share on tent_a was ignored; share=1.5 on tent_b clamped to 1.0 -> mid_vent_cap 56%.
+    assert hum_by_id["fan.kwl"].level_pct == pytest.approx(56.0)
+    assert arb_hum_ab.ventilation_winner_id == "tent_b"
+
+    # Extreme low max_room_rh_pct never produces a negative humidifier setpoint.
+    arb_zero_rh = arbitrate_lung_room(
+        (
+            LungRoomDemand(
+                growbox_id="tent_z",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_VEG,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                request_humidify=True,
+                max_room_rh_pct=0.0,
+                target_room_rh_pct=math.nan,
+            ),
+        ),
+        SharedLungRoomTargets(humidifier_id="hum.room"),
+    )
+    assert arb_zero_rh.commands[0].level_pct == pytest.approx(0.0)
+
+
+def test_arbiter_mold_breach_combo_dedup_tiebreaks_and_timed_exclusions() -> None:
+    """Verify P1 mold breach invariants, combo dedup accuracy, thermal tiebreak, & timed holds."""
+    from custom_components.kraut_control.engine.cycle_guards import (
+        REASON_MIN_ON_CYCLE_GUARD,
+        REASON_MUTUAL_EXCLUSION_GUARD,
+    )
+
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    old = now - timedelta(minutes=10)
+    recent = now - timedelta(seconds=60)
+
+    # 1) Same thermal tier + error diff < 0.5C where cooling phase outranks heating -> cooling wins.
+    cool_flower = LungRoomDemand(
+        growbox_id="box_fl",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.LATE_FLOWER,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        thermal_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_cool=True,
+        thermal_error_c=1.0,
+        target_room_temp_c=19.5,
+    )
+    heat_veg = LungRoomDemand(
+        growbox_id="box_veg",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        thermal_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_heat=True,
+        thermal_error_c=1.2,
+        target_room_temp_c=23.0,
+    )
+    arb_cool_tie = arbitrate_lung_room(
+        (cool_flower, heat_veg),
+        SharedLungRoomTargets(cooler_id="climate.ac", heater_id="climate.heat"),
+    )
+    assert arb_cool_tie.status is LungRoomStatus.COOLING
+    assert arb_cool_tie.thermal_winner_id == "box_fl"
+
+    # 2) room_mold_breach=True with default P3 axis priorities still enforces P1 across moisture &
+    #    ventilation, and blocks humidification even if request_dehumidify was omitted.
+    mold_only = LungRoomDemand(
+        growbox_id="box_mold",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        room_mold_breach=True,
+        desired_ventilation_pct=100.0,
+        max_room_ventilation_pct=60.0,
+    )
+    hum_sibling = LungRoomDemand(
+        growbox_id="box_dry",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.LATE_FLOWER,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_humidify=True,
+        throttle_ventilation=True,
+        target_room_rh_pct=55.0,
+    )
+    arb_mold_block = arbitrate_lung_room(
+        (mold_only, hum_sibling),
+        SharedLungRoomTargets(
+            ventilation_id="fan.kwl",
+            humidifier_id="hum.room",
+            dehumidifier_id="dehum.room",
+        ),
+        actuator_states={
+            "hum.room": ActuatorStateSnapshot(
+                "hum.room", ActuatorRole.HUMIDIFIER, True, 55.0, last_changed_at=recent
+            ),
+        },
+        now_utc=now,
+    )
+    mold_by_id = {c.actuator_id: c for c in arb_mold_block.commands}
+    assert arb_mold_block.status is LungRoomStatus.MOLD_GUARD
+    assert mold_by_id["hum.room"].turn_on is False
+    assert mold_by_id["hum.room"].priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert mold_by_id["hum.room"].reason_key == REASON_MUTUAL_EXCLUSION_GUARD
+    assert mold_by_id["fan.kwl"].turn_on is True
+    assert mold_by_id["fan.kwl"].level_pct == pytest.approx(100.0)
+    assert mold_by_id["fan.kwl"].priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+
+    # room_mold_breach + request_dehumidify with default moisture_priority still bypasses min-off.
+    mold_dehum = replace(mold_only, request_dehumidify=True)
+    arb_mold_dehum = arbitrate_lung_room(
+        (mold_dehum,),
+        SharedLungRoomTargets(dehumidifier_id="dehum.room"),
+        actuator_states={
+            "dehum.room": ActuatorStateSnapshot(
+                "dehum.room", ActuatorRole.DEHUMIDIFIER, False, last_changed_at=recent
+            ),
+        },
+        now_utc=now,
+    )
+    assert arb_mold_dehum.commands[0].turn_on is True
+    assert arb_mold_dehum.commands[0].priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+
+    # 3) Shared combo entity (dehumidifier_id == cooler_id == heater_id): status, winners, and
+    #    pre_cooling_active reflect the actual deduplicated winning command.
+    combo_targets = SharedLungRoomTargets(
+        dehumidifier_id="climate.combo",
+        cooler_id="climate.combo",
+        heater_id="climate.combo",
+    )
+    p1_cool = LungRoomDemand(
+        growbox_id="tent_cool",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        thermal_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        request_cool=True,
+        target_room_temp_c=19.0,
+    )
+    p3_dehum = LungRoomDemand(
+        growbox_id="tent_dehum",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.LATE_FLOWER,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        moisture_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_dehumidify=True,
+    )
+    arb_combo_cool = arbitrate_lung_room((p1_cool, p3_dehum), combo_targets)
+    assert len(arb_combo_cool.commands) == 1
+    assert arb_combo_cool.commands[0].role is ActuatorRole.COOLER
+    assert arb_combo_cool.status is LungRoomStatus.COOLING
+    assert arb_combo_cool.winning_growbox_id == "tent_cool"
+    assert arb_combo_cool.thermal_winner_id == "tent_cool"
+    assert arb_combo_cool.moisture_winner_id is None
+
+    p1_dehum = replace(
+        p3_dehum,
+        priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        moisture_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+    )
+    p3_precool = LungRoomDemand(
+        growbox_id="tent_cool",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_cool=True,
+        target_room_temp_c=19.0,
+        pre_cooling_offset_c=2.0,
+        base_cool_room_temp_c=21.0,
+    )
+    arb_combo_dehum = arbitrate_lung_room((p1_dehum, p3_precool), combo_targets)
+    assert len(arb_combo_dehum.commands) == 1
+    assert arb_combo_dehum.commands[0].role is ActuatorRole.DEHUMIDIFIER
+    assert arb_combo_dehum.status is LungRoomStatus.DEHUMIDIFYING
+    assert arb_combo_dehum.thermal_winner_id is None
+    assert arb_combo_dehum.pre_cooling_active is False
+    assert arb_combo_dehum.pre_cooling_target_temp_c is None
+
+    # 4) Quiet-paused cooling coasting on min_on_cycle_guard does not report pre_cooling_active.
+    quiet_precool = replace(p3_precool, quiet_hours_active=True, quiet_pause_appliances=True)
+    arb_coast = arbitrate_lung_room(
+        (quiet_precool,),
+        SharedLungRoomTargets(cooler_id="climate.room_ac"),
+        actuator_states={
+            "climate.room_ac": ActuatorStateSnapshot(
+                "climate.room_ac", ActuatorRole.COOLER, True, 20.0, last_changed_at=recent
+            ),
+        },
+        now_utc=now,
+    )
+    assert arb_coast.commands[0].turn_on is True
+    assert arb_coast.commands[0].reason_key == REASON_MIN_ON_CYCLE_GUARD
+    assert arb_coast.pre_cooling_active is False
+
+    # 5) Cold-outdoor conflict during quiet hours with quiet ceiling > mid_vent_cap keeps odor
+    #    negative pressure extract capped at mid_vent_cap (56%, not quiet ceiling 70%).
+    cold_quiet = LungRoomDemand(
+        growbox_id="tent_cold",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_dehumidify=True,
+        desired_ventilation_pct=80.0,
+        min_room_ventilation_pct=20.0,
+        max_room_ventilation_pct=80.0,
+        quiet_hours_active=True,
+        quiet_max_room_ventilation_pct=70.0,
+        heat_vs_dehum_cold_outdoor=True,
+    )
+    arb_cold_odor = arbitrate_lung_room(
+        (cold_quiet,),
+        SharedLungRoomTargets(
+            ventilation_id="fan.kwl",
+            has_separate_extract_fan=True,
+            odor_negative_pressure_enabled=True,
+            odor_negative_pressure_offset_pct=10.0,
+        ),
+    )
+    assert arb_cold_odor.commands[0].secondary_level_pct == pytest.approx(56.0)
+    assert arb_cold_odor.commands[0].level_pct == pytest.approx(46.0)
+
+    # 6) Equal-speed multi-tent KWL boosts deterministically report lung_room_cap in either order.
+    co2_50 = LungRoomDemand(
+        growbox_id="box_a",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.LATE_FLOWER,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_co2_ventilation=True,
+        ventilation_boost_axis="co2",
+        desired_ventilation_pct=50.0,
+        max_room_ventilation_pct=50.0,
+    )
+    cool_50 = LungRoomDemand(
+        growbox_id="box_b",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_cool=True,
+        ventilation_boost_axis="cool",
+        desired_ventilation_pct=50.0,
+        max_room_ventilation_pct=50.0,
+    )
+    kwl_only = SharedLungRoomTargets(ventilation_id="fan.kwl")
+    arb_tie_ab = arbitrate_lung_room((co2_50, cool_50), kwl_only)
+    arb_tie_ba = arbitrate_lung_room((cool_50, co2_50), kwl_only)
+    assert arb_tie_ab.commands[0].limit is not None
+    assert arb_tie_ab.commands[0].limit == arb_tie_ba.commands[0].limit
+    assert arb_tie_ab.commands[0].limit.kind == "lung_room_cap"
+    assert arb_tie_ab.commands[0].limit.unconstrained_pct == pytest.approx(100.0)
+
+    # 7) Timed excluded_until blocks opposing P3 moisture start while active and unblocks on expiry.
+    moisture_targets = SharedLungRoomTargets(
+        dehumidifier_id="dehum.room",
+        humidifier_id="hum.room",
+    )
+    p3_dehum_req = LungRoomDemand(
+        growbox_id="tent_1",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_dehumidify=True,
+    )
+    active_excl_states = {
+        "dehum.room": ActuatorStateSnapshot(
+            "dehum.room", ActuatorRole.DEHUMIDIFIER, False, last_changed_at=old
+        ),
+        "hum.room": ActuatorStateSnapshot(
+            "hum.room",
+            ActuatorRole.HUMIDIFIER,
+            True,
+            55.0,
+            excluded=True,
+            excluded_until=now + timedelta(minutes=10),
+            last_changed_at=old,
+        ),
+    }
+    arb_excl_active = arbitrate_lung_room(
+        (p3_dehum_req,), moisture_targets, actuator_states=active_excl_states, now_utc=now
+    )
+    excl_cmds = {c.actuator_id: c for c in arb_excl_active.commands}
+    assert excl_cmds["dehum.room"].turn_on is False
+    assert excl_cmds["dehum.room"].reason_key == REASON_MUTUAL_EXCLUSION_GUARD
+    assert arb_excl_active.status is LungRoomStatus.IDLE
+
+    expired_excl_states = {
+        **active_excl_states,
+        "hum.room": replace(
+            active_excl_states["hum.room"], excluded_until=now - timedelta(seconds=1)
+        ),
+    }
+    arb_excl_expired = arbitrate_lung_room(
+        (p3_dehum_req,), moisture_targets, actuator_states=expired_excl_states, now_utc=now
+    )
+    expired_cmds = {c.actuator_id: c for c in arb_excl_expired.commands}
+    assert expired_cmds["dehum.room"].turn_on is True
+    assert arb_excl_expired.status is LungRoomStatus.DEHUMIDIFYING
+
+
+def test_reconcile_balanced_kwl_zero_min_vent_opposing_appliance_and_hints() -> None:
+    """Balanced KWL cools even at 0% min_vent, suppresses hints, and yields to opposing appliances."""
+    from custom_components.kraut_control.engine import (
+        ActuatorCommand,
+        LungRoomArbitrationResult,
+    )
+    from custom_components.kraut_control.engine.models import UnmetDemandCounters
+
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    prev = now - timedelta(minutes=10)
+    veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+    kwl_targets = SharedLungRoomTargets(ventilation_id="fan.kwl", humidifier_id="hum.room")
+
+    # 1) Warm & dry tent with min_room_ventilation_pct=0.0%: balanced KWL runs at >0% even though
+    #    demand.desired_ventilation_pct == 0.0, rolls back unmet cooling, and suppresses window hint.
+    snap_zero_min = make_tick(
+        now,
+        targets=veg,
+        temp_c=29.2,
+        rh_pct=46.0,
+        lung_temp_c=24.5,
+        lung_rh_pct=34.0,
+        outdoor_temp_c=17.0,
+        outdoor_rh_pct=35.0,
+        actuators=(),
+        counters=PersistentCounters(
+            last_tick_utc=prev,
+            unmet_demand=UnmetDemandCounters(observed_hours=2.0, unmet_cooling_hours=0.5),
+        ),
+        config=ControllerConfig(min_room_ventilation_pct=0.0, max_room_ventilation_pct=80.0),
+    )
+    raw_zero_min = evaluate_tick(snap_zero_min, growbox_id="tent_veg")
+    assert raw_zero_min.lung_room_demand is not None
+    assert raw_zero_min.lung_room_demand.throttle_ventilation is True
+    assert raw_zero_min.lung_room_demand.desired_ventilation_pct == pytest.approx(0.0)
+    assert raw_zero_min.lung_room_demand.ventilation_boost_axis is None
+    assert raw_zero_min.status is ControllerStatus.OUT_OF_RANGE
+    assert raw_zero_min.reason_key == "out_of_range_too_warm"
+    assert any(h.code == "open_window_cool" for h in raw_zero_min.action_hints)
+
+    arb_bal = arbitrate_lung_room((raw_zero_min.lung_room_demand,), kwl_targets)
+    bal_cmd = next(c for c in arb_bal.commands if c.role is ActuatorRole.ROOM_VENTILATION)
+    assert bal_cmd.reason_key == "arbiter_balanced_cool_humidify"
+    assert bal_cmd.turn_on is True
+
+    rec_bal = reconcile_lung_room_assist(
+        raw_zero_min,
+        snapshot=snap_zero_min,
+        assist=LungRoomAssistContext(targets=kwl_targets, arbitration=arb_bal),
+    )
+    assert rec_bal.status is ControllerStatus.COOLING_ACTIVE
+    assert rec_bal.reason_key == "lung_room_cooling_assist"
+    assert rec_bal.counters.unmet_demand.unmet_cooling_hours == pytest.approx(0.5)
+    assert all(h.code != "open_window_cool" for h in rec_bal.action_hints)
+
+    # 2) Non-throttled sibling under arbiter_balanced_cool_humidify: cool axis is assisted,
+    #    unrelated dehumidify axis is not, and non-finite/None desired_ventilation_pct is ignored.
+    rec_bal_cool_sib = reconcile_lung_room_assist(
+        replace(
+            raw_zero_min,
+            lung_room_demand=LungRoomDemand(
+                growbox_id="tent_cool_sib",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_FLOWER,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                request_cool=True,
+                desired_ventilation_pct=75.0,
+                ventilation_boost_axis="cool",
+            ),
+        ),
+        snapshot=snap_zero_min,
+        assist=LungRoomAssistContext(targets=kwl_targets, arbitration=arb_bal),
+    )
+    assert rec_bal_cool_sib.status is ControllerStatus.COOLING_ACTIVE
+    assert rec_bal_cool_sib.reason_key == "lung_room_cooling_assist"
+
+    rec_bal_nan_sib = reconcile_lung_room_assist(
+        replace(
+            raw_zero_min,
+            lung_room_demand=LungRoomDemand(
+                growbox_id="tent_nan_sib",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_FLOWER,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                request_cool=True,
+                desired_ventilation_pct=float("nan"),
+                ventilation_boost_axis="cool",
+            ),
+        ),
+        snapshot=snap_zero_min,
+        assist=LungRoomAssistContext(targets=kwl_targets, arbitration=arb_bal),
+    )
+    assert rec_bal_nan_sib.status is ControllerStatus.OUT_OF_RANGE
+
+    # 3) Active opposing room HEATER blocks KWL cool credit when another tent drives KWL boost
+    snap_hot = make_tick(
+        now,
+        targets=flower,
+        temp_c=26.5,
+        rh_pct=51.0,
+        lung_temp_c=26.0,
+        lung_rh_pct=50.0,
+        outdoor_temp_c=16.0,
+        outdoor_rh_pct=45.0,
+        actuators=(),
+        counters=PersistentCounters(
+            last_tick_utc=prev,
+            unmet_demand=UnmetDemandCounters(observed_hours=2.0, unmet_cooling_hours=1.0),
+        ),
+    )
+    raw_hot = evaluate_tick(snap_hot, growbox_id="tent_hot")
+    assert raw_hot.status is ControllerStatus.OUT_OF_RANGE
+    assert raw_hot.reason_key == "out_of_range_too_warm"
+    assert raw_hot.lung_room_demand is not None
+    assert raw_hot.lung_room_demand.ventilation_boost_axis == "cool"
+    arb_heat_plus_kwl = LungRoomArbitrationResult(
+        all_standby=False,
+        winning_growbox_id="tent_cold",
+        winning_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        effective_max_room_rh_pct=65.0,
+        window_open_paused=False,
+        transient_ventilation_throttled=False,
+        commands=(
+            ActuatorCommand(
+                "climate.room_heat",
+                ActuatorRole.HEATER,
+                True,
+                level_pct=24.0,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                reason_key="arbiter_room_heat",
+            ),
+            ActuatorCommand(
+                "fan.kwl",
+                ActuatorRole.ROOM_VENTILATION,
+                True,
+                level_pct=50.0,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                reason_key="arbiter_room_ventilation_boost",
+            ),
+        ),
+        status=LungRoomStatus.HEATING,
+        thermal_winner_id="tent_cold",
+        ventilation_winner_id="tent_wet",
+    )
+    rec_opposed = reconcile_lung_room_assist(
+        raw_hot,
+        snapshot=snap_hot,
+        assist=LungRoomAssistContext(
+            targets=SharedLungRoomTargets(heater_id="climate.room_heat", ventilation_id="fan.kwl"),
+            arbitration=arb_heat_plus_kwl,
+        ),
+    )
+    assert rec_opposed.status is ControllerStatus.OUT_OF_RANGE
+    assert rec_opposed.reason_key == "out_of_range_lung_room_sibling_priority"
+    assert rec_opposed.climate_conflict == "shared_lung_room_priority"
+    assert rec_opposed.counters.unmet_demand.unmet_cooling_hours > 1.0
+
+    # 4) Pure P3 KWL dehumidify boost (without room_mold_breach) suppresses open_window_dry hint
+    snap_p3_dehum = make_tick(
+        now,
+        targets=flower,
+        temp_c=24.5,
+        rh_pct=57.0,
+        lung_temp_c=24.5,
+        lung_rh_pct=56.0,
+        outdoor_temp_c=14.0,
+        outdoor_rh_pct=45.0,
+        actuators=(),
+        counters=PersistentCounters(last_tick_utc=prev),
+        config=ControllerConfig(lung_room_max_rh_pct=65.0, max_room_ventilation_pct=100.0),
+    )
+    raw_p3_dehum = evaluate_tick(snap_p3_dehum, growbox_id="tent_fl")
+    assert raw_p3_dehum.lung_room_demand is not None
+    assert raw_p3_dehum.lung_room_demand.room_mold_breach is False
+    assert raw_p3_dehum.lung_room_demand.ventilation_boost_axis == "dehumidify"
+    assert any(h.code == "open_window_dry" for h in raw_p3_dehum.action_hints)
+    kwl_only = SharedLungRoomTargets(ventilation_id="fan.kwl")
+    arb_p3_dehum = arbitrate_lung_room((raw_p3_dehum.lung_room_demand,), kwl_only)
+    rec_p3_dehum = reconcile_lung_room_assist(
+        raw_p3_dehum,
+        snapshot=snap_p3_dehum,
+        assist=LungRoomAssistContext(targets=kwl_only, arbitration=arb_p3_dehum),
+    )
+    assert rec_p3_dehum.status is ControllerStatus.DEHUMIDIFYING
+    assert rec_p3_dehum.reason_key == "lung_room_dehumidifying_assist"
+    assert all(h.code != "open_window_dry" for h in rec_p3_dehum.action_hints)
+
+
+def test_reconcile_kwl_only_blocked_reasons_quiet_zero_and_limit_attribution() -> None:
+    """KWL-only setups explain paused/unavailable/quiet-0% and isolate CO2/floor limits."""
+    from custom_components.kraut_control.engine import (
+        ActuatorCommand,
+        LimitInfo,
+        LungRoomArbitrationResult,
+    )
+    from custom_components.kraut_control.engine.models import LimitedActuatorSummary
+
+    now = datetime(2026, 7, 15, 23, 0, tzinfo=UTC)
+    prev = now - timedelta(minutes=10)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+    kwl_only = SharedLungRoomTargets(ventilation_id="fan.kwl")
+
+    snap_hot = make_tick(
+        now,
+        local_time=time(23, 0),
+        targets=flower,
+        temp_c=29.0,
+        rh_pct=50.0,
+        lung_temp_c=28.0,
+        lung_rh_pct=48.0,
+        outdoor_temp_c=16.0,
+        outdoor_rh_pct=45.0,
+        actuators=(),
+        counters=PersistentCounters(last_tick_utc=prev),
+        config=ControllerConfig(
+            min_room_ventilation_pct=0.0,
+            max_room_ventilation_pct=75.0,
+            lung_room_quiet_hours_enabled=True,
+            lung_room_quiet_hours_start=time(22, 0),
+            lung_room_quiet_hours_end=time(7, 0),
+            lung_room_quiet_max_ventilation_pct=0.0,
+        ),
+    )
+    raw_hot = evaluate_tick(snap_hot, growbox_id="tent_hot")
+    assert raw_hot.status is ControllerStatus.OUT_OF_RANGE
+    assert raw_hot.reason_key == "out_of_range_too_warm"
+    assert raw_hot.lung_room_demand is not None
+
+    # 1) Quiet hours caps KWL to 0% (turn_on=False) -> quiet_hours reason + capped hours accrue
+    arb_quiet_zero = arbitrate_lung_room((raw_hot.lung_room_demand,), kwl_only)
+    assert arb_quiet_zero.commands[0].turn_on is False
+    assert arb_quiet_zero.commands[0].reason_key == "arbiter_quiet_hours_cap"
+    rec_quiet_zero = reconcile_lung_room_assist(
+        raw_hot,
+        snapshot=snap_hot,
+        assist=LungRoomAssistContext(targets=kwl_only, arbitration=arb_quiet_zero),
+    )
+    assert rec_quiet_zero.status is ControllerStatus.OUT_OF_RANGE
+    assert rec_quiet_zero.reason_key == "out_of_range_lung_room_quiet_hours"
+    assert rec_quiet_zero.counters.unmet_demand.user_capped_lung_ventilation_hours > 0.0
+
+    # 2) KWL-only paused / unavailable on active boost -> honest paused/unavailable reason
+    arb_boost = arbitrate_lung_room(
+        (replace(raw_hot.lung_room_demand, quiet_hours_active=False),),
+        kwl_only,
+    )
+    rec_paused = reconcile_lung_room_assist(
+        raw_hot,
+        snapshot=snap_hot,
+        assist=LungRoomAssistContext(
+            targets=kwl_only,
+            arbitration=arb_boost,
+            paused_actuator_ids=frozenset({"fan.kwl"}),
+        ),
+    )
+    assert rec_paused.reason_key == "out_of_range_lung_room_actuator_paused"
+
+    rec_unavail = reconcile_lung_room_assist(
+        raw_hot,
+        snapshot=snap_hot,
+        assist=LungRoomAssistContext(
+            targets=kwl_only,
+            arbitration=arb_boost,
+            unavailable_actuator_ids=frozenset({"fan.kwl"}),
+        ),
+    )
+    assert rec_unavail.reason_key == "out_of_range_lung_room_actuator_unavailable"
+
+    # 3) max_room_ventilation_pct=0% (not quiet hours) keeps original reason while accruing cap hours
+    arb_zero_cap = arbitrate_lung_room(
+        (
+            replace(
+                raw_hot.lung_room_demand,
+                quiet_hours_active=False,
+                max_room_ventilation_pct=0.0,
+            ),
+        ),
+        kwl_only,
+    )
+    assert arb_zero_cap.commands[0].turn_on is False
+    assert arb_zero_cap.commands[0].reason_key == "arbiter_room_ventilation_boost"
+    rec_zero_cap = reconcile_lung_room_assist(
+        raw_hot,
+        snapshot=snap_hot,
+        assist=LungRoomAssistContext(targets=kwl_only, arbitration=arb_zero_cap),
+    )
+    assert rec_zero_cap.reason_key == "out_of_range_too_warm"
+    assert rec_zero_cap.counters.unmet_demand.user_capped_lung_ventilation_hours > 0.0
+
+    # 4) CO2-only quiet cap on hot tent (outdoor 32 C) never accrues user_capped_lung_ventilation_hours
+    snap_co2 = make_tick(
+        now,
+        local_time=time(23, 0),
+        targets=flower,
+        temp_c=27.0,
+        rh_pct=50.0,
+        co2_ppm=1350.0,
+        lung_temp_c=26.5,
+        lung_rh_pct=48.0,
+        outdoor_temp_c=32.0,
+        outdoor_rh_pct=45.0,
+        actuators=(),
+        counters=PersistentCounters(last_tick_utc=prev),
+        config=ControllerConfig(
+            min_room_ventilation_pct=15.0,
+            max_room_ventilation_pct=75.0,
+            lung_room_quiet_hours_enabled=True,
+            lung_room_quiet_hours_start=time(22, 0),
+            lung_room_quiet_hours_end=time(7, 0),
+            lung_room_quiet_max_ventilation_pct=30.0,
+        ),
+    )
+    raw_co2 = evaluate_tick(snap_co2, growbox_id="tent_co2")
+    assert raw_co2.lung_room_demand is not None
+    assert raw_co2.lung_room_demand.ventilation_boost_axis == "co2"
+    arb_co2 = arbitrate_lung_room((raw_co2.lung_room_demand,), kwl_only)
+    rec_co2 = reconcile_lung_room_assist(
+        raw_co2,
+        snapshot=snap_co2,
+        assist=LungRoomAssistContext(targets=kwl_only, arbitration=arb_co2),
+    )
+    assert rec_co2.counters.unmet_demand.user_capped_lung_ventilation_hours == 0.0
+    assert "room_ventilation" not in dict(rec_co2.capacity_states)
+
+    # 5) Humidification floor limit (applied > unconstrained) credits humidifying tent only, not cooler tent
+    thr_demand = LungRoomDemand(
+        growbox_id="tent_dry",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_humidify=True,
+        throttle_ventilation=True,
+        min_room_ventilation_pct=20.0,
+        max_room_ventilation_pct=75.0,
+    )
+    arb_thr = arbitrate_lung_room(
+        (thr_demand,),
+        SharedLungRoomTargets(ventilation_id="fan.kwl", humidifier_id="hum.room"),
+    )
+    rec_thr_hum = reconcile_lung_room_assist(
+        replace(raw_hot, lung_room_demand=thr_demand),
+        snapshot=snap_hot,
+        assist=LungRoomAssistContext(targets=kwl_only, arbitration=arb_thr),
+    )
+    assert rec_thr_hum.counters.unmet_demand.user_capped_lung_ventilation_hours > 0.0
+
+    rec_thr_cool = reconcile_lung_room_assist(
+        raw_hot,
+        snapshot=snap_hot,
+        assist=LungRoomAssistContext(targets=kwl_only, arbitration=arb_thr),
+    )
+    assert rec_thr_cool.counters.unmet_demand.user_capped_lung_ventilation_hours == 0.0
+
+    # 6) demand=None, non-finite LimitInfo, equal applied==unconstrained, and idempotent summary merge
+    arb_bad_lim = LungRoomArbitrationResult(
+        all_standby=False,
+        winning_growbox_id="tent_hot",
+        winning_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        effective_max_room_rh_pct=65.0,
+        window_open_paused=False,
+        transient_ventilation_throttled=False,
+        commands=(
+            ActuatorCommand(
+                "fan.kwl",
+                ActuatorRole.ROOM_VENTILATION,
+                True,
+                level_pct=50.0,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                reason_key="arbiter_room_ventilation_boost",
+                limit=LimitInfo("lung_room_cap", float("nan"), 50.0),
+            ),
+            ActuatorCommand(
+                "fan.kwl2",
+                ActuatorRole.ROOM_VENTILATION,
+                True,
+                level_pct=50.0,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                reason_key="arbiter_room_ventilation_boost",
+                limit=LimitInfo("lung_room_cap", 50.0, 50.0),
+            ),
+        ),
+        status=LungRoomStatus.VENTILATION_BOOST,
+    )
+    rec_no_demand = reconcile_lung_room_assist(
+        replace(raw_hot, lung_room_demand=None),
+        snapshot=snap_hot,
+        assist=LungRoomAssistContext(targets=kwl_only, arbitration=arb_quiet_zero),
+    )
+    assert rec_no_demand.counters.unmet_demand.user_capped_lung_ventilation_hours == 0.0
+    rec_bad_lim = reconcile_lung_room_assist(
+        replace(
+            raw_hot,
+            limited_actuators=(
+                LimitedActuatorSummary(
+                    role=ActuatorRole.ROOM_VENTILATION,
+                    actuator_id="fan.old",
+                    kind="quiet_hours",
+                    unconstrained_pct=75.0,
+                    applied_pct=25.0,
+                    relevant=True,
+                ),
+            ),
+        ),
+        snapshot=snap_hot,
+        assist=LungRoomAssistContext(targets=kwl_only, arbitration=arb_bad_lim),
+    )
+    assert rec_bad_lim.counters.unmet_demand.user_capped_lung_ventilation_hours == 0.0
+    assert all(s.actuator_id != "fan.old" for s in rec_bad_lim.limited_actuators)
+
+
+def test_reconcile_degraded_sensors_non_finite_counters_and_room_rh_fallback() -> None:
+    """Degraded ticks preserve room_assist timers; non-finite counters/configs fail closed."""
+    import sys
+
+    from custom_components.kraut_control.engine import (
+        ActuatorCommand,
+        LimitInfo,
+        LungRoomArbitrationResult,
+    )
+    from custom_components.kraut_control.engine.models import UnmetDemandCounters
+
+    now = datetime(2026, 7, 15, 12, 0, tzinfo=UTC)
+    prev = now - timedelta(minutes=5)
+    flower = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
+    seedling = resolve_effective_targets(GrowthPhase.SEEDLING)
+
+    # 1) Degraded growbox sensors (growbox_metrics is None) preserve room_assist:* saturation
+    #    timers, keep sensor_degraded reason, and still surface relevant room_ventilation cap.
+    snap_deg = make_tick(
+        now,
+        targets=flower,
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, None, None),
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 24.0, 68.0),
+        outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 14.0, 45.0),
+        actuators=(),
+        counters=PersistentCounters(
+            last_tick_utc=prev,
+            saturation_active_seconds=(("room_assist:dehumidifier", 1200.0),),
+        ),
+    )
+    raw_deg = evaluate_tick(snap_deg, growbox_id="tent_deg")
+    assert raw_deg.growbox_metrics is None
+    assert raw_deg.status is ControllerStatus.OUT_OF_RANGE
+    assert raw_deg.reason_key == "sensor_degraded"
+    arb_p1_cap = LungRoomArbitrationResult(
+        all_standby=False,
+        winning_growbox_id="tent_deg",
+        winning_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        effective_max_room_rh_pct=62.0,
+        window_open_paused=False,
+        transient_ventilation_throttled=False,
+        commands=(
+            ActuatorCommand(
+                "fan.kwl",
+                ActuatorRole.ROOM_VENTILATION,
+                True,
+                level_pct=75.0,
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                reason_key="arbiter_room_ventilation_boost",
+                limit=LimitInfo(
+                    kind="lung_room_cap",
+                    unconstrained_pct=100.0,
+                    applied_pct=75.0,
+                    safety_purge_capped=True,
+                ),
+            ),
+        ),
+        status=LungRoomStatus.MOLD_GUARD,
+    )
+    rec_deg = reconcile_lung_room_assist(
+        raw_deg,
+        snapshot=snap_deg,
+        assist=LungRoomAssistContext(
+            targets=SharedLungRoomTargets(ventilation_id="fan.kwl"),
+            arbitration=arb_p1_cap,
+        ),
+    )
+    assert rec_deg.reason_key == "sensor_degraded"
+    assert dict(rec_deg.counters.saturation_active_seconds) == {"room_assist:dehumidifier": 1200.0}
+    assert dict(rec_deg.capacity_states)["room_ventilation"] == "user_limited"
+
+    # 2) Missing room temp probe with live room RH >= ceiling still reports humidity_limit
+    snap_rh_only = make_tick(
+        now,
+        targets=seedling,
+        temp_c=24.5,
+        rh_pct=45.0,
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, None, 65.0),
+        actuators=(),
+        config=ControllerConfig(lung_room_max_rh_pct=62.0),
+    )
+    raw_rh_only = evaluate_tick(snap_rh_only, growbox_id="tent_dry")
+    assert raw_rh_only.lung_room_metrics is None
+    assert raw_rh_only.reason_key == "out_of_range_too_dry"
+    arb_idle = LungRoomArbitrationResult(
+        all_standby=False,
+        winning_growbox_id="tent_dry",
+        winning_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        effective_max_room_rh_pct=62.0,
+        window_open_paused=False,
+        transient_ventilation_throttled=False,
+        commands=(),
+        status=LungRoomStatus.IDLE,
+    )
+    rec_rh_only = reconcile_lung_room_assist(
+        raw_rh_only,
+        snapshot=snap_rh_only,
+        assist=LungRoomAssistContext(
+            targets=SharedLungRoomTargets(humidifier_id="switch.room_hum"),
+            arbitration=arb_idle,
+        ),
+    )
+    assert rec_rh_only.reason_key == "out_of_range_lung_room_humidity_limit"
+
+    # 3) Non-finite room telemetry or config bounds fail closed (no false temp/RH limit)
+    snap_bad_cfg = replace(
+        snap_rh_only,
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, float("inf"), float("inf")),
+        config=ControllerConfig(
+            lung_room_min_temp_c=float("inf"),
+            lung_room_max_temp_c=float("-inf"),
+            lung_room_max_rh_pct=float("-inf"),
+        ),
+    )
+    rec_bad_cfg = reconcile_lung_room_assist(
+        raw_rh_only,
+        snapshot=snap_bad_cfg,
+        assist=LungRoomAssistContext(
+            targets=SharedLungRoomTargets(humidifier_id="switch.room_hum"),
+            arbitration=arb_idle,
+        ),
+    )
+    assert rec_bad_cfg.reason_key == "out_of_range_too_dry"
+
+    # 4) Corrupt persisted unmet_demand (negative/NaN/-inf) sanitizes on rollback & cap overflow
+    veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
+    snap_corrupt = make_tick(
+        now,
+        targets=veg,
+        temp_c=18.0,
+        rh_pct=58.0,
+        lung_temp_c=18.0,
+        lung_rh_pct=55.0,
+        outdoor_temp_c=26.0,
+        outdoor_rh_pct=45.0,
+        actuators=(),
+        counters=PersistentCounters(
+            last_tick_utc=prev,
+            unmet_demand=UnmetDemandCounters(
+                observed_hours=-5.0,
+                unmet_heating_hours=float("nan"),
+                user_capped_lung_ventilation_hours=sys.float_info.max,
+            ),
+        ),
+        config=ControllerConfig(max_room_ventilation_pct=50.0),
+    )
+    raw_corrupt = evaluate_tick(snap_corrupt, growbox_id="tent_cold")
+    assert raw_corrupt.lung_room_demand is not None
+    # Force huge cur_unmet.user_capped_lung_ventilation_hours to exercise overflow guard
+    raw_overflow = replace(
+        raw_corrupt,
+        counters=replace(
+            raw_corrupt.counters,
+            unmet_demand=replace(
+                raw_corrupt.counters.unmet_demand,
+                user_capped_lung_ventilation_hours=sys.float_info.max,
+            ),
+        ),
+    )
+    arb_heat_kwl = arbitrate_lung_room(
+        (raw_corrupt.lung_room_demand,),
+        SharedLungRoomTargets(ventilation_id="fan.kwl"),
+    )
+    rec_corrupt = reconcile_lung_room_assist(
+        raw_overflow,
+        snapshot=snap_corrupt,
+        assist=LungRoomAssistContext(
+            targets=SharedLungRoomTargets(ventilation_id="fan.kwl"),
+            arbitration=arb_heat_kwl,
+        ),
+    )
+    assert rec_corrupt.status is ControllerStatus.HEATING
+    assert rec_corrupt.counters.unmet_demand.unmet_heating_hours == 0.0
+    assert (
+        rec_corrupt.counters.unmet_demand.user_capped_lung_ventilation_hours == sys.float_info.max
+    )
+    # dt_obs must be ~5 min (0.0833 h), NOT 5.0833 h from negative observed_hours!
+    vent_rl = dict(rec_corrupt.counters.role_load)["room_ventilation"]
+    assert vent_rl.demand_hours == pytest.approx(5.0 / 60.0, abs=1e-3)

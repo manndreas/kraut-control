@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta
 
 import pytest
 
 from custom_components.kraut_control.engine import (
+    ActuatorCommand,
     ActuatorRole,
     ActuatorStateSnapshot,
     ClimateLoopState,
@@ -15,6 +17,7 @@ from custom_components.kraut_control.engine import (
     ControllerStatus,
     GrowthPhase,
     LightIntensityMode,
+    ManualTargetMode,
     OperatingMode,
     PersistentCounters,
     PriorityTier,
@@ -23,7 +26,14 @@ from custom_components.kraut_control.engine import (
     ZoneKind,
     evaluate_tick,
     resolve_effective_targets,
+    resolve_manual_targets,
 )
+from custom_components.kraut_control.engine.appliances import (
+    apply_heat_limited_light_dimming,
+    compute_heat_limited_light_cut,
+)
+from custom_components.kraut_control.engine.climate_needs import evaluate_climate_needs
+from custom_components.kraut_control.engine.controller import _build_tick_context
 from tools.simulate_climate import run_simulation
 
 from ._helpers import make_tick
@@ -1333,3 +1343,720 @@ def test_exhaust_saturation_hysteresis_decay_and_pre_dark_purge_cold_margin() ->
     bm_cmds = {c.role: c for c in below_margin.commands}
     assert bm_cmds[ActuatorRole.EXHAUST_FAN].reason_key != "pre_dark_purge"
     assert bm_cmds[ActuatorRole.HEATER].turn_on is True
+
+
+def test_pre_dark_temp_only_purge_and_vpd_headroom_moisture_guards() -> None:
+    """Verify temp_only pre-dark ceiling and VPD headroom guards on pre-dark risk or high RH."""
+    from custom_components.kraut_control.engine import (
+        ManualTargetMode,
+        resolve_manual_targets,
+    )
+
+    acts = (
+        ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
+        ActuatorStateSnapshot("heater.tent", ActuatorRole.HEATER, False),
+        ActuatorStateSnapshot("dehum.tent", ActuatorRole.DEHUMIDIFIER, False),
+        ActuatorStateSnapshot("hum.tent", ActuatorRole.HUMIDIFIER, False),
+    )
+
+    # 1) Manual TEMP_ONLY pre-dark purge uses effective_max_rh_pct (52% in Late Flower).
+    late_base = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
+    temp_only = resolve_manual_targets(
+        late_base,
+        target_mode=ManualTargetMode.TEMP_ONLY,
+        target_temp_c=23.5,
+        night_temp_drop_c=4.0,
+    )
+    pre_dark_t = datetime(2026, 6, 15, 17, 50, tzinfo=UTC)
+    purge_hit = evaluate_tick(
+        make_tick(
+            pre_dark_t,
+            operating_mode=OperatingMode.MANUAL,
+            targets=temp_only,
+            temp_c=23.5,
+            rh_pct=44.0,
+            lung_temp_c=19.0,
+            lung_rh_pct=35.0,
+            actuators=acts,
+        )
+    )
+    assert next(c for c in purge_hit.commands if c.role is ActuatorRole.EXHAUST_FAN).reason_key == (
+        "pre_dark_purge"
+    )
+    purge_skip = evaluate_tick(
+        make_tick(
+            pre_dark_t,
+            operating_mode=OperatingMode.MANUAL,
+            targets=temp_only,
+            temp_c=23.5,
+            rh_pct=35.0,
+            lung_temp_c=19.0,
+            lung_rh_pct=35.0,
+            actuators=acts,
+        )
+    )
+    assert next(
+        c for c in purge_skip.commands if c.role is ActuatorRole.EXHAUST_FAN
+    ).reason_key != ("pre_dark_purge")
+
+    # 2) Pre-dark night-RH risk blocks VPD headroom even when intake cannot dry (can_vent_dry=False).
+    #    Early Veg lights_on=06:00, 18h -> lights-off 00:00 -> 23:50 is in pre-dark window.
+    early_veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
+    pre_dark_cool_blocked = evaluate_tick(
+        make_tick(
+            datetime(2026, 6, 15, 23, 50, tzinfo=UTC),
+            targets=early_veg,
+            temp_c=25.4,
+            rh_pct=60.5,
+            lung_temp_c=22.0,
+            lung_rh_pct=80.0,
+            actuators=acts,
+        )
+    )
+    exh_cool_blocked = next(
+        c for c in pre_dark_cool_blocked.commands if c.role is ActuatorRole.EXHAUST_FAN
+    )
+    assert exh_cool_blocked.reason_key != "vpd_thermal_headroom_cooling"
+    assert exh_cool_blocked.level_pct == pytest.approx(25.0)
+
+    # Low VPD right before lights-off with wetter intake must engage dehumidifier rather than
+    # firing the tent heater for VPD headroom warming.
+    pre_dark_warm_blocked = evaluate_tick(
+        make_tick(
+            pre_dark_t,
+            targets=late_base,
+            temp_c=22.1,
+            rh_pct=47.5,
+            lung_temp_c=20.0,
+            lung_rh_pct=65.0,
+            actuators=acts,
+        )
+    )
+    wb_cmds = {c.role: c for c in pre_dark_warm_blocked.commands}
+    assert wb_cmds[ActuatorRole.HEATER].turn_on is False
+    assert wb_cmds[ActuatorRole.DEHUMIDIFIER].turn_on is True
+
+    # 3) High RH above target_rh.high with warm IR leaf temp (high VPD + need_drying) must never
+    #    engage vpd_thermal_headroom_cooling and pull wetter intake air into the tent.
+    high_rh_warm_leaf = evaluate_tick(
+        make_tick(
+            datetime(2026, 6, 15, 12, 0, tzinfo=UTC),
+            targets=early_veg,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.4, 66.0, leaf_temperature_c=27.0),
+            lung_temp_c=23.0,
+            lung_rh_pct=85.0,
+            actuators=acts,
+        )
+    )
+    hr_exh = next(c for c in high_rh_warm_leaf.commands if c.role is ActuatorRole.EXHAUST_FAN)
+    assert hr_exh.reason_key != "vpd_thermal_headroom_cooling"
+    assert hr_exh.level_pct == pytest.approx(25.0)
+
+
+def test_climate_needs_non_finite_telemetry_and_mold_guards() -> None:
+    """Verify non-finite telemetry/config fail closed without corrupting PI, mold, or headroom."""
+    import math
+
+    from custom_components.kraut_control.engine.climate_needs import (
+        PRE_DARK_PURGE_FULL_RH_EXCESS_PCT,
+        _urgency_share,
+        evaluate_pre_dark_purge_need,
+        evaluate_vpd_temp_headroom,
+        transition_feedforward_suppression,
+    )
+    from custom_components.kraut_control.engine.controller import _build_tick_context
+
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+
+    # 1) Non-finite lung_room temperature marks lung_temp_unknown=True and freezes PI integral.
+    nan_lung = evaluate_tick(
+        make_tick(
+            now,
+            targets=flower,
+            temp_c=27.0,
+            rh_pct=50.0,
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, math.nan, 50.0),
+            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
+            counters=PersistentCounters(
+                last_tick_utc=now - timedelta(seconds=30),
+                climate_loop=ClimateLoopState(pi_integral_error=4.0),
+            ),
+        )
+    )
+    assert nan_lung.counters.climate_loop.pi_integral_error == pytest.approx(4.0)
+
+    # 2) Cold mold_temperature_c triggers P1 condensation without RH ceiling breach; -inf is ignored.
+    seedling_dome = resolve_effective_targets(
+        GrowthPhase.SEEDLING,
+        carbon_filter_installed=True,
+        propagation_dome_used=True,
+    )
+    cold_lower_cond = evaluate_tick(
+        make_tick(
+            now,
+            targets=seedling_dome,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=24.5,
+                relative_humidity_pct=70.0,
+                leaf_temperature_c=21.5,
+                mold_temperature_c=19.0,
+                mold_relative_humidity_pct=74.0,
+            ),
+            lung_temp_c=20.0,
+            lung_rh_pct=45.0,
+            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
+        )
+    )
+    cond_exh = next(c for c in cold_lower_cond.commands if c.role is ActuatorRole.EXHAUST_FAN)
+    assert cond_exh.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert cond_exh.reason_key == "mold_guard_purge"
+
+    inf_mold_temp = evaluate_tick(
+        make_tick(
+            now,
+            targets=seedling_dome,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=24.5,
+                relative_humidity_pct=70.0,
+                leaf_temperature_c=21.5,
+                mold_temperature_c=-math.inf,
+                mold_relative_humidity_pct=70.0,
+            ),
+            lung_temp_c=20.0,
+            lung_rh_pct=45.0,
+            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),),
+        )
+    )
+    inf_exh = next(c for c in inf_mold_temp.commands if c.role is ActuatorRole.EXHAUST_FAN)
+    assert inf_exh.reason_key != "mold_guard_purge"
+
+    # 3) Direct non-finite guards on transition feedforward, pre-dark purge, VPD headroom, & share.
+    snap_sunrise = make_tick(
+        datetime(2026, 6, 15, 6, 15, tzinfo=UTC),
+        targets=flower,
+        temp_c=21.5,
+        rh_pct=50.0,
+        config=ControllerConfig(sunrise_ramp_minutes=math.inf),
+        counters=PersistentCounters(lamp_warmup_rise_c=math.inf),
+    )
+    ctx_sunrise = _build_tick_context(snap_sunrise, growbox_id="gb")
+    assert transition_feedforward_suppression(
+        ctx_sunrise, t_tent=math.nan, temp_err=-1.0, high_temp_override=False
+    ) == (False, False)
+    assert transition_feedforward_suppression(
+        ctx_sunrise, t_tent=21.5, temp_err=math.nan, high_temp_override=False
+    ) == (False, False)
+    # Non-finite sunrise_ramp_minutes falls back to 0.0 -> hold=10 min; at +15 min with inf
+    # learned_rise ignored, heater is NOT permanently suppressed.
+    assert transition_feedforward_suppression(
+        ctx_sunrise, t_tent=21.5, temp_err=-1.0, high_temp_override=False
+    ) == (False, False)
+
+    snap_purge = make_tick(
+        datetime(2026, 6, 15, 17, 50, tzinfo=UTC),
+        targets=flower,
+        temp_c=24.5,
+        rh_pct=50.0,
+    )
+    ctx_purge = _build_tick_context(snap_purge, growbox_id="gb")
+    assert ctx_purge.grow_metrics is not None
+    bad_metrics_ctx = replace(
+        ctx_purge, grow_metrics=replace(ctx_purge.grow_metrics, air_temp_c=math.nan)
+    )
+    assert evaluate_pre_dark_purge_need(bad_metrics_ctx, can_vent_dry=True, t_tent=-math.inf) == (
+        True,
+        True,
+        PRE_DARK_PURGE_FULL_RH_EXCESS_PCT,
+    )
+
+    band = RangeBand(22.0, 24.0)
+    assert evaluate_vpd_temp_headroom(
+        vpd_active=True,
+        t_tent=math.inf,
+        rh_tent=45.0,
+        temp_band=band,
+        temp_err=0.0,
+        vpd_err=0.2,
+        target_rh_low=40.0,
+        target_rh_high=50.0,
+        can_vent_cool=True,
+        intake_worsens_dryness=False,
+        has_heat_source=True,
+        heater_headroom_latched=False,
+        blocked=False,
+    ) == (False, False, 0.0)
+    assert evaluate_vpd_temp_headroom(
+        vpd_active=True,
+        t_tent=23.5,
+        rh_tent=52.0,
+        temp_band=band,
+        temp_err=0.0,
+        vpd_err=0.2,
+        target_rh_low=40.0,
+        target_rh_high=50.0,
+        can_vent_cool=True,
+        intake_worsens_dryness=False,
+        has_heat_source=True,
+        heater_headroom_latched=False,
+        blocked=False,
+    ) == (False, False, 0.0)
+    assert _urgency_share(0.0, 0.0) is None
+    assert _urgency_share(math.nan, 1.0) is None
+    assert _urgency_share(math.inf, 1.0) is None
+    assert _urgency_share(1.0, 3.0) == pytest.approx(0.25)
+
+
+def test_heat_limited_light_dimming_sanitizes_non_finite_and_negative_inputs() -> None:
+    """Non-finite/negative max_cut, prev_cut, dt, temp_err, cut_pct, and min_dim fail safely."""
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # day 24-25 °C
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    acts = (
+        ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 100.0),
+        ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),
+    )
+
+    # 1) NaN / +Inf / negative heat_limited_light_max_cut_pct must fail closed to 0.0 (disabled).
+    for bad_max_cut in (math.nan, math.inf, -5.0):
+        res = evaluate_tick(
+            make_tick(
+                now,
+                targets=flower,
+                temp_c=27.5,
+                rh_pct=50.0,
+                lung_temp_c=27.0,
+                lung_rh_pct=50.0,
+                actuators=acts,
+                config=ControllerConfig(heat_limited_light_max_cut_pct=bad_max_cut),
+            )
+        )
+        assert res.counters.climate_loop.heat_limited_light_cut_pct == 0.0
+        light_cmd = next(c for c in res.commands if c.role is ActuatorRole.GROW_LIGHT)
+        assert light_cmd.level_pct == 100.0
+
+    # 2) Corrupted NaN/+Inf persisted heat_limited_light_cut_pct resets to 0.0 instead of max_cut.
+    for bad_prev in (math.nan, math.inf, -3.0):
+        res_prev = evaluate_tick(
+            make_tick(
+                now,
+                targets=flower,
+                temp_c=27.5,
+                rh_pct=50.0,
+                lung_temp_c=27.0,
+                lung_rh_pct=50.0,
+                actuators=acts,
+                counters=PersistentCounters(
+                    last_tick_utc=now - timedelta(seconds=30),
+                    climate_loop=ClimateLoopState(heat_limited_light_cut_pct=bad_prev),
+                ),
+                config=ControllerConfig(heat_limited_light_max_cut_pct=12.0),
+            )
+        )
+        assert res_prev.counters.climate_loop.heat_limited_light_cut_pct == pytest.approx(2.0)
+
+    # 3) Non-finite/negative dt_seconds and non-finite temp_err hold prev_cut without stepping.
+    snap = make_tick(
+        now,
+        targets=flower,
+        temp_c=27.5,
+        rh_pct=50.0,
+        lung_temp_c=27.0,
+        lung_rh_pct=50.0,
+        actuators=acts,
+        counters=PersistentCounters(
+            last_tick_utc=now - timedelta(seconds=30),
+            climate_loop=ClimateLoopState(heat_limited_light_cut_pct=6.0),
+        ),
+        config=ControllerConfig(heat_limited_light_max_cut_pct=12.0, min_dim_percent=math.nan),
+    )
+    ctx = _build_tick_context(snap, growbox_id="gb")
+    needs = evaluate_climate_needs(ctx, has_exhaust=True, has_heater=False, safety_events=[])
+    for bad_dt in (math.nan, math.inf, -10.0):
+        cut = compute_heat_limited_light_cut(
+            replace(ctx, dt_seconds=bad_dt),
+            needs,
+            cooling_authority_used_up=True,
+        )
+        assert cut == pytest.approx(6.0)
+    assert compute_heat_limited_light_cut(
+        ctx,
+        replace(needs, temp_err=math.nan),
+        cooling_authority_used_up=True,
+    ) == pytest.approx(6.0)
+
+    # 4) apply_heat_limited_light_dimming rejects NaN/Inf/negative cuts, caps at 20%, & keeps floor.
+    base_light = ActuatorCommand(
+        actuator_id="light.led",
+        role=ActuatorRole.GROW_LIGHT,
+        turn_on=True,
+        level_pct=100.0,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        reason_key="photoperiod_day",
+    )
+    for bad_cut in (math.nan, math.inf, -4.0, 0.0):
+        cmds = [base_light]
+        assert apply_heat_limited_light_dimming(cmds, ctx, bad_cut) == pytest.approx(100.0)
+        assert cmds[0].level_pct == pytest.approx(100.0)
+        assert cmds[0].reason_key == "photoperiod_day"
+
+    # Excessive cut caps at MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT (20.0%)
+    cmds_cap = [base_light]
+    assert apply_heat_limited_light_dimming(cmds_cap, ctx, 50.0) == pytest.approx(80.0)
+    assert cmds_cap[0].level_pct == pytest.approx(80.0)
+    assert cmds_cap[0].reason_key == "heat_limited_light_dimming"
+
+    # Non-finite min_dim_percent falls back to DEFAULT_MIN_DIM_PERCENT (10.0%), not 1.0%
+    low_ctx = replace(ctx, light_decision=replace(ctx.light_decision, level_pct=15.0))
+    cmds_floor = [replace(base_light, level_pct=15.0)]
+    assert apply_heat_limited_light_dimming(cmds_floor, low_ctx, 12.0) == pytest.approx(10.0)
+
+
+def test_appliance_staging_deadlocks_vpd_headroom_and_cooler_dehum_coordination() -> None:
+    """Verify cold+dry heater staging, VPD headroom stability, and cooler-dehum staging."""
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # night 20-21 °C, RH 48-52%
+    late = resolve_effective_targets(
+        GrowthPhase.LATE_FLOWER
+    )  # day 22-24 °C, RH 42-48%, VPD 1.3-1.6
+    now = datetime(2026, 6, 15, 22, 0, tzinfo=UTC)
+
+    # 1) Cold + dry tent with warm Lung Room: exhaust holds low ("retain_heat_or_moisture") to
+    #    preserve moisture, so passive_heat_defers_heater MUST NOT deadlock the tent heater!
+    cold_dry = evaluate_tick(
+        make_tick(
+            now,
+            targets=flower,
+            temp_c=19.0,
+            rh_pct=35.0,
+            lung_temp_c=22.5,
+            lung_rh_pct=40.0,
+            actuators=(
+                ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
+                ActuatorStateSnapshot("heater.tent", ActuatorRole.HEATER, False),
+                ActuatorStateSnapshot("hum.tent", ActuatorRole.HUMIDIFIER, False),
+            ),
+        )
+    )
+    cd_cmds = {c.role: c for c in cold_dry.commands}
+    assert cd_cmds[ActuatorRole.EXHAUST_FAN].reason_key == "retain_heat_or_moisture"
+    assert cd_cmds[ActuatorRole.HEATER].turn_on is True
+
+    # 2) In-band warm + mild low VPD (23.4 °C / 47.8% RH): cooler_for_dehum must NOT engage and
+    #    override vpd_headroom_warm when VPD headroom is intentionally warming the tent!
+    day_now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    vpd_warm_acts = (
+        ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
+        ActuatorStateSnapshot("heater.tent", ActuatorRole.HEATER, False),
+        ActuatorStateSnapshot("cooler.tent", ActuatorRole.COOLER, False),
+        ActuatorStateSnapshot("dehum.tent", ActuatorRole.DEHUMIDIFIER, False),
+    )
+    vpd_warm = evaluate_tick(
+        make_tick(
+            day_now,
+            targets=late,
+            temp_c=23.4,
+            rh_pct=47.8,
+            lung_temp_c=23.4,
+            lung_rh_pct=48.0,
+            actuators=vpd_warm_acts,
+        )
+    )
+    vw_cmds = {c.role: c for c in vpd_warm.commands}
+    assert vw_cmds[ActuatorRole.COOLER].turn_on is False
+    assert vw_cmds[ActuatorRole.HEATER].turn_on is True
+    assert vw_cmds[ActuatorRole.HEATER].reason_key == "vpd_thermal_headroom_heating"
+    assert vw_cmds[ActuatorRole.HEATER].level_pct == pytest.approx(23.9)
+
+    # 3) Latched VPD headroom heater below temp_mid (22.3 < 23.0) keeps vpd_thermal_headroom_heating
+    #    and 23.9 °C setpoint stably across ticks instead of oscillating back to midpoint (23.0 °C).
+    vpd_warm_latched = evaluate_tick(
+        make_tick(
+            day_now + timedelta(seconds=30),
+            targets=late,
+            temp_c=22.3,
+            rh_pct=47.5,
+            lung_temp_c=20.0,
+            lung_rh_pct=42.0,
+            actuators=(
+                ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
+                ActuatorStateSnapshot("heater.tent", ActuatorRole.HEATER, True),
+            ),
+            counters=PersistentCounters(climate_loop=ClimateLoopState(heater_latched=True)),
+        )
+    )
+    vwl_heater = next(c for c in vpd_warm_latched.commands if c.role is ActuatorRole.HEATER)
+    assert vwl_heater.turn_on is True
+    assert vwl_heater.reason_key == "vpd_thermal_headroom_heating"
+    assert vwl_heater.level_pct == pytest.approx(23.9)
+
+    # 4) Same-temp dry Lung Room handling mild drying passively (< 75% exhaust): cooler_for_dehum
+    #    waits for passive exhaust staging instead of engaging active AC immediately.
+    passive_dry = evaluate_tick(
+        make_tick(
+            day_now,
+            targets=late,
+            temp_c=23.8,
+            rh_pct=50.0,
+            lung_temp_c=23.8,
+            lung_rh_pct=30.0,
+            actuators=vpd_warm_acts,
+        )
+    )
+    pd_cmds = {c.role: c for c in passive_dry.commands}
+    assert pd_cmds[ActuatorRole.COOLER].turn_on is False
+    assert (pd_cmds[ActuatorRole.EXHAUST_FAN].level_pct or 0.0) > 25.0
+
+
+def test_appliance_p0_p1_thermal_guards_cold_latch_and_exclusion_accuracy() -> None:
+    """Verify P0/P1 emergency cutoffs, cold-tent dehum latch release, and exclusion tracking."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    recent = now - timedelta(seconds=30)
+    late = resolve_effective_targets(GrowthPhase.LATE_FLOWER)  # day 22-24 °C, RH 42-48%
+
+    # 1) P1 high_temp_override (stratified canopy 32.0 °C, fused t_tent 23.0 °C, mold_risk=False):
+    #    dehumidifier is heat-blocked and elevated to P1 OFF, bypassing min_on_cycle_guard.
+    strat_p1 = evaluate_tick(
+        make_tick(
+            now,
+            targets=late,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=23.0,
+                relative_humidity_pct=50.0,
+                thermal_temperature_c=32.0,
+            ),
+            lung_temp_c=20.0,
+            lung_rh_pct=50.0,
+            actuators=(
+                ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 100.0),
+                ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
+                ActuatorStateSnapshot(
+                    "dehum.tent", ActuatorRole.DEHUMIDIFIER, True, last_changed_at=recent
+                ),
+            ),
+        )
+    )
+    strat_dehum = next(c for c in strat_p1.commands if c.role is ActuatorRole.DEHUMIDIFIER)
+    assert strat_dehum.turn_on is False
+    assert strat_dehum.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert strat_dehum.reason_key == "dehumidifier_heat_trap_guard"
+
+    # 2) Post-lights-off overheating (18:10, 27.5 °C -> temp_err > 2.5 °C): dehumidifier heat is
+    #    NOT mitigated during sunset overheat so it stays blocked while cooler runs.
+    sunset_hot = evaluate_tick(
+        make_tick(
+            datetime(2026, 6, 15, 18, 10, tzinfo=UTC),
+            targets=late,
+            temp_c=27.5,
+            rh_pct=50.0,
+            lung_temp_c=27.5,
+            lung_rh_pct=50.0,
+            actuators=(
+                ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
+                ActuatorStateSnapshot("dehum.tent", ActuatorRole.DEHUMIDIFIER, False),
+                ActuatorStateSnapshot("cooler.tent", ActuatorRole.COOLER, False),
+            ),
+        )
+    )
+    sh_cmds = {c.role: c for c in sunset_hot.commands}
+    assert sh_cmds[ActuatorRole.DEHUMIDIFIER].turn_on is False
+    assert sh_cmds[ActuatorRole.DEHUMIDIFIER].reason_key == "dehumidifier_heat_trap_guard"
+    assert sh_cmds[ActuatorRole.COOLER].turn_on is True
+
+    # 3) P0 thermal shutoff (44 °C, mold_risk=False) elevates humidifier OFF to P0 (bypasses min-on).
+    p0_hum = evaluate_tick(
+        make_tick(
+            now,
+            targets=late,
+            temp_c=44.0,
+            rh_pct=30.0,
+            actuators=(
+                ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 100.0),
+                ActuatorStateSnapshot(
+                    "hum.tent", ActuatorRole.HUMIDIFIER, True, last_changed_at=recent
+                ),
+            ),
+        )
+    )
+    p0_hum_cmd = next(c for c in p0_hum.commands if c.role is ActuatorRole.HUMIDIFIER)
+    assert p0_hum_cmd.turn_on is False
+    assert p0_hum_cmd.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+
+    # 4) Cold tent with latched dehumidifier: releases when RH <= midpoint (44% <= 45%) instead of
+    #    stripping moisture on cold-skewed Leaf VPD, while holding when genuinely wet (46.5% > 45%).
+    cold_dry_latch = evaluate_tick(
+        make_tick(
+            now,
+            targets=late,
+            temp_c=20.0,
+            rh_pct=44.0,
+            actuators=(
+                ActuatorStateSnapshot(
+                    "dehum.tent",
+                    ActuatorRole.DEHUMIDIFIER,
+                    True,
+                    last_changed_at=now - timedelta(minutes=10),
+                ),
+            ),
+            counters=PersistentCounters(climate_loop=ClimateLoopState(dehumidifier_latched=True)),
+        )
+    )
+    assert cold_dry_latch.counters.climate_loop.dehumidifier_latched is False
+    assert (
+        next(c for c in cold_dry_latch.commands if c.role is ActuatorRole.DEHUMIDIFIER).turn_on
+        is False
+    )
+
+    cold_wet_latch = evaluate_tick(
+        make_tick(
+            now,
+            targets=late,
+            temp_c=20.0,
+            rh_pct=46.5,
+            actuators=(
+                ActuatorStateSnapshot(
+                    "dehum.tent",
+                    ActuatorRole.DEHUMIDIFIER,
+                    True,
+                    last_changed_at=now - timedelta(minutes=10),
+                ),
+            ),
+            counters=PersistentCounters(climate_loop=ClimateLoopState(dehumidifier_latched=True)),
+        )
+    )
+    assert cold_wet_latch.counters.climate_loop.dehumidifier_latched is True
+
+    # 5) VPD_ONLY P1 ceiling hysteresis: holds latched dehumidifier above ceiling - 3% (67% > 65%)
+    #    even when Leaf VPD is above midpoint, then releases cleanly at 64.5%.
+    vpd_only_targets = resolve_manual_targets(
+        resolve_effective_targets(GrowthPhase.EARLY_FLOWER, carbon_filter_installed=True),
+        target_mode=ManualTargetMode.VPD_ONLY,
+        target_vpd_kpa=0.90,
+        carbon_filter_installed=True,
+    )
+    vpd_ceil_hold = evaluate_tick(
+        make_tick(
+            now,
+            operating_mode=OperatingMode.MANUAL,
+            targets=vpd_only_targets,
+            temp_c=29.0,
+            rh_pct=67.0,
+            lung_temp_c=29.0,
+            lung_rh_pct=67.0,
+            actuators=(ActuatorStateSnapshot("dehum.tent", ActuatorRole.DEHUMIDIFIER, True),),
+            counters=PersistentCounters(climate_loop=ClimateLoopState(dehumidifier_latched=True)),
+        )
+    )
+    assert vpd_ceil_hold.counters.climate_loop.dehumidifier_latched is True
+
+    vpd_ceil_release = evaluate_tick(
+        make_tick(
+            now,
+            operating_mode=OperatingMode.MANUAL,
+            targets=vpd_only_targets,
+            temp_c=29.0,
+            rh_pct=64.5,
+            lung_temp_c=29.0,
+            lung_rh_pct=64.5,
+            actuators=(ActuatorStateSnapshot("dehum.tent", ActuatorRole.DEHUMIDIFIER, True),),
+            counters=PersistentCounters(climate_loop=ClimateLoopState(dehumidifier_latched=True)),
+        )
+    )
+    assert vpd_ceil_release.counters.climate_loop.dehumidifier_latched is False
+
+    # 6) Excluded OFF dehumidifier in Drying does not fake active_moisture_intervention or hide
+    #    unmet_dehumidify_hours; an expired timed exclusion re-enables latching cleanly.
+    drying = resolve_effective_targets(GrowthPhase.DRYING)
+    excl_off_dry = evaluate_tick(
+        make_tick(
+            now,
+            targets=drying,
+            temp_c=19.0,
+            rh_pct=61.0,
+            lung_temp_c=22.0,
+            lung_rh_pct=70.0,
+            actuators=(
+                ActuatorStateSnapshot(
+                    "dehum.tent",
+                    ActuatorRole.DEHUMIDIFIER,
+                    is_on=False,
+                    excluded=True,
+                    excluded_until=now + timedelta(minutes=30),
+                ),
+            ),
+            counters=PersistentCounters(
+                drying_equilibrium_hours=10.0,
+                last_tick_utc=now - timedelta(minutes=6),
+            ),
+        )
+    )
+    assert excl_off_dry.active_moisture_intervention is False
+    assert excl_off_dry.counters.climate_loop.dehumidifier_latched is False
+    assert excl_off_dry.counters.unmet_demand.unmet_dehumidify_hours > 0.0
+
+    expired_excl_dry = evaluate_tick(
+        make_tick(
+            now,
+            targets=drying,
+            temp_c=19.0,
+            rh_pct=61.0,
+            lung_temp_c=22.0,
+            lung_rh_pct=70.0,
+            actuators=(
+                ActuatorStateSnapshot(
+                    "dehum.tent",
+                    ActuatorRole.DEHUMIDIFIER,
+                    is_on=False,
+                    excluded=True,
+                    excluded_until=now - timedelta(seconds=1),
+                ),
+            ),
+            counters=PersistentCounters(last_tick_utc=now - timedelta(minutes=6)),
+        )
+    )
+    assert expired_excl_dry.active_moisture_intervention is True
+    assert expired_excl_dry.counters.climate_loop.dehumidifier_latched is True
+
+    # 7) No-exhaust tent under missing_temp_failsafe never suspends humidifier for phantom exhaust;
+    #    manual low-exhaust hold stops vpd_headroom_cool from deferring the tent humidifier.
+    no_exh_hum = evaluate_tick(
+        make_tick(
+            now,
+            local_time=time(2, 0),
+            targets=late,
+            temp_c=None,
+            rh_pct=30.0,
+            actuators=(
+                ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False),
+                ActuatorStateSnapshot("hum.tent", ActuatorRole.HUMIDIFIER, False),
+            ),
+            config=ControllerConfig(missing_temp_exhaust_floor_pct=85.0),
+        )
+    )
+    assert next(c for c in no_exh_hum.commands if c.role is ActuatorRole.HUMIDIFIER).turn_on is True
+
+    early_veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
+    held_exh_vpd = evaluate_tick(
+        make_tick(
+            now,
+            targets=early_veg,
+            temp_c=25.4,
+            rh_pct=60.0,
+            lung_temp_c=21.0,
+            lung_rh_pct=75.0,
+            actuators=(
+                ActuatorStateSnapshot(
+                    "fan.exh",
+                    ActuatorRole.EXHAUST_FAN,
+                    True,
+                    20.0,
+                    manual_hold_until=now + timedelta(minutes=20),
+                ),
+                ActuatorStateSnapshot("hum.tent", ActuatorRole.HUMIDIFIER, False),
+            ),
+        )
+    )
+    assert (
+        next(c for c in held_exh_vpd.commands if c.role is ActuatorRole.HUMIDIFIER).turn_on is True
+    )

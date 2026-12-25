@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
+from typing import Final
 
+from ..coercion import clamp_finite_float, ensure_utc, opt_str, strict_finite_float
 from .models import (
     ActuatorCommand,
     ActuatorRole,
@@ -14,6 +16,10 @@ from .models import (
     TickSnapshot,
 )
 from .tick_status import by_role
+
+REASON_MIN_ON_CYCLE_GUARD: Final = "min_on_cycle_guard"
+REASON_MIN_OFF_CYCLE_GUARD: Final = "min_off_cycle_guard"
+REASON_MUTUAL_EXCLUSION_GUARD: Final = "mutual_exclusion_guard"
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +42,42 @@ class MutuallyExclusiveSpec:
     secondary_blocked_reason: str | None = None
 
 
+def _elapsed_since_change(
+    now_utc: datetime,
+    last_changed_at: datetime | None,
+) -> float | None:
+    """Return elapsed seconds since ``last_changed_at``, or None when unknown or in the future."""
+    if last_changed_at is None:
+        return None
+    elapsed = (ensure_utc(now_utc) - ensure_utc(last_changed_at)).total_seconds()
+    # Fail open on backward clock steps (NTP jump) so guards never latch an appliance for hours.
+    if elapsed < 0.0:
+        return None
+    return elapsed
+
+
+def _is_held_or_excluded(act: ActuatorStateSnapshot, now_utc: datetime | None) -> bool:
+    """Return True when ``act`` has an active exclusion or manual hold at ``now_utc``."""
+    if act.excluded and (
+        act.excluded_until is None
+        or now_utc is None
+        or ensure_utc(act.excluded_until) > ensure_utc(now_utc)
+    ):
+        return True
+    return (
+        now_utc is not None
+        and act.manual_hold_until is not None
+        and ensure_utc(act.manual_hold_until) > ensure_utc(now_utc)
+    )
+
+
+def _resolve_climate_mode(preset_mode: str | None, role: ActuatorRole) -> str:
+    """Resolve effective lowercase HVAC mode for a dual-mode climate command or snapshot."""
+    if (mode := opt_str(preset_mode)) is not None:
+        return mode.lower()
+    return "heat" if role is ActuatorRole.HEATER else "cool"
+
+
 def apply_cycle_guard(
     cmd: ActuatorCommand,
     *,
@@ -49,25 +91,31 @@ def apply_cycle_guard(
     if (
         state is None
         or now_utc is None
-        or state.last_changed_at is None
         or cmd.turn_on == state.is_on
         or cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
     ):
         return cmd
-    elapsed = max(0.0, (now_utc - state.last_changed_at).total_seconds())
-    if state.is_on and elapsed < min_on_s:
-        return replace(
-            cmd,
-            turn_on=True,
-            level_pct=cmd.level_pct if cmd.level_pct is not None else fallback_level_pct,
-            reason_key="min_on_cycle_guard",
-        )
-    if not state.is_on and elapsed < min_off_s:
+    elapsed = _elapsed_since_change(now_utc, state.last_changed_at)
+    if elapsed is None:
+        return cmd
+    if state.is_on:
+        if elapsed < clamp_finite_float(min_on_s, minimum=0.0):
+            level = strict_finite_float(cmd.level_pct)
+            if level is None:
+                level = strict_finite_float(fallback_level_pct)
+            return replace(
+                cmd,
+                turn_on=True,
+                level_pct=level,
+                reason_key=REASON_MIN_ON_CYCLE_GUARD,
+            )
+    elif elapsed < clamp_finite_float(min_off_s, minimum=0.0):
         return replace(
             cmd,
             turn_on=False,
             level_pct=None,
-            reason_key="min_off_cycle_guard",
+            preset_mode=None,
+            reason_key=REASON_MIN_OFF_CYCLE_GUARD,
         )
     return cmd
 
@@ -84,7 +132,11 @@ def guarded_binary_command(
     target_level: float | None = None,
 ) -> ActuatorCommand:
     """Build a binary/relay command protected by min-on and min-off cycle guards."""
-    rounded_level = round(target_level, 1) if target_level is not None else None
+    finite_target = strict_finite_float(target_level)
+    rounded_level = round(finite_target, 1) if finite_target is not None else None
+    fallback_level = (
+        rounded_level if rounded_level is not None else strict_finite_float(actuator.level_pct)
+    )
     base = ActuatorCommand(
         actuator_id=actuator.actuator_id,
         role=actuator.role,
@@ -99,7 +151,7 @@ def guarded_binary_command(
         now_utc=now_utc,
         min_on_s=min_on_s,
         min_off_s=min_off_s,
-        fallback_level_pct=rounded_level,
+        fallback_level_pct=fallback_level,
     )
 
 
@@ -119,11 +171,18 @@ def guarded_appliance_command(
     """Emit empty-tank shutoff or cycle-guarded binary command for a climate appliance."""
     # Bypass min-on cycle guard on empty-tank faults to stop dry-running elements immediately.
     if empty_tank_reason is not None and act.actuator_id in empty_tank_ids:
+        # Never downgrade an active P0/P1 safety cutoff (e.g. thermal shutoff or mold guard)
+        # to P2, or Advisor P0 dispatch and adapter hold/exclusion overrides would be weakened.
+        fault_prio = (
+            priority
+            if (not desired_on and priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD))
+            else PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
+        )
         return ActuatorCommand(
             actuator_id=act.actuator_id,
             role=act.role,
             turn_on=False,
-            priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+            priority=fault_prio,
             reason_key=empty_tank_reason,
         )
     return guarded_binary_command(
@@ -139,8 +198,8 @@ def guarded_appliance_command(
 
 
 def opposing_blocks_start(
-    actuators: tuple[ActuatorStateSnapshot, ...],
-    cmds: list[ActuatorCommand],
+    actuators: Sequence[ActuatorStateSnapshot],
+    cmds: Sequence[ActuatorCommand],
     *,
     now: datetime,
     requester_prio: PriorityTier,
@@ -151,7 +210,8 @@ def opposing_blocks_start(
     # P3 avoids fighting manually held/excluded opposing appliances; P0/P1 safety still engages.
     if requester_prio.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
         return False
-    return any(act.is_on and act.is_held_or_excluded(now) for act in actuators)
+    now_u = ensure_utc(now)
+    return any(act.is_on and _is_held_or_excluded(act, now_u) for act in actuators)
 
 
 def compute_mutually_exclusive_pair(
@@ -203,7 +263,9 @@ def compute_mutually_exclusive_pair(
             primaries,
             desired_on=eff_primary,
             prio=spec.primary_prio,
-            reason_key=spec.primary_active_reason if eff_primary else "mutual_exclusion_guard",
+            reason_key=(
+                spec.primary_active_reason if eff_primary else REASON_MUTUAL_EXCLUSION_GUARD
+            ),
             empty_reason=spec.primary_empty_reason,
         )
         return primary_cmds, secondary_cmds
@@ -226,7 +288,7 @@ def compute_mutually_exclusive_pair(
             spec.secondary_active_reason
             if eff_secondary
             else (
-                "mutual_exclusion_guard"
+                REASON_MUTUAL_EXCLUSION_GUARD
                 if spec.want_secondary
                 else (spec.secondary_blocked_reason or "idle")
             )
@@ -264,16 +326,25 @@ def guard_opposing_room_commands(
         active_cmd: ActuatorCommand,
         inactive_cmd: ActuatorCommand,
     ) -> tuple[ActuatorCommand, ActuatorCommand]:
-        """Guard the OFF side first so a min-on tail blocks a P3 opposing start."""
+        """Guard the OFF side first so a min-on tail or P3 hold blocks an opposing start."""
         guarded_inactive = _guard(inactive_cmd)
-        if guarded_inactive.turn_on and not active_cmd.priority.outranks_or_equals(
-            PriorityTier.P1_CROP_AND_MOLD_GUARD
+        inactive_snap = (
+            actuator_states.get(inactive_cmd.actuator_id) if actuator_states is not None else None
+        )
+        inactive_held_on = (
+            inactive_snap is not None
+            and inactive_snap.is_on
+            and _is_held_or_excluded(inactive_snap, now_utc)
+        )
+        if not active_cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD) and (
+            guarded_inactive.turn_on or inactive_held_on
         ):
             guarded_active = replace(
                 active_cmd,
                 turn_on=False,
                 level_pct=None,
-                reason_key="mutual_exclusion_guard",
+                preset_mode=None,
+                reason_key=REASON_MUTUAL_EXCLUSION_GUARD,
             )
         else:
             guarded_active = _guard(active_cmd)
@@ -307,27 +378,35 @@ def guard_shared_climate_command(
     ):
         return cmd
     snap = actuator_states.get(cmd.actuator_id)
-    if snap is None or snap.last_changed_at is None:
+    if snap is None:
         return cmd
-    elapsed = max(0.0, (now_utc - snap.last_changed_at).total_seconds())
-    if snap.is_on and elapsed < min_on_s:
-        cur_mode = snap.preset_mode or ("heat" if snap.role is ActuatorRole.HEATER else "cool")
-        cur_role = ActuatorRole.HEATER if cur_mode == "heat" else ActuatorRole.COOLER
-        if not cmd.turn_on or (cmd.preset_mode is not None and cmd.preset_mode != cur_mode):
-            return replace(
-                cmd,
-                role=cur_role,
-                turn_on=True,
-                level_pct=snap.level_pct,
-                preset_mode=cur_mode,
-                reason_key="min_on_cycle_guard",
-            )
-    elif not snap.is_on and cmd.turn_on and elapsed < min_off_s:
+    elapsed = _elapsed_since_change(now_utc, snap.last_changed_at)
+    if elapsed is None:
+        return cmd
+    if snap.is_on:
+        if elapsed < clamp_finite_float(min_on_s, minimum=0.0):
+            cur_mode = _resolve_climate_mode(snap.preset_mode, snap.role)
+            desired_mode = _resolve_climate_mode(cmd.preset_mode, cmd.role)
+            if not cmd.turn_on or desired_mode != cur_mode:
+                cur_role = (
+                    ActuatorRole.HEATER
+                    if cur_mode == "heat"
+                    else (ActuatorRole.COOLER if cur_mode == "cool" else snap.role)
+                )
+                return replace(
+                    cmd,
+                    role=cur_role,
+                    turn_on=True,
+                    level_pct=strict_finite_float(snap.level_pct),
+                    preset_mode=cur_mode,
+                    reason_key=REASON_MIN_ON_CYCLE_GUARD,
+                )
+    elif cmd.turn_on and elapsed < clamp_finite_float(min_off_s, minimum=0.0):
         return replace(
             cmd,
             turn_on=False,
             level_pct=None,
             preset_mode=None,
-            reason_key="min_off_cycle_guard",
+            reason_key=REASON_MIN_OFF_CYCLE_GUARD,
         )
     return cmd

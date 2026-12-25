@@ -11,6 +11,7 @@ fields or inline language conditionals.
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
@@ -19,6 +20,7 @@ from typing import Any, Final
 DEFAULT_LOCALE: Final = "en"
 _LOCALE_DIR: Final = Path(__file__).resolve().parent / "locale"
 _MISSING: Final = object()
+_NON_FINITE_FALLBACK: Final = "—"
 # Frontend-only card i18n sections compiled to TS modules by tools/sync_translations.py
 # and never read at Python runtime (status_card & light_cycle stay loaded for backend widgets).
 _JS_ONLY_CARD_SECTIONS: Final[frozenset[str]] = frozenset(
@@ -38,7 +40,7 @@ _JS_ONLY_CARD_SECTIONS: Final[frozenset[str]] = frozenset(
 )
 
 
-def _freeze_value(value: Any) -> Any:
+def _freeze_value(value: object) -> Any:
     """Recursively freeze parsed JSON containers so catalog reads are zero-copy and immutable."""
     if isinstance(value, dict):
         return MappingProxyType({k: _freeze_value(v) for k, v in value.items()})
@@ -53,7 +55,8 @@ def _load_catalogs() -> Mapping[str, Mapping[str, Any]]:
         data = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(data, dict):
             filtered = {k: v for k, v in data.items() if k not in _JS_ONLY_CARD_SECTIONS}
-            catalogs[path.stem.lower()] = _freeze_value(filtered)
+            code = path.stem.lower().replace("_", "-")
+            catalogs[code] = _freeze_value(filtered)
     return MappingProxyType(catalogs)
 
 
@@ -74,15 +77,20 @@ def normalize_language(language: str | None) -> str:
     """Normalize a Home Assistant language tag (e.g. ``de-AT``) to a loaded locale code."""
     if not language:
         return DEFAULT_LOCALE
-    base = str(language).strip().lower().replace("_", "-").split("-", maxsplit=1)[0]
+    if language in _CATALOGS:
+        return language
+    cleaned = str(language).strip().lower().replace("_", "-")
+    if cleaned in _CATALOGS:
+        return cleaned
+    base = cleaned.split("-", maxsplit=1)[0]
     return base if base in _CATALOGS else DEFAULT_LOCALE
 
 
-def _resolve_raw(language: str | None, key: str) -> Any:
+def _resolve_raw(language: str | None, key: str) -> object:
     lang = normalize_language(language)
     codes = (lang,) if lang == DEFAULT_LOCALE else (lang, DEFAULT_LOCALE)
     for code in codes:
-        node: Any = _CATALOGS.get(code)
+        node: object = _CATALOGS.get(code)
         for part in key.split("."):
             if not isinstance(node, Mapping) or part not in node:
                 node = _MISSING
@@ -93,7 +101,7 @@ def _resolve_raw(language: str | None, key: str) -> Any:
     return _MISSING
 
 
-def t(language: str | None, key: str, /, **params: Any) -> str:
+def t(language: str | None, key: str, /, **params: object) -> str:
     """Return localized string for dotted ``key`` with optional ``str.format`` parameters."""
     value = _resolve_raw(language, key)
     if not isinstance(value, str):
@@ -101,7 +109,7 @@ def t(language: str | None, key: str, /, **params: Any) -> str:
     return value.format(**params) if params else value
 
 
-def t_or(language: str | None, key: str, default: str, /, **params: Any) -> str:
+def t_or(language: str | None, key: str, default: str, /, **params: object) -> str:
     """Return localized string for dotted ``key``, or ``default`` if key does not exist."""
     value = _resolve_raw(language, key)
     text = value if isinstance(value, str) else default
@@ -124,20 +132,26 @@ def t_section(language: str | None, key: str) -> Mapping[str, Any]:
     return value
 
 
+def _normalize_minus(text: str) -> str:
+    """Replace a leading ASCII hyphen-minus with typographic minus ``−`` (U+2212)."""
+    return f"−{text[1:]}" if text.startswith("-") else text
+
+
 def format_number(value: float, language: str | None, *, decimals: int | None = None) -> str:
     """Format ``value`` with locale decimal mark and typographic minus, normalizing ``-0``."""
+    if not math.isfinite(value):
+        return _NON_FINITE_FALLBACK
     if decimals is not None:
         text = f"{value:.{decimals}f}"
-        if float(text) == 0.0:
-            text = f"{0.0:.{decimals}f}"
+        if text.startswith("-") and float(text) == 0.0:
+            text = text[1:]
     else:
         rounded = round(value, 1)
         if rounded == 0.0:
             text = "0"
         else:
             text = f"{int(rounded)}" if rounded.is_integer() else f"{rounded:.1f}"
-    if text.startswith("-"):
-        text = f"−{text[1:]}"
+    text = _normalize_minus(text)
     sep = t(language, "format.decimal_sep")
     return text.replace(".", sep) if sep != "." else text
 
@@ -150,9 +164,12 @@ def format_band(
     decimals: int | None = None,
 ) -> str:
     """Format a localized ``low–high`` numeric corridor."""
+    if not (math.isfinite(low) and math.isfinite(high)):
+        return _NON_FINITE_FALLBACK
+    lang = normalize_language(language)
     return (
-        f"{format_number(low, language, decimals=decimals)}–"
-        f"{format_number(high, language, decimals=decimals)}"
+        f"{format_number(low, lang, decimals=decimals)}–"
+        f"{format_number(high, lang, decimals=decimals)}"
     )
 
 
@@ -163,19 +180,22 @@ def format_percent(
     decimals: int | None = None,
 ) -> str:
     """Format ``value`` as a localized percentage (``65%`` EN / ``65 %`` DE)."""
-    return (
-        f"{format_number(value, language, decimals=decimals)}{t(language, 'format.percent_space')}%"
-    )
+    if not math.isfinite(value):
+        return _NON_FINITE_FALLBACK
+    lang = normalize_language(language)
+    return f"{format_number(value, lang, decimals=decimals)}{t(lang, 'format.percent_space')}%"
 
 
-_UNIT_I18N_KEYS: Final[Mapping[str, str]] = {
-    "h": "format.unit_h",
-    "min": "format.unit_min",
-    "d": "format.unit_d",
-    "s": "format.unit_s",
-    "min/d": "format.unit_min_per_day",
-    "s/d": "format.unit_s_per_day",
-}
+_UNIT_I18N_KEYS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "h": "format.unit_h",
+        "min": "format.unit_min",
+        "d": "format.unit_d",
+        "s": "format.unit_s",
+        "min/d": "format.unit_min_per_day",
+        "s/d": "format.unit_s_per_day",
+    }
+)
 
 
 def format_unit(
@@ -186,23 +206,26 @@ def format_unit(
     decimals: int | None = None,
 ) -> str:
     """Format ``value`` with an optional localized unit suffix."""
+    if not math.isfinite(value):
+        return _NON_FINITE_FALLBACK
+    lang = normalize_language(language)
     if not unit:
-        return format_number(value, language, decimals=decimals)
+        return format_number(value, lang, decimals=decimals)
     if unit == "%":
-        return format_percent(value, language, decimals=decimals)
+        return format_percent(value, lang, decimals=decimals)
     num_str = (
-        format_int(value, language)
-        if decimals == 0 and abs(value) >= 1000.0
-        else format_number(value, language, decimals=decimals)
+        format_int(value, lang) if decimals == 0 else format_number(value, lang, decimals=decimals)
     )
     unit_key = _UNIT_I18N_KEYS.get(unit)
-    localized_unit = t(language, unit_key) if unit_key is not None else unit
-    sep = t(language, "format.percent_space") or " "
+    localized_unit = t(lang, unit_key) if unit_key is not None else unit
+    sep = t(lang, "format.percent_space") or " "
     return f"{num_str}{sep}{localized_unit}"
 
 
 def format_int(value: float | int, language: str | None) -> str:
-    """Format a rounded integer with locale thousands separator (``7,680`` EN / ``7.680`` DE)."""
-    grouped = f"{round(value):,}"
+    """Format a rounded integer with locale thousands separator and typographic minus."""
+    if not math.isfinite(value):
+        return _NON_FINITE_FALLBACK
+    grouped = _normalize_minus(f"{round(value):,}")
     sep = t(language, "format.thousands_sep")
     return grouped.replace(",", sep) if sep != "," else grouped

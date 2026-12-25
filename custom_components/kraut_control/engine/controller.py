@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
-from datetime import timedelta
+from dataclasses import dataclass, replace
+from datetime import datetime, time, timedelta
+from typing import Final
 
+from ..coercion import clamp_finite_float, ensure_utc, is_finite_number
 from ..const import (
     DEFAULT_DRYING_EQUILIBRIUM_HOURS,
     DEFAULT_MIN_DEW_POINT_SPREAD_C,
@@ -20,6 +22,7 @@ from .counters import (
     update_counters,
 )
 from .lighting import (
+    LightScheduleDecision,
     LightScheduleParams,
     append_light_power_and_dark_guards,
     evaluate_light_schedule,
@@ -32,15 +35,19 @@ from .models import (
     ClimateLoopState,
     ControllerStatus,
     GrowthPhase,
+    LightsOnShiftState,
     OperatingMode,
     PriorityTier,
     SafetyEvent,
     TickResult,
     TickSnapshot,
+    ZoneEnvironment,
     ZoneKind,
+    deduplicate_commands,
     is_standby_tick,
 )
 from .photoperiod import (
+    PhotoperiodWindow,
     advance_lights_on_shift,
     evaluate_effective_photoperiod,
     time_to_minutes,
@@ -65,33 +72,142 @@ __all__ = [
     "evaluate_tick",
 ]
 
+_MAX_CONTACT_DEBOUNCE_SECONDS: Final = 86400.0
+
+
+@dataclass(frozen=True, slots=True)
+class _PhotoperiodContext:
+    """Resolved photoperiod window, shift step state, boundary crossings, and wakeup."""
+
+    photo_win: PhotoperiodWindow
+    next_light_transition_utc: datetime | None
+    effective_hours_on: float
+    crossed_lights_on: bool
+    elapsed_since_lights_on_s: float
+    elapsed_into_dark_s: float | None
+    updated_shift: LightsOnShiftState | None
+    completed_lights_on_time: time | None
+    next_wakeup: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class _TendingInspectionContext:
+    """Debounced contacts, tending/maintenance pause state, inspection light, and wakeup."""
+
+    last_door_open: datetime | None
+    debounced_lung_window_open: bool
+    tending_active: bool
+    manual_maint_active: bool
+    maint_just_expired: bool
+    manual_inspection_active: bool
+    inspection_just_expired: bool
+    inspection_dark_cancelled: bool
+    inspection_active: bool
+    next_wakeup: datetime
+
+
+def _opt_utc(value: datetime | None) -> datetime | None:
+    """Normalize an optional ``datetime`` to UTC."""
+    return ensure_utc(value) if value is not None else None
+
+
+def _finite_float_or_none(value: float | None) -> float | None:
+    """Return ``float(value)`` when finite, otherwise ``None``."""
+    return float(value) if is_finite_number(value) else None
+
+
+def _sanitize_zone_env(zone: ZoneEnvironment) -> ZoneEnvironment:
+    """Replace any non-finite environmental float on ``zone`` with ``None``."""
+    temp = _finite_float_or_none(zone.temperature_c)
+    rh = _finite_float_or_none(zone.relative_humidity_pct)
+    leaf = _finite_float_or_none(zone.leaf_temperature_c)
+    thermal = _finite_float_or_none(zone.thermal_temperature_c)
+    mold_rh = _finite_float_or_none(zone.mold_relative_humidity_pct)
+    mold_t = _finite_float_or_none(zone.mold_temperature_c)
+    ppfd = _finite_float_or_none(zone.ppfd_umol)
+    if (
+        temp == zone.temperature_c
+        and rh == zone.relative_humidity_pct
+        and leaf == zone.leaf_temperature_c
+        and thermal == zone.thermal_temperature_c
+        and mold_rh == zone.mold_relative_humidity_pct
+        and mold_t == zone.mold_temperature_c
+        and ppfd == zone.ppfd_umol
+    ):
+        return zone
+    return replace(
+        zone,
+        temperature_c=temp,
+        relative_humidity_pct=rh,
+        leaf_temperature_c=leaf,
+        thermal_temperature_c=thermal,
+        mold_relative_humidity_pct=mold_rh,
+        mold_temperature_c=mold_t,
+        ppfd_umol=ppfd,
+    )
+
+
+def _utc_dt_snapshot(snapshot: TickSnapshot) -> TickSnapshot:
+    """Return ``snapshot`` with ``now_utc`` and ``counters.last_tick_utc`` normalized to UTC."""
+    now = ensure_utc(snapshot.now_utc)
+    last_tick = _opt_utc(snapshot.counters.last_tick_utc)
+    if now is snapshot.now_utc and last_tick is snapshot.counters.last_tick_utc:
+        return snapshot
+    return replace(
+        snapshot,
+        now_utc=now,
+        counters=replace(snapshot.counters, last_tick_utc=last_tick),
+    )
+
+
+def _normalize_zone_contact_utc(zone: ZoneEnvironment | None) -> ZoneEnvironment | None:
+    """Normalize ``zone.contact_open_since_utc`` to UTC when present and non-UTC."""
+    if zone is None or zone.contact_open_since_utc is None:
+        return zone
+    since_utc = ensure_utc(zone.contact_open_since_utc)
+    if since_utc is zone.contact_open_since_utc:
+        return zone
+    return replace(zone, contact_open_since_utc=since_utc)
+
+
+def _is_held_or_excluded(act: ActuatorStateSnapshot, now_utc: datetime) -> bool:
+    """Return True when ``act`` has an active exclusion or manual hold at UTC ``now_utc``."""
+    if act.excluded and (act.excluded_until is None or ensure_utc(act.excluded_until) > now_utc):
+        return True
+    return act.manual_hold_until is not None and ensure_utc(act.manual_hold_until) > now_utc
+
 
 def _finalize_tick_result(snapshot: TickSnapshot, result: TickResult) -> TickResult:
     """Attach read-only action hints and updated hint counters to a completed tick result."""
-    hints, hinted_counters = compute_action_hints(snapshot, result)
+    hints, hinted_counters = compute_action_hints(_utc_dt_snapshot(snapshot), result)
     return replace(result, action_hints=hints, counters=hinted_counters)
 
 
 def _observed_light_level_pct(
     light_actuators: tuple[ActuatorStateSnapshot, ...],
 ) -> float | None:
-    """Return the highest reported dim level among currently ON grow lights, preserving 0.0%."""
-    lit_levels = [100.0 if a.level_pct is None else a.level_pct for a in light_actuators if a.is_on]
+    """Return the highest finite dim level among currently ON grow lights, preserving 0.0%."""
+    lit_levels: list[float] = []
+    for act in light_actuators:
+        if not act.is_on:
+            continue
+        if act.level_pct is None:
+            lit_levels.append(100.0)
+        elif is_finite_number(act.level_pct):
+            lit_levels.append(min(100.0, max(0.0, float(act.level_pct))))
     return max(lit_levels) if lit_levels else None
 
 
-def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickContext:
-    """Derive all immutable per-tick signals, photoperiod timings, and safety events."""
+def _resolve_photoperiod_context(
+    snapshot: TickSnapshot,
+    *,
+    now: datetime,
+    raw_dt_seconds: float,
+    next_wakeup: datetime,
+) -> _PhotoperiodContext:
+    """Advance any active lights-on shift and derive photoperiod timings and boundary flags."""
     cfg = snapshot.config
     targets = snapshot.targets
-    now = snapshot.now_utc
-
-    raw_dt_seconds = compute_raw_dt_seconds(now, snapshot.counters.last_tick_utc)
-    # Cap integration dt at 10 min so long restarts do not spike counters; keep raw_dt for
-    # detecting photoperiod boundary crossings across outages.
-    dt_seconds = capped_tick_dt_seconds(snapshot)
-    next_wakeup = now + timedelta(seconds=DEFAULT_TICK_INTERVAL_SECONDS)
-
     updated_shift, completed_lights_on_time = advance_lights_on_shift(
         snapshot.counters.lights_on_shift,
         now_utc=now,
@@ -113,12 +229,10 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
             now_utc=now,
         )
     )
-    if (
-        updated_shift is not None
-        and updated_shift.next_step_at_utc is not None
-        and now < updated_shift.next_step_at_utc < next_wakeup
-    ):
-        next_wakeup = updated_shift.next_step_at_utc
+    if updated_shift is not None and updated_shift.next_step_at_utc is not None:
+        shift_step_utc = ensure_utc(updated_shift.next_step_at_utc)
+        if now < shift_step_utc < next_wakeup:
+            next_wakeup = shift_step_utc
 
     # Prefer DST-aware minutes_into_period when a split day/night schedule has local_dt;
     # fall back to wall-clock modulo for 0h/24h/locked schedules.
@@ -140,48 +254,65 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
         if (not photo_win.is_lights_on and has_effective_split)
         else None
     )
-
-    grow_metrics = zone_metrics(
-        snapshot,
-        is_lights_on=photo_win.is_lights_on,
-        minutes_into_period=photo_win.minutes_into_period,
+    return _PhotoperiodContext(
+        photo_win=photo_win,
+        next_light_transition_utc=next_light_transition_utc,
+        effective_hours_on=effective_hours_on,
+        crossed_lights_on=crossed_lights_on,
+        elapsed_since_lights_on_s=elapsed_since_lights_on_s,
+        elapsed_into_dark_s=elapsed_into_dark_s,
+        updated_shift=updated_shift,
+        completed_lights_on_time=completed_lights_on_time,
+        next_wakeup=next_wakeup,
     )
-    lung_metrics = (
-        compute_psychrometrics(
-            snapshot.lung_room.temperature_c,
-            snapshot.lung_room.relative_humidity_pct,
-            min_dew_point_spread_c=DEFAULT_MIN_DEW_POINT_SPREAD_C,
+
+
+def _resolve_tending_and_inspection(
+    snapshot: TickSnapshot,
+    *,
+    now: datetime,
+    photo_win: PhotoperiodWindow,
+    next_light_transition_utc: datetime | None,
+    next_wakeup: datetime,
+) -> _TendingInspectionContext:
+    """Resolve debounced contacts, tending pauses, inspection lighting, and sub-tick wakeups."""
+    cfg = snapshot.config
+    targets = snapshot.targets
+    window_delay_s = clamp_finite_float(
+        cfg.window_open_delay_seconds, minimum=0.0, maximum=_MAX_CONTACT_DEBOUNCE_SECONDS
+    )
+    door_delay_s = (
+        clamp_finite_float(
+            cfg.tent_door_open_delay_seconds, minimum=0.0, maximum=_MAX_CONTACT_DEBOUNCE_SECONDS
         )
-        if snapshot.lung_room is not None
-        and snapshot.lung_room.temperature_c is not None
-        and snapshot.lung_room.relative_humidity_pct is not None
-        else None
+        if cfg.auto_tending_enabled
+        else 0.0
     )
-
-    safety_events: list[SafetyEvent] = []
-    burp_ids = evaluate_curing_containers(snapshot.curing_containers, safety_events)
-
     debounced_lung_window_open, lung_win_wakeup = debounced_contact_open(
-        snapshot.lung_room,
+        _normalize_zone_contact_utc(snapshot.lung_room),
         now_utc=now,
-        delay_seconds=cfg.window_open_delay_seconds,
+        delay_seconds=window_delay_s,
     )
     debounced_tent_door_open, tent_door_wakeup = debounced_contact_open(
-        snapshot.growbox,
+        _normalize_zone_contact_utc(snapshot.growbox),
         now_utc=now,
-        delay_seconds=cfg.tent_door_open_delay_seconds if cfg.auto_tending_enabled else 0.0,
+        delay_seconds=door_delay_s,
     )
     for pending_wakeup in (lung_win_wakeup, tent_door_wakeup):
         if pending_wakeup is not None and pending_wakeup < next_wakeup:
             next_wakeup = pending_wakeup
 
-    last_door_open = snapshot.counters.last_door_open_utc
+    last_door_open = _opt_utc(snapshot.counters.last_door_open_utc)
     if debounced_tent_door_open:
         last_door_open = now
 
-    manual_maint_active = (
-        snapshot.maintenance_pause_until is not None and snapshot.maintenance_pause_until > now
-    )
+    maint_until = _opt_utc(snapshot.maintenance_pause_until)
+    manual_maint_active = maint_until is not None and maint_until > now
+    maint_just_expired = maint_until is not None and maint_until <= now
+    if maint_until is not None and now < maint_until < next_wakeup:
+        next_wakeup = maint_until
+
+    linger_s = clamp_finite_float(cfg.auto_tending_linger_seconds, minimum=0.0)
     # Restrict auto-tending to lights-on; dark openings still require explicit maintenance pause.
     auto_tending_active = (
         cfg.auto_tending_enabled
@@ -190,69 +321,79 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
             debounced_tent_door_open
             or (
                 last_door_open is not None
-                and 0.0 <= (now - last_door_open).total_seconds() <= cfg.auto_tending_linger_seconds
+                and 0.0 <= (now - last_door_open).total_seconds() <= linger_s
             )
         )
     )
     tending_active = manual_maint_active or auto_tending_active
 
-    # Photoperiod flowering dark periods must never be interrupted by inspection light.
+    # Read-only Advisor mode never engages inspection light; guarded flowering dark periods
+    # must never be interrupted by inspection light.
+    is_advisor = snapshot.operating_mode is OperatingMode.ADVISOR
+    insp_until = _opt_utc(snapshot.inspection_light_until)
     inspection_dark_blocked = targets.dark_period_light_leak_guard and not photo_win.is_lights_on
     inspection_dark_cancelled = (
-        snapshot.inspection_light_until is not None
-        and snapshot.inspection_light_until > now
-        and inspection_dark_blocked
+        not is_advisor and insp_until is not None and insp_until > now and inspection_dark_blocked
     )
     manual_inspection_active = (
-        snapshot.inspection_light_until is not None
-        and snapshot.inspection_light_until > now
+        not is_advisor
+        and insp_until is not None
+        and insp_until > now
         and not inspection_dark_blocked
     )
-    inspection_just_expired = (
-        snapshot.inspection_light_until is not None and snapshot.inspection_light_until <= now
-    )
-    if manual_inspection_active:
-        if (
-            snapshot.inspection_light_until is not None
-            and snapshot.inspection_light_until < next_wakeup
-        ):
-            next_wakeup = snapshot.inspection_light_until
-        # Wake at the lights-off boundary so inspection light is cut before dark starts.
-        if (
-            targets.dark_period_light_leak_guard
-            and next_light_transition_utc is not None
-            and now < next_light_transition_utc < next_wakeup
-        ):
-            next_wakeup = next_light_transition_utc
+    inspection_just_expired = not is_advisor and insp_until is not None and insp_until <= now
+    if manual_inspection_active and insp_until is not None and insp_until < next_wakeup:
+        next_wakeup = insp_until
+
     inspection_active = manual_inspection_active or (
-        tending_active and photo_win.is_lights_on and cfg.inspection_dim_enabled
+        not is_advisor and tending_active and photo_win.is_lights_on and cfg.inspection_dim_enabled
+    )
+    # Wake at the lights-off boundary so inspection lighting cuts cleanly before dark starts.
+    if (
+        inspection_active
+        and targets.dark_period_light_leak_guard
+        and next_light_transition_utc is not None
+        and now < next_light_transition_utc < next_wakeup
+    ):
+        next_wakeup = next_light_transition_utc
+
+    return _TendingInspectionContext(
+        last_door_open=last_door_open,
+        debounced_lung_window_open=debounced_lung_window_open,
+        tending_active=tending_active,
+        manual_maint_active=manual_maint_active,
+        maint_just_expired=maint_just_expired,
+        manual_inspection_active=manual_inspection_active,
+        inspection_just_expired=inspection_just_expired,
+        inspection_dark_cancelled=inspection_dark_cancelled,
+        inspection_active=inspection_active,
+        next_wakeup=next_wakeup,
     )
 
-    leak_detected = snapshot.growbox.leak_detected or (
-        snapshot.lung_room is not None and snapshot.lung_room.leak_detected
-    )
-    if leak_detected:
-        safety_events.append(
-            SafetyEvent(
-                code="water_leak_detected",
-                priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
-                message_key="emergency_water_leak_lockout",
-            )
-        )
 
-    light_actuators = by_role(snapshot.actuators, ActuatorRole.GROW_LIGHT)
-    current_light_pct = _observed_light_level_pct(light_actuators)
-    # P1/P0 thermal protection uses the canopy-first thermal channel (fallback upper -> lower).
+def _evaluate_light_decision_and_guards(
+    snapshot: TickSnapshot,
+    *,
+    photo: _PhotoperiodContext,
+    tending: _TendingInspectionContext,
+    light_actuators: tuple[ActuatorStateSnapshot, ...],
+    current_light_pct: float | None,
+    last_tick_utc: datetime | None,
+    safety_events: list[SafetyEvent],
+) -> LightScheduleDecision:
+    """Evaluate grow-light schedule and append P0/P1/P2 thermal, PPFD, power, and dark guards."""
+    cfg = snapshot.config
+    targets = snapshot.targets
+    # P1/P0 thermal protection uses the canopy-first thermal channel (fallback to fused temp).
     thermal_temp_c = (
         snapshot.growbox.thermal_temperature_c
         if snapshot.growbox.thermal_temperature_c is not None
         else snapshot.growbox.temperature_c
     )
-
     light_decision = evaluate_light_schedule(
-        photo_win,
+        photo.photo_win,
         LightScheduleParams(
-            hours_on=effective_hours_on,
+            hours_on=photo.effective_hours_on,
             lock_light_off=targets.lock_light_off,
             canopy_temp_c=thermal_temp_c,
             min_dim_percent=cfg.min_dim_percent,
@@ -265,7 +406,7 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
             ppfd_target_dim_pct=snapshot.counters.ppfd_target_dim_pct,
             # Freeze closed-loop PPFD on door contact or active P3 heat-limited light dimming.
             freeze_ppfd_loop=(
-                tending_active
+                tending.tending_active
                 or snapshot.growbox.contact_open
                 or (
                     cfg.heat_limited_light_max_cut_pct > 0.0
@@ -279,7 +420,9 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
             thermal_shutoff_latched=snapshot.counters.thermal_shutoff_latched,
             thermal_shutoff_recovery_hysteresis_c=cfg.thermal_shutoff_recovery_hysteresis_c,
             missing_temp_light_cap_pct=cfg.missing_temp_light_cap_pct,
-            inspection_dim_pct=(cfg.inspection_light_dim_pct if inspection_active else None),
+            inspection_dim_pct=(
+                cfg.inspection_light_dim_pct if tending.inspection_active else None
+            ),
             dark_period_light_leak_guard=targets.dark_period_light_leak_guard,
         ),
     )
@@ -318,25 +461,99 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
             )
         )
 
-    maint_just_expired = (
-        snapshot.maintenance_pause_until is not None and snapshot.maintenance_pause_until <= now
-    )
-    phase_just_changed = snapshot.counters.phase_started_at is not None and (
-        snapshot.counters.last_tick_utc is None
-        or snapshot.counters.last_tick_utc < snapshot.counters.phase_started_at
+    phase_started_utc = _opt_utc(snapshot.counters.phase_started_at)
+    phase_just_changed = phase_started_utc is not None and (
+        last_tick_utc is None or last_tick_utc < phase_started_utc
     )
     if snapshot.operating_mode is not OperatingMode.STANDBY:
         append_light_power_and_dark_guards(
             snapshot=snapshot,
-            photo_win=photo_win,
+            photo_win=photo.photo_win,
             light_actuators=light_actuators,
             light_decision=light_decision,
-            manual_maint_active=manual_maint_active,
-            inspection_just_expired=inspection_just_expired,
-            maint_just_expired=maint_just_expired,
+            manual_maint_active=tending.manual_maint_active,
+            inspection_just_expired=tending.inspection_just_expired,
+            maint_just_expired=tending.maint_just_expired,
             phase_just_changed=phase_just_changed,
             safety_events=safety_events,
         )
+    return light_decision
+
+
+def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickContext:
+    """Derive all immutable per-tick signals, photoperiod timings, and safety events."""
+    safe_growbox = _sanitize_zone_env(snapshot.growbox)
+    safe_lung = _sanitize_zone_env(snapshot.lung_room) if snapshot.lung_room is not None else None
+    if safe_growbox is not snapshot.growbox or safe_lung is not snapshot.lung_room:
+        snapshot = replace(snapshot, growbox=safe_growbox, lung_room=safe_lung)
+    targets = snapshot.targets
+    dt_snapshot = _utc_dt_snapshot(snapshot)
+    now = dt_snapshot.now_utc
+    last_tick_utc = dt_snapshot.counters.last_tick_utc
+
+    raw_dt_seconds = compute_raw_dt_seconds(now, last_tick_utc)
+    # Cap integration dt at 10 min so long restarts do not spike counters; keep raw_dt for
+    # detecting photoperiod boundary crossings across outages.
+    dt_seconds = capped_tick_dt_seconds(dt_snapshot)
+    default_wakeup = now + timedelta(seconds=DEFAULT_TICK_INTERVAL_SECONDS)
+
+    photo = _resolve_photoperiod_context(
+        snapshot,
+        now=now,
+        raw_dt_seconds=raw_dt_seconds,
+        next_wakeup=default_wakeup,
+    )
+    grow_metrics = zone_metrics(
+        snapshot,
+        is_lights_on=photo.photo_win.is_lights_on,
+        minutes_into_period=photo.photo_win.minutes_into_period,
+    )
+    lung_metrics = (
+        compute_psychrometrics(
+            snapshot.lung_room.temperature_c,
+            snapshot.lung_room.relative_humidity_pct,
+            min_dew_point_spread_c=DEFAULT_MIN_DEW_POINT_SPREAD_C,
+        )
+        if snapshot.lung_room is not None
+        and snapshot.lung_room.temperature_c is not None
+        and snapshot.lung_room.relative_humidity_pct is not None
+        else None
+    )
+
+    safety_events: list[SafetyEvent] = []
+    burp_ids = evaluate_curing_containers(snapshot.curing_containers, safety_events)
+
+    tending = _resolve_tending_and_inspection(
+        snapshot,
+        now=now,
+        photo_win=photo.photo_win,
+        next_light_transition_utc=photo.next_light_transition_utc,
+        next_wakeup=photo.next_wakeup,
+    )
+
+    leak_detected = snapshot.growbox.leak_detected or (
+        snapshot.lung_room is not None and snapshot.lung_room.leak_detected
+    )
+    if leak_detected:
+        safety_events.append(
+            SafetyEvent(
+                code="water_leak_detected",
+                priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+                message_key="emergency_water_leak_lockout",
+            )
+        )
+
+    light_actuators = by_role(snapshot.actuators, ActuatorRole.GROW_LIGHT)
+    current_light_pct = _observed_light_level_pct(light_actuators)
+    light_decision = _evaluate_light_decision_and_guards(
+        snapshot,
+        photo=photo,
+        tending=tending,
+        light_actuators=light_actuators,
+        current_light_pct=current_light_pct,
+        last_tick_utc=last_tick_utc,
+        safety_events=safety_events,
+    )
 
     empty_tank_actuator_ids = (
         check_empty_tank_wattage(snapshot.actuators, now, safety_events)
@@ -346,32 +563,67 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
     return TickContext(
         snapshot=snapshot,
         growbox_id=growbox_id,
-        photo_win=photo_win,
+        photo_win=photo.photo_win,
         light_actuators=light_actuators,
         light_decision=light_decision,
         current_light_pct=current_light_pct,
         grow_metrics=grow_metrics,
         lung_metrics=lung_metrics,
         dt_seconds=dt_seconds,
-        crossed_lights_on=crossed_lights_on,
-        elapsed_since_lights_on_s=elapsed_since_lights_on_s,
-        elapsed_into_dark_s=elapsed_into_dark_s,
-        last_door_open=last_door_open,
-        debounced_lung_window_open=debounced_lung_window_open,
-        tending_active=tending_active,
-        manual_maint_active=manual_maint_active,
-        manual_inspection_active=manual_inspection_active,
-        inspection_just_expired=inspection_just_expired,
-        inspection_dark_cancelled=inspection_dark_cancelled,
+        crossed_lights_on=photo.crossed_lights_on,
+        elapsed_since_lights_on_s=photo.elapsed_since_lights_on_s,
+        elapsed_into_dark_s=photo.elapsed_into_dark_s,
+        last_door_open=tending.last_door_open,
+        debounced_lung_window_open=tending.debounced_lung_window_open,
+        tending_active=tending.tending_active,
+        manual_maint_active=tending.manual_maint_active,
+        manual_inspection_active=tending.manual_inspection_active,
+        inspection_just_expired=tending.inspection_just_expired,
+        inspection_dark_cancelled=tending.inspection_dark_cancelled,
         leak_detected=leak_detected,
         empty_tank_actuator_ids=empty_tank_actuator_ids,
         burp_ids=burp_ids,
-        next_wakeup=next_wakeup,
-        next_light_transition_utc=next_light_transition_utc,
+        next_wakeup=tending.next_wakeup,
+        next_light_transition_utc=photo.next_light_transition_utc,
         safety_events=tuple(safety_events),
-        updated_lights_on_shift=updated_shift,
-        completed_lights_on_time=completed_lights_on_time,
+        updated_lights_on_shift=photo.updated_shift,
+        completed_lights_on_time=photo.completed_lights_on_time,
     )
+
+
+def _standby_inspection_light_spec(
+    ctx: TickContext,
+) -> tuple[bool, float, PriorityTier, str] | None:
+    """Return ``(turn_on, level_pct, priority, reason_key)`` for Standby inspection light."""
+    if ctx.manual_inspection_active:
+        if ctx.leak_detected:
+            return (
+                False,
+                0.0,
+                PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+                "emergency_leak_lockout",
+            )
+        return (
+            ctx.light_decision.turn_on,
+            ctx.light_decision.level_pct,
+            ctx.light_decision.priority,
+            ctx.light_decision.reason_key,
+        )
+    if ctx.inspection_dark_cancelled:
+        return (
+            False,
+            0.0,
+            PriorityTier.P1_CROP_AND_MOLD_GUARD,
+            "dark_period_light_leak_guard",
+        )
+    if ctx.inspection_just_expired:
+        return (
+            False,
+            0.0,
+            PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+            "inspection_light_expired",
+        )
+    return None
 
 
 def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
@@ -392,45 +644,23 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
             )
             for valve in by_role(snapshot.actuators, ActuatorRole.IRRIGATION_VALVE)
         )
-    standby_insp_allowed = ctx.manual_inspection_active and not ctx.leak_detected
-    standby_insp_leak_cancel = ctx.manual_inspection_active and ctx.leak_detected
-    if ctx.light_actuators and (
-        standby_insp_allowed
-        or standby_insp_leak_cancel
-        or ctx.inspection_just_expired
-        or ctx.inspection_dark_cancelled
-    ):
+    light_spec = _standby_inspection_light_spec(ctx)
+    if ctx.light_actuators and light_spec is not None:
+        turn_on, level_pct, priority, reason_key = light_spec
         standby_cmd_list.extend(
             ActuatorCommand(
                 actuator_id=light.actuator_id,
                 role=ActuatorRole.GROW_LIGHT,
-                turn_on=ctx.light_decision.turn_on if standby_insp_allowed else False,
-                level_pct=ctx.light_decision.level_pct if standby_insp_allowed else 0.0,
-                priority=(
-                    ctx.light_decision.priority
-                    if standby_insp_allowed
-                    else PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
-                    if standby_insp_leak_cancel
-                    else PriorityTier.P1_CROP_AND_MOLD_GUARD
-                    if ctx.inspection_dark_cancelled
-                    else PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
-                ),
-                reason_key=(
-                    ctx.light_decision.reason_key
-                    if standby_insp_allowed
-                    else "emergency_leak_lockout"
-                    if standby_insp_leak_cancel
-                    else "dark_period_light_leak_guard"
-                    if ctx.inspection_dark_cancelled
-                    else "inspection_light_expired"
-                ),
+                turn_on=turn_on,
+                level_pct=level_pct,
+                priority=priority,
+                reason_key=reason_key,
             )
             for light in ctx.light_actuators
         )
 
-    standby_insp_on = (
-        standby_insp_allowed and bool(ctx.light_actuators) and ctx.light_decision.turn_on
-    )
+    standby_commands = deduplicate_commands(standby_cmd_list)
+    standby_insp_on = bool(ctx.light_actuators and light_spec is not None and light_spec[0])
     standby_live_light_on = (
         standby_insp_on
         or any(a.is_on for a in ctx.light_actuators)
@@ -471,36 +701,35 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
         and updated_counters.drying_equilibrium_hours >= DEFAULT_DRYING_EQUILIBRIUM_HOURS
     )
     thermal_insp_cutoff = ctx.manual_inspection_active and ctx.light_decision.thermal_shutoff_active
-    standby_status = (
-        ControllerStatus.EMERGENCY_LEAK_LOCKOUT
-        if ctx.leak_detected
-        else ControllerStatus.EMERGENCY_THERMAL_CUTOFF
-        if thermal_insp_cutoff
-        else ControllerStatus.INSPECTION_LIGHT
-        if standby_insp_on
-        else ControllerStatus.STANDBY
-    )
-    standby_reason = (
-        "water_leak_detected"
-        if ctx.leak_detected
-        else "critical_over_temperature"
-        if thermal_insp_cutoff
-        else "inspection_light_active"
-        if standby_insp_on
-        else "standby_monitoring"
-    )
-    standby_prio = (
-        PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
-        if (ctx.leak_detected or thermal_insp_cutoff)
-        else PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
-        if standby_insp_on
-        else PriorityTier.P4_COMFORT_AND_EFFICIENCY
-    )
+    if ctx.leak_detected:
+        standby_status, standby_reason, standby_prio = (
+            ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
+            "water_leak_detected",
+            PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+        )
+    elif thermal_insp_cutoff:
+        standby_status, standby_reason, standby_prio = (
+            ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
+            "critical_over_temperature",
+            PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+        )
+    elif standby_insp_on:
+        standby_status, standby_reason, standby_prio = (
+            ControllerStatus.INSPECTION_LIGHT,
+            "inspection_light_active",
+            PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+        )
+    else:
+        standby_status, standby_reason, standby_prio = (
+            ControllerStatus.STANDBY,
+            "standby_monitoring",
+            PriorityTier.P4_COMFORT_AND_EFFICIENCY,
+        )
     standby_result = TickResult(
         status=standby_status,
         reason_key=standby_reason,
         active_priority=standby_prio,
-        commands=tuple(standby_cmd_list),
+        commands=standby_commands,
         safety_events=tuple(ctx.safety_events),
         next_wakeup_utc=ctx.next_wakeup,
         counters=updated_counters,
@@ -514,7 +743,7 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
         ),
         is_lights_on=standby_insp_on or ctx.photo_win.is_lights_on,
         next_light_transition_utc=ctx.next_light_transition_utc,
-        planned_commands=tuple(standby_cmd_list),
+        planned_commands=standby_commands,
         drying_equilibrium_reached=standby_drying_eq,
         active_moisture_intervention=standby_moisture_on,
         curing_burp_container_ids=ctx.burp_ids,
@@ -527,6 +756,7 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
 def _resolve_observed_operating_state(
     ctx: TickContext,
     plan: ClimatePlanResult,
+    planned_commands: tuple[ActuatorCommand, ...],
 ) -> tuple[bool, float, bool, bool]:
     """Return actual actuator state in Advisor mode (no dispatch) or planned state in Autopilot."""
     snapshot = ctx.snapshot
@@ -551,15 +781,18 @@ def _resolve_observed_operating_state(
         )
         return observed_light_on, observed_light_level, observed_exhaust_on, observed_moisture_on
 
+    now_utc = ensure_utc(snapshot.now_utc)
     observed_exhaust_on = any(
-        c.role is ActuatorRole.EXHAUST_FAN and c.turn_on and (c.level_pct or 0.0) > 0.0
-        for c in plan.commands
+        c.role is ActuatorRole.EXHAUST_FAN
+        and c.turn_on
+        and (c.level_pct is None or c.level_pct > 0.0)
+        for c in planned_commands
     )
     # Count both controller-commanded and manually-held/excluded active moisture appliances.
     observed_moisture_on = plan.active_moisture_intervention or any(
         a.role in (ActuatorRole.HUMIDIFIER, ActuatorRole.DEHUMIDIFIER)
         and a.is_on
-        and a.is_held_or_excluded(snapshot.now_utc)
+        and _is_held_or_excluded(a, now_utc)
         for a in snapshot.actuators
     )
     return (
@@ -585,11 +818,12 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         return _evaluate_standby_tick(ctx)
 
     plan = compute_climate_and_fan_plan(ctx)
+    planned_commands = deduplicate_commands(plan.commands)
     # Skip power-fault checks in Advisor mode since planned commands are not dispatched.
     power_fault_events = (
         evaluate_actuator_power_faults(
             snapshot.actuators,
-            plan.commands,
+            planned_commands,
             snapshot.now_utc,
             zone=ZoneKind.GROWBOX,
         )
@@ -599,7 +833,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
     all_safety_events = (*ctx.safety_events, *plan.safety_events, *power_fault_events)
 
     observed_light_on, observed_light_level, observed_exhaust_on, observed_moisture_on = (
-        _resolve_observed_operating_state(ctx, plan)
+        _resolve_observed_operating_state(ctx, plan, planned_commands)
     )
     is_advisor = snapshot.operating_mode is OperatingMode.ADVISOR
     prev_c = snapshot.counters
@@ -631,10 +865,12 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
 
     if is_advisor:
         recommendation: str | None = format_advisor_summary(
-            plan.status, plan.headline_reason, plan.commands
+            plan.status, plan.headline_reason, planned_commands
         )
         # Safety invariant: Advisor still dispatches P0 shutoffs (cutoffs only, never turn-on).
-        dispatched_commands = tuple(
+        # Filter raw plan.commands before dedup so a P0 heater cutoff on a shared combo HVAC unit
+        # is never masked by a P0 cooler turn-on that Advisor cannot dispatch.
+        dispatched_commands = deduplicate_commands(
             c
             for c in plan.commands
             if c.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and not c.turn_on
@@ -648,7 +884,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         )
     else:
         recommendation = None
-        dispatched_commands = plan.commands
+        dispatched_commands = planned_commands
         result_status = plan.status
 
     tick_result = TickResult(
@@ -665,7 +901,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         lung_room_demand=plan.lung_demand,
         is_lights_on=ctx.photo_win.is_lights_on,
         next_light_transition_utc=ctx.next_light_transition_utc,
-        planned_commands=plan.commands,
+        planned_commands=planned_commands,
         drying_equilibrium_reached=drying_eq,
         active_moisture_intervention=observed_moisture_on,
         curing_burp_container_ids=ctx.burp_ids,
@@ -675,4 +911,4 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         capacity_states=plan.capacity_states,
         completed_lights_on_time=ctx.completed_lights_on_time,
     )
-    return _finalize_tick_result(snapshot, tick_result)
+    return _finalize_tick_result(ctx.snapshot, tick_result)

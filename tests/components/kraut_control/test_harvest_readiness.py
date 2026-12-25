@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, time, timedelta
+import math
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from pathlib import Path
 from types import MappingProxyType
 from zoneinfo import ZoneInfo
@@ -997,3 +998,210 @@ async def test_coordinator_harvest_readiness_uses_projected_later_shift_transiti
     assert ev_after.slot_window.window_end_utc == datetime(2026, 6, 15, 6, 30, tzinfo=UTC)
     assert ev_after.slot_window.is_open_now is True
     assert ev_after.slot_window.minutes_until_close == 25.0
+
+
+def test_trichome_trend_timestamp_normalization_exact_eta_and_clamping() -> None:
+    """Verify mixed timestamps, exact integer-day ETA, non-negative zero rate, and clamping."""
+    berlin = ZoneInfo("Europe/Berlin")
+    t0_naive = datetime(2026, 6, 1, 10, 0)
+    t1_berlin = datetime(2026, 6, 8, 12, 0, tzinfo=berlin)  # 10:00 UTC (+7 days)
+
+    # Exact 7-day slope: +20% maturity over 7d with 20% remaining must estimate 7 days (not 8).
+    exact_mature = evaluate_trichome_trend(
+        [
+            TrichomeSample(t1_berlin, 57, 40, 55, 5),
+            TrichomeSample(t0_naive, 50, 60, 40, 0),
+        ]
+    )
+    assert exact_mature.latest_timestamp_utc == datetime(2026, 6, 8, 10, 0, tzinfo=UTC)
+    assert exact_mature.estimated_days_to_target == 7
+
+    # Exact 7-day amber slope: +5% amber over 7d with 5% left to 15% must estimate 7 days (not 8).
+    exact_amber = evaluate_trichome_trend(
+        [
+            TrichomeSample(t0_naive, 55, 25, 70, 5),
+            TrichomeSample(t1_berlin, 62, 25, 65, 10),
+        ]
+    )
+    assert exact_amber.stage == "approaching"
+    assert exact_amber.estimated_days_to_target == 7
+
+    # Tiny negative amber delta rounding to zero must emit +0.0 (never -0.0).
+    t_base = datetime(2026, 6, 1, 10, 0, tzinfo=UTC)
+    tiny_neg = evaluate_trichome_trend(
+        [
+            TrichomeSample(t_base, 40, 30, 60, 10),
+            TrichomeSample(t_base + timedelta(days=250), 290, 30, 61, 9),
+        ]
+    )
+    assert tiny_neg.amber_rate_pct_per_day == 0.0
+    assert math.copysign(1.0, tiny_neg.amber_rate_pct_per_day) == 1.0
+
+    # Out-of-bounds percentages and non-positive run_day are clamped cleanly.
+    clamped = evaluate_trichome_trend(
+        [TrichomeSample(datetime(2026, 6, 1, 10, 0, tzinfo=UTC), 0, -10, 120, -5)]
+    )
+    assert clamped.latest_clear_pct == 0
+    assert clamped.latest_cloudy_pct == 100
+    assert clamped.latest_amber_pct == 0
+    assert clamped.latest_run_day == 1
+    assert clamped.stage == "peak_window"
+
+
+def test_harvest_slot_dst_edge_cases_and_subsecond_guards() -> None:
+    """Verify pre-midnight DST gaps, fold normalization, huge window_minutes, and sub-second dark."""
+    nuuk = ZoneInfo("America/Nuuk")
+    berlin = ZoneInfo("Europe/Berlin")
+
+    # Pre-midnight DST spring-forward gap (America/Nuuk 2026-03-28 22:59 -> 2026-03-29 00:00)
+    # At 2026-03-29 01:00 (-01:00) with lights_on=23:30 and 23.5h on, current cycle is 23h.
+    nuuk_local = datetime(2026, 3, 29, 1, 0, tzinfo=nuuk)
+    nuuk_slot = evaluate_harvest_slot_window(
+        preference=HARVEST_SLOT_END_OF_DARK,
+        now_utc=nuuk_local.astimezone(UTC),
+        local_dt=nuuk_local,
+        lights_on_time=time(23, 30),
+        hours_on=23.5,
+    )
+    assert nuuk_slot.is_available is True
+    assert nuuk_slot.window_start_utc == datetime(2026, 3, 30, 23, 0, tzinfo=nuuk).astimezone(UTC)
+    assert nuuk_slot.window_end_utc == datetime(2026, 3, 30, 23, 30, tzinfo=nuuk).astimezone(UTC)
+
+    # Fall-back repeated hour (2026-10-25 02:15 CEST fold=0 vs CET fold=1) with lights_on=03:30
+    fold0 = datetime(2026, 10, 25, 2, 15, fold=0, tzinfo=berlin)
+    fold1 = datetime(2026, 10, 25, 2, 15, fold=1, tzinfo=berlin)
+    slot_fold0 = evaluate_harvest_slot_window(
+        preference=HARVEST_SLOT_END_OF_DARK,
+        now_utc=fold0.astimezone(UTC),
+        local_dt=fold0,
+        lights_on_time=time(3, 30),
+        hours_on=12.0,
+    )
+    slot_fold1 = evaluate_harvest_slot_window(
+        preference=HARVEST_SLOT_END_OF_DARK,
+        now_utc=fold1.astimezone(UTC),
+        local_dt=fold1,
+        lights_on_time=time(3, 30),
+        hours_on=12.0,
+    )
+    assert slot_fold0.is_open_now is False
+    assert slot_fold0.minutes_until_open == 15.0
+    assert slot_fold1.is_open_now is True
+    assert slot_fold1.minutes_until_close == 75.0
+
+    # Spring-forward followed by fall-back with fold=1 on lights_on_time must normalize to fold=0.
+    class _SpringThenFallTz(tzinfo):
+        def utcoffset(self, dt: datetime | None) -> timedelta:
+            if dt is None or dt.date() <= date(2026, 6, 14):
+                return timedelta(0)
+            if dt.date() == date(2026, 6, 15):
+                return timedelta(hours=1)
+            return timedelta(0) if dt.fold else timedelta(hours=1)
+
+        def dst(self, dt: datetime | None) -> timedelta:
+            return timedelta(0)
+
+        def tzname(self, dt: datetime | None) -> str:
+            return "SF"
+
+    sf_tz = _SpringThenFallTz()
+    sf_local = datetime(2026, 6, 14, 12, 0, tzinfo=sf_tz)
+    sf_slot = evaluate_harvest_slot_window(
+        preference=HARVEST_SLOT_END_OF_DARK,
+        now_utc=sf_local.astimezone(UTC),
+        local_dt=sf_local,
+        lights_on_time=time(2, 30, fold=1),
+        hours_on=23.5,
+    )
+    assert sf_slot.is_available is True
+    assert sf_slot.window_start_utc == datetime(2026, 6, 16, 1, 0, tzinfo=UTC)
+    assert sf_slot.window_end_utc == datetime(2026, 6, 16, 1, 30, tzinfo=UTC)
+
+    # Back-to-back 23h days with hours_on=23.5 leave no dark interval -> unavailable slot.
+    class _ConsecutiveSpringTz(tzinfo):
+        def utcoffset(self, dt: datetime | None) -> timedelta:
+            if dt is None or dt.date() <= date(2026, 6, 14):
+                return timedelta(0)
+            if dt.date() == date(2026, 6, 15):
+                return timedelta(hours=1)
+            return timedelta(hours=2)
+
+        def dst(self, dt: datetime | None) -> timedelta:
+            return timedelta(0)
+
+        def tzname(self, dt: datetime | None) -> str:
+            return "CS"
+
+    cs_tz = _ConsecutiveSpringTz()
+    cs_local = datetime(2026, 6, 14, 12, 0, tzinfo=cs_tz)
+    cs_slot = evaluate_harvest_slot_window(
+        preference=HARVEST_SLOT_END_OF_DARK,
+        now_utc=cs_local.astimezone(UTC),
+        local_dt=cs_local,
+        lights_on_time=time(6, 0),
+        hours_on=23.5,
+    )
+    assert cs_slot.is_available is False
+
+    # Huge window_minutes clamps cleanly to dark_duration without OverflowError.
+    naive_now = datetime(2026, 6, 15, 10, 0)
+    huge_slot = evaluate_harvest_slot_window(
+        preference=HARVEST_SLOT_END_OF_DARK,
+        now_utc=naive_now,
+        local_dt=None,
+        lights_on_time=time(6, 0),
+        hours_on=12.0,
+        window_minutes=10**12,
+    )
+    assert huge_slot.is_available is True
+    assert huge_slot.window_start_utc == datetime(2026, 6, 15, 18, 0, tzinfo=UTC)
+    assert huge_slot.window_end_utc == datetime(2026, 6, 16, 6, 0, tzinfo=UTC)
+
+    # Fractional-second dark period ceils slot_start into dark; sub-second dark is unavailable.
+    now_utc = datetime(2026, 6, 15, 10, 0, tzinfo=UTC)
+    frac_slot = evaluate_harvest_slot_window(
+        preference=HARVEST_SLOT_END_OF_DARK,
+        now_utc=now_utc,
+        local_dt=now_utc,
+        lights_on_time=time(6, 0),
+        hours_on=23.999,
+    )
+    assert frac_slot.is_available is True
+    assert frac_slot.window_start_utc == datetime(2026, 6, 16, 5, 59, 57, tzinfo=UTC)
+    assert frac_slot.window_end_utc == datetime(2026, 6, 16, 6, 0, 0, tzinfo=UTC)
+
+    subsec_slot = evaluate_harvest_slot_window(
+        preference=HARVEST_SLOT_END_OF_DARK,
+        now_utc=now_utc,
+        local_dt=now_utc,
+        lights_on_time=time(6, 0),
+        hours_on=23.9999,
+    )
+    assert subsec_slot.is_available is False
+
+
+def test_drying_readiness_rejects_non_finite_and_implausible_sensors() -> None:
+    """Out-of-range, non-finite, or zero-RH sensor faults must never fabricate readiness states."""
+    for bad_rh in (float("nan"), float("inf"), float("-inf"), -5.0, 0.0, 120.0):
+        res = evaluate_drying_readiness(has_lung_room=True, room_temp_c=19.0, room_rh_pct=bad_rh)
+        assert res.status == "unavailable"
+        assert res.temp_c == 19.0
+        assert res.rh_pct is None
+
+    for bad_temp in (float("nan"), float("inf"), float("-inf"), -50.0, 90.0):
+        res = evaluate_drying_readiness(has_lung_room=True, room_temp_c=bad_temp, room_rh_pct=58.0)
+        assert res.status == "unavailable"
+        assert res.temp_c is None
+        assert res.rh_pct == 58.0
+
+    # Valid hazard on one sensor still warns even when the other sensor reports a fault value.
+    warm_only = evaluate_drying_readiness(has_lung_room=True, room_temp_c=24.0, room_rh_pct=-5.0)
+    assert warm_only.status == "warm"
+    assert warm_only.temp_c == 24.0
+    assert warm_only.rh_pct is None
+
+    # Negative-zero temperature rounds to +0.0.
+    cold_zero = evaluate_drying_readiness(has_lung_room=True, room_temp_c=-0.04, room_rh_pct=58.0)
+    assert cold_zero.status == "cold"
+    assert cold_zero.temp_c == 0.0
+    assert math.copysign(1.0, cold_zero.temp_c) == 1.0

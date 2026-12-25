@@ -538,10 +538,104 @@ def test_format_unit_localized_time_units_and_thousands() -> None:
         assert format_unit(val, unit, "en", decimals=0) == expected_en
         assert format_unit(val, unit, "de", decimals=0) == expected_de
 
-    # 4-digit numbers with decimals=0 use locale thousands grouping; fractional decimals keep format_number
+    # 4-digit numbers with decimals=0 use locale thousands grouping and typographic minus;
+    # fractional decimals keep format_number
     assert format_unit(1200, "h", "en", decimals=0) == "1,200 h"
     assert format_unit(1200, "h", "de", decimals=0) == "1.200\u00a0Std."
-    assert format_unit(-1500, "s/d", "de", decimals=0) == "-1.500\u00a0s/T."
+    assert format_unit(999.6, "h", "en", decimals=0) == "1,000 h"
+    assert format_unit(-999.6, "h", "de", decimals=0) == "−1.000\u00a0Std."
+    assert format_unit(-1500, "s/d", "de", decimals=0) == "−1.500\u00a0s/T."
+    assert format_unit(-999, "s/d", "de", decimals=0) == "−999\u00a0s/T."
     assert format_unit(999, "h", "de", decimals=0) == "999\u00a0Std."
     assert format_unit(1250.5, "W", "en", decimals=1) == "1250.5 W"
     assert format_unit(1250.5, "W", "de", decimals=1) == "1250,5\u00a0W"
+
+
+def test_i18n_edge_cases_normalization_catalog_loading_placeholders_and_numbers(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify catalog loading, fallback chains, placeholder safety, and numeric edge cases."""
+    from types import MappingProxyType
+
+    from custom_components.kraut_control import i18n as i18n_mod
+
+    # Normalization: fast-path loaded codes, whitespace/uppercase, whitespace-only, regional match
+    assert normalize_language("de") == "de"
+    assert normalize_language("en") == "en"
+    assert normalize_language(" DE ") == "de"
+    assert normalize_language("   ") == DEFAULT_LOCALE
+
+    # Placeholder safety: braces in param values, extra unused keys, missing keys, positional-only
+    assert t("en", "dashboard.cockpit", name="Tent {1}") == "Tent {1} · Cockpit"
+    assert t("en", "dashboard.cockpit", name="Tent 1", unused="ignored") == "Tent 1 · Cockpit"
+    with pytest.raises(KeyError):
+        t("en", "dashboard.cockpit", wrong="x")
+    assert t_or("en", "missing.key", "raw {literal}") == "raw {literal}"
+    assert (
+        t_or(
+            "en",
+            "missing.key",
+            "k={key} l={language} d={default}",
+            key="a",
+            language="b",
+            default="c",
+        )
+        == "k=a l=b d=c"
+    )
+
+    # Negative values, -0 normalization, and non-finite guards across all numeric formatters
+    assert format_number(-0.0, "de") == "0"
+    assert format_number(-0.04, "de") == "0"
+    assert format_number(-0.001, "de", decimals=2) == "0,00"
+    assert format_number(-0.4, "en", decimals=0) == "0"
+    assert format_number(0.0, "de", decimals=2) == "0,00"
+    assert format_number(-1.5, "de") == "−1,5"
+    assert format_number(-2.0, "en") == "−2"
+    assert format_number(-1.5, "de", decimals=1) == "−1,5"
+    assert format_int(-1500, "en") == "−1,500"
+    assert format_int(-1500, "de") == "−1.500"
+    assert format_int(-0.4, "de") == "0"
+    assert format_band(-2.0, -1.5, "de") == "−2–−1,5"
+
+    for non_finite in (float("nan"), float("inf"), float("-inf")):
+        assert format_number(non_finite, "en") == "—"
+        assert format_number(non_finite, "de", decimals=1) == "—"
+        assert format_band(non_finite, 1.0, "en") == "—"
+        assert format_band(1.0, non_finite, "de") == "—"
+        assert format_percent(non_finite, "de") == "—"
+        assert format_unit(non_finite, "h", "en", decimals=0) == "—"
+        assert format_unit(non_finite, "°C", "de", decimals=1) == "—"
+        assert format_int(non_finite, "en") == "—"
+
+    # _load_catalogs skips non-dict JSON, strips JS-only sections, normalizes stems, deep-freezes
+    (tmp_path / "en.json").write_text(
+        json.dumps(
+            {
+                "nav_card": {"ignored": "js only"},
+                "section": {"msg": "Hello", "items": ["a", {"nested": "v"}], "bad_list": [1, "x"]},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "pt_BR.json").write_text(
+        json.dumps({"section": {"only_pt": "Olá"}}),
+        encoding="utf-8",
+    )
+    (tmp_path / "invalid.json").write_text(json.dumps(["not", "a", "dict"]), encoding="utf-8")
+
+    monkeypatch.setattr(i18n_mod, "_LOCALE_DIR", tmp_path)
+    loaded = i18n_mod._load_catalogs()
+    assert set(loaded) == {"en", "pt-br"}
+    assert "nav_card" not in loaded["en"]
+    assert isinstance(loaded["en"]["section"], MappingProxyType)
+    assert isinstance(loaded["en"]["section"]["items"], tuple)
+    assert isinstance(loaded["en"]["section"]["items"][1], MappingProxyType)
+
+    # Regional exact match, fallback to DEFAULT_LOCALE on missing key, and non-str list rejection
+    monkeypatch.setattr(i18n_mod, "_CATALOGS", loaded)
+    assert normalize_language("pt_BR") == "pt-br"
+    assert t("pt-BR", "section.only_pt") == "Olá"
+    assert t("pt-BR", "section.msg") == "Hello"
+    with pytest.raises(KeyError):
+        t_list("en", "section.bad_list")

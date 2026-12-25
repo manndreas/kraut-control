@@ -237,6 +237,11 @@ class VentilationRecoveryType(StrEnum):
     ENTHALPY = "enthalpy"
 
 
+def _is_finite_number(value: object) -> bool:
+    """Return True for finite real numbers, excluding ``bool``."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
 @dataclass(frozen=True, slots=True)
 class RangeBand:
     """Closed target interval ``[low, high]``."""
@@ -245,8 +250,8 @@ class RangeBand:
     high: float
 
     def __post_init__(self) -> None:
-        if not (math.isfinite(self.low) and math.isfinite(self.high)):
-            msg = f"RangeBand bounds ({self.low}, {self.high}) must be finite"
+        if not (_is_finite_number(self.low) and _is_finite_number(self.high)):
+            msg = f"RangeBand bounds ({self.low!r}, {self.high!r}) must be finite numbers"
             raise ValueError(msg)
         if self.low > self.high:
             msg = f"RangeBand low ({self.low}) must be <= high ({self.high})"
@@ -259,6 +264,9 @@ class RangeBand:
 
     def signed_error(self, value: float) -> float:
         """Return ``0.0`` inside band, negative below ``low``, positive above ``high``."""
+        if not _is_finite_number(value):
+            msg = f"RangeBand.signed_error value ({value!r}) must be a finite number"
+            raise ValueError(msg)
         if value < self.low:
             return value - self.low
         if value > self.high:
@@ -269,6 +277,18 @@ class RangeBand:
         self, delta: float, *, floor: float | None = None, ceiling: float | None = None
     ) -> RangeBand:
         """Return a shifted band optionally clamped to ``[floor, ceiling]``."""
+        if not _is_finite_number(delta):
+            msg = f"RangeBand.shifted delta ({delta!r}) must be a finite number"
+            raise ValueError(msg)
+        if floor is not None and not _is_finite_number(floor):
+            msg = f"RangeBand.shifted floor ({floor!r}) must be a finite number"
+            raise ValueError(msg)
+        if ceiling is not None and not _is_finite_number(ceiling):
+            msg = f"RangeBand.shifted ceiling ({ceiling!r}) must be a finite number"
+            raise ValueError(msg)
+        if floor is not None and ceiling is not None and floor > ceiling:
+            msg = f"RangeBand.shifted floor ({floor}) must be <= ceiling ({ceiling})"
+            raise ValueError(msg)
         low = self.low + delta
         high = self.high + delta
         if floor is not None:
@@ -461,9 +481,13 @@ class ActuatorStateSnapshot:
         """Return True when a manual user hold is active at ``now_utc``."""
         return self.manual_hold_until is not None and self.manual_hold_until > now_utc
 
+    def is_excluded_active(self, now_utc: datetime) -> bool:
+        """Return True when an actuator exclusion is active at ``now_utc``."""
+        return self.excluded and (self.excluded_until is None or self.excluded_until > now_utc)
+
     def is_held_or_excluded(self, now_utc: datetime) -> bool:
-        """Return True when this actuator is excluded or under an active manual hold."""
-        return self.excluded or self.is_manual_hold_active(now_utc)
+        """Return True when this actuator has an active exclusion or manual hold."""
+        return self.is_excluded_active(now_utc) or self.is_manual_hold_active(now_utc)
 
 
 type LimitKind = Literal[
@@ -646,19 +670,27 @@ def advance_hysteresis_timer(
 
     Non-positive or non-finite ``dt_seconds`` holds the clamped previous value.
     """
-    safe_prev = prev_seconds if (math.isfinite(prev_seconds) and prev_seconds > 0.0) else 0.0
-    if not math.isfinite(dt_seconds) or dt_seconds <= 0.0:
+    safe_cap = (
+        max(0.0, cap_seconds)
+        if (cap_seconds is not None and _is_finite_number(cap_seconds))
+        else None
+    )
+    safe_prev = prev_seconds if (_is_finite_number(prev_seconds) and prev_seconds > 0.0) else 0.0
+    if safe_cap is not None:
+        safe_prev = min(safe_cap, safe_prev)
+    threshold_valid = _is_finite_number(threshold_seconds)
+    if not _is_finite_number(dt_seconds) or dt_seconds <= 0.0:
         held = round(safe_prev, 2)
-        return held, held >= threshold_seconds
+        return held, threshold_valid and held >= threshold_seconds
     if active:
         next_s = safe_prev + dt_seconds
-        if cap_seconds is not None and math.isfinite(cap_seconds):
-            next_s = min(max(0.0, cap_seconds), next_s)
+        if safe_cap is not None:
+            next_s = min(safe_cap, next_s)
     else:
-        safe_decay = decay_rate if (math.isfinite(decay_rate) and decay_rate >= 0.0) else 0.0
+        safe_decay = decay_rate if (_is_finite_number(decay_rate) and decay_rate >= 0.0) else 0.0
         next_s = max(0.0, safe_prev - safe_decay * dt_seconds)
     rounded = round(next_s, 2)
-    return rounded, rounded >= threshold_seconds
+    return rounded, threshold_valid and rounded >= threshold_seconds
 
 
 @dataclass(frozen=True, slots=True)
@@ -752,6 +784,16 @@ class CuringContainerSnapshot:
     dry_alert_rh_pct: float = DEFAULT_CURING_JAR_MIN_RH_PCT
 
 
+type VentilationBoostAxis = Literal[
+    "mold",
+    "dehumidify",
+    "cool",
+    "heat",
+    "humidify",
+    "co2",
+]
+
+
 @dataclass(frozen=True, slots=True)
 class LungRoomDemand:
     """Room-conditioning request emitted by one growbox for multi-tent arbitration."""
@@ -773,9 +815,7 @@ class LungRoomDemand:
     request_co2_ventilation: bool = False
     throttle_ventilation: bool = False
     desired_ventilation_pct: float | None = None
-    ventilation_boost_axis: (
-        Literal["mold", "dehumidify", "cool", "heat", "humidify", "co2"] | None
-    ) = None
+    ventilation_boost_axis: VentilationBoostAxis | None = None
     close_shading: bool = False
     room_mold_breach: bool = False
     max_room_rh_pct: float = DEFAULT_LUNG_ROOM_MAX_RH_PCT

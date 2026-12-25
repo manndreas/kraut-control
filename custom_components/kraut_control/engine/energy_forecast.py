@@ -13,8 +13,19 @@ from ..const import (
     DEFAULT_FORECAST_DRYING_BASELINE_FACTOR,
     DEFAULT_FORECAST_INITIAL_LIGHT_SHARE,
 )
-from .models import GeneticsType, GrowthPhase
+from .models import ActuatorRole, GeneticsType, GrowthPhase
 from .profiles import PHASE_PROFILES, PLAN_PHASES
+
+_MIN_PHASE_PLAN_DAYS: Final = 1
+_MAX_PHASE_PLAN_DAYS: Final = 365
+_MIN_PHASE_HOURS_FOR_DIRECT_RATE: Final = 12.0
+_MIN_WARMUP_FLOOR_HOURS: Final = 1.0
+_MIN_LIGHT_SHARE: Final = 0.10
+_MAX_LIGHT_SHARE: Final = 0.95
+_MIN_BASELINE_FRACTION: Final = 0.05
+_MIN_LINEAR_FIT_VAR_X: Final = 0.5
+_PRIOR_HISTORY_WEIGHT: Final = 0.75
+_CURRENT_MODEL_WEIGHT: Final = 0.25
 
 DEFAULT_PHOTOPERIOD_PHASE_DAYS: Final[Mapping[GrowthPhase, int]] = MappingProxyType(
     {
@@ -61,7 +72,11 @@ def resolve_phase_plan_days(
         return resolved
     for phase in PLAN_PHASES:
         raw = custom_plan.get(phase.value)
-        if isinstance(raw, int) and not isinstance(raw, bool) and 1 <= raw <= 365:
+        if (
+            isinstance(raw, int)
+            and not isinstance(raw, bool)
+            and _MIN_PHASE_PLAN_DAYS <= raw <= _MAX_PHASE_PLAN_DAYS
+        ):
             resolved[phase] = raw
     return resolved
 
@@ -132,9 +147,6 @@ def estimate_remaining_run_days(
     )
 
 
-_MIN_PHASE_HOURS_FOR_DIRECT_RATE: Final = 12.0
-
-
 def phase_light_schedule(
     phase: GrowthPhase,
     *,
@@ -150,7 +162,13 @@ def phase_light_schedule(
     if hours_on_override is not None and math.isfinite(hours_on_override):
         hours_on = min(24.0, max(0.0, float(hours_on_override)))
     elif genetics is GeneticsType.AUTOFLOWER:
-        hours_on = min(24.0, max(1.0, float(autoflower_hours_on)))
+        # Match profiles.resolve_effective_targets: non-finite autoflower hours fall back to 18 h.
+        safe_auto_hours = (
+            float(autoflower_hours_on)
+            if math.isfinite(autoflower_hours_on)
+            else DEFAULT_AUTOFLOWER_HOURS_ON
+        )
+        hours_on = min(24.0, max(1.0, safe_auto_hours))
     else:
         hours_on = profile.photoperiod_hours_on
     if intensity_override_pct is not None and math.isfinite(intensity_override_pct):
@@ -179,19 +197,14 @@ def phase_light_index(
     return round((intensity * hours_on) / 100.0, 4)
 
 
-def interpolate_dim_curve_watts(
-    dim_curve: Mapping[int, float],
+def _interpolate_dim_points(
+    points: Sequence[tuple[int, float]],
     intensity_pct: float,
 ) -> float | None:
-    """Estimate lamp wattage at ``intensity_pct`` from calibrated 10%-step dim buckets."""
-    if not dim_curve or not math.isfinite(intensity_pct):
-        return None
+    """Interpolate lamp wattage from pre-normalized, ascending ``(bucket%, watts)`` points."""
     clamped = min(100.0, max(0.0, float(intensity_pct)))
     if clamped <= 0.0:
         return 0.0
-    points = sorted(_normalize_dim_curve(dim_curve).items())
-    if not points:
-        return None
     # Anchor at (0%, 0 W) so piecewise-linear interpolation covers low dim levels cleanly.
     anchors: list[tuple[float, float]] = [(0.0, 0.0), *((float(k), w) for k, w in points)]
     for idx in range(len(anchors) - 1):
@@ -202,7 +215,21 @@ def interpolate_dim_curve_watts(
             return y0 + ((clamped - x0) / span) * (y1 - y0)
     # Above highest observed bucket: scale proportionally from the highest observed point.
     max_x, max_y = anchors[-1]
-    return max_y * (clamped / max(1.0, max_x))
+    extrapolated = max_y * (clamped / max(1.0, max_x))
+    return extrapolated if math.isfinite(extrapolated) else None
+
+
+def interpolate_dim_curve_watts(
+    dim_curve: Mapping[int, float] | Sequence[tuple[int, float]],
+    intensity_pct: float,
+) -> float | None:
+    """Estimate lamp wattage at ``intensity_pct`` from calibrated 10%-step dim buckets."""
+    if not dim_curve or not math.isfinite(intensity_pct):
+        return None
+    points = sorted(_normalize_dim_curve(dim_curve).items())
+    if not points:
+        return None
+    return _interpolate_dim_points(points, intensity_pct)
 
 
 def _remaining_days_by_phase(
@@ -234,6 +261,48 @@ def _remaining_days_by_phase(
     return tuple(segments)
 
 
+def _split_daily_by_light_share(
+    daily_kwh: float,
+    light_index: float,
+    light_share: float,
+) -> tuple[float, float]:
+    """Split daily energy into ``(baseline, k_per_l)`` using a bounded light-load share."""
+    clamped_share = min(_MAX_LIGHT_SHARE, max(_MIN_LIGHT_SHARE, light_share))
+    if light_index > 0.0:
+        baseline = daily_kwh * (1.0 - clamped_share)
+        slope = (daily_kwh * clamped_share) / light_index
+        if math.isfinite(slope):
+            return baseline, slope
+    return daily_kwh, 0.0
+
+
+def _fit_ols_energy_line(
+    valid: Sequence[tuple[float, float]],
+) -> tuple[float, float] | None:
+    """Fit ``kwh_day = baseline + k * L`` via bounded OLS when light-index spread is sufficient."""
+    if len(valid) < 2:
+        return None
+    mean_x = sum(x for x, _ in valid) / len(valid)
+    mean_y = sum(y for _, y in valid) / len(valid)
+    var_x = sum((x - mean_x) ** 2 for x, _ in valid)
+    if not math.isfinite(mean_y) or var_x < _MIN_LINEAR_FIT_VAR_X:
+        return None
+    cov_xy = sum((x - mean_x) * (y - mean_y) for x, y in valid)
+    raw_slope = cov_xy / var_x
+    slope = max(0.0, raw_slope)
+    raw_intercept = mean_y - slope * mean_x
+    if not (math.isfinite(raw_slope) and math.isfinite(raw_intercept)):
+        return None
+    intercept = max(0.0, raw_intercept)
+    # Keep baseline at least 5% of observed daily load so lights-off phases stay positive.
+    min_base = min(y for _, y in valid) * _MIN_BASELINE_FRACTION
+    if intercept < min_base and mean_x > 0.0:
+        intercept = min_base
+        # Recomputed slope stays strictly below the already-finite OLS slope, so it cannot overflow.
+        slope = max(0.0, (mean_y - intercept) / mean_x)
+    return intercept, slope
+
+
 def _fit_linear_energy_model(
     observations: Sequence[tuple[float, float]],
     *,
@@ -247,26 +316,9 @@ def _fit_linear_energy_model(
         for li, rate in observations
         if math.isfinite(li) and math.isfinite(rate) and li >= 0.0 and rate > 0.0
     ]
-    if len(valid) >= 2:
-        mean_x = sum(x for x, _ in valid) / len(valid)
-        mean_y = sum(y for _, y in valid) / len(valid)
-        var_x = sum((x - mean_x) ** 2 for x, _ in valid)
-        if var_x >= 0.5:
-            cov_xy = sum((x - mean_x) * (y - mean_y) for x, y in valid)
-            slope = max(0.0, cov_xy / var_x)
-            intercept = max(0.0, mean_y - slope * mean_x)
-            # Keep baseline at least 5% of observed daily load so lights-off phases stay positive.
-            min_base = max(0.0, min(y for _, y in valid) * 0.05)
-            if intercept < min_base and mean_x > 0.0:
-                intercept = min_base
-                slope = max(0.0, (mean_y - intercept) / mean_x)
-            return intercept, slope
-    clamped_share = min(0.95, max(0.10, light_share))
-    if fallback_light_index > 0.0:
-        baseline = fallback_daily * (1.0 - clamped_share)
-        slope = (fallback_daily * clamped_share) / fallback_light_index
-        return baseline, slope
-    return fallback_daily, 0.0
+    if (fitted := _fit_ols_energy_line(valid)) is not None:
+        return fitted
+    return _split_daily_by_light_share(fallback_daily, fallback_light_index, light_share)
 
 
 def _normalize_dim_curve(
@@ -275,20 +327,35 @@ def _normalize_dim_curve(
     if not raw:
         return {}
     items = raw.items() if isinstance(raw, Mapping) else raw
-    return {
-        int(k): float(v)
-        for k, v in items
-        if 1 <= int(k) <= 100 and math.isfinite(float(v)) and float(v) > 0.0
-    }
+    normalized: dict[int, float] = {}
+    for raw_k, raw_v in items:
+        if (
+            not isinstance(raw_k, bool)
+            and not isinstance(raw_v, bool)
+            and 1 <= (bucket := int(raw_k)) <= 100
+            and math.isfinite(watts := float(raw_v))
+            and watts > 0.0
+        ):
+            normalized[bucket] = watts
+    return normalized
 
 
-def _normalize_role_energy(
+def _normalize_positive_named_floats(
     raw: Mapping[str, float] | Sequence[tuple[str, float]] | None,
 ) -> dict[str, float]:
     if not raw:
         return {}
     items = raw.items() if isinstance(raw, Mapping) else raw
-    return {str(k): float(v) for k, v in items if k and math.isfinite(float(v)) and float(v) > 0.0}
+    normalized: dict[str, float] = {}
+    for raw_k, raw_v in items:
+        if (
+            raw_k
+            and not isinstance(raw_v, bool)
+            and math.isfinite(val := float(raw_v))
+            and val > 0.0
+        ):
+            normalized[str(raw_k)] = val
+    return normalized
 
 
 def _resolve_uncertainty_sigma(
@@ -317,16 +384,81 @@ class _PhaseEnergyModel:
     has_completed_phases: bool
     baseline_kwh_day: float
     k_per_l: float
-    dim_curve: dict[int, float]
+    dim_curve_points: tuple[tuple[int, float], ...]
     dim_baseline: float
     drying_daily_kwh: float
     prior_map: dict[str, float]
 
 
+def _resolve_direct_phase_daily_kwh(
+    phase_energy_kwh: float | None,
+    phase_energy_hours: float | None,
+) -> float | None:
+    """Return observed kWh/day for the active phase once >= 12 h have been metered."""
+    if (
+        phase_energy_kwh is None
+        or phase_energy_hours is None
+        or isinstance(phase_energy_kwh, bool)
+        or isinstance(phase_energy_hours, bool)
+        or not (math.isfinite(phase_energy_kwh) and math.isfinite(phase_energy_hours))
+        or phase_energy_kwh <= 0.0
+        or phase_energy_hours < _MIN_PHASE_HOURS_FOR_DIRECT_RATE
+    ):
+        return None
+    rate = float(phase_energy_kwh) / (float(phase_energy_hours) / 24.0)
+    return rate if math.isfinite(rate) else None
+
+
+def _collect_completed_phase_observations(
+    completed_phase_rates: Mapping[str, float] | None,
+    *,
+    genetics: GeneticsType,
+    autoflower_hours_on: float,
+) -> tuple[list[tuple[float, float]], bool]:
+    """Convert valid completed-phase daily rates into ``(light_index, kwh_day)`` fit points."""
+    fit_points: list[tuple[float, float]] = []
+    for p_key, p_rate in (completed_phase_rates or {}).items():
+        if isinstance(p_rate, bool) or not (math.isfinite(p_rate) and p_rate > 0.0):
+            continue
+        try:
+            p_enum = GrowthPhase(p_key)
+        except ValueError:
+            continue
+        fit_points.append(
+            (
+                phase_light_index(
+                    p_enum,
+                    genetics=genetics,
+                    autoflower_hours_on=autoflower_hours_on,
+                ),
+                float(p_rate),
+            )
+        )
+    return fit_points, bool(fit_points)
+
+
+def _resolve_drying_daily_kwh(
+    *,
+    phase: GrowthPhase,
+    has_direct_phase_rate: bool,
+    cur_daily_kwh: float,
+    run_avg_daily_kwh: float,
+    cur_light_index: float,
+    baseline_kwh_day: float,
+    measured_baseline_daily: float | None,
+) -> float:
+    """Resolve the lights-off daily kWh baseline used to project Drying segments."""
+    if phase is GrowthPhase.DRYING and has_direct_phase_rate:
+        return cur_daily_kwh
+    if measured_baseline_daily is not None and measured_baseline_daily > 0.0:
+        return measured_baseline_daily
+    if cur_light_index > 0.0:
+        return min(baseline_kwh_day, cur_daily_kwh * DEFAULT_FORECAST_DRYING_BASELINE_FACTOR)
+    return run_avg_daily_kwh * DEFAULT_FORECAST_DRYING_BASELINE_FACTOR
+
+
 def _build_phase_energy_model(
     *,
-    safe_kwh: float,
-    elapsed_days: float,
     run_avg_daily_kwh: float,
     phase: GrowthPhase,
     genetics: GeneticsType,
@@ -340,70 +472,47 @@ def _build_phase_energy_model(
     prior_phase_rates: Mapping[str, float] | None,
     light_dim_curve: Mapping[int, float] | Sequence[tuple[int, float]] | None,
 ) -> _PhaseEnergyModel:
-    direct_daily_kwh: float | None = None
-    if (
-        phase_energy_kwh is not None
-        and phase_energy_hours is not None
-        and math.isfinite(phase_energy_kwh)
-        and math.isfinite(phase_energy_hours)
-        and phase_energy_kwh > 0.0
-        and phase_energy_hours >= _MIN_PHASE_HOURS_FOR_DIRECT_RATE
-    ):
-        direct_daily_kwh = float(phase_energy_kwh) / (float(phase_energy_hours) / 24.0)
+    direct_daily_kwh = _resolve_direct_phase_daily_kwh(phase_energy_kwh, phase_energy_hours)
     has_direct_phase_rate = direct_daily_kwh is not None
     cur_daily_kwh = direct_daily_kwh if direct_daily_kwh is not None else run_avg_daily_kwh
-    cur_light_index = phase_light_index(
+    cur_hours, cur_int = phase_light_schedule(
         phase,
         genetics=genetics,
         autoflower_hours_on=autoflower_hours_on,
         hours_on_override=active_hours_on,
         intensity_override_pct=active_light_intensity_pct,
     )
-    role_map = _normalize_role_energy(role_energy_kwh)
+    cur_light_index = round((cur_int * cur_hours) / 100.0, 4)
+
+    role_map = _normalize_positive_named_floats(role_energy_kwh)
     role_total = sum(role_map.values())
-    light_role_kwh = role_map.get("grow_light", 0.0)
-    has_measured_role_split = role_total > 0.0 and light_role_kwh > 0.0
+    light_role_kwh = role_map.get(ActuatorRole.GROW_LIGHT.value, 0.0)
+    has_measured_role_split = (
+        math.isfinite(role_total) and role_total > 0.0 and light_role_kwh > 0.0
+    )
     measured_light_share = (
-        min(0.95, max(0.10, light_role_kwh / role_total))
+        min(_MAX_LIGHT_SHARE, max(_MIN_LIGHT_SHARE, light_role_kwh / role_total))
         if has_measured_role_split
         else DEFAULT_FORECAST_INITIAL_LIGHT_SHARE
     )
     measured_baseline_daily = (
-        max(0.0, (safe_kwh * (1.0 - measured_light_share)) / elapsed_days)
+        max(0.0, run_avg_daily_kwh * (1.0 - measured_light_share))
         if has_measured_role_split
         else None
     )
 
-    fit_points: list[tuple[float, float]] = []
-    has_completed_phases = False
-    for p_key, p_rate in (completed_phase_rates or {}).items():
-        if not (math.isfinite(p_rate) and p_rate > 0.0):
-            continue
-        try:
-            p_enum = GrowthPhase(p_key)
-        except ValueError:
-            continue
-        has_completed_phases = True
-        fit_points.append(
-            (
-                phase_light_index(
-                    p_enum,
-                    genetics=genetics,
-                    autoflower_hours_on=autoflower_hours_on,
-                ),
-                float(p_rate),
-            )
-        )
+    fit_points, has_completed_phases = _collect_completed_phase_observations(
+        completed_phase_rates,
+        genetics=genetics,
+        autoflower_hours_on=autoflower_hours_on,
+    )
     if has_direct_phase_rate or not fit_points:
         fit_points.append((cur_light_index, cur_daily_kwh))
 
     if has_measured_role_split and cur_light_index > 0.0:
-        baseline_kwh_day = (
-            cur_daily_kwh * (1.0 - measured_light_share)
-            if has_direct_phase_rate
-            else (measured_baseline_daily or cur_daily_kwh * (1.0 - measured_light_share))
+        baseline_kwh_day, k_per_l = _split_daily_by_light_share(
+            cur_daily_kwh, cur_light_index, measured_light_share
         )
-        k_per_l = max(0.0, (cur_daily_kwh - baseline_kwh_day) / cur_light_index)
     else:
         baseline_kwh_day, k_per_l = _fit_linear_energy_model(
             fit_points,
@@ -412,40 +521,26 @@ def _build_phase_energy_model(
             light_share=measured_light_share,
         )
 
-    dim_curve = _normalize_dim_curve(light_dim_curve)
+    dim_curve_points = tuple(sorted(_normalize_dim_curve(light_dim_curve).items()))
     dim_baseline = (
         measured_baseline_daily if measured_baseline_daily is not None else baseline_kwh_day
     )
-    if dim_curve and cur_light_index > 0.0:
-        cur_hours, cur_int = phase_light_schedule(
-            phase,
-            genetics=genetics,
-            autoflower_hours_on=autoflower_hours_on,
-            hours_on_override=active_hours_on,
-            intensity_override_pct=active_light_intensity_pct,
-        )
-        cur_dim_w = interpolate_dim_curve_watts(dim_curve, cur_int)
-        if cur_dim_w is not None and measured_baseline_daily is None:
-            inferred_base = max(0.0, cur_daily_kwh - (cur_dim_w * cur_hours) / 1000.0)
-            dim_baseline = max(cur_daily_kwh * 0.05, inferred_base)
+    if dim_curve_points and cur_light_index > 0.0 and measured_baseline_daily is None:
+        cur_dim_w = _interpolate_dim_points(dim_curve_points, cur_int)
+        if cur_dim_w is not None:
+            inferred_base = max(0.0, cur_daily_kwh - cur_dim_w * (cur_hours / 1000.0))
+            dim_baseline = max(cur_daily_kwh * _MIN_BASELINE_FRACTION, inferred_base)
 
-    if phase is GrowthPhase.DRYING and has_direct_phase_rate:
-        drying_daily_kwh = cur_daily_kwh
-    elif measured_baseline_daily is not None and measured_baseline_daily > 0.0:
-        drying_daily_kwh = measured_baseline_daily
-    elif cur_light_index > 0.0:
-        drying_daily_kwh = min(
-            baseline_kwh_day,
-            cur_daily_kwh * DEFAULT_FORECAST_DRYING_BASELINE_FACTOR,
-        )
-    else:
-        drying_daily_kwh = run_avg_daily_kwh * DEFAULT_FORECAST_DRYING_BASELINE_FACTOR
-
-    prior_map = {
-        str(k): float(v)
-        for k, v in (prior_phase_rates or {}).items()
-        if math.isfinite(float(v)) and float(v) > 0.0
-    }
+    drying_daily_kwh = _resolve_drying_daily_kwh(
+        phase=phase,
+        has_direct_phase_rate=has_direct_phase_rate,
+        cur_daily_kwh=cur_daily_kwh,
+        run_avg_daily_kwh=run_avg_daily_kwh,
+        cur_light_index=cur_light_index,
+        baseline_kwh_day=baseline_kwh_day,
+        measured_baseline_daily=measured_baseline_daily,
+    )
+    prior_map = _normalize_positive_named_floats(prior_phase_rates)
     return _PhaseEnergyModel(
         cur_daily_kwh=cur_daily_kwh,
         has_direct_phase_rate=has_direct_phase_rate,
@@ -453,7 +548,7 @@ def _build_phase_energy_model(
         has_completed_phases=has_completed_phases,
         baseline_kwh_day=baseline_kwh_day,
         k_per_l=k_per_l,
-        dim_curve=dim_curve,
+        dim_curve_points=dim_curve_points,
         dim_baseline=dim_baseline,
         drying_daily_kwh=drying_daily_kwh,
         prior_map=prior_map,
@@ -479,7 +574,9 @@ def _project_phase_segment(
             seg_phase is GrowthPhase.DRYING
             and (prior_dry := model.prior_map.get(seg_phase.value)) is not None
         ):
-            seg_daily = 0.75 * prior_dry + 0.25 * model.drying_daily_kwh
+            seg_daily = (
+                _PRIOR_HISTORY_WEIGHT * prior_dry + _CURRENT_MODEL_WEIGHT * model.drying_daily_kwh
+            )
             seg_source = "prior_history"
         elif seg_phase is GrowthPhase.DRYING:
             seg_daily = model.drying_daily_kwh
@@ -498,11 +595,11 @@ def _project_phase_segment(
             model_daily = model.drying_daily_kwh
             model_source: PhaseForecastSource = "light_index"
         elif (
-            model.dim_curve
+            model.dim_curve_points
             and seg_hours > 0.0
-            and (est_w := interpolate_dim_curve_watts(model.dim_curve, seg_int)) is not None
+            and (est_w := _interpolate_dim_points(model.dim_curve_points, seg_int)) is not None
         ):
-            model_daily = model.dim_baseline + (est_w * seg_hours) / 1000.0
+            model_daily = model.dim_baseline + est_w * (seg_hours / 1000.0)
             model_source = "dim_curve"
         else:
             model_daily = model.baseline_kwh_day + model.k_per_l * seg_li
@@ -510,7 +607,7 @@ def _project_phase_segment(
 
         if (prior_rate := model.prior_map.get(seg_phase.value)) is not None:
             # Blend prior-run phase observation with current-run scale for hardware resilience.
-            seg_daily = 0.75 * prior_rate + 0.25 * model_daily
+            seg_daily = _PRIOR_HISTORY_WEIGHT * prior_rate + _CURRENT_MODEL_WEIGHT * model_daily
             seg_source = "prior_history"
         else:
             seg_daily = model_daily
@@ -573,7 +670,14 @@ def project_run_electricity_cost(
         # Require >= 1h runtime before dividing to avoid exploding daily averages on fresh runs.
         avg_daily_kwh = safe_kwh / elapsed_days if elapsed_days >= (1.0 / 24.0) else 0.0
         avg_daily_cost = avg_daily_kwh * safe_price
-        final_cost = round(safe_kwh * safe_price, 2)
+        raw_final_cost = safe_kwh * safe_price
+        if not (
+            math.isfinite(avg_daily_kwh)
+            and math.isfinite(avg_daily_cost)
+            and math.isfinite(raw_final_cost)
+        ):
+            return None
+        final_cost = round(raw_final_cost, 2)
         return ProjectedRunCost(
             projected_total_cost=final_cost,
             projected_total_kwh=round(safe_kwh, 2),
@@ -587,14 +691,17 @@ def project_run_electricity_cost(
             phase_breakdown=(),
         )
 
-    if safe_elapsed_hours < max(1.0, float(min_warmup_hours)) or safe_kwh <= 0.0:
+    if (
+        safe_elapsed_hours < max(_MIN_WARMUP_FLOOR_HOURS, float(min_warmup_hours))
+        or safe_kwh <= 0.0
+    ):
         return None
 
     run_avg_daily_kwh = safe_kwh / elapsed_days
     run_avg_daily_cost = run_avg_daily_kwh * safe_price
+    if not (math.isfinite(run_avg_daily_kwh) and math.isfinite(run_avg_daily_cost)):
+        return None
     model = _build_phase_energy_model(
-        safe_kwh=safe_kwh,
-        elapsed_days=elapsed_days,
         run_avg_daily_kwh=run_avg_daily_kwh,
         phase=phase,
         genetics=genetics,
@@ -624,7 +731,6 @@ def project_run_electricity_cost(
     remaining_kwh = sum(seg.projected_daily_kwh * seg.remaining_days for seg in breakdown)
     # Monotonicity invariant: projected total can never drop below already-consumed energy.
     projected_total_kwh = max(safe_kwh, safe_kwh + remaining_kwh)
-    projected_total_cost = round(projected_total_kwh * safe_price, 2)
 
     if any(s.source == "prior_history" for s in breakdown) or (
         model.has_completed_phases and not model.has_measured_role_split
@@ -642,8 +748,18 @@ def project_run_electricity_cost(
     )
     low_kwh = max(safe_kwh, safe_kwh + remaining_kwh * (1.0 - sigma))
     high_kwh = max(projected_total_kwh, safe_kwh + remaining_kwh * (1.0 + sigma))
-    cost_low = min(projected_total_cost, round(low_kwh * safe_price, 2))
-    cost_high = max(projected_total_cost, round(high_kwh * safe_price, 2))
+    raw_total_cost = projected_total_kwh * safe_price
+    raw_low_cost = low_kwh * safe_price
+    raw_high_cost = high_kwh * safe_price
+    if not (
+        math.isfinite(high_kwh)
+        and math.isfinite(raw_high_cost)
+        and all(math.isfinite(seg.projected_cost) for seg in breakdown)
+    ):
+        return None
+    projected_total_cost = round(raw_total_cost, 2)
+    cost_low = min(projected_total_cost, round(raw_low_cost, 2))
+    cost_high = max(projected_total_cost, round(raw_high_cost, 2))
 
     return ProjectedRunCost(
         projected_total_cost=projected_total_cost,

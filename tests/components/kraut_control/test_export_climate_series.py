@@ -975,6 +975,194 @@ def test_climate_series_ignores_empty_samples_and_unsorted_phase_windows() -> No
         )
 
 
+def test_climate_series_dst_transitions_and_phase_window_boundaries() -> None:
+    """Verify DST bucket counts across spring/fall shifts and degenerate/overlapping windows."""
+    from custom_components.kraut_control.engine.climate_series import _select_phase_window
+
+    berlin = ZoneInfo("Europe/Berlin")
+
+    # Overnight 12/12 (20:00 on) preserves exact 12 lit buckets across spring-forward (23h cycle)
+    # and fall-back (25h cycle) in Europe/Berlin.
+    spring_start = datetime(2026, 3, 28, 19, 0, tzinfo=UTC)  # 20:00 CET
+    spring_periods = [
+        classify_bucket_light_period(
+            spring_start + timedelta(hours=h),
+            lights_on_time=time(20, 0),
+            tz=berlin,
+            fallback_hours_on=12.0,
+        )
+        for h in range(23)
+    ]
+    assert spring_periods.count("day") == 12
+    assert spring_periods.count("night") == 11
+
+    fallback_start = datetime(2026, 10, 24, 18, 0, tzinfo=UTC)  # 20:00 CEST
+    fallback_periods = [
+        classify_bucket_light_period(
+            fallback_start + timedelta(hours=h),
+            lights_on_time=time(20, 0),
+            tz=berlin,
+            fallback_hours_on=12.0,
+        )
+        for h in range(25)
+    ]
+    assert fallback_periods.count("day") == 12
+    assert fallback_periods.count("night") == 13
+
+    # PEP-495 repeated fall-back hour (02:00 CEST fold=0 vs 02:00 CET fold=1):
+    # lights_on=15:00 CEST (13:00 UTC) + 12h -> lights off at 01:00 UTC (exact fold boundary).
+    fold0 = datetime(2026, 10, 25, 2, 0, tzinfo=berlin, fold=0)
+    fold1 = datetime(2026, 10, 25, 2, 0, tzinfo=berlin, fold=1)
+    assert (
+        classify_bucket_light_period(
+            fold0, lights_on_time=time(15, 0), tz=berlin, fallback_hours_on=12.0
+        )
+        == "day"
+    )
+    assert (
+        classify_bucket_light_period(
+            fold1, lights_on_time=time(15, 0), tz=berlin, fallback_hours_on=12.0
+        )
+        == "night"
+    )
+
+    # Spring-forward with hours_on=23.0 keeps lights continuously on across the 23h cycle.
+    mar29_start = datetime(2026, 3, 28, 23, 0, tzinfo=UTC)  # 2026-03-29 00:00 CET
+    continuous_day = [
+        classify_bucket_light_period(
+            mar29_start + timedelta(hours=h),
+            lights_on_time=time(6, 0),
+            tz=berlin,
+            fallback_hours_on=23.0,
+        )
+        for h in range(23)
+    ]
+    assert continuous_day.count("day") == 23
+
+    # Inverted and zero-duration windows are ignored; naive probes compare safely.
+    t1 = datetime(2026, 6, 1, 0, 0, tzinfo=UTC)
+    t2 = datetime(2026, 6, 10, 0, 0, tzinfo=UTC)
+    t3 = datetime(2026, 6, 15, 0, 0, tzinfo=UTC)
+    t4 = datetime(2026, 6, 25, 0, 0, tzinfo=UTC)
+
+    w_inverted = PhasePhotoperiodWindow(GrowthPhase.DRYING, t4, t2, 0.0, True)
+    w_zero = PhasePhotoperiodWindow(GrowthPhase.SEEDLING, t1, t1, 18.0, False)
+    assert _select_phase_window(t3, (w_inverted, w_zero)) is None
+    assert (
+        classify_bucket_light_period(
+            t3,
+            lights_on_time=time(6, 0),
+            tz=UTC,
+            phase_windows=(w_inverted, w_zero),
+            fallback_hours_on=24.0,
+        )
+        == "day"
+    )
+
+    # Overlapping and nested windows select deterministically regardless of input order.
+    w_outer = PhasePhotoperiodWindow(
+        GrowthPhase.EARLY_VEG, t1.replace(tzinfo=None), t4, 18.0, False
+    )
+    w_inner = PhasePhotoperiodWindow(GrowthPhase.EARLY_FLOWER, t2, t3, 12.0, False)
+    for order in ((w_outer, w_inner, w_inverted, w_zero), (w_zero, w_inverted, w_inner, w_outer)):
+        # Before all windows -> earliest valid window (w_outer, never w_zero).
+        assert _select_phase_window(datetime(2026, 5, 20, 0, 0), order) == w_outer
+        # Inside overlap -> later-starting active window (w_inner).
+        assert _select_phase_window(datetime(2026, 6, 12, 0, 0), order) == w_inner
+        # Exact transition boundary t3 leaves w_inner and remains inside w_outer.
+        assert _select_phase_window(t3, order) == w_outer
+        # Gap after all closed windows -> most recently ended valid window (w_outer, not w_inner).
+        assert _select_phase_window(datetime(2026, 7, 1, 0, 0, tzinfo=UTC), order) == w_outer
+
+
+def test_climate_series_numeric_extremes_sparklines_and_photoperiod_fallbacks() -> None:
+    """Verify overflow-free aggregation/sparklines, -0.0 normalization, and non-finite guards."""
+    import math
+    import sys
+
+    # Non-finite autoflower/override hours fall back cleanly (matching resolve_effective_targets).
+    assert resolve_phase_photoperiod_hours(
+        GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.AUTOFLOWER,
+        autoflower_hours_on=float("nan"),
+    ) == (18.0, False)
+    assert resolve_phase_photoperiod_hours(
+        GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.AUTOFLOWER,
+        autoflower_hours_on=float("inf"),
+    ) == (18.0, False)
+    assert resolve_phase_photoperiod_hours(
+        GrowthPhase.EARLY_FLOWER,
+        hours_on_override=float("nan"),
+    ) == (12.0, False)
+    assert resolve_phase_photoperiod_hours(
+        GrowthPhase.CURING,
+        hours_on_override=20.0,
+    ) == (0.0, True)
+
+    # Extreme finite means never overflow to inf; overflowing day-night delta yields None.
+    t0 = datetime(2026, 7, 1, 0, 0, tzinfo=UTC)
+    extreme_samples = [
+        HourlyMetricSample(t0, "2026-07-01", "day", 1e308, 1e308, 1e308),
+        HourlyMetricSample(t0 + timedelta(hours=1), "2026-07-01", "day", 1e308, 1e308, 1e308),
+        HourlyMetricSample(t0 + timedelta(hours=12), "2026-07-01", "night", -1e308, -1e308, -1e308),
+        HourlyMetricSample(t0 + timedelta(hours=13), "2026-07-01", "night", -1e308, -1e308, -1e308),
+    ]
+    _, extreme_summary = aggregate_day_night_series(extreme_samples)
+    assert extreme_summary.day_mean == 1e308
+    assert extreme_summary.night_mean == -1e308
+    assert extreme_summary.day_night_delta is None
+
+    # Negative-zero rounding normalizes cleanly to +0.0 across aggregates and delta.
+    near_zero_samples = [
+        HourlyMetricSample(t0, "2026-07-01", "day", -0.001, -0.001, -0.001),
+        HourlyMetricSample(t0 + timedelta(hours=12), "2026-07-01", "night", -0.001, -0.001, -0.001),
+    ]
+    _, zero_summary = aggregate_day_night_series(near_zero_samples)
+    assert zero_summary.day_mean == 0.0
+    assert math.copysign(1.0, zero_summary.day_mean) > 0.0
+    assert zero_summary.day_night_delta == 0.0
+    assert math.copysign(1.0, zero_summary.day_night_delta) > 0.0
+
+    # Coverage handles negative observed_samples, inverted bounds, and mixed naive/aware bounds.
+    assert (
+        compute_series_coverage_pct(
+            observed_samples=-3,
+            start_utc=t0,
+            end_utc=t0 + timedelta(hours=10),
+            resolution="hour",
+        )
+        == 0.0
+    )
+    assert (
+        compute_series_coverage_pct(
+            observed_samples=5,
+            start_utc=t0 + timedelta(hours=2),
+            end_utc=t0,
+            resolution="hour",
+        )
+        == 0.0
+    )
+    assert (
+        compute_series_coverage_pct(
+            observed_samples=6,
+            start_utc=t0.replace(tzinfo=None),
+            end_utc=t0 + timedelta(hours=12),
+            resolution="hour",
+        )
+        == 50.0
+    )
+
+    # Sparklines handle extreme IEEE-754 ranges, constant large downsampled series, and bool/non-finite.
+    dbl_max = sys.float_info.max
+    assert render_unicode_sparkline([-dbl_max, 0.0, dbl_max]) == "▁▅█"
+    assert render_unicode_sparkline([dbl_max] * 6, max_width=3) == "▄▄▄"
+    assert render_unicode_sparkline([1e20 / 3] * 100, max_width=24) == "▄" * 24
+    assert render_unicode_sparkline([float("-inf"), float("inf"), None]) == ""
+    assert render_unicode_sparkline([True, False]) == ""
+    assert render_unicode_sparkline([]) == ""
+
+
 async def test_lts_empty_buckets_local_tz_sum_omission_atomic_write_and_start_parser(
     hass: HomeAssistant,
     tmp_path: Path,

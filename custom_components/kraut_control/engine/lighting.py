@@ -6,6 +6,7 @@ import math
 from dataclasses import dataclass
 from typing import Final
 
+from ..coercion import ensure_utc
 from ..const import (
     DEFAULT_GHOST_POWER_MAX_WATTS,
     DEFAULT_LAMP_FAULT_MIN_WATTS,
@@ -14,6 +15,7 @@ from ..const import (
     DEFAULT_LIMIT_MIN_DELTA_PCT,
     DEFAULT_MAX_LIGHT_INTENSITY_PCT,
     DEFAULT_MIN_DIM_PERCENT,
+    DEFAULT_MISSING_TEMP_LIGHT_CAP_PCT,
     DEFAULT_PPFD_OCCLUSION_FLOOR_UMOL,
     DEFAULT_SUNRISE_RAMP_MINUTES,
     DEFAULT_SUNSET_RAMP_MINUTES,
@@ -191,6 +193,11 @@ def _compute_light_limit(
                 LimitInfo("light_max", round(phase_default_pct, 1), rounded_level),
                 ppfd_err < 0.0,
             )
+        if rounded_level - phase_default_pct >= DEFAULT_LIMIT_MIN_DELTA_PCT:
+            return (
+                LimitInfo("light_min_dim", round(phase_default_pct, 1), rounded_level),
+                ppfd_err > 0.0,
+            )
         return None, False
     if (
         ppfd_err < 0.0
@@ -208,14 +215,54 @@ def _compute_light_limit(
     return None, False
 
 
+def _apply_sunrise_sunset_ramp(
+    *,
+    window: PhotoperiodWindow,
+    floor: float,
+    ceiling: float,
+    sunrise_ramp_minutes: float,
+    sunset_ramp_minutes: float,
+    in_sunrise: bool,
+    in_sunset: bool,
+    default_reason: str,
+) -> tuple[float, float | None, str]:
+    """Apply dead-zone-aware sunrise/sunset ramp, taking the lower curve on overlap."""
+    if not (in_sunrise or in_sunset):
+        return ceiling, None, default_reason
+    sunrise_frac = (
+        min(1.0, max(0.0, window.minutes_into_period) / sunrise_ramp_minutes) if in_sunrise else 1.0
+    )
+    sunset_frac = (
+        min(1.0, max(0.0, window.minutes_until_transition) / sunset_ramp_minutes)
+        if in_sunset
+        else 1.0
+    )
+    # Compare fractions rather than levels so floor == ceiling still picks the closer edge.
+    if in_sunrise and (not in_sunset or sunrise_frac <= sunset_frac):
+        return floor + (ceiling - floor) * sunrise_frac, ceiling * sunrise_frac, "sunrise_ramp"
+    return floor + (ceiling - floor) * sunset_frac, ceiling * sunset_frac, "sunset_ramp"
+
+
 def evaluate_light_schedule(
     window: PhotoperiodWindow,
     params: LightScheduleParams,
 ) -> LightScheduleDecision:
     """Compute dead-zone-aware grow-light state, ramps, and P0/P1 thermal protection."""
-    # Sanitize non-finite inputs so NaN/Inf can never unlatch P0 thermal shutoff or bypass P1 derating.
+    # Sanitize non-finite inputs so NaN/Inf can never unlatch P0 thermal shutoff, bypass P1
+    # derating, pin ramps to 0%, or jump PPFD closed-loop output to 100%.
     canopy_temp_c = _finite_or_none(params.canopy_temp_c)
     hours_on = _finite_or_default(params.hours_on, 0.0)
+    min_dim_percent = _finite_or_default(params.min_dim_percent, DEFAULT_MIN_DIM_PERCENT)
+    max_dim_percent = _finite_or_default(params.max_dim_percent, DEFAULT_MAX_LIGHT_INTENSITY_PCT)
+    phase_default_pct = min(100.0, max(0.0, _finite_or_default(params.phase_default_pct, 100.0)))
+    current_light_pct = _finite_or_none(params.current_light_pct)
+    ppfd_target_dim_pct = _finite_or_none(params.ppfd_target_dim_pct)
+    sunrise_ramp_minutes = max(
+        0.0, _finite_or_default(params.sunrise_ramp_minutes, DEFAULT_SUNRISE_RAMP_MINUTES)
+    )
+    sunset_ramp_minutes = max(
+        0.0, _finite_or_default(params.sunset_ramp_minutes, DEFAULT_SUNSET_RAMP_MINUTES)
+    )
     thermal_dim_start_c = _finite_or_default(
         params.thermal_dim_start_c, DEFAULT_THERMAL_DIM_START_TEMP_C
     )
@@ -225,13 +272,15 @@ def evaluate_light_schedule(
     thermal_shutoff_recovery_hysteresis_c = _finite_or_default(
         params.thermal_shutoff_recovery_hysteresis_c, DEFAULT_THERMAL_SHUTOFF_RECOVERY_HYSTERESIS_C
     )
-    missing_temp_light_cap_pct = _finite_or_none(params.missing_temp_light_cap_pct)
+    missing_temp_light_cap_pct = (
+        _finite_or_default(params.missing_temp_light_cap_pct, DEFAULT_MISSING_TEMP_LIGHT_CAP_PCT)
+        if params.missing_temp_light_cap_pct is not None
+        else None
+    )
     inspection_dim_pct = _finite_or_none(params.inspection_dim_pct)
 
     preserved_ppfd_target = (
-        params.ppfd_target_dim_pct
-        if params.intensity_mode is LightIntensityMode.PPFD_TARGET
-        else None
+        ppfd_target_dim_pct if params.intensity_mode is LightIntensityMode.PPFD_TARGET else None
     )
 
     # P0 thermal cutoff overrides all modes; once latched, require a confirmed safe reading
@@ -253,12 +302,13 @@ def evaluate_light_schedule(
             ppfd_target_dim_pct=preserved_ppfd_target,
         )
 
-    floor = min(100.0, max(1.0, params.min_dim_percent))
-    hard_ceiling = min(100.0, max(floor, params.max_dim_percent))
+    floor = min(100.0, max(1.0, min_dim_percent))
+    hard_ceiling = min(100.0, max(floor, max_dim_percent))
 
+    is_dark_period = params.lock_light_off or not window.is_lights_on or hours_on <= 0.0
     # Defense-in-depth (Invariant #4): refuse inspection light during guarded flowering dark
     # periods even if a caller passes a non-zero inspection_dim_pct.
-    inspection_dark_blocked = params.dark_period_light_leak_guard and not window.is_lights_on
+    inspection_dark_blocked = params.dark_period_light_leak_guard and is_dark_period
     if inspection_dim_pct is not None and inspection_dim_pct > 0.0 and not inspection_dark_blocked:
         level = min(hard_ceiling, max(floor, inspection_dim_pct))
         return LightScheduleDecision(
@@ -269,7 +319,7 @@ def evaluate_light_schedule(
             ppfd_target_dim_pct=preserved_ppfd_target,
         )
 
-    if params.lock_light_off or not window.is_lights_on or hours_on <= 0.0:
+    if is_dark_period:
         # Clear learned PPFD target on drying/curing lock, but preserve it across normal nights.
         return LightScheduleDecision(
             turn_on=False,
@@ -283,16 +333,18 @@ def evaluate_light_schedule(
             ppfd_target_dim_pct=None if params.lock_light_off else preserved_ppfd_target,
         )
 
-    phase_target = max(floor, min(hard_ceiling, params.phase_default_pct))
+    phase_target = max(floor, min(hard_ceiling, phase_default_pct))
     in_sunrise = (
         hours_on < 24.0
-        and params.sunrise_ramp_minutes > 0.0
-        and window.minutes_into_period < params.sunrise_ramp_minutes
+        and sunrise_ramp_minutes > 0.0
+        and math.isfinite(window.minutes_into_period)
+        and window.minutes_into_period < sunrise_ramp_minutes
     )
     in_sunset = (
         hours_on < 24.0
-        and params.sunset_ramp_minutes > 0.0
-        and window.minutes_until_transition < params.sunset_ramp_minutes
+        and sunset_ramp_minutes > 0.0
+        and math.isfinite(window.minutes_until_transition)
+        and window.minutes_until_transition < sunset_ramp_minutes
     )
     in_ramp = in_sunrise or in_sunset
     thermal_dim_active = (
@@ -319,38 +371,24 @@ def evaluate_light_schedule(
             freeze_ppfd_loop=params.freeze_ppfd_loop or missing_temp_active,
             measured_ppfd_umol=params.measured_ppfd_umol,
             target_ppfd_band=params.target_ppfd_band,
-            current_light_pct=params.current_light_pct,
-            ppfd_target_dim_pct=params.ppfd_target_dim_pct,
+            current_light_pct=current_light_pct,
+            ppfd_target_dim_pct=ppfd_target_dim_pct,
         )
         next_ppfd_target = ceiling
         reason = "ppfd_closed_loop"
     else:
         ceiling = hard_ceiling
 
-    # Ramps start at driver dead-zone floor; overlapping short-day ramps take the lower curve.
-    level = ceiling
-    unconstrained_ramp_level: float | None = None
-    if in_ramp:
-        sunrise_frac = (
-            max(0.0, window.minutes_into_period) / params.sunrise_ramp_minutes
-            if in_sunrise
-            else 1.0
-        )
-        sunset_frac = (
-            max(0.0, window.minutes_until_transition) / params.sunset_ramp_minutes
-            if in_sunset
-            else 1.0
-        )
-        sunrise_lvl = floor + (ceiling - floor) * sunrise_frac if in_sunrise else ceiling
-        sunset_lvl = floor + (ceiling - floor) * sunset_frac if in_sunset else ceiling
-        if in_sunrise and (not in_sunset or sunrise_lvl <= sunset_lvl):
-            level = sunrise_lvl
-            unconstrained_ramp_level = ceiling * sunrise_frac
-            reason = "sunrise_ramp"
-        else:
-            level = sunset_lvl
-            unconstrained_ramp_level = ceiling * sunset_frac
-            reason = "sunset_ramp"
+    level, unconstrained_ramp_level, reason = _apply_sunrise_sunset_ramp(
+        window=window,
+        floor=floor,
+        ceiling=ceiling,
+        sunrise_ramp_minutes=sunrise_ramp_minutes,
+        sunset_ramp_minutes=sunset_ramp_minutes,
+        in_sunrise=in_sunrise,
+        in_sunset=in_sunset,
+        default_reason=reason,
+    )
 
     # P1 thermal derating linearly caps toward floor and never raises light above an active ramp.
     if thermal_dim_active and canopy_temp_c is not None:
@@ -398,7 +436,7 @@ def evaluate_light_schedule(
         floor=floor,
         hard_ceiling=hard_ceiling,
         intensity_mode=params.intensity_mode,
-        phase_default_pct=params.phase_default_pct,
+        phase_default_pct=phase_default_pct,
         unconstrained_ramp_level=unconstrained_ramp_level,
         measured_ppfd_umol=params.measured_ppfd_umol,
         target_ppfd_band=params.target_ppfd_band,
@@ -429,14 +467,19 @@ def _evaluate_light_power_fault(
     """Check smart-plug wattage plausibility for burnt lamp or stuck relay faults."""
     if observed_power_w is None or not math.isfinite(observed_power_w):
         return ()
+    min_watts = max(0.0, _finite_or_default(lamp_fault_min_watts, DEFAULT_LAMP_FAULT_MIN_WATTS))
+    ghost_max_watts = max(
+        0.0, _finite_or_default(ghost_power_max_watts, DEFAULT_GHOST_POWER_MAX_WATTS)
+    )
+    safe_target_pct = _finite_or_none(target_level_pct)
     # Scale fault wattage floor when dimmed (down to 1.5 W) to prevent false ramp alarms.
     effective_min_watts = (
         min(
-            lamp_fault_min_watts,
-            max(1.5, lamp_fault_min_watts * (max(1.0, target_level_pct) / 100.0)),
+            min_watts,
+            max(1.5, min_watts * (max(1.0, safe_target_pct) / 100.0)),
         )
-        if (target_level_pct is not None and target_level_pct < 100.0)
-        else lamp_fault_min_watts
+        if (safe_target_pct is not None and safe_target_pct < 100.0)
+        else min_watts
     )
     if scheduled_on and observed_power_w < effective_min_watts:
         return (
@@ -447,7 +490,7 @@ def _evaluate_light_power_fault(
             ),
         )
     # Shared power sensors carry other loads at night and cannot isolate a stuck lamp relay.
-    if not scheduled_on and not power_sensor_shared and observed_power_w > ghost_power_max_watts:
+    if not scheduled_on and not power_sensor_shared and observed_power_w > ghost_max_watts:
         return (
             SafetyEvent(
                 code="grow_light_stuck_on",
@@ -481,9 +524,13 @@ def _evaluate_dark_period_guards(
         )
     # Observed lamp state (not wattage) covers relays without a power sensor; the 2 min
     # grace avoids a false alarm on the tick that still sees the lamp on at lights-off.
-    if observed_light_on and (
-        minutes_into_period is None or minutes_into_period >= _DARK_LAMP_ON_GRACE_MINUTES
-    ):
+    # Non-finite or negative elapsed times fail closed so NaN can never suppress leak alerts.
+    in_grace = (
+        minutes_into_period is not None
+        and math.isfinite(minutes_into_period)
+        and 0.0 <= minutes_into_period < _DARK_LAMP_ON_GRACE_MINUTES
+    )
+    if observed_light_on and not in_grace:
         events.append(
             SafetyEvent(
                 code="flowering_dark_period_light_on",
@@ -565,12 +612,22 @@ def append_light_power_and_dark_guards(
     # transitions, settle delay, or inspection dim to prevent false smart-plug lag faults.
     if light_decision.reason_key == "inspection_light_dim":
         return
+    now_utc = ensure_utc(now)
+    # Only suppress wattage mismatch on the tick thermal shutoff trips or recovers, so a welded
+    # relay that stays energized across subsequent latched ticks is still caught as stuck-on.
+    thermal_shutoff_transition = (
+        light_decision.thermal_shutoff_active != snapshot.counters.thermal_shutoff_latched
+    )
+    in_boundary_grace = (
+        math.isfinite(photo_win.minutes_into_period)
+        and 0.0 <= photo_win.minutes_into_period < _DARK_LAMP_ON_GRACE_MINUTES
+    )
     for light in light_actuators:
         if light.power_w is None:
             continue
         just_transitioned = light.is_on != light_decision.turn_on and (
-            photo_win.minutes_into_period < 2.0
-            or light_decision.thermal_shutoff_active
+            in_boundary_grace
+            or thermal_shutoff_transition
             or inspection_just_expired
             or maint_just_expired
             or phase_just_changed
@@ -578,7 +635,7 @@ def append_light_power_and_dark_guards(
         recently_switched = (
             light.last_changed_at is not None
             and 0.0
-            <= (now - light.last_changed_at).total_seconds()
+            <= (now_utc - ensure_utc(light.last_changed_at)).total_seconds()
             < DEFAULT_LIGHT_POWER_SETTLE_SECONDS
         )
         if light.is_held_or_excluded(now) or just_transitioned or recently_switched:

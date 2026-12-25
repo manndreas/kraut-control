@@ -10,8 +10,8 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, time, timedelta
-from typing import Literal
+from datetime import datetime, time, timedelta
+from typing import Final, Literal
 
 from ..coercion import ensure_utc
 from ..const import (
@@ -23,7 +23,10 @@ from ..const import (
     DRYING_READY_TEMP_MIN_C,
     HARVEST_SLOT_ANY_TIME,
     HARVEST_SLOT_END_OF_DARK,
-    HARVEST_SLOT_PREFERENCES,
+    MAX_VALID_RH_PCT,
+    MAX_VALID_TEMP_C,
+    MIN_VALID_RH_PCT,
+    MIN_VALID_TEMP_C,
     PHOTOPERIOD_HARVEST_FLOWER_DAY_WINDOW,
 )
 from .models import GeneticsType, GrowthPhase
@@ -32,6 +35,7 @@ from .photoperiod import resolve_local_cycle_anchors
 type HarvestReferenceBasis = Literal["flower_day", "total_day"]
 type HarvestWindowStatus = Literal["early", "in_window", "past_window"]
 type TrichomeStage = Literal["none", "immature", "approaching", "peak_window", "late_amber"]
+type HarvestSlotPreference = Literal["any_time", "end_of_dark_period"]
 type DryingReadinessStatus = Literal[
     "ready",
     "warm",
@@ -42,12 +46,18 @@ type DryingReadinessStatus = Literal[
     "unavailable",
 ]
 
-HARVEST_ADVISORY_PHASES = frozenset({GrowthPhase.EARLY_FLOWER, GrowthPhase.LATE_FLOWER})
+HARVEST_ADVISORY_PHASES: Final = frozenset({GrowthPhase.EARLY_FLOWER, GrowthPhase.LATE_FLOWER})
+_POST_HARVEST_PHASES: Final = frozenset({GrowthPhase.DRYING, GrowthPhase.CURING})
 
-_TARGET_MATURE_PCT = 80.0
-_TARGET_AMBER_PCT = 15.0
-_MIN_TREND_SPAN_DAYS = 0.5
-_MAX_ESTIMATED_DAYS = 30
+_TARGET_MATURE_PCT: Final = 80.0
+_TARGET_AMBER_PCT: Final = 15.0
+_MIN_TREND_SPAN_DAYS: Final = 0.5
+_MAX_ESTIMATED_DAYS: Final = 30
+_TREND_WINDOW_SAMPLES: Final = 4
+_BREEDER_WINDOW_HALF_SPAN_DAYS: Final = 5
+_MIN_MATURE_RATE_PCT_PER_DAY: Final = 0.5
+_MIN_AMBER_RATE_PCT_PER_DAY: Final = 0.2
+_SECONDS_PER_DAY: Final = 86400.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,7 +90,7 @@ class TrichomeTrend:
 class HarvestSlotWindow:
     """DST-safe advisory harvest slot window at the end of the dark period."""
 
-    preference: str
+    preference: HarvestSlotPreference
     is_available: bool
     is_open_now: bool
     window_start_utc: datetime | None
@@ -117,12 +127,10 @@ class HarvestReadinessEvaluation:
     slot_trigger_eligible: bool
 
 
-def normalize_harvest_slot_preference(raw: str | None) -> str:
+def normalize_harvest_slot_preference(raw: str | None) -> HarvestSlotPreference:
     """Return a validated harvest slot preference, defaulting to ``any_time``."""
-    if isinstance(raw, str):
-        cleaned = raw.strip().lower()
-        if cleaned in HARVEST_SLOT_PREFERENCES:
-            return cleaned
+    if isinstance(raw, str) and raw.strip().lower() == HARVEST_SLOT_END_OF_DARK:
+        return HARVEST_SLOT_END_OF_DARK
     return HARVEST_SLOT_ANY_TIME
 
 
@@ -141,23 +149,66 @@ def default_harvest_reference_window(
 
     if expected_harvest_day is not None and expected_harvest_day > 0:
         # Center a +-5 day advisory maturity window around the breeder/cultivar target day.
-        start_day = max(1, expected_harvest_day - 5)
-        end_day = max(start_day, expected_harvest_day + 5)
+        start_day = max(1, expected_harvest_day - _BREEDER_WINDOW_HALF_SPAN_DAYS)
+        end_day = expected_harvest_day + _BREEDER_WINDOW_HALF_SPAN_DAYS
         return basis, start_day, end_day
 
     return basis, default_start, default_end
 
 
+def _clamp_pct(value: int) -> int:
+    """Clamp an integer percentage to ``[0, 100]``."""
+    return max(0, min(100, value))
+
+
 def classify_trichome_stage(clear_pct: int, cloudy_pct: int, amber_pct: int) -> TrichomeStage:
     """Classify one trichome percentage split into an advisory maturity stage."""
-    mature_pct = cloudy_pct + amber_pct
-    if amber_pct > 40:
+    clear = _clamp_pct(clear_pct)
+    cloudy = _clamp_pct(cloudy_pct)
+    amber = _clamp_pct(amber_pct)
+    mature_pct = min(100, cloudy + amber)
+    if amber > 40:
         return "late_amber"
-    if clear_pct >= 40 or mature_pct < 60:
+    if clear >= 40 or mature_pct < 60:
         return "immature"
-    if mature_pct >= 80 and clear_pct <= 20:
+    if mature_pct >= 80 and clear <= 20:
         return "peak_window"
     return "approaching"
+
+
+def _estimate_days_to_target(
+    *,
+    stage: TrichomeStage,
+    first_cloudy: int,
+    first_amber: int,
+    latest_cloudy: int,
+    latest_amber: int,
+    span_days: float,
+) -> tuple[float, int | None]:
+    """Return ``(amber_rate_pct_per_day, estimated_days_to_target)`` over ``span_days``."""
+    amber_delta = latest_amber - first_amber
+    raw_amber_rate = amber_delta / span_days
+    amber_rate = round(raw_amber_rate, 2) + 0.0
+    if stage in ("peak_window", "late_amber"):
+        return amber_rate, 0
+
+    mature_first = min(100, first_cloudy + first_amber)
+    mature_latest = min(100, latest_cloudy + latest_amber)
+    mature_delta = mature_latest - mature_first
+    mature_rate = mature_delta / span_days
+
+    # Multiply by span_days before dividing by delta to avoid IEEE-754 ceil inflation on exact days.
+    if mature_latest < _TARGET_MATURE_PCT and mature_rate > _MIN_MATURE_RATE_PCT_PER_DAY:
+        days = math.ceil(((_TARGET_MATURE_PCT - mature_latest) * span_days) / mature_delta)
+        return amber_rate, max(1, min(_MAX_ESTIMATED_DAYS, days))
+    if (
+        stage != "immature"
+        and latest_amber < _TARGET_AMBER_PCT
+        and raw_amber_rate > _MIN_AMBER_RATE_PCT_PER_DAY
+    ):
+        days = math.ceil(((_TARGET_AMBER_PCT - latest_amber) * span_days) / amber_delta)
+        return amber_rate, max(1, min(_MAX_ESTIMATED_DAYS, days))
+    return amber_rate, None
 
 
 def evaluate_trichome_trend(samples: Sequence[TrichomeSample]) -> TrichomeTrend:
@@ -175,61 +226,47 @@ def evaluate_trichome_trend(samples: Sequence[TrichomeSample]) -> TrichomeTrend:
             estimated_days_to_target=None,
         )
 
-    ordered = sorted(samples, key=lambda item: item.timestamp_utc)
-    latest = ordered[-1]
-    stage = classify_trichome_stage(latest.clear_pct, latest.cloudy_pct, latest.amber_pct)
+    ordered = sorted(
+        ((ensure_utc(item.timestamp_utc), item) for item in samples),
+        key=lambda pair: pair[0],
+    )
+    latest_ts, latest = ordered[-1]
+    latest_clear = _clamp_pct(latest.clear_pct)
+    latest_cloudy = _clamp_pct(latest.cloudy_pct)
+    latest_amber = _clamp_pct(latest.amber_pct)
+    stage = classify_trichome_stage(latest_clear, latest_cloudy, latest_amber)
 
     amber_rate: float | None = None
     # Single-sample peak/late readings are already in-window (0 days left) without needing a slope.
     est_days: int | None = 0 if stage in ("peak_window", "late_amber") else None
     if len(ordered) >= 2:
         # Use up to the last 4 samples so earlier immature weeks do not skew late-flower velocity.
-        window = ordered[-4:]
-        first = window[0]
-        span_days = (latest.timestamp_utc - first.timestamp_utc).total_seconds() / 86400.0
+        first_ts, first = ordered[max(0, len(ordered) - _TREND_WINDOW_SAMPLES)]
+        span_days = (latest_ts - first_ts).total_seconds() / _SECONDS_PER_DAY
         if span_days >= _MIN_TREND_SPAN_DAYS:
-            raw_amber_rate = (latest.amber_pct - first.amber_pct) / span_days
-            amber_rate = round(raw_amber_rate, 2)
-            mature_first = first.cloudy_pct + first.amber_pct
-            mature_latest = latest.cloudy_pct + latest.amber_pct
-            mature_rate = (mature_latest - mature_first) / span_days
-
-            if est_days is None:
-                if mature_latest < _TARGET_MATURE_PCT and mature_rate > 0.5:
-                    est_days = max(
-                        1,
-                        min(
-                            _MAX_ESTIMATED_DAYS,
-                            math.ceil((_TARGET_MATURE_PCT - mature_latest) / mature_rate),
-                        ),
-                    )
-                elif (
-                    stage != "immature"
-                    and latest.amber_pct < _TARGET_AMBER_PCT
-                    and raw_amber_rate > 0.2
-                ):
-                    est_days = max(
-                        1,
-                        min(
-                            _MAX_ESTIMATED_DAYS,
-                            math.ceil((_TARGET_AMBER_PCT - latest.amber_pct) / raw_amber_rate),
-                        ),
-                    )
+            amber_rate, est_days = _estimate_days_to_target(
+                stage=stage,
+                first_cloudy=_clamp_pct(first.cloudy_pct),
+                first_amber=_clamp_pct(first.amber_pct),
+                latest_cloudy=latest_cloudy,
+                latest_amber=latest_amber,
+                span_days=span_days,
+            )
 
     return TrichomeTrend(
         sample_count=len(ordered),
-        latest_clear_pct=latest.clear_pct,
-        latest_cloudy_pct=latest.cloudy_pct,
-        latest_amber_pct=latest.amber_pct,
-        latest_timestamp_utc=latest.timestamp_utc,
-        latest_run_day=latest.run_day,
+        latest_clear_pct=latest_clear,
+        latest_cloudy_pct=latest_cloudy,
+        latest_amber_pct=latest_amber,
+        latest_timestamp_utc=latest_ts,
+        latest_run_day=max(1, latest.run_day),
         stage=stage,
         amber_rate_pct_per_day=amber_rate,
         estimated_days_to_target=est_days,
     )
 
 
-def _unavailable_slot(preference: str) -> HarvestSlotWindow:
+def _unavailable_slot(preference: HarvestSlotPreference) -> HarvestSlotWindow:
     return HarvestSlotWindow(
         preference=preference,
         is_available=False,
@@ -290,23 +327,36 @@ def evaluate_harvest_slot_window(
         if cur_utc >= off_utc and projected_on_utc > off_utc and projected_on_utc > cur_utc:
             next_on_utc = projected_on_utc
 
-    # On a 23h DST spring-forward day with hours_on >= 23h, no dark interval exists before next_on.
+    # On a 23h DST spring-forward day with hours_on >= 23h, no dark interval exists before next_on;
+    # re-anchor via resolve_local_cycle_anchors so fold=0 and pre-midnight gaps match photoperiod.py.
     if off_utc >= next_on_utc:
         tz = ref_local.tzinfo
-        following_on_utc = datetime.combine(
-            next_on_utc.astimezone(tz).date() + timedelta(days=1),
+        assert tz is not None
+        _, _, following_on_utc, _ = resolve_local_cycle_anchors(
+            next_on_utc.astimezone(tz),
             lights_on_time,
-            tzinfo=tz,
-        ).astimezone(UTC)
+        )
         off_utc = next_on_utc + on_duration
         next_on_utc = following_on_utc
         if off_utc >= next_on_utc:
             return _unavailable_slot(pref)
 
     dark_duration = next_on_utc - off_utc
-    slot_duration = min(timedelta(minutes=window_minutes), dark_duration)
+    slot_duration = (
+        timedelta(minutes=window_minutes)
+        if window_minutes * 60 < dark_duration.total_seconds()
+        else dark_duration
+    )
     slot_end = next_on_utc.replace(microsecond=0)
-    slot_start = (next_on_utc - slot_duration).replace(microsecond=0)
+    raw_start = next_on_utc - slot_duration
+    # Ceil fractional seconds so truncation never pulls the slot start into the lit period.
+    slot_start = (
+        raw_start.replace(microsecond=0) + timedelta(seconds=1)
+        if raw_start.microsecond
+        else raw_start
+    )
+    if slot_start >= slot_end:
+        return _unavailable_slot(pref)
 
     if cur_utc < slot_start:
         return HarvestSlotWindow(
@@ -339,13 +389,22 @@ def evaluate_drying_readiness(
     """Assess whether the coupled Lung Room climate is ready for 60/60 slow drying."""
     if not has_lung_room:
         return DryingReadinessAssessment(status="no_lung_room", temp_c=None, rh_pct=None)
-    temp_ok = room_temp_c is not None and math.isfinite(room_temp_c)
-    rh_ok = room_rh_pct is not None and math.isfinite(room_rh_pct)
-    if not temp_ok and not rh_ok:
+    clean_t = (
+        round(room_temp_c, 1) + 0.0
+        if room_temp_c is not None
+        and math.isfinite(room_temp_c)
+        and MIN_VALID_TEMP_C <= room_temp_c <= MAX_VALID_TEMP_C
+        else None
+    )
+    clean_rh = (
+        round(room_rh_pct, 1) + 0.0
+        if room_rh_pct is not None
+        and math.isfinite(room_rh_pct)
+        and MIN_VALID_RH_PCT <= room_rh_pct <= MAX_VALID_RH_PCT
+        else None
+    )
+    if clean_t is None and clean_rh is None:
         return DryingReadinessAssessment(status="unavailable", temp_c=None, rh_pct=None)
-
-    clean_t = round(room_temp_c, 1) if temp_ok and room_temp_c is not None else None
-    clean_rh = round(room_rh_pct, 1) if rh_ok and room_rh_pct is not None else None
 
     # Prioritize high humidity (mold risk) and excess heat (terpene loss) over minor dry/cool drift.
     if clean_rh is not None and clean_rh > DRYING_READY_RH_MAX_PCT:
@@ -423,7 +482,7 @@ def evaluate_harvest_readiness(
 
     in_flower = active_phase in HARVEST_ADVISORY_PHASES
     is_relevant = in_flower or (
-        active_phase not in (GrowthPhase.DRYING, GrowthPhase.CURING)
+        active_phase not in _POST_HARVEST_PHASES
         and (harvest_ready_marked or trichome_trend.sample_count > 0)
     )
     slot_trigger_eligible = (

@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from datetime import datetime
 from typing import Final
 
+from ..coercion import clamp_finite_float, ensure_utc, is_finite_number
 from ..const import (
     DEFAULT_HEAT_LIMITED_LIGHT_STEP_PCT,
     DEFAULT_HEAT_LIMITED_LIGHT_TRIGGER_ERR_C,
+    DEFAULT_MIN_DIM_PERCENT,
     DEFAULT_SUNSET_COOL_SUPPRESS_MINUTES,
+    DEFAULT_THERMAL_DIM_START_TEMP_C,
     DEFAULT_TICK_INTERVAL_SECONDS,
     MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
 )
@@ -25,14 +29,25 @@ from .exhaust_and_air import ExhaustPlan
 from .models import (
     ActuatorCommand,
     ActuatorRole,
+    ActuatorStateSnapshot,
     PriorityTier,
 )
 from .psychrometrics import rh_pct_for_leaf_vpd, would_dehumidifier_breach_temp_ceiling
 from .tick_status import TickContext, by_role
 
 _HUMIDIFIER_EXHAUST_HYSTERESIS_PCT: Final = 5.0
+_HUMIDIFIER_EXHAUST_OFF_MARGIN_PCT: Final = 35.0
+_HUMIDIFIER_EXHAUST_MIN_ON_MARGIN_PCT: Final = 15.0
+_HUMIDIFIER_EXHAUST_CAP_RATIO: Final = 0.65
 _DEHUM_SPARE_EXHAUST_CAP_RATIO: Final = 0.65
+_DEHUM_EXHAUST_STAGING_RATIO: Final = 0.75
+_COOLER_EXHAUST_STAGING_RATIO: Final = 0.85
+_PASSIVE_HEAT_EXHAUST_STAGING_RATIO: Final = 0.75
+_DEHUM_TEMP_CEILING_MARGIN_C: Final = 0.8
+_DEHUM_CEILING_HYSTERESIS_RH_PCT: Final = 3.0
+_MIN_MOISTURE_TARGET_RH_PCT: Final = 30.0
 _COOLER_DEHUM_LOW_BAND_MARGIN_C: Final = 0.5
+_COOLER_DEHUM_UNCONTROLLED_FLOOR_C: Final = 18.0
 _VPD_HEADROOM_HEATER_OFFSET_C: Final = 0.35
 _VPD_HEADROOM_MILD_ERR_KPA: Final = 0.15
 _PASSIVE_HEAT_STAGING_ERR_C: Final = -1.5
@@ -61,6 +76,50 @@ class TentAppliancePlan:
     vpd_headroom_defers_hum: bool
 
 
+@dataclass(frozen=True, slots=True)
+class _ThermalApplianceOutcome:
+    """Internal thermal appliance command and intent bundle."""
+
+    heater_cmds: list[ActuatorCommand]
+    cooler_cmds: list[ActuatorCommand]
+    want_heater: bool
+    want_cooler: bool
+    cooler_for_dehum: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _MoistureApplianceOutcome:
+    """Internal moisture appliance command and intent bundle."""
+
+    hum_cmds: list[ActuatorCommand]
+    dehum_cmds: list[ActuatorCommand]
+    want_hum: bool
+    want_dehum: bool
+    hum_exhaust_blocked: bool
+    vpd_headroom_defers_hum: bool
+
+
+def _is_excluded_active(act: ActuatorStateSnapshot, now_utc: datetime) -> bool:
+    """Return True when ``act`` has an active (unexpired) exclusion at ``now_utc``."""
+    return act.excluded and (
+        act.excluded_until is None or ensure_utc(act.excluded_until) > ensure_utc(now_utc)
+    )
+
+
+def _has_active_role(
+    actuators: tuple[ActuatorStateSnapshot, ...],
+    role: ActuatorRole,
+    now_utc: datetime,
+) -> bool:
+    """Return True when at least one actuator of ``role`` is not actively excluded."""
+    return any(not _is_excluded_active(a, now_utc) for a in by_role(actuators, role))
+
+
+def _sanitize_thermal_dim_start_c(value: float) -> float:
+    """Return finite thermal dimming threshold or safe default when non-finite."""
+    return float(value) if is_finite_number(value) else DEFAULT_THERMAL_DIM_START_TEMP_C
+
+
 def _resolve_moisture_target_rh(ctx: TickContext, needs: ClimateNeeds) -> float:
     """Resolve equivalent target RH% for smart humidifiers/dehumidifiers across target modes."""
     targets = ctx.snapshot.targets
@@ -74,11 +133,11 @@ def _resolve_moisture_target_rh(ctx: TickContext, needs: ClimateNeeds) -> float:
             ctx.grow_metrics.air_temp_c,
             ctx.grow_metrics.leaf_temp_c,
             targets.target_leaf_vpd_kpa.midpoint,
-            max_rh_pct=max(30.0, targets.effective_max_rh_pct - 2.0),
+            max_rh_pct=max(_MIN_MOISTURE_TARGET_RH_PCT, targets.effective_max_rh_pct - 2.0),
         )
     if targets.control_rh:
         return targets.target_rh_pct.midpoint
-    return round(max(30.0, targets.effective_max_rh_pct - 5.0), 1)
+    return round(max(_MIN_MOISTURE_TARGET_RH_PCT, targets.effective_max_rh_pct - 5.0), 1)
 
 
 def _is_dehum_heat_mitigated(
@@ -89,6 +148,9 @@ def _is_dehum_heat_mitigated(
     exhaust_plan: ExhaustPlan,
 ) -> bool:
     """Return True when compressor dehumidifier waste heat is helpful or safely removable."""
+    # Never treat compressor waste heat as mitigated during P0/P1 canopy thermal emergencies.
+    if needs.high_temp_override or ctx.light_decision.thermal_shutoff_active:
+        return False
     if needs.need_heating:
         return True
     if (
@@ -105,6 +167,7 @@ def _is_dehum_heat_mitigated(
         not ctx.photo_win.is_lights_on
         and ctx.snapshot.targets.is_split_photoperiod
         and ctx.photo_win.minutes_into_period < DEFAULT_SUNSET_COOL_SUPPRESS_MINUTES
+        and (needs.suppress_cooler or not ctx.snapshot.targets.control_temperature)
     )
 
 
@@ -116,7 +179,11 @@ def compute_heat_limited_light_cut(
 ) -> float:
     """Compute rate-limited P3 heat-limited light dimming cut % (opt-in)."""
     cfg = ctx.snapshot.config
-    max_cut = max(0.0, min(MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT, cfg.heat_limited_light_max_cut_pct))
+    max_cut = clamp_finite_float(
+        cfg.heat_limited_light_max_cut_pct,
+        minimum=0.0,
+        maximum=MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
+    )
     if (
         max_cut <= 0.0
         or not ctx.photo_win.is_lights_on
@@ -124,19 +191,28 @@ def compute_heat_limited_light_cut(
         or ctx.light_decision.thermal_shutoff_active
     ):
         return 0.0
-    prev_cut = max(0.0, min(max_cut, ctx.snapshot.counters.climate_loop.heat_limited_light_cut_pct))
-    # Freeze P3 cut while P1 thermal/missing-temp derating or temporary inspection dim owns the light.
+    prev_cut = clamp_finite_float(
+        ctx.snapshot.counters.climate_loop.heat_limited_light_cut_pct,
+        minimum=0.0,
+        maximum=max_cut,
+    )
+    # Freeze P3 cut while P1 derating, temporary inspection dim, or non-finite temp owns state.
     if (
         ctx.light_decision.thermal_dimming_active
         or ctx.light_decision.missing_temp_derating_active
         or ctx.light_decision.reason_key == "inspection_light_dim"
+        or not is_finite_number(needs.temp_err)
     ):
         return round(prev_cut, 2)
     # Scale per-tick cut step proportionally to dt_seconds so fast event-driven ticks cannot jump.
     dt_scale = (
         1.0
         if ctx.snapshot.counters.last_tick_utc is None
-        else min(1.0, max(0.0, ctx.dt_seconds / DEFAULT_TICK_INTERVAL_SECONDS))
+        else clamp_finite_float(
+            ctx.dt_seconds / DEFAULT_TICK_INTERVAL_SECONDS,
+            minimum=0.0,
+            maximum=1.0,
+        )
     )
     step = DEFAULT_HEAT_LIMITED_LIGHT_STEP_PCT * dt_scale
     if cooling_authority_used_up and needs.temp_err >= DEFAULT_HEAT_LIMITED_LIGHT_TRIGGER_ERR_C:
@@ -153,14 +229,25 @@ def apply_heat_limited_light_dimming(
 ) -> float:
     """Apply P3 heat-limited dim cut to grow-light commands without touching P0/P1 tiers."""
     base_level = ctx.light_decision.level_pct
+    effective_cut = clamp_finite_float(
+        cut_pct,
+        minimum=0.0,
+        maximum=MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
+    )
     if (
-        cut_pct <= 0.0
+        effective_cut <= 0.0
+        or not is_finite_number(base_level)
         or not ctx.light_decision.turn_on
         or ctx.light_decision.priority is not PriorityTier.P3_AGRONOMIC_TARGET
     ):
         return base_level
-    floor = min(100.0, max(1.0, ctx.snapshot.config.min_dim_percent))
-    dimmed_level = round(max(floor, base_level - cut_pct), 1)
+    safe_min_dim = (
+        float(ctx.snapshot.config.min_dim_percent)
+        if is_finite_number(ctx.snapshot.config.min_dim_percent)
+        else DEFAULT_MIN_DIM_PERCENT
+    )
+    floor = min(100.0, max(1.0, safe_min_dim))
+    dimmed_level = round(max(floor, base_level - effective_cut), 1)
     if dimmed_level >= base_level:
         return base_level
     for idx, cmd in enumerate(commands):
@@ -174,6 +261,55 @@ def apply_heat_limited_light_dimming(
     return dimmed_level
 
 
+def _resolve_moisture_latch_edges(
+    ctx: TickContext,
+    needs: ClimateNeeds,
+) -> tuple[bool, bool]:
+    """Return ``(dehum_above_midpoint, hum_below_midpoint)`` latch release checks."""
+    targets = ctx.snapshot.targets
+    ceiling_release_rh = max(
+        _MIN_MOISTURE_TARGET_RH_PCT,
+        targets.effective_max_rh_pct - _DEHUM_CEILING_HYSTERESIS_RH_PCT,
+    )
+    # In pure temp_only mode (control_rh=False) or cold-tent low-VPD conditions, use RH hysteresis
+    # instead of cold-skewed Leaf VPD so latched dehumidifiers neither strip cold air nor chatter.
+    rh_dehum_above = needs.rh_tent is not None and (
+        needs.rh_tent > targets.target_rh_pct.midpoint
+        if targets.control_rh
+        else needs.rh_tent > ceiling_release_rh
+    )
+    if (
+        needs.vpd_control_active
+        and ctx.grow_metrics is not None
+        and targets.target_leaf_vpd_kpa is not None
+    ):
+        if needs.need_heating and not needs.mold_risk:
+            dehum_above_midpoint = rh_dehum_above
+        else:
+            dehum_above_midpoint = (
+                ctx.grow_metrics.leaf_vpd_kpa < targets.target_leaf_vpd_kpa.midpoint
+                or (
+                    targets.control_rh
+                    and needs.rh_tent is not None
+                    and needs.rh_tent > targets.target_rh_pct.midpoint
+                    and ctx.grow_metrics.leaf_vpd_kpa < targets.target_leaf_vpd_kpa.high
+                )
+                or (
+                    not targets.control_rh
+                    and needs.rh_tent is not None
+                    and needs.rh_tent > ceiling_release_rh
+                )
+            )
+        hum_below_midpoint = ctx.grow_metrics.leaf_vpd_kpa > targets.target_leaf_vpd_kpa.midpoint
+        return dehum_above_midpoint, hum_below_midpoint
+    hum_below_midpoint = (
+        targets.control_rh
+        and needs.rh_tent is not None
+        and needs.rh_tent < targets.target_rh_pct.midpoint
+    )
+    return rh_dehum_above, hum_below_midpoint
+
+
 def _plan_thermal_appliances(
     ctx: TickContext,
     needs: ClimateNeeds,
@@ -181,9 +317,11 @@ def _plan_thermal_appliances(
     has_cooler: bool,
     has_heater: bool,
     exhaust_plan: ExhaustPlan,
+    exhaust_retaining: bool,
     cooling_authority_used_up: bool,
     dehum_heat_blocked: bool,
-) -> tuple[list[ActuatorCommand], list[ActuatorCommand], bool, bool, bool]:
+    dehum_staging_demanded: bool,
+) -> _ThermalApplianceOutcome:
     """Compute mutually exclusive tent heater/cooler commands and latches."""
     snapshot = ctx.snapshot
     targets = snapshot.targets
@@ -205,22 +343,25 @@ def _plan_thermal_appliances(
         and (
             cooling_authority_used_up
             or exhaust_plan.dry_cooling_constrained
-            or exhaust_plan.desired_exhaust >= exhaust_plan.effective_fan_cap * 0.85
+            or exhaust_plan.desired_exhaust
+            >= exhaust_plan.effective_fan_cap * _COOLER_EXHAUST_STAGING_RATIO
         )
     )
-    # Use tent cooler as latent dehumidifier when in-tent dehumidifier is heat-trapped.
+    # Use tent cooler as latent dehumidifier when active drying is staged and in-tent
+    # dehumidifier is heat-trapped; honor passive exhaust staging and VPD-headroom deferral.
     cooler_dehum_floor = (
         needs.temp_band.low + _COOLER_DEHUM_LOW_BAND_MARGIN_C
         if targets.control_temperature
-        else 18.0
+        else _COOLER_DEHUM_UNCONTROLLED_FLOOR_C
     )
     cooler_for_dehum = (
-        needs.need_drying
+        dehum_staging_demanded
         and dehum_heat_blocked
         and has_cooler
         and not needs.need_heating
         and not needs.suppress_cooler
-        and (needs.t_tent is None or needs.t_tent >= cooler_dehum_floor)
+        and needs.t_tent is not None
+        and needs.t_tent >= cooler_dehum_floor
     )
     want_cooler = cooler_for_temp or cooler_for_dehum
 
@@ -231,16 +372,15 @@ def _plan_thermal_appliances(
         and needs.t_tent is not None
         and needs.t_tent < temp_mid
         and not needs.need_cooling
-        and not needs.suppress_heater
-        and not needs.pre_dark_purge_active
-        and not ctx.light_decision.thermal_shutoff_active
-        and not needs.high_temp_override
     )
-    # Stage tent heater behind passive warm-intake exhaust when Lung Room can reach band.
+    # Stage tent heater behind passive warm-intake exhaust only while exhaust is actively
+    # venting warm air (not retaining moisture) and Lung Room can reach band.
     passive_heat_defers_heater = (
         needs.passive_heat_sufficient
+        and not exhaust_retaining
         and not exhaust_plan.hold_constrained
-        and exhaust_plan.desired_exhaust < exhaust_plan.effective_fan_cap * 0.75
+        and exhaust_plan.desired_exhaust
+        < exhaust_plan.effective_fan_cap * _PASSIVE_HEAT_EXHAUST_STAGING_RATIO
         and needs.temp_err > _PASSIVE_HEAT_STAGING_ERR_C
     )
     # Allow mild in-band warming to raise Leaf VPD before engaging compressor dehumidifier;
@@ -266,6 +406,8 @@ def _plan_thermal_appliances(
         and not want_cooler
         and not needs.suppress_heater
         and not needs.pre_dark_purge_active
+        and not ctx.light_decision.thermal_shutoff_active
+        and not needs.high_temp_override
     )
 
     heater_prio = (
@@ -289,8 +431,11 @@ def _plan_thermal_appliances(
     )
     heater_active_reason = (
         "vpd_thermal_headroom_heating"
-        if (vpd_headroom_heater and not needs.need_heating and not heater_continue_latch)
+        if (vpd_headroom_heater and not needs.need_heating)
         else "heating"
+    )
+    uncontrolled_cool_target = round(
+        _sanitize_thermal_dim_start_c(snapshot.config.thermal_dim_start_c) - 2.0, 1
     )
     heater_cmds, cooler_cmds = compute_mutually_exclusive_pair(
         snapshot,
@@ -309,82 +454,45 @@ def _plan_thermal_appliances(
                 else (
                     needs.temp_band.midpoint
                     if targets.control_temperature
-                    else round(snapshot.config.thermal_dim_start_c - 2.0, 1)
+                    else uncontrolled_cool_target
                 )
             ),
         ),
     )
-    return heater_cmds, cooler_cmds, want_heater, want_cooler, cooler_for_dehum
+    return _ThermalApplianceOutcome(
+        heater_cmds=heater_cmds,
+        cooler_cmds=cooler_cmds,
+        want_heater=want_heater,
+        want_cooler=want_cooler,
+        cooler_for_dehum=cooler_for_dehum,
+    )
 
 
 def _plan_moisture_appliances(
     ctx: TickContext,
     needs: ClimateNeeds,
     *,
+    has_exhaust: bool,
     has_dehum: bool,
     has_hum: bool,
     min_exhaust: float,
     exhaust_plan: ExhaustPlan,
-    exhaust_retaining: bool,
-    drying_authority_used_up: bool,
     dehum_heat_blocked: bool,
-) -> tuple[list[ActuatorCommand], list[ActuatorCommand], bool, bool, bool, bool]:
+    dehum_staging_demanded: bool,
+) -> _MoistureApplianceOutcome:
     """Compute mutually exclusive tent humidifier/dehumidifier commands and latches."""
     snapshot = ctx.snapshot
-    targets = snapshot.targets
     prev_loop = snapshot.counters.climate_loop
 
-    if (
-        needs.vpd_control_active
-        and ctx.grow_metrics is not None
-        and targets.target_leaf_vpd_kpa is not None
-    ):
-        dehum_above_midpoint = (
-            ctx.grow_metrics.leaf_vpd_kpa < targets.target_leaf_vpd_kpa.midpoint
-            or (
-                targets.control_rh
-                and needs.rh_tent is not None
-                and needs.rh_tent > targets.target_rh_pct.midpoint
-                and ctx.grow_metrics.leaf_vpd_kpa < targets.target_leaf_vpd_kpa.high
-            )
-        )
-        hum_below_midpoint = ctx.grow_metrics.leaf_vpd_kpa > targets.target_leaf_vpd_kpa.midpoint
-    else:
-        # In pure temp_only mode (control_rh=False), hold a 3 %RH hysteresis below the P1 ceiling
-        # so compressor dehumidifiers do not short-cycle across the mold/AKF threshold edge.
-        dehum_above_midpoint = needs.rh_tent is not None and (
-            needs.rh_tent > targets.target_rh_pct.midpoint
-            if targets.control_rh
-            else needs.rh_tent > max(30.0, targets.effective_max_rh_pct - 3.0)
-        )
-        hum_below_midpoint = (
-            targets.control_rh
-            and needs.rh_tent is not None
-            and needs.rh_tent < targets.target_rh_pct.midpoint
-        )
+    dehum_above_midpoint, hum_below_midpoint = _resolve_moisture_latch_edges(ctx, needs)
     dehum_continue_latch = (
         has_dehum
         and prev_loop.dehumidifier_latched
         and dehum_above_midpoint
         and not needs.need_humidifying
     )
-    vpd_headroom_defers_dehum = (
-        needs.vpd_headroom_warm and abs(needs.vpd_err) <= _VPD_HEADROOM_MILD_ERR_KPA
-    )
     want_dehum = (
-        (
-            dehum_continue_latch
-            or (
-                needs.need_drying
-                and not vpd_headroom_defers_dehum
-                and (
-                    drying_authority_used_up
-                    or exhaust_retaining
-                    or exhaust_plan.hot_intake_drying_constrained
-                    or exhaust_plan.desired_exhaust >= exhaust_plan.effective_fan_cap * 0.75
-                )
-            )
-        )
+        (dehum_continue_latch or dehum_staging_demanded)
         and not dehum_heat_blocked
         and not ctx.light_decision.thermal_shutoff_active
     )
@@ -392,13 +500,20 @@ def _plan_moisture_appliances(
     # Allow in-tent humidification up to moderate exhaust (leveraging evaporative cooling) with a
     # 5% hysteresis band; suspend only during high-throughput exhaust or purge so mist isn't wasted.
     any_hum_currently_on = any(
-        a.is_on and not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.HUMIDIFIER)
+        a.is_on and not _is_excluded_active(a, snapshot.now_utc)
+        for a in by_role(snapshot.actuators, ActuatorRole.HUMIDIFIER)
     )
-    hum_off_cap = max(min_exhaust + 35.0, exhaust_plan.effective_fan_cap * 0.65)
+    hum_off_cap = max(
+        min_exhaust + _HUMIDIFIER_EXHAUST_OFF_MARGIN_PCT,
+        exhaust_plan.effective_fan_cap * _HUMIDIFIER_EXHAUST_CAP_RATIO,
+    )
     hum_exhaust_cap = (
         hum_off_cap
         if any_hum_currently_on
-        else max(min_exhaust + 15.0, hum_off_cap - _HUMIDIFIER_EXHAUST_HYSTERESIS_PCT)
+        else max(
+            min_exhaust + _HUMIDIFIER_EXHAUST_MIN_ON_MARGIN_PCT,
+            hum_off_cap - _HUMIDIFIER_EXHAUST_HYSTERESIS_PCT,
+        )
     )
     hum_continue_latch = (
         has_hum
@@ -410,11 +525,14 @@ def _plan_moisture_appliances(
         and not needs.need_drying
     )
     vpd_headroom_defers_hum = (
-        needs.vpd_headroom_cool and needs.vpd_err <= _VPD_HEADROOM_MILD_ERR_KPA
+        needs.vpd_headroom_cool
+        and not exhaust_plan.hold_constrained
+        and needs.vpd_err <= _VPD_HEADROOM_MILD_ERR_KPA
     )
     hum_demanded = hum_continue_latch or (needs.need_humidifying and not vpd_headroom_defers_hum)
     hum_exhaust_blocked = (
-        hum_demanded
+        has_exhaust
+        and hum_demanded
         and not want_dehum
         and not ctx.light_decision.thermal_shutoff_active
         and exhaust_plan.desired_exhaust > hum_exhaust_cap
@@ -438,7 +556,9 @@ def _plan_moisture_appliances(
     # Elevate OFF commands to P0/P1 during safety events so cycle guards bypass min-on timers
     # and kill opposing heat/moisture sources immediately.
     hum_prio = (
-        PriorityTier.P1_CROP_AND_MOLD_GUARD
+        PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+        if (ctx.light_decision.thermal_shutoff_active and not want_hum)
+        else PriorityTier.P1_CROP_AND_MOLD_GUARD
         if (needs.mold_risk and not want_hum)
         else PriorityTier.P3_AGRONOMIC_TARGET
     )
@@ -446,7 +566,7 @@ def _plan_moisture_appliances(
         PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
         if (ctx.light_decision.thermal_shutoff_active and not want_dehum)
         else PriorityTier.P1_CROP_AND_MOLD_GUARD
-        if (needs.mold_risk and want_dehum)
+        if (needs.mold_risk and want_dehum) or (needs.high_temp_override and not want_dehum)
         else PriorityTier.P3_AGRONOMIC_TARGET
     )
     hum_cmds, dehum_cmds = compute_mutually_exclusive_pair(
@@ -468,13 +588,13 @@ def _plan_moisture_appliances(
             secondary_blocked_reason=dehum_blocked_reason,
         ),
     )
-    return (
-        hum_cmds,
-        dehum_cmds,
-        want_hum,
-        want_dehum,
-        hum_exhaust_blocked,
-        vpd_headroom_defers_hum,
+    return _MoistureApplianceOutcome(
+        hum_cmds=hum_cmds,
+        dehum_cmds=dehum_cmds,
+        want_hum=want_hum,
+        want_dehum=want_dehum,
+        hum_exhaust_blocked=hum_exhaust_blocked,
+        vpd_headroom_defers_hum=vpd_headroom_defers_hum,
     )
 
 
@@ -491,14 +611,15 @@ def compute_tent_appliance_plan(
     """Compute mutually exclusive tent appliance commands, latches, and heat-trap guards."""
     snapshot = ctx.snapshot
     targets = snapshot.targets
-    has_exhaust = any(not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN))
-    has_cooler = any(not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.COOLER))
-    has_heater = any(not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.HEATER))
-    has_dehum = any(not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.DEHUMIDIFIER))
-    has_hum = any(not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.HUMIDIFIER))
+    now = snapshot.now_utc
+    has_exhaust = _has_active_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN, now)
+    has_cooler = _has_active_role(snapshot.actuators, ActuatorRole.COOLER, now)
+    has_heater = _has_active_role(snapshot.actuators, ActuatorRole.HEATER, now)
+    has_dehum = _has_active_role(snapshot.actuators, ActuatorRole.DEHUMIDIFIER, now)
+    has_hum = _has_active_role(snapshot.actuators, ActuatorRole.HUMIDIFIER, now)
 
-    # Block non-emergency dehumidification only when waste heat cannot be absorbed by heating
-    # demand, spare cool exhaust headroom, or post-lights-off cooldown.
+    # Block non-emergency dehumidification when canopy is in P1 thermal override or waste heat
+    # cannot be absorbed by heating demand, spare cool exhaust, or post-lights-off cooldown.
     dehum_heat_mitigated = _is_dehum_heat_mitigated(
         ctx,
         needs,
@@ -506,66 +627,95 @@ def compute_tent_appliance_plan(
         exhaust_plan=exhaust_plan,
     )
     dehum_temp_ceiling = (
-        needs.temp_band.high + 0.8
+        needs.temp_band.high + _DEHUM_TEMP_CEILING_MARGIN_C
         if targets.control_temperature
-        else snapshot.config.thermal_dim_start_c
+        else _sanitize_thermal_dim_start_c(snapshot.config.thermal_dim_start_c)
     )
     dehum_heat_blocked = (
-        needs.t_tent is not None
-        and not needs.mold_risk
-        and would_dehumidifier_breach_temp_ceiling(needs.t_tent, dehum_temp_ceiling)
+        not needs.mold_risk
+        and (
+            needs.high_temp_override
+            or (
+                needs.t_tent is not None
+                and would_dehumidifier_breach_temp_ceiling(needs.t_tent, dehum_temp_ceiling)
+            )
+        )
         and not dehum_heat_mitigated
     )
 
-    heater_cmds, cooler_cmds, want_heater, want_cooler, cooler_for_dehum = _plan_thermal_appliances(
+    vpd_headroom_defers_dehum = (
+        needs.vpd_headroom_warm and abs(needs.vpd_err) <= _VPD_HEADROOM_MILD_ERR_KPA
+    )
+    dehum_staging_demanded = (
+        needs.need_drying
+        and not vpd_headroom_defers_dehum
+        and (
+            drying_authority_used_up
+            or exhaust_retaining
+            or exhaust_plan.hot_intake_drying_constrained
+            or exhaust_plan.desired_exhaust
+            >= exhaust_plan.effective_fan_cap * _DEHUM_EXHAUST_STAGING_RATIO
+        )
+    )
+
+    thermal = _plan_thermal_appliances(
         ctx,
         needs,
         has_cooler=has_cooler,
         has_heater=has_heater,
         exhaust_plan=exhaust_plan,
+        exhaust_retaining=exhaust_retaining,
         cooling_authority_used_up=cooling_authority_used_up,
         dehum_heat_blocked=dehum_heat_blocked,
+        dehum_staging_demanded=dehum_staging_demanded,
     )
-    (
-        hum_cmds,
-        dehum_cmds,
-        want_hum,
-        want_dehum,
-        hum_exhaust_blocked,
-        vpd_headroom_defers_hum,
-    ) = _plan_moisture_appliances(
+    moisture = _plan_moisture_appliances(
         ctx,
         needs,
+        has_exhaust=has_exhaust,
         has_dehum=has_dehum,
         has_hum=has_hum,
         min_exhaust=min_exhaust,
         exhaust_plan=exhaust_plan,
-        exhaust_retaining=exhaust_retaining,
-        drying_authority_used_up=drying_authority_used_up,
         dehum_heat_blocked=dehum_heat_blocked,
+        dehum_staging_demanded=dehum_staging_demanded,
     )
 
-    actual_cooler_on = any(c.turn_on for c in cooler_cmds)
-    actual_heater_on = any(c.turn_on for c in heater_cmds)
-    actual_dehum_on = any(c.turn_on for c in dehum_cmds)
-    actual_hum_on = any(c.turn_on for c in hum_cmds)
+    # Ignore actively excluded actuators when summarizing ON/latch state because adapters skip
+    # ON commands for excluded devices (keeping unmet-demand and drying-equilibrium accurate).
+    excluded_ids = {a.actuator_id for a in snapshot.actuators if _is_excluded_active(a, now)}
+    actual_cooler_on = any(
+        c.turn_on and c.actuator_id not in excluded_ids for c in thermal.cooler_cmds
+    )
+    actual_heater_on = any(
+        c.turn_on and c.actuator_id not in excluded_ids for c in thermal.heater_cmds
+    )
+    actual_dehum_on = any(
+        c.turn_on and c.actuator_id not in excluded_ids for c in moisture.dehum_cmds
+    )
+    actual_hum_on = any(c.turn_on and c.actuator_id not in excluded_ids for c in moisture.hum_cmds)
     # Only latch when an appliance exists, was wanted, and is commanded ON (not min-on tail).
     return TentAppliancePlan(
-        commands=(*hum_cmds, *dehum_cmds, *heater_cmds, *cooler_cmds),
-        cooler_latched=has_cooler and want_cooler and actual_cooler_on,
-        heater_latched=has_heater and want_heater and actual_heater_on,
-        dehumidifier_latched=has_dehum and want_dehum and actual_dehum_on,
-        humidifier_latched=has_hum and want_hum and actual_hum_on,
+        commands=(
+            *moisture.hum_cmds,
+            *moisture.dehum_cmds,
+            *thermal.heater_cmds,
+            *thermal.cooler_cmds,
+        ),
+        cooler_latched=has_cooler and thermal.want_cooler and actual_cooler_on,
+        heater_latched=has_heater and thermal.want_heater and actual_heater_on,
+        dehumidifier_latched=has_dehum and moisture.want_dehum and actual_dehum_on,
+        humidifier_latched=has_hum and moisture.want_hum and actual_hum_on,
         actual_cooler_on=actual_cooler_on,
         actual_heater_on=actual_heater_on,
         actual_dehum_on=actual_dehum_on,
         actual_hum_on=actual_hum_on,
-        want_cooler=want_cooler,
-        want_heater=want_heater,
-        want_dehum=want_dehum,
-        want_hum=want_hum,
-        cooler_for_dehum=cooler_for_dehum,
+        want_cooler=thermal.want_cooler,
+        want_heater=thermal.want_heater,
+        want_dehum=moisture.want_dehum,
+        want_hum=moisture.want_hum,
+        cooler_for_dehum=thermal.cooler_for_dehum,
         dehum_heat_blocked=dehum_heat_blocked,
-        hum_exhaust_blocked=hum_exhaust_blocked,
-        vpd_headroom_defers_hum=vpd_headroom_defers_hum,
+        hum_exhaust_blocked=moisture.hum_exhaust_blocked,
+        vpd_headroom_defers_hum=moisture.vpd_headroom_defers_hum,
     )
