@@ -1,4 +1,4 @@
-# <img src="./custom_components/kraut_control/brand/icon.png" alt="KrautControl icon" width="36" align="absmiddle"> KrautControl
+# <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/logo-banner-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/logo-banner.png"><img alt="KrautControl — Physics-aware growbox control from seedling to jar" src="./docs/images/logo-banner-dark.png"></picture>
 
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.12%2B-18BCF2.svg?logo=homeassistant&logoColor=white)](https://www.home-assistant.io)
 [![HA Marketplace Custom](https://img.shields.io/badge/HA%20Marketplace-Custom-41BDF5.svg)](https://www.home-assistant.io/integrations/marketplace)

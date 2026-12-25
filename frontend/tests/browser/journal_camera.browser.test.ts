@@ -885,7 +885,7 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
         states: {
           "camera.cam_top": {
             state: "idle",
-            attributes: { entity_picture: "/docs/images/logo-banner-flipped.png" },
+            attributes: { entity_picture: "/docs/images/logo-banner.png" },
           },
           "camera.cam_side": {
             state: "idle",
@@ -1004,7 +1004,7 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
         states: {
           "camera.cam_top": {
             state: "idle",
-            attributes: { entity_picture: "/docs/images/logo-banner-flipped.png" },
+            attributes: { entity_picture: "/docs/images/logo-banner.png" },
           },
           "sensor.camera_tent_status": { state: "optimal" },
         },
