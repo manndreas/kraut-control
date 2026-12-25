@@ -68,6 +68,8 @@ test("showToast supports all kinds, default options, window fallback dispatch, r
     let fallback = document.getElementById("kc-fallback-toast");
     assert.ok(fallback?.classList.contains("is-info"));
     assert.ok(fallback?.style.cssText.includes("var(--primary-color"));
+    assert.ok(fallback?.style.cssText.includes("border-inline-start"));
+    assert.ok(!fallback?.style.cssText.includes("border-left"));
 
     // Replacing an active toast clears the previous timer and renders the new warning kind
     showToast("High humidity warning", { kind: "warning", durationMs: 5000 });

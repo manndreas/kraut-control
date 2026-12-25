@@ -160,7 +160,7 @@ jobs:
 
       - name: Check JavaScript syntax
         if: ${{ needs.changes.outputs.frontend == 'true' }}
-        run: git ls-files -z -- '*.js' '*.mjs' | xargs -0 -P 4 -n 1 node --check
+        run: npm run --silent check:js-syntax
 
       - name: Run frontend Vitest suite with coverage gate
         if: ${{ needs.changes.outputs.frontend == 'true' }}
@@ -172,7 +172,7 @@ jobs:
 
       - name: Lint Markdown
         if: ${{ needs.changes.outputs.docs == 'true' }}
-        run: git ls-files -z -- '*.md' | xargs -0 ./node_modules/.bin/markdownlint-cli2
+        run: npm run --silent lint:md
 
   frontend-browser:
     name: Frontend Browser (Chromium)

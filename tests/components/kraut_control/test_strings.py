@@ -6,10 +6,13 @@ import ast
 import json
 import re
 import struct
+import sys
 import tomllib
 from pathlib import Path
 from typing import Any
 
+import pytest
+from annotatedyaml.loader import PythonSafeLoader
 from homeassistant.util.yaml import load_yaml_dict
 
 from custom_components.kraut_control.binary_sensor import GROWBOX_BINARY_SENSOR_DESCRIPTIONS
@@ -42,6 +45,7 @@ from custom_components.kraut_control.switch import (
     SWITCH_DESCRIPTIONS,
 )
 from custom_components.kraut_control.trigger import TRIGGERS
+from tests.components.kraut_control._windows_shims import install_windows_posix_shims
 from tools.sync_translations import (
     validate_hassfest_strings,
     validate_json_tree_parity,
@@ -54,7 +58,8 @@ _EN_PATH = _COMPONENT_DIR / "translations" / "en.json"
 
 
 def _load_json(path: Path) -> dict[str, Any]:
-    return json.loads(path.read_text(encoding="utf-8"))  # type: ignore[no-any-return]
+    data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return data
 
 
 def test_every_flow_field_has_a_data_description() -> None:
@@ -193,11 +198,22 @@ def test_icons_brand_assets_and_version_metadata_parity() -> None:
     hacs = _load_json(_COMPONENT_DIR.parents[1] / "hacs.json")
     dev_deps: list[str] = pyproject["dependency-groups"]["dev"]
 
-    # manifest.json is the single source of truth for the release version.
+    # manifest.json is the single source of truth for the release version and follows Hassfest order.
+    repo_root = _COMPONENT_DIR.parents[1]
+    manifest_keys = list(manifest)
+    assert manifest_keys[:2] == ["domain", "name"]
+    assert manifest_keys[2:] == sorted(manifest_keys[2:])
+    assert manifest["domain"] == _COMPONENT_DIR.name
+    assert manifest["codeowners"] and all(owner.startswith("@") for owner in manifest["codeowners"])
     assert re.fullmatch(r"\d+\.\d+\.\d+", manifest["version"])
     assert "version" not in pyproject["project"]
     assert "version" in pyproject["project"]["dynamic"]
     assert "version" not in package_json
+
+    changelog = (repo_root / "CHANGELOG.md").read_text(encoding="utf-8")
+    heading_match = re.search(r"^## \[?(\S+?)\]?\s+-\s+\d{4}-\d{2}-\d{2}$", changelog, re.MULTILINE)
+    assert heading_match is not None
+    assert heading_match.group(1) == manifest["version"]
 
     ha_dep = next(dep for dep in dev_deps if dep.startswith("homeassistant=="))
     assert hacs["homeassistant"] == ha_dep.removeprefix("homeassistant==")
@@ -246,6 +262,11 @@ async def test_services_yaml_strings_and_schema_field_parity(hass: Any) -> None:
     assert set(registered) == set(services_yaml) == set(strings["services"])
 
     for service_name, yaml_spec in services_yaml.items():
+        target = (yaml_spec or {}).get("target")
+        if isinstance(target, dict):
+            assert "device" not in target, (
+                f"Hassfest forbids target.device on service {service_name!r}; use target.entity"
+            )
         yaml_fields = set((yaml_spec or {}).get("fields") or {})
         strings_fields = set(strings["services"][service_name].get("fields") or {})
         schema = registered[service_name].schema
@@ -330,3 +351,105 @@ def test_no_german_acronyms_in_english_docs_and_catalogs() -> None:
         "German-only acronyms (AKF/KWL/WRG) found in English user docs or catalogs "
         "(use carbon filter / HRV / ERV / room ventilation instead):\n" + "\n".join(offenders)
     )
+
+
+def test_yaml_files_have_no_duplicate_keys() -> None:
+    """Fail on duplicate YAML mapping keys across workflows, integration metadata, and blueprints."""
+    repo_root = _COMPONENT_DIR.parents[1]
+    yaml_files = [
+        *sorted((repo_root / ".github").rglob("*.y*ml")),
+        *sorted(_COMPONENT_DIR.glob("*.y*ml")),
+        *sorted((repo_root / "blueprints").rglob("*.y*ml")),
+    ]
+    assert yaml_files
+
+    def _check_node(node: Any, rel: str) -> None:
+        node_id = getattr(node, "id", None)
+        if node_id == "mapping":
+            seen: set[str] = set()
+            for key_node, val_node in node.value:
+                key = (
+                    str(key_node.value)
+                    if getattr(key_node, "id", None) == "scalar"
+                    else str(key_node)
+                )
+                assert key not in seen, (
+                    f"Duplicate YAML key {key!r} in {rel}:{key_node.start_mark.line + 1}"
+                )
+                seen.add(key)
+                _check_node(val_node, rel)
+        elif node_id == "sequence":
+            for item in node.value:
+                _check_node(item, rel)
+
+    for path in yaml_files:
+        rel = path.relative_to(repo_root).as_posix()
+        loader = PythonSafeLoader(path.read_text(encoding="utf-8"))
+        try:
+            while loader.check_node():
+                doc = loader.get_node()
+                if doc is not None:
+                    _check_node(doc, rel)
+        finally:
+            loader.dispose()
+
+
+def test_issues_define_either_description_or_fix_flow() -> None:
+    """Verify Hassfest rule that each repair issue defines either description or fix_flow."""
+    strings = _load_json(_STRINGS_PATH)
+    issues = strings.get("issues", {})
+    assert issues
+    for issue_key, issue in issues.items():
+        assert ("description" in issue) ^ ("fix_flow" in issue), issue_key
+
+
+def test_abort_reasons_set_by_home_assistant_are_translated() -> None:
+    """Verify core HA config-flow abort reasons are shipped in strings.json."""
+    strings = _load_json(_STRINGS_PATH)
+    assert {"already_in_progress", "reconfigure_successful"} <= set(strings["config"]["abort"])
+
+
+def test_system_health_info_keys_match_strings() -> None:
+    """Verify system_health.py returned info keys match strings.json system_health.info."""
+    strings = _load_json(_STRINGS_PATH)
+    sh_tree = ast.parse((_COMPONENT_DIR / "system_health.py").read_text(encoding="utf-8"))
+    sh_keys: set[str] = set()
+    for node in ast.walk(sh_tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and (
+            node.name == "system_health_info"
+        ):
+            for child in ast.walk(node):
+                if isinstance(child, ast.Return) and isinstance(child.value, ast.Dict):
+                    for key_node in child.value.keys:
+                        if isinstance(key_node, ast.Constant) and isinstance(key_node.value, str):
+                            sh_keys.add(key_node.value)
+    assert sh_keys
+    assert set(strings["system_health"]["info"]) == sh_keys
+
+
+def test_windows_posix_shims_install_only_on_win32(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify Windows POSIX test shims register only on win32 without overwriting real modules."""
+    fake_modules: dict[str, object] = {}
+    monkeypatch.setattr(sys, "modules", fake_modules)
+
+    install_windows_posix_shims(platform="linux")
+    assert fake_modules == {}
+
+    install_windows_posix_shims(platform="win32")
+    fcntl_shim = fake_modules["fcntl"]
+    resource_shim = fake_modules["resource"]
+    assert getattr(fcntl_shim, "LOCK_SH") == 1
+    assert getattr(fcntl_shim, "LOCK_EX") == 2
+    assert getattr(fcntl_shim, "LOCK_NB") == 4
+    assert getattr(fcntl_shim, "LOCK_UN") == 8
+    assert getattr(fcntl_shim, "flock")(0, 2) is None
+    assert getattr(resource_shim, "RLIMIT_NOFILE") == 7
+    assert getattr(resource_shim, "getrlimit")(7) == (8192, 8192)
+    assert getattr(resource_shim, "setrlimit")(7, (1024, 1024)) is None
+
+    sentinel = object()
+    fake_modules["fcntl"] = sentinel
+    fake_modules["resource"] = sentinel
+    install_windows_posix_shims(platform="win32")
+    assert fake_modules["fcntl"] is sentinel
+    assert fake_modules["resource"] is sentinel

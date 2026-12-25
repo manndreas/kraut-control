@@ -31,7 +31,7 @@ class FakeHost implements ReactiveControllerHost {
   }
 }
 
-test("IntervalController ensures one interval, restarts on period change, and stops on disconnect", () => {
+test("IntervalController ensures one interval, updates callbacks in place at same ms, guards non-positive periods, and stops on disconnect", () => {
   vi.useFakeTimers();
   try {
     const host = new FakeHost();
@@ -41,31 +41,55 @@ test("IntervalController ensures one interval, restarts on period change, and st
     timer.ensure(() => {
       ticks += 1;
     }, 1000);
+    // Same ms updates callback in place without resetting the interval handle
     timer.ensure(() => {
       ticks += 100;
     }, 1000);
     assert.equal(timer.running, true);
     assert.equal(timer.intervalMs, 1000);
     vi.advanceTimersByTime(2000);
-    assert.equal(ticks, 2);
+    assert.equal(ticks, 200);
     timer.ensure(() => {
       ticks += 10;
     }, 500);
     assert.equal(timer.intervalMs, 500);
     vi.advanceTimersByTime(1000);
-    assert.equal(ticks, 22);
+    assert.equal(ticks, 220);
+
+    // Non-positive or non-finite periods stop the active timer cleanly
+    timer.ensure(() => {
+      ticks += 1;
+    }, 0);
+    assert.equal(timer.running, false);
+    assert.equal(timer.intervalMs, 0);
+    timer.ensure(() => {
+      ticks += 1;
+    }, -500);
+    assert.equal(timer.running, false);
+    timer.ensure(() => {
+      ticks += 1;
+    }, Number.NaN);
+    assert.equal(timer.running, false);
+    timer.ensure(() => {
+      ticks += 1;
+    }, Number.POSITIVE_INFINITY);
+    assert.equal(timer.running, false);
+
+    timer.ensure(() => {
+      ticks += 5;
+    }, 500);
     timer.hostDisconnected();
     assert.equal(timer.running, false);
     assert.equal(timer.intervalMs, 0);
     vi.advanceTimersByTime(5000);
-    assert.equal(ticks, 22);
+    assert.equal(ticks, 220);
     timer.stop();
   } finally {
     vi.useRealTimers();
   }
 });
 
-test("IntervalController pauses ticks while hidden, invokes onVisible on tab resume, and detaches on stop", () => {
+test("IntervalController pauses ticks while hidden, updates visibility options at same ms, and detaches on stop", () => {
   vi.useFakeTimers();
   const origHidden = Object.getOwnPropertyDescriptor(document, "hidden");
   let hidden = true;
@@ -75,6 +99,7 @@ test("IntervalController pauses ticks while hidden, invokes onVisible on tab res
     const timer = new IntervalController(host);
     let ticks = 0;
     let resumes = 0;
+    let resumes2 = 0;
     timer.ensure(
       () => {
         ticks += 1;
@@ -104,10 +129,33 @@ test("IntervalController pauses ticks while hidden, invokes onVisible on tab res
     vi.advanceTimersByTime(2000);
     assert.equal(ticks, 2);
 
-    // Disconnecting removes the visibilitychange listener cleanly
-    timer.hostDisconnected();
+    // Calling ensure() with the same ms refreshes callback and detaches visibility listener when onVisible is omitted
+    timer.ensure(() => {
+      ticks += 10;
+    }, 1000);
+    vi.advanceTimersByTime(1000);
+    assert.equal(ticks, 12);
     document.dispatchEvent(new Event("visibilitychange"));
     assert.equal(resumes, 1);
+
+    // Re-attaching onVisible at same ms and disconnecting removes the listener cleanly
+    timer.ensure(
+      () => {
+        ticks += 10;
+      },
+      1000,
+      {
+        pauseWhenHidden: true,
+        onVisible: () => {
+          resumes2 += 1;
+        },
+      },
+    );
+    document.dispatchEvent(new Event("visibilitychange"));
+    assert.equal(resumes2, 1);
+    timer.hostDisconnected();
+    document.dispatchEvent(new Event("visibilitychange"));
+    assert.equal(resumes2, 1);
   } finally {
     if (origHidden) {
       Object.defineProperty(document, "hidden", origHidden);
@@ -531,10 +579,14 @@ test("callHaService prefers callService and falls back to callWS call_service", 
     target: { entity_id: "sensor.status" },
   });
 
-  // Resolves cleanly when neither callService nor callWS is present (matches status_card contract)
-  await callHaService({ states: {} } as unknown as HomeAssistant, "button", "press", {
-    entity_id: "button.x",
-  });
+  // Rejects explicitly when neither callService nor callWS is present
+  await assert.rejects(
+    () =>
+      callHaService({ states: {} } as unknown as HomeAssistant, "button", "press", {
+        entity_id: "button.x",
+      }),
+    /service transport unavailable/,
+  );
 });
 
 test("WidgetDataController skips watch-key scans when subscribed and recovers immediately on reconnect or language switch during error backoff", async () => {

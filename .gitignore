@@ -17,6 +17,8 @@ htmlcov/
 coverage.xml
 .hypothesis/
 .pytest_cache/
+.vitest/
+*.log
 
 # Environments
 .env

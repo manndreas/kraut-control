@@ -20,9 +20,11 @@ export const ACTUATORS_CARD_STYLES = css`
     padding: 6px 16px 8px;
   }
 
-  /* On < 680px .ac-table-head is display:none but still first DOM child before .ac-scope-section. */
+  /* On < 680px .ac-table-head is display:none; when healthy, an empty .kc-live-region sits before it. */
   ha-card.no-header .ac-wrap > .ac-table-head:first-child + .ac-scope-section .ac-list > .ac-row:first-child,
-  ha-card.no-header .ac-wrap > .ac-table-head:first-child + .ac-scope-section .ac-list > .ac-group:first-child > .ac-group-head {
+  ha-card.no-header .ac-wrap > .ac-table-head:first-child + .ac-scope-section .ac-list > .ac-group:first-child > .ac-group-head,
+  ha-card.no-header .ac-wrap > .kc-live-region.is-empty:first-child + .ac-table-head + .ac-scope-section .ac-list > .ac-row:first-child,
+  ha-card.no-header .ac-wrap > .kc-live-region.is-empty:first-child + .ac-table-head + .ac-scope-section .ac-list > .ac-group:first-child > .ac-group-head {
     padding-top: 4px;
   }
 
@@ -777,15 +779,18 @@ export const ACTUATORS_CARD_STYLES = css`
         80px;
     }
 
-    ha-card.no-header .ac-wrap > .ac-table-head:first-child {
+    ha-card.no-header .ac-wrap > .ac-table-head:first-child,
+    ha-card.no-header .ac-wrap > .kc-live-region.is-empty:first-child + .ac-table-head {
       padding-top: 2px;
     }
 
-    ha-card.no-header .ac-wrap > .ac-table-head:first-child + .ac-scope-section .ac-list > .ac-row:first-child {
+    ha-card.no-header .ac-wrap > .ac-table-head:first-child + .ac-scope-section .ac-list > .ac-row:first-child,
+    ha-card.no-header .ac-wrap > .kc-live-region.is-empty:first-child + .ac-table-head + .ac-scope-section .ac-list > .ac-row:first-child {
       padding-top: 8px;
     }
 
-    ha-card.no-header .ac-wrap > .ac-table-head:first-child + .ac-scope-section .ac-list > .ac-group:first-child > .ac-group-head {
+    ha-card.no-header .ac-wrap > .ac-table-head:first-child + .ac-scope-section .ac-list > .ac-group:first-child > .ac-group-head,
+    ha-card.no-header .ac-wrap > .kc-live-region.is-empty:first-child + .ac-table-head + .ac-scope-section .ac-list > .ac-group:first-child > .ac-group-head {
       padding-top: 9px;
     }
 

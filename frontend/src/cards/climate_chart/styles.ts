@@ -117,7 +117,7 @@ export const CLIMATE_CHART_STYLES = css`
     min-width: 0;
     font-size: var(--kc-font-xs, 0.78rem);
     font-weight: 600;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     line-height: 1.25;
   }
   .cc-tab.is-active .cc-tab-label {
@@ -177,7 +177,7 @@ export const CLIMATE_CHART_STYLES = css`
   .cc-tab-val.is-unavailable {
     font-size: var(--kc-font-xs);
     font-weight: 600;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
   }
 
   /* ── Tier 2b: Target/Span Toolbar + Range Switcher + Drill-Down ─────────── */
@@ -621,7 +621,7 @@ export const CLIMATE_CHART_STYLES = css`
     margin-inline-start: auto;
     min-height: 24px;
     padding-inline: 8px;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     --mdc-icon-size: 13px;
   }
   .cc-sensors-toggle.is-active {

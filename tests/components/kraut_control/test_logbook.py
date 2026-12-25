@@ -1306,3 +1306,33 @@ async def test_composite_ventilation_and_repair_context_attribution(
         assert recorded_calls[-1][3].id == cmd_events[0].context.id
     finally:
         unsub()
+
+
+def test_format_activity_message_rejects_non_finite_numeric_states() -> None:
+    """Non-finite NaN/Inf actuator levels do not raise ValueError/OverflowError in logbook."""
+    for non_finite in (float("nan"), float("inf"), float("-inf")):
+        # Non-finite to_state falls back cleanly instead of crashing round(float(val)).
+        msg_to = format_activity_message(
+            {
+                "kind": "actuator",
+                "role": ActuatorRole.EXHAUST_FAN.value,
+                "from_state": 30,
+                "to_state": non_finite,
+            },
+            language="en",
+        )
+        assert isinstance(msg_to, str) and msg_to
+        assert "nan" not in msg_to.lower() and "inf" not in msg_to.lower()
+
+        # Finite to_state with non-finite from_state renders target level without crashing.
+        msg_from = format_activity_message(
+            {
+                "kind": "actuator",
+                "role": ActuatorRole.EXHAUST_FAN.value,
+                "from_state": non_finite,
+                "to_state": 50,
+            },
+            language="en",
+        )
+        assert "→ 50%" in msg_from
+        assert "nan" not in msg_from.lower() and "inf" not in msg_from.lower()

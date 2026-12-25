@@ -262,3 +262,129 @@ test("kc-tooltip cleans up listeners when text is cleared while open, stops Ente
 
   host.remove();
 });
+
+test("kc-tooltip supports hoverable plain bubbles, Tab/external-blur dismiss, resize re-clamp, disconnect reset, rich mode, and logical CSS", async () => {
+  const tip = document.createElement("kc-tooltip") as InstanceType<typeof KrautControlTooltip>;
+  tip.text = "Plain hoverable tooltip";
+  tip.label = "Help";
+  const externalBtn = document.createElement("button");
+  document.body.append(tip, externalBtn);
+  await settle(tip);
+
+  const btn = tip.shadowRoot!.querySelector("button.kc-tip-btn") as HTMLButtonElement;
+  const bubble = tip.shadowRoot!.querySelector("#kc-tip-bubble") as HTMLElement;
+
+  // WCAG 1.4.13 Hoverable: moving from trigger into plain tooltip bubble keeps it open
+  btn.dispatchEvent(new MouseEvent("mouseenter"));
+  await settle(tip);
+  assert.equal(bubble.classList.contains("is-open"), true);
+  btn.dispatchEvent(new MouseEvent("mouseleave", { relatedTarget: bubble }));
+  await settle(tip);
+  assert.equal(bubble.classList.contains("is-open"), true);
+  bubble.dispatchEvent(new MouseEvent("mouseleave", { relatedTarget: externalBtn }));
+  await settle(tip);
+  assert.equal(bubble.classList.contains("is-open"), false);
+
+  // Passive window.resize recalculates viewport clamping while open
+  const origInnerWidth = window.innerWidth;
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: 360 });
+  const origGetRect = bubble.getBoundingClientRect.bind(bubble);
+  let mockRect = {
+    left: 100,
+    right: 260,
+    width: 160,
+    height: 40,
+    top: 100,
+    bottom: 140,
+    x: 100,
+    y: 100,
+    toJSON: () => ({}),
+  } as DOMRect;
+  bubble.getBoundingClientRect = () => mockRect;
+  try {
+    btn.click();
+    await settle(tip);
+    assert.equal(bubble.style.getPropertyValue("--kc-tip-shift"), "0px");
+
+    mockRect = { ...mockRect, left: 260, right: 400 } as DOMRect;
+    window.dispatchEvent(new Event("resize"));
+    assert.equal(bubble.style.getPropertyValue("--kc-tip-shift"), "-48px");
+  } finally {
+    bubble.getBoundingClientRect = origGetRect;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: origInnerWidth });
+  }
+
+  // Pinned non-rich tooltip dismisses on keyboard Tab
+  btn.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+  await settle(tip);
+  assert.equal(bubble.classList.contains("is-open"), false);
+
+  // Pinned non-rich tooltip dismisses on blur to an external focusable control
+  btn.click();
+  await settle(tip);
+  assert.equal(bubble.classList.contains("is-open"), true);
+  btn.dispatchEvent(new FocusEvent("blur", { relatedTarget: externalBtn }));
+  await settle(tip);
+  assert.equal(bubble.classList.contains("is-open"), false);
+
+  // Disconnecting while open resets state & removes data-open so re-attaching stays closed
+  btn.click();
+  await settle(tip);
+  assert.equal(tip.hasAttribute("data-open"), true);
+  tip.remove();
+  assert.equal(tip.hasAttribute("data-open"), false);
+  document.body.appendChild(tip);
+  await settle(tip);
+  assert.equal(tip.hasAttribute("data-open"), false);
+  assert.equal(bubble.classList.contains("is-open"), false);
+
+  // Rich tooltip preserves interactive Tab entry and internal focus transfer
+  const richTip = document.createElement("kc-tooltip") as InstanceType<typeof KrautControlTooltip>;
+  richTip.rich = true;
+  richTip.label = "Rich info";
+  const slotLink = document.createElement("a");
+  slotLink.slot = "content";
+  slotLink.href = "#details";
+  slotLink.textContent = "Details";
+  richTip.appendChild(slotLink);
+  document.body.appendChild(richTip);
+  await settle(richTip);
+
+  const richBtn = richTip.shadowRoot!.querySelector("button.kc-tip-btn") as HTMLButtonElement;
+  const richBubble = richTip.shadowRoot!.querySelector("#kc-tip-bubble") as HTMLElement;
+  assert.equal(richBubble.getAttribute("role"), "region");
+  richBtn.click();
+  await settle(richTip);
+  richBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+  richBtn.dispatchEvent(new FocusEvent("blur", { relatedTarget: slotLink }));
+  await settle(richTip);
+  assert.equal(richBubble.classList.contains("is-open"), true);
+  let parentClicks = 0;
+  const onParentClick = () => {
+    parentClicks += 1;
+  };
+  document.body.addEventListener("click", onParentClick);
+  richBubble.click();
+  document.body.removeEventListener("click", onParentClick);
+  assert.equal(parentClicks, 0);
+  richTip.close();
+  await settle(richTip);
+  assert.equal(richBubble.classList.contains("is-open"), false);
+
+  // Styles use KC_TOKENS and logical directional properties
+  const styles = (
+    customElements.get("kc-tooltip") as unknown as {
+      styles: Array<{ cssText: string }>;
+    }
+  ).styles;
+  assert.ok(Array.isArray(styles) && styles.length === 2);
+  const cssText = styles.map((s) => s.cssText).join("\n");
+  assert.ok(cssText.includes("margin-inline-start"));
+  assert.ok(cssText.includes("text-align: start"));
+  assert.ok(!cssText.includes("margin-left"));
+  assert.ok(!cssText.includes("text-align: left"));
+
+  tip.remove();
+  richTip.remove();
+  externalBtn.remove();
+});

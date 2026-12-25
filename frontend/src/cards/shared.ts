@@ -192,7 +192,9 @@ export async function callHaService(
       msg.target = target;
     }
     await hass.callWS(msg);
+    return;
   }
+  throw new Error("Home Assistant service transport unavailable.");
 }
 
 /** Escape a string value for safe interpolation into a CSS `[attr="..."]` selector. */
@@ -243,26 +245,48 @@ export type RovingOrientation = "horizontal" | "vertical" | "both";
 
 /**
  * Compute the next index for a WAI-ARIA roving-tabindex tablist/menu keydown
- * (`ArrowLeft`/`ArrowRight`/`ArrowUp`/`ArrowDown`/`Home`/`End`), or `null` if unhandled.
+ * (`ArrowLeft`/`ArrowRight`/`ArrowUp`/`ArrowDown`/`Home`/`End`), mirroring
+ * horizontal arrows in RTL layouts, or `null` if unhandled.
  */
 export function resolveNextTabIndex(
   key: string,
   currentIndex: number,
   count: number,
   orientation: RovingOrientation = "horizontal",
+  rtl = false,
 ): number | null {
   if (count <= 0) return null;
   const allowHoriz = orientation === "horizontal" || orientation === "both";
   const allowVert = orientation === "vertical" || orientation === "both";
-  if ((allowHoriz && key === "ArrowRight") || (allowVert && key === "ArrowDown")) {
+  const nextHorizKey = rtl ? "ArrowLeft" : "ArrowRight";
+  const prevHorizKey = rtl ? "ArrowRight" : "ArrowLeft";
+  if ((allowHoriz && key === nextHorizKey) || (allowVert && key === "ArrowDown")) {
     return currentIndex >= 0 ? (currentIndex + 1) % count : 0;
   }
-  if ((allowHoriz && key === "ArrowLeft") || (allowVert && key === "ArrowUp")) {
+  if ((allowHoriz && key === prevHorizKey) || (allowVert && key === "ArrowUp")) {
     return currentIndex >= 0 ? (currentIndex - 1 + count) % count : count - 1;
   }
   if (key === "Home") return 0;
   if (key === "End") return count - 1;
   return null;
+}
+
+function _isRtlTarget(target: EventTarget | null): boolean {
+  const el = target instanceof Element ? target : null;
+  if (el && typeof getComputedStyle === "function" && getComputedStyle(el).direction === "rtl") {
+    return true;
+  }
+  const dirAttr = el?.closest?.("[dir]")?.getAttribute("dir");
+  if (dirAttr) {
+    return dirAttr.toLowerCase() === "rtl";
+  }
+  return (
+    typeof document !== "undefined" &&
+    (document.documentElement?.dir?.toLowerCase() === "rtl" ||
+      (typeof getComputedStyle === "function" &&
+        Boolean(document.documentElement) &&
+        getComputedStyle(document.documentElement).direction === "rtl"))
+  );
 }
 
 /**
@@ -275,11 +299,13 @@ export function handleRovingTabKeydown<TKey>(
   currentKey: TKey,
   onSelect: (nextKey: TKey, nextIndex: number) => void,
   orientation: RovingOrientation = "horizontal",
+  rtl?: boolean,
 ): boolean {
   if (ev.altKey || ev.ctrlKey || ev.metaKey) return false;
   const curIdx = keys.indexOf(currentKey);
   if (curIdx < 0) return false;
-  const nextIdx = resolveNextTabIndex(ev.key, curIdx, keys.length, orientation);
+  const isRtl = rtl ?? _isRtlTarget(ev.currentTarget ?? ev.target);
+  const nextIdx = resolveNextTabIndex(ev.key, curIdx, keys.length, orientation, isRtl);
   if (nextIdx === null) return false;
   ev.preventDefault();
   onSelect(keys[nextIdx], nextIdx);
@@ -293,16 +319,14 @@ export interface CardHeaderOptions {
   growboxBadge?: string | null;
   /** Optional custom badges template rendered inside `.kc-card-header-badges`. */
   badges?: TemplateResult | typeof nothing;
-  extraClass?: string;
 }
 
 /** Render the standard `.kc-card-header` bar with icon, title, and optional badges. */
 export function renderCardHeader(opts: CardHeaderOptions): TemplateResult {
-  const cls = opts.extraClass ? `kc-card-header ${opts.extraClass}` : "kc-card-header";
   const hasBadges =
     (opts.badges !== undefined && opts.badges !== nothing) || Boolean(opts.growboxBadge);
   return html`
-    <div class=${cls}>
+    <div class="kc-card-header">
       <div class="kc-card-title">
         <ha-icon icon=${opts.icon} aria-hidden="true"></ha-icon>
         <span>${opts.title}</span>
@@ -327,11 +351,9 @@ export interface DismissibleAlertOptions {
   tone?: "error" | "warn" | "info" | "ok";
   icon?: string;
   extraClass?: string;
-  role?: "alert" | "status";
   extraActions?: TemplateResult | typeof nothing;
   /** Wrap `extraActions` and the dismiss button in `<span class=actionsClass>` when set. */
   actionsClass?: string;
-  dismissAction?: string;
   dismissTitle?: string;
   dismissActionError?: boolean;
   dismissLightboxError?: boolean;
@@ -354,12 +376,11 @@ export function renderDismissibleAlert(opts: DismissibleAlertOptions): TemplateR
         : tone === "ok"
           ? "mdi:check-circle-outline"
           : "mdi:information-outline");
-  const role = opts.role ?? (tone === "error" ? "alert" : "status");
+  const role = tone === "error" ? "alert" : "status";
   const dismissBtn = html`
     <button
       type="button"
       class="kc-alert-dismiss"
-      data-action=${opts.dismissAction ?? nothing}
       data-dismiss-action-error=${opts.dismissActionError ? "true" : nothing}
       data-dismiss-lightbox-error=${opts.dismissLightboxError ? "true" : nothing}
       aria-label=${opts.dismissLabel}

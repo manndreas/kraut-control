@@ -18,7 +18,15 @@ import {
   makeJournalSnapshotItem,
   makeJournalTimelineItem,
 } from "../fixtures/payloads.ts";
-import { assertZeroOverflow, mountInWrapper, nextFrame, waitForShadow } from "./_helpers.ts";
+import {
+  assertZeroOverflow,
+  mountInWrapper,
+  nextFrame,
+  setupBrowserSuite,
+  waitForShadow,
+} from "./_helpers.ts";
+
+setupBrowserSuite();
 
 const fakeImageFetch = async () =>
   new Response(new Blob(["fake-img"], { type: "image/png" }), { status: 200 });

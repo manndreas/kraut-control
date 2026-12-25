@@ -22,7 +22,6 @@ import {
 } from "../src/cards/irrigation/helpers.ts";
 import { KrautControlIrrigationCard } from "../src/cards/irrigation/irrigation-card.ts";
 import { IRRIGATION_CARD_I18N } from "../src/generated/i18n/irrigation_card.ts";
-import { dismissFallbackToast } from "../src/toast.ts";
 import type { IrrigationOverviewPayload } from "../src/types.ts";
 import { createMockHass, mountCard, settle } from "./dom_helper.ts";
 import {
@@ -569,7 +568,6 @@ test("KrautControlIrrigationCard inline confirmation flows, Escape cancel, locko
   assert.ok((card.shadowRoot?.textContent || "").includes("Nicht gefunden"));
 
   clearSpy.mockRestore();
-  dismissFallbackToast();
 });
 
 test("KrautControlIrrigationCard covers P1-P3 UX flows: active pulse drill-down, capped/standby confirm, scoped errors, disabled hints, interval next, and document Escape", async () => {
@@ -876,7 +874,6 @@ test("KrautControlIrrigationCard covers P1-P3 UX flows: active pulse drill-down,
 
   // Keep resolveService referenced cleanly
   assert.equal(typeof resolveService, "function");
-  dismissFallbackToast();
 });
 
 test("KrautControlIrrigationCard covers review fixes: actuator faults, active lockout hints, WS reconnect/lang reactivity, setConfig reset, clock skew, and concurrent actions", async () => {
@@ -1072,8 +1069,6 @@ test("KrautControlIrrigationCard covers review fixes: actuator faults, active lo
   const prevUnsubs = unsubCount;
   card.hass = undefined;
   assert.ok(unsubCount > prevUnsubs);
-
-  dismissFallbackToast();
 });
 
 test("sensor_unavailable status uses warning tone, paused badge, and suppresses interval forecast", () => {
@@ -1341,5 +1336,63 @@ test("KrautControlIrrigationCard review hardening: leak fail-closed alert, senso
 
   // Keep resolveService referenced cleanly
   assert.equal(typeof resolveService, "function");
-  dismissFallbackToast();
+});
+
+test("KrautControlIrrigationCard suppresses detached action state mutations, toasts, and fallback refreshes", async () => {
+  const notifications: string[] = [];
+  const onNotif = (ev: Event): void => {
+    notifications.push((ev as CustomEvent<{ message: string }>).detail.message);
+  };
+  window.addEventListener("hass-notification", onNotif);
+
+  let wsCalls = 0;
+  let resolveSvc!: () => void;
+  let rejectSvc!: (err: Error) => void;
+  const payload = makePayload({
+    zones: [makeZone({ zone_id: "z_det", name: "Detach Zone", can_water_now: true })],
+  });
+
+  const card = await mountCard(KrautControlIrrigationCard, {
+    config: { growbox: "Detach Tent", language: "en" },
+    hass: createMockHass({
+      callWS: () => {
+        wsCalls += 1;
+        return payload;
+      },
+      callService: () =>
+        new Promise<void>((res, rej) => {
+          resolveSvc = res;
+          rejectSvc = rej;
+        }),
+    }).hass,
+  });
+
+  try {
+    const root = card.shadowRoot!;
+    const wsBefore = wsCalls;
+    root.querySelector<HTMLButtonElement>('[data-water-now="z_det"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-confirm-water-yes="z_det"]')!.click();
+    await settle(card);
+    card.remove();
+    resolveSvc();
+    await settle(card);
+    assert.equal(notifications.length, 0);
+    assert.equal(wsCalls, wsBefore);
+
+    // Reconnect clears busy flag; reject while detached suppresses action error
+    document.body.appendChild(card);
+    await settle(card);
+    const yesBtn = root.querySelector<HTMLButtonElement>('[data-confirm-water-yes="z_det"]')!;
+    assert.equal(yesBtn.disabled, false);
+    yesBtn.click();
+    await settle(card);
+    card.remove();
+    rejectSvc(new Error("detached pump failure"));
+    await settle(card);
+    assert.equal(root.querySelector("[data-action-error]"), null);
+    assert.equal(root.querySelector(".irr-orphan-error"), null);
+  } finally {
+    window.removeEventListener("hass-notification", onNotif);
+  }
 });

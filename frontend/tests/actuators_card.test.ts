@@ -2192,3 +2192,149 @@ test("Lit Actuators card prevents power-throttle error loops and quantizes fallb
     vi.useRealTimers();
   }
 });
+
+test("Lit Actuators card suppresses detached async mutations/toasts and keeps Tier-1 live region persistently mounted", async () => {
+  const notifications: string[] = [];
+  const onNotif = (ev: Event): void => {
+    notifications.push((ev as CustomEvent<{ message: string }>).detail.message);
+  };
+  window.addEventListener("hass-notification", onNotif);
+
+  let wsCalls = 0;
+  const serviceCalls: Array<Record<string, unknown>> = [];
+  let resolveSvc!: () => void;
+  let rejectSvc!: (err: Error) => void;
+
+  const makeDev = (id: string, excluded: boolean) => ({
+    actuator_id: id,
+    entity_id: id,
+    name: id,
+    scope: "tent" as const,
+    scope_label: "Growbox",
+    role: "circulation_fan",
+    role_label: "Circulation fan",
+    icon: "mdi:fan",
+    actual_is_on: !excluded,
+    actual_label: excluded ? "Off" : "On",
+    is_unavailable: false,
+    has_command: true,
+    is_converged: true,
+    target_turn_on: true,
+    target_label: "On",
+    priority: "P3",
+    reason_key: "airflow",
+    reason_label: "Airflow",
+    control_state: (excluded ? "excluded" : "active") as "excluded" | "active",
+    control_state_label: excluded ? "Paused" : "Autopilot",
+    excluded,
+    excluded_until: excluded ? "2026-12-31T14:00:00Z" : null,
+    manual_hold_until: null,
+    power_w: null,
+  });
+
+  let activePayload: ActuatorOverviewPayload = {
+    found: true,
+    language: "en",
+    status_entity_id: "sensor.det_st",
+    excluded_count: 0,
+    manual_hold_count: 0,
+    devices: [makeDev("fan.one", false)],
+  };
+
+  const buildHass = (): HomeAssistant =>
+    createMockHass({
+      callWS: () => {
+        wsCalls += 1;
+        return activePayload;
+      },
+      callService: (_d, _s, data) => {
+        serviceCalls.push(data ?? {});
+        return new Promise<void>((res, rej) => {
+          resolveSvc = res;
+          rejectSvc = rej;
+        });
+      },
+    }).hass;
+
+  const el = await mountCard(KrautControlActuatorsCard, {
+    config: { growbox: "Detach Tent", language: "en" },
+    hass: buildHass(),
+  });
+  try {
+    const root = el.shadowRoot!;
+    // Healthy state still mounts persistent empty live region without .ac-tier1
+    const liveRegion = root.querySelector(".kc-live-region");
+    assert.ok(liveRegion);
+    assert.equal(liveRegion.getAttribute("role"), "status");
+    assert.equal(liveRegion.getAttribute("aria-live"), "polite");
+    assert.equal(liveRegion.classList.contains("is-empty"), true);
+    assert.equal(root.querySelector(".ac-tier1"), null);
+
+    // Switch to two paused devices -> live region becomes active without duplicate nested role
+    activePayload = {
+      ...activePayload,
+      excluded_count: 2,
+      devices: [makeDev("fan.one", true), makeDev("fan.two", true)],
+    };
+    el.setConfig({ growbox: "Detach Tent 2", language: "en" });
+    await settle(el);
+    assert.equal(root.querySelector(".kc-live-region")?.classList.contains("is-empty"), false);
+    assert.equal(root.querySelector(".ac-tier1")?.getAttribute("role"), null);
+    assert.equal(root.querySelector(".ac-tier1")?.getAttribute("aria-live"), null);
+
+    // 1) Detach mid-_setExclusion (extend +30 min): resolving suppresses toast & fallback refresh
+    const wsBeforeExtend = wsCalls;
+    root.querySelector<HTMLButtonElement>('[data-actuator-id="fan.one"] .ac-extend-btn')!.click();
+    await settle(el);
+    const plus30 = Array.from(root.querySelectorAll<HTMLButtonElement>(".ac-menu-btn")).find(
+      (b) => b.textContent?.trim() === "+30 min",
+    )!;
+    plus30.click();
+    await settle(el);
+    el.remove();
+    resolveSvc();
+    await settle(el);
+    assert.equal(notifications.length, 0);
+    assert.equal(wsCalls, wsBeforeExtend);
+
+    // Reconnect clears stale busy state cleanly; rejecting while detached sets no _actionError
+    document.body.appendChild(el);
+    await settle(el);
+    root.querySelector<HTMLButtonElement>('[data-actuator-id="fan.one"] .ac-resume-btn')!.click();
+    await settle(el);
+    el.remove();
+    rejectSvc(new Error("detached exclusion error"));
+    await settle(el);
+    assert.equal(root.querySelector(".ac-action-alert"), null);
+
+    // 2) Detach mid-_resumeAllInScope: stops loop before 2nd device, suppresses toast & error
+    document.body.appendChild(el);
+    await settle(el);
+    serviceCalls.length = 0;
+    const wsBeforeResumeAll = wsCalls;
+    root.querySelector<HTMLButtonElement>(".ac-resume-all-btn")!.click();
+    await settle(el);
+    assert.equal(serviceCalls.length, 1);
+    el.remove();
+    resolveSvc();
+    await settle(el);
+    assert.equal(serviceCalls.length, 1);
+    assert.equal(notifications.length, 0);
+    assert.equal(wsCalls, wsBeforeResumeAll);
+
+    // Rejecting first device in _resumeAllInScope while detached also halts loop & suppresses error
+    document.body.appendChild(el);
+    await settle(el);
+    serviceCalls.length = 0;
+    root.querySelector<HTMLButtonElement>(".ac-resume-all-btn")!.click();
+    await settle(el);
+    assert.equal(serviceCalls.length, 1);
+    el.remove();
+    rejectSvc(new Error("detached resume-all error"));
+    await settle(el);
+    assert.equal(serviceCalls.length, 1);
+    assert.equal(root.querySelector(".ac-action-alert"), null);
+  } finally {
+    window.removeEventListener("hass-notification", onNotif);
+  }
+});

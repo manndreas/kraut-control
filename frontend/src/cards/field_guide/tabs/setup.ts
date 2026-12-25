@@ -435,7 +435,6 @@ export function renderSetupTab({
                             isBottleneck ? "setup-row-bottleneck" : "",
                             isP0Bottleneck ? "is-danger" : "",
                             isNotNeeded ? "setup-row-not-needed" : "",
-                            !isConfigured && !isBottleneck ? "setup-row-muted" : "",
                           ]
                             .filter(Boolean)
                             .join(" ");

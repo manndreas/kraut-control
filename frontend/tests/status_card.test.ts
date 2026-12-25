@@ -513,7 +513,7 @@ test("Status card Resume button supports callWS fallback, busy-guard, and missin
     await settle(el);
     assert.equal(btn.disabled, false);
 
-    // 3. Neither callService nor callWS present still resolves cleanly
+    // 3. Neither callService nor callWS present surfaces an explicit error instead of succeeding silently
     el.hass = {
       locale: { language: "en" },
       states: {
@@ -526,7 +526,8 @@ test("Status card Resume button supports callWS fallback, busy-guard, and missin
     await settle(el);
     (el.shadowRoot!.querySelector('[data-action="resume-autopilot"]') as HTMLButtonElement).click();
     await settle(el);
-    assert.equal(el.shadowRoot!.querySelector(".kc-alert.is-error"), null);
+    const transportErr = el.shadowRoot!.querySelector(".kc-alert.is-error");
+    assert.ok(transportErr?.textContent?.includes("service transport unavailable"));
   } finally {
     window.removeEventListener("hass-notification", onNotif);
     dismissFallbackToast();
@@ -888,7 +889,13 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
     await settle(el);
 
     const root = el.shadowRoot!;
-    // Active error alerts escalate card accent from green to red while keeping state icon green
+    // Active error alerts render inside persistent polite live region and escalate card accent
+    const liveRegion = root.querySelector(".kc-live-region");
+    assert.ok(liveRegion);
+    assert.equal(liveRegion.getAttribute("role"), "status");
+    assert.equal(liveRegion.getAttribute("aria-live"), "polite");
+    assert.equal(liveRegion.classList.contains("is-empty"), false);
+    assert.equal(liveRegion.querySelector(".st-alerts-stack")?.getAttribute("role"), null);
     assert.ok(root.querySelector("ha-card.tone-red.state-tone-green"));
     const alertBtns = Array.from(root.querySelectorAll<HTMLButtonElement>(".st-alert-item"));
     assert.equal(alertBtns.length, 3);
@@ -946,6 +953,7 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
     await settle(el);
     assert.ok(root.querySelector("ha-card.tone-green"));
     assert.equal(root.querySelector(".st-alerts-stack"), null);
+    assert.equal(root.querySelector(".kc-live-region")?.classList.contains("is-empty"), true);
     assert.equal(root.querySelector(".st-footer"), null);
 
     // Lung-room style context_subtitle renders cleanly and redundant status_reason is suppressed

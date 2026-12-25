@@ -1,3 +1,10 @@
+import { isGermanLang } from "./shared/format.ts";
+
+/** Return a localized fallback error label when an error carries no message. */
+export function defaultErrorFallback(lang?: string | null): string {
+  return isGermanLang(lang) ? "Unbekannter Fehler" : "Unknown error";
+}
+
 /**
  * Extract a human-readable error message from Home Assistant WebSocket,
  * service-call, or native JavaScript error values.
@@ -6,14 +13,19 @@
  * plain object `{ code: "home_assistant_error", message: "..." }` instead of
  * an `Error` instance, which naive `String(err)` turns into `"[object Object]"`.
  */
-export function extractHaErrorMessage(err: unknown, fallback = "Unknown error"): string {
+export function extractHaErrorMessage(
+  err: unknown,
+  fallback?: string,
+  lang?: string | null,
+): string {
+  const resolvedFallback = fallback ?? defaultErrorFallback(lang);
   if (err instanceof Error) {
     const msg = err.message.trim();
-    return msg || err.name || fallback;
+    return msg || err.name || resolvedFallback;
   }
   if (typeof err === "string") {
     const trimmed = err.trim();
-    return trimmed || fallback;
+    return trimmed || resolvedFallback;
   }
   if (err && typeof err === "object") {
     const rec = err as Record<string, unknown>;
@@ -42,5 +54,5 @@ export function extractHaErrorMessage(err: unknown, fallback = "Unknown error"):
       // Circular or non-serializable error object — fall through to fallback.
     }
   }
-  return fallback;
+  return resolvedFallback;
 }

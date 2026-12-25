@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
@@ -240,3 +242,207 @@ async def test_setup_failure_cleans_up_lung_room_and_filters_stale_holds(
     assert "fan.live_exh" in active_holds
     assert "fan.removed_exh" not in active_holds
     assert await hass.config_entries.async_unload(entry_holds.entry_id) is True
+
+
+async def test_failed_setup_and_reload_sync_and_remove_orphaned_sidebar(
+    hass: HomeAssistant,
+) -> None:
+    """Failed setup after runtime creation calls async_sync_sidebar_dashboard and clears panel."""
+    from types import SimpleNamespace
+    from typing import Any, cast
+    from unittest.mock import AsyncMock, patch
+
+    from homeassistant.components import frontend as ha_frontend
+    from homeassistant.components.lovelace.const import LOVELACE_DATA
+
+    from custom_components.kraut_control.frontend.const import DASHBOARD_URL_PATH
+    from custom_components.kraut_control.frontend.panel import (
+        KrautControlLovelaceDashboard,
+        async_sync_sidebar_dashboard,
+    )
+
+    lovelace_data = SimpleNamespace(dashboards={})
+    cast(dict[Any, Any], hass.data)[LOVELACE_DATA] = lovelace_data
+
+    hass.states.async_set("sensor.fail_t", "24.0")
+    hass.states.async_set("sensor.fail_h", "55.0")
+    entry = make_growbox_entry(
+        name="Reload Fail Tent",
+        unique_id="reload_fail_tent",
+        temp_sensors=("sensor.fail_t",),
+        humidity_sensors=("sensor.fail_h",),
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id) is True
+    await hass.async_block_till_done()
+    assert isinstance(
+        lovelace_data.dashboards.get(DASHBOARD_URL_PATH), KrautControlLovelaceDashboard
+    )
+    assert ha_frontend.async_panel_exists(hass, DASHBOARD_URL_PATH)
+
+    # Simulate a reload whose platform setup fails after runtime_data has been attached.
+    with (
+        patch.object(
+            hass.config_entries,
+            "async_forward_entry_setups",
+            AsyncMock(side_effect=RuntimeError("platform setup failed")),
+        ),
+        patch(
+            "custom_components.kraut_control.async_sync_sidebar_dashboard",
+            wraps=async_sync_sidebar_dashboard,
+        ) as sync_spy,
+    ):
+        assert await hass.config_entries.async_reload(entry.entry_id) is False
+        await hass.async_block_till_done()
+
+    # Called during unload AND again during async_setup_entry's failure cleanup path.
+    assert sync_spy.await_count >= 2
+    assert not hasattr(entry, "runtime_data")
+    assert DASHBOARD_URL_PATH not in lovelace_data.dashboards
+    assert not ha_frontend.async_panel_exists(hass, DASHBOARD_URL_PATH)
+
+
+async def test_config_entry_changed_signal_removes_orphaned_sidebar_panel(
+    hass: HomeAssistant,
+) -> None:
+    """SIGNAL_CONFIG_ENTRY_CHANGED clears an orphaned sidebar when the last entry stops running."""
+    from types import SimpleNamespace
+    from typing import Any, cast
+
+    from homeassistant.components import frontend as ha_frontend
+    from homeassistant.components.lovelace.const import LOVELACE_DATA
+    from homeassistant.config_entries import (
+        SIGNAL_CONFIG_ENTRY_CHANGED,
+        ConfigEntryChange,
+    )
+    from homeassistant.helpers.dispatcher import async_dispatcher_send
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.frontend.const import DASHBOARD_URL_PATH
+    from custom_components.kraut_control.frontend.panel import (
+        KrautControlLovelaceDashboard,
+        async_sync_sidebar_dashboard,
+    )
+
+    lovelace_data = SimpleNamespace(dashboards={})
+    cast(dict[Any, Any], hass.data)[LOVELACE_DATA] = lovelace_data
+
+    hass.states.async_set("sensor.sig_t", "24.0")
+    hass.states.async_set("sensor.sig_h", "55.0")
+    entry = make_growbox_entry(
+        name="Signal Guard Tent",
+        unique_id="signal_guard_tent",
+        temp_sensors=("sensor.sig_t",),
+        humidity_sensors=("sensor.sig_h",),
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id) is True
+    await hass.async_block_till_done()
+    assert isinstance(
+        lovelace_data.dashboards.get(DASHBOARD_URL_PATH), KrautControlLovelaceDashboard
+    )
+
+    # Foreign domain updates and non-unloaded updates must leave the sidebar panel intact.
+    foreign = MockConfigEntry(domain="other_integration", title="Foreign")
+    foreign.mock_state(hass, ConfigEntryState.SETUP_ERROR)
+    async_dispatcher_send(hass, SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntryChange.UPDATED, foreign)
+    async_dispatcher_send(hass, SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntryChange.ADDED, entry)
+    async_dispatcher_send(hass, SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntryChange.UPDATED, entry)
+    await hass.async_block_till_done()
+    assert DASHBOARD_URL_PATH in lovelace_data.dashboards
+
+    # Transitioning the last KrautControl entry to SETUP_ERROR removes the sidebar panel.
+    entry.mock_state(hass, ConfigEntryState.SETUP_ERROR)
+    async_dispatcher_send(hass, SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntryChange.UPDATED, entry)
+    await hass.async_block_till_done()
+    assert DASHBOARD_URL_PATH not in lovelace_data.dashboards
+    assert not ha_frontend.async_panel_exists(hass, DASHBOARD_URL_PATH)
+
+    # Re-sync while LOADED, then verify NOT_LOADED transition also removes the panel.
+    entry.mock_state(hass, ConfigEntryState.LOADED)
+    await async_sync_sidebar_dashboard(hass)
+    assert DASHBOARD_URL_PATH in lovelace_data.dashboards
+
+    entry.mock_state(hass, ConfigEntryState.NOT_LOADED)
+    async_dispatcher_send(hass, SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntryChange.UPDATED, entry)
+    await hass.async_block_till_done()
+    assert DASHBOARD_URL_PATH not in lovelace_data.dashboards
+    assert not ha_frontend.async_panel_exists(hass, DASHBOARD_URL_PATH)
+
+    # Restore LOADED, verify unload_ok=False leaves teardown skipped, then unload cleanly.
+    from unittest.mock import AsyncMock, patch
+
+    from custom_components.kraut_control import async_unload_entry
+
+    entry.mock_state(hass, ConfigEntryState.LOADED)
+    with patch.object(hass.config_entries, "async_unload_platforms", AsyncMock(return_value=False)):
+        assert await async_unload_entry(hass, entry) is False
+    assert await hass.config_entries.async_unload(entry.entry_id) is True
+
+
+async def test_frontend_setup_retries_static_and_extra_js_and_skips_missing_chunks(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Decoupled frontend flags allow retrying static/extra-JS setup and skip missing chunks."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, UrlManager
+
+    from custom_components.kraut_control.frontend import async_setup_frontend
+    from custom_components.kraut_control.frontend.const import (
+        FRONTEND_CHUNKS_STATIC_URL,
+        FRONTEND_FIELD_GUIDE_LOCALE_URL,
+        FRONTEND_STATIC_URL,
+    )
+    from custom_components.kraut_control.frontend.panel import (
+        _EXTRA_JS_REGISTERED_KEY,
+        _STATIC_PATHS_REGISTERED_KEY,
+        _read_manifest_version,
+        async_register_static_assets,
+    )
+
+    # 1) Initial setup without hass.http or DATA_EXTRA_MODULE_URL leaves both asset flags unset.
+    setattr(hass, "http", None)
+    await async_setup_frontend(hass)
+    assert not hass.data.get(_STATIC_PATHS_REGISTERED_KEY)
+    assert not hass.data.get(_EXTRA_JS_REGISTERED_KEY)
+
+    # 2) Once hass.http appears, static paths and views register; missing _CHUNKS_DIR is skipped.
+    mock_http = SimpleNamespace(
+        async_register_static_paths=AsyncMock(),
+        register_view=MagicMock(),
+    )
+    setattr(hass, "http", mock_http)
+    missing_chunks = tmp_path / "no_chunks"
+    with patch("custom_components.kraut_control.frontend.panel._CHUNKS_DIR", missing_chunks):
+        await async_setup_frontend(hass)
+
+    assert hass.data.get(_STATIC_PATHS_REGISTERED_KEY) is True
+    assert not hass.data.get(_EXTRA_JS_REGISTERED_KEY)
+    mock_http.async_register_static_paths.assert_awaited_once()
+    registered_paths = mock_http.async_register_static_paths.await_args.args[0]
+    registered_urls = [cfg.url_path for cfg in registered_paths]
+    assert registered_urls == [FRONTEND_STATIC_URL, FRONTEND_FIELD_GUIDE_LOCALE_URL]
+    assert FRONTEND_CHUNKS_STATIC_URL not in registered_urls
+    assert mock_http.register_view.call_count == 2
+
+    # 3) Once DATA_EXTRA_MODULE_URL appears later, extra JS registers without duplicating HTTP.
+    url_mgr = UrlManager(lambda _act, _url: None, [])
+    hass.data[DATA_EXTRA_MODULE_URL] = url_mgr
+    with patch(
+        "custom_components.kraut_control.frontend.panel._JS_FILE",
+        tmp_path / "missing.js",
+    ):
+        await async_setup_frontend(hass)
+
+    assert hass.data.get(_EXTRA_JS_REGISTERED_KEY) is True
+    assert mock_http.async_register_static_paths.await_count == 1
+    assert mock_http.register_view.call_count == 2
+    assert list(url_mgr.urls) == [f"{FRONTEND_STATIC_URL}?v={_read_manifest_version()}"]
+
+    # 4) Calling again once both flags are set is an immediate no-op.
+    await async_register_static_assets(hass)
+    assert mock_http.async_register_static_paths.await_count == 1
+    assert len(url_mgr.urls) == 1

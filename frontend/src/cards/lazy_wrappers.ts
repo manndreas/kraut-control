@@ -148,11 +148,14 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
         const cardWrap = document.createElement("ha-card");
         cardWrap.style.cssText =
           "display:block;padding:12px 14px;background:var(--ha-card-background,var(--card-background-color,#fff));color:var(--primary-text-color);";
+        const styleEl = document.createElement("style");
+        styleEl.textContent =
+          ".kc-lazy-retry:hover{border-color:var(--primary-color,#03a9f4);background:color-mix(in srgb,var(--primary-color,#03a9f4) 7%,transparent);}.kc-lazy-retry:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offset:2px;}";
         const box = document.createElement("div");
         box.className = "kc-lazy-error";
         box.setAttribute("role", "alert");
         box.style.cssText =
-          "display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 10px;border-radius:6px;background:color-mix(in srgb,var(--error-color,#e53935) 10%,transparent);border:1px solid color-mix(in srgb,var(--error-color,#e53935) 40%,transparent);border-left:3px solid var(--error-color,#e53935);color:var(--primary-text-color);font-size:13px;line-height:1.4;";
+          "display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 10px;border-radius:6px;background:color-mix(in srgb,var(--error-color,#e53935) 10%,transparent);border:1px solid color-mix(in srgb,var(--error-color,#e53935) 40%,transparent);border-inline-start:3px solid var(--error-color,#e53935);color:var(--primary-text-color);font-size:13px;line-height:1.4;";
         const rawLang =
           (typeof this._config?.language === "string" && this._config.language.trim()) ||
           this._hass?.locale?.language ||
@@ -160,6 +163,7 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
           "";
         const isDe = rawLang ? rawLang.toLowerCase().startsWith("de") : isDocumentGerman();
         const text = document.createElement("span");
+        text.style.cssText = "min-width:0;flex:1 1 160px;overflow-wrap:anywhere;";
         text.textContent = isDe
           ? `Karte ${spec.tagName} konnte nicht geladen werden: ${msg}`
           : `Failed to load ${spec.tagName}: ${msg}`;
@@ -168,13 +172,13 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
         retryBtn.className = "kc-lazy-retry";
         retryBtn.textContent = isDe ? "Erneut versuchen" : "Retry";
         retryBtn.style.cssText =
-          "padding:5px 10px;min-height:30px;border-radius:6px;border:1px solid var(--divider-color,rgba(127,127,127,0.36));background:var(--ha-card-background,var(--card-background-color,#fff));color:var(--primary-text-color);font:inherit;font-size:12px;font-weight:600;cursor:pointer;";
+          "padding:5px 10px;min-height:30px;border-radius:6px;border:1px solid var(--divider-color,rgba(127,127,127,0.36));background:var(--ha-card-background,var(--card-background-color,#fff));color:var(--primary-text-color);font:inherit;font-size:12px;font-weight:600;cursor:pointer;flex-shrink:0;";
         retryBtn.addEventListener("click", () => {
           this._retryAfterMs = 0;
           void this._mountInner(true);
         });
         box.append(text, retryBtn);
-        cardWrap.append(box);
+        cardWrap.append(styleEl, box);
         this.replaceChildren(cardWrap);
       } finally {
         if (gen === this._mountGen) {

@@ -40,7 +40,7 @@ export type PhotoAttachMode = "none" | "capture";
 export type ExportScope = "run" | "all";
 export const MAX_JOURNAL_SNAPSHOT_PATHS = 8;
 export const MAX_JOURNAL_TAGS = 8;
-export const MAX_JOURNAL_TAG_LENGTH = 32;
+const MAX_JOURNAL_TAG_LENGTH = 32;
 export const PHOTO_PICKER_PAGE_SIZE = 24;
 
 export type LightboxPhotoRemovalMode = "unlink_shared" | "delete_keep_entry" | "delete_permanent";

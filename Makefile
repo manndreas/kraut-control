@@ -32,7 +32,7 @@ help:
 	@echo "  make deploy          Install or update the local integration on HA and restart Core (DEPLOY_ARGS optional)"
 	@echo "  make deploy-official Restore the latest official GitHub Release on HA and restart Core (DEPLOY_ARGS optional)"
 	@echo "  make lint            Run ruff format --check and ruff check"
-	@echo "  make hygiene         Run repository hygiene checks (CodeQL workflow and executable bits)"
+	@echo "  make hygiene         Run repository hygiene checks (CodeQL workflow, workflow SHA pins, executable bits)"
 	@echo "  make format          Auto-format Python and TypeScript files"
 	@echo "  make mypy            Run strict mypy type checking across code, tests, and tools"
 	@echo "  make test            Run pytest in parallel with >= 98% branch coverage gate"
@@ -126,12 +126,12 @@ js-check: ws-types-check
 	./node_modules/.bin/biome check
 	./node_modules/.bin/tsc --noEmit
 	node frontend/build.mjs --check
-	@git ls-files -z -- '*.js' '*.mjs' | xargs -0 -P 4 -n 1 node --check
+	npm run --silent check:js-syntax
 	@$(MAKE) --no-print-directory svg-check
 	$(VITEST_CMD)
 
 docs-lint:
-	git ls-files -z -- '*.md' | xargs -0 ./node_modules/.bin/markdownlint-cli2
+	npm run --silent lint:md
 
 svg-gen:
 	node tools/generate_guide_svgs.mjs

@@ -15,7 +15,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 
 from ..advisors.ai import AI_UPLOAD_MAX_BYTES, AI_UPLOAD_MAX_PHOTOS
-from ..coercion import opt_str
+from ..coercion import is_finite_number, is_strict_int, opt_str
 from ..const import (
     DEFAULT_ACTION_HINT_SNOOZE_MINUTES,
     EXPORT_DIR_NAME,
@@ -426,11 +426,7 @@ def _ws_handle_dashboard_config(
     if (section := opt_str(msg.get("section"))) is not None:
         room = opt_str(msg.get("room"))
         raw_span = msg.get("column_span")
-        col_span = (
-            raw_span
-            if isinstance(raw_span, int) and not isinstance(raw_span, bool) and raw_span > 0
-            else None
-        )
+        col_span = raw_span if is_strict_int(raw_span) and raw_span > 0 else None
         connection.send_result(
             msg["id"],
             build_section_config(
@@ -634,9 +630,7 @@ async def _ws_handle_snooze_action_hint(
         return
     raw_mins = msg.get("snooze_minutes", DEFAULT_ACTION_HINT_SNOOZE_MINUTES)
     snooze_minutes = (
-        int(raw_mins)
-        if isinstance(raw_mins, (int, float)) and not isinstance(raw_mins, bool)
-        else DEFAULT_ACTION_HINT_SNOOZE_MINUTES
+        int(raw_mins) if is_finite_number(raw_mins) else DEFAULT_ACTION_HINT_SNOOZE_MINUTES
     )
     dismiss = bool(msg.get("dismiss", False))
     await entry.runtime_data.coordinator.async_snooze_action_hint(

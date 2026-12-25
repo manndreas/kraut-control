@@ -228,11 +228,14 @@ export class SettingsPortabilityController implements ReactiveController {
       this._host.requestUpdate();
       return;
     }
+    const seq = ++this._importReqSeq;
     try {
       const text = await file.text();
+      if (!this._host.isConnected || seq !== this._importReqSeq) return;
       input.value = "";
       this.setImportText(text);
     } catch (err) {
+      if (!this._host.isConnected || seq !== this._importReqSeq) return;
       input.value = "";
       this.importParseError = `${this._opts.t("import_file_error")} ${extractHaErrorMessage(err)}`;
       this.importPreview = null;

@@ -24,20 +24,22 @@ export function loadFieldGuideLocale(lang: "en" | "de"): FieldGuideLocale {
   ) as FieldGuideLocale;
 }
 
+const localeFetchMock = (async (input: string | URL | Request) => {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  const file = url.split("/").pop()?.split("?")[0] ?? "";
+  const p = path.join(LOCALE_DIR, file);
+  if (!fs.existsSync(p)) {
+    return { ok: false, status: 404 } as Response;
+  }
+  return {
+    ok: true,
+    status: 200,
+    json: async () => JSON.parse(fs.readFileSync(p, "utf8")) as unknown,
+  } as Response;
+}) as typeof fetch;
+
 export function installLocaleFetchMock(): void {
-  globalThis.fetch = (async (input: string | URL | Request) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    const file = url.split("/").pop()?.split("?")[0] ?? "";
-    const p = path.join(LOCALE_DIR, file);
-    if (!fs.existsSync(p)) {
-      return { ok: false, status: 404 } as Response;
-    }
-    return {
-      ok: true,
-      status: 200,
-      json: async () => JSON.parse(fs.readFileSync(p, "utf8")) as unknown,
-    } as Response;
-  }) as typeof fetch;
+  globalThis.fetch = localeFetchMock;
 }
 
 // Capture Node's native scheduling and clock primitives before any test installs vi.useFakeTimers(),
@@ -124,34 +126,56 @@ export function cleanupDom(): void {
   }
 }
 
-export interface MountCardOptions<TConfig = Record<string, unknown>> {
+interface MountCardOptions<TConfig = Record<string, unknown>> {
   config?: TConfig;
   hass?: HomeAssistant | null;
   /** Set `false` to skip the initial `settle(card)` wait. Defaults to `true`. */
   settle?: boolean;
+  /** Optional `clientWidth` override for responsive/width-dependent cards. */
+  clientWidth?: number;
 }
 
 type CardCtor<T extends HTMLElement> = new () => T;
+
+type MountableCard = HTMLElement & {
+  updateComplete?: Promise<boolean>;
+  setConfig?: (config: never) => void;
+  hass?: HomeAssistant | null;
+};
+
+type CardConfigOf<T> = T extends { setConfig: (config: infer C) => void }
+  ? C
+  : Record<string, unknown>;
 
 /**
  * Instantiate (or reuse) a card/custom element, optionally apply `setConfig`,
  * append it to `document.body` with automatic `afterEach` cleanup, optionally
  * assign `hass`, and await `settle(card)`.
  */
-export async function mountCard<
-  T extends HTMLElement & {
-    updateComplete?: Promise<boolean>;
-    setConfig?: (config: never) => void;
-    hass?: HomeAssistant | null;
-  },
-  TConfig = T extends { setConfig: (config: infer C) => void } ? C : Record<string, unknown>,
->(target: T | CardCtor<T> | string, options: MountCardOptions<TConfig> = {}): Promise<T> {
+export async function mountCard<T extends MountableCard, TConfig = CardConfigOf<T>>(
+  target: T | CardCtor<T> | string,
+  options: MountCardOptions<TConfig> & { hass: HomeAssistant },
+): Promise<T & { hass: HomeAssistant }>;
+export async function mountCard<T extends MountableCard, TConfig = CardConfigOf<T>>(
+  target: T | CardCtor<T> | string,
+  options?: MountCardOptions<TConfig>,
+): Promise<T>;
+export async function mountCard<T extends MountableCard, TConfig = CardConfigOf<T>>(
+  target: T | CardCtor<T> | string,
+  options: MountCardOptions<TConfig> = {},
+): Promise<T> {
   const el: T =
     typeof target === "string"
       ? (document.createElement(target) as T)
       : typeof target === "function"
         ? new target()
         : target;
+  if (options.clientWidth !== undefined) {
+    Object.defineProperty(el, "clientWidth", {
+      configurable: true,
+      value: options.clientWidth,
+    });
+  }
   if (options.config !== undefined && typeof el.setConfig === "function") {
     (el.setConfig as (cfg: TConfig) => void)(options.config);
   }
@@ -166,7 +190,7 @@ export async function mountCard<
   return el;
 }
 
-export interface ObjectUrlStub {
+interface ObjectUrlStub {
   created: string[];
   revoked: string[];
   restore: () => void;

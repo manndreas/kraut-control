@@ -43,6 +43,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   manually enabled in `critical_safety_alerts.yaml`, and simplified
   `ai_grow_check.yaml` now that `kraut_control.analyze_growbox` accepts blank
   or `None` optional `ai_task_entity` values.
+- **Config & subentry flow messages:** Reconfigure flows now preserve their
+  custom confirmation messages instead of Home Assistant's generic abort text,
+  and added the missing `already_in_progress` abort translation across English
+  and German flow strings.
+- **Sidebar dashboard cleanup & snapshot cooldown:** Failed reloads and
+  disabled config entries now clean up orphaned KrautControl sidebar panels
+  reliably, and scheduled snapshot failure cooldowns now use a monotonic clock
+  so NTP or DST clock jumps cannot stall or skip retry delays.
+- **Frontend reconnect, accessibility & UI polish:** Cards now recover
+  automatically after Home Assistant WebSocket reconnects (`ready` event),
+  preserve active styling when hovering buttons, chips, KPI tiles, and
+  segmented controls, enforce a `>= 24px` clickable compact chip height floor,
+  harden `<kc-tooltip>` hover and cleanup behavior, keep live status
+  announcement regions mounted for assistive technologies, and guard in-flight
+  async card requests when cards detach.
+- **Light-mode WCAG 2.1 AA contrast:** Darkened info alert icons, muted alert
+  details, empty-state boxes, Climate Chart tab/sensor captions, Irrigation
+  dry-zone gauge needles, and Priority Badge (`P1`–`P3`) dots so all text and
+  non-text UI indicators meet WCAG 2.1 AA contrast ratios in both Light and
+  Dark Home Assistant themes.
 
 ## [0.14.0] - 2026-12-24
 

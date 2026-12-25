@@ -708,3 +708,24 @@ def test_markdown_code_span_backtick_escaping() -> None:
     }
     md = format_export_markdown([payload])
     assert "`note`, ``a`b``, `` `edge` ``" in md
+
+
+def test_markdown_coverage_pct_rejects_non_finite_and_bool() -> None:
+    """Non-finite (NaN/Inf) or boolean coverage_pct values render as an em-dash in Markdown."""
+    from custom_components.kraut_control.runs.export.markdown import _append_run_phases_and_stats
+
+    lines: list[str] = []
+    run: dict[str, Any] = {
+        "statistics": {
+            "temp_ok": {"coverage_pct": 98.5, "unit": "°C", "samples": 10},
+            "temp_nan": {"coverage_pct": float("nan"), "unit": "°C", "samples": 1},
+            "temp_inf": {"coverage_pct": float("inf"), "unit": "°C", "samples": 1},
+            "temp_ninf": {"coverage_pct": float("-inf"), "unit": "°C", "samples": 1},
+            "temp_bool": {"coverage_pct": True, "unit": "°C", "samples": 1},
+        }
+    }
+    _append_run_phases_and_stats(lines, run)
+    rendered = "\n".join(lines)
+    assert "| `temp_ok` | — | — | — | — | 98.5% | °C | 10 |" in rendered
+    for bad_metric in ("temp_nan", "temp_inf", "temp_ninf", "temp_bool"):
+        assert f"| `{bad_metric}` | — | — | — | — | — | °C | 1 |" in rendered

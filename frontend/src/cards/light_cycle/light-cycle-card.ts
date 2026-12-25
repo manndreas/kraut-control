@@ -150,6 +150,9 @@ export class KrautControlLightCycleCard extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
+    if (this._cancellingShift) {
+      this._cancellingShift = false;
+    }
     this._nowMs = Date.now();
     if (this.hasUpdated) {
       this._syncStageObserver();
@@ -177,6 +180,7 @@ export class KrautControlLightCycleCard extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    this._configGen += 1;
     this._disconnectStageObserver();
     this._setScrubMin(null);
   }
@@ -417,23 +421,33 @@ export class KrautControlLightCycleCard extends LitElement {
     }
   }
 
-  private _renderAlerts(alerts: readonly LightCycleAlert[]): TemplateResult | typeof nothing {
-    if (alerts.length === 0) return nothing;
+  private _renderAlerts(alerts: readonly LightCycleAlert[]): TemplateResult {
+    const hasAlerts = alerts.length > 0;
     return html`
-      <div class="kc-alerts">
-        ${alerts.map(
-          (alert) => html`
-            <div
-              class="kc-alert-banner is-${alert.severity}"
-              data-alert-id=${alert.id}
-              role=${alert.severity === "danger" ? "alert" : "status"}
-              aria-live=${alert.severity === "danger" ? "assertive" : "polite"}
-            >
-              <ha-icon icon=${alert.icon} aria-hidden="true"></ha-icon>
-              <span>${alert.text}</span>
-            </div>
-          `,
-        )}
+      <div
+        class="kc-live-region ${hasAlerts ? "" : "is-empty"}"
+        role="status"
+        aria-live="polite"
+      >
+        ${
+          hasAlerts
+            ? html`
+              <div class="kc-alerts">
+                ${alerts.map(
+                  (alert) => html`
+                    <div
+                      class="kc-alert-banner is-${alert.severity}"
+                      data-alert-id=${alert.id}
+                    >
+                      <ha-icon icon=${alert.icon} aria-hidden="true"></ha-icon>
+                      <span>${alert.text}</span>
+                    </div>
+                  `,
+                )}
+              </div>
+            `
+            : nothing
+        }
       </div>
     `;
   }
@@ -1072,16 +1086,17 @@ export class KrautControlLightCycleCard extends LitElement {
         { cancel: true },
         { entity_id: targetEid },
       );
-      if (gen !== this._configGen) return;
+      if (!this.isConnected || gen !== this._configGen) return;
       showToast(this._lbl("shift_cancelled_toast"), { host: this, kind: "success" });
       if (!this._widget.isSubscribed) {
         await this._widget.refresh();
+        if (!this.isConnected || gen !== this._configGen) return;
       }
     } catch (err) {
-      if (gen !== this._configGen) return;
+      if (!this.isConnected || gen !== this._configGen) return;
       this._shiftError = `${this._lbl("shift_cancel_error")} ${extractHaErrorMessage(err)}`;
     } finally {
-      if (gen === this._configGen) {
+      if (this.isConnected && gen === this._configGen) {
         this._cancellingShift = false;
       }
     }

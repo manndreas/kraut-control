@@ -2777,3 +2777,35 @@ async def test_cold_boot_unavailable_light_preserves_dimmable_entities(
                 is None
             )
         assert await hass.config_entries.async_unload(entry_bin.entry_id)
+
+
+async def test_coordinator_shutdown_entry_cancels_refresh_timer_and_debouncer(
+    hass: HomeAssistant,
+) -> None:
+    """async_shutdown_entry delegates to DataUpdateCoordinator.async_shutdown on teardown."""
+    hass.states.async_set("sensor.sd_t", "24.0")
+    hass.states.async_set("sensor.sd_h", "55.0")
+    entry = make_growbox_entry(
+        entry_id="01KRAUTSHUTDOWN000000001",
+        unique_id="shutdown_timer_tent",
+        name="Shutdown Timer Tent",
+        temp_sensors=("sensor.sd_t",),
+        humidity_sensors=("sensor.sd_h",),
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    # An active coordinator with entity listeners has a scheduled periodic refresh callback.
+    assert coord._unsub_refresh is not None
+    assert coord._shutdown_requested is False
+
+    await coord.async_shutdown_entry(persist_state=False)
+
+    assert coord._shutdown_requested is True
+    assert coord._unsub_refresh is None
+    assert coord._unsub_shutdown is None
+    assert coord._debounced_refresh._shutdown_requested is True
+
+    assert await hass.config_entries.async_unload(entry.entry_id)

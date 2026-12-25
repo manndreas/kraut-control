@@ -572,24 +572,32 @@ export class KrautControlOverviewCard extends LitElement {
     `;
   }
 
-  private _renderAlertStrip(alerts: readonly OverviewAlertItem[]): TemplateResult | typeof nothing {
-    if (alerts.length === 0) return nothing;
-    const primary = alerts[0];
-    const extra = alerts.slice(1);
+  private _renderAlertStrip(alerts: readonly OverviewAlertItem[]): TemplateResult {
+    const hasAlerts = alerts.length > 0;
+    const primary = hasAlerts ? alerts[0] : null;
+    const extra = hasAlerts ? alerts.slice(1) : [];
 
     return html`
       <div
-        class="kc-alert-stack"
+        class="kc-live-region ${hasAlerts ? "" : "is-empty"}"
         role="status"
         aria-live="polite"
         aria-label=${this._t("alerts_region_label")}
       >
-        ${this._renderAlertItem(primary, true, extra)}
         ${
-          this._alertsExpanded && extra.length > 0
-            ? html`<div id="ov-alert-overflow" class="kc-alert-stack ov-alert-overflow">
-                ${extra.map((item) => this._renderAlertItem(item, false, []))}
-              </div>`
+          primary
+            ? html`
+              <div class="kc-alert-stack">
+                ${this._renderAlertItem(primary, true, extra)}
+                ${
+                  this._alertsExpanded && extra.length > 0
+                    ? html`<div id="ov-alert-overflow" class="kc-alert-stack ov-alert-overflow">
+                        ${extra.map((item) => this._renderAlertItem(item, false, []))}
+                      </div>`
+                    : nothing
+                }
+              </div>
+            `
             : nothing
         }
       </div>

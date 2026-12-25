@@ -17,6 +17,7 @@ from homeassistant.const import ATTR_ENTITY_ID, ATTR_NAME
 from homeassistant.core import HomeAssistant, callback
 
 from .activity_log import KIND_ICONS, ROLE_ICONS, format_attribution_name
+from .coercion import is_finite_number
 from .const import DOMAIN, EVENT_KRAUT_CONTROL_ACTIVITY, EVENT_KRAUT_CONTROL_COMMAND
 from .engine.models import ActuatorRole
 from .i18n import format_number, normalize_language, t, t_or
@@ -69,8 +70,8 @@ def _format_actuator_message(data: dict[str, Any], *, lang: str) -> str:
             else "logbook.templates.irr_stopped",
         )
         base = f"{subject}: {action}"
-    elif isinstance(to_state, (int, float)) and not isinstance(to_state, bool):
-        if isinstance(from_state, (int, float)) and not isinstance(from_state, bool):
+    elif is_finite_number(to_state):
+        if is_finite_number(from_state):
             base = f"{subject} {_format_level(from_state, lang)} → {_format_level(to_state, lang)}"
         elif from_manual_hold:
             held_label = t(lang, "logbook.templates.manually_held")

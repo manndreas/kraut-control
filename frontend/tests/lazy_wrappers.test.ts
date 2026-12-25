@@ -6,7 +6,7 @@ import {
   type LovelaceCardElement,
   registerAllLazyCards,
 } from "../src/cards/lazy_wrappers.ts";
-import { cardMeta } from "../src/cards/meta.ts";
+import { cardMeta, isDocumentGerman } from "../src/cards/meta.ts";
 import type { HomeAssistant } from "../src/types.ts";
 import { settle, waitFor } from "./dom_helper.ts";
 
@@ -576,8 +576,15 @@ test("createLazyCardClass prevents zombie mounts on disconnect-before-resolve an
     await settle();
     assert.equal(attempts, 1);
 
-    const errBox = rEl.querySelector('.kc-lazy-error[role="alert"]');
+    const errBox = rEl.querySelector('.kc-lazy-error[role="alert"]') as HTMLElement | null;
     assert.ok(errBox, "expected alert role on lazy error box");
+    assert.ok(errBox.style.cssText.includes("border-inline-start"));
+    assert.ok(!errBox.style.cssText.includes("border-left"));
+    const errTextSpan = errBox.querySelector("span") as HTMLElement | null;
+    assert.ok(errTextSpan?.style.cssText.includes("overflow-wrap: anywhere"));
+    const styleText = rEl.querySelector("style")?.textContent ?? "";
+    assert.ok(styleText.includes(".kc-lazy-retry:hover"));
+    assert.ok(styleText.includes(".kc-lazy-retry:focus-visible"));
     const retryBtn = errBox.querySelector("button.kc-lazy-retry") as HTMLButtonElement | null;
     assert.ok(retryBtn, "expected Retry button in lazy error box");
 
@@ -647,5 +654,49 @@ test("createLazyCardClass prevents zombie mounts on disconnect-before-resolve an
     cfgLangEl.remove();
   } finally {
     nowSpy.mockRestore();
+  }
+});
+
+test("isDocumentGerman prioritizes <home-assistant>.hass locale over document.lang and navigator.language", () => {
+  const prevDocLang = document.documentElement.lang;
+  const origNavLang = Object.getOwnPropertyDescriptor(navigator, "language");
+  const haEl = document.createElement("home-assistant") as HTMLElement & {
+    hass?: { locale?: { language?: string }; language?: string };
+  };
+  try {
+    // 1) <home-assistant>.hass.locale.language takes precedence over documentElement.lang
+    document.documentElement.lang = "en";
+    haEl.hass = { locale: { language: "de-CH" } };
+    document.body.appendChild(haEl);
+    assert.equal(isDocumentGerman(), true);
+
+    haEl.hass = { locale: { language: "en-US" } };
+    document.documentElement.lang = "de";
+    assert.equal(isDocumentGerman(), false);
+
+    // 2) <home-assistant>.hass.language fallback when locale is absent
+    haEl.hass = { language: "de_AT" };
+    document.documentElement.lang = "en";
+    assert.equal(isDocumentGerman(), true);
+
+    // 3) Falls back to documentElement.lang when <home-assistant> has no hass
+    haEl.remove();
+    document.documentElement.lang = "de-DE";
+    assert.equal(isDocumentGerman(), true);
+    document.documentElement.lang = "deu";
+    assert.equal(isDocumentGerman(), false);
+
+    // 4) Falls back to navigator.language when documentElement.lang is empty
+    document.documentElement.lang = "";
+    Object.defineProperty(navigator, "language", { configurable: true, value: "de-DE" });
+    assert.equal(isDocumentGerman(), true);
+    Object.defineProperty(navigator, "language", { configurable: true, value: "en-GB" });
+    assert.equal(isDocumentGerman(), false);
+  } finally {
+    haEl.remove();
+    document.documentElement.lang = prevDocLang;
+    if (origNavLang) {
+      Object.defineProperty(navigator, "language", origNavLang);
+    }
   }
 });

@@ -1024,7 +1024,7 @@ test("Lit Journal reconciles day filter, lightbox index, inline edit, and run-sw
       },
     };
 
-    const card = await mountCard(KrautControlJournalCard, {
+    const card: KrautControlJournalCard = await mountCard(KrautControlJournalCard, {
       config: { growbox: "Main Tent" },
       hass: hass,
     });

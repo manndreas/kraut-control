@@ -107,6 +107,7 @@ export class KrautControlActuatorsCard extends LitElement {
     return cardConfigForm("kraut-control-actuators-card");
   }
 
+  private _actionGen = 0;
   private _lastCoreWatchKey = "";
   private _lastPowerWatchKey = "";
   private _lastPowerRefreshMs = 0;
@@ -271,6 +272,12 @@ export class KrautControlActuatorsCard extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
+    if (this._busyIds.size > 0) {
+      this._busyIds = new Set();
+    }
+    if (this._resumingAll) {
+      this._resumingAll = false;
+    }
     this._syncPoll();
   }
 
@@ -280,6 +287,7 @@ export class KrautControlActuatorsCard extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    this._actionGen += 1;
     this._clearPowerDebounce();
   }
 
@@ -303,7 +311,10 @@ export class KrautControlActuatorsCard extends LitElement {
       this._config.entity !== prevEntity ||
       this._config.scope !== prevScope;
     if (targetChanged) {
+      this._actionGen += 1;
       this._actionError = null;
+      this._busyIds = new Set();
+      this._resumingAll = false;
       this._menu.close(false);
     }
     this._widget.resetForConfig(targetChanged, true);
@@ -447,6 +458,7 @@ export class KrautControlActuatorsCard extends LitElement {
     if (!hass || !statusEid || !entityId || this._resumingAll || this._busyIds.has(entityId)) {
       return;
     }
+    const gen = this._actionGen;
     // Clone Set so Lit's reference equality check detects the state change.
     const nextBusy = new Set(this._busyIds);
     nextBusy.add(entityId);
@@ -465,6 +477,7 @@ export class KrautControlActuatorsCard extends LitElement {
     }
     try {
       await this._callExclusionService(statusEid, serviceData);
+      if (!this.isConnected || gen !== this._actionGen) return;
       if (excluded && (extend || opts?.showExtendedToast)) {
         showToast(this._lbl("extended_toast"), {
           host: this,
@@ -473,23 +486,27 @@ export class KrautControlActuatorsCard extends LitElement {
       }
       if (!this._widget.isSubscribed) {
         await this._widget.refresh();
+        if (!this.isConnected || gen !== this._actionGen) return;
       }
     } catch (err) {
+      if (!this.isConnected || gen !== this._actionGen) return;
       this._actionError = extractHaErrorMessage(err);
     } finally {
-      const doneBusy = new Set(this._busyIds);
-      doneBusy.delete(entityId);
-      this._busyIds = doneBusy;
-      if (opts?.restoreFocusRowId) {
-        const escaped = escapeAttrValue(opts.restoreFocusRowId);
-        focusFirstAvailable(
-          this,
-          [
-            `[data-actuator-id="${escaped}"] .ac-resume-btn`,
-            `[data-actuator-id="${escaped}"] .ac-pause-btn`,
-          ],
-          () => !this._menu.isOpen && !this.shadowRoot?.activeElement,
-        );
+      if (this.isConnected && gen === this._actionGen) {
+        const doneBusy = new Set(this._busyIds);
+        doneBusy.delete(entityId);
+        this._busyIds = doneBusy;
+        if (opts?.restoreFocusRowId) {
+          const escaped = escapeAttrValue(opts.restoreFocusRowId);
+          focusFirstAvailable(
+            this,
+            [
+              `[data-actuator-id="${escaped}"] .ac-resume-btn`,
+              `[data-actuator-id="${escaped}"] .ac-pause-btn`,
+            ],
+            () => !this._menu.isOpen && !this.shadowRoot?.activeElement,
+          );
+        }
       }
     }
   }
@@ -511,6 +528,7 @@ export class KrautControlActuatorsCard extends LitElement {
     }
     if (pausedEntityIds.length === 0) return;
 
+    const gen = this._actionGen;
     this._resumingAll = true;
     this._actionError = null;
     this._menu.close(false);
@@ -522,16 +540,20 @@ export class KrautControlActuatorsCard extends LitElement {
     let firstErr: unknown = null;
     try {
       for (const actEntityId of pausedEntityIds) {
+        if (!this.isConnected || gen !== this._actionGen) return;
         try {
           await this._callExclusionService(statusEid, {
             actuator_entity_id: actEntityId,
             excluded: false,
           });
+          if (!this.isConnected || gen !== this._actionGen) return;
           resumed += 1;
         } catch (err) {
+          if (!this.isConnected || gen !== this._actionGen) return;
           firstErr ??= err;
         }
       }
+      if (!this.isConnected || gen !== this._actionGen) return;
       if (resumed > 0) {
         showToast(
           this._lbl(resumed === 1 ? "resumed_all_singular" : "resumed_all_plural", {
@@ -548,12 +570,15 @@ export class KrautControlActuatorsCard extends LitElement {
       }
       if (resumed > 0 && !this._widget.isSubscribed) {
         await this._widget.refresh();
+        if (!this.isConnected || gen !== this._actionGen) return;
       }
     } finally {
-      const doneBusy = new Set(this._busyIds);
-      for (const id of pausedEntityIds) doneBusy.delete(id);
-      this._busyIds = doneBusy;
-      this._resumingAll = false;
+      if (this.isConnected && gen === this._actionGen) {
+        const doneBusy = new Set(this._busyIds);
+        for (const id of pausedEntityIds) doneBusy.delete(id);
+        this._busyIds = doneBusy;
+        this._resumingAll = false;
+      }
     }
   }
 
@@ -670,103 +695,111 @@ export class KrautControlActuatorsCard extends LitElement {
               : nothing
           }
 
-          ${
-            showTier1
-              ? html`
-                <div class="ac-tier1" role="status" aria-live="polite">
-                  <div class="ac-summary-bar">
-                    <div class="ac-summary-chips">
-                      ${
-                        faultCount > 0
-                          ? html`
-                            <span class="kc-chip is-error ac-status-chip is-fault">
-                              <ha-icon icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>
-                              <span>
-                                ${this._lbl(
-                                  faultCount === 1
-                                    ? "summary_fault_singular"
-                                    : "summary_fault_plural",
-                                  { count: faultCount },
-                                )}
+          <div
+            class="kc-live-region ${showTier1 ? "" : "is-empty"}"
+            role="status"
+            aria-live="polite"
+          >
+            ${
+              showTier1
+                ? html`
+                  <div class="ac-tier1">
+                    <div class="ac-summary-bar">
+                      <div class="ac-summary-chips">
+                        ${
+                          faultCount > 0
+                            ? html`
+                              <span class="kc-chip is-error ac-status-chip is-fault">
+                                <ha-icon icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>
+                                <span>
+                                  ${this._lbl(
+                                    faultCount === 1
+                                      ? "summary_fault_singular"
+                                      : "summary_fault_plural",
+                                    { count: faultCount },
+                                  )}
+                                </span>
                               </span>
-                            </span>
-                          `
-                          : nothing
-                      }
+                            `
+                            : nothing
+                        }
+                        ${
+                          excludedCount > 0
+                            ? html`
+                              <span class="kc-chip is-warn ac-status-chip is-amber">
+                                <ha-icon icon="mdi:pause-circle-outline" aria-hidden="true"></ha-icon>
+                                <span>${this._lbl("summary_excluded", { count: excludedCount })}</span>
+                              </span>
+                            `
+                            : nothing
+                        }
+                        ${
+                          isAdvisorMode || isStandbyMode
+                            ? html`
+                              <span
+                                class="kc-chip is-info ac-status-chip is-mode"
+                                data-operating-mode=${d.operating_mode ?? ""}
+                              >
+                                <ha-icon
+                                  icon=${isAdvisorMode ? "mdi:eye-outline" : "mdi:power-standby"}
+                                  aria-hidden="true"
+                                ></ha-icon>
+                                <span>
+                                  ${this._lbl(isAdvisorMode ? "mode_advisor" : "mode_standby")}
+                                </span>
+                              </span>
+                            `
+                            : nothing
+                        }
+                        ${
+                          holdCount > 0
+                            ? html`
+                              <span class="kc-chip is-warn ac-status-chip is-amber">
+                                <ha-icon icon="mdi:hand-back-left-outline" aria-hidden="true"></ha-icon>
+                                <span>
+                                  ${this._lbl(
+                                    holdCount === 1
+                                      ? "summary_hold_singular"
+                                      : "summary_hold_plural",
+                                    { count: holdCount },
+                                  )}
+                                </span>
+                              </span>
+                            `
+                            : nothing
+                        }
+                      </div>
                       ${
-                        excludedCount > 0
+                        pausedOrHeldCount > 0
                           ? html`
-                            <span class="kc-chip is-warn ac-status-chip is-amber">
-                              <ha-icon icon="mdi:pause-circle-outline" aria-hidden="true"></ha-icon>
-                              <span>${this._lbl("summary_excluded", { count: excludedCount })}</span>
-                            </span>
-                          `
-                          : nothing
-                      }
-                      ${
-                        isAdvisorMode || isStandbyMode
-                          ? html`
-                            <span
-                              class="kc-chip is-info ac-status-chip is-mode"
-                              data-operating-mode=${d.operating_mode ?? ""}
+                            <button
+                              type="button"
+                              class="kc-btn-secondary ac-resume-all-btn"
+                              ?disabled=${this._resumingAll || this._busyIds.size > 0 || !canControl}
+                              @click=${() => this._resumeAllInScope()}
                             >
-                              <ha-icon
-                                icon=${isAdvisorMode ? "mdi:eye-outline" : "mdi:power-standby"}
-                                aria-hidden="true"
-                              ></ha-icon>
-                              <span>
-                                ${this._lbl(isAdvisorMode ? "mode_advisor" : "mode_standby")}
-                              </span>
-                            </span>
-                          `
-                          : nothing
-                      }
-                      ${
-                        holdCount > 0
-                          ? html`
-                            <span class="kc-chip is-warn ac-status-chip is-amber">
-                              <ha-icon icon="mdi:hand-back-left-outline" aria-hidden="true"></ha-icon>
-                              <span>
-                                ${this._lbl(
-                                  holdCount === 1 ? "summary_hold_singular" : "summary_hold_plural",
-                                  { count: holdCount },
-                                )}
-                              </span>
-                            </span>
+                              <ha-icon icon="mdi:play" aria-hidden="true"></ha-icon>
+                              <span>${this._lbl("resume_all_btn")}</span>
+                            </button>
                           `
                           : nothing
                       }
                     </div>
                     ${
-                      pausedOrHeldCount > 0
+                      excludedCount > 0
                         ? html`
-                          <button
-                            type="button"
-                            class="kc-btn-secondary ac-resume-all-btn"
-                            ?disabled=${this._resumingAll || this._busyIds.size > 0 || !canControl}
-                            @click=${() => this._resumeAllInScope()}
-                          >
-                            <ha-icon icon="mdi:play" aria-hidden="true"></ha-icon>
-                            <span>${this._lbl("resume_all_btn")}</span>
-                          </button>
+                          <div class="ac-safety-note">
+                            <ha-icon icon="mdi:shield-check-outline" aria-hidden="true"></ha-icon>
+                            <span>${this._lbl("p0_safety_note")}</span>
+                          </div>
                         `
                         : nothing
                     }
                   </div>
-                  ${
-                    excludedCount > 0
-                      ? html`
-                        <div class="ac-safety-note">
-                          <ha-icon icon="mdi:shield-check-outline" aria-hidden="true"></ha-icon>
-                          <span>${this._lbl("p0_safety_note")}</span>
-                        </div>
-                      `
-                      : nothing
-                  }
-                </div>
-              `
-              : nothing
-          }
+                `
+                : nothing
+            }
+          </div>
 
           ${
             this._actionError

@@ -31,9 +31,12 @@ import {
   mountInWrapper,
   nextFrame,
   rectsOverlap,
+  setupBrowserSuite,
   tipHitbox,
   waitForShadow,
 } from "./_helpers.ts";
+
+setupBrowserSuite();
 
 test("kc-tooltip renders within viewport bounds and dismisses on Escape in real Chromium", async () => {
   const host = document.createElement("div");

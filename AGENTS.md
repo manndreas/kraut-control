@@ -107,17 +107,17 @@ When you change… update all of these together:
 | Change | Also update |
 | --- | --- |
 | Any UI string / error message | `strings.json` and `translations/{en,de}.json` (`en.json` must equal `strings.json`; `test_strings.py`); for runtime Logbook / Dashboard / Advisor / Guide strings, update `locale/{en,de}.json` and `locale/field_guide/{en,de}.json` (`test_i18n.py`) and run `make i18n-sync` (also regenerates `frontend/src/generated/i18n/*.ts`) + `npm run build` |
-| New or changed entity | Capability gating, `strings.json` + translations, `icons.json`, `docs/CONTROLS.md`, dashboard (`frontend/dashboard/`) if user-visible |
+| New or changed entity | Capability gating, `strings.json` + translations, `icons.json`, `docs/CONTROLS.md`, dashboard (`custom_components/kraut_control/frontend/dashboard/`) if user-visible |
 | New or changed service action | `services.yaml`, `services/`, strings + translations, `icons.json`, `docs/CONTROLS.md` |
 | Trigger or condition | `trigger.py` / `condition.py`, `triggers.yaml` / `conditions.yaml`, strings + translations, `docs/AUTOMATION_EXAMPLES.md`, blueprint if safety-relevant |
 | Phase or substrate profile (`engine/profiles.py`) | Field Guide tables in `docs/guide/{en,de}/`, `FALLBACK_PHASES` / `FALLBACK_SUBSTRATES` in `frontend/src/cards/field_guide/fallbacks.ts` (`test_field_guide.py` checks sync) + `npm run build`, `docs/PHASES_AND_VPD.md`, `docs/IRRIGATION.md` |
 | Control physics or engine architecture (`engine/`) | [docs/dev/ENGINE_OVERVIEW.md](./docs/dev/ENGINE_OVERVIEW.md) diagrams/tables and `tools/simulate_climate.py` (`make simulate`) |
-| Settings Hub catalog (`settings_catalog/`) | `frontend/widgets/settings/`, `locale/{en,de}.json` (`make i18n-sync` + `npm run build`), `docs/CONTROLS.md` (*Where is each setting?*) |
-| WebSocket payload schemas (`frontend/schemas/`) | `make ws-types` (`frontend/src/generated/ws_types.ts`) + `npm run typecheck` + `npm run build` |
+| Settings Hub catalog (`settings_catalog/`) | `custom_components/kraut_control/frontend/widgets/settings/`, `locale/{en,de}.json` (`make i18n-sync` + `npm run build`), `docs/CONTROLS.md` (*Where is each setting?*) |
+| WebSocket payload schemas (`custom_components/kraut_control/frontend/schemas/`) | `make ws-types` (`frontend/src/generated/ws_types.ts`) + `npm run typecheck` + `npm run build` |
 | Grow report export schema (`runs/export_schema.py`) | `make export-schema` (`docs/schemas/grow-report.v1.schema.json`) and `docs/EXPORT_FORMAT.md` |
 | Persisted runtime state (`persistence/store.py`, `persistence/codec/`) | Bump `STORAGE_MINOR_VERSION` and migrate old data |
 | Config-entry data or options schema | Bump `CONFIG_ENTRY_MINOR_VERSION` and extend `persistence/migration.py` |
-| Field Guide content | Keep EN and DE structurally identical (same sections, tables, and references); check `frontend/field_guide.py` tips and `locale/field_guide/{en,de}.json` triage, glossary, and chapter summaries |
+| Field Guide content | Keep EN and DE structurally identical (same sections, tables, and references); check `custom_components/kraut_control/frontend/field_guide.py` tips and `locale/field_guide/{en,de}.json` triage, glossary, and chapter summaries |
 | Visible dashboard or config-flow UI | Follow [docs/dev/UI_STYLE_GUIDE.md](./docs/dev/UI_STYLE_GUIDE.md) (HA-native tokens, MDI icons, Light/Dark contrast, `360px` mobile zero-overflow, `more-info`, honest unavailable/skeleton/error states); update snapshots (`pytest --snapshot-update`, then review the diff line by line); regenerate README screenshots per [docs/dev/DEVELOPER.md](./docs/dev/DEVELOPER.md) when the look changes noticeably |
 
 ## Code Comments

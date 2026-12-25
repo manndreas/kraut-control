@@ -39,9 +39,9 @@ class KrautControlPriorityBadge extends LitElement {
         align-items: center;
         vertical-align: middle;
         --kc-prio-p0: var(--error-color, #e53935);
-        --kc-prio-p1: #f4511e;
-        --kc-prio-p2: var(--warning-color, #f59e0b);
-        --kc-prio-p3: #10b981;
+        --kc-prio-p1: color-mix(in srgb, #f4511e 78%, var(--primary-text-color));
+        --kc-prio-p2: var(--kc-warn-accent);
+        --kc-prio-p3: color-mix(in srgb, #10b981 66%, var(--primary-text-color));
         --kc-prio-p4: #5c6bc0;
       }
 

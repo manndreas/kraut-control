@@ -788,7 +788,7 @@ test("Field Guide handles disconnect cleanup, reconnect recovery, clamped sessio
 
   let wsAttempt = 0;
   const pending: { resolve: ((val: FieldGuideConfig) => void) | null } = { resolve: null };
-  const card = await mountCard(KrautControlFieldGuideCard, {
+  const card: KrautControlFieldGuideCard = await mountCard(KrautControlFieldGuideCard, {
     config: {
       type: "custom:kraut-control-field-guide-card",
       growbox: "r14_box",

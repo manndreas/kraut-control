@@ -77,7 +77,7 @@ function _renderFallbackToast(message: string, kind: ToastKind, durationMs: numb
     "border-radius: 10px",
     "background: var(--card-background-color, #1f242c)",
     "color: var(--primary-text-color, #f5f5f5)",
-    `border-left: 4px solid ${accent}`,
+    `border-inline-start: 4px solid ${accent}`,
     "box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28)",
     "font-size: 0.875rem",
     "line-height: 1.4",

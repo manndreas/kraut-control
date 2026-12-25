@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from ...coercion import safe_enum
+from ...coercion import is_strict_int, safe_enum
 from ...const import MAX_RUN_HISTORY
 from ...engine.irrigation import IrrigationZonePersistentState, IrrigationZoneStatus
 from ...engine.models import GrowthPhase, OperatingMode
@@ -87,8 +87,7 @@ def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
         "current_run_phase_plan": {
             phase.value: int(days)
             for phase in PLAN_PHASES
-            if isinstance((days := state.current_run_phase_plan.get(phase.value)), int)
-            and not isinstance(days, bool)
+            if is_strict_int(days := state.current_run_phase_plan.get(phase.value))
             and 1 <= days <= 365
         },
         "harvest_ready_marked": bool(state.harvest_ready_marked),

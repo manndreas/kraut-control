@@ -31,9 +31,12 @@ import {
   mountInWrapper,
   nextFrame,
   rectsOverlap,
+  setupBrowserSuite,
   tipHitbox,
   waitForShadow,
 } from "./_helpers.ts";
+
+setupBrowserSuite();
 
 describe("kraut-control-irrigation-card browser layout", () => {
   it("renders VWC bullet gauge, drift chips, inline confirm bar, and zero overflow at 412px/360px", async () => {

@@ -667,7 +667,6 @@ test("Lit Journal edit-run panel edits all fields, closes cleanly, handles error
   assert.equal(savedData[0].dry_yield_grams, 210.5);
 
   card.remove();
-  dismissFallbackToast();
 });
 
 test("Lit Journal composer handles night-guard notice, archived backdating, and all snapshot_status outcomes", async () => {
@@ -811,7 +810,6 @@ test("Lit Journal composer handles night-guard notice, archived backdating, and 
   assert.ok((root.querySelector(".jr-field-hint")?.textContent || "").includes("archived run"));
 
   card.remove();
-  dismissFallbackToast();
 });
 
 test("Lit Journal unified CRUD: edit snapshot/phase entries directly, 1-click star, errors/cancels, and snapshot capture error", async () => {
@@ -1052,7 +1050,6 @@ test("Lit Journal unified CRUD: edit snapshot/phase entries directly, 1-click st
 
   failCapture = false;
   card.remove();
-  dismissFallbackToast();
 });
 
 test("Lit Journal renders ai_check entries with AI-generated badge, expandable XSS-safe Markdown body, provenance, and search", async () => {

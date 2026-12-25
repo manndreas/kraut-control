@@ -286,7 +286,7 @@ interface RenderTopAlertsContext {
   onSelectTab: (tab: RunCardTab) => void;
 }
 
-export function renderRunTopAlerts(ctx: RenderTopAlertsContext): TemplateResult | typeof nothing {
+export function renderRunTopAlerts(ctx: RenderTopAlertsContext): TemplateResult {
   const { data, lang, activeTab, t, onSelectTab } = ctx;
   const akfReplaceDue = data.carbon_filter?.status === "replace";
   const phasePlanDue = Boolean(
@@ -302,92 +302,97 @@ export function renderRunTopAlerts(ctx: RenderTopAlertsContext): TemplateResult 
       hr.slot_open_now &&
       slotWindowStr,
   );
-
-  if (!akfReplaceDue && !phasePlanDue && !showOpenSlotBanner) {
-    return nothing;
-  }
+  const hasAlerts = akfReplaceDue || phasePlanDue || showOpenSlotBanner;
 
   return html`
-    <div class="run-top-alerts" data-run-top-alerts="true">
+    <div
+      class="kc-live-region ${hasAlerts ? "" : "is-empty"}"
+      role="status"
+      aria-live="polite"
+    >
       ${
-        akfReplaceDue && data.carbon_filter
+        hasAlerts
           ? html`
-              <!-- Run & Nav cards use 3-tier AKF error tone at >=95% while Overview keeps it warning below P0/P1. -->
-              <div
-                class="kc-alert is-error run-top-alert"
-                role="status"
-                aria-live="polite"
-                data-akf-alert="replace"
-              >
-                <span class="kc-alert-body run-top-alert-body">
-                  <ha-icon icon="mdi:air-filter" aria-hidden="true"></ha-icon>
-                  <span>
-                    ${t("akf_alert_replace", {
-                      pct: akfDisplayPercent(data.carbon_filter.wear_pct),
-                    })}
-                  </span>
-                </span>
-              </div>
-            `
-          : nothing
-      }
-
-      ${
-        phasePlanDue && data.phase_plan?.active_planned_days
-          ? html`
-              <div class="kc-alert is-warn run-top-alert run-plan-due" role="status" data-phase-plan-due="true">
-                <span class="kc-alert-body run-plan-due-body">
-                  <ha-icon icon="mdi:calendar-check-outline" aria-hidden="true"></ha-icon>
-                  <span>
-                    <strong>
-                      ${t("phase_plan_due_badge", {
-                        day: data.phase_day ?? 1,
-                        planned: data.phase_plan.active_planned_days,
-                      })}
-                    </strong>
-                    <span class="run-plan-due-note">${t("phase_plan_due_note")}</span>
-                  </span>
-                </span>
+              <div class="run-top-alerts" data-run-top-alerts="true">
                 ${
-                  activeTab !== "plan"
+                  akfReplaceDue && data.carbon_filter
                     ? html`
-                        <button
-                          type="button"
-                          class="kc-btn-secondary run-alert-jump-btn"
-                          data-jump-tab="plan"
-                          @click=${() => onSelectTab("plan")}
+                        <!-- Run & Nav cards use 3-tier AKF error tone at >=95% while Overview keeps it warning below P0/P1. -->
+                        <div
+                          class="kc-alert is-error run-top-alert"
+                          data-akf-alert="replace"
                         >
-                          ${t("harvest_slot_open_btn")}
-                        </button>
+                          <span class="kc-alert-body run-top-alert-body">
+                            <ha-icon icon="mdi:air-filter" aria-hidden="true"></ha-icon>
+                            <span>
+                              ${t("akf_alert_replace", {
+                                pct: akfDisplayPercent(data.carbon_filter.wear_pct),
+                              })}
+                            </span>
+                          </span>
+                        </div>
                       `
                     : nothing
                 }
-              </div>
-            `
-          : nothing
-      }
 
-      ${
-        showOpenSlotBanner
-          ? html`
-              <div
-                class="kc-alert is-info run-top-alert run-slot-alert"
-                role="status"
-                aria-live="polite"
-                data-harvest-slot-alert="open"
-              >
-                <span class="kc-alert-body">
-                  <ha-icon icon="mdi:weather-sunset-up" aria-hidden="true"></ha-icon>
-                  <span class="kc-tabular">${t("harvest_slot_open_now", { window: slotWindowStr })}</span>
-                </span>
-                <button
-                  type="button"
-                  class="kc-btn-secondary run-alert-jump-btn"
-                  data-jump-tab="plan"
-                  @click=${() => onSelectTab("plan")}
-                >
-                  ${t("harvest_slot_open_btn")}
-                </button>
+                ${
+                  phasePlanDue && data.phase_plan?.active_planned_days
+                    ? html`
+                        <div class="kc-alert is-warn run-top-alert run-plan-due" data-phase-plan-due="true">
+                          <span class="kc-alert-body run-plan-due-body">
+                            <ha-icon icon="mdi:calendar-check-outline" aria-hidden="true"></ha-icon>
+                            <span>
+                              <strong>
+                                ${t("phase_plan_due_badge", {
+                                  day: data.phase_day ?? 1,
+                                  planned: data.phase_plan.active_planned_days,
+                                })}
+                              </strong>
+                              <span class="run-plan-due-note">${t("phase_plan_due_note")}</span>
+                            </span>
+                          </span>
+                          ${
+                            activeTab !== "plan"
+                              ? html`
+                                  <button
+                                    type="button"
+                                    class="kc-btn-secondary run-alert-jump-btn"
+                                    data-jump-tab="plan"
+                                    @click=${() => onSelectTab("plan")}
+                                  >
+                                    ${t("harvest_slot_open_btn")}
+                                  </button>
+                                `
+                              : nothing
+                          }
+                        </div>
+                      `
+                    : nothing
+                }
+
+                ${
+                  showOpenSlotBanner
+                    ? html`
+                        <div
+                          class="kc-alert is-info run-top-alert run-slot-alert"
+                          data-harvest-slot-alert="open"
+                        >
+                          <span class="kc-alert-body">
+                            <ha-icon icon="mdi:weather-sunset-up" aria-hidden="true"></ha-icon>
+                            <span class="kc-tabular">${t("harvest_slot_open_now", { window: slotWindowStr })}</span>
+                          </span>
+                          <button
+                            type="button"
+                            class="kc-btn-secondary run-alert-jump-btn"
+                            data-jump-tab="plan"
+                            @click=${() => onSelectTab("plan")}
+                          >
+                            ${t("harvest_slot_open_btn")}
+                          </button>
+                        </div>
+                      `
+                    : nothing
+                }
               </div>
             `
           : nothing

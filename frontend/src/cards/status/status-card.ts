@@ -617,45 +617,53 @@ export class KrautControlStatusCard extends LitElement {
   private _renderAlerts(
     alerts: readonly ResolvedStatusAlert[],
     t: StatusLocaleStrings,
-  ): TemplateResult | typeof nothing {
-    if (alerts.length === 0) return nothing;
+  ): TemplateResult {
+    const hasAlerts = alerts.length > 0;
     return html`
       <div
-        class="kc-alert-stack st-alerts-stack"
+        class="kc-live-region ${hasAlerts ? "" : "is-empty"}"
         role="status"
         aria-live="polite"
         aria-label=${t.alerts_region_label}
       >
-        ${alerts.map(
-          (alert) => html`
-            <button
-              type="button"
-              class="kc-alert-row st-alert-item sev-${alert.severity}"
-              data-alert-entity=${alert.entity}
-              title=${resolveAlertTooltip(alert, t)}
-              @click=${() => this._onAlertClick(alert)}
-            >
-              <ha-icon
-                class="kc-alert-row-icon st-alert-icon"
-                icon=${alert.icon}
-                aria-hidden="true"
-              ></ha-icon>
-              <span class="kc-alert-row-text">
-                <span class="kc-alert-row-title">${alert.title}</span>
-                ${
-                  alert.detail
-                    ? html`<span class="kc-alert-row-detail">${alert.detail}</span>`
-                    : nothing
-                }
-              </span>
-              <ha-icon
-                class="kc-alert-row-affordance st-alert-affordance"
-                icon=${alert.navigationPath ? "mdi:arrow-right" : "mdi:open-in-new"}
-                aria-hidden="true"
-              ></ha-icon>
-            </button>
-          `,
-        )}
+        ${
+          hasAlerts
+            ? html`
+              <div class="kc-alert-stack st-alerts-stack">
+                ${alerts.map(
+                  (alert) => html`
+                    <button
+                      type="button"
+                      class="kc-alert-row st-alert-item sev-${alert.severity}"
+                      data-alert-entity=${alert.entity}
+                      title=${resolveAlertTooltip(alert, t)}
+                      @click=${() => this._onAlertClick(alert)}
+                    >
+                      <ha-icon
+                        class="kc-alert-row-icon st-alert-icon"
+                        icon=${alert.icon}
+                        aria-hidden="true"
+                      ></ha-icon>
+                      <span class="kc-alert-row-text">
+                        <span class="kc-alert-row-title">${alert.title}</span>
+                        ${
+                          alert.detail
+                            ? html`<span class="kc-alert-row-detail">${alert.detail}</span>`
+                            : nothing
+                        }
+                      </span>
+                      <ha-icon
+                        class="kc-alert-row-affordance st-alert-affordance"
+                        icon=${alert.navigationPath ? "mdi:arrow-right" : "mdi:open-in-new"}
+                        aria-hidden="true"
+                      ></ha-icon>
+                    </button>
+                  `,
+                )}
+              </div>
+            `
+            : nothing
+        }
       </div>
     `;
   }

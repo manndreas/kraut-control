@@ -343,9 +343,6 @@ async def test_device_targeted_automations_frontend_loader_area_service_and_sub6
     from homeassistant.helpers.condition import async_from_config as async_cond_from_config
     from homeassistant.helpers.trigger import async_validate_trigger_config
 
-    from custom_components.kraut_control.frontend import _REGISTERED_KEY
-
-    hass.data.pop(_REGISTERED_KEY, None)
     url_mgr = UrlManager(lambda _act, _url: None, [])
     hass.data[DATA_EXTRA_MODULE_URL] = url_mgr
     await async_setup_frontend(hass)

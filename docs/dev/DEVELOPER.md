@@ -50,8 +50,9 @@ those rules is:
   shared room is arbitrated at the domain level.
 - **Thin-JS / Fat-Python frontend with TypeScript + Lit:** Dashboard views,
   sections, and Field Guide metadata are generated and snapshot-tested in Python
-  (`frontend/schemas/` defines strict `TypedDict` WebSocket contracts compiled
-  into `frontend/src/generated/ws_types.ts`, while `settings_catalog/` defines
+  (`custom_components/kraut_control/frontend/schemas/` defines strict
+  `TypedDict` WebSocket contracts compiled into
+  `frontend/src/generated/ws_types.ts`, while `settings_catalog/` defines
   the declarative Settings Hub catalog), while interactive Lovelace cards and
   strategies live under `frontend/src/` in strict **TypeScript + Lit** and
   compile via `esbuild` code-splitting into a tiny eager entry module
@@ -78,7 +79,7 @@ make hygiene         # verify CodeQL workflow presence and tracked executable bi
 make frontend-build  # compile frontend/src/ (TypeScript + Lit) into code-split ESM chunks via esbuild
 make js-check        # verify ws_types sync, Biome lint/format, tsc --noEmit, build:check, parallel node --check, svg-check, and Vitest V8 coverage
 make test-browser    # run real-Chromium Vitest Browser Mode Lit component tests
-make ws-types        # regenerate frontend/src/generated/ws_types.ts from frontend/schemas/
+make ws-types        # regenerate frontend/src/generated/ws_types.ts from custom_components/kraut_control/frontend/schemas/
 make export-schema   # regenerate docs/schemas/grow-report.v1.schema.json from runs/export_schema.py
 make i18n-sync       # sync translations/en.json & frontend/src/generated/i18n/*.ts from strings.json/locale/*.json and validate parity
 make i18n-check      # verify translations, Hassfest rules, locale parity, and generated/i18n/*.ts without writing
@@ -92,7 +93,8 @@ make simulate        # run the standalone 24h coupled Growbox + Lung-Room physic
   `npm run test:cov` (Vitest + `happy-dom` + V8 coverage gate), and
   `npm run test:browser` (real-Chromium Vitest Browser Mode via Playwright). CI
   verifies Biome formatting/lint, TypeScript typechecking, `ws_types.ts` and
-  `generated/i18n/*.ts` sync, that committed files under `bundle/` match
+  `generated/i18n/*.ts` sync, that committed files under
+  `custom_components/kraut_control/frontend/bundle/` match
   `frontend/src/` (`node frontend/build.mjs --check`), real-Chromium browser
   tests (`frontend-browser`), and a 24h `simulate_climate` smoke check.
 - **Home Assistant Deploy CLI ([tools/deploy_ha.py](../../tools/deploy_ha.py)):**
@@ -136,7 +138,7 @@ without Docker.
 
 ```bash
 python3 -m venv .venv-screenshots
-.venv-screenshots/bin/pip install "homeassistant==2026.12.3" home-assistant-frontend playwright time-machine
+.venv-screenshots/bin/pip install "homeassistant==2026.12.3" home-assistant-frontend pillow playwright time-machine
 .venv-screenshots/bin/playwright install chromium
 ```
 

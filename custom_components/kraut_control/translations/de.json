@@ -261,6 +261,7 @@
     },
     "abort": {
       "already_configured": "Eine Growbox mit diesem Namen ist bereits eingerichtet.",
+      "already_in_progress": "Die Einrichtung einer Growbox mit diesem Namen läuft bereits.",
       "reconfigure_successful": "Growbox-Konfiguration wurde aktualisiert."
     }
   },

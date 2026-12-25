@@ -5,7 +5,17 @@ from __future__ import annotations
 import math
 from datetime import UTC, datetime
 from enum import Enum
-from typing import Any
+from typing import Any, TypeIs
+
+
+def is_strict_int(value: object) -> TypeIs[int]:
+    """Return True for ``int`` values excluding ``bool``."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def is_finite_number(value: object) -> TypeIs[int | float]:
+    """Return True for finite ``int`` or ``float`` values excluding ``bool``."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def opt_str(val: Any) -> str | None:
@@ -27,9 +37,7 @@ def safe_enum[EnumT: Enum](cls: type[EnumT], raw: Any, fallback: EnumT) -> EnumT
 
 def strict_finite_float(raw: Any) -> float | None:
     """Return ``float(raw)`` only for finite ``int``/``float`` values (rejecting ``bool``/``str``)."""
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool) and math.isfinite(raw):
-        return float(raw)
-    return None
+    return float(raw) if is_finite_number(raw) else None
 
 
 def clamp_finite_float(

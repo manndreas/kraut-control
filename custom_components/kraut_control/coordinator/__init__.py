@@ -190,7 +190,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         # Non-reentrant: mutating helpers must release _tick_lock before awaiting async_refresh().
         self._tick_lock = asyncio.Lock()
         self._suppress_reload_count = 0
-        self._last_snapshot_failure_by_camera: dict[str, datetime] = {}
+        self._last_snapshot_failure_by_camera: dict[str, float] = {}
         self._pending_snapshot_request: ScheduledSnapshotRequest | None = None
         self._scheduled_snapshot_task: asyncio.Task[None] | None = None
         self._unloading: bool = False
@@ -270,14 +270,12 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         if not self._in_tick:
             self.bump_state_revision()
 
-    def last_snapshot_failure_for_camera(self, camera_entity_id: str) -> datetime | None:
-        """Return timestamp of the last failed scheduled snapshot attempt for one camera."""
+    def last_snapshot_failure_for_camera(self, camera_entity_id: str) -> float | None:
+        """Return monotonic timestamp of the last failed scheduled snapshot for one camera."""
         return self._last_snapshot_failure_by_camera.get(camera_entity_id)
 
-    def set_snapshot_failure_for_camera(
-        self, camera_entity_id: str, value: datetime | None
-    ) -> None:
-        """Record or clear the scheduled snapshot failure cooldown timestamp for one camera."""
+    def set_snapshot_failure_for_camera(self, camera_entity_id: str, value: float | None) -> None:
+        """Record or clear the monotonic snapshot failure cooldown timestamp for one camera."""
         if value is None:
             self._last_snapshot_failure_by_camera.pop(camera_entity_id, None)
         else:
@@ -391,6 +389,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self._pending_snapshot_request = None
         self._pending_immediate_refresh = False
         self.async_stop_listeners()
+        await self.async_shutdown()
         for bg_task in (self._immediate_refresh_task, self._scheduled_snapshot_task):
             if bg_task is not None and not bg_task.done():
                 bg_task.cancel()
@@ -401,6 +400,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         # Drain any in-flight tick under _tick_lock before final save and room unregistration.
         async with self._tick_lock:
             self.async_stop_listeners()
+            await self.async_shutdown()
             if persist_state:
                 now_utc = dt_util.utcnow()
                 self.stored_state.manual_holds = self.override_tracker.active_holds(now_utc=now_utc)
