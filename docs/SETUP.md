@@ -238,10 +238,34 @@ time:
 
 ## Screenshots
 
-| Setup Wizard (Step 1) | Integration & Modular Subentries |
-| --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/setup-step1-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/setup-step1-light.webp"><img alt="KrautControl Setup Wizard Step 1" src="./images/screenshots/setup-step1-dark.webp"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/integration-overview-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/integration-overview-light.webp"><img alt="KrautControl integration overview and subentries" src="./images/screenshots/integration-overview-dark.webp"></picture> |
+### Setup Wizard (Step 1)
 
-| Growbox Device Page | Irrigation Zone Device Page |
-| --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/device-growbox-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/device-growbox-light.webp"><img alt="KrautControl Growbox device page" src="./images/screenshots/device-growbox-dark.webp"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/device-irrigation-zone-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/device-irrigation-zone-light.webp"><img alt="KrautControl Irrigation Zone device page" src="./images/screenshots/device-irrigation-zone-dark.webp"></picture> |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/setup-step1-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="./images/screenshots/setup-step1-light.webp">
+  <img alt="KrautControl Setup Wizard Step 1" src="./images/screenshots/setup-step1-dark.webp">
+</picture>
+
+### Integration & Modular Subentries
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/integration-overview-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="./images/screenshots/integration-overview-light.webp">
+  <img alt="KrautControl integration overview and subentries" src="./images/screenshots/integration-overview-dark.webp">
+</picture>
+
+### Growbox Device Page
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/device-growbox-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="./images/screenshots/device-growbox-light.webp">
+  <img alt="KrautControl Growbox device page" src="./images/screenshots/device-growbox-dark.webp">
+</picture>
+
+### Irrigation Zone Device Page
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/device-irrigation-zone-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="./images/screenshots/device-irrigation-zone-light.webp">
+  <img alt="KrautControl Irrigation Zone device page" src="./images/screenshots/device-irrigation-zone-dark.webp">
+</picture>

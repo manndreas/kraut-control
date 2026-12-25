@@ -513,28 +513,104 @@ All views adapt automatically to light and dark themes:
 
 ### Multi-Tent Overview
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-overview-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-overview-light.webp"><img alt="KrautControl multi-tent overview dashboard" src="./images/screenshots/dashboard-overview-dark.webp"></picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-overview-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-overview-light.webp">
+  <img alt="KrautControl multi-tent overview dashboard" src="./images/screenshots/dashboard-overview-dark.webp">
+</picture>
 
-### Lung Room, Drying & Dedicated Cards
+### Dedicated Lung Room
 
-| Dedicated Lung Room | Drying (`60/60`) & Curing |
-| --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-lung-room-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-lung-room-light.webp"><img alt="KrautControl dedicated Lung Room dashboard" src="./images/screenshots/dashboard-lung-room-dark.webp"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-drying-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-drying-light.webp"><img alt="KrautControl Drying 60/60 and Curing Jars dashboard" src="./images/screenshots/dashboard-drying-dark.webp"></picture> |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-lung-room-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-lung-room-light.webp">
+  <img alt="KrautControl dedicated Lung Room dashboard" src="./images/screenshots/dashboard-lung-room-dark.webp">
+</picture>
 
-| Tent Camera Card | Irrigation & Root-Zone Card |
-| --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-camera-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-camera-light.webp"><img alt="KrautControl Tent Camera card with recent snapshot strip, compare, and timelapse controls" src="./images/screenshots/dashboard-camera-dark.webp"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-irrigation-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-irrigation-light.webp"><img alt="KrautControl Irrigation and Root-Zone card" src="./images/screenshots/dashboard-irrigation-dark.webp"></picture> |
+### Drying (`60/60`) & Curing Jars
 
-### Field Guide
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-drying-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-drying-light.webp">
+  <img alt="KrautControl Drying 60/60 and Curing Jars dashboard" src="./images/screenshots/dashboard-drying-dark.webp">
+</picture>
 
-| Field Guide — Diagnostics | Field Guide — My Setup & Advisor |
-| --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/field-guide-diagnostics-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/field-guide-diagnostics-light.webp"><img alt="KrautControl Field Guide symptom diagnostics" src="./images/screenshots/field-guide-diagnostics-dark.webp"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/field-guide-setup-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/field-guide-setup-light.webp"><img alt="KrautControl My Setup and Hardware Advisor" src="./images/screenshots/field-guide-setup-dark.webp"></picture> |
+### Tent Camera Card
 
-| Field Guide — Targets & Progression | Field Guide — Handbook & Glossary |
-| --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/field-guide-targets-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/field-guide-targets-light.webp"><img alt="KrautControl Field Guide targets and progression chart" src="./images/screenshots/field-guide-targets-dark.webp"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/field-guide-handbook-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/field-guide-handbook-light.webp"><img alt="KrautControl Field Guide handbook and 80-term glossary" src="./images/screenshots/field-guide-handbook-dark.webp"></picture> |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-camera-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-camera-light.webp">
+  <img alt="KrautControl Tent Camera card with recent snapshot strip, compare, and timelapse controls" src="./images/screenshots/dashboard-camera-dark.webp">
+</picture>
+
+### Irrigation & Root-Zone Card
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-irrigation-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-irrigation-light.webp">
+  <img alt="KrautControl Irrigation and Root-Zone card" src="./images/screenshots/dashboard-irrigation-dark.webp">
+</picture>
+
+### Grow Journal & Harvest Readiness
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/subview-journal-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="./images/screenshots/subview-journal-light.webp">
+  <img alt="KrautControl Grow Journal, timeline with trichome logs, phase tips, Harvest Readiness, and power breakdown" src="./images/screenshots/subview-journal-dark.webp" width="760">
+</picture>
+
+### Field Guide — Diagnostics
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/field-guide-diagnostics-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="./images/screenshots/field-guide-diagnostics-light.webp">
+  <img alt="KrautControl Field Guide symptom diagnostics" src="./images/screenshots/field-guide-diagnostics-dark.webp">
+</picture>
+
+### Field Guide — Calculators
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/field-guide-calculators-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="./images/screenshots/field-guide-calculators-light.webp">
+  <img alt="KrautControl Field Guide interactive calculators synced with live tent sensors" src="./images/screenshots/field-guide-calculators-dark.webp">
+</picture>
+
+### Field Guide — AI Grow Check (Read-Only)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/field-guide-ai-check-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="./images/screenshots/field-guide-ai-check-light.webp">
+  <img alt="KrautControl Field Guide read-only AI Grow Check tab with telemetry snapshot and follow-up chat" src="./images/screenshots/field-guide-ai-check-dark.webp">
+</picture>
+
+### Field Guide — My Setup & Advisor
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/field-guide-setup-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="./images/screenshots/field-guide-setup-light.webp">
+  <img alt="KrautControl My Setup and Hardware Advisor" src="./images/screenshots/field-guide-setup-dark.webp">
+</picture>
+
+### Field Guide — Targets & Progression
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/field-guide-targets-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="./images/screenshots/field-guide-targets-light.webp">
+  <img alt="KrautControl Field Guide targets and progression chart" src="./images/screenshots/field-guide-targets-dark.webp">
+</picture>
+
+### Field Guide — Handbook & Glossary
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/field-guide-handbook-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="./images/screenshots/field-guide-handbook-light.webp">
+  <img alt="KrautControl Field Guide handbook and 80-term glossary" src="./images/screenshots/field-guide-handbook-dark.webp">
+</picture>
 
 ### Settings Hub
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-settings-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-settings-light.webp"><img alt="KrautControl searchable admin Settings Hub showing live inline controls" src="./images/screenshots/dashboard-settings-dark.webp" width="760"></picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-settings-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-settings-light.webp">
+  <img alt="KrautControl searchable admin Settings Hub showing live inline controls" src="./images/screenshots/dashboard-settings-dark.webp" width="760">
+</picture>
