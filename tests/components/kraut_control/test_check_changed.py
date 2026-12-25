@@ -123,10 +123,18 @@ def test_select_targets_and_stale_screenshot_triggers() -> None:
         ["frontend/src/cards/nav/nav-card.ts"], include_browser=True, quiet=False
     ) == (["hygiene", "export-schema-check", "i18n-check", "js-check", "test-browser"], False)
 
-    # Screenshot staleness triggers when UI/locale changed without screenshots
+    # Screenshot staleness triggers when UI/locale/field-guide changed without screenshots
     assert check_changed.find_stale_screenshot_triggers(
-        ["frontend/src/cards/run/run-card.ts", "custom_components/kraut_control/strings.json"]
-    ) == ["frontend/src/cards/run/run-card.ts", "custom_components/kraut_control/strings.json"]
+        [
+            "frontend/src/cards/run/run-card.ts",
+            "custom_components/kraut_control/frontend/field_guide.py",
+            "custom_components/kraut_control/strings.json",
+        ]
+    ) == [
+        "frontend/src/cards/run/run-card.ts",
+        "custom_components/kraut_control/frontend/field_guide.py",
+        "custom_components/kraut_control/strings.json",
+    ]
     assert (
         check_changed.find_stale_screenshot_triggers(
             [

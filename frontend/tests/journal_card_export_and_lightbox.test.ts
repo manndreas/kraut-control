@@ -709,7 +709,6 @@ test("Lit Journal multi-camera tabs, star filter, unified lightbox editing, edit
       {
         entity_id: "camera.top",
         label: "Top View",
-        slug: "camera_top",
         snapshot_count: 2,
         has_timelapse: true,
         timelapse_url:
@@ -719,7 +718,6 @@ test("Lit Journal multi-camera tabs, star filter, unified lightbox editing, edit
       {
         entity_id: "image.side",
         label: "Side Canopy",
-        slug: "image_side",
         snapshot_count: 2,
         has_timelapse: false,
         timelapse_url: null,
@@ -1004,7 +1002,6 @@ test("Lit Journal resets on target change, preserves data on transient error, pa
         {
           entity_id: "camera.top",
           label: "Top",
-          slug: "camera_top",
           snapshot_count: 15,
           has_timelapse: false,
           timelapse_url: null,
@@ -1013,7 +1010,6 @@ test("Lit Journal resets on target change, preserves data on transient error, pa
         {
           entity_id: "camera.side",
           label: "Side",
-          slug: "camera_side",
           snapshot_count: 15,
           has_timelapse: false,
           timelapse_url: null,
@@ -1200,7 +1196,6 @@ test("Lit Journal Lightbox preserves focus on step, surfaces in-modal action err
       {
         entity_id: "camera.top",
         label: "Top View",
-        slug: "top",
         snapshot_count: 2,
         has_timelapse: false,
         timelapse_url: null,
@@ -1392,7 +1387,6 @@ test("Lit Journal Lightbox removes single photo from multi-photo/text entries vi
       {
         entity_id: "camera.top",
         label: "Top View",
-        slug: "top",
         snapshot_count: 3,
         has_timelapse: false,
         timelapse_url: null,
@@ -1401,7 +1395,6 @@ test("Lit Journal Lightbox removes single photo from multi-photo/text entries vi
       {
         entity_id: "camera.side",
         label: "Side View",
-        slug: "side",
         snapshot_count: 1,
         has_timelapse: false,
         timelapse_url: null,

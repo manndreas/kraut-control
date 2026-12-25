@@ -216,7 +216,6 @@ test("Lit Journal handles sparse payloads, default labels, empty macro timeline,
     is_lights_on: false,
     dark_period_light_leak_guard: false,
     can_capture_snapshot_now: false,
-    has_latest_snapshot: false,
     runs: undefined as unknown as JournalPayload["runs"],
     selected_run: sparseEmptyRun,
     snapshots: undefined as unknown as JournalPayload["snapshots"],
@@ -280,7 +279,6 @@ test("Lit Journal handles sparse payloads, default labels, empty macro timeline,
       is_lights_on: false,
       dark_period_light_leak_guard: true,
       can_capture_snapshot_now: false,
-      has_latest_snapshot: false,
       runs: [
         {
           ...sparseEmptyRun,
@@ -625,7 +623,6 @@ test("Lit Journal guards re-entrant in-flight actions and syncs push subscriptio
 test("Lit Journal card handles WS push subscriptions, card lifecycle/config, empty/error states, and stale fetch guards", async () => {
   const card = new KrautControlJournalCard();
   assert.equal(card.getCardSize(), 6);
-  assert.deepEqual(card.getGridOptions(), { columns: "full", rows: "auto", min_columns: 6 });
 
   card.hass = null;
   assert.equal(card.hass, null);
@@ -702,7 +699,6 @@ test("Lit Journal card handles WS push subscriptions, card lifecycle/config, emp
   emitPush(
     makeJournalPayload({
       can_capture_snapshot_now: false,
-      has_latest_snapshot: false,
       snapshots: [],
     }),
   );
@@ -1498,29 +1494,6 @@ test("Lit Journal run switcher separates the active and archived run sharing a r
   root.querySelector("#jr-run-select")!.dispatchEvent(new Event("change"));
   await settle(card);
   assert.equal(requested.at(-1), "current");
-});
-
-test("KrautControlJournalCard exposes HA getConfigForm() metadata with integration filter", () => {
-  const form = KrautControlJournalCard.getConfigForm() as {
-    schema: Array<{ name: string; selector?: Record<string, unknown> }>;
-    computeLabel: (s: { name: string }) => string;
-  };
-  assert.ok(Array.isArray(form.schema));
-  const names = form.schema.map((s) => s.name);
-  assert.deepEqual(names, ["growbox", "show_header", "entity"]);
-  const entityField = form.schema.find((s) => s.name === "entity");
-  assert.deepEqual(entityField?.selector, { entity: { integration: "kraut_control" } });
-  const origLang = document.documentElement.lang;
-  try {
-    document.documentElement.lang = "en";
-    assert.equal(form.computeLabel({ name: "growbox" }), "Growbox name (optional)");
-    assert.equal(form.computeLabel({ name: "entity" }), "Growbox entity (optional)");
-    document.documentElement.lang = "de";
-    assert.equal(form.computeLabel({ name: "show_header" }), "Kartenkopf anzeigen");
-    assert.equal(form.computeLabel({ name: "growbox" }), "Growbox-Name (optional)");
-  } finally {
-    document.documentElement.lang = origLang;
-  }
 });
 
 test("Lit Journal supports WAI-ARIA tablist keyboard nav, fallback lights/mode watch key, scoped labels, and German decimal formatting", async () => {

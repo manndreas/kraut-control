@@ -16,13 +16,6 @@ import { mountCard, settle } from "./dom_helper.ts";
 
 test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculators, and escapes XSS", async () => {
   window.sessionStorage?.clear?.();
-  assert.ok(customElements.get("kraut-control-field-guide-card"));
-  assert.ok(window.customCards?.some((c) => c.type === "kraut-control-field-guide-card"));
-  assert.equal(
-    KrautControlFieldGuideCard.getStubConfig().type,
-    "custom:kraut-control-field-guide-card",
-  );
-
   const card = await mountCard(KrautControlFieldGuideCard, { settle: false });
 
   const tentA: TentContext = {
@@ -532,7 +525,6 @@ test("Field Guide card handles keyboard navigation, sizing APIs, session restore
     typeof KrautControlFieldGuideCard
   >;
   assert.equal(badCard.getCardSize(), 7);
-  assert.deepEqual(badCard.getGridOptions(), { columns: "full", rows: "auto", min_columns: 6 });
 
   window.sessionStorage?.setItem("kraut_control_field_guide_state_v1", "null");
   const nullCard = document.createElement("kraut-control-field-guide-card") as InstanceType<
@@ -1327,33 +1319,4 @@ test("Field Guide preserves hydrated payload on display-only setConfig, gates ar
   assert.equal(root.getElementById("tab-targets")?.getAttribute("aria-selected"), "true");
   assert.equal(root.getElementById("tab-targets")?.getAttribute("aria-controls"), "panel-targets");
   assert.equal(root.getElementById("tab-calculators")?.getAttribute("aria-controls"), null);
-
-  // Localized EN & DE configForm dropdown labels
-  const prevLang = document.documentElement.lang;
-  try {
-    document.documentElement.lang = "de";
-    const deForm = KrautControlFieldGuideCard.getConfigForm() as {
-      schema: Array<{
-        name: string;
-        selector?: { select?: { options?: Array<{ value: string; label: string }> } };
-      }>;
-    };
-    const deOpts = deForm.schema.find((f) => f.name === "initial_tab")?.selector?.select?.options;
-    assert.equal(deOpts?.find((o) => o.value === "diagnostics")?.label, "Diagnose");
-    assert.equal(deOpts?.find((o) => o.value === "ai_check")?.label, "KI-Check");
-    assert.equal(deOpts?.find((o) => o.value === "calculators")?.label, "Rechner");
-
-    document.documentElement.lang = "en";
-    const enForm = KrautControlFieldGuideCard.getConfigForm() as {
-      schema: Array<{
-        name: string;
-        selector?: { select?: { options?: Array<{ value: string; label: string }> } };
-      }>;
-    };
-    const enOpts = enForm.schema.find((f) => f.name === "initial_tab")?.selector?.select?.options;
-    assert.equal(enOpts?.find((o) => o.value === "diagnostics")?.label, "Diagnostics");
-    assert.equal(enOpts?.find((o) => o.value === "ai_check")?.label, "AI Grow Check");
-  } finally {
-    document.documentElement.lang = prevLang;
-  }
 });

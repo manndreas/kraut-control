@@ -112,10 +112,6 @@ test("status card helpers map every ControllerStatus tone/icon, priority badge, 
 });
 
 test("Lit Status card renders multi-line reason, priority tooltip, Resume Autopilot button, and more-info", async () => {
-  assert.ok(customElements.get("kraut-control-status-card"));
-  assert.ok((window.customCards ?? []).some((c) => c.type === "kraut-control-status-card"));
-  assert.equal(KrautControlStatusCard.getStubConfig().type, "custom:kraut-control-status-card");
-
   const serviceCalls: Array<{ domain: string; service: string; data: unknown }> = [];
   const notifications: string[] = [];
   const moreInfoEntities: string[] = [];
@@ -267,7 +263,6 @@ test("Status card waiting state, sizing, hass getter/setter, keyboard & icon mor
 
   try {
     assert.equal(el.getCardSize(), 2);
-    assert.deepEqual(el.getGridOptions(), { columns: "full", rows: "auto" });
     assert.equal(el.hass, null);
 
     el.setConfig(undefined as unknown as StatusCardConfig);
@@ -1383,24 +1378,7 @@ test("Status card watches limited_actuators/conflict details, disables unavailab
   const el = await mountCard(KrautControlStatusCard, { settle: false });
 
   try {
-    // 1. Config form exposes growbox, name, and entity with EN/DE labels
-    const form = KrautControlStatusCard.getConfigForm() as {
-      schema: Array<{ name: string }>;
-      computeLabel: (field: { name: string }) => string;
-    };
-    assert.deepEqual(
-      form.schema.map((f) => f.name),
-      ["growbox", "name", "entity"],
-    );
-    const prevDocLang = document.documentElement.lang;
-    document.documentElement.lang = "de";
-    assert.equal(form.computeLabel({ name: "growbox" }), "Growbox-Name (optional)");
-    assert.equal(form.computeLabel({ name: "name" }), "Kartentitel (optional)");
-    document.documentElement.lang = "en";
-    assert.equal(form.computeLabel({ name: "name" }), "Card title (optional)");
-    document.documentElement.lang = prevDocLang;
-
-    // 2. Reactive signature tracks unconstrained_pct, role_label, conflict_label/detail, and resume availability
+    // 1. Reactive signature tracks unconstrained_pct, role_label, conflict_label/detail, and resume availability
     let resumePressed = 0;
     const buildHass = (overrides: {
       unconstrained: number;

@@ -230,21 +230,140 @@ test("registerAllLazyCards registers all 14 KrautControl cards, guards double re
   registerAllLazyCards();
   assert.equal((window.customCards || []).length, countAfterFirst);
 
-  const expected: Array<{ tag: string; size: number }> = [
-    { tag: "kraut-control-status-card", size: 2 },
-    { tag: "kraut-control-nav-card", size: 2 },
-    { tag: "kraut-control-climate-chart-card", size: 7 },
-    { tag: "kraut-control-field-guide-card", size: 7 },
-    { tag: "kraut-control-phase-tip-card", size: 4 },
-    { tag: "kraut-control-light-cycle-card", size: 6 },
-    { tag: "kraut-control-actuators-card", size: 3 },
-    { tag: "kraut-control-journal-card", size: 6 },
-    { tag: "kraut-control-irrigation-card", size: 3 },
-    { tag: "kraut-control-curing-card", size: 3 },
-    { tag: "kraut-control-run-card", size: 4 },
-    { tag: "kraut-control-overview-card", size: 5 },
-    { tag: "kraut-control-settings-card", size: 6 },
-    { tag: "kraut-control-camera-card", size: 5 },
+  type ConfigForm = {
+    schema: Array<{
+      name: string;
+      selector?: {
+        entity?: { integration?: string };
+        select?: { options?: Array<{ value: string; label: string }> };
+      };
+    }>;
+    computeLabel: (s: { name: string }) => string;
+  };
+  type CardMetadataExpectation = {
+    tag: string;
+    size: number;
+    fields: string[];
+    enLabels?: Record<string, string>;
+    deLabels?: Record<string, string>;
+    enSelects?: Record<string, Record<string, string>>;
+    deSelects?: Record<string, Record<string, string>>;
+  };
+
+  const expected: CardMetadataExpectation[] = [
+    {
+      tag: "kraut-control-status-card",
+      size: 2,
+      fields: ["growbox", "name", "entity"],
+      enLabels: { name: "Card title (optional)" },
+      deLabels: { growbox: "Growbox-Name (optional)", name: "Kartentitel (optional)" },
+    },
+    {
+      tag: "kraut-control-nav-card",
+      size: 2,
+      fields: ["growbox", "journal_path", "devices_path", "show_journal", "show_devices", "entity"],
+      enLabels: {
+        show_journal: "Show Run & Journal row",
+        show_devices: "Show Devices & Control row",
+      },
+      deLabels: {
+        show_journal: "Durchgang-&-Tagebuch-Zeile anzeigen",
+        show_devices: "Geräte-&-Regelung-Zeile anzeigen",
+      },
+    },
+    {
+      tag: "kraut-control-climate-chart-card",
+      size: 7,
+      fields: ["growbox", "show_header", "default_metric", "default_range", "entity"],
+      enSelects: { default_metric: { vpd: "Leaf VPD" }, default_range: { "7d": "7 d" } },
+      deSelects: { default_metric: { vpd: "Blatt-VPD" }, default_range: { "7d": "7 Tage" } },
+    },
+    {
+      tag: "kraut-control-field-guide-card",
+      size: 7,
+      fields: ["growbox", "initial_tab"],
+      enSelects: {
+        initial_tab: { diagnostics: "Diagnostics", ai_check: "AI Grow Check" },
+      },
+      deSelects: {
+        initial_tab: { diagnostics: "Diagnose", ai_check: "KI-Check", calculators: "Rechner" },
+      },
+    },
+    {
+      tag: "kraut-control-phase-tip-card",
+      size: 4,
+      fields: ["growbox", "show_header", "field_guide_path", "entity"],
+      enLabels: { field_guide_path: "Field Guide navigation path (optional)" },
+      deLabels: { field_guide_path: "Kraut-Guide-Navigationspfad (optional)" },
+    },
+    {
+      tag: "kraut-control-light-cycle-card",
+      size: 6,
+      fields: ["growbox", "show_header", "entity"],
+    },
+    {
+      tag: "kraut-control-actuators-card",
+      size: 3,
+      fields: ["growbox", "show_header", "scope", "entity"],
+      enSelects: { scope: { all: "All" } },
+      deSelects: { scope: { all: "Alle" } },
+    },
+    {
+      tag: "kraut-control-journal-card",
+      size: 6,
+      fields: ["growbox", "show_header", "entity"],
+      enLabels: { growbox: "Growbox name (optional)", entity: "Growbox entity (optional)" },
+      deLabels: { show_header: "Kartenkopf anzeigen", growbox: "Growbox-Name (optional)" },
+    },
+    {
+      tag: "kraut-control-irrigation-card",
+      size: 3,
+      fields: ["growbox", "show_header", "entity"],
+      enLabels: { show_header: "Show card header", growbox: "Growbox name (optional)" },
+      deLabels: { show_header: "Kartenkopf anzeigen" },
+    },
+    {
+      tag: "kraut-control-curing-card",
+      size: 3,
+      fields: ["growbox", "show_header", "journal_path", "entity"],
+      enLabels: { journal_path: "Journal navigation path (optional)" },
+      deLabels: { journal_path: "Journal-Navigationspfad (optional)" },
+    },
+    {
+      tag: "kraut-control-run-card",
+      size: 4,
+      fields: ["growbox", "show_header", "initial_tab", "entity"],
+      enLabels: { show_header: "Show card header", initial_tab: "Initial tab" },
+      deLabels: { show_header: "Kartenkopf anzeigen" },
+      enSelects: { initial_tab: { overview: "Overview", plan: "Plan & Harvest" } },
+      deSelects: { initial_tab: { overview: "Übersicht", plan: "Plan & Ernte" } },
+    },
+    {
+      tag: "kraut-control-overview-card",
+      size: 5,
+      fields: ["growbox", "show_camera", "navigation_path", "entity"],
+      enLabels: { show_camera: "Show camera preview", growbox: "Growbox name (optional)" },
+      deLabels: { show_camera: "Kamera-Vorschau anzeigen", growbox: "Growbox-Name (optional)" },
+    },
+    {
+      tag: "kraut-control-settings-card",
+      size: 6,
+      fields: ["scope", "growbox", "show_header"],
+      enLabels: { scope: "Scope" },
+      deLabels: { scope: "Bereich" },
+      enSelects: { scope: { all: "All (Global + Growboxes)" } },
+      deSelects: { scope: { all: "Alle (Global + Growboxen)", quiet_hours: "Nachtruhe" } },
+    },
+    {
+      tag: "kraut-control-camera-card",
+      size: 5,
+      fields: ["growbox", "show_header", "journal_path", "entity"],
+      enLabels: {
+        show_header: "Show card header",
+        journal_path: "Journal navigation path (optional)",
+      },
+      deLabels: { journal_path: "Journal-Navigationspfad (optional)" },
+    },
   ];
 
   // Removed redundant report-download-card must no longer be registered
@@ -261,14 +380,75 @@ test("registerAllLazyCards registers all 14 KrautControl cards, guards double re
     callWS: async () => ({ found: false, language: "en" }) as never,
   };
 
-  for (const { tag, size } of expected) {
+  const assertConfigForm = (
+    spec: CardMetadataExpectation,
+    getForm: (() => ConfigForm) | undefined,
+    label: string,
+  ): void => {
+    const origLang = document.documentElement.lang;
+    try {
+      document.documentElement.lang = "en";
+      const enForm = getForm?.();
+      if (!enForm || !Array.isArray(enForm.schema)) {
+        throw new Error(`Missing getConfigForm on ${label}`);
+      }
+      assert.deepEqual(
+        enForm.schema.map((f) => f.name),
+        spec.fields,
+        `Schema mismatch on ${label}`,
+      );
+      const entField = enForm.schema.find((f) => f.name === "entity");
+      if (entField) {
+        assert.equal(entField.selector?.entity?.integration, "kraut_control");
+      }
+      assert.equal(enForm.computeLabel({ name: "unknown_field" }), "unknown_field");
+      for (const [k, v] of Object.entries(spec.enLabels ?? {})) {
+        assert.equal(enForm.computeLabel({ name: k }), v, `EN label ${k} on ${label}`);
+      }
+      for (const [field, opts] of Object.entries(spec.enSelects ?? {})) {
+        const selectOpts: Array<{ value: string; label: string }> | undefined = enForm.schema.find(
+          (f) => f.name === field,
+        )?.selector?.select?.options;
+        for (const [val, expectedLabel] of Object.entries(opts)) {
+          assert.equal(
+            selectOpts?.find((o) => o.value === val)?.label,
+            expectedLabel,
+            `EN option ${field}=${val} on ${label}`,
+          );
+        }
+      }
+
+      document.documentElement.lang = "de";
+      const deForm = getForm?.();
+      if (!deForm || !Array.isArray(deForm.schema)) {
+        throw new Error(`Missing DE getConfigForm on ${label}`);
+      }
+      for (const [k, v] of Object.entries(spec.deLabels ?? {})) {
+        assert.equal(deForm.computeLabel({ name: k }), v, `DE label ${k} on ${label}`);
+      }
+      for (const [field, opts] of Object.entries(spec.deSelects ?? {})) {
+        const selectOpts: Array<{ value: string; label: string }> | undefined = deForm.schema.find(
+          (f) => f.name === field,
+        )?.selector?.select?.options;
+        for (const [val, expectedLabel] of Object.entries(opts)) {
+          assert.equal(
+            selectOpts?.find((o) => o.value === val)?.label,
+            expectedLabel,
+            `DE option ${field}=${val} on ${label}`,
+          );
+        }
+      }
+    } finally {
+      document.documentElement.lang = origLang;
+    }
+  };
+
+  for (const spec of expected) {
+    const { tag, size } = spec;
     const ctor = customElements.get(tag) as
       | (CustomElementConstructor & {
           getStubConfig?: () => Record<string, unknown>;
-          getConfigForm?: () => {
-            schema: Array<{ name: string }>;
-            computeLabel: (s: { name: string }) => string;
-          };
+          getConfigForm?: () => ConfigForm;
         })
       | undefined;
     assert.ok(ctor, `Missing customElement ${tag}`);
@@ -277,19 +457,10 @@ test("registerAllLazyCards registers all 14 KrautControl cards, guards double re
       `Missing customCards entry ${tag}`,
     );
 
+    const expectedStub = cardMeta(tag).stubConfig();
     const stub = ctor.getStubConfig?.();
-    assert.equal(stub?.type, `custom:${tag}`);
-    const wrapperForm = ctor.getConfigForm?.() as
-      | {
-          schema: Array<{ name: string; selector?: { entity?: { integration?: string } } }>;
-          computeLabel: (s: { name: string }) => string;
-        }
-      | undefined;
-    assert.ok(wrapperForm && Array.isArray(wrapperForm.schema), `Missing getConfigForm on ${tag}`);
-    const wrapperEntField = wrapperForm.schema.find((f) => f.name === "entity");
-    if (wrapperEntField) {
-      assert.equal(wrapperEntField.selector?.entity?.integration, "kraut_control");
-    }
+    assert.deepEqual(stub, expectedStub, `Stub mismatch on wrapper ${tag}`);
+    assertConfigForm(spec, ctor.getConfigForm, tag);
     assert.ok(
       typeof cardMeta(tag).card.documentationURL === "string" &&
         cardMeta(tag).card.documentationURL!.startsWith(
@@ -298,75 +469,9 @@ test("registerAllLazyCards registers all 14 KrautControl cards, guards double re
       `Invalid documentationURL on ${tag}: ${cardMeta(tag).card.documentationURL}`,
     );
 
-    if (tag === "kraut-control-overview-card") {
-      const form = ctor.getConfigForm?.() as
-        | {
-            schema: Array<{ name: string; selector?: { entity?: { integration?: string } } }>;
-            computeLabel: (s: { name: string }) => string;
-          }
-        | undefined;
-      assert.ok(form && Array.isArray(form.schema) && form.schema.length >= 3);
-      const entField = form.schema.find((f) => f.name === "entity");
-      assert.equal(entField?.selector?.entity?.integration, "kraut_control");
-      document.documentElement.lang = "en";
-      assert.equal(form.computeLabel({ name: "show_camera" }), "Show camera preview");
-      assert.equal(form.computeLabel({ name: "unknown_field" }), "unknown_field");
-      document.documentElement.lang = "de";
-      assert.equal(form.computeLabel({ name: "show_camera" }), "Kamera-Vorschau anzeigen");
-      assert.equal(form.computeLabel({ name: "growbox" }), "Growbox-Name (optional)");
-      document.documentElement.lang = "en";
-    }
-    if (tag === "kraut-control-curing-card") {
-      const form = ctor.getConfigForm?.();
-      assert.ok(form && Array.isArray(form.schema) && form.schema.length >= 4);
-      document.documentElement.lang = "en";
-      assert.equal(
-        form.computeLabel({ name: "journal_path" }),
-        "Journal navigation path (optional)",
-      );
-      document.documentElement.lang = "de";
-      assert.equal(
-        form.computeLabel({ name: "journal_path" }),
-        "Journal-Navigationspfad (optional)",
-      );
-      document.documentElement.lang = "en";
-      assert.equal(form.computeLabel({ name: "unknown_field" }), "unknown_field");
-    }
-    if (tag === "kraut-control-irrigation-card") {
-      const form = ctor.getConfigForm?.();
-      assert.ok(form && Array.isArray(form.schema) && form.schema.length >= 3);
-      document.documentElement.lang = "en";
-      assert.equal(form.computeLabel({ name: "show_header" }), "Show card header");
-      document.documentElement.lang = "de";
-      assert.equal(form.computeLabel({ name: "show_header" }), "Kartenkopf anzeigen");
-      document.documentElement.lang = "en";
-      assert.equal(form.computeLabel({ name: "unknown_field" }), "unknown_field");
-    }
-    if (tag === "kraut-control-run-card") {
-      const form = ctor.getConfigForm?.();
-      assert.ok(form && Array.isArray(form.schema) && form.schema.length >= 3);
-      document.documentElement.lang = "en";
-      assert.equal(form.computeLabel({ name: "show_header" }), "Show card header");
-      document.documentElement.lang = "de";
-      assert.equal(form.computeLabel({ name: "show_header" }), "Kartenkopf anzeigen");
-      document.documentElement.lang = "en";
-      assert.equal(form.computeLabel({ name: "unknown_field" }), "unknown_field");
-    }
-    if (tag === "kraut-control-settings-card") {
-      const form = ctor.getConfigForm?.();
-      assert.ok(form && Array.isArray(form.schema) && form.schema.length >= 3);
-      document.documentElement.lang = "en";
-      assert.equal(form.computeLabel({ name: "scope" }), "Scope");
-      document.documentElement.lang = "de";
-      assert.equal(form.computeLabel({ name: "scope" }), "Bereich");
-      document.documentElement.lang = "en";
-      assert.equal(form.computeLabel({ name: "unknown_field" }), "unknown_field");
-    }
-
     const el = document.createElement(tag) as LovelaceCardElement;
     assert.equal(el.getCardSize?.(), size);
-    const grid = el.getGridOptions?.();
-    assert.ok(grid && "columns" in grid);
+    assert.deepEqual(el.getGridOptions?.(), cardMeta(tag).gridOptions);
 
     el.setConfig(stub || { type: `custom:${tag}` });
     el.hass = mockHass;
@@ -378,17 +483,20 @@ test("registerAllLazyCards registers all 14 KrautControl cards, guards double re
     assert.equal(el.querySelector(".kc-lazy-error"), null, `Unexpected lazy load error for ${tag}`);
     const inner = el.firstElementChild as LovelaceCardElement | null;
     assert.ok(inner, `Expected mounted inner element for ${tag}`);
-    // Verify loaded card class grid options and configForm stay 1:1 with central cardMeta
+    // Verify loaded card class stubConfig, gridOptions and configForm stay 1:1 with central cardMeta
     assert.deepEqual(inner.getGridOptions?.(), cardMeta(tag).gridOptions);
     const implCtor = customElements.get(`${tag}-impl`) as
       | (CustomElementConstructor & {
-          getConfigForm?: () => { schema: Array<{ name: string }> };
+          getStubConfig?: () => Record<string, unknown>;
+          getConfigForm?: () => ConfigForm;
         })
       | undefined;
-    assert.ok(
-      Array.isArray(implCtor?.getConfigForm?.()?.schema),
-      `Expected static getConfigForm() on ${tag}-impl`,
+    assert.deepEqual(
+      implCtor?.getStubConfig?.(),
+      expectedStub,
+      `Stub mismatch on loaded class ${tag}-impl`,
     );
+    assertConfigForm(spec, implCtor?.getConfigForm, `${tag}-impl`);
     el.remove();
   }
 });

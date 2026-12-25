@@ -175,7 +175,6 @@ def build_camera_overview_response(
             {
                 "entity_id": cfg_cam.entity_id,
                 "label": camera_display_label(hass, cfg_cam),
-                "slug": cfg_cam.slug,
                 "is_available": not is_state_unavailable(hass.states.get(cfg_cam.entity_id)),
                 "snapshot_count": len(snaps),
                 "last_captured_at": (

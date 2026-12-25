@@ -54,7 +54,7 @@ export interface MockHassOptions<TPayload = unknown> {
   /** Static payload or per-message callback returned by `callWS` (and initial WS push). */
   payload?: TPayload | ((msg: Record<string, unknown>) => TPayload | Promise<TPayload>);
   /** Explicit `callWS` handler (overrides `payload` for `callWS` while still recording `wsCalls`). */
-  callWS?: <T = unknown>(msg: Record<string, unknown>) => Promise<T>;
+  callWS?: (msg: Record<string, unknown>) => unknown;
   /** Optional `callService` handler (`null` omits `hass.callService`); invocations are recorded in `serviceCalls`. */
   callService?: HomeAssistant["callService"] | null;
   /** Optional `fetchWithAuth` handler. */
@@ -154,7 +154,7 @@ export function createMockHass<TPayload = unknown>(
     callWS: async <T = unknown>(msg: Record<string, unknown>): Promise<T> => {
       wsCalls.push(msg);
       if (options.callWS) {
-        return await options.callWS<T>(msg);
+        return (await options.callWS(msg)) as T;
       }
       return (await resolvePayload(msg)) as unknown as T;
     },
@@ -313,7 +313,6 @@ export function makeJournalPayload(overrides: Partial<JournalPayload> = {}): Jou
     is_lights_on: true,
     dark_period_light_leak_guard: false,
     can_capture_snapshot_now: true,
-    has_latest_snapshot: true,
     runs: [activeRun, completedRun],
     selected_run: { ...activeRun },
     export_zip_all_url: "/api/kraut_control/export_zip/entry-1/all",
@@ -426,7 +425,6 @@ export function makeCameraItem(
   return {
     entity_id: "camera.tent_top",
     label: "Top View",
-    slug: "top_view",
     is_available: true,
     snapshot_count: 14,
     last_captured_at: "2026-05-20T12:00:00+00:00",

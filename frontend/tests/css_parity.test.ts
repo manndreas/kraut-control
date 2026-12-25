@@ -3,13 +3,17 @@
  *
  * Verifies that every `kc-*` design-system class and every card/component-prefixed
  * class referenced in `html` / `svg` templates is either defined in the component's
- * loaded stylesheets (`static override styles` + imported style modules) or used
- * strictly as a DOM selector hook in that component's TypeScript code.
+ * runtime Lit `static styles` (including lazy tab `TAB_STYLES`) or used strictly
+ * as a DOM selector hook in that component's TypeScript code.
  */
 
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
+import type { CSSResultGroup } from "lit";
 import { describe, expect, it } from "vitest";
+
+import * as tokenStyles from "../src/styles/tokens.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 const SRC_ROOT = path.join(REPO_ROOT, "frontend/src");
@@ -64,6 +68,12 @@ interface ParsedClassRef {
   file: string;
 }
 
+interface CodeDepth {
+  paren: number;
+  bracket: number;
+  brace: number;
+}
+
 /** Recursively list all `.ts` files under `dir`. */
 function listTsFiles(dir: string): string[] {
   const out: string[] = [];
@@ -112,89 +122,76 @@ function skipTemplateLiteral(src: string, idx: number): number {
   return i;
 }
 
+/** Advance past a JS comment, quoted string, or template literal at `idx`, or return `-1`. */
+function skipNonCode(src: string, idx: number, includeTemplates = true): number {
+  const ch = src[idx];
+  if (ch === "/" && src[idx + 1] === "/") {
+    const nl = src.indexOf("\n", idx + 2);
+    return nl === -1 ? src.length : nl + 1;
+  }
+  if (ch === "/" && src[idx + 1] === "*") {
+    const end = src.indexOf("*/", idx + 2);
+    return end === -1 ? src.length : end + 2;
+  }
+  if (ch === "'" || ch === '"') return skipQuoted(src, idx);
+  if (includeTemplates && ch === "`") return skipTemplateLiteral(src, idx);
+  return -1;
+}
+
 /** Given index right after `{`, advance past matching `}` respecting strings, comments, templates. */
 function skipBalancedBraces(src: string, start: number): number {
   let i = start;
   let depth = 1;
   while (i < src.length && depth > 0) {
-    const ch = src[i];
-    if (ch === "/" && src[i + 1] === "/") {
-      const nl = src.indexOf("\n", i + 2);
-      i = nl === -1 ? src.length : nl + 1;
+    const skipped = skipNonCode(src, i);
+    if (skipped !== -1) {
+      i = skipped;
       continue;
     }
-    if (ch === "/" && src[i + 1] === "*") {
-      const end = src.indexOf("*/", i + 2);
-      i = end === -1 ? src.length : end + 2;
-      continue;
-    }
-    if (ch === "'" || ch === '"') {
-      i = skipQuoted(src, i);
-      continue;
-    }
-    if (ch === "`") {
-      i = skipTemplateLiteral(src, i);
-      continue;
-    }
-    if (ch === "{") depth++;
-    else if (ch === "}") depth--;
+    if (src[i] === "{") depth++;
+    else if (src[i] === "}") depth--;
     i++;
   }
   return i;
 }
 
+/** Walk `src` from `start`, skipping comments/strings/templates and tracking `()[]{}` nesting. */
+function walkCode(
+  src: string,
+  start: number,
+  visit: (idx: number, ch: string, depth: CodeDepth) => boolean | undefined,
+): number {
+  let i = start;
+  const depth: CodeDepth = { paren: 0, bracket: 0, brace: 0 };
+  while (i < src.length) {
+    const skipped = skipNonCode(src, i);
+    if (skipped !== -1) {
+      i = skipped;
+      continue;
+    }
+    const ch = src[i];
+    if (visit(i, ch, depth) === true) return i;
+    if (ch === "(") depth.paren++;
+    else if (ch === ")") depth.paren--;
+    else if (ch === "[") depth.bracket++;
+    else if (ch === "]") depth.bracket--;
+    else if (ch === "{") depth.brace++;
+    else if (ch === "}") depth.brace--;
+    i++;
+  }
+  return i;
+}
+
+function isTopLevel(d: CodeDepth): boolean {
+  return d.paren === 0 && d.bracket === 0 && d.brace === 0;
+}
+
 /**
- * Extract every tagged template literal matching `tags` (e.g. `html`, `svg`, `css`),
+ * Extract every tagged template literal matching `tags` (e.g. `html`, `svg`),
  * including nested tagged templates inside `${...}` interpolations.
  */
 function extractTaggedTemplates(src: string, tags: ReadonlySet<string>): TemplateChunk[] {
   const results: TemplateChunk[] = [];
-
-  function scan(code: string): void {
-    let i = 0;
-    while (i < code.length) {
-      const ch = code[i];
-      if (ch === "/" && code[i + 1] === "/") {
-        const nl = code.indexOf("\n", i + 2);
-        i = nl === -1 ? code.length : nl + 1;
-        continue;
-      }
-      if (ch === "/" && code[i + 1] === "*") {
-        const end = code.indexOf("*/", i + 2);
-        i = end === -1 ? code.length : end + 2;
-        continue;
-      }
-      if (ch === "'" || ch === '"') {
-        i = skipQuoted(code, i);
-        continue;
-      }
-      if (/[a-zA-Z_$]/.test(ch)) {
-        const start = i;
-        while (i < code.length && /[a-zA-Z0-9_$]/.test(code[i])) i++;
-        const ident = code.slice(start, i);
-        if (tags.has(ident) && code[i] === "`") {
-          const parsed = parseTemplateBody(code, i + 1);
-          results.push(parsed.chunk);
-          for (const expr of parsed.chunk.expressions) {
-            scan(expr);
-          }
-          i = parsed.nextIdx;
-          continue;
-        }
-        continue;
-      }
-      if (ch === "`") {
-        // Untyped template literal — still scan its `${...}` expressions for nested `html` templates.
-        const parsed = parseTemplateBody(code, i + 1);
-        for (const expr of parsed.chunk.expressions) {
-          scan(expr);
-        }
-        i = parsed.nextIdx;
-        continue;
-      }
-      i++;
-    }
-  }
 
   function parseTemplateBody(
     code: string,
@@ -229,6 +226,39 @@ function extractTaggedTemplates(src: string, tags: ReadonlySet<string>): Templat
     return { chunk: { pattern, expressions }, nextIdx: i };
   }
 
+  function scan(code: string): void {
+    let i = 0;
+    while (i < code.length) {
+      const skipped = skipNonCode(code, i, false);
+      if (skipped !== -1) {
+        i = skipped;
+        continue;
+      }
+      const ch = code[i];
+      if (/[a-zA-Z_$]/.test(ch)) {
+        const start = i;
+        while (i < code.length && /[a-zA-Z0-9_$]/.test(code[i])) i++;
+        const ident = code.slice(start, i);
+        if (tags.has(ident) && code[i] === "`") {
+          const parsed = parseTemplateBody(code, i + 1);
+          results.push(parsed.chunk);
+          for (const expr of parsed.chunk.expressions) scan(expr);
+          i = parsed.nextIdx;
+          continue;
+        }
+        continue;
+      }
+      if (ch === "`") {
+        // Untyped template literal — still scan its `${...}` expressions for nested `html` templates.
+        const parsed = parseTemplateBody(code, i + 1);
+        for (const expr of parsed.chunk.expressions) scan(expr);
+        i = parsed.nextIdx;
+        continue;
+      }
+      i++;
+    }
+  }
+
   scan(src);
   return results;
 }
@@ -241,11 +271,70 @@ function extractCssClasses(cssText: string): Set<string> {
     .replace(/"(?:\\.|[^"\\])*"/g, " ")
     .replace(/'(?:\\.|[^'\\])*'/g, " ");
   const out = new Set<string>();
-  const re = /\.([a-zA-Z_-][a-zA-Z0-9_-]*)/g;
-  for (const m of cleaned.matchAll(re)) {
+  for (const m of cleaned.matchAll(/\.([a-zA-Z_-][a-zA-Z0-9_-]*)/g)) {
     out.add(m[1]);
   }
   return out;
+}
+
+/** Recursively flatten Lit `CSSResultGroup` values (nested arrays / `CSSResult`) into raw CSS text. */
+function flattenCssText(styles: CSSResultGroup | unknown): string {
+  if (!styles) return "";
+  if (Array.isArray(styles)) {
+    return styles.map((s) => flattenCssText(s)).join("\n");
+  }
+  if (typeof styles === "object" && "cssText" in styles && typeof styles.cssText === "string") {
+    return styles.cssText;
+  }
+  return "";
+}
+
+const loadedCssCache = new Map<string, Set<string>>();
+
+/**
+ * Evaluate a LitElement module at runtime to collect all CSS classes defined in its
+ * `static styles` as well as any dynamically loaded `TAB_STYLES` from lazy tab imports.
+ */
+async function resolveElementLoadedCssClasses(elementFile: string): Promise<Set<string>> {
+  const cached = loadedCssCache.get(elementFile);
+  if (cached) return cached;
+
+  const mod = (await import(pathToFileURL(elementFile).href)) as Record<string, unknown>;
+  const cssParts: string[] = [];
+  for (const exported of Object.values(mod)) {
+    if (typeof exported === "function" && "styles" in exported) {
+      cssParts.push(flattenCssText((exported as { styles?: CSSResultGroup }).styles));
+    }
+  }
+
+  // Also inspect custom elements registered via `defineElementOnce(...)` (e.g. non-exported components)
+  // and dynamic lazy tab loaders (`() => import("./tabs/foo.ts")`) exporting `TAB_STYLES`.
+  const src = fs.readFileSync(elementFile, "utf8");
+  for (const m of src.matchAll(
+    /(?:defineElementOnce|customElements\.define)\(\s*["']([^"']+)["']/g,
+  )) {
+    const ctor = customElements.get(m[1]) as { styles?: CSSResultGroup } | undefined;
+    if (ctor && "styles" in ctor) {
+      cssParts.push(flattenCssText(ctor.styles));
+    }
+  }
+  for (const m of src.matchAll(/import\(\s*["']([^"']+)["']\s*\)/g)) {
+    const spec = m[1];
+    if (!spec.startsWith(".")) continue;
+    let resolved = path.resolve(path.dirname(elementFile), spec);
+    if (!resolved.endsWith(".ts") && fs.existsSync(`${resolved}.ts`)) {
+      resolved = `${resolved}.ts`;
+    }
+    if (!fs.existsSync(resolved)) continue;
+    const tabMod = (await import(pathToFileURL(resolved).href)) as Record<string, unknown>;
+    if ("TAB_STYLES" in tabMod) {
+      cssParts.push(flattenCssText(tabMod.TAB_STYLES));
+    }
+  }
+
+  const classes = extractCssClasses(cssParts.join("\n"));
+  loadedCssCache.set(elementFile, classes);
+  return classes;
 }
 
 /**
@@ -259,23 +348,14 @@ function extractClassTokensFromExpr(rawExpr: string): string[] {
 
   // Strip balanced outer parentheses.
   if (expr.startsWith("(") && expr.endsWith(")")) {
-    let depth = 0;
     let wrapsAll = true;
-    for (let i = 0; i < expr.length; i++) {
-      const ch = expr[i];
-      if (ch === "'" || ch === '"') {
-        i = skipQuoted(expr, i) - 1;
-        continue;
+    walkCode(expr, 0, (idx, ch, d) => {
+      if (ch === ")" && d.paren === 1 && idx < expr.length - 1) {
+        wrapsAll = false;
+        return true;
       }
-      if (ch === "(") depth++;
-      else if (ch === ")") {
-        depth--;
-        if (depth === 0 && i < expr.length - 1) {
-          wrapsAll = false;
-          break;
-        }
-      }
-    }
+      return false;
+    });
     if (wrapsAll) return extractClassTokensFromExpr(expr.slice(1, -1));
   }
 
@@ -291,79 +371,46 @@ function extractClassTokensFromExpr(rawExpr: string): string[] {
   }
 
   // Top-level ternary `cond ? a : b` — ignore `cond`, inspect `a` and `b`.
-  let depthParen = 0;
-  let depthBracket = 0;
-  let depthBrace = 0;
   let questionIdx = -1;
   let ternaryDepth = 0;
   let colonIdx = -1;
-  for (let i = 0; i < expr.length; i++) {
-    const ch = expr[i];
-    if (ch === "'" || ch === '"') {
-      i = skipQuoted(expr, i) - 1;
-      continue;
-    }
-    if (ch === "`") {
-      i = skipTemplateLiteral(expr, i) - 1;
-      continue;
-    }
-    if (ch === "(") depthParen++;
-    else if (ch === ")") depthParen--;
-    else if (ch === "[") depthBracket++;
-    else if (ch === "]") depthBracket--;
-    else if (ch === "{") depthBrace++;
-    else if (ch === "}") depthBrace--;
-    else if (depthParen === 0 && depthBracket === 0 && depthBrace === 0) {
-      if (ch === "?" && expr[i + 1] !== "?" && expr[i + 1] !== ".") {
-        if (questionIdx === -1) questionIdx = i;
-        ternaryDepth++;
-      } else if (ch === ":" && questionIdx !== -1) {
-        ternaryDepth--;
-        if (ternaryDepth === 0) {
-          colonIdx = i;
-          break;
-        }
+  walkCode(expr, 0, (idx, ch, d) => {
+    if (!isTopLevel(d)) return;
+    if (ch === "?" && expr[idx + 1] !== "?" && expr[idx + 1] !== ".") {
+      if (questionIdx === -1) questionIdx = idx;
+      ternaryDepth++;
+    } else if (ch === ":" && questionIdx !== -1) {
+      ternaryDepth--;
+      if (ternaryDepth === 0) {
+        colonIdx = idx;
+        return true;
       }
     }
-  }
+  });
   if (questionIdx !== -1 && colonIdx !== -1) {
-    const consequent = expr.slice(questionIdx + 1, colonIdx);
-    const alternate = expr.slice(colonIdx + 1);
-    return [...extractClassTokensFromExpr(consequent), ...extractClassTokensFromExpr(alternate)];
+    return [
+      ...extractClassTokensFromExpr(expr.slice(questionIdx + 1, colonIdx)),
+      ...extractClassTokensFromExpr(expr.slice(colonIdx + 1)),
+    ];
   }
 
   // Top-level `&&` / `||` / `??`: inspect right-hand operand (and left for `||`/`??`).
-  depthParen = 0;
-  depthBracket = 0;
-  depthBrace = 0;
-  for (let i = 0; i < expr.length - 1; i++) {
-    const ch = expr[i];
-    if (ch === "'" || ch === '"') {
-      i = skipQuoted(expr, i) - 1;
-      continue;
+  let logicalOp: { op: string; idx: number } | null = null;
+  walkCode(expr, 0, (idx, _ch, d) => {
+    if (!isTopLevel(d) || idx >= expr.length - 1) return;
+    const two = expr.slice(idx, idx + 2);
+    if (two === "&&" || two === "||" || two === "??") {
+      logicalOp = { op: two, idx };
+      return true;
     }
-    if (ch === "`") {
-      i = skipTemplateLiteral(expr, i) - 1;
-      continue;
-    }
-    if (ch === "(") depthParen++;
-    else if (ch === ")") depthParen--;
-    else if (ch === "[") depthBracket++;
-    else if (ch === "]") depthBracket--;
-    else if (ch === "{") depthBrace++;
-    else if (ch === "}") depthBrace--;
-    else if (depthParen === 0 && depthBracket === 0 && depthBrace === 0) {
-      const two = expr.slice(i, i + 2);
-      if (two === "&&") {
-        return extractClassTokensFromExpr(expr.slice(i + 2));
-      }
-      if (two === "||" || two === "??") {
-        return [
-          ...extractClassTokensFromExpr(expr.slice(0, i)),
-          ...extractClassTokensFromExpr(expr.slice(i + 2)),
-        ];
-      }
-    }
+  });
+  if (logicalOp !== null) {
+    const { op, idx } = logicalOp as { op: string; idx: number };
+    if (op === "&&") return extractClassTokensFromExpr(expr.slice(idx + 2));
+    return [
+      ...extractClassTokensFromExpr(expr.slice(0, idx)),
+      ...extractClassTokensFromExpr(expr.slice(idx + 2)),
+    ];
   }
 
   // Pure dynamic expressions (identifiers, calls, template strings) are ignored.
@@ -425,169 +472,6 @@ function extractJsClassHooks(filePath: string): Set<string> {
   return hooks;
 }
 
-interface ModuleExports {
-  /** Map of exported symbol name -> CSS classes directly defined in that symbol's `css` template. */
-  cssExports: Map<string, Set<string>>;
-  /** Map of exported symbol name -> referenced identifiers in array exports (`[A, B]`). */
-  arrayExports: Map<string, string[]>;
-  /** Map of local imported identifier -> `{ sourcePath, exportedName }`. */
-  imports: Map<string, { sourcePath: string; exportedName: string }>;
-}
-
-const moduleCache = new Map<string, ModuleExports>();
-
-/** Parse imports, exported `css` constants, and exported style arrays from a `.ts` module. */
-function parseStyleModule(filePath: string): ModuleExports {
-  const cached = moduleCache.get(filePath);
-  if (cached) return cached;
-
-  const src = fs.readFileSync(filePath, "utf8");
-  const cssExports = new Map<string, Set<string>>();
-  const arrayExports = new Map<string, string[]>();
-  const imports = new Map<string, { sourcePath: string; exportedName: string }>();
-
-  // Parse `import { A, B as C } from "./path.ts";` and `export { A as B } from "./path.ts";`
-  const importRe = /(?:import|export)\s+(?:type\s+)?\{([^}]+)\}\s+from\s+["']([^"']+)["']/g;
-  for (const m of src.matchAll(importRe)) {
-    const spec = m[2];
-    if (!spec.startsWith(".")) continue;
-    let resolved = path.resolve(path.dirname(filePath), spec);
-    if (!resolved.endsWith(".ts") && fs.existsSync(`${resolved}.ts`)) {
-      resolved = `${resolved}.ts`;
-    }
-    if (!fs.existsSync(resolved)) continue;
-    for (const part of m[1].split(",")) {
-      const cleaned = part.replace(/^\s*type\s+/, "").trim();
-      if (!cleaned) continue;
-      const asMatch = /^([a-zA-Z0-9_$]+)\s+as\s+([a-zA-Z0-9_$]+)$/.exec(cleaned);
-      if (asMatch) {
-        imports.set(asMatch[2], { sourcePath: resolved, exportedName: asMatch[1] });
-      } else {
-        imports.set(cleaned, { sourcePath: resolved, exportedName: cleaned });
-      }
-    }
-  }
-
-  // Parse `export const NAME = css\`...\`` (with optional type annotation).
-  const cssExportRe = /(?:export\s+)?const\s+([A-Z0-9_]+)(?:\s*:[^=]+)?\s*=\s*css`/g;
-  for (const m of src.matchAll(cssExportRe)) {
-    const name = m[1];
-    const bodyStart = (m.index ?? 0) + m[0].length;
-    const endIdx = skipTemplateLiteral(src, bodyStart - 1);
-    const cssBody = src.slice(bodyStart, endIdx - 1);
-    cssExports.set(name, extractCssClasses(cssBody));
-  }
-
-  // Parse `export const NAME = [A, B, ...];`
-  const arrExportRe = /(?:export\s+)?const\s+([A-Z0-9_]+)(?:\s*:[^=]+)?\s*=\s*\[([\s\S]*?)\];/g;
-  for (const m of src.matchAll(arrExportRe)) {
-    const name = m[1];
-    const items = [...m[2].matchAll(/\b([A-Z][A-Z0-9_]+)\b/g)].map((im) => im[1]);
-    if (items.length > 0) arrayExports.set(name, items);
-  }
-
-  const parsed: ModuleExports = { cssExports, arrayExports, imports };
-  moduleCache.set(filePath, parsed);
-  return parsed;
-}
-
-/** Recursively resolve all CSS classes contributed by `symbol` in `filePath`. */
-function resolveStyleSymbol(
-  filePath: string,
-  symbol: string,
-  visited = new Set<string>(),
-): Set<string> {
-  const key = `${filePath}#${symbol}`;
-  if (visited.has(key)) return new Set();
-  visited.add(key);
-
-  const mod = parseStyleModule(filePath);
-  const out = new Set<string>();
-
-  const direct = mod.cssExports.get(symbol);
-  if (direct) {
-    for (const c of direct) out.add(c);
-  }
-
-  const arr = mod.arrayExports.get(symbol);
-  if (arr) {
-    for (const item of arr) {
-      for (const c of resolveStyleSymbol(filePath, item, visited)) out.add(c);
-    }
-  }
-
-  const imp = mod.imports.get(symbol);
-  if (imp) {
-    for (const c of resolveStyleSymbol(imp.sourcePath, imp.exportedName, visited)) out.add(c);
-  }
-
-  return out;
-}
-
-/**
- * Extract all CSS classes loaded by a LitElement file via `static override styles = ...`,
- * following all imported style constants/arrays and any inline `css\`...\`` blocks.
- */
-function resolveElementLoadedCssClasses(elementFile: string): Set<string> {
-  const src = fs.readFileSync(elementFile, "utf8");
-  const classes = new Set<string>();
-
-  const stylesStartMatch = /static\s+override\s+styles\s*=\s*/.exec(src);
-  if (!stylesStartMatch) return classes;
-
-  const afterEq = stylesStartMatch.index + stylesStartMatch[0].length;
-  let stylesExpr = "";
-  if (src[afterEq] === "[") {
-    let i = afterEq + 1;
-    let depth = 1;
-    while (i < src.length && depth > 0) {
-      const ch = src[i];
-      if (ch === "'" || ch === '"') {
-        i = skipQuoted(src, i);
-        continue;
-      }
-      if (ch === "`") {
-        i = skipTemplateLiteral(src, i);
-        continue;
-      }
-      if (ch === "[") depth++;
-      else if (ch === "]") depth--;
-      i++;
-    }
-    stylesExpr = src.slice(afterEq, i);
-  } else if (src.slice(afterEq).startsWith("css`")) {
-    const endIdx = skipTemplateLiteral(src, afterEq + 3);
-    stylesExpr = src.slice(afterEq, endIdx);
-  }
-
-  // Inline `css\`...\`` inside `static override styles`.
-  for (const tpl of extractTaggedTemplates(stylesExpr, new Set(["css"]))) {
-    for (const c of extractCssClasses(tpl.pattern)) classes.add(c);
-  }
-
-  // Referenced style identifiers (uppercase constants like `KC_TOKENS`, `RUN_CARD_STYLES`).
-  const withoutInlineCss = stylesExpr.replace(/css`[\s\S]*?`/g, " ");
-  for (const m of withoutInlineCss.matchAll(/\b([A-Z][A-Z0-9_]+)\b/g)) {
-    for (const c of resolveStyleSymbol(elementFile, m[1])) classes.add(c);
-  }
-
-  // Follow dynamic lazy tab loaders (`() => import("./tabs/foo.ts")`) whose modules
-  // export `TAB_STYLES` adopted onto the host ShadowRoot at runtime.
-  const dynamicImportRe = /import\(\s*["']([^"']+)["']\s*\)/g;
-  for (const m of src.matchAll(dynamicImportRe)) {
-    const spec = m[1];
-    if (!spec.startsWith(".")) continue;
-    let resolved = path.resolve(path.dirname(elementFile), spec);
-    if (!resolved.endsWith(".ts") && fs.existsSync(`${resolved}.ts`)) {
-      resolved = `${resolved}.ts`;
-    }
-    if (!fs.existsSync(resolved)) continue;
-    for (const c of resolveStyleSymbol(resolved, "TAB_STYLES")) classes.add(c);
-  }
-
-  return classes;
-}
-
 /** Find all card directories under `frontend/src/cards/` and their main element file. */
 function discoverCardTargets(): {
   name: string;
@@ -629,8 +513,10 @@ describe("Static CSS-class parity across cards and components", () => {
   });
 
   for (const target of cardTargets) {
-    it(`card "${target.name}" defines CSS (or JS hooks) for every prefixed template class`, () => {
-      const loadedCss = resolveElementLoadedCssClasses(target.elementFile);
+    it(`card "${target.name}" defines CSS (or JS hooks) for every prefixed template class`, async () => {
+      const loadedCss = await resolveElementLoadedCssClasses(target.elementFile);
+      expect(loadedCss.size).toBeGreaterThan(0);
+
       const jsHooks = new Set<string>();
       const templateRefs: ParsedClassRef[] = [];
 
@@ -662,35 +548,36 @@ describe("Static CSS-class parity across cards and components", () => {
     });
   }
 
-  it("shared Lit components under frontend/src/components/ define CSS for all prefixed classes", () => {
+  it("shared Lit components under frontend/src/components/ define CSS for all prefixed classes", async () => {
     const componentFiles = listTsFiles(COMPONENTS_DIR);
-    const tokensFile = path.join(SRC_ROOT, "styles/tokens.ts");
-    const tokensMod = parseStyleModule(tokensFile);
-    const allTokenCss = new Set<string>();
-    for (const set of tokensMod.cssExports.values()) {
-      for (const c of set) allTokenCss.add(c);
-    }
+    const allTokenCss = extractCssClasses(
+      Object.values(tokenStyles)
+        .map((v) => flattenCssText(v))
+        .join("\n"),
+    );
 
     const missing: string[] = [];
     for (const file of componentFiles) {
-      const src = fs.readFileSync(file, "utf8");
-      const hasStaticStyles = /static\s+override\s+styles\s*=/.test(src);
-      const availableCss = new Set<string>();
+      const loaded = await resolveElementLoadedCssClasses(file);
+      const availableCss = new Set<string>(loaded);
 
-      if (hasStaticStyles) {
-        for (const c of resolveElementLoadedCssClasses(file)) availableCss.add(c);
-      } else {
+      if (loaded.size === 0) {
         // Template helper module (e.g. `status_chips.ts`, `media_lightbox.ts`) rendered inside host
         // cards that layer shared `tokens.ts` primitives and host-card styles alongside the helper's CSS.
         for (const c of allTokenCss) availableCss.add(c);
-        for (const tpl of extractTaggedTemplates(src, new Set(["css"]))) {
-          for (const c of extractCssClasses(tpl.pattern)) availableCss.add(c);
+        const helperMod = (await import(pathToFileURL(file).href)) as Record<string, unknown>;
+        for (const c of extractCssClasses(
+          Object.values(helperMod)
+            .map((v) => flattenCssText(v))
+            .join("\n"),
+        )) {
+          availableCss.add(c);
         }
         const helperBase = path.basename(file, ".ts");
         for (const target of cardTargets) {
           const allCardSrc = target.sourceFiles.map((f) => fs.readFileSync(f, "utf8")).join("\n");
           if (allCardSrc.includes(`components/${helperBase}`)) {
-            for (const c of resolveElementLoadedCssClasses(target.elementFile)) {
+            for (const c of await resolveElementLoadedCssClasses(target.elementFile)) {
               availableCss.add(c);
             }
           }

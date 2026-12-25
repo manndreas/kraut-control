@@ -302,16 +302,6 @@ test("run-card renders styled standalone header, tooltips, contextual confirms, 
   let wsFetches = 0;
 
   const card = new KrautControlRunCard();
-  assert.equal(KrautControlRunCard.getStubConfig().type, "custom:kraut-control-run-card");
-  const form = KrautControlRunCard.getConfigForm() as {
-    schema: Array<{ name: string }>;
-    computeLabel: (s: { name: string }) => string;
-  };
-  assert.equal(form.schema.length, 4);
-  assert.equal(form.computeLabel({ name: "growbox" }), "Growbox name (optional)");
-  assert.equal(form.computeLabel({ name: "initial_tab" }), "Initial tab");
-  assert.equal(form.computeLabel({ name: "unknown" }), "unknown");
-  assert.equal(card.getGridOptions().columns, "full");
   card.setConfig({ growbox: "Flower Tent 1", show_header: true });
   card.addEventListener("hass-more-info", (ev) => {
     const detail = (ev as CustomEvent<{ entityId?: string }>).detail;
@@ -319,19 +309,18 @@ test("run-card renders styled standalone header, tooltips, contextual confirms, 
   });
 
   await mountCard(card, {
-    hass: {
-      language: "en",
+    hass: createMockHass({
       states: {
         "select.flower_tent_1_growth_phase": { state: "late_flower" },
       },
-      callWS: async <T>() => {
+      callWS: () => {
         wsFetches += 1;
-        return payload as unknown as T;
+        return payload;
       },
       callService: async (domain, service, data, target) => {
         serviceCalls.push({ domain, service, data, target });
       },
-    },
+    }).hass,
   });
 
   const root = card.shadowRoot!;
@@ -1037,15 +1026,13 @@ test("run-card renders phase plan timeline, due notice, inline editor, and gradu
 
   const card = await mountCard(KrautControlRunCard, {
     config: { growbox: "Flower Tent 1" },
-    hass: {
-      language: "en",
-      states: {},
-      callWS: async <T>() => payload as unknown as T,
+    hass: createMockHass({
+      payload,
       callService: async (domain, service, data, target) => {
         if (shouldFailService) throw new Error("service_failed");
         serviceCalls.push({ domain, service, data, target });
       },
-    },
+    }).hass,
   });
 
   const root = card.shadowRoot!;
@@ -1156,11 +1143,7 @@ test("run-card renders phase-aware forecast range, method tooltip, and role ener
 
   const card = await mountCard(KrautControlRunCard, {
     config: { growbox: "Flower Tent 1" },
-    hass: {
-      language: "en",
-      states: {},
-      callWS: async <T>() => payload as unknown as T,
-    },
+    hass: createMockHass({ payload }).hass,
   });
 
   const root = card.shadowRoot!;
@@ -1261,15 +1244,14 @@ test("run-card harvest readiness helpers and interactive assistant", async () =>
 
   const card = await mountCard(KrautControlRunCard, {
     config: { growbox: "Flower Tent 1" },
-    hass: {
-      language: "en",
+    hass: createMockHass({
+      payload,
       states: { "binary_sensor.flower_tent_1_harvest_slot_open": { state: "on" } },
-      callWS: async <T>() => payload as unknown as T,
       callService: async (_domain, service, data) => {
         if (shouldFail) throw new Error("backend rejected");
         serviceCalls.push({ service, data });
       },
-    },
+    }).hass,
   });
 
   const root = card.shadowRoot!;
@@ -1452,21 +1434,19 @@ test("run-card interpolates trichome default day, keeps string drafts across pus
 
   const card = await mountCard(KrautControlRunCard, {
     config: { growbox: "Flower Tent", language: "en" },
-    hass: {
-      language: "en",
-      states: {},
-      connection: {
+    hass: createMockHass({
+      payload: base,
+      subscribe: {
         subscribeMessage: async (cb) => {
           pushRef.cb = cb as (p: RunOverviewPayload) => void;
           pushRef.cb(base);
           return () => {};
         },
       },
-      callWS: async <T>() => base as unknown as T,
       callService: async (_domain, service, data) => {
         serviceCalls.push({ service, data: (data || {}) as Record<string, unknown> });
       },
-    },
+    }).hass,
   });
   const root = card.shadowRoot!;
 
@@ -1608,10 +1588,8 @@ test("run-card hardens display-only setConfig, _actionGen races, cold-start sizi
   assert.equal(card.getCardSize(), 4);
   await mountCard(card, {
     config: { growbox: "Flower Tent 1", show_header: true },
-    hass: {
-      language: "en",
-      states: {},
-      connection: {
+    hass: createMockHass({
+      subscribe: {
         subscribeMessage: async (cb) => {
           wsFetches += 1;
           pushCb = cb as (p: RunOverviewPayload) => void;
@@ -1619,9 +1597,9 @@ test("run-card hardens display-only setConfig, _actionGen races, cold-start sizi
           return () => {};
         },
       },
-      callWS: async <T>() => {
+      callWS: () => {
         wsFetches += 1;
-        return base as unknown as T;
+        return base;
       },
       callService: (_domain, service, data) => {
         serviceCalls.push({ service, data });
@@ -1630,7 +1608,7 @@ test("run-card hardens display-only setConfig, _actionGen races, cold-start sizi
           rejectService = reject;
         });
       },
-    },
+    }).hass,
   });
 
   const root = card.shadowRoot!;

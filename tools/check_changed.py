@@ -42,6 +42,7 @@ _SCREENSHOT_UI_RE = re.compile(
     r"^(frontend/src/|"
     r"custom_components/kraut_control/frontend/dashboard/|"
     r"custom_components/kraut_control/frontend/widgets/|"
+    r"custom_components/kraut_control/frontend/field_guide\.py$|"
     r"custom_components/kraut_control/locale/|"
     r"custom_components/kraut_control/strings\.json$)"
 )

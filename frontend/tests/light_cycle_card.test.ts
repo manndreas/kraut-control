@@ -102,13 +102,6 @@ test("light cycle pure geometry handles normal, overnight wrap, 0/24, 24/0, and 
 });
 
 test("Lit Light Cycle card hydrates via WS and renders 24h SVG, flowering guard, 0/24 & 24/0", async () => {
-  assert.ok(customElements.get("kraut-control-light-cycle-card"));
-  assert.ok((window.customCards ?? []).some((c) => c.type === "kraut-control-light-cycle-card"));
-  assert.equal(
-    KrautControlLightCycleCard.getStubConfig().type,
-    "custom:kraut-control-light-cycle-card",
-  );
-
   const payloads: LightCyclePayload[] = [
     {
       found: true,
@@ -441,7 +434,6 @@ test("Lit Light Cycle card handles push subscriptions, error fallback, layout AP
   assert.ok(el.shadowRoot!.textContent!.includes("Waiting for KrautControl"));
   assert.equal(el.hass, null);
   assert.equal(el.getCardSize(), 2);
-  assert.deepEqual(el.getGridOptions(), { columns: "full", rows: "auto" });
 
   // Null hass and callWS-less hass do not crash
   el.hass = { language: "en", states: {} } as unknown as HomeAssistant;
@@ -1022,15 +1014,13 @@ test("Lit Light Cycle card renders gradual shift banner and supports cancelling 
 
   const el = await mountCard(KrautControlLightCycleCard, {
     config: { growbox: "Flower Tent", show_header: true },
-    hass: {
-      language: "en",
-      states: {},
-      callWS: async <T>() => shiftPayload as unknown as T,
+    hass: createMockHass({
+      payload: shiftPayload,
       callService: async (domain, service, data, target) => {
         if (shouldFail) throw new Error("cancel_failed");
         serviceCalls.push({ domain, service, data, target });
       },
-    },
+    }).hass,
   });
 
   const root = el.shadowRoot!;
@@ -1088,15 +1078,14 @@ test("Lit Light Cycle card adjusts countdown for clock skew, preserves loaded da
   const el = await mountCard(KrautControlLightCycleCard, { settle: false });
   try {
     el.setConfig({ growbox: "Skew Tent", show_header: true, suppress_redundant_alerts: true });
-    el.hass = {
-      language: "en",
+    el.hass = createMockHass({
       states: { "sensor.st": { state: "optimal" } },
-      callWS: async <T>() => {
+      callWS: () => {
         calls += 1;
         if (failNext) throw new Error("transient refresh error");
-        return payload as unknown as T;
+        return payload;
       },
-    };
+    }).hass;
     await vi.advanceTimersByTimeAsync(10);
     await el.updateComplete;
 

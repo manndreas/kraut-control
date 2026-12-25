@@ -528,7 +528,6 @@ export interface JournalRunSummary {
 export interface JournalCameraMeta {
   entity_id: string;
   label: string;
-  slug: string;
   snapshot_count: number;
   has_timelapse: boolean;
   timelapse_url: string | null;
@@ -620,7 +619,6 @@ export interface JournalPayload {
   is_lights_on?: boolean;
   dark_period_light_leak_guard?: boolean;
   can_capture_snapshot_now?: boolean;
-  has_latest_snapshot?: boolean;
   timelapse_enabled?: boolean;
   runs: JournalRunSummary[];
   selected_run?: JournalRunSummary;
@@ -1321,7 +1319,6 @@ export interface CameraCardSnapshotItem {
 export interface CameraCardCameraItem {
   entity_id: string;
   label: string;
-  slug: string;
   is_available: boolean;
   snapshot_count: number;
   last_captured_at: string | null;

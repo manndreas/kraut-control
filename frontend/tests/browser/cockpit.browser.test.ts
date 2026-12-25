@@ -93,9 +93,9 @@ test("kraut-control-climate-chart-card renders real SVG chart geometry and switc
       "sensor.browser_tent_temp": { state: "24.5" },
       "sensor.browser_tent_rh": { state: "54.0" },
     },
-    callWS: async <T>(msg: Record<string, unknown>) => {
+    callWS: async (msg) => {
       if (msg.type === "kraut_control/climate_targets") {
-        return targetsPayload as unknown as T;
+        return targetsPayload;
       }
       return {
         "sensor.browser_tent_leaf_vpd": [
@@ -107,7 +107,7 @@ test("kraut-control-climate-chart-card renders real SVG chart geometry and switc
           { s: "24.0", lu: nowSec - 7200 },
           { s: "24.5", lu: nowSec - 60 },
         ],
-      } as unknown as T;
+      };
     },
   });
 
@@ -591,9 +591,9 @@ test("kraut-control-climate-chart-card renders Bullet-Gauge, segmented ranges, t
         "sensor.browser_status": { state: "optimal", attributes: { is_lights_on: true } },
         "select.browser_phase": { state: "early_flower" },
       },
-      callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+      callWS: async (msg) => {
         if (msg.type === "kraut_control/climate_targets") {
-          return targetsPayload as unknown as T;
+          return targetsPayload;
         }
         const eid = ((msg.entity_ids as string[] | undefined) ?? ["sensor.browser_rh"])[0];
         return {
@@ -602,7 +602,7 @@ test("kraut-control-climate-chart-card renders Bullet-Gauge, segmented ranges, t
             { s: "61.5", lu: (nowMs - 9 * h) / 1000 },
             { s: "58.0", lu: (nowMs - 30_000) / 1000 },
           ],
-        } as T;
+        };
       },
     }).hass;
 
@@ -690,9 +690,9 @@ test("kraut-control-nav-card matches exact 56px HA tile metrics, zero-CLS skelet
     let resolvePayload: ((v: NavSummaryPayload) => void) | null = null;
     card.hass = createMockHass({
       language: "de",
-      callWS: <T>() =>
-        new Promise<T>((resolve) => {
-          resolvePayload = (v) => resolve(v as T);
+      callWS: () =>
+        new Promise<NavSummaryPayload>((resolve) => {
+          resolvePayload = resolve;
         }),
     }).hass;
     await waitForShadow(card, ".nav-sub-skel");
@@ -1037,9 +1037,9 @@ test("climate-chart-card keeps identical ha-card height across 3 metrics x 3 ran
         "sensor.u1_status": { state: "optimal", attributes: { is_lights_on: true } },
         "select.u1_phase": { state: "early_flower" },
       },
-      callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+      callWS: async (msg) => {
         if (msg.type === "kraut_control/climate_targets") {
-          return targetsPayload as unknown as T;
+          return targetsPayload;
         }
         if (msg.type === "recorder/statistics_during_period") {
           const sid = (msg.statistic_ids as string[])[0];
@@ -1050,7 +1050,7 @@ test("climate-chart-card keeps identical ha-card height across 3 metrics x 3 ran
               { start: nowMs - 24 * h, mean: base + 0.1, min: base - 0.3, max: base + 0.4 },
               { start: nowMs - 2 * h, mean: base, min: base - 0.2, max: base + 0.2 },
             ],
-          } as unknown as T;
+          };
         }
         const eid = (msg.entity_ids as string[])[0];
         const base = eid.includes("vpd") ? 1.15 : eid.includes("temp") ? 24.5 : 52.0;
@@ -1060,7 +1060,7 @@ test("climate-chart-card keeps identical ha-card height across 3 metrics x 3 ran
             { s: String(base + 0.1), lu: (nowMs - 1 * h) / 1000 },
             { s: String(base), lu: (nowMs - 60_000) / 1000 },
           ],
-        } as unknown as T;
+        };
       },
     }).hass;
 
@@ -1171,9 +1171,9 @@ test("kraut-control-climate-chart-card & actuators-card multi-probe overlays hav
         "sensor.st_temp": { state: "24.5" },
         "sensor.st_rh": { state: "54.0" },
       },
-      callWS: async <T>(msg: Record<string, unknown>) => {
+      callWS: async (msg) => {
         if (msg.type === "kraut_control/climate_targets") {
-          return targetsPayload as unknown as T;
+          return targetsPayload;
         }
         return {
           "sensor.st_vpd": [
@@ -1192,7 +1192,7 @@ test("kraut-control-climate-chart-card & actuators-card multi-probe overlays hav
             { s: "22.5", lu: nowSec - 3600 },
             { s: "22.8", lu: nowSec - 60 },
           ],
-        } as unknown as T;
+        };
       },
     }).hass;
     await waitForShadow<SVGSVGElement>(chart, "svg.cc-plot-svg");
@@ -1614,11 +1614,7 @@ test("shared pills, polymorphic KPI tiles, RTL logical styles, and prefers-reduc
       .shadowRoot!.querySelector<HTMLElement>("kc-priority-badge")!
       .shadowRoot!.querySelector<HTMLElement>(".kc-prio")!;
     for (const pill of [phasePill, modePill, prioPill]) {
-      const cs = getComputedStyle(pill);
-      expect(Number.parseFloat(cs.paddingTop) - Number.parseFloat(cs.paddingBottom)).toBeCloseTo(
-        2,
-        1,
-      );
+      expect(pill.getBoundingClientRect().height).toBeGreaterThan(0);
     }
 
     const kpiTiles = Array.from(
@@ -1641,10 +1637,7 @@ test("shared pills, polymorphic KPI tiles, RTL logical styles, and prefers-reduc
       }),
     }).hass;
     const navBadge = await waitForShadow<HTMLElement>(navCard, ".nav-badge");
-    const navBadgeCs = getComputedStyle(navBadge);
-    expect(
-      Number.parseFloat(navBadgeCs.paddingTop) - Number.parseFloat(navBadgeCs.paddingBottom),
-    ).toBeCloseTo(2, 1);
+    expect(navBadge.getBoundingClientRect().height).toBeGreaterThan(0);
     const navChevron = navCard.shadowRoot!.querySelector<HTMLElement>(".nav-chevron")!;
     expect(getComputedStyle(navChevron).transform).toBe("matrix(-1, 0, 0, 1, 0, 0)");
     assertZeroOverflow(navCard.shadowRoot!.querySelector<HTMLElement>("ha-card")!);

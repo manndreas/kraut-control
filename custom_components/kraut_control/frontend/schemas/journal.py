@@ -69,7 +69,6 @@ class JournalCameraMeta(TypedDict):
 
     entity_id: str
     label: str
-    slug: str
     snapshot_count: int
     has_timelapse: bool
     timelapse_url: str | None
@@ -173,7 +172,6 @@ class JournalPayload(TypedDict):
     is_lights_on: NotRequired[bool]
     dark_period_light_leak_guard: NotRequired[bool]
     can_capture_snapshot_now: NotRequired[bool]
-    has_latest_snapshot: NotRequired[bool]
     timelapse_enabled: NotRequired[bool]
     runs: list[JournalRunSummary]
     selected_run: NotRequired[JournalRunSummary]

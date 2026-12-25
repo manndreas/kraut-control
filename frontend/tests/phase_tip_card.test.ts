@@ -9,13 +9,6 @@ import type { HomeAssistant, PhaseTipPayload } from "../src/types.ts";
 import { createMockHass, mountCard, settle } from "./dom_helper.ts";
 
 test("Lit Phase Tip card hydrates via WS, renders structured targets/markdown, and refreshes live on growth_phase changes", async () => {
-  assert.ok(customElements.get("kraut-control-phase-tip-card"));
-  assert.ok(window.customCards?.some((c) => c.type === "kraut-control-phase-tip-card"));
-  assert.equal(
-    KrautControlPhaseTipCard.getStubConfig().type,
-    "custom:kraut-control-phase-tip-card",
-  );
-
   const wsCalls: Array<Record<string, unknown>> = [];
   const card = await mountCard(KrautControlPhaseTipCard, {
     config: { growbox: "Flower Tent" },
@@ -203,7 +196,6 @@ test("Phase Tip card sizing, hass getter/setter, waiting/skeleton/empty/error st
 
   try {
     assert.equal(card.getCardSize(), 4);
-    assert.deepEqual(card.getGridOptions(), { columns: "full", rows: "auto" });
     assert.equal(card.hass, null);
 
     await settle(card);
@@ -658,28 +650,28 @@ test("Phase Tip card preserves loaded phase content on transient background refr
   };
 
   card.setConfig({ growbox: "Tent Alpha", show_header: true });
-  card.hass = {
+  card.hass = createMockHass({
     locale: { language: "en" },
     states: { "select.tent_phase": { state: "early_veg" } },
-    callWS: async <T>() => {
+    callWS: () => {
       if (failNext) throw new Error("temporary network blip");
-      return loadedPayload as unknown as T;
+      return loadedPayload;
     },
-  };
+  }).hass;
   await settle(card);
   assert.ok(card.shadowRoot!.textContent!.includes("Early Veg"));
   assert.equal(card.shadowRoot!.querySelector(".pt-refresh-error"), null);
 
   // Watch-key change triggers a background refresh that fails -> keep Early Veg content visible
   failNext = true;
-  card.hass = {
+  card.hass = createMockHass({
     locale: { language: "en" },
     states: { "select.tent_phase": { state: "late_veg" } },
-    callWS: async <T>() => {
+    callWS: () => {
       if (failNext) throw new Error("temporary network blip");
-      return loadedPayload as unknown as T;
+      return loadedPayload;
     },
-  };
+  }).hass;
   await settle(card);
 
   assert.ok(card.shadowRoot!.textContent!.includes("Early Veg"));
@@ -697,17 +689,7 @@ test("Phase Tip card preserves loaded phase content on transient background refr
   assert.ok(card.shadowRoot!.textContent!.includes("Early Veg"));
 });
 
-test("Phase Tip card guards display-only setConfig, supports field_guide_path override, heading fallback, config form, and dynamic getCardSize", async () => {
-  const form = KrautControlPhaseTipCard.getConfigForm() as {
-    schema: Array<{ name: string }>;
-    computeLabel: (field: { name: string }) => string;
-  };
-  assert.ok(form.schema.some((f) => f.name === "field_guide_path"));
-  assert.equal(
-    form.computeLabel({ name: "field_guide_path" }),
-    "Field Guide navigation path (optional)",
-  );
-
+test("Phase Tip card guards display-only setConfig, supports field_guide_path override, heading fallback, and dynamic getCardSize", async () => {
   const card = await mountCard(KrautControlPhaseTipCard, { settle: false });
 
   const wsCalls: Array<Record<string, unknown>> = [];
@@ -744,10 +726,10 @@ test("Phase Tip card guards display-only setConfig, supports field_guide_path ov
   const buildHass = (phaseState = "late_flower"): HomeAssistant =>
     createMockHass({
       states: { "select.tent_phase": { state: phaseState } },
-      callWS: async <T>(msg: Record<string, unknown>) => {
+      callWS: (msg) => {
         wsCalls.push(msg);
         if (failNext) throw new Error("transient refresh error");
-        return activePayload as unknown as T;
+        return activePayload;
       },
     }).hass;
 

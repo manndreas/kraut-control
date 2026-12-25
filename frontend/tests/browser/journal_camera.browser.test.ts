@@ -183,7 +183,6 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
         {
           entity_id: "camera.top",
           label: "Top View",
-          slug: "camera_top",
           snapshot_count: 2,
           has_timelapse: true,
           timelapse_url: "/api/kraut_control/snapshots/e_browser_mc_journal/timelapse.gif",
@@ -191,7 +190,6 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
         {
           entity_id: "image.side",
           label: "Side Canopy",
-          slug: "image_side",
           snapshot_count: 1,
           has_timelapse: false,
           timelapse_url: null,
@@ -539,7 +537,6 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
         {
           entity_id: "camera.cam_a",
           label: "UltraLongPrimaryCanopyCameraName",
-          slug: "cam_a",
           snapshot_count: 1,
           has_timelapse: false,
           timelapse_url: null,
@@ -547,7 +544,6 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
         {
           entity_id: "camera.cam_b",
           label: "Side Cam",
-          slug: "cam_b",
           snapshot_count: 0,
           has_timelapse: false,
           timelapse_url: null,
@@ -841,7 +837,6 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
         makeCameraItem({
           entity_id: "camera.cam_side",
           label: "Side Canopy",
-          slug: "side_canopy",
           snapshot_count: 18,
           has_timelapse: false,
           timelapse_url: null,
@@ -1091,7 +1086,6 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
         makeCameraItem({
           entity_id: "camera.lb_cam",
           label: "Main Cam",
-          slug: "main_cam",
           snapshot_count: 2,
           last_captured_at: "2026-06-10T12:00:00+00:00",
           has_timelapse: false,

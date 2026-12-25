@@ -170,7 +170,7 @@ test("KrautControlNavCard renders live counters, WCAG AA icon badges, navigates 
         "sensor.growbox_run_day": { state: "9" },
         "fan.exhaust": { state: "on" },
       },
-      callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+      callWS: (msg) => {
         wsCalls += 1;
         assert.equal(msg.type, "kraut_control/nav_summary");
         return makeNavSummaryPayload({
@@ -187,7 +187,7 @@ test("KrautControlNavCard renders live counters, WCAG AA icon badges, navigates 
           devices_paused: pausedCount,
           devices_fault: 0,
           actuator_entity_ids: ["fan.exhaust"],
-        }) as unknown as T;
+        });
       },
     }).hass;
 
@@ -242,10 +242,6 @@ test("KrautControlNavCard renders live counters, WCAG AA icon badges, navigates 
 });
 
 test("KrautControlNavCard handles inline loading skeletons, fault badges, empty/no-links states, retry recovery, and stale-seq guard", async () => {
-  assert.deepEqual(KrautControlNavCard.getStubConfig(), {
-    type: "custom:kraut-control-nav-card",
-  });
-
   let pushedUrl = "";
   let locationEvents = 0;
   const origPushState = window.history.pushState;
@@ -261,7 +257,6 @@ test("KrautControlNavCard handles inline loading skeletons, fault badges, empty/
 
   try {
     assert.equal(el.getCardSize(), 2);
-    assert.deepEqual(el.getGridOptions(), { columns: "full", rows: "auto" });
     assert.equal(el.hass, null);
 
     // 1. Missing callWS renders clickable rows with inline subtitle skeletons (zero CLS)
@@ -910,36 +905,6 @@ test("KrautControlNavCard auto-hydrates standalone paths, guards display-only se
       "2 / 2 active",
     );
     assert.equal(formatFaultBadgeLabel(Number.NaN, null, "en"), "1 fault");
-
-    // 5. ConfigForm exposes show_journal & show_devices with localized labels
-    const origLang = document.documentElement.lang;
-    try {
-      document.documentElement.lang = "en";
-      const formEn = KrautControlNavCard.getConfigForm() as {
-        schema: Array<{ name: string }>;
-        computeLabel: (f: { name: string }) => string;
-      };
-      const names = formEn.schema.map((f) => f.name);
-      assert.ok(names.includes("show_journal"));
-      assert.ok(names.includes("show_devices"));
-      assert.equal(formEn.computeLabel({ name: "show_journal" }), "Show Run & Journal row");
-      assert.equal(formEn.computeLabel({ name: "show_devices" }), "Show Devices & Control row");
-
-      document.documentElement.lang = "de";
-      const formDe = KrautControlNavCard.getConfigForm() as {
-        computeLabel: (f: { name: string }) => string;
-      };
-      assert.equal(
-        formDe.computeLabel({ name: "show_journal" }),
-        "Durchgang-&-Tagebuch-Zeile anzeigen",
-      );
-      assert.equal(
-        formDe.computeLabel({ name: "show_devices" }),
-        "Geräte-&-Regelung-Zeile anzeigen",
-      );
-    } finally {
-      document.documentElement.lang = origLang;
-    }
   } finally {
     window.history.pushState = origPushState;
   }
