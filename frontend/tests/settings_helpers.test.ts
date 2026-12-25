@@ -15,6 +15,7 @@ import {
   formatOptionCandidateDisplay,
   groupRowsBySubBlock,
   isAdminAccessBlocked,
+  localizeSettingUnit,
   orderGroupsIntoBuckets,
   pairRenderableRows,
   parseImportJson,
@@ -299,7 +300,17 @@ describe("settings/helpers — export/import formatting, validation, and confirm
         "Off",
       ),
     ).toBe("45 min");
-    // German decimal comma and DIN 5008 percent spacing
+    // German decimal comma, DIN 5008 NBSP spacing, and localized time units
+    expect(localizeSettingUnit("h", "de")).toBe("Std.");
+    expect(localizeSettingUnit("min", "de")).toBe("Min.");
+    expect(localizeSettingUnit("d", "de")).toBe("T.");
+    expect(localizeSettingUnit("s", "de")).toBe("s");
+    expect(localizeSettingUnit("°C", "de")).toBe("°C");
+    expect(localizeSettingUnit("kPa", "de")).toBe("kPa");
+    expect(localizeSettingUnit("h", "en")).toBe("h");
+    expect(localizeSettingUnit("min", "en")).toBe("min");
+    expect(localizeSettingUnit("d")).toBe("d");
+
     expect(
       formatOptionCandidateDisplay(
         {
@@ -317,6 +328,55 @@ describe("settings/helpers — export/import formatting, validation, and confirm
         "de",
       ),
     ).toBe("15\u00a0%");
+    expect(
+      formatOptionCandidateDisplay(
+        {
+          value_type: "int",
+          raw_value: 30,
+          default_value: 30,
+          unit: "min",
+          mid_run_risky: false,
+          scope: "growbox",
+        },
+        45,
+        "An",
+        "Aus",
+        "de",
+      ),
+    ).toBe("45\u00a0Min.");
+    expect(
+      formatOptionCandidateDisplay(
+        {
+          value_type: "int",
+          raw_value: 12,
+          default_value: 12,
+          unit: "h",
+          mid_run_risky: false,
+          scope: "growbox",
+        },
+        18,
+        "An",
+        "Aus",
+        "de",
+      ),
+    ).toBe("18\u00a0Std.");
+    expect(
+      formatOptionCandidateDisplay(
+        {
+          value_type: "number",
+          raw_value: 22.0,
+          default_value: 22.0,
+          step: 0.5,
+          unit: "°C",
+          mid_run_risky: false,
+          scope: "growbox",
+        },
+        22.5,
+        "An",
+        "Aus",
+        "de",
+      ),
+    ).toBe("22,5\u00a0°C");
     expect(
       formatOptionCandidateDisplay(
         {

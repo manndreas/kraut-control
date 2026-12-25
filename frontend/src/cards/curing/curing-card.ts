@@ -392,7 +392,7 @@ export class KrautControlCuringCard extends LitElement {
       }
     } catch (err) {
       if (!this.isConnected || gen !== this._configGen) return;
-      this._actionError = `${this._t("log_burp_error")} ${extractHaErrorMessage(err)}`;
+      this._actionError = `${this._t("log_burp_error")} ${extractHaErrorMessage(err, undefined, this._lang())}`;
     } finally {
       if (this.isConnected && gen === this._configGen) {
         this._loggingBurp = false;

@@ -357,7 +357,7 @@ export class KrautControlIrrigationCard extends LitElement {
       const prefix = this._t(action === "water_now" ? "water_now_error" : "reset_lockout_error");
       this._actionError = {
         zoneId: zone.zone_id,
-        message: `${prefix} ${extractHaErrorMessage(err)}`,
+        message: `${prefix} ${extractHaErrorMessage(err, undefined, this._lang())}`,
       };
     } finally {
       if (

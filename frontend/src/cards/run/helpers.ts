@@ -288,7 +288,7 @@ export function isDestructiveConfirmAction(
 export function formatRolePercent(pct: number, lang: string): string {
   if (!Number.isFinite(pct)) return "—";
   if (pct > 0 && pct < 0.5) {
-    return isGermanLang(lang) ? "< 1\u00a0%" : "<1%";
+    return isGermanLang(lang) ? "< 1\u00a0%" : "< 1%";
   }
   return formatPercent(pct, 0, lang);
 }

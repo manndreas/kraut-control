@@ -35,6 +35,7 @@ export interface SerializedTentAiState {
 export interface FieldGuideAiOptions {
   getHass: () => HomeAssistant | null;
   getLocale: () => FieldGuideLocale | null;
+  getLang?: () => string;
   persistSession: () => void;
 }
 
@@ -332,7 +333,11 @@ export class FieldGuideAiController implements ReactiveController {
         ai.photoError = null;
       } catch (err) {
         if (this._disconnected) break;
-        const msg = extractHaErrorMessage(err);
+        const msg = extractHaErrorMessage(
+          err,
+          undefined,
+          this._options.getLang?.() ?? this._options.getLocale()?.number_locale,
+        );
         ai.photoError = `${t?.ai_photo_error || "Could not attach photo:"} ${msg}`;
       }
     }
@@ -576,7 +581,11 @@ export class FieldGuideAiController implements ReactiveController {
         this._saveSeqByTent[key] === saveSeq &&
         this._stateByTent[key] === ai
       ) {
-        ai.saveError = extractHaErrorMessage(err);
+        ai.saveError = extractHaErrorMessage(
+          err,
+          undefined,
+          this._options.getLang?.() ?? this._options.getLocale()?.number_locale,
+        );
       }
     } finally {
       if (this._saveSeqByTent[key] === saveSeq && this._stateByTent[key] === ai) {
@@ -641,11 +650,19 @@ export class FieldGuideAiController implements ReactiveController {
         ai.savedCurrentThread = false;
       } catch (err) {
         if (isAbortError(err) || this._disconnected || this._reqSeqByTent[key] !== seq) return;
-        ai.error = extractHaErrorMessage(err);
+        ai.error = extractHaErrorMessage(
+          err,
+          undefined,
+          this._options.getLang?.() ?? this._options.getLocale()?.number_locale,
+        );
       }
     } catch (err) {
       if (this._disconnected || this._reqSeqByTent[key] !== seq) return;
-      ai.error = extractHaErrorMessage(err);
+      ai.error = extractHaErrorMessage(
+        err,
+        undefined,
+        this._options.getLang?.() ?? this._options.getLocale()?.number_locale,
+      );
     } finally {
       if (abortCtrl && this._abortByTent[key] === abortCtrl) {
         delete this._abortByTent[key];

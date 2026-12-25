@@ -1313,7 +1313,7 @@ test("Lit Actuators card awaits push refresh, reconciles/escapes menu, locks res
   };
 
   const el = await mountCard(KrautControlActuatorsCard, { config: { language: "de" } });
-  assert.ok(el.shadowRoot!.textContent!.includes("Warte auf KrautControl"));
+  assert.ok(el.shadowRoot!.textContent!.includes("Warten auf KrautControl"));
 
   el.hass = {
     language: "de",
@@ -1766,7 +1766,7 @@ test("Lit Actuators card renders tent Climate Sensors section with placement bad
 
     const monRow = sensorSecAfter.querySelector('[data-sensor-id="sensor.shelf_t"]')!;
     assert.ok(monRow.classList.contains("is-monitor"));
-    assert.ok(monRow.querySelector(".ac-sensor-ui-note")?.textContent?.includes("UI only"));
+    assert.ok(monRow.querySelector(".ac-sensor-ui-note")?.textContent?.includes("Non-control"));
     assert.ok(monRow.querySelector(".ac-sensor-val.is-fault"));
 
     const nameBtn = canopyRow.querySelector<HTMLButtonElement>(".ac-name-btn")!;
@@ -2249,12 +2249,12 @@ test("Lit Actuators card prevents power-throttle error loops and quantizes fallb
     await el.updateComplete;
     assert.equal(wsCalls, 1);
 
-    // German duration menu uses consistent "2 Std." / "24 Std." units
+    // German duration menu uses consistent "2 Std." / "24 Std." units with NBSP
     el.shadowRoot!.querySelector<HTMLButtonElement>(".ac-pause-btn")!.click();
     await el.updateComplete;
     const menuText = el.shadowRoot!.querySelector(".ac-menu")?.textContent || "";
-    assert.ok(menuText.includes("2 Std."));
-    assert.ok(menuText.includes("24 Std."));
+    assert.ok(menuText.includes("2\u00a0Std."));
+    assert.ok(menuText.includes("24\u00a0Std."));
 
     // Sub-0.1°C sensor jitter (24.21 -> 24.24) does not trigger fallback WS refetch
     el.hass = buildHass("100", "24.24");

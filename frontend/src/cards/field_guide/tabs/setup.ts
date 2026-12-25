@@ -5,6 +5,7 @@
 import { html, nothing, type TemplateResult } from "lit";
 
 import { isSafeHttpUrl } from "../../../markdown.ts";
+import { isGermanLang } from "../../../shared/format.ts";
 import { matchesSearchTokens } from "../../../shared/search.ts";
 import type {
   SetupAdvisorReport,
@@ -345,7 +346,7 @@ export function renderSetupTab({
                               <span>${t.setup_warmup_title}</span>
                             </div>
                             <span class="setup-warmup-stat">
-                              ${obsStr} / ${warmStr} h (${warmPct}${pct})
+                              ${obsStr} / ${warmStr}${isGermanLang(lang) ? "\u00a0Std." : " h"} (${warmPct}${pct})
                             </span>
                           </div>
                           <div
@@ -355,7 +356,7 @@ export function renderSetupTab({
                             aria-valuenow=${warmPct}
                             aria-valuemin="0"
                             aria-valuemax="100"
-                            aria-valuetext=${`${obsStr} / ${warmStr} h (${warmPct}${pct})`}
+                            aria-valuetext=${`${obsStr} / ${warmStr}${isGermanLang(lang) ? "\u00a0Std." : " h"} (${warmPct}${pct})`}
                           >
                             <div class="setup-progress-fill" style=${`width:${warmPct}%`}></div>
                           </div>

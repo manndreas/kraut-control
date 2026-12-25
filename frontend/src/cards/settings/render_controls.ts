@@ -17,6 +17,7 @@ import {
   clampAndRoundNumber,
   isRowActiveLimit,
   isRowEditableInline,
+  localizeSettingUnit,
   readLiveNumberValue,
   readLiveSelectValue,
   readLiveSwitchState,
@@ -40,6 +41,7 @@ export interface PendingOptionConfirm {
 
 export interface SettingsRowRenderContext {
   hass: HomeAssistant | null;
+  lang?: string;
   busyIds: ReadonlySet<string>;
   pendingConfirm: PendingOptionConfirm | null;
   showExpert: boolean;
@@ -345,7 +347,7 @@ function renderNumberStepperControl(opts: {
           >
             +
           </button>
-          ${unit ? html`<span class="sh-unit-label">${unit}</span>` : nothing}
+          ${unit ? html`<span class="sh-unit-label">${localizeSettingUnit(unit, ctx.lang)}</span>` : nothing}
         </div>
         ${opts.trailing}
       </div>

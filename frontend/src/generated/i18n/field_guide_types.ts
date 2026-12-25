@@ -256,7 +256,6 @@ export interface FieldGuideUiStrings {
   ai_retry_btn: string;
   ai_copy_btn: string;
   ai_copied: string;
-  ai_clear_result: string;
   ai_close_btn: string;
   ai_timeout_error: string;
   ai_prompts: {

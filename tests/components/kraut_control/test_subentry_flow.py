@@ -406,7 +406,7 @@ async def test_lung_room_reconfigure_sibling_sync_clamping_and_dashboard_dedup(
         "number",
         "set_value",
         {
-            "entity_id": "number.basement_lung_room_maximum_room_ventilation_speed",
+            "entity_id": "number.basement_lung_room_maximum_room_ventilation",
             "value": 10.0,
         },
         blocking=True,
@@ -415,7 +415,7 @@ async def test_lung_room_reconfigure_sibling_sync_clamping_and_dashboard_dedup(
         "number",
         "set_value",
         {
-            "entity_id": "number.basement_lung_room_minimum_room_ventilation_speed",
+            "entity_id": "number.basement_lung_room_minimum_room_ventilation",
             "value": 30.0,
         },
         blocking=True,
@@ -424,7 +424,7 @@ async def test_lung_room_reconfigure_sibling_sync_clamping_and_dashboard_dedup(
         "number",
         "set_value",
         {
-            "entity_id": "number.basement_lung_room_minimum_room_comfort_temperature",
+            "entity_id": "number.basement_lung_room_minimum_comfort_temperature",
             "value": 23.0,
         },
         blocking=True,
@@ -433,7 +433,7 @@ async def test_lung_room_reconfigure_sibling_sync_clamping_and_dashboard_dedup(
         "number",
         "set_value",
         {
-            "entity_id": "number.basement_lung_room_maximum_room_comfort_temperature",
+            "entity_id": "number.basement_lung_room_maximum_comfort_temperature",
             "value": 22.0,
         },
         blocking=True,

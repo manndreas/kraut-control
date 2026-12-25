@@ -4,13 +4,13 @@
 
 **Reading time:** ~6 min · **Related tech doc:** [Modular Irrigation](../../IRRIGATION.md)
 
-Walk into any hydroponics shop and you will face a wall of colorful bottles promising "explosive resin" and "mega buds." In reality, plants cannot tell whether a nitrate or potassium ion came from a $60 designer bottle or a $15 agricultural salt — they only care that the **right elements** arrive in a **balanced ratio**, at the **right pH**, and at a **sane EC**. This chapter cuts through fertilizer marketing to help you pick the right nutrient system for your substrate, mix solutions cleanly without precipitation, and master the pH/EC fundamentals that prevent most feeding issues.
+Walk into any hydroponics shop and you will face a wall of colorful bottles promising “explosive resin” and “mega buds.” In reality, plants cannot tell whether a nitrate or potassium ion came from a \$60 designer bottle or a \$15 agricultural salt — they only care that the **right elements** arrive in a **balanced ratio**, at the **right pH**, and at a **sane EC**. This chapter cuts through fertilizer marketing to help you pick the right nutrient system for your substrate, mix solutions cleanly without precipitation, and master the pH/EC fundamentals that prevent most feeding issues.
 
 > [!TIP]
 > **At a Glance (TL;DR)**
 >
 > - **Keep your nutrient lineup simple:** A balanced base fertilizer (1-part or A+B), **Cal-Mag** (if using soft/RO water or Coco), and **pH Down** cover practically everything your plants need.
-> - **Check pH and runoff EC before adding more fertilizer** — most apparent "deficiencies" are actually **pH lockout** or **salt accumulation**, not empty soil.
+> - **Check pH and runoff EC before adding more fertilizer** — most apparent “deficiencies” are actually **pH lockout** or **salt accumulation**, not empty soil.
 > - **Mobile nutrients** (`N, P, K, Mg`) show up on **lower, older leaves** first; **immobile nutrients** (`Ca, Fe, S, B, Mn, Zn`) show up on **upper, new growth** first.
 
 ## On This Page
@@ -34,13 +34,13 @@ Your fertilizer should match your chosen substrate (see [04 — Substrates & Roo
 | --- | --- | --- | --- |
 | **Mineral / Salt-Based (Liquid or Dry Powder)** | Pre-dissolved plant-available ions (`NO₃⁻`, `K⁺`, `Ca²⁺`, etc.) | Instant uptake, exact EC/pH control, clean in drip lines & reservoirs, cheap per liter (especially dry powders) | Easier to overfeed if you skip EC checks; requires checking pH consistently |
 | **Bottled Organic Liquids** | Molasses, kelp, and fermented plant/fish extracts broken down by soil microbes | Forgiving in soil, mild aroma/soil support | Cannot be measured reliably with standard EC meters; clogs automated drip emitters quickly; `3–7 day` lag when fixing deficiencies |
-| **Dry Organic Amendments / Living Soil** | Slow-release meals, compost, worm castings, and rock dusts top-dressed every `3–4 weeks` | Water-only daily routine, zero mixing bottles, self-buffering rhizosphere | Requires larger pots (`>= 20 L`) and anticipating bloom needs `2 weeks` ahead |
+| **Dry Organic Amendments / Living Soil** | Slow-release meals, compost, worm castings, and rock dusts top-dressed every `3–4 weeks` | Water-only daily routine, zero mixing bottles, self-buffering rhizosphere | Requires larger pots (`≥ 20 L`) and anticipating bloom needs `2 weeks` ahead |
 
 ### What Bottles Do You Actually Need
 
 - **Minimum effective kit:** A proven **1-part or 2-part (A+B) base nutrient** (veg + bloom or all-stage) + **Cal-Mag** (for soft/RO water or Coco) + **pH Down** (phosphoric or nitric acid for reservoirs & drip lines; avoid organic citric acid inside holding tanks because it fuels bacterial slime/biofilm and rebounds upward within `12–24 h` — in Living Soil with moderate alkalinity, acid adjustment is rarely needed at all).
-- **Skip on early runs:** Expensive sugar/carb boosters, enzymes, "terpene enhancers," and heavy PK `0-50-30` powders — they complicate ratios and frequently trigger potassium-induced magnesium lockout.
-- **Start at `50–70%` of manufacturer charts:** Many feed charts are written for `1000+ µmol/m²/s` CO₂-enriched rooms and burn ordinary home-tent plants. Read your leaves and runoff EC, not the label maximum.
+- **Skip on early runs:** Expensive sugar/carb boosters, enzymes, “terpene enhancers,” and heavy PK `0-50-30` powders — they complicate ratios and frequently trigger potassium-induced magnesium lockout.
+- **Start at `50–70%` of manufacturer charts:** Many feed charts are written for `1,000+ µmol/m²/s` CO₂-enriched rooms and burn ordinary home-tent plants. Read your leaves and runoff EC, not the label maximum.
 
 ## Mixing Order & Meter Care Basics
 
@@ -115,9 +115,7 @@ Roots pull water by **osmosis** — water moves from lower salt concentration (s
 
 ## Nutrient Antagonisms & Lockout (Mulder's Chart)
 
-Excess of one mineral ion can competitively block uptake of another (Mulder, 1953; Bugbee, 2004), and ammonium-to-nitrate ratios directly steer root-zone pH drift in soilless media (Jeong et al., 2016).
-
-Excess of one mineral actively blocks absorption of another at the root membrane (**antagonism**):
+An excess of one mineral ion competitively blocks absorption of another at the root membrane (**antagonism**; Mulder, 1953; Bugbee, 2004), while ammonium-to-nitrate ratios directly steer root-zone pH drift in soilless media (Jeong et al., 2016):
 
 - **Excess Potassium (`K`)** → blocks **Magnesium (`Mg`)** and **Calcium (`Ca`)** (the classic PK-booster mistake!).
 - **Excess Phosphorus (`P`)** → precipitates **Zinc (`Zn`)**, **Iron (`Fe`)**, and **Calcium (`Ca`)**. In a controlled kraut trial, just `25 ppm` (mg/L) elemental `P` in continuous liquid feed was already enough for maximum yield and cannabinoid content — `50` and `75 ppm` added no yield, only far more `P` in the runoff. Mega-dosing `150+ ppm P` therefore only adds salt load.
@@ -134,14 +132,14 @@ Check your local municipal water report (or measure starting EC):
 
 ## How KrautControl Helps
 
-- **Live Reservoir Telemetry & Drift Alerts:** Link optional `EC`, `pH`, and `water_temperature` sensors on any Irrigation Zone subentry to monitor trends and receive automatic **Reservoir EC/pH/temp drift** alerts (`0.4–3.2 mS/cm`, `pH 5.4–6.8`, `16–24 °C`).
+- **Live Reservoir Telemetry & Drift Alerts:** Link optional `EC`, `pH`, and water temperature sensors on any Irrigation Zone subentry for read-only trend monitoring (no automated dosing) and automatic **Reservoir EC/pH/temp drift** alerts (`0.4–3.2 mS/cm`, `pH 5.4–6.8`, `16–24 °C`).
 - **VPD-Protected Calcium Transport:** Because Calcium travels exclusively through xylem transpiration, holding Leaf VPD inside KrautControl's target window directly prevents VPD-induced calcium tip burn.
 
 ## Scientific References
 
 - Marschner, P. (Ed.). (2012). *Marschner's Mineral Nutrition of Higher Plants* (3rd ed.). Academic Press. *(Phloem mobility vs. immobility of macro- and micronutrients, rhizosphere pH availability, and xylem-only calcium transport.)*
 - Bugbee, B. (2004). *Nutrient Management in Recirculating Hydroponic Culture*. Acta Horticulturae, 648, 99–112. DOI: [10.17660/ActaHortic.2004.648.12](https://doi.org/10.17660/ActaHortic.2004.648.12). *(Mass-balance mineral nutrition, EC/pH stability, and avoiding excessive phosphorus accumulation.)*
-- Mulder, D. (1953). *Les éléments mineurs en culture fruitière*. Convegno Nazionale di Frutticoltura, Ferrara. *(Foundational framework for mineral antagonisms and synergisms — "Mulder's Chart".)*
+- Mulder, D. (1953). *Les éléments mineurs en culture fruitière*. Convegno Nazionale di Frutticoltura, Ferrara. *(Foundational framework for mineral antagonisms and synergisms — “Mulder’s Chart”.)*
 - Westmoreland, F. M., & Bugbee, B. (2022). *Sustainable Ca…is Nutrition: Elevated root-zone phosphorus significantly increases leachate P and does not improve yield or quality*. Frontiers in Plant Science, 13, 1015652. DOI: [10.3389/fpls.2022.1015652](https://doi.org/10.3389/fpls.2022.1015652). *(`25 mg/L` P was sufficient for maximum yield and quality; `50–75 mg/L` only increased P leaching.)*
 - Bevan, L., Jones, M., & Zheng, Y. (2021). *Optimisation of Nitrogen, Phosphorus, and Potassium for Soilless Production of Ca…is sativa in the Flowering Stage Using Response Surface Analysis*. Frontiers in Plant Science, 12, 764103. DOI: [10.3389/fpls.2021.764103](https://doi.org/10.3389/fpls.2021.764103). *(Response-surface dose-response curves for flowering N, P, and K in soilless media.)*
 - Saloner, A., & Bernstein, N. (2022). *Effect of Potassium (K) Supply on Cannabinoids, Terpenoids and Plant Function in Medical Ca…is*. Agronomy, 12(5), 1242. DOI: [10.3390/agronomy12051242](https://doi.org/10.3390/agronomy12051242). *(Optimal flowering potassium range vs. excessive K antagonizing Ca/Mg without extra yield.)*

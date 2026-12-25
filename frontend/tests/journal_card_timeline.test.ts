@@ -446,7 +446,7 @@ describe("Lit Journal sparse payloads, default labels, and bare items", () => {
       assert.ok(root.querySelector(".jr-gallery-wrap .jr-thumb-placeholder"));
       (root.querySelector('[data-open-timelapse="true"]') as HTMLButtonElement).click();
       await settle(card);
-      assert.ok((root.querySelector("#jr-lb-title")?.textContent || "").includes("Run Timelapse"));
+      assert.ok((root.querySelector("#jr-lb-title")?.textContent || "").includes("Run timelapse"));
       (root.querySelector('[data-close-lightbox="true"]') as HTMLButtonElement).click();
       await settle(card);
 

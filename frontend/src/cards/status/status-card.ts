@@ -482,7 +482,7 @@ export class KrautControlStatusCard extends LitElement {
       }
     } catch (err) {
       if (seq !== this._hydrateSeq) return;
-      this._hydrateError = extractHaErrorMessage(err);
+      this._hydrateError = extractHaErrorMessage(err, undefined, this._resolvedLang());
       this._hydrateRetryAfterMs = Date.now() + 15000;
     } finally {
       if (seq === this._hydrateSeq) {
@@ -532,7 +532,7 @@ export class KrautControlStatusCard extends LitElement {
       showToast(t.resumed_toast, { host: this, kind: "success" });
     } catch (err) {
       if (seq !== this._actionSeq) return;
-      this._error = `${t.resume_error} ${extractHaErrorMessage(err)}`;
+      this._error = `${t.resume_error} ${extractHaErrorMessage(err, undefined, this._resolvedLang())}`;
     } finally {
       if (seq === this._actionSeq) {
         this._busy = false;
@@ -564,7 +564,7 @@ export class KrautControlStatusCard extends LitElement {
       });
     } catch (err) {
       if (seq !== this._actionSeq) return;
-      this._error = `${t.action_hint_error} ${extractHaErrorMessage(err)}`;
+      this._error = `${t.action_hint_error} ${extractHaErrorMessage(err, undefined, this._resolvedLang())}`;
     } finally {
       if (seq === this._actionSeq) {
         this._hintBusy = false;

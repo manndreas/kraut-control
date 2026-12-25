@@ -719,7 +719,7 @@ test("kraut-control-overview-card handles drying mode, timers, error retry, empt
   assert.ok(timerBtn);
   assert.ok(card.shadowRoot?.querySelector('[data-paused-count="1"]'));
   const dryingMeta = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-meta="drying"]');
-  assert.ok(dryingMeta?.textContent?.includes("60/60 · 14/24 h"));
+  assert.ok(dryingMeta?.textContent?.includes("60/60 · 14/24\u00a0Std."));
   const vpdTile = card.shadowRoot?.querySelector('[data-kpi="vpd"]');
   assert.ok(vpdTile?.textContent?.includes("Überwacht"));
 

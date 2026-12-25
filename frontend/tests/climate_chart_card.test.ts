@@ -366,7 +366,7 @@ test("Lit Climate Chart card renders tabs with live values, day/night temp bands
   (root.querySelector('button.cc-tab[data-metric="rh"]') as HTMLButtonElement).click();
   await settle(el);
   assert.ok(root.querySelector("line.cc-hard-max-line"));
-  assert.ok(root.querySelector(".cc-legend")?.textContent?.includes("Schimmel- / AKF-Grenze"));
+  assert.ok(root.querySelector(".cc-legend")?.textContent?.includes("Schimmel-/AKF-Grenze"));
 
   (root.querySelector('button.cc-range-btn[data-range="7d"]') as HTMLButtonElement).click();
   await settle(el);
@@ -860,7 +860,7 @@ test("Lit Climate Chart card prevents cross-metric flash, clears tooltip on blur
     });
     await vi.advanceTimersByTimeAsync(10);
     await el.updateComplete;
-    assert.ok(el.shadowRoot!.textContent!.includes("Lade Klimaverlauf"));
+    assert.ok(el.shadowRoot!.textContent!.includes("Klimaverlauf wird geladen"));
 
     el.hass = {
       language: "de",

@@ -887,7 +887,7 @@
                   }),
                   dict({
                     'detail_attribute': 'detail',
-                    'entity': 'binary_sensor.basement_room_room_mold_condensation_risk',
+                    'entity': 'binary_sensor.basement_room_condensation_mold_risk',
                     'kind': 'lung_room_mold_risk',
                     'navigation_path': 'lung-rooms',
                     'severity': 'error',
@@ -900,7 +900,7 @@
                   }),
                   dict({
                     'context': 'Cure Jar 1',
-                    'entity': 'binary_sensor.cure_jar_1_burp_jar_needed',
+                    'entity': 'binary_sensor.cure_jar_1_burp_needed',
                     'kind': 'curing_burp_needed',
                     'severity': 'warning',
                   }),
@@ -1224,7 +1224,7 @@
                 'type': 'custom:kraut-control-climate-chart-card',
               }),
               dict({
-                'heading': 'Irrigation & Substrate',
+                'heading': 'Irrigation & substrate',
                 'heading_style': 'title',
                 'icon': 'mdi:watering-can-outline',
                 'type': 'heading',
@@ -1262,7 +1262,7 @@
                 'type': 'custom:kraut-control-light-cycle-card',
               }),
               dict({
-                'heading': 'Drying & Curing',
+                'heading': 'Drying & curing',
                 'heading_style': 'title',
                 'icon': 'mdi:bottle-tonic-outline',
                 'type': 'heading',
@@ -1295,7 +1295,7 @@
           dict({
             'cards': list([
               dict({
-                'heading': 'Grow Journal & Timeline',
+                'heading': 'Grow Journal & timeline',
                 'heading_style': 'title',
                 'icon': 'mdi:notebook-edit-outline',
                 'type': 'heading',
@@ -1317,7 +1317,7 @@
           dict({
             'cards': list([
               dict({
-                'heading': 'Run & Maintenance',
+                'heading': 'Run & maintenance',
                 'heading_style': 'title',
                 'icon': 'mdi:chart-box-outline',
                 'type': 'heading',
@@ -1333,7 +1333,7 @@
                 'type': 'custom:kraut-control-run-card',
               }),
               dict({
-                'heading': 'Field Guide · Phase Tip',
+                'heading': 'Field Guide · Phase tip',
                 'heading_style': 'title',
                 'icon': 'mdi:book-open-page-variant-outline',
                 'tap_action': dict({
@@ -1362,7 +1362,7 @@
               dict({
                 'entities': list([
                   'sensor.snapshot_growbox_controller_status',
-                  'sensor.basement_room_room_status',
+                  'sensor.basement_room_status',
                   'sensor.main_bed_irrigation_status',
                 ]),
                 'grid_options': dict({
@@ -1377,7 +1377,7 @@
           }),
         ]),
         'subview': True,
-        'title': 'Snapshot Growbox · Run & Journal',
+        'title': 'Snapshot Growbox · Run & journal',
         'type': 'sections',
       }),
       dict({
@@ -1389,7 +1389,7 @@
           dict({
             'cards': list([
               dict({
-                'heading': 'Regulated Devices',
+                'heading': 'Regulated devices',
                 'heading_style': 'title',
                 'icon': 'mdi:devices',
                 'type': 'heading',
@@ -1412,7 +1412,7 @@
           }),
         ]),
         'subview': True,
-        'title': 'Snapshot Growbox · Devices & Control',
+        'title': 'Snapshot Growbox · Devices & control',
         'type': 'sections',
       }),
       dict({
@@ -1423,7 +1423,7 @@
           dict({
             'cards': list([
               dict({
-                'heading': 'Room Status',
+                'heading': 'Room status',
                 'heading_style': 'title',
                 'icon': 'mdi:home-thermometer-outline',
                 'type': 'heading',
@@ -1432,13 +1432,13 @@
                 'alerts': list([
                   dict({
                     'detail_attribute': 'detail',
-                    'entity': 'binary_sensor.basement_room_room_mold_condensation_risk',
+                    'entity': 'binary_sensor.basement_room_condensation_mold_risk',
                     'kind': 'lung_room_mold_risk',
                     'severity': 'error',
                   }),
                 ]),
-                'context_subtitle': 'Tents: Snapshot Growbox',
-                'entity': 'sensor.basement_room_room_status',
+                'context_subtitle': 'Growboxes: Snapshot Growbox',
+                'entity': 'sensor.basement_room_status',
                 'field_guide_path': 'field-guide',
                 'grid_options': dict({
                   'columns': 'full',
@@ -1453,14 +1453,14 @@
           dict({
             'cards': list([
               dict({
-                'heading': 'Room Climate & History',
+                'heading': 'Room climate & history',
                 'heading_style': 'title',
                 'icon': 'mdi:thermometer-lines',
                 'type': 'heading',
               }),
               dict({
                 'detail': 2,
-                'entity': 'sensor.basement_room_room_temperature',
+                'entity': 'sensor.basement_room_temperature',
                 'graph': 'line',
                 'grid_options': dict({
                   'columns': 6,
@@ -1472,7 +1472,7 @@
               }),
               dict({
                 'detail': 2,
-                'entity': 'sensor.basement_room_room_humidity',
+                'entity': 'sensor.basement_room_humidity',
                 'graph': 'line',
                 'grid_options': dict({
                   'columns': 6,
@@ -1483,25 +1483,25 @@
                 'type': 'sensor',
               }),
               dict({
-                'entity': 'sensor.basement_room_room_vpd',
+                'entity': 'sensor.basement_room_air_vpd',
                 'grid_options': dict({
                   'columns': 6,
                   'rows': 'auto',
                 }),
-                'name': 'Room VPD',
+                'name': 'Air VPD',
                 'type': 'tile',
               }),
               dict({
-                'entity': 'sensor.basement_room_room_dew_point',
+                'entity': 'sensor.basement_room_dew_point',
                 'grid_options': dict({
                   'columns': 6,
                   'rows': 'auto',
                 }),
-                'name': 'Room dew point',
+                'name': 'Dew point',
                 'type': 'tile',
               }),
               dict({
-                'entity': 'sensor.basement_room_room_absolute_humidity',
+                'entity': 'sensor.basement_room_absolute_humidity',
                 'grid_options': dict({
                   'columns': 6,
                   'rows': 'auto',
@@ -1531,7 +1531,7 @@
               }),
               dict({
                 'entities': list([
-                  'sensor.basement_room_room_status',
+                  'sensor.basement_room_status',
                 ]),
                 'grid_options': dict({
                   'columns': 'full',
@@ -1600,7 +1600,7 @@
                     ]),
                     'names': dict({
                       'de': 'Sämling / Steckling',
-                      'en': 'Seedling / Clone',
+                      'en': 'Seedling / clone',
                     }),
                     'night_temp_c': list([
                       21.5,
@@ -1646,7 +1646,7 @@
                     ]),
                     'names': dict({
                       'de': 'Frühe Vegi',
-                      'en': 'Early Veg',
+                      'en': 'Early veg',
                     }),
                     'night_temp_c': list([
                       21.0,
@@ -1692,7 +1692,7 @@
                     ]),
                     'names': dict({
                       'de': 'Späte Vegi',
-                      'en': 'Late Veg',
+                      'en': 'Late veg',
                     }),
                     'night_temp_c': list([
                       20.5,
@@ -1738,7 +1738,7 @@
                     ]),
                     'names': dict({
                       'de': 'Stretch / Übergang',
-                      'en': 'Stretch / Transition',
+                      'en': 'Stretch / transition',
                     }),
                     'night_temp_c': list([
                       22.0,
@@ -1786,8 +1786,8 @@
                       1.4,
                     ]),
                     'names': dict({
-                      'de': 'Frühe / Mittlere Blüte',
-                      'en': 'Early / Mid Flower',
+                      'de': 'Frühe / mittlere Blüte',
+                      'en': 'Early / mid flower',
                     }),
                     'night_temp_c': list([
                       20.0,
@@ -1836,7 +1836,7 @@
                     ]),
                     'names': dict({
                       'de': 'Späte Blüte / Reife',
-                      'en': 'Late Flower / Ripening',
+                      'en': 'Late flower / ripening',
                     }),
                     'night_temp_c': list([
                       18.0,
@@ -1916,7 +1916,7 @@
                     'leaf_vpd_kpa': None,
                     'names': dict({
                       'de': 'Curing / Standby',
-                      'en': 'Curing / Standby',
+                      'en': 'Curing / standby',
                     }),
                     'night_temp_c': list([
                       17.0,
@@ -2024,7 +2024,7 @@
                             'advisor_status_label': '',
                             'detail': '',
                             'importance': 'situational',
-                            'importance_label': 'Bedarf',
+                            'importance_label': 'Bei Bedarf',
                             'label': 'Befeuchtung',
                             'subsystem': 'humidification',
                             'tier': 'none',
@@ -2036,7 +2036,7 @@
                             'advisor_status_label': '',
                             'detail': '',
                             'importance': 'situational',
-                            'importance_label': 'Bedarf',
+                            'importance_label': 'Bei Bedarf',
                             'label': 'Heizung',
                             'subsystem': 'heating',
                             'tier': 'none',
@@ -2048,7 +2048,7 @@
                             'advisor_status_label': '',
                             'detail': '',
                             'importance': 'situational',
-                            'importance_label': 'Bedarf',
+                            'importance_label': 'Bei Bedarf',
                             'label': 'Kühlung',
                             'subsystem': 'cooling',
                             'tier': 'none',
@@ -2060,7 +2060,7 @@
                             'advisor_status_label': '',
                             'detail': '1 Zone(n) · Pulse & Soak VWC',
                             'importance': 'optional',
-                            'importance_label': 'Komfort',
+                            'importance_label': 'Optional',
                             'label': 'Bewässerung',
                             'subsystem': 'irrigation',
                             'tier': 'variable',
@@ -2072,7 +2072,7 @@
                           dict({
                             'code': 'add_leak_sensor',
                             'priority': 'P0',
-                            'reason': 'Aktive Bewässerung läuft ohne verknüpften Wasserlecksensor – ein günstiger Bodensensor schaltet sofortigen P0-Pumpen-/Ventilstopp frei.',
+                            'reason': 'Aktive Bewässerung ist ohne verknüpften Wasserlecksensor konfiguriert – ein günstiger Boden-Lecksensor schaltet sofortigen P0-Pumpen-/Ventilstopp frei.',
                             'title': 'Boden-Wasserlecksensor (P0-Flutschutz)',
                           }),
                         ]),
@@ -2095,7 +2095,7 @@
                           dict({
                             'advisor_status': '',
                             'advisor_status_label': '',
-                            'detail': 'Carbon cap',
+                            'detail': 'Carbon-filter guard',
                             'importance': 'core',
                             'importance_label': 'Core',
                             'label': 'Exhaust',
@@ -2122,7 +2122,7 @@
                             'detail': 'Power / kWh, Outdoor',
                             'importance': 'core',
                             'importance_label': 'Core',
-                            'label': 'Safety & Sensors',
+                            'label': 'Safety & sensors',
                             'recommendation_code': 'add_leak_sensor',
                             'subsystem': 'safety_sensors',
                             'tier': 'passive',
@@ -2206,7 +2206,7 @@
                           dict({
                             'code': 'add_leak_sensor',
                             'priority': 'P0',
-                            'reason': 'Active irrigation is configured without a linked leak sensor — adding an inexpensive floor moisture probe unlocks instant P0 pump/valve cutoffs.',
+                            'reason': 'Active irrigation is configured without a linked leak sensor — adding an inexpensive floor water-leak sensor unlocks instant P0 pump/valve cutoffs.',
                             'title': 'Floor water-leak sensor (P0 flood safety)',
                           }),
                         ]),
@@ -2242,7 +2242,7 @@
                     'lights_on_delay_min': 30,
                     'names': dict({
                       'de': 'Standard-Erde',
-                      'en': 'Standard Soil',
+                      'en': 'Standard soil',
                     }),
                     'pulse_seconds': 20,
                     'soak_minutes': 5,
@@ -2259,13 +2259,13 @@
                     ]),
                     'i18n': dict({
                       'de': dict({
-                        'ec_flower': 'Wasser / Organisch',
-                        'ec_veg': 'Wasser / Organisch',
+                        'ec_flower': 'Wasser / organisch',
+                        'ec_veg': 'Wasser / organisch',
                         'ph_range': '6,2–6,8',
                       }),
                       'en': dict({
-                        'ec_flower': 'Water / Organic',
-                        'ec_veg': 'Water / Organic',
+                        'ec_flower': 'Water / organic',
+                        'ec_veg': 'Water / organic',
                         'ph_range': '6.2–6.8',
                       }),
                     }),
@@ -2303,8 +2303,8 @@
                     'lights_off_cutoff_min': 180,
                     'lights_on_delay_min': 90,
                     'names': dict({
-                      'de': 'Coco / Steinwolle',
-                      'en': 'Coco / Rockwool',
+                      'de': 'Kokos / Steinwolle',
+                      'en': 'Coco / rockwool',
                     }),
                     'pulse_seconds': 12,
                     'soak_minutes': 4,
@@ -2328,13 +2328,13 @@
                         dict({
                           'burp_threshold': 64.0,
                           'name': 'Cure Jar 1',
-                          'rh': 'sensor.cure_jar_1_jar_humidity',
+                          'rh': 'sensor.cure_jar_1_humidity',
                         }),
                       ]),
                       'phase': 'select.snapshot_growbox_growth_phase',
                       'rh': 'sensor.snapshot_growbox_canopy_humidity',
-                      'room_rh': 'sensor.basement_room_room_humidity',
-                      'room_temp': 'sensor.basement_room_room_temperature',
+                      'room_rh': 'sensor.basement_room_humidity',
+                      'room_temp': 'sensor.basement_room_temperature',
                       'status': 'sensor.snapshot_growbox_controller_status',
                       'temp': 'sensor.snapshot_growbox_canopy_temperature',
                       'vpd': 'sensor.snapshot_growbox_leaf_vpd',
@@ -2435,7 +2435,7 @@
     ]),
   })
 # ---
-# name: test_platform_entity_snapshots[binary_sensor][binary_sensor.basement_room_room_mold_condensation_risk-entry]
+# name: test_platform_entity_snapshots[binary_sensor][binary_sensor.basement_room_condensation_mold_risk-entry]
   EntityRegistryEntrySnapshot({
     'aliases': list([
       None,
@@ -2449,7 +2449,7 @@
     'disabled_by': None,
     'domain': 'binary_sensor',
     'entity_category': None,
-    'entity_id': 'binary_sensor.basement_room_room_mold_condensation_risk',
+    'entity_id': 'binary_sensor.basement_room_condensation_mold_risk',
     'has_entity_name': True,
     'hidden_by': None,
     'icon': None,
@@ -2457,12 +2457,12 @@
     'labels': set({
     }),
     'name': None,
-    'object_id_base': 'Room mold / condensation risk',
+    'object_id_base': 'Condensation / mold risk',
     'options': dict({
     }),
     'original_device_class': <BinarySensorDeviceClass.PROBLEM: 'problem'>,
     'original_icon': None,
-    'original_name': 'Room mold / condensation risk',
+    'original_name': 'Condensation / mold risk',
     'platform': 'kraut_control',
     'previous_unique_id': None,
     'suggested_object_id': None,
@@ -2472,24 +2472,24 @@
     'unit_of_measurement': None,
   })
 # ---
-# name: test_platform_entity_snapshots[binary_sensor][binary_sensor.basement_room_room_mold_condensation_risk-state]
+# name: test_platform_entity_snapshots[binary_sensor][binary_sensor.basement_room_condensation_mold_risk-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
       'detail': '',
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'problem',
-      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Basement Room Room mold / condensation risk',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Basement Room Condensation / mold risk',
       'max_rh_pct': 62.0,
       'relative_humidity_pct': 48.0,
     }),
     'context': <ANY>,
-    'entity_id': 'binary_sensor.basement_room_room_mold_condensation_risk',
+    'entity_id': 'binary_sensor.basement_room_condensation_mold_risk',
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
     'state': 'off',
   })
 # ---
-# name: test_platform_entity_snapshots[binary_sensor][binary_sensor.cure_jar_1_burp_jar_needed-entry]
+# name: test_platform_entity_snapshots[binary_sensor][binary_sensor.cure_jar_1_burp_needed-entry]
   EntityRegistryEntrySnapshot({
     'aliases': list([
       None,
@@ -2503,7 +2503,7 @@
     'disabled_by': None,
     'domain': 'binary_sensor',
     'entity_category': None,
-    'entity_id': 'binary_sensor.cure_jar_1_burp_jar_needed',
+    'entity_id': 'binary_sensor.cure_jar_1_burp_needed',
     'has_entity_name': True,
     'hidden_by': None,
     'icon': None,
@@ -2511,12 +2511,12 @@
     'labels': set({
     }),
     'name': None,
-    'object_id_base': 'Burp jar needed',
+    'object_id_base': 'Burp needed',
     'options': dict({
     }),
     'original_device_class': <BinarySensorDeviceClass.PROBLEM: 'problem'>,
     'original_icon': None,
-    'original_name': 'Burp jar needed',
+    'original_name': 'Burp needed',
     'platform': 'kraut_control',
     'previous_unique_id': None,
     'suggested_object_id': None,
@@ -2526,14 +2526,14 @@
     'unit_of_measurement': None,
   })
 # ---
-# name: test_platform_entity_snapshots[binary_sensor][binary_sensor.cure_jar_1_burp_jar_needed-state]
+# name: test_platform_entity_snapshots[binary_sensor][binary_sensor.cure_jar_1_burp_needed-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'problem',
-      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Cure Jar 1 Burp jar needed',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Cure Jar 1 Burp needed',
     }),
     'context': <ANY>,
-    'entity_id': 'binary_sensor.cure_jar_1_burp_jar_needed',
+    'entity_id': 'binary_sensor.cure_jar_1_burp_needed',
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
@@ -2971,7 +2971,7 @@
     'state': 'on',
   })
 # ---
-# name: test_platform_entity_snapshots[binary_sensor][binary_sensor.snapshot_growbox_phase_plan_end_reached-entry]
+# name: test_platform_entity_snapshots[binary_sensor][binary_sensor.snapshot_growbox_planned_phase_end_reached-entry]
   EntityRegistryEntrySnapshot({
     'aliases': list([
       None,
@@ -2985,7 +2985,7 @@
     'disabled_by': None,
     'domain': 'binary_sensor',
     'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
-    'entity_id': 'binary_sensor.snapshot_growbox_phase_plan_end_reached',
+    'entity_id': 'binary_sensor.snapshot_growbox_planned_phase_end_reached',
     'has_entity_name': True,
     'hidden_by': None,
     'icon': None,
@@ -2993,12 +2993,12 @@
     'labels': set({
     }),
     'name': None,
-    'object_id_base': 'Phase plan end reached',
+    'object_id_base': 'Planned phase end reached',
     'options': dict({
     }),
     'original_device_class': None,
     'original_icon': None,
-    'original_name': 'Phase plan end reached',
+    'original_name': 'Planned phase end reached',
     'platform': 'kraut_control',
     'previous_unique_id': None,
     'suggested_object_id': None,
@@ -3008,11 +3008,11 @@
     'unit_of_measurement': None,
   })
 # ---
-# name: test_platform_entity_snapshots[binary_sensor][binary_sensor.snapshot_growbox_phase_plan_end_reached-state]
+# name: test_platform_entity_snapshots[binary_sensor][binary_sensor.snapshot_growbox_planned_phase_end_reached-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
       'active_phase': 'early_flower',
-      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Phase plan end reached',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Planned phase end reached',
       'overdue_days': 0,
       'phase_day': 21,
       'phase_plan': dict({
@@ -3027,7 +3027,7 @@
       'planned_days': 21,
     }),
     'context': <ANY>,
-    'entity_id': 'binary_sensor.snapshot_growbox_phase_plan_end_reached',
+    'entity_id': 'binary_sensor.snapshot_growbox_planned_phase_end_reached',
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
@@ -3307,12 +3307,12 @@
     'labels': set({
     }),
     'name': None,
-    'object_id_base': 'Resume autopilot',
+    'object_id_base': 'Resume Autopilot',
     'options': dict({
     }),
     'original_device_class': None,
     'original_icon': None,
-    'original_name': 'Resume autopilot',
+    'original_name': 'Resume Autopilot',
     'platform': 'kraut_control',
     'previous_unique_id': None,
     'suggested_object_id': None,
@@ -3325,7 +3325,7 @@
 # name: test_platform_entity_snapshots[button][button.snapshot_growbox_resume_autopilot-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
-      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Resume autopilot',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Resume Autopilot',
     }),
     'context': <ANY>,
     'entity_id': 'button.snapshot_growbox_resume_autopilot',
@@ -3408,7 +3408,7 @@
     'state': 'auto',
   })
 # ---
-# name: test_platform_entity_snapshots[number][number.basement_room_maximum_room_comfort_temperature-entry]
+# name: test_platform_entity_snapshots[number][number.basement_room_maximum_comfort_temperature-entry]
   EntityRegistryEntrySnapshot({
     'aliases': list([
       None,
@@ -3427,7 +3427,7 @@
     'disabled_by': None,
     'domain': 'number',
     'entity_category': <EntityCategory.CONFIG: 'config'>,
-    'entity_id': 'number.basement_room_maximum_room_comfort_temperature',
+    'entity_id': 'number.basement_room_maximum_comfort_temperature',
     'has_entity_name': True,
     'hidden_by': None,
     'icon': None,
@@ -3435,12 +3435,12 @@
     'labels': set({
     }),
     'name': None,
-    'object_id_base': 'Maximum room comfort temperature',
+    'object_id_base': 'Maximum comfort temperature',
     'options': dict({
     }),
     'original_device_class': <NumberDeviceClass.TEMPERATURE: 'temperature'>,
     'original_icon': None,
-    'original_name': 'Maximum room comfort temperature',
+    'original_name': 'Maximum comfort temperature',
     'platform': 'kraut_control',
     'previous_unique_id': None,
     'suggested_object_id': None,
@@ -3450,11 +3450,11 @@
     'unit_of_measurement': <UnitOfTemperature.CELSIUS: '°C'>,
   })
 # ---
-# name: test_platform_entity_snapshots[number][number.basement_room_maximum_room_comfort_temperature-state]
+# name: test_platform_entity_snapshots[number][number.basement_room_maximum_comfort_temperature-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'temperature',
-      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Basement Room Maximum room comfort temperature',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Basement Room Maximum comfort temperature',
       <NumberEntityCapabilityAttribute.MAX: 'max'>: 32.0,
       <NumberEntityCapabilityAttribute.MIN: 'min'>: 16.0,
       <NumberEntityCapabilityAttribute.MODE: 'mode'>: <NumberMode.BOX: 'box'>,
@@ -3462,14 +3462,14 @@
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: <UnitOfTemperature.CELSIUS: '°C'>,
     }),
     'context': <ANY>,
-    'entity_id': 'number.basement_room_maximum_room_comfort_temperature',
+    'entity_id': 'number.basement_room_maximum_comfort_temperature',
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
     'state': '26.0',
   })
 # ---
-# name: test_platform_entity_snapshots[number][number.basement_room_minimum_room_comfort_temperature-entry]
+# name: test_platform_entity_snapshots[number][number.basement_room_minimum_comfort_temperature-entry]
   EntityRegistryEntrySnapshot({
     'aliases': list([
       None,
@@ -3488,7 +3488,7 @@
     'disabled_by': None,
     'domain': 'number',
     'entity_category': <EntityCategory.CONFIG: 'config'>,
-    'entity_id': 'number.basement_room_minimum_room_comfort_temperature',
+    'entity_id': 'number.basement_room_minimum_comfort_temperature',
     'has_entity_name': True,
     'hidden_by': None,
     'icon': None,
@@ -3496,12 +3496,12 @@
     'labels': set({
     }),
     'name': None,
-    'object_id_base': 'Minimum room comfort temperature',
+    'object_id_base': 'Minimum comfort temperature',
     'options': dict({
     }),
     'original_device_class': <NumberDeviceClass.TEMPERATURE: 'temperature'>,
     'original_icon': None,
-    'original_name': 'Minimum room comfort temperature',
+    'original_name': 'Minimum comfort temperature',
     'platform': 'kraut_control',
     'previous_unique_id': None,
     'suggested_object_id': None,
@@ -3511,11 +3511,11 @@
     'unit_of_measurement': <UnitOfTemperature.CELSIUS: '°C'>,
   })
 # ---
-# name: test_platform_entity_snapshots[number][number.basement_room_minimum_room_comfort_temperature-state]
+# name: test_platform_entity_snapshots[number][number.basement_room_minimum_comfort_temperature-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'temperature',
-      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Basement Room Minimum room comfort temperature',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Basement Room Minimum comfort temperature',
       <NumberEntityCapabilityAttribute.MAX: 'max'>: 26.0,
       <NumberEntityCapabilityAttribute.MIN: 'min'>: 12.0,
       <NumberEntityCapabilityAttribute.MODE: 'mode'>: <NumberMode.BOX: 'box'>,
@@ -3523,14 +3523,14 @@
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: <UnitOfTemperature.CELSIUS: '°C'>,
     }),
     'context': <ANY>,
-    'entity_id': 'number.basement_room_minimum_room_comfort_temperature',
+    'entity_id': 'number.basement_room_minimum_comfort_temperature',
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
     'state': '16.0',
   })
 # ---
-# name: test_platform_entity_snapshots[number][number.basement_room_room_mold_ceiling_max_rh-entry]
+# name: test_platform_entity_snapshots[number][number.basement_room_mold_ceiling_max_rh-entry]
   EntityRegistryEntrySnapshot({
     'aliases': list([
       None,
@@ -3549,7 +3549,7 @@
     'disabled_by': None,
     'domain': 'number',
     'entity_category': <EntityCategory.CONFIG: 'config'>,
-    'entity_id': 'number.basement_room_room_mold_ceiling_max_rh',
+    'entity_id': 'number.basement_room_mold_ceiling_max_rh',
     'has_entity_name': True,
     'hidden_by': None,
     'icon': None,
@@ -3557,12 +3557,12 @@
     'labels': set({
     }),
     'name': None,
-    'object_id_base': 'Room mold ceiling (max RH)',
+    'object_id_base': 'Mold ceiling (max RH)',
     'options': dict({
     }),
     'original_device_class': None,
     'original_icon': None,
-    'original_name': 'Room mold ceiling (max RH)',
+    'original_name': 'Mold ceiling (max RH)',
     'platform': 'kraut_control',
     'previous_unique_id': None,
     'suggested_object_id': None,
@@ -3572,10 +3572,10 @@
     'unit_of_measurement': '%',
   })
 # ---
-# name: test_platform_entity_snapshots[number][number.basement_room_room_mold_ceiling_max_rh-state]
+# name: test_platform_entity_snapshots[number][number.basement_room_mold_ceiling_max_rh-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
-      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Basement Room Room mold ceiling (max RH)',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Basement Room Mold ceiling (max RH)',
       <NumberEntityCapabilityAttribute.MAX: 'max'>: 75.0,
       <NumberEntityCapabilityAttribute.MIN: 'min'>: 45.0,
       <NumberEntityCapabilityAttribute.MODE: 'mode'>: <NumberMode.SLIDER: 'slider'>,
@@ -3583,7 +3583,7 @@
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: '%',
     }),
     'context': <ANY>,
-    'entity_id': 'number.basement_room_room_mold_ceiling_max_rh',
+    'entity_id': 'number.basement_room_mold_ceiling_max_rh',
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
@@ -4635,7 +4635,7 @@
     'state': 'autopilot',
   })
 # ---
-# name: test_platform_entity_snapshots[sensor][sensor.basement_room_room_absolute_humidity-entry]
+# name: test_platform_entity_snapshots[sensor][sensor.basement_room_absolute_humidity-entry]
   EntityRegistryEntrySnapshot({
     'aliases': list([
       None,
@@ -4651,7 +4651,7 @@
     'disabled_by': None,
     'domain': 'sensor',
     'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
-    'entity_id': 'sensor.basement_room_room_absolute_humidity',
+    'entity_id': 'sensor.basement_room_absolute_humidity',
     'has_entity_name': True,
     'hidden_by': None,
     'icon': None,
@@ -4659,7 +4659,7 @@
     'labels': set({
     }),
     'name': None,
-    'object_id_base': 'Room absolute humidity',
+    'object_id_base': 'Absolute humidity',
     'options': dict({
       'sensor': dict({
         'suggested_display_precision': 2,
@@ -4667,7 +4667,7 @@
     }),
     'original_device_class': <SensorDeviceClass.ABSOLUTE_HUMIDITY: 'absolute_humidity'>,
     'original_icon': None,
-    'original_name': 'Room absolute humidity',
+    'original_name': 'Absolute humidity',
     'platform': 'kraut_control',
     'previous_unique_id': None,
     'suggested_object_id': None,
@@ -4677,23 +4677,23 @@
     'unit_of_measurement': 'g/m³',
   })
 # ---
-# name: test_platform_entity_snapshots[sensor][sensor.basement_room_room_absolute_humidity-state]
+# name: test_platform_entity_snapshots[sensor][sensor.basement_room_absolute_humidity-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'absolute_humidity',
-      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Basement Room Room absolute humidity',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Basement Room Absolute humidity',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: 'g/m³',
     }),
     'context': <ANY>,
-    'entity_id': 'sensor.basement_room_room_absolute_humidity',
+    'entity_id': 'sensor.basement_room_absolute_humidity',
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
     'state': '8.775',
   })
 # ---
-# name: test_platform_entity_snapshots[sensor][sensor.basement_room_room_dew_point-entry]
+# name: test_platform_entity_snapshots[sensor][sensor.basement_room_air_vpd-entry]
   EntityRegistryEntrySnapshot({
     'aliases': list([
       None,
@@ -4709,7 +4709,7 @@
     'disabled_by': None,
     'domain': 'sensor',
     'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
-    'entity_id': 'sensor.basement_room_room_dew_point',
+    'entity_id': 'sensor.basement_room_air_vpd',
     'has_entity_name': True,
     'hidden_by': None,
     'icon': None,
@@ -4717,7 +4717,65 @@
     'labels': set({
     }),
     'name': None,
-    'object_id_base': 'Room dew point',
+    'object_id_base': 'Air VPD',
+    'options': dict({
+      'sensor': dict({
+        'suggested_display_precision': 2,
+      }),
+    }),
+    'original_device_class': <SensorDeviceClass.PRESSURE: 'pressure'>,
+    'original_icon': None,
+    'original_name': 'Air VPD',
+    'platform': 'kraut_control',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'lung_room_vpd',
+    'unique_id': '01KRAUTSNAPSHOTENTRY000000_01KRAUTSNAPSUBLUNG00000000_lung_room_vpd',
+    'unit_of_measurement': <UnitOfPressure.KPA: 'kPa'>,
+  })
+# ---
+# name: test_platform_entity_snapshots[sensor][sensor.basement_room_air_vpd-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'pressure',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Basement Room Air VPD',
+      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
+      <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: <UnitOfPressure.KPA: 'kPa'>,
+    }),
+    'context': <ANY>,
+    'entity_id': 'sensor.basement_room_air_vpd',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': '1.2906',
+  })
+# ---
+# name: test_platform_entity_snapshots[sensor][sensor.basement_room_dew_point-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': dict({
+      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
+    }),
+    'config_entry_id': <ANY>,
+    'config_subentry_id': <ConfigSubentry subentry_type='lung_room' title='Basement Room'>,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kraut_control', '01KRAUTSNAPSHOTENTRY000000_01KRAUTSNAPSUBLUNG00000000')]>,
+    'disabled_by': None,
+    'domain': 'sensor',
+    'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
+    'entity_id': 'sensor.basement_room_dew_point',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Dew point',
     'options': dict({
       'sensor': dict({
         'suggested_display_precision': 1,
@@ -4725,7 +4783,7 @@
     }),
     'original_device_class': <SensorDeviceClass.TEMPERATURE: 'temperature'>,
     'original_icon': None,
-    'original_name': 'Room dew point',
+    'original_name': 'Dew point',
     'platform': 'kraut_control',
     'previous_unique_id': None,
     'suggested_object_id': None,
@@ -4735,23 +4793,23 @@
     'unit_of_measurement': <UnitOfTemperature.CELSIUS: '°C'>,
   })
 # ---
-# name: test_platform_entity_snapshots[sensor][sensor.basement_room_room_dew_point-state]
+# name: test_platform_entity_snapshots[sensor][sensor.basement_room_dew_point-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'temperature',
-      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Basement Room Room dew point',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Basement Room Dew point',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: <UnitOfTemperature.CELSIUS: '°C'>,
     }),
     'context': <ANY>,
-    'entity_id': 'sensor.basement_room_room_dew_point',
+    'entity_id': 'sensor.basement_room_dew_point',
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
     'state': '9.571',
   })
 # ---
-# name: test_platform_entity_snapshots[sensor][sensor.basement_room_room_humidity-entry]
+# name: test_platform_entity_snapshots[sensor][sensor.basement_room_humidity-entry]
   EntityRegistryEntrySnapshot({
     'aliases': list([
       None,
@@ -4767,7 +4825,7 @@
     'disabled_by': None,
     'domain': 'sensor',
     'entity_category': None,
-    'entity_id': 'sensor.basement_room_room_humidity',
+    'entity_id': 'sensor.basement_room_humidity',
     'has_entity_name': True,
     'hidden_by': None,
     'icon': None,
@@ -4775,7 +4833,7 @@
     'labels': set({
     }),
     'name': None,
-    'object_id_base': 'Room humidity',
+    'object_id_base': 'Humidity',
     'options': dict({
       'sensor': dict({
         'suggested_display_precision': 1,
@@ -4783,7 +4841,7 @@
     }),
     'original_device_class': <SensorDeviceClass.HUMIDITY: 'humidity'>,
     'original_icon': None,
-    'original_name': 'Room humidity',
+    'original_name': 'Humidity',
     'platform': 'kraut_control',
     'previous_unique_id': None,
     'suggested_object_id': None,
@@ -4793,23 +4851,23 @@
     'unit_of_measurement': '%',
   })
 # ---
-# name: test_platform_entity_snapshots[sensor][sensor.basement_room_room_humidity-state]
+# name: test_platform_entity_snapshots[sensor][sensor.basement_room_humidity-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'humidity',
-      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Basement Room Room humidity',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Basement Room Humidity',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: '%',
     }),
     'context': <ANY>,
-    'entity_id': 'sensor.basement_room_room_humidity',
+    'entity_id': 'sensor.basement_room_humidity',
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
     'state': '48.0',
   })
 # ---
-# name: test_platform_entity_snapshots[sensor][sensor.basement_room_room_status-entry]
+# name: test_platform_entity_snapshots[sensor][sensor.basement_room_status-entry]
   EntityRegistryEntrySnapshot({
     'aliases': list([
       None,
@@ -4836,7 +4894,7 @@
     'disabled_by': None,
     'domain': 'sensor',
     'entity_category': None,
-    'entity_id': 'sensor.basement_room_room_status',
+    'entity_id': 'sensor.basement_room_status',
     'has_entity_name': True,
     'hidden_by': None,
     'icon': None,
@@ -4844,12 +4902,12 @@
     'labels': set({
     }),
     'name': None,
-    'object_id_base': 'Room status',
+    'object_id_base': 'Status',
     'options': dict({
     }),
     'original_device_class': <SensorDeviceClass.ENUM: 'enum'>,
     'original_icon': None,
-    'original_name': 'Room status',
+    'original_name': 'Status',
     'platform': 'kraut_control',
     'previous_unique_id': None,
     'suggested_object_id': None,
@@ -4859,7 +4917,7 @@
     'unit_of_measurement': None,
   })
 # ---
-# name: test_platform_entity_snapshots[sensor][sensor.basement_room_room_status-state]
+# name: test_platform_entity_snapshots[sensor][sensor.basement_room_status-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
       'active_priority': 'P3_AGRONOMIC_TARGET',
@@ -4867,7 +4925,7 @@
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'enum',
       'drying_feasible': True,
       'effective_max_room_rh_pct': 62.0,
-      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Basement Room Room status',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Basement Room Status',
       <SensorEntityCapabilityAttribute.OPTIONS: 'options'>: list([
         'idle',
         'dehumidifying',
@@ -4891,14 +4949,14 @@
       'winning_growbox_id': '01KRAUTSNAPSHOTENTRY000000',
     }),
     'context': <ANY>,
-    'entity_id': 'sensor.basement_room_room_status',
+    'entity_id': 'sensor.basement_room_status',
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
     'state': 'idle',
   })
 # ---
-# name: test_platform_entity_snapshots[sensor][sensor.basement_room_room_temperature-entry]
+# name: test_platform_entity_snapshots[sensor][sensor.basement_room_temperature-entry]
   EntityRegistryEntrySnapshot({
     'aliases': list([
       None,
@@ -4914,7 +4972,7 @@
     'disabled_by': None,
     'domain': 'sensor',
     'entity_category': None,
-    'entity_id': 'sensor.basement_room_room_temperature',
+    'entity_id': 'sensor.basement_room_temperature',
     'has_entity_name': True,
     'hidden_by': None,
     'icon': None,
@@ -4922,7 +4980,7 @@
     'labels': set({
     }),
     'name': None,
-    'object_id_base': 'Room temperature',
+    'object_id_base': 'Temperature',
     'options': dict({
       'sensor': dict({
         'suggested_display_precision': 1,
@@ -4930,7 +4988,7 @@
     }),
     'original_device_class': <SensorDeviceClass.TEMPERATURE: 'temperature'>,
     'original_icon': None,
-    'original_name': 'Room temperature',
+    'original_name': 'Temperature',
     'platform': 'kraut_control',
     'previous_unique_id': None,
     'suggested_object_id': None,
@@ -4940,78 +4998,20 @@
     'unit_of_measurement': <UnitOfTemperature.CELSIUS: '°C'>,
   })
 # ---
-# name: test_platform_entity_snapshots[sensor][sensor.basement_room_room_temperature-state]
+# name: test_platform_entity_snapshots[sensor][sensor.basement_room_temperature-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'temperature',
-      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Basement Room Room temperature',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Basement Room Temperature',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: <UnitOfTemperature.CELSIUS: '°C'>,
     }),
     'context': <ANY>,
-    'entity_id': 'sensor.basement_room_room_temperature',
+    'entity_id': 'sensor.basement_room_temperature',
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
     'state': '21.0',
-  })
-# ---
-# name: test_platform_entity_snapshots[sensor][sensor.basement_room_room_vpd-entry]
-  EntityRegistryEntrySnapshot({
-    'aliases': list([
-      None,
-    ]),
-    'area_id': None,
-    'capabilities': dict({
-      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
-    }),
-    'config_entry_id': <ANY>,
-    'config_subentry_id': <ConfigSubentry subentry_type='lung_room' title='Basement Room'>,
-    'device_class': None,
-    'device_id': <DeviceEntry identifiers=[('kraut_control', '01KRAUTSNAPSHOTENTRY000000_01KRAUTSNAPSUBLUNG00000000')]>,
-    'disabled_by': None,
-    'domain': 'sensor',
-    'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
-    'entity_id': 'sensor.basement_room_room_vpd',
-    'has_entity_name': True,
-    'hidden_by': None,
-    'icon': None,
-    'id': <ANY>,
-    'labels': set({
-    }),
-    'name': None,
-    'object_id_base': 'Room VPD',
-    'options': dict({
-      'sensor': dict({
-        'suggested_display_precision': 2,
-      }),
-    }),
-    'original_device_class': <SensorDeviceClass.PRESSURE: 'pressure'>,
-    'original_icon': None,
-    'original_name': 'Room VPD',
-    'platform': 'kraut_control',
-    'previous_unique_id': None,
-    'suggested_object_id': None,
-    'supported_features': 0,
-    'translation_key': 'lung_room_vpd',
-    'unique_id': '01KRAUTSNAPSHOTENTRY000000_01KRAUTSNAPSUBLUNG00000000_lung_room_vpd',
-    'unit_of_measurement': <UnitOfPressure.KPA: 'kPa'>,
-  })
-# ---
-# name: test_platform_entity_snapshots[sensor][sensor.basement_room_room_vpd-state]
-  StateSnapshot({
-    'attributes': ReadOnlyDict({
-      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'pressure',
-      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Basement Room Room VPD',
-      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
-      <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: <UnitOfPressure.KPA: 'kPa'>,
-    }),
-    'context': <ANY>,
-    'entity_id': 'sensor.basement_room_room_vpd',
-    'last_changed': <ANY>,
-    'last_reported': <ANY>,
-    'last_updated': <ANY>,
-    'state': '1.2906',
   })
 # ---
 # name: test_platform_entity_snapshots[sensor][sensor.basement_room_tent_to_room_moisture_delta-entry]
@@ -5071,7 +5071,7 @@
     'state': '2.39',
   })
 # ---
-# name: test_platform_entity_snapshots[sensor][sensor.cure_jar_1_jar_humidity-entry]
+# name: test_platform_entity_snapshots[sensor][sensor.cure_jar_1_humidity-entry]
   EntityRegistryEntrySnapshot({
     'aliases': list([
       None,
@@ -5087,7 +5087,7 @@
     'disabled_by': None,
     'domain': 'sensor',
     'entity_category': None,
-    'entity_id': 'sensor.cure_jar_1_jar_humidity',
+    'entity_id': 'sensor.cure_jar_1_humidity',
     'has_entity_name': True,
     'hidden_by': None,
     'icon': None,
@@ -5095,7 +5095,7 @@
     'labels': set({
     }),
     'name': None,
-    'object_id_base': 'Jar humidity',
+    'object_id_base': 'Humidity',
     'options': dict({
       'sensor': dict({
         'suggested_display_precision': 1,
@@ -5103,7 +5103,7 @@
     }),
     'original_device_class': <SensorDeviceClass.HUMIDITY: 'humidity'>,
     'original_icon': None,
-    'original_name': 'Jar humidity',
+    'original_name': 'Humidity',
     'platform': 'kraut_control',
     'previous_unique_id': None,
     'suggested_object_id': None,
@@ -5113,16 +5113,16 @@
     'unit_of_measurement': '%',
   })
 # ---
-# name: test_platform_entity_snapshots[sensor][sensor.cure_jar_1_jar_humidity-state]
+# name: test_platform_entity_snapshots[sensor][sensor.cure_jar_1_humidity-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'humidity',
-      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Cure Jar 1 Jar humidity',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Cure Jar 1 Humidity',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: '%',
     }),
     'context': <ANY>,
-    'entity_id': 'sensor.cure_jar_1_jar_humidity',
+    'entity_id': 'sensor.cure_jar_1_humidity',
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
@@ -5815,183 +5815,6 @@
     'state': '13.398',
   })
 # ---
-# name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_grow_run_day-entry]
-  EntityRegistryEntrySnapshot({
-    'aliases': list([
-      None,
-    ]),
-    'area_id': None,
-    'capabilities': dict({
-      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
-    }),
-    'config_entry_id': <ANY>,
-    'config_subentry_id': None,
-    'device_class': None,
-    'device_id': <DeviceEntry identifiers=[('kraut_control', '01KRAUTSNAPSHOTENTRY000000')]>,
-    'disabled_by': None,
-    'domain': 'sensor',
-    'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
-    'entity_id': 'sensor.snapshot_growbox_grow_run_day',
-    'has_entity_name': True,
-    'hidden_by': None,
-    'icon': None,
-    'id': <ANY>,
-    'labels': set({
-    }),
-    'name': None,
-    'object_id_base': 'Grow run day',
-    'options': dict({
-    }),
-    'original_device_class': None,
-    'original_icon': None,
-    'original_name': 'Grow run day',
-    'platform': 'kraut_control',
-    'previous_unique_id': None,
-    'suggested_object_id': None,
-    'supported_features': 0,
-    'translation_key': 'run_day',
-    'unique_id': '01KRAUTSNAPSHOTENTRY000000_run_day',
-    'unit_of_measurement': None,
-  })
-# ---
-# name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_grow_run_day-state]
-  StateSnapshot({
-    'attributes': ReadOnlyDict({
-      'archived_runs_count': 0,
-      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Grow run day',
-      'phase_history_count': 1,
-      'run_id': 'run-001',
-      'run_name': None,
-      'run_number': 1,
-      'run_started_at': '2026-11-19T12:00:00+00:00',
-      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
-    }),
-    'context': <ANY>,
-    'entity_id': 'sensor.snapshot_growbox_grow_run_day',
-    'last_changed': <ANY>,
-    'last_reported': <ANY>,
-    'last_updated': <ANY>,
-    'state': '21',
-  })
-# ---
-# name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_grow_run_electricity_cost-entry]
-  EntityRegistryEntrySnapshot({
-    'aliases': list([
-      None,
-    ]),
-    'area_id': None,
-    'capabilities': dict({
-      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL: 'total'>,
-    }),
-    'config_entry_id': <ANY>,
-    'config_subentry_id': None,
-    'device_class': None,
-    'device_id': <DeviceEntry identifiers=[('kraut_control', '01KRAUTSNAPSHOTENTRY000000')]>,
-    'disabled_by': None,
-    'domain': 'sensor',
-    'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
-    'entity_id': 'sensor.snapshot_growbox_grow_run_electricity_cost',
-    'has_entity_name': True,
-    'hidden_by': None,
-    'icon': None,
-    'id': <ANY>,
-    'labels': set({
-    }),
-    'name': None,
-    'object_id_base': 'Grow run electricity cost',
-    'options': dict({
-      'sensor': dict({
-        'suggested_display_precision': 2,
-      }),
-    }),
-    'original_device_class': <SensorDeviceClass.MONETARY: 'monetary'>,
-    'original_icon': None,
-    'original_name': 'Grow run electricity cost',
-    'platform': 'kraut_control',
-    'previous_unique_id': None,
-    'suggested_object_id': None,
-    'supported_features': 0,
-    'translation_key': 'run_electricity_cost',
-    'unique_id': '01KRAUTSNAPSHOTENTRY000000_run_electricity_cost',
-    'unit_of_measurement': 'EUR',
-  })
-# ---
-# name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_grow_run_electricity_cost-state]
-  StateSnapshot({
-    'attributes': ReadOnlyDict({
-      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'monetary',
-      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Grow run electricity cost',
-      <SensorEntityStateAttribute.LAST_RESET: 'last_reset'>: '2026-11-19T12:00:00+00:00',
-      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL: 'total'>,
-      <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: 'EUR',
-    }),
-    'context': <ANY>,
-    'entity_id': 'sensor.snapshot_growbox_grow_run_electricity_cost',
-    'last_changed': <ANY>,
-    'last_reported': <ANY>,
-    'last_updated': <ANY>,
-    'state': '0.0',
-  })
-# ---
-# name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_grow_run_energy-entry]
-  EntityRegistryEntrySnapshot({
-    'aliases': list([
-      None,
-    ]),
-    'area_id': None,
-    'capabilities': dict({
-      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL: 'total'>,
-    }),
-    'config_entry_id': <ANY>,
-    'config_subentry_id': None,
-    'device_class': None,
-    'device_id': <DeviceEntry identifiers=[('kraut_control', '01KRAUTSNAPSHOTENTRY000000')]>,
-    'disabled_by': None,
-    'domain': 'sensor',
-    'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
-    'entity_id': 'sensor.snapshot_growbox_grow_run_energy',
-    'has_entity_name': True,
-    'hidden_by': None,
-    'icon': None,
-    'id': <ANY>,
-    'labels': set({
-    }),
-    'name': None,
-    'object_id_base': 'Grow run energy',
-    'options': dict({
-      'sensor': dict({
-        'suggested_display_precision': 2,
-      }),
-    }),
-    'original_device_class': <SensorDeviceClass.ENERGY: 'energy'>,
-    'original_icon': None,
-    'original_name': 'Grow run energy',
-    'platform': 'kraut_control',
-    'previous_unique_id': None,
-    'suggested_object_id': None,
-    'supported_features': 0,
-    'translation_key': 'run_energy',
-    'unique_id': '01KRAUTSNAPSHOTENTRY000000_run_energy',
-    'unit_of_measurement': <UnitOfEnergy.KILO_WATT_HOUR: 'kWh'>,
-  })
-# ---
-# name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_grow_run_energy-state]
-  StateSnapshot({
-    'attributes': ReadOnlyDict({
-      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'energy',
-      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Grow run energy',
-      <SensorEntityStateAttribute.LAST_RESET: 'last_reset'>: '2026-11-19T12:00:00+00:00',
-      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL: 'total'>,
-      <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: <UnitOfEnergy.KILO_WATT_HOUR: 'kWh'>,
-    }),
-    'context': <ANY>,
-    'entity_id': 'sensor.snapshot_growbox_grow_run_energy',
-    'last_changed': <ANY>,
-    'last_reported': <ANY>,
-    'last_updated': <ANY>,
-    'state': '0.0',
-  })
-# ---
 # name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_leaf_dew_point_spread-entry]
   EntityRegistryEntrySnapshot({
     'aliases': list([
@@ -6439,6 +6262,183 @@
     'state': 'unknown',
   })
 # ---
+# name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_run_day-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': dict({
+      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
+    }),
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kraut_control', '01KRAUTSNAPSHOTENTRY000000')]>,
+    'disabled_by': None,
+    'domain': 'sensor',
+    'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
+    'entity_id': 'sensor.snapshot_growbox_run_day',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Run day',
+    'options': dict({
+    }),
+    'original_device_class': None,
+    'original_icon': None,
+    'original_name': 'Run day',
+    'platform': 'kraut_control',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'run_day',
+    'unique_id': '01KRAUTSNAPSHOTENTRY000000_run_day',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_run_day-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      'archived_runs_count': 0,
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Run day',
+      'phase_history_count': 1,
+      'run_id': 'run-001',
+      'run_name': None,
+      'run_number': 1,
+      'run_started_at': '2026-11-19T12:00:00+00:00',
+      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
+    }),
+    'context': <ANY>,
+    'entity_id': 'sensor.snapshot_growbox_run_day',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': '21',
+  })
+# ---
+# name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_run_electricity_cost-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': dict({
+      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL: 'total'>,
+    }),
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kraut_control', '01KRAUTSNAPSHOTENTRY000000')]>,
+    'disabled_by': None,
+    'domain': 'sensor',
+    'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
+    'entity_id': 'sensor.snapshot_growbox_run_electricity_cost',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Run electricity cost',
+    'options': dict({
+      'sensor': dict({
+        'suggested_display_precision': 2,
+      }),
+    }),
+    'original_device_class': <SensorDeviceClass.MONETARY: 'monetary'>,
+    'original_icon': None,
+    'original_name': 'Run electricity cost',
+    'platform': 'kraut_control',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'run_electricity_cost',
+    'unique_id': '01KRAUTSNAPSHOTENTRY000000_run_electricity_cost',
+    'unit_of_measurement': 'EUR',
+  })
+# ---
+# name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_run_electricity_cost-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'monetary',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Run electricity cost',
+      <SensorEntityStateAttribute.LAST_RESET: 'last_reset'>: '2026-11-19T12:00:00+00:00',
+      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL: 'total'>,
+      <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: 'EUR',
+    }),
+    'context': <ANY>,
+    'entity_id': 'sensor.snapshot_growbox_run_electricity_cost',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': '0.0',
+  })
+# ---
+# name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_run_energy-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': dict({
+      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL: 'total'>,
+    }),
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kraut_control', '01KRAUTSNAPSHOTENTRY000000')]>,
+    'disabled_by': None,
+    'domain': 'sensor',
+    'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
+    'entity_id': 'sensor.snapshot_growbox_run_energy',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Run energy',
+    'options': dict({
+      'sensor': dict({
+        'suggested_display_precision': 2,
+      }),
+    }),
+    'original_device_class': <SensorDeviceClass.ENERGY: 'energy'>,
+    'original_icon': None,
+    'original_name': 'Run energy',
+    'platform': 'kraut_control',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'run_energy',
+    'unique_id': '01KRAUTSNAPSHOTENTRY000000_run_energy',
+    'unit_of_measurement': <UnitOfEnergy.KILO_WATT_HOUR: 'kWh'>,
+  })
+# ---
+# name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_run_energy-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'energy',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Run energy',
+      <SensorEntityStateAttribute.LAST_RESET: 'last_reset'>: '2026-11-19T12:00:00+00:00',
+      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL: 'total'>,
+      <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: <UnitOfEnergy.KILO_WATT_HOUR: 'kWh'>,
+    }),
+    'context': <ANY>,
+    'entity_id': 'sensor.snapshot_growbox_run_energy',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': '0.0',
+  })
+# ---
 # name: test_platform_entity_snapshots[switch][switch.snapshot_growbox_quiet_hours_schedule-entry]
   EntityRegistryEntrySnapshot({
     'aliases': list([
@@ -6492,7 +6492,7 @@
     'state': 'off',
   })
 # ---
-# name: test_platform_entity_snapshots[switch][switch.snapshot_growbox_tending_inspection_dim-entry]
+# name: test_platform_entity_snapshots[switch][switch.snapshot_growbox_tending_light_dimming-entry]
   EntityRegistryEntrySnapshot({
     'aliases': list([
       None,
@@ -6506,7 +6506,7 @@
     'disabled_by': None,
     'domain': 'switch',
     'entity_category': <EntityCategory.CONFIG: 'config'>,
-    'entity_id': 'switch.snapshot_growbox_tending_inspection_dim',
+    'entity_id': 'switch.snapshot_growbox_tending_light_dimming',
     'has_entity_name': True,
     'hidden_by': None,
     'icon': None,
@@ -6514,12 +6514,12 @@
     'labels': set({
     }),
     'name': None,
-    'object_id_base': 'Tending inspection dim',
+    'object_id_base': 'Tending light dimming',
     'options': dict({
     }),
     'original_device_class': None,
     'original_icon': None,
-    'original_name': 'Tending inspection dim',
+    'original_name': 'Tending light dimming',
     'platform': 'kraut_control',
     'previous_unique_id': None,
     'suggested_object_id': None,
@@ -6529,13 +6529,13 @@
     'unit_of_measurement': None,
   })
 # ---
-# name: test_platform_entity_snapshots[switch][switch.snapshot_growbox_tending_inspection_dim-state]
+# name: test_platform_entity_snapshots[switch][switch.snapshot_growbox_tending_light_dimming-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
-      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Tending inspection dim',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Tending light dimming',
     }),
     'context': <ANY>,
-    'entity_id': 'switch.snapshot_growbox_tending_inspection_dim',
+    'entity_id': 'switch.snapshot_growbox_tending_light_dimming',
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,

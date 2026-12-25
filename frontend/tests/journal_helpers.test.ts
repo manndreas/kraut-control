@@ -336,7 +336,7 @@ describe("journal/formatters", () => {
         canopy_rh_pct: 61.6,
         leaf_vpd_kpa: 1.054,
       }),
-    ).toBe("24.5 °C · 62% RH · 1.05 kPa");
+    ).toBe("24.5\u00a0°C · 62% RH · 1.05\u00a0kPa");
     expect(
       formatClimateContext(
         {
@@ -346,9 +346,9 @@ describe("journal/formatters", () => {
         },
         "de",
       ),
-    ).toBe("24,5 °C · 62\u00a0% rF · 1,05 kPa");
+    ).toBe("24,5\u00a0°C · 62\u00a0% rF · 1,05\u00a0kPa");
 
-    expect(formatClimateContext({ canopy_temp_c: 23.0, canopy_rh_pct: null })).toBe("23.0 °C");
+    expect(formatClimateContext({ canopy_temp_c: 23.0, canopy_rh_pct: null })).toBe("23.0\u00a0°C");
     expect(
       formatClimateContext({
         canopy_temp_c: Number.NaN,

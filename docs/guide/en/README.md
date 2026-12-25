@@ -5,7 +5,7 @@
 Welcome to the **Kraut Growing Field Guide** — a compact, science-backed handbook covering indoor **kraut** cultivation from your first growbox purchase to jarred, well-cured flowers. Each chapter takes around 5–6 minutes to read, blends practical fundamentals (tent sizing, substrate and fertilizer selection, watering habits, and calm troubleshooting) with real plant physiology, and connects directly to **KrautControl's** physics engine and Home Assistant dashboard.
 
 > [!TIP]
-> **Also available live inside Home Assistant:** Open the **Field Guide** tab in your KrautControl sidebar dashboard for an interactive leaf-symptom triage tool, PPFD/DLI & Leaf-VPD calculators, live target tables, and automatic phase-specific tips in every growbox's Grow Journal view.
+> **Also available live inside Home Assistant:** Open the **Field Guide** tab in your KrautControl sidebar dashboard for an interactive leaf-symptom triage tool, PPFD/DLI & Leaf-VPD calculators, live target tables, and automatic phase-specific tips in every growbox's Run & Journal view.
 
 ## Quick Reading Paths
 
@@ -59,9 +59,9 @@ All numbers in this handbook match KrautControl's built-in horticultural presets
 
 | Phase | Photoperiod (Photo / Auto) | Day Temp | Night Temp | Target RH | Leaf VPD | Target DLI (`mol/m²/d`) |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Seedling / Clone** | `18/6` / `18–20h` | `24.0–25.0 °C` | `21.5–22.5 °C` | `65–68%`* | `0.40–0.80 kPa` | `12–18` |
-| **Early Veg** | `18/6` / `18–20h` | `24.5–25.5 °C` | `21.0–22.0 °C` | `60–65%` | `0.80–1.00 kPa` | `20–30` |
-| **Late Veg** | `18/6` / `18–20h` | `24.5–25.5 °C` | `20.5–21.5 °C` | `55–60%` | `0.90–1.20 kPa` | `30–40` |
+| **Seedling / Clone** | `18/6` / `18–20 h` | `24.0–25.0 °C` | `21.5–22.5 °C` | `65–68%`* | `0.40–0.80 kPa` | `12–18` |
+| **Early Veg** | `18/6` / `18–20 h` | `24.5–25.5 °C` | `21.0–22.0 °C` | `60–65%` | `0.80–1.00 kPa` | `20–30` |
+| **Late Veg** | `18/6` / `18–20 h` | `24.5–25.5 °C` | `20.5–21.5 °C` | `55–60%` | `0.90–1.20 kPa` | `30–40` |
 | **Stretch** | `12/12` / unchanged | `24.0–25.0 °C` | `22.0–23.0 °C` | `52–58%` | `1.00–1.30 kPa` | `35–45` |
 | **Early / Mid Flower** | `12/12` / unchanged | `24.0–25.0 °C` | `20.0–21.0 °C` | `48–52%` | `1.20–1.40 kPa` | `40–50` |
 | **Late Flower** | `12/12` / unchanged | `22.0–24.0 °C` | `18.0–20.0 °C` | `42–48%` | `1.30–1.60 kPa` | `35–45` |

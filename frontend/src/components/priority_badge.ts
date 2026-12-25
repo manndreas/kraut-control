@@ -9,6 +9,7 @@ import { isGermanLang, navigateToLovelacePath, tCard } from "../cards/shared.ts"
 import { STATUS_CARD_I18N, type StatusCardI18nKey } from "../generated/i18n/status_card.ts";
 import { defineElementOnce } from "../registry.ts";
 import { requestFieldGuideDeepLink } from "../shared/field_guide_links.ts";
+import { formatDashSep } from "../shared/format.ts";
 import { KC_TOKENS } from "../styles/tokens.ts";
 import type { KrautControlTooltip } from "./tooltip.ts";
 
@@ -305,7 +306,11 @@ class KrautControlPriorityBadge extends LitElement {
         ${
           activeTier
             ? html`
-              <kc-tooltip rich label=${code} position=${this.position === "bottom" ? "bottom" : "top"}>
+              <kc-tooltip
+                rich
+                label=${`${code}${formatDashSep(this.lang)}${this._t(activeTier.shortKey)}`}
+                position=${this.position === "bottom" ? "bottom" : "top"}
+              >
                 <div slot="content" class="kc-prio-tip-wrap">
                   <div class="kc-prio-tip-head">
                     ${this._t("prio_stack_header", { rank: activeTier.rank })}

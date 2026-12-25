@@ -47,7 +47,7 @@ export const NAV_CARD_I18N = {
     "fault_badge_plural": "{count} Störungen",
     "no_devices": "Klimasensoren",
     "no_devices_or_sensors": "Keine Geräte",
-    "loading": "Lade…",
+    "loading": "Wird geladen…",
     "retry": "Erneut versuchen",
     "refresh": "Aktualisieren",
     "counters_unavailable": "Live-Zähler nicht verfügbar",

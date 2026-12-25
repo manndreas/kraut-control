@@ -204,7 +204,7 @@ def test_open_window_cool_persistence_benefit_and_conditional_phrasing() -> None
     assert "If the window is still closed" in formatted_en["detail"]
     assert "9.0 °C cooler" in formatted_en["expected_benefit"]
     assert "Falls das Fenster noch geschlossen ist" in formatted_de["detail"]
-    assert "9,0 °C kühler" in formatted_de["expected_benefit"]
+    assert "9,0\u00a0°C kühler" in formatted_de["expected_benefit"]
 
 
 def test_open_window_dry_quiet_hours_and_urgent_mold_override() -> None:

@@ -1304,7 +1304,7 @@ test("My Setup Settings Finder starts collapsed, filters bilingual/multi-token q
   assert.equal(details.open, false);
   assert.ok(
     mustEl(root.querySelector(".setup-where-title"), "where title").textContent?.includes(
-      "Wo finde ich welche Einstellung?",
+      "Wo ist welche Einstellung?",
     ),
   );
 
@@ -1722,13 +1722,13 @@ test("Targets syncs live phase switches into multi-tent active_entries, Diagnost
   await waitForTabReady(card);
   const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
 
-  // Tent Alpha switched live from early_flower -> late_flower: Active badge & live chip share Late Flower row
+  // Tent Alpha switched live from early_flower -> late_flower: Active badge & live chip share Late flower row
   const activeRows = Array.from(root.querySelectorAll(".targets-phase-table tbody tr.row-active"));
   const alphaRow = activeRows.find((r) => r.textContent?.includes("Tent Alpha"));
-  assert.ok(alphaRow?.textContent?.includes("Late Flower"));
+  assert.ok(alphaRow?.textContent?.includes("Late flower"));
   assert.ok(alphaRow?.textContent?.includes("23.0 °C"));
   assert.equal(
-    activeRows.some((r) => r.textContent?.includes("Early / Mid Flower")),
+    activeRows.some((r) => r.textContent?.includes("Early / mid flower")),
     false,
   );
 

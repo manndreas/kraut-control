@@ -945,7 +945,7 @@ async def test_growbox_overview_alerts_kpis_timers_and_ws(
         de_alerts = {a["kind"]: a for a in res_de["alerts"]}
         assert "58,0\u00a0% rF" in de_alerts["condensation_risk"]["detail"]
         assert "66,5\u00a0% rF" in de_alerts["curing_burp_needed"]["detail"]
-        assert "7.700 / 8.000 h (96\u00a0%)" in de_alerts["carbon_filter_replace"]["detail"]
+        assert "7.700 / 8.000\u00a0Std. (96\u00a0%)" in de_alerts["carbon_filter_replace"]["detail"]
 
         # Errors always sort ahead of warnings
         severities = [a["severity"] for a in res["alerts"]]
@@ -1052,7 +1052,7 @@ async def test_growbox_overview_irrigation_warnings_dark_leak_and_missing_light(
         assert dark_leak_res["is_dark_period"] is True
         dark_leaks = [a for a in dark_leak_res["alerts"] if a["kind"] == "dark_period_light_leak"]
         assert len(dark_leaks) == 1
-        assert "Lamp is ON" in dark_leaks[0]["detail"]
+        assert "Lamp is on" in dark_leaks[0]["detail"]
         assert dark_leaks[0]["entity_id"] is not None
         assert all(t["kind"] != "inspection_light" for t in dark_leak_res["status"]["timers"])
 

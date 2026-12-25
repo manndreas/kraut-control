@@ -182,14 +182,14 @@ test("Lit Light Cycle card hydrates via WS and renders 24h SVG, flowering guard,
   const sunriseRect = svgEl.querySelector('rect[fill="url(#lc-sunrise-grad)"]');
   assert.ok(sunriseRect);
   assert.ok(Number(sunriseRect.getAttribute("width")) >= 18);
-  // Pre-Dark Purge unified spelling + tooltips on technical chips
-  assert.ok(root.textContent!.includes("Pre-Dark Purge"));
+  // Localized DE purge spelling + tooltips on technical chips
+  assert.ok(root.textContent!.includes("Vorentfeuchtung"));
   assert.ok(root.querySelectorAll("kc-tooltip").length >= 4);
   assert.ok(root.textContent!.includes("Dunkelphase geschützt (12/12)"));
   assert.ok(root.textContent!.includes("Licht an um 20:00"));
   assert.ok(root.textContent!.includes("4\u00a0Std. 12\u00a0Min."));
   assert.ok(root.textContent!.includes("Rampe: 20\u00a0Min."));
-  assert.ok(root.textContent!.includes("Pre-Dark Purge: 20\u00a0Min."));
+  assert.ok(root.textContent!.includes("Vorentfeuchtung: 20\u00a0Min."));
   assert.ok(root.textContent!.includes("Nachtruhe"));
   // No native SVG <title> tooltip duplicating custom scrub pill
   assert.equal(svgEl.querySelectorAll("title").length, 0);
@@ -742,7 +742,7 @@ test("Lit Light Cycle card refreshes transition boundary in push mode, tears dow
     });
     await vi.advanceTimersByTimeAsync(10);
     await el.updateComplete;
-    assert.ok(el.shadowRoot!.textContent!.includes("Warte auf KrautControl"));
+    assert.ok(el.shadowRoot!.textContent!.includes("Warten auf KrautControl"));
 
     const payload: LightCyclePayload = {
       found: true,

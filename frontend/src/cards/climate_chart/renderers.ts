@@ -159,7 +159,7 @@ function _renderStratificationChip(
     >
       <ha-icon icon="mdi:swap-vertical" aria-hidden="true"></ha-icon>
       <span>${chipLabel}</span>
-      <kc-tooltip .text=${tipText}></kc-tooltip>
+      <kc-tooltip .text=${tipText} .label=${chipLabel}></kc-tooltip>
     </span>
   `;
 }
@@ -729,6 +729,7 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
                 </span>
                 <kc-tooltip
                   .text=${lbl(targets?.akf_cap_active ? "tip_akf_ceiling" : "tip_mold_ceiling")}
+                  .label=${targets?.akf_cap_active ? lbl("legend_akf_max_rh") : lbl("legend_hard_max_rh")}
                 ></kc-tooltip>
               </span>
             `

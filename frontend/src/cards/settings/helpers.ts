@@ -729,6 +729,18 @@ export function rowNeedsConfirmation(row: SettingsRowItem): boolean {
   return Boolean(row.requires_reload || row.option_control?.mid_run_risky);
 }
 
+const _DE_SETTING_UNITS: Readonly<Record<string, string>> = {
+  h: "Std.",
+  min: "Min.",
+  d: "T.",
+  s: "s",
+};
+
+/** Localize a settings-catalog unit token for German DIN 5008 display (`h` → `Std.`, `min` → `Min.`, `d` → `T.`). */
+export function localizeSettingUnit(unit: string, lang?: string): string {
+  return isGermanLang(lang) ? (_DE_SETTING_UNITS[unit] ?? unit) : unit;
+}
+
 /** Format a candidate option value for confirmation previews (`current → next`). */
 export function formatOptionCandidateDisplay(
   ctrl: SettingsOptionControl,
@@ -758,7 +770,8 @@ export function formatOptionCandidateDisplay(
     if (ctrl.unit === "%") {
       return isGermanLang(lang) ? `${formatted}\u00a0%` : `${formatted}%`;
     }
-    return `${formatted} ${ctrl.unit}`;
+    const unitLabel = localizeSettingUnit(ctrl.unit, lang);
+    return isGermanLang(lang) ? `${formatted}\u00a0${unitLabel}` : `${formatted} ${unitLabel}`;
   }
   return formatted;
 }

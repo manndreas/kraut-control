@@ -9,7 +9,7 @@ No climate controller, LED fixture, or nutrient line can unlock traits that are 
 > [!TIP]
 > **At a Glance (TL;DR)**
 >
-> - **Genotype** is the genetic blueprint; **Phenotype** is the living result (`Phenotype = Genetics + Environment + G×E` (Falconer & Mackay, 1996)).
+> - **Genotype** is the genetic blueprint; **Phenotype** is the living result — `Phenotype = Genetics + Environment + G×E` (Falconer & Mackay, 1996).
 > - **Photoperiod feminized seeds** are usually the most forgiving starting point for beginners because you control when flowering starts and can recover from early veg mistakes.
 > - **Unpollinated female flowers** produce the aromatic glandular trichomes you are growing for — eliminate dark-period light leaks and chronic stress to prevent pollen sacs.
 
@@ -57,7 +57,7 @@ Biologically, **photoperiod** kraut is a **short-day plant**: its leaves measure
 | Trait | Photoperiod Kraut | Autoflower Kraut |
 | --- | --- | --- |
 | **Flowering trigger** | Uninterrupted dark period (`12/12` cycle via phytochrome) | Biological age (~`3–5 weeks` from sprout; day-neutral `Autoflower1` locus — Toth et al., 2022) |
-| **Total seed-to-harvest** | Flexible: typically `12–16 weeks` (`4–6w` veg + `8–10w` flower) | Fixed: typically `10–13 weeks` (`75–95 days` from sprout) |
+| **Total seed-to-harvest** | Flexible: typically `12–16 weeks` (`4–6 wks` veg + `8–10 wks` flower) | Fixed: typically `10–13 weeks` (`75–95 days` from sprout) |
 | **Veg duration** | Fully controlled by you (weeks to months) | Fixed by genetics — early setbacks shrink final yield permanently |
 | **Light schedule in flower** | `12 h` on / `12 h` off | Typically `18/6` or `20/4` for entire life |
 | **Dark-period light leaks** | **Critical risk** — stalls bloom or triggers pollen sacs | Tolerant (does not rely on phytochrome night length) |
@@ -70,7 +70,7 @@ Successful germination needs only three things: **moisture, warmth (`22–25 °C
 
 1. **Direct into lightly moistened medium (lowest root-damage risk):** Plant the seed `0.5–1.0 cm` deep in a small starter plug or light seed-starting mix, cover gently, and mist lightly.
 2. **Damp paper towel method:** Fold seeds between moist (not dripping) paper towels inside a vented container at `23–25 °C`. As soon as a `0.5–1.5 cm` white taproot emerges (`24–72 h`), transfer gently taproot-down without touching the fragile root hairs.
-3. **Avoid "damping-off":** The #1 seedling killer is cold, waterlogged soil that lets *Pythium* — a fungus-like water mould (oomycete) — rot the stem at the soil line. Keep media airy, mildly warm, and remove any propagation dome as soon as the first true serrated leaves open well.
+3. **Avoid “damping-off”:** The #1 seedling killer is cold, waterlogged soil that lets *Pythium* — a fungus-like water mold (oomycete) — rot the stem at the soil line. Keep media airy, mildly warm, and remove any propagation dome as soon as the first true serrated leaves open well.
 
 ## Plant Anatomy, Lifecycle & Sexual Expression
 
@@ -79,7 +79,7 @@ Kraut is naturally **dioecious** — male and female reproductive structures nor
 1. **Seedling / Clone (`1–2 weeks`):** Builds root mass and initial true leaves under gentle light (`12–18 mol/m²/d`).
 2. **Vegetative (`3–6+ weeks`):** Rapid stem, root, and leaf expansion; ideal window for training and canopy shaping.
 3. **Stretch / Transition (`2–3 weeks`):** Hormonal shifts (gibberellins & auxins) drive `1.5×–2.5×` vertical elongation while pre-flowers reveal sex at stem nodes.
-4. **Flower / Ripening (`6–8+ weeks`):** Female inflorescences form paired white-to-amber stigmas ("pistils") emerging from swollen **bracts** (often loosely called "calyxes") densely coated in **glandular trichomes** — microscopic resin factories producing aromatic terpenes. (Male plants form smooth grape-like pollen sacs; pollination diverts energy from resin into seeds.)
+4. **Flower / Ripening (`6–8+ weeks`):** Female inflorescences form paired white-to-amber stigmas (“pistils”) emerging from swollen **bracts** (often loosely called “calyxes”) densely coated in **glandular trichomes** — microscopic resin factories producing aromatic terpenes. (Male plants form smooth grape-like pollen sacs; pollination diverts energy from resin into seeds.)
 5. **Senescence & Post-Harvest:** Plant growth slows as trichomes mature and fan leaves fade naturally.
 
 ## Mother Plants & Cloning
@@ -87,11 +87,11 @@ Kraut is naturally **dioecious** — male and female reproductive structures nor
 Taking cuttings from a standout female mother locks in an exact **genotype** for uniform canopy height, identical flowering time, and repeatable aroma across perpetual runs:
 
 - Keep mother plants under `18/6` light at moderate DLI (`20–30 mol/m²/d`) and steady vegetative nutrition.
-- Fresh cuttings lack roots and cannot yet replace fast transpiration. Provide gentle light (`12–18 mol/m²/d`, ~`150–250 µmol/m²/s`) and high local humidity (`65–72% RH` under a dome, `75%` max, Leaf VPD `0.4–0.8 kPa`) for `7–10 days`, gradually venting the dome as roots appear.
+- Fresh cuttings lack roots and cannot yet replace fast transpiration. Provide gentle light (`~10–16 mol/m²/d`, ~`150–250 µmol/m²/s` at `18 h`) and high local humidity (`65–72% RH` under a dome, `75%` max, Leaf VPD `0.4–0.8 kPa`) for `7–10 days`, gradually venting the dome as roots appear.
 
 ## Stress & Hermaphroditism Prevention
 
-Under severe survival stress, genetically female kraut can develop **hermaphroditic** pollen sacs or yellow banana-like anthers ("nanners") inside flowers as a last-ditch self-pollination response. The single biggest factor is **genetic predisposition**: some lines are far more prone than others, and a few isolated nanners in overripe late flower are normal for certain cultivars. Stable genetics from a reputable source is therefore the best prevention. The main preventable triggers are:
+Under severe survival stress, genetically female kraut can develop **hermaphroditic** pollen sacs or yellow banana-like anthers (“nanners”) inside flowers as a last-ditch self-pollination response. The single biggest factor is **genetic predisposition**: some lines are far more prone than others, and a few isolated nanners in overripe late flower are normal for certain cultivars. Stable genetics from a reputable source is therefore the best prevention. The main preventable triggers are:
 
 1. **Dark-period light leaks** during photoperiod flowering (even brief room light or glowing power-strip LEDs disrupt the `Pr/Pfr` phytochrome ratio).
 2. **Sustained heat stress** (`> 31 °C`) or extreme `> 12 °C` day/night swings.
@@ -103,8 +103,8 @@ Under severe survival stress, genetically female kraut can develop **hermaphrodi
 ## How KrautControl Helps
 
 - **Photoperiod / Autoflower Decoupling:** Selecting **Autoflower** keeps your `18/6` or `20/4` light schedule automatically across flowering phases while applying flowering VPD, mold guards, and DLI-scaled PPFD targets.
-- **Dark-Period Light-Leak Guard:** Link a **Tent door / zipper contact sensor** under **Auxiliary Sensors, Power Monitoring & AI Check** to receive immediate `dark_period_light_leak` alerts if a photoperiod flowering tent opens during lights-off.
-- **Propagation Dome Option:** Enabling **Propagation dome used for seedlings/clones** under **Control, Quiet Hours, Expert Offsets & Dashboard** allows Seedling/Clone RH up to `65–72%` safely without tripping carbon-filter humidity caps.
+- **Dark-Period Light-Leak Guard:** Link a **Tent door / zipper contact sensor** under **Auxiliary sensors, power monitoring & AI check** to receive immediate `dark_period_light_leak` alerts if a photoperiod flowering tent opens during lights-off.
+- **Propagation Dome Option:** Enabling **Propagation dome used for seedlings/clones** under **Control, quiet hours, expert offsets & dashboard** allows Seedling/Clone RH up to `65–72%` safely without tripping carbon-filter humidity caps.
 
 ## Scientific References
 

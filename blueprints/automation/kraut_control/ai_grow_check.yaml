@@ -5,8 +5,8 @@ blueprint:
     kraut_control.analyze_growbox service and Home Assistant's native AI Task
     integration (works with local Ollama vision models for 100% offline privacy
     as well as OpenAI, Claude, or Gemini). Combines live telemetry, active
-    target bands, hardware capability matrix, historical run statistics, and an
-    optional lights-on camera frame (never capturing during dark periods) —
+    target bands, hardware capability matrix, historical run statistics, and
+    optional lights-on tent camera photos (never capturing during dark periods) —
     never modifying any growbox controls or safety limits.
   domain: automation
   source_url: https://github.com/manndreas/kraut-control/blob/main/blueprints/automation/kraut_control/ai_grow_check.yaml
@@ -26,8 +26,8 @@ blueprint:
     ai_task_entity:
       name: Home Assistant AI Task entity (optional override)
       description: >-
-        Optional ai_task.* entity overriding the one configured in Growbox
-        Options (leave empty to use the growbox's linked AI Task entity).
+        Optional ai_task.* entity overriding the one configured in KrautControl
+        options (leave empty to use the growbox's linked AI Task entity).
       default: ""
       selector:
         entity:
@@ -54,17 +54,17 @@ blueprint:
           options:
             - label: Live climate & targets
               value: live_climate
-            - label: History statistics & run report
+            - label: Historical statistics & run report
               value: statistics
-            - label: Hardware & capability matrix
+            - label: Hardware capability matrix
               value: hardware
             - label: Coupled Lung Room
               value: lung_room
-            - label: Irrigation & substrate
+            - label: Irrigation & root zone
               value: irrigation
             - label: Energy & power
               value: energy
-            - label: Lights-on tent camera frame
+            - label: Lights-on tent camera
               value: camera
             - label: Grow Journal notes
               value: journal
@@ -102,8 +102,8 @@ blueprint:
     custom_focus:
       name: Optional analysis focus
       description: >-
-        Optional extra question or focus area (e.g. "Check for early leaf tip
-        burn or night humidity spikes").
+        Optional extra question or focus area (for example, “Check for early
+        leaf tip burn or night humidity spikes”).
       default: ""
       selector:
         text:

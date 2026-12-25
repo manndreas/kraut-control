@@ -1647,3 +1647,24 @@ async def test_rebind_repair_cleans_orphaned_device_bindings_camera_cadence_and_
     )
     assert res_dup["type"] is FlowResultType.FORM
     assert res_dup["errors"] == {CONF_REPLACEMENT_ENTITY: "actuator_already_assigned"}
+
+
+async def test_system_health_localized_none_label_en_and_de(
+    hass: HomeAssistant,
+) -> None:
+    """Verify system_health_info localizes empty lockout/degraded labels ('none' vs 'Keine')."""
+    await create_tent(hass, "Health Locale Tent")
+
+    orig_lang = hass.config.language
+    try:
+        hass.config.language = "en"
+        health_en = await system_health_info(hass)
+        assert health_en["active_safety_lockouts"] == "none"
+        assert health_en["degraded_sensor_zones"] == "none"
+
+        hass.config.language = "de"
+        health_de = await system_health_info(hass)
+        assert health_de["active_safety_lockouts"] == "Keine"
+        assert health_de["degraded_sensor_zones"] == "Keine"
+    finally:
+        hass.config.language = orig_lang

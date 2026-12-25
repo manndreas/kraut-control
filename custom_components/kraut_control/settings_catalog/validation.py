@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from typing import Any, Final
 
 from ..coercion import strict_finite_float
+from ..i18n import t
 from .specs import (
     SETTING_DEFINITIONS_BY_KEY,
     SETTING_DEFINITIONS_BY_OPTION_KEY,
@@ -42,13 +43,17 @@ def get_numeric_bounds(key: str) -> tuple[float, float, float]:
     return (spec.min_value, spec.max_value, spec.step)
 
 
-def normalize_time_str(raw: Any) -> str:
+def normalize_time_str(raw: Any, *, language: str | None = None) -> str:
     """Validate an ``HH:MM`` or ``HH:MM:SS`` string and normalize to ``HH:MM:SS``."""
     if not isinstance(raw, str):
-        raise SettingValidationError("invalid_time", "Time value must be an HH:MM string.")
+        raise SettingValidationError(
+            "invalid_time", t(language, "backend_widgets.errors.invalid_time_hhmm")
+        )
     match = _TIME_RE.match(raw.strip())
     if match is None:
-        raise SettingValidationError("invalid_time", f"Invalid time string '{raw}'.")
+        raise SettingValidationError(
+            "invalid_time", t(language, "backend_widgets.errors.invalid_time_hhmm")
+        )
     hh, mm, ss = match.group(1), match.group(2), match.group(3) or "00"
     return f"{hh}:{mm}:{ss}"
 
@@ -81,7 +86,13 @@ def _validate_select_value(key: str, spec: SettingValueSpec, raw_value: Any) -> 
     return raw_value
 
 
-def _validate_numeric_value(key: str, spec: SettingValueSpec, raw_value: Any) -> float | int:
+def _validate_numeric_value(
+    key: str,
+    spec: SettingValueSpec,
+    raw_value: Any,
+    *,
+    language: str | None = None,
+) -> float | int:
     val_f = strict_finite_float(raw_value)
     if val_f is None:
         raise SettingValidationError(
@@ -90,12 +101,12 @@ def _validate_numeric_value(key: str, spec: SettingValueSpec, raw_value: Any) ->
     if spec.min_value is not None and val_f < spec.min_value - 1e-9:
         raise SettingValidationError(
             "out_of_range",
-            f"Setting '{key}' must be >= {spec.min_value}.",
+            t(language, "backend_widgets.errors.setting_out_of_min", key=key, min=spec.min_value),
         )
     if spec.max_value is not None and val_f > spec.max_value + 1e-9:
         raise SettingValidationError(
             "out_of_range",
-            f"Setting '{key}' must be <= {spec.max_value}.",
+            t(language, "backend_widgets.errors.setting_out_of_max", key=key, max=spec.max_value),
         )
     if spec.value_type == "int":
         return int(round(val_f))
@@ -106,7 +117,12 @@ def _validate_numeric_value(key: str, spec: SettingValueSpec, raw_value: Any) ->
     return val_f
 
 
-def validate_setting_value(key: str, raw_value: Any) -> SettingScalarValue:
+def validate_setting_value(
+    key: str,
+    raw_value: Any,
+    *,
+    language: str | None = None,
+) -> SettingScalarValue:
     """Validate and coerce ``raw_value`` against the catalog's ``SettingValueSpec``."""
     defn = SETTING_DEFINITIONS_BY_KEY.get(key)
     if defn is None:
@@ -121,10 +137,10 @@ def validate_setting_value(key: str, raw_value: Any) -> SettingScalarValue:
             raise SettingValidationError("invalid_type", f"Setting '{key}' expects a boolean.")
         return raw_value
     if spec.value_type == "time":
-        return normalize_time_str(raw_value)
+        return normalize_time_str(raw_value, language=language)
     if spec.value_type == "select":
         return _validate_select_value(key, spec, raw_value)
-    return _validate_numeric_value(key, spec, raw_value)
+    return _validate_numeric_value(key, spec, raw_value, language=language)
 
 
 def normalize_options_mapping(values: Mapping[str, Any]) -> dict[str, Any]:

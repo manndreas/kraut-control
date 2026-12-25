@@ -238,7 +238,7 @@ export function renderPreLocaleCard(
   if (localeError) {
     return html`
       <ha-card>
-        ${_renderRetryAlert(`${pre.loadError} (${localeError}).`, pre.retry, () => onRetry(lang))}
+        ${_renderRetryAlert(`${pre.loadError}: ${localeError}`, pre.retry, () => onRetry(lang))}
       </ha-card>
     `;
   }
@@ -476,7 +476,7 @@ export function renderActiveTabPanel(args: ActiveTabPanelArgs): TemplateResult |
   const { activeTab, pre } = args;
   if (args.tabError) {
     return _renderRetryAlert(
-      `${pre.tabLoadError} (${args.tabError}).`,
+      `${pre.tabLoadError}: ${args.tabError}`,
       pre.retry,
       args.onRetry,
       "fg-tab-error",

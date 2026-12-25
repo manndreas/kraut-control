@@ -356,7 +356,7 @@ def test_command_state_transition_and_locale_formatting() -> None:
     assert "6800 h" in format_activity_message(
         {"kind": "carbon_filter_replaced", "detail": "6800"}, language="en"
     )
-    assert "6800 h" in format_activity_message(
+    assert "6800\u00a0Std." in format_activity_message(
         {"kind": "carbon_filter_replaced", "detail": "6800"}, language="de"
     )
     assert (
@@ -506,7 +506,7 @@ async def test_logbook_platform_and_end_to_end_activity_events(
         assert len(logbook_cards) == 1
         assert logbook_cards[0]["hours_to_show"] == 24
         assert "sensor.logbook_tent_controller_status" in logbook_cards[0]["entities"]
-        assert "sensor.south_bedroom_room_status" in logbook_cards[0]["entities"]
+        assert "sensor.south_bedroom_status" in logbook_cards[0]["entities"]
     finally:
         unsub()
 
@@ -655,7 +655,7 @@ async def test_logbook_irrigation_safety_and_lung_room_debouncer_resets(
             and e.data.get("target_entity_id") == "fan.lb2_kwl"
         ]
         assert len(room_hold_events) == 1
-        assert room_hold_events[0].data.get("entity_id") == "sensor.kwl_room_room_status"
+        assert room_hold_events[0].data.get("entity_id") == "sensor.kwl_room_status"
         await coord.async_resume_autopilot()
         await hass.async_block_till_done()
 
@@ -945,7 +945,7 @@ def test_attribution_name_manual_detection_and_command_formatting() -> None:
     assert format_command_message({"role": "exhaust_fan"}, language="en") == "Exhaust fan adjusted"
     assert (
         format_command_message({"reason_key": "ac_infinity_mode_takeover"}, language="de")
-        == "UIS-Modus auf Ein umgestellt"
+        == "UIS-Modus auf manuelle Steuerung umgestellt"
     )
     assert format_command_message({}, language="de") == "Steuerbefehl gesendet"
     assert format_command_message({}, language="en") == "command sent"
@@ -1337,3 +1337,47 @@ def test_format_activity_message_rejects_non_finite_numeric_states() -> None:
         )
         assert "→ 50%" in msg_from
         assert "nan" not in msg_from.lower() and "inf" not in msg_from.lower()
+
+
+def test_format_shift_rate_detail_and_lights_on_shift_localization() -> None:
+    """Verify _format_shift_rate_detail localizes canonical '<N> min/d' and passes other text through."""
+    from custom_components.kraut_control.logbook import _format_shift_rate_detail
+
+    assert _format_shift_rate_detail("30 min/d", "de") == "30\u00a0Min./T."
+    assert _format_shift_rate_detail(" 30 min/d ", "en") == "30 min/d"
+    assert _format_shift_rate_detail("1200 min/d", "de") == "1.200\u00a0Min./T."
+    assert _format_shift_rate_detail("custom rate", "de") == "custom rate"
+    assert _format_shift_rate_detail("abc min/d", "de") == "abc min/d"
+
+    msg_de = format_activity_message(
+        {
+            "kind": "lights_on_shift_started",
+            "from_state": "06:00",
+            "to_state": "18:00",
+            "detail": "30 min/d",
+        },
+        language="de",
+    )
+    assert "30\u00a0Min./T." in msg_de
+
+    msg_en = format_activity_message(
+        {
+            "kind": "lights_on_shift_started",
+            "from_state": "06:00",
+            "to_state": "18:00",
+            "detail": "30 min/d",
+        },
+        language="en",
+    )
+    assert "30 min/d" in msg_en
+
+    msg_passthrough = format_activity_message(
+        {
+            "kind": "lights_on_shift_started",
+            "from_state": "06:00",
+            "to_state": "18:00",
+            "detail": "manual step",
+        },
+        language="de",
+    )
+    assert "manual step" in msg_passthrough

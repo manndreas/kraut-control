@@ -12,7 +12,7 @@ export const FALLBACK_PHASES: readonly PhaseReference[] = [
   {
     phase: "seedling",
     names: {
-      en: "Seedling / Clone",
+      en: "Seedling / clone",
       de: "Sämling / Steckling",
     },
     photoperiod_h: 18,
@@ -34,7 +34,7 @@ export const FALLBACK_PHASES: readonly PhaseReference[] = [
   {
     phase: "early_veg",
     names: {
-      en: "Early Veg",
+      en: "Early veg",
       de: "Frühe Vegi",
     },
     photoperiod_h: 18,
@@ -56,7 +56,7 @@ export const FALLBACK_PHASES: readonly PhaseReference[] = [
   {
     phase: "late_veg",
     names: {
-      en: "Late Veg",
+      en: "Late veg",
       de: "Späte Vegi",
     },
     photoperiod_h: 18,
@@ -78,7 +78,7 @@ export const FALLBACK_PHASES: readonly PhaseReference[] = [
   {
     phase: "stretch",
     names: {
-      en: "Stretch / Transition",
+      en: "Stretch / transition",
       de: "Stretch / Übergang",
     },
     photoperiod_h: 12,
@@ -100,8 +100,8 @@ export const FALLBACK_PHASES: readonly PhaseReference[] = [
   {
     phase: "early_flower",
     names: {
-      en: "Early / Mid Flower",
-      de: "Frühe / Mittlere Blüte",
+      en: "Early / mid flower",
+      de: "Frühe / mittlere Blüte",
     },
     photoperiod_h: 12,
     autoflower_h: 18,
@@ -122,7 +122,7 @@ export const FALLBACK_PHASES: readonly PhaseReference[] = [
   {
     phase: "late_flower",
     names: {
-      en: "Late Flower / Ripening",
+      en: "Late flower / ripening",
       de: "Späte Blüte / Reife",
     },
     photoperiod_h: 12,
@@ -166,7 +166,7 @@ export const FALLBACK_PHASES: readonly PhaseReference[] = [
   {
     phase: "curing",
     names: {
-      en: "Curing / Standby",
+      en: "Curing / standby",
       de: "Curing / Standby",
     },
     photoperiod_h: 0,
@@ -191,7 +191,7 @@ export const FALLBACK_SUBSTRATES: readonly SubstrateReference[] = [
   {
     substrate: "standard_soil",
     names: {
-      en: "Standard Soil",
+      en: "Standard soil",
       de: "Standard-Erde",
     },
     veg_vwc_pct: [38, 62],
@@ -228,21 +228,21 @@ export const FALLBACK_SUBSTRATES: readonly SubstrateReference[] = [
     i18n: {
       en: {
         ph_range: "6.2–6.8",
-        ec_veg: "Water / Organic",
-        ec_flower: "Water / Organic",
+        ec_veg: "Water / organic",
+        ec_flower: "Water / organic",
       },
       de: {
         ph_range: "6,2–6,8",
-        ec_veg: "Wasser / Organisch",
-        ec_flower: "Wasser / Organisch",
+        ec_veg: "Wasser / organisch",
+        ec_flower: "Wasser / organisch",
       },
     },
   },
   {
     substrate: "coco_rockwool",
     names: {
-      en: "Coco / Rockwool",
-      de: "Coco / Steinwolle",
+      en: "Coco / rockwool",
+      de: "Kokos / Steinwolle",
     },
     veg_vwc_pct: [50, 68],
     flower_vwc_pct: [35, 62],

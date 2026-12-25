@@ -221,6 +221,36 @@ test("createLazyCardClass handles concurrent loads, non-Error throws, minimal in
     (elErr.querySelector(".kc-lazy-error")?.textContent || "").includes("offline-string-reason"),
   );
   elErr.remove();
+
+  // Blank/non-string rejection falls back to localized DE/EN "Unbekannter Fehler" / "Unknown error"
+  const blankErrTag = "kc-test-lazy-card-blank-err";
+  const BlankErrCtor = createLazyCardClass({
+    tagName: blankErrTag,
+    card: { type: blankErrTag, name: "Blank Err", description: "desc" },
+    stubConfig: () => ({ type: `custom:${blankErrTag}` }),
+    cardSize: 1,
+    gridOptions: { columns: 6 },
+    load: async () => {
+      throw { opaque: true };
+    },
+  });
+  customElements.define(blankErrTag, BlankErrCtor);
+
+  const elDeErr = document.createElement(blankErrTag) as LovelaceCardElement;
+  elDeErr.setConfig({ language: "de" });
+  document.body.appendChild(elDeErr);
+  await settle();
+  assert.ok(
+    (elDeErr.querySelector(".kc-lazy-error")?.textContent || "").includes("Unbekannter Fehler"),
+  );
+  elDeErr.remove();
+
+  const elEnErr = document.createElement(blankErrTag) as LovelaceCardElement;
+  elEnErr.setConfig({ language: "en" });
+  document.body.appendChild(elEnErr);
+  await settle();
+  assert.ok((elEnErr.querySelector(".kc-lazy-error")?.textContent || "").includes("Unknown error"));
+  elEnErr.remove();
 });
 
 describe("registerAllLazyCards", () => {
@@ -261,8 +291,8 @@ describe("registerAllLazyCards", () => {
         show_devices: "Show Devices & Control row",
       },
       deLabels: {
-        show_journal: "Durchgang-&-Tagebuch-Zeile anzeigen",
-        show_devices: "Geräte-&-Regelung-Zeile anzeigen",
+        show_journal: "Zeile „Durchgang & Tagebuch“ anzeigen",
+        show_devices: "Zeile „Geräte & Regelung“ anzeigen",
       },
     },
     {
@@ -270,14 +300,14 @@ describe("registerAllLazyCards", () => {
       size: 7,
       fields: ["growbox", "show_header", "default_metric", "default_range", "entity"],
       enSelects: { default_metric: { vpd: "Leaf VPD" }, default_range: { "7d": "7 d" } },
-      deSelects: { default_metric: { vpd: "Blatt-VPD" }, default_range: { "7d": "7 Tage" } },
+      deSelects: { default_metric: { vpd: "Blatt-VPD" }, default_range: { "7d": "7\u00a0Tage" } },
     },
     {
       tag: "kraut-control-field-guide-card",
       size: 7,
       fields: ["growbox", "initial_tab"],
       enSelects: {
-        initial_tab: { diagnostics: "Diagnostics", ai_check: "AI Grow Check" },
+        initial_tab: { diagnostics: "Diagnostics", ai_check: "AI Check" },
       },
       deSelects: {
         initial_tab: { diagnostics: "Diagnose", ai_check: "KI-Check", calculators: "Rechner" },
@@ -321,7 +351,7 @@ describe("registerAllLazyCards", () => {
       size: 3,
       fields: ["growbox", "show_header", "journal_path", "entity"],
       enLabels: { journal_path: "Journal navigation path (optional)" },
-      deLabels: { journal_path: "Journal-Navigationspfad (optional)" },
+      deLabels: { journal_path: "Tagebuch-Navigationspfad (optional)" },
     },
     {
       tag: "kraut-control-run-card",
@@ -337,7 +367,7 @@ describe("registerAllLazyCards", () => {
       size: 5,
       fields: ["growbox", "show_camera", "navigation_path", "entity"],
       enLabels: { show_camera: "Show camera preview", growbox: "Growbox name (optional)" },
-      deLabels: { show_camera: "Kamera-Vorschau anzeigen", growbox: "Growbox-Name (optional)" },
+      deLabels: { show_camera: "Kameravorschau anzeigen", growbox: "Growbox-Name (optional)" },
     },
     {
       tag: "kraut-control-settings-card",
@@ -356,7 +386,7 @@ describe("registerAllLazyCards", () => {
         show_header: "Show card header",
         journal_path: "Journal navigation path (optional)",
       },
-      deLabels: { journal_path: "Journal-Navigationspfad (optional)" },
+      deLabels: { journal_path: "Tagebuch-Navigationspfad (optional)" },
     },
   ];
 

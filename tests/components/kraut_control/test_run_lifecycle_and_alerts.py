@@ -113,7 +113,7 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
         return_response=True,
     )
     assert yaml_resp is not None
-    assert "All Growboxes" in str(yaml_resp["yaml"])
+    assert "All growboxes" in str(yaml_resp["yaml"])
 
     json_resp = await hass.services.async_call(
         DOMAIN,
@@ -137,7 +137,7 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
 
     lifetime_before = float(hass.states.get("sensor.bloom_tent_lifetime_energy").state)  # type: ignore[union-attr]
     assert lifetime_before >= 125.0
-    cost_state = hass.states.get("sensor.bloom_tent_grow_run_electricity_cost")
+    cost_state = hass.states.get("sensor.bloom_tent_run_electricity_cost")
     assert cost_state is not None
     assert float(cost_state.state) == pytest.approx(40.0, rel=0.1)
 
@@ -209,7 +209,7 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
         blocking=True,
     )
     # Previous run is archived in cost attributes while lifetime energy is preserved
-    cost_after = hass.states.get("sensor.bloom_tent_grow_run_electricity_cost")
+    cost_after = hass.states.get("sensor.bloom_tent_run_electricity_cost")
     assert cost_after is not None
     assert cost_after.attributes["last_run_energy_kwh"] >= 125.0
     assert float(hass.states.get("sensor.bloom_tent_lifetime_energy").state) >= 125.0  # type: ignore[union-attr]
@@ -301,7 +301,7 @@ async def test_drying_safe_run_lifecycle_and_standby_auto_resume(
     assert await hass.async_add_executor_job(Path(archived.export_path).exists)
 
     # run_day sensor exposes archived metadata even without inspecting cost sensor
-    run_day_state = hass.states.get("sensor.export_tent_grow_run_day")
+    run_day_state = hass.states.get("sensor.export_tent_run_day")
     assert run_day_state is not None
     assert run_day_state.attributes["last_run_name"] == "Amnesia Haze #1"
     assert run_day_state.attributes["archived_runs_count"] >= 1

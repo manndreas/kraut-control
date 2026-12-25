@@ -4,7 +4,7 @@
 
 **Reading time:** ~6 min · **Related tech doc:** [Diagnostics & Troubleshooting](../../DIAGNOSTICS.md)
 
-Sooner or later, a leaf turns yellow, develops brown spots, or curls strangely — and the hardest skill in indoor growing is **staying calm**. Panic-flushing, dumping three extra supplements at once, and swinging light height on the same afternoon causes far more crop damage than the original issue ever would. Good diagnostics work like a calm medical checkup: rule out pests and mold first, verify your environment and root-zone basics (`pH`, `EC`, `VPD`, watering rhythm), and change **one variable at a time** while watching new growth for recovery.
+Sooner or later, a leaf turns yellow, develops brown spots, or curls strangely — and the hardest skill in indoor growing is **staying calm**. Panic-flushing, dumping three extra supplements at once, and swinging light height on the same afternoon cause far more crop damage than the original issue ever would. Good diagnostics work like a calm medical checkup: rule out pests and mold first, verify your environment and root-zone basics (`pH`, `EC`, `VPD`, watering rhythm), and change **one variable at a time** while watching new growth for recovery.
 
 > [!TIP]
 > **At a Glance (TL;DR)**
@@ -28,7 +28,7 @@ Sooner or later, a leaf turns yellow, develops brown spots, or curls strangely �
 
 Whenever something looks off in your tent, resist guessing from a single photo and walk through these four checks in order:
 
-1. **Scout for living culprits first (`30×` loupe):** Check leaf undersides, stem nodes, topsoil, and inside dense buds for moving specks, stippling, webbing, powdery spots, or mushy grey rot.
+1. **Scout for living culprits first (`30×` loupe):** Check leaf undersides, stem nodes, topsoil, and inside dense buds for moving specks, stippling, webbing, powdery spots, or mushy gray rot.
 2. **Audit your numbers:** Look at the last 24–72 hours of canopy temperature, RH, Leaf VPD, dew-point spread, and PPFD/DLI. A single `33 °C` afternoon or `1.9 kPa` dry spell explains curling leaves far better than a rare micronutrient deficiency.
 3. **Check the root zone:** Lift the pot (waterlogged vs. bone dry?), confirm your **pH pen is calibrated**, and measure feed vs. runoff pH/EC.
 4. **Change one thing and wait `3–5 days`:** Damaged old leaves never turn green again — judge whether your fix worked strictly by checking that symptoms **stop spreading** and **new shoots emerge clean**.
@@ -42,31 +42,31 @@ This same flow is also available as an **interactive 2-click triage tool** insid
 
 ```text
 1. Inspect under leaves (30× loupe) + topsoil + dense buds for pests or mold?
-   ├── YES ──▶ Treat pest/pathogen immediately (see tables below)
-   └── NO  ──▶ Step 2
+   ├── Yes ──▶ Treat pest/pathogen immediately (see tables below)
+   └── No  ──▶ Step 2
 
 2. Verify Basics: pH in window, VPD in range, PPFD sane, pot not waterlogged?
-   ├── NO  ──▶ Fix environment/pH/EC FIRST — then observe NEW growth!
-   └── YES ──▶ Step 3
+   ├── No  ──▶ Fix environment/pH/EC first — then observe new growth!
+   └── Yes ──▶ Step 3
 
-3. Where did the symptom appear FIRST?
-   ├── LOWER / OLDER LEAVES (Mobile nutrients)
+3. Where did the symptom appear first?
+   ├── Lower / Older Leaves (Mobile nutrients)
    │   ├── Even pale yellow, bottom-up ────────────────▶ Nitrogen (N) deficiency (or natural late fade)
-   │   ├── Yellow BETWEEN dark green veins ────────────▶ Magnesium (Mg) deficiency (check pH & Ca:Mg)
-   │   ├── Brown/yellow scorched leaf EDGES ───────────▶ Potassium (K) deficiency (or high-EC salt burn)
+   │   ├── Yellow between dark green veins ────────────▶ Magnesium (Mg) deficiency (check pH & Ca:Mg)
+   │   ├── Brown/yellow scorched leaf edges ───────────▶ Potassium (K) deficiency (or high-EC salt burn)
    │   └── Dark green + bronze/purple blotches ────────▶ Phosphorus (P) deficiency (or cold roots < 16 °C)
-   ├── UPPER / NEWEST LEAVES (Immobile nutrients or Light/Heat)
+   ├── Upper / Newest Leaves (Immobile nutrients or Light/Heat)
    │   ├── Rusty brown spots + twisted young tips ─────▶ Calcium (Ca) deficiency (check VPD & Coco buffer)
    │   ├── Bright yellow new shoots, crisp green veins ▶ Iron (Fe) lockout (root pH almost always too high)
    │   ├── Uniform pale lime-green new top growth ─────▶ Sulfur (S) deficiency
    │   ├── Glossy, twisted, stunted new growth ────────▶ Broad mites? (check at 60×+ — see pests below)
-   │   └── Bleached white/yellow tops ONLY under LED ──▶ Light stress / excess DLI (dim or raise LED)
-   └── WHOLE PLANT / GENERAL POSTURE
-       ├── Dark glossy green + downward "claw" tips ───▶ Nitrogen toxicity (reduce N immediately)
+   │   └── Bleached white/yellow tops only under LED ──▶ Light stress / excess DLI (dim or raise LED)
+   └── Whole Plant / General Posture
+       ├── Dark glossy green + downward “claw” tips ───▶ Nitrogen toxicity (reduce N immediately)
        ├── Burnt 1–3 mm brown tips across canopy ──────▶ Mild EC/salt excess (lower feed EC slightly)
        ├── Heavy, curled-under droopy leaves + wet pot ▶ Overwatering / root hypoxia
        ├── Limp, papery leaves + feather-light pot ────▶ Underwatering
-       └── Twisted/clawed leaves ONLY in fan blast ────▶ Wind burn (aim fan indirectly)
+       └── Twisted/clawed leaves only in fan blast ────▶ Wind burn (aim fan indirectly)
 ```
 
 ## Quick Reference — Deficiencies, Toxicities & Environmental Stress
@@ -77,16 +77,16 @@ This same flow is also available as an **interactive 2-click triage tool** insid
 | --- | --- | --- | --- |
 | **Lower leaves uniformly yellow** | `N` deficiency | Feed EC & flower week | Raise balanced veg/bloom `N` slightly (mild fade in final 2 weeks of flower is normal) |
 | **Interveinal yellowing on mid/lower leaves** | `Mg` deficiency | Root pH & LED PPFD | Correct pH; add `0.5–1.0 g/L` Epsom salt (`MgSO₄`) or balanced Cal-Mag |
-| **Rusty spots on upper/mid fan leaves** | `Ca` deficiency | VPD, pH, tap-water EC | Keep VPD `>= 0.8 kPa`; add Cal-Mag (`0.3–0.4 mS/cm` base in soft/RO water or Coco) |
-| **Leaf edges curl upward ("tacoing")** | Heat, excess VPD, or high PPFD | Leaf temp, VPD, DLI | Lower canopy temp/DLI or bring Leaf VPD back under `1.5 kPa` |
-| **Dark green clawed tips ("ram's horns")** | `N` toxicity | Feed formula & Cal-Mag `N` | Dial back nitrogen — especially once Stretch finishes around flowering day 21 |
+| **Rusty spots on upper/mid fan leaves** | `Ca` deficiency | VPD, pH, tap-water EC | Keep VPD `≥ 0.8 kPa`; add Cal-Mag (`0.3–0.4 mS/cm` base in soft/RO water or Coco) |
+| **Leaf edges curl upward (“tacoing”)** | Heat, excess VPD, or high PPFD | Leaf temp, VPD, DLI | Lower canopy temp/DLI or bring Leaf VPD back under `1.5 kPa` |
+| **Dark green clawed tips (“ram's horns”)** | `N` toxicity | Feed formula & Cal-Mag `N` | Dial back nitrogen — especially once Stretch finishes around flowering day 21 |
 | **Crisp burnt margins + high runoff EC** | Salt buildup / EC burn | Runoff EC vs. input EC | Irrigate to `15%` runoff with milder balanced solution; never flush Coco with plain distilled water |
 | **Droopy heavy leaves + soggy pot** | Root oxygen starvation | Pot weight / VWC trend | Pause watering until pot lightens cleanly; widen dryback window and elevate pot |
 | **Limp papery leaves + feather-light pot** | Underwatering / drought | Pot weight / VWC floor | Re-wet slowly in 2–3 small staggered pulses so dry pockets re-absorb evenly |
 | **Patchy brown/yellow blotches + twisted leaves** | pH fluctuation / multi-lockout | Calibrated pH pen + runoff pH | Do not add boosters; reset root-zone pH gently with a balanced moderate-EC feed |
 | **Local downward curling near clip fan** | Wind burn | Fan aim & speed | Point fan above/across canopy or lower speed so leaves only rustle gently |
-| **Bright yellow "nanners" or pollen sacs** | Hermaphroditism (light leak / stress) | Dark-period light leaks & IR LEDs | Seal every light leak immediately; pluck isolated late "nanners" with wet tweezers or remove heavily affected plants early |
-| **Finger-like calyx spires ONLY on top colas** | Heat / light foxtailing (vs. genetic) | Canopy temp (`22–24 °C`) & DLI | Dim LED `10–15%` and cool canopy (uniform whole-plant foxtailing is normal cultivar genetics) |
+| **Bright yellow “nanners” or pollen sacs** | Hermaphroditism (light leak / stress) | Dark-period light leaks & IR LEDs | Seal every light leak immediately; pluck isolated late “nanners” with wet tweezers or remove heavily affected plants early |
+| **Finger-like calyx spires *only* on top colas** | Heat / light foxtailing (vs. genetic) | Canopy temp (`22–24 °C`) & DLI | Dim LED `10–15%` and cool canopy (uniform whole-plant foxtailing is normal cultivar genetics) |
 
 ## Common Indoor Pests & Biological Controls
 
@@ -94,10 +94,10 @@ Pest control fails most often because growers treat **adults once** and forget t
 
 | Pest | Early Signs | Preferred Conditions | Effective Controls (Lifecycle-Aware) |
 | --- | --- | --- | --- |
-| **Fungus Gnats** (*Bradysia*) | Tiny dark flies hovering over wet soil; translucent larvae chew fine root hairs | Constantly damp topsoil (Soil / Living Soil) | Yellow sticky cards (adults) + **`BTI` (*Bacillus thuringiensis israelensis*)** or ***Steinernema feltiae* nematodes** applied twice `7–10 days` apart; let top `2 cm` dry slightly |
-| **Spider Mites** (*Tetranychus urticae*) | Fine white/yellow stippling dots on leaf tops; microscopic moving mites & webbing underneath | **Hot, dry air** (`> 27 °C`, low RH) | Drop temp; match predatory mites to humidity (***Neoseiulus californicus*** stays active in dry `< 55% RH` late flower, whereas ***Phytoseiulus persimilis*** needs `>= 55–60% RH` for reliable egg hatch); repeat checks weekly |
+| **Fungus gnats** (*Bradysia*) | Tiny dark flies hovering over wet soil; translucent larvae chew fine root hairs | Constantly damp topsoil (Soil / Living Soil) | Yellow sticky cards (adults) + **`BTI` (*Bacillus thuringiensis israelensis*)** or ***Steinernema feltiae* nematodes** applied twice `7–10 days` apart; let top `2 cm` dry slightly |
+| **Spider mites** (*Tetranychus urticae*) | Fine white/yellow stippling dots on leaf tops; microscopic moving mites & webbing underneath | **Hot, dry air** (`> 27 °C`, low RH) | Drop temp; match predatory mites to humidity (***Neoseiulus californicus*** stays active in dry `< 55% RH` late flower, whereas ***Phytoseiulus persimilis*** needs `≥ 55–60% RH` for reliable egg hatch); repeat checks weekly |
 | **Thrips** (*Frankliniella*) | Silvery shiny trails speckled with tiny black fecal dots; slender fast-moving larvae | Warm indoor canopies | Blue sticky cards + ***Neoseiulus* (syn. *Amblyseius*) *cucumeris*** (`L1` larvae) or ***A. swirskii*** / ***Orius*** (older stages) on foliage **plus** *Steinernema* soil drench for soil-dwelling pupae |
-| **Aphids** | Soft pear-shaped clusters on tender stems/undersides; sticky "honeydew" | Over-fertilized soft vegetative shoots | Wipe/rinse manually, potassium insecticidal soap (veg only), lacewing larvae (*Chrysoperla carnea*) |
+| **Aphids** | Soft pear-shaped clusters on tender stems/undersides; sticky “honeydew” | Over-fertilized soft vegetative shoots | Wipe/rinse manually, potassium insecticidal soap (veg only), lacewing larvae (*Chrysoperla carnea*) |
 | **Broad mites & russet mites** (*Polyphagotarsonemus latus*, *Aculops cannabicola*) | Broad mites: glossy, twisted, stunted new growth that mimics herbicide damage or Ca deficiency. Russet mites: upward-curling, dull, bronzed leaves and stems spreading from the bottom up. **Barely visible even at `30×`** — use a `60×+` loupe or USB microscope | Warm canopies; almost always introduced with clones | Strict clone quarantine; remove heavily infested plants. In veg: predatory mites (e.g. *A. swirskii* or *N. californicus* against broad mites) or wettable sulfur — **never sulfur in flower**. Heavy infestations are often only solvable by starting over clean |
 | **Whiteflies** | Tiny white moths that flutter up when the plant is touched; sticky honeydew on leaves | Warm, still air | Yellow sticky cards + *Encarsia formosa* parasitic wasps or *A. swirskii*; potassium soap in veg only |
 
@@ -109,10 +109,10 @@ Pest control fails most often because growers treat **adults once** and forget t
 | Pathogen | What It Looks Like | Root Cause | Action |
 | --- | --- | --- | --- |
 | **Powdery Mildew (PM)** | White flour-like dusty patches on leaf tops that wipe off transiently and return | Spores carried in (clones, clothing, intake air) + dense, stagnant canopy. Unlike *Botrytis*, PM needs **no free water** and spreads even at moderate RH; wide day/night swings help it along | Carefully remove & bag affected leaves, strengthen indirect airflow & exhaust, keep RH & dew-point spread strictly inside targets |
-| ***Botrytis* (Bud Rot)** | Grey-brown mushy decay **inside** dense colas; isolated sugar leaves turn suddenly yellow/crispy and pull out effortlessly | Dew-point condensation inside thick buds (`RH > 55–60%` in late flower; Williamson et al., 2007; Punja et al., 2019) | Pause fans briefly, **bag and cut out affected colas generously** with `70%` alcohol-sanitized shears (do not shake spores!), lower RH to `42–48%`, inspect every dense cola daily |
-| **Root Rot (*Pythium*, a water mould/oomycete)** | Slimy brown foul-smelling roots; sudden daytime wilting despite wet substrate | Warm (`> 24 °C`), oxygen-starved root zone or light-leaking hydro tank (Sutton et al., 2006) | Cool water to `18–20 °C`, boost aeration, light-proof hydro reservoirs, inoculate with beneficial root bacteria (*Bacillus amyloliquefaciens*) |
+| ***Botrytis* (Bud Rot)** | Gray-brown mushy decay **inside** dense colas; isolated sugar leaves turn suddenly yellow/crispy and pull out effortlessly | Dew-point condensation inside thick buds (`RH > 55–60%` in late flower; Williamson et al., 2007; Punja et al., 2019) | Pause fans briefly, **bag and cut out affected colas generously** with `70%` alcohol-sanitized shears (do not shake spores!), lower RH to `42–48%`, inspect every dense cola daily |
+| **Root Rot (*Pythium*, a water mold/oomycete)** | Slimy brown foul-smelling roots; sudden daytime wilting despite wet substrate | Warm (`> 24 °C`), oxygen-starved root zone or light-leaking hydro tank (Sutton et al., 2006) | Cool water to `18–20 °C`, boost aeration, light-proof hydro reservoirs, inoculate with beneficial root bacteria (*Bacillus amyloliquefaciens*) |
 | **Seedling Damping-Off (*Pythium* / *Fusarium*)** | Week-1 seedling stem pinches thin and brown right at soil level and collapses | Saturated, cool, stagnant starter media under a sealed humidity dome | Collapsed seedlings cannot be saved; restart in lightly moist (never soggy) sterile media at `24–25 °C` with vented dome airflow |
-| **Hop Latent Viroid (HLVd, "dudding")** | Stunted, brittle plants with smaller, airy, less resinous buds; clones root poorly and mothers decline over time — often symptomless for weeks | Spread via plant sap: contaminated tools, infected clones and mothers (Adkar-Purushothama et al., 2023) | **No cure.** Have mothers lab-tested (RT-PCR), discard positive plants, sanitize tools with bleach (alcohol does not work), and restart from tested stock or seed |
+| **Hop Latent Viroid (HLVd, “dudding”)** | Stunted, brittle plants with smaller, airy, less resinous buds; clones root poorly and mothers decline over time — often symptomless for weeks | Spread via plant sap: contaminated tools, infected clones and mothers (Adkar-Purushothama et al., 2023) | **No cure.** Have mothers lab-tested (RT-PCR), discard positive plants, sanitize tools with bleach (alcohol does not work), and restart from tested stock or seed |
 
 ## Weekly Preventive IPM Routine
 
@@ -125,18 +125,18 @@ Ten calm minutes a week beats a month of firefighting:
 
 ## How KrautControl Helps
 
-- **Proactive Mold & Dew-Point Guards:** Tracks `condensation_risk`, `lung_room_mold_risk`, and strict late-flower ceilings (`<= 52%` hard RH max, `>= 3.5 °C` dew-point spread) continuously so *Botrytis* never gets a condensation window.
+- **Proactive Mold & Dew-Point Guards:** Tracks `condensation_risk`, `lung_room_mold_risk`, and strict late-flower ceilings (`≤ 52%` hard RH max, `≥ 3.5 °C` dew-point spread) continuously so *Botrytis* never gets a condensation window.
 - **Interactive Dashboard Symptom Triage:** Open the **Field Guide** tab inside Home Assistant to tap your canopy zone and visual cue for an instant localized checklist.
 - **Automated Safety Alerts:** Pair KrautControl's **Critical Safety & Outage Alerts** blueprint with mobile notifications so climate faults, leaks, or mold risks never go unseen.
 
 ## Scientific References
 
-- Williamson, B., Tudzynski, B., Tudzynski, P., & van Kan, J. A. L. (2007). *Botrytis cinerea: the cause of grey mould disease*. Molecular Plant Pathology, 8(5), 561–580. DOI: [10.1111/j.1364-3703.2007.00417.x](https://doi.org/10.1111/j.1364-3703.2007.00417.x). *(Microclimate humidity, free moisture condensation, and *Botrytis* infection dynamics.)*
-- van Lenteren, J. C., Bolckmans, K., Köhl, J., Ravensberg, W. J., & Urbaneja, A. (2018). *Biological control using invertebrates and microorganisms: plenty of new opportunities*. BioControl, 63(1), 39–59. DOI: [10.1007/s10526-017-9801-4](https://doi.org/10.1007/s10526-017-9801-4). *(Evidence base for biological IPM using predatory mites, entomopathogenic nematodes, and *BTI*.)*
-- Sutton, J. C., et al. (2006). *Etiology and epidemiology of Pythium root rot in hydroponic crops: current knowledge and perspectives*. Summa Phytopathologica, 32(4), 307–321. DOI: [10.1590/S0100-54052006000400001](https://doi.org/10.1590/S0100-54052006000400001). *(Root hypoxia, warm reservoir temperatures, and *Pythium* prevention.)*
+- Williamson, B., Tudzynski, B., Tudzynski, P., & van Kan, J. A. L. (2007). *Botrytis cinerea: the cause of grey mould disease*. Molecular Plant Pathology, 8(5), 561–580. DOI: [10.1111/j.1364-3703.2007.00417.x](https://doi.org/10.1111/j.1364-3703.2007.00417.x). *(Microclimate humidity, free moisture condensation, and Botrytis infection dynamics.)*
+- van Lenteren, J. C., Bolckmans, K., Köhl, J., Ravensberg, W. J., & Urbaneja, A. (2018). *Biological control using invertebrates and microorganisms: plenty of new opportunities*. BioControl, 63(1), 39–59. DOI: [10.1007/s10526-017-9801-4](https://doi.org/10.1007/s10526-017-9801-4). *(Evidence base for biological IPM using predatory mites, entomopathogenic nematodes, and BTI.)*
+- Sutton, J. C., et al. (2006). *Etiology and epidemiology of Pythium root rot in hydroponic crops: current knowledge and perspectives*. Summa Phytopathologica, 32(4), 307–321. DOI: [10.1590/S0100-54052006000400001](https://doi.org/10.1590/S0100-54052006000400001). *(Root hypoxia, warm reservoir temperatures, and Pythium prevention.)*
 - Marschner, P. (Ed.). (2012). *Marschner's Mineral Nutrition of Higher Plants* (3rd ed.). Academic Press. *(Diagnostic localization of mobile vs. immobile element deficiency symptoms.)*
-- Punja, Z. K., Collyer, D., Scott, C., Lung, S., Holmes, J., & Sutton, D. (2019). *Pathogens and Molds Affecting Production and Quality of Ca…is sativa L.* Frontiers in Plant Science, 10, 1120. DOI: [10.3389/fpls.2019.01120](https://doi.org/10.3389/fpls.2019.01120). *(Epidemiology of indoor powdery mildew, *Botrytis* bud rot, and root pathogens in controlled environments.)*
-- Adkar-Purushothama, C. R., Sano, T., & Perreault, J.-P. (2023). *Hop Latent Viroid: A Hidden Threat to the Ca…is Industry*. Viruses, 15(3), 681. DOI: [10.3390/v15030681](https://doi.org/10.3390/v15030681). *(Transmission of *HpLVd* via tools/clones, "dudding" symptoms, RT-PCR testing, and bleach tool sanitation.)*
+- Punja, Z. K., Collyer, D., Scott, C., Lung, S., Holmes, J., & Sutton, D. (2019). *Pathogens and Molds Affecting Production and Quality of Ca…is sativa L.* Frontiers in Plant Science, 10, 1120. DOI: [10.3389/fpls.2019.01120](https://doi.org/10.3389/fpls.2019.01120). *(Epidemiology of indoor powdery mildew, Botrytis bud rot, and root pathogens in controlled environments.)*
+- Adkar-Purushothama, C. R., Sano, T., & Perreault, J.-P. (2023). *Hop Latent Viroid: A Hidden Threat to the Ca…is Industry*. Viruses, 15(3), 681. DOI: [10.3390/v15030681](https://doi.org/10.3390/v15030681). *(Transmission of HLVd via tools/clones, “dudding” symptoms, RT-PCR testing, and bleach tool sanitation.)*
 - Cranshaw, W., Schreiner, M., Britt, K., Kuhar, T. P., McPartland, J., & Grant, J. (2019). *Developing Insect Pest Management Systems for Hemp in the United States: A Work in Progress*. Journal of Integrated Pest Management, 10(1), 26. DOI: [10.1093/jipm/pmz023](https://doi.org/10.1093/jipm/pmz023). *(Biology and IPM identification of russet/broad mites, spider mites, aphids, and thrips.)*
 
 ---

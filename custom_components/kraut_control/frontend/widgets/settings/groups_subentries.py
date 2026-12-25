@@ -297,7 +297,7 @@ def build_lung_room_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
                 key="lung_room_windows",
                 value_display=(
                     f"{format_entity_list(ctx.hass, win_ids, ctx.hub)} "
-                    f"({format_number(win_delay, ctx.lang, decimals=0)} s)"
+                    f"({format_unit(win_delay, 's', ctx.lang, decimals=0)})"
                 ),
                 is_modified=abs(win_delay - DEFAULT_WINDOW_OPEN_DELAY_SECONDS) > 1e-6,
                 extra_keywords=" ".join(win_ids),
@@ -407,15 +407,16 @@ def _build_irrigation_zone_rows(
             key="irrigation_zone_watchdogs",
             row_id=f"{ctx.entry.entry_id}:irr:{sid}:watchdogs",
             value_display=(
-                f"{format_number(pulse_s, ctx.lang, decimals=0)} s · "
-                f"{max_prefix}{format_number(wd_s, ctx.lang, decimals=0)} s / "
-                f"{format_number(daily_s, ctx.lang, decimals=0)} s/d · "
-                f"{format_number(interval_h, ctx.lang, decimals=0)} h"
+                f"{format_unit(pulse_s, 's', ctx.lang, decimals=0)} · "
+                f"{max_prefix}{format_unit(wd_s, 's', ctx.lang, decimals=0)} / "
+                f"{format_unit(daily_s, 's/d', ctx.lang, decimals=0)} · "
+                f"{format_unit(interval_h, 'h', ctx.lang, decimals=0)}"
             ),
             default_display=(
-                f"{format_number(default_pulse_s, ctx.lang, decimals=0)} s · "
-                f"{max_prefix}{DEFAULT_MAX_PULSE_WATCHDOG_SECONDS} s / "
-                f"{DEFAULT_DAILY_MAX_SECONDS} s/d · {DEFAULT_INTERVAL_HOURS} h"
+                f"{format_unit(default_pulse_s, 's', ctx.lang, decimals=0)} · "
+                f"{max_prefix}{format_unit(DEFAULT_MAX_PULSE_WATCHDOG_SECONDS, 's', ctx.lang, decimals=0)} / "
+                f"{format_unit(DEFAULT_DAILY_MAX_SECONDS, 's/d', ctx.lang, decimals=0)} · "
+                f"{format_unit(DEFAULT_INTERVAL_HOURS, 'h', ctx.lang, decimals=0)}"
             ),
             is_modified=is_wd_mod,
             sub_block_id=sid,

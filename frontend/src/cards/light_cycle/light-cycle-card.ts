@@ -1109,7 +1109,7 @@ export class KrautControlLightCycleCard extends LitElement {
       }
     } catch (err) {
       if (!this.isConnected || gen !== this._configGen) return;
-      this._shiftError = `${this._lbl("shift_cancel_error")} ${extractHaErrorMessage(err)}`;
+      this._shiftError = `${this._lbl("shift_cancel_error")} ${extractHaErrorMessage(err, undefined, this._resolvedLang())}`;
     } finally {
       if (this.isConnected && gen === this._configGen) {
         this._cancellingShift = false;

@@ -9,9 +9,9 @@ Chapters `00–09` focus on practical decisions in front of your tent. This bonu
 > [!TIP]
 > **At a Glance (TL;DR)**
 >
-> - Every tick maps a pure `TickSnapshot -> TickResult` using analytical psychrometrics (**Alduchov & Eskridge 1996**), ideal-gas moisture density, and deterministic `P0`–`P4` safety arbitration.
+> - Every tick maps a pure `TickSnapshot → TickResult` using analytical psychrometrics (**Alduchov & Eskridge 1996**), ideal-gas moisture density, and deterministic `P0`–`P4` safety arbitration.
 > - **Absolute humidity (`g/m³`)**, not relative humidity (`%`), decides whether intake air from your Lung Room can physically dry your tent.
-> - **Asymptotic PI anti-windup** freezes integral buildup once exhaust air reaches the Lung-Room intake floor, stopping fans from screaming at `100%` for zero benefit.
+> - **Asymptotic PI anti-windup** freezes integral buildup once tent air approaches the Lung-Room intake floor, stopping fans from screaming at `100%` for zero benefit.
 
 ## On This Page
 
@@ -29,7 +29,7 @@ Implemented in [`engine/psychrometrics.py`](../../../custom_components/kraut_con
 
 ### Saturation & Actual Vapor Pressure (Alduchov & Eskridge 1996)
 
-For air or leaf temperature $T$ in `°C` (`-40` to `+50 °C`), saturation vapor pressure $e_s(T)$ in `kPa` uses the Alduchov & Eskridge (1996) Magnus coefficients ($a = 0.61094\text{ kPa}$, $b = 17.625$, $c = 243.04\text{ °C}$):
+For air or leaf temperature $T$ in `°C` (`−40` to `+50 °C`), saturation vapor pressure $e_s(T)$ in `kPa` uses the Alduchov & Eskridge (1996) Magnus coefficients ($a = 0.61094\text{ kPa}$, $b = 17.625$, $c = 243.04\text{ °C}$):
 
 $$
 e_s(T) = 0.61094 \cdot \exp\!\left(\frac{17.625 \cdot T}{T + 243.04}\right)
@@ -77,12 +77,12 @@ $$
 
 ### Why Intake Feasibility Uses `g/m³`, Not `% RH`
 
-When KrautControl evaluates whether pulling Lung-Room air into the tent cools or dries the canopy (`evaluate_ventilation_feasibility`), it requires both deadbands to hold:
+When KrautControl evaluates whether pulling Lung-Room air into the tent cools or dries the canopy (`evaluate_ventilation_feasibility`), it evaluates each axis independently against its deadband:
 
 - **Can cool:** $T_{\text{lung}} + 0.5\text{ °C} < T_{\text{tent}}$
 - **Can dehumidify:** $\text{AH}_{\text{lung}} + 0.5\text{ g/m}^3 < \text{AH}_{\text{tent}}$
 
-> **Worked example:** Tent at `26.0 °C / 58% RH` holds **`14.10 g/m³`**. A cooler Lung Room at `20.0 °C / 68% RH` looks "more humid" in `% RH`, yet holds only **`11.73 g/m³`** — pulling that air into the warm tent actively **dries** the canopy by `2.37 g/m³`!
+> **Worked example:** Tent at `26.0 °C / 58% RH` holds **`14.10 g/m³`**. A cooler Lung Room at `20.0 °C / 68% RH` looks “more humid” in `% RH`, yet holds only **`11.73 g/m³`** — pulling that air into the warm tent actively **dries** the canopy by `2.37 g/m³`!
 
 ### Constant-Moisture Cooling Forecast (Night RH Spikes)
 
@@ -110,7 +110,7 @@ $$
 
 ## Light Physics: PPFD, DLI, Lux Conversion & Thermal Dimming
 
-Implemented in [`engine/profiles.py`](../../../custom_components/kraut_control/engine/profiles.py) and [`engine/photoperiod.py`](../../../custom_components/kraut_control/engine/photoperiod.py).
+Implemented in [`engine/profiles.py`](../../../custom_components/kraut_control/engine/profiles.py), [`engine/photoperiod.py`](../../../custom_components/kraut_control/engine/photoperiod.py), and [`engine/lighting.py`](../../../custom_components/kraut_control/engine/lighting.py).
 
 ### DLI ↔ PPFD & Per-Tick Integration
 
@@ -133,7 +133,7 @@ $$
 \text{PPFD} \approx \text{Lux} \cdot 0.0185
 $$
 
-*(This factor matches modern `3000–4000 K` full-spectrum white + `660 nm` red LEDs within roughly `±10–15%`; blurple LEDs or HPS lamps require a different factor.)*
+*(This factor matches modern `3,000–4,000 K` full-spectrum white + `660 nm` red LEDs within roughly `±10–15%`; blurple LEDs or HPS lamps require a different factor.)*
 
 ### Linear Thermal Dimming & PPFD Slew Limiting
 
@@ -141,14 +141,14 @@ $$
   $$
   L_{\text{cap}}(T) = L_{\text{ceil}} - (L_{\text{ceil}} - L_{\text{floor}}) \cdot \frac{\min(T - 31,\, 12)}{12}
   $$
-- **Closed-loop `ppfd_target` slew guard:** Adjusts at most **`2.0%` per `30 s` tick** and freezes whenever the tent door is open, during sunrise/sunset ramps, or when a lit canopy reads `<= 10 µmol/m²/s` (sensor occlusion protection).
+- **Closed-loop `ppfd_target` slew guard:** Adjusts at most **`2.0%` per `30 s` tick** and freezes whenever the tent door is open, during sunrise/sunset ramps, or when a lit canopy reads `≤ 10 µmol/m²/s` (sensor occlusion protection).
 
 ## Multi-Sensor Fusion & Outlier Rejection
 
 Implemented in [`engine/fusion.py`](../../../custom_components/kraut_control/engine/fusion.py).
 
-1. **Placement isolation & physical bounds:** Probes marked `monitor_only` are excluded before fusion, outlier filtering, and fault checks (they remain visible in charts only). Plausible control probes must lie within `[-40, +70] °C` and `[1, 100]% RH`.
-2. **Median outlier filter (`>= 3` probes):** Computes the median $m$ across plausible control probes and rejects any sensor deviating by more than `±4.0 °C` or `±12.0% RH` from $m$ — catching a fallen probe or wet sensor without losing control.
+1. **Placement isolation & physical bounds:** Probes marked `monitor_only` are excluded before fusion, outlier filtering, and fault checks (they remain visible in charts only). Plausible control probes must lie within `[−40, +70] °C` and `[1, 100]% RH`.
+2. **Placement-aware median outlier filter (`≥ 3` probes):** Computes the median $m$ within co-located probes and rejects deviations beyond `±4.0 °C` or `±12.0% RH`; across distinct vertical placements, wider bounds (`±10.0 °C` / `±30.0% RH`) preserve genuine vertical stratification while still catching a fallen or wet sensor (with `2` probes, wide spread flags degradation without discarding either reading).
 3. **Per-channel semantics & `P3` fusion strategy:**
    - **Control (`P3` Leaf VPD / temperature):** Combines active control probes via `AVERAGE` (arithmetic mean), `CANOPY_PRIORITY` (weighted mean: `canopy = 3.0`, `controller_probe = 1.5`, `upper = 1.0`, `lower = 1.0`), or `WORST_CASE` (maximum).
    - **Mold & dew-point guard (`P1`):** Always evaluates conservatively using the highest RH and lowest temperature across active `canopy` + `lower` probes (never less protective than the fused `P3` reading).
@@ -165,10 +165,10 @@ Implemented in [`engine/exhaust_and_air.py`](../../../custom_components/kraut_co
 
 ### Exhaust PI Law with Asymptotic Anti-Windup
 
-When passive air exchange can cool or dry the tent, exhaust speed combines proportional error (`K_p,temp = 16.0 %/°C`, `K_p,vpd = 90.0 %/kPa`, `K_p,rh = 4.0 %/%`) with a dynamically bounded integral term (`K_i = 2.0`, capped by remaining usable fan headroom $I_{\max} = \max\!\bigl(0,\; (u_{\text{cap}} - u_{\min} - P) / K_i\bigr)$, where $u_{\text{cap}}$ is `effective_fan_cap` or the conflict-balancing cap):
+When passive air exchange can cool or dry the tent, exhaust speed combines proportional error (`K_p,temp = 16.0%/°C`, `K_p,vpd = 90.0%/kPa`, `K_p,rh = 4.0%/%`) with a dynamically bounded integral term (`K_i = 2.0`, capped by remaining usable fan headroom $I_{\max} = \max\!\bigl(0,\; (u_{\text{cap}} - u_{\min} - P) / K_i\bigr)$, where $u_{\text{cap}}$ is `effective_fan_cap` or the conflict-balancing cap):
 
 $$
-u_{\text{exhaust}} = \text{clamp}_{[u_{\min},\, u_{\max}]}\!\left(u_{\min} + P + 2.0 \cdot I\right)
+u_{\text{exhaust}} = \text{clamp}_{[u_{\min},\, u_{\text{cap}}]}\!\left(u_{\min} + P + 2.0 \cdot I\right)
 $$
 
 Crucially, KrautControl checks **asymptotic authority exhaustion**:
@@ -180,7 +180,7 @@ Whenever exhaust authority is saturated, the integral $I$ **freezes** instead of
 
 ### Deterministic `P0`–`P4` Priority Stack (No Black-Box AI)
 
-Every actuator command carries an explicit `PriorityTier` (`0` highest, `4` lowest). A lower tier can never override a higher tier, and in shared Lung Rooms [`arbitrate_lung_room`](../../../custom_components/kraut_control/engine/arbiter.py) resolves competing demands deterministically: for opposing heating vs. cooling demands within the same priority tier, a temperature-error margin of `>= 0.5 °C` wins first, and otherwise ties break by `(priority_tier, phase_mold_sensitivity, growbox_id)` so *Drying* and *Late Flower* always outrank *Seedling* humidification requests. Because the entire control loop is pure, deterministic math, every decision is reproducible offline and inspectable in diagnostics without any cloud or AI dependency.
+Every actuator command carries an explicit `PriorityTier` (`0` highest, `4` lowest). A lower tier can never override a higher tier, and in shared Lung Rooms [`arbitrate_lung_room`](../../../custom_components/kraut_control/engine/arbiter.py) resolves competing demands deterministically: for opposing heating vs. cooling demands within the same priority tier, a temperature-error margin of `≥ 0.5 °C` wins first, and otherwise ties break by `(priority_tier, phase_mold_sensitivity, growbox_id)` so *Drying* and *Late Flower* always outrank *Seedling* humidification requests. Because the entire control loop is pure, deterministic math, every decision is reproducible offline and inspectable in diagnostics without any cloud or AI dependency.
 
 ## Scientific References
 

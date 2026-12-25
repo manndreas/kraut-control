@@ -37,6 +37,7 @@ from ..engine.profiles import (
 from ..i18n import (
     available_locales,
     format_band,
+    format_int,
     format_number,
     format_percent,
     format_unit,
@@ -286,7 +287,7 @@ def _append_axis_band_deviation(
 
 
 def _fmt_temp_band(band: RangeBand, loc: str) -> str:
-    return f"{format_band(band.low, band.high, loc)} °C"
+    return f"{format_band(band.low, band.high, loc)}\u00a0°C"
 
 
 def _fmt_rh_band(band: RangeBand, loc: str) -> str:
@@ -389,12 +390,12 @@ def compute_tent_guide_deviations(
                 key="leaf_vpd",
                 label_fn=lambda loc: t(loc, "guide.deviations.leaf_vpd"),
                 recommended_fn=lambda loc: (
-                    f"{format_band(base_vpd.low, base_vpd.high, loc, decimals=2)} kPa"
+                    f"{format_band(base_vpd.low, base_vpd.high, loc, decimals=2)}\u00a0kPa"
                     if base_vpd is not None
                     else "—"
                 ),
                 configured_fn=lambda loc: (
-                    f"{format_band(eff_vpd.low, eff_vpd.high, loc, decimals=2)} kPa"
+                    f"{format_band(eff_vpd.low, eff_vpd.high, loc, decimals=2)}\u00a0kPa"
                     if eff_vpd is not None
                     else "—"
                 ),
@@ -509,7 +510,9 @@ def build_phase_tip_payload(
     pct = f"{t(lang, 'format.percent_space')}%"
     structured_targets: list[PhaseTipTarget] = []
     if targets.control_temperature:
-        day_temp_str = f"{format_band(targets.day_temp_c.low, targets.day_temp_c.high, lang)} °C"
+        day_temp_str = (
+            f"{format_band(targets.day_temp_c.low, targets.day_temp_c.high, lang)}\u00a0°C"
+        )
         temp_target: PhaseTipTarget = {
             "key": "temp",
             "label": t(lang, "guide.ui.target_temp"),
@@ -520,7 +523,7 @@ def build_phase_tip_payload(
             round(targets.day_temp_c.high, 2),
         ):
             night_band = format_band(targets.night_temp_c.low, targets.night_temp_c.high, lang)
-            temp_target["detail"] = f"{t(lang, 'guide.ui.night_prefix')} {night_band} °C"
+            temp_target["detail"] = f"{t(lang, 'guide.ui.night_prefix')} {night_band}\u00a0°C"
         elif targets.hours_on <= 0:
             temp_target["detail"] = t(lang, "guide.ui.dark_24h")
         structured_targets.append(temp_target)
@@ -563,7 +566,7 @@ def build_phase_tip_payload(
             {
                 "key": "vpd",
                 "label": t(lang, "guide.ui.target_vpd"),
-                "value": f"{vpd_band} kPa",
+                "value": f"{vpd_band}\u00a0kPa",
             }
         )
     if targets.target_dli_mol_m2_d is not None and targets.target_ppfd_umol is not None:
@@ -572,14 +575,14 @@ def build_phase_tip_payload(
             targets.target_dli_mol_m2_d.high,
             lang,
         )
-        ppfd_lo = round(targets.target_ppfd_umol.low)
-        ppfd_hi = round(targets.target_ppfd_umol.high)
+        ppfd_lo = format_int(targets.target_ppfd_umol.low, lang)
+        ppfd_hi = format_int(targets.target_ppfd_umol.high, lang)
         structured_targets.append(
             {
                 "key": "dli",
                 "label": t(lang, "guide.ui.target_dli"),
                 "value": f"{dli_band} mol/m²/d",
-                "detail": f"{ppfd_lo}–{ppfd_hi} µmol/m²/s",
+                "detail": f"{ppfd_lo}–{ppfd_hi}\u00a0µmol/m²/s",
             }
         )
 

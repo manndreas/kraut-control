@@ -2,6 +2,7 @@ import { render } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildStandardWsParams,
+  callHaService,
   dispatchMoreInfo,
   focusAfterUpdate,
   focusFirstAvailable,
@@ -151,6 +152,61 @@ describe("cards/shared utilities", () => {
     expect(isGermanLang("")).toBe(false);
     expect(isGermanLang(null)).toBe(false);
     expect(isGermanLang(undefined)).toBe(false);
+  });
+
+  it("calls HA services via callService/callWS and throws localized DE/EN errors when transport is missing", async () => {
+    const directCalls: Array<{ domain: string; service: string; data?: Record<string, unknown> }> =
+      [];
+    await callHaService(
+      {
+        callService: async (domain, service, data) => {
+          directCalls.push({ domain, service, data });
+        },
+        callWS: async () => ({}) as never,
+      },
+      "kraut_control",
+      "resume_autopilot",
+      { entity_id: "sensor.box" },
+    );
+    expect(directCalls).toEqual([
+      { domain: "kraut_control", service: "resume_autopilot", data: { entity_id: "sensor.box" } },
+    ]);
+
+    const wsCalls: Array<Record<string, unknown>> = [];
+    await callHaService(
+      {
+        callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+          wsCalls.push(msg);
+          return {} as T;
+        },
+      },
+      "kraut_control",
+      "pause",
+      { duration_min: 30 },
+      { entity_id: "sensor.box" },
+    );
+    expect(wsCalls).toEqual([
+      {
+        type: "call_service",
+        domain: "kraut_control",
+        service: "pause",
+        service_data: { duration_min: 30 },
+        target: { entity_id: "sensor.box" },
+      },
+    ]);
+
+    await expect(callHaService({} as HomeAssistant, "kraut_control", "pause")).rejects.toThrow(
+      "Home Assistant service transport unavailable.",
+    );
+    await expect(
+      callHaService({ locale: { language: "en-US" } } as HomeAssistant, "kraut_control", "pause"),
+    ).rejects.toThrow("Home Assistant service transport unavailable.");
+    await expect(
+      callHaService({ locale: { language: "de-DE" } } as HomeAssistant, "kraut_control", "pause"),
+    ).rejects.toThrow("Home-Assistant-Diensttransport nicht verfügbar.");
+    await expect(
+      callHaService({ language: "de" } as HomeAssistant, "kraut_control", "pause"),
+    ).rejects.toThrow("Home-Assistant-Diensttransport nicht verfügbar.");
   });
 
   it("safely unrefs Node timers and ignores browser/null handles", () => {
@@ -449,10 +505,10 @@ describe("shared card and runtime primitives (format, status, cards/shared, mark
 
     expect(
       formatClimateContext({ canopy_temp_c: 24.5, canopy_rh_pct: 61.6, leaf_vpd_kpa: 1.05 }, "en"),
-    ).toBe("24.5 °C · 62% RH · 1.05 kPa");
+    ).toBe("24.5\u00a0°C · 62% RH · 1.05\u00a0kPa");
     expect(
       formatClimateContext({ canopy_temp_c: 24.5, canopy_rh_pct: 61.6, leaf_vpd_kpa: 1.05 }, "de"),
-    ).toBe("24,5 °C · 62\u00a0% rF · 1,05 kPa");
+    ).toBe("24,5\u00a0°C · 62\u00a0% rF · 1,05\u00a0kPa");
     expect(formatClimateContext({ canopy_rh_pct: 55 }, "en", "RH%")).toBe("55% RH%");
     expect(formatClimateContext({}, "en")).toBe("");
 

@@ -48,6 +48,7 @@ export interface JournalComposerOptions {
   getHass: () => HomeAssistant | null;
   getPayload: () => JournalPayload | null;
   getFallbackEntity: () => string | undefined;
+  getLang?: () => string;
   getLabels: () => Readonly<Record<JournalCardI18nKey, string>>;
   getActionGen?: () => number;
   isActiveMutationTarget: (runSelector: string, actionGen?: number) => boolean;
@@ -492,7 +493,8 @@ export class JournalComposerController implements ReactiveController {
       return true;
     } catch (err) {
       if (!this._options.isActiveMutationTarget(opts.runSelector, actionGen)) return false;
-      const errText = `${opts.errorPrefix} ${extractHaErrorMessage(err)}`;
+      const lang = this._options.getLang?.() ?? this._options.getHass()?.locale?.language;
+      const errText = `${opts.errorPrefix} ${extractHaErrorMessage(err, undefined, lang)}`;
       if (
         opts.routeErrorToLightbox &&
         this._options.isLightboxOpen?.() &&

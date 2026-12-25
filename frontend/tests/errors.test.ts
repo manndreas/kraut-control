@@ -55,6 +55,9 @@ test("extractHaErrorMessage unwraps Home Assistant WS objects, Errors, and fallb
   assert.equal(defaultErrorFallback("de-CH"), "Unbekannter Fehler");
   assert.equal(extractHaErrorMessage(null, undefined, "de"), "Unbekannter Fehler");
   assert.equal(extractHaErrorMessage("   ", undefined, "de-AT"), "Unbekannter Fehler");
+  assert.equal(extractHaErrorMessage(namelessErr, undefined, "de"), "Unbekannter Fehler");
+  assert.equal(extractHaErrorMessage(circular, undefined, "de"), "Unbekannter Fehler");
+  assert.equal(extractHaErrorMessage(404, undefined, "de"), "Unbekannter Fehler");
   assert.equal(extractHaErrorMessage({}, undefined, "en"), "Unknown error");
   assert.equal(extractHaErrorMessage(null, "Explicit fallback", "de"), "Explicit fallback");
 });

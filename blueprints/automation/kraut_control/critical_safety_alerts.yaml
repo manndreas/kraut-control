@@ -3,8 +3,9 @@ blueprint:
   description: >-
     Monitor one or more KrautControl devices (Growbox, Coupled Lung Room, or
     Irrigation Zone) and send alerts on sensor/device outages, condensation or
-    mold risk, and irrigation safety lockouts. Supports Home Assistant notify.*
-    entities, persistent sidebar notifications, and custom actions such as
+    mold risk, irrigation safety lockouts, flowering dark-period light leaks,
+    and optional manual action hints. Supports Home Assistant notify.* entities,
+    persistent sidebar notifications, and custom actions such as
     notify.mobile_app_*.
   domain: automation
   source_url: https://github.com/manndreas/kraut-control/blob/main/blueprints/automation/kraut_control/critical_safety_alerts.yaml
@@ -53,9 +54,10 @@ blueprint:
     include_device_fault:
       name: Alert on device or sensor fault
       description: >-
-        Notify when primary or auxiliary sensors degrade/go offline, bound
-        actuators become unavailable, a humidifier/dehumidifier tank runs empty,
-        or a grow-light power fault is detected.
+        Notify when primary or auxiliary sensors degrade or go offline, bound
+        actuators become unavailable, a humidifier tank runs empty or a
+        dehumidifier tank is full, or an actuator/grow-light power fault is
+        detected.
       default: true
       selector:
         boolean: {}
@@ -73,7 +75,7 @@ blueprint:
     include_mold_risk:
       name: Alert on condensation or mold risk
       description: >-
-        Notify when growbox canopy dew-point spread or coupled Lung Room
+        Notify when growbox humidity/dew-point spread or coupled Lung Room
         humidity enters the mold danger zone.
       default: true
       selector:
@@ -101,8 +103,9 @@ blueprint:
     include_light_leak:
       name: Alert on flowering dark-period light leak
       description: >-
-        Immediately notify when a linked tent door sensor opens during a
-        photoperiod flowering dark period without Maintenance Pause active.
+        Immediately notify when a linked tent door opens or a grow light stays
+        on during a photoperiod flowering dark period without Maintenance Pause
+        active.
       default: true
       selector:
         boolean: {}
@@ -181,7 +184,7 @@ variables:
     {%- elif trigger.id == 'mold_risk' -%}
       KrautControl · {{ device_name }}: Condensation / mold risk
     {%- elif trigger.id == 'dark_period_light_leak' -%}
-      KrautControl · {{ device_name }}: Flowering dark-period light leak!
+      KrautControl · {{ device_name }}: Flowering dark-period light leak
     {%- elif trigger.id == 'action_hint_active' -%}
       {%- if active_hints | length > 1 -%}
         KrautControl · {{ device_name }}: {{ active_hints[0].title }} (+{{ active_hints | length - 1 }} more)
@@ -206,7 +209,7 @@ variables:
         High humidity or low dew-point spread detected on {{ device_name }}. Check airflow, exhaust, and dehumidification.
       {%- endif -%}
     {%- elif trigger.id == 'dark_period_light_leak' -%}
-      Tent door opened during photoperiod flowering dark period on {{ device_name }}. Close tent immediately to prevent light-stress hermaphroditism or reveg.
+      Light leak detected during photoperiod flowering dark period on {{ device_name }} (tent door open or grow light on). Close the tent and verify all lights are off immediately to prevent light-stress hermaphroditism or reveg.
     {%- elif trigger.id == 'action_hint_active' -%}
       {%- if active_hints | length > 1 -%}
         {%- for hint in active_hints -%}
@@ -218,7 +221,7 @@ variables:
         Manual intervention suggested on {{ device_name }}.
       {%- endif -%}
     {%- else -%}
-      Irrigation safety watchdog locked out watering on {{ device_name }}. Inspect reservoir, leak sensor, and soil probe, then clear the Repair issue.
+      Irrigation safety watchdog locked out watering on {{ device_name }}. Inspect the reservoir, leak sensor, and moisture sensor, then clear the lockout via the repair issue or the Reset irrigation lockout button.
     {%- endif -%}
 
 conditions:

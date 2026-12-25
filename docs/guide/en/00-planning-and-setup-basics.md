@@ -4,7 +4,7 @@
 
 **Reading time:** ~6 min · **Related tech doc:** [Setup Guide](../../SETUP.md)
 
-Before you germinate a single seed or buy your first sensor, a little upfront planning prevents most of the headaches indoor growers run into later. Most climate battles, cramped canopies, loud fans, and unexpected odor problems start with a mismatched tent size, an unsuited room, or undersized hardware. This opening chapter walks through the practical fundamentals of choosing your growbox dimensions, planning vertical clearance, sizing your LED and exhaust fan properly, picking a room that works *with* your setup rather than against it, and the safety rules that matter most.
+Before you germinate a single seed or buy your first sensor, a little upfront planning prevents most of the headaches indoor growers run into later. Most climate battles, cramped canopies, loud fans, and unexpected odor problems start with a mismatched tent size, an unsuitable room, or undersized hardware. This opening chapter walks through the practical fundamentals of choosing your growbox dimensions, planning vertical clearance, sizing your LED and exhaust fan properly, picking a room that works *with* your setup rather than against it, and the safety rules that matter most.
 
 > [!TIP]
 > **At a Glance (TL;DR)**
@@ -45,7 +45,7 @@ Picking a growbox is a balance between your available space, your target harvest
 
 Your choice between **photoperiod** and **autoflower** kraut affects how you plan tent space right from day one:
 
-- **Single-tent perpetual rhythm:** Because autoflowers bloom on a fixed `18/6` or `20/4` light schedule regardless of age, you can stagger a seedling and a flowering autoflower in the *same* tent (just elevate the younger pot so both canopies sit at appropriate PPFD — note that humidity must then compromise around `50–55%`). Photoperiod plants require the entire tent to run `12/12` simultaneously, so perpetual photoperiod harvesting uses a separate small veg/mother tent (`60 × 60 cm`) alongside a main bloom tent.
+- **Single-tent perpetual rhythm:** Because autoflowers bloom on a fixed `18/6` or `20/4` light schedule regardless of age, you can stagger a seedling and a flowering autoflower in the *same* tent (just elevate the younger pot so both canopies sit at appropriate PPFD — note that humidity then has to be a compromise around `50–55%`). Photoperiod plants require the entire tent to run `12/12` simultaneously, so perpetual photoperiod harvesting uses a separate small veg/mother tent (`60 × 60 cm`) alongside a main bloom tent.
 - **Canopy fill & height:** With photoperiod kraut, even **one single plant** can fill an `80 × 80 cm` tent if you veg it 5–6 weeks and train it flat. Autoflowers switch to flower automatically around weeks 3–5, so filling an `80 × 80` or `100 × 100 cm` tent cleanly usually favors `2–4` plants.
 
 ## Do Not Forget Vertical Clearance
@@ -79,7 +79,7 @@ The room surrounding your tent — your **Lung Room** — supplies every liter o
 
 ### 1. LED Fixture Sizing
 
-Aim for **`300–400 W` per `m²`** of high-efficiency full-spectrum white + `660 nm` red LEDs (`>= 2.5 µmol/J`; Nelson & Bugbee, 2014; Both et al., 2017). A dimmable bar-style fixture that spans close to the tent walls gives much better corner-to-corner uniformity than a single small bright puck hanging in the center.
+Aim for **`300–400 W` per `m²`** of high-efficiency full-spectrum white + `660 nm` red LEDs (`≥ 2.5 µmol/J`; Nelson & Bugbee, 2014; Both et al., 2017). A dimmable bar-style fixture that spans close to the tent walls gives much better corner-to-corner uniformity than a single small bright puck hanging in the center.
 
 ### 2. Exhaust Fan & Activated Carbon Filter
 
@@ -116,9 +116,9 @@ A growbox is a 24/7 appliance that combines water, heat, and chemicals in a smal
 
 ## How KrautControl Helps
 
-- **Progressive Disclosure Setup:** KrautControl's 3-step wizard works out of the box with just a temperature/humidity sensor, light, and exhaust fan — you only add optional Lung Rooms, irrigation zones, cameras, or curing jars when your setup grows.
+- **Progressive Disclosure Setup:** KrautControl's 3-step wizard works out of the box with just a temperature/humidity sensor, light, and exhaust fan — you only add optional Lung Rooms, irrigation zones, cameras, or curing containers when your setup grows.
 - **Advisor (Shadow) Mode for First Runs:** Start in **Advisor Mode** to watch KrautControl's climate recommendations live before handing over full actuator automation.
-- **Multi-Tent & Bedroom Quiet Hours:** Run anything from a single `60 × 60` bedroom box (with quiet-hour fan ceilings) to a multi-tent perpetual fleet sharing one automatically arbitrated Lung Room.
+- **Multi-Tent & Bedroom Quiet Hours:** Run anything from a single `60 × 60 cm` bedroom box (with quiet-hour fan ceilings) to a multi-tent perpetual fleet sharing one automatically arbitrated Lung Room.
 
 ## Scientific References
 

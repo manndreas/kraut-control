@@ -182,7 +182,9 @@ export class SettingsPortabilityController implements ReactiveController {
         return;
       }
       if (!opts?.silent) {
-        this._opts.onError(`${this._opts.t("export_error")} ${extractHaErrorMessage(err)}`);
+        this._opts.onError(
+          `${this._opts.t("export_error")} ${extractHaErrorMessage(err, undefined, this._opts.getLang())}`,
+        );
       }
     } finally {
       if (seq === this._exportReqSeq) {
@@ -237,7 +239,7 @@ export class SettingsPortabilityController implements ReactiveController {
     } catch (err) {
       if (!this._host.isConnected || seq !== this._importReqSeq) return;
       input.value = "";
-      this.importParseError = `${this._opts.t("import_file_error")} ${extractHaErrorMessage(err)}`;
+      this.importParseError = `${this._opts.t("import_file_error")} ${extractHaErrorMessage(err, undefined, this._opts.getLang())}`;
       this.importPreview = null;
       this._confirm.close(false);
       this._host.requestUpdate();
@@ -313,7 +315,9 @@ export class SettingsPortabilityController implements ReactiveController {
       ) {
         return;
       }
-      this._opts.onError(`${this._opts.t("import_error")} ${extractHaErrorMessage(err)}`);
+      this._opts.onError(
+        `${this._opts.t("import_error")} ${extractHaErrorMessage(err, undefined, lang)}`,
+      );
     } finally {
       if (seq === this._importReqSeq) {
         this.importBusy = false;

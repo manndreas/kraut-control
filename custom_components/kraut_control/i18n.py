@@ -168,6 +168,16 @@ def format_percent(
     )
 
 
+_UNIT_I18N_KEYS: Final[Mapping[str, str]] = {
+    "h": "format.unit_h",
+    "min": "format.unit_min",
+    "d": "format.unit_d",
+    "s": "format.unit_s",
+    "min/d": "format.unit_min_per_day",
+    "s/d": "format.unit_s_per_day",
+}
+
+
 def format_unit(
     value: float,
     unit: str | None,
@@ -180,7 +190,15 @@ def format_unit(
         return format_number(value, language, decimals=decimals)
     if unit == "%":
         return format_percent(value, language, decimals=decimals)
-    return f"{format_number(value, language, decimals=decimals)} {unit}"
+    num_str = (
+        format_int(value, language)
+        if decimals == 0 and abs(value) >= 1000.0
+        else format_number(value, language, decimals=decimals)
+    )
+    unit_key = _UNIT_I18N_KEYS.get(unit)
+    localized_unit = t(language, unit_key) if unit_key is not None else unit
+    sep = t(language, "format.percent_space") or " "
+    return f"{num_str}{sep}{localized_unit}"
 
 
 def format_int(value: float | int, language: str | None) -> str:

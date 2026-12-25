@@ -448,7 +448,21 @@ test("resolveLimitedSettingsChip filters irrelevant items, formats EN/DE tooltip
   assert.equal(warnChip.label, DE.limited_safety_purge);
   assert.equal(warnChip.count, 2);
   assert.ok(warnChip.detail.includes("exhaust_fan: 60\u00a0% (Ziel 100\u00a0%) · custom_cap"));
-  assert.ok(warnChip.detail.includes("Actuator: 70\u00a0% (Ziel 100\u00a0%)"));
+  assert.ok(warnChip.detail.includes("Aktor: 70\u00a0% (Ziel 100\u00a0%)"));
+
+  // EN uses fallback_actuator ("Actuator"), and labels omitting fallback_actuator still fall back to "Actuator"
+  const enFallbackChip = resolveLimitedSettingsChip(
+    [{ kind: "user_max", unconstrained_pct: 90, applied_pct: 50 }],
+    EN,
+  );
+  assert.ok(enFallbackChip?.detail.includes("Actuator: 50% (target 90%)"));
+
+  const labelsWithoutFallback = { ...DE, fallback_actuator: "" };
+  const bareFallbackChip = resolveLimitedSettingsChip(
+    [{ kind: "user_max", unconstrained_pct: 90, applied_pct: 50 }],
+    labelsWithoutFallback,
+  );
+  assert.ok(bareFallbackChip?.detail.includes("Actuator: 50\u00a0% (Ziel 90\u00a0%)"));
 });
 
 test("resolveActionHintChip selects top hint, +N overflow, severity, and icons", () => {

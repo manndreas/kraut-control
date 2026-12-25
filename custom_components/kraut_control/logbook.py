@@ -20,7 +20,7 @@ from .activity_log import KIND_ICONS, ROLE_ICONS, format_attribution_name
 from .coercion import is_finite_number
 from .const import DOMAIN, EVENT_KRAUT_CONTROL_ACTIVITY, EVENT_KRAUT_CONTROL_COMMAND
 from .engine.models import ActuatorRole
-from .i18n import format_number, normalize_language, t, t_or
+from .i18n import format_number, format_unit, normalize_language, t, t_or
 
 
 def _role_label(lang: str, role: str | None) -> str:
@@ -114,6 +114,14 @@ def _format_action_hint_message(data: dict[str, Any], *, lang: str, reason_key: 
     return t(lang, "logbook.templates.action_hint", hint=hint_title)
 
 
+def _format_shift_rate_detail(raw_detail: str, lang: str) -> str:
+    """Localize canonical ``'<N> min/d'`` shift rate details for the Logbook."""
+    stripped = raw_detail.strip()
+    if stripped.endswith(" min/d") and (num_part := stripped[:-6].strip()).isdigit():
+        return format_unit(int(num_part), "min/d", lang, decimals=0)
+    return raw_detail
+
+
 def _format_lights_on_shift_message(kind: str, data: dict[str, Any], *, lang: str) -> str:
     if kind == "lights_on_shift_started":
         return t(
@@ -121,7 +129,7 @@ def _format_lights_on_shift_message(kind: str, data: dict[str, Any], *, lang: st
             "logbook.templates.lights_on_shift_started",
             from_state=str(data.get("from_state") or ""),
             to_state=str(data.get("to_state") or ""),
-            detail=str(data.get("detail") or ""),
+            detail=_format_shift_rate_detail(str(data.get("detail") or ""), lang),
         )
     if kind == "lights_on_shift_completed":
         return t(

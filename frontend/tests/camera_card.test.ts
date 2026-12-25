@@ -79,7 +79,7 @@ test("camera card pure helpers enforce flowering dark guard and polling rules", 
 
   assert.equal(
     formatSnapshotClimate({ canopy_temp_c: 24.5, canopy_rh_pct: 54.4, leaf_vpd_kpa: 1.18 }, "en"),
-    "24.5 °C · 54% · 1.18 kPa",
+    "24.5\u00a0°C · 54% · 1.18\u00a0kPa",
   );
   assert.equal(
     formatSnapshotClimate({ canopy_temp_c: null, canopy_rh_pct: null, leaf_vpd_kpa: null }, "de"),

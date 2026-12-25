@@ -16,7 +16,9 @@ export interface StatusPresentation {
 
 export type StatusTimerKind = "maintenance_pause" | "manual_hold" | "inspection_light";
 
-export type StatusLocaleStrings = Readonly<Record<StatusCardI18nKey, string>>;
+export type StatusLocaleStrings = Readonly<Record<StatusCardI18nKey, string>> & {
+  readonly fallback_actuator?: string;
+};
 
 export interface ResolvedClimateConflict {
   kind: string;
@@ -114,6 +116,7 @@ export function resolveLimitedSettingsChip(
     const roleLabel =
       (typeof rec.role_label === "string" && rec.role_label.trim()) ||
       (typeof rec.role === "string" && rec.role.trim()) ||
+      labels.fallback_actuator ||
       "Actuator";
     relevantItems.push({
       roleLabel,

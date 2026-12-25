@@ -276,8 +276,8 @@ async def test_irrigation_overview_multi_zone_en_de_and_ws_handler(hass: HomeAss
     assert z2["ec"] is None and z2["ph"] is None and z2["water_temp"] is None
 
     res_de = build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="de")
-    assert res_de["zones"][0]["substrate_label"] == "Coco / Steinwolle"
-    assert res_de["zones"][1]["mode_label"] == "Intervall (12,5 h)"
+    assert res_de["zones"][0]["substrate_label"] == "Kokos / Steinwolle"
+    assert res_de["zones"][1]["mode_label"] == "Intervall (12,5\u00a0Std.)"
     assert res_de["operating_mode_entity_id"] is not None
     assert res_de["phase_entity_id"] is not None
 
@@ -442,7 +442,10 @@ async def test_irrigation_overview_pulsing_soaking_lockout_and_advisor_budget_ca
     assert (
         adv_en["zones"][0]["advisor_recommendation"] == "Irrigate for 5 s (dryback target reached)"
     )
-    assert adv_de["zones"][0]["advisor_recommendation"] == "Für 5 s gießen (Dryback-Ziel erreicht)"
+    assert (
+        adv_de["zones"][0]["advisor_recommendation"]
+        == "Für 5\u00a0s gießen (Dryback-Ziel erreicht)"
+    )
     assert adv_en["zones"][0]["effective_pulse_seconds"] == 5.0
     assert adv_en["zones"][0]["pulse_cap_reason"] == "budget"
     assert adv_en["zones"][0]["next_interval_at_iso"] is None

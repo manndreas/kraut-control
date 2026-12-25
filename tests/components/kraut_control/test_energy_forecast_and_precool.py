@@ -783,7 +783,7 @@ async def test_sensor_widget_and_export_surface_forecast_roles_and_precool_detai
     assert len(proj_state.attributes["phase_breakdown"]) >= 2
 
     # 2) Lung-Room status sensor exposes pre-cooling detail in EN and DE
-    lung_state = hass.states.get("sensor.basement_room_room_status")
+    lung_state = hass.states.get("sensor.basement_room_status")
     assert lung_state is not None
     assert lung_state.attributes["pre_cooling_active"] is True
     assert lung_state.attributes["room_to_tent_gain"] == pytest.approx(0.82)
@@ -793,9 +793,11 @@ async def test_sensor_widget_and_export_surface_forecast_roles_and_precool_detai
     hass.config.language = "de"
     await coord.async_refresh()
     await hass.async_block_till_done()
-    lung_state_de = hass.states.get("sensor.basement_room_room_status")
+    lung_state_de = hass.states.get("sensor.basement_room_status")
     assert lung_state_de is not None
-    assert "Kühlt Lung Room vor" in str(lung_state_de.attributes["pre_cooling_detail"])
+    assert "Kühlt Lung Room zur Zelt-Unterstützung vor" in str(
+        lung_state_de.attributes["pre_cooling_detail"]
+    )
     hass.config.language = "en"
 
     # 3) Run widget payload exposes range, forecast_method, and role_breakdown

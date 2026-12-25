@@ -772,7 +772,7 @@ def test_setup_advisor_two_axis_tiers_drying_phase_stages_and_72h_coupling(
     assert de_caps["exhaust"]["tier_code"] == "T3"
     assert de_caps["exhaust"]["tier_label"] == "Mehrstufig"
     assert any(
-        c["advisor_status_label"] == "Für deinen Raum nicht nötig"
+        c["advisor_status_label"] == "Für diesen Raum nicht nötig"
         for c in serialized[0]["i18n"]["de"]["capabilities"]
     )
 
@@ -1103,7 +1103,7 @@ def test_setup_advisor_detects_saturated_humidifier_and_cooling_capacity_bottlen
         for r in rep_hum_sat.recommendations
         if r.code == "humidifier_at_capacity_or_heat_conflict"
     )
-    assert "Befeuchter am Limit" in hum_rec.title(lang="de")
+    assert "Luftbefeuchter am Limit" in hum_rec.title(lang="de")
 
 
 async def test_outdoor_humidity_sensor_telemetry_advisor_and_redaction(
@@ -1257,7 +1257,7 @@ def test_setup_advisor_prioritizes_raising_user_limits_over_hardware_upgrades(
     titles_de = {r.title(lang="de") for r in rep_capped.recommendations}
     assert "Raise maximum exhaust speed or quiet-hours cap" in titles_en
     assert "Maximale Abluft oder Nachtruhe-Grenze anheben" in titles_de
-    assert "Maximale Grow-Licht-Intensität anheben" in titles_de
+    assert "Maximale Lichtintensität anheben" in titles_de
 
     # 2) Standalone exhaust cap >= 10% without unmet cool/dehum still emits P3 raise_exhaust_limit
     rep_standalone = evaluate_setup_advisor(

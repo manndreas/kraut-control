@@ -9,6 +9,7 @@ from homeassistant.core import HomeAssistant, callback
 
 from .const import DOMAIN
 from .engine import ControllerStatus
+from .i18n import t
 from .lung_room import LungRoomDomainCoordinator
 from .models import KrautControlRuntimeData
 
@@ -58,11 +59,12 @@ async def system_health_info(hass: HomeAssistant) -> dict[str, Any]:
                 )
 
     arbiter = LungRoomDomainCoordinator.async_get(hass)
+    none_label = t(getattr(hass.config, "language", "en"), "format.none_value")
     return {
         "loaded_growboxes": len(entries),
         "autopilot_growboxes": autopilot_count,
         "shared_lung_rooms": arbiter.shared_room_count,
         "configured_irrigation_zones": irrigation_zone_count,
-        "active_safety_lockouts": "; ".join(active_lockouts) or "none",
-        "degraded_sensor_zones": ", ".join(degraded_tents) or "none",
+        "active_safety_lockouts": "; ".join(active_lockouts) or none_label,
+        "degraded_sensor_zones": ", ".join(degraded_tents) or none_label,
     }

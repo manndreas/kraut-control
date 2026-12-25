@@ -155,7 +155,7 @@ test("Lit Status card renders multi-line reason, priority tooltip, Resume Autopi
 
     const root = el.shadowRoot!;
     assert.ok(root.querySelector("ha-card.tone-amber"));
-    assert.ok(root.textContent!.includes("Außerhalb Zielband"));
+    assert.ok(root.textContent!.includes("Außerhalb des Zielbands"));
     assert.ok(root.textContent!.includes("Zu trocken · kein Befeuchter aktiv"));
     const p2Badge = root.querySelector("kc-priority-badge") as
       | (HTMLElement & { updateComplete?: Promise<boolean> })
@@ -279,7 +279,7 @@ test("Status card waiting state, sizing, hass getter/setter, keyboard & icon mor
     el.hass = waitHass;
     assert.equal(el.hass, waitHass);
     await settle(el);
-    assert.ok(el.shadowRoot!.textContent!.includes("Warte auf KrautControl-Status…"));
+    assert.ok(el.shadowRoot!.textContent!.includes("Warten auf KrautControl-Status…"));
 
     el.setConfig({
       entity: "sensor.tent_status",
