@@ -1,210 +1,189 @@
-# KrautControl
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/logo-banner-flipped-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="./docs/images/logo-banner-flipped.png">
-  <img alt="KrautControl — Physics-aware growbox autopilot for Home Assistant" src="./docs/images/logo-banner-flipped.png" width="800">
-</picture>
+# <img src="./custom_components/kraut_control/brand/icon.png" alt="KrautControl icon" width="36" align="absmiddle"> KrautControl
 
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.12%2B-18BCF2.svg?logo=homeassistant&logoColor=white)](https://www.home-assistant.io)
 [![HA Marketplace Custom](https://img.shields.io/badge/HA%20Marketplace-Custom-41BDF5.svg)](https://www.home-assistant.io/integrations/marketplace)
 [![Release](https://img.shields.io/github/v/release/manndreas/kraut-control)](https://github.com/manndreas/kraut-control/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/manndreas/kraut-control/ci.yml?branch=main&label=CI)](https://github.com/manndreas/kraut-control/actions/workflows/ci.yml)
-[![100% Local](https://img.shields.io/badge/Control%20Loop-100%25%20Local%20%26%20Offline-2E7D32.svg)](#how-it-works)
+[![IoT Class: Calculated](https://img.shields.io/badge/IoT%20Class-Calculated-2EA44F.svg)](https://developers.home-assistant.io/docs/creating_integration_manifest/#iot-class)
 [![License](https://img.shields.io/github/license/manndreas/kraut-control)](https://github.com/manndreas/kraut-control/blob/main/LICENSE)
 
-**Turn the Home Assistant sensors and devices you already own into a coordinated growbox autopilot — from seedling to cured jar.**
+KrautControl (`kraut_control`) is a custom Home Assistant integration for coordinating indoor growbox climate, lighting, airflow, shared Lung Rooms, irrigation, `60/60` drying, and curing jars using existing Home Assistant sensors and actuators.
 
-KrautControl (`kraut_control`) steers **Leaf VPD**, lighting, airflow, shared Lung Rooms, irrigation, `60/60` drying, and curing jars using **100% local, deterministic psychrometrics** — zero cloud dependencies, zero subscriptions, and no AI in the control loop.
+The control loop runs locally inside Home Assistant using deterministic psychrometric calculations (`Leaf VPD`, dew point, and absolute humidity in `g/m³`) without cloud dependencies. It works with standard Home Assistant entities regardless of vendor and registers a built-in Home Assistant `sections` dashboard without requiring third-party frontend cards. Optional AI diagnostics are read-only and never control hardware.
 
-[Why KrautControl](#why-krautcontrol) · [Features](#what-it-controls) · [How It Works](#how-it-works) · [Dashboard](#inside-the-dashboard) · [Field Guide](#kraut-field-guide) · [Quick Start](#quick-start) · [Hardware](#hardware-automations--localization) · [Docs](#documentation)
+[Features](#features) · [Architecture](#architecture-and-control-logic) · [Dashboard](#dashboard) · [Field Guide](#field-guide) · [Installation](#installation-and-setup) · [Entities & Automations](#supported-entities-and-automations) · [Safety](#safety-and-scope) · [Docs](#documentation)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/dashboard-tent-dark.webp">
   <source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/dashboard-tent-light.webp">
-  <img alt="KrautControl growbox cockpit dashboard showing Leaf VPD history, irrigation, 24h light cycle, and protected camera feed" src="./docs/images/screenshots/dashboard-tent-dark.webp">
+  <img alt="KrautControl growbox cockpit view showing Leaf VPD history, irrigation status, 24h light cycle, and camera preview" src="./docs/images/screenshots/dashboard-tent-dark.webp">
 </picture>
 
-## Why KrautControl?
+## Features
 
-| The usual headache | How KrautControl solves it |
-| --- | --- |
-| **Devices fighting each other** — exhaust strips humidified air while night drops spike RH | Coupled **Leaf VPD & `g/m³` physics** across Growbox, Lung Room, and outdoor air — fans only ramp when intake air actually helps. |
-| **Fragile DIY rules** — one bad sensor or opened door wrecks a flowering night or floods a tent | Fixed **`P0`–`P4` safety stack** with leak cutoffs, 5-layer irrigation watchdogs, *Botrytis* ceilings, and an unbreakable dark-period lock. |
-| **Vendor lock-in & cloud apps** — proprietary controllers trap hardware and break offline | **100% local & brand-agnostic** — mix Zigbee, Thread, Matter, ESPHome, Shelly, AC Infinity UIS, and Meltem HRV/ERV inside HA. |
-| **Dashboard YAML sprawl** — hours spent wiring third-party cards for charts and multi-tent views | **Zero-config native dashboard** (`sections` strategy, zero extra Marketplace cards) with Journal, Settings Hub, and Field Guide built in. |
+- **Leaf-VPD climate control:** Day and night stomatal Leaf VPD targets, dew-point spread monitoring, multi-probe placement (`canopy`, `upper`, `lower`) with vertical stratification mixing, and absolute-humidity (`g/m³`) intake checks across the growbox, Lung Room, and outdoor air so exhaust fans only increase when intake air improves target conditions.
+- **Lighting and DLI:** Photoperiod and autoflower schedules, 24h cycle bar with DST-safe countdowns, gradual lights-on shifts, sunrise/sunset ramps, phase presets or closed-loop PPFD/lux dimming, live DLI calculation, thermal dimming, and a flowering dark-period lockout.
+- **Multi-tent and shared Lung Room:** Supports `1..N` independent growbox config entries with shared-room arbitration across dehumidifiers, AC, heaters, and HRV/ERV units (including summer bypass) so multiple tents do not work against one another.
+- **Irrigation and root zone:** Substrate-aware *Interval* and *Pulse & Soak* steering with per-zone VWC bands, guarded by leak-sensor cutoffs, pulse and daily runtime watchdogs, `ΔVWC` dry-run checks, and reservoir EC, pH, and water-temperature drift alerts.
+- **Drying (`60/60`) and curing:** Dedicated `60/60` drying profile with 24h equilibrium tracking, advisory **Harvest Readiness** checks (trichome logs and pre-harvest room checks), and BLE curing-jar hygrometer tracking with burp alerts.
+- **Cameras, journal, and reports:** Up to 4 labeled cameras per tent with dark-period lockout, 7-day comparisons, timelapse GIF generation, run tracking with phase plans and power forecasts, and `MD`, `JSON` (`v1` schema), and `ZIP` (`climate.csv` plus photos) exports.
+- **Built-in dashboard and Settings Hub:** Automatically registered Home Assistant `sections` sidebar dashboard with **All Growboxes**, per-tent **Cockpit**, **Lung Rooms**, **Grow Journal**, **Regulated Devices**, live Action Hints, and a searchable admin **Settings Hub**.
+- **Field Guide:** Built-in bilingual (EN / DE) handbook with 27 symptom and pest diagnostics, 4 calculators synced to live tent sensors, an 80-term glossary, a telemetry-based Hardware Advisor, and an opt-in read-only **AI Grow Check**.
 
-## What It Controls
-
-| Subsystem | Highlights |
-| --- | --- |
-| 🌡️ **Leaf-VPD Climate** | Day/night stomatal Leaf VPD, dew-point spread, multi-probe placement (`canopy` / `upper` / `lower`) with vertical stratification mixing, and `g/m³` intake checks. |
-| 💡 **Lighting & DLI** | Photoperiod & Autoflower schedules, 24h cycle bar with DST-safe countdown, gradual lights-on shifts, sunrise/sunset ramps, phase presets or closed-loop PPFD/Lux, live DLI, thermal dimming, and flowering dark-period lock. |
-| 🏠 **Multi-Tent & Lung Room** | `1..N` independent growboxes with automatic shared-room arbitration (dehumidifier, AC, heater, HRV/ERV with summer bypass) so tents never work against each other. |
-| 💧 **5-Layer Safe Irrigation** | Substrate-aware *Interval* or *Pulse & Soak* crop steering with per-zone VWC bands, guarded by leak cutoffs, pulse/daily watchdogs, `ΔVWC` dry-run checks, and reservoir EC/pH/temp drift alerts. |
-| 🫙 **Drying (`60/60`) & Curing** | Dedicated `60/60` drying profile with 24h equilibrium tracking, advisory **Harvest Readiness** (trichome logs & pre-harvest room checks), and BLE curing-jar hygrometers with burp alerts. |
-| 📸 **Cameras, Journal & Reports** | Up to 4 labeled cameras per tent with dark-period protection, 7-day compare, timelapse GIFs, phase-plan & power forecasts, and `MD` / `JSON` (`v1` schema) / `ZIP` (`climate.csv` + photos) exports. |
-| 📊 **Dashboard & Settings Hub** | Auto-generated sidebar dashboard with **All Growboxes**, 1-screen Cockpit, Lung Room, Journal, Regulated Devices, live Action Hints, and a searchable admin **Settings Hub**. |
-| 📖 **Kraut Field Guide** | Built-in bilingual (EN / DE) handbook with 27 illustrated symptom/pest diagnostics, 4 live calculators, 80-term glossary, Hardware Advisor, and opt-in read-only **AI Grow Check**. |
-
-## How It Works
+## Architecture and Control Logic
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/images/how-it-works-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="./docs/images/how-it-works-light.svg">
-  <img alt="KrautControl data flow: sensors, weather and the Lung-Room arbiter feed the deterministic engine, which drives your devices and the dashboard" src="./docs/images/how-it-works-dark.svg">
+  <img alt="KrautControl data flow: sensors, outdoor weather, and the Lung-Room arbiter feed the deterministic engine, which outputs actuator targets and dashboard state" src="./docs/images/how-it-works-dark.svg">
 </picture>
 
-Every tick, the pure deterministic engine fuses your sensors, resolves the active phase targets, and computes every actuator state through a fixed **5-tier priority stack** — a lower tier can never override a higher one:
+On each evaluation tick, the clock-free deterministic engine fuses sensor readings, resolves active phase targets, and computes actuator states through a fixed 5-tier priority stack where a lower tier cannot override a higher one:
 
-| Tier | Priority | Protects Against / Optimizes |
-| --- | --- | --- |
-| 🔴 **P0** | Life, property & flood safety | Water-leak lockout, irrigation pulse watchdog, critical light shutoff at `>= 43 °C` |
-| 🟠 **P1** | Crop-loss & mold prevention | Flowering dark-period guard, *Botrytis* dew-point & mold ceilings, thermal dimming from `31 °C` |
-| 🟡 **P2** | Equipment & filter protection | Compressor cycle guards, irrigation `ΔVWC` & dry-run lockouts, carbon-filter `68% RH` cap |
-| 🟢 **P3** | Agronomic optimization | Leaf VPD → day/night temperature → DLI → substrate dryback → CO₂ fresh-air boosts |
-| 🔵 **P4** | Comfort & energy | Bedroom quiet hours, passive air exchange before active appliances |
+- **P0 — Life, property, and flood safety:** Water-leak lockout, irrigation pulse watchdog, and critical light shutoff at `>= 43 °C`.
+- **P1 — Crop-loss and mold prevention:** Flowering dark-period guard (blocks grow lights and camera snapshots during dark windows), *Botrytis* dew-point and mold ceilings, and thermal dimming starting at `31 °C`.
+- **P2 — Equipment and filter protection:** Compressor cycle guards, irrigation `ΔVWC` and dry-run lockouts, and a `68% RH` carbon-filter humidity ceiling.
+- **P3 — Agronomic optimization:** Leaf VPD, day/night temperature, DLI, substrate dryback, and CO₂ fresh-air exchange.
+- **P4 — Comfort and energy:** Quiet hours and passive air exchange before active appliances.
 
-> [!TIP]
-> **KrautControl never fights your hands.** External changes are detected via `event.context` and put only that device on a timed **Manual Hold**. Pause any device (`30 min`, `2 h`, `24 h`, or *Until resumed*) from **Regulated Devices** or `kraut_control.set_actuator_exclusion` while `P0` cutoffs stay armed.
+External state changes on regulated devices are detected via `event.context` and place only the affected device on a timed **Manual Hold**. Individual devices can also be paused (`30 min`, `2 h`, `24 h`, or *Until resumed*) from **Regulated Devices** or via `kraut_control.set_actuator_exclusion` while `P0` cutoffs remain active.
 
-### Operating Modes & Growth Lifecycle
+### Operating Modes
 
-| Mode | Actuator Control | Ideal For |
-| --- | --- | --- |
-| **Autopilot** | Actively controls all linked hardware from phase targets | Hands-off daily climate, lighting, and irrigation control |
-| **Manual** | Regulates direct live targets (**Temp**, **Leaf VPD**, and/or **RH**) with `P0`–`P1` safety guards armed | Dialing in custom climate targets mid-run while keeping photoperiods and run history |
-| **Advisor** *(shadow mode)* | Computes targets & recommendations without routine switching (`P0` cutoffs stay armed) | Safely onboarding a running tent mid-grow for 24 h |
-| **Standby** | Passive monitoring, alerts, and DLI / drying tracking only | Maintenance, between runs, or pure telemetry logging |
+- **Autopilot:** Actively controls all linked actuators from the active phase targets.
+- **Manual:** Regulates direct live targets (temperature, Leaf VPD, and/or relative humidity) with `P0`–`P1` safety guards active, while retaining photoperiods and run history.
+- **Advisor (shadow mode):** Computes targets and recommendations without routine actuator switching (`P0` cutoffs remain active); intended for verifying sensor readings and schedules on a running tent before enabling Autopilot.
+- **Standby:** Passive monitoring, alerts, and DLI or drying tracking without actuator control.
 
-Built-in profiles cover the full cycle — **`Seedling / Clone` → `Early Veg` → `Late Veg` → `Stretch` → `Early / Mid Flower` → `Late Flower` → `Drying (60/60)` → `Curing`** — plus **custom phase recipes**. See [Growth Phases, Leaf VPD & Coupled Physics](./docs/PHASES_AND_VPD.md).
+### Growth Phases
 
-## Inside the Dashboard
+Built-in profiles cover `Seedling / Clone` → `Early Veg` → `Late Veg` → `Stretch` → `Early / Mid Flower` → `Late Flower` → `Drying (60/60)` → `Curing`, alongside custom phase recipes. Growth phases are never switched automatically. See [Growth Phases, Leaf VPD & Coupled Physics](./docs/PHASES_AND_VPD.md).
 
-KrautControl generates a complete native Home Assistant `sections` sidebar dashboard with **zero third-party Marketplace cards**. Every screenshot below adapts automatically to your GitHub light/dark theme.
+## Dashboard
 
-### All Growboxes — Multi-Tent Overview
+KrautControl registers a native Home Assistant `sections` sidebar dashboard with no external Marketplace frontend cards required.
+
+### Multi-Tent Overview
+
+Summary view across all configured tents, including active phase, operating mode, climate targets, and curing-jar status.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/dashboard-overview-dark.webp">
   <source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/dashboard-overview-light.webp">
-  <img alt="KrautControl All Growboxes multi-tent overview dashboard showing Flower Tent 1 and Drying Tent 60/60" src="./docs/images/screenshots/dashboard-overview-dark.webp">
+  <img alt="KrautControl All Growboxes multi-tent overview showing Flower Tent 1 and Drying Tent 60/60" src="./docs/images/screenshots/dashboard-overview-dark.webp">
 </picture>
 
-| Shared Lung Room & HRV/ERV | Drying (`60/60`) & Curing Jars |
-| --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/dashboard-lung-room-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/dashboard-lung-room-light.webp"><img alt="KrautControl dedicated Lung Room dashboard with absolute humidity and HRV/ERV control" src="./docs/images/screenshots/dashboard-lung-room-dark.webp"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/dashboard-drying-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/dashboard-drying-light.webp"><img alt="KrautControl Drying 60/60 equilibrium and Curing Jars dashboard" src="./docs/images/screenshots/dashboard-drying-dark.webp"></picture> |
+### Shared Lung Room
 
-| Regulated Devices, `P0`–`P4` & Climate Sensors | Dedicated Camera Card & Recent Strip |
-| --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/subview-devices-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/subview-devices-light.webp"><img alt="KrautControl Regulated Devices table showing Canopy and Lower sensor placements and P0 to P4 priority badges" src="./docs/images/screenshots/subview-devices-dark.webp"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/dashboard-camera-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/dashboard-camera-light.webp"><img alt="KrautControl dedicated Tent Camera card with Canopy Cam preview, Snapshot, Compare, Timelapse, and 5-photo recent strip" src="./docs/images/screenshots/dashboard-camera-dark.webp"></picture> |
-
-### Grow Journal, Phase Plan & Harvest Readiness
-
-Track runs, multi-photo notes, structured 3-segment trichome logs, phase plans, Harvest Readiness, power breakdown, carbon-filter wear, and one-click `MD` / `JSON` / `ZIP` exports alongside live phase tips:
+Dedicated view for shared-room climate telemetry, absolute humidity (`g/m³`), moisture differential, and arbitrated room appliances such as HRV/ERV and dehumidifiers.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/subview-journal-dark.webp">
-  <source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/subview-journal-light.webp">
-  <img alt="KrautControl Grow Journal, interactive timeline with trichome logs, phase tips, Harvest Readiness, and power breakdown sidebar" src="./docs/images/screenshots/subview-journal-dark.webp" width="760">
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/dashboard-lung-room-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/dashboard-lung-room-light.webp">
+  <img alt="KrautControl Lung Room view showing room climate, absolute humidity, and regulated room ventilation and dehumidifier" src="./docs/images/screenshots/dashboard-lung-room-dark.webp">
 </picture>
 
-More views — including the searchable **Settings Hub**, Irrigation & Root-Zone, Field Guide Diagnostics, Targets, Hardware Advisor, and the Setup Wizard — live in the [Dashboard Guide](./docs/DASHBOARD.md#screenshots) and [Setup Guide](./docs/SETUP.md#screenshots).
+### Regulated Devices
 
-## Kraut Field Guide
+Per-tent breakdown of every regulated actuator and sensor placement (`Canopy`, `Lower`), showing current vs. target values, power draw, active control reason, `P0`–`P4` priority tier, and per-device pause controls.
 
-A science-backed, bilingual growing handbook in **English** and **German** — covering tent sizing, genetics, light, Leaf VPD, substrates, nutrients, training, pest management, harvest, curing, and psychrometric physics. Every target matches KrautControl's built-in profiles.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/subview-devices-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/subview-devices-light.webp">
+  <img alt="KrautControl Regulated Devices view showing actuator targets, power, reasons, P0 to P4 priority badges, and Canopy and Lower sensor placements" src="./docs/images/screenshots/subview-devices-dark.webp">
+</picture>
 
-- 📘 **[Kraut Growing Field Guide (English)](./docs/guide/en/README.md)**
-- 📗 **[Kraut-Praxis-Handbuch (Deutsch)](./docs/guide/de/README.md)**
+Additional screenshots — including Drying (`60/60`) & Curing Jars, Irrigation & Root-Zone, Tent Camera, Grow Journal & Harvest Readiness, Settings Hub, Field Guide tabs, and the Setup Wizard — are documented in the [Dashboard Guide](./docs/DASHBOARD.md#screenshots) and [Setup Guide](./docs/SETUP.md#screenshots).
 
-Inside Home Assistant, the **Field Guide** dashboard tab turns the handbook into an interactive cockpit companion:
+## Field Guide
 
-- **Symptom & Pest Triage** — 27 illustrated leaf, root, and pest diagnostics with live tent readings and *"often confused with"* checks.
-- **Four Live Calculators** — PPFD ↔ DLI, Leaf VPD & dew-point, Night-Spike & `g/m³` air exchange, and EC ↔ PPM / RO water mix, pre-filled from your active tent.
-- **Targets, Glossary & Hardware Advisor** — live *Actual vs. Target* progression chart, 80-term searchable glossary, phase tips, and a data-driven **My Setup** advisor that recommends brand-neutral upgrades only when real telemetry shows a bottleneck.
-- **Opt-In Read-Only AI Grow Check** — multi-turn follow-up chat via HA `ai_task` with selectable telemetry sources, multi-camera & ephemeral photo attachments, bilingual prompt chips, and one-click **Save to journal** (strictly read-only; never actuates hardware).
+A bilingual growing handbook in English and German covering tent sizing, genetics, lighting, Leaf VPD, substrates, nutrients, training, pest management, harvest, curing, and psychrometric physics. All target ranges match KrautControl's built-in profiles.
 
-| Interactive Calculators (Live Tent Sync) | Read-Only AI Grow Check |
-| --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/field-guide-calculators-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/field-guide-calculators-light.webp"><img alt="KrautControl Field Guide interactive calculators synced with live tent sensors" src="./docs/images/screenshots/field-guide-calculators-dark.webp"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/field-guide-ai-check-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/field-guide-ai-check-light.webp"><img alt="KrautControl Field Guide read-only AI Grow Check tab with telemetry snapshot and follow-up chat" src="./docs/images/screenshots/field-guide-ai-check-dark.webp"></picture> |
+- [Kraut Growing Field Guide (English)](./docs/guide/en/README.md)
+- [Kraut-Praxis-Handbuch (Deutsch)](./docs/guide/de/README.md)
 
-## Quick Start
+Inside Home Assistant, the **Field Guide** dashboard tab provides interactive tools linked to live tent data:
+
+- **Symptom and pest diagnostics:** 27 illustrated leaf, root, and pest entries paired with current tent readings and differential checks.
+- **Live calculators:** PPFD ↔ DLI, Leaf VPD and dew point, night-spike and `g/m³` air exchange, and EC ↔ PPM / RO water mix, pre-filled from the selected tent.
+- **Targets, glossary, and Hardware Advisor:** Actual-vs.-target progression chart, searchable 80-term glossary, phase tips, and a telemetry-based **My Setup** advisor that highlights measured bottlenecks without recommending specific brands.
+- **Opt-in read-only AI Grow Check:** Multi-turn chat via Home Assistant `ai_task` with selectable telemetry sources, camera or temporary photo attachments, and saving responses to the grow journal. Strictly read-only; never actuates hardware.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/field-guide-calculators-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/field-guide-calculators-light.webp">
+  <img alt="KrautControl Field Guide interactive PPFD to DLI calculator synced with live tent sensors" src="./docs/images/screenshots/field-guide-calculators-dark.webp">
+</picture>
+
+## Installation and Setup
 
 ### Requirements
 
-- **Home Assistant `2026.12.3`** or newer
-- At least one **temperature** and one **humidity** sensor inside the tent
-- Everything else — lights, fans, climate helpers, valves, cameras — is optional and safe to add mid-grow
+- Home Assistant `2026.12.3` or newer
+- At least one temperature sensor and one humidity sensor inside the tent
+- Lights, fans, climate appliances, valves, and cameras are optional and can be added during a running cycle
 
 > [!NOTE]
-> **New to Home Assistant?** Pair your temperature/humidity sensor (Zigbee, Thread, ESPHome, or BLE) and any smart plugs in Home Assistant first so they appear in your entity list. Start in **Advisor (shadow mode)** for 24 hours to verify readings and schedules before handing over live control.
+> Pair temperature/humidity sensors (Zigbee, Thread, ESPHome, or BLE) and smart plugs in Home Assistant first so they appear in the entity list. Running in **Advisor (shadow mode)** for 24 hours lets you verify sensor readings and schedules before switching to **Autopilot**.
 
-### 1. Install via Home Assistant Marketplace
+### Installation
 
 1. Open **Settings → Marketplace** in Home Assistant.
 2. Select **Add from link**, enter `https://github.com/manndreas/kraut-control`, and connect GitHub when prompted for the custom repository.
-3. Install **KrautControl** and restart Home Assistant *(or follow [Manual Installation](./docs/SETUP.md#manual-installation))*.
-4. Go to **Settings → Devices & services → Add integration → KrautControl**.
+3. Install **KrautControl** and restart Home Assistant (alternatively, follow [Manual Installation](./docs/SETUP.md#manual-installation)).
+4. Open **Settings → Devices & services → Add integration → KrautControl**.
 
-### 2. Complete the 60-Second Setup
+### Initial Configuration
 
-1. **Tent & genetics** — name, temperature/humidity sensors, Photoperiod or Autoflower, current phase and phase day.
-2. **Core devices** — grow light, lights-on time, exhaust fan, carbon filter, and circulation fans.
-3. **Climate helpers & mode** — optional humidifier, dehumidifier, heater, or AC, and starting mode (*Autopilot*, *Manual*, *Advisor*, or *Standby*).
+The setup wizard has three steps:
 
-Expand anytime from the integration page: add a **Lung Room**, **Irrigation Zones**, **Custom Phase Recipes**, **Curing Jars**, or **Device Wiring**, plus cameras, door/leak, PPFD/CO₂, and power sensors. See the [Setup, Multi-Tent & Subentry Guide](./docs/SETUP.md).
+1. **Tent and genetics:** Tent name, temperature/humidity sensors, Photoperiod or Autoflower type, current growth phase, and phase day.
+2. **Core devices:** Grow light, lights-on schedule, exhaust fan, carbon filter, and circulation fans.
+3. **Climate appliances and mode:** Optional humidifier, dehumidifier, heater, or AC, and initial operating mode (`Autopilot`, `Manual`, `Advisor`, or `Standby`).
 
-## Hardware, Automations & Localization
+Optional subsystems — **Lung Rooms**, **Irrigation Zones**, **Custom Phase Recipes**, **Curing Jars**, and **Device Wiring** — as well as cameras, door/leak, PPFD/CO₂, and power sensors can be added at any time from the integration page. See the [Setup, Multi-Tent & Subentry Guide](./docs/SETUP.md).
 
-KrautControl is **100% brand-agnostic** — if a device exists in Home Assistant, KrautControl can coordinate it.
+## Supported Entities and Automations
 
-| Layer | Supported Entities & Hardware |
-| --- | --- |
-| **Sensors** | Temperature, humidity, IR leaf temperature, soil moisture (VWC), power/energy, CO₂, PPFD or illuminance (`lx` auto-converted), reservoir EC / pH / water temp, door/window contacts, leak & float sensors, outdoor weather, and BLE jar hygrometers. |
-| **Actuators** | `light`, `fan`, `switch`, `number` (`0–10 V` / PWM dimmers), `select` (stepped speeds & dimmers), `humidifier`, `climate`, `valve`, and `cover`. |
-| **Composite Adapters & Wiring** | Native adapters for **AC Infinity UIS**, **Meltem room ventilation**, and **switched dimmers** (`switch` + `0–10 V`/PWM for `0 W` dark-period cutoffs), plus **Device Wiring** subentries to pair any actuator with a separate smart plug or power meter. See [Hardware Recipes](./docs/HARDWARE_RECIPES.md). |
+KrautControl operates on standard Home Assistant entities and does not depend on specific hardware brands:
 
-### Native Automations & Bilingual UI
+- **Sensors:** Temperature, humidity, IR leaf temperature, soil moisture (VWC), power and energy, CO₂, PPFD or illuminance (`lx` auto-converted), reservoir EC / pH / water temperature, door/window contacts, leak and float sensors, outdoor weather, and BLE jar hygrometers.
+- **Actuators:** `light`, `fan`, `switch`, `number` (`0–10 V` / PWM dimmers), `select` (stepped speeds and dimmers), `humidifier`, `climate`, `valve`, and `cover`.
+- **Composite adapters and wiring:** Built-in adapters for AC Infinity UIS, Meltem room ventilation, and switched dimmers (`switch` plus `0–10 V`/PWM for `0 W` dark-period cutoffs), plus **Device Wiring** subentries to pair any actuator with a separate smart plug or power meter. See [Hardware Recipes](./docs/HARDWARE_RECIPES.md).
+- **Automations:** 10 native triggers and conditions (`condensation_risk`, `dark_period_light_leak`, `device_fault`, `irrigation_lockout`, `curing_burp_needed`, `drying_equilibrium_ready`, `device_at_capacity`, `action_hint_active`, `phase_plan_due`, and `harvest_slot_open`), an importable critical-alert blueprint, and service actions for run lifecycle, light-schedule shifts, snapshots, `v1` exports, and opt-in AI grow checks.
+- **Localization:** English and German (`en` / `de`) across config flows, entities, Activity Log entries, dashboard cards, Settings Hub, Setup Advisor, and Field Guide via centralized JSON catalogs.
 
-- **10 native triggers & conditions:** `condensation_risk`, `dark_period_light_leak`, `device_fault`, `irrigation_lockout`, `curing_burp_needed`, `drying_equilibrium_ready`, `device_at_capacity`, `action_hint_active`, `phase_plan_due`, and `harvest_slot_open` — plus an importable critical-alert blueprint and service actions for run lifecycle, light-schedule shifts, snapshots, `v1` exports, and opt-in AI grow checks.
-- **Full English & German localization:** Every config flow, entity, Activity Log entry, dashboard card, Settings Hub item, Setup Advisor hint, and Field Guide chapter is localized via centralized JSON catalogs so community languages can be added without code changes.
-
-## Safety & Responsibility
+## Safety and Scope
 
 > [!IMPORTANT]
-> KrautControl coordinates local Home Assistant entities and **does not replace hardware safety**. Always use RCD/GFCI-protected circuits and keep local Zigbee / ESPHome / Shelly / Matter cutoffs for pumps and heaters in case a cloud-backed device loses its connection.
+> KrautControl coordinates local Home Assistant entities and **does not replace hardware safety**. Always use RCD/GFCI-protected circuits and keep local Zigbee, ESPHome, Shelly, or Matter cutoffs for pumps and heaters in case a cloud-backed device loses connectivity.
 
-- **Monitoring, not dosing:** Reservoir EC, pH, and water temperature are monitored with drift alerts; active nutrient and acid dosing is intentionally not part of the current scope.
-- **Local laws:** Rules for home cultivation differ widely between countries and regions — please check and follow the laws that apply to you.
+- **Monitoring only for reservoirs:** Reservoir EC, pH, and water temperature are monitored with drift alerts; active nutrient and acid dosing is outside the current scope.
+- **Local laws:** Regulations for home cultivation differ across countries and regions; check and comply with the laws applicable in your jurisdiction.
 
 ## Documentation
 
-### Using KrautControl
+### User Guides
 
-| Guide | Covers |
-| --- | --- |
-| [Setup, Multi-Tent & Subentry Guide](./docs/SETUP.md) | Marketplace & manual install, 3-step wizard, subentries, and multi-tent layouts |
-| [Hardware Recipes](./docs/HARDWARE_RECIPES.md) | Tested setups for LED dimmers, AC Infinity UIS, EC fans, HRV/ERV, and smart plugs |
-| [Built-In Multi-Tent Dashboard](./docs/DASHBOARD.md) | All sidebar views, custom cards, Settings Hub, YAML export, and full screenshot gallery |
-| [Controls, Entities & Service Actions](./docs/CONTROLS.md) | Complete entity reference, *"Where is each setting?"* finder, and service actions |
-| [Growth Phases, Leaf VPD & Coupled Physics](./docs/PHASES_AND_VPD.md) | Lifecycle profiles, Leaf-VPD math, sensor placement, stratification, and priority rules |
-| [Modular Irrigation & 5-Layer Watchdogs](./docs/IRRIGATION.md) | Interval & Pulse/Soak crop steering, VWC bands, and flood/dry-run safety |
-| [Drying (`60/60`) & Curing Jars](./docs/DRYING_AND_CURING.md) | `60/60` drying equilibrium, BLE jar hygrometers, and burp notifications |
-| [Grow Report Export Format (`v1`)](./docs/EXPORT_FORMAT.md) | `MD` / `JSON` (`report.json` schema) / `ZIP` bundles, `climate.csv`, and timelapses |
-| [Alert Blueprint & Automation Examples](./docs/AUTOMATION_EXAMPLES.md) | Critical safety blueprint, native triggers/conditions, and YAML recipes |
-| [Diagnostics, Repairs & Troubleshooting](./docs/DIAGNOSTICS.md) | Fault codes, interactive Repair wizards, and common fixes |
-| [Removing the Integration](./docs/REMOVE_INTEGRATION.md) | Clean uninstall and cleanup steps |
+- [Setup, Multi-Tent & Subentry Guide](./docs/SETUP.md) — Marketplace and manual installation, 3-step setup wizard, subentries, and multi-tent layouts
+- [Hardware Recipes](./docs/HARDWARE_RECIPES.md) — Configuration examples for LED dimmers, AC Infinity UIS, EC fans, HRV/ERV, and smart plugs
+- [Built-In Multi-Tent Dashboard](./docs/DASHBOARD.md) — Sidebar views, custom cards, Settings Hub, YAML export, and full screenshot gallery
+- [Controls, Entities & Service Actions](./docs/CONTROLS.md) — Entity reference, setting locations, and service actions
+- [Growth Phases, Leaf VPD & Coupled Physics](./docs/PHASES_AND_VPD.md) — Phase profiles, Leaf-VPD calculations, sensor placement, stratification, and priority rules
+- [Modular Irrigation & 5-Layer Watchdogs](./docs/IRRIGATION.md) — Interval and Pulse & Soak steering, VWC bands, and flood/dry-run watchdogs
+- [Drying (`60/60`) & Curing Jars](./docs/DRYING_AND_CURING.md) — `60/60` drying equilibrium, BLE jar hygrometers, and burp notifications
+- [Grow Report Export Format (`v1`)](./docs/EXPORT_FORMAT.md) — `MD`, `JSON` (`report.json` schema), and `ZIP` exports, `climate.csv`, and timelapses
+- [Alert Blueprint & Automation Examples](./docs/AUTOMATION_EXAMPLES.md) — Critical safety blueprint, native triggers and conditions, and YAML examples
+- [Diagnostics, Repairs & Troubleshooting](./docs/DIAGNOSTICS.md) — Fault codes, interactive Repair flows, and common troubleshooting steps
+- [Removing the Integration](./docs/REMOVE_INTEGRATION.md) — Uninstall and cleanup steps
 
-### Growing & Contributing
+### Field Guide and Developer Docs
 
 - **Field Guide:** [Kraut Growing Field Guide (English)](./docs/guide/en/README.md) · [Kraut-Praxis-Handbuch (Deutsch)](./docs/guide/de/README.md)
 - **Developer Docs:** [Developer Guide](./docs/dev/DEVELOPER.md) · [Engine Overview](./docs/dev/ENGINE_OVERVIEW.md) · [ADRs](./docs/dev/ADRS.md) · [UI Style Guide](./docs/dev/UI_STYLE_GUIDE.md) · [Technical Debt](./docs/dev/TECHNICAL_DEBT.md) · [Feature Ideas](./docs/dev/IDEAS.md) · [Quality Scale](./docs/dev/INTEGRATION_QUALITY_SCALE.md)
 
-## Contributing & Support
+## Contributing and License
 
-Bug reports, ideas, and pull requests are welcome — please read [Contributing](./CONTRIBUTING.md) and [Support](./SUPPORT.md) first. All notable changes are listed in the [Changelog](./CHANGELOG.md).
+Bug reports, diagnostics, and pull requests are welcome. See [Contributing](./CONTRIBUTING.md), [Support](./SUPPORT.md), and the [Changelog](./CHANGELOG.md).
 
-If KrautControl helps your grows, you can optionally support ongoing development via [GitHub Sponsors](https://github.com/sponsors/manndreas) or [Ko-fi](https://ko-fi.com/manndreas).
-
-KrautControl is released under the [MIT License](./LICENSE).
+KrautControl is free open-source software released under the [MIT License](./LICENSE). Optional development support: [GitHub Sponsors](https://github.com/sponsors/manndreas) · [Ko-fi](https://ko-fi.com/manndreas).
