@@ -1453,6 +1453,44 @@ describe("Settings card input guards, stepping, rail keyboard nav & async races"
     expect(card.getCardSize()).toBe(2);
     expect(root.querySelector("[data-admin-blocked]")).not.toBeNull();
   });
+
+  it("ignores detached import file reads after await file.text() settles", async () => {
+    const { card, root } = await mountStepperCard();
+    root.querySelector<HTMLButtonElement>('[data-portability-toggle="entry_step"]')!.click();
+    await settle(card);
+
+    let resolveFileText!: (value: string) => void;
+    let rejectFileText!: (err: Error) => void;
+    const fileInput = root.querySelector<HTMLInputElement>("[data-import-file]")!;
+    Object.defineProperty(fileInput, "files", {
+      configurable: true,
+      value: [
+        {
+          size: 32,
+          text: () =>
+            new Promise<string>((res, rej) => {
+              resolveFileText = res;
+              rejectFileText = rej;
+            }),
+        },
+      ],
+    });
+    fileInput.dispatchEvent(new Event("change"));
+    card.remove();
+    resolveFileText('{"quiet_hours_start":"21:00"}');
+    await settle(card);
+    const textarea = root.querySelector<HTMLTextAreaElement>("[data-import-textarea]")!;
+    expect(textarea.value).toBe("");
+    expect(root.querySelector("[data-import-error]")).toBeNull();
+
+    document.body.appendChild(card);
+    await settle(card);
+    fileInput.dispatchEvent(new Event("change"));
+    card.remove();
+    rejectFileText(new Error("read aborted"));
+    await settle(card);
+    expect(root.querySelector("[data-import-error]")).toBeNull();
+  });
 });
 
 describe("Settings card paired range controls, inactive blocks, shared Lung Room & standalone topic scope", () => {

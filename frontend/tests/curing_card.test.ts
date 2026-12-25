@@ -264,10 +264,16 @@ test("curing-card renders standalone header, burp banner, offline temp, drill-do
   // Standalone header uses shared KC_CARD_CHROME_STYLES classes
   assert.ok(root.querySelector(".kc-card-header .kc-card-title"));
   assert.ok(root.querySelector(".kc-card-header .kc-badge"));
-  // Top-first burp alert banner
-  const banner = root.querySelector('[data-burp-banner="true"]');
+  // Top-first burp alert banner renders inside a persistent polite live region
+  const liveRegion = root.querySelector(".kc-live-region");
+  assert.ok(liveRegion);
+  assert.equal(liveRegion.getAttribute("role"), "status");
+  assert.equal(liveRegion.getAttribute("aria-live"), "polite");
+  assert.equal(liveRegion.classList.contains("is-empty"), false);
+  const banner = liveRegion.querySelector('[data-burp-banner="true"]');
   assert.ok(banner);
-  assert.equal(banner.getAttribute("role"), "status");
+  assert.equal(banner.getAttribute("role"), null);
+  assert.equal(banner.getAttribute("aria-live"), null);
   assert.ok((banner.textContent || "").includes("Jar 1 — Top Colas"));
   // Drying block + tooltip with distinct accessible label
   assert.ok(root.querySelector('[data-drying-block="true"]'));
@@ -1035,4 +1041,82 @@ test("curing-card guards display-only setConfig, in-flight target switches, disa
   await settle(card);
   assert.equal(root.querySelector('[role="alert"]'), null);
   assert.equal(root.activeElement, root.querySelector('[data-log-burp="true"]'));
+});
+
+test("curing-card suppresses detached burp logging state/toast and keeps burp live region mounted when empty", async () => {
+  const notifications: string[] = [];
+  const onNotif = (ev: Event): void => {
+    notifications.push((ev as CustomEvent<{ message: string }>).detail.message);
+  };
+  window.addEventListener("hass-notification", onNotif);
+
+  let wsCalls = 0;
+  let resolveSvc!: () => void;
+  let rejectSvc!: (err: Error) => void;
+  const payload = makePayload({
+    containers: [
+      makeContainer({
+        container_id: "jar_calm",
+        name: "Calm Jar",
+        burp_needed: false,
+        rh_status: "in_band",
+        humidity_pct: 60.0,
+        last_burped_at: null,
+      }),
+    ],
+    burp_needed_count: 0,
+  });
+
+  const card = await mountCard(KrautControlCuringCard, {
+    config: { growbox: "Calm Tent", language: "en" },
+    hass: createMockHass({
+      callWS: () => {
+        wsCalls += 1;
+        return payload;
+      },
+      callService: () =>
+        new Promise<void>((res, rej) => {
+          resolveSvc = res;
+          rejectSvc = rej;
+        }),
+    }).hass,
+  });
+
+  try {
+    const root = card.shadowRoot!;
+    const liveRegion = root.querySelector(".kc-live-region");
+    assert.ok(liveRegion);
+    assert.equal(liveRegion.getAttribute("role"), "status");
+    assert.equal(liveRegion.getAttribute("aria-live"), "polite");
+    assert.equal(liveRegion.classList.contains("is-empty"), true);
+    assert.equal(root.querySelector('[data-burp-banner="true"]'), null);
+
+    // Detach mid-_confirmLogBurp (resolve): suppresses optimistic timestamp, toast, and fallback refresh
+    const wsBefore = wsCalls;
+    root.querySelector<HTMLButtonElement>('[data-log-burp="true"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-burp-confirm="true"]')!.click();
+    await settle(card);
+    card.remove();
+    resolveSvc();
+    await settle(card);
+    assert.equal(notifications.length, 0);
+    assert.equal(wsCalls, wsBefore);
+    assert.equal(root.querySelector('[data-last-logged-hint="true"]'), null);
+    assert.equal(root.querySelector('[data-jar-last-burped="jar_calm"]'), null);
+
+    // Reconnect resets busy state; detach mid-_confirmLogBurp (reject): suppresses _actionError
+    document.body.appendChild(card);
+    await settle(card);
+    const confirmBtn = root.querySelector<HTMLButtonElement>('[data-burp-confirm="true"]')!;
+    assert.equal(confirmBtn.disabled, false);
+    confirmBtn.click();
+    await settle(card);
+    card.remove();
+    rejectSvc(new Error("detached burp error"));
+    await settle(card);
+    assert.equal(root.querySelector(".cur-action-error"), null);
+  } finally {
+    window.removeEventListener("hass-notification", onNotif);
+  }
 });

@@ -198,8 +198,16 @@ export class KrautControlCuringCard extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
+    if (this._loggingBurp) {
+      this._loggingBurp = false;
+    }
     this._nowMs = this._widget.serverNowMs();
     this._syncAgeTimer();
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this._configGen += 1;
   }
 
   private _lang(): string {
@@ -365,7 +373,7 @@ export class KrautControlCuringCard extends LitElement {
         },
         { entity_id: statusEid },
       );
-      if (gen !== this._configGen) return;
+      if (!this.isConnected || gen !== this._configGen) return;
       const serverNowMs = this._widget.serverNowMs();
       const nowIso = new Date(serverNowMs).toISOString();
       const updatedRecent = { ...this._recentBurpedAt };
@@ -377,17 +385,16 @@ export class KrautControlCuringCard extends LitElement {
       this._nowMs = serverNowMs;
       this._burpConfirm.close(true);
       this._syncAgeTimer();
-      if (this.isConnected) {
-        showToast(this._t("log_burp_toast"), { host: this, kind: "success" });
-      }
+      showToast(this._t("log_burp_toast"), { host: this, kind: "success" });
       if (!this._widget.isSubscribed) {
         await this._widget.refresh();
+        if (!this.isConnected || gen !== this._configGen) return;
       }
     } catch (err) {
-      if (gen !== this._configGen) return;
+      if (!this.isConnected || gen !== this._configGen) return;
       this._actionError = `${this._t("log_burp_error")} ${extractHaErrorMessage(err)}`;
     } finally {
-      if (gen === this._configGen) {
+      if (this.isConnected && gen === this._configGen) {
         this._loggingBurp = false;
       }
     }
@@ -668,8 +675,6 @@ export class KrautControlCuringCard extends LitElement {
     return html`
       <div
         class="kc-alert is-error cur-burp-banner"
-        role="status"
-        aria-live="polite"
         data-burp-banner="true"
       >
         <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
@@ -1123,7 +1128,13 @@ export class KrautControlCuringCard extends LitElement {
       <ha-card @keydown=${this._burpConfirm.handleKeydown}>
         ${this._renderHeader(data.growbox)}
         <div class="kc-stack">
-          ${dueContainers.length > 0 ? this._renderBurpBanner(dueContainers) : nothing}
+          <div
+            class="kc-live-region ${dueContainers.length > 0 ? "" : "is-empty"}"
+            role="status"
+            aria-live="polite"
+          >
+            ${dueContainers.length > 0 ? this._renderBurpBanner(dueContainers) : nothing}
+          </div>
 
           ${drying ? this._renderDryingBlock(drying, effectiveJournalPath, lang) : nothing}
 

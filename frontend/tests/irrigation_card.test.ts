@@ -1343,3 +1343,63 @@ test("KrautControlIrrigationCard review hardening: leak fail-closed alert, senso
   assert.equal(typeof resolveService, "function");
   dismissFallbackToast();
 });
+
+test("KrautControlIrrigationCard suppresses detached action state mutations, toasts, and fallback refreshes", async () => {
+  const notifications: string[] = [];
+  const onNotif = (ev: Event): void => {
+    notifications.push((ev as CustomEvent<{ message: string }>).detail.message);
+  };
+  window.addEventListener("hass-notification", onNotif);
+
+  let wsCalls = 0;
+  let resolveSvc!: () => void;
+  let rejectSvc!: (err: Error) => void;
+  const payload = makePayload({
+    zones: [makeZone({ zone_id: "z_det", name: "Detach Zone", can_water_now: true })],
+  });
+
+  const card = await mountCard(KrautControlIrrigationCard, {
+    config: { growbox: "Detach Tent", language: "en" },
+    hass: createMockHass({
+      callWS: () => {
+        wsCalls += 1;
+        return payload;
+      },
+      callService: () =>
+        new Promise<void>((res, rej) => {
+          resolveSvc = res;
+          rejectSvc = rej;
+        }),
+    }).hass,
+  });
+
+  try {
+    const root = card.shadowRoot!;
+    const wsBefore = wsCalls;
+    root.querySelector<HTMLButtonElement>('[data-water-now="z_det"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-confirm-water-yes="z_det"]')!.click();
+    await settle(card);
+    card.remove();
+    resolveSvc();
+    await settle(card);
+    assert.equal(notifications.length, 0);
+    assert.equal(wsCalls, wsBefore);
+
+    // Reconnect clears busy flag; reject while detached suppresses action error
+    document.body.appendChild(card);
+    await settle(card);
+    const yesBtn = root.querySelector<HTMLButtonElement>('[data-confirm-water-yes="z_det"]')!;
+    assert.equal(yesBtn.disabled, false);
+    yesBtn.click();
+    await settle(card);
+    card.remove();
+    rejectSvc(new Error("detached pump failure"));
+    await settle(card);
+    assert.equal(root.querySelector("[data-action-error]"), null);
+    assert.equal(root.querySelector(".irr-orphan-error"), null);
+  } finally {
+    window.removeEventListener("hass-notification", onNotif);
+    dismissFallbackToast();
+  }
+});

@@ -29,8 +29,11 @@ import { defineElementOnce, registerCustomCard } from "../src/registry.ts";
 import {
   formatClimateContext,
   formatCompactDecimal,
+  formatDateTime,
   formatDecimal,
   formatDuration,
+  formatInteger,
+  formatNumberIntl,
   formatPercent,
   formatRemainingFromIso,
   resolveIntlLocale,
@@ -227,8 +230,30 @@ describe("cards/shared utilities", () => {
     expect(formatPercent(54, 0, "en")).toBe("54%");
     expect(formatPercent(54, 0, "de")).toBe("54\u00a0%");
 
-    expect(resolveIntlLocale("de-AT")).toBe("de-DE");
-    expect(resolveIntlLocale("en-US")).toBe("en-GB");
+    expect(resolveIntlLocale("de")).toBe("de-DE");
+    expect(resolveIntlLocale("de-AT")).toBe("de-AT");
+    expect(resolveIntlLocale("de_CH")).toBe("de-CH");
+    expect(resolveIntlLocale("en")).toBe("en-GB");
+    expect(resolveIntlLocale("en-US")).toBe("en-US");
+    expect(resolveIntlLocale("fr-FR")).toBe("fr-FR");
+    expect(resolveIntlLocale("")).toBe("en-GB");
+    expect(resolveIntlLocale(null)).toBe("en-GB");
+
+    // Regional BCP-47 tags format via Intl and malformed tags fall back safely without throwing
+    expect(formatInteger(1400, "en-US")).toBe("1,400");
+    expect(formatInteger(1400, "de-DE")).toBe("1.400");
+    expect(formatInteger(1400, "invalid___locale")).toBe("1,400");
+    expect(formatNumberIntl(1400, { maximumFractionDigits: 0 }, "de-invalid___tag")).toBe("1.400");
+    const sampleDate = Date.parse("2026-06-14T18:30:00.000Z");
+    expect(
+      formatDateTime(sampleDate, { month: "short", day: "2-digit" }, "en-US").length,
+    ).toBeGreaterThan(0);
+    expect(formatDateTime(sampleDate, { month: "short", day: "2-digit" }, "de-invalid___tag")).toBe(
+      formatDateTime(sampleDate, { month: "short", day: "2-digit" }, "de-DE"),
+    );
+    expect(formatDateTime(sampleDate, { month: "short", day: "2-digit" }, "invalid___locale")).toBe(
+      formatDateTime(sampleDate, { month: "short", day: "2-digit" }, "en-GB"),
+    );
 
     expect(formatDuration(18 * 60, "en", { style: "spaced", includeDays: true })).toBe("18 min");
     expect(formatDuration(102 * 60, "de", { style: "spaced", includeDays: true })).toBe(
@@ -347,7 +372,7 @@ describe("writeTextToClipboard", () => {
     const { writeTextToClipboard } = await import("../src/shared/clipboard.ts");
     const origClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     const origExec = (document as unknown as Record<string, unknown>).execCommand;
-    const origBody = Object.getOwnPropertyDescriptor(Document.prototype, "body");
+    const origBody = Object.getOwnPropertyDescriptor(document, "body");
     try {
       // 1. Primary Async Clipboard API path
       const written: string[] = [];
@@ -380,6 +405,8 @@ describe("writeTextToClipboard", () => {
       expect(await writeTextToClipboard("no-body")).toBe(false);
     } finally {
       if (origBody) {
+        Object.defineProperty(document, "body", origBody);
+      } else {
         delete (document as unknown as Record<string, unknown>).body;
       }
       if (origClipboard) {
@@ -520,6 +547,8 @@ describe("shared P10 primitives (format, status, cards/shared, markdown, bullet_
 
     expect(resolveNextTabIndex("ArrowRight", 0, 3)).toBe(1);
     expect(resolveNextTabIndex("ArrowLeft", 0, 3)).toBe(2);
+    expect(resolveNextTabIndex("ArrowRight", 0, 3, "horizontal", true)).toBe(2);
+    expect(resolveNextTabIndex("ArrowLeft", 0, 3, "horizontal", true)).toBe(1);
     expect(resolveNextTabIndex("ArrowDown", 1, 3, "vertical")).toBe(2);
     expect(resolveNextTabIndex("ArrowUp", 0, 3, "both")).toBe(2);
     expect(resolveNextTabIndex("Home", 2, 3)).toBe(0);
@@ -536,6 +565,51 @@ describe("shared P10 primitives (format, status, cards/shared, markdown, bullet_
     );
     expect(ev.defaultPrevented).toBe(true);
     expect(selected).toEqual(["b"]);
+
+    // RTL mirroring via explicit flag, ancestor dir="rtl", computed direction, and document dir
+    const rtlSelected: string[] = [];
+    const rtlEv = new KeyboardEvent("keydown", { key: "ArrowLeft", cancelable: true });
+    expect(
+      handleRovingTabKeydown(
+        rtlEv,
+        ["a", "b", "c"],
+        "a",
+        (next) => rtlSelected.push(next),
+        "horizontal",
+        true,
+      ),
+    ).toBe(true);
+    expect(rtlSelected).toEqual(["b"]);
+
+    const rtlWrap = document.createElement("div");
+    rtlWrap.setAttribute("dir", "rtl");
+    const rtlBtn = document.createElement("button");
+    rtlWrap.appendChild(rtlBtn);
+    document.body.appendChild(rtlWrap);
+    try {
+      rtlBtn.addEventListener("keydown", (keyEv) => {
+        handleRovingTabKeydown(keyEv, ["a", "b", "c"], "a", (next) => rtlSelected.push(next));
+      });
+      rtlBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", cancelable: true }));
+      expect(rtlSelected).toEqual(["b", "b"]);
+
+      rtlWrap.removeAttribute("dir");
+      rtlBtn.style.direction = "rtl";
+      rtlBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", cancelable: true }));
+      expect(rtlSelected).toEqual(["b", "b", "c"]);
+    } finally {
+      rtlWrap.remove();
+    }
+
+    const origDocDir = document.documentElement.dir;
+    document.documentElement.dir = "rtl";
+    try {
+      const docRtlEv = new KeyboardEvent("keydown", { key: "ArrowLeft", cancelable: true });
+      handleRovingTabKeydown(docRtlEv, ["a", "b", "c"], "a", (next) => rtlSelected.push(next));
+      expect(rtlSelected).toEqual(["b", "b", "c", "b"]);
+    } finally {
+      document.documentElement.dir = origDocDir;
+    }
     expect(
       handleRovingTabKeydown(
         new KeyboardEvent("keydown", { key: "ArrowRight", ctrlKey: true }),
@@ -596,11 +670,10 @@ describe("shared P10 primitives (format, status, cards/shared, markdown, bullet_
         icon: "mdi:sprout",
         title: "Phase Tip",
         growboxBadge: "Tent 1",
-        extraClass: "custom-head",
       }),
       host,
     );
-    expect(host.querySelector(".kc-card-header.custom-head")).not.toBeNull();
+    expect(host.querySelector(".kc-card-header")).not.toBeNull();
     expect(host.querySelector(".kc-badge")?.textContent).toBe("Tent 1");
 
     render(renderCardHeader({ icon: "mdi:sprout", title: "Plain Header" }), host);
@@ -615,7 +688,6 @@ describe("shared P10 primitives (format, status, cards/shared, markdown, bullet_
         onDismiss: () => {
           dismissed += 1;
         },
-        dismissAction: "dismiss-toast",
       }),
       host,
     );

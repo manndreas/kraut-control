@@ -316,8 +316,14 @@ test("kraut-control-overview-card renders header nav, alert + overflow, KPIs, fo
     assert.equal(pushedPaths.length, 1);
     assert.ok(pushedPaths[0].endsWith("/flower_tent_1"));
 
-    // Primary alert + inline expandable "+1 more" pill (reveals hidden alerts instead of navigating away)
-    assert.ok(card.shadowRoot?.querySelector('[data-alert-primary="condensation_risk"]'));
+    // Primary alert + inline expandable "+1 more" pill inside persistent live region
+    const liveRegion = card.shadowRoot?.querySelector(".kc-live-region");
+    assert.ok(liveRegion);
+    assert.equal(liveRegion.getAttribute("role"), "status");
+    assert.equal(liveRegion.getAttribute("aria-live"), "polite");
+    assert.equal(liveRegion.classList.contains("is-empty"), false);
+    assert.equal(liveRegion.querySelector(".kc-alert-stack")?.getAttribute("role"), null);
+    assert.ok(liveRegion.querySelector('[data-alert-primary="condensation_risk"]'));
     const morePill = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-alerts-more="1"]');
     assert.ok(morePill);
     assert.ok(morePill.textContent?.includes("+1 more"));
@@ -590,6 +596,13 @@ test("kraut-control-overview-card covers light-off vs dark-period, manual overri
   const unavailCuring = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-meta="curing"]');
   assert.ok(unavailCuring?.classList.contains("is-unavail"));
   assert.ok(unavailCuring?.textContent?.includes("1 jar"));
+  // Healthy card keeps persistent empty alert live region mounted
+  const emptyLive = card.shadowRoot?.querySelector(".kc-live-region");
+  assert.ok(emptyLive);
+  assert.equal(emptyLive.getAttribute("role"), "status");
+  assert.equal(emptyLive.getAttribute("aria-live"), "polite");
+  assert.equal(emptyLive.classList.contains("is-empty"), true);
+  assert.equal(card.shadowRoot?.querySelector(".kc-alert-stack"), null);
 });
 
 test("kraut-control-overview-card handles drying mode, timers, error retry, empty state, and show_camera=false", async () => {

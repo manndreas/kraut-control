@@ -871,3 +871,309 @@ test("WidgetDataController avoids infinite loading on disconnect/cooldown, handl
     nowSpy.mockRestore();
   }
 });
+
+test("WidgetDataController attaches ready listener for reconnect recovery, reports subscribe-only errors, and swallows async unsub rejections", async () => {
+  const host = new FakeHost();
+  const listeners = new Map<string, Set<() => void>>();
+  let attempts = 0;
+  let asyncUnsubCalls = 0;
+
+  const conn = {
+    subscribeMessage: async (cb: (payload: unknown) => void) => {
+      attempts += 1;
+      if (attempts === 1) {
+        throw new Error("socket closed");
+      }
+      cb({ ok: true });
+      return (async () => {
+        asyncUnsubCalls += 1;
+        throw new Error("unsub on closed socket");
+      }) as unknown as () => void;
+    },
+    addEventListener(event: string, listener: () => void) {
+      const set = listeners.get(event) ?? new Set();
+      set.add(listener);
+      listeners.set(event, set);
+    },
+    removeEventListener(event: string, listener: () => void) {
+      listeners.get(event)?.delete(listener);
+    },
+  };
+
+  const hass = {
+    locale: { language: "en" },
+    connection: conn,
+    callWS: undefined,
+  } as unknown as HomeAssistant;
+
+  const widget = new WidgetDataController<{ ok: boolean }>(host, {
+    subscribeType: "kraut_control/sub_ready",
+    fallbackType: "kraut_control/get_ready",
+    getParams: () => ({ growbox: "Tent 1" }),
+    getWatchKey: () => "w",
+  });
+
+  // Subscribe failure without callWS reports subscribeErr and clears loading=false
+  widget.setHass(hass);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(widget.error, "socket closed");
+  assert.equal(widget.loading, false);
+  assert.equal(listeners.get("ready")?.size, 1);
+
+  // HA "ready" event clears retry cooldown and immediately re-subscribes
+  for (const fn of listeners.get("ready") ?? []) fn();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(attempts, 2);
+  assert.equal(widget.isSubscribed, true);
+  assert.deepEqual(widget.data, { ok: true });
+  assert.equal(widget.error, null);
+
+  // Disconnect swallows rejected async unsub() promise cleanly and removes ready listener
+  widget.hostDisconnected();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(asyncUnsubCalls, 1);
+  assert.equal(listeners.get("ready")?.size ?? 0, 0);
+
+  // Stale post-await subscribe resolving with rejecting async unsub also swallows cleanly
+  let resolveLate!: (fn: () => void) => void;
+  let lateUnsubCalls = 0;
+  widget.hostConnected();
+  widget.setHass({
+    connection: {
+      subscribeMessage: () =>
+        new Promise<() => void>((resolve) => {
+          resolveLate = resolve;
+        }),
+    },
+    callWS: undefined,
+  } as unknown as HomeAssistant);
+  widget.hostDisconnected();
+  resolveLate((async () => {
+    lateUnsubCalls += 1;
+    throw new Error("stale async unsub rejection");
+  }) as unknown as () => void);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(lateUnsubCalls, 1);
+});
+
+test("WidgetDataController guards detached Element hosts, avoids loading-tick churn, and keeps ready listener across param resyncs", async () => {
+  const addSpy = vi.fn();
+  const removeSpy = vi.fn();
+  let resolveSub!: (fn: () => void) => void;
+  const subscribeSpy = vi.fn(
+    () =>
+      new Promise<() => void>((resolve) => {
+        resolveSub = resolve;
+      }),
+  );
+  const hass = {
+    connection: {
+      subscribeMessage: subscribeSpy,
+      addEventListener: addSpy,
+      removeEventListener: removeSpy,
+    },
+    callWS: async () => ({ ok: true }) as never,
+  } as unknown as HomeAssistant;
+
+  // Detached Element host defaults _connected = false and skips ready listener + subscribe
+  const detachedEl = document.createElement("div") as unknown as HTMLElement &
+    ReactiveControllerHost;
+  let updates = 0;
+  detachedEl.addController = () => {};
+  detachedEl.removeController = () => {};
+  detachedEl.requestUpdate = () => {
+    updates += 1;
+  };
+  Object.defineProperty(detachedEl, "updateComplete", { value: Promise.resolve(true) });
+
+  let growbox = "Tent 1";
+  const widget = new WidgetDataController<{ ok: boolean }>(detachedEl, {
+    subscribeType: "kraut_control/sub_detached",
+    fallbackType: "kraut_control/get_detached",
+    getParams: () => ({ growbox }),
+    getWatchKey: () => "",
+  });
+
+  widget.setHass(hass);
+  assert.equal(addSpy.mock.calls.length, 0);
+  assert.equal(subscribeSpy.mock.calls.length, 0);
+  assert.equal(widget.loading, false);
+  assert.equal(widget.sync(false), false);
+
+  // Connecting attaches ready listener once and starts loading once
+  widget.hostConnected();
+  assert.equal(addSpy.mock.calls.length, 1);
+  assert.equal(removeSpy.mock.calls.length, 0);
+  assert.equal(widget.loading, true);
+  const updatesAfterStart = updates;
+
+  // Repeated hass ticks during initial load do not trigger extra requestUpdate() calls
+  widget.setHass(hass);
+  widget.setHass(hass);
+  assert.equal(updates, updatesAfterStart);
+  assert.equal(addSpy.mock.calls.length, 1);
+  assert.equal(removeSpy.mock.calls.length, 0);
+
+  const firstUnsub = vi.fn();
+  resolveSub(firstUnsub);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(widget.isSubscribed, true);
+
+  // Param change on the same connection must not detach/re-attach ready listener
+  growbox = "Tent 2";
+  widget.setHass(hass);
+  assert.equal(firstUnsub.mock.calls.length, 1);
+  assert.equal(addSpy.mock.calls.length, 1);
+  assert.equal(removeSpy.mock.calls.length, 0);
+
+  widget.hostDisconnected();
+  assert.equal(removeSpy.mock.calls.length, 1);
+});
+
+test("WidgetDataController avoids JSON.stringify on flat params, localizes empty errors, and handles transport loss mid-load", async () => {
+  const host = new FakeHost();
+  const hass: HomeAssistant = {
+    locale: { language: "de-DE" },
+    connection: {
+      subscribeMessage: async (cb) => {
+        (cb as (p: unknown) => void)({ ok: true });
+        return () => {};
+      },
+    },
+    callWS: async () => ({ ok: true }) as never,
+  };
+
+  let params: Record<string, unknown> = { growbox: "Tent 1", language: "de" };
+  const widget = new WidgetDataController<{ ok: boolean }>(host, {
+    subscribeType: "kraut_control/sub_params",
+    fallbackType: "kraut_control/get_params",
+    getParams: () => ({ ...params }),
+    getWatchKey: () => "",
+  });
+  widget.setHass(hass);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(widget.isSubscribed, true);
+
+  // Repeated hass ticks with identical primitive params never invoke JSON.stringify
+  const stringifySpy = vi.spyOn(JSON, "stringify");
+  try {
+    widget.setHass(hass);
+    widget.setHass(hass);
+    assert.equal(stringifySpy.mock.calls.length, 0);
+
+    // Nested object values compare structurally via JSON.stringify fallback
+    params = { growbox: "Tent 1", filter: { a: 1 } };
+    widget.setHass(hass);
+    params = { growbox: "Tent 1", filter: { a: 1 } };
+    widget.setHass(hass);
+    assert.ok(stringifySpy.mock.calls.length > 0);
+    // Different key set or different primitive value triggers resync
+    params = { other: "Tent 1", filter: { a: 1 } };
+    widget.setHass(hass);
+  } finally {
+    stringifySpy.mockRestore();
+  }
+
+  // Localized German fallback error when error payload is null/empty
+  const errHost = new FakeHost();
+  const errHass: HomeAssistant = {
+    locale: { language: "de" },
+    callWS: async () => {
+      throw null;
+    },
+  };
+  const errWidget = new WidgetDataController<{ ok: boolean }>(errHost, {
+    subscribeType: "kraut_control/sub_err_de",
+    fallbackType: "kraut_control/get_err_de",
+    getParams: () => ({ growbox: "Tent 1" }),
+    getWatchKey: () => "",
+  });
+  errWidget.setHass(errHass);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(errWidget.error, "Unbekannter Fehler");
+
+  // Cooldown check with unchanged primitive params also avoids JSON.stringify
+  const cooldownSpy = vi.spyOn(JSON, "stringify");
+  try {
+    errWidget.setHass(errHass);
+    assert.equal(cooldownSpy.mock.calls.length, 0);
+  } finally {
+    cooldownSpy.mockRestore();
+  }
+
+  // Losing transport mid-load clears loading so card does not trap in a skeleton
+  const loadHost = new FakeHost();
+  let resolveSlow!: (v: { ok: boolean }) => void;
+  const loadWidget = new WidgetDataController<{ ok: boolean }>(loadHost, {
+    subscribeType: "kraut_control/sub_loss",
+    fallbackType: "kraut_control/get_loss",
+    getParams: () => ({ growbox: "Tent 1" }),
+    getWatchKey: () => "",
+  });
+  loadWidget.setHass({
+    callWS: () =>
+      new Promise<{ ok: boolean }>((resolve) => {
+        resolveSlow = resolve;
+      }),
+  } as HomeAssistant);
+  assert.equal(loadWidget.loading, true);
+  loadWidget.setHass({} as HomeAssistant);
+  assert.equal(loadWidget.loading, false);
+  resolveSlow({ ok: true });
+  await Promise.resolve();
+  assert.equal(loadWidget.data, null);
+
+  // sync(true) during fallback cooldown with callWS refreshes and resets loading; onFallbackHass/resetForConfig/invalidateWatchKey
+  let failForce = true;
+  let forceCalls = 0;
+  let fallbackHandled = false;
+  const forceHost = new FakeHost();
+  const forceWidget = new WidgetDataController<{ ok: boolean }>(forceHost, {
+    subscribeType: "kraut_control/sub_force",
+    fallbackType: "kraut_control/get_force",
+    getParams: () => ({ growbox: "Tent 1" }),
+    getWatchKey: () => "wk",
+    onFallbackHass: () => {
+      fallbackHandled = true;
+      return true;
+    },
+  });
+  const forceHass: HomeAssistant = {
+    callWS: async () => {
+      forceCalls += 1;
+      if (failForce) throw new Error("busy");
+      return { ok: true } as never;
+    },
+  };
+  forceWidget.setHass(forceHass);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(forceWidget.error, "busy");
+  assert.equal(forceWidget.loading, false);
+  assert.equal(forceWidget.sync(false), false);
+  assert.equal(forceWidget.loading, false);
+
+  failForce = false;
+  assert.equal(forceWidget.sync(true), false);
+  assert.equal(forceWidget.loading, true);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(forceWidget.data, { ok: true });
+  assert.equal(forceWidget.loading, false);
+  assert.equal(forceCalls, 2);
+
+  forceWidget.invalidateWatchKey();
+  forceWidget.setHass(forceHass);
+  assert.equal(fallbackHandled, true);
+  forceWidget.resetForConfig(false, true);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(forceCalls, 3);
+});

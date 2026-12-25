@@ -3,144 +3,149 @@
  *
  * Features:
  * - Shadow-DOM-local `aria-describedby` linking trigger and tooltip bubble
- * - Desktop hover + keyboard focus
- * - Touch/mobile tap toggle on `?` info button with `Escape` and outside-tap dismiss
+ * - Desktop hover (WCAG 1.4.13 Hoverable) + keyboard focus
+ * - Touch/mobile tap toggle on `?` info button with `Escape`, `Tab`, and outside-tap dismiss
+ * - Viewport horizontal clamping, vertical flip, and passive resize recalculation
  * - Respects `prefers-reduced-motion`
  */
 
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 
 import { defineElementOnce } from "../registry.ts";
+import { KC_TOKENS } from "../styles/tokens.ts";
 
 export class KrautControlTooltip extends LitElement {
-  static override styles = css`
-    :host {
-      display: inline-flex;
-      align-items: center;
-      position: relative;
-      vertical-align: middle;
-    }
-
-    /* Keep open tooltip bubble above later sibling pills/buttons inside wrapped rows. */
-    :host([data-open]) {
-      z-index: 50;
-    }
-
-    .kc-tip-btn {
-      position: relative;
-      appearance: none;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      box-sizing: border-box;
-      min-width: var(--kc-tip-size, 18px);
-      height: var(--kc-tip-size, 18px);
-      padding: 0 3px;
-      margin-left: var(--kc-tip-gap, 3px);
-      border-radius: 999px;
-      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.42));
-      background: var(--secondary-background-color, rgba(127, 127, 127, 0.14));
-      color: var(--secondary-text-color, #666);
-      font-family: inherit;
-      font-size: var(--kc-tip-font-size, 11px);
-      font-weight: 700;
-      line-height: 1;
-      cursor: help;
-      transform: translateY(var(--kc-tip-offset-y, 0px));
-      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
-    }
-
-    /* Expand touch/pointer hit area to >= 29x29px (WCAG 2.5.8 >= 24px) without bloating inline chips. */
-    .kc-tip-btn::after {
-      content: "";
-      position: absolute;
-      inset: -7px;
-    }
-
-    .kc-tip-btn:hover,
-    .kc-tip-btn[aria-expanded="true"] {
-      border-color: var(--primary-color, #03a9f4);
-      color: color-mix(in srgb, var(--primary-color, #03a9f4) 60%, var(--primary-text-color));
-      background: color-mix(in srgb, var(--primary-color, #03a9f4) 12%, transparent);
-    }
-
-    .kc-tip-btn:focus-visible {
-      outline: 2px solid var(--primary-color, #03a9f4);
-      outline-offset: 2px;
-    }
-
-    .kc-tip-bubble {
-      position: absolute;
-      left: calc(50% + var(--kc-tip-shift, 0px));
-      z-index: 40;
-      width: max-content;
-      max-width: min(260px, 78vw);
-      padding: 8px 10px;
-      border-radius: 8px;
-      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.34));
-      background: var(--ha-card-background, var(--card-background-color, #1f242c));
-      color: var(--primary-text-color);
-      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
-      font-size: max(12px, var(--ha-font-size-s, 0.78rem));
-      font-weight: 400;
-      line-height: 1.4;
-      text-align: left;
-      white-space: normal;
-      overflow-wrap: anywhere;
-      pointer-events: none;
-      display: none;
-      opacity: 0;
-      visibility: hidden;
-      transition: opacity 0.14s ease, transform 0.14s ease;
-    }
-
-    .kc-tip-bubble.is-top {
-      bottom: calc(100% + 7px);
-      transform: translateX(-50%) translateY(4px);
-    }
-
-    .kc-tip-bubble.is-bottom {
-      top: calc(100% + 7px);
-      transform: translateX(-50%) translateY(-4px);
-    }
-
-    .kc-tip-bubble.is-open {
-      display: block;
-      opacity: 1;
-      visibility: visible;
-      pointer-events: auto;
-      transform: translateX(-50%) translateY(0);
-    }
-
-    .kc-tip-bubble.is-rich {
-      max-width: min(300px, 84vw);
-      padding: 10px 12px;
-    }
-
-    /* Invisible bridge across the 7px gap so hover transfers cleanly into interactive rich tips. */
-    .kc-tip-bubble.is-rich::before {
-      content: "";
-      position: absolute;
-      left: 0;
-      right: 0;
-      height: 10px;
-    }
-
-    .kc-tip-bubble.is-rich.is-top::before {
-      top: 100%;
-    }
-
-    .kc-tip-bubble.is-rich.is-bottom::before {
-      bottom: 100%;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .kc-tip-bubble,
-      .kc-tip-btn {
-        transition: none;
+  static override styles = [
+    KC_TOKENS,
+    css`
+      :host {
+        display: inline-flex;
+        align-items: center;
+        position: relative;
+        vertical-align: middle;
       }
-    }
-  `;
+
+      /* Keep open tooltip bubble above later sibling pills/buttons inside wrapped rows. */
+      :host([data-open]) {
+        z-index: 50;
+      }
+
+      .kc-tip-btn {
+        position: relative;
+        appearance: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        min-width: var(--kc-tip-size, 18px);
+        height: var(--kc-tip-size, 18px);
+        padding: 0 3px;
+        margin-inline-start: var(--kc-tip-gap, 3px);
+        border-radius: var(--kc-radius-pill);
+        border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.42));
+        background: var(--secondary-background-color, rgba(127, 127, 127, 0.14));
+        color: var(--secondary-text-color, #666);
+        font-family: inherit;
+        font-size: var(--kc-tip-font-size, 11px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: help;
+        transform: translateY(var(--kc-tip-offset-y, 0px));
+        transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+      }
+
+      /* Expand touch/pointer hit area to >= 29x29px (WCAG 2.5.8 >= 24px) without bloating inline chips. */
+      .kc-tip-btn::after {
+        content: "";
+        position: absolute;
+        inset: -7px;
+      }
+
+      .kc-tip-btn:hover,
+      .kc-tip-btn[aria-expanded="true"] {
+        border-color: var(--primary-color, #03a9f4);
+        color: var(--kc-primary-text);
+        background: color-mix(in srgb, var(--primary-color, #03a9f4) 12%, transparent);
+      }
+
+      .kc-tip-btn:focus-visible {
+        outline: var(--kc-focus-ring);
+        outline-offset: 2px;
+      }
+
+      .kc-tip-bubble {
+        position: absolute;
+        left: calc(50% + var(--kc-tip-shift, 0px));
+        z-index: 40;
+        width: max-content;
+        max-width: min(260px, 78vw);
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--kc-border-strong);
+        background: var(--kc-surface-card);
+        color: var(--primary-text-color);
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+        font-size: var(--kc-font-xs);
+        font-weight: 400;
+        line-height: 1.4;
+        text-align: start;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        pointer-events: none;
+        display: none;
+        opacity: 0;
+        visibility: hidden;
+        transition: opacity 0.14s ease, transform 0.14s ease;
+      }
+
+      .kc-tip-bubble.is-top {
+        bottom: calc(100% + 7px);
+        transform: translateX(-50%) translateY(4px);
+      }
+
+      .kc-tip-bubble.is-bottom {
+        top: calc(100% + 7px);
+        transform: translateX(-50%) translateY(-4px);
+      }
+
+      /* Invisible bridge across the 7px gap so hover transfers cleanly into any open tooltip (WCAG 1.4.13). */
+      .kc-tip-bubble::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        right: 0;
+        height: 10px;
+      }
+
+      .kc-tip-bubble.is-top::before {
+        top: 100%;
+      }
+
+      .kc-tip-bubble.is-bottom::before {
+        bottom: 100%;
+      }
+
+      .kc-tip-bubble.is-open {
+        display: block;
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
+        transform: translateX(-50%) translateY(0);
+      }
+
+      .kc-tip-bubble.is-rich {
+        max-width: min(300px, 84vw);
+        padding: 10px 12px;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .kc-tip-bubble,
+        .kc-tip-btn {
+          transition: none;
+        }
+      }
+    `,
+  ];
 
   static override properties = {
     text: { type: String },
@@ -174,7 +179,8 @@ export class KrautControlTooltip extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
-    this._removeGlobalListeners();
+    this._close();
+    this.removeAttribute("data-open");
   }
 
   protected override willUpdate(changed: Map<PropertyKey, unknown>): void {
@@ -187,7 +193,7 @@ export class KrautControlTooltip extends LitElement {
     if (changed.has("_open")) {
       this.toggleAttribute("data-open", this._open);
     }
-    if (changed.has("_open") || (this._open && changed.has("text"))) {
+    if (changed.has("_open") || this._open) {
       this._syncViewportShift();
     }
   }
@@ -240,6 +246,12 @@ export class KrautControlTooltip extends LitElement {
     }
   };
 
+  private readonly _onWindowResize = (): void => {
+    if (this._open) {
+      this._syncViewportShift();
+    }
+  };
+
   private _addGlobalListeners(): void {
     if (this._outsideListening || typeof document === "undefined") return;
     this._outsideListening = true;
@@ -247,6 +259,9 @@ export class KrautControlTooltip extends LitElement {
     // and lets Escape dismiss this tooltip before an enclosing HA dialog closes.
     document.addEventListener("pointerdown", this._onDocPointerDown, true);
     document.addEventListener("keydown", this._onKeyDown, true);
+    if (typeof window !== "undefined") {
+      window.addEventListener("resize", this._onWindowResize, { passive: true });
+    }
   }
 
   private _removeGlobalListeners(): void {
@@ -254,6 +269,9 @@ export class KrautControlTooltip extends LitElement {
     this._outsideListening = false;
     document.removeEventListener("pointerdown", this._onDocPointerDown, true);
     document.removeEventListener("keydown", this._onKeyDown, true);
+    if (typeof window !== "undefined") {
+      window.removeEventListener("resize", this._onWindowResize);
+    }
   }
 
   private _openTip(): void {
@@ -283,7 +301,7 @@ export class KrautControlTooltip extends LitElement {
 
   private _onMouseLeave(ev: MouseEvent): void {
     if (this._pinned) return;
-    if (this.rich && this._isInsideTooltip(ev.relatedTarget)) return;
+    if (this._isInsideTooltip(ev.relatedTarget)) return;
     this._close();
   }
 
@@ -292,9 +310,14 @@ export class KrautControlTooltip extends LitElement {
   }
 
   private _onBlur(ev: FocusEvent): void {
-    if (this._pinned) return;
-    if (this.rich && this._isInsideTooltip(ev.relatedTarget)) return;
-    this._close();
+    if (this._isInsideTooltip(ev.relatedTarget)) return;
+    if (!this._pinned) {
+      this._close();
+      return;
+    }
+    if (!this.rich && ev.relatedTarget) {
+      this._close();
+    }
   }
 
   private _onToggleClick(ev: Event): void {
@@ -312,6 +335,8 @@ export class KrautControlTooltip extends LitElement {
     if (ev.key === "Enter" || ev.key === " ") {
       // Stop keyboard activation from bubbling to enclosing interactive rows/headers.
       ev.stopPropagation();
+    } else if (ev.key === "Tab" && this._open && !this.rich) {
+      this._close();
     }
   }
 

@@ -183,9 +183,17 @@ export class KrautControlIrrigationCard extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
+    if (Object.keys(this._busyActions).length > 0) {
+      this._busyActions = {};
+    }
     this._nowMs = Date.now();
     this._maybeBoundaryRefresh();
     this._syncCountdownTimer();
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this._configGen += 1;
   }
 
   private _lang(): string {
@@ -333,34 +341,41 @@ export class KrautControlIrrigationCard extends LitElement {
     let succeeded = false;
     try {
       await callHaService(hass, "button", "press", { entity_id: entityId });
-      if (configGen !== this._configGen) return;
+      if (!this.isConnected || configGen !== this._configGen) return;
       succeeded = true;
       if (this._confirm.is({ zoneId: zone.zone_id, action })) {
         this._confirm.close(true);
       }
-      if (this.isConnected) {
-        showToast(
-          this._t(action === "water_now" ? "water_now_started_toast" : "reset_lockout_done_toast", {
-            zone: zone.name,
-          }),
-          { host: this, kind: "success" },
-        );
-      }
+      showToast(
+        this._t(action === "water_now" ? "water_now_started_toast" : "reset_lockout_done_toast", {
+          zone: zone.name,
+        }),
+        { host: this, kind: "success" },
+      );
     } catch (err) {
-      if (configGen !== this._configGen) return;
+      if (!this.isConnected || configGen !== this._configGen) return;
       const prefix = this._t(action === "water_now" ? "water_now_error" : "reset_lockout_error");
       this._actionError = {
         zoneId: zone.zone_id,
         message: `${prefix} ${extractHaErrorMessage(err)}`,
       };
     } finally {
-      if (configGen === this._configGen && this._busyActions[zone.zone_id] === action) {
+      if (
+        this.isConnected &&
+        configGen === this._configGen &&
+        this._busyActions[zone.zone_id] === action
+      ) {
         const nextBusy = { ...this._busyActions };
         delete nextBusy[zone.zone_id];
         this._busyActions = nextBusy;
       }
     }
-    if (configGen === this._configGen && succeeded && !this._widget.isSubscribed) {
+    if (
+      this.isConnected &&
+      configGen === this._configGen &&
+      succeeded &&
+      !this._widget.isSubscribed
+    ) {
       await this._widget.refresh();
     }
   }

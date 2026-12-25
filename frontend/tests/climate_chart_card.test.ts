@@ -825,6 +825,9 @@ test("Lit Climate Chart card handles errors, not-found, no-sensors, partial enti
     await vi.advanceTimersByTimeAsync(20);
     await el2.updateComplete;
     // Series #1 is pending; switching 7d -> temp supersedes #1 and #2 so both settle stale
+    const loadingStage = el2.shadowRoot!.querySelector('.cc-chart-stage[aria-busy="true"]');
+    assert.ok(loadingStage);
+    assert.ok((loadingStage.getAttribute("aria-label") || "").includes("Loading"));
     assert.ok(el2.shadowRoot!.querySelector('[data-state="loading"]'));
     el2
       .shadowRoot!.querySelector<HTMLButtonElement>('button.cc-range-btn[data-range="7d"]')!
@@ -1094,8 +1097,14 @@ test("Lit Climate Chart card supports WS push subscriptions, Retry recovery, mor
     await vi.advanceTimersByTimeAsync(20);
     await el.updateComplete;
 
-    // Both Tier-1 alerts render: VPD sensor unavailable + RH (64 %) > AKF ceiling (60 %)
-    const alerts = root.querySelectorAll(".cc-alert-banner");
+    // Both Tier-1 alerts render inside the persistent live region: VPD unavailable + RH > ceiling
+    const liveRegion = root.querySelector(".kc-live-region");
+    assert.ok(liveRegion);
+    assert.equal(liveRegion.getAttribute("role"), "status");
+    assert.equal(liveRegion.getAttribute("aria-live"), "polite");
+    assert.equal(liveRegion.classList.contains("is-empty"), false);
+    assert.equal(root.querySelector(".cc-alerts")?.getAttribute("role"), null);
+    const alerts = liveRegion.querySelectorAll(".cc-alert-banner");
     assert.equal(alerts.length, 2);
     assert.ok(alerts[0].classList.contains("is-warn"));
     assert.ok(alerts[1].classList.contains("is-danger"));
@@ -1986,4 +1995,11 @@ test("Climate Chart card selects RH in manual rh_only mode and omits target band
   await settle(el);
   assert.equal(root.querySelectorAll(".cc-target-band").length, 0);
   assert.equal((root.querySelector(".cc-target-summary")?.textContent || "").trim(), "");
+  // Healthy chart keeps persistent empty alert live region mounted
+  const emptyLive = root.querySelector(".kc-live-region");
+  assert.ok(emptyLive);
+  assert.equal(emptyLive.getAttribute("role"), "status");
+  assert.equal(emptyLive.getAttribute("aria-live"), "polite");
+  assert.equal(emptyLive.classList.contains("is-empty"), true);
+  assert.equal(root.querySelector(".cc-alerts"), null);
 });

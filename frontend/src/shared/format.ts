@@ -9,13 +9,25 @@ export function isGermanLang(lang: string | null | undefined): boolean {
   const base = String(lang || "")
     .trim()
     .toLowerCase()
-    .replace("_", "-")
+    .replaceAll("_", "-")
     .split("-")[0];
   return base === "de";
 }
 
-/** Resolve a canonical BCP-47 Intl locale (`de-DE` or `en-GB`) for numbers and 24-hour times. */
-export function resolveIntlLocale(lang: string | null | undefined): "de-DE" | "en-GB" {
+/** Resolve a canonical BCP-47 Intl locale (`de` -> `de-DE`, `en` -> `en-GB`), preserving regional subtags. */
+export function resolveIntlLocale(lang: string | null | undefined): string {
+  const raw = String(lang || "")
+    .trim()
+    .replaceAll("_", "-");
+  if (!raw) return "en-GB";
+  if (isGermanLang(raw)) {
+    return raw.includes("-") ? raw : "de-DE";
+  }
+  if (raw.toLowerCase() === "en") return "en-GB";
+  return raw;
+}
+
+function _fallbackIntlLocale(lang: string | null | undefined): "de-DE" | "en-GB" {
   return isGermanLang(lang) ? "de-DE" : "en-GB";
 }
 
@@ -47,7 +59,11 @@ export function formatNumberIntl(
     if (_numberFmtCache.size >= _MAX_INTL_CACHE) {
       _numberFmtCache.clear();
     }
-    fmt = new Intl.NumberFormat(locale, options);
+    try {
+      fmt = new Intl.NumberFormat(locale, options);
+    } catch {
+      fmt = new Intl.NumberFormat(_fallbackIntlLocale(lang), options);
+    }
     _numberFmtCache.set(cacheKey, fmt);
   }
   const safe = Object.is(value, -0) ? 0 : value;
@@ -79,7 +95,11 @@ export function formatDateTime(
     if (_dateFmtCache.size >= _MAX_INTL_CACHE) {
       _dateFmtCache.clear();
     }
-    fmt = new Intl.DateTimeFormat(locale, options);
+    try {
+      fmt = new Intl.DateTimeFormat(locale, options);
+    } catch {
+      fmt = new Intl.DateTimeFormat(_fallbackIntlLocale(lang), options);
+    }
     _dateFmtCache.set(cacheKey, fmt);
   }
   return fmt.format(value instanceof Date ? value : new Date(ts));

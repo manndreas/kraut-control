@@ -1192,10 +1192,15 @@ test("Lit Light Cycle card handles shift targeting/dismiss, a11y live region & a
   const root = el.shadowRoot!;
   // Dynamic card size accounts for header + active danger alert + shift banner
   assert.equal(el.getCardSize(), 8);
-  // Danger alert uses assertive role="alert"
-  const leakBanner = root.querySelector('[data-alert-id="light_leak"]');
-  assert.equal(leakBanner?.getAttribute("role"), "alert");
-  assert.equal(leakBanner?.getAttribute("aria-live"), "assertive");
+  // Alerts render inside a persistently mounted polite live region without duplicate nested roles
+  const alertLive = root.querySelector(".kc-live-region");
+  assert.equal(alertLive?.getAttribute("role"), "status");
+  assert.equal(alertLive?.getAttribute("aria-live"), "polite");
+  assert.equal(alertLive?.classList.contains("is-empty"), false);
+  const leakBanner = alertLive?.querySelector('[data-alert-id="light_leak"]');
+  assert.ok(leakBanner);
+  assert.equal(leakBanner.getAttribute("role"), null);
+  assert.equal(leakBanner.getAttribute("aria-live"), null);
   // Short 30-min day clamps ramp overlays inside lit segment (<= 6.25 SVG units each)
   const sunriseW = Number(
     root.querySelector('rect[fill="url(#lc-sunrise-grad)"]')?.getAttribute("width"),
@@ -1308,4 +1313,78 @@ test("Lit Light Cycle card handles shift targeting/dismiss, a11y live region & a
   });
   await settle(elFb);
   assert.equal(fallbackCalls, 2);
+});
+
+test("Lit Light Cycle card suppresses detached _cancelShift effects and persists empty alert live region", async () => {
+  const notifications: string[] = [];
+  const onNotif = (ev: Event): void => {
+    notifications.push((ev as CustomEvent<{ message: string }>).detail.message);
+  };
+  window.addEventListener("hass-notification", onNotif);
+
+  let wsCalls = 0;
+  let resolveSvc!: () => void;
+  let rejectSvc!: (err: Error) => void;
+  const shiftPayload = makeLightCyclePayload({
+    growbox: "Shift Detach Tent",
+    status_entity_id: "sensor.shift_detach_status",
+    lights_on_shift: {
+      start_time: "06:00",
+      current_time: "06:30",
+      target_time: "08:00",
+      max_minutes_per_day: 30,
+      direction: "later",
+      completed_steps: 1,
+      total_steps: 4,
+    },
+  });
+
+  const el = await mountCard(KrautControlLightCycleCard, {
+    config: { growbox: "Shift Detach Tent", language: "en" },
+    hass: createMockHass({
+      callWS: () => {
+        wsCalls += 1;
+        return shiftPayload;
+      },
+      callService: () =>
+        new Promise<void>((res, rej) => {
+          resolveSvc = res;
+          rejectSvc = rej;
+        }),
+    }).hass,
+  });
+
+  try {
+    const root = el.shadowRoot!;
+    // Empty alerts state keeps persistent .kc-live-region.is-empty mounted
+    const liveRegion = root.querySelector(".kc-live-region");
+    assert.ok(liveRegion);
+    assert.equal(liveRegion.getAttribute("role"), "status");
+    assert.equal(liveRegion.getAttribute("aria-live"), "polite");
+    assert.equal(liveRegion.classList.contains("is-empty"), true);
+
+    // Detach mid-_cancelShift (resolve): suppresses toast and fallback refresh
+    const wsBefore = wsCalls;
+    root.querySelector<HTMLButtonElement>('[data-cancel-shift="true"]')!.click();
+    await settle(el);
+    el.remove();
+    resolveSvc();
+    await settle(el);
+    assert.equal(notifications.length, 0);
+    assert.equal(wsCalls, wsBefore);
+
+    // Reconnect clears busy flag; detach mid-_cancelShift (reject): suppresses _shiftError
+    document.body.appendChild(el);
+    await settle(el);
+    const cancelBtn = root.querySelector<HTMLButtonElement>('[data-cancel-shift="true"]')!;
+    assert.equal(cancelBtn.disabled, false);
+    cancelBtn.click();
+    await settle(el);
+    el.remove();
+    rejectSvc(new Error("detached shift cancel error"));
+    await settle(el);
+    assert.equal(root.querySelector(".lc-shift-error"), null);
+  } finally {
+    window.removeEventListener("hass-notification", onNotif);
+  }
 });

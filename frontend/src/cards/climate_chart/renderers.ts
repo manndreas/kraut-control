@@ -304,7 +304,7 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
 
   if (loadingSeries && points.length === 0) {
     return html`
-      <div class="cc-chart-stage" aria-busy="true">
+      <div class="cc-chart-stage" aria-busy="true" aria-label=${lbl("loading")}>
         <div class="cc-plot-area">
           <div class="cc-chart-shell">
             <div class="cc-y-axis" aria-hidden="true"></div>

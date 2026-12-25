@@ -671,7 +671,7 @@ export class KrautControlClimateChartCard extends LitElement {
     return this._lbl(`status_${status}`);
   };
 
-  private _renderAlerts(lang: string): TemplateResult | typeof nothing {
+  private _renderAlerts(lang: string): TemplateResult {
     const activeReading = this._readingFor(this._metric);
     const rhReading = this._readingFor("rh");
     const targets = this._widget.data?.targets;
@@ -702,17 +702,29 @@ export class KrautControlClimateChartCard extends LitElement {
       });
     }
 
-    if (alerts.length === 0) return nothing;
+    const hasAlerts = alerts.length > 0;
     return html`
-      <div class="kc-alerts cc-alerts" role="status" aria-live="polite">
-        ${alerts.map(
-          (a) => html`
-            <div class="kc-alert-banner cc-alert-banner is-${a.tone}">
-              <ha-icon icon=${a.icon} aria-hidden="true"></ha-icon>
-              <span>${a.text}</span>
-            </div>
-          `,
-        )}
+      <div
+        class="kc-live-region ${hasAlerts ? "" : "is-empty"}"
+        role="status"
+        aria-live="polite"
+      >
+        ${
+          hasAlerts
+            ? html`
+              <div class="kc-alerts cc-alerts">
+                ${alerts.map(
+                  (a) => html`
+                    <div class="kc-alert-banner cc-alert-banner is-${a.tone}">
+                      <ha-icon icon=${a.icon} aria-hidden="true"></ha-icon>
+                      <span>${a.text}</span>
+                    </div>
+                  `,
+                )}
+              </div>
+            `
+            : nothing
+        }
       </div>
     `;
   }

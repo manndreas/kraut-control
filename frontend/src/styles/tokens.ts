@@ -75,7 +75,7 @@ export const KC_TOKENS = css`
     padding: 0;
     margin: -1px;
     overflow: hidden;
-    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
     white-space: nowrap;
     border: 0;
   }
@@ -132,6 +132,12 @@ export const KC_SELECT_STYLES = css`
     opacity: 0.55;
     cursor: not-allowed;
   }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kc-select {
+      transition: none;
+    }
+  }
 `;
 
 /**
@@ -177,6 +183,12 @@ export const KC_DIVIDER_LIST_STYLES = css`
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 8%, transparent);
     border-radius: var(--kc-radius-s, 6px);
   }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kc-divider-item {
+      transition: none;
+    }
+  }
 `;
 
 /**
@@ -217,6 +229,12 @@ export const KC_ALERT_STYLES = css`
     border-inline-start: 3px solid var(--info-color, #00acc1);
     background: color-mix(in srgb, var(--info-color, #00acc1) 11%, transparent);
     color: var(--primary-text-color);
+  }
+
+  /* Single 3px accent stripe hierarchy: suppress inner 3px bar when ha-card::before is active. */
+  ha-card:is(.tone-green, .tone-blue, .tone-amber, .tone-orange, .tone-red, .tone-cyan, .tone-grey):not(.is-chrome-state)
+    .kc-alert:is(.is-error, .is-warn, .is-info) {
+    border-inline-start-width: 1px;
   }
 
   .kc-alert-body {
@@ -441,6 +459,19 @@ export const KC_CARD_CHROME_STYLES = css`
     background: var(--kc-surface-card);
   }
 
+  /* Keep persistent live-region wrappers mounted with zero layout or flex-gap footprint when empty. */
+  .kc-live-region.is-empty {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    border: 0;
+    pointer-events: none;
+  }
+
   .kc-tabular {
     font-variant-numeric: tabular-nums;
   }
@@ -493,14 +524,18 @@ export const KC_CARD_CHROME_STYLES = css`
   }
 
   .kc-card-title {
+    margin: 0;
     font-size: var(--kc-card-title-size, 1rem);
     font-weight: 600;
     line-height: var(--kc-lh-tight, 1.28);
     display: inline-flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 7px;
     color: var(--primary-text-color);
     min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
 
   .kc-card-title ha-icon {
@@ -644,11 +679,19 @@ export const KC_CARD_CHROME_STYLES = css`
     color: var(--primary-text-color);
   }
 
+  /* Single 3px accent stripe hierarchy: suppress inner 3px bar when ha-card::before is active. */
+  ha-card:is(.tone-green, .tone-blue, .tone-amber, .tone-orange, .tone-red, .tone-cyan, .tone-grey):not(.is-chrome-state)
+    .kc-error-box {
+    border-inline-start-width: 1px;
+  }
+
   .kc-error-msg {
     display: inline-flex;
     align-items: center;
     gap: 7px;
     min-width: 0;
+    flex: 1 1 160px;
+    overflow-wrap: anywhere;
   }
 
   .kc-error-msg ha-icon {
@@ -779,7 +822,7 @@ export const KC_BUTTON_STYLES = css`
     transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
   }
 
-  .kc-btn-secondary:hover:not(:disabled) {
+  .kc-btn-secondary:hover:where(:not(:disabled)) {
     border-color: var(--primary-color, #03a9f4);
     background: var(--kc-hover-bg);
     color: var(--kc-primary-text);
@@ -804,7 +847,7 @@ export const KC_BUTTON_STYLES = css`
     transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
   }
 
-  .kc-icon-btn:hover:not(:disabled) {
+  .kc-icon-btn:hover:where(:not(:disabled)) {
     border-color: var(--primary-color, #03a9f4);
     background: var(--kc-hover-bg);
     color: var(--kc-primary-icon);
@@ -816,13 +859,13 @@ export const KC_BUTTON_STYLES = css`
     color: var(--primary-text-color);
   }
 
-  .kc-icon-btn.is-danger:hover:not(:disabled) {
+  .kc-icon-btn.is-danger:hover:where(:not(:disabled)) {
     border-color: var(--error-color, #e53935);
     background: color-mix(in srgb, var(--error-color, #e53935) 12%, transparent);
     color: var(--error-color, #e53935);
   }
 
-  .kc-btn-secondary.is-danger:hover:not(:disabled) {
+  .kc-btn-secondary.is-danger:hover:where(:not(:disabled)) {
     border-color: var(--error-color, #e53935);
     background: color-mix(in srgb, var(--error-color, #e53935) 18%, transparent);
     color: var(--primary-text-color);
@@ -899,7 +942,7 @@ export const KC_SEGMENTED_STYLES = css`
     flex-shrink: 0;
   }
 
-  .kc-seg-btn:hover:not(:disabled) {
+  .kc-seg-btn:hover:where(:not(:disabled)) {
     color: var(--primary-text-color);
     background: var(--kc-hover-bg);
   }
@@ -1020,6 +1063,12 @@ export const KC_CONFIRM_BAR_STYLES = css`
     border-color: color-mix(in srgb, var(--error-color, #e53935) 42%, transparent);
     border-inline-start: 3px solid var(--error-color, #e53935);
     background: color-mix(in srgb, var(--error-color, #e53935) 10%, var(--kc-surface-card));
+  }
+
+  /* Single 3px accent stripe hierarchy: suppress inner 3px bar when ha-card::before is active. */
+  ha-card:is(.tone-green, .tone-blue, .tone-amber, .tone-orange, .tone-red, .tone-cyan, .tone-grey):not(.is-chrome-state)
+    .kc-confirm-bar.is-danger {
+    border-inline-start-width: 1px;
   }
 
   .kc-confirm-text {
@@ -1373,7 +1422,7 @@ export const KC_CHIP_STYLES = css`
     max-width: 100%;
   }
 
-  .kc-chip.is-compact {
+  .kc-chip:where(.is-compact) {
     min-height: 22px;
     gap: 4px;
     padding: 3px 8px 1px;
@@ -1433,7 +1482,12 @@ export const KC_CHIP_STYLES = css`
     transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
   }
 
-  button.kc-chip:hover:not(:disabled) {
+  /* WCAG 2.5.8 >= 24px interactive target floor for clickable compact chips. */
+  .kc-chip:where(button.is-compact) {
+    min-height: 24px;
+  }
+
+  .kc-chip:hover:where(button:not(:disabled)) {
     border-color: var(--primary-color, #03a9f4);
     background: var(--kc-hover-bg);
     color: var(--primary-text-color);
@@ -1523,7 +1577,7 @@ export const KC_KPI_TILE_STYLES = css`
     cursor: pointer;
   }
 
-  button.kc-kpi-tile:hover:not(:disabled) {
+  .kc-kpi-tile:hover:where(button:not(:disabled)) {
     background: var(--kc-hover-bg);
     border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 45%, transparent);
   }

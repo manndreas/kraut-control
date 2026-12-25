@@ -24,14 +24,42 @@ import type { StatusCardConfig } from "./status/status-card.ts";
 
 const _DASHBOARD_DOC_URL = "https://github.com/manndreas/kraut-control/blob/main/docs/DASHBOARD.md";
 
-/** Detect whether the host document language targets German (`de`, `de-DE`, etc.). */
+function _isGermanTag(lang: string | null | undefined): boolean {
+  const base = String(lang || "")
+    .trim()
+    .toLowerCase()
+    .replaceAll("_", "-")
+    .split("-")[0];
+  return base === "de";
+}
+
+/**
+ * Detect whether the active host UI language targets German (`de`, `de-DE`, etc.),
+ * checking `<home-assistant>.hass.locale.language`, `document.documentElement.lang`,
+ * and `navigator.language` in priority order.
+ */
 export function isDocumentGerman(): boolean {
-  return (
-    typeof document !== "undefined" &&
-    String(document.documentElement?.lang || "")
-      .toLowerCase()
-      .startsWith("de")
-  );
+  if (typeof document !== "undefined") {
+    const haEl = document.querySelector("home-assistant") as {
+      hass?: { locale?: { language?: string }; language?: string };
+    } | null;
+    const shellLang = haEl?.hass?.locale?.language || haEl?.hass?.language;
+    if (typeof shellLang === "string" && shellLang.trim()) {
+      return _isGermanTag(shellLang);
+    }
+    const docLang = document.documentElement?.lang;
+    if (typeof docLang === "string" && docLang.trim()) {
+      return _isGermanTag(docLang);
+    }
+  }
+  if (
+    typeof navigator !== "undefined" &&
+    typeof navigator.language === "string" &&
+    navigator.language.trim()
+  ) {
+    return _isGermanTag(navigator.language);
+  }
+  return false;
 }
 
 function _localizedLabel(

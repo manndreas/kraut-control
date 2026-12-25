@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { extractHaErrorMessage } from "../src/errors.ts";
+import { defaultErrorFallback, extractHaErrorMessage } from "../src/errors.ts";
 
 test("extractHaErrorMessage unwraps Home Assistant WS objects, Errors, and fallbacks", () => {
   assert.equal(extractHaErrorMessage(new Error("boom")), "boom");
@@ -47,4 +47,14 @@ test("extractHaErrorMessage unwraps Home Assistant WS objects, Errors, and fallb
   assert.equal(extractHaErrorMessage(undefined), "Unknown error");
   assert.equal(extractHaErrorMessage(404), "Unknown error");
   assert.equal(extractHaErrorMessage({}), "Unknown error");
+
+  // Localized fallback error labels
+  assert.equal(defaultErrorFallback(), "Unknown error");
+  assert.equal(defaultErrorFallback("en-US"), "Unknown error");
+  assert.equal(defaultErrorFallback("de"), "Unbekannter Fehler");
+  assert.equal(defaultErrorFallback("de-CH"), "Unbekannter Fehler");
+  assert.equal(extractHaErrorMessage(null, undefined, "de"), "Unbekannter Fehler");
+  assert.equal(extractHaErrorMessage("   ", undefined, "de-AT"), "Unbekannter Fehler");
+  assert.equal(extractHaErrorMessage({}, undefined, "en"), "Unknown error");
+  assert.equal(extractHaErrorMessage(null, "Explicit fallback", "de"), "Explicit fallback");
 });

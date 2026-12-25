@@ -26,6 +26,8 @@ function _isDocumentHidden(): boolean {
 export class IntervalController implements ReactiveController {
   private _id: ReturnType<typeof setInterval> | null = null;
   private _ms = 0;
+  private _callback: (() => void) | null = null;
+  private _pauseWhenHidden = false;
   private _onVisible: (() => void) | null = null;
   private _listeningVisibility = false;
 
@@ -49,24 +51,44 @@ export class IntervalController implements ReactiveController {
     }
   };
 
-  /** Start `callback` every `ms`; no-op when already running at the same period. */
+  private _syncVisibilityListener(onVisible: (() => void) | null): void {
+    this._onVisible = onVisible;
+    if (typeof document === "undefined") return;
+    if (onVisible && !this._listeningVisibility) {
+      this._listeningVisibility = true;
+      document.addEventListener("visibilitychange", this._handleVisibilityChange);
+    } else if (!onVisible && this._listeningVisibility) {
+      document.removeEventListener("visibilitychange", this._handleVisibilityChange);
+      this._listeningVisibility = false;
+    }
+  }
+
+  /** Start `callback` every `ms`; updates callback/options in place when already running at the same period. */
   ensure(callback: () => void, ms: number, options?: IntervalOptions): void {
-    if (this._id !== null && this._ms === ms) return;
-    this.stop();
+    if (!Number.isFinite(ms) || ms <= 0) {
+      this.stop();
+      return;
+    }
     const pauseWhenHidden = options?.pauseWhenHidden ?? false;
+    const onVisible = options?.onVisible ?? null;
+    if (this._id !== null && this._ms === ms) {
+      this._callback = callback;
+      this._pauseWhenHidden = pauseWhenHidden;
+      this._syncVisibilityListener(onVisible);
+      return;
+    }
+    this.stop();
+    this._callback = callback;
+    this._pauseWhenHidden = pauseWhenHidden;
     this._id = setInterval(() => {
-      if (pauseWhenHidden && _isDocumentHidden()) {
+      if (this._pauseWhenHidden && _isDocumentHidden()) {
         return;
       }
-      callback();
+      this._callback?.();
     }, ms);
     this._ms = ms;
     unrefTimer(this._id);
-    if (options?.onVisible && typeof document !== "undefined") {
-      this._onVisible = options.onVisible;
-      this._listeningVisibility = true;
-      document.addEventListener("visibilitychange", this._handleVisibilityChange);
-    }
+    this._syncVisibilityListener(onVisible);
   }
 
   stop(): void {
@@ -75,11 +97,9 @@ export class IntervalController implements ReactiveController {
       this._id = null;
     }
     this._ms = 0;
-    this._onVisible = null;
-    if (this._listeningVisibility && typeof document !== "undefined") {
-      document.removeEventListener("visibilitychange", this._handleVisibilityChange);
-      this._listeningVisibility = false;
-    }
+    this._callback = null;
+    this._pauseWhenHidden = false;
+    this._syncVisibilityListener(null);
   }
 
   hostDisconnected(): void {

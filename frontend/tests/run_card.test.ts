@@ -325,6 +325,13 @@ test("run-card renders styled standalone header, tooltips, contextual confirms, 
 
   const root = card.shadowRoot!;
   assert.equal(card.getCardSize(), 5);
+  // Healthy run keeps persistent empty top-alerts live region mounted
+  const emptyLive = root.querySelector(".kc-live-region");
+  assert.ok(emptyLive);
+  assert.equal(emptyLive.getAttribute("role"), "status");
+  assert.equal(emptyLive.getAttribute("aria-live"), "polite");
+  assert.equal(emptyLive.classList.contains("is-empty"), true);
+  assert.equal(root.querySelector('[data-run-top-alerts="true"]'), null);
   // Standalone header uses KC_CARD_CHROME_STYLES primitives
   assert.ok(root.querySelector(".kc-card-header .kc-card-title"));
   assert.equal(
@@ -531,8 +538,14 @@ test("run-card handles push updates, overdue AKF alert, warmup/singular DE copy,
   assert.ok((root.textContent || "").includes("In ~16 h"));
   assert.ok((root.textContent || "").includes("24-h-Datenbasis"));
   assert.equal(root.querySelector('[data-live-power="true"]')?.tagName, "SPAN");
-  // Overdue AKF alert stays pinned above the tabs even while on Energy tab
-  assert.ok(root.querySelector('[data-akf-alert="replace"]'));
+  // Overdue AKF alert stays pinned inside the persistent live region without duplicate nested roles
+  const akfLive = root.querySelector(".kc-live-region");
+  assert.ok(akfLive);
+  assert.equal(akfLive.classList.contains("is-empty"), false);
+  const akfAlert = akfLive.querySelector('[data-akf-alert="replace"]');
+  assert.ok(akfAlert);
+  assert.equal(akfAlert.getAttribute("role"), null);
+  assert.equal(akfAlert.getAttribute("aria-live"), null);
 
   // Return to Overview tab for AKF reset & lifecycle actions
   root.querySelector<HTMLButtonElement>('[data-run-tab="overview"]')!.click();
@@ -1256,8 +1269,12 @@ test("run-card harvest readiness helpers and interactive assistant", async () =>
 
   const root = card.shadowRoot!;
   assert.equal(card.getCardSize(), 5);
-  // Overview shows top-first open Harvest Slot alert and Harvest teaser
-  assert.ok(root.querySelector('[data-harvest-slot-alert="open"]'));
+  // Overview shows top-first open Harvest Slot alert inside persistent live region
+  assert.equal(root.querySelector(".kc-live-region")?.classList.contains("is-empty"), false);
+  const slotAlert = root.querySelector('[data-harvest-slot-alert="open"]');
+  assert.ok(slotAlert);
+  assert.equal(slotAlert.getAttribute("role"), null);
+  assert.equal(slotAlert.getAttribute("aria-live"), null);
   const harvestTeaser = root.querySelector<HTMLButtonElement>('[data-overview-teaser="harvest"]');
   assert.ok(harvestTeaser);
   assert.ok((harvestTeaser.textContent || "").includes("10/75/15%"));
@@ -1266,6 +1283,7 @@ test("run-card harvest readiness helpers and interactive assistant", async () =>
   harvestTeaser.click();
   await settle(card);
   assert.equal(root.querySelector('[data-harvest-slot-alert="open"]'), null);
+  assert.equal(root.querySelector(".kc-live-region")?.classList.contains("is-empty"), true);
   assert.ok(root.querySelector('[data-harvest-readiness="true"]'));
   assert.equal(
     root.querySelector("[data-harvest-window-status]")?.getAttribute("data-harvest-window-status"),
