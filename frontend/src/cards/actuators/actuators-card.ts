@@ -490,7 +490,7 @@ export class KrautControlActuatorsCard extends LitElement {
       }
     } catch (err) {
       if (!this.isConnected || gen !== this._actionGen) return;
-      this._actionError = extractHaErrorMessage(err);
+      this._actionError = extractHaErrorMessage(err, undefined, this._resolvedLang());
     } finally {
       if (this.isConnected && gen === this._actionGen) {
         const doneBusy = new Set(this._busyIds);
@@ -566,7 +566,7 @@ export class KrautControlActuatorsCard extends LitElement {
         );
       }
       if (firstErr !== null) {
-        this._actionError = extractHaErrorMessage(firstErr);
+        this._actionError = extractHaErrorMessage(firstErr, undefined, this._resolvedLang());
       }
       if (resumed > 0 && !this._widget.isSubscribed) {
         await this._widget.refresh();

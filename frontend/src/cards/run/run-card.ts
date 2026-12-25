@@ -540,7 +540,7 @@ export class KrautControlRunCard extends LitElement {
       if (gen !== this._actionGen) return;
       this._actionError = {
         scope: opts.scope,
-        message: `${this._t("action_error")} ${extractHaErrorMessage(err)}`,
+        message: `${this._t("action_error")} ${extractHaErrorMessage(err, undefined, this._lang())}`,
       };
     } finally {
       if (gen === this._actionGen) {

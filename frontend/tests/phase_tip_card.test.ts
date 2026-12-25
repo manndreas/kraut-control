@@ -442,7 +442,7 @@ test("Phase Tip card supports show_header toggle, 2-col targets, German locale V
   try {
     deCard.setConfig({ language: "de" });
     await settle(deCard);
-    assert.ok(deCard.shadowRoot!.textContent!.includes("Warte auf KrautControl…"));
+    assert.ok(deCard.shadowRoot!.textContent!.includes("Warten auf KrautControl…"));
 
     let resolveDe!: (v: PhaseTipPayload) => void;
     deCard.hass = {
@@ -745,7 +745,7 @@ test("Phase Tip card guards display-only setConfig, supports field_guide_path ov
   const root = card.shadowRoot!;
   assert.equal(
     root.querySelector(".kc-card-title span")?.textContent?.trim(),
-    "Field Guide · Phase Tip",
+    "Field Guide · Phase tip",
   );
   assert.equal(root.querySelector(".pt-guide-btn"), null);
   assert.ok(card.getCardSize() >= 7);

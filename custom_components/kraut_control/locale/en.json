@@ -7,17 +7,24 @@
     "thousands_sep": ",",
     "percent_space": "",
     "chapter_sep": " — ",
-    "max_prefix": "max "
+    "max_prefix": "max ",
+    "unit_h": "h",
+    "unit_min": "min",
+    "unit_d": "d",
+    "unit_s": "s",
+    "unit_min_per_day": "min/d",
+    "unit_s_per_day": "s/d",
+    "none_value": "none"
   },
   "phases": {
-    "seedling": "Seedling / Clone",
-    "early_veg": "Early Veg",
-    "late_veg": "Late Veg",
-    "stretch": "Stretch / Transition",
-    "early_flower": "Early / Mid Flower",
-    "late_flower": "Late Flower / Ripening",
+    "seedling": "Seedling / clone",
+    "early_veg": "Early veg",
+    "late_veg": "Late veg",
+    "stretch": "Stretch / transition",
+    "early_flower": "Early / mid flower",
+    "late_flower": "Late flower / ripening",
     "drying": "Drying (60/60)",
-    "curing": "Curing / Standby"
+    "curing": "Curing / standby"
   },
   "logbook": {
     "fallback_actuator": "Actuator",
@@ -32,8 +39,6 @@
       "cooler": "Cooler",
       "irrigation_valve": "Irrigation",
       "room_ventilation": "Room ventilation",
-      "room_humidifier": "Room humidifier",
-      "room_dehumidifier": "Room dehumidifier",
       "room_climate": "Room climate",
       "shading_cover": "Shading cover"
     },
@@ -54,7 +59,7 @@
       "inspection_light_active": "inspection light active",
       "inspection_light_expired": "inspection light ended",
       "thermal_light_dimming": "thermal light dimming",
-      "heat_limited_light_dimming": "heat-limited light dimming (P3)",
+      "heat_limited_light_dimming": "heat-limited light dimming",
       "missing_temp_light_derating": "canopy temp sensor lost — light derated to safe cap",
       "missing_temp_failsafe_exhaust": "canopy temp sensor lost — safe exhaust floor held",
       "emergency_thermal_cutoff": "emergency over-temperature cutoff",
@@ -67,9 +72,9 @@
       "passive_exhaust_heating": "warming tent with warmer intake air",
       "passive_exhaust_dehumidifying": "exhausting moisture with drier intake air",
       "passive_exhaust_cooling_and_drying": "exhausting heat & moisture with intake air",
-      "balanced_exhaust_cooling_vs_humidity": "balanced exhaust (cooling vs. preserving humidity)",
-      "balanced_exhaust_drying_vs_heat": "balanced exhaust (drying vs. warm intake air)",
-      "balanced_exhaust_drying_vs_cold": "balanced exhaust (drying vs. cool intake air)",
+      "balanced_exhaust_cooling_vs_humidity": "balanced exhaust: cooling vs. preserving humidity",
+      "balanced_exhaust_drying_vs_heat": "balanced exhaust: drying vs. warm intake air",
+      "balanced_exhaust_drying_vs_cold": "balanced exhaust: drying vs. cool intake air",
       "odor_baseline": "minimum odor-control exhaust",
       "retain_heat_or_moisture": "exhaust held low to retain heat/moisture",
       "canopy_baseline_breeze": "canopy baseline airflow",
@@ -85,7 +90,7 @@
       "vpd_thermal_headroom_cooling": "in-band passive cooling to lower Leaf VPD",
       "cooling": "active cooler running above target",
       "active_cooling": "active cooler running above target",
-      "active_cooling_dehumidify": "active cooler assisting dehumidification (heat-trap guard)",
+      "active_cooling_dehumidify": "active cooler assisting dehumidification — heat-trap guard",
       "mutual_exclusion_guard": "mutual exclusion guard",
       "min_on_cycle_guard": "minimum on-time cycle guard",
       "min_off_cycle_guard": "minimum off-time cycle guard",
@@ -103,9 +108,9 @@
       "arbiter_room_heat": "shared Lung-Room heating",
       "arbiter_room_ventilation_boost": "Lung-Room ventilation boost",
       "arbiter_co2_fresh_air_boost": "Lung-Room CO₂ fresh-air boost",
-      "arbiter_balanced_cool_humidify": "balanced room ventilation (cooling vs. humidity)",
+      "arbiter_balanced_cool_humidify": "balanced room ventilation: cooling vs. humidity",
       "arbiter_throttle_for_humidification": "ventilation throttled to preserve humidity",
-      "arbiter_odor_negative_pressure": "odor negative pressure (extract > supply)",
+      "arbiter_odor_negative_pressure": "odor negative pressure: extract > supply",
       "arbiter_quiet_hours_cap": "Lung-Room quiet-hours ventilation cap",
       "arbiter_quiet_hours_paused": "paused during Lung-Room quiet hours",
       "active_irrigation_pulse": "irrigation pulse",
@@ -115,9 +120,9 @@
       "manual_water_now_pulse": "manual Water Now pulse",
       "pulse_complete": "irrigation pulse complete",
       "soak_pause": "substrate soak pause",
-      "harvest_slot_open": "advisory end-of-dark harvest slot opened",
+      "harvest_slot_open": "Advisory end-of-dark harvest slot opened",
       "target_vwc_reached": "target soil moisture reached",
-      "advisor_observing": "advisor mode (observing)",
+      "advisor_observing": "Advisor mode (observing)",
       "awaiting_daytime_crop_steering_window": "waiting for daytime irrigation window",
       "emergency_leak_lockout": "water leak detected",
       "water_leak_detected": "water leak detected",
@@ -128,13 +133,12 @@
       "irrigation_pulse_watchdog": "irrigation max-pulse watchdog cutoff",
       "irrigation_daily_cap": "daily irrigation runtime cap reached",
       "irrigation_no_vwc_response": "no soil-moisture response lockout",
-      "irrigation_empty_reservoir": "irrigation reservoir empty / dry-run",
+      "irrigation_empty_reservoir": "irrigation reservoir empty / dry-run protection",
       "reservoir_ec_drift": "reservoir EC outside target range",
       "reservoir_ph_drift": "reservoir pH outside target range",
       "reservoir_temp_drift": "reservoir water temperature outside target range",
       "high_temperature_dimming": "thermal light dimming active",
       "canopy_temp_sensor_missing": "canopy temperature sensor unavailable while lights are on",
-      "canopy_temp_sensor_missing_derating": "canopy temperature sensor lost — light capped and safe exhaust floor held",
       "botrytis_mold_ceiling": "canopy mold / dew-point ceiling exceeded",
       "lung_room_mold_ceiling": "Lung-Room mold humidity ceiling exceeded",
       "curing_burp_needed": "curing jar humidity high — burp needed",
@@ -163,7 +167,7 @@
       "mold_ceiling_guard": "mold & dew-point ceiling guard",
       "active_cooling_engaged": "Active cooling running",
       "active_heating_engaged": "Active heating running",
-      "pre_lights_off_moisture_purge": "Pre-Dark Purge (moisture purge)",
+      "pre_lights_off_moisture_purge": "Pre-dark moisture purge",
       "lung_room_window_open": "Lung-Room window open",
       "maintenance_pause": "maintenance pause active",
       "door_open_auto_tending": "tent door open (auto-tending)",
@@ -180,23 +184,23 @@
       "out_of_range_lung_room_mold_guard": "Lung Room held by mold guard",
       "out_of_range_lung_room_sibling_priority": "Lung Room reserved by higher-priority growbox",
       "out_of_range_lung_room_quiet_hours": "Lung-Room actuator in quiet hours",
-      "out_of_range_lung_room_temp_limit": "Lung-Room temp limit reached",
+      "out_of_range_lung_room_temp_limit": "Lung-Room temperature limit reached",
       "out_of_range_lung_room_humidity_limit": "Lung-Room humidity limit reached",
       "sensor_degraded": "canopy climate sensor degraded",
-      "sensor_stale": "canopy climate sensor stale (no update for 60 min)",
+      "sensor_stale": "sensor stale (no recent update)",
       "sensor_probe_spread": "canopy climate probes disagree significantly",
       "actuator_unavailable": "linked actuator unavailable",
       "actuator_command_failed": "actuator command failed",
-      "controller_mode_conflict": "external fan controller mode conflict",
+      "controller_mode_conflict": "external controller mode conflict",
       "lung_room_sensor_unavailable": "Lung-Room sensor unavailable",
       "lung_room_sensor_stale": "Lung-Room sensor stale (no update for 60 min)",
       "lung_room_actuator_unavailable": "Lung-Room actuator unavailable",
       "lung_room_config_mismatch": "shared Lung-Room configuration mismatch",
-      "sensor_unavailable": "optional sensor unavailable",
+      "sensor_unavailable": "linked sensor unavailable",
       "empty_tank": "water tank empty or full",
       "standby_baseline": "standby baseline",
       "restore_transient_snapshot": "previous state restored",
-      "ac_infinity_mode_takeover": "UIS mode switched to On"
+      "ac_infinity_mode_takeover": "UIS mode switched to manual HA control"
     },
     "templates": {
       "on": "turned on",
@@ -223,7 +227,7 @@
       "action_hint": "Action hint: {hint}",
       "lights_on_shift_started": "Gradual lights-on shift started: {from_state} → {to_state} ({detail})",
       "lights_on_shift_completed": "Gradual lights-on shift completed ({to_state})",
-      "lights_on_shift_cancelled": "Gradual lights-on shift cancelled (kept {to_state} instead of {from_state})",
+      "lights_on_shift_cancelled": "Gradual lights-on shift canceled (kept {to_state} instead of {from_state})",
       "command_adjusted": "{subject} adjusted",
       "command_adjusted_reason": "{subject} adjusted ({reason})",
       "command_sent": "command sent"
@@ -231,35 +235,35 @@
   },
   "dashboard": {
     "empty_md": "## KrautControl\nAdd a growbox in **Settings → Devices & services → KrautControl** to populate this dashboard automatically.",
-    "all_growboxes": "All Growboxes",
+    "all_growboxes": "All growboxes",
     "cockpit": "{name} · Cockpit",
     "cockpit_short": "Cockpit",
-    "camera": "Tent Camera",
+    "camera": "Tent camera",
     "canopy": "Canopy & Leaf VPD",
     "lighting": "Lighting",
-    "light_cycle": "24h Light Cycle",
+    "light_cycle": "24 h light cycle",
     "airflow": "Airflow",
     "subgroup_exhaust": "Exhaust",
     "subgroup_circulation": "Circulation",
-    "actuators": "Regulated Devices",
-    "fine_offsets": "Fine Offsets (Phase Tuning)",
+    "actuators": "Regulated devices",
+    "fine_offsets": "Fine offsets (phase tuning)",
     "tile_temp_offset_climate": "Temporary phase offset",
-    "subview_journal": "Run & Journal",
-    "subview_devices": "Devices & Control",
+    "subview_journal": "Run & journal",
+    "subview_devices": "Devices & control",
     "settings_tab": "Settings",
     "lung_rooms_tab": "Lung Rooms",
-    "lung_room_overview": "Room Status",
-    "lung_room_climate": "Room Climate & History",
-    "lung_room_devices": "Regulated Room Devices",
+    "lung_room_overview": "Room status",
+    "lung_room_climate": "Room climate & history",
+    "lung_room_devices": "Regulated room devices",
     "lung_room_tents": "**Participating growboxes:** {tents}",
-    "lung_room_tents_plain": "Tents: {tents}",
+    "lung_room_tents_plain": "Growboxes: {tents}",
     "badge_day": "Day",
     "badge_dew_spread": "Dew spread",
-    "irrigation": "Irrigation & Substrate",
-    "drying_curing": "Drying & Curing",
-    "run_lifecycle": "Run & Maintenance",
-    "energy": "Energy & Cost",
-    "journal": "Grow Journal & Timeline",
+    "irrigation": "Irrigation & substrate",
+    "drying_curing": "Drying & curing",
+    "run_lifecycle": "Run & maintenance",
+    "energy": "Energy & cost",
+    "journal": "Grow Journal & timeline",
     "activity": "Activity",
     "confirm_change_operating_mode": "Change operating mode for {name}? Switching between Autopilot, Manual, Advisor, and Standby takes effect immediately on all regulated devices.",
     "confirm_change_growth_phase": "Change growth phase for {name}? Switching phases immediately updates climate, VPD, and lighting targets.",
@@ -277,12 +281,13 @@
     "tile_total_energy": "Total energy",
     "tile_run_cost": "Run cost",
     "tile_projected_cost": "Forecast (avg)",
-    "strategy_growbox_not_found": "No KrautControl growbox matching `{growbox}` was found.",
+    "strategy_growbox_not_found": "No KrautControl growbox matching “{growbox}” was found.",
     "strategy_room_not_found": "No KrautControl Lung Room matching `{room}` was found.",
     "strategy_section_empty": "Section `{section}` is currently not configured for **{growbox}**.",
     "strategy_unknown_section": "Unknown KrautControl section `{section}`. Available sections: `overview`, `cockpit`, `camera`, `canopy`, `lighting`, `light_cycle`, `airflow`, `actuators`, `offsets`, `irrigation`, `drying_curing`, `telemetry`, `energy`, `journal`, `phase_tip`, `activity`, `lung_room`, `field_guide`, `settings`.",
     "strategy_unknown_view": "Unknown KrautControl view `{view}`. Available views: `growbox`, `journal`, `devices`, `overview`, `lung_rooms`, `field_guide`, `settings`.",
-    "strategy_no_lung_rooms": "No Lung Room subentry is configured yet."
+    "strategy_no_lung_rooms": "No Lung Room subentry is configured yet.",
+    "empty_plain": "Add a growbox under Settings → Devices & services → KrautControl to populate this dashboard."
   },
   "nav_card": {
     "journal_title": "Run & Journal",
@@ -310,7 +315,7 @@
     "empty_growbox": "No active KrautControl growbox found."
   },
   "light_cycle": {
-    "heading": "24h Light Cycle",
+    "heading": "24 h light cycle",
     "day_period": "Day period",
     "dark_period": "Dark period",
     "dark_period_protected": "Dark period protected",
@@ -322,11 +327,11 @@
     "in_duration": "in {duration}",
     "less_than_minute": "< 1 min",
     "flowering_guard": "Flowering guard",
-    "flowering_guard_tooltip": "Blocks light leaks, inspection lights, and camera snapshots during the flowering dark period.",
+    "flowering_guard_tooltip": "Guards against light leaks and blocks inspection lights and camera snapshots during the flowering dark period.",
     "ramp_label": "Ramp",
     "ramp_tooltip": "Gently ramps grow-light intensity up at lights-on and down before lights-off to reduce light stress.",
-    "purge_label": "Pre-Dark Purge",
-    "purge_active": "Pre-Dark Purge active",
+    "purge_label": "Pre-dark purge",
+    "purge_active": "Pre-dark purge active",
     "purge_tooltip": "Boosts exhaust shortly before lights-off to lower absolute humidity ahead of the dark-period temperature drop.",
     "quiet_hours_label": "Quiet hours",
     "quiet_hours_tooltip": "Toggle arms the scheduled quiet window — fan caps apply only inside the configured start–end window (P0–P1 safety guards still take priority).",
@@ -335,9 +340,9 @@
     "inspection_active": "Inspection light active",
     "thermal_dim": "Thermal dimming active",
     "thermal_shutoff": "Thermal shutoff (P0)",
-    "alert_light_leak": "Lamp is ON during flowering dark period!",
-    "alert_lamp_on_in_dark": "Lamp is ON during scheduled dark period",
-    "alert_lamp_off_in_day": "Lamp is OFF during scheduled day period",
+    "alert_light_leak": "Lamp is on during flowering dark period!",
+    "alert_lamp_on_in_dark": "Lamp is on during scheduled dark period",
+    "alert_lamp_off_in_day": "Lamp is off during scheduled day period",
     "alert_lamp_unavailable": "Grow lamp unavailable",
     "lamp_label": "Lamp",
     "state_on": "On",
@@ -349,8 +354,8 @@
     "sunset_short": "Sunset",
     "shift_banner": "Shifting lights-on: {current} → {target} · step {done}/{total} ({step} min/d)",
     "shift_cancel_btn": "Cancel shift",
-    "shift_cancelling": "Cancelling…",
-    "shift_cancelled_toast": "Gradual light-schedule shift cancelled.",
+    "shift_cancelling": "Canceling…",
+    "shift_cancelled_toast": "Gradual light-schedule shift canceled.",
     "shift_cancel_error": "Could not cancel shift:",
     "dismiss_btn": "Dismiss",
     "retry_btn": "Retry",
@@ -360,7 +365,7 @@
     "empty_growbox": "No active KrautControl growbox found."
   },
   "actuators_card": {
-    "heading": "Regulated Devices",
+    "heading": "Regulated devices",
     "empty": "No actuators configured for this growbox yet.",
     "loading": "Loading regulated devices…",
     "waiting": "Waiting for KrautControl…",
@@ -389,9 +394,9 @@
     "dismiss_btn": "Dismiss",
     "less_than_minute": "< 1 min",
     "p0_safety_note": "P0 emergency cutoffs (water leak, ≥ 43 °C over-temp) remain active even while paused.",
-    "col_device": "Device & Role",
-    "col_status": "Actual / Target",
-    "col_status_tip": "Current measured state → Autopilot target (arrow shown only when adjusting).",
+    "col_device": "Device & role",
+    "col_status": "Actual / target",
+    "col_status_tip": "Current measured state → Autopilot target (arrow shown only when they differ).",
     "col_power": "Power",
     "col_reason": "Reason",
     "col_priority": "Prio",
@@ -404,8 +409,8 @@
     "opt_plus_2h": "+2 h",
     "opt_plus_24h": "+24 h",
     "extended_toast": "Pause extended.",
-    "status_ramping_tip": "Now {actual} — autopilot target {target}",
-    "status_held_tip": "Held at {actual} — autopilot would set {target}",
+    "status_ramping_tip": "Now {actual} — Autopilot target {target}",
+    "status_held_tip": "Held at {actual} — Autopilot would set {target}",
     "status_advisory_tip": "Now {actual} — recommendation {target} (not applied automatically)",
     "status_fault_tip": "Currently {actual} — not following target {target}",
     "status_target_prefix": "target",
@@ -419,15 +424,15 @@
     "limit_lung_room_cap": "Limited: room {pct}%",
     "limit_light_max": "Limited: max {pct}%",
     "limit_light_min_dim": "Limited: min dim {pct}%",
-    "limit_tooltip": "Unconstrained target: {target}% (held at {applied}% by your setting)",
+    "limit_tooltip": "Unconstrained target: {target}% (held at {applied}% by an active limit)",
     "limit_safety_purge_tooltip": "Safety purge capped at {applied}% instead of {target}% by your maximum speed setting",
     "limit_open_setting": "Open setting",
     "capacity_at_capacity": "At capacity",
     "capacity_at_capacity_tooltip": "Running continuously at maximum useful output while climate remains out of target.",
     "capacity_idle_overshoot": "Short-cycling / oversized",
     "capacity_idle_overshoot_tooltip": "Frequent short-cycling, band overshoot, or prolonged minimum-speed operation detected.",
-    "sensors_heading": "Climate Sensors",
-    "sensor_monitor_only_note": "UI only"
+    "sensors_heading": "Climate sensors",
+    "sensor_monitor_only_note": "Non-control"
   },
   "sensor_placements": {
     "canopy": "Canopy",
@@ -437,8 +442,8 @@
     "monitor_only": "Monitor only"
   },
   "journal_card": {
-    "title": "Grow Journal & Timeline",
-    "loading": "Loading grow journal…",
+    "title": "Grow Journal & timeline",
+    "loading": "Loading Grow Journal…",
     "empty_no_growbox": "No loaded KrautControl growbox found.",
     "empty_timeline": "No journal entries or phase milestones recorded for this run yet.",
     "run_switcher_label": "Select grow run",
@@ -487,9 +492,9 @@
     "saved_with_photo": "Journal entry & photo saved.",
     "saved_photo_blocked_flower": "Entry saved — live photo blocked during flowering dark period.",
     "saved_photo_blocked_dark": "Entry saved — live photo skipped during lights-off.",
-    "save_error": "Could not save entry:",
-    "play_timelapse": "Play Timelapse GIF",
-    "timelapse_title": "Run Timelapse",
+    "save_error": "Save failed:",
+    "play_timelapse": "Play timelapse GIF",
+    "timelapse_title": "Run timelapse",
     "open_photo": "Open photo",
     "filter_photos": "Photos",
     "filter_has_photos": "With photos",
@@ -505,8 +510,8 @@
     "new_entry_btn": "New entry",
     "cancel_btn": "Cancel",
     "save_changes_btn": "Save changes",
-    "date_time_label": "Date & time (optional, for backdating)",
-    "date_time_now_hint": "Leave empty for now",
+    "date_time_label": "Date & time",
+    "date_time_now_hint": "Leave empty to use current time",
     "backdate_archived_hint": "Select a date & time within this archived run",
     "edit_entry_btn": "Edit entry",
     "edit_full_entry": "Edit entry",
@@ -553,7 +558,7 @@
     "timelapse_needs_photos": "Timelapse needs ≥ 2 photos",
     "export_scope_run": "This run",
     "export_scope_all": "All runs",
-    "timeline_bar_heading": "Grow Timeline",
+    "timeline_bar_heading": "Grow timeline",
     "calendar_toggle": "Calendar",
     "day_climate_label": "Day climate",
     "day_no_climate": "No climate samples recorded on this day.",
@@ -571,15 +576,15 @@
     "export_json_btn": "JSON",
     "backdate_toggle": "Change date & time",
     "backdate_reset": "Use now",
-    "search_toggle": "Search & filter",
+    "search_toggle": "Filter & search",
     "search_placeholder": "Search notes, tags, phases, recipes…",
     "search_clear": "Clear search",
     "clear_filters": "Clear filters",
     "empty_filtered": "No entries match the active filters.",
     "empty_photos": "No photos recorded for this run yet.",
     "first_entry_btn": "Add first entry",
-    "flower_days_short": "{count}d flower",
-    "stability_short": "{score}% run avg",
+    "flower_days_short": "{count} d flower",
+    "stability_short": "{score}% avg stability",
     "calendar_legend_photo": "Photo",
     "calendar_legend_note": "Note",
     "calendar_legend_milestone": "Milestone",
@@ -608,7 +613,12 @@
     "entry_actions_btn": "Entry actions",
     "more_tags_btn": "More tags",
     "fewer_tags_btn": "Fewer tags",
-    "phase_ongoing": "ongoing"
+    "phase_ongoing": "ongoing",
+    "export_browser_unavailable": "Browser download API unavailable.",
+    "export_fetch_unavailable": "Authenticated HTTP fetch unavailable.",
+    "export_missing_url": "Missing ZIP export URL.",
+    "export_ws_unavailable": "Home Assistant WebSocket connection unavailable.",
+    "export_missing_entity": "Missing growbox status entity."
   },
   "advisor": {
     "tiers": {
@@ -626,7 +636,7 @@
       "not_needed": "Not needed"
     },
     "stages": {
-      "monitoring": "Basic Monitoring",
+      "monitoring": "Basic monitoring",
       "starter": "Starter Autopilot",
       "precision": "Precision Autopilot",
       "full": "Full Autopilot"
@@ -646,25 +656,13 @@
       "heating": "Heating",
       "irrigation": "Irrigation",
       "lung_room": "Lung Room",
-      "safety_sensors": "Safety & Sensors"
-    },
-    "ui": {
-      "stage_label": "Setup stage",
-      "col_importance": "Importance",
-      "col_subsystem": "Subsystem",
-      "col_tier": "Control tier",
-      "col_details": "Details",
-      "rec_heading": "Evidence-based upgrade recommendations",
-      "warmup_note": "Climate analysis warming up: `{observed} / {warmup} h` observed (excluding tending/door-open periods) — climate-driven hardware recommendations unlock once `{warmup} h` of telemetry are collected.",
-      "all_good": "Your current setup covers your room environment well (`{observed} h` observed) — no hardware upgrade needed",
-      "recipes_link": "Brand-neutral Hardware Recipes",
-      "ch00_link": "Chapter 00 — Planning & Setup Basics"
+      "safety_sensors": "Safety & sensors"
     },
     "details": {
       "zero_watt_relay": "0 W power relay",
       "ppfd_sensor": "PPFD/Lux sensor",
-      "akf_cap": "Carbon cap",
-      "controller_guard": "external controller guard",
+      "akf_cap": "Carbon-filter guard",
+      "controller_guard": "External controller guard",
       "fans_count": "{count} fan(s)",
       "location_both": "Tent + Lung Room",
       "location_room": "Lung Room",
@@ -689,12 +687,12 @@
       "camera_unavailable": "Camera (unavailable)",
       "cameras_count": "{count} cameras",
       "cameras_count_unavailable": "{count} cameras ({unavailable} unavailable)",
-      "default_canopy": "Canopy Temp & RH"
+      "default_canopy": "Canopy temp & RH"
     },
     "recommendations": {
       "add_leak_sensor": {
         "title": "Floor water-leak sensor (P0 flood safety)",
-        "reason": "Active irrigation is configured without a linked leak sensor — adding an inexpensive floor moisture probe unlocks instant P0 pump/valve cutoffs."
+        "reason": "Active irrigation is configured without a linked leak sensor — adding an inexpensive floor water-leak sensor unlocks instant P0 pump/valve cutoffs."
       },
       "raise_exhaust_limit": {
         "title": "Raise maximum exhaust speed or quiet-hours cap",
@@ -726,7 +724,7 @@
       },
       "add_humidifier": {
         "title": "Humidifier",
-        "reason": "Leaf VPD was too dry for {pct}% of the last {observed} h without an active humidifier."
+        "reason": "Leaf VPD was too high (air too dry) for {pct}% of the last {observed} h without an active humidifier."
       },
       "humidifier_at_capacity_or_heat_conflict": {
         "title": "Humidifier capacity or warm/dry exhaust trade-off",
@@ -794,7 +792,7 @@
       },
       "vertical_stratification_detected": {
         "title": "Vertical climate stratification detected",
-        "reason": "Vertical temperature (> 3 °C) or humidity (> 10 %) stratification persisted for {pct}% of {observed} h — aim circulation fans across the canopy boundary, raise circulation ceiling slightly, or shield upper probes from direct lamp heat."
+        "reason": "Vertical temperature (> 3 °C) or humidity (> 10%) stratification persisted for {pct}% of {observed} h — aim circulation fans across the canopy boundary, raise circulation ceiling slightly, or shield upper probes from direct lamp heat."
       },
       "frequent_manual_action_hints": {
         "title": "Frequent manual ventilation hints (info)",
@@ -818,14 +816,14 @@
     "refill_or_empty_dehumidifier_title": "Empty dehumidifier tank",
     "refill_or_empty_dehumidifier_detail": "Dehumidifier is drawing near-zero power while active — the collection bucket is likely full.",
     "check_filter_title": "Check carbon filter",
-    "check_filter_detail": "Carbon filter wear is approaching its recommended replacement interval — inspect odor control and airflow restriction.",
-    "raise_light_title": "Raise grow light or reduce heat load",
+    "check_filter_detail": "Carbon filter wear is approaching or has reached its recommended replacement interval — inspect odor control and airflow restriction.",
+    "raise_light_title": "Raise grow light",
     "raise_light_detail": "Thermal light dimming is active while cooling is at capacity — raising fixture height or relocating drivers reduces canopy heat.",
     "water_manually_title": "Water substrate manually",
     "water_manually_detail": "Soil moisture is below the dryback target while automatic irrigation is paused or locked out.",
-    "water_manually_detail_zones": "{zones}: soil moisture is below the dryback target while automatic watering is paused or locked out.",
-    "open_tent_door_brief_title": "Vent tent door briefly",
-    "open_tent_door_brief_detail": "Lung-Room air is cooler or drier than the tent while exhaust is saturated — briefly venting the tent door can help.",
+    "water_manually_detail_zones": "{zones}: soil moisture is below the dryback target while automatic irrigation is paused or locked out.",
+    "open_tent_door_brief_title": "Open tent door briefly",
+    "open_tent_door_brief_detail": "Lung-Room air is cooler or drier than the tent while exhaust is at its limit — briefly opening the tent door can help.",
     "benefit_outdoor_temp_delta_c": "Outdoors {delta} °C cooler",
     "benefit_outdoor_ah_delta_g_m3": "Outdoors {delta} g/m³ drier",
     "benefit_room_temp_delta_c": "Room {delta} °C cooler",
@@ -836,7 +834,7 @@
   "guide": {
     "ui": {
       "view_title": "Field Guide",
-      "cockpit_heading": "Field Guide · Phase Tip",
+      "cockpit_heading": "Field Guide · Phase tip",
       "targets_label": "Targets",
       "substrate_label": "Substrate",
       "read_full": "Read full chapter",
@@ -898,7 +896,7 @@
     },
     "substrates": {
       "standard_soil": {
-        "name": "Standard Soil",
+        "name": "Standard soil",
         "ph_range": "6.0–6.8",
         "ec_veg": "0.8–1.5",
         "ec_flower": "1.2–2.0",
@@ -907,12 +905,12 @@
       "living_soil": {
         "name": "Living Soil",
         "ph_range": "6.2–6.8",
-        "ec_veg": "Water / Organic",
-        "ec_flower": "Water / Organic",
+        "ec_veg": "Water / organic",
+        "ec_flower": "Water / organic",
         "tip": "Keep moisture steady without runoff — never let organic topsoil dry hydrophobic or soil microbes stall."
       },
       "coco_rockwool": {
-        "name": "Coco / Rockwool",
+        "name": "Coco / rockwool",
         "ph_range": "5.6–6.2",
         "ec_veg": "1.0–1.8",
         "ec_flower": "1.6–2.4",
@@ -924,16 +922,16 @@
         "Use gentle light (`12–18 mol/m²/d`) and high local humidity (or a dome) while roots establish.",
         "Avoid overwatering tiny roots — wait until the medium lightens before the next small watering.",
         "Keep root-zone temperature around `21–24 °C` and feed very mild EC (`0.3–0.6 mS/cm`, water only in pre-fertilized soil).",
-        "**When to advance:** Switch to *Early Veg* once 3–4 sets of true serrated leaves form and roots anchor the pot (~10–14 days)."
+        "**When to advance:** Switch to *Early veg* once 3–4 sets of true serrated leaves form and roots anchor the pot (~10–14 days)."
       ],
       "early_veg": [
         "Ramp DLI smoothly toward `20–30 mol/m²/d` and keep Leaf VPD in `0.80–1.00 kPa` for steady calcium flow.",
         "Start gentle Low-Stress Training (LST) once 4–5 nodes form to build a flat, even canopy.",
         "Introduce balanced vegetative nutrition (`N` + `Ca/Mg`) and verify feed pH matches your substrate window.",
-        "**When to advance:** Switch to *Late Veg* once side branches accelerate and foliage covers ~50% of the tent footprint (~2–3 weeks)."
+        "**When to advance:** Switch to *Late veg* once side branches accelerate and foliage covers ~50% of the tent footprint (~2–3 weeks)."
       ],
       "late_veg": [
-        "Finish structural training (Topping, SCROG weaving) `5–7 days` before flipping photoperiod kraut so shoots recover fully.",
+        "Finish structural training (topping, SCROG weaving) `5–7 days` before flipping photoperiod kraut so shoots recover fully.",
         "Scout leaf undersides with a `30×` loupe now — biological IPM is easiest before flowers form.",
         "Check tent zippers and glowing device LEDs for dark-period light leaks prior to `12/12`.",
         "**When to advance:** Switch to *Stretch* at ~60–70% canopy fill (photoperiods flip to `12/12`; autoflowers on first white pistils)."
@@ -942,13 +940,13 @@
         "Expect `1.5×–2.5×` vertical stretch over 2–3 weeks; keep LED height calibrated as tops rise.",
         "Keep day/night temperatures close (`~2 °C` DIF) — likely limits excessive internode elongation and prevents night RH spikes.",
         "Plan final lower-canopy lollipopping around flowering day `18–21` and add a support net before colas get heavy.",
-        "**When to advance:** Switch to *Early / Mid Flower* once vertical stretch slows and distinct bud clusters form (~flower week 2–3)."
+        "**When to advance:** Switch to *Early / mid flower* once vertical stretch slows and distinct bud clusters form (~flower week 2–3)."
       ],
       "early_flower": [
         "Peak photosynthesis window (`40–50 mol/m²/d` DLI): keep Leaf VPD in `1.20–1.40 kPa` and circulation steady across colas.",
         "Taper nitrogen slightly after stretch while keeping `Ca`, `Mg`, and `K` steady — avoid excessive PK mega-doses.",
         "Stop all foliar sprays now; rely strictly on climate control and beneficial predators if pests appear.",
-        "**When to advance:** Switch to *Late Flower* once new white pistils slow down and bracts begin swelling (~2–3 weeks before harvest)."
+        "**When to advance:** Switch to *Late flower* once new white pistils slow down and bracts begin swelling (~2–3 weeks before harvest)."
       ],
       "late_flower": [
         "Botrytis protection first: keep RH `42–48%` (`≤ 52%` hard max), dew-point spread `≥ 3.5 °C`, and inspect dense tops daily.",
@@ -966,7 +964,7 @@
         "Fill airtight jars `70–75%` full and keep in darkness at `17–21 °C` inside the golden `58–62% RH` (`aw 0.58–0.62`) zone.",
         "Burp jars for `10–15 min` whenever container RH hits `≥ 64%` (spread out briefly if any jar spikes above `68%`).",
         "Flavor and smoothness peak after `2–4 weeks` of stable curing.",
-        "**When to advance:** Keep jars sealed at `58–62% RH` for long-term storage, or press **Start new run** when starting your next cycle."
+        "**When to advance:** Keep jars sealed at `58–62% RH` for long-term storage, or press **New run** when starting your next cycle."
       ]
     },
     "deviations": {
@@ -1017,7 +1015,7 @@
     "legend_day_night_band": "Current target band (day / night)",
     "legend_dark_period": "Dark period",
     "legend_hard_max_rh": "Mold ceiling",
-    "legend_akf_max_rh": "Mold / Carbon ceiling",
+    "legend_akf_max_rh": "Mold / carbon ceiling",
     "legend_min_max": "Min–Max range",
     "legend_probe_spread": "Probe spread",
     "toggle_sensors": "Sensors",
@@ -1087,7 +1085,7 @@
     "remaining_min": "{min} min left",
     "remaining_hr": "{hr} h left",
     "remaining_hr_min": "{hr} h {min} min left",
-    "alerts_region_label": "Active growbox problems",
+    "alerts_region_label": "Active alerts",
     "alert_dark_period_light_leak": "Flowering dark-period light leak",
     "alert_device_fault": "Device or sensor fault",
     "alert_sensor_degraded": "Sensor fusion degraded",
@@ -1125,7 +1123,7 @@
     "state_unavailable": "Unavailable",
     "prio_p0": "P0 Safety: Life, property & flood safety (water leak, irrigation watchdog, ≥ 43 °C light shutoff) — highest priority.",
     "prio_p1": "P1 Crop & Mold Guard: Flowering dark-period guard, Botrytis dew-point & mold ceilings, thermal light dimming.",
-    "prio_p2": "P2 Equipment & Filter Protection: Compressor cycle guards, irrigation ΔVWC & dry-run lockouts, Carbon 68% RH cap, odor floor.",
+    "prio_p2": "P2 Equipment & Filter Protection: Compressor cycle guards, irrigation ΔVWC & dry-run lockouts, carbon filter 68% RH cap, odor floor.",
     "prio_p3": "P3 Agronomic Optimization: Leaf VPD, day/night temperature, DLI, and substrate dryback.",
     "prio_p4": "P4 Comfort & Energy: Quiet hours, room comfort limits, and passive air exchange before active appliances.",
     "prio_stack_header": "Priority {rank} of 5 — lower numbers always win",
@@ -1136,7 +1134,7 @@
     "prio_p4_short": "Comfort & Energy",
     "prio_learn_more": "How the priority stack works",
     "conflict_cooling_vs_humidifying": "Balance: Cooling ↔ Humidity",
-    "conflict_cooling_vs_humidifying_detail": "Canopy is warm and dry while intake air is drier — exhaust is balanced in P3 so cooling does not strip Leaf VPD (P1 thermal dimming still takes over above the heat limit).",
+    "conflict_cooling_vs_humidifying_detail": "Canopy is warm and dry while intake air is drier — exhaust is balanced in P3 so cooling does not strip humidity and spike Leaf VPD (P1 thermal dimming still takes over above the heat limit).",
     "conflict_heating_vs_dehumidifying": "Balance: Heating ↔ Drying",
     "conflict_heating_vs_dehumidifying_detail": "Canopy is cool and humid — exhaust retains heat while an available dehumidifier dries and warms simultaneously (P1 mold guard always takes priority).",
     "conflict_dehumidifying_heat_trap": "Dehumidifier heat-trap guard",
@@ -1160,10 +1158,11 @@
     "action_hint_dismiss": "Dismiss hint",
     "action_hint_snoozed_toast": "Action hint snoozed for 2 h.",
     "action_hint_dismissed_toast": "Action hint dismissed until condition clears.",
-    "action_hint_error": "Could not update action hint:"
+    "action_hint_error": "Could not update action hint:",
+    "fallback_actuator": "Actuator"
   },
   "phase_tip_card": {
-    "heading_fallback": "Field Guide · Phase Tip",
+    "heading_fallback": "Field Guide · Phase tip",
     "loading": "Loading KrautControl phase tip…",
     "waiting": "Waiting for KrautControl…",
     "empty_growbox": "No active KrautControl growbox found.",
@@ -1190,7 +1189,7 @@
     "water_now_running": "Watering…",
     "water_now_running_time": "Watering · {time}",
     "water_now_starting": "Starting…",
-    "water_now_confirm": "Start a single {seconds} s bounded pulse in {zone}?",
+    "water_now_confirm": "Start a single bounded {seconds} s pulse in {zone}?",
     "water_now_confirm_capped": "Start a {seconds} s pulse in {zone} (capped by remaining daily budget)?",
     "water_now_confirm_watchdog": "Start a {seconds} s pulse in {zone} (capped by pulse watchdog)?",
     "water_now_confirm_standby": "Growbox is in {context}. Start a {seconds} s manual pulse in {zone} anyway?",
@@ -1267,18 +1266,18 @@
     "retry": "Retry",
     "dismiss": "Dismiss",
     "not_found": "Growbox not found. Configure a growbox or entity on this card.",
-    "empty_curing_phase": "Curing active (Day {day}) — add a Curing Jar / Bag subentry to monitor jar humidity and burp alerts here.",
-    "empty_no_data": "No curing jars configured and growbox is not in Drying or Curing phase.",
+    "empty_curing_phase": "Curing active (Day {day}) — add a Curing container subentry to monitor container humidity and burp alerts here.",
+    "empty_no_data": "No curing containers configured and growbox is not in Drying or Curing phase.",
     "open_details": "Open details",
     "burp_banner_single": "Burp needed: {names}",
     "burp_banner_multi": "Burp needed ({count}): {names}",
-    "drying_title": "60/60 Equilibrium",
+    "drying_title": "60/60 equilibrium",
     "drying_tooltip_label": "About 60/60 equilibrium",
     "drying_tooltip": "Counts 24 continuous hours passively inside {low}–{high}% RH (active drying target {rh_low}–{rh_high}%). Pauses during active moisture control (humidifier, dehumidifier, or active exhaust drying) and resets to 0 h after 15 min or immediately above {limit}% RH.",
     "drying_day": "Day {day}",
     "drying_day_target": "{min}–{max} d",
     "eq_hours_progress": "{hours} / {target} h",
-    "eq_state_ready": "Equilibrium reached — ready for trim & jars",
+    "eq_state_ready": "Equilibrium reached — ready for trim & curing",
     "eq_state_holding": "Holding steady in {low}–{high}% RH",
     "eq_state_paused_intervention": "Paused — active moisture control (resets to 0 h after 15 min)",
     "eq_state_paused_intervention_zero": "Paused at 0 h — active moisture control",
@@ -1290,7 +1289,7 @@
     "aria_eq_progress": "Drying equilibrium progress {hours} of {target} hours ({pct}%)",
     "curing_title": "Curing",
     "curing_tooltip_label": "About curing",
-    "curing_tooltip": "Keep jars sealed in the dark at 17–21 °C and {low}–{high}% RH. Burp briefly when humidity reaches your alert threshold; curing stalls below 55% RH.",
+    "curing_tooltip": "Keep containers sealed in the dark at 17–21 °C and {low}–{high}% RH. Burp jars briefly when humidity reaches your alert threshold; curing stalls below 55% RH.",
     "curing_week": "Week {week}",
     "curing_cadence_early": "Weeks 1–2: check daily & burp on spike",
     "curing_cadence_late": "Week 3+: check weekly & store sealed",
@@ -1333,11 +1332,11 @@
     "log_burp_cancel": "Cancel",
     "log_burp_confirm": "Save to journal",
     "log_burp_logged_hint": "Logged {age}",
-    "log_burp_note_prefix": "Burped curing jars",
+    "log_burp_note_prefix": "Burped curing containers",
     "log_burp_note_single": "Burped {name}",
     "log_burp_toast": "Burp logged to Grow Journal.",
     "log_burp_error": "Could not log burp entry:",
-    "log_burp_too_dry_warn": "Warning: at least one selected container is below 55% RH — burping dries jars further."
+    "log_burp_too_dry_warn": "Warning: at least one selected container is below 55% RH — burping dries the contents further."
   },
   "run_card": {
     "title": "Run & Maintenance",
@@ -1352,7 +1351,7 @@
     "tabs_label": "Run & Maintenance sections",
     "tab_overview": "Overview",
     "tab_plan": "Plan",
-    "tab_plan_harvest": "Plan & Harvest",
+    "tab_plan_harvest": "Plan & harvest",
     "tab_energy": "Energy",
     "teaser_open_plan": "Open plan & harvest",
     "teaser_open_phase_plan": "Open phase plan",
@@ -1390,14 +1389,14 @@
     "forecast_method_phase_history": "Phase history model",
     "forecast_method_dim_curve": "Calibrated dim-curve model",
     "forecast_method_actual_final": "Actual final total",
-    "role_breakdown_heading": "Where does my power go?",
-    "cost_warmup": "In ~{hours}h",
-    "cost_warmup_hint": "24h baseline",
+    "role_breakdown_heading": "Power breakdown by device",
+    "cost_warmup": "In ~{hours} h",
+    "cost_warmup_hint": "24 h baseline",
     "cost_no_usage": "No usage yet",
     "cost_no_usage_hint": "Awaiting power data",
     "cost_projected_kwh_hint": "~{kwh} total",
-    "cost_daily_hint": "{daily}/d · ~{days}d left",
-    "cost_daily_hint_one": "{daily}/d · ~1d left",
+    "cost_daily_hint": "{daily}/d · ~{days} d left",
+    "cost_daily_hint_one": "{daily}/d · ~1 d left",
     "cost_tariff_hint": "Tariff {tariff}/kWh",
     "akf_heading": "Carbon filter",
     "akf_tooltip_label": "About carbon filter wear",
@@ -1430,9 +1429,9 @@
     "phase_plan_reset_toast": "Phase plan reset to genetics defaults.",
     "shift_badge": "Light shift {current} → {target} ({done}/{total})",
     "shift_cancel_btn": "Cancel shift",
-    "shift_cancelled_toast": "Gradual light-schedule shift cancelled.",
+    "shift_cancelled_toast": "Gradual light-schedule shift canceled.",
     "harvest_heading": "Harvest readiness",
-    "harvest_tooltip_label": "About Harvest Readiness",
+    "harvest_tooltip_label": "About harvest readiness",
     "harvest_tooltip": "Strictly advisory: tracks flower-day window, structured trichome checks, Lung Room 60/60 drying readiness, and an optional pre-lights-on harvest slot. Never switches phases or controls grow lights.",
     "harvest_status_early": "Before window",
     "harvest_status_in_window": "In harvest window",
@@ -1457,15 +1456,15 @@
     "trichome_stage_approaching": "Approaching peak",
     "trichome_stage_peak_window": "Peak harvest window",
     "trichome_stage_late_amber": "Heavy amber",
-    "trichome_trend_days": "Est. ~{days} d to peak",
+    "trichome_trend_days": "Est. {days} d to peak",
     "trichome_trend_ready": "Inside peak window",
     "trichome_log_btn": "Log trichomes",
     "trichome_log_close": "Close",
-    "trichome_clear_lbl": "Clear %",
-    "trichome_cloudy_lbl": "Cloudy %",
-    "trichome_amber_lbl": "Amber %",
+    "trichome_clear_lbl": "Clear (%)",
+    "trichome_cloudy_lbl": "Cloudy (%)",
+    "trichome_amber_lbl": "Amber (%)",
     "trichome_note_label": "Observation note (optional)",
-    "trichome_note_placeholder": "Optional observation (e.g. upper colas mostly milky)…",
+    "trichome_note_placeholder": "e.g. upper colas mostly cloudy…",
     "trichome_sum_error": "Percentages must sum to 100% (currently {sum}%).",
     "trichome_save_btn": "Save check",
     "trichome_saved_toast": "Trichome check saved to Grow Journal.",
@@ -1560,24 +1559,24 @@
     "admin_only_title": "Administrator access required",
     "admin_only_body": "The KrautControl Settings Hub is available to Home Assistant administrators only.",
     "empty_growbox": "No active KrautControl growbox found.",
-    "search_placeholder": "Search settings, synonyms, or entity IDs…",
+    "search_placeholder": "Search settings, terms, or entity IDs…",
     "search_clear": "Clear search",
     "search_results": "{shown} / {total} settings",
     "scope_global": "Global",
-    "reset_filters": "Reset filters",
-    "no_matches": "No settings match your current search or filter.",
+    "reset_filters": "Clear search",
+    "no_matches": "No settings match the current search.",
     "badge_modified": "Changed",
     "badge_expert": "Expert",
     "badge_reload": "Reloads",
     "default_prefix": "Default: {value}",
     "open_integration_short": "Integration",
     "unconfigured_heading": "Optional modules not yet configured ({count})",
-    "add_in_integration": "Add in Integration",
+    "add_in_integration": "Add in integration",
     "disabled_entity_cta": "Enable in HA",
     "saved_toast": "Updated {label}.",
     "save_error": "Could not update setting:",
     "dismiss": "Dismiss",
-    "tier_global": "All Growboxes (Global)",
+    "tier_global": "All growboxes (global)",
     "decrease_value": "Decrease {label}",
     "increase_value": "Increase {label}",
     "toggle_label": "Toggle {label}",
@@ -1627,16 +1626,16 @@
     "import_empty_json": "Empty JSON input.",
     "import_not_object": "Expected a JSON object ({ ... }).",
     "open_entity_details_for": "Open entity details: {label}",
-    "open_integration_for": "Integration: {label}",
+    "open_integration_for": "Open in integration: {label}",
     "disabled_entity_cta_for": "Enable in HA: {label}",
     "reset_to_default_value": "Reset {label} to default ({value})",
     "export_import_for": "Export / Import — {growbox}",
     "export_import_close_for": "Close Export / Import — {growbox}",
     "export_error": "Could not export settings:",
-    "copy_error": "Could not copy settings JSON:",
+    "copy_error": "Could not copy settings JSON to clipboard.",
     "import_error": "Could not import settings:",
     "import_file_error": "Could not read file:",
-    "import_file_too_large": "File is too large (max. 256 KB).",
+    "import_file_too_large": "File is too large (max 256 KB).",
     "import_textarea_label": "Settings JSON",
     "import_err_invalid_type": "Invalid value type.",
     "import_err_out_of_range": "Value is outside the allowed range.",
@@ -1656,8 +1655,8 @@
     "inactive_phase_offsets_reason": "Ignored while in Manual (Targets) mode",
     "inactive_leaf_temp_offsets_title": "Leaf-temperature offsets ({count})",
     "inactive_leaf_temp_offsets_reason": "Overridden by live IR leaf sensor",
-    "hardware_section_title": "Hardware & Integration",
-    "edit_in_integration": "Edit in Integration",
+    "hardware_section_title": "Hardware & integration",
+    "edit_in_integration": "Edit in integration",
     "tooltip_source_prefix": "Where:",
     "scope_selector_label": "Select scope",
     "scope_lung_room_prefix": "Lung Room: {name}",
@@ -1665,9 +1664,9 @@
     "open_shared_lung_room": "Open {name}",
     "nav_categories_label": "Settings categories",
     "nav_section_overview": "Overview",
-    "nav_section_control": "Control & Climate",
-    "nav_section_modules": "Modules & Room",
-    "nav_section_system": "Sensors & System",
+    "nav_section_control": "Control & climate",
+    "nav_section_modules": "Modules & room",
+    "nav_section_system": "Sensors & system",
     "nav_active_limits": "Active limits",
     "nav_changed": "Changed",
     "nav_no_changed": "All settings in this scope match their defaults.",
@@ -1684,20 +1683,20 @@
   },
   "settings_hub": {
     "groups": {
-      "global": "All Growboxes (Global)",
-      "sensors_placement": "Sensors & Placement",
-      "light_photoperiod": "Light & Photoperiod",
-      "exhaust": "Exhaust & Carbon Filter",
+      "global": "All growboxes (global)",
+      "sensors_placement": "Sensors & placement",
+      "light_photoperiod": "Light & photoperiod",
+      "exhaust": "Exhaust & carbon filter",
       "circulation": "Circulation",
       "climate_vpd": "Climate & Leaf VPD",
-      "appliances": "Climate Appliances",
-      "quiet_hours": "Quiet Hours",
+      "appliances": "Climate appliances",
+      "quiet_hours": "Quiet hours",
       "lung_room": "Lung Room",
-      "irrigation": "Irrigation Zones",
-      "curing": "Curing Containers",
-      "device_wiring": "Cross-Device Wiring",
-      "auxiliary_safety": "Auxiliary Sensors, Energy & Safety",
-      "camera_export": "Camera, Timelapse & Export"
+      "irrigation": "Irrigation zones",
+      "curing": "Curing containers",
+      "device_wiring": "Device Wiring",
+      "auxiliary_safety": "Auxiliary & safety",
+      "camera_export": "Camera, timelapse & export"
     },
     "sources": {
       "live_control": "Live control",
@@ -1706,21 +1705,21 @@
       "subentry": "Sub-entry"
     },
     "menus": {
-      "live_device_config": "Live Config Entity (inline editable)",
-      "live_lung_room_config": "Lung Room Config Entity (inline editable)",
-      "options_tuning": "Integration → Configure → Control, Quiet Hours, Expert Offsets & Dashboard",
-      "options_placements": "Integration → Configure → Sensor Placement (Canopy / Upper / Lower / Monitor)",
-      "options_auxiliary": "Integration → Configure → Auxiliary Sensors, Power Monitoring & AI Check",
-      "options_camera": "Integration → Configure → Camera & Timelapse",
-      "reconfigure_sensors": "Integration → Reconfigure → Step 1 (Sensors & Genetics)",
-      "reconfigure_actuators": "Integration → Reconfigure → Step 2 (Actuators & Light)",
-      "reconfigure_climate": "Integration → Reconfigure → Step 3 (Climate Helpers & Mode)",
+      "live_device_config": "Live config entity (inline editable)",
+      "live_lung_room_config": "Lung Room config entity (inline editable)",
+      "options_tuning": "Integration → Configure → Control, quiet hours, expert offsets & dashboard",
+      "options_placements": "Integration → Configure → Sensor placement (canopy / upper / lower / monitor)",
+      "options_auxiliary": "Integration → Configure → Auxiliary sensors, power monitoring & AI check",
+      "options_camera": "Integration → Configure → Camera & timelapse",
+      "reconfigure_sensors": "Integration → Reconfigure → Step 1 (Sensors & genetics)",
+      "reconfigure_actuators": "Integration → Reconfigure → Step 2 (Actuators & light)",
+      "reconfigure_climate": "Integration → Reconfigure → Step 3 (Climate helpers & mode)",
       "subentry_lung_room": "Integration → Lung Room sub-entry",
       "subentry_irrigation": "Integration → Irrigation Zone sub-entry",
       "subentry_phase_recipe": "Integration → Custom Phase Recipe sub-entry",
-      "subentry_curing": "Integration → Curing Jar / Bag sub-entry",
+      "subentry_curing": "Integration → Curing container sub-entry",
       "subentry_device_wiring": "Integration → Device Wiring sub-entry",
-      "ha_profile": "Home Assistant User Profile → Language"
+      "ha_profile": "Home Assistant user profile → Language"
     },
     "values": {
       "on": "On",
@@ -1736,9 +1735,9 @@
       "cameras_count": "{count} cameras · {names}"
     },
     "hints": {
-      "global_mixed": "Different values across growboxes — align in each growbox's Options if desired.",
+      "global_mixed": "Different values across growboxes — toggle here to align all growboxes.",
       "shared_lung_rooms_active": "Multiple growboxes share a Lung Room arbiter; room settings apply to all linked tents.",
-      "lights_on_shift_active": "Gradual lights-on shift active: {current} → {target}",
+      "lights_on_shift_active": "Gradual lights-on shift active: {current} → {target}.",
       "akf_cap_active": "Currently capping phase RH ceiling at 68% to protect the carbon filter.",
       "ir_leaf_overrides_offset": "Overridden by your live IR leaf temperature sensor while available.",
       "manual_targets_only_in_manual_mode": "Active only when operating mode is set to Manual (Targets).",
@@ -1761,9 +1760,8 @@
       "quiet_hours": "Requires an exhaust or circulation fan (add via Integration → Reconfigure).",
       "lung_room": "No Lung Room configured. Add a Lung Room sub-entry in the Integration.",
       "irrigation": "No irrigation zones configured. Add an Irrigation Zone sub-entry in the Integration.",
-      "curing": "No curing containers configured. Add a Curing Container sub-entry in the Integration.",
-      "device_wiring": "No cross-device actuator bindings needed yet. Add a Device Wiring sub-entry only for split smart-plug or UIS pairings.",
-      "camera_export": "No tent camera or auto-export enabled yet. Configure under Options → Camera & Snapshots or Climate, Light & Dashboard."
+      "curing": "No curing containers configured. Add a Curing container sub-entry in the Integration.",
+      "device_wiring": "No cross-device actuator bindings needed yet. Add a Device Wiring sub-entry only for split smart-plug or UIS pairings."
     },
     "enums": {
       "operating_mode": {
@@ -1782,8 +1780,8 @@
         "autoflower": "Autoflower"
       },
       "light_intensity_mode": {
-        "manual_percent": "Manual max %",
-        "phase_preset": "Phase preset %",
+        "manual_percent": "Fixed max level (%)",
+        "phase_preset": "Phase preset (%)",
         "ppfd_target": "PPFD target loop"
       },
       "manual_target_mode": {
@@ -1858,7 +1856,7 @@
       },
       "lights_on_time": {
         "label": "Lights-on time",
-        "desc": "Daily start of the photoperiod day window (shift gently mid-run via service or Run card)."
+        "desc": "Daily start of the photoperiod day window (shift gently mid-run via action or Run card)."
       },
       "max_light_intensity": {
         "label": "Max light intensity",
@@ -1866,7 +1864,7 @@
       },
       "light_intensity_mode": {
         "label": "Light intensity mode",
-        "desc": "Choose between fixed Max %, phase-scaled defaults, or closed-loop PPFD target control."
+        "desc": "Choose between a fixed max level (%), phase-scaled defaults, or closed-loop PPFD target control."
       },
       "sunrise_ramp_duration": {
         "label": "Sunrise / sunset ramp",
@@ -1874,11 +1872,11 @@
       },
       "inspection_dim_enabled": {
         "label": "Tending light dim",
-        "desc": "Automatically dim the grow light during maintenance or door-open tending (never overrides dark guard)."
+        "desc": "Automatically dim the grow light during maintenance or door-open tending (never overrides the flowering dark guard)."
       },
       "autoflower_hours_on": {
         "label": "Autoflower hours on",
-        "desc": "Daily light hours used for Autoflower genetics across vegetative and flowering phases."
+        "desc": "Daily light hours used for Autoflower genetics across all lit phases (seedling, vegetative, and flowering)."
       },
       "min_dim_percent": {
         "label": "Minimum dim level",
@@ -1934,7 +1932,7 @@
       },
       "manual_target_mode": {
         "label": "Manual target axes",
-        "desc": "Select which climate axes are actively controlled in Manual mode (Temperature, Leaf VPD, and/or RH) while P0–P1 safety guards remain active."
+        "desc": "Select which climate axes are actively controlled in Manual mode (temperature, Leaf VPD, and/or RH) while P0–P1 safety guards remain active."
       },
       "manual_target_temp": {
         "label": "Manual target temperature",
@@ -1962,7 +1960,7 @@
       },
       "propagation_dome_used": {
         "label": "Propagation dome used",
-        "desc": "Relaxes Seedling humidity alarms when clones/seedlings sit under a humidity dome."
+        "desc": "Suspends the 68% carbon-filter RH ceiling during Seedling phase when clones or seedlings sit under a humidity dome."
       },
       "phase_recipe": {
         "label": "Custom phase recipe",
@@ -2090,7 +2088,7 @@
       },
       "auto_tending_enabled": {
         "label": "Door auto-tending",
-        "desc": "Automatically pause fans/appliances and optionally dim light while the tent door is open."
+        "desc": "Automatically pause climate appliances, throttle fans to odor-safe minimum, and optionally dim the grow light while the tent door is open."
       },
       "tent_door_open_delay_seconds": {
         "label": "Door open delay",
@@ -2098,7 +2096,7 @@
       },
       "leak_sensor": {
         "label": "Floor leak sensor",
-        "desc": "P0 flood protection sensor triggering immediate irrigation and humidifier cutoffs."
+        "desc": "P0 flood-protection sensor triggering an immediate emergency lockout of all irrigation valves and pumps."
       },
       "ppfd_sensor": {
         "label": "PPFD / Lux sensor",
@@ -2130,7 +2128,7 @@
       },
       "electricity_price_per_kwh": {
         "label": "Electricity tariff",
-        "desc": "Static cost per kWh used for run cost and remaining-run forecast estimates."
+        "desc": "Static cost per kWh used for run cost and remaining-run cost estimates."
       },
       "manual_hold_minutes": {
         "label": "Manual override hold",
@@ -2174,14 +2172,14 @@
     "day_short": "Day {day}",
     "day_badge": "D{day}",
     "photo_count": "{count} / {max} photos",
-    "last_photo": "Last photo {time}",
+    "last_photo": "Last photo: {time}",
     "no_photos_yet": "No photos yet",
     "camera_unavailable": "Camera unavailable",
-    "camera_stale": "Preview paused",
+    "camera_stale": "Preview delayed",
     "camera_stream_paused": "Live view paused while tab is hidden",
     "dark_period_title": "Dark period protected",
     "dark_period_flowering_desc": "Live view and snapshots are paused during the flowering dark period to prevent IR or light stress.",
-    "dark_period_desc": "Live view and automatic snapshots are paused while lights are off.",
+    "dark_period_desc": "Live view and snapshots are paused while lights are off.",
     "dark_last_snapshot_label": "Showing last saved snapshot",
     "show_live_anyway": "Show live view anyway",
     "hide_live_view": "Pause live view",
@@ -2195,7 +2193,7 @@
     "open_journal": "Open in Journal",
     "journal_btn": "Journal",
     "timelapse_btn": "Timelapse",
-    "timelapse_title": "Run Timelapse",
+    "timelapse_title": "Run timelapse",
     "timelapse_min_photos": "Timelapse needs at least 2 photos from this camera.",
     "timelapse_generating": "Building timelapse…",
     "compare_btn": "Compare ({days}d)",
@@ -2235,7 +2233,7 @@
       "ctrl_mode_conflict": "Mode conflict",
       "state_rh": "{pct}% RH",
       "state_target_rh": "(Target {pct}% RH)",
-      "ventilation_composite_name": "Room ventilation (Supply/Extract)",
+      "ventilation_composite_name": "Room ventilation (supply/extract)",
       "vent_in_out": "In {supply}% · Out {extract}%",
       "state_stale": "Stale"
     },
@@ -2266,13 +2264,13 @@
       "status_soaking": "Soaking pause",
       "status_manual_pulse": "Manual watering pulse",
       "status_dark_window_blocked": "Waiting for daytime steering window",
-      "status_leak_sensor_unavailable": "Paused (Leak sensor unavailable)",
-      "status_sensor_unavailable": "Paused (Moisture sensor unavailable)",
-      "status_locked_leak": "Locked (Water leak)",
-      "status_locked_empty_reservoir": "Locked (Empty reservoir)",
-      "status_locked_daily_cap": "Locked (Daily runtime cap)",
-      "status_locked_pulse_watchdog": "Locked (Pulse watchdog)",
-      "status_locked_no_moisture_response": "Locked (No soil moisture response)",
+      "status_leak_sensor_unavailable": "Paused (leak sensor unavailable)",
+      "status_sensor_unavailable": "Paused (moisture sensor unavailable)",
+      "status_locked_leak": "Locked (water leak)",
+      "status_locked_empty_reservoir": "Locked (empty reservoir)",
+      "status_locked_daily_cap": "Locked (daily runtime cap)",
+      "status_locked_pulse_watchdog": "Locked (pulse watchdog)",
+      "status_locked_no_moisture_response": "Locked (no soil moisture response)",
       "status_standby": "Standby",
       "advisor_action": "Irrigate for {seconds} s ({reason})",
       "advisor_reason_dryback_reached": "dryback target reached",
@@ -2293,6 +2291,27 @@
       "alert_detail_leak_sensor_unavailable": "Automatic watering paused (fail-safe)",
       "alert_detail_reservoir_nutrient_drift": "EC, pH, or water temperature outside target range",
       "alert_detail_carbon_filter_replace": "{used} / {max} h ({pct}%)"
+    },
+    "ai_no_response": "No AI response returned.",
+    "errors": {
+      "camera_required_for_snapshots": "Configure a tent camera before enabling daily snapshots.",
+      "ppfd_sensor_required": "Configure a PPFD/Lux sensor before enabling PPFD target mode.",
+      "must_edit_in_ha_flow": "Setting {key} must be changed in the Home Assistant flow.",
+      "no_loaded_growbox": "No loaded KrautControl growbox.",
+      "growbox_not_found": "Growbox not found.",
+      "lung_room_not_configured": "No Lung Room configured for this growbox.",
+      "unknown_action_hint": "Unknown action hint code.",
+      "unsupported_or_oversized_image": "Unsupported or oversized image (must be JPEG, PNG, or WebP <= 2 MB).",
+      "image_too_large": "Image exceeds the 2 MB upload limit.",
+      "unsupported_image_format": "Unsupported image format (must be JPEG, PNG, or WebP).",
+      "photo_limit_exceeded": "At most {max} uploaded photos can be saved per AI check.",
+      "invalid_time_hhmm": "Time value must be an HH:MM string.",
+      "setting_out_of_min": "Setting {key} must be >= {min}.",
+      "setting_out_of_max": "Setting {key} must be <= {max}.",
+      "run_not_found": "Run not found.",
+      "invalid_run_selection": "Invalid run selection.",
+      "invalid_statistics_resolution": "Invalid statistics resolution.",
+      "not_found": "Not found."
     }
   }
 }

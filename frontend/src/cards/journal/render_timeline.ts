@@ -197,7 +197,7 @@ export function renderDaySummary(props: DaySummaryProps): TemplateResult | typeo
   const dayPrefix = L.day_prefix;
   const c = bucket.climateSummary;
   const tempStr = c ? formatRangeStat(c.tempMin, c.tempAvg, c.tempMax, 1, " °C", lang) : null;
-  const rhSuffix = isGermanLang(lang) ? ` % ${L.rh_unit}` : `% ${L.rh_unit}`;
+  const rhSuffix = isGermanLang(lang) ? `\u00a0% ${L.rh_unit}` : `% ${L.rh_unit}`;
   const rhStr = c ? formatRangeStat(c.rhMin, c.rhAvg, c.rhMax, 0, rhSuffix, lang) : null;
   const vpdStr = c ? formatRangeStat(c.vpdMin, c.vpdAvg, c.vpdMax, 2, " kPa", lang) : null;
 

@@ -210,10 +210,11 @@ def build_statistics_warning(
     missing = [key for key in metric_entities if key not in observed_keys]
     avg_cov = sum(coverage_samples) / len(coverage_samples) if coverage_samples else 100.0
     low_cov = avg_cov < _LOW_COVERAGE_WARNING_THRESHOLD_PCT
+    bucket_label = "hourly" if resolution == STATISTICS_RESOLUTION_HOUR else "daily"
     if missing and low_cov:
         return (
-            f"Partial Recorder coverage (avg {avg_cov:.1f}% of expected {resolution} buckets); "
-            f"no Long-Term Statistics found for: {', '.join(missing)}."
+            f"Partial Recorder coverage (average {avg_cov:.1f}% of expected {bucket_label} "
+            f"buckets); no Long-Term Statistics found for: {', '.join(missing)}."
         )
     if missing:
         return (
@@ -221,7 +222,10 @@ def build_statistics_warning(
             "(check Recorder include/exclude filters)."
         )
     if low_cov:
-        return f"Partial Recorder coverage (avg {avg_cov:.1f}% of expected {resolution} buckets)."
+        return (
+            f"Partial Recorder coverage (average {avg_cov:.1f}% of expected {bucket_label} "
+            "buckets)."
+        )
     return None
 
 

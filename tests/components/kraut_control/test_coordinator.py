@@ -341,7 +341,7 @@ async def test_appliance_and_pump_power_sensors_end_to_end(
     assert "sensor.pwr_pump_w" in refs
 
     # Power telemetry entities are created even without light/exhaust power sensors
-    assert hass.states.get("sensor.power_tent_grow_run_energy") is not None
+    assert hass.states.get("sensor.power_tent_run_energy") is not None
     assert hass.states.get("sensor.power_tent_lifetime_energy") is not None
 
     coord = entry.runtime_data.coordinator
@@ -991,7 +991,7 @@ async def test_lung_room_quiet_hours_sync_across_siblings_and_dashboard(
 
     _entry_a, _entry_b, _coord_a, coord_b = await _setup_uis_and_quiet_room_tents(hass, freezer)
 
-    sw_eid = "switch.bedroom_quiet_room_quiet_hours_schedule"
+    sw_eid = "switch.bedroom_quiet_quiet_hours_schedule"
     num_eid = "number.bedroom_quiet_maximum_room_ventilation_quiet_hours"
     assert require_state(hass, sw_eid).state == "off"
     assert float(require_state(hass, num_eid).state) == 25.0
@@ -1019,7 +1019,7 @@ async def test_lung_room_quiet_hours_sync_across_siblings_and_dashboard(
     assert sub_b.data[CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT] == 20.0
 
     # Status attribute reflects active quiet hours (23:00 local is inside 22:00-07:00)
-    lr_status = require_state(hass, "sensor.bedroom_quiet_room_status")
+    lr_status = require_state(hass, "sensor.bedroom_quiet_status")
     assert lr_status.attributes["quiet_hours_active"] is True
 
     # Lung-Room tab stays clean (Room Tuning config tiles live inline in Settings Hub instead)

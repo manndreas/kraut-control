@@ -28,6 +28,7 @@ from ..const import (
     STATISTICS_RESOLUTION_HOUR,
     STATISTICS_RESOLUTIONS,
 )
+from ..i18n import normalize_language, t
 from ..identifiers import entry_display_name
 from ..runs.export import (
     async_attach_export_timelapses,
@@ -365,13 +366,17 @@ class KrautControlExportZipView(HomeAssistantView):
     ) -> web.StreamResponse:
         """Build and stream a ZIP export archive from a temporary file on disk."""
         hass: HomeAssistant = request.app[KEY_HASS]
+        lang = normalize_language(getattr(hass.config, "language", "en"))
         entry = _resolve_entry_for_widget(hass, entry_id=entry_id)
         if entry is None:
-            return web.Response(status=404, text="Not found")
+            return web.Response(status=404, text=t(lang, "backend_widgets.errors.not_found"))
 
         clean_sel = run_selection.strip()
         if not clean_sel or "/" in clean_sel or "\\" in clean_sel or ".." in clean_sel:
-            return web.Response(status=400, text="Invalid run selection")
+            return web.Response(
+                status=400,
+                text=t(lang, "backend_widgets.errors.invalid_run_selection"),
+            )
 
         raw_query = getattr(request, "query", None)
         raw_res = (
@@ -380,7 +385,10 @@ class KrautControlExportZipView(HomeAssistantView):
             else STATISTICS_RESOLUTION_HOUR
         )
         if raw_res not in STATISTICS_RESOLUTIONS:
-            return web.Response(status=400, text="Invalid statistics resolution")
+            return web.Response(
+                status=400,
+                text=t(lang, "backend_widgets.errors.invalid_statistics_resolution"),
+            )
         resolution = cast(ExportStatisticsResolution, raw_res)
 
         coord = entry.runtime_data.coordinator
@@ -396,7 +404,7 @@ class KrautControlExportZipView(HomeAssistantView):
                 include_timelapse=False,
             )
         except KeyError:
-            return web.Response(status=404, text="Run not found")
+            return web.Response(status=404, text=t(lang, "backend_widgets.errors.run_not_found"))
 
         gb_name = entry_display_name(entry)
         timelapse_enabled = bool(

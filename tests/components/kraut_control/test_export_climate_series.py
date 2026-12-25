@@ -441,7 +441,7 @@ async def test_hourly_export_schema_csv_markdown_and_ai_view(
     assert "100.0%" in md
     assert "#### Day vs. Night Climate Summary" in md
     assert "| `canopy_temperature` | 25.0 (24.5–25.5) | 21.0 (20.5–21.5) | +4.00 |" in md
-    assert "> **Recorder Statistics Note:**" in md
+    assert "> **Recorder statistics note:**" in md
 
 
 def test_climate_csv_and_markdown_formatting_edge_cases() -> None:
@@ -1125,3 +1125,137 @@ async def test_lts_empty_buckets_local_tz_sum_omission_atomic_write_and_start_pa
     assert parse_stat_start_utc(None) is None
     assert parse_stat_start_utc(True) is None
     assert parse_stat_start_utc("not-a-timestamp") is None
+
+
+async def test_markdown_drying_singular_plural_cost_delta_and_localized_zip_errors(
+    hass: HomeAssistant,
+) -> None:
+    """Verify Markdown drying singular/plural, 2-dec cost, Unicode minus, warning labels, and DE ZIP errors."""
+    from aiohttp import web
+
+    from custom_components.kraut_control.runs.export.markdown import _fmt_signed_delta
+    from custom_components.kraut_control.runs.export.statistics import build_statistics_warning
+
+    from ._helpers import make_growbox_entry
+
+    # 1) Markdown drying_days 1 day vs 2 days, 2-decimal estimated_cost, Unicode minus delta.
+    assert _fmt_signed_delta(-1.25) == "−1.25"
+    assert _fmt_signed_delta(1.25) == "+1.25"
+    assert _fmt_signed_delta(None) == "—"
+
+    gb_payload: dict[str, Any] = {
+        "growbox": {
+            "name": "Format Tent",
+            "genetics_type": "photoperiod",
+            "active_phase": "curing",
+        },
+        "exported_at": "2026-07-02T00:00:00+00:00",
+        "runs": [
+            {
+                "status": "archived",
+                "display_name": "One Day Dry",
+                "drying_days": 1,
+                "drying_energy_kwh": 2.4,
+                "estimated_cost": 12.5,
+                "currency": "EUR",
+            },
+            {
+                "status": "archived",
+                "display_name": "Two Days Dry",
+                "drying_days": 2,
+                "estimated_cost": 0,
+                "currency": "EUR",
+            },
+        ],
+    }
+    md = format_export_markdown([gb_payload])
+    assert "| Drying | 1 day (2.4 kWh) |" in md
+    assert "| Estimated cost | 12.50 EUR |" in md
+    assert "| Drying | 2 days |" in md
+    assert "| Estimated cost | 0.00 EUR |" in md
+
+    # 2) build_statistics_warning uses 'hourly' vs 'daily' bucket labels.
+    hourly_warn = build_statistics_warning(
+        include_statistics=True,
+        metric_entities={"canopy_temperature": "sensor.t"},
+        recorder_queried=True,
+        recorder_ok=True,
+        statistics_available=True,
+        observed_keys={"canopy_temperature"},
+        coverage_samples=[45.0],
+        resolution="hour",
+    )
+    assert hourly_warn is not None
+    assert "average 45.0% of expected hourly buckets" in hourly_warn
+
+    daily_both_warn = build_statistics_warning(
+        include_statistics=True,
+        metric_entities={"canopy_temperature": "sensor.t", "canopy_humidity": "sensor.h"},
+        recorder_queried=True,
+        recorder_ok=True,
+        statistics_available=True,
+        observed_keys={"canopy_temperature"},
+        coverage_samples=[40.0],
+        resolution="day",
+    )
+    assert daily_both_warn is not None
+    assert "average 40.0% of expected daily buckets" in daily_both_warn
+    assert "canopy_humidity" in daily_both_warn
+
+    # 3) KrautControlExportZipView localizes 400/404 responses to hass.config.language.
+    hass.states.async_set("sensor.zip_de_t", "24.0")
+    hass.states.async_set("sensor.zip_de_h", "55.0")
+    entry = make_growbox_entry(
+        name="Zip DE Tent",
+        temp_sensors=("sensor.zip_de_t",),
+        humidity_sensors=("sensor.zip_de_h",),
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    orig_lang = hass.config.language
+    hass.config.language = "de"
+    try:
+        view = KrautControlExportZipView()
+        req_not_found = make_mocked_request(
+            "GET",
+            "/api/kraut_control/export_zip/no_such_entry/current",
+            app={KEY_HASS: hass},
+        )
+        r_404 = await view.get(req_not_found, "no_such_entry", "current")
+        assert isinstance(r_404, web.Response)
+        assert r_404.status == 404
+        assert r_404.text == "Nicht gefunden."
+
+        req_bad_sel = make_mocked_request(
+            "GET",
+            f"/api/kraut_control/export_zip/{entry.entry_id}/..",
+            app={KEY_HASS: hass},
+        )
+        r_bad_sel = await view.get(req_bad_sel, entry.entry_id, "../escape")
+        assert isinstance(r_bad_sel, web.Response)
+        assert r_bad_sel.status == 400
+        assert r_bad_sel.text == "Ungültige Durchgangsauswahl."
+
+        req_bad_res = make_mocked_request(
+            "GET",
+            f"/api/kraut_control/export_zip/{entry.entry_id}/current?resolution=minute",
+            app={KEY_HASS: hass},
+        )
+        r_bad_res = await view.get(req_bad_res, entry.entry_id, "current")
+        assert isinstance(r_bad_res, web.Response)
+        assert r_bad_res.status == 400
+        assert r_bad_res.text == "Ungültige Statistik-Auflösung."
+
+        req_missing_run = make_mocked_request(
+            "GET",
+            f"/api/kraut_control/export_zip/{entry.entry_id}/archived_99",
+            app={KEY_HASS: hass},
+        )
+        r_missing_run = await view.get(req_missing_run, entry.entry_id, "archived_99")
+        assert isinstance(r_missing_run, web.Response)
+        assert r_missing_run.status == 404
+        assert r_missing_run.text == "Durchgang nicht gefunden."
+    finally:
+        hass.config.language = orig_lang

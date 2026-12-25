@@ -6,7 +6,7 @@
 
 export const PHASE_TIP_CARD_I18N = {
   "en": {
-    "heading_fallback": "Field Guide · Phase Tip",
+    "heading_fallback": "Field Guide · Phase tip",
     "loading": "Loading KrautControl phase tip…",
     "waiting": "Waiting for KrautControl…",
     "empty_growbox": "No active KrautControl growbox found.",
@@ -18,9 +18,9 @@ export const PHASE_TIP_CARD_I18N = {
     "opens_in_new_tab": "opens in new tab"
   },
   "de": {
-    "heading_fallback": "Kraut-Guide · Phasen-Tipp",
+    "heading_fallback": "Kraut-Guide · Phasentipp",
     "loading": "KrautControl-Phasentipp wird geladen…",
-    "waiting": "Warte auf KrautControl…",
+    "waiting": "Warten auf KrautControl…",
     "empty_growbox": "Keine aktive KrautControl-Growbox gefunden.",
     "retry": "Erneut versuchen",
     "open_field_guide": "Kraut-Guide öffnen",

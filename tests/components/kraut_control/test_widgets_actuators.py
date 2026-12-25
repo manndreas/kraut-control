@@ -546,7 +546,7 @@ async def test_widget_formatting_and_lung_room_exclusion_edge_cases(hass: HomeAs
     )
     assert row_idle["role"] == "room_climate"
     assert row_idle["icon"] == "mdi:thermostat"
-    assert row_idle["role_label"] == "Raum-Klima"
+    assert row_idle["role_label"] == "Raumklima"
 
     hass.states.async_set("climate.wt_dual", "heat", {"hvac_modes": ["off", "heat", "cool"]})
     row_heat = _serialize_device_row(
@@ -813,7 +813,7 @@ async def test_capability_honest_fan_humidifier_and_climate_formatting(
             labels=labels_de,
             lang="de",
         )
-        == "22,5 °C"
+        == "22,5\u00a0°C"
     )
     assert (
         _format_actual_state(

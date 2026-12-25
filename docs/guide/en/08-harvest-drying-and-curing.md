@@ -40,7 +40,7 @@ Get your drying space and tools ready **a few days before chopping** so flowers 
 
 Capitate-stalked glandular trichomes shift structurally and accumulate peak secondary metabolites as flowers mature (Livingston et al., 2020).
 
-Breeder "flowering week" estimates are only rough averages — actual maturity depends on phenotype, DLI, and temperature. Inspect **swollen bracts** (often called "calyxes") across several mid- and upper-canopy buds (never judge by outer sugar leaves, which ripen 1–2 weeks earlier!) using a `30×–60×` loupe or macro lens:
+Breeder “flowering week” estimates are only rough averages — actual maturity depends on phenotype, DLI, and temperature. Inspect **swollen bracts** (often called “calyxes”) across several mid- and upper-canopy buds (never judge by outer sugar leaves, which ripen 1–2 weeks earlier!) using a `30×–60×` loupe or macro lens:
 
 | Trichome Head Appearance | Biological Stage | Characteristics |
 | --- | --- | --- |
@@ -54,7 +54,7 @@ Trichome color is a proven practical indicator, but how closely it tracks the ex
 Supporting clues: `70–90%` of white pistils have darkened and curled inward, bracts look plump, and daily water consumption slows down noticeably. If top colas finish a week ahead of shaded lower branches, a **staggered harvest** (taking tops first and giving lowers 5–7 extra days) is completely valid.
 
 > [!NOTE]
-> **Photoperiod vs. Autoflower harvest timelines:** Both follow the exact same trichome-based harvest check and `60/60` drying physics. On **autoflowers**, treat ultra-short "60 days from seed!" seed-pack claims skeptically — real indoor runs under LED typically need **`75–95 days` from sprout** before flower bracts reach cloudy + `10–30%` amber maturity.
+> **Photoperiod vs. Autoflower harvest timelines:** Both follow the exact same trichome-based harvest check and `60/60` drying physics. On **autoflowers**, treat ultra-short “60 days from seed!” seed-pack claims skeptically — real indoor runs under LED typically need **`75–95 days` from sprout** before flower bracts reach cloudy + `10–30%` amber maturity.
 
 ## Wet Trim vs. Dry Trim
 
@@ -67,15 +67,15 @@ Freshly chopped flowers are `~75–80%` water. Good drying is not mere dehydrati
 
 | Parameter | Target | Why It Matters |
 | --- | --- | --- |
-| **Temperature** | `18.0–20.0 °C` *(classic "60 °F" = 15.5 °C)* | Realistically achievable in home rooms without walk-in chillers or dew-point condensation (air/surface VPD `0.75–1.05 kPa`); above `21–23 °C`, monoterpenes evaporate rapidly into the carbon filter |
-| **Relative Humidity** | `55–60% RH` | Below `45% RH` dries the outer crust in 3–4 days (**case hardening**), locking in chlorophyll ("hay smell") and damp stems |
+| **Temperature** | `18.0–20.0 °C` *(classic “60 °F” ≈ 15.6 °C)* | Realistically achievable in home rooms without walk-in chillers or dew-point condensation (air/surface VPD `0.75–1.05 kPa`); above `21–23 °C`, monoterpenes evaporate rapidly into the carbon filter |
+| **Relative Humidity** | `55–60% RH` | Below `45% RH` dries the outer crust in 3–4 days (**case hardening**), locking in chlorophyll (“hay smell”) and damp stems |
 | **Light** | **`0/24` (Total Darkness)** | UV and blue light rapidly photo-oxidize resin compounds |
-| **Airflow** | Gentle indirect exhaust + minimal indirect circulation (`<= 25%`) | Never blow a fan directly onto hanging buds — direct breeze creates crispy outsides with wet centers |
+| **Airflow** | Gentle indirect exhaust + minimal indirect circulation (`≤ 25%`) | Never blow a fan directly onto hanging buds — direct breeze creates crispy outsides with wet centers |
 | **Duration** | `10–14 days` | Smaller stems snap crisply (instead of folding silently) while thick main stems still bend slightly |
 
 ### What to Expect Day by Day
 
-- **Days 1–3:** Heavy initial moisture release — exhaust works harder to keep RH `<= 60%`. Expect a temporary "fresh green / grassy" smell as chlorophyll starts degrading; that is normal!
+- **Days 1–3:** Heavy initial moisture release — exhaust works harder to keep RH `≤ 60%`. Expect a temporary “fresh green / grassy” smell as chlorophyll starts degrading; that is normal!
 - **Days 4–9:** Moisture loss flattens out, buds shrink noticeably, and authentic cultivar aromatics return.
 - **Days 10–14:** Tent RH stabilizes around `55–62%` without active equipment cycling, outer buds feel lightly dry-tacky rather than brittle, and pencil-thin stems give a clean audible snap.
 
@@ -87,7 +87,7 @@ After final dry-trimming, place trimmed flowers loosely into airtight glass jars
 - **Golden Curing Zone:** **`58–62% RH`** (`aw 0.58–0.62`) stored in darkness at **`17–21 °C`**.
 - **Simple Curing Schedule:**
   1. **First 24 hours:** Drop a calibrated hygrometer inside each jar and check readings after 6–12 hours. If RH jumps above **`68–70%`**, flowers are still too wet — spread them out on paper/tray for `2–6 hours`, then re-jar.
-  2. **Weeks 1–2:** Whenever jar RH climbs to **`>= 64%`**, open ("burp") for `10–15 minutes` in a cool, dry room to exchange humid air.
+  2. **Weeks 1–2:** Whenever jar RH climbs to **`≥ 64%`**, open (“burp”) for `10–15 minutes` in a cool, dry room to exchange humid air.
   3. **Weeks 3–4+:** Jar humidity settles steadily inside `58–62% RH`; burping drops to once a week or stops completely, and smoothness & aroma deepen over `4–8 weeks`.
 
 ## Long-Term Storage
@@ -110,10 +110,10 @@ Once the cure is finished (usually after `4–8 weeks`), the goal shifts from re
 
 ## How KrautControl Helps
 
-- **Advisory Harvest Readiness Assistant:** In flowering phases, tracks your flower-day (or autoflower total-day) reference window alongside an optional breeder target day, logs structured `clear % / cloudy % / amber %` trichome checks with trend estimates, checks Lung Room `60/60` drying readiness, and can surface an optional advisory pre-lights-on harvest slot without ever touching lighting or auto-switching phases.
+- **Advisory Harvest Readiness Assistant:** In flowering phases, tracks your flower-day (or autoflower total-day) reference window alongside an optional breeder target day, logs structured `clear / cloudy / amber (%)` trichome checks with trend estimates, checks Lung Room `60/60` drying readiness, and can surface an optional advisory pre-lights-on harvest slot without ever touching lighting or auto-switching phases.
 - **Dedicated `60/60` Drying Profile:** Enforces a `0/24` hard light lockout, disables canopy-fan humidity boost (anti-case-hardening cap at `25%`), maintains odor negative pressure, and suppresses heat-trapping in-tent dehumidifiers near `20 °C`.
 - **24-Hour Drying Equilibrium Detector:** Turns `drying_equilibrium_ready` `on` automatically once tent humidity holds steady inside `55–62% RH` for 24 continuous hours without active humidification, dehumidification, or active drying exhaust boost (brief interventions pause the timer for up to 15 minutes before resetting, while `> 64% RH` resets immediately; distinct from sealed curing jars at `58–62% RH`).
-- **Curing Container Subentries:** Monitors BLE hygrometers inside every jar or bag and fires `curing_burp_needed` alerts the moment any container reaches `64% RH`.
+- **Curing Container Subentries:** Monitors BLE hygrometers inside every jar or bag and fires `curing_burp_needed` alerts the moment any container reaches its burp threshold (default `64% RH`).
 
 ## Scientific References
 

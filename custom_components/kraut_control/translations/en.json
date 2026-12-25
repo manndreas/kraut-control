@@ -9,29 +9,29 @@
     },
     "growth_phase": {
       "options": {
-        "seedling": "Seedling / Clone",
-        "early_veg": "Early Veg",
-        "late_veg": "Late Veg",
-        "stretch": "Stretch / Transition",
-        "early_flower": "Early / Mid Flower",
-        "late_flower": "Late Flower / Ripening",
+        "seedling": "Seedling / clone",
+        "early_veg": "Early veg",
+        "late_veg": "Late veg",
+        "stretch": "Stretch / transition",
+        "early_flower": "Early / mid flower",
+        "late_flower": "Late flower / ripening",
         "drying": "Drying (60/60)",
         "curing": "Curing / Standby"
       }
     },
     "operating_mode": {
       "options": {
-        "autopilot": "Autopilot (Phase automation)",
-        "manual": "Manual (Custom targets)",
-        "advisor": "Advisor / Shadow Mode (Observe only)",
-        "standby": "Standby (Monitoring only)"
+        "autopilot": "Autopilot (phase automation)",
+        "manual": "Manual (custom targets)",
+        "advisor": "Advisor (shadow mode — observe only)",
+        "standby": "Standby (monitoring only)"
       }
     },
     "fusion_strategy": {
       "options": {
         "average": "Average across sensors",
         "canopy_priority": "Canopy priority (3× canopy weight)",
-        "worst_case": "Worst-case / Peak guard"
+        "worst_case": "Worst-case / peak guard"
       }
     },
     "sensor_placement": {
@@ -58,15 +58,15 @@
     },
     "substrate_type": {
       "options": {
-        "standard_soil": "Standard Soil / Peat Mix",
-        "living_soil": "Living Soil / Organic Bed",
-        "coco_rockwool": "Coco Coir / Rockwool (Crop Steering)"
+        "standard_soil": "Standard soil",
+        "living_soil": "Living Soil",
+        "coco_rockwool": "Coco / rockwool (crop steering)"
       }
     },
     "irrigation_mode": {
       "options": {
         "interval": "Schedule / Interval (no soil probe needed)",
-        "moisture_autopilot": "Soil-Moisture Autopilot (Pulse & Soak)"
+        "moisture_autopilot": "Soil-moisture Autopilot (pulse & soak)"
       }
     },
     "shared_lung_room": {
@@ -76,8 +76,8 @@
     },
     "export_format": {
       "options": {
-        "json": "JSON (Full structured telemetry)",
-        "markdown": "Markdown (Readable grow report)"
+        "json": "JSON (full structured telemetry)",
+        "markdown": "Markdown (readable grow report)"
       }
     },
     "statistics_resolution": {
@@ -96,7 +96,7 @@
     "camera_snapshots_per_day": {
       "options": {
         "0": "Disabled (dashboard preview only)",
-        "1": "1 photo per day (mid-day under full light)",
+        "1": "1 photo per day (midday under full light)",
         "2": "2 photos per day (morning & afternoon)",
         "4": "4 photos per day (spaced across the light period)"
       }
@@ -128,11 +128,11 @@
     "journal_category": {
       "options": {
         "note": "Note",
-        "watering_feeding": "Watering / Feeding",
+        "watering_feeding": "Watering / feeding",
         "training": "Training (LST / Topping)",
         "defoliation": "Defoliation / Lollipopping",
         "transplant": "Transplant",
-        "ipm": "IPM / Pest & Health",
+        "ipm": "IPM / pest & health",
         "milestone": "Milestone",
         "trichome_check": "Trichome check",
         "ai_check": "AI Grow Check",
@@ -162,8 +162,8 @@
         },
         "data_description": {
           "name": "Display name for this growbox, drying tent, or propagation cabinet.",
-          "temp_sensors": "One or more temperature sensors inside the growbox. Order matters under Canopy priority fusion (3× weight): select your main canopy sensor first and lower-zone probes after it.",
-          "humidity_sensors": "One or more relative humidity sensors inside the growbox. Order matters independently of temperature: select your primary canopy humidity probe first for 3× Canopy priority weight.",
+          "temp_sensors": "One or more temperature sensors inside the tent. Order matters under Canopy priority fusion (3× weight): select your main canopy sensor first and lower-zone probes after it.",
+          "humidity_sensors": "One or more relative humidity sensors inside the tent. Order matters independently of temperature: select your primary canopy humidity probe first for 3× Canopy priority weight.",
           "genetics_type": "Photoperiod switches to 12/12 light for bloom; Autoflower (self-flowering) keeps your vegetative light schedule across flowering phases.",
           "initial_phase": "Active lifecycle recipe providing VPD, temperature, and humidity targets.",
           "phase_day": "Set higher than 1 when onboarding a growbox that is already mid-run."
@@ -182,16 +182,16 @@
         },
         "data_description": {
           "name": "Display name for this growbox, drying tent, or propagation cabinet.",
-          "temp_sensors": "One or more temperature sensors inside the growbox. Order matters under Canopy priority fusion (3× weight): select your main canopy sensor first and lower-zone probes after it.",
-          "humidity_sensors": "One or more relative humidity sensors inside the growbox. Order matters independently of temperature: select your primary canopy humidity probe first for 3× Canopy priority weight.",
+          "temp_sensors": "One or more temperature sensors inside the tent. Unless overridden under Sensor placement, order sets defaults for Canopy priority fusion (3× weight): main canopy sensor first, lower-zone probes after.",
+          "humidity_sensors": "One or more relative humidity sensors inside the tent. Order matters independently of temperature: select your primary canopy humidity probe first for 3× Canopy priority weight.",
           "genetics_type": "Photoperiod switches to 12/12 light for bloom; Autoflower (self-flowering) keeps your vegetative light schedule across flowering phases.",
           "initial_phase": "Active lifecycle recipe providing VPD, temperature, and humidity targets.",
-          "phase_day": "Set higher than 1 when onboarding a growbox that is already mid-run."
+          "phase_day": "Current day counter in the active phase; adjust only to correct the phase day."
         }
       },
       "actuators": {
-        "title": "Core Tent Actuators (2/3)",
-        "description": "All actuators are optional. Confirm the Lights-On time so KrautControl never interrupts an active flowering dark period.",
+        "title": "Core tent actuators (2/3)",
+        "description": "All actuators are optional. Confirm the lights-on time so KrautControl never interrupts an active flowering dark period.",
         "data": {
           "grow_light": "Grow light or dimmer",
           "lights_on_time": "Daily lights-on time",
@@ -236,21 +236,21 @@
         }
       },
       "climate": {
-        "title": "Climate Helpers & Mode (3/3)",
-        "description": "Optionally link active climate appliances and choose whether to start in Autopilot or risk-free Advisor (Shadow) Mode.",
+        "title": "Climate helpers & mode (3/3)",
+        "description": "Optionally link active climate appliances and choose whether to start in Autopilot or risk-free Advisor (shadow mode).",
         "data": {
           "humidifier": "Tent humidifier",
           "dehumidifier": "Tent dehumidifier",
           "heater": "Tent heater / heat mat",
           "cooler": "Tent cooler / AC",
-          "operating_mode": "Initial operating mode"
+          "operating_mode": "Operating mode"
         },
         "data_description": {
           "humidifier": "Optional humidifier entity or smart plug inside the tent.",
           "dehumidifier": "Optional dehumidifier entity or smart plug.",
           "heater": "Optional heater climate entity or smart plug.",
           "cooler": "Optional air conditioner or active cooling entity.",
-          "operating_mode": "Autopilot controls hardware from phase targets; Manual regulates your own VPD, temperature, and/or RH targets; Advisor (recommended for your first 24 h or mid-grow) computes recommendations without switching devices."
+          "operating_mode": "Autopilot controls hardware from phase targets; Manual regulates your own VPD, temperature, and/or RH targets; Advisor (recommended for your first 24 h or mid-run) computes recommendations without switching devices; Standby monitors only."
         }
       }
     },
@@ -269,20 +269,20 @@
     "step": {
       "init": {
         "title": "Configure Growbox Options",
-        "description": "Adjust control tuning, probe placements, optional sensors, or camera & timelapse. Hardware bindings and daily lights-on time live under Reconfigure; live limits and offsets (fan min/max, breeze variation, day/night temp & VPD offsets, quiet-hours switch) are editable inline in the Settings tab or on the Growbox device; Lung Room, Irrigation Zones, Phase Recipes, Curing Jars, and Device Wiring live under Sub-entries.",
+        "description": "Adjust control tuning, probe placements, optional sensors, or camera & timelapse. Hardware bindings and daily lights-on time live under Reconfigure; live limits and offsets (fan min/max, breeze variation, day/night temp & VPD offsets, quiet-hours switch) are editable inline in the Settings tab or on the Growbox device; Lung Room, Irrigation Zones, Phase Recipes, Curing Containers, and Device Wiring live under Sub-entries.",
         "menu_options": {
-          "tuning": "Control, Quiet Hours, Expert Offsets & Dashboard",
-          "sensor_placements": "Sensor Placement (Canopy / Upper / Lower / Monitor)",
-          "auxiliary_sensors": "Auxiliary Sensors, Power Monitoring & AI Check",
-          "camera": "Camera & Timelapse"
+          "tuning": "Control, quiet hours, expert offsets & dashboard",
+          "sensor_placements": "Sensor placement (canopy / upper / lower / monitor)",
+          "auxiliary_sensors": "Auxiliary sensors, power monitoring & AI check",
+          "camera": "Camera & timelapse"
         }
       },
       "sensor_placements": {
-        "title": "Sensor Placement",
+        "title": "Sensor placement",
         "description": "Assign where each physical temperature/humidity probe is mounted inside the tent. Canopy probes drive P3 Leaf VPD and P1/P0 thermal protection; Canopy + Lower protect against P1 mold/dew-point; Monitor-only probes appear in charts without affecting control or safety."
       },
       "tuning": {
-        "title": "Control, Quiet Hours, Expert Offsets & Dashboard",
+        "title": "Control, quiet hours, expert offsets & dashboard",
         "description": "Fine-tune sensor fusion, autoflower hours, manual override hold, electricity price, quiet-hours schedule, leaf/dimmer expert offsets, sidebar dashboard, and automatic grow-report backups. Live fan/light limits and temp/VPD offsets can be adjusted without reloading in the Settings tab or on the Growbox device.",
         "data": {
           "fusion_strategy": "Multi-sensor fusion strategy",
@@ -319,7 +319,7 @@
           },
           "expert_offsets": {
             "name": "Expert offsets",
-            "description": "Stomatal leaf temperature offsets and minimum LED dimmer floor.",
+            "description": "Stomatal leaf temperature offsets, minimum LED dimmer floor, and optional heat-limited dimming.",
             "data": {
               "day_leaf_temp_offset_c": "Daytime leaf temperature offset",
               "night_leaf_temp_offset_c": "Nighttime leaf temperature offset",
@@ -352,8 +352,8 @@
         }
       },
       "auxiliary_sensors": {
-        "title": "Auxiliary Sensors, Power Monitoring & AI Check",
-        "description": "Link optional canopy IR, door contact, floor leak, PPFD/Lux, CO₂, outdoor reference, smart-plug wattage sensors, or an opt-in read-only AI Task entity.",
+        "title": "Auxiliary sensors, power monitoring & AI check",
+        "description": "Link optional canopy IR, door contact, floor leak, PPFD/Lux, CO₂, outdoor reference, a smart-plug wattage sensor, or an opt-in read-only AI Task entity.",
         "data": {
           "ir_leaf_temp_sensor": "IR leaf temperature sensor",
           "tent_door_sensor": "Tent door / zipper contact sensor",
@@ -362,7 +362,7 @@
           "ppfd_sensor": "Canopy PPFD / Lux light sensor",
           "co2_sensor": "Tent CO₂ sensor",
           "outdoor_weather_entity": "Outdoor weather or reference sensor",
-          "outdoor_humidity_sensor": "Outdoor humidity sensor (optional)",
+          "outdoor_humidity_sensor": "Outdoor humidity sensor",
           "ai_task_entity": "Optional AI Task entity (read-only Grow Check)"
         },
         "data_description": {
@@ -379,7 +379,7 @@
         "sections": {
           "power_and_lux": {
             "name": "Power monitoring & Lux conversion",
-            "description": "Optional smart-plug wattage sensors for energy/tank monitoring and Lux-to-PPFD conversion factor.",
+            "description": "Optional grow-light/tent wattage sensor for energy tracking, Lux-to-PPFD conversion factor, and calibrated 100% canopy PPFD.",
             "data": {
               "power_sensor": "Grow light / tent power sensor",
               "lux_to_ppfd_factor": "Lux-to-PPFD conversion factor",
@@ -394,7 +394,7 @@
         }
       },
       "camera": {
-        "title": "Camera & Timelapse",
+        "title": "Camera & timelapse",
         "description": "Configure up to 4 optional native Home Assistant tent cameras (including live WebRTC/go2rtc view), daily lights-on snapshots, and per-camera timelapse GIFs for grow reports.",
         "data": {
           "tent_camera": "Primary tent camera or snapshot image",
@@ -405,7 +405,7 @@
         },
         "data_description": {
           "tent_camera": "Shown on the KrautControl dashboard in the dedicated Camera card with dark-period guard and recent photo strip. Disable camera IR night-vision LEDs during photoperiod flowering to prevent light stress.",
-          "tent_camera_label": "Optional short name such as Canopy or Tent Top (up to 40 characters; defaults to the entity's friendly name).",
+          "tent_camera_label": "Optional short name such as “Canopy” or “Tent Top” (up to 40 characters; defaults to the entity's friendly name).",
           "camera_view": "Auto shows periodic snapshots; Live starts Home Assistant's built-in WebRTC/go2rtc stream in the tent view.",
           "camera_snapshots_per_day": "Automatically captures JPEG photos from all configured cameras during lights-on only (never in the dark period) and links them in grow reports under config/kraut_control_exports/.",
           "camera_timelapse_gif": "Compiles captured JPEG snapshots per camera into animated timelapse GIFs whenever a run report is exported (requires at least 2 non-excluded photos per camera)."
@@ -447,13 +447,13 @@
       },
       "step": {
         "user": {
-          "title": "Share or Create Lung Room",
-          "description": "Another growbox already configured a Lung Room. Share it in one click so KrautControl arbitrates shared room hardware across tents, or configure a separate room.",
+          "title": "Share or create Lung Room",
+          "description": "Another growbox already has a Lung Room configured. Share it in one click so KrautControl coordinates shared room hardware across tents, or configure a separate room.",
           "data": {
             "shared_lung_room_source": "Lung Room setup"
           },
           "data_description": {
-            "shared_lung_room_source": "Select an existing Lung Room shared with another tent in the same room, or create a new one."
+            "shared_lung_room_source": "Select an existing Lung Room from another tent in the same room, or create a new one."
           }
         },
         "details": {
@@ -472,25 +472,25 @@
           "sections": {
             "lung_room_ventilation": {
               "name": "Room ventilation (HRV) & window contacts",
-              "description": "Optional central ventilation / HRV unit, secondary extract fan, and window/door contacts that pause active room conditioning.",
+              "description": "Optional central ventilation/HRV unit, secondary extract fan, and window/door contacts that pause active room conditioning.",
               "data": {
                 "room_ventilation_entity": "Room ventilation (fan, speed number, or preset select)",
                 "room_extract_fan": "Secondary room extract fan (optional)",
-                "ventilation_recovery_type": "Heat / moisture recovery type",
-                "ventilation_summer_bypass": "HRV / ERV summer bypass available",
+                "ventilation_recovery_type": "Heat/moisture recovery type",
+                "ventilation_summer_bypass": "HRV/ERV summer bypass available",
                 "odor_negative_pressure_enabled": "Odor negative pressure in flower & drying (opt-in)",
                 "odor_negative_pressure_offset_pct": "Extract-over-supply offset",
-                "window_sensors": "Room window / door contact sensor(s)",
-                "window_open_delay_seconds": "Door / window open debounce delay"
+                "window_sensors": "Room window/door contact sensor(s)",
+                "window_open_delay_seconds": "Window/door open debounce delay"
               },
               "data_description": {
                 "room_ventilation_entity": "Primary room ventilation fan, speed number, or preset select entity (e.g. Meltem quick mode).",
                 "room_extract_fan": "Optional paired extract fan for dual-fan HRV setups.",
                 "ventilation_recovery_type": "Models post-exchanger supply air temperature and humidity so HRV/ERV units can safely dry rooms in winter without false summer cooling boosts.",
                 "ventilation_summer_bypass": "Enable if your HRV/ERV unit automatically bypasses the heat exchanger on cool summer nights (≥ 10 °C outdoor) to allow full passive cooling.",
-                "odor_negative_pressure_enabled": "Optional slight negative pressure (extract higher than supply) automatically active only in Early Flower, Late Flower, and Drying. Requires both a primary supply and separate extract fan. **Safety warning:** Never enable in rooms with open fireplaces, wood stoves, or room-air-dependent gas heaters (risk of flue-gas backdraft).",
+                "odor_negative_pressure_enabled": "Optional slight negative pressure (extract higher than supply), automatically active only in Early / mid flower, Late flower, and Drying. Requires both a primary supply and a separate extract fan. Safety warning: Never enable in rooms with open fireplaces, wood stoves, or room-air-dependent gas heaters (risk of flue-gas backdraft).",
                 "odor_negative_pressure_offset_pct": "Conservative extract surplus over supply fan speed (5–20%, default 10%) while odor negative pressure is active.",
-                "window_sensors": "Pauses active room heating, cooling, and humidification while windows or doors stay open.",
+                "window_sensors": "Pauses active room heating, cooling, humidification, and dehumidification while windows or doors stay open.",
                 "window_open_delay_seconds": "Seconds a room door or window must stay open before pausing room conditioning (prevents switching when walking through)."
               }
             },
@@ -514,7 +514,7 @@
               "name": "Comfort, mold & ventilation limits",
               "description": "Guardrails for room mold protection, living comfort temperature, HRV speed bounds, and Standby release behavior.",
               "data": {
-                "max_room_rh_pct": "Lung-Room mold ceiling (max RH)",
+                "max_room_rh_pct": "Lung Room mold ceiling (max RH)",
                 "min_room_temp_c": "Minimum room comfort temperature",
                 "max_room_temp_c": "Maximum room comfort temperature",
                 "min_room_ventilation_pct": "Minimum room ventilation speed",
@@ -522,7 +522,7 @@
                 "standby_release_policy": "Standby release behavior"
               },
               "data_description": {
-                "max_room_rh_pct": "Hard room humidity limit protecting walls and furniture from condensation.",
+                "max_room_rh_pct": "Hard room humidity limit protecting walls and furniture from condensation and mold.",
                 "min_room_temp_c": "Comfort floor (e.g. 20 °C for a bedroom): KrautControl will not cool or pull colder outdoor air below this limit unless P1 mold safety requires it.",
                 "max_room_temp_c": "Comfort ceiling (e.g. 22 °C for a bedroom): KrautControl will not actively heat the room above this limit.",
                 "min_room_ventilation_pct": "Hygienic baseline HRV/ERV airflow floor kept even when throttling ventilation for humidification (0% allows full shutoff).",
@@ -531,28 +531,28 @@
               }
             },
             "lung_room_quiet_hours": {
-              "name": "Lung-Room quiet hours",
-              "description": "Optional night schedule capping P3 room ventilation speed, pausing noisy room appliances, and holding shading covers still (P1 mold safety always overrides).",
+              "name": "Lung Room quiet hours",
+              "description": "Optional night schedule capping P3 room ventilation speed, optionally pausing noisy room appliances, and holding shading covers still (P1 safety always overrides).",
               "data": {
-                "lung_room_quiet_hours_enabled": "Enable Lung-Room quiet hours",
+                "lung_room_quiet_hours_enabled": "Enable Lung Room quiet hours",
                 "lung_room_quiet_hours_start": "Quiet hours start",
                 "lung_room_quiet_hours_end": "Quiet hours end",
                 "lung_room_quiet_max_ventilation_pct": "Maximum room ventilation during quiet hours",
                 "lung_room_quiet_pause_appliances": "Pause noisy room climate appliances during quiet hours"
               },
               "data_description": {
-                "lung_room_quiet_hours_enabled": "Arms the scheduled Lung-Room quiet window (caps P3 room ventilation and suppresses automated shading moves only inside the start–end window below).",
-                "lung_room_quiet_hours_start": "Local start time of Lung-Room quiet hours.",
-                "lung_room_quiet_hours_end": "Local end time of Lung-Room quiet hours.",
+                "lung_room_quiet_hours_enabled": "Arms the scheduled Lung Room quiet window (caps P3 room ventilation and suppresses automated shading moves only inside the start–end window below).",
+                "lung_room_quiet_hours_start": "Local start time of Lung Room quiet hours.",
+                "lung_room_quiet_hours_end": "Local end time of Lung Room quiet hours.",
                 "lung_room_quiet_max_ventilation_pct": "Upper HRV/ERV ventilation speed during quiet hours for normal P3 demand (P1 mold alerts still override up to 100%).",
-                "lung_room_quiet_pause_appliances": "Temporarily pauses P3 room dehumidifier, humidifier, heater, and cooler commands during quiet hours (P1 mold safety still overrides)."
+                "lung_room_quiet_pause_appliances": "Temporarily pauses P3 room dehumidifier, humidifier, heater, and cooler commands during quiet hours (P1 safety still overrides)."
               }
             }
           }
         },
         "reconfigure": {
           "title": "Reconfigure Lung Room",
-          "description": "Update sensors, room conditioning hardware, mold ceiling, or standby behavior.",
+          "description": "Update sensors, room conditioning hardware, mold ceiling, or Standby behavior.",
           "data": {
             "room_name": "Room name",
             "room_temp_sensors": "Room temperature sensor(s)",
@@ -566,25 +566,25 @@
           "sections": {
             "lung_room_ventilation": {
               "name": "Room ventilation (HRV) & window contacts",
-              "description": "Optional central ventilation / HRV unit, secondary extract fan, and window/door contacts that pause active room conditioning.",
+              "description": "Optional central ventilation/HRV unit, secondary extract fan, and window/door contacts that pause active room conditioning.",
               "data": {
                 "room_ventilation_entity": "Room ventilation (fan, speed number, or preset select)",
                 "room_extract_fan": "Secondary room extract fan (optional)",
-                "ventilation_recovery_type": "Heat / moisture recovery type",
-                "ventilation_summer_bypass": "HRV / ERV summer bypass available",
+                "ventilation_recovery_type": "Heat/moisture recovery type",
+                "ventilation_summer_bypass": "HRV/ERV summer bypass available",
                 "odor_negative_pressure_enabled": "Odor negative pressure in flower & drying (opt-in)",
                 "odor_negative_pressure_offset_pct": "Extract-over-supply offset",
-                "window_sensors": "Room window / door contact sensor(s)",
-                "window_open_delay_seconds": "Door / window open debounce delay"
+                "window_sensors": "Room window/door contact sensor(s)",
+                "window_open_delay_seconds": "Window/door open debounce delay"
               },
               "data_description": {
                 "room_ventilation_entity": "Primary room ventilation fan, speed number, or preset select entity (e.g. Meltem quick mode).",
                 "room_extract_fan": "Optional paired extract fan for dual-fan HRV setups.",
                 "ventilation_recovery_type": "Models post-exchanger supply air temperature and humidity so HRV/ERV units can safely dry rooms in winter without false summer cooling boosts.",
                 "ventilation_summer_bypass": "Enable if your HRV/ERV unit automatically bypasses the heat exchanger on cool summer nights (≥ 10 °C outdoor) to allow full passive cooling.",
-                "odor_negative_pressure_enabled": "Optional slight negative pressure (extract higher than supply) automatically active only in Early Flower, Late Flower, and Drying. Requires both a primary supply and separate extract fan. **Safety warning:** Never enable in rooms with open fireplaces, wood stoves, or room-air-dependent gas heaters (risk of flue-gas backdraft).",
+                "odor_negative_pressure_enabled": "Optional slight negative pressure (extract higher than supply), automatically active only in Early / mid flower, Late flower, and Drying. Requires both a primary supply and a separate extract fan. Safety warning: Never enable in rooms with open fireplaces, wood stoves, or room-air-dependent gas heaters (risk of flue-gas backdraft).",
                 "odor_negative_pressure_offset_pct": "Conservative extract surplus over supply fan speed (5–20%, default 10%) while odor negative pressure is active.",
-                "window_sensors": "Pauses active room heating, cooling, and humidification while windows or doors stay open.",
+                "window_sensors": "Pauses active room heating, cooling, humidification, and dehumidification while windows or doors stay open.",
                 "window_open_delay_seconds": "Seconds a room door or window must stay open before pausing room conditioning (prevents switching when walking through)."
               }
             },
@@ -608,7 +608,7 @@
               "name": "Comfort, mold & ventilation limits",
               "description": "Guardrails for room mold protection, living comfort temperature, HRV speed bounds, and Standby release behavior.",
               "data": {
-                "max_room_rh_pct": "Lung-Room mold ceiling (max RH)",
+                "max_room_rh_pct": "Lung Room mold ceiling (max RH)",
                 "min_room_temp_c": "Minimum room comfort temperature",
                 "max_room_temp_c": "Maximum room comfort temperature",
                 "min_room_ventilation_pct": "Minimum room ventilation speed",
@@ -616,7 +616,7 @@
                 "standby_release_policy": "Standby release behavior"
               },
               "data_description": {
-                "max_room_rh_pct": "Hard room humidity limit protecting walls and furniture from condensation.",
+                "max_room_rh_pct": "Hard room humidity limit protecting walls and furniture from condensation and mold.",
                 "min_room_temp_c": "Comfort floor (e.g. 20 °C for a bedroom): KrautControl will not cool or pull colder outdoor air below this limit unless P1 mold safety requires it.",
                 "max_room_temp_c": "Comfort ceiling (e.g. 22 °C for a bedroom): KrautControl will not actively heat the room above this limit.",
                 "min_room_ventilation_pct": "Hygienic baseline HRV/ERV airflow floor kept even when throttling ventilation for humidification (0% allows full shutoff).",
@@ -625,34 +625,34 @@
               }
             },
             "lung_room_quiet_hours": {
-              "name": "Lung-Room quiet hours",
-              "description": "Optional night schedule capping P3 room ventilation speed, pausing noisy room appliances, and holding shading covers still (P1 mold safety always overrides).",
+              "name": "Lung Room quiet hours",
+              "description": "Optional night schedule capping P3 room ventilation speed, optionally pausing noisy room appliances, and holding shading covers still (P1 safety always overrides).",
               "data": {
-                "lung_room_quiet_hours_enabled": "Enable Lung-Room quiet hours",
+                "lung_room_quiet_hours_enabled": "Enable Lung Room quiet hours",
                 "lung_room_quiet_hours_start": "Quiet hours start",
                 "lung_room_quiet_hours_end": "Quiet hours end",
                 "lung_room_quiet_max_ventilation_pct": "Maximum room ventilation during quiet hours",
                 "lung_room_quiet_pause_appliances": "Pause noisy room climate appliances during quiet hours"
               },
               "data_description": {
-                "lung_room_quiet_hours_enabled": "Arms the scheduled Lung-Room quiet window (caps P3 room ventilation and suppresses automated shading moves only inside the start–end window below).",
-                "lung_room_quiet_hours_start": "Local start time of Lung-Room quiet hours.",
-                "lung_room_quiet_hours_end": "Local end time of Lung-Room quiet hours.",
+                "lung_room_quiet_hours_enabled": "Arms the scheduled Lung Room quiet window (caps P3 room ventilation and suppresses automated shading moves only inside the start–end window below).",
+                "lung_room_quiet_hours_start": "Local start time of Lung Room quiet hours.",
+                "lung_room_quiet_hours_end": "Local end time of Lung Room quiet hours.",
                 "lung_room_quiet_max_ventilation_pct": "Upper HRV/ERV ventilation speed during quiet hours for normal P3 demand (P1 mold alerts still override up to 100%).",
-                "lung_room_quiet_pause_appliances": "Temporarily pauses P3 room dehumidifier, humidifier, heater, and cooler commands during quiet hours (P1 mold safety still overrides)."
+                "lung_room_quiet_pause_appliances": "Temporarily pauses P3 room dehumidifier, humidifier, heater, and cooler commands during quiet hours (P1 safety still overrides)."
               }
             }
           }
         },
         "standby_baseline": {
-          "title": "Standby Baseline Ventilation",
+          "title": "Standby baseline ventilation",
           "description": "Select the preset mode or fan speed percentage applied once all growboxes sharing this Lung Room enter Standby.",
           "data": {
             "standby_baseline_preset": "Standby ventilation preset",
             "standby_baseline_fan_pct": "Standby ventilation speed"
           },
           "data_description": {
-            "standby_baseline_preset": "Preset mode selected on your room ventilation entity when entering Standby (for example Meltem 'low').",
+            "standby_baseline_preset": "Preset mode selected on your room ventilation entity when entering Standby (e.g. Meltem “low”).",
             "standby_baseline_fan_pct": "Target fan speed percentage (0–100%) applied when your room ventilation fan uses percentage control rather than presets."
           }
         }
@@ -665,7 +665,7 @@
         "invalid_ventilation_range": "Minimum room ventilation speed must not exceed maximum room ventilation speed.",
         "extract_fan_required": "Odor negative pressure requires both a primary room ventilation entity and a separate secondary extract fan.",
         "actuator_already_assigned": "One of the selected room actuators is already assigned to another slot on this growbox or Lung Room. Use a dedicated entity per role (except split-AC climate + dehumidifier dual use).",
-        "invalid_preset": "Select or enter a non-empty standby ventilation preset."
+        "invalid_preset": "Select or enter a non-empty Standby ventilation preset."
       },
       "abort": {
         "already_configured": "A Lung Room is already configured for this growbox.",
@@ -673,14 +673,14 @@
       }
     },
     "irrigation_zone": {
-      "entry_type": "Irrigation Zone",
+      "entry_type": "Irrigation zone",
       "initiate_flow": {
-        "user": "Add Irrigation Zone",
-        "reconfigure": "Configure Irrigation Zone"
+        "user": "Add irrigation zone",
+        "reconfigure": "Configure irrigation zone"
       },
       "step": {
         "user": {
-          "title": "Add Irrigation Zone",
+          "title": "Add irrigation zone",
           "description": "Configure a shared tent pump or per-plant irrigation valve with mandatory flood watchdogs.",
           "data": {
             "zone_name": "Zone name",
@@ -731,7 +731,7 @@
               "data": {
                 "reservoir_empty_sensor": "Reservoir empty float sensor",
                 "pump_power_sensor": "Pump power sensor",
-                "ec_sensor": "Reservoir / substrate EC sensor",
+                "ec_sensor": "Reservoir/substrate EC sensor",
                 "ph_sensor": "Reservoir pH sensor",
                 "water_temp_sensor": "Reservoir water temperature sensor"
               },
@@ -746,7 +746,7 @@
           }
         },
         "reconfigure": {
-          "title": "Reconfigure Irrigation Zone",
+          "title": "Reconfigure irrigation zone",
           "description": "Update substrate preset, watering mode, probes, or flood safety caps.",
           "data": {
             "zone_name": "Zone name",
@@ -797,7 +797,7 @@
               "data": {
                 "reservoir_empty_sensor": "Reservoir empty float sensor",
                 "pump_power_sensor": "Pump power sensor",
-                "ec_sensor": "Reservoir / substrate EC sensor",
+                "ec_sensor": "Reservoir/substrate EC sensor",
                 "ph_sensor": "Reservoir pH sensor",
                 "water_temp_sensor": "Reservoir water temperature sensor"
               },
@@ -824,18 +824,18 @@
         "invalid_custom_vwc_range": "Custom VWC bounds must be between 5% and 95% with at least a 3% spread between lower and upper bounds."
       },
       "abort": {
-        "reconfigure_successful": "Irrigation Zone updated."
+        "reconfigure_successful": "Irrigation zone updated."
       }
     },
     "phase_recipe": {
-      "entry_type": "Custom Phase Recipe",
+      "entry_type": "Custom phase recipe",
       "initiate_flow": {
-        "user": "Add Custom Phase Recipe",
-        "reconfigure": "Edit Phase Recipe"
+        "user": "Add custom phase recipe",
+        "reconfigure": "Edit custom phase recipe"
       },
       "step": {
         "user": {
-          "title": "Add Custom Phase Recipe",
+          "title": "Add custom phase recipe",
           "description": "Define a custom temperature, humidity, Leaf-VPD, and photoperiod corridor.",
           "data": {
             "recipe_name": "Recipe name",
@@ -847,7 +847,7 @@
             "recipe_name": "Unique name shown in the growbox phase selector.",
             "base_phase": "Inherits safety guards (such as mold priority or drying light lockout) from this stage.",
             "photoperiod_hours_on": "Daily light hours for photoperiod genetics (0 for dark drying). Changes apply immediately once active — avoid cutting an active flowering dark period short.",
-            "target_light_intensity_pct": "Nominal dimmer percentage used when Light Intensity Mode is set to Phase Preset."
+            "target_light_intensity_pct": "Nominal dimmer percentage used when Light intensity mode is set to “Phase auto-scaling”."
           },
           "sections": {
             "recipe_temperatures": {
@@ -878,14 +878,14 @@
               "data_description": {
                 "target_rh_low_pct": "Lower bound of the relative humidity corridor.",
                 "target_rh_high_pct": "Upper bound of the relative humidity corridor.",
-                "target_vpd_low_kpa": "Lower bound of the Leaf VPD target band.",
-                "target_vpd_high_kpa": "Upper bound of the Leaf VPD target band."
+                "target_vpd_low_kpa": "Lower bound of the Leaf-VPD target band.",
+                "target_vpd_high_kpa": "Upper bound of the Leaf-VPD target band."
               }
             }
           }
         },
         "reconfigure": {
-          "title": "Edit Custom Phase Recipe",
+          "title": "Edit custom phase recipe",
           "description": "Adjust custom temperature, humidity, Leaf-VPD, or photoperiod targets.",
           "data": {
             "recipe_name": "Recipe name",
@@ -897,7 +897,7 @@
             "recipe_name": "Unique name shown in the growbox phase selector.",
             "base_phase": "Inherits safety guards (such as mold priority or drying light lockout) from this stage.",
             "photoperiod_hours_on": "Daily light hours for photoperiod genetics (0 for dark drying). Changes apply immediately once active — avoid cutting an active flowering dark period short.",
-            "target_light_intensity_pct": "Nominal dimmer percentage used when Light Intensity Mode is set to Phase Preset."
+            "target_light_intensity_pct": "Nominal dimmer percentage used when Light intensity mode is set to “Phase auto-scaling”."
           },
           "sections": {
             "recipe_temperatures": {
@@ -928,8 +928,8 @@
               "data_description": {
                 "target_rh_low_pct": "Lower bound of the relative humidity corridor.",
                 "target_rh_high_pct": "Upper bound of the relative humidity corridor.",
-                "target_vpd_low_kpa": "Lower bound of the Leaf VPD target band.",
-                "target_vpd_high_kpa": "Upper bound of the Leaf VPD target band."
+                "target_vpd_low_kpa": "Lower bound of the Leaf-VPD target band.",
+                "target_vpd_high_kpa": "Upper bound of the Leaf-VPD target band."
               }
             }
           }
@@ -941,53 +941,53 @@
         "min_above_max": "Maximum target must be greater than or equal to minimum target."
       },
       "abort": {
-        "reconfigure_successful": "Custom Phase Recipe updated."
+        "reconfigure_successful": "Custom phase recipe updated."
       }
     },
     "curing_container": {
-      "entry_type": "Curing Jar / Bag",
+      "entry_type": "Curing container",
       "initiate_flow": {
-        "user": "Add Curing Jar / Bag",
-        "reconfigure": "Configure Curing Jar / Bag"
+        "user": "Add curing container",
+        "reconfigure": "Configure curing container"
       },
       "step": {
         "user": {
-          "title": "Add Curing Jar / Grove Bag",
+          "title": "Add curing container",
           "description": "Monitor a BLE hygrometer inside a curing jar or bag for automated burp alerts.",
           "data": {
-            "container_name": "Container / Cultivar name",
-            "container_humidity_sensor": "Jar humidity sensor",
-            "container_temp_sensor": "Jar temperature sensor (optional)",
+            "container_name": "Container/cultivar name",
+            "container_humidity_sensor": "Container humidity sensor",
+            "container_temp_sensor": "Container temperature sensor (optional)",
             "burp_alert_rh_pct": "Burp alert humidity threshold"
           },
           "data_description": {
             "container_name": "Label for this jar or Grove Bag (e.g. Jar #1 — Haze).",
             "container_humidity_sensor": "BLE or wireless humidity sensor placed inside the container.",
             "container_temp_sensor": "Optional temperature sensor inside the curing container.",
-            "burp_alert_rh_pct": "Triggers a burp / mold-prevention alert when jar RH exceeds this threshold."
+            "burp_alert_rh_pct": "Triggers a burp / mold-prevention alert when container RH reaches or exceeds this threshold."
           }
         },
         "reconfigure": {
-          "title": "Reconfigure Curing Jar / Grove Bag",
+          "title": "Reconfigure curing container",
           "description": "Update container sensors or burp alert threshold.",
           "data": {
-            "container_name": "Container / Cultivar name",
-            "container_humidity_sensor": "Jar humidity sensor",
-            "container_temp_sensor": "Jar temperature sensor (optional)",
+            "container_name": "Container/cultivar name",
+            "container_humidity_sensor": "Container humidity sensor",
+            "container_temp_sensor": "Container temperature sensor (optional)",
             "burp_alert_rh_pct": "Burp alert humidity threshold"
           },
           "data_description": {
             "container_name": "Label for this jar or Grove Bag (e.g. Jar #1 — Haze).",
             "container_humidity_sensor": "BLE or wireless humidity sensor placed inside the container.",
             "container_temp_sensor": "Optional temperature sensor inside the curing container.",
-            "burp_alert_rh_pct": "Triggers a burp / mold-prevention alert when jar RH exceeds this threshold."
+            "burp_alert_rh_pct": "Triggers a burp / mold-prevention alert when container RH reaches or exceeds this threshold."
           }
         }
       },
       "error": {
         "invalid_name": "Enter a non-empty container name.",
         "name_already_exists": "A curing container with this name already exists on this growbox.",
-        "sensor_required": "Select a jar humidity sensor."
+        "sensor_required": "Select a container humidity sensor."
       },
       "abort": {
         "reconfigure_successful": "Curing container updated."
@@ -997,11 +997,11 @@
       "entry_type": "Device Wiring",
       "initiate_flow": {
         "user": "Add Device Wiring",
-        "reconfigure": "Configure Device Wiring"
+        "reconfigure": "Edit Device Wiring"
       },
       "step": {
         "user": {
-          "title": "Add Cross-Device Actuator Wiring",
+          "title": "Add cross-device actuator wiring",
           "description": "Link a separate smart plug, external controller mode select, or third-party power sensor to an existing growbox actuator so KrautControl manages them as one physical device (no extra Home Assistant device is created).",
           "data": {
             "control_entity": "Primary actuator control entity",
@@ -1014,7 +1014,7 @@
             "control_entity": "Configured growbox actuator entity to enrich with cross-device helper entities.",
             "binding_name": "Optional friendly label shown in the Regulated Devices card instead of the raw entity name.",
             "mode_select": "External controller mode select entity (e.g. AC Infinity UIS) guarded against autonomous Auto/VPD/Schedule conflicts.",
-            "power_switch": "Upstream smart plug or relay energized before turning on and cut off cleanly at 0% / turn off (cannot be added on top of a switch.* primary control).",
+            "power_switch": "Upstream smart plug or relay energized before turning on and cut off cleanly at 0% or when turned off (cannot be paired with a switch.* primary control).",
             "power_sensor": "Dedicated wattage sensor (W) attributed to this physical actuator for fault detection and per-role energy tracking."
           }
         },
@@ -1032,7 +1032,7 @@
             "control_entity": "Configured growbox actuator entity to enrich with cross-device helper entities.",
             "binding_name": "Optional friendly label shown in the Regulated Devices card instead of the raw entity name.",
             "mode_select": "External controller mode select entity (e.g. AC Infinity UIS) guarded against autonomous Auto/VPD/Schedule conflicts.",
-            "power_switch": "Upstream smart plug or relay energized before turning on and cut off cleanly at 0% / turn off (cannot be added on top of a switch.* primary control).",
+            "power_switch": "Upstream smart plug or relay energized before turning on and cut off cleanly at 0% or when turned off (cannot be paired with a switch.* primary control).",
             "power_sensor": "Dedicated wattage sensor (W) attributed to this physical actuator for fault detection and per-role energy tracking."
           }
         }
@@ -1043,7 +1043,7 @@
         "wiring_slot_required": "Link at least one helper entity (mode select, power switch, or power sensor).",
         "self_binding_not_allowed": "A helper entity cannot be the same as the primary control entity.",
         "power_switch_on_switch_control": "An upstream power switch cannot be paired with a switch.* primary control entity.",
-        "actuator_already_assigned": "This helper entity is already assigned to another actuator slot on this growbox. Use a dedicated entity so controllers do not conflict."
+        "actuator_already_assigned": "This helper entity is already assigned to another actuator slot. Use a dedicated entity so controllers do not conflict."
       },
       "abort": {
         "no_actuators_configured": "Configure at least one growbox actuator before adding cross-device wiring.",
@@ -1057,20 +1057,20 @@
         "name": "Operating mode",
         "state": {
           "autopilot": "Autopilot",
-          "manual": "Manual (Targets)",
-          "advisor": "Advisor (Shadow)",
+          "manual": "Manual (targets)",
+          "advisor": "Advisor (shadow)",
           "standby": "Standby"
         }
       },
       "growth_phase": {
         "name": "Growth phase",
         "state": {
-          "seedling": "Seedling / Clone",
-          "early_veg": "Early Veg",
-          "late_veg": "Late Veg",
-          "stretch": "Stretch / Transition",
-          "early_flower": "Early / Mid Flower",
-          "late_flower": "Late Flower / Ripening",
+          "seedling": "Seedling / clone",
+          "early_veg": "Early veg",
+          "late_veg": "Late veg",
+          "stretch": "Stretch / transition",
+          "early_flower": "Early / mid flower",
+          "late_flower": "Late flower / ripening",
           "drying": "Drying (60/60)",
           "curing": "Curing / Standby"
         }
@@ -1099,7 +1099,7 @@
         "name": "Controller status",
         "state": {
           "optimal": "Optimal",
-          "out_of_range": "Out of target",
+          "out_of_range": "Out of target range",
           "cooling_passive": "Cooling (passive exhaust)",
           "cooling_active": "Cooling (active)",
           "heating": "Heating",
@@ -1143,7 +1143,7 @@
         "name": "Phase day"
       },
       "run_day": {
-        "name": "Grow run day"
+        "name": "Run day"
       },
       "dew_point": {
         "name": "Dew point"
@@ -1164,19 +1164,19 @@
         "name": "Carbon filter weighted wear"
       },
       "run_energy": {
-        "name": "Grow run energy"
+        "name": "Run energy"
       },
       "lifetime_energy": {
         "name": "Lifetime energy"
       },
       "run_electricity_cost": {
-        "name": "Grow run electricity cost"
+        "name": "Run electricity cost"
       },
       "projected_run_electricity_cost": {
         "name": "Projected run electricity cost"
       },
       "lung_room_status": {
-        "name": "Room status",
+        "name": "Status",
         "state": {
           "idle": "Idle (passive)",
           "dehumidifying": "Dehumidifying intake air",
@@ -1191,28 +1191,28 @@
         }
       },
       "lung_room_temperature": {
-        "name": "Room temperature"
+        "name": "Temperature"
       },
       "lung_room_humidity": {
-        "name": "Room humidity"
+        "name": "Humidity"
       },
       "lung_room_vpd": {
-        "name": "Room VPD"
+        "name": "Air VPD"
       },
       "lung_room_dew_point": {
-        "name": "Room dew point"
+        "name": "Dew point"
       },
       "lung_room_absolute_humidity": {
-        "name": "Room absolute humidity"
+        "name": "Absolute humidity"
       },
       "lung_room_moisture_delta": {
         "name": "Tent-to-room moisture delta"
       },
       "curing_jar_humidity": {
-        "name": "Jar humidity"
+        "name": "Humidity"
       },
       "curing_jar_temperature": {
-        "name": "Jar temperature"
+        "name": "Temperature"
       },
       "irrigation_status": {
         "name": "Irrigation status",
@@ -1221,14 +1221,14 @@
           "pulsing": "Watering pulse",
           "soaking": "Soaking pause",
           "manual_pulse": "Manual watering pulse",
-          "dark_window_blocked": "Waiting for daytime steering window",
-          "leak_sensor_unavailable": "Paused (Leak sensor unavailable)",
-          "sensor_unavailable": "Paused (Moisture sensor unavailable)",
-          "locked_leak": "Locked (Water leak)",
-          "locked_empty_reservoir": "Locked (Empty reservoir)",
-          "locked_daily_cap": "Locked (Daily runtime cap)",
-          "locked_pulse_watchdog": "Locked (Pulse watchdog)",
-          "locked_no_moisture_response": "Locked (No soil moisture response)",
+          "dark_window_blocked": "Waiting for daytime watering window",
+          "leak_sensor_unavailable": "Paused (leak sensor unavailable)",
+          "sensor_unavailable": "Paused (moisture sensor unavailable)",
+          "locked_leak": "Locked (water leak)",
+          "locked_empty_reservoir": "Locked (empty reservoir)",
+          "locked_daily_cap": "Locked (daily runtime cap)",
+          "locked_pulse_watchdog": "Locked (pulse watchdog)",
+          "locked_no_moisture_response": "Locked (no soil moisture response)",
           "standby": "Standby"
         }
       },
@@ -1271,16 +1271,16 @@
         "name": "Action hint active"
       },
       "phase_plan_due": {
-        "name": "Phase plan end reached"
+        "name": "Planned phase end reached"
       },
       "harvest_slot_open": {
         "name": "Advisory harvest slot open"
       },
       "lung_room_mold_risk": {
-        "name": "Room mold / condensation risk"
+        "name": "Condensation / mold risk"
       },
       "curing_burp_needed": {
-        "name": "Burp jar needed"
+        "name": "Burp needed"
       },
       "irrigation_lockout": {
         "name": "Irrigation safety lockout"
@@ -1336,19 +1336,19 @@
         "name": "Sunrise / sunset ramp"
       },
       "lung_room_max_rh": {
-        "name": "Room mold ceiling (max RH)"
+        "name": "Mold ceiling (max RH)"
       },
       "lung_room_min_temp": {
-        "name": "Minimum room comfort temperature"
+        "name": "Minimum comfort temperature"
       },
       "lung_room_max_temp": {
-        "name": "Maximum room comfort temperature"
+        "name": "Maximum comfort temperature"
       },
       "lung_room_min_ventilation": {
-        "name": "Minimum room ventilation speed"
+        "name": "Minimum room ventilation"
       },
       "lung_room_max_ventilation": {
-        "name": "Maximum room ventilation speed"
+        "name": "Maximum room ventilation"
       },
       "lung_room_quiet_max_ventilation": {
         "name": "Maximum room ventilation (quiet hours)"
@@ -1362,13 +1362,13 @@
         "name": "Canopy breeze variation"
       },
       "lung_room_quiet_hours_enabled": {
-        "name": "Room quiet-hours schedule"
+        "name": "Quiet-hours schedule"
       },
       "auto_tending_enabled": {
         "name": "Door-triggered auto-tending"
       },
       "inspection_dim_enabled": {
-        "name": "Tending inspection dim"
+        "name": "Tending light dimming"
       }
     },
     "button": {
@@ -1376,7 +1376,7 @@
         "name": "Maintenance pause (30 min)"
       },
       "resume_autopilot": {
-        "name": "Resume autopilot"
+        "name": "Resume Autopilot"
       },
       "inspection_light": {
         "name": "Inspection light (10 min)"
@@ -1475,7 +1475,7 @@
     },
     "update_run_metadata": {
       "name": "Update grow run metadata",
-      "description": "Updates run name, cultivar, breeder, genetics, plant count, substrate note, or dry yield on the active run or any archived run.",
+      "description": "Updates run name, cultivar, breeder, genetics, plant count, substrate note, dry yield, or harvest planning fields on the active run or any archived run.",
       "fields": {
         "run_id": {
           "name": "Run ID (optional)",
@@ -1519,7 +1519,7 @@
         },
         "harvest_ready_marked": {
           "name": "Mark run harvest-ready",
-          "description": "Opt-in grower flag enabling the one-shot harvest_slot_open trigger for the active flowering run (never switches phases automatically)."
+          "description": "Opt-in grower flag enabling the one-shot harvest_slot_open trigger for the active flowering run when harvest slot preference is set to End of dark period (never switches phases automatically)."
         }
       }
     },
@@ -1559,7 +1559,7 @@
         },
         "include_timelapse": {
           "name": "Generate timelapse GIF",
-          "description": "Build an animated timelapse GIF from captured JPEG snapshots when at least two photos are available."
+          "description": "Build an animated timelapse GIF from captured JPEG snapshots when Save export file is enabled and at least two photos are available."
         },
         "save_to_file": {
           "name": "Save export file",
@@ -1581,7 +1581,7 @@
         },
         "text": {
           "name": "Journal note (optional)",
-          "description": "Optional note stored directly on the new snapshot journal entry (up to 1000 characters)."
+          "description": "Optional note stored directly on the new snapshot journal entry (up to 1,000 characters)."
         },
         "tags": {
           "name": "Tags (optional)",
@@ -1629,7 +1629,7 @@
     },
     "set_actuator_exclusion": {
       "name": "Exclude or resume actuator",
-      "description": "Temporarily or indefinitely excludes one managed actuator from routine automation (P1-P4) while keeping P0 emergency safety cutoffs active, or resumes automatic control immediately.",
+      "description": "Temporarily or indefinitely excludes one managed actuator from routine automation (P1–P4) while keeping P0 emergency safety cutoffs active, or resumes automatic control immediately.",
       "fields": {
         "actuator_entity_id": {
           "name": "Actuator entity",
@@ -1641,7 +1641,7 @@
         },
         "duration_minutes": {
           "name": "Duration (minutes, optional)",
-          "description": "Optional exclusion duration in minutes (1 to 43200). Leave empty when excluding to pause until manually re-enabled."
+          "description": "Optional exclusion duration in minutes (1 to 43,200). Leave empty when excluding to pause until manually re-enabled."
         },
         "extend": {
           "name": "Extend existing pause or hold",
@@ -1655,11 +1655,11 @@
       "fields": {
         "text": {
           "name": "Journal note (optional)",
-          "description": "Short grower observation, feeding note, training step, or milestone (up to 1000 characters; optional when photos or trichome values are attached)."
+          "description": "Short grower observation, feeding note, training step, or milestone (up to 1,000 characters; optional when Markdown details, photos, trichome values, or burped container IDs are supplied)."
         },
         "body": {
           "name": "Extended Markdown body (optional)",
-          "description": "Optional longer Markdown body (up to 8000 characters)."
+          "description": "Optional longer Markdown body (up to 8,000 characters)."
         },
         "tags": {
           "name": "Tags (optional)",
@@ -1733,11 +1733,11 @@
         },
         "text": {
           "name": "Journal note",
-          "description": "Updated note text (up to 1000 characters; may be empty if the entry has photos, details, or trichome values)."
+          "description": "Updated note text (up to 1,000 characters; may be empty if the entry has photos, details, or trichome values)."
         },
         "body": {
           "name": "Extended Markdown body",
-          "description": "Updated Markdown body (up to 8000 characters) or null to clear."
+          "description": "Updated Markdown body (up to 8,000 characters) or null to clear."
         },
         "tags": {
           "name": "Tags",
@@ -1805,7 +1805,7 @@
       "fields": {
         "target_time": {
           "name": "Target lights-on time",
-          "description": "Desired wall-clock lights-on time (shortest path across the 24h clock, including across midnight)."
+          "description": "Desired wall-clock lights-on time (shortest path across the 24-hour clock, including across midnight)."
         },
         "max_minutes_per_day": {
           "name": "Max shift per day",
@@ -1822,28 +1822,28 @@
       "description": "Updates planned duration (days) per growth phase for the active run's timeline, advisory reminders, and energy forecast (never switches phases automatically).",
       "fields": {
         "seedling": {
-          "name": "Seedling / Clone (days)",
-          "description": "Planned days in Seedling / Clone (1–365)."
+          "name": "Seedling / clone (days)",
+          "description": "Planned days in Seedling / clone (1–365)."
         },
         "early_veg": {
-          "name": "Early Veg (days)",
-          "description": "Planned days in Early Veg (1–365)."
+          "name": "Early veg (days)",
+          "description": "Planned days in Early veg (1–365)."
         },
         "late_veg": {
-          "name": "Late Veg (days)",
-          "description": "Planned days in Late Veg (1–365)."
+          "name": "Late veg (days)",
+          "description": "Planned days in Late veg (1–365)."
         },
         "stretch": {
-          "name": "Stretch / Transition (days)",
-          "description": "Planned days in Stretch / Transition (1–365)."
+          "name": "Stretch / transition (days)",
+          "description": "Planned days in Stretch / transition (1–365)."
         },
         "early_flower": {
-          "name": "Early / Mid Flower (days)",
-          "description": "Planned days in Early / Mid Flower (1–365)."
+          "name": "Early / mid flower (days)",
+          "description": "Planned days in Early / mid flower (1–365)."
         },
         "late_flower": {
-          "name": "Late Flower / Ripening (days)",
-          "description": "Planned days in Late Flower / Ripening (1–365)."
+          "name": "Late flower / ripening (days)",
+          "description": "Planned days in Late flower / ripening (1–365)."
         },
         "drying": {
           "name": "Drying (days)",
@@ -1859,7 +1859,7 @@
   "triggers": {
     "condensation_risk": {
       "name": "Condensation or mold risk detected",
-      "description": "Triggers when canopy leaf dew-point spread or Lung Room humidity enters the condensation danger zone.",
+      "description": "Triggers when tent humidity or leaf dew-point spread, or Lung Room humidity, enters the condensation or mold danger zone.",
       "fields": {
         "behavior": {
           "name": "Trigger when"
@@ -1871,7 +1871,7 @@
     },
     "dark_period_light_leak": {
       "name": "Flowering dark-period light leak detected",
-      "description": "Triggers immediately when a linked tent door opens during a photoperiod flowering dark period without Maintenance Pause active.",
+      "description": "Triggers when a linked tent door opens or a grow light is detected on during a photoperiod flowering dark period without Maintenance Pause active.",
       "fields": {
         "behavior": {
           "name": "Trigger when"
@@ -1907,7 +1907,7 @@
     },
     "curing_burp_needed": {
       "name": "Curing jar burp needed",
-      "description": "Triggers when a monitored curing jar or bag exceeds its burp humidity threshold.",
+      "description": "Triggers when a monitored curing container exceeds its burp humidity threshold.",
       "fields": {
         "behavior": {
           "name": "Trigger when"
@@ -1931,7 +1931,7 @@
     },
     "device_at_capacity": {
       "name": "Actuator running at capacity",
-      "description": "Triggers when an actuator stays saturated at maximum useful output while climate remains out of target (requires enabling the Actuator at capacity diagnostic binary sensor).",
+      "description": "Triggers when an actuator stays saturated at maximum useful output while climate remains out of target.",
       "fields": {
         "behavior": {
           "name": "Trigger when"
@@ -1943,7 +1943,7 @@
     },
     "action_hint_active": {
       "name": "Manual action hint active",
-      "description": "Triggers when KrautControl suggests a live manual intervention such as opening a window or checking an appliance tank (requires enabling the Action hint active diagnostic binary sensor).",
+      "description": "Triggers when KrautControl suggests a live manual intervention such as opening a window or checking an appliance tank.",
       "fields": {
         "behavior": {
           "name": "Trigger when"
@@ -1955,7 +1955,7 @@
     },
     "phase_plan_due": {
       "name": "Planned phase duration reached",
-      "description": "Advisory trigger firing once the active phase exceeds its planned duration in days (requires enabling the Phase plan end reached diagnostic binary sensor; never switches phases automatically).",
+      "description": "Advisory trigger firing once the active phase exceeds its planned duration in days (never switches phases automatically).",
       "fields": {
         "behavior": {
           "name": "Trigger when"
@@ -1967,7 +1967,7 @@
     },
     "harvest_slot_open": {
       "name": "Advisory harvest slot opened",
-      "description": "Optional one-shot trigger firing once when a flowering run marked harvest-ready enters the end-of-dark-period harvest slot (requires enabling the Advisory harvest slot open diagnostic binary sensor; strictly advisory and never controls grow lights).",
+      "description": "Optional one-shot trigger firing once when a flowering run marked harvest-ready enters the end-of-dark-period harvest slot (strictly advisory and never controls grow lights).",
       "fields": {
         "behavior": {
           "name": "Trigger when"
@@ -1993,7 +1993,7 @@
     },
     "dark_period_light_leak": {
       "name": "Flowering dark-period light leak active",
-      "description": "Checks whether a growbox currently has an open tent door during a photoperiod flowering dark period.",
+      "description": "Checks whether a growbox currently detects an open tent door or an active grow light during a photoperiod flowering dark period.",
       "fields": {
         "behavior": {
           "name": "Condition passes if"
@@ -2134,7 +2134,7 @@
         "step": {
           "init": {
             "title": "Switch controller port to manual HA control",
-            "description": "`{entity_id}` is currently running an autonomous internal controller mode (Auto/VPD/Schedule). Submit to switch it to manual `On` mode so KrautControl can regulate speed cleanly."
+            "description": "`{entity_id}` is currently running an autonomous internal controller mode (Auto/VPD/Schedule). Submit to switch it to manual `On` mode so KrautControl can regulate this device cleanly."
           }
         },
         "error": {
@@ -2148,7 +2148,7 @@
     },
     "empty_appliance_tank": {
       "title": "{growbox}: {appliance} tank likely empty or full",
-      "description": "{appliance} is active but drawing near-zero wattage. Check and refill or empty the water tank; this notice clears automatically once normal operation resumes."
+      "description": "Near-zero wattage detected for {appliance} while active. Check and refill or empty the water tank; this notice clears automatically once normal power draw returns."
     },
     "actuator_no_power": {
       "title": "{growbox}: {actuator} drawing no power",
@@ -2189,7 +2189,7 @@
       "message": "Inspection light refused in {growbox}: the photoperiod flowering dark period must stay uninterrupted. Use a green work light instead."
     },
     "advisor_mode_inspection_blocked": {
-      "message": "Inspection light refused in {growbox}: Advisor mode is strictly read-only and never switches grow lights. Switch to Autopilot or Standby first."
+      "message": "Inspection light refused in {growbox}: Advisor mode is strictly read-only and never switches grow lights. Switch to Autopilot, Manual, or Standby first."
     },
     "dark_period_flowering_snapshot_blocked": {
       "message": "Camera snapshot refused in {growbox}: the photoperiod flowering dark period must stay uninterrupted even with allow_dark set."
@@ -2210,7 +2210,7 @@
       "message": "Home Assistant's ai_task.generate_data service is not available. Configure an AI Task integration first."
     },
     "ai_max_output_tokens_reached": {
-      "message": "The output token limit of {ai_entity} was reached before the analysis completed. Increase Max tokens in your AI Task integration settings (e.g. 2000–4000 for reasoning models) or select fewer data sources."
+      "message": "The output token limit of {ai_entity} was reached before the analysis completed. Increase Max tokens in your AI Task integration settings (e.g. 2,000–4,000 for reasoning models) or select fewer data sources."
     },
     "ai_invalid_history": {
       "message": "Invalid AI conversation history format. Each entry must contain a valid role (user or assistant) and string content."
@@ -2252,7 +2252,7 @@
       "message": "No snapshot with path {file_path} was found for the targeted growbox."
     },
     "advisor_mode_irrigation_blocked": {
-      "message": "Manual watering refused in {growbox}: Advisor mode is strictly read-only and never switches irrigation pumps or valves. Switch to Autopilot or Standby first."
+      "message": "Manual watering refused in {growbox}: Advisor mode is strictly read-only and never switches irrigation pumps or valves. Switch to Autopilot, Manual, or Standby first."
     },
     "irrigation_zone_not_found": {
       "message": "Irrigation zone {zone} was not found in {growbox}."
@@ -2303,11 +2303,11 @@
   "system_health": {
     "info": {
       "loaded_growboxes": "Loaded growboxes",
-      "autopilot_growboxes": "Growboxes in Autopilot",
-      "shared_lung_rooms": "Active Lung-Room arbiters",
+      "autopilot_growboxes": "Growboxes in active control (Autopilot / Manual)",
+      "shared_lung_rooms": "Active Lung Room controllers",
       "configured_irrigation_zones": "Configured irrigation zones",
       "active_safety_lockouts": "Active safety lockouts",
-      "degraded_sensor_zones": "Degraded sensor zones"
+      "degraded_sensor_zones": "Growboxes with degraded sensors"
     }
   }
 }

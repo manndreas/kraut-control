@@ -7,7 +7,7 @@ import { unsafeHTML } from "lit/directives/unsafe-html.js";
 
 export { CALCULATORS_TAB_STYLES as TAB_STYLES } from "./styles_calculators.ts";
 
-import { formatInteger } from "../../../shared/format.ts";
+import { formatInteger, isGermanLang } from "../../../shared/format.ts";
 import type { TentContext } from "../../../types.ts";
 import type { FieldGuideCalcController } from "../calc_controller.ts";
 import {
@@ -233,7 +233,7 @@ export function renderCalculatorsTab({
               id: "in-hours",
               outId: "out-hours",
               label: t.calc_hours,
-              valueText: `${fmtNum(inputs.hours, sep)} h`,
+              valueText: `${fmtNum(inputs.hours, sep)}${isGermanLang(loc.number_locale) ? "\u00a0Std." : " h"}`,
               value: inputs.hours,
               onInput: onNumInput("hours"),
               extra: html`

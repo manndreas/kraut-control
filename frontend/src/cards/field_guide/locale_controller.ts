@@ -206,7 +206,7 @@ export class FieldGuideLocaleController implements ReactiveController {
       .catch((err) => {
         if (this._disconnected || this._lang !== lang) return;
         this._failedKeys.add(key);
-        this._error = extractHaErrorMessage(err);
+        this._error = extractHaErrorMessage(err, undefined, lang);
         this._host.requestUpdate();
       });
   }

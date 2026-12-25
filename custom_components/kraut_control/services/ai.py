@@ -46,7 +46,7 @@ from ..const import (
     DOMAIN,
 )
 from ..coordinator import KrautControlCoordinator
-from ..i18n import normalize_language
+from ..i18n import normalize_language, t
 from ..identifiers import entry_display_name
 from ..media_source import (
     delete_ephemeral_ai_photo,
@@ -501,7 +501,9 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
                     raise
                 raw_data = ai_resp.get("data") if isinstance(ai_resp, dict) else None
                 analysis_text = (
-                    str(raw_data).strip() if raw_data is not None else "No AI response returned."
+                    str(raw_data).strip()
+                    if raw_data is not None
+                    else t(resolved_lang, "backend_widgets.ai_no_response")
                 )
                 # Drop camera from reported sections if dark-period guard or missing cam skipped it.
                 effective_sections = [

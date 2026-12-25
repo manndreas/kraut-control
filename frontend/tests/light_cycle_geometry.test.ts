@@ -554,7 +554,7 @@ describe("light_cycle/geometry formatting helpers", () => {
     expect(dawn.tags).toEqual(["Day period", "Sunrise", "Quiet hours"]);
 
     const dusk = describeTimelineMinute(1070, makePayload(), geom, "en");
-    expect(dusk.tags).toEqual(["Day period", "Sunset", "Pre-Dark Purge", "Quiet hours"]);
+    expect(dusk.tags).toEqual(["Day period", "Sunset", "Pre-dark purge", "Quiet hours"]);
 
     const nightProtected = describeTimelineMinute(
       1200,

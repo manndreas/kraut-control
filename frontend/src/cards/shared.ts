@@ -194,7 +194,11 @@ export async function callHaService(
     await hass.callWS(msg);
     return;
   }
-  throw new Error("Home Assistant service transport unavailable.");
+  throw new Error(
+    isGermanLang(resolveCardLang(hass))
+      ? "Home-Assistant-Diensttransport nicht verfügbar."
+      : "Home Assistant service transport unavailable.",
+  );
 }
 
 /** Escape a string value for safe interpolation into a CSS `[attr="..."]` selector. */

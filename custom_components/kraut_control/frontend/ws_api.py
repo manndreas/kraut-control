@@ -22,6 +22,7 @@ from ..const import (
     JOURNAL_TAG_AI_CHECK,
 )
 from ..engine import ACTION_HINT_CODE_SET
+from ..i18n import t
 from ..media_source import store_ephemeral_ai_photo, validate_image_magic_bytes
 from ..runs.snapshots import unique_run_media
 from ..settings_catalog import SettingValidationError
@@ -91,7 +92,7 @@ from .widgets import (
     build_settings_catalog_response,
     resolve_active_timelapse_rel_paths,
 )
-from .widgets.common import _loaded_entries, _resolve_entry_for_widget
+from .widgets.common import _loaded_entries, _resolve_entry_for_widget, resolve_widget_language
 
 _TICK_ONLY_TOPICS: frozenset[FrontendUpdateTopic] = frozenset({FRONTEND_TOPIC_TICK})
 _TICK_AND_JOURNAL_TOPICS: frozenset[FrontendUpdateTopic] = frozenset(
@@ -464,12 +465,15 @@ async def _ws_handle_ai_upload_photo(
     msg: dict[str, Any],
 ) -> None:
     """Store a temporary user photo in memory for one ``analyze_growbox`` call."""
-    raw_bytes, err_code, err_msg = await _decode_validated_base64_image(hass, msg.get("data"))
+    lang = resolve_widget_language(hass, opt_str(msg.get("language")))
+    raw_bytes, err_code, err_msg = await _decode_validated_base64_image(
+        hass, msg.get("data"), lang=lang
+    )
     if err_code is not None or raw_bytes is None:
         connection.send_error(
             msg["id"],
             err_code or "invalid_image_format",
-            err_msg or "Unsupported or oversized image (must be JPEG, PNG, or WebP <= 2 MB).",
+            err_msg or t(lang, "backend_widgets.errors.unsupported_or_oversized_image"),
         )
         return
     # Bind the ephemeral photo to the uploading HA user so other users cannot reference it.
@@ -485,7 +489,7 @@ async def _ws_handle_ai_upload_photo(
         connection.send_error(
             msg["id"],
             str(err),
-            "Unsupported or oversized image (must be JPEG, PNG, or WebP <= 2 MB).",
+            t(lang, "backend_widgets.errors.unsupported_or_oversized_image"),
         )
         return
     connection.send_result(
@@ -501,27 +505,29 @@ async def _ws_handle_ai_upload_photo(
 async def _decode_validated_base64_image(
     hass: HomeAssistant,
     raw_in: Any,
+    *,
+    lang: str = "en",
 ) -> tuple[bytes | None, str | None, str | None]:
     """Decode and validate one base64/data-URI image payload under ``AI_UPLOAD_MAX_BYTES``."""
     max_encoded = ((AI_UPLOAD_MAX_BYTES * 4) // 3) + 16
     if not isinstance(raw_in, str) or len(raw_in) > max_encoded + 128:
-        return None, "photo_size_exceeded", "Image exceeds the 2 MB upload limit."
+        return None, "photo_size_exceeded", t(lang, "backend_widgets.errors.image_too_large")
     raw_payload = raw_in.strip()
     if raw_payload.startswith("data:") and ";base64," in raw_payload:
         raw_payload = raw_payload.split(";base64,", 1)[1].strip()
     if not raw_payload or len(raw_payload) > max_encoded:
-        return None, "photo_size_exceeded", "Image exceeds the 2 MB upload limit."
+        return None, "photo_size_exceeded", t(lang, "backend_widgets.errors.image_too_large")
     try:
         raw_bytes = await hass.async_add_executor_job(_decode_base64_payload, raw_payload)
     except ValueError, binascii.Error:
-        return None, "invalid_base64", "Invalid base64 image payload."
+        return None, "invalid_base64", t(lang, "backend_widgets.errors.unsupported_image_format")
     if not raw_bytes or len(raw_bytes) > AI_UPLOAD_MAX_BYTES:
-        return None, "photo_size_exceeded", "Image exceeds the 2 MB upload limit."
+        return None, "photo_size_exceeded", t(lang, "backend_widgets.errors.image_too_large")
     if validate_image_magic_bytes(raw_bytes) is None:
         return (
             None,
             "invalid_image_format",
-            "Unsupported image format (must be JPEG, PNG, or WebP).",
+            t(lang, "backend_widgets.errors.unsupported_image_format"),
         )
     return raw_bytes, None, None
 
@@ -533,13 +539,18 @@ async def _ws_handle_save_ai_check_to_journal(
     msg: dict[str, Any],
 ) -> None:
     """Save an AI Grow Check result (and optional opt-in photos) as an ``ai_check`` journal entry."""
+    lang = resolve_widget_language(hass, opt_str(msg.get("language")))
     entry = _resolve_entry_for_widget(
         hass,
         growbox=opt_str(msg.get("growbox")),
         entity_id=opt_str(msg.get("entity_id")),
     )
     if entry is None:
-        connection.send_error(msg["id"], "growbox_not_found", "Growbox not found.")
+        connection.send_error(
+            msg["id"],
+            "growbox_not_found",
+            t(lang, "backend_widgets.errors.growbox_not_found"),
+        )
         return
 
     text = str(msg.get("text") or "").strip()
@@ -555,16 +566,18 @@ async def _ws_handle_save_ai_check_to_journal(
             connection.send_error(
                 msg["id"],
                 "photo_limit_exceeded",
-                f"At most {AI_UPLOAD_MAX_PHOTOS} uploaded photos can be saved per AI check.",
+                t(lang, "backend_widgets.errors.photo_limit_exceeded", max=AI_UPLOAD_MAX_PHOTOS),
             )
             return
         for raw_img in raw_uploads:
-            raw_bytes, err_code, err_msg = await _decode_validated_base64_image(hass, raw_img)
+            raw_bytes, err_code, err_msg = await _decode_validated_base64_image(
+                hass, raw_img, lang=lang
+            )
             if err_code is not None or raw_bytes is None:
                 connection.send_error(
                     msg["id"],
                     err_code or "invalid_image_format",
-                    err_msg or "Invalid uploaded image.",
+                    err_msg or t(lang, "backend_widgets.errors.unsupported_or_oversized_image"),
                 )
                 return
             decoded_uploads.append(raw_bytes)
@@ -608,12 +621,13 @@ async def _ws_handle_snooze_action_hint(
     msg: dict[str, Any],
 ) -> None:
     """Snooze or dismiss a live action hint for the resolved growbox."""
+    lang = resolve_widget_language(hass, opt_str(msg.get("language")))
     code = opt_str(msg.get("code"))
     if code is None or code not in ACTION_HINT_CODE_SET:
         connection.send_error(
             msg["id"],
             "invalid_action_hint_code",
-            "Unknown action hint code.",
+            t(lang, "backend_widgets.errors.unknown_action_hint"),
         )
         return
     entry = _resolve_entry_for_widget(
@@ -625,7 +639,7 @@ async def _ws_handle_snooze_action_hint(
         connection.send_error(
             msg["id"],
             "growbox_not_found",
-            "Growbox not found.",
+            t(lang, "backend_widgets.errors.growbox_not_found"),
         )
         return
     raw_mins = msg.get("snooze_minutes", DEFAULT_ACTION_HINT_SNOOZE_MINUTES)
@@ -668,6 +682,7 @@ async def _ws_handle_update_setting(
             reset=bool(msg.get("reset", False)),
             entry_id=opt_str(msg.get("entry_id")),
             growbox=opt_str(msg.get("growbox")),
+            language=opt_str(msg.get("language")),
         )
     except SettingValidationError as err:
         connection.send_error(msg["id"], err.code, err.message)
@@ -688,6 +703,7 @@ def _ws_handle_export_settings(
             hass,
             entry_id=opt_str(msg.get("entry_id")),
             growbox=opt_str(msg.get("growbox")),
+            language=opt_str(msg.get("language")),
         )
     except SettingValidationError as err:
         connection.send_error(msg["id"], err.code, err.message)
@@ -745,6 +761,7 @@ def register_ws_commands(hass: HomeAssistant) -> None:
             {
                 vol.Required("type"): WS_TYPE_AI_UPLOAD_PHOTO,
                 vol.Required("data"): str,
+                vol.Optional("language"): str,
             }
         ),
     )
@@ -762,6 +779,7 @@ def register_ws_commands(hass: HomeAssistant) -> None:
                 vol.Optional("entity_id"): str,
                 vol.Optional("attach_camera_snapshot"): bool,
                 vol.Optional("uploaded_photos"): [str],
+                vol.Optional("language"): str,
             }
         ),
     )
@@ -777,6 +795,7 @@ def register_ws_commands(hass: HomeAssistant) -> None:
                 vol.Optional("entity_id"): str,
                 vol.Optional("snooze_minutes"): int,
                 vol.Optional("dismiss"): bool,
+                vol.Optional("language"): str,
             }
         ),
     )
@@ -792,6 +811,7 @@ def register_ws_commands(hass: HomeAssistant) -> None:
                 vol.Optional("reset"): bool,
                 vol.Optional("entry_id"): str,
                 vol.Optional("growbox"): str,
+                vol.Optional("language"): str,
             }
         ),
     )
@@ -804,6 +824,7 @@ def register_ws_commands(hass: HomeAssistant) -> None:
                 vol.Required("type"): WS_TYPE_EXPORT_SETTINGS,
                 vol.Optional("entry_id"): str,
                 vol.Optional("growbox"): str,
+                vol.Optional("language"): str,
             }
         ),
     )

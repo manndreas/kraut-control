@@ -195,7 +195,7 @@ def _build_active_alerts(
             t_or(
                 resolved_lang,
                 "light_cycle.alert_light_leak",
-                "Lamp is ON during flowering dark period!",
+                "Lamp is on during flowering dark period!",
             )
             if snapshot.lamp_on_in_guarded_dark
             else ""

@@ -176,7 +176,7 @@ async def test_sidebar_dashboard_lifecycle_camera_card_and_lux_conversion(
     assert first_section_cards[-1].get("type") == "custom:kraut-control-nav-card"
     col3_cards = dash_cfg["views"][1]["sections"][2]["cards"]
     assert col3_cards[-2].get("type") == "heading"
-    assert col3_cards[-2].get("heading") == "Tent Camera"
+    assert col3_cards[-2].get("heading") == "Tent camera"
     assert col3_cards[-1].get("type") == "custom:kraut-control-camera-card"
     assert col3_cards[-1].get("show_header") is False
     assert col3_cards[-1].get("growbox") == "Cam Tent"
@@ -1002,13 +1002,13 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
     room_mold_alert = next(
         a
         for a in t1_status_card.get("alerts", [])
-        if a["entity"] == "binary_sensor.andis_room_room_mold_condensation_risk"
+        if a["entity"] == "binary_sensor.andis_room_condensation_mold_risk"
     )
     assert room_mold_alert["kind"] == "lung_room_mold_risk"
     assert room_mold_alert["severity"] == "error"
     assert room_mold_alert["navigation_path"] == "lung-rooms"
     assert all(
-        c.get("entity") != "binary_sensor.andis_room_room_mold_condensation_risk"
+        c.get("entity") != "binary_sensor.andis_room_condensation_mold_risk"
         for c in t1_cockpit_cards
     )
 
@@ -1133,12 +1133,12 @@ async def test_dashboard_12col_grid_alignment_and_lung_room_layout(
     assert energy_sec["cards"][0]["heading"] == "Energie & Kosten"
     _assert_pair_aligned(
         energy_sec["cards"],
-        "sensor.flower_box_grow_run_energy",
+        "sensor.flower_box_run_energy",
         "sensor.flower_box_lifetime_energy",
     )
     _assert_pair_aligned(
         energy_sec["cards"],
-        "sensor.flower_box_grow_run_electricity_cost",
+        "sensor.flower_box_run_electricity_cost",
         "sensor.flower_box_projected_run_electricity_cost",
     )
 
@@ -1146,18 +1146,16 @@ async def test_dashboard_12col_grid_alignment_and_lung_room_layout(
     # Room Tuning tiles live in Settings Hub instead, and 3rd window expands full-width
     assert len(room_view["sections"]) == 3
     room_by_heading = {sec["cards"][0]["heading"]: sec["cards"] for sec in room_view["sections"]}
-    assert list(room_by_heading) == ["Raum-Status", "Raumklima & Verlauf", "Aktivität"]
-    room_status_pos = _simulate_section_rows(room_by_heading["Raum-Status"])
+    assert list(room_by_heading) == ["Raumstatus", "Raumklima & Verlauf", "Aktivität"]
+    room_status_pos = _simulate_section_rows(room_by_heading["Raumstatus"])
     assert room_status_pos["binary_sensor.balcony_door"][2] == 12
     assert any(
         c.get("type") == "custom:kraut-control-actuators-card"
-        for c in room_by_heading["Raum-Status"]
+        for c in room_by_heading["Raumstatus"]
     )
     room_all_cards = [c for sec in room_view["sections"] for c in sec["cards"]]
     assert all(c.get("heading") != "Raum-Feintuning" for c in room_all_cards)
-    assert all(
-        c.get("entity") != "number.andis_room_room_mold_ceiling_max_rh" for c in room_all_cards
-    )
+    assert all(c.get("entity") != "number.andis_room_mold_ceiling_max_rh" for c in room_all_cards)
 
     assert await hass.config_entries.async_unload(t1.entry_id)
     assert await hass.config_entries.async_unload(t2.entry_id)
@@ -2135,7 +2133,7 @@ async def test_dashboard_column_rebalancing_topologies_and_edge_branches(
         for c in view_ll_cam["sections"][1]["cards"]
     )
     assert view_ll_cam["sections"][2]["cards"][0]["type"] == "heading"
-    assert view_ll_cam["sections"][2]["cards"][0]["heading"] == "Tent Camera"
+    assert view_ll_cam["sections"][2]["cards"][0]["heading"] == "Tent camera"
     assert view_ll_cam["sections"][2]["cards"][-1]["type"] == "custom:kraut-control-camera-card"
     assert view_ll_cam["sections"][2]["cards"][-1]["show_header"] is False
 

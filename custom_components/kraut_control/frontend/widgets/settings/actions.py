@@ -13,7 +13,7 @@ from ....coercion import safe_float
 from ....const import CONF_PPFD_SENSOR
 from ....coordinator.config import update_entry_in_place
 from ....engine import LightIntensityMode
-from ....i18n import format_unit, t_section
+from ....i18n import format_unit, t, t_section
 from ....identifiers import entry_display_name
 from ....models import KrautControlConfigEntry
 from ....settings_catalog import (
@@ -112,6 +112,8 @@ def _check_entry_preconditions(
     entry: KrautControlConfigEntry,
     key: str,
     value: SettingScalarValue,
+    *,
+    lang: str = "en",
 ) -> None:
     """Enforce cross-field hardware preconditions shared with OptionsFlow."""
     if (
@@ -121,7 +123,7 @@ def _check_entry_preconditions(
     ):
         raise SettingValidationError(
             "camera_required_for_snapshots",
-            "Configure a tent camera before enabling daily snapshots.",
+            t(lang, "backend_widgets.errors.camera_required_for_snapshots"),
         )
     if (
         key == "light_intensity_mode"
@@ -130,7 +132,7 @@ def _check_entry_preconditions(
     ):
         raise SettingValidationError(
             "ppfd_sensor_required",
-            "Configure a PPFD/Lux sensor before enabling PPFD target mode.",
+            t(lang, "backend_widgets.errors.ppfd_sensor_required"),
         )
 
 
@@ -150,25 +152,33 @@ async def async_update_setting_action(
     reset: bool = False,
     entry_id: str | None = None,
     growbox: str | None = None,
+    language: str | None = None,
 ) -> SettingsUpdateResultPayload:
     """Validate and persist a single scalar setting change for ``kraut_control/update_setting``."""
+    resolved_lang = resolve_widget_language(hass, language)
     defn = SETTING_DEFINITIONS_BY_KEY.get(key)
     if defn is None:
         raise SettingValidationError("unknown_setting", f"Unknown setting '{key}'.")
     spec = defn.value_spec
     if spec is None:
         raise SettingValidationError(
-            "not_editable", f"Setting '{key}' must be changed in the Home Assistant flow."
+            "not_editable",
+            t(resolved_lang, "backend_widgets.errors.must_edit_in_ha_flow", key=key),
         )
 
     validated = (
-        validate_setting_value(key, spec.default) if reset else validate_setting_value(key, value)
+        validate_setting_value(key, spec.default, language=resolved_lang)
+        if reset
+        else validate_setting_value(key, value, language=resolved_lang)
     )
 
     if spec.scope == "global":
         loaded = _loaded_entries(hass)
         if not loaded:
-            raise SettingValidationError("growbox_not_found", "No loaded KrautControl growbox.")
+            raise SettingValidationError(
+                "growbox_not_found",
+                t(resolved_lang, "backend_widgets.errors.no_loaded_growbox"),
+            )
         for item in loaded:
             update_entry_in_place(
                 hass,
@@ -189,13 +199,17 @@ async def async_update_setting_action(
 
     entry = resolve_target_entry(hass, entry_id=entry_id, growbox=growbox)
     if entry is None:
-        raise SettingValidationError("growbox_not_found", "Growbox not found.")
+        raise SettingValidationError(
+            "growbox_not_found",
+            t(resolved_lang, "backend_widgets.errors.growbox_not_found"),
+        )
 
     coord = entry.runtime_data.coordinator
     if spec.scope == "lung_room":
         if coord.lung_room_subentry is None:
             raise SettingValidationError(
-                "lung_room_not_configured", "No Lung Room configured for this growbox."
+                "lung_room_not_configured",
+                t(resolved_lang, "backend_widgets.errors.lung_room_not_configured"),
             )
         lr_val: float | bool = validated if isinstance(validated, bool) else float(validated)
         await coord.async_update_lung_room_setting(spec.option_key, lr_val)
@@ -208,7 +222,7 @@ async def async_update_setting_action(
             "reloaded": False,
         }
 
-    _check_entry_preconditions(entry, key, validated)
+    _check_entry_preconditions(entry, key, validated, lang=resolved_lang)
     unset_key = spec.unset_on_default and (reset or is_setting_equal(spec, validated, spec.default))
 
     if defn.requires_reload:
@@ -242,11 +256,16 @@ def build_export_settings_response(
     *,
     entry_id: str | None = None,
     growbox: str | None = None,
+    language: str | None = None,
 ) -> SettingsExportPayload:
     """Export pure scalar growbox settings (excluding all entity IDs and PII)."""
     entry = resolve_target_entry(hass, entry_id=entry_id, growbox=growbox)
     if entry is None:
-        raise SettingValidationError("growbox_not_found", "Growbox not found.")
+        resolved_lang = resolve_widget_language(hass, language)
+        raise SettingValidationError(
+            "growbox_not_found",
+            t(resolved_lang, "backend_widgets.errors.growbox_not_found"),
+        )
 
     diff: dict[str, SettingScalarValue] = {}
     all_settings: dict[str, SettingScalarValue] = {}
@@ -313,8 +332,8 @@ def _plan_import_changes(
         spec = defn.value_spec
         assert spec is not None
         try:
-            validated = validate_setting_value(key, raw_val)
-            _check_entry_preconditions(entry, key, validated)
+            validated = validate_setting_value(key, raw_val, language=lang)
+            _check_entry_preconditions(entry, key, validated, lang=lang)
         except SettingValidationError as err:
             invalid_keys[key] = err.code
             continue
@@ -384,11 +403,14 @@ async def async_import_settings_action(
     language: str | None = None,
 ) -> SettingsImportResultPayload:
     """Validate, preview, or atomically apply imported scalar growbox settings."""
+    resolved_lang = resolve_widget_language(hass, language)
     entry = resolve_target_entry(hass, entry_id=entry_id, growbox=growbox)
     if entry is None:
-        raise SettingValidationError("growbox_not_found", "Growbox not found.")
+        raise SettingValidationError(
+            "growbox_not_found",
+            t(resolved_lang, "backend_widgets.errors.growbox_not_found"),
+        )
 
-    resolved_lang = resolve_widget_language(hass, language)
     hub = t_section(resolved_lang, "settings_hub")
     currency = str(getattr(hass.config, "currency", None) or "EUR")
 

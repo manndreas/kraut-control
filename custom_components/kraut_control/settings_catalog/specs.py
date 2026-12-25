@@ -185,7 +185,7 @@ GROWBOX_GROUP_SPECS: Final[tuple[SettingGroupSpec, ...]] = (
     SettingGroupSpec(key="curing", icon="mdi:jar-outline", optional=True),
     SettingGroupSpec(key="device_wiring", icon="mdi:connection", optional=True),
     SettingGroupSpec(key="auxiliary_safety", icon="mdi:shield-check-outline", optional=False),
-    SettingGroupSpec(key="camera_export", icon="mdi:camera-outline", optional=True),
+    SettingGroupSpec(key="camera_export", icon="mdi:camera-outline", optional=False),
 )
 
 VALID_GROUP_KEYS: Final[frozenset[str]] = frozenset(spec.key for spec in GROWBOX_GROUP_SPECS)

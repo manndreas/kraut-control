@@ -72,12 +72,13 @@ def _append_run_summary_table(lines: list[str], run: Mapping[str, Any]) -> None:
     if run.get("drying_days") is not None:
         dry_kwh = run.get("drying_energy_kwh")
         dry_extra = f" ({dry_kwh} kWh)" if dry_kwh is not None else ""
-        lines.append(f"| Drying | {run['drying_days']} days{dry_extra} |")
+        day_word = "day" if run["drying_days"] == 1 else "days"
+        lines.append(f"| Drying | {run['drying_days']} {day_word}{dry_extra} |")
     if run.get("total_energy_kwh") is not None:
         lines.append(f"| Energy | {run['total_energy_kwh']} kWh |")
-    if run.get("estimated_cost") is not None:
+    if (cost_val := strict_finite_float(run.get("estimated_cost"))) is not None:
         curr = run.get("currency") or ""
-        lines.append(f"| Estimated cost | {run['estimated_cost']} {curr}".rstrip() + " |")
+        lines.append(f"| Estimated cost | {cost_val:.2f} {curr}".rstrip() + " |")
     if run.get("dry_yield_grams") is not None:
         g_kwh = run.get("yield_grams_per_kwh")
         eff_extra = f" ({g_kwh} g/kWh)" if g_kwh is not None else ""
@@ -113,7 +114,8 @@ def _fmt_period_cell(
 def _fmt_signed_delta(value: Any) -> str:
     if (num := strict_finite_float(value)) is None:
         return "—"
-    return f"{num:+.2f}"
+    formatted = f"{num:+.2f}"
+    return f"−{formatted[1:]}" if formatted.startswith("-") else formatted
 
 
 def _append_day_night_summary_table(
@@ -168,7 +170,7 @@ def _append_run_phases_and_stats(lines: list[str], run: Mapping[str, Any]) -> No
             lines.append(
                 f"| `{ph['phase']}` | `{ph.get('started_at') or ''}` | "
                 f"`{ph.get('ended_at') or 'active'}` | "
-                f"{ph.get('duration_days') if ph.get('duration_days') is not None else ''} | "
+                f"{_fmt_opt(ph.get('duration_days'))} | "
                 f"{recipe_cell} |"
             )
         lines.append("")
@@ -423,7 +425,7 @@ def format_export_markdown(
         )
         stats_warning = gb_export.get("statistics_warning")
         if isinstance(stats_warning, str) and stats_warning.strip():
-            lines.extend([f"> **Recorder Statistics Note:** {_md_inline(stats_warning)}", ""])
+            lines.extend([f"> **Recorder statistics note:** {_md_inline(stats_warning)}", ""])
 
         for run in gb_export.get("runs", ()):
             heading_name = _md_inline(run.get("display_name") or run_display_name(run, lang="en"))

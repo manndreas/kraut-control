@@ -162,7 +162,7 @@ time:
    Organizes custom phase profiles into core metadata (name, base phase,
    photoperiod, and nominal **target grow-light intensity (`%`)**) plus
    grouped **Temperatures (day & night)** and **Humidity & Leaf VPD** sections.
-4. **Add Curing Jar / Bag (`0..N` per growbox):**
+4. **Add Curing container (`0..N` per growbox):**
    Monitors wireless/BLE hygrometers (plus an optional jar temperature probe)
    inside curing jars or Grove Bags with a configurable burp threshold (default
    `64% RH`). See [Drying & Curing Guide](./DRYING_AND_CURING.md).
@@ -235,11 +235,6 @@ time:
     > (Still Image URL `http://<go2rtc-host>:1984/api/frame.jpeg?src=<stream_name>`,
     > Stream Source URL `rtsp://<go2rtc-host>:8554/<stream_name>`) as **Tent
     > camera** and switch **Dashboard camera view mode** to `live`.
-  - **Manage Grow Run (Finish / Start New):** Guided dialogs to finish the
-    active run into Drying/Curing (with optional harvest notes, dry yield, and
-    immediate report export) or start a new grow run with run/strain name,
-    genetics (`Photoperiod` / `Autoflower`), starting phase, phase day, and
-    operating mode.
 
 ## Screenshots
 

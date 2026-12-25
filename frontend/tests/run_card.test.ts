@@ -531,12 +531,12 @@ test("run-card handles push updates, overdue AKF alert, warmup/singular DE copy,
   assert.ok((root.textContent || "").includes("Erholt sich"));
   assert.ok(!(root.textContent || "").includes("Im Zielband"));
   // Overview energy teaser displays German warmup copy
-  assert.ok((root.textContent || "").includes("In ~16 h"));
-  // Switch to Energy tab to verify 24-h-Datenbasis & summed static wattage pill
+  assert.ok((root.textContent || "").includes("In ~16\u00a0Std."));
+  // Switch to Energy tab to verify 24-Stunden-Basis & summed static wattage pill
   root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
   await settle(card);
-  assert.ok((root.textContent || "").includes("In ~16 h"));
-  assert.ok((root.textContent || "").includes("24-h-Datenbasis"));
+  assert.ok((root.textContent || "").includes("In ~16\u00a0Std."));
+  assert.ok((root.textContent || "").includes("24-Stunden-Basis"));
   assert.equal(root.querySelector('[data-live-power="true"]')?.tagName, "SPAN");
   // Overdue AKF alert stays pinned inside the persistent live region without duplicate nested roles
   const akfLive = root.querySelector(".kc-live-region");
@@ -584,7 +584,7 @@ test("run-card handles push updates, overdue AKF alert, warmup/singular DE copy,
   await settle(card);
   root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
   await settle(card);
-  assert.ok((root.textContent || "").includes("~1 Tag"));
+  assert.ok((root.textContent || "").includes("~1\u00a0Tag"));
 
   // Push curing phase -> Endstand on Energy tab & overview hides finish/AKF and promotes New run
   pushRef.cb?.(
@@ -1171,7 +1171,7 @@ test("run-card renders phase-aware forecast range, method tooltip, and role ener
 
   const roleBlock = root.querySelector('[data-energy-roles="true"]');
   assert.ok(roleBlock);
-  assert.ok((roleBlock.textContent || "").includes("Where does my power go?"));
+  assert.ok((roleBlock.textContent || "").includes("Power breakdown by device"));
   assert.ok((roleBlock.textContent || "").includes("Grow light"));
   assert.ok((roleBlock.textContent || "").includes("75%"));
   assert.equal(roleBlock.querySelectorAll(".run-role-seg").length, 3);
@@ -1625,7 +1625,7 @@ describe("run-card hardening, form ARIA, focus management, and edge cases", () =
   };
 
   test("formats sub-1% role percentages and validates strict harvest target day bounds", () => {
-    assert.equal(formatRolePercent(0.2, "en"), "<1%");
+    assert.equal(formatRolePercent(0.2, "en"), "< 1%");
     assert.equal(formatRolePercent(0.2, "de"), "< 1\u00a0%");
     assert.equal(formatRolePercent(14.6, "en"), "15%");
     assert.equal(formatRolePercent(14.6, "de"), "15\u00a0%");
@@ -1657,18 +1657,18 @@ describe("run-card hardening, form ARIA, focus management, and edge cases", () =
     // Empty title attributes are omitted (no title="")
     assert.equal(root.querySelector(".run-phase-pill")?.hasAttribute("title"), false);
 
-    // Check Energy tab: role breakdown hides 0% entries and displays <1% for 0.3% slice
+    // Check Energy tab: role breakdown hides 0% entries and displays < 1% for 0.3% slice
     root.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')!.click();
     await settle(card);
     assert.equal(root.querySelector('[data-kpi="run_energy"]')?.hasAttribute("title"), false);
     assert.equal(root.querySelector('[data-energy-role="other"]'), null);
     assert.ok(
       (root.querySelector('[data-energy-role="circulation_fan"]')?.textContent || "").includes(
-        "<1%",
+        "< 1%",
       ),
     );
     assert.ok(
-      (root.querySelector(".run-role-bar")?.getAttribute("aria-label") || "").includes("<1%"),
+      (root.querySelector(".run-role-bar")?.getAttribute("aria-label") || "").includes("< 1%"),
     );
 
     // Switch to Plan & Harvest tab via initial_tab display-only setConfig (zero WS refetch)

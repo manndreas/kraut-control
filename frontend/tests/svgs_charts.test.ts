@@ -109,7 +109,7 @@ test("SVG chart helpers render valid accessible charts for all 4 visualizations"
     live: makeLive({ vpd: 1.3 }),
     t: enLocale.ui,
   });
-  assert.ok(enPhaseSvg.includes("Early Flower"));
+  assert.ok(enPhaseSvg.includes("Early flower"));
 
   const vpdMap = renderVpdHeatmapSvg({
     airTemp: 25,
@@ -389,7 +389,7 @@ test("chart helpers cover empty inputs, default labels, activeEntries, threshold
   const vwcNoActive = renderSubstrateVwcChartSvg({
     substrates: [FALLBACK_SUBSTRATES[0]],
   });
-  assert.ok(vwcNoActive.includes("Standard Soil"));
+  assert.ok(vwcNoActive.includes("Standard soil"));
 });
 
 test("Handbook SVGs stay in sync with FALLBACK_PHASES/SUBSTRATES and DLI clipPath IDs are unique", () => {

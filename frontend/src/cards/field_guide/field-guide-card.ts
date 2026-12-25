@@ -202,6 +202,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._aiCtrl = new FieldGuideAiController(this, {
       getHass: () => this._hydration.hass,
       getLocale: () => this._localeCtrl.data(),
+      getLang: () => this._localeCtrl.lang,
       persistSession: () => this._persistSessionState(),
     });
     this._calcCtrl = new FieldGuideCalcController(this, {
@@ -456,7 +457,7 @@ export class KrautControlFieldGuideCard extends LitElement {
         return mod as FieldGuideTabModuleMap[K];
       })
       .catch((err: unknown) => {
-        this._tabErrors.set(tab, extractHaErrorMessage(err));
+        this._tabErrors.set(tab, extractHaErrorMessage(err, undefined, this._localeCtrl.lang));
         if (!this._hydration.disconnected) this._tabLoadTick += 1;
         return null;
       });

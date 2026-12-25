@@ -218,6 +218,7 @@ export class KrautControlJournalCard extends LitElement {
       getHass: () => this._widget.hass,
       getPayload: () => this._widget.data,
       getFallbackEntity: () => this._config.entity,
+      getLang: () => this._resolvedLang(),
       getLabels: () => this._labels(),
       getActionGen: () => this._actionGen,
       isActiveMutationTarget: (runSelector, actionGen) =>
@@ -232,6 +233,7 @@ export class KrautControlJournalCard extends LitElement {
       getHass: () => this._widget.hass,
       getPayload: () => this._widget.data,
       getFallbackEntity: () => this._config.entity,
+      getLang: () => this._resolvedLang(),
       getLabels: () => this._labels(),
       getActionGen: () => this._actionGen,
       isActiveMutationTarget: (runSelector, actionGen) =>

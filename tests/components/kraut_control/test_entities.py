@@ -550,10 +550,10 @@ async def test_multi_tent_shared_lung_room_custom_recipe_and_curing_jar_entities
         await coord_a.async_select_phase_option("recipe:non_existent")
 
     # Jar RH 67.2% >= 64.0% threshold raises the burp alert
-    burp_state = hass.states.get("binary_sensor.jar_1_haze_burp_jar_needed")
+    burp_state = hass.states.get("binary_sensor.jar_1_haze_burp_needed")
     assert burp_state is not None
     assert burp_state.state == "on"
-    jar_rh_state = hass.states.get("sensor.jar_1_haze_jar_humidity")
+    jar_rh_state = hass.states.get("sensor.jar_1_haze_humidity")
     assert jar_rh_state is not None
     assert float(jar_rh_state.state) == pytest.approx(67.2)
 
@@ -1008,7 +1008,7 @@ async def test_honest_dli_dimmer_gating_friendly_overrides_and_fault_summary(
 
     # On/Off light without PPFD sensor or calibrated nominal PPFD: NO DLI, NO inspection_dim
     assert hass.states.get("sensor.dli_tent_daily_light_integral_dli") is None
-    assert hass.states.get("switch.dli_tent_tending_inspection_dim") is None
+    assert hass.states.get("switch.dli_tent_tending_light_dimming") is None
 
     # Seedling at 46% RH without humidifier reports out_of_range with translated status_reason
     orig_lang = hass.config.language
@@ -1276,10 +1276,10 @@ async def test_recorder_hygiene_lts_counters_and_offline_problem_states(
         require_state(hass, "sensor.r6_bed_daily_irrigation_runtime").attributes["state_class"]
         == SensorStateClass.TOTAL_INCREASING
     )
-    run_energy_st = require_state(hass, "sensor.r6_guard_tent_grow_run_energy")
+    run_energy_st = require_state(hass, "sensor.r6_guard_tent_run_energy")
     assert run_energy_st.attributes["state_class"] == SensorStateClass.TOTAL
     assert run_energy_st.attributes["last_reset"] is not None
-    run_cost_st = require_state(hass, "sensor.r6_guard_tent_grow_run_electricity_cost")
+    run_cost_st = require_state(hass, "sensor.r6_guard_tent_run_electricity_cost")
     assert run_cost_st.attributes["state_class"] == SensorStateClass.TOTAL
     assert run_cost_st.attributes["last_reset"] == run_energy_st.attributes["last_reset"]
 
@@ -1304,10 +1304,10 @@ async def test_recorder_hygiene_lts_counters_and_offline_problem_states(
     assert require_state(hass, "binary_sensor.r6_guard_tent_condensation_mold_risk").state == (
         "unknown"
     )
-    assert require_state(hass, "binary_sensor.r6_lung_room_room_mold_condensation_risk").state == (
+    assert require_state(hass, "binary_sensor.r6_lung_room_condensation_mold_risk").state == (
         "unknown"
     )
-    assert require_state(hass, "binary_sensor.r6_jar_burp_jar_needed").state == "unknown"
+    assert require_state(hass, "binary_sensor.r6_jar_burp_needed").state == "unknown"
     assert require_state(hass, "binary_sensor.r6_bed_reservoir_ec_ph_temp_drift").state == "unknown"
 
     # Missing zone/jar runtime returns None (unknown) on subentry binary sensors
@@ -1318,7 +1318,7 @@ async def test_recorder_hygiene_lts_counters_and_offline_problem_states(
         snapshot=_replace(orig_coord_data.snapshot, curing_containers=()),
     )
     coord.async_update_listeners()
-    assert require_state(hass, "binary_sensor.r6_jar_burp_jar_needed").state == "unknown"
+    assert require_state(hass, "binary_sensor.r6_jar_burp_needed").state == "unknown"
     assert require_state(hass, "binary_sensor.r6_bed_irrigation_safety_lockout").state == "unknown"
     assert require_state(hass, "binary_sensor.r6_bed_reservoir_ec_ph_temp_drift").state == "unknown"
     coord.data = orig_coord_data
@@ -1665,7 +1665,7 @@ async def test_number_energy_cost_and_climate_nan_and_mode_hardening(
     assert float(day_off_st.state) == pytest.approx(0.0)
     night_off_st = require_state(hass, "number.r6_binary_tent_night_temperature_offset")
     assert float(night_off_st.state) == pytest.approx(0.0)
-    lung_rh_st = require_state(hass, "number.passive_room_room_mold_ceiling_max_rh")
+    lung_rh_st = require_state(hass, "number.passive_room_mold_ceiling_max_rh")
     assert float(lung_rh_st.state) == pytest.approx(62.0)
 
     # NumberEntity rejects NaN/inf/bool and clamps out-of-range values
@@ -1684,14 +1684,14 @@ async def test_number_energy_cost_and_climate_nan_and_mode_hardening(
     ) == pytest.approx(5.0)
 
     lung_num_ent = hass.data["entity_components"]["number"].get_entity(
-        "number.passive_room_room_mold_ceiling_max_rh"
+        "number.passive_room_mold_ceiling_max_rh"
     )
     assert lung_num_ent is not None
     with pytest.raises(ServiceValidationError):
         await lung_num_ent.async_set_native_value(float("inf"))
     await lung_num_ent.async_set_native_value(10.0)
     assert float(
-        require_state(hass, "number.passive_room_room_mold_ceiling_max_rh").state
+        require_state(hass, "number.passive_room_mold_ceiling_max_rh").state
     ) == pytest.approx(45.0)
 
     # LifetimeEnergySensor ignores NaN / negative / bool restored values
@@ -1829,7 +1829,7 @@ async def test_quiet_hours_schedule_switch_attributes_and_light_cycle_active_now
     assert tent_sw.attributes["quiet_hours_end"] == "07:00"
     assert tent_sw.attributes["quiet_hours_active_now"] is True
 
-    room_sw = require_state(hass, "switch.quiet_room_room_quiet_hours_schedule")
+    room_sw = require_state(hass, "switch.quiet_room_quiet_hours_schedule")
     assert room_sw.state == "on"
     assert room_sw.attributes["quiet_hours_start"] == "23:00"
     assert room_sw.attributes["quiet_hours_end"] == "06:30"
@@ -1845,7 +1845,7 @@ async def test_quiet_hours_schedule_switch_attributes_and_light_cycle_active_now
 
     tent_sw_day = require_state(hass, "switch.quiet_tent_quiet_hours_schedule")
     assert tent_sw_day.attributes["quiet_hours_active_now"] is False
-    room_sw_day = require_state(hass, "switch.quiet_room_room_quiet_hours_schedule")
+    room_sw_day = require_state(hass, "switch.quiet_room_quiet_hours_schedule")
     assert room_sw_day.attributes["quiet_hours_active_now"] is False
 
     lc_day = build_light_cycle_response(hass, growbox="Quiet Tent", language="en")

@@ -10,7 +10,7 @@ Everything happening above the pot mirrors what happens below it. A vibrant, whi
 > **At a Glance (TL;DR)**
 >
 > - **Match substrate to your schedule:** **Standard Soil** or **Living Soil** is forgiving and low-frequency; **Coco** delivers hydro-level growth if you enjoy precision (or automated drip irrigation).
-> - **Roots breathe oxygen:** "Overwatering" is almost always watering too *frequently*, not giving too much water in a single session.
+> - **Roots breathe oxygen:** “Overwatering” is almost always watering too *frequently*, not giving too much water in a single session.
 > - Keep root-zone and reservoir water temperatures around **`18–22 °C`** (`16–24 °C` outer bounds) for high dissolved oxygen and zero *Pythium* root rot (Sutton et al., 2006; Marschner, 2012).
 
 ## On This Page
@@ -26,12 +26,12 @@ Everything happening above the pot mirrors what happens below it. A vibrant, whi
 
 ## How to Choose the Right Substrate
 
-There is no single "best" substrate — only the best match for how often you want to water and how tightly you want to steer nutrition:
+There is no single “best” substrate — only the best match for how often you want to water and how tightly you want to steer nutrition:
 
 | Substrate | Watering Rhythm | Target pH | Forgiveness | Best Suited For |
 | --- | --- | --- | --- | --- |
 | **Standard Potting Soil (Peat / Light-Mix)** | Every `2–4 days` (wet-to-dry cycles, `32–62% VWC`) | `6.0–6.8` | **High** — buffers pH and mild feeding errors | **First-time growers** and low-tech manual watering. Add `20–30%` perlite if your soil compacts easily. |
-| **Living Soil (Organic Super-Soil)** | Steady moisture (`45–60% VWC`), **no runoff** | `6.2–6.8` *(microbes self-buffer)* | **Very High** in large pots (`>= 20–40 L`) | Water-only simplicity and rich terpene expression. Never let the top layer dry hydrophobic; slower to correct sudden deficiencies. |
+| **Living Soil (Organic Super-Soil)** | Steady moisture (`45–60% VWC`), **no runoff** | `6.2–6.8` *(microbes self-buffer)* | **Very High** in large pots (`≥ 20–40 L`) | Water-only simplicity and rich terpene expression. Never let the top layer dry hydrophobic; slower to correct sudden deficiencies. |
 | **Coco Coir (`70/30` Coco / Perlite)** | Daily or multi-pulse (`35–68% VWC`), `10–20%` runoff | `5.6–6.2` | **Moderate** — substrate-based drain-to-waste hydro | Fast growth, high root oxygen, and **automated drip irrigation**. Needs buffered Ca/Mg and an EC/pH meter. |
 | **Rockwool / Clay Pebbles (Substrate Hydro)** | Multi-pulse drip or ebb-and-flow | `5.5–6.0` | **Low** — zero buffering, instant root response | Experienced growers running tight P1/P2/P3 crop steering. |
 | **DWC / RDWC (True Water Culture)** | **Substrateless** — roots suspended in aerated tank (no dryback) | `5.5–6.0` | **Low** — 24/7 air pump & water temp (`18–20 °C`) critical | Maximum speed with zero soil disposal; requires light-tight reservoir, strong airstones, and power backup. |
@@ -82,7 +82,7 @@ Controlled flowering dryback improves root oxygenation and has been shown in con
 **Dryback** is the percentage drop in Volumetric Water Content (`VWC`) between irrigation cycles. Especially in Coco and Rockwool, steering dryback shapes hormone signaling:
 
 ```text
-Lights ON ──[Delay 30–90m]──▶ P1 Ramp (Small Pulses) ──▶ P2 Maintenance ──[Cutoff 2–3h before dark]──▶ P3 Overnight Dryback
+Lights ON ──[Delay 30–90 min]──▶ P1 Ramp (Small Pulses) ──▶ P2 Maintenance ──[Cutoff 2–3 h before dark]──▶ P3 Overnight Dryback
 ```
 
 - **Vegetative steering (higher VWC, gentle `10–15%` drybacks, moderate EC):** Signals abundant water — promotes vigorous root, stem, and leaf expansion.
@@ -93,12 +93,12 @@ Lights ON ──[Delay 30–90m]──▶ P1 Ramp (Small Pulses) ──▶ P2 Ma
 
 | Preset (UI Selector) | Veg VWC Band | Flower VWC Band | Pulse / Soak | Post-Lights-On Delay | Pre-Lights-Off Cutoff |
 | --- | --- | --- | --- | --- | --- |
-| **Standard Soil / Peat Mix** | `38–62%` | `32–58%` | `20 s` / `5 min` | `30 min` | `120 min` |
-| **Living Soil / Organic Bed** | `48–60%` | `45–56%` | `15 s` / `8 min` | `30 min` | `150 min` |
-| **Coco Coir / Rockwool (Crop Steering)** | `50–68%` | `35–62%` | `12 s` / `4 min` | `90 min` | `180 min` |
+| **Standard soil** | `38–62%` | `32–58%` | `20 s` / `5 min` | `30 min` | `120 min` |
+| **Living Soil** | `48–60%` | `45–56%` | `15 s` / `8 min` | `30 min` | `150 min` |
+| **Coco / rockwool (crop steering)** | `50–68%` | `35–62%` | `12 s` / `4 min` | `90 min` | `180 min` |
 
 > [!IMPORTANT]
-> **Check Soil-Probe Calibration & Field Capacity First:** Budget capacitive DIY probes (ESPHome/Zigbee) often report relative `%` rather than calibrated TDR/FDR `VWC %`. Likewise, saturated stonewool holds `75–85% VWC`, whereas airy `70/30` Coco/Perlite in a fabric pot often hits full field capacity at **`50–60% VWC`** after draining. Check your probe's reading `30 minutes` after a full saturation soak and calibrate it — or set a per-zone **Custom VWC band** (`5–95%`, at least `3%` spread) inside the Irrigation Zone subentry — so the upper band is physically reachable; otherwise pulses drain straight out the bottom and trip the `ΔVWC` safety guard (`locked_no_moisture_response`). *(In substrateless DWC/RDWC water culture, skip pulse valves and use KrautControl's read-only reservoir `EC`, `pH`, and `water_temperature` drift monitoring instead.)*
+> **Check Soil-Probe Calibration & Field Capacity First:** Budget capacitive DIY probes (ESPHome/Zigbee) often report relative `%` rather than calibrated TDR/FDR `VWC (%)`. Likewise, saturated stonewool holds `75–85% VWC`, whereas airy `70/30` Coco/Perlite in a fabric pot often hits full field capacity at **`50–60% VWC`** after draining. Check your probe's reading `30 minutes` after a full saturation soak and calibrate it — or set a per-zone **Custom VWC band** (`5–95%`, at least `3%` spread) inside the Irrigation Zone subentry — so the upper band is physically reachable; otherwise pulses drain straight out the bottom and trip the `ΔVWC` safety guard (`locked_no_moisture_response`). *(In substrateless DWC/RDWC water culture, skip pulse valves and use KrautControl's read-only reservoir `EC`, `pH`, and water-temperature drift monitoring instead.)*
 
 ## Root-Zone Temperature
 
@@ -109,7 +109,7 @@ Keep pots and irrigation reservoirs in the **`18–22 °C`** sweet spot:
 
 ## How KrautControl Helps
 
-- **Pulse & Soak Autopilot & Multi-Plant Zones:** Delivers short pulses separated by soak pauses strictly inside your daytime steering window (never watering in the dark) to prevent channeling and runoff floods — with `1..N` independent zones per growbox (each bound to its own pump or solenoid valve) and optional per-zone **Custom VWC band** overrides for mixed pot sizes or probes with differing calibrations.
+- **Pulse & Soak Autopilot & Multi-Plant Zones:** Delivers short pulses separated by soak pauses strictly inside your daytime steering window (never watering in the dark) to prevent channeling and runoff floods — with `1..N` independent zones per Growbox (each bound to its own pump or solenoid valve) and optional per-zone **Custom VWC band** overrides for mixed pot sizes or probes with differing calibrations.
 - **5-Layer Flood & Hardware Safety:** Combines floor-leak shutoff (`P0`), empty-reservoir / dry-run pump detection, pulse runtime watchdogs, reboot-persisted daily caps, and closed-loop `ΔVWC` verification (catching slipped drippers or dislodged probes automatically).
 - **Reservoir Drift Alerts:** Tracks optional EC (`0.4–3.2 mS/cm`), pH (`5.4–6.8`), and water temperature (`16–24 °C`) probes with automatic drift warnings.
 
@@ -117,7 +117,7 @@ Keep pots and irrigation reservoirs in the **`18–22 °C`** sweet spot:
 
 - Raviv, M., Lieth, J. H., & Bar-Tal, A. (Eds.). (2019). *Soilless Culture: Theory and Practice* (2nd ed.). Academic Press. *(Air-filled porosity, hydraulic conductivity, cation exchange in coco/peat/rockwool, and pulse fertigation steering.)*
 - Marschner, P. (Ed.). (2012). *Marschner's Mineral Nutrition of Higher Plants* (3rd ed.). Academic Press. *(Root respiration, hypoxia effects on mineral uptake, rhizosphere buffering, and root-zone temperature physiology.)*
-- Sutton, J. C., Sopher, C. R., Owen-Going, T. N., Liu, W., Grodzinski, B., Hall, J. C., & Benchimol, R. L. (2006). *Etiology and epidemiology of Pythium root rot in hydroponic crops: current knowledge and perspectives*. Summa Phytopathologica, 32(4), 307–321. DOI: [10.1590/S0100-54052006000400001](https://doi.org/10.1590/S0100-54052006000400001). *(Dissolved oxygen, elevated root temperature `> 24 °C`, and *Pythium* risk.)*
+- Sutton, J. C., Sopher, C. R., Owen-Going, T. N., Liu, W., Grodzinski, B., Hall, J. C., & Benchimol, R. L. (2006). *Etiology and epidemiology of Pythium root rot in hydroponic crops: current knowledge and perspectives*. Summa Phytopathologica, 32(4), 307–321. DOI: [10.1590/S0100-54052006000400001](https://doi.org/10.1590/S0100-54052006000400001). *(Dissolved oxygen, elevated root temperature `> 24 °C`, and Pythium risk.)*
 - Caplan, D., Dixon, M., & Zheng, Y. (2019). *Increasing Inflorescence Dry Weight and Cannabinoid Content in Medical Ca…is Using Controlled Drought Stress*. HortScience, 54(5), 964–969. DOI: [10.21273/hortsci13510-18](https://doi.org/10.21273/hortsci13510-18). *(Controlled flowering dryback / drought steering improved inflorescence dry weight and major resin-compound concentration compared with continuously wet controls.)*
 
 ---

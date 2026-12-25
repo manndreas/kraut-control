@@ -1325,7 +1325,7 @@ function buildCh08TrichomesDrying() {
   ${trichSvg}
   <rect x="35" y="298" width="362" height="64" rx="8" fill="${C.amberSoft}" stroke="#e3bc68" stroke-width="1.1"/>
   ${iconWarn(72, 315, C.amber)}
-  <text x="226" y="319" text-anchor="middle" font-size="${TYPE.cardTitle}" font-weight="700" fill="${C.amber}">Always inspect flower calyxes — NOT sugar leaves!</text>
+  <text x="226" y="319" text-anchor="middle" font-size="${TYPE.cardTitle}" font-weight="700" fill="${C.amber}">Always inspect flower calyxes — not sugar leaves!</text>
   <text x="216" y="336" text-anchor="middle" font-size="${TYPE.body}" fill="${C.muted}">Sugar-leaf trichomes oxidize to amber 1–2 weeks earlier</text>
   <text x="216" y="351" text-anchor="middle" font-size="${TYPE.body}" fill="${C.muted}">and mislead growers into harvesting prematurely.</text>
 
@@ -1333,14 +1333,14 @@ function buildCh08TrichomesDrying() {
   ${panelCard({ x: 428, y: 76, width: 392, height: 302, fill: "#ffffff", title: "60/60 Drying &amp; Jar Curing Target Zone" })}
 
   <!-- RH Scale Bar 45% -> 75% -->
-  <text x="446" y="128" font-size="${TYPE.cardTitle}" font-weight="700" fill="${C.ink}">Relative Humidity Corridor (% RH @ 16–20 °C · Dark 0/24)</text>
+  <text x="446" y="128" font-size="${TYPE.cardTitle}" font-weight="700" fill="${C.ink}">Relative Humidity Corridor (% RH @ 18–20 °C · Dark 0/24)</text>
   <rect x="446" y="138" width="90" height="38" rx="6" fill="${C.amberSoft}" stroke="#e3b768"/>
   <text x="491" y="154" text-anchor="middle" font-size="${TYPE.body}" font-weight="700" fill="${C.amber}">&lt; 55% RH</text>
   <text x="491" y="168" text-anchor="middle" font-size="9" fill="${C.muted}">Too dry / hay</text>
 
   <rect x="541" y="138" width="136" height="38" rx="6" fill="${C.greenSoft}" stroke="${C.green}" stroke-width="1.8"/>
-  <text x="609" y="154" text-anchor="middle" font-size="${TYPE.cardTitle}" font-weight="700" fill="${C.green}">58–62% RH ✓</text>
-  <text x="609" y="168" text-anchor="middle" font-size="9" fill="${C.green}">60/60 &amp; Cure Sweet Spot</text>
+  <text x="609" y="154" text-anchor="middle" font-size="${TYPE.cardTitle}" font-weight="700" fill="${C.green}">55–60% RH ✓</text>
+  <text x="609" y="168" text-anchor="middle" font-size="9" fill="${C.green}">60/60 Dry (Cure 58–62%)</text>
 
   <rect x="682" y="138" width="120" height="38" rx="6" fill="${C.redSoft}" stroke="#e09898"/>
   <text x="742" y="154" text-anchor="middle" font-size="${TYPE.body}" font-weight="700" fill="${C.red}">&gt; 64% RH !</text>
@@ -1352,7 +1352,7 @@ function buildCh08TrichomesDrying() {
   <text x="460" y="231" font-size="${TYPE.body}" fill="${C.muted}">•</text>
   <text x="470" y="231" font-size="${TYPE.body}" fill="${C.muted}">10–14 days slow dry · gentle indirect circulation (25%)</text>
   <text x="460" y="246" font-size="${TYPE.body}" fill="${C.muted}">•</text>
-  <text x="470" y="246" font-size="${TYPE.body}" fill="${C.muted}">Equilibrium ready = 24 h steady inside 58–62% RH</text>
+  <text x="470" y="246" font-size="${TYPE.body}" fill="${C.muted}">Equilibrium ready = 24 h steady inside 55–62% RH</text>
   <text x="470" y="260" font-size="${TYPE.small}" fill="${C.green}">with zero active humidification / dehumidification</text>
 
   <rect x="446" y="280" width="356" height="82" rx="8" fill="${C.purpleSoft}" stroke="#cbb8e3"/>
@@ -1370,7 +1370,7 @@ function buildCh08TrichomesDrying() {
     contentBottom: 378,
     title: "Trichome Harvest Cues & 60/60 Drying / Curing Window (Ch. 08)",
     subtitle:
-      "Checking calyx trichomes under 60× magnification and stabilizing buds at 16–20 °C / 58–62% RH.",
+      "Checking calyx trichomes under 60× magnification and stabilizing buds at 18–20 °C / 55–60% RH.",
     defs,
     body,
   });

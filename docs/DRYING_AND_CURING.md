@@ -12,14 +12,12 @@ KrautControl includes dedicated physics guards for both stages.
 
 ## Starting Post-Harvest Drying
 
-You can enter post-harvest drying in three ways:
+You can enter post-harvest drying in two ways:
 
-1. **Dashboard button (recommended):** Press **Finish (Drying)** in the
+1. **Dashboard button (recommended):** Press **Finish run (Drying)** in the
    **Run & Maintenance** card (`custom:kraut-control-run-card`) in the growbox's
    **Grow Journal** subview and confirm the inline prompt.
-2. **Guided Options form:** Open **Configure → Manage Grow Run → Finish active
-   run**, optionally attach harvest notes and save a backup report.
-3. **Automation / action:** Call `kraut_control.finish_run` (or switch the
+2. **Automation / action:** Call `kraut_control.finish_run` (or switch the
    **Growth phase** selector to **Drying (60/60)** if you do not want to
    archive a run summary).
 
@@ -66,15 +64,15 @@ cultivation metrics.
 ## Curing Jars & Grove Bags (`curing_container` Subentries)
 
 Drop inexpensive wireless/BLE hygrometers (such as Govee, Xiaomi/BTHome, or
-SwitchBot probes) into your curing jars or Grove Bags and add a **Curing Jar /
-Bag** subentry per container:
+SwitchBot probes) into your curing jars or Grove Bags and add a **Curing
+container** subentry per container:
 
-- Creates a dedicated child device with live **Jar humidity** (`%`) and **Burp
-  jar needed** (`binary_sensor`). An optional jar temperature probe
+- Creates a dedicated child device with live **Humidity** (`%`) and **Burp
+  needed** (`binary_sensor`). An optional temperature probe
   (`container_temp_sensor`) can also be linked for diagnostics and
   missing-sensor health checks.
 - Whenever container humidity reaches or exceeds your **Burp alert threshold**
-  (default `64.0% RH`), **Burp jar needed** turns `on` and fires the
+  (default `64.0% RH`), **Burp needed** turns `on` and fires the
   `kraut_control.curing_burp_needed` automation trigger so you can vent moisture
   before mold or ammonia notes develop.
 
@@ -83,7 +81,7 @@ Bag** subentry per container:
 ## Drying & Curing Dashboard Card
 
 Whenever a growbox enters **Drying (`60/60`)** or **Curing** — or has one or
-more **Curing Jar / Bag** subentries configured — KrautControl automatically
+more **Curing container** subentries configured — KrautControl automatically
 renders the **Drying & Curing** card (`custom:kraut-control-curing-card`,
 promoted into Column 3 on dedicated drying tents without a grow light):
 

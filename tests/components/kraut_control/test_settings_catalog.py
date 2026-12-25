@@ -2355,3 +2355,121 @@ async def test_sidebar_sync_driven_by_catalog_without_duplicate_notifications(
         == "lung_room_max_ventilation"
     )
     assert resolve_limit_setting_key(ActuatorRole.HEATER, quiet_lim) is None
+
+
+async def test_localized_validation_and_settings_action_errors_de(
+    hass: HomeAssistant,
+) -> None:
+    """Verify validation.py and settings/actions.py emit German error strings for language='de'."""
+    from custom_components.kraut_control.frontend.widgets.settings.actions import (
+        async_import_settings_action,
+        async_update_setting_action,
+        build_export_settings_response,
+    )
+    from custom_components.kraut_control.settings_catalog.validation import (
+        normalize_time_str,
+    )
+
+    # 1) validation.py localized errors
+    with pytest.raises(SettingValidationError) as err_time_type:
+        normalize_time_str(123, language="de")
+    assert err_time_type.value.code == "invalid_time"
+    assert err_time_type.value.message == "Zeitangabe muss im Format HH:MM vorliegen."
+
+    with pytest.raises(SettingValidationError) as err_time_fmt:
+        normalize_time_str("99:99", language="de")
+    assert err_time_fmt.value.message == "Zeitangabe muss im Format HH:MM vorliegen."
+
+    with pytest.raises(SettingValidationError) as err_min:
+        validate_setting_value("vpd_offset", -99.0, language="de")
+    assert err_min.value.code == "out_of_range"
+    assert "vpd_offset" in err_min.value.message and "≥" in err_min.value.message
+
+    with pytest.raises(SettingValidationError) as err_max:
+        validate_setting_value("vpd_offset", 99.0, language="de")
+    assert err_max.value.code == "out_of_range"
+    assert "vpd_offset" in err_max.value.message and "≤" in err_max.value.message
+
+    # 2) actions.py localized errors with no growbox loaded
+    with pytest.raises(SettingValidationError) as err_no_loaded:
+        await async_update_setting_action(
+            hass,
+            key="register_sidebar_dashboard",
+            value=True,
+            language="de",
+        )
+    assert err_no_loaded.value.code == "growbox_not_found"
+    assert err_no_loaded.value.message == "Keine geladene KrautControl-Growbox."
+
+    with pytest.raises(SettingValidationError) as err_not_found:
+        await async_update_setting_action(
+            hass,
+            key="vpd_offset",
+            value=0.1,
+            growbox="Missing",
+            language="de",
+        )
+    assert err_not_found.value.message == "Growbox nicht gefunden."
+
+    with pytest.raises(SettingValidationError) as err_exp_nf:
+        build_export_settings_response(hass, growbox="Missing", language="de")
+    assert err_exp_nf.value.message == "Growbox nicht gefunden."
+
+    with pytest.raises(SettingValidationError) as err_imp_nf:
+        await async_import_settings_action(hass, settings={}, growbox="Missing", language="de")
+    assert err_imp_nf.value.message == "Growbox nicht gefunden."
+
+    with pytest.raises(SettingValidationError) as err_flow_only:
+        await async_update_setting_action(
+            hass,
+            key="temp_sensors",
+            value="sensor.x",
+            language="de",
+        )
+    assert err_flow_only.value.code == "not_editable"
+    assert "Home-Assistant-Dialog" in err_flow_only.value.message
+
+    # 3) actions.py localized precondition & lung-room errors on a loaded growbox
+    hass.states.async_set("sensor.de_err_t", "24.0")
+    hass.states.async_set("sensor.de_err_h", "55.0")
+    entry = make_growbox_entry(
+        name="DE Err Tent",
+        temp_sensors=("sensor.de_err_t",),
+        humidity_sensors=("sensor.de_err_h",),
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    with pytest.raises(SettingValidationError) as err_lr:
+        await async_update_setting_action(
+            hass,
+            entry_id=entry.entry_id,
+            key="lung_room_max_rh",
+            value=60.0,
+            language="de",
+        )
+    assert err_lr.value.code == "lung_room_not_configured"
+    assert err_lr.value.message == "Für diese Growbox ist kein Lung Room eingerichtet."
+
+    with pytest.raises(SettingValidationError) as err_cam:
+        await async_update_setting_action(
+            hass,
+            entry_id=entry.entry_id,
+            key="camera_snapshots_per_day",
+            value=1,
+            language="de",
+        )
+    assert err_cam.value.code == "camera_required_for_snapshots"
+    assert "Zeltkamera" in err_cam.value.message
+
+    with pytest.raises(SettingValidationError) as err_ppfd:
+        await async_update_setting_action(
+            hass,
+            entry_id=entry.entry_id,
+            key="light_intensity_mode",
+            value="ppfd_target",
+            language="de",
+        )
+    assert err_ppfd.value.code == "ppfd_sensor_required"
+    assert "PPFD-/Lux-Sensor" in err_ppfd.value.message

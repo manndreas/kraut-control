@@ -17,8 +17,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   roll back previous installs, or restore any official GitHub Release
   (`--release`).
 
+### Changed
+
+- **Comprehensive EN/DE copy, terminology & handbook review:** Audited all
+  4,129 English and German catalog string pairs (`strings.json`,
+  `translations/de.json`, `locale/{en,de}.json`, `locale/field_guide/{en,de}.json`),
+  hardcoded UI/backend error messages, blueprints, AI Grow Check prompts,
+  Markdown exports, and all 13 bilingual Kraut Field Guide chapters (`docs/guide/{en,de}/`):
+  - Standardized American English spelling (`mold`, `gray`, `canceled`,
+    `midday`, `nighttime`), Home Assistant Sentence case, and German
+    HA-standard impersonal tone, DIN 5008 non-breaking spaces/units (`Std.`,
+    `Min.`, `T.`, `%`), and unified German terminology (`Durchgang`,
+    `Tagebuch`, `Schaltsteckdose`, `Kokos`, `Geräte & Regelung`,
+    `Geräte-Verknüpfung`, `Advisor (Schattenmodus)`, `Curing-Behälter`).
+  - Removed redundant device-name prefixes from 14 Lung-Room and
+    Curing-Container subentry entities (`has_entity_name = True`, e.g.
+    `Room temperature` → `Temperature`, `Burp jar needed` → `Burp needed`) and
+    pruned 15 dead/orphaned translation keys across runtime and Field Guide
+    catalogs.
+
 ### Fixed
 
+- **Safety, engine-parity & UI-reference accuracy across strings, blueprints & Field Guide:**
+  Corrected misleading or outdated descriptions across UI strings, Settings
+  Finder paths, blueprints, the 80-term glossary, and handbook chapters
+  (including `leak_sensor` P0 scope, Lung-Room window-open dehumidifier pause
+  and P1 mold override, `dark_period_light_leak` door-or-lamp coverage,
+  dehumidifier tank-full wording, unipolar `+0..+15%` canopy breeze variation,
+  4 operating modes including `Manual`, Living Soil `45–60% VWC`, carbon-filter
+  `60% RH` wear threshold, `dli_bands.veg` `18–40`, Chapter 08 equilibrium SVG
+  values, raw Markdown in plain-text empty states and HA `data_description`,
+  double `(P3)` logbook tags, singular/plural grammar bugs, and missing TOC
+  entries).
+- **German localization of runtime, WebSocket & export errors:** Wired language
+  propagation into all 25 frontend `extractHaErrorMessage` call sites, localized
+  Settings Hub validation, WebSocket upload/action, ZIP export, AI empty-response,
+  and System Health fallback messages, and localized German time units in
+  `i18n.format_unit`, Settings Hub controls, and Logbook light-shift rates.
 - **Sidebar sync on setting updates:** Changing `autoflower_hours_on`,
   `propagation_dome_used`, or `camera_view` now refreshes the managed sidebar
   dashboard automatically via the Settings Catalog `sync_sidebar` flag (and

@@ -151,7 +151,7 @@ test("pure curing helpers compute shared gauge scales, icons, tones, ages, defau
   );
   assert.equal(
     formatRelativeBurpAge("2026-12-18T19:45:00Z", baseMs, CURING_CARD_I18N.de),
-    "vor 15 Min.",
+    "vor 15\u00a0Min.",
   );
   assert.equal(
     formatRelativeBurpAge("2026-12-18T16:00:00Z", baseMs, CURING_CARD_I18N.en),
@@ -159,7 +159,7 @@ test("pure curing helpers compute shared gauge scales, icons, tones, ages, defau
   );
   assert.equal(
     formatRelativeBurpAge("2026-12-16T18:00:00Z", baseMs, CURING_CARD_I18N.de),
-    "vor 2 T.",
+    "vor 2\u00a0T.",
   );
 
   // Default burp selection skips too_dry/unavailable when nothing is due
@@ -199,7 +199,7 @@ test("pure curing helpers compute shared gauge scales, icons, tones, ages, defau
   );
   assert.equal(
     pickedSetEn,
-    "Burped curing jars (Jar 1 — Top Colas: 65.2% RH, Jar 2 — Mid Buds: 60.4% RH)",
+    "Burped curing containers (Jar 1 — Top Colas: 65.2% RH, Jar 2 — Mid Buds: 60.4% RH)",
   );
 
   // Jar name with `$` characters is treated literally (no JS replace pattern expansion)
@@ -223,8 +223,11 @@ test("pure curing helpers compute shared gauge scales, icons, tones, ages, defau
     }),
   ];
   const allNoteDe = buildBurpJournalNote(allOkContainers, "de", CURING_CARD_I18N.de);
-  assert.equal(allNoteDe, "Curing-Gläser gelüftet (Jar 1 — Top Colas: 60,5\u00a0% rF, Glas 2: —)");
-  assert.equal(buildBurpJournalNote([], "en", CURING_CARD_I18N.en), "Burped curing jars");
+  assert.equal(
+    allNoteDe,
+    "Curing-Behälter gelüftet (Jar 1 — Top Colas: 60,5\u00a0% rF, Glas 2: —)",
+  );
+  assert.equal(buildBurpJournalNote([], "en", CURING_CARD_I18N.en), "Burped curing containers");
 });
 
 test("curing-card renders standalone header, burp banner, offline temp, drill-downs, and interactive burp picker", async () => {
@@ -545,7 +548,7 @@ describe("curing-card push updates, equilibrium states, curing context, and erro
     await settle(card);
     const pausedSub = card.shadowRoot?.querySelector(".cur-drying-sub")?.textContent || "";
     assert.ok(pausedSub.includes("Pausiert"));
-    assert.ok(pausedSub.includes("15 Min."));
+    assert.ok(pausedSub.includes("15\u00a0Min."));
 
     pushRef.cb?.(
       makePayload({
@@ -561,7 +564,7 @@ describe("curing-card push updates, equilibrium states, curing context, and erro
     await settle(card);
     assert.ok(
       (card.shadowRoot?.querySelector(".cur-drying-sub")?.textContent || "").includes(
-        "Bei 0 h pausiert",
+        "Bei 0\u00a0Std. pausiert",
       ),
     );
 
@@ -657,7 +660,7 @@ describe("curing-card push updates, equilibrium states, curing context, and erro
       }),
     );
     await settle(card);
-    assert.ok((card.shadowRoot?.textContent || "").includes("Keine Curing-Gläser"));
+    assert.ok((card.shadowRoot?.textContent || "").includes("Keine Curing-Behälter"));
 
     // Push curing phase Week 1 with 2 due jars -> multi-jar burp banner + Week 1 cadence
     pushRef.cb?.(

@@ -600,7 +600,7 @@ export class KrautControlCameraCard extends LitElement {
       if (!this.isConnected || gen !== this._actionGen) return;
       this._toast = {
         kind: "error",
-        text: `${this._t("snapshot_error")} ${extractHaErrorMessage(err)}`,
+        text: `${this._t("snapshot_error")} ${extractHaErrorMessage(err, undefined, this._lang())}`,
       };
     } finally {
       if (gen === this._actionGen) {
@@ -648,7 +648,7 @@ export class KrautControlCameraCard extends LitElement {
       void this._widget.refresh();
     } catch (err) {
       if (!this.isConnected || gen !== this._actionGen) return;
-      const errMsg = `${this._t("star_error")} ${extractHaErrorMessage(err)}`;
+      const errMsg = `${this._t("star_error")} ${extractHaErrorMessage(err, undefined, this._lang())}`;
       if (this._lightbox.isOpen) {
         this._lightboxError = errMsg;
       } else {

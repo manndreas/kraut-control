@@ -581,7 +581,7 @@ async def test_ai_grow_check_ws_upload_context_sections_and_filtering(
     assert resp_full["user_photos_attached"] == 1
     assert resp_full["included_sections"] == sections
     instr = str(ai_calls[-1]["instructions"])
-    assert "PRIMARY USER FOCUS" in instr
+    assert "Primary User Focus" in instr
     assert "Check my leaf photo and night RH" in instr
     assert "### Live Telemetry & Active Targets" in instr
     assert "DLI/PPFD source: **measured**" in instr
@@ -803,7 +803,7 @@ async def test_ai_advisor_edge_fallbacks_when_data_missing_or_empty(
         ],
     )
     assert "unavailable (controller has not completed a tick yet)" in md_none
-    assert "Lung-room telemetry currently unavailable" in md_none
+    assert "Lung Room telemetry currently unavailable" in md_none
     assert "1 zone(s) configured" in md_none
     assert "125.5 W" in md_none
 
@@ -3083,3 +3083,245 @@ async def test_decode_validated_base64_image_size_and_empty_guards(
     over_payload = base64.b64encode(b"\xff\xd8\xff" + b"a" * (AI_UPLOAD_MAX_BYTES + 1)).decode()
     assert (await _decode_validated_base64_image(hass, over_payload))[1] == "photo_size_exceeded"
     assert (await _decode_validated_base64_image(hass, "===="))[1] == "invalid_base64"
+
+
+async def test_localized_ws_and_ai_no_response_errors_de(
+    hass: HomeAssistant,
+) -> None:
+    """Verify localized DE errors across ai.py and ws_api.py (photo upload, journal save, snooze, settings)."""
+    import base64
+    from unittest.mock import MagicMock, patch
+
+    from custom_components.kraut_control.advisors.ai import AI_UPLOAD_MAX_PHOTOS
+    from custom_components.kraut_control.const import (
+        CONF_AI_TASK_ENTITY,
+        SERVICE_ANALYZE_GROWBOX,
+    )
+    from custom_components.kraut_control.frontend.const import (
+        WS_TYPE_AI_UPLOAD_PHOTO,
+        WS_TYPE_EXPORT_SETTINGS,
+        WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
+        WS_TYPE_SNOOZE_ACTION_HINT,
+        WS_TYPE_UPDATE_SETTING,
+    )
+    from custom_components.kraut_control.frontend.ws_api import register_ws_commands
+
+    register_ws_commands(hass)
+    hass.states.async_set("sensor.ai_de_t", "24.0")
+    hass.states.async_set("sensor.ai_de_h", "55.0")
+    hass.states.async_set("ai_task.de_empty", "idle")
+    entry = make_growbox_entry(
+        name="AI DE Tent",
+        temp_sensors=("sensor.ai_de_t",),
+        humidity_sensors=("sensor.ai_de_h",),
+        options={CONF_AI_TASK_ENTITY: "ai_task.de_empty"},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # 1) services/ai.py returns localized DE fallback when AI task returns data=None
+    async def _empty_ai(_call: ServiceCall) -> dict[str, Any]:
+        return {"data": None}
+
+    hass.services.async_register(
+        "ai_task",
+        "generate_data",
+        _empty_ai,
+        supports_response=SupportsResponse.ONLY,
+    )
+    orig_lang = hass.config.language
+    hass.config.language = "de"
+    try:
+        resp = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_ANALYZE_GROWBOX,
+            {ATTR_ENTITY_ID: "sensor.ai_de_tent_controller_status"},
+            blocking=True,
+            return_response=True,
+        )
+    finally:
+        hass.config.language = orig_lang
+    assert isinstance(resp, dict)
+    assert resp["analysis"] == "Keine KI-Antwort erhalten."
+
+    # 2) WS ai_upload_photo localized DE errors (invalid base64, bad magic bytes, store ValueError)
+    upload_handler, upload_schema = hass.data["websocket_api"][WS_TYPE_AI_UPLOAD_PHOTO]
+    conn_bad_b64 = MagicMock()
+    upload_handler(
+        hass,
+        conn_bad_b64,
+        upload_schema({"id": 1, "type": WS_TYPE_AI_UPLOAD_PHOTO, "data": "====", "language": "de"}),
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert conn_bad_b64.send_error.call_args[0][1] == "invalid_base64"
+    assert "Nicht unterstütztes Bildformat" in conn_bad_b64.send_error.call_args[0][2]
+
+    conn_bad_magic = MagicMock()
+    upload_handler(
+        hass,
+        conn_bad_magic,
+        upload_schema(
+            {
+                "id": 2,
+                "type": WS_TYPE_AI_UPLOAD_PHOTO,
+                "data": base64.b64encode(b"not-an-image").decode("ascii"),
+                "language": "de",
+            }
+        ),
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert conn_bad_magic.send_error.call_args[0][1] == "invalid_image_format"
+    assert "Nicht unterstütztes Bildformat" in conn_bad_magic.send_error.call_args[0][2]
+
+    # store_ephemeral_ai_photo ValueError branch (localized unsupported_or_oversized_image)
+    valid_png = base64.b64encode(
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+        b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xff\xff?"
+        b"\x00\x05\xfe\x02\xfe\xdc\xccY\xe7\x00\x00\x00\x00IEND\xaeB`\x82"
+    ).decode("ascii")
+    conn_store_err = MagicMock()
+    conn_store_err.user = MagicMock(id="u1")
+    with patch(
+        "custom_components.kraut_control.frontend.ws_api.store_ephemeral_ai_photo",
+        side_effect=ValueError("photo_store_rejected"),
+    ):
+        upload_handler(
+            hass,
+            conn_store_err,
+            upload_schema(
+                {"id": 3, "type": WS_TYPE_AI_UPLOAD_PHOTO, "data": valid_png, "language": "de"}
+            ),
+        )
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert conn_store_err.send_error.call_args[0][1] == "photo_store_rejected"
+    assert "Nicht unterstütztes oder zu großes Bild" in conn_store_err.send_error.call_args[0][2]
+
+    # 3) WS save_ai_check_to_journal localized DE errors (growbox_not_found, photo_limit, bad photo)
+    save_handler, save_schema = hass.data["websocket_api"][WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL]
+    conn_save_nf = MagicMock()
+    save_handler(
+        hass,
+        conn_save_nf,
+        save_schema(
+            {
+                "id": 4,
+                "type": WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
+                "growbox": "No Such Tent",
+                "text": "Check",
+                "language": "de",
+            }
+        ),
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert conn_save_nf.send_error.call_args[0][2] == "Growbox nicht gefunden."
+
+    conn_save_limit = MagicMock()
+    save_handler(
+        hass,
+        conn_save_limit,
+        save_schema(
+            {
+                "id": 5,
+                "type": WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
+                "growbox": "AI DE Tent",
+                "text": "Check",
+                "uploaded_photos": [valid_png] * (AI_UPLOAD_MAX_PHOTOS + 1),
+                "language": "de",
+            }
+        ),
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert conn_save_limit.send_error.call_args[0][1] == "photo_limit_exceeded"
+    assert f"höchstens {AI_UPLOAD_MAX_PHOTOS}" in conn_save_limit.send_error.call_args[0][2]
+
+    conn_save_bad_img = MagicMock()
+    save_handler(
+        hass,
+        conn_save_bad_img,
+        save_schema(
+            {
+                "id": 6,
+                "type": WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
+                "growbox": "AI DE Tent",
+                "text": "Check",
+                "uploaded_photos": ["===="],
+                "language": "de",
+            }
+        ),
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert conn_save_bad_img.send_error.call_args[0][1] == "invalid_base64"
+    assert "Nicht unterstütztes Bildformat" in conn_save_bad_img.send_error.call_args[0][2]
+
+    # 4) WS snooze_action_hint, update_setting, and export_settings forward language='de'
+    snooze_handler, snooze_schema = hass.data["websocket_api"][WS_TYPE_SNOOZE_ACTION_HINT]
+    conn_bad_hint = MagicMock()
+    snooze_handler(
+        hass,
+        conn_bad_hint,
+        snooze_schema(
+            {
+                "id": 7,
+                "type": WS_TYPE_SNOOZE_ACTION_HINT,
+                "growbox": "AI DE Tent",
+                "code": "nonexistent_code",
+                "language": "de",
+            }
+        ),
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert conn_bad_hint.send_error.call_args[0][2] == "Unbekannter Handlungshinweis-Code."
+
+    conn_hint_nf = MagicMock()
+    snooze_handler(
+        hass,
+        conn_hint_nf,
+        snooze_schema(
+            {
+                "id": 8,
+                "type": WS_TYPE_SNOOZE_ACTION_HINT,
+                "growbox": "No Such Tent",
+                "code": "open_window_cool",
+                "language": "de",
+            }
+        ),
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert conn_hint_nf.send_error.call_args[0][2] == "Growbox nicht gefunden."
+
+    upd_handler, upd_schema = hass.data["websocket_api"][WS_TYPE_UPDATE_SETTING]
+    conn_upd_de = MagicMock()
+    upd_handler(
+        hass,
+        conn_upd_de,
+        upd_schema(
+            {
+                "id": 9,
+                "type": WS_TYPE_UPDATE_SETTING,
+                "key": "vpd_offset",
+                "value": 99.0,
+                "growbox": "AI DE Tent",
+                "language": "de",
+            }
+        ),
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert "vpd_offset" in conn_upd_de.send_error.call_args[0][2]
+    assert "≤" in conn_upd_de.send_error.call_args[0][2]
+
+    exp_handler, exp_schema = hass.data["websocket_api"][WS_TYPE_EXPORT_SETTINGS]
+    conn_exp_de = MagicMock()
+    exp_handler(
+        hass,
+        conn_exp_de,
+        exp_schema(
+            {
+                "id": 10,
+                "type": WS_TYPE_EXPORT_SETTINGS,
+                "growbox": "No Such Tent",
+                "language": "de",
+            }
+        ),
+    )
+    assert conn_exp_de.send_error.call_args[0][2] == "Growbox nicht gefunden."

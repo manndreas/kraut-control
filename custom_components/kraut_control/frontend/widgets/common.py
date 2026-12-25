@@ -250,5 +250,5 @@ def _not_found_empty_message(
     return (
         dash_labels["strategy_growbox_not_found"].format(growbox=growbox.strip())
         if growbox and growbox.strip()
-        else dash_labels["empty_md"]
+        else dash_labels["empty_plain"]
     )

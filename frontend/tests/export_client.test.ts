@@ -492,4 +492,110 @@ describe("triggerBrowserDownload, downloadGrowZip, and downloadGrowReport", () =
       anchorStub.restore();
     }
   });
+
+  test("localizes client-side export error codes in DE/EN and honors errorMessages overrides", async () => {
+    const origCreateObjectURL = URL.createObjectURL;
+    try {
+      // Explicit DE lang + hass.locale / hass.language fallbacks
+      await assert.rejects(
+        () => downloadGrowZip(null, { url: "/api/zip", lang: "de" }),
+        /Authentifizierter HTTP-Abruf nicht verfügbar\./,
+      );
+      await assert.rejects(
+        () =>
+          downloadGrowZip(
+            {
+              locale: { language: "de-DE" },
+              callWS: async () => ({}) as never,
+            },
+            { url: "/api/zip" },
+          ),
+        /Authentifizierter HTTP-Abruf nicht verfügbar\./,
+      );
+      await assert.rejects(
+        () =>
+          downloadGrowZip(
+            {
+              language: "de",
+              callWS: async () => ({}) as never,
+              fetchWithAuth: async () => ({ ok: true }) as unknown as Response,
+            },
+            { url: "" },
+          ),
+        /ZIP-Export-URL fehlt\./,
+      );
+      await assert.rejects(
+        () => downloadGrowReport(null, { entityId: "sensor.x", lang: "de" }),
+        /Home-Assistant-WebSocket-Verbindung nicht verfügbar\./,
+      );
+      await assert.rejects(
+        () =>
+          downloadGrowReport(
+            {
+              locale: { language: "de-AT" },
+              callWS: async () => ({}) as never,
+            },
+            { entityId: "" },
+          ),
+        /Growbox-Statusentität fehlt\./,
+      );
+
+      // Custom errorMessages overrides take precedence over built-in EN/DE defaults
+      await assert.rejects(
+        () =>
+          downloadGrowZip(null, {
+            url: "/api/zip",
+            lang: "de",
+            errorMessages: { export_fetch_unavailable: "Custom fetch error" },
+          }),
+        /Custom fetch error/,
+      );
+      await assert.rejects(
+        () =>
+          downloadGrowReport(null, {
+            entityId: "sensor.x",
+            lang: "en",
+            errorMessages: { export_ws_unavailable: "Custom WS error" },
+          }),
+        /Custom WS error/,
+      );
+
+      URL.createObjectURL = undefined as unknown as typeof URL.createObjectURL;
+      assert.throws(
+        () =>
+          triggerBrowserDownload({
+            content: "x",
+            mimeType: "text/plain",
+            filename: "x.txt",
+            lang: "de",
+          }),
+        /Browser-Download-API nicht verfügbar\./,
+      );
+      assert.throws(
+        () =>
+          triggerBrowserDownload({
+            content: "x",
+            mimeType: "text/plain",
+            filename: "x.txt",
+            lang: "en",
+            errorMessages: { export_browser_unavailable: "Custom browser error" },
+          }),
+        /Custom browser error/,
+      );
+      await assert.rejects(
+        () =>
+          downloadGrowZip(
+            {
+              locale: { language: "de" },
+              callWS: async () => ({}) as never,
+              fetchWithAuth: async () => ({ ok: true }) as unknown as Response,
+            },
+            { url: "/api/zip" },
+          ),
+        /Browser-Download-API nicht verfügbar\./,
+      );
+    } finally {
+      URL.createObjectURL = origCreateObjectURL;
+    }
+  });
 });

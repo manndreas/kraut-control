@@ -4,6 +4,7 @@
  * `return_response: true`) and authenticated streaming ZIP endpoint.
  */
 
+import { isGermanLang } from "./shared/format.ts";
 import { unrefTimer } from "./shared/runtime.ts";
 import type {
   HomeAssistant,
@@ -11,6 +12,38 @@ import type {
   ReportRunSelection,
   StatisticsResolution,
 } from "./types.ts";
+
+export interface ExportErrorMessages {
+  readonly export_browser_unavailable?: string;
+  readonly export_fetch_unavailable?: string;
+  readonly export_missing_url?: string;
+  readonly export_ws_unavailable?: string;
+  readonly export_missing_entity?: string;
+}
+
+const _EXPORT_ERRORS_EN: Readonly<Record<keyof ExportErrorMessages, string>> = {
+  export_browser_unavailable: "Browser download API unavailable.",
+  export_fetch_unavailable: "Authenticated HTTP fetch unavailable.",
+  export_missing_url: "Missing ZIP export URL.",
+  export_ws_unavailable: "Home Assistant WebSocket connection unavailable.",
+  export_missing_entity: "Missing growbox status entity.",
+};
+
+const _EXPORT_ERRORS_DE: Readonly<Record<keyof ExportErrorMessages, string>> = {
+  export_browser_unavailable: "Browser-Download-API nicht verfügbar.",
+  export_fetch_unavailable: "Authentifizierter HTTP-Abruf nicht verfügbar.",
+  export_missing_url: "ZIP-Export-URL fehlt.",
+  export_ws_unavailable: "Home-Assistant-WebSocket-Verbindung nicht verfügbar.",
+  export_missing_entity: "Growbox-Statusentität fehlt.",
+};
+
+function _exportErrorMessage(
+  key: keyof ExportErrorMessages,
+  lang?: string | null,
+  messages?: ExportErrorMessages,
+): string {
+  return messages?.[key] || (isGermanLang(lang) ? _EXPORT_ERRORS_DE[key] : _EXPORT_ERRORS_EN[key]);
+}
 
 const _FORMAT_META: Readonly<Record<ReportFormat, { ext: string; mimeType: string }>> = {
   markdown: { ext: "md", mimeType: "text/markdown;charset=utf-8" },
@@ -110,10 +143,14 @@ export function triggerBrowserDownload({
   content,
   mimeType,
   filename,
+  lang,
+  errorMessages,
 }: {
   content: string;
   mimeType: string;
   filename: string;
+  lang?: string | null;
+  errorMessages?: ExportErrorMessages;
 }): number {
   if (
     typeof Blob === "undefined" ||
@@ -121,7 +158,7 @@ export function triggerBrowserDownload({
     typeof URL.createObjectURL !== "function" ||
     typeof document === "undefined"
   ) {
-    throw new Error("Browser download API unavailable");
+    throw new Error(_exportErrorMessage("export_browser_unavailable", lang, errorMessages));
   }
   const blob = new Blob([content], { type: mimeType });
   triggerBlobDownload(blob, filename, _TEXT_REVOKE_DELAY_MS);
@@ -160,6 +197,8 @@ export async function downloadGrowZip(
     runSelection = "current",
     filenameLabel,
     statisticsResolution,
+    lang,
+    errorMessages,
     now = new Date(),
   }: {
     url: string;
@@ -167,21 +206,24 @@ export async function downloadGrowZip(
     runSelection?: string;
     filenameLabel?: string;
     statisticsResolution?: StatisticsResolution;
+    lang?: string | null;
+    errorMessages?: ExportErrorMessages;
     now?: Date;
   },
 ): Promise<{ filename: string; bytes: number }> {
+  const resolvedLang = lang ?? hass?.locale?.language ?? hass?.language;
   if (!hass || typeof hass.fetchWithAuth !== "function") {
-    throw new Error("Authenticated HTTP fetch unavailable");
+    throw new Error(_exportErrorMessage("export_fetch_unavailable", resolvedLang, errorMessages));
   }
   if (!url) {
-    throw new Error("Missing ZIP export URL");
+    throw new Error(_exportErrorMessage("export_missing_url", resolvedLang, errorMessages));
   }
   if (
     typeof URL === "undefined" ||
     typeof URL.createObjectURL !== "function" ||
     typeof document === "undefined"
   ) {
-    throw new Error("Browser download API unavailable");
+    throw new Error(_exportErrorMessage("export_browser_unavailable", resolvedLang, errorMessages));
   }
   // Backend ZIP endpoint defaults to hourly resolution; append ?resolution=day only when opted out.
   const requestUrl =
@@ -217,6 +259,8 @@ export async function downloadGrowReport(
     filenameLabel,
     format = "markdown",
     statisticsResolution,
+    lang,
+    errorMessages,
   }: {
     entityId: string;
     growboxName?: string;
@@ -224,13 +268,16 @@ export async function downloadGrowReport(
     filenameLabel?: string;
     format?: ReportFormat | string;
     statisticsResolution?: StatisticsResolution;
+    lang?: string | null;
+    errorMessages?: ExportErrorMessages;
   },
 ): Promise<{ filename: string; bytes: number }> {
+  const resolvedLang = lang ?? hass?.locale?.language ?? hass?.language;
   if (!hass || typeof hass.callWS !== "function") {
-    throw new Error("Home Assistant WebSocket connection unavailable");
+    throw new Error(_exportErrorMessage("export_ws_unavailable", resolvedLang, errorMessages));
   }
   if (!entityId) {
-    throw new Error("Missing growbox status entity");
+    throw new Error(_exportErrorMessage("export_missing_entity", resolvedLang, errorMessages));
   }
   const safeFormat: ReportFormat = format === "json" ? "json" : "markdown";
   const rawSel = String(runSelection || "current").trim();
@@ -262,6 +309,8 @@ export async function downloadGrowReport(
     content: serialized.content,
     mimeType: serialized.mimeType,
     filename,
+    lang: resolvedLang,
+    errorMessages,
   });
   return { filename, bytes };
 }

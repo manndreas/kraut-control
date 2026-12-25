@@ -296,7 +296,7 @@ export function formatClimateContext(
 ): string {
   const parts: string[] = [];
   if (typeof item.canopy_temp_c === "number" && Number.isFinite(item.canopy_temp_c)) {
-    parts.push(`${formatDecimal(item.canopy_temp_c, 1, lang)} °C`);
+    parts.push(`${formatDecimal(item.canopy_temp_c, 1, lang)}\u00a0°C`);
   }
   if (typeof item.canopy_rh_pct === "number" && Number.isFinite(item.canopy_rh_pct)) {
     const unit = rhUnit !== undefined ? rhUnit : isGermanLang(lang) ? "rF" : "RH";
@@ -304,7 +304,7 @@ export function formatClimateContext(
     parts.push(unit ? `${pct} ${unit}` : pct);
   }
   if (typeof item.leaf_vpd_kpa === "number" && Number.isFinite(item.leaf_vpd_kpa)) {
-    parts.push(`${formatDecimal(item.leaf_vpd_kpa, 2, lang)} kPa`);
+    parts.push(`${formatDecimal(item.leaf_vpd_kpa, 2, lang)}\u00a0kPa`);
   }
   return parts.join(" · ");
 }

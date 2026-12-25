@@ -7,7 +7,7 @@ import { unsafeHTML } from "lit/directives/unsafe-html.js";
 
 export { TARGETS_TAB_STYLES as TAB_STYLES } from "./styles_targets.ts";
 
-import { formatDuration } from "../../../shared/format.ts";
+import { formatDuration, formatInteger } from "../../../shared/format.ts";
 import type {
   FieldGuideConfig,
   NumberBand,
@@ -351,7 +351,9 @@ export function renderTargetsTab({
                   ? `${fmtNum(p.dli_mol_m2_d[0], sep)}–${fmtNum(p.dli_mol_m2_d[1], sep)}`
                   : "—";
                 const ppfdPair = isAuto ? p.ppfd_auto || p.ppfd_18h : p.ppfd_12h || p.ppfd_18h;
-                const ppfd = ppfdPair ? `${ppfdPair[0]}–${ppfdPair[1]}` : "—";
+                const ppfd = ppfdPair
+                  ? `${formatInteger(ppfdPair[0], lang)}–${formatInteger(ppfdPair[1], lang)}`
+                  : "—";
 
                 // Distinguish explicit null (axis disabled in Manual mode) from omitted keys so
                 // live badges stay neutral instead of flagging disabled axes against phase defaults.
@@ -417,7 +419,7 @@ export function renderTargetsTab({
                   live?.ppfd != null
                     ? bandClass(live.ppfd, tgt.ppfd ?? ppfdPair, 100)
                     : "badge-soft",
-                  live?.ppfd != null ? `${Math.round(live.ppfd)}` : "",
+                  live?.ppfd != null ? formatInteger(live.ppfd, lang) : "",
                   ent.ppfd,
                 );
 

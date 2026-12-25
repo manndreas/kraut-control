@@ -169,7 +169,7 @@ def _dli_status_line(coord: KrautControlCoordinator) -> str:
         )
     return (
         "DLI/PPFD source: **not configured** (no PPFD sensor and no calibrated nominal PPFD — "
-        "do NOT estimate or assume PPFD/DLI values)"
+        "do **not** estimate or assume PPFD/DLI values)"
     )
 
 
@@ -299,7 +299,7 @@ def _render_live_climate_section(hass: HomeAssistant, coord: KrautControlCoordin
     lines.append(
         f"- **Controller status:** `{res.status.value}` (reason: `{res.reason_key}`, "
         f"priority: `{res.active_priority.name}`) | **Lights:** {lights_label} "
-        f"({targets.hours_on:g}h on / {targets.hours_off:g}h off)"
+        f"({targets.hours_on:g} h on / {targets.hours_off:g} h off)"
     )
     lines.append(
         _format_live_canopy_metrics_line(
@@ -376,7 +376,8 @@ def _render_hardware_section(
         "### Installed Hardware Capability Matrix",
         "",
         f"- **Setup stage:** `{report.setup_stage}` (observed {report.observed_hours:.1f} h / "
-        f"warmup {report.warmup_hours:.0f} h). `T0` = NOT installed (do not suggest adjusting).",
+        f"warmup {report.warmup_hours:.0f} h). `T0` = not installed, `T1` = monitor-only, "
+        "`T2` = on/off only, `T3` = stepped, `T4` = variable.",
         "",
         "| Subsystem | Tier | Details |",
         "| --- | --- | --- |",
@@ -400,7 +401,7 @@ def _render_lung_room_section(hass: HomeAssistant, coord: KrautControlCoordinato
     lines = [f"### Coupled Lung Room ({room_name})", ""]
     data = coord.data
     if data is None or data.snapshot.lung_room is None:
-        lines.append("- Lung-room telemetry currently unavailable.")
+        lines.append("- Lung Room telemetry currently unavailable.")
         return lines
 
     lr = data.snapshot.lung_room
@@ -426,7 +427,7 @@ def _render_lung_room_section(hass: HomeAssistant, coord: KrautControlCoordinato
         )
         if lm is not None:
             delta_ah = gm.absolute_humidity_g_m3 - lm.absolute_humidity_g_m3
-            parts.append(f"ΔAH (tent - room) {delta_ah:+.2f} g/m³")
+            parts.append(f"ΔAH (tent − room) {delta_ah:+.2f} g/m³")
         parts.append(
             f"Passive exhaust cooling: {'feasible' if feas.can_cool_target else 'not feasible'}"
         )
@@ -437,7 +438,7 @@ def _render_lung_room_section(hass: HomeAssistant, coord: KrautControlCoordinato
             )
     lines.append(f"- **Room climate:** {' | '.join(parts) if parts else 'n/a'}")
 
-    status_parts = [f"Window: {'OPEN' if lr.contact_open else 'closed'}"]
+    status_parts = [f"Window: {'open' if lr.contact_open else 'closed'}"]
     if arb is not None:
         status_parts.append(f"Arbiter status: `{arb.status.value}`")
         status_parts.append(f"Max room RH limit: {arb.effective_max_room_rh_pct:.0f}%")
@@ -474,7 +475,7 @@ def _render_irrigation_section(coord: KrautControlCoordinator) -> list[str]:
             f"substrate `{cfg.substrate.value}`",
             f"mode `{cfg.mode.value}`",
             f"status `{res.status.value}`",
-            f"daily pulse {res.state.daily_runtime_seconds:.0f}s / {cfg.daily_max_seconds:.0f}s",
+            f"daily pulse {res.state.daily_runtime_seconds:.0f} s / {cfg.daily_max_seconds:.0f} s",
         ]
         if tel.soil_moisture_vwc_pct is not None:
             parts.append(

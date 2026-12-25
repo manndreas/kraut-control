@@ -303,7 +303,7 @@ def build_settings_catalog_response(
             "scope": raw_scope,
             "integration_url": INTEGRATION_SETTINGS_URL,
             "growboxes": [],
-            "empty_message": dash_labels["empty_md"],
+            "empty_message": dash_labels["empty_plain"],
         }
 
     selected_entry: KrautControlConfigEntry | None = None

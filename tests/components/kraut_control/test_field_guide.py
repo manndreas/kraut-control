@@ -96,7 +96,7 @@ from custom_components.kraut_control.frontend.field_guide import (
     serialize_phase_reference,
     serialize_substrate_reference,
 )
-from custom_components.kraut_control.i18n import normalize_language
+from custom_components.kraut_control.i18n import format_int, normalize_language
 
 from ._helpers import make_growbox_entry
 
@@ -248,16 +248,16 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
     # Verify Chapter 02 PPFD tables match exact ppfd_from_dli() calculations
     flw_dli = PHASE_PROFILES[GrowthPhase.EARLY_FLOWER].target_dli_mol_m2_d
     assert flw_dli is not None
-    expected_12h = (
-        f"{round(ppfd_from_dli(flw_dli.low, 12.0))}–{round(ppfd_from_dli(flw_dli.high, 12.0))}"
-    )
-    expected_18h = (
-        f"{round(ppfd_from_dli(flw_dli.low, 18.0))}–{round(ppfd_from_dli(flw_dli.high, 18.0))}"
-    )
-    for ch02 in (
-        _GUIDE_DIR / "en" / "02-light-and-photosynthesis.md",
-        _GUIDE_DIR / "de" / "02-licht-und-photosynthese.md",
+    ppfd_12h_lo = ppfd_from_dli(flw_dli.low, 12.0)
+    ppfd_12h_hi = ppfd_from_dli(flw_dli.high, 12.0)
+    ppfd_18h_lo = ppfd_from_dli(flw_dli.low, 18.0)
+    ppfd_18h_hi = ppfd_from_dli(flw_dli.high, 18.0)
+    for lang_code, ch02 in (
+        ("en", _GUIDE_DIR / "en" / "02-light-and-photosynthesis.md"),
+        ("de", _GUIDE_DIR / "de" / "02-licht-und-photosynthese.md"),
     ):
+        expected_12h = f"{format_int(ppfd_12h_lo, lang_code)}–{format_int(ppfd_12h_hi, lang_code)}"
+        expected_18h = f"{format_int(ppfd_18h_lo, lang_code)}–{format_int(ppfd_18h_hi, lang_code)}"
         ch02_text = ch02.read_text(encoding="utf-8")
         assert expected_12h in ch02_text
         assert expected_18h in ch02_text
@@ -283,8 +283,8 @@ def test_field_guide_metadata_and_markdown_bilingual_coverage() -> None:
     assert normalize_language("fr") == "en"
     assert normalize_language(None) == "en"
 
-    assert cockpit_guide_heading("en") == "Field Guide · Phase Tip"
-    assert cockpit_guide_heading("de") == "Kraut-Guide · Phasen-Tipp"
+    assert cockpit_guide_heading("en") == "Field Guide · Phase tip"
+    assert cockpit_guide_heading("de") == "Kraut-Guide · Phasentipp"
 
     phases = serialize_phase_reference()
     assert len(phases) == len(PHASE_PROFILES)
@@ -306,8 +306,8 @@ def test_field_guide_metadata_and_markdown_bilingual_coverage() -> None:
     substrates = serialize_substrate_reference()
     assert len(substrates) == len(SUBSTRATE_PROFILES)
     living_sub = next(s for s in substrates if s["substrate"] == "living_soil")
-    assert living_sub["i18n"]["en"]["ec_veg"] == "Water / Organic"
-    assert living_sub["i18n"]["de"]["ec_veg"] == "Wasser / Organisch"
+    assert living_sub["i18n"]["en"]["ec_veg"] == "Water / organic"
+    assert living_sub["i18n"]["de"]["ec_veg"] == "Wasser / organisch"
 
     # Regression: .5 rounding, DE commas, AKF capping, 60/60 note, and advance cues
     veg_en = build_phase_tip_payload(
@@ -324,10 +324,10 @@ def test_field_guide_metadata_and_markdown_bilingual_coverage() -> None:
     )
     veg_en_by_key = {item["key"]: item for item in veg_en["targets"]}
     veg_de_by_key = {item["key"]: item for item in veg_de["targets"]}
-    assert veg_en_by_key["temp"]["value"] == "24.5–25.5 °C"
-    assert veg_en_by_key["vpd"]["value"] == "0.80–1.00 kPa"
-    assert veg_de_by_key["temp"]["value"] == "24,5–25,5 °C"
-    assert veg_de_by_key["vpd"]["value"] == "0,80–1,00 kPa"
+    assert veg_en_by_key["temp"]["value"] == "24.5–25.5\u00a0°C"
+    assert veg_en_by_key["vpd"]["value"] == "0.80–1.00\u00a0kPa"
+    assert veg_de_by_key["temp"]["value"] == "24,5–25,5\u00a0°C"
+    assert veg_de_by_key["vpd"]["value"] == "0,80–1,00\u00a0kPa"
 
     seedling_akf = build_phase_tip_payload(
         GrowthPhase.SEEDLING,
@@ -372,7 +372,9 @@ def test_field_guide_metadata_and_markdown_bilingual_coverage() -> None:
             else:
                 assert len(tip_photo_payload["substrate_tips"]) == 1
                 assert len(tip_auto_payload["substrate_tips"]) == 2
-                assert "Coco" in tip_photo_payload["substrate_tips"][0]["name"]
+                assert ("Coco" if lang == "en" else "Kokos") in (
+                    tip_photo_payload["substrate_tips"][0]["name"]
+                )
                 assert "Living Soil" in tip_auto_payload["substrate_tips"][0]["name"]
                 rh_target = next(t for t in tip_photo_payload["targets"] if t["key"] == "rh")
                 if lang == "de":
@@ -502,7 +504,7 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     sidebar_cards = journal_sub["sections"][1]["cards"]
     assert sidebar_cards[0]["heading"] == "Durchgang & Wartung"
     assert sidebar_cards[1]["type"] == "custom:kraut-control-run-card"
-    assert sidebar_cards[2]["heading"] == "Kraut-Guide · Phasen-Tipp"
+    assert sidebar_cards[2]["heading"] == "Kraut-Guide · Phasentipp"
     assert sidebar_cards[3]["type"] == "custom:kraut-control-phase-tip-card"
     assert sidebar_cards[3]["growbox"] == "Field Guide"
     assert sidebar_cards[3]["show_header"] is False
@@ -515,7 +517,7 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     target_keys = [item["key"] for item in live_tip["targets"]]
     assert target_keys == ["temp", "rh", "vpd", "dli"]
     assert "65–68\u00a0% rF" in live_tip["targets"][1]["value"]
-    assert "Max 68\u00a0% rF" in live_tip["targets"][1]["detail"]
+    assert "Max. 68\u00a0% rF" in live_tip["targets"][1]["detail"]
     # Standalone status-card hydration fields accompany status_entity_id
     assert live_tip["resume_entity_id"] and live_tip["resume_entity_id"].startswith("button.")
     assert live_tip["maintenance_pause_ends_entity_id"] is not None
@@ -851,7 +853,7 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     cam_heading = dash["views"][0]["sections"][2]["cards"][-2]
     cam_card = dash["views"][0]["sections"][2]["cards"][-1]
     assert cam_heading["type"] == "heading"
-    assert cam_heading["heading"] == "Tent Camera"
+    assert cam_heading["heading"] == "Tent camera"
     assert cam_card["type"] == "custom:kraut-control-camera-card"
     assert cam_card["growbox"] == "WebRTC Tent"
     assert cam_card["journal_path"] == "webrtc_tent-journal"
@@ -1028,7 +1030,7 @@ async def test_modular_view_section_strategies_and_hydration_websockets(
     forced_tip_sec = build_section_config(
         hass, section="phase_tip", growbox="Minimal Tent", language="de"
     )
-    assert forced_tip_sec["cards"][0]["heading"] == "Kraut-Guide · Phasen-Tipp"
+    assert forced_tip_sec["cards"][0]["heading"] == "Kraut-Guide · Phasentipp"
     empty_irr = build_section_config(
         hass, section="irrigation", growbox="Minimal Tent", language="en"
     )
@@ -1313,7 +1315,7 @@ async def test_field_guide_phase_tip_effective_targets_safe_floats_and_vpd_none_
     assert tip_resp["found"] is True
     assert "targets_summary" not in tip_resp
     temp_tile = next(t for t in tip_resp["targets"] if t["key"] == "temp")
-    assert "26–27 °C" in temp_tile["value"]
+    assert "26–27\u00a0°C" in temp_tile["value"]
     assert any(d["label"] == "Day temp" for d in tip_resp["deviations"])
 
     # Field guide payload must also survive None numeric options cleanly
@@ -1454,7 +1456,7 @@ async def test_phase_tip_live_targets_nav_paths_de_spacing_and_post_harvest(
     assert "Leaf VPD" not in dev_labels
     assert "Photoperiod" not in dev_labels
     temp_tile = next(t for t in resp_stale_tick["targets"] if t["key"] == "temp")
-    assert temp_tile["value"] == "23.5–25.5 °C"
+    assert temp_tile["value"] == "23.5–25.5\u00a0°C"
 
     # 3. Post-harvest drying suppresses substrate watering tips even with irrigation zone configured
     entry.runtime_data.coordinator.stored_state.active_phase = GrowthPhase.DRYING

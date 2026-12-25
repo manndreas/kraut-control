@@ -204,7 +204,7 @@ def test_i18n_helpers_normalization_fallbacks_and_formatting() -> None:
     assert format_percent(65.5, "de", decimals=1) == "65,5\u00a0%"
     assert format_unit(24.5, None, "en") == "24.5"
     assert format_unit(60.0, "%", "de") == "60\u00a0%"
-    assert format_unit(24.5, "°C", "de", decimals=1) == "24,5 °C"
+    assert format_unit(24.5, "°C", "de", decimals=1) == "24,5\u00a0°C"
     assert format_int(7680, "en") == "7,680"
     assert format_int(7680, "de") == "7.680"
 
@@ -522,3 +522,26 @@ def test_coercion_type_is_guards_and_i18n_english_miss_single_lookup(
     lookups.clear()
     assert i18n_mod._resolve_raw("de", "missing.key") is i18n_mod._MISSING
     assert lookups == ["de", "en"]
+
+
+def test_format_unit_localized_time_units_and_thousands() -> None:
+    """Verify localized time/rate units, NBSP separator in DE, and 4-digit integer grouping."""
+    expected_pairs = (
+        ("h", 12, "12 h", "12\u00a0Std."),
+        ("min", 30, "30 min", "30\u00a0Min."),
+        ("d", 7, "7 d", "7\u00a0T."),
+        ("s", 15, "15 s", "15\u00a0s"),
+        ("min/d", 30, "30 min/d", "30\u00a0Min./T."),
+        ("s/d", 180, "180 s/d", "180\u00a0s/T."),
+    )
+    for unit, val, expected_en, expected_de in expected_pairs:
+        assert format_unit(val, unit, "en", decimals=0) == expected_en
+        assert format_unit(val, unit, "de", decimals=0) == expected_de
+
+    # 4-digit numbers with decimals=0 use locale thousands grouping; fractional decimals keep format_number
+    assert format_unit(1200, "h", "en", decimals=0) == "1,200 h"
+    assert format_unit(1200, "h", "de", decimals=0) == "1.200\u00a0Std."
+    assert format_unit(-1500, "s/d", "de", decimals=0) == "-1.500\u00a0s/T."
+    assert format_unit(999, "h", "de", decimals=0) == "999\u00a0Std."
+    assert format_unit(1250.5, "W", "en", decimals=1) == "1250.5 W"
+    assert format_unit(1250.5, "W", "de", decimals=1) == "1250,5\u00a0W"

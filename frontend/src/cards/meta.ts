@@ -91,15 +91,15 @@ const _COMMON_LABELS_DE: Readonly<Record<string, string>> = {
   growbox: "Growbox-Name (optional)",
   name: "Kartentitel (optional)",
   show_header: "Kartenkopf anzeigen",
-  show_camera: "Kamera-Vorschau anzeigen",
+  show_camera: "Kameravorschau anzeigen",
   entity: "Growbox-Entität (optional)",
-  journal_path: "Journal-Navigationspfad (optional)",
+  journal_path: "Tagebuch-Navigationspfad (optional)",
   devices_path: "Geräte-Navigationspfad (optional)",
   field_guide_path: "Kraut-Guide-Navigationspfad (optional)",
   navigation_path: "Navigationspfad (optional)",
   default_metric: "Standard-Messwert",
   default_range: "Standard-Zeitraum",
-  initial_tab: "Start-Reiter",
+  initial_tab: "Start-Tab",
   scope: "Bereich",
 };
 
@@ -248,8 +248,8 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
           show_devices: "Show Devices & Control row",
         },
         extraLabelsDe: {
-          show_journal: "Durchgang-&-Tagebuch-Zeile anzeigen",
-          show_devices: "Geräte-&-Regelung-Zeile anzeigen",
+          show_journal: "Zeile „Durchgang & Tagebuch“ anzeigen",
+          show_devices: "Zeile „Geräte & Regelung“ anzeigen",
         },
       }),
     cardSize: 2,
@@ -257,7 +257,7 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
   "kraut-control-climate-chart-card": defineCardMeta("kraut-control-climate-chart-card", {
     name: "KrautControl Climate History",
     description:
-      "Interactive Leaf VPD, Temperature, and Humidity trend chart with horizontal target bullet-gauge, green target bands, and dark-period shading.",
+      "Interactive Leaf VPD, temperature, and humidity trend chart with horizontal target bullet gauge, green target bands, and dark-period shading.",
     stubDefaults: { default_metric: "vpd", default_range: "24h", show_header: true },
     configForm: () => {
       const de = isDocumentGerman();
@@ -269,9 +269,9 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
             { value: "rh", label: de ? "Luftfeuchte" : "Humidity" },
           ]),
           selectField("default_range", [
-            { value: "6h", label: de ? "6 Std." : "6 h" },
-            { value: "24h", label: de ? "24 Std." : "24 h" },
-            { value: "7d", label: de ? "7 Tage" : "7 d" },
+            { value: "6h", label: de ? "6\u00a0Std." : "6 h" },
+            { value: "24h", label: de ? "24\u00a0Std." : "24 h" },
+            { value: "7d", label: de ? "7\u00a0Tage" : "7 d" },
           ]),
         ],
       });
@@ -291,7 +291,7 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
         beforeEntity: [
           selectField("initial_tab", [
             { value: "diagnostics", label: de ? "Diagnose" : "Diagnostics" },
-            { value: "ai_check", label: de ? "KI-Check" : "AI Grow Check" },
+            { value: "ai_check", label: de ? "KI-Check" : "AI Check" },
             { value: "calculators", label: de ? "Rechner" : "Calculators" },
             { value: "targets", label: de ? "Zielwerte & Substrate" : "Targets & Substrates" },
             { value: "chapters", label: de ? "Handbuch & Glossar" : "Handbook & Glossary" },
@@ -341,12 +341,12 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
   "kraut-control-journal-card": defineCardMeta("kraut-control-journal-card", {
     name: "KrautControl Grow Journal & Photo Timeline",
     description:
-      "Run switcher, editable run metadata, backdatable grow notes with MDI categories & automatic climate context, sleek phase progress bar & calendar, responsive photo gallery, search/category filter, and MD/JSON/ZIP export.",
+      "Run switcher, editable run metadata, backdatable grow notes with icon categories & automatic climate context, phase progress bar & calendar, responsive photo gallery, search/category filter, and MD/JSON/ZIP export.",
     cardSize: 6,
     minColumns: 6,
   }),
   "kraut-control-irrigation-card": defineCardMeta("kraut-control-irrigation-card", {
-    name: "KrautControl Irrigation & Root-Zone",
+    name: "KrautControl Irrigation & Root Zone",
     description:
       "Multi-zone irrigation card with substrate-aware VWC target-band gauge, live pulse/soak countdowns, daily budget progress, EC/pH/water-temperature drift chips, and inline-confirmed Water Now & lockout reset.",
     stubDefaults: { show_header: true },
@@ -366,7 +366,7 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
   "kraut-control-run-card": defineCardMeta("kraut-control-run-card", {
     name: "KrautControl Run, Energy & Maintenance",
     description:
-      "Tabbed run, harvest, energy & maintenance workspace with top-first alerts, Current vs. Run Avg stability, compact Harvest/Energy summaries, proportional phase plan, advisory trichome & 60/60 harvest readiness, paired energy/cost forecast & role breakdown, carbon filter wear bar, and guarded lifecycle actions.",
+      "Tabbed run, harvest, energy & maintenance workspace with top-first alerts, Current vs. Run Avg stability, compact harvest/energy summaries, proportional phase plan, advisory trichome & 60/60 harvest readiness, paired energy/cost forecast & role breakdown, carbon filter wear bar, and guarded lifecycle actions.",
     stubDefaults: { show_header: true },
     configForm: () => {
       const de = isDocumentGerman();
@@ -385,7 +385,7 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
   "kraut-control-overview-card": defineCardMeta("kraut-control-overview-card", {
     name: "KrautControl Growbox Overview",
     description:
-      "Mission-Control growbox summary with 1-tap navigation, read-only phase & mode context, integrated P0/P1 alerts, target-band colored climate KPIs, light/stability footer, and optional camera preview.",
+      "Compact growbox summary with 1-tap navigation, read-only phase & mode context, integrated P0/P1 alerts, target-band colored climate KPIs, light/stability footer, and optional camera preview.",
     stubDefaults: { show_camera: true },
     configForm: () =>
       buildStandardConfigForm({
@@ -400,7 +400,7 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
   "kraut-control-camera-card": defineCardMeta("kraut-control-camera-card", {
     name: "KrautControl Tent Camera",
     description:
-      "Dedicated tent camera card with flowering dark-period protection, guard-aware snapshot capture with cooldown, multi-camera tabs, recent photo strip with Lightbox & starring, Today vs. 7d compare, and timelapse playback.",
+      "Dedicated tent camera card with flowering dark-period protection, guard-aware snapshot capture with cooldown, multi-camera tabs, recent photo strip with Lightbox & starring, Today vs. 7-day comparison, and timelapse playback.",
     stubDefaults: { show_header: true },
     configForm: () =>
       buildStandardConfigForm({
@@ -411,7 +411,7 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
   "kraut-control-settings-card": defineCardMeta("kraut-control-settings-card", {
     name: "KrautControl Settings Hub",
     description:
-      "Admin-only searchable Settings Hub grouping global, growbox, and sub-entry configuration with inline live-control editing, changed-from-default badges, active-limit hints, and Integration deep links.",
+      "Admin-only searchable Settings Hub grouping global, growbox, and sub-entry configuration with inline live-control editing, changed-from-default badges, active-limit hints, and integration deep links.",
     stubDefaults: { scope: "all", show_header: true },
     configForm: () => {
       const de = isDocumentGerman();
@@ -425,7 +425,7 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
               value: "all",
               label: de ? "Alle (Global + Growboxen)" : "All (Global + Growboxes)",
             },
-            { value: "global", label: de ? "Nur Global" : "Global only" },
+            { value: "global", label: de ? "Nur global" : "Global only" },
             { value: "growbox", label: de ? "Einzelne Growbox" : "Single Growbox" },
             {
               value: "sensors_placement",
@@ -446,7 +446,7 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
             { value: "lung_room", label: "Lung Room" },
             { value: "irrigation", label: de ? "Bewässerungszonen" : "Irrigation Zones" },
             { value: "curing", label: de ? "Curing-Behälter" : "Curing Containers" },
-            { value: "device_wiring", label: de ? "Geräte-Verknüpfung" : "Cross-Device Wiring" },
+            { value: "device_wiring", label: de ? "Geräte-Verknüpfung" : "Device Wiring" },
             {
               value: "auxiliary_safety",
               label: de

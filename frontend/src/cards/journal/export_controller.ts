@@ -7,7 +7,11 @@
 import type { ReactiveController, ReactiveControllerHost } from "lit";
 
 import { extractHaErrorMessage } from "../../errors.ts";
-import { downloadGrowReport, downloadGrowZip } from "../../export_client.ts";
+import {
+  downloadGrowReport,
+  downloadGrowZip,
+  type ExportErrorMessages,
+} from "../../export_client.ts";
 import type { JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
 import { showToast } from "../../toast.ts";
 import type {
@@ -25,6 +29,7 @@ export interface JournalExportOptions {
   getHass: () => HomeAssistant | null;
   getPayload: () => JournalPayload | null;
   getFallbackEntity: () => string | undefined;
+  getLang?: () => string;
   getLabels: () => Readonly<Record<JournalCardI18nKey, string>>;
   getActionGen?: () => number;
   isActiveMutationTarget?: (runSelector: string, actionGen?: number) => boolean;
@@ -120,6 +125,8 @@ export class JournalExportController implements ReactiveController {
     const run = payload?.selected_run;
     const L = this._options.getLabels();
     if (!hass || !run || this._downloading) return;
+    const lang = this._options.getLang?.() ?? hass.locale?.language ?? hass.language;
+    const errorMessages = L as ExportErrorMessages;
 
     const actionGen = this._options.getActionGen?.();
     const resetGen = this._resetGen;
@@ -142,6 +149,8 @@ export class JournalExportController implements ReactiveController {
           runSelection: scope,
           filenameLabel,
           statisticsResolution,
+          lang,
+          errorMessages,
         });
         filename = res.filename;
       } else {
@@ -153,6 +162,8 @@ export class JournalExportController implements ReactiveController {
           filenameLabel,
           format,
           statisticsResolution,
+          lang,
+          errorMessages,
         });
         filename = res.filename;
       }
@@ -173,7 +184,7 @@ export class JournalExportController implements ReactiveController {
       ) {
         return;
       }
-      const msg = extractHaErrorMessage(err);
+      const msg = extractHaErrorMessage(err, undefined, lang);
       this._options.setFeedback(`${L.download_error} ${msg}`, "is-error");
     } finally {
       if (this._isCurrentGen(actionGen, resetGen)) {

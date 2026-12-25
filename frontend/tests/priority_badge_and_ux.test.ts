@@ -57,7 +57,7 @@ describe("Priority badge, inline markdown, and quiet-hours UX components", () =>
     expect(tipBtn.getAttribute("aria-expanded")).toBe("true");
     // Rich interactive tooltips expose role="region" + aria-label and omit aria-describedby on trigger
     expect(tipBubble.getAttribute("role")).toBe("region");
-    expect(tipBubble.getAttribute("aria-label")).toBe("P1");
+    expect(tipBubble.getAttribute("aria-label")).toBe("P1 — Crop & Mold Guard");
     expect(tipBtn.getAttribute("aria-describedby")).toBeNull();
     // Moving pointer from trigger onto rich bubble keeps it open
     tipBtn.dispatchEvent(new MouseEvent("mouseleave", { relatedTarget: tipBubble }));

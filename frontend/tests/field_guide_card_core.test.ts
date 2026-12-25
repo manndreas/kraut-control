@@ -206,7 +206,7 @@ describe("Lit Field Guide card core rendering, calculator sync, and Setup Adviso
     assert.ok(root.querySelector("tr.row-active .live-inline.badge-ok"));
     assert.ok(root.innerHTML.includes("18.0–20.0 °C"));
     assert.ok(root.innerHTML.includes("0.0 mol/m²/d"));
-    assert.ok(root.innerHTML.includes("Dew-Point Spread"));
+    assert.ok(root.innerHTML.includes("Dew-point spread"));
     assert.ok(root.querySelector('[data-live-slot="targets-extra"]'));
 
     // Unrelated hass updates must not trigger a Lit update (DOM churn guard)
@@ -672,7 +672,7 @@ test("Field Guide card handles keyboard navigation, sizing APIs, session restore
   assert.equal(diagTab.getAttribute("aria-selected"), "true");
 
   diagTab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-  await card.updateComplete;
+  await waitForTabReady(card);
   assert.equal(
     mustEl<HTMLButtonElement>(root.getElementById("tab-ai_check"), "#tab-ai_check").getAttribute(
       "aria-selected",

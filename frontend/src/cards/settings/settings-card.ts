@@ -341,7 +341,7 @@ export class KrautControlSettingsCard extends LitElement {
       }
     } catch (err) {
       if (!this.isConnected || gen !== this._actionGen) return;
-      this._actionError = `${this._t("save_error")} ${extractHaErrorMessage(err)}`;
+      this._actionError = `${this._t("save_error")} ${extractHaErrorMessage(err, undefined, this._lang())}`;
     } finally {
       this._setRowBusy(row.id, false);
     }
@@ -480,7 +480,7 @@ export class KrautControlSettingsCard extends LitElement {
       }
     } catch (err) {
       if (!this.isConnected || gen !== this._actionGen) return;
-      this._actionError = `${this._t("save_error")} ${extractHaErrorMessage(err)}`;
+      this._actionError = `${this._t("save_error")} ${extractHaErrorMessage(err, undefined, this._lang())}`;
     } finally {
       this._setRowBusy(params.rowId, false);
     }
@@ -530,6 +530,7 @@ export class KrautControlSettingsCard extends LitElement {
   private _rowRenderContext(): SettingsRowRenderContext {
     return {
       hass: this._rawHass,
+      lang: this._lang(),
       busyIds: this._busyIds,
       pendingConfirm: this._confirm.pending,
       showExpert: this._showExpert,

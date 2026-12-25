@@ -493,7 +493,7 @@ export class KrautControlClimateChartCard extends LitElement {
       if (isRecorderUnavailableError(err)) {
         this._recorderUnavailable = true;
       } else {
-        this._seriesError = extractHaErrorMessage(err);
+        this._seriesError = extractHaErrorMessage(err, undefined, this._resolvedLang());
       }
     } finally {
       if (seq === this._seriesSeq) {
@@ -970,7 +970,7 @@ export class KrautControlClimateChartCard extends LitElement {
           <div class="cc-meta-col">
             <span class="cc-target-summary">${
               targetSummary
-                ? html`<span>${targetSummary}</span><kc-tooltip .text=${this._metricTipText()}></kc-tooltip>`
+                ? html`<span>${targetSummary}</span><kc-tooltip .text=${this._metricTipText()} .label=${this._lbl(`tab_${this._metric}`)}></kc-tooltip>`
                 : nothing
             }</span>
             <span class="cc-window-span">${
