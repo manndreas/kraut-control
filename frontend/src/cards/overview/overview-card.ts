@@ -465,6 +465,11 @@ export class KrautControlOverviewCard extends LitElement {
             <div class="kc-skel-box" style="height: 64px;"></div>
             <div class="kc-skel-box" style="height: 64px;"></div>
           </div>
+          ${
+            this._config.show_camera !== false
+              ? html`<div class="kc-skel-box ov-camera-skel"></div>`
+              : nothing
+          }
         </div>
       </ha-card>
     `;
@@ -849,12 +854,12 @@ export class KrautControlOverviewCard extends LitElement {
     // or open live camera more-info; show only the latest stored snapshot or a calm placeholder.
     if (isDarkGuarded) {
       const snapshotPath = data.last_snapshot_url || null;
-      const snapshotUrl =
-        snapshotPath &&
-        !this._media.hasFailed(snapshotPath) &&
-        this._darkSnapFailedPath !== snapshotPath
-          ? this._mediaUrls[snapshotPath]
-          : undefined;
+      const snapshotFailed =
+        !snapshotPath ||
+        this._media.hasFailed(snapshotPath) ||
+        this._darkSnapFailedPath === snapshotPath;
+      const snapshotUrl = !snapshotFailed ? this._mediaUrls[snapshotPath] : undefined;
+      const snapshotPending = Boolean(snapshotPath) && !snapshotFailed && !snapshotUrl;
       const navPath = this._navigationPath();
       const canNavigate = Boolean(navPath);
       const darkLabel = this._t("camera_dark_protected");
@@ -863,7 +868,7 @@ export class KrautControlOverviewCard extends LitElement {
         : this._t("open_details");
       const darkAriaLabel = canNavigate ? `${darkLabel} · ${openGrowboxLabel}` : darkLabel;
 
-      if (snapshotUrl && snapshotPath) {
+      if ((snapshotUrl || snapshotPending) && snapshotPath) {
         return html`
           <button
             type="button"
@@ -876,13 +881,17 @@ export class KrautControlOverviewCard extends LitElement {
               if (canNavigate) this._handleOpenGrowbox();
             }}
           >
-            <img
-              class="ov-camera-img is-dark-snapshot"
-              src=${snapshotUrl}
-              alt=""
-              loading="lazy"
-              @error=${() => this._onDarkSnapshotError(snapshotPath)}
-            />
+            ${
+              snapshotUrl
+                ? html`<img
+                    class="ov-camera-img is-dark-snapshot"
+                    src=${snapshotUrl}
+                    alt=""
+                    loading="lazy"
+                    @error=${() => this._onDarkSnapshotError(snapshotPath)}
+                  />`
+                : html`<span class="kc-skel-box ov-camera-img" aria-hidden="true"></span>`
+            }
             <span class="kc-chip is-compact ov-camera-pill" data-camera-dark="true" aria-hidden="true">
               <ha-icon icon="mdi:weather-night"></ha-icon>
               <span>${this._t("camera_dark_period")} · ${this._t("camera_last_snapshot")}</span>

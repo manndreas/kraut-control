@@ -134,10 +134,13 @@ export const IRRIGATION_CARD_STYLES = css`
     font-size: var(--kc-font-xs);
     line-height: 1.3;
     color: var(--secondary-text-color);
-    overflow-wrap: break-word;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .irr-water-btn {
+    min-width: 112px;
     padding-inline: 11px;
     gap: 5px;
     white-space: nowrap;
@@ -158,6 +161,7 @@ export const IRRIGATION_CARD_STYLES = css`
 
   /* ── Inline Confirmation Bar overrides (base primitive in KC_CONFIRM_BAR_STYLES) ── */
   .irr-confirm-actions .kc-btn-tonal {
+    min-width: 108px;
     padding-inline: 12px;
   }
 
@@ -237,23 +241,29 @@ export const IRRIGATION_CARD_STYLES = css`
   .irr-vwc-block {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 6px;
   }
 
   .irr-vwc-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px 10px;
+    flex-wrap: nowrap;
+    gap: 6px 10px;
   }
 
   .irr-vwc-left {
     display: inline-flex;
     align-items: center;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 6px;
     min-width: 0;
+  }
+
+  .irr-vwc-left .kc-chip {
+    min-width: 78px;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .irr-vwc-btn {
@@ -295,6 +305,7 @@ export const IRRIGATION_CARD_STYLES = css`
   .irr-vwc-target-wrap {
     display: inline-flex;
     align-items: center;
+    min-height: 22px;
     gap: 5px;
   }
 
@@ -377,7 +388,7 @@ export const IRRIGATION_CARD_STYLES = css`
     display: flex;
     align-items: center;
     justify-content: space-between;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 8px 12px;
     font-size: var(--kc-font-xs);
     line-height: 1.35;
@@ -387,9 +398,11 @@ export const IRRIGATION_CARD_STYLES = css`
   .irr-state-line {
     display: inline-flex;
     align-items: center;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    min-height: 22px;
     gap: 5px;
     min-width: 0;
+    white-space: nowrap;
   }
 
   .irr-state-dot {
@@ -423,6 +436,9 @@ export const IRRIGATION_CARD_STYLES = css`
   .irr-state-label {
     color: var(--primary-text-color);
     font-weight: 500;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .irr-countdown {
@@ -437,6 +453,7 @@ export const IRRIGATION_CARD_STYLES = css`
     gap: 5px;
     min-height: 28px;
     padding: 4px;
+    flex-shrink: 0;
     border: none;
     border-radius: var(--kc-radius-s);
     background: transparent;
@@ -503,7 +520,8 @@ export const IRRIGATION_CARD_STYLES = css`
   }
 
   .irr-chip {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    white-space: nowrap;
     min-height: 28px;
     padding: 4px 9px 2px;
     border-radius: var(--kc-radius-m);
@@ -544,22 +562,38 @@ export const IRRIGATION_CARD_STYLES = css`
     color: var(--secondary-text-color);
   }
 
+  /* Deterministic container stacks below 320px inner width prevent 1↔2 row bounces on narrow phones while keeping 3-col desktop single-row. */
+  @container (max-width: 320px) {
+    .irr-meta-row {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .irr-state-line {
+      flex-wrap: wrap;
+      white-space: normal;
+    }
+
+    .irr-state-label {
+      overflow: visible;
+    }
+
+    .irr-vwc-head {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+    }
+  }
+
   /* Compact 360px container polish */
   @container (max-width: 340px) {
     .irr-zone-head {
       gap: 8px;
     }
 
-    /* Let long localized pulsing countdowns wrap cleanly instead of crushing zone titles. */
-    .irr-zone-head.is-pulsing {
-      flex-wrap: wrap;
-    }
-
-    .irr-zone-head.is-pulsing .irr-water-btn {
-      margin-left: auto;
-    }
-
     .irr-water-btn {
+      min-width: 0;
       padding-inline: 10px;
       font-size: var(--kc-font-xs);
     }
@@ -569,13 +603,14 @@ export const IRRIGATION_CARD_STYLES = css`
     }
   }
 
-  /* Only stack idle header button onto a second row on ultra-narrow widgets (< 265px) */
-  @container (max-width: 265px) {
-    .irr-zone-head {
+  /* Stack zone header deterministically on ultra-narrow widgets (< 305px) regardless of pulse state. */
+  @container (max-width: 305px) {
+    .irr-zone-head,
+    .irr-zone-head.is-pulsing {
       flex-wrap: wrap;
     }
 
-    .irr-water-btn {
+    .irr-zone-head .irr-water-btn {
       margin-left: auto;
     }
   }

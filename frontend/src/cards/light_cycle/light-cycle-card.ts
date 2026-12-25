@@ -870,14 +870,29 @@ export class KrautControlLightCycleCard extends LitElement {
     }
     if (!data) {
       if (this._widget.loading) {
+        const showHeader = this._config.show_header !== false;
         return html`
           <ha-card>
+            ${
+              showHeader
+                ? renderCardHeader({
+                    icon: "mdi:sun-clock-outline",
+                    title: this._lbl("heading"),
+                  })
+                : nothing
+            }
             <div class="kc-skeleton" aria-busy="true" aria-label=${this._lbl("loading")}>
               <div class="kc-skel-row">
                 <span class="kc-skel-box" style="width:42%"></span>
                 <span class="kc-skel-box" style="width:30%"></span>
               </div>
+              <div class="kc-skel-box lc-skel-track"></div>
               <div class="kc-skel-box lc-skel-bar"></div>
+              <div class="kc-skel-box" style="width:100%;height:14px"></div>
+              <div class="lc-skel-chips">
+                <span class="kc-skel-box lc-skel-chip" style="width:34%"></span>
+                <span class="kc-skel-box lc-skel-chip" style="width:30%"></span>
+              </div>
               <div class="kc-skel-row">
                 <span class="kc-skel-box" style="width:34%"></span>
                 <span class="kc-skel-box" style="width:38%"></span>

@@ -575,7 +575,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     const loc = this._localeCtrl.data();
     const lang = this._localeCtrl.lang;
     const pre = lang === "de" ? PRE_LOCALE_TEXT.de : PRE_LOCALE_TEXT.en;
-    if (!loc) {
+    if (!loc || this._hydration.isHydrating) {
       return renderPreLocaleCard(lang, pre, this._localeCtrl.error, (l) =>
         this._localeCtrl.ensure(l, true),
       );

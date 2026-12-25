@@ -131,10 +131,10 @@ export const ACTUATORS_CARD_STYLES = css`
     flex-direction: column;
   }
 
-  /* Narrow/mobile (< 680px): clean 2-level divider row */
+  /* Narrow/mobile (< 680px): clean 2-level divider row with fixed 78px action track matching desktop 80px */
   .ac-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) 78px;
     grid-template-areas:
       "ident actions"
       "meta meta"
@@ -333,6 +333,7 @@ export const ACTUATORS_CARD_STYLES = css`
     gap: 8px;
     flex-wrap: wrap;
     min-width: 0;
+    min-height: 20px;
   }
 
   .ac-telemetry-right {
@@ -396,7 +397,7 @@ export const ACTUATORS_CARD_STYLES = css`
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     min-width: 0;
   }
 
@@ -418,6 +419,7 @@ export const ACTUATORS_CARD_STYLES = css`
     border-radius: var(--kc-radius-s);
     color: var(--primary-text-color);
     font-weight: 600;
+    white-space: nowrap;
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 13%, transparent);
     border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 38%, transparent);
   }
@@ -720,13 +722,18 @@ export const ACTUATORS_CARD_STYLES = css`
   .ac-sensor-meta {
     display: inline-flex;
     align-items: center;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 6px 8px;
+    min-width: 0;
     margin-left: auto;
   }
   .ac-placement-chip {
     font-size: var(--kc-font-xs);
     font-weight: 600;
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .ac-placement-chip.is-canopy {
     border-color: color-mix(in srgb, var(--kc-placement-canopy) 48%, transparent);
@@ -758,7 +765,8 @@ export const ACTUATORS_CARD_STYLES = css`
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     color: var(--primary-text-color);
-    min-width: 48px;
+    min-width: 56px;
+    white-space: nowrap;
     text-align: right;
   }
   /* WCAG 2.1 AA fault readout: primary text on tinted pill + red icon (avoids low-contrast red text). */
@@ -771,10 +779,10 @@ export const ACTUATORS_CARD_STYLES = css`
     /* Fixed PRIO (76px) and ACTION (80px) tracks keep all rows aligned with the header. */
     .ac-wrap {
       --ac-table-cols:
-        minmax(150px, 2.1fr)
-        minmax(120px, 1.55fr)
+        minmax(146px, 2.05fr)
+        minmax(144px, 1.6fr)
         minmax(72px, 0.55fr)
-        minmax(108px, 1.35fr)
+        minmax(104px, 1.35fr)
         76px
         80px;
     }

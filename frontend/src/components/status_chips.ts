@@ -58,6 +58,7 @@ export const KC_STATUS_CHIPS_STYLES = css`
     background: color-mix(in srgb, var(--kc-ctx-accent, var(--warning-color, #f59e0b)) 10%, transparent);
     border-color: color-mix(in srgb, var(--kc-ctx-accent, var(--warning-color, #f59e0b)) 32%, transparent);
     max-width: 100%;
+    white-space: nowrap;
   }
 
   .kc-ctx-chip > ha-icon:not(.kc-drill-icon) {
@@ -121,7 +122,8 @@ export const KC_STATUS_CHIPS_STYLES = css`
 
   .kc-ctx-hint-label {
     min-width: 0;
-    overflow-wrap: break-word;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .kc-ctx-hint-more {

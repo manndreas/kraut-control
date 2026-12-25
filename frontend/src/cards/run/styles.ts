@@ -184,6 +184,7 @@ export const RUN_CARD_STYLES = css`
   /* ── Segmented Tab Bar & Panels ────────────────────────────────────────── */
   .run-tabs {
     display: flex;
+    flex-wrap: nowrap;
     width: 100%;
   }
 
@@ -193,6 +194,11 @@ export const RUN_CARD_STYLES = css`
     min-height: 30px;
     padding-inline: 8px;
     gap: 5px;
+  }
+
+  .run-alert-jump-btn.is-placeholder {
+    visibility: hidden;
+    pointer-events: none;
   }
 
   .run-tab-lbl {
@@ -474,7 +480,9 @@ export const RUN_CARD_STYLES = css`
     font-size: var(--kc-font-xs);
     line-height: 1.3;
     color: var(--run-tile-muted);
-    overflow-wrap: break-word;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .run-kpi-range {
@@ -614,7 +622,7 @@ export const RUN_CARD_STYLES = css`
     display: flex;
     align-items: center;
     justify-content: space-between;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 8px 10px;
     min-width: 0;
   }
@@ -622,8 +630,8 @@ export const RUN_CARD_STYLES = css`
   .run-sec-title {
     display: inline-flex;
     align-items: center;
-    flex: 0 0 auto;
-    flex-wrap: wrap;
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
     max-width: 100%;
     gap: 4px 6px;
     min-width: 0;
@@ -632,6 +640,13 @@ export const RUN_CARD_STYLES = css`
     line-height: 1.3;
     color: var(--primary-text-color);
     --mdc-icon-size: 16px;
+  }
+
+  .run-sec-title > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .run-sec-title ha-icon {
@@ -769,8 +784,9 @@ export const RUN_CARD_STYLES = css`
     display: flex;
     align-items: center;
     justify-content: space-between;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 4px 10px;
+    min-height: 18px;
     font-size: var(--kc-font-xs);
     line-height: 1.3;
     color: var(--secondary-text-color);
@@ -780,6 +796,10 @@ export const RUN_CARD_STYLES = css`
     display: inline-flex;
     align-items: center;
     gap: 5px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: var(--primary-text-color);
     font-weight: 500;
   }
@@ -788,6 +808,8 @@ export const RUN_CARD_STYLES = css`
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    white-space: nowrap;
+    flex-shrink: 0;
     color: var(--primary-text-color);
     font-weight: 500;
     --mdc-icon-size: 14px;
@@ -1150,9 +1172,16 @@ export const RUN_CARD_STYLES = css`
   }
 
   .run-trichome-err {
+    display: block;
+    min-height: 1.4em;
     font-size: var(--kc-font-xs);
+    line-height: 1.4;
     color: var(--run-error-text);
     font-weight: 500;
+  }
+
+  .run-trichome-err.is-empty {
+    visibility: hidden;
   }
 
   .run-harvest-muted {

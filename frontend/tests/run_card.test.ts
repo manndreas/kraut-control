@@ -1269,8 +1269,9 @@ test("run-card harvest readiness helpers and interactive assistant", async () =>
 
   const root = card.shadowRoot!;
   assert.equal(card.getCardSize(), 5);
-  // Overview shows top-first open Harvest Slot alert inside persistent live region
-  assert.equal(root.querySelector(".kc-live-region")?.classList.contains("is-empty"), false);
+  // Overview shows open Harvest Slot alert inside persistent live region below .run-tabs (0px tab CLS)
+  const slotRegion = root.querySelector('[data-harvest-slot-region="true"]');
+  assert.equal(slotRegion?.classList.contains("is-empty"), false);
   const slotAlert = root.querySelector('[data-harvest-slot-alert="open"]');
   assert.ok(slotAlert);
   assert.equal(slotAlert.getAttribute("role"), null);
@@ -1279,11 +1280,11 @@ test("run-card harvest readiness helpers and interactive assistant", async () =>
   assert.ok(harvestTeaser);
   assert.ok((harvestTeaser.textContent || "").includes("10/75/15%"));
 
-  // Jump to Plan & Harvest tab via the Harvest teaser (top slot banner hides to avoid duplication)
+  // Jump to Plan & Harvest tab via the Harvest teaser (slot banner hides to avoid duplication)
   harvestTeaser.click();
   await settle(card);
   assert.equal(root.querySelector('[data-harvest-slot-alert="open"]'), null);
-  assert.equal(root.querySelector(".kc-live-region")?.classList.contains("is-empty"), true);
+  assert.equal(slotRegion?.classList.contains("is-empty"), true);
   assert.ok(root.querySelector('[data-harvest-readiness="true"]'));
   assert.equal(
     root.querySelector("[data-harvest-window-status]")?.getAttribute("data-harvest-window-status"),

@@ -50,7 +50,7 @@ export const CALCULATORS_TAB_STYLES = css`
     display: flex;
     align-items: center;
     justify-content: space-between;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 6px 10px;
     min-height: 32px;
     padding: 0 2px;
@@ -69,6 +69,13 @@ export const CALCULATORS_TAB_STYLES = css`
     line-height: 1.3;
     color: var(--secondary-text-color);
     min-width: 0;
+    overflow: hidden;
+  }
+  .calc-live-state > span:not(.calc-live-dot) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .calc-live-dot {
     width: 7px;
@@ -428,7 +435,9 @@ export const CALCULATORS_TAB_STYLES = css`
   .status-row {
     display: flex;
     flex-wrap: wrap;
+    align-content: flex-start;
     gap: 6px;
+    min-height: 64px;
     margin-bottom: 8px;
   }
   @media (prefers-reduced-motion: reduce) {

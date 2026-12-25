@@ -644,9 +644,14 @@ export function renderActuatorSensorsSection(
 }
 
 /** Render the zero-CLS loading skeleton for the actuators card. */
-export function renderActuatorsSkeleton(loadingLabel: string): TemplateResult {
+export function renderActuatorsSkeleton(
+  loadingLabel: string,
+  options?: { showHeader?: boolean; header?: TemplateResult | typeof nothing },
+): TemplateResult {
+  const showHeader = options?.showHeader !== false;
   return html`
-    <ha-card>
+    <ha-card class=${showHeader ? "" : "no-header"}>
+      ${showHeader && options?.header ? options.header : nothing}
       <div class="kc-skeleton" aria-busy="true" aria-label="${loadingLabel}">
         ${[0, 1, 2].map(
           (i) => html`

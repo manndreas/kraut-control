@@ -919,7 +919,7 @@ export class KrautControlCameraCard extends LitElement {
               icon=${this._capturing ? "mdi:loading" : "mdi:camera-plus-outline"}
               aria-hidden="true"
             ></ha-icon>
-            <span>${snapshotLabel}</span>
+            <span class="kc-tabular">${snapshotLabel}</span>
           </button>
           ${
             captureBlockedTip
@@ -1129,55 +1129,58 @@ export class KrautControlCameraCard extends LitElement {
           ${showHeader ? this._renderHeader(data, activeCam, lastPhotoLabel, maxPhotos) : nothing}
           ${this._renderCameraTabs(cameras, activeCam)}
 
-          ${
-            this._compareMode && hasCompare
-              ? renderCameraCompareStage({
-                  cam: activeCam,
-                  lang,
-                  mediaUrls: this._mediaUrls,
-                  isMediaFailed,
-                  t: this._t,
-                  onImageError: (p) => this._media.onImageError(p),
-                })
-              : renderCameraLiveStage({
-                  data,
-                  cam: activeCam,
-                  hass: this._widget.hass,
-                  allowDarkLiveOptIn: this._allowDarkLiveOptIn,
-                  pageHidden: this._pageHidden,
-                  useNativeStream: this._useNativeCameraStream(activeCam),
-                  camTick: this._camTick,
-                  camLoadedUrl: this._camLoadedUrl,
-                  camLoadedEntityId: this._camLoadedEntityId,
-                  camErrorUrl: this._camErrorUrl,
-                  camStale: this._camStale,
-                  mediaUrls: this._mediaUrls,
-                  isMediaFailed,
-                  t: this._t,
-                  onOptInDarkLive: this._handleOptInDarkLive,
-                  onHideDarkLive: this._handleHideDarkLive,
-                  onMediaError: (p) => this._media.onImageError(p),
-                  onLiveImgLoad: (activeUrl, entityId, failedCurrent) => {
-                    if (!failedCurrent) {
-                      this._camLoadedUrl = activeUrl;
-                      this._camLoadedEntityId = entityId;
-                      this._camStale = false;
-                    }
-                  },
-                  onLiveImgError: (liveUrl, failedCurrent, hasFallback) => {
-                    if (failedCurrent) {
-                      this._camLoadedUrl = null;
-                      this._camLoadedEntityId = null;
-                      this._camStale = false;
-                      return;
-                    }
-                    this._camErrorUrl = liveUrl;
-                    if (hasFallback) {
-                      this._camStale = true;
-                    }
-                  },
-                })
-          }
+          <div class="cam-stage-wrap">
+            ${
+              this._compareMode && hasCompare
+                ? renderCameraCompareStage({
+                    cam: activeCam,
+                    lang,
+                    mediaUrls: this._mediaUrls,
+                    isMediaFailed,
+                    t: this._t,
+                    onImageError: (p) => this._media.onImageError(p),
+                  })
+                : renderCameraLiveStage({
+                    data,
+                    cam: activeCam,
+                    hass: this._widget.hass,
+                    allowDarkLiveOptIn: this._allowDarkLiveOptIn,
+                    pageHidden: this._pageHidden,
+                    useNativeStream: this._useNativeCameraStream(activeCam),
+                    camTick: this._camTick,
+                    camLoadedUrl: this._camLoadedUrl,
+                    camLoadedEntityId: this._camLoadedEntityId,
+                    camErrorUrl: this._camErrorUrl,
+                    camStale: this._camStale,
+                    mediaUrls: this._mediaUrls,
+                    isMediaFailed,
+                    t: this._t,
+                    onOptInDarkLive: this._handleOptInDarkLive,
+                    onHideDarkLive: this._handleHideDarkLive,
+                    onMediaError: (p) => this._media.onImageError(p),
+                    onLiveImgLoad: (activeUrl, entityId, failedCurrent) => {
+                      if (!failedCurrent) {
+                        this._camLoadedUrl = activeUrl;
+                        this._camLoadedEntityId = entityId;
+                        this._camStale = false;
+                      }
+                    },
+                    onLiveImgError: (liveUrl, failedCurrent, hasFallback) => {
+                      if (failedCurrent) {
+                        this._camLoadedUrl = null;
+                        this._camLoadedEntityId = null;
+                        this._camStale = false;
+                        return;
+                      }
+                      this._camErrorUrl = liveUrl;
+                      if (hasFallback) {
+                        this._camStale = true;
+                      }
+                    },
+                  })
+            }
+            ${this._renderToast(hasJournal)}
+          </div>
 
           ${
             !showHeader
@@ -1186,7 +1189,6 @@ export class KrautControlCameraCard extends LitElement {
           }
 
           ${this._renderActions(data, activeCam, hasServiceTarget, hasCompare, hasJournal)}
-          ${this._renderToast(hasJournal)}
 
           ${renderCameraRecentStrip({
             cam: activeCam,

@@ -125,22 +125,12 @@ function _renderInlineEditForm(ctx: TimelineRowContext, draft: EntryEditDraft): 
               draft,
               triState: editTri,
               invalid: editTriInvalid,
+              showSumHint: true,
               labels: L,
               onChange: (field, val) => composer.updateEditingEntry({ [field]: val }),
             })
           : nothing
       }
-
-      ${renderPickedPhotos({
-        entryId,
-        snapshotPaths: draft.snapshotPaths,
-        snapshots,
-        mediaUrls: ctx.mediaUrls,
-        labels: L,
-        mediaTimelapseExclusions: draft.mediaTimelapseExclusions,
-        onToggleTimelapse: (fp) => composer.toggleEditMediaTimelapse(fp),
-        onRemove: (fp) => composer.toggleDraftPhoto("edit", fp),
-      })}
 
       ${renderPhotoPicker({
         entryId,
@@ -156,6 +146,17 @@ function _renderInlineEditForm(ctx: TimelineRowContext, draft: EntryEditDraft): 
           composer.updateEditingEntry({
             photoPickerVisibleCount: draft.photoPickerVisibleCount + PHOTO_PICKER_PAGE_SIZE,
           }),
+      })}
+
+      ${renderPickedPhotos({
+        entryId,
+        snapshotPaths: draft.snapshotPaths,
+        snapshots,
+        mediaUrls: ctx.mediaUrls,
+        labels: L,
+        mediaTimelapseExclusions: draft.mediaTimelapseExclusions,
+        onToggleTimelapse: (fp) => composer.toggleEditMediaTimelapse(fp),
+        onRemove: (fp) => composer.toggleDraftPhoto("edit", fp),
       })}
 
       <div class="jr-field">

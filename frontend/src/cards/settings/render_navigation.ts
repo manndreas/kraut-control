@@ -226,13 +226,14 @@ export function renderSearchAndExpertBar(ctx: SearchToolbarContext): TemplateRes
           }
         </div>
         ${
-          showExpertBtn && !hasQuery
+          showExpertBtn
             ? html`
                 <button
                   type="button"
                   class="kc-chip is-filter sh-expert-toggle ${showExpert ? "is-active" : ""}"
                   aria-pressed=${showExpert ? "true" : "false"}
                   aria-label=${t("show_expert_aria", { count: hiddenExpertCount })}
+                  ?disabled=${hasQuery}
                   data-expert-toggle
                   @click=${onToggleExpert}
                 >

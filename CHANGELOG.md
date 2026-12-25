@@ -58,6 +58,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   harden `<kc-tooltip>` hover and cleanup behavior, keep live status
   announcement regions mounted for assistive technologies, and guard in-flight
   async card requests when cards detach.
+- **Frontend layout-shift (CLS) elimination across all dashboard cards:**
+  Eliminated vertical and horizontal layout shifts across every KrautControl
+  card and dialog — including a fixed-height Media Lightbox stage across
+  Prev/Next navigation, a 16:9 camera hydration placeholder in Overview cards,
+  border-box parity and overlay toasts in Camera compare mode, fixed Y-axis
+  width and container-aware legend reservation in Climate Chart, a persistent
+  below-tabs harvest alert region and reserved validation slots in Run &
+  Maintenance, free-side Reset ordering and gutter accent bars in Settings Hub,
+  bottom-placed photo picks and a fixed 6-row calendar grid in Grow Journal,
+  atomic config hydration and overlay symptom search in Field Guide, identical
+  normal/burp jar geometry in Curing, deterministic narrow-container stacking
+  in Irrigation and Light Cycle, stabilized narrow action/telemetry tracks in
+  Actuators, single-line ellipsized Nav rows, and temporary `minHeight`
+  reservation on lazy card wrappers.
 - **Light-mode WCAG 2.1 AA contrast:** Darkened info alert icons, muted alert
   details, empty-state boxes, Climate Chart tab/sensor captions, Irrigation
   dry-zone gauge needles, and Priority Badge (`P1`–`P3`) dots so all text and

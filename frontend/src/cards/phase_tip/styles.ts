@@ -447,7 +447,7 @@ export const PHASE_TIP_STYLES = css`
   }
 
   .pt-skel-tile {
-    height: 54px;
+    height: 68px;
   }
 
   @media (prefers-reduced-motion: reduce) {

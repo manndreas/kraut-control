@@ -800,6 +800,14 @@ export class KrautControlClimateChartCard extends LitElement {
       if (this._widget.loading) {
         return html`
           <ha-card>
+            ${
+              showHeader
+                ? renderCardHeader({
+                    icon: "mdi:chart-bell-curve-cumulative",
+                    title: this._lbl("heading"),
+                  })
+                : nothing
+            }
             <div class="kc-skeleton" aria-busy="true" aria-label=${this._lbl("loading")}>
               <div class="cc-skel-tabs">
                 <div class="kc-skel-box cc-skel-tab"></div>

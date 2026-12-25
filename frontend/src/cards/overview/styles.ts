@@ -501,9 +501,10 @@ export const OVERVIEW_CARD_STYLES = css`
     display: flex;
     align-items: center;
     justify-content: space-between;
-    row-gap: 10px;
-    column-gap: 12px;
-    flex-wrap: wrap;
+    row-gap: 8px;
+    column-gap: 10px;
+    flex-wrap: nowrap;
+    min-height: 28px;
     padding-top: 9px;
     border-top: 1px solid var(--kc-divider);
   }
@@ -514,6 +515,7 @@ export const OVERVIEW_CARD_STYLES = css`
     display: inline-flex;
     align-items: center;
     gap: 5px;
+    min-width: 0;
     min-height: 28px;
     padding: 4px 6px;
     margin: -2px -4px;
@@ -525,9 +527,16 @@ export const OVERVIEW_CARD_STYLES = css`
     font-size: var(--kc-font-xs);
     font-weight: 500;
     line-height: 1.3;
+    white-space: nowrap;
     --mdc-icon-size: 15px;
     cursor: pointer;
     transition: background-color 0.15s ease, color 0.15s ease;
+  }
+
+  .ov-meta-btn > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .ov-meta-btn:hover:not(:disabled) {
@@ -577,6 +586,7 @@ export const OVERVIEW_CARD_STYLES = css`
 
   .ov-meta-stability {
     margin-left: auto;
+    flex-shrink: 0;
   }
 
   .ov-stab-icon {
@@ -601,6 +611,14 @@ export const OVERVIEW_CARD_STYLES = css`
   }
 
   /* ── Tier 4: Integrated Responsive Camera Snapshot Preview ─────────────── */
+  .ov-camera-skel {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    max-height: 260px;
+    border-radius: var(--kc-radius-m);
+  }
+
   .ov-camera-btn {
     appearance: none;
     position: relative;

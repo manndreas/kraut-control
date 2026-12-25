@@ -439,6 +439,7 @@ export const AI_CHECK_TAB_STYLES = css`
   }
   .ai-run-btn {
     order: 2;
+    min-width: 148px;
     flex-shrink: 0;
   }
   .ai-camera-scope-row {
