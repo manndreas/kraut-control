@@ -4,7 +4,7 @@
  * and multi-turn AI Grow Check with Save-to-Journal.
  */
 
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 
 import { KrautControlFieldGuideCard } from "../../src/cards/field_guide/field-guide-card.ts";
 import { createMockHass } from "../fixtures/payloads.ts";
@@ -19,9 +19,9 @@ import {
 
 setupBrowserSuite();
 
-test("kraut-control-field-guide-card responds to @container width, renders SVGs, and blocks Markdown XSS in Chromium", async () => {
+async function mountResponsiveFieldGuide(localeBase = "/__browser_fg_locale") {
   window.sessionStorage?.clear?.();
-  const restoreFetch = installFieldGuideLocaleFetchMock("/__browser_fg_locale/");
+  const restoreFetch = installFieldGuideLocaleFetchMock(`${localeBase}/`);
   const card = new KrautControlFieldGuideCard();
   const { wrapper, cleanup } = mountInWrapper(820, card);
   try {
@@ -29,7 +29,7 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
       type: "custom:kraut-control-field-guide-card",
       language: "en",
       available_locales: ["en", "de"],
-      locale_base_url: "/__browser_fg_locale",
+      locale_base_url: localeBase,
       tent_contexts: [
         {
           entry_id: "fg-e1",
@@ -184,294 +184,329 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
       }),
     }).hass;
     await waitForShadow(card, ".diag-workspace");
-
     const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
     expect(haCard).not.toBeNull();
-    expect(getComputedStyle(haCard!).overflow).toBe("visible");
-    assertZeroOverflow(haCard!);
-    expect(card.shadowRoot?.querySelector(".lang-switch")).toBeNull();
-    expect(card.shadowRoot?.querySelector(".subtitle")).toBeNull();
-    expect(
-      card.shadowRoot?.querySelector('.fg-title ha-icon[icon="mdi:book-open-variant"]'),
-    ).not.toBeNull();
-    const tabWrap = card.shadowRoot?.querySelector<HTMLElement>(".fg-tab-bar-wrap");
-    expect(tabWrap).not.toBeNull();
-    expect(tabWrap!.classList.contains("can-scroll-right")).toBe(false);
-
-    // Tab 1 (Diagnostics): 820px renders 2-column Master-Detail split with mini botanical SVGs
-    const diagWorkspace = card.shadowRoot?.querySelector<HTMLElement>(".diag-workspace");
-    expect(diagWorkspace).not.toBeNull();
-    expect(getComputedStyle(diagWorkspace!).gridTemplateColumns.split(" ").length).toBe(2);
-    expect(card.shadowRoot?.querySelectorAll(".diag-sym-thumb svg").length).toBeGreaterThanOrEqual(
-      4,
-    );
-    const symWrap = card.shadowRoot?.querySelector<HTMLElement>(".diag-sym-strip-wrap");
-    expect(symWrap!.classList.contains("can-scroll-right")).toBe(false);
-
-    // Select Flowers -> Botrytis with active condensation risk and check 360px zero-overflow
-    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-zone="flowers"]')?.click();
-    await nextFrame(card);
-    wrapper.style.width = "360px";
-    await nextFrame(card);
-    assertZeroOverflow(haCard!);
-    expect(symWrap!.classList.contains("can-scroll-right")).toBe(true);
-    const diagResult = card.shadowRoot?.querySelector<HTMLElement>(".result-box");
-    assertZeroOverflow(diagResult!);
-    const diagLiveChips = Array.from(
-      card.shadowRoot?.querySelectorAll<HTMLElement>(".diag-live-chip") || [],
-    );
-    expect(diagLiveChips.length).toBe(3);
-    for (const chip of diagLiveChips) {
-      assertZeroOverflow(chip);
-    }
-
-    wrapper.style.width = "820px";
-    await nextFrame(card);
-    card.shadowRoot?.getElementById("tab-calculators")?.click();
-    await waitForShadow(card, ".calc-subnav");
-    await nextFrame(card);
-    expect(card.shadowRoot?.querySelector(".panel-card")).toBeNull();
-    const calcSubnav = card.shadowRoot?.querySelector<HTMLElement>(".calc-subnav");
-    expect(calcSubnav).not.toBeNull();
-    expect(getComputedStyle(calcSubnav!).gridTemplateColumns.split(" ").length).toBe(4);
-    const calcSplit = card.shadowRoot?.querySelector<HTMLElement>(".calc-split");
-    expect(calcSplit).not.toBeNull();
-    expect(getComputedStyle(calcSplit!).gridTemplateColumns.split(" ").length).toBe(2);
-    const dliSvg = card.shadowRoot?.querySelector<SVGSVGElement>('[data-chart-slot="dli"] svg');
-    expect(dliSvg).not.toBeNull();
-    expect(dliSvg!.getBoundingClientRect().width).toBeGreaterThan(200);
-
-    // 560px crosses @container (max-width: 680px) -> collapses to 1 column & 2x2 calculator subnav
-    wrapper.style.width = "560px";
-    await nextFrame(card);
-    expect(getComputedStyle(calcSplit!).gridTemplateColumns.split(" ").length).toBe(1);
-    expect(getComputedStyle(calcSubnav!).gridTemplateColumns.split(" ").length).toBe(2);
-    assertZeroOverflow(haCard!);
-
-    // 360px mobile: zero overflow & zero badge overflow across all 4 calculators + zero-CLS live bar
-    wrapper.style.width = "360px";
-    await nextFrame(card);
-    const liveBar = card.shadowRoot?.querySelector<HTMLElement>("[data-calc-live-bar]");
-    const syncedHeight = liveBar ? liveBar.getBoundingClientRect().height : 0;
-    const ppfdSlider = card.shadowRoot?.getElementById("in-ppfd") as HTMLInputElement | null;
-    if (ppfdSlider) {
-      ppfdSlider.value = "940";
-      ppfdSlider.dispatchEvent(new Event("input"));
-      await nextFrame(card);
-    }
-    const simHeight = liveBar ? liveBar.getBoundingClientRect().height : 0;
-    expect(Math.abs(simHeight - syncedHeight)).toBeLessThanOrEqual(2);
-    for (const kind of ["dli", "vpd", "night", "ec"] as const) {
-      card.shadowRoot?.querySelector<HTMLButtonElement>(`[data-calc="${kind}"]`)?.click();
-      await nextFrame(card);
-      assertZeroOverflow(haCard!);
-      const haRight = haCard!.getBoundingClientRect().right;
-      for (const pill of card.shadowRoot?.querySelectorAll<HTMLElement>(".calc-status-pill") ||
-        []) {
-        expect(pill.getBoundingClientRect().right).toBeLessThanOrEqual(haRight + 1);
-      }
-    }
-    // At 360px, underline tab bar stays single-row and exposes right scroll cue
-    const tabBar = card.shadowRoot?.querySelector<HTMLElement>(".tab-bar");
-    expect(tabBar!.getBoundingClientRect().height).toBeLessThanOrEqual(46);
-    expect(tabWrap!.classList.contains("can-scroll-right")).toBe(true);
-
-    // AI Check tab: full-width multiline textarea, in-flow inline sources drawer (zero clipping),
-    // and NUL-sentinel Markdown XSS safety across desktop (820px) and mobile (360px)
-    wrapper.style.width = "820px";
-    card.shadowRoot?.getElementById("tab-ai_check")?.click();
-    await waitForShadow(card, "#btn-ai-sources");
-    await nextFrame(card);
-    const sourcesBtn = card.shadowRoot?.getElementById(
-      "btn-ai-sources",
-    ) as HTMLButtonElement | null;
-    expect(sourcesBtn).not.toBeNull();
-    sourcesBtn!.click();
-    await nextFrame(card);
-    const sourcesDrawer = card.shadowRoot?.getElementById("ai-sources-drawer");
-    const sourcesGrid = card.shadowRoot?.querySelector<HTMLElement>(".ai-sources-grid");
-    expect(sourcesDrawer).not.toBeNull();
-    expect(getComputedStyle(sourcesGrid!).gridTemplateColumns.split(" ").length).toBe(2);
-    expect(sourcesDrawer!.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-      haCard!.getBoundingClientRect().bottom + 1,
-    );
-
-    wrapper.style.width = "360px";
-    await nextFrame(card);
-    const focusTextarea = card.shadowRoot?.getElementById("in-ai-focus");
-    expect(focusTextarea).not.toBeNull();
-    expect(focusTextarea!.getBoundingClientRect().width).toBeGreaterThanOrEqual(300);
-    expect(getComputedStyle(sourcesGrid!).gridTemplateColumns.split(" ").length).toBe(1);
-    assertZeroOverflow(haCard!);
-
-    wrapper.style.width = "820px";
-    await nextFrame(card);
-    await card._runAiCheck();
-    await nextFrame(card);
-    const anchors = Array.from(
-      card.shadowRoot?.querySelectorAll<HTMLAnchorElement>(".ai-md a") || [],
-    );
-    expect(anchors.length).toBe(2);
-    for (const a of anchors) {
-      expect(a.hasAttribute("onclick")).toBe(false);
-      expect(a.getAttribute("href")?.startsWith("https://")).toBe(true);
-    }
-    wrapper.style.width = "360px";
-    await nextFrame(card);
-    assertZeroOverflow(haCard!);
-
-    // Targets tab: zero-clipping desktop tables (820px), responsive 2-col stacked rows (360px),
-    // HTML+SVG VWC corridors without scroll, clickable more-info chips, and collapsible 60/60 checklist
-    wrapper.style.width = "820px";
-    card.shadowRoot?.getElementById("tab-targets")?.click();
-    await waitForShadow(card, "details.targets-checklist");
-    await nextFrame(card);
-    assertZeroOverflow(haCard!);
-    for (const tw of card.shadowRoot?.querySelectorAll<HTMLElement>(".targets-table-wrap") || []) {
-      assertZeroOverflow(tw);
-    }
-    const targetsChecklist = card.shadowRoot?.querySelector<HTMLDetailsElement>(
-      "details.targets-checklist",
-    );
-    expect(targetsChecklist).not.toBeNull();
-    expect(targetsChecklist!.open).toBe(false);
-    let targetsMoreInfo = "";
-    card.addEventListener("hass-more-info", (ev) => {
-      targetsMoreInfo = (ev as CustomEvent<{ entityId: string }>).detail.entityId;
-    });
-    card.shadowRoot?.querySelector<HTMLButtonElement>("tr.row-active button.live-inline")?.click();
-    expect(targetsMoreInfo.length).toBeGreaterThan(0);
-
-    // 360px mobile: 1-line key-value rows with hidden thead & empty "—" metrics, zero table scroll
-    wrapper.style.width = "360px";
-    await nextFrame(card);
-    assertZeroOverflow(haCard!);
-    const phaseThead = card.shadowRoot?.querySelector<HTMLElement>(".targets-phase-table thead");
-    expect(getComputedStyle(phaseThead!).display).toBe("none");
-    const activeRow = card.shadowRoot?.querySelector<HTMLElement>(
-      ".targets-phase-table tbody tr.row-active",
-    );
-    expect(getComputedStyle(activeRow!).display).toBe("flex");
-    expect(getComputedStyle(activeRow!).flexDirection).toBe("column");
-    const metricCell = activeRow!.querySelector<HTMLElement>("td.targets-cell-metric");
-    expect(getComputedStyle(metricCell!).flexDirection).toBe("row");
-    const emptyMetricCell = card.shadowRoot?.querySelector<HTMLElement>(
-      ".targets-phase-table td.is-empty",
-    );
-    expect(emptyMetricCell).not.toBeNull();
-    expect(getComputedStyle(emptyMetricCell!).display).toBe("none");
-    for (const tw of card.shadowRoot?.querySelectorAll<HTMLElement>(".targets-table-wrap") || []) {
-      assertZeroOverflow(tw);
-    }
-    const vwcBox = card.shadowRoot?.querySelector<HTMLElement>(".vwc-chart-box");
-    assertZeroOverflow(vwcBox!);
-
-    // Setup tab: follows #sel-tent, top-first recommendations, zero-scroll 820px & 360px layout,
-    // and wrap-safe All-Good banner (no badge overflow at 360px)
-    wrapper.style.width = "820px";
-    card.shadowRoot?.getElementById("tab-setup")?.click();
-    await waitForShadow(card, ".setup-table-wrap");
-    await nextFrame(card);
-    expect(card.shadowRoot?.querySelectorAll(".setup-report").length).toBe(1);
-    expect(card.shadowRoot?.querySelector(".setup-report-title")?.textContent).toContain(
-      "Browser Flower Tent",
-    );
-    assertZeroOverflow(haCard!);
-    const setupWrap = card.shadowRoot?.querySelector<HTMLElement>(".setup-table-wrap");
-    assertZeroOverflow(setupWrap!);
-    const recBoxEl = card.shadowRoot?.querySelector<HTMLElement>(".setup-rec-box");
-    const setupTableEl = card.shadowRoot?.querySelector<HTMLElement>(".setup-table");
-    expect(recBoxEl).not.toBeNull();
-    expect(setupTableEl).not.toBeNull();
-    expect(recBoxEl!.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-      setupTableEl!.getBoundingClientRect().top + 1,
-    );
-
-    wrapper.style.width = "360px";
-    await nextFrame(card);
-    assertZeroOverflow(haCard!);
-    assertZeroOverflow(setupWrap!);
-    const setupThead = card.shadowRoot?.querySelector<HTMLElement>(".setup-table thead");
-    expect(getComputedStyle(setupThead!).display).toBe("none");
-    const firstSetupRow = card.shadowRoot?.querySelector<HTMLElement>(".setup-table tbody tr");
-    expect(getComputedStyle(firstSetupRow!).display).toBe("grid");
-    const emptySetupDetail = card.shadowRoot?.querySelector<HTMLElement>(
-      ".setup-table td.setup-detail-cell.is-empty",
-    );
-    expect(emptySetupDetail).not.toBeNull();
-    expect(getComputedStyle(emptySetupDetail!).display).toBe("none");
-    const setupLinkTail = card.shadowRoot?.querySelector<HTMLElement>(".setup-link-tail");
-    expect(setupLinkTail).not.toBeNull();
-    expect(getComputedStyle(setupLinkTail!).whiteSpace).toBe("nowrap");
-
-    // Switch #sel-tent to Browser Dry Tent -> All-Good banner fits 360px with zero overflow
-    const tentSelect = card.shadowRoot?.getElementById("sel-tent") as HTMLSelectElement | null;
-    expect(tentSelect).not.toBeNull();
-    tentSelect!.value = "1";
-    tentSelect!.dispatchEvent(new Event("change"));
-    await nextFrame(card);
-    expect(card.shadowRoot?.querySelector(".setup-ok-box")).not.toBeNull();
-    assertZeroOverflow(haCard!);
-
-    // Chapters & Glossary tab: single-row 40px desktop toolbar (820px), zero raw arrows,
-    // single-row scrollable mobile category strip & below-content chapter links (360px)
-    wrapper.style.width = "820px";
-    card.shadowRoot?.getElementById("tab-chapters")?.click();
-    await waitForShadow(card, ".hb-mode-seg");
-    await nextFrame(card);
-    assertZeroOverflow(haCard!);
-    const hbSeg = card.shadowRoot?.querySelector<HTMLElement>(".hb-mode-seg");
-    const hbSearch = card.shadowRoot?.getElementById("in-search") as HTMLInputElement | null;
-    expect(hbSeg).not.toBeNull();
-    expect(hbSearch).not.toBeNull();
-    expect(Math.round(hbSearch!.getBoundingClientRect().height)).toBe(40);
-    expect(
-      Math.abs(hbSeg!.getBoundingClientRect().top - hbSearch!.getBoundingClientRect().top),
-    ).toBeLessThanOrEqual(2);
-    const firstChTitle = card.shadowRoot?.querySelector<HTMLElement>(".chapter-title");
-    const firstChLink = card.shadowRoot?.querySelector<HTMLElement>(".chapter-link");
-    expect(
-      Math.abs(
-        firstChTitle!.getBoundingClientRect().top - firstChLink!.getBoundingClientRect().top,
-      ),
-    ).toBeLessThanOrEqual(6);
-
-    // Switch to Glossary at 360px: toolbar stacks, category chips stay single-row & scrollable,
-    // and empty-state reset clears filters cleanly with zero horizontal overflow
-    wrapper.style.width = "360px";
-    await nextFrame(card);
-    const firstChPoints = card.shadowRoot?.querySelector<HTMLElement>(".chapter-points");
-    expect(firstChLink!.getBoundingClientRect().top).toBeGreaterThanOrEqual(
-      firstChPoints!.getBoundingClientRect().bottom - 1,
-    );
-    assertZeroOverflow(haCard!);
-
-    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-hbmode="glossary"]')?.click();
-    await nextFrame(card);
-    expect(hbSearch!.getBoundingClientRect().top).toBeGreaterThan(
-      hbSeg!.getBoundingClientRect().bottom,
-    );
-    const catStrip = card.shadowRoot?.querySelector<HTMLElement>(".glossary-cat-pills");
-    const catWrap = card.shadowRoot?.querySelector<HTMLElement>(".hb-cat-strip-wrap");
-    expect(catStrip).not.toBeNull();
-    expect(catStrip!.getBoundingClientRect().height).toBeLessThanOrEqual(44);
-    expect(catWrap!.classList.contains("can-scroll-right")).toBe(true);
-    assertZeroOverflow(haCard!);
-
-    // Empty search shows clear & reset buttons; reset restores all 80 terms
-    hbSearch!.value = "zzz_no_match";
-    hbSearch!.dispatchEvent(new Event("input"));
-    await nextFrame(card);
-    const resetBtn = card.shadowRoot?.querySelector<HTMLButtonElement>("[data-search-reset]");
-    expect(resetBtn).not.toBeNull();
-    resetBtn!.click();
-    await nextFrame(card);
-    expect(card.shadowRoot?.querySelectorAll("[data-glossary-term]").length).toBe(80);
-    assertZeroOverflow(haCard!);
-  } finally {
+    return {
+      card,
+      wrapper,
+      haCard: haCard!,
+      cleanupAll: () => {
+        cleanup();
+        restoreFetch();
+      },
+    };
+  } catch (err) {
     cleanup();
     restoreFetch();
+    throw err;
   }
+}
+
+describe("kraut-control-field-guide-card responsive @container layout, SVGs, and Markdown XSS", () => {
+  test("renders shell, Diagnostics SVGs, and Calculators across 820px, 560px, and 360px widths", async () => {
+    const { card, wrapper, haCard, cleanupAll } = await mountResponsiveFieldGuide();
+    try {
+      expect(getComputedStyle(haCard).overflow).toBe("visible");
+      assertZeroOverflow(haCard);
+      expect(card.shadowRoot?.querySelector(".lang-switch")).toBeNull();
+      expect(card.shadowRoot?.querySelector(".subtitle")).toBeNull();
+      expect(
+        card.shadowRoot?.querySelector('.fg-title ha-icon[icon="mdi:book-open-variant"]'),
+      ).not.toBeNull();
+      const tabWrap = card.shadowRoot?.querySelector<HTMLElement>(".fg-tab-bar-wrap");
+      expect(tabWrap).not.toBeNull();
+      expect(tabWrap!.classList.contains("can-scroll-right")).toBe(false);
+
+      // Tab 1 (Diagnostics): 820px renders 2-column Master-Detail split with mini botanical SVGs
+      const diagWorkspace = card.shadowRoot?.querySelector<HTMLElement>(".diag-workspace");
+      expect(diagWorkspace).not.toBeNull();
+      expect(getComputedStyle(diagWorkspace!).gridTemplateColumns.split(" ").length).toBe(2);
+      expect(
+        card.shadowRoot?.querySelectorAll(".diag-sym-thumb svg").length,
+      ).toBeGreaterThanOrEqual(4);
+      const symWrap = card.shadowRoot?.querySelector<HTMLElement>(".diag-sym-strip-wrap");
+      expect(symWrap!.classList.contains("can-scroll-right")).toBe(false);
+
+      // Select Flowers -> Botrytis with active condensation risk and check 360px zero-overflow
+      card.shadowRoot?.querySelector<HTMLButtonElement>('[data-zone="flowers"]')?.click();
+      await nextFrame(card);
+      wrapper.style.width = "360px";
+      await nextFrame(card);
+      assertZeroOverflow(haCard);
+      expect(symWrap!.classList.contains("can-scroll-right")).toBe(true);
+      const diagResult = card.shadowRoot?.querySelector<HTMLElement>(".result-box");
+      assertZeroOverflow(diagResult!);
+      const diagLiveChips = Array.from(
+        card.shadowRoot?.querySelectorAll<HTMLElement>(".diag-live-chip") || [],
+      );
+      expect(diagLiveChips.length).toBe(3);
+      for (const chip of diagLiveChips) {
+        assertZeroOverflow(chip);
+      }
+
+      wrapper.style.width = "820px";
+      await nextFrame(card);
+      card.shadowRoot?.getElementById("tab-calculators")?.click();
+      await waitForShadow(card, ".calc-subnav");
+      await nextFrame(card);
+      expect(card.shadowRoot?.querySelector(".panel-card")).toBeNull();
+      const calcSubnav = card.shadowRoot?.querySelector<HTMLElement>(".calc-subnav");
+      expect(calcSubnav).not.toBeNull();
+      expect(getComputedStyle(calcSubnav!).gridTemplateColumns.split(" ").length).toBe(4);
+      const calcSplit = card.shadowRoot?.querySelector<HTMLElement>(".calc-split");
+      expect(calcSplit).not.toBeNull();
+      expect(getComputedStyle(calcSplit!).gridTemplateColumns.split(" ").length).toBe(2);
+      const dliSvg = card.shadowRoot?.querySelector<SVGSVGElement>('[data-chart-slot="dli"] svg');
+      expect(dliSvg).not.toBeNull();
+      expect(dliSvg!.getBoundingClientRect().width).toBeGreaterThan(200);
+
+      // 560px crosses @container (max-width: 680px) -> collapses to 1 column & 2x2 calculator subnav
+      wrapper.style.width = "560px";
+      await nextFrame(card);
+      expect(getComputedStyle(calcSplit!).gridTemplateColumns.split(" ").length).toBe(1);
+      expect(getComputedStyle(calcSubnav!).gridTemplateColumns.split(" ").length).toBe(2);
+      assertZeroOverflow(haCard);
+
+      // 360px mobile: zero overflow & zero badge overflow across all 4 calculators + zero-CLS live bar
+      wrapper.style.width = "360px";
+      await nextFrame(card);
+      const liveBar = card.shadowRoot?.querySelector<HTMLElement>("[data-calc-live-bar]");
+      const syncedHeight = liveBar ? liveBar.getBoundingClientRect().height : 0;
+      const ppfdSlider = card.shadowRoot?.getElementById("in-ppfd") as HTMLInputElement | null;
+      if (ppfdSlider) {
+        ppfdSlider.value = "940";
+        ppfdSlider.dispatchEvent(new Event("input"));
+        await nextFrame(card);
+      }
+      const simHeight = liveBar ? liveBar.getBoundingClientRect().height : 0;
+      expect(Math.abs(simHeight - syncedHeight)).toBeLessThanOrEqual(2);
+      for (const kind of ["dli", "vpd", "night", "ec"] as const) {
+        card.shadowRoot?.querySelector<HTMLButtonElement>(`[data-calc="${kind}"]`)?.click();
+        await nextFrame(card);
+        assertZeroOverflow(haCard);
+        const haRight = haCard.getBoundingClientRect().right;
+        for (const pill of card.shadowRoot?.querySelectorAll<HTMLElement>(".calc-status-pill") ||
+          []) {
+          expect(pill.getBoundingClientRect().right).toBeLessThanOrEqual(haRight + 1);
+        }
+      }
+      // At 360px, underline tab bar stays single-row and exposes right scroll cue
+      const tabBar = card.shadowRoot?.querySelector<HTMLElement>(".tab-bar");
+      expect(tabBar!.getBoundingClientRect().height).toBeLessThanOrEqual(46);
+      expect(tabWrap!.classList.contains("can-scroll-right")).toBe(true);
+    } finally {
+      cleanupAll();
+    }
+  });
+
+  test("blocks Markdown XSS in AI Check and renders responsive Targets tables and VWC charts", async () => {
+    const { card, wrapper, haCard, cleanupAll } = await mountResponsiveFieldGuide();
+    try {
+      // AI Check tab: full-width multiline textarea, in-flow inline sources drawer (zero clipping),
+      // and NUL-sentinel Markdown XSS safety across desktop (820px) and mobile (360px)
+      card.shadowRoot?.getElementById("tab-ai_check")?.click();
+      await waitForShadow(card, "#btn-ai-sources");
+      await nextFrame(card);
+      const sourcesBtn = card.shadowRoot?.getElementById(
+        "btn-ai-sources",
+      ) as HTMLButtonElement | null;
+      expect(sourcesBtn).not.toBeNull();
+      sourcesBtn!.click();
+      await nextFrame(card);
+      const sourcesDrawer = card.shadowRoot?.getElementById("ai-sources-drawer");
+      const sourcesGrid = card.shadowRoot?.querySelector<HTMLElement>(".ai-sources-grid");
+      expect(sourcesDrawer).not.toBeNull();
+      expect(getComputedStyle(sourcesGrid!).gridTemplateColumns.split(" ").length).toBe(2);
+      expect(sourcesDrawer!.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        haCard.getBoundingClientRect().bottom + 1,
+      );
+
+      wrapper.style.width = "360px";
+      await nextFrame(card);
+      const focusTextarea = card.shadowRoot?.getElementById("in-ai-focus");
+      expect(focusTextarea).not.toBeNull();
+      expect(focusTextarea!.getBoundingClientRect().width).toBeGreaterThanOrEqual(300);
+      expect(getComputedStyle(sourcesGrid!).gridTemplateColumns.split(" ").length).toBe(1);
+      assertZeroOverflow(haCard);
+
+      wrapper.style.width = "820px";
+      await nextFrame(card);
+      await card._runAiCheck();
+      await nextFrame(card);
+      const anchors = Array.from(
+        card.shadowRoot?.querySelectorAll<HTMLAnchorElement>(".ai-md a") || [],
+      );
+      expect(anchors.length).toBe(2);
+      for (const a of anchors) {
+        expect(a.hasAttribute("onclick")).toBe(false);
+        expect(a.getAttribute("href")?.startsWith("https://")).toBe(true);
+      }
+      wrapper.style.width = "360px";
+      await nextFrame(card);
+      assertZeroOverflow(haCard);
+
+      // Targets tab: zero-clipping desktop tables (820px), responsive 2-col stacked rows (360px),
+      // HTML+SVG VWC corridors without scroll, clickable more-info chips, and collapsible 60/60 checklist
+      wrapper.style.width = "820px";
+      card.shadowRoot?.getElementById("tab-targets")?.click();
+      await waitForShadow(card, "details.targets-checklist");
+      await nextFrame(card);
+      assertZeroOverflow(haCard);
+      for (const tw of card.shadowRoot?.querySelectorAll<HTMLElement>(".targets-table-wrap") ||
+        []) {
+        assertZeroOverflow(tw);
+      }
+      const targetsChecklist = card.shadowRoot?.querySelector<HTMLDetailsElement>(
+        "details.targets-checklist",
+      );
+      expect(targetsChecklist).not.toBeNull();
+      expect(targetsChecklist!.open).toBe(false);
+      let targetsMoreInfo = "";
+      card.addEventListener("hass-more-info", (ev) => {
+        targetsMoreInfo = (ev as CustomEvent<{ entityId: string }>).detail.entityId;
+      });
+      card.shadowRoot
+        ?.querySelector<HTMLButtonElement>("tr.row-active button.live-inline")
+        ?.click();
+      expect(targetsMoreInfo.length).toBeGreaterThan(0);
+
+      // 360px mobile: 1-line key-value rows with hidden thead & empty "—" metrics, zero table scroll
+      wrapper.style.width = "360px";
+      await nextFrame(card);
+      assertZeroOverflow(haCard);
+      const phaseThead = card.shadowRoot?.querySelector<HTMLElement>(".targets-phase-table thead");
+      expect(getComputedStyle(phaseThead!).display).toBe("none");
+      const activeRow = card.shadowRoot?.querySelector<HTMLElement>(
+        ".targets-phase-table tbody tr.row-active",
+      );
+      expect(getComputedStyle(activeRow!).display).toBe("flex");
+      expect(getComputedStyle(activeRow!).flexDirection).toBe("column");
+      const metricCell = activeRow!.querySelector<HTMLElement>("td.targets-cell-metric");
+      expect(getComputedStyle(metricCell!).flexDirection).toBe("row");
+      const emptyMetricCell = card.shadowRoot?.querySelector<HTMLElement>(
+        ".targets-phase-table td.is-empty",
+      );
+      expect(emptyMetricCell).not.toBeNull();
+      expect(getComputedStyle(emptyMetricCell!).display).toBe("none");
+      for (const tw of card.shadowRoot?.querySelectorAll<HTMLElement>(".targets-table-wrap") ||
+        []) {
+        assertZeroOverflow(tw);
+      }
+      const vwcBox = card.shadowRoot?.querySelector<HTMLElement>(".vwc-chart-box");
+      assertZeroOverflow(vwcBox!);
+    } finally {
+      cleanupAll();
+    }
+  });
+
+  test("renders responsive Setup Advisor multi-tent views and Chapters/Glossary controls at 820px and 360px", async () => {
+    const { card, wrapper, haCard, cleanupAll } = await mountResponsiveFieldGuide();
+    try {
+      // Setup tab: follows #sel-tent, top-first recommendations, zero-scroll 820px & 360px layout,
+      // and wrap-safe All-Good banner (no badge overflow at 360px)
+      card.shadowRoot?.getElementById("tab-setup")?.click();
+      await waitForShadow(card, ".setup-table-wrap");
+      await nextFrame(card);
+      expect(card.shadowRoot?.querySelectorAll(".setup-report").length).toBe(1);
+      expect(card.shadowRoot?.querySelector(".setup-report-title")?.textContent).toContain(
+        "Browser Flower Tent",
+      );
+      assertZeroOverflow(haCard);
+      const setupWrap = card.shadowRoot?.querySelector<HTMLElement>(".setup-table-wrap");
+      assertZeroOverflow(setupWrap!);
+      const recBoxEl = card.shadowRoot?.querySelector<HTMLElement>(".setup-rec-box");
+      const setupTableEl = card.shadowRoot?.querySelector<HTMLElement>(".setup-table");
+      expect(recBoxEl).not.toBeNull();
+      expect(setupTableEl).not.toBeNull();
+      expect(recBoxEl!.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        setupTableEl!.getBoundingClientRect().top + 1,
+      );
+
+      wrapper.style.width = "360px";
+      await nextFrame(card);
+      assertZeroOverflow(haCard);
+      assertZeroOverflow(setupWrap!);
+      const setupThead = card.shadowRoot?.querySelector<HTMLElement>(".setup-table thead");
+      expect(getComputedStyle(setupThead!).display).toBe("none");
+      const firstSetupRow = card.shadowRoot?.querySelector<HTMLElement>(".setup-table tbody tr");
+      expect(getComputedStyle(firstSetupRow!).display).toBe("grid");
+      const emptySetupDetail = card.shadowRoot?.querySelector<HTMLElement>(
+        ".setup-table td.setup-detail-cell.is-empty",
+      );
+      expect(emptySetupDetail).not.toBeNull();
+      expect(getComputedStyle(emptySetupDetail!).display).toBe("none");
+      const setupLinkTail = card.shadowRoot?.querySelector<HTMLElement>(".setup-link-tail");
+      expect(setupLinkTail).not.toBeNull();
+      expect(getComputedStyle(setupLinkTail!).whiteSpace).toBe("nowrap");
+
+      // Switch #sel-tent to Browser Dry Tent -> All-Good banner fits 360px with zero overflow
+      const tentSelect = card.shadowRoot?.getElementById("sel-tent") as HTMLSelectElement | null;
+      expect(tentSelect).not.toBeNull();
+      tentSelect!.value = "1";
+      tentSelect!.dispatchEvent(new Event("change"));
+      await nextFrame(card);
+      expect(card.shadowRoot?.querySelector(".setup-ok-box")).not.toBeNull();
+      assertZeroOverflow(haCard);
+
+      // Chapters & Glossary tab: single-row 40px desktop toolbar (820px), zero raw arrows,
+      // single-row scrollable mobile category strip & below-content chapter links (360px)
+      wrapper.style.width = "820px";
+      card.shadowRoot?.getElementById("tab-chapters")?.click();
+      await waitForShadow(card, ".hb-mode-seg");
+      await nextFrame(card);
+      assertZeroOverflow(haCard);
+      const hbSeg = card.shadowRoot?.querySelector<HTMLElement>(".hb-mode-seg");
+      const hbSearch = card.shadowRoot?.getElementById("in-search") as HTMLInputElement | null;
+      expect(hbSeg).not.toBeNull();
+      expect(hbSearch).not.toBeNull();
+      expect(Math.round(hbSearch!.getBoundingClientRect().height)).toBe(40);
+      expect(
+        Math.abs(hbSeg!.getBoundingClientRect().top - hbSearch!.getBoundingClientRect().top),
+      ).toBeLessThanOrEqual(2);
+      const firstChTitle = card.shadowRoot?.querySelector<HTMLElement>(".chapter-title");
+      const firstChLink = card.shadowRoot?.querySelector<HTMLElement>(".chapter-link");
+      expect(
+        Math.abs(
+          firstChTitle!.getBoundingClientRect().top - firstChLink!.getBoundingClientRect().top,
+        ),
+      ).toBeLessThanOrEqual(6);
+
+      // Switch to Glossary at 360px: toolbar stacks, category chips stay single-row & scrollable,
+      // and empty-state reset clears filters cleanly with zero horizontal overflow
+      wrapper.style.width = "360px";
+      await nextFrame(card);
+      const firstChPoints = card.shadowRoot?.querySelector<HTMLElement>(".chapter-points");
+      expect(firstChLink!.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+        firstChPoints!.getBoundingClientRect().bottom - 1,
+      );
+      assertZeroOverflow(haCard);
+
+      card.shadowRoot?.querySelector<HTMLButtonElement>('[data-hbmode="glossary"]')?.click();
+      await nextFrame(card);
+      expect(hbSearch!.getBoundingClientRect().top).toBeGreaterThan(
+        hbSeg!.getBoundingClientRect().bottom,
+      );
+      const catStrip = card.shadowRoot?.querySelector<HTMLElement>(".glossary-cat-pills");
+      const catWrap = card.shadowRoot?.querySelector<HTMLElement>(".hb-cat-strip-wrap");
+      expect(catStrip).not.toBeNull();
+      expect(catStrip!.getBoundingClientRect().height).toBeLessThanOrEqual(44);
+      expect(catWrap!.classList.contains("can-scroll-right")).toBe(true);
+      assertZeroOverflow(haCard);
+
+      // Empty search shows clear & reset buttons; reset restores all 80 terms
+      hbSearch!.value = "zzz_no_match";
+      hbSearch!.dispatchEvent(new Event("input"));
+      await nextFrame(card);
+      const resetBtn = card.shadowRoot?.querySelector<HTMLButtonElement>("[data-search-reset]");
+      expect(resetBtn).not.toBeNull();
+      resetBtn!.click();
+      await nextFrame(card);
+      expect(card.shadowRoot?.querySelectorAll("[data-glossary-term]").length).toBe(80);
+      assertZeroOverflow(haCard);
+    } finally {
+      cleanupAll();
+    }
+  });
 });
 
 test("kraut-control-field-guide-card styles Targets, Calculators, and Setup tabs cleanly on direct initial_tab load without visiting Diagnostics first", async () => {

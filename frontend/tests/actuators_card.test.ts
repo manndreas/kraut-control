@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test, vi } from "vitest";
+import { describe, test, vi } from "vitest";
 
 import { KrautControlActuatorsCard } from "../src/cards/actuators/actuators-card.ts";
 import { isFaultDevice } from "../src/cards/actuators/helpers.ts";
@@ -701,12 +701,8 @@ test("Lit Actuators card handles push subscriptions, forced refresh, and push er
   assert.ok(unsubCalls >= 1);
 });
 
-test("Lit Actuators card handles menu buttons, toggle close, WS fallback service, and error paths", async () => {
-  const wsCalls: Array<Record<string, unknown>> = [];
-  let failCallServiceOnId: string | null = null;
-  let failSingleService = false;
-
-  const payload: ActuatorOverviewPayload = {
+describe("Lit Actuators card WS fallback service, menu controls, and error paths", () => {
+  const makeFallbackOverviewPayload = (): ActuatorOverviewPayload => ({
     found: true,
     language: "en",
     entry_id: "e1",
@@ -814,402 +810,464 @@ test("Lit Actuators card handles menu buttons, toggle close, WS fallback service
         power_w: 0,
       },
     ],
-  };
-
-  // No callService -> uses callWS({ type: "call_service", ... }) fallback
-  const hassNoCallService: HomeAssistant = {
-    language: "en",
-    states: {
-      "sensor.cfg_status": { state: "optimal", attributes: {} },
-      "sensor.lung_status": { state: "idle", last_updated: "2026-12-17T10:00:00Z", attributes: {} },
-    },
-    callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
-      wsCalls.push(msg);
-      if (msg.type === "call_service") {
-        const sd = msg.service_data as Record<string, unknown>;
-        if (failSingleService) {
-          throw { code: "home_assistant_error", message: "Exclusion failed" };
-        }
-        if (failCallServiceOnId && sd.actuator_entity_id === failCallServiceOnId) {
-          throw { code: "home_assistant_error", message: "Second resume failed" };
-        }
-        return {} as T;
-      }
-      return {
-        ...payload,
-        lung_room_status_entity_id: "sensor.lung_status",
-      } as T;
-    },
-  };
-
-  const el = await mountCard(KrautControlActuatorsCard, { settle: false });
-  // Config with entity (no status_entity_id in payload -> uses config.entity)
-  el.setConfig({ entity: "sensor.cfg_status", show_header: false });
-  el.hass = hassNoCallService;
-  await settle(el);
-
-  const root = el.shadowRoot!;
-  assert.equal(root.querySelector(".kc-card-header"), null);
-  assert.ok(root.querySelector('[data-actuator-id="switch.humidifier"].is-fault'));
-  assert.ok(root.querySelector('[data-actuator-id="switch.humidifier"] .ac-icon-wrap.is-fault'));
-  assert.ok(root.querySelector('[data-actuator-id="switch.humidifier"] .ac-dot.is-fault'));
-  assert.ok(root.querySelector(".ac-status-chip.is-fault")?.textContent?.includes("1 fault"));
-  assert.equal(isFaultDevice(payload.devices[0]), false);
-  assert.equal(isFaultDevice(payload.devices[1]), true);
-  // Ensure zero system emojis in rendered DOM
-  const renderedText = root.textContent || "";
-  for (const emoji of ["⚙️", "⏸", "✋", "🛡️"]) {
-    assert.ok(!renderedText.includes(emoji), `Unexpected system emoji: ${emoji}`);
-  }
-  assert.ok(root.querySelector('[data-actuator-id="switch.heater"] .ac-val-hint'));
-  assert.ok(root.textContent!.includes("Manual hold"));
-  // Differing reasons/priorities in a role group suppress shared header labels
-  const group = root.querySelector('[data-role-group="circulation_fan"]')!;
-  assert.ok(group.querySelector(".ac-icon-wrap.is-paused"));
-  assert.equal(group.querySelector(".ac-group-reason"), null);
-  assert.equal(group.querySelector(".ac-group-prio"), null);
-
-  const wsBeforeLung = wsCalls.length;
-  el.hass = {
-    ...hassNoCallService,
-    states: {
-      ...hassNoCallService.states,
-      "sensor.lung_status": {
-        state: "active",
-        last_updated: "2026-12-17T10:01:00Z",
-        attributes: {},
-      },
-    },
-  };
-  await settle(el);
-  assert.equal(wsCalls.length, wsBeforeLung + 1);
-
-  const pauseBtn = root.querySelector<HTMLButtonElement>(
-    '[data-actuator-id="switch.heater"] .ac-pause-btn',
-  )!;
-  pauseBtn.click();
-  await settle(el);
-  assert.ok(root.querySelector(".ac-menu"));
-  pauseBtn.click();
-  await settle(el);
-  assert.equal(root.querySelector(".ac-menu"), null);
-
-  pauseBtn.click();
-  await settle(el);
-  root.querySelector<HTMLButtonElement>(".ac-menu-btn.is-cancel")!.click();
-  await settle(el);
-  assert.equal(root.querySelector(".ac-menu"), null);
-
-  pauseBtn.click();
-  await settle(el);
-  const indefBtn = Array.from(root.querySelectorAll<HTMLButtonElement>(".ac-menu-btn")).find(
-    (b) => b.textContent?.trim() === "Until resumed",
-  )!;
-  indefBtn.click();
-  await settle(el);
-  const callSvcMsg = wsCalls.find((m) => m.type === "call_service")!;
-  assert.ok(callSvcMsg);
-  assert.deepEqual(callSvcMsg.service_data, {
-    actuator_entity_id: "switch.heater",
-    excluded: true,
   });
-  assert.deepEqual(callSvcMsg.target, { entity_id: "sensor.cfg_status" });
 
-  failSingleService = true;
-  pauseBtn.click();
-  await settle(el);
-  assert.ok(root.querySelector(".ac-menu-label")?.textContent?.includes("Pause for:"));
-  root.querySelector<HTMLButtonElement>(".ac-menu-btn")!.click();
-  await settle(el);
-  assert.ok(
-    root
-      .querySelector('.kc-alert.is-error[role="alert"]')
-      ?.textContent?.includes("Exclusion failed"),
-  );
-  root.querySelector<HTMLButtonElement>(".kc-alert-dismiss")!.click();
-  await settle(el);
-  assert.equal(root.querySelector(".kc-alert.is-error"), null);
-  failSingleService = false;
+  const createWsFallbackHarness = () => {
+    const wsCalls: Array<Record<string, unknown>> = [];
+    const flags = {
+      failCallServiceOnId: null as string | null,
+      failSingleService: false,
+    };
+    const payload = makeFallbackOverviewPayload();
 
-  // Resume All partial failure: first succeeds, second throws -> sets _actionError and refreshes
-  failCallServiceOnId = "fan.paused_dev";
-  const wsBeforePartial = wsCalls.filter(
-    (m) => m.type === "kraut_control/actuator_overview",
-  ).length;
-  root.querySelector<HTMLButtonElement>(".ac-resume-all-btn")!.click();
-  await settle(el);
-  assert.ok(
-    root
-      .querySelector('.kc-alert.is-error[role="alert"]')
-      ?.textContent?.includes("Second resume failed"),
-  );
-  assert.ok(
-    wsCalls.filter((m) => m.type === "kraut_control/actuator_overview").length > wsBeforePartial,
-  );
+    // No callService -> uses callWS({ type: "call_service", ... }) fallback
+    const hass: HomeAssistant = {
+      language: "en",
+      states: {
+        "sensor.cfg_status": { state: "optimal", attributes: {} },
+        "sensor.lung_status": {
+          state: "idle",
+          last_updated: "2026-12-17T10:00:00Z",
+          attributes: {},
+        },
+      },
+      callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+        wsCalls.push(msg);
+        if (msg.type === "call_service") {
+          const sd = msg.service_data as Record<string, unknown>;
+          if (flags.failSingleService) {
+            throw { code: "home_assistant_error", message: "Exclusion failed" };
+          }
+          if (flags.failCallServiceOnId && sd.actuator_entity_id === flags.failCallServiceOnId) {
+            throw { code: "home_assistant_error", message: "Second resume failed" };
+          }
+          return {} as T;
+        }
+        return {
+          ...payload,
+          lung_room_status_entity_id: "sensor.lung_status",
+        } as T;
+      },
+    };
+    return { payload, wsCalls, flags, hass };
+  };
 
-  // Resume All immediate failure on first device (resumed === 0)
-  failCallServiceOnId = "fan.hold_no_expiry";
-  root.querySelector<HTMLButtonElement>(".ac-resume-all-btn")!.click();
-  await settle(el);
-  assert.ok(
-    root
-      .querySelector('.kc-alert.is-error[role="alert"]')
-      ?.textContent?.includes("Second resume failed"),
-  );
+  test("renders fault/paused states without system emojis, suppresses mismatched group labels, and refreshes on lung status change", async () => {
+    const { payload, wsCalls, hass } = createWsFallbackHarness();
+    const el = await mountCard(KrautControlActuatorsCard, { settle: false });
+    // Config with entity (no status_entity_id in payload -> uses config.entity)
+    el.setConfig({ entity: "sensor.cfg_status", show_header: false });
+    el.hass = hass;
+    await settle(el);
+
+    const root = el.shadowRoot!;
+    assert.equal(root.querySelector(".kc-card-header"), null);
+    assert.ok(root.querySelector('[data-actuator-id="switch.humidifier"].is-fault'));
+    assert.ok(root.querySelector('[data-actuator-id="switch.humidifier"] .ac-icon-wrap.is-fault'));
+    assert.ok(root.querySelector('[data-actuator-id="switch.humidifier"] .ac-dot.is-fault'));
+    assert.ok(root.querySelector(".ac-status-chip.is-fault")?.textContent?.includes("1 fault"));
+    assert.equal(isFaultDevice(payload.devices[0]), false);
+    assert.equal(isFaultDevice(payload.devices[1]), true);
+    // Ensure zero system emojis in rendered DOM
+    const renderedText = root.textContent || "";
+    for (const emoji of ["⚙️", "⏸", "✋", "🛡️"]) {
+      assert.ok(!renderedText.includes(emoji), `Unexpected system emoji: ${emoji}`);
+    }
+    assert.ok(root.querySelector('[data-actuator-id="switch.heater"] .ac-val-hint'));
+    assert.ok(root.textContent!.includes("Manual hold"));
+    // Differing reasons/priorities in a role group suppress shared header labels
+    const group = root.querySelector('[data-role-group="circulation_fan"]')!;
+    assert.ok(group.querySelector(".ac-icon-wrap.is-paused"));
+    assert.equal(group.querySelector(".ac-group-reason"), null);
+    assert.equal(group.querySelector(".ac-group-prio"), null);
+
+    const wsBeforeLung = wsCalls.length;
+    el.hass = {
+      ...hass,
+      states: {
+        ...hass.states,
+        "sensor.lung_status": {
+          state: "active",
+          last_updated: "2026-12-17T10:01:00Z",
+          attributes: {},
+        },
+      },
+    };
+    await settle(el);
+    assert.equal(wsCalls.length, wsBeforeLung + 1);
+  });
+
+  test("toggles and cancels pause menu, calls WS call_service fallback, and surfaces single and Resume All errors", async () => {
+    const { wsCalls, flags, hass } = createWsFallbackHarness();
+    const el = await mountCard(KrautControlActuatorsCard, { settle: false });
+    el.setConfig({ entity: "sensor.cfg_status", show_header: false });
+    el.hass = hass;
+    await settle(el);
+
+    const root = el.shadowRoot!;
+    const pauseBtn = root.querySelector<HTMLButtonElement>(
+      '[data-actuator-id="switch.heater"] .ac-pause-btn',
+    )!;
+    pauseBtn.click();
+    await settle(el);
+    assert.ok(root.querySelector(".ac-menu"));
+    pauseBtn.click();
+    await settle(el);
+    assert.equal(root.querySelector(".ac-menu"), null);
+
+    pauseBtn.click();
+    await settle(el);
+    root.querySelector<HTMLButtonElement>(".ac-menu-btn.is-cancel")!.click();
+    await settle(el);
+    assert.equal(root.querySelector(".ac-menu"), null);
+
+    pauseBtn.click();
+    await settle(el);
+    const indefBtn = Array.from(root.querySelectorAll<HTMLButtonElement>(".ac-menu-btn")).find(
+      (b) => b.textContent?.trim() === "Until resumed",
+    )!;
+    indefBtn.click();
+    await settle(el);
+    const callSvcMsg = wsCalls.find((m) => m.type === "call_service")!;
+    assert.ok(callSvcMsg);
+    assert.deepEqual(callSvcMsg.service_data, {
+      actuator_entity_id: "switch.heater",
+      excluded: true,
+    });
+    assert.deepEqual(callSvcMsg.target, { entity_id: "sensor.cfg_status" });
+
+    flags.failSingleService = true;
+    pauseBtn.click();
+    await settle(el);
+    assert.ok(root.querySelector(".ac-menu-label")?.textContent?.includes("Pause for:"));
+    root.querySelector<HTMLButtonElement>(".ac-menu-btn")!.click();
+    await settle(el);
+    assert.ok(
+      root
+        .querySelector('.kc-alert.is-error[role="alert"]')
+        ?.textContent?.includes("Exclusion failed"),
+    );
+    root.querySelector<HTMLButtonElement>(".kc-alert-dismiss")!.click();
+    await settle(el);
+    assert.equal(root.querySelector(".kc-alert.is-error"), null);
+    flags.failSingleService = false;
+
+    // Resume All partial failure: first succeeds, second throws -> sets _actionError and refreshes
+    flags.failCallServiceOnId = "fan.paused_dev";
+    const wsBeforePartial = wsCalls.filter(
+      (m) => m.type === "kraut_control/actuator_overview",
+    ).length;
+    root.querySelector<HTMLButtonElement>(".ac-resume-all-btn")!.click();
+    await settle(el);
+    assert.ok(
+      root
+        .querySelector('.kc-alert.is-error[role="alert"]')
+        ?.textContent?.includes("Second resume failed"),
+    );
+    assert.ok(
+      wsCalls.filter((m) => m.type === "kraut_control/actuator_overview").length > wsBeforePartial,
+    );
+
+    // Resume All immediate failure on first device (resumed === 0)
+    flags.failCallServiceOnId = "fan.hold_no_expiry";
+    root.querySelector<HTMLButtonElement>(".ac-resume-all-btn")!.click();
+    await settle(el);
+    assert.ok(
+      root
+        .querySelector('.kc-alert.is-error[role="alert"]')
+        ?.textContent?.includes("Second resume failed"),
+    );
+  });
 });
 
-test("Lit Actuators card handles empty, not-found, fault/off groups, power debounce, periodic timer, and stale fetches", async () => {
-  vi.useFakeTimers();
-  try {
-    let wsCalls = 0;
-    let responsePayload: ActuatorOverviewPayload = {
-      found: false,
-      language: "en",
-      devices: [],
-      empty_message: "Custom empty growbox.",
-    };
-
-    const el = await mountCard(KrautControlActuatorsCard, { settle: false });
-
-    const buildHass = (powerState: string): HomeAssistant =>
-      createMockHass({
-        states: {
-          "sensor.p_status": { state: "optimal", attributes: {} },
-          "sensor.led_w": { state: powerState, attributes: {} },
-        },
-        payload: () => {
-          wsCalls += 1;
-          return responsePayload;
-        },
-      }).hass;
-
-    el.hass = { language: "en", states: {} } as unknown as HomeAssistant;
-    el.hass = null;
-
-    el.setConfig(undefined as unknown as Record<string, never>);
-    el.hass = buildHass("10");
-    await vi.advanceTimersByTimeAsync(20);
-    await el.updateComplete;
-    assert.ok(el.shadowRoot!.textContent!.includes("Custom empty growbox."));
-
-    responsePayload = { found: false, language: "en", devices: [] };
-    el.setConfig({ show_header: true });
-    await vi.advanceTimersByTimeAsync(20);
-    await el.updateComplete;
-    assert.ok(el.shadowRoot!.textContent!.includes("No active KrautControl growbox found."));
-
-    responsePayload = {
-      found: true,
-      language: "en",
-      status_entity_id: "sensor.p_status",
-      devices: [],
-    };
-    el.setConfig({ show_header: true });
-    await vi.advanceTimersByTimeAsync(20);
-    await el.updateComplete;
-    assert.ok(el.shadowRoot!.textContent!.includes("No actuators configured"));
-    assert.equal(el.shadowRoot!.querySelector(".kc-card-header .kc-badge"), null);
-
-    responsePayload = {
-      found: true,
-      language: "en",
-      status_entity_id: "sensor.p_status",
-      excluded_count: 0,
-      manual_hold_count: 1,
-      devices: [
-        {
-          actuator_id: "fan.fault_1",
-          name: "Fault Fan 1",
-          scope: "tent",
-          scope_label: "Growbox",
-          role: "exhaust_fan",
-          role_label: "Exhaust fan",
-          icon: "mdi:fan",
-          actual_is_on: false,
-          actual_label: "Unavailable",
-          is_unavailable: true,
-          has_command: false,
-          target_turn_on: null,
-          target_label: "—",
-          priority: "P1",
-          reason_key: "fault",
-          reason_label: "Fault",
-          control_state: "mode_conflict",
-          control_state_label: "Mode conflict",
-          excluded: false,
-          excluded_until: null,
-          manual_hold_until: null,
-          power_w: 10,
-          power_sensor_entity_id: "sensor.led_w",
-        },
-        {
-          actuator_id: "fan.fault_2",
-          name: "Fault Fan 2",
-          scope: "tent",
-          scope_label: "Growbox",
-          role: "exhaust_fan",
-          role_label: "Exhaust fan",
-          icon: "mdi:fan",
-          actual_is_on: false,
-          actual_label: "Off",
-          is_unavailable: false,
-          has_command: true,
-          target_turn_on: false,
-          target_label: "Off",
-          priority: "P3",
-          reason_key: "idle",
-          reason_label: "Idle",
-          control_state: "standby",
-          control_state_label: "Standby",
-          excluded: false,
-          excluded_until: null,
-          manual_hold_until: null,
-          power_w: null,
-        },
-        {
-          actuator_id: "switch.off_1",
-          name: "Off Light 1",
-          scope: "tent",
-          scope_label: "Growbox",
-          role: "grow_light",
-          role_label: "Grow light",
-          icon: "mdi:lightbulb",
-          actual_is_on: false,
-          actual_label: "Off",
-          is_unavailable: false,
-          has_command: true,
-          target_turn_on: false,
-          target_label: "Off",
-          priority: "P3",
-          reason_key: "night",
-          reason_label: "Dark period",
-          control_state: "standby",
-          control_state_label: "Standby",
-          excluded: false,
-          excluded_until: null,
-          manual_hold_until: null,
-          power_w: null,
-        },
-        {
-          actuator_id: "switch.off_2",
-          name: "Off Light 2",
-          scope: "tent",
-          scope_label: "Growbox",
-          role: "grow_light",
-          role_label: "Grow light",
-          icon: "mdi:lightbulb",
-          actual_is_on: false,
-          actual_label: "Off",
-          is_unavailable: false,
-          has_command: true,
-          target_turn_on: false,
-          target_label: "Off",
-          priority: "P3",
-          reason_key: "night",
-          reason_label: "Dark period",
-          control_state: "standby",
-          control_state_label: "Standby",
-          excluded: false,
-          excluded_until: null,
-          manual_hold_until: null,
-          power_w: null,
-        },
-      ],
-    };
-    el.setConfig({ show_header: true });
-    await vi.advanceTimersByTimeAsync(20);
-    await el.updateComplete;
-
-    assert.ok(
-      el.shadowRoot!.querySelector('[data-role-group="exhaust_fan"] .ac-icon-wrap.is-fault'),
-    );
-    assert.ok(el.shadowRoot!.querySelector('[data-role-group="grow_light"] .ac-icon-wrap.is-off'));
-    assert.ok(el.shadowRoot!.textContent!.includes("1 manual hold"));
-    // Clicking Resume all when no devices are actually paused/held returns early cleanly
-    el.shadowRoot!.querySelector<HTMLButtonElement>(".ac-resume-all-btn")!.click();
-    await vi.advanceTimersByTimeAsync(10);
-
-    // Power-sensor leading refresh followed by throttled trailing debounce within 2500ms
-    const beforePower = wsCalls;
-    el.hass = buildHass("50");
-    await vi.advanceTimersByTimeAsync(10);
-    assert.equal(wsCalls, beforePower + 1);
-
-    // Second & third power jumps within 2500ms are coalesced into a single debounced refresh
-    el.hass = buildHass("80");
-    el.hass = buildHass("95");
-    await vi.advanceTimersByTimeAsync(100);
-    assert.equal(wsCalls, beforePower + 1);
-    await vi.advanceTimersByTimeAsync(2500);
-    assert.equal(wsCalls, beforePower + 2);
-
-    // Periodic 30s refresh fires when not push-subscribed
-    const beforePeriodic = wsCalls;
-    await vi.advanceTimersByTimeAsync(30000);
-    assert.equal(wsCalls, beforePeriodic + 1);
-
-    // Core state change cancels a pending power debounce timer and refreshes immediately
-    const beforeCoreCancel = wsCalls;
-    el.hass = buildHass("105");
-    await vi.advanceTimersByTimeAsync(10);
-    el.hass = buildHass("110"); // schedules debounce timer within 2500ms
-    el.hass = {
-      ...buildHass("110"),
-      states: {
-        "sensor.p_status": { state: "warning", attributes: {} },
-        "sensor.led_w": { state: "110", attributes: {} },
+describe("Lit Actuators card empty states, role groups, timers, and stale fetch guards", () => {
+  const makeFaultOffGroupsPayload = (): ActuatorOverviewPayload => ({
+    found: true,
+    language: "en",
+    status_entity_id: "sensor.p_status",
+    excluded_count: 0,
+    manual_hold_count: 1,
+    devices: [
+      {
+        actuator_id: "fan.fault_1",
+        name: "Fault Fan 1",
+        scope: "tent",
+        scope_label: "Growbox",
+        role: "exhaust_fan",
+        role_label: "Exhaust fan",
+        icon: "mdi:fan",
+        actual_is_on: false,
+        actual_label: "Unavailable",
+        is_unavailable: true,
+        has_command: false,
+        target_turn_on: null,
+        target_label: "—",
+        priority: "P1",
+        reason_key: "fault",
+        reason_label: "Fault",
+        control_state: "mode_conflict",
+        control_state_label: "Mode conflict",
+        excluded: false,
+        excluded_until: null,
+        manual_hold_until: null,
+        power_w: 10,
+        power_sensor_entity_id: "sensor.led_w",
       },
-    };
-    await vi.advanceTimersByTimeAsync(10);
-    assert.equal(wsCalls, beforeCoreCancel + 2);
+      {
+        actuator_id: "fan.fault_2",
+        name: "Fault Fan 2",
+        scope: "tent",
+        scope_label: "Growbox",
+        role: "exhaust_fan",
+        role_label: "Exhaust fan",
+        icon: "mdi:fan",
+        actual_is_on: false,
+        actual_label: "Off",
+        is_unavailable: false,
+        has_command: true,
+        target_turn_on: false,
+        target_label: "Off",
+        priority: "P3",
+        reason_key: "idle",
+        reason_label: "Idle",
+        control_state: "standby",
+        control_state_label: "Standby",
+        excluded: false,
+        excluded_until: null,
+        manual_hold_until: null,
+        power_w: null,
+      },
+      {
+        actuator_id: "switch.off_1",
+        name: "Off Light 1",
+        scope: "tent",
+        scope_label: "Growbox",
+        role: "grow_light",
+        role_label: "Grow light",
+        icon: "mdi:lightbulb",
+        actual_is_on: false,
+        actual_label: "Off",
+        is_unavailable: false,
+        has_command: true,
+        target_turn_on: false,
+        target_label: "Off",
+        priority: "P3",
+        reason_key: "night",
+        reason_label: "Dark period",
+        control_state: "standby",
+        control_state_label: "Standby",
+        excluded: false,
+        excluded_until: null,
+        manual_hold_until: null,
+        power_w: null,
+      },
+      {
+        actuator_id: "switch.off_2",
+        name: "Off Light 2",
+        scope: "tent",
+        scope_label: "Growbox",
+        role: "grow_light",
+        role_label: "Grow light",
+        icon: "mdi:lightbulb",
+        actual_is_on: false,
+        actual_label: "Off",
+        is_unavailable: false,
+        has_command: true,
+        target_turn_on: false,
+        target_label: "Off",
+        priority: "P3",
+        reason_key: "night",
+        reason_label: "Dark period",
+        control_state: "standby",
+        control_state_label: "Standby",
+        excluded: false,
+        excluded_until: null,
+        manual_hold_until: null,
+        power_w: null,
+      },
+    ],
+  });
 
-    // Schedule another power debounce and disconnect before it fires -> timer cleared cleanly
-    el.hass = buildHass("120");
-    el.hass = buildHass("140");
-    el.remove();
-
-    // Stale fetch sequence guard (both resolve and reject)
-    let resolveFirst!: (val: unknown) => void;
-    let rejectSecond!: (err: unknown) => void;
-    let callNum = 0;
-    const el2 = await mountCard(KrautControlActuatorsCard, {
-      hass: {
+  test("renders not-found, empty devices, and fault/off role groups", async () => {
+    vi.useFakeTimers();
+    try {
+      let responsePayload: ActuatorOverviewPayload = {
+        found: false,
         language: "en",
-        states: {},
-        callWS: <T>(): Promise<T> => {
-          callNum += 1;
-          if (callNum === 1) {
-            return new Promise<T>((resolve) => {
-              resolveFirst = resolve as (val: unknown) => void;
-            });
-          }
-          if (callNum === 2) {
-            return new Promise<T>((_resolve, reject) => {
-              rejectSecond = reject;
-            });
-          }
-          return Promise.resolve({
-            found: true,
-            language: "en",
-            devices: [],
-          } as T);
+        devices: [],
+        empty_message: "Custom empty growbox.",
+      };
+
+      const el = await mountCard(KrautControlActuatorsCard, { settle: false });
+      const buildHass = (powerState: string): HomeAssistant =>
+        createMockHass({
+          states: {
+            "sensor.p_status": { state: "optimal", attributes: {} },
+            "sensor.led_w": { state: powerState, attributes: {} },
+          },
+          payload: () => responsePayload,
+        }).hass;
+
+      el.hass = { language: "en", states: {} } as unknown as HomeAssistant;
+      el.hass = null;
+
+      el.setConfig(undefined as unknown as Record<string, never>);
+      el.hass = buildHass("10");
+      await vi.advanceTimersByTimeAsync(20);
+      await el.updateComplete;
+      assert.ok(el.shadowRoot!.textContent!.includes("Custom empty growbox."));
+
+      responsePayload = { found: false, language: "en", devices: [] };
+      el.setConfig({ show_header: true });
+      await vi.advanceTimersByTimeAsync(20);
+      await el.updateComplete;
+      assert.ok(el.shadowRoot!.textContent!.includes("No active KrautControl growbox found."));
+
+      responsePayload = {
+        found: true,
+        language: "en",
+        status_entity_id: "sensor.p_status",
+        devices: [],
+      };
+      el.setConfig({ show_header: true });
+      await vi.advanceTimersByTimeAsync(20);
+      await el.updateComplete;
+      assert.ok(el.shadowRoot!.textContent!.includes("No actuators configured"));
+      assert.equal(el.shadowRoot!.querySelector(".kc-card-header .kc-badge"), null);
+
+      responsePayload = makeFaultOffGroupsPayload();
+      el.setConfig({ show_header: true });
+      await vi.advanceTimersByTimeAsync(20);
+      await el.updateComplete;
+
+      assert.ok(
+        el.shadowRoot!.querySelector('[data-role-group="exhaust_fan"] .ac-icon-wrap.is-fault'),
+      );
+      assert.ok(
+        el.shadowRoot!.querySelector('[data-role-group="grow_light"] .ac-icon-wrap.is-off'),
+      );
+      assert.ok(el.shadowRoot!.textContent!.includes("1 manual hold"));
+      // Clicking Resume all when no devices are actually paused/held returns early cleanly
+      el.shadowRoot!.querySelector<HTMLButtonElement>(".ac-resume-all-btn")!.click();
+      await vi.advanceTimersByTimeAsync(10);
+      el.remove();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("debounces power-sensor updates, runs periodic 30s refresh, and clears pending timers on core change or disconnect", async () => {
+    vi.useFakeTimers();
+    try {
+      let wsCalls = 0;
+      const responsePayload = makeFaultOffGroupsPayload();
+      const el = await mountCard(KrautControlActuatorsCard, { settle: false });
+
+      const buildHass = (powerState: string): HomeAssistant =>
+        createMockHass({
+          states: {
+            "sensor.p_status": { state: "optimal", attributes: {} },
+            "sensor.led_w": { state: powerState, attributes: {} },
+          },
+          payload: () => {
+            wsCalls += 1;
+            return responsePayload;
+          },
+        }).hass;
+
+      el.setConfig({ show_header: true });
+      el.hass = buildHass("10");
+      await vi.advanceTimersByTimeAsync(20);
+      await el.updateComplete;
+
+      // Power-sensor leading refresh followed by throttled trailing debounce within 2500ms
+      const beforePower = wsCalls;
+      el.hass = buildHass("50");
+      await vi.advanceTimersByTimeAsync(10);
+      assert.equal(wsCalls, beforePower + 1);
+
+      // Second & third power jumps within 2500ms are coalesced into a single debounced refresh
+      el.hass = buildHass("80");
+      el.hass = buildHass("95");
+      await vi.advanceTimersByTimeAsync(100);
+      assert.equal(wsCalls, beforePower + 1);
+      await vi.advanceTimersByTimeAsync(2500);
+      assert.equal(wsCalls, beforePower + 2);
+
+      // Periodic 30s refresh fires when not push-subscribed
+      const beforePeriodic = wsCalls;
+      await vi.advanceTimersByTimeAsync(30000);
+      assert.equal(wsCalls, beforePeriodic + 1);
+
+      // Core state change cancels a pending power debounce timer and refreshes immediately
+      const beforeCoreCancel = wsCalls;
+      el.hass = buildHass("105");
+      await vi.advanceTimersByTimeAsync(10);
+      el.hass = buildHass("110"); // schedules debounce timer within 2500ms
+      el.hass = {
+        ...buildHass("110"),
+        states: {
+          "sensor.p_status": { state: "warning", attributes: {} },
+          "sensor.led_w": { state: "110", attributes: {} },
         },
-      },
-      settle: false,
-    });
-    el2.setConfig({ growbox: "B" });
-    await el2.updateComplete;
-    assert.ok(el2.shadowRoot!.querySelector('.kc-skeleton[aria-busy="true"]'));
-    el2.setConfig({ growbox: "C" });
-    resolveFirst({ found: false, language: "en", empty_message: "STALE" });
-    rejectSecond(new Error("STALE ERR"));
-    await vi.advanceTimersByTimeAsync(20);
-    await el2.updateComplete;
-    assert.ok(el2.shadowRoot!.textContent!.includes("No actuators configured"));
-    el2.remove();
-  } finally {
-    vi.useRealTimers();
-  }
+      };
+      await vi.advanceTimersByTimeAsync(10);
+      assert.equal(wsCalls, beforeCoreCancel + 2);
+
+      // Schedule another power debounce and disconnect before it fires -> timer cleared cleanly
+      el.hass = buildHass("120");
+      el.hass = buildHass("140");
+      el.remove();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("ignores stale resolved and rejected fetch responses after config changes", async () => {
+    vi.useFakeTimers();
+    try {
+      let resolveFirst!: (val: unknown) => void;
+      let rejectSecond!: (err: unknown) => void;
+      let callNum = 0;
+      const el2 = await mountCard(KrautControlActuatorsCard, {
+        hass: {
+          language: "en",
+          states: {},
+          callWS: <T>(): Promise<T> => {
+            callNum += 1;
+            if (callNum === 1) {
+              return new Promise<T>((resolve) => {
+                resolveFirst = resolve as (val: unknown) => void;
+              });
+            }
+            if (callNum === 2) {
+              return new Promise<T>((_resolve, reject) => {
+                rejectSecond = reject;
+              });
+            }
+            return Promise.resolve({
+              found: true,
+              language: "en",
+              devices: [],
+            } as T);
+          },
+        },
+        settle: false,
+      });
+      el2.setConfig({ growbox: "B" });
+      await el2.updateComplete;
+      assert.ok(el2.shadowRoot!.querySelector('.kc-skeleton[aria-busy="true"]'));
+      el2.setConfig({ growbox: "C" });
+      resolveFirst({ found: false, language: "en", empty_message: "STALE" });
+      rejectSecond(new Error("STALE ERR"));
+      await vi.advanceTimersByTimeAsync(20);
+      await el2.updateComplete;
+      assert.ok(el2.shadowRoot!.textContent!.includes("No actuators configured"));
+      el2.remove();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 test("Lit Actuators card awaits push refresh, reconciles/escapes menu, locks resume-all, and tears down on null hass", async () => {
@@ -1810,20 +1868,8 @@ test("Lit Actuators card applies serverNowMs clock skew, localizes DE watts, and
   }
 });
 
-test("Lit Actuators card handles dual-role entity IDs, expired timers, advisor/standby modes, missing status entity, and unknown limits", async () => {
-  vi.useFakeTimers();
-  vi.setSystemTime(Date.parse("2026-06-15T12:00:00Z"));
-  const serviceCalls: Array<Record<string, unknown>> = [];
-  const moreInfoIds: string[] = [];
-  let wsCalls = 0;
-  let pushCb: ((payload: unknown) => void) | null = null;
-
-  const onMoreInfo = (ev: Event): void => {
-    moreInfoIds.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
-  };
-  window.addEventListener("hass-more-info", onMoreInfo);
-
-  const dualPayload: ActuatorOverviewPayload = {
+describe("Lit Actuators card dual-role entities, timer expiry, and advisor/standby modes", () => {
+  const makeDualRolePayload = (): ActuatorOverviewPayload => ({
     found: true,
     language: "en",
     growbox: "Dual Tent",
@@ -1970,114 +2016,157 @@ test("Lit Actuators card handles dual-role entity IDs, expired timers, advisor/s
         is_stale: false,
       },
     ],
-  };
+  });
 
-  const el = await mountCard(KrautControlActuatorsCard, { settle: false });
-  try {
-    el.setConfig({ growbox: "Dual Tent", language: "en" });
-    el.hass = createMockHass({
-      subscribe: {
-        subscribeMessage: async (cb) => {
-          pushCb = cb as (payload: unknown) => void;
-          pushCb(dualPayload);
-          return () => {};
+  test("renders advisor mode, unknown limit fallback, fault-over-excluded precedence, and strips role prefixes on actions", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse("2026-06-15T12:00:00Z"));
+    const serviceCalls: Array<Record<string, unknown>> = [];
+    const moreInfoIds: string[] = [];
+    const dualPayload = makeDualRolePayload();
+
+    const onMoreInfo = (ev: Event): void => {
+      moreInfoIds.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
+    };
+    window.addEventListener("hass-more-info", onMoreInfo);
+
+    const el = await mountCard(KrautControlActuatorsCard, { settle: false });
+    try {
+      el.setConfig({ growbox: "Dual Tent", language: "en" });
+      el.hass = createMockHass({
+        subscribe: {
+          subscribeMessage: async (cb) => {
+            (cb as (payload: unknown) => void)(dualPayload);
+            return () => {};
+          },
         },
-      },
-      callWS: () => {
-        wsCalls += 1;
-        return dualPayload;
-      },
-      callService: async (_d, _s, data) => {
-        serviceCalls.push(data ?? {});
-      },
-    }).hass;
-    await vi.advanceTimersByTimeAsync(10);
-    await el.updateComplete;
+        callWS: () => dualPayload,
+        callService: async (_d, _s, data) => {
+          serviceCalls.push(data ?? {});
+        },
+      }).hass;
+      await vi.advanceTimersByTimeAsync(10);
+      await el.updateComplete;
 
-    const root = el.shadowRoot!;
-    // Advisor mode chip & plural EN manual holds & advisory divergence pill
-    assert.ok(root.querySelector('.ac-status-chip.is-mode[data-operating-mode="advisor"]'));
-    assert.ok(root.textContent?.includes("Advisor mode · recommendations only"));
-    assert.ok(root.textContent?.includes("2 manual holds"));
-    const advPair = root.querySelector<HTMLElement>('[data-actuator-id="fan.adv"] .ac-status-pair');
-    assert.equal(advPair?.dataset.divergence, "advisory");
-    assert.equal(advPair?.querySelector(".ac-arrow")?.getAttribute("aria-hidden"), "true");
-    assert.equal(advPair?.querySelector(".ac-arrow")?.getAttribute("role"), null);
-    // Unknown limit.kind falls back cleanly without crashing render
-    assert.ok(root.querySelector('[data-actuator-id="fan.adv"] .ac-limit-chip'));
-    // Fault takes precedence over excluded on row tint
-    const faultPausedRow = root.querySelector('[data-actuator-id="switch.fault_and_paused"]')!;
-    assert.ok(faultPausedRow.classList.contains("is-fault"));
-    assert.equal(faultPausedRow.classList.contains("is-excluded"), false);
-    // getCardSize accounts for sensors too
-    assert.ok(el.getCardSize() >= 5);
+      const root = el.shadowRoot!;
+      // Advisor mode chip & plural EN manual holds & advisory divergence pill
+      assert.ok(root.querySelector('.ac-status-chip.is-mode[data-operating-mode="advisor"]'));
+      assert.ok(root.textContent?.includes("Advisor mode · recommendations only"));
+      assert.ok(root.textContent?.includes("2 manual holds"));
+      const advPair = root.querySelector<HTMLElement>(
+        '[data-actuator-id="fan.adv"] .ac-status-pair',
+      );
+      assert.equal(advPair?.dataset.divergence, "advisory");
+      assert.equal(advPair?.querySelector(".ac-arrow")?.getAttribute("aria-hidden"), "true");
+      assert.equal(advPair?.querySelector(".ac-arrow")?.getAttribute("role"), null);
+      // Unknown limit.kind falls back cleanly without crashing render
+      assert.ok(root.querySelector('[data-actuator-id="fan.adv"] .ac-limit-chip'));
+      // Fault takes precedence over excluded on row tint
+      const faultPausedRow = root.querySelector('[data-actuator-id="switch.fault_and_paused"]')!;
+      assert.ok(faultPausedRow.classList.contains("is-fault"));
+      assert.equal(faultPausedRow.classList.contains("is-excluded"), false);
+      // getCardSize accounts for sensors too
+      assert.ok(el.getCardSize() >= 5);
 
-    // Dual-role row opens stripped entity_id in more-info
-    root
-      .querySelector<HTMLButtonElement>('[data-actuator-id="cooler:climate.tent_ac"] .ac-ident')!
-      .click();
-    assert.equal(moreInfoIds.at(-1), "climate.tent_ac");
+      // Dual-role row opens stripped entity_id in more-info
+      root
+        .querySelector<HTMLButtonElement>('[data-actuator-id="cooler:climate.tent_ac"] .ac-ident')!
+        .click();
+      assert.equal(moreInfoIds.at(-1), "climate.tent_ac");
 
-    // Clicking Resume on role-prefixed row sends stripped entity_id to service
-    root
-      .querySelector<HTMLButtonElement>(
-        '[data-actuator-id="cooler:climate.tent_ac"] .ac-resume-btn',
-      )!
-      .click();
-    await vi.advanceTimersByTimeAsync(10);
-    assert.equal(serviceCalls.length, 1);
-    assert.equal(serviceCalls[0].actuator_entity_id, "climate.tent_ac");
+      // Clicking Resume on role-prefixed row sends stripped entity_id to service
+      root
+        .querySelector<HTMLButtonElement>(
+          '[data-actuator-id="cooler:climate.tent_ac"] .ac-resume-btn',
+        )!
+        .click();
+      await vi.advanceTimersByTimeAsync(10);
+      assert.equal(serviceCalls.length, 1);
+      assert.equal(serviceCalls[0].actuator_entity_id, "climate.tent_ac");
 
-    // Resume all deduplicates climate.tent_ac + cooler:climate.tent_ac into one call
-    serviceCalls.length = 0;
-    root.querySelector<HTMLButtonElement>(".ac-resume-all-btn")!.click();
-    await vi.advanceTimersByTimeAsync(10);
-    assert.deepEqual(
-      serviceCalls.map((c) => c.actuator_entity_id),
-      ["climate.tent_ac", "switch.fault_and_paused"],
-    );
+      // Resume all deduplicates climate.tent_ac + cooler:climate.tent_ac into one call
+      serviceCalls.length = 0;
+      root.querySelector<HTMLButtonElement>(".ac-resume-all-btn")!.click();
+      await vi.advanceTimersByTimeAsync(10);
+      assert.deepEqual(
+        serviceCalls.map((c) => c.actuator_entity_id),
+        ["climate.tent_ac", "switch.fault_and_paused"],
+      );
+    } finally {
+      window.removeEventListener("hass-more-info", onMoreInfo);
+      vi.useRealTimers();
+    }
+  });
 
-    // Advance 30s past excluded_until (12:00:10Z): stays "Paused · < 1 min" (never "Paused · Manual")
-    // and triggers a single subscribed boundary refresh
-    const wsBeforeExpiry = wsCalls;
-    await vi.advanceTimersByTimeAsync(30_000);
-    await el.updateComplete;
-    const coolPillText =
-      root.querySelector('[data-actuator-id="cooler:climate.tent_ac"] .ac-ctrl-pill')
-        ?.textContent || "";
-    assert.ok(coolPillText.includes("< 1 min"));
-    assert.equal(coolPillText.includes("Manual"), false);
-    assert.equal(wsCalls, wsBeforeExpiry + 1);
+  test("keeps expired pause pill honest, triggers boundary refresh, disables standby controls, and resets menu on config change", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse("2026-06-15T12:00:00Z"));
+    let wsCalls = 0;
+    let pushCb: ((payload: unknown) => void) | null = null;
+    const dualPayload = makeDualRolePayload();
 
-    // Standby mode without status_entity_id disables controls cleanly
-    pushCb!({
-      ...dualPayload,
-      operating_mode: "standby",
-      status_entity_id: null,
-      excluded_count: 1,
-      manual_hold_count: 0,
-    });
-    await el.updateComplete;
-    assert.ok(root.querySelector('.ac-status-chip.is-mode[data-operating-mode="standby"]'));
-    assert.equal(root.querySelector<HTMLButtonElement>(".ac-resume-all-btn")!.disabled, true);
-    assert.equal(
-      root.querySelector<HTMLButtonElement>('[data-actuator-id="fan.adv"] .ac-pause-btn')!.disabled,
-      true,
-    );
+    const el = await mountCard(KrautControlActuatorsCard, { settle: false });
+    try {
+      el.setConfig({ growbox: "Dual Tent", language: "en" });
+      el.hass = createMockHass({
+        subscribe: {
+          subscribeMessage: async (cb) => {
+            pushCb = cb as (payload: unknown) => void;
+            pushCb(dualPayload);
+            return () => {};
+          },
+        },
+        callWS: () => {
+          wsCalls += 1;
+          return dualPayload;
+        },
+      }).hass;
+      await vi.advanceTimersByTimeAsync(10);
+      await el.updateComplete;
 
-    // setConfig target change clears stale _actionError and closes open duration menu
-    pushCb!({ ...dualPayload, status_entity_id: "sensor.dual_status" });
-    await el.updateComplete;
-    root.querySelector<HTMLButtonElement>('[data-actuator-id="fan.adv"] .ac-pause-btn')!.click();
-    await el.updateComplete;
-    assert.ok(root.querySelector(".ac-menu"));
-    el.setConfig({ growbox: "Other Tent", language: "en" });
-    await el.updateComplete;
-    assert.equal(root.querySelector(".ac-menu"), null);
-  } finally {
-    window.removeEventListener("hass-more-info", onMoreInfo);
-    vi.useRealTimers();
-  }
+      const root = el.shadowRoot!;
+      // Advance 30s past excluded_until (12:00:10Z): stays "Paused · < 1 min" (never "Paused · Manual")
+      // and triggers a single subscribed boundary refresh
+      const wsBeforeExpiry = wsCalls;
+      await vi.advanceTimersByTimeAsync(30_000);
+      await el.updateComplete;
+      const coolPillText =
+        root.querySelector('[data-actuator-id="cooler:climate.tent_ac"] .ac-ctrl-pill')
+          ?.textContent || "";
+      assert.ok(coolPillText.includes("< 1 min"));
+      assert.equal(coolPillText.includes("Manual"), false);
+      assert.equal(wsCalls, wsBeforeExpiry + 1);
+
+      // Standby mode without status_entity_id disables controls cleanly
+      pushCb!({
+        ...dualPayload,
+        operating_mode: "standby",
+        status_entity_id: null,
+        excluded_count: 1,
+        manual_hold_count: 0,
+      });
+      await el.updateComplete;
+      assert.ok(root.querySelector('.ac-status-chip.is-mode[data-operating-mode="standby"]'));
+      assert.equal(root.querySelector<HTMLButtonElement>(".ac-resume-all-btn")!.disabled, true);
+      assert.equal(
+        root.querySelector<HTMLButtonElement>('[data-actuator-id="fan.adv"] .ac-pause-btn')!
+          .disabled,
+        true,
+      );
+
+      // setConfig target change clears stale _actionError and closes open duration menu
+      pushCb!({ ...dualPayload, status_entity_id: "sensor.dual_status" });
+      await el.updateComplete;
+      root.querySelector<HTMLButtonElement>('[data-actuator-id="fan.adv"] .ac-pause-btn')!.click();
+      await el.updateComplete;
+      assert.ok(root.querySelector(".ac-menu"));
+      el.setConfig({ growbox: "Other Tent", language: "en" });
+      await el.updateComplete;
+      assert.equal(root.querySelector(".ac-menu"), null);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 test("Lit Actuators card prevents power-throttle error loops and quantizes fallback climate sensor watch", async () => {

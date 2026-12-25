@@ -1291,269 +1291,299 @@ test("Lit Journal supports trichome_check readouts, composer/edit trichome split
   assert.equal(metaCall!.data.harvest_slot_preference, "any_time");
 });
 
-test("Lit Journal unified composer & inline editor support custom tags, Markdown body, trichome toggle, photo management, photos-only filter, and push reconciliation", async () => {
-  const serviceCalls: Array<{ service: string; data: Record<string, unknown> }> = [];
-  let pushCb: ((payload: unknown) => void) | undefined;
+describe("Lit Journal unified composer, inline editor, and photos-only filter", () => {
+  const mountUnifiedJournal = async () => {
+    const serviceCalls: Array<{ service: string; data: Record<string, unknown> }> = [];
+    let pushCb: ((payload: unknown) => void) | undefined;
 
-  const snapA = {
-    entry_id: "e-plain",
-    captured_at: "2026-06-14T12:00:00+00:00",
-    file_path: "snapshots/main_tent/run_002/day014_a.jpg",
-    image_url: "/api/kraut_control/snapshots/entry-1/day014_a.jpg",
-    run_day: 14,
-    phase: "early_veg",
-    phase_label: "Early Veg",
-    phase_day: 8,
-    slot_key: "noon",
-    source: "camera" as const,
-    canopy_temp_c: 24.5,
-    canopy_rh_pct: 60,
-    leaf_vpd_kpa: 1.05,
-  };
-  const snapB = {
-    entry_id: "e-snap-b",
-    captured_at: "2026-06-13T12:00:00+00:00",
-    file_path: "snapshots/main_tent/run_002/day013_b.jpg",
-    image_url: "/api/kraut_control/snapshots/entry-1/day013_b.jpg",
-    run_day: 13,
-    phase: "early_veg",
-    phase_label: "Early Veg",
-    phase_day: 7,
-    slot_key: "noon",
-    source: "camera" as const,
-    canopy_temp_c: 24.0,
-    canopy_rh_pct: 62,
-    leaf_vpd_kpa: 1.0,
-  };
-  const basePayload = makeJournalPayload({
-    snapshots: [snapA, snapB],
-    timeline: [
-      makeTimelineItem({
-        id: "journal-plain",
-        entry_id: "e-plain",
-        timestamp_utc: "2026-06-14T12:00:00+00:00",
-        run_day: 14,
-        phase: "early_veg",
-        phase_label: "Early Veg",
-        tags: ["note", "pheno-old"],
-        tag_labels: ["Note", "pheno-old"],
-        primary_tag: "note",
-        primary_icon: "mdi:note-text-outline",
-        text: "Initial observation",
-        media: [],
-      }),
-      makeTimelineItem({
-        id: "journal-snap-b",
-        entry_id: "e-snap-b",
-        timestamp_utc: "2026-06-13T12:00:00+00:00",
-        run_day: 13,
-        phase: "early_veg",
-        phase_label: "Early Veg",
-        tags: ["snapshot"],
-        tag_labels: ["Snapshot"],
-        primary_tag: "snapshot",
-        primary_icon: "mdi:camera-outline",
-        text: "",
-        media: [
-          makeMediaItem({
-            file_path: snapB.file_path,
-            image_url: snapB.image_url,
-          }),
-        ],
-      }),
-    ],
-  });
+    const snapA = {
+      entry_id: "e-plain",
+      captured_at: "2026-06-14T12:00:00+00:00",
+      file_path: "snapshots/main_tent/run_002/day014_a.jpg",
+      image_url: "/api/kraut_control/snapshots/entry-1/day014_a.jpg",
+      run_day: 14,
+      phase: "early_veg",
+      phase_label: "Early Veg",
+      phase_day: 8,
+      slot_key: "noon",
+      source: "camera" as const,
+      canopy_temp_c: 24.5,
+      canopy_rh_pct: 60,
+      leaf_vpd_kpa: 1.05,
+    };
+    const snapB = {
+      entry_id: "e-snap-b",
+      captured_at: "2026-06-13T12:00:00+00:00",
+      file_path: "snapshots/main_tent/run_002/day013_b.jpg",
+      image_url: "/api/kraut_control/snapshots/entry-1/day013_b.jpg",
+      run_day: 13,
+      phase: "early_veg",
+      phase_label: "Early Veg",
+      phase_day: 7,
+      slot_key: "noon",
+      source: "camera" as const,
+      canopy_temp_c: 24.0,
+      canopy_rh_pct: 62,
+      leaf_vpd_kpa: 1.0,
+    };
+    const basePayload = makeJournalPayload({
+      snapshots: [snapA, snapB],
+      timeline: [
+        makeTimelineItem({
+          id: "journal-plain",
+          entry_id: "e-plain",
+          timestamp_utc: "2026-06-14T12:00:00+00:00",
+          run_day: 14,
+          phase: "early_veg",
+          phase_label: "Early Veg",
+          tags: ["note", "pheno-old"],
+          tag_labels: ["Note", "pheno-old"],
+          primary_tag: "note",
+          primary_icon: "mdi:note-text-outline",
+          text: "Initial observation",
+          media: [],
+        }),
+        makeTimelineItem({
+          id: "journal-snap-b",
+          entry_id: "e-snap-b",
+          timestamp_utc: "2026-06-13T12:00:00+00:00",
+          run_day: 13,
+          phase: "early_veg",
+          phase_label: "Early Veg",
+          tags: ["snapshot"],
+          tag_labels: ["Snapshot"],
+          primary_tag: "snapshot",
+          primary_icon: "mdi:camera-outline",
+          text: "",
+          media: [
+            makeMediaItem({
+              file_path: snapB.file_path,
+              image_url: snapB.image_url,
+            }),
+          ],
+        }),
+      ],
+    });
 
-  const hass: HomeAssistant = {
-    language: "en",
-    states: { "sensor.main_tent_controller_status": { state: "optimal" } },
-    connection: {
-      async subscribeMessage(cb) {
-        pushCb = cb as (payload: unknown) => void;
-        return () => {};
+    const hass: HomeAssistant = {
+      language: "en",
+      states: { "sensor.main_tent_controller_status": { state: "optimal" } },
+      connection: {
+        async subscribeMessage(cb) {
+          pushCb = cb as (payload: unknown) => void;
+          return () => {};
+        },
       },
-    },
-    async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
-      if (msg.type === "kraut_control/journal") return basePayload as T;
-      if (msg.type === "call_service") {
-        serviceCalls.push({
-          service: String(msg.service),
-          data: (msg.service_data || {}) as Record<string, unknown>,
-        });
-        return { response: { entry: { snapshot_status: "none" } } } as T;
-      }
-      return {} as T;
-    },
-  };
+      async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
+        if (msg.type === "kraut_control/journal") return basePayload as T;
+        if (msg.type === "call_service") {
+          serviceCalls.push({
+            service: String(msg.service),
+            data: (msg.service_data || {}) as Record<string, unknown>,
+          });
+          return { response: { entry: { snapshot_status: "none" } } } as T;
+        }
+        return {} as T;
+      },
+    };
 
-  const card = await mountCard(KrautControlJournalCard, {
-    config: { growbox: "Main Tent", language: "en" },
-    hass: hass,
-  });
-  pushCb!(basePayload);
-  await settle(card);
-  const root = card.shadowRoot!;
-
-  try {
-    // 1) Timeline "With photos" toggle inside Filter drawer filters to items with media & clears via chip
-    root.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')!.click();
-    await settle(card);
-    const photosOnlyBtn = root.querySelector<HTMLButtonElement>('[data-toggle-photos-only="true"]');
-    assert.ok(photosOnlyBtn);
-    photosOnlyBtn!.click();
-    await settle(card);
-    assert.equal(root.querySelectorAll(".jr-item").length, 1);
-    assert.ok(root.querySelector('[data-entry-id="e-snap-b"]'));
-    root.querySelector<HTMLButtonElement>('[data-clear-photos-filter="true"]')!.click();
-    root.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')!.click();
-    await settle(card);
-    assert.equal(root.querySelectorAll(".jr-item").length, 2);
-
-    // 2) Composer: expand "+ More tags", custom tag via Enter key, remove custom tag pill, toggle Markdown body & trichomes,
-    //    pick & remove a snapshot, plus flush uncommitted customTagInput on submit
-    root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
-    await settle(card);
-    assert.equal(root.querySelector('[data-composer-custom-tag="true"]'), null);
-    root.querySelector<HTMLButtonElement>('[data-toggle-composer-more-tags="true"]')!.click();
-    await settle(card);
-
-    const compCustomTag = root.querySelector<HTMLInputElement>(
-      '[data-composer-custom-tag="true"]',
-    )!;
-    compCustomTag.value = "ec-check";
-    compCustomTag.dispatchEvent(new Event("input"));
-    await settle(card);
-    compCustomTag.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
-    await settle(card);
-    assert.ok(root.querySelector('[data-journal-tag="ec-check"]'));
-    // Remove custom tag pill by clicking it
-    root.querySelector<HTMLButtonElement>('[data-journal-tag="ec-check"]')!.click();
-    await settle(card);
-    assert.equal(root.querySelector('[data-journal-tag="ec-check"]'), null);
-
-    // Type another custom tag via add button, leave an uncommitted tag in input for submit flush
-    compCustomTag.value = "runoff";
-    compCustomTag.dispatchEvent(new Event("input"));
-    await settle(card);
-    root.querySelector<HTMLButtonElement>('[data-composer-add-tag="true"]')!.click();
-    await settle(card);
-    compCustomTag.value = "flush-tag";
-    compCustomTag.dispatchEvent(new Event("input"));
-
-    // Toggle Markdown body & trichomes buttons directly
-    root.querySelector<HTMLButtonElement>('[data-toggle-composer-body="true"]')!.click();
-    root.querySelector<HTMLButtonElement>('[data-toggle-composer-trichomes="true"]')!.click();
-    await settle(card);
-    const compBody = root.querySelector<HTMLTextAreaElement>('[data-composer-body="true"]')!;
-    compBody.value = "### Runoff\n- EC 1.4";
-    compBody.dispatchEvent(new Event("input"));
-
-    // Pick two photos, then remove one via chip remove button and toggle the other via push reconciliation
-    root.querySelector<HTMLButtonElement>('[data-toggle-photo-picker="true"]')!.click();
-    await settle(card);
-    root.querySelector<HTMLButtonElement>(`[data-pick-snapshot="${snapA.file_path}"]`)!.click();
-    root.querySelector<HTMLButtonElement>(`[data-pick-snapshot="${snapB.file_path}"]`)!.click();
-    await settle(card);
-    root
-      .querySelector<HTMLButtonElement>(`[data-remove-picked-photo="${snapA.file_path}"]`)!
-      .click();
-    await settle(card);
-    assert.equal(root.querySelectorAll("[data-picked-path]").length, 1);
-
-    // Push removes snapB -> composer reconcile prunes selectedSnapshotPaths cleanly
-    pushCb!({ ...basePayload, snapshots: [snapA] });
-    await settle(card);
-    assert.equal(root.querySelectorAll("[data-picked-path]").length, 0);
+    const card = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent", language: "en" },
+      hass: hass,
+    });
     pushCb!(basePayload);
     await settle(card);
+    return {
+      card,
+      root: card.shadowRoot!,
+      snapA,
+      snapB,
+      basePayload,
+      serviceCalls,
+      push: (payload: unknown) => pushCb!(payload),
+    };
+  };
 
-    // Submit composer with body + trichomes + flushed custom tag (even with empty note text!)
-    root.querySelector<HTMLFormElement>("form.jr-composer")!.requestSubmit();
-    await settle(card);
-    const addCall = serviceCalls.find((c) => c.service === "add_journal_entry");
-    assert.ok(addCall);
-    assert.deepEqual(addCall!.data.tags, ["note", "runoff", "flush-tag"]);
-    assert.equal(addCall!.data.body, "### Runoff\n- EC 1.4");
-    assert.equal(addCall!.data.trichome_cloudy_pct, 75);
+  test("filters timeline with photos-only toggle and clears via filter chip", async () => {
+    const { card, root } = await mountUnifiedJournal();
+    try {
+      root.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')!.click();
+      await settle(card);
+      const photosOnlyBtn = root.querySelector<HTMLButtonElement>(
+        '[data-toggle-photos-only="true"]',
+      );
+      assert.ok(photosOnlyBtn);
+      photosOnlyBtn!.click();
+      await settle(card);
+      assert.equal(root.querySelectorAll(".jr-item").length, 1);
+      assert.ok(root.querySelector('[data-entry-id="e-snap-b"]'));
+      root.querySelector<HTMLButtonElement>('[data-clear-photos-filter="true"]')!.click();
+      root.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')!.click();
+      await settle(card);
+      assert.equal(root.querySelectorAll(".jr-item").length, 2);
+    } finally {
+      dismissFallbackToast();
+    }
+  });
 
-    // 3) Inline editor: custom tag Enter/remove, add body, add trichomes, attach & remove photos,
-    //    reconcile deleted attached photo, and flush uncommitted custom tag on save
-    await openEntryMenu(card, "e-plain");
-    root.querySelector<HTMLButtonElement>('[data-edit-entry="e-plain"]')!.click();
-    await settle(card);
+  test("composer manages custom tags, Markdown body, trichomes, and photo picker with push reconciliation", async () => {
+    const { card, root, snapA, snapB, basePayload, serviceCalls, push } =
+      await mountUnifiedJournal();
+    try {
+      root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
+      await settle(card);
+      assert.equal(root.querySelector('[data-composer-custom-tag="true"]'), null);
+      root.querySelector<HTMLButtonElement>('[data-toggle-composer-more-tags="true"]')!.click();
+      await settle(card);
 
-    // Remove existing custom tag pill "pheno-old"
-    root.querySelector<HTMLButtonElement>('[data-edit-tag="pheno-old"]')!.click();
-    await settle(card);
+      const compCustomTag = root.querySelector<HTMLInputElement>(
+        '[data-composer-custom-tag="true"]',
+      )!;
+      compCustomTag.value = "ec-check";
+      compCustomTag.dispatchEvent(new Event("input"));
+      await settle(card);
+      compCustomTag.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+      await settle(card);
+      assert.ok(root.querySelector('[data-journal-tag="ec-check"]'));
+      // Remove custom tag pill by clicking it
+      root.querySelector<HTMLButtonElement>('[data-journal-tag="ec-check"]')!.click();
+      await settle(card);
+      assert.equal(root.querySelector('[data-journal-tag="ec-check"]'), null);
 
-    // Expand "+ More tags" in inline editor, add custom tag via comma + leave another uncommitted
-    root.querySelector<HTMLButtonElement>('[data-edit-more-tags="e-plain"]')!.click();
-    await settle(card);
-    const editCustomTag = root.querySelector<HTMLInputElement>('[data-edit-custom-tag="e-plain"]')!;
-    editCustomTag.value = "top-bud";
-    editCustomTag.dispatchEvent(new Event("input"));
-    await settle(card);
-    editCustomTag.dispatchEvent(new KeyboardEvent("keydown", { key: ",", cancelable: true }));
-    await settle(card);
-    editCustomTag.value = "extra-tag";
-    editCustomTag.dispatchEvent(new Event("input"));
+      // Type another custom tag via add button, leave an uncommitted tag in input for submit flush
+      compCustomTag.value = "runoff";
+      compCustomTag.dispatchEvent(new Event("input"));
+      await settle(card);
+      root.querySelector<HTMLButtonElement>('[data-composer-add-tag="true"]')!.click();
+      await settle(card);
+      compCustomTag.value = "flush-tag";
+      compCustomTag.dispatchEvent(new Event("input"));
 
-    // Expand body and trichomes in inline editor
-    root.querySelector<HTMLButtonElement>('[data-edit-toggle-body="e-plain"]')!.click();
-    root.querySelector<HTMLButtonElement>('[data-edit-toggle-trichomes="e-plain"]')!.click();
-    await settle(card);
-    const editBody = root.querySelector<HTMLTextAreaElement>('[data-edit-body="e-plain"]')!;
-    editBody.value = "**Detailed** inline notes";
-    editBody.dispatchEvent(new Event("input"));
-    const editClear = root.querySelector<HTMLInputElement>('[data-edit-tri="clear"]')!;
-    const editCloudy = root.querySelector<HTMLInputElement>('[data-edit-tri="cloudy"]')!;
-    const editAmber = root.querySelector<HTMLInputElement>('[data-edit-tri="amber"]')!;
-    editClear.value = "20";
-    editClear.dispatchEvent(new Event("input"));
-    editCloudy.value = "70";
-    editCloudy.dispatchEvent(new Event("input"));
-    editAmber.value = "10";
-    editAmber.dispatchEvent(new Event("input"));
+      // Toggle Markdown body & trichomes buttons directly
+      root.querySelector<HTMLButtonElement>('[data-toggle-composer-body="true"]')!.click();
+      root.querySelector<HTMLButtonElement>('[data-toggle-composer-trichomes="true"]')!.click();
+      await settle(card);
+      const compBody = root.querySelector<HTMLTextAreaElement>('[data-composer-body="true"]')!;
+      compBody.value = "### Runoff\n- EC 1.4";
+      compBody.dispatchEvent(new Event("input"));
 
-    // Open inline edit photo picker, attach snapA & snapB, remove snapA, reconcile snapB removal, re-attach snapA
-    root.querySelector<HTMLButtonElement>('[data-edit-toggle-photos="e-plain"]')!.click();
-    await settle(card);
-    root
-      .querySelector<HTMLButtonElement>(`[data-edit-pick-snapshot="${snapA.file_path}"]`)!
-      .click();
-    root
-      .querySelector<HTMLButtonElement>(`[data-edit-pick-snapshot="${snapB.file_path}"]`)!
-      .click();
-    await settle(card);
-    assert.equal(root.querySelectorAll("[data-edit-media-path]").length, 2);
-    root.querySelector<HTMLButtonElement>(`[data-edit-remove-photo="${snapA.file_path}"]`)!.click();
-    await settle(card);
-    assert.equal(root.querySelectorAll("[data-edit-media-path]").length, 1);
+      // Pick two photos, then remove one via chip remove button and toggle the other via push reconciliation
+      root.querySelector<HTMLButtonElement>('[data-toggle-photo-picker="true"]')!.click();
+      await settle(card);
+      root.querySelector<HTMLButtonElement>(`[data-pick-snapshot="${snapA.file_path}"]`)!.click();
+      root.querySelector<HTMLButtonElement>(`[data-pick-snapshot="${snapB.file_path}"]`)!.click();
+      await settle(card);
+      root
+        .querySelector<HTMLButtonElement>(`[data-remove-picked-photo="${snapA.file_path}"]`)!
+        .click();
+      await settle(card);
+      assert.equal(root.querySelectorAll("[data-picked-path]").length, 1);
 
-    // Push drops snapB -> inline editor reconcile drops orphaned snapB from draft
-    pushCb!({ ...basePayload, snapshots: [snapA] });
-    await settle(card);
-    assert.equal(root.querySelectorAll("[data-edit-media-path]").length, 0);
+      // Push removes snapB -> composer reconcile prunes selectedSnapshotPaths cleanly
+      push({ ...basePayload, snapshots: [snapA] });
+      await settle(card);
+      assert.equal(root.querySelectorAll("[data-picked-path]").length, 0);
+      push(basePayload);
+      await settle(card);
 
-    // Attach snapA and save
-    root
-      .querySelector<HTMLButtonElement>(`[data-edit-pick-snapshot="${snapA.file_path}"]`)!
-      .click();
-    await settle(card);
-    root.querySelector<HTMLFormElement>('[data-edit-entry-form="e-plain"]')!.requestSubmit();
-    await settle(card);
+      // Submit composer with body + trichomes + flushed custom tag (even with empty note text!)
+      root.querySelector<HTMLFormElement>("form.jr-composer")!.requestSubmit();
+      await settle(card);
+      const addCall = serviceCalls.find((c) => c.service === "add_journal_entry");
+      assert.ok(addCall);
+      assert.deepEqual(addCall!.data.tags, ["note", "runoff", "flush-tag"]);
+      assert.equal(addCall!.data.body, "### Runoff\n- EC 1.4");
+      assert.equal(addCall!.data.trichome_cloudy_pct, 75);
+    } finally {
+      dismissFallbackToast();
+    }
+  });
 
-    const updCall = serviceCalls.filter((c) => c.service === "update_journal_entry").at(-1);
-    assert.ok(updCall);
-    assert.deepEqual(updCall!.data.tags, ["note", "top-bud", "extra-tag"]);
-    assert.equal(updCall!.data.body, "**Detailed** inline notes");
-    assert.deepEqual(updCall!.data.snapshot_paths, [snapA.file_path]);
-    assert.equal(updCall!.data.trichome_clear_pct, 20);
-    assert.equal(updCall!.data.trichome_cloudy_pct, 70);
-    assert.equal(updCall!.data.trichome_amber_pct, 10);
-  } finally {
-    dismissFallbackToast();
-  }
+  test("inline editor manages custom tags, Markdown body, trichomes, and attached photos with push reconciliation", async () => {
+    const { card, root, snapA, snapB, basePayload, serviceCalls, push } =
+      await mountUnifiedJournal();
+    try {
+      await openEntryMenu(card, "e-plain");
+      root.querySelector<HTMLButtonElement>('[data-edit-entry="e-plain"]')!.click();
+      await settle(card);
+
+      // Remove existing custom tag pill "pheno-old"
+      root.querySelector<HTMLButtonElement>('[data-edit-tag="pheno-old"]')!.click();
+      await settle(card);
+
+      // Expand "+ More tags" in inline editor, add custom tag via comma + leave another uncommitted
+      root.querySelector<HTMLButtonElement>('[data-edit-more-tags="e-plain"]')!.click();
+      await settle(card);
+      const editCustomTag = root.querySelector<HTMLInputElement>(
+        '[data-edit-custom-tag="e-plain"]',
+      )!;
+      editCustomTag.value = "top-bud";
+      editCustomTag.dispatchEvent(new Event("input"));
+      await settle(card);
+      editCustomTag.dispatchEvent(new KeyboardEvent("keydown", { key: ",", cancelable: true }));
+      await settle(card);
+      editCustomTag.value = "extra-tag";
+      editCustomTag.dispatchEvent(new Event("input"));
+
+      // Expand body and trichomes in inline editor
+      root.querySelector<HTMLButtonElement>('[data-edit-toggle-body="e-plain"]')!.click();
+      root.querySelector<HTMLButtonElement>('[data-edit-toggle-trichomes="e-plain"]')!.click();
+      await settle(card);
+      const editBody = root.querySelector<HTMLTextAreaElement>('[data-edit-body="e-plain"]')!;
+      editBody.value = "**Detailed** inline notes";
+      editBody.dispatchEvent(new Event("input"));
+      const editClear = root.querySelector<HTMLInputElement>('[data-edit-tri="clear"]')!;
+      const editCloudy = root.querySelector<HTMLInputElement>('[data-edit-tri="cloudy"]')!;
+      const editAmber = root.querySelector<HTMLInputElement>('[data-edit-tri="amber"]')!;
+      editClear.value = "20";
+      editClear.dispatchEvent(new Event("input"));
+      editCloudy.value = "70";
+      editCloudy.dispatchEvent(new Event("input"));
+      editAmber.value = "10";
+      editAmber.dispatchEvent(new Event("input"));
+
+      // Open inline edit photo picker, attach snapA & snapB, remove snapA, reconcile snapB removal, re-attach snapA
+      root.querySelector<HTMLButtonElement>('[data-edit-toggle-photos="e-plain"]')!.click();
+      await settle(card);
+      root
+        .querySelector<HTMLButtonElement>(`[data-edit-pick-snapshot="${snapA.file_path}"]`)!
+        .click();
+      root
+        .querySelector<HTMLButtonElement>(`[data-edit-pick-snapshot="${snapB.file_path}"]`)!
+        .click();
+      await settle(card);
+      assert.equal(root.querySelectorAll("[data-edit-media-path]").length, 2);
+      root
+        .querySelector<HTMLButtonElement>(`[data-edit-remove-photo="${snapA.file_path}"]`)!
+        .click();
+      await settle(card);
+      assert.equal(root.querySelectorAll("[data-edit-media-path]").length, 1);
+
+      // Push drops snapB -> inline editor reconcile drops orphaned snapB from draft
+      push({ ...basePayload, snapshots: [snapA] });
+      await settle(card);
+      assert.equal(root.querySelectorAll("[data-edit-media-path]").length, 0);
+
+      // Attach snapA and save
+      root
+        .querySelector<HTMLButtonElement>(`[data-edit-pick-snapshot="${snapA.file_path}"]`)!
+        .click();
+      await settle(card);
+      root.querySelector<HTMLFormElement>('[data-edit-entry-form="e-plain"]')!.requestSubmit();
+      await settle(card);
+
+      const updCall = serviceCalls.filter((c) => c.service === "update_journal_entry").at(-1);
+      assert.ok(updCall);
+      assert.deepEqual(updCall!.data.tags, ["note", "top-bud", "extra-tag"]);
+      assert.equal(updCall!.data.body, "**Detailed** inline notes");
+      assert.deepEqual(updCall!.data.snapshot_paths, [snapA.file_path]);
+      assert.equal(updCall!.data.trichome_clear_pct, 20);
+      assert.equal(updCall!.data.trichome_cloudy_pct, 70);
+      assert.equal(updCall!.data.trichome_amber_pct, 10);
+    } finally {
+      dismissFallbackToast();
+    }
+  });
 });
 
 test("saveRunMetadata sends 'current' for active post-harvest run and run.run_id for archived run", async () => {
@@ -1683,7 +1713,7 @@ test("inline edit preserves untouched non-zero seconds, paginates >24 picker pho
   const root = card.shadowRoot!;
 
   try {
-    // 1) H1: Inline edit text-only save omits timestamp (preserving :42s and live climate)
+    // 1) Inline edit text-only save omits timestamp (preserving :42s and live climate)
     await openEntryMenu(card, "e-sec");
     root.querySelector<HTMLButtonElement>('[data-edit-entry="e-sec"]')!.click();
     await settle(card);
@@ -1691,7 +1721,7 @@ test("inline edit preserves untouched non-zero seconds, paginates >24 picker pho
     editText.value = "Fixed typo only";
     editText.dispatchEvent(new Event("input"));
 
-    // 2) M9: Inline edit photo picker initially slices 24 and expands via .jr-picker-more
+    // 2) Inline edit photo picker initially slices 24 and expands via .jr-picker-more
     root.querySelector<HTMLButtonElement>('[data-edit-toggle-photos="e-sec"]')!.click();
     await settle(card);
     assert.equal(root.querySelectorAll("[data-edit-pick-snapshot]").length, 24);
@@ -1713,7 +1743,7 @@ test("inline edit preserves untouched non-zero seconds, paginates >24 picker pho
     assert.equal(editNoTs?.data.text, "Fixed typo only");
     assert.equal("timestamp" in (editNoTs?.data || {}), false);
 
-    // 3) H1: Explicitly editing the datetime-local input DOES send timestamp
+    // 3) Explicitly editing the datetime-local input DOES send timestamp
     await openEntryMenu(card, "e-sec");
     root.querySelector<HTMLButtonElement>('[data-edit-entry="e-sec"]')!.click();
     await settle(card);
@@ -1727,7 +1757,7 @@ test("inline edit preserves untouched non-zero seconds, paginates >24 picker pho
     assert.equal(editWithTs?.service, "update_journal_entry");
     assert.equal(typeof editWithTs?.data.timestamp, "string");
 
-    // 4) M11: Composer resets tags back to ["note"] after submitEntry()
+    // 4) Composer resets tags back to ["note"] after submitEntry()
     root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
     await settle(card);
     root.querySelector<HTMLButtonElement>('[data-journal-tag="note"]')!.click();

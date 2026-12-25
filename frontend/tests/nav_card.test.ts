@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test, vi } from "vitest";
+import { describe, test, vi } from "vitest";
 
 import {
   formatDevicesNavSubtitle,
@@ -241,236 +241,265 @@ test("KrautControlNavCard renders live counters, WCAG AA icon badges, navigates 
   }
 });
 
-test("KrautControlNavCard handles inline loading skeletons, fault badges, empty/no-links states, retry recovery, and stale-seq guard", async () => {
-  let pushedUrl = "";
-  let locationEvents = 0;
-  const origPushState = window.history.pushState;
-  window.history.pushState = (_data: unknown, _unused: string, url?: string | URL | null) => {
-    pushedUrl = String(url ?? "");
-  };
-  const onLocationChanged = () => {
-    locationEvents += 1;
-  };
-  window.addEventListener("location-changed", onLocationChanged);
-
-  const el = await mountCard(KrautControlNavCard, { settle: false });
-
-  try {
-    assert.equal(el.getCardSize(), 2);
-    assert.equal(el.hass, null);
-
-    // 1. Missing callWS renders clickable rows with inline subtitle skeletons (zero CLS)
-    el.setConfig({
-      journal_path: "tent-journal",
-      devices_path: "tent-devices",
-    });
-    const noWsHass = { locale: { language: "en" } } as unknown as HomeAssistant;
-    el.hass = noWsHass;
-    assert.equal(el.hass, noWsHass);
-    await settle(el);
-    const skels = el.shadowRoot!.querySelectorAll(".nav-sub-skel.kc-skel-box");
-    assert.equal(skels.length, 2, "expected inline subtitle skeletons on both rows");
-    assert.equal(skels[0].getAttribute("aria-busy"), "true");
-    // Navigation works immediately even while loading
-    (el.shadowRoot!.querySelector('button[data-nav="journal"]') as HTMLButtonElement).click();
-    assert.equal(locationEvents, 1);
-    assert.match(pushedUrl, /tent-journal$/);
-
-    // 2. setConfig after hass sends entity_id; fault badge takes precedence with plural grammar & icon
-    const wsMsgs: Array<Record<string, unknown>> = [];
-    let currentPayload: NavSummaryPayload = {
-      found: true,
-      language: "en",
-      phase_entity_id: "select.tent_phase",
-      run_day: 12,
-      snapshot_count: 3,
-      journal_count: 1,
-      has_camera: true,
-      devices_total: 4,
-      devices_active: 2,
-      devices_paused: 1,
-      devices_fault: 2,
-      actuator_entity_ids: ["fan.exhaust"],
+describe("KrautControlNavCard loading, badges, empty states, error recovery, and stale-seq guard", () => {
+  const spyNavigation = () => {
+    let pushedUrl = "";
+    let locationEvents = 0;
+    const origPushState = window.history.pushState;
+    window.history.pushState = (_data: unknown, _unused: string, url?: string | URL | null) => {
+      pushedUrl = String(url ?? "");
     };
-    const buildHass = (
-      phaseState: string,
-      fanState: string,
-      statusState = "optimal",
-    ): HomeAssistant =>
-      createMockHass({
-        locale: { language: "en" },
-        states: {
-          "sensor.cfg_status": { state: statusState, attributes: {} },
-          "select.tent_phase": { state: phaseState },
-          "fan.exhaust": { state: fanState },
-        },
-        callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
-          wsMsgs.push(msg);
-          return currentPayload as T;
-        },
-      }).hass;
-
-    el.hass = buildHass("early_veg", "on");
-    el.setConfig({
-      entity: "sensor.cfg_status",
-      journal_path: "tent-journal",
-      devices_path: "tent-devices",
-    });
-    await settle(el);
-
-    assert.ok(wsMsgs.some((m) => m.entity_id === "sensor.cfg_status"));
-    const root = el.shadowRoot!;
-    assert.ok(root.querySelector(".nav-icon-wrap.is-danger"));
-    const faultBadge = root.querySelector(".nav-badge.is-danger");
-    assert.ok(faultBadge);
-    assert.equal(
-      faultBadge.querySelector("ha-icon")?.getAttribute("icon"),
-      "mdi:alert-circle-outline",
-    );
-    assert.ok(faultBadge.textContent!.includes("2 faults"));
-    assert.ok(root.textContent!.includes("2 / 4 active · 1 paused"));
-    assert.ok(root.textContent!.includes("Run & Journal"));
-    assert.ok(root.textContent!.includes("Devices & Control"));
-
-    const devicesBtn = root.querySelector('button[data-nav="devices"]') as HTMLButtonElement;
-    assert.ok(devicesBtn);
-    devicesBtn.click();
-    assert.equal(locationEvents, 2);
-    assert.match(pushedUrl, /tent-devices$/);
-
-    // Unchanged watch key skips duplicate WS call
-    const callsBeforeUnchanged = wsMsgs.length;
-    el.hass = buildHass("early_veg", "on");
-    await settle(el);
-    assert.equal(wsMsgs.length, callsBeforeUnchanged);
-
-    // Changing phase or actuator state triggers live refresh
-    el.hass = buildHass("early_flower", "off");
-    await settle(el);
-    assert.equal(wsMsgs.length, callsBeforeUnchanged + 1);
-
-    // 3. Hiding devices row via show_devices: false and omitting journal_path renders calm no-links state
-    el.setConfig({
-      entity: "sensor.cfg_status",
-      devices_path: "tent-devices",
-      show_devices: false,
-    });
-    await settle(el);
-    assert.equal(root.querySelector('button[data-nav="journal"]'), null);
-    assert.equal(root.querySelector('button[data-nav="devices"]'), null);
-    assert.ok(
-      root.querySelector(".kc-empty-state")?.textContent?.includes("No subview links configured."),
-    );
-
-    // 4. Empty / not-found states (custom message and fallback message)
-    currentPayload = {
-      found: false,
-      language: "en",
-      empty_message: "No tent configured yet.",
+    const onLocationChanged = () => {
+      locationEvents += 1;
     };
-    el.setConfig({ journal_path: "tent-journal" });
-    await settle(el);
-    assert.ok(
-      root.querySelector(".kc-empty-state")?.textContent?.includes("No tent configured yet."),
-    );
+    window.addEventListener("location-changed", onLocationChanged);
+    return {
+      getPushedUrl: () => pushedUrl,
+      getLocationEvents: () => locationEvents,
+      restore: () => {
+        window.removeEventListener("location-changed", onLocationChanged);
+        window.history.pushState = origPushState;
+      },
+    };
+  };
 
-    currentPayload = { found: false, language: "en" };
-    el.setConfig({ growbox: "Other Tent", journal_path: "tent-journal" });
-    await settle(el);
-    assert.ok(
-      root
-        .querySelector(".kc-empty-state")
-        ?.textContent?.includes("No active KrautControl growbox found."),
-    );
+  test("renders inline loading skeletons, fault badges, watch-key refreshes, and empty/no-links states", async () => {
+    const navSpy = spyNavigation();
+    const el = await mountCard(KrautControlNavCard, { settle: false });
 
-    // 5. Error handling, cooldown, still-clickable rows, and explicit Retry button
-    const errEl = await mountCard(KrautControlNavCard, { settle: false });
     try {
-      let errCalls = 0;
-      let shouldFail = true;
-      const errHass: HomeAssistant = {
-        locale: { language: "en" },
-        callWS: async <T>(): Promise<T> => {
-          errCalls += 1;
-          if (shouldFail) {
-            throw { code: "unknown_error", message: "Nav backend offline" };
-          }
-          return {
-            found: true,
-            language: "en",
-            run_day: 6,
-            journal_count: 1,
-            snapshot_count: 0,
-            has_camera: false,
-            devices_total: 2,
-            devices_active: 2,
-            devices_paused: 0,
-            devices_fault: 0,
-          } as T;
-        },
-      };
-      errEl.setConfig({
-        journal_path: "err-journal",
-        devices_path: "err-devices",
+      assert.equal(el.getCardSize(), 2);
+      assert.equal(el.hass, null);
+
+      // 1. Missing callWS renders clickable rows with inline subtitle skeletons (zero CLS)
+      el.setConfig({
+        journal_path: "tent-journal",
+        devices_path: "tent-devices",
       });
-      errEl.hass = errHass;
-      await settle(errEl);
-      assert.equal(errCalls, 1);
-      // With configured links, shows calm footer notice (no alarming red error box)
-      assert.equal(errEl.shadowRoot!.querySelector(".kc-error-box"), null);
-      const fallbackFooter = errEl.shadowRoot!.querySelector(".nav-counter-fallback");
-      assert.ok(fallbackFooter, "expected calm counter-unavailable footer");
-      assert.ok(fallbackFooter.textContent?.includes("Live counters unavailable"));
-      assert.equal(
-        fallbackFooter.querySelector(".nav-counter-msg")?.getAttribute("title"),
-        "Nav backend offline",
-      );
-      // Navigation rows stay clickable above the footer and omit loading skeletons
-      assert.equal(errEl.shadowRoot!.querySelector(".nav-sub-skel"), null);
-      const errJournalBtn = errEl.shadowRoot!.querySelector(
-        'button[data-nav="journal"]',
-      ) as HTMLButtonElement | null;
-      assert.ok(errJournalBtn, "navigation must stay accessible during counter error");
-      errJournalBtn.click();
-      assert.match(pushedUrl, /err-journal$/);
+      const noWsHass = { locale: { language: "en" } } as unknown as HomeAssistant;
+      el.hass = noWsHass;
+      assert.equal(el.hass, noWsHass);
+      await settle(el);
+      const skels = el.shadowRoot!.querySelectorAll(".nav-sub-skel.kc-skel-box");
+      assert.equal(skels.length, 2, "expected inline subtitle skeletons on both rows");
+      assert.equal(skels[0].getAttribute("aria-busy"), "true");
+      // Navigation works immediately even while loading
+      (el.shadowRoot!.querySelector('button[data-nav="journal"]') as HTMLButtonElement).click();
+      assert.equal(navSpy.getLocationEvents(), 1);
+      assert.match(navSpy.getPushedUrl(), /tent-journal$/);
 
-      // Immediate same-key hass update is suppressed by retry cooldown
-      errEl.hass = errHass;
-      await settle(errEl);
-      assert.equal(errCalls, 1);
-
-      // Clicking Refresh bypasses cooldown and recovers live counters
-      shouldFail = false;
-      const retryBtn = errEl.shadowRoot!.querySelector(".kc-retry-btn") as HTMLButtonElement | null;
-      assert.ok(retryBtn, "expected Refresh button inside footer");
-      retryBtn.click();
-      await settle(errEl);
-      assert.equal(errCalls, 2);
-      assert.equal(errEl.shadowRoot!.querySelector(".nav-counter-fallback"), null);
-      assert.ok(errEl.shadowRoot!.textContent!.includes("Day 6 · 1 note"));
-      assert.ok(errEl.shadowRoot!.textContent!.includes("2 / 2 active"));
-    } finally {
-      errEl.remove();
-    }
-
-    // 5b. Error state with undefined config (no rows configured) renders standalone error box
-    const bareErrEl = await mountCard(KrautControlNavCard, { settle: false });
-    try {
-      bareErrEl.setConfig(undefined as unknown as NavCardConfig);
-      bareErrEl.hass = {
-        locale: { language: "en" },
-        callWS: async () => {
-          throw new Error("Offline");
-        },
+      // 2. setConfig after hass sends entity_id; fault badge takes precedence with plural grammar & icon
+      const wsMsgs: Array<Record<string, unknown>> = [];
+      let currentPayload: NavSummaryPayload = {
+        found: true,
+        language: "en",
+        phase_entity_id: "select.tent_phase",
+        run_day: 12,
+        snapshot_count: 3,
+        journal_count: 1,
+        has_camera: true,
+        devices_total: 4,
+        devices_active: 2,
+        devices_paused: 1,
+        devices_fault: 2,
+        actuator_entity_ids: ["fan.exhaust"],
       };
-      await settle(bareErrEl);
-      assert.ok(bareErrEl.shadowRoot!.querySelector(".kc-error-box"));
-      assert.equal(bareErrEl.shadowRoot!.querySelector(".nav-list"), null);
-    } finally {
-      bareErrEl.remove();
-    }
+      const buildHass = (
+        phaseState: string,
+        fanState: string,
+        statusState = "optimal",
+      ): HomeAssistant =>
+        createMockHass({
+          locale: { language: "en" },
+          states: {
+            "sensor.cfg_status": { state: statusState, attributes: {} },
+            "select.tent_phase": { state: phaseState },
+            "fan.exhaust": { state: fanState },
+          },
+          callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+            wsMsgs.push(msg);
+            return currentPayload as T;
+          },
+        }).hass;
 
-    // 6. Stale sequence guard on both resolve and reject (fresh element)
+      el.hass = buildHass("early_veg", "on");
+      el.setConfig({
+        entity: "sensor.cfg_status",
+        journal_path: "tent-journal",
+        devices_path: "tent-devices",
+      });
+      await settle(el);
+
+      assert.ok(wsMsgs.some((m) => m.entity_id === "sensor.cfg_status"));
+      const root = el.shadowRoot!;
+      assert.ok(root.querySelector(".nav-icon-wrap.is-danger"));
+      const faultBadge = root.querySelector(".nav-badge.is-danger");
+      assert.ok(faultBadge);
+      assert.equal(
+        faultBadge.querySelector("ha-icon")?.getAttribute("icon"),
+        "mdi:alert-circle-outline",
+      );
+      assert.ok(faultBadge.textContent!.includes("2 faults"));
+      assert.ok(root.textContent!.includes("2 / 4 active · 1 paused"));
+      assert.ok(root.textContent!.includes("Run & Journal"));
+      assert.ok(root.textContent!.includes("Devices & Control"));
+
+      const devicesBtn = root.querySelector('button[data-nav="devices"]') as HTMLButtonElement;
+      assert.ok(devicesBtn);
+      devicesBtn.click();
+      assert.equal(navSpy.getLocationEvents(), 2);
+      assert.match(navSpy.getPushedUrl(), /tent-devices$/);
+
+      // Unchanged watch key skips duplicate WS call
+      const callsBeforeUnchanged = wsMsgs.length;
+      el.hass = buildHass("early_veg", "on");
+      await settle(el);
+      assert.equal(wsMsgs.length, callsBeforeUnchanged);
+
+      // Changing phase or actuator state triggers live refresh
+      el.hass = buildHass("early_flower", "off");
+      await settle(el);
+      assert.equal(wsMsgs.length, callsBeforeUnchanged + 1);
+
+      // 3. Hiding devices row via show_devices: false and omitting journal_path renders calm no-links state
+      el.setConfig({
+        entity: "sensor.cfg_status",
+        devices_path: "tent-devices",
+        show_devices: false,
+      });
+      await settle(el);
+      assert.equal(root.querySelector('button[data-nav="journal"]'), null);
+      assert.equal(root.querySelector('button[data-nav="devices"]'), null);
+      assert.ok(
+        root
+          .querySelector(".kc-empty-state")
+          ?.textContent?.includes("No subview links configured."),
+      );
+
+      // 4. Empty / not-found states (custom message and fallback message)
+      currentPayload = {
+        found: false,
+        language: "en",
+        empty_message: "No tent configured yet.",
+      };
+      el.setConfig({ journal_path: "tent-journal" });
+      await settle(el);
+      assert.ok(
+        root.querySelector(".kc-empty-state")?.textContent?.includes("No tent configured yet."),
+      );
+
+      currentPayload = { found: false, language: "en" };
+      el.setConfig({ growbox: "Other Tent", journal_path: "tent-journal" });
+      await settle(el);
+      assert.ok(
+        root
+          .querySelector(".kc-empty-state")
+          ?.textContent?.includes("No active KrautControl growbox found."),
+      );
+
+      el.hass = null;
+      assert.equal(el.hass, null);
+    } finally {
+      navSpy.restore();
+    }
+  });
+
+  test("keeps navigation clickable during counter errors, enforces cooldown, recovers on Refresh, and renders standalone error without rows", async () => {
+    const navSpy = spyNavigation();
+    try {
+      const errEl = await mountCard(KrautControlNavCard, { settle: false });
+      try {
+        let errCalls = 0;
+        let shouldFail = true;
+        const errHass: HomeAssistant = {
+          locale: { language: "en" },
+          callWS: async <T>(): Promise<T> => {
+            errCalls += 1;
+            if (shouldFail) {
+              throw { code: "unknown_error", message: "Nav backend offline" };
+            }
+            return {
+              found: true,
+              language: "en",
+              run_day: 6,
+              journal_count: 1,
+              snapshot_count: 0,
+              has_camera: false,
+              devices_total: 2,
+              devices_active: 2,
+              devices_paused: 0,
+              devices_fault: 0,
+            } as T;
+          },
+        };
+        errEl.setConfig({
+          journal_path: "err-journal",
+          devices_path: "err-devices",
+        });
+        errEl.hass = errHass;
+        await settle(errEl);
+        assert.equal(errCalls, 1);
+        // With configured links, shows calm footer notice (no alarming red error box)
+        assert.equal(errEl.shadowRoot!.querySelector(".kc-error-box"), null);
+        const fallbackFooter = errEl.shadowRoot!.querySelector(".nav-counter-fallback");
+        assert.ok(fallbackFooter, "expected calm counter-unavailable footer");
+        assert.ok(fallbackFooter.textContent?.includes("Live counters unavailable"));
+        assert.equal(
+          fallbackFooter.querySelector(".nav-counter-msg")?.getAttribute("title"),
+          "Nav backend offline",
+        );
+        // Navigation rows stay clickable above the footer and omit loading skeletons
+        assert.equal(errEl.shadowRoot!.querySelector(".nav-sub-skel"), null);
+        const errJournalBtn = errEl.shadowRoot!.querySelector(
+          'button[data-nav="journal"]',
+        ) as HTMLButtonElement | null;
+        assert.ok(errJournalBtn, "navigation must stay accessible during counter error");
+        errJournalBtn.click();
+        assert.match(navSpy.getPushedUrl(), /err-journal$/);
+
+        // Immediate same-key hass update is suppressed by retry cooldown
+        errEl.hass = errHass;
+        await settle(errEl);
+        assert.equal(errCalls, 1);
+
+        // Clicking Refresh bypasses cooldown and recovers live counters
+        shouldFail = false;
+        const retryBtn = errEl.shadowRoot!.querySelector(
+          ".kc-retry-btn",
+        ) as HTMLButtonElement | null;
+        assert.ok(retryBtn, "expected Refresh button inside footer");
+        retryBtn.click();
+        await settle(errEl);
+        assert.equal(errCalls, 2);
+        assert.equal(errEl.shadowRoot!.querySelector(".nav-counter-fallback"), null);
+        assert.ok(errEl.shadowRoot!.textContent!.includes("Day 6 · 1 note"));
+        assert.ok(errEl.shadowRoot!.textContent!.includes("2 / 2 active"));
+      } finally {
+        errEl.remove();
+      }
+
+      // Error state with undefined config (no rows configured) renders standalone error box
+      const bareErrEl = await mountCard(KrautControlNavCard, { settle: false });
+      try {
+        bareErrEl.setConfig(undefined as unknown as NavCardConfig);
+        bareErrEl.hass = {
+          locale: { language: "en" },
+          callWS: async () => {
+            throw new Error("Offline");
+          },
+        };
+        await settle(bareErrEl);
+        assert.ok(bareErrEl.shadowRoot!.querySelector(".kc-error-box"));
+        assert.equal(bareErrEl.shadowRoot!.querySelector(".nav-list"), null);
+      } finally {
+        bareErrEl.remove();
+      }
+    } finally {
+      navSpy.restore();
+    }
+  });
+
+  test("ignores stale WS resolve and reject responses after config changes", async () => {
     const staleEl = await mountCard(KrautControlNavCard, { settle: false });
     try {
       const pending: Array<{
@@ -516,13 +545,7 @@ test("KrautControlNavCard handles inline loading skeletons, fault badges, empty/
     } finally {
       staleEl.remove();
     }
-
-    el.hass = null;
-    assert.equal(el.hass, null);
-  } finally {
-    window.removeEventListener("location-changed", onLocationChanged);
-    window.history.pushState = origPushState;
-  }
+  });
 });
 
 test("KrautControlNavCard subscribes via push updates and recovers cleanly on Retry after subscription error", async () => {

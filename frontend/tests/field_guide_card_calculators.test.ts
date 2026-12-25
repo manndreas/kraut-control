@@ -3,7 +3,7 @@
  */
 
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { describe, test } from "vitest";
 
 import { FALLBACK_PHASES, FALLBACK_SUBSTRATES } from "../src/cards/field_guide/fallbacks.ts";
 import type { HomeAssistant } from "../src/types.ts";
@@ -178,54 +178,82 @@ test("Calculators tab handles DLI reverse mode, hour presets, all 13 sliders, ed
   assert.equal(root.querySelector(".mix-seg-ro")?.textContent?.trim(), "");
 });
 
-test("Field Guide covers diagnostics quick-search, live dark-guard save checkbox, live phase watch, Escape save close, multi-token search, 0h calc guard, and locale version query", async () => {
-  const { setLocaleVersionQuery, resolveLocaleVersionQuery } = await import(
-    "../src/cards/field_guide/locale_controller.ts"
-  );
-  const { FieldGuideCalcController } = await import("../src/cards/field_guide/calc_controller.ts");
+const stubCalcHost = {
+  addController() {},
+  removeController() {},
+  requestUpdate() {},
+  updateComplete: Promise.resolve(true),
+};
 
-  // 1) Locale controller appends explicit ?v=<version> cache-buster to locale JSON URLs
-  const fetchedUrls: string[] = [];
-  const origFetch = globalThis.fetch;
-  try {
-    // Exercise entry-query and build-version resolution branches in resolveLocaleVersionQuery()
-    const g = globalThis as {
-      __kcBundleVersionQuery?: string;
-      __KC_BUILD_VERSION__?: string;
-    };
-    const origEntryQ = g.__kcBundleVersionQuery;
-    const origBuildV = g.__KC_BUILD_VERSION__;
+describe("Field Guide locale versioning, CalcController guards, and live cross-tab UX", () => {
+  test("locale controller resolves cache-busting version queries and appends them to locale JSON fetches", async () => {
+    const { setLocaleVersionQuery, resolveLocaleVersionQuery } = await import(
+      "../src/cards/field_guide/locale_controller.ts"
+    );
+
+    const fetchedUrls: string[] = [];
+    const origFetch = globalThis.fetch;
     try {
-      setLocaleVersionQuery(null);
-      g.__kcBundleVersionQuery = "?v=9.9.9";
-      assert.equal(resolveLocaleVersionQuery(), "?v=9.9.9");
-      g.__kcBundleVersionQuery = undefined;
-      g.__KC_BUILD_VERSION__ = "2.5.0";
-      assert.equal(resolveLocaleVersionQuery(), "?v=2.5.0");
-      g.__KC_BUILD_VERSION__ = undefined;
-      assert.equal(typeof resolveLocaleVersionQuery(), "string");
+      // Exercise entry-query and build-version resolution branches in resolveLocaleVersionQuery()
+      const g = globalThis as {
+        __kcBundleVersionQuery?: string;
+        __KC_BUILD_VERSION__?: string;
+      };
+      const origEntryQ = g.__kcBundleVersionQuery;
+      const origBuildV = g.__KC_BUILD_VERSION__;
+      try {
+        setLocaleVersionQuery(null);
+        g.__kcBundleVersionQuery = "?v=9.9.9";
+        assert.equal(resolveLocaleVersionQuery(), "?v=9.9.9");
+        g.__kcBundleVersionQuery = undefined;
+        g.__KC_BUILD_VERSION__ = "2.5.0";
+        assert.equal(resolveLocaleVersionQuery(), "?v=2.5.0");
+        g.__KC_BUILD_VERSION__ = undefined;
+        assert.equal(typeof resolveLocaleVersionQuery(), "string");
+      } finally {
+        g.__kcBundleVersionQuery = origEntryQ;
+        g.__KC_BUILD_VERSION__ = origBuildV;
+      }
+
+      setLocaleVersionQuery("?v=1.2.3");
+      assert.equal(resolveLocaleVersionQuery(), "?v=1.2.3");
+      globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        fetchedUrls.push(
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+        );
+        return origFetch(input, init);
+      }) as typeof fetch;
+
+      window.sessionStorage?.clear?.();
+      const card = await mountCard(KrautControlFieldGuideCard, {
+        config: {
+          language: "en",
+          initial_tab: "diagnostics",
+          locale_base_url: "/kraut_control_static/field_guide_locale_version_test",
+          tent_contexts: [],
+        },
+        hass: {
+          language: "en",
+          states: {},
+          callWS: async <T>() => ({}) as T,
+        },
+        settle: false,
+      });
+      await waitForTabReady(card);
+      assert.ok(fetchedUrls.some((u) => u.includes("/en.json?v=1.2.3")));
     } finally {
-      g.__kcBundleVersionQuery = origEntryQ;
-      g.__KC_BUILD_VERSION__ = origBuildV;
+      globalThis.fetch = origFetch;
+      setLocaleVersionQuery(null);
     }
+  });
 
-    setLocaleVersionQuery("?v=1.2.3");
-    assert.equal(resolveLocaleVersionQuery(), "?v=1.2.3");
-    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-      fetchedUrls.push(
-        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
-      );
-      return origFetch(input, init);
-    }) as typeof fetch;
+  test("CalcController guards 0h photoperiod and dark-period 0 PPFD, and German calculators use DIN 5008 percent spacing", async () => {
+    const { FieldGuideCalcController } = await import(
+      "../src/cards/field_guide/calc_controller.ts"
+    );
 
-    // 2) CalcController skips syncing hours when hoursOn <= 0 (Drying/Curing)
-    const calcHost = {
-      addController() {},
-      removeController() {},
-      requestUpdate() {},
-      updateComplete: Promise.resolve(true),
-    };
-    const calc = new FieldGuideCalcController(calcHost, {
+    // CalcController skips syncing hours when hoursOn <= 0 (Drying/Curing)
+    const calc = new FieldGuideCalcController(stubCalcHost, {
       getLive: () => ({
         temp: 19,
         rh: 58,
@@ -251,7 +279,65 @@ test("Field Guide covers diagnostics quick-search, live dark-guard save checkbox
     calc.syncLive();
     assert.equal(calc.hours, 12);
 
-    // 3) Field Guide card: Diagnostics quick-search, multi-token chapter search, live phase, live dark guard & AI save UX
+    // CalcController skips dark-period 0 PPFD instead of clamping to 100 µmol/m²/s
+    const darkCalc = new FieldGuideCalcController(stubCalcHost, {
+      getLive: () => ({
+        temp: 20,
+        rh: 55,
+        vpd: 0.9,
+        dli: 38,
+        ppfd: 0,
+        dpSpread: 6,
+        condRisk: false,
+        dryingEq: false,
+        roomTemp: 19,
+        roomRh: 50,
+        isLightsOn: false,
+        leafOffset: 0,
+        hoursOn: 12,
+        zones: [],
+        jars: [],
+      }),
+      getFallbackTelemetry: () => ({}),
+      persistSession: () => {},
+    });
+    darkCalc.syncLive();
+    assert.equal(darkCalc.ppfd, 750);
+
+    // German calculators format percentages with DIN 5008 spacing and AA-safe 70 % SVG label
+    window.sessionStorage?.clear?.();
+    const deCard = await mountCard(KrautControlFieldGuideCard, {
+      config: {
+        language: "de",
+        initial_tab: "calculators",
+        available_locales: ["en", "de"],
+        locale_base_url: "/kraut_control_static/field_guide_locale",
+        phases: [...FALLBACK_PHASES],
+        substrates: [...FALLBACK_SUBSTRATES],
+      },
+      hass: {
+        locale: { language: "de" },
+        states: {},
+        callWS: async <T = unknown>(): Promise<T> => ({}) as T,
+      },
+      settle: false,
+    });
+    await waitForTabReady(deCard);
+    const deRoot = mustEl<ShadowRoot>(deCard.shadowRoot, "de shadowRoot");
+    mustEl<HTMLButtonElement>(deRoot.querySelector('[data-calc="vpd"]'), "de vpd").click();
+    await deCard.updateComplete;
+    assert.ok(deRoot.getElementById("out-rh")?.textContent?.includes("\u00a0%"));
+    assert.ok(deRoot.querySelector(".slider-row.has-tooltip"));
+    mustEl<HTMLButtonElement>(deRoot.querySelector('[data-calc="night"]'), "de night").click();
+    await deCard.updateComplete;
+    assert.ok(deRoot.getElementById("out-room-rh")?.textContent?.includes("\u00a0%"));
+    const nightSlot = deRoot.querySelector('[data-chart-slot="night"]');
+    const nightSvg = nightSlot?.innerHTML || "";
+    assert.ok(nightSlot?.textContent?.includes("70\u00a0%"));
+    assert.ok(nightSvg.includes("var(--fg-err-text"));
+  });
+
+  test("handles diagnostics quick-search, live phase watch, multi-token chapter search, and live dark-guard AI save UX", async () => {
     window.sessionStorage?.clear?.();
     const card = await mountCard(KrautControlFieldGuideCard, { settle: false });
     let turn = 0;
@@ -286,7 +372,7 @@ test("Field Guide covers diagnostics quick-search, live dark-guard save checkbox
     card.setConfig({
       language: "en",
       initial_tab: "diagnostics",
-      locale_base_url: "/kraut_control_static/field_guide_locale_version_test",
+      locale_base_url: "/kraut_control_static/field_guide_locale",
       tent_contexts: [
         {
           entry_id: "tent_live_1",
@@ -308,9 +394,6 @@ test("Field Guide covers diagnostics quick-search, live dark-guard save checkbox
     card.hass = baseHass;
     await waitForTabReady(card);
     const root = card.shadowRoot!;
-
-    // Confirm locale fetch URL included ?v=1.2.3
-    assert.ok(fetchedUrls.some((u) => u.includes("/en.json?v=1.2.3")));
 
     // Diagnostics quick-search filters across all 27 symptoms and clears cleanly
     const diagSearch = mustEl<HTMLInputElement>(
@@ -421,64 +504,5 @@ test("Field Guide covers diagnostics quick-search, live dark-guard save checkbox
     savePanel.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await card.updateComplete;
     assert.equal(root.querySelector('[data-ai-save-panel="true"]'), null);
-
-    // 3) CalcController skips dark-period 0 PPFD instead of clamping to 100 µmol/m²/s
-    const darkCalc = new FieldGuideCalcController(calcHost, {
-      getLive: () => ({
-        temp: 20,
-        rh: 55,
-        vpd: 0.9,
-        dli: 38,
-        ppfd: 0,
-        dpSpread: 6,
-        condRisk: false,
-        dryingEq: false,
-        roomTemp: 19,
-        roomRh: 50,
-        isLightsOn: false,
-        leafOffset: 0,
-        hoursOn: 12,
-        zones: [],
-        jars: [],
-      }),
-      getFallbackTelemetry: () => ({}),
-      persistSession: () => {},
-    });
-    darkCalc.syncLive();
-    assert.equal(darkCalc.ppfd, 750);
-
-    // 4) German calculators format percentages with DIN 5008 spacing and AA-safe 70 % SVG label
-    const deCard = await mountCard(KrautControlFieldGuideCard, {
-      config: {
-        language: "de",
-        initial_tab: "calculators",
-        available_locales: ["en", "de"],
-        locale_base_url: "/kraut_control_static/field_guide_locale",
-        phases: [...FALLBACK_PHASES],
-        substrates: [...FALLBACK_SUBSTRATES],
-      },
-      hass: {
-        locale: { language: "de" },
-        states: {},
-        callWS: async <T = unknown>(): Promise<T> => ({}) as T,
-      },
-      settle: false,
-    });
-    await waitForTabReady(deCard);
-    const deRoot = mustEl<ShadowRoot>(deCard.shadowRoot, "de shadowRoot");
-    mustEl<HTMLButtonElement>(deRoot.querySelector('[data-calc="vpd"]'), "de vpd").click();
-    await deCard.updateComplete;
-    assert.ok(deRoot.getElementById("out-rh")?.textContent?.includes("\u00a0%"));
-    assert.ok(deRoot.querySelector(".slider-row.has-tooltip"));
-    mustEl<HTMLButtonElement>(deRoot.querySelector('[data-calc="night"]'), "de night").click();
-    await deCard.updateComplete;
-    assert.ok(deRoot.getElementById("out-room-rh")?.textContent?.includes("\u00a0%"));
-    const nightSlot = deRoot.querySelector('[data-chart-slot="night"]');
-    const nightSvg = nightSlot?.innerHTML || "";
-    assert.ok(nightSlot?.textContent?.includes("70\u00a0%"));
-    assert.ok(nightSvg.includes("var(--fg-err-text"));
-  } finally {
-    globalThis.fetch = origFetch;
-    setLocaleVersionQuery(null);
-  }
+  });
 });

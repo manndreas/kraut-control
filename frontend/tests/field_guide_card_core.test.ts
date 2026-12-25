@@ -3,7 +3,7 @@
  */
 
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { describe, test } from "vitest";
 
 import { FALLBACK_PHASES, FALLBACK_SUBSTRATES } from "../src/cards/field_guide/fallbacks.ts";
 import type { FieldGuideConfig, HomeAssistant, TentContext } from "../src/types.ts";
@@ -14,10 +14,7 @@ import {
 } from "./_field_guide_test_helpers.ts";
 import { mountCard, settle } from "./dom_helper.ts";
 
-test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculators, and escapes XSS", async () => {
-  window.sessionStorage?.clear?.();
-  const card = await mountCard(KrautControlFieldGuideCard, { settle: false });
-
+function createCoreFieldGuideFixture(flowerTemp = "19.0") {
   const tentA: TentContext = {
     entry_id: "tent_a",
     name: "Flower Tent",
@@ -54,19 +51,16 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
     targets: { day_temp_c: [24, 26], night_temp_c: [21, 22], rh_pct: [60, 68] },
     entities: { status: "sensor.auto_status" },
   };
-
   const baseConfig: FieldGuideConfig = {
     language: "en",
     available_locales: ["en", "de"],
     locale_base_url: "/kraut_control_static/field_guide_locale",
     tent_contexts: [tentA, tentB],
   };
-  card.setConfig(baseConfig);
-
   const baseHass: HomeAssistant = {
     states: {
       "sensor.flower_status": { state: "optimal", attributes: { is_lights_on: false } },
-      "sensor.flower_temp": { state: "19.0", attributes: {} },
+      "sensor.flower_temp": { state: flowerTemp, attributes: {} },
       "sensor.flower_rh": { state: "45", attributes: {} },
       "sensor.flower_dli": { state: "0.0", attributes: {} },
     },
@@ -78,356 +72,413 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
         },
       }) as T,
   };
-  card.hass = baseHass;
-  await settle(card);
+  return { baseConfig, baseHass };
+}
 
-  const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
-
-  // Lights off: 19.0 C matches night_temp_c [18, 20], rendered inline (no .live-box)
-  mustEl<HTMLButtonElement>(root.getElementById("tab-targets"), "#tab-targets").click();
-  await waitForTabReady(card);
-  assert.equal(root.querySelector(".live-box"), null);
-  assert.ok(root.querySelector("tr.row-active .live-inline.badge-ok"));
-  assert.ok(root.innerHTML.includes("18.0–20.0 °C"));
-  assert.ok(root.innerHTML.includes("0.0 mol/m²/d"));
-  assert.ok(root.innerHTML.includes("Dew-Point Spread"));
-  assert.ok(root.querySelector('[data-live-slot="targets-extra"]'));
-
-  // Unrelated hass updates must not trigger a Lit update (DOM churn guard)
-  let renderCount = 0;
-  const origRequestUpdate = card.requestUpdate.bind(card);
-  card.requestUpdate = (...args: Parameters<typeof card.requestUpdate>) => {
-    renderCount += 1;
-    return origRequestUpdate(...args);
-  };
-  card.hass = {
-    ...baseHass,
-    states: {
-      ...baseHass.states,
-      "sensor.unrelated_clock": { state: "12:01", attributes: {} },
-    },
-  };
-  await card.updateComplete;
-  assert.equal(renderCount, 0);
-
-  card.hass = {
-    ...baseHass,
-    states: {
-      ...baseHass.states,
-      "sensor.flower_temp": { state: "19.5", attributes: {} },
-    },
-  };
-  await card.updateComplete;
-  assert.ok(renderCount >= 1);
-  assert.ok(root.innerHTML.includes("19.5 °C"));
-  card.requestUpdate = origRequestUpdate;
-
-  // Per-tent AI state isolation and Lit XSS escaping in standalone AI Check tab
-  mustEl<HTMLButtonElement>(root.getElementById("tab-diagnostics"), "#tab-diagnostics").click();
-  await card.updateComplete;
-  assert.equal(root.querySelector(".ai-panel"), null);
-  mustEl<HTMLButtonElement>(root.getElementById("tab-ai_check"), "#tab-ai_check").click();
-  await waitForTabReady(card);
-  await card._runAiCheck();
-  await card.updateComplete;
-  const aiMd = mustEl<HTMLElement>(root.querySelector(".ai-md"), ".ai-md");
-  assert.equal(aiMd.textContent?.trim(), "Flower Tent <script>OK</script>");
-  assert.equal(root.querySelector("script"), null);
-
-  const tentSel = mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent");
-  tentSel.value = "1";
-  tentSel.dispatchEvent(new Event("change"));
-  await card.updateComplete;
-  assert.equal(root.querySelector(".ai-md"), null);
-
-  // Autoflower genetics synced from tentB
-  mustEl<HTMLButtonElement>(root.getElementById("tab-targets"), "#tab-targets").click();
-  await card.updateComplete;
-  assert.equal(
-    mustEl<HTMLButtonElement>(
-      root.querySelector('[data-genetics="autoflower"]'),
-      "autoflower button",
-    ).getAttribute("aria-pressed"),
-    "true",
-  );
-
-  mustEl<HTMLButtonElement>(root.getElementById("tab-chapters"), "#tab-chapters").click();
-  await waitForTabReady(card);
-  mustEl<HTMLButtonElement>(root.querySelector('[data-hbmode="glossary"]'), "glossary").click();
-  await card.updateComplete;
-  const searchInput = mustEl<HTMLInputElement>(root.getElementById("in-search"), "#in-search");
-  searchInput.value = "Botrytis";
-  searchInput.dispatchEvent(new Event("input"));
-  await card.updateComplete;
-  assert.ok(
-    mustEl(root.querySelector("[data-search-results]"), "search results").textContent?.includes(
-      "Botrytis",
-    ),
-  );
-  assert.ok(
-    mustEl(root.querySelector("[data-search-count]"), "search count").textContent?.includes("/ 80"),
-  );
-
-  // hass.locale auto-detection follows HA's live language with no manual switcher
-  assert.equal(root.querySelector(".lang-switch"), null);
-  assert.equal(root.querySelector(".subtitle"), null);
-  card.hass = {
-    ...card.hass!,
-    locale: { language: "de-DE" },
-  };
-  await settle(card);
-  assert.ok(root.textContent?.includes("Kraut-Guide"));
-
-  card.hass = {
-    ...card.hass!,
-    locale: { language: "en-US" },
-  };
-  await settle(card);
-  assert.ok(root.textContent?.includes("Kraut Field Guide"));
-
-  card.hass = {
-    ...card.hass!,
-    locale: { language: "de-DE" },
-  };
-  await settle(card);
-  assert.ok(root.textContent?.includes("Kraut-Guide"));
-  assert.ok(root.innerHTML.includes('role="tabpanel"'));
-  assert.ok(root.innerHTML.includes('aria-controls="panel-chapters"'));
-
-  // Calculators auto-sync live tent values; manual edits mark dirty and show Reset
-  const tentSel2 = mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent");
-  tentSel2.value = "0";
-  tentSel2.dispatchEvent(new Event("change"));
-  mustEl<HTMLButtonElement>(root.getElementById("tab-calculators"), "#tab-calculators").click();
-  await waitForTabReady(card);
-  assert.equal(root.getElementById("btn-load-live"), null);
-  assert.equal(root.getElementById("btn-reset-live"), null);
-  assert.ok(root.querySelector('[data-calc-panel="dli"]'));
-  assert.equal(root.querySelector('[data-calc-panel="vpd"]'), null);
-
-  mustEl<HTMLButtonElement>(root.querySelector('[data-calc="vpd"]'), "calc vpd pill").click();
-  await card.updateComplete;
-  assert.ok(root.querySelector('[data-calc-panel="vpd"]'));
-  assert.equal(root.querySelector('[data-calc-panel="dli"]'), null);
-  assert.equal(
-    mustEl<HTMLInputElement>(root.getElementById("in-air-temp"), "#in-air-temp").value,
-    "19.5",
-  );
-  assert.equal(mustEl<HTMLInputElement>(root.getElementById("in-rh"), "#in-rh").value, "45");
-
-  card.hass = {
-    ...card.hass!,
-    states: {
-      ...card.hass!.states,
-      "sensor.flower_temp": { state: "21.0", attributes: {} },
-    },
-  };
-  await card.updateComplete;
-  assert.equal(
-    mustEl<HTMLInputElement>(root.getElementById("in-air-temp"), "#in-air-temp").value,
-    "21",
-  );
-
-  const airInput = mustEl<HTMLInputElement>(root.getElementById("in-air-temp"), "#in-air-temp");
-  airInput.value = "27.5";
-  airInput.dispatchEvent(new Event("input"));
-  await card.updateComplete;
-  assert.equal(airInput.value, "27.5");
-  assert.ok(root.getElementById("btn-reset-live"));
-
-  // Incoming hass update does NOT clobber simulated value while dirty
-  card.hass = {
-    ...card.hass!,
-    states: {
-      ...card.hass!.states,
-      "sensor.flower_temp": { state: "22.0", attributes: {} },
-    },
-  };
-  await card.updateComplete;
-  assert.equal(
-    mustEl<HTMLInputElement>(root.getElementById("in-air-temp"), "#in-air-temp").value,
-    "27.5",
-  );
-
-  mustEl<HTMLButtonElement>(root.getElementById("btn-reset-live"), "#btn-reset-live").click();
-  await card.updateComplete;
-  assert.equal(
-    mustEl<HTMLInputElement>(root.getElementById("in-air-temp"), "#in-air-temp").value,
-    "22",
-  );
-  assert.equal(root.getElementById("btn-reset-live"), null);
-
-  // Session persistence survives element recreation (including active calcKind)
-  mustEl<HTMLButtonElement>(root.querySelector('[data-calc="dli"]'), "calc dli pill").click();
-  await card.updateComplete;
-  const ppfdInput = mustEl<HTMLInputElement>(root.getElementById("in-ppfd"), "#in-ppfd");
-  ppfdInput.value = "920";
-  ppfdInput.dispatchEvent(new Event("input"));
-  await card.updateComplete;
-  const recreated = await mountCard(KrautControlFieldGuideCard, { config: baseConfig });
-  assert.equal(
-    mustEl<HTMLInputElement>(
-      recreated.shadowRoot?.getElementById("in-ppfd") ?? null,
-      "recreated #in-ppfd",
-    ).value,
-    "920",
-  );
-  recreated.remove();
-
-  // Setup Advisor tab: hidden when absent, rendered with 2-axis tiers and stage
-  assert.equal(root.getElementById("tab-setup"), null);
-  card.setConfig({
-    ...baseConfig,
-    setup_advisor: [
-      {
-        growbox: "Flower Tent",
-        setup_stage: "precision",
-        status_entity_id: "sensor.flower_status",
-        observed_hours: 12.5,
-        warmup_hours: 72,
-        warmup_complete: false,
-        i18n: {
-          en: {
-            setup_stage_label: "Precision Autopilot",
-            capabilities: [
-              {
-                subsystem: "light",
-                label: "Grow light",
-                tier: "variable",
-                tier_code: "T4",
-                tier_label: "Variable / Loop",
-                importance: "core",
-                importance_label: "★ Core",
-                advisor_status: "",
-                advisor_status_label: "",
-                detail: "PPFD sensor",
-              },
-              {
-                subsystem: "safety_sensors",
-                label: "Safety & Sensors",
-                tier: "passive",
-                tier_code: "T1",
-                tier_label: "Monitor only",
-                importance: "core",
-                importance_label: "Core",
-                advisor_status: "bottleneck",
-                advisor_status_label: "Bottleneck detected — see recommendation",
-                recommendation_code: "add_leak_sensor",
-                detail: "Canopy Temp & RH",
-              },
-              {
-                subsystem: "heating",
-                label: "Heating",
-                tier: "none",
-                tier_code: "T0",
-                tier_label: "Not configured",
-                importance: "situational",
-                importance_label: "Situational",
-                advisor_status: "room_ok",
-                advisor_status_label: "Not needed for your room",
-                detail: "",
-              },
-            ],
-            recommendations: [
-              {
-                code: "add_leak_sensor",
-                priority: "P0",
-                title: "Floor water-leak sensor",
-                reason: "Flood safety cutoff",
-              },
-            ],
+function makeCoreSetupAdvisorReport() {
+  return {
+    growbox: "Flower Tent",
+    setup_stage: "precision",
+    status_entity_id: "sensor.flower_status",
+    observed_hours: 12.5,
+    warmup_hours: 72,
+    warmup_complete: false,
+    i18n: {
+      en: {
+        setup_stage_label: "Precision Autopilot",
+        capabilities: [
+          {
+            subsystem: "light",
+            label: "Grow light",
+            tier: "variable",
+            tier_code: "T4",
+            tier_label: "Variable / Loop",
+            importance: "core",
+            importance_label: "★ Core",
+            advisor_status: "",
+            advisor_status_label: "",
+            detail: "PPFD sensor",
           },
-          de: {
-            setup_stage_label: "Präzisions-Autopilot",
-            capabilities: [
-              {
-                subsystem: "light",
-                label: "Beleuchtung",
-                tier: "variable",
-                tier_code: "T4",
-                tier_label: "Stufenlos / Regelkreis",
-                importance: "core",
-                importance_label: "Kern",
-                advisor_status: "",
-                advisor_status_label: "",
-                detail: "PPFD-Sensor",
-              },
-              {
-                subsystem: "safety_sensors",
-                label: "Sicherheit & Sensoren",
-                tier: "passive",
-                tier_code: "T1",
-                tier_label: "Nur Messung",
-                importance: "core",
-                importance_label: "Kern",
-                advisor_status: "bottleneck",
-                advisor_status_label: "Engpass erkannt — siehe Empfehlung",
-                recommendation_code: "add_leak_sensor",
-                detail: "Zelt-Temp. & rF",
-              },
-              {
-                subsystem: "heating",
-                label: "Heizung",
-                tier: "none",
-                tier_code: "T0",
-                tier_label: "Nicht vorhanden",
-                importance: "situational",
-                importance_label: "Bedarf",
-                advisor_status: "room_ok",
-                advisor_status_label: "Für deinen Raum nicht nötig",
-                detail: "",
-              },
-            ],
-            recommendations: [
-              {
-                code: "add_leak_sensor",
-                priority: "P0",
-                title: "Boden-Wasserlecksensor",
-                reason: "Flut-Notabschaltung",
-              },
-            ],
+          {
+            subsystem: "safety_sensors",
+            label: "Safety & Sensors",
+            tier: "passive",
+            tier_code: "T1",
+            tier_label: "Monitor only",
+            importance: "core",
+            importance_label: "Core",
+            advisor_status: "bottleneck",
+            advisor_status_label: "Bottleneck detected — see recommendation",
+            recommendation_code: "add_leak_sensor",
+            detail: "Canopy Temp & RH",
           },
-        },
+          {
+            subsystem: "heating",
+            label: "Heating",
+            tier: "none",
+            tier_code: "T0",
+            tier_label: "Not configured",
+            importance: "situational",
+            importance_label: "Situational",
+            advisor_status: "room_ok",
+            advisor_status_label: "Not needed for your room",
+            detail: "",
+          },
+        ],
+        recommendations: [
+          {
+            code: "add_leak_sensor",
+            priority: "P0",
+            title: "Floor water-leak sensor",
+            reason: "Flood safety cutoff",
+          },
+        ],
       },
-    ],
-  });
-  await settle(card);
-  mustEl<HTMLButtonElement>(root.getElementById("tab-setup"), "#tab-setup").click();
-  await waitForTabReady(card);
-  const setupHtml = root.innerHTML;
-  assert.ok(setupHtml.includes("Flower Tent"));
-  assert.ok(setupHtml.includes('class="tier-legend"'));
-  assert.ok(setupHtml.includes("Präzisions-Autopilot"));
-  assert.ok(setupHtml.includes("T4 · Stufenlos / Regelkreis"));
-  assert.ok(setupHtml.includes("badge-tier-4"));
-  assert.ok(setupHtml.includes("badge-tier-1"));
-  assert.ok(setupHtml.includes("badge-tier-0"));
-  assert.ok(setupHtml.includes('data-imp-icon="core"'));
-  assert.ok(setupHtml.includes('data-imp-icon="situational"'));
-  assert.ok(!setupHtml.includes("★ Kern"));
-  assert.ok(setupHtml.includes("Für deinen Raum nicht nötig"));
-  assert.ok(!setupHtml.includes("✓"));
-  assert.ok(!setupHtml.includes("↓"));
-  assert.ok(!setupHtml.includes("↗"));
-  assert.ok(setupHtml.includes('data-scroll-rec="rec-0-add_leak_sensor"'));
-  assert.ok(root.querySelector('.setup-warmup-box [role="progressbar"]'));
-  // Duplicate report download bar removed from My Setup
-  assert.equal(root.querySelector(".setup-download-bar"), null);
-  assert.ok(setupHtml.includes("Boden-Wasserlecksensor"));
-
-  card.hass = {
-    ...(card.hass || { states: {}, callWS: async () => ({}) as never }),
-    locale: { language: "en" },
+      de: {
+        setup_stage_label: "Präzisions-Autopilot",
+        capabilities: [
+          {
+            subsystem: "light",
+            label: "Beleuchtung",
+            tier: "variable",
+            tier_code: "T4",
+            tier_label: "Stufenlos / Regelkreis",
+            importance: "core",
+            importance_label: "Kern",
+            advisor_status: "",
+            advisor_status_label: "",
+            detail: "PPFD-Sensor",
+          },
+          {
+            subsystem: "safety_sensors",
+            label: "Sicherheit & Sensoren",
+            tier: "passive",
+            tier_code: "T1",
+            tier_label: "Nur Messung",
+            importance: "core",
+            importance_label: "Kern",
+            advisor_status: "bottleneck",
+            advisor_status_label: "Engpass erkannt — siehe Empfehlung",
+            recommendation_code: "add_leak_sensor",
+            detail: "Zelt-Temp. & rF",
+          },
+          {
+            subsystem: "heating",
+            label: "Heizung",
+            tier: "none",
+            tier_code: "T0",
+            tier_label: "Nicht vorhanden",
+            importance: "situational",
+            importance_label: "Bedarf",
+            advisor_status: "room_ok",
+            advisor_status_label: "Für deinen Raum nicht nötig",
+            detail: "",
+          },
+        ],
+        recommendations: [
+          {
+            code: "add_leak_sensor",
+            priority: "P0",
+            title: "Boden-Wasserlecksensor",
+            reason: "Flut-Notabschaltung",
+          },
+        ],
+      },
+    },
   };
-  mustEl<HTMLButtonElement>(root.getElementById("tab-targets"), "#tab-targets").click();
-  await settle(card);
-  mustEl<HTMLButtonElement>(
-    root.querySelector('[data-chart-metric="temp"]'),
-    "metric temp",
-  ).click();
-  await card.updateComplete;
-  assert.ok(root.innerHTML.includes("Day °C"));
-  assert.ok(root.innerHTML.includes("Night °C"));
+}
+
+describe("Lit Field Guide card core rendering, calculator sync, and Setup Advisor", () => {
+  test("renders EN/DE locales, guards DOM churn, isolates per-tent AI XSS, and syncs genetics", async () => {
+    window.sessionStorage?.clear?.();
+    const card = await mountCard(KrautControlFieldGuideCard, { settle: false });
+    const { baseConfig, baseHass } = createCoreFieldGuideFixture("19.0");
+    card.setConfig(baseConfig);
+    card.hass = baseHass;
+    await settle(card);
+
+    const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+
+    // Lights off: 19.0 C matches night_temp_c [18, 20], rendered inline (no .live-box)
+    mustEl<HTMLButtonElement>(root.getElementById("tab-targets"), "#tab-targets").click();
+    await waitForTabReady(card);
+    assert.equal(root.querySelector(".live-box"), null);
+    assert.ok(root.querySelector("tr.row-active .live-inline.badge-ok"));
+    assert.ok(root.innerHTML.includes("18.0–20.0 °C"));
+    assert.ok(root.innerHTML.includes("0.0 mol/m²/d"));
+    assert.ok(root.innerHTML.includes("Dew-Point Spread"));
+    assert.ok(root.querySelector('[data-live-slot="targets-extra"]'));
+
+    // Unrelated hass updates must not trigger a Lit update (DOM churn guard)
+    let renderCount = 0;
+    const origRequestUpdate = card.requestUpdate.bind(card);
+    card.requestUpdate = (...args: Parameters<typeof card.requestUpdate>) => {
+      renderCount += 1;
+      return origRequestUpdate(...args);
+    };
+    card.hass = {
+      ...baseHass,
+      states: {
+        ...baseHass.states,
+        "sensor.unrelated_clock": { state: "12:01", attributes: {} },
+      },
+    };
+    await card.updateComplete;
+    assert.equal(renderCount, 0);
+
+    card.hass = {
+      ...baseHass,
+      states: {
+        ...baseHass.states,
+        "sensor.flower_temp": { state: "19.5", attributes: {} },
+      },
+    };
+    await card.updateComplete;
+    assert.ok(renderCount >= 1);
+    assert.ok(root.innerHTML.includes("19.5 °C"));
+    card.requestUpdate = origRequestUpdate;
+
+    // Per-tent AI state isolation and Lit XSS escaping in standalone AI Check tab
+    mustEl<HTMLButtonElement>(root.getElementById("tab-diagnostics"), "#tab-diagnostics").click();
+    await card.updateComplete;
+    assert.equal(root.querySelector(".ai-panel"), null);
+    mustEl<HTMLButtonElement>(root.getElementById("tab-ai_check"), "#tab-ai_check").click();
+    await waitForTabReady(card);
+    await card._runAiCheck();
+    await card.updateComplete;
+    const aiMd = mustEl<HTMLElement>(root.querySelector(".ai-md"), ".ai-md");
+    assert.equal(aiMd.textContent?.trim(), "Flower Tent <script>OK</script>");
+    assert.equal(root.querySelector("script"), null);
+
+    const tentSel = mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent");
+    tentSel.value = "1";
+    tentSel.dispatchEvent(new Event("change"));
+    await card.updateComplete;
+    assert.equal(root.querySelector(".ai-md"), null);
+
+    // Autoflower genetics synced from tentB
+    mustEl<HTMLButtonElement>(root.getElementById("tab-targets"), "#tab-targets").click();
+    await card.updateComplete;
+    assert.equal(
+      mustEl<HTMLButtonElement>(
+        root.querySelector('[data-genetics="autoflower"]'),
+        "autoflower button",
+      ).getAttribute("aria-pressed"),
+      "true",
+    );
+
+    mustEl<HTMLButtonElement>(root.getElementById("tab-chapters"), "#tab-chapters").click();
+    await waitForTabReady(card);
+    mustEl<HTMLButtonElement>(root.querySelector('[data-hbmode="glossary"]'), "glossary").click();
+    await card.updateComplete;
+    const searchInput = mustEl<HTMLInputElement>(root.getElementById("in-search"), "#in-search");
+    searchInput.value = "Botrytis";
+    searchInput.dispatchEvent(new Event("input"));
+    await card.updateComplete;
+    assert.ok(
+      mustEl(root.querySelector("[data-search-results]"), "search results").textContent?.includes(
+        "Botrytis",
+      ),
+    );
+    assert.ok(
+      mustEl(root.querySelector("[data-search-count]"), "search count").textContent?.includes(
+        "/ 80",
+      ),
+    );
+
+    // hass.locale auto-detection follows HA's live language with no manual switcher
+    assert.equal(root.querySelector(".lang-switch"), null);
+    assert.equal(root.querySelector(".subtitle"), null);
+    card.hass = {
+      ...card.hass!,
+      locale: { language: "de-DE" },
+    };
+    await settle(card);
+    assert.ok(root.textContent?.includes("Kraut-Guide"));
+
+    card.hass = {
+      ...card.hass!,
+      locale: { language: "en-US" },
+    };
+    await settle(card);
+    assert.ok(root.textContent?.includes("Kraut Field Guide"));
+
+    card.hass = {
+      ...card.hass!,
+      locale: { language: "de-DE" },
+    };
+    await settle(card);
+    assert.ok(root.textContent?.includes("Kraut-Guide"));
+    assert.ok(root.innerHTML.includes('role="tabpanel"'));
+    assert.ok(root.innerHTML.includes('aria-controls="panel-chapters"'));
+
+    // Session persistence restores per-tent AI conversation & handbook search across remounts
+    const recreated = await mountCard(KrautControlFieldGuideCard, {
+      config: baseConfig,
+      hass: card.hass!,
+    });
+    const recRoot = mustEl<ShadowRoot>(recreated.shadowRoot, "recreated shadowRoot");
+    mustEl<HTMLButtonElement>(
+      recRoot.getElementById("tab-ai_check"),
+      "recreated #tab-ai_check",
+    ).click();
+    await waitForTabReady(recreated);
+    const recTentSel = mustEl<HTMLSelectElement>(
+      recRoot.getElementById("sel-tent"),
+      "recreated #sel-tent",
+    );
+    recTentSel.value = "0";
+    recTentSel.dispatchEvent(new Event("change"));
+    await recreated.updateComplete;
+    assert.equal(
+      mustEl<HTMLElement>(recRoot.querySelector(".ai-md"), "recreated .ai-md").textContent?.trim(),
+      "Flower Tent <script>OK</script>",
+    );
+    recreated.remove();
+  });
+
+  test("auto-syncs live calculators, locks dirty simulations until reset, and persists session state", async () => {
+    window.sessionStorage?.clear?.();
+    const card = await mountCard(KrautControlFieldGuideCard, { settle: false });
+    const { baseConfig, baseHass } = createCoreFieldGuideFixture("19.5");
+    card.setConfig(baseConfig);
+    card.hass = { ...baseHass, locale: { language: "de-DE" } };
+    await settle(card);
+
+    const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+
+    // Calculators auto-sync live tent values; manual edits mark dirty and show Reset
+    mustEl<HTMLButtonElement>(root.getElementById("tab-calculators"), "#tab-calculators").click();
+    await waitForTabReady(card);
+    assert.equal(root.getElementById("btn-load-live"), null);
+    assert.equal(root.getElementById("btn-reset-live"), null);
+    assert.ok(root.querySelector('[data-calc-panel="dli"]'));
+    assert.equal(root.querySelector('[data-calc-panel="vpd"]'), null);
+
+    mustEl<HTMLButtonElement>(root.querySelector('[data-calc="vpd"]'), "calc vpd pill").click();
+    await card.updateComplete;
+    assert.ok(root.querySelector('[data-calc-panel="vpd"]'));
+    assert.equal(root.querySelector('[data-calc-panel="dli"]'), null);
+    assert.equal(
+      mustEl<HTMLInputElement>(root.getElementById("in-air-temp"), "#in-air-temp").value,
+      "19.5",
+    );
+    assert.equal(mustEl<HTMLInputElement>(root.getElementById("in-rh"), "#in-rh").value, "45");
+
+    card.hass = {
+      ...card.hass!,
+      states: {
+        ...card.hass!.states,
+        "sensor.flower_temp": { state: "21.0", attributes: {} },
+      },
+    };
+    await card.updateComplete;
+    assert.equal(
+      mustEl<HTMLInputElement>(root.getElementById("in-air-temp"), "#in-air-temp").value,
+      "21",
+    );
+
+    const airInput = mustEl<HTMLInputElement>(root.getElementById("in-air-temp"), "#in-air-temp");
+    airInput.value = "27.5";
+    airInput.dispatchEvent(new Event("input"));
+    await card.updateComplete;
+    assert.equal(airInput.value, "27.5");
+    assert.ok(root.getElementById("btn-reset-live"));
+
+    // Incoming hass update does NOT clobber simulated value while dirty
+    card.hass = {
+      ...card.hass!,
+      states: {
+        ...card.hass!.states,
+        "sensor.flower_temp": { state: "22.0", attributes: {} },
+      },
+    };
+    await card.updateComplete;
+    assert.equal(
+      mustEl<HTMLInputElement>(root.getElementById("in-air-temp"), "#in-air-temp").value,
+      "27.5",
+    );
+
+    mustEl<HTMLButtonElement>(root.getElementById("btn-reset-live"), "#btn-reset-live").click();
+    await card.updateComplete;
+    assert.equal(
+      mustEl<HTMLInputElement>(root.getElementById("in-air-temp"), "#in-air-temp").value,
+      "22",
+    );
+    assert.equal(root.getElementById("btn-reset-live"), null);
+
+    // Session persistence survives element recreation (including active calcKind)
+    mustEl<HTMLButtonElement>(root.querySelector('[data-calc="dli"]'), "calc dli pill").click();
+    await card.updateComplete;
+    const ppfdInput = mustEl<HTMLInputElement>(root.getElementById("in-ppfd"), "#in-ppfd");
+    ppfdInput.value = "920";
+    ppfdInput.dispatchEvent(new Event("input"));
+    await card.updateComplete;
+    const recreated = await mountCard(KrautControlFieldGuideCard, { config: baseConfig });
+    assert.equal(
+      mustEl<HTMLInputElement>(
+        recreated.shadowRoot?.getElementById("in-ppfd") ?? null,
+        "recreated #in-ppfd",
+      ).value,
+      "920",
+    );
+    recreated.remove();
+  });
+
+  test("hides Setup Advisor when absent, renders localized 2-axis tiers when configured, and switches Targets temp metric", async () => {
+    window.sessionStorage?.clear?.();
+    const card = await mountCard(KrautControlFieldGuideCard, { settle: false });
+    const { baseConfig, baseHass } = createCoreFieldGuideFixture("19.0");
+    card.setConfig(baseConfig);
+    card.hass = { ...baseHass, locale: { language: "de-DE" } };
+    await settle(card);
+
+    const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+
+    // Setup Advisor tab: hidden when absent, rendered with 2-axis tiers and stage
+    assert.equal(root.getElementById("tab-setup"), null);
+    card.setConfig({
+      ...baseConfig,
+      setup_advisor: [makeCoreSetupAdvisorReport()],
+    });
+    await settle(card);
+    mustEl<HTMLButtonElement>(root.getElementById("tab-setup"), "#tab-setup").click();
+    await waitForTabReady(card);
+    const setupHtml = root.innerHTML;
+    assert.ok(setupHtml.includes("Flower Tent"));
+    assert.ok(setupHtml.includes('class="tier-legend"'));
+    assert.ok(setupHtml.includes("Präzisions-Autopilot"));
+    assert.ok(setupHtml.includes("T4 · Stufenlos / Regelkreis"));
+    assert.ok(setupHtml.includes("badge-tier-4"));
+    assert.ok(setupHtml.includes("badge-tier-1"));
+    assert.ok(setupHtml.includes("badge-tier-0"));
+    assert.ok(setupHtml.includes('data-imp-icon="core"'));
+    assert.ok(setupHtml.includes('data-imp-icon="situational"'));
+    assert.ok(!setupHtml.includes("★ Kern"));
+    assert.ok(setupHtml.includes("Für deinen Raum nicht nötig"));
+    assert.ok(!setupHtml.includes("✓"));
+    assert.ok(!setupHtml.includes("↓"));
+    assert.ok(!setupHtml.includes("↗"));
+    assert.ok(setupHtml.includes('data-scroll-rec="rec-0-add_leak_sensor"'));
+    assert.ok(root.querySelector('.setup-warmup-box [role="progressbar"]'));
+    // Duplicate report download bar removed from My Setup
+    assert.equal(root.querySelector(".setup-download-bar"), null);
+    assert.ok(setupHtml.includes("Boden-Wasserlecksensor"));
+
+    card.hass = {
+      ...(card.hass || { states: {}, callWS: async () => ({}) as never }),
+      locale: { language: "en" },
+    };
+    mustEl<HTMLButtonElement>(root.getElementById("tab-targets"), "#tab-targets").click();
+    await settle(card);
+    mustEl<HTMLButtonElement>(
+      root.querySelector('[data-chart-metric="temp"]'),
+      "metric temp",
+    ).click();
+    await card.updateComplete;
+    assert.ok(root.innerHTML.includes("Day °C"));
+    assert.ok(root.innerHTML.includes("Night °C"));
+  });
 });
 
 test("Field Guide card supports zero-config WebSocket hydration with initial_tab and growbox", async () => {
@@ -766,7 +817,7 @@ test("Field Guide handles disconnect cleanup, reconnect recovery, clamped sessio
   window.sessionStorage?.clear?.();
   // Seed corrupt/out-of-bounds session state before mounting
   window.sessionStorage?.setItem?.(
-    "kraut_control_field_guide_state_v1:r14_box",
+    "kraut_control_field_guide_state_v1:retry_box",
     JSON.stringify({
       tab: "calculators",
       calcKind: "dli",
@@ -776,7 +827,7 @@ test("Field Guide handles disconnect cleanup, reconnect recovery, clamped sessio
       _rh: -50,
       _mixLiters: -10,
       aiStateByTent: {
-        r14_entry: {
+        retry_entry: {
           focus: "check",
           result: "corrupt-non-object",
           error: null,
@@ -791,7 +842,7 @@ test("Field Guide handles disconnect cleanup, reconnect recovery, clamped sessio
   const card: KrautControlFieldGuideCard = await mountCard(KrautControlFieldGuideCard, {
     config: {
       type: "custom:kraut-control-field-guide-card",
-      growbox: "r14_box",
+      growbox: "retry_box",
       locale_base_url: "/kraut_control_static/field_guide_locale",
     },
     hass: {
@@ -812,12 +863,12 @@ test("Field Guide handles disconnect cleanup, reconnect recovery, clamped sessio
           autoflower_hours_on: 20,
           tent_contexts: [
             {
-              entry_id: "r14_entry",
+              entry_id: "retry_entry",
               name: "Retry Box",
               phase: "early_flower",
               genetics: "autoflower",
               ai_task_entity: "ai_task.local",
-              entities: { status: "sensor.r14_status" },
+              entities: { status: "sensor.retry_status" },
             },
           ],
         } as T;

@@ -26,6 +26,17 @@ SKIP_DIR_NAMES: Final[frozenset[str]] = frozenset({"__pycache__", "node_modules"
 SOURCE_EXTENSIONS: Final[frozenset[str]] = frozenset({".py", ".ts", ".mjs", ".js"})
 
 STALE_ID_RULES: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
+    ("action_plan_id", re.compile(r"\bAP[- ]?\d+\b")),
+    ("roadmap_package_id", re.compile(r"\bP1\d\b")),
+    ("priority_ux_bucket", re.compile(r"\bP\d\s*[-–]\s*P\d\s+UX\b", re.IGNORECASE)),
+    ("review_finding_num", re.compile(r"\b(?:Minor|Nit)\s*#\d+\b", re.IGNORECASE)),
+    (
+        "stale_review_phrasing",
+        re.compile(
+            r"(?<![a-z0-9])review(?:[\s_-]+(?:fixes?|hardening|edge[\s_-]+cases))(?![a-z0-9])",
+            re.IGNORECASE,
+        ),
+    ),
     ("review_id", re.compile(r"\bR\d{1,2}-\d{2}\b")),
     ("cross_boundary_id", re.compile(r"\bXB-\d+\b")),
     ("tech_debt_id", re.compile(r"\bTD-\d+\b")),
@@ -40,14 +51,28 @@ STALE_ID_RULES: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
     ),
     ("hash_stage_ref", re.compile(r"#\d+\s+(?:Stage[s]?|S\d+)\b")),
     (
+        "audit_comment_marker",
+        re.compile(
+            r"(?:^|\s)(?:#|//)\s*(?:\d+\)\s*)?(?:H\d|M\d{1,2}|L\d)(?:/(?:H\d|M\d{1,2}|L\d))*\b[:\-\s]"
+        ),
+    ),
+    (
+        "audit_paren_marker",
+        re.compile(r"\((?:H\d|M\d{1,2}|L\d)(?:\s*[/,&]\s*(?:H\d|M\d{1,2}|L\d))*\)"),
+    ),
+    (
+        "audit_docstring_marker",
+        re.compile(r'(?:"""|\'\'\')\s*(?:H\d|M\d{1,2}|L\d)(?:/(?:H\d|M\d{1,2}|L\d))*\b[:\-]'),
+    ),
+    (
         "stale_test_name",
         re.compile(
-            r"\bdef\s+test_(?:r\d+|cg\d+|td\d+|ux\d+|xb\d+|idea\d+|stage\d+|phase\d+|step\d+)_"
+            r"\bdef\s+test_(?:r\d+|cg\d+|td\d+|ux\d+|xb\d+|ap\d+|p1\d|idea\d+|stage\d+|phase\d+|step\d+)_"
         ),
     ),
     (
         "stale_ts_test_title",
-        re.compile(r"""\b(?:test|it)\(\s*["'`](?:[HML]\d+(?:/[HML]\d+)*)\s*:"""),
+        re.compile(r"""\b(?:describe|test|it)\(\s*["'`](?:[HML]\d+(?:/[HML]\d+)*)\s*:"""),
     ),
 )
 
@@ -127,6 +152,16 @@ def test_all_adr_references_exist_in_adrs_doc() -> None:
 def test_stale_id_scanner_rejects_tracking_tags_and_allows_valid_strings() -> None:
     """Verify the stale-ID scanner catches synthetic tracking tags and permits valid literals."""
     synthetic_bad_lines = [
+        "// AP 6 multi-room overview",
+        "// AP-4: Responsive breakpoint sweep",
+        'describe("shared P10 primitives", () => {});',
+        "# Follow-up from P15 work package",
+        'test("card covers P1-P3 UX flows: drill-down", () => {});',
+        "// Minor #11: fallback dash pattern",
+        "// Nit #4: compact badge padding",
+        'test("card covers review fixes: actuator faults", () => {});',
+        'test("card review hardening: fail-closed alert", () => {});',
+        "def test_irrigation_review_edge_cases() -> None:",
         "# Guardrail from TD-12 refactor",
         "# Latch holds until room settles (CG-04)",
         "// UX-05 formatting check",
@@ -141,13 +176,22 @@ def test_stale_id_scanner_rejects_tracking_tags_and_allows_valid_strings() -> No
         '"""Settings Hub (#26 Stage 0)."""',
         '"""Combined refs (#1, #2 & #3 S1)."""',
         'test("#5 Stage 2: custom VWC override", () => {});',
+        "// H1: Untouched timestamp omits field",
+        "// 2) M12: Reconcile syncs entryId",
+        "// L6: Prototype keys never resolve",
+        "# H1/M9: Preserve seconds on inline edit",
+        "# Prevent stale timer leak (M11)",
+        '"""H3: Shared photo unlink guard."""',
         "def test_cg01_foo() -> None:",
         "async def test_r10_bar() -> None:",
+        "def test_ap4_qux() -> None:",
+        "def test_p12_baz() -> None:",
         "def test_idea25_baz() -> None:",
         "async def test_phase7_security() -> None:",
         "def test_step1_alerts() -> None:",
         'test("H1/M9/M11: inline edit preserves seconds", () => {});',
         'it("M12: resets busy flags on switch", () => {});',
+        'describe("H3: shared photo unlink", () => {});',
     ]
     for sample in synthetic_bad_lines:
         assert _scan_text_for_stale_ids(sample), f"Scanner failed to catch stale ID in: {sample!r}"
@@ -155,6 +199,14 @@ def test_stale_id_scanner_rejects_tracking_tags_and_allows_valid_strings() -> No
     valid_lines = [
         "# See ADR-1 and ADR-15 for architecture rationale.",
         "# AGENTS.md Invariant #4: flowering dark-period light-leak guard.",
+        "# Enforce min-on/min-off cycle protection on P2-P4 commands (P0/P1 safety bypasses).",
+        '"""Serialize controller status, P0-P4 priority, active overrides, and countdown timers."""',
+        "# Advisor shadow mode suppresses P1-P4 control yet still emits P0 emergency cutoffs.",
+        'priority = "P1"',
+        'photo_path = "p1.jpg"',
+        'metrics = "pH 6.1, PPFD 850, DLI 38"',
+        '<path d="M14 51.5 L16.2 60.5 H30.5" stroke="#755b12"/>',
+        'name = "Recipe L2 Tent"',
         'run_name = "Winter Run #4"',
         'container_name = "Jar #1"',
         'cultivar = "Northern Lights #5"',
